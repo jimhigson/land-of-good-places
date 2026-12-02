@@ -224,9 +224,8 @@ When everything else on #792 is green, tell the Overseer which reds are left and
   then her lookahead at (22.864, 62.475) met the L's other arm (centre 22.09,59.95), 0.599 m over her
   feet, so the engine hopped (line BUILDING_STEP_UP-STEP_MARGIN = 0.59). The check's L-corner
   exemption asked > BUILDING_STEP_UP (0.62) instead: a check bug. Dropping the corner post changed
-  nothing (control). Fixed in 397be393 (one STEP_LINE). Proofs running: seed 14 full ->
-  main-sp/branch-14b.log (want clause 9 green); SOLIDS_PROVE=feet-judged LGP_SEED=6 -> prove-feet-judged-6.log
-  (must still find a step-high face hopped).
+  nothing (control). Fix 397be393 REVERTED (5f0d5c1a) on the Overseer's order; filed as issue #823.
+  So #792's seed 14 stays red on clause 9 here. That is not in #792's CI, which runs seed 5 only.
 
 ## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
 - Main shares every big plot with the branch at the same restart (only arcade + stalls after it
