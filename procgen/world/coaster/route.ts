@@ -251,6 +251,14 @@ function castleTooNearStation(x: number, z: number, s: number, length: number): 
  * `no` is a closer that did not fit — the search tries the next and backs up,
  * as it does from a tree.
  *
+ * It asks both ends, so the way out is answered twice, and this is the answer
+ * the boarding rests on; `clear`'s is the early one, refusing the piece that
+ * turns into the castle rather than the loop it ends up in. Measured by
+ * removing each (checked-in layouts, six draws): without this hook, the
+ * arrival parks 3, 7 and 13 boarded 3.7, 3.3 and 4.9 m over the deck again;
+ * without `clear`'s half, no stop left the deck but seed 11's layout, which
+ * solves on its second draw with it, failed all six.
+ *
  * Not `satisfies`, which is where this rule was first put (dd47c7fa): that is
  * asked of a finished loop and can only answer by abandoning the station pose,
  * and on #791's seed 5 it refused 10 of 15 layouts and spent 36 M of a 40 M
