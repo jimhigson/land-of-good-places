@@ -13617,9 +13617,18 @@ const aChildWalksUpTheLibraryStepsAndIn: Invariant = (facts) => {
  *    centre be inside the solid body (the body box less the vestibule, and the
  *    door frame's posts: `ARCADE_BODY`, `ARCADE_VESTIBULE`,
  *    `ARCADE_FRAME_POST`) — the hotel's facade bug, 22 of 48 bearings inside
- *    the shell (CLAUDE.md). Only the bearings that come at the vestibule's
- *    mouth may cross the band, and **the straight-on bearing must** — the
- *    control: a probe that can never cross is not measuring the door.
+ *    the shell (CLAUDE.md). Only a walk that starts **in front of the
+ *    facade** may cross the band — the sides and the back must never let her
+ *    in — and **the straight-on bearing must**: the control, since a probe
+ *    that can never cross is not measuring the door.
+ *
+ *    Not "only the bearings aimed at the mouth": a walk aimed at the middle
+ *    from the front at a slant meets the facade and slides along it into the
+ *    doorway, which is the door working — what a child walking at the
+ *    building at an angle does. The first version of this asserted otherwise
+ *    and was wrong about the game, not the game about it: seed 5 restart 12
+ *    crossed from every front bearing out to 52.5°, each by sliding, with her
+ *    centre never inside the body.
  *
  * Says on every run how many bearings actually reached the building's face,
  * so a seed whose neighbours stop most walks short cannot pass by asserting
@@ -13703,6 +13712,7 @@ const aChildWalksIntoTheArcadeAndNowhereElse: Invariant = (facts) => {
   let worst = { deepest: 0, bearing: 0, stride: 0 };
   const sideCrossings: string[] = [];
   let straightOnCrossed = false;
+  let sideOrBack = 0;
   for (const stride of [0.05, PLAYER_LONGEST_STEP]) {
     for (let i = 0; i < ARCADE_PROBE_BEARINGS; i += 1) {
       const bearing = (i / ARCADE_PROBE_BEARINGS) * Math.PI * 2;
@@ -13713,11 +13723,12 @@ const aChildWalksIntoTheArcadeAndNowhereElse: Invariant = (facts) => {
       const result = walk(start.x, start.z, centre.x, centre.z, stride, reach + 2);
       if (result.nearest <= PLAYER_RADIUS + 0.1) reachedFace += 1;
       if (result.deepest > worst.deepest) worst = { deepest: result.deepest, bearing: (bearing * 180) / Math.PI, stride };
-      // Only a bearing that meets the vestibule's mouth head-on may cross the band.
-      const mouthHalfAngle = Math.atan2(vest.maxX - PLAYER_RADIUS, reach);
-      const headOn = Math.abs(Math.atan2(Math.sin(bearing), Math.cos(bearing))) <= mouthHalfAngle + 1e-9;
+      // Only a walk that starts in front of the facade — of the door frame's
+      // front — may cross the band; from beside or behind, never.
+      const fromTheFront = startLocalZ > post.maxZ;
+      if (!fromTheFront) sideOrBack += 1;
       if (i === 0 && result.crossed) straightOnCrossed = true;
-      if (result.crossed && !headOn) sideCrossings.push(`${((bearing * 180) / Math.PI).toFixed(1)}° at ${stride.toFixed(3)} m strides`);
+      if (result.crossed && !fromTheFront) sideCrossings.push(`${((bearing * 180) / Math.PI).toFixed(1)}° at ${stride.toFixed(3)} m strides`);
     }
   }
   if (worst.deepest > 1e-3) {
@@ -13726,7 +13737,8 @@ const aChildWalksIntoTheArcadeAndNowhereElse: Invariant = (facts) => {
         `her centre went ${worst.deepest.toFixed(3)} m inside its solid body — its collider has a hole there`,
     );
   }
-  if (sideCrossings.length > 0) fouls.push(`the arcade's door was crossed from bearings that do not meet its mouth: ${sideCrossings.join(', ')}`);
+  if (sideCrossings.length > 0) fouls.push(`the arcade's door was crossed by a walk from beside or behind it: ${sideCrossings.join(', ')}`);
+  if (sideOrBack === 0) fouls.push('no probe at the arcade started beside or behind it — the "nowhere else" clause asserts nothing');
   if (!straightOnCrossed) {
     fouls.push(`CONTROL: the straight-on probe at the arcade's door never crossed ${band.what} — the probe is not measuring the door (or something stands in front of it)`);
   }
@@ -13734,7 +13746,8 @@ const aChildWalksIntoTheArcadeAndNowhereElse: Invariant = (facts) => {
   process.stderr.write(
     `  aChildWalksIntoTheArcadeAndNowhereElse: seed ${facts.seed}, doormat to door in ${front.steps} x 5 cm steps, ${front.crossed ? 'in' : 'NOT in'}; ` +
       `${ARCADE_PROBE_BEARINGS * 2} probes (two strides) from ${reach.toFixed(1)} m out, ${reachedFace} reached its face, ` +
-      `deepest into the body ${worst.deepest.toFixed(3)} m; straight-on ${straightOnCrossed ? 'in' : 'NOT in'}; ` +
+      `deepest into the body ${worst.deepest.toFixed(3)} m; ${sideOrBack} from beside or behind, none of which may cross; ` +
+      `straight-on ${straightOnCrossed ? 'in' : 'NOT in'}; ` +
       `lean tan ${frame.leanTangent().toFixed(3)}\n`,
   );
   return fouls;

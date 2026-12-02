@@ -1,5 +1,5 @@
 import { Group, Mesh, type Material, type Object3D } from 'three';
-import { addSmoothOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
+import { addOutline, addSmoothOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial } from '../style/bake';
 import type { ArcadeNodeStyle } from './arcadeStyles';
@@ -55,10 +55,19 @@ export function arcadePaint(colour: number, glow: boolean, intensity = ARCADE_GL
 
 /**
  * A node's mesh, its own transform carried across, painted (in `colour`, or
- * its row's) and outlined by its row. The outline is the welded kind: the
- * Artist's parts have hard edges, and a plain hull splits at every one.
+ * its row's) and outlined by its row. The outline is the welded kind by
+ * default — the Artist's parts have hard edges, and a plain hull splits at
+ * every one — and the plain kind (`hull: 'plain'`) for a slab whose edges are
+ * buried in a neighbour, where the welded hull's rounded corners come back
+ * out within a couple of millimetres of the neighbour's face and fight it
+ * (`check:coplanar`; the arcade's inner doors against the vestibule's jambs).
  */
-export function arcadePlaced(part: GlbPart, style: ArcadeNodeStyle, material: Material = arcadePaint(style.colour, style.glow === true)): Mesh {
+export function arcadePlaced(
+  part: GlbPart,
+  style: ArcadeNodeStyle,
+  material: Material = arcadePaint(style.colour, style.glow === true),
+  hull: 'smooth' | 'plain' = 'smooth',
+): Mesh {
   const mesh = new Mesh(part.geometry, material);
   mesh.name = part.name;
   mesh.position.copy(part.position);
@@ -66,7 +75,10 @@ export function arcadePlaced(part: GlbPart, style: ArcadeNodeStyle, material: Ma
   mesh.scale.copy(part.scale);
   if (style.glow) decal(mesh);
   else solid(mesh);
-  if (style.outline !== undefined) addSmoothOutline(mesh, style.outline);
+  if (style.outline !== undefined) {
+    if (hull === 'plain') addOutline(mesh, style.outline);
+    else addSmoothOutline(mesh, style.outline);
+  }
   return mesh;
 }
 

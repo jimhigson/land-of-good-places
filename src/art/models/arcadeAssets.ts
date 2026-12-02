@@ -55,7 +55,14 @@ function exteriorParts(): Map<string, GlbPart> {
 }
 
 const styleOf = (name: string): ArcadeNodeStyle => arcadeStyle(ARCADE_EXTERIOR_STYLES, name);
-const placed = (part: GlbPart, material?: Material): Mesh => arcadePlaced(part, styleOf(part.name), material);
+/**
+ * The inner doors are a slab whose two ends are buried in the vestibule's
+ * jambs: the welded hull rounds its corners back out 1.7 mm off the jamb's
+ * face, a seam `check:coplanar` found on the first park built with it.
+ */
+const PLAIN_HULL = new Set(['ext-door']);
+const placed = (part: GlbPart, material?: Material): Mesh =>
+  arcadePlaced(part, styleOf(part.name), material, PLAIN_HULL.has(part.name) ? 'plain' : 'smooth');
 
 const UNBAKED = new Set(['ext-door-frame', 'ext-bulbs-a', 'ext-bulbs-b']);
 

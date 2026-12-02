@@ -1,5 +1,6 @@
 import type { Object3D } from 'three';
 import { isDrawn } from '../core/drawn';
+import { SPACE_GARDEN } from './spaces';
 
 /**
  * **Which spaces are drawn — the one owner** (120 fps plan, steps 2 and 3).
@@ -161,6 +162,17 @@ export class DrawnSpaces {
    */
   detachedRoots(): Object3D[] {
     return this.entries.filter((entry) => entry.root.parent !== this.scene).map((entry) => entry.root);
+  }
+
+  /**
+   * **Every root that is somewhere other than the park** — each interior's,
+   * as its owner registered it. The one owner of that list: a measure of the
+   * park's own extent skips exactly these (`test/procgen/parkFacts.ts`'s
+   * `drawnReach`), so a new interior is skipped the day it is registered,
+   * rather than the day somebody remembers a second list.
+   */
+  interiorRoots(): Object3D[] {
+    return this.entries.filter((entry) => entry.space !== SPACE_GARDEN).map((entry) => entry.root);
   }
 
   /**
