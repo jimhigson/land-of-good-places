@@ -19,10 +19,13 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
  *   squash), not where the next frame will leave it.
  * - **Joint limits**: the root swings at most `earRootLimit` from where the
  *   pose aims it, every other joint bends at most `earBendLimit`.
- * - **Collision**: the body is a solid of revolution (the bean), and no joint,
- *   and no segment's middle, is ever left inside it, grown by the ear's half
- *   width. The root segment grows out of the head, so it is exempt along its
- *   own length but swings no further in than its `reach` allows.
+ * - **Collision**: the body is a solid of revolution (the bean). No joint, and
+ *   no segment's middle, ever sinks into it (in from the side, see
+ *   {@link sinkInto}) deeper than the figure's margin allows: the approved
+ *   ears rest half sunk into her sides, so the figure lets them sink exactly
+ *   that far, and never further. The root segment grows out of the head, so
+ *   only its far end (or, for a power's stiff ear, its whole `reach`) is held
+ *   to that.
  *
  * Motion is integrated in world space (so momentum is real momentum); the
  * springs, limits, lengths and collision are worked in the frame the ear hangs
@@ -94,56 +97,32 @@ const PASSES = 3;
 const DOWN = new Vector3(0, -1, 0);
 
 /**
- * Moves `point` (frame units) out of `body` grown by `margin`, along the
- * outline's own normal. Returns whether it moved. `side` picks which way a
+ * How far `point` (frame units) is into `body`, straight in from the side
+ * (positive inside, negative outside): the body's radius at its height less
+ * its distance from the axis. Ears hang down her sides, so "in from the side"
+ * is the way they sink and the way they are pushed back out.
+ */
+export function sinkInto(point: Vector3, body: EarBody): number {
+  return radiusAt(body, point.y) - Math.hypot(point.x, point.z);
+}
+
+/**
+ * Moves `point` (frame units) out sideways until it is no more than `-margin`
+ * into `body` (a negative margin lets it sink that far; a positive one keeps
+ * it that far clear). Returns whether it moved. `side` picks which way a
  * point exactly on the axis goes.
  */
 export function clearOfBody(point: Vector3, body: EarBody, margin: number, side: number): boolean {
+  if (sinkInto(point, body) <= -margin) return false;
   const r = Math.hypot(point.x, point.z);
-  const y = point.y;
-  const { heights, radii } = body;
-  let best = Infinity;
-  let cr = 0;
-  let cy = 0;
-  let nr = 0;
-  let ny = 0;
-  for (let k = 1; k < heights.length; k++) {
-    const ar = radii[k - 1]!;
-    const ay = heights[k - 1]!;
-    const dr = radii[k]! - ar;
-    const dy = heights[k]! - ay;
-    const length2 = dr * dr + dy * dy;
-    if (length2 === 0) continue;
-    const f = Math.max(0, Math.min(1, ((r - ar) * dr + (y - ay) * dy) / length2));
-    const pr = ar + dr * f;
-    const py = ay + dy * f;
-    const distance = Math.hypot(r - pr, y - py);
-    if (distance < best) {
-      best = distance;
-      cr = pr;
-      cy = py;
-      // Outward: the outline runs bottom to top, so outward is to its right.
-      const length = Math.sqrt(length2);
-      nr = dy / length;
-      ny = -dr / length;
-    }
-  }
-  const inside = y > heights[0]! && y < heights[heights.length - 1]! && r < radiusAt(body, y);
-  if (!inside && best >= margin) return false;
-  if (!inside && best > 1e-9) {
-    nr = (r - cr) / best;
-    ny = (y - cy) / best;
-  }
-  const outR = Math.max(0, cr + nr * margin);
-  const outY = cy + ny * margin;
+  const out = Math.max(0, radiusAt(body, point.y) + margin);
   if (r > 1e-9) {
-    point.x *= outR / r;
-    point.z *= outR / r;
+    point.x *= out / r;
+    point.z *= out / r;
   } else {
-    point.x = side * outR;
+    point.x = side * out;
     point.z = 0;
   }
-  point.y = outY;
   return true;
 }
 
@@ -179,7 +158,7 @@ export class EarChain {
   /** Frame-unit lengths of the segments, root to tip. */
   readonly lengths: readonly number[];
   private readonly body: EarBody;
-  /** Frame units: how far every joint stays out of the body. */
+  /** Frame units: how far every joint stays out of the body; negative, how far it may sink in. */
   private readonly margin: number;
   /** -1 left, 1 right. */
   private readonly side: number;

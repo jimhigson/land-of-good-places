@@ -15,7 +15,7 @@ import {
 } from 'three';
 import { checkerSphereGeometry } from '../../art/style/checkerSphere';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
-import { EarChain, type EarBody, type EarDrive, type EarTuning } from './earChain';
+import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
 import { KEEB_KERB_LOOK as LOOK } from './look';
 
 /**
@@ -518,6 +518,23 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
           heights: Array.from({ length: 65 }, (_, k) => lift + (height * k) / 64),
           radii: Array.from({ length: 65 }, (_, k) => 0.5 * Math.sqrt(Math.max(0, 1 - (-1 + (2 * k) / 64) ** 2))),
         };
+  /**
+   * How far an ear's middle may sink into her: as far as the approved
+   * one-piece ear rests in her side (straight, at its rest spread), and no
+   * further. Negative: a sink, not a gap.
+   */
+  const earMargin = (pivot: Vector3): number => {
+    if (!earBody) return 0;
+    let sink = 0;
+    const along = new Vector3();
+    const reach = earLengths.reduce((sum, length) => sum + length, 0);
+    for (let k = 0; k <= 40; k++) {
+      const s = (reach * k) / 40;
+      along.set(pivot.x + Math.sign(pivot.x) * Math.sin(EAR_SPREAD) * s, pivot.y - Math.cos(EAR_SPREAD) * s, pivot.z);
+      sink = Math.max(sink, sinkInto(along, earBody));
+    }
+    return -sink;
+  };
   const segmentGeometry = ragdoll ? geometry(new CapsuleGeometry(shape.earWidth / 2, earSpine, full ? 6 : 3, full ? 12 : 8)) : null;
   const innerGeometries = new Map<number, CapsuleGeometry>();
   const innerGeometry = (length: number): CapsuleGeometry => {
@@ -574,7 +591,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
         }
       }
       earJoints.push(joints);
-      earChains.push(new EarChain(earLengths, earBody, shape.earWidth / 2, side));
+      earChains.push(new EarChain(earLengths, earBody, earMargin(pivot.position), side));
     } else if (earGeometry && earInnerGeometry) {
       const ear = new Mesh(earGeometry, earMaterial);
       ear.position.y = -shape.earLength / 2 + shape.earWidth * 0.3;

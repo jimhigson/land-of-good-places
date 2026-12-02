@@ -43,9 +43,13 @@
  *    ears"*), on the game's real hero, plain and with every power, driven
  *    through a run recorded from the real simulation (walk, jump, float
  *    flapping, turn round, inhale, jump, stand still):
- *    - **never in the head**: at 30, 60 and 144 fps, every vertex of every
- *      ear mesh more than {@link EAR_ROOT_ZONE} from its pivot stays outside
- *      the ball, whose outline is read off the ball's own vertices;
+ *    - **never into the head**: at 30, 60 and 144 fps, no point of any ear's
+ *      surface more than {@link EAR_ROOT_ZONE} from its pivot sinks into the
+ *      ball deeper than the approved one-piece ear rests in it (the ears
+ *      have always lain half sunk into her sides), give or take
+ *      {@link EAR_INSIDE_SLACK}. The ball's outline is read off its own
+ *      vertices; an ear's surface is its vertices and points along every
+ *      long edge (a capsule's straight sides have vertices only at the ends);
  *    - **they move**: somewhere in the run the ears are at least
  *      {@link EAR_MIN_SWING} from where the pose alone aims them (the same
  *      hero posed with no time passing), so the first assertion is not true
@@ -78,11 +82,12 @@ import {
 import { ABILITIES, ABILITY, type Ability } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
+import { createKeebKerbFigure } from '../src/minigames/keebKerb/figure.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { EarChain, type EarBody } from '../src/minigames/keebKerb/earChain.ts';
 import { HERO_WIDTH } from '../src/minigames/keebKerb/sim.ts';
-import { Color, Euler, Matrix4, Mesh, type Object3D, Quaternion, Vector3 } from 'three';
+import { type BufferGeometry, Color, Euler, Matrix4, Mesh, type Object3D, Quaternion, Vector3 } from 'three';
 
 /** Game seconds a scripted run gets per level. The meadow takes about 26. */
 const LEVEL_TIME_LIMIT = 90;
@@ -106,8 +111,16 @@ const CATCH_REACH = 3.2;
  * reach of any look's ear into the ball is 0.154 (Boing's coil).
  */
 const EAR_ROOT_ZONE = 0.2;
-/** Body widths an ear vertex may sit inside the ball's outline: the outline is sampled in 1 cm bands. */
-const EAR_INSIDE_SLACK = 0.01;
+/**
+ * Body widths an ear may sink into her past where the approved ear rests: 1 cm
+ * for the outline, which is sampled in 1 cm bands, and 1 cm because the figure
+ * holds the ear's middle line to the approved depth, and a bent ear's edge can
+ * lie a little deeper than a straight one's. Measured 2 December: 0.199 against
+ * a rest of 0.187.
+ */
+const EAR_INSIDE_SLACK = 0.02;
+/** Body widths: a mesh edge longer than this is sampled along its length too, not only at its ends. */
+const EAR_EDGE_STEP = 0.04;
 /** Body widths the ears must be, at least once in the run, from where the pose alone would point them. */
 const EAR_MIN_SWING = 0.15;
 /** Body widths per second: an ear joint slower than this is still. */
@@ -588,8 +601,104 @@ for (const [index, definition] of LEVELS.entries()) {
     return { ...a, x: mix(a.x, b.x), y: mix(a.y, b.y), vy: mix(a.vy, b.vy), puff: mix(a.puff, b.puff), inhale: mix(a.inhale, b.inhale) };
   };
 
+  /** The ball's outline from its own vertices: its widest radius in each 1 cm band, as a function of height. */
+  const outlineOf = (ball: Mesh): ((y: number) => number) => {
+    const corners = ball.geometry.getAttribute('position');
+    const bands = new Map<number, number>();
+    let bottom = Infinity;
+    let top = -Infinity;
+    for (let i = 0; i < corners.count; i++) {
+      const band = Math.round(corners.getY(i) / 0.01);
+      bands.set(band, Math.max(bands.get(band) ?? 0, Math.hypot(corners.getX(i), corners.getZ(i))));
+      bottom = Math.min(bottom, corners.getY(i));
+      top = Math.max(top, corners.getY(i));
+    }
+    const sorted = [...bands.keys()].sort((a, b) => a - b);
+    return (y: number): number => {
+      if (y <= bottom || y >= top) return 0;
+      const k = y / 0.01;
+      let below = sorted[0]!;
+      let above = sorted[sorted.length - 1]!;
+      for (const band of sorted) {
+        if (band <= k) below = band;
+        if (band >= k) {
+          above = band;
+          break;
+        }
+      }
+      if (above === below) return bands.get(below)!;
+      return bands.get(below)! + ((bands.get(above)! - bands.get(below)!) * (k - below)) / (above - below);
+    };
+  };
+  /** A mesh's surface, sampled: its vertices, and points every EAR_EDGE_STEP along each longer edge. */
+  const surfaces = new Map<BufferGeometry, number[]>();
+  const surfaceOf = (geometry: BufferGeometry): number[] => {
+    const known = surfaces.get(geometry);
+    if (known) return known;
+    const position = geometry.getAttribute('position');
+    const out: number[] = [];
+    for (let i = 0; i < position.count; i++) out.push(position.getX(i), position.getY(i), position.getZ(i));
+    const index = geometry.getIndex();
+    const corner = (n: number): number => (index ? index.getX(n) : n);
+    const count = index ? index.count : position.count;
+    const a = new Vector3();
+    const b = new Vector3();
+    for (let n = 0; n + 2 < count; n += 3) {
+      for (const [p, q] of [[0, 1], [1, 2], [2, 0]] as const) {
+        a.fromBufferAttribute(position, corner(n + p));
+        b.fromBufferAttribute(position, corner(n + q));
+        const pieces = Math.floor(a.distanceTo(b) / EAR_EDGE_STEP);
+        for (let k = 1; k < pieces; k++) {
+          const u = k / pieces;
+          out.push(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u);
+        }
+      }
+    }
+    surfaces.set(geometry, out);
+    return out;
+  };
+  /** The deepest any ear surface more than EAR_ROOT_ZONE from its pivot is into the ball, and where. */
+  const sunk = (ball: Mesh, pivots: readonly Object3D[], radius: (y: number) => number): { depth: number; where: string } => {
+    const inverse = new Matrix4().copy(ball.matrixWorld).invert();
+    const pivotAt = new Vector3();
+    const point = new Vector3();
+    const toBall = new Matrix4();
+    let depth = -Infinity;
+    let where = '';
+    for (const pivot of pivots) {
+      pivotAt.setFromMatrixPosition(pivot.matrixWorld).applyMatrix4(inverse);
+      pivot.traverseVisible((object: Object3D) => {
+        if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+        toBall.multiplyMatrices(inverse, object.matrixWorld);
+        const samples = surfaceOf(object.geometry);
+        for (let i = 0; i < samples.length; i += 3) {
+          point.set(samples[i]!, samples[i + 1]!, samples[i + 2]!).applyMatrix4(toBall);
+          const from = point.distanceTo(pivotAt);
+          if (from <= EAR_ROOT_ZONE) continue;
+          const into = radius(point.y) - Math.hypot(point.x, point.z);
+          if (into > depth) {
+            depth = into;
+            where = `${from.toFixed(2)} from the pivot`;
+          }
+        }
+      });
+    }
+    return { depth, where };
+  };
+  // How deep the approved one-piece ear rests in her: the most the ragdoll may sink.
+  const approved = createKeebKerbFigure({ detail: 'full', outlines: false, expressive: true });
+  approved.pose({});
+  approved.root.updateMatrixWorld(true);
+  const approvedBall = approved.root.getObjectByName('keebKerb:ball');
+  const approvedEars = [approved.root.getObjectByName('keebKerb:ear-left'), approved.root.getObjectByName('keebKerb:ear-right')];
+  let restSink = 0;
+  if (!(approvedBall instanceof Mesh) || !approvedEars[0] || !approvedEars[1]) fail('ragdoll ears: the approved figure has no ball or ears to measure');
+  else restSink = sunk(approvedBall, [approvedEars[0], approvedEars[1]], outlineOf(approvedBall)).depth;
+  approved.dispose();
+  const allowed = restSink + EAR_INSIDE_SLACK;
+
   let frames = 0;
-  let deepest = 0;
+  let deepest = -Infinity;
   let widestSwing = Infinity;
   let slowest = 0;
   for (const ability of [null, ...ABILITIES]) {
@@ -610,37 +719,10 @@ for (const [index, definition] of LEVELS.entries()) {
         aimed.dispose();
         continue;
       }
-      // The ball's outline from its own vertices: its widest radius in each 1 cm band.
-      const corners = ball.geometry.getAttribute('position');
-      const bands = new Map<number, number>();
-      let bottom = Infinity;
-      let top = -Infinity;
-      for (let i = 0; i < corners.count; i++) {
-        const band = Math.round(corners.getY(i) / 0.01);
-        bands.set(band, Math.max(bands.get(band) ?? 0, Math.hypot(corners.getX(i), corners.getZ(i))));
-        bottom = Math.min(bottom, corners.getY(i));
-        top = Math.max(top, corners.getY(i));
-      }
-      const sorted = [...bands.keys()].sort((a, b) => a - b);
-      const radius = (y: number): number => {
-        if (y <= bottom || y >= top) return 0;
-        const k = y / 0.01;
-        let below = sorted[0]!;
-        let above = sorted[sorted.length - 1]!;
-        for (const band of sorted) {
-          if (band <= k) below = band;
-          if (band >= k) {
-            above = band;
-            break;
-          }
-        }
-        if (above === below) return bands.get(below)!;
-        return bands.get(below)! + ((bands.get(above)! - bands.get(below)!) * (k - below)) / (above - below);
-      };
+      const radius = outlineOf(ball);
+      const ears = [pivots[0], pivots[1]];
       const inverse = new Matrix4();
       const aimedInverse = new Matrix4();
-      const point = new Vector3();
-      const pivotAt = new Vector3();
       /** Every joint and part on each ear, in its ball's frame: a fixed list, frame to frame. */
       const marks = (on: readonly (Object3D | undefined)[], into: Matrix4): Vector3[] => {
         const out: Vector3[] = [];
@@ -650,7 +732,7 @@ for (const [index, definition] of LEVELS.entries()) {
       let previous: Vector3[] | null = null;
       let swing = 0;
       let lateSpeed = 0;
-      let worst = 0;
+      let worst = -Infinity;
       let worstAt = '';
       const dt = 1 / fps;
       for (let n = 0; n * dt <= RUN_TIME; n++) {
@@ -669,21 +751,10 @@ for (const [index, definition] of LEVELS.entries()) {
         aimed.root.updateMatrixWorld(true);
         aimedInverse.copy(aimedBall.matrixWorld).invert();
         frames++;
-        for (const pivot of pivots) {
-          pivotAt.setFromMatrixPosition(pivot!.matrixWorld).applyMatrix4(inverse);
-          pivot!.traverseVisible((object: Object3D) => {
-            if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
-            const position = object.geometry.getAttribute('position');
-            for (let i = 0; i < position.count; i++) {
-              point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld).applyMatrix4(inverse);
-              if (point.distanceTo(pivotAt) <= EAR_ROOT_ZONE) continue;
-              const depth = radius(point.y) - Math.hypot(point.x, point.z);
-              if (depth > worst) {
-                worst = depth;
-                worstAt = `${t.toFixed(2)} s, ${point.distanceTo(pivotAt).toFixed(2)} from the pivot`;
-              }
-            }
-          });
+        const into = sunk(ball, ears, radius);
+        if (into.depth > worst) {
+          worst = into.depth;
+          worstAt = `${t.toFixed(2)} s, ${into.where}`;
         }
         const now = marks(pivots, inverse);
         const told = marks(aimedPivots, aimedInverse);
@@ -698,7 +769,7 @@ for (const [index, definition] of LEVELS.entries()) {
       deepest = Math.max(deepest, worst);
       widestSwing = Math.min(widestSwing, swing);
       slowest = Math.max(slowest, lateSpeed);
-      if (worst > EAR_INSIDE_SLACK) fail(`ragdoll ears (${look}, ${fps} fps): an ear went ${worst.toFixed(3)} into the head at ${worstAt}`);
+      if (worst > allowed) fail(`ragdoll ears (${look}, ${fps} fps): an ear sank ${worst.toFixed(3)} into her at ${worstAt}; the approved ear rests ${restSink.toFixed(3)} in, so the most is ${allowed.toFixed(3)}`);
       if (swing < EAR_MIN_SWING) fail(`ragdoll ears (${look}, ${fps} fps): the ears were never more than ${swing.toFixed(3)} from where the pose alone points them (need ${EAR_MIN_SWING}): are they a ragdoll at all?`);
       if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (${look}, ${fps} fps): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
     }
@@ -768,7 +839,7 @@ for (const [index, definition] of LEVELS.entries()) {
     if (drift30 > EAR_RATE_DRIFT_30) fail(`ragdoll ears (${name}): at 30 fps the tip drifts ${drift30.toFixed(3)} from 120 fps (most ${EAR_RATE_DRIFT_30})`);
   }
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into the head (slack ${EAR_INSIDE_SLACK}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
+    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into her (the approved ear rests ${restSink.toFixed(3)} in; most ${allowed.toFixed(3)}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
   );
 }
 
