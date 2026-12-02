@@ -22,3 +22,19 @@ Scratch: `$SCRATCH/bridge-slot/` (session scratchpad): slot-survey.mts, head-pro
 ## Plan
 Plinth: a stone footing filling the slot, fence outer face -> drawn abutment face, top at the
 fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dropWedges in parkFacts.
+
+## Queue (Overseer, 2 Dec)
+1. Finish #813 proofs and PR.
+2. Then #814 (vault-slice resolve carries her 5.3 m into the abutment hollow) — its own branch off main,
+   own PR: root-cause resolve(), fix in collision code or geometry, add a check that marches a body at every
+   vault/abutment at several strides and frame rates (never more than a step per resolve, never inside a
+   solid), proved red on main first. Replay: scratch resolve-repro.mts, seed 5 main, ARGS in issue #814.
+
+## Instruments (scratch, $SCRATCH/bridge-slot)
+- wedge-probe.mts: dropWedges into every slot point + walk-out; controls (synthetic 1.0/1.6 m, open park).
+  Seed 5 main: 48/90 wedged; branch: 0 wedged.
+- census-jump.mts: the fixture census's wedged run-and-jump replayed.
+- run-seeds.sh <wt> <out> [script]: all 16 seeds.
+- Clean main worktree for "before" runs: .claude/worktrees/bridge-slot-main (detached origin/main).
+- Fixture check:solids-park before: 4 reds, ours is the census wedge at /spawn?pos=23.6,-3.44,-31.7
+  (log fixture-solids-before.log); other 3 = arcade garden wall + 2 station (#805), not ours.
