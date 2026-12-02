@@ -32,16 +32,33 @@ Scratch: `scratchpad/claw-machine/`. Heavy jobs under `nice -n 15`, one at a tim
   until the Overseer says what the prize is.
 
 ## Milestones
-1. [ ] layout.ts region + stand spot; room.ts collider; placeholder model with the artist's node names
-2. [ ] clawGame.ts pure sim + unit tests (odds, states)
-3. [ ] in-world system: zone (rainbow highlight), ride hold, input, animation, reveal, camera
-4. [ ] /claw-machine deep link
+1. [x] layout.ts region + stand spot; room.ts collider; placeholder model with the artist's node names
+2. [x] clawGame.ts pure sim + unit tests (odds, states)
+3. [x] in-world system: zone (rainbow highlight), ride hold, input, animation, reveal, camera
+4. [x] /claw-machine deep link
 5. [ ] arcadeRoom.test.ts: reachability (control first) + outside probes at the machine
-6. [ ] draft PR "Part of #791, closes #825"; early preview to main
+6. [~] draft PR #829 (base feat/arcade-791) opened; early preview to main once its preview comment lands
 7. [ ] browser check (walk up, play, win, camera returns) + mutations proved red
 8. [ ] screenshots desktop + 390x844 on qa-screenshots claw-machine/
 9. [ ] swap in the artist's glb
 10. [ ] check / test:procgen / build green
+
+## Findings
+- **The shot (2 Dec)**: she is 2.98 m with her party hat, as tall as the machine, an arm's length
+  from it. From every eye that sees into the case her body box is >= 33% of the frame (420 eyes
+  measured, `.cache/claw/shots.mts`), so the exhibits' HER_SHARE 22% can never pass; the solver fell
+  back to an eye BEHIND the machine looking at her face. Fix: two optional ShotRules in
+  exhibitCamera.ts, off for everything else: `herShare` (claw: 0.5) and `ideal.side` ('left': the
+  prize door + reveal are on her left, her head hid them from her right shoulder). Subjects are bare
+  marker Object3Ds in the pit (claw rest = star, play-area corners at claw and capsule height =
+  crowd), not the glass panes (side panes' middles hid behind corner posts). Solved eye on seed 5:
+  swing -60, back 2.4, height 2.8, zoom 5.5 (desktop) / 5.31 (390x844).
+- Steering measured screen-relative in the browser: → screen dx +0.10, ↑ screen dy +0.04 (`.cache/claw/steer.mts`).
+- Artist's glb merged (5348071b). Their notes: prongs are FLAT nodes (keep at claw.pos + (prongRest -
+  clawRest)), close with rotation.set(close, yaw, 0, 'YXZ'); lid hinge at back, open = negative X to
+  -CLAW_CAPSULE_LID_OPEN; door flap negative X to -CLAW_DOOR_OPEN; drop button scale Y ~0.6;
+  glass depthWrite false, no outline; LOWEST_Y 1.331, PRONG_CLOSED 0.53, PRONG_GRIP 0.19.
+  Their manifest entry renumbered #46 -> #47 in my merge (Keeb-Kerb took #46).
 
 ## Preview URLs
 - (none yet)
