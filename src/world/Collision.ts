@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { STEP_MARGIN, riseBetween } from './building/stepReach';
-import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS, PLAYER_LONGEST_STEP } from '../core/constants';
 import { planetRadiusAt, yAtRadius } from './terrain';
 import { SPACE_GARDEN, spaceAt } from './spaces';
 import { FOOT_HALF_WIDTH } from './measuredTop';
@@ -2654,14 +2654,19 @@ export class CollisionWorld {
   /**
    * **Has a resolve carried her further than it honestly could?** — from
    * `(fromX, fromZ)`, where a sub-step of `stepLength` began with her
-   * `depthBefore` deep in stone, to `position`. Honest is the step plus √2 of
-   * the overlap she began in (two pushes at right angles, a corner), the soft
-   * boundary's shortfall counted as an overlap too; the slack is
-   * {@link PINCH_TOLERANCE}. See `resolveMovement`'s carry guard.
+   * `depthBefore` deep in stone, to `position`. Up to a step
+   * ({@link PLAYER_LONGEST_STEP}, the furthest she moves in a frame) it never
+   * has: out of the crack between two bushes she comes down in, a push out of
+   * one lands her in the other, and the two together are a third of a metre
+   * from a 0.15 m overlap — honest, and refused when this asked less (seed 5,
+   * `check:solids`' walk-offs, frozen in the crack). Beyond a step, honest is
+   * the step plus √2 of the overlap she began in (two pushes at right angles,
+   * a corner), the soft boundary's shortfall counted as an overlap too; the
+   * slack is {@link PINCH_TOLERANCE}. See `resolveMovement`'s carry guard.
    */
   private carriedPast(position: Vector3, fromX: number, fromZ: number, stepLength: number, depthBefore: number, radius: number): boolean {
     const carried = Math.hypot(position.x - fromX, position.z - fromZ);
-    const honest = stepLength + Math.SQRT2 * Math.max(depthBefore, 0) + PINCH_TOLERANCE;
+    const honest = Math.max(PLAYER_LONGEST_STEP, stepLength + Math.SQRT2 * Math.max(depthBefore, 0) + PINCH_TOLERANCE);
     if (carried <= honest) return false;
     // Only now, the rare case, the boundary: she may have begun outside it.
     const gap = this.boundaryShortfall(fromX, fromZ, radius);
@@ -2791,12 +2796,14 @@ export class CollisionWorld {
       // no movement, so an escort already under way still progresses.
       // `check:castle-towers` marches 48 bearings at every turret.
       //
-      // **The carry guard: nor may it carry her further than the step and the
-      // stone she began in could.** Pushed out of what she walked into, she
-      // ends no further from where the step began than the step itself; out of
-      // what she was already in, no further than that overlap — √2 of it in a
-      // corner, where two pushes each take their own. A `resolve` that carries
-      // her further has chained: each push landed her in the next solid, as
+      // **The carry guard: nor may it carry her further than a step, unless
+      // the step and the stone she began in could.** Pushed out of what she
+      // walked into, she ends no further from where the step began than the
+      // step itself; out of what she was already in, no further than that
+      // overlap — √2 of it in a corner, where two pushes each take their own;
+      // and out of a crack between two solids, a little more, never a whole
+      // step (`carriedPast`). A `resolve` that carries her further than all
+      // of that has chained: each push landed her in the next solid, as
       // the 0.2 m slices of a railway bridge's vault did when her head was up
       // in them, one push after another across the vault and out through the
       // far abutment's face, 5.3 m in one call (#814). Then too she does not
