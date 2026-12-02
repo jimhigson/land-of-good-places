@@ -194,7 +194,10 @@ Copy any of these tools into scripts/ to run them (the imports are relative), th
 main's check:solids-park sweep: scratchpad/arcade-792/main-sp/ (lanes.sh, LANES=2, nice 15).
 
 ## #792's own parks under check:solids-park (main-sp/branch-<seed>.log)
-Station and train clauses (#807's) on most seeds; seed 10 is green. NEW generic class, reported to the Overseer
+Seeds 0,2,3,4,6,7,8,9,10,12 all red (exit 1), ONLY on station/train clauses (#807's) and the fence slot below.
+Seed 10 is NOT green (an earlier note said it was): station bench at (-83.8,14.0) landing sunk 0.16 m, and
+bench walk-up at (-35.9,21.0) -> #807. Seed 12: train standing + canopy (#807) and a census wedge at
+/spawn?pos=88.0,-24.18,49.1&seed=12, which sits in a fence-to-boundary slot 1.07-1.13 m wide (fwg-branch-12.log). NEW generic class, reported to the Overseer
 and NOT started: a slot between the railway's outer fence and the boundary wall. Census wedges on
 seed 2 at /spawn?pos=42.4,-13.83,62.6 (slot 0.93 m) and seed 9 at /spawn?pos=77.3,-17.46,36.7. The
 route keeps its centre only CORRIDOR_RADIUS 1.8 m inside the boundary, with the fence at FENCE_OFFSET 2.0.
