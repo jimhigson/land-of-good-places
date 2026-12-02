@@ -78,8 +78,8 @@ const TABLES = PERSONAS as unknown as {
   readonly expressions: Readonly<Record<string, Face>>;
   readonly coilRestHeight: number;
   readonly personas: Readonly<Record<Look, Persona>>;
-  readonly slots?: Readonly<Record<string, readonly number[]>>;
-  readonly accents?: Readonly<Record<Ability, Readonly<Record<string, string>>>>;
+  readonly slots: Readonly<Record<string, readonly number[]>>;
+  readonly accents: Readonly<Record<Ability, Readonly<Record<string, string>>>>;
 };
 
 /** Ears: the figure's index 0 is her right (-X), 1 her left. */
@@ -160,8 +160,8 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
     materials.push(made);
     return made;
   };
-  const slotNames = Object.keys(TABLES.slots ?? {});
-  const slotKeys = slotNames.map((name) => TABLES.slots![name]!);
+  const slotNames = Object.keys(TABLES.slots);
+  const slotKeys = slotNames.map((name) => TABLES.slots[name]!);
   /** Each painted mesh: its slot per vertex, decoded once, and the colours it is painted. */
   const painted: { readonly slot: Uint8Array; readonly colours: BufferAttribute; readonly mesh: Mesh }[] = [];
   const toon = (map: Texture | null): MeshToonMaterial => {
@@ -321,7 +321,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
         // The face is white (the atlas shows unmultiplied); a power's own
         // things are its accents, named in the house palette.
         if (name === 'face') return 0xffffff;
-        const named = look === 'base' ? undefined : TABLES.accents?.[look]?.[name];
+        const named = look === 'base' ? undefined : TABLES.accents[look][name];
         const value = named ? (PALETTE as Readonly<Record<string, number>>)[named] : undefined;
         return value ?? with_.ear;
       }
@@ -415,7 +415,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       // How far in the chain's joints are at rest, and the surface.
       const joints = earJoints[index]!;
       let centre = -Infinity;
-      for (const joint of joints.slice(2)) centre = Math.max(centre, sinkInto(scratch.setFromMatrixPosition(joint.matrixWorld).applyMatrix4(toMiddle), earBody));
+      for (const joint of joints.slice(1)) centre = Math.max(centre, sinkInto(scratch.setFromMatrixPosition(joint.matrixWorld).applyMatrix4(toMiddle), earBody));
       const pivot = earPivot.setFromMatrixPosition(joints[0]!.matrixWorld).applyMatrix4(toMiddle);
       let surface = -Infinity;
       const mesh = worn[index];
@@ -573,6 +573,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
             bends: rest,
             scale: metres,
             down: earDown,
+            holds: true,
             stiffness: pose.earStiffness ?? 1,
             drag: pose.earDrag ?? 1,
             wind: earWind,
