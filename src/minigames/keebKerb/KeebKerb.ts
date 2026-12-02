@@ -181,7 +181,7 @@ class KeebKerb implements MiniGame {
       this.phase = 'finale';
       this.phaseTime = 0;
       this.finaleBursts = 0;
-      this.hud?.say('You did it!', 2);
+      this.hud?.say('You did it!', CLEAR_PAUSE);
       return;
     }
     const next = this.levelIndex + 1;
@@ -192,7 +192,7 @@ class KeebKerb implements MiniGame {
     }
     this.phase = 'clear';
     this.phaseTime = 0;
-    this.hud?.say('Hooray!', 1.6);
+    this.hud?.say('Hooray!', CLEAR_PAUSE);
   }
 
   // ---------------------------------------------------------------- frame

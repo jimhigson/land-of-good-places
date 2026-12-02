@@ -77,6 +77,8 @@ const HERO_DRAWN_WIDTH = HERO_WIDTH * 1.08;
 
 /** Ground runs deep below the level, so an upright phone sees soil and not the void. */
 const SOIL_DEPTH = 14;
+/** How far ground at a level's edge carries on past it. */
+const EDGE_OVERHANG = 3;
 
 const SPARKLE_CAPACITY = 160;
 const SPARKLE_COLOURS = [0xffe066, 0xff8fc0, 0x87c9ff, 0x8fe39a, 0xffffff, 0xc9a9ff];
@@ -250,9 +252,13 @@ export class KeebView {
         }
         const from = tx;
         while (tx < width && tileAt(level, tx, ty) === TILE_SOLID) tx++;
+        // Ground that meets the level's edge carries on past it, so the camera's
+        // last half-metre of overshoot shows soil rather than an empty sky.
+        const left = from === 0 ? -EDGE_OVERHANG : from;
+        const right = tx === width ? width + EDGE_OVERHANG : tx;
         const to = tx;
         const bottom = ty === 0 ? -SOIL_DEPTH : ty;
-        batch.add(new BoxGeometry(1, 1, 1), theme.groundFill, (from + to) / 2, (bottom + ty + 1) / 2, -0.4, to - from, ty + 1 - bottom, 2.2);
+        batch.add(new BoxGeometry(1, 1, 1), theme.groundFill, (left + right) / 2, (bottom + ty + 1) / 2, -0.4, right - left, ty + 1 - bottom, 2.2);
         // Little pebbles in the soil.
         for (let x = from + 0.7; x < to - 0.3; x += 2.3) {
           batch.add(new SphereGeometry(0.5, 8, 6), shade(theme.groundFill, 0.85), x, ty + 0.4 - ((x * 7) % 3) * 0.1, 0.7, 0.26, 0.18, 0.1);
@@ -269,7 +275,9 @@ export class KeebView {
         const from = tx;
         while (tx < width && capped(tx)) tx++;
         const to = tx;
-        batch.add(new BoxGeometry(1, 1, 1), theme.groundTop, (from + to) / 2, ty + 0.9, -0.4, to - from + 0.08, 0.28, 2.3);
+        const left = from === 0 ? -EDGE_OVERHANG : from;
+        const right = to === width ? width + EDGE_OVERHANG : to;
+        batch.add(new BoxGeometry(1, 1, 1), theme.groundTop, (left + right) / 2, ty + 0.9, -0.4, right - left + 0.08, 0.28, 2.3);
         for (let x = from + 0.25; x < to; x += 0.5) {
           batch.add(new SphereGeometry(0.5, 8, 6), theme.groundTop, x, ty + 0.76, 0.72, 0.5, 0.3, 0.2);
         }
