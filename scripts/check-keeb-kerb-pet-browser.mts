@@ -20,7 +20,9 @@
  *    creature, so it is clicked where it is, the way a finger does, not waited
  *    on to hold still — and again, a lunge at a time, if it bolted before she
  *    got there. Each lunge is given {@link LUNGE_MS}, about what a child waits
- *    before tapping again.
+ *    before tapping again. When it cannot be clicked from where she stands
+ *    (off screen, or the click missed it), she walks {@link WALK_TOWARDS_M}
+ *    towards it on a click of the floor, as a child would.
  * 5. **It is hers and in her line**: a parade member is `pet.keebKerb`, the
  *    autosave writes it to her inventory unstowed, and it is gone from the room.
  * 6. **It never comes back**: not in the room over the next
@@ -50,10 +52,29 @@ const APPEARS_MS = 12_000;
 /** How long she watches it before chasing, and how far it must cover in that time to count as wandering. */
 const WATCH_MS = 4_000;
 const WANDERS_M = 2;
-/** How long the chase may take: tap, chip, walk, and again if it bolted. */
-const CHASE_MS = 120_000;
-/** How long she follows one lunge before tapping it again. */
-const LUNGE_MS = 1_500;
+/**
+ * How long the chase may take: tap, chip, walk, and again if it bolted. A
+ * chase has luck in it by design, and CI draws slower than wall time, so this
+ * is generous rather than a tight fit to what was seen locally.
+ */
+const CHASE_MS = 240_000;
+/**
+ * How long she follows one lunge before pressing again: twice a second, the
+ * way a child who means it taps. Each press re-aims her at where it is now
+ * (`Selection.commitZone`), so she pursues it rather than visiting where it
+ * was. At 1.5 s a lunge, local catches took anything from 5 to 94 s.
+ */
+const LUNGE_MS = 500;
+/**
+ * When it cannot be clicked from where she stands — off the bottom of the
+ * screen, which the south of the room is while she is in the north — she is
+ * walked this far towards it by a click on the floor, which is always on
+ * screen this close to her, and the camera brings it back into view.
+ */
+const WALK_TOWARDS_M = 3;
+/** Clicks keep this far inside the canvas, CSS pixels, and below the Menu button. */
+const SCREEN_INSET_PX = 40;
+const MENU_CLEAR_PX = 100;
 /** How long the room must stay empty after the catch: the roof would have grown three more by then. */
 const STAYS_GONE_MS = 12_000;
 /** The autosave runs every 5 s (`SaveSystem`); two of those and some. */
@@ -109,19 +130,54 @@ function look(r: Room): void {
 /** Where on the page a world point is drawn, through the game's own camera. */
 async function screenPoint(page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number } | null> {
   return page.evaluate(
-    ({ x, y, z }) => {
+    ({ x, y, z, inset, menu }) => {
       const g = (globalThis as { game?: any }).game;
       const camera = g.camera.camera;
       const canvas = document.querySelector('canvas');
       if (!canvas) return null;
       camera.updateMatrixWorld();
       const v = g.player.position.clone().set(x, y, z).project(camera);
-      if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1) return null;
+      if (v.z > 1) return null;
       const rect = canvas.getBoundingClientRect();
-      return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+      const px = rect.left + ((v.x + 1) / 2) * rect.width;
+      const py = rect.top + ((1 - v.y) / 2) * rect.height;
+      if (px < rect.left + inset || px > rect.right - inset || py < rect.top + menu || py > rect.bottom - inset) return null;
+      return { x: px, y: py };
     },
-    { x, y, z },
+    { x, y, z, inset: SCREEN_INSET_PX, menu: MENU_CLEAR_PX },
   );
+}
+
+/**
+ * A screenshot for whoever reads a failure. Evidence, not an assertion: a
+ * loaded machine that cannot draw one in time says so on stderr and the check
+ * goes on to the things it does assert.
+ */
+async function shot(page: Page, name: string): Promise<void> {
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, timeout: 20_000 }).catch((error: unknown) => {
+    process.stderr.write(`  note: no screenshot ${name}.png (${error instanceof Error ? error.message.split('\n')[0] : String(error)})\n`);
+  });
+}
+
+/**
+ * Presses the *"Catch it!"* chip if one is offered within `timeoutMs`: by a
+ * click where it is drawn, because it rides on the running creature and never
+ * holds still for Playwright's `click()`. Never any other chip — standing at
+ * Keeb-Kerb's cabinet offers "Play", which is not what she came for.
+ */
+async function pressCatchIt(page: Page, timeoutMs: number): Promise<boolean> {
+  const chip = page.locator('.action-chip', { hasText: 'Catch it!' }).first();
+  const shown =
+    timeoutMs > 0
+      ? await chip
+          .waitFor({ state: 'visible', timeout: timeoutMs })
+          .then(() => true)
+          .catch(() => false)
+      : await chip.isVisible().catch(() => false);
+  const box = shown ? await chip.boundingBox().catch(() => null) : null;
+  if (!box) return false;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  return true;
 }
 
 const browser = await chromium.launch({ headless: true });
@@ -179,7 +235,7 @@ try {
     } else {
       ok(`a wild Keeb-Kerb is in the room at (${first.x.toFixed(1)}, ${first.z.toFixed(1)}), ${((Date.now() - lookStarted) / 1000).toFixed(1)} s after she came in`);
       if (r.wild.length !== 1) fail(`the room has ${r.wild.length} creatures out, expected one Keeb-Kerb: ${JSON.stringify(r.wild)}`);
-      await page.screenshot({ path: `${SHOTS}/1-wandering.png` });
+      await shot(page, '1-wandering');
       let path = 0;
       let last = { x: first.x, z: first.z };
       const watchStarted = Date.now();
@@ -195,9 +251,22 @@ try {
       if (path < WANDERS_M) fail(`Keeb-Kerb covered only ${path.toFixed(2)} m in ${WATCH_MS} ms: standing, not wandering`);
       else ok(`it wanders: ${path.toFixed(1)} m in ${WATCH_MS / 1000} s`);
 
-      // 4. She catches it: click it, then "Catch it!", again if it bolted.
+      // 4. She catches it: a "Catch it!" chip already offered is pressed; else
+      // a click on it, then its chip; else (off screen, or the click did not
+      // land on it) a walk towards it — again until it is hers.
       let taps = 0;
       let chips = 0;
+      let walks = 0;
+      const lunge = async (): Promise<void> => {
+        // Let her go, the way a child waits; look at it all the while.
+        const until = Date.now() + LUNGE_MS;
+        while (Date.now() < until) {
+          await page.waitForTimeout(100);
+          r = await room(page);
+          look(r);
+          if (r.line.includes(PET_ID)) return;
+        }
+      };
       const chaseStarted = Date.now();
       while (Date.now() - chaseStarted < CHASE_MS) {
         r = await room(page);
@@ -208,38 +277,37 @@ try {
           await page.waitForTimeout(100);
           continue;
         }
-        const at = await screenPoint(page, target.x, 0.6, target.z);
-        if (!at) {
-          await page.waitForTimeout(200);
+        if (await pressCatchIt(page, 0)) {
+          chips += 1;
+          await lunge();
           continue;
         }
-        await page.mouse.click(at.x, at.y);
-        taps += 1;
-        const chip = page.locator('.action-chip', { hasText: 'Catch it!' }).first();
-        const shown = await chip
-          .waitFor({ state: 'visible', timeout: 1500 })
-          .then(() => true)
-          .catch(() => false);
-        const box = shown ? await chip.boundingBox().catch(() => null) : null;
-        if (!box) continue;
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-        chips += 1;
-        // Let her lunge, the way a child waits; look at it all the while.
-        const walkUntil = Date.now() + LUNGE_MS;
-        while (Date.now() < walkUntil) {
-          await page.waitForTimeout(100);
-          r = await room(page);
-          look(r);
-          if (r.line.includes(PET_ID)) break;
+        const at = await screenPoint(page, target.x, 0.6, target.z);
+        if (at) {
+          await page.mouse.click(at.x, at.y);
+          taps += 1;
+          if (await pressCatchIt(page, 1000)) {
+            chips += 1;
+            await lunge();
+            continue;
+          }
         }
+        const away = Math.hypot(target.x - r.her.x, target.z - r.her.z);
+        const k = Math.min(1, WALK_TOWARDS_M / Math.max(away, 1e-6));
+        const towards = await screenPoint(page, r.her.x + (target.x - r.her.x) * k, 0, r.her.z + (target.z - r.her.z) * k);
+        if (towards) {
+          await page.mouse.click(towards.x, towards.y);
+          walks += 1;
+        }
+        await lunge();
       }
       r = await room(page);
       if (!r.line.includes(PET_ID)) {
-        fail(`no Keeb-Kerb in her line after ${CHASE_MS / 1000} s of chasing (${taps} taps on it, ${chips} "Catch it!" presses; line: ${r.line.join(', ')})`);
+        fail(`no Keeb-Kerb in her line after ${CHASE_MS / 1000} s of chasing (${taps} clicks on it, ${chips} "Catch it!" presses, ${walks} walks towards it; line: ${r.line.join(', ')})`);
       } else {
-        ok(`caught: Keeb-Kerb is in her line after ${taps} taps on it and ${chips} "Catch it!" presses, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
+        ok(`caught: Keeb-Kerb is in her line after ${taps} clicks on it, ${chips} "Catch it!" presses and ${walks} walks towards it, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
         await page.waitForTimeout(1500);
-        await page.screenshot({ path: `${SHOTS}/2-caught.png` });
+        await shot(page, '2-caught');
       }
 
       // 5. Gone from the room, and saved as hers.
@@ -291,7 +359,7 @@ try {
   else ok(`after a reload, back in the room for ${STAYS_GONE_MS / 1000} s: no Keeb-Kerb wandering`);
   if (!back.line.includes(PET_ID)) fail(`after a reload Keeb-Kerb is not in her line (${back.line.join(', ')})`);
   else ok('after a reload Keeb-Kerb is still in her line');
-  await page.screenshot({ path: `${SHOTS}/3-after-reload.png` });
+  await shot(page, '3-after-reload');
 
   // 3, over the whole visit.
   const inside = looks.filter((one) => !one.clear);
