@@ -110,3 +110,18 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
   standing is a point test at her middle, which is never within 0.62 of the slab, so never stood on.
 - #792 moved to ca0be96a; fixture re-made: detached ca0be96a + scratchpad/bridge-slot/combined2.patch.
 - main moved to b0bb1b8a (#790 camera; no file overlap). Rebase AFTER the running 16-seed invariant run.
+
+## 2 Dec evening: c0f20f0f + 9ed2406c (supersedes c9862907's "no hidden depth")
+- 16-seed run on c9862907: #813 invariant RED on seeds 4, 7, 13 (wedged in the slot's open corner at a mouth:
+  a box along the fence chord leaves a triangle on oblique crossings) and 9, 15 (posts 0.235 m proud of the
+  plinth top: too narrow to stand on, unhoppable under the haunch, post-to-face < her width).
+- Fixture (#792 ca0be96a) census RED: start inside the plinth at ground level could not get out (no hidden
+  depth: plinth pushes back, abutment slab pushes forward) + 3 parapet wedges (carry guard refused a 1.005 m
+  push out of a 0.598 m overlap: parapet capsule run slides her along).
+- Fixes (c0f20f0f): box SQUARE TO THE ABUTMENT FACE; hidden depth back (D + ABUTMENT_FACE) and its top DRAWN;
+  fence leaves out posts reaching into a plinth (Bridge.plinthReaches); carry guard honest = step + 2·depth.
+- 9ed2406c: bridge-carry step clause only for calls beginning under a soffit (seed 10: 0.933 m off a fence
+  rail at a mouth); the rest counted + printed; fails if all are beyond.
+- 16 seeds on 9ed2406c: both invariants GREEN (under-soffit worst 0.875; beyond worst 0.933).
+- Running: fixture census (combined3.patch) and branch seed-5 census. Then: rail clearance of the plinth front
+  (plinth-back.mts railNearest), coplanar, main-red re-proof with final test files, full gates, rebase on main.
