@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   PointLight,
   Quaternion,
+  Sphere,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -283,7 +284,8 @@ export function createFerrisWheelProp(
   const spokes = new InstancedMesh(spokeGeometry, cream, CARS * 2);
   spokes.name = 'spokes';
   spokes.castShadow = true;
-  spokes.frustumCulled = false;
+  // Culled as one: the spokes never move within the wheel, which turns them
+  // all together, so the sphere three takes off them once holds for good.
   const matrix = new Matrix4();
   const position = new Vector3();
   const quaternion = new Quaternion();
@@ -311,18 +313,24 @@ export function createFerrisWheelProp(
   pods.name = 'gondolas';
   pods.castShadow = true;
   pods.receiveShadow = true;
-  pods.frustumCulled = false;
 
   const canopyGeometry = new CylinderGeometry(1.02, 1.02, 0.24, 14);
   const canopies = new InstancedMesh(canopyGeometry, toonMaterial(0xffffff), CARS);
   canopies.name = 'gondola-canopies';
   canopies.castShadow = true;
-  canopies.frustumCulled = false;
 
   const hangerGeometry = new CylinderGeometry(0.07, 0.07, 1.15, 6);
   const hangers = new InstancedMesh(hangerGeometry, frameDeep, CARS);
   hangers.name = 'gondola-hangers';
-  hangers.frustumCulled = false;
+
+  // **Culled by one sphere round the hub.** The cars are re-posed every frame,
+  // so a sphere three took off them once would go stale — but none is ever
+  // further from the hub than the rim plus its hang plus the half-diagonal of a
+  // car (7 + 1.5 + 1.36 m), so this one holds every pose. Unculled, all twelve
+  // were drawn whenever the wheel was anywhere at all, on screen or behind her
+  // (`check:cull-audit`, the slide on #792's seed 5).
+  const carsReach = new Sphere(new Vector3(), RIM_R + HANG + 1.5);
+  for (const mesh of [pods, canopies, hangers]) mesh.boundingSphere = carsReach.clone();
 
   const carColour = new Color();
   for (let i = 0; i < CARS; i += 1) {
@@ -344,7 +352,7 @@ export function createFerrisWheelProp(
   const bulbMaterial = new MeshBasicMaterial({ toneMapped: false });
   const bulbs = new InstancedMesh(new SphereGeometry(0.17, 10, 8), bulbMaterial, bulbCount);
   bulbs.name = 'wheel-bulbs';
-  bulbs.frustumCulled = false;
+  // Fixed on the rim, which turns as one: culled by the sphere three takes once.
   for (let i = 0; i < bulbCount; i += 1) {
     const angle = (i / bulbCount) * TAU;
     position.set(Math.cos(angle) * RIM_R, Math.sin(angle) * RIM_R, 0);

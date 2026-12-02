@@ -5,6 +5,8 @@ import { BuildingFrame } from '../buildingFrame';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { END_HALF } from './props';
 import { libraryTopOver } from '../../art/models/libraryKit';
+import { PLAYER_RADIUS } from '../../core/constants';
+import { FOOT_HALF_WIDTH } from '../measuredTop';
 import {
   LIBRARY_DEN_DOOR_HALF,
   LIBRARY_DOOR_HALF,
@@ -230,20 +232,46 @@ export function registerLibraryShellCollision(collision: CollisionWorld, frame: 
   // the sphere bows under that straight line — by L²/8R, 0.16 m along the
   // 17 m back edge, where she stood over the drawn plinth (seeds 2, 3, 7, 9, 13
   // and 14). Two metres is under 3 mm.
-  const addPieces = (x1: number, z1: number, x2: number, z2: number, height: number): void => {
+  //
+  // **And where the ledge behind an edge has no room for her, the edge is the
+  // foot of the wall.** Round the cella the plinth stands out past the ring's
+  // outer faces by 0.62 m at the sides and 0.6 m at the back, and her body is
+  // 0.62 m round her centre: over the ledge her centre is nearer the wall
+  // than her radius everywhere, so nothing can ever lift her onto it. As a
+  // stone-high edge it let her body in anyway, wherever her feet came within
+  // `JUMP_CLEARANCE_GRACE` of its top — a hillside rising to the stone, or a
+  // jump — and the moment the ground fell away under her she was deep in
+  // stone she could see, escorted out slower than she walked back in: on
+  // #792's seed 5, whose west side stands 0.2 m proud, she walked its whole
+  // length with her body 0.6 m into the plinth. For a body her size there is
+  // no ledge there, so its edge stands to the ring's own top, and its top is
+  // nowhere to land (`toppedNarrow`). Beside the portico the ledge is the
+  // portico's floor, and its edge stays the stone's.
+  const ledgeHolds = (width: number): boolean => width - PLAYER_RADIUS >= 2 * FOOT_HALF_WIDTH;
+  const sideHolds = ledgeHolds(plan.plinthHalfX - plan.cellaHalfX);
+  const backHolds = ledgeHolds(plan.cellaBackZ - plan.plinthBackZ);
+  const addPieces = (x1: number, z1: number, x2: number, z2: number, height: number, holds = true): void => {
     const pieces = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / EDGE_PIECE));
     for (let i = 0; i < pieces; i += 1) {
       const u0 = i / pieces;
       const u1 = (i + 1) / pieces;
-      add(edges, x1 + (x2 - x1) * u0, z1 + (z2 - z1) * u0, x1 + (x2 - x1) * u1, z1 + (z2 - z1) * u1, t, height);
+      const piece = (top: number) => (): void => add(edges, x1 + (x2 - x1) * u0, z1 + (z2 - z1) * u0, x1 + (x2 - x1) * u1, z1 + (z2 - z1) * u1, t, top);
+      if (holds) piece(height)();
+      else collision.toppedNarrow(0, piece(plan.height));
     }
   };
   // Each side, back to front, in runs of one drawn height: the plinth, then
-  // each tread of the steps down to the path (`edgeRun`).
+  // each tread of the steps down to the path (`edgeRun`) — the plinth's run
+  // split where the cella's front ends and the portico begins.
   for (const x of [px, -px]) {
-    for (const run of edgeRuns(x, plan.plinthBackZ + t, plan.stepFrontZ - t)) addPieces(x, run.fromZ, x, run.toZ, run.top);
+    for (const run of edgeRuns(x, plan.plinthBackZ + t, plan.stepFrontZ - t)) {
+      if (run.fromZ < plan.cellaFrontZ && plan.cellaFrontZ < run.toZ) {
+        addPieces(x, run.fromZ, x, plan.cellaFrontZ, run.top, sideHolds);
+        addPieces(x, plan.cellaFrontZ, x, run.toZ, run.top);
+      } else addPieces(x, run.fromZ, x, run.toZ, run.top, sideHolds || run.fromZ >= plan.cellaFrontZ);
+    }
   }
-  addPieces(px, plan.plinthBackZ + t, -px, plan.plinthBackZ + t, plan.plinthTop);
+  addPieces(px, plan.plinthBackZ + t, -px, plan.plinthBackZ + t, plan.plinthTop, backHolds);
 
   const columns = plan.columns.map((column) => {
     const at = frame.foot(column.x, column.z);
