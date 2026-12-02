@@ -232,17 +232,20 @@ Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratc
 ## Review + QA round (2 Dec evening) - TODO, tick as done
 Review comment 7358743467 (changes requested) + QA via main. ONE heavy job at a time (Mac load ~250).
 Preview 63fff181 verified headless (phone+desktop, 0 errors): https://pr-795-63fff18-land-of-good-places.blockstack.workers.dev/keeb-kerb?level=1
-- [ ] R1 check:boot-chunk LAZY_MODULES += glbAsset.ts, glbFigure.ts, art/assets/keebKerbGlb.ts,
-      keebKerbLowGlb.ts, keebKerbPersonas.json, personas.ts; prove red with a static import in main.ts.
-- [ ] R2 glbFigure dispose(): skeleton.dispose() per unique skeleton (9 bone DataTextures leak per visit);
-      check:keeb-kerb-browser asserts renderer.info.memory.textures before == after open/close cycles; red-proof.
+- [x] R1 check:boot-chunk LAZY_MODULES += glbAsset.ts, glbFigure.ts, art/assets/keebKerbGlb.ts,
+      keebKerbLowGlb.ts, keebKerbPersonas.json, personas.ts (66 asserted). RED: static import of
+      glbFigure in main.ts -> "FAIL src/minigames/keebKerb/glbFigure.ts is in the boot set" + the JSON.
+- [x] R2 skeleton.dispose() in glbFigure dispose. check:keeb-kerb-browser "visits": 3 open/leave cycles,
+      green 75/75/75 textures, 754 geometries. RED (no skeleton.dispose): 80/85/90 -> "each visit leaves 5 texture(s)".
 - [ ] R3 check:keeb-kerb "whole of her" (~l.605) + "personality" (~l.1053) measure createHero(ARTIST_HERO);
       glb ears at 30/90/144 fps (frame-rate drift clause); reprove red (reviewer's mutation: frameStep = drive.frame).
 - [ ] R5 EAR_ROOT/EAR_CLEAR from keebKerbPersonas.json (ask Artist aa635d6f41e720ef5 to export);
       power colours ONE owner: PALETTE via JSON accents (outfits.ts / abilities.ts / look.ts hex);
       slotColour must throw/warn on a missing PALETTE name, not fall back silently.
-- [ ] Q1 card lockout: discard presses made during the 0.5 s lockout (confirmQueued in controls.ts);
-      finale card stays until a deliberate press after the lockout.
+- [x] Q1 KeebKerb.cardAnswered() spends presses every frame of clear/finale; only after opensAt counts;
+      TUNING.finaleLockout 2 s (cards keep 0.5). Browser clause mashThroughLockout (game clock, DEV handle
+      phaseTime/cardPressesIgnored): green 13 + 37 presses thrown away. RED (old queue): "level 1's card:
+      8 Space press(es) during its lockout closed it ('play', level 2)" + finale "('left the game')".
 - [ ] Q2 touch-appropriate tips for EVERY power (like the swallow tip); toast wraps within 390 px.
 - [ ] Q3 soften base's mid-air "determined" frown (reads as Spark's cross).
 - Review item 4 (enemies primitive): Jim says leave them. Should-fix (not required): 120 fps cost in ms,
