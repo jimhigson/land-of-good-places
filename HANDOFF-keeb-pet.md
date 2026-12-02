@@ -143,3 +143,24 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   in LAZY_MODULES — import them dynamically from pets.ts); dispose clones' skeletons. createPet is sync, the asset is
   async: measure-once consumers (petBedFit.measureLargestSleeper, WildPets planRadius, HotelGuests avatar, Node checks)
   need the body ready first.
+
+## glb swap (coordinator order step 2) — done in 7c128131..da69f44e
+- Body: pets.ts `KEEB_KERB_PET_BODY` = LazyPart over chunkPart('src/art/models/keebKerbPetFigure.ts') ->
+  loadKeebKerbAsset('pet') -> createKeebKerbGlbFigure(asset, {outlines:true, earPhysics:TUNING}). No ear droop (hero's ears).
+  createPet('keebKerb') THROWS if the body is not loaded (never a stand-in: measured-once consumers).
+- Gates: ShopItem.body + modelReady/ownedLazyBodies/LAZY_BODIES (catalogue); Parade.joinOnceLoaded; BackpackPeek;
+  CarriedItem; Hotel HOTEL_PARTS (furnish/furnishIfLoaded/prefetch); interiorsToPreload adds bodies for hotel/arcade;
+  main.ts preloads owned bodies; arcade population 0 until loaded + askForWildKeebKerb (World, when ARCADE_ROOM loaded).
+- Node: scripts/lib/keebKerbPetBody.mts provides (images:false); eagerInteriors imports it; check:assets,
+  check:backpack-peek, test/arcade/wildKeebKerb.test.ts import it directly.
+- measure.ts visiblePoints now getVertexPosition (skin+morph aware); no prior park mesh was skinned/morphed.
+- Dispose frees skeletons (pets.ts disposeSkeletons) — independent of #795's figure fix.
+- SIZE (visible, Jim's call — flagged to coordinator): glb at standard 1.46 h is 1.70 w (arms alone 1.36 file units):
+  wider than her, through its bed canopy asleep. sizeKeebKerb caps at widest OTHER companion (puff 1.234):
+  Keeb-Kerb 1.234 w x 1.033 h x 0.833 d. Asleep 0.833x1.234x0.999 inside puff's 1.284x1.234x1.530; bed fit unchanged.
+  check:assets parity rule restated (standard height OR exactly widest-other width), stderr note; RED proved
+  (0.9x cap -> "builds 0.930 m tall and 1.111 m wide ... widest other 1.234", exit 1).
+  Gondola row re-measured: top 1.033 w 1.234 d 0.833 -> PASS (side reach 1.667/1.8).
+- Local green: tsc, typecheck:test, check:assets, check:backpack-peek, check:hotel, check:exits,
+  check:gondola-sightline, vitest arcade test. Pending: check:pet-slide, build + check:boot-chunk, served browser check.
+- Gap (not fixed, pre-existing): no check naps every companion against its canopy (check:hotel naps 2 casts only).
