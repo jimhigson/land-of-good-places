@@ -47,6 +47,9 @@ Order: (1) base blockout renders to main ~45 min in, (2) 5-up of forms, (3) cont
 - [x] ASSET_MANIFEST #45, package.json blend:keeb-kerb / render:keeb-kerb.
 - [x] Jim on the personas: "looks much better" (approved, Bubble fix stands).
 - [x] glbs validated, told main (head 6f55317b); main tells the engineer to merge the art branch.
+- [x] engineer (a649d14472671318a) asked for runtime tables: export now writes src/art/assets/keebKerbPersonas.json
+      (atlas layout, eye/mouth frame indices, EXPRESSIONS by figure.ts name incl. blink, personas with raw values +
+      glTF quaternions). lift = persona's own; Boing adds coilRestHeight × coil Y scale. Pushed 9893d90b.
 - [ ] stay available for fixes once she is in the game; then remove worktrees
       (.claude/worktrees/keeb-kerb-blender, .claude/worktrees/keeb-kerb-qa-shots).
 
