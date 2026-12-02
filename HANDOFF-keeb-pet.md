@@ -29,12 +29,27 @@ Dev server: port 5861 `--strictPort`, kill by PID. Headless playwright-core only
 - Warm-up: whatever is in the scene graph (`boot/shaderWarmup.ts`). Toon+vertexColors
   programs exist via `world/staticBatch.ts` folded batches.
 
-## Plan
-1. `art/models/keebKerbPet.ts` builder from look.ts; `createPet('keebKerb')`.
-2. Catalogue `pet.keebKerb`; one availability switch.
-3. `?pet=<species>` URL param for the deep link.
-4. Checks: extend per-species lists; prove red by removing it from one.
-5. Screenshots (following / ride / bed) on `qa-screenshots` `keeb-kerb-pet/`.
+## Decisions / state
+- PR #801 (draft). Pet = `createKeebKerbFigure()` (figure.ts, owned by game engineer) wrapped in
+  `createKeebKerbPet()` in `art/models/pets.ts`: sizer to PET_RENDER_HEIGHT, `head` is a proxy whose
+  rotation x -> figure `nod`, y -> turn group; expressions -> `blink`/`grin`; walk -> `walk`+`stride`.
+- Switch: `KEEB_KERB_PET_UNLOCK` in `src/world/building/shops/keebKerbPet.ts` ('likeTheOtherPets' |
+  'byFinishingTheGame'); `awardKeebKerbPet()` there must be called by the arcade's finish (feat/arcade-791).
+- Deep link: `?pet=<species>` on any deep link (main.ts `grantDebugPet`), e.g. `/spawn?pos=0,30&pet=keebKerb`.
+- Merged figure pose fields: blink/nod/grin (2c7b07e9), stride (c80cd331, branch feat/keeb-kerb-791-stride).
 
-## State
-- [ ] model  - [ ] catalogue + switch  - [ ] deep link  - [ ] checks  - [ ] PR  - [ ] screenshots
+## KNOWN FAILURES (waiting on `earDroop` from the game engineer; do NOT use vy or fork figure.ts)
+- Pet is 1.61 m wide (ears at rest spread). Asleep in a pet bed (rolled on its side) the top ear goes
+  up through the canopy (screenshot bed-03). Ferris outer chair reach 1.85 > 1.80 side glass.
+- When `earDroop` lands: droop 1 asleep (1.115 m), ~0.6 elsewhere (~1.31 m, puff-like).
+
+## Measurements (precise Box3, metres)
+- keebKerb standing w 1.606 h 1.460 d 1.086; puff w 1.234; bed fit unchanged (spans x 1.09 z 1.49 < snake 1.71 / puff 1.53).
+
+## Gotcha
+- NEVER `git stash` here: refs/stash is shared by every worktree. An empty `git stash` + `pop` popped
+  another agent's stash (restored with `git stash store` c3ad2d75, 2 Dec).
+
+## Todo
+- [x] model  - [x] catalogue + switch  - [x] deep link  - [ ] pen of five  - [ ] statue row check
+- [ ] checks + red proof  - [ ] GL programs  - [ ] phone  - [ ] screenshots  - [ ] gondola table
