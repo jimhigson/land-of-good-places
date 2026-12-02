@@ -202,6 +202,9 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  * - `hover-any-air` (train): the hover rescue as it was — any second in the
  *   air within its span, nothing pushing her — clause 13's hopping under a
  *   canopy must find a rescue.
+ * - `no-hold` (train): the check's own hold on the train never told to it —
+ *   the control on the hold itself: clause 13's drops, each asked once the
+ *   dwell is over with the train held, must find it gone from the station.
  * - `put-down-ignores-train` (train): the put-down rule asked of the world
  *   without the train in it — clause 13 must find a put-down, or a rescue,
  *   leaving her inside it or wedged against it.
@@ -217,6 +220,7 @@ const PROOFS = [
   'sealed-line', 'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'parapets-to-ground', 'drawn-step', 'no-crack-rules', 'narrow-wedges', 'feet-judged',
   'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her',
   'train-blind-mid-jump', 'train-band-two-metres', 'hover-any-air', 'child-left-on-line', 'low-vault', 'train-ignores-her-line',
+  'no-hold',
 ];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`SOLIDS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 /** The frame rate the census simulates her at: 60 unless `SOLIDS_FPS` asks for another (never in the chain). */
@@ -2459,15 +2463,22 @@ if (inPart('train')) {
     const clock = { dt: 1 / 60, elapsed: 0, frame: 0, input: STILL_INPUT as unknown as FrameContext['input'], playerPosition: player.position, cameraForward: camera.forward };
     /**
      * **Holding it standing**, while a test needs it to stand still rather than
-     * to decide to: a child of the crowd stood on the line just ahead of its
-     * nose, every frame — the train waits for her as it waits for anybody
-     * (clause 8). `null` lets it go.
+     * to decide to: a child-sized body on the line just ahead of its nose,
+     * told to the train the way the crowd is (`keepClearOf`) — it waits for it
+     * as it waits for anybody (clause 8). `null` lets it go.
+     *
+     * The check's own body, not a child of the crowd. It used to be the first
+     * child not in a train seat, written to the line every frame — and a child
+     * sitting on a bench or up a tree is put back where she sits by her own
+     * pose every frame, so on seeds 0, 8 and 12 the train saw nobody ahead,
+     * left at the end of its 8 s dwell in the middle of the 9 s hold, and the
+     * drops reported a train that "never stood at a station" (#805). The
+     * crowd's own wiring is clause 8's to ask, and it does; this is scaffolding.
      */
     let holdAt: Vector3 | null = null;
-    const holder = world.npcs.all.find((character) => !((character.driver as { trainSeat?: number | null }).trainSeat ?? null)) ?? null;
+    if (PROVE !== 'no-hold') train.keepClearOf(() => (holdAt ? [{ x: holdAt.x, y: holdAt.y, z: holdAt.z, radius: NPC_RADIUS }] : []));
     const hold = (on: boolean): void => {
-      if (!on || !holder) {
-        if (holdAt && holder) holder.position.set(ENTRANCE_PLAYER_X + 3, terrainHeight(ENTRANCE_PLAYER_X + 3, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
+      if (!on) {
         holdAt = null;
         return;
       }
@@ -2485,10 +2496,6 @@ if (inPart('train')) {
         clock.elapsed += dt;
         clock.frame += 1;
         clock.input = input as FrameContext['input'];
-        if (holdAt && holder) {
-          holder.position.copy(holdAt);
-          holder.setCarriedPose(holdAt.x, holdAt.z);
-        }
         player.update(clock as unknown as FrameContext);
         world.update(clock as unknown as FrameContext);
         parade.update(clock as unknown as FrameContext);
