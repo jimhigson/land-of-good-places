@@ -55,6 +55,8 @@ export interface KeebKerbDebug {
   readonly completeCalls: number;
   /** Where Keeb-Kerb's feet are on screen, 0..1 from the top left: for close-up screenshots. */
   heroOnScreen(): { readonly x: number; readonly y: number };
+  /** The view, for a harness that wants to pose or inspect the hero directly. */
+  readonly view: KeebView;
 }
 
 class KeebKerb implements MiniGame {
@@ -112,6 +114,9 @@ class KeebKerb implements MiniGame {
         },
         get sim() {
           return game.sim;
+        },
+        get view() {
+          return game.view;
         },
         heroOnScreen() {
           const at = game.view.hero.root.position.clone().project(game.view.camera);
