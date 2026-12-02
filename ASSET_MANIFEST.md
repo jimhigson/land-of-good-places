@@ -829,3 +829,42 @@ tallest-child post in the opening, colours read from the loader). Budget
   of it on the built park, marches at every post, and walks lanes through every
   opening both ways with and without the frame, with a narrowed-frame control;
   `pnpm run check:doorframes-glb` runs the shared GLB-kit questions.
+
+### 46 — The arcade claw machine (#825, part of #791; branch `art/claw-machine`)
+
+A freestanding claw machine, four-sided, that stands mid-room in the arcade.
+It has a pink cabinet with stars on every face and a glass case with lemon
+posts and glass shine. Inside are a gantry and a three-prong claw over a pit
+of two-tone prize capsules, with a mint chute well front-left and a prize door
+beneath it. The control ledge has a joystick, a drop button and a coin lamp.
+An indigo marquee sits on top, with glowing panels the game paints, bulbs, a
+star at each corner and a star topper.
+
+The pipeline:
+
+- `art/blend/claw_machine_build.py` → `claw_machine.blend` →
+  `claw_machine_export.py` → `src/art/assets/clawMachine.glb` →
+  `scripts/pack-claw-machine-asset.mts` → `clawMachineGlb.ts`.
+- `pnpm run blend:claw-machine` runs all three.
+- `pnpm run render:claw-machine` writes `art/renders/claw-machine/*.png` in
+  the game's look, including the room camera, the zoom, and the capsule open.
+
+It is about 20 000 triangles: 484 KB against a 560 KB budget. Shape only. The
+colours are in `src/art/models/clawMachineStyles.ts`, and the numbers are in
+the leaf `src/world/arcade/clawMachineDimensions.ts`. Nodes, pivots and how to
+drive them are in `art/blend/CLAW_MACHINE_CONTRACT.md`.
+
+- **One filled box** of 1.6 × 1.6 × 2.8 m. Every vertex is inside it
+  (asserted), including the prize door at its open limit.
+- **Moving parts are nodes whose origin is their pivot**: the stick and its
+  ball, the button, the prize door, the x-rail, the carriage, the cable
+  (scaled), the claw and its three prongs. The prongs carry a rest yaw and
+  close about their local X. The build measures the angles at which they grip
+  a capsule and at which they meet, and asserts them against the leaf. It also
+  asserts the claw's margins to the glass and over the pile at every corner of
+  the play area.
+- **The grabbable capsule is generic.** It is two cups, with the lid hinged at
+  the back, so any prize can be revealed inside. Its room for a prize and how
+  far the lid opens are measured and asserted.
+- **The pile** is 36 capsules dropped by simulation (seed 825). They are
+  exact spheres, so no capsule overlaps another, the glass or the chute.
