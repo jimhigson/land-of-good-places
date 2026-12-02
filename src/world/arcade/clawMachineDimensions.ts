@@ -54,11 +54,11 @@ export const CLAW_CABLE_REST = 0.16;
 /** The `claw` node's pivot (the top of its head) at rest: `CLAW_GANTRY_Y − CLAW_CABLE_REST`. */
 export const CLAW_REST_Y = 1.8;
 /** The lowest the `claw` pivot may go: here the open prongs' tips touch the pit floor. */
-export const CLAW_LOWEST_Y = 1.32;
+export const CLAW_LOWEST_Y = 1.331;
 /** Each prong turns this far about its own local X to close: the tips meet. 0 is open, as built. */
-export const CLAW_PRONG_CLOSED = 0.6;
+export const CLAW_PRONG_CLOSED = 0.53;
 /** ... and this far to grip a prize whose centre is level with the tips. */
-export const CLAW_PRONG_GRIP = 0.25;
+export const CLAW_PRONG_GRIP = 0.19;
 
 // --- the prizes, the chute and the prize door -----------------------------------
 
@@ -77,10 +77,3 @@ export const CLAW_DOOR_HALF_WIDTH = 0.125;
 export const CLAW_DOOR_BOTTOM_Y = 0.305;
 /** The door hangs from a hinge along its top edge, at this height. */
 export const CLAW_DOOR_TOP_Y = 0.615;
-
-// --- where she plays -----------------------------------------------------------
-
-/** Where she stands to play: x 0, z this, her feet on the floor. */
-export const CLAW_MACHINE_STAND_Z = 1.55;
-/** Her facing there (`Player.facing`, degrees): looking along −Z, into the machine. */
-export const CLAW_MACHINE_STAND_FACING = 180;
