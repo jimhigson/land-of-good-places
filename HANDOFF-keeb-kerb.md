@@ -100,6 +100,20 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
    plain-creature hue >= 12 deg from every power (red: old 3/4/2 deg). Browser check green, 111 programs.
    Shots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-level-{2,3,4}-screens.png
 9. [ ] waiting on Jim's verdict on the power transformations (keeb-kerb-powers-5up.png).
+   NOTE: a 3D Artist is remodelling Keeb-Kerb in Blender (branch art/keeb-kerb-blender, contract
+   art/blend/KEEB_KERB_CONTRACT.md). Do NOT extend the primitive figure's look; keep KeebKerbPose stable so
+   the glb swap is internal to figure.ts. Review the contract against everything figure.ts animates.
+10. [x] Jim: "level 3 didn't load" = the HMR dev server (Safari "Importing a module script failed" 3 s after
+   an edit reload; 1000+ unbundled modules from a Mac at load ~100), not level 3. Level 3 loads in dev and
+   prod, Chromium and WebKit, phone and desktop.
+   RULE NOW: Jim only ever gets a stable snapshot, never :5841.
+   - scratchpad/keeb-kerb-795/snapshot/publish.sh: builds the clean HEAD to builds/<sha>, flips `current`.
+   - snapshot/server.mjs <current> 5843 <log>: SPA fallback, 0.0.0.0, request log (time, IP), no-cache
+     index/sw/version. Arm with `kill -USR1 <pid>` AFTER verifying the URL (phone + desktop): exits 10 min
+     after arming with no non-Mac request, or 30 min after the last one. Mac's own requests don't count.
+   - snapshot/reload.mts: persistent-profile check that a reload gets the new build (passed 00497f23 ->
+     07cf2508 in 5.7 s with the service worker active on 127.0.0.1).
+   - First snapshot: 07cf2508 on http://192.168.0.99:5843/keeb-kerb?level=3, server PID 24391.
 
 Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratchpad root).
 
