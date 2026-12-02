@@ -37,9 +37,16 @@ Probe: `scratchpad/station-platform/probe.mts` (run with
   Worst deck gap per seed 0.45–0.65 m. Log: scratchpad/station-platform/red-all.log
 - [x] Fix (commit 78e4ce99): Station.surfaceYAt + drawn covers; ParkTrain.nearLine;
   check-solids bench clause uses station.surfaceYAt.
-- [ ] check:solids red on a steep station before, green after — seed 4 (checked-in,
+- [x] check:solids red on a steep station before, green after — seed 4 (checked-in,
   main) is red before: "station bench at (66.1, 11.5), 270° at 0.05 m: 0.28 m into it"
-  (scratchpad/station-platform/solids-4-before.log). After: running.
+  (scratchpad/station-platform/solids-4-before.log). After: "check:solids OK", exit 0.
+- [x] Invariant green on all 16 after the fix (worst deck 0.011 m — the stripe's 1 cm —
+  seat 0.000 drawn / 0.009 solid). Seed 15 needed places under the standing train
+  excluded (commit b60b13e7): a carriage swings 0.15 m in over Sunny Side's stripe on
+  the curve; she stands on the carriage there. Pre-existing train/platform clearance,
+  not this fix's.
+- [x] Screenshots on qa-screenshots/station-platform/ (93eb9832): feet 0.000 m off the
+  boards after at all three spots. Dev server killed.
 - Before screenshots (main code, dev server 5881): scratchpad/station-platform/shots/*-before.png,
   she floats +0.57 m (seed 4 Sunny open end), +0.46 (seed 4 Bluebell by bench), +0.62 (seed 13 Bluebell).
 - [ ] validate:parks
