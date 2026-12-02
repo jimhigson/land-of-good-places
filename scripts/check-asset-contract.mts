@@ -72,7 +72,7 @@ import { createBiscuit } from '../src/art/models/biscuit.ts';
 import { createKeeper } from '../src/art/models/keeper.ts';
 import { createMini } from '../src/art/models/mini.ts';
 import { createSpaceTurtle } from '../src/art/models/spaceTurtle.ts';
-import { createPet, PET_KINDS, PET_RENDER_HEIGHT } from '../src/art/models/pets.ts';
+import { createPet, PET_KINDS, PET_RENDER_HEIGHT, type PetHandle } from '../src/art/models/pets.ts';
 import { createBalloon } from '../src/art/models/balloons.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
 import { createGlasses, GLASSES_KINDS } from '../src/art/models/glasses.ts';
@@ -720,9 +720,58 @@ function checkPetHeightParity(): void {
  */
 const PET_HEIGHT_TOLERANCE = HEIGHT_TOLERANCE;
 
+/**
+ * **Every pet body the catalogue sells is in `PET_KINDS`** (#799).
+ *
+ * `PET_KINDS` is the one per-species list the rest of the park reads: the
+ * hotel corridor's statue row, the wild ones in the roof garden's long grass,
+ * the neighbours' pets in the ferris wheel's other cars, the breakfast feast's
+ * `paradePetKind`, and {@link checkPetHeightParity} above. A species missing
+ * from it is a pet that is sold, followed, ridden and put to bed perfectly, and
+ * silently absent from every one of those places. That is the classic bug when
+ * a species is added, and nothing else catches it: `PetKind` is a type, so
+ * `createPet('keebKerb')` still compiles with the list one short.
+ *
+ * So the catalogue is the ground truth. Every `kind: 'pet'` entry whose model
+ * is a `createPet()` body (a {@link PetHandle}, which says its own `kind`) must
+ * name a species `PET_KINDS` lists. RiPika's and the snakes' bodies come from
+ * their own builders and carry no species, so they are not asked; RiPika is
+ * in the list by hand, and the snakes are deliberately not pets of `pets.ts`.
+ */
+function checkPetKindsCoverTheCatalogue(): number {
+  const known: readonly string[] = PET_KINDS;
+  let asked = 0;
+  for (const item of [...SHOP_ITEMS, ...EGG_PRIZES]) {
+    if (item.kind !== 'pet') continue;
+    const handle = item.model() as AssetHandle & Partial<Pick<PetHandle, 'kind' | 'displayName'>>;
+    const species = handle.kind;
+    handle.dispose?.();
+    if (typeof species !== 'string' || typeof handle.displayName !== 'string') continue;
+    asked += 1;
+    if (!known.includes(species)) {
+      failures.push({
+        name: item.id,
+        problem:
+          `its model is createPet('${species}'), but PET_KINDS (art/models/pets.ts) does not list ` +
+          `'${species}' — so it has no statue in the hotel corridor, never comes up out of the roof ` +
+          `garden's grass, never rides in a neighbour's ferris car and is not height-checked here. ` +
+          `Add it to PET_KINDS.`,
+      });
+    }
+  }
+  return asked;
+}
+
 const subjects = collect();
 for (const subject of subjects) check(subject);
 checkPetHeightParity();
+const petBodiesAsked = checkPetKindsCoverTheCatalogue();
+if (petBodiesAsked === 0) {
+  failures.push({
+    name: 'PET_KINDS',
+    problem: 'no catalogue pet was a createPet() body, so checkPetKindsCoverTheCatalogue asserted nothing — the way it recognises one (PetHandle.kind) has broken.',
+  });
+}
 // After `check`, never before: a creature that fails this leaves its model in a
 // mutated pose, which would contaminate the height and origin measurements.
 for (const subject of subjects) checkRestPose(subject);
@@ -747,7 +796,8 @@ if (failures.length > 0) {
 const summary =
   `asset contract: ${subjects.length} assets check out` +
   `, ${posesChecked} of them creatures that stand still as built` +
-  ` (${updatesChecked} also posed through update())`;
+  ` (${updatesChecked} also posed through update())` +
+  `, ${petBodiesAsked} catalogue pets' species all in PET_KINDS (${PET_KINDS.join(', ')})`;
 if (drifting === 0) {
   console.log(`${summary}.`);
 } else {
