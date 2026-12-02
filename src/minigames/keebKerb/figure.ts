@@ -1,10 +1,13 @@
 import {
   type BufferGeometry,
   CapsuleGeometry,
+  Color,
   CylinderGeometry,
   Group,
   type Material,
   Mesh,
+  type MeshBasicMaterial,
+  type MeshToonMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -54,8 +57,23 @@ export interface KeebKerbFigureOptions {
   readonly expressive?: boolean;
 }
 
-/** The faces an expressive figure can pull. Ignored by the charm. */
-export type KeebKerbExpression = 'calm' | 'happy' | 'determined' | 'surprised' | 'full' | 'ouch';
+/**
+ * The faces an expressive figure can pull. Ignored by the charm. The last
+ * four are a copy power's own resting face (`outfits.ts`): cheeks blown out
+ * round a little O, brows down over a wide grin, half-shut dreamy eyes, and
+ * wide eyes over a grin with the tongue out.
+ */
+export type KeebKerbExpression =
+  | 'calm'
+  | 'happy'
+  | 'determined'
+  | 'surprised'
+  | 'full'
+  | 'ouch'
+  | 'puffy'
+  | 'fierce'
+  | 'dreamy'
+  | 'gleeful';
 
 /** Everything optional: an empty pose is Keeb-Kerb standing still, facing you. */
 export interface KeebKerbPose {
@@ -106,6 +124,62 @@ export interface KeebKerbPose {
    * and it never blinks by itself.
    */
   readonly dt?: number;
+  /**
+   * An expressive figure only: radians each ear (left, right) is lifted out
+   * and up beyond its rest spread. About 1.1 holds them out like wings; past
+   * 2 they stand up off the head.
+   */
+  readonly earRaise?: readonly [number, number];
+}
+
+/**
+ * The colours a copy power repaints an expressive figure in (`outfits.ts`).
+ * The face, the eyes and the shape never change, so it is still her.
+ */
+export interface KeebKerbPalette {
+  /** The two colours of the checks. */
+  readonly checkA: number;
+  readonly checkB: number;
+  /** The ears' outsides, which also tint the body's ink outline… */
+  readonly ear: number;
+  /** …and their insides. */
+  readonly earInner: number;
+  /** The boots' toes, which tint their outline, and their cuffs. */
+  readonly boot: number;
+  readonly cuff: number;
+}
+
+/**
+ * **What an expressive figure lends a copy power** to transform the whole of
+ * her (`outfits.ts`): the places to hang things, the parts to hide, and the
+ * colours to change. Null on the charm, which never transforms.
+ */
+export interface KeebKerbRig {
+  /** In body widths, standing on y = 0, neither turning nor squashing: for things round her. */
+  readonly frame: Group;
+  /** Squashes and puffs with her, from the feet, body widths: for things on her. */
+  readonly body: Group;
+  /** The height of the ball's middle in `body`, body widths. */
+  readonly middle: number;
+  /** The ball's height, body widths. */
+  readonly height: number;
+  /**
+   * The ear pivots, left then right, on the shoulders. An ear hangs along -y
+   * from its pivot, {@link KeebKerbRig.earLength} long; a thing added to one
+   * swings, springs and is lifted with that ear: an ear can hold it.
+   */
+  readonly ears: readonly Group[];
+  readonly earLength: number;
+  /** The boots, left then right, stepping with the walk, toes on y = 0. */
+  readonly boots: readonly Group[];
+  /** The sprout on the top of the head: grow it, or hide it. */
+  readonly sprout: Group;
+  /** Shows or hides the plain ears (and their insides and ink), for a power that swaps them. */
+  plainEars(visible: boolean): void;
+  /** Repaints the checks, ears and boots; null is the approved colours. */
+  paint(palette: KeebKerbPalette | null): void;
+  /** The ink round the ball and the ears; null is the palette's own. For a crackle. */
+  ink(colour: number | null): void;
 }
 
 export interface KeebKerbFigure {
@@ -116,6 +190,8 @@ export interface KeebKerbFigure {
    * copy ability's trinket on.
    */
   readonly crown: Group | null;
+  /** An expressive figure only (null on the charm): see {@link KeebKerbRig}. */
+  readonly rig: KeebKerbRig | null;
   /** Ball width in metres. */
   setSize(width: number): void;
   pose(pose: KeebKerbPose): void;
@@ -259,14 +335,23 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     geometries.push(made);
     return made;
   };
-  const material = (colour: number): Material => {
+  const material = (colour: number): MeshToonMaterial => {
     const made = toonMaterial(colour);
     materials.push(made);
     return made;
   };
   const inked = options.outlines ?? true;
-  const outline = (mesh: Mesh, thickness: number, colour: number): void => {
-    if (inked) outlines.push(addOutline(mesh, thickness, inkTint(colour)));
+  const outline = (mesh: Mesh, thickness: number, colour: number): Mesh | null => {
+    if (!inked) return null;
+    const line = addOutline(mesh, thickness, inkTint(colour));
+    outlines.push(line);
+    return line;
+  };
+  /** The ink round the ball and the ears, and round the boots: a copy power recolours them. */
+  const bodyInk: Mesh[] = [];
+  const bootInk: Mesh[] = [];
+  const keepInk = (line: Mesh | null, into: Mesh[]): void => {
+    if (line) into.push(line);
   };
 
   const checkMaterial = keebKerbBallMaterial();
@@ -309,7 +394,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   const ball = new Mesh(geometry(bean ? bean.geometry : keebKerbBallGeometry(options.detail)), checkMaterial);
   ball.position.y = lift;
   head.add(ball);
-  outline(ball, 0.035, LOOK.bodyShade);
+  keepInk(outline(ball, 0.035, LOOK.bodyShade), bodyInk);
 
   const sphere = geometry(full ? new SphereGeometry(0.5, 18, 12) : new SphereGeometry(0.5, 10, 7));
   /** How far forward the ball's surface is at height `y`, on its front. */
@@ -377,6 +462,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     new CapsuleGeometry(shape.earWidth * 0.3, (shape.earLength - shape.earWidth) * 0.8, full ? 4 : 2, full ? 10 : 6),
   );
   const ears: Group[] = [];
+  const plainEarParts: Mesh[] = [];
   for (const side of [-1, 1]) {
     const pivot = new Group();
     // Set out on the shoulders of the ball, so they hang outside its round
@@ -391,11 +477,12 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     ear.position.y = -shape.earLength / 2 + shape.earWidth * 0.3;
     ear.scale.z = 0.55;
     pivot.add(ear);
-    outline(ear, 0.03, LOOK.bodyShade);
+    keepInk(outline(ear, 0.03, LOOK.bodyShade), bodyInk);
     const inner = new Mesh(earInnerGeometry, earInnerMaterial);
     inner.position.set(0, ear.position.y, shape.earWidth * 0.18);
     inner.scale.z = 0.4;
     pivot.add(inner);
+    plainEarParts.push(ear, inner);
     head.add(pivot);
     ears.push(pivot);
   }
@@ -436,12 +523,71 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     toe.scale.set(shape.bootWidth, shape.bootHeight * 2, shape.bootLength);
     toe.position.set(0, shape.bootHeight * 0.5, shape.bootLength * 0.12);
     boot.add(toe);
-    outline(toe, 0.03, LOOK.boot);
+    keepInk(outline(toe, 0.03, LOOK.boot), bootInk);
     const cuff = new Mesh(cuffGeometry, cuffMaterial);
     cuff.position.set(0, shape.bootHeight * 1.05, -shape.bootLength * 0.08);
     boot.add(cuff);
     turn.add(boot);
     boots.push(boot);
+  }
+
+  // ---- what a copy power can change: the game's hero only
+  let rig: KeebKerbRig | null = null;
+  if (expressive && crown) {
+    // Which colour each vertex of the checks is, read once from the approved
+    // paint, so a power can repaint the same checks in its own two colours.
+    const colours = ball.geometry.getAttribute('color');
+    const first = new Color(LOOK.checkA);
+    const isA: boolean[] = [];
+    for (let i = 0; i < colours.count; i++) {
+      isA.push(Math.abs(colours.getX(i) - first.r) + Math.abs(colours.getY(i) - first.g) + Math.abs(colours.getZ(i) - first.b) < 1e-3);
+    }
+    const approved: KeebKerbPalette = {
+      checkA: LOOK.checkA,
+      checkB: LOOK.checkB,
+      ear: LOOK.bodyShade,
+      earInner: LOOK.earInner,
+      boot: LOOK.boot,
+      cuff: LOOK.bootCuff,
+    };
+    let painted = approved;
+    const a = new Color();
+    const b = new Color();
+    const setInk = (lines: readonly Mesh[], colour: number): void => {
+      for (const line of lines) (line.material as MeshBasicMaterial).color.setHex(colour);
+    };
+    rig = {
+      frame: sized,
+      body,
+      middle: centreY,
+      height,
+      ears,
+      earLength: shape.earLength,
+      boots,
+      sprout,
+      plainEars(visible: boolean): void {
+        for (const part of plainEarParts) part.visible = visible;
+      },
+      paint(palette: KeebKerbPalette | null): void {
+        painted = palette ?? approved;
+        a.setHex(painted.checkA);
+        b.setHex(painted.checkB);
+        for (let i = 0; i < colours.count; i++) {
+          const colour = isA[i] ? a : b;
+          colours.setXYZ(i, colour.r, colour.g, colour.b);
+        }
+        colours.needsUpdate = true;
+        earMaterial.color.setHex(painted.ear);
+        earInnerMaterial.color.setHex(painted.earInner);
+        bootMaterial.color.setHex(painted.boot);
+        cuffMaterial.color.setHex(painted.cuff);
+        setInk(bodyInk, inkTint(painted.ear));
+        setInk(bootInk, inkTint(painted.boot));
+      },
+      ink(colour: number | null): void {
+        setInk(bodyInk, colour ?? inkTint(painted.ear));
+      },
+    };
   }
 
   // ---- the expressive face: the game's hero only
@@ -526,6 +672,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   const figure: KeebKerbFigure = {
     root,
     crown,
+    rig,
 
     setSize(width: number): void {
       sized.scale.setScalar(width);
@@ -560,7 +707,8 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       for (const [index, ear] of ears.entries()) {
         const side = index === 0 ? -1 : 1;
         const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
-        const aim = side * (spread + flop * 0.5 + puff * 0.45) + swing;
+        const raise = acting ? (pose.earRaise?.[index] ?? 0) : 0;
+        const aim = side * (spread + flop * 0.5 + puff * 0.45 + raise) + swing;
         if (acting && dt > 0 && acting.earsSettled) {
           // Springy: they lag, overshoot and wobble back.
           const speed = acting.earSpeed[index]! + (EAR_SPRING * (aim - acting.earAngle[index]!) - EAR_DAMPING * acting.earSpeed[index]!) * dt;
@@ -603,10 +751,12 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
             blinking = Math.sin((1 - acting.blinkLeft / BLINK_TIME) * Math.PI);
           }
         }
-        const shut = Math.max(0, Math.min(1, Math.max(pose.blink ?? 0, blinking)));
+        // Dreamy eyes rest half shut, still showing their shine.
+        const lidRest = expression === 'dreamy' ? 0.42 : 0;
+        const shut = Math.max(0, Math.min(1, Math.max(pose.blink ?? 0, blinking, lidRest)));
         const surprised = expression === 'surprised' || open > 0.3;
         const eyesOpen = expression !== 'happy' && expression !== 'ouch';
-        const eyeSize = surprised ? 1.14 : expression === 'full' ? 0.9 : 1;
+        const eyeSize = surprised ? 1.14 : expression === 'gleeful' ? 1.1 : expression === 'full' ? 0.9 : 1;
         for (const eye of eyes) {
           eye.visible = eyesOpen;
           eye.scale.set(faceShape.eyeWidth * eyeSize, faceShape.eyeHeight * eyeSize * (1 - shut * 0.9), 0.06);
@@ -614,7 +764,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
         const shiny = eyesOpen && shut < 0.45;
         for (const shine of shines) shine.visible = shiny;
         for (const shine of acting.extraShines) shine.visible = shiny;
-        for (const brow of acting.brows) brow.visible = expression === 'determined' && eyesOpen;
+        for (const brow of acting.brows) brow.visible = (expression === 'determined' || expression === 'fierce') && eyesOpen;
         for (const eye of acting.happyEyes) eye.visible = expression === 'happy';
         for (const eye of acting.ouchEyes) eye.visible = expression === 'ouch';
 
@@ -622,17 +772,20 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
         // tongue when happy; a smile, a smaller smile when determined, and a
         // tight line with puffed cheeks when full.
         const gasp = open > 0.05 || expression === 'surprised';
-        const grinning = !gasp && expression === 'happy';
+        const grinning = !gasp && (expression === 'happy' || expression === 'gleeful' || expression === 'fierce');
         const ouch = !gasp && expression === 'ouch';
-        mouth.visible = gasp || grinning || ouch;
-        if (grinning) mouth.scale.set(0.13 + grin * 0.04, 0.08, 0.04);
+        const blowing = !gasp && expression === 'puffy';
+        mouth.visible = gasp || grinning || ouch || blowing;
+        if (expression === 'fierce' && grinning) mouth.scale.set(0.16, 0.055, 0.04);
+        else if (grinning) mouth.scale.set(0.13 + grin * 0.04, 0.08, 0.04);
         else if (ouch) mouth.scale.set(0.06, 0.05, 0.04);
+        else if (blowing) mouth.scale.set(0.05, 0.05, 0.04);
         else if (gasp) mouth.scale.set(0.08 + open * 0.15, 0.06 + open * 0.16, 0.04 + open * 0.04);
-        acting.tongue.visible = grinning;
-        acting.smile.visible = !mouth.visible && (expression === 'calm' || expression === 'determined');
+        acting.tongue.visible = grinning && expression !== 'fierce';
+        acting.smile.visible = !mouth.visible && (expression === 'calm' || expression === 'determined' || expression === 'dreamy');
         acting.smile.scale.setScalar(expression === 'determined' ? 0.72 : 1 + grin * 0.3);
         acting.flat.visible = !mouth.visible && expression === 'full';
-        const puffedCheeks = expression === 'full' ? 1 : fullness;
+        const puffedCheeks = expression === 'full' ? 1 : expression === 'puffy' ? 0.75 : fullness;
         for (const cheek of cheeks) {
           cheek.scale.set(0.1 + puffedCheeks * 0.06, 0.06 + puffedCheeks * 0.035, 0.03 + puffedCheeks * 0.02);
         }
