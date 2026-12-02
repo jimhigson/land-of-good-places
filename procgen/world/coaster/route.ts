@@ -14,7 +14,6 @@ import { PARK_SEED } from '../../../src/world/parkManifest';
 import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight } from '../../../src/world/terrain';
-import { BUILDING_STEP_UP } from '../../../src/core/constants';
 import { CRUISE_FLOOR, MIN_TURN_RADIUS, STATION_FLAT, STATION_HEIGHT, STATION_RAMP, WINDOW_FLAT, coasterCurve, outsideSpan, tallObstacles, type CoasterBriefPair, type CoasterBriefs, type CoasterProfile, type CoasterRouteOptions, type TallObstacle } from '../../../src/world/coaster/route';
 /**
  * **The Sky Cruiser's search** — station poses, route briefs, the retry
@@ -177,76 +176,6 @@ function crossesTheCastle(candidate: SolvedRailRoute): boolean {
   return (
     spanInsideCastle((d, into) => candidate.pointAt(d, into), candidate.length) !== null
   );
-}
-
-
-/**
- * **Does the car still stop at its own platform once the castle is carved?**
- * (#791.)
- *
- * The station carve pins the stop to {@link STATION_HEIGHT}, the height its
- * boarding deck is built for, and then the castle's level run is carved over
- * it and wins wherever the two meet ({@link coasterProfileSearch} says why
- * that order is right). A loop that leaves the station straight into the
- * castle therefore has its stop lifted to window height: seed 5 restart 20
- * parked the car 6.69 m over the ground above a deck at 1.1 m, and the only
- * thing that noticed was a boot-time warning.
- *
- * So the search is asked the question the carve will answer, of the plan it
- * would carve: where the stop lands ({@link stationAlong}), how far along the
- * track the castle's run is from it, and what {@link castleCarved} would make
- * of the stop's height there. More than one step ({@link BUILDING_STEP_UP})
- * off the deck and the loop is put aside like one that missed the castle, so
- * the search moves to its next start pose — backtracking, not a warning.
- * `skyCruiserStopsAtItsPlatform` (test/procgen/invariants.ts) measures the
- * built park for the same thing.
- */
-function boardsAtItsPlatform(candidate: SolvedRailRoute, stall: Vec2): boolean {
-  const span = spanInsideCastle((d, into) => candidate.pointAt(d, into), candidate.length);
-  if (!span) return true; // not this rule's question: crossesTheCastle's
-  const stop = stationAlong(candidate, stall);
-  const at: Vec2 = { x: 0, z: 0 };
-  candidate.pointAt(stop, at);
-  const away = outsideSpan(span, stop, candidate.length);
-  const lifted = castleCarved(away, castleDeckClearanceAt(WINDOW_TRACK_Y, at.x, at.z), STATION_HEIGHT);
-  return Math.abs(lifted - STATION_HEIGHT) <= BUILDING_STEP_UP;
-}
-
-
-/**
- * **Where along a plan the station stops**: the metre of track nearest the
- * booth. Measured, not assumed to be zero, even though the loop starts there —
- * the one owner for the profile's carve and {@link boardsAtItsPlatform}.
- */
-function stationAlong(plan: SolvedRailRoute, stall: Vec2): number {
-  const probe: Vec2 = { x: 0, z: 0 };
-  let stationS = 0;
-  let bestToStall = Infinity;
-  for (let d = 0; d < plan.length; d += 1) {
-    plan.pointAt(d, probe);
-    const toStall = Math.hypot(probe.x - stall.x, probe.z - stall.z);
-    if (toStall < bestToStall) {
-      bestToStall = toStall;
-      stationS = d;
-    }
-  }
-  return stationS;
-}
-
-
-/**
- * **What the castle's level run does to a height `away` metres of track from
- * it**: replaces it with the window's `wanted` height within
- * {@link WINDOW_FLAT}, eases back to it over {@link WINDOW_RAMP}, and leaves it
- * alone beyond. The one owner of that blend — the profile's carve applies it
- * and {@link boardsAtItsPlatform} predicts it.
- */
-function castleCarved(away: number, wanted: number, height: number): number {
-  if (away < WINDOW_FLAT) return wanted;
-  if (away >= WINDOW_FLAT + WINDOW_RAMP) return height;
-  const t = (away - WINDOW_FLAT) / WINDOW_RAMP;
-  const eased = t * t * (3 - 2 * t);
-  return wanted + (height - wanted) * eased;
 }
 
 
@@ -649,7 +578,6 @@ export function* coasterRouteBriefSearch(
   // --- horizontal: the generator solves the plan view --------------------
   const wantedLength = options.desiredLength ?? DESIRED_LENGTH;
   const lowWindow = STATION_FLAT + STATION_RAMP * 0.65;
-  const stationStall = placedEntry(options.stationStallId);
   const clear = (x: number, z: number, radius: number, distanceAlong: number): boolean => {
     for (let i = 0; i < obstacles.length; i += 1) {
       const tall = obstacles[i] as TallObstacle;
@@ -726,7 +654,7 @@ export function* coasterRouteBriefSearch(
     // influence makes that likely at the decision point; the backstop makes
     // it required. See `CASTLE_INFLUENCE` and `crossesTheCastle`.
     influences: [CASTLE_INFLUENCE],
-    satisfies: (candidate) => crossesTheCastle(candidate) && boardsAtItsPlatform(candidate, stationStall),
+    satisfies: crossesTheCastle,
   };
 
     // The escalation valve Decision 7 implies but never built: a weight
@@ -940,8 +868,8 @@ function* rescueTier(
 function missedTheCastle(route: SolvedRailRoute, detail: string): RailRouteUnsolvable {
   const { report } = route;
   return new CruiserMissedTheCastle(
-    `every closed loop the search found missed the castle or stopped off its platform (${report.satisfyRejects} ` +
-      `solved loop(s) rejected by crossesTheCastle/boardsAtItsPlatform over ${report.startPoseCount} start ` +
+    `every closed loop the search found missed the castle (${report.satisfyRejects} ` +
+      `solved loop(s) rejected by crossesTheCastle over ${report.startPoseCount} start ` +
       `poses), ${detail}`,
     report,
   );
@@ -1027,8 +955,18 @@ export function* coasterProfileSearch(
   }
   yield 0;
 
-  // Where along the plan the station sits ({@link stationAlong}).
-  const stationS = stationAlong(plan, stall);
+  // Where along the plan the station sits — measured, not assumed to be zero,
+  // even though the loop starts there.
+  let stationS = 0;
+  let bestToStall = Infinity;
+  for (let d = 0; d < plan.length; d += 1) {
+    plan.pointAt(d, probe2);
+    const toStall = Math.hypot(probe2.x - stall.x, probe2.z - stall.z);
+    if (toStall < bestToStall) {
+      bestToStall = toStall;
+      stationS = d;
+    }
+  }
   yield 0;
 
   // --- vertical: seeded hills over the cruise floor ----------------------
@@ -1103,7 +1041,13 @@ export function* coasterProfileSearch(
       const s = (i / controls) * plan.length;
       const away = outsideSpan(castleSpan, s, plan.length);
       const spot = flat[i]!;
-      heights[i] = castleCarved(away, castleDeckClearanceAt(WINDOW_TRACK_Y, spot.x, spot.z), heights[i]!);
+      const wanted = castleDeckClearanceAt(WINDOW_TRACK_Y, spot.x, spot.z);
+      if (away < WINDOW_FLAT) heights[i] = wanted;
+      else if (away < WINDOW_FLAT + WINDOW_RAMP) {
+        const t = (away - WINDOW_FLAT) / WINDOW_RAMP;
+        const eased = t * t * (3 - 2 * t);
+        heights[i] = wanted + (heights[i]! - wanted) * eased;
+      }
     }
   }
   yield 0;
