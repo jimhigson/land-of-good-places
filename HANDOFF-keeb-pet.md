@@ -121,3 +121,8 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
     on the moving creature, so Playwright's click() waits 30 s for "stable" — click its boundingBox centre.
 - TODO: prove the browser check red (population ignoring ownership), CI, preview `/arcade?seed=<n>` headless,
   screenshots to qa-screenshots keeb-kerb-pet/, PR body (ruling, no shop pen, new check, link).
+- Browser-check flake found (first red attempt failed for the WRONG reason: 132 clicks, 4 chips, never caught):
+  the chase stalled whenever Keeb-Kerb was off the bottom of the screen (south of the room is below the viewport
+  while she stands north) — the check just waited, she stood still. Also near the Keeb-Kerb cabinet she is offered
+  "Play", not "Catch it!". Fix: press an offered "Catch it!" first; else click it; else click the floor 3 m towards
+  it (WALK_TOWARDS_M) so the camera brings it back. CHASE_MS 240 s.
