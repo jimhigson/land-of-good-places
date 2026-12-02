@@ -1967,6 +1967,13 @@ const STATION_DECK_TOLERANCE = 0.02;
  * frame: a centimetre apart at most across a 2 m bench.
  */
 const STATION_SEAT_TOLERANCE = 0.03;
+/**
+ * How far in from the edge of a bench's solid its top is asked for the drawn
+ * seat under it: the seat is a leaned box, so a column through the outermost
+ * few centimetres of its top meets its side face first (0.1 m thick, leaned
+ * up to 20°: 0.04 m).
+ */
+const STATION_SEAT_SOLID_INSET = 0.05;
 /** How far past a deck's drawn edge the "not past it" probe stands: a toe over the edge, not a body. */
 const STATION_EDGE_PROBE = 0.05;
 /** How far over the drawn ground past a deck's edge she may stand before she is standing on air: paving lies a few cm over the terrain. */
@@ -2000,6 +2007,14 @@ const STATION_EDGE_AIR = 0.06;
  *   solid she lands on — is the height the seat is drawn over the deck (read
  *   off the two meshes in the station's frame, not off a constant), to
  *   {@link STATION_SEAT_TOLERANCE}.
+ * - **The seat, from its solid.** And the other way round: over a grid on
+ *   the bench's solid, {@link STATION_SEAT_SOLID_INSET} in from its edge,
+ *   the drawn seat is under her, its top where the solid's is. The solid is
+ *   upright and the bench leans, so a footprint stood where the bench's
+ *   middle is drawn has the seat's top drawn its height times the lean out
+ *   from it — at Bluebell Halt on seed 11, 74 m out, she stood on the solid
+ *   0.1 m behind the drawn seat, under the bench's back leaning over it
+ *   (`check:solids` clause 2: "0.35 m sunk into the drawn station").
  *
  * The drawn parts are found by their `STATION_PART` tag; a station missing
  * one is a complaint, never a silent pass. Where the train stands over a
@@ -2201,6 +2216,38 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
         }
         if (Math.abs(solidHeight - drawnHeight) > STATION_SEAT_TOLERANCE) solidOff += 1;
       }
+    }
+    // --- the seat, from its solid ---
+    const seatAt = seat.getWorldPosition(new Vector3());
+    const mine = benches.filter((bench) => Math.hypot(bench.centreX - seatAt.x, bench.centreZ - seatAt.z) < 1.5);
+    let bareOn = 0;
+    let bareAsked = 0;
+    let bareWorst = 0;
+    let bareAt = '';
+    for (const bench of mine) {
+      for (let x = bench.centreX - 1.3; x <= bench.centreX + 1.3; x += 0.08) {
+        for (let z = bench.centreZ - 1.3; z <= bench.centreZ + 1.3; z += 0.08) {
+          if (bench.depthAt(x, z) < STATION_SEAT_SOLID_INSET) continue;
+          bareAsked += 1;
+          const top = bench.topAt(x, z);
+          const drawn = drawnTopAt([seat], x, z, top);
+          const off = drawn === null ? Infinity : Math.abs(top - drawn);
+          if (off > STATION_SEAT_TOLERANCE) bareOn += 1;
+          if (off > bareWorst) {
+            bareWorst = off;
+            bareAt = `${fmt([x, z])}, ${drawn === null ? 'no seat drawn under her' : `the seat drawn ${(drawn - top).toFixed(2)} m from the solid's top`}`;
+          }
+        }
+      }
+    }
+    solidSamples += bareAsked;
+    worstSolid = Math.max(worstSolid, Number.isFinite(bareWorst) ? bareWorst : 0);
+    if (mine.length > 0 && bareAsked === 0) complaints.push(`${where}: no place on its bench's solid was asked — nothing was measured there`);
+    if (bareOn > 0) {
+      complaints.push(
+        `${where}: on the bench's solid, ${bareOn} of ${bareAsked} places ${STATION_SEAT_SOLID_INSET} m or more in from its edge are not over its drawn seat ` +
+          `(within ${STATION_SEAT_TOLERANCE} m) — worst at ${bareAt}`,
+      );
     }
     seatSamples += seatAsked;
     solidSamples += solidAsked;
