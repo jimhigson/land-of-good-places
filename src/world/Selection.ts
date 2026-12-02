@@ -88,8 +88,12 @@ const HYSTERESIS_MARGIN = 0.6;
  */
 const HYSTERESIS_SHARE = 0.5;
 
-/** Nothing further than this from the player is worth pointing at. Matches TapNavigator. */
-const MAX_PICK_DISTANCE = 90;
+/**
+ * Nothing further than this from the player is worth pointing at. Matches
+ * TapNavigator. Exported for `check:tap-open-ground`, which judges a tap
+ * against the same zones the selection does.
+ */
+export const MAX_PICK_DISTANCE = 90;
 
 /** A walk that has not arrived within this long has plainly gone wrong. */
 const COMMIT_TIMEOUT = 12;

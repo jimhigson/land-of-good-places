@@ -36,18 +36,22 @@
  *    selection and the navigator, exactly as a finger does.
  * 3. Judges each tap against **the thing's own drawn parts**, never its pick
  *    box (the pick box is what is under test): for every selectable within
- *    reach, how close the tap's ray comes to the meshes of it a child can
- *    see (visible, not a static batch), or, for a zone with no object,
- *    whether it passes through
- *    the zone's own `pickRadius` sphere — which *is* that zone's declared reach.
+ *    reach, how close the tap's ray comes to the **bounding spheres** of the
+ *    meshes of it a child can see (visible, not a static batch), or, for a
+ *    zone with no object, whether it passes through the zone's own
+ *    `pickRadius` sphere — which *is* that zone's declared reach. A mesh's
+ *    sphere is looser than the mesh, so every distance here is a lower bound
+ *    on the distance to the mesh itself: a tap judged far from a thing is
+ *    further still from what is drawn.
  *
  * ## What must hold
  *
  * - **A tap that selects a thing must have landed on it, or within
- *   {@link FEW_METRES} of it.** "It" is the thing's own drawn parts, measured
- *   along the ray down to where the tap meets the ground.
+ *   {@link FEW_METRES} of it.** "It" is the bounding spheres of the thing's
+ *   own drawn meshes, measured along the ray down to where the tap meets the
+ *   ground.
  * - **A tap on open ground walks her** — open ground being a point that no
- *   selectable's parts come within {@link FEW_METRES} of along the ray, and no
+ *   selectable's part spheres come within {@link FEW_METRES} of along the ray, and no
  *   zone's sphere touches. (A tap on one of her own parade pets is allowed: it
  *   calls the pet, and the pet is at her feet.)
  *
@@ -117,13 +121,15 @@ const CLOCK_SECONDS = 90;
 const GRID_M = 5;
 /**
  * **How far from a thing a tap that selects it may land**, measured from the
- * nearest part of it she can see. A pick box is a box round parts of any
- * shape, so a ray can catch a corner of it that no part fills — and that is
- * honest: it is how a tall shop front is tappable all the way up its awning.
- * "A few metres", in the issue's words. The loosest honest corner on all
- * sixteen checked-in parks is the Reptile House's curling tail on park 4, a
- * tap 3.4 m from the tail's own mesh (green run, header); the stray stall it
- * exists to catch was selected from up to 92 m.
+ * nearest **bounding sphere** of a mesh of it she can see — not from the mesh
+ * itself, so the true gap to what is drawn is this or more. A pick box is a
+ * box round parts of any shape, so a ray can catch a corner of it that no part
+ * fills — and that is honest: it is how a tall shop front is tappable all the
+ * way up its awning. "A few metres", in the issue's words. The loosest honest
+ * corner on all sixteen checked-in parks is the Reptile House's curling tail on
+ * park 4, a tap 3.4 m from the nearest of the tail's mesh spheres (green run,
+ * header); the stray stall it exists to catch was selected from up to 92 m
+ * from its anchor.
  */
 const FEW_METRES = 4;
 /** A park whose grid finds fewer open-ground taps than this has not been tested. */
@@ -202,6 +208,12 @@ async function tapThePark(page: Page, options: { grid: number; few: number; safe
     const g = w.game;
     const { pickWalkablePoint } = await import(/* @vite-ignore */ '/src/world/pickWalkable.ts' as string);
     const { PARK_BOUNDARY } = await import(/* @vite-ignore */ '/src/world/boundary.ts' as string);
+    // The game's own reaches, from the modules the game is running — never a copy.
+    const { MAX_PICK_DISTANCE } = await import(/* @vite-ignore */ '/src/world/Selection.ts' as string);
+    const { MAX_TARGET_DISTANCE } = await import(/* @vite-ignore */ '/src/entities/TapNavigator.ts' as string);
+    if (!(MAX_PICK_DISTANCE > 0) || !(MAX_TARGET_DISTANCE > 0)) {
+      throw new Error(`the game's reaches did not load: MAX_PICK_DISTANCE ${MAX_PICK_DISTANCE}, MAX_TARGET_DISTANCE ${MAX_TARGET_DISTANCE}`);
+    }
 
     const Vector3 = g.player.position.constructor;
     const Vector2 = g.selection.ndc.constructor;
@@ -417,7 +429,7 @@ async function tapThePark(page: Page, options: { grid: number; few: number; safe
       // be judged from where she stands: worth selecting, and within its reach.
       const zones = g.selection.deps
         .zones()
-        .filter((zone: any) => g.selection.selectable(zone) && Math.hypot(zone.x - position.x, zone.z - position.z) <= 90);
+        .filter((zone: any) => g.selection.selectable(zone) && Math.hypot(zone.x - position.x, zone.z - position.z) <= MAX_PICK_DISTANCE);
       const later: typeof remaining = [];
       for (const point of queue) {
         const at = onScreen(point);
@@ -436,7 +448,7 @@ async function tapThePark(page: Page, options: { grid: number; few: number; safe
           skip('something walkable stands in front of the point');
           continue;
         }
-        if (walk.distanceTo(position) > 90) {
+        if (walk.distanceTo(position) > MAX_TARGET_DISTANCE) {
           skip('further than a tap walks');
           continue;
         }
