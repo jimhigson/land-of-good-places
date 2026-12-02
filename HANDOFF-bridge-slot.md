@@ -56,3 +56,10 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - Browser: run-and-jump replay abandoned (teleport's put-down moves her off the census start; camera-relative
   keys). Now browser-drop.mjs: drop her from a hop's height into the slot at the census point and +-1.2 m
   along it, real Player.update lands her, then try the 4 arrows.
+- 2 cm proud (commit after ccb07864): validate:parks rejected seed 0 by check:coplanar (plinth top vs fence
+  rail box top, 3.3 mm, 0.003 m2). PLINTH_PROUD = 0.02. validate:parks re-running (log scratch).
+- Branch invariant (before the 2 cm lift): 16/16 pass, 0 wedged, 0 not out.
+- Browser: run-and-jump replays do not reproduce the census landing in the real game (census start is itself
+  in the slot; SimPlayer's 'jump' there is a hop with 10 m/s pushes). Proof used instead: browser-place.mjs
+  stands her at the census landing (no put-down) and along the slot: before = 0.26-0.46 m into solids, the
+  game's own wedge rescue moves her; after = plinth top, overlap 0, walks off. Fixture vite on 5891.
