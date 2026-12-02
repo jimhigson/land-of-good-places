@@ -551,6 +551,21 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
         // the wall's top, past its drawn coping).
         if (!solid.standsAt(ix, iz)) continue;
         if (Math.abs(standingHeight(sample(ix, iz, ground), collision, ix, iz, ground) - top) > 0.05) continue;
+        // **And asked where she is recorded standing, not at the outline 5 cm
+        // out.** The headroom above (`solidStepCeiling` at `o`) and the stand
+        // below (`at`) were two points, so a top with something hanging over
+        // `at` but not over `o` was a stand she was never given: seed 5's
+        // low garden wall at (52.9, 59.8), buried to a step at its end, stood
+        // her 0.17 m from an L-corner post's middle, under the post's band
+        // 0.01 m over her feet. Clause 6 then found that post over her head.
+        // In 384 walks at the post (32 bearings, two run-ups, a walk and a
+        // sprint, 30, 60 and 120 fps), her feet under its band never brought
+        // her middle closer than 0.837 m to its centre, which is touching it.
+        // So both are asked at `at`: room for her head there, and her body
+        // there by the rescue's own measure (`wedgeDepth`), the same test a
+        // landing passes before it counts as a stand.
+        if (top > solidStepCeiling(collision, ix, iz, ground)) continue;
+        if ((options.wedgedBy ?? wedgeDepth)(collision, wedged.set(ix, top, iz), top) > WEDGE_DEPTH) continue;
         markReached({ solid, top, how: 'step', at: { x: ix, z: iz, y: top }, from: { x: sx, z: sz, y: ground } });
         changed = true;
         break;
