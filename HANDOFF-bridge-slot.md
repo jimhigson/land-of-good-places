@@ -104,3 +104,9 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
   for the cell at any height (the deck walker's cell), so it starts a jump there onto the hidden top.
   Trying: hidden depth 0 (back at face + PLINTH_EMBED, inside the 0.3 m slab) — knob PLINTH_HIDDEN is an
   UNCOMMITTED experiment edit in bridges.ts; never commit it.
+- RESOLVED (c9862907): back at the drawn face (+PLINTH_EMBED), no hidden depth. Seed 5 census: 0 wedged of
+  37042, clause 2 green, exit 0. Fine march: 0 carried past a step (1 transient "inside", as above).
+  Oblique crossings: one back corner passes the 0.3 m slab by up to 0.14 m (seeds 12, 13; plinth-back.mts) —
+  standing is a point test at her middle, which is never within 0.62 of the slab, so never stood on.
+- #792 moved to ca0be96a; fixture re-made: detached ca0be96a + scratchpad/bridge-slot/combined2.patch.
+- main moved to b0bb1b8a (#790 camera; no file overlap). Rebase AFTER the running 16-seed invariant run.
