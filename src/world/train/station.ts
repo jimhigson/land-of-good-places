@@ -494,12 +494,22 @@ export class Station {
     // other bench in the park she could stand on, these two not). So the back
     // above the seat is open to her, as a sofa's is: she steps up onto the
     // seat from the platform and stands on it, her knees at the back.
+    //
+    // **Stood where the seat's top is drawn**, not where the bench's middle
+    // is. The solid is upright and the bench leans with the planet, so the
+    // seat's top is drawn its height times the lean out from the middle's
+    // column: a footprint stood at the middle left 0.1 m of solid behind the
+    // drawn seat at a station 74 m out, under the back leaning over it, where
+    // she stood on nothing drawn (seed 11, #805). The seat is where she stands;
+    // the legs under it lean back the other way, a few centimetres inside her
+    // reach.
     {
       const yaw = Math.atan2(-this.sinYaw, this.cosYaw);
       const front = BENCH_SEAT_IN + BENCH_SEAT_DEPTH / 2;
       const rear = BENCH_BACK_IN - BENCH_BACK_DEPTH / 2;
       const seatAt = this.local(-trackSide * (PLATFORM_WIDTH / 2 - (front + rear) / 2), BENCH_ALONG);
-      const seat = solidInFrame(this.standX, this.standZ, seatAt.x, seatAt.z, PLATFORM_HEIGHT, PLATFORM_HEIGHT + BENCH_SEAT_Y + BENCH_SEAT_THICKNESS / 2);
+      const seatTop = PLATFORM_HEIGHT + BENCH_SEAT_Y + BENCH_SEAT_THICKNESS / 2;
+      const seat = solidInFrame(this.standX, this.standZ, seatAt.x, seatAt.z, seatTop, seatTop);
       collision.kinded('station bench', () => {
         collision.addBox(seat.x, seat.z, (front - rear) / 2, BENCH_LENGTH / 2, yaw, 0, seat.top, false, true);
       });
