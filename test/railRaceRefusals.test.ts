@@ -16,13 +16,17 @@ import { beforeAll, describe, expect, it } from 'vitest';
  * its road — so any seed whose plan solves exercises the same code; this is
  * just the cheapest one measured (fix/sb-rrtest).
  */
-// Seed 3 restart 7 since the Library's plot (#716): the shipped park with the
+// Seed 1 restart 2 since #804 (the Sky Cruiser booth beside the castle's long
+// walls), which redraws seed 3 restart 7's booth and with it that park: its
+// mutated road solve went from 0 decision-zero redraws to 6 (449 s, over the
+// hook). Re-picked as `railRaceRoadBounded.test.ts` says; numbers there.
+// Before that, seed 3 restart 7 since the Library's plot (#716): the shipped park with the
 // fastest plan at that source (35.1 s searched on CI, run 38558411242; seed
 // 10 restart 0, the pin before it, now plans in ~290 s, over the 240 s hook).
 // Pinned parks go stale when the park changes — see
 // `railRaceRoadBounded.test.ts` for how to re-pick one.
-process.env['LGP_SEED'] = '3';
-process.env['LGP_PARK_RESTART'] = '7';
+process.env['LGP_SEED'] = '1';
+process.env['LGP_PARK_RESTART'] = '2';
 // Through a variable, as the other tests reach Node-only scripts, so the test
 // project's typecheck does not follow it (`test/node-env.d.ts`).
 const HEADLESS_CANVAS = '../scripts/headless-canvas.mjs';

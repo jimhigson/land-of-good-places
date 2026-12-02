@@ -29,7 +29,7 @@ import { describe, expect, it } from 'vitest';
  * old driver's semantics (no per-feature or decision-zero cap) was still
  * solving at 436 s, past vitest's 240 s timeout — which cannot interrupt a
  * synchronous solve, so it had to be killed by hand. With the budget: 21 s,
- * 43 turns, 3 road refusals. Seed 3 restart 7, given explicitly, so no
+ * 43 turns, 3 road refusals. Seed 1 restart 2, given explicitly, so no
  * acceptance loop runs: a park the accept loop ships, whose mutated solve
  * asks the road on its **first** layout — no organic decision-zero redraw
  * before the road's refusals end it.
@@ -50,10 +50,21 @@ import { describe, expect, it } from 'vitest';
  * restart 6: 111 turns, 3, 67.5 s; seed 10 restart 0 (the control): 179 turns,
  * 11, 168.3 s. When it next times out, do the same: measure the candidates'
  * stderr lines below and take the one with the fewest decision-zero redraws.
+ *
+ * Fifth time, #804: the Sky Cruiser booth may no longer stand off a castle
+ * end, which redraws seed 3 restart 7's booth and so its whole park — this
+ * test then ran 6 decision-zero redraws in 449 s. Measured the same way, all
+ * at once on a machine at load ~55 (so walls are slow; compare them with each
+ * other): seed 1 restart 2: 33 turns, 0 decision-zero, 9 s; seed 11 restart
+ * 5: 65 turns, 0, 27 s; seed 10 restart 13: 196 turns, 0, 170 s; seed 15
+ * restart 3: 101 turns, 1, 139 s; seed 13 restart 9: 82 turns, 3, 87 s; seed
+ * 1 restart 1: 184 turns, 3, 214 s; seed 7 restart 16: 149 turns, 10, 202 s.
+ * Seed 1 restart 2 is not a shipped park (seed 1 ships restart 1), but its
+ * plain plan solves with no redraw at all, which is the property this needs.
  * `railRaceRefusals.test.ts` is pinned to the same park, for the same reason.
  */
-process.env['LGP_SEED'] = '3';
-process.env['LGP_PARK_RESTART'] = '7';
+process.env['LGP_SEED'] = '1';
+process.env['LGP_PARK_RESTART'] = '2';
 // Through a variable, as the other tests reach Node-only scripts (`test/node-env.d.ts`).
 const HEADLESS_CANVAS = '../scripts/headless-canvas.mjs';
 await import(/* @vite-ignore */ HEADLESS_CANVAS);
