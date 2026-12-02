@@ -38,18 +38,34 @@ Dev server: port 5861 `--strictPort`, kill by PID. Headless playwright-core only
 - Deep link: `?pet=<species>` on any deep link (main.ts `grantDebugPet`), e.g. `/spawn?pos=0,30&pet=keebKerb`.
 - Merged figure pose fields: blink/nod/grin (2c7b07e9), stride (c80cd331, branch feat/keeb-kerb-791-stride).
 
-## KNOWN FAILURES (waiting on `earDroop` from the game engineer; do NOT use vy or fork figure.ts)
-- Pet is 1.61 m wide (ears at rest spread). Asleep in a pet bed (rolled on its side) the top ear goes
-  up through the canopy (screenshot bed-03). Ferris outer chair reach 1.85 > 1.80 side glass.
-- When `earDroop` lands: droop 1 asleep (1.115 m), ~0.6 elsewhere (~1.31 m, puff-like).
+## Width: fixed with `earDroop` 0.6 (77c116c1, merged)
+- `KEEB_KERB_PET_EAR_DROOP = 0.6` in pets.ts, applied ALWAYS (bed pose is measured once as built).
+- Width 1.606 -> 1.317 loose / 1.259 precise. Asleep x 1.091 y 1.317 z 1.491: no ear through canopy.
+- Ferris outer chair 1.708 / 1.8 (was 1.853). Main said: never go to droop 1 (ears vanish into ball).
 
-## Measurements (precise Box3, metres)
-- keebKerb standing w 1.606 h 1.460 d 1.086; puff w 1.234; bed fit unchanged (spans x 1.09 z 1.49 < snake 1.71 / puff 1.53).
+## Checks changed (all green locally)
+- check:assets: new `checkPetKindsCoverTheCatalogue` — every catalogue createPet() body's species in
+  PET_KINDS. RED: drop 'keebKerb' from PET_KINDS -> exit 1 "pet.keebKerb: its model is createPet('keebKerb'),
+  but PET_KINDS ... does not list 'keebKerb'". GREEN: exit 0, 6 asked.
+- check:gondola-sightline: keebKerb row (1.46/1.317/1.091). RED at 1.606 -> 1.853 past 1.8.
+- check:pet-slide: PET_IDS kitten, bunny, keebKerb (keeb rides). OK canonical; biggest pet 23% vs 25%
+  ceiling ('nothing in the lens' is a park DECISION clause -> Parks CI validates all 16 seeds; watch it).
+- check:exits: bunny, kitten, keebKerb. OK, all 18 exits, beds, cat bus.
+- GL programs: mid-session grant of Keeb-Kerb + walk = 0 new programs (103 -> 103); control (new
+  material define) = +1. Phone: webkit 390x844 follows, 6.3 ms/frame on M-series.
+
+## Screenshots (qa-screenshots branch, keeb-kerb-pet/)
+following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris-wheel-seat-view, sticker-pet-shop-pen
+
+## Not changed, on purpose
+- Shop pen (fitouts.ts): five pets in a pen "sized for four" crowd at close range; tried count-scaled
+  pets, reverted: at play distance the pen is tiny and smaller pets are worse for her. Jim's call.
 
 ## Gotcha
 - NEVER `git stash` here: refs/stash is shared by every worktree. An empty `git stash` + `pop` popped
   another agent's stash (restored with `git stash store` c3ad2d75, 2 Dec).
 
 ## Todo
-- [x] model  - [x] catalogue + switch  - [x] deep link  - [ ] pen of five  - [ ] statue row check
-- [ ] checks + red proof  - [ ] GL programs  - [ ] phone  - [ ] screenshots  - [ ] gondola table
+- [x] model  - [x] catalogue + switch  - [x] deep link  - [x] pen (left)  - [ ] check:hotel (statues)
+- [x] checks + red proof  - [x] GL programs  - [x] phone  - [x] screenshots  - [x] gondola table
+- [ ] CI green on head  - [ ] preview verified + sent to main  - [x] told main: arcade calls awardKeebKerbPet()
