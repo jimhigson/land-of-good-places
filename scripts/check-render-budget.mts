@@ -297,6 +297,12 @@ async function runScene(name: string, scene: Scene): Promise<{ result?: Measured
   const browser = await chromium.launch({ channel: 'chromium', headless: true, args });
   const errors: string[] = [];
   const seeds: number[] = [];
+  // Every document the tab loads, and what the dev server's client said: a
+  // measurement is of one page load, so a second one is named, not absorbed.
+  const loads: string[] = [];
+  const vite: string[] = [];
+  const reloaded = (): string =>
+    loads.length > 1 ? `the page loaded ${loads.length} times (${loads.join(' → ')})${vite.length ? `; vite said: ${vite.slice(-3).join(' | ')}` : ''}` : '';
   try {
     const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
@@ -308,16 +314,25 @@ async function runScene(name: string, scene: Scene): Promise<{ result?: Measured
     page.on('console', (message) => {
       const said = /park seed (\d+)/.exec(message.text());
       if (said) seeds.push(Number(said[1]));
+      if (message.text().startsWith('[vite]')) vite.push(message.text());
+    });
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) loads.push(frame.url().replace(BASE, ''));
     });
     await page.goto(at(scene.path), { waitUntil: 'domcontentloaded', timeout: 60_000 });
     const result = await measure(page, scene);
+    if (reloaded()) return { error: `${name}: ${reloaded()}` };
     const wrong = seeds.filter((s) => s !== SEED);
     if (seeds.length === 0) return { error: `${name}: the page never reported its park seed, so the pin to ${SEED} is unproven` };
     if (wrong.length > 0) return { error: `${name}: asked for park seed ${SEED}, the page built ${wrong.join(', ')}` };
     if (errors.length > 0) return { error: `${name}: page errors: ${errors.slice(0, 3).join(' | ')}` };
     return { result };
   } catch (error) {
-    return { error: `${name} (${scene.path}): ${String((error as Error)?.message ?? error).split('\n')[0]}${errors.length ? ` — page errors: ${errors.slice(0, 3).join(' | ')}` : ''}` };
+    return {
+      error:
+        `${name} (${scene.path}): ${String((error as Error)?.message ?? error).split('\n')[0]}` +
+        `${errors.length ? ` — page errors: ${errors.slice(0, 3).join(' | ')}` : ''}${reloaded() ? ` — ${reloaded()}` : ''}`,
+    };
   } finally {
     await browser.close().catch(() => {});
   }
