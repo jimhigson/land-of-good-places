@@ -73,6 +73,8 @@
 import './headless-canvas.mjs';
 import { Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
+import { onTheTrain } from '../src/entities/npc/NpcSystem.ts';
+import type { NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
 import { indexDrawnTops } from './lib/drawnTops.mts';
 import { reachWithJumps, joinsMain, runAndJump, type ReachCost, type ReachedTop, type Stand } from './lib/solidReach.mts';
 import type { FrameContext } from '../src/core/types.ts';
@@ -2460,8 +2462,19 @@ if (inPart('park')) {
      * (clause 8). `null` lets it go.
      */
     let holdAt: Vector3 | null = null;
-    const holder = world.npcs.all.find((character) => !((character.driver as { trainSeat?: number | null }).trainSeat ?? null)) ?? null;
+    /**
+     * A child the train waits for, which one riding it is not: it is told of
+     * every child but its riders (`NpcSystem.onTheLine`), and the crowd boards
+     * when it likes. So the holder is asked again every frame it holds, and
+     * swapped for one on foot once it has taken a seat. Picked once, it had sat
+     * down at Sunny Side by the second slot drop on the default park, as soon
+     * as #817's standing on it asked every carriage and moved the clock 20 s,
+     * and the train left with her beside it.
+     */
+    const onFoot = (): NpcCharacter | null => world.npcs.all.find((character) => !onTheTrain(character)) ?? null;
+    let holder = onFoot();
     const hold = (on: boolean): void => {
+      if (on && (!holder || onTheTrain(holder))) holder = onFoot();
       if (!on || !holder) {
         if (holdAt && holder) holder.position.set(ENTRANCE_PLAYER_X + 3, terrainHeight(ENTRANCE_PLAYER_X + 3, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
         holdAt = null;
@@ -2481,6 +2494,7 @@ if (inPart('park')) {
         clock.elapsed += dt;
         clock.frame += 1;
         clock.input = input as FrameContext['input'];
+        if (holdAt && (!holder || onTheTrain(holder))) holder = onFoot();
         if (holdAt && holder) {
           holder.position.copy(holdAt);
           holder.setCarriedPose(holdAt.x, holdAt.z);

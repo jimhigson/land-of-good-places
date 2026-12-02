@@ -1905,8 +1905,12 @@ function pickColours(rng: Rng): KidColours {
   };
 }
 
-/** Is this child riding the train — in a seat it places her in every frame (`ParkTrain.carryPassengers`)? */
-function onTheTrain(character: NpcCharacter): boolean {
+/**
+ * Is this child riding the train — in a seat it places her in every frame
+ * (`ParkTrain.carryPassengers`)? The one owner of the question: the train is
+ * told about every child but these ({@link NpcSystem.onTheLine}).
+ */
+export function onTheTrain(character: NpcCharacter): boolean {
   const seat = (character.driver as Partial<TrainPassenger>).trainSeat;
   return seat !== null && seat !== undefined;
 }
