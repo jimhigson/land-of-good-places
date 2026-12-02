@@ -69,6 +69,10 @@ Model it on #820's `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment` + `ParkF
 - Prove it red on main first, quoting numbers.
 
 ## Coordination
+- To sweep the train for the train-to-wall slot, take `ParkTrain.sweepRound(step, visit)` from commit 70ce9a0e on
+  `wip/train-pinch-placement` (it places the train round its loop with `placeCars`, visits, then restores). Don't write
+  a second copy. a029698ced061c369's measuring script is `scripts/trp-envelope.mts` in
+  `.claude/worktrees/train-ride-physics-cov`. Its pinch work (#818) is parked too, so its boundary exclusion has not landed.
 - Told a029698ced061c369 and a44b39a2ce66c340a that I'm changing `buildRailFence` (caps, box loops, `stationRun`) and
   maybe the train brief in `briefForLength`.
 - #820 moves the RAIL_* constants into clearance.ts; whichever of us lands second rebases.
