@@ -21,8 +21,7 @@ import { createArcadeExterior } from '../../art/models/arcadeAssets';
 import { ARCADE_ROOM } from '../interiors';
 import type { OpenAreaPoint } from '../dismount';
 import type { ArcadeRoomContent } from './room';
-import { ARCADE_MARQUEE_TOP_Y } from './layout';
-import { ARCADE_FRONT_Z } from './dimensions';
+import { ARCADE_FRONT_Z, ARCADE_TOP_Y } from './dimensions';
 import {
   ARCADE_ARRIVAL,
   ARCADE_FLOOR_Y,
@@ -97,6 +96,8 @@ export class Arcade implements GameSystem {
   private readonly deps: ArcadeDeps;
   private readonly spaces: SpaceManager;
   private readonly nameLabel: NameLabel;
+  /** The exterior's chaser bulbs, stepped every frame. */
+  private readonly chase: (t: number) => void;
   private readonly from = new Vector3();
   private player: Player | null = null;
   private room: { readonly content: ArcadeRoomContent; readonly keebZone: InteractZone } | null = null;
@@ -129,12 +130,13 @@ export class Arcade implements GameSystem {
     this.parkRoot.name = 'the-arcade-outside';
     standInPlot(group, this.parkRoot, plot.x, plot.z, sink, yaw);
     this.parkRoot.add(exterior.root);
+    this.chase = exterior.chase;
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('arcade', false);
     this.shellSolids = registerArcadeShellCollision(collision, this.frame);
 
     this.nameLabel = new NameLabel({ id: 'arcade-name', item: ARCADE_ENTRANCE_ZONE, kind: 'name' }, ANCHORS_BY_ID.arcade.signTitle, ANCHORS_BY_ID.arcade.accent);
-    this.nameLabel.sprite.position.set(0, ARCADE_MARQUEE_TOP_Y + 0.9, ARCADE_FRONT_Z);
+    this.nameLabel.sprite.position.set(0, ARCADE_TOP_Y + 0.8, ARCADE_FRONT_Z);
     this.parkRoot.add(this.nameLabel.sprite);
   }
 
@@ -292,6 +294,7 @@ export class Arcade implements GameSystem {
     const { dt } = context;
     this.spaces.update(dt);
     this.updateNameLabel();
+    this.chase(context.elapsed);
     const player = this.player;
     if (!player) return;
     const restore = this.restoreInto;

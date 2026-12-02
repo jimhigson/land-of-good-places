@@ -5,21 +5,16 @@ import type { PortalBand } from '../tapSpacing';
 import { terrainHeight } from '../terrain';
 import {
   ARCADE_BACK_Z,
-  ARCADE_DECK_FRONT_Z,
-  ARCADE_DECK_HALF_X,
   ARCADE_DECK_UNDERSIDE_Y,
   ARCADE_DOOR_HALF,
   ARCADE_DOOR_HEIGHT,
   ARCADE_FRONT_Z,
   ARCADE_HALF_X,
   ARCADE_ROOM_HALF_Z,
-  ARCADE_TOP_Y,
 } from './dimensions';
+import { arcadeExteriorExtent } from '../../art/models/arcadeAssets';
 import {
   ARCADE_BODY,
-  ARCADE_DECK_TOP_Y,
-  ARCADE_HOUSING_TOP_Y,
-  ARCADE_MARQUEE_TOP_Y,
   ARCADE_DOOR_LEAVES_Z,
   ARCADE_ENTRY_BAND_INNER_Z,
   ARCADE_ENTRY_BAND_OUTER_Z,
@@ -69,9 +64,6 @@ interface ShellBox {
   readonly top: number;
 }
 
-const DECK_TOP_Y = ARCADE_DECK_TOP_Y;
-const HOUSING_TOP_Y = ARCADE_HOUSING_TOP_Y;
-const MARQUEE_TOP_Y = ARCADE_MARQUEE_TOP_Y;
 
 /**
  * **Every solid of the exterior, building-local.** The one list the colliders
@@ -81,18 +73,26 @@ export function arcadeShellBoxes(): readonly ShellBox[] {
   const body = ARCADE_BODY;
   const vest = ARCADE_VESTIBULE;
   const post = ARCADE_FRAME_POST;
+  // The upper storeys' drawn extents, measured off the shipped geometry: the
+  // shell's roof (stripes and trim included), the deck, and the screen's front.
+  const roof = Math.max(arcadeExteriorExtent('ext-body').max.y, arcadeExteriorExtent('ext-trim').max.y);
+  const deck = arcadeExteriorExtent('ext-deck');
+  const screenFront = arcadeExteriorExtent('ext-bezel').max.z;
+  const frameTop = arcadeExteriorExtent('ext-door-frame').max.y;
+  const under = ARCADE_DECK_UNDERSIDE_Y;
   return [
-    { what: 'the body, behind the inner doors', minX: body.minX, maxX: body.maxX, minZ: body.minZ, maxZ: vest.minZ, base: -Infinity, top: DECK_TOP_Y },
-    { what: 'the body, west of the vestibule', minX: body.minX, maxX: vest.minX, minZ: vest.minZ, maxZ: body.maxZ, base: -Infinity, top: DECK_TOP_Y },
-    { what: 'the body, east of the vestibule', minX: vest.maxX, maxX: body.maxX, minZ: vest.minZ, maxZ: body.maxZ, base: -Infinity, top: DECK_TOP_Y },
-    { what: 'the east door-frame post', minX: post.minX, maxX: post.maxX, minZ: post.minZ, maxZ: post.maxZ, base: -Infinity, top: ARCADE_DOOR_HEIGHT + 0.52 },
-    { what: 'the west door-frame post', minX: -post.maxX, maxX: -post.minX, minZ: post.minZ, maxZ: post.maxZ, base: -Infinity, top: ARCADE_DOOR_HEIGHT + 0.52 },
-    // Over her head: the lintel over the vestibule, the deck's overhang, the
-    // housing and the marquee — banded, so only a flier meets them.
-    { what: 'the lintel over the vestibule', minX: vest.minX, maxX: vest.maxX, minZ: vest.minZ, maxZ: vest.maxZ, base: ARCADE_DOOR_HEIGHT, top: DECK_TOP_Y },
-    { what: "the control deck's overhang", minX: -ARCADE_DECK_HALF_X, maxX: ARCADE_DECK_HALF_X, minZ: ARCADE_FRONT_Z, maxZ: ARCADE_DECK_FRONT_Z, base: ARCADE_DECK_UNDERSIDE_Y, top: DECK_TOP_Y },
-    { what: 'the screen housing', minX: -ARCADE_HALF_X + 0.4, maxX: ARCADE_HALF_X - 0.4, minZ: ARCADE_BACK_Z, maxZ: ARCADE_FRONT_Z - 1.2, base: DECK_TOP_Y, top: HOUSING_TOP_Y },
-    { what: 'the marquee', minX: -ARCADE_HALF_X, maxX: ARCADE_HALF_X, minZ: ARCADE_BACK_Z, maxZ: ARCADE_FRONT_Z - 0.8, base: HOUSING_TOP_Y, top: Math.min(MARQUEE_TOP_Y, ARCADE_TOP_Y) },
+    // At child height: the body less the vestibule, and the frame's posts.
+    { what: 'the body, behind the inner doors', minX: body.minX, maxX: body.maxX, minZ: body.minZ, maxZ: vest.minZ, base: -Infinity, top: under },
+    { what: 'the body, west of the vestibule', minX: body.minX, maxX: vest.minX, minZ: vest.minZ, maxZ: body.maxZ, base: -Infinity, top: under },
+    { what: 'the body, east of the vestibule', minX: vest.maxX, maxX: body.maxX, minZ: vest.minZ, maxZ: body.maxZ, base: -Infinity, top: under },
+    { what: 'the east door-frame post', minX: post.minX, maxX: post.maxX, minZ: post.minZ, maxZ: post.maxZ, base: -Infinity, top: frameTop },
+    { what: 'the west door-frame post', minX: -post.maxX, maxX: -post.minX, minZ: post.minZ, maxZ: post.maxZ, base: -Infinity, top: frameTop },
+    // Over her head, banded so only a flier meets them: the lintel over the
+    // vestibule, the shell above the deck to its roof (back to the screen's
+    // front), and the deck itself, out to its front edge.
+    { what: 'the lintel over the vestibule', minX: vest.minX, maxX: vest.maxX, minZ: vest.minZ, maxZ: vest.maxZ, base: ARCADE_DOOR_HEIGHT, top: under },
+    { what: 'the shell above the deck', minX: body.minX, maxX: body.maxX, minZ: body.minZ, maxZ: screenFront, base: under, top: roof },
+    { what: 'the control deck', minX: deck.min.x, maxX: deck.max.x, minZ: screenFront, maxZ: deck.max.z, base: under, top: deck.max.y },
   ];
 }
 
