@@ -30,7 +30,8 @@ import { Hotel } from './hotel/Hotel';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
 import { Arcade } from './arcade/Arcade';
-import { arcadeHabitat } from './arcade/wildKeebKerb';
+import { arcadeHabitat, askForWildKeebKerb } from './arcade/wildKeebKerb';
+import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
 import { MiniGameStalls } from '../minigames';
@@ -893,6 +894,10 @@ export class World implements GameSystem {
     this.reptileHouse.update(context);
     this.library.update(context);
     this.arcade.update(context);
+    // The wild Keeb-Kerb's body is a lazy file: asked for once the arcade's
+    // room has been (she came within its prefetch radius), so it is usually
+    // here before the iris opens.
+    if (ARCADE_ROOM.loaded) askForWildKeebKerb();
     if (this.arcade.playerIsInside) this.arcadeWildlife.update(context);
     else this.arcadeWildlife.passUnseen(context.dt);
 

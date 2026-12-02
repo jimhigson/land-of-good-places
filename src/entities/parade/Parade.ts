@@ -9,7 +9,8 @@ import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../wor
 
 /** Scratch for {@link Parade.nearestRiderBody}, so a per-frame call allocates nothing. */
 const SLIDE_BODY_BOX = new Box3();
-import { shopItem } from '../../world/building/shops/catalogue';
+import { modelReady, shopItem, type ShopItem } from '../../world/building/shops/catalogue';
+import type { LazyPart } from '../../world/LazyPart';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
@@ -215,6 +216,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private readonly ndc = new Vector2();
 
   private readonly unsubscribe: () => void;
+  private disposed = false;
+
+  /** Lazy bodies {@link sync} is waiting on, each re-syncing once when it lands. */
+  private readonly awaitedBodies = new Set<LazyPart<unknown>>();
+  /** The last failure reported per body, so a retry window's repeats say it once. */
+  private readonly reportedFailures = new Map<LazyPart<unknown>, unknown>();
 
   /**
    * The map a bedtime walk is routed on — issue #602, and see `bedRoute.ts`.
@@ -880,6 +887,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.unsubscribe();
     this.peek.dispose();
     for (const member of this.members) member.dispose();
@@ -1256,6 +1264,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       }
       const catalogue = shopItem(item.id);
       if (!catalogue) continue;
+      // A companion whose body is a lazy file (Keeb-Kerb's) joins once it has
+      // loaded, never as a stand-in: a member is measured once, as built.
+      if (!modelReady(catalogue)) {
+        this.joinOnceLoaded(catalogue);
+        continue;
+      }
       const member = new ParadeMember(item.uid, catalogue);
       this.group.add(member.root);
       ordered.push(member);
@@ -1265,6 +1279,38 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.members.push(...ordered);
     this.spaceOut();
     this.peek.setCandidates(stowedIds(state, visible));
+  }
+
+  /**
+   * **Waits for a companion's body, then lets it join** (#799). The boot
+   * fetches the body of everything she owns alongside the game (`main.ts`), so
+   * this is the rarer road: a park built behind the bus, or a fetch that had
+   * failed. The signature already counts the companion in, so it is forgotten
+   * once the body lands (or fails), and the next sync builds — or asks again.
+   */
+  private joinOnceLoaded(item: ShopItem): void {
+    const body = item.body;
+    if (!body || this.awaitedBodies.has(body)) return;
+    this.awaitedBodies.add(body);
+    body.load().then(
+      () => {
+        this.awaitedBodies.delete(body);
+        this.reportedFailures.delete(body);
+        if (this.disposed) return;
+        this.signature = '';
+        this.sync(gameStore.get());
+      },
+      (error: unknown) => {
+        this.awaitedBodies.delete(body);
+        this.signature = '';
+        if (this.reportedFailures.get(body) === error) return;
+        this.reportedFailures.set(body, error);
+        console.error(
+          `Land of Good Places: ${item.displayName} is waiting to join her line — ${body.name} did not load; it is asked for again on the next change`,
+          error,
+        );
+      },
+    );
   }
 
   /**

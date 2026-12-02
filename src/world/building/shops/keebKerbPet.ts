@@ -1,4 +1,4 @@
-import { createPet, KEEB_KERB_DISPLAY_NAME } from '../../../art/models/pets';
+import { createPet, KEEB_KERB_DISPLAY_NAME, KEEB_KERB_PET_BODY } from '../../../art/models/pets';
 import type { GameState } from '../../../state';
 import type { ShopItem } from './catalogue';
 
@@ -22,8 +22,9 @@ import type { ShopItem } from './catalogue';
  */
 
 /**
- * Keeb-Kerb's catalogue entry. Its body is `createPet('keebKerb')`, which is
- * the game's own figure (`art/models/pets.ts`, `createKeebKerbPet`).
+ * Keeb-Kerb's catalogue entry. Its body is `createPet('keebKerb')`, the
+ * Artist's figure (`art/models/pets.ts`, `createKeebKerbPet`), which is a lazy
+ * file: `body` says so, and the parade and the rest wait for it.
  *
  * `shopId: 'arcade'` is on no shelf: the arcade has no counter, so this is in
  * the catalogue for the Cute-o-dex, the save, the beds and the checks, and is
@@ -42,6 +43,7 @@ export const KEEB_KERB_PET: ShopItem = {
   model: () => createPet('keebKerb'),
   heldScale: 0.45,
   rare: false,
+  body: KEEB_KERB_PET_BODY,
 };
 
 /**

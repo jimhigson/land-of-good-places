@@ -25,7 +25,8 @@ import {
   KEYCHAIN_KINDS,
   type KeychainKind,
 } from '../../../art/models/keychains';
-import type { CuteCategory, InventoryKind } from '../../../state';
+import type { CuteCategory, GameState, InventoryKind } from '../../../state';
+import type { LazyPart } from '../../LazyPart';
 
 /**
  * What the seven shops sell.
@@ -106,6 +107,14 @@ export interface ShopItem {
   readonly heldScale: number;
   /** True for stock that is only on sale sometimes — the rainbow floss. */
   readonly rare: boolean;
+  /**
+   * **A body that is a lazy file of its own** — Keeb-Kerb's, the Artist's glb
+   * (`KEEB_KERB_PET_BODY`, `art/models/pets.ts`). `model()` builds only once
+   * this has loaded. Omitted for everything whose body is code in the boot,
+   * which is everything else. Anything building one she owns asks
+   * {@link modelReady} first, and loads this when the answer is no.
+   */
+  readonly body?: LazyPart<unknown>;
 }
 
 const ICE_SCOOPS = {
@@ -975,6 +984,16 @@ export const EGG_PRIZES: readonly ShopItem[] = [
 export const ALL_CATALOGUE_ITEMS: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_PRIZES];
 
 /**
+ * Every lazy {@link ShopItem.body} in the catalogue — Keeb-Kerb's, today — for
+ * whatever has to build every companion rather than only hers: the hotel,
+ * whose statues stand one of every pet and whose beds are measured off every
+ * companion (`Hotel.furnish`, `world/interiors.ts`).
+ */
+export const LAZY_BODIES: readonly LazyPart<unknown>[] = [
+  ...new Set(ALL_CATALOGUE_ITEMS.flatMap((item) => (item.body ? [item.body] : []))),
+];
+
+/**
  * Look-up by id.
  *
  * Built after both tables so that a look-up by id finds egg prizes too — the
@@ -985,6 +1004,25 @@ const BY_ID = new Map<string, ShopItem>(ALL_CATALOGUE_ITEMS.map((item) => [item.
 
 export function shopItem(id: string): ShopItem | null {
   return BY_ID.get(id) ?? null;
+}
+
+/** Whether `model()` can build now: always, unless the item's {@link ShopItem.body} is still loading. */
+export function modelReady(item: ShopItem): boolean {
+  return item.body === undefined || item.body.loaded !== null;
+}
+
+/**
+ * The lazy bodies of everything she owns, for the boot to fetch alongside the
+ * game (`main.ts`), so her line is whole on the first frame rather than one
+ * companion joining a moment late.
+ */
+export function ownedLazyBodies(state: GameState): LazyPart<unknown>[] {
+  const bodies = new Set<LazyPart<unknown>>();
+  for (const owned of state.inventory) {
+    const body = shopItem(owned.id)?.body;
+    if (body) bodies.add(body);
+  }
+  return [...bodies];
 }
 
 /**

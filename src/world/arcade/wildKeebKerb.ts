@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import type { CollisionWorld } from '../Collision';
 import type { WildHabitat } from '../building/WildPets';
 import { ownsKeebKerb } from '../building/shops/keebKerbPet';
+import { KEEB_KERB_PET_BODY } from '../../art/models/pets';
 import { gameStore } from '../../state';
 import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, ARCADE_ROOM_INNER_Z, arcadeFloorClear } from './layout';
 
@@ -53,6 +54,25 @@ function floorCells(): { x: number; z: number }[] {
  * The arcade room as a habitat, asking `collision` — the park's one collision
  * world, which holds the room's walls and cabinets once it is furnished.
  */
+/** The last failure {@link askForWildKeebKerb} reported, so a retry window's repeats say it once. */
+let reportedFailure: unknown = null;
+
+/**
+ * **Asks for the wild Keeb-Kerb's body** — the Artist's file, a lazy part
+ * (`KEEB_KERB_PET_BODY`, `art/models/pets.ts`) — unless she has her Keeb-Kerb
+ * already. The world asks once the arcade's room has loaded (she has come near
+ * its door), so it is usually there before the iris opens; the room asks again
+ * while she is in it, until it is.
+ */
+export function askForWildKeebKerb(): void {
+  if (KEEB_KERB_PET_BODY.loaded || ownsKeebKerb(gameStore.get())) return;
+  KEEB_KERB_PET_BODY.load().catch((error: unknown) => {
+    if (error === reportedFailure) return;
+    reportedFailure = error;
+    console.error('Land of Good Places: no wild Keeb-Kerb in the arcade yet — its body did not load; asked for again while she is in there', error);
+  });
+}
+
 export function arcadeHabitat(collision: CollisionWorld): WildHabitat {
   const probe = new Vector3();
   const clearAt = (x: number, z: number, radius: number): boolean => {
@@ -69,7 +89,15 @@ export function arcadeHabitat(collision: CollisionWorld): WildHabitat {
     burrows: null,
     sinkDepth: 0,
     kinds: ['keebKerb'],
-    population: () => (ownsKeebKerb(gameStore.get()) ? 0 : 1),
+    population: () => {
+      if (ownsKeebKerb(gameStore.get())) return 0;
+      // Not until its body is here: the room asks, and it comes out once it is.
+      if (!KEEB_KERB_PET_BODY.loaded) {
+        askForWildKeebKerb();
+        return 0;
+      }
+      return 1;
+    },
     clearRun: (fromX, fromZ, toX, toZ, radius) => {
       const length = Math.hypot(toX - fromX, toZ - fromZ);
       const steps = Math.max(1, Math.ceil(length / RUN_STEP));
