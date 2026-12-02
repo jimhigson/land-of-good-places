@@ -1040,6 +1040,53 @@ if (agreeMoved.length > 0) {
 }
 notes.push(`router agreement: ${agreeAsked} points, ${agreeMoved.length} moved — ${agreeBySpace.join('; ')}`);
 
+// ------------------------------------------------------------------ 2d. put down, her line beside her
+
+/**
+ * **Put down somewhere, her line forms up beside her, not inside her** (#801).
+ * A teleport leaves the trail one crumb long, and a line sampling a one-crumb
+ * trail stood every companion on her feet, hidden inside her body, until she
+ * had walked their whole spacing: `/spawn?pos=0,30&pet=keebKerb` showed her
+ * alone for 25 s with Keeb-Kerb and RiPika both 0.0 m from her. Every space is
+ * entered by being put there, so each one is asked: the companion standing
+ * nearest her must be clear of her body — her radius and its own.
+ *
+ * A companion in a bed or at the pets' table is where its routine put it, as
+ * in {@link companionsBack}, and is not asked.
+ */
+const BESIDE_HER = PLAYER_RADIUS + PARADE_MEMBER_RADIUS;
+const linesBeside: string[] = [];
+let linesUnasked = 0;
+function lineBesideHer(what: string): void {
+  const line = parade.lineNow();
+  const p = player.position;
+  let nearest = Infinity;
+  let who = '';
+  for (let slot = 0; slot < line.out; slot += 1) {
+    const member = parade.companionAt(slot);
+    if (!member) continue;
+    const state = parade.petState(member.uid);
+    if (state && state.bedPhase !== null) continue;
+    const at = member.root.position;
+    const from = Math.hypot(at.x - p.x, at.z - p.z);
+    if (from < nearest) {
+      nearest = from;
+      who = member.displayName;
+    }
+  }
+  if (nearest === Infinity) {
+    linesUnasked += 1;
+    return;
+  }
+  linesBeside.push(`${what} ${who} ${nearest.toFixed(2)} m`);
+  if (nearest < BESIDE_HER) {
+    fail(
+      `put down in ${what}: ${who} stood ${nearest.toFixed(2)} m from her feet, inside her rather than in her line ` +
+        `(${BESIDE_HER.toFixed(2)} m wanted: her radius and its own)`,
+    );
+  }
+}
+
 // ------------------------------------------------------------------ 2c. off the lattice, still free
 
 /**
@@ -1077,6 +1124,7 @@ for (const visit of SPACES) {
     );
     continue;
   }
+  lineBesideHer(visit.name);
   // The floor she arrived on, carried across the space: the highest surface at
   // or below her own feet, so a dais she was spawned on does not lift the
   // whole floor 1.2 m into the air (the castle mall's spawn does).
@@ -1140,6 +1188,12 @@ for (const visit of SPACES) {
   sweepBySpace.push(`${visit.name}: ${asked} exits, ${offLattice} put off the lattice, ${hopeless} with nowhere within reach`);
 }
 notes.push(`off the lattice: ${sweepAsked} would-be exits, ${sweepOffLattice} put where the router cannot stand her, each walked away from — ${sweepBySpace.join('; ')}`);
+// Said on every run, so a sweep with no line out cannot pass as one that asked.
+process.stderr.write(
+  `check:exits — 2d: put down in ${linesBeside.length} of ${SPACES.length} spaces with her line out, its nearest companion at least ` +
+    `${BESIDE_HER.toFixed(2)} m from her feet (${linesBeside.join('; ')})` +
+    `${linesUnasked > 0 ? `; ${linesUnasked} with none of her line out, which asks nothing` : ''}\n`,
+);
 
 // ------------------------------------------------------------------ 3. the source
 
