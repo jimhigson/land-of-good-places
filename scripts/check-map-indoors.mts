@@ -14,7 +14,17 @@
  * MAP_INDOORS_PROVE=attraction-walk-only …                              # must go red
  * MAP_INDOORS_PROVE=walk-behind-iris …                                  # must go red
  * MAP_INDOORS_ONLY=hotel.corridor …         # one case alone, from a fresh page (never green)
+ * pnpm run check:served-map-indoors-rooms   # CI shard 12: the castle floors and the hotel rooms
+ * pnpm run check:served-map-indoors-rest    # CI shard 15: everything else, and the taps from the park
  * ```
+ *
+ * **Two parts, on two runners** (`MAP_INDOORS_PART`). Whole, the check took
+ * 20m49s on a hosted runner under the software renderer (run 46944720307), and
+ * no runner had room for it with ten minutes to spare against its watchdog:
+ * the lightest shard on `main` was 12 at 2m31s, and alone it would leave under
+ * five. Each part is a fixed list of cases (`Case.part`), every case in exactly
+ * one, so the two runs together are the whole check; locally, with no part
+ * given, it runs everything.
  *
  * Jim, 2 December 2026: *"the map should work when inside a building, meaning
  * when selecting from the map the player is instantly outside the building they
@@ -159,6 +169,16 @@ const WALK_SAMPLE_SECONDS = 0.5;
 const MAX_HALF_SECOND = 25;
 /** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
 const ONLY = (process.env.MAP_INDOORS_ONLY ?? '').split(',').filter(Boolean);
+/** Which part runs — see "Two parts" above. Empty: both. */
+const PART = process.env.MAP_INDOORS_PART ?? '';
+type Part = 'rooms' | 'rest';
+const PARTS: readonly Part[] = ['rooms', 'rest'];
+if (PART !== '' && !(PARTS as readonly string[]).includes(PART)) {
+  console.error(`check:map-indoors: MAP_INDOORS_PART=${PART} is not one of ${PARTS.join(', ')}`);
+  process.exit(2);
+}
+/** True when this run measures `part`. */
+const runsPart = (part: Part): boolean => PART === '' || PART === part;
 const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program', 'no-building-ground', 'chip-over-iris', 'attraction-walk-only', 'walk-behind-iris'];
 
 if (!KNOWN_PROVES.includes(PROVE)) {
@@ -190,6 +210,8 @@ interface Case {
   readonly stem: string;
   readonly entry: Entry;
   readonly pick?: Pick;
+  /** The part it runs in (see "Two parts" above): the castle floors and the hotel rooms, or the rest. */
+  readonly part: Part;
   /**
    * Stand her at the nearest thing in the room with an action first, so its
    * chip is up when the map is picked from — the hotel desk's "Check in
@@ -212,6 +234,7 @@ const CASES: Case[] = [
     space: floor.space,
     stem: 'castle',
     entry: { kind: 'castle', deck: floor.index },
+    part: 'rooms',
   })),
   ...HOTEL_ROOM_Z.map(([space, z]): Case => {
     const stallId = HOTEL_ENTRY[space];
@@ -219,12 +242,13 @@ const CASES: Case[] = [
       name: `hotel: ${space}`,
       space,
       stem: 'hotel',
+      part: 'rooms',
       ...(space === 'hotel.lobby' ? { chipUp: true } : {}),
       entry: stallId ? { kind: 'ride', stallId } : { kind: 'adopt', originX: HOTEL_ORIGIN_X, originZ: z },
     };
   }),
-  { name: 'the Library reading room', space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'library' } },
-  { name: 'the Reptile House hall', space: SPACE_REPTILE_HOUSE, stem: 'reptileHouse', entry: { kind: 'reptileHouse' }, chipUp: true },
+  { name: 'the Library reading room', space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'library' }, part: 'rest' },
+  { name: 'the Reptile House hall', space: SPACE_REPTILE_HOUSE, stem: 'reptileHouse', entry: { kind: 'reptileHouse' }, chipUp: true, part: 'rest' },
   // A tap on the castle itself, from its own roof, inside its door zone's
   // reach. Before #794's review the castle's door zone was still offered from
   // inside, so this took her out, walked her to the door and in again onto the
@@ -237,16 +261,17 @@ const CASES: Case[] = [
     stem: 'castle',
     entry: { kind: 'castle', deck: CASTLE_FLOORS[CASTLE_FLOORS.length - 1]!.index },
     pick: 'own-door',
+    part: 'rest',
   },
   // An attraction, not open ground: the pick walks her to its stand spot and
   // uses it there (`attractionNear` → `Selection.commitZone`), out of a door.
-  { name: 'the hotel lobby, picking the keyring rack', space: 'hotel.lobby', stem: 'hotel', entry: { kind: 'ride', stallId: 'hotelLobby' }, pick: 'keyring-rack' },
+  { name: 'the hotel lobby, picking the keyring rack', space: 'hotel.lobby', stem: 'hotel', entry: { kind: 'ride', stallId: 'hotelLobby' }, pick: 'keyring-rack', part: 'rest' },
   // Two picks, the second made from the park while the first's iris is still
   // opening: the second must win (the first's walk is held for the iris, and
   // used to arrive after the second and replace it).
-  { name: 'the hotel lobby, picking the keyring rack, then the gate as the iris opens', space: 'hotel.lobby', stem: 'hotel', entry: { kind: 'ride', stallId: 'hotelLobby' }, pick: 'repick' },
+  { name: 'the hotel lobby, picking the keyring rack, then the gate as the iris opens', space: 'hotel.lobby', stem: 'hotel', entry: { kind: 'ride', stallId: 'hotelLobby' }, pick: 'repick', part: 'rest' },
   // Last: its link leaves no durable mark (`makeSessionUnsavable`), and it is the same space as the reading room.
-  { name: "the Library's secret den", space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'ride', stallId: 'libraryDen' } },
+  { name: "the Library's secret den", space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'ride', stallId: 'libraryDen' }, part: 'rest' },
 ];
 
 /** How far into the castle, from its door zone's own point, the own-door case taps: inside that zone's reach, on the castle's front wall. */
@@ -459,6 +484,7 @@ async function openPark(first: boolean): Promise<Park> {
   });
   if (first) {
     say(`check:map-indoors — park seed ${SEED}; destination the gate's arrival (${boot.gate.x.toFixed(1)}, ${boot.gate.z.toFixed(1)}); ${boot.pets} companion(s) out`);
+    if (PART) say(`  part ${PART}: ${inThisRun.length} of ${CASES.length} cases${PART === 'rest' ? ', and the taps from the park' : ''}`);
     if (PROVE) say(`  PROVING RED: ${PROVE}`);
   } else {
     say('  (a fresh page for the next case)');
@@ -518,6 +544,9 @@ async function openPark(first: boolean): Promise<Park> {
   }
   return { page, gate: boot.gate, pets: boot.pets, zones: boot.zones };
 }
+
+/** The cases this run measures: its part's, or all of them. */
+const inThisRun = CASES.filter((each) => runsPart(each.part));
 
 const ANCHOR_OF_STEM: Readonly<Record<string, string>> = { castle: 'building', hotel: 'hotel', library: 'library', reptileHouse: 'reptileHouse' };
 let ownTapsRefused = 0;
@@ -1095,6 +1124,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
 try {
   let park = await openPark(true);
   for (const each of CASES) {
+    if (!runsPart(each.part)) continue;
     if (ONLY.length > 0 && !ONLY.includes(each.space)) continue;
     say(`- ${each.name}`);
     const before = failures.length;
@@ -1109,7 +1139,8 @@ try {
     }
   }
 
-  if (ONLY.length === 0) {
+  // The taps from the park are the `rest` part's.
+  if (ONLY.length === 0 && runsPart('rest')) {
     try {
       await eachBuildingTappedFromThePark(park.page);
     } catch (error) {
@@ -1131,17 +1162,29 @@ try {
   if (seedsSeen.length === 0) fail(`the page never reported its park seed, so the pin to ${SEED} is unproven`);
   else if (wrongSeed.length > 0) fail(`asked for park seed ${SEED}, the page built ${wrongSeed.join(', ')}`);
   for (const error of pageErrors) fail(`page: ${error}`);
-  if (covered < CASES.length && failures.length === 0) {
-    fail(`only ${covered} of ${CASES.length} cases were measured${ONLY.length > 0 ? ` (MAP_INDOORS_ONLY=${ONLY.join(',')})` : ''}`);
+  if (covered < inThisRun.length && failures.length === 0) {
+    fail(`only ${covered} of ${inThisRun.length} cases were measured${ONLY.length > 0 ? ` (MAP_INDOORS_ONLY=${ONLY.join(',')})` : ''}`);
+  }
+  // The parts are a partition: every case in exactly one, and each part
+  // non-empty, so the two runs are the whole check.
+  for (const part of PARTS) {
+    if (!CASES.some((each) => each.part === part)) fail(`part ${part} has no case, so its runner asserts nothing`);
   }
 } finally {
   await browser.close();
 }
 
 notes.push('every seed\'s door spots are the procgen invariant\'s (test/procgen): this check drives the map on one park');
+if (PART) notes.push(`this run is part ${PART} only (MAP_INDOORS_PART): the other part's ${CASES.length - inThisRun.length} case(s) are measured by their own run`);
 for (const note of notes) process.stderr.write(`check:map-indoors: note — ${note}\n`);
 if (failures.length > 0) {
-  say(`\ncheck:map-indoors FAILED — ${failures.length} problem(s) over ${covered} of ${CASES.length} case(s)${PROVE ? ` (MAP_INDOORS_PROVE=${PROVE})` : ''}`);
+  say(`\ncheck:map-indoors FAILED — ${failures.length} problem(s) over ${covered} of ${inThisRun.length} case(s)${PART ? ` (part ${PART})` : ''}${PROVE ? ` (MAP_INDOORS_PROVE=${PROVE})` : ''}`);
   process.exit(1);
 }
-say(`\ncheck:map-indoors passed — ${covered} of ${CASES.length} cases (every building space, an attraction pick, a tap on her own castle, and a pick overtaken by a later one), park seed ${SEED}; screenshots in ${SHOT_DIR}`);
+say(
+  PART === 'rooms'
+    ? `\ncheck:map-indoors passed — part rooms, ${covered} of ${inThisRun.length} cases (every castle floor and hotel room), park seed ${SEED}; screenshots in ${SHOT_DIR}`
+    : PART === 'rest'
+      ? `\ncheck:map-indoors passed — part rest, ${covered} of ${inThisRun.length} cases (the Library and its den, the Reptile House, an attraction pick, a tap on her own castle, a pick overtaken by a later one) and the taps from the park, park seed ${SEED}; screenshots in ${SHOT_DIR}`
+      : `\ncheck:map-indoors passed — ${covered} of ${CASES.length} cases (every building space, an attraction pick, a tap on her own castle, and a pick overtaken by a later one), park seed ${SEED}; screenshots in ${SHOT_DIR}`,
+);
