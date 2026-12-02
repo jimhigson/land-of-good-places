@@ -7,17 +7,24 @@ import {
   Quaternion,
   SphereGeometry,
   Vector3,
+  type Object3D,
+  type Skeleton,
+  type SkinnedMesh,
 } from 'three';
 import { PALETTE, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
-import { visibleBounds, visibleTop } from '../style/measure';
+import { visibleBounds, visiblePoints, visibleTop } from '../style/measure';
 import { addOutline, decal, disposeTree, markShared, showMap, solid, toonMaterial } from '../style/materials';
 import { sharedFacePatch } from '../style/sharedFace';
 import { paintFace, type Expression, type FacePaintOptions } from '../style/faces';
 import { applyWalk, blob, type CreatureHandle } from '../style/asset';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
 import { createRipika } from './ripika';
-import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
+import type { KeebKerbExpression } from '../../minigames/keebKerb/figure';
+import type { KeebKerbGlbFigure } from '../../minigames/keebKerb/glbFigure';
+import { LazyPart } from '../../world/LazyPart';
+import { chunkPart } from '../../world/lazyChunks';
+import type * as KeebKerbPetFigureModule from './keebKerbPetFigure';
 
 /**
  * The little pets in the sticker & pet shop's pen — and, once the parade exists
@@ -46,9 +53,9 @@ export const PET_KINDS: readonly PetKind[] = ['bunny', 'kitten', 'mouse', 'puff'
  *   colourway, and is built by `createRipika()` in `ripika.ts` — the same one
  *   function the toy shop, the parade, the fountain statue and the ferris
  *   wheel already call;
- * - **Keeb-Kerb** (#799) is the arcade game's hero, and is built by the game's
- *   own `createKeebKerbFigure()` (`minigames/keebKerb/figure.ts`), so the pet
- *   and the hero are one figure — see {@link createKeebKerbPet}.
+ * - **Keeb-Kerb** (#799) is the arcade game's hero, built from the Artist's
+ *   own file by the game's own `createKeebKerbGlbFigure()`, so the pet and the
+ *   hero are one character — see {@link createKeebKerbPet}.
  */
 type RecipeKind = Exclude<PetKind, 'puff' | 'ripika' | 'keebKerb'>;
 
@@ -583,37 +590,131 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
 
 // ------------------------------------------------------------ Keeb-Kerb
 
+/** Builds one Keeb-Kerb pet figure from the Artist's file, once it has been read. */
+export type KeebKerbPetFigures = () => KeebKerbGlbFigure;
+
+const KEEB_KERB_PET_FIGURE = chunkPart<typeof KeebKerbPetFigureModule>('the Keeb-Kerb pet figure', 'src/art/models/keebKerbPetFigure.ts', () => import('./keebKerbPetFigure'));
+
 /**
- * **How far a pet Keeb-Kerb's ears fold down from the game's spread** — the
- * figure's `earDroop`, 0..1.
+ * **Keeb-Kerb's body is a file** (#799): the Artist's `keebKerbLow.glb` and
+ * the code that builds it, both lazy, so the boot never carries them.
  *
- * The game's own spread puts the ears well out from the ball, which at a pet's
- * height is 1.61 m across: wider than she is and the widest pet by a third,
- * and asleep (a pet in bed is rolled onto its side, so its width is how high it
- * stands in the bed) its top ear went up through the canopy. 0.6 is the most
- * the ears fold while still hanging visibly outside the ball — further and
- * they sink into it and only their tips show — and it brings the pet to about
- * the singing puff's width.
+ * `createPet('keebKerb')` builds only once this has loaded, and throws, naming
+ * this, if asked before. Everything that can build one waits for it rather
+ * than drawing a stand-in, because a companion is measured once, as built (its
+ * bed, its slide seat, its run radius), and a stand-in's numbers would outlive
+ * it:
  *
- * **Always, not only asleep**, because a companion's bed pose is measured once,
- * off the model as built (`ParadeMember.measureSleepOffset`): ears that folded
- * only on falling asleep would leave the ball floating above its cushion by
- * the difference. One pose, measured and drawn the same.
+ * - **Her own Keeb-Kerb.** The catalogue entry carries this as its `body`
+ *   (`ShopItem.body`). The boot loads it with the game when the save owns one
+ *   (`main.ts`), and the parade, the backpack and her arms each wait for it
+ *   (`modelReady`) rather than build without it.
+ * - **The wild one** in the arcade appears once it has loaded
+ *   (`world/arcade/wildKeebKerb.ts`).
+ * - **The hotel**, whose statues and beds are measured off every companion,
+ *   loads it with its interior (`Hotel.furnish`, `world/interiors.ts`).
+ * - **Node** has no image decoder, so a check reads the file without its face
+ *   atlas and provides it (`scripts/lib/keebKerbPetBody.mts`).
  */
-const KEEB_KERB_PET_EAR_DROOP = 0.6;
+export const KEEB_KERB_PET_BODY = new LazyPart<KeebKerbPetFigures>("Keeb-Kerb's body", async () =>
+  (await KEEB_KERB_PET_FIGURE.load()).loadKeebKerbPetFigures(),
+);
+
+/** The pet contract's faces, as the figure's own expressions. */
+const KEEB_KERB_FACES: Readonly<Record<Expression, KeebKerbExpression>> = {
+  neutral: 'calm',
+  blink: 'calm',
+  happy: 'happy',
+  surprised: 'surprised',
+  sad: 'shy',
+  frown: 'cross',
+};
+
+/** Side to side, in `root`'s own frame: a pet faces +Z, so its width is its X extent. */
+function visibleWidth(root: Object3D): number {
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  visiblePoints(root, (point) => {
+    if (point.x < left) left = point.x;
+    if (point.x > right) right = point.x;
+  });
+  return right > left ? right - left : 0;
+}
+
+/** {@link widestCompanion}'s answer, measured once a page. */
+let widestCompanionWidth: number | null = null;
+
+/**
+ * **The widest any other companion stands**, measured off each one as built —
+ * the puff, today. Keeb-Kerb's size cap ({@link sizeKeebKerb}) reads it, so a
+ * wider kitten tomorrow moves the cap with it rather than a number here.
+ */
+function widestCompanion(): number {
+  if (widestCompanionWidth !== null) return widestCompanionWidth;
+  let widest = 0;
+  for (const kind of PET_KINDS) {
+    if (kind === 'keebKerb') continue;
+    const pet = createPet(kind);
+    widest = Math.max(widest, visibleWidth(pet.root));
+    pet.dispose?.();
+  }
+  widestCompanionWidth = widest;
+  return widest;
+}
+
+/**
+ * **Keeb-Kerb is as tall as every pet, unless that would make it wider than
+ * every other companion: then it is as wide as the widest one, and shorter.**
+ *
+ * The Artist's Keeb-Kerb is a ball with its ears and arms out to the sides —
+ * 1.46 m wide for 1.25 m tall in the file's own units, arms alone 1.36 m. At
+ * {@link PET_RENDER_HEIGHT} that is 1.70 m across: wider than she is, and
+ * asleep (a pet in bed is rolled onto its side, so its width is how high it
+ * stands) it goes up through its bed's canopy, which is exactly what
+ * `check:hotel` caught on the first Keeb-Kerb pet at 1.61 m. Folding its ears
+ * cannot help this one, as it did that one: the glb's ears fold from 1.49 m
+ * to 1.45 m, and the arms do not fold at all.
+ *
+ * So it is scaled to the widest other companion's width, which every bed,
+ * every gondola seat and every slide already fits. Every other pet is taller
+ * than it is wide, so for them the height still decides and nothing changes;
+ * `check:assets` holds both halves of the rule on the built pets.
+ *
+ * Returns the height it stands, for {@link CreatureHandle.height}.
+ */
+function sizeKeebKerb(sizer: Group, body: Group): number {
+  const { bottom, top } = visibleBounds(body);
+  const scale = Math.min(PET_RENDER_HEIGHT / (top - bottom), widestCompanion() / visibleWidth(body));
+  sizer.scale.setScalar(scale);
+  sizer.position.y = -bottom * scale;
+  return (top - bottom) * scale;
+}
+
+/**
+ * Frees each skinned clone's skeletons. A skeleton keeps its bones in a
+ * texture the renderer makes the first time it draws one, and the figure's
+ * own `dispose` frees only what it made — so without this, every Keeb-Kerb
+ * that left her line or her arms would leave a texture behind.
+ */
+function disposeSkeletons(root: Object3D): void {
+  const skeletons = new Set<Skeleton>();
+  root.traverse((object) => {
+    const skinned = object as SkinnedMesh;
+    if (skinned.isSkinnedMesh) skeletons.add(skinned.skeleton);
+  });
+  for (const skeleton of skeletons) skeleton.dispose();
+}
 
 /**
  * **Keeb-Kerb, the arcade game's hero, as a pet** (#799). Jim, 2 Dec 2026:
- * *"Keeb-Kerb should also be available as a pet."*
+ * *"Keeb-Kerb should also be available as a pet"*, and then: the pet is the
+ * same character as the game hero.
  *
- * **There is one Keeb-Kerb.** The body is the game's own figure,
- * `createKeebKerbFigure()` (`minigames/keebKerb/figure.ts`), which reads every
- * colour and proportion from `minigames/keebKerb/look.ts` — the game's hero
- * and the keychain are the same figure. Recolour or reshape Keeb-Kerb there
- * and the pet follows, with nothing to edit here: nothing in this function
- * picks a colour or a size of its own. The scale comes from
- * {@link sizeToStandard}, as every pet's does; the pose from the figure's own
- * `pose()`.
+ * **So the body is the Artist's**, `createKeebKerbGlbFigure()` on the file's
+ * low-detail cut ({@link KEEB_KERB_PET_BODY}), with the game's ink and the
+ * game's ragdoll ears: nothing in this function picks a colour, a shape or an
+ * ear of its own. The keychain is a primitive toy of the character and stays
+ * on `minigames/keebKerb/figure.ts`.
  *
  * What this adds is the pet contract ({@link CreatureHandle}) over the figure:
  *
@@ -627,19 +728,28 @@ const KEEB_KERB_PET_EAR_DROOP = 0.6;
  *   tips the ball with its boots planted, and `y` as a turn of the whole
  *   figure on the spot.
  * - **The stride** goes to the figure as `walk`, its size as `stride` (the
- *   speed), so the ears swing and the boots step; stopped, it stands on both
- *   boots.
+ *   speed), so the boots step; stopped, it stands on both boots.
+ * - **`update`'s `dt`** goes to the figure too, which is what swings the
+ *   ragdoll ears and blinks the eyes; every other call poses without time
+ *   passing.
  * - **The face** is the figure's: `blink` shut for a pet asleep in its bed,
- *   `grin` for a happy one.
+ *   and the rest as the game's nearest expression.
  */
 function createKeebKerbPet(): CreatureHandle {
+  const figures = KEEB_KERB_PET_BODY.loaded;
+  if (!figures) {
+    throw new Error(
+      "createPet('keebKerb'): Keeb-Kerb's body is a lazy file that has not loaded yet. " +
+        'Wait for KEEB_KERB_PET_BODY (art/models/pets.ts) before building one; in Node, import scripts/lib/keebKerbPetBody.mts.',
+    );
+  }
   const root = new Group();
   root.name = 'pet.keebKerb';
   const body = new Group();
   const sizer = petSizer(root, body);
 
-  // In body widths; the sizer scales it to every pet's height.
-  const figure = createKeebKerbFigure({ size: 1 });
+  // In the file's units; the sizer scales it.
+  const figure = figures();
   /** Turns the figure on the spot, for {@link head}'s `rotation.y`. */
   const turn = new Group();
   turn.add(figure.root);
@@ -656,24 +766,23 @@ function createKeebKerbPet(): CreatureHandle {
   let stride = 0;
   let expression: Expression = 'neutral';
 
-  const pose = (): void => {
+  const pose = (dt: number): void => {
     turn.rotation.y = head.rotation.y;
     figure.pose({
       time,
+      dt,
       walk,
       stride,
       onGround: true,
-      earDroop: KEEB_KERB_PET_EAR_DROOP,
       nod: head.rotation.x,
+      expression: KEEB_KERB_FACES[expression],
       blink: expression === 'blink' ? 1 : 0,
-      grin: expression === 'happy' ? 1 : 0,
-      inhale: expression === 'surprised' ? 0.4 : 0,
     });
   };
 
   // Built standing at rest — both boots down, no stride — and measured so.
-  pose();
-  sizeToStandard(sizer, body);
+  pose(0);
+  const height = sizeKeebKerb(sizer, body);
   const { bottom, top } = visibleBounds(figure.root);
   head.position.y = (bottom + top) / 2;
 
@@ -682,10 +791,10 @@ function createKeebKerbPet(): CreatureHandle {
     body,
     head,
     limbs: null,
-    height: PET_RENDER_HEIGHT,
+    height,
     setExpression(name: Expression) {
       expression = name;
-      pose();
+      pose(0);
     },
     setWalkPhase(phase: number, speed: number) {
       applyWalk(null, body, phase, speed, 0.85, 0.075);
@@ -694,13 +803,14 @@ function createKeebKerbPet(): CreatureHandle {
       // and stands on both boots, and a walk at no speed moves nothing.
       walk = phase;
       stride = speed;
-      pose();
+      pose(0);
     },
-    update(_dt: number, elapsed: number) {
+    update(dt: number, elapsed: number) {
       time = elapsed;
-      pose();
+      pose(dt);
     },
     dispose() {
+      disposeSkeletons(figure.root);
       figure.dispose();
     },
   };
