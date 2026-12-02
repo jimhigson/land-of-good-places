@@ -1,0 +1,468 @@
+/**
+ * **The map works from inside every building: a pick puts her outside that
+ * building's door, and she walks there.** Issue #789.
+ *
+ * ```
+ * pnpm run check:served-map-indoors                    # serves the game itself
+ * CHECK_MAP_INDOORS_URL=http://127.0.0.1:5811 pnpm run check:map-indoors
+ * MAP_INDOORS_PROVE=no-space-switch pnpm run check:served-map-indoors   # must go red
+ * MAP_INDOORS_PROVE=wrong-door …                                        # must go red
+ * MAP_INDOORS_PROVE=no-walk …                                           # must go red
+ * ```
+ *
+ * Jim, 2 December 2026: *"the map should work when inside a building, meaning
+ * when selecting from the map the player is instantly outside the building they
+ * were in (at the door) and walks to the chosen destination."* Before #789 a
+ * pick on the park map from a hotel room asked the tap navigator to walk from
+ * one space to another 600 m away, and nothing happened.
+ *
+ * ## What it does
+ *
+ * One real Chromium, one park ({@link CANONICAL_PARK_SEED}, pinned on the URL
+ * and held to it), with three companions out (`?pets=3`) and the world on the
+ * check clock (`?clock=0`, `core/checkClock.ts`) so a walk costs world seconds,
+ * not a software renderer's minutes. Then, for **every space a building owns**
+ * — each castle floor, each hotel room, the Library's reading room and its den,
+ * the Reptile House's hall — in turn:
+ *
+ * 1. she is put inside by the game's own way in (the deep links' own
+ *    `enterCastleSpawn` / `requestEnter…`, or for the hotel corridor, which has
+ *    no link, the hotel's own restore-a-save adoption), and is asserted to be
+ *    there: the space, and the building's root drawn;
+ * 2. the map is opened **with the `M` key** and a far destination — the park's
+ *    arrival at the gate, open ground — is **clicked** on its canvas, at the
+ *    pixel the map itself draws it at (`ParkMap.clientPointOf`);
+ * 3. once the iris has opened, with the world still held at that moment:
+ *    - she stands on **that building's door spot** (`LeavableBuilding.wayOut`,
+ *      read from the page before the pick), facing out, within 1 cm — and the
+ *      collision world, asked about a body of her radius there, does not push
+ *      her (she is not inside a collider);
+ *    - she is in the garden, the **play bounds are the park's own** (the very
+ *      object the park had at boot), the save would record the garden;
+ *    - every one of her companions out of her backpack is beside her, in the
+ *      park;
+ * 4. one held frame later (`World.update` runs on a drawn frame), **the
+ *    interior is undrawn** — no root of any building in the scene graph
+ *    (`DrawnSpaces.census`) — and the park is;
+ * 5. the world is run until her walk ends, and she must be **at the
+ *    destination** (within `ARRIVE_RADIUS` and a hand's breadth); the number of
+ *    shader programs made during the walk is reported.
+ *
+ * It also asserts that it covered **every space a building owns**, read from the
+ * owners (`CASTLE_FLOORS`, `HOTEL_ROOM_Z`, `spaces.ts`), so a space added later
+ * without a case here fails rather than going unmeasured.
+ *
+ * ## What it does not cover, said on every run
+ *
+ * Every *seed's* door spot is the procgen invariant's job ("every building's way
+ * out is a spot she can stand on and walk away from", `test/procgen`): this
+ * drives the whole UI path on one park, that measures every park's door.
+ *
+ * ## Proving it can fail
+ *
+ * `MAP_INDOORS_PROVE` breaks the behaviour in the page, deliberately, before
+ * the run:
+ *
+ * - `no-space-switch` — the map's way out teleports her to the door and starts
+ *   the walk *without* the building's own change of space: the interior stays
+ *   drawn and the play bounds stay the room's. 3/4 must fail.
+ * - `wrong-door` — she is put down 3 m from the door spot. 3 must fail.
+ * - `no-walk` — out of the door, but the walk is never started. 5 must fail.
+ */
+import { mkdirSync } from 'node:fs';
+import { chromium, type Page } from 'playwright-core';
+import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
+import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
+import { HOTEL_ROOM_Z, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
+import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
+
+const BASE = (process.env.CHECK_MAP_INDOORS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
+const SEED = Number(process.env.CHECK_MAP_INDOORS_SEED ?? CANONICAL_PARK_SEED);
+const PROVE = process.env.MAP_INDOORS_PROVE ?? '';
+const SHOT_DIR = process.env.CHECK_MAP_INDOORS_SHOTS ?? '/tmp/check-map-indoors';
+/** A cold dev server builds every chunk on first ask; a hosted runner's software renderer is slow. */
+const BOOT_TIMEOUT_MS = 300_000;
+/** Wall-clock allowance for one change of space (an iris, a room's chunk, its warm-up). */
+const SPACE_TIMEOUT_MS = 180_000;
+/** World seconds a walk across the park may take before it is a failure. */
+const WALK_WORLD_SECONDS = 150;
+/** `TapNavigator.ARRIVE_RADIUS` (0.55 m), plus a hand's breadth for the stride she finishes on. */
+const ARRIVED_WITHIN = 0.55 + 0.15;
+/** How exactly she must stand on the door spot: the put-down rule leaves a standable spot exactly where it is. */
+const ON_THE_DOOR = 0.01;
+/** A companion further than this from her, or not in the park, did not come out with her. */
+const PET_WITHIN = 8;
+/** "Far": the destination must be at least this far from the door, or the walk proves little. */
+const FAR_METRES = 20;
+/** World seconds between samples of her walk. */
+const WALK_SAMPLE_SECONDS = 0.5;
+/**
+ * The most a half second of walking may cover: a dash's top speed
+ * (`tapDash.ts` — `PLAYER_MAX_SPEED` × sprint × the cadence's 1.35, boosted
+ * so any route takes at most `DASH_MAX_SECONDS`) is a route of the whole park
+ * in four seconds; 200 m across in 4 s is 25 m in half of one. Anything over
+ * that is a jump, not a walk.
+ */
+const MAX_HALF_SECOND = 25;
+const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk'];
+
+if (!KNOWN_PROVES.includes(PROVE)) {
+  console.error(`check:map-indoors: MAP_INDOORS_PROVE=${PROVE} is not one of ${KNOWN_PROVES.filter(Boolean).join(', ')}`);
+  process.exit(2);
+}
+
+/** How she is put inside — the game's own ways in, run in the page. */
+type Entry =
+  | { readonly kind: 'castle'; readonly deck: number }
+  | { readonly kind: 'ride'; readonly stallId: string }
+  | { readonly kind: 'adopt'; readonly originX: number; readonly originZ: number }
+  | { readonly kind: 'library' }
+  | { readonly kind: 'reptileHouse' };
+
+interface Case {
+  readonly name: string;
+  readonly space: string;
+  readonly stem: string;
+  readonly entry: Entry;
+}
+
+const HOTEL_ENTRY: Readonly<Record<string, string>> = {
+  'hotel.lobby': 'hotelLobby',
+  'hotel.breakfast': 'hotelBathroom',
+  'hotel.garden': 'hotelBathroomGarden',
+  'hotel.ocean': 'hotelBathroomOcean',
+  'hotel.suite': 'hotelSuite',
+};
+
+const CASES: Case[] = [
+  ...CASTLE_FLOORS.map((floor): Case => ({
+    name: `castle: ${floor.name}`,
+    space: floor.space,
+    stem: 'castle',
+    entry: { kind: 'castle', deck: floor.index },
+  })),
+  ...HOTEL_ROOM_Z.map(([space, z]): Case => {
+    const stallId = HOTEL_ENTRY[space];
+    return {
+      name: `hotel: ${space}`,
+      space,
+      stem: 'hotel',
+      entry: stallId ? { kind: 'ride', stallId } : { kind: 'adopt', originX: HOTEL_ORIGIN_X, originZ: z },
+    };
+  }),
+  { name: 'the Library reading room', space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'library' } },
+  { name: 'the Reptile House hall', space: SPACE_REPTILE_HOUSE, stem: 'reptileHouse', entry: { kind: 'reptileHouse' } },
+  // Last: its link leaves no durable mark (`makeSessionUnsavable`), and it is the same space as the reading room.
+  { name: "the Library's secret den", space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'ride', stallId: 'libraryDen' } },
+];
+
+const failures: string[] = [];
+const notes: string[] = [];
+const say = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+const fail = (line: string): void => {
+  failures.push(line);
+  say(`  FAIL  ${line}`);
+};
+
+try {
+  const answer = await fetch(BASE);
+  if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+} catch (error) {
+  console.error(
+    `check:map-indoors — nothing is serving ${BASE} (${String(error)}). Run \`pnpm run check:served-map-indoors\`, ` +
+      'which serves the game itself, or point CHECK_MAP_INDOORS_URL at your own dev server.',
+  );
+  process.exit(1);
+}
+mkdirSync(SHOT_DIR, { recursive: true });
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page's `window.game` is untyped from here
+type Any = any;
+
+/** Runs `seconds` of world time and waits for the clock to stop there. */
+async function runWorld(page: Page, seconds: number): Promise<void> {
+  await page.evaluate((s) => (window as unknown as { __checkClock: Any }).__checkClock.extend(s), seconds);
+  await page.waitForFunction(() => (window as unknown as { __checkClock: Any }).__checkClock.state().stopped, undefined, {
+    timeout: SPACE_TIMEOUT_MS,
+  });
+}
+
+/** Waits until no change of space is under way and she is in `space` (or anywhere but the garden, for `'indoors'`). */
+async function settleIn(page: Page, space: string): Promise<void> {
+  await page.waitForFunction(
+    (want) => {
+      const g = (window as unknown as { game: Any }).game;
+      if (g.transitions.wiping) return false;
+      const here = (window as unknown as Any).__here();
+      return want === 'indoors' ? here !== 'garden' : here === want;
+    },
+    space,
+    { timeout: SPACE_TIMEOUT_MS },
+  );
+}
+
+const browser = await chromium.launch({ channel: 'chromium', headless: true });
+let covered = 0;
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  const pageErrors: string[] = [];
+  const seedsSeen: number[] = [];
+  page.on('pageerror', (error) => pageErrors.push(String(error)));
+  page.on('console', (message) => {
+    const said = /park seed (\d+)/.exec(message.text());
+    if (said) seedsSeen.push(Number(said[1]));
+    if (message.type() === 'error') pageErrors.push(`console.error: ${message.text().slice(0, 400)}`);
+  });
+
+  // In the park first, to know the park's own play bounds and the destination.
+  await page.goto(`${BASE}/spawn?seed=${SEED}&pets=3&clock=0`);
+  await page.waitForFunction(
+    () => {
+      const g = (window as unknown as { game: Any }).game;
+      return g?.player && document.querySelector('.pill--map') && !g.transitions.wiping && !g.revealHold.holding;
+    },
+    undefined,
+    { timeout: BOOT_TIMEOUT_MS },
+  );
+  // `spaceAt` — the one owner of which space a point is in — from the module
+  // the game itself runs (the dev server serves it at this path).
+  await page.evaluate(async () => {
+    const w = window as unknown as Any;
+    w.__spaces = await import(/* @vite-ignore */ '/src/world/spaces.ts');
+    w.__here = () => w.__spaces.spaceAt(w.game.player.position.x, w.game.player.position.z);
+  });
+  // A few seconds of play first: her companions hop out and fall in behind her.
+  await runWorld(page, 3);
+  const boot = await page.evaluate(() => {
+    const w = window as unknown as { game: Any; __parkBounds: unknown };
+    const g = w.game;
+    w.__parkBounds = g.world.collision.playBounds;
+    const gate = g.world.openAreaAt(0, 0)[0];
+    return {
+      space: (window as unknown as Any).__here(),
+      gate: { x: gate.x, z: gate.z },
+      pets: g.parade.members.filter((member: Any) => member.root.visible).length,
+    };
+  });
+  say(`check:map-indoors — park seed ${SEED}; destination the gate's arrival (${boot.gate.x.toFixed(1)}, ${boot.gate.z.toFixed(1)}); ${boot.pets} companion(s) out`);
+  if (boot.space !== 'garden') fail(`the park boot left her in ${boot.space}, not the garden`);
+  if (boot.pets < 1) fail('no companion is out, so "her pets come with her" asserts nothing');
+  if (PROVE) say(`  PROVING RED: ${PROVE}`);
+
+  if (PROVE) {
+    await page.evaluate((prove) => {
+      const g = (window as unknown as { game: Any }).game;
+      if (prove === 'no-space-switch') {
+        // The map's way out with the building's own change of space taken out:
+        // straight to the door, the walk started, nothing else.
+        g.leaveBuilding = (then: () => void) => {
+          const out = g.world.buildingOf((window as unknown as Any).__here())?.wayOut();
+          if (!out) return false;
+          g.player.teleportTo(out.x, out.y, out.z, out.facing);
+          then();
+          return true;
+        };
+      }
+      if (prove === 'wrong-door' || prove === 'no-walk') {
+        const real = g.leaveBuilding.bind(g);
+        g.leaveBuilding = (then: () => void) =>
+          real(() => {
+            if (prove === 'wrong-door') g.player.teleportTo(g.player.position.x + 3, g.player.position.y, g.player.position.z, g.player.facing);
+            else return;
+            then();
+          });
+      }
+    }, PROVE);
+  }
+
+  for (const visit of CASES) {
+    say(`- ${visit.name}`);
+    const entered = await page.evaluate((entry) => {
+      const g = (window as unknown as { game: Any }).game;
+      if (entry.kind === 'castle') return g.enterCastleSpawn(entry.deck);
+      if (entry.kind === 'ride') return g.miniGames.boardRide(entry.stallId);
+      if (entry.kind === 'library') return g.enterLibrarySpawn();
+      if (entry.kind === 'reptileHouse') return g.enterReptileSpawn();
+      // The hotel's restore-a-save adoption, in `Game`'s own order — the one
+      // way into a room with no door from the park and no link.
+      const door = g.world.openAreaAt(entry.originX, entry.originZ)[0];
+      g.player.position.set(door.x, 0, door.z);
+      g.player.previousPosition.copy(g.player.position);
+      g.world.hotel.adoptRestoredPlayer();
+      g.player.teleportTo(door.x, 0, door.z, Math.PI / 2);
+      g.camera.snapTo(g.player.position);
+      return true;
+    }, visit.entry);
+    if (!entered) {
+      fail(`${visit.name}: the game's own way in refused`);
+      continue;
+    }
+    await settleIn(page, visit.space);
+    // A drawn frame, so `World.update` has said which spaces are drawn.
+    await runWorld(page, 0);
+    const inside = await page.evaluate((stem) => {
+      const g = (window as unknown as { game: Any }).game;
+      const building = g.world.buildingOf((window as unknown as Any).__here());
+      const out = building?.wayOut() ?? null;
+      const rows = g.world.drawnSpaces.census();
+      return {
+        space: (window as unknown as Any).__here(),
+        out,
+        drawn: rows.some((row: Any) => row.space === stem && row.attached),
+        riding: g.player.riding,
+      };
+    }, visit.stem);
+    if (inside.space !== visit.space) fail(`${visit.name}: she is in ${inside.space}, not ${visit.space}`);
+    if (!inside.drawn) fail(`${visit.name}: she is in but no ${visit.stem} root is drawn — not really inside`);
+    if (inside.riding) fail(`${visit.name}: she is riding something, so the map would be refused`);
+    if (!inside.out) {
+      fail(`${visit.name}: the building she is in has no way out into the park (World.buildingOf / wayOut)`);
+      continue;
+    }
+    const out = inside.out as { x: number; y: number; z: number; facing: number };
+    const far = Math.hypot(out.x - boot.gate.x, out.z - boot.gate.z);
+    if (far < FAR_METRES) fail(`${visit.name}: the door is only ${far.toFixed(1)} m from the destination — not a far pick`);
+
+    // The map, opened as she would: the M key.
+    await page.keyboard.press('KeyM');
+    await page.waitForFunction(() => (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: `${SHOT_DIR}/${visit.name.replace(/[^a-z0-9]+/gi, '-')}-map.png` });
+    const at = await page.evaluate(
+      (gate) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(gate.x, gate.z),
+      boot.gate,
+    );
+    if (!at) {
+      fail(`${visit.name}: the map is open but says it draws no point for the destination`);
+      continue;
+    }
+    await page.mouse.click(at.x, at.y);
+    const programsBefore = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
+    try {
+      await settleIn(page, 'garden');
+    } catch {
+      const where = await page.evaluate(() => {
+        const g = (window as unknown as { game: Any }).game;
+        return { space: (window as unknown as Any).__here(), map: g.parkMap.isOpen, wiping: g.transitions.wiping };
+      });
+      fail(`${visit.name}: the pick never took her out — still in ${where.space} (map open ${where.map}, iris ${where.wiping})`);
+      await page.keyboard.press('Escape');
+      continue;
+    }
+
+    // The world is held at the moment the iris opened.
+    const landed = await page.evaluate(
+      ({ radius }) => {
+        const w = window as unknown as { game: Any; __parkBounds: unknown };
+        const g = w.game;
+        const p = g.player.position;
+        const probe = p.clone();
+        g.world.collision.resolve(probe, radius);
+        g.saveSystem.flush();
+        const pets = g.parade.members
+          .filter((member: Any) => member.root.visible)
+          .map((member: Any) => ({
+            d: Math.hypot(member.root.position.x - p.x, member.root.position.z - p.z),
+            space: (window as unknown as Any).__spaces.spaceAt(member.root.position.x, member.root.position.z),
+          }));
+        return {
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          facing: g.player.facing,
+          pushed: Math.hypot(probe.x - p.x, probe.z - p.z),
+          space: (window as unknown as Any).__here(),
+          parkBounds: g.world.collision.playBounds === w.__parkBounds,
+          saved: g.saveSystem.goodSpace,
+          mapOpen: g.parkMap.isOpen,
+          pets,
+        };
+      },
+      { radius: PLAYER_RADIUS },
+    );
+    const offDoor = Math.hypot(landed.x - out.x, landed.z - out.z);
+    const turned = Math.abs(Math.atan2(Math.sin(landed.facing - out.facing), Math.cos(landed.facing - out.facing)));
+    if (offDoor > ON_THE_DOOR) fail(`${visit.name}: she landed ${offDoor.toFixed(3)} m from the door spot (${out.x.toFixed(2)}, ${out.z.toFixed(2)}), at (${landed.x.toFixed(2)}, ${landed.z.toFixed(2)})`);
+    if (turned > 0.05) fail(`${visit.name}: she faces ${turned.toFixed(2)} rad off the door's way out`);
+    if (landed.pushed > 0.005) fail(`${visit.name}: the door spot is inside a collider — a body of her radius there is pushed ${landed.pushed.toFixed(3)} m`);
+    if (landed.space !== 'garden') fail(`${visit.name}: out of the door she is in ${landed.space}, not the park`);
+    if (!landed.parkBounds) fail(`${visit.name}: the play bounds are not the park's own — the space switch did not happen`);
+    if (landed.saved !== 'garden') fail(`${visit.name}: the save would record ${String(landed.saved)}, not the park`);
+    if (landed.mapOpen) fail(`${visit.name}: the map is still open`);
+    const strays = landed.pets.filter((pet: { d: number; space: string }) => pet.d > PET_WITHIN || pet.space !== 'garden');
+    if (landed.pets.length === 0) fail(`${visit.name}: none of her companions is out beside her`);
+    if (strays.length > 0) fail(`${visit.name}: ${strays.length} companion(s) left behind: ${strays.map((pet: { d: number; space: string }) => `${pet.d.toFixed(1)} m, ${pet.space}`).join('; ')}`);
+
+    // One drawn frame on, still held: is the interior gone and the park back?
+    await runWorld(page, 0);
+    const drawn = await page.evaluate(() => {
+      const g = (window as unknown as { game: Any }).game;
+      const rows = g.world.drawnSpaces.census();
+      return {
+        interiors: rows.filter((row: Any) => row.space !== 'garden' && (row.attached || row.drawn)).map((row: Any) => `${row.space}/${row.name}`),
+        park: g.world.parkDrawn,
+      };
+    });
+    if (drawn.interiors.length > 0) fail(`${visit.name}: still drawn after she left: ${drawn.interiors.join(', ')}`);
+    if (!drawn.park) fail(`${visit.name}: the park is not drawn after she came out into it`);
+    await page.screenshot({ path: `${SHOT_DIR}/${visit.name.replace(/[^a-z0-9]+/gi, '-')}-outside.png` });
+
+    // Now the walk — sampled every half second of world time, so a jump
+    // (a teleport dressed as a walk) would show as one enormous stride.
+    let walked = 0;
+    let travelled = 0;
+    let longestHalfSecond = 0;
+    let state = { navigating: true, x: landed.x, z: landed.z };
+    while (walked < WALK_WORLD_SECONDS) {
+      await runWorld(page, WALK_SAMPLE_SECONDS);
+      walked += WALK_SAMPLE_SECONDS;
+      const next = await page.evaluate(() => {
+        const g = (window as unknown as { game: Any }).game;
+        return { navigating: g.tapNavigator.isNavigating, x: g.player.position.x, z: g.player.position.z };
+      });
+      const stride = Math.hypot(next.x - state.x, next.z - state.z);
+      travelled += stride;
+      longestHalfSecond = Math.max(longestHalfSecond, stride);
+      state = next;
+      if (!state.navigating) break;
+    }
+    if (longestHalfSecond > MAX_HALF_SECOND) {
+      fail(`${visit.name}: she covered ${longestHalfSecond.toFixed(1)} m in half a second — faster than any dash, so not a walk`);
+    }
+    const short = Math.hypot(state.x - boot.gate.x, state.z - boot.gate.z);
+    const programsAfter = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
+    if (state.navigating) fail(`${visit.name}: still walking after ${WALK_WORLD_SECONDS} world seconds, ${short.toFixed(1)} m short`);
+    else if (short > ARRIVED_WITHIN) fail(`${visit.name}: her walk ended ${short.toFixed(2)} m from the destination`);
+    say(
+      `    door (${out.x.toFixed(1)}, ${out.z.toFixed(1)}) ${far.toFixed(0)} m from the gate; landed ${offDoor.toFixed(3)} m off it, ` +
+        `${landed.pets.length} companion(s) beside her; walked ${travelled.toFixed(0)} m in ${walked} world s ` +
+        `(fastest half second ${longestHalfSecond.toFixed(1)} m), ended ${short.toFixed(2)} m from it; ` +
+        `programs made from the pick to the end of the walk: ${programsAfter - programsBefore}`,
+    );
+    covered += 1;
+  }
+
+  // Every space a building owns was visited — read from the owners, so a
+  // space added later without a case here fails rather than going unmeasured.
+  const owned = [...CASTLE_FLOORS.map((floor) => floor.space), ...HOTEL_ROOM_Z.map(([space]) => space), SPACE_LIBRARY, SPACE_REPTILE_HOUSE];
+  const visited = new Set(CASES.map((visit) => visit.space));
+  for (const space of owned) if (!visited.has(space)) fail(`no case visits ${space} — a building's space this check does not measure`);
+
+  const wrongSeed = seedsSeen.filter((seed) => seed !== SEED);
+  if (seedsSeen.length === 0) fail(`the page never reported its park seed, so the pin to ${SEED} is unproven`);
+  else if (wrongSeed.length > 0) fail(`asked for park seed ${SEED}, the page built ${wrongSeed.join(', ')}`);
+  for (const error of pageErrors) fail(`page: ${error}`);
+} finally {
+  await browser.close();
+}
+
+notes.push('every seed\'s door spots are the procgen invariant\'s (test/procgen): this check drives the map on one park');
+for (const note of notes) process.stderr.write(`check:map-indoors: note — ${note}\n`);
+if (failures.length > 0) {
+  say(`\ncheck:map-indoors FAILED — ${failures.length} problem(s) over ${covered} of ${CASES.length} space(s)${PROVE ? ` (MAP_INDOORS_PROVE=${PROVE})` : ''}`);
+  process.exit(1);
+}
+say(`\ncheck:map-indoors passed — ${covered} of ${CASES.length} spaces, park seed ${SEED}; screenshots in ${SHOT_DIR}`);

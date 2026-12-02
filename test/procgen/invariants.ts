@@ -205,6 +205,11 @@ import {
 } from '../../src/world/railRace/trestleGeometry.ts';
 import { CLAIM_COMPATIBILITY, distanceOutside, shapesOverlap, type Claim } from '../../src/boot/groundClaims.ts';
 import { RAIL_RACE_FEATURE } from '../../src/world/railRace/feature.ts';
+// Space ids and `spaceAt` only — `spaces.ts` imports the constants, the castle's
+// floor table and two leaf layouts, nothing that reads the park's seed.
+import { HOTEL_ROOM_Z, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
+import type { LeavableBuilding } from '../../src/world/wayOut.ts';
 
 /**
  * Half the track's width plus a little — `train/route.ts`'s own number.
@@ -13590,6 +13595,76 @@ const aChildWalksUpTheLibraryStepsAndIn: Invariant = (facts) => {
   return fouls;
 };
 
+/**
+ * **Every building's way out is somewhere she can stand, in the park, and walk
+ * away from** — on every seed (#789).
+ *
+ * Jim, 2 December 2026: *"the map should work when inside a building, meaning
+ * when selecting from the map the player is instantly outside the building they
+ * were in (at the door) and walks to the chosen destination."* The spot she is
+ * put on is each building's own `wayOut()` — the one its front door's exit
+ * teleports her to — and where the solver stood the building decides it, so it
+ * is a fact about each park, not about the code. For every space a building
+ * owns (each castle floor, each hotel room, the library, the Reptile House's
+ * hall — read from those spaces' own owners), the building `World.buildingOf`
+ * names for it must have a way out, and that spot must be:
+ *
+ * - **in the park** (`spaceAt` says garden), not on a forecourt or in a room;
+ * - **clear ground** for a body of her radius (`isStandable`), and left exactly
+ *   where it is by the put-down rule every teleport runs (`putDownPlayer`) —
+ *   so she never lands inside a collider, nor is quietly moved off the door;
+ * - **joined to the rest of the park**: the router can walk her from the gate
+ *   to it, so a pick anywhere the gate reaches can be walked to from it.
+ *
+ * A building with no way out on some seed (the Reptile House on a park with no
+ * plot for it) is a complaint, never a silent fallback: the map would have to
+ * refuse there. `check:served-map-indoors` drives the whole pick, in a browser,
+ * on the canonical park; this is the half that runs on every park.
+ */
+const MAP_DOOR_PUT_DOWN_TOLERANCE = 0.01;
+
+const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const owned: readonly string[] = [
+    ...CASTLE_FLOORS.map((floor) => floor.space),
+    ...HOTEL_ROOM_Z.map(([space]) => space),
+    SPACE_LIBRARY,
+    SPACE_REPTILE_HOUSE,
+  ];
+  const spacesOf = new Map<LeavableBuilding, string[]>();
+  for (const space of owned) {
+    const building = facts.world.buildingOf(space);
+    if (!building) {
+      complaints.push(`${space}: no building owns it (World.buildingOf), so the map cannot take her out of it`);
+      continue;
+    }
+    spacesOf.set(building, [...(spacesOf.get(building) ?? []), space]);
+  }
+  for (const [building, spaces] of spacesOf) {
+    const name = spaces.join(', ');
+    const out = building.wayOut();
+    if (!out) {
+      complaints.push(`the building of ${name} has no way out into the park on this seed — the map would have to refuse there`);
+      continue;
+    }
+    const at = `the way out of ${name} at ${fmt([out.x, out.z])}`;
+    const space = spaceAt(out.x, out.z);
+    if (space !== SPACE_GARDEN) complaints.push(`${at} is in ${space}, not the park`);
+    if (!facts.isStandable(out.x, out.z)) complaints.push(`${at} is not clear ground for a body of her radius`);
+    const put = facts.putDownPlayer({ x: out.x, y: out.y, z: out.z, facing: out.facing });
+    const moved = Math.hypot(put.x - out.x, put.z - out.z);
+    if (moved > MAP_DOOR_PUT_DOWN_TOLERANCE) {
+      complaints.push(`${at}: the put-down rule moves her ${moved.toFixed(3)} m to ${fmt([put.x, put.z])} — she would not land at the door`);
+    }
+    if (!facts.reachableFromEntrance(out.x, out.z)) complaints.push(`${at} cannot be walked to from the gate, so a pick on the map cannot be walked to from it`);
+  }
+  process.stderr.write(
+    `everyBuildingsWayOutIsUsable: ${spacesOf.size} way(s) out for ${owned.length} building space(s) on seed ${facts.seed}\n`,
+  );
+  if (spacesOf.size === 0) complaints.push('no building owned any space — this asserted nothing');
+  return complaints;
+};
+
 const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'every scattered feature actually puts something in the park',
@@ -13796,6 +13871,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['you can see the cat bus she arrives on', nothingPlantedHidesTheArrivingBus],
   ['nothing is planted in the road the cat bus drives', nothingIsPlantedInTheBusRoad],
   ["a child walks up the Library's steps and in through its door, and nowhere else", aChildWalksUpTheLibraryStepsAndIn],
+  ["every building's way out is somewhere she can stand, in the park, and walk away from", everyBuildingsWayOutIsUsable],
 ];
 
 /**
