@@ -1,7 +1,8 @@
 import { gameStore, type GameState, type InventoryItem, type PurchaseSpec } from '../../state';
 import { saveFlags } from '../../state/flags';
 import { SHOP_ITEMS } from '../building/shops/catalogue';
-import type { KeebKerbProgress } from '../../minigames/keebKerb/api';
+import { KEEB_KERB_LEVEL_COUNT, KEEB_KERB_TITLE, type KeebKerbProgress } from '../../minigames/keebKerb/api';
+import type { PrizeCopy } from '../../ui/DexPrize';
 
 /**
  * **The Keeb-Kerb keychain — the arcade's exclusive prize (#791), and the one
@@ -73,3 +74,18 @@ export function awardKeebKerbKeychain(): KeebKerbAward {
   if (first) gameStore.setWornKeychain(item.uid);
   return { item, first };
 }
+
+/**
+ * **The moment she wins it** — the Cute-o-dex's full-screen celebration
+ * (`ui/DexPrize.ts`), in the arcade's words, shown once the game's curtain has
+ * opened back onto the arcade (`Game`'s `openKeebKerbAtCabinet`). Only on the
+ * first finish: a replay ends with the game's own "Hooray", not a second prize.
+ */
+export const KEEB_KERB_PRIZE_COPY: PrizeCopy = {
+  label: 'You won the Keeb-Kerb keychain!',
+  title: '🌱 YOU WON A KEYCHAIN! 🌱',
+  note: (name) =>
+    `Dear Mummy or Daddy: <strong>${name}</strong> finished ${KEEB_KERB_TITLE}, all ` +
+    `${KEEB_KERB_LEVEL_COUNT} levels! The Keeb-Kerb keychain is on the backpack now. 🎮<br>` +
+    '<span class="dexprize-sign">— The Arcade</span>',
+};

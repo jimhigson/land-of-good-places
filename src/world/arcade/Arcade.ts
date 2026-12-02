@@ -183,6 +183,11 @@ export class Arcade implements GameSystem {
     return this.inside;
   }
 
+  /** A change of space through one of the arcade's doors is running (its iris). */
+  get isChanging(): boolean {
+    return this.spaces.isChanging;
+  }
+
   /** Where she stands outside: the plot's doormat, the one the paths are routed to. */
   get doormat(): { readonly x: number; readonly z: number } {
     return { x: this.deps.plot.entranceX, z: this.deps.plot.entranceZ };
@@ -247,20 +252,6 @@ export class Arcade implements GameSystem {
     const player = this.player;
     if (!player || player.riding || this.spaces.isChanging) return false;
     this.spaces.changeTo(() => this.standOutside(this.frame.yaw + Math.PI));
-    return true;
-  }
-
-  /**
-   * `/keeb-kerb`: into the room, standing at Keeb-Kerb's cabinet, and the game
-   * opened as the iris clears — the cabinet's own button, pressed for her.
-   */
-  requestPlayKeebKerb(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.changeToRoom(() => {
-      this.enterRoom(ARCADE_KEEB_STAND);
-      this.playKeebKerb?.();
-    });
     return true;
   }
 

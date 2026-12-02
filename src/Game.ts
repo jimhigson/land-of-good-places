@@ -57,6 +57,10 @@ import { shopItem } from './world/building/shops/catalogue';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from './world/spaces';
+import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKerb/api';
+import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
+import { playSurpriseChime } from './ui/chime';
+import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import { PerfProbe, perfRequested } from './core/perfProbe';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
@@ -285,6 +289,14 @@ export class Game {
    * one `focusClaim` in `tick`, like the exhibit camera; built with the world.
    */
   private readonly bookGlance: BookGlance;
+  /**
+   * The Keeb-Kerb keychain, won and not yet celebrated (#791): set by the
+   * game's `onComplete` on the first finish, celebrated once the curtain has
+   * opened back onto the arcade ({@link tick}).
+   */
+  private keebKerbPrizeWaiting: { readonly icon: string; readonly displayName: string } | null = null;
+  /** A game to open at the Keeb-Kerb cabinet once she is standing there (`/keeb-kerb`, {@link enterKeebKerbSpawn}). */
+  private openAtCabinet: (() => boolean) | null = null;
 
   /**
    * Story time from her cushion (`world/library/storyCamera.ts`): the moment
@@ -715,6 +727,9 @@ export class Game {
     };
     this.cuteODex.setBookReader(bookOpener);
     this.world.library.attachBookReader(bookOpener);
+    // The arcade's Keeb-Kerb cabinet (#791): its Play chip opens the game
+    // through the host's one booth-less opener.
+    this.world.arcade.attachKeebKerb(() => this.openKeebKerbAtCabinet());
     // "What's new": checks `whatsnew.json` against localStorage and shows
     // itself, synchronously, if there is anything the player has not seen —
     // see `ui/WhatsNew.ts`. Built here so the check happens before the first
@@ -2032,6 +2047,42 @@ export class Game {
     return this.world.arcade.requestEnter(at);
   }
 
+  /**
+   * **The Keeb-Kerb cabinet's Play** (#791): the game, opened where she saved
+   * it — the furthest level she has reached, and whether she has finished —
+   * through `MiniGameHost.openGame`. Each level she reaches is remembered
+   * (`saveFlags.keebKerbReached`, only ever further); finishing awards the
+   * keychain, once (`awardKeebKerbKeychain` is idempotent, because the game
+   * says so on every finish), and the first time it is celebrated as the
+   * curtain opens back onto the arcade.
+   */
+  /**
+   * `/keeb-kerb` (#791): into the arcade, standing at Keeb-Kerb's cabinet, and
+   * `open` run there once the door's iris has cleared ({@link tick}). False,
+   * and nothing queued, if she could not be taken in.
+   */
+  enterKeebKerbSpawn(open: () => boolean): boolean {
+    if (!this.world.arcade.requestEnter(ARCADE_KEEB_STAND)) return false;
+    this.openAtCabinet = open;
+    return true;
+  }
+
+  openKeebKerbAtCabinet(): boolean {
+    return this.miniGames.openGame({
+      id: KEEB_KERB_ID,
+      accent: KEEB_KERB_ACCENT,
+      create: () =>
+        loadKeebKerb({
+          ...keebKerbProgress(),
+          onProgress: (reached) => reachKeebKerbLevel(reached),
+          onComplete: () => {
+            const award = awardKeebKerbKeychain();
+            if (award.first) this.keebKerbPrizeWaiting = { icon: award.item.icon, displayName: award.item.displayName };
+          },
+        }),
+    });
+  }
+
   start(): void {
     if (this.started) return;
     this.started = true;
@@ -2211,6 +2262,20 @@ export class Game {
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.
     this.miniGames.update(tick.dt);
+    // The Keeb-Kerb keychain's moment, once the game's curtain is open again
+    // and nothing else has the screen.
+    // `/keeb-kerb`: the game opens at the cabinet once the door's iris has cleared.
+    const openAtCabinet = this.openAtCabinet;
+    if (openAtCabinet && this.world.arcade.playerIsInside && !this.world.arcade.isChanging && !this.transitions.wiping) {
+      this.openAtCabinet = null;
+      if (!openAtCabinet()) console.error('Land of Good Places: /keeb-kerb did not open the game — MiniGameHost.openGame refused it.');
+    }
+    const prize = this.keebKerbPrizeWaiting;
+    if (prize && !this.miniGames.active && !this.transitions.wiping && !this.cuteODex.isOpen && !this.bookReader.isOpen) {
+      this.keebKerbPrizeWaiting = null;
+      this.cuteODex.celebrate(KEEB_KERB_PRIZE_COPY, [prize]);
+      playSurpriseChime();
+    }
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 

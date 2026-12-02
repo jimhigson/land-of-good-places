@@ -1563,20 +1563,27 @@ async function finishLaunch(
         // building no arrival for `arriveByBus: true`, which is its own bug.
         break;
       case 'keebKerb': {
+        // **At the cabinet** (#791): into the arcade, standing at Keeb-Kerb's
+        // controls, and the game opened there once the door's iris has
+        // cleared — so closing it lands her in the arcade, not wherever the
+        // park happened to spawn her. The game itself is opened exactly as
+        // before: no durable mark, progress and completion logged, never saved.
         const level = deepLink.level;
-        const opened = game.miniGames.openGame({
-          id: KEEB_KERB_ID,
-          accent: KEEB_KERB_ACCENT,
-          create: () =>
-            loadKeebKerb({
-              reachedLevel: level ?? 0,
-              finished: false,
-              ...(level === null ? {} : { startLevel: level }),
-              onProgress: (reached) => console.info(`/keeb-kerb: onProgress(${reached}) — a deep link saves nothing`),
-              onComplete: () => console.info('/keeb-kerb: onComplete() — a deep link awards nothing'),
-            }),
-        });
-        if (!opened) console.error('Land of Good Places: /keeb-kerb did not open the game — MiniGameHost.openGame refused it.');
+        const queued = game.enterKeebKerbSpawn(() =>
+          game.miniGames.openGame({
+            id: KEEB_KERB_ID,
+            accent: KEEB_KERB_ACCENT,
+            create: () =>
+              loadKeebKerb({
+                reachedLevel: level ?? 0,
+                finished: false,
+                ...(level === null ? {} : { startLevel: level }),
+                onProgress: (reached) => console.info(`/keeb-kerb: onProgress(${reached}) — a deep link saves nothing`),
+                onComplete: () => console.info('/keeb-kerb: onComplete() — a deep link awards nothing'),
+              }),
+          }),
+        );
+        if (!queued) console.error('Land of Good Places: /keeb-kerb did not enter the arcade — see Arcade.requestEnter (she may be riding, or a change of space is already running).');
         break;
       }
       case 'book':
