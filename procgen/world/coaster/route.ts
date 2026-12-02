@@ -208,10 +208,11 @@ const CASTLE_SPAN_PAD = 2;
  *
  * Nothing kept them apart before. On `main` at 076008a1 the run reached the
  * stop on 9 of the 16 checked-in parks and lifted the car 0.67-5.44 m clear of
- * its deck. Measured over those 16 layouts, six draws each, before choosing
- * between 21 (the stop untouched), 24 (the 6 m deck untouched) and this: the
- * three accepted 11-12 of 16 layouts alike, so the whole flat costs nothing
- * the smaller keeps would have saved.
+ * its deck. Measured over those 16 layouts, six draws each: a keep of 24 m
+ * (the 6 m deck untouched, the ramp allowed into the rest of the flat)
+ * accepted 12 of them, this one 11 — one layout, seed 4's, for a station that
+ * is level the whole length of its flat rather than only under the deck. A
+ * refused layout is not a lost park: the plan driver backs up to another.
  *
  * Plus 1.5 m of sampling slack, not luck: the search samples a piece every
  * metre, while the span the carve uses is sampled every half metre and padded
