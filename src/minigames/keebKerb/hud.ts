@@ -1,0 +1,389 @@
+import type { KeebControls } from './controls';
+
+/**
+ * Keeb-Kerb's screen layer: the level and berry pills, a leave button, the
+ * cards between levels, and — on a phone — the thumb buttons.
+ *
+ * Every size is in `rem`, which `style.css` scales with the screen and clamps
+ * at both ends (GAME_DESIGN's TEXT/UI-SCALE rule); nothing is smaller than
+ * `--lgp-text-min`. The thumb buttons are big enough for a six-year-old's thumb
+ * on an upright iPhone and sit in the bottom corners, where thumbs already are.
+ */
+
+const STYLE_ID = 'kk-styles';
+
+const STYLES = `
+/* The framework's "HOLD to go" pad means nothing here: this game has its own buttons. */
+.mg-layer:has(.kk-hud) .mg-hold { display: none; }
+
+.kk-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--lgp-font);
+  color: var(--lgp-ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.kk-top {
+  position: absolute;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  left: calc(0.75rem + env(safe-area-inset-left));
+  right: calc(0.75rem + env(safe-area-inset-right));
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.kk-pill {
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: #fff6eae6;
+  box-shadow: var(--lgp-shadow);
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.kk-spacer { flex: 1 1 auto; }
+.kk-leave {
+  pointer-events: auto;
+  border: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  background: #fff6eae6;
+  box-shadow: var(--lgp-shadow);
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  color: var(--lgp-ink);
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.kk-centre {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  pointer-events: none;
+}
+.kk-card {
+  pointer-events: auto;
+  max-width: min(32rem, 92vw);
+  padding: 1.1rem 1.6rem 1.3rem;
+  border-radius: 1.6rem;
+  background: #fff6eaf2;
+  box-shadow: 0 0.5rem 0 rgba(74, 58, 82, 0.18);
+  text-align: center;
+  animation: kk-pop 280ms cubic-bezier(0.25, 1.4, 0.5, 1) both;
+  cursor: pointer;
+  touch-action: none;
+}
+.kk-card h1 { margin: 0 0 0.3rem; font-size: 2rem; line-height: 1.1; }
+.kk-card h2 { margin: 0.2rem 0; font-size: var(--lgp-text-xl); }
+.kk-card p { margin: 0.35rem 0; font-size: var(--lgp-text-md); }
+.kk-card .kk-go {
+  display: inline-block;
+  margin-top: 0.6rem;
+  padding: 0.5rem 1.3rem;
+  border-radius: 999px;
+  background: #ffd166;
+  box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2);
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+}
+.kk-picker { display: flex; align-items: center; justify-content: center; gap: 0.6rem; }
+.kk-picker button {
+  pointer-events: auto;
+  border: none;
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 50%;
+  background: #c9a9ff;
+  color: #fff;
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  font-family: inherit;
+  touch-action: none;
+}
+.kk-picker button[disabled] { opacity: 0.3; }
+
+.kk-toast {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  padding: 0.5rem 1.3rem;
+  border-radius: 999px;
+  background: #ffd166;
+  box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2);
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  white-space: nowrap;
+  animation: kk-pop 240ms cubic-bezier(0.25, 1.4, 0.5, 1) both;
+}
+
+.kk-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(0.8rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: #fff6eacc;
+  font-size: var(--lgp-text-min);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.kk-hud[data-touch='true'] .kk-hint { display: none; }
+
+/* ---- thumb buttons */
+.kk-thumbs { display: none; }
+.kk-hud[data-touch='true'] .kk-thumbs { display: block; }
+.kk-pad {
+  position: absolute;
+  left: calc(0.9rem + env(safe-area-inset-left));
+  bottom: calc(1.1rem + env(safe-area-inset-bottom));
+  width: 8.6rem;
+  height: 4.4rem;
+  display: flex;
+  gap: 0.4rem;
+  pointer-events: auto;
+  touch-action: none;
+}
+.kk-arrow {
+  flex: 1 1 0;
+  border-radius: 1.4rem;
+  background: #fff6eacc;
+  box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  font-weight: 800;
+  transition: transform 80ms ease, background 80ms ease;
+}
+.kk-pad[data-left='true'] .kk-arrow-left,
+.kk-pad[data-right='true'] .kk-arrow-right { background: #7fe3c0; transform: translateY(0.2rem); }
+.kk-button {
+  position: absolute;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  box-shadow: 0 0.35rem 0 rgba(74, 58, 82, 0.22);
+  font-weight: 800;
+  font-size: var(--lgp-text-min);
+  line-height: 1;
+  transition: transform 80ms ease;
+}
+.kk-button .kk-icon { font-size: 1.6rem; margin-bottom: 0.1rem; }
+.kk-button[data-held='true'] { transform: translateY(0.22rem) scale(0.97); }
+.kk-jump {
+  right: calc(0.9rem + env(safe-area-inset-right));
+  bottom: calc(1.1rem + env(safe-area-inset-bottom));
+  width: 4.9rem;
+  height: 4.9rem;
+  background: #ffd166;
+}
+.kk-action {
+  right: calc(5.9rem + env(safe-area-inset-right));
+  bottom: calc(3.6rem + env(safe-area-inset-bottom));
+  width: 4.2rem;
+  height: 4.2rem;
+  background: #87c9ff;
+}
+
+@keyframes kk-pop {
+  from { transform: scale(0.7); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.kk-toast { animation-name: kk-toast-pop; }
+@keyframes kk-toast-pop {
+  from { transform: translateX(-50%) scale(0.7); opacity: 0; }
+  to { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kk-card, .kk-toast { animation: none; }
+}
+`;
+
+function ensureStyles(): void {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = STYLES;
+  document.head.append(style);
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const made = document.createElement(tag);
+  made.className = className;
+  if (text !== undefined) made.textContent = text;
+  return made;
+}
+
+export interface CardOptions {
+  readonly title: string;
+  readonly lines: readonly string[];
+  /** The big friendly button's words. */
+  readonly go: string;
+  /** Show ◀ ▶ around a line, for picking a level. */
+  readonly picker?: { readonly label: string; readonly canBack: boolean; readonly canForward: boolean };
+  readonly heading?: 'h1' | 'h2';
+}
+
+export class KeebHud {
+  readonly root = element('div', 'kk-hud');
+  private readonly levelPill = element('div', 'kk-pill');
+  private readonly berryPill = element('div', 'kk-pill');
+  private readonly centre = element('div', 'kk-centre');
+  private readonly hint = element('div', 'kk-hint');
+  private toast: HTMLElement | null = null;
+  private toastTimer = 0;
+  private leaveRequested = false;
+  private cardPressed = false;
+  private pickerStep = 0;
+  /** The action button's word, which changes with what it will do. */
+  private readonly actionLabel: HTMLElement;
+
+  constructor(container: HTMLElement, controls: KeebControls, touch: boolean) {
+    ensureStyles();
+    this.root.dataset.touch = touch ? 'true' : 'false';
+
+    const top = element('div', 'kk-top');
+    const leave = element('button', 'kk-leave', '✕');
+    leave.type = 'button';
+    leave.setAttribute('aria-label', 'Leave the game');
+    leave.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.leaveRequested = true;
+    });
+    top.append(this.levelPill, this.berryPill, element('div', 'kk-spacer'), leave);
+
+    this.hint.textContent = '← → walk · Space jump, again to float · X inhale, X spit';
+
+    const thumbs = element('div', 'kk-thumbs');
+    const pad = element('div', 'kk-pad');
+    pad.dataset.role = 'pad';
+    pad.append(element('div', 'kk-arrow kk-arrow-left', '◀'), element('div', 'kk-arrow kk-arrow-right', '▶'));
+    const jump = element('div', 'kk-button kk-jump');
+    jump.dataset.role = 'jump';
+    jump.append(element('span', 'kk-icon', '⤴'), element('span', '', 'Jump'));
+    const action = element('div', 'kk-button kk-action');
+    action.dataset.role = 'action';
+    action.append(element('span', 'kk-icon', '🌀'), element('span', '', 'Inhale'));
+    thumbs.append(pad, action, jump);
+    controls.attachPad(pad);
+    controls.attachButton(jump, 'jump');
+    controls.attachButton(action, 'action');
+    this.actionLabel = action.lastElementChild as HTMLElement;
+
+    this.root.append(top, this.centre, this.hint, thumbs);
+    container.append(this.root);
+  }
+
+  /** Shows the thumb buttons (a finger turned up on a machine that said it had none). */
+  setTouch(touch: boolean): void {
+    this.root.dataset.touch = touch ? 'true' : 'false';
+  }
+
+  setLevel(index: number, name: string): void {
+    this.levelPill.textContent = `${index + 1} · ${name}`;
+  }
+
+  setBerries(count: number): void {
+    this.berryPill.textContent = `🍓 ${count}`;
+  }
+
+  /** The action button says what it will do: inhale, or spit the star she is holding. */
+  setActionWord(word: 'Inhale' | 'Spit!' | 'Puff'): void {
+    if (this.actionLabel.textContent !== word) this.actionLabel.textContent = word;
+  }
+
+  showCard(options: CardOptions): void {
+    this.centre.replaceChildren();
+    const card = element('div', 'kk-card');
+    card.dataset.card = 'true';
+    card.append(element(options.heading ?? 'h1', '', options.title));
+    for (const line of options.lines) card.append(element('p', '', line));
+    if (options.picker) {
+      const picker = element('div', 'kk-picker');
+      const back = element('button', '', '◀');
+      back.type = 'button';
+      back.disabled = !options.picker.canBack;
+      const forward = element('button', '', '▶');
+      forward.type = 'button';
+      forward.disabled = !options.picker.canForward;
+      for (const [button, step] of [
+        [back, -1],
+        [forward, 1],
+      ] as const) {
+        button.addEventListener('pointerdown', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.pickerStep = step;
+        });
+      }
+      picker.append(back, element('h2', '', options.picker.label), forward);
+      card.append(picker);
+    }
+    card.append(element('div', 'kk-go', options.go));
+    card.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cardPressed = true;
+    });
+    this.centre.append(card);
+    this.cardPressed = false;
+  }
+
+  hideCard(): void {
+    this.centre.replaceChildren();
+    this.cardPressed = false;
+  }
+
+  /** True once after the card was tapped. */
+  takeCardPress(): boolean {
+    const pressed = this.cardPressed;
+    this.cardPressed = false;
+    return pressed;
+  }
+
+  takePickerStep(): number {
+    const step = this.pickerStep;
+    this.pickerStep = 0;
+    return step;
+  }
+
+  takeLeave(): boolean {
+    const requested = this.leaveRequested;
+    this.leaveRequested = false;
+    return requested;
+  }
+
+  /** A short cheerful shout: "Checkpoint!", "Whoops!". */
+  say(text: string, seconds = 1.4): void {
+    this.toast?.remove();
+    this.toast = element('div', 'kk-toast', text);
+    this.root.append(this.toast);
+    this.toastTimer = seconds;
+  }
+
+  update(dt: number): void {
+    if (this.toast && (this.toastTimer -= dt) <= 0) {
+      this.toast.remove();
+      this.toast = null;
+    }
+  }
+
+  dispose(): void {
+    this.root.remove();
+  }
+}

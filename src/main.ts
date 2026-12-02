@@ -44,6 +44,7 @@ import { askForOrientationOnFirstGesture } from './core/deviceOrientationLook';
 import { BOOKS, bookById } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
 import { installChunkImporter } from './world/lazyChunks';
+import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
 
 /**
  * Entry point. Finds the canvas, offers to continue a saved park, shows the
@@ -400,7 +401,18 @@ type DeepLink =
    *   the machine holding Eleri's save must not hand her one — the `?pets=`
    *   rule. Everything still works in-session, bookmarks and prize included.
    */
-  | { readonly kind: 'book'; readonly bookId: string };
+  | { readonly kind: 'book'; readonly bookId: string }
+  /**
+   * `/keeb-kerb` — The Adventures of Keeb-Kerb, open over the park on the first
+   * frame (#791), the way a `RIDE_DEEP_LINKS` entry opens a curtain game; and
+   * `/keeb-kerb?level=N` starts straight into level N (counting from 1).
+   * Its own kind only because of that `level`. It opens the game through
+   * `MiniGameHost.openGame`, with no cabinet in between, and **leaves no
+   * durable mark**: progress and completion are logged, never saved, and no
+   * keychain is awarded — a debug link typed on Eleri's machine must not
+   * finish her game for her.
+   */
+  | { readonly kind: 'keebKerb'; readonly level: number | null };
 
 /**
  * Matches this load's URL against every developer deep link, in the order they
@@ -419,7 +431,20 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (pathname === '/reptile-house') return parseReptileLink(search);
   if (pathname === '/library') return parseLibraryLink(search);
   if (pathname === '/book') return parseBookLink(search);
+  if (pathname === '/keeb-kerb') return parseKeebKerbLink(search);
   return null;
+}
+
+/** `/keeb-kerb?level=N` — see the `DeepLink` kind. A bad `level` opens the title card, loudly. */
+function parseKeebKerbLink(search: string): DeepLink {
+  const raw = new URLSearchParams(search).get('level');
+  if (raw === null) return { kind: 'keebKerb', level: null };
+  const level = Number(raw);
+  if (Number.isInteger(level) && level >= 1 && level <= KEEB_KERB_LEVEL_COUNT) {
+    return { kind: 'keebKerb', level: level - 1 };
+  }
+  console.warn(`/keeb-kerb?level=${raw}: levels are 1 to ${KEEB_KERB_LEVEL_COUNT}; opening the title card instead`);
+  return { kind: 'keebKerb', level: null };
 }
 
 /** `/library?at=x,z&facing=deg` — see the `DeepLink` kind. Built the way `parseReptileLink` is. */
@@ -1493,6 +1518,23 @@ async function finishLaunch(
         // kind to shout about. If no bus appears, the fault is in `Entrance`
         // building no arrival for `arriveByBus: true`, which is its own bug.
         break;
+      case 'keebKerb': {
+        const level = deepLink.level;
+        const opened = game.miniGames.openGame({
+          id: KEEB_KERB_ID,
+          accent: KEEB_KERB_ACCENT,
+          create: () =>
+            loadKeebKerb({
+              reachedLevel: level ?? 0,
+              finished: false,
+              ...(level === null ? {} : { startLevel: level }),
+              onProgress: (reached) => console.info(`/keeb-kerb: onProgress(${reached}) — a deep link saves nothing`),
+              onComplete: () => console.info('/keeb-kerb: onComplete() — a deep link awards nothing'),
+            }),
+        });
+        if (!opened) console.error('Land of Good Places: /keeb-kerb did not open the game — MiniGameHost.openGame refused it.');
+        break;
+      }
       case 'book':
         // Loud, like `/castle`: a reader that will not open is the thing this
         // link exists to check.
