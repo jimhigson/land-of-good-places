@@ -516,8 +516,8 @@ export class IsoCamera {
 
   /**
    * {@link snapTo} for the follow: puts the focus where the follow comes to
-   * rest on her standing still — up her own body by `cameraFocusLift`, not at
-   * her feet — so a door, a ride exit or a `/spawn` opens on the settled shot.
+   * rest on her standing still ({@link followAim}, the follow's own answer),
+   * not at her feet — so a door or a `/spawn` opens on the settled shot.
    *
    * `snapTo(her feet)` opened 1.25 m low and the follow then rose to her chest
    * over half a second, and anything done in that half-second rode the rise: a
@@ -527,8 +527,55 @@ export class IsoCamera {
    * shot, an exhibit's pose — hand it.
    */
   snapToPlayer(feet: Readonly<Vector3>): void {
-    upFor(feet.x, feet.y, feet.z, SCRATCH_SNAP_UP);
-    this.snapTo(SCRATCH_SNAP_FOCUS.copy(feet).addScaledVector(SCRATCH_SNAP_UP, cameraFocusLift(this.zoomValue)));
+    this.followAim(feet, null, 0, SCRATCH_SNAP_UP, SCRATCH_SNAP_FOCUS);
+    this.snapTo(SCRATCH_SNAP_FOCUS);
+  }
+
+  /**
+   * **Where the follow aims for her, standing at `feet`** — the one owner of
+   * that question, asked by {@link update} every frame and by
+   * {@link snapToPlayer} on a door. Writes the aim into `out`, her own up into
+   * `up` and the lift's sideways part into `liftX`/`liftZ`; returns the
+   * altitude it aims at. `velocity` adds the look-ahead; `null` is her
+   * standing still, which is where the follow comes to rest.
+   *
+   * It used to be two answers. `snapToPlayer` aimed `cameraFocusLift` up her
+   * body; this sends that lift through `altitudeAt`/`yAtAltitude`, which agree
+   * with it outdoors and not indoors — the interiors sit far out from the
+   * sphere's axis, where 1.25 m of lift lands 4.9 to 5.1 m above her feet. So
+   * every door into a building opened at her chest and then rose 3.6 to 3.8 m
+   * over a second, her feet sliding from 0.57 to 0.75 down the screen (PR #793
+   * re-review, measured on the preview at all four doors). The rooms' framing
+   * itself is left exactly as it was; only the door now opens on it.
+   */
+  private followAim(feet: Readonly<Vector3>, velocity: Readonly<Vector3> | null, dt: number, up: Vector3, out: Vector3): number {
+    const lift = cameraFocusLift(this.zoomValue);
+    // **Up her own body, not up the world's `y` (#790).** The lift used to be
+    // an altitude in the *column* above her feet, which out on the sphere is
+    // not the line her body stands along: the ground leans a degree for every
+    // seven metres from the middle, so 80 m out the aim sat 0.27 m off her
+    // chest, out towards the boundary — 0.17 m of screen, and at the closest
+    // zoom 6% of the frame, pushing her down whenever she was on the far
+    // side. Indoors `upFor` is plain `+Y` and this is the old line exactly.
+    upFor(feet.x, feet.y, feet.z, up);
+    this.liftX = up.x * lift;
+    this.liftZ = up.z * lift;
+    out.copy(feet);
+    if (velocity) out.addScaledVector(velocity, cameraLead(Math.hypot(velocity.x, velocity.z), dt, this.zoomValue));
+    out.x += this.liftX;
+    out.z += this.liftZ;
+    // Aim a little above the player's feet so they sit slightly low on screen,
+    // leaving room to see what you are walking towards.
+    //
+    // **Taken at her own feet, not at the look-ahead point.** The look-ahead
+    // slides the focus a metre or two along the ground, and out at the park's
+    // edge a metre along the ground is more than a metre of world `y` — so
+    // reading the altitude at the shifted column would fold the cap's slope
+    // into the chest lift. Her position is where "how high is she standing"
+    // has an answer; the look-ahead is about `x` and `z` and nothing else.
+    const altitude = altitudeAt(feet.x, feet.y, feet.z) + lift;
+    out.y = yAtAltitude(out.x, out.z, altitude);
+    return altitude;
   }
 
   resize(width: number, height: number): void {
@@ -1095,36 +1142,10 @@ export class IsoCamera {
         this.desiredFocus.z,
       );
     } else {
-      const lift = cameraFocusLift(this.zoomValue);
-      // **Up her own body, not up the world's `y` (#790).** The lift used to be
-      // an altitude in the *column* above her feet, which out on the sphere is
-      // not the line her body stands along: the ground leans a degree for every
-      // seven metres from the middle, so 80 m out the aim sat 0.27 m off her
-      // chest, out towards the boundary — 0.17 m of screen, and at the closest
-      // zoom 6% of the frame, pushing her down whenever she was on the far
-      // side. Indoors `upFor` is plain `+Y` and this is the old line exactly.
-      upFor(target.x, target.y, target.z, this.subjectUp);
+      desiredAltitude = this.followAim(target, velocity, dt, this.subjectUp, this.desiredFocus);
       this.subjectFeet.copy(target);
       this.subjectHead.copy(target).addScaledVector(this.subjectUp, height);
       this.subjectKnown = true;
-      this.liftX = this.subjectUp.x * lift;
-      this.liftZ = this.subjectUp.z * lift;
-      this.desiredFocus
-        .copy(target)
-        .addScaledVector(velocity, cameraLead(Math.hypot(velocity.x, velocity.z), dt, this.zoomValue));
-      this.desiredFocus.x += this.liftX;
-      this.desiredFocus.z += this.liftZ;
-      // Aim a little above the player's feet so they sit slightly low on screen,
-      // leaving room to see what you are walking towards.
-      //
-      // **Taken at her own feet, not at the look-ahead point.** The look-ahead
-      // slides the focus a metre or two along the ground, and out at the park's
-      // edge a metre along the ground is more than a metre of world `y` — so
-      // reading the altitude at the shifted column would fold the cap's slope
-      // into the chest lift. Her position is where "how high is she standing"
-      // has an answer; the look-ahead is about `x` and `z` and nothing else.
-      desiredAltitude = altitudeAt(target.x, target.y, target.z) + lift;
-      this.desiredFocus.y = yAtAltitude(this.desiredFocus.x, this.desiredFocus.z, desiredAltitude);
     }
 
     const strides = path ? path.count - 1 : 0;
