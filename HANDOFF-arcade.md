@@ -166,6 +166,12 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
    happens to have no step-high side. Fix options sent to the Overseer: (A) the engine, where
    walkingOntoStep refuses a top with no room for her body (generic, big); or (B) library-local, where a
    step-high edge along a ledge narrower than a body is a wall to her.
+   FIXED fafd69d0 (library-local): it was the 'cleared' branch (feet within JUMP_CLEARANCE_GRACE of the
+   edge top let her into it; then the ground fell and she was deep, escorted slower than she walked).
+   A toppedNarrow-only fix changed nothing (measured). The fix: the edge beside the cella (sides z<cellaFrontZ,
+   and the back) now stands to the ring's top (plan.height) with toppedNarrow(0); the portico's edges are unchanged.
+   Replays: march -0.022 m at both steps (was 0.599); real rig overlap 0.000 every frame (was 0.595-0.601).
+   Task 5 DONE bb4742cc (railRaceRoadBounded/refusals -> 10r4, scatter control -> 10r4 / 0r3).
 4. check:cull-audit (shard 11), seed 5: off-screen draws over the ceiling. rail race 7/6 draws and
    73554/44146 tris, cruiser 17/16, slide 47/25. Reduce them with REAL culling, never by raising the ceilings.
 5. Live-solve tests over the 40M pieces budget: scatterDecoupling-seed12 (scatter-digest solves seed 10),
