@@ -24,6 +24,7 @@ import { damp } from '../../core/mathUtils';
 import { Batch } from './build';
 import { createHero, type HeroModel } from './hero';
 import type { LevelDefinition, LevelTheme } from './levels';
+import { TUNING } from './tuning';
 import {
   PropKit,
   RAINBOW,
@@ -496,8 +497,8 @@ export class KeebView {
 
     // ---- camera
     const target = this.cameraTarget(sim);
-    this.cameraX = damp(this.cameraX, target.x, 0.18, dt);
-    this.cameraY = damp(this.cameraY, target.y, hero.onGround ? 0.22 : 0.4, dt);
+    this.cameraX = damp(this.cameraX, target.x, TUNING.cameraLagX, dt);
+    this.cameraY = damp(this.cameraY, target.y, hero.onGround ? TUNING.cameraLagGround : TUNING.cameraLagAir, dt);
     const lift = Math.sin(TILT) * CAMERA_DISTANCE;
     this.camera.position.set(this.cameraX, this.cameraY + lift, Math.cos(TILT) * CAMERA_DISTANCE);
     this.camera.lookAt(this.cameraX, this.cameraY, 0);

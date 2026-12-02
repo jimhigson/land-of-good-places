@@ -10,6 +10,7 @@ import { createControls, type KeebControls } from './controls';
 import { KeebHud } from './hud';
 import { LEVELS } from './levels';
 import { STEP, createSim, stepSim, type KeebInput, type Sim } from './sim';
+import { TUNING } from './tuning';
 import { KeebView } from './view';
 
 /**
@@ -41,9 +42,9 @@ type Phase = 'title' | 'play' | 'clear' | 'finale';
 /** Longest frame the sim will catch up on: a stall should not become a teleport. */
 const MAX_FRAME = 0.1;
 /** Seconds after a level's arch before the "Hooray!" card. */
-const CLEAR_PAUSE = 0.9;
+const CLEAR_PAUSE = TUNING.clearPause;
 /** Seconds the cards ignore presses, so a held jump does not skip them. */
-const CARD_LOCKOUT = 0.8;
+const CARD_LOCKOUT = TUNING.cardLockout;
 
 /** What a check can read, in a dev build only. Never part of the park's contract. */
 export interface KeebKerbDebug {

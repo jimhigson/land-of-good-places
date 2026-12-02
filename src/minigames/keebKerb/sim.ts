@@ -1,4 +1,5 @@
 import { SCREEN_WIDTH, type LevelDefinition } from './levels';
+import { TUNING } from './tuning';
 
 /**
  * **The Adventures of Keeb-Kerb, as numbers** — everything that happens in a
@@ -22,53 +23,47 @@ export const STEP = 1 / 120;
 export const HERO_WIDTH = 0.8;
 export const HERO_HEIGHT = 0.9;
 
-const WALK_SPEED = 4.4;
-const PUFF_SPEED = 3.3;
-const GROUND_ACCEL = 34;
-const AIR_ACCEL = 20;
-const GRAVITY = 30;
-/** Gives a jump apex of a little over two tiles. */
-const JUMP_SPEED = 11.6;
-const MAX_FALL = 16;
-/** Puffed up: gentle gravity, a slow fall, and a little lift on every press. */
-const PUFF_GRAVITY = 10;
-const PUFF_MAX_FALL = 2.3;
-const FLAP_SPEED = 5.4;
-const FLAP_COOLDOWN = 0.16;
-/** Forgiveness: a jump still counts this long after walking off an edge, or this long before landing. */
-const COYOTE = 0.12;
-const JUMP_BUFFER = 0.14;
+// Every feel number lives in `tuning.ts`, so a tweak is one line there.
+const WALK_SPEED = TUNING.walkSpeed;
+const PUFF_SPEED = TUNING.puffSpeed;
+const GROUND_ACCEL = TUNING.groundAccel;
+const AIR_ACCEL = TUNING.airAccel;
+const GRAVITY = TUNING.gravity;
+const JUMP_SPEED = TUNING.jumpSpeed;
+const MAX_FALL = TUNING.maxFall;
+const PUFF_GRAVITY = TUNING.puffGravity;
+const PUFF_MAX_FALL = TUNING.puffMaxFall;
+const FLAP_SPEED = TUNING.flapSpeed;
+const FLAP_COOLDOWN = TUNING.flapCooldown;
+const COYOTE = TUNING.coyote;
+const JUMP_BUFFER = TUNING.jumpBuffer;
 
-/** The inhale's reach in front of the mouth, and its height. */
-const INHALE_REACH = 3.4;
-const INHALE_HEIGHT = 1.8;
-const INHALE_PULL = 9;
-const SWALLOW_DISTANCE = 0.55;
+const INHALE_REACH = TUNING.inhaleReach;
+const INHALE_HEIGHT = TUNING.inhaleHeight;
+const INHALE_PULL = TUNING.inhalePull;
+const SWALLOW_DISTANCE = TUNING.swallowDistance;
 
-const STAR_SPEED = 13;
-const STAR_LIFE = 0.9;
-const STAR_RADIUS = 0.42;
-/** Exhaling a puff of air pops whatever is right in front. */
-const PUFF_SHOT_SPEED = 8;
-const PUFF_SHOT_LIFE = 0.28;
+const STAR_SPEED = TUNING.starSpeed;
+const STAR_LIFE = TUNING.starLife;
+const STAR_RADIUS = TUNING.starRadius;
+const PUFF_SHOT_SPEED = TUNING.puffShotSpeed;
+const PUFF_SHOT_LIFE = TUNING.puffShotLife;
 
+/** A creature's collision box: shape, not feel, so it stays here. */
 const ENEMY_WIDTH = 0.8;
 const ENEMY_HEIGHT = 0.75;
-const WALKER_SPEED = 1.15;
-const FLYER_BOB = 0.8;
-const FLYER_DRIFT = 1.6;
-/** A popped or swallowed enemy comes back after this long, out of sight. */
-const ENEMY_RESPAWN = 7;
-const RESPAWN_CLEARANCE = 7;
+const WALKER_SPEED = TUNING.walkerSpeed;
+const FLYER_BOB = TUNING.flyerBob;
+const FLYER_DRIFT = TUNING.flyerDrift;
+const ENEMY_RESPAWN = TUNING.enemyRespawn;
+const RESPAWN_CLEARANCE = TUNING.respawnClearance;
 
-/** A bump from an enemy: pushed back, a moment of blinking, and nothing lost. */
-const BUMP_SPEED_X = 5.5;
-const BUMP_SPEED_Y = 6;
-const BUMP_TIME = 1.0;
+const BUMP_SPEED_X = TUNING.bumpSpeedX;
+const BUMP_SPEED_Y = TUNING.bumpSpeedY;
+const BUMP_TIME = TUNING.bumpTime;
 
-/** Falling this far below the level bubbles her back to her checkpoint. */
-const FALL_DEPTH = 3;
-const BUBBLE_TIME = 0.9;
+const FALL_DEPTH = TUNING.fallDepth;
+const BUBBLE_TIME = TUNING.bubbleTime;
 
 // ------------------------------------------------------------------ input
 

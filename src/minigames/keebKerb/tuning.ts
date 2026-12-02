@@ -1,0 +1,94 @@
+/**
+ * **How The Adventures of Keeb-Kerb feels — every tuning number, in one place.**
+ *
+ * Change a number here and the dev server reloads the game with it: a tweak is
+ * one line. Plain numbers only, no imports. Speeds are metres per second (one
+ * tile is a metre), accelerations metres per second squared, times seconds.
+ *
+ * The `was` comments are the slower first version, kept so a change can be
+ * judged against where it started. Jim, 2 December: *"The whole game also
+ * needs to play faster."*
+ */
+export const TUNING = {
+  // ---- walking
+  /** Top walking speed. was 4.4 */
+  walkSpeed: 6.4,
+  /** How fast she gets up to speed, and stops, on the ground. was 34 */
+  groundAccel: 70,
+  /** …and in the air. was 20 */
+  airAccel: 44,
+
+  // ---- jumping
+  /** Pull of gravity. Higher is a snappier jump with less hang. was 30 */
+  gravity: 56,
+  /** Take-off speed: an apex of jumpSpeed² / (2 · gravity), about 2.4 m (was 2.24 m, reached in 0.39 s; now 0.29 s). was 11.6 */
+  jumpSpeed: 16.4,
+  /** Fastest fall. was 16 */
+  maxFall: 24,
+  /** A jump still counts this long after walking off an edge. was 0.12 */
+  coyote: 0.12,
+  /** …and a press this long before landing still jumps. was 0.14 */
+  jumpBuffer: 0.14,
+
+  // ---- floating (puffed up)
+  /** Walking speed while puffed. was 3.3 */
+  puffSpeed: 5.2,
+  /** Gravity while puffed: a slow drift down. was 10 */
+  puffGravity: 18,
+  /** Fastest drift down while puffed. was 2.3 */
+  puffMaxFall: 3.2,
+  /** Lift from each flap. was 5.4 */
+  flapSpeed: 7.4,
+  /** Shortest time between flaps. was 0.16 */
+  flapCooldown: 0.11,
+
+  // ---- inhaling and spitting
+  /** How far in front of the mouth the inhale reaches. was 3.4 */
+  inhaleReach: 3.8,
+  /** How tall the inhale's reach is. was 1.8 */
+  inhaleHeight: 1.9,
+  /** How fast a caught creature is pulled in. was 9 */
+  inhalePull: 16,
+  /** A creature this close to the mouth is swallowed. was 0.55 */
+  swallowDistance: 0.55,
+  /** A spat star's speed, and how long it flies. was 13 and 0.9 */
+  starSpeed: 18,
+  starLife: 0.7,
+  /** A star's hit radius. was 0.42 */
+  starRadius: 0.42,
+  /** A puff of air when she lets the float go: speed and life. was 8 and 0.28 */
+  puffShotSpeed: 10,
+  puffShotLife: 0.24,
+
+  // ---- creatures
+  /** Walking creatures' speed. was 1.15 */
+  walkerSpeed: 1.5,
+  /** Flying creatures' bob height and drift speed. was 0.8 and 1.6 */
+  flyerBob: 0.8,
+  flyerDrift: 2.1,
+  /** A popped or swallowed creature comes back after this long, out of sight. was 7 */
+  enemyRespawn: 6,
+  /** …and only this far from her. was 7 */
+  respawnClearance: 7,
+
+  // ---- bumps and falls (never harsh)
+  /** A bump pushes her back this fast, across and up. was 5.5 and 6 */
+  bumpSpeedX: 6.5,
+  bumpSpeedY: 7,
+  /** Blinking time after a bump, when nothing can bump her again. was 1.0 */
+  bumpTime: 0.8,
+  /** Falling this far below the level bubbles her home… was 3 */
+  fallDepth: 3,
+  /** …taking this long to float her back. was 0.9 */
+  bubbleTime: 0.6,
+
+  // ---- the game around the level
+  /** Pause on reaching the goal before the clear card. was 0.9 */
+  clearPause: 0.6,
+  /** A card ignores presses for this long, so a held button does not skip it. was 0.8 */
+  cardLockout: 0.5,
+  /** Camera lag: seconds to close most of the gap, across, and up or down on the ground and in the air. was 0.18, 0.22, 0.4 */
+  cameraLagX: 0.12,
+  cameraLagGround: 0.15,
+  cameraLagAir: 0.28,
+} as const;
