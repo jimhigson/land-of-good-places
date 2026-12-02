@@ -21,8 +21,9 @@
  *   each. She began each one in nothing (the rise is asked separately, see
  *   `roseInto`), so each must end in nothing too.
  * - **Marching.** The game's own movement (`SimPlayer`): from every 0.4 m
- *   across the span, three places along the line, she walks and sprints each
- *   of eight ways at 30, 60 and 120 fps, hopping each time she lands, and
+ *   across the span, three places along the line, she creeps, walks and
+ *   sprints each of eight ways at 30, 60 and 120 fps, hopping each time she
+ *   lands — into the abutment faces and along the vault — and
  *   every `resolveMovement` she makes is watched.
  *
  * The threshold is the game's own: `PLAYER_LONGEST_STEP`, the furthest she
@@ -259,7 +260,8 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
             const dirX = s.ux * Math.cos(bearing) + ax * Math.sin(bearing);
             const dirZ = s.uz * Math.cos(bearing) + az * Math.sin(bearing);
             for (const fps of FPS) {
-              for (const sprint of [false, true]) {
+              // A creep (the stick a third of the way over), a walk and a sprint.
+              for (const [stick, sprint] of [[0.3, false], [1, false], [1, true]] as const) {
                 let press = false;
                 const autoHop = playerHopProbe(collision);
                 const sim = new SimPlayer(collision, {
@@ -278,7 +280,7 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
                 const dt = 1 / fps;
                 for (let frame = 0; frame < Math.round(1.5 / dt); frame += 1) {
                   if (!sim.airborne) press = true;
-                  sim.step(dt, dirX, dirZ, sprint);
+                  sim.step(dt, dirX * stick, dirZ * stick, sprint);
                 }
                 marches += 1;
               }
