@@ -70,3 +70,15 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
   4 rescues. Shots on qa-screenshots bridge-slot/ (after shots replaced with the 5 cm run, 0378aad4).
 - Fixture check:solids-park at 2 cm: wedge clause green (40943); 3 reds are #792's own. 5 cm re-run pending.
 - PR #820 (draft). #814 next: own branch off main.
+
+## HELD until #814 lands (Overseer, agreed)
+- #814 (branch fix/vault-resolve-chain) fixes the resolve chain; this plinth made it reachable by real jumps.
+- After #814 merges: rebase; then
+  1. `pnpm run check` here was RED at check:flat-primitives: bridges.ts:1100 `new Vector3(0, 1, 0)` [HARD_UP]
+     and parkFacts.ts:2011 `q.y - ground(q.x, q.z)` [Y_OVER_GROUND]. Use geo up / altitude(), or flat-ok.
+  2. Rework the plinth's collider from 0.25 m box slices to walls (capsules) along the slot's centre line:
+     thin slices push her along the slot at their stepped corners (traced: 17 pushes x 0.249 m = 4.27 m;
+     with #814's carry guard still up to 1.075 m, 8 carries > a step on seed 5 fine-march). Mind capsule
+     end caps past the plinth's open ends (drawn != solid) — cap ends with a box or inset the segment.
+  3. Re-run every proof: invariant (16 seeds), #814's bridge-carry invariant (now on main), fixture
+     check:solids-park, browser-place.mjs, reachability A/B, check/test:procgen/build on Node 26.
