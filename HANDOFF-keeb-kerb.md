@@ -42,6 +42,20 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
    75978ac7 clear card says "made it across!" when no berries (was "found 0 berries").
 9. [ ] sound (none yet). Levels 2-4 layouts are first drafts — playtest with Eleri.
 
+## The look (Jim, 2 Dec): "like Kirby, but yellow and pink checks"
+- look.ts: checkA 0xffe27a / checkB 0xff8fbf, shape.checksAround 8, cream face patch, round button
+  eyes, long pink floppy ears, sprout, NO arms, mint boots + cream cuffs. Removed belly/limb/bodyFlare.
+- figure.ts = the ONE builder (boot-safe: three, ./look, art/style/{materials,checkerSphere}; NOT in
+  LAZY_MODULES): keebKerbBallGeometry(detail), keebKerbBallMaterial(), createKeebKerbFigure({size,
+  detail, outlines}) with pose {facing,time,walk,stride,vy,onGround,puff,inhale,full,squash,blink,nod,grin}.
+  hero.ts is a thin wrapper. Keychain (#792) and pet (#799) use it.
+- art/style/checkerSphere.ts came byte-for-byte from feat/arcade-791 1f825dfe — do NOT edit without
+  telling main (the placement engineer owns the copy on their branch too).
+- c80cd331 (stride) parked on origin/feat/keeb-kerb-791-stride so it didn't cancel the queued preview
+  run for 2c7b07e9; fast-forward feat/keeb-kerb-791 to it once that preview is live, then delete the
+  side branch.
+- Jim wants a playable sandbox to try the ENGINE first: do not polish levels 2-4 before his feedback.
+
 ## State / decisions
 - three.js (not 2D canvas): host draws+warms a Scene; toon primitives = park look.
 - sim.ts is pure (no three), fixed STEP 1/120; levels.ts ASCII screens 16 wide.
