@@ -185,8 +185,15 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
    - Snapshot 83226728 on http://192.168.0.99:5843/keeb-kerb?level=1 (PID 20534, armed 17:3x), sent
      to main with the pet note (loadKeebKerbAsset('pet') + createKeebKerbGlbFigure(asset,
      {outlines, earPhysics: TUNING})). Screenshots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-glb-{looks,phone}.png
-   - CI: NO workflow runs created for any push since be2afda5 (16:34) - no check suites at all;
-     other branches run. Asked main whether to dispatch / empty-commit. Full check + procgen run locally.
+   - CI: GitHub creates NO pull_request check suites for PR #795 since be2afda5 (16:34): empty commit
+     45eaeb91 and a close/reopen (main) both created nothing. WORKAROUND (main's instruction): after
+     EVERY push run `gh workflow run ci.yml -R jimhigson/land-of-good-places --ref feat/keeb-kerb-791`.
+     A dispatch skips the PR preview job (its if: needs event pull_request) - snapshot stands in.
+   - be2afda5's red shard 1 was check:flat-primitives (fixed in 83226728).
+   - 45eaeb91 GREEN: run 46934512706 (dispatch) 44 jobs success, Checks + Procgen invariants success.
+   - Snapshot server idled out 17:36Z before Jim looked; restarted 20:18Z PID 60752, re-armed.
+   - Mac load avg 252 (main, 20:1x): at most ONE heavy job at a time; no local "second witness" runs.
+     Local check:node needs Node 26: `eval "$(fnm env --shell zsh)"; fnm use --install-if-missing`.
    - (old note) then personas (Jim approved the Blender personas: base cheerful, Bubble
      dreamy/giggly, Spark cross, Leaf shy, Boing excitable; behaviour + reactions, tuning in tuning.ts);
      then merge art/keeb-kerb-blender @2b0b3029 and swap to the glb (contract: 4 bones + tip per ear,
