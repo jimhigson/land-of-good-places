@@ -108,3 +108,16 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   assert in line + gone from room; red first. Preview deep link /arcade. Heavy work under nice -n 15.
 - Plan: generalise WildPets with a habitat (roof = burrows+meadow; arcade = free floor cells, no burrows,
   population 1 until owned, kinds [keebKerb]); wire from World with Arcade's public API (no Arcade.ts edits).
+- DONE (94e0d8a8, d5266a56, 08d26599, pushed):
+  - `WildPets(habitat, camera)`: `WildHabitat` = cells, burrows|null, sinkDepth, kinds, population(), clearRun?.
+    Roof habitat moved to `building/roofWildlife.ts` (ROOF_POPULATION 4) so WildPets no longer loads the park.
+  - `arcade/layout.ts`: `arcadeFloorKeepOuts()` / `arcadeFloorClear(x,z,r)` (arcade engineer asked me to own it on
+    #801): cabinets (rotated boxes), doorway apron (ARCADE_DOOR_APRON_DEPTH 1.6), every arcadeStandSpots disc.
+  - `arcade/wildKeebKerb.ts`: `arcadeHabitat(collision)`; runs checked at radius+0.02 vs plan and live collision.
+  - World: `arcadeWildlife` under `arcade.roomRoot`; update when inside else passUnseen; zones when inside.
+  - `test/arcade/wildKeebKerb.test.ts` (shard 5): 0.0 cm inside anything over a minute's chase; control 121.7 cm;
+    red proved with population ignoring ownership ("expected 1 to be +0").
+  - `check:keeb-kerb-pet-browser` / `check:served-keeb-kerb-pet` in shard 9. Gotcha: the "Catch it!" chip rides
+    on the moving creature, so Playwright's click() waits 30 s for "stable" — click its boundingBox centre.
+- TODO: prove the browser check red (population ignoring ownership), CI, preview `/arcade?seed=<n>` headless,
+  screenshots to qa-screenshots keeb-kerb-pet/, PR body (ruling, no shop pen, new check, link).
