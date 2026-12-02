@@ -20,10 +20,10 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
  * - **Joint limits**: the root swings at most `earRootLimit` from where the
  *   pose aims it, every other joint bends at most `earBendLimit`.
  * - **Collision**: the body is a solid of revolution (the bean). No joint, and
- *   no segment's middle, ever sinks into it (in from the side, see
+ *   no segment's middle, ever sinks into it (the shortest way, see
  *   {@link sinkInto}) deeper than the figure's margin allows: the approved
  *   ears rest half sunk into her sides, so the figure lets them sink exactly
- *   that far, and never further. The root segment grows out of the head, so
+ *   that far, and never further; the Artist's stand clear, and are kept so. The root segment grows out of the head, so
  *   only its far end (or, for a power's stiff ear, its whole `reach`) is held
  *   to that.
  *
@@ -61,6 +61,14 @@ export interface EarBody {
   readonly radii: readonly number[];
 }
 
+/** A flat segment's width, at rest. */
+export interface EarRim {
+  /** Unit, in the frame, square to the segment at rest: the way it is wide. */
+  readonly across: Vector3;
+  /** Frame units either side of the line through the joints. */
+  readonly half: number;
+}
+
 /** What drives one ear for one frame, in the frame it hangs in unless said. */
 export interface EarDrive {
   /** The frame's world matrix (the head's `matrixWorld`). */
@@ -69,6 +77,14 @@ export interface EarDrive {
   readonly anchor: Vector3;
   /** Unit: which way the root segment points at rest. */
   readonly rest: Vector3;
+  /**
+   * Unit, one per segment, root first: the whole ear's shape at rest, for an
+   * ear that is not straight (the Artist's arches out over the shoulder and
+   * then hangs). Each segment springs to its own bend from the one before.
+   * Omitted: every segment rests straight on from its parent. The first is
+   * `rest`'s direction.
+   */
+  readonly bends?: readonly Vector3[];
   /** Metres to one body width, for gravity. */
   readonly scale: number;
   /**
@@ -76,6 +92,22 @@ export interface EarDrive {
    * park is a planet, and a pet at its edge leans 16 degrees from it.
    */
   readonly down: Vector3;
+  /**
+   * The ear holds its modelled shape up against gravity (the Artist's, which
+   * arches out over her shoulder before it hangs): its springs bear gravity's
+   * pull along her own down, so standing upright it rests in the shape it was
+   * modelled in, and gravity moves it only as far as she tips. Momentum swings
+   * it as ever. Omitted, gravity pulls it all the way (today's ears hang).
+   */
+  readonly holds?: boolean;
+  /**
+   * One per segment, root first: a flat ear's width, which the joints alone
+   * do not keep out of her. Each segment's two edges (half its width either
+   * side, along `across` turned as the segment has turned from its rest) are
+   * kept out at its middle and its end, as its joints are. Omitted, only the
+   * line through the joints is kept out (today's round ears).
+   */
+  readonly rims?: readonly EarRim[];
   /** Multiplies every joint's stiffness: over 1 a stiffer ear (Spark), under 1 a springier one (Boing). */
   readonly stiffness: number;
   /** Multiplies the drag: under 1 it wobbles for longer. */
@@ -100,26 +132,86 @@ const TELEPORT = 3;
 const PASSES = 3;
 
 
+/** The nearest point of a body's outline, and the outline's outward normal there: (radius, height). */
+interface OutlineHit {
+  r: number;
+  y: number;
+  normalR: number;
+  normalY: number;
+}
+
+const hit: OutlineHit = { r: 0, y: 0, normalR: 0, normalY: 0 };
+
 /**
- * How far `point` (frame units) is into `body`, straight in from the side
- * (positive inside, negative outside): the body's radius at its height less
- * its distance from the axis. Ears hang down her sides, so "in from the side"
- * is the way they sink and the way they are pushed back out.
+ * How far a point at radius `r` and height `y` (frame units) is into `body`,
+ * the shortest way (positive inside, negative outside): its distance from the
+ * body's outline in the half-plane through the axis, which is the shortest
+ * way out of a solid of revolution. Fills `into` with the outline's nearest
+ * point and its outward normal. The outline closes across the axis at both
+ * poles, so an ear standing up over her head is measured from the top of it
+ * and pushed up, not sideways off a radius that is not there.
  */
-export function sinkInto(point: Vector3, body: EarBody): number {
-  return radiusAt(body, point.y) - Math.hypot(point.x, point.z);
+function outline(body: EarBody, r: number, y: number, into: OutlineHit): number {
+  const { heights, radii } = body;
+  const last = heights.length - 1;
+  let best = Infinity;
+  // The outline: across the bottom from the axis, up the side, back across the top.
+  for (let k = -1; k <= last; k++) {
+    const ar = k < 0 ? 0 : radii[k]!;
+    const ay = heights[Math.max(0, k)]!;
+    const br = k < last ? radii[k + 1]! : 0;
+    const by = heights[Math.min(last, k + 1)]!;
+    // A segment wholly further away in height than the best so far cannot be nearer.
+    if (Math.min(ay, by) - y >= best || y - Math.max(ay, by) >= best) continue;
+    const dr = br - ar;
+    const dy = by - ay;
+    const length2 = dr * dr + dy * dy;
+    const t = length2 > 0 ? Math.max(0, Math.min(1, ((r - ar) * dr + (y - ay) * dy) / length2)) : 0;
+    const qr = ar + dr * t;
+    const qy = ay + dy * t;
+    const distance = Math.hypot(r - qr, y - qy);
+    if (distance < best) {
+      best = distance;
+      into.r = qr;
+      into.y = qy;
+      const length = Math.sqrt(length2) || 1;
+      into.normalR = dy / length;
+      into.normalY = -dr / length;
+    }
+  }
+  const inside = y > heights[0]! && y < heights[last]! && r < radiusAt(body, y);
+  // The way out: from the point to the outline (inside) or on away from it
+  // (outside); along the outline's own normal when it is on it.
+  const away = inside ? -1 : 1;
+  const nr = (r - into.r) * away;
+  const ny = (y - into.y) * away;
+  const n = Math.hypot(nr, ny);
+  if (n > 1e-9) {
+    into.normalR = nr / n;
+    into.normalY = ny / n;
+  }
+  return inside ? best : -best;
 }
 
 /**
- * Moves `point` (frame units) out sideways until it is no more than `-margin`
- * into `body` (a negative margin lets it sink that far; a positive one keeps
- * it that far clear). Returns whether it moved. `side` picks which way a
- * point exactly on the axis goes.
+ * How far `point` (frame units) is into `body`, the shortest way: positive
+ * inside, negative outside (see {@link outline}).
+ */
+export function sinkInto(point: Vector3, body: EarBody): number {
+  return outline(body, Math.hypot(point.x, point.z), point.y, hit);
+}
+
+/**
+ * Moves `point` (frame units) the shortest way out of `body` until it is no
+ * more than `-margin` into it (a negative margin lets it sink that far; a
+ * positive one keeps it that far clear). Returns whether it moved. `side`
+ * picks which way a point on the axis goes.
  */
 export function clearOfBody(point: Vector3, body: EarBody, margin: number, side: number): boolean {
-  if (sinkInto(point, body) <= -margin) return false;
   const r = Math.hypot(point.x, point.z);
-  const out = Math.max(0, radiusAt(body, point.y) + margin);
+  if (outline(body, r, point.y, hit) <= -margin) return false;
+  const out = Math.max(0, hit.r + hit.normalR * margin);
+  point.y = hit.y + hit.normalY * margin;
   if (r > 1e-9) {
     point.x *= out / r;
     point.z *= out / r;
@@ -162,8 +254,14 @@ export class EarChain {
   /** Frame-unit lengths of the segments, root to tip. */
   readonly lengths: readonly number[];
   private readonly body: EarBody;
-  /** Frame units: how far every joint stays out of the body; negative, how far it may sink in. */
-  private readonly margin: number;
+  /**
+   * Frame units: how far every joint stays out of the body; negative, how far
+   * it may sink in. A figure whose ears change shape (a power's own ears)
+   * sets it again for each.
+   */
+  margin: number;
+  /** Frame units: the same for a flat segment's edges ({@link EarDrive.rims}). Starts as `margin`. */
+  edgeMargin: number;
   /** -1 left, 1 right. */
   private readonly side: number;
   /** World positions of the joints, root first, and where each was a step ago. */
@@ -187,6 +285,14 @@ export class EarChain {
   /** How far the anchor moved this step, world. */
   private readonly anchorMoved = new Vector3();
   private readonly windWorld = new Vector3();
+  private readonly bend = new Quaternion();
+  private readonly headUp = new Vector3();
+  private readonly rimNow = new Vector3();
+  private readonly rimAcross = new Vector3();
+  private readonly rimEdge = new Vector3();
+  private readonly rimWas = new Vector3();
+  private readonly rimTurn = new Quaternion();
+  private readonly rimSwing = new Quaternion();
   private readonly a = new Vector3();
   private readonly b = new Vector3();
   private readonly c = new Vector3();
@@ -200,6 +306,7 @@ export class EarChain {
     this.lengths = lengths;
     this.body = body;
     this.margin = margin;
+    this.edgeMargin = margin;
     this.side = side;
     const joints = lengths.length + 1;
     this.now = Array.from({ length: joints }, () => new Vector3());
@@ -216,7 +323,7 @@ export class EarChain {
   settle(drive: EarDrive): void {
     const local = this.local;
     local[0]!.copy(drive.anchor);
-    for (let i = 1; i < local.length; i++) local[i]!.copy(local[i - 1]!).addScaledVector(drive.rest, this.lengths[i - 1]!);
+    for (let i = 1; i < local.length; i++) local[i]!.copy(local[i - 1]!).addScaledVector(drive.bends?.[i - 1] ?? drive.rest, this.lengths[i - 1]!);
     for (let i = 0; i < local.length; i++) {
       this.now[i]!.copy(local[i]!).applyMatrix4(drive.frame);
       this.then[i]!.copy(this.now[i]!);
@@ -287,7 +394,10 @@ export class EarChain {
     const keep = Math.max(0, 1 - tuning.earDrag * drive.drag * h);
     const wind = this.windWorld.copy(drive.wind).add(drive.anchor).applyMatrix4(frame).sub(anchor);
     // The pull this step: gravity along her own down, and the wind.
-    const pull = wind.addScaledVector(drive.down, tuning.earGravity * drive.scale).multiplyScalar(h * h);
+    const pull = wind.addScaledVector(drive.down, tuning.earGravity * drive.scale);
+    // flat-ok: the head's own up, turned into the world by its frame (not the world's +Y)
+    if (drive.holds) pull.addScaledVector(this.headUp.set(0, 1, 0).transformDirection(frame), tuning.earGravity * drive.scale);
+    pull.multiplyScalar(h * h);
     const swing = this.c;
     let fastest = 0;
     for (let i = 1; i < now.length; i++) {
@@ -320,12 +430,23 @@ export class EarChain {
     this.lastMotion = fastest;
   }
 
-  /** Which way joint `i`'s segment points at rest: the pose's aim for the root, straight on from its parent after that. */
+  /**
+   * Which way joint `i`'s segment points at rest: the pose's aim for the
+   * root; after that, on from its parent as it is now, straight or bent as
+   * the rest shape bends there.
+   */
   private towards(i: number, drive: EarDrive): Vector3 {
     if (i === 1) return drive.rest;
     const local = this.local;
     const parent = this.b.copy(local[i - 1]!).sub(local[i - 2]!);
-    return parent.lengthSq() > 1e-12 ? parent.normalize() : parent.copy(drive.rest);
+    if (parent.lengthSq() <= 1e-12) return parent.copy(drive.bends?.[i - 1] ?? drive.rest);
+    parent.normalize();
+    const bends = drive.bends;
+    if (!bends) return parent;
+    // The rest bend carried along with the parent: turn the whole rest shape
+    // the least way that lays the parent's rest on where the parent is now.
+    this.bend.setFromUnitVectors(bends[i - 2]!, parent);
+    return parent.copy(bends[i - 1]!).applyQuaternion(this.bend);
   }
 
   private stiffnessOf(segment: number, tuning: EarTuning): number {
@@ -347,13 +468,15 @@ export class EarChain {
         dir.normalize();
         limitBend(dir, towards, i === 1 ? tuning.earRootLimit : tuning.earBendLimit, this.d);
         local[i]!.copy(local[i - 1]!).addScaledVector(dir, this.lengths[i - 1]!);
-        this.clear(i, drive.reach);
+        this.clear(i, drive);
       }
     }
   }
 
   /** Keeps joint `i` (and its segment) out of the body, at its own length from its parent. */
-  private clear(i: number, reach: number): void {
+  private clear(i: number, drive: EarDrive): void {
+    const reach = drive.reach;
+    const rim = i > 1 ? drive.rims?.[i - 1] : undefined;
     const local = this.local;
     const length = this.lengths[i - 1]!;
     const base = local[i - 1]!;
@@ -379,12 +502,43 @@ export class EarChain {
           point.add(middle.sub(was).multiplyScalar(2));
           moved = true;
         }
+        if (rim && rim.half > 0 && this.clearRims(i, rim, drive)) moved = true;
       }
       if (!moved) return;
       dir.copy(point).sub(base);
       if (dir.lengthSq() < 1e-12) return;
       point.copy(base).addScaledVector(dir.normalize(), length);
     }
+  }
+
+  /** Keeps segment `i`'s two edges out of the body, at its middle and its end; whether it moved. */
+  private clearRims(i: number, rim: EarRim, drive: EarDrive): boolean {
+    const base = this.local[i - 1]!;
+    const point = this.local[i]!;
+    // How the segment has turned from its rest: each segment's least swing
+    // from where its parent carried it, root first, as the figure turns its
+    // joints, so the edges are where the drawn ear's edges are.
+    const turn = this.rimTurn.identity();
+    for (let k = 1; k <= i; k++) {
+      const now = this.rimNow.copy(this.local[k]!).sub(this.local[k - 1]!);
+      if (now.lengthSq() < 1e-12) continue;
+      const carried = this.rimAcross.copy(drive.bends?.[k - 1] ?? drive.rest).applyQuaternion(turn);
+      turn.premultiply(this.rimSwing.setFromUnitVectors(carried, now.normalize()));
+    }
+    const across = this.rimAcross.copy(rim.across).applyQuaternion(turn);
+    let moved = false;
+    for (const share of [0.5, 1]) {
+      for (const sign of [-1, 1]) {
+        const edge = this.rimEdge.copy(base).lerp(point, share).addScaledVector(across, sign * rim.half);
+        const was = this.rimWas.copy(edge);
+        if (clearOfBody(edge, this.body, this.edgeMargin, this.side)) {
+          // Moving the end by this much over the share moves the edge out.
+          point.addScaledVector(edge.sub(was), 1 / share);
+          moved = true;
+        }
+      }
+    }
+    return moved;
   }
 
   /**
@@ -403,9 +557,9 @@ export class EarChain {
     for (let i = 1; i <= count; i++) out[i - 1]!.copy(this.now[i]!).sub(this.now[i - 1]!).transformDirection(this.inverse);
     for (let i = 1; i <= count; i++) {
       dir.copy(out[i - 1]!);
-      if (dir.lengthSq() < 1e-12) dir.copy(drive.rest);
+      if (dir.lengthSq() < 1e-12) dir.copy(drive.bends?.[i - 1] ?? drive.rest);
       local[i]!.copy(local[i - 1]!).addScaledVector(dir.normalize(), this.lengths[i - 1]!);
-      this.clear(i, drive.reach);
+      this.clear(i, drive);
       out[i - 1]!.copy(local[i]!).sub(local[i - 1]!).normalize();
     }
   }

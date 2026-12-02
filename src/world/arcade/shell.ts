@@ -81,9 +81,11 @@ export function arcadeShellBoxes(): readonly ShellBox[] {
   const post = ARCADE_FRAME_POST;
   // The upper storeys' drawn extents, measured off the shipped geometry: the
   // shell's roof (stripes and trim included), the deck, and the screen's front.
+  // flat-ok: building-local extents of the shipped glb, unplaced; the shell hangs off its Anchor
   const roof = Math.max(arcadeExteriorExtent('ext-body').max.y, arcadeExteriorExtent('ext-trim').max.y);
   const deck = arcadeExteriorExtent('ext-deck');
   const screenFront = arcadeExteriorExtent('ext-bezel').max.z;
+  // flat-ok: building-local extent of the shipped glb, unplaced; the shell hangs off its Anchor
   const frameTop = arcadeExteriorExtent('ext-door-frame').max.y;
   const under = ARCADE_DECK_UNDERSIDE_Y;
   return [
@@ -98,6 +100,7 @@ export function arcadeShellBoxes(): readonly ShellBox[] {
     // front), and the deck itself, out to its front edge.
     { what: 'the lintel over the vestibule', minX: vest.minX, maxX: vest.maxX, minZ: vest.minZ, maxZ: vest.maxZ, base: ARCADE_DOOR_HEIGHT, top: under },
     { what: 'the shell above the deck', kind: 'arcade roof', minX: body.minX, maxX: body.maxX, minZ: body.minZ, maxZ: screenFront, base: under, top: roof },
+    // flat-ok: the deck's building-local extent, unplaced; the shell hangs off its Anchor
     { what: 'the control deck', kind: 'arcade control deck', minX: deck.min.x, maxX: deck.max.x, minZ: screenFront, maxZ: deck.max.z, base: under, top: deck.max.y },
   ];
 }

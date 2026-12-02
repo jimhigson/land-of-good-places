@@ -60,6 +60,28 @@
  *      head motion, traces the same path at 240 fps as at 120 (it steps at a
  *      fixed 1/120 s), within {@link EAR_RATE_DRIFT} at 60 and 90 and
  *      {@link EAR_RATE_DRIFT_30} at 30, and twice over identically.
+ * 9. **Every look has its personality** (Jim, 2 December: *"boing should be
+ *    excitable, spark angry etc, their pose and face should represent
+ *    this"*), on the game's real hero, posed in Node at 60 fps, every
+ *    threshold a fraction of its own `TUNING` number:
+ *    - **the faces**: standing about, each look mostly wears its own face
+ *      ({@link PERSONA_REST}), and the figure draws those five and calm all
+ *      differently (the set of visible face parts and their sizes);
+ *    - **standing about** (8 s): base tilts her head (curious); Bubble leans
+ *      back and giggles; Spark leans in and huffs (swells) twice or more; Leaf
+ *      hides her face; Boing is never still: in every half second she rocks
+ *      at least most of her wiggle;
+ *    - **walking** (3 s): Spark stomps (squashes) at least 4 times; base
+ *      skips; Bubble floats higher than standing;
+ *    - **landing**: Boing over-bounces (two rebounds or more, the first at
+ *      least half her `boingRebound`) and base does not move at all, both
+ *      against the same hero not jumping;
+ *    - **bumped**: Spark is furious (`fierce`) for most of her cross time
+ *      after the ouch, stamping, then cross again; Leaf hides her face;
+ *      Bubble gasps then giggles;
+ *    - **a treat**: Boing squeals with a big leap; base hops (both against
+ *      the same hero pulling another face); Spark grins fiercely; Leaf
+ *      blushes.
  *
  * The browser half — the real keyboard and thumb buttons, the completion event
  * and the programs — is `check:keeb-kerb-browser`.
@@ -82,12 +104,20 @@ import {
 import { ABILITIES, ABILITY, type Ability } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
-import { createKeebKerbFigure } from '../src/minigames/keebKerb/figure.ts';
+import { createKeebKerbFigure, type KeebKerbExpression } from '../src/minigames/keebKerb/figure.ts';
+import { type Look, PERSONA_REST as LOOK_REST } from '../src/minigames/keebKerb/personas.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
-import { EarChain, type EarBody } from '../src/minigames/keebKerb/earChain.ts';
+import { EarChain, type EarBody, sinkInto } from '../src/minigames/keebKerb/earChain.ts';
 import { HERO_WIDTH } from '../src/minigames/keebKerb/sim.ts';
-import { type BufferGeometry, Color, Euler, Matrix4, Mesh, type Object3D, Quaternion, Vector3 } from 'three';
+import { type BufferGeometry, Color, Euler, type Material, Matrix4, Mesh, type Object3D, Quaternion, SkinnedMesh, Texture, Vector3 } from 'three';
+import { readFileSync } from 'node:fs';
+import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
+import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
+import { KEEB_KERB_GLB_BASE64 } from '../src/art/assets/keebKerbGlb.ts';
+import { KEEB_KERB_LOW_GLB_BASE64 } from '../src/art/assets/keebKerbLowGlb.ts';
+import PERSONAS from '../src/art/assets/keebKerbPersonas.json' with { type: 'json' };
+import { PALETTE } from '../src/core/palette.ts';
 
 /** Game seconds a scripted run gets per level. The meadow takes about 26. */
 const LEVEL_TIME_LIMIT = 90;
@@ -119,6 +149,13 @@ const EAR_ROOT_ZONE = 0.2;
  * a rest of 0.187.
  */
 const EAR_INSIDE_SLACK = 0.02;
+/**
+ * Body widths: how far the Artist's ears, settled standing still, may rest
+ * from the shape they were modelled in (her ears arch out over her shoulders
+ * and must not sag flat under gravity; what is left is her lean and nod
+ * tipping them a little). Measured 2 December: 0.040 at most.
+ */
+const ARTIST_EAR_HOLD = 0.05;
 /** Body widths: a mesh edge longer than this is sampled along its length too, not only at its ends. */
 const EAR_EDGE_STEP = 0.04;
 /** Body widths the ears must be, at least once in the run, from where the pose alone would point them. */
@@ -130,6 +167,76 @@ const EAR_SETTLE_TIME = 4;
 /** Body widths: the most an ear tip may drift at 60 or 90 fps from where it is at 120, and at 30. Measured 2 December: 0.024 and 0.068. */
 const EAR_RATE_DRIFT = 0.07;
 const EAR_RATE_DRIFT_30 = 0.13;
+/** Each look's resting face: the personalities Jim approved, 2 December. */
+const PERSONA_REST: Readonly<Record<Look, KeebKerbExpression>> = {
+  base: 'cheerful',
+  bubble: 'dreamy',
+  spark: 'cross',
+  leaf: 'shy',
+  boing: 'gleeful',
+};
+/** Of each persona number, the share the hero must show (a beat seldom peaks exactly on a frame). */
+const PERSONA_SHARE = 0.8;
+
+/** The Artist's files, read the way the game reads them but without the atlas (Node decodes no PNG). */
+const artistBytes = (name: string): ArrayBuffer => {
+  const bytes = readFileSync(new URL(`../src/art/assets/${name}`, import.meta.url));
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+};
+const ARTIST_HERO = await readKeebKerbAsset('hero', artistBytes('keebKerb.glb'), { images: false });
+const ARTIST_PET = await readKeebKerbAsset('pet', artistBytes('keebKerbLow.glb'), { images: false });
+
+/** The Artist's figure, for measuring: its `middle` joint, body and ear meshes, and every ear joint (right, then left). */
+function artistParts(root: Object3D): { middle: Object3D; body: SkinnedMesh[]; ears: SkinnedMesh[]; joints: Object3D[] } {
+  const middle = root.getObjectByName('middle');
+  const body: SkinnedMesh[] = [];
+  const ears: SkinnedMesh[] = [];
+  root.traverse((object) => {
+    if (!(object instanceof SkinnedMesh) || isOutlineMesh(object)) return;
+    if (object.name.startsWith('keebKerb-ear-')) ears.push(object);
+    else if (object.name.startsWith('keebKerb-body') && (object.material as Material).name === 'keebKerb-toon') body.push(object);
+  });
+  const joints = ['R', 'L'].flatMap((side) => [0, 1, 2, 3, 'tip'].map((k) => root.getObjectByName(`ear-${side}-${k}`)));
+  if (!middle || body.length === 0 || ears.length === 0 || joints.some((joint) => !joint)) throw new Error(`the Artist's figure has no middle, body, ears or ear joints to measure under ${root.name}`);
+  return { middle, body, ears, joints: joints as Object3D[] };
+}
+
+/**
+ * How deep the Artist's figure's shown ears are in her body, in `middle`'s
+ * frame, the shortest way in: the body is its skinned surface as posed now,
+ * its widest radius in each 1 cm band (her ears stand over her head as well
+ * as hang down her sides, so straight in from the side is not the way in);
+ * an ear vertex within {@link EAR_ROOT_ZONE} of its pivot grows out of the
+ * head and is not counted.
+ */
+function artistSink(parts: ReturnType<typeof artistParts>): number {
+  const into = new Matrix4().copy(parts.middle.matrixWorld).invert();
+  const v = new Vector3();
+  const bands = new Map<number, number>();
+  for (const mesh of parts.body) {
+    const count = mesh.geometry.getAttribute('position').count;
+    for (let i = 0; i < count; i++) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(into);
+      const band = Math.round(v.y / 0.01);
+      bands.set(band, Math.max(bands.get(band) ?? 0, Math.hypot(v.x, v.z)));
+    }
+  }
+  const keys = [...bands.keys()].sort((a, b) => a - b);
+  const outline: EarBody = { heights: keys.map((k) => k * 0.01), radii: keys.map((k) => bands.get(k)!) };
+  const pivots = [parts.joints[0]!, parts.joints[5]!].map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld).applyMatrix4(into));
+  let deepest = -Infinity;
+  for (const mesh of parts.ears) {
+    if (!mesh.visible || !mesh.parent?.visible) continue;
+    const pivot = pivots[mesh.name.startsWith('keebKerb-ear-R') ? 0 : 1]!;
+    const count = mesh.geometry.getAttribute('position').count;
+    for (let i = 0; i < count; i++) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(into);
+      if (v.distanceTo(pivot) <= EAR_ROOT_ZONE) continue;
+      deepest = Math.max(deepest, sinkInto(v, outline));
+    }
+  }
+  return deepest;
+}
 
 const failures: string[] = [];
 const fail = (line: string): void => {
@@ -498,7 +605,7 @@ for (const [index, definition] of LEVELS.entries()) {
   const hero = createHero();
   hero.setSize(1);
   const still: HeroPose = {
-    facing: 0, time: 0, walk: 0, vy: 0, onGround: true, puff: 0, inhale: 0, full: 0, hidden: false,
+    facing: 0, time: 0, walk: 0, walking: 0, vy: 0, onGround: true, puff: 0, inhale: 0, full: 0, hidden: false,
     squash: 0, expression: 'calm', grin: 0, dt: 0, ability: null, busy: 0, spin: 0,
   };
   const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
@@ -576,14 +683,14 @@ for (const [index, definition] of LEVELS.entries()) {
   const STILL_FROM = 6.5;
   const RUN_TIME = STILL_FROM + EAR_SETTLE_TIME;
   const sim = createSim(LEVELS[0]!);
-  const record: { x: number; y: number; vy: number; onGround: boolean; facing: number; puff: number; inhale: number }[] = [];
+  const record: { x: number; y: number; vx: number; vy: number; onGround: boolean; facing: number; puff: number; inhale: number }[] = [];
   let puffed = 0;
   let inhaled = 0;
   for (let i = 0; i * STEP <= STILL_FROM + STEP / 2; i++) {
     const h = sim.hero;
     puffed += ((h.puffed ? 1 : 0) - puffed) * (1 - Math.exp(-STEP / 0.05));
     inhaled += ((h.inhaling ? 1 : 0) - inhaled) * (1 - Math.exp(-STEP / 0.04));
-    record.push({ x: h.x, y: h.y, vy: h.vy, onGround: h.onGround, facing: h.facing, puff: puffed, inhale: inhaled });
+    record.push({ x: h.x, y: h.y, vx: h.vx, vy: h.vy, onGround: h.onGround, facing: h.facing, puff: puffed, inhale: inhaled });
     stepSim(sim, script(i * STEP));
   }
   const last = record[record.length - 1]!;
@@ -598,7 +705,7 @@ for (const [index, definition] of LEVELS.entries()) {
     const b = record[i + 1]!;
     const u = f - i;
     const mix = (p: number, q: number): number => p + (q - p) * u;
-    return { ...a, x: mix(a.x, b.x), y: mix(a.y, b.y), vy: mix(a.vy, b.vy), puff: mix(a.puff, b.puff), inhale: mix(a.inhale, b.inhale) };
+    return { ...a, x: mix(a.x, b.x), y: mix(a.y, b.y), vx: mix(a.vx, b.vx), vy: mix(a.vy, b.vy), puff: mix(a.puff, b.puff), inhale: mix(a.inhale, b.inhale) };
   };
 
   /** The ball's outline from its own vertices: its widest radius in each 1 cm band, as a function of height. */
@@ -741,7 +848,7 @@ for (const [index, definition] of LEVELS.entries()) {
         const f = at(t);
         hero.root.position.set(f.x, f.y, 0);
         const pose: HeroPose = {
-          facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
+          facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, walking: Math.min(1, Math.abs(f.vx) / TUNING.walkSpeed), vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
           full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : dt, ability, busy: 0, spin: 0,
         };
         hero.pose(pose);
@@ -774,6 +881,82 @@ for (const [index, definition] of LEVELS.entries()) {
       if (swing < EAR_MIN_SWING) fail(`ragdoll ears (${look}, ${fps} fps): the ears were never more than ${swing.toFixed(3)} from where the pose alone points them (need ${EAR_MIN_SWING}): are they a ragdoll at all?`);
       if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (${look}, ${fps} fps): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
     }
+  }
+
+  // The Artist's figure, the game's hero: the same run, at 60 fps (the chain's
+  // independence of frame rate is measured on its own below). Its ears are
+  // modelled standing clear of her (1 cm), so they may not sink into her at
+  // all, past the same slack, unless the pose alone puts them deeper.
+  let artistFrames = 0;
+  let artistDeepest = -Infinity;
+  let artistAllowed = -Infinity;
+  let artistSwing = Infinity;
+  let artistSlowest = 0;
+  let artistHold = 0;
+  for (const ability of [null, ...ABILITIES]) {
+    const look = ability ?? 'no power';
+    const hero = createHero(ARTIST_HERO);
+    hero.setSize(HERO_WIDTH * 1.08);
+    const aimed = createHero(ARTIST_HERO);
+    aimed.setSize(HERO_WIDTH * 1.08);
+    const parts = artistParts(hero.root);
+    const aimedParts = artistParts(aimed.root);
+    const inverse = new Matrix4();
+    const aimedInverse = new Matrix4();
+    const marks = (joints: readonly Object3D[], into: Matrix4): Vector3[] => joints.map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld).applyMatrix4(into));
+    let previous: Vector3[] | null = null;
+    let swing = 0;
+    let lateSpeed = 0;
+    let worst = -Infinity;
+    let worstAt = '';
+    let aimedWorst = -Infinity;
+    let restOff = 0;
+    const dt = 1 / 60;
+    for (let n = 0; n * dt <= RUN_TIME; n++) {
+      const t = n * dt;
+      const f = at(t);
+      hero.root.position.set(f.x, f.y, 0);
+      const pose: HeroPose = {
+        facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, walking: Math.min(1, Math.abs(f.vx) / TUNING.walkSpeed), vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
+        full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : dt, ability, busy: 0, spin: 0,
+      };
+      hero.pose(pose);
+      hero.root.updateMatrixWorld(true);
+      inverse.copy(parts.middle.matrixWorld).invert();
+      aimed.root.position.copy(hero.root.position);
+      aimed.pose({ ...pose, vy: 0, dt: 0 });
+      aimed.root.updateMatrixWorld(true);
+      aimedInverse.copy(aimedParts.middle.matrixWorld).invert();
+      artistFrames++;
+      if (n % 5 === 0) {
+        const depth = artistSink(parts);
+        if (depth > worst) {
+          worst = depth;
+          worstAt = `${t.toFixed(2)} s`;
+        }
+        aimedWorst = Math.max(aimedWorst, artistSink(aimedParts));
+      }
+      const now = marks(parts.joints, inverse);
+      const told = marks(aimedParts.joints, aimedInverse);
+      for (const [i, mark] of now.entries()) swing = Math.max(swing, mark.distanceTo(told[i]!));
+      if (t >= STILL_FROM + EAR_SETTLE_TIME - 0.5 && previous) {
+        for (const [i, mark] of now.entries()) lateSpeed = Math.max(lateSpeed, mark.distanceTo(previous[i]!) / dt);
+      }
+      if (t + dt > RUN_TIME) for (const [i, mark] of now.entries()) restOff = Math.max(restOff, mark.distanceTo(told[i]!));
+      previous = now;
+    }
+    hero.dispose();
+    aimed.dispose();
+    artistHold = Math.max(artistHold, restOff);
+    if (restOff > ARTIST_EAR_HOLD) fail(`ragdoll ears (the Artist's, ${look}): settled, an ear joint rests ${restOff.toFixed(3)} from the shape she was modelled in (most ${ARTIST_EAR_HOLD}): gravity is sagging the arch`);
+    const most = Math.max(aimedWorst, 0) + EAR_INSIDE_SLACK;
+    artistDeepest = Math.max(artistDeepest, worst);
+    artistAllowed = Math.max(artistAllowed, most);
+    artistSwing = Math.min(artistSwing, swing);
+    artistSlowest = Math.max(artistSlowest, lateSpeed);
+    if (worst > most) fail(`ragdoll ears (the Artist's, ${look}): an ear sank ${worst.toFixed(3)} into her at ${worstAt}; the pose alone puts it ${aimedWorst.toFixed(3)} in, so the most is ${most.toFixed(3)}`);
+    if (swing < EAR_MIN_SWING) fail(`ragdoll ears (the Artist's, ${look}): the ears were never more than ${swing.toFixed(3)} from where the pose alone points them (need ${EAR_MIN_SWING}): are they a ragdoll at all?`);
+    if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (the Artist's, ${look}): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
   }
 
   // The chain alone, under one smooth head motion, at several frame rates.
@@ -841,8 +1024,409 @@ for (const [index, definition] of LEVELS.entries()) {
     if (drift30 > EAR_RATE_DRIFT_30) fail(`ragdoll ears (${name}): at 30 fps the tip drifts ${drift30.toFixed(3)} from 120 fps (most ${EAR_RATE_DRIFT_30})`);
   }
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into her (the approved ear rests ${restSink.toFixed(3)} in; most ${allowed.toFixed(3)}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
+    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into her (the approved ear rests ${restSink.toFixed(3)} in; most ${allowed.toFixed(3)}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30; the Artist's: ${artistFrames} frames at 60 fps, never more than ${artistDeepest.toFixed(3)} into her (most ${artistAllowed.toFixed(3)}), at least ${artistSwing.toFixed(2)} off the aim, still within ${EAR_SETTLE_TIME} s (${artistSlowest.toExponential(1)} widths/s) and resting ${artistHold.toFixed(3)} from the modelled shape`,
   );
+}
+
+// ------------------------------------------------------- her personality, look by look
+{
+  const before = failures.length;
+  const FPS = 60;
+  interface Sample {
+    readonly face: KeebKerbExpression;
+    readonly grin: number;
+    readonly nod: number;
+    readonly lift: number;
+    readonly lean: number;
+    readonly wide: number;
+    readonly tall: number;
+  }
+  interface Stretch {
+    readonly seconds: number;
+    readonly onGround?: boolean;
+    readonly walking?: number;
+    readonly mood?: KeebKerbExpression;
+    readonly grin?: number;
+  }
+  /** Poses a fresh hero in `look` through `stretches`, one sample a frame, each stretch's own. */
+  const play = (look: Look, stretches: readonly Stretch[]): Sample[][] => {
+    const hero = createHero();
+    hero.setSize(1);
+    const body = hero.root.getObjectByName('keebKerb');
+    if (!body) throw new Error('check:keeb-kerb: the hero has no figure called keebKerb');
+    let time = 10;
+    let first = true;
+    const out = stretches.map((stretch) => {
+      const samples: Sample[] = [];
+      for (let i = 0; i < Math.round(stretch.seconds * FPS); i++) {
+        hero.pose({
+          facing: 1, time, walk: 0, walking: stretch.walking ?? 0, vy: 0, onGround: stretch.onGround ?? true, puff: 0, inhale: 0,
+          full: 0, hidden: false, squash: 0, expression: stretch.mood ?? 'calm', grin: stretch.grin ?? 0, dt: first ? 0 : 1 / FPS,
+          ability: look === 'base' ? null : look, busy: 0, spin: 0,
+        });
+        first = false;
+        time += 1 / FPS;
+        const { expression, grin, nod } = hero.acted;
+        samples.push({ face: expression, grin, nod, lift: body.position.y, lean: body.rotation.z, wide: body.scale.x, tall: body.scale.y });
+      }
+      return samples;
+    });
+    hero.dispose();
+    return out;
+  };
+  const of = (samples: readonly Sample[], key: 'nod' | 'lift' | 'lean' | 'wide' | 'tall'): number[] => samples.map((one) => one[key]);
+  const range = (values: readonly number[]): number => Math.max(...values) - Math.min(...values);
+  const mean = (values: readonly number[]): number => values.reduce((sum, v) => sum + v, 0) / values.length;
+  /** How many times `values` rise through `level`. */
+  const rises = (values: readonly number[], level: number): number => values.filter((v, i) => i > 0 && v > level && values[i - 1]! <= level).length;
+  /** How many times `values` fall through `level`. */
+  const dips = (values: readonly number[], level: number): number => values.filter((v, i) => i > 0 && v < level && values[i - 1]! >= level).length;
+  /** The face worn most. */
+  const mostly = (samples: readonly Sample[]): KeebKerbExpression => {
+    const counts = new Map<KeebKerbExpression, number>();
+    for (const one of samples) counts.set(one.face, (counts.get(one.face) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+  };
+  const share = (samples: readonly Sample[], face: KeebKerbExpression): number => samples.filter((one) => one.face === face).length / samples.length;
+  /**
+   * Frame by frame, how much higher she is in `run` than in `control`: the
+   * same clock and the same idleness, so all that differs is the one thing
+   * that happened to her (a landing, a treat).
+   */
+  const lifted = (run: readonly Sample[], control: readonly Sample[]): number[] => run.map((one, i) => one.lift - control[i]!.lift);
+  /** How many times `values` peak above `level`. */
+  const peaks = (values: readonly number[], level: number): number =>
+    values.filter((v, i) => i > 0 && i + 1 < values.length && v > level && v >= values[i - 1]! && v > values[i + 1]!).length;
+  const looks: readonly Look[] = ['base', 'bubble', 'spark', 'leaf', 'boing'];
+  const notes: string[] = [];
+
+  // The faces: each look's own, and each drawn differently.
+  const idle = new Map(looks.map((look) => [look, play(look, [{ seconds: 8 }])[0]!]));
+  for (const look of looks) {
+    const worn = mostly(idle.get(look)!);
+    if (worn !== PERSONA_REST[look]) fail(`personality (${look}): standing about she mostly wears '${worn}', not her own '${PERSONA_REST[look]}'`);
+  }
+  const plain = createKeebKerbFigure({ detail: 'full', outlines: false, expressive: true });
+  const drawn = new Map<string, string>();
+  for (const face of ['calm', ...looks.map((look) => PERSONA_REST[look])] as KeebKerbExpression[]) {
+    plain.pose({ expression: face });
+    const parts: string[] = [];
+    plain.root.traverseVisible((object) => {
+      if (object instanceof Mesh) parts.push(`${object.id}:${object.scale.toArray().map((v) => v.toFixed(3)).join(',')}`);
+    });
+    const signature = parts.join(' ');
+    const twin = [...drawn.entries()].find(([, other]) => other === signature);
+    if (twin) fail(`personality: the figure draws '${face}' exactly as it draws '${twin[0]}'`);
+    drawn.set(face, signature);
+  }
+  plain.dispose();
+
+  // Standing about.
+  {
+    const base = idle.get('base')!;
+    const tilts = range(of(base, 'lean'));
+    if (tilts < TUNING.curiousTilt * PERSONA_SHARE) fail(`personality (base): standing about 8 s her head tilts through ${tilts.toFixed(3)} rad, under ${PERSONA_SHARE} of curiousTilt ${TUNING.curiousTilt}: not curious`);
+    const bubble = idle.get('bubble')!;
+    const giggles = rises(bubble.map((one) => (one.face === 'happy' ? 1 : 0)), 0.5);
+    const back = mean(of(bubble, 'nod'));
+    if (giggles < 1) fail('personality (bubble): standing about 8 s she never giggles');
+    if (back > LOOK_REST.bubble.nod * PERSONA_SHARE) fail(`personality (bubble): she leans ${back.toFixed(3)} rad on average, not back by ${PERSONA_SHARE} of her rest nod ${LOOK_REST.bubble.nod}`);
+    const spark = idle.get('spark')!;
+    const wide = of(spark, 'wide');
+    const huffs = rises(wide, Math.min(...wide) + TUNING.huffSwell * 0.5);
+    const leansIn = mean(of(spark, 'nod'));
+    if (huffs < 2) fail(`personality (spark): standing about 8 s she huffs ${huffs} times (swells by half her huffSwell ${TUNING.huffSwell}), not 2 or more`);
+    if (leansIn < LOOK_REST.spark.nod * PERSONA_SHARE) fail(`personality (spark): she leans in ${leansIn.toFixed(3)} rad on average, under ${PERSONA_SHARE} of her rest nod ${LOOK_REST.spark.nod}`);
+    const leaf = idle.get('leaf')!;
+    const hidden = Math.max(...of(leaf, 'nod'));
+    if (hidden < LOOK_REST.leaf.nod + TUNING.peekNod * PERSONA_SHARE) fail(`personality (leaf): standing about 8 s her head goes down at most ${hidden.toFixed(3)} rad: she never hides her face (rest nod ${LOOK_REST.leaf.nod} + peekNod ${TUNING.peekNod})`);
+    const boing = idle.get('boing')!;
+    let stillest = Infinity;
+    for (let i = 0; i + FPS / 2 <= boing.length; i += FPS / 10) stillest = Math.min(stillest, range(of(boing.slice(i, i + FPS / 2), 'lean')));
+    if (stillest < TUNING.boingWiggle * PERSONA_SHARE) fail(`personality (boing): in some half second standing about she rocks only ${stillest.toFixed(3)} rad, under ${PERSONA_SHARE} of boingWiggle ${TUNING.boingWiggle}: she can keep still`);
+    notes.push(`standing about, base tilts ${tilts.toFixed(2)}, Bubble leans ${back.toFixed(2)} and giggles ${giggles}x, Spark leans ${leansIn.toFixed(2)} and huffs ${huffs}x, Leaf hides to ${hidden.toFixed(2)}, Boing rocks >= ${stillest.toFixed(3)} every 0.5 s`);
+  }
+
+  // Walking.
+  {
+    const walk: Stretch = { seconds: 3, walking: 1, mood: 'determined' };
+    const spark = play('spark', [walk])[0]!;
+    const tall = of(spark, 'tall');
+    const stomps = dips(tall, Math.max(...tall) - TUNING.stompDepth * 0.6);
+    if (stomps < 4) fail(`personality (spark): walking 3 s she stomps ${stomps} times (squashes by 0.6 of stompDepth ${TUNING.stompDepth}), not 4 or more`);
+    const skip = range(of(play('base', [walk])[0]!, 'lift'));
+    if (skip < TUNING.cheerfulSkip * PERSONA_SHARE) fail(`personality (base): walking, her step lifts ${skip.toFixed(3)}, under ${PERSONA_SHARE} of cheerfulSkip ${TUNING.cheerfulSkip}: no skip`);
+    const glide = mean(of(play('bubble', [walk])[0]!, 'lift')) - mean(of(idle.get('bubble')!, 'lift'));
+    if (glide < TUNING.bubbleGlide * PERSONA_SHARE) fail(`personality (bubble): walking she floats ${glide.toFixed(3)} higher than standing, under ${PERSONA_SHARE} of bubbleGlide ${TUNING.bubbleGlide}`);
+    notes.push(`walking, Spark stomps ${stomps}x in 3 s, base skips ${skip.toFixed(2)}, Bubble floats +${glide.toFixed(2)}`);
+  }
+
+  // Landing. The control stands through the jump, wearing the same not-idle
+  // face, so it differs only in having landed.
+  {
+    const jump = (air: boolean): Stretch[] => [{ seconds: 1 }, { seconds: 0.3, onGround: !air, mood: 'surprised' }, { seconds: TUNING.boingReboundTime }];
+    const rebounds = (look: Look): number[] => lifted(play(look, jump(true))[2]!, play(look, jump(false))[2]!);
+    const boing = rebounds('boing');
+    const first = Math.max(...boing);
+    const bounces = peaks(boing, TUNING.boingRebound * 0.1);
+    if (first < TUNING.boingRebound * 0.5) fail(`personality (boing): landing bounces her ${first.toFixed(3)} higher, under half her boingRebound ${TUNING.boingRebound}: no over-bounce`);
+    if (bounces < 2) fail(`personality (boing): landing she rebounds ${bounces} times (above 0.1 of boingRebound), not 2 or more`);
+    const base = Math.max(...rebounds('base').map(Math.abs));
+    if (base > 0.01) fail(`personality (base): landing moves her ${base.toFixed(3)}: only Boing over-bounces`);
+    notes.push(`landing, Boing rebounds ${bounces}x, first +${first.toFixed(2)}, base +${base.toFixed(2)}`);
+  }
+
+  // Bumped: the game shows 'ouch' for the first 0.55 of the bump.
+  {
+    const ouch = TUNING.bumpTime * 0.55;
+    const bump: Stretch[] = [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.crossTime }, { seconds: 1 }];
+    const spark = play('spark', bump);
+    const furious = share(spark[2]!, 'fierce');
+    const stamps = dips(of(spark[2]!, 'tall'), Math.max(...of(spark[2]!, 'tall')) - TUNING.stompDepth * 0.6);
+    const calmed = mostly(spark[3]!);
+    if (furious < PERSONA_SHARE) fail(`personality (spark): after a bump she is furious for ${(furious * 100).toFixed(0)} % of her crossTime, under ${PERSONA_SHARE * 100} %`);
+    if (stamps < 3) fail(`personality (spark): cross after a bump she stamps ${stamps} times, not 3 or more`);
+    if (calmed !== 'cross') fail(`personality (spark): once her crossTime is over she wears '${calmed}', not 'cross' again`);
+    const leaf = play('leaf', [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.hideTime }]);
+    const hides = Math.max(...of(leaf[2]!, 'nod')) - LOOK_REST.leaf.nod;
+    if (hides < 0.25) fail(`personality (leaf): after a bump her head goes down only ${hides.toFixed(3)} rad more than it rests: she does not hide`);
+    const bubble = play('bubble', [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.giggleTime }]);
+    if (mostly(bubble[1]!) !== 'surprised') fail(`personality (bubble): bumped she wears '${mostly(bubble[1]!)}', not a gasp ('surprised')`);
+    if (share(bubble[2]!, 'happy') === 0) fail('personality (bubble): after a bump she never giggles');
+    notes.push(`bumped, Spark furious ${(furious * 100).toFixed(0)} % of ${TUNING.crossTime} s with ${stamps} stamps, Leaf hides +${hides.toFixed(2)}, Bubble gasps then giggles`);
+  }
+
+  // A treat. The control wears another not-idle face instead, so it differs
+  // only in the treat.
+  {
+    const treat = (mood: KeebKerbExpression): Stretch[] => [{ seconds: 1 }, { seconds: 0.6, mood, grin: mood === 'happy' ? 1 : 0 }, { seconds: 1 }];
+    const leap = (look: Look): number => Math.max(...lifted(play(look, treat('happy'))[1]!, play(look, treat('surprised'))[1]!));
+    const squeal = leap('boing');
+    if (squeal < TUNING.squealHop * PERSONA_SHARE) fail(`personality (boing): a treat lifts her ${squeal.toFixed(3)} more, under ${PERSONA_SHARE} of squealHop ${TUNING.squealHop}: no squeal`);
+    const hop = leap('base');
+    if (hop < TUNING.treatHop * PERSONA_SHARE) fail(`personality (base): a treat lifts her ${hop.toFixed(3)} more, under ${PERSONA_SHARE} of treatHop ${TUNING.treatHop}`);
+    for (const [look, face] of [['spark', 'fierce'], ['leaf', 'shy'], ['boing', 'gleeful']] as const) {
+      const worn = mostly(play(look, treat('happy'))[1]!);
+      if (worn !== face) fail(`personality (${look}): at a treat she wears '${worn}', not '${face}'`);
+    }
+    notes.push(`a treat, Boing leaps +${squeal.toFixed(2)}, base hops +${hop.toFixed(2)}`);
+  }
+
+  console.log(`${failures.length === before ? 'ok  ' : '    '} personality: resting faces ${looks.map((look) => PERSONA_REST[look]).join('/')}, each drawn apart; ${notes.join('; ')}`);
+}
+
+// ------------------------------------------------------- the Artist's figure
+// The hero and the pet the 3D Artist made (`glbFigure.ts`; the contract is
+// `art/blend/KEEB_KERB_CONTRACT.md`), built from the very bytes the game ships,
+// each look wearing its own parts in the pose, colours and faces the Artist's
+// tables give.
+{
+  const before = failures.length;
+  const notes: string[] = [];
+  const tables = PERSONAS as unknown as {
+    atlas: { cols: number; rows: number };
+    eyeFrames: Record<string, number>;
+    mouthFrames: Record<string, number>;
+    expressions: Record<string, { eyes: string; mouth: string; cheekPuff: number; inhale: number; blink: string }>;
+    slots: Record<string, [number, number, number]>;
+    accents: Record<Ability, Record<string, keyof typeof PALETTE>>;
+    coilRestHeight: number;
+    personas: Record<Look, { lift: number; coils: boolean; bodyScale: number[]; quaternions: Record<string, number[]> }>;
+  };
+
+  // What the game loads is what the Artist exported.
+  for (const [name, packed, module] of [
+    ['keebKerb.glb', KEEB_KERB_GLB_BASE64, 'keebKerbGlb.ts'],
+    ['keebKerbLow.glb', KEEB_KERB_LOW_GLB_BASE64, 'keebKerbLowGlb.ts'],
+  ] as const) {
+    if (Buffer.from(packed, 'base64').compare(Buffer.from(artistBytes(name))) !== 0) fail(`the Artist's figure: ${module} does not hold ${name} as it is now: run pnpm run pack:keeb-kerb`);
+  }
+
+  // Both files build a figure: every node, joint and morph it asks for is there.
+  const build = (asset: typeof ARTIST_HERO, name: string): ReturnType<typeof createKeebKerbGlbFigure> | null => {
+    try {
+      return createKeebKerbGlbFigure({ ...asset, atlas: new Texture() }, { outlines: false });
+    } catch (error) {
+      fail(`the Artist's figure (${name}): ${(error as Error).message}`);
+      return null;
+    }
+  };
+  const figure = build(ARTIST_HERO, 'hero');
+  const pet = build(ARTIST_PET, 'pet');
+  const looks: readonly Look[] = ['base', ...ABILITIES];
+  const turnOff = (q: Quaternion, want: readonly number[]): number => 2 * Math.acos(Math.min(1, Math.abs(q.x * want[0]! + q.y * want[1]! + q.z * want[2]! + q.w * want[3]!)));
+
+  if (figure) {
+    const node = (name: string): Object3D => {
+      const found = figure.root.getObjectByName(name);
+      if (!found) throw new Error(`the Artist's figure has no ${name}`);
+      return found;
+    };
+    // Each look: its own parts, and nothing of another's; its rest pose.
+    let worstTurn = 0;
+    for (const look of looks) {
+      figure.rig.wearLook!(look === 'base' ? null : look);
+      figure.pose({ stride: 0 });
+      figure.root.updateMatrixWorld(true);
+      const persona = tables.personas[look];
+      for (const name of ['ear-L-0', 'ear-R-0', 'keebKerb-arm-L', 'keebKerb-arm-R']) {
+        const off = turnOff(node(name).quaternion, persona.quaternions[name]!);
+        worstTurn = Math.max(worstTurn, off);
+        if (off > 0.01) fail(`the Artist's figure (${look}): ${name} rests ${off.toFixed(3)} rad from the Artist's pose`);
+      }
+      const item = look === 'base' ? null : figure.root.getObjectByName(`keebKerb-item-${look}`);
+      if (item) {
+        const off = turnOff(item.quaternion, persona.quaternions['itemInHandR']!);
+        worstTurn = Math.max(worstTurn, off);
+        if (off > 0.01) fail(`the Artist's figure (${look}): the item in her hand is held ${off.toFixed(3)} rad from the Artist's grip`);
+      }
+      const body = node('body');
+      const lift = persona.lift + (persona.coils ? tables.coilRestHeight : 0);
+      if (body.scale.toArray().some((value, k) => Math.abs(value - persona.bodyScale[k]!) > 1e-6) || Math.abs(body.position.y - lift) > 1e-6) {
+        fail(`the Artist's figure (${look}): her body stands ${body.position.y.toFixed(3)} up, scaled ${body.scale.toArray().map((v) => v.toFixed(3)).join('/')}, not ${lift.toFixed(3)} and ${persona.bodyScale.join('/')}`);
+      }
+      const shown = new Set<string>();
+      figure.root.traverseVisible((object) => {
+        if (object instanceof Mesh) shown.add(object.name);
+      });
+      const own = look === 'spark' || look === 'leaf' || look === 'boing' ? `-${look}` : '';
+      const wanted = new Set([`keebKerb-ear-L${own}`, `keebKerb-ear-R${own}`]);
+      if (look !== 'base') wanted.add(`keebKerb-item-${look}`);
+      if (look === 'bubble') wanted.add('keebKerb-item-bubble-film');
+      if (look === 'boing') for (const side of ['L', 'R']) wanted.add(`keebKerb-coil-${side}-boing`);
+      if (look === 'leaf') wanted.add('keebKerb-flower-leaf');
+      const looksOwn = [...shown].filter((name) => /^keebKerb-(ear|item|coil|flower)-/.test(name));
+      const missing = [...wanted].filter((name) => !shown.has(name));
+      const extra = looksOwn.filter((name) => !wanted.has(name));
+      if (missing.length > 0 || extra.length > 0) fail(`the Artist's figure (${look}): ${missing.length > 0 ? `does not show ${missing.join(', ')}` : ''}${missing.length > 0 && extra.length > 0 ? '; ' : ''}${extra.length > 0 ? `shows another look's ${extra.join(', ')}` : ''}`);
+    }
+    notes.push(`5 looks each show their own ears, item, springs and flower and rest within ${worstTurn.toFixed(3)} rad of the Artist's pose`);
+
+    // Every vertex colour names a slot, and each look paints each slot as the
+    // contract says: the approved colours, white for the face, and a power's
+    // accents as PALETTE names them.
+    const keysOf = new Map<string, { getX(i: number): number; getY(i: number): number; getZ(i: number): number; count: number }>();
+    ARTIST_HERO.scene.traverse((object) => {
+      const keys = object instanceof Mesh ? object.geometry.getAttribute('color') : undefined;
+      if (keys) keysOf.set(object.name, keys);
+    });
+    const slotNames = Object.keys(tables.slots);
+    let worstKey = 0;
+    const slotOf = (keys: { getX(i: number): number; getY(i: number): number; getZ(i: number): number }, i: number): string => {
+      let best = '';
+      let bestOff = Infinity;
+      for (const name of slotNames) {
+        const key = tables.slots[name]!;
+        const off = Math.max(Math.abs(keys.getX(i) - key[0]), Math.abs(keys.getY(i) - key[1]), Math.abs(keys.getZ(i) - key[2]));
+        if (off < bestOff) {
+          bestOff = off;
+          best = name;
+        }
+      }
+      worstKey = Math.max(worstKey, bestOff);
+      return best;
+    };
+    const L = KEEB_KERB_LOOK;
+    const base: Record<string, number> = { checkA: L.checkA, checkB: L.checkB, face: 0xffffff, ear: L.bodyShade, earInner: L.earInner, boot: L.boot, cuff: L.bootCuff, stem: L.sproutStem, leaf: L.sproutLeaf, paw: L.face };
+    const want = new Color();
+    let painted = 0;
+    let wrong = 0;
+    let wrongAt = '';
+    for (const look of looks) {
+      figure.rig.wearLook!(look === 'base' ? null : look);
+      figure.rig.paint(null);
+      const colours: Record<string, number> = { ...base };
+      if (look !== 'base') for (const [slot, name] of Object.entries(tables.accents[look])) colours[slot] = PALETTE[name];
+      figure.root.traverse((object) => {
+        if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+        const keys = keysOf.get(object.name);
+        const paint = object.geometry.getAttribute('color');
+        if (!keys || !paint) return;
+        for (let i = 0; i < keys.count; i++) {
+          const slot = slotOf(keys, i);
+          const colour = colours[slot];
+          if (colour === undefined) continue;
+          want.setHex(colour);
+          painted++;
+          if (Math.abs(paint.getX(i) - want.r) + Math.abs(paint.getY(i) - want.g) + Math.abs(paint.getZ(i) - want.b) > 1e-4) {
+            if (wrong++ === 0) wrongAt = `${look}, ${object.name} vertex ${i} (${slot})`;
+          }
+        }
+      });
+    }
+    if (worstKey > 0.02) fail(`the Artist's figure: a vertex colour is ${worstKey.toFixed(3)} from every slot's key (the contract says within 0.02)`);
+    if (wrong > 0) fail(`the Artist's figure: ${wrong} of ${painted} vertices are not painted their slot's colour, first ${wrongAt}`);
+    notes.push(`${painted} vertices in 5 looks painted their slot's colour (keys within ${worstKey.toFixed(3)})`);
+
+    // The face: each expression's eyes and mouth are the atlas cells its
+    // table names, its cheeks as puffed, and a blink shuts the eyes.
+    figure.rig.wearLook!(null);
+    let eyes: Mesh | null = null;
+    let mouth: Mesh | null = null;
+    let body: SkinnedMesh | null = null;
+    figure.root.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const material = (object.material as Material).name;
+      if (material === 'keebKerb-eyes') eyes = object;
+      else if (material === 'keebKerb-mouth') mouth = object;
+      else if (object instanceof SkinnedMesh && object.name.startsWith('keebKerb-body')) body = object;
+    });
+    const cellOf = (frame: number | undefined): string => (frame === undefined ? 'none' : `${(frame % tables.atlas.cols) / tables.atlas.cols},${Math.floor(frame / tables.atlas.cols) / tables.atlas.rows}`);
+    const shows = (mesh: Mesh | null): string => {
+      const map = (mesh?.material as { map?: Texture | null } | undefined)?.map;
+      return map ? `${map.offset.x},${map.offset.y}` : 'no atlas';
+    };
+    const influence = (name: string): number => {
+      const one = body as SkinnedMesh | null;
+      const index = one?.morphTargetDictionary?.[name];
+      return index === undefined ? NaN : one!.morphTargetInfluences![index]!;
+    };
+    let faces = 0;
+    for (const [name, face] of Object.entries(tables.expressions)) {
+      if (name === 'inhaling') figure.pose({ inhale: 1, stride: 0 });
+      else figure.pose({ expression: name as KeebKerbExpression, stride: 0 });
+      faces++;
+      if (shows(eyes) !== cellOf(tables.eyeFrames[face.eyes])) fail(`the Artist's figure (${name}): the eyes show cell ${shows(eyes)}, not '${face.eyes}' (${cellOf(tables.eyeFrames[face.eyes])})`);
+      if (shows(mouth) !== cellOf(tables.mouthFrames[face.mouth])) fail(`the Artist's figure (${name}): the mouth shows cell ${shows(mouth)}, not '${face.mouth}' (${cellOf(tables.mouthFrames[face.mouth])})`);
+      if (!(Math.abs(influence('cheekPuff') - face.cheekPuff) < 1e-6)) fail(`the Artist's figure (${name}): cheeks puffed ${influence('cheekPuff')}, not ${face.cheekPuff}`);
+      if (name !== 'inhaling') {
+        figure.pose({ expression: name as KeebKerbExpression, blink: 1, stride: 0 });
+        if (shows(eyes) !== cellOf(tables.eyeFrames[face.blink])) fail(`the Artist's figure (${name}): a blink shows cell ${shows(eyes)}, not '${face.blink}'`);
+      }
+    }
+    figure.pose({ inhale: 1, stride: 0 });
+    if (!(influence('inhale') > 0.99)) fail(`the Artist's figure: inhaling, her inhale morph is ${influence('inhale')}, not 1`);
+    const drawn = (name: string): string => {
+      const face = tables.expressions[name]!;
+      return `${face.eyes}/${face.mouth}/${face.cheekPuff}`;
+    };
+    const resting = ['calm', ...looks.map((look) => PERSONA_REST[look])];
+    if (new Set(resting.map(drawn)).size !== resting.length) fail(`the Artist's figure: the resting faces ${resting.join('/')} are not all drawn apart (${resting.map(drawn).join(', ')})`);
+    notes.push(`${faces} expressions show their own eye and mouth cells and cheeks, and blink`);
+    figure.dispose();
+  }
+
+  // The pet's file: a figure, and its ears hold their shape standing still.
+  if (pet) {
+    const live = createKeebKerbGlbFigure(ARTIST_PET, { outlines: false, earPhysics: TUNING });
+    for (let i = 0; i <= 180; i++) live.pose({ time: 3, dt: i === 0 ? 0 : 1 / 60, stride: 0 });
+    pet.pose({ time: 3, stride: 0 });
+    live.root.updateMatrixWorld(true);
+    pet.root.updateMatrixWorld(true);
+    let off = 0;
+    for (const side of ['L', 'R']) {
+      for (const k of [1, 2, 3, 'tip']) {
+        const a = new Vector3().setFromMatrixPosition(live.root.getObjectByName(`ear-${side}-${k}`)!.matrixWorld);
+        off = Math.max(off, a.distanceTo(new Vector3().setFromMatrixPosition(pet.root.getObjectByName(`ear-${side}-${k}`)!.matrixWorld)));
+      }
+    }
+    if (off > ARTIST_EAR_HOLD) fail(`the Artist's figure (pet): standing still 3 s its ears rest ${off.toFixed(3)} from their modelled shape (most ${ARTIST_EAR_HOLD})`);
+    notes.push(`the pet's file builds and its ears rest ${off.toFixed(3)} from their shape`);
+    live.dispose();
+    pet.dispose();
+  }
+
+  console.log(`${failures.length === before ? 'ok  ' : '    '} the Artist's figure: the packed files are the exported ones; ${notes.join('; ')}`);
 }
 
 if (failures.length > 0) {
@@ -850,4 +1434,4 @@ if (failures.length > 0) {
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work, each power transforms her, and her ragdoll ears stay out of her head and settle.`);
+console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work, each power transforms her, her ragdoll ears stay out of her head and settle, and every look has its personality.`);

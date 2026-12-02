@@ -140,7 +140,61 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
    - RED proofs: no collision 0.498 in; no drag 1.3e-2 widths/s; one step per frame 0.957 drift; frozen
      chain 0.281 drift; always-at-aim 0.000 off the aim. (LESSON: commit before mutating; a
      `git checkout` restore once wiped uncommitted edits.)
-   - NEXT: snapshot to main; then personas (Jim approved the Blender personas: base cheerful, Bubble
+   - 074f4af7 stiffer springs (1100/800: at 900/350 the tips curled in and lay against her); ed2a47e2
+     gravity is EarDrive.down = holder's own -up (planet; check:flat-primitives caught world -Y).
+   - Snapshot ed2a47e2 sent to main 15:05 (closed unvisited 15:15; superseded by fc4c13f8).
+13. [x] PERSONALITIES (Jim: "boing should be excitable, spark angry etc"). b8abd9a3, fc4c13f8.
+   - personas.ts: PERSONA_FACES per look (rest/going/bumped/treat) + Persona.act adds moves to the Stance
+     and sets face/grin/nod. Idle beats are STATELESS functions of the pose clock (slot of its gap + hash)
+     — a stateful first version broke check:keeb-kerb "losing a power puts her back exactly". State is
+     only reaction ages (bump/treat/landing) and an idle ramp (SETTLE_IN 0.3 s).
+   - figure.ts faces: + cheerful (smile x1.4), cross (narrowed lids 0.36, V brows 0.62, short pout, puff
+     0.75), shy (^ ^ eyes, small smile, blush 0.45); gleeful grin wider. Outfits lost `face`.
+   - HeroPose gains `walking` (0..1); HeroModel.acted exposes the face/nod for checks.
+   - view.ts: Boing + berry = big sparkle burst.
+   - check:keeb-kerb section 9 (red: no moves 18 failures, one face 9, cross-as-calm caught).
+   - Snapshot fc4c13f8 sent to main 15:38 (server PID 55672 on :5843, armed).
+14. [x] GLB SWAP (game hero is the Artist's figure). d24014dd..6ebfdf22.
+   - glbAsset.ts: loadKeebKerbAsset('hero'|'pet') = chunkPart (retry) of the packed base64 module,
+     GLTFLoader.parseAsync, cached per page; readKeebKerbAsset(kind, bytes, {images:false}) for Node.
+   - glbFigure.ts: createKeebKerbGlbFigure(asset, {outlines, earPhysics}) -> KeebKerbFigure + rig
+     (rig.authored, rig.wearLook). Reads keebKerbPersonas.json (Artist's: atlas, frames, expressions,
+     slots, accents (PALETTE names), personas incl. quaternions). Pet = same call with the 'pet' asset.
+   - hero.ts createHero(asset|null): glb when given (KeebKerb.ts awaits loadKeebKerbAsset('hero')
+     behind the curtain); null = primitive (checks). Hero passes stride = walking (rest pose when still).
+   - outfits.ts: on rig.authored builds no shape and holds no stance (palette, effects, motion only);
+     stance.coil drives Boing's springs. personas.ts reads rest nod/tilt from the JSON (PERSONA_REST);
+     tuning's baseTilt/bubbleNod/sparkNod/leafNod/leafTilt/boingNod removed. earBoingDrag 0.85 -> 1.
+   - earChain.ts: bends (per-segment rest shape, carried with the parent), holds (springs bear gravity
+     along her own up: rests in the modelled arch), rims + edgeMargin (flat ear edges kept out),
+     collision now the SHORTEST way out of the solid of revolution (outline closed at both poles) -
+     the old straight-in-from-the-side threw Spark's ear off the top of her head.
+   - check:keeb-kerb: the Artist's figure section + glb ragdoll run. RED proofs (each alone, restored):
+     no holds -> "rests 0.105 from the shape"; no rims -> "sank 0.057 into her"; packed byte changed ->
+     "keebKerbLowGlb.ts does not hold keebKerbLow.glb"; coils always shown -> "shows another look's
+     keebKerb-coil-*"; face slot = LOOK.face -> "610 of 61154 vertices not painted"; atlas col/row
+     swapped -> "a blink shows cell 0,0.25, not 'shut'"; ear raise sign flipped -> "ear-L-0 rests 0.360
+     rad from the Artist's pose". Green: 0.002 into her (most 0.02), 0.86 off aim, rest 0.040 (most 0.05).
+   - Charm byte-identical (droop.mts + cmp) after all of this.
+   - check:boot-chunk ok (glbs are lazy chunks: hero 1.38 MB, pet 305 KB; both in sw.js precache).
+     check:keeb-kerb-browser green on 5841 (115 programs before == after). check:flat-primitives:
+     two object-local expressions marked flat-ok (83226728).
+   - PHONE MEMORY (scratchpad gpumem.mts wraps texStorage2D/texImage2D/bufferData, 390x844 dpr3):
+     the atlas is ONE GL texture 2048x1024 = 10.7 MB with mips (eye/mouth clones share it);
+     textures 101.1 -> 111.7 MB vs fc4c13f8 primitive; buffers 39.5 -> 39.6 MB; JS heap ~+2-3 MB.
+   - Snapshot 83226728 on http://192.168.0.99:5843/keeb-kerb?level=1 (PID 20534, armed 17:3x), sent
+     to main with the pet note (loadKeebKerbAsset('pet') + createKeebKerbGlbFigure(asset,
+     {outlines, earPhysics: TUNING})). Screenshots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-glb-{looks,phone}.png
+   - CI: GitHub creates NO pull_request check suites for PR #795 since be2afda5 (16:34): empty commit
+     45eaeb91 and a close/reopen (main) both created nothing. WORKAROUND (main's instruction): after
+     EVERY push run `gh workflow run ci.yml -R jimhigson/land-of-good-places --ref feat/keeb-kerb-791`.
+     A dispatch skips the PR preview job (its if: needs event pull_request) - snapshot stands in.
+   - be2afda5's red shard 1 was check:flat-primitives (fixed in 83226728).
+   - 45eaeb91 GREEN: run 46934512706 (dispatch) 44 jobs success, Checks + Procgen invariants success.
+   - Snapshot server idled out 17:36Z before Jim looked; restarted 20:18Z PID 60752, re-armed.
+   - Mac load avg 252 (main, 20:1x): at most ONE heavy job at a time; no local "second witness" runs.
+     Local check:node needs Node 26: `eval "$(fnm env --shell zsh)"; fnm use --install-if-missing`.
+   - (old note) then personas (Jim approved the Blender personas: base cheerful, Bubble
      dreamy/giggly, Spark cross, Leaf shy, Boing excitable; behaviour + reactions, tuning in tuning.ts);
      then merge art/keeb-kerb-blender @2b0b3029 and swap to the glb (contract: 4 bones + tip per ear,
      ear-*-0 is the hinge, rest bend arches out then hangs -Y -> EarChain needs per-segment rest bends;

@@ -24,6 +24,7 @@ import {
 import { toonMaterial } from '../../art/style/materials';
 import { damp } from '../../core/mathUtils';
 import { Batch } from './build';
+import type { KeebKerbAsset } from './glbAsset';
 import { createHero, type HeroModel } from './hero';
 import type { LevelDefinition, LevelTheme } from './levels';
 import { TUNING } from './tuning';
@@ -154,7 +155,7 @@ export class KeebView {
   private readonly levels: LevelView[] = [];
   private current: LevelView | null = null;
 
-  readonly hero: HeroModel = createHero();
+  readonly hero: HeroModel;
   private readonly bubble: Mesh;
   private readonly streaks: Mesh[] = [];
   private readonly stars: Mesh[] = [];
@@ -196,11 +197,15 @@ export class KeebView {
   private squashSpeed = 0;
   /** Seconds left of a happy face, after a berry, a pop or a flag. */
   private happyFor = 0;
+  /** The power she had on at the last update: her personality colours a reaction. */
+  private wearing: Ability | null = null;
   private walk = 0;
   private time = 0;
   private sparkleSeed = 1;
 
-  constructor(definitions: readonly LevelDefinition[]) {
+  /** `asset`: the Artist's Keeb-Kerb (`glbAsset.ts`); null draws the primitive figure. */
+  constructor(definitions: readonly LevelDefinition[], asset: KeebKerbAsset | null = null) {
+    this.hero = createHero(asset);
     this.levelMaterial.vertexColors = true;
     this.farMaterial.vertexColors = true;
 
@@ -618,6 +623,7 @@ export class KeebView {
     if (spinning) this.spinAngle += dt * 26;
     else this.spinAngle = damp(this.spinAngle % (Math.PI * 2), 0, 0.05, dt);
     const busy = hero.stomping || (hero.abilityTime > 0 && hero.ability !== null) ? 1 : 0;
+    this.wearing = hero.ability;
     this.hero.root.position.set(hero.x, hero.y, 0);
     if (inBubble) {
       // Float up out of the pit and drift home: purely a picture, the sim
@@ -629,6 +635,7 @@ export class KeebView {
       facing: hero.facing,
       time: this.time,
       walk: this.walk,
+      walking: Math.min(1, Math.abs(hero.vx) / TUNING.walkSpeed),
       vy: hero.vy,
       onGround: hero.onGround,
       puff: this.puff,
@@ -786,7 +793,9 @@ export class KeebView {
           this.burst(event.x, event.y, 10, 0.8);
           break;
         case 'berry':
-          this.burst(event.x, event.y, 6, 0.5);
+          // Boing squeals with joy (`personas.ts` leaps): a shower, not a sprinkle.
+          if (this.wearing === 'boing') this.burst(event.x, event.y, 22, 1.1);
+          else this.burst(event.x, event.y, 6, 0.5);
           this.happyFor = 0.6;
           break;
         case 'checkpoint':

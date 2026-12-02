@@ -12,6 +12,7 @@ import { ABILITY } from './abilities';
 import { LEVELS } from './levels';
 import { STEP, createSim, stepSim, type KeebInput, type Sim } from './sim';
 import { TUNING } from './tuning';
+import { type KeebKerbAsset, loadKeebKerbAsset } from './glbAsset';
 import { KeebView } from './view';
 
 /**
@@ -64,9 +65,9 @@ export interface KeebKerbDebug {
 class KeebKerb implements MiniGame {
   readonly id = KEEB_KERB_ID;
   readonly title = KEEB_KERB_TITLE;
-  readonly view = new KeebView(LEVELS);
-  readonly scene = this.view.scene;
-  readonly camera = this.view.camera;
+  readonly view: KeebView;
+  readonly scene: KeebView['scene'];
+  readonly camera: KeebView['camera'];
 
   private readonly options: KeebKerbOptions;
   private context: MiniGameContext | null = null;
@@ -89,7 +90,10 @@ class KeebKerb implements MiniGame {
   /** Times the "press down to swallow" tip has been shown this visit. */
   private swallowTips = 0;
 
-  constructor(options: KeebKerbOptions) {
+  constructor(options: KeebKerbOptions, hero: KeebKerbAsset) {
+    this.view = new KeebView(LEVELS, hero);
+    this.scene = this.view.scene;
+    this.camera = this.view.camera;
     this.options = options;
     this.reached = clampKeebKerbLevel(options.reachedLevel);
     this.finishedBefore = options.finished;
@@ -355,8 +359,9 @@ class KeebKerb implements MiniGame {
   }
 }
 
-export function createKeebKerb(options: KeebKerbOptions): MiniGame {
-  return new KeebKerb(options);
+/** Builds the game once the Artist's Keeb-Kerb is read (`glbAsset.ts`): behind the curtain, with the chunk. */
+export async function createKeebKerb(options: KeebKerbOptions): Promise<MiniGame> {
+  return new KeebKerb(options, await loadKeebKerbAsset('hero'));
 }
 
 /** The clear card's first line. Never "found 0 berries": getting there was the point. */
