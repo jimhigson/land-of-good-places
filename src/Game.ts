@@ -56,7 +56,7 @@ import { gameStore, type CharacterCreationChoice } from './state';
 import { shopItem } from './world/building/shops/catalogue';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
-import { SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from './world/spaces';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from './world/spaces';
 import { PerfProbe, perfRequested } from './core/perfProbe';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
@@ -387,6 +387,8 @@ export class Game {
     this.world.reptileHouse.adoptRestoredPlayer();
     // …and the Library's reading room (#716).
     this.world.library.adoptRestoredPlayer();
+    // …and the arcade's room (#791).
+    this.world.arcade.adoptRestoredPlayer();
     this.bookGlance = new BookGlance(this.world.library);
     this.storyCamera = new StoryCamera(this.world.library, this.world.collision, this.camera, this.player);
     // `Player`'s constructor samples the terrain for its own height, which is
@@ -1217,6 +1219,10 @@ export class Game {
         makeSessionUnsavable();
         return this.world.library.requestEnterDen();
       }
+      // Not a ride either: the arcade's coin-door from outside
+      // (`/arcade-door`), #791. The room itself is its own `DeepLink` kind,
+      // `enterArcadeSpawn`, never a stall id.
+      if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
       return false;
     };
 
@@ -2017,6 +2023,15 @@ export class Game {
     return entered;
   }
 
+  /**
+   * `/arcade` and `/arcade?at=x,z&facing=deg` (#791): into the arcade's room,
+   * at that room-local spot or just in from the door — from anywhere, the room
+   * included (`Arcade.requestEnter`).
+   */
+  enterArcadeSpawn(at?: { readonly x: number; readonly z: number; readonly facing?: number }): boolean {
+    return this.world.arcade.requestEnter(at);
+  }
+
   start(): void {
     if (this.started) return;
     this.started = true;
@@ -2760,7 +2775,8 @@ function resolveSpawn(place: SavedPlace | undefined): Vector3 {
     place.space !== SPACE_GARDEN &&
     !place.space.startsWith('hotel.') &&
     !place.space.startsWith('reptileHouse') &&
-    place.space !== SPACE_LIBRARY
+    place.space !== SPACE_LIBRARY &&
+    place.space !== SPACE_ARCADE
   ) {
     return DEFAULT_SPAWN;
   }

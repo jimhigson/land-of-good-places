@@ -14,7 +14,7 @@ import {
   ARCADE_HALF_X,
   ARCADE_TOP_Y,
 } from '../../world/arcade/dimensions';
-import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from '../../world/arcade/layout';
+import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z, ARCADE_HOUSING_TOP_Y, ARCADE_MARQUEE_TOP_Y } from '../../world/arcade/layout';
 
 /**
  * **The arcade's exterior (#791)** — the giant walk-in arcade cabinet.
@@ -35,15 +35,10 @@ import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from '../../world/arcade/l
  */
 export interface ArcadeExterior {
   readonly root: Group;
-  /** The marquee's two chaser-bulb sets, animated out of phase. */
-  readonly bulbs: readonly [Material, Material];
 }
 
-/** How far the body runs below the ground, as the authored one does (`ARCADE_CONTRACT.md`). */
-const SINK = 0.3;
-/** The top of the screen housing and the marquee's band, building-local y. */
-const HOUSING_TOP_Y = 9.2;
-const MARQUEE_TOP_Y = 10.4;
+const HOUSING_TOP_Y = ARCADE_HOUSING_TOP_Y;
+const MARQUEE_TOP_Y = ARCADE_MARQUEE_TOP_Y;
 
 /** One material per node style, shared — the kits' own rule. */
 const materials = new Map<string, Material>();
@@ -81,7 +76,13 @@ function box(root: Group, node: string, x0: number, x1: number, y0: number, y1: 
   return part(root, node, new BoxGeometry(x1 - x0, y1 - y0, z1 - z0), (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, material);
 }
 
-export function createArcadeExterior(): ArcadeExterior {
+/**
+ * The exterior, its body run `skirt` metres below its base — at least the
+ * contract's 0.3 m, and further where the planet falls away under a corner
+ * (`world/arcade/shell.ts`'s `arcadeSkirtDepth`).
+ */
+export function createArcadeExterior(skirt = 0.3): ArcadeExterior {
+  const SINK = Math.max(0.3, skirt);
   const root = new Group();
   root.name = 'arcade-exterior';
   const hx = ARCADE_HALF_X;
@@ -130,24 +131,16 @@ export function createArcadeExterior(): ArcadeExterior {
   box(root, 'ext-marquee', -hx + 0.5, hx - 0.5, HOUSING_TOP_Y + 0.2, MARQUEE_TOP_Y - 0.2, front - 0.85, front - 0.78);
   box(root, 'ext-letters', -hx + 1.6, hx - 1.6, HOUSING_TOP_Y + 0.4, MARQUEE_TOP_Y - 0.4, front - 0.78, front - 0.7);
   const bulbGeometry = new SphereGeometry(0.12, 8, 6);
-  // The two sets want materials of their own, not the shared paint, so each
-  // can be dimmed out of phase with the other for a chase.
-  const bulb = (node: string): Material => {
-    const colour = styleOf(node).colour;
-    return markShared(toonMaterial(colour, { emissive: colour, emissiveIntensity: 0.9 }));
-  };
-  const ownA = bulb('ext-bulbs-a');
-  const bulbsB = bulb('ext-bulbs-b');
   const count = 14;
   for (let i = 0; i < count; i += 1) {
     const x = -hx + 0.3 + ((2 * hx - 0.6) * i) / (count - 1);
     for (const y of [HOUSING_TOP_Y + 0.08, MARQUEE_TOP_Y - 0.08]) {
-      part(root, i % 2 === 0 ? 'ext-bulbs-a' : 'ext-bulbs-b', bulbGeometry, x, y, front - 0.72, i % 2 === 0 ? ownA : bulbsB);
+      part(root, i % 2 === 0 ? 'ext-bulbs-a' : 'ext-bulbs-b', bulbGeometry, x, y, front - 0.72);
     }
   }
 
   // The star on the roof, its tip just under `ARCADE_TOP_Y`.
   part(root, 'ext-topper', starGeometry(0.9, 0.3), 0, ARCADE_TOP_Y - 0.95, (back + front) / 2);
 
-  return { root, bulbs: [ownA, bulbsB] };
+  return { root };
 }

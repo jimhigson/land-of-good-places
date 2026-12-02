@@ -4,6 +4,7 @@ import {
   ARCADE_CABINET_DEPTH,
   ARCADE_CABINET_SLOTS,
   ARCADE_CABINET_WIDTH,
+  ARCADE_DECK_UNDERSIDE_Y,
   ARCADE_DOOR_FRAME_HALF,
   ARCADE_DOOR_FRAME_PROUD,
   ARCADE_DOOR_HALF,
@@ -125,6 +126,17 @@ export const ARCADE_KEEP_OFF = {
   minZ: ARCADE_BACK_Z,
   maxZ: ARCADE_FRAME_FRONT_Z,
 } as const;
+
+/**
+ * **The upper storeys' drawn heights**, building-local — the screen housing's
+ * top and the marquee's. Above the deck, so nothing a walker meets; they are
+ * what a jetpack meets (`shell.ts`) and what the placeholder draws
+ * (`arcadeAssets.ts`). The Artist's `arcade.glb` replaces both readings at
+ * once when it lands; until then this is their one owner.
+ */
+export const ARCADE_DECK_TOP_Y = ARCADE_DECK_UNDERSIDE_Y + 0.6;
+export const ARCADE_HOUSING_TOP_Y = 9.2;
+export const ARCADE_MARQUEE_TOP_Y = 10.4;
 
 // ---------------------------------------------------------------------------
 // Inside

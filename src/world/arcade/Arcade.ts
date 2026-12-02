@@ -1,0 +1,422 @@
+import { Group, Vector3 } from 'three';
+import type { CollisionWorld } from '../Collision';
+import type { WalkSurfaces } from '../building/surfaces';
+import type { InteriorControls } from '../building/Building';
+import { SpaceManager } from '../SpaceManager';
+import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
+import { circleBoundary, GARDEN_PLAY_BOUNDARY } from '../boundary';
+import { SPACE_ARCADE, spaceAt } from '../spaces';
+import { pressAction, type InteractZone } from '../interact';
+import { highlightObject } from '../highlight';
+import type { PlacedEntry } from '../parkLayout';
+import { standInPlot, type AnchorPlots } from '../AnchorPlots';
+import { terrainHeight } from '../terrain';
+import { BuildingFrame } from '../buildingFrame';
+import type { Player } from '../../entities/Player';
+import type { FrameContext, GameSystem } from '../../core/types';
+import type { IsoCamera } from '../../core/IsoCamera';
+import { NameLabel } from '../../ui/NameLabel';
+import { ANCHORS_BY_ID } from '../anchors';
+import { createArcadeExterior } from '../../art/models/arcadeAssets';
+import { ARCADE_ROOM } from '../interiors';
+import type { OpenAreaPoint } from '../dismount';
+import type { ArcadeRoomContent } from './room';
+import { ARCADE_MARQUEE_TOP_Y } from './layout';
+import { ARCADE_FRONT_Z } from './dimensions';
+import {
+  ARCADE_ARRIVAL,
+  ARCADE_FLOOR_Y,
+  ARCADE_KEEB_SLOT,
+  ARCADE_KEEB_STAND,
+  ARCADE_ORIGIN_X,
+  ARCADE_ORIGIN_Z,
+  ARCADE_PLAY_RADIUS,
+  arcadeStandSpots,
+  type ArcadeSpot,
+} from './layout';
+import {
+  ARCADE_ENTRANCE_ZONE,
+  ARCADE_KEEB_ZONE,
+  arcadeBaseSink,
+  arcadeEntryBand,
+  arcadeExitBand,
+  arcadeSkirtDepth,
+  registerArcadeShellCollision,
+  type ArcadeShellSolid,
+} from './shell';
+
+/**
+ * **The video game arcade (#791)** — a giant walk-in arcade cabinet in the
+ * park, whose coin-door leads to a room of arcade cabinets that is its own
+ * space. One cabinet is playable: The Adventures of Keeb-Kerb.
+ *
+ * The library's shape throughout (`library/Library.ts`), much smaller:
+ *
+ * - **Outside**, the building stands in its `arcade` plot, leant to the
+ *   sphere ({@link BuildingFrame}), its solids the contract's
+ *   (`shell.ts`), its door a band in the vestibule that is crossed, not landed
+ *   in (`bandWalkedThrough`).
+ * - **Inside** is a lazy chunk (`interiors.ts`'s `ARCADE_ROOM`) fetched on the
+ *   approach and built behind the iris; until it is here the door cannot have
+ *   been walked through, and a save restored inside waits at the door.
+ * - **The cabinet** opens the game through whatever `Game` attaches
+ *   ({@link attachKeebKerb}) — the one booth-less opener the mini-game host
+ *   owns. Headless, or before `Game` wires it, the cabinet offers nothing,
+ *   because a chip that does nothing teaches a six-year-old that chips lie.
+ */
+
+/** Interior controls the arcade needs: the doors' iris, and the camera snap after a teleport. */
+export interface ArcadeDeps {
+  /** The park's plot for the building. */
+  readonly plot: PlacedEntry;
+  /** The park's reserved plots: the exterior stands in `anchor:arcade`, leant to the sphere. */
+  readonly anchorPlots: AnchorPlots;
+  /** For the name pill's screen size. */
+  readonly camera: IsoCamera;
+}
+
+/** How near the building she must be before its room's chunk is fetched — the library's figure. */
+const ARCADE_PREFETCH_RADIUS = 18;
+/** How far from the door a refused door waits for her to step before it tries again — the library's figure. */
+const DOOR_STEP_AWAY = 1.5;
+
+export class Arcade implements GameSystem {
+  readonly name = 'arcade';
+  /** The room, at its own origin; invisible until she is in it. */
+  readonly roomRoot = new Group();
+  /** The building in the park. */
+  readonly parkRoot = new Group();
+  /** The exterior's solids, for the checks. */
+  readonly shellSolids: readonly ArcadeShellSolid[];
+  /** The building's frame: its plot's centre and the door's bearing, leant to the sphere. */
+  readonly frame: BuildingFrame;
+
+  private readonly collision: CollisionWorld;
+  private readonly controls: InteriorControls;
+  private readonly surfaces: WalkSurfaces;
+  private readonly deps: ArcadeDeps;
+  private readonly spaces: SpaceManager;
+  private readonly nameLabel: NameLabel;
+  private readonly from = new Vector3();
+  private player: Player | null = null;
+  private room: { readonly content: ArcadeRoomContent; readonly keebZone: InteractZone } | null = null;
+  private inside = false;
+  private doorRefused = false;
+  private restoreInto: ArcadeSpot | null = null;
+  /** What the playable cabinet opens: `Game`'s, through the mini-game host. */
+  private playKeebKerb: (() => boolean) | null = null;
+
+  constructor(collision: CollisionWorld, controls: InteriorControls, surfaces: WalkSurfaces, deps: ArcadeDeps) {
+    this.collision = collision;
+    this.controls = controls;
+    this.surfaces = surfaces;
+    this.deps = deps;
+    this.spaces = new SpaceManager(controls);
+
+    this.roomRoot.name = 'the-arcade-inside';
+    this.roomRoot.position.set(ARCADE_ORIGIN_X, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z);
+    this.roomRoot.visible = false;
+    this.furnishIfLoaded();
+
+    const plot = deps.plot;
+    const yaw = Math.atan2(plot.entranceX - plot.x, plot.entranceZ - plot.z);
+    const centreGround = terrainHeight(plot.x, plot.z);
+    // Set down so the vestibule's front meets the lawn, and the paving runs in flat.
+    const sink = arcadeBaseSink(new BuildingFrame(plot.x, plot.z, yaw, centreGround));
+    this.frame = new BuildingFrame(plot.x, plot.z, yaw, centreGround + sink);
+    const exterior = createArcadeExterior(arcadeSkirtDepth(this.frame));
+    const group = deps.anchorPlots.getGroup('arcade');
+    this.parkRoot.name = 'the-arcade-outside';
+    standInPlot(group, this.parkRoot, plot.x, plot.z, sink, yaw);
+    this.parkRoot.add(exterior.root);
+    group.add(this.parkRoot);
+    deps.anchorPlots.setPlaceholderVisible('arcade', false);
+    this.shellSolids = registerArcadeShellCollision(collision, this.frame);
+
+    this.nameLabel = new NameLabel({ id: 'arcade-name', item: ARCADE_ENTRANCE_ZONE, kind: 'name' }, ANCHORS_BY_ID.arcade.signTitle, ANCHORS_BY_ID.arcade.accent);
+    this.nameLabel.sprite.position.set(0, ARCADE_MARQUEE_TOP_Y + 0.9, ARCADE_FRONT_Z);
+    this.parkRoot.add(this.nameLabel.sprite);
+  }
+
+  // --------------------------------------------------------- the room, lazily
+
+  /** True once the room has been furnished (`room.ts`). */
+  get furnished(): boolean {
+    return this.room !== null;
+  }
+
+  /** Fetches the room and furnishes it, if nobody has. The door does this behind its iris. */
+  furnish(): Promise<void> {
+    if (this.room) return Promise.resolve();
+    return ARCADE_ROOM.load().then(() => this.furnishIfLoaded());
+  }
+
+  private furnishIfLoaded(): void {
+    const module = ARCADE_ROOM.loaded;
+    if (this.room || !module) return;
+    const content = this.collision.ownedBy('arcade', () =>
+      module.furnishArcadeRoom({ roomRoot: this.roomRoot, collision: this.collision, surfaces: this.surfaces }),
+    );
+    this.room = { content, keebZone: this.keebZone(content) };
+  }
+
+  /** The furnished room, for the checks: its walls, its cabinets and their colliders. */
+  get roomContent(): ArcadeRoomContent | null {
+    return this.room?.content ?? null;
+  }
+
+  private changeToRoom(midpoint: () => void): void {
+    this.spaces.changeToFurnished(
+      () => this.room !== null,
+      () => this.furnish(),
+      midpoint,
+      () => {
+        this.doorRefused = true;
+      },
+    );
+  }
+
+  // --------------------------------------------------------------- state
+
+  /** In the room: the sky's lights go off and the room lights itself. */
+  get playerIsInside(): boolean {
+    return this.inside;
+  }
+
+  /** Where she stands outside: the plot's doormat, the one the paths are routed to. */
+  get doormat(): { readonly x: number; readonly z: number } {
+    return { x: this.deps.plot.entranceX, z: this.deps.plot.entranceZ };
+  }
+
+  attachPlayer(player: Player): void {
+    this.player = player;
+  }
+
+  /**
+   * **What the Keeb-Kerb cabinet opens** — `Game`'s, which opens the game
+   * through the mini-game host (`MiniGameHost`). Returns whether it opened.
+   * `null` takes it away again (a check's stub swapped back out).
+   */
+  attachKeebKerb(open: (() => boolean) | null): void {
+    this.playKeebKerb = open;
+  }
+
+  /**
+   * Adopt a player restored into the room — being there is a position plus the
+   * room switched on and the bounds bound. A no-op for a park spawn. If the
+   * room's chunk is not here (its preload failed), she is never put in an
+   * empty room to have it built round her: she waits at the door and is
+   * taken in behind its iris on the first frame (the library's rule).
+   */
+  adoptRestoredPlayer(): void {
+    const player = this.player;
+    if (!player) return;
+    if (spaceAt(player.position.x, player.position.z) !== SPACE_ARCADE) return;
+    if (!this.room) {
+      console.error('Land of Good Places: restored into the arcade before its room was loaded — see interiorsToPreload in world/interiors.ts. She waits at the door.');
+      this.restoreInto = {
+        what: 'where she saved',
+        x: player.position.x - ARCADE_ORIGIN_X,
+        z: player.position.z - ARCADE_ORIGIN_Z,
+        facing: (player.facing * 180) / Math.PI,
+      };
+      return;
+    }
+    this.inside = true;
+    this.roomRoot.visible = true;
+    this.boundToRoom();
+    this.spaces.holdOff();
+  }
+
+  // --------------------------------------------------------------- doors
+
+  /**
+   * `/arcade` (and `/arcade?at=x,z&facing=deg`): into the room from anywhere,
+   * the room included. `at` is room-local; without it, just inside the door,
+   * facing up the room at Keeb-Kerb's cabinet.
+   */
+  requestEnter(at?: { readonly x: number; readonly z: number; readonly facing?: number }): boolean {
+    const player = this.player;
+    if (!player || player.riding || this.spaces.isChanging) return false;
+    this.changeToRoom(() => this.enterRoom(at));
+    return true;
+  }
+
+  /** `/arcade-door`: outside, on the doormat, facing the door. */
+  requestEnterDoor(): boolean {
+    const player = this.player;
+    if (!player || player.riding || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.standOutside(this.frame.yaw + Math.PI));
+    return true;
+  }
+
+  /**
+   * `/keeb-kerb`: into the room, standing at Keeb-Kerb's cabinet, and the game
+   * opened as the iris clears — the cabinet's own button, pressed for her.
+   */
+  requestPlayKeebKerb(): boolean {
+    const player = this.player;
+    if (!player || player.riding || this.spaces.isChanging) return false;
+    this.changeToRoom(() => {
+      this.enterRoom(ARCADE_KEEB_STAND);
+      this.playKeebKerb?.();
+    });
+    return true;
+  }
+
+  /** The front door's band and the room's exit, for the checks and the invariants. */
+  doorBands(): PortalBand[] {
+    return [arcadeEntryBand(this.frame), arcadeExitBand()];
+  }
+
+  /** Inside, the playable cabinet (once `Game` has wired it); outside, the building's entrance. */
+  interactZones(): InteractZone[] {
+    const room = this.room;
+    if (!this.inside || !room) return [this.exteriorEntranceZone()];
+    return this.playKeebKerb ? [room.keebZone] : [];
+  }
+
+  /**
+   * **The room's open area**, for the put-down rule (`world/dismount.ts`):
+   * `arcadeStandSpots`, the single owner of every spot a child must be able
+   * to stand on in here. World metres.
+   */
+  openArea(): OpenAreaPoint[] {
+    return arcadeStandSpots().map((spot) => ({ x: ARCADE_ORIGIN_X + spot.x, z: ARCADE_ORIGIN_Z + spot.z }));
+  }
+
+  /**
+   * **She has been taken somewhere else, behind an iris somebody else is
+   * running** — the "Next day" button, from the arcade. The room stops being
+   * where she is; no teleport and no play bounds, which the space she was
+   * taken to owns.
+   */
+  releasePlayer(): void {
+    if (!this.inside) return;
+    this.inside = false;
+    this.roomRoot.visible = false;
+  }
+
+  update(context: FrameContext): void {
+    const { dt } = context;
+    this.spaces.update(dt);
+    this.updateNameLabel();
+    const player = this.player;
+    if (!player) return;
+    const restore = this.restoreInto;
+    if (restore && !this.spaces.isChanging) {
+      this.restoreInto = null;
+      this.standOutside(this.frame.yaw);
+      this.controls.snapCamera();
+      this.changeToRoom(() => this.enterRoom(restore));
+    }
+    // Fetch the room's chunk on approach — only fetch, not build, so walking up costs nothing.
+    if (!this.room && !this.inside && Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z) < ARCADE_PREFETCH_RADIUS) {
+      ARCADE_ROOM.load().catch(() => {
+        // The door asks again, and stays shut until she steps away if it still cannot.
+      });
+    }
+    if (!this.spaces.isChanging && !player.riding) this.checkDoorways(player);
+    // Nobody falls out of the world: a slipped trigger lands her back at the arrival.
+    if (this.inside && !this.spaces.isChanging && player.position.y < ARCADE_FLOOR_Y - 2) { // flat-ok: two metres under the arcade room's floor; the room is its own flat space at (0, -900), off the sphere
+      this.enterRoom();
+      this.controls.snapCamera();
+    }
+  }
+
+  dispose(): void {
+    // Nothing per-frame to tear down: the room's meshes and lights live in the scene graph.
+  }
+
+  // ------------------------------------------------------------ private
+
+  private updateNameLabel(): void {
+    if (this.inside) {
+      this.nameLabel.withhold();
+      return;
+    }
+    const camera = this.deps.camera;
+    const at = this.nameLabel.sprite.getWorldPosition(this.from);
+    this.nameLabel.updateScreenSize(camera.worldUnitsPerPixel, at.distanceTo(camera.focusPoint));
+  }
+
+  private checkDoorways(player: Player): void {
+    if (!this.inside) {
+      // The cooldown guards the band that just fired: she is put down on the
+      // doormat, outside the entry band, and must not be pulled straight back in.
+      if (this.spaces.settling) return;
+      const band = arcadeEntryBand(this.frame);
+      if (this.doorRefused) {
+        if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) {
+          this.doorRefused = false;
+        }
+        return;
+      }
+      if (bandWalkedThrough(band, player)) this.changeToRoom(() => this.enterRoom());
+      return;
+    }
+    if (bandWalkedThrough(arcadeExitBand(), player)) {
+      this.spaces.changeTo(() => this.standOutside(this.frame.yaw));
+    }
+  }
+
+  private enterRoom(at?: { readonly x: number; readonly z: number; readonly facing?: number }): void {
+    const player = this.player;
+    if (!player) return;
+    this.inside = true;
+    this.roomRoot.visible = true;
+    this.boundToRoom();
+    const spot = at ?? ARCADE_ARRIVAL;
+    const facing = ((at?.facing ?? ARCADE_ARRIVAL.facing) * Math.PI) / 180;
+    player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);
+  }
+
+  /** Out on the doormat, facing `facing` (radians): away from the door on leaving, at it for the door link. */
+  private standOutside(facing: number): void {
+    const player = this.player;
+    if (!player) return;
+    this.inside = false;
+    this.roomRoot.visible = false;
+    this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
+    const mat = this.doormat;
+    player.teleportTo(mat.x, this.surfaces.sample(mat.x, mat.z, terrainHeight(mat.x, mat.z) + 3), mat.z, facing);
+  }
+
+  private boundToRoom(): void {
+    this.collision.setPlayBounds(circleBoundary(ARCADE_PLAY_RADIUS, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z));
+  }
+
+  /** The building from outside: one zone over its body and doormat, no actions — walking through the door is what enters. */
+  private exteriorEntranceZone(): InteractZone {
+    const band = arcadeEntryBand(this.frame);
+    const plot = this.deps.plot;
+    const reach = Math.hypot(plot.entranceX - plot.x, plot.entranceZ - plot.z);
+    return {
+      id: ARCADE_ENTRANCE_ZONE,
+      label: ANCHORS_BY_ID.arcade.signTitle,
+      x: plot.x,
+      y: this.surfaces.sample(plot.x, plot.z, terrainHeight(plot.x, plot.z) + 3),
+      z: plot.z,
+      pickRadius: reach + 0.5,
+      standX: band.centreX,
+      standZ: band.centreZ,
+    };
+  }
+
+  /** The Keeb-Kerb cabinet: stand at its controls and press Play. */
+  private keebZone(content: ArcadeRoomContent): InteractZone {
+    return {
+      id: ARCADE_KEEB_ZONE,
+      label: 'The Adventures of Keeb-Kerb',
+      x: ARCADE_ORIGIN_X + ARCADE_KEEB_SLOT.x,
+      y: ARCADE_FLOOR_Y + 1.2,
+      z: ARCADE_ORIGIN_Z + ARCADE_KEEB_SLOT.z,
+      pickRadius: 1.2,
+      standX: ARCADE_ORIGIN_X + ARCADE_KEEB_STAND.x,
+      standZ: ARCADE_ORIGIN_Z + ARCADE_KEEB_STAND.z,
+      verb: 'Play',
+      highlight: highlightObject(content.keebCabinet),
+      actions: () => pressAction('Play', () => this.playKeebKerb?.(), '🕹️'),
+    };
+  }
+}

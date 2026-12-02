@@ -234,6 +234,10 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // swung open, the baby dragon ahead — `Library.requestEnterDen`. It skips
   // the find (pulling the gold book), so the session is never saved.
   '/library-den': 'libraryDen',
+  // The arcade's building from outside (#791): on the plot's doormat, facing
+  // the coin-door — `Arcade.requestEnterDoor`. The room itself is `/arcade`,
+  // its own `DeepLink` kind below.
+  '/arcade-door': 'arcadeDoor',
 };
 
 /**
@@ -400,7 +404,15 @@ type DeepLink =
    *   the machine holding Eleri's save must not hand her one — the `?pets=`
    *   rule. Everything still works in-session, bookmarks and prize included.
    */
-  | { readonly kind: 'book'; readonly bookId: string };
+  | { readonly kind: 'book'; readonly bookId: string }
+  /**
+   * `/arcade` (#791) — **into the arcade's room**, just in from the coin-door
+   * and facing up the room at Keeb-Kerb's cabinet; `/arcade?at=x,z&facing=deg`
+   * stands her at that room-local spot instead (`world/arcade/layout.ts`: +X
+   * east, +Z towards the camera, the door in the south wall). Read by
+   * `Game.enterArcadeSpawn`.
+   */
+  | { readonly kind: 'arcade'; readonly at?: { readonly x: number; readonly z: number; readonly facing?: number } };
 
 /**
  * Matches this load's URL against every developer deep link, in the order they
@@ -419,7 +431,29 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (pathname === '/reptile-house') return parseReptileLink(search);
   if (pathname === '/library') return parseLibraryLink(search);
   if (pathname === '/book') return parseBookLink(search);
+  if (pathname === '/arcade') return parseArcadeLink(search);
   return null;
+}
+
+/** `/arcade?at=x,z&facing=deg` — see the `DeepLink` kind. Built the way `parseReptileLink` is. */
+function parseArcadeLink(search: string): DeepLink {
+  const params = new URLSearchParams(search);
+  const raw = params.get('at');
+  const at = parseSpawnPoint(raw);
+  const facingRaw = params.get('facing');
+  const link: { kind: 'arcade'; at?: { x: number; z: number; facing?: number } } = { kind: 'arcade' };
+  if (at) {
+    const spot: { x: number; z: number; facing?: number } = { x: at.x, z: at.z };
+    const facing = facingRaw === null ? Number.NaN : Number(facingRaw);
+    if (Number.isFinite(facing)) spot.facing = facing;
+    link.at = spot;
+  } else if (raw !== null) {
+    console.warn(
+      `Land of Good Places: /arcade could not read at=${raw} — expected "x,z" in the ` +
+        "arcade room's own metres. Standing just in from the door instead.",
+    );
+  }
+  return link;
 }
 
 /** `/library?at=x,z&facing=deg` — see the `DeepLink` kind. Built the way `parseReptileLink` is. */
@@ -1462,6 +1496,16 @@ async function finishLaunch(
         if (!game.enterLibrarySpawn(deepLink.at, deepLink.story === true, deepLink.sit)) {
           console.error(
             'Land of Good Places: /library did not enter the Library — see Library.requestEnter ' +
+              '(she may be riding, or a change of space is already running).',
+          );
+        }
+        break;
+      case 'arcade':
+        // Fails loud, like `/library`: a room that will not open is the thing
+        // this link exists to check.
+        if (!game.enterArcadeSpawn(deepLink.at)) {
+          console.error(
+            'Land of Good Places: /arcade did not enter the arcade — see Arcade.requestEnter ' +
               '(she may be riding, or a change of space is already running).',
           );
         }
