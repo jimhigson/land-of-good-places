@@ -155,3 +155,11 @@ platform. #807 merges main after their fix; coverage commits stay in #807.
   0.49 m above the wall she jumped from), census 721 -> 720.
 - Carriage pieces: tub halfX 0.82 top 1.06, two end walls top 1.34, lantern 1.56.
   PLAYER_RADIUS is 0.62.
+- Lost chain top explained (sent to main): pre-B the run-up from the bush top stalled
+  0.103 m inside the post's footprint (post top 0.49 over the bush, under the step
+  ceiling; a 0.5 m crack to ground at -6.40 held her centre back) and that take-off
+  landed on the post. B holds her at contact (0.000); same jump misses by 0.32 m off a
+  0.21 m-reach top. B never runs airborne (`following` gate in Player and playerSim).
+  Sweep jumpAt 0.80-1.45: pre-B 2/14 land (both from the overlap), B 0/14. B kept.
+- Coordinator: a029698 owns separateFromPlayer and will make riders never push her;
+  #807 merges on top of that.
