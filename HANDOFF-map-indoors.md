@@ -115,6 +115,18 @@ The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` the
 - Chain parsed (scratchpad chain-compare2.mjs): nothing lost vs main or 05d54e2d; shard steps: served-map-indoors
   -> -rooms + -rest. chain-coverage ok (15 shards, 102 steps). Both served parts green locally (99 + 66 taps).
 
+## When #793 merges first (it adds shards 15 and 16): renumber ours 15 -> 17
+Rehearsed on a throwaway worktree (3e4b913f + origin/fix/camera-bottom-edge-790), all green:
+1. `git -c rerere.enabled=false merge origin/main` - conflicts: package.json, checks.yml, with-dev-server.mts.
+2. with-dev-server.mts: keep BOTH env lines (CHECK_MAP_INDOORS_URL and CHECK_CAMERA_FRAMING_URL).
+3. package.json: do NOT take git's text. `git checkout --theirs package.json`, then
+   `node <scratchpad>/map-789/rebuild-chain.mjs $(git merge-base 3e4b913f origin/main) 3e4b913f origin/main --write`
+   (rebuilds from main's step list: main's scripts + ours; our new shard renumbered after main's highest; our
+   step appended to shard 12; `check` = all shards; it fails on lost/extra steps). Expect shard-17 = -rest.
+4. checks.yml: take #793's 15/16 comment, matrix [1..17], our comment "12 and 15" -> "12 and 17" (twice).
+5. check-map-indoors.mts header: "CI shard 15" -> "CI shard 17".
+6. pnpm run check:chain-coverage; parse check/check:all reachable sets vs main and vs pre-merge head: lost [].
+
 ## Next
 PR body (scratchpad map-indoors-789-pr-body.md) -> gh pr edit; push; CI green -> SubagentHandback with head sha.
 Don't merge. GAME_DESIGN #24 still waits on Jim. Comment on #810 that #794 now closes it.
