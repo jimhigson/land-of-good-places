@@ -1,9 +1,9 @@
 import { Vector3 as Vector3Impl, type Vector3 } from 'three';
 import { JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, type CollisionWorld } from './Collision';
 import type { GroundSampler } from '../entities/Player';
-import { STEP_MARGIN, carryFrom, riseBetween, stepCeilingAt } from './building/stepReach';
+import { STEP_MARGIN, carryFrom, carryReference, riseBetween, stepCeilingAt } from './building/stepReach';
 export { STEP_MARGIN } from './building/stepReach';
-import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, FALL_THRESHOLD, GRAVITY, PLAYER_ACCELERATION, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 
 /**
@@ -178,6 +178,127 @@ export function dropWedges(collision: CollisionWorld, x: number, z: number, grou
     if (settlesWedged(collision, dropProbe, y)) return true;
     if (y <= groundY) return false;
   }
+}
+
+/** The frame clock {@link fallCarriesIntoCrack} carries her fall at: an everyday one, as {@link settlesWedged}'s. */
+const FALL_PROBE_DT = 1 / 60;
+
+/** Scratch body for {@link fallCarriesIntoCrack}. */
+const fallProbe = new Vector3Impl();
+
+/**
+ * **Would the fall a step off here begins carry her, walking on as she falls,
+ * down into a crack she does not fit?** — {@link dropWedges} asked of the fall
+ * she would really take, rather than of the column she steps off from.
+ *
+ * Issue #816. On seeds 9 and 11 a child walked off a knee-high garden fence on
+ * a slant. The column she stepped off from was clear, so the edge let her go;
+ * she kept walking as she fell, and once her feet were a step below the
+ * fence's top it began to hold her and pushed her off its face — into a slot
+ * between it and two bushes 0.86 m wide, against her 1.24 m. She came down
+ * inside both, and the wedge rescue snapped her metres away half a second
+ * later. The promise {@link dropWedges} makes — a body 1.24 m across does not
+ * fall into a narrower slot; she stays on the top, at its edge — is a promise
+ * about the fall, and the fall is not straight down.
+ *
+ * So her body is carried down the fall, frame by frame at an everyday clock,
+ * the way her own movement carries it: from `(x, z)` with her feet at
+ * `fromY`, falling from rest; moving at `(vx, vz)` and speeding up towards
+ * `(wantX, wantZ)`, what the stick asks, at `PLAYER_ACCELERATION`; moved and
+ * pushed by `resolveMovement` at the height she is falling past, her height
+ * carried with her over the planet's curve, as she is —
+ * so a bush she walks into on the way down stops her at its side, and the top
+ * she left pushes her off its face once it holds her; and slowed by what
+ * stopped her. Coming down she meets what her own landing rules would land
+ * her on — the ground under her (`ground`, her own feet's sampler, asked from
+ * her height), what stands either side of a crack (`crackFloor`), what holds
+ * her (`liftOutOfSqueeze`) — and is put at the nearest place she fits when
+ * squeezed in the air (`nearestFit`), as she is. Where she lands she is asked
+ * whether she fits, pushed frame after frame as she would be standing there
+ * ({@link settlesWedged}).
+ *
+ * So this changes nothing about a fall her landing rules already bring to a
+ * clear landing — even one that pops her up onto the top beside a crack —
+ * and holds her at the edge only of one that would end with her wedged: the
+ * fall that, unheld, ends in the wedge rescue snapping her somewhere else.
+ *
+ * Only a fall (deeper than `FALL_THRESHOLD`) and only a walk: a step down is
+ * {@link dropWedges}' own at the column, and standing still she drops
+ * straight down, which is the same question.
+ */
+export function fallCarriesIntoCrack(
+  collision: CollisionWorld,
+  ground: GroundSampler,
+  x: number,
+  z: number,
+  fromY: number,
+  groundY: number,
+  vx: number,
+  vz: number,
+  wantX: number,
+  wantZ: number,
+): boolean {
+  if (fromY - groundY <= FALL_THRESHOLD) return false;
+  if (Math.hypot(wantX, wantZ) < 1e-4) return false;
+  fallProbe.set(x, fromY, z);
+  let velocityX = vx;
+  let velocityZ = vz;
+  let fall = 0;
+  let under = groundY;
+  // At most a second: a walk off a top within her jump of the ground beneath
+  // is down in well under half of one.
+  for (let k = 0; k < 60; k += 1) {
+    // The stick, as `Player.update` approaches it.
+    const dx = wantX - velocityX;
+    const dz = wantZ - velocityZ;
+    const gap = Math.hypot(dx, dz);
+    const most = PLAYER_ACCELERATION * FALL_PROBE_DT;
+    if (gap <= most) {
+      velocityX = wantX;
+      velocityZ = wantZ;
+    } else {
+      velocityX += (dx / gap) * most;
+      velocityZ += (dz / gap) * most;
+    }
+    // Moved, and pushed, at the height she is falling past.
+    const startX = fallProbe.x;
+    const startZ = fallProbe.z;
+    collision.resolveMovement(fallProbe, velocityX * FALL_PROBE_DT, velocityZ * FALL_PROBE_DT, PLAYER_RADIUS, fallProbe.y - under, FALL_PROBE_DT, undefined, undefined, KID_HEIGHT);
+    // Her height carried with her at her distance from the planet's centre,
+    // as her flight is (`Player.update`'s carry): a fall outwards near the
+    // park's edge drops a fifth of a metre per metre or more against the
+    // world's y, and without it she skimmed over tops she lands on.
+    fallProbe.y = carryReference(startX, startZ, fallProbe.y, fallProbe.x, fallProbe.z);
+    // Slowed by what stopped her, never sped up by a push.
+    const movedX = (fallProbe.x - startX) / FALL_PROBE_DT;
+    const movedZ = (fallProbe.z - startZ) / FALL_PROBE_DT;
+    if (Math.hypot(movedX, movedZ) <= Math.hypot(velocityX, velocityZ)) {
+      velocityX = movedX;
+      velocityZ = movedZ;
+    }
+    // Down, and onto what her landing rules would land her on: over a crack
+    // she does not fit, what stands either side of it (`crackFloor`), or out
+    // onto what holds her (`liftOutOfSqueeze`) — `Player.comeDownOn`, in its
+    // order. A fall those rules land clear is no crack: she was always let
+    // walk it, and still is.
+    const before = fallProbe.y;
+    under = ground(fallProbe.x, fallProbe.z, before);
+    fall += GRAVITY * FALL_PROBE_DT;
+    fallProbe.y -= fall * FALL_PROBE_DT;
+    const floor = crackFloor(collision, fallProbe.x, fallProbe.z, before, fallProbe.y, under);
+    if (floor !== null && floor > under) under = floor;
+    else {
+      const lifted = liftOutOfSqueeze(collision, fallProbe, fromY);
+      if (lifted !== null && lifted > under) under = lifted;
+    }
+    if (fallProbe.y <= under) {
+      fallProbe.y = under;
+      return settlesWedged(collision, fallProbe, under);
+    }
+    // Squeezed in the air, at the nearest place she fits, as she would be.
+    nearestFit(collision, fallProbe, fallProbe.y);
+  }
+  return false;
 }
 
 /** Scratch body for {@link liftOutOfSqueeze}. */

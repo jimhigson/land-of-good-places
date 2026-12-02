@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, WEDGE_SECONDS, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, WEDGE_SECONDS, crackFloor, dropWedges, fallCarriesIntoCrack, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -1764,7 +1764,11 @@ export class Player implements GameSystem {
     // A step down off anything — a wall's top, a bush, the edge of a deck —
     // into a crack she does not fit is not taken (`dropWedges`): the edge
     // holds her on what she was standing on, as a ledge over a gap too narrow
-    // to step into would.
+    // to step into would. Nor a walk off into a fall that would carry her
+    // into one (`fallCarriesIntoCrack`): she walks on as she falls, and a
+    // fence she stepped off on a slant holds her once her feet are a step
+    // below its top and pushes her off its face — on seeds 9 and 11, into a
+    // slot between it and two bushes narrower than she is (#816).
     // And on the level: a walk that ends wedged — pressed into a slot between
     // a wall's end and a lamp post — is not taken either, unless she was
     // wedged already (then any way out is hers).
@@ -1783,7 +1787,9 @@ export class Player implements GameSystem {
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
     if (
       !this.airborne &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
+      ((groundY < this.groundHeight - STEP_DOWN_ASKED &&
+        (dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight) ||
+          fallCarriesIntoCrack(this.collision, this.groundAtBound, this.position.x, this.position.z, this.groundHeight, groundY, this.velocity.x, this.velocity.z, this.desiredVelocity.x, this.desiredVelocity.z))) ||
         coastingOff ||
         this.walksIntoWedge(groundY))
     ) {
@@ -2220,6 +2226,9 @@ export class Player implements GameSystem {
   private groundAt(x: number, z: number, y: number): number {
     return standingHeight(this.walkSurfaceAt(x, z, y), this.collision, x, z, y);
   }
+
+  /** {@link groundAt}, bound once: what `fallCarriesIntoCrack` asks along her fall, with no closure a frame. */
+  private readonly groundAtBound = (x: number, z: number, y: number): number => this.groundAt(x, z, y);
 
   /** The walk surface at `(x, z)` from `y` — the sampler's ground, no solid's top: what her lattice is built over. */
   private walkSurfaceAt(x: number, z: number, y: number): number {
