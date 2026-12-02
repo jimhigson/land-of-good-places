@@ -3,6 +3,7 @@ import { CART_ENVELOPE } from './cart';
 import { PARK_LAYOUT, placedEntry } from '../parkLayout';
 import { terrainHeight } from '../terrain';
 import { type RouteBrief, type SolvedRailRoute } from '../rail/generate';
+import { BUILDING_STEP_UP } from '../../core/constants';
 
 /**
  * The coaster's track — grown, not authored (Decision 4 C4 on Decision 5's
@@ -446,24 +447,21 @@ export function checkCoasterClearances(
       worst.set('the ferris wheel', Math.min(worst.get('the ferris wheel') ?? Infinity, gap));
     }
   }
-  // The two authored height features must not reach each other. The station is
-  // pinned to 1.1 m because a platform is there and the castle to window height
-  // because a hole is there, and neither can give: a station flat that gets
-  // dragged upwards is a deck riders step off into fresh air, and a castle flat
-  // dragged downwards is a hole cut through the courtyard floor.
-  if (route.castleSpan) {
-    const span = route.castleSpan;
-    const gap = Math.min(
-      outsideSpan(span, route.stationDistance, route.length),
-      outsideSpan(span, route.stationDistance + STATION_FLAT, route.length),
-      outsideSpan(span, route.stationDistance - STATION_FLAT + route.length, route.length),
+  // The car stops at its own platform (#804). The deck is built for
+  // `STATION_HEIGHT` (`Coaster.ts`); the castle's level run, carved after the
+  // station and rightly winning, lifted the stop clean off it on 9 of the 16
+  // parks on `main` — and the check that stood here, which asked how far the
+  // station's flat was from the run's own flat, said so on only two of them,
+  // because it never counted the run's 16 m ramp. So this asks the question
+  // the invariant `skyCruiserStopsAtItsPlatform` asks, of the same number
+  // (`clearanceAt` at the stop) against the same grace (one step a child can
+  // take), rather than a second opinion about why.
+  const stop = route.clearanceAt(route.stationDistance);
+  if (Math.abs(stop - STATION_HEIGHT) > BUILDING_STEP_UP) {
+    complaints.push(
+      `the car stops ${stop.toFixed(2)} m over the ground at its station, against a platform ` +
+        `built for ${STATION_HEIGHT} m — more than the ${BUILDING_STEP_UP} m step a child can take`,
     );
-    if (gap < WINDOW_FLAT) {
-      complaints.push(
-        `the station platform is ${gap.toFixed(1)} m of track from the castle's level run — ` +
-          `they would deform each other, and ${WINDOW_FLAT} m is the least that keeps them apart`,
-      );
-    }
   }
 
   for (const [what, gap] of worst) {

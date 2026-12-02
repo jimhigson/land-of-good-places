@@ -3987,9 +3987,12 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   // See `ParkFacts.cruiserStationBoarding`.
   const { STATION_HEIGHT } = await import('../../src/world/coaster/route.ts');
   const cruiserStationBoarding = (() => {
-    const stop = world.coaster.route.pointAt(world.coaster.route.stationDistance, new Vector3());
+    const route = world.coaster.route;
+    const stop = route.pointAt(route.stationDistance, new Vector3());
     return {
-      railAboveGround: stop.y - terrainHeight(stop.x, stop.z),
+      // `clearanceAt`, the one owner of "rail over the ground here" — the
+      // boot check in `checkCoasterClearances` asks the same of the same stop.
+      railAboveGround: route.clearanceAt(route.stationDistance),
       designed: STATION_HEIGHT,
       at: [stop.x, stop.z] as const,
     };

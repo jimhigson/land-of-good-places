@@ -1,5 +1,5 @@
 import { CASTLE_OUTER_X, WINDOW_HALF_WIDTH, WINDOW_TRACK_Y, castleClear, castleDeckClearanceAt, crossingBand, insideCastleFootprint } from '../../../src/world/building/cruiserWindow';
-import { type RouteBrief, type RouteInfluence, type SolvedRailRoute } from '../../../src/world/rail/generate';
+import { type RouteBrief, type RouteInfluence, type RouteSample, type SolvedRailRoute } from '../../../src/world/rail/generate';
 import { lazyView } from '../../../src/boot/lazyView';
 import { registerPlanCache } from '../../../src/boot/planCaches';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../../../src/world/building/layout';
@@ -192,6 +192,77 @@ const WINDOW_RAMP = 16;
 
 /** How far outside the castle's footprint the level run starts and ends. */
 const CASTLE_SPAN_PAD = 2;
+
+
+/**
+ * **Metres of track either side of the station inside which the loop may not
+ * enter the castle** (#804).
+ *
+ * The station's carve pins the stop to {@link STATION_HEIGHT}, the height its
+ * boarding deck is built for, over {@link STATION_FLAT} either side; the
+ * castle's carve, applied after it and rightly winning (see
+ * `coasterProfileSearch`), holds the window's height for {@link WINDOW_FLAT}
+ * outside the span and eases back over {@link WINDOW_RAMP}. So this is the
+ * whole of the one kept off the whole of the other: the castle's carve never
+ * reaches the station's flat, and the car stops level with its deck.
+ *
+ * Nothing kept them apart before. On `main` at 076008a1 the run reached the
+ * stop on 9 of the 16 checked-in parks and lifted the car 0.67-5.44 m clear of
+ * its deck. Measured over those 16 layouts, six draws each, before choosing
+ * between 21 (the stop untouched), 24 (the 6 m deck untouched) and this: the
+ * three accepted 11-12 of 16 layouts alike, so the whole flat costs nothing
+ * the smaller keeps would have saved.
+ *
+ * Plus 1.5 m of sampling slack, not luck: the search samples a piece every
+ * metre, while the span the carve uses is sampled every half metre and padded
+ * half a metre at each end ({@link spanInsideCastle}), so a laid sample stands
+ * for the span's edge only to within that.
+ */
+const STATION_CASTLE_KEEP = STATION_FLAT + WINDOW_FLAT + WINDOW_RAMP + 1.5;
+
+
+/**
+ * **Is this point of a loop the castle, too near the station?** `s` metres
+ * along a loop of `length` (Infinity while the length is not yet known: the
+ * way out of the station only), inside the footprint the castle's level run is
+ * carved over, and within {@link STATION_CASTLE_KEEP} of the station either
+ * way round. The station is where the loop starts (`coasterProfileSearch`).
+ *
+ * The one owner of the rule: `clear` asks it of every sample as the loop
+ * leaves the station, {@link boardsAtItsPlatform} of the whole loop as it
+ * closes.
+ */
+function castleTooNearStation(x: number, z: number, s: number, length: number): boolean {
+  if (s >= STATION_CASTLE_KEEP && length - s >= STATION_CASTLE_KEEP) return false;
+  return insideCastleFootprint(x, z, CASTLE_SPAN_PAD);
+}
+
+
+/**
+ * **Does the car board at its own platform?** Asked of every closer that fits
+ * (`RouteBrief.finishes`), with the whole loop it would close.
+ *
+ * The way out of the station is settled piece by piece in `clear`, which
+ * knows how much track lies behind it. The way home is not: how far a point is
+ * from the station *along the track* is unknowable until the loop closes,
+ * and the straight line `clear` is also handed is only a lower bound, which
+ * held to this keep would bar the castle from everywhere within 31 m of the
+ * station as the crow flies. So the way home is asked here, exactly, and a
+ * `no` is a closer that did not fit — the search tries the next and backs up,
+ * as it does from a tree.
+ *
+ * Not `satisfies`, which is where this rule was first put (dd47c7fa): that is
+ * asked of a finished loop and can only answer by abandoning the station pose,
+ * and on #791's seed 5 it refused 10 of 15 layouts and spent 36 M of a 40 M
+ * plan budget doing so.
+ */
+function boardsAtItsPlatform(track: readonly RouteSample[], length: number): boolean {
+  for (let i = 0; i < track.length; i += 1) {
+    const sample = track[i] as RouteSample;
+    if (castleTooNearStation(sample.x, sample.z, sample.s, length)) return false;
+  }
+  return true;
+}
 
 
 /**
@@ -579,6 +650,10 @@ export function* coasterRouteBriefSearch(
   const wantedLength = options.desiredLength ?? DESIRED_LENGTH;
   const lowWindow = STATION_FLAT + STATION_RAMP * 0.65;
   const clear = (x: number, z: number, radius: number, distanceAlong: number): boolean => {
+    // The castle is no place to be on the way out of the station: its level
+    // run would lift the stop off the deck. See `castleTooNearStation`; the
+    // way home is `boardsAtItsPlatform`'s, below.
+    if (castleTooNearStation(x, z, distanceAlong, Infinity)) return false;
     for (let i = 0; i < obstacles.length; i += 1) {
       const tall = obstacles[i] as TallObstacle;
       const reach = tall.radius + radius;
@@ -655,6 +730,8 @@ export function* coasterRouteBriefSearch(
     // it required. See `CASTLE_INFLUENCE` and `crossesTheCastle`.
     influences: [CASTLE_INFLUENCE],
     satisfies: crossesTheCastle,
+    // And not so near the station that it lifts the car off its deck (#804).
+    finishes: boardsAtItsPlatform,
   };
 
     // The escalation valve Decision 7 implies but never built: a weight
@@ -944,7 +1021,6 @@ function wrapAround(distance: number, length: number): number {
 export function* coasterProfileSearch(
   plan: SolvedRailRoute,
   rng: Rng,
-  stall: { readonly x: number; readonly z: number },
 ): Generator<number, CoasterProfile, void> {
   const controls = Math.max(24, Math.round(plan.length / CONTROL_SPACING));
   const flat: Vec2[] = [];
@@ -955,19 +1031,18 @@ export function* coasterProfileSearch(
   }
   yield 0;
 
-  // Where along the plan the station sits — measured, not assumed to be zero,
-  // even though the loop starts there.
-  let stationS = 0;
-  let bestToStall = Infinity;
-  for (let d = 0; d < plan.length; d += 1) {
-    plan.pointAt(d, probe2);
-    const toStall = Math.hypot(probe2.x - stall.x, probe2.z - stall.z);
-    if (toStall < bestToStall) {
-      bestToStall = toStall;
-      stationS = d;
-    }
-  }
-  yield 0;
+  // **The station is where the loop starts** (#804): the pose the search chose
+  // for it, out of the candidates `stationPoseSearch` vetted beside the booth
+  // with clear ground under the low window, and the point `clear` and
+  // `boardsAtItsPlatform` keep the castle away from.
+  //
+  // It used to be measured instead — the metre of plan nearest the booth —
+  // and on 3 of the 16 parks on `main` that was a later passage, not the
+  // start: seed 10's loop leaves its station 11 m from the booth and comes
+  // back past it at 9 m on its way out of the castle, so the station was
+  // carved there, 3.5 m from the castle's level run, which lifted the car
+  // 5.44 m clear of its deck. A station nobody chose, on ground nobody vetted.
+  const stationS = 0;
 
   // --- vertical: seeded hills over the cruise floor ----------------------
   // Authored along **arc length**, in metres. Integer harmonics of the loop
@@ -1063,21 +1138,6 @@ export function* coasterProfileSearch(
     return coasterCurve(points);
   };
 
-  const stationOn = (curve: CatmullRomCurve3, length: number): number => {
-    let best = 0;
-    let bestDistance = Infinity;
-    const probe = new Vector3();
-    for (let d = 0; d < length; d += 1) {
-      curve.getPointAt(d / length, probe);
-      const toStall = Math.hypot(probe.x - stall.x, probe.z - stall.z);
-      if (toStall < bestDistance) {
-        bestDistance = toStall;
-        best = d;
-      }
-    }
-    return best;
-  };
-
   // --- vertical repair: measure the finished curve, not the plan ---------
   // Control-point heights are claims; between them the spline interpolates
   // while the terrain does what it likes, so a rise between two samples can
@@ -1088,7 +1148,9 @@ export function* coasterProfileSearch(
   let curve = makeCurve();
   let length = curve.getLength();
   yield 0;
-  let station = stationOn(curve, length);
+  // The station is the curve's start as well as the plan's: control 0 is the
+  // start pose, and a closed Catmull-Rom passes through its control points.
+  const station = stationS;
   const probe = new Vector3();
   for (let pass = 0; pass < 10; pass += 1) {
     // One repair pass per slice. The loop rebuilds the whole curve and its
@@ -1097,7 +1159,7 @@ export function* coasterProfileSearch(
     // 18.9 ms here and 54.6 ms on CI. Re-measured 9 August 2026, a pass is
     // **0.55-0.8 ms**, comfortably inside the 8 ms a frame is given.
     // `pass + 1`, never `pass`, so that **zero is reserved for the structural
-    // seams above**. Those eight always run; this loop's count is data — it
+    // seams above**. Those seven always run; this loop's count is data — it
     // breaks the moment a pass finds nothing to lift, so a park whose profile
     // already clears the terrain legitimately takes one pass where the
     // canonical seed takes ten. `check:park-boot` has to be able to tell the
@@ -1155,7 +1217,6 @@ export function* coasterProfileSearch(
     if (lifts.size === 0) break;
     curve = makeCurve();
     length = curve.getLength();
-    station = stationOn(curve, length);
   }
   yield 0;
 
@@ -1185,12 +1246,8 @@ export function* coasterProfileSearch(
 
 
 /** {@link coasterProfileSearch}, driven straight through. */
-export function coasterProfile(
-  plan: SolvedRailRoute,
-  rng: Rng,
-  stall: { readonly x: number; readonly z: number },
-): CoasterProfile {
-  const search = coasterProfileSearch(plan, rng, stall);
+export function coasterProfile(plan: SolvedRailRoute, rng: Rng): CoasterProfile {
+  const search = coasterProfileSearch(plan, rng);
   for (;;) {
     const step = search.next();
     if (step.done) return step.value;

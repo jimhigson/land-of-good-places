@@ -256,7 +256,7 @@ function pinchedSample(
 /**
  * The cruiser finish's yields, for the boot's piece counts: the **structural
  * seams** are the yields that carry zero (a fixed property of
- * `coasterProfileSearch`; `check:park-boot` asserts exactly eight), the rest
+ * `coasterProfileSearch`: seven of them), the rest
  * are its vertical repair passes (`pass + 1`), which are data.
  */
 var cruiserFinishSeams = 0;

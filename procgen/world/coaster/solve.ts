@@ -106,7 +106,7 @@ function planCoaster(seed: CoasterSeed, avoid: CoasterRoute | null): PlannedCoas
   // never searches (`docs/design/PREBUILT-PARKS.md`).
   const rng = new Rng(PARK_SEED ^ options.salt);
   const plan = solveCruiserRoute(coasterRouteBriefs(options, rng));
-  const profile = coasterProfile(plan, rng, placedEntry(options.stationStallId));
+  const profile = coasterProfile(plan, rng);
   const route = new CoasterRoute({ plan, profile });
   const { exitX, exitZ } = planExit(route, seed.stationStallId);
   return { name: seed.name, route, stationStallId: seed.stationStallId, exitX, exitZ };
@@ -211,8 +211,7 @@ export function* finishCruiserPlanSearch(
   solved: SolvedRailRoute,
   rng: Rng,
 ): Generator<number, PlannedCoaster, void> {
-  const stall = placedEntry(CRUISER_SEED.stationStallId);
-  const profile = yield* coasterProfileSearch(solved, rng, stall);
+  const profile = yield* coasterProfileSearch(solved, rng);
   const route = new CoasterRoute({ plan: solved, profile });
   const { exitX, exitZ } = planExit(route, CRUISER_SEED.stationStallId);
   return {
