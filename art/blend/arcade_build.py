@@ -88,7 +88,21 @@ from arcade_constants import (  # noqa: E402
     ARCADE_HALF_X,
     ARCADE_TOP_Y,
     ARCADE_VESTIBULE_DEPTH,
+    ARCADE_CABINET_DEPTH,
+    ARCADE_CABINET_HEIGHT,
+    ARCADE_CABINET_PANEL_Y,
+    ARCADE_CABINET_SCREEN_Y,
+    ARCADE_CABINET_SLOTS,
+    ARCADE_CABINET_WIDTH,
+    ARCADE_ROOM_HALF_X,
+    ARCADE_ROOM_HALF_Z,
+    ARCADE_ROOM_WALL_HALF,
+    ARCADE_ROOM_WALL_HEIGHT,
 )
+
+#: Every cabinet shape the slots name, Keeb-Kerb's first.
+CABINET_MODELS = ("keeb", "a", "b", "c")
+assert {s["model"] for s in ARCADE_CABINET_SLOTS} <= set(CABINET_MODELS), "a slot names a cabinet shape nobody builds"
 
 BLEND = os.path.join(REPO, "art", "blend", "arcade.blend")
 
@@ -331,7 +345,7 @@ def text_mesh(body: str, size: float, depth: float):
     curve.font = font
     curve.size = size
     curve.extrude = depth * 0.5
-    curve.resolution_u = 3
+    curve.resolution_u = 2
     curve.align_x = "CENTER"
     curve.fill_mode = "BOTH"
     obj = bpy.data.objects.new("__sign", curve)
@@ -783,6 +797,416 @@ def triangles(objs) -> int:
 
 
 # =============================================================================
+# The room
+# =============================================================================
+
+
+def box_between(x0, x1, z0, z1, y0, y1, drop_bottom=True):
+    """An axis-aligned box from game-frame extents, as Blender lists. Its
+    bottom face is dropped by default: everything here stands on a floor."""
+    verts = [
+        (x0, gz(z0), y0), (x1, gz(z0), y0), (x1, gz(z1), y0), (x0, gz(z1), y0),
+        (x0, gz(z0), y1), (x1, gz(z0), y1), (x1, gz(z1), y1), (x0, gz(z1), y1),
+    ]
+    faces = [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)]
+    if not drop_bottom:
+        faces.append((3, 2, 1, 0))
+    return verts, faces
+
+
+def build_room(coll):
+    parts = {}
+
+    def part(name):
+        parts.setdefault(name, Part(name))
+        return parts[name]
+
+    hx, hz, w = ARCADE_ROOM_HALF_X, ARCADE_ROOM_HALF_Z, ARCADE_ROOM_WALL_HALF
+    height = ARCADE_ROOM_WALL_HEIGHT
+
+    # The floor slab, to the walls' outer faces, so the doorway's threshold
+    # has floor under it. Its top is the floor; nothing draws its underside.
+    part("room-floor").add(*box_between(-hx - w, hx + w, -hz - w, hz + w, -FLOOR_THICKNESS, 0.0))
+
+    # The walls. North and south run the full width; east and west stand
+    # between them, so no two walls overlap at a corner (two tops in one
+    # plane) — the corner's end faces are dropped, being inside the wall
+    # they butt against.
+    def wall(name, x0, x1, z0, z1, cut=None):
+        v, f = box_between(x0, x1, z0, z1, 0.0, height)
+        if cut is not None:
+            v, f = boolean_difference(v, f, [cut])
+            v, f = drop_faces(v, f, on_plane(2, 0.0))
+        part(name).add(v, f)
+
+    wall("room-wall-n", -hx - w, hx + w, -hz - w, -hz + w)
+    door_outline = rounded_rect(
+        -ARCADE_DOOR_HALF, -1.0, ARCADE_DOOR_HALF, ARCADE_DOOR_HEIGHT,
+        ARCADE_DOOR_CORNER_RADIUS, segments=5,
+    )
+    wall("room-wall-s", -hx - w, hx + w, hz - w, hz + w,
+         cut=slab_xy(door_outline, gz(hz + w + 0.5), gz(hz - w - 0.5)))
+    wall("room-wall-w", -hx - w, -hx + w, -hz + w, hz - w)
+    wall("room-wall-e", hx - w, hx + w, -hz + w, hz - w)
+    for name in ("room-wall-w", "room-wall-e"):
+        p = parts[name]
+        # The east and west walls' end faces stand against the north and
+        # south walls' inner faces: hidden, so not drawn.
+        keep = []
+        for face in p.faces:
+            zs = {round(-p.verts[i][1], 6) for i in face}
+            if len(zs) == 1 and abs(abs(next(iter(zs))) - (hz - w)) < 1e-6:
+                continue
+            keep.append(face)
+        p.faces = keep
+
+    # Neon: a pink zigzag along the north wall and a blue one along the west,
+    # above the cabinets, standing off the wall on little clips (the clips
+    # are the tube itself touching the wall at each turn).
+    inner_n = -hz + w
+    inner_w = -hx + w
+    zig = []
+    count = 24
+    for i in range(count + 1):
+        x = -hx + w + 0.6 + (2 * (hx - w) - 1.2) * i / count
+        y = NEON_Y + (NEON_AMPLITUDE if i % 2 else -NEON_AMPLITUDE)
+        zig.append((x, gz(inner_n + NEON_STANDOFF), y))
+    part("room-neon-pink").add(*sweep_path(zig, NEON_RADIUS, sides=6, up=(0.0, 1.0, 0.0), closed=False))
+    zig = []
+    count = 16
+    for i in range(count + 1):
+        z = -hz + w + 0.6 + (2 * (hz - w) - 1.2) * i / count
+        y = NEON_Y + (NEON_AMPLITUDE if i % 2 else -NEON_AMPLITUDE)
+        zig.append((inner_w + NEON_STANDOFF, gz(z), y))
+    part("room-neon-blue").add(*sweep_path(zig, NEON_RADIUS, sides=6, up=(1.0, 0.0, 0.0), closed=False))
+
+    # Spotlight cans on the north and west wall tops, leaning in over the floor.
+    cans = [(x, -hz, 0.0) for x in (-7.0, -3.5, 0.0, 3.5, 7.0)] + [(-hx, z, 90.0) for z in (-3.2, 0.4, 4.0)]
+    for x, z, yaw in cans:
+        # Built facing +Z (into the room from the north wall), then turned.
+        turn = Matrix.Rotation(math.radians(yaw), 4, "Z")
+        at = Matrix.Translation((x, gz(z), height))
+        bracket = at @ turn
+        part("room-lamps").add(*box(0.18, 0.5, 0.12), bracket @ Matrix.Translation((0.0, -0.25 + 0.05, 0.06)))
+        lean = Matrix.Translation((0.0, -0.45, 0.32)) @ Matrix.Rotation(math.radians(-55), 4, "X")
+        can = bracket @ lean
+        part("room-lamps").add(*tube(0.2, 0.42, 14, z0=-0.21), can)
+        part("room-lamps").add(*tube(0.06, 0.3, 6, z0=-0.3), bracket @ Matrix.Translation((0.0, -0.32, 0.0)))
+        part("room-lamp-glow").add(*tube(0.165, 0.03, 10, z0=-0.225), can)
+
+    # The carpet: confetti on a fixed lattice with a fixed jitter, three
+    # colours, three shapes. 2 cm proud — a distinct plane, never the
+    # floor's own — and drawn without bottoms.
+    shapes = (
+        star_outline(0.26, 0.12),
+        [(0.2 * math.cos(a), 0.2 * math.sin(a)) for a in (i * TAU / 8 for i in range(8))],
+        [(-0.3, -0.06), (-0.1, 0.1), (0.1, -0.06), (0.3, 0.1), (0.3, -0.02), (0.1, -0.18), (-0.1, -0.02), (-0.3, -0.18)],
+    )
+    names = ("room-confetti-a", "room-confetti-b", "room-confetti-c")
+    cols = int((2 * (hx - w)) / CONFETTI_STEP)
+    rows = int((2 * (hz - w)) / CONFETTI_STEP)
+    for r in range(rows):
+        for c in range(cols):
+            k = r * cols + c
+            jx, jz, spin = JITTER[k % len(JITTER)]
+            x = -hx + w + (c + 0.5 + jx) * CONFETTI_STEP
+            z = -hz + w + (r + 0.5 + jz) * CONFETTI_STEP
+            if under_a_cabinet(x, z):
+                continue  # nobody sees carpet under a cabinet
+            outline = shapes[(k * 7 + r) % 3]
+            m = Matrix.Translation((x, gz(z), 0.0)) @ Matrix.Rotation(spin, 4, "Z")
+            part(names[(k + r) % 3]).add(*confetti(outline, CONFETTI_PROUD), m)
+
+    return {name: p.emit(coll) for name, p in sorted(parts.items())}
+
+
+def under_a_cabinet(x: float, z: float) -> bool:
+    """Is room-local (x, z) within any slot's cabinet footprint (plus a hand)?"""
+    for slot in ARCADE_CABINET_SLOTS:
+        turned = slot["facing"] % 180 != 0
+        hw = (ARCADE_CABINET_DEPTH if turned else ARCADE_CABINET_WIDTH) * 0.5 + 0.2
+        hd = (ARCADE_CABINET_WIDTH if turned else ARCADE_CABINET_DEPTH) * 0.5 + 0.2
+        if abs(x - slot["x"]) < hw and abs(z - slot["z"]) < hd:
+            return True
+    return False
+
+
+def confetti(outline_xy, proud):
+    """A flat shape lying ``proud`` over the floor: its top only.
+
+    No sides and no bottom. Two centimetres of edge is invisible from a
+    camera pitched at 38°, and drawing it cost more than half of the room's
+    triangles and bytes (the sides are hard 90° creases, so every edge vertex
+    is split). The top is its own plane, 2 cm over the floor's, so the two
+    never fight (ART_DIRECTION §7).
+    """
+    n = len(outline_xy)
+    verts = [(x, y, proud) for x, y in outline_xy]
+    cx = sum(p[0] for p in outline_xy) / n
+    cy = sum(p[1] for p in outline_xy) / n
+    verts.append((cx, cy, proud))
+    faces = [(i, (i + 1) % n, n) for i in range(n)]
+    return verts, faces
+
+
+FLOOR_THICKNESS = 0.3
+NEON_Y = 3.55
+NEON_AMPLITUDE = 0.16
+NEON_STANDOFF = 0.09
+NEON_RADIUS = 0.055
+CONFETTI_STEP = 1.6
+CONFETTI_PROUD = 0.02
+#: A fixed jitter table (fractions of a lattice step, and a spin), so the
+#: carpet is irregular without a random number generator.
+JITTER = [
+    (0.12, -0.18, 0.3), (-0.2, 0.1, 1.9), (0.25, 0.22, 4.1), (-0.08, -0.25, 2.6),
+    (0.18, 0.05, 5.2), (-0.24, -0.1, 0.9), (0.05, 0.27, 3.4), (-0.15, 0.2, 1.2),
+    (0.27, -0.06, 2.2), (-0.03, -0.14, 4.8), (0.14, 0.12, 0.5), (-0.27, 0.03, 3.9),
+    (0.08, -0.26, 5.9), (-0.12, 0.24, 2.9), (0.22, -0.2, 1.6),
+]
+
+
+# =============================================================================
+# The cabinets
+# =============================================================================
+
+
+def build_cabinet(model: str, coll):
+    """One cabinet, about its own origin: floor centre, screen facing +Z."""
+    parts = {}
+
+    def part(suffix):
+        name = f"cab-{model}-{suffix}"
+        parts.setdefault(name, Part(name))
+        return parts[name]
+
+    half_w = ARCADE_CABINET_WIDTH * 0.5
+    half_d = ARCADE_CABINET_DEPTH * 0.5
+    trim_r = CAB_TRIM_RADIUS
+    side = half_w - trim_r  # the body's side faces; the trim rides on them
+    back = -half_d + trim_r
+    top = ARCADE_CABINET_HEIGHT
+    panel_y = ARCADE_CABINET_PANEL_Y
+
+    profile_pts = [
+        (back, 0.0),
+        (CAB_BASE_FRONT_Z, 0.0),
+        (CAB_BASE_FRONT_Z, panel_y - 0.12),
+        (CAB_SCREEN_FOOT_Z, panel_y - 0.12),
+        (CAB_SCREEN_TOP_Z, CAB_SCREEN_TOP_Y),
+        (CAB_MARQUEE_Z, CAB_SCREEN_TOP_Y + 0.08),
+        (CAB_MARQUEE_Z, top),
+        (back, top - 0.08),
+    ]
+    radii = [0.0, 0.0, 0.0, 0.0, 0.03, 0.04, 0.12, 0.12]
+    profile = fillet(profile_pts, radii, 3)
+    v, f = prism_x(profile, -side, side, bevel=0.04, bevel_segments=1)
+    v, f = drop_faces(v, f, on_plane(2, 0.0))
+    part("body").add(v, f)
+
+    # The T-moulding round each side.
+    for sx in (-1, 1):
+        loop = [(sx * side, gz(z), y) for z, y in offset_polygon(profile, 0.0)]
+        part("trim").add(*sweep_path(loop, trim_r, sides=6, up=(1.0, 0.0, 0.0), closed=True))
+
+    # The control panel: a sloped slab whose front edge is the footprint's.
+    panel = [
+        (CAB_SCREEN_FOOT_Z - 0.05, panel_y - 0.14),
+        (half_d, panel_y - 0.14),
+        (half_d, panel_y),
+        (CAB_SCREEN_FOOT_Z - 0.05, panel_y + 0.1),
+    ]
+    part("panel").add(*prism_x(panel, -side, side, bevel=0.025, bevel_segments=1, bevel_all=True))
+    slope = math.atan2(0.1, half_d - (CAB_SCREEN_FOOT_Z - 0.05))
+
+    def panel_top(z):
+        z0 = CAB_SCREEN_FOOT_Z - 0.05
+        return panel_y + 0.1 - 0.1 * (z - z0) / (half_d - z0)
+
+    on_panel = Matrix.Rotation(slope, 4, "X")
+    sx_, sz_ = -0.38, 0.3
+    base = Matrix.Translation((sx_, gz(sz_), panel_top(sz_) - 0.01)) @ on_panel
+    part("stick").add(*tube(0.075, 0.02, 10), base)
+    part("stick").add(*tube(0.022, 0.15, 6), base)
+    part("ball").add(*ellipsoid(0.065, 0.065, 0.06, 1), base @ Matrix.Translation((0, 0, 0.19)))
+    for bx, bz in ((-0.02, 0.33), (0.17, 0.28), (0.36, 0.33)):
+        m = Matrix.Translation((bx, gz(bz), panel_top(bz) - 0.01)) @ on_panel
+        part("buttons").add(*tube(0.055, 0.04, 10), m)
+
+    # The screen: a bezel lying on the leaning face, the painted screen on it.
+    foot = Vector((CAB_SCREEN_FOOT_Z, panel_y - 0.12))
+    head = Vector((CAB_SCREEN_TOP_Z, CAB_SCREEN_TOP_Y))
+    along = (head - foot).normalized()
+    tilt = math.atan2(-along.x, along.y)
+    y_mid = ARCADE_CABINET_SCREEN_Y
+    t = (y_mid - foot.y) / (head.y - foot.y)
+    z_mid = foot.x + (head.x - foot.x) * t
+    frame = Matrix.Translation((0.0, gz(z_mid), y_mid)) @ Matrix.Rotation(-tilt, 4, "X")
+    part("bezel").add(*rounded_box(2 * side - 0.12, 0.06, CAB_BEZEL_H, 0.04, 1), frame @ Matrix.Translation((0, -0.01, 0)))
+    sw, sh = CAB_SCREEN_W, CAB_SCREEN_H
+    sv, sf = box(sw, 0.02, sh)
+    m = frame @ Matrix.Translation((0, -0.045, 0))
+    sv = [tuple(m @ Vector(v)) for v in sv]
+    part("screen").add(sv, sf, uvs=face_uvs(sv, sf, m.inverted(), (-sw / 2, -sh / 2), (sw / 2, sh / 2)))
+
+    # The marquee: a painted light box on the marquee's face.
+    mq_lo = CAB_SCREEN_TOP_Y + 0.14
+    mq_hi = top - 0.1
+    mw, mh = 2 * side - 0.14, mq_hi - mq_lo
+    mv, mf = box(mw, 0.04, mh)
+    m = Matrix.Translation((0.0, gz(CAB_MARQUEE_Z + 0.01), (mq_lo + mq_hi) * 0.5))
+    mv = [tuple(m @ Vector(v)) for v in mv]
+    part("marquee").add(mv, mf, uvs=face_uvs(mv, mf, m.inverted(), (-mw / 2, -mh / 2), (mw / 2, mh / 2)))
+
+    # The crest over the marquee — each shape's silhouette — and its side art.
+    crest_depth = CAB_MARQUEE_Z - back
+    crest_y = gz((CAB_MARQUEE_Z + back) * 0.5 - 0.02)
+    crest = CRESTS[model](side)
+    if crest is not None:
+        part("body").add(*slab_xy([(x, top - 0.05 + z) for x, z in crest], crest_y - crest_depth * 0.45, crest_y + crest_depth * 0.45))
+
+    art_x = side + 0.012
+    for sx in (-1, 1):
+        turn = Matrix.Rotation(math.radians(90 * sx), 4, "Z")
+        for (az, ay, kind, size) in SIDE_ART[model]:
+            if kind == "star":
+                outline = star_outline(size, size * 0.46)
+            elif kind == "dot":
+                outline = [(size * math.cos(a), size * math.sin(a)) for a in (i * TAU / 10 for i in range(10))]
+            else:  # "bolt"
+                outline = [(x * size, z * size) for x, z in BOLT]
+            v, f = slab_xy(outline, -0.012, 0.012)
+            part("art").add(v, f, Matrix.Translation((sx * art_x, gz(az), ay)) @ turn)
+
+    if model == "keeb":
+        # Bubbles drifting up each side — Keeb-Kerb's motif, before the
+        # Engineer has drawn the hero: round, floaty, nobody's logo.
+        for sx in (-1, 1):
+            for bz, by, br in KEEB_BUBBLES:
+                part("bubbles").add(*icosphere_scaled(br, (0.35, 1.0, 1.0)),
+                                    Matrix.Translation((sx * (side + 0.0), gz(bz), by)))
+        # The star topper, glowing, standing on the crest.
+        outline = star_outline(0.3, 0.14)
+        part("topper").add(*prism_star(outline, 0.12), Matrix.Translation((0.0, gz(-0.15), top + 0.42)))
+
+    return {name: p.emit(coll) for name, p in sorted(parts.items())}
+
+
+def icosphere_scaled(radius, scale):
+    v, f = icosphere(radius, 1)
+    return [(p[0] * scale[0], p[1] * scale[1], p[2] * scale[2]) for p in v], f
+
+
+def crest_rounded(side):
+    """A soft dome across the top."""
+    pts = []
+    for i in range(13):
+        a = math.pi * i / 12
+        pts.append((side * math.cos(a), 0.22 * math.sin(a)))
+    return pts
+
+
+def crest_scallops(side):
+    """Three scallops, like a shell or a cloud."""
+    pts = [(side, 0.0)]
+    for k in range(3):
+        cx = side - (2 * k + 1) * side / 3
+        r = side / 3
+        for i in range(1, 8):
+            a = math.pi * i / 8
+            pts.append((cx + r * math.cos(a), 0.06 + 0.2 * math.sin(a)))
+    pts.append((-side, 0.0))
+    return pts
+
+
+def crest_crown(side):
+    """Three rounded points, like a crown."""
+    return [(side, 0.0), (side, 0.18), (side * 0.62, 0.34), (side * 0.36, 0.14), (0.0, 0.4),
+            (-side * 0.36, 0.14), (-side * 0.62, 0.34), (-side, 0.18), (-side, 0.0)]
+
+
+def crest_cloud(side):
+    """Keeb-Kerb's: a big soft cloud, its star topper on top."""
+    pts = [(side, 0.0)]
+    bumps = ((side * 0.62, side * 0.38, 0.12), (0.0, side * 0.5, 0.2), (-side * 0.62, side * 0.38, 0.12))
+    for cx, r, lift in bumps:
+        for i in range(1, 8):
+            a = math.pi * i / 8
+            pts.append((cx + r * math.cos(a), lift + r * 0.6 * math.sin(a)))
+    pts.append((-side, 0.0))
+    return pts
+
+
+CRESTS = {"keeb": crest_cloud, "a": crest_rounded, "b": crest_scallops, "c": crest_crown}
+
+#: Side art per shape: (game z, y, kind, size), cabinet-local, on each side panel.
+SIDE_ART = {
+    "keeb": [(-0.2, 1.95, "star", 0.22), (0.0, 0.55, "star", 0.14)],
+    "a": [(-0.2, 1.85, "star", 0.24), (-0.15, 0.6, "star", 0.16)],
+    "b": [(-0.22, 1.9, "dot", 0.16), (-0.05, 1.35, "dot", 0.1), (-0.25, 0.55, "dot", 0.2)],
+    "c": [(-0.18, 1.75, "bolt", 0.5), (-0.1, 0.55, "star", 0.15)],
+}
+BOLT = [(0.12, 0.5), (-0.22, -0.02), (0.0, -0.02), (-0.14, -0.5), (0.24, 0.08), (0.02, 0.08)]
+KEEB_BUBBLES = [(-0.35, 1.3, 0.1), (-0.05, 1.05, 0.07), (-0.38, 0.85, 0.06), (-0.18, 2.35, 0.08)]
+
+CAB_TRIM_RADIUS = 0.035
+CAB_BASE_FRONT_Z = 0.22
+CAB_SCREEN_FOOT_Z = 0.12
+CAB_SCREEN_TOP_Z = -0.04
+CAB_SCREEN_TOP_Y = 2.24
+CAB_MARQUEE_Z = 0.2
+CAB_BEZEL_H = 0.9
+CAB_SCREEN_W = 1.0
+CAB_SCREEN_H = 0.74
+
+
+# =============================================================================
+# Assertions for the room and the cabinets
+# =============================================================================
+
+
+def assert_room(objects) -> None:
+    hx, hz, w = ARCADE_ROOM_HALF_X, ARCADE_ROOM_HALF_Z, ARCADE_ROOM_WALL_HALF
+    for name, obj in objects.items():
+        for v in world_verts(obj):
+            gx, gy, gzv = v.x, v.z, -v.y
+            assert abs(gx) <= hx + w + 1e-3 and abs(gzv) <= hz + w + 1e-3, (
+                f"{name} reaches past the room's outer walls at ({gx:.3f}, {gzv:.3f})"
+            )
+            # The doorway is clear: nothing stands in the hole in the south wall.
+            if (abs(gx) < ARCADE_DOOR_HALF - 1e-3 and hz - w + 1e-3 < gzv < hz + w - 1e-3
+                    and 1e-3 < gy < ARCADE_DOOR_HEIGHT - ARCADE_DOOR_CORNER_RADIUS):
+                raise AssertionError(f"{name} stands in the doorway at ({gx:.3f}, {gy:.3f}, {gzv:.3f})")
+    # The walls' faces are where dimensions.ts says, measured.
+    north = objects["room-wall-n"]
+    zs = sorted({round(-v.y, 4) for v in world_verts(north)})
+    assert abs(zs[0] - (-hz - w)) < 1e-3 and abs(zs[-1] - (-hz + w)) < 1e-3, f"north wall faces at {zs[0]}, {zs[-1]}"
+    tops = max(v.z for o in objects.values() if o.name.startswith("room-wall") for v in world_verts(o))
+    assert abs(tops - ARCADE_ROOM_WALL_HEIGHT) < 1e-3, f"walls are {tops:.3f} m, not {ARCADE_ROOM_WALL_HEIGHT}"
+    print(f"  room: {2 * hx:.1f} × {2 * hz:.1f} m to the wall centres, walls {ARCADE_ROOM_WALL_HEIGHT} m, doorway clear")
+
+
+def assert_cabinet(model, objects) -> None:
+    hw, hd = ARCADE_CABINET_WIDTH * 0.5, ARCADE_CABINET_DEPTH * 0.5
+    lo_z, hi_z, top = 1e9, -1e9, -1e9
+    for name, obj in objects.items():
+        for v in world_verts(obj):
+            gx, gy, gzv = v.x, v.z, -v.y
+            assert abs(gx) <= hw + 1e-3 and abs(gzv) <= hd + 1e-3, (
+                f"{name} reaches outside the {ARCADE_CABINET_WIDTH} × {ARCADE_CABINET_DEPTH} m footprint "
+                f"at ({gx:.3f}, {gy:.3f}, {gzv:.3f})"
+            )
+            lo_z, hi_z, top = min(lo_z, gzv), max(hi_z, gzv), max(top, gy)
+    assert hi_z > hd - 0.01 and lo_z < -hd + 0.01, f"cab-{model} does not fill its footprint's depth ({lo_z:.3f}..{hi_z:.3f})"
+    screen = objects[f"cab-{model}-screen"]
+    ys = [v.z for v in world_verts(screen)]
+    centre = (min(ys) + max(ys)) * 0.5
+    assert abs(centre - ARCADE_CABINET_SCREEN_Y) < 0.03, f"cab-{model}'s screen centre is {centre:.3f}, not {ARCADE_CABINET_SCREEN_Y}"
+    assert len(screen.data.uv_layers) == 1, f"cab-{model}-screen has no UVs"
+    print(f"  cab-{model}: footprint ok, top {top:.3f} m, screen centre {centre:.3f} m")
+
+
+# =============================================================================
 # Main
 # =============================================================================
 
@@ -796,6 +1220,21 @@ def main() -> None:
     print(summarise(exterior.values()))
     print(f"  exterior: {len(exterior)} nodes, {ext_tris} triangles (budget {EXTERIOR_TRIANGLE_BUDGET})")
     assert ext_tris <= EXTERIOR_TRIANGLE_BUDGET, f"exterior is {ext_tris} triangles, over {EXTERIOR_TRIANGLE_BUDGET}"
+
+    room = build_room(collection("room"))
+    assert_room(room)
+    room_tris = triangles(room.values())
+    print(summarise(room.values()))
+    print(f"  room: {len(room)} nodes, {room_tris} triangles (budget {ROOM_TRIANGLE_BUDGET})")
+    assert room_tris <= ROOM_TRIANGLE_BUDGET, f"room is {room_tris} triangles, over {ROOM_TRIANGLE_BUDGET}"
+
+    for model in CABINET_MODELS:
+        cab = build_cabinet(model, collection(f"cab-{model}"))
+        assert_cabinet(model, cab)
+        tris = triangles(cab.values())
+        print(summarise(cab.values()))
+        print(f"  cab-{model}: {len(cab)} nodes, {tris} triangles (budget {CABINET_TRIANGLE_BUDGET})")
+        assert tris <= CABINET_TRIANGLE_BUDGET, f"cab-{model} is {tris} triangles, over {CABINET_TRIANGLE_BUDGET}"
 
     for font in list(bpy.data.fonts):
         if font.users == 0:
