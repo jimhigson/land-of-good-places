@@ -26,8 +26,17 @@ Branch `feat/map-indoors-789`, worktree `.claude/worktrees/map-indoors`, draft P
 - Invariant green 16/16 seeds. Red (throwaway worktree, diff in scratchpad inv-redproof.diff): castle
   way out moved into the facade -> "not clear ground" + "put-down moves her 0.750 m"; reptile wayOut
   null -> "no way out"; library 10 m back into the cella -> "cannot be walked to from the gate".
-  Library only 4 m back (onto its steps) is NOT caught by the invariant: a legit standable spot;
-  the browser check's 1 cm door pin is what catches a moved door.
+  CORRECTION (review, comment 7344964372): the browser check's 1 cm pin is to `wayOut()` itself, so it
+  CANNOT catch a moved door — the reviewer moved the library's 4 m and it stayed green. Fixed by
+  `wayOutIsAtItsDoor` in the invariant: measured against each door's own walk-in band (castleFrontDoorBand,
+  Hotel.towerDoorBand, library/reptile doorBands()[0]) and drawn front (drawnDoorstep: entrance-steps,
+  tower-door-glow, shell-steps, rh-mouth). Clauses: out of the trigger by PLAYER_RADIUS; |across| within
+  halfAcross - radius; not more than radius up the drawn front; within 8 m of the trigger; facing the band yaw
+  (0.05 rad). Measured on 16 seeds (scratchpad measure2.log): castle along 3.25 (0.37-0.54 m behind the steps'
+  edge), hotel 4.0, library 6.42-6.52 (front 4.30-4.51), reptile 4.37. Red proof (inv2-redproof.diff,
+  inv2-red.log, seeds 5 and 0): library 4 m in -> "1.97 m up its drawn front"; hotel 3 m sideways -> "not
+  within its 3.40 m opening"; reptile 10 m out -> "13.18 m out from its trigger"; castle facing PI -> "faces
+  3.14 rad off". Green 16/16.
 - check:exits (NOT_DRIVEN key updated), park-map, hud-during-rides, castle, hotel, library,
   reptile-house, tap-spacing: all exit 0. tsc + typecheck:test exit 0.
 - Preview https://pr-794-2453830-land-of-good-places.blockstack.workers.dev/hotel loaded headless, works;
@@ -46,8 +55,21 @@ check:served-map-indoors on CI (SwiftShader): 16m19s; shard 12 18m26s of 30m (11
 The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` there was overwritten by the
 #790 engineer and briefly clobbered #794's body (restored from GraphQL userContentEdits). Use unique names.
 
+## Review round 1 (all in commits 10ee6b7e, 029e2af4)
+- openAreaAt no longer memoises []; openAreaOf(garden) asks each building's wayOut().
+- ReptileHouse.wayOut reads its doormat getter. Building.leaveNow refuses while riding.
+- Game.leaveBuilding no longer cancels the walk (changeTo does it on accept).
+- Castle frontDoor zone gated on BuildingZoneState.inside -> tapping the castle from inside refuses.
+- check: keyring rack picked from the hotel lobby (used on arrival; red under attraction-walk-only);
+  castle tapped from its roof (refused; red under own-door-offered: "moved her to castle.mall");
+  pets vs boot count. NB the keyring view moves her 3.5 m to the rack on arrival (same outdoors), so
+  that case's arrival is "the rack was used", which Selection only does within reach.
+- NOT changed: a tap on the castle's steps inside the trigger band from inside takes her out and in
+  (reachable open ground); same as walking there.
+
 ## Next
-PR body with red/green evidence, mark ready (after CI green). Don't merge.
+Full green run + node checks, PR body, push, CI green -> SendMessage main with head sha. Don't merge.
+GAME_DESIGN #24 still waits on Jim.
 
 ## Port
 Dev server 5811 (pid in scratchpad vite5811.pid). Kill by PID.
