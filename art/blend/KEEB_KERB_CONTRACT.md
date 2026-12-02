@@ -156,7 +156,8 @@ is unambiguous.
 
 ## The face atlas
 
-One embedded image, `keebKerb-face`: **2048 × 1024, 8 × 4 cells of 256 px.**
+One embedded PNG: **2048 × 1024, 8 × 4 cells of 256 px.** Its name and
+sampler are in the measured facts.
 Rows 0–1 (top) are eye frames; rows 2–3 are mouth frames. Frame k of a kind
 is at **column k % 8, row k // 8** of that kind. Every cell maps the same
 square of the face, so:
@@ -174,7 +175,14 @@ square of the face, so:
 - **mouth frame 15 (column 7, row 3) is pure white**, and every non-face
   primitive's UVs point at its middle. A shared material that samples the
   atlas leaves their slot colours untouched;
-- each island sits at least 9 px inside its cell, so mipmaps never bleed.
+- **Mipmaps are not stored** (a glTF image is a plain PNG). The sampler asks
+  for `LINEAR_MIPMAP_LINEAR`, and 2048 × 1024 is a power of two, so let the
+  loader generate them (`generateMipmaps`, three's default). Each island sits
+  at least 9 px inside its cell, and each cell paints cream ground 10 % past
+  the island's edge. So filtering stays inside one frame down to the 32 px
+  mip, and below that only the face's rim lightens a little.
+- The atlas is sRGB (`texture.colorSpace = SRGBColorSpace`), and glTF UVs
+  want `flipY = false`, as GLTFLoader sets.
 
 **Eye frames**, in order:
 
@@ -210,23 +218,11 @@ Cells 13–15 are plain ground.
 
 Cells 11–14 are plain ground; 15 is white.
 
-**`figure.ts`'s expressions**, as frames (a suggestion; the persona's own
-frames replace these while a power is worn):
-
-| expression | eyes | mouth | cheekPuff |
-|---|---|---|---|
-| `calm` | `open` | `smile` | 0 |
-| `happy` | `happy` | `openGrin` | 0 |
-| `determined` | `determined` | `smallSmile` | 0 |
-| `surprised` | `wide` | `smallO` | 0 |
-| `full` | `open` | `flat` | 1 |
-| `ouch` | `ouch` | `smallO` | 0 |
-| `puffy` | `open` | `smallO` | 0.75 |
-| `fierce` | `fierce` | `wideOpenGrin` | 0 |
-| `dreamy` | `halfLid` | `smile` | 0 |
-| `gleeful` | `wide` | `openGrin` | 0 |
-| inhaling | `wide` | `bigO` + `inhale` weight | 0 |
-| blink | `shut` (Spark: `crossShut`) | — | — |
+**Faces by expression.** `EXPRESSIONS` in `keeb_kerb_constants.py` gives
+each of `figure.ts`'s expressions (plus `inhaling`) its eye frame, mouth frame,
+cheekPuff, inhale and blink frame. A face whose eyes are already closed
+blinks with itself, and `cross` blinks with `crossShut`. The measured facts
+list the table, and `keebKerbPersonas.json` carries it to the game (below).
 
 ## Personas: each look's attitude
 
@@ -234,13 +230,33 @@ Jim, 2 December: *"boing should be excitable, spark angry etc, their pose and
 face should represent this"*. Each look has a **rest attitude**, its face and
 its pose. The code holds it as the base it animates on top of. The values
 are `PERSONAS` in `keeb_kerb_constants.py`, and the measured facts list them
-with ready-made glTF quaternions:
+with ready-made glTF quaternions.
+
+**At runtime, read `src/art/assets/keebKerbPersonas.json`.** The export
+writes it, so never copy a number out of this file. It holds:
+
+- `atlas`: the layout. A frame's UV offset is
+  `((k % cols) / cols, (row + floor(k / cols)) / rows)`, where `row` is
+  `eyeRow` or `mouthRow`.
+- `eyeFrames` and `mouthFrames`: frame name to index.
+- `expressions`: the face table above.
+- `coilRestHeight`.
+- `personas`, one per look, each with:
+  - `expression`, and its face spelled out (`eyes`, `mouth`, `cheekPuff`,
+    `inhale`, `blink`);
+  - `nod`, `tilt`, `stretch`, `bodyScale`, `lift`, `coils`;
+  - `ears`, `arms` and `item` as below, with `{L, R}` pairs;
+  - `quaternions`, composed for `middle`, `ear-L-0`, `ear-R-0`,
+    `keebKerb-arm-L`, `keebKerb-arm-R` and `itemInHandR`.
+
+The values:
 
 - **nod**: `middle` about X, positive leans forward (`figure.ts`'s `nod`).
 - **tilt**: `middle` about Z, positive tips the top towards −X.
 - **stretch** `s`: `body` scale (1/√s, s, 1/√s), from the feet.
-- **lift**: `body` and both boots, up, in body widths. For Boing this
-  includes the coil rest height: she stands on her springs.
+- **lift**: `body` and both boots, up, in body widths. Boing (`coils`) also
+  stands on her springs, so add `coilRestHeight` × the coils' current Y
+  scale to the lift as they squash.
 - **ears** `(raise, back)`: `ear-*-0` as above.
 - **arms** `(raise, forward)`: the arm node turns about the shoulder. Raise
   is about the forward axis (positive lifts the paw out and up). Forward
@@ -318,6 +334,8 @@ Measured on the export of src/art/assets/keebKerb.glb and src/art/assets/keebKer
 | COLOR_0 | VEC4, componentType 5123, normalized True; worst distance from a key 1e-05 |
 | triangles | hero file 23980 (base look ≈ 8964), low file 1620 |
 | file sizes | hero 1013 KiB, low 223 KiB |
+| face atlas | image `face-atlas`, image/png, 2048×1024; sampler magFilter 9729, minFilter 9987; no mipmaps stored |
+| runtime tables | `src/art/assets/keebKerbPersonas.json` |
 
 **Joints** (world position at rest, glTF; every rest rotation is the identity):
 
@@ -362,18 +380,35 @@ Measured on the export of src/art/assets/keebKerb.glb and src/art/assets/keebKer
 
 **Personas** — the rest attitude of each look. Quaternions are glTF (x, y, z, w), local to the named node:
 
-- **base**: eyes `open`, mouth `openGrin`, cheekPuff 0.0, inhale 0.0; nod 0.0, tilt 0.07, stretch 1.0 (`body` scale (1.0, 1.0, 1.0)), lift 0.0 (body widths, boots too); ears (raise, back) L (0.18, 0.0) R (0.12, 0.0); arms (raise, forward) L (0.3, 0.15) R (0.3, 0.15); item (pitch, roll) (0.0, 0.0).
+- **base**: expression `cheerful` (eyes `open`, mouth `openGrin`, cheekPuff 0.0, inhale 0.0, blink `shut`); nod 0.0, tilt 0.07, stretch 1.0 (`body` scale (1.0, 1.0, 1.0)), lift 0.0 (body widths, boots too); ears (raise, back) L (0.18, 0.0) R (0.12, 0.0); arms (raise, forward) L (0.3, 0.15) R (0.3, 0.15); item (pitch, roll) (0.0, 0.0).
   `middle` (0.0, 0.0, 0.03499, 0.99939); `ear-L-0` (0.0, 0.0, 0.08988, 0.99595); `ear-R-0` (0.0, 0.0, -0.05996, 0.9982); `keebKerb-arm-L` (-0.0112, -0.07409, 0.14902, 0.98599); `keebKerb-arm-R` (-0.0112, 0.07409, -0.14902, 0.98599); `item in hand-R` (0.0112, -0.07409, 0.14902, 0.98599)
-- **bubble**: eyes `dreamy`, mouth `smile`, cheekPuff 0.2, inhale 0.0; nod -0.17, tilt -0.08, stretch 1.0 (`body` scale (1.0, 1.0, 1.0)), lift 0.0838 (body widths, boots too); ears (raise, back) L (0.62, 0.3) R (0.4, 0.38); arms (raise, forward) L (0.35, 0.1) R (2.05, 0.45); item (pitch, roll) (0.25, 0.15).
+- **bubble**: expression `dreamy` (eyes `dreamy`, mouth `smile`, cheekPuff 0.2, inhale 0.0, blink `dreamy`); nod -0.17, tilt -0.08, stretch 1.0 (`body` scale (1.0, 1.0, 1.0)), lift 0.0838 (body widths, boots too); ears (raise, back) L (0.62, 0.3) R (0.4, 0.38); arms (raise, forward) L (0.35, 0.1) R (2.05, 0.45); item (pitch, roll) (0.25, 0.15).
   `middle` (-0.08483, -0.00339, -0.03984, 0.99559); `ear-L-0` (0.14231, -0.04559, 0.30163, 0.94164); `ear-R-0` (0.18509, 0.03752, -0.19509, 0.96243); `keebKerb-arm-L` (-0.0087, -0.04922, 0.17389, 0.9835); `keebKerb-arm-R` (-0.19069, 0.11581, -0.83317, 0.50601); `item in hand-R` (0.12494, -0.23708, 0.84579, 0.46134)
-- **spark**: eyes `cross`, mouth `pout`, cheekPuff 0.75, inhale 0.0; nod 0.2, tilt 0.0, stretch 0.95 (`body` scale (1.026, 0.95, 1.026)), lift 0.0 (body widths, boots too); ears (raise, back) L (2.3, 0.22) R (2.3, 0.22); arms (raise, forward) L (-0.1, -0.3) R (1.95, -0.6); item (pitch, roll) (0.5, 0.0).
+- **spark**: expression `cross` (eyes `cross`, mouth `pout`, cheekPuff 0.75, inhale 0.0, blink `crossShut`); nod 0.2, tilt 0.0, stretch 0.95 (`body` scale (1.026, 0.95, 1.026)), lift 0.0 (body widths, boots too); ears (raise, back) L (2.3, 0.22) R (2.3, 0.22); arms (raise, forward) L (-0.1, -0.3) R (1.95, -0.6); item (pitch, roll) (0.5, 0.0).
   `middle` (0.09983, 0.0, 0.0, 0.995); `ear-L-0` (0.04484, -0.1002, 0.90725, 0.40602); `ear-R-0` (0.04484, 0.1002, -0.90725, 0.40602); `keebKerb-arm-L` (-0.00747, 0.14925, -0.04942, 0.98754); `keebKerb-arm-R` (0.2446, -0.16584, -0.79073, 0.5361); `item in hand-R` (-0.36963, -0.03495, 0.80718, 0.45892)
-- **leaf**: eyes `shy`, mouth `smallSmile`, cheekPuff 0.0, inhale 0.0; nod 0.1, tilt 0.17, stretch 1.0 (`body` scale (1.0, 1.0, 1.0)), lift 0.0 (body widths, boots too); ears (raise, back) L (1.15, 0.12) R (1.15, 0.12); arms (raise, forward) L (0.55, 1.2) R (0.55, 1.2); item (pitch, roll) (0.0, 0.0).
+- **leaf**: expression `shy` (eyes `shy`, mouth `smallSmile`, cheekPuff 0.0, inhale 0.0, blink `shy`); nod 0.1, tilt 0.17, stretch 1.0 (`body` scale (1.0, 1.0, 1.0)), lift 0.0 (body widths, boots too); ears (raise, back) L (1.15, 0.12) R (1.15, 0.12); arms (raise, forward) L (0.55, 1.2) R (0.55, 1.2); item (pitch, roll) (0.0, 0.0).
   `middle` (0.0498, -0.00424, 0.08479, 0.99514); `ear-L-0` (0.05032, -0.03261, 0.54286, 0.83768); `ear-R-0` (0.05032, 0.03261, -0.54286, 0.83768); `keebKerb-arm-L` (-0.15333, -0.54343, 0.22412, 0.79432); `keebKerb-arm-R` (-0.15333, 0.54343, -0.22412, 0.79432); `item in hand-R` (0.15333, -0.54343, 0.22412, 0.79432)
-- **boing**: eyes `sparkly`, mouth `hugeGrin`, cheekPuff 0.0, inhale 0.0; nod -0.1, tilt -0.06, stretch 1.12 (`body` scale (0.9449, 1.12, 0.9449)), lift 0.2274 (body widths, boots too); ears (raise, back) L (2.2, 0.1) R (1.95, 0.0); arms (raise, forward) L (1.7, 0.3) R (1.85, 0.3); item (pitch, roll) (0.0, 0.0).
+- **boing**: expression `gleeful` (eyes `sparkly`, mouth `hugeGrin`, cheekPuff 0.0, inhale 0.0, blink `shut`); nod -0.1, tilt -0.06, stretch 1.12 (`body` scale (0.9449, 1.12, 0.9449)), lift 0.1197 (body widths, boots too) and on her coils (coil rest height × the coils' Y scale); ears (raise, back) L (2.2, 0.1) R (1.95, 0.0); arms (raise, forward) L (1.7, 0.3) R (1.85, 0.3); item (pitch, roll) (0.0, 0.0).
   `middle` (-0.04996, -0.0015, -0.02996, 0.9983); `ear-L-0` (0.02267, -0.04454, 0.89009, 0.45303); `ear-R-0` (-0.0, -0.0, -0.8277, 0.56117); `keebKerb-arm-L` (-0.11227, -0.09863, 0.74284, 0.65257); `keebKerb-arm-R` (-0.11934, 0.08994, -0.78965, 0.59508); `item in hand-R` (0.11934, -0.08994, 0.78965, 0.59508)
 
-Blink frames that keep a persona: spark: `crossShut`; every other look blinks with `shut`.
+**Expressions** (`EXPRESSIONS`; `figure.ts`'s names, plus `inhaling`):
+
+| expression | eyes | mouth | cheekPuff | inhale | blink |
+|---|---|---|---|---|---|
+| `calm` | `open` | `smile` | 0.0 | 0.0 | `shut` |
+| `cheerful` | `open` | `openGrin` | 0.0 | 0.0 | `shut` |
+| `happy` | `happy` | `openGrin` | 0.0 | 0.0 | `happy` |
+| `determined` | `determined` | `smallSmile` | 0.0 | 0.0 | `shut` |
+| `surprised` | `wide` | `smallO` | 0.0 | 0.0 | `shut` |
+| `full` | `open` | `flat` | 1.0 | 0.0 | `shut` |
+| `ouch` | `ouch` | `smallO` | 0.0 | 0.0 | `ouch` |
+| `puffy` | `open` | `smallO` | 0.75 | 0.0 | `shut` |
+| `fierce` | `fierce` | `wideOpenGrin` | 0.0 | 0.0 | `shut` |
+| `cross` | `cross` | `pout` | 0.75 | 0.0 | `crossShut` |
+| `dreamy` | `dreamy` | `smile` | 0.2 | 0.0 | `dreamy` |
+| `shy` | `shy` | `smallSmile` | 0.0 | 0.0 | `shy` |
+| `gleeful` | `sparkly` | `hugeGrin` | 0.0 | 0.0 | `shut` |
+| `inhaling` | `wide` | `bigO` | 0.0 | 1.0 | `shut` |
 
 **Front silhouettes** (check:keeb-kerb's metric: 1 − IoU of 10 cm cells, body width 1, each look in its persona):
 
