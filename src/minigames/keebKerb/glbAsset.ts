@@ -1,6 +1,9 @@
 import type { Group, Texture } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type * as HeroGlbModule from '../../art/assets/keebKerbGlb';
+import type * as PetGlbModule from '../../art/assets/keebKerbLowGlb';
 import { base64ToArrayBuffer } from '../../art/style/glb';
+import { chunkPart } from '../../world/lazyChunks';
 
 /**
  * **Keeb-Kerb as the 3D Artist made her** (`art/blend/KEEB_KERB_CONTRACT.md`):
@@ -11,8 +14,9 @@ import { base64ToArrayBuffer } from '../../art/style/glb';
  * on purpose: one skin, morph targets, and an embedded face atlas. Its image
  * decodes asynchronously whoever reads it, so the read is a promise, and the
  * game awaits it while the curtain closes, as it awaits the mini-game's own
- * chunk (`api.ts`). The bytes are a lazy module of their own
- * (`keebKerbGlb.ts`, `pack:keeb-kerb`), so nothing here reaches the boot.
+ * chunk (`api.ts`). The bytes are a lazy chunk of their own
+ * (`keebKerbGlb.ts`, `pack:keeb-kerb`), so nothing here reaches the boot, and
+ * a fetch that fails is retried under a fresh URL like any other chunk's.
  */
 export type KeebKerbAssetKind = 'hero' | 'pet';
 
@@ -24,13 +28,25 @@ export interface KeebKerbAsset {
   readonly atlas: Texture | null;
 }
 
-/** Fetches the packed file and reads it. Browser only: the atlas decodes from its PNG. */
-export async function loadKeebKerbAsset(kind: KeebKerbAssetKind): Promise<KeebKerbAsset> {
-  const base64 =
-    kind === 'hero'
-      ? (await import('../../art/assets/keebKerbGlb')).KEEB_KERB_GLB_BASE64
-      : (await import('../../art/assets/keebKerbLowGlb')).KEEB_KERB_LOW_GLB_BASE64;
-  return readKeebKerbAsset(kind, base64ToArrayBuffer(base64), { images: true });
+const HERO_GLB = chunkPart<typeof HeroGlbModule>('keeb-kerb, the hero', 'src/art/assets/keebKerbGlb.ts', () => import('../../art/assets/keebKerbGlb'));
+const PET_GLB = chunkPart<typeof PetGlbModule>('keeb-kerb, the pet', 'src/art/assets/keebKerbLowGlb.ts', () => import('../../art/assets/keebKerbLowGlb'));
+
+/** Each file, read once for the page: every figure clones its scene. A failed read is forgotten. */
+const reads = new Map<KeebKerbAssetKind, Promise<KeebKerbAsset>>();
+
+/** Fetches the packed file and reads it, once a page. Browser only: the atlas decodes from its PNG. */
+export function loadKeebKerbAsset(kind: KeebKerbAssetKind): Promise<KeebKerbAsset> {
+  const known = reads.get(kind);
+  if (known) return known;
+  const reading = (async () => {
+    const base64 = kind === 'hero' ? (await HERO_GLB.load()).KEEB_KERB_GLB_BASE64 : (await PET_GLB.load()).KEEB_KERB_LOW_GLB_BASE64;
+    return readKeebKerbAsset(kind, base64ToArrayBuffer(base64), { images: true });
+  })();
+  reading.catch(() => {
+    if (reads.get(kind) === reading) reads.delete(kind);
+  });
+  reads.set(kind, reading);
+  return reading;
 }
 
 /**

@@ -105,7 +105,7 @@ import { ABILITIES, ABILITY, type Ability } from '../src/minigames/keebKerb/abil
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
 import { createKeebKerbFigure, type KeebKerbExpression } from '../src/minigames/keebKerb/figure.ts';
-import type { Look } from '../src/minigames/keebKerb/personas.ts';
+import { type Look, PERSONA_REST as LOOK_REST } from '../src/minigames/keebKerb/personas.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { EarChain, type EarBody } from '../src/minigames/keebKerb/earChain.ts';
@@ -980,16 +980,16 @@ for (const [index, definition] of LEVELS.entries()) {
     const giggles = rises(bubble.map((one) => (one.face === 'happy' ? 1 : 0)), 0.5);
     const back = mean(of(bubble, 'nod'));
     if (giggles < 1) fail('personality (bubble): standing about 8 s she never giggles');
-    if (back > TUNING.bubbleNod * PERSONA_SHARE) fail(`personality (bubble): she leans ${back.toFixed(3)} rad on average, not back by ${PERSONA_SHARE} of bubbleNod ${TUNING.bubbleNod}`);
+    if (back > LOOK_REST.bubble.nod * PERSONA_SHARE) fail(`personality (bubble): she leans ${back.toFixed(3)} rad on average, not back by ${PERSONA_SHARE} of her rest nod ${LOOK_REST.bubble.nod}`);
     const spark = idle.get('spark')!;
     const wide = of(spark, 'wide');
     const huffs = rises(wide, Math.min(...wide) + TUNING.huffSwell * 0.5);
     const leansIn = mean(of(spark, 'nod'));
     if (huffs < 2) fail(`personality (spark): standing about 8 s she huffs ${huffs} times (swells by half her huffSwell ${TUNING.huffSwell}), not 2 or more`);
-    if (leansIn < TUNING.sparkNod * PERSONA_SHARE) fail(`personality (spark): she leans in ${leansIn.toFixed(3)} rad on average, under ${PERSONA_SHARE} of sparkNod ${TUNING.sparkNod}`);
+    if (leansIn < LOOK_REST.spark.nod * PERSONA_SHARE) fail(`personality (spark): she leans in ${leansIn.toFixed(3)} rad on average, under ${PERSONA_SHARE} of her rest nod ${LOOK_REST.spark.nod}`);
     const leaf = idle.get('leaf')!;
     const hidden = Math.max(...of(leaf, 'nod'));
-    if (hidden < TUNING.leafNod + TUNING.peekNod * PERSONA_SHARE) fail(`personality (leaf): standing about 8 s her head goes down at most ${hidden.toFixed(3)} rad: she never hides her face (leafNod ${TUNING.leafNod} + peekNod ${TUNING.peekNod})`);
+    if (hidden < LOOK_REST.leaf.nod + TUNING.peekNod * PERSONA_SHARE) fail(`personality (leaf): standing about 8 s her head goes down at most ${hidden.toFixed(3)} rad: she never hides her face (rest nod ${LOOK_REST.leaf.nod} + peekNod ${TUNING.peekNod})`);
     const boing = idle.get('boing')!;
     let stillest = Infinity;
     for (let i = 0; i + FPS / 2 <= boing.length; i += FPS / 10) stillest = Math.min(stillest, range(of(boing.slice(i, i + FPS / 2), 'lean')));
@@ -1038,7 +1038,7 @@ for (const [index, definition] of LEVELS.entries()) {
     if (stamps < 3) fail(`personality (spark): cross after a bump she stamps ${stamps} times, not 3 or more`);
     if (calmed !== 'cross') fail(`personality (spark): once her crossTime is over she wears '${calmed}', not 'cross' again`);
     const leaf = play('leaf', [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.hideTime }]);
-    const hides = Math.max(...of(leaf[2]!, 'nod')) - TUNING.leafNod;
+    const hides = Math.max(...of(leaf[2]!, 'nod')) - LOOK_REST.leaf.nod;
     if (hides < 0.25) fail(`personality (leaf): after a bump her head goes down only ${hides.toFixed(3)} rad more than it rests: she does not hide`);
     const bubble = play('bubble', [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.giggleTime }]);
     if (mostly(bubble[1]!) !== 'surprised') fail(`personality (bubble): bumped she wears '${mostly(bubble[1]!)}', not a gasp ('surprised')`);

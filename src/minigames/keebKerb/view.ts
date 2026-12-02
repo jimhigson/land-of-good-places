@@ -24,6 +24,7 @@ import {
 import { toonMaterial } from '../../art/style/materials';
 import { damp } from '../../core/mathUtils';
 import { Batch } from './build';
+import type { KeebKerbAsset } from './glbAsset';
 import { createHero, type HeroModel } from './hero';
 import type { LevelDefinition, LevelTheme } from './levels';
 import { TUNING } from './tuning';
@@ -154,7 +155,7 @@ export class KeebView {
   private readonly levels: LevelView[] = [];
   private current: LevelView | null = null;
 
-  readonly hero: HeroModel = createHero();
+  readonly hero: HeroModel;
   private readonly bubble: Mesh;
   private readonly streaks: Mesh[] = [];
   private readonly stars: Mesh[] = [];
@@ -202,7 +203,9 @@ export class KeebView {
   private time = 0;
   private sparkleSeed = 1;
 
-  constructor(definitions: readonly LevelDefinition[]) {
+  /** `asset`: the Artist's Keeb-Kerb (`glbAsset.ts`); null draws the primitive figure. */
+  constructor(definitions: readonly LevelDefinition[], asset: KeebKerbAsset | null = null) {
+    this.hero = createHero(asset);
     this.levelMaterial.vertexColors = true;
     this.farMaterial.vertexColors = true;
 

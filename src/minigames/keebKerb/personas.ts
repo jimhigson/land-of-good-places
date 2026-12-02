@@ -1,3 +1,4 @@
+import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
 import type { Ability } from './abilities';
 import type { KeebKerbExpression } from './figure';
 import type { Stance } from './outfits';
@@ -24,7 +25,8 @@ import { TUNING } from './tuning';
  * paused clock stills her, a run looks the same every time and at every frame
  * rate, and taking a power off leaves nothing of it behind. Only what happens
  * to her (a bump, a treat, a landing) and how long she has been standing about
- * are remembered. Numbers are in `tuning.ts`.
+ * are remembered. How far each look leans at rest is the Artist's, beside her
+ * model ({@link PERSONA_REST}); every other number is in `tuning.ts`.
  */
 
 /** A copy power, or none. */
@@ -48,6 +50,14 @@ export const PERSONA_FACES: Readonly<Record<Look, PersonaFaces>> = {
   leaf: { rest: 'shy', going: 'calm', bumped: 'ouch', treat: 'shy' },
   boing: { rest: 'gleeful', going: 'gleeful', bumped: 'ouch', treat: 'gleeful' },
 };
+
+/**
+ * Radians, each look at rest: `nod` leans her top towards you (+) or back,
+ * `tilt` rocks her to her left (+). The Artist's, written beside the model
+ * (`art/blend/keeb_kerb_constants.py` PERSONAS, exported to
+ * `keebKerbPersonas.json`), so the model's rest pose and the game's agree.
+ */
+export const PERSONA_REST: Readonly<Record<Look, { readonly nod: number; readonly tilt: number }>> = PERSONAS.personas;
 
 export interface PersonaMoment {
   /** Seconds: the pose's clock. */
@@ -126,6 +136,7 @@ export class Persona {
     const { time: t, onGround, walking, mood } = moment;
     const dt = Math.max(0, moment.dt);
     const faces = PERSONA_FACES[this.look];
+    const rest = PERSONA_REST[this.look];
 
     // What just happened.
     this.sinceBump += dt;
@@ -155,15 +166,15 @@ export class Persona {
         const slot = Math.floor(t / TUNING.curiousGap);
         const way = (k: number): number => CURIOUS_WAYS[((k % 4) + 4) % 4]! * TUNING.curiousTilt;
         const u = Math.min(1, (t - slot * TUNING.curiousGap) / TILT_SWING);
-        stance.lean += TUNING.baseTilt + way(slot - 1) + (way(slot) - way(slot - 1)) * u * u * (3 - 2 * u);
+        stance.lean += rest.tilt + way(slot - 1) + (way(slot) - way(slot - 1)) * u * u * (3 - 2 * u);
         stance.tall += Math.sin(t * 3.2) * TUNING.cheerfulBob;
         if (onGround) stance.lift += Math.abs(Math.sin(t * 9)) * TUNING.cheerfulSkip * walking;
         stance.lift += swell(this.sinceTreat / 0.4) * TUNING.treatHop;
         break;
       }
       case 'bubble': {
-        out.nod = TUNING.bubbleNod - 0.05 * walking;
-        stance.lean += Math.sin(t * 0.9) * TUNING.bubbleDrift;
+        out.nod = rest.nod - 0.05 * walking;
+        stance.lean += rest.tilt + Math.sin(t * 0.9) * TUNING.bubbleDrift;
         stance.lift += TUNING.bubbleGlide * walking;
         // A giggle: idle, after a treat, and once a bump's gasp is over.
         const giggle = Math.max(
@@ -180,7 +191,8 @@ export class Persona {
         break;
       }
       case 'spark': {
-        out.nod = TUNING.sparkNod;
+        out.nod = rest.nod;
+        stance.lean += rest.tilt;
         // A huff: she swells, leans in, and lets it out.
         const huff = beat(t, TUNING.huffGap, TUNING.huffTime, 0x5a) * idle;
         stance.wide += TUNING.huffSwell * huff;
@@ -199,8 +211,8 @@ export class Persona {
         break;
       }
       case 'leaf': {
-        out.nod = TUNING.leafNod + 0.05 * walking;
-        stance.lean += TUNING.leafTilt + Math.sin(t * 1.1) * TUNING.shySway;
+        out.nod = rest.nod + 0.05 * walking;
+        stance.lean += rest.tilt + Math.sin(t * 1.1) * TUNING.shySway;
         // Hiding her face, now and then, and after a bump.
         const hide = Math.max(
           beat(t, TUNING.peekGap, TUNING.peekTime, 0x1e) * idle,
@@ -215,8 +227,8 @@ export class Persona {
         break;
       }
       case 'boing': {
-        out.nod = TUNING.boingNod;
-        stance.lean += Math.sin(t * 7.3) * TUNING.boingWiggle;
+        out.nod = rest.nod;
+        stance.lean += rest.tilt + Math.sin(t * 7.3) * TUNING.boingWiggle;
         stance.lift += beat(t, TUNING.boingHopGap, TUNING.boingHopTime, 0xb1) * idle * TUNING.boingHop;
         // Over-bouncing: three ever-smaller rebounds after every landing.
         const u = this.sinceLanding / TUNING.boingReboundTime;

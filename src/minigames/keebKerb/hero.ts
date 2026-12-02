@@ -1,14 +1,18 @@
 import { Group } from 'three';
 import { ABILITIES, type Ability } from './abilities';
 import { createKeebKerbFigure, type KeebKerbExpression } from './figure';
+import type { KeebKerbAsset } from './glbAsset';
+import { createKeebKerbGlbFigure } from './glbFigure';
 import { createOutfit, plainStance, type Outfit } from './outfits';
 import { Persona, type PersonaAct } from './personas';
 import { TrinketKit } from './trinkets';
 import { TUNING } from './tuning';
 
 /**
- * **Keeb-Kerb in the game**: the shared figure from `figure.ts` (which the
- * keychain and the pet use too), posed from the simulation each frame.
+ * **Keeb-Kerb in the game**: the 3D Artist's figure (`glbFigure.ts`, from the
+ * file the game loads behind the curtain), posed from the simulation each
+ * frame. Given no file it is the primitive figure from `figure.ts` instead
+ * (the keychain's), posed the same way.
  *
  * The figure is one body width wide; the game scales it to the collision box.
  * It faces the camera and turns towards whichever way it is walking, a
@@ -67,8 +71,10 @@ export interface HeroModel {
 /** Seconds of the spin that changes her into a power, or back. Halfway round, side on, she changes. */
 const TRANSFORM_TIME = 0.5;
 
-export function createHero(): HeroModel {
-  const figure = createKeebKerbFigure({ detail: 'full', outlines: true, expressive: true, earPhysics: TUNING });
+export function createHero(asset: KeebKerbAsset | null = null): HeroModel {
+  const figure = asset
+    ? createKeebKerbGlbFigure(asset, { outlines: true, earPhysics: TUNING })
+    : createKeebKerbFigure({ detail: 'full', outlines: true, expressive: true, earPhysics: TUNING });
   const rig = figure.rig;
   if (!rig) throw new Error('keebKerb hero: an expressive figure always has a rig');
   // The figure inside a holder the game places, so a power can lift, rock and
@@ -94,6 +100,7 @@ export function createHero(): HeroModel {
     wearing = ability;
     const outfit = ability ? outfits.get(ability) : undefined;
     outfit?.wear(true);
+    rig.wearLook?.(ability);
     rig.paint(outfit?.palette ?? null);
   };
   return {
@@ -126,6 +133,7 @@ export function createHero(): HeroModel {
       stance.earRaise[1] = 0;
       stance.earStiffness = 1;
       stance.earDrag = 1;
+      stance.coil = 1;
       const outfit = wearing ? outfits.get(wearing) : undefined;
       outfit?.animate({ time: pose.time, onGround: pose.onGround, busy: pose.busy, facing: pose.facing }, stance);
       persona.wear(wearing ?? 'base');
@@ -142,6 +150,7 @@ export function createHero(): HeroModel {
         earRaise: stance.earRaise,
         earStiffness: stance.earStiffness,
         earDrag: stance.earDrag,
+        coil: stance.coil,
       });
     },
     acted,
