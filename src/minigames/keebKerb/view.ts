@@ -67,8 +67,14 @@ const CAMERA_DISTANCE = 40;
 const MIN_VIEW_HEIGHT = 8.6;
 /** …and the visible width never less than this. */
 const MIN_VIEW_WIDTH = 8.2;
-/** How much of the view is kept above her feet, at least: two jumps' worth. */
-const HEADROOM = 5.6;
+/** The share of the view kept above her feet. */
+const HEADROOM = 0.6;
+/**
+ * How far above the top of the level the view may reach, metres. Puffed up,
+ * with her sprout, she is drawn well over a metre above her feet, and her
+ * feet can be in the top row: at 0.6 her head was cut off by the screen edge.
+ */
+const CEILING_MARGIN = 1.8;
 /** How far ahead of her the camera looks. */
 const LOOK_AHEAD = 1.4;
 
@@ -471,12 +477,14 @@ export class KeebView {
     let x = hero.x + hero.facing * LOOK_AHEAD;
     x = Math.max(halfWidth - 0.5, Math.min(level.width - halfWidth + 0.5, x));
     if (level.width < this.viewWidth) x = level.width / 2;
-    // Her feet sit 60% of the way down a landscape screen. An upright phone
-    // has far more height than it needs, so there she sits a little above the
-    // middle, and the spare goes below her — where the thumb buttons are.
-    const headroom = Math.min(this.viewHeight * 0.6, Math.max(HEADROOM, this.viewHeight * 0.45));
-    const y = Math.max(hero.y, 1) + headroom - this.viewHeight / 2;
-    return { x, y };
+    // Her feet sit 60% of the way down the screen, but the view never rises
+    // past the top of the level. Floating along the ceiling then shows the
+    // level beneath her rather than empty sky above it, and an upright phone,
+    // which is taller than a whole level, holds still and shows all of it —
+    // the spare soil going under the thumb buttons.
+    const y = Math.max(hero.y, 1) + this.viewHeight * HEADROOM - this.viewHeight / 2;
+    const highest = level.height + CEILING_MARGIN - this.viewHeight / 2;
+    return { x, y: Math.min(y, highest) };
   }
 
   /** Reads the sim into the scene. `dt` is the frame's, for easing. */
