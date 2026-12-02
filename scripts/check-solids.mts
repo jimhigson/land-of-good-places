@@ -189,10 +189,10 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  *   furniture it was before #817 (`NpcSystem.walledOff` always no: she takes
  *   the whole correction) — clause 13's standing on it must find her nudged
  *   off a carriage a child sits in (seed 6).
- * - `shove-walls-steps` (park): `Player.nudge` as it was before #817's PR,
- *   resolved with no step ceiling while her walk is stepping into a face —
- *   clause 13's up onto a station's bench must find a shove mid-step
- *   throwing her clear of the seat's face.
+ * - `shove-walls-steps` (park): `Player.nudge` as it was before #817's PR:
+ *   no step ceiling while her walk is stepping into a face, and asked at her
+ *   drawn height rather than her feet. Clause 13's shoved onto a station's
+ *   bench must find a shove throwing her clear of the seat.
  * - `train-blind-mid-jump` (park): only the lookout's half of the fix
  *   reverted — her height where she is drawn, not where she stands; the new
  *   band kept — clause 13's jumping on it, her line in her backpack, must
@@ -3193,7 +3193,8 @@ if (inPart('park')) {
       let benchFails = 0;
       /** The crowd's shove, as `NpcSystem.separateFromPlayer` gave her on the default park. */
       const SHOVE = 0.04;
-      let shoves = 0;
+      let stepShoves = 0;
+      let upShoves = 0;
       let worstShove = 0;
       let worstShoveAt = '';
       for (const bench of benches) {
@@ -3234,26 +3235,33 @@ if (inPart('park')) {
           let wasUp = false;
           let rise = -Infinity;
           let shoved = false;
+          // A child of the crowd brushing past as she steps up: the crowd's
+          // separation shoves her a few centimetres (`Player.nudge`), and it
+          // must move her no more than that. On the default park, Rumi walked
+          // past the Sunny Side bench: a 0.04 m shove put her 0.6 m back off
+          // the seat's face mid-step, and a 0.05 m one put her 0.8 m off the
+          // seat she had just stepped up onto.
+          const shove = (where: string): void => {
+            const bx = player.position.x;
+            const bz = player.position.z;
+            player.nudge(-uz * SHOVE, ux * SHOVE);
+            const moved = Math.hypot(player.position.x - bx, player.position.z - bz);
+            if (moved > worstShove) {
+              worstShove = moved;
+              worstShoveAt = `(${bx.toFixed(2)}, ${bz.toFixed(2)}), ${where}`;
+            }
+          };
           play(2.5, walkAlong(camera, -ux, -uz), 1 / 60, () => {
             rise = Math.max(rise, player.feetSurface - platform);
-            // A child of the crowd brushing past as she steps up: the crowd's
-            // separation shoves her a few centimetres (`Player.nudge`), and it
-            // must move her no more than that, not throw her clear of the face
-            // she is stepping into. On the default park, Rumi walked past the
-            // Sunny Side bench, and a 4 cm shove put her 0.6 m back off it.
             const depth = bench.depthAt(player.position.x, player.position.z);
             if (!shoved && !player.isAirborne && depth < 0 && depth > -(PLAYER_RADIUS - 0.05)) {
               shoved = true;
-              const bx = player.position.x;
-              const bz = player.position.z;
-              player.nudge(-uz * SHOVE, ux * SHOVE);
-              const moved = Math.hypot(player.position.x - bx, player.position.z - bz);
-              shoves += 1;
-              if (moved > worstShove) {
-                worstShove = moved;
-                worstShoveAt = `(${bx.toFixed(2)}, ${bz.toFixed(2)}), ${(-depth).toFixed(2)} m short of the seat's face with her body into it`;
-              }
+              stepShoves += 1;
+              shove(`mid-step, ${(-depth).toFixed(2)} m short of the seat's face with her body into it`);
             }
+            if (!upOn()) return false;
+            upShoves += 1;
+            shove(`just up on the seat, drawn ${(player.feetSurface - player.position.y).toFixed(2)} m under her feet`);
             return (wasUp = upOn());
           });
           // And let go there, she stays on it: no bounce back off, no carry on over its back.
@@ -3269,8 +3277,8 @@ if (inPart('park')) {
       }
       say(benches.length > 0 && benchFails === 0, `up onto a station's bench: walking at it from the platform, she steps up onto its seat and stands there — ${onBench.join('; ') || 'NO BENCH FOUND'}`);
       say(
-        shoves > 0 && worstShove <= SHOVE + 0.01,
-        `shoved mid-step onto a station's bench: ${shoves} shoves of ${SHOVE.toFixed(2)} m along its face, each as her walk had her body into the seat's face — it moves her no more than the shove, at the most ${worstShove.toFixed(3)} m${worstShove > SHOVE + 0.01 ? ` at ${worstShoveAt}: thrown clear of the face she was stepping into` : ''}${shoves === 0 ? ' — NO WALK REACHED THE FACE, so this asked nothing' : ''}`,
+        stepShoves > 0 && upShoves > 0 && worstShove <= SHOVE + 0.01,
+        `shoved onto a station's bench: a ${SHOVE.toFixed(2)} m shove along its face ${stepShoves} times mid-step, her body into the seat's face, and ${upShoves} times just up on the seat — each moves her no more than the shove, at the most ${worstShove.toFixed(3)} m${worstShove > SHOVE + 0.01 ? ` at ${worstShoveAt}: thrown clear` : ''}${stepShoves === 0 || upShoves === 0 ? ' — A WALK NEVER GOT THERE, so this asked nothing of it' : ''}`,
       );
       awayWithHerLine();
     }

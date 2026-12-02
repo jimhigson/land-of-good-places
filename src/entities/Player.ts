@@ -1281,22 +1281,38 @@ export class Player implements GameSystem {
     // extra sub-step: a moving walkway that ever carried her a wall's width in
     // a frame should not be able to carry her through one.
     //
-    // A shove meets the world as her own walk met it this frame. Walking into
-    // a step, her walk lets her body into its face (`walkingOntoStep`). A
-    // shove resolved without that ceiling met the face as a wall and threw
-    // her clear of it, a body's depth for a few centimetres' shove. On the
-    // default park a child of the crowd brushing past the Sunny Side bench
-    // put her 0.6 m back off the seat she was stepping onto (check:solids,
-    // up onto a station's bench). Only while her walk is stepping: a shove is
-    // not her walking, and it never climbs her onto what she was not already
-    // walking onto.
+    // A shove meets the world as her own walk met it this frame, on two
+    // counts. On the default park a child of the crowd (Rumi) brushing past
+    // the Sunny Side bench threw her off the seat both ways (check:solids, up
+    // onto a station's bench):
+    // - Walking into a step, her walk lets her body into its face
+    //   (`walkingOntoStep`). A shove resolved without that ceiling met the
+    //   face as a wall: a 0.04 m shove put her 0.6 m back. Only while her
+    //   walk is stepping: a shove is not her walking, and it never climbs her
+    //   onto what she was not already walking onto.
+    // - Standing, her feet are on the surface she stands on, not at her drawn
+    //   height, which damps up behind them (`resolve`'s `feetY`). A shove
+    //   asked at her drawn height, just up onto the seat and drawn 0.3 m
+    //   under it, met the seat she stood on as a wall: a 0.05 m shove put her
+    //   0.8 m off it.
     if (this.walkStepping) {
       this.moveFollowing = true;
       this.moveFromX = this.position.x;
       this.moveFromZ = this.position.z;
       this.moveReference = this.groundHeight;
     }
-    this.collision.resolveMovement(this.position, dx, dz, PLAYER_RADIUS, this.hopClearance, Infinity, undefined, this.walkStepping ? this.stepCeilingHere : undefined, KID_HEIGHT);
+    this.collision.resolveMovement(
+      this.position,
+      dx,
+      dz,
+      PLAYER_RADIUS,
+      this.hopClearance,
+      Infinity,
+      undefined,
+      this.walkStepping ? this.stepCeilingHere : undefined,
+      KID_HEIGHT,
+      this.airborne ? undefined : Math.max(this.position.y, this.groundHeight),
+    );
     this.group.position.copy(this.position);
   }
 
