@@ -104,7 +104,8 @@ The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` the
 - The repick case's second pick now dispatched inside the reveal callback (CI run 46913238025 lost the race).
 - CI 46929595539 (9838bc17): shard 12 ran out of its watchdog (26m28s) - per-tap round trips cost ~1 s+ each
   under SwiftShader. 6266686d batches each case's / building's taps into one page.evaluate (local 47 s green).
-- Pushes c04a730d..d8c2cd8e created NO CI runs (GitHub never made them); watch that the next push does.
+- Pushes c04a730d..277620b1 created NO CI runs: GitHub Actions/webhooks incident 2 Dec ~17:00-19:00 UTC
+  (githubstatus: "Incident with Webhooks and Actions"; dropped events are not replayed). Re-push to trigger.
 
 ## Next
 PR body (scratchpad map-indoors-789-pr-body.md) -> gh pr edit; push; CI green -> SubagentHandback with head sha.
