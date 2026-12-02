@@ -144,6 +144,9 @@ export function createHero(asset: KeebKerbAsset | null = null): HeroModel {
       figure.root.scale.set(stance.wide * pop, stance.tall * pop, stance.wide * pop);
       figure.pose({
         ...pose,
+        // Her stride grows and dies with her speed, so standing still is
+        // exactly her rest pose, whatever phase the walk stopped in.
+        stride: pose.walking,
         expression: acted.expression,
         grin: Math.max(pose.grin, acted.grin),
         nod: acted.nod,

@@ -142,7 +142,7 @@ export const TUNING = {
   earSparkStiffness: 3.5,
   earLeafStiffness: 1.4,
   earBoingStiffness: 0.7,
-  earBoingDrag: 0.85,
+  earBoingDrag: 1,
 
   // ---- personality (`personas.ts`). Jim, 2 December: "boing should be excitable, spark angry etc,
   // their pose and face should represent this". Angles radians (a nod leans her top towards you, a

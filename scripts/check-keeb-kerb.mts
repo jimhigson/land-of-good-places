@@ -108,9 +108,16 @@ import { createKeebKerbFigure, type KeebKerbExpression } from '../src/minigames/
 import { type Look, PERSONA_REST as LOOK_REST } from '../src/minigames/keebKerb/personas.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
-import { EarChain, type EarBody } from '../src/minigames/keebKerb/earChain.ts';
+import { EarChain, type EarBody, sinkInto } from '../src/minigames/keebKerb/earChain.ts';
 import { HERO_WIDTH } from '../src/minigames/keebKerb/sim.ts';
-import { type BufferGeometry, Color, Euler, Matrix4, Mesh, type Object3D, Quaternion, Vector3 } from 'three';
+import { type BufferGeometry, Color, Euler, type Material, Matrix4, Mesh, type Object3D, Quaternion, SkinnedMesh, Texture, Vector3 } from 'three';
+import { readFileSync } from 'node:fs';
+import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
+import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
+import { KEEB_KERB_GLB_BASE64 } from '../src/art/assets/keebKerbGlb.ts';
+import { KEEB_KERB_LOW_GLB_BASE64 } from '../src/art/assets/keebKerbLowGlb.ts';
+import PERSONAS from '../src/art/assets/keebKerbPersonas.json' with { type: 'json' };
+import { PALETTE } from '../src/core/palette.ts';
 
 /** Game seconds a scripted run gets per level. The meadow takes about 26. */
 const LEVEL_TIME_LIMIT = 90;
@@ -142,6 +149,13 @@ const EAR_ROOT_ZONE = 0.2;
  * a rest of 0.187.
  */
 const EAR_INSIDE_SLACK = 0.02;
+/**
+ * Body widths: how far the Artist's ears, settled standing still, may rest
+ * from the shape they were modelled in (her ears arch out over her shoulders
+ * and must not sag flat under gravity; what is left is her lean and nod
+ * tipping them a little). Measured 2 December: 0.040 at most.
+ */
+const ARTIST_EAR_HOLD = 0.05;
 /** Body widths: a mesh edge longer than this is sampled along its length too, not only at its ends. */
 const EAR_EDGE_STEP = 0.04;
 /** Body widths the ears must be, at least once in the run, from where the pose alone would point them. */
@@ -163,6 +177,66 @@ const PERSONA_REST: Readonly<Record<Look, KeebKerbExpression>> = {
 };
 /** Of each persona number, the share the hero must show (a beat seldom peaks exactly on a frame). */
 const PERSONA_SHARE = 0.8;
+
+/** The Artist's files, read the way the game reads them but without the atlas (Node decodes no PNG). */
+const artistBytes = (name: string): ArrayBuffer => {
+  const bytes = readFileSync(new URL(`../src/art/assets/${name}`, import.meta.url));
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+};
+const ARTIST_HERO = await readKeebKerbAsset('hero', artistBytes('keebKerb.glb'), { images: false });
+const ARTIST_PET = await readKeebKerbAsset('pet', artistBytes('keebKerbLow.glb'), { images: false });
+
+/** The Artist's figure, for measuring: its `middle` joint, body and ear meshes, and every ear joint (right, then left). */
+function artistParts(root: Object3D): { middle: Object3D; body: SkinnedMesh[]; ears: SkinnedMesh[]; joints: Object3D[] } {
+  const middle = root.getObjectByName('middle');
+  const body: SkinnedMesh[] = [];
+  const ears: SkinnedMesh[] = [];
+  root.traverse((object) => {
+    if (!(object instanceof SkinnedMesh) || isOutlineMesh(object)) return;
+    if (object.name.startsWith('keebKerb-ear-')) ears.push(object);
+    else if (object.name.startsWith('keebKerb-body') && (object.material as Material).name === 'keebKerb-toon') body.push(object);
+  });
+  const joints = ['R', 'L'].flatMap((side) => [0, 1, 2, 3, 'tip'].map((k) => root.getObjectByName(`ear-${side}-${k}`)));
+  if (!middle || body.length === 0 || ears.length === 0 || joints.some((joint) => !joint)) throw new Error(`the Artist's figure has no middle, body, ears or ear joints to measure under ${root.name}`);
+  return { middle, body, ears, joints: joints as Object3D[] };
+}
+
+/**
+ * How deep the Artist's figure's shown ears are in her body, in `middle`'s
+ * frame, the shortest way in: the body is its skinned surface as posed now,
+ * its widest radius in each 1 cm band (her ears stand over her head as well
+ * as hang down her sides, so straight in from the side is not the way in);
+ * an ear vertex within {@link EAR_ROOT_ZONE} of its pivot grows out of the
+ * head and is not counted.
+ */
+function artistSink(parts: ReturnType<typeof artistParts>): number {
+  const into = new Matrix4().copy(parts.middle.matrixWorld).invert();
+  const v = new Vector3();
+  const bands = new Map<number, number>();
+  for (const mesh of parts.body) {
+    const count = mesh.geometry.getAttribute('position').count;
+    for (let i = 0; i < count; i++) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(into);
+      const band = Math.round(v.y / 0.01);
+      bands.set(band, Math.max(bands.get(band) ?? 0, Math.hypot(v.x, v.z)));
+    }
+  }
+  const keys = [...bands.keys()].sort((a, b) => a - b);
+  const outline: EarBody = { heights: keys.map((k) => k * 0.01), radii: keys.map((k) => bands.get(k)!) };
+  const pivots = [parts.joints[0]!, parts.joints[5]!].map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld).applyMatrix4(into));
+  let deepest = -Infinity;
+  for (const mesh of parts.ears) {
+    if (!mesh.visible || !mesh.parent?.visible) continue;
+    const pivot = pivots[mesh.name.startsWith('keebKerb-ear-R') ? 0 : 1]!;
+    const count = mesh.geometry.getAttribute('position').count;
+    for (let i = 0; i < count; i++) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(into);
+      if (v.distanceTo(pivot) <= EAR_ROOT_ZONE) continue;
+      deepest = Math.max(deepest, sinkInto(v, outline));
+    }
+  }
+  return deepest;
+}
 
 const failures: string[] = [];
 const fail = (line: string): void => {
@@ -809,6 +883,82 @@ for (const [index, definition] of LEVELS.entries()) {
     }
   }
 
+  // The Artist's figure, the game's hero: the same run, at 60 fps (the chain's
+  // independence of frame rate is measured on its own below). Its ears are
+  // modelled standing clear of her (1 cm), so they may not sink into her at
+  // all, past the same slack, unless the pose alone puts them deeper.
+  let artistFrames = 0;
+  let artistDeepest = -Infinity;
+  let artistAllowed = -Infinity;
+  let artistSwing = Infinity;
+  let artistSlowest = 0;
+  let artistHold = 0;
+  for (const ability of [null, ...ABILITIES]) {
+    const look = ability ?? 'no power';
+    const hero = createHero(ARTIST_HERO);
+    hero.setSize(HERO_WIDTH * 1.08);
+    const aimed = createHero(ARTIST_HERO);
+    aimed.setSize(HERO_WIDTH * 1.08);
+    const parts = artistParts(hero.root);
+    const aimedParts = artistParts(aimed.root);
+    const inverse = new Matrix4();
+    const aimedInverse = new Matrix4();
+    const marks = (joints: readonly Object3D[], into: Matrix4): Vector3[] => joints.map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld).applyMatrix4(into));
+    let previous: Vector3[] | null = null;
+    let swing = 0;
+    let lateSpeed = 0;
+    let worst = -Infinity;
+    let worstAt = '';
+    let aimedWorst = -Infinity;
+    let restOff = 0;
+    const dt = 1 / 60;
+    for (let n = 0; n * dt <= RUN_TIME; n++) {
+      const t = n * dt;
+      const f = at(t);
+      hero.root.position.set(f.x, f.y, 0);
+      const pose: HeroPose = {
+        facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, walking: Math.min(1, Math.abs(f.vx) / TUNING.walkSpeed), vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
+        full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : dt, ability, busy: 0, spin: 0,
+      };
+      hero.pose(pose);
+      hero.root.updateMatrixWorld(true);
+      inverse.copy(parts.middle.matrixWorld).invert();
+      aimed.root.position.copy(hero.root.position);
+      aimed.pose({ ...pose, vy: 0, dt: 0 });
+      aimed.root.updateMatrixWorld(true);
+      aimedInverse.copy(aimedParts.middle.matrixWorld).invert();
+      artistFrames++;
+      if (n % 5 === 0) {
+        const depth = artistSink(parts);
+        if (depth > worst) {
+          worst = depth;
+          worstAt = `${t.toFixed(2)} s`;
+        }
+        aimedWorst = Math.max(aimedWorst, artistSink(aimedParts));
+      }
+      const now = marks(parts.joints, inverse);
+      const told = marks(aimedParts.joints, aimedInverse);
+      for (const [i, mark] of now.entries()) swing = Math.max(swing, mark.distanceTo(told[i]!));
+      if (t >= STILL_FROM + EAR_SETTLE_TIME - 0.5 && previous) {
+        for (const [i, mark] of now.entries()) lateSpeed = Math.max(lateSpeed, mark.distanceTo(previous[i]!) / dt);
+      }
+      if (t + dt > RUN_TIME) for (const [i, mark] of now.entries()) restOff = Math.max(restOff, mark.distanceTo(told[i]!));
+      previous = now;
+    }
+    hero.dispose();
+    aimed.dispose();
+    artistHold = Math.max(artistHold, restOff);
+    if (restOff > ARTIST_EAR_HOLD) fail(`ragdoll ears (the Artist's, ${look}): settled, an ear joint rests ${restOff.toFixed(3)} from the shape she was modelled in (most ${ARTIST_EAR_HOLD}): gravity is sagging the arch`);
+    const most = Math.max(aimedWorst, 0) + EAR_INSIDE_SLACK;
+    artistDeepest = Math.max(artistDeepest, worst);
+    artistAllowed = Math.max(artistAllowed, most);
+    artistSwing = Math.min(artistSwing, swing);
+    artistSlowest = Math.max(artistSlowest, lateSpeed);
+    if (worst > most) fail(`ragdoll ears (the Artist's, ${look}): an ear sank ${worst.toFixed(3)} into her at ${worstAt}; the pose alone puts it ${aimedWorst.toFixed(3)} in, so the most is ${most.toFixed(3)}`);
+    if (swing < EAR_MIN_SWING) fail(`ragdoll ears (the Artist's, ${look}): the ears were never more than ${swing.toFixed(3)} from where the pose alone points them (need ${EAR_MIN_SWING}): are they a ragdoll at all?`);
+    if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (the Artist's, ${look}): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
+  }
+
   // The chain alone, under one smooth head motion, at several frame rates.
   const body: EarBody = {
     heights: Array.from({ length: 65 }, (_, k) => 0.08 + k / 64),
@@ -874,7 +1024,7 @@ for (const [index, definition] of LEVELS.entries()) {
     if (drift30 > EAR_RATE_DRIFT_30) fail(`ragdoll ears (${name}): at 30 fps the tip drifts ${drift30.toFixed(3)} from 120 fps (most ${EAR_RATE_DRIFT_30})`);
   }
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into her (the approved ear rests ${restSink.toFixed(3)} in; most ${allowed.toFixed(3)}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
+    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into her (the approved ear rests ${restSink.toFixed(3)} in; most ${allowed.toFixed(3)}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30; the Artist's: ${artistFrames} frames at 60 fps, never more than ${artistDeepest.toFixed(3)} into her (most ${artistAllowed.toFixed(3)}), at least ${artistSwing.toFixed(2)} off the aim, still within ${EAR_SETTLE_TIME} s (${artistSlowest.toExponential(1)} widths/s) and resting ${artistHold.toFixed(3)} from the modelled shape`,
   );
 }
 
@@ -1063,6 +1213,220 @@ for (const [index, definition] of LEVELS.entries()) {
   }
 
   console.log(`${failures.length === before ? 'ok  ' : '    '} personality: resting faces ${looks.map((look) => PERSONA_REST[look]).join('/')}, each drawn apart; ${notes.join('; ')}`);
+}
+
+// ------------------------------------------------------- the Artist's figure
+// The hero and the pet the 3D Artist made (`glbFigure.ts`; the contract is
+// `art/blend/KEEB_KERB_CONTRACT.md`), built from the very bytes the game ships,
+// each look wearing its own parts in the pose, colours and faces the Artist's
+// tables give.
+{
+  const before = failures.length;
+  const notes: string[] = [];
+  const tables = PERSONAS as unknown as {
+    atlas: { cols: number; rows: number };
+    eyeFrames: Record<string, number>;
+    mouthFrames: Record<string, number>;
+    expressions: Record<string, { eyes: string; mouth: string; cheekPuff: number; inhale: number; blink: string }>;
+    slots: Record<string, [number, number, number]>;
+    accents: Record<Ability, Record<string, keyof typeof PALETTE>>;
+    coilRestHeight: number;
+    personas: Record<Look, { lift: number; coils: boolean; bodyScale: number[]; quaternions: Record<string, number[]> }>;
+  };
+
+  // What the game loads is what the Artist exported.
+  for (const [name, packed, module] of [
+    ['keebKerb.glb', KEEB_KERB_GLB_BASE64, 'keebKerbGlb.ts'],
+    ['keebKerbLow.glb', KEEB_KERB_LOW_GLB_BASE64, 'keebKerbLowGlb.ts'],
+  ] as const) {
+    if (Buffer.from(packed, 'base64').compare(Buffer.from(artistBytes(name))) !== 0) fail(`the Artist's figure: ${module} does not hold ${name} as it is now: run pnpm run pack:keeb-kerb`);
+  }
+
+  // Both files build a figure: every node, joint and morph it asks for is there.
+  const build = (asset: typeof ARTIST_HERO, name: string): ReturnType<typeof createKeebKerbGlbFigure> | null => {
+    try {
+      return createKeebKerbGlbFigure({ ...asset, atlas: new Texture() }, { outlines: false });
+    } catch (error) {
+      fail(`the Artist's figure (${name}): ${(error as Error).message}`);
+      return null;
+    }
+  };
+  const figure = build(ARTIST_HERO, 'hero');
+  const pet = build(ARTIST_PET, 'pet');
+  const looks: readonly Look[] = ['base', ...ABILITIES];
+  const turnOff = (q: Quaternion, want: readonly number[]): number => 2 * Math.acos(Math.min(1, Math.abs(q.x * want[0]! + q.y * want[1]! + q.z * want[2]! + q.w * want[3]!)));
+
+  if (figure) {
+    const node = (name: string): Object3D => {
+      const found = figure.root.getObjectByName(name);
+      if (!found) throw new Error(`the Artist's figure has no ${name}`);
+      return found;
+    };
+    // Each look: its own parts, and nothing of another's; its rest pose.
+    let worstTurn = 0;
+    for (const look of looks) {
+      figure.rig.wearLook!(look === 'base' ? null : look);
+      figure.pose({ stride: 0 });
+      figure.root.updateMatrixWorld(true);
+      const persona = tables.personas[look];
+      for (const name of ['ear-L-0', 'ear-R-0', 'keebKerb-arm-L', 'keebKerb-arm-R']) {
+        const off = turnOff(node(name).quaternion, persona.quaternions[name]!);
+        worstTurn = Math.max(worstTurn, off);
+        if (off > 0.01) fail(`the Artist's figure (${look}): ${name} rests ${off.toFixed(3)} rad from the Artist's pose`);
+      }
+      const item = look === 'base' ? null : figure.root.getObjectByName(`keebKerb-item-${look}`);
+      if (item) {
+        const off = turnOff(item.quaternion, persona.quaternions['itemInHandR']!);
+        worstTurn = Math.max(worstTurn, off);
+        if (off > 0.01) fail(`the Artist's figure (${look}): the item in her hand is held ${off.toFixed(3)} rad from the Artist's grip`);
+      }
+      const body = node('body');
+      const lift = persona.lift + (persona.coils ? tables.coilRestHeight : 0);
+      if (body.scale.toArray().some((value, k) => Math.abs(value - persona.bodyScale[k]!) > 1e-6) || Math.abs(body.position.y - lift) > 1e-6) {
+        fail(`the Artist's figure (${look}): her body stands ${body.position.y.toFixed(3)} up, scaled ${body.scale.toArray().map((v) => v.toFixed(3)).join('/')}, not ${lift.toFixed(3)} and ${persona.bodyScale.join('/')}`);
+      }
+      const shown = new Set<string>();
+      figure.root.traverseVisible((object) => {
+        if (object instanceof Mesh) shown.add(object.name);
+      });
+      const own = look === 'spark' || look === 'leaf' || look === 'boing' ? `-${look}` : '';
+      const wanted = new Set([`keebKerb-ear-L${own}`, `keebKerb-ear-R${own}`]);
+      if (look !== 'base') wanted.add(`keebKerb-item-${look}`);
+      if (look === 'bubble') wanted.add('keebKerb-item-bubble-film');
+      if (look === 'boing') for (const side of ['L', 'R']) wanted.add(`keebKerb-coil-${side}-boing`);
+      if (look === 'leaf') wanted.add('keebKerb-flower-leaf');
+      const looksOwn = [...shown].filter((name) => /^keebKerb-(ear|item|coil|flower)-/.test(name));
+      const missing = [...wanted].filter((name) => !shown.has(name));
+      const extra = looksOwn.filter((name) => !wanted.has(name));
+      if (missing.length > 0 || extra.length > 0) fail(`the Artist's figure (${look}): ${missing.length > 0 ? `does not show ${missing.join(', ')}` : ''}${missing.length > 0 && extra.length > 0 ? '; ' : ''}${extra.length > 0 ? `shows another look's ${extra.join(', ')}` : ''}`);
+    }
+    notes.push(`5 looks each show their own ears, item, springs and flower and rest within ${worstTurn.toFixed(3)} rad of the Artist's pose`);
+
+    // Every vertex colour names a slot, and each look paints each slot as the
+    // contract says: the approved colours, white for the face, and a power's
+    // accents as PALETTE names them.
+    const keysOf = new Map<string, { getX(i: number): number; getY(i: number): number; getZ(i: number): number; count: number }>();
+    ARTIST_HERO.scene.traverse((object) => {
+      const keys = object instanceof Mesh ? object.geometry.getAttribute('color') : undefined;
+      if (keys) keysOf.set(object.name, keys);
+    });
+    const slotNames = Object.keys(tables.slots);
+    let worstKey = 0;
+    const slotOf = (keys: { getX(i: number): number; getY(i: number): number; getZ(i: number): number }, i: number): string => {
+      let best = '';
+      let bestOff = Infinity;
+      for (const name of slotNames) {
+        const key = tables.slots[name]!;
+        const off = Math.max(Math.abs(keys.getX(i) - key[0]), Math.abs(keys.getY(i) - key[1]), Math.abs(keys.getZ(i) - key[2]));
+        if (off < bestOff) {
+          bestOff = off;
+          best = name;
+        }
+      }
+      worstKey = Math.max(worstKey, bestOff);
+      return best;
+    };
+    const L = KEEB_KERB_LOOK;
+    const base: Record<string, number> = { checkA: L.checkA, checkB: L.checkB, face: 0xffffff, ear: L.bodyShade, earInner: L.earInner, boot: L.boot, cuff: L.bootCuff, stem: L.sproutStem, leaf: L.sproutLeaf, paw: L.face };
+    const want = new Color();
+    let painted = 0;
+    let wrong = 0;
+    let wrongAt = '';
+    for (const look of looks) {
+      figure.rig.wearLook!(look === 'base' ? null : look);
+      figure.rig.paint(null);
+      const colours: Record<string, number> = { ...base };
+      if (look !== 'base') for (const [slot, name] of Object.entries(tables.accents[look])) colours[slot] = PALETTE[name];
+      figure.root.traverse((object) => {
+        if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+        const keys = keysOf.get(object.name);
+        const paint = object.geometry.getAttribute('color');
+        if (!keys || !paint) return;
+        for (let i = 0; i < keys.count; i++) {
+          const slot = slotOf(keys, i);
+          const colour = colours[slot];
+          if (colour === undefined) continue;
+          want.setHex(colour);
+          painted++;
+          if (Math.abs(paint.getX(i) - want.r) + Math.abs(paint.getY(i) - want.g) + Math.abs(paint.getZ(i) - want.b) > 1e-4) {
+            if (wrong++ === 0) wrongAt = `${look}, ${object.name} vertex ${i} (${slot})`;
+          }
+        }
+      });
+    }
+    if (worstKey > 0.02) fail(`the Artist's figure: a vertex colour is ${worstKey.toFixed(3)} from every slot's key (the contract says within 0.02)`);
+    if (wrong > 0) fail(`the Artist's figure: ${wrong} of ${painted} vertices are not painted their slot's colour, first ${wrongAt}`);
+    notes.push(`${painted} vertices in 5 looks painted their slot's colour (keys within ${worstKey.toFixed(3)})`);
+
+    // The face: each expression's eyes and mouth are the atlas cells its
+    // table names, its cheeks as puffed, and a blink shuts the eyes.
+    figure.rig.wearLook!(null);
+    let eyes: Mesh | null = null;
+    let mouth: Mesh | null = null;
+    let body: SkinnedMesh | null = null;
+    figure.root.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const material = (object.material as Material).name;
+      if (material === 'keebKerb-eyes') eyes = object;
+      else if (material === 'keebKerb-mouth') mouth = object;
+      else if (object instanceof SkinnedMesh && object.name.startsWith('keebKerb-body')) body = object;
+    });
+    const cellOf = (frame: number | undefined): string => (frame === undefined ? 'none' : `${(frame % tables.atlas.cols) / tables.atlas.cols},${Math.floor(frame / tables.atlas.cols) / tables.atlas.rows}`);
+    const shows = (mesh: Mesh | null): string => {
+      const map = (mesh?.material as { map?: Texture | null } | undefined)?.map;
+      return map ? `${map.offset.x},${map.offset.y}` : 'no atlas';
+    };
+    const influence = (name: string): number => {
+      const one = body as SkinnedMesh | null;
+      const index = one?.morphTargetDictionary?.[name];
+      return index === undefined ? NaN : one!.morphTargetInfluences![index]!;
+    };
+    let faces = 0;
+    for (const [name, face] of Object.entries(tables.expressions)) {
+      if (name === 'inhaling') figure.pose({ inhale: 1, stride: 0 });
+      else figure.pose({ expression: name as KeebKerbExpression, stride: 0 });
+      faces++;
+      if (shows(eyes) !== cellOf(tables.eyeFrames[face.eyes])) fail(`the Artist's figure (${name}): the eyes show cell ${shows(eyes)}, not '${face.eyes}' (${cellOf(tables.eyeFrames[face.eyes])})`);
+      if (shows(mouth) !== cellOf(tables.mouthFrames[face.mouth])) fail(`the Artist's figure (${name}): the mouth shows cell ${shows(mouth)}, not '${face.mouth}' (${cellOf(tables.mouthFrames[face.mouth])})`);
+      if (!(Math.abs(influence('cheekPuff') - face.cheekPuff) < 1e-6)) fail(`the Artist's figure (${name}): cheeks puffed ${influence('cheekPuff')}, not ${face.cheekPuff}`);
+      if (name !== 'inhaling') {
+        figure.pose({ expression: name as KeebKerbExpression, blink: 1, stride: 0 });
+        if (shows(eyes) !== cellOf(tables.eyeFrames[face.blink])) fail(`the Artist's figure (${name}): a blink shows cell ${shows(eyes)}, not '${face.blink}'`);
+      }
+    }
+    figure.pose({ inhale: 1, stride: 0 });
+    if (!(influence('inhale') > 0.99)) fail(`the Artist's figure: inhaling, her inhale morph is ${influence('inhale')}, not 1`);
+    const drawn = (name: string): string => {
+      const face = tables.expressions[name]!;
+      return `${face.eyes}/${face.mouth}/${face.cheekPuff}`;
+    };
+    const resting = ['calm', ...looks.map((look) => PERSONA_REST[look])];
+    if (new Set(resting.map(drawn)).size !== resting.length) fail(`the Artist's figure: the resting faces ${resting.join('/')} are not all drawn apart (${resting.map(drawn).join(', ')})`);
+    notes.push(`${faces} expressions show their own eye and mouth cells and cheeks, and blink`);
+    figure.dispose();
+  }
+
+  // The pet's file: a figure, and its ears hold their shape standing still.
+  if (pet) {
+    const live = createKeebKerbGlbFigure(ARTIST_PET, { outlines: false, earPhysics: TUNING });
+    for (let i = 0; i <= 180; i++) live.pose({ time: 3, dt: i === 0 ? 0 : 1 / 60, stride: 0 });
+    pet.pose({ time: 3, stride: 0 });
+    live.root.updateMatrixWorld(true);
+    pet.root.updateMatrixWorld(true);
+    let off = 0;
+    for (const side of ['L', 'R']) {
+      for (const k of [1, 2, 3, 'tip']) {
+        const a = new Vector3().setFromMatrixPosition(live.root.getObjectByName(`ear-${side}-${k}`)!.matrixWorld);
+        off = Math.max(off, a.distanceTo(new Vector3().setFromMatrixPosition(pet.root.getObjectByName(`ear-${side}-${k}`)!.matrixWorld)));
+      }
+    }
+    if (off > ARTIST_EAR_HOLD) fail(`the Artist's figure (pet): standing still 3 s its ears rest ${off.toFixed(3)} from their modelled shape (most ${ARTIST_EAR_HOLD})`);
+    notes.push(`the pet's file builds and its ears rest ${off.toFixed(3)} from their shape`);
+    live.dispose();
+    pet.dispose();
+  }
+
+  console.log(`${failures.length === before ? 'ok  ' : '    '} the Artist's figure: the packed files are the exported ones; ${notes.join('; ')}`);
 }
 
 if (failures.length > 0) {

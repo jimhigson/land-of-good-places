@@ -61,6 +61,14 @@ export interface EarBody {
   readonly radii: readonly number[];
 }
 
+/** A flat segment's width, at rest. */
+export interface EarRim {
+  /** Unit, in the frame, square to the segment at rest: the way it is wide. */
+  readonly across: Vector3;
+  /** Frame units either side of the line through the joints. */
+  readonly half: number;
+}
+
 /** What drives one ear for one frame, in the frame it hangs in unless said. */
 export interface EarDrive {
   /** The frame's world matrix (the head's `matrixWorld`). */
@@ -92,6 +100,14 @@ export interface EarDrive {
    * it as ever. Omitted, gravity pulls it all the way (today's ears hang).
    */
   readonly holds?: boolean;
+  /**
+   * One per segment, root first: a flat ear's width, which the joints alone
+   * do not keep out of her. Each segment's two edges (half its width either
+   * side, along `across` turned as the segment has turned from its rest) are
+   * kept out at its middle and its end, as its joints are. Omitted, only the
+   * line through the joints is kept out (today's round ears).
+   */
+  readonly rims?: readonly EarRim[];
   /** Multiplies every joint's stiffness: over 1 a stiffer ear (Spark), under 1 a springier one (Boing). */
   readonly stiffness: number;
   /** Multiplies the drag: under 1 it wobbles for longer. */
@@ -244,6 +260,8 @@ export class EarChain {
    * sets it again for each.
    */
   margin: number;
+  /** Frame units: the same for a flat segment's edges ({@link EarDrive.rims}). Starts as `margin`. */
+  edgeMargin: number;
   /** -1 left, 1 right. */
   private readonly side: number;
   /** World positions of the joints, root first, and where each was a step ago. */
@@ -269,6 +287,12 @@ export class EarChain {
   private readonly windWorld = new Vector3();
   private readonly bend = new Quaternion();
   private readonly headUp = new Vector3();
+  private readonly rimNow = new Vector3();
+  private readonly rimAcross = new Vector3();
+  private readonly rimEdge = new Vector3();
+  private readonly rimWas = new Vector3();
+  private readonly rimTurn = new Quaternion();
+  private readonly rimSwing = new Quaternion();
   private readonly a = new Vector3();
   private readonly b = new Vector3();
   private readonly c = new Vector3();
@@ -282,6 +306,7 @@ export class EarChain {
     this.lengths = lengths;
     this.body = body;
     this.margin = margin;
+    this.edgeMargin = margin;
     this.side = side;
     const joints = lengths.length + 1;
     this.now = Array.from({ length: joints }, () => new Vector3());
@@ -416,8 +441,11 @@ export class EarChain {
     if (parent.lengthSq() <= 1e-12) return parent.copy(drive.bends?.[i - 1] ?? drive.rest);
     parent.normalize();
     const bends = drive.bends;
-    if (bends) parent.applyQuaternion(this.bend.setFromUnitVectors(bends[i - 2]!, bends[i - 1]!));
-    return parent;
+    if (!bends) return parent;
+    // The rest bend carried along with the parent: turn the whole rest shape
+    // the least way that lays the parent's rest on where the parent is now.
+    this.bend.setFromUnitVectors(bends[i - 2]!, parent);
+    return parent.copy(bends[i - 1]!).applyQuaternion(this.bend);
   }
 
   private stiffnessOf(segment: number, tuning: EarTuning): number {
@@ -439,13 +467,15 @@ export class EarChain {
         dir.normalize();
         limitBend(dir, towards, i === 1 ? tuning.earRootLimit : tuning.earBendLimit, this.d);
         local[i]!.copy(local[i - 1]!).addScaledVector(dir, this.lengths[i - 1]!);
-        this.clear(i, drive.reach);
+        this.clear(i, drive);
       }
     }
   }
 
   /** Keeps joint `i` (and its segment) out of the body, at its own length from its parent. */
-  private clear(i: number, reach: number): void {
+  private clear(i: number, drive: EarDrive): void {
+    const reach = drive.reach;
+    const rim = i > 1 ? drive.rims?.[i - 1] : undefined;
     const local = this.local;
     const length = this.lengths[i - 1]!;
     const base = local[i - 1]!;
@@ -471,12 +501,43 @@ export class EarChain {
           point.add(middle.sub(was).multiplyScalar(2));
           moved = true;
         }
+        if (rim && rim.half > 0 && this.clearRims(i, rim, drive)) moved = true;
       }
       if (!moved) return;
       dir.copy(point).sub(base);
       if (dir.lengthSq() < 1e-12) return;
       point.copy(base).addScaledVector(dir.normalize(), length);
     }
+  }
+
+  /** Keeps segment `i`'s two edges out of the body, at its middle and its end; whether it moved. */
+  private clearRims(i: number, rim: EarRim, drive: EarDrive): boolean {
+    const base = this.local[i - 1]!;
+    const point = this.local[i]!;
+    // How the segment has turned from its rest: each segment's least swing
+    // from where its parent carried it, root first, as the figure turns its
+    // joints, so the edges are where the drawn ear's edges are.
+    const turn = this.rimTurn.identity();
+    for (let k = 1; k <= i; k++) {
+      const now = this.rimNow.copy(this.local[k]!).sub(this.local[k - 1]!);
+      if (now.lengthSq() < 1e-12) continue;
+      const carried = this.rimAcross.copy(drive.bends?.[k - 1] ?? drive.rest).applyQuaternion(turn);
+      turn.premultiply(this.rimSwing.setFromUnitVectors(carried, now.normalize()));
+    }
+    const across = this.rimAcross.copy(rim.across).applyQuaternion(turn);
+    let moved = false;
+    for (const share of [0.5, 1]) {
+      for (const sign of [-1, 1]) {
+        const edge = this.rimEdge.copy(base).lerp(point, share).addScaledVector(across, sign * rim.half);
+        const was = this.rimWas.copy(edge);
+        if (clearOfBody(edge, this.body, this.edgeMargin, this.side)) {
+          // Moving the end by this much over the share moves the edge out.
+          point.addScaledVector(edge.sub(was), 1 / share);
+          moved = true;
+        }
+      }
+    }
+    return moved;
   }
 
   /**
@@ -497,7 +558,7 @@ export class EarChain {
       dir.copy(out[i - 1]!);
       if (dir.lengthSq() < 1e-12) dir.copy(drive.bends?.[i - 1] ?? drive.rest);
       local[i]!.copy(local[i - 1]!).addScaledVector(dir.normalize(), this.lengths[i - 1]!);
-      this.clear(i, drive.reach);
+      this.clear(i, drive);
       out[i - 1]!.copy(local[i]!).sub(local[i - 1]!).normalize();
     }
   }

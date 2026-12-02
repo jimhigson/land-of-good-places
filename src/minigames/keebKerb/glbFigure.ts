@@ -181,6 +181,11 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   const eyesMaterial = toon(eyeMap);
   const mouthMaterial = toon(mouthMap);
   const film = own(new MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false }));
+  // Named as the file names them, so a check (or a developer) can find them.
+  plainMaterial.name = 'keebKerb-toon';
+  eyesMaterial.name = 'keebKerb-eyes';
+  mouthMaterial.name = 'keebKerb-mouth';
+  film.name = 'keebKerb-film';
   const skinned: SkinnedMesh[] = [];
   const meshes: Mesh[] = [];
   model.traverse((object) => {
@@ -222,7 +227,8 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   const inkOf = new Map<Mesh, Mesh>();
   if (inked) {
     for (const mesh of meshes) {
-      if (mesh.material === film) continue;
+      // The film is see-through, and the eyes and mouth are drawn on her face.
+      if (mesh.material === film || mesh.material === eyesMaterial || mesh.material === mouthMaterial) continue;
       const thickness = mesh instanceof SkinnedMesh ? INK_BODY : INK_PART;
       const hull = outlineGeometry(mesh.geometry, thickness);
       geometries.push(hull);
@@ -274,6 +280,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   })();
 
   // ---- the ears: each a chain of the file's joints, root to tip
+  const scratchV = new Vector3();
   const earJoints = EAR_SIDES.map((side) => [0, 1, 2, 3, 'tip'].map((k) => node(`ear-${side}-${k}`) as Bone));
   /** Unit, in the root's (and at rest every joint's) own axes: each segment's direction as modelled. */
   const earBind = earJoints.map((joints) => joints.slice(1).map((child) => child.position.clone().normalize()));
@@ -281,6 +288,61 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   const earLength = earLengths[0]!.reduce((sum, length) => sum + length, 0);
   const ragdoll = options.earPhysics ?? null;
   const earChains = ragdoll ? EAR_SIDES.map((_, index) => new EarChain(earLengths[index]!, earBody, -EAR_CLEAR, index === 0 ? -1 : 1)) : [];
+  /**
+   * Each ear mesh's shape about its chain of joints, past its root, as
+   * modelled: each segment's width (the way it is widest, and half of it) and
+   * the ear's thickness across that. The chain keeps the line through its
+   * joints the thickness and the contract's 1 cm out of her, and each
+   * segment's edges as far, so the ear's surface stays out whichever way it
+   * turns (a coil's round, so its "edges" are two sides of the round).
+   */
+  const earShapes = new Map<Object3D, { readonly across: readonly Vector3[]; readonly half: readonly number[]; readonly thick: number }>();
+  {
+    const along = new Vector3();
+    const v = new Vector3();
+    const off = new Vector3();
+    for (const [index, side] of EAR_SIDES.entries()) {
+      const spine = earJoints[index]!.map((joint) => joint.getWorldPosition(new Vector3()));
+      const segments = spine.length - 1;
+      for (const name of [`keebKerb-ear-${side}`, `keebKerb-ear-${side}-spark`, `keebKerb-ear-${side}-leaf`, `keebKerb-ear-${side}-boing`]) {
+        const mesh = maybe(name);
+        if (!(mesh instanceof Mesh)) continue;
+        const position = (mesh.geometry as BufferGeometry).getAttribute('position');
+        // Each vertex past the root: its segment, and its offset square to it.
+        const offsets: { k: number; o: Vector3 }[] = [];
+        for (let i = 0; i < position.count; i++) {
+          v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+          if (v.distanceTo(spine[0]!) <= EAR_ROOT) continue;
+          let best = Infinity;
+          let bestK = 0;
+          for (let k = 0; k < segments; k++) {
+            const a = spine[k]!;
+            const ab = along.copy(spine[k + 1]!).sub(a);
+            const t = Math.max(0, Math.min(1, ab.dot(scratchV.copy(v).sub(a)) / Math.max(ab.lengthSq(), 1e-12)));
+            const d = scratchV.copy(a).addScaledVector(ab, t).distanceTo(v);
+            if (d < best) {
+              best = d;
+              bestK = k;
+              off.copy(v).sub(scratchV);
+            }
+          }
+          offsets.push({ k: bestK, o: off.clone() });
+        }
+        const across = Array.from({ length: segments }, () => new Vector3());
+        const half = new Array<number>(segments).fill(0);
+        for (const { k, o } of offsets) if (o.length() > across[k]!.length()) across[k]!.copy(o);
+        for (const way of across) if (way.lengthSq() > 0) way.normalize();
+        let thick = 0;
+        for (const { k, o } of offsets) {
+          const width = o.dot(across[k]!);
+          half[k] = Math.max(half[k]!, Math.abs(width));
+          thick = Math.max(thick, off.copy(o).addScaledVector(across[k]!, -width).length());
+        }
+        earShapes.set(mesh, { across, half, thick });
+      }
+    }
+  }
+  const wornShapes: (ReturnType<typeof earShapes.get> | undefined)[] = [undefined, undefined];
   const earMeshes = (look: Look): (Object3D | null)[] =>
     EAR_SIDES.map((side) => (look === 'spark' || look === 'leaf' || look === 'boing' ? maybe(`keebKerb-ear-${side}-${look}`) : maybe(`keebKerb-ear-${side}`)));
 
@@ -360,6 +422,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
     look = ability ?? 'base';
     persona = TABLES.personas[look];
     const worn = earMeshes(look);
+    for (const [index, mesh] of worn.entries()) wornShapes[index] = mesh ? earShapes.get(mesh) : undefined;
     for (const candidate of ['base', 'spark', 'leaf', 'boing'] as const) {
       for (const mesh of earMeshes(candidate)) show(mesh, worn.includes(mesh));
     }
@@ -376,7 +439,9 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   // ---- the ears' margin for this look: let the chain in as far as keeps the
   // ear's surface the contract's 1 cm out, never further in than it rests.
   const scratch = new Vector3();
-  const earPivot = new Vector3();
+  const earPoint = new Vector3();
+  const earAcross = new Vector3();
+  const earEdge = new Vector3();
   const toMiddle = new Matrix4();
   const restTurn = new Quaternion();
   const turned = new Quaternion();
@@ -384,6 +449,8 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   const unturn = new Quaternion();
   const swingStep = new Quaternion();
   const restDirections = earBind.map((bind) => bind.map(() => new Vector3()));
+  /** Each ear's segments' widths, turned to the look's rest each frame. */
+  const rims = earBind.map((bind) => bind.map(() => ({ across: new Vector3(), half: 0 })));
   const directions = earBind.map((bind) => bind.map(() => new Vector3()));
   /** Turns each ear joint so segment k points along `out[k]` (middle's frame), with the rest turn's twist. */
   const setEarJoints = (index: number, rest: Quaternion, out: readonly Vector3[]): void => {
@@ -412,24 +479,27 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       for (const [k, bind] of earBind[index]!.entries()) rest[k]!.copy(bind).applyQuaternion(restTurn);
       setEarJoints(index, restTurn, rest);
       model.updateMatrixWorld(true);
-      // How far in the chain's joints are at rest, and the surface.
+      // How far out the chain's joints are at rest: never ask for more.
       const joints = earJoints[index]!;
       let centre = -Infinity;
       for (const joint of joints.slice(1)) centre = Math.max(centre, sinkInto(scratch.setFromMatrixPosition(joint.matrixWorld).applyMatrix4(toMiddle), earBody));
-      const pivot = earPivot.setFromMatrixPosition(joints[0]!.matrixWorld).applyMatrix4(toMiddle);
-      let surface = -Infinity;
-      const mesh = worn[index];
-      if (mesh instanceof SkinnedMesh) {
-        mesh.skeleton.update();
-        const position = mesh.geometry.getAttribute('position');
-        for (let i = 0; i < position.count; i++) {
-          scratch.fromBufferAttribute(position, i);
-          mesh.applyBoneTransform(i, scratch);
-          scratch.applyMatrix4(mesh.matrixWorld).applyMatrix4(toMiddle);
-          if (scratch.distanceTo(pivot) > EAR_ROOT) surface = Math.max(surface, sinkInto(scratch, earBody));
+      const shape = worn[index] ? earShapes.get(worn[index]!) : undefined;
+      chain.margin = Math.min(EAR_CLEAR + (shape?.thick ?? 0), -centre);
+      // Its edges: the contract's 1 cm, or as close as they rest if closer.
+      let edge = -Infinity;
+      if (shape) {
+        for (let k = 1; k < rest.length; k++) {
+          const a = earPoint.setFromMatrixPosition(joints[k]!.matrixWorld).applyMatrix4(toMiddle);
+          const b = scratch.setFromMatrixPosition(joints[k + 1]!.matrixWorld).applyMatrix4(toMiddle);
+          const across = earAcross.copy(shape.across[k]!).applyQuaternion(restTurn);
+          for (const share of [0.5, 1]) {
+            for (const sign of [-1, 1]) {
+              edge = Math.max(edge, sinkInto(earEdge.copy(a).lerp(b, share).addScaledVector(across, sign * shape.half[k]!), earBody));
+            }
+          }
         }
       }
-      chain.margin = Number.isFinite(surface) ? Math.min(EAR_CLEAR + surface - centre, -centre) : EAR_CLEAR;
+      chain.edgeMargin = Math.min(EAR_CLEAR, -edge);
     }
   };
 
@@ -564,6 +634,11 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
           earRestTurn(index, extra, droop, restTurn);
           const rest = restDirections[index]!;
           for (const [k, bind] of earBind[index]!.entries()) rest[k]!.copy(bind).applyQuaternion(restTurn);
+          const shape = wornShapes[index];
+          for (const [k, rim] of rims[index]!.entries()) {
+            rim.half = shape?.half[k] ?? 0;
+            if (shape) rim.across.copy(shape.across[k]!).applyQuaternion(restTurn);
+          }
           const side = index === 0 ? -1 : 1;
           earWind.set(-side * 0.4, 0.2, 1).normalize().multiplyScalar(open * ragdoll.earInhaleWind);
           const drive: EarDrive = {
@@ -571,6 +646,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
             anchor: earJoints[index]![0]!.position,
             rest: rest[0]!,
             bends: rest,
+            rims: rims[index]!,
             scale: metres,
             down: earDown,
             holds: true,
