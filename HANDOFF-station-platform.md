@@ -30,9 +30,18 @@ Probe: `scratchpad/station-platform/probe.mts` (run with
 ## Status
 
 - [x] Issue #805 filed, number sent to main.
-- [ ] Invariant, proven red on main (numbers below)
-- [ ] Fix
-- [ ] check:solids red on a steep station before, green after (#792's seed-5 r20 park as a local fixture)
+- [x] Invariant, proven red on main + tags (commit 73f4061f): **16 of 16 seeds red**.
+  seed 13: Bluebell Halt seat -0.07 m over the walk surface at (-76.2, 20.0), deck
+  walk surface 0.65 m over the boards at (-76.7, 18.8); Sunny Side seat 0.70, deck
+  0.42 m under the boards. seed 4: Bluebell seat -0.17 at (67.1, 11.8), solid -0.12.
+  Worst deck gap per seed 0.45–0.65 m. Log: scratchpad/station-platform/red-all.log
+- [x] Fix (commit 78e4ce99): Station.surfaceYAt + drawn covers; ParkTrain.nearLine;
+  check-solids bench clause uses station.surfaceYAt.
+- [ ] check:solids red on a steep station before, green after — seed 4 (checked-in,
+  main) is red before: "station bench at (66.1, 11.5), 270° at 0.05 m: 0.28 m into it"
+  (scratchpad/station-platform/solids-4-before.log). After: running.
+- Before screenshots (main code, dev server 5881): scratchpad/station-platform/shots/*-before.png,
+  she floats +0.57 m (seed 4 Sunny open end), +0.46 (seed 4 Bluebell by bench), +0.62 (seed 13 Bluebell).
 - [ ] validate:parks
 - [ ] check / test:procgen / build
 - [ ] PR, screenshots on qa-screenshots/station-platform/, preview link
