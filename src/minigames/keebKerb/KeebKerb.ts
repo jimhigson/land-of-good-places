@@ -86,6 +86,8 @@ class KeebKerb implements MiniGame {
   private completeCalls = 0;
   private finaleBursts = 0;
   private fallsThisLevel = 0;
+  /** Times the "press down to swallow" tip has been shown this visit. */
+  private swallowTips = 0;
 
   constructor(options: KeebKerbOptions) {
     this.options = options;
@@ -290,6 +292,7 @@ class KeebKerb implements MiniGame {
     const hero = sim.hero;
     hud.setActionWord(hero.full ? 'Spit!' : hero.puffed ? 'Puff' : hero.ability ? ABILITY[hero.ability].verb : 'Inhale');
     hud.setAbility(hero.ability);
+    hud.setMouthful(hero.full, hero.mouthful);
     hud.update(dt);
     this.view.update(sim, dt);
   }
@@ -316,6 +319,12 @@ class KeebKerb implements MiniGame {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
         if (event.kind === 'gain' && event.ability) this.hud?.say(ABILITY[event.ability].tip, 2.4);
+        // A friend with a power in her cheeks: say how to take it, the first few times.
+        if (event.kind === 'swallow' && event.ability && this.swallowTips < 3) {
+          this.swallowTips += 1;
+          const touch = this.controls?.touchSeen ?? false;
+          this.hud?.say(touch ? `Tap ▼ to swallow — get ${ABILITY[event.ability].name}!` : `Press ↓ to swallow — get ${ABILITY[event.ability].name}!`, 2.4);
+        }
         if (event.kind === 'fall') {
           // The second fall in a level gets the one tip that makes every pit easy.
           this.fallsThisLevel += 1;

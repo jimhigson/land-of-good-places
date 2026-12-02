@@ -76,11 +76,13 @@ export interface KeebInput {
   readonly jump: boolean;
   /** Inhale / spit button held. */
   readonly action: boolean;
+  /** Down: swallows what she is holding in her cheeks. Optional, like `drop`. */
+  readonly down?: boolean;
   /** Drop the ability held. Optional: a harness that never drops can leave it out. */
   readonly drop?: boolean;
 }
 
-export const NO_INPUT: KeebInput = { move: 0, jump: false, action: false, drop: false };
+export const NO_INPUT: KeebInput = { move: 0, jump: false, action: false, down: false, drop: false };
 
 // ------------------------------------------------------------------ state
 
@@ -154,8 +156,13 @@ export interface Hero {
   facing: 1 | -1;
   onGround: boolean;
   puffed: boolean;
-  /** Holding a swallowed enemy, ready to spit it as a star. */
+  /**
+   * Holding a creature in her cheeks: X spits it as a star, Down swallows it
+   * (and gives her its ability, if it carries one).
+   */
   full: boolean;
+  /** The ability of the creature in her cheeks, or null for a plain one. */
+  mouthful: Ability | null;
   inhaling: boolean;
   /** Seconds since the ground was last under her (for coyote time). */
   airTime: number;
@@ -172,6 +179,12 @@ export interface Hero {
   ability: Ability | null;
   /** Seconds the action button has been held, for hold-to-inhale with an ability. */
   actionHeld: number;
+  /**
+   * With an ability, a press is armed to use it when it is let go — unless it
+   * is held long enough to become an inhale. Using it on the press would pop
+   * the very creature she meant to inhale.
+   */
+  abilityArmed: boolean;
   /** Seconds left of a Spark zap or a Leaf spin. */
   abilityTime: number;
   abilityCooldown: number;
@@ -209,6 +222,7 @@ export type SimEventKind =
   | 'fall'
   | 'goal'
   | 'gain'
+  | 'gulp'
   | 'drop'
   | 'blow'
   | 'zap'
@@ -221,7 +235,7 @@ export interface SimEvent {
   readonly kind: SimEventKind;
   readonly x: number;
   readonly y: number;
-  /** For 'gain' and 'drop': which ability. */
+  /** For 'gain', 'gulp' and 'drop': which ability (a plain gulp has none). */
   readonly ability?: Ability;
 }
 
@@ -263,6 +277,7 @@ export interface Sim {
   previousJump: boolean;
   previousAction: boolean;
   previousDrop: boolean;
+  previousDown: boolean;
 }
 
 // ------------------------------------------------------------------ parsing
@@ -430,6 +445,7 @@ export function createSim(definition: LevelDefinition): Sim {
       onGround: true,
       puffed: false,
       full: false,
+      mouthful: null,
       inhaling: false,
       airTime: 0,
       jumpBuffer: 0,
@@ -439,6 +455,7 @@ export function createSim(definition: LevelDefinition): Sim {
       rising: false,
       ability: null,
       actionHeld: 0,
+      abilityArmed: false,
       abilityTime: 0,
       abilityCooldown: 0,
       stomping: false,
@@ -455,6 +472,7 @@ export function createSim(definition: LevelDefinition): Sim {
     previousJump: false,
     previousAction: false,
     previousDrop: false,
+    previousDown: false,
   };
 }
 
@@ -468,14 +486,17 @@ export function stepSim(sim: Sim, input: KeebInput): void {
   const jumpPressed = input.jump && !sim.previousJump;
   const actionPressed = input.action && !sim.previousAction;
   const dropPressed = (input.drop ?? false) && !sim.previousDrop;
+  const downPressed = (input.down ?? false) && !sim.previousDown;
+  const actionReleased = !input.action && sim.previousAction;
   sim.previousJump = input.jump;
   sim.previousAction = input.action;
   sim.previousDrop = input.drop ?? false;
+  sim.previousDown = input.down ?? false;
 
   updateEnemies(sim, dt);
   updateShots(sim, dt);
   updateDropped(sim, dt);
-  if (!sim.won) updateHero(sim, input, jumpPressed, actionPressed, dropPressed, dt);
+  if (!sim.won) updateHero(sim, input, { jumpPressed, actionPressed, actionReleased, dropPressed, downPressed }, dt);
   else settleWinner(sim, dt);
 }
 
@@ -483,14 +504,16 @@ function emit(sim: Sim, kind: SimEventKind, x: number, y: number, ability?: Abil
   sim.events.push(ability ? { kind, x, y, ability } : { kind, x, y });
 }
 
-function updateHero(
-  sim: Sim,
-  input: KeebInput,
-  jumpPressed: boolean,
-  actionPressed: boolean,
-  dropPressed: boolean,
-  dt: number,
-): void {
+interface Edges {
+  readonly jumpPressed: boolean;
+  readonly actionPressed: boolean;
+  readonly actionReleased: boolean;
+  readonly dropPressed: boolean;
+  readonly downPressed: boolean;
+}
+
+function updateHero(sim: Sim, input: KeebInput, edges: Edges, dt: number): void {
+  const { jumpPressed, actionPressed, actionReleased, dropPressed, downPressed } = edges;
   const hero = sim.hero;
   const level = sim.level;
 
@@ -521,6 +544,8 @@ function updateHero(
 
   // ---- dropping an ability: it pops out as a star, to inhale again.
   if (dropPressed && hero.ability) dropAbility(sim);
+  // ---- Down with a creature in her cheeks: gulp. Only now does she get its ability.
+  if (downPressed && hero.full) gulp(sim);
   hero.jumpBuffer = jumpPressed ? JUMP_BUFFER : Math.max(0, hero.jumpBuffer - dt);
   hero.airTime = hero.onGround ? 0 : hero.airTime + dt;
 
@@ -533,18 +558,24 @@ function updateHero(
     emit(sim, 'exhale', hero.x, hero.y + HERO_HEIGHT * 0.5);
   } else if (hero.full && actionPressed) {
     hero.full = false;
+    hero.mouthful = null;
     fireShot(sim, 'star');
     emit(sim, 'spit', hero.x, hero.y + HERO_HEIGHT * 0.5);
   } else if (hero.ability && actionPressed && !hero.inhaling) {
+    hero.abilityArmed = true;
+  }
+  // With an ability, a tap uses it — on the let-go — and holding on inhales.
+  if (hero.abilityArmed && actionReleased) {
+    hero.abilityArmed = false;
     useAbility(sim);
   }
   // An inhale starts on a fresh press and lasts while the button is held — so
-  // holding on after a spit does not swallow the next thing by accident. With
-  // an ability, a tap uses it and holding on inhales, to swap it.
+  // holding on after a spit does not swallow the next thing by accident.
   if (!hero.inhaling) {
     const ready = !hero.puffed && !hero.full;
     const fresh = actionPressed && !hero.ability && !actionPressedSpent(sim, actionPressed);
-    const held = hero.ability !== null && input.action && hero.actionHeld >= TUNING.holdToInhale && hero.actionHeld - dt < TUNING.holdToInhale;
+    const held = hero.abilityArmed && input.action && hero.actionHeld >= TUNING.holdToInhale;
+    if (held) hero.abilityArmed = false;
     if (ready && (fresh || held)) {
       hero.inhaling = true;
       emit(sim, 'inhale', hero.x, hero.y);
@@ -626,6 +657,7 @@ function updateHero(
   if (hero.y < -FALL_DEPTH) {
     hero.bubble = BUBBLE_TIME;
     hero.full = false;
+    hero.mouthful = null;
     hero.inhaling = false;
     hero.stomping = false;
     hero.abilityTime = 0;
@@ -678,6 +710,16 @@ function useAbility(sim: Sim): void {
   }
 }
 
+/** Down while full: the creature in her cheeks goes down, and its ability (if any) is hers. */
+function gulp(sim: Sim): void {
+  const hero = sim.hero;
+  const ability = hero.mouthful;
+  hero.full = false;
+  hero.mouthful = null;
+  emit(sim, 'gulp', hero.x, hero.y + HERO_HEIGHT * 0.5, ability ?? undefined);
+  if (ability) gainAbility(sim, ability);
+}
+
 /** She gains an ability; one she already had pops out as a star, to swap back if she likes. */
 function gainAbility(sim: Sim, ability: Ability): void {
   const hero = sim.hero;
@@ -685,6 +727,7 @@ function gainAbility(sim: Sim, ability: Ability): void {
   hero.ability = ability;
   hero.abilityTime = 0;
   hero.abilityCooldown = 0.15;
+  hero.abilityArmed = false;
   emit(sim, 'gain', hero.x, hero.y + HERO_HEIGHT * 0.5, ability);
 }
 
@@ -982,11 +1025,12 @@ function pullEnemies(sim: Sim, dt: number): void {
       hero.inhaling = false;
       enemy.state = 'gone';
       enemy.respawn = ENEMY_RESPAWN;
-      emit(sim, 'swallow', mouthX, mouthY);
-      // A creature with an ability gives it to her; a plain one fills her
-      // cheeks, ready to spit as a star.
-      if (enemy.ability) gainAbility(sim, enemy.ability);
-      else hero.full = true;
+      emit(sim, 'swallow', mouthX, mouthY, enemy.ability ?? undefined);
+      // Into her cheeks, whatever it is: X spits it as a star, Down swallows
+      // it and takes its ability (Jim, 2 December: "first suck in the monster,
+      // then press down to get its copy ability").
+      hero.full = true;
+      hero.mouthful = enemy.ability;
       releasePulled(sim);
       break;
     }
@@ -1017,8 +1061,10 @@ function pullDropped(sim: Sim, dt: number): void {
     dropped.pulled = false;
     hero.inhaling = false;
     releasePulled(sim);
-    emit(sim, 'swallow', mouthX, mouthY);
-    gainAbility(sim, dropped.ability);
+    // A dropped ability's star goes into her cheeks like a creature does.
+    hero.full = true;
+    hero.mouthful = dropped.ability;
+    emit(sim, 'swallow', mouthX, mouthY, dropped.ability);
     return;
   }
   const step = Math.min(distance, INHALE_PULL * (1.4 - Math.min(1, distance / INHALE_REACH)) * dt);

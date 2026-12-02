@@ -154,14 +154,35 @@ const STYLES = `
   /* Never wider than 40% of the screen, so on an upright phone it stays clear
      of the Inhale button in the other corner (check:keeb-kerb-browser). */
   width: min(8.6rem, 40vw);
-  height: 4.4rem;
-  display: flex;
+  height: 6.9rem;
+  /* ◀ ▶ on top, and ▼ across the bottom: Down swallows what she holds. */
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 4.2rem 2.3rem;
   gap: 0.4rem;
   pointer-events: auto;
   touch-action: none;
 }
+.kk-arrow-down {
+  grid-column: 1 / 3;
+  font-size: var(--lgp-text-md) !important;
+  gap: 0.3rem;
+  opacity: 0.6;
+}
+.kk-arrow-down .kk-gulp-word { display: none; }
+/* Something in her cheeks: ▼ lights up in its colour and says what it does. */
+.kk-hud[data-full='true'] .kk-arrow-down {
+  opacity: 1;
+  background: var(--kk-gulp, #ffb3c9);
+  animation: kk-gulp-pulse 700ms ease-in-out infinite alternate;
+}
+.kk-hud[data-full='true'] .kk-arrow-down .kk-gulp-word { display: inline; }
+.kk-pad[data-down='true'] .kk-arrow-down { transform: translateY(0.2rem); }
+@keyframes kk-gulp-pulse {
+  from { box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2); }
+  to { box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2), 0 0 0 0.3rem #ffffffb0; }
+}
 .kk-arrow {
-  flex: 1 1 0;
   border-radius: 1.4rem;
   background: #fff6eacc;
   box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2);
@@ -225,7 +246,7 @@ const STYLES = `
 /* On a phone it is the drop button, sat over the walking pad and never wider
    than it, so it stays clear of Inhale (check:keeb-kerb-browser). */
 .kk-hud[data-touch='true'] .kk-power {
-  bottom: calc(6.3rem + env(safe-area-inset-bottom));
+  bottom: calc(8.8rem + env(safe-area-inset-bottom));
   max-width: min(8.6rem, 40vw);
   box-sizing: border-box;
   padding-right: 0.8rem;
@@ -307,6 +328,9 @@ export class KeebHud {
   private readonly powerName = element('span', 'kk-power-name');
   private readonly powerHow = element('span', 'kk-power-how');
   private shownAbility: Ability | null | undefined = undefined;
+  /** Something in her cheeks, and what it carries. */
+  private full = false;
+  private mouthful: Ability | null = null;
   private touch: boolean;
 
   constructor(container: HTMLElement, controls: KeebControls, touch: boolean) {
@@ -325,12 +349,15 @@ export class KeebHud {
     });
     top.append(this.levelPill, this.berryPill, element('div', 'kk-spacer'), leave);
 
-    this.hint.textContent = '← → walk · Space jump, again to float · X inhale, X spit · S drop a power';
+    this.hint.textContent = '← → walk · Space jump, again to float · X inhale, then X spit or ↓ swallow · Q drop a power';
 
     const thumbs = element('div', 'kk-thumbs');
     const pad = element('div', 'kk-pad');
     pad.dataset.role = 'pad';
-    pad.append(element('div', 'kk-arrow kk-arrow-left', '◀'), element('div', 'kk-arrow kk-arrow-right', '▶'));
+    const down = element('div', 'kk-arrow kk-arrow-down');
+    down.dataset.dir = 'down';
+    down.append(element('span', '', '▼'), element('span', 'kk-gulp-word', 'Gulp!'));
+    pad.append(element('div', 'kk-arrow kk-arrow-left', '◀'), element('div', 'kk-arrow kk-arrow-right', '▶'), down);
     const jump = element('div', 'kk-button kk-jump');
     jump.dataset.role = 'jump';
     jump.append(element('span', 'kk-icon', '⤴'), element('span', '', 'Jump'));
@@ -381,8 +408,22 @@ export class KeebHud {
 
   private renderHow(): void {
     const ability = this.shownAbility ?? null;
-    if (ability) this.powerHow.textContent = this.touch ? 'tap here to drop' : 'S to drop';
-    else this.powerHow.textContent = 'eat a friend in a hat!';
+    let how: string;
+    if (this.full) how = this.mouthful ? `↓ swallow for ${ABILITY[this.mouthful].name}!` : '↓ swallow · X spit';
+    else if (ability) how = this.touch ? 'tap here to drop' : 'Q to drop';
+    else how = 'eat a friend in a hat!';
+    if (this.powerHow.textContent !== how) this.powerHow.textContent = how;
+  }
+
+  /** Something in her cheeks (`full`), and the ability it carries: ▼ lights up to say Down swallows it. */
+  setMouthful(full: boolean, mouthful: Ability | null): void {
+    if (full === this.full && mouthful === this.mouthful) return;
+    this.full = full;
+    this.mouthful = mouthful;
+    this.root.dataset.full = full ? 'true' : 'false';
+    if (full && mouthful) this.root.style.setProperty('--kk-gulp', `#${ABILITY[mouthful].colour.toString(16).padStart(6, '0')}`);
+    else this.root.style.removeProperty('--kk-gulp');
+    this.renderHow();
   }
 
   /** Shows the thumb buttons (a finger turned up on a machine that said it had none). */
