@@ -95,3 +95,12 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - Fixture: worktree bridge-slot-fixture = #792 head a9372d31 + combined.patch (uncommitted; never commit).
 - To do: census + fine-march seed 5; both invariants 16 seeds; coplanar sweep; fixture census;
   check/test:procgen/build on Node 26; PR body; preview /spawn link to the Overseer once CI green.
+- One-box result, seed 5: census 0 wedged of 37075 (was 7). Fine-march 0 carried, 1 "ended inside" — a
+  transient: replayed for 3 s she is mid-fall off the fence's end at the 1.3 s cut, out and clear 3 frames on.
+- NEW RED, clause 2: "bridge plinth at (-13.5, 44.7): she stands at y -4.00 with nothing drawn under her".
+  Cause: the hidden depth runs into a HOLLOW. The abutment's collider is a 0.3 m slab (ABUTMENT_FACE);
+  behind it, under the ramp, is open terrain (-4.8) — unreachable in play (marched in from both sides at 19
+  places: never gets under the ramp; the deck's step-wall stops her), but the census's groundReached answers
+  for the cell at any height (the deck walker's cell), so it starts a jump there onto the hidden top.
+  Trying: hidden depth 0 (back at face + PLINTH_EMBED, inside the 0.3 m slab) — knob PLINTH_HIDDEN is an
+  UNCOMMITTED experiment edit in bridges.ts; never commit it.
