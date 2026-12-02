@@ -63,8 +63,10 @@ export function createHero(): HeroModel {
   const trinkets = new Map<Ability, Trinket>();
   for (const ability of ABILITIES) {
     const trinket = createTrinket(kit, ability);
-    trinket.root.position.set(0.17, -0.05, -0.04);
-    trinket.root.rotation.z = -0.4;
+    trinket.root.position.set(0.2, -0.07, 0.02);
+    trinket.root.rotation.z = -0.32;
+    // Big enough to read at a glance from across the screen.
+    trinket.root.scale.setScalar(1.7);
     trinket.root.visible = false;
     figure.crown?.add(trinket.root);
     trinkets.set(ability, trinket);

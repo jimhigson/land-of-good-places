@@ -218,7 +218,15 @@ const STYLES = `
   touch-action: none;
   cursor: pointer;
 }
-.kk-hud[data-touch='true'] .kk-power { bottom: calc(6.3rem + env(safe-area-inset-bottom)); }
+/* On a phone it is the drop button, sat over the walking pad and never wider
+   than it, so it stays clear of Inhale (check:keeb-kerb-browser). */
+.kk-hud[data-touch='true'] .kk-power {
+  bottom: calc(6.3rem + env(safe-area-inset-bottom));
+  max-width: min(8.6rem, 40vw);
+  box-sizing: border-box;
+  padding-right: 0.8rem;
+}
+.kk-hud[data-touch='true'] .kk-power-how { display: none; }
 .kk-power-icon {
   width: 2.6rem;
   height: 2.6rem;
