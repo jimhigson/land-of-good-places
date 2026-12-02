@@ -88,7 +88,7 @@ with chaser bulbs. Rainbow stripes run over the roof and a star stands on top.
 | `ext-button-a/b/c` | three giant domed buttons |
 | `ext-coin-lamps` | two glowing "insert coin" slots on the deck's front edge (glow) |
 | `ext-bezel` | the screen surround |
-| `ext-screen` | **painted**: the big screen. Glows its colour until painted |
+| `ext-screen` | **painted**: the big screen, 9.90 × 1.71 m (≈ 5.8 : 1), leaning back 13°. Glows its colour until painted |
 | `ext-pixels-star`, `ext-pixels-heart` | a chunky pixel-art star and two hearts standing proud of the screen (glow; hide them if you paint the screen) |
 | `ext-neon` | a neon tube round the screen bezel (glow) |
 | `ext-marquee` | the marquee's dark backing board |
@@ -161,8 +161,12 @@ Keeb-Kerb adds `-bubbles` and `-topper`.
   `(top − z) / height` to cancel the exporter's `1 − v`, exactly as the
   library and Reptile House faces are: **paint through
   `planarUvCanvasTexture` (flipY = true), not `glbCanvasTexture`**. Every
-  other face of a painted node is parked at (0.02, 0.02), which the canvas
-  must keep as plain fill.
+  other face of a painted node is parked at (0.02, 0.02) — glTF (0.02, 0.98),
+  the canvas's top-left corner — which the canvas must keep as plain fill.
+  **The build asserts this on the emitted mesh** (`assert_painted`): the
+  canvas sits only on the face pointing out of the panel, and every corner
+  holds the UV its position asks for, so nothing is mirrored or turned. Before
+  2b9a5b18 it sat on the back face, turned a quarter.
 
 **Slots:** `ARCADE_CABINET_SLOTS` in `dimensions.ts`: seven, backs 0.1 m off
 the north and west walls, screens facing into the room (the walls the camera
@@ -203,3 +207,5 @@ interior space; the exterior is 6 026 in the park.
 (Eevee, the four-band toon ramp read from `materials.ts`, glow, `inkTint`
 outlines), with colours parsed from `arcadeStyles.ts`. Pass
 `-- <out-dir> <exterior,room,cabinets> workbench` for the plain Workbench look.
+`-- <out-dir> testcard` paints every `painted` node with a test card (an up
+arrow, UP, a red top-left square), sampled the way the game samples it.

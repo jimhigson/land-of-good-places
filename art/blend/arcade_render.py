@@ -218,6 +218,95 @@ def game_look(table, values) -> None:
     return paint
 
 
+# --- the test card: which way up every painted canvas lands --------------------
+#
+# A canvas the game paints onto a screen or a marquee has to arrive on the
+# face she looks at, upright and unmirrored. `pnpm run render:arcade -- <out>
+# testcard` paints every `painted` node with this card — an arrow pointing
+# up, the word UP (the P shows a mirror; the arrow shows a turn) and a red
+# square in the top-left corner — sampled exactly as the game samples it: the
+# exporter writes glTF v = 1 − v, and `planarUvCanvasTexture` (flipY = true)
+# puts the canvas's top row at v = 1, which in Blender's bottom-up images is
+# the image's own top row. So the card is drawn top-up and sampled at
+# (u, 1 − v).
+
+CARD_ROWS = [
+    "################################",
+    "#RR............................#",
+    "#RR............................#",
+    "#..............................#",
+    "#.......A......................#",
+    "#......AAA.....U...U..PPPP.....#",
+    "#.....AAAAA....U...U..P...P....#",
+    "#....AAAAAAA...U...U..P...P....#",
+    "#......AAA.....U...U..PPPP.....#",
+    "#......AAA.....U...U..P........#",
+    "#......AAA.....U...U..P........#",
+    "#......AAA......UUU...P........#",
+    "#......AAA.....................#",
+    "#..............................#",
+    "#..............................#",
+    "################################",
+]
+CARD_INKS = {
+    ".": (0.98, 0.95, 0.86),  # cream
+    "#": (0.29, 0.23, 0.32),  # the border, ink
+    "R": (0.92, 0.18, 0.2),  # top-left marker
+    "A": (0.15, 0.55, 0.95),  # the arrow
+    "U": (0.95, 0.35, 0.65),
+    "P": (0.95, 0.35, 0.65),
+}
+CARD_CELL = 8
+
+
+def painted_nodes():
+    source = open(os.path.join(REPO, STYLES), encoding="utf-8").read()
+    rows = re.findall(r"^\s*'([a-z][\w-]*)':\s*\{([^}]*)\}", source, re.MULTILINE)
+    return {name for name, body in rows if "painted: true" in body}
+
+
+def test_card_material():
+    import numpy as np
+
+    rows, cols = len(CARD_ROWS), len(CARD_ROWS[0])
+    assert all(len(r) == cols for r in CARD_ROWS), "the card's rows are ragged"
+    w, h = cols * CARD_CELL, rows * CARD_CELL
+    pixels = np.zeros((h, w, 4), dtype=np.float32)
+    for r, line in enumerate(CARD_ROWS):
+        y0 = (rows - 1 - r) * CARD_CELL  # Blender images are stored bottom row first
+        for c, ch in enumerate(line):
+            pixels[y0:y0 + CARD_CELL, c * CARD_CELL:(c + 1) * CARD_CELL] = (*CARD_INKS[ch], 1.0)
+    image = bpy.data.images.new("arcade-test-card", w, h, alpha=False)
+    image.colorspace_settings.name = "sRGB"
+    image.pixels.foreach_set(pixels.ravel())
+    image.pack()
+
+    mat = bpy.data.materials.new("arcade-test-card")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    for node in list(nt.nodes):
+        nt.nodes.remove(node)
+    coords = nt.nodes.new("ShaderNodeTexCoord")
+    split = nt.nodes.new("ShaderNodeSeparateXYZ")
+    flip = nt.nodes.new("ShaderNodeMath")
+    flip.operation = "SUBTRACT"
+    flip.inputs[0].default_value = 1.0
+    join = nt.nodes.new("ShaderNodeCombineXYZ")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    tex.interpolation = "Closest"
+    emit = nt.nodes.new("ShaderNodeEmission")
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(coords.outputs["UV"], split.inputs[0])
+    nt.links.new(split.outputs["X"], join.inputs["X"])
+    nt.links.new(split.outputs["Y"], flip.inputs[1])
+    nt.links.new(flip.outputs[0], join.inputs["Y"])
+    nt.links.new(join.outputs[0], tex.inputs["Vector"])
+    nt.links.new(tex.outputs["Color"], emit.inputs["Color"])
+    nt.links.new(emit.outputs[0], out.inputs[0])
+    return mat
+
+
 def fit(objects, azimuth_deg, elevation_deg, camera, pad):
     """Aim an orthographic camera along (azimuth, elevation) and fit every
     object's bounds, as projected, inside the frame — ``castle_render.frame``
@@ -353,6 +442,32 @@ def main() -> None:
         render(camera, keeb, "cabinet-keeb-kerb", 28.0, 18.0, 1.25, out)
         for obj in lineup + [child]:
             bpy.data.objects.remove(obj, do_unlink=True)
+
+    if "testcard" in shots:
+        card = test_card_material()
+        painted = painted_nodes()
+        for obj in bpy.data.objects:
+            if obj.type == "MESH" and obj.name in painted:
+                assert obj.data.uv_layers, f"{obj.name} is painted but has no UVs"
+                obj.data.materials[0] = card
+        # Two cabinets side by side, square on and from a little to one side.
+        pair = []
+        for index, model in enumerate(("keeb", "a")):
+            for part in group(f"cab-{model}-"):
+                dup = part.copy()
+                dup.name = f"__card-{part.name}"
+                dup.location = Vector(((index - 0.5) * 1.9, 0.0, 0.0))
+                scene.collection.objects.link(dup)
+                pair.append(dup)
+        only(pair)
+        render(camera, pair, "testcard-cabinets-front", 0.0, 8.0, 1.1, out)
+        render(camera, pair, "testcard-cabinets-angle", 30.0, 14.0, 1.1, out)
+        for obj in pair:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        # The exterior's screen, its pixel art (which stands proud of it) hidden.
+        kit = [o for o in group("ext-") if not o.name.startswith("ext-pixels-")]
+        only(kit)
+        render(camera, kit, "testcard-exterior-front", 0.0, 6.0, 1.08, out)
 
     print()
 
