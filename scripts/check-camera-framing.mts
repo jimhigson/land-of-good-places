@@ -142,7 +142,7 @@ import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 const BASE = (process.env.CHECK_CAMERA_FRAMING_URL ?? process.env.CHECK_WALKING_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_CAMERA_FRAMING_SEED ?? CANONICAL_PARK_SEED);
 const MUTATE = process.env.CHECK_CAMERA_FRAMING_MUTATE ?? '';
-const MUTATIONS = ['no-band', 'snap', 'shake', 'wobble', 'no-recap'];
+const MUTATIONS = ['no-band', 'snap', 'shake', 'wobble', 'sine', 'no-recap'];
 if (MUTATE !== '' && !MUTATIONS.includes(MUTATE)) throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: ${MUTATIONS.join(', ')}`);
 /** `CHECK_CAMERA_FRAMING_ONLY=desktop` or `=iphone` runs one screen; anything else both. */
 const ONLY = process.env.CHECK_CAMERA_FRAMING_ONLY ?? '';
@@ -162,7 +162,7 @@ const DRAW = process.env.CHECK_CAMERA_FRAMING_DRAW === '1';
 /** `CHECK_CAMERA_FRAMING_CPU_THROTTLE=n` slows the page n times (CDP) — to reproduce a slow runner locally. */
 const THROTTLE = Number(process.env.CHECK_CAMERA_FRAMING_CPU_THROTTLE ?? 1);
 /** `CHECK_CAMERA_FRAMING_PARTS=taps,zoom` runs only those parts — for working on the check, never CI. */
-const ALL_PARTS = ['keys', 'taps', 'zoom', 'drag', 'reframe', 'bridge', 'turned-shot'] as const;
+const ALL_PARTS = ['keys', 'taps', 'zoom', 'drag', 'reframe', 'bridge', 'doors', 'turned-shot'] as const;
 const PARTS = new Set((process.env.CHECK_CAMERA_FRAMING_PARTS ?? ALL_PARTS.join(',')).split(','));
 /** `CHECK_CAMERA_FRAMING_DUMP=dir` writes every case's frames there as JSON — for working on the check, never CI. */
 const DUMP = process.env.CHECK_CAMERA_FRAMING_DUMP ?? '';
@@ -190,13 +190,25 @@ const SNAP_FLOOR_M = 0.02;
 const SHAKE_FLOOR_PX = 1;
 /** This many swings across the park's own path inside {@link SHAKE_WINDOW_S} is shake. */
 const SHAKE_REVERSALS = 3;
-const SHAKE_WINDOW_S = 0.25;
+const SHAKE_WINDOW_S = 0.3;
+/**
+ * How far either side the park's own path is drawn from, at once: the next
+ * frame, and these fixed times (see the shake clause in {@link judge}). `0`
+ * means the neighbouring frames.
+ */
+const SHAKE_SPANS_S = [0, 0.025, 0.05];
 /** ...or inside this many frames, where a slow runner's frames span longer than the window. */
 const SHAKE_WINDOW_FRAMES = 4;
 /** Game seconds a zoom is given to ease back into the band after the frame changes under it. */
 const REFRAME_SETTLE_S = 1;
 /** On the bridge she must stand at least this far above the ground at the top, or she never climbed it. */
 const BRIDGE_CLIMB_M = 0.5;
+/** After a door, the focus may move at most this far up or down her: a centimetre-scale ease, not a rise. */
+const DOOR_RISE_M = 0.1;
+/** How long she stands in the room after the door, and at its doormat before walking in. */
+const DOOR_SETTLE_S = 1.5;
+/** The longest a walk (or an iris) to the inside may take before the door counts as never reached. */
+const DOOR_WALK_S = 5;
 /** How long each key walk is held, in game seconds, and how long she is watched stopping. */
 const HOLD_SECONDS = 2.5;
 const STOP_SECONDS = 1.2;
@@ -261,6 +273,12 @@ interface Frame {
   /** The viewport, CSS pixels — the shake clause's unit. */
   vw: number;
   vh: number;
+  /** How far the focus sits above her feet, metres (her altitude indoors, `altitudeAt` out). */
+  lift: number;
+  /** She is in a building, not the park. */
+  indoors: boolean;
+  /** How many times `snapToPlayer` had been called by this frame. */
+  snaps: number;
 }
 
 interface CaseResult {
@@ -311,8 +329,15 @@ async function install(page: Page): Promise<void> {
     // The game's own module, from the dev server that is serving it — the same
     // instance the park imported, so `altitudeAt` is the park's ground.
     const { altitudeAt } = await import('/src/world/terrain.ts' as string);
+    const { isOutdoors } = await import('/src/world/up.ts' as string);
     const g = w.game;
     const camera = g.camera;
+    let snaps = 0;
+    const snapToPlayer = camera.snapToPlayer;
+    camera.snapToPlayer = function (this: unknown, ...args: unknown[]) {
+      snaps += 1;
+      return snapToPlayer.apply(this, args);
+    };
     if (!draw) {
       const renderer = g.engine.renderer;
       renderer.render = (scene: any, lens: any) => {
@@ -382,13 +407,18 @@ async function install(page: Page): Promise<void> {
       // The smoothness clauses' own red proofs: a camera that jumps 0.6 m
       // every sixty frames, one that rocks 0.15 m either way every frame, and
       // one that wobbles ±3 cm in a square wave four frames long while she
-      // walks fast — the band-against-follow fight the review asked about.
+      // walks fast — the band-against-follow fight the review asked about —
+      // and one that sways ±3 cm in a smooth 8 Hz sine, the same while she
+      // walks fast: the wobble a one-frame chord missed at 120 fps (PR #793
+      // re-review).
       const speed = Math.hypot(g.player.velocity.x, g.player.velocity.z);
-      if (mutate === 'snap' || mutate === 'shake' || (mutate === 'wobble' && speed > 6)) {
+      const elapsed = (args[0] as { elapsed: number }).elapsed;
+      if (mutate === 'snap' || mutate === 'shake' || ((mutate === 'wobble' || mutate === 'sine') && speed > 6)) {
         mutated += 1;
         const by =
           mutate === 'snap' ? 0.6 * Math.floor(mutated / 60)
           : mutate === 'shake' ? (mutated % 2 ? 0.15 : -0.15)
+          : mutate === 'sine' ? 0.03 * Math.sin(2 * Math.PI * 8 * elapsed)
           : Math.floor(mutated / 2) % 2 ? 0.03 : -0.03;
         lens.position.addScaledVector(this.right, by);
         lens.updateMatrixWorld();
@@ -420,6 +450,12 @@ async function install(page: Page): Promise<void> {
         above: altitudeAt(g.player.position.x, g.player.position.y, g.player.position.z),
         vw: window.innerWidth,
         vh: window.innerHeight,
+        ...(() => {
+          const p = g.player.position;
+          const f = this.focusPoint;
+          const indoors = !isOutdoors(p.x, p.z);
+          return { lift: indoors ? f.y - p.y : altitudeAt(f.x, f.y, f.z) - altitudeAt(p.x, p.y, p.z), indoors, snaps };
+        })(),
       });
     };
   }, { mutate: MUTATE, draw: DRAW });
@@ -529,11 +565,21 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
     }
   }
   // Shake: the fixed point's position each frame, in CSS pixels, against the
-  // straight line from where it was the frame before to where it is the frame
-  // after — interpolated in time, so a ragged frame rate is not motion. A
-  // follow moving steadily, or easing, sits on that line to well under a
-  // pixel; a corner or a start is one deviation; an oscillation, whether the
-  // park is moving or still, swings from one side of the line to the other.
+  // straight line through where it was a little before and where it is a
+  // little after — interpolated in time, so a ragged frame rate is not motion.
+  // A follow moving steadily, or easing, sits on that line; a corner or a start
+  // is one deviation; an oscillation, whether the park is moving or still,
+  // swings from one side of the line to the other.
+  //
+  // **"A little" is three spans at once — the next frame either side, ±25 ms
+  // and ±50 ms — and the frame takes whichever shows it furthest off.** One
+  // span cannot see every frequency. Against the neighbouring frames a smooth
+  // wobble's deviation shrinks as (2πf·dt)², so at 120 fps an 8 Hz ±6.5 px
+  // sine sat under the 1 px floor and passed (PR #793 re-review); and a chord
+  // a fixed time wide is blind wherever that time is a whole period — ±33 ms
+  // alone would miss the four-frame wobble at 120 fps exactly. Every span sees
+  // an oscillation with the same sign, so taking the largest keeps the sides
+  // honest. On a slow runner every span is the neighbouring frames.
   //
   // **Less whatever she swung by herself.** A follow that follows a stutter
   // is following, not shaking: at twelve frames a second her own walk on the
@@ -546,24 +592,43 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
   const park = (f: Frame, axis: 'x' | 'y'): number => (axis === 'x' ? (f.anchorNdcX * f.vw) / 2 : (f.anchorNdcY * f.vh) / 2);
   const her = (f: Frame, axis: 'x' | 'y'): number =>
     (axis === 'x' ? ((f.feetX * 2 - 1) * f.vw) / 2 : ((1 - 2 * f.feetY) * f.vh) / 2) - park(f, axis);
+  // Runs of frames with nothing moving the park by design between them.
+  const run: number[] = [0];
+  for (let i = 1; i < live.length; i += 1) run.push(steady(live[i - 1]!, live[i]!) ? run[i - 1]! : run[i - 1]! + 1);
+  /** The frames either side of `i` at least `span` seconds away, in its run — or null. */
+  const ends = (i: number, span: number): [number, number] | null => {
+    let b = i - 1;
+    while (b >= 0 && run[b] === run[i] && live[i]!.t - live[b]!.t < span) b -= 1;
+    let a = i + 1;
+    while (a < live.length && run[a] === run[i] && live[a]!.t - live[i]!.t < span) a += 1;
+    if (b < 0 || a >= live.length || run[b] !== run[i] || run[a] !== run[i]) return null;
+    return [b, a];
+  };
   for (const axis of ['x', 'y'] as const) {
     const reversals: { t: number; i: number; off: number }[] = [];
     let lastSide = 0;
     for (let i = 1; i + 1 < live.length; i += 1) {
-      const before = live[i - 1]!;
       const f = live[i]!;
-      const after = live[i + 1]!;
-      if (!steady(before, f) || !steady(f, after)) {
+      let best: { off: number; beyond: number } | null = null;
+      for (const span of SHAKE_SPANS_S) {
+        const around = ends(i, span);
+        if (!around) continue;
+        const before = live[around[0]]!;
+        const after = live[around[1]]!;
+        const along = (f.t - before.t) / Math.max(1e-9, after.t - before.t);
+        const offPath = (of: (g: Frame, a: 'x' | 'y') => number): number => of(f, axis) - (of(before, axis) + (of(after, axis) - of(before, axis)) * along);
+        const off = offPath(park);
+        const beyond = Math.abs(off) - Math.abs(offPath(her));
+        if (!best || beyond > best.beyond) best = { off, beyond };
+      }
+      if (!best) {
         lastSide = 0;
         continue;
       }
-      const along = (f.t - before.t) / Math.max(1e-9, after.t - before.t);
-      const offPath = (of: (g: Frame, a: 'x' | 'y') => number): number => of(f, axis) - (of(before, axis) + (of(after, axis) - of(before, axis)) * along);
-      const off = offPath(park);
-      if (Math.abs(off) - Math.abs(offPath(her)) <= SHAKE_FLOOR_PX) continue;
-      const side = Math.sign(off);
+      if (best.beyond <= SHAKE_FLOOR_PX) continue;
+      const side = Math.sign(best.off);
       if (lastSide !== 0 && side !== lastSide) {
-        reversals.push({ t: f.t, i, off });
+        reversals.push({ t: f.t, i, off: best.off });
         // How many reversals end here inside the window — SHAKE_WINDOW_S, or
         // SHAKE_WINDOW_FRAMES where those span longer.
         let count = 0;
@@ -574,12 +639,12 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
         }
         result.mostReversals = Math.max(result.mostReversals, count);
         if (count >= SHAKE_REVERSALS && count > worstShake.count) {
-          const run = reversals.slice(-count);
+          const swings = reversals.slice(-count);
           worstShake = {
             count,
             detail:
-              `${count} times in ${(f.t - run[0]!.t).toFixed(3)} s on screen-${axis}, ` +
-              `${run.map((r) => r.off.toFixed(1)).join(', ')} px off its own path (${at(f)})`,
+              `${count} times in ${(f.t - swings[0]!.t).toFixed(3)} s on screen-${axis}, ` +
+              `${swings.map((r) => r.off.toFixed(1)).join(', ')} px off its own path (${at(f)})`,
           };
         }
       }
@@ -925,7 +990,10 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
   if (part('reframe')) await reframe(page, screen);
   await page.context().close();
 
-  // 6. A humpback railway bridge, both ways: the climb and the drop.
+  // 6. Into each building, the view opening where it will stay.
+  if (part('doors')) await throughTheDoors(browser, screen);
+
+  // 7. A humpback railway bridge, both ways: the climb and the drop.
   if (!part('bridge')) return;
   const bridge = await boot(browser, screen, '/bridge');
   const along = await bridge.evaluate(() => {
@@ -953,6 +1021,131 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     report(screen, judge(name, frames, BAND, true), frames);
   }
   await bridge.context().close();
+}
+
+/**
+ * Into each of the park's four buildings, through the same iris and the same
+ * `snapCamera` → `IsoCamera.snapToPlayer` a door uses, and then
+ * {@link DOOR_SETTLE_S} standing in the room. The view must open where the
+ * follow will rest: the focus may move at most {@link DOOR_RISE_M} up or down
+ * her after the snap.
+ *
+ * It used not to. `snapToPlayer` aimed the lift up her body while the follow
+ * sends it through `altitudeAt`/`yAtAltitude`, which indoors — far out from
+ * the sphere's axis — lands 4.9 to 5.1 m above her feet; so every door into a
+ * building opened at her chest and rose 3.6 to 3.8 m over a second, her feet
+ * sliding from 0.57 to 0.75 down the screen (PR #793 re-review, measured on
+ * the preview at all four doors).
+ *
+ * The library and the Reptile House are walked into for real, from the
+ * doormat their own `requestEnterDoor` stands her on, in the direction she is
+ * facing. The hotel's lobby and the castle's ground floor are entered by their
+ * deep links' own methods, which take the same `SpaceManager` road — the
+ * doormats of those two are fixed only on one seed's park, and this check
+ * runs on any. Each is a fresh page: a park left mid-building is not a park
+ * the next one can start from.
+ */
+async function throughTheDoors(browser: Browser, screen: Screen): Promise<void> {
+  const doors = [
+    { name: 'library door, walked in', walk: true, enter: () => (window as any).game.world.library.requestEnterDoor() as boolean },
+    { name: 'reptile house door, walked in', walk: true, enter: () => (window as any).game.world.reptileHouse.requestEnterDoor() as boolean },
+    { name: 'hotel lobby', walk: false, enter: () => (window as any).game.world.hotel.requestEnterLobby() as boolean },
+    { name: 'castle, ground floor', walk: false, enter: () => (window as any).game.world.building.enterCastleSpawn(0) as boolean },
+  ];
+  for (const door of doors) {
+    const page = await boot(browser, screen, '/spawn?pos=0,0');
+    try {
+      const indoors = (): Promise<boolean> =>
+        page.evaluate(async () => {
+          const { isOutdoors } = await import('/src/world/up.ts' as string);
+          const p = (window as any).game.player.position;
+          return !isOutdoors(p.x, p.z);
+        });
+      const until = async (done: () => Promise<boolean>, seconds: number): Promise<boolean> => {
+        const start = await gameTime(page);
+        while (!(await done())) {
+          if ((await gameTime(page)) - start > seconds) return false;
+          await page.waitForTimeout(30);
+        }
+        return true;
+      };
+      let entered: boolean;
+      let frames: Frame[];
+      if (door.walk) {
+        if (!(await page.evaluate(door.enter))) {
+          fouls.push(`${screen.name}: ${door.name}: the building refused to stand her at its door, so the door was not measured`);
+          continue;
+        }
+        await waitGame(page, DOOR_SETTLE_S);
+        const way = await page.evaluate(() => {
+          const g = (window as any).game;
+          const dx = Math.sin(g.player.facing as number);
+          const dz = Math.cos(g.player.facing as number);
+          return { x: dx * g.camera.right.x + dz * g.camera.right.z, y: dx * g.camera.forward.x + dz * g.camera.forward.z };
+        });
+        const keys = keysFor(Math.abs(way.x) < 0.38 ? 0 : Math.sign(way.x), Math.abs(way.y) < 0.38 ? 0 : Math.sign(way.y));
+        entered = false;
+        frames = await record(page, async () => {
+          for (const key of keys) await page.keyboard.down(key);
+          try {
+            entered = await until(indoors, DOOR_WALK_S);
+          } finally {
+            for (const key of [...keys].reverse()) await page.keyboard.up(key);
+          }
+          if (entered) await waitGame(page, DOOR_SETTLE_S);
+        });
+      } else {
+        entered = false;
+        frames = await record(page, async () => {
+          if (!(await page.evaluate(door.enter))) return;
+          entered = await until(indoors, DOOR_WALK_S);
+          if (entered) await waitGame(page, DOOR_SETTLE_S);
+        });
+      }
+      judgeDoor(screen, door.name, frames, entered);
+    } finally {
+      await page.context().close();
+    }
+  }
+}
+
+/** One door's frames: from the snap that brought her in, the focus must stay put up her. */
+function judgeDoor(screen: Screen, label: string, frames: Frame[], entered: boolean): void {
+  const before = frames[0]?.snaps ?? 0;
+  const first = frames.findIndex((f) => f.indoors && f.snaps > before && !f.excused);
+  if (!entered || first < 0) {
+    fouls.push(
+      `${screen.name}: ${label}: ${entered ? 'she came in but the camera was never snapped to her' : 'she never came inside'}, ` +
+        `so the door was not measured (${frames.length} frames)`,
+    );
+    return;
+  }
+  const after = frames.slice(first).filter((f) => f.indoors && !f.excused);
+  const opened = after[0]!;
+  const settled = after.at(-1)!;
+  const seconds = settled.t - opened.t;
+  let furthest = opened;
+  for (const f of after) if (Math.abs(f.lift - opened.lift) > Math.abs(furthest.lift - opened.lift)) furthest = f;
+  const moved = furthest.lift - opened.lift;
+  note(
+    `check:camera-framing: ${screen.name}: ${label} at zoom ${opened.zoom.toFixed(2)}: the view opened ${opened.lift.toFixed(2)} m above her feet ` +
+      `and was ${settled.lift.toFixed(2)} m ${seconds.toFixed(2)} s later (${after.length} frames, furthest ${moved >= 0 ? '+' : ''}${moved.toFixed(2)} m); ` +
+      `her feet ${opened.feetY.toFixed(3)} -> ${settled.feetY.toFixed(3)} down the screen`,
+  );
+  say(
+    `  [${screen.name}] ${label.padEnd(26)} lift ${opened.lift.toFixed(2)} -> ${settled.lift.toFixed(2)} m  ` +
+      `feet ${opened.feetY.toFixed(3)} -> ${settled.feetY.toFixed(3)}  (${after.length} frames)`,
+  );
+  if (seconds < DOOR_SETTLE_S * 0.9) {
+    fouls.push(`${screen.name}: ${label}: only ${seconds.toFixed(2)} s were seen after the door (under ${DOOR_SETTLE_S} s), so the settle was not measured`);
+  }
+  if (Math.abs(moved) > DOOR_RISE_M) {
+    fouls.push(
+      `${screen.name}: ${label}: the view ${moved > 0 ? 'rose' : 'fell'} ${Math.abs(moved).toFixed(2)} m up her after the door — ` +
+        `it opened ${opened.lift.toFixed(2)} m above her feet and reached ${furthest.lift.toFixed(2)} m ${(furthest.t - opened.t).toFixed(2)} s later, ` +
+        `her feet going from ${opened.feetY.toFixed(3)} to ${furthest.feetY.toFixed(3)} down the screen`,
+    );
+  }
 }
 
 /**
