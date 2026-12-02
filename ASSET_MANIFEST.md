@@ -830,7 +830,7 @@ tallest-child post in the opening, colours read from the loader). Budget
   opening both ways with and without the frame, with a narrowed-frame control;
   `pnpm run check:doorframes-glb` runs the shared GLB-kit questions.
 
-### 46 — The arcade claw machine (#825, part of #791; branch `art/claw-machine`)
+### 47 — The arcade claw machine (#825, part of #791; branch `art/claw-machine`)
 
 A freestanding claw machine, four-sided, that stands mid-room in the arcade.
 It has a pink cabinet with stars on every face and a glass case with lemon

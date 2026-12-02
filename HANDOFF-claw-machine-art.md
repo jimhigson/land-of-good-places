@@ -10,7 +10,7 @@ These are done and pushed:
 - the build, export, pack and render scripts;
 - the glb and module;
 - the contract (`art/blend/CLAW_MACHINE_CONTRACT.md`);
-- ASSET_MANIFEST #46.
+- ASSET_MANIFEST #47. The arcade is #45 and Keeb-Kerb #46 once the branches meet.
 
 The coordinator saw the blockout and approved the look. Jim has not yet
 chosen the prize, so the capsule is generic: two cups with a hinged lid.
