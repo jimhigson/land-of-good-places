@@ -49,7 +49,7 @@ export const ARCADE_EXTERIOR_STYLES: Readonly<Record<string, ArcadeNodeStyle>> =
   'ext-screen': { colour: PALETTE.skySunsetTop, glow: true, painted: true },
   'ext-pixels-star': { colour: PALETTE.markerLemon, glow: true },
   'ext-pixels-heart': { colour: PALETTE.fairyPink, glow: true },
-  'ext-marquee': { colour: PALETTE.signBoard, glow: true },
+  'ext-marquee': { colour: PALETTE.ink, outline: 0.02 },
   'ext-letters': { colour: PALETTE.markerPink, outline: 0.02, glow: true },
   'ext-bulbs-a': { colour: PALETTE.fairyWarm, glow: true },
   'ext-bulbs-b': { colour: PALETTE.fairyWarm, glow: true },
@@ -58,12 +58,18 @@ export const ARCADE_EXTERIOR_STYLES: Readonly<Record<string, ArcadeNodeStyle>> =
   'ext-door': { colour: PALETTE.markerSky, outline: 0.02 },
   'ext-door-windows': { colour: PALETTE.buildingWindowWarm, glow: true },
   'ext-coin-lamps': { colour: PALETTE.flowerRed, glow: true },
+  'ext-windows': { colour: PALETTE.buildingWindowWarm, glow: true },
   'ext-topper': { colour: PALETTE.flowerYellow, outline: 0.03 },
+  'ext-stripe-a': { colour: PALETTE.markerPink },
+  'ext-stripe-b': { colour: PALETTE.markerLemon },
+  'ext-stripe-c': { colour: PALETTE.markerMint },
+  'ext-stripe-d': { colour: PALETTE.markerSky },
 };
 
 /** The room, `arcadeRoom.glb`'s `room-*` nodes. */
 export const ARCADE_ROOM_STYLES: Readonly<Record<string, ArcadeNodeStyle>> = {
   'room-floor': { colour: PALETTE.skySunsetTop },
+  'room-door-frame': { colour: PALETTE.markerLemon, outline: 0.02 },
   'room-confetti-a': { colour: PALETTE.markerPink },
   'room-confetti-b': { colour: PALETTE.markerLemon },
   'room-confetti-c': { colour: PALETTE.markerMint },
