@@ -7,73 +7,73 @@
   "results": [
     {
       "along": 0,
-      "stoodOn": -2.72,
+      "stoodOn": -2.69,
       "settled": [
         23.55,
-        -2.7,
+        -2.67,
         -31.47
       ],
       "overlap": 0,
       "walkedOut": true,
       "walkBearing": 180,
-      "walkMoved": 1.94,
+      "walkMoved": 1.98,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        23.23,
-        -3.04,
-        -29.56
+        23.12,
+        -3.02,
+        -29.53
       ]
     },
     {
       "along": -0.4,
-      "stoodOn": -2.66,
+      "stoodOn": -2.63,
       "settled": [
         23.19,
-        -2.65,
+        -2.62,
         -31.39
       ],
       "overlap": 0,
       "walkedOut": true,
       "walkBearing": 180,
-      "walkMoved": 1.86,
+      "walkMoved": 1.87,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        23.32,
-        -3.05,
-        -29.54
+        23.24,
+        -3.04,
+        -29.53
       ]
     },
     {
       "along": 0.4,
-      "stoodOn": -2.78,
+      "stoodOn": -2.75,
       "settled": [
-        23.56,
+        23.75,
         -2.71,
-        -31.47
+        -31.51
       ],
       "overlap": 0,
       "walkedOut": true,
       "walkBearing": 180,
-      "walkMoved": 1.94,
+      "walkMoved": 1.98,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        23.23,
-        -3.04,
-        -29.56
+        23.12,
+        -3.02,
+        -29.53
       ]
     },
     {
       "along": -0.8,
-      "stoodOn": -2.61,
+      "stoodOn": -2.58,
       "settled": [
         22.8,
-        -2.59,
+        -2.56,
         -31.31
       ],
       "overlap": 0,
@@ -91,21 +91,21 @@
     },
     {
       "along": 0.8,
-      "stoodOn": -2.84,
+      "stoodOn": -2.81,
       "settled": [
-        24.55,
-        -2.84,
-        -31.67
+        24.43,
+        -2.8,
+        -31.65
       ],
       "overlap": 0,
       "walkedOut": true,
       "walkBearing": 135,
-      "walkMoved": 2.01,
+      "walkMoved": 2.06,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        26.3,
+        26.29,
         -3.5,
         -30.23
       ]
