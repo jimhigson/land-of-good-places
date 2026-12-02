@@ -109,10 +109,12 @@ jobs:
         # Measured on hosted runs under the software renderer: 12 cases 16m19s
         # (46855620724, shard 18m26s); 14 cases 17m09s (46893655703, shard
         # 20m06s of its 30m cap); 15 cases 13m31s (46913238025, shard 16m14s).
-        # #794's re-QA then added taps across every building (about 220, each
-        # one page.evaluate with no frame drawn) and two waits of up to 8 world
-        # seconds for a chip; not yet measured here when written. If the
-        # margin shrinks, it goes to a runner of its own.
+        # #794's re-QA then added taps across every building (about 220). Made
+        # a page round trip each, they ran the shard out of its watchdog
+        # (46929595539: a round trip waits for a frame, a second or more here),
+        # so each building's taps are now one page task. That and two waits of
+        # up to 8 world seconds for a chip are not yet measured here as written.
+        # If the margin shrinks, it goes to a runner of its own.
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made

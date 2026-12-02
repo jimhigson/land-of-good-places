@@ -536,13 +536,25 @@ async function refusedAcrossHerOwnBuilding(page: Page, visit: Case): Promise<boo
     fail(`${visit.name}: no footprint points for ${id}, so "a tap on her own building is refused" asserts nothing`);
     return true;
   }
-  for (const point of points as { name: string; x: number; z: number }[]) {
-    const after = await page.evaluate((p) => {
-      const w = window as unknown as Any;
-      const g = w.game;
+  // **Every tap in one page task**, stopping at the first one taken: a round
+  // trip to the page waits for a frame, and under CI's software renderer a
+  // frame of a room is a second or more — thirteen taps a tap at a time put
+  // shard 12 past its watchdog (run 46929595539). A refused tap changes
+  // nothing, so the next is asked of the same state either way.
+  const results = await page.evaluate((all) => {
+    const w = window as unknown as Any;
+    const g = w.game;
+    const out: Any[] = [];
+    for (const p of all) {
       const tap = w.__tapMap(p.x, p.z);
-      return { ...tap, map: g.parkMap.isOpen, wiping: g.transitions.wiping, space: w.__here() };
-    }, point);
+      const after = { ...tap, map: g.parkMap.isOpen, wiping: g.transitions.wiping, space: w.__here() };
+      out.push(after);
+      if (!after.taken || !after.refusal || !after.map || after.wiping) break;
+    }
+    return out;
+  }, points);
+  for (const [i, after] of results.entries()) {
+    const point = (points as { name: string; x: number; z: number }[])[i]!;
     const where = `${point.name} of the building (${point.x.toFixed(1)}, ${point.z.toFixed(1)})`;
     if (!after.taken) {
       fail(`${visit.name}: could not tap ${where}: ${after.problem}`);
@@ -601,33 +613,38 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
       fail(`from the park: no way out or no footprint for ${id}, so this asserts nothing`);
       continue;
     }
-    for (const point of sweep.points as { name: string; x: number; z: number }[]) {
-      // Whether an attraction — the building's own entrance, mostly — owns
-      // this point: then she is walked to its stand spot, by the door.
-      const attraction = await page.evaluate((p) => {
-        const g = (window as unknown as { game: Any }).game;
-        return g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
-      }, point);
-      await page.keyboard.press('KeyM');
-      await page.waitForFunction(() => (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
-      const after = await page.evaluate((p) => {
-        const w = window as unknown as Any;
-        const g = w.game;
+    // All of a building's taps in one page task, for the reason given in
+    // `refusedAcrossHerOwnBuilding`. The map is opened for each by its own
+    // `openMap` (the M key opens it the same way, and every case presses
+    // that), the navigator's destination read at the moment of the tap, and
+    // the walk then dropped so the next tap starts from the same spot.
+    const results = await page.evaluate((all) => {
+      const w = window as unknown as Any;
+      const g = w.game;
+      const out: Any[] = [];
+      for (const p of all) {
+        // Whether an attraction — the building's own entrance, mostly — owns
+        // this point: then she is walked to its stand spot, by the door.
+        const attraction = g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
+        g.parkMap.openMap();
         const tap = w.__tapMap(p.x, p.z);
         const target = g.tapNavigator.target;
-        const result = { ...tap, map: g.parkMap.isOpen, navigating: g.tapNavigator.isNavigating, tx: target.x, tz: target.z };
+        out.push({ ...tap, attraction, map: g.parkMap.isOpen, navigating: g.tapNavigator.isNavigating, tx: target.x, tz: target.z });
         g.tapNavigator.cancel();
-        return result;
-      }, point);
+        if (g.parkMap.isOpen) g.parkMap.close();
+      }
+      return out;
+    }, sweep.points);
+    for (const [i, after] of results.entries()) {
+      const point = (sweep.points as { name: string; x: number; z: number }[])[i]!;
+      const attraction = after.attraction as boolean;
       const where = `${id}'s ${point.name} (${point.x.toFixed(1)}, ${point.z.toFixed(1)})`;
       if (!after.taken) {
         fail(`from the park: could not tap ${where}: ${after.problem}`);
-        await page.keyboard.press('KeyM');
         continue;
       }
       if (after.map) {
         fail(`from the park: a tap on ${where} was refused ("${after.refusal ?? ''}") — it should walk her to the door`);
-        await page.keyboard.press('KeyM');
         continue;
       }
       const off = Math.hypot(after.tx - sweep.out.x, after.tz - sweep.out.z);
