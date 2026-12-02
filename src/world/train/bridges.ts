@@ -1373,6 +1373,15 @@ const PLINTH_EMBED = 0.02;
 const PLINTH_INSET = 0.03;
 /** A plinth's depth below which there is no slot to fill, metres. */
 const PLINTH_MIN_DEPTH = 0.05;
+/**
+ * How far the plinth's top stands above the fence rail's, metres. Level with
+ * it, the two tops are one plane a few millimetres apart wherever a bay's
+ * straight rail bows over the plinth's inner edge on a curve (`check:coplanar`,
+ * seed 0: 3.3 mm, 0.003 m²). A centimetre is the least `check:coplanar` lets
+ * pass, so this is two. Standing on the plinth, the rail is then just under
+ * her feet, never a lip in front of them.
+ */
+const PLINTH_PROUD = 0.02;
 
 /** Both of one bridge's plinths: their solids, and the mesh that draws them. */
 interface Plinths {
@@ -1395,8 +1404,8 @@ interface Plinths {
  * head: where her middle can be, the vault is more than 3 m up.
  *
  * So the slot is filled. The plinth is pink stone like the abutment it stands
- * against. Its top is level with the fence rail, so the fence runs into it at
- * one height. On top she stands on a ledge at least as deep as the slot was,
+ * against. Its top is level with the fence rail, two centimetres proud
+ * (`PLINTH_PROUD`), so the fence runs into it at one height. On top she stands on a ledge at least as deep as the slot was,
  * with the abutment behind her and the line in front. That is a ledge
  * she can step off or hop down from, not a crack between two things that
  * hold her. Below a step from that top, neither the fence rail nor its posts
@@ -1504,7 +1513,7 @@ function buildPlinths(
       const inner = innerAbs(across);
       const i = frame.worldAt(side * inner, across, shift);
       const b = frame.worldAt(side * backAbs, across, shift);
-      columns.push({ across, inner, ix: i.x, iz: i.z, bx: b.x, bz: b.z, radius: planetRadiusAt(i.x, yAtAltitude(i.x, i.z, FENCE_RAIL_TOP), i.z) });
+      columns.push({ across, inner, ix: i.x, iz: i.z, bx: b.x, bz: b.z, radius: planetRadiusAt(i.x, yAtAltitude(i.x, i.z, FENCE_RAIL_TOP + PLINTH_PROUD), i.z) });
     }
 
     for (let k = 0; k < cuts; k += 1) {
