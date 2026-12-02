@@ -79,6 +79,7 @@ class KeebKerb implements MiniGame {
   private readonly progressCalls: number[] = [];
   private completeCalls = 0;
   private finaleBursts = 0;
+  private fallsThisLevel = 0;
 
   constructor(options: KeebKerbOptions) {
     this.options = options;
@@ -159,6 +160,7 @@ class KeebKerb implements MiniGame {
     this.levelIndex = index;
     this.sim = createSim(LEVELS[index]!);
     this.accumulator = 0;
+    this.fallsThisLevel = 0;
     this.phase = 'play';
     this.phaseTime = 0;
     this.view.show(index);
@@ -285,7 +287,11 @@ class KeebKerb implements MiniGame {
       for (const event of sim.events) {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
-        if (event.kind === 'fall') this.hud?.say('Whoops! Up you float!');
+        if (event.kind === 'fall') {
+          // The second fall in a level gets the one tip that makes every pit easy.
+          this.fallsThisLevel += 1;
+          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : 'Tap Jump in the air to float!', 2.2);
+        }
         if (event.kind === 'goal' && this.phase === 'play') this.reachGoal();
       }
     }
