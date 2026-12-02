@@ -679,9 +679,8 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     heldScale: 0.45,
     rare: false,
   },
-  // Keeb-Kerb, the arcade game's hero (#799). Which shelf it is on, if any,
-  // is `keebKerbPet.ts`'s switch: today the sticker & pet shop's, like the
-  // pets above.
+  // Keeb-Kerb, the arcade game's hero (#799). On no shelf: she catches it
+  // wandering inside the arcade (Jim, 2 Dec 2026; `keebKerbPet.ts`).
   KEEB_KERB_PET,
 
   /**

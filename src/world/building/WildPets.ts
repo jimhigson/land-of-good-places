@@ -1,4 +1,4 @@
-import { Group, Vector3 } from 'three';
+import { Box3, Group, Vector3 } from 'three';
 import { Rng } from '../../core/mathUtils';
 import { PLAYER_MAX_SPEED } from '../../core/constants';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
@@ -11,7 +11,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { pressZone, type InteractZone } from '../interact';
 import { shopItem } from './shops/catalogue';
-import { KEEB_KERB_PET, KEEB_KERB_PET_ROAMS } from './shops/keebKerbPet';
+import { KEEB_KERB_PET } from './shops/keebKerbPet';
 import { gameStore } from '../../state';
 import { roofBurrows, roofMeadow, MEADOW_GRASS_HEIGHT, type Burrow } from './roofMeadow';
 import { CASTLE_FLOORS } from './floors';
@@ -181,11 +181,63 @@ const CATALOGUE_FOR_KIND: Readonly<Record<PetKind, string>> = {
 };
 
 /**
- * The kinds that can come up out of a burrow: every kind, except Keeb-Kerb
- * while it has to be won in the arcade rather than found
- * (`keebKerbPet.ts`'s switch, {@link KEEB_KERB_PET_ROAMS}).
+ * **Where wild ones live, and who.** The roof garden's long grass is one
+ * habitat ({@link roofHabitat}); the arcade's room is the other
+ * (`world/arcade/wildKeebKerb.ts`). Everything about the chase — the bursts,
+ * the 80% flee, the catch radius, "Catch it!" — is this class's, and is the
+ * same in both: a habitat only says where they may be and who comes.
+ *
+ * Coordinates are **habitat-local**: the cells, the burrows and a creature's
+ * `x`/`z` are measured from `origin`, which is where the habitat's own root
+ * stands in the world. See `playerXZ` for why that boundary is crossed in
+ * exactly two places.
  */
-const ROAMING_KINDS: readonly PetKind[] = PET_KINDS.filter((kind) => kind !== 'keebKerb' || KEEB_KERB_PET_ROAMS);
+export interface WildHabitat {
+  /** Names the root group: `wild-pets-<name>`. */
+  readonly name: string;
+  /** Seeds its own random walk, so one habitat's animals never change another's. */
+  readonly seed: number;
+  /** Where the habitat's root stands, world metres. */
+  readonly originX: number;
+  readonly originZ: number;
+  /** Where a creature may choose to go, habitat-local. */
+  readonly cells: readonly { readonly x: number; readonly z: number }[];
+  /**
+   * The holes they come out of and go home down. `null` is a habitat with
+   * none: a creature is simply there, standing, and never leaves.
+   */
+  readonly burrows: readonly Burrow[] | null;
+  /** Who may come out next. */
+  readonly kinds: readonly PetKind[];
+  /** How many may be out at once, asked before every emergence: zero stops them coming. */
+  population(): number;
+  /**
+   * Whether a body of `radius` may run in a straight line from one point to
+   * another, habitat-local — asked of every destination it considers, so it
+   * never chooses a run through something solid. Absent: anywhere in `cells`
+   * is a fair run (the meadow, which has nothing standing in it).
+   */
+  readonly clearRun?: (fromX: number, fromZ: number, toX: number, toZ: number, radius: number) => boolean;
+}
+
+/**
+ * **The roof garden's long grass** — the meadow's cells, its burrows, and
+ * every kind there is except Keeb-Kerb, which she catches in the arcade and
+ * nowhere else (Jim, 2 Dec 2026; `keebKerbPet.ts`).
+ */
+export function roofHabitat(deck: number): WildHabitat {
+  const floor = CASTLE_FLOORS[deck];
+  return {
+    name: `${deck}`,
+    seed: 0x1d0e + deck * 31,
+    originX: floor?.originX ?? 0,
+    originZ: floor?.originZ ?? 0,
+    cells: roofMeadow(deck).cells,
+    burrows: roofBurrows(deck),
+    kinds: PET_KINDS.filter((kind) => kind !== 'keebKerb'),
+    population: () => POPULATION,
+  };
+}
 
 type Phase = 'emerging' | 'roaming' | 'leaving' | 'diving';
 
@@ -212,15 +264,18 @@ interface WildOne {
   speed: number;
   spurt: number;
   walkPhase: number;
+  /** Half its widest plan extent, measured off the built model: what a run must leave room for. */
+  readonly radius: number;
 }
 
 export class WildPets {
   readonly root = new Group();
 
   private readonly camera: IsoCamera;
+  private readonly habitat: WildHabitat;
   private readonly rng: Rng;
   private readonly burrows: readonly Burrow[];
-  private readonly cells: readonly { x: number; z: number }[];
+  private readonly cells: readonly { readonly x: number; readonly z: number }[];
   private readonly live: WildOne[] = [];
   /**
    * "a wild bunny appears!" — over the creature, and the same item as its
@@ -277,15 +332,17 @@ export class WildPets {
   private readonly originX: number;
   private readonly originZ: number;
 
-  constructor(deck: number, camera: IsoCamera) {
+  /** A castle deck's roof garden ({@link roofHabitat}), or any other habitat. */
+  constructor(where: number | WildHabitat, camera: IsoCamera) {
+    const habitat = typeof where === 'number' ? roofHabitat(where) : where;
     this.camera = camera;
-    this.root.name = `wild-pets-${deck}`;
-    this.rng = new Rng(0x1d0e + deck * 31);
-    this.burrows = roofBurrows(deck);
-    this.cells = roofMeadow(deck).cells;
-    const floor = CASTLE_FLOORS[deck];
-    this.originX = floor?.originX ?? 0;
-    this.originZ = floor?.originZ ?? 0;
+    this.habitat = habitat;
+    this.root.name = `wild-pets-${habitat.name}`;
+    this.rng = new Rng(habitat.seed);
+    this.burrows = habitat.burrows ?? [];
+    this.cells = habitat.cells;
+    this.originX = habitat.originX;
+    this.originZ = habitat.originZ;
     this.root.add(this.bubble.sprite);
   }
 
@@ -298,7 +355,12 @@ export class WildPets {
    *  meadow (a floor plate too small, every patch blocked) simply has no wild
    *  animals rather than throwing. */
   get inhabited(): boolean {
-    return this.burrows.length > 0 && this.cells.length > 0;
+    return (this.habitat.burrows === null || this.burrows.length > 0) && this.cells.length > 0;
+  }
+
+  /** How many are out right now, for the checks: the arcade's Keeb-Kerb is one, and none once caught. */
+  get out(): readonly { readonly kind: PetKind; readonly uid: string; readonly x: number; readonly z: number }[] {
+    return this.live.map((one) => ({ kind: one.kind, uid: one.uid, x: this.originX + one.x, z: this.originZ + one.z }));
   }
 
   /**
@@ -367,7 +429,7 @@ export class WildPets {
       }
     }
 
-    if (this.live.length < POPULATION) {
+    if (this.live.length < this.habitat.population()) {
       this.nextEmergence -= dt;
       if (this.nextEmergence <= 0) this.emerge();
     }
@@ -563,6 +625,7 @@ export class WildPets {
     for (let i = 0; i < 6; i += 1) {
       const cell = this.rng.pick(this.cells);
       if (!cell) continue;
+      if (!this.canRun(one, cell)) continue;
       const toPlayer = Math.hypot(cell.x - this.playerXZ.x, cell.z - this.playerXZ.z);
       // Away: prefer the candidate that puts the most distance between them.
       // Otherwise take the first thing sampled, so its wandering is genuinely
@@ -577,9 +640,17 @@ export class WildPets {
     if (!best) return;
     // Nowhere better than where it already is — don't freeze, just re-roll next
     // frame by aiming somewhere at random.
-    if (away && bestScore < here) best = this.rng.pick(this.cells) ?? best;
+    if (away && bestScore < here) {
+      const other = this.rng.pick(this.cells);
+      if (other && this.canRun(one, other)) best = other;
+    }
     one.destX = best.x;
     one.destZ = best.z;
+  }
+
+  /** Whether it may run straight from where it stands to `to` — the habitat's answer, or yes. */
+  private canRun(one: WildOne, to: { readonly x: number; readonly z: number }): boolean {
+    return this.habitat.clearRun?.(one.x, one.z, to.x, to.z, one.radius) ?? true;
   }
 
   private beginRoaming(one: WildOne): void {
@@ -640,13 +711,23 @@ export class WildPets {
   }
 
   private emerge(): void {
-    const burrow = this.rng.pick(this.burrows);
-    if (!burrow) return;
-    const kind = this.rng.pick(ROAMING_KINDS);
+    const kind = this.rng.pick(this.habitat.kinds);
     if (!kind) return;
+    const burrowless = this.habitat.burrows === null;
+    const burrow = burrowless ? null : this.rng.pick(this.burrows);
+    if (!burrowless && !burrow) return;
 
     const handle = kind === 'ripika' ? createRipika({ palette: WILD_RIPIKA_PALETTE }) : createPet(kind);
     const displayName = kind === 'ripika' ? 'RiPika' : (createPetName(kind) ?? kind);
+    const radius = planRadius(handle);
+    // No hole to come out of: it is simply there, somewhere it may stand and
+    // not right at her feet. Nowhere like that (yet) and it tries again soon.
+    const start = burrow ?? this.standingStart(radius);
+    if (!start) {
+      handle.dispose?.();
+      this.nextEmergence = this.rng.range(RESPAWN_DELAY[0], RESPAWN_DELAY[1]);
+      return;
+    }
 
     this.minted += 1;
     const one: WildOne = {
@@ -658,23 +739,41 @@ export class WildPets {
       phaseAge: 0,
       age: 0,
       patience: this.rng.range(TIME_ABOVE_GROUND[0], TIME_ABOVE_GROUND[1]),
-      x: burrow.x,
-      z: burrow.z,
+      x: start.x,
+      z: start.z,
       yaw: this.rng.range(0, Math.PI * 2),
-      destX: burrow.x,
-      destZ: burrow.z,
+      destX: start.x,
+      destZ: start.z,
       target: null,
       speed: CRUISE_SPEED,
       spurt: 0,
       walkPhase: 0,
+      radius,
     };
-    handle.root.position.set(one.x, -PET_TOP, one.z);
+    handle.root.position.set(one.x, burrowless ? 0 : -PET_TOP, one.z);
     handle.root.rotation.y = one.yaw;
     this.root.add(handle.root);
     this.live.push(one);
+    if (burrowless) this.beginRoaming(one);
 
     this.announce(one);
     this.nextEmergence = this.rng.range(RESPAWN_DELAY[0], RESPAWN_DELAY[1]);
+  }
+
+  /**
+   * Somewhere a burrowless creature may simply be standing: a cell it may stand
+   * on (a run of no length is the habitat's own "may it stand here?") and at
+   * least {@link STANDING_START_AWAY} from her, so it never appears at her feet.
+   */
+  private standingStart(radius: number): { readonly x: number; readonly z: number } | null {
+    for (let i = 0; i < 24; i += 1) {
+      const cell = this.rng.pick(this.cells);
+      if (!cell) return null;
+      if (Math.hypot(cell.x - this.playerXZ.x, cell.z - this.playerXZ.z) < STANDING_START_AWAY) continue;
+      if (this.habitat.clearRun && !this.habitat.clearRun(cell.x, cell.z, cell.x, cell.z, radius)) continue;
+      return cell;
+    }
+    return null;
   }
 
   /**
@@ -743,6 +842,17 @@ export class WildPets {
  *  animal must disappear, and `MEADOW_GRASS_HEIGHT` alone would leave its ears
  *  standing in the hole. */
 const PET_TOP = Math.max(1.46, MEADOW_GRASS_HEIGHT + 0.8);
+
+/** How far from her a burrowless creature may first be standing, metres. */
+const STANDING_START_AWAY = 4;
+
+/** Half the widest plan extent of a built creature, measured once as it is built. */
+function planRadius(handle: CreatureHandle): number {
+  handle.root.updateMatrixWorld(true);
+  const box = new Box3().setFromObject(handle.root, true);
+  if (box.isEmpty()) return 0;
+  return Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+}
 
 /** The display name a species answers to, from the one place that knows. */
 function createPetName(kind: PetKind): string | null {
