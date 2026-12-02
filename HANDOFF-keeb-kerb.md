@@ -33,10 +33,13 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
        "portrait: holding ◀ moved her 0.27 m facing 1", "tapping Spit! while full did not spit",
        "holding ▶ and tapping Jump ended at 'play' (x=23.60)" (B3)
      restored -> green EXIT=0 at 443bd473 (all 4 levels ~22 s each by keyboard; 111 == 111 programs).
-7. [x] screenshots on qa-screenshots: arcade-791/keeb-kerb/*.png (16 files, commit 1bc09cab)
+7. [x] screenshots on qa-screenshots: arcade-791/keeb-kerb/*.png (17 files; refreshed 992796b0 after the camera fix)
    https://raw.githubusercontent.com/jimhigson/land-of-good-places/qa-screenshots/arcade-791/keeb-kerb/00-title.png
 8. [x] level polish pass: near-sky clouds/stars on every level, puffy cloud platforms, bigger night
        stars + moon, neutral bounce light (clouds were tinted green), scenery on clouds/night.
+   9e60f6de camera: feet 60% down, but the view never rises past level top + 1.8 m — floating at the
+       ceiling shows the level below; portrait 390x844 shows a whole level. Browser check green after.
+   75978ac7 clear card says "made it across!" when no berries (was "found 0 berries").
 9. [ ] sound (none yet). Levels 2-4 layouts are first drafts — playtest with Eleri.
 
 ## State / decisions
