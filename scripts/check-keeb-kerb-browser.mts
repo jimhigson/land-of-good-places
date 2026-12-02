@@ -8,8 +8,11 @@
  *
  * 1. **Every level is finished by a scripted run on the keyboard** — real key
  *    events, read by the game's own `controls.ts`: hold → and tap Space (jump,
- *    then float). Along the way it inhales a Mumble with X and spits it, and
- *    walks into a pit on purpose so the bubble home is drawn too.
+ *    then float). Along the way it sucks Bubbo in with X, presses Down to
+ *    swallow it and reads Bubble off the power badge, blows a bubble, drops it
+ *    with Q; inhales a Mumble and spits it; and walks into a pit on purpose so
+ *    the bubble home is drawn too. The badge and the keyboard hint never
+ *    overlap, at 1280×800 or 1024×700.
  * 2. **The completion event fires exactly once, and only for the last level.**
  *    Counted from the deep link's own `onProgress` / `onComplete` callbacks
  *    (the `console.info` lines `main.ts` writes): after level N of the first
@@ -24,7 +27,11 @@
  *    with real touch events: the pad walks right and left, Jump jumps, Inhale
  *    swallows and spits, a level is finished by thumb alone, the card is tapped
  *    on, and ✕ leaves. The buttons are on screen, big enough for a thumb, and
- *    do not overlap — in portrait and in landscape (844×390).
+ *    do not overlap — in portrait and in landscape (844×390), and on a 320×640
+ *    phone with the longest level name, where ✕ must keep its round size. The copy-ability
+ *    badge counts as one of them: it drops the ability on a tap, and it sits
+ *    bottom left, over the walking pad. The pad's ▼ key swallows what she is
+ *    holding and gives its ability.
  *
  * `CHECK_KEEB_KERB_URL` is the server (`with-dev-server` sets it); the dev
  * server, because the check reads the game's dev-only `__keebKerb` handle.
@@ -64,6 +71,16 @@ interface GameState {
   progressCalls: number[];
   completeCalls: number;
   firstWalkerX: number | null;
+  /** The first Bubbo (a walker carrying Bubble), alive. */
+  bubboX: number | null;
+  ability: string | null;
+  /** The ability of whatever is in her cheeks. */
+  mouthful: string | null;
+  dropped: boolean;
+  bubbleShots: number;
+  /** What the badge bottom left says: its data-ability and its name. */
+  badge: string;
+  badgeName: string;
 }
 
 async function state(page: Page): Promise<GameState> {
@@ -71,7 +88,10 @@ async function state(page: Page): Promise<GameState> {
     const k = (globalThis as { __keebKerb?: any }).__keebKerb;
     if (!k?.sim) throw new Error('no __keebKerb.sim');
     const hero = k.sim.hero;
-    const walker = k.sim.level.enemies.find((enemy: any) => enemy.kind === 'walker' && enemy.state === 'alive');
+    // A plain Mumble: one carrying a copy ability gives the ability, not a mouthful.
+    const walker = k.sim.level.enemies.find((enemy: any) => enemy.kind === 'walker' && enemy.ability === null && enemy.state === 'alive');
+    const bubbo = k.sim.level.enemies.find((enemy: any) => enemy.ability === 'bubble' && enemy.state === 'alive');
+    const badge = document.querySelector<HTMLElement>('.kk-power');
     return {
       phase: k.phase,
       level: k.levelIndex,
@@ -84,6 +104,13 @@ async function state(page: Page): Promise<GameState> {
       progressCalls: [...k.progressCalls],
       completeCalls: k.completeCalls,
       firstWalkerX: walker ? walker.x : null,
+      bubboX: bubbo ? bubbo.x : null,
+      ability: hero.ability,
+      mouthful: hero.mouthful,
+      dropped: k.sim.dropped.active,
+      bubbleShots: k.sim.shots.filter((shot: any) => shot.active && shot.kind === 'bubble').length,
+      badge: badge?.dataset.ability ?? '(no badge)',
+      badgeName: badge?.querySelector('.kk-power-name')?.textContent ?? '',
     };
   });
 }
@@ -144,6 +171,21 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
   await page.keyboard.press('Space');
   s = await until(page, (now) => now.phase === 'play', 3000);
   if (s.phase !== 'play') fail(`Space on the title card left it at '${s.phase}'`);
+  // The power badge bottom left and the keyboard hint must not cover each other.
+  for (const [width, height] of [
+    [1280, 800],
+    [1024, 700],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(150);
+    const badge = await page.locator('.kk-power').boundingBox();
+    const hint = await page.locator('.kk-hint').boundingBox();
+    if (!badge || !hint) fail(`${width}×${height}: the power badge or the keyboard hint is missing`);
+    else if (badge.x < hint.x + hint.width && hint.x < badge.x + badge.width && badge.y < hint.y + hint.height && hint.y < badge.y + badge.height) {
+      fail(`${width}×${height}: the power badge (${badge.x.toFixed(0)}–${(badge.x + badge.width).toFixed(0)} px) and the keyboard hint (${hint.x.toFixed(0)}–${(hint.x + hint.width).toFixed(0)} px) overlap`);
+    } else ok(`${width}×${height}: the power badge and the keyboard hint are clear of each other`);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   const tapJump = async (): Promise<void> => {
     await page.keyboard.down('Space');
@@ -154,6 +196,41 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
 
   for (let level = 0; level < 4; level++) {
     if (level === 0) {
+      // A copy ability: suck Bubbo in (held in her cheeks, no power yet), press
+      // Down to swallow it and see the badge say Bubble, blow a bubble, drop it
+      // (Q) and see the badge empty and the star pop out.
+      s = await state(page);
+      if (s.badge !== 'none') fail(`level 1: the power badge says '${s.badge}' before any power`);
+      if (s.bubboX === null) {
+        fail('level 1: no Bubbo to inhale');
+      } else {
+        await page.keyboard.down('ArrowRight');
+        s = await until(page, (now) => now.bubboX !== null && now.bubboX - now.x < 2.6, 10_000, 20);
+        await page.keyboard.up('ArrowRight');
+        await page.keyboard.down('KeyX');
+        s = await until(page, (now) => now.full, 3000, 20);
+        await page.keyboard.up('KeyX');
+        if (!s.full || s.mouthful !== 'bubble') fail(`level 1: holding X near Bubbo left her full=${s.full} holding '${s.mouthful}', not Bubbo`);
+        else if (s.ability !== null) fail(`level 1: sucking Bubbo in gave '${s.ability}' before she pressed Down`);
+        else ok('level 1: X held near Bubbo sucked it into her cheeks, and gave nothing yet');
+        await page.waitForTimeout(150);
+        await page.keyboard.press('ArrowDown');
+        s = await until(page, (now) => now.badge === 'bubble', 600, 20);
+        if (s.ability !== 'bubble' || s.full) fail(`level 1: Down while holding Bubbo gave '${s.ability}' (still full: ${s.full}), not Bubble`);
+        else if (s.badge !== 'bubble' || s.badgeName !== 'Bubble') fail(`level 1: she has Bubble but the badge says '${s.badge}' / '${s.badgeName}'`);
+        else ok('level 1: Down swallowed Bubbo and gave Bubble, and the badge bottom left says so');
+        await page.waitForTimeout(250);
+        await page.keyboard.press('KeyX');
+        s = await until(page, (now) => now.bubbleShots > 0, 600, 10);
+        if (s.bubbleShots === 0) fail('level 1: X with Bubble blew no bubble');
+        else ok('level 1: X with Bubble blew a bubble');
+        await page.screenshot({ path: `${SHOTS}/level-1-bubble.png` });
+        await page.keyboard.press('KeyQ');
+        s = await until(page, (now) => now.ability === null && now.badge === 'none', 600, 10);
+        if (s.ability !== null || !s.dropped || s.badge !== 'none') {
+          fail(`level 1: Q did not drop Bubble (ability ${s.ability}, star out ${s.dropped}, badge '${s.badge}')`);
+        } else ok('level 1: Q dropped Bubble: a star popped out and the badge emptied');
+      }
       // Inhale the first Mumble and spit it.
       s = await state(page);
       const target = s.firstWalkerX;
@@ -269,7 +346,7 @@ async function touchPoint(cdp: CDPSession, type: 'touchStart' | 'touchEnd' | 'to
 
 async function boxes(page: Page): Promise<Record<string, { x: number; y: number; width: number; height: number } | null>> {
   const out: Record<string, { x: number; y: number; width: number; height: number } | null> = {};
-  for (const [name, selector] of Object.entries({ pad: '.kk-pad', jump: '.kk-jump', action: '.kk-action', leave: '.kk-leave' })) {
+  for (const [name, selector] of Object.entries({ pad: '.kk-pad', jump: '.kk-jump', action: '.kk-action', power: '.kk-power', leave: '.kk-leave' })) {
     out[name] = await page.locator(selector).boundingBox();
   }
   return out;
@@ -287,6 +364,10 @@ function checkLayout(label: string, found: Awaited<ReturnType<typeof boxes>>, wi
     }
     if (name !== 'leave' && Math.min(box.width, box.height) < MIN_BUTTON_PX) {
       fail(`${label}: the ${name} button is ${box.width.toFixed(0)}×${box.height.toFixed(0)} px, under ${MIN_BUTTON_PX}`);
+    }
+    // ✕ is round: squeezed narrower than it is tall, the row it sits in has overflowed (CI's wider font did it at 390).
+    if (name === 'leave' && box.width < box.height * 0.9) {
+      fail(`${label}: the leave button is squeezed to ${box.width.toFixed(0)}×${box.height.toFixed(0)} px by the row beside it`);
     }
   }
   const thumbs = named.filter(([name]) => name !== 'leave');
@@ -349,8 +430,10 @@ async function touchRun(context: BrowserContext): Promise<void> {
   await page.waitForTimeout(60);
   await touchPoint(cdp, 'touchEnd', 3, jumpAt.x, jumpAt.y);
   s = await until(page, (now) => now.y > groundY + 0.8, 1000, 20);
+  // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   if (s.y <= groundY + 0.8) fail(`portrait: a tap on Jump lifted her ${(s.y - groundY).toFixed(2)} m`);
   else ok('portrait: a tap on Jump jumped');
+  // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   await until(page, (now) => Math.abs(now.y - groundY) < 0.01, 2000);
 
   // Walk to the first Mumble by thumb, hold Inhale, then tap it to spit.
@@ -368,6 +451,45 @@ async function touchRun(context: BrowserContext): Promise<void> {
   s = await until(page, (now) => !now.full, 1000, 20);
   if (s.full) fail('portrait: tapping Spit! while full did not spit');
   else ok('portrait: Inhale swallowed a Mumble and Spit! spat it');
+
+  // ▼ on the pad swallows what she holds: put Zippit in her cheeks, tap ▼.
+  const downKey = await page.locator('.kk-arrow-down').boundingBox();
+  if (!downKey) {
+    fail('portrait: no ▼ key on the pad');
+  } else {
+    await page.evaluate(() => {
+      const hero = (globalThis as { __keebKerb?: any }).__keebKerb.sim.hero;
+      hero.full = true;
+      hero.mouthful = 'spark';
+    });
+    const downAt = { x: downKey.x + downKey.width / 2, y: downKey.y + downKey.height / 2 };
+    await touchPoint(cdp, 'touchStart', 8, downAt.x, downAt.y);
+    await page.waitForTimeout(60);
+    await touchPoint(cdp, 'touchEnd', 8, downAt.x, downAt.y);
+    s = await until(page, (now) => now.ability === 'spark', 1000, 20);
+    if (s.ability !== 'spark' || s.full) fail(`portrait: tapping ▼ while holding Zippit gave '${s.ability}' (still full: ${s.full})`);
+    else if (s.badge !== 'spark') fail(`portrait: she has Spark but the badge says '${s.badge}'`);
+    else ok('portrait: tapping ▼ on the pad swallowed Zippit and gave Spark');
+  }
+
+  // The power badge is the drop button on a phone: give her Leaf, tap it.
+  const power = found.power;
+  if (!power) {
+    fail('portrait: no power badge');
+  } else {
+    await page.evaluate(() => {
+      (globalThis as { __keebKerb?: any }).__keebKerb.sim.hero.ability = 'leaf';
+    });
+    s = await until(page, (now) => now.badge === 'leaf', 1000, 20);
+    if (s.badge !== 'leaf' || s.badgeName !== 'Leaf') fail(`portrait: she has Leaf but the badge says '${s.badge}' / '${s.badgeName}'`);
+    const powerAt = { x: power.x + power.width / 2, y: power.y + power.height / 2 };
+    await touchPoint(cdp, 'touchStart', 9, powerAt.x, powerAt.y);
+    await page.waitForTimeout(60);
+    await touchPoint(cdp, 'touchEnd', 9, powerAt.x, powerAt.y);
+    s = await until(page, (now) => now.ability === null && now.badge === 'none', 1000, 20);
+    if (s.ability !== null || !s.dropped) fail(`portrait: tapping the power badge did not drop Leaf (ability ${s.ability}, star out ${s.dropped})`);
+    else ok('portrait: tapping the power badge dropped Leaf');
+  }
 
   // The rest of the level by thumb: hold ▶, tap Jump with the other thumb.
   await touchPoint(cdp, 'touchStart', 7, right.x, right.y);
@@ -436,6 +558,16 @@ try {
   await touchRun(portrait);
   await portrait.close();
   const landscape = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  // The smallest phone still about (320 wide), on the level with the longest name: the top row must still fit.
+  {
+    const small = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const page = await small.newPage();
+    await openGame(page, '/keeb-kerb?level=3');
+    const before = failures.length;
+    checkLayout('small phone 320×640', await boxes(page), 320, 640);
+    if (failures.length === before) console.log('  ok   small phone 320×640: the top row and the thumb buttons fit');
+    await small.close();
+  }
   await landscapeLayout(landscape);
   await landscape.close();
 } finally {

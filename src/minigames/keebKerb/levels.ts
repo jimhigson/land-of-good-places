@@ -19,6 +19,8 @@ import { KEEB_KERB_LEVELS, type KeebKerbLevelId } from './api';
  * | `o`  | a berry to collect, just for fun                              |
  * | `e`  | a gentle walker, standing on whatever is below it            |
  * | `F`  | a gentle flyer, bobbing where it is drawn                     |
+ * | `u` `z` `k` | Bubbo, Zippit, Boinker: walkers carrying Bubble, Spark, Boing |
+ * | `l`  | Leafling: a flyer carrying Leaf (see `abilities.ts`)          |
  * | `t` `b` `f` | a tree, a bush, a flower: scenery, not solid          |
  *
  * The rules that keep every level winnable by a six-year-old, held by
@@ -54,7 +56,11 @@ export interface LevelTheme {
   readonly trunk: number;
   readonly flower: number;
   readonly flowerCentre: number;
-  /** Enemy body colour. */
+  /**
+   * The plain creatures' body colour. Never a power's colour (`abilities.ts`:
+   * aqua, yellow, green, violet), so a creature that carries a power stands
+   * out from the crowd by colour as well as by what it wears.
+   */
   readonly enemy: number;
   readonly enemyAccent: number;
   /** True for the night level: stars in the sky, glowing berries. */
@@ -103,7 +109,7 @@ const MEADOW: LevelDefinition = {
       '         o o o  ',
       '                ',
       '  t      ===    ',
-      '    S   f    f  ',
+      '    S   f  u f  ',
       '################',
       '################',
     ],
@@ -116,8 +122,8 @@ const MEADOW: LevelDefinition = {
       '                ',
       '                ',
       '          o     ',
-      '         ###    ',
-      '   f e  ####  b ',
+      '  l      ###    ',
+      '   f e  ####z b ',
       '################',
       '################',
     ],
@@ -131,7 +137,7 @@ const MEADOW: LevelDefinition = {
       '      o  o      ',
       '                ',
       '                ',
-      '  b    c     e  ',
+      '  b    c     k  ',
       '#####  #########',
       '#####  #########',
     ],
@@ -197,8 +203,8 @@ const CLOUDS: LevelDefinition = {
     trunk: 0xb0a0e8,
     flower: 0xfff3a6,
     flowerCentre: 0xff9ec7,
-    enemy: 0xb9e8ff,
-    enemyAccent: 0xffffff,
+    enemy: 0xffc49a,
+    enemyAccent: 0xfff1e0,
     puffyPlatforms: true,
   },
   screens: [
@@ -211,7 +217,7 @@ const CLOUDS: LevelDefinition = {
       '                ',
       '                ',
       '         o o    ',
-      '                ',
+      '             l  ',
       ' f S     ===    ',
       '#######         ',
       '#######         ',
@@ -225,7 +231,7 @@ const CLOUDS: LevelDefinition = {
       '       o        ',
       '                ',
       '      ===   F   ',
-      '                ',
+      '     o o o      ',
       ' ===       ===  ',
       '                ',
       '                ',
@@ -239,7 +245,7 @@ const CLOUDS: LevelDefinition = {
       '                ',
       '   o o o        ',
       '                ',
-      '  c  b  e       ',
+      '  c  b  u       ',
       '#########  ===  ',
       '#########       ',
       '                ',
@@ -255,6 +261,20 @@ const CLOUDS: LevelDefinition = {
       '         ===    ',
       '                ',
       '===          ===',
+      '                ',
+      '                ',
+    ],
+    [
+      '                ',
+      '                ',
+      '                ',
+      '                ',
+      '     o  o  o    ',
+      '                ',
+      '    F      F    ',
+      '                ',
+      '        c l     ',
+      ' ===   ===   ===',
       '                ',
       '                ',
     ],
@@ -292,8 +312,8 @@ const CANDY: LevelDefinition = {
     trunk: 0xffffff,
     flower: 0xffe066,
     flowerCentre: 0xff7fb6,
-    enemy: 0xc9a9ff,
-    enemyAccent: 0xff7fb6,
+    enemy: 0xffa25c,
+    enemyAccent: 0xfff0a8,
   },
   screens: [
     [
@@ -304,7 +324,7 @@ const CANDY: LevelDefinition = {
       '                ',
       '                ',
       '                ',
-      '        o o     ',
+      '        oko     ',
       '       ####     ',
       '  S t  ####  e  ',
       '################',
@@ -315,7 +335,7 @@ const CANDY: LevelDefinition = {
       '                ',
       '                ',
       '                ',
-      '                ',
+      '          o     ',
       '          o     ',
       '         ###    ',
       '       ######   ',
@@ -348,7 +368,21 @@ const CANDY: LevelDefinition = {
       '        ***     ',
       '                ',
       '                ',
-      '   e   f     e  ',
+      '   z   f     e  ',
+      '################',
+      '################',
+    ],
+    [
+      '                ',
+      '                ',
+      '                ',
+      '                ',
+      '                ',
+      '                ',
+      '                ',
+      '      *****     ',
+      '      *ooo*     ',
+      ' ck   *****   e ',
       '################',
       '################',
     ],
@@ -386,8 +420,8 @@ const NIGHT: LevelDefinition = {
     trunk: 0x6b5bb0,
     flower: 0xfff3a6,
     flowerCentre: 0xffffff,
-    enemy: 0xffd84d,
-    enemyAccent: 0xfff3a6,
+    enemy: 0xff9ad5,
+    enemyAccent: 0xffe0f0,
     night: true,
   },
   screens: [
@@ -401,7 +435,7 @@ const NIGHT: LevelDefinition = {
       '                ',
       '        o o o   ',
       '                ',
-      ' t S  f  ===  e ',
+      ' t S  f  ===  u ',
       '################',
       '################',
     ],
@@ -413,7 +447,7 @@ const NIGHT: LevelDefinition = {
       '        F       ',
       '                ',
       '    o      o    ',
-      '                ',
+      '        l       ',
       '   ===    ===   ',
       '                ',
       '###          ###',
@@ -428,7 +462,7 @@ const NIGHT: LevelDefinition = {
       '         o      ',
       '        ###     ',
       '      #####     ',
-      '  c  ######  e  ',
+      '  c  ######  k  ',
       '    #######     ',
       '################',
       '################',
@@ -446,6 +480,20 @@ const NIGHT: LevelDefinition = {
       '                ',
       '#              #',
       '#              #',
+    ],
+    [
+      '                ',
+      '                ',
+      '                ',
+      '                ',
+      '                ',
+      '      ooooo     ',
+      '     *******    ',
+      '                ',
+      '                ',
+      '  z  c  e    f  ',
+      '################',
+      '################',
     ],
     [
       '                ',

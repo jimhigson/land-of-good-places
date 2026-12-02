@@ -8,8 +8,11 @@ import {
 } from './api';
 import { createControls, type KeebControls } from './controls';
 import { KeebHud } from './hud';
+import { ABILITY } from './abilities';
 import { LEVELS } from './levels';
 import { STEP, createSim, stepSim, type KeebInput, type Sim } from './sim';
+import { TUNING } from './tuning';
+import { type KeebKerbAsset, loadKeebKerbAsset } from './glbAsset';
 import { KeebView } from './view';
 
 /**
@@ -41,9 +44,9 @@ type Phase = 'title' | 'play' | 'clear' | 'finale';
 /** Longest frame the sim will catch up on: a stall should not become a teleport. */
 const MAX_FRAME = 0.1;
 /** Seconds after a level's arch before the "Hooray!" card. */
-const CLEAR_PAUSE = 0.9;
+const CLEAR_PAUSE = TUNING.clearPause;
 /** Seconds the cards ignore presses, so a held jump does not skip them. */
-const CARD_LOCKOUT = 0.8;
+const CARD_LOCKOUT = TUNING.cardLockout;
 
 /** What a check can read, in a dev build only. Never part of the park's contract. */
 export interface KeebKerbDebug {
@@ -55,14 +58,16 @@ export interface KeebKerbDebug {
   readonly completeCalls: number;
   /** Where Keeb-Kerb's feet are on screen, 0..1 from the top left: for close-up screenshots. */
   heroOnScreen(): { readonly x: number; readonly y: number };
+  /** The view, for a harness that wants to pose or inspect the hero directly. */
+  readonly view: KeebView;
 }
 
 class KeebKerb implements MiniGame {
   readonly id = KEEB_KERB_ID;
   readonly title = KEEB_KERB_TITLE;
-  readonly view = new KeebView(LEVELS);
-  readonly scene = this.view.scene;
-  readonly camera = this.view.camera;
+  readonly view: KeebView;
+  readonly scene: KeebView['scene'];
+  readonly camera: KeebView['camera'];
 
   private readonly options: KeebKerbOptions;
   private context: MiniGameContext | null = null;
@@ -82,8 +87,13 @@ class KeebKerb implements MiniGame {
   private completeCalls = 0;
   private finaleBursts = 0;
   private fallsThisLevel = 0;
+  /** Times the "press down to swallow" tip has been shown this visit. */
+  private swallowTips = 0;
 
-  constructor(options: KeebKerbOptions) {
+  constructor(options: KeebKerbOptions, hero: KeebKerbAsset) {
+    this.view = new KeebView(LEVELS, hero);
+    this.scene = this.view.scene;
+    this.camera = this.view.camera;
     this.options = options;
     this.reached = clampKeebKerbLevel(options.reachedLevel);
     this.finishedBefore = options.finished;
@@ -112,6 +122,9 @@ class KeebKerb implements MiniGame {
         },
         get sim() {
           return game.sim;
+        },
+        get view() {
+          return game.view;
         },
         heroOnScreen() {
           const at = game.view.hero.root.position.clone().project(game.view.camera);
@@ -163,8 +176,12 @@ class KeebKerb implements MiniGame {
   }
 
   private startLevel(index: number): void {
+    // A copy ability goes on with her to the next level.
+    const carried = this.phase === 'clear' ? (this.sim?.hero.ability ?? null) : null;
     this.levelIndex = index;
-    this.sim = createSim(LEVELS[index]!);
+    const sim = createSim(LEVELS[index]!);
+    sim.hero.ability = carried;
+    this.sim = sim;
     this.accumulator = 0;
     this.fallsThisLevel = 0;
     this.phase = 'play';
@@ -276,7 +293,10 @@ class KeebKerb implements MiniGame {
       }
     }
 
-    hud.setActionWord(sim.hero.full ? 'Spit!' : sim.hero.puffed ? 'Puff' : 'Inhale');
+    const hero = sim.hero;
+    hud.setActionWord(hero.full ? 'Spit!' : hero.puffed ? 'Puff' : hero.ability ? ABILITY[hero.ability].verb : 'Inhale');
+    hud.setAbility(hero.ability);
+    hud.setMouthful(hero.full, hero.mouthful);
     hud.update(dt);
     this.view.update(sim, dt);
   }
@@ -302,6 +322,13 @@ class KeebKerb implements MiniGame {
       for (const event of sim.events) {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
+        if (event.kind === 'gain' && event.ability) this.hud?.say(ABILITY[event.ability].tip, 2.4);
+        // A friend with a power in her cheeks: say how to take it, the first few times.
+        if (event.kind === 'swallow' && event.ability && this.swallowTips < 3) {
+          this.swallowTips += 1;
+          const touch = this.controls?.touchSeen ?? false;
+          this.hud?.say(touch ? `Tap ▼ to swallow — get ${ABILITY[event.ability].name}!` : `Press ↓ to swallow — get ${ABILITY[event.ability].name}!`, 2.4);
+        }
         if (event.kind === 'fall') {
           // The second fall in a level gets the one tip that makes every pit easy.
           this.fallsThisLevel += 1;
@@ -332,8 +359,9 @@ class KeebKerb implements MiniGame {
   }
 }
 
-export function createKeebKerb(options: KeebKerbOptions): MiniGame {
-  return new KeebKerb(options);
+/** Builds the game once the Artist's Keeb-Kerb is read (`glbAsset.ts`): behind the curtain, with the chunk. */
+export async function createKeebKerb(options: KeebKerbOptions): Promise<MiniGame> {
+  return new KeebKerb(options, await loadKeebKerbAsset('hero'));
 }
 
 /** The clear card's first line. Never "found 0 berries": getting there was the point. */

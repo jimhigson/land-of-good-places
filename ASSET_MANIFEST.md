@@ -872,3 +872,61 @@ Budgets 240 KB and 340 KB.
   door or a pane stands; east and west walls stand between north and south
   with their hidden end faces dropped; confetti is 2 cm over the floor.
 
+### 46 — Keeb-Kerb, modelled (issue #791; branch `art/keeb-kerb-blender`)
+
+Jim, 2 December 2026: *"keeb-kirb's arms look like just rounded cylinders - are
+you modelling from primatives again instead of using blender? ... new models in
+blender that are expressive and not geometric shapes, for the character with
+copy abilities too"*. Keeb-Kerb is our own puffball: yellow and pink checks, a
+cream face, long pink ears, a green sprout, mint boots. She is the game's hero
+in the arcade and the pet. She is modelled here as continuous soft forms:
+
+- a pear-shaped body with its checks and face oval cut into one topology;
+- swept, cupped ears that arch off the head and hang;
+- stubby mitten arms, added so the ears never read as arms;
+- lofted boots and a two-leaf sprout.
+
+**Four copy-ability forms** remodel her rather than hat her: Bubble (wand),
+Spark (bolt ears, storm cloud), Leaf (leaf ears, flower, watering can) and
+Boing (coil ears with poms, springs under the boots, ball). Each look has a
+**persona**, a rest face and pose, so Boing is excitable, Spark cross,
+Bubble dreamy and Leaf shy. The keychain charm keeps the primitive figure
+(Jim: *"the keychain as a geometric shape is fine"*).
+
+The pipeline:
+
+- `art/blend/keeb_kerb_build.py` (with `keeb_kerb_forms.py`) builds
+  `art/blend/keeb_kerb.blend`.
+- `keeb_kerb_export.py` writes `src/art/assets/keebKerb.glb` (hero, about
+  1 MB) and `keebKerbLow.glb` (the pet, about 220 KB, the same names).
+- `keeb_kerb_render.py` writes `art/renders/keeb-kerb/` (base views,
+  `form-*.png`, `face-atlas.png`).
+- `pnpm run blend:keeb-kerb` runs the build and the export, and `pnpm run
+  render:keeb-kerb` runs the render.
+- `keeb_kerb_constants.py` owns every number, the slot table, the atlas
+  layout and the personas. `keeb_kerb_face.py` paints the atlas, and
+  `keeb_kerb_pose.py` poses a persona for both the render and the export.
+
+**The contract** is `art/blend/KEEB_KERB_CONTRACT.md`. Its measured block is
+rewritten by every export from the file it has just read back.
+
+- **Rig**: a skinned ear chain per side, `body` → `middle` →
+  `ear-{L,R}-0..3` → `ear-*-tip`, every rest rotation the identity, so the
+  game can ragdoll the ears.
+- **Morphs**: `cheekPuff` and `inhale` on the body and every ear mesh.
+- **Colour**: COLOR_0 carries slot keys, which the game paints from
+  `look.ts` and `outfits.ts`.
+- **Face**: separate eyes and mouth primitives in one embedded atlas, with
+  13 eye frames and 11 mouth frames, so a frame is a UV offset.
+- **Rigid parts**: top-level nodes at their pivots, with sockets.
+- **Proved on every build**: the hinge range of 0 to 2.4 rad and every
+  persona keep every ear clear of the head.
+- **Proved on every export**:
+  - the joints, skin, morph names, primitives and COLOR_0 keys (within
+    0.02) are read back;
+  - the body is 1 wide, with the soles on y = 0;
+  - check:keeb-kerb's front-silhouette metric is ≥ 0.25 for every pair of
+    looks.
+- **Khronos glTF validator**: 0 errors. The only warning is
+  `NODE_SKINNED_MESH_NON_ROOT`: the skinned meshes sit under the
+  identity-transform rig node.

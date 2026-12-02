@@ -102,6 +102,11 @@ const LAZY_MODULES = [
   'src/minigames/keebKerb/props.ts',
   'src/minigames/keebKerb/hud.ts',
   'src/minigames/keebKerb/controls.ts',
+  'src/minigames/keebKerb/tuning.ts',
+  'src/minigames/keebKerb/abilities.ts',
+  'src/minigames/keebKerb/trinkets.ts',
+  'src/minigames/keebKerb/outfits.ts',
+  'src/minigames/keebKerb/build.ts',
   // The Space Ferris Wheel's sky show, built on boarding (`world/ferrisWheel/show.ts`).
   'src/world/ferrisWheel/show.ts',
   'src/minigames/ferrisWheel/space.ts',

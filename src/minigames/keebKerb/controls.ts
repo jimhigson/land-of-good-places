@@ -10,7 +10,9 @@ import type { KeebInput } from './sim';
  * buttons, and ignores the framework's hold.
  *
  * Keys: ← → or A D walk; Space, ↑, W or Z jump (press again in the air to
- * puff up and float); X, J or Shift inhale, and spit a star when full.
+ * puff up and float); X, J or Shift inhale, and spit a star when full — or,
+ * with a copy ability, tap to use it and hold to inhale; ↓ or S swallows
+ * what she is holding (taking its ability); Q drops an ability.
  *
  * The thumb buttons never steer by rotation (GAME_DESIGN's CONTROL RULE): the
  * left pad is "go left" and "go right", read from where the thumb is, so a
@@ -21,10 +23,12 @@ const LEFT_KEYS = new Set(['ArrowLeft', 'KeyA']);
 const RIGHT_KEYS = new Set(['ArrowRight', 'KeyD']);
 const JUMP_KEYS = new Set(['Space', 'ArrowUp', 'KeyW', 'KeyZ', 'KeyK']);
 const ACTION_KEYS = new Set(['KeyX', 'KeyJ', 'ShiftLeft', 'ShiftRight', 'KeyC']);
+const DOWN_KEYS = new Set(['ArrowDown', 'KeyS']);
+const DROP_KEYS = new Set(['KeyQ']);
 /** Keys that also say "yes, go on" on a card. */
 const CONFIRM_KEYS = new Set(['Enter', ...JUMP_KEYS]);
 
-export type ButtonRole = 'jump' | 'action';
+export type ButtonRole = 'jump' | 'action' | 'drop';
 
 export interface KeebControls {
   /** The input as it stands this frame. */
@@ -53,14 +57,23 @@ export function createControls(touch: boolean): KeebControls {
    */
   let jumpLatch = false;
   let actionLatch = false;
-  /** pointerId → -1 / 1 for each thumb on the pad. */
+  let dropLatch = false;
+  let downLatch = false;
+  /** pointerId → where each thumb on the pad is: -1 left, 1 right, 0 on ▼. */
   const padPointers = new Map<number, number>();
-  const buttonPointers: Record<ButtonRole, Set<number>> = { jump: new Set(), action: new Set() };
+  const buttonPointers: Record<ButtonRole, Set<number>> = { jump: new Set(), action: new Set(), drop: new Set() };
   const cleanups: (() => void)[] = [];
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const code = event.code;
-    const ours = LEFT_KEYS.has(code) || RIGHT_KEYS.has(code) || JUMP_KEYS.has(code) || ACTION_KEYS.has(code) || code === 'Enter';
+    const ours =
+      LEFT_KEYS.has(code) ||
+      RIGHT_KEYS.has(code) ||
+      JUMP_KEYS.has(code) ||
+      ACTION_KEYS.has(code) ||
+      DOWN_KEYS.has(code) ||
+      DROP_KEYS.has(code) ||
+      code === 'Enter';
     if (!ours) return;
     // Arrows and Space scroll the page; nothing scrolls under a game.
     event.preventDefault();
@@ -68,6 +81,8 @@ export function createControls(touch: boolean): KeebControls {
     keys.add(code);
     if (JUMP_KEYS.has(code)) jumpLatch = true;
     if (ACTION_KEYS.has(code)) actionLatch = true;
+    if (DROP_KEYS.has(code)) dropLatch = true;
+    if (DOWN_KEYS.has(code)) downLatch = true;
     if (CONFIRM_KEYS.has(code)) confirmQueued = true;
     if (LEFT_KEYS.has(code)) stepQueued = -1;
     if (RIGHT_KEYS.has(code)) stepQueued = 1;
@@ -81,6 +96,7 @@ export function createControls(touch: boolean): KeebControls {
     padPointers.clear();
     buttonPointers.jump.clear();
     buttonPointers.action.clear();
+    buttonPointers.drop.clear();
   };
   window.addEventListener('keydown', onKeyDown, { capture: true });
   window.addEventListener('keyup', onKeyUp, { capture: true });
@@ -122,6 +138,11 @@ export function createControls(touch: boolean): KeebControls {
     return Math.max(-1, Math.min(1, move));
   }
 
+  function padDown(): boolean {
+    for (const direction of padPointers.values()) if (direction === 0) return true;
+    return false;
+  }
+
   function anyKey(set: ReadonlySet<string>): boolean {
     for (const code of keys) if (set.has(code)) return true;
     return false;
@@ -133,9 +154,13 @@ export function createControls(touch: boolean): KeebControls {
         move: axis(),
         jump: jumpLatch || anyKey(JUMP_KEYS) || buttonPointers.jump.size > 0,
         action: actionLatch || anyKey(ACTION_KEYS) || buttonPointers.action.size > 0,
+        drop: dropLatch || anyKey(DROP_KEYS) || buttonPointers.drop.size > 0,
+        down: downLatch || anyKey(DOWN_KEYS) || padDown(),
       };
       jumpLatch = false;
       actionLatch = false;
+      dropLatch = false;
+      downLatch = false;
       return input;
     },
 
@@ -156,30 +181,43 @@ export function createControls(touch: boolean): KeebControls {
     },
 
     attachPad(element: HTMLElement): void {
+      // The ▼ key, if the pad has one (`data-dir="down"`): a thumb on it is
+      // Down, and a thumb anywhere else on the pad walks by which half it is in.
+      const downKey = element.querySelector<HTMLElement>('[data-dir="down"]');
       const directionAt = (event: PointerEvent): number => {
+        if (downKey) {
+          const down = downKey.getBoundingClientRect();
+          if (event.clientY >= down.top) return 0;
+        }
         const box = element.getBoundingClientRect();
         return event.clientX < box.left + box.width / 2 ? -1 : 1;
       };
       const mark = (): void => {
         let left = false;
         let right = false;
+        let down = false;
         for (const direction of padPointers.values()) {
           if (direction < 0) left = true;
-          else right = true;
+          else if (direction > 0) right = true;
+          else down = true;
         }
         element.dataset.left = left ? 'true' : 'false';
         element.dataset.right = right ? 'true' : 'false';
+        element.dataset.down = down ? 'true' : 'false';
       };
       listen(element, 'pointerdown', (event) => {
         claim(element, event);
-        padPointers.set(event.pointerId, directionAt(event));
         const direction = directionAt(event);
-        stepQueued = direction;
+        padPointers.set(event.pointerId, direction);
+        if (direction === 0) downLatch = true;
+        else stepQueued = direction;
         mark();
       });
       listen(element, 'pointermove', (event) => {
         if (!padPointers.has(event.pointerId)) return;
-        padPointers.set(event.pointerId, directionAt(event));
+        const direction = directionAt(event);
+        if (direction === 0 && padPointers.get(event.pointerId) !== 0) downLatch = true;
+        padPointers.set(event.pointerId, direction);
         mark();
       });
       const release = (event: PointerEvent): void => {
@@ -199,8 +237,10 @@ export function createControls(touch: boolean): KeebControls {
         if (role === 'jump') {
           confirmQueued = true;
           jumpLatch = true;
-        } else {
+        } else if (role === 'action') {
           actionLatch = true;
+        } else {
+          dropLatch = true;
         }
         element.dataset.held = 'true';
       });
