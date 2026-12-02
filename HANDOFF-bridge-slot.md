@@ -49,3 +49,10 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - Fixture check:solids-park with the (old, pre-radial) plinth: wedge clause green ("no jump or walk-off of
   40958 leaves her wedged"); remaining 3 reds are the arcade branch's own (garden wall, canopy, bench).
 - Browser proof script: scratch browser-wedge.mjs <wt> 5891 <outDir> <label>; vite on 5891 from the fixture.
+- Reachability A/B (scratch reach-ab.mts, ground-level body-fit flood round each bridge, with vs without
+  plinths): 16 seeds, 950 spots (path samples + interact stand spots) reachable without plinths, 0 lost with
+  them; 0-3 cells lost per seed, all inside a plinth's own footprint + her radius; control 48/48 ringed
+  spots reported lost.
+- Browser: run-and-jump replay abandoned (teleport's put-down moves her off the census start; camera-relative
+  keys). Now browser-drop.mjs: drop her from a hop's height into the slot at the census point and +-1.2 m
+  along it, real Player.update lands her, then try the 4 arrows.
