@@ -3,11 +3,13 @@ import {
   CylinderGeometry,
   Group,
   InstancedMesh,
+  LatheGeometry,
   Matrix4,
   Mesh,
   Quaternion,
   SphereGeometry,
   TorusGeometry,
+  Vector2,
   Vector3,
 } from 'three';
 import { PALETTE } from '../style/bridge';
@@ -16,6 +18,7 @@ import { visibleBounds, visibleTop } from '../style/measure';
 import { addOutline, addSmoothOutline, decal, solid, toonMaterial } from '../style/materials';
 import { starGeometry } from '../style/shapes';
 import { blob, type AssetHandle } from '../style/asset';
+import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
 
 /**
  * Keychains — the little keyrings that dangle off the player's backpack.
@@ -50,7 +53,7 @@ import { blob, type AssetHandle } from '../style/asset';
  * this file: a canvas texture per keyring would cost more than the keyring.
  */
 
-export type KeychainKind = 'ripika' | 'star' | 'strawberry' | 'rainbow' | 'heart' | 'rumi';
+export type KeychainKind = 'ripika' | 'star' | 'strawberry' | 'rainbow' | 'heart' | 'rumi' | 'keebKerb';
 
 /**
  * How big a keyring is once it is actually **worn** on the bag, versus the
@@ -126,6 +129,11 @@ export const KEYCHAIN_SWAY_Z_RATE = 2.1;
 export const KEYCHAIN_SWAY_X = 0.07;
 export const KEYCHAIN_SWAY_X_RATE = 1.37;
 
+/**
+ * **The keyrings the garden stall gives away** — its rack's three by two, the
+ * catalogue's `keychainStall` entries and the library's picture books all read
+ * this list. Not every {@link KeychainKind}: see {@link EXCLUSIVE_KEYCHAIN_KINDS}.
+ */
 export const KEYCHAIN_KINDS: readonly KeychainKind[] = [
   'ripika',
   'star',
@@ -134,6 +142,14 @@ export const KEYCHAIN_KINDS: readonly KeychainKind[] = [
   'heart',
   'rumi',
 ];
+
+/**
+ * **Keyrings that are won, never collected at the stall** (#791). Built by
+ * {@link createKeychain} like any other and worn the same way, but on nobody's
+ * rack: Keeb-Kerb's is awarded for finishing The Adventures of Keeb-Kerb in
+ * the arcade (`world/arcade/keebKerbKeychain.ts`), and nowhere else.
+ */
+export const EXCLUSIVE_KEYCHAIN_KINDS: readonly KeychainKind[] = ['keebKerb'];
 
 // --- the hardware ----------------------------------------------------------
 //
@@ -446,6 +462,108 @@ function rumiKeyring(): Group {
   return keyring;
 }
 
+/**
+ * **Keeb-Kerb, small enough to hang off a bag** (#791) — the arcade's prize
+ * for finishing the game. Every colour and proportion is the game's own
+ * (`minigames/keebKerb/look.ts`, the one owner of what Keeb-Kerb looks like):
+ * a teal gumdrop with a cream belly, two long floppy ears, a two-leaf sprout,
+ * tall plum eyes, rosy cheeks and violet boots. Recolour Keeb-Kerb there and
+ * this follows.
+ *
+ * Sizes are body widths times {@link KEEB_KERB_CHARM_WIDTH}, so the charm
+ * stands about as tall as its neighbours on the bag.
+ */
+function keebKerbKeyring(): Group {
+  const look = KEEB_KERB_LOOK;
+  const shape = look.shape;
+  const w = KEEB_KERB_CHARM_WIDTH;
+  const half = w / 2;
+  const tall = w * shape.bodyHeight;
+  const keyring = new Group();
+  const teal = toonMaterial(look.body);
+  const shade = toonMaterial(look.bodyShade);
+  const limb = toonMaterial(look.limb);
+
+  // The gumdrop: a lathe, wider at the bottom by the look's flare, rounded
+  // over the top. Not a ball — the silhouette is what makes it Keeb-Kerb.
+  // r(t) = half · (1 + flare · (½ − t)) · √(1 − t³) from base (t 0) to crown
+  // (t 1): straight-ish sides, wider low down, closing in a rounded dome.
+  const profile: Vector2[] = [new Vector2(0, 0)];
+  const rings = 14;
+  for (let i = 0; i <= rings; i += 1) {
+    const t = i / rings;
+    const radius = half * (1 + shape.bodyFlare * (0.5 - t)) * Math.sqrt(Math.max(0, 1 - t * t * t));
+    profile.push(new Vector2(radius, tall * t));
+  }
+  const body = solid(new Mesh(new LatheGeometry(profile, 18), teal));
+  keyring.add(body);
+  addSmoothOutline(body, 0.007);
+
+  // The cream belly, a flattened disc on the front.
+  const belly = decal(new Mesh(new SphereGeometry(half * 0.62, 12, 8), toonMaterial(look.belly)));
+  belly.scale.set(1, 1.05, 0.32);
+  belly.position.set(0, tall * 0.3, half * 0.86);
+  keyring.add(belly);
+
+  // Two long floppy ears, hanging down the sides from the top of the head.
+  const earLength = w * shape.earLength;
+  const earWidth = w * shape.earWidth;
+  for (const side of [-1, 1] as const) {
+    const ear = blob(earWidth / 2, shade, [1, earLength / earWidth, 0.55], 12);
+    ear.position.set(side * half * 0.95, tall * 0.78 - earLength * 0.35, 0);
+    ear.rotation.z = side * 0.35;
+    keyring.add(ear);
+    const inner = decal(new Mesh(new SphereGeometry(earWidth * 0.32, 8, 6), toonMaterial(look.earInner)));
+    inner.scale.set(1, (earLength / earWidth) * 0.8, 0.3);
+    inner.position.set(side * half * 0.95, tall * 0.78 - earLength * 0.35, earWidth * 0.2);
+    inner.rotation.z = side * 0.35;
+    keyring.add(inner);
+  }
+
+  // The sprout: a stem and two leaves on the crown.
+  const stemHeight = w * shape.sproutHeight;
+  const stem = solid(new Mesh(new CylinderGeometry(w * 0.025, w * 0.03, stemHeight, 6), toonMaterial(look.sproutStem)));
+  stem.position.y = tall + stemHeight / 2 - w * 0.04;
+  keyring.add(stem);
+  const leafLength = w * shape.sproutLeaf;
+  for (const side of [-1, 1] as const) {
+    const leaf = blob(leafLength / 2, toonMaterial(look.sproutLeaf), [1, 0.35, 0.6], 10);
+    leaf.position.set(side * leafLength * 0.45, tall + stemHeight - w * 0.04, 0);
+    leaf.rotation.z = side * 0.45;
+    keyring.add(leaf);
+  }
+
+  // Tall oval eyes with a shine, and the rosy cheeks under them.
+  const eyeY = tall * 0.62;
+  for (const side of [-1, 1] as const) {
+    const eye = decal(new Mesh(new SphereGeometry(w * shape.eyeWidth * 0.5, 8, 8), toonMaterial(look.eye)));
+    eye.scale.set(1, shape.eyeHeight / shape.eyeWidth, 0.5);
+    eye.position.set(side * w * 0.17, eyeY, half * 0.9);
+    keyring.add(eye);
+    const shine = decal(new Mesh(new SphereGeometry(w * 0.022, 6, 4), toonMaterial(look.eyeShine)));
+    shine.position.set(side * w * 0.17 - w * 0.02, eyeY + w * 0.06, half * 0.97);
+    keyring.add(shine);
+    const cheek = decal(new Mesh(new SphereGeometry(w * 0.07, 8, 6), toonMaterial(look.cheek)));
+    cheek.scale.set(1, 0.65, 0.3);
+    cheek.position.set(side * w * 0.31, eyeY - w * 0.14, half * 0.84);
+    keyring.add(cheek);
+  }
+
+  // Stubby violet arms and boots.
+  for (const side of [-1, 1] as const) {
+    const arm = blob(w * 0.1, limb, [1, 0.8, 0.9], 10);
+    arm.position.set(side * half * 1.02, tall * 0.38, half * 0.2);
+    keyring.add(arm);
+    const boot = blob(w * 0.13, limb, [1.1, 0.7, 1.3], 10);
+    boot.position.set(side * w * 0.2, w * 0.05, half * 0.25);
+    keyring.add(boot);
+  }
+  return keyring;
+}
+
+/** Keeb-Kerb's body width on the keyring, metres: about the other charms' size. */
+const KEEB_KERB_CHARM_WIDTH = 0.085;
+
 const KEYRINGS: Readonly<Record<KeychainKind, () => Group>> = {
   ripika: ripikaKeyring,
   star: starKeyring,
@@ -453,6 +571,7 @@ const KEYRINGS: Readonly<Record<KeychainKind, () => Group>> = {
   rainbow: rainbowKeyring,
   heart: heartKeyring,
   rumi: rumiKeyring,
+  keebKerb: keebKerbKeyring,
 };
 
 /**
