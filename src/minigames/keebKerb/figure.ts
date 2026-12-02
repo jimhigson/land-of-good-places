@@ -232,7 +232,7 @@ const EAR_SEGMENTS = 3;
 /** Seconds for a ragdoll-eared figure to swivel most of the way to a new facing (about three of these to finish). */
 const TURN_EASE = 0.04;
 /** An ear segment's own axis, hanging from its joint. */
-const EAR_HANGS = new Vector3(0, -1, 0);
+const EAR_HANGS = new Vector3(0, -1, 0); // flat-ok: object-local, an ear segment's own axis in its joint's frame
 /** An expressive figure's blink: how long one takes, and the gap between them. */
 const BLINK_TIME = 0.16;
 const BLINK_GAP_MIN = 2.2;
@@ -805,6 +805,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   let turned = 0;
   // Scratch for posing the ragdoll ears.
   const earRest = new Vector3();
+  const earDown = new Vector3();
   const earWind = new Vector3();
   const earLocal = new Vector3();
   const earTurned = new Quaternion();
@@ -857,6 +858,10 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
         // they go straight to rest, trailing as the one-piece ears do.
         head.updateWorldMatrix(true, false);
         const scale = Math.cbrt(Math.abs(sized.matrixWorld.determinant()));
+        // Down is down where she stands: her holder's own up, which the game
+        // keeps on the local ground (the park is a planet), not the world's.
+        if (root.parent) earDown.setFromMatrixColumn(root.parent.matrixWorld, 1).normalize().negate();
+        else earDown.set(0, -1, 0); // flat-ok: a figure in no scene at all has only the world's own down
         for (const [index, chain] of earChains.entries()) {
           const side = index === 0 ? -1 : 1;
           const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
@@ -869,6 +874,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
             anchor: ears[index]!.position,
             rest: earRest,
             scale,
+            down: earDown,
             stiffness: pose.earStiffness ?? 1,
             drag: pose.earDrag ?? 1,
             wind: earWind,

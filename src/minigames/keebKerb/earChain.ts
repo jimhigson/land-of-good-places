@@ -71,6 +71,11 @@ export interface EarDrive {
   readonly rest: Vector3;
   /** Metres to one body width, for gravity. */
   readonly scale: number;
+  /**
+   * Unit, world: which way is down where she stands. Not the world's -Y: the
+   * park is a planet, and a pet at its edge leans 16 degrees from it.
+   */
+  readonly down: Vector3;
   /** Multiplies every joint's stiffness: over 1 a stiffer ear (Spark), under 1 a springier one (Boing). */
   readonly stiffness: number;
   /** Multiplies the drag: under 1 it wobbles for longer. */
@@ -94,7 +99,6 @@ const TELEPORT = 3;
 /** Collision and length passes per step: each lets the other settle. */
 const PASSES = 3;
 
-const DOWN = new Vector3(0, -1, 0);
 
 /**
  * How far `point` (frame units) is into `body`, straight in from the side
@@ -282,16 +286,17 @@ export class EarChain {
     // steady speed leaves them hanging and only a change of speed swings them.
     const keep = Math.max(0, 1 - tuning.earDrag * drive.drag * h);
     const wind = this.windWorld.copy(drive.wind).add(drive.anchor).applyMatrix4(frame).sub(anchor);
-    const fall = -tuning.earGravity * drive.scale;
+    // The pull this step: gravity along her own down, and the wind.
+    const pull = wind.addScaledVector(drive.down, tuning.earGravity * drive.scale).multiplyScalar(h * h);
+    const swing = this.c;
     let fastest = 0;
     for (let i = 1; i < now.length; i++) {
       const p = now[i]!;
       const was = then[i]!;
-      const vx = (p.x - was.x - anchorMoved.x) * keep + anchorMoved.x;
-      const vy = (p.y - was.y - anchorMoved.y) * keep + anchorMoved.y;
-      const vz = (p.z - was.z - anchorMoved.z) * keep + anchorMoved.z;
+      // Its move last step, less the anchor's, damped; then the anchor's back on.
+      swing.copy(p).sub(was).sub(anchorMoved).multiplyScalar(keep).add(anchorMoved);
       was.copy(p);
-      p.set(p.x + vx + wind.x * h * h, p.y + vy + (fall + wind.y) * h * h, p.z + vz + wind.z * h * h);
+      p.add(swing).add(pull);
     }
 
     // Into the frame: springs, limits, lengths and the body.
@@ -398,7 +403,7 @@ export class EarChain {
     for (let i = 1; i <= count; i++) out[i - 1]!.copy(this.now[i]!).sub(this.now[i - 1]!).transformDirection(this.inverse);
     for (let i = 1; i <= count; i++) {
       dir.copy(out[i - 1]!);
-      if (dir.lengthSq() < 1e-12) dir.copy(DOWN);
+      if (dir.lengthSq() < 1e-12) dir.copy(drive.rest);
       local[i]!.copy(local[i - 1]!).addScaledVector(dir.normalize(), this.lengths[i - 1]!);
       this.clear(i, drive.reach);
       out[i - 1]!.copy(local[i]!).sub(local[i - 1]!).normalize();

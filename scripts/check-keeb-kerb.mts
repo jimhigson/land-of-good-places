@@ -643,14 +643,15 @@ for (const [index, definition] of LEVELS.entries()) {
     const count = index ? index.count : position.count;
     const a = new Vector3();
     const b = new Vector3();
+    const along = new Vector3();
     for (let n = 0; n + 2 < count; n += 3) {
       for (const [p, q] of [[0, 1], [1, 2], [2, 0]] as const) {
         a.fromBufferAttribute(position, corner(n + p));
         b.fromBufferAttribute(position, corner(n + q));
         const pieces = Math.floor(a.distanceTo(b) / EAR_EDGE_STEP);
         for (let k = 1; k < pieces; k++) {
-          const u = k / pieces;
-          out.push(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u);
+          along.lerpVectors(a, b, k / pieces);
+          out.push(along.x, along.y, along.z);
         }
       }
     }
@@ -797,11 +798,12 @@ for (const [index, definition] of LEVELS.entries()) {
     const anchor = new Vector3(0.4, 0.85, 0.05);
     const restDir = new Vector3(Math.sin(0.5), -Math.cos(0.5), 0);
     const wind = new Vector3();
+    const down = new Vector3(0, -1, 0); // flat-ok: the chain alone, in a flat test world of its own
     const directions = lengths.map(() => new Vector3());
     const samples: Vector3[] = [];
     for (let n = 0; n <= 4 * fps; n++) {
       head(n / fps, frame);
-      const drive = { frame, anchor, rest: restDir, scale: 0.9, stiffness, drag, wind, reach: lengths[0]! };
+      const drive = { frame, anchor, rest: restDir, scale: 0.9, down, stiffness, drag, wind, reach: lengths[0]! };
       if (n === 0) chain.settle(drive);
       else chain.advance(1 / fps, drive, TUNING);
       chain.directions(drive, directions);
