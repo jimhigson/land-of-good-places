@@ -1140,6 +1140,7 @@ export class Building implements GameSystem {
 
   private buildingZones(): InteractZone[] {
     return buildingInteractZones({
+      inside: this.inside,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the
       // plumb deck height, which can be further from them than a step.
@@ -1830,7 +1831,8 @@ export class Building implements GameSystem {
    * `then` runs behind the shut iris, once she is outside.
    */
   leaveNow(then: () => void): boolean {
-    if (!this.player || !this.inside || this.ride || this.spaces.isChanging) return false;
+    const player = this.player;
+    if (!player || player.riding || !this.inside || this.ride || this.spaces.isChanging) return false;
     this.spaces.changeTo(() => {
       this.leaveInterior();
       then();

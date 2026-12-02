@@ -739,14 +739,11 @@ export class ReptileHouse implements GameSystem {
    * from the hall (#789) both read it.
    */
   wayOut(): WayOut | null {
-    const plot = this.deps.plot;
-    if (!plot) return null;
-    return {
-      x: plot.entranceX,
-      y: this.surfaces.sample(plot.entranceX, plot.entranceZ, 3),
-      z: plot.entranceZ,
-      facing: this.frame.yaw,
-    };
+    // No plot, no door into the park: its doormat (below) is then on the
+    // forecourt, a space of its own, which is not a way out of anything.
+    if (!this.deps.plot) return null;
+    const mat = this.doormat;
+    return { x: mat.x, y: this.surfaces.sample(mat.x, mat.z, 3), z: mat.z, facing: this.frame.yaw };
   }
 
   /**

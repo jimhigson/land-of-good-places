@@ -1540,7 +1540,9 @@ export class Game {
     const { x, z } = this.player.position;
     const building = this.world.buildingOf(spaceAt(x, z));
     if (!building) return false;
-    this.tapNavigator.cancel();
+    // No `tapNavigator.cancel()` here: a refused leave ("Not just now!") must
+    // not drop a walk she was on, and an accepted one goes through
+    // `SpaceManager.changeTo`, which cancels it (`cancelWalk`) itself.
     return building.leaveNow(() => {
       this.zoneCacheFrame = -1;
       then();

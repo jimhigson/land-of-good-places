@@ -17,7 +17,7 @@ import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
-import { PARK_LAYOUT, placedEntry } from './parkLayout';
+import { placedEntry } from './parkLayout';
 import { DayNight } from './DayNight';
 import { DrawnSpaces } from './DrawnSpaces';
 import { Building, type InteriorControls } from './building';
@@ -934,7 +934,10 @@ export class World implements GameSystem {
     let points = this.openAreas.get(space);
     if (!points) {
       points = this.openAreaOf(space);
-      this.openAreas.set(space, points);
+      // An empty answer is not memoised: a lazy interior asked before it is
+      // built has no open area *yet*, and keeping that would leave the
+      // put-down rule nothing to aim at in a room for the rest of the session.
+      if (points.length > 0) this.openAreas.set(space, points);
     }
     return points;
   }
@@ -974,9 +977,11 @@ export class World implements GameSystem {
   private openAreaOf(space: SpaceId): readonly OpenAreaPoint[] {
     if (space === SPACE_GARDEN) {
       const points: OpenAreaPoint[] = [{ x: ENTRANCE_PLAYER_X, z: ENTRANCE_PLAYER_Z }];
-      for (const id of ['hotel', 'reptileHouse', 'library']) {
-        const plot = PARK_LAYOUT.entries.get(id);
-        if (plot) points.push({ x: plot.entranceX, z: plot.entranceZ });
+      // Each building's own doormat, through its one owner (`wayOut`), rather
+      // than the plot's numbers read again by hand here.
+      for (const building of [this.hotel, this.reptileHouse, this.library]) {
+        const out = building.wayOut();
+        if (out) points.push({ x: out.x, z: out.z });
       }
       return points;
     }

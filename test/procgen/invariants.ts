@@ -209,7 +209,7 @@ import { RAIL_RACE_FEATURE } from '../../src/world/railRace/feature.ts';
 // floor table and two leaf layouts, nothing that reads the park's seed.
 import { HOTEL_ROOM_Z, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
 import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
-import type { LeavableBuilding } from '../../src/world/wayOut.ts';
+import type { LeavableBuilding, WayOut } from '../../src/world/wayOut.ts';
 
 /**
  * Half the track's width plus a little — `train/route.ts`'s own number.
@@ -13614,7 +13614,17 @@ const aChildWalksUpTheLibraryStepsAndIn: Invariant = (facts) => {
  *   where it is by the put-down rule every teleport runs (`putDownPlayer`) —
  *   so she never lands inside a collider, nor is quietly moved off the door;
  * - **joined to the rest of the park**: the router can walk her from the gate
- *   to it, so a pick anywhere the gate reaches can be walked to from it.
+ *   to it, so a pick anywhere the gate reaches can be walked to from it;
+ * - **at that building's door** — measured against things that do *not* come
+ *   from `wayOut()`: the door's own walk-in trigger (`castleEntranceBand`,
+ *   `Hotel.towerDoorBand`, `libraryEntryBand`, `reptileEntryBand` — the band
+ *   `checkDoorways` and friends walk her in through) and the door's drawn front
+ *   (the castle's and the library's steps, the tower's door recess, Sunny's
+ *   mouth — {@link drawnDoorstep}, off the built scene). See
+ *   {@link wayOutIsAtItsDoor}. Without this, every clause above holds of a spot
+ *   anywhere on open ground: a review moved `Library.wayOut()` 4 m towards its
+ *   door, up its steps, and the browser check stayed green, because it pins her
+ *   to `wayOut()` itself.
  *
  * A building with no way out on some seed (the Reptile House on a park with no
  * plot for it) is a complaint, never a silent fallback: the map would have to
@@ -13622,6 +13632,78 @@ const aChildWalksUpTheLibraryStepsAndIn: Invariant = (facts) => {
  * on the canonical park; this is the half that runs on every park.
  */
 const MAP_DOOR_PUT_DOWN_TOLERANCE = 0.01;
+
+/**
+ * The furthest a way out may stand from its door's walk-in trigger and still be
+ * "at the door". The largest on the sixteen parks is the library's, 6.2 m: its
+ * doormat is on the lawn in front of its steps, where the path arrives
+ * (`parkManifest.ts`'s `door.reach` for it — the steps, the spur's paving and
+ * the built margin). Eight metres leaves room for a lean and is still a door she
+ * can see she came out of; anything further is somewhere else.
+ */
+const MAP_DOOR_MAX_GAP = 8;
+
+/** How far her facing may turn off the door's own outward axis: none, to float noise. */
+const MAP_DOOR_FACING_TOLERANCE = 0.05;
+
+/**
+ * **A building's way out is at that building's door** — the clause
+ * {@link everyBuildingsWayOutIsUsable} needs so that `wayOut()` cannot drift off
+ * the door unnoticed (#794 review). Every number here is read off the door, not
+ * off `wayOut()`: the door's walk-in trigger band, in its own frame (`along` its
+ * outward axis, `across` it), and the furthest reach along that axis of the mesh
+ * that is the door's front. She must be:
+ *
+ * 1. **out of the trigger**, by her own radius — put down inside it, the next
+ *    step would walk her straight back in;
+ * 2. **in front of the doorway**: her body inside the opening's width;
+ * 3. **at the foot of the door's front, not up it** — her centre no further up
+ *    the steps (or into the recess, or the mouth) than her own radius past where
+ *    the front's drawn geometry ends. The castle puts her on its bottom tread
+ *    (0.37–0.54 m behind the steps' leading edge on the sixteen parks); a spot
+ *    moved up the library's steps fails here;
+ * 4. **near it**: no further than {@link MAP_DOOR_MAX_GAP} from the trigger;
+ * 5. **facing out**, along the trigger's outward axis.
+ */
+function wayOutIsAtItsDoor(facts: ParkFacts, building: LeavableBuilding, out: WayOut, at: string): string[] {
+  const door =
+    building === facts.world.building ? { band: castleFrontDoorBand(facts), front: 'entrance-steps' }
+    : building === facts.world.hotel ? { band: facts.world.hotel.towerDoorBand(), front: 'tower-door-glow' }
+    : building === facts.world.library ? { band: facts.world.library.doorBands()[0] ?? null, front: 'shell-steps' }
+    : building === facts.world.reptileHouse ? { band: facts.world.reptileHouse.doorBands()[0] ?? null, front: 'rh-mouth' }
+    : null;
+  if (!door) return [`${at}: no walk-in door is known for this building, so "at its door" is unmeasured`];
+  const { band, front } = door;
+  if (!band) return [`${at}: its building publishes no walk-in door band, so "at its door" is unmeasured`];
+  const doorstep = drawnDoorstep(facts, band, front);
+  if (!doorstep) return [`${at}: ${band.what}'s drawn front '${front}' is not in the scene, so "at its door" is unmeasured`];
+  const outX = Math.sin(band.yaw);
+  const outZ = Math.cos(band.yaw);
+  const dx = out.x - band.centreX;
+  const dz = out.z - band.centreZ;
+  const along = dx * outX + dz * outZ;
+  const across = dx * outZ - dz * outX;
+  const gap = along - band.halfAlong;
+  const frontReach = (doorstep[0] - band.centreX) * outX + (doorstep[1] - band.centreZ) * outZ;
+  const turned = Math.abs(Math.atan2(Math.sin(out.facing - band.yaw), Math.cos(out.facing - band.yaw)));
+  const complaints: string[] = [];
+  if (gap < PLAYER_RADIUS) {
+    complaints.push(`${at} is ${gap.toFixed(2)} m out of ${band.what}'s trigger — less than her ${PLAYER_RADIUS} m radius, so her next step walks her back in`);
+  }
+  if (Math.abs(across) > band.halfAcross - PLAYER_RADIUS) {
+    complaints.push(`${at} is ${across.toFixed(2)} m to the side of ${band.what} — her body is not within its ${(2 * band.halfAcross).toFixed(2)} m opening`);
+  }
+  if (along < frontReach - PLAYER_RADIUS) {
+    complaints.push(`${at} is ${(frontReach - along).toFixed(2)} m up ${band.what}'s drawn front ('${front}') — more than her ${PLAYER_RADIUS} m radius, so not at its foot`);
+  }
+  if (gap > MAP_DOOR_MAX_GAP) {
+    complaints.push(`${at} is ${gap.toFixed(2)} m out from ${band.what}'s trigger — further than ${MAP_DOOR_MAX_GAP} m is not at the door`);
+  }
+  if (turned > MAP_DOOR_FACING_TOLERANCE) {
+    complaints.push(`${at} faces ${turned.toFixed(2)} rad off ${band.what}'s outward axis — she would not come out facing the park`);
+  }
+  return complaints;
+}
 
 const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
   const complaints: string[] = [];
@@ -13648,6 +13730,7 @@ const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
       continue;
     }
     const at = `the way out of ${name} at ${fmt([out.x, out.z])}`;
+    complaints.push(...wayOutIsAtItsDoor(facts, building, out, at));
     const space = spaceAt(out.x, out.z);
     if (space !== SPACE_GARDEN) complaints.push(`${at} is in ${space}, not the park`);
     if (!facts.isStandable(out.x, out.z)) complaints.push(`${at} is not clear ground for a body of her radius`);
