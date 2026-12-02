@@ -2431,7 +2431,7 @@ export class HotelInterior {
    * **Out through the lobby's front door now, from any room** — the park map's
    * pick from inside (#789): the door's own change of space with the door's own
    * midpoint ({@link leaveToPark}), as if she had walked through it. `then`
-   * runs behind the shut iris, once she is outside.
+   * runs once the iris has opened on her outside — the iris's own `opened`.
    */
   leaveNow(then: () => void): boolean {
     if (!this.inside) return false;

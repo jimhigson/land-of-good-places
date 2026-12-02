@@ -359,7 +359,8 @@ export class Hotel implements GameSystem {
   /**
    * **Out through the front door now, from any room** — the park map's pick
    * from inside (#789). The lobby door's own change of space and midpoint
-   * (`HotelInterior.leaveNow`); `then` runs behind the shut iris.
+   * (`HotelInterior.leaveNow`); `then` runs once the iris has opened on her
+   * at the door (`LeavableBuilding.leaveNow`).
    */
   leaveNow(then: () => void): boolean {
     const player = this.player;

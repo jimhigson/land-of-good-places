@@ -749,9 +749,9 @@ export class ReptileHouse implements GameSystem {
   /**
    * **Out through the door into the park now, from anywhere in the hall** —
    * the park map's pick from inside (#789). The door's own change of space and
-   * its own midpoint ({@link leaveToOutside}); `then` runs behind the shut
-   * iris, once she is outside. False with no plot: the door then opens onto
-   * the forecourt, which is not the park.
+   * its own midpoint ({@link leaveToOutside}); `then` runs once the iris has
+   * opened on her outside — the iris's own `opened`. False with no plot: the
+   * door then opens onto the forecourt, which is not the park.
    */
   leaveNow(then: () => void): boolean {
     const player = this.player;

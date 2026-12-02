@@ -1359,8 +1359,8 @@ export class Library implements GameSystem {
   /**
    * **Out through the front door now, from the reading room or the den** — the
    * park map's pick from inside (#789). The door's own change of space and its
-   * own midpoint ({@link standOutside}); `then` runs behind the shut iris, once
-   * she is outside.
+   * own midpoint ({@link standOutside}); `then` runs once the iris has opened
+   * on her outside — the iris's own `opened`.
    */
   leaveNow(then: () => void): boolean {
     const player = this.player;

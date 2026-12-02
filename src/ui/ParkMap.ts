@@ -258,6 +258,14 @@ export class ParkMap {
   private readonly hint: HTMLElement;
 
   private open = false;
+  /**
+   * Counts the picks the map has acted on, so **the latest one wins**. A pick
+   * from inside waits for the door's iris to open before its walk starts; by
+   * then she is in the park, and the map can be opened and picked from again.
+   * That later pick starts at once, and the earlier one's walk, arriving when
+   * the iris opens, must not then replace it.
+   */
+  private picks = 0;
   private pausedByUs = false;
 
   private projection: MapProjection = frameHalfExtent(1, 1, 1, 1);
@@ -767,16 +775,23 @@ export class ParkMap {
       return;
     }
     if (!from.indoors) {
+      this.picks += 1;
       this.close();
       go();
       return;
     }
     // Out through her own front door first — the door's own change of space,
-    // behind its iris — and the walk starts from the doormat once it has opened.
-    if (!this.deps.leaveBuilding(go)) {
+    // behind its iris — and the walk starts from the doormat once it has opened,
+    // unless a later pick has been made by then.
+    const pick = this.picks + 1;
+    const goUnlessSuperseded = (): void => {
+      if (pick === this.picks) go();
+    };
+    if (!this.deps.leaveBuilding(goUnlessSuperseded)) {
       this.showRefusal(clientX, clientY, 'Not just now!');
       return;
     }
+    this.picks = pick;
     this.close();
   }
 

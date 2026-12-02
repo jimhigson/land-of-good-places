@@ -417,9 +417,9 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   if (visit.entry.kind === 'adopt') {
     // The hotel's interior is a lazy part, and a save restored into one of its
     // rooms has it preloaded (`interiorsToPreload`). On a page that has not
-    // been in the hotel yet, the lobby's own link loads it first. Asked of
-    // the hotel, **not** of `World.openAreaAt`, which memoises per space: asked
-    // before the interior exists, it would keep that empty answer for good.
+    // been in the hotel yet, the lobby's own link loads it first. Asked of the
+    // hotel itself: until the interior exists, `World.openAreaAt` has no open
+    // area in a room to give (an answer it no longer keeps, since #794's review).
     const built = await page.evaluate(() => (window as unknown as { game: Any }).game.world.hotel.interior !== null);
     if (!built) {
       await page.evaluate(() => (window as unknown as { game: Any }).game.miniGames.boardRide('hotelLobby'));
