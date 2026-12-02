@@ -104,8 +104,10 @@ jobs:
         # `check:served-static-freeze` and `check:served-dom-churn`. None of the
         # three had run on a hosted runner when they were wired in. 12 also
         # runs `check:served-map-indoors` (#789): twelve building spaces, each
-        # left through its door by a pick on the park map, on one held-clock
-        # page — the shard had ~24 of its 27 minutes spare.
+        # left through its door by a pick on the park map. Measured on its
+        # first hosted run (46855620724): 16m19s under the software renderer
+        # (38 s on an M-series GPU), shard 12 18m26s of its 30m cap — 11m34s
+        # spare. If that margin shrinks, it goes to a runner of its own.
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made
