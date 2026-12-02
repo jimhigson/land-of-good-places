@@ -198,7 +198,10 @@ Station and train clauses (#807's) on most seeds; seed 10 is green. NEW generic 
 and NOT started: a slot between the railway's outer fence and the boundary wall. Census wedges on
 seed 2 at /spawn?pos=42.4,-13.83,62.6 (slot 0.93 m) and seed 9 at /spawn?pos=77.3,-17.46,36.7. The
 route keeps its centre only CORRIDOR_RADIUS 1.8 m inside the boundary, with the fence at FENCE_OFFSET 2.0.
-All 16 of main's parks have such slots (fwg-main.log; tool fence-wall-gap.mts). Awaiting a decision.
+All 16 of main's parks have such slots (fwg-main.log; tool fence-wall-gap.mts). SPLIT OUT: a new engineer owns it
+(prefers a local fix that does not move the railway). Leave it alone.
+When everything else on #792 is green, tell the Overseer which reds are left and who owns each
+(bridge slot: split-out engineer; fence-boundary slot: split-out engineer; station/train: #807).
 
 ## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
 - Main shares every big plot with the branch at the same restart (only arcade + stalls after it
