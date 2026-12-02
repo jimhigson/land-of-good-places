@@ -1,0 +1,92 @@
+$ node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-camera-framing.mts
+check:camera-framing: turned shot, 0-180 degrees off the rig's yaw every 15: worst feet 0.800, head 0.341, largest focus move after the first frame 0.035 m (at +180)
+check:camera-framing: frames are simulated, not drawn (CHECK_CAMERA_FRAMING_DRAW=1 to draw them) — every number is the camera's own projection, no pixel is read
+check:camera-framing: desktop: key up covered 450 follow frames over 3.7 s, walked 18.0 m, zoom 1.00-1.00; snap and shake judged on 449 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key up sprint covered 450 follow frames over 3.7 s, walked 28.5 m, zoom 1.00-1.00; snap and shake judged on 449 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key up-right covered 453 follow frames over 3.8 s, walked 19.0 m, zoom 1.00-1.00; snap and shake judged on 452 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key up-right sprint covered 450 follow frames over 3.7 s, walked 28.6 m, zoom 1.00-1.00; snap and shake judged on 449 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key right covered 451 follow frames over 3.7 s, walked 18.9 m, zoom 1.00-1.00; snap and shake judged on 450 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key right sprint covered 451 follow frames over 3.7 s, walked 28.4 m, zoom 1.00-1.00; snap and shake judged on 450 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key down-right covered 448 follow frames over 3.7 s, walked 18.2 m, zoom 1.00-1.00; snap and shake judged on 447 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key down-right sprint covered 449 follow frames over 3.7 s, walked 28.5 m, zoom 1.00-1.00; snap and shake judged on 448 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key down covered 447 follow frames over 3.7 s, walked 18.8 m, zoom 1.00-1.00; snap and shake judged on 446 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key down sprint covered 453 follow frames over 3.8 s, walked 28.5 m, zoom 1.00-1.00; snap and shake judged on 452 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key down-left covered 452 follow frames over 3.8 s, walked 19.1 m, zoom 1.00-1.00; snap and shake judged on 451 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key down-left sprint covered 446 follow frames over 3.7 s, walked 28.4 m, zoom 1.00-1.00; snap and shake judged on 445 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key left covered 453 follow frames over 3.8 s, walked 19.0 m, zoom 1.00-1.00; snap and shake judged on 452 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key left sprint covered 450 follow frames over 3.7 s, walked 28.6 m, zoom 1.00-1.00; snap and shake judged on 449 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key up-left covered 449 follow frames over 3.7 s, walked 18.9 m, zoom 1.00-1.00; snap and shake judged on 448 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: key up-left sprint covered 448 follow frames over 3.7 s, walked 28.3 m, zoom 1.00-1.00; snap and shake judged on 447 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap up covered 544 follow frames over 4.6 s, walked 12.7 m, zoom 1.00-1.00; snap and shake judged on 543 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap up-right covered 543 follow frames over 4.5 s, walked 11.7 m, zoom 1.00-1.00; snap and shake judged on 542 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap right covered 543 follow frames over 4.5 s, walked 10.4 m, zoom 1.00-1.00; snap and shake judged on 542 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap down-right covered 546 follow frames over 4.5 s, walked 8.1 m, zoom 1.00-1.00; snap and shake judged on 545 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap down covered 542 follow frames over 4.5 s, walked 7.4 m, zoom 1.00-1.00; snap and shake judged on 541 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap down-left covered 542 follow frames over 4.5 s, walked 8.2 m, zoom 1.00-1.00; snap and shake judged on 541 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap left covered 543 follow frames over 4.5 s, walked 9.7 m, zoom 1.00-1.00; snap and shake judged on 542 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: tap up-left covered 545 follow frames over 4.5 s, walked 11.8 m, zoom 1.00-1.00; snap and shake judged on 544 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: 8 of 8 taps on open ground would have SELECTED stall:facePaint instead of walking her (walked anyway, so the camera was still measured) — a selection bug, not a camera one
+check:camera-framing: desktop: pinched in to zoom 4.12 (the game's closest here: 4.12, at her height 2.98 m)
+check:camera-framing: desktop: closest zoom 4.12 up covered 386 follow frames over 3.2 s, walked 15.1 m, zoom 4.12-4.12; snap and shake judged on 385 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: closest zoom 4.12 right covered 387 follow frames over 3.2 s, walked 15.1 m, zoom 4.12-4.12; snap and shake judged on 386 steps, at most 1 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: closest zoom 4.12 down covered 386 follow frames over 3.2 s, walked 15.1 m, zoom 4.12-4.12; snap and shake judged on 385 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: closest zoom 4.12 left covered 387 follow frames over 3.2 s, walked 15.1 m, zoom 4.12-4.12; snap and shake judged on 386 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: drag down, then walk covered 365 follow frames over 3.0 s, walked 17.3 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: desktop: drag up, then walk covered 366 follow frames over 3.0 s, walked 12.5 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: desktop: drag left, then walk covered 365 follow frames over 3.0 s, walked 14.2 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: desktop: drag right, then walk covered 367 follow frames over 3.0 s, walked 13.0 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: desktop: hat on at 5.50, now 4.13 covered 439 follow frames over 3.6 s, walked 15.1 m, zoom 4.12-4.13; snap and shake judged on 428 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: turned 1280x800 at 4.84, now 4.13 covered 447 follow frames over 3.7 s, walked 15.0 m, zoom 4.12-4.12; snap and shake judged on 446 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: library door, walked in at zoom 1.00: the view opened 4.89 m above her feet and was 4.89 m 1.60 s later (184 frames, furthest +0.02 m); her feet 0.748 -> 0.749 down the screen
+check:camera-framing: desktop: reptile house door, walked in at zoom 1.00: the view opened 4.89 m above her feet and was 4.89 m 1.76 s later (173 frames, furthest -0.00 m); her feet 0.749 -> 0.749 down the screen
+check:camera-framing: desktop: hotel lobby at zoom 1.00: the view opened 5.07 m above her feet and was 5.07 m 1.60 s later (184 frames, furthest +0.00 m); her feet 0.757 -> 0.757 down the screen
+check:camera-framing: desktop: castle, ground floor at zoom 1.00: the view opened 5.11 m above her feet and was 5.11 m 1.62 s later (186 frames, furthest +0.00 m); her feet 0.759 -> 0.759 down the screen
+check:camera-framing: desktop: bridge, along the deck rose from 0.26 m to 4.38 m above the ground under her
+check:camera-framing: desktop: bridge, along the deck covered 419 follow frames over 3.5 s, walked 15.5 m, zoom 1.00-1.00; snap and shake judged on 418 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: desktop: bridge, back again rose from 0.25 m to 3.62 m above the ground under her
+check:camera-framing: desktop: bridge, back again covered 412 follow frames over 3.4 s, walked 11.2 m, zoom 1.00-1.00; snap and shake judged on 411 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key up covered 449 follow frames over 3.7 s, walked 17.9 m, zoom 1.00-1.00; snap and shake judged on 448 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key up sprint covered 450 follow frames over 3.7 s, walked 28.4 m, zoom 1.00-1.00; snap and shake judged on 449 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key up-right covered 451 follow frames over 3.7 s, walked 19.1 m, zoom 1.00-1.00; snap and shake judged on 450 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key up-right sprint covered 446 follow frames over 3.7 s, walked 28.3 m, zoom 1.00-1.00; snap and shake judged on 445 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key right covered 451 follow frames over 3.7 s, walked 19.1 m, zoom 1.00-1.00; snap and shake judged on 450 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key right sprint covered 446 follow frames over 3.7 s, walked 28.3 m, zoom 1.00-1.00; snap and shake judged on 445 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key down-right covered 447 follow frames over 3.7 s, walked 18.2 m, zoom 1.00-1.00; snap and shake judged on 446 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key down-right sprint covered 446 follow frames over 3.7 s, walked 28.3 m, zoom 1.00-1.00; snap and shake judged on 445 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key down covered 447 follow frames over 3.7 s, walked 18.8 m, zoom 1.00-1.00; snap and shake judged on 446 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key down sprint covered 446 follow frames over 3.7 s, walked 28.2 m, zoom 1.00-1.00; snap and shake judged on 445 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key down-left covered 446 follow frames over 3.7 s, walked 18.7 m, zoom 1.00-1.00; snap and shake judged on 445 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key down-left sprint covered 447 follow frames over 3.7 s, walked 28.1 m, zoom 1.00-1.00; snap and shake judged on 446 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key left covered 446 follow frames over 3.7 s, walked 18.8 m, zoom 1.00-1.00; snap and shake judged on 445 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key left sprint covered 447 follow frames over 3.7 s, walked 28.3 m, zoom 1.00-1.00; snap and shake judged on 446 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key up-left covered 451 follow frames over 3.7 s, walked 19.0 m, zoom 1.00-1.00; snap and shake judged on 450 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: key up-left sprint covered 447 follow frames over 3.7 s, walked 28.3 m, zoom 1.00-1.00; snap and shake judged on 446 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap up covered 545 follow frames over 4.5 s, walked 21.2 m, zoom 1.00-1.00; snap and shake judged on 544 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap up-right covered 543 follow frames over 4.5 s, walked 15.5 m, zoom 1.00-1.00; snap and shake judged on 542 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap right covered 543 follow frames over 4.5 s, walked 4.4 m, zoom 1.00-1.00; snap and shake judged on 542 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap down-right covered 541 follow frames over 4.5 s, walked 8.4 m, zoom 1.00-1.00; snap and shake judged on 540 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap down covered 545 follow frames over 4.5 s, walked 12.0 m, zoom 1.00-1.00; snap and shake judged on 544 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap down-left covered 545 follow frames over 4.5 s, walked 8.8 m, zoom 1.00-1.00; snap and shake judged on 544 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap left covered 544 follow frames over 4.5 s, walked 4.4 m, zoom 1.00-1.00; snap and shake judged on 543 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: tap up-left covered 545 follow frames over 4.5 s, walked 15.0 m, zoom 1.00-1.00; snap and shake judged on 544 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: 8 of 8 taps on open ground would have SELECTED stall:facePaint instead of walking her (walked anyway, so the camera was still measured) — a selection bug, not a camera one
+check:camera-framing: iphone: pinched in to zoom 5.50 (the game's closest here: 5.50, at her height 2.98 m)
+check:camera-framing: iphone: closest zoom 5.50 up covered 388 follow frames over 3.2 s, walked 15.1 m, zoom 5.50-5.50; snap and shake judged on 387 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: closest zoom 5.50 right covered 387 follow frames over 3.2 s, walked 15.1 m, zoom 5.50-5.50; snap and shake judged on 386 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: closest zoom 5.50 down covered 388 follow frames over 3.2 s, walked 15.1 m, zoom 5.50-5.50; snap and shake judged on 387 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: closest zoom 5.50 left covered 388 follow frames over 3.2 s, walked 15.1 m, zoom 5.50-5.50; snap and shake judged on 387 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: drag down, then walk covered 367 follow frames over 3.0 s, walked 28.1 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: iphone: drag up, then walk covered 371 follow frames over 3.1 s, walked 16.4 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: iphone: drag left, then walk covered 368 follow frames over 3.1 s, walked 16.7 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: iphone: drag right, then walk covered 369 follow frames over 3.1 s, walked 16.7 m, zoom 1.00-1.00; snap and shake NOT judged (a look-around case, or the zoom never held still)
+check:camera-framing: iphone: the hat went on (2.09 m to 2.98 m) did not lower the zoom (5.50; the closest now 5.50) — nothing new measured
+check:camera-framing: iphone: hat on at 5.50, now 5.50 covered 439 follow frames over 3.7 s, walked 15.1 m, zoom 5.50-5.50; snap and shake judged on 438 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: turned 844x390 at 5.50, now 4.13 covered 437 follow frames over 3.6 s, walked 13.8 m, zoom 4.12-4.13; snap and shake judged on 436 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: library door, walked in at zoom 1.00: the view opened 4.89 m above her feet and was 4.89 m 1.61 s later (185 frames, furthest +0.02 m); her feet 0.657 -> 0.657 down the screen
+check:camera-framing: iphone: reptile house door, walked in at zoom 1.00: the view opened 4.89 m above her feet and was 4.89 m 1.72 s later (174 frames, furthest -0.00 m); her feet 0.657 -> 0.657 down the screen
+check:camera-framing: iphone: hotel lobby at zoom 1.00: the view opened 5.07 m above her feet and was 5.07 m 1.62 s later (185 frames, furthest +0.00 m); her feet 0.662 -> 0.662 down the screen
+check:camera-framing: iphone: castle, ground floor at zoom 1.00: the view opened 5.11 m above her feet and was 5.11 m 1.61 s later (185 frames, furthest +0.00 m); her feet 0.663 -> 0.663 down the screen
+check:camera-framing: iphone: bridge, along the deck rose from 0.30 m to 4.38 m above the ground under her
+check:camera-framing: iphone: bridge, along the deck covered 414 follow frames over 3.4 s, walked 15.4 m, zoom 1.00-1.00; snap and shake judged on 413 steps, at most 0 reversal(s) in any window (shake at 3)
+check:camera-framing: iphone: bridge, back again rose from 0.30 m to 3.71 m above the ground under her
+check:camera-framing: iphone: bridge, back again covered 416 follow frames over 3.5 s, walked 11.3 m, zoom 1.00-1.00; snap and shake judged on 415 steps, at most 0 reversal(s) in any window (shake at 3)

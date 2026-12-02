@@ -1,0 +1,35 @@
+$ node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-camera-framing.mts
+game bands: follow {"feet":0.8,"head":0.12,"side":0.8}, look {"feet":0.9,"head":0.06,"side":0.9}
+check:camera-framing: frames are simulated, not drawn (CHECK_CAMERA_FRAMING_DRAW=1 to draw them) — every number is the camera's own projection, no pixel is read
+check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "keys" — it was NOT measured this run
+check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "taps" — it was NOT measured this run
+check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "drag" — it was NOT measured this run
+check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "reframe" — it was NOT measured this run
+check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "bridge" — it was NOT measured this run
+check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "doors" — it was NOT measured this run
+check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "turned-shot" — it was NOT measured this run
+park seed 5 (CHECK_CAMERA_FRAMING_SEED=n for another); MUTATED: sine at 8 Hz
+band: feet <= 0.82, head >= 0.1, side <= 0.85; looking around: feet <= 0.92, head >= 0.04, side <= 0.92
+--- desktop 1280x800 @1x ---
+check:camera-framing: desktop: pinched in to zoom 4.12 (the game's closest here: 4.12, at her height 2.98 m)
+check:camera-framing: desktop: closest zoom 4.12 up covered 389 follow frames over 3.2 s, walked 15.2 m, zoom 4.12-4.12; snap and shake judged on 388 steps, at most 7 reversal(s) in any window (shake at 3)
+  [desktop] closest zoom 4.12 up       feet 0.770  head 0.119  side 0.011  walked 15.2 m  (389 frames)  FOUL
+    FOUL: closest zoom 4.12 up: the camera shook — the park swung across its own path on screen 7 times in 0.358 s on screen-x, 7.4, -5.3, 3.2, -2.0, 3.3, -4.3, 1.5 px off its own path (t=0.48 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+check:camera-framing: desktop: closest zoom 4.12 right covered 388 follow frames over 3.2 s, walked 15.1 m, zoom 4.12-4.12; snap and shake judged on 387 steps, at most 8 reversal(s) in any window (shake at 3)
+  [desktop] closest zoom 4.12 right    feet 0.801  head 0.119  side 0.071  walked 15.1 m  (388 frames)  FOUL
+    FOUL: closest zoom 4.12 right: the camera shook — the park swung across its own path on screen 8 times in 0.400 s on screen-x, -3.3, 2.4, -6.4, 4.8, -1.7, 3.1, -4.0, 1.7 px off its own path (t=0.53 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+check:camera-framing: desktop: closest zoom 4.12 down covered 388 follow frames over 3.2 s, walked 15.1 m, zoom 4.12-4.12; snap and shake judged on 387 steps, at most 7 reversal(s) in any window (shake at 3)
+  [desktop] closest zoom 4.12 down     feet 0.770  head 0.119  side 0.011  walked 15.1 m  (388 frames)  FOUL
+    FOUL: closest zoom 4.12 down: the camera shook — the park swung across its own path on screen 7 times in 0.367 s on screen-x, 4.0, -1.8, 3.2, -5.5, 1.5, -6.4, 1.3 px off its own path (t=0.49 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+check:camera-framing: desktop: closest zoom 4.12 left covered 388 follow frames over 3.2 s, walked 15.1 m, zoom 4.12-4.12; snap and shake judged on 387 steps, at most 7 reversal(s) in any window (shake at 3)
+  [desktop] closest zoom 4.12 left     feet 0.770  head 0.119  side 0.055  walked 15.1 m  (388 frames)  FOUL
+    FOUL: closest zoom 4.12 left: the camera shook — the park swung across its own path on screen 7 times in 0.375 s on screen-x, 2.3, -4.4, 2.6, -2.1, 1.2, -3.9, 2.8 px off its own path (t=0.57 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+  (desktop took 24 s of wall clock)
+check:camera-framing: CHECK_CAMERA_FRAMING_ONLY=desktop — the iphone screen was NOT walked this run (in CI it has its own shard: check:served-camera-framing-iphone)
+
+check:camera-framing FAILED (4)
+  - desktop: closest zoom 4.12 up: the camera shook — the park swung across its own path on screen 7 times in 0.358 s on screen-x, 7.4, -5.3, 3.2, -2.0, 3.3, -4.3, 1.5 px off its own path (t=0.48 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+  - desktop: closest zoom 4.12 right: the camera shook — the park swung across its own path on screen 8 times in 0.400 s on screen-x, -3.3, 2.4, -6.4, 4.8, -1.7, 3.1, -4.0, 1.7 px off its own path (t=0.53 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+  - desktop: closest zoom 4.12 down: the camera shook — the park swung across its own path on screen 7 times in 0.367 s on screen-x, 4.0, -1.8, 3.2, -5.5, 1.5, -6.4, 1.3 px off its own path (t=0.49 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+  - desktop: closest zoom 4.12 left: the camera shook — the park swung across its own path on screen 7 times in 0.375 s on screen-x, 2.3, -4.4, 2.6, -2.1, 1.2, -3.9, 2.8 px off its own path (t=0.57 s, zoom 4.12, 7.4 m/s, look 0.0 m)
+[ELIFECYCLE] Command failed with exit code 1.
