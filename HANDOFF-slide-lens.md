@@ -30,6 +30,19 @@ reports to stderr which rider set the max; prove red on main's puff at seeds 1 a
   chaseEye uses it per candidate (PET_SCREEN_RADIUS only when no body). petSlide prints raster/estimate.
 - 8191bf64 `?pet=<species>` deep link ported from #801 (so `/slide?seed=1&pet=puff`).
 
+## Findings (2 Dec, measured)
+- RED on main + new check (c5b4ef41), all 9 bodies: seed 1 Trilla 47.8% (exit 1), seed 6 Trilla 54.1%
+  (exit 1; Minty Snake 31.9%). Logs scratchpad/slide-lens/red-main-seed{1,6}.txt.
+- SECOND defect found: Building read eyeMount.matrixWorld via updateMatrixWorld -> parent's matrix as last
+  computed. Headless, the check refreshed the rig only on chase frames, so through trackside shots the basis
+  froze and on the cut back the lens jumped 7 m (puff seed 6: 54% raster with the size fix in). Fixed with
+  updateWorldMatrix(true,false) (29c3bc24). Control: main + ONLY that fix -> puff still 32.1% (s1), 27.9% (s6):
+  the size defect is independent.
+- Size fix: raster / estimate ~0.45-0.76 for pets (model conservative), ~1.0-1.4 for the tiny star, 0.32-0.44
+  snake. Kept CEILING_SAFETY 0.6: easing lag eats margin (kitten 18% at seed 6 before the basis fix).
+- Profile: 92% of a descent is raster() raycasting the batched scene. Raster now asks bodies first and the
+  scene only up to the body hit (same answer by construction; equivalence run in scratchpad eq-seed1.txt).
+
 ## Cost (why riding 9 bodies matters)
 One descent ~55-60 s locally (World build only ~3 s). 9 riders ~9-10 min. CI: shard 2 was 8 min,
 Parks jobs 5-6 min with a 20-min cap. Watch these; profile in scratchpad/slide-lens/prof/.
