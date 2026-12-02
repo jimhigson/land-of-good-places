@@ -1096,6 +1096,9 @@ console.log('\n5. MARCHES — walked at from sixteen bearings, at 5 cm and at a 
     'armour on its plinth',
     'treasure chest',
     'fireside bench',
+    // The stone filling the slot between the railway fence and each bridge
+    // abutment (issue #813).
+    'bridge plinth',
   ];
   // Every solid that stands still: the train's pieces are clause 13's.
   const all: SolidView[] = [...solids];
