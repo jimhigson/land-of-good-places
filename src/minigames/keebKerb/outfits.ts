@@ -1,4 +1,4 @@
-import { CapsuleGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Mesh, OctahedronGeometry, TorusGeometry } from 'three';
+import { CapsuleGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Mesh, type Object3D, OctahedronGeometry, TorusGeometry } from 'three';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import type { Ability } from './abilities';
 import type { KeebKerbPalette, KeebKerbRig } from './figure';
@@ -91,7 +91,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
   };
   /** Everything this outfit adds, shown and hidden together. */
   const parts: Group[] = [];
-  const part = (parent: Group): Group => {
+  const part = (parent: Object3D): Group => {
     const group = new Group();
     group.visible = false;
     parent.add(group);

@@ -8,12 +8,14 @@ import {
   Mesh,
   type MeshBasicMaterial,
   type MeshToonMaterial,
+  type Object3D,
   Quaternion,
   SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
 import { checkerSphereGeometry } from '../../art/style/checkerSphere';
+import type { Ability } from './abilities';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
 import { KEEB_KERB_LOOK as LOOK } from './look';
@@ -155,6 +157,8 @@ export interface KeebKerbPose {
   readonly earStiffness?: number;
   /** Ragdoll ears only, default 1: multiplies their drag. Under 1 they wobble for longer. */
   readonly earDrag?: number;
+  /** The Artist's figure, Boing's springs: 0.55 squashed to 1 at rest. Default 1. */
+  readonly coil?: number;
 }
 
 /**
@@ -180,10 +184,18 @@ export interface KeebKerbPalette {
  * colours to change. Null on the charm, which never transforms.
  */
 export interface KeebKerbRig {
+  /**
+   * True on the Artist's figure (`glbFigure.ts`), which carries every look's
+   * own parts: a power then wears them ({@link KeebKerbRig.wearLook}) rather
+   * than building its own, and its stance leaves her rest pose to the file.
+   */
+  readonly authored?: boolean;
+  /** The Artist's figure only: shows a look's own parts and takes its rest pose. */
+  wearLook?(ability: Ability | null): void;
   /** In body widths, standing on y = 0, neither turning nor squashing: for things round her. */
-  readonly frame: Group;
+  readonly frame: Object3D;
   /** Squashes and puffs with her, from the feet, body widths: for things on her. */
-  readonly body: Group;
+  readonly body: Object3D;
   /** The height of the ball's middle in `body`, body widths. */
   readonly middle: number;
   /** The ball's height, body widths. */
@@ -193,18 +205,18 @@ export interface KeebKerbRig {
    * from its pivot, {@link KeebKerbRig.earLength} long; a thing added to one
    * swings, springs and is lifted with that ear: an ear can hold it.
    */
-  readonly ears: readonly Group[];
+  readonly ears: readonly Object3D[];
   readonly earLength: number;
   /**
    * Where a thing `distance` down ear `index` (body widths from its pivot,
    * along -y) belongs: with ragdoll ears, the segment it is on and the place
    * on it, so it bends with the ear; otherwise the pivot itself.
    */
-  earAt(index: number, distance: number): { readonly joint: Group; readonly y: number };
+  earAt(index: number, distance: number): { readonly joint: Object3D; readonly y: number };
   /** The boots, left then right, stepping with the walk, toes on y = 0. */
-  readonly boots: readonly Group[];
+  readonly boots: readonly Object3D[];
   /** The sprout on the top of the head: grow it, or hide it. */
-  readonly sprout: Group;
+  readonly sprout: Object3D;
   /** Shows or hides the plain ears (and their insides and ink), for a power that swaps them. */
   plainEars(visible: boolean): void;
   /** Repaints the checks, ears and boots; null is the approved colours. */
@@ -220,7 +232,7 @@ export interface KeebKerbFigure {
    * of the head, moving with every squash and nod, for the game to hang a
    * copy ability's trinket on.
    */
-  readonly crown: Group | null;
+  readonly crown: Object3D | null;
   /** An expressive figure only (null on the charm): see {@link KeebKerbRig}. */
   readonly rig: KeebKerbRig | null;
   /** Ball width in metres. */
@@ -253,6 +265,23 @@ const EAR_HANGS = new Vector3(0, -1, 0); // flat-ok: object-local, an ear segmen
 const BLINK_TIME = 0.16;
 const BLINK_GAP_MIN = 2.2;
 const BLINK_GAP_SPREAD = 2.4;
+
+/**
+ * How every Keeb-Kerb figure moves, whoever drew it: this one and the
+ * Artist's (`glbFigure.ts`) read these, so the two never drift apart.
+ */
+export const KEEB_KERB_MOTION = {
+  /** Radians turned at `facing` 1: a three-quarter view. */
+  turn: TURN,
+  /** Seconds a ragdoll-eared figure takes to swivel most of the way to a new facing. */
+  turnEase: TURN_EASE,
+  /** Radians the ears spread at rest, before `earDroop` folds them. */
+  earSpread: EAR_SPREAD,
+  /** A blink's length, and the gap between blinks: at least the first, plus up to the second. */
+  blinkTime: BLINK_TIME,
+  blinkGapMin: BLINK_GAP_MIN,
+  blinkGapSpread: BLINK_GAP_SPREAD,
+} as const;
 
 /**
  * The game hero's body: the checked sphere softened into a bean, wider at
@@ -704,7 +733,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       earLength: shape.earLength,
       boots,
       sprout,
-      earAt(index: number, distance: number): { readonly joint: Group; readonly y: number } {
+      earAt(index: number, distance: number): { readonly joint: Object3D; readonly y: number } {
         const joints = earJoints[index];
         if (!joints) return { joint: ears[index]!, y: -distance };
         let start = 0;

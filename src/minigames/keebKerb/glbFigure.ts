@@ -1,0 +1,604 @@
+import {
+  BackSide,
+  type Bone,
+  BufferAttribute,
+  type BufferGeometry,
+  Color,
+  Euler,
+  Group,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshToonMaterial,
+  type Object3D,
+  Quaternion,
+  SkinnedMesh,
+  type Texture,
+  Vector3,
+} from 'three';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
+import { inkTint, outlineGeometry, toonRamp } from '../../art/style/materials';
+import { PALETTE } from '../../core/palette';
+import type { Ability } from './abilities';
+import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
+import { KEEB_KERB_MOTION as MOTION, type KeebKerbExpression, type KeebKerbFigure, type KeebKerbPalette, type KeebKerbPose, type KeebKerbRig } from './figure';
+import type { KeebKerbAsset } from './glbAsset';
+import { KEEB_KERB_LOOK as LOOK } from './look';
+
+/**
+ * **Keeb-Kerb as the 3D Artist made her**: the figure built from
+ * `keebKerb.glb` (the game's hero) or `keebKerbLow.glb` (the pet), posed
+ * through the same {@link KeebKerbPose} as the primitive figure in
+ * `figure.ts`, which stays for the keychain charm.
+ *
+ * Everything the file does not carry is here, and nothing the file carries is
+ * copied: the nodes, joints, morphs, atlas layout, faces and each look's rest
+ * pose are read from the file and from `keebKerbPersonas.json`, which the
+ * Artist's export writes beside it (`art/blend/KEEB_KERB_CONTRACT.md`). Here:
+ *
+ * - **Colour**: every vertex carries a slot key (COLOR_0); the figure decodes
+ *   each to its nearest slot once and paints the slot, so a power repaints her
+ *   with one pass over a colour buffer and no new material.
+ * - **Face**: the eyes and the mouth each sample the atlas through their own
+ *   copy of it, moved a whole cell to show a frame. The expression table says
+ *   which frames, and how puffed the cheeks are (a morph).
+ * - **Ears**: the ragdoll (`earChain.ts`) on the file's own four-bone chain,
+ *   springing to the look's rest shape, which arches out over the shoulder
+ *   and then hangs.
+ * - **Ink**: inverted hulls, skinned and morphed with what they outline.
+ */
+
+/** A copy power's look, or none. */
+type Look = Ability | 'base';
+
+interface Persona {
+  readonly expression: string;
+  readonly lift: number;
+  readonly coils: boolean;
+  readonly bodyScale: readonly number[];
+  readonly ears: { readonly L: readonly number[]; readonly R: readonly number[] };
+  readonly quaternions: Readonly<Record<string, readonly number[]>>;
+}
+
+interface Face {
+  readonly eyes: string;
+  readonly mouth: string;
+  readonly cheekPuff: number;
+  readonly inhale: number;
+  readonly blink: string;
+}
+
+/** The runtime tables, typed by what this file reads of them. */
+const TABLES = PERSONAS as unknown as {
+  readonly atlas: { readonly cols: number; readonly rows: number };
+  readonly eyeFrames: Readonly<Record<string, number>>;
+  readonly mouthFrames: Readonly<Record<string, number>>;
+  readonly expressions: Readonly<Record<string, Face>>;
+  readonly coilRestHeight: number;
+  readonly personas: Readonly<Record<Look, Persona>>;
+  readonly slots?: Readonly<Record<string, readonly number[]>>;
+  readonly accents?: Readonly<Record<Ability, Readonly<Record<string, string>>>>;
+};
+
+/** Ears: the figure's index 0 is her right (-X), 1 her left. */
+const EAR_SIDES = ['R', 'L'] as const;
+/** Body widths of ear, from its pivot, that grow out of the head (the contract's 0.12 design m). */
+const EAR_ROOT = 0.144;
+/** Body widths every ear surface past {@link EAR_ROOT} keeps outside the head (the contract's 1 cm). */
+const EAR_CLEAR = 0.012;
+/** Ink thickness, body widths: round the body and ears, and round the smaller rigid parts. */
+const INK_BODY = 0.03;
+const INK_PART = 0.022;
+/** How much bigger she gets puffed up, and how far she rises. */
+const PUFF_RISE = 0.12;
+
+export interface KeebKerbGlbOptions {
+  /** Ink outlines. Default true. */
+  readonly outlines?: boolean;
+  /** Ragdoll ears, with the game's numbers; omitted, the ears point where the pose aims them. */
+  readonly earPhysics?: EarTuning;
+}
+
+export interface KeebKerbGlbFigure extends KeebKerbFigure {
+  readonly rig: KeebKerbRig;
+}
+
+export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbGlbOptions = {}): KeebKerbGlbFigure {
+  const model = cloneSkinned(asset.scene) as Group;
+  model.updateMatrixWorld(true);
+  const node = (name: string): Object3D => {
+    const found = model.getObjectByName(name);
+    if (!found) throw new Error(`keebKerb glb: no node '${name}' in the ${asset.kind} file`);
+    return found;
+  };
+  const maybe = (name: string): Object3D | null => model.getObjectByName(name) ?? null;
+
+  // ---- the frame: root → sized (body widths to metres) → turn → the file
+  const root = new Group();
+  root.name = 'keebKerb';
+  const sized = new Group();
+  root.add(sized);
+  const turn = new Group();
+  sized.add(turn);
+  turn.add(model);
+
+  const bodyBone = node('body') as Bone;
+  const middleBone = node('middle') as Bone;
+  const middleY = middleBone.position.y;
+  // Rigid parts hang where the contract says, keeping where they are.
+  const onMiddle = ['keebKerb-arm-L', 'keebKerb-arm-R', 'keebKerb-sprout', 'keebKerb-crown'];
+  for (const name of onMiddle) middleBone.attach(node(name));
+  const handR = node('keebKerb-hand-R');
+  const items = new Map<Ability, Object3D[]>();
+  for (const look of ['bubble', 'spark', 'leaf', 'boing'] as const) {
+    const parts = [maybe(`keebKerb-item-${look}`), look === 'bubble' ? maybe('keebKerb-item-bubble-film') : null].filter((one): one is Object3D => one !== null);
+    for (const part of parts) handR.attach(part);
+    items.set(look, parts);
+  }
+  const coils = (['L', 'R'] as const).map((side) => {
+    const coil = maybe(`keebKerb-coil-${side}-boing`);
+    if (coil) node(`keebKerb-sole-${side}`).attach(coil);
+    return coil;
+  });
+  const flower = maybe('keebKerb-flower-leaf');
+  if (flower) node('keebKerb-sprout-tip').attach(flower);
+  const arms = { L: node('keebKerb-arm-L'), R: node('keebKerb-arm-R') };
+  const boots = [node('keebKerb-boot-R'), node('keebKerb-boot-L')];
+  const sprout = node('keebKerb-sprout');
+  const crown = new Group();
+  node('keebKerb-crown').add(crown);
+  const body = new Group();
+  bodyBone.add(body);
+
+  // ---- materials, colour and the face
+  const geometries: BufferGeometry[] = [];
+  const materials: Material[] = [];
+  const textures: Texture[] = [];
+  const own = <T extends Material>(made: T): T => {
+    materials.push(made);
+    return made;
+  };
+  const slotNames = Object.keys(TABLES.slots ?? {});
+  const slotKeys = slotNames.map((name) => TABLES.slots![name]!);
+  /** Each painted mesh: its slot per vertex, decoded once, and the colours it is painted. */
+  const painted: { readonly slot: Uint8Array; readonly colours: BufferAttribute; readonly mesh: Mesh }[] = [];
+  const toon = (map: Texture | null): MeshToonMaterial => {
+    const made = own(new MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true }));
+    if (map) made.map = map;
+    return made;
+  };
+  const frameMap = (): Texture | null => {
+    if (!asset.atlas) return null;
+    const copy = asset.atlas.clone();
+    textures.push(copy);
+    return copy;
+  };
+  const eyeMap = frameMap();
+  const mouthMap = frameMap();
+  const plainMaterial = toon(null);
+  const eyesMaterial = toon(eyeMap);
+  const mouthMaterial = toon(mouthMap);
+  const film = own(new MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false }));
+  const skinned: SkinnedMesh[] = [];
+  const meshes: Mesh[] = [];
+  model.traverse((object) => {
+    if (object instanceof Mesh) meshes.push(object);
+  });
+  for (const mesh of meshes) {
+    const was = mesh.material as Material;
+    const geometry = (mesh.geometry as BufferGeometry).clone();
+    geometries.push(geometry);
+    mesh.geometry = geometry;
+    mesh.material = was.name === 'keebKerb-eyes' ? eyesMaterial : was.name === 'keebKerb-mouth' ? mouthMaterial : mesh.name.includes('film') ? film : plainMaterial;
+    mesh.frustumCulled = false;
+    if (mesh instanceof SkinnedMesh) skinned.push(mesh);
+    const keys = geometry.getAttribute('color');
+    if (keys && slotKeys.length > 0) {
+      const slot = new Uint8Array(keys.count);
+      for (let i = 0; i < keys.count; i++) {
+        let best = 0;
+        let bestDistance = Infinity;
+        for (const [k, key] of slotKeys.entries()) {
+          const d = (keys.getX(i) - key[0]!) ** 2 + (keys.getY(i) - key[1]!) ** 2 + (keys.getZ(i) - key[2]!) ** 2;
+          if (d < bestDistance) {
+            bestDistance = d;
+            best = k;
+          }
+        }
+        slot[i] = best;
+      }
+      const colours = new BufferAttribute(new Float32Array(keys.count * 3), 3);
+      geometry.setAttribute('color', colours);
+      painted.push({ slot, colours, mesh });
+    }
+  }
+
+  // ---- ink: an inverted hull for every part, skinned and morphed with a skinned one
+  const inked = options.outlines ?? true;
+  const bodyInk: Mesh[] = [];
+  const bootInk: Mesh[] = [];
+  const inkOf = new Map<Mesh, Mesh>();
+  if (inked) {
+    for (const mesh of meshes) {
+      if (mesh.material === film) continue;
+      const thickness = mesh instanceof SkinnedMesh ? INK_BODY : INK_PART;
+      const hull = outlineGeometry(mesh.geometry, thickness);
+      geometries.push(hull);
+      const ink = own(new MeshBasicMaterial({ color: inkTint(LOOK.bodyShade), side: BackSide }));
+      let line: Mesh;
+      if (mesh instanceof SkinnedMesh) {
+        const skinnedLine = new SkinnedMesh(hull, ink);
+        skinnedLine.bind(mesh.skeleton, mesh.bindMatrix);
+        skinnedLine.morphTargetInfluences = mesh.morphTargetInfluences;
+        skinnedLine.frustumCulled = false;
+        mesh.parent?.add(skinnedLine);
+        line = skinnedLine;
+      } else {
+        line = new Mesh(hull, ink);
+        mesh.add(line);
+      }
+      line.renderOrder = -1;
+      inkOf.set(mesh, line);
+      (mesh.name.includes('boot') ? bootInk : bodyInk).push(line);
+    }
+  }
+  const show = (mesh: Object3D | null, visible: boolean): void => {
+    if (!mesh) return;
+    mesh.visible = visible;
+    const line = mesh instanceof Mesh ? inkOf.get(mesh) : undefined;
+    if (line && line.parent !== mesh) line.visible = visible;
+  };
+
+  // ---- morphs: cheekPuff and inhale, on every skinned mesh, found by name
+  const morphs = skinned
+    .map((mesh) => ({ influences: mesh.morphTargetInfluences, cheeks: mesh.morphTargetDictionary?.['cheekPuff'], inhale: mesh.morphTargetDictionary?.['inhale'] }))
+    .filter((one): one is { influences: number[]; cheeks: number; inhale: number } => !!one.influences && one.cheeks !== undefined && one.inhale !== undefined);
+
+  // ---- the body, for the ears to stay out of: its outline in `middle`'s frame
+  const bodyMeshes = skinned.filter((mesh) => mesh.parent?.name === 'keebKerb-body' || mesh.name.startsWith('keebKerb-body'));
+  const earBody = ((): EarBody => {
+    const bands = new Map<number, number>();
+    const v = new Vector3();
+    for (const mesh of bodyMeshes) {
+      const position = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i++) {
+        v.fromBufferAttribute(position, i);
+        const k = Math.round((v.y - middleY) / 0.01);
+        bands.set(k, Math.max(bands.get(k) ?? 0, Math.hypot(v.x, v.z)));
+      }
+    }
+    const keys = [...bands.keys()].sort((a, b) => a - b);
+    return { heights: keys.map((k) => k * 0.01), radii: keys.map((k) => bands.get(k)!) };
+  })();
+
+  // ---- the ears: each a chain of the file's joints, root to tip
+  const earJoints = EAR_SIDES.map((side) => [0, 1, 2, 3, 'tip'].map((k) => node(`ear-${side}-${k}`) as Bone));
+  /** Unit, in the root's (and at rest every joint's) own axes: each segment's direction as modelled. */
+  const earBind = earJoints.map((joints) => joints.slice(1).map((child) => child.position.clone().normalize()));
+  const earLengths = earJoints.map((joints) => joints.slice(1).map((child) => child.position.length()));
+  const earLength = earLengths[0]!.reduce((sum, length) => sum + length, 0);
+  const ragdoll = options.earPhysics ?? null;
+  const earChains = ragdoll ? EAR_SIDES.map((_, index) => new EarChain(earLengths[index]!, earBody, -EAR_CLEAR, index === 0 ? -1 : 1)) : [];
+  const earMeshes = (look: Look): (Object3D | null)[] =>
+    EAR_SIDES.map((side) => (look === 'spark' || look === 'leaf' || look === 'boing' ? maybe(`keebKerb-ear-${side}-${look}`) : maybe(`keebKerb-ear-${side}`)));
+
+  // ---- the look she wears
+  let look: Look = 'base';
+  let persona = TABLES.personas.base;
+  let palette: KeebKerbPalette | null = null;
+  const approved: KeebKerbPalette = {
+    checkA: LOOK.checkA,
+    checkB: LOOK.checkB,
+    ear: LOOK.bodyShade,
+    earInner: LOOK.earInner,
+    boot: LOOK.boot,
+    cuff: LOOK.bootCuff,
+  };
+  const colour = new Color();
+  const slotColour = (name: string, with_: KeebKerbPalette): number => {
+    switch (name) {
+      case 'checkA':
+        return with_.checkA;
+      case 'checkB':
+        return with_.checkB;
+      case 'ear':
+        return with_.ear;
+      case 'earInner':
+        return with_.earInner;
+      case 'boot':
+        return with_.boot;
+      case 'cuff':
+        return with_.cuff;
+      case 'stem':
+        return LOOK.sproutStem;
+      case 'leaf':
+        return LOOK.sproutLeaf;
+      case 'paw':
+        return LOOK.face;
+      default: {
+        // The face is white (the atlas shows unmultiplied); a power's own
+        // things are its accents, named in the house palette.
+        if (name === 'face') return 0xffffff;
+        const named = look === 'base' ? undefined : TABLES.accents?.[look]?.[name];
+        const value = named ? (PALETTE as Readonly<Record<string, number>>)[named] : undefined;
+        return value ?? with_.ear;
+      }
+    }
+  };
+  const repaint = (): void => {
+    const with_ = palette ?? approved;
+    const linear = slotNames.map((name) => colour.setHex(slotColour(name, with_)).toArray() as [number, number, number]);
+    for (const { slot, colours } of painted) {
+      const array = colours.array as Float32Array;
+      for (let i = 0; i < slot.length; i++) {
+        const rgb = linear[slot[i]!]!;
+        array[i * 3] = rgb[0];
+        array[i * 3 + 1] = rgb[1];
+        array[i * 3 + 2] = rgb[2];
+      }
+      colours.needsUpdate = true;
+    }
+    for (const line of bodyInk) (line.material as MeshBasicMaterial).color.setHex(inkTint(with_.ear));
+    for (const line of bootInk) (line.material as MeshBasicMaterial).color.setHex(inkTint(with_.boot));
+  };
+  const quaternion = (name: string, out: Quaternion): Quaternion => {
+    const q = persona.quaternions[name];
+    return q ? out.set(q[0]!, q[1]!, q[2]!, q[3]!) : out.identity();
+  };
+  /** Sets the ears' rest, for the margin and for figures without a ragdoll. */
+  const earRestTurn = (index: number, extra: number, droop: number, out: Quaternion): Quaternion => {
+    const side = EAR_SIDES[index]!;
+    const [raise, back] = persona.ears[side];
+    const sign = side === 'L' ? 1 : -1;
+    return out.setFromEuler(earEuler.set(back! * (1 - droop), 0, sign * (raise! * (1 - droop) + extra), 'XYZ'));
+  };
+  const earEuler = new Euler();
+
+  const wearLook = (ability: Ability | null): void => {
+    look = ability ?? 'base';
+    persona = TABLES.personas[look];
+    const worn = earMeshes(look);
+    for (const candidate of ['base', 'spark', 'leaf', 'boing'] as const) {
+      for (const mesh of earMeshes(candidate)) show(mesh, worn.includes(mesh));
+    }
+    for (const coil of coils) show(coil, persona.coils);
+    show(flower, look === 'leaf');
+    for (const [power, parts] of items) for (const part of parts) show(part, power === look);
+    quaternion('keebKerb-arm-L', arms.L.quaternion);
+    quaternion('keebKerb-arm-R', arms.R.quaternion);
+    for (const parts of items.values()) for (const part of parts) quaternion('itemInHandR', part.quaternion);
+    repaint();
+    if (ragdoll) fitEarMargins();
+  };
+
+  // ---- the ears' margin for this look: let the chain in as far as keeps the
+  // ear's surface the contract's 1 cm out, never further in than it rests.
+  const scratch = new Vector3();
+  const earPivot = new Vector3();
+  const toMiddle = new Matrix4();
+  const restTurn = new Quaternion();
+  const turned = new Quaternion();
+  const swingTo = new Quaternion();
+  const unturn = new Quaternion();
+  const swingStep = new Quaternion();
+  const restDirections = earBind.map((bind) => bind.map(() => new Vector3()));
+  const directions = earBind.map((bind) => bind.map(() => new Vector3()));
+  /** Turns each ear joint so segment k points along `out[k]` (middle's frame), with the rest turn's twist. */
+  const setEarJoints = (index: number, rest: Quaternion, out: readonly Vector3[]): void => {
+    const joints = earJoints[index]!;
+    const bind = earBind[index]!;
+    turned.identity();
+    for (let k = 0; k < out.length; k++) {
+      // Where segment k would point with its parent's turn and its own rest
+      // (identity past the root), and the least swing from there to `out[k]`.
+      const restOfThis = k === 0 ? rest : unturn.identity();
+      const global = swingTo.copy(turned).multiply(restOfThis);
+      scratch.copy(bind[k]!).applyQuaternion(global);
+      global.premultiply(swingStep.setFromUnitVectors(scratch.normalize(), out[k]!));
+      // Local to its parent: the parent's turn undone.
+      joints[k]!.quaternion.copy(turned).invert().multiply(global);
+      turned.copy(global);
+    }
+  };
+  const fitEarMargins = (): void => {
+    model.updateMatrixWorld(true);
+    toMiddle.copy(middleBone.matrixWorld).invert();
+    const worn = earMeshes(look);
+    for (const [index, chain] of earChains.entries()) {
+      earRestTurn(index, 0, 0, restTurn);
+      const rest = restDirections[index]!;
+      for (const [k, bind] of earBind[index]!.entries()) rest[k]!.copy(bind).applyQuaternion(restTurn);
+      setEarJoints(index, restTurn, rest);
+      model.updateMatrixWorld(true);
+      // How far in the chain's joints are at rest, and the surface.
+      const joints = earJoints[index]!;
+      let centre = -Infinity;
+      for (const joint of joints.slice(2)) centre = Math.max(centre, sinkInto(scratch.setFromMatrixPosition(joint.matrixWorld).applyMatrix4(toMiddle), earBody));
+      const pivot = earPivot.setFromMatrixPosition(joints[0]!.matrixWorld).applyMatrix4(toMiddle);
+      let surface = -Infinity;
+      const mesh = worn[index];
+      if (mesh instanceof SkinnedMesh) {
+        mesh.skeleton.update();
+        const position = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < position.count; i++) {
+          scratch.fromBufferAttribute(position, i);
+          mesh.applyBoneTransform(i, scratch);
+          scratch.applyMatrix4(mesh.matrixWorld).applyMatrix4(toMiddle);
+          if (scratch.distanceTo(pivot) > EAR_ROOT) surface = Math.max(surface, sinkInto(scratch, earBody));
+        }
+      }
+      chain.margin = Number.isFinite(surface) ? Math.min(EAR_CLEAR + surface - centre, -centre) : EAR_CLEAR;
+    }
+  };
+
+  // ---- posing
+  let turnedBy = 0;
+  let blinkIn: number = MOTION.blinkGapMin;
+  let blinkLeft = 0;
+  let seed = 0x2f6b9a1d;
+  const earDown = new Vector3();
+  const earWind = new Vector3();
+  const nodTurn = new Quaternion();
+  const xAxis = new Vector3(1, 0, 0);
+  const cell = (frame: number, map: Texture | null): void => {
+    if (!map) return;
+    map.offset.set((frame % TABLES.atlas.cols) / TABLES.atlas.cols, Math.floor(frame / TABLES.atlas.cols) / TABLES.atlas.rows);
+  };
+
+  const rig: KeebKerbRig = {
+    authored: true,
+    wearLook,
+    frame: sized,
+    body,
+    middle: middleY,
+    height: Math.max(...earBody.heights) + middleY,
+    ears: earJoints.map((joints) => joints[0]!),
+    earLength,
+    earAt(index: number, distance: number): { readonly joint: Object3D; readonly y: number } {
+      const joints = earJoints[index] ?? earJoints[0]!;
+      const lengths = earLengths[index] ?? earLengths[0]!;
+      let start = 0;
+      for (let k = 0; k < lengths.length; k++) {
+        if (distance <= start + lengths[k]! || k === lengths.length - 1) return { joint: joints[k]!, y: -(distance - start) };
+        start += lengths[k]!;
+      }
+      return { joint: joints[0]!, y: -distance };
+    },
+    boots,
+    sprout,
+    plainEars(visible: boolean): void {
+      // The file's looks carry their own ears; a look decides (wearLook).
+      void visible;
+    },
+    paint(next: KeebKerbPalette | null): void {
+      palette = next;
+      repaint();
+    },
+    ink(colourOrNull: number | null): void {
+      const with_ = palette ?? approved;
+      for (const line of bodyInk) (line.material as MeshBasicMaterial).color.setHex(colourOrNull ?? inkTint(with_.ear));
+    },
+  };
+
+  const figure: KeebKerbGlbFigure = {
+    root,
+    crown,
+    rig,
+    setSize(width: number): void {
+      sized.scale.setScalar(width);
+    },
+    pose(pose: KeebKerbPose): void {
+      const time = pose.time ?? 0;
+      const walk = pose.walk ?? 0;
+      const onGround = pose.onGround ?? true;
+      const stride = onGround ? Math.max(0, Math.min(1, pose.stride ?? 1)) : 0;
+      const puff = pose.puff ?? 0;
+      const open = pose.inhale ?? 0;
+      const fullness = pose.full ?? 0;
+      const dt = Math.min(Math.max(pose.dt ?? 0, 0), 1 / 20);
+
+      const facingTurn = (pose.facing ?? 0) * MOTION.turn;
+      turnedBy = ragdoll && dt > 0 ? turnedBy + (facingTurn - turnedBy) * (1 - Math.exp(-dt / MOTION.turnEase)) : facingTurn;
+      turn.rotation.y = turnedBy;
+
+      // The body: the look's stretch, squashed, puffed and breathing, lifted
+      // on Boing's springs as they squash.
+      const puffed = 1 + (LOOK.shape.puffScale - 1) * puff;
+      const breathe = onGround ? Math.sin(time * 3) * 0.02 : 0;
+      const squash = (pose.squash ?? 0) * 0.16;
+      const scale = persona.bodyScale;
+      bodyBone.scale.set(
+        scale[0]! * puffed * (1 + squash + fullness * 0.14),
+        scale[1]! * puffed * (1 - squash + breathe - fullness * 0.05),
+        scale[2]! * puffed * (1 + squash * 0.5 + fullness * 0.1),
+      );
+      const coil = Math.max(0.55, Math.min(1, pose.coil ?? 1));
+      const lift = persona.lift + (persona.coils ? TABLES.coilRestHeight * coil : 0);
+      bodyBone.position.y = lift + puff * PUFF_RISE;
+      for (const one of coils) if (one) one.scale.y = coil;
+      for (const [index, boot] of boots.entries()) {
+        boot.position.y = lift + (stride === 0 ? 0 : Math.max(0, Math.sin(walk * Math.PI * 2 + index * Math.PI)) * 0.1 * stride);
+      }
+      middleBone.quaternion.copy(nodTurn.setFromAxisAngle(xAxis, pose.nod ?? 0));
+      sprout.rotation.z = Math.sin(time * 2.4) * 0.12 - (pose.facing ?? 0) * 0.1;
+
+      // The face: the expression's frames, its blink, and the morphs.
+      const expression: KeebKerbExpression | 'inhaling' = open > 0.3 ? 'inhaling' : (pose.expression ?? 'calm');
+      const face = TABLES.expressions[expression] ?? TABLES.expressions.calm!;
+      let blinking = 0;
+      if (dt > 0) {
+        blinkIn -= dt;
+        if (blinkIn <= 0) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          blinkIn = MOTION.blinkGapMin + (seed / 0x100000000) * MOTION.blinkGapSpread;
+          blinkLeft = MOTION.blinkTime;
+        }
+        if (blinkLeft > 0) {
+          blinkLeft = Math.max(0, blinkLeft - dt);
+          blinking = Math.sin((1 - blinkLeft / MOTION.blinkTime) * Math.PI);
+        }
+      }
+      const shut = Math.max(pose.blink ?? 0, blinking) > 0.5;
+      cell(TABLES.eyeFrames[shut ? face.blink : face.eyes] ?? 0, eyeMap);
+      const grinning = (pose.grin ?? 0) > 0.5 && (face.mouth === 'smile' || face.mouth === 'smallSmile');
+      cell(TABLES.mouthFrames[grinning ? 'wideGrin' : face.mouth] ?? 0, mouthMap);
+      const cheeks = Math.max(face.cheekPuff, fullness);
+      for (const one of morphs) {
+        one.influences[one.cheeks] = cheeks;
+        one.influences[one.inhale] = Math.max(face.inhale, open);
+      }
+
+      // The ears: where the look rests them, lifted by the pose, then the ragdoll.
+      const flop = Math.max(-1, Math.min(1, -(pose.vy ?? 0) / 10));
+      const droop = Math.max(0, Math.min(1, pose.earDroop ?? 0));
+      if (ragdoll) {
+        middleBone.updateWorldMatrix(true, false);
+        const metres = Math.cbrt(Math.abs(sized.matrixWorld.determinant()));
+        if (root.parent) earDown.setFromMatrixColumn(root.parent.matrixWorld, 1).normalize().negate();
+        else earDown.set(0, -1, 0); // flat-ok: a figure in no scene at all has only the world's own down
+        for (const [index, chain] of earChains.entries()) {
+          const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
+          const extra = (dt > 0 ? 0 : flop * 0.5) + puff * 0.45 + (pose.earRaise?.[index] ?? 0) + (index === 1 ? swing : -swing);
+          earRestTurn(index, extra, droop, restTurn);
+          const rest = restDirections[index]!;
+          for (const [k, bind] of earBind[index]!.entries()) rest[k]!.copy(bind).applyQuaternion(restTurn);
+          const side = index === 0 ? -1 : 1;
+          earWind.set(-side * 0.4, 0.2, 1).normalize().multiplyScalar(open * ragdoll.earInhaleWind);
+          const drive: EarDrive = {
+            frame: middleBone.matrixWorld,
+            anchor: earJoints[index]![0]!.position,
+            rest: rest[0]!,
+            bends: rest,
+            scale: metres,
+            down: earDown,
+            stiffness: pose.earStiffness ?? 1,
+            drag: pose.earDrag ?? 1,
+            wind: earWind,
+            reach: earLengths[index]![0]!,
+          };
+          if (dt > 0) chain.advance(dt, drive, ragdoll);
+          else chain.settle(drive);
+          chain.directions(drive, directions[index]!);
+          setEarJoints(index, restTurn, directions[index]!);
+        }
+      } else {
+        for (const index of [0, 1]) {
+          const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
+          const extra = flop * 0.5 + puff * 0.45 + (pose.earRaise?.[index] ?? 0) + (index === 1 ? swing : -swing);
+          earJoints[index]![0]!.quaternion.copy(earRestTurn(index, extra, droop, restTurn));
+          for (const joint of earJoints[index]!.slice(1)) joint.quaternion.identity();
+        }
+      }
+    },
+    dispose(): void {
+      for (const made of geometries) made.dispose();
+      for (const made of materials) made.dispose();
+      for (const made of textures) made.dispose();
+    },
+  };
+  wearLook(null);
+  figure.pose({});
+  return figure;
+}

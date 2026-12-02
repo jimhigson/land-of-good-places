@@ -170,8 +170,12 @@ export class EarChain {
   /** Frame-unit lengths of the segments, root to tip. */
   readonly lengths: readonly number[];
   private readonly body: EarBody;
-  /** Frame units: how far every joint stays out of the body; negative, how far it may sink in. */
-  private readonly margin: number;
+  /**
+   * Frame units: how far every joint stays out of the body; negative, how far
+   * it may sink in. A figure whose ears change shape (a power's own ears)
+   * sets it again for each.
+   */
+  margin: number;
   /** -1 left, 1 right. */
   private readonly side: number;
   /** World positions of the joints, root first, and where each was a step ago. */
