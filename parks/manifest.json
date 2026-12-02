@@ -16,6 +16,6 @@
     "12": {"restart":5,"file":"d80a928ccce4d4c7ba5aff3f76679b7dc295c9575327c9871b62af61e1ab23af","layout":"c7b71ecdf1b8d0ce","solvedUnder":"e4fea0ed9efb934327eb152d1238692bd99c4e8d6bbc789fa9e2e4c8918b365d"},
     "13": {"restart":6,"file":"a38f00449f5b9e69e35d374a2abf414e3a83f958372f8c4a49a2f0bb5ff68ff7","layout":"3aaa269dffb0a0a6","solvedUnder":"eb72613ca7534b4d95177d38e02f907544b68273faec73d73648b1526d89b161"},
     "14": {"restart":4,"file":"b2fc933fa49d4d08e338b2f6f3706ede181bbf819b6fc6b75be25eeb0e5818d8","layout":"6a4682c741c7d4b9","solvedUnder":"e4fea0ed9efb934327eb152d1238692bd99c4e8d6bbc789fa9e2e4c8918b365d"},
-    "15": {"restart":4,"file":"54ec777d00e412a08ead69d7119010310a5deb314309ef98f78580c84b7c3ac7","layout":"637b7944f887e56e","solvedUnder":"eb72613ca7534b4d95177d38e02f907544b68273faec73d73648b1526d89b161"}
+    "15": {"restart":0,"file":"ba97e74014e344cc690f4bace83c3510073dd80787d104657b5430ac3533ddd6","layout":"92e1a68d2456bd76","solvedUnder":"e4fea0ed9efb934327eb152d1238692bd99c4e8d6bbc789fa9e2e4c8918b365d"}
   }
 }
