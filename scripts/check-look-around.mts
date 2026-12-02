@@ -472,14 +472,15 @@ console.log('panning stops at the edge of the space she is in');
 console.log('after about three seconds the camera returns to her');
 {
   camera.cancelLook();
-  camera.snapTo(HOME);
-  // **Settled first.** `snapTo` puts the focus at her feet, and the follow then
-  // rises to her chest over about half a second. That drag (600 x 400 px) goes
-  // far enough to reach `CAMERA_LOOK_BAND` — all of her still in shot (#790) —
-  // and a band measured against a follow that is still rising shortens the
-  // offset as it rises: 13.14 m held to 12.43 m, read here as "the view did not
-  // hold still". A child drags a view that has long since settled on her.
-  tick(1.5);
+  // **`snapToPlayer`, the game's own snap for her**, not `snapTo(HOME)`: that
+  // put the focus at her feet and the follow then rose to her chest over half a
+  // second, and this drag (600 x 400 px) goes far enough to reach
+  // `CAMERA_LOOK_BAND` — all of her still in shot (#790) — so the band, held
+  // against a follow still rising, shortened the offset as it rose: 13.14 m
+  // held to 12.43 m, read here as "the view did not hold still". It was real:
+  // a drag in the first half-second after any door did it in the game too.
+  // `snapToPlayer` opens on the settled shot, so there is no rise to ride.
+  camera.snapToPlayer(HOME);
   for (let i = 0; i < 10; i += 1) camera.lookByPixels(60, 40);
   const dragged = camera.lookDistance;
   check(dragged > 1, 'the drag must have moved the view somewhere to return from');
