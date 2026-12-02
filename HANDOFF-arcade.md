@@ -174,7 +174,8 @@ and two station clauses (#807). SOLIDS_PROVE=no-headroom: RED, 1 cramped, the ca
 tree at (-56.9, 40.6) (prove-no-headroom-5.log).
 main's check:solids-park is red on seeds 0, 1, 2, 3, 4, 7 and 8 in its station and train clauses. #807
 (the station engineer) owns that on all 16 seeds and is also making CI run check:solids-park on every
-park. Send #807 nothing. Send the Overseer main's results for seeds 9-15 when they finish (main-sp/).
+park. Send #807 nothing. main's results for seeds 9-15 went to the Overseer at 14:3x. Seeds 9 and 11 also
+have a garden-wall walk-off wedge (not station or train, not diagnosed, nobody owns it yet). Only main's seed 6 is green.
 Three reds, with or without #805; none of them from the arcade (it sits at (34.6, 6.9) r 8.4):
 1. Wedge at /spawn?pos=23.6,-3.44,-31.7: the slot between the railway fence and a bridge abutment
    (1.0 m wide) is open overhead. Measured on ALL 32 bridges of main's 16 parks: 3.3-4.0 m of
