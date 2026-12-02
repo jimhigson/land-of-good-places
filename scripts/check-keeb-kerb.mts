@@ -25,6 +25,10 @@
  *    uses it on the let-go and holding X inhales (without zapping the target
  *    first); swallowing another swaps, the old one popping out as a star that
  *    can be sucked back in; Q drops one. Each of the four does what it says.
+ * 6b. **Every creature carrying a power can be had**: in every level, from
+ *    somewhere she can stand within {@link CATCH_REACH} m of where it is
+ *    drawn, facing it and holding X sucks it in. A power a six-year-old can
+ *    see but never reach is a promise the level breaks.
  * 7. **Each power transforms the whole of her** (Jim, 2 December: *"not
  *    just a hat"*): the game's real hero model, posed in Node with each power,
  *    is repainted in its own two check colours (different from hers and from
@@ -40,6 +44,8 @@ import { LEVELS } from '../src/minigames/keebKerb/levels.ts';
 import { KEEB_KERB_LEVELS } from '../src/minigames/keebKerb/api.ts';
 import {
   STEP,
+  TILE_EMPTY,
+  TILE_ONE_WAY,
   TILE_SOLID,
   TILE_STAR,
   createSim,
@@ -68,6 +74,8 @@ const MAX_CHECKPOINT_GAP = 40;
  * Measured 2 December: every pair 0.37 or more, Leaf against Boing 0.60.
  */
 const MIN_SILHOUETTE_CHANGE = 0.25;
+/** How far, across, from where a power's creature is drawn she may stand to suck it in. */
+const CATCH_REACH = 3.2;
 
 const failures: string[] = [];
 const fail = (line: string): void => {
@@ -358,6 +366,66 @@ for (const [index, definition] of LEVELS.entries()) {
   console.log(
     `${failures.length === before ? 'ok  ' : '    '} copy abilities: suck in, spit or Down to swallow, tap to use, hold to swap, the star back, drop; Bubble, Spark, Leaf, Boing`,
   );
+}
+
+// ------------------------------------------------ every power can be had
+{
+  const before = failures.length;
+  let creatures = 0;
+  for (const [index, definition] of LEVELS.entries()) {
+    const name = `level ${index + 1} (${definition.id})`;
+    const count = createSim(definition).level.enemies.length;
+    for (let which = 0; which < count; which++) {
+      const probe = createSim(definition);
+      const target = probe.level.enemies[which]!;
+      if (target.ability === null) continue;
+      creatures++;
+      const ability = target.ability;
+      const tx = Math.floor(target.x);
+      const ty = Math.floor(target.y);
+      /** Where she could stand on the column `x`: the top of the first floor at or below the creature's row (or up to one row above it). */
+      const floorUnder = (x: number): number | null => {
+        const column = Math.floor(x);
+        for (let row = ty + 1; row >= Math.max(0, ty - 4); row--) {
+          const tile = tileAt(probe.level, column, row);
+          const above = tileAt(probe.level, column, row + 1);
+          const roomy = tileAt(probe.level, column, row + 2);
+          if ((tile === TILE_SOLID || tile === TILE_ONE_WAY || tile === TILE_STAR) && above === TILE_EMPTY && roomy === TILE_EMPTY) return row + 1;
+        }
+        return null;
+      };
+      const tried: string[] = [];
+      let caught = false;
+      for (let offset = 1; offset <= CATCH_REACH && !caught; offset += 0.5) {
+        for (const side of [-1, 1] as const) {
+          const x = tx + 0.5 + side * offset;
+          const floor = floorUnder(x);
+          if (floor === null) continue;
+          const sim = createSim(definition);
+          for (const [i, enemy] of sim.level.enemies.entries()) {
+            if (i === which) continue;
+            enemy.state = 'gone';
+            enemy.respawn = 1e9;
+          }
+          sim.hero.x = x;
+          sim.hero.y = floor;
+          sim.hero.vx = 0;
+          sim.hero.vy = 0;
+          sim.hero.facing = side === -1 ? 1 : -1;
+          run(sim, 2.5, () => ({ move: 0, jump: false, action: true }), (s) => s.hero.full);
+          tried.push(`(${x.toFixed(1)}, ${floor})`);
+          if (sim.hero.full && sim.hero.mouthful === ability) {
+            caught = true;
+            break;
+          }
+        }
+      }
+      if (!caught) {
+        fail(`${name}: the ${ability} creature drawn at (${target.x.toFixed(1)}, ${target.y.toFixed(1)}) cannot be sucked in from anywhere she can stand within ${CATCH_REACH} m — tried ${tried.join(' ') || 'nowhere: no floor near it'}`);
+      }
+    }
+  }
+  console.log(`${failures.length === before ? 'ok  ' : '    '} every power can be had: all ${creatures} creatures carrying one, in every level, can be sucked in from where she can stand`);
 }
 
 // ------------------------------------------------------- the whole of her
