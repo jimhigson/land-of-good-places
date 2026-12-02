@@ -35,9 +35,12 @@ PR #793 (ready, not to be merged by me). Dev server for this task: port
       camera-breath, exhibit-camera, keyring-view, tap-dash, labels,
       arrival-camera, look-around, ride-camera, reptile-house, library);
       build 0; test:procgen 2224 passed
-- [ ] Final runs: full both screens, THROTTLE=20 both screens, red wobble/shake;
-      reviewed-head red proof (swap in scratchpad IsoCamera.reviewed.ts, which
-      has a snapToPlayer shim, PARTS=turned-shot,reframe; restore with git checkout)
+- [x] Final runs: full both screens exit 0 (64 cases, 0 swings anywhere);
+      THROTTLE=20 desktop and iPhone exit 0 (max 2 swings, shake at 3);
+      red wobble exit 1 (all 4 closest-zoom on shake), red shake exit 1;
+      reviewed-head red proof exit 1, 19 fouls (turned shot +75 diverged
+      2.27e6 m, +90..+180 feet 1.029; reframe 0.893/0.026, 0.842/0.077,
+      0.894/0.025). Dev server 5821 killed by PID.
 - [ ] CI green on the combination; PR body updated; report head to Overseer
 - [ ] Kill dev server by PID, remove worktree
 
