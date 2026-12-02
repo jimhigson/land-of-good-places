@@ -154,6 +154,8 @@ async function mashThroughLockout(page: Page, label: string, phase: 'clear' | 'f
   const clock = (): Promise<{ phase: string; t: number; ignored: number; level: number }> =>
     page.evaluate(() => {
       const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+      // Gone: the card was answered and she left the game.
+      if (!k?.sim || (globalThis as { game?: any }).game.miniGames.phase === 'idle') return { phase: 'left the game', t: NaN, ignored: NaN, level: NaN };
       return { phase: k.phase as string, t: k.phaseTime as number, ignored: k.cardPressesIgnored as number, level: k.levelIndex as number };
     });
   let now = await clock();
@@ -175,7 +177,10 @@ async function mashThroughLockout(page: Page, label: string, phase: 'clear' | 'f
     now = await clock();
   }
   const ignored = now.ignored - before;
-  if (now.phase !== phase || now.level !== level) fail(`${label}: ${presses} Space press(es) during its lockout closed it ('${now.phase}', level ${now.level + 1}); a press before the card can be answered must be thrown away`);
+  if (now.phase !== phase || now.level !== level) {
+    fail(`${label}: ${presses} Space press(es) during its lockout closed it ('${now.phase}'${Number.isNaN(now.level) ? '' : `, level ${now.level + 1}`}); a press before the card can be answered must be thrown away`);
+    return;
+  }
   else if (presses === 0 || ignored === 0) fail(`${label}: no press landed inside the lockout (${presses} sent, ${ignored} thrown away) — the instrument measured nothing`);
   else ok(`${label}: ${presses} Space presses mashed during its lockout were thrown away (${ignored} counted); still up at ${now.t.toFixed(2)} s, past the ${opensAt.toFixed(1)} s it opens at`);
 }
@@ -356,8 +361,10 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
     }
   }
 
-  s = await state(page);
-  if (s.phase === 'finale') {
+  // (If the finale was closed early, the game has gone: that has failed above.)
+  const gone = await page.evaluate(() => !(globalThis as { __keebKerb?: any }).__keebKerb?.sim || (globalThis as { game?: any }).game.miniGames.phase === 'idle');
+  if (!gone) s = await state(page);
+  if (!gone && s.phase === 'finale') {
     await page.waitForTimeout(3000);
     s = await state(page);
     if (s.completeCalls !== 1 || log.complete.length !== 1) fail(`three seconds into the celebration onComplete has fired ${s.completeCalls} time(s) (deep link saw ${log.complete.length}), expected exactly 1`);
