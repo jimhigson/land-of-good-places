@@ -68,6 +68,18 @@ Two modes, not one:
 - Tried: crossing moved into finishes (X) — worse. Running: radial station headings (R30, R24 =
   keep 25.5, deck untouched) in scratch worktree cruiser-station-x (KEEP_SCRATCH env switch).
   Base plan solves for seeds 0-15 r0-2 running (plan-base-e/f.log) for the final comparison.
+- Local station search, measured on the 5 hard layouts (scratch -x worktree):
+  - another orientation (radial headings as well as tangential, R30): 3, 4, 12 still fail.
+  - looser keep 25.5 (R24): identical to R30. Keep 0/12 solve seed 3 (so the keep binds).
+  - other positions along the line (feas.mts, keep-0 loops, ANY metre 4-15 m from the booth
+    clearing 31.5 m both ways, window-clear ignored = upper bound): seed 3 0/6 loops,
+    seed 4 3/4, seed 12 1/2 — the only spots are 31.5 m before the castle, 10-12 m out.
+  => the impossible decision is the booth's position, off a castle X end on the passage axis.
+- Candidate fix L (scratch worktree cruiser-station-l): manifest field on the cruiser booth,
+  layout `validate()` rejects candidates with |x - castle centre x| > CASTLE_OUTER_X (off an
+  end), so the layout redraws THAT candidate (no plan refusal). Hydration never re-runs
+  validate(), so every checked-in park still validates. Measuring L vs base plan builds:
+  seeds 7+11 r0-11 (plan-L-a/b.log) and seeds 0-15\{7,11} r0-2 (plan-L-e/f vs plan-base-e/f).
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
