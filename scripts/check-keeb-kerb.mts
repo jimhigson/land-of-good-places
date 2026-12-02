@@ -60,6 +60,28 @@
  *      head motion, traces the same path at 240 fps as at 120 (it steps at a
  *      fixed 1/120 s), within {@link EAR_RATE_DRIFT} at 60 and 90 and
  *      {@link EAR_RATE_DRIFT_30} at 30, and twice over identically.
+ * 9. **Every look has its personality** (Jim, 2 December: *"boing should be
+ *    excitable, spark angry etc, their pose and face should represent
+ *    this"*), on the game's real hero, posed in Node at 60 fps, every
+ *    threshold a fraction of its own `TUNING` number:
+ *    - **the faces**: standing about, each look mostly wears its own face
+ *      ({@link PERSONA_REST}), and the figure draws those five and calm all
+ *      differently (the set of visible face parts and their sizes);
+ *    - **standing about** (8 s): base tilts her head (curious); Bubble leans
+ *      back and giggles; Spark leans in and huffs (swells) twice or more; Leaf
+ *      hides her face; Boing is never still: in every half second she rocks
+ *      at least most of her wiggle;
+ *    - **walking** (3 s): Spark stomps (squashes) at least 4 times; base
+ *      skips; Bubble floats higher than standing;
+ *    - **landing**: Boing over-bounces (two rebounds or more, the first at
+ *      least half her `boingRebound`) and base does not move at all, both
+ *      against the same hero not jumping;
+ *    - **bumped**: Spark is furious (`fierce`) for most of her cross time
+ *      after the ouch, stamping, then cross again; Leaf hides her face;
+ *      Bubble gasps then giggles;
+ *    - **a treat**: Boing squeals with a big leap; base hops (both against
+ *      the same hero pulling another face); Spark grins fiercely; Leaf
+ *      blushes.
  *
  * The browser half — the real keyboard and thumb buttons, the completion event
  * and the programs — is `check:keeb-kerb-browser`.
@@ -82,7 +104,8 @@ import {
 import { ABILITIES, ABILITY, type Ability } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
-import { createKeebKerbFigure } from '../src/minigames/keebKerb/figure.ts';
+import { createKeebKerbFigure, type KeebKerbExpression } from '../src/minigames/keebKerb/figure.ts';
+import type { Look } from '../src/minigames/keebKerb/personas.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { EarChain, type EarBody } from '../src/minigames/keebKerb/earChain.ts';
@@ -130,6 +153,16 @@ const EAR_SETTLE_TIME = 4;
 /** Body widths: the most an ear tip may drift at 60 or 90 fps from where it is at 120, and at 30. Measured 2 December: 0.024 and 0.068. */
 const EAR_RATE_DRIFT = 0.07;
 const EAR_RATE_DRIFT_30 = 0.13;
+/** Each look's resting face: the personalities Jim approved, 2 December. */
+const PERSONA_REST: Readonly<Record<Look, KeebKerbExpression>> = {
+  base: 'cheerful',
+  bubble: 'dreamy',
+  spark: 'cross',
+  leaf: 'shy',
+  boing: 'gleeful',
+};
+/** Of each persona number, the share the hero must show (a beat seldom peaks exactly on a frame). */
+const PERSONA_SHARE = 0.8;
 
 const failures: string[] = [];
 const fail = (line: string): void => {
@@ -845,9 +878,196 @@ for (const [index, definition] of LEVELS.entries()) {
   );
 }
 
+// ------------------------------------------------------- her personality, look by look
+{
+  const before = failures.length;
+  const FPS = 60;
+  interface Sample {
+    readonly face: KeebKerbExpression;
+    readonly grin: number;
+    readonly nod: number;
+    readonly lift: number;
+    readonly lean: number;
+    readonly wide: number;
+    readonly tall: number;
+  }
+  interface Stretch {
+    readonly seconds: number;
+    readonly onGround?: boolean;
+    readonly walking?: number;
+    readonly mood?: KeebKerbExpression;
+    readonly grin?: number;
+  }
+  /** Poses a fresh hero in `look` through `stretches`, one sample a frame, each stretch's own. */
+  const play = (look: Look, stretches: readonly Stretch[]): Sample[][] => {
+    const hero = createHero();
+    hero.setSize(1);
+    const body = hero.root.getObjectByName('keebKerb');
+    if (!body) throw new Error('check:keeb-kerb: the hero has no figure called keebKerb');
+    let time = 10;
+    let first = true;
+    const out = stretches.map((stretch) => {
+      const samples: Sample[] = [];
+      for (let i = 0; i < Math.round(stretch.seconds * FPS); i++) {
+        hero.pose({
+          facing: 1, time, walk: 0, walking: stretch.walking ?? 0, vy: 0, onGround: stretch.onGround ?? true, puff: 0, inhale: 0,
+          full: 0, hidden: false, squash: 0, expression: stretch.mood ?? 'calm', grin: stretch.grin ?? 0, dt: first ? 0 : 1 / FPS,
+          ability: look === 'base' ? null : look, busy: 0, spin: 0,
+        });
+        first = false;
+        time += 1 / FPS;
+        const { expression, grin, nod } = hero.acted;
+        samples.push({ face: expression, grin, nod, lift: body.position.y, lean: body.rotation.z, wide: body.scale.x, tall: body.scale.y });
+      }
+      return samples;
+    });
+    hero.dispose();
+    return out;
+  };
+  const of = (samples: readonly Sample[], key: 'nod' | 'lift' | 'lean' | 'wide' | 'tall'): number[] => samples.map((one) => one[key]);
+  const range = (values: readonly number[]): number => Math.max(...values) - Math.min(...values);
+  const mean = (values: readonly number[]): number => values.reduce((sum, v) => sum + v, 0) / values.length;
+  /** How many times `values` rise through `level`. */
+  const rises = (values: readonly number[], level: number): number => values.filter((v, i) => i > 0 && v > level && values[i - 1]! <= level).length;
+  /** How many times `values` fall through `level`. */
+  const dips = (values: readonly number[], level: number): number => values.filter((v, i) => i > 0 && v < level && values[i - 1]! >= level).length;
+  /** The face worn most. */
+  const mostly = (samples: readonly Sample[]): KeebKerbExpression => {
+    const counts = new Map<KeebKerbExpression, number>();
+    for (const one of samples) counts.set(one.face, (counts.get(one.face) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+  };
+  const share = (samples: readonly Sample[], face: KeebKerbExpression): number => samples.filter((one) => one.face === face).length / samples.length;
+  /**
+   * Frame by frame, how much higher she is in `run` than in `control`: the
+   * same clock and the same idleness, so all that differs is the one thing
+   * that happened to her (a landing, a treat).
+   */
+  const lifted = (run: readonly Sample[], control: readonly Sample[]): number[] => run.map((one, i) => one.lift - control[i]!.lift);
+  /** How many times `values` peak above `level`. */
+  const peaks = (values: readonly number[], level: number): number =>
+    values.filter((v, i) => i > 0 && i + 1 < values.length && v > level && v >= values[i - 1]! && v > values[i + 1]!).length;
+  const looks: readonly Look[] = ['base', 'bubble', 'spark', 'leaf', 'boing'];
+  const notes: string[] = [];
+
+  // The faces: each look's own, and each drawn differently.
+  const idle = new Map(looks.map((look) => [look, play(look, [{ seconds: 8 }])[0]!]));
+  for (const look of looks) {
+    const worn = mostly(idle.get(look)!);
+    if (worn !== PERSONA_REST[look]) fail(`personality (${look}): standing about she mostly wears '${worn}', not her own '${PERSONA_REST[look]}'`);
+  }
+  const plain = createKeebKerbFigure({ detail: 'full', outlines: false, expressive: true });
+  const drawn = new Map<string, string>();
+  for (const face of ['calm', ...looks.map((look) => PERSONA_REST[look])] as KeebKerbExpression[]) {
+    plain.pose({ expression: face });
+    const parts: string[] = [];
+    plain.root.traverseVisible((object) => {
+      if (object instanceof Mesh) parts.push(`${object.id}:${object.scale.toArray().map((v) => v.toFixed(3)).join(',')}`);
+    });
+    const signature = parts.join(' ');
+    const twin = [...drawn.entries()].find(([, other]) => other === signature);
+    if (twin) fail(`personality: the figure draws '${face}' exactly as it draws '${twin[0]}'`);
+    drawn.set(face, signature);
+  }
+  plain.dispose();
+
+  // Standing about.
+  {
+    const base = idle.get('base')!;
+    const tilts = range(of(base, 'lean'));
+    if (tilts < TUNING.curiousTilt * PERSONA_SHARE) fail(`personality (base): standing about 8 s her head tilts through ${tilts.toFixed(3)} rad, under ${PERSONA_SHARE} of curiousTilt ${TUNING.curiousTilt}: not curious`);
+    const bubble = idle.get('bubble')!;
+    const giggles = rises(bubble.map((one) => (one.face === 'happy' ? 1 : 0)), 0.5);
+    const back = mean(of(bubble, 'nod'));
+    if (giggles < 1) fail('personality (bubble): standing about 8 s she never giggles');
+    if (back > TUNING.bubbleNod * PERSONA_SHARE) fail(`personality (bubble): she leans ${back.toFixed(3)} rad on average, not back by ${PERSONA_SHARE} of bubbleNod ${TUNING.bubbleNod}`);
+    const spark = idle.get('spark')!;
+    const wide = of(spark, 'wide');
+    const huffs = rises(wide, Math.min(...wide) + TUNING.huffSwell * 0.5);
+    const leansIn = mean(of(spark, 'nod'));
+    if (huffs < 2) fail(`personality (spark): standing about 8 s she huffs ${huffs} times (swells by half her huffSwell ${TUNING.huffSwell}), not 2 or more`);
+    if (leansIn < TUNING.sparkNod * PERSONA_SHARE) fail(`personality (spark): she leans in ${leansIn.toFixed(3)} rad on average, under ${PERSONA_SHARE} of sparkNod ${TUNING.sparkNod}`);
+    const leaf = idle.get('leaf')!;
+    const hidden = Math.max(...of(leaf, 'nod'));
+    if (hidden < TUNING.leafNod + TUNING.peekNod * PERSONA_SHARE) fail(`personality (leaf): standing about 8 s her head goes down at most ${hidden.toFixed(3)} rad: she never hides her face (leafNod ${TUNING.leafNod} + peekNod ${TUNING.peekNod})`);
+    const boing = idle.get('boing')!;
+    let stillest = Infinity;
+    for (let i = 0; i + FPS / 2 <= boing.length; i += FPS / 10) stillest = Math.min(stillest, range(of(boing.slice(i, i + FPS / 2), 'lean')));
+    if (stillest < TUNING.boingWiggle * PERSONA_SHARE) fail(`personality (boing): in some half second standing about she rocks only ${stillest.toFixed(3)} rad, under ${PERSONA_SHARE} of boingWiggle ${TUNING.boingWiggle}: she can keep still`);
+    notes.push(`standing about, base tilts ${tilts.toFixed(2)}, Bubble leans ${back.toFixed(2)} and giggles ${giggles}x, Spark leans ${leansIn.toFixed(2)} and huffs ${huffs}x, Leaf hides to ${hidden.toFixed(2)}, Boing rocks >= ${stillest.toFixed(3)} every 0.5 s`);
+  }
+
+  // Walking.
+  {
+    const walk: Stretch = { seconds: 3, walking: 1, mood: 'determined' };
+    const spark = play('spark', [walk])[0]!;
+    const tall = of(spark, 'tall');
+    const stomps = dips(tall, Math.max(...tall) - TUNING.stompDepth * 0.6);
+    if (stomps < 4) fail(`personality (spark): walking 3 s she stomps ${stomps} times (squashes by 0.6 of stompDepth ${TUNING.stompDepth}), not 4 or more`);
+    const skip = range(of(play('base', [walk])[0]!, 'lift'));
+    if (skip < TUNING.cheerfulSkip * PERSONA_SHARE) fail(`personality (base): walking, her step lifts ${skip.toFixed(3)}, under ${PERSONA_SHARE} of cheerfulSkip ${TUNING.cheerfulSkip}: no skip`);
+    const glide = mean(of(play('bubble', [walk])[0]!, 'lift')) - mean(of(idle.get('bubble')!, 'lift'));
+    if (glide < TUNING.bubbleGlide * PERSONA_SHARE) fail(`personality (bubble): walking she floats ${glide.toFixed(3)} higher than standing, under ${PERSONA_SHARE} of bubbleGlide ${TUNING.bubbleGlide}`);
+    notes.push(`walking, Spark stomps ${stomps}x in 3 s, base skips ${skip.toFixed(2)}, Bubble floats +${glide.toFixed(2)}`);
+  }
+
+  // Landing. The control stands through the jump, wearing the same not-idle
+  // face, so it differs only in having landed.
+  {
+    const jump = (air: boolean): Stretch[] => [{ seconds: 1 }, { seconds: 0.3, onGround: !air, mood: 'surprised' }, { seconds: TUNING.boingReboundTime }];
+    const rebounds = (look: Look): number[] => lifted(play(look, jump(true))[2]!, play(look, jump(false))[2]!);
+    const boing = rebounds('boing');
+    const first = Math.max(...boing);
+    const bounces = peaks(boing, TUNING.boingRebound * 0.1);
+    if (first < TUNING.boingRebound * 0.5) fail(`personality (boing): landing bounces her ${first.toFixed(3)} higher, under half her boingRebound ${TUNING.boingRebound}: no over-bounce`);
+    if (bounces < 2) fail(`personality (boing): landing she rebounds ${bounces} times (above 0.1 of boingRebound), not 2 or more`);
+    const base = Math.max(...rebounds('base').map(Math.abs));
+    if (base > 0.01) fail(`personality (base): landing moves her ${base.toFixed(3)}: only Boing over-bounces`);
+    notes.push(`landing, Boing rebounds ${bounces}x, first +${first.toFixed(2)}, base +${base.toFixed(2)}`);
+  }
+
+  // Bumped: the game shows 'ouch' for the first 0.55 of the bump.
+  {
+    const ouch = TUNING.bumpTime * 0.55;
+    const bump: Stretch[] = [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.crossTime }, { seconds: 1 }];
+    const spark = play('spark', bump);
+    const furious = share(spark[2]!, 'fierce');
+    const stamps = dips(of(spark[2]!, 'tall'), Math.max(...of(spark[2]!, 'tall')) - TUNING.stompDepth * 0.6);
+    const calmed = mostly(spark[3]!);
+    if (furious < PERSONA_SHARE) fail(`personality (spark): after a bump she is furious for ${(furious * 100).toFixed(0)} % of her crossTime, under ${PERSONA_SHARE * 100} %`);
+    if (stamps < 3) fail(`personality (spark): cross after a bump she stamps ${stamps} times, not 3 or more`);
+    if (calmed !== 'cross') fail(`personality (spark): once her crossTime is over she wears '${calmed}', not 'cross' again`);
+    const leaf = play('leaf', [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.hideTime }]);
+    const hides = Math.max(...of(leaf[2]!, 'nod')) - TUNING.leafNod;
+    if (hides < 0.25) fail(`personality (leaf): after a bump her head goes down only ${hides.toFixed(3)} rad more than it rests: she does not hide`);
+    const bubble = play('bubble', [{ seconds: 1 }, { seconds: ouch, mood: 'ouch' }, { seconds: TUNING.giggleTime }]);
+    if (mostly(bubble[1]!) !== 'surprised') fail(`personality (bubble): bumped she wears '${mostly(bubble[1]!)}', not a gasp ('surprised')`);
+    if (share(bubble[2]!, 'happy') === 0) fail('personality (bubble): after a bump she never giggles');
+    notes.push(`bumped, Spark furious ${(furious * 100).toFixed(0)} % of ${TUNING.crossTime} s with ${stamps} stamps, Leaf hides +${hides.toFixed(2)}, Bubble gasps then giggles`);
+  }
+
+  // A treat. The control wears another not-idle face instead, so it differs
+  // only in the treat.
+  {
+    const treat = (mood: KeebKerbExpression): Stretch[] => [{ seconds: 1 }, { seconds: 0.6, mood, grin: mood === 'happy' ? 1 : 0 }, { seconds: 1 }];
+    const leap = (look: Look): number => Math.max(...lifted(play(look, treat('happy'))[1]!, play(look, treat('surprised'))[1]!));
+    const squeal = leap('boing');
+    if (squeal < TUNING.squealHop * PERSONA_SHARE) fail(`personality (boing): a treat lifts her ${squeal.toFixed(3)} more, under ${PERSONA_SHARE} of squealHop ${TUNING.squealHop}: no squeal`);
+    const hop = leap('base');
+    if (hop < TUNING.treatHop * PERSONA_SHARE) fail(`personality (base): a treat lifts her ${hop.toFixed(3)} more, under ${PERSONA_SHARE} of treatHop ${TUNING.treatHop}`);
+    for (const [look, face] of [['spark', 'fierce'], ['leaf', 'shy'], ['boing', 'gleeful']] as const) {
+      const worn = mostly(play(look, treat('happy'))[1]!);
+      if (worn !== face) fail(`personality (${look}): at a treat she wears '${worn}', not '${face}'`);
+    }
+    notes.push(`a treat, Boing leaps +${squeal.toFixed(2)}, base hops +${hop.toFixed(2)}`);
+  }
+
+  console.log(`${failures.length === before ? 'ok  ' : '    '} personality: resting faces ${looks.map((look) => PERSONA_REST[look]).join('/')}, each drawn apart; ${notes.join('; ')}`);
+}
+
 if (failures.length > 0) {
   console.error(`\ncheck:keeb-kerb FAILED (${failures.length}):`);
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work, each power transforms her, and her ragdoll ears stay out of her head and settle.`);
+console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work, each power transforms her, her ragdoll ears stay out of her head and settle, and every look has its personality.`);

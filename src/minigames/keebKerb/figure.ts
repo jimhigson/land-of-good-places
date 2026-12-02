@@ -69,11 +69,11 @@ export interface KeebKerbFigureOptions {
 
 /**
  * The faces an expressive figure can pull. Ignored by the charm. Five are a
- * look's resting face, its personality (`personas.ts`): `cheerful` (an open
- * grin, tongue and all), `dreamy` (half-shut eyes, a soft smile, a little
+ * look's resting face, its personality (`personas.ts`): `cheerful` (a broad
+ * smile), `dreamy` (half-shut eyes, a soft smile, a little
  * blush), `cross` (narrowed eyes under steep V brows, a pout, puffed cheeks:
  * cross, never scary), `shy` (closed smiling eyes, a small smile, a big
- * blush) and `gleeful` (wide eyes over a grin with the tongue out). `puffy`
+ * blush) and `gleeful` (wide eyes over a huge grin with the tongue out). `puffy`
  * blows the cheeks out round a little O, and `fierce` is brows down over a
  * wide toothy grin.
  */
@@ -243,6 +243,8 @@ const FACE_BROW = 0.38;
 const FACE_CROSS_BROW = 0.62;
 /** How far cross eyes narrow, 0..1 shut: still open, still shining. */
 const FACE_CROSS_LID = 0.36;
+/** How much broader a cheerful smile is than a calm one. */
+const FACE_CHEERFUL_SMILE = 1.4;
 /** How much bigger a shy face's blush is, as a cheek puff. */
 const FACE_SHY_BLUSH = 0.45;
 /** An ear segment's own axis, hanging from its joint. */
@@ -968,19 +970,22 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
         // tongue when happy; a smile, a smaller smile when determined, and a
         // tight line with puffed cheeks when full.
         const gasp = open > 0.05 || expression === 'surprised';
-        const grinning = !gasp && (expression === 'happy' || expression === 'gleeful' || expression === 'fierce' || expression === 'cheerful');
+        const grinning = !gasp && (expression === 'happy' || expression === 'gleeful' || expression === 'fierce');
         const ouch = !gasp && expression === 'ouch';
         const blowing = !gasp && expression === 'puffy';
         mouth.visible = gasp || grinning || ouch || blowing;
         if (expression === 'fierce' && grinning) mouth.scale.set(0.16, 0.055, 0.04);
-        else if (expression === 'cheerful' && grinning) mouth.scale.set(0.1 + grin * 0.04, 0.062 + grin * 0.018, 0.04);
+        else if (expression === 'gleeful' && grinning) mouth.scale.set(0.21 + grin * 0.03, 0.085, 0.04);
         else if (grinning) mouth.scale.set(0.13 + grin * 0.04, 0.08, 0.04);
         else if (ouch) mouth.scale.set(0.06, 0.05, 0.04);
         else if (blowing) mouth.scale.set(0.05, 0.05, 0.04);
         else if (gasp) mouth.scale.set(0.08 + open * 0.15, 0.06 + open * 0.16, 0.04 + open * 0.04);
         acting.tongue.visible = grinning && expression !== 'fierce';
-        acting.smile.visible = !mouth.visible && (expression === 'calm' || expression === 'determined' || expression === 'dreamy' || expression === 'shy');
-        acting.smile.scale.setScalar(expression === 'determined' ? 0.72 : expression === 'shy' ? 0.6 + grin * 0.2 : 1 + grin * 0.3);
+        acting.smile.visible =
+          !mouth.visible && (expression === 'calm' || expression === 'cheerful' || expression === 'determined' || expression === 'dreamy' || expression === 'shy');
+        acting.smile.scale.setScalar(
+          expression === 'determined' ? 0.72 : expression === 'shy' ? 0.6 + grin * 0.2 : expression === 'cheerful' ? FACE_CHEERFUL_SMILE + grin * 0.3 : 1 + grin * 0.3,
+        );
         // A tight line when full; a short pout when cross.
         acting.flat.visible = !mouth.visible && (expression === 'full' || expression === 'cross');
         if (expression === 'cross') acting.flat.scale.set(0.5, 0.6, 0.8);

@@ -99,6 +99,8 @@ function beat(t: number, gap: number, length: number, salt: number): number {
 const SETTLE_IN = 0.3;
 /** Seconds a curious head tilt takes to swing to its next way. */
 const TILT_SWING = 0.5;
+/** The curious head tilt's ways, in turn. */
+const CURIOUS_WAYS = [0, 1, 0, -1] as const;
 
 export class Persona {
   private look: Look = 'base';
@@ -148,9 +150,10 @@ export class Persona {
 
     switch (this.look) {
       case 'base': {
-        // Curious: her head tilts one way, the other, or straight, a new way every gap.
+        // Curious: her head tilts one way, straight, the other way, straight,
+        // a new way every gap.
         const slot = Math.floor(t / TUNING.curiousGap);
-        const way = (k: number): number => (Math.floor(hash(k, 0x51) * 3) - 1) * TUNING.curiousTilt;
+        const way = (k: number): number => CURIOUS_WAYS[((k % 4) + 4) % 4]! * TUNING.curiousTilt;
         const u = Math.min(1, (t - slot * TUNING.curiousGap) / TILT_SWING);
         stance.lean += TUNING.baseTilt + way(slot - 1) + (way(slot) - way(slot - 1)) * u * u * (3 - 2 * u);
         stance.tall += Math.sin(t * 3.2) * TUNING.cheerfulBob;

@@ -196,6 +196,8 @@ export class KeebView {
   private squashSpeed = 0;
   /** Seconds left of a happy face, after a berry, a pop or a flag. */
   private happyFor = 0;
+  /** The power she had on at the last update: her personality colours a reaction. */
+  private wearing: Ability | null = null;
   private walk = 0;
   private time = 0;
   private sparkleSeed = 1;
@@ -618,6 +620,7 @@ export class KeebView {
     if (spinning) this.spinAngle += dt * 26;
     else this.spinAngle = damp(this.spinAngle % (Math.PI * 2), 0, 0.05, dt);
     const busy = hero.stomping || (hero.abilityTime > 0 && hero.ability !== null) ? 1 : 0;
+    this.wearing = hero.ability;
     this.hero.root.position.set(hero.x, hero.y, 0);
     if (inBubble) {
       // Float up out of the pit and drift home: purely a picture, the sim
@@ -787,7 +790,9 @@ export class KeebView {
           this.burst(event.x, event.y, 10, 0.8);
           break;
         case 'berry':
-          this.burst(event.x, event.y, 6, 0.5);
+          // Boing squeals with joy (`personas.ts` leaps): a shower, not a sprinkle.
+          if (this.wearing === 'boing') this.burst(event.x, event.y, 22, 1.1);
+          else this.burst(event.x, event.y, 6, 0.5);
           this.happyFor = 0.6;
           break;
         case 'checkpoint':
