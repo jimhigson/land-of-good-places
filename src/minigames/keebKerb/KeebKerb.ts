@@ -8,8 +8,10 @@ import {
 } from './api';
 import { createControls, type KeebControls } from './controls';
 import { KeebHud } from './hud';
+import { ABILITY } from './abilities';
 import { LEVELS } from './levels';
 import { STEP, createSim, stepSim, type KeebInput, type Sim } from './sim';
+import { TUNING } from './tuning';
 import { KeebView } from './view';
 
 /**
@@ -41,9 +43,9 @@ type Phase = 'title' | 'play' | 'clear' | 'finale';
 /** Longest frame the sim will catch up on: a stall should not become a teleport. */
 const MAX_FRAME = 0.1;
 /** Seconds after a level's arch before the "Hooray!" card. */
-const CLEAR_PAUSE = 0.9;
+const CLEAR_PAUSE = TUNING.clearPause;
 /** Seconds the cards ignore presses, so a held jump does not skip them. */
-const CARD_LOCKOUT = 0.8;
+const CARD_LOCKOUT = TUNING.cardLockout;
 
 /** What a check can read, in a dev build only. Never part of the park's contract. */
 export interface KeebKerbDebug {
@@ -168,8 +170,12 @@ class KeebKerb implements MiniGame {
   }
 
   private startLevel(index: number): void {
+    // A copy ability goes on with her to the next level.
+    const carried = this.phase === 'clear' ? (this.sim?.hero.ability ?? null) : null;
     this.levelIndex = index;
-    this.sim = createSim(LEVELS[index]!);
+    const sim = createSim(LEVELS[index]!);
+    sim.hero.ability = carried;
+    this.sim = sim;
     this.accumulator = 0;
     this.fallsThisLevel = 0;
     this.phase = 'play';
@@ -281,7 +287,9 @@ class KeebKerb implements MiniGame {
       }
     }
 
-    hud.setActionWord(sim.hero.full ? 'Spit!' : sim.hero.puffed ? 'Puff' : 'Inhale');
+    const hero = sim.hero;
+    hud.setActionWord(hero.full ? 'Spit!' : hero.puffed ? 'Puff' : hero.ability ? ABILITY[hero.ability].verb : 'Inhale');
+    hud.setAbility(hero.ability);
     hud.update(dt);
     this.view.update(sim, dt);
   }
@@ -307,6 +315,7 @@ class KeebKerb implements MiniGame {
       for (const event of sim.events) {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
+        if (event.kind === 'gain' && event.ability) this.hud?.say(ABILITY[event.ability].tip, 2.4);
         if (event.kind === 'fall') {
           // The second fall in a level gets the one tip that makes every pit easy.
           this.fallsThisLevel += 1;

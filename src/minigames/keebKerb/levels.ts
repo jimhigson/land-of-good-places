@@ -19,6 +19,8 @@ import { KEEB_KERB_LEVELS, type KeebKerbLevelId } from './api';
  * | `o`  | a berry to collect, just for fun                              |
  * | `e`  | a gentle walker, standing on whatever is below it            |
  * | `F`  | a gentle flyer, bobbing where it is drawn                     |
+ * | `u` `z` `k` | Bubbo, Zippit, Boinker: walkers carrying Bubble, Spark, Boing |
+ * | `l`  | Leafling: a flyer carrying Leaf (see `abilities.ts`)          |
  * | `t` `b` `f` | a tree, a bush, a flower: scenery, not solid          |
  *
  * The rules that keep every level winnable by a six-year-old, held by
@@ -103,7 +105,7 @@ const MEADOW: LevelDefinition = {
       '         o o o  ',
       '                ',
       '  t      ===    ',
-      '    S   f    f  ',
+      '    S   f  u f  ',
       '################',
       '################',
     ],
@@ -114,10 +116,10 @@ const MEADOW: LevelDefinition = {
       '                ',
       '                ',
       '                ',
-      '                ',
+      '  l             ',
       '          o     ',
       '         ###    ',
-      '   f e  ####  b ',
+      '   f e  ####z b ',
       '################',
       '################',
     ],
@@ -131,7 +133,7 @@ const MEADOW: LevelDefinition = {
       '      o  o      ',
       '                ',
       '                ',
-      '  b    c     e  ',
+      '  b    c     k  ',
       '#####  #########',
       '#####  #########',
     ],

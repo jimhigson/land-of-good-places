@@ -105,7 +105,7 @@ for (const [index, definition] of LEVELS.entries()) {
 {
   const meadow = LEVELS[0]!;
   const sim = createSim(meadow);
-  const firstWalker = sim.level.enemies.find((enemy) => enemy.kind === 'walker');
+  const firstWalker = sim.level.enemies.find((enemy) => enemy.kind === 'walker' && enemy.ability === null);
   if (!firstWalker) {
     fail('meadow: no walker to inhale');
   } else {

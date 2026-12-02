@@ -1,4 +1,6 @@
 import { SCREEN_WIDTH, type LevelDefinition } from './levels';
+import { TUNING } from './tuning';
+import { abilityOfChar, type Ability } from './abilities';
 
 /**
  * **The Adventures of Keeb-Kerb, as numbers** — everything that happens in a
@@ -22,53 +24,47 @@ export const STEP = 1 / 120;
 export const HERO_WIDTH = 0.8;
 export const HERO_HEIGHT = 0.9;
 
-const WALK_SPEED = 4.4;
-const PUFF_SPEED = 3.3;
-const GROUND_ACCEL = 34;
-const AIR_ACCEL = 20;
-const GRAVITY = 30;
-/** Gives a jump apex of a little over two tiles. */
-const JUMP_SPEED = 11.6;
-const MAX_FALL = 16;
-/** Puffed up: gentle gravity, a slow fall, and a little lift on every press. */
-const PUFF_GRAVITY = 10;
-const PUFF_MAX_FALL = 2.3;
-const FLAP_SPEED = 5.4;
-const FLAP_COOLDOWN = 0.16;
-/** Forgiveness: a jump still counts this long after walking off an edge, or this long before landing. */
-const COYOTE = 0.12;
-const JUMP_BUFFER = 0.14;
+// Every feel number lives in `tuning.ts`, so a tweak is one line there.
+const WALK_SPEED = TUNING.walkSpeed;
+const PUFF_SPEED = TUNING.puffSpeed;
+const GROUND_ACCEL = TUNING.groundAccel;
+const AIR_ACCEL = TUNING.airAccel;
+const GRAVITY = TUNING.gravity;
+const JUMP_SPEED = TUNING.jumpSpeed;
+const MAX_FALL = TUNING.maxFall;
+const PUFF_GRAVITY = TUNING.puffGravity;
+const PUFF_MAX_FALL = TUNING.puffMaxFall;
+const FLAP_SPEED = TUNING.flapSpeed;
+const FLAP_COOLDOWN = TUNING.flapCooldown;
+const COYOTE = TUNING.coyote;
+const JUMP_BUFFER = TUNING.jumpBuffer;
 
-/** The inhale's reach in front of the mouth, and its height. */
-const INHALE_REACH = 3.4;
-const INHALE_HEIGHT = 1.8;
-const INHALE_PULL = 9;
-const SWALLOW_DISTANCE = 0.55;
+const INHALE_REACH = TUNING.inhaleReach;
+const INHALE_HEIGHT = TUNING.inhaleHeight;
+const INHALE_PULL = TUNING.inhalePull;
+const SWALLOW_DISTANCE = TUNING.swallowDistance;
 
-const STAR_SPEED = 13;
-const STAR_LIFE = 0.9;
-const STAR_RADIUS = 0.42;
-/** Exhaling a puff of air pops whatever is right in front. */
-const PUFF_SHOT_SPEED = 8;
-const PUFF_SHOT_LIFE = 0.28;
+const STAR_SPEED = TUNING.starSpeed;
+const STAR_LIFE = TUNING.starLife;
+const STAR_RADIUS = TUNING.starRadius;
+const PUFF_SHOT_SPEED = TUNING.puffShotSpeed;
+const PUFF_SHOT_LIFE = TUNING.puffShotLife;
 
+/** A creature's collision box: shape, not feel, so it stays here. */
 const ENEMY_WIDTH = 0.8;
 const ENEMY_HEIGHT = 0.75;
-const WALKER_SPEED = 1.15;
-const FLYER_BOB = 0.8;
-const FLYER_DRIFT = 1.6;
-/** A popped or swallowed enemy comes back after this long, out of sight. */
-const ENEMY_RESPAWN = 7;
-const RESPAWN_CLEARANCE = 7;
+const WALKER_SPEED = TUNING.walkerSpeed;
+const FLYER_BOB = TUNING.flyerBob;
+const FLYER_DRIFT = TUNING.flyerDrift;
+const ENEMY_RESPAWN = TUNING.enemyRespawn;
+const RESPAWN_CLEARANCE = TUNING.respawnClearance;
 
-/** A bump from an enemy: pushed back, a moment of blinking, and nothing lost. */
-const BUMP_SPEED_X = 5.5;
-const BUMP_SPEED_Y = 6;
-const BUMP_TIME = 1.0;
+const BUMP_SPEED_X = TUNING.bumpSpeedX;
+const BUMP_SPEED_Y = TUNING.bumpSpeedY;
+const BUMP_TIME = TUNING.bumpTime;
 
-/** Falling this far below the level bubbles her back to her checkpoint. */
-const FALL_DEPTH = 3;
-const BUBBLE_TIME = 0.9;
+const FALL_DEPTH = TUNING.fallDepth;
+const BUBBLE_TIME = TUNING.bubbleTime;
 
 // ------------------------------------------------------------------ input
 
@@ -80,9 +76,11 @@ export interface KeebInput {
   readonly jump: boolean;
   /** Inhale / spit button held. */
   readonly action: boolean;
+  /** Drop the ability held. Optional: a harness that never drops can leave it out. */
+  readonly drop?: boolean;
 }
 
-export const NO_INPUT: KeebInput = { move: 0, jump: false, action: false };
+export const NO_INPUT: KeebInput = { move: 0, jump: false, action: false, drop: false };
 
 // ------------------------------------------------------------------ state
 
@@ -130,9 +128,13 @@ export interface Enemy {
   dizzy: number;
   /** Seconds since it was born, for the bob and the wobble. */
   age: number;
+  /** The copy ability it carries, or null for a plain one. */
+  readonly ability: Ability | null;
+  /** A Boinker hops; this counts down to its next hop. */
+  hop: number;
 }
 
-export type ShotKind = 'star' | 'puff';
+export type ShotKind = 'star' | 'puff' | 'bubble';
 
 export interface Shot {
   kind: ShotKind;
@@ -166,6 +168,28 @@ export interface Hero {
   bubble: number;
   /** True while jump is held and the jump has not been cut short. */
   rising: boolean;
+  /** The copy ability she has, or null. */
+  ability: Ability | null;
+  /** Seconds the action button has been held, for hold-to-inhale with an ability. */
+  actionHeld: number;
+  /** Seconds left of a Spark zap or a Leaf spin. */
+  abilityTime: number;
+  abilityCooldown: number;
+  /** Boing: plunging down in a stomp. */
+  stomping: boolean;
+}
+
+/** A dropped ability, popped out as a star to inhale again. One at a time. */
+export interface DroppedAbility {
+  active: boolean;
+  ability: Ability;
+  x: number;
+  /** Bottom of the star. */
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  pulled: boolean;
 }
 
 export type SimEventKind =
@@ -183,12 +207,22 @@ export type SimEventKind =
   | 'checkpoint'
   | 'bump'
   | 'fall'
-  | 'goal';
+  | 'goal'
+  | 'gain'
+  | 'drop'
+  | 'blow'
+  | 'zap'
+  | 'spin'
+  | 'boing'
+  | 'stomp'
+  | 'shock';
 
 export interface SimEvent {
   readonly kind: SimEventKind;
   readonly x: number;
   readonly y: number;
+  /** For 'gain' and 'drop': which ability. */
+  readonly ability?: Ability;
 }
 
 export interface Level {
@@ -211,6 +245,7 @@ export interface Sim {
   readonly level: Level;
   readonly hero: Hero;
   readonly shots: readonly Shot[];
+  readonly dropped: DroppedAbility;
   /** Where she comes back to after a fall: the last flag touched. */
   respawnX: number;
   respawnY: number;
@@ -227,6 +262,7 @@ export interface Sim {
   /** Jump and action as they were last step, for the press edges. */
   previousJump: boolean;
   previousAction: boolean;
+  previousDrop: boolean;
 }
 
 // ------------------------------------------------------------------ parsing
@@ -296,20 +332,31 @@ export function parseLevel(definition: LevelDefinition): Level {
           break;
         case 'e':
         case 'F':
+        case 'u':
+        case 'z':
+        case 'l':
+        case 'k': {
+          // Plain Mumbles and Flutters, and the creatures that carry an
+          // ability: Bubbo, Zippit and Boinker walk, Leafling flies.
+          const ability = abilityOfChar(char);
+          const walks = char !== 'F' && char !== 'l';
           enemies.push({
-            kind: char === 'e' ? 'walker' : 'flyer',
+            kind: walks ? 'walker' : 'flyer',
             homeX: cx,
             homeY: ty,
             x: cx,
             y: ty,
-            vx: char === 'e' ? -WALKER_SPEED : 0,
+            vx: walks ? -WALKER_SPEED : 0,
             vy: 0,
             state: 'alive',
             respawn: 0,
             dizzy: 0,
             age: (tx * 0.37) % 2,
+            ability,
+            hop: ability === 'boing' ? TUNING.hopEvery * ((tx * 0.29) % 1) : 0,
           });
           break;
+        }
         case 't':
           decor.push({ kind: 'tree', x: cx, y: ty });
           break;
@@ -390,8 +437,14 @@ export function createSim(definition: LevelDefinition): Sim {
       bumped: 0,
       bubble: 0,
       rising: false,
+      ability: null,
+      actionHeld: 0,
+      abilityTime: 0,
+      abilityCooldown: 0,
+      stomping: false,
     },
     shots,
+    dropped: { active: false, ability: 'bubble', x: 0, y: 0, vx: 0, vy: 0, life: 0, pulled: false },
     respawnX: level.start.x,
     respawnY: level.start.y,
     won: false,
@@ -401,6 +454,7 @@ export function createSim(definition: LevelDefinition): Sim {
     events: [],
     previousJump: false,
     previousAction: false,
+    previousDrop: false,
   };
 }
 
@@ -413,20 +467,30 @@ export function stepSim(sim: Sim, input: KeebInput): void {
   sim.time += dt;
   const jumpPressed = input.jump && !sim.previousJump;
   const actionPressed = input.action && !sim.previousAction;
+  const dropPressed = (input.drop ?? false) && !sim.previousDrop;
   sim.previousJump = input.jump;
   sim.previousAction = input.action;
+  sim.previousDrop = input.drop ?? false;
 
   updateEnemies(sim, dt);
   updateShots(sim, dt);
-  if (!sim.won) updateHero(sim, input, jumpPressed, actionPressed, dt);
+  updateDropped(sim, dt);
+  if (!sim.won) updateHero(sim, input, jumpPressed, actionPressed, dropPressed, dt);
   else settleWinner(sim, dt);
 }
 
-function emit(sim: Sim, kind: SimEventKind, x: number, y: number): void {
-  sim.events.push({ kind, x, y });
+function emit(sim: Sim, kind: SimEventKind, x: number, y: number, ability?: Ability): void {
+  sim.events.push(ability ? { kind, x, y, ability } : { kind, x, y });
 }
 
-function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPressed: boolean, dt: number): void {
+function updateHero(
+  sim: Sim,
+  input: KeebInput,
+  jumpPressed: boolean,
+  actionPressed: boolean,
+  dropPressed: boolean,
+  dt: number,
+): void {
   const hero = sim.hero;
   const level = sim.level;
 
@@ -441,6 +505,8 @@ function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPres
       hero.vy = 0;
       hero.puffed = false;
       hero.inhaling = false;
+      hero.stomping = false;
+      hero.abilityTime = 0;
       hero.onGround = true;
       hero.bumped = 0.6;
     }
@@ -449,6 +515,12 @@ function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPres
 
   if (hero.bumped > 0) hero.bumped = Math.max(0, hero.bumped - dt);
   if (hero.flapCooldown > 0) hero.flapCooldown = Math.max(0, hero.flapCooldown - dt);
+  if (hero.abilityCooldown > 0) hero.abilityCooldown = Math.max(0, hero.abilityCooldown - dt);
+  if (hero.abilityTime > 0) hero.abilityTime = Math.max(0, hero.abilityTime - dt);
+  hero.actionHeld = input.action ? hero.actionHeld + dt : 0;
+
+  // ---- dropping an ability: it pops out as a star, to inhale again.
+  if (dropPressed && hero.ability) dropAbility(sim);
   hero.jumpBuffer = jumpPressed ? JUMP_BUFFER : Math.max(0, hero.jumpBuffer - dt);
   hero.airTime = hero.onGround ? 0 : hero.airTime + dt;
 
@@ -463,11 +535,17 @@ function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPres
     hero.full = false;
     fireShot(sim, 'star');
     emit(sim, 'spit', hero.x, hero.y + HERO_HEIGHT * 0.5);
+  } else if (hero.ability && actionPressed && !hero.inhaling) {
+    useAbility(sim);
   }
   // An inhale starts on a fresh press and lasts while the button is held — so
-  // holding on after a spit does not swallow the next thing by accident.
+  // holding on after a spit does not swallow the next thing by accident. With
+  // an ability, a tap uses it and holding on inhales, to swap it.
   if (!hero.inhaling) {
-    if (actionPressed && !hero.puffed && !hero.full && !actionPressedSpent(sim, actionPressed)) {
+    const ready = !hero.puffed && !hero.full;
+    const fresh = actionPressed && !hero.ability && !actionPressedSpent(sim, actionPressed);
+    const held = hero.ability !== null && input.action && hero.actionHeld >= TUNING.holdToInhale && hero.actionHeld - dt < TUNING.holdToInhale;
+    if (ready && (fresh || held)) {
       hero.inhaling = true;
       emit(sim, 'inhale', hero.x, hero.y);
     }
@@ -477,10 +555,12 @@ function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPres
   }
 
   // ---- walking. Standing still to inhale, the way the genre does it.
+  const spinning = hero.ability === 'leaf' && hero.abilityTime > 0;
   const speed = hero.puffed ? PUFF_SPEED : WALK_SPEED;
   const target = hero.inhaling ? 0 : input.move * speed;
   const accel = hero.onGround ? GROUND_ACCEL : AIR_ACCEL;
-  hero.vx = approach(hero.vx, target, accel * dt);
+  if (spinning) hero.vx = hero.facing * TUNING.leafSpeed;
+  else hero.vx = approach(hero.vx, target, accel * dt);
 
   // ---- jumping and floating.
   const canJump = hero.onGround || hero.airTime < COYOTE;
@@ -491,7 +571,7 @@ function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPres
     hero.jumpBuffer = 0;
     hero.rising = true;
     emit(sim, 'jump', hero.x, hero.y);
-  } else if (jumpPressed && !hero.onGround && !hero.full && !hero.inhaling && hero.flapCooldown === 0) {
+  } else if (jumpPressed && !hero.onGround && !hero.full && !hero.inhaling && !hero.stomping && hero.flapCooldown === 0) {
     if (!hero.puffed) emit(sim, 'puff', hero.x, hero.y);
     hero.puffed = true;
     hero.rising = false;
@@ -507,14 +587,26 @@ function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPres
   }
   if (hero.vy <= 0) hero.rising = false;
 
-  const gravity = hero.puffed ? PUFF_GRAVITY : GRAVITY;
-  const maxFall = hero.puffed ? PUFF_MAX_FALL : MAX_FALL;
+  const gravity = (hero.puffed ? PUFF_GRAVITY : GRAVITY) * (spinning ? TUNING.leafGravity : 1);
+  const maxFall = hero.stomping ? TUNING.stompSpeed : hero.puffed ? PUFF_MAX_FALL : MAX_FALL;
   hero.vy = Math.max(-maxFall, hero.vy - gravity * dt);
 
   // ---- move and collide, one axis at a time.
   moveX(level, hero, hero.vx * dt);
   const wasOnGround = hero.onGround;
   hero.onGround = moveY(level, hero, hero.vy * dt);
+  if (hero.onGround && hero.stomping) {
+    // Boing's stomp lands: the ground shakes, and she bounces back up.
+    hero.stomping = false;
+    shake(sim, hero.x, hero.y);
+    hero.vy = JUMP_SPEED * TUNING.stompBounce;
+    hero.onGround = false;
+    hero.rising = false;
+  }
+  if (hero.ability === 'spark' && hero.abilityTime > 0) {
+    popWithin(sim, hero.x, hero.y + HERO_HEIGHT / 2, TUNING.sparkRadius, TUNING.sparkRadius);
+    breakStarBlocksWithin(sim, hero.x, hero.y + HERO_HEIGHT / 2, TUNING.sparkRadius * 0.75);
+  }
   if (hero.onGround) {
     if (!wasOnGround) emit(sim, 'land', hero.x, hero.y);
     hero.vy = 0;
@@ -527,14 +619,138 @@ function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPres
   }
 
   if (hero.inhaling) pullEnemies(sim, dt);
+  if (hero.inhaling) pullDropped(sim, dt);
+  if (!hero.inhaling) sim.dropped.pulled = false;
   touchThings(sim);
 
   if (hero.y < -FALL_DEPTH) {
     hero.bubble = BUBBLE_TIME;
     hero.full = false;
     hero.inhaling = false;
+    hero.stomping = false;
+    hero.abilityTime = 0;
     releasePulled(sim);
     emit(sim, 'fall', hero.x, hero.y);
+  }
+}
+
+// ------------------------------------------------------------------ abilities
+
+/** X with an ability: blow a bubble, zap, spin, or bounce and stomp. */
+function useAbility(sim: Sim): void {
+  const hero = sim.hero;
+  if (!hero.ability || hero.abilityCooldown > 0) return;
+  const mouthY = hero.y + HERO_HEIGHT * 0.5;
+  switch (hero.ability) {
+    case 'bubble':
+      fireShot(sim, 'bubble');
+      hero.abilityCooldown = TUNING.bubbleCooldown;
+      emit(sim, 'blow', hero.x + hero.facing * 0.5, mouthY);
+      break;
+    case 'spark':
+      hero.abilityTime = TUNING.sparkTime;
+      hero.abilityCooldown = TUNING.sparkCooldown;
+      emit(sim, 'zap', hero.x, mouthY);
+      break;
+    case 'leaf':
+      hero.abilityTime = TUNING.leafTime;
+      hero.abilityCooldown = TUNING.leafTime + TUNING.leafCooldown;
+      hero.puffed = false;
+      hero.vy = Math.max(hero.vy, TUNING.leafLift);
+      emit(sim, 'spin', hero.x, mouthY);
+      break;
+    case 'boing':
+      hero.abilityCooldown = 0.2;
+      if (hero.onGround || hero.airTime < COYOTE) {
+        hero.vy = JUMP_SPEED * TUNING.boingJump;
+        hero.onGround = false;
+        hero.airTime = COYOTE;
+        hero.rising = false;
+        emit(sim, 'boing', hero.x, hero.y);
+      } else {
+        hero.stomping = true;
+        hero.puffed = false;
+        hero.rising = false;
+        hero.vy = -TUNING.stompSpeed;
+        emit(sim, 'stomp', hero.x, hero.y);
+      }
+      break;
+  }
+}
+
+/** She gains an ability; one she already had pops out as a star, to swap back if she likes. */
+function gainAbility(sim: Sim, ability: Ability): void {
+  const hero = sim.hero;
+  if (hero.ability && hero.ability !== ability) dropAbility(sim);
+  hero.ability = ability;
+  hero.abilityTime = 0;
+  hero.abilityCooldown = 0.15;
+  emit(sim, 'gain', hero.x, hero.y + HERO_HEIGHT * 0.5, ability);
+}
+
+/** Lets an ability go: it pops out behind her as a bouncing star. */
+function dropAbility(sim: Sim): void {
+  const hero = sim.hero;
+  if (!hero.ability) return;
+  const dropped = sim.dropped;
+  dropped.active = true;
+  dropped.ability = hero.ability;
+  dropped.x = hero.x - hero.facing * 0.3;
+  dropped.y = hero.y + 0.3;
+  dropped.vx = -hero.facing * 2.2;
+  dropped.vy = 6;
+  dropped.life = TUNING.droppedLife;
+  dropped.pulled = false;
+  emit(sim, 'drop', hero.x, hero.y + HERO_HEIGHT * 0.5, hero.ability);
+  hero.ability = null;
+  hero.abilityTime = 0;
+  hero.stomping = false;
+}
+
+/** The dropped star: bounces, waits, and fades if nobody wants it. */
+function updateDropped(sim: Sim, dt: number): void {
+  const dropped = sim.dropped;
+  if (!dropped.active || dropped.pulled) return;
+  dropped.life -= dt;
+  if (dropped.life <= 0 || dropped.y < -FALL_DEPTH) {
+    dropped.active = false;
+    return;
+  }
+  dropped.vy = Math.max(-MAX_FALL, dropped.vy - GRAVITY * 0.5 * dt);
+  if (moveX(sim.level, dropped, dropped.vx * dt, 0.6, 0.6)) dropped.vx = -dropped.vx;
+  const falling = dropped.vy;
+  if (moveY(sim.level, dropped, dropped.vy * dt, 0.6, 0.6)) {
+    dropped.vy = falling < -1.5 ? -falling * TUNING.droppedBounce : 0;
+    dropped.vx *= 0.7;
+  }
+}
+
+/** Boing's stomp lands: everything close is popped and star blocks crack. */
+function shake(sim: Sim, x: number, y: number): void {
+  emit(sim, 'shock', x, y);
+  popWithin(sim, x, y + 0.4, TUNING.shockRadius, 1.6);
+  breakStarBlocksWithin(sim, x, y - 0.5, 1.6);
+}
+
+/** Pops every creature whose middle is within `rx` across and `ry` up or down. */
+function popWithin(sim: Sim, x: number, y: number, rx: number, ry: number): void {
+  for (const enemy of sim.level.enemies) {
+    if (enemy.state !== 'alive') continue;
+    if (Math.abs(enemy.x - x) < rx && Math.abs(enemy.y + ENEMY_HEIGHT / 2 - y) < ry) popEnemy(sim, enemy);
+  }
+}
+
+/** Breaks every star block whose middle is within `radius`. */
+function breakStarBlocksWithin(sim: Sim, x: number, y: number, radius: number): void {
+  const level = sim.level;
+  const reach = Math.ceil(radius) + 1;
+  for (let ty = Math.floor(y) - reach; ty <= Math.floor(y) + reach; ty++) {
+    for (let tx = Math.floor(x) - reach; tx <= Math.floor(x) + reach; tx++) {
+      if (tileAt(level, tx, ty) !== TILE_STAR) continue;
+      if (Math.hypot(tx + 0.5 - x, ty + 0.5 - y) > radius) continue;
+      level.tiles[ty * level.width + tx] = TILE_EMPTY;
+      emit(sim, 'block', tx + 0.5, ty + 0.5);
+    }
   }
 }
 
@@ -630,8 +846,8 @@ function fireShot(sim: Sim, kind: ShotKind): void {
   shot.active = true;
   shot.x = hero.x + hero.facing * 0.5;
   shot.y = hero.y + HERO_HEIGHT * 0.5;
-  shot.vx = hero.facing * (kind === 'star' ? STAR_SPEED : PUFF_SHOT_SPEED);
-  shot.life = kind === 'star' ? STAR_LIFE : PUFF_SHOT_LIFE;
+  shot.vx = hero.facing * (kind === 'star' ? STAR_SPEED : kind === 'bubble' ? TUNING.bubbleSpeed : PUFF_SHOT_SPEED);
+  shot.life = kind === 'star' ? STAR_LIFE : kind === 'bubble' ? TUNING.bubbleLife : PUFF_SHOT_LIFE;
 }
 
 function updateShots(sim: Sim, dt: number): void {
@@ -640,6 +856,7 @@ function updateShots(sim: Sim, dt: number): void {
     if (!shot.active) continue;
     shot.life -= dt;
     shot.x += shot.vx * dt;
+    if (shot.kind === 'bubble') shot.y += TUNING.bubbleRise * dt;
     if (shot.life <= 0) {
       shot.active = false;
       continue;
@@ -669,8 +886,8 @@ function updateShots(sim: Sim, dt: number): void {
       const ey = enemy.y + ENEMY_HEIGHT / 2;
       if (Math.abs(ex - shot.x) < ENEMY_WIDTH / 2 + STAR_RADIUS && Math.abs(ey - shot.y) < ENEMY_HEIGHT / 2 + STAR_RADIUS) {
         popEnemy(sim, enemy);
-        // A star flies on through a crowd; a puff of air is spent on the first.
-        if (shot.kind === 'puff') shot.active = false;
+        // A star flies on through a crowd; a puff of air or a bubble is spent on the first.
+        if (shot.kind !== 'star') shot.active = false;
       }
     }
   }
@@ -692,6 +909,7 @@ function updateEnemies(sim: Sim, dt: number): void {
       enemy.respawn -= dt;
       // Back where it lives, but never popping into being under her nose.
       if (enemy.respawn <= 0 && Math.abs(hero.x - enemy.homeX) > RESPAWN_CLEARANCE) {
+        enemy.hop = enemy.ability === 'boing' ? TUNING.hopEvery : 0;
         enemy.state = 'alive';
         enemy.x = enemy.homeX;
         enemy.y = enemy.homeY;
@@ -712,6 +930,14 @@ function updateEnemies(sim: Sim, dt: number): void {
       const hitWall = moveX(level, enemy, enemy.vx * dt, ENEMY_WIDTH, ENEMY_HEIGHT);
       if (moveY(level, enemy, enemy.vy * dt, ENEMY_WIDTH, ENEMY_HEIGHT)) {
         enemy.vy = 0;
+        // Boinkers hop along.
+        if (enemy.ability === 'boing') {
+          enemy.hop -= dt;
+          if (enemy.hop <= 0) {
+            enemy.hop = TUNING.hopEvery;
+            enemy.vy = TUNING.hopSpeed;
+          }
+        }
         // Turn round at the edge of whatever it is walking on: gentle enemies
         // do not walk off cliffs.
         const aheadX = enemy.x + Math.sign(before) * (ENEMY_WIDTH / 2 + 0.05);
@@ -739,6 +965,9 @@ function pullEnemies(sim: Sim, dt: number): void {
   const mouthX = hero.x + hero.facing * 0.35;
   const mouthY = hero.y + HERO_HEIGHT * 0.45;
   for (const enemy of sim.level.enemies) {
+    // Once something is swallowed the inhale is over: nothing after it in the
+    // list may be caught and left hanging, pulled by an inhale that has stopped.
+    if (!hero.inhaling) break;
     if (enemy.state === 'gone') continue;
     const ex = enemy.x;
     const ey = enemy.y + ENEMY_HEIGHT / 2;
@@ -749,16 +978,17 @@ function pullEnemies(sim: Sim, dt: number): void {
     const dx = mouthX - ex;
     const dy = mouthY - ey;
     const distance = Math.hypot(dx, dy);
-    if (distance < SWALLOW_DISTANCE || hero.full) {
-      if (!hero.full) {
-        hero.full = true;
-        hero.inhaling = false;
-        enemy.state = 'gone';
-        enemy.respawn = ENEMY_RESPAWN;
-        emit(sim, 'swallow', mouthX, mouthY);
-        releasePulled(sim);
-      }
-      continue;
+    if (distance < SWALLOW_DISTANCE) {
+      hero.inhaling = false;
+      enemy.state = 'gone';
+      enemy.respawn = ENEMY_RESPAWN;
+      emit(sim, 'swallow', mouthX, mouthY);
+      // A creature with an ability gives it to her; a plain one fills her
+      // cheeks, ready to spit as a star.
+      if (enemy.ability) gainAbility(sim, enemy.ability);
+      else hero.full = true;
+      releasePulled(sim);
+      break;
     }
     // Faster as it gets closer, the way a straw does it.
     const pull = INHALE_PULL * (1.4 - Math.min(1, distance / INHALE_REACH)) * dt;
@@ -766,6 +996,34 @@ function pullEnemies(sim: Sim, dt: number): void {
     enemy.x += (dx / distance) * step;
     enemy.y += (dy / distance) * step;
   }
+}
+
+/** The dropped ability's star is pulled in like a creature, and gives its ability back. */
+function pullDropped(sim: Sim, dt: number): void {
+  const hero = sim.hero;
+  const dropped = sim.dropped;
+  if (!dropped.active || !hero.inhaling) return;
+  const mouthX = hero.x + hero.facing * 0.35;
+  const mouthY = hero.y + HERO_HEIGHT * 0.45;
+  const sy = dropped.y + 0.3;
+  const ahead = (dropped.x - mouthX) * hero.facing;
+  if (!dropped.pulled && ahead > -0.4 && ahead < INHALE_REACH && Math.abs(sy - mouthY) < INHALE_HEIGHT / 2 + 0.3) dropped.pulled = true;
+  if (!dropped.pulled) return;
+  const dx = mouthX - dropped.x;
+  const dy = mouthY - sy;
+  const distance = Math.hypot(dx, dy);
+  if (distance < SWALLOW_DISTANCE) {
+    dropped.active = false;
+    dropped.pulled = false;
+    hero.inhaling = false;
+    releasePulled(sim);
+    emit(sim, 'swallow', mouthX, mouthY);
+    gainAbility(sim, dropped.ability);
+    return;
+  }
+  const step = Math.min(distance, INHALE_PULL * (1.4 - Math.min(1, distance / INHALE_REACH)) * dt);
+  dropped.x += (dx / distance) * step;
+  dropped.y += (dy / distance) * step;
 }
 
 /** Anything mid-inhale when she stops is let go, a little dizzy. */
@@ -814,7 +1072,21 @@ function touchThings(sim: Sim): void {
     }
   }
 
-  if (hero.bumped === 0) {
+  // Spinning, zapping or stomping, she pops what she touches instead of being bumped.
+  const charging = hero.stomping || (hero.abilityTime > 0 && (hero.ability === 'leaf' || hero.ability === 'spark'));
+  if (charging) {
+    for (const enemy of sim.level.enemies) {
+      if (enemy.state !== 'alive') continue;
+      if (
+        Math.abs(enemy.x - hero.x) < (ENEMY_WIDTH + HERO_WIDTH) / 2 &&
+        enemy.y < top &&
+        enemy.y + ENEMY_HEIGHT > bottom
+      ) {
+        popEnemy(sim, enemy);
+      }
+    }
+  }
+  if (hero.bumped === 0 && !charging) {
     for (const enemy of sim.level.enemies) {
       if (enemy.state !== 'alive') continue;
       if (
