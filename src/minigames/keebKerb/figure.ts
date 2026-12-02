@@ -64,6 +64,16 @@ export interface KeebKerbPose {
   readonly full?: number;
   /** 0..1: a happy squash, after a landing or for a dance. */
   readonly squash?: number;
+  /** 0..1: eyes closing, 1 shut. A pet asleep in its bed holds 1. */
+  readonly blink?: number;
+  /**
+   * Radians, positive forward: the ball, face, ears and sprout tip about the
+   * ball's middle while the boots stay planted. About -0.1 looking up at
+   * someone, +0.45 dipping into a bowl, up to +0.78 at a feast.
+   */
+  readonly nod?: number;
+  /** 0..1: a wider smile, for a happy face. */
+  readonly grin?: number;
 }
 
 export interface KeebKerbFigure {
@@ -160,13 +170,21 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   /** Squashes and puffs, from the feet. */
   const body = new Group();
   turn.add(body);
+  /** Nods the whole ball, and everything on it, about the ball's middle. */
+  const tilt = new Group();
+  body.add(tilt);
+  /** Everything on the ball, placed in the body's own coordinates. */
+  const head = new Group();
+  tilt.add(head);
 
   // The ball, sitting on its boots.
   const lift = shape.bootHeight * 0.55;
   const centreY = lift + height / 2;
+  tilt.position.y = centreY;
+  head.position.y = -centreY;
   const ball = new Mesh(geometry(keebKerbBallGeometry(options.detail)), checkMaterial);
   ball.position.y = lift;
-  body.add(ball);
+  head.add(ball);
   outline(ball, 0.035, LOOK.bodyShade);
 
   const sphere = geometry(full ? new SphereGeometry(0.5, 18, 12) : new SphereGeometry(0.5, 10, 7));
@@ -183,7 +201,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   const facePatch = new Mesh(sphere, faceMaterial);
   facePatch.scale.set(shape.faceWidth, shape.faceHeight, faceDepth);
   facePatch.position.set(0, faceY, faceZ);
-  body.add(facePatch);
+  head.add(facePatch);
   /** How far forward the face patch's own surface is at height `y`, down its middle. */
   const onFace = (y: number): number => {
     const t = (y - faceY) / (shape.faceHeight / 2);
@@ -192,18 +210,20 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
 
   // Eyes: round buttons, each with a shine.
   const eyes: Mesh[] = [];
+  const shines: Mesh[] = [];
   const eyeY = faceY + shape.faceHeight * 0.14;
   for (const side of [-1, 1]) {
     const eye = new Mesh(sphere, eyeMaterial);
     eye.scale.set(shape.eyeWidth, shape.eyeHeight, 0.06);
     eye.position.set(side * shape.eyeApart, eyeY, onFace(eyeY) - 0.02);
     eye.rotation.y = side * 0.22;
-    body.add(eye);
+    head.add(eye);
     eyes.push(eye);
     const shine = new Mesh(sphere, shineMaterial);
     shine.scale.set(0.045, 0.045, 0.02);
     shine.position.set(side * shape.eyeApart - 0.022, eyeY + 0.03, onFace(eyeY) + 0.008);
-    body.add(shine);
+    head.add(shine);
+    shines.push(shine);
   }
 
   // Cheeks, low on the face patch.
@@ -214,7 +234,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     cheek.scale.set(0.1, 0.06, 0.03);
     cheek.position.set(side * (shape.eyeApart + 0.07), cheekY, onFace(cheekY) - 0.035);
     cheek.rotation.y = side * 0.4;
-    body.add(cheek);
+    head.add(cheek);
     cheeks.push(cheek);
   }
 
@@ -222,7 +242,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   const mouthY = faceY - shape.faceHeight * 0.18;
   const mouth = new Mesh(sphere, mouthMaterial);
   mouth.position.set(0, mouthY, onFace(mouthY) - 0.01);
-  body.add(mouth);
+  head.add(mouth);
 
   // Long floppy ears, hanging from the top of the head down its sides.
   const earGeometry = geometry(
@@ -246,7 +266,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     inner.position.set(0, ear.position.y, shape.earWidth * 0.18);
     inner.scale.z = 0.4;
     pivot.add(inner);
-    body.add(pivot);
+    head.add(pivot);
     ears.push(pivot);
   }
 
@@ -263,7 +283,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     leaf.rotation.z = side * 0.45;
     sprout.add(leaf);
   }
-  body.add(sprout);
+  head.add(sprout);
 
   // Boots, outside the squash so they stay on the ground: a rounded mint toe
   // with a cream cuff round the ankle.
@@ -323,9 +343,14 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       }
 
       // Mouth: a smile, or a big round O to inhale.
-      mouth.scale.set(0.08 + open * 0.15, 0.035 + open * 0.18, 0.04 + open * 0.04);
+      const grin = pose.grin ?? 0;
+      mouth.scale.set(0.08 + open * 0.15 + grin * 0.09, 0.035 + open * 0.18 + grin * 0.015, 0.04 + open * 0.04);
       for (const cheek of cheeks) cheek.scale.set(0.1 + fullness * 0.05, 0.06 + fullness * 0.03, 0.03);
-      for (const eye of eyes) eye.scale.y = shape.eyeHeight * (open > 0.5 ? 0.55 : 1);
+      // Eyes squint to inhale and close to blink; the shine goes with the lid.
+      const lid = 1 - Math.max(0, Math.min(1, pose.blink ?? 0)) * 0.9;
+      for (const eye of eyes) eye.scale.y = shape.eyeHeight * (open > 0.5 ? 0.55 : 1) * lid;
+      for (const shine of shines) shine.visible = lid > 0.55;
+      tilt.rotation.x = pose.nod ?? 0;
 
       // Boots: a little step each.
       for (const [index, boot] of boots.entries()) {
