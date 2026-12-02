@@ -5,19 +5,29 @@ Branch `feat/map-indoors-789`, worktree `.claude/worktrees/map-indoors`, draft P
 ## Done
 - `src/world/wayOut.ts`: `WayOut` + `LeavableBuilding { wayOut(); leaveNow(then) }`.
 - Castle/Hotel(+HotelInterior)/Library/ReptileHouse: `wayOut()` is the one owner of the
-  exit spot; their door exits now teleport to it. `leaveNow(then)` = the door's own
-  `spaces.changeTo(() => { <door midpoint>; then(); })`.
-- `World.buildingOf(space)` dispatches space -> building (same dispatch as `openAreaOf`).
-- `ParkMap`: indoor castle floor-plan mode deleted; one park view. `pickAt` decides first
-  (attraction thunk / reachable / refuse), then from indoors calls `leaveBuilding(go)`.
-  Reachability asked against `GARDEN_PLAY_BOUNDARY` (indoors bounds are the room's).
-  `clientPointOf(x,z)` exposed for checks. Marker drawn at `whereInPark()`.
-- `Game`: `attractionNear` (thunk), `whereInPark`, `leaveBuilding` (invalidates zone cache).
+  exit spot; their door exits teleport to it (ReptileHouse via its `doormat` getter).
+  `leaveNow(then)` = the door's own `spaces.changeTo(<door midpoint>, undefined, then)`:
+  `then` runs on the iris's `opened` callback, once the iris has opened on her at the door
+  (InteriorControls.iris / SpaceManager.changeTo take an optional `opened`). All four refuse
+  while riding or mid-change.
+- Castle `frontDoor` zone gated on `BuildingZoneState.inside`: a tap on her own building is refused
+  in all four.
+- `World.buildingOf(space)`; `World.openAreaAt` no longer memoises []; `openAreaOf(garden)` asks
+  each building's `wayOut()`.
+- `ParkMap`: indoor castle floor-plan mode deleted; one park view (GAME_DESIGN #24 waits on Jim).
+  `pickAt` decides first (attraction thunk / reachable / refuse), then from indoors calls
+  `leaveBuilding(go)`; a `picks` counter makes the latest pick win over a door's pending walk.
+  Reachability asked against `GARDEN_PLAY_BOUNDARY`. `clientPointOf(x,z)` for checks. Marker at
+  `whereInPark()`.
+- `Game`: `attractionNear` (thunk), `whereInPark`, `leaveBuilding` (no walk cancel; drops the
+  deferred walk if she is not in the park or is riding when the iris opens).
 - `scripts/check-map-indoors.mts` + `check:map-indoors` / `check:served-map-indoors`, in
-  `check:shard-12`; `CHECK_MAP_INDOORS_URL` in with-dev-server. Green locally on seed 5:
-  12 of 12 spaces, landed 0.000 m off the door, arrived 0.31-0.36 m from the gate,
-  0 programs made. Red proofs: `MAP_INDOORS_PROVE=no-space-switch|wrong-door|no-walk`.
-- Procgen invariant `everyBuildingsWayOutIsUsable` (test/procgen/invariants.ts): green seed 5.
+  `check:shard-12`. 15 cases: 12 building spaces, keyring rack picked from the lobby, castle
+  tapped from its roof, a later pick made as the iris opens. Prove modes: no-space-switch,
+  wrong-door, no-walk, midwalk-program, own-door-offered, attraction-walk-only, walk-behind-iris.
+  The later-pick case was proved red by a temporary src edit (deferred walk always runs): "the
+  keyring rack was used — the first pick's walk replaced the later one".
+- Procgen invariant `everyBuildingsWayOutIsUsable` incl. `wayOutIsAtItsDoor`: green 16/16.
 
 ## Proved
 - check:map-indoors green 12/12 on seed 5. Red: no-space-switch (bounds/pets/drawn/walk fail per case),
