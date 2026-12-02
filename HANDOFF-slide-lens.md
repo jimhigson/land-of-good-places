@@ -43,6 +43,15 @@ reports to stderr which rider set the max; prove red on main's puff at seeds 1 a
 - Profile: 92% of a descent is raster() raycasting the batched scene. Raster now asks bodies first and the
   scene only up to the body hit (same answer by construction; equivalence run in scratchpad eq-seed1.txt).
 
+- THIRD defect (instrument): "not inside her" failed for Noodle Plush + Minty Snake on every park (main too).
+  Cause: orientedBoxOf used an InstancedMesh's geometry box (ONE segment, at the mesh origin, no instance
+  transforms) = a 3 m box round nothing; the CONTROL run reported the snake 0.98 m inside her too. Fix be6711ad:
+  one oriented box per instance. Green: snake 0.51 m, noodle 0.50 m clear (canonical). Red: PET_SLIDE_LEAD =
+  CHILD_RECLINED_LENGTH - 0.4 -> "Minty Snake was 9 cm inside the child ... snake.mint:outline[6]".
+  (Tried first: drawing bodies back by their reclined forward overhang — did nothing, reverted.)
+- Canonical at eca806cf: exit 0, max Trilla 11.4%, all 9 riders <= 11.4%, never closer to her than 0.50 m.
+- CI run 46875484138 at d81a5f4d: all 16 "Park n still accepted" PASS; shard 2 red only on the snake clause above.
+
 ## Cost (why riding 9 bodies matters)
 One descent ~55-60 s locally (World build only ~3 s). 9 riders ~9-10 min. CI: shard 2 was 8 min,
 Parks jobs 5-6 min with a 20-min cap. Watch these; profile in scratchpad/slide-lens/prof/.
@@ -53,6 +62,6 @@ Before/after taken with `/slide?seed=1&pets=7` (7th catalogue companion = Trilla
 (detached origin/main). Dev servers: before :5862, after :5861 — kill by PID.
 
 ## Todo
-- [ ] red proof on main (seeds 1, 6) -> scratchpad/slide-lens/red-main-seed*.txt
-- [ ] fix green on 0/1/6/canonical; all 16 parks (validate:parks); raster/estimate range -> CEILING_SAFETY?
-- [ ] upload shots to qa-screenshots slide-lens/; PR; preview; message main; rebase #801.
+- [x] red proof on main (seeds 1, 6)  - [x] green canonical  - [x] all 16 parks (CI Parks jobs)
+- [x] shots on qa-screenshots slide-lens/  - [x] PR #806, issue #803  - [x] #801 merged this branch (b4fe63c2)
+- [ ] CI green at eca806cf  - [ ] preview verified at newest sha  - [ ] message main
