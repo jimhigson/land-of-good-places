@@ -1,11 +1,29 @@
 # HANDOFF: train ride physics (#817, #818) and the train pinch rule
 
-**Scope narrowed 2 Dec by the coordinator.** Only the rider fix ships: a child riding the train
-never pushes her, whether she is on the carriage or beside it. It is on `fix/riders-walled-off`
-(ff755c02), a small PR off main; `fix/train-ride-physics` on origin is a stale, narrower guard,
-so ignore it. Everything else is parked on `wip/train-pinch-placement`: #818, the
-fairy poles, the pylons and the pinch invariant. That branch is the one this file lives on.
-No solves were ever started.
+**Scope narrowed 2 Dec by the coordinator.** Only the rider fix ships, as **PR #826** on
+`fix/riders-walled-off` (head 3de4e28e), off main. `fix/train-ride-physics` on origin is a
+stale, narrower guard; ignore it. Everything else is parked on this branch,
+`wip/train-pinch-placement`: #818, the fairy poles, the pylons and the pinch invariant. No solves
+were ever started.
+
+PR #826 carries four things:
+
+1. `NpcSystem.walledOff`: a rider never pushes her, whether she is up on the carriage or beside it.
+2. Clause 13's "standing on it" asks every car, checking riders live.
+3. Clause 13's holder is re-picked when it boards, using `onTheTrain`, now exported.
+4. `Player.nudge` resolves as her walk does:
+   - with the step ceiling while `walkStepping`;
+   - with `feetY` while she is on her feet.
+   On the default park, Rumi's 0.04 m shove threw her 0.6–0.8 m off the Sunny Side bench; the
+   bench clause now shoves her mid-step and just up, and the proof is
+   `SOLIDS_PROVE=shove-walls-steps`.
+
+At 3de4e28e only the census-free park part was run locally. CI does the full sweep, because the
+Mac was at load 250.
+
+The scratch worktree `train-ride-physics-cov` has been removed. To re-measure against #807,
+cherry-pick the PR's commits onto origin/park/station-train-coverage (9bb64de2) in a fresh
+scratch worktree, and never ship that.
 
 Dev-server port 5897 (`--strictPort`). Scratch lives in the session scratchpad,
 `scratchpad/train-ride-physics/`.
