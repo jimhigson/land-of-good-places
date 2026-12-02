@@ -2442,7 +2442,15 @@ export class Game {
     // mid-drag cannot inherit an offset.
     if (this.lookAroundBlocked()) this.camera.cancelLook();
 
-    this.camera.update(this.frameContext, this.player.position, this.player.velocity, this.player.framePath);
+    // Her height, hat and all: the framing band (#790) keeps the top of her hat
+    // in shot as well as her feet, and the closest pinch is where she fits.
+    this.camera.update(
+      this.frameContext,
+      this.player.position,
+      this.player.velocity,
+      this.player.framePath,
+      this.player.topHeight,
+    );
     // Straight after the camera moves and before the sky is drawn: the stars,
     // the moon and the sun all slide with the park so the night sky reads as a
     // place a long way off rather than as wallpaper stuck to the screen. Fed

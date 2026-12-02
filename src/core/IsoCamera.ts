@@ -168,7 +168,7 @@ export class IsoCamera {
 
   /**
    * **Her, as the framing band sees her** (#790): feet, the top of her head
-   * (`KID_HEIGHT` up her own `up`), and that up — written by {@link update}
+   * (her height, hat and all, up her own `up`), and that up — written by {@link update}
    * from the follow target, read by {@link holdInBand}. `subjectKnown` is false
    * until the first ordinary follow frame, so a camera that has only ever held
    * a composed shot does not bound its look-around by a child it never saw.
@@ -177,6 +177,8 @@ export class IsoCamera {
   private readonly subjectHead = new Vector3();
   private readonly subjectUp = new Vector3(0, 1, 0);
   private subjectKnown = false;
+  /** How tall she is, hat and all — `Player.topHeight`, handed to {@link update}. */
+  private subjectHeight = KID_HEIGHT;
   /** The lift's ground-plane part this frame — see `update`'s "up her own body". */
   private liftX = 0;
   private liftZ = 0;
@@ -570,7 +572,30 @@ export class IsoCamera {
   }
 
   nudgeZoom(delta: number): void {
-    this.zoomTarget = clamp(this.zoomTarget + delta, this.zoomMin, CAMERA_ZOOM_MAX);
+    this.zoomTarget = clamp(this.zoomTarget + delta, this.zoomMin, Math.min(CAMERA_ZOOM_MAX, this.closestFramingZoom()));
+  }
+
+  /**
+   * **The closest a player may pinch in and still have all of her inside
+   * {@link CAMERA_FOLLOW_BAND}** (#790): the zoom at which her height, hat and
+   * all, fills the band's height — `CAMERA_ZOOM_MAX` wherever that is nearer.
+   *
+   * Without it the closest zoom on a wide screen made a hatted child 86% of
+   * the frame tall, against a band 68% tall, and the follow then had no room to
+   * keep her feet off the bottom: the live site, pinched right in and walking
+   * towards the camera, cut her off at the shoes and at the hat at once. Only
+   * the player's own zoom (`nudgeZoom` — pinch, wheel, `+`) is capped by this;
+   * a composed shot that asks for a zoom (`setZoomTarget`) frames its own
+   * subject and is not hers to cap.
+   *
+   * A body standing up the local vertical is `cos(pitch)` of its height on
+   * screen; the band is `feet − head` of a frame `2·base/zoom` tall. 5% is left
+   * for the walking lag.
+   */
+  private closestFramingZoom(): number {
+    const band = CAMERA_FOLLOW_BAND;
+    const onScreen = this.subjectHeight * Math.cos(CAMERA_PITCH_DEGREES * DEG);
+    return (2 * this.frustumBase() * (band.feet - band.head) * 0.95) / Math.max(onScreen, 1e-3);
   }
 
   /** What {@link zoom} is damping towards — read this, not `zoom` itself, to
@@ -962,7 +987,7 @@ export class IsoCamera {
    * frame's end — so a 7 m frame with a corner in it does not fling the
    * framing (#745). Ignored unless it is this frame's path, ending at `target`.
    */
-  update(context: FrameContext, target: Vector3, velocity: Vector3, path?: FramePath): void {
+  update(context: FrameContext, target: Vector3, velocity: Vector3, path?: FramePath, height = KID_HEIGHT): void {
     const { dt, input } = context;
 
     // Manual pinch/scroll zoom is ignored while a shot is holding its own
@@ -1020,7 +1045,8 @@ export class IsoCamera {
       // side. Indoors `upFor` is plain `+Y` and this is the old line exactly.
       upFor(target.x, target.y, target.z, this.subjectUp);
       this.subjectFeet.copy(target);
-      this.subjectHead.copy(target).addScaledVector(this.subjectUp, KID_HEIGHT);
+      this.subjectHeight = height;
+      this.subjectHead.copy(target).addScaledVector(this.subjectUp, height);
       this.subjectKnown = true;
       this.liftX = this.subjectUp.x * lift;
       this.liftZ = this.subjectUp.z * lift;

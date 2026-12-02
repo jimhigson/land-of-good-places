@@ -36,12 +36,12 @@ async function install(page: Page): Promise<void> {
     const original = cam.update;
     const feet = g.player.position.clone();
     const head = g.player.position.clone();
-    cam.update = function (this: any, ctx: any, target: any, velocity: any, path: any) {
-      original.call(this, ctx, target, velocity, path);
+    cam.update = function (this: any, ctx: any, target: any, velocity: any, ...rest: any[]) {
+      original.call(this, ctx, target, velocity, ...rest);
       if (!w.__rec) return;
       const p = g.player.position;
       feet.copy(p).project(this.camera);
-      head.copy(p).addScaledVector(this.frameUp, 2.12).project(this.camera);
+      head.copy(p).addScaledVector(this.frameUp, g.player.topHeight ?? 2.12).project(this.camera);
       w.__frames.push({
         t: ctx.elapsed,
         dt: ctx.dt,
@@ -254,10 +254,11 @@ for (const viewport of VIEWPORTS) {
       }
     }
     if (SCEN.includes('zoom')) {
-      for (const zoom of [2, 3.5, 5.5]) {
+      for (const zoom of [2, 3.5, 99]) {
         const spot = await runwayFor(page, 0, -1, 30);
         if (!spot) continue;
-        await page.evaluate((z) => (window as any).game.camera.snapZoomTarget(z), zoom);
+        // The player's own zoom path (pinch, wheel, +): nudged from 1, so any cap it has applies.
+        await page.evaluate((z) => { const c = (window as any).game.camera; c.snapZoomTarget(1); c.nudgeZoom(z - 1); c.snapZoomTarget(c.targetZoom); }, zoom);
         await standAt(page, spot.x, spot.z);
         const label = `zoom ${zoom} key down`;
         const frames = await record(page, () => keyWalk(page, ['KeyS'], 3, 1.5));
