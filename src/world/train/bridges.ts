@@ -59,7 +59,7 @@ function decideBridgeFootprints(crossings: readonly LevelCrossing[], real: RealW
 }
 import { TRACK_CLEARANCE } from './route';
 import { BUILDING_STEP_UP, PATH_CARRIER_SLACK, PATH_KERB_OVERHANG } from '../../core/constants';
-import { terrainHeight, yAtAltitude } from '../terrain';
+import { planetRadiusAt, terrainHeight, yAtAltitude, yAtRadius } from '../terrain';
 import { Geo, altitude, scratchGeo, worldYAtAltitude } from '../geo';
 import { PALETTE } from '../../core/palette';
 import { archStoneTexture, pinkStoneTexture } from '../../core/textures';
@@ -215,7 +215,9 @@ export const BRIDGE_GROUP_NAME_RE = /\/bridge-\d+(?:\.\d+)?\//g;
  * each abutment is solid at its inner face (`ARCH_SPAN_HALF`). She walks the
  * line under the bridge as the train runs it; where the haunch comes lower
  * than her head it bumps her, and nothing lets her into the masonry
- * (`check:solids` clause 12 walks every tunnel both ways).
+ * (`check:solids` clause 12 walks every tunnel both ways). Between each fence
+ * and its abutment a plinth fills what was a slot she could wedge in
+ * (`buildPlinths`, issue #813).
  */
 
 /** How high the parapet stands above the local road surface. Low enough
@@ -321,10 +323,17 @@ export const ARCH_CLEAR_HALF = TRACK_CLEARANCE + 0.5;
 /** Half-span (along the path) of the whole arch opening — abutment inner
  * faces stand here, solid from the ground (`BridgeVault`). `DECK_HALF_LENGTH`
  * clears both fence lines with margin (its own doc), so the whole fenced
- * corridor runs through the tunnel, and the opening between a fence and its
- * abutment, 1.2 m less the fence's half-thickness, is too narrow for her to
- * stand in: the haunch over it bumps her head, and the abutment's face keeps
- * her out of the masonry. */
+ * corridor runs through the tunnel.
+ *
+ * That leaves a slot between each fence and its abutment, 1.2 m less the
+ * fence's half-thickness on a square crossing (0.73 to 1.23 m on oblique and
+ * curving ones), narrower than she is. This comment once said the haunch over
+ * the slot bumps her head and keeps her out. It does not: where her middle
+ * can be, the vault is more than 3 m up. A hop back over the fence from the
+ * line brought her down in the slot, wedged between the rail and the face
+ * (issue #813). The slot is filled by a plinth (`buildPlinths`), and the
+ * procgen invariant `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment`
+ * drops her into it on every park. */
 export const ARCH_SPAN_HALF = DECK_HALF_LENGTH;
 
 /**
@@ -1482,7 +1491,12 @@ function buildPlinths(
       readonly iz: number;
       readonly bx: number;
       readonly bz: number;
-      readonly top: number;
+      /**
+       * The fence rail's top over the ground at the column's inner point,
+       * held as a distance from the planet's centre: the frame a solid's top
+       * is held in (`Collision.ts`'s `solidTopAt`), and the fence's own.
+       */
+      readonly radius: number;
     }
     const columns: Column[] = [];
     for (let k = 0; k <= cuts; k += 1) {
@@ -1490,7 +1504,7 @@ function buildPlinths(
       const inner = innerAbs(across);
       const i = frame.worldAt(side * inner, across, shift);
       const b = frame.worldAt(side * backAbs, across, shift);
-      columns.push({ across, inner, ix: i.x, iz: i.z, bx: b.x, bz: b.z, top: yAtAltitude(i.x, i.z, FENCE_RAIL_TOP) });
+      columns.push({ across, inner, ix: i.x, iz: i.z, bx: b.x, bz: b.z, radius: planetRadiusAt(i.x, yAtAltitude(i.x, i.z, FENCE_RAIL_TOP), i.z) });
     }
 
     for (let k = 0; k < cuts; k += 1) {
@@ -1498,13 +1512,18 @@ function buildPlinths(
       const c1 = columns[k + 1] as Column;
       if (backAbs - c0.inner < PLINTH_MIN_DEPTH && backAbs - c1.inner < PLINTH_MIN_DEPTH) continue;
       // The solid: from the nearer of the slice's two fence points to the
-      // drawn face, so no crack opens against the fence; its top the mean
-      // of the two the drawn top runs between.
+      // drawn face, so no crack opens against the fence. Its top is one
+      // radius, the mean of its two columns', which is how a box's top is
+      // held (`solidTopAt`): handed a world `y`, a box converts it at its own
+      // centre, so a `y` taken at the inner edge would sit a sphere's slope
+      // times half the plinth's depth off where it was taken (0.13 m on seed
+      // 0, measured against the fence rail she stands beside).
       const inner = Math.min(c0.inner, c1.inner);
       const midAlong = (side * (inner + backAbs)) / 2;
       const midAcross = (c0.across + c1.across) / 2;
       const centre = frame.worldAt(midAlong, midAcross, shift);
       const towards = frame.worldAt(midAlong, midAcross + 1, shift);
+      const radius = (c0.radius + c1.radius) / 2;
       solids.push({
         kind: 'bridge plinth',
         cx: centre.x,
@@ -1512,16 +1531,21 @@ function buildPlinths(
         halfX: (c1.across - c0.across) / 2,
         halfZ: (backAbs - inner) / 2,
         yaw: Math.atan2(towards.z - centre.z, towards.x - centre.x),
-        top: (c0.top + c1.top) / 2,
+        top: yAtRadius(centre.x, centre.z, radius),
         base: -Infinity,
       });
-      // Drawn: the top, and the face the line looks at.
+      // Drawn: the top, on the same radius at every corner, so it lies where
+      // the solid's top does; and the face the line looks at. Neighbouring
+      // slices differ by a few centimetres, joined by a riser (below).
+      const top = (x: number, z: number): number => yAtRadius(x, z, radius);
+      const i0 = top(c0.ix, c0.iz);
+      const i1 = top(c1.ix, c1.iz);
       quad(
         [
-          [c0.ix, c0.top, c0.iz, c0.across / TEXTURE_METRES, (side * c0.inner) / TEXTURE_METRES],
-          [c1.ix, c1.top, c1.iz, c1.across / TEXTURE_METRES, (side * c1.inner) / TEXTURE_METRES],
-          [c1.bx, c1.top, c1.bz, c1.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
-          [c0.bx, c0.top, c0.bz, c0.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
+          [c0.ix, i0, c0.iz, c0.across / TEXTURE_METRES, (side * c0.inner) / TEXTURE_METRES],
+          [c1.ix, i1, c1.iz, c1.across / TEXTURE_METRES, (side * c1.inner) / TEXTURE_METRES],
+          [c1.bx, top(c1.bx, c1.bz), c1.bz, c1.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
+          [c0.bx, top(c0.bx, c0.bz), c0.bz, c0.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
         ],
         up,
       );
@@ -1532,26 +1556,52 @@ function buildPlinths(
         [
           [c0.ix, foot0, c0.iz, c0.across / TEXTURE_METRES, foot0 / TEXTURE_METRES],
           [c1.ix, foot1, c1.iz, c1.across / TEXTURE_METRES, foot1 / TEXTURE_METRES],
-          [c1.ix, c1.top, c1.iz, c1.across / TEXTURE_METRES, c1.top / TEXTURE_METRES],
-          [c0.ix, c0.top, c0.iz, c0.across / TEXTURE_METRES, c0.top / TEXTURE_METRES],
+          [c1.ix, i1, c1.iz, c1.across / TEXTURE_METRES, i1 / TEXTURE_METRES],
+          [c0.ix, i0, c0.iz, c0.across / TEXTURE_METRES, i0 / TEXTURE_METRES],
         ],
         want,
       );
+      // The riser between this slice's top and the next one's, across the
+      // whole depth at the column they share, facing whichever way is open.
+      const c2 = columns[k + 2];
+      if (c2 && !(backAbs - c1.inner < PLINTH_MIN_DEPTH && backAbs - c2.inner < PLINTH_MIN_DEPTH)) {
+        const next = (c1.radius + c2.radius) / 2;
+        if (Math.abs(next - radius) > 1e-4) {
+          const higher = Math.max(next, radius);
+          const lower = Math.min(next, radius);
+          const out = frame.worldAt(side * c1.inner, c1.across + (next < radius ? 1 : -1), shift);
+          want.set(out.x - c1.ix, 0, out.z - c1.iz);
+          quad(
+            [
+              [c1.ix, yAtRadius(c1.ix, c1.iz, lower), c1.iz, (side * c1.inner) / TEXTURE_METRES, 0],
+              [c1.bx, yAtRadius(c1.bx, c1.bz, lower), c1.bz, (side * backAbs) / TEXTURE_METRES, 0],
+              [c1.bx, yAtRadius(c1.bx, c1.bz, higher), c1.bz, (side * backAbs) / TEXTURE_METRES, (higher - lower) / TEXTURE_METRES],
+              [c1.ix, yAtRadius(c1.ix, c1.iz, higher), c1.iz, (side * c1.inner) / TEXTURE_METRES, (higher - lower) / TEXTURE_METRES],
+            ],
+            want,
+          );
+        }
+      }
     }
     // The two ends, where the plinth meets the open park beside the bridge.
     for (const [k, outward] of [[0, -1], [cuts, 1]] as const) {
       const c = columns[k] as Column;
+      // The end slice's own radius: the mean of this column and its neighbour.
+      const neighbour = columns[k === 0 ? 1 : cuts - 1] as Column;
+      const radius = (c.radius + neighbour.radius) / 2;
       if (backAbs - c.inner < PLINTH_MIN_DEPTH) continue;
       const out = frame.worldAt(side * c.inner, c.across + outward, shift);
       want.set(out.x - c.ix, 0, out.z - c.iz);
       const footI = yAtAltitude(c.ix, c.iz, -0.5);
       const footB = yAtAltitude(c.bx, c.bz, -0.5);
+      const topI = yAtRadius(c.ix, c.iz, radius);
+      const topB = yAtRadius(c.bx, c.bz, radius);
       quad(
         [
           [c.ix, footI, c.iz, (side * c.inner) / TEXTURE_METRES, footI / TEXTURE_METRES],
           [c.bx, footB, c.bz, (side * backAbs) / TEXTURE_METRES, footB / TEXTURE_METRES],
-          [c.bx, c.top, c.bz, (side * backAbs) / TEXTURE_METRES, c.top / TEXTURE_METRES],
-          [c.ix, c.top, c.iz, (side * c.inner) / TEXTURE_METRES, c.top / TEXTURE_METRES],
+          [c.bx, topB, c.bz, (side * backAbs) / TEXTURE_METRES, topB / TEXTURE_METRES],
+          [c.ix, topI, c.iz, (side * c.inner) / TEXTURE_METRES, topI / TEXTURE_METRES],
         ],
         want,
       );
