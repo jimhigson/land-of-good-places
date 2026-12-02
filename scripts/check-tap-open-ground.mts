@@ -142,8 +142,9 @@ const note = (line: string): void => void writeSync(2, `${line}\n`);
  *
  * `CHECK_TAP_OPEN_GROUND_SHARE=k/n` takes every n-th park of the manifest,
  * starting at the k-th — how CI splits the sixteen across two runners
- * (`check:served-tap-open-ground` and `-2`), each ~8 minutes on the hosted
- * runner's software renderer. Shared out of the manifest rather than listed,
+ * (`check:served-tap-open-ground` and `-2`): 9.3 and 10.8 minutes on the
+ * hosted runner's software renderer, ~70 s a park (CI run 46865979238).
+ * Shared out of the manifest rather than listed,
  * so a park checked in tomorrow lands in one of the shares without anybody
  * being told. `CHECK_TAP_OPEN_GROUND_SEEDS=5,9` names parks outright.
  */

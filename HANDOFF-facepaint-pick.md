@@ -45,10 +45,16 @@ shard 10) and `-2` (share 2/2, shard 12). Chain verified by parsing scripts:
   (`/Users/jim/.local/share/fnm/node-versions/v26.5.0/installation/bin`).
 - #793 still open: note left on it (whichever merges second drops the workaround).
 
+- CI all green on 2b144a39 (run 46865979238); the check ran on CI with the
+  same numbers as locally: shard 10 part 9.3 min, shard 12 part 10.8 min.
+- preview checked headless at `/spawn?pos=15,-10&facing=0&seed=5` (inside
+  main's red cluster on seed 5, ~30 m south of the stall): 4 taps, 4 walks.
+- scratch files: `scratchpad/facepaint-797/` only (fleet rule).
+
 ## Still to do
 
-- CI green on the head; preview URL from the "Deploy PR preview" comment,
-  `/spawn?pos=-20,15&facing=90&seed=5` (worst red tap on park 5).
+- CI on the last (comment-only) push; fresh preview link from the newest
+  "Deploy PR preview" comment.
 - main CI run 46855528322 red: procgen shard 3 pnpm install
   ERR_PNPM_META_FETCH_FAIL (registry flake) — reported to Overseer, not mine.
 - remove `.claude/worktrees/facepaint-pick-main` when done.

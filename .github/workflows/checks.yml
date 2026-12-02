@@ -106,9 +106,9 @@ jobs:
         #
         # `check:tap-open-ground` (#797) is in 10 and 12, half the checked-in
         # parks each (`check:served-tap-open-ground` and `-2`): each park runs
-        # 90 s of its world before tapping, ~45 s a park on SwiftShader on an
-        # M4 Pro, and those were the two shortest shards (~4.3 and ~2.4 min on
-        # CI run 46855528322).
+        # 90 s of its world before tapping, ~70 s a park on the hosted runner.
+        # Those were the two shortest shards (~4.3 and ~2.4 min on CI run
+        # 46855528322); with it they took 13.8 and 13.0 min (run 46865979238).
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made
