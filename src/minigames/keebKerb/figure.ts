@@ -53,6 +53,11 @@ export interface KeebKerbPose {
   readonly time?: number;
   /** 0..1 through a walk stride: swings the ears and steps the boots. */
   readonly walk?: number;
+  /**
+   * 0..1, default 1: how big the walk's ear swing and boot step are. Ease it
+   * down with speed as it stops; at 0, any `walk` phase is exactly the rest pose.
+   */
+  readonly stride?: number;
   /** Metres per second, up positive: the ears trail behind the motion. */
   readonly vy?: number;
   readonly onGround?: boolean;
@@ -317,6 +322,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       const time = pose.time ?? 0;
       const walk = pose.walk ?? 0;
       const onGround = pose.onGround ?? true;
+      const stride = onGround ? Math.max(0, Math.min(1, pose.stride ?? 1)) : 0;
       const puff = pose.puff ?? 0;
       const open = pose.inhale ?? 0;
       const fullness = pose.full ?? 0;
@@ -338,7 +344,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       const flop = Math.max(-1, Math.min(1, -(pose.vy ?? 0) / 10));
       for (const [index, ear] of ears.entries()) {
         const side = index === 0 ? -1 : 1;
-        const swing = onGround ? Math.sin(walk * Math.PI * 2 + index) * 0.12 : 0;
+        const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
         ear.rotation.z = side * (0.5 + flop * 0.5 + puff * 0.45) + swing;
       }
 
@@ -354,7 +360,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
 
       // Boots: a little step each.
       for (const [index, boot] of boots.entries()) {
-        boot.position.y = onGround ? Math.max(0, Math.sin(walk * Math.PI * 2 + index * Math.PI)) * 0.1 : 0;
+        boot.position.y = stride === 0 ? 0 : Math.max(0, Math.sin(walk * Math.PI * 2 + index * Math.PI)) * 0.1 * stride;
       }
       sprout.rotation.z = Math.sin(time * 2.4) * 0.12 - (pose.facing ?? 0) * 0.1;
     },
