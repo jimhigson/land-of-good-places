@@ -45,7 +45,10 @@ Order: (1) base blockout renders to main ~45 min in, (2) 5-up of forms, (3) cont
 - [x] export src/art/assets/keebKerb.glb + keebKerbLow.glb; read-back verified; Khronos validator 0 errors;
       round-trip skin test (bent chains) fine.
 - [x] ASSET_MANIFEST #45, package.json blend:keeb-kerb / render:keeb-kerb.
-- [ ] waiting on Jim's verdict on the personas. Then: remove the worktrees.
+- [x] Jim on the personas: "looks much better" (approved, Bubble fix stands).
+- [x] glbs validated, told main (head 6f55317b); main tells the engineer to merge the art branch.
+- [ ] stay available for fixes once she is in the game; then remove worktrees
+      (.claude/worktrees/keeb-kerb-blender, .claude/worktrees/keeb-kerb-qa-shots).
 
 ## Decisions since the blockout
 - Ragdoll ears: one skin, joints body→middle→ear-{L,R}-0..3→tip, all rest rotations identity (bones point
