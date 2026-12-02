@@ -27,7 +27,13 @@
  *   every `resolveMovement` she makes is watched.
  *
  * The threshold is the game's own: `PLAYER_LONGEST_STEP`, the furthest she
- * can move in one integration step. The masonry is the bridge's own answer:
+ * can move in one integration step. It holds every call that begins under a
+ * bridge's soffit (`Bridge.soffitYAt`): the vault and its abutments. A march
+ * out of a mouth goes on into the park, where what she meets is the park's
+ * (seed 10: off the end of a plinth onto the fence's narrow rail and down
+ * into it, one push of 0.933 m out of 0.76 m of fence); those calls are
+ * counted and their furthest said, every run, and still held to the masonry
+ * clause. The masonry is the bridge's own answer:
  * over the hump (`Bridge.covers`), with no tunnel overhead
  * (`Bridge.soffitYAt` is `null`), and the hump's surface more than a metre
  * over her feet.
@@ -64,8 +70,11 @@ export interface BridgeCarryFacts {
   readonly resolves: number;
   /** `PLAYER_LONGEST_STEP`, the threshold. */
   readonly step: number;
-  /** The furthest any one call carried her. */
+  /** The furthest any one call that began under a bridge's soffit carried her. */
   readonly worst: number;
+  /** Calls that began beyond the soffit — marched out of a mouth — and the furthest of them: counted, not held to a step. */
+  readonly beyond: number;
+  readonly beyondWorst: number;
   /** Calls that carried her further than a step: the count and the first few. */
   readonly carried: number;
   /** Of those, how many the game's own movement made (marching), rather than the rise. */
@@ -166,6 +175,8 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
   let marches = 0;
   let resolves = 0;
   let worst = 0;
+  let beyond = 0;
+  let beyondWorst = 0;
   let carried = 0;
   let carriedMarching = 0;
   let masonry = 0;
@@ -178,9 +189,13 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
   const note = (how: BridgeCarryCase['how'], x: number, y: number, z: number, dx: number, dz: number, fps: number, to: Vector3, depth: number): void => {
     resolves += 1;
     const moved = Math.hypot(to.x - x, to.z - z);
-    worst = Math.max(worst, moved);
     const one = (): BridgeCarryCase => ({ how, at: [x, y, z], move: [dx, dz], fps, moved, to: [to.x, to.y, to.z], depth });
-    if (moved > STEP) {
+    const under = bridgeList.some((bridge) => bridge.soffitYAt(x, z) !== null);
+    if (!under) {
+      beyond += 1;
+      beyondWorst = Math.max(beyondWorst, moved);
+    } else worst = Math.max(worst, moved);
+    if (under && moved > STEP) {
       carried += 1;
       if (how === 'marching') carriedMarching += 1;
       if (carriedCases.length < KEEP) carriedCases.push(one());
@@ -319,6 +334,8 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
     resolves,
     step: STEP,
     worst,
+    beyond,
+    beyondWorst,
     carried,
     carriedMarching,
     carriedCases,

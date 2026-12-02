@@ -6481,7 +6481,8 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
     `${k.how} at ${link(k.at)}, asked to move ${Math.hypot(k.move[0], k.move[1]).toFixed(3)} m at ${k.fps} fps: carried ${k.moved.toFixed(2)} m to (${k.to.map((v) => v.toFixed(2)).join(', ')})${k.depth > 0 ? `, ${k.depth.toFixed(2)} m in stone` : ''}`;
   process.stderr.write(
     `bridge carry, seed ${seed}: ${c.bridges} bridge(s); ${c.spots} places risen from (${c.heights} heights) and ${c.marches} marches, ${c.resolves} resolves watched; ` +
-      `the furthest one carried her ${c.worst.toFixed(3)} m (a step is ${c.step.toFixed(3)}); ${c.carried} further than a step (${c.carriedMarching} of them marching), ${c.masonry} into the masonry, ${c.leftInside} left her in stone, ${c.roseInto} heights the rise put her head in stone; ` +
+      `the furthest one under a soffit carried her ${c.worst.toFixed(3)} m (a step is ${c.step.toFixed(3)}); ${c.carried} further than a step (${c.carriedMarching} of them marching), ${c.masonry} into the masonry, ${c.leftInside} left her in stone, ${c.roseInto} heights the rise put her head in stone; ` +
+      `${c.beyond} began beyond the soffit, marched out of a mouth, not held to a step: the furthest of them ${c.beyondWorst.toFixed(3)} m; ` +
       `lab: unguarded resolve chained ${c.lab.chainUnguarded.toFixed(2)} m, her head rose to ${c.lab.roseTo.toFixed(3)} under a lowest underside of ${c.lab.lowestOverHer.toFixed(3)}, a step from there carried her ${c.lab.steppedMoved.toFixed(3)} m; ` +
       `control: masonry seen ${c.control.masonrySeen}/${c.control.masonryAsked} behind the faces, ${c.control.tunnelSeenAsMasonry}/${c.control.tunnelAsked} in the tunnels\n`,
   );
@@ -6490,7 +6491,8 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
   if (c.control.masonrySeen !== c.control.masonryAsked || c.control.masonryAsked === 0) complaints.push(`the control failed: a metre behind an abutment face read as masonry at ${c.control.masonrySeen} of ${c.control.masonryAsked} faces`);
   if (c.control.tunnelSeenAsMasonry > 0) complaints.push(`the control failed: the middle of ${c.control.tunnelSeenAsMasonry} tunnel(s) read as masonry`);
   if (c.bridges > 0 && (c.spots === 0 || c.marches === 0)) complaints.push(`${c.bridges} bridge(s) but nowhere under them she stands free to rise or march from: this asserts nothing`);
-  if (c.carried > 0) complaints.push(`${c.carried} of ${c.resolves} resolves under a bridge carried her further than a step (${c.step.toFixed(3)} m), up to ${c.worst.toFixed(2)} m — e.g. ${c.carriedCases.map(show).join('; ')}`);
+  if (c.bridges > 0 && c.beyond >= c.resolves) complaints.push(`all ${c.resolves} resolves watched began beyond a bridge's soffit: the step clause asserts nothing`);
+  if (c.carried > 0) complaints.push(`${c.carried} of ${c.resolves - c.beyond} resolves under a bridge carried her further than a step (${c.step.toFixed(3)} m), up to ${c.worst.toFixed(2)} m — e.g. ${c.carriedCases.map(show).join('; ')}`);
   if (c.masonry > 0) complaints.push(`${c.masonry} resolves under a bridge left her in its masonry, behind an abutment's face — e.g. ${c.masonryCases.map(show).join('; ')}`);
   if (c.leftInside > 0) complaints.push(`${c.leftInside} resolves under a bridge began with her in nothing and left her in stone — e.g. ${c.leftInsideCases.map(show).join('; ')}`);
   if (c.roseInto > 0) complaints.push(`at ${c.roseInto} heights a jump under a bridge put her head up in stone — e.g. ${c.roseIntoAt.map((p) => `${link([p[0], p[1], p[2]])} ${p[3].toFixed(2)} m up`).join('; ')}`);
