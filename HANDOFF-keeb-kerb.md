@@ -237,17 +237,31 @@ Preview 63fff181 verified headless (phone+desktop, 0 errors): https://pr-795-63f
       glbFigure in main.ts -> "FAIL src/minigames/keebKerb/glbFigure.ts is in the boot set" + the JSON.
 - [x] R2 skeleton.dispose() in glbFigure dispose. check:keeb-kerb-browser "visits": 3 open/leave cycles,
       green 75/75/75 textures, 754 geometries. RED (no skeleton.dispose): 80/85/90 -> "each visit leaves 5 texture(s)".
-- [ ] R3 check:keeb-kerb "whole of her" (~l.605) + "personality" (~l.1053) measure createHero(ARTIST_HERO);
-      glb ears at 30/90/144 fps (frame-rate drift clause); reprove red (reviewer's mutation: frameStep = drive.frame).
-- [ ] R5 EAR_ROOT/EAR_CLEAR from keebKerbPersonas.json (ask Artist aa635d6f41e720ef5 to export);
-      power colours ONE owner: PALETTE via JSON accents (outfits.ts / abilities.ts / look.ts hex);
-      slotColour must throw/warn on a missing PALETTE name, not fall back silently.
+- [x] R3 08274604. whole-of-her, personality, ragdoll all on createHero(ARTIST_HERO), 30/60/90/120/144.
+      FOUND + FIXED a real bug: EarChain.advance lerped decomposed head matrices; her matrix is sheared, so
+      sub-steps saw a different head (joint drift 0.52 @144, 0.59 @30 vs 120). Now decomposes only the
+      frame's move about the head's position (rigid), keeps shear: 0.062 @60/90/144 (EAR_RATE_DRIFT 0.07),
+      0.215 @30 (HERO_RATE_DRIFT_30 0.3, Boing; others < 0.13). Silhouettes measured facing 1 (as drawn):
+      closest 0.30 (0.24 straight on, a view the game never shows). Primitive ragdoll run removed.
+      RED (3 mutations, one run, 76 failures): frameStep=drive.frame -> "at 60 fps an ear joint drifts 0.670";
+      rig.paint(null) -> "no power and bubble paint her checks the same"; face always calm -> "personality:
+      the figure draws 'cheerful' exactly as it draws 'calm'".
+- [x] R5 58c5d077. Artist @98392e26 merged; EAR_ROOT/EAR_CLEAR = TABLES.earClearance (throws if missing/<=0).
+      Power colours: PALETTE keeb* names (values unchanged); ABILITY is the one table (colour, accent,
+      palette); outfits read ABILITY[x].palette + PALETTE names. slotColour throws (missing accent, unknown
+      PALETTE name, unknown slot); base accent slots = ear colour on purpose (measured: all accent vertices
+      are on power-only meshes). RED (probe, control NO THROW first): 5 JSON mutations all throw with names.
+      NOT moved: look.ts (her own colours; a no-import leaf the charm/pet read; already one owner),
+      levels.ts/view.ts/props.ts scenery hex (not power colours) -- report to main.
 - [x] Q1 KeebKerb.cardAnswered() spends presses every frame of clear/finale; only after opensAt counts;
       TUNING.finaleLockout 2 s (cards keep 0.5). Browser clause mashThroughLockout (game clock, DEV handle
       phaseTime/cardPressesIgnored): green 13 + 37 presses thrown away. RED (old queue): "level 1's card:
       8 Space press(es) during its lockout closed it ('play', level 2)" + finale "('left the game')".
-- [ ] Q2 touch-appropriate tips for EVERY power (like the swallow tip); toast wraps within 390 px.
-- [ ] Q3 soften base's mid-air "determined" frown (reads as Spark's cross).
-- Review item 4 (enemies primitive): Jim says leave them. Should-fix (not required): 120 fps cost in ms,
-  load waterfall (start hero glb in parallel in loadKeebKerb), sim-time deadlines in browser check,
-  charm identity as a committed clause, stale PR body.
+- [x] Q2 5dfbe05d touchTip per power + fall tip; toast wraps (max-content, max-width calc(100% - 2rem - safe areas)).
+      TODO verify at 390 px headless.
+- [x] Q3 Artist @4173e5fc (determined eye cell only, smiling squint); merged + repacked 400ee2f6.
+- Review item 4 (enemies primitive): Jim says leave them. Should-fix (not required):
+  [x] 120 fps cost: hero.pose+matrices, headless Chromium, 2880 frames 5 looks: 0.116 ms mean (Mac),
+      0.474 mean / 1.0 p95 at CPU x4, 0.728 / 1.5 at x6 (scratch herocost.mts). Not a real phone.
+  [x] load waterfall 8207de66 (api.ts HERO_GLB_CHUNK started with the game chunk).
+  [ ] sim-time deadlines in browser check, charm identity clause, stale PR body.
