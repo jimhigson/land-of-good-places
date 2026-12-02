@@ -670,15 +670,18 @@ function widestCompanion(): number {
  * 1.46 m wide for 1.25 m tall in the file's own units, arms alone 1.36 m. At
  * {@link PET_RENDER_HEIGHT} that is 1.70 m across: wider than she is, and
  * asleep (a pet in bed is rolled onto its side, so its width is how high it
- * stands) it goes up through its bed's canopy, which is exactly what
- * `check:hotel` caught on the first Keeb-Kerb pet at 1.61 m. Folding its ears
- * cannot help this one, as it did that one: the glb's ears fold from 1.49 m
- * to 1.45 m, and the arms do not fold at all.
+ * stands) up through its bed's canopy — measured so on the first Keeb-Kerb
+ * pet at 1.61 m, whose outer ferris chair also put an ear through the glass
+ * (`check:gondola-sightline`). Folding its ears cannot help this one, as it
+ * did that one: the glb's ears fold from 1.49 m to 1.45 m in the file's
+ * units, and the arms do not fold at all.
  *
- * So it is scaled to the widest other companion's width, which every bed,
- * every gondola seat and every slide already fits. Every other pet is taller
- * than it is wide, so for them the height still decides and nothing changes;
- * `check:assets` holds both halves of the rule on the built pets.
+ * So it is scaled to the widest other companion's width (the puff's), which
+ * every bed, every gondola seat and every slide already fits: measured asleep
+ * it is 0.83 × 1.23 (up) × 1.00 m against the puff's 1.28 × 1.23 × 1.53, so
+ * the beds `petBedFit` sizes are unchanged. Every other pet is taller than it
+ * is wide, so for them the height still decides; `check:assets` holds both
+ * halves of the rule on the built pets.
  *
  * Returns the height it stands, for {@link CreatureHandle.height}.
  */
