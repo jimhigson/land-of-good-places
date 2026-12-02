@@ -102,8 +102,9 @@
  *   and ±1.5 px at 8 Hz, at any frame rate fast enough to have frames 50 ms
  *   apart; below 4 Hz two swings no longer fit in the window, and that is a
  *   drift, which the band owns. Measured at 120 fps, desktop, closest zoom
- *   (±3 cm is ±6.5 px there): 4 Hz caught with 4 reversals, 8 Hz with 7 to
- *   8, 15 Hz with 10 to 12.
+ *   (±3 cm is ±6.5 px there), `MUTATE=sine` on all four walks: 4 Hz caught
+ *   with 4 to 5 reversals, but only just — its swings sit 1.0 to 2.0 px off
+ *   the path, over a 1 px floor — 8 Hz with 7, 15 Hz with 13 to 14.
  *
  *   It took three tries. The first version only saw motion reversing on
  *   *every* frame, and a ±3 cm wobble four frames long — 13 px a step at the
