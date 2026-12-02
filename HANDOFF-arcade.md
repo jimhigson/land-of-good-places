@@ -78,9 +78,22 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   A = 342b59c4 failed restarts (causes); B = 342b59c4 with `arcadeTallObstacle()` dropped
   (worktree arcade-noh, uncommitted patch); C = origin/main 951a453d (no arcade).
   Worktrees arcade-noh and arcade-main are throwaway — remove when done.
-- The 3-lane solve was stopped for this; restart it at the end (from restart 0 again).
+- RESULT (sent to Overseer): height is NOT the cause. A fails 0,1,2,3,5,7,8; B (no height) builds
+  r0 only, fails 1–6; C (main) builds 10/12. Causes A/B: castle-crossing 2/1, 40M-step plan budget
+  4/4, paving under booth 1/0, railway dead-end 0/1. The arcade's PLOT presence drives ~80% build
+  failure vs ~17% on main. No height change requested.
+- Seed-5 solve resumed from restart 20 in arcade-solve with an UNCOMMITTED scratch patch to
+  scripts/lib/parkFiles.mts (`ARCADE_RESTART_FROM` → acceptParkInRange). Log solve-5d.log. The
+  written park's acceptance log covers restarts 20+ only (0–19 rejected in solve-5c.log).
 
-## Pending: Keeb-Kerb restyle (Jim, 2 Dec)
+## Keeb-Kerb charm
+- a6087f97: charm = `createKeebKerbFigure({ size: KEEB_KERB_CHARM_WIDTH, detail: 'low' })` from
+  `minigames/keebKerb/figure.ts` (game branch). Do NOT edit `art/style/checkerSphere.ts` (the game
+  branch owns a byte-for-byte copy; ask the Overseer for changes). Screenshots on qa-screenshots
+  arcade-791/keeb-kerb-charm-{close,turnaround}.png. Attract screen still drawn in 2D by
+  `arcadeRoomAssets.ts` drawKeebKerb from look.ts.
+
+## Done: Keeb-Kerb restyle (Jim, 2 Dec) — see "Keeb-Kerb charm" below
 - Keeb-Kerb is now a round puffy ball in yellow-and-pink checks (keeps ears, sprout, boots).
   The game engineer adds the checks to `look.ts` (two colours + a check size). When it lands on
   feat/keeb-kerb-791: merge, then make the keychain charm (`art/models/keychains.ts`
