@@ -49,6 +49,9 @@ Two modes, not one:
 - `pnpm run build:parks` (LGP_LANES=4) in this worktree, log scratchpad/cruiser-station/
   build-parks.log; my PIDs zsh 15879 / pnpm 15881 / node 15888. DO NOT edit park-closure
   source here while it runs. (PID 1330 is the arcade agent's build:parks — not mine.)
+- Validation verdict (source 73df1981ede1): accepted 1 2 5 6 8 9 12 (12 took 75 min, load 100+);
+  rejected 0 3 4 7 10 11 13 14 15, all by "stops at its own platform" with main's exact numbers.
+  Now solving those 9. If killed: `LGP_SEEDS=<the unsolved ones> pnpm run build:parks`.
 
 ## Next
 - Mutation proof of both halves of the keep (disable clear half / finishes half in -f, expect
