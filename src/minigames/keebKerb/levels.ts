@@ -56,7 +56,11 @@ export interface LevelTheme {
   readonly trunk: number;
   readonly flower: number;
   readonly flowerCentre: number;
-  /** Enemy body colour. */
+  /**
+   * The plain creatures' body colour. Never a power's colour (`abilities.ts`:
+   * aqua, yellow, green, violet), so a creature that carries a power stands
+   * out from the crowd by colour as well as by what it wears.
+   */
   readonly enemy: number;
   readonly enemyAccent: number;
   /** True for the night level: stars in the sky, glowing berries. */
@@ -199,8 +203,8 @@ const CLOUDS: LevelDefinition = {
     trunk: 0xb0a0e8,
     flower: 0xfff3a6,
     flowerCentre: 0xff9ec7,
-    enemy: 0xb9e8ff,
-    enemyAccent: 0xffffff,
+    enemy: 0xffc49a,
+    enemyAccent: 0xfff1e0,
     puffyPlatforms: true,
   },
   screens: [
@@ -308,8 +312,8 @@ const CANDY: LevelDefinition = {
     trunk: 0xffffff,
     flower: 0xffe066,
     flowerCentre: 0xff7fb6,
-    enemy: 0xc9a9ff,
-    enemyAccent: 0xff7fb6,
+    enemy: 0xffa25c,
+    enemyAccent: 0xfff0a8,
   },
   screens: [
     [
@@ -416,8 +420,8 @@ const NIGHT: LevelDefinition = {
     trunk: 0x6b5bb0,
     flower: 0xfff3a6,
     flowerCentre: 0xffffff,
-    enemy: 0xffd84d,
-    enemyAccent: 0xfff3a6,
+    enemy: 0xff9ad5,
+    enemyAccent: 0xffe0f0,
     night: true,
   },
   screens: [

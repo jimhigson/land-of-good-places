@@ -10,6 +10,9 @@
  * 2. **The top row is open**: no ground and no star block in it, anywhere. Floating
  *    is unlimited, so open air along the ceiling is what guarantees there is
  *    always a way over everything.
+ * 2b. **A plain creature never wears a power's colour**: its hue is at least
+ *    {@link MIN_HUE_APART} degrees from every power's, so the ones carrying a
+ *    power stand out by colour as well as by what they wear.
  * 3. **Flags are never far apart**: start → flag → … → goal, no stretch longer
  *    than {@link MAX_CHECKPOINT_GAP} metres, so a fall never costs much.
  * 4. **A scripted run finishes it**: walk right and press jump every
@@ -55,7 +58,7 @@ import {
   type KeebInput,
   type Sim,
 } from '../src/minigames/keebKerb/sim.ts';
-import { ABILITIES, type Ability } from '../src/minigames/keebKerb/abilities.ts';
+import { ABILITIES, ABILITY, type Ability } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
@@ -74,6 +77,8 @@ const MAX_CHECKPOINT_GAP = 40;
  * Measured 2 December: every pair 0.37 or more, Leaf against Boing 0.60.
  */
 const MIN_SILHOUETTE_CHANGE = 0.25;
+/** Degrees of hue between a level's plain creatures and any power's colour. Was 3 (clouds, Bubble), 4 (candy, Boing) and 2 (night, Spark). */
+const MIN_HUE_APART = 12;
 /** How far, across, from where a power's creature is drawn she may stand to suck it in. */
 const CATCH_REACH = 3.2;
 
@@ -117,6 +122,16 @@ for (const [index, definition] of LEVELS.entries()) {
     if (tile === TILE_SOLID || tile === TILE_STAR) blocked.push(tx);
   }
   if (blocked.length > 0) fail(`${name}: the top row is blocked at columns ${blocked.join(', ')} — floating over must always be possible`);
+
+  // 2b. Plain creatures never wear a power's colour.
+  const hue = (hex: number): number => new Color(hex).getHSL({ h: 0, s: 0, l: 0 }).h * 360;
+  for (const ability of ABILITIES) {
+    const apart = Math.abs(hue(definition.theme.enemy) - hue(ABILITY[ability].colour));
+    const degrees = Math.min(apart, 360 - apart);
+    if (degrees < MIN_HUE_APART) {
+      fail(`${name}: its plain creatures (#${definition.theme.enemy.toString(16)}) are ${degrees.toFixed(0)}° of hue from ${ABILITY[ability].name}'s colour (#${ABILITY[ability].colour.toString(16)}), need ${MIN_HUE_APART}°`);
+    }
+  }
 
   // 3. Flags are never far apart.
   const stops = [...level.checkpoints.map((checkpoint) => checkpoint.x), level.goal.x].sort((a, b) => a - b);
