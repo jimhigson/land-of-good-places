@@ -62,6 +62,16 @@ export interface PerfFrame {
   readonly tris: number;
   /** Bytes, or `null` where the browser does not say (Safari, Firefox). */
   readonly heap: number | null;
+  /**
+   * Whether a cover held this frame back (`RevealHold`, `core/viewWarmup.ts`):
+   * drawn behind the cover or not drawn at all, so never seen. A held frame's
+   * `draws` say nothing about what she sees — the boot's cover draws 0 a frame
+   * while the park's programs link and then, once, the whole park unculled
+   * under each of its lightings (`ShaderWarmup.drawEverything`), about ten
+   * times an ordinary frame. A count of what she sees leaves these out
+   * (`check:render-budget`).
+   */
+  readonly held: boolean;
 }
 
 /** The summary the overlay draws and the "copy JSON" button copies. */
@@ -270,6 +280,7 @@ export class PerfProbe {
       draws: this.renderer.info.render.calls,
       tris: this.renderer.info.render.triangles,
       heap: memory ? memory.usedJSHeapSize : null,
+      held,
     };
     if (this.ring.length >= CAPACITY) this.ring.shift();
     this.ring.push(frame);
