@@ -238,6 +238,10 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   hotel: { path: '/hotel', clock: 1, space: 'hotel.', offDraws: 17, offTris: 52_288 },
   library: { path: '/library', clock: 1, space: 'library', offDraws: 18, offTris: 211_256 },
   'reptile house': { path: '/reptile-house', clock: 1, space: 'reptileHouse', offDraws: 18, offTris: 297_312 },
+  // The arcade (#791), measured on feat/arcade-791, seed 5, Apple M4 Pro: all
+  // eight off-screen draws are the room's children's ponytails
+  // (`npcs/kid/hair.ponytail`, frustumCulled=false), none the arcade's own.
+  arcade: { path: '/arcade', clock: 1, space: 'arcade', offDraws: 8, offTris: 2_112 },
   'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 5, offTris: 40_132 },
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },

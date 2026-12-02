@@ -52,7 +52,8 @@ import {
   REPTILE_HOUSE_ORIGIN_Z,
   REPTILE_LOG_CENTRE_X,
 } from '../src/world/reptileHouse/layout.ts';
-import { SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from '../src/world/spaces.ts';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from '../src/world/spaces.ts';
+import { ARCADE_ARRIVAL, ARCADE_KEEB_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
 import {
   LIBRARY_ARRIVAL,
   LIBRARY_DESK_STAND,
@@ -262,6 +263,62 @@ function libraryCheck(
   };
 }
 
+/**
+ * **An `/arcade` link lands inside the arcade's room, on `spot`** (room-local,
+ * converted to world from `world/arcade/layout.ts`'s own origin), facing the
+ * way the spot faces — `libraryCheck`'s shape, for the same race: it waits for
+ * inside *and* on the spot, never `inside` alone.
+ *
+ * With `gameOpen`, Keeb-Kerb's game must also be what the screen shows
+ * (`MiniGameHost.hidesPark`): `/keeb-kerb` is the arcade's cabinet, opened.
+ */
+function arcadeCheck(path: string, spot: { readonly x: number; readonly z: number; readonly facing: number }, what: string, gameOpen = false): DeepLinkCheck {
+  return {
+    path,
+    assert: async (page) => {
+      const want = { x: ARCADE_ORIGIN_X + spot.x, z: ARCADE_ORIGIN_Z + spot.z };
+      await page
+        .waitForFunction(
+          ({ x, z, tolerance, gameOpen }) => {
+            const g = (window as unknown as { game?: any }).game;
+            const p = g?.player?.position;
+            const here = g?.world?.arcade?.playerIsInside === true && !!p && Math.hypot(p.x - x, p.z - z) <= tolerance;
+            return here && (!gameOpen || g?.miniGames?.hidesPark === true);
+          },
+          { x: want.x, z: want.z, tolerance: CASTLE_TOLERANCE, gameOpen },
+          { timeout: 15000 },
+        )
+        .catch(() => {});
+      const s = await page.evaluate(() => {
+        const g = (window as unknown as { game?: any }).game;
+        return {
+          hasGame: !!g,
+          inside: g?.world?.arcade?.playerIsInside ?? null,
+          playerPos: g?.player?.position ? { x: g.player.position.x, z: g.player.position.z } : null,
+          facing: typeof g?.player?.facing === 'number' ? (g.player.facing as number) : null,
+          showing: g?.miniGames?.hidesPark ?? null,
+        };
+      });
+      if (!s.hasGame) return { ok: false, detail: 'window.game never appeared' };
+      if (s.inside !== true) return { ok: false, detail: `the arcade was not entered (inside=${s.inside})` };
+      if (!s.playerPos) return { ok: false, detail: 'the player had no position' };
+      const space = spaceAt(s.playerPos.x, s.playerPos.z);
+      const off = Math.hypot(s.playerPos.x - want.x, s.playerPos.z - want.z);
+      if (space !== SPACE_ARCADE || off > CASTLE_TOLERANCE) {
+        return { ok: false, detail: `asked for ${what}, room (${spot.x}, ${spot.z}) = world (${want.x}, ${want.z}); she is in '${space}' at (${s.playerPos.x.toFixed(1)}, ${s.playerPos.z.toFixed(1)}), ${off.toFixed(1)} m off` };
+      }
+      if (gameOpen && s.showing !== true) return { ok: false, detail: `at ${what}, ${off.toFixed(2)} m off, but Keeb-Kerb's game is not on screen (hidesPark=${s.showing})` };
+      if (s.facing === null) return { ok: false, detail: `on ${what}, but the player reported no facing to read` };
+      const asked = (spot.facing * Math.PI) / 180;
+      const turn = Math.abs(Math.atan2(Math.sin(s.facing - asked), Math.cos(s.facing - asked)));
+      if (turn > FACING_TOLERANCE) {
+        return { ok: false, detail: `on ${what}, ${off.toFixed(2)} m off, but facing ${s.facing.toFixed(3)} rad where it should be ${asked.toFixed(3)} (${spot.facing}°)` };
+      }
+      return { ok: true, detail: `inside the arcade, ${off.toFixed(2)} m from ${what}, facing ${s.facing.toFixed(3)} rad${gameOpen ? ", Keeb-Kerb's game on screen" : ''}` };
+    },
+  };
+}
+
 /** Where `/library?at=` is asked to stand: the secret shelf's stand spot, to the centimetre a URL carries. */
 const LIBRARY_AT = { x: Number(LIBRARY_SECRET_STAND.x.toFixed(2)), z: Number(LIBRARY_SECRET_STAND.z.toFixed(2)) };
 
@@ -294,6 +351,16 @@ const LIBRARY_SIT_PATH = `/library?sit=${LIBRARY_SIT_NUMBER}&story=now`;
 const REPTILE_AT = { x: REPTILE_LOG_CENTRE_X, z: 0 };
 
 const CHECKS: DeepLinkCheck[] = [
+  // The arcade (#791): in at the door, at a spot in the room (Keeb-Kerb's
+  // controls — which face 180°, the arrival's own bearing, so there the
+  // position is what tells an honoured at= from a dropped one), and the game
+  // opened at its cabinet. Primed inside, so the returning-save run must move her.
+  arcadeCheck('/arcade', ARCADE_ARRIVAL, 'the arrival'),
+  {
+    ...arcadeCheck(`/arcade?at=${ARCADE_KEEB_STAND.x},${ARCADE_KEEB_STAND.z}&facing=${ARCADE_KEEB_STAND.facing}`, ARCADE_KEEB_STAND, ARCADE_KEEB_STAND.what),
+    primerPath: '/arcade',
+  },
+  { ...arcadeCheck('/keeb-kerb', ARCADE_KEEB_STAND, ARCADE_KEEB_STAND.what, true), primerPath: '/arcade' },
   libraryCheck('/library', LIBRARY_ARRIVAL, 'the arrival'),
   // At a spot in the reading room: in front of the secret shelf, turned to it —
   // the room-local point converted back to world from the layout's own table.

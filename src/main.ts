@@ -235,6 +235,10 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // swung open, the baby dragon ahead — `Library.requestEnterDen`. It skips
   // the find (pulling the gold book), so the session is never saved.
   '/library-den': 'libraryDen',
+  // The arcade's building from outside (#791): on the plot's doormat, facing
+  // the coin-door — `Arcade.requestEnterDoor`. The room itself is `/arcade`,
+  // its own `DeepLink` kind below.
+  '/arcade-door': 'arcadeDoor',
 };
 
 /**
@@ -403,6 +407,14 @@ type DeepLink =
    */
   | { readonly kind: 'book'; readonly bookId: string }
   /**
+   * `/arcade` (#791) — **into the arcade's room**, just in from the coin-door
+   * and facing up the room at Keeb-Kerb's cabinet; `/arcade?at=x,z&facing=deg`
+   * stands her at that room-local spot instead (`world/arcade/layout.ts`: +X
+   * east, +Z towards the camera, the door in the south wall). Read by
+   * `Game.enterArcadeSpawn`.
+   */
+  | { readonly kind: 'arcade'; readonly at?: { readonly x: number; readonly z: number; readonly facing?: number } }
+  /**
    * `/keeb-kerb` — The Adventures of Keeb-Kerb, open over the park on the first
    * frame (#791), the way a `RIDE_DEEP_LINKS` entry opens a curtain game; and
    * `/keeb-kerb?level=N` starts straight into level N (counting from 1).
@@ -431,8 +443,30 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (pathname === '/reptile-house') return parseReptileLink(search);
   if (pathname === '/library') return parseLibraryLink(search);
   if (pathname === '/book') return parseBookLink(search);
+  if (pathname === '/arcade') return parseArcadeLink(search);
   if (pathname === '/keeb-kerb') return parseKeebKerbLink(search);
   return null;
+}
+
+/** `/arcade?at=x,z&facing=deg` — see the `DeepLink` kind. Built the way `parseReptileLink` is. */
+function parseArcadeLink(search: string): DeepLink {
+  const params = new URLSearchParams(search);
+  const raw = params.get('at');
+  const at = parseSpawnPoint(raw);
+  const facingRaw = params.get('facing');
+  const link: { kind: 'arcade'; at?: { x: number; z: number; facing?: number } } = { kind: 'arcade' };
+  if (at) {
+    const spot: { x: number; z: number; facing?: number } = { x: at.x, z: at.z };
+    const facing = facingRaw === null ? Number.NaN : Number(facingRaw);
+    if (Number.isFinite(facing)) spot.facing = facing;
+    link.at = spot;
+  } else if (raw !== null) {
+    console.warn(
+      `Land of Good Places: /arcade could not read at=${raw} — expected "x,z" in the ` +
+        "arcade room's own metres. Standing just in from the door instead.",
+    );
+  }
+  return link;
 }
 
 /** `/keeb-kerb?level=N` — see the `DeepLink` kind. A bad `level` opens the title card, loudly. */
@@ -1534,6 +1568,16 @@ async function finishLaunch(
           );
         }
         break;
+      case 'arcade':
+        // Fails loud, like `/library`: a room that will not open is the thing
+        // this link exists to check.
+        if (!game.enterArcadeSpawn(deepLink.at)) {
+          console.error(
+            'Land of Good Places: /arcade did not enter the arcade — see Arcade.requestEnter ' +
+              '(she may be riding, or a change of space is already running).',
+          );
+        }
+        break;
       case 'arrive':
         // **`?at=` is the one thing this arm does.** It runs the sequence
         // forward to the named beat by *playing* it — see
@@ -1562,20 +1606,27 @@ async function finishLaunch(
         // building no arrival for `arriveByBus: true`, which is its own bug.
         break;
       case 'keebKerb': {
+        // **At the cabinet** (#791): into the arcade, standing at Keeb-Kerb's
+        // controls, and the game opened there once the door's iris has
+        // cleared — so closing it lands her in the arcade, not wherever the
+        // park happened to spawn her. The game itself is opened exactly as
+        // before: no durable mark, progress and completion logged, never saved.
         const level = deepLink.level;
-        const opened = game.miniGames.openGame({
-          id: KEEB_KERB_ID,
-          accent: KEEB_KERB_ACCENT,
-          create: () =>
-            loadKeebKerb({
-              reachedLevel: level ?? 0,
-              finished: false,
-              ...(level === null ? {} : { startLevel: level }),
-              onProgress: (reached) => console.info(`/keeb-kerb: onProgress(${reached}) — a deep link saves nothing`),
-              onComplete: () => console.info('/keeb-kerb: onComplete() — a deep link awards nothing'),
-            }),
-        });
-        if (!opened) console.error('Land of Good Places: /keeb-kerb did not open the game — MiniGameHost.openGame refused it.');
+        const queued = game.enterKeebKerbSpawn(() =>
+          game.miniGames.openGame({
+            id: KEEB_KERB_ID,
+            accent: KEEB_KERB_ACCENT,
+            create: () =>
+              loadKeebKerb({
+                reachedLevel: level ?? 0,
+                finished: false,
+                ...(level === null ? {} : { startLevel: level }),
+                onProgress: (reached) => console.info(`/keeb-kerb: onProgress(${reached}) — a deep link saves nothing`),
+                onComplete: () => console.info('/keeb-kerb: onComplete() — a deep link awards nothing'),
+              }),
+          }),
+        );
+        if (!queued) console.error('Land of Good Places: /keeb-kerb did not enter the arcade — see Arcade.requestEnter (she may be riding, or a change of space is already running).');
         break;
       }
       case 'book':

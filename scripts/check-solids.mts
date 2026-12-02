@@ -315,6 +315,7 @@ const sample = park.sample;
  * - Out of the park: clause 7, at every height.
  */
 const ROOF_KINDS: Readonly<Record<string, string>> = {
+  'arcade roof': "the arcade's roof",
   'castle roof deck': "the castle's roof",
   'library roof': "the library's roof",
   'reptile house roof': "the reptile house's roof",
@@ -1365,6 +1366,8 @@ function guardSegment(solid: SolidView): { ax: number; az: number; bx: number; b
   };
 }
 const scratchBody = new Vector3();
+/** How far inside something her body may be where `resolve` has carried her: it ends in exact contact (`WEDGE_DEPTH`'s doc), so only rounding. */
+const STAND_CONTACT = 1e-3;
 const boundsOfSpace = (name: string): ParkBoundary => spaceRuns.find((run) => run.name === name)?.bounds ?? GARDEN_PLAY_BOUNDARY;
 if (spacesInPart.length) {
   console.log('\n9. ALONG THE TOPS — the length of every wall top and rim she reaches, and up every wall a step high, without a hop:');
@@ -1518,9 +1521,43 @@ if (spacesInPart.length) {
     // hard behind a wall a step high is a wall to her there, not a step (seed
     // 15's wooden wall at (31.4, 58.6): a bush 0.07 m past its far face, 0.65 m
     // over its top).
-    const inX = sim.position.x + dx * (gap + 0.02);
-    const inZ = sim.position.z + dz * (gap + 0.02);
-    const roomless = solid.depthAt(inX, inZ) >= 0 && collision.deepestSolidOverlap(scratchBody.set(inX, solid.topAt(inX, inZ), inZ), PLAYER_RADIUS, 0, undefined, KID_HEIGHT) > 0.02;
+    //
+    // **Asked where she would stand on it, which is not always its face.** The
+    // game stands her on a top only once her middle is over where it can be
+    // stood on (`standsAt`). A garden wall's top is stood on where its boards
+    // are drawn, shifted along the lean (`toppedShifted`), so that can start
+    // some way in from the footprint she bumps. Seed 5's 0.53 m wooden wall at
+    // (-25.5, 60.7) has a bush 0.18 m past its far face, 0.5 m over its top.
+    // Its face is at z 60.52, and its top can first be stood on at 60.66,
+    // 0.14 m in. `resolve` held her at 60.644, 6 mm from the bush, so her middle
+    // never got over the top. Stood at 60.66, the bush would be 0.013 m inside
+    // her. Asked at the face, as this was, there was room, and it read "stopped
+    // dead"; the game stopped her because there is no room where it would
+    // stand her, which is seed 15's case.
+    //
+    // So the first point along her line where the top can be stood on is the
+    // one asked. Where it lies beyond the face, her body has to be carried
+    // there by `resolve`, which ends in exact contact (`WEDGE_DEPTH`'s own
+    // doc), so any overlap there beyond `STAND_CONTACT` leaves her no room.
+    // Where the top can be stood on at the face itself, or her line never
+    // crosses such a point, the face is asked with its tolerance, as before.
+    const faceX = sim.position.x + dx * (gap + 0.02);
+    const faceZ = sim.position.z + dz * (gap + 0.02);
+    let inX = faceX;
+    let inZ = faceZ;
+    let beyondFace = false;
+    for (let s = gap + 0.02; s <= gap + 2 * solid.halfWidth + 0.02; s += 0.005) {
+      const px = sim.position.x + dx * s;
+      const pz = sim.position.z + dz * s;
+      if (solid.standsAt(px, pz)) {
+        inX = px;
+        inZ = pz;
+        beyondFace = s > gap + 0.02;
+        break;
+      }
+    }
+    const overlap = collision.deepestSolidOverlap(scratchBody.set(inX, solid.topAt(inX, inZ), inZ), PLAYER_RADIUS, 0, undefined, KID_HEIGHT);
+    const roomless = solid.depthAt(inX, inZ) >= 0 && overlap > (beyondFace ? STAND_CONTACT : 0.02);
     return { outcome: roomless ? 'no room' : 'stopped', asked };
   };
   let jitterSeed = 1;

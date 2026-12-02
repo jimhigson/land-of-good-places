@@ -229,6 +229,9 @@
     "check:boot-chunk": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-boot-chunk.mts",
     "pack:doorframes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-doorframes-asset.mts",
     "blend:doorframes": "blender --background --factory-startup --python-exit-code 1 --python art/blend/doorframes_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/doorframes_export.py && pnpm run pack:doorframes",
+    "pack:arcade": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-arcade-asset.mts",
+    "blend:arcade": "blender --background --factory-startup --python-exit-code 1 --python art/blend/arcade_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/arcade_export.py && pnpm run pack:arcade",
+    "render:arcade": "blender --background --factory-startup --python-exit-code 1 --python art/blend/arcade_render.py",
     "render:doorframes": "blender --background --factory-startup --python-exit-code 1 --python art/blend/doorframes_render.py",
     "check:doorframes-glb": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-doorframes-glb.mts",
     "check:doorframes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-doorframes.mts"

@@ -14,7 +14,7 @@ import { hexToCss, PALETTE } from '../core/palette';
 import { saveFlags } from '../state/flags';
 import { BOOKS, PICTURE_BOOKS, bookCollectionId, type LibraryBook } from '../world/library/books';
 import { booksRead, everyPictureBookRead, isBookRead } from '../world/library/readBooks';
-import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy } from './DexPrize';
+import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
 
 /**
  * The Cute-o-dex — the collection book.
@@ -150,6 +150,15 @@ export class CuteODex {
   private readonly prize: DexPrize;
   /** The every-book-read celebration (#717) — the same prize, its own words. */
   private readonly bookPrize: DexPrize;
+  /**
+   * **Every other prize moment in the park** — the same celebration with its
+   * own words, raised by whoever knows the moment has come (the arcade's
+   * Keeb-Kerb keychain, #791: `celebrate`). Kept here, one per copy, so the
+   * screen gating that already knows about the two above (`isOpen`, `close`)
+   * covers them without a third list anywhere else.
+   */
+  private readonly moments = new Map<PrizeCopy, DexPrize>();
+  private readonly prizeContainer: HTMLElement;
   private readonly unsubscribe: () => void;
   /** The library's reader, once `Game` has built it. */
   private reader: DexBookReader | null = null;
@@ -258,6 +267,7 @@ export class CuteODex {
     // Closing either one looks again, because the other may be waiting for
     // the screen: the two never show at once.
     const lookAgain = (): void => this.refresh();
+    this.prizeContainer = container;
     this.prize = new DexPrize(container, DEX_PRIZE_COPY, lookAgain);
     this.bookPrize = new DexPrize(container, BOOK_PRIZE_COPY, lookAgain);
 
@@ -266,7 +276,23 @@ export class CuteODex {
   }
 
   get isOpen(): boolean {
-    return this.open || this.prize.isOpen || this.bookPrize.isOpen;
+    return this.open || this.prize.isOpen || this.bookPrize.isOpen || [...this.moments.values()].some((moment) => moment.isOpen);
+  }
+
+  /**
+   * **Celebrate a prize** with the Cute-o-dex's own full-screen moment —
+   * confetti, fireworks, the prize marching past and a note to the grown-up —
+   * in `copy`'s words. The caller owns *when*; this owns *what*. Never over
+   * another prize: one already showing is left alone and this one is dropped.
+   */
+  celebrate(copy: PrizeCopy, items: readonly PrizeParadeItem[]): void {
+    if (this.isOpen) return;
+    let moment = this.moments.get(copy);
+    if (!moment) {
+      moment = new DexPrize(this.prizeContainer, copy, () => this.refresh());
+      this.moments.set(copy, moment);
+    }
+    moment.show(items, gameStore.get().player.name);
   }
 
   /**
@@ -323,6 +349,12 @@ export class CuteODex {
       this.bookPrize.close();
       return;
     }
+    for (const moment of this.moments.values()) {
+      if (moment.isOpen) {
+        moment.close();
+        return;
+      }
+    }
     if (!this.open) return;
     this.open = false;
     this.root.dataset.open = 'false';
@@ -338,6 +370,7 @@ export class CuteODex {
     this.unsubscribe();
     this.prize.dispose();
     this.bookPrize.dispose();
+    for (const moment of this.moments.values()) moment.dispose();
     this.root.remove();
     this.button.remove();
   }
