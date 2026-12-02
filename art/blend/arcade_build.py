@@ -953,7 +953,7 @@ FLOOR_THICKNESS = 0.3
 NEON_Y = 3.55
 NEON_AMPLITUDE = 0.16
 NEON_STANDOFF = 0.09
-NEON_RADIUS = 0.055
+NEON_RADIUS = 0.07
 CONFETTI_STEP = 1.6
 CONFETTI_PROUD = 0.02
 #: A fixed jitter table (fractions of a lattice step, and a spin), so the
@@ -1126,13 +1126,20 @@ def crest_crown(side):
 
 
 def crest_cloud(side):
-    """Keeb-Kerb's: a big soft cloud, its star topper on top."""
+    """Keeb-Kerb's: a big soft cloud, its star topper on top — the upper
+    envelope of three overlapping bumps, sampled across, so the outline never
+    crosses itself."""
+    bumps = ((side * 0.6, side * 0.42, 0.1), (0.0, side * 0.52, 0.16), (-side * 0.6, side * 0.42, 0.1))
     pts = [(side, 0.0)]
-    bumps = ((side * 0.62, side * 0.38, 0.12), (0.0, side * 0.5, 0.2), (-side * 0.62, side * 0.38, 0.12))
-    for cx, r, lift in bumps:
-        for i in range(1, 8):
-            a = math.pi * i / 8
-            pts.append((cx + r * math.cos(a), lift + r * 0.6 * math.sin(a)))
+    steps = 18
+    for i in range(steps + 1):
+        x = side - 2 * side * i / steps
+        height = 0.0
+        for cx, r, lift in bumps:
+            dx = x - cx
+            if abs(dx) < r:
+                height = max(height, lift + 0.7 * math.sqrt(r * r - dx * dx))
+        pts.append((x, max(height, 0.04)))
     pts.append((-side, 0.0))
     return pts
 

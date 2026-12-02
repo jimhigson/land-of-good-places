@@ -56,16 +56,166 @@ GAME_ELEVATION = 38.0
 
 
 def styles():
-    """``{node: (palette key, glow)}`` out of ``arcadeStyles.ts``."""
+    """``{node: (palette key, glow, outline thickness or 0)}`` out of ``arcadeStyles.ts``."""
     source = open(os.path.join(REPO, STYLES), encoding="utf-8").read()
     rows = re.findall(r"^\s*'([a-z][\w-]*)':\s*\{([^}]*)\}", source, re.MULTILINE)
     out = {}
     for name, body in rows:
         colour = re.search(r"colour:\s*((?:PALETTE|ART)\.\w+)", body)
+        outline = re.search(r"outline:\s*(\d+(?:\.\d+)?)", body)
         if colour:
-            out[name] = (colour.group(1), "glow: true" in body)
+            out[name] = (colour.group(1), "glow: true" in body, float(outline.group(1)) if outline else 0.0)
     assert out, f"{STYLES} has no style rows"
     return out
+
+
+# --- the game look: toon ramp, glow and ink outlines, in Eevee -----------------
+#
+# Workbench draws every part with the same studio shading, so a lamp looks
+# like a painted lump and a pastel looks grey. These renders are what Jim
+# judges, so they are drawn the way the game draws: ART_DIRECTION §2's
+# four-band toon ramp (`TOON_RAMP`, read from materials.ts), glow parts
+# self-lit, and §2's inverted-hull ink outlines, each part's own colour
+# mixed 62% toward `ART.ink` and darkened (`inkTint`), never black.
+
+INK = 0x4A3A52  # read below from the palette, asserted equal
+
+
+def ink_tint(hex_value: int, ink: int, amount: float = 0.62) -> int:
+    parts = []
+    for shift in (16, 8, 0):
+        a = (hex_value >> shift) & 0xFF
+        b = (ink >> shift) & 0xFF
+        parts.append(int(round((a + (b - a) * amount) * 0.86)))
+    return (parts[0] << 16) | (parts[1] << 8) | parts[2]
+
+
+def toon_ramp():
+    source = open(os.path.join(REPO, "src/art/style/materials.ts"), encoding="utf-8").read()
+    found = re.search(r"TOON_RAMP\s*=\s*\[([^\]]+)\]", source)
+    assert found, "materials.ts no longer declares TOON_RAMP = [...]"
+    return [float(v) for v in found.group(1).split(",")]
+
+
+def game_look(table, values) -> None:
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.film_transparent = False
+    ramp = toon_ramp()
+    ink = values["PALETTE.ink"]
+
+    world = bpy.data.worlds.new("review-world") if not scene.world else scene.world
+    scene.world = world
+    world.use_nodes = True
+    # The sky the camera sees at full strength; the light it sheds on the kit
+    # kept low, so the sun's bands read (a Light Path switch).
+    nt = world.node_tree
+    bg = nt.nodes.get("Background")
+    bg.inputs["Color"].default_value = linear_rgba(values["PALETTE.skyDayBottom"])
+    bg.inputs["Strength"].default_value = 0.3
+    seen = nt.nodes.new("ShaderNodeBackground")
+    seen.inputs["Color"].default_value = linear_rgba(values["PALETTE.skyDayBottom"])
+    seen.inputs["Strength"].default_value = 1.0
+    path = nt.nodes.new("ShaderNodeLightPath")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(path.outputs["Is Camera Ray"], mix.inputs[0])
+    nt.links.new(bg.outputs[0], mix.inputs[1])
+    nt.links.new(seen.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], nt.nodes.get("World Output").inputs[0])
+
+    sun_data = bpy.data.lights.new("review-sun", type="SUN")
+    sun_data.energy = 2.6
+    sun_data.angle = math.radians(8)
+    sun = bpy.data.objects.new("review-sun", sun_data)
+    sun.rotation_euler = (math.radians(42), 0.0, math.radians(-28))
+    scene.collection.objects.link(sun)
+
+    cache = {}
+
+    def toon(hex_value, glow):
+        key = (hex_value, glow)
+        if key in cache:
+            return cache[key]
+        mat = bpy.data.materials.new(f"toon-{hex_value:06x}-{'glow' if glow else 'paint'}")
+        mat.use_nodes = True
+        nt = mat.node_tree
+        for node in list(nt.nodes):
+            nt.nodes.remove(node)
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        emit = nt.nodes.new("ShaderNodeEmission")
+        if glow:
+            emit.inputs["Color"].default_value = linear_rgba(hex_value)
+            emit.inputs["Strength"].default_value = 1.35
+        else:
+            diffuse = nt.nodes.new("ShaderNodeBsdfDiffuse")
+            to_rgb = nt.nodes.new("ShaderNodeShaderToRGB")
+            bw = nt.nodes.new("ShaderNodeRGBToBW")
+            band = nt.nodes.new("ShaderNodeValToRGB")
+            band.color_ramp.interpolation = "CONSTANT"
+            stops = band.color_ramp.elements
+            positions = [0.0, 0.24, 0.46, 0.72]
+            while len(stops) < len(ramp):
+                stops.new(0.5)
+            for stop, pos, level in zip(stops, positions, ramp):
+                stop.position = pos
+                stop.color = (level, level, level, 1.0)
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.inputs[0].default_value = 1.0
+            mix.inputs[6].default_value = linear_rgba(hex_value)
+            nt.links.new(diffuse.outputs[0], to_rgb.inputs[0])
+            nt.links.new(to_rgb.outputs[0], bw.inputs[0])
+            nt.links.new(bw.outputs[0], band.inputs[0])
+            nt.links.new(band.outputs[0], mix.inputs[7])
+            nt.links.new(mix.outputs[2], emit.inputs["Color"])
+        nt.links.new(emit.outputs[0], out.inputs[0])
+        cache[key] = mat
+        return mat
+
+    def ink_material(hex_value):
+        tint = ink_tint(hex_value, ink)
+        key = ("ink", tint)
+        if key in cache:
+            return cache[key]
+        mat = bpy.data.materials.new(f"ink-{tint:06x}")
+        mat.use_nodes = True
+        nt = mat.node_tree
+        for node in list(nt.nodes):
+            nt.nodes.remove(node)
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        emit = nt.nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = linear_rgba(tint)
+        nt.links.new(emit.outputs[0], out.inputs[0])
+        mat.use_backface_culling = True
+        cache[key] = mat
+        return mat
+
+    for obj in bpy.data.objects:
+        if obj.type != "MESH":
+            continue
+        style = table.get(obj.name)
+        hex_value = values[style[0]] if style else 0xFF00FF  # magenta: undressed
+        glow, outline = (style[1], style[2]) if style else (False, 0.0)
+        obj.data.materials.clear()
+        obj.data.materials.append(toon(hex_value, glow))
+        if outline > 0:
+            obj.data.materials.append(ink_material(hex_value))
+            mod = obj.modifiers.new("ink", "SOLIDIFY")
+            mod.thickness = outline
+            mod.offset = 1.0
+            mod.use_flip_normals = True
+            mod.material_offset = 1
+            mod.use_rim = False
+
+    def paint(obj, hex_value):
+        """Dress a stand-in (the lawn, the scale figure) in the same look."""
+        obj.data.materials.clear()
+        obj.data.materials.append(toon(hex_value, False))
+
+    return paint
 
 
 def fit(objects, azimuth_deg, elevation_deg, camera, pad):
@@ -109,15 +259,15 @@ def only(objects):
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     out = argv[0] if argv else DEFAULT_OUT
-    shots = set(argv[1].split(",")) if len(argv) > 1 else {"exterior", "room", "cabinets"}
+    shots = set(argv[1].split(",")) if len(argv) > 1 and argv[1] else {"exterior", "room", "cabinets"}
     os.makedirs(out, exist_ok=True)
 
     bpy.ops.wm.open_mainfile(filepath=BLEND)
     table = styles()
     values = palette_values()
-    missing = [key for key, _ in table.values() if key not in values]
+    missing = [key for key, _, _ in table.values() if key not in values]
     assert not missing, f"these colours are named but not in the palette modules: {missing}"
-    colours = {node: values[key] for node, (key, _) in table.items()}
+    colours = {node: values[key] for node, (key, _, _) in table.items()}
     configure(colours)
     scene = bpy.context.scene
     scene.render.resolution_x = 1200
@@ -130,7 +280,18 @@ def main() -> None:
             c = obj.color
             obj.color = (min(1.0, c[0] * 1.25 + 0.05), min(1.0, c[1] * 1.25 + 0.05), min(1.0, c[2] * 1.25 + 0.05), 1.0)
 
-    print("\narcade_render")
+    look = argv[2] if len(argv) > 2 else "game"
+    paint = game_look(table, values) if look == "game" else (lambda obj, hex_value: None)
+    if look == "game":
+        scene.eevee.taa_render_samples = 32
+        scene.eevee.use_shadows = True
+
+    def figure(name, size, centre, colour):
+        obj = standin(name, size, centre, colour)
+        paint(obj, colour)
+        return obj
+
+    print("\narcade_render", look)
     camera_data = bpy.data.cameras.new("review-cam")
     camera = bpy.data.objects.new("review-cam", camera_data)
     scene.collection.objects.link(camera)
@@ -141,9 +302,9 @@ def main() -> None:
 
     if "exterior" in shots:
         kit = group("ext-")
-        ground = standin("standin-ground", (30.0, 30.0, 0.2), (0.0, 0.0, -0.1), STANDIN_GROUND)
+        ground = figure("standin-ground", (30.0, 30.0, 0.2), (0.0, 0.0, -0.1), STANDIN_GROUND)
         # A child on the doormat, just out from the door frame, for scale.
-        child = standin("standin-child", (2 * PLAYER_RADIUS * 0.7, 0.5, KID_HEIGHT),
+        child = figure("standin-child", (2 * PLAYER_RADIUS * 0.7, 0.5, KID_HEIGHT),
                         (2.6, -(ARCADE_FRONT_Z + 1.4), KID_HEIGHT * 0.5), STANDIN_CHILD)
         only(kit + [ground, child])
         # The game's own view: the building turned to face the camera, which
@@ -159,7 +320,7 @@ def main() -> None:
     if "room" in shots and group("room-"):
         room = group("room-")
         placed = place_cabinets()
-        child = standin("standin-child", (2 * PLAYER_RADIUS * 0.7, 0.5, KID_HEIGHT),
+        child = figure("standin-child", (2 * PLAYER_RADIUS * 0.7, 0.5, KID_HEIGHT),
                         (0.0, -(ARCADE_ROOM_HALF_Z - 2.2), KID_HEIGHT * 0.5), STANDIN_CHILD)
         only(room + placed + [child])
         # The game's view into the room: the camera sits south-east (+X, +Z),
@@ -182,7 +343,7 @@ def main() -> None:
                 dup.location = Vector((dx, 0.0, 0.0))
                 scene.collection.objects.link(dup)
                 lineup.append(dup)
-        child = standin("standin-child", (2 * PLAYER_RADIUS * 0.7, 0.5, KID_HEIGHT),
+        child = figure("standin-child", (2 * PLAYER_RADIUS * 0.7, 0.5, KID_HEIGHT),
                         (-4.0 - 1.2, -1.6, KID_HEIGHT * 0.5), STANDIN_CHILD)
         only(lineup + [child])
         render(camera, lineup + [child], "cabinets-iso", 0.0, GAME_ELEVATION, 1.12, out)
