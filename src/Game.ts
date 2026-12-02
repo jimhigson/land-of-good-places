@@ -1523,9 +1523,10 @@ export class Game {
   private whereInPark(): ParkStand | null {
     const { x, y, z } = this.player.position;
     const space = spaceAt(x, z);
-    if (space === SPACE_GARDEN) return { x, y, z, facing: this.player.facing, indoors: false };
-    const out = this.world.buildingOf(space)?.wayOut() ?? null;
-    return out ? { ...out, indoors: true } : null;
+    if (space === SPACE_GARDEN) return { x, y, z, facing: this.player.facing, inside: null };
+    const building = this.world.buildingOf(space);
+    const out = building?.wayOut() ?? null;
+    return building && out ? { ...out, inside: building } : null;
   }
 
   /**

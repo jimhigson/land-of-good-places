@@ -9,7 +9,8 @@
  * MAP_INDOORS_PROVE=wrong-door …                                        # must go red
  * MAP_INDOORS_PROVE=no-walk …                                           # must go red
  * MAP_INDOORS_PROVE=midwalk-program …                                   # must go red
- * MAP_INDOORS_PROVE=own-door-offered …                                  # must go red
+ * MAP_INDOORS_PROVE=no-building-ground …                                # must go red
+ * MAP_INDOORS_PROVE=chip-over-iris …                                    # must go red
  * MAP_INDOORS_PROVE=attraction-walk-only …                              # must go red
  * MAP_INDOORS_PROVE=walk-behind-iris …                                  # must go red
  * MAP_INDOORS_ONLY=hotel.corridor …         # one case alone, from a fresh page (never green)
@@ -106,9 +107,12 @@
  * - `no-walk` — out of the door, but the walk is never started. 5 must fail.
  * - `midwalk-program` — half a second into the walk, something is put beside
  *   her whose shader program nothing has made. The walk's program count must fail.
- * - `own-door-offered` — the castle's door zone, as seen from outside, is
- *   offered again while she is in the castle (the pre-review behaviour). The
- *   own-castle pick must fail.
+ * - `no-building-ground` — the map no longer knows where a building stands
+ *   (its footprint and its picture both answer "nothing here"): the map before
+ *   #794's re-QA. Every case's first tap on her own building, and the sweep of
+ *   taps on the buildings from the park, must fail.
+ * - `chip-over-iris` — the rule hiding the action chips behind a shut iris is
+ *   overridden. Every case with a chip up as the iris shuts must fail.
  * - `attraction-walk-only` — a picked attraction is walked to but never used
  *   (`Selection.commitZone` reduced to the walk). The keyring pick must fail.
  * - `walk-behind-iris` — the iris's `opened` callback is run at its midpoint,
@@ -155,7 +159,7 @@ const WALK_SAMPLE_SECONDS = 0.5;
 const MAX_HALF_SECOND = 25;
 /** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
 const ONLY = (process.env.MAP_INDOORS_ONLY ?? '').split(',').filter(Boolean);
-const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program', 'own-door-offered', 'attraction-walk-only', 'walk-behind-iris'];
+const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program', 'no-building-ground', 'chip-over-iris', 'attraction-walk-only', 'walk-behind-iris'];
 
 if (!KNOWN_PROVES.includes(PROVE)) {
   console.error(`check:map-indoors: MAP_INDOORS_PROVE=${PROVE} is not one of ${KNOWN_PROVES.filter(Boolean).join(', ')}`);
@@ -214,10 +218,12 @@ const CASES: Case[] = [
   }),
   { name: 'the Library reading room', space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'library' } },
   { name: 'the Reptile House hall', space: SPACE_REPTILE_HOUSE, stem: 'reptileHouse', entry: { kind: 'reptileHouse' } },
-  // A tap on the castle itself, from its own roof. Before #794's review the
-  // castle's door zone was still offered from inside, so this took her out,
-  // walked her to the door and in again onto the mall; the hotel, the library
-  // and the Reptile House drop theirs while she is in, and refuse.
+  // A tap on the castle itself, from its own roof, inside its door zone's
+  // reach. Before #794's review the castle's door zone was still offered from
+  // inside, so this took her out, walked her to the door and in again onto the
+  // mall. Every case also taps across the whole of her own building first
+  // (`refusedAcrossHerOwnBuilding`): this spot sits on the front wall, which
+  // was the only part refused before #794's re-QA.
   {
     name: "the castle's roof, picking the castle itself",
     space: CASTLE_FLOORS[CASTLE_FLOORS.length - 1]!.space,
@@ -455,13 +461,14 @@ async function openPark(first: boolean): Promise<Park> {
           return true;
         };
       }
-      if (prove === 'own-door-offered') {
-        const door = g.currentZones().find((zone: Any) => zone.id === 'frontDoor');
-        const real = g.currentZones.bind(g);
-        g.currentZones = () => {
-          const zones = real();
-          return door && g.world.building.inside && !zones.some((zone: Any) => zone.id === 'frontDoor') ? [...zones, door] : zones;
-        };
+      if (prove === 'no-building-ground') {
+        g.parkMap.buildingTapped = () => null;
+        g.parkMap.onBuildingGround = () => null;
+      }
+      if (prove === 'chip-over-iris') {
+        const style = document.createElement('style');
+        style.textContent = '.action-chips { visibility: visible !important; }';
+        document.head.append(style);
       }
       if (prove === 'walk-behind-iris') {
         const transitions = g.transitions;
@@ -531,6 +538,17 @@ async function refusedAcrossHerOwnBuilding(page: Page, visit: Case): Promise<boo
 
 let parkTapsToADoor = 0;
 let parkTapsOnAnAttraction = 0;
+let chipCasesArmed = 0;
+
+/**
+ * How far from a building's doormat (`wayOut`) its own entrance zone may stand
+ * her: a tap the entrance picks walks her to the entrance's stand spot and in.
+ * Measured on seed 5: the castle's front door 3.1 m, the hotel's 4.0, the
+ * Reptile House's 4.4 (its tail 3.3), the Library's 6.5 (up its steps). The
+ * building's middle is 9 m or more from it (the castle's 11.5), so a tap
+ * walked to the point tapped cannot pass for one walked to the door.
+ */
+const ENTRANCE_STAND_REACH = 7;
 
 /**
  * **From the park, a tap anywhere on a building walks her to its door** — its
@@ -560,14 +578,12 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
       continue;
     }
     for (const point of sweep.points as { name: string; x: number; z: number }[]) {
+      // Whether an attraction — the building's own entrance, mostly — owns
+      // this point: then she is walked to its stand spot, by the door.
       const attraction = await page.evaluate((p) => {
         const g = (window as unknown as { game: Any }).game;
         return g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
       }, point);
-      if (attraction) {
-        parkTapsOnAnAttraction += 1;
-        continue;
-      }
       await page.keyboard.press('KeyM');
       await page.waitForFunction(() => (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
       const at = await page.evaluate((p) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(p.x, p.z), point);
@@ -594,11 +610,16 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         continue;
       }
       const off = Math.hypot(after.tx - sweep.out.x, after.tz - sweep.out.z);
-      if (!after.navigating || off > ON_THE_DOOR) {
-        fail(`from the park: a tap on ${where} sends her to (${after.tx.toFixed(1)}, ${after.tz.toFixed(1)}), ${off.toFixed(1)} m from its door (${sweep.out.x.toFixed(1)}, ${sweep.out.z.toFixed(1)})`);
+      const reach = attraction ? ENTRANCE_STAND_REACH : ON_THE_DOOR;
+      if (!after.navigating || off > reach) {
+        fail(
+          `from the park: a tap on ${where}${attraction ? ', an attraction there,' : ''} sends her to ` +
+            `(${after.tx.toFixed(1)}, ${after.tz.toFixed(1)}), ${off.toFixed(1)} m from its door (${sweep.out.x.toFixed(1)}, ${sweep.out.z.toFixed(1)}) — more than ${reach} m`,
+        );
         continue;
       }
-      parkTapsToADoor += 1;
+      if (attraction) parkTapsOnAnAttraction += 1;
+      else parkTapsToADoor += 1;
     }
   }
 
@@ -627,8 +648,9 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
     fail(`from the park: a tap on the castle's middle ended her ${short.toFixed(1)} m from its door, in ${end.space}`);
   }
   say(
-    `    ${parkTapsToADoor} tap(s) across the four buildings each sent her to that building's door; ` +
-      `${parkTapsOnAnAttraction} landed on an attraction there and were its own; the castle's middle walked: ended ${short.toFixed(2)} m from its door, in ${end.space}`,
+    `    ${parkTapsToADoor} tap(s) across the four buildings each sent her to that building's doormat; ` +
+      `${parkTapsOnAnAttraction} landed on its entrance and sent her to its stand spot, within ${ENTRANCE_STAND_REACH} m of the doormat; ` +
+      `the castle's middle walked: ended ${short.toFixed(2)} m from its door, in ${end.space}`,
   );
 }
 
@@ -745,6 +767,27 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     w.__atReveal = null;
     w.__secondPick = null;
     const iris: HTMLElement = g.transitions.iris;
+    // **The room's action chip, while the iris is shut** (#794 re-QA: "Check
+    // in here!" and "Hop on!" showed over the closing iris for about 0.3 s).
+    // Sampled on every change to the iris or the chips while it is shut: a
+    // chip the game still wants (`data-show`) is `armed`, and one that is
+    // also not hidden is `seen` — what a child would see over the iris.
+    const chips = document.querySelector<HTMLElement>('.action-chips');
+    w.__chipsShut = { armed: 0, seen: 0, label: '' };
+    const sampleChips = (): void => {
+      if (!chips || iris.dataset.closed !== 'true') return;
+      if (chips.dataset.show !== 'true') return;
+      w.__chipsShut.armed += 1;
+      const style = getComputedStyle(chips);
+      if (style.visibility !== 'hidden' && style.display !== 'none') {
+        w.__chipsShut.seen += 1;
+        w.__chipsShut.label = chips.textContent ?? '';
+      }
+    };
+    const chipWatch = new MutationObserver(sampleChips);
+    chipWatch.observe(iris, { attributes: true, attributeFilter: ['data-closed'] });
+    if (chips) chipWatch.observe(chips, { attributes: true, attributeFilter: ['data-show'] });
+    w.__chipWatch = chipWatch;
     const observer = new MutationObserver(() => {
       if (iris.dataset.closed !== 'false' || w.__atReveal || w.__here() !== 'garden') return;
       w.__atReveal = { navigating: g.tapNavigator.isNavigating, x: g.player.position.x, z: g.player.position.z };
@@ -787,7 +830,11 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
       await page.keyboard.press('KeyM');
       await page.waitForFunction(() => !(window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
     }
-    await page.evaluate(() => (window as unknown as Any).__revealObserver.disconnect());
+    await page.evaluate(() => {
+      const w = window as unknown as Any;
+      w.__revealObserver.disconnect();
+      w.__chipWatch.disconnect();
+    });
     say(`    tapped (${tap.x.toFixed(1)}, ${tap.z.toFixed(1)}), in the castle door zone's reach: refused ("${refused.chip ?? ''}"), still in ${after.space}`);
     // Out through the castle's own door, so the next case starts in the park as every other does.
     await page.evaluate(() => (window as unknown as { game: Any }).game.world.building.leaveNow(() => {}));
@@ -819,6 +866,13 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     w.__revealObserver.disconnect();
     return w.__atReveal as { navigating: boolean; x: number; z: number } | null;
   });
+  const chipsShut = await page.evaluate(() => {
+    const w = window as unknown as Any;
+    w.__chipWatch.disconnect();
+    return w.__chipsShut as { armed: number; seen: number; label: string };
+  });
+  if (chipsShut.armed > 0) chipCasesArmed += 1;
+  if (chipsShut.seen > 0) fail(`${visit.name}: the room's action chip ("${chipsShut.label}") showed while the iris was shut, ${chipsShut.seen} time(s) sampled`);
   if (!revealed) fail(`${visit.name}: the iris never opened onto the park, so her first visible frame is unmeasured`);
   else {
     const offAtReveal = Math.hypot(revealed.x - out.x, revealed.z - out.z);
@@ -986,6 +1040,8 @@ try {
     if (parkTapsToADoor === 0) fail('from the park: no tap on any building was measured, so "it goes to the door" asserts nothing');
   }
   say(`  ${ownTapsRefused} tap(s) on the building she was in, across its footprint, each refused`);
+  say(`  ${chipCasesArmed} case(s) had a room's action chip wanted while the exit iris was shut, and it was hidden in each`);
+  if (ONLY.length === 0 && chipCasesArmed === 0) fail('no case had an action chip up as the iris shut, so "the chip is hidden behind the iris" asserts nothing');
 
   // Every space a building owns was visited — read from the owners, so a
   // space added later without a case here fails rather than going unmeasured.

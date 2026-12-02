@@ -33,7 +33,7 @@ import {
 } from './parkMapProjection';
 import type { World } from '../world/World';
 import type { Player } from '../entities/Player';
-import type { WayOut } from '../world/wayOut';
+import type { LeavableBuilding, WayOut } from '../world/wayOut';
 
 /**
  * The park map — GAME_DESIGN.md #24, and the tap-to-travel half of it, #30d.
@@ -211,7 +211,7 @@ export interface ParkMapDeps {
   /**
    * **Where she is in the park, as the map draws and plans from it** (#789):
    * her own feet and facing out in the park; inside a building, the door she
-   * would walk out of (`LeavableBuilding.wayOut`), with `indoors` set. `null`
+   * would walk out of (`LeavableBuilding.wayOut`), with `inside` set. `null`
    * when she is somewhere with no way into the park at all, which the map says
    * rather than guesses at.
    */
@@ -224,9 +224,12 @@ export interface ParkMapDeps {
   leaveBuilding(then: () => void): boolean;
 }
 
-/** {@link ParkMapDeps.whereInPark}'s answer: a park spot, and whether it is a building's door rather than her feet. */
+/**
+ * {@link ParkMapDeps.whereInPark}'s answer: a park spot, and the building she
+ * is in when it is that building's door rather than her feet (`null` outside).
+ */
 export interface ParkStand extends WayOut {
-  readonly indoors: boolean;
+  readonly inside: LeavableBuilding | null;
 }
 
 /** Where a place name ended up on the canvas, so the next one can avoid it. */
@@ -331,6 +334,11 @@ export class ParkMap {
   private readonly labelBoxes: LabelBox[] = [];
   /** The pictures' own solid cores, so no name is written across one. */
   private readonly iconBoxes: LabelBox[] = [];
+  /**
+   * The same cores for the buildings with a door, each with its building — a
+   * tap on one is a tap on that building (see {@link buildingTapped}).
+   */
+  private readonly buildingPictures: { readonly building: LeavableBuilding; readonly box: LabelBox }[] = [];
 
   private readonly deps: ParkMapDeps;
 
@@ -763,18 +771,38 @@ export class ParkMap {
       this.showRefusal(clientX, clientY, "Can't get out from here!");
       return;
     }
+    // **A tap on a building is a tap on its door** (#794's re-QA, #810). On the
+    // one she is in, it is refused before anything else is asked: it can only
+    // mean "here", and taken it walked her out of the door and in again, or
+    // out and round to the back.
+    const tapped = this.buildingTapped(px, py, wx, wz);
+    if (tapped && tapped === from.inside) {
+      this.showRefusal(clientX, clientY, "You're already here!");
+      return;
+    }
     const y = this.deps.world.building.surfaces.sample(wx, wz, from.y);
     // Issue #309: an attraction's stand point may sit inside its own collision
     // footprint — a shop counter, a booth — which is exactly what `isReachable`
     // exists to reject for open ground. Try the attraction first, so a tap that
     // lands on one walks her there and uses it rather than being told "can't
-    // walk there" for standing on solid scenery.
-    const go = this.deps.attractionAt(wx, y, wz) ?? (this.isReachable(wx, y, wz) ? () => this.deps.walkTo(wx, y, wz) : null);
+    // walk there" for standing on solid scenery. A building's own entrance is
+    // one (the hotel's covers its whole tower): she walks up and goes in.
+    // Elsewhere on a building, she walks to its doormat — its `wayOut`, the
+    // spot its door puts her on — never to the tapped point inside its shell,
+    // which the router can only get her "close to", round the back.
+    const door = tapped?.wayOut() ?? null;
+    const go =
+      this.deps.attractionAt(wx, y, wz) ??
+      (door
+        ? () => this.deps.walkTo(door.x, door.y, door.z)
+        : !tapped && this.isReachable(wx, y, wz)
+          ? () => this.deps.walkTo(wx, y, wz)
+          : null);
     if (!go) {
       this.showRefusal(clientX, clientY, "Can't walk there!");
       return;
     }
-    if (!from.indoors) {
+    if (!from.inside) {
       this.picks += 1;
       this.close();
       go();
@@ -809,6 +837,55 @@ export class ParkMap {
   }
 
   /**
+   * **The building whose plot or picture a tap landed on**, or `null` — what a
+   * child means by "I tapped the castle". Its ground first: the worn-grass
+   * footprint the map draws under it, from `anchors.ts` at the spot the map
+   * draws it ({@link onBuildingGround}). Then its picture's solid core, as last
+   * drawn: the pictures are deliberately not to scale, and the corners of the
+   * hotel's stand past its round plot.
+   */
+  private buildingTapped(px: number, py: number, x: number, z: number): LeavableBuilding | null {
+    const ground = this.onBuildingGround(x, z);
+    if (ground) return ground;
+    for (const { building, box } of this.buildingPictures) {
+      if (px >= box.left && px <= box.right && py >= box.top && py <= box.bottom) return building;
+    }
+    return null;
+  }
+
+  /**
+   * **The building whose ground `(x, z)` is on**, or `null`: inside the
+   * footprint its plot declares (`anchors.ts`), centred where the map draws it
+   * (`parkMapContent.ts`; the castle at its facade, not its plot) — the same
+   * shape and place the map paints as worn grass. A building's ground is never
+   * open ground: everything inside its walls is a hollow middle the collision
+   * world does not push a probe out of (#810), and the play space behind the
+   * door is somewhere else entirely.
+   */
+  private onBuildingGround(x: number, z: number): LeavableBuilding | null {
+    for (const feature of this.features()) {
+      const building = this.leavableOn(feature);
+      const anchor = building ? ANCHORS_BY_ID[feature.id as keyof typeof ANCHORS_BY_ID] : undefined;
+      if (!building || !anchor) continue;
+      const dx = x - feature.x;
+      const dz = z - feature.z;
+      const footprint = anchor.footprint;
+      const on =
+        footprint.kind === 'circle'
+          ? dx * dx + dz * dz <= footprint.radius * footprint.radius
+          : Math.abs(dx) <= footprint.halfX && Math.abs(dz) <= footprint.halfZ;
+      if (on) return building;
+    }
+    return null;
+  }
+
+  /** The building with a door that a map feature is the plot of — `World.leavableBuildings`, joined on the anchor id. */
+  private leavableOn(feature: MapFeature): LeavableBuilding | null {
+    if (feature.kind !== 'castle' && feature.kind !== 'anchor') return null;
+    return this.deps.world.leavableBuildings.find((each) => each.anchor === feature.id)?.building ?? null;
+  }
+
+  /**
    * "Would a walker fit here?" — the same collider set the character bumps
    * into, used as a query rather than a movement (the same trick the train's
    * route-solver uses on the same `CollisionWorld`): put a probe at the tapped
@@ -823,6 +900,9 @@ export class ParkMap {
    * clears it. The probe stands where her feet would.
    */
   private isReachable(x: number, y: number, z: number): boolean {
+    // A building's ground is not open ground, whatever the probe says:
+    // between its walls the probe is pushed nowhere (#810).
+    if (this.onBuildingGround(x, z)) return false;
     const collision = this.deps.world.collision;
     const probe = new Vector3(x, y, z);
     // **Against the park's own edge, wherever she is** (#789). Indoors the
@@ -890,6 +970,7 @@ export class ParkMap {
     // Fresh page, fresh list of where the labels ended up (see `placeLabel`).
     this.labelBoxes.length = 0;
     this.iconBoxes.length = 0;
+    this.buildingPictures.length = 0;
     // Before the canvas is measured: the hint is a card row, and what it says
     // depends on the card's own layout, which `render` re-runs on every resize
     // and rotation.
@@ -1073,12 +1154,15 @@ export class ParkMap {
       // The picture's solid core only. A sprite's box is mostly air at the
       // corners, and reserving the whole of it starved the labels: measured at
       // 7 names of 14 on a desktop, worse than the bug being fixed.
-      this.iconBoxes.push({
+      const core: LabelBox = {
         left: fx - size * 0.3,
         right: fx + size * 0.3,
         top: fy - size * 0.42,
         bottom: fy + size * 0.4,
-      });
+      };
+      this.iconBoxes.push(core);
+      const building = this.leavableOn(feature);
+      if (building) this.buildingPictures.push({ building, box: core });
       placed.push({ px: fx, py: fy, size, label });
     }
     this.visibleFeatureCount = visibleFeatures;

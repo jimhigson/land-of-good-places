@@ -40,6 +40,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
 import type { LeavableBuilding } from './wayOut';
+import type { AnchorId } from './anchors';
 import type { LevelConnector } from './building/surfaces';
 import { castleFloorFor } from './building/floors';
 import { roomFor } from './hotel/layout';
@@ -1009,6 +1010,22 @@ export class World implements GameSystem {
     if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse;
     if (space === SPACE_LIBRARY) return this.library;
     return null;
+  }
+
+  /**
+   * **Every building with a door, by the plot it stands on** — the anchor the
+   * park map draws it from (its worn-grass footprint and its picture), paired
+   * with the building itself, whose door a tap on that ground leads to. The
+   * map's question "which building did that tap land on?" (#794's re-QA,
+   * #810) joins here, so a plot and the door it leads to are paired once.
+   */
+  get leavableBuildings(): readonly { readonly anchor: AnchorId; readonly building: LeavableBuilding }[] {
+    return [
+      { anchor: 'building', building: this.building },
+      { anchor: 'hotel', building: this.hotel },
+      { anchor: 'library', building: this.library },
+      { anchor: 'reptileHouse', building: this.reptileHouse },
+    ];
   }
 
   /**

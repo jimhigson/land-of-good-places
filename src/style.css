@@ -3121,6 +3121,17 @@ kbd {
   pointer-events: none;
 }
 
+/* Nor while the iris is shut. A chip is the call to action for the thing she
+   is standing beside, and behind a closing iris that thing is about to be
+   gone: a map pick from the hotel desk showed "Check in here!" over the iris
+   for about 0.3 s, until the door's midpoint moved her (#794's re-QA). Read
+   straight off the iris (`ui/Transitions.ts` owns `data-closed`), so it is
+   hidden in the very task that starts the wipe — no frame has to run first.
+   Back as the iris starts to open. `check:map-indoors` holds this. */
+:has(> .iris[data-closed='true']) > .action-chips {
+  visibility: hidden;
+}
+
 .action-chip {
   pointer-events: auto;
   cursor: pointer;
