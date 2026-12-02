@@ -193,6 +193,13 @@ Three reds, with or without #805; none of them from the arcade (it sits at (34.6
 Copy any of these tools into scripts/ to run them (the imports are relative), then delete the copy.
 main's check:solids-park sweep: scratchpad/arcade-792/main-sp/ (lanes.sh, LANES=2, nice 15).
 
+## #792's own parks under check:solids-park (main-sp/branch-<seed>.log)
+Station and train clauses (#807's) on most seeds; seed 10 is green. NEW generic class, reported to the Overseer
+and NOT started: a slot between the railway's outer fence and the boundary wall. Census wedges on
+seed 2 at /spawn?pos=42.4,-13.83,62.6 (slot 0.93 m) and seed 9 at /spawn?pos=77.3,-17.46,36.7. The
+route keeps its centre only CORRIDOR_RADIUS 1.8 m inside the boundary, with the fence at FENCE_OFFSET 2.0.
+All 16 of main's parks have such slots (fwg-main.log; tool fence-wall-gap.mts). Awaiting a decision.
+
 ## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
 - Main shares every big plot with the branch at the same restart (only arcade + stalls after it
   differ), so draws pair. Control: warped start (LGP_WARP={"layoutRestart":k}) reproduces main r23
