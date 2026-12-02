@@ -2,6 +2,7 @@ import { SPUR_PAVED_REACH } from '../../src/core/constants';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/boundary';
 import { entranceFacing } from '../../src/world/parkLayout';
 import { drawnCentreOf } from '../../src/world/parkLayout';
+import { CASTLE_OUTER_X } from '../../src/world/building/cruiserWindow';
 import { ENTRANCE_GATE_X, ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../../src/world/entrance/layout';
 import { BOUNDARY_CLEARANCE, GATE_CORRIDOR_HALF_WIDTH, PARK_MANIFEST, PARK_SEED, type ManifestEntry } from '../../src/world/parkManifest';
 import { type AnchorFootprint } from '../../src/world/anchors';
@@ -39,6 +40,24 @@ const MAX_TRIES = 3000;
  */
 const SPREAD_CHOICES = 12;
 
+
+/**
+ * Is a candidate at world `x` beside the castle's long walls — inside the
+ * span of its side walls along the castle's x, rather than off one of the two
+ * ends the Sky Cruiser's passage runs out of? See
+ * `ManifestEntry.besideCastleLongWalls` for why, and what was measured.
+ * The castle places first (largest), so it is always in `placed` by the time
+ * anything asks.
+ */
+function besideCastleLongWalls(x: number, placed: readonly PlacedEntry[]): boolean {
+  const castle = placed.find((other) => other.id === 'building');
+  const entry = PARK_MANIFEST.find((candidate) => candidate.id === 'building');
+  if (!castle || !entry) {
+    throw new Error("park layout: 'besideCastleLongWalls' asked before the castle ('building') is placed");
+  }
+  const [centreX] = drawnCentreOf(entry, castle.x, castle.z);
+  return Math.abs(x - centreX) <= CASTLE_OUTER_X;
+}
 
 /**
  * The gate sits on the boundary wall; the corridor runs from it to centre.
@@ -928,6 +947,10 @@ function validate(
   }
 
   if (inGateCorridor(x, z, entry.boundingRadius)) return fail('blocks the gate corridor');
+
+  if (entry.besideCastleLongWalls && !besideCastleLongWalls(x, placed)) {
+    return fail('stands off an end of the castle, on the axis its passage runs along');
+  }
 
   // The doormat, and the lead a path arrives along, stand clear of the wall.
   if (entry.id !== 'fountain') {

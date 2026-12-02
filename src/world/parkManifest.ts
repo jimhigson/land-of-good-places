@@ -130,6 +130,32 @@ export interface ManifestEntry {
    */
   readonly nearEdge?: { readonly min: number; readonly max: number };
   /**
+   * **Stand beside the castle's long walls, never off one of its two ends.**
+   *
+   * The Sky Cruiser's loop crosses the castle through a passage cut in the
+   * side walls, so it runs along the castle's own x, and it boards at a
+   * deck that issue #804 keeps `STATION_CASTLE_KEEP` metres of track clear
+   * of the castle both ways, so the stop is not lifted towards the window. A booth drawn off
+   * an end stands on the passage's axis, 7-11 m from the padded castle: a
+   * station within reach of it is then on the line the loop must leave the
+   * castle along, and the keep cannot be met. Measured on main's 16 layouts
+   * under the keep, the 5 the cruiser refused were exactly the 5 whose
+   * booth stood off an end (castle-local |x| 21-25 m); the 6 beside a long
+   * wall all boarded on their first draw. Turning the station radially as
+   * well as tangentially rescued none of the 5, and on six loops searched
+   * with no keep at all, no metre of track within 15 m of seed 3's booth
+   * cleared it both ways — so moving the station along the line could not
+   * have rescued that one either.
+   *
+   * So the layout redraws the booth instead, as it does any candidate that
+   * breaks a rule: one more draw of this one entry, rather than a refused
+   * cruiser spending one of the plan's 16 decision-zero redraws on a whole
+   * new park. Measured on the castle's centre in world x, which is its
+   * local x — the frame has no bearing, only the planet's lean (second
+   * order over a 26 m reach).
+   */
+  readonly besideCastleLongWalls?: true;
+  /**
    * Placement priority: lower places earlier. Default is by size (largest
    * first, which packs reliably). The fountain overrides this to place
    * FIRST: it is the park's middle, and everything else arranges around it —
@@ -398,6 +424,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // The booth snuggles its ride the way the other booths do: the Sky
     // Cruiser's loop is woven around the castle (Decision 7's influence).
     near: { id: 'building', min: 21, max: 26 },
+    besideCastleLongWalls: true,
   },
   {
     id: 'stall.facePaint',
