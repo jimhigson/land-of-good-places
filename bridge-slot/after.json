@@ -1,0 +1,114 @@
+{
+  "slot": {
+    "plinths": 32,
+    "ax": 0.979674071505976,
+    "az": -0.2005958963162106
+  },
+  "results": [
+    {
+      "along": 0,
+      "stoodOn": -2.72,
+      "settled": [
+        23.55,
+        -2.7,
+        -31.47
+      ],
+      "overlap": 0,
+      "walkedOut": true,
+      "walkBearing": 180,
+      "walkMoved": 1.94,
+      "jumpedOut": null,
+      "jumpMoved": null,
+      "wedgeRescues": 0,
+      "endedAt": [
+        23.23,
+        -3.04,
+        -29.56
+      ]
+    },
+    {
+      "along": -0.4,
+      "stoodOn": -2.66,
+      "settled": [
+        23.19,
+        -2.65,
+        -31.39
+      ],
+      "overlap": 0,
+      "walkedOut": true,
+      "walkBearing": 180,
+      "walkMoved": 1.86,
+      "jumpedOut": null,
+      "jumpMoved": null,
+      "wedgeRescues": 0,
+      "endedAt": [
+        23.32,
+        -3.05,
+        -29.54
+      ]
+    },
+    {
+      "along": 0.4,
+      "stoodOn": -2.78,
+      "settled": [
+        23.56,
+        -2.71,
+        -31.47
+      ],
+      "overlap": 0,
+      "walkedOut": true,
+      "walkBearing": 180,
+      "walkMoved": 1.94,
+      "jumpedOut": null,
+      "jumpMoved": null,
+      "wedgeRescues": 0,
+      "endedAt": [
+        23.23,
+        -3.04,
+        -29.56
+      ]
+    },
+    {
+      "along": -0.8,
+      "stoodOn": -2.61,
+      "settled": [
+        22.8,
+        -2.59,
+        -31.31
+      ],
+      "overlap": 0,
+      "walkedOut": true,
+      "walkBearing": 180,
+      "walkMoved": 1.88,
+      "jumpedOut": null,
+      "jumpMoved": null,
+      "wedgeRescues": 0,
+      "endedAt": [
+        23.35,
+        -3.05,
+        -29.52
+      ]
+    },
+    {
+      "along": 0.8,
+      "stoodOn": -2.84,
+      "settled": [
+        24.55,
+        -2.84,
+        -31.67
+      ],
+      "overlap": 0,
+      "walkedOut": true,
+      "walkBearing": 135,
+      "walkMoved": 2.01,
+      "jumpedOut": null,
+      "jumpMoved": null,
+      "wedgeRescues": 0,
+      "endedAt": [
+        26.3,
+        -3.5,
+        -30.23
+      ]
+    }
+  ]
+}
