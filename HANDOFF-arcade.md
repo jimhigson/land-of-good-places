@@ -148,6 +148,28 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   pass. Tool scratchpad/arcade-792/bench-lift.mts (copy into scripts/ to run, then delete).
 - WHEN THE OVERSEER SAYS IT LANDED: merge origin/main into feat/arcade-791, re-validate parks.
 
+## CI reds on #792 at a9372d3 (main green) — Overseer: take 1-5 (2 Dec ~19:30)
+1. check:flat-primitives (shard 1): arcade lines marked flat-ok in 90d53cc5. The game's four were fixed on
+   its branch (83226728), merged in 4db0bcb7.
+2. check:exits (shard 3): the arcade is now driven (SPACES, release, bands, /arcade-door). DONE, green
+   locally on Node 26.
+3. check:library (shard 4) on seed 5 r20: 116 marches at the plinth's sides; the worst is 0.599 m into the
+   stone below its top (west side, -6.6 along), against an allowance of 0.071. Find the CAUSE in the seed-5
+   layout. Never touch the allowance.
+4. check:cull-audit (shard 11), seed 5: off-screen draws over the ceiling. rail race 7/6 draws and
+   73554/44146 tris, cruiser 17/16, slide 47/25. Reduce them with REAL culling, never by raising the ceilings.
+5. Live-solve tests over the 40M pieces budget: scatterDecoupling-seed12 (scatter-digest solves seed 10),
+   railRaceRefusals, railRaceRoadBounded. Re-pin each the way its own comment says (measure the candidates'
+   mutated solves; take the one with the fewest decision-zero redraws), and record why in each test.
+6. keeb-kerb-browser's leave button: fixed on feat/keeb-kerb-791, whose head 63fff181 is merged as 4db0bcb7.
+   That merge brought main's perfProbe.ts in, so the park source hash is now c7d48d6f. CI re-validates the
+   parks; no re-solve is needed.
+- Claw machine in the middle of the arcade room (#825): a NEW engineer and the Artist build it, on a branch
+  off this one. When they ask, tell them the room's free floor and keep-outs; don't build it yourself.
+  arcadeFloorKeepOuts() is on #801.
+- ONE HEAVY JOB AT A TIME: the Mac is overloaded. Run local checks on Node 26:
+  PATH=/Users/jim/.local/share/fnm/node-versions/v26.5.0/installation/bin:$PATH (check:node needs >= 26).
+
 ## REFOCUS (Overseer, 2 Dec ~16:40) — READ FIRST
 Target: #792 green on ITS OWN CI. That means the seed-5 check:solids-park plus the 'Park n still accepted'
 jobs, with the arcade working and looking right. STOP sweeping main's or other parks for bugs. A newly found
