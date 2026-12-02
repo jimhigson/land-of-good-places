@@ -94,11 +94,12 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
      check colours, exact revert. Red: M5 no paint-back + M7 sprout not reset -> 2 failures; M8 same
      palette -> 1; M6 recolour-only Spark -> "silhouettes differ by 0.00". Browser check 111 == 111.
    - shots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-powers-{5up,walking-5up,thumbnails}.png
-8. [ ] between Jim's tweaks only: level content for levels 2-4 (design notes below; nothing edited yet).
-   Plan: clouds +1 screen (Leafling on the first cloud, Bubbo at flag 2, flag on a cloud in the new screen);
-   candy +1 screen (Boinker at start, Zippit by the floating crates, a 3-tall star-block crate of berries,
-   flag at its left); night +1 screen (Bubbo, Leafling over the pit, Boinker on the hill, Zippit under a
-   star-block shelf). Keep flag gaps <= 40 m and one plain walker per level.
+8. [x] levels 2-4 content (c8205712, 5538eeeb): +1 screen each, every power placed (night has all four),
+   candy's sealed berry crate, plain creatures recoloured off the power hues. New checks: every power
+   creature catchable from a standing spot within 3.2 m (red: meadow Leafling at y=5, moved to row 8);
+   plain-creature hue >= 12 deg from every power (red: old 3/4/2 deg). Browser check green, 111 programs.
+   Shots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-level-{2,3,4}-screens.png
+9. [ ] waiting on Jim's verdict on the power transformations (keeb-kerb-powers-5up.png).
 
 Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratchpad root).
 
