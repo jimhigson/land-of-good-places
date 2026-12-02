@@ -317,26 +317,59 @@ export async function petSlide(
   const SCRATCH_SIZE = new Vector3();
 
   /**
-   * The oriented world box of one part this frame.
+   * The oriented world boxes of one part this frame — one, or **one per
+   * instance** of an instanced mesh.
    *
    * `updateWorldMatrix` first, and not because it is tidy: the check drives the
    * game loop by hand and nothing renders, so nothing else in the process ever
    * flushes a world matrix. Reading one without this measures where the part was
    * last frame — 0.11 m at `GIANT_SLIDE_SPEED`, which is a quarter of the
    * clearance being asserted.
+   *
+   * **Instances are boxes of their own** (#803). The snakes and the noodle
+   * plush are drawn as one `InstancedMesh` of body segments, and a mesh's own
+   * geometry box is the box of ONE segment, sitting at the mesh's origin and
+   * scaled by its matrix: a 3 m box round nothing, with none of the instance
+   * transforms in it. Measured that way a snake was "1.2 m inside the child" —
+   * including in the control run, with the snake nowhere near her — and the
+   * clause went red on every park the day it first rode one. Each segment is
+   * its own rigid part, so each gets its own box, as every other part does.
    */
-  function orientedBoxOf(part: Object3D): OrientedBox | null {
+  function orientedBoxesOf(part: Object3D): OrientedBox[] {
     const geometry = (part as { geometry?: { boundingBox: Box3 | null; computeBoundingBox(): void } })
       .geometry;
-    if (!geometry) return null;
+    if (!geometry) return [];
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const local = geometry.boundingBox;
-    if (!local || local.isEmpty()) return null;
+    if (!local || local.isEmpty()) return [];
     part.updateWorldMatrix(true, false);
-    const m = part.matrixWorld.elements;
+    const instanced = part as unknown as {
+      readonly isInstancedMesh?: boolean;
+      readonly count?: number;
+      getMatrixAt?(index: number, out: Matrix4): void;
+    };
+    if (!instanced.isInstancedMesh || !instanced.getMatrixAt) {
+      const box = orientedBox(part.name || part.type, local, part.matrixWorld);
+      return box ? [box] : [];
+    }
+    const boxes: OrientedBox[] = [];
+    for (let i = 0; i < (instanced.count ?? 0); i += 1) {
+      instanced.getMatrixAt(i, SCRATCH_INSTANCE);
+      SCRATCH_INSTANCE.premultiply(part.matrixWorld);
+      const box = orientedBox(`${part.name || part.type}[${i}]`, local, SCRATCH_INSTANCE);
+      if (box) boxes.push(box);
+    }
+    return boxes;
+  }
+
+  const SCRATCH_INSTANCE = new Matrix4();
+
+  /** `local`, a geometry's own box, carried into the world by `world`. */
+  function orientedBox(name: string, local: Box3, world: Matrix4): OrientedBox | null {
+    const m = world.elements;
     local.getCenter(SCRATCH_CENTRE);
     local.getSize(SCRATCH_SIZE);
-    const centre = SCRATCH_CENTRE.clone().applyMatrix4(part.matrixWorld);
+    const centre = SCRATCH_CENTRE.clone().applyMatrix4(world);
     const x = new Vector3(m[0]!, m[1]!, m[2]!);
     const y = new Vector3(m[4]!, m[5]!, m[6]!);
     const z = new Vector3(m[8]!, m[9]!, m[10]!);
@@ -345,7 +378,7 @@ export async function petSlide(
     const sz = z.length();
     if (sx < 1e-9 || sy < 1e-9 || sz < 1e-9) return null;
     return {
-      name: part.name || part.type,
+      name,
       centre,
       axes: [x.divideScalar(sx), y.divideScalar(sy), z.divideScalar(sz)],
       half: [(SCRATCH_SIZE.x * sx) / 2, (SCRATCH_SIZE.y * sy) / 2, (SCRATCH_SIZE.z * sz) / 2],
@@ -903,9 +936,7 @@ export async function petSlide(
       // Every body's real shape this frame, taken once. Hers first, then the line
       // in order, so the clauses below can ask about any pair of them without
       // re-deriving a hundred and fifty boxes per question.
-      const herBoxes = childParts
-        .map(orientedBoxOf)
-        .filter((box): box is OrientedBox => box !== null);
+      const herBoxes = childParts.flatMap(orientedBoxesOf);
       let boxesInFront = herBoxes;
       let nameInFront = 'the child';
 
@@ -969,7 +1000,7 @@ export async function petSlide(
           mine = drawnParts(member.root as never);
           petParts.set(member.uid, mine);
         }
-        const its = mine.map(orientedBoxOf).filter((box): box is OrientedBox => box !== null);
+        const its = mine.flatMap(orientedBoxesOf);
         const hers = closest(herBoxes, its);
         if (hers.overlap > deepestOverlap) deepestOverlap = hers.overlap;
         if (hers.clearance < worstClearance) worstClearance = hers.clearance;
@@ -1085,7 +1116,7 @@ export async function petSlide(
         // `updateWorldMatrix(true, false)` is the right call rather than
         // `updateMatrixWorld(true)`: it walks **up** to the ancestors first, which
         // is where the staleness is, and does not descend into children this has
-        // no use for. `orientedBoxOf` above uses it for exactly the same reason.
+        // no use for. `orientedBoxesOf` above uses it for exactly the same reason.
         (liveCamera as { updateWorldMatrix(parents: boolean, children: boolean): void })
           .updateWorldMatrix(true, false);
         cameraWorld.setFromMatrixPosition(liveCamera.matrixWorld);
