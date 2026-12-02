@@ -58,3 +58,36 @@ Probe: `scratchpad/station-platform/probe.mts` (run with
 - [x] #792's seed-5 park, check:solids-park: without the fix 5 reds (2 station: canopy,
   bench step-up); with it 3, none station — #792's own (told main). Scratch worktree removed.
 - [ ] local check (Node 26, nice +15) / test:procgen, then rebase, mark ready, link to main.
+
+## Round 2 (coordinator, 2 Dec 14:10): check:solids-park on every park
+
+Main at 8d60b834 is red on 14 of 15 non-canonical seeds in station/train clauses
+(logs: scratchpad/arcade-792/main-sp/main-<seed>.log). Asked: fix every station or
+train red on #807; make CI cover every park; prove the coverage red on main.
+
+- Coverage (commits 53ef9f60, 49cb0f0d): `check-solids.mts --part=train` = clauses 8
+  and 13 only (~100-150 s/seed locally, ~70 s on CI); the per-seed procgen file runs
+  it through `scripts/lib/solidsPart.mts` (child process, LGP_SEED) as the test
+  "check:solids finds the train and its stations sound on it"; check:seed-coverage's
+  WHOLE_PARK_MEASURES requires it (control: renamed the test -> 16 FAILs, exit 1).
+  `--part=park` no longer runs 8/13.
+- Sweeps (scratchpad/station-platform/): sp/ = park part on #807 80f8951a;
+  tp/fix-N = train part on 49cb0f0d; tp/main-N = train part on main+coverage
+  (worktree .claude/worktrees/station-main-cov). Scripts: lanes.sh, train-lanes.sh.
+- With the fix, bench + canopy reds go; clause-13 reds move around (timeline) and some
+  are new. Modes:
+  1. walk-in "0.5 m inside it, tops over her feet 0.590" (seeds 1, 7, 9, 12): the deck
+     slopes down to the track; carriage rim 0.55-0.59 over her feet = a step
+     (walkingOntoStep true, so the resolver lets her body in) but her centre is held
+     at the deck edge by the crack between deck and carriage (dropWedges), and
+     standingHeight is per centre column -> neither stepped up nor blocked.
+     Hypothesis: the drawn-edge `covers` opened that crack (old plan-rectangle covers
+     reached further). Experiment EXP_PLAN_COVERS=1 running (station.ts edited
+     temporarily; committed copy at scratchpad/station-platform/station.ts.committed).
+  2. "she was NOT on it" standing on a carriage (seeds 6, 9): she slides ~1.2 m after
+     being put on the carriage, onto a piece 0.19 higher. Not yet understood.
+  3. "the train never stood at a station" in drops (seeds 0, 8, 12): the check's
+     `hold` NPC is not where `holdAt` puts it (the NPC system moves it back), so the
+     train leaves after its 8 s dwell during the 9 s hold. Instrument problem?
+  4. "could NOT step off onto the platform" (seed 0 main + fix, 11, 12).
+  Debug copy: scripts/check-solids-debug.mts (untracked, never commit).
