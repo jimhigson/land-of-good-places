@@ -372,6 +372,24 @@ def main() -> None:
     # The zoom: the game's camera comes in on the claw and the capsules.
     look_from(camera, (0.32, 1.95, 1.05), (-0.02, 1.38, C.CASE_Z), 32.0)
     shoot("zoom-in", out)
+    # The reveal: the grabbable capsule out on the floor by the prize door, its lid
+    # open as far as the leaf allows, on a stand-in prize (the prize is not chosen yet)
+    # sized to the leaf's room. Moved in this unsaved scene only.
+    bottom = bpy.data.objects["prize-capsule-bottom"]
+    lid = bpy.data.objects["prize-capsule-top"]
+    spot_game = (C.DOOR_X + 0.05, C.PRIZE_RADIUS + 0.002, C.HALF_Z + 0.32)
+    spot = Vector((spot_game[0], -spot_game[2], spot_game[1]))
+    shift = spot - bottom.location
+    for obj in (bottom, lid):
+        obj.location += shift
+    lid.rotation_euler.x = -C.LID_OPEN
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=C.PRIZE_ROOM * 0.8, segments=24, ring_count=12, location=spot)
+    prize = bpy.context.active_object
+    prize.name = "standin-prize"
+    bpy.ops.object.shade_smooth()
+    paint(prize, values["PALETTE.flowerViolet"])
+    look_from(camera, (spot_game[0] + 0.32, 0.48, spot_game[2] + 0.6), (spot_game[0], spot_game[1] + 0.02, spot_game[2]), 50.0)
+    shoot("capsule-open", out)
 
 
 if __name__ == "__main__":

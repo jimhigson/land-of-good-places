@@ -848,7 +848,7 @@ def main() -> None:
     machine = [n for n in names if not n.startswith("prize-")]
     pile = [n for n in names if n.startswith("prize-pile-")]
     capsule = [n for n in names if n.startswith("prize-capsule-")]
-    budget = {"machine": (triangles(machine), 9000), "pile": (triangles(pile), 15000), "capsule": (triangles(capsule), 2800)}
+    budget = {"machine": (triangles(machine), 9000), "pile": (triangles(pile), 10000), "capsule": (triangles(capsule), 2800)}
     print(summarise())
     for what, (got, cap) in budget.items():
         assert got <= cap, f"the {what} is {got} triangles, over its {cap}"

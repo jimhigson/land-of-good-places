@@ -157,7 +157,7 @@ CAPSULE_SEAM = 0.003                # half the gap between a capsule's two halve
 CAPSULE_LIP = (0.006, 0.01)         # the top half's lip band: proud, tall
 CAPSULE_WALL = PRIZE_RADIUS - PRIZE_ROOM   # the grabbable capsule's shell: it opens, so its halves are cups
 TEMPLATE_SEGMENTS = (28, 8)         # the grabbable capsule: round, rings per half
-PILE_SEGMENTS = (20, 5)             # the pile's capsules: many, but the zoom comes in close on them too
+PILE_SEGMENTS = (16, 4)             # the pile's capsules: many, but the zoom comes in close on them too
 
 
 # =============================================================================
