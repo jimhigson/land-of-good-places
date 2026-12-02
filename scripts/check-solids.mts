@@ -179,9 +179,15 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  * - `train-ignores-on-top` (park): the train blind to anybody higher than its
  *   floor — clause 13 must find it leaving with her standing on it.
  * - `riders-sit-on-her` (park): a child of the crowd takes a seat in the
- *   carriage she is standing on, as before (`ParkTrain.upOn` always no) —
+ *   carriage she is standing on (`ParkTrain.upOn` always no), and a rider
+ *   pushes her as it did before #817 (`NpcSystem.walledOff` always no) —
  *   clause 13's standing on it must find her shouldered off it. Seed 5 boards
  *   no child there while she stands: run it on seed 2 (`LGP_SEED=2`).
+ * - `riders-push-her` (park): only a rider pushing her again, as furniture
+ *   (`NpcSystem.walledOff` always no) — clause 13's standing on it must find
+ *   her nudged off a carriage a child sits in (seed 6), and its walking into
+ *   it standing must find her shoved in and out of a carriage's side by the
+ *   child sat behind it (seeds 5, 6 and 12, #807).
  * - `train-blind-mid-jump` (park): only the lookout's half of the fix
  *   reverted — her height where she is drawn, not where she stands; the new
  *   band kept — clause 13's jumping on it, her line in her backpack, must
@@ -215,7 +221,7 @@ const PROOFS = [
   'infinite', 'tall-top', 'too-tall', 'low-roof', 'low-exhibit', 'trap', 'ghost', 'stranded', 'no-headroom', 'no-bounds',
   'reptile-roof', 'every-roof', 'new-roof', 'blind-hop', 'spawn-highest', 'single-step', 'drawn-feet',
   'sealed-line', 'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'parapets-to-ground', 'drawn-step', 'no-crack-rules', 'narrow-wedges', 'feet-judged',
-  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her',
+  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her', 'riders-push-her',
   'train-blind-mid-jump', 'train-band-two-metres', 'hover-any-air', 'child-left-on-line', 'low-vault', 'train-ignores-her-line',
 ];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`SOLIDS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
@@ -2409,6 +2415,7 @@ if (inPart('park')) {
       };
     }
     if (PROVE === 'riders-sit-on-her') (train as unknown as { upOn(car: number): boolean }).upOn = () => false;
+    if (PROVE === 'riders-sit-on-her' || PROVE === 'riders-push-her') (world.npcs as unknown as { walledOff(character: unknown): boolean }).walledOff = () => false;
     if (PROVE === 'train-ignores-her-line') {
       // Her and her line out of its lookout (the crowd still counted): the
       // drops beside it must find it pulling away from her.
@@ -2657,16 +2664,22 @@ if (inPart('park')) {
       // moves), at every place on it beside the platform she fits standing —
       // a carriage's middle, between its backrests; the engine's cab roof, off
       // its bobble; its funnel's rim — with room over her all the way off it
-      // to the platform (under a canopy a carriage's top has none) and no
-      // child of the crowd riding in that car (one sat in it is furniture to
-      // her, `NpcSystem.separateFromPlayer`, and shoulders her off). Then
+      // to the platform (under a canopy a carriage's top has none) — a child
+      // of the crowd riding in that car or not: one sat there has the
+      // carriage's side between her and anybody out of it, and neither pushes
+      // the other (`NpcSystem.walledOff`, #817). This clause
+      // once skipped a car with a rider in it, by a list taken before she
+      // stood anywhere, so a child who sat down in the next carriage while she
+      // stood on this one was asked with her all the same, and shoved her off
+      // it (seed 6). Now it asks every car, and says how many places had a
+      // child riding in that car the moment she was put there. Then
       // nobody but her holding it: standing, it waits; **jumping on it — a
       // jump each time she lands — it waits** (PR #722's review: its lookout
       // asked where she was drawn, a jump took her feet out of its reach,
       // and it pulled away under her). Where nothing fits at this stop it goes
       // on to its next, and she looks there too.
       type Stop = NonNullable<typeof station>;
-      interface Spot { readonly what: string; readonly x: number; readonly z: number; readonly top: number }
+      interface Spot { readonly what: string; readonly car: number; readonly x: number; readonly z: number; readonly top: number }
       const carNames = ['the engine', 'carriage 1', 'carriage 2', 'carriage 3'];
       /** Places on the train she fits standing — beside `stop`'s platform, or anywhere when it is `null` — with `room` over her. */
       const spotsAt = (stop: Stop | null, room: number): Spot[] => {
@@ -2676,13 +2689,11 @@ if (inPart('park')) {
         const across = Math.hypot(acrossX0, acrossZ0) || 1;
         const acrossX = acrossX0 / across;
         const acrossZ = acrossZ0 / across;
-        const riders = new Set(world.npcs.all.map((character) => (character.driver as { trainSeat?: number | null }).trainSeat).filter((seat): seat is number => seat !== null && seat !== undefined));
         const cars = carsNow();
         const spots: Spot[] = [];
         const tangent = new Vector3();
         const rails = new Vector3();
         for (let car = 0; car < cars.length; car += 1) {
-          if (car > 0 && (riders.has((car - 1) * 2) || riders.has((car - 1) * 2 + 1))) continue;
           const half = (car === 0 ? LOCO_LENGTH : CARRIAGE_LENGTH) / 2;
           const centre = route.wrap(cars[car]!);
           route.pointAt(centre, at);
@@ -2718,13 +2729,21 @@ if (inPart('park')) {
             if (!headroom) continue;
             asked.add(under);
             route.pointAt(route.distanceNear(x, z), rails);
-            spots.push({ what: `${carNames[car]} (its top ${(altitudeAt(x, top, z) - altitudeAt(rails.x, rails.y, rails.z)).toFixed(2)} m over the rails)`, x, z, top });
+            spots.push({ what: `${carNames[car]} (its top ${(altitudeAt(x, top, z) - altitudeAt(rails.x, rails.y, rails.z)).toFixed(2)} m over the rails)`, car, x, z, top });
           }
         }
         return spots;
       };
       const standings: string[] = [];
       const askedOn: string[] = [];
+      /** Which places had a child of the crowd riding in that car when she was stood there, asked live. */
+      const withRiders: string[] = [];
+      const ridingIn = (car: number): boolean =>
+        car > 0 &&
+        world.npcs.all.some((character) => {
+          const seat = (character.driver as { trainSeat?: number | null }).trainSeat;
+          return seat === (car - 1) * 2 || seat === (car - 1) * 2 + 1;
+        });
       let stop: Stop = station;
       const passedBy: string[] = [];
       for (let stops = 0; stops < 2; stops += 1) {
@@ -2733,6 +2752,7 @@ if (inPart('park')) {
           play(1, STILL_INPUT, 1 / 30);
           player.position.set(spot.x, spot.top + 0.05, spot.z);
           player.launch(0);
+          if (ridingIn(spot.car)) withRiders.push(`${spot.what} at ${stop.name}`);
           play(0.5);
           hold(false);
           const onIt = !player.isAirborne && Math.abs(player.feetSurface - spot.top) < 0.05;
@@ -2771,8 +2791,9 @@ if (inPart('park')) {
       const onCarriage = askedOn.some((s) => s.startsWith('carriage'));
       const onEngine = askedOn.some((s) => s.startsWith('the engine'));
       const passed = passedBy.length ? ` (nowhere at ${passedBy.join(', ')})` : '';
+      if (withRiders.length === 0) note('clause 13: no place she stood on the train had a child of the crowd riding in that car this time, so standing on it asserted nothing about a rider beside her (#817) on this seed');
       if (!onEngine) note('clause 13: nowhere on the engine had room for her beside a platform at either stop asked, so standing on it at a platform was asked of the carriages only (jumping on it, below, asks the engine out on the loop)');
-      say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${standings.length ? ` — ${standings.join('; ')}` : ''}`);
+      say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}, a child riding in that car at ${withRiders.length} of them${withRiders.length ? ` (${withRiders.join('; ')})` : ''}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${standings.length ? ` — ${standings.join('; ')}` : ''}`);
       // --- jumping on it, out on the loop: room over every top for a whole jump ---
       // Out of every station and from under every bridge, held by a child of
       // the crowd ahead of it while she is put up on it, then held by nobody

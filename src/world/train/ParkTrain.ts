@@ -898,11 +898,12 @@ export class ParkTrain implements GameSystem, TrainService {
 
   /**
    * **Is she up on this carriage?** — standing in its tub, over its seats. A
-   * child of the crowd never sits down on her: a seated rider is furniture to
-   * her (`NpcSystem.separateFromPlayer`), and one put in the seat where she
-   * stood shouldered her off the carriage, over its far side and down into
-   * the slot by the fence (`check:solids` clause 13, seed 2). The child takes
-   * another carriage, or waits for the next train.
+   * child of the crowd never sits down on her. One put in the seat where she
+   * stood once shouldered her off the carriage, over its far side and down
+   * into the slot by the fence (`check:solids` clause 13, seed 2); a rider no
+   * longer pushes her at all (`NpcSystem.walledOff`, #817), but a child sat
+   * down inside her is no better to look at. The child takes another
+   * carriage, or waits for the next train.
    */
   private upOn(car: number): boolean {
     const player = this.player;
