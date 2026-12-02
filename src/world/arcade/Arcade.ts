@@ -16,6 +16,7 @@ import type { Player } from '../../entities/Player';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { NameLabel } from '../../ui/NameLabel';
+import { isDrawn } from '../../core/drawn';
 import { ANCHORS_BY_ID } from '../anchors';
 import { createArcadeExterior } from '../../art/models/arcadeAssets';
 import { ARCADE_ROOM } from '../interiors';
@@ -294,7 +295,8 @@ export class Arcade implements GameSystem {
     const { dt } = context;
     this.spaces.update(dt);
     this.updateNameLabel();
-    this.chase(context.elapsed);
+    // The marquee's bulbs chase only while somebody can see them.
+    if (isDrawn(this.parkRoot)) this.chase(context.elapsed);
     const player = this.player;
     if (!player) return;
     const restore = this.restoreInto;
