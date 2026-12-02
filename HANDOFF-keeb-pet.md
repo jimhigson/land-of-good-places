@@ -69,3 +69,10 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
 - [x] model  - [x] catalogue + switch  - [x] deep link  - [x] pen (left)  - [ ] check:hotel (statues)
 - [x] checks + red proof  - [x] GL programs  - [x] phone  - [x] screenshots  - [x] gondola table
 - [ ] CI green on head  - [ ] preview verified + sent to main  - [x] told main: arcade calls awardKeebKerbPet()
+
+## CI on de35a1a7 (run 46865068179)
+- Checks shard 1 red: check:flat-primitives — game branch code (told main 2 Dec). Re-merge 791 when fixed.
+- Park 1 REJECTED: check:pet-slide "nothing in the lens: Keeb-Kerb fills 25% of the chase frame on
+  ridden frame 250". Decision clause -> park validation. Measuring seed 1 with keebKerb/puff/mouse riding
+  (scratch: scripts/lib/zz-scratch-petSlide.mts — UNTRACKED, NEVER COMMIT, delete when done).
+- Merged feat/keeb-kerb-791 d0ccd1bc (expressive layer; pet on defaults, width unchanged, check:assets 0).
