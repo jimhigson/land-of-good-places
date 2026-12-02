@@ -483,6 +483,7 @@ async function install(page: Page): Promise<void> {
           const p = g.player.position;
           const f = this.focusPoint;
           const indoors = !isOutdoors(p.x, p.z);
+          // flat-ok: indoors only, where up is +Y (`upFor` off the sphere) and y is the height QA measured the door rise in
           return { lift: indoors ? f.y - p.y : altitudeAt(f.x, f.y, f.z) - altitudeAt(p.x, p.y, p.z), indoors, snaps };
         })(),
       });
