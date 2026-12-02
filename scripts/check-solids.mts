@@ -1519,8 +1519,30 @@ if (spacesInPart.length) {
     // hard behind a wall a step high is a wall to her there, not a step (seed
     // 15's wooden wall at (31.4, 58.6): a bush 0.07 m past its far face, 0.65 m
     // over its top).
-    const inX = sim.position.x + dx * (gap + 0.02);
-    const inZ = sim.position.z + dz * (gap + 0.02);
+    //
+    // **Asked where she would stand on it, which is not always its face.** The
+    // game stands her on a top only once her middle is over where it can be
+    // stood on (`standsAt`). A garden wall's top is stood on where its boards
+    // are drawn, shifted along the lean (`toppedShifted`), so it can start
+    // some way in from the footprint she bumps. Seed 5's 0.53 m wooden wall
+    // at (-25.5, 60.7): a bush 0.18 m past its far face, 0.5 m over its top.
+    // At the face there was 0.1 m of room for her, so this called it stopped
+    // dead. But its top can first be stood on 0.1 m further in, and there the
+    // bush overlaps her by 0.085 m. The game stopped her because she has no
+    // room where it would stand her: seed 15's case. So the first point along
+    // her line where the top can be stood on is the one asked. Where her line
+    // never crosses such a point, the face is asked, as before.
+    let inX = sim.position.x + dx * (gap + 0.02);
+    let inZ = sim.position.z + dz * (gap + 0.02);
+    for (let s = gap + 0.02; s <= gap + 2 * solid.halfWidth + 0.02; s += 0.01) {
+      const px = sim.position.x + dx * s;
+      const pz = sim.position.z + dz * s;
+      if (solid.standsAt(px, pz)) {
+        inX = px;
+        inZ = pz;
+        break;
+      }
+    }
     const roomless = solid.depthAt(inX, inZ) >= 0 && collision.deepestSolidOverlap(scratchBody.set(inX, solid.topAt(inX, inZ), inZ), PLAYER_RADIUS, 0, undefined, KID_HEIGHT) > 0.02;
     return { outcome: roomless ? 'no room' : 'stopped', asked };
   };
