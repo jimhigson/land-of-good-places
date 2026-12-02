@@ -46,6 +46,7 @@ ASSETS = os.path.join(K.REPO, "src", "art", "assets")
 OUT = {"hero": os.path.join(ASSETS, "keebKerb.glb"), "low": os.path.join(ASSETS, "keebKerbLow.glb")}
 ATLAS_PNG = os.path.join(K.REPO, "art", "renders", "keeb-kerb", "face-atlas.png")
 CONTRACT = os.path.join(HERE, "KEEB_KERB_CONTRACT.md")
+PERSONAS_JSON = os.path.join(ASSETS, "keebKerbPersonas.json")
 EAR_BONES = 4                 # bones per ear, root to tip, plus a tip joint
 SILHOUETTE_CELL = 0.1         # body widths: check:keeb-kerb's front-silhouette cells
 COLOUR_TOLERANCE = 0.02       # a COLOR_0 channel is within this of its key
@@ -388,6 +389,16 @@ def verify(path: str, lod: str, skinned: list[str]) -> dict:
     assert abs(sole) < 1e-3, f"{lod}: soles at y = {sole}"
     report["soles_y"] = round(sole, 5)
     report["nodes"] = sorted(n.get("name") for n in nodes)
+
+    assert len(doc.get("images", [])) == 1, f"{lod}: want one image, got {len(doc.get('images', []))}"
+    image = doc["images"][0]
+    png = binary[doc["bufferViews"][image["bufferView"]].get("byteOffset", 0):][:24]
+    assert png[:8] == b"\x89PNG\r\n\x1a\n", f"{lod}: the atlas is not a PNG"
+    size = struct.unpack(">II", png[16:24])
+    assert size == (K.ATLAS_COLS * K.ATLAS_CELL, K.ATLAS_ROWS * K.ATLAS_CELL), f"{lod}: atlas is {size}"
+    sampler = doc["samplers"][doc["textures"][0]["sampler"]]
+    report["atlas"] = {"name": image.get("name"), "mimeType": image["mimeType"], "size": size,
+                       "magFilter": sampler.get("magFilter"), "minFilter": sampler.get("minFilter")}
     return report
 
 
@@ -420,11 +431,66 @@ def facts(s: float, body: Build.Body, spines: dict, sil: list) -> dict:
             "item in hand-R": gltf_quat(Pose.arm_rotation(*p["arms"][1], False).inverted() @ Pose.item_rotation(*p["item"])),
         }
         st = p["stretch"]
-        lift = (p["lift"] + (K.BOING_SPRING_HEIGHT if form == "boing" else 0.0)) * s
-        personas[form] = {"values": p, "quaternions": q, "body_scale": (round(1 / math.sqrt(st), 4), st, round(1 / math.sqrt(st), 4)), "lift": round(lift, 4)}
+        personas[form] = {
+            "values": p,
+            "quaternions": q,
+            "body_scale": (round(1 / math.sqrt(st), 4), st, round(1 / math.sqrt(st), 4)),
+            "lift": round(p["lift"] * s, 4),
+            "coils": form == "boing",
+        }
     f["personas"] = personas
     f["silhouette"] = sil
     return f
+
+
+def write_personas(fx: dict):
+    """The runtime tables, one owner for the game: frame indices, faces, personas."""
+    def frames(names):
+        return {name: i for i, name in enumerate(names)}
+
+    def side(pair):
+        return {"L": list(pair[0]), "R": list(pair[1])}
+
+    out = {
+        "$comment": "Written by art/blend/keeb_kerb_export.py from keeb_kerb_constants.py; do not edit. "
+                    "Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, "
+                    "quaternions glTF (x, y, z, w) local to the named node.",
+        "atlas": {
+            "width": K.ATLAS_COLS * K.ATLAS_CELL, "height": K.ATLAS_ROWS * K.ATLAS_CELL,
+            "cols": K.ATLAS_COLS, "rows": K.ATLAS_ROWS, "eyeRow": 0, "mouthRow": 2,
+            "whiteMouthFrame": K.WHITE_FRAME,
+        },
+        "eyeFrames": frames(K.EYE_FRAMES),
+        "mouthFrames": frames(K.MOUTH_FRAMES),
+        "expressions": {name: dict(f) for name, f in K.EXPRESSIONS.items()},
+        "coilRestHeight": round(fx["coil_rest"], 5),
+        "personas": {},
+    }
+    for form, p in fx["personas"].items():
+        v = p["values"]
+        out["personas"][form] = {
+            "expression": v["expression"],
+            "eyes": v["eyes"], "mouth": v["mouth"], "cheekPuff": v["cheekPuff"], "inhale": v["inhale"], "blink": v["blink"],
+            "nod": v["nod"], "tilt": v["tilt"], "stretch": v["stretch"],
+            "lift": p["lift"], "coils": p["coils"],
+            "ears": side(v["ears"]), "arms": side(v["arms"]), "item": list(v["item"]),
+            "bodyScale": list(p["body_scale"]),
+            "quaternions": {
+                ("itemInHandR" if k == "item in hand-R" else k): [round(c, 6) + 0.0 for c in q]
+                for k, q in p["quaternions"].items()
+            },
+        }
+    with open(PERSONAS_JSON, "w", encoding="utf-8") as fh:
+        json.dump(out, fh, indent=2)
+        fh.write("\n")
+    back = json.load(open(PERSONAS_JSON, encoding="utf-8"))
+    assert list(back["personas"]) == ["base", *K.FORMS], f"personas {list(back['personas'])}"
+    for name, f in [*back["expressions"].items(), *back["personas"].items()]:
+        assert f["eyes"] in back["eyeFrames"] and f["blink"] in back["eyeFrames"], f"{name}: eye frame"
+        assert f["mouth"] in back["mouthFrames"], f"{name}: mouth frame"
+    for form, p in back["personas"].items():
+        assert all(abs(sum(c * c for c in q) - 1) < 1e-4 for q in p["quaternions"].values()), f"{form}: a quaternion is not unit"
+    print(f"wrote {os.path.relpath(PERSONAS_JSON, K.REPO)}: {len(back['expressions'])} expressions, {len(back['personas'])} personas")
 
 
 def write_contract(fx: dict, reports: dict):
@@ -446,6 +512,8 @@ def write_contract(fx: dict, reports: dict):
         f"| COLOR_0 | {reports['hero']['color0']['type']}, componentType {reports['hero']['color0']['componentType']}, normalized {reports['hero']['color0']['normalized']}; worst distance from a key {reports['hero']['color0']['worst']} |",
         f"| triangles | hero file {reports['hero']['triangles']} (base look ≈ {reports['hero_base_tris']}), low file {reports['low']['triangles']} |",
         f"| file sizes | hero {reports['hero']['bytes'] // 1024} KiB, low {reports['low']['bytes'] // 1024} KiB |",
+        f"| face atlas | image `{reports['hero']['atlas']['name']}`, {reports['hero']['atlas']['mimeType']}, {reports['hero']['atlas']['size'][0]}×{reports['hero']['atlas']['size'][1]}; sampler magFilter {reports['hero']['atlas']['magFilter']}, minFilter {reports['hero']['atlas']['minFilter']}; no mipmaps stored |",
+        f"| runtime tables | `{os.path.relpath(PERSONAS_JSON, K.REPO)}` |",
         "",
         "**Joints** (world position at rest, glTF; every rest rotation is the identity):",
         "",
@@ -460,14 +528,18 @@ def write_contract(fx: dict, reports: dict):
     lines += ["", "**Personas** — the rest attitude of each look. Quaternions are glTF (x, y, z, w), local to the named node:", ""]
     for form, p in fx["personas"].items():
         v = p["values"]
+        coils = " and on her coils (coil rest height × the coils' Y scale)" if p["coils"] else ""
         lines += [
-            f"- **{form}**: eyes `{v['eyes']}`, mouth `{v['mouth']}`, cheekPuff {v['cheekPuff']}, inhale {v['inhale']}; "
-            f"nod {v['nod']}, tilt {v['tilt']}, stretch {v['stretch']} (`body` scale {p['body_scale']}), lift {p['lift']} (body widths, boots too); "
+            f"- **{form}**: expression `{v['expression']}` (eyes `{v['eyes']}`, mouth `{v['mouth']}`, cheekPuff {v['cheekPuff']}, inhale {v['inhale']}, blink `{v['blink']}`); "
+            f"nod {v['nod']}, tilt {v['tilt']}, stretch {v['stretch']} (`body` scale {p['body_scale']}), lift {p['lift']} (body widths, boots too){coils}; "
             f"ears (raise, back) L {v['ears'][0]} R {v['ears'][1]}; arms (raise, forward) L {v['arms'][0]} R {v['arms'][1]}; item (pitch, roll) {v['item']}.",
         ]
         lines.append("  " + "; ".join(f"`{k}` {q}" for k, q in p["quaternions"].items()))
-    blink = ", ".join(f"{k}: `{v}`" for k, v in K.PERSONA_BLINK.items())
-    lines += ["", f"Blink frames that keep a persona: {blink}; every other look blinks with `shut`.", ""]
+    lines += ["", "**Expressions** (`EXPRESSIONS`; `figure.ts`'s names, plus `inhaling`):", "",
+              "| expression | eyes | mouth | cheekPuff | inhale | blink |", "|---|---|---|---|---|---|"]
+    for name, f in K.EXPRESSIONS.items():
+        lines.append(f"| `{name}` | `{f['eyes']}` | `{f['mouth']}` | {f['cheekPuff']} | {f['inhale']} | `{f['blink']}` |")
+    lines += [""]
     lines += ["**Front silhouettes** (check:keeb-kerb's metric: 1 − IoU of 10 cm cells, body width 1, each look in its persona):", "", "| pair | change |", "|---|---|"]
     for a, b, d in fx["silhouette"]:
         flag = "" if d >= 0.25 else " **under 0.25**"
@@ -569,6 +641,7 @@ def main():
     for a, b, d in extra["silhouette"]:
         print(f"  silhouette {a:>6} / {b:<6} {d:.3f}")
     print(f"least silhouette change: {worst[0]} / {worst[1]} {worst[2]:.3f} (gate 0.25)")
+    write_personas(extra["facts"])
     write_contract(extra["facts"], {"hero": hero, "low": low, "hero_base_tris": extra["base_tris"]})
     print(f"wrote the facts into {os.path.relpath(CONTRACT, K.REPO)}")
 

@@ -375,32 +375,65 @@ FORM_ACCENTS = {
 #   top towards her right (−X).
 # * stretch: height scale from the feet (width goes 1/sqrt, so volume holds).
 # * lift: metres off the ground (Bubble floats, Boing is mid-bounce); boots too.
+#   Boing also stands on her springs, which add their own height on top.
 # * ears (L, R): (raise, back). raise is the hinge, about the forward axis,
 #   positive lifts the ear out and up; back sweeps it backwards about the side axis.
 # * arms (L, R): (raise, forward). raise about the forward axis lifts the paw
 #   out and up; forward then swings it forwards about the vertical.
 # * item: (pitch, roll) of the held item against the body's upright, radians:
 #   pitch tips its top backwards, roll towards her right.
-# * eyes / mouth: frame names; cheekPuff / inhale: shape key weights.
+# * expression: the face, a key of EXPRESSIONS below (frame names and shape key weights).
+
+
+def _face(eyes, mouth, cheekPuff=0.0, inhale=0.0, blink="shut"):
+    return dict(eyes=eyes, mouth=mouth, cheekPuff=cheekPuff, inhale=inhale, blink=blink)
+
+
+# Every face, by figure.ts's expression names (`KeebKerbExpression`), plus
+# `inhaling`. The one owner: each persona below names its own, and the export
+# writes this table to src/art/assets/keebKerbPersonas.json for the game.
+# blink: the eye frame a blink shows. A face whose eyes are already closed
+# keeps them, and Spark's cross face blinks with its V brows kept.
+EXPRESSIONS = {
+    "calm": _face("open", "smile"),
+    "cheerful": _face("open", "openGrin"),            # the base look's rest
+    "happy": _face("happy", "openGrin", blink="happy"),
+    "determined": _face("determined", "smallSmile"),
+    "surprised": _face("wide", "smallO"),
+    "full": _face("open", "flat", cheekPuff=1.0),
+    "ouch": _face("ouch", "smallO", blink="ouch"),
+    "puffy": _face("open", "smallO", cheekPuff=0.75),
+    "fierce": _face("fierce", "wideOpenGrin"),
+    "cross": _face("cross", "pout", cheekPuff=0.75, blink="crossShut"),   # Spark
+    "dreamy": _face("dreamy", "smile", cheekPuff=0.20, blink="dreamy"),   # Bubble
+    "shy": _face("shy", "smallSmile", blink="shy"),                       # Leaf
+    "gleeful": _face("sparkly", "hugeGrin"),                              # Boing
+    "inhaling": _face("wide", "bigO", inhale=1.0),
+}
+
 PERSONAS = {
-    "base": dict(eyes="open", mouth="openGrin", cheekPuff=0.0, inhale=0.0,
+    "base": dict(expression="cheerful",
                  nod=0.0, tilt=0.07, stretch=1.0, lift=0.0,
                  ears=((0.18, 0.0), (0.12, 0.0)), arms=((0.30, 0.15), (0.30, 0.15)), item=(0.0, 0.0)),
-    "bubble": dict(eyes="dreamy", mouth="smile", cheekPuff=0.20, inhale=0.0,
+    "bubble": dict(expression="dreamy",
                    nod=-0.17, tilt=-0.08, stretch=1.0, lift=0.07,
                    ears=((0.62, 0.30), (0.40, 0.38)), arms=((0.35, 0.10), (2.05, 0.45)), item=(0.25, 0.15)),
-    "spark": dict(eyes="cross", mouth="pout", cheekPuff=0.75, inhale=0.0,
+    "spark": dict(expression="cross",
                   nod=0.20, tilt=0.0, stretch=0.95, lift=0.0,
                   ears=((2.30, 0.22), (2.30, 0.22)), arms=((-0.10, -0.30), (1.95, -0.60)), item=(0.50, 0.0)),
-    "leaf": dict(eyes="shy", mouth="smallSmile", cheekPuff=0.0, inhale=0.0,
+    "leaf": dict(expression="shy",
                  nod=0.10, tilt=0.17, stretch=1.0, lift=0.0,
                  ears=((1.15, 0.12), (1.15, 0.12)), arms=((0.55, 1.20), (0.55, 1.20)), item=(0.0, 0.0)),
-    "boing": dict(eyes="sparkly", mouth="hugeGrin", cheekPuff=0.0, inhale=0.0,
+    "boing": dict(expression="gleeful",
                   nod=-0.10, tilt=-0.06, stretch=1.12, lift=0.10,
                   ears=((2.20, 0.10), (1.95, 0.0)), arms=((1.70, 0.30), (1.85, 0.30)), item=(0.0, 0.0)),
 }
-# Spark also has a cross blink, so a blink never drops the attitude.
-PERSONA_BLINK = {"spark": "crossShut"}
+# Each persona wears its expression's face (eyes, mouth, cheekPuff, inhale, blink).
+for _p in PERSONAS.values():
+    _p.update(EXPRESSIONS[_p["expression"]])
+for _name, _f in EXPRESSIONS.items():
+    assert _f["eyes"] in EYE_FRAMES and _f["blink"] in EYE_FRAMES, f"expression {_name}: unknown eye frame"
+    assert _f["mouth"] in MOUTH_FRAMES, f"expression {_name}: unknown mouth frame"
 
 # Outline thickness for the review render, metres (ART_DIRECTION §2: scale with the object).
 OUTLINE = 0.016

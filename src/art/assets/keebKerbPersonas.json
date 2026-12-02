@@ -1,0 +1,543 @@
+{
+  "$comment": "Written by art/blend/keeb_kerb_export.py from keeb_kerb_constants.py; do not edit. Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, quaternions glTF (x, y, z, w) local to the named node.",
+  "atlas": {
+    "width": 2048,
+    "height": 1024,
+    "cols": 8,
+    "rows": 4,
+    "eyeRow": 0,
+    "mouthRow": 2,
+    "whiteMouthFrame": 15
+  },
+  "eyeFrames": {
+    "open": 0,
+    "halfLid": 1,
+    "shut": 2,
+    "wide": 3,
+    "happy": 4,
+    "ouch": 5,
+    "determined": 6,
+    "fierce": 7,
+    "dreamy": 8,
+    "cross": 9,
+    "crossShut": 10,
+    "sparkly": 11,
+    "shy": 12
+  },
+  "mouthFrames": {
+    "smile": 0,
+    "smallSmile": 1,
+    "wideGrin": 2,
+    "openGrin": 3,
+    "wideOpenGrin": 4,
+    "flat": 5,
+    "smallO": 6,
+    "bigO": 7,
+    "pout": 8,
+    "teeth": 9,
+    "hugeGrin": 10
+  },
+  "expressions": {
+    "calm": {
+      "eyes": "open",
+      "mouth": "smile",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "cheerful": {
+      "eyes": "open",
+      "mouth": "openGrin",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "happy": {
+      "eyes": "happy",
+      "mouth": "openGrin",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "happy"
+    },
+    "determined": {
+      "eyes": "determined",
+      "mouth": "smallSmile",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "surprised": {
+      "eyes": "wide",
+      "mouth": "smallO",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "full": {
+      "eyes": "open",
+      "mouth": "flat",
+      "cheekPuff": 1.0,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "ouch": {
+      "eyes": "ouch",
+      "mouth": "smallO",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "ouch"
+    },
+    "puffy": {
+      "eyes": "open",
+      "mouth": "smallO",
+      "cheekPuff": 0.75,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "fierce": {
+      "eyes": "fierce",
+      "mouth": "wideOpenGrin",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "cross": {
+      "eyes": "cross",
+      "mouth": "pout",
+      "cheekPuff": 0.75,
+      "inhale": 0.0,
+      "blink": "crossShut"
+    },
+    "dreamy": {
+      "eyes": "dreamy",
+      "mouth": "smile",
+      "cheekPuff": 0.2,
+      "inhale": 0.0,
+      "blink": "dreamy"
+    },
+    "shy": {
+      "eyes": "shy",
+      "mouth": "smallSmile",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shy"
+    },
+    "gleeful": {
+      "eyes": "sparkly",
+      "mouth": "hugeGrin",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut"
+    },
+    "inhaling": {
+      "eyes": "wide",
+      "mouth": "bigO",
+      "cheekPuff": 0.0,
+      "inhale": 1.0,
+      "blink": "shut"
+    }
+  },
+  "coilRestHeight": 0.10772,
+  "personas": {
+    "base": {
+      "expression": "cheerful",
+      "eyes": "open",
+      "mouth": "openGrin",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut",
+      "nod": 0.0,
+      "tilt": 0.07,
+      "stretch": 1.0,
+      "lift": 0.0,
+      "coils": false,
+      "ears": {
+        "L": [
+          0.18,
+          0.0
+        ],
+        "R": [
+          0.12,
+          0.0
+        ]
+      },
+      "arms": {
+        "L": [
+          0.3,
+          0.15
+        ],
+        "R": [
+          0.3,
+          0.15
+        ]
+      },
+      "item": [
+        0.0,
+        0.0
+      ],
+      "bodyScale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "quaternions": {
+        "middle": [
+          0.0,
+          0.0,
+          0.03499,
+          0.99939
+        ],
+        "ear-L-0": [
+          0.0,
+          0.0,
+          0.08988,
+          0.99595
+        ],
+        "ear-R-0": [
+          0.0,
+          0.0,
+          -0.05996,
+          0.9982
+        ],
+        "keebKerb-arm-L": [
+          -0.0112,
+          -0.07409,
+          0.14902,
+          0.98599
+        ],
+        "keebKerb-arm-R": [
+          -0.0112,
+          0.07409,
+          -0.14902,
+          0.98599
+        ],
+        "itemInHandR": [
+          0.0112,
+          -0.07409,
+          0.14902,
+          0.98599
+        ]
+      }
+    },
+    "bubble": {
+      "expression": "dreamy",
+      "eyes": "dreamy",
+      "mouth": "smile",
+      "cheekPuff": 0.2,
+      "inhale": 0.0,
+      "blink": "dreamy",
+      "nod": -0.17,
+      "tilt": -0.08,
+      "stretch": 1.0,
+      "lift": 0.0838,
+      "coils": false,
+      "ears": {
+        "L": [
+          0.62,
+          0.3
+        ],
+        "R": [
+          0.4,
+          0.38
+        ]
+      },
+      "arms": {
+        "L": [
+          0.35,
+          0.1
+        ],
+        "R": [
+          2.05,
+          0.45
+        ]
+      },
+      "item": [
+        0.25,
+        0.15
+      ],
+      "bodyScale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "quaternions": {
+        "middle": [
+          -0.08483,
+          -0.00339,
+          -0.03984,
+          0.99559
+        ],
+        "ear-L-0": [
+          0.14231,
+          -0.04559,
+          0.30163,
+          0.94164
+        ],
+        "ear-R-0": [
+          0.18509,
+          0.03752,
+          -0.19509,
+          0.96243
+        ],
+        "keebKerb-arm-L": [
+          -0.0087,
+          -0.04922,
+          0.17389,
+          0.9835
+        ],
+        "keebKerb-arm-R": [
+          -0.19069,
+          0.11581,
+          -0.83317,
+          0.50601
+        ],
+        "itemInHandR": [
+          0.12494,
+          -0.23708,
+          0.84579,
+          0.46134
+        ]
+      }
+    },
+    "spark": {
+      "expression": "cross",
+      "eyes": "cross",
+      "mouth": "pout",
+      "cheekPuff": 0.75,
+      "inhale": 0.0,
+      "blink": "crossShut",
+      "nod": 0.2,
+      "tilt": 0.0,
+      "stretch": 0.95,
+      "lift": 0.0,
+      "coils": false,
+      "ears": {
+        "L": [
+          2.3,
+          0.22
+        ],
+        "R": [
+          2.3,
+          0.22
+        ]
+      },
+      "arms": {
+        "L": [
+          -0.1,
+          -0.3
+        ],
+        "R": [
+          1.95,
+          -0.6
+        ]
+      },
+      "item": [
+        0.5,
+        0.0
+      ],
+      "bodyScale": [
+        1.026,
+        0.95,
+        1.026
+      ],
+      "quaternions": {
+        "middle": [
+          0.09983,
+          0.0,
+          0.0,
+          0.995
+        ],
+        "ear-L-0": [
+          0.04484,
+          -0.1002,
+          0.90725,
+          0.40602
+        ],
+        "ear-R-0": [
+          0.04484,
+          0.1002,
+          -0.90725,
+          0.40602
+        ],
+        "keebKerb-arm-L": [
+          -0.00747,
+          0.14925,
+          -0.04942,
+          0.98754
+        ],
+        "keebKerb-arm-R": [
+          0.2446,
+          -0.16584,
+          -0.79073,
+          0.5361
+        ],
+        "itemInHandR": [
+          -0.36963,
+          -0.03495,
+          0.80718,
+          0.45892
+        ]
+      }
+    },
+    "leaf": {
+      "expression": "shy",
+      "eyes": "shy",
+      "mouth": "smallSmile",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shy",
+      "nod": 0.1,
+      "tilt": 0.17,
+      "stretch": 1.0,
+      "lift": 0.0,
+      "coils": false,
+      "ears": {
+        "L": [
+          1.15,
+          0.12
+        ],
+        "R": [
+          1.15,
+          0.12
+        ]
+      },
+      "arms": {
+        "L": [
+          0.55,
+          1.2
+        ],
+        "R": [
+          0.55,
+          1.2
+        ]
+      },
+      "item": [
+        0.0,
+        0.0
+      ],
+      "bodyScale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "quaternions": {
+        "middle": [
+          0.0498,
+          -0.00424,
+          0.08479,
+          0.99514
+        ],
+        "ear-L-0": [
+          0.05032,
+          -0.03261,
+          0.54286,
+          0.83768
+        ],
+        "ear-R-0": [
+          0.05032,
+          0.03261,
+          -0.54286,
+          0.83768
+        ],
+        "keebKerb-arm-L": [
+          -0.15333,
+          -0.54343,
+          0.22412,
+          0.79432
+        ],
+        "keebKerb-arm-R": [
+          -0.15333,
+          0.54343,
+          -0.22412,
+          0.79432
+        ],
+        "itemInHandR": [
+          0.15333,
+          -0.54343,
+          0.22412,
+          0.79432
+        ]
+      }
+    },
+    "boing": {
+      "expression": "gleeful",
+      "eyes": "sparkly",
+      "mouth": "hugeGrin",
+      "cheekPuff": 0.0,
+      "inhale": 0.0,
+      "blink": "shut",
+      "nod": -0.1,
+      "tilt": -0.06,
+      "stretch": 1.12,
+      "lift": 0.1197,
+      "coils": true,
+      "ears": {
+        "L": [
+          2.2,
+          0.1
+        ],
+        "R": [
+          1.95,
+          0.0
+        ]
+      },
+      "arms": {
+        "L": [
+          1.7,
+          0.3
+        ],
+        "R": [
+          1.85,
+          0.3
+        ]
+      },
+      "item": [
+        0.0,
+        0.0
+      ],
+      "bodyScale": [
+        0.9449,
+        1.12,
+        0.9449
+      ],
+      "quaternions": {
+        "middle": [
+          -0.04996,
+          -0.0015,
+          -0.02996,
+          0.9983
+        ],
+        "ear-L-0": [
+          0.02267,
+          -0.04454,
+          0.89009,
+          0.45303
+        ],
+        "ear-R-0": [
+          0.0,
+          0.0,
+          -0.8277,
+          0.56117
+        ],
+        "keebKerb-arm-L": [
+          -0.11227,
+          -0.09863,
+          0.74284,
+          0.65257
+        ],
+        "keebKerb-arm-R": [
+          -0.11934,
+          0.08994,
+          -0.78965,
+          0.59508
+        ],
+        "itemInHandR": [
+          0.11934,
+          -0.08994,
+          0.78965,
+          0.59508
+        ]
+      }
+    }
+  }
+}
