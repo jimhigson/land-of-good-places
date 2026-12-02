@@ -1,27 +1,39 @@
 # Handoff: garden-wall wedge (issue #816)
 
 Branch `fix/garden-wall-wedge`, worktree `.claude/worktrees/garden-wall-wedge`.
-Scratch: `$SCRATCH/garden-wall-wedge/` (probe.mts = sim replay, walkoff.mjs = real-browser walk-off via a fake gamepad).
-Dev server: port 5895 (`vite --port 5895 --strictPort`), kill by PID only.
+Baseline worktree (detached, at 77a31e4d = invariant + sweep hook, NO engine change):
+`.claude/worktrees/garden-wall-wedge-base` — remove when done.
+Scratch: `$SCRATCH/garden-wall-wedge/` — probe.mts (sim replay), walkoff.mjs (real browser, fake gamepad,
+full Chromium channel), outcomes.sh/outcomes.mts/diff.py/classify.mts (before/after per-walk diff),
+probevsreal.mts (probe vs real fall).
+Dev server: port 5895, vite PID in `$SCRATCH/garden-wall-wedge/vite.pid` (the node child listens) — kill by PID.
 
-## The defect
-`check:solids-park` clause 4, seeds 9 and 11 only (CI censuses seed 5 only):
-- seed 9: walking off wooden garden wall at (-8.05, 45.03) -> wedged at (-9.4, 45.7)
-- seed 11: walking off stone garden wall at (25.33, 55.28) -> wedged at (25.7, 55.9)
+## Decision (Overseer): option B — fix the engine, no park changes
+Invariant first (done, committed a9fc7994), then engine fix in Player + playerSim kept in step.
+Coordinate: a029698ced061c369 (train-ride physics) not touching my spots; a949256f305b678e5 (#807)
+edits `walkingOntoStep` + adds `refusesStepDown` in standing.ts — do NOT route Player:1805 through it.
 
-## Findings so far (sim replay, `probe.mts`)
-- Seed 9: census walk-off starts on the wall top (-7.965, -3.939, 44.978), walks bearing (-0.841, 0.541)
-  — diagonally off the wall's north face near its west post. Step-off column is clear (dropWedges false),
-  she keeps walking while falling; once her feet are a step (0.62) below the wall top the wall holds her and
-  `resolve` pushes her off its face into a closed pocket: wall to the south, bushes (-10.48, 46.50) and
-  (-8.56, 46.74) to the north. Slot wall-face to bush ~0.86 m < her 1.24 m. Lands 0.106 m into both bushes.
-- Seed 11: same shape. Stone wall c=(25.24,54.94) hw 0.34; bushes (25.41,57.04), (26.94,56.60); slot ~0.91 m.
-  Lands 0.285 m into a bush.
-- The bushes' solid tops stand higher than the wall's top, so crackFloor (which only catches a fall past a top)
-  never fires; liftOutOfSqueeze only lifts to tops <= the flight's highest + grace, so not onto the bushes.
-- In the game, Player's wedge rescue would teleport her after 0.5 s (WEDGE_SECONDS) — a snap, not a permanent
-  trap — but clause 4 counts any wedged landing a failure (QA on PR #722).
+## Diagnosis (real, measured in a real browser)
+- Seed 9 wooden wall / seed 11 stone wall: walking off diagonally; step-off column clear (dropWedges false);
+  she walks on while falling; once her feet are a step (0.62) below the wall top the wall holds and
+  resolve shoves her off its face into a pocket (wall + 2 bushes, slot ~0.86-0.91 m < 1.24 m).
+- Browser (real Player): seed 9 lands (-9.39,-4.87,45.65) wedged 0.106, seed 11 (25.73,-9.06,55.90) 0.285,
+  at 20/30/56/~110 fps, walk+sprint, 3 bearings; every run held ~0.49 s then wedgeRescues=1, snapped 2.3-3.2 m.
+  Control: off the south face lands clean.
 
-## Next
-- Real-browser reproduction (walkoff.mjs), with controls.
-- Diagnosis to "main", then fix.
+## Invariant (test/procgen/invariants.ts `walkingOffAnythingLowNeverWedgesHer`)
+- `scripts/lib/walkOffSweep.mts` walks her (SimPlayer) off every low solid of the garden (top within
+  jump+grace of ground), outline 0.8 m, census walk-off; fails on any wedge rescue (WEDGE_DEPTH held
+  WEDGE_SECONDS on feet) or wedged landing. WEDGE_SECONDS moved to standing.ts.
+- Proved at main: seed 9 RED (1 rescue + 1 wedged, 0.106 m), seed 11 RED (0.285 m), seed 6 GREEN (control).
+  ~20-40 s per seed on this loaded Mac.
+
+## Engine fix (in progress, uncommitted while tuning)
+`standing.ts` `fallCarriesIntoCrack`: at the edge, carry her body down the fall she would take (accel to
+the stick, resolveMovement at the falling height, flight carry over the planet, slowed when blocked) and
+ask settlesWedged where she lands; if so the edge holds her (same branch as dropWedges in fallIfOff /
+Player:1805). Wired into playerSim fallIfOff; Player.ts NOT yet.
+Stickiness measure (walks changed down->stayed that were clean before), seeds 9/11/6:
+- straight-line dropWedges along path: 26 clean holds on seed 6 — rejected.
+- carried probe without flight carry: seed 6 0, seed 9 ~3, seed 11 1 (skimmed over tops at the park edge).
+- with flight carry: measuring now.
