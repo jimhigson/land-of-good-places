@@ -36,6 +36,7 @@ const STYLES = `
   align-items: flex-start;
 }
 .kk-pill {
+  flex: 0 0 auto;
   padding: 0.35rem 0.85rem;
   border-radius: 999px;
   background: #fff6eae6;
@@ -44,8 +45,12 @@ const STYLES = `
   font-weight: 800;
   white-space: nowrap;
 }
+/* On a narrow phone the level's name gives way, with an ellipsis, before ✕
+   is ever squeezed or pushed off the edge (check:keeb-kerb-browser, 320 wide). */
+.kk-top > .kk-pill:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .kk-spacer { flex: 1 1 auto; }
 .kk-leave {
+  flex: 0 0 auto;
   pointer-events: auto;
   border: none;
   width: 2.6rem;
@@ -235,6 +240,13 @@ const STYLES = `
   width: 4.2rem;
   height: 4.2rem;
   background: #87c9ff;
+}
+/* The smallest phones (320 wide): a little smaller and closer, so Inhale
+   clears the walking pad (check:keeb-kerb-browser). */
+@media (max-width: 359px) {
+  .kk-pad { width: min(8.6rem, 38vw); }
+  .kk-jump { width: 4.2rem; height: 4.2rem; right: calc(0.6rem + env(safe-area-inset-right)); }
+  .kk-action { width: 3.6rem; height: 3.6rem; right: calc(4.9rem + env(safe-area-inset-right)); }
 }
 
 /* ---- the copy ability, bottom left: above the walking pad on a phone */

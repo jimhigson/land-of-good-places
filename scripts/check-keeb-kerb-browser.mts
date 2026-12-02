@@ -27,7 +27,8 @@
  *    with real touch events: the pad walks right and left, Jump jumps, Inhale
  *    swallows and spits, a level is finished by thumb alone, the card is tapped
  *    on, and ✕ leaves. The buttons are on screen, big enough for a thumb, and
- *    do not overlap — in portrait and in landscape (844×390). The copy-ability
+ *    do not overlap — in portrait and in landscape (844×390), and on a 320×640
+ *    phone with the longest level name, where ✕ must keep its round size. The copy-ability
  *    badge counts as one of them: it drops the ability on a tap, and it sits
  *    bottom left, over the walking pad. The pad's ▼ key swallows what she is
  *    holding and gives its ability.
@@ -364,6 +365,10 @@ function checkLayout(label: string, found: Awaited<ReturnType<typeof boxes>>, wi
     if (name !== 'leave' && Math.min(box.width, box.height) < MIN_BUTTON_PX) {
       fail(`${label}: the ${name} button is ${box.width.toFixed(0)}×${box.height.toFixed(0)} px, under ${MIN_BUTTON_PX}`);
     }
+    // ✕ is round: squeezed narrower than it is tall, the row it sits in has overflowed (CI's wider font did it at 390).
+    if (name === 'leave' && box.width < box.height * 0.9) {
+      fail(`${label}: the leave button is squeezed to ${box.width.toFixed(0)}×${box.height.toFixed(0)} px by the row beside it`);
+    }
   }
   const thumbs = named.filter(([name]) => name !== 'leave');
   for (let i = 0; i < thumbs.length; i++) {
@@ -553,6 +558,16 @@ try {
   await touchRun(portrait);
   await portrait.close();
   const landscape = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  // The smallest phone still about (320 wide), on the level with the longest name: the top row must still fit.
+  {
+    const small = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    const page = await small.newPage();
+    await openGame(page, '/keeb-kerb?level=3');
+    const before = failures.length;
+    checkLayout('small phone 320×640', await boxes(page), 320, 640);
+    if (failures.length === before) console.log('  ok   small phone 320×640: the top row and the thumb buttons fit');
+    await small.close();
+  }
   await landscapeLayout(landscape);
   await landscape.close();
 } finally {
