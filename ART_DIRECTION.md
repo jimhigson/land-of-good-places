@@ -379,6 +379,11 @@ composition** — hair is the paradigm case: real hair reads as strands, waves
 and mass, which a stack of capsules approximates badly, however long you
 fight it. For that category, model in Blender instead (31 July 2026 ruling).
 
+**Characters and creatures are never primitive compositions** (2 December 2026
+ruling). Anything with a face is modelled in Blender, and so is every variant
+of it. See CLAUDE.md, "Characters are modelled in Blender". The preference for
+primitives above applies to props and architecture only.
+
 An authored asset gets **no exemption from anything else in this contract**.
 It must still look like it came off this pipeline, not visited from another
 game: chunky and rounded per §1, the four-band toon ramp or the §2 material

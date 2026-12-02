@@ -147,7 +147,8 @@ the earlier "default to Opus" standing rule the same day.
   turn.
 - Need a 3D asset you cannot make from primitives? **Request it from the 3D
   Artist** rather than modelling it inline — see ART_DIRECTION.md for when
-  something has to be authored geometry rather than procedural.
+  something has to be authored geometry rather than procedural. **A character
+  or creature always is** — see "Characters are modelled in Blender".
 
 ### 3D Artist
 
@@ -1023,6 +1024,35 @@ Never add a second mesh positioned by a formula that has to track the first
 one's surface. Full account of the bug this came from, and why the obvious fix
 could not have worked, is in `src/art/models/CLAUDE.md`, which loads whenever
 you work in that directory.
+
+## Characters are modelled in Blender, never assembled from primitives
+
+Jim, 2 December 2026, looking at Keeb-Kerb: *"keeb-kirb's arms look like just
+rounded cylinders - are you modelling from primatives again instead of using
+blender?"* We were. The hero, the pet and the keychain charm had all been
+assembled in code from a checker sphere, capsules and discs, and on screen they
+looked like exactly that: geometric shapes.
+
+**Any character or creature is modelled in Blender by the 3D Artist and is
+never composed from primitives in code.** That means anything with a face, or
+anything a child is meant to love or read a feeling from. It covers **every
+variant** of that character too: a copy-ability form, a costume or a mood is the
+character remodelled, not a primitive hat on the base. Primitive composition is
+still fine for props and architecture wherever it reaches the shape. It is
+never fine for a character, however clever the code.
+
+- **Engineers:** if your ticket needs a character, ask the 3D Artist for it on
+  day one and build against a blockout `.glb`. Don't fill the gap with
+  primitives "for now", because the for-now version is the one that ships.
+- **The Artist** exports named parts, pivots and morph targets to a contract
+  in `art/blend/<ASSET>_CONTRACT.md`, so code can still bring the character to
+  life: squash and stretch, ears, blinks, mouth shapes. One `.glb` is the one
+  owner of what the character looks like, wherever it appears (game, pet,
+  keychain).
+- **Everything else in ART_DIRECTION.md still applies:** the palette, the toon
+  ramp, ink outlines, `AssetHandle`, and faces painted into UV space.
+- **Existing primitive characters** are not rewritten by this rule on their
+  own. Replace one when a ticket touches its look.
 
 
 ## Two faces in one plane: run the check, don't eyeball it

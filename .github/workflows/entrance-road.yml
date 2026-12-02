@@ -76,7 +76,7 @@ jobs:
       - name: Install dependencies
         # Registry hiccups are common enough to be worth retrying — same
         # reasoning as deploy.yml; the counts live in `.npmrc`.
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       - name: Entrance road sweep
         run: pnpm run check:entrance-road
