@@ -186,11 +186,13 @@ export function featureIconPx(kind: MapFeature['kind'], scale: number): number {
 }
 
 /**
- * How near a picture's paint a tap still counts as on it, in CSS pixels: a
- * finger's centre is not a pixel-perfect pointer, and the anti-aliased rim a
- * child sees as the picture's edge is about a pixel wide.
+ * How near a building's drawing — its picture's paint, or the worn grass of
+ * its plot — a tap still counts as on it, in CSS pixels. A finger's centre is
+ * not a pixel-perfect pointer: a touch lands on a whole pixel (QA's WebKit
+ * taps a hair inside the castle's plot arrived 0.1 m outside it), and the
+ * anti-aliased rim a child sees as a picture's edge is about a pixel wide.
  */
-const PICTURE_TAP_SLOP_PX = 2;
+const BUILDING_TAP_SLOP_PX = 2;
 
 /** Which drawing a feature gets. Stations and the fountain share one each. */
 export function iconKey(feature: MapFeature): string {
@@ -864,9 +866,9 @@ export class ParkMap {
    * child means by "I tapped the castle" — and whether it was on its ground.
    * Its ground first: the worn-grass footprint the map draws under it, from
    * `anchors.ts` at the spot the map draws it ({@link onBuildingGround}). Then
-   * the picture on top under the finger, as last drawn, within
-   * {@link PICTURE_TAP_SLOP_PX} of its paint: the pictures are deliberately not
-   * to scale, and stand well past their plots. A picture drawn over a
+   * the picture on top under the finger, as last drawn: the pictures are
+   * deliberately not to scale, and stand well past their plots. Each within
+   * {@link BUILDING_TAP_SLOP_PX} of what is drawn. A picture drawn over a
    * building's is what she tapped, and is not the building.
    */
   private buildingTapped(
@@ -875,11 +877,11 @@ export class ParkMap {
     x: number,
     z: number,
   ): { readonly building: LeavableBuilding; readonly onGround: boolean } | null {
-    const ground = this.onBuildingGround(x, z);
+    const ground = this.onBuildingGround(x, z, BUILDING_TAP_SLOP_PX / this.scale);
     if (ground) return { building: ground, onGround: true };
     for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
       const picture = this.pictures[i];
-      if (!picture?.silhouette.contains(px, py, PICTURE_TAP_SLOP_PX)) continue;
+      if (!picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) continue;
       return picture.building ? { building: picture.building, onGround: false } : null;
     }
     return null;
@@ -892,9 +894,10 @@ export class ParkMap {
    * shape and place the map paints as worn grass. A building's ground is never
    * open ground: everything inside its walls is a hollow middle the collision
    * world does not push a probe out of (#810), and the play space behind the
-   * door is somewhere else entirely.
+   * door is somewhere else entirely. `slop` widens it by that many metres all
+   * round, for a finger.
    */
-  private onBuildingGround(x: number, z: number): LeavableBuilding | null {
+  private onBuildingGround(x: number, z: number, slop = 0): LeavableBuilding | null {
     for (const feature of this.features()) {
       const building = this.leavableOn(feature);
       const anchor = building ? ANCHORS_BY_ID[feature.id as keyof typeof ANCHORS_BY_ID] : undefined;
@@ -904,8 +907,8 @@ export class ParkMap {
       const footprint = anchor.footprint;
       const on =
         footprint.kind === 'circle'
-          ? dx * dx + dz * dz <= footprint.radius * footprint.radius
-          : Math.abs(dx) <= footprint.halfX && Math.abs(dz) <= footprint.halfZ;
+          ? Math.hypot(dx, dz) <= footprint.radius + slop
+          : Math.abs(dx) <= footprint.halfX + slop && Math.abs(dz) <= footprint.halfZ + slop;
       if (on) return building;
     }
     return null;

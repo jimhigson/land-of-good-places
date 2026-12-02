@@ -437,17 +437,6 @@ async function openPark(first: boolean): Promise<Park> {
       rect('right side', 0, -0.8 * halfAcross);
       return points;
     };
-    // Whether a park point is on a building's ground: its footprint, where
-    // the map draws it — the owners above, as the map reads them.
-    w.__onGround = (id: string, x: number, z: number) => {
-      const anchor = anchors.ANCHORS_BY_ID[id as 'building'];
-      if (!anchor) return false;
-      const [cx, cz] = id === 'building' ? [castle.BUILDING_CENTRE_X, castle.BUILDING_CENTRE_Z] : anchor.position;
-      const fp = anchor.footprint;
-      return fp.kind === 'circle'
-        ? Math.hypot(x - cx, z - cz) <= fp.radius
-        : Math.abs(x - cx) <= fp.halfX && Math.abs(z - cz) <= fp.halfZ;
-    };
     // **A tap on the map at a park point**, through the canvas's own pointer
     // handlers — the ones a finger drives — down and up in one task. A
     // Playwright click is two input events with a frame between them, and a
@@ -742,8 +731,6 @@ interface TapPoint {
   readonly z: number;
   readonly cx?: number;
   readonly cy?: number;
-  /** Whether the park point is on the building's own ground — set for the picture's points from the park. */
-  readonly onGround?: boolean;
 }
 
 function describeTap(point: TapPoint): string {
@@ -793,7 +780,7 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
       const g = w.game;
       const building = anchor === 'building' ? g.world.building : anchor === 'hotel' ? g.world.hotel : anchor === 'library' ? g.world.library : g.world.reptileHouse;
       g.parkMap.openMap();
-      const picture = g.parkMap.isOpen ? w.__picturePoints(anchor).map((p: Any) => ({ ...p, onGround: w.__onGround(anchor, p.x, p.z) })) : [];
+      const picture = g.parkMap.isOpen ? w.__picturePoints(anchor) : [];
       g.parkMap.close();
       return { ground: w.__footprintPoints(anchor), picture, out: building.wayOut() };
     }, id);
@@ -813,13 +800,10 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
       const out: Any[] = [];
       for (const p of all) {
         // Whether an attraction — the building's own entrance, mostly — owns
-        // this point: then she is walked to its stand spot, by the door. Only
-        // on the building's ground: on its picture alone, the park point is
-        // just where the paint fell, behind the building as often as not, and
-        // the tap is the building's.
-        const attraction =
-          p.onGround !== false &&
-          g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
+        // this point: then she may be walked to its stand spot, by the door.
+        // Either way she ends at the building's door; an attraction anywhere
+        // else (behind the building, under the tip of its picture) is not it.
+        const attraction = g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
         g.parkMap.openMap();
         const tap = w.__tapPoint(p);
         const target = g.tapNavigator.target;
