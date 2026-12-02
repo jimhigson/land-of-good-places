@@ -61,8 +61,10 @@
  * coverage — that is this script's one blind spot.
  */
 import '../scripts/headless-canvas.mjs';
+// Keeb-Kerb's pet body is a lazy file in the browser; Node provides it (#799).
+import './lib/keebKerbPetBody.mts';
 import type { Object3D } from 'three';
-import { visibleBounds } from '../src/art/style/measure.ts';
+import { visibleBounds, visiblePoints } from '../src/art/style/measure.ts';
 import type { AssetHandle, CreatureHandle } from '../src/art/style/asset.ts';
 import { SHOP_ITEMS, EGG_PRIZES } from '../src/world/building/shops/catalogue.ts';
 import { PALETTE } from '../src/core/palette.ts';
@@ -646,7 +648,17 @@ function checkRestPose(subject: Subject): void {
 }
 
 /**
- * **Every pet stands the same height as every other pet.**
+ * **Every pet stands the same height as every other pet — unless that would
+ * make it wider than every other companion, and then it is exactly as wide as
+ * the widest of them, and shorter.**
+ *
+ * The second half is Keeb-Kerb's (#799): the Artist's Keeb-Kerb is a ball
+ * with its ears and arms out to the sides, 1.70 m across at the standard
+ * height — wider than she is, and up through its bed's canopy asleep, since a
+ * sleeping pet lies on its side. `sizeKeebKerb` (`art/models/pets.ts`) scales
+ * it to the widest other companion instead. Every other pet is taller than it
+ * is wide, so for them nothing changed, and a pet that comes out short *and*
+ * narrow still fails here: the allowance is one exact width, not a range.
  *
  * The four recipe pets get this by construction — `sizeToStandard` measures
  * the built body and scales a sizer group until it is exactly
@@ -667,20 +679,39 @@ function checkRestPose(subject: Subject): void {
  * itself.
  */
 function checkPetHeightParity(): void {
-  for (const kind of PET_KINDS) {
+  const pets = PET_KINDS.map((kind) => {
     const pet = createPet(kind);
     const { bottom, top } = visibleBounds(pet.root);
-    const built = top - bottom;
-    if (Math.abs(built - PET_RENDER_HEIGHT) > PET_HEIGHT_TOLERANCE) {
-      failures.push({
-        name: `pet.${kind}`,
-        problem:
-          `builds ${built.toFixed(3)} m against PET_RENDER_HEIGHT ${PET_RENDER_HEIGHT.toFixed(3)} m ` +
-          `(${(built - PET_RENDER_HEIGHT >= 0 ? '+' : '') + (built - PET_RENDER_HEIGHT).toFixed(3)} m). ` +
-          'Every pet is rendered at one height so a parade of them reads as a ' +
-          'collection rather than a mistake — see sizeToStandard in art/models/pets.ts.',
-      });
+    let left = Number.POSITIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    visiblePoints(pet.root, (point) => {
+      left = Math.min(left, point.x);
+      right = Math.max(right, point.x);
+    });
+    pet.dispose?.();
+    return { kind, built: top - bottom, width: right - left };
+  });
+  for (const { kind, built, width } of pets) {
+    if (Math.abs(built - PET_RENDER_HEIGHT) <= PET_HEIGHT_TOLERANCE) continue;
+    const widestOther = Math.max(...pets.filter((other) => other.kind !== kind).map((other) => other.width));
+    if (built < PET_RENDER_HEIGHT && Math.abs(width - widestOther) <= PET_HEIGHT_TOLERANCE) {
+      process.stderr.write(
+        `  note: pet.${kind} stands ${built.toFixed(3)} m, shorter than PET_RENDER_HEIGHT, because at that ` +
+          `height it would be wider than every other companion: it is ${width.toFixed(3)} m wide, the widest other is ` +
+          `${widestOther.toFixed(3)} m (sizeKeebKerb, art/models/pets.ts)\n`,
+      );
+      continue;
     }
+    failures.push({
+      name: `pet.${kind}`,
+      problem:
+        `builds ${built.toFixed(3)} m tall and ${width.toFixed(3)} m wide, against PET_RENDER_HEIGHT ` +
+        `${PET_RENDER_HEIGHT.toFixed(3)} m (${(built - PET_RENDER_HEIGHT >= 0 ? '+' : '') + (built - PET_RENDER_HEIGHT).toFixed(3)} m) ` +
+        `and a widest other companion of ${widestOther.toFixed(3)} m. ` +
+        'Every pet is rendered at one height so a parade of them reads as a ' +
+        'collection rather than a mistake, unless that height would make it the widest companion, ' +
+        'when it is exactly as wide as the widest one — see sizeToStandard and sizeKeebKerb in art/models/pets.ts.',
+    });
   }
 }
 

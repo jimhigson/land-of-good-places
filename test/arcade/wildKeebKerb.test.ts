@@ -1,6 +1,8 @@
 // The canvas shim every model-building check uses. First import, so it is in
 // place before any art module paints a texture at load.
 import '../../scripts/headless-canvas.mjs';
+// The wild one's body is a lazy file in the browser; Node provides it (#799).
+import '../../scripts/lib/keebKerbPetBody.mts';
 import { describe, expect, it } from 'vitest';
 import { Group, Vector3 } from 'three';
 import type { IsoCamera } from '../../src/core/IsoCamera';

@@ -1,0 +1,23 @@
+/**
+ * **Keeb-Kerb's pet body, for Node** (#799).
+ *
+ * In the browser the body is a lazy part that fetches the Artist's file and
+ * reads it with its face atlas (`KEEB_KERB_PET_BODY`, `src/art/models/pets.ts`).
+ * Node has no image decoder, so here the same file is read without its images
+ * — the face draws unmapped, which is all a check measuring shape and motion
+ * needs — and provided up front, the way `eagerInteriors.mts` provides rooms.
+ *
+ * **Import this before anything builds a Keeb-Kerb**: `createPet('keebKerb')`
+ * throws, naming this file, if it has not run. `eagerInteriors.mts` imports
+ * it, so every headless park has it.
+ */
+import { KEEB_KERB_PET_BODY } from '../../src/art/models/pets.ts';
+import { keebKerbPetFigures } from '../../src/art/models/keebKerbPetFigure.ts';
+import { readKeebKerbAsset } from '../../src/minigames/keebKerb/glbAsset.ts';
+import { KEEB_KERB_LOW_GLB_BASE64 } from '../../src/art/assets/keebKerbLowGlb.ts';
+import { base64ToArrayBuffer } from '../../src/art/style/glb.ts';
+
+if (!KEEB_KERB_PET_BODY.loaded) {
+  const asset = await readKeebKerbAsset('pet', base64ToArrayBuffer(KEEB_KERB_LOW_GLB_BASE64), { images: false });
+  KEEB_KERB_PET_BODY.provide(keebKerbPetFigures(asset));
+}
