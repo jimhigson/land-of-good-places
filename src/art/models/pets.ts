@@ -584,6 +584,25 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
 // ------------------------------------------------------------ Keeb-Kerb
 
 /**
+ * **How far a pet Keeb-Kerb's ears fold down from the game's spread** — the
+ * figure's `earDroop`, 0..1.
+ *
+ * The game's own spread puts the ears well out from the ball, which at a pet's
+ * height is 1.61 m across: wider than she is and the widest pet by a third,
+ * and asleep (a pet in bed is rolled onto its side, so its width is how high it
+ * stands in the bed) its top ear went up through the canopy. 0.6 is the most
+ * the ears fold while still hanging visibly outside the ball — further and
+ * they sink into it and only their tips show — and it brings the pet to about
+ * the singing puff's width.
+ *
+ * **Always, not only asleep**, because a companion's bed pose is measured once,
+ * off the model as built (`ParadeMember.measureSleepOffset`): ears that folded
+ * only on falling asleep would leave the ball floating above its cushion by
+ * the difference. One pose, measured and drawn the same.
+ */
+const KEEB_KERB_PET_EAR_DROOP = 0.6;
+
+/**
  * **Keeb-Kerb, the arcade game's hero, as a pet** (#799). Jim, 2 Dec 2026:
  * *"Keeb-Kerb should also be available as a pet."*
  *
@@ -644,6 +663,7 @@ function createKeebKerbPet(): CreatureHandle {
       walk,
       stride,
       onGround: true,
+      earDroop: KEEB_KERB_PET_EAR_DROOP,
       nod: head.rotation.x,
       blink: expression === 'blink' ? 1 : 0,
       grin: expression === 'happy' ? 1 : 0,
