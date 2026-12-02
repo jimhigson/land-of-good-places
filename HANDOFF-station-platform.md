@@ -91,3 +91,30 @@ train red on #807; make CI cover every park; prove the coverage red on main.
      train leaves after its 8 s dwell during the 9 s hold. Instrument problem?
   4. "could NOT step off onto the platform" (seed 0 main + fix, 11, 12).
   Debug copy: scripts/check-solids-debug.mts (untracked, never commit).
+
+## Round 3 (coordinator, 2 Dec ~15:20): split
+
+Mine in #807: (1) walk-in, geometry preferred over a Player change; (3) the hold
+instrument, with a control; seed-12 canopy; seed-11 bench sink. NOT mine (new
+engineer, own branch): (2) slides off a carriage top, (4) can't step off onto the
+platform. #807 merges main after their fix; coverage commits stay in #807.
+
+- Seed-12 canopy = instrument (ff44e575): the canopy search square reached this
+  check's own proof canopy by the gate. Now measured under the canopy itself.
+- Hold = instrument (375caf95): the check's own body via train.keepClearOf, not a
+  crowd child (seated/climbing children are re-posed every frame). Seed 8 green.
+  Control SOLIDS_PROVE=no-hold on seed 5: drops 0 of 6 "never stood", exit 1.
+- Seed-11 bench sink (7b6cb8bd invariant, 673060bc fix): bench solid footprint was
+  at the bench's mid-height; at 74 m out the seat top is drawn 0.1 m off it. Now the
+  footprint is at the seat top (solidInFrame(..., seatTop, seatTop)). Invariant's new
+  reverse clause red on seeds 11 and 5 before, green after.
+- Seed 0 drops on main AND #807: wedged 0.057 m between a fairy light pole at
+  (-32.25, 1.31) and the engine, in the engine/carriage-1 gap at Bluebell Halt.
+  Not station: reported to main.
+- Main with both instrument fixes (tp/main2-N): green 5, 15 only.
+- Walk-in: measured rim-over-deck-edge at every carriage (DBG_RIMS in the debug
+  copy): 0.516-0.699 on seed 1 against a step ceiling 0.629-0.638, cracks
+  0.01-0.29 m (curved track under a straight deck). Every failure is in the band
+  where the Player calls the rim a step but the crack stops her centre.
+  check:solids' insideTrain ignores pieces <= 0.59 over her feet, so a rim well under
+  a step with a crack would pass silently: also an instrument gap.
