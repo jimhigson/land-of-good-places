@@ -607,8 +607,9 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
  *   whose rotation is read every pose — `x` as the figure's own `nod`, which
  *   tips the ball with its boots planted, and `y` as a turn of the whole
  *   figure on the spot.
- * - **The stride** goes to the figure as `walk`, so the ears swing and the
- *   boots step; stopped, it stands on both boots.
+ * - **The stride** goes to the figure as `walk`, its size as `stride` (the
+ *   speed), so the ears swing and the boots step; stopped, it stands on both
+ *   boots.
  * - **The face** is the figure's: `blink` shut for a pet asleep in its bed,
  *   `grin` for a happy one.
  */
@@ -625,18 +626,15 @@ function createKeebKerbPet(): CreatureHandle {
   turn.add(figure.root);
   body.add(turn);
 
-  sizeToStandard(sizer, body);
-
-  // The handle the park nods and turns, at the figure's measured middle so
-  // anything asking where the head is gets an honest answer.
-  const { bottom, top } = visibleBounds(figure.root);
+  // The handle the park nods and turns. Placed at the figure's measured
+  // middle below, so anything asking where the head is gets an honest answer.
   const head = new Group();
   head.name = 'pet.keebKerb.head';
-  head.position.y = (bottom + top) / 2;
   body.add(head);
 
   let time = 0;
   let walk = 0;
+  let stride = 0;
   let expression: Expression = 'neutral';
 
   const pose = (): void => {
@@ -644,6 +642,7 @@ function createKeebKerbPet(): CreatureHandle {
     figure.pose({
       time,
       walk,
+      stride,
       onGround: true,
       nod: head.rotation.x,
       blink: expression === 'blink' ? 1 : 0,
@@ -651,6 +650,12 @@ function createKeebKerbPet(): CreatureHandle {
       inhale: expression === 'surprised' ? 0.4 : 0,
     });
   };
+
+  // Built standing at rest — both boots down, no stride — and measured so.
+  pose();
+  sizeToStandard(sizer, body);
+  const { bottom, top } = visibleBounds(figure.root);
+  head.position.y = (bottom + top) / 2;
 
   return {
     root,
@@ -664,9 +669,11 @@ function createKeebKerbPet(): CreatureHandle {
     },
     setWalkPhase(phase: number, speed: number) {
       applyWalk(null, body, phase, speed, 0.85, 0.075);
-      // Standing still is the figure's rest stride, both boots down: a walk
-      // at no speed must move nothing (`check:assets`).
-      walk = speed > 0 ? phase : 0;
+      // The stride's size follows the speed, as every pet's swing does in
+      // `applyWalk`: a pet slowing to a stop takes smaller and smaller steps
+      // and stands on both boots, and a walk at no speed moves nothing.
+      walk = phase;
+      stride = speed;
       pose();
     },
     update(_dt: number, elapsed: number) {
