@@ -1,0 +1,277 @@
+{
+ "site": "live",
+ "screen": "desktop",
+ "part": "doors",
+ "results": [
+  {
+   "label": "library: walked in through the door",
+   "n": 368,
+   "fps": 117,
+   "zoom": 1,
+   "feetMin": 0.505,
+   "feetMax": 0.745,
+   "headMin": 0.344,
+   "side": 0.018,
+   "labelTopMin": 0.288,
+   "maxSceneStep": 0.0033,
+   "maxFeetStep": 0.042,
+   "reversals": 0,
+   "walked": 797,
+   "lookMax": 0,
+   "shakeChordPxMax": 15.27,
+   "shakeReversals": 0,
+   "snapped": true,
+   "handbackAt": 1.22,
+   "first": {
+    "lift": 0.081,
+    "feetY": 0.505
+   },
+   "at0_1": {
+    "lift": 1.027,
+    "feetY": 0.552
+   },
+   "at0_3": {
+    "lift": 2.399,
+    "feetY": 0.622
+   },
+   "at0_6": {
+    "lift": 3.59,
+    "feetY": 0.685
+   },
+   "settledLift": 4.817,
+   "liftRange08": 3.952,
+   "feetYRange08": 0.202,
+   "earlyShot": "shots/doors-door-library-in-0.1s-live-desktop.png"
+  },
+  {
+   "label": "library: walked out through the door (KeyS)",
+   "n": 796,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.746,
+   "feetMax": 0.759,
+   "headMin": 0.596,
+   "side": 0.022,
+   "labelTopMin": 0.541,
+   "maxSceneStep": 0.0026,
+   "maxFeetStep": 0.0004,
+   "reversals": 0,
+   "walked": 8.7,
+   "lookMax": 0,
+   "shakeChordPxMax": 0.14,
+   "shakeReversals": 0,
+   "snapped": false,
+   "handback": "none found"
+  },
+  {
+   "label": "reptile: walked in through the door",
+   "n": 307,
+   "fps": 106,
+   "zoom": 1,
+   "feetMin": 0.504,
+   "feetMax": 0.746,
+   "headMin": 0.344,
+   "side": 0.022,
+   "labelTopMin": 0.288,
+   "maxSceneStep": 0.0035,
+   "maxFeetStep": 0.0399,
+   "reversals": 0,
+   "walked": 806.3,
+   "lookMax": 0,
+   "shakeChordPxMax": 2.55,
+   "shakeReversals": 0,
+   "snapped": true,
+   "handbackAt": 0.82,
+   "first": {
+    "lift": 0.086,
+    "feetY": 0.504
+   },
+   "at0_1": {
+    "lift": 1.092,
+    "feetY": 0.555
+   },
+   "at0_3": {
+    "lift": 2.383,
+    "feetY": 0.622
+   },
+   "at0_6": {
+    "lift": 3.582,
+    "feetY": 0.684
+   },
+   "settledLift": 4.84,
+   "liftRange08": 3.939,
+   "feetYRange08": 0.202,
+   "earlyShot": "shots/doors-door-reptile-in-0.1s-live-desktop.png"
+  },
+  {
+   "label": "reptile: walked out through the door (KeyS)",
+   "n": 794,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.747,
+   "feetMax": 0.762,
+   "headMin": 0.598,
+   "side": 0.003,
+   "labelTopMin": 0.542,
+   "maxSceneStep": 0.0024,
+   "maxFeetStep": 0.0005,
+   "reversals": 0,
+   "walked": 2.2,
+   "lookMax": 0,
+   "shakeChordPxMax": 0.14,
+   "shakeReversals": 0,
+   "snapped": false,
+   "handback": "none found"
+  },
+  {
+   "label": "hotel: walked in through the door",
+   "n": 321,
+   "fps": 117,
+   "zoom": 1,
+   "feetMin": 0.505,
+   "feetMax": 0.754,
+   "headMin": 0.345,
+   "side": 0.013,
+   "labelTopMin": 0.288,
+   "maxSceneStep": 0.0029,
+   "maxFeetStep": 0.0432,
+   "reversals": 0,
+   "walked": 905.3,
+   "lookMax": 0,
+   "shakeChordPxMax": 17.64,
+   "shakeReversals": 0,
+   "snapped": true,
+   "handbackAt": 0.78,
+   "first": {
+    "lift": 0.091,
+    "feetY": 0.505
+   },
+   "at0_1": {
+    "lift": 1.06,
+    "feetY": 0.553
+   },
+   "at0_3": {
+    "lift": 2.469,
+    "feetY": 0.625
+   },
+   "at0_6": {
+    "lift": 3.711,
+    "feetY": 0.69
+   },
+   "settledLift": 4.997,
+   "liftRange08": 4.097,
+   "feetYRange08": 0.21,
+   "earlyShot": "shots/doors-door-hotel-in-0.1s-live-desktop.png"
+  },
+  {
+   "label": "hotel: walked out through the door (KeyS)",
+   "n": 793,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.755,
+   "feetMax": 0.771,
+   "headMin": 0.605,
+   "side": 0.022,
+   "labelTopMin": 0.551,
+   "maxSceneStep": 0.0025,
+   "maxFeetStep": 0.0006,
+   "reversals": 0,
+   "walked": 13.3,
+   "lookMax": 0,
+   "shakeChordPxMax": 0.16,
+   "shakeReversals": 0,
+   "snapped": false,
+   "handback": "none found"
+  },
+  {
+   "label": "castle: walked in through the door",
+   "n": 638,
+   "fps": 117,
+   "zoom": 1,
+   "feetMin": 0.505,
+   "feetMax": 0.755,
+   "headMin": 0.345,
+   "side": 0.05,
+   "labelTopMin": 0.285,
+   "maxSceneStep": 0.0033,
+   "maxFeetStep": 0.0413,
+   "reversals": 0,
+   "walked": 893,
+   "lookMax": 0,
+   "shakeChordPxMax": 0.79,
+   "shakeReversals": 0,
+   "snapped": true,
+   "handbackAt": 3.54,
+   "first": {
+    "lift": 0.093,
+    "feetY": 0.505
+   },
+   "at0_1": {
+    "lift": 1.058,
+    "feetY": 0.553
+   },
+   "at0_3": {
+    "lift": 2.477,
+    "feetY": 0.626
+   },
+   "at0_6": {
+    "lift": 3.735,
+    "feetY": 0.69
+   },
+   "settledLift": 5.027,
+   "liftRange08": 4.108,
+   "feetYRange08": 0.209,
+   "earlyShot": "shots/doors-door-castle-in-0.1s-live-desktop.png"
+  },
+  {
+   "label": "castle: walked out through the door (KeyS+KeyA)",
+   "n": 354,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.502,
+   "feetMax": 0.784,
+   "headMin": 0.343,
+   "side": 0.029,
+   "labelTopMin": 0.277,
+   "maxSceneStep": 0.0025,
+   "maxFeetStep": 0.2819,
+   "reversals": 0,
+   "walked": 881.7,
+   "lookMax": 0,
+   "shakeChordPxMax": 124.57,
+   "shakeReversals": 0,
+   "snapped": true,
+   "handbackAt": 1.29,
+   "first": {
+    "lift": 0.023,
+    "feetY": 0.502
+   },
+   "at0_1": {
+    "lift": 0.263,
+    "feetY": 0.515
+   },
+   "at0_3": {
+    "lift": 0.608,
+    "feetY": 0.532
+   },
+   "at0_6": {
+    "lift": 0.915,
+    "feetY": 0.547
+   },
+   "settledLift": 1.216,
+   "liftRange08": 1.006,
+   "feetYRange08": 0.05
+  }
+ ],
+ "log": [
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://landofgoodplaces.blockstack.ing/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://landofgoodplaces.blockstack.ing/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://landofgoodplaces.blockstack.ing/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://landofgoodplaces.blockstack.ing/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "wall clock 62 s"
+ ]
+}

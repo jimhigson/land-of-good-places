@@ -1,0 +1,9 @@
+{
+ "site": "live",
+ "engine": "webkit",
+ "msgs": [
+  "--- /spawn?pos=2.1,44&facing=45&seed=5",
+  "--- /library-door?seed=5",
+  "--- /slide?seed=5"
+ ]
+}

@@ -1,0 +1,71 @@
+{
+ "site": "preview",
+ "screen": "iphone",
+ "part": "ride",
+ "results": [
+  {
+   "label": "/slide: frames after getting off",
+   "n": 361,
+   "fps": 102,
+   "zoom": 1,
+   "feetMin": 0.54,
+   "feetMax": 0.565,
+   "headMin": 0.442,
+   "side": 0.169,
+   "labelTopMin": 0.397,
+   "maxSceneStep": 0,
+   "maxFeetStep": 0.0005,
+   "reversals": 0,
+   "walked": 0,
+   "lookMax": 0,
+   "shakeChordPxMax": 0,
+   "shakeReversals": 0,
+   "gotOff": true,
+   "secs": "10",
+   "handbackAt": 6.44,
+   "first": {
+    "lift": 2.529,
+    "feetY": 0.565
+   },
+   "at0_1": {
+    "lift": 2.279,
+    "feetY": 0.563
+   },
+   "at0_3": {
+    "lift": 1.916,
+    "feetY": 0.558
+   },
+   "at0_6": {
+    "lift": 1.591,
+    "feetY": 0.551
+   },
+   "settledLift": 1.25,
+   "liftRange08": 1.046,
+   "feetYRange08": 0.017
+  },
+  {
+   "label": "/slide: walk down after getting off",
+   "n": 310,
+   "fps": 115,
+   "zoom": 1,
+   "feetMin": 0.532,
+   "feetMax": 0.558,
+   "headMin": 0.432,
+   "side": 0.022,
+   "labelTopMin": 0.381,
+   "maxSceneStep": 0.0031,
+   "maxFeetStep": 0.0046,
+   "reversals": 0,
+   "walked": 14.5,
+   "lookMax": 0,
+   "shakeChordPxMax": 0.26,
+   "shakeReversals": 0
+  }
+ ],
+ "log": [
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://pr-793-4a532e7-land-of-good-places.blockstack.workers.dev/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "/slide: at start {\"riding\":true,\"override\":true}",
+  "wall clock 23 s"
+ ]
+}
