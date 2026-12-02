@@ -25,8 +25,22 @@ worktree on 5822 — both already removed.
       main and branch (PR body table)
 - [x] Screenshots on `qa-screenshots` under `camera-edge-790/`
 - [x] Merged origin/main (951a453d, Chromium install fix #796)
+- [x] First CI run (d9db58a5) red: shard 1 check:flat-primitives (a
+      `new Vector3(0, 1, 0)` default — fixed 5e32afd4); shards 15/16 ran out
+      of their 26-min watchdog (software GL at 0.7 fps) with 3 false shake
+      fouls. Fixed 032aab47: frames simulated not drawn (control: 68 cases
+      agree), shake = 3-frame zig-zag. Reproduce CI locally with
+      CHECK_CAMERA_FRAMING_DRAW=1 CHECK_CAMERA_FRAMING_CPU_THROTTLE=20.
 - [ ] CI green on head, then mark PR ready (do not merge)
-- [ ] Kill dev server 5821 (PIDs 19701/19705/19719), remove worktree
+- [x] Dev server 5821 killed by PID (restart on 5821 --strictPort if needed)
+- [ ] Remove worktree at the very end
+
+## Shared scratchpad hazard
+
+Sibling agents share one scratchpad dir; a `pr-body.md` there was clobbered
+by another engineer and posted to the wrong PR (fixed, Overseer told). My PR
+body lives in `pr793-body-camera-edge.md`; recover from GitHub's PR edit
+history (GraphQL `userContentEdits`) if lost.
 
 ## Findings (feet/head = fraction of screen height from the top; 1 = bottom edge)
 
@@ -46,7 +60,7 @@ After (branch): desktop closest zoom (4.12, hat cap) feet 0.770-0.800, head
 0.119; iPhone zoom 5.5 feet 0.70-0.80, head 0.134; drags 0.900 (look band);
 every zoom-1 case unchanged (0.54-0.61).
 
-## Separate bug found (NOT #790, reported to Overseer)
+## Separate bug found (NOT #790, now #797, being fixed in #798)
 
 Every tap in the middle of park 5 selects the **face-paint stall from up to
 50 m away**. `Selection.boundsFor` caches `boxWithoutBatches(stall group)`, and
