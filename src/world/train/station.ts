@@ -118,6 +118,16 @@ const WAIT_ALONG = 2.7;
 const WAIT_ALONGS: readonly number[] = [WAIT_ALONG, WAIT_ALONG - CHILD_FOOTPRINT];
 
 
+/**
+ * **Which drawn part of a station a mesh is** — `'deck'`, `'stripe'` (the
+ * painted edge, which is the rest of the deck's width) or `'bench seat'` —
+ * kept in `userData` under this key so a measure can find the drawn deck and
+ * seat in the built scene (`test/procgen/invariants.ts`'s
+ * `stationPlatformsAreWalkedWhereTheyAreDrawn`). A tag rather than a name:
+ * the meshes' names are what `check:coplanar`'s baseline keys them by.
+ */
+export const STATION_PART = 'stationPart';
+
 /** The sheltered end: how much of the platform it covers, and where. */
 const CANOPY_LENGTH = 3.4;
 const CANOPY_CENTRE = -1.4;
@@ -308,6 +318,7 @@ export class Station {
     deck.position.set(-trackSide * (STRIPE_WIDTH / 2), PLATFORM_HEIGHT / 2, 0);
     deck.castShadow = true;
     deck.receiveShadow = true;
+    deck.userData[STATION_PART] = 'deck';
     this.group.add(deck);
 
     // A painted stripe along the platform edge, the side the train comes to.
@@ -318,6 +329,7 @@ export class Station {
     stripe.position.set(trackSide * (PLATFORM_WIDTH / 2 - STRIPE_WIDTH / 2), PLATFORM_HEIGHT / 2, 0);
     stripe.castShadow = false;
     stripe.receiveShadow = true;
+    stripe.userData[STATION_PART] = 'stripe';
     this.group.add(stripe);
 
     // --- canopy --------------------------------------------------------------
@@ -401,6 +413,7 @@ export class Station {
     benchSeat.position.set(-trackSide * (PLATFORM_WIDTH / 2 - BENCH_SEAT_IN), PLATFORM_HEIGHT + BENCH_SEAT_Y, BENCH_ALONG);
     benchSeat.castShadow = false;
     benchSeat.receiveShadow = true;
+    benchSeat.userData[STATION_PART] = 'bench seat';
     this.group.add(benchSeat);
 
     const benchBack = new Mesh(new BoxGeometry(BENCH_BACK_DEPTH, BENCH_BACK_HEIGHT, BENCH_LENGTH), boardMaterial);

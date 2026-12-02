@@ -85,6 +85,12 @@ import { resolveDismountGroup } from '../../src/world/dismountGroup.ts';
 // second hand-written arc-walk here would be exactly the "two definitions
 // of one thing" disease CLAUDE.md names.
 import { frameFor } from '../../src/world/train/bridgeSpine.ts';
+// The tag a station's drawn deck and seat carry. `station.ts` reaches the
+// terrain, the art palette and materials and the kid model's sizes — nothing
+// seeded (its route is a type-only import), so a static import cannot pin
+// every seed to the default park (checked: seed 13 runs as seed 13, no skips).
+import { STATION_PART } from '../../src/world/train/station.ts';
+import type { SolidView } from '../../src/world/Collision.ts';
 // Leaf module: reaches only core/constants, core/uiScale and (type-only)
 // world/interact — nothing seeded, so a static import cannot fix the park.
 import {
@@ -1944,6 +1950,258 @@ const noDrawnPavingInTheRailCorridor: Invariant = (facts) => {
   process.stderr.write(
     `  noDrawnPavingInTheRailCorridor: ${paved} paving cells inside the fences on seed ${facts.seed}, ` +
       `${carried} of them carried by a bridge, ${platform} on a station platform's open side, ${inside.length} neither\n`,
+  );
+  return complaints;
+};
+
+/**
+ * How far the walk surface may stand from a station deck's drawn top. The
+ * painted edge stripe is drawn a centimetre proud of the boards
+ * (`station.ts`), and the ray reads the stripe there.
+ */
+const STATION_DECK_TOLERANCE = 0.02;
+/**
+ * How far a bench seat's height over the walk surface may stray from the
+ * height it is drawn over the deck. Its solid's top is a sphere about the
+ * planet's centre (`solidInFrame`), the drawn seat a plane in the station's
+ * frame: a centimetre apart at most across a 2 m bench.
+ */
+const STATION_SEAT_TOLERANCE = 0.03;
+/** How far past a deck's drawn edge the "not past it" probe stands: a toe over the edge, not a body. */
+const STATION_EDGE_PROBE = 0.05;
+/** How far over the drawn ground past a deck's edge she may stand before she is standing on air: paving lies a few cm over the terrain. */
+const STATION_EDGE_AIR = 0.06;
+
+/**
+ * **A station's platform is walked where it is drawn, and its bench seat
+ * stands over it the height it is drawn at** (#805).
+ *
+ * A station is one group stood on the sphere at its stand point, so its deck,
+ * its edge stripe, its bench and the bench's solid all lean with the planet.
+ * Its walk surface once did not: `Station.asPlatform` answered one flat
+ * height, the ground at the stand point plus the deck's, for the whole
+ * platform. Measured on all sixteen parks before the fix, the seat stood
+ * 0.11–0.81 m over where she walked instead of the 0.47 m it is drawn at, and
+ * at a platform's ends she walked up to 0.75 m over the boards or with her
+ * feet inside them. On a station 60 m out (#792's seed 5) the seat was 0.08 m
+ * over her feet: she stepped up onto it, walked off its back and came down
+ * with her body 0.31 m inside it (`check:solids` clause 5).
+ *
+ * Measured on the built scene, at every station, three ways:
+ *
+ * - **On the deck.** Over a grid on the drawn deck's top and its stripe's,
+ *   the walk surface her own sampler answers in that column is the drawn top
+ *   a ray finds there, to {@link STATION_DECK_TOLERANCE}.
+ * - **Not past it.** A toe ({@link STATION_EDGE_PROBE}) past every drawn edge
+ *   of the deck, at the deck's height, she does not stand on air over lower
+ *   drawn ground.
+ * - **The seat.** Over a grid on the drawn seat's top, its height over the
+ *   walk surface along the deck's own up — for the drawn seat and for the
+ *   solid she lands on — is the height the seat is drawn over the deck (read
+ *   off the two meshes in the station's frame, not off a constant), to
+ *   {@link STATION_SEAT_TOLERANCE}.
+ *
+ * The drawn parts are found by their `STATION_PART` tag; a station missing
+ * one is a complaint, never a silent pass.
+ */
+const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const stations = facts.world.train.stations;
+  if (stations.length === 0) return ['the park has no railway station — this measured nothing'];
+  const sample = facts.headless.sample;
+  const benches: SolidView[] = [];
+  facts.world.collision.forEachSolid((solid) => {
+    if (solid.kind === 'station bench') benches.push(solid);
+  });
+  const ray = new Raycaster();
+  const down = new Vector3(0, -1, 0);
+  const from = new Vector3();
+  /** The highest drawn top of `meshes` in column `(x, z)`, by a ray from well over `near`; `null` where the column misses them. */
+  const drawnTopAt = (meshes: Mesh[], x: number, z: number, near: number): number | null => {
+    ray.set(from.set(x, near + 3, z), down);
+    const hit = ray.intersectObjects(meshes, false)[0];
+    return hit ? hit.point.y : null;
+  };
+  /** Points on a mesh's own top face, in world metres, `step` apart and `inset` in from its edges. */
+  const topGrid = (mesh: Mesh, stepX: number, stepZ: number, inset: number): Vector3[] => {
+    mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox!;
+    const points: Vector3[] = [];
+    const nx = Math.max(1, Math.round((box.max.x - box.min.x - 2 * inset) / stepX));
+    const nz = Math.max(1, Math.round((box.max.z - box.min.z - 2 * inset) / stepZ));
+    for (let i = 0; i <= nx; i += 1) {
+      for (let k = 0; k <= nz; k += 1) {
+        const x = box.min.x + inset + ((box.max.x - box.min.x - 2 * inset) * i) / nx;
+        const z = box.min.z + inset + ((box.max.z - box.min.z - 2 * inset) * k) / nz;
+        points.push(mesh.localToWorld(new Vector3(x, box.max.y, z)));
+      }
+    }
+    return points;
+  };
+  let deckSamples = 0;
+  let edgeSamples = 0;
+  let seatSamples = 0;
+  let solidSamples = 0;
+  let worstDeck = 0;
+  let worstSeat = 0;
+  let worstSolid = 0;
+  const designed: number[] = [];
+  for (const station of stations) {
+    const where = `${station.name} at ${fmt([station.standX, station.standZ])}`;
+    station.group.updateWorldMatrix(true, true);
+    const parts = new Map<string, Mesh>();
+    station.group.traverse((object) => {
+      const part = object.userData[STATION_PART];
+      if (object instanceof Mesh && typeof part === 'string') parts.set(part, object);
+    });
+    const deck = parts.get('deck');
+    const stripe = parts.get('stripe');
+    const seat = parts.get('bench seat');
+    if (!deck || !stripe || !seat) {
+      complaints.push(`${where}: its drawn deck, edge stripe or bench seat is not in the built scene (found: ${[...parts.keys()].join(', ') || 'nothing'}) — nothing was measured there`);
+      continue;
+    }
+    const group = station.group;
+    // The deck's up, read off the drawn deck: the group is rigid, so it is the seat's too.
+    const up = new Vector3(0, 1, 0).transformDirection(deck.matrixWorld);
+    deck.geometry.computeBoundingBox();
+    const deckTopLocal = group.worldToLocal(deck.localToWorld(new Vector3(0, deck.geometry.boundingBox!.max.y, 0))).y;
+    const boards = [deck, stripe];
+
+    // --- on the deck ---
+    let off = 0;
+    let here = 0;
+    let worstAt: readonly [number, number] = [0, 0];
+    let asked = 0;
+    for (const p of [...topGrid(deck, 0.25, 0.3, 0.03), ...topGrid(stripe, 0.12, 0.3, 0.03)]) {
+      const drawn = drawnTopAt(boards, p.x, p.z, p.y);
+      if (drawn === null) continue;
+      asked += 1;
+      const gap = sample(p.x, p.z, drawn) - drawn;
+      if (Math.abs(gap) > Math.abs(here)) {
+        here = gap;
+        worstAt = [p.x, p.z];
+      }
+      if (Math.abs(gap) > STATION_DECK_TOLERANCE) off += 1;
+    }
+    deckSamples += asked;
+    worstDeck = Math.max(worstDeck, Math.abs(here));
+    if (asked === 0) complaints.push(`${where}: no ray found its drawn deck — nothing was measured there`);
+    if (off > 0) {
+      complaints.push(
+        `${where}: the walk surface leaves the drawn deck at ${off} of ${asked} places on it, by as much as ` +
+          `${Math.abs(here).toFixed(2)} m ${here > 0 ? 'over the boards (she stands in the air)' : 'under them (her feet are inside the deck)'} ` +
+          `at ${fmt(worstAt)} (/spawn?pos=${worstAt[0].toFixed(1)},${worstAt[1].toFixed(1)})`,
+      );
+    }
+
+    // --- not past it ---
+    // The union of the deck and the stripe, in the station's own frame: they abut along the platform.
+    const extent = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    for (const mesh of boards) {
+      mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox!;
+      for (const corner of [box.min, box.max]) {
+        const at = group.worldToLocal(mesh.localToWorld(corner.clone()));
+        extent.minX = Math.min(extent.minX, at.x);
+        extent.maxX = Math.max(extent.maxX, at.x);
+        extent.minZ = Math.min(extent.minZ, at.z);
+        extent.maxZ = Math.max(extent.maxZ, at.z);
+      }
+    }
+    const past: [number, number][] = [];
+    for (let x = extent.minX; x <= extent.maxX + 1e-9; x += (extent.maxX - extent.minX) / 8) {
+      past.push([x, extent.minZ - STATION_EDGE_PROBE], [x, extent.maxZ + STATION_EDGE_PROBE]);
+    }
+    for (let z = extent.minZ; z <= extent.maxZ + 1e-9; z += (extent.maxZ - extent.minZ) / 24) {
+      past.push([extent.minX - STATION_EDGE_PROBE, z], [extent.maxX + STATION_EDGE_PROBE, z]);
+    }
+    let onAir = 0;
+    let airWorst = 0;
+    let airAt: readonly [number, number] = [0, 0];
+    for (const [x, z] of past) {
+      const q = group.localToWorld(new Vector3(x, deckTopLocal, z));
+      edgeSamples += 1;
+      // The highest drawn thing under her there: the deck's own leaning side, or the ground.
+      const ground = Math.max(drawnTopAt(boards, q.x, q.z, q.y) ?? -Infinity, terrainHeight(q.x, q.z));
+      const air = sample(q.x, q.z, q.y) - ground;
+      if (air > STATION_EDGE_AIR) {
+        onAir += 1;
+        if (air > airWorst) {
+          airWorst = air;
+          airAt = [q.x, q.z];
+        }
+      }
+    }
+    if (onAir > 0) {
+      complaints.push(
+        `${where}: past its drawn edge the walk surface carries on — at ${onAir} of ${past.length} places ` +
+          `${STATION_EDGE_PROBE} m past it she stands on air, as much as ${airWorst.toFixed(2)} m over the drawn ground at ${fmt(airAt)}`,
+      );
+    }
+
+    // --- the seat ---
+    let seatOff = 0;
+    let seatHere = 0;
+    let seatWorstAt: readonly [number, number] = [0, 0];
+    let solidOff = 0;
+    let solidHere = 0;
+    let solidWorstAt: readonly [number, number] = [0, 0];
+    let seatAsked = 0;
+    let solidAsked = 0;
+    let drawnHeight = NaN;
+    for (const s of topGrid(seat, 0.1, 0.2, 0.03)) {
+      const top = drawnTopAt([seat], s.x, s.z, s.y);
+      if (top === null) continue;
+      seatAsked += 1;
+      // How high the seat is drawn over the deck, in the station's own frame.
+      drawnHeight = group.worldToLocal(new Vector3(s.x, top, s.z)).y - deckTopLocal;
+      const walk = sample(s.x, s.z, top);
+      const height = (top - walk) * up.y;
+      if (Math.abs(height - drawnHeight) > Math.abs(seatHere)) {
+        seatHere = height - drawnHeight;
+        seatWorstAt = [s.x, s.z];
+      }
+      if (Math.abs(height - drawnHeight) > STATION_SEAT_TOLERANCE) seatOff += 1;
+      for (const bench of benches) {
+        if (bench.depthAt(s.x, s.z) < 0.02) continue;
+        solidAsked += 1;
+        const solidHeight = (bench.topAt(s.x, s.z) - walk) * up.y;
+        if (Math.abs(solidHeight - drawnHeight) > Math.abs(solidHere)) {
+          solidHere = solidHeight - drawnHeight;
+          solidWorstAt = [s.x, s.z];
+        }
+        if (Math.abs(solidHeight - drawnHeight) > STATION_SEAT_TOLERANCE) solidOff += 1;
+      }
+    }
+    seatSamples += seatAsked;
+    solidSamples += solidAsked;
+    worstSeat = Math.max(worstSeat, Math.abs(seatHere));
+    worstSolid = Math.max(worstSolid, Math.abs(solidHere));
+    if (Number.isFinite(drawnHeight)) designed.push(drawnHeight);
+    if (seatAsked === 0) complaints.push(`${where}: no ray found its drawn bench seat — nothing was measured there`);
+    if (solidAsked === 0) complaints.push(`${where}: no 'station bench' solid stands under its drawn seat — she would walk through it`);
+    if (seatOff > 0) {
+      complaints.push(
+        `${where}: its bench seat is drawn ${drawnHeight.toFixed(2)} m over the deck but stands ` +
+          `${(drawnHeight + seatHere).toFixed(2)} m over the walk surface at ${fmt(seatWorstAt)} ` +
+          `(${seatOff} of ${seatAsked} places on the seat more than ${STATION_SEAT_TOLERANCE} m out)`,
+      );
+    }
+    if (solidOff > 0) {
+      complaints.push(
+        `${where}: the bench's solid — where she lands — stands ${(drawnHeight + solidHere).toFixed(2)} m over ` +
+          `the walk surface at ${fmt(solidWorstAt)}, where the seat is drawn ${drawnHeight.toFixed(2)} m over the deck ` +
+          `(${solidOff} of ${solidAsked} places more than ${STATION_SEAT_TOLERANCE} m out)`,
+      );
+    }
+  }
+  process.stderr.write(
+    `  stationPlatformsAreWalkedWhereTheyAreDrawn: seed ${facts.seed}, ${stations.length} station(s): ` +
+      `${deckSamples} places on the decks (worst ${worstDeck.toFixed(3)} m off the drawn top), ` +
+      `${edgeSamples} past their edges, ${seatSamples} on the drawn seats and ${solidSamples} on their solids ` +
+      `(seat drawn ${designed.map((d) => d.toFixed(3)).join('/') || 'nowhere'} m over the deck; worst ${worstSeat.toFixed(3)} m out drawn, ` +
+      `${worstSolid.toFixed(3)} m out on the solid)\n`,
   );
   return complaints;
 };
@@ -13771,6 +14029,10 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     everyProvenBridgeSiteKeepsItsBridge,
   ],
   ['no drawn path ends in mid-air on a bridge', noDrawnPathEndsStrandedOnABridge],
+  [
+    "every station's platform is walked where it is drawn, and its bench seat stands the height it is drawn over it",
+    stationPlatformsAreWalkedWhereTheyAreDrawn,
+  ],
   ['paths meet a bridge only at its two ends, never through its side', pathsMeetBridgesOnlyAtTheirEnds],
   ['no drawn paving stands up on edge as a sheet', noDrawnPavingStandsUpAsASheet],
   [
