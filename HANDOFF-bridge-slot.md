@@ -1,0 +1,24 @@
+# HANDOFF — bridge abutment slot (#813)
+
+Branch `fix/bridge-abutment-slot`, worktree `.claude/worktrees/bridge-slot`.
+Fixture worktree (detached, never commit there): `.claude/worktrees/bridge-slot-fixture` at
+origin/feat/arcade-791 c9d34b70 — its seed-5 park has the census wedge at
+`/spawn?pos=23.6,-3.44,-31.7&seed=5`.
+Scratch: `$SCRATCH/bridge-slot/` (session scratchpad): slot-survey.mts, head-profile.mts, drawn-face.mts
+(run from a worktree root with `WT=$PWD node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs <script>`).
+
+## Findings (measured)
+- Slot = fence outer face (FENCE_OFFSET 2.0 + FENCE_HALF_THICKNESS 0.18) to abutment collider face
+  (ARCH_SPAN_HALF 3.2). Main seed 5: 0.73–1.23 m (oblique). Fixture seed 5: 0.85–1.16 m. Body 1.24.
+- Fence: rail top 0.67 (> BUILDING_STEP_UP 0.62, so it holds her), posts 0.955, rail/post toppedNarrow.
+- Headroom over the slot (collider ceiling from the ground, main seed 5): 2.00–2.17 within 0.2 m of the face
+  (vault slice = lowest soffit over 0.2 m), 2.84–3.30 at 0.3–0.6 m, 3.5–3.8 by 1.0 m. Drawn soffit
+  2.35–2.5 at the face, ~4.0 at 1.0 m. Her centre can't be nearer the face than 0.62 m, so the
+  comment's "the haunch bumps her head" is false where she can stand.
+- Drawn abutment face is at the first shell ring with |along| >= ARCH_SPAN_HALF (rings are
+  evenly spaced ~0.6 m), so it can sit behind the collider face (seed 5 main: 0.11 m behind).
+- Real game has a wedge rescue (Player WEDGE_SECONDS 0.5) — still a census failure.
+
+## Plan
+Plinth: a stone footing filling the slot, fence outer face -> drawn abutment face, top at the
+fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dropWedges in parkFacts.
