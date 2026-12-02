@@ -31,7 +31,9 @@
  *    phone with the longest level name, where ✕ must keep its round size. The copy-ability
  *    badge counts as one of them: it drops the ability on a tap, and it sits
  *    bottom left, over the walking pad. The pad's ▼ key swallows what she is
- *    holding and gives its ability.
+ *    holding and gives its ability, and the tip it says names a button to tap,
+ *    never a key. Every power's touch tip, said on the phone, wraps inside
+ *    the screen.
  *
  * `CHECK_KEEB_KERB_URL` is the server (`with-dev-server` sets it); the dev
  * server, because the check reads the game's dev-only `__keebKerb` handle.
@@ -39,6 +41,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import { ABILITIES, ABILITY } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
@@ -139,6 +142,43 @@ async function openGame(page: Page, path: string): Promise<void> {
 /** When a card may first be answered, in seconds of its phase (`tuning.ts`). */
 const CARD_OPENS = TUNING.clearPause + TUNING.cardLockout;
 const FINALE_OPENS = TUNING.clearPause + TUNING.finaleLockout;
+
+/**
+ * The tip she was just given (on touch, for Spark) names something to tap,
+ * not a key; then every power's touch tip, put in that same toast, stays
+ * inside the screen (QA on #795: "Press X to blow bubbles!" on a phone, one
+ * line wider than it).
+ */
+async function tipsFitThePhone(page: Page, label: string): Promise<void> {
+  const said = await page.evaluate(() => document.querySelector('.kk-toast')?.textContent ?? null);
+  if (said === null) fail(`${label}: gaining Spark by touch said nothing`);
+  else if (/\bPress\b|\bSpace\b|\bX\b/.test(said) || !/\bTap\b/.test(said)) fail(`${label}: gaining Spark by touch said '${said}', which names a key, not a button to tap`);
+  const tips = [...ABILITIES.map((ability) => ABILITY[ability].touchTip), 'Tap Jump in the air to float!'];
+  const out = await page.evaluate((texts) => {
+    const toast = document.querySelector<HTMLElement>('.kk-toast');
+    if (!toast) return ['(no toast on screen to measure in)'];
+    const was = toast.textContent;
+    const problems: string[] = [];
+    for (const text of texts) {
+      toast.textContent = text;
+      // The box, and the words themselves: a box held inside the screen can
+      // still have its words spill out of it.
+      const box = toast.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(toast);
+      const words = range.getBoundingClientRect();
+      const left = Math.min(box.left, words.left);
+      const right = Math.max(box.right, words.right);
+      if (left < 0 || right > innerWidth || box.width === 0 || toast.scrollWidth > toast.clientWidth + 1) {
+        problems.push(`'${text}' spans ${left.toFixed(0)}..${right.toFixed(0)} px of ${innerWidth} (its box ${box.left.toFixed(0)}..${box.right.toFixed(0)})`);
+      }
+    }
+    toast.textContent = was;
+    return problems;
+  }, tips);
+  for (const problem of out) fail(`${label}: a tip runs off the screen: ${problem}`);
+  if (said !== null && out.length === 0 && /\bTap\b/.test(said)) ok(`${label}: the power's tip says '${said}'; all ${tips.length} touch tips wrap inside ${await page.evaluate(() => innerWidth)} px`);
+}
 
 /**
  * **A card is not skipped by a jump still being mashed** (QA, 2 December: a
@@ -395,10 +435,19 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
  * **A visit leaves nothing behind on the GPU.** Every visit builds her again
  * from the Artist's file (its skeletons, whose bones live in textures the
  * renderer makes the first time each draws, her ink, the face's atlas) and
- * must free all of it on leaving. Three visits in one page; after the first
- * (which may warm what the park keeps), each must end where the last did.
- * The GL program count above cannot see this: a leak here is textures and
- * geometries, not programs.
+ * must free all of it on leaving. Three visits in one page. Once she has
+ * played, every geometry, material and texture in the game's world (each
+ * skeleton's bone texture included) is listened to for its `dispose`; after
+ * she leaves, anything visit 3 made that visit 2 did not also hold (what the
+ * page keeps for every visit, a shared ramp or the file's own read, is held
+ * by both) and that was never disposed is a leak.
+ *
+ * Not the renderer's texture count, which this once compared: that counts
+ * the park too, and the park lives on between visits (a face redrawn, a
+ * speech bubble), so the count moved by one on some runs with no leak at all
+ * (measured, 2 December: the +1 was a park `bakedFace` map). The count is
+ * still printed, for the record. The GL program count above cannot see a
+ * leak here: it is textures and geometries, not programs.
  */
 async function visits(context: BrowserContext): Promise<void> {
   console.log('visits, 1280×800: open and leave three times; nothing left on the GPU');
@@ -446,14 +495,53 @@ async function visits(context: BrowserContext): Promise<void> {
       .catch(() => false);
   };
 
+  /** Listens for the dispose of everything in the game's world now, under `visit`; returns how many it holds. */
+  const listen = (visit: number): Promise<number> =>
+    page.evaluate((visit) => {
+      const all = ((globalThis as { __kkHeld?: Map<number, Map<string, { what: string; disposed: boolean }>> }).__kkHeld ??= new Map());
+      const held = new Map<string, { what: string; disposed: boolean }>();
+      all.set(visit, held);
+      const hold = (thing: any, what: string): void => {
+        if (!thing || typeof thing.addEventListener !== 'function' || held.has(thing.uuid)) return;
+        const entry = { what: `${what} ${thing.name || (thing.isTexture ? `${thing.image?.width ?? '?'}x${thing.image?.height ?? '?'} texture` : thing.type)}`, disposed: false };
+        held.set(thing.uuid, entry);
+        thing.addEventListener('dispose', () => {
+          entry.disposed = true;
+        });
+      };
+      const scene = (globalThis as { __keebKerb?: any }).__keebKerb.view.scene;
+      scene.traverse((object: any) => {
+        if (object.geometry) hold(object.geometry, `geometry of ${object.name || object.type}:`);
+        for (const material of Array.isArray(object.material) ? object.material : object.material ? [object.material] : []) {
+          hold(material, `material of ${object.name || object.type}:`);
+          for (const [key, value] of Object.entries(material)) if ((value as any)?.isTexture) hold(value, `${key} of ${object.name || object.type}:`);
+          for (const [key, uniform] of Object.entries((material as any).uniforms ?? {})) if ((uniform as any)?.value?.isTexture) hold((uniform as any).value, `uniform ${key} of ${object.name || object.type}:`);
+        }
+        if (object.skeleton?.boneTexture) hold(object.skeleton.boneTexture, `bone texture of ${object.name}:`);
+      });
+      return held.size;
+    }, visit);
+  /** What `visit` held that `before` did not, and that was never disposed. */
+  const kept = (visit: number, before: number): Promise<string[]> =>
+    page.evaluate(
+      ([visit, before]) => {
+        const all = (globalThis as { __kkHeld?: Map<number, Map<string, { what: string; disposed: boolean }>> }).__kkHeld!;
+        const earlier = all.get(before)!;
+        return [...all.get(visit)!].filter(([uuid, entry]) => !entry.disposed && !earlier.has(uuid)).map(([, entry]) => entry.what);
+      },
+      [visit, before] as const,
+    );
+
   await openGame(page, '/keeb-kerb?level=1');
   const after: { textures: number; geometries: number }[] = [];
+  const held: number[] = [];
   for (let visit = 1; visit <= 3; visit++) {
     if (visit > 1 && !(await reopen())) {
       fail(`visits: the game did not open again for visit ${visit}`);
       break;
     }
     await play();
+    held.push(await listen(visit));
     if (!(await leave())) {
       fail(`visits: leaving visit ${visit} did not put the park back`);
       break;
@@ -461,11 +549,15 @@ async function visits(context: BrowserContext): Promise<void> {
     after.push(await memory());
   }
   if (after.length === 3) {
-    const [first, second, third] = after as [typeof after[0], typeof after[0], typeof after[0]];
     const line = after.map((m, i) => `after visit ${i + 1}: ${m.textures} textures, ${m.geometries} geometries`).join('; ');
-    if (third.textures !== second.textures || third.geometries !== second.geometries) {
-      fail(`visits: each visit leaves ${third.textures - second.textures} texture(s) and ${third.geometries - second.geometries} geometr(ies) on the GPU (${line})`);
-    } else ok(`visits: ${line} — a visit frees all it made (the first warms ${second.textures - first.textures} texture(s) for the park)`);
+    const leaks = await kept(3, 2);
+    const boneTextures = await page.evaluate(() => [...(globalThis as { __kkHeld?: Map<number, Map<string, { what: string }>> }).__kkHeld!.get(3)!.values()].filter((entry) => entry.what.startsWith('bone texture')).length);
+    if (boneTextures === 0) fail('visits: visit 3 held no bone texture to listen to: the measure cannot see a skeleton leak');
+    if (leaks.length > 0) {
+      fail(`visits: visit 3 left ${leaks.length} of the ${held[2]} things in its world undisposed: ${leaks.slice(0, 6).join('; ')}${leaks.length > 6 ? '; …' : ''} (renderer, park included: ${line})`);
+    } else if (boneTextures > 0) {
+      ok(`visits: visit 3's world held ${held[2]} geometries, materials and textures (${boneTextures} bone textures); every one it made was disposed on leaving (renderer, park included: ${line})`);
+    }
   }
   if (log.errors.length > 0) fail(`visits: console errors: ${log.errors.join(' | ')}`);
   await page.close();
@@ -605,6 +697,7 @@ async function touchRun(context: BrowserContext): Promise<void> {
     if (s.ability !== 'spark' || s.full) fail(`portrait: tapping ▼ while holding Zippit gave '${s.ability}' (still full: ${s.full})`);
     else if (s.badge !== 'spark') fail(`portrait: she has Spark but the badge says '${s.badge}'`);
     else ok('portrait: tapping ▼ on the pad swallowed Zippit and gave Spark');
+    await tipsFitThePhone(page, 'portrait');
   }
 
   // The power badge is the drop button on a phone: give her Leaf, tap it.
