@@ -308,8 +308,14 @@ export function buildRailFence(
       ),
     );
   };
-  /** A post at `p`, its own solid, as tall as it is drawn: a rail's ends stand on it. */
+  /**
+   * A post at `p`, its own solid, as tall as it is drawn: a rail's ends stand
+   * on it. Not where it would stand in a bridge's plinth: the rail runs on in
+   * there under the plinth's top, and the post is left out (see
+   * {@link Bridge.plinthReaches}).
+   */
   const addFencePost = (p: Post): void => {
+    if (bridges.some((bridge) => bridge.plinthReaches(p.x, p.z, POST_RADIUS))) return;
     posts.push(p);
     collision.kinded('railway fence post', () =>
       collision.toppedNarrow(POST_TOP_RADIUS, () => collision.addCircle(p.x, p.z, POST_RADIUS, yAtAltitude(p.x, p.z, POST_TOP), false, true)),

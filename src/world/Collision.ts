@@ -2660,17 +2660,24 @@ export class CollisionWorld {
    * one lands her in the other, and the two together are a third of a metre
    * from a 0.15 m overlap — honest, and refused when this asked less (seed 5,
    * `check:solids`' walk-offs, frozen in the crack). Beyond a step, honest is
-   * the step plus √2 of the overlap she began in (two pushes at right angles,
-   * a corner), the soft boundary's shortfall counted as an overlap too; the
-   * slack is {@link PINCH_TOLERANCE}. See `resolveMovement`'s carry guard.
+   * the step plus twice the overlap she began in, the soft boundary's
+   * shortfall counted as an overlap too; the slack is {@link PINCH_TOLERANCE}.
+   * Twice, not once: out of a run of short walls along a curve — a bridge's
+   * parapet — each push takes its own wall's way out, and between them they
+   * carry her along the run about as far as out of it. Measured on the
+   * arcade's park (#792), seed 5: come down on a parapet's edge 0.598 m deep,
+   * standing still was carried 1.005 m, and refused at √2 of it she was left
+   * in the parapet, wedged, three times in its census. The chain this guards
+   * against began a hair deep and ran for metres (#814). See
+   * `resolveMovement`'s carry guard.
    */
   private carriedPast(position: Vector3, fromX: number, fromZ: number, stepLength: number, depthBefore: number, radius: number): boolean {
     const carried = Math.hypot(position.x - fromX, position.z - fromZ);
-    const honest = Math.max(PLAYER_LONGEST_STEP, stepLength + Math.SQRT2 * Math.max(depthBefore, 0) + PINCH_TOLERANCE);
+    const honest = Math.max(PLAYER_LONGEST_STEP, stepLength + 2 * Math.max(depthBefore, 0) + PINCH_TOLERANCE);
     if (carried <= honest) return false;
     // Only now, the rare case, the boundary: she may have begun outside it.
     const gap = this.boundaryShortfall(fromX, fromZ, radius);
-    return gap === null || carried > honest + Math.SQRT2 * (radius - gap);
+    return gap === null || carried > honest + 2 * (radius - gap);
   }
 
   /** {@link resolveMovement}'s answer, reused call to call. Read it at once; it is overwritten by the next call. */
@@ -2799,10 +2806,10 @@ export class CollisionWorld {
       // **The carry guard: nor may it carry her further than a step, unless
       // the step and the stone she began in could.** Pushed out of what she
       // walked into, she ends no further from where the step began than the
-      // step itself; out of what she was already in, no further than that
-      // overlap — √2 of it in a corner, where two pushes each take their own;
-      // and out of a crack between two solids, a little more, never a whole
-      // step (`carriedPast`). A `resolve` that carries her further than all
+      // step itself; out of what she was already in, no further than twice
+      // that overlap — in a corner, or along a run of short walls, the pushes
+      // each take their own way out; and out of a crack between two solids, a
+      // little more, never a whole step (`carriedPast`). A `resolve` that carries her further than all
       // of that has chained: each push landed her in the next solid, as
       // the 0.2 m slices of a railway bridge's vault did when her head was up
       // in them, one push after another across the vault and out through the
