@@ -168,8 +168,10 @@ Before the fixes, seed 5: 766 tops, 1 cramped; 236 faces, 1 stopped, 0 no-room.
 Fix commits: census e757c3d8 + 2a82f5a0 (second look every 0.15 m, up to 0.35 m in, for a top refused
 only on room: the library plinth piece at (59.02, -28.42)); clause 9 ea44a984 + e670e3d8 (first
 standable point; STAND_CONTACT 1 mm beyond the face). Clause 9 on seed 5 after the fix: 0 stopped,
-1 no-room (-25.5, 60.7). drawn-step proof: RED, 3 stopped. Still to run: SOLIDS_PROVE=no-headroom
-(must be red), after the full seed-5 run (solids-park-5-v3.log).
+1 no-room (-25.5, 60.7). drawn-step proof: RED, 3 stopped. Full seed-5 run after both fixes
+(solids-park-5-v3.log): 766 tops, 0 cramped, 0 stopped. The reds left are the bridge wedge (split out)
+and two station clauses (#807). SOLIDS_PROVE=no-headroom: RED, 1 cramped, the canopy over the dodgems
+tree at (-56.9, 40.6) (prove-no-headroom-5.log).
 main's check:solids-park is red on seeds 0, 1, 2, 3, 4, 7 and 8 in its station and train clauses. #807
 (the station engineer) owns that on all 16 seeds and is also making CI run check:solids-park on every
 park. Send #807 nothing. Send the Overseer main's results for seeds 9-15 when they finish (main-sp/).
