@@ -201,6 +201,20 @@ export const FENCE_OFFSET = 2.0;
 export const FENCE_HALF_THICKNESS = 0.18;
 
 /**
+ * The fence rail: the height of its centre over the ground, and its own depth.
+ * Its top, {@link FENCE_RAIL_TOP}, is the fence's solid top.
+ *
+ * They live here beside {@link FENCE_OFFSET} for the same reason. `fence.ts`
+ * draws the rail and stands its solid to it. `bridges.ts` stands each
+ * abutment's plinth to the same height, so that the fence runs into the
+ * plinth at one level. That would be two owners of one height if either
+ * file kept its own copy.
+ */
+export const FENCE_RAIL_CENTRE = 0.62;
+export const FENCE_RAIL_DEPTH = 0.1;
+export const FENCE_RAIL_TOP = FENCE_RAIL_CENTRE + FENCE_RAIL_DEPTH / 2;
+
+/**
  * Half-length of a bridge deck along the crossing direction — has to clear
  * both fence lines (each {@link FENCE_OFFSET} out from the rail centre) with
  * a little margin so the deck's own edge does not sit flush on a fence post.

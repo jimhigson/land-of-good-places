@@ -16,6 +16,9 @@ import {
   BRIDGE_DECK_SLAB,
   BRIDGE_RISE,
   BRIDGE_ROAD_BED_DROP,
+  FENCE_HALF_THICKNESS,
+  FENCE_OFFSET,
+  FENCE_RAIL_TOP,
 } from './clearance';
 import {
   BRIDGE_WALL_THICKNESS,
@@ -56,7 +59,7 @@ function decideBridgeFootprints(crossings: readonly LevelCrossing[], real: RealW
 }
 import { TRACK_CLEARANCE } from './route';
 import { BUILDING_STEP_UP, PATH_CARRIER_SLACK, PATH_KERB_OVERHANG } from '../../core/constants';
-import { terrainHeight } from '../terrain';
+import { terrainHeight, yAtAltitude } from '../terrain';
 import { Geo, altitude, scratchGeo, worldYAtAltitude } from '../geo';
 import { PALETTE } from '../../core/palette';
 import { archStoneTexture, pinkStoneTexture } from '../../core/textures';
@@ -513,8 +516,8 @@ export interface BridgeWall {
  * abutment's inner face, from the ground up — ready for `collision.addBox`.
  */
 export interface BridgeVault {
-  /** What it is, for the solid's kind: the vault over the opening, or an abutment's face. */
-  readonly kind: 'bridge arch' | 'bridge abutment';
+  /** What it is, for the solid's kind: the vault over the opening, an abutment's face, or the plinth at its foot ({@link buildPlinths}). */
+  readonly kind: 'bridge arch' | 'bridge abutment' | 'bridge plinth';
   readonly cx: number;
   readonly cz: number;
   /** Half its extent across the bridge (along the line through the tunnel), and along it. */
@@ -608,7 +611,7 @@ export interface BuiltBridges {
   readonly platforms: readonly MovingPlatform[];
   /** Every parapet/spandrel wall, ready for `collision.addWall`. */
   readonly guardRails: readonly BridgeWall[];
-  /** Every bridge's tunnel masonry — its vault and its abutments' faces — ready for `collision.addBox`. */
+  /** Every bridge's tunnel masonry — its vault, its abutments' faces and their plinths — ready for `collision.addBox`. */
   readonly vaults: readonly BridgeVault[];
 }
 
@@ -690,7 +693,7 @@ export function bridgePavingHeightAt(
  * world — see `bridgeFootprint.ts`'s header (issues #317, #319).
  */
 export function buildBridges(
-  _route: TrainRoute,
+  route: TrainRoute,
   crossings: readonly LevelCrossing[],
   real: RealWorldQuery,
 ): BuiltBridges {
@@ -722,7 +725,7 @@ export function buildBridges(
           'the real search refused it — find the drift between them (issue #414).',
       );
     }
-    const built = buildOneBridge(crossing, footprint);
+    const built = buildOneBridge(crossing, footprint, route);
     bridges.push(built.bridge);
     platforms.push(built.platform);
     guardRails.push(...built.walls);
@@ -741,7 +744,7 @@ interface OneBridge {
   readonly group: Group;
 }
 
-function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): OneBridge {
+function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint, route: TrainRoute): OneBridge {
   const { frame, shift, halfAcross, roadHalf, walkHalf, rampRunPos, rampRunNeg } = footprint;
   // Asked of `bridgeFootprint.ts` rather than recomputed here: the
   // cross-crossing guard-rail exclusion clamps to this exact figure, and a
@@ -1251,6 +1254,11 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
       base: -Infinity,
     });
   }
+  // And at the foot of each abutment, the plinth that fills the slot between
+  // it and the railway fence (issue #813), drawn and solid as one.
+  const plinths = buildPlinths(frame, shift, halfAcross, shell.abutmentAlong, route);
+  vaults.push(...plinths.solids);
+  bridgeGroup.add(plinths.mesh);
 
   // --- the walkable surface -------------------------------------------------
   // One height-varying platform for the whole hump. Its own footprint is
@@ -1343,7 +1351,238 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
   return { bridge, platform, walls, vaults, group: bridgeGroup };
 }
 
+/** How finely a plinth follows the fence across the bridge's width, metres. */
+const PLINTH_CUT = 0.25;
+/** How far the plinth's top runs past the drawn abutment face into the masonry, metres, so that no hairline opens at the join. */
+const PLINTH_EMBED = 0.02;
+/**
+ * How far a plinth's ends stop short of the bridge's outer faces, metres.
+ * Flush with them, the ends would lie in the plane of the flank's lowest
+ * course where it comes down to the ground at the mouth, and the two faces
+ * would fight for the same pixels.
+ */
+const PLINTH_INSET = 0.03;
+/** A plinth's depth below which there is no slot to fill, metres. */
+const PLINTH_MIN_DEPTH = 0.05;
+
+/** Both of one bridge's plinths: their solids, and the mesh that draws them. */
+interface Plinths {
+  readonly solids: BridgeVault[];
+  readonly mesh: Mesh;
+}
+
+/**
+ * **The plinth at the foot of each abutment.** It fills the slot between the
+ * railway fence and the abutment's inner face, up to the fence rail's top
+ * (issue #813).
+ *
+ * The fence runs on under every bridge at `FENCE_OFFSET`. The abutment's
+ * face stands at `ARCH_SPAN_HALF`, about a metre further out. That left a
+ * slot about 1.0 m wide (0.73 to 1.23 m on oblique and curving crossings),
+ * open to the sky under the haunch. She is 1.24 m across. She could hop the
+ * fence onto the line, jump back at the abutment and come down in the slot,
+ * held between the fence (its rail is higher than a step) and the face.
+ * No walk gets her out of that, and the haunch never closed the slot over her
+ * head: where her middle can be, the vault is more than 3 m up.
+ *
+ * So the slot is filled. The plinth is pink stone like the abutment it stands
+ * against. Its top is level with the fence rail, so the fence runs into it at
+ * one height. On top she stands on a ledge at least as deep as the slot was,
+ * with the abutment behind her and the line in front. That is a ledge
+ * she can step off or hop down from, not a crack between two things that
+ * hold her. Below a step from that top, neither the fence rail nor its posts
+ * hold her (`standing.ts`'s `wedgeDepth`). The procgen invariant
+ * `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment` drops her body
+ * into every slot on the built park and asserts she comes down free.
+ *
+ * Measured on the built geometry, not assumed. The inner edge follows the
+ * fence's outer face (`FENCE_OFFSET + FENCE_HALF_THICKNESS` from the rail's
+ * own centre line), in slices across the width. The back edge is the face the
+ * shell actually drew, which stands at or behind the abutment's collider
+ * (`ShellGeometry.abutmentAlong`).
+ */
+function buildPlinths(
+  frame: import('./bridgeSpine').SpineFrame,
+  shift: number,
+  halfAcross: number,
+  abutmentAlong: ShellGeometry['abutmentAlong'],
+  route: TrainRoute,
+): Plinths {
+  const fenceFace = FENCE_OFFSET + FENCE_HALF_THICKNESS;
+  const railPoint = new Vector3();
+  const fromRail = (x: number, z: number): number => {
+    route.pointAt(route.distanceNear(x, z), railPoint);
+    return Math.hypot(x - railPoint.x, z - railPoint.z);
+  };
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const corner = new Vector3();
+  const edgeA = new Vector3();
+  const edgeB = new Vector3();
+  const normal = new Vector3();
+  /** A vertex: world `x`, `y`, `z`, then `u`, `v`. */
+  type Vertex = readonly [number, number, number, number, number];
+  /** One quad of four fresh vertices, wound so that it faces `want`. */
+  const quad = (points: readonly [Vertex, Vertex, Vertex, Vertex], want: Vector3): void => {
+    const base = positions.length / 3;
+    for (const [x, y, z, u, v] of points) {
+      positions.push(x, y, z);
+      uvs.push(u, v);
+    }
+    const [a, b, c] = points as readonly [Vertex, Vertex, Vertex, Vertex];
+    corner.set(a[0], a[1], a[2]);
+    edgeA.set(b[0], b[1], b[2]).sub(corner);
+    edgeB.set(c[0], c[1], c[2]).sub(corner);
+    normal.crossVectors(edgeA, edgeB);
+    if (normal.dot(want) >= 0) indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  };
+  const up = new Vector3(0, 1, 0);
+  const want = new Vector3();
+  const solids: BridgeVault[] = [];
+  const reach = halfAcross - PLINTH_INSET;
+  const cuts = Math.max(1, Math.ceil((2 * reach) / PLINTH_CUT));
+
+  for (const side of [1, -1] as const) {
+    const faceAbs = Math.abs(side > 0 ? abutmentAlong.plus : abutmentAlong.minus);
+    const backAbs = faceAbs + PLINTH_EMBED;
+    /**
+     * How far along the frame the fence's outer face is, at `across`. Found
+     * from the face inward, so it is the first fence met coming out of the
+     * abutment. `faceAbs` means the fence is at or behind the face here, and
+     * there is no slot.
+     */
+    const innerAbs = (across: number): number => {
+      const at = (u: number): number => {
+        const p = frame.worldAt(side * u, across, shift);
+        return fromRail(p.x, p.z) - fenceFace;
+      };
+      if (at(faceAbs) <= 0) return faceAbs;
+      let clear = faceAbs;
+      let reached = 0;
+      for (let u = faceAbs - 0.05; u > 0; u -= 0.05) {
+        if (at(u) <= 0) {
+          reached = u;
+          break;
+        }
+        clear = u;
+      }
+      for (let k = 0; k < 24; k += 1) {
+        const mid = (clear + reached) / 2;
+        if (at(mid) <= 0) reached = mid;
+        else clear = mid;
+      }
+      return clear;
+    };
+    interface Column {
+      readonly across: number;
+      readonly inner: number;
+      readonly ix: number;
+      readonly iz: number;
+      readonly bx: number;
+      readonly bz: number;
+      readonly top: number;
+    }
+    const columns: Column[] = [];
+    for (let k = 0; k <= cuts; k += 1) {
+      const across = -reach + (2 * reach * k) / cuts;
+      const inner = innerAbs(across);
+      const i = frame.worldAt(side * inner, across, shift);
+      const b = frame.worldAt(side * backAbs, across, shift);
+      columns.push({ across, inner, ix: i.x, iz: i.z, bx: b.x, bz: b.z, top: yAtAltitude(i.x, i.z, FENCE_RAIL_TOP) });
+    }
+
+    for (let k = 0; k < cuts; k += 1) {
+      const c0 = columns[k] as Column;
+      const c1 = columns[k + 1] as Column;
+      if (backAbs - c0.inner < PLINTH_MIN_DEPTH && backAbs - c1.inner < PLINTH_MIN_DEPTH) continue;
+      // The solid: from the nearer of the slice's two fence points to the
+      // drawn face, so no crack opens against the fence; its top the mean
+      // of the two the drawn top runs between.
+      const inner = Math.min(c0.inner, c1.inner);
+      const midAlong = (side * (inner + backAbs)) / 2;
+      const midAcross = (c0.across + c1.across) / 2;
+      const centre = frame.worldAt(midAlong, midAcross, shift);
+      const towards = frame.worldAt(midAlong, midAcross + 1, shift);
+      solids.push({
+        kind: 'bridge plinth',
+        cx: centre.x,
+        cz: centre.z,
+        halfX: (c1.across - c0.across) / 2,
+        halfZ: (backAbs - inner) / 2,
+        yaw: Math.atan2(towards.z - centre.z, towards.x - centre.x),
+        top: (c0.top + c1.top) / 2,
+        base: -Infinity,
+      });
+      // Drawn: the top, and the face the line looks at.
+      quad(
+        [
+          [c0.ix, c0.top, c0.iz, c0.across / TEXTURE_METRES, (side * c0.inner) / TEXTURE_METRES],
+          [c1.ix, c1.top, c1.iz, c1.across / TEXTURE_METRES, (side * c1.inner) / TEXTURE_METRES],
+          [c1.bx, c1.top, c1.bz, c1.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
+          [c0.bx, c0.top, c0.bz, c0.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
+        ],
+        up,
+      );
+      const foot0 = yAtAltitude(c0.ix, c0.iz, -0.5);
+      const foot1 = yAtAltitude(c1.ix, c1.iz, -0.5);
+      want.set(c0.ix - c0.bx, 0, c0.iz - c0.bz);
+      quad(
+        [
+          [c0.ix, foot0, c0.iz, c0.across / TEXTURE_METRES, foot0 / TEXTURE_METRES],
+          [c1.ix, foot1, c1.iz, c1.across / TEXTURE_METRES, foot1 / TEXTURE_METRES],
+          [c1.ix, c1.top, c1.iz, c1.across / TEXTURE_METRES, c1.top / TEXTURE_METRES],
+          [c0.ix, c0.top, c0.iz, c0.across / TEXTURE_METRES, c0.top / TEXTURE_METRES],
+        ],
+        want,
+      );
+    }
+    // The two ends, where the plinth meets the open park beside the bridge.
+    for (const [k, outward] of [[0, -1], [cuts, 1]] as const) {
+      const c = columns[k] as Column;
+      if (backAbs - c.inner < PLINTH_MIN_DEPTH) continue;
+      const out = frame.worldAt(side * c.inner, c.across + outward, shift);
+      want.set(out.x - c.ix, 0, out.z - c.iz);
+      const footI = yAtAltitude(c.ix, c.iz, -0.5);
+      const footB = yAtAltitude(c.bx, c.bz, -0.5);
+      quad(
+        [
+          [c.ix, footI, c.iz, (side * c.inner) / TEXTURE_METRES, footI / TEXTURE_METRES],
+          [c.bx, footB, c.bz, (side * backAbs) / TEXTURE_METRES, footB / TEXTURE_METRES],
+          [c.bx, c.top, c.bz, (side * backAbs) / TEXTURE_METRES, c.top / TEXTURE_METRES],
+          [c.ix, c.top, c.iz, (side * c.inner) / TEXTURE_METRES, c.top / TEXTURE_METRES],
+        ],
+        want,
+      );
+    }
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new Mesh(geometry, bridgeMaterials().stone);
+  mesh.name = 'plinth';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return { solids, mesh };
+}
+
 interface ShellGeometry {
+  /**
+   * **Where the shell drew each abutment face**, as `along`: `plus` on the
+   * positive side, `minus` (negative) on the other.
+   *
+   * The face is drawn at the first ring outside the opening, and the rings are
+   * spread evenly over the bridge (see the note on `alongs`). So a drawn face
+   * stands at or behind `ARCH_SPAN_HALF`, by anything up to one ring's
+   * spacing, while the abutment's collider stands exactly at
+   * `ARCH_SPAN_HALF`. {@link buildPlinths} reaches back to the drawn face,
+   * so that no daylight shows between the plinth and the face above it.
+   */
+  readonly abutmentAlong: { readonly plus: number; readonly minus: number };
   readonly stone: BufferGeometry;
   readonly coping: BufferGeometry;
   /**
@@ -1421,6 +1660,7 @@ function buildShellGeometry(
   const indices: number[] = [];
   const parapetLine: { along: number; top: [number, number]; surface: number }[] = [];
   const planEdge: { plus: [number, number]; minus: [number, number] }[] = [];
+  const abutmentAlong = { plus: ARCH_SPAN_HALF, minus: -ARCH_SPAN_HALF };
   // The tunnel soffit's own triangles — kept apart from `indices` so they
   // land in one contiguous run at the end, ready for a second
   // `BufferGeometry` group carrying `archStoneTexture` (see the return
@@ -1935,6 +2175,8 @@ function buildShellGeometry(
       if (wasTunnel !== isTunnel) {
         const edgeRing = isTunnel ? previous : ring;
         const face = isTunnel ? 1 : -1; // which way the face looks (into the tunnel)
+        if (isTunnel) abutmentAlong.minus = previousAlong;
+        else abutmentAlong.plus = along;
         const a = edgeRing.outerBottom[0];
         const b = edgeRing.outerBottom[1];
         // Rebuild two vertices at the springing height straight above the
@@ -1984,5 +2226,5 @@ function buildShellGeometry(
   coping.setIndex(copingIndices);
   coping.computeVertexNormals();
 
-  return { stone, coping, parapetLine, planEdge };
+  return { stone, coping, parapetLine, planEdge, abutmentAlong };
 }

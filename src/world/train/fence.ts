@@ -10,7 +10,7 @@ import {
 import type { TrainRoute } from './route';
 import { TRACK_CLEARANCE } from './route';
 import type { Bridge } from './bridges';
-import { FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
+import { FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_RAIL_CENTRE, FENCE_RAIL_DEPTH, FENCE_RAIL_TOP, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
 import { PLAYER_RADIUS } from '../../core/constants';
 import type { CollisionWorld } from '../Collision';
 import { PALETTE } from '../../core/palette';
@@ -49,10 +49,10 @@ const POST_RADIUS = 0.11;
 const POST_LENGTH = 0.95;
 const POST_MIDDLE = 0.48;
 const POST_TOP = POST_MIDDLE + POST_LENGTH / 2;
-/** The rail: its centre's height above the ground, and its own depth, so its top is `RAIL_TOP`. */
-const RAIL_CENTRE = 0.62;
-const RAIL_DEPTH = 0.1;
-const RAIL_TOP = RAIL_CENTRE + RAIL_DEPTH / 2;
+/** The rail: its centre's height above the ground, and its own depth, so its top is `RAIL_TOP` (`clearance.ts` owns all three; a bridge's plinth stands to the same top). */
+const RAIL_CENTRE = FENCE_RAIL_CENTRE;
+const RAIL_DEPTH = FENCE_RAIL_DEPTH;
+const RAIL_TOP = FENCE_RAIL_TOP;
 /** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough (`FOOT_HALF_WIDTH`). */
 const RAIL_WIDTH = 0.09;
 const POST_TOP_RADIUS = 0.09;
