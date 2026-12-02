@@ -70,12 +70,23 @@ import { TrinketKit } from './trinkets';
 /** The camera tips down this much, so the tops of things show: a diorama, not a flat side view. */
 const TILT = 9 * (Math.PI / 180);
 const CAMERA_DISTANCE = 40;
-/** Visible height never less than this, in metres; a phone held upright sees more above and below. */
+/** Visible height never less than this, in metres. */
 const MIN_VIEW_HEIGHT = 8.6;
 /** …and the visible width never less than this. */
 const MIN_VIEW_WIDTH = 8.2;
 /** The share of the view kept above her feet. */
 const HEADROOM = 0.6;
+/**
+ * A phone held upright: a narrower view, so she and the creatures read big
+ * (at 8.2 m across she was about an eighth of the screen, with a third of it
+ * dirt behind the thumb buttons), her feet low enough that the ground line
+ * sits just above the buttons, and the camera further ahead of her, so a
+ * creature coming is still seen in time.
+ */
+const PORTRAIT_ASPECT = 0.8;
+const PORTRAIT_VIEW_WIDTH = 6.4;
+const PORTRAIT_HEADROOM = 0.68;
+const PORTRAIT_LOOK_AHEAD = 1.9;
 /**
  * How far above the top of the level the view may reach, metres. Puffed up,
  * with her sprout, she is drawn well over a metre above her feet, and her
@@ -174,6 +185,8 @@ export class KeebView {
 
   private viewWidth = 14;
   private viewHeight = MIN_VIEW_HEIGHT;
+  /** An upright phone: framed closer (see {@link PORTRAIT_VIEW_WIDTH}). */
+  private portrait = false;
   private cameraX = 0;
   private cameraY = 0;
   private puff = 0;
@@ -556,15 +569,15 @@ export class KeebView {
     const hero = sim.hero;
     const level = sim.level;
     const halfWidth = this.viewWidth / 2;
-    let x = hero.x + hero.facing * LOOK_AHEAD;
+    let x = hero.x + hero.facing * (this.portrait ? PORTRAIT_LOOK_AHEAD : LOOK_AHEAD);
     x = Math.max(halfWidth - 0.5, Math.min(level.width - halfWidth + 0.5, x));
     if (level.width < this.viewWidth) x = level.width / 2;
-    // Her feet sit 60% of the way down the screen, but the view never rises
-    // past the top of the level. Floating along the ceiling then shows the
-    // level beneath her rather than empty sky above it, and an upright phone,
-    // which is taller than a whole level, holds still and shows all of it —
-    // the spare soil going under the thumb buttons.
-    const y = Math.max(hero.y, 1) + this.viewHeight * HEADROOM - this.viewHeight / 2;
+    // Her feet sit 60% of the way down the screen (68% on an upright phone, so
+    // the ground meets the thumb buttons), but the view never rises past the
+    // top of the level. Floating along the ceiling then shows the level
+    // beneath her rather than empty sky above it.
+    const headroom = this.portrait ? PORTRAIT_HEADROOM : HEADROOM;
+    const y = Math.max(hero.y, 1) + this.viewHeight * headroom - this.viewHeight / 2;
     const highest = level.height + CEILING_MARGIN - this.viewHeight / 2;
     return { x, y: Math.min(y, highest) };
   }
@@ -909,7 +922,8 @@ export class KeebView {
 
   resize(width: number, height: number): void {
     const aspect = width / Math.max(1, height);
-    this.viewHeight = Math.max(MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH / aspect);
+    this.portrait = aspect < PORTRAIT_ASPECT;
+    this.viewHeight = this.portrait ? PORTRAIT_VIEW_WIDTH / aspect : Math.max(MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH / aspect);
     this.viewWidth = this.viewHeight * aspect;
     this.camera.left = -this.viewWidth / 2;
     this.camera.right = this.viewWidth / 2;
