@@ -135,6 +135,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
 
   let candidatesTried = 0;
   let satisfyRejects = 0;
+  let finishRejects = 0;
   /**
    * Builds the **first** route that solved but did not satisfy the brief.
    *
@@ -511,6 +512,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
      */
     const tryChain = (
       segs: readonly CubicSegment[],
+      finishing: boolean,
     ): { seg: CubicSegment; samples: Sample[] }[] | null => {
       const taken: { seg: CubicSegment; samples: Sample[] }[] = [];
       for (const seg of segs) {
@@ -522,8 +524,13 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
         accept(seg, produced);
         taken.push({ seg, samples: produced });
       }
+      // A chain that arrives is a finished route: the ride gets its say on the
+      // whole of it (`RouteBrief.finishes`) while every piece is still laid,
+      // and a refusal is this closer not fitting — never the route abandoned.
+      const refused = finishing && brief.finishes !== undefined && !brief.finishes(laid, accumulated);
+      if (refused) finishRejects += 1;
       for (let i = 0; i < taken.length; i += 1) undo();
-      return taken;
+      return refused ? null : taken;
     };
 
     /**
@@ -606,7 +613,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
       // A biarc straight home, gentlest first.
       if (!provablyTooLong(head, null, finishPose)) {
         for (const segs of chainFor(head, finishPose, 'closer')) {
-          const taken = tryChain(segs);
+          const taken = tryChain(segs, true);
           if (taken) return taken;
         }
       }
@@ -638,12 +645,12 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
         // below cannot move the random stream — see {@link provablyTooLong}.
         if (provablyTooLong(head, via, finishPose)) continue;
         for (const firstHalf of chainFor(head, via, 'closerA')) {
-          const takenFirst = tryChain(firstHalf);
+          const takenFirst = tryChain(firstHalf, false);
           if (!takenFirst) continue;
           for (const { seg, samples: produced } of takenFirst) accept(seg, produced);
           let result: { seg: CubicSegment; samples: Sample[] }[] | null = null;
           for (const secondHalf of chainFor(via, finishPose, 'closerB')) {
-            const takenSecond = tryChain(secondHalf);
+            const takenSecond = tryChain(secondHalf, true);
             if (takenSecond) {
               result = [...takenFirst, ...takenSecond];
               break;
@@ -841,6 +848,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
         elapsedMs: Date.now() - started,
         rejected: { ...rejected },
         satisfyRejects,
+        finishRejects,
         satisfied,
       });
 
@@ -870,6 +878,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
                 elapsedMs: Date.now() - started,
                 rejected: { ...rejected },
                 satisfyRejects,
+                finishRejects,
                 satisfied: false,
               });
           }
@@ -899,6 +908,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
     elapsedMs: Date.now() - started,
     rejected: { ...rejected },
     satisfyRejects,
+    finishRejects,
     satisfied: false,
   };
   // Which level ran out matters more than the fact that one did: no start poses
@@ -916,7 +926,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
   throw new RailRouteUnsolvable(
     `rail route did not solve: ${level}. ` +
       `${candidatesTried} candidate pieces, ${backtracks} backtracks, ` +
-      `${closerAttempts} closure attempts, in ${report.elapsedMs} ms. ` +
+      `${closerAttempts} closure attempts${finishRejects > 0 ? ` (${finishRejects} fitting closers refused by the ride's finishes)` : ''}, in ${report.elapsedMs} ms. ` +
       `Brief wanted ${brief.desiredLength.toFixed(0)} m, closed=${brief.closed}, ` +
       `corridor ${brief.corridorRadius} m, min radius ${brief.minRadius} m, ` +
       `self-clearance ${brief.selfClearance} m. ` +

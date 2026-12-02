@@ -269,6 +269,33 @@ export interface RouteBriefBase {
    * work and this is the belt beside the braces.
    */
   readonly satisfies?: (route: SolvedRailRoute) => boolean;
+  /**
+   * **May the route finish here?** Asked of every closer that fits, with the
+   * whole track it would complete — every sample laid, closer included, and
+   * the finished length — before the closer is taken.
+   *
+   * A `no` is a closer that did not fit, not a route thrown away: the search
+   * tries the next closer and then backs up and lays something else, exactly
+   * as it does when a closer hits a tree. That is the difference from
+   * {@link satisfies}, which can only see a route once it is finished and so
+   * can only answer by abandoning the whole start pose — measured on the Sky
+   * Cruiser (#804), a station rule asked that way refused 10 of 15 layouts and
+   * spent 36 M of a 40 M plan budget.
+   *
+   * It exists for what `clear` cannot see: how far a point is from the
+   * finish **along the track**. `clear`'s `toFinish` is the straight-line
+   * lower bound, and nothing tighter exists until the route closes. Absent,
+   * nothing is asked and nothing changes.
+   */
+  readonly finishes?: (track: readonly RouteSample[], length: number) => boolean;
+}
+
+/** A point of laid track: where it is, and how many metres of track lie behind it. */
+export interface RouteSample {
+  readonly x: number;
+  readonly z: number;
+  /** Arc distance from the route's start. */
+  readonly s: number;
 }
 
 /** A ride that comes back to where it started: the Sky Cruiser, the train. */
@@ -355,6 +382,12 @@ export interface SolveReport {
    * strengthening rather than the backstop working harder.
    */
   readonly satisfyRejects: number;
+  /**
+   * Closers that fitted and were refused by {@link RouteBrief.finishes} — each
+   * one a closer the search went on past, not a route thrown away. Always 0
+   * for a brief that asks nothing.
+   */
+  readonly finishRejects: number;
   /**
    * Did the route handed back actually satisfy {@link RouteBrief.satisfies}?
    *
