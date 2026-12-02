@@ -4455,24 +4455,27 @@ const skyCruiserGoesRoundTheBigWheel: Invariant = (facts) => {
 };
 
 /**
- * **The Sky Cruiser's car stops at its own platform.** (#791.)
+ * **The Sky Cruiser's car stops at its own platform.** (#804, found on #791.)
  *
  * The station is a deck on the ground beside the stop (`Coaster.ts`), built
  * `STATION_HEIGHT` up, and riders step from it into the car. The profile
  * pins the stop to that height and then lets the castle's level run win
  * wherever the two meet — the run is cut to fit a hole in the masonry and the
  * station is not, so that order is right. But when the loop leaves the station
- * straight into the castle, the run reaches the stop and lifts it: seed 5
- * restart 20 parked the car 6.69 m over the ground, a deck below and a car on
- * a pole above it, which the boot assert in `checkCoasterClearances` printed
- * as a warning and nothing refused.
+ * straight into the castle, the run reaches the stop and lifts it. On `main`
+ * at 076008a1 that was **9 of the 16 checked-in parks**, the car parked over
+ * the ground at (seed: metres) 0: 1.77, 3: 5.01, 4: 2.21, 7: 4.83, 10: 6.54,
+ * 11: 1.98, 13: 6.53, 14: 6.12, 15: 6.42 — a deck below and a car on a pole
+ * above it. The boot assert in `checkCoasterClearances` warned on two of them
+ * and nothing refused any.
  *
  * Measured on the built park: the rail's height over the ground at the
  * route's own stop, against the height the deck was built for, and a child
  * gets one step's grace ({@link BUILDING_STEP_UP}, the most she climbs
- * without jumping). The solver now backtracks on exactly this
+ * without jumping). The generator keeps the castle's run away from the
+ * station and the solver backtracks on a loop that would still lift it
  * (`boardsAtItsPlatform`, `procgen/world/coaster/route.ts`); this is what
- * proves it did.
+ * proves both did.
  */
 const skyCruiserStopsAtItsPlatform: Invariant = (facts) => {
   const { railAboveGround, designed, at } = facts.cruiserStationBoarding;
