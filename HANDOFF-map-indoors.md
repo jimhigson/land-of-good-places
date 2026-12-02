@@ -39,6 +39,13 @@ Branch `feat/map-indoors-789`, worktree `.claude/worktrees/map-indoors`, draft P
 ## Open question (do NOT change until the Overseer relays Jim's answer)
 The castle's old indoor floor-plan map view was removed by this PR. Jim has been asked about it.
 
+## CI cost
+check:served-map-indoors on CI (SwiftShader): 16m19s; shard 12 18m26s of 30m (11m34s spare), run 46855620724.
+
+## Gotcha
+The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` there was overwritten by the
+#790 engineer and briefly clobbered #794's body (restored from GraphQL userContentEdits). Use unique names.
+
 ## Next
 PR body with red/green evidence, mark ready (after CI green). Don't merge.
 
