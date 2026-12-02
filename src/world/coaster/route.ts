@@ -183,7 +183,15 @@ export function tallObstacles(): TallObstacle[] {
     // The Library (#716): a 12 m pillared building, over the same cruise
     // floor. Its bounding radius holds every drawn vertex.
     libraryTallObstacle(),
+    // The arcade (#791): an 11.4 m walk-in cabinet, star and all. Its
+    // bounding radius holds every drawn vertex (the Artist's build asserts it).
+    arcadeTallObstacle(),
   ];
+}
+
+function arcadeTallObstacle(): TallObstacle {
+  const arcade = placedEntry('arcade');
+  return { x: arcade.x, z: arcade.z, radius: arcade.boundingRadius };
 }
 
 function libraryTallObstacle(): TallObstacle {

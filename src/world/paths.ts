@@ -7,6 +7,7 @@ import {
   REPTILE_TAIL_REACH,
 } from './reptileHouse/layout';
 import { LIBRARY_EXTERIOR_PLAN } from './library/layout';
+import { ARCADE_KEEP_OFF } from './arcade/layout';
 import { BOUNDARY_WALL_COLLISION_HALF, PARK_BOUNDARY } from './boundary';
 import { distanceToBoothBodies } from '../minigames/stallPlacement';
 import { ENTRANCE_GATE_HALF_WIDTH, ENTRANCE_GATE_X } from './entrance/layout';
@@ -869,6 +870,23 @@ export function distanceToBuiltSolids(x: number, z: number): number {
     const midZ = (plan.plinthBackZ + plan.stepFrontZ) / 2;
     const along = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw) - midZ) - (plan.stepFrontZ - plan.plinthBackZ) / 2;
     const across = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) - plan.plinthHalfX;
+    const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
+    best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
+  }
+  // The arcade (#791): its body and the door frame's posts, turned to face the
+  // camera with the doormat — the drawn building's own extent
+  // (`arcade/layout.ts`'s `ARCADE_KEEP_OFF`, from the Artist's
+  // `dimensions.ts`). The door's own apron runs on into the vestibule by
+  // itself (`doorApronOf`), as the Reptile House's runs into the mouth.
+  const arcade = PARK_LAYOUT.entries.get('arcade');
+  if (arcade) {
+    const box = ARCADE_KEEP_OFF;
+    const yaw = Math.atan2(arcade.entranceX - arcade.x, arcade.entranceZ - arcade.z);
+    const dx = x - arcade.x;
+    const dz = z - arcade.z;
+    const midZ = (box.minZ + box.maxZ) / 2;
+    const along = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw) - midZ) - (box.maxZ - box.minZ) / 2;
+    const across = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) - box.maxX;
     const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
   }
