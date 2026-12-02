@@ -34,8 +34,10 @@ Branch `feat/map-indoors-789`, worktree `.claude/worktrees/map-indoors`, draft P
   sent to main. Screenshots on qa-screenshots under map-indoors-789/ (1..9).
 
 ## CI
-Shards 2-14 red fleet-wide at "Install Chromium". NOT ours — PR #796 (fix/ci-install-chromium)
-owns it. Once it merges: merge main into this branch, re-run, mark ready.
+#796 (Install Chromium fix) merged; main merged into this branch at 7d418b95 (rerere off).
+
+## Open question (do NOT change until the Overseer relays Jim's answer)
+The castle's old indoor floor-plan map view was removed by this PR. Jim has been asked about it.
 
 ## Next
 PR body with red/green evidence, mark ready (after CI green). Don't merge.
