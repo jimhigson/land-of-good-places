@@ -919,9 +919,9 @@ export class ParkTrain implements GameSystem, TrainService {
    * that car's own solid pieces (`trainBodies.ts`), the engine's included.
    * Asked by `NpcSystem.separateFromPlayer`: a child of the crowd riding in
    * her seat and a player stood on the train beside her are both placed by
-   * the train, so neither shoves the other (issue #817 — a seated rider in the
-   * next carriage nudged her along the carriage top, and the backrest turned
-   * the nudge sideways, off the carriage).
+   * the train, so neither shoves the other (issue #817 — a child sat in the
+   * carriage she stood on nudged her along its top, and a backrest turned the
+   * nudge sideways, off the carriage).
    */
   upOnTheTrain(x: number, y: number, z: number): boolean {
     for (const body of this.bodies) {

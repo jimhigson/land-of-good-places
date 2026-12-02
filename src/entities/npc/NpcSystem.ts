@@ -1250,8 +1250,9 @@ export class NpcSystem implements GameSystem {
    *   train places her in her seat every frame. A player stood up on the
    *   train beside her (`TrainService.upOnTheTrain`) is placed by it too, so
    *   that is two pieces of furniture, and neither is moved (#817): taking
-   *   the whole correction, she was nudged along the carriage top by a rider
-   *   in the next seat until a backrest turned her off its side.
+   *   the whole correction, she was nudged along the carriage top by a child
+   *   sat in it — the 1.52 m the two keep apart reaches most of a carriage —
+   *   until a backrest turned the nudge sideways, off its side.
    * - **a player standing still is furniture** (`Player.isStandingStill`): a
    *   child walking past her goes round her, and she is not shoved. Waiting
    *   on a platform for the train, the children walking up to their own
@@ -1303,8 +1304,8 @@ export class NpcSystem implements GameSystem {
       if (!push) continue;
       // A child riding the train and a player stood up on it are both where
       // the train puts them: neither is moved (#817). Taking it all, she was
-      // nudged along the carriage top by a rider in the next seat, and the
-      // backrest turned the nudge sideways and off the carriage.
+      // nudged along the carriage top by a child sat in it, and a backrest
+      // turned the nudge sideways and off the carriage.
       if (childRiding) {
         playerAboard ??= trainService()?.upOnTheTrain(at.x, player.feetSurface, at.z) ?? false;
         if (playerAboard) continue;
