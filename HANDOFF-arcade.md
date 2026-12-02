@@ -142,6 +142,13 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   pass. Tool scratchpad/arcade-792/bench-lift.mts (copy into scripts/ to run, then delete).
 - WHEN THE OVERSEER SAYS IT LANDED: merge origin/main into feat/arcade-791, re-validate parks.
 
+## REFOCUS (Overseer, 2 Dec ~16:40) — READ FIRST
+Target: #792 green on ITS OWN CI. That means the seed-5 check:solids-park plus the 'Park n still accepted'
+jobs, with the arcade working and looking right. STOP sweeping main's or other parks for bugs. A newly found
+pre-existing bug gets one line here and one to the Overseer, and is not investigated. Merge these in when they
+land: the bridge wedge via #814 then #820, and the station clauses via #807. Send the Overseer the preview link
+with a deep link as soon as every park is solved.
+
 ## 16-park solve (running)
 - Snapshot worktree `arcade-solve2` detached at f2257f21 (source hash e4fea0ed9efb; this branch
   differs from it only in parks/ and this file). Accepted and committed here so far:
