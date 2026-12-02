@@ -122,6 +122,41 @@ Two modes, not one:
   digest). check + validate:parks running on 26 (scratch check.log, validate-parks.log).
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
+## PAUSED (Overseer, ~17:50) — state at pause
+- All my processes stopped by verified PID (plan lanes, validate:parks, check). No dev server.
+- Branch pushed; last code commits: daece384-equivalent layout rule, 9e72fe90 repin, a9255291
+  merge of main. NOTHING new in parks/ on the branch (0 3 4 committed earlier, 30376372).
+- UNCOMMITTED in this worktree: parks/7 10 11 13 14 15 .json + manifest (solved under the keep,
+  all stop 1.10 m, cross the castle). Backed up: origin wip/cruiser-station-parks (c530ee61).
+- validate:parks on Node 26 and `pnpm run check` were started and killed before any result —
+  both still to run. test:procgen ran (Node 25, before repin): only the two stale-pin timeouts.
+- FINAL paired plan builds at pause (scratch compare.py base L; plan-only, Node 25, nice 15,
+  same seed:restart on both, base = 076008a1, L = layout rule + keep):
+  | set | base | L |
+  |---|---|---|
+  | all common (43) | 30/43 (70%) | 28/43 (65%) |
+  | seeds 7+11 (20) | 15/20 (75%) | 8/20 (40%) |
+  | other seeds (23) | 15/23 (65%) | 20/23 (87%) |
+  F (keep without the layout rule), seeds 7+11 r0-10: 9/21 vs base 16/21.
+  Per-layout refusals: base 0.88-0.89, L 0.86-0.92; cruiser ~0.4/layout in BOTH (base's own
+  "every loop missed the castle"). The 7+11 deficit is not explained by per-layout refusals;
+  L's failures there are mostly the 40M-piece budget (5) + pathGraph (3) + cruiser (3).
+  Not yet reported to the Overseer as final — send these numbers on resume.
+- Train agent (a029698ced061c369, fix/train-ride-physics): agreed "second to merge validates
+  all 16 and re-solves rejects"; it owes me its seed list (seed 11 overlaps).
+- Scratch worktrees kept for resume: cruiser-station-main (base 076008a1, for base lanes),
+  cruiser-station-l (scratch L, superseded by the branch), cruiser-station-x (radial headings
+  + KEEP_SCRATCH, uncommitted), cruiser-station-t (pinProbe.test.ts). Remove -l -x -t when done.
+- Scratch: pr-body.md (has @@BUILDRATE@@ @@PARKS@@ @@CHECKS@@ @@SHOTS@@), compare.py,
+  plan-lane.sh, pin-lane.sh, feas.mts, stop-height.mts.
+
+## Resume order
+1. fnm use (Node 26). Decide with the Overseer whether 65% vs 70% (7+11 40% vs 75%) is
+   acceptable or needs more restarts / a cheaper cruiser search (budget failures).
+2. git checkout origin/wip/cruiser-station-parks -- parks/ (if the worktree lost them).
+3. LGP_LANES=2 nice -n 15 pnpm run validate:parks; then check, test:procgen, build (exit codes).
+4. Commit parks; PR from pr-body.md; preview link with /sky-cruiser.
+
 ## Next
 - Mutation proof of both halves of the keep (disable clear half / finishes half in -f, expect
   lifted stops on departure seeds 0/4/11 and arrival seeds 3/7/13).
