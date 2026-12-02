@@ -1916,6 +1916,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
     const { SimPlayer, playerHopProbe } = await import('../../scripts/playerSim.mts');
     const { runAndJump } = await import('../../scripts/lib/solidReach.mts');
+    const { altitude, scratchGeo } = await import('../../src/world/geo/index.ts');
     const collision = world.collision;
     const route = world.train.route;
 
@@ -2016,7 +2017,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
           // instead (the census's own run and jump). Out is on the line, or
           // off the slot's end into the open park beside the bridge.
           const isOut = (q: { x: number; y: number; z: number }): boolean =>
-            fromRail(q.x, q.z) < FENCE_OFFSET - FENCE_HALF_THICKNESS || (!underBridge(q.x, q.z) && Math.abs(q.y - ground(q.x, q.z)) < 0.05);
+            fromRail(q.x, q.z) < FENCE_OFFSET - FENCE_HALF_THICKNESS || (!underBridge(q.x, q.z) && Math.abs(altitude(scratchGeo().setFromWorld(q.x, q.y, q.z))) < 0.05);
           const sim = new SimPlayer(collision, { ground: sample, hopProbe: playerHopProbe(collision) });
           sim.position.set(x, floor, z);
           sim.previousPosition.copy(sim.position);

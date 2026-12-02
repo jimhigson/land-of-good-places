@@ -59,7 +59,7 @@ function decideBridgeFootprints(crossings: readonly LevelCrossing[], real: RealW
 }
 import { TRACK_CLEARANCE } from './route';
 import { BUILDING_STEP_UP, PATH_CARRIER_SLACK, PATH_KERB_OVERHANG } from '../../core/constants';
-import { planetRadiusAt, terrainHeight, yAtAltitude, yAtRadius } from '../terrain';
+import { planetRadiusAt, terrainHeight, upAt, yAtAltitude, yAtRadius } from '../terrain';
 import { Geo, altitude, scratchGeo, worldYAtAltitude } from '../geo';
 import { PALETTE } from '../../core/palette';
 import { archStoneTexture, pinkStoneTexture } from '../../core/textures';
@@ -1468,7 +1468,8 @@ function buildPlinths(
     if (normal.dot(want) >= 0) indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     else indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   };
-  const up = new Vector3(0, 1, 0);
+  /** The local up at a slice's top, which that top faces. */
+  const up = new Vector3();
   const want = new Vector3();
   const solids: BridgeVault[] = [];
   const reach = halfAcross - PLINTH_INSET;
@@ -1568,7 +1569,7 @@ function buildPlinths(
           [c1.bx, top(c1.bx, c1.bz), c1.bz, c1.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
           [c0.bx, top(c0.bx, c0.bz), c0.bz, c0.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
         ],
-        up,
+        upAt(c0.ix, i0, c0.iz, up),
       );
       const foot0 = yAtAltitude(c0.ix, c0.iz, -0.5);
       const foot1 = yAtAltitude(c1.ix, c1.iz, -0.5);
