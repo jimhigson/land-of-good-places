@@ -1,9 +1,8 @@
-import { Box3, Raycaster, Sphere, Vector2, Vector3, type Ray } from 'three';
+import { Raycaster, Sphere, Vector2, Vector3, type Ray } from 'three';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
 import type { Player } from '../entities/Player';
-import { highlightKey, type HighlightTarget } from './highlight';
-import { boxWithoutBatches } from './staticBatch';
+import { PickBoxes } from './pickBox';
 import {
   PRIMARY_ACTION,
   reachDistance,
@@ -122,8 +121,8 @@ export class Selection implements GameSystem {
   private readonly ndc = new Vector2();
   private readonly scratchSphere = new Sphere();
   private readonly scratchPoint = new Vector3();
-  /** World bounds per registered highlight target, for ray picking. Cached; these do not move. */
-  private readonly bounds = new Map<string, Box3>();
+  /** What a ray must hit to pick a zone that names an object — `world/pickBox.ts` owns what that covers. */
+  private readonly pickBoxes = new PickBoxes();
 
   private hasCursor = false;
   private sticky: InteractZone | null = null;
@@ -317,7 +316,7 @@ export class Selection implements GameSystem {
 
   dispose(): void {
     this.setPointerCursor(false);
-    this.bounds.clear();
+    this.pickBoxes.clear();
   }
 
   /**
@@ -573,9 +572,10 @@ export class Selection implements GameSystem {
   /**
    * The selectable zone under a ray, or null.
    *
-   * Tested against the target's world bounds where one was registered — so a
-   * tall shop front can be pointed at anywhere up its awning — and against the
-   * zone's own `pickRadius` sphere otherwise. Nearest hit along the ray wins.
+   * Tested against the target's pick box where it names an object — so a tall
+   * shop front can be pointed at anywhere up its awning; `world/pickBox.ts`
+   * says what that box covers — and against the zone's own `pickRadius` sphere
+   * otherwise. Nearest hit along the ray wins.
    */
   private pickRay(ray: Ray, zoneList?: readonly InteractZone[]): InteractZone | null {
     const zones = zoneList ?? this.deps.zones();
@@ -601,7 +601,7 @@ export class Selection implements GameSystem {
 
   /** Distance along the ray to this zone, or null for a miss. */
   private intersect(ray: Ray, zone: InteractZone): number | null {
-    const box = zone.highlight ? this.boundsFor(zone.highlight) : null;
+    const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
     if (box) {
       const hit = ray.intersectBox(box, this.scratchPoint);
       return hit ? ray.origin.distanceTo(hit) : null;
@@ -610,26 +610,5 @@ export class Selection implements GameSystem {
     this.scratchSphere.radius = zone.pickRadius;
     const hit = ray.intersectSphere(this.scratchSphere, this.scratchPoint);
     return hit ? ray.origin.distanceTo(hit) : null;
-  }
-
-  /**
-   * World bounds of a registered target, cached.
-   *
-   * Only for targets that stand still — which is every one that names a whole
-   * object. An instance moves, grows and is picked (the flowers), so those fall
-   * back to their zone's sphere, which is rebuilt from live data every frame.
-   */
-  private boundsFor(target: HighlightTarget): Box3 | null {
-    if (target.instanceId !== undefined) return null;
-    const key = highlightKey(target);
-    const existing = this.bounds.get(key);
-    if (existing) return existing;
-    // As if no static batch hung inside it (`world/staticBatch.ts`): a batch
-    // draws for meshes still here to be measured, so the box is the one the
-    // target always had.
-    const box = boxWithoutBatches(target.object, new Box3());
-    if (box.isEmpty()) return null;
-    this.bounds.set(key, box);
-    return box;
   }
 }

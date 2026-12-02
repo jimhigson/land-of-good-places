@@ -583,6 +583,9 @@ export class World implements GameSystem {
       this.npcs.group,
       this.stalls.group,
       this.facePaintStall.group,
+      // The painted children's face decals: a root of their own beside the
+      // booth's, never inside it — they are wherever the children are (#797).
+      this.facePaintStall.npcDecalRoot,
       this.keychainShop.group,
       this.train.group,
       this.coaster.group,
