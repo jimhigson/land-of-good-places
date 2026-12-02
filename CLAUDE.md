@@ -1047,8 +1047,10 @@ never fine for a character, however clever the code.
 - **The Artist** exports named parts, pivots and morph targets to a contract
   in `art/blend/<ASSET>_CONTRACT.md`, so code can still bring the character to
   life: squash and stretch, ears, blinks, mouth shapes. One `.glb` is the one
-  owner of what the character looks like, wherever it appears (game, pet,
-  keychain).
+  owner of what the character looks like, wherever the character itself
+  appears (game, pet). A keychain charm is a toy *of* the character and may
+  stay a primitive one. Jim, the same day: *"the keychain as a geometric shape
+  is fine."*
 - **Everything else in ART_DIRECTION.md still applies:** the palette, the toon
   ramp, ink outlines, `AssetHandle`, and faces painted into UV space.
 - **Existing primitive characters** are not rewritten by this rule on their
