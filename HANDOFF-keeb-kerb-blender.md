@@ -37,9 +37,25 @@ Order: (1) base blockout renders to main ~45 min in, (2) 5-up of forms, (3) cont
   canvas is saved to PNG and loaded back as a file.
 
 ## Status
-- [x] blockout renders sent to main 13:20 (qa-screenshots keeb-kerb-blender/blockout-*.png).
-  Asked main two contract questions: face expressions as canvases + geometric
-  morphs only; flat top-level nodes + engineer adds morph reading to glb.ts.
-- [ ] forms 5-up
-- [ ] contract
-- [ ] export
+- [x] blockout renders sent to main 13:20 (qa-screenshots keeb-kerb-blender/blockout-*.png). Jim: "big improvement".
+- [x] forms 5-up (rough) sent 13:45: qa-screenshots c6e9f087 keeb-kerb-blender/forms-5up-rough.png
+- [x] personas (Jim: "boing excitable, spark angry ... pose and face") 5-up sent: 7cfdc012 forms-5up-personas.png;
+      v2 with happy dreamy eyes (coordinator) sent: 560bc45c forms-5up-personas-v2.png
+- [x] contract art/blend/KEEB_KERB_CONTRACT.md sent to main (376eef98). Its facts block is rewritten by every export.
+- [x] export src/art/assets/keebKerb.glb + keebKerbLow.glb; read-back verified; Khronos validator 0 errors;
+      round-trip skin test (bent chains) fine.
+- [x] ASSET_MANIFEST #45, package.json blend:keeb-kerb / render:keeb-kerb.
+- [ ] waiting on Jim's verdict on the personas. Then: remove the worktrees.
+
+## Decisions since the blockout
+- Ragdoll ears: one skin, joints body→middle→ear-{L,R}-0..3→tip, all rest rotations identity (bones point
+  Blender +Z, roll 0, which the exporter writes as identity; verified by read-back).
+- Ears clear the head over hinge 0..2.4 for every ear mesh, plus each persona's (raise, back): build asserts.
+  Form ears had to change for it: leaf is a stalk over the arch, then a blade stood off the head; spark's bolt
+  is kept off the head under the arch; boing's coil stays tight over the arch and stands off where it hangs.
+- Face: two islands split by a curve z = cz − 0.008 − 2.85x² (robust on the coarse pet mesh too). Both map the
+  same face square into 256 px cells of a 2048×1024 atlas, so a frame = a UV offset. Mouth frame 15 = white.
+- Shape keys: Blender 5 adds new keys at value 1.0, so set 0 explicitly. The exporter keeps all-zero keys
+  (as accessors without bufferViews).
+- Render gotcha: `mesh.materials.clear()` resets every face's material index to 0. Swap slots in place.
+- Silhouette gate on this model (personas, body width 1): least pair spark/leaf 0.278.

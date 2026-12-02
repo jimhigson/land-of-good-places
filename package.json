@@ -227,6 +227,8 @@
     "pack:doorframes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-doorframes-asset.mts",
     "blend:doorframes": "blender --background --factory-startup --python-exit-code 1 --python art/blend/doorframes_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/doorframes_export.py && pnpm run pack:doorframes",
     "render:doorframes": "blender --background --factory-startup --python-exit-code 1 --python art/blend/doorframes_render.py",
+    "blend:keeb-kerb": "blender --background --factory-startup --python-exit-code 1 --python art/blend/keeb_kerb_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/keeb_kerb_export.py",
+    "render:keeb-kerb": "blender --background --factory-startup --python-exit-code 1 --python art/blend/keeb_kerb_render.py",
     "check:doorframes-glb": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-doorframes-glb.mts",
     "check:doorframes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-doorframes.mts"
   },

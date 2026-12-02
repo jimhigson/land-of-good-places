@@ -46,7 +46,7 @@ one where the table says, keeping its world transform (`Object3D.attach`):
 
 | node | what | pivot (node origin) | parent it to |
 |---|---|---|---|
-| `keebKerb-rig` | the armature; its joints are below | origin | the figure's frame |
+| `keebKerb-rig` | the armature; its joints are below, and the skinned meshes are its children in the file | origin | the figure's frame |
 | `keebKerb-body` | skinned: 100 % on `middle`; 3 primitives (toon, eyes, mouth) | origin | (skinned) |
 | `keebKerb-ear-L`, `-R` | plain ears, skinned to their chains | origin (pivot is `ear-*-0`) | (skinned) |
 | `keebKerb-ear-{L,R}-{spark,leaf,boing}` | a power's ears: **exactly** the plain ears' hinge, length and chain | origin | (skinned) |
@@ -291,6 +291,13 @@ and the same embedded atlas as the hero.
   - the body is 1 wide, with the soles on y = 0.
 - check:keeb-kerb's front-silhouette metric is measured on this model, each
   look in its persona, for every pair (facts below; the gate is 0.25).
+- Khronos glTF validator (2.0.0-dev.3.10), 2 December: **0 errors** on both
+  files. The only warning is `NODE_SKINNED_MESH_NON_ROOT`: Blender puts the
+  skinned meshes under `keebKerb-rig`, whose transform is the identity, and
+  glTF ignores a skinned mesh's parents anyway.
+- Round trip, 2 December: the hero file was imported back into Blender and
+  every ear chain (plain, leaf, boing) was bent bone by bone. The ears
+  deform smoothly along the chain and Boing's pom rides its last bone.
 
 <!-- facts:start (written by keeb_kerb_export.py; do not edit by hand) -->
 
