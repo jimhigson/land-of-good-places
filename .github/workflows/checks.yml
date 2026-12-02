@@ -103,10 +103,12 @@ jobs:
         # runner. 12 is the two short served audits from the same landing,
         # `check:served-static-freeze` and `check:served-dom-churn`. None of the
         # three had run on a hosted runner when they were wired in. 12 also
-        # runs `check:served-map-indoors` (#789): twelve building spaces, each
-        # left through its door by a pick on the park map. Measured on its
-        # first hosted run (46855620724): 16m19s under the software renderer
-        # (38 s on an M-series GPU), shard 12 18m26s of its 30m cap — 11m34s
+        # runs `check:served-map-indoors` (#789): every building space left
+        # through its door by a pick on the park map, plus three picks of their
+        # own (an attraction, her own castle, a pick overtaken by a later one).
+        # Measured on hosted runs under the software renderer: 12 cases 16m19s
+        # (46855620724, shard 18m26s); 14 cases 17m09s (46893655703, shard
+        # 20m06s of its 30m cap). 15 cases should be about 21m30s, ~8m30s
         # spare. If that margin shrinks, it goes to a runner of its own.
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
