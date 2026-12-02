@@ -39,6 +39,22 @@
  *    from every other look by at least {@link MIN_SILHOUETTE_CHANGE} (one
  *    minus the overlap of the 10 cm cells its surfaces pass through). Losing
  *    the power puts back exactly the approved colours and silhouette.
+ * 8. **The ragdoll ears** (Jim, 2 December: *"if we can, do it - ragdoll
+ *    ears"*), on the game's real hero, plain and with every power, driven
+ *    through a run recorded from the real simulation (walk, jump, float
+ *    flapping, turn round, inhale, jump, stand still):
+ *    - **never in the head**: at 30, 60 and 144 fps, every vertex of every
+ *      ear mesh more than {@link EAR_ROOT_ZONE} from its pivot stays outside
+ *      the ball, whose outline is read off the ball's own vertices;
+ *    - **they move**: the tips swing at least {@link EAR_MIN_SWING} from
+ *      where they hang at rest, so the first assertion is not true of ears
+ *      that never move;
+ *    - **they settle**: standing still, every ear joint is slower than
+ *      {@link EAR_SETTLED} within {@link EAR_SETTLE_TIME} s: no jitter;
+ *    - **frame rate does not change them**: the chain alone, under one smooth
+ *      head motion, traces the same path at 240 fps as at 120 (it steps at a
+ *      fixed 1/120 s), within {@link EAR_RATE_DRIFT} at 60 and 90 and
+ *      {@link EAR_RATE_DRIFT_30} at 30, and twice over identically.
  *
  * The browser half — the real keyboard and thumb buttons, the completion event
  * and the programs — is `check:keeb-kerb-browser`.
@@ -63,7 +79,9 @@ import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
-import { Color, Mesh, Vector3 } from 'three';
+import { EarChain, type EarBody } from '../src/minigames/keebKerb/earChain.ts';
+import { HERO_WIDTH } from '../src/minigames/keebKerb/sim.ts';
+import { Color, Euler, Matrix4, Mesh, type Object3D, Quaternion, Vector3 } from 'three';
 
 /** Game seconds a scripted run gets per level. The meadow takes about 26. */
 const LEVEL_TIME_LIMIT = 90;
@@ -81,6 +99,23 @@ const MIN_SILHOUETTE_CHANGE = 0.25;
 const MIN_HUE_APART = 12;
 /** How far, across, from where a power's creature is drawn she may stand to suck it in. */
 const CATCH_REACH = 3.2;
+/**
+ * Body widths from an ear's pivot inside which it is meant to be in the ball:
+ * the ear grows out of the head. Measured 2 December at rest: the deepest
+ * reach of any look's ear into the ball is 0.154 (Boing's coil).
+ */
+const EAR_ROOT_ZONE = 0.2;
+/** Body widths an ear vertex may sit inside the ball's outline: the outline is sampled in 1 cm bands. */
+const EAR_INSIDE_SLACK = 0.01;
+/** Body widths the ear tips must swing from rest at least once in the run. */
+const EAR_MIN_SWING = 0.15;
+/** Body widths per second: an ear joint slower than this is still. */
+const EAR_SETTLED = 1e-3;
+/** Seconds of standing still by which every ear joint must be still. */
+const EAR_SETTLE_TIME = 4;
+/** Body widths: the most an ear tip may drift at 60 or 90 fps from where it is at 120, and at 30. Measured 2 December: 0.024 and 0.068. */
+const EAR_RATE_DRIFT = 0.07;
+const EAR_RATE_DRIFT_30 = 0.13;
 
 const failures: string[] = [];
 const fail = (line: string): void => {
@@ -507,9 +542,226 @@ for (const [index, definition] of LEVELS.entries()) {
   );
 }
 
+// ------------------------------------------------------ the ragdoll ears
+{
+  const before = failures.length;
+  // A run recorded from the real simulation, every step: where she is, and
+  // her puff and inhale eased as the view eases them (here at the sim's own
+  // step, so every frame rate below is fed the same motion).
+  const script = (t: number): KeebInput => {
+    if (t < 1.2) return { move: 1, jump: false, action: false };
+    if (t < 1.45) return { move: 1, jump: true, action: false };
+    if (t < 3) return { move: 1, jump: Math.floor(t / 0.12) % 2 === 0, action: false };
+    if (t < 4) return { move: -1, jump: false, action: false };
+    if (t < 5) return { move: 0, jump: false, action: true };
+    if (t < 5.6) return { move: 1, jump: t < 5.3, action: false };
+    return { move: 0, jump: false, action: false };
+  };
+  // From here she is held exactly where the run left her, so nothing in the
+  // level (a walker wandering into her) can move her while the ears settle.
+  const STILL_FROM = 6.5;
+  const RUN_TIME = STILL_FROM + EAR_SETTLE_TIME;
+  const sim = createSim(LEVELS[0]!);
+  const record: { x: number; y: number; vy: number; onGround: boolean; facing: number; puff: number; inhale: number }[] = [];
+  let puffed = 0;
+  let inhaled = 0;
+  for (let i = 0; i * STEP <= STILL_FROM + STEP / 2; i++) {
+    const h = sim.hero;
+    puffed += ((h.puffed ? 1 : 0) - puffed) * (1 - Math.exp(-STEP / 0.05));
+    inhaled += ((h.inhaling ? 1 : 0) - inhaled) * (1 - Math.exp(-STEP / 0.04));
+    record.push({ x: h.x, y: h.y, vy: h.vy, onGround: h.onGround, facing: h.facing, puff: puffed, inhale: inhaled });
+    stepSim(sim, script(i * STEP));
+  }
+  const last = record[record.length - 1]!;
+  if (!last.onGround || Math.abs(last.vy) > 1e-9 || Math.abs(record[record.length - 2]!.x - last.x) > 1e-9) {
+    fail(`ragdoll ears: the scripted run does not end standing still at ${STILL_FROM} s, so the ears cannot be watched settling`);
+  }
+  const at = (t: number): (typeof record)[number] => {
+    if (t >= STILL_FROM) return last;
+    const f = t / STEP;
+    const i = Math.min(record.length - 2, Math.floor(f + 1e-6));
+    const a = record[i]!;
+    const b = record[i + 1]!;
+    const u = f - i;
+    const mix = (p: number, q: number): number => p + (q - p) * u;
+    return { ...a, x: mix(a.x, b.x), y: mix(a.y, b.y), vy: mix(a.vy, b.vy), puff: mix(a.puff, b.puff), inhale: mix(a.inhale, b.inhale) };
+  };
+
+  let frames = 0;
+  let deepest = 0;
+  let widestSwing = Infinity;
+  let slowest = 0;
+  for (const ability of [null, ...ABILITIES]) {
+    const look = ability ?? 'no power';
+    for (const fps of [30, 60, 144]) {
+      const hero = createHero();
+      hero.setSize(HERO_WIDTH * 1.08);
+      const ball = hero.root.getObjectByName('keebKerb:ball');
+      const pivots = [hero.root.getObjectByName('keebKerb:ear-left'), hero.root.getObjectByName('keebKerb:ear-right')];
+      if (!(ball instanceof Mesh) || !pivots[0] || !pivots[1]) {
+        fail(`ragdoll ears: the hero has no ball or ear pivots to measure (${look})`);
+        hero.dispose();
+        continue;
+      }
+      // The ball's outline from its own vertices: its widest radius in each 1 cm band.
+      const corners = ball.geometry.getAttribute('position');
+      const bands = new Map<number, number>();
+      let bottom = Infinity;
+      let top = -Infinity;
+      for (let i = 0; i < corners.count; i++) {
+        const band = Math.round(corners.getY(i) / 0.01);
+        bands.set(band, Math.max(bands.get(band) ?? 0, Math.hypot(corners.getX(i), corners.getZ(i))));
+        bottom = Math.min(bottom, corners.getY(i));
+        top = Math.max(top, corners.getY(i));
+      }
+      const sorted = [...bands.keys()].sort((a, b) => a - b);
+      const radius = (y: number): number => {
+        if (y <= bottom || y >= top) return 0;
+        const k = y / 0.01;
+        let below = sorted[0]!;
+        let above = sorted[sorted.length - 1]!;
+        for (const band of sorted) {
+          if (band <= k) below = band;
+          if (band >= k) {
+            above = band;
+            break;
+          }
+        }
+        if (above === below) return bands.get(below)!;
+        return bands.get(below)! + ((bands.get(above)! - bands.get(below)!) * (k - below)) / (above - below);
+      };
+      const inverse = new Matrix4();
+      const point = new Vector3();
+      const pivotAt = new Vector3();
+      /** Every joint and part on each ear, in the ball's frame: a fixed list, frame to frame. */
+      const marks = (): Vector3[] => {
+        const out: Vector3[] = [];
+        for (const pivot of pivots) pivot!.traverse((object: Object3D) => out.push(new Vector3().setFromMatrixPosition(object.matrixWorld).applyMatrix4(inverse)));
+        return out;
+      };
+      let rest: Vector3[] | null = null;
+      let previous: Vector3[] | null = null;
+      let swing = 0;
+      let lateSpeed = 0;
+      let worst = 0;
+      let worstAt = '';
+      const dt = 1 / fps;
+      for (let n = 0; n * dt <= RUN_TIME; n++) {
+        const t = n * dt;
+        const f = at(t);
+        hero.root.position.set(f.x, f.y, 0);
+        hero.pose({
+          facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
+          full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : dt, ability, busy: 0, spin: 0,
+        });
+        hero.root.updateMatrixWorld(true);
+        inverse.copy(ball.matrixWorld).invert();
+        frames++;
+        for (const pivot of pivots) {
+          pivotAt.setFromMatrixPosition(pivot!.matrixWorld).applyMatrix4(inverse);
+          pivot!.traverseVisible((object: Object3D) => {
+            if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+            const position = object.geometry.getAttribute('position');
+            for (let i = 0; i < position.count; i++) {
+              point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld).applyMatrix4(inverse);
+              if (point.distanceTo(pivotAt) <= EAR_ROOT_ZONE) continue;
+              const depth = radius(point.y) - Math.hypot(point.x, point.z);
+              if (depth > worst) {
+                worst = depth;
+                worstAt = `${t.toFixed(2)} s, ${point.distanceTo(pivotAt).toFixed(2)} from the pivot`;
+              }
+            }
+          });
+        }
+        const now = marks();
+        if (n === 0) rest = now;
+        else if (rest) for (const [i, mark] of now.entries()) swing = Math.max(swing, mark.distanceTo(rest[i]!));
+        if (t >= STILL_FROM + EAR_SETTLE_TIME - 0.5 && previous) {
+          for (const [i, mark] of now.entries()) lateSpeed = Math.max(lateSpeed, mark.distanceTo(previous[i]!) / dt);
+        }
+        previous = now;
+      }
+      hero.dispose();
+      deepest = Math.max(deepest, worst);
+      widestSwing = Math.min(widestSwing, swing);
+      slowest = Math.max(slowest, lateSpeed);
+      if (worst > EAR_INSIDE_SLACK) fail(`ragdoll ears (${look}, ${fps} fps): an ear went ${worst.toFixed(3)} into the head at ${worstAt}`);
+      if (swing < EAR_MIN_SWING) fail(`ragdoll ears (${look}, ${fps} fps): the ears never swung more than ${swing.toFixed(3)} from rest in the whole run (need ${EAR_MIN_SWING}): are they moving at all?`);
+      if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (${look}, ${fps} fps): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
+    }
+  }
+
+  // The chain alone, under one smooth head motion, at several frame rates.
+  const body: EarBody = {
+    heights: Array.from({ length: 65 }, (_, k) => 0.08 + k / 64),
+    radii: Array.from({ length: 65 }, (_, k) => 0.5 * Math.sqrt(Math.max(0, 1 - (-1 + (2 * k) / 64) ** 2))),
+  };
+  const lengths = [0.21, 0.16, 0.16];
+  const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  const head = (t: number, out: Matrix4): Matrix4 => {
+    const yaw = 1.24 * (smooth((t - 1.5) / 0.12) - smooth((t - 3) / 0.12));
+    const squash = 1 + 0.12 * Math.sin(11 * t);
+    return out.compose(
+      new Vector3(3 * t - 0.6 * Math.sin(2 * t), 1.4 * Math.sin((Math.PI * t) / 0.9) ** 2, 0),
+      new Quaternion().setFromEuler(new Euler(0, yaw, 0.1 * Math.sin(3 * t))),
+      new Vector3(0.9 * squash, 0.9 / squash, 0.9 * squash),
+    );
+  };
+  const trace = (fps: number, stiffness: number, drag: number): Vector3[] => {
+    const chain = new EarChain(lengths, body, 0.13, 1);
+    const frame = new Matrix4();
+    const anchor = new Vector3(0.4, 0.85, 0.05);
+    const restDir = new Vector3(Math.sin(0.5), -Math.cos(0.5), 0);
+    const wind = new Vector3();
+    const directions = lengths.map(() => new Vector3());
+    const samples: Vector3[] = [];
+    for (let n = 0; n <= 4 * fps; n++) {
+      head(n / fps, frame);
+      const drive = { frame, anchor, rest: restDir, scale: 0.9, stiffness, drag, wind, reach: lengths[0]! };
+      if (n === 0) chain.settle(drive);
+      else chain.advance(1 / fps, drive, TUNING);
+      chain.directions(drive, directions);
+      if ((n * 10) % fps === 0) {
+        const tip = anchor.clone();
+        for (const [k, direction] of directions.entries()) tip.addScaledVector(direction, lengths[k]!);
+        samples.push(tip);
+      }
+    }
+    return samples;
+  };
+  const apart = (a: Vector3[], b: Vector3[]): number => {
+    let most = 0;
+    for (let i = 0; i < Math.min(a.length, b.length); i++) most = Math.max(most, a[i]!.distanceTo(b[i]!));
+    return a.length === b.length ? most : Infinity;
+  };
+  let rateWorst = 0;
+  let rateWorst30 = 0;
+  for (const [name, stiffness, drag] of [
+    ['plain', 1, 1],
+    ['Spark', TUNING.earSparkStiffness, 1],
+    ['Boing', TUNING.earBoingStiffness, TUNING.earBoingDrag],
+  ] as const) {
+    const base = trace(120, stiffness, drag);
+    if (apart(base, trace(120, stiffness, drag)) !== 0) fail(`ragdoll ears (${name}): two runs of the same motion at 120 fps differ`);
+    const fine = apart(base, trace(240, stiffness, drag));
+    if (fine > 1e-6) fail(`ragdoll ears (${name}): at 240 fps the tip drifts ${fine.toExponential(2)} from 120 fps, though both step at the same moments`);
+    for (const fps of [60, 90]) {
+      const drift = apart(base, trace(fps, stiffness, drag));
+      rateWorst = Math.max(rateWorst, drift);
+      if (drift > EAR_RATE_DRIFT) fail(`ragdoll ears (${name}): at ${fps} fps the tip drifts ${drift.toFixed(3)} from 120 fps (most ${EAR_RATE_DRIFT})`);
+    }
+    const drift30 = apart(base, trace(30, stiffness, drag));
+    rateWorst30 = Math.max(rateWorst30, drift30);
+    if (drift30 > EAR_RATE_DRIFT_30) fail(`ragdoll ears (${name}): at 30 fps the tip drifts ${drift30.toFixed(3)} from 120 fps (most ${EAR_RATE_DRIFT_30})`);
+  }
+  console.log(
+    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into the head (slack ${EAR_INSIDE_SLACK}), swung at least ${widestSwing.toFixed(2)}, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
+  );
+}
+
 if (failures.length > 0) {
   console.error(`\ncheck:keeb-kerb FAILED (${failures.length}):`);
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work, and each power transforms her.`);
+console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work, each power transforms her, and her ragdoll ears stay out of her head and settle.`);

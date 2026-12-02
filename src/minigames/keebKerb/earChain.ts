@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 
 /**
  * **Ragdoll ears.** Jim, 2 December 2026: *"can we make the ears use ragdoll
@@ -14,7 +14,9 @@ import { Matrix4, Vector3 } from 'three';
  *
  * - **A fixed step** ({@link EAR_STEP}): however fast the frames come, the
  *   chain steps the same, so the ears move the same at 30 fps or 144, and a
- *   check run is deterministic.
+ *   check run is deterministic. A step that falls between two frames sees
+ *   the head part of the way from one to the other (position, turn and
+ *   squash), not where the next frame will leave it.
  * - **Joint limits**: the root swings at most `earRootLimit` from where the
  *   pose aims it, every other joint bends at most `earBendLimit`.
  * - **Collision**: the body is a solid of revolution (the bean), and no joint,
@@ -189,7 +191,16 @@ export class EarChain {
   private readonly anchorWas = new Vector3();
   private readonly anchorNow = new Vector3();
   private readonly inverse = new Matrix4();
-  private readonly offset = new Vector3();
+  /** The head's world matrix at the last frame, and at the step being worked. */
+  private readonly framePrevious = new Matrix4();
+  private readonly frameStep = new Matrix4();
+  private readonly fromPosition = new Vector3();
+  private readonly fromTurn = new Quaternion();
+  private readonly fromScale = new Vector3();
+  private readonly toPosition = new Vector3();
+  private readonly toTurn = new Quaternion();
+  private readonly toScale = new Vector3();
+  private readonly turnStep = new Quaternion();
   /** How far the anchor moved this step, world. */
   private readonly anchorMoved = new Vector3();
   private readonly windWorld = new Vector3();
@@ -228,6 +239,7 @@ export class EarChain {
       this.then[i]!.copy(this.now[i]!);
     }
     this.anchorWas.copy(this.now[0]!);
+    this.framePrevious.copy(drive.frame);
     this.carry = 0;
     this.live = true;
     this.lastMotion = 0;
@@ -241,30 +253,47 @@ export class EarChain {
       return;
     }
     if (dt <= 0) return;
-    this.inverse.copy(drive.frame).invert();
     const carried = this.carry;
-    let steps = Math.floor((carried + dt) / EAR_STEP);
-    this.carry = carried + dt - steps * EAR_STEP;
+    // The nudge keeps a frame that ends exactly on a step from rounding the
+    // step into the next frame (half-step frames at 240 fps add up to a step
+    // a hair short of EAR_STEP).
+    let steps = Math.floor((carried + dt) / EAR_STEP + 1e-6);
+    this.carry = Math.max(0, carried + dt - steps * EAR_STEP);
     if (steps > MAX_STEPS) {
       steps = MAX_STEPS;
       this.carry = 0;
     }
+    const still = this.framePrevious.equals(drive.frame);
+    if (!still) {
+      this.framePrevious.decompose(this.fromPosition, this.fromTurn, this.fromScale);
+      drive.frame.decompose(this.toPosition, this.toTurn, this.toScale);
+    }
     for (let k = 1; k <= steps; k++) {
-      // Where the anchor was at this step's moment within the frame.
+      // The head as it was at this step's moment within the frame.
       const along = Math.min(1, (k * EAR_STEP - carried) / dt);
-      this.step(drive, tuning, along);
+      if (still || along >= 1) this.frameStep.copy(drive.frame);
+      else {
+        this.frameStep.compose(
+          this.a.copy(this.fromPosition).lerp(this.toPosition, along),
+          this.turnStep.copy(this.fromTurn).slerp(this.toTurn, along),
+          this.b.copy(this.fromScale).lerp(this.toScale, along),
+        );
+      }
+      this.inverse.copy(this.frameStep).invert();
+      this.step(drive, tuning);
     }
     this.anchorWas.copy(this.anchorNow);
+    this.framePrevious.copy(drive.frame);
   }
 
-  private step(drive: EarDrive, tuning: EarTuning, along: number): void {
+  /** One step, with the head at `frameStep` (and `inverse` its inverse). */
+  private step(drive: EarDrive, tuning: EarTuning): void {
     const now = this.now;
     const then = this.then;
     const local = this.local;
     const h = EAR_STEP;
-    // The frame, slid back along the anchor's path to this step's moment.
-    const anchor = this.a.copy(this.anchorWas).lerp(this.anchorNow, along);
-    this.offset.copy(anchor).sub(this.anchorNow);
+    const frame = this.frameStep;
+    const anchor = this.a.copy(drive.anchor).applyMatrix4(frame);
     const anchorMoved = this.anchorMoved.copy(anchor).sub(now[0]!);
     now[0]!.copy(anchor);
     then[0]!.copy(anchor).sub(anchorMoved);
@@ -273,7 +302,7 @@ export class EarChain {
     // against the anchor, never on the body's own motion, so walking at a
     // steady speed leaves them hanging and only a change of speed swings them.
     const keep = Math.max(0, 1 - tuning.earDrag * drive.drag * h);
-    const wind = this.windWorld.copy(drive.wind).add(drive.anchor).applyMatrix4(drive.frame).sub(this.anchorNow);
+    const wind = this.windWorld.copy(drive.wind).add(drive.anchor).applyMatrix4(frame).sub(anchor);
     const fall = -tuning.earGravity * drive.scale;
     let fastest = 0;
     for (let i = 1; i < now.length; i++) {
@@ -287,7 +316,7 @@ export class EarChain {
     }
 
     // Into the frame: springs, limits, lengths and the body.
-    for (let i = 0; i < now.length; i++) local[i]!.copy(now[i]!).sub(this.offset).applyMatrix4(this.inverse);
+    for (let i = 0; i < now.length; i++) local[i]!.copy(now[i]!).applyMatrix4(this.inverse);
     local[0]!.copy(drive.anchor);
     const count = this.lengths.length;
     for (let i = 1; i <= count; i++) {
@@ -300,7 +329,7 @@ export class EarChain {
 
     // Back into the world.
     for (let i = 1; i < now.length; i++) {
-      now[i]!.copy(local[i]!).applyMatrix4(drive.frame).add(this.offset);
+      now[i]!.copy(local[i]!).applyMatrix4(frame);
       const moved = this.c.copy(now[i]!).sub(then[i]!).sub(anchorMoved).length() / h / drive.scale;
       fastest = Math.max(fastest, moved);
     }

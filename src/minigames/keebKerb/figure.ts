@@ -229,6 +229,8 @@ const TURN = 0.62;
 const EAR_SPREAD = 0.5;
 /** Ragdoll ears: how many segments each is cut into. */
 const EAR_SEGMENTS = 3;
+/** Seconds for a ragdoll-eared figure to swivel most of the way to a new facing (about three of these to finish). */
+const TURN_EASE = 0.04;
 /** An ear segment's own axis, hanging from its joint. */
 const EAR_HANGS = new Vector3(0, -1, 0);
 /** An expressive figure's blink: how long one takes, and the gap between them. */
@@ -424,6 +426,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   tilt.position.y = centreY;
   head.position.y = -centreY;
   const ball = new Mesh(geometry(bean ? bean.geometry : keebKerbBallGeometry(options.detail)), checkMaterial);
+  ball.name = 'keebKerb:ball';
   ball.position.y = lift;
   head.add(ball);
   keepInk(outline(ball, 0.035, LOOK.bodyShade), bodyInk);
@@ -528,6 +531,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   };
   for (const side of [-1, 1]) {
     const pivot = new Group();
+    pivot.name = side < 0 ? 'keebKerb:ear-left' : 'keebKerb:ear-right';
     // Set out on the shoulders of the ball, so they hang outside its round
     // silhouette instead of disappearing behind it.
     if (expressive) {
@@ -780,6 +784,8 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       })()
     : null;
 
+  /** Radians it is turned now: with ragdoll ears it swivels to `facing` rather than snapping. */
+  let turned = 0;
   // Scratch for posing the ragdoll ears.
   const earRest = new Vector3();
   const earWind = new Vector3();
@@ -805,7 +811,13 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       const puff = pose.puff ?? 0;
       const open = pose.inhale ?? 0;
       const fullness = pose.full ?? 0;
-      turn.rotation.y = (pose.facing ?? 0) * TURN;
+      const dt = Math.min(Math.max(pose.dt ?? 0, 0), 1 / 20);
+      // With ragdoll ears, a turn is a quick swivel rather than a snap: the
+      // ears swing out from a real turn, and a snap is a jump no frame rate
+      // agrees on (a whole turn in one step at 120 fps, spread over four at 30).
+      const facingTurn = (pose.facing ?? 0) * TURN;
+      turned = ragdoll && dt > 0 ? turned + (facingTurn - turned) * (1 - Math.exp(-dt / TURN_EASE)) : facingTurn;
+      turn.rotation.y = turned;
 
       const puffed = 1 + (shape.puffScale - 1) * puff;
       const breathe = onGround ? Math.sin(time * 3) * 0.02 : 0;
@@ -822,7 +834,6 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       // spread wide when puffed. Without arms, they do the waving.
       const flop = Math.max(-1, Math.min(1, -(pose.vy ?? 0) / 10));
       const spread = EAR_SPREAD * (1 - Math.max(0, Math.min(1, pose.earDroop ?? 0)));
-      const dt = Math.min(Math.max(pose.dt ?? 0, 0), 1 / 20);
       if (ragdoll) {
         // Ragdoll: the pose only says where each ear rests; the chain does
         // the trailing, from where the head really went. Posed without a dt,

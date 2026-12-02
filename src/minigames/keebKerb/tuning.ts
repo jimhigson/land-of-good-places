@@ -142,5 +142,5 @@ export const TUNING = {
   earSparkStiffness: 3.5,
   earLeafStiffness: 1.4,
   earBoingStiffness: 0.7,
-  earBoingDrag: 0.3,
+  earBoingDrag: 0.85,
 } as const;
