@@ -1,0 +1,88 @@
+name: pnpm install
+description: >-
+  `pnpm install --frozen-lockfile`, carrying pnpm's own lockfile-verification
+  verdict between jobs, so an unchanged lockfile is not re-checked against the
+  supply-chain policies by downloading registry metadata in every job.
+# **The one place CI installs dependencies.** Every workflow's "Install
+# dependencies" step `uses:` this, so the verdict below is carried for all of
+# them or for none.
+#
+# What it carries, and why that weakens nothing. pnpm 12 verifies the lockfile
+# against its supply-chain policies on every install, frozen or not
+# (`trustLockfile` defaults to false). The policy here is pnpm's built-in
+# default: `minimumReleaseAge: 1440`, so no version younger than a day gets in,
+# plus the local shape and integrity checks. Checking a version's age needs its
+# publish time, and registry.npmjs.org leaves `time` out of abbreviated
+# metadata. Measured from a cold cache, one check downloads abbreviated
+# metadata for every package in the lockfile (429 documents, 65 MB
+# uncompressed) and the *full* document for `typescript` and its seven
+# platform packages. typescript publishes a nightly every day, and its full
+# document (16 MB, every nightly ever) is the largest single body in the check.
+#
+# That ran in every job: about 45 times per CI run, for the same lockfile.
+# Usually it takes 1.3 s (median of 224 jobs over 17 runs, 2 Dec 2026). But on
+# main run 46855528322, one AWS runner with a sick path to the registry
+# stalled four minutes on typescript's document and died with
+# ERR_PNPM_META_FETCH_FAIL ("error decoding response body"). That turned main
+# red on a lockfile the other 42 jobs had just passed in 1 to 3.6 s each.
+#
+# pnpm records each pass in `lockfile-verified.jsonl` in its cache directory,
+# keyed on the lockfile's resolved contents *and* the policy it was checked
+# under. A later install consults that before reaching for the registry, and
+# its changelog suggests caching the file in CI for exactly this. Measured
+# locally with `--offline` (any metadata fetch is then a hard failure):
+#
+#   - no verdict:                     fails, ERR_PNPM_NO_OFFLINE_META (control)
+#   - this lockfile's verdict alone:  passes, "verified Nm ago", no fetch
+#   - one integrity in the lockfile changed: re-verifies, fails offline
+#   - `minimumReleaseAge` changed:    re-verifies, fails offline
+#
+# So a restored verdict is only ever honoured for the same lockfile under the
+# same policy: the same answer the check would give again, since publish ages
+# only grow. A lockfile that changes, or a policy that changes, is checked in
+# full as before. The cache is scoped like every Actions cache: a PR run reads
+# main's verdicts and its own, and nothing a PR writes is visible to main or to
+# another PR.
+#
+# The key names the pnpm version and the files the lockfile and the policy live
+# in, so a restored verdict is always one pnpm will honour. pnpm checks the
+# policy itself regardless (the last control above).
+runs:
+  using: composite
+  steps:
+    - name: Lockfile verdict key
+      id: verdict
+      shell: bash
+      # Hashed with node rather than sha256sum: one caller runs on macOS.
+      run: |
+        pm=$(node -p "require('./package.json').packageManager")
+        inputs=$(node -e '
+          const hash = require("crypto").createHash("sha256");
+          for (const f of ["pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc"]) hash.update(require("fs").readFileSync(f));
+          console.log(hash.digest("hex").slice(0, 16));')
+        echo "file=$(pnpm cache path)/lockfile-verified.jsonl" >> "$GITHUB_OUTPUT"
+        echo "key=pnpm-lockfile-verdict-${RUNNER_OS}-${pm}-${inputs}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the lockfile verdict
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.verdict.outputs.file }}
+        key: ${{ steps.verdict.outputs.key }}
+
+    # Prints "✓ Lockfile passes supply-chain policies (verified Nm ago)" on a
+    # restored verdict, "(436 entries in Ns)" when it checked for itself.
+    - name: pnpm install --frozen-lockfile
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    # Only after a successful install (a failed step above stops the action),
+    # so only a passing verdict is ever saved, and only on a miss. Parallel
+    # jobs that all missed race to save the same key; the losers log "Unable to
+    # reserve cache" as a warning and carry on.
+    - name: Save the lockfile verdict
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.verdict.outputs.file }}
+        key: ${{ steps.verdict.outputs.key }}
