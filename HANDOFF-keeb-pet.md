@@ -61,6 +61,12 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
 - Shop pen (fitouts.ts): five pets in a pen "sized for four" crowd at close range; tried count-scaled
   pets, reverted: at play distance the pen is tiny and smaller pets are worse for her. Jim's call.
 
+## Blender remodel coming (coordinator, 2 Dec; CLAUDE.md 8d60b834)
+- Characters are modelled in Blender now. A 3D Artist is making Keeb-Kerb one glb (hero, pet, keychain); the
+  game engineer swaps it in behind `createKeebKerbFigure` + `KeebKerbPose`. Our code should not change, but
+  RE-MEASURE when it lands: pet width (earDroop 0.6 -> 1.317), bed fit, ferris outer chair (1.708/1.8),
+  the gondola RIDERS row (1.46/1.317/1.091), and the slide frame share (#803 PR).
+
 ## Gotcha
 - NEVER `git stash` here: refs/stash is shared by every worktree. An empty `git stash` + `pop` popped
   another agent's stash (restored with `git stash store` c3ad2d75, 2 Dec).
