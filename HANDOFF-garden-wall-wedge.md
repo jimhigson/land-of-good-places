@@ -28,12 +28,20 @@ edits `walkingOntoStep` + adds `refusesStepDown` in standing.ts — do NOT route
 - Proved at main: seed 9 RED (1 rescue + 1 wedged, 0.106 m), seed 11 RED (0.285 m), seed 6 GREEN (control).
   ~20-40 s per seed on this loaded Mac.
 
-## Engine fix (in progress, uncommitted while tuning)
-`standing.ts` `fallCarriesIntoCrack`: at the edge, carry her body down the fall she would take (accel to
-the stick, resolveMovement at the falling height, flight carry over the planet, slowed when blocked) and
-ask settlesWedged where she lands; if so the edge holds her (same branch as dropWedges in fallIfOff /
-Player:1805). Wired into playerSim fallIfOff; Player.ts NOT yet.
-Stickiness measure (walks changed down->stayed that were clean before), seeds 9/11/6:
-- straight-line dropWedges along path: 26 clean holds on seed 6 — rejected.
-- carried probe without flight carry: seed 6 0, seed 9 ~3, seed 11 1 (skimmed over tops at the park edge).
-- with flight carry: measuring now.
+## Engine fix (committed dfdc67ff, refined 8d4388fb)
+`standing.ts` `fallCarriesIntoCrack`: at a walk-off edge (drop > FALL_THRESHOLD, stick pushed), carry her body
+down the fall she would take (accel to the stick, resolveMovement at the falling height, carryReference over the
+planet, slowed when blocked, landed by crackFloor / liftOutOfSqueeze) and ask settlesWedged where she lands.
+If wedged, the edge holds her (same branch as dropWedges in Player:~1790 / playerSim fallIfOff).
+`EdgeFallJudge` (one per Player / SimPlayer) remembers a refusal 8 frames at the same step-off+push (cost).
+Stickiness, walk for walk vs base on seeds 6/9/11 (13,978 walk-offs): only the 2 rescue cases + 1 seed-9 bush
+walk (4 cm wedged landing, still comes down) change; seed 6 identical. Trials: no crackFloor/lift -> 23 extra
+holds (all were crack falls popped onto a neighbouring top); nearestFit in air changed nothing -> dropped.
+Per-frame cost pressing at the seed-9 pocket (load avg ~20): base 372 us mean (she is wedged, backstops run),
+fix 480 us mean / 56 us p50 / 1.65 ms p95 (recompute every 9th frame). Clean edge p50 unchanged (30 us).
+Sweep start filter: skip outline points she is wedged standing on (booth counters between their panels, seeds
+0/4/7/8 had 0.8-1.0 m "rescues" from frame 0 — not walk-offs; reachability is the census's question).
+
+## Still to do
+- 16-seed before/after diff (running), jump-off sweep (scratch jumpSweep-*.mts), browser after-runs + screenshots,
+  check / test:procgen / build, PR with /spawn link, report.
