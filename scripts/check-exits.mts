@@ -349,12 +349,17 @@ const say = (line: string): void => {
 
 // ------------------------------------------------------------------ the park
 
-// **Her pets**, two of them, bought before the park is built: the hotel dresses
+// **Her pets**, three of them, bought before the park is built: the hotel dresses
 // a pet bed for each companion she owns from the inventory, once, as it is
 // built — as it does for a child who already has them.
+//
+// Keeb-Kerb last (#799), so it is the newest: the front of her line, the one
+// that rides beside her on every ride below while the other two go in her
+// backpack. It is the widest pet, and it sleeps in a bed here like the rest.
+// It replaced the mouse, a recipe pet like the other two.
 gameStore.earn(1000);
 const PETS: { readonly uid: string; readonly who: string }[] = [];
-for (const [id, who] of [['pet.bunny', 'bunny'], ['pet.kitten', 'kitten'], ['pet.mouse', 'mouse']] as const) {
+for (const [id, who] of [['pet.bunny', 'bunny'], ['pet.kitten', 'kitten'], ['pet.keebKerb', 'Keeb-Kerb']] as const) {
   const spec = shopItem(id);
   const bought = spec ? gameStore.buy(spec) : null;
   if (!bought || bought.outcome !== 'kept') fail(`the ${who} could not be bought — Next day's pets cannot be checked`);
