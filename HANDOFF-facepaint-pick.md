@@ -1,7 +1,10 @@
 # Handoff: face-paint stall eats taps on open ground (#797)
 
-Branch `fix/facepaint-pick-797`, worktree `.claude/worktrees/facepaint-pick`.
-Dev server: port 5851 (`--strictPort`), killed by PID when done.
+Branch `fix/facepaint-pick-797`, worktree `.claude/worktrees/facepaint-pick`,
+draft PR #798. A detached `origin/main` (951a453d) worktree for red runs:
+`.claude/worktrees/facepaint-pick-main` (remove when done).
+Dev server: port 5851 only (`--strictPort`, or `SERVED_CHECKS_PORT=5851` for
+the served scripts), killed by PID.
 
 ## Root cause (measured, seed 5, headless Chromium, `/spawn?seed=5&clock=N`)
 
@@ -10,35 +13,29 @@ Dev server: port 5851 (`--strictPort`), killed by PID when done.
 - at 90 s: 63 x 7.4 x 60 m, min (-33.2, -9) max (29.8, 51), reaches 58.9 m;
   furthest mesh under the group is a `facePaintOverlay` 57 m from the booth.
 
-The four NPC face decals (`addNpcDecalPoolInto`) were children of the booth's
-group and ride painted children's heads all over the park.
-
-## Fix (done, on branch)
+## Fix (done, pushed)
 
 - `FacePaintStall.npcDecalRoot`: decals under their own identity-transform root,
-  registered beside the booth in `World.parkGroups`. Positions are now world
-  positions straight from `placeOnSphere` (no inverse of the booth matrix).
+  registered beside the booth in `World.parkGroups`.
 - `src/world/pickBox.ts`: the one owner of what a pick box covers
   (`measurePickBox`, `PickBoxes`). Selection asks it. Re-measures when the
   target's root moved (wild pets, tortoise, snake heads, lagoon turtle moved
-  0.2-2.3 m in 90 s and the old cache froze their boxes at first pick).
+  0.2-2.3 m in 90 s; the old cache froze their boxes at first pick).
+- `test/pickBox.test.ts` (in procgen shard 6), proved red on the old cache.
 
-## Audit (seed 5, every object-target selectable, 1 s vs 90 s)
+## Check (done, pushed)
 
-Park: 6 mini-game booths, keychain cart, welcome sign, reptile tail: boxes
-unchanged, furthest part <= 3.2 m from root. Only facePaint grew.
-Library (owl, 18 books, secret book, cat, 2 cushions), reptile house (16
-exhibits, 3 babies, stall, meter, tortoise ride), castle deck 2 (3 wild pets):
-no part far from its root; several ROOTS move (see above).
-Hotel, castle decks 0/1, keychain locked view: no object-target zones listed
-in `world.interactZones()` there.
+`scripts/check-tap-open-ground.mts`; `check:served-tap-open-ground` (share 1/2,
+shard 10) and `-2` (share 2/2, shard 12). Chain verified by parsing scripts:
+100 steps before, 102 after, none removed. chain-coverage OK.
+- FEW_METRES = 4: honest worst is reptile-tail 3.4 m (park 4).
+- main 951a453d: 15/16 parks red, stall:facePaint selected from up to 92 m.
+- fix: 16/16 green. ~45 s/park under SWIFTSHADER=1 locally.
 
 ## Still to do
 
-- check `check:tap-open-ground` (scripts/check-tap-open-ground.mts): every
-  checked-in seed, clock=90, grid of open-ground taps, assert walk or a select
-  within a few metres of the thing's own solid parts. Prove red on main
-  (worktree `.claude/worktrees/facepaint-pick-main`), then green.
-- unit test for PickBoxes (test/pickBox.test.ts).
-- add to check chain (new shard?), parse scripts to verify; workflow matrix.
-- #793 workaround: remove if merged first, else note on #793.
+- final red transcript on main with the final instrument -> header + PR.
+- note on #793 (still open) about its workaround.
+- PR body, preview link (`/spawn?pos=..&seed=5`), CI watch.
+- main CI run 46855528322 red: procgen shard 3 pnpm install
+  ERR_PNPM_META_FETCH_FAIL (registry flake) — reported to Overseer, not mine.
