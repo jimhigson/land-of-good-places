@@ -1438,10 +1438,15 @@ interface Plinths {
  *
  * So it is one box per abutment, lying along the fence's chord, its front at
  * the fence's most line-ward point and its ends within the bridge's outer
- * faces. Behind the abutment's face it runs on, hidden in the masonry, as
- * deep again as it shows: from anywhere inside it, its nearest face is the
- * front, so whatever puts her inside is answered by a push onto the line, not
- * into the abutment.
+ * faces. Its back is the abutment's drawn face, `PLINTH_EMBED` into it where
+ * the face is deepest along the chord, and it runs no deeper. The face is a
+ * slab (`ABUTMENT_FACE`); behind it the masonry is a shell over open ground
+ * under the ramp, so a box run on in there has a top nobody drew. Measured:
+ * run on as deep again as it shows, seed 5's census stood her on it at y
+ * -4.00 "with nothing drawn under her". On an oblique crossing the chord and
+ * the face are not parallel, so one back corner still passes the slab, by up
+ * to 0.14 m (seeds 12 and 13). Standing is asked at her middle, which never
+ * comes within her radius of the slab, so that sliver is never stood on.
  *
  * Measured on the built geometry, not assumed: the fence's faces are found
  * from the rail's own centre line (`FENCE_OFFSET ± FENCE_HALF_THICKNESS`),
@@ -1562,29 +1567,23 @@ function buildPlinths(
       const w = Math.abs(t1 - t0) < 1e-9 ? 0 : (tt - t0) / (t1 - t0);
       return nOf(backFirst) + (nOf(backLast) - nOf(backFirst)) * w;
     };
+    // Its back: the deepest the drawn face reaches along the chord, so the
+    // box is behind the face everywhere and its top is drawn up to it.
     const nBack = Math.max(nOf(backFirst), nOf(backLast));
-    // Hidden behind the face, as deep again as the plinth: from anywhere in
-    // the plinth her nearest way out of the box is its front, onto the line,
-    // never its back into the abutment.
-    const nHidden = nBack + (nBack - nFront);
-    // Its ends: within the bridge's outer faces at every depth it reaches.
-    const endCorners = (k: number): Vector3[] => {
-      const across = -reach + (2 * reach * k) / cuts;
-      const hidden = frame.worldAt(side * (backAbs + (nBack - nFront)), across, shift);
-      return [front[k] as Vector3, back[k] as Vector3, new Vector3(hidden.x, 0, hidden.z)];
-    };
+    // Its ends: within the bridge's outer faces at both its front and back.
+    const endCorners = (k: number): Vector3[] => [front[k] as Vector3, back[k] as Vector3];
     const tMin = Math.max(...endCorners(0).map(tOf));
     const tMax = Math.min(...endCorners(cuts).map(tOf));
     if (tMax - tMin < PLINTH_CUT) continue;
 
     const at = (tt: number, nn: number): Vector3 => new Vector3(first.x + t.x * tt + n.x * nn, 0, first.z + t.z * tt + n.z * nn);
-    const centre = at((tMin + tMax) / 2, (nFront + nHidden) / 2);
+    const centre = at((tMin + tMax) / 2, (nFront + nBack) / 2);
     solids.push({
       kind: 'bridge plinth',
       cx: centre.x,
       cz: centre.z,
       halfX: (tMax - tMin) / 2,
-      halfZ: (nHidden - nFront) / 2,
+      halfZ: (nBack - nFront) / 2,
       yaw: Math.atan2(t.z, t.x),
       top: yAtRadius(centre.x, centre.z, radius),
       base: -Infinity,
