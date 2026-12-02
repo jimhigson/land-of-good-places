@@ -1251,7 +1251,7 @@ export async function petSlide(
             // animal?** (#518.)
             //
             // The solve is handed a point measured off the drawn mesh by
-            // `Parade.nearestRiderBodyCentre`. This asks whether the point it
+            // `Parade.nearestRiderBody`. This asks whether the point it
             // actually used is on the animal — measured here independently, with
             // `Box3.setFromObject` on the real body, on real frames of a real
             // descent.
@@ -1493,7 +1493,7 @@ export async function petSlide(
     //
     // This clause exists because the first version of this instrument **only
     // printed** `worstBodyDrift` and asserted on nothing — so an injected 8.66 m
-    // offset in `Parade.nearestRiderBodyCentre` produced
+    // offset in the parade's measured body centre (then `nearestRiderBodyCentre`) produced
     // `worst 8.73 m out` and still `check:pet-slide ok`, exit 0. A printed number
     // nobody asserts on is not protection, which is the entire thesis of the
     // change this file is checking; the clause meant to embody it was itself only
