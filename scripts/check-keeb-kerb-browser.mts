@@ -163,6 +163,21 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
   await page.keyboard.press('Space');
   s = await until(page, (now) => now.phase === 'play', 3000);
   if (s.phase !== 'play') fail(`Space on the title card left it at '${s.phase}'`);
+  // The power badge bottom left and the keyboard hint must not cover each other.
+  for (const [width, height] of [
+    [1280, 800],
+    [1024, 700],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(150);
+    const badge = await page.locator('.kk-power').boundingBox();
+    const hint = await page.locator('.kk-hint').boundingBox();
+    if (!badge || !hint) fail(`${width}×${height}: the power badge or the keyboard hint is missing`);
+    else if (badge.x < hint.x + hint.width && hint.x < badge.x + badge.width && badge.y < hint.y + hint.height && hint.y < badge.y + badge.height) {
+      fail(`${width}×${height}: the power badge (${badge.x.toFixed(0)}–${(badge.x + badge.width).toFixed(0)} px) and the keyboard hint (${hint.x.toFixed(0)}–${(hint.x + hint.width).toFixed(0)} px) overlap`);
+    } else ok(`${width}×${height}: the power badge and the keyboard hint are clear of each other`);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   const tapJump = async (): Promise<void> => {
     await page.keyboard.down('Space');
@@ -397,8 +412,10 @@ async function touchRun(context: BrowserContext): Promise<void> {
   await page.waitForTimeout(60);
   await touchPoint(cdp, 'touchEnd', 3, jumpAt.x, jumpAt.y);
   s = await until(page, (now) => now.y > groundY + 0.8, 1000, 20);
+  // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   if (s.y <= groundY + 0.8) fail(`portrait: a tap on Jump lifted her ${(s.y - groundY).toFixed(2)} m`);
   else ok('portrait: a tap on Jump jumped');
+  // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   await until(page, (now) => Math.abs(now.y - groundY) < 0.01, 2000);
 
   // Walk to the first Mumble by thumb, hold Inhale, then tap it to spit.

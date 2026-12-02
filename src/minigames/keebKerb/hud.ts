@@ -128,15 +128,19 @@ const STYLES = `
 
 .kk-hint {
   position: absolute;
-  left: 50%;
+  /* Centred in the room the power badge leaves, bottom left; wraps rather
+     than running under it on a narrow window (check:keeb-kerb-browser). */
+  left: calc(13rem + env(safe-area-inset-left));
+  right: calc(0.8rem + env(safe-area-inset-right));
   bottom: calc(0.8rem + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  width: fit-content;
+  margin: 0 auto;
   padding: 0.4rem 1rem;
-  border-radius: 999px;
+  border-radius: 1.2rem;
   background: #fff6eacc;
   font-size: var(--lgp-text-min);
   font-weight: 700;
-  white-space: nowrap;
+  text-align: center;
 }
 .kk-hud[data-touch='true'] .kk-hint { display: none; }
 
@@ -378,7 +382,7 @@ export class KeebHud {
   private renderHow(): void {
     const ability = this.shownAbility ?? null;
     if (ability) this.powerHow.textContent = this.touch ? 'tap here to drop' : 'S to drop';
-    else this.powerHow.textContent = 'swallow a friend with a hat!';
+    else this.powerHow.textContent = 'eat a friend in a hat!';
   }
 
   /** Shows the thumb buttons (a finger turned up on a machine that said it had none). */
