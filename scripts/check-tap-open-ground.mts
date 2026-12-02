@@ -276,12 +276,14 @@ async function tapThePark(page: Page, options: { grid: number; few: number; safe
       return raycaster.ray;
     };
 
-    /** Distance from a point to the segment a → b. */
+    /** Straight-line distance from a point to the segment a → b, in all three axes alike. */
+    const along = new Vector3();
+    const closest = new Vector3();
     const toSegment = (p: any, a: any, b: any): number => {
-      const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
-      const length2 = abx * abx + aby * aby + abz * abz;
-      const t = length2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / length2)) : 0;
-      return Math.hypot(a.x + abx * t - p.x, a.y + aby * t - p.y, a.z + abz * t - p.z);
+      along.subVectors(b, a);
+      const length2 = along.lengthSq();
+      const t = length2 > 0 ? Math.max(0, Math.min(1, closest.subVectors(p, a).dot(along) / length2)) : 0;
+      return closest.copy(a).addScaledVector(along, t).distanceTo(p);
     };
 
     /**
