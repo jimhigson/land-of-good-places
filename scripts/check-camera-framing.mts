@@ -2,8 +2,9 @@
  * **Does the camera keep her comfortably framed while she walks?** (#790)
  *
  * ```
- * pnpm run check:served-camera-framing                       # starts its own dev server
- * CHECK_CAMERA_FRAMING_URL=http://127.0.0.1:5821 pnpm run check:camera-framing
+ * pnpm run check:served-camera-framing          # desktop, starts its own dev server (CI shard 15)
+ * pnpm run check:served-camera-framing-iphone   # iPhone, likewise (CI shard 16)
+ * CHECK_CAMERA_FRAMING_URL=http://127.0.0.1:5821 pnpm run check:camera-framing   # both, your server
  * ```
  *
  * Jim, 2 December 2026: *"it is much to easy while walking around for the
@@ -715,7 +716,10 @@ say(`park seed ${SEED} (CHECK_CAMERA_FRAMING_SEED=n for another)${MUTATE ? `; MU
 say(`band: feet <= ${BAND.feet}, head >= ${BAND.head}, side <= ${BAND.side}; looking around: feet <= ${LOOK_BAND.feet}, head >= ${LOOK_BAND.head}, side <= ${LOOK_BAND.side}`);
 for (const screen of SCREENS) {
   if (ONLY && ONLY !== screen.name) {
-    note(`check:camera-framing: CHECK_CAMERA_FRAMING_ONLY=${ONLY} — the ${screen.name} screen was NOT walked this run`);
+    note(
+      `check:camera-framing: CHECK_CAMERA_FRAMING_ONLY=${ONLY} — the ${screen.name} screen was NOT walked this run ` +
+        `(in CI it has its own shard: check:served-camera-framing${screen.name === 'desktop' ? '' : `-${screen.name}`})`,
+    );
     continue;
   }
   const browser = await chromium.launch({ channel: 'chromium', headless: true });

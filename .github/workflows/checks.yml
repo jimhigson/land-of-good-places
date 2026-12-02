@@ -111,12 +111,14 @@ jobs:
         # four on one runner took 26m31s and ran out its watchdog (each stop
         # waits on a slow frame, and the bus ride itself is minutes there).
         #
-        # 15 is `check:served-camera-framing` (#790): walks her in eight
+        # 15 and 16 are `check:camera-framing` (#790): walks her in eight
         # directions by key and by tap, zoomed right in, dragged and over a
-        # bridge, on a desktop and an iPhone, measuring every frame. It waits on
-        # game time, so a slow software-rendered runner stretches it, and it
-        # gets its own runner for the same reason 10 and 11 do.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        # bridge, measuring every frame. 15 the desktop, 16 the iPhone. It
+        # waits on game time, ~165 s of it a screen, and a software-rendered
+        # runner draws about a quarter of the game's seconds per real second
+        # (check-walking's own measurement), so both screens on one runner
+        # would sit at its watchdog the way 13 and 14 did.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium
