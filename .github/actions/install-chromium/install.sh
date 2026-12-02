@@ -2,7 +2,8 @@
 # Installs Chromium for playwright-core and its system packages. See action.yml
 # for why; issue #737 for what went wrong without it.
 #
-# Cache hit:  dpkg -i the cached .debs; the browser is already on disk.
+# Cache hit:  apt-get install the cached .debs from disk, no download; the
+#             browser is already on disk.
 # Cache miss: playwright-core install-deps + install, each attempt under its own
 #             clock, one retry, and apt told to give up on a stalled mirror
 #             rather than wait on it. The .debs apt fetched are kept for the
@@ -53,11 +54,29 @@ with_retry() {
 }
 
 if [ "${CHROMIUM_CACHE_HIT:-}" = "true" ]; then
-  echo "cache hit: installing system packages from $debs, no apt"
+  echo "cache hit: installing system packages from $debs, no download"
   shopt -s nullglob
   packages=("$debs"/*.deb)
   if [ "${#packages[@]}" -gt 0 ]; then
-    sudo dpkg -i "${packages[@]}" > /dev/null
+    # Through apt, never a bare `dpkg -i`. The set is what apt fetched on a
+    # machine in exactly this package state (the key says so), and that can
+    # include *upgrades* of packages the image already has: whatever the
+    # archive shipped after the image was baked. An upgrade only goes in
+    # cleanly in the order apt plans. On 2 Dec 2026 `dpkg -i` took the glob's
+    # alphabetical order instead, unpacked libasound2-data 1.2 before
+    # libasound2t64 1.2, and the data package's `Breaks: libasound2t64
+    # (<< 1.2)` hit the image's 1.1: every shard that hit the cache went red,
+    # on the very image the cache was saved from. apt orders the unpacks, and
+    # deconfigures where it must, exactly as it did when it fetched them.
+    #
+    # Each flag refuses a set that does not fit this machine, and refuses it
+    # while planning, before dpkg has touched anything: --no-download (it needs
+    # a package the cache does not hold), --no-remove (it would take one away),
+    # and -y without --allow-downgrades (a cached package is older than the
+    # installed one). --no-install-recommends is what `install-deps` passes,
+    # so the plan is the one the cache was made from.
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      --no-download --no-remove --no-install-recommends "${packages[@]}"
     echo "installed ${#packages[@]} cached packages"
   else
     echo "no cached packages: this image needed none"
