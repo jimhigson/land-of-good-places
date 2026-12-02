@@ -54,6 +54,8 @@ export const KEEB_KERB_LOOK = {
   sproutStem: 0x4caf50,
   /** The sprout's two leaves. */
   sproutLeaf: 0x8ee06b,
+  /** The tongue, seen in a big open grin. */
+  tongue: 0xff7f9f,
 
   shape: {
     /** Ball height over width: a shade under 1, so it sits a little squashed and puffy. */
@@ -89,6 +91,33 @@ export const KEEB_KERB_LOOK = {
     bootHeight: 0.14,
     /** How much bigger the body grows when puffed up to float. */
     puffScale: 1.35,
+  },
+
+  /**
+   * **The game's hero**: the same Keeb-Kerb, drawn to act (`figure.ts`'s
+   * `expressive: true`). Jim, 2 December: *"a stylised version of the keychain
+   * … cute and expressive, not just a circle."* So the ball softens into a
+   * bean, a little wider at the bottom and sat down on its boots, and the face
+   * grows: bigger eyes, two shines each, brows, lids and mouths that change.
+   * The keychain and the pet keep the charm above; this only adds.
+   */
+  hero: {
+    /** Height over width. */
+    bodyHeight: 1.04,
+    /** How much wider the bottom is than the top, 0..1: the bean. */
+    bodyFlare: 0.15,
+    /** The bottom half's height, as a share of the top's: below 1, it sits down soft. */
+    bottomFlatten: 0.86,
+    /** The face patch: width, height and centre (share of the body's height from the bottom). */
+    faceWidth: 0.7,
+    faceHeight: 0.5,
+    faceY: 0.47,
+    /** Big round eyes: width, height, how far each sits from the middle. */
+    eyeWidth: 0.17,
+    eyeHeight: 0.19,
+    eyeApart: 0.155,
+    /** Where the ears hang from: share of the body's height. */
+    earY: 0.8,
   },
 } as const;
 

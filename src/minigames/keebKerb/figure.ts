@@ -6,6 +6,8 @@ import {
   type Material,
   Mesh,
   SphereGeometry,
+  TorusGeometry,
+  Vector3,
 } from 'three';
 import { checkerSphereGeometry } from '../../art/style/checkerSphere';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
@@ -43,7 +45,17 @@ export interface KeebKerbFigureOptions {
   readonly detail?: KeebKerbDetail;
   /** Ink outlines round the silhouette (ball, ears, boots). Default true. */
   readonly outlines?: boolean;
+  /**
+   * The game's hero: the ball softened into a bean (`LOOK.hero`), a bigger
+   * face, and everything it needs to act: brows, happy eyes, ouch eyes,
+   * mouths, a tongue, springy ears and blinking of its own. Default false:
+   * the keychain charm and the pet, exactly as approved.
+   */
+  readonly expressive?: boolean;
 }
+
+/** The faces an expressive figure can pull. Ignored by the charm. */
+export type KeebKerbExpression = 'calm' | 'happy' | 'determined' | 'surprised' | 'full' | 'ouch';
 
 /** Everything optional: an empty pose is Keeb-Kerb standing still, facing you. */
 export interface KeebKerbPose {
@@ -86,6 +98,14 @@ export interface KeebKerbPose {
    * walk swing still add on top.
    */
   readonly earDroop?: number;
+  /** An expressive figure's face. Default `'calm'`. */
+  readonly expression?: KeebKerbExpression;
+  /**
+   * Seconds since the last pose, for an expressive figure's springy ears and
+   * its own blinking. Omitted or 0, the ears go straight to where they point
+   * and it never blinks by itself.
+   */
+  readonly dt?: number;
 }
 
 export interface KeebKerbFigure {
@@ -101,6 +121,86 @@ export interface KeebKerbFigure {
 const TURN = 0.62;
 /** The ears' outward tilt at rest, radians, before `earDroop` folds it away. */
 const EAR_SPREAD = 0.5;
+/** An expressive figure's ears: spring stiffness and damping. Underdamped, so they wobble. */
+const EAR_SPRING = 260;
+const EAR_DAMPING = 15;
+/** An expressive figure's blink: how long one takes, and the gap between them. */
+const BLINK_TIME = 0.16;
+const BLINK_GAP_MIN = 2.2;
+const BLINK_GAP_SPREAD = 2.4;
+
+/**
+ * The game hero's body: the checked sphere softened into a bean, wider at
+ * the bottom and sat down on its boots (`LOOK.hero`), bottom at y = 0.
+ * `front(y)` is how far forward its surface is at height `y` above its
+ * bottom, for placing the face. Normals are worked out from the bend itself,
+ * so it still shades smooth.
+ */
+function beanBody(detail: KeebKerbDetail): { geometry: BufferGeometry; height: number; front: (y: number) => number } {
+  const bean = LOOK.hero;
+  const smooth = (t: number): number => {
+    const x = (t + 1) / 2;
+    return x * x * (3 - 2 * x);
+  };
+  const bend = (x: number, y: number, z: number, out: Vector3): Vector3 => {
+    const t = Math.max(-1, Math.min(1, y / 0.5));
+    const wide = 1 - bean.bodyFlare * t;
+    const tall = (bean.bottomFlatten + (1 - bean.bottomFlatten) * smooth(t)) * bean.bodyHeight;
+    return out.set(x * wide, y * tall, z * wide);
+  };
+  const bottom = -0.5 * bean.bottomFlatten * bean.bodyHeight;
+  const height = 0.5 * bean.bodyHeight * (1 + bean.bottomFlatten);
+  const geometry = checkerSphereGeometry(0.5, LOOK.shape.checksAround, [LOOK.checkA, LOOK.checkB], detail === 'full' ? 3 : 2);
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const p = new Vector3();
+  const q = new Vector3();
+  const n = new Vector3();
+  const across = new Vector3();
+  const along = new Vector3();
+  const a = new Vector3();
+  const b = new Vector3();
+  const reference = new Vector3();
+  const nudge = 1e-3;
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i);
+    n.copy(p).normalize();
+    bend(p.x, p.y, p.z, q);
+    reference.set(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0);
+    across.crossVectors(reference, n).normalize();
+    along.crossVectors(n, across);
+    a.copy(n).addScaledVector(across, nudge).setLength(0.5);
+    bend(a.x, a.y, a.z, a).sub(q);
+    b.copy(n).addScaledVector(along, nudge).setLength(0.5);
+    bend(b.x, b.y, b.z, b).sub(q);
+    a.cross(b).normalize();
+    if (a.dot(q) < 0) a.negate();
+    position.setXYZ(i, q.x, q.y - bottom, q.z);
+    normal.setXYZ(i, a.x, a.y, a.z);
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  // The front profile, down the middle, for the face.
+  const heights: number[] = [];
+  const fronts: number[] = [];
+  for (let k = 0; k <= 64; k++) {
+    const t = -1 + (2 * k) / 64;
+    bend(0, 0.5 * t, 0.5 * Math.sqrt(Math.max(0, 1 - t * t)), q);
+    heights.push(q.y - bottom);
+    fronts.push(q.z);
+  }
+  const front = (y: number): number => {
+    if (y <= heights[0]!) return fronts[0]!;
+    for (let k = 1; k < heights.length; k++) {
+      if (y <= heights[k]!) {
+        const f = (y - heights[k - 1]!) / (heights[k]! - heights[k - 1]!);
+        return fronts[k - 1]! + (fronts[k]! - fronts[k - 1]!) * f;
+      }
+    }
+    return fronts[fronts.length - 1]!;
+  };
+  return { geometry, height, front };
+}
 
 /**
  * **The checked ball**: 1 body width wide and `bodyHeight` tall, bottom at
@@ -141,7 +241,11 @@ export function keebKerbBallMaterial(): Material {
 export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFigure {
   const shape = LOOK.shape;
   const full = options.detail !== 'low';
-  const height = shape.bodyHeight;
+  const expressive = options.expressive ?? false;
+  const bean = expressive ? beanBody(options.detail ?? 'full') : null;
+  const height = bean ? bean.height : shape.bodyHeight;
+  /** The face's proportions: the charm's, or the hero's bigger ones. */
+  const faceShape = expressive ? LOOK.hero : shape;
   const geometries: BufferGeometry[] = [];
   const materials: Material[] = [];
   const outlines: Mesh[] = [];
@@ -196,7 +300,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   const centreY = lift + height / 2;
   tilt.position.y = centreY;
   head.position.y = -centreY;
-  const ball = new Mesh(geometry(keebKerbBallGeometry(options.detail)), checkMaterial);
+  const ball = new Mesh(geometry(bean ? bean.geometry : keebKerbBallGeometry(options.detail)), checkMaterial);
   ball.position.y = lift;
   head.add(ball);
   outline(ball, 0.035, LOOK.bodyShade);
@@ -204,56 +308,57 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   const sphere = geometry(full ? new SphereGeometry(0.5, 18, 12) : new SphereGeometry(0.5, 10, 7));
   /** How far forward the ball's surface is at height `y`, on its front. */
   const front = (y: number): number => {
+    if (bean) return bean.front(y - lift);
     const t = (y - centreY) / (height / 2);
     return 0.5 * Math.sqrt(Math.max(0, 1 - t * t));
   };
 
   // The cream face patch, bulging just proud of the checks.
-  const faceY = lift + height * shape.faceY;
+  const faceY = lift + height * faceShape.faceY;
   const faceDepth = 0.2;
   const faceZ = front(faceY) - faceDepth * 0.35;
   const facePatch = new Mesh(sphere, faceMaterial);
-  facePatch.scale.set(shape.faceWidth, shape.faceHeight, faceDepth);
+  facePatch.scale.set(faceShape.faceWidth, faceShape.faceHeight, faceDepth);
   facePatch.position.set(0, faceY, faceZ);
   head.add(facePatch);
   /** How far forward the face patch's own surface is at height `y`, down its middle. */
   const onFace = (y: number): number => {
-    const t = (y - faceY) / (shape.faceHeight / 2);
+    const t = (y - faceY) / (faceShape.faceHeight / 2);
     return faceZ + (faceDepth / 2) * Math.sqrt(Math.max(0, 1 - t * t));
   };
 
   // Eyes: round buttons, each with a shine.
   const eyes: Mesh[] = [];
   const shines: Mesh[] = [];
-  const eyeY = faceY + shape.faceHeight * 0.14;
+  const eyeY = faceY + faceShape.faceHeight * 0.14;
   for (const side of [-1, 1]) {
     const eye = new Mesh(sphere, eyeMaterial);
-    eye.scale.set(shape.eyeWidth, shape.eyeHeight, 0.06);
-    eye.position.set(side * shape.eyeApart, eyeY, onFace(eyeY) - 0.02);
+    eye.scale.set(faceShape.eyeWidth, faceShape.eyeHeight, 0.06);
+    eye.position.set(side * faceShape.eyeApart, eyeY, onFace(eyeY) - 0.02);
     eye.rotation.y = side * 0.22;
     head.add(eye);
     eyes.push(eye);
     const shine = new Mesh(sphere, shineMaterial);
     shine.scale.set(0.045, 0.045, 0.02);
-    shine.position.set(side * shape.eyeApart - 0.022, eyeY + 0.03, onFace(eyeY) + 0.008);
+    shine.position.set(side * faceShape.eyeApart - 0.022, eyeY + 0.03, onFace(eyeY) + 0.008);
     head.add(shine);
     shines.push(shine);
   }
 
   // Cheeks, low on the face patch.
   const cheeks: Mesh[] = [];
-  const cheekY = faceY - shape.faceHeight * 0.1;
+  const cheekY = faceY - faceShape.faceHeight * 0.1;
   for (const side of [-1, 1]) {
     const cheek = new Mesh(sphere, cheekMaterial);
     cheek.scale.set(0.1, 0.06, 0.03);
-    cheek.position.set(side * (shape.eyeApart + 0.07), cheekY, onFace(cheekY) - 0.035);
+    cheek.position.set(side * (faceShape.eyeApart + 0.07), cheekY, onFace(cheekY) - 0.035);
     cheek.rotation.y = side * 0.4;
     head.add(cheek);
     cheeks.push(cheek);
   }
 
   // Mouth: a small smile, opening wide to inhale.
-  const mouthY = faceY - shape.faceHeight * 0.18;
+  const mouthY = faceY - faceShape.faceHeight * 0.18;
   const mouth = new Mesh(sphere, mouthMaterial);
   mouth.position.set(0, mouthY, onFace(mouthY) - 0.01);
   head.add(mouth);
@@ -270,7 +375,12 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     const pivot = new Group();
     // Set out on the shoulders of the ball, so they hang outside its round
     // silhouette instead of disappearing behind it.
-    pivot.position.set(side * 0.36, lift + height * 0.84, 0.05);
+    if (expressive) {
+      const earY = lift + height * LOOK.hero.earY;
+      pivot.position.set(side * front(earY) * 0.88, earY, 0.05);
+    } else {
+      pivot.position.set(side * 0.36, lift + height * 0.84, 0.05);
+    }
     const ear = new Mesh(earGeometry, earMaterial);
     ear.position.y = -shape.earLength / 2 + shape.earWidth * 0.3;
     ear.scale.z = 0.55;
@@ -320,6 +430,85 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     boots.push(boot);
   }
 
+  // ---- the expressive face: the game's hero only
+  const acting = expressive
+    ? (() => {
+        const tongueMaterial = material(LOOK.tongue);
+        const eyeArc = geometry(new TorusGeometry(0.065, 0.02, 6, 14, Math.PI));
+        const smileArc = geometry(new TorusGeometry(0.07, 0.017, 6, 16, Math.PI));
+        const stroke = geometry(new CapsuleGeometry(0.018, 0.085, 3, 6));
+        const extraShines: Mesh[] = [];
+        const brows: Group[] = [];
+        const happyEyes: Mesh[] = [];
+        const ouchEyes: Group[] = [];
+        for (const side of [-1, 1]) {
+          const x = side * faceShape.eyeApart;
+          // A second, smaller shine low on the other side: a wet, lively eye.
+          const small = new Mesh(sphere, shineMaterial);
+          small.scale.set(0.024, 0.024, 0.012);
+          small.position.set(x + 0.035, eyeY - 0.045, onFace(eyeY) + 0.006);
+          head.add(small);
+          extraShines.push(small);
+          // A brow, tipped down at the inner end: determined.
+          const browY = eyeY + faceShape.eyeHeight * 0.72;
+          const brow = new Group();
+          brow.position.set(x, browY, onFace(browY) + 0.004);
+          brow.rotation.z = side * 0.38;
+          const browStroke = new Mesh(stroke, eyeMaterial);
+          browStroke.rotation.z = Math.PI / 2;
+          brow.add(browStroke);
+          head.add(brow);
+          brows.push(brow);
+          // Happy eyes: closed, curved up.
+          const happy = new Mesh(eyeArc, eyeMaterial);
+          happy.position.set(x, eyeY - 0.02, onFace(eyeY) + 0.004);
+          happy.rotation.y = side * 0.22;
+          head.add(happy);
+          happyEyes.push(happy);
+          // Ouch eyes: squeezed shut, > <.
+          const ouch = new Group();
+          ouch.position.set(x, eyeY, onFace(eyeY) + 0.004);
+          ouch.scale.x = -side;
+          for (const up of [1, -1]) {
+            const line = new Mesh(stroke, eyeMaterial);
+            line.position.set(0, up * 0.026, 0);
+            line.rotation.z = Math.PI / 2 - up * 0.55;
+            ouch.add(line);
+          }
+          head.add(ouch);
+          ouchEyes.push(ouch);
+        }
+        const smile = new Mesh(smileArc, mouthMaterial);
+        smile.position.set(0, mouthY + 0.035, onFace(mouthY) + 0.004);
+        smile.rotation.z = Math.PI;
+        head.add(smile);
+        const flat = new Mesh(stroke, mouthMaterial);
+        flat.position.set(0, mouthY, onFace(mouthY) + 0.004);
+        flat.rotation.z = Math.PI / 2;
+        flat.scale.set(0.8, 0.7, 0.8);
+        head.add(flat);
+        const tongue = new Mesh(sphere, tongueMaterial);
+        tongue.scale.set(0.07, 0.04, 0.03);
+        tongue.position.set(0, mouthY - 0.022, onFace(mouthY) + 0.012);
+        head.add(tongue);
+        return {
+          extraShines,
+          brows,
+          happyEyes,
+          ouchEyes,
+          smile,
+          flat,
+          tongue,
+          earAngle: [0, 0],
+          earSpeed: [0, 0],
+          earsSettled: false,
+          blinkIn: BLINK_GAP_MIN,
+          blinkLeft: 0,
+          seed: 0x2f6b9a1d,
+        };
+      })()
+    : null;
+
   const figure: KeebKerbFigure = {
     root,
 
@@ -352,11 +541,26 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       // spread wide when puffed. Without arms, they do the waving.
       const flop = Math.max(-1, Math.min(1, -(pose.vy ?? 0) / 10));
       const spread = EAR_SPREAD * (1 - Math.max(0, Math.min(1, pose.earDroop ?? 0)));
+      const dt = Math.min(Math.max(pose.dt ?? 0, 0), 1 / 20);
       for (const [index, ear] of ears.entries()) {
         const side = index === 0 ? -1 : 1;
         const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
-        ear.rotation.z = side * (spread + flop * 0.5 + puff * 0.45) + swing;
+        const aim = side * (spread + flop * 0.5 + puff * 0.45) + swing;
+        if (acting && dt > 0 && acting.earsSettled) {
+          // Springy: they lag, overshoot and wobble back.
+          const speed = acting.earSpeed[index]! + (EAR_SPRING * (aim - acting.earAngle[index]!) - EAR_DAMPING * acting.earSpeed[index]!) * dt;
+          acting.earSpeed[index] = speed;
+          acting.earAngle[index] = acting.earAngle[index]! + speed * dt;
+          ear.rotation.z = acting.earAngle[index]!;
+        } else {
+          ear.rotation.z = aim;
+          if (acting) {
+            acting.earAngle[index] = aim;
+            acting.earSpeed[index] = 0;
+          }
+        }
       }
+      if (acting) acting.earsSettled = dt > 0;
 
       // Mouth: a smile, or a big round O to inhale.
       const grin = pose.grin ?? 0;
@@ -367,6 +571,57 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       for (const eye of eyes) eye.scale.y = shape.eyeHeight * (open > 0.5 ? 0.55 : 1) * lid;
       for (const shine of shines) shine.visible = lid > 0.55;
       tilt.rotation.x = pose.nod ?? 0;
+
+      if (acting) {
+        const expression = pose.expression ?? 'calm';
+        // Blinking of its own, every few seconds.
+        let blinking = 0;
+        if (dt > 0) {
+          acting.blinkIn -= dt;
+          if (acting.blinkIn <= 0) {
+            acting.seed = (Math.imul(acting.seed, 1664525) + 1013904223) >>> 0;
+            acting.blinkIn = BLINK_GAP_MIN + (acting.seed / 0x100000000) * BLINK_GAP_SPREAD;
+            acting.blinkLeft = BLINK_TIME;
+          }
+          if (acting.blinkLeft > 0) {
+            acting.blinkLeft = Math.max(0, acting.blinkLeft - dt);
+            blinking = Math.sin((1 - acting.blinkLeft / BLINK_TIME) * Math.PI);
+          }
+        }
+        const shut = Math.max(0, Math.min(1, Math.max(pose.blink ?? 0, blinking)));
+        const surprised = expression === 'surprised' || open > 0.3;
+        const eyesOpen = expression !== 'happy' && expression !== 'ouch';
+        const eyeSize = surprised ? 1.14 : expression === 'full' ? 0.9 : 1;
+        for (const eye of eyes) {
+          eye.visible = eyesOpen;
+          eye.scale.set(faceShape.eyeWidth * eyeSize, faceShape.eyeHeight * eyeSize * (1 - shut * 0.9), 0.06);
+        }
+        const shiny = eyesOpen && shut < 0.45;
+        for (const shine of shines) shine.visible = shiny;
+        for (const shine of acting.extraShines) shine.visible = shiny;
+        for (const brow of acting.brows) brow.visible = expression === 'determined' && eyesOpen;
+        for (const eye of acting.happyEyes) eye.visible = expression === 'happy';
+        for (const eye of acting.ouchEyes) eye.visible = expression === 'ouch';
+
+        // Mouths: an O to inhale, to gasp or to say ouch; a big grin with a
+        // tongue when happy; a smile, a smaller smile when determined, and a
+        // tight line with puffed cheeks when full.
+        const gasp = open > 0.05 || expression === 'surprised';
+        const grinning = !gasp && expression === 'happy';
+        const ouch = !gasp && expression === 'ouch';
+        mouth.visible = gasp || grinning || ouch;
+        if (grinning) mouth.scale.set(0.13 + grin * 0.04, 0.08, 0.04);
+        else if (ouch) mouth.scale.set(0.06, 0.05, 0.04);
+        else if (gasp) mouth.scale.set(0.08 + open * 0.15, 0.06 + open * 0.16, 0.04 + open * 0.04);
+        acting.tongue.visible = grinning;
+        acting.smile.visible = !mouth.visible && (expression === 'calm' || expression === 'determined');
+        acting.smile.scale.setScalar(expression === 'determined' ? 0.72 : 1 + grin * 0.3);
+        acting.flat.visible = !mouth.visible && expression === 'full';
+        const puffedCheeks = expression === 'full' ? 1 : fullness;
+        for (const cheek of cheeks) {
+          cheek.scale.set(0.1 + puffedCheeks * 0.06, 0.06 + puffedCheeks * 0.035, 0.03 + puffedCheeks * 0.02);
+        }
+      }
 
       // Boots: a little step each.
       for (const [index, boot] of boots.entries()) {

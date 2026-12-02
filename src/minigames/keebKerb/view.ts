@@ -46,9 +46,11 @@ import {
   parseLevel,
   tileAt,
   type Level,
+  type Hero,
   type Sim,
   type SimEvent,
 } from './sim';
+import type { KeebKerbExpression } from './figure';
 
 /**
  * **What the game looks like** — a side-on diorama, read from the sim every
@@ -78,6 +80,9 @@ const HEADROOM = 0.6;
 const CEILING_MARGIN = 1.8;
 /** How far ahead of her the camera looks. */
 const LOOK_AHEAD = 1.4;
+/** Squash and stretch: spring stiffness and damping. Underdamped, so a landing bounces. */
+const SQUASH_SPRING = 170;
+const SQUASH_DAMPING = 9;
 
 /** How wide Keeb-Kerb is drawn, metres. A shade wider than the collision box reads better. */
 const HERO_DRAWN_WIDTH = HERO_WIDTH * 1.08;
@@ -152,6 +157,9 @@ export class KeebView {
   private inhale = 0;
   private full = 0;
   private squash = 0;
+  private squashSpeed = 0;
+  /** Seconds left of a happy face, after a berry, a pop or a flag. */
+  private happyFor = 0;
   private walk = 0;
   private time = 0;
   private sparkleSeed = 1;
@@ -442,6 +450,9 @@ export class KeebView {
     const view = this.levels[index];
     if (!view) return;
     this.current = view;
+    this.happyFor = 0;
+    this.squash = 0;
+    this.squashSpeed = 0;
     for (const berry of view.berries) berry.visible = true;
     for (const block of view.blocks.values()) block.visible = true;
     for (const flag of view.flags) {
@@ -510,14 +521,17 @@ export class KeebView {
     this.puff = damp(this.puff, hero.puffed ? 1 : 0, 0.05, dt);
     this.inhale = damp(this.inhale, hero.inhaling ? 1 : 0, 0.04, dt);
     this.full = damp(this.full, hero.full ? 1 : 0, 0.06, dt);
-    this.squash = damp(this.squash, 0, 0.08, dt);
-    this.walk += (Math.abs(hero.vx) / 4.4) * dt * 2.2;
+    // Squash and stretch on a spring, so a landing bounces back past round.
+    this.squashSpeed += (-SQUASH_SPRING * this.squash - SQUASH_DAMPING * this.squashSpeed) * Math.min(dt, 1 / 20);
+    this.squash = Math.max(-1, Math.min(1, this.squash + this.squashSpeed * Math.min(dt, 1 / 20)));
+    this.walk += (Math.abs(hero.vx) / TUNING.walkSpeed) * dt * 3;
+    this.happyFor = Math.max(0, this.happyFor - dt);
     const inBubble = hero.bubble > 0;
     this.hero.root.position.set(hero.x, hero.y, 0);
     if (inBubble) {
       // Float up out of the pit and drift home: purely a picture, the sim
       // puts her back when the bubble time is up.
-      const t = 1 - hero.bubble / 0.9;
+      const t = 1 - hero.bubble / TUNING.bubbleTime;
       this.hero.root.position.y = hero.y + t * 4;
     }
     this.hero.pose({
@@ -529,8 +543,11 @@ export class KeebView {
       puff: this.puff,
       inhale: this.inhale,
       full: this.full,
-      hidden: hero.bumped > 0 && Math.floor(hero.bumped * 14) % 2 === 1,
+      hidden: hero.bumped > 0 && hero.bumped < TUNING.bumpTime * 0.6 && Math.floor(hero.bumped * 14) % 2 === 1,
       squash: this.squash,
+      expression: this.expressionOf(hero),
+      grin: this.happyFor > 0 ? 1 : 0,
+      dt,
     });
     this.bubble.visible = inBubble;
     if (inBubble) this.bubble.position.set(this.hero.root.position.x, this.hero.root.position.y + HERO_HEIGHT * 0.55, 0.1);
@@ -609,32 +626,53 @@ export class KeebView {
       switch (event.kind) {
         case 'land':
           this.squash = 0.6;
+          this.squashSpeed = 0;
           break;
         case 'jump':
-          this.squash = -0.4;
+          // Anticipation: a quick crouch that springs straight into a stretch.
+          this.squash = 0.3;
+          this.squashSpeed = -16;
           break;
         case 'pop':
           this.burst(event.x, event.y, 14, 1);
+          this.happyFor = 0.7;
           break;
         case 'block':
           this.burst(event.x, event.y, 10, 0.8);
           break;
         case 'berry':
           this.burst(event.x, event.y, 6, 0.5);
+          this.happyFor = 0.6;
           break;
         case 'checkpoint':
           this.burst(event.x, event.y + 2, 18, 1);
+          this.happyFor = 1;
           break;
         case 'swallow':
           this.squash = 0.5;
+          this.squashSpeed = 0;
+          break;
+        case 'bump':
+          this.happyFor = 0;
           break;
         case 'goal':
           this.burst(event.x, event.y + 2.5, 40, 1.6);
+          this.happyFor = 99;
           break;
         default:
           break;
       }
     }
+  }
+
+  /** The face Keeb-Kerb pulls, from what she is doing. */
+  private expressionOf(hero: Hero): KeebKerbExpression {
+    if (hero.bumped > TUNING.bumpTime * 0.45) return 'ouch';
+    if (hero.inhaling) return 'surprised';
+    if (hero.full || hero.puffed) return 'full';
+    if (this.happyFor > 0) return 'happy';
+    if (!hero.onGround || Math.abs(hero.vx) > TUNING.walkSpeed * 0.6) return 'determined';
+    return 'calm';
   }
 
   /** The finale: a shower of sparkles over the goal. */

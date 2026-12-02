@@ -1,5 +1,5 @@
 import type { Group } from 'three';
-import { createKeebKerbFigure } from './figure';
+import { createKeebKerbFigure, type KeebKerbExpression } from './figure';
 
 /**
  * **Keeb-Kerb in the game**: the shared figure from `figure.ts` (which the
@@ -28,8 +28,14 @@ export interface HeroPose {
   readonly full: number;
   /** True for a frame on and off while she blinks after a bump. */
   readonly hidden: boolean;
-  /** 0..1, a happy squash after landing or for the goal dance. */
+  /** -1..1: squashed flat (+) after landing, stretched tall (-) on take-off. */
   readonly squash: number;
+  /** The face she is pulling. */
+  readonly expression: KeebKerbExpression;
+  /** 0..1, a wider smile. */
+  readonly grin: number;
+  /** Seconds since the last pose: springy ears and blinking. */
+  readonly dt: number;
 }
 
 export interface HeroModel {
@@ -41,7 +47,7 @@ export interface HeroModel {
 }
 
 export function createHero(): HeroModel {
-  const figure = createKeebKerbFigure({ detail: 'full', outlines: true });
+  const figure = createKeebKerbFigure({ detail: 'full', outlines: true, expressive: true });
   figure.root.name = 'keebKerb:hero';
   return {
     root: figure.root,
