@@ -89,3 +89,13 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   ridden frame 250". Decision clause -> park validation. Measuring seed 1 with keebKerb/puff/mouse riding
   (scratch: scripts/lib/zz-scratch-petSlide.mts — UNTRACKED, NEVER COMMIT, delete when done).
 - Merged feat/keeb-kerb-791 d0ccd1bc (expressive layer; pet on defaults, width unchanged, check:assets 0).
+
+## /spawn showed no pet (coordinator, 2 Dec) — ROOT CAUSE + FIX
+- Not the link, not off-frame: after a teleport (or the first crumb) the trail is one crumb long, and every
+  companion sampled that crumb = her feet (0.0 m from her, hidden inside her) until she walked. All pets, main too.
+- Fix 5f0efb77: `catchUpAfterTeleport` calls `formUpBehind()` first (the ride-exit run, one owner); `followStride`
+  also treats the first crumb (`PlayerTrail.empty`) as a put-down. Keeb-Kerb 1.35-1.4 m, RiPika 2.8 m.
+- check:exits 2d (b9a08b6e): every space entered, nearest companion >= 0.84 m. Green 12/12 at 1.35 m; red exit 1,
+  0.00 m in all 12. check:hotel/tap-dash/nav-frame/solids/library green with the fix.
+- Link for the coordinator: `/spawn?pos=0,30&facing=180&pet=keebKerb&seed=1` (facing 180 puts her line on the camera side).
+- Re-measured after merging 791 ed2a47e2 (ragdoll ears): box 1.259 x 1.460 x 1.086, ferris side 1.708/1.8 — unchanged.
