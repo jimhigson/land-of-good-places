@@ -127,7 +127,28 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   keebKerbPet.ts) unconditionally next to the keychain award in world/arcade/keebKerbKeychain.ts.
   #801 open as of 2 Dec → call left OUT; say so in the PR body. Never merge the pet branch here.
 
-## Plan-budget investigation (Overseer ask)
+## Scratch dir moved (fleet rule): scratchpad/arcade-792/ (scratchpad/arcade is a symlink to it)
+
+## DECISION PENDING (sent to Overseer): cruiser station defect is MAIN-WIDE
+- Main's 16 parks, stop height over ground (deck 1.10): 9/16 in the air — 0:1.77 3:5.01 4:2.21
+  7:4.83 10:6.54 11:1.98 13:6.53 14:6.12 15:6.42 (only 10, 14 warn). Tool scratchpad/arcade-792/
+  stations.mjs (needs a dev server of the tree to measure); shot qa-screenshots arcade-791/cruiser/
+  main-seed10-station-car-6.5m-over-deck.png.
+- The predicate (dd47c7fa) makes the cruiser refuse most layouts: H lane (plan-H, current code)
+  r21, r22 FAILED where A built; r21 spent 36M/40M pieces in the cruiser. Seed-5 re-solve
+  (solve-5e.log) rejected r21-23 by build.
+- Options sent: (a) keep + make the cruiser generator cheap (castle influence off near the
+  station / tangential station poses), re-solve 16 here; (b) split into its own issue/PR, revert
+  661e4c22 + dd47c7fa from #792. Recommended (b). Await the answer.
+
+## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
+- Main shares every big plot with the branch at the same restart (only arcade + stalls after it
+  differ), so draws pair. Control: warped start (LGP_WARP={"layoutRestart":k}) reproduces main r23
+  draws 3-4 and layouts. Tools: outcomes.py, pairs.py, continue-lane.sh (scratchpad/arcade-792).
+- 31 paired draws seed 5 r21-30: both fail 28 (20 same feature), arcade-only success 1, main-only 1;
+  main also fails r24 outright. No arcade-plot fix warranted. 60% (not 80%) corrected to Overseer.
+- Ghost lane (G) was an INVALID instrument (building still drawn at full size → paving under it).
+
 - Plan-only lanes (scratchpad/arcade/plan-lane.sh, plan-only.mts, draws.py): A = 342b59c4 in
   arcade-solve, G = arcade-ghost (arcade plot shrunk to r0.5 via ARCADE_GHOST=1 patch in
   procgen/world/parkLayout.ts), C = origin/main in arcade-main (queued after A). Early: per-draw
