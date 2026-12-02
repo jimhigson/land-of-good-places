@@ -1,0 +1,537 @@
+import { CanvasTexture, Group, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3, type Object3D } from 'three';
+import type { BoxCollider, CollisionWorld } from '../Collision';
+import type { Player, RideHolder } from '../../entities/Player';
+import type { IsoCamera } from '../../core/IsoCamera';
+import type { FrameContext } from '../../core/types';
+import { screenBasis } from '../../core/screenBasis';
+import { pressAction, type InteractZone } from '../interact';
+import { highlightObject } from '../highlight';
+import { playOpenChime, playPurchaseChime, playSurpriseChime } from '../../ui/chime';
+import { createClawMachine, type ClawCapsuleModel, type ClawMachineModel } from '../../art/models/clawMachineAssets';
+import { CLAW_REVEAL_OPEN_AT, CLAW_REVEAL_POINT, ClawGame, type ClawEvent } from './clawGame';
+import { ClawCamera } from './clawCamera';
+import { ClawHud } from './clawHud';
+import { clawPrize, type ClawPrize } from './clawPrize';
+import {
+  CLAW_CABLE_REST,
+  CLAW_DOOR_BOTTOM_Y,
+  CLAW_DOOR_X,
+  CLAW_GANTRY_Y,
+  CLAW_GLASS_MAX_X,
+  CLAW_GLASS_MAX_Z,
+  CLAW_GLASS_MIN_X,
+  CLAW_GLASS_MIN_Z,
+  CLAW_GLASS_TOP_Y,
+  CLAW_MACHINE_HALF_X,
+  CLAW_MACHINE_HALF_Z,
+  CLAW_MACHINE_TOP_Y,
+  CLAW_PIT_FLOOR_Y,
+  CLAW_PRIZE_RADIUS,
+} from './clawMachineDimensions';
+import { ARCADE_CLAW_MACHINE, ARCADE_CLAW_STAND, ARCADE_CLAW_YAW, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from './layout';
+
+/**
+ * **The claw machine in the arcade (#825)** — Jim, 2 December 2026: *"a claw
+ * machine is a good idea, where the camera comes in and zooms in on the
+ * game, and it isn't too hard to win (not like real life)"*.
+ *
+ * She walks up and it lights up in the rainbow (the HIGHLIGHT rule); a tap,
+ * a click or E on its "Play" chip starts the game. She is held at the
+ * controls ({@link Player.beginRide}, standing — the keyring rack's way), the
+ * camera comes down over her shoulder to the glass (`clawCamera.ts`), and:
+ *
+ * - **the stick or the arrow keys / WASD steer the claw** the way they point
+ *   on the screen (the CONTROL rule, through `core/screenBasis.ts`), and on a
+ *   phone a press on the picture sends it to the spot under her finger;
+ * - **"Drop!"** — the chip at the bottom, E, Enter or Space — sends it down;
+ * - the rest is `clawGame.ts`: it grabs, carries, and nearly always wins. A
+ *   won capsule comes out of the prize door, hops up and opens, and what is
+ *   inside is `clawPrize.ts`'s to say. Then the camera goes home to her.
+ *
+ * The ✕ or Esc stops playing at any point.
+ *
+ * Built in the room's lazy chunk ({@link placeClawMachine} from
+ * `furnishArcadeRoom`, this class from `Arcade` once the chunk is here), so
+ * the park's boot pays nothing for it.
+ */
+
+// ------------------------------------------------------------ in the room
+
+/** The claw machine as `furnishArcadeRoom` stood it: its model and its collider. */
+export interface ClawMachinePlaced {
+  readonly model: ClawMachineModel;
+  /** The model's root, placed and turned in the room. */
+  readonly placed: Group;
+  readonly collider: BoxCollider;
+}
+
+/**
+ * **Stands the machine in the room, solid.** Its model at
+ * `ARCADE_CLAW_MACHINE`, and one filled box over its whole footprint to its
+ * top — the contract says nothing pokes out of that box at any height — the
+ * cabinets' own collider shape.
+ */
+export function placeClawMachine(roomRoot: Group, collision: CollisionWorld): ClawMachinePlaced {
+  const model = createClawMachine();
+  const placed = new Group();
+  placed.name = 'arcade-claw-machine';
+  placed.position.set(ARCADE_CLAW_MACHINE.x, 0, ARCADE_CLAW_MACHINE.z);
+  placed.rotation.y = ARCADE_CLAW_YAW;
+  placed.add(model.root);
+  // Its parts move: a handle, so nothing ever freezes or batches them (`world/staticFreeze.ts`).
+  for (const node of movingParts(model)) node.userData['clawMachine'] = 'moves';
+  roomRoot.add(placed);
+  // `addBox` turns by the angle of the box's local +X from world +X as
+  // `atan2(z, x)` measures it — the cabinets' conversion (`room.ts`).
+  const collider = collision.kinded('arcade claw machine', () =>
+    collision.addBox(
+      ARCADE_ORIGIN_X + ARCADE_CLAW_MACHINE.x,
+      ARCADE_ORIGIN_Z + ARCADE_CLAW_MACHINE.z,
+      CLAW_MACHINE_HALF_X,
+      CLAW_MACHINE_HALF_Z,
+      Math.atan2(-Math.sin(ARCADE_CLAW_YAW), Math.cos(ARCADE_CLAW_YAW)),
+      0,
+      ARCADE_FLOOR_Y + CLAW_MACHINE_TOP_Y,
+      false,
+      true,
+    ),
+  );
+  return { model, placed, collider };
+}
+
+function movingParts(model: ClawMachineModel): Object3D[] {
+  return [model.railX, model.carriage, model.cable, model.claw, ...model.prongs.map((prong) => prong.node), ...model.joystick, model.dropButton, model.chuteFlap];
+}
+
+// ------------------------------------------------------------ the game
+
+export const CLAW_MACHINE_ZONE = 'arcade:claw-machine';
+
+/** How close to her stand spot counts as standing at the machine, metres: a step either side. */
+const CLAW_STAND_RADIUS = 1.6;
+/** Seconds the drop button stays pressed in. */
+const BUTTON_PRESS_SECONDS = 0.2;
+/** How far it goes in. */
+const BUTTON_TRAVEL = 0.025;
+/** How far the joystick leans at full stick, radians. */
+const JOYSTICK_LEAN = 0.45;
+
+/** What `Arcade` hands the game: the camera, the room it is solved in, and where the screen's words go. */
+export interface ClawMachineDeps {
+  readonly roomRoot: Group;
+  readonly collision: CollisionWorld;
+  readonly camera: IsoCamera;
+}
+
+export class ClawMachine {
+  readonly placed: ClawMachinePlaced;
+  readonly game: ClawGame;
+  readonly camera: ClawCamera;
+  private readonly deps: ClawMachineDeps;
+  private readonly capsules: ClawCapsuleModel[];
+  private readonly prizeSprite: Sprite;
+  private hud: ClawHud | null = null;
+  private player: Player | null = null;
+  /** She is at the controls: held, and the shot is hers. */
+  private playing = false;
+  /** The round she won has been revealed: the camera is going home, and she is let go when it gets there. */
+  private finishing = false;
+  private prize: ClawPrize | null = null;
+  private buttonPressed = 0;
+  private readonly lean = new Vector2();
+  private readonly her: { position: Vector3; facing: number; riding: boolean; group: Object3D; topHeight: number };
+  private readonly raycaster = new Raycaster();
+  private readonly pointerNdc = new Vector2();
+  private pointerWanted = false;
+  private readonly plane = new Plane();
+  private readonly hit = new Vector3();
+  private readonly scratch = new Vector3();
+  private readonly turn = new Quaternion();
+  private readonly axisX = new Vector3(1, 0, 0);
+  private readonly zone: InteractZone;
+  private readonly holder: RideHolder = {
+    holding: 'the claw machine',
+    letGo: () => this.stop(),
+    // A game at a counter, not a ride: her line stays at her heels.
+    companion: 'not a ride',
+  };
+
+  constructor(placed: ClawMachinePlaced, deps: ClawMachineDeps) {
+    this.placed = placed;
+    this.deps = deps;
+    const model = placed.model;
+    this.game = new ClawGame({ capsuleY: model.capsuleY, random: Math.random, colours: model.capsuleColours });
+    this.capsules = this.game.capsules.map((capsule) => {
+      const view = model.createCapsule(capsule.colour);
+      view.root.userData['clawMachine'] = 'moves';
+      model.root.add(view.root);
+      return view;
+    });
+    this.prizeSprite = prizeSprite();
+    this.prizeSprite.visible = false;
+    model.root.add(this.prizeSprite);
+    this.camera = new ClawCamera({ hall: deps.roomRoot, collision: deps.collision, camera: deps.camera, seeThrough: model.glass });
+    this.her = { position: new Vector3(), facing: 0, riding: false, group: model.root, topHeight: 2 };
+    this.zone = this.buildZone();
+    this.sync();
+  }
+
+  /** The machine's one zone: "Play" when she walks up, "Drop!" while the claw is hers to drop. */
+  get interactZone(): InteractZone {
+    return this.zone;
+  }
+
+  /** She is playing — for the checks and for `Arcade`. */
+  get isPlaying(): boolean {
+    return this.playing;
+  }
+
+  /** The words on the screen now — for the checks. */
+  get saying(): string {
+    return this.hud?.saying ?? '';
+  }
+
+  /** The screen's words and the ✕, once there is a screen (headless, there is none). */
+  mountUi(uiRoot: HTMLElement): void {
+    if (this.hud) return;
+    const hud = new ClawHud(uiRoot);
+    hud.onClose(() => this.stop());
+    hud.onPoint((ndcX, ndcY) => {
+      this.pointerNdc.set(ndcX, ndcY);
+      this.pointerWanted = true;
+    });
+    this.hud = hud;
+  }
+
+  attachPlayer(player: Player): void {
+    this.player = player;
+  }
+
+  /**
+   * **Play**: hold her at the controls, facing the glass, and bring the camera
+   * down. Returns whether it started.
+   */
+  start(): boolean {
+    const player = this.player;
+    if (!player || player.riding || this.playing) return false;
+    if (this.game.phase === 'done') this.game.reset();
+    player.beginRide(this.holder);
+    // Standing at the counter, not sat in a seat (`KeychainShop`'s reason).
+    player.ridePosture = 'walking';
+    player.setScriptedWalk(0);
+    // Onto her spot, square to the glass, so the shot is the same however she walked up.
+    const facing = (ARCADE_CLAW_STAND.facing * Math.PI) / 180;
+    player.setRidePose(ARCADE_ORIGIN_X + ARCADE_CLAW_STAND.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_CLAW_STAND.z, facing);
+    this.playing = true;
+    this.finishing = false;
+    this.prize = null;
+    this.copyHer(player);
+    this.camera.start(this.placed.model.glass, this.cast(), this.her, this.framed());
+    this.hud?.show(true);
+    this.hud?.say('Move the claw, then press Drop!');
+    playOpenChime();
+    return true;
+  }
+
+  /** **Stop playing**: the ✕, Esc, or anything that asks for her back. She is put down on her spot. */
+  stop(): void {
+    const player = this.player;
+    const wasPlaying = this.playing;
+    this.playing = false;
+    this.finishing = false;
+    this.pointerWanted = false;
+    this.camera.cancel();
+    this.hud?.show(false);
+    this.hud?.say('');
+    if (player && player.rideHolder === this.holder) {
+      player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: player.facing });
+    }
+    // Mid-round, the machine finishes the round on its own; a revealed prize is put away.
+    if (wasPlaying && this.game.phase === 'done') this.putAway();
+  }
+
+  /** **Drop!** — from the chip, E, Enter or Space. */
+  drop(): boolean {
+    if (!this.playing || !this.game.drop()) return false;
+    this.buttonPressed = BUTTON_PRESS_SECONDS;
+    this.pointerWanted = false;
+    this.hud?.say('');
+    return true;
+  }
+
+  /** One frame. `inside` is whether she is in the arcade's room. */
+  update(context: FrameContext, inside: boolean): void {
+    const dt = context.dt;
+    if (this.playing && !inside) this.stop();
+    if (this.playing && !this.finishing) this.steer(context);
+    for (const event of this.game.update(dt)) this.hear(event);
+    this.buttonPressed = Math.max(0, this.buttonPressed - dt);
+    if (this.finishing && !this.camera.active) this.finish();
+    this.sync();
+    this.animatePrize();
+  }
+
+  /**
+   * Steps the close-up and writes the camera through it, returning the focus
+   * it claims — `Game.tick` folds that into its one `focusClaim`.
+   */
+  applyCamera(camera: IsoCamera, dt: number, inside: boolean): Readonly<Vector3> | null {
+    const player = this.player;
+    if (player) this.copyHer(player);
+    return this.camera.apply(camera, dt, this.her, inside);
+  }
+
+  dispose(): void {
+    this.hud?.dispose();
+  }
+
+  // ------------------------------------------------------------ private
+
+  private buildZone(): InteractZone {
+    return {
+      id: CLAW_MACHINE_ZONE,
+      label: 'The claw machine',
+      x: ARCADE_ORIGIN_X + ARCADE_CLAW_MACHINE.x,
+      y: ARCADE_FLOOR_Y + 1.2,
+      z: ARCADE_ORIGIN_Z + ARCADE_CLAW_MACHINE.z,
+      pickRadius: 1.2,
+      standX: ARCADE_ORIGIN_X + ARCADE_CLAW_STAND.x,
+      standZ: ARCADE_ORIGIN_Z + ARCADE_CLAW_STAND.z,
+      standRadius: CLAW_STAND_RADIUS,
+      verb: 'Play',
+      // While she plays, "Drop!" is this zone's chip — she is held, as on a ride.
+      selectableWhileRiding: true,
+      highlight: highlightObject(this.placed.placed),
+      actions: () => {
+        if (!this.playing) return pressAction('Play', () => this.start(), '🕹️');
+        if (this.game.canDrop && !this.finishing) return pressAction('Drop!', () => this.drop(), '⬇️');
+        return [];
+      },
+    };
+  }
+
+  /** The stick, the keys, a finger on the picture, and Space — while she aims. */
+  private steer(context: FrameContext): void {
+    const input = context.input;
+    if (input.justPressed('cancel')) {
+      this.stop();
+      return;
+    }
+    if (input.justPressed('jump')) this.drop();
+    // "Up the screen" is the way the camera looks, flattened — the shot's
+    // camera, which is not the rig's, so read off the lens itself.
+    const view = this.deps.camera.camera.getWorldDirection(this.scratch);
+    const basis = screenBasis(Math.atan2(-view.x, -view.z));
+    const worldX = basis.rightX * input.moveX + basis.upX * input.moveY;
+    const worldZ = basis.rightZ * input.moveX + basis.upZ * input.moveY;
+    // Into the machine's own frame (turned by its yaw).
+    const cos = Math.cos(ARCADE_CLAW_YAW);
+    const sin = Math.sin(ARCADE_CLAW_YAW);
+    const localX = worldX * cos - worldZ * sin;
+    const localZ = worldX * sin + worldZ * cos;
+    if (input.moveAmount > 0.05) {
+      this.pointerWanted = false;
+      this.game.steer(localX, localZ);
+    } else {
+      this.game.steer(0, 0);
+    }
+    this.lean.set(localX, localZ);
+    if (this.pointerWanted && this.game.phase === 'aim') this.aimAtPointer();
+  }
+
+  /** The spot under her finger, on the level the capsules lie at, into the machine's frame. */
+  private aimAtPointer(): void {
+    this.pointerWanted = false;
+    const camera = this.deps.camera.camera;
+    this.raycaster.setFromCamera(this.pointerNdc, camera);
+    const model = this.placed.model;
+    model.root.updateWorldMatrix(true, false);
+    // The capsules' level, in world terms: the room is its own flat space, so up is +Y.
+    this.scratch.set(0, model.capsuleY + CLAW_PRIZE_RADIUS, 0);
+    model.root.localToWorld(this.scratch);
+    this.plane.set(new Vector3(0, 1, 0), -this.scratch.y); // flat-ok: the arcade room is its own flat space off the sphere
+    if (!this.raycaster.ray.intersectPlane(this.plane, this.hit)) return;
+    model.root.worldToLocal(this.hit);
+    this.game.aimAt(this.hit.x, this.hit.z);
+  }
+
+  private hear(event: ClawEvent): void {
+    const hud = this.hud;
+    switch (event.kind) {
+      case 'grabbed':
+        hud?.say('Got one!');
+        break;
+      case 'empty':
+        hud?.say('Nothing there! Try again!');
+        break;
+      case 'slipped':
+        hud?.say('Oh! So close!');
+        break;
+      case 'ready':
+        // Back from a miss: the claw is home and hers again.
+        hud?.say('Have another go!');
+        break;
+      case 'in-the-chute':
+        hud?.say('It went in!');
+        playPurchaseChime();
+        break;
+      case 'opened': {
+        const prize = clawPrize(event.capsule);
+        this.prize = prize;
+        prize.grant();
+        paintPrize(this.prizeSprite, prize.glyph);
+        hud?.say(`You won ${prize.name}!`);
+        playSurpriseChime();
+        break;
+      }
+      case 'won':
+        // The reveal is over: the camera goes home, and she is let go when it gets there.
+        this.finishing = true;
+        this.camera.release();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** The camera is home after a win: let her go, and put the machine back for next time. */
+  private finish(): void {
+    this.finishing = false;
+    this.stop();
+    this.putAway();
+  }
+
+  private putAway(): void {
+    this.game.reset();
+    this.prize = null;
+    this.prizeSprite.visible = false;
+  }
+
+  private copyHer(player: Player): void {
+    this.her.position = player.position;
+    this.her.facing = player.facing;
+    this.her.group = player.group;
+    this.her.topHeight = player.topHeight;
+  }
+
+  /** What moves while she plays, and so hides nothing from the shot: the gantry, the claw, the capsules, the prize. */
+  private cast(): Object3D[] {
+    const model = this.placed.model;
+    return [model.railX, model.carriage, model.cable, model.claw, ...this.capsules.map((capsule) => capsule.root), this.prizeSprite];
+  }
+
+  /**
+   * What the frame must hold besides the case: the prize door, and the spot
+   * a won capsule opens in, so the reveal happens in shot. World metres.
+   */
+  private framed(): Vector3[] {
+    const root = this.placed.model.root;
+    root.updateWorldMatrix(true, false);
+    const points = [
+      new Vector3(CLAW_DOOR_X, CLAW_DOOR_BOTTOM_Y, CLAW_MACHINE_HALF_Z),
+      new Vector3(CLAW_REVEAL_POINT.x, CLAW_REVEAL_POINT.y + 0.45, CLAW_REVEAL_POINT.z),
+      new Vector3(CLAW_GLASS_MIN_X, CLAW_GLASS_TOP_Y, CLAW_GLASS_MIN_Z),
+      new Vector3(CLAW_GLASS_MAX_X, CLAW_GLASS_TOP_Y, CLAW_GLASS_MIN_Z),
+      new Vector3(CLAW_GLASS_MIN_X, CLAW_PIT_FLOOR_Y, CLAW_GLASS_MAX_Z),
+      new Vector3(CLAW_GLASS_MAX_X, CLAW_PIT_FLOOR_Y, CLAW_GLASS_MAX_Z),
+    ];
+    return points.map((point) => root.localToWorld(point));
+  }
+
+  /** Writes the game's state onto the model's nodes. */
+  private sync(): void {
+    const model = this.placed.model;
+    const game = this.game;
+    model.railX.position.z = game.clawZ;
+    model.carriage.position.x = game.clawX;
+    model.carriage.position.z = game.clawZ;
+    model.cable.position.x = game.clawX;
+    model.cable.position.z = game.clawZ;
+    model.cable.scale.y = Math.max(0.01, (CLAW_GANTRY_Y - game.clawY) / CLAW_CABLE_REST);
+    model.claw.position.set(game.clawX, game.clawY, game.clawZ);
+    for (const prong of model.prongs) {
+      prong.node.quaternion.copy(prong.rest).multiply(this.turn.setFromAxisAngle(this.axisX, game.prong));
+    }
+    // The joystick leans the way she steers; the button goes in when she drops.
+    const steering = this.playing && game.phase === 'aim';
+    const leanX = steering ? this.lean.x : 0;
+    const leanZ = steering ? this.lean.y : 0;
+    for (const node of model.joystick) {
+      node.rotation.x += ((leanZ * JOYSTICK_LEAN) - node.rotation.x) * 0.3;
+      node.rotation.z += ((-leanX * JOYSTICK_LEAN) - node.rotation.z) * 0.3;
+    }
+    model.dropButton.position.y = dropButtonRestY(model) - (this.buttonPressed > 0 ? BUTTON_TRAVEL : 0);
+    model.chuteFlap.rotation.x = game.doorAngle;
+    for (const [i, capsule] of game.capsules.entries()) {
+      const view = this.capsules[i];
+      if (!view) continue;
+      view.root.visible = capsule.state !== 'chute';
+      view.root.position.set(capsule.x, capsule.y, capsule.z);
+      // The top half pops off at the reveal and tumbles away.
+      const opened = capsule.state === 'open' ? Math.max(0, Math.min(1, (capsule.t - CLAW_REVEAL_OPEN_AT) / 0.4)) : 0;
+      view.top.position.set(-opened * 0.12, opened * 0.18, 0);
+      view.top.rotation.z = opened * 1.1;
+      view.top.visible = capsule.state !== 'open' || capsule.t < CLAW_REVEAL_OPEN_AT + 1.4;
+    }
+  }
+
+  /** The prize rises out of the opened capsule, grows, and bobs. */
+  private animatePrize(): void {
+    const won = this.game.won;
+    const sprite = this.prizeSprite;
+    if (!won || won.state !== 'open' || won.t < CLAW_REVEAL_OPEN_AT || !this.prize) {
+      sprite.visible = false;
+      return;
+    }
+    const s = Math.min(1, (won.t - CLAW_REVEAL_OPEN_AT) / 0.6);
+    const grow = s * s * (3 - 2 * s);
+    sprite.visible = true;
+    const size = 0.42 * grow;
+    sprite.scale.set(size, size, size);
+    sprite.position.set(won.x, won.y + 0.08 + 0.3 * grow + Math.sin(won.t * 4) * 0.02, won.z);
+    sprite.material.rotation = Math.sin(won.t * 3) * 0.15;
+  }
+}
+
+/** Where the drop button stands at rest: as built. */
+const buttonRest = new WeakMap<ClawMachineModel, number>();
+function dropButtonRestY(model: ClawMachineModel): number {
+  let y = buttonRest.get(model);
+  if (y === undefined) {
+    y = model.dropButton.position.y;
+    buttonRest.set(model, y);
+  }
+  return y;
+}
+
+/** The prize's picture: a glyph on a canvas, on a sprite that always faces her. */
+function prizeSprite(): Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const texture = new CanvasTexture(canvas);
+  const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.name = 'claw-prize';
+  sprite.renderOrder = 10;
+  sprite.userData['clawMachine'] = 'moves';
+  return sprite;
+}
+
+function paintPrize(sprite: Sprite, glyph: string): void {
+  const texture = sprite.material.map;
+  const canvas = texture?.image as HTMLCanvasElement | undefined;
+  const ctx = canvas?.getContext('2d');
+  if (!texture || !canvas || !ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // A soft glow behind it, so it shines.
+  const glow = ctx.createRadialGradient(128, 128, 10, 128, 128, 124);
+  glow.addColorStop(0, 'rgba(255, 246, 200, 0.95)');
+  glow.addColorStop(1, 'rgba(255, 246, 200, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.font = '170px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(glyph, 128, 140);
+  texture.needsUpdate = true;
+}

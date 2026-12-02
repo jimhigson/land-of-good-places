@@ -22,9 +22,11 @@ import { createArcadeExterior } from '../../art/models/arcadeAssets';
 import { ARCADE_ROOM } from '../interiors';
 import type { OpenAreaPoint } from '../dismount';
 import type { ArcadeRoomContent } from './room';
+import type { ClawMachine } from './clawMachine';
 import { ARCADE_FRONT_Z, ARCADE_TOP_Y } from './dimensions';
 import {
   ARCADE_ARRIVAL,
+  ARCADE_CLAW_STAND,
   ARCADE_FLOOR_Y,
   ARCADE_KEEB_SLOT,
   ARCADE_KEEB_STAND,
@@ -101,7 +103,9 @@ export class Arcade implements GameSystem {
   private readonly chase: (t: number) => void;
   private readonly from = new Vector3();
   private player: Player | null = null;
-  private room: { readonly content: ArcadeRoomContent; readonly keebZone: InteractZone } | null = null;
+  private room: { readonly content: ArcadeRoomContent; readonly keebZone: InteractZone; readonly claw: ClawMachine } | null = null;
+  /** The HUD's overlay, once `Game` has one — the claw machine's words and its ✕ go in it. */
+  private uiRoot: HTMLElement | null = null;
   private inside = false;
   private doorRefused = false;
   private restoreInto: ArcadeSpot | null = null;
@@ -160,7 +164,30 @@ export class Arcade implements GameSystem {
     const content = this.collision.ownedBy('arcade', () =>
       module.furnishArcadeRoom({ roomRoot: this.roomRoot, collision: this.collision, surfaces: this.surfaces }),
     );
-    this.room = { content, keebZone: this.keebZone(content) };
+    const claw = new module.ClawMachine(content.clawMachine, { roomRoot: this.roomRoot, collision: this.collision, camera: this.deps.camera });
+    if (this.player) claw.attachPlayer(this.player);
+    if (this.uiRoot) claw.mountUi(this.uiRoot);
+    this.room = { content, keebZone: this.keebZone(content), claw };
+  }
+
+  /** The claw machine's game (#825), once the room is furnished — for `Game`'s camera and the checks. */
+  get clawMachine(): ClawMachine | null {
+    return this.room?.claw ?? null;
+  }
+
+  /**
+   * The claw machine's close-up, this frame (#825): steps it and writes the
+   * camera through it, returning the focus it claims, or `null` — `Game.tick`
+   * folds the claim into its one `focusClaim`, as it does story time's.
+   */
+  applyClawCamera(camera: IsoCamera, dt: number): Readonly<Vector3> | null {
+    return this.room?.claw.applyCamera(camera, dt, this.inside) ?? null;
+  }
+
+  /** The HUD's overlay: the claw machine mounts its words and its ✕ in it. */
+  mountUi(uiRoot: HTMLElement): void {
+    this.uiRoot = uiRoot;
+    this.room?.claw.mountUi(uiRoot);
   }
 
   /** The furnished room, for the checks: its walls, its cabinets and their colliders. */
@@ -198,6 +225,7 @@ export class Arcade implements GameSystem {
 
   attachPlayer(player: Player): void {
     this.player = player;
+    this.room?.claw.attachPlayer(player);
   }
 
   /**
@@ -258,16 +286,24 @@ export class Arcade implements GameSystem {
     return true;
   }
 
+  /**
+   * `/claw-machine` (#825): into the room, standing at the claw machine's
+   * controls facing the glass — where its "Play" chip is offered.
+   */
+  requestClawMachine(): boolean {
+    return this.requestEnter(ARCADE_CLAW_STAND);
+  }
+
   /** The front door's band and the room's exit, for the checks and the invariants. */
   doorBands(): PortalBand[] {
     return [arcadeEntryBand(this.frame), arcadeExitBand()];
   }
 
-  /** Inside, the playable cabinet (once `Game` has wired it); outside, the building's entrance. */
+  /** Inside, the playable cabinet (once `Game` has wired it) and the claw machine; outside, the building's entrance. */
   interactZones(): InteractZone[] {
     const room = this.room;
     if (!this.inside || !room) return [this.exteriorEntranceZone()];
-    return this.playKeebKerb ? [room.keebZone] : [];
+    return this.playKeebKerb ? [room.keebZone, room.claw.interactZone] : [room.claw.interactZone];
   }
 
   /**
@@ -313,6 +349,8 @@ export class Arcade implements GameSystem {
       });
     }
     if (!this.spaces.isChanging && !player.riding) this.checkDoorways(player);
+    // The claw machine plays its round whether or not she stays to watch it.
+    this.room?.claw.update(context, this.inside && !this.spaces.isChanging);
     // Nobody falls out of the world: a slipped trigger lands her back at the arrival.
     if (this.inside && !this.spaces.isChanging && player.position.y < ARCADE_FLOOR_Y - 2) { // flat-ok: two metres under the arcade room's floor; the room is its own flat space at (0, -900), off the sphere
       this.enterRoom();
@@ -322,6 +360,8 @@ export class Arcade implements GameSystem {
 
   dispose(): void {
     // Nothing per-frame to tear down: the room's meshes and lights live in the scene graph.
+    // The claw machine's words and ✕ are DOM, though.
+    this.room?.claw.dispose();
   }
 
   // ------------------------------------------------------------ private

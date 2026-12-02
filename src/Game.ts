@@ -2472,6 +2472,16 @@ export class Game {
     const storyClaim = this.storyCamera.apply(this.camera, this.player, this.frameContext.dt);
     if (storyClaim) focusClaim = storyClaim;
 
+    // The arcade's claw machine (#825): pressing Play brings the camera down
+    // over her shoulder to the glass case, and it holds while she plays and
+    // goes home after a won capsule's reveal, or when she stops
+    // (`world/arcade/clawCamera.ts` — the exhibit camera's director again).
+    // It writes its own pose and zoom and claims the focus like the others;
+    // it can never hold with them — it is in the arcade, they are in the
+    // hall, the reading room and the park.
+    const clawClaim = this.world.arcade.applyClawCamera(this.camera, this.frameContext.dt);
+    if (clawClaim) focusClaim = clawClaim;
+
     // The keychain rack's zoomed picker (#331): the camera orbits the centre of
     // everything that must be in shot (`KeychainShop.viewFocus`) instead of the
     // player while `viewOpen`, at whatever zoom actually holds it

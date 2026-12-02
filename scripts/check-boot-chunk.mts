@@ -131,6 +131,13 @@ const LAZY_MODULES = [
   'src/world/arcade/room.ts',
   'src/art/models/arcadeRoomAssets.ts',
   'src/art/assets/arcadeRoomGlb.ts',
+  // The arcade's claw machine (#825): its model, its game, its close-up and its screen, built with the room.
+  'src/world/arcade/clawMachine.ts',
+  'src/world/arcade/clawGame.ts',
+  'src/world/arcade/clawCamera.ts',
+  'src/world/arcade/clawHud.ts',
+  'src/world/arcade/clawPrize.ts',
+  'src/art/models/clawMachineAssets.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

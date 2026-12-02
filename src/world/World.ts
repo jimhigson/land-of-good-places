@@ -1075,6 +1075,8 @@ export class World implements GameSystem {
     // picker — but the zoomed view it opens into does need its own ✕
     // (`world/KeychainShop.ts`'s own header).
     this.keychainShop.mountUi(uiRoot);
+    // The arcade's claw machine (#825): its words and its ✕ while she plays.
+    this.arcade.mountUi(uiRoot);
   }
 
   /**
