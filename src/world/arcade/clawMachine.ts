@@ -14,8 +14,6 @@ import { ClawHud } from './clawHud';
 import { clawPrize, type ClawPrize } from './clawPrize';
 import {
   CLAW_CABLE_REST,
-  CLAW_DOOR_BOTTOM_Y,
-  CLAW_DOOR_X,
   CLAW_GANTRY_Y,
   CLAW_GLASS_MAX_X,
   CLAW_GLASS_MAX_Z,
@@ -106,6 +104,7 @@ function movingParts(model: ClawMachineModel): Object3D[] {
 // ------------------------------------------------------------ the game
 
 export const CLAW_MACHINE_ZONE = 'arcade:claw-machine';
+export const CLAW_DROP_ZONE = 'arcade:claw-machine-drop';
 
 /** How close to her stand spot counts as standing at the machine, metres: a step either side. */
 const CLAW_STAND_RADIUS = 1.6;
@@ -148,7 +147,10 @@ export class ClawMachine {
   private readonly scratch = new Vector3();
   private readonly turn = new Quaternion();
   private readonly axisX = new Vector3(1, 0, 0);
-  private readonly zone: InteractZone;
+  /** "Play", round the whole machine, while she is not playing. */
+  private readonly playZone: InteractZone;
+  /** "Drop!", round its drop button, while she is. */
+  private readonly dropZone: InteractZone;
   private readonly holder: RideHolder = {
     holding: 'the claw machine',
     letGo: () => this.stop(),
@@ -172,13 +174,20 @@ export class ClawMachine {
     model.root.add(this.prizeSprite);
     this.camera = new ClawCamera({ hall: deps.roomRoot, collision: deps.collision, camera: deps.camera, seeThrough: model.glass });
     this.her = { position: new Vector3(), facing: 0, riding: false, group: model.root, topHeight: 2 };
-    this.zone = this.buildZone();
+    this.playZone = this.buildPlayZone();
+    this.dropZone = this.buildDropZone();
     this.sync();
   }
 
-  /** The machine's one zone: "Play" when she walks up, "Drop!" while the claw is hers to drop. */
+  /**
+   * **The machine's zone this frame**: "Play" round the whole machine when
+   * she walks up; once she plays, "Drop!" round its big red button — the
+   * chip a ride's chip is, at the bottom middle, so E, Enter, a tap and a
+   * click all press it — and the rainbow on the button she is pressing, not
+   * round the whole close-up.
+   */
   get interactZone(): InteractZone {
-    return this.zone;
+    return this.playing ? this.dropZone : this.playZone;
   }
 
   /** She is playing — for the checks and for `Arcade`. */
@@ -287,7 +296,7 @@ export class ClawMachine {
 
   // ------------------------------------------------------------ private
 
-  private buildZone(): InteractZone {
+  private buildPlayZone(): InteractZone {
     return {
       id: CLAW_MACHINE_ZONE,
       label: 'The claw machine',
@@ -299,14 +308,21 @@ export class ClawMachine {
       standZ: ARCADE_ORIGIN_Z + ARCADE_CLAW_STAND.z,
       standRadius: CLAW_STAND_RADIUS,
       verb: 'Play',
-      // While she plays, "Drop!" is this zone's chip — she is held, as on a ride.
-      selectableWhileRiding: true,
       highlight: highlightObject(this.placed.placed),
-      actions: () => {
-        if (!this.playing) return pressAction('Play', () => this.start(), '🕹️');
-        if (this.game.canDrop && !this.finishing) return pressAction('Drop!', () => this.drop(), '⬇️');
-        return [];
-      },
+      actions: () => (this.playing ? [] : pressAction('Play', () => this.start(), '🕹️')),
+    };
+  }
+
+  private buildDropZone(): InteractZone {
+    return {
+      ...this.buildPlayZone(),
+      id: CLAW_DROP_ZONE,
+      label: 'Drop the claw',
+      verb: 'Drop',
+      // She is held at the controls, as on a ride: this is the one thing she can press.
+      selectableWhileRiding: true,
+      highlight: highlightObject(this.placed.model.dropButton),
+      actions: () => (this.playing && this.game.canDrop && !this.finishing ? pressAction('Drop!', () => this.drop(), '⬇️') : []),
     };
   }
 
@@ -421,14 +437,16 @@ export class ClawMachine {
   }
 
   /**
-   * What the frame must hold besides the case: the prize door, and the spot
-   * a won capsule opens in, so the reveal happens in shot. World metres.
+   * What the frame must hold besides the case: the spot a won capsule opens
+   * in and its prize over it, so the reveal happens in shot, and the case's
+   * top back and front bottom corners. Not the prize door: it is under the
+   * ledge, right in front of her knees, and holding it would put the whole of
+   * her in the picture. World metres.
    */
   private framed(): Vector3[] {
     const root = this.placed.model.root;
     root.updateWorldMatrix(true, false);
     const points = [
-      new Vector3(CLAW_DOOR_X, CLAW_DOOR_BOTTOM_Y, CLAW_MACHINE_HALF_Z),
       new Vector3(CLAW_REVEAL_POINT.x, CLAW_REVEAL_POINT.y + 0.45, CLAW_REVEAL_POINT.z),
       new Vector3(CLAW_GLASS_MIN_X, CLAW_GLASS_TOP_Y, CLAW_GLASS_MIN_Z),
       new Vector3(CLAW_GLASS_MAX_X, CLAW_GLASS_TOP_Y, CLAW_GLASS_MIN_Z),

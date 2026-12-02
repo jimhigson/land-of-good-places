@@ -312,8 +312,9 @@ export function createClawMachine(): ClawMachineModel {
   const createCapsule = (colour: number): ClawCapsuleModel => {
     const capsule = new Group();
     capsule.name = 'prize-capsule';
-    const top = part('prize-capsule-top', half, paint(CAPSULE_TOPS[colour % CAPSULE_TOPS.length] ?? PALETTE.markerPink));
-    const bottom = part('prize-capsule-bottom', half, paint(CAPSULE_BOTTOM));
+    // No ink hull: an open hemisphere's hull is a ring, not an outline.
+    const top = part('prize-capsule-top', half, paint(CAPSULE_TOPS[colour % CAPSULE_TOPS.length] ?? PALETTE.markerPink), false);
+    const bottom = part('prize-capsule-bottom', half, paint(CAPSULE_BOTTOM), false);
     bottom.rotation.x = Math.PI;
     capsule.add(top, bottom);
     return { root: capsule, top, bottom };

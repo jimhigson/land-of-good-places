@@ -44,8 +44,14 @@ export const ARCADE_SHOT_ROOM: ShotRoom = {
 /** While she plays, the stick is the claw's: nothing she presses takes the camera back. */
 const PLAYING: ShotInput = { manualMoveActive: false, justPressed: () => false };
 
-/** The shot we would draw by hand: a little over her right shoulder, high enough to look down into the case. */
-const CLAW_IDEAL = { swing: 20, back: 2.4, height: 3.3 } as const;
+/**
+ * The shot we would draw by hand: high over her head and close behind her,
+ * looking down through the front glass into the pit, so she is a head at the
+ * bottom of the picture and the case is the rest of it. (Lower, over her
+ * shoulder like an exhibit's, she filled the frame: the case is an arm's
+ * length in front of her, not across a hall.)
+ */
+const CLAW_IDEAL = { swing: 0, back: 1.6, height: 4.3 } as const;
 
 /** How far in from the screen's edges the case is held, as a share of the half-frame. */
 export const CLAW_FRAME_MARGIN = 0.12;

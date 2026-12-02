@@ -60,6 +60,7 @@ export class ClawHud {
     this.words.className = 'claw-say';
     this.words.setAttribute('role', 'status');
     this.words.setAttribute('aria-live', 'polite');
+    this.words.dataset.empty = 'true';
     const closeWrap = document.createElement('div');
     closeWrap.className = 'claw-close';
     this.close = document.createElement('button');
