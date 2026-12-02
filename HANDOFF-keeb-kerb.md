@@ -176,7 +176,17 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
      swapped -> "a blink shows cell 0,0.25, not 'shut'"; ear raise sign flipped -> "ear-L-0 rests 0.360
      rad from the Artist's pose". Green: 0.002 into her (most 0.02), 0.86 off aim, rest 0.040 (most 0.05).
    - Charm byte-identical (droop.mts + cmp) after all of this.
-   - NEXT: boot-chunk/precache, browser check, phone memory (2048 atlas), snapshot, pet note to main.
+   - check:boot-chunk ok (glbs are lazy chunks: hero 1.38 MB, pet 305 KB; both in sw.js precache).
+     check:keeb-kerb-browser green on 5841 (115 programs before == after). check:flat-primitives:
+     two object-local expressions marked flat-ok (83226728).
+   - PHONE MEMORY (scratchpad gpumem.mts wraps texStorage2D/texImage2D/bufferData, 390x844 dpr3):
+     the atlas is ONE GL texture 2048x1024 = 10.7 MB with mips (eye/mouth clones share it);
+     textures 101.1 -> 111.7 MB vs fc4c13f8 primitive; buffers 39.5 -> 39.6 MB; JS heap ~+2-3 MB.
+   - Snapshot 83226728 on http://192.168.0.99:5843/keeb-kerb?level=1 (PID 20534, armed 17:3x), sent
+     to main with the pet note (loadKeebKerbAsset('pet') + createKeebKerbGlbFigure(asset,
+     {outlines, earPhysics: TUNING})). Screenshots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-glb-{looks,phone}.png
+   - CI: NO workflow runs created for any push since be2afda5 (16:34) - no check suites at all;
+     other branches run. Asked main whether to dispatch / empty-commit. Full check + procgen run locally.
    - (old note) then personas (Jim approved the Blender personas: base cheerful, Bubble
      dreamy/giggly, Spark cross, Leaf shy, Boing excitable; behaviour + reactions, tuning in tuning.ts);
      then merge art/keeb-kerb-blender @2b0b3029 and swap to the glb (contract: 4 bones + tip per ear,
