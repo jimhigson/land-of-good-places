@@ -77,10 +77,19 @@
  *
  * ## Proving it red
  *
- * `CHECK_CAMERA_FRAMING_MUTATE=no-band` switches the band off in the page
- * (`IsoCamera.holdInBand` answers "nothing to do"), and the zoom and look cases
- * must go red. Run against `main` before the fix, the same cases go red too:
- * see PR #793 for both transcripts and the geometry they were proved against.
+ * - Against `main` before the fix (a38f4e7d, park seed 5): **17 fouls** —
+ *   every closest-zoom walk on the desktop (feet to 1.061, the top of her hat
+ *   to -0.126, i.e. off the top), the iPhone's (0.853), and every drag on both
+ *   (feet to 1.197 after dragging down; 1.007 of the half-width sideways).
+ *   Every zoom-1 key and tap case passed there too, as measured before the fix.
+ * - `CHECK_CAMERA_FRAMING_MUTATE=no-band` switches the band off in the page
+ *   (`IsoCamera.holdInBand` answers "nothing to do"); the zoom and drag cases
+ *   must go red.
+ * - `CHECK_CAMERA_FRAMING_MUTATE=snap` jumps the lens 0.6 m every sixty frames
+ *   and `=shake` rocks it 0.15 m either way every frame; the snap and shake
+ *   clauses must go red on the plainest walk.
+ *
+ * PR #793 carries the transcripts.
  *
  * Needs a Chromium install (`channel: 'chromium'`) and the **dev** server —
  * it reads `window.game`, which `main.ts` publishes only under
@@ -94,7 +103,8 @@ import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 const BASE = (process.env.CHECK_CAMERA_FRAMING_URL ?? process.env.CHECK_WALKING_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_CAMERA_FRAMING_SEED ?? CANONICAL_PARK_SEED);
 const MUTATE = process.env.CHECK_CAMERA_FRAMING_MUTATE ?? '';
-if (MUTATE !== '' && MUTATE !== 'no-band') throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: no-band`);
+const MUTATIONS = ['no-band', 'snap', 'shake'];
+if (MUTATE !== '' && !MUTATIONS.includes(MUTATE)) throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: ${MUTATIONS.join(', ')}`);
 /** `CHECK_CAMERA_FRAMING_ONLY=desktop` or `=iphone` runs one screen; anything else both. */
 const ONLY = process.env.CHECK_CAMERA_FRAMING_ONLY ?? '';
 /** `CHECK_CAMERA_FRAMING_PARTS=taps,zoom` runs only those parts — for working on the check, never CI. */
@@ -268,10 +278,19 @@ async function install(page: Page): Promise<void> {
     w.__anchor = g.player.position.clone();
     const point = g.player.position.clone();
     const update = camera.update;
+    let mutated = 0;
     camera.update = function (this: any, ...args: unknown[]) {
       update.apply(this, args);
       if (!w.__recording) return;
       const lens = this.camera;
+      // The smoothness clauses' own red proofs: a camera that jumps 0.6 m
+      // every sixty frames, and one that rocks 0.15 m either way every frame.
+      if (mutate === 'snap' || mutate === 'shake') {
+        mutated += 1;
+        const by = mutate === 'snap' ? 0.6 * Math.floor(mutated / 60) : mutated % 2 ? 0.15 : -0.15;
+        lens.position.addScaledVector(this.right, by);
+        lens.updateMatrixWorld();
+      }
       const feet = point.copy(g.player.position).project(lens);
       const feetX = (feet.x + 1) / 2;
       const feetY = (1 - feet.y) / 2;
