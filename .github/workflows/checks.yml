@@ -104,11 +104,14 @@ jobs:
         # `check:served-static-freeze` and `check:served-dom-churn`. None of the
         # three had run on a hosted runner when they were wired in.
         #
-        # `check:tap-open-ground` (#797) is in 10 and 12, half the checked-in
-        # parks each (`check:served-tap-open-ground` and `-2`): each park runs
-        # 90 s of its world before tapping, ~70 s a park on the hosted runner.
-        # Those were the two shortest shards (~4.3 and ~2.4 min on CI run
-        # 46855528322); with it they took 13.8 and 13.0 min (run 46865979238).
+        # `check:tap-open-ground` (#797) taps every checked-in park after 90 s
+        # of its world: 70–107 s a park here, measured on runs 46865979238 and
+        # 46872873872 (61–99 s to boot and run, 4–9 s to tap). Split in two it
+        # made shard 10 CI's slowest (18.3 min), so it is split four ways,
+        # four parks each, onto the four lightest shards on main's last three
+        # runs (46855528322, 46866889167, 46874922681): `-1` in 12 (2.3–2.5
+        # min), `-2` in 8 (4.7–4.9), `-3` in 10 (4.2–5.2) and `-4` in 2
+        # (6.1–7.9). A quarter adds ~5–7.5 min to each.
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made
