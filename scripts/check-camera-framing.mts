@@ -68,10 +68,11 @@
  *   {@link SNAP_SLACK} times the furthest *she* could have moved in that frame
  *   at her fastest over the last second, plus {@link SNAP_FLOOR_M}. A follow
  *   cannot outrun the thing it follows; a camera that jumps does.
- * - **No shake.** That same point's motion on screen may not reverse from one
- *   frame to the next with both steps over {@link SHAKE_FLOOR} of the frame. A
- *   smooth follow turns a corner over many frames; a dithering one flips every
- *   frame.
+ * - **No shake.** That same point's motion on screen may not zig-zag — there,
+ *   back and there again on three frames running, every step over
+ *   {@link SHAKE_FLOOR} of the frame. A smooth follow turns a corner over many
+ *   frames, and one bump in the ground is one reversal; a dithering camera
+ *   flips every frame.
  *
  * Both are taken with the camera's breath held still (`IsoCamera.breath`, the
  * test hook it exists for), so the motion measured is the follow's alone.
@@ -108,6 +109,21 @@ const MUTATIONS = ['no-band', 'snap', 'shake'];
 if (MUTATE !== '' && !MUTATIONS.includes(MUTATE)) throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: ${MUTATIONS.join(', ')}`);
 /** `CHECK_CAMERA_FRAMING_ONLY=desktop` or `=iphone` runs one screen; anything else both. */
 const ONLY = process.env.CHECK_CAMERA_FRAMING_ONLY ?? '';
+/**
+ * **Frames are simulated, not drawn**, unless `CHECK_CAMERA_FRAMING_DRAW=1`.
+ * Nothing here reads a pixel: every number is her position projected through
+ * the camera the frame would have been drawn with. Skipping the draw keeps
+ * everything else real — input, her walking, the camera's follow and band,
+ * the scene's world matrices (updated exactly as `WebGLRenderer.render`
+ * updates them before it draws) — and it is what lets this run inside CI's
+ * budget at all: on a software-rendered runner the park draws about 0.7
+ * frames a second (measured, first CI run of this check, killed by its
+ * watchdog with 18 of 34 desktop cases done). The control: drawn and undrawn
+ * runs on the same machine give the same numbers (PR #793).
+ */
+const DRAW = process.env.CHECK_CAMERA_FRAMING_DRAW === '1';
+/** `CHECK_CAMERA_FRAMING_CPU_THROTTLE=n` slows the page n times (CDP) — to reproduce a slow runner locally. */
+const THROTTLE = Number(process.env.CHECK_CAMERA_FRAMING_CPU_THROTTLE ?? 1);
 /** `CHECK_CAMERA_FRAMING_PARTS=taps,zoom` runs only those parts — for working on the check, never CI. */
 const ALL_PARTS = ['keys', 'taps', 'zoom', 'drag', 'bridge'] as const;
 const PARTS = new Set((process.env.CHECK_CAMERA_FRAMING_PARTS ?? ALL_PARTS.join(',')).split(','));
@@ -224,10 +240,19 @@ function checkGameBands(): void {
  * holds its breath still. Installed once per page; `record` switches it on.
  */
 async function install(page: Page): Promise<void> {
-  await page.evaluate((mutate) => {
+  await page.evaluate(({ mutate, draw }) => {
     const w = window as unknown as { game: any; __frames: unknown[]; __recording: boolean; __anchor: any };
     const g = w.game;
     const camera = g.camera;
+    if (!draw) {
+      const renderer = g.engine.renderer;
+      renderer.render = (scene: any, lens: any) => {
+        if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+        if (lens.parent === null && lens.matrixWorldAutoUpdate) lens.updateMatrixWorld();
+      };
+      renderer.clear = () => undefined;
+      renderer.clearDepth = () => undefined;
+    }
     camera.breath = (_seconds: number, out: { yawDegrees: number; pitchDegrees: number; reach: number }) => {
       out.yawDegrees = 0;
       out.pitchDegrees = 0;
@@ -318,7 +343,7 @@ async function install(page: Page): Promise<void> {
         z: g.player.position.z,
       });
     };
-  }, MUTATE);
+  }, { mutate: MUTATE, draw: DRAW });
 }
 
 const gameTime = (page: Page): Promise<number> =>
@@ -399,11 +424,13 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
   let shakes = 0;
   let shakeDetail = '';
   let previous: { x: number; y: number } | null = null;
+  let earlier: { x: number; y: number } | null = null;
   for (let i = 1; i < live.length; i += 1) {
     const f = live[i]!;
     const before = live[i - 1]!;
     if (Math.abs(f.zoom - before.zoom) > 1e-4 || f.dt <= 0) {
       previous = null;
+      earlier = null;
       continue;
     }
     const recent = live.filter((g) => g.t <= f.t && g.t >= f.t - 1);
@@ -415,16 +442,24 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
     }
     // As shares of the frame: half a unit of NDC is a quarter of it, so /2.
     const step = { x: (f.anchorNdcX - before.anchorNdcX) / 2, y: (f.anchorNdcY - before.anchorNdcY) / 2 };
-    if (previous) {
+    // A zig-zag: there, back, there again, every step over the floor. One
+    // reversal is not shake — she crossed a bump, and the camera went up and
+    // came down with her; at twelve frames a second that is two big steps
+    // (measured: 0.23% then -0.33% on a 20x-throttled run, the slow runner's
+    // rate). Shake is the motion that keeps changing its mind.
+    if (previous && earlier) {
       for (const axis of ['x', 'y'] as const) {
-        const a = previous[axis];
-        const b = step[axis];
-        if (Math.sign(a) !== Math.sign(b) && Math.abs(a) > SHAKE_FLOOR && Math.abs(b) > SHAKE_FLOOR) {
+        const a = earlier[axis];
+        const b = previous[axis];
+        const c = step[axis];
+        const big = (v: number): boolean => Math.abs(v) > SHAKE_FLOOR;
+        if (Math.sign(a) !== Math.sign(b) && Math.sign(b) !== Math.sign(c) && big(a) && big(b) && big(c)) {
           shakes += 1;
-          shakeDetail ||= `${axis} ${(a * 100).toFixed(2)}% then ${(b * 100).toFixed(2)}% of the frame (${at(f)})`;
+          shakeDetail ||= `${axis} ${(a * 100).toFixed(2)}%, ${(b * 100).toFixed(2)}%, ${(c * 100).toFixed(2)}% of the frame (${at(f)})`;
         }
       }
     }
+    earlier = previous;
     previous = step;
   }
   if (worstSnap.ratio > 1) result.fouls.push(`${label}: the camera snapped — the park moved ${worstSnap.detail}`);
@@ -438,7 +473,12 @@ function report(screen: Screen, result: CaseResult): void {
       `side ${result.side.toFixed(3)}  walked ${result.walked.toFixed(1)} m  (${result.frames} frames)` +
       (result.fouls.length ? '  FOUL' : ''),
   );
-  for (const foul of result.fouls) fouls.push(`${screen.name}: ${foul}`);
+  // Said now as well as at the end: a run killed by CI's watchdog never
+  // reaches the end, and a FOUL with no reason is no use to anybody.
+  for (const foul of result.fouls) {
+    say(`    FOUL: ${foul}`);
+    fouls.push(`${screen.name}: ${foul}`);
+  }
 }
 
 /**
@@ -533,6 +573,10 @@ async function boot(browser: Browser, screen: Screen, path: string): Promise<Pag
     hasTouch: screen.touch,
   });
   const page = await context.newPage();
+  if (THROTTLE > 1) {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
+  }
   page.on('pageerror', (error) => fouls.push(`${screen.name} ${path}: page error — ${String(error).split('\n')[0]}`));
   await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!(window as any).game?.player, undefined, { timeout: 300_000 });
@@ -709,6 +753,8 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
 }
 
 checkGameBands();
+if (!DRAW) note('check:camera-framing: frames are simulated, not drawn (CHECK_CAMERA_FRAMING_DRAW=1 to draw them) — every number is the camera\'s own projection, no pixel is read');
+if (THROTTLE > 1) note(`check:camera-framing: CPU throttled ${THROTTLE}x`);
 for (const name of ALL_PARTS) {
   if (!part(name)) note(`check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "${name}" — it was NOT measured this run`);
 }
@@ -723,8 +769,10 @@ for (const screen of SCREENS) {
     continue;
   }
   const browser = await chromium.launch({ channel: 'chromium', headless: true });
+  const started = Date.now();
   try {
     await walkTheScreen(browser, screen);
+    say(`  (${screen.name} took ${((Date.now() - started) / 1000).toFixed(0)} s of wall clock)`);
   } catch (error) {
     fouls.push(`${screen.name}: threw — ${String(error).slice(0, 400)}`);
   } finally {
