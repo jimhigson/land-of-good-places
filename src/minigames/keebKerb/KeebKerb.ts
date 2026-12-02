@@ -53,6 +53,8 @@ export interface KeebKerbDebug {
   readonly reached: number;
   readonly progressCalls: readonly number[];
   readonly completeCalls: number;
+  /** Where Keeb-Kerb's feet are on screen, 0..1 from the top left: for close-up screenshots. */
+  heroOnScreen(): { readonly x: number; readonly y: number };
 }
 
 class KeebKerb implements MiniGame {
@@ -110,6 +112,10 @@ class KeebKerb implements MiniGame {
         },
         get sim() {
           return game.sim;
+        },
+        heroOnScreen() {
+          const at = game.view.hero.root.position.clone().project(game.view.camera);
+          return { x: (at.x + 1) / 2, y: (1 - at.y) / 2 };
         },
         get reached() {
           return game.reached;
