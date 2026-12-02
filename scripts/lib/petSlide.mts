@@ -574,7 +574,18 @@ export async function petSlide(
       pets: readonly { readonly displayName: string; readonly root: unknown }[],
     ): { child: number; pets: [string, number][]; total: number } {
       const caster = new Raycaster();
-      const targets = [slide.group, building.gardenRoot, childRoot, parade.group];
+      // **The bodies being counted, and everything that can stand in front of
+      // them** — asked in that order, which is the same answer as asking all
+      // four at once and much cheaper (#803). A ray's first hit is hers or a
+      // companion's exactly when it meets one of them, and nothing in the
+      // chute or the garden is nearer than that: so the scene, whose batched
+      // meshes cost every ray thousands of triangles, is only asked about the
+      // rays that land on a body, and only out to that body. Everything else
+      // in the frame is the same "not her, not a pet" it always was. It took
+      // `check:pet-slide` from riding one companion to riding every body that
+      // can ride without multiplying its time: 92% of a descent was this loop.
+      const subjects = [childRoot, parade.group];
+      const occluders = [slide.group, building.gardenRoot];
       let child = 0;
       const counts = pets.map((pet): [string, number] => [pet.displayName, 0]);
       for (let iy = 0; iy < RASTER_H; iy += 1) {
@@ -582,8 +593,11 @@ export async function petSlide(
         for (let ix = 0; ix < RASTER_W; ix += 1) {
           const ndcX = (2 * (ix + 0.5)) / RASTER_W - 1;
           caster.setFromCamera({ x: ndcX, y: ndcY } as never, camera as never);
-          const hit = caster.intersectObjects(targets as never[], true)[0];
+          caster.far = Infinity;
+          const hit = caster.intersectObjects(subjects as never[], true)[0];
           if (!hit) continue;
+          caster.far = hit.distance;
+          if (caster.intersectObjects(occluders as never[], true).length > 0) continue;
           if (isDescendantOf(hit.object, childRoot)) {
             child += 1;
             continue;
