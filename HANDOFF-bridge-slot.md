@@ -63,3 +63,10 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
   in the slot; SimPlayer's 'jump' there is a hop with 10 m/s pushes). Proof used instead: browser-place.mjs
   stands her at the census landing (no put-down) and along the slot: before = 0.26-0.46 m into solids, the
   game's own wedge rescue moves her; after = plinth top, overlap 0, walks off. Fixture vite on 5891.
+- 5 cm proud (2775fddd): validate:parks then rejected seed 4 at 2 cm (rail within 9.1 mm). At 5 cm nearest
+  plinth plane pair: 39.1 mm (seed 4), 46.3 mm (seed 0) — scratch coplanar-plinth.mts. Full acceptance on CI
+  "Parks / Park N still accepted".
+- Browser after (5 cm): 0/5 overlapping, 0 rescues, walks off onto the line. Before: 4/5 at 0.26-0.46 m,
+  4 rescues. Shots on qa-screenshots bridge-slot/ (after shots replaced with the 5 cm run, 0378aad4).
+- Fixture check:solids-park at 2 cm: wedge clause green (40943); 3 reds are #792's own. 5 cm re-run pending.
+- PR #820 (draft). #814 next: own branch off main.
