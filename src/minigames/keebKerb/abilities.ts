@@ -36,8 +36,10 @@ export interface AbilityInfo {
   /** Main and accent colours, for the accessory, the hint on the creature, the dropped star and the effects. */
   readonly colour: number;
   readonly accent: number;
-  /** One line said when she gains it. */
+  /** One line said when she gains it, at a keyboard. */
   readonly tip: string;
+  /** The same, on a touch screen: it names the button she taps (the action button shows {@link verb}). */
+  readonly touchTip: string;
   /** The action button's word while she has it. */
   readonly verb: string;
 }
@@ -51,6 +53,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0x8fd8ff,
     accent: 0xe6f8ff,
     tip: 'Bubble! Press X to blow bubbles!',
+    touchTip: 'Bubble! Tap the Bubble button to blow bubbles!',
     verb: 'Bubble',
   },
   spark: {
@@ -61,6 +64,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0xffd23f,
     accent: 0xfff3a0,
     tip: 'Spark! Press X to zap!',
+    touchTip: 'Spark! Tap the Zap! button to zap!',
     verb: 'Zap!',
   },
   leaf: {
@@ -71,6 +75,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0x6fcf5a,
     accent: 0xc2f28f,
     tip: 'Leaf! Press X to spin and glide!',
+    touchTip: 'Leaf! Tap the Spin! button to spin and glide!',
     verb: 'Spin!',
   },
   boing: {
@@ -81,6 +86,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0xb28cff,
     accent: 0xe4d6ff,
     tip: 'Boing! Press X to bounce — and again to stomp!',
+    touchTip: 'Boing! Tap the Boing! button to bounce — and again to stomp!',
     verb: 'Boing!',
   },
 };

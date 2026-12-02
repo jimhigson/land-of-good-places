@@ -343,17 +343,18 @@ class KeebKerb implements MiniGame {
       for (const event of sim.events) {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
-        if (event.kind === 'gain' && event.ability) this.hud?.say(ABILITY[event.ability].tip, 2.4);
+        // Every tip names what she presses on the screen she has: a key, or a button to tap.
+        const touch = this.controls?.touchSeen ?? false;
+        if (event.kind === 'gain' && event.ability) this.hud?.say(touch ? ABILITY[event.ability].touchTip : ABILITY[event.ability].tip, 2.4);
         // A friend with a power in her cheeks: say how to take it, the first few times.
         if (event.kind === 'swallow' && event.ability && this.swallowTips < 3) {
           this.swallowTips += 1;
-          const touch = this.controls?.touchSeen ?? false;
           this.hud?.say(touch ? `Tap ▼ to swallow — get ${ABILITY[event.ability].name}!` : `Press ↓ to swallow — get ${ABILITY[event.ability].name}!`, 2.4);
         }
         if (event.kind === 'fall') {
           // The second fall in a level gets the one tip that makes every pit easy.
           this.fallsThisLevel += 1;
-          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : 'Tap Jump in the air to float!', 2.2);
+          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : touch ? 'Tap Jump in the air to float!' : 'Press Space in the air to float!', 2.2);
         }
         if (event.kind === 'goal' && this.phase === 'play') this.reachGoal();
       }
