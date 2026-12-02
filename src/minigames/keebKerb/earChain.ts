@@ -395,6 +395,7 @@ export class EarChain {
     const wind = this.windWorld.copy(drive.wind).add(drive.anchor).applyMatrix4(frame).sub(anchor);
     // The pull this step: gravity along her own down, and the wind.
     const pull = wind.addScaledVector(drive.down, tuning.earGravity * drive.scale);
+    // flat-ok: the head's own up, turned into the world by its frame (not the world's +Y)
     if (drive.holds) pull.addScaledVector(this.headUp.set(0, 1, 0).transformDirection(frame), tuning.earGravity * drive.scale);
     pull.multiplyScalar(h * h);
     const swing = this.c;

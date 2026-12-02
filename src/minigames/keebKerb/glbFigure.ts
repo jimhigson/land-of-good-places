@@ -271,7 +271,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       const position = mesh.geometry.getAttribute('position');
       for (let i = 0; i < position.count; i++) {
         v.fromBufferAttribute(position, i);
-        const k = Math.round((v.y - middleY) / 0.01);
+        const k = Math.round((v.y - middleY) / 0.01); // flat-ok: the model's own bind space, heights up her body
         bands.set(k, Math.max(bands.get(k) ?? 0, Math.hypot(v.x, v.z)));
       }
     }
