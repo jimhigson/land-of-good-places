@@ -3121,6 +3121,16 @@ kbd {
   pointer-events: none;
 }
 
+/* The buttons too: `.action-chip` opts back in to `pointer-events: auto`, and a
+   child's `auto` beats its parent's `none` — so a hidden chip, faded to
+   nothing where it last stood, still caught every tap on that spot. With the
+   map open from the hotel's breakfast room, "Use the toilet!" sat unseen over
+   the hotel on the map and a tap there did nothing at all (#794's re-QA,
+   measured with `elementFromPoint`). */
+.action-chips[data-show='false'] .action-chip {
+  pointer-events: none;
+}
+
 /* Nor while the iris is shut. A chip is the call to action for the thing she
    is standing beside, and behind a closing iris that thing is about to be
    gone: a map pick from the hotel desk showed "Check in here!" over the iris

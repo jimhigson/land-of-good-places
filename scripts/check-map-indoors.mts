@@ -571,6 +571,9 @@ let chipCasesArmed = 0;
  */
 const ENTRANCE_STAND_REACH = 7;
 
+/** How long, in world seconds, a case with `chipUp` waits for the room's chip to be drawn. */
+const CHIP_WAIT_SECONDS = 8;
+
 /**
  * **From the park, a tap anywhere on a building walks her to its door** — its
  * `wayOut()`, the doormat — never to the tapped point inside its shell, which
@@ -788,11 +791,16 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
       g.player.teleportTo(best.standX, best.y, best.standZ, g.player.facing);
       return best.id as string;
     });
-    await runWorld(page, 0.5);
-    const chip = await page.evaluate(() => {
-      const chips = document.querySelector<HTMLElement>('.action-chips');
-      return chips?.dataset.show === 'true' ? (chips.textContent ?? '') : null;
-    });
+    // Up to a few seconds: a greeting can hold the label space first (the
+    // hotel's receptionist says good morning, and the chip waits its turn).
+    let chip: string | null = null;
+    for (let waited = 0; zone && chip === null && waited < CHIP_WAIT_SECONDS; waited += 0.5) {
+      await runWorld(page, 0.5);
+      chip = await page.evaluate(() => {
+        const chips = document.querySelector<HTMLElement>('.action-chips');
+        return chips?.dataset.show === 'true' ? (chips.textContent ?? '') : null;
+      });
+    }
     if (!zone || !chip) fail(`${visit.name}: no action chip could be put up in the room (zone ${zone ?? 'none'}), so "hidden behind the iris" asserts nothing here`);
     else say(`    stood at ${zone}: its chip "${chip}" is up`);
     await page.screenshot({ path: `${SHOT_DIR}/${visit.name.replace(/[^a-z0-9]+/gi, '-')}-chip-up.png` });
