@@ -164,3 +164,11 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
 - Local green: tsc, typecheck:test, check:assets, check:backpack-peek, check:hotel, check:exits,
   check:gondola-sightline, vitest arcade test. Pending: check:pet-slide, build + check:boot-chunk, served browser check.
 - Gap (not fixed, pre-existing): no check naps every companion against its canopy (check:hotel naps 2 casts only).
+- check:pet-slide GREEN (Keeb-Kerb 10.9% of chase frame). Served browser check GREEN on the glb (appears 3.1 s,
+  caught 6.8 s, 73 looks clear). Screenshots: qa-screenshots keeb-kerb-pet/glb/{arcade-wild-glb-keeb-kerb,
+  arcade-glb-keeb-kerb-in-her-line}.png (HTTP 200).
+- BLOCKED: check:boot-chunk RED — clause 4: lazy chunks KeebKerb-*.js and keebKerbPetFigure-*.js both import the
+  shared tuning-*.js (63 KB: glbAsset+glbFigure+tuning). Fix needs a decision (asked coordinator):
+  (1) re-export createKeebKerbGlbFigure/loadKeebKerbAsset/TUNING from minigames/keebKerb/KeebKerb.ts and load the pet
+  via the game's chunk (chunkPart on src/minigames/keebKerb/KeebKerb.ts; delete keebKerbPetFigure.ts) — RECOMMENDED,
+  touches #795's dir; (2) boot them (contradicts #795 LAZY_MODULES); (3) vite chunk groups (fragile).
