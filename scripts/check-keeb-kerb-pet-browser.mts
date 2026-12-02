@@ -45,8 +45,12 @@ const SEED = CANONICAL_PARK_SEED;
 const PET_ID = KEEB_KERB_PET.id;
 /** A cold dev server builds the park on first visit; the other served checks allow the same. */
 const BOOT_TIMEOUT_MS = 240_000;
-/** Holding ↑ from the doormat crosses the door's band in under two seconds. */
-const WALK_IN_MS = 12_000;
+/**
+ * Holding ↑ from the doormat crosses the door's band in 4 to 7 s locally. The
+ * budget is wall time on a machine that may be starved of frames, so it is
+ * generous; it is a walk of a few metres, not something to race.
+ */
+const WALK_IN_MS = 30_000;
 /** How long the room has to show a Keeb-Kerb once she is in it: its first appearance is 1.5 s. */
 const APPEARS_MS = 12_000;
 /** How long she watches it before chasing, and how far it must cover in that time to count as wandering. */
@@ -200,6 +204,8 @@ try {
   );
   await page.waitForTimeout(2500);
   let r = await room(page);
+  /** Whether she caught it: the reload clauses only mean anything once she has. */
+  let caught = false;
   if (r.inside) fail('/arcade-door put her inside the room, not at the door');
   if (r.line.includes(PET_ID)) fail(`a fresh profile already has a Keeb-Kerb in her line: ${r.line.join(', ')}`);
   else ok(`fresh profile: no Keeb-Kerb in her line (${r.line.join(', ') || 'nobody'})`);
@@ -305,6 +311,7 @@ try {
       if (!r.line.includes(PET_ID)) {
         fail(`no Keeb-Kerb in her line after ${CHASE_MS / 1000} s of chasing (${taps} clicks on it, ${chips} "Catch it!" presses, ${walks} walks towards it; line: ${r.line.join(', ')})`);
       } else {
+        caught = true;
         ok(`caught: Keeb-Kerb is in her line after ${taps} clicks on it, ${chips} "Catch it!" presses and ${walks} walks towards it, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
         await page.waitForTimeout(1500);
         await shot(page, '2-caught');
@@ -339,27 +346,32 @@ try {
     }
   }
 
-  // After a reload of the saved game, straight back into the room.
-  await page.goto(`${BASE}/arcade?seed=${SEED}`);
-  await page.waitForFunction(
-    () => {
-      const g = (globalThis as { game?: any }).game;
-      return g?.world?.arcade?.playerIsInside === true && !g.world.arcade.isChanging;
-    },
-    undefined,
-    { timeout: BOOT_TIMEOUT_MS, polling: 200 },
-  );
-  let back = await room(page);
-  const backStarted = Date.now();
-  while (Date.now() - backStarted < STAYS_GONE_MS && back.wild.length === 0) {
-    await page.waitForTimeout(250);
-    back = await room(page);
+  // After a reload of the saved game, straight back into the room — only
+  // worth asking once she has caught it; otherwise the failure above says why.
+  if (!caught) {
+    process.stderr.write('  note: the reload clauses were not run, because she never caught it\n');
+  } else {
+    await page.goto(`${BASE}/arcade?seed=${SEED}`);
+    await page.waitForFunction(
+      () => {
+        const g = (globalThis as { game?: any }).game;
+        return g?.world?.arcade?.playerIsInside === true && !g.world.arcade.isChanging;
+      },
+      undefined,
+      { timeout: BOOT_TIMEOUT_MS, polling: 200 },
+    );
+    let back = await room(page);
+    const backStarted = Date.now();
+    while (Date.now() - backStarted < STAYS_GONE_MS && back.wild.length === 0) {
+      await page.waitForTimeout(250);
+      back = await room(page);
+    }
+    if (back.wild.length > 0) fail(`after a reload the room has a Keeb-Kerb again: ${JSON.stringify(back.wild)}`);
+    else ok(`after a reload, back in the room for ${STAYS_GONE_MS / 1000} s: no Keeb-Kerb wandering`);
+    if (!back.line.includes(PET_ID)) fail(`after a reload Keeb-Kerb is not in her line (${back.line.join(', ')})`);
+    else ok('after a reload Keeb-Kerb is still in her line');
+    await shot(page, '3-after-reload');
   }
-  if (back.wild.length > 0) fail(`after a reload the room has a Keeb-Kerb again: ${JSON.stringify(back.wild)}`);
-  else ok(`after a reload, back in the room for ${STAYS_GONE_MS / 1000} s: no Keeb-Kerb wandering`);
-  if (!back.line.includes(PET_ID)) fail(`after a reload Keeb-Kerb is not in her line (${back.line.join(', ')})`);
-  else ok('after a reload Keeb-Kerb is still in her line');
-  await shot(page, '3-after-reload');
 
   // 3, over the whole visit.
   const inside = looks.filter((one) => !one.clear);
