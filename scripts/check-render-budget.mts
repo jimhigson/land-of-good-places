@@ -158,9 +158,9 @@ const MUTATE_REATTACH = process.env.MUTATE === 'reattach';
 
 /**
  * **`MUTATE=hold`** — proves a held frame in the sample goes red. Once the
- * clock is frozen and before the sample, a cover is put up over the view
- * (`RevealHold.request`, what every iris does), so some of the sampled frames
- * are held behind it.
+ * sample's frames are drawn, a cover is put up over the view and let go
+ * (`RevealHold.request`, what every iris does) before the sample is read, so
+ * some of the last {@link SAMPLE_FRAMES} frames are held behind it.
  */
 const MUTATE_HOLD = process.env.MUTATE === 'hold';
 
@@ -225,17 +225,19 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
     return true;
   });
   if (!frozen) throw new Error('no window.game to freeze — run against the dev server (`check:served-render-budget`), not a production build');
-  if (MUTATE_HOLD) {
-    await page.evaluate(() => {
-      void (window as unknown as { game: { revealHold: { request(why: string): Promise<void> } } }).game.revealHold.request('MUTATE=hold');
-    });
-  }
   const sampleFrom = await page.evaluate(() => (window as unknown as { __perf: { frameCount: number } }).__perf.frameCount);
   await page.waitForFunction(
     (until) => ((window as unknown as { __perf: { frameCount: number } }).__perf.frameCount >= until),
     sampleFrom + SAMPLE_FRAMES,
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
   );
+  if (MUTATE_HOLD) {
+    // Up and let go, in the page, just before the sample is read: the sample
+    // is the last SAMPLE_FRAMES frames, so the held ones are inside it.
+    await page.evaluate(() =>
+      (window as unknown as { game: { revealHold: { request(why: string): Promise<void> } } }).game.revealHold.request('MUTATE=hold'),
+    );
+  }
   return page.evaluate(({ n, reattach }) => {
     const perf = (window as unknown as { __perf: PerfApi }).__perf;
     const ring = perf.frames();
