@@ -117,7 +117,15 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 371, tris: 473_082 },
   // The arcade (#791): its room, entered through `/arcade`. Measured on
   // feat/arcade-791, seed 5, Apple M4 Pro (Metal), three runs, all 93 / 62,980.
-  arcade: { path: '/arcade', space: 'arcade', draws: 93, tris: 62_980 },
+  // Raised by the wild Keeb-Kerb (#799), which now lives in this room for a
+  // player who has not caught it: the Artist's figure, +19 draws and +3,216
+  // triangles. Measured on feat/keeb-kerb-pet-799, seed 5, 112 / 66,196 on the
+  // M4 Pro (Metal) and the same under SwiftShader, every one of 20 frames.
+  // Before it the count depended on the frame rate: the creature surfaced after
+  // 1.5 s of the room's life, so a GPU sampled the room without it and CI's
+  // software renderer with it (119 on the first pet). A burrowless habitat's
+  // creature is now there from the first frame (`WildPets.nextEmergence`).
+  arcade: { path: '/arcade', space: 'arcade', draws: 112, tris: 66_196 },
   castle: { path: '/castle', space: 'castle.', draws: 332, tris: 185_674 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 272, tris: 154_488 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.

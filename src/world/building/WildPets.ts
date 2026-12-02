@@ -276,8 +276,14 @@ export class WildPets {
    */
   private readonly bubble = new SpeechBubble({ id: 'wild-pet-announce', item: '', kind: 'speech' }, PALETTE.markerLemon);
 
-  /** Seconds until the next one surfaces. */
-  private nextEmergence = FIRST_EMERGENCE;
+  /**
+   * Seconds until the next one surfaces. The first waits {@link FIRST_EMERGENCE}
+   * where there are burrows to climb out of; a habitat with none (the arcade's
+   * Keeb-Kerb) has nothing to surface from, so its creature is simply there on
+   * the first frame she sees — the same on every machine, whatever its frame
+   * rate, which is also what lets `check:render-budget` count the room it is in.
+   */
+  private nextEmergence: number;
   /** Seconds of the roof's life banked while it was not drawn — see {@link passUnseen}. */
   private unseen = 0;
   /** Which creature the announcement is currently over, and for how long. */
@@ -329,6 +335,7 @@ export class WildPets {
     this.root.name = `wild-pets-${habitat.name}`;
     this.rng = new Rng(habitat.seed);
     this.burrows = habitat.burrows ?? [];
+    this.nextEmergence = habitat.burrows ? FIRST_EMERGENCE : 0;
     this.cells = habitat.cells;
     this.originX = habitat.originX;
     this.originZ = habitat.originZ;
