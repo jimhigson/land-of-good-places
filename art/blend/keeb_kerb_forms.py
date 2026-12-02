@@ -135,9 +135,17 @@ def leaf_ear(body, lod):
     ring = lod["ring"]
     in_plane = spine.tangent(0.0).cross(plane_n).normalized()
 
+    # Where it hangs, the blade stands off the head's side: its midrib follows
+    # the spine shifted outwards by a share of its half-width.
+    def shifted(s):
+        p, _, n = spine_frame(spine, plane_n, s)
+        (share,) = B.table(K.LEAF_EAR_OUTLINE, s)
+        return p + n * (K.LEAF_EAR_WIDTH * share * 0.5 * K.LEAF_EAR_STAND_OFF * B.smoothstep(0.30, 0.50, s))
+
+    spine = B.Polyline([shifted(i / 200) for i in range(201)])
+
     def section(s):
-        (share,) = B.table(K.LEAF_OUTLINE, s)
-        share = max(share, K.LEAF_EAR_ROOT_SHARE * (1 - s) * 2) if s < 0.5 else share
+        (share,) = B.table(K.LEAF_EAR_OUTLINE, s)
         return K.LEAF_EAR_WIDTH * share, K.LEAF_EAR_THICKNESS * (0.5 + 0.5 * share), -K.LEAF_EAR_FOLD * share, 0.0
 
     def slot(row, col):
@@ -158,13 +166,15 @@ def boing_ear(body, lod):
         s = i / steps
         p, _, n = spine_frame(spine, plane_n, s)
         t = TAU * K.BOING_EAR_TURNS * s
-        grow = B.smoothstep(0.0, 0.12, s) * (1 - 0.35 * B.smoothstep(0.85, 1.0, s))
-        pts.append(p + (n * math.cos(t) + plane_n * math.sin(t)) * (K.BOING_EAR_COIL_RADIUS * grow))
+        grow = (0.35 + 0.65 * B.smoothstep(K.BOING_EAR_GROW[0], K.BOING_EAR_GROW[1], s)) * B.smoothstep(0.0, 0.06, s) * (1 - 0.35 * B.smoothstep(0.85, 1.0, s))
+        away = n * (K.BOING_EAR_COIL_OUT * B.smoothstep(0.30, 0.55, s))  # stands off the head's side
+        pts.append(p + away + (n * math.cos(t) + plane_n * math.sin(t)) * (K.BOING_EAR_COIL_RADIUS * grow))
     helix = B.Polyline(pts)
     shape = B.Shape("ear")
     B.sweep(shape, helix, [i / (steps * 2) for i in range(steps * 2 + 1)], max(8, lod["ring"] // 2),
             lambda s: (2 * K.BOING_EAR_WIRE, 2 * K.BOING_EAR_WIRE, 0.0, 0.0), plane_n, lambda r, c: "ear", round_from=0.02)
-    tip = spine.at(1.0) + spine.tangent(1.0) * (K.BOING_EAR_POM * 0.55)
+    _, _, n_tip = spine_frame(spine, plane_n, 1.0)
+    tip = spine.at(1.0) + n_tip * K.BOING_EAR_COIL_OUT + spine.tangent(1.0) * (K.BOING_EAR_POM * 0.55)
     v, f = ellipsoid(K.BOING_EAR_POM, K.BOING_EAR_POM, K.BOING_EAR_POM * 0.92, 2)
     add_lists(shape, v, f, "earInner", Matrix.Translation(tip))
     return shape, root
@@ -200,23 +210,28 @@ def flower(body):
 
 
 def coil(side: float):
-    """A spring under one boot: origin at the sole, rest height BOING_SPRING_HEIGHT."""
-    centre = Vector((side * K.BOOT_X, K.BOOT_Y, 0.0))
+    """A spring under one boot: origin at the boot's sole, hanging down BOING_SPRING_HEIGHT.
+
+    It belongs on the boot's ``sole`` socket. The game lifts the boot by the
+    coil's height, and squashes the coil along its height (×0.55 to ×1).
+    """
+    sole = B.boot_sole(side)
     shape = B.Shape("coil")
     turns = K.BOING_SPRING_TURNS
     steps = int(turns * 16)
     h = K.BOING_SPRING_HEIGHT
+    pad_h = 0.022
     pts = []
     for i in range(steps + 1):
         t = i / steps * turns * TAU
-        z = 0.022 + (h - 0.022 - K.BOING_SPRING_WIRE * 0.5) * i / steps
-        pts.append(centre + Vector((math.cos(t) * K.BOING_SPRING_RADIUS, math.sin(t) * K.BOING_SPRING_RADIUS * 1.3, z)))
+        z = -h + pad_h + (h - pad_h - K.BOING_SPRING_WIRE) * i / steps
+        pts.append(sole + Vector((math.cos(t) * K.BOING_SPRING_RADIUS, math.sin(t) * K.BOING_SPRING_RADIUS * 1.3, z)))
     B.sweep(shape, B.Polyline(pts), [i / (steps * 2) for i in range(steps * 2 + 1)], 8,
             lambda s: (2 * K.BOING_SPRING_WIRE,) * 2 + (0.0, 0.0), Vector((0, 0, 1)), lambda r, c: "accentC", round_from=0.02)
-    pad = [(0.0, 0.0), (0.085, 0.0), (0.095, 0.010), (0.085, 0.022), (0.0, 0.022)]
+    pad = [(0.0, 0.0), (0.085, 0.0), (0.095, 0.010), (0.085, pad_h), (0.0, pad_h)]
     v, f = revolve(pad, 20)
-    add_lists(shape, v, f, "accentC", Matrix.Translation(centre) @ Matrix.Diagonal((1.0, 1.35, 1.0, 1.0)))
-    return shape, centre
+    add_lists(shape, v, f, "accentC", Matrix.Translation(sole - Vector((0, 0, h))) @ Matrix.Diagonal((1.0, 1.35, 1.0, 1.0)))
+    return shape, sole
 
 
 # =============================================================================

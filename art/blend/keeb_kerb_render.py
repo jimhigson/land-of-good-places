@@ -23,20 +23,20 @@ import re
 import sys
 import traceback
 
-import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import keeb_kerb_build as Build  # noqa: E402
 import keeb_kerb_constants as K  # noqa: E402
+import keeb_kerb_face as Face  # noqa: E402
 
 BLEND = os.path.join(K.REPO, "art", "blend", "keeb_kerb.blend")
 OUT = os.path.join(K.REPO, "art", "renders", "keeb-kerb")
-FACE_SIZE = 512
 LIGHT = Vector((-0.45, -0.75, 0.62)).normalized()  # from front-left, above (Blender space)
 RAMP = (0.42, 0.64, 0.85, 1.0)
 
@@ -70,68 +70,20 @@ def palette_ink() -> int:
 
 
 # =============================================================================
-# The face canvas
+# The face atlas and the materials
 # =============================================================================
 
 
-def paint_face(look: dict, expression: str = "calm") -> bpy.types.Image:
-    """The face, painted in metres in the front view and stored in the face UV frame."""
-    n = FACE_SIZE
-    m = K.FACE_UV_MARGIN
-    a, b, cz = K.FACE_HALF_WIDTH, K.FACE_HALF_HEIGHT, K.FACE_CENTRE_Z
-    px = (np.arange(n) + 0.5) / n
-    u, v = np.meshgrid(px, px)
-    x = ((u - m) / (1 - 2 * m)) * 2 * a - a
-    z = ((v - m) / (1 - 2 * m)) * 2 * b + (cz - b)
-    fx, fz = x / a, (z - cz) / b
-    aa = 1.5 * (2 * a / (1 - 2 * m)) / n  # one pixel and a half, in metres
-
-    img = np.ones((n, n, 3))
-
-    def fill(mask_sdf, colour, soft=None):
-        width = soft if soft is not None else aa
-        alpha = np.clip(0.5 - mask_sdf / width, 0.0, 1.0)[..., None]
-        img[:] = img * (1 - alpha) + np.array(hex_rgb(colour)) * alpha
-
-    def ellipse(cx, cy, rx, ry):
-        return (np.sqrt(((x - cx) / rx) ** 2 + ((z - cy) / ry) ** 2) - 1.0) * min(rx, ry)
-
-    # Cream, a little past the oval so the cut never shows white.
-    oval = (np.abs(fx) ** K.FACE_ROUNDNESS + np.abs(fz) ** K.FACE_ROUNDNESS) ** (1 / K.FACE_ROUNDNESS) - 1.08
-    fill(oval * min(a, b), look["face"])
-
-    ex, ey = K.EYE_X * a, cz + K.EYE_Y * b
-    ew, eh = K.EYE_W * a, K.EYE_H * b
-    for side in (-1, 1):
-        cx = side * ex
-        # Blush: below and outboard of the eye, airbrushed.
-        fill(ellipse(side * K.CHEEK_X * a, cz + K.CHEEK_Y * b, 0.048, 0.027), look["cheek"], soft=0.022)
-        if expression == "calm":
-            fill(ellipse(cx, ey, ew, eh), look["eye"])
-            # Two shines: a big one high and outboard, a tiny one low and inboard.
-            fill(ellipse(cx + side * ew * 0.36, ey + eh * 0.40, ew * 0.36, ew * 0.36), look["eyeShine"])
-            fill(ellipse(cx - side * ew * 0.40, ey - eh * 0.42, ew * 0.17, ew * 0.17), look["eyeShine"])
-    # Mouth: a small stroked smile.
-    my = cz + K.MOUTH_Y * b
-    radius = 0.030
-    centre_y = my + radius * 0.55
-    d = np.sqrt(x ** 2 + (z - centre_y) ** 2)
-    ang = np.arctan2(z - centre_y, x)
-    arc = np.where((ang < -0.45) & (ang > -math.pi + 0.45), np.abs(d - radius), 1.0)
-    ends = []
-    for t in (-0.45, -math.pi + 0.45):
-        pxe, pze = radius * math.cos(t), centre_y + radius * math.sin(t)
-        ends.append(np.sqrt((x - pxe) ** 2 + (z - pze) ** 2))
-    stroke = np.minimum(arc, np.minimum(*ends)) - 0.0062
-    fill(stroke, look["mouth"])
-
-    image = bpy.data.images.new(f"face-{expression}", n, n, alpha=True)
-    rgba = np.concatenate([img, np.ones((n, n, 1))], axis=2).astype(np.float32)
-    image.pixels.foreach_set(rgba.ravel())
+def load_atlas(look: dict) -> bpy.types.Image:
+    """Paints the atlas (``keeb_kerb_face``), saves it as a review PNG, and loads it back."""
+    pixels = Face.paint_atlas(look)
+    h, w = pixels.shape[:2]
+    image = bpy.data.images.new("keebKerb-face-atlas", w, h, alpha=True)
+    image.pixels.foreach_set(pixels.astype(np.float32).ravel())
     # Save it and load it back as a file: a *generated* image regenerates (black)
     # on pack() and on update(), and the render would see that, not the paint.
     os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, f"face-{expression}.png")
+    path = os.path.join(OUT, "face-atlas.png")
     image.filepath_raw = path
     image.file_format = "PNG"
     image.save()
@@ -141,13 +93,9 @@ def paint_face(look: dict, expression: str = "calm") -> bpy.types.Image:
     return loaded
 
 
-# =============================================================================
-# Materials
-# =============================================================================
-
-
-def toon_material(face: bpy.types.Image) -> bpy.types.Material:
-    mat = bpy.data.materials.new("keebKerb-toon")
+def toon_material(name: str, atlas: bpy.types.Image | None) -> bpy.types.Material:
+    """Slot colour (× the atlas, for a face island) × the game's four-band ramp."""
+    mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
@@ -155,18 +103,24 @@ def toon_material(face: bpy.types.Image) -> bpy.types.Material:
     emit = nt.nodes.new("ShaderNodeEmission")
     attr = nt.nodes.new("ShaderNodeAttribute")
     attr.attribute_name = "paint"
-    tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = face
-    tex.extension = "EXTEND"
-    uvmap = nt.nodes.new("ShaderNodeUVMap")
-    uvmap.uv_map = "UVMap"
-    nt.links.new(uvmap.outputs["UV"], tex.inputs["Vector"])
-    mul = nt.nodes.new("ShaderNodeMix")
-    mul.data_type = "RGBA"
-    mul.blend_type = "MULTIPLY"
-    mul.inputs["Factor"].default_value = 1.0
-    nt.links.new(attr.outputs["Color"], mul.inputs[6])
-    nt.links.new(tex.outputs["Color"], mul.inputs[7])
+    colour = attr.outputs["Color"]
+    if atlas is not None:
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = atlas
+        tex.extension = "EXTEND"
+        uvmap = nt.nodes.new("ShaderNodeUVMap")
+        uvmap.uv_map = "UVMap"
+        mapping = nt.nodes.new("ShaderNodeMapping")
+        mapping.name = "frame"
+        nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
+        nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+        mul = nt.nodes.new("ShaderNodeMix")
+        mul.data_type = "RGBA"
+        mul.blend_type = "MULTIPLY"
+        mul.inputs["Factor"].default_value = 1.0
+        nt.links.new(colour, mul.inputs[6])
+        nt.links.new(tex.outputs["Color"], mul.inputs[7])
+        colour = mul.outputs[2]
     geo = nt.nodes.new("ShaderNodeNewGeometry")
     dot = nt.nodes.new("ShaderNodeVectorMath")
     dot.operation = "DOT_PRODUCT"
@@ -191,11 +145,16 @@ def toon_material(face: bpy.types.Image) -> bpy.types.Material:
     shade.data_type = "RGBA"
     shade.blend_type = "MULTIPLY"
     shade.inputs["Factor"].default_value = 1.0
-    nt.links.new(mul.outputs[2], shade.inputs[6])
+    nt.links.new(colour, shade.inputs[6])
     nt.links.new(ramp.outputs["Color"], shade.inputs[7])
     nt.links.new(shade.outputs[2], emit.inputs["Color"])
     nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
     return mat
+
+
+def show_frame(mat: bpy.types.Material, kind: str, name: str):
+    _, blender = Face.frame_offset(kind, name)
+    mat.node_tree.nodes["frame"].inputs["Location"].default_value = (blender[0], blender[1], 0.0)
 
 
 def ink_material(name: str, colour: int) -> bpy.types.Material:
@@ -206,15 +165,15 @@ def ink_material(name: str, colour: int) -> bpy.types.Material:
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     emit = nt.nodes.new("ShaderNodeEmission")
     emit.inputs["Color"].default_value = (*hex_linear(colour), 1.0)
-    # Back faces only: the hull's near side (flipped, so back-facing) is see-through.
+    # The hull is the part pushed out along its normals, not flipped: its far
+    # side (back-facing) is the ink, its near side is see-through.
     clear = nt.nodes.new("ShaderNodeBsdfTransparent")
     geo = nt.nodes.new("ShaderNodeNewGeometry")
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(geo.outputs["Backfacing"], mix.inputs["Fac"])
-    nt.links.new(emit.outputs["Emission"], mix.inputs[1])
-    nt.links.new(clear.outputs["BSDF"], mix.inputs[2])
+    nt.links.new(clear.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
     nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
-    mat.use_backface_culling = True
     return mat
 
 
@@ -241,22 +200,21 @@ def paint(obj, loops: np.ndarray, colours: dict):
 
 
 def outline(obj, thickness: float, material) -> bpy.types.Object:
-    """The game's inverted hull: push along vertex normals, flip, back faces only."""
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    bm.normal_update()
-    for v in bm.verts:
-        v.co += v.normal * thickness
-    bmesh.ops.reverse_faces(bm, faces=bm.faces)
-    mesh = bpy.data.meshes.new(obj.name + "-ink")
-    bm.to_mesh(mesh)
-    bm.free()
-    mesh.materials.clear()
-    mesh.materials.append(material)
-    ink = bpy.data.objects.new(obj.name + "-ink", mesh)
+    """The game's inverted hull: the same mesh pushed along its normals, far side only.
+
+    A linked duplicate with a Displace modifier, so it follows the shape keys.
+    """
+    ink = bpy.data.objects.new(obj.name + "-ink", obj.data)
     for c in obj.users_collection:
         c.objects.link(ink)
     ink.parent = obj
+    for slot in ink.material_slots:
+        slot.link = "OBJECT"
+        slot.material = material
+    push = ink.modifiers.new("push", "DISPLACE")
+    push.direction = "NORMAL"
+    push.mid_level = 0.0
+    push.strength = thickness
     return ink
 
 
@@ -309,16 +267,6 @@ def form_colours(form: str, look: dict, outfits: dict, house: dict) -> dict:
         for slot, name in K.FORM_ACCENTS[form].items():
             hexes[slot] = house[name]
     return hexes
-
-
-# (part, hinge radians about the forward axis for each ear, right-arm raise)
-POSES = {
-    "base": {"ears": 0.0, "arm": 0.0, "lift": 0.0, "squash": (1.0, 1.0, 1.0)},
-    "bubble": {"ears": 0.25, "arm": 0.95, "lift": 0.0, "squash": (1.03, 1.03, 1.0)},
-    "spark": {"ears": 1.95, "arm": 0.75, "lift": 0.0, "squash": (1.07, 1.07, 0.9)},
-    "leaf": {"ears": 1.35, "arm": 0.25, "lift": 0.0, "squash": (1.0, 1.0, 1.0)},
-    "boing": {"ears": 1.9, "arm": 0.95, "lift": K.BOING_SPRING_HEIGHT, "squash": (1.08, 1.08, 0.92)},
-}
 
 
 def frame(camera, objs, azimuth, elevation, pad=1.18):
@@ -374,6 +322,25 @@ def film_material(colour: int):
     return mat
 
 
+def empty(name, at, parent=None):
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    if parent is not None:
+        e.parent = parent
+        e.location = at - parent.matrix_world.translation
+    else:
+        e.location = at
+    return e
+
+
+def adopt(child, parent):
+    """Parent ``child`` to ``parent`` without moving it."""
+    world = child.matrix_world.copy()
+    child.parent = parent
+    child.matrix_parent_inverse = parent.matrix_world.inverted()
+    child.matrix_world = world
+
+
 def main():
     look, source = K.look_colours()
     ink = palette_ink()
@@ -382,13 +349,15 @@ def main():
     bpy.ops.wm.open_mainfile(filepath=BLEND)
     scene, cam = setup_scene()
 
-    face = paint_face(look)
-    toon = toon_material(face)
+    atlas = load_atlas(look)
+    toon = toon_material("toon", None)
+    eyes = toon_material("eyes", atlas)
+    mouth = toon_material("mouth", atlas)
     ink_body = ink_material("ink-body", 0)
     ink_boot = ink_material("ink-boot", 0)
     ink_item = ink_material("ink-item", 0)
     ink_leaf = ink_material("ink-leaf", K.ink_tint(look["sproutStem"], ink))
-    film = None
+    film = film_material(house[K.FORM_ACCENTS["bubble"]["film"]])
 
     def set_ink(mat, colour):
         mat.node_tree.nodes["Emission"].inputs["Color"].default_value = (*hex_linear(K.ink_tint(colour, ink)), 1.0)
@@ -397,33 +366,42 @@ def main():
     loops = {}
     for obj in meshes:
         loops[obj.name] = slot_loops(obj)
-        obj.data.materials.clear()
+        # Swap each slot in place: clearing the list would reset every face's
+        # material index to 0 and the face islands would draw as the toon.
         if obj.name.endswith("-film"):
-            film = film or film_material(house[K.FORM_ACCENTS["bubble"]["film"]])
-            obj.data.materials.append(film)
+            obj.data.materials[0] = film
             continue
-        obj.data.materials.append(toon)
+        for i in range(len(obj.data.materials)):
+            obj.data.materials[i] = (toon, eyes, mouth)[i]
         kind = obj.name.split("-")[1]
         mat = {"boot": ink_boot, "coil": ink_item, "sprout": ink_leaf, "flower": ink_leaf, "item": ink_item}.get(kind, ink_body)
         thick = K.OUTLINE * (0.5 if kind in ("sprout", "flower") else 0.7 if kind in ("item", "coil") else 1.0)
         outline(obj, thick, mat)
 
-    # Everything that rides on the body follows it; items follow the right hand.
-    body = bpy.data.objects["keebKerb-body"]
-    hand = bpy.data.objects["keebKerb-hand-R"]
+    # The pose rig: feet (stretch, lift) -> middle (nod, tilt) -> everything on the body.
     bpy.context.view_layer.update()
-    for obj in meshes:
-        kind = obj.name.split("-")[1]
-        if obj.name.endswith("-low") or obj is body:
+    middle_at = bpy.data.objects["keebKerb-middle"].matrix_world.translation.copy()
+    feet = empty("pose-feet", Vector((0, 0, 0)))
+    middle = empty("pose-middle", middle_at, feet)
+    bpy.context.view_layer.update()
+    riders = ("body", "ear", "arm", "sprout", "flower", "crown")
+    for obj in list(bpy.data.objects):
+        name = obj.name
+        if not name.startswith("keebKerb-") or name.endswith("-low") or name.endswith("-ink") or obj.parent is not None:
             continue
-        if kind in ("ear", "arm", "sprout", "flower"):
-            obj.parent = body
-        elif kind == "item":
-            world = obj.matrix_world.copy()
-            obj.parent = hand
-            obj.matrix_parent_inverse = hand.matrix_world.inverted()
-            obj.matrix_world = world
+        kind = name.split("-")[1]
+        if kind in riders:
+            adopt(obj, middle)
+    hand = bpy.data.objects["keebKerb-hand-R"]
+    boots = [bpy.data.objects["keebKerb-boot-L"], bpy.data.objects["keebKerb-boot-R"]]
+    boot_rest = [b.location.copy() for b in boots]
+    for side, boot in zip("LR", boots):
+        coil = bpy.data.objects.get(f"keebKerb-coil-{side}-boing")
+        if coil is not None:
+            adopt(coil, boot)
     bpy.context.view_layer.update()
+    body = bpy.data.objects["keebKerb-body"]
+    items = [o for o in meshes if o.name.startswith("keebKerb-item-")]
 
     def show(form, lod="hero"):
         shown = []
@@ -449,9 +427,14 @@ def main():
         return shown
 
     def pose(form):
-        p = POSES[form]
-        body.scale = p["squash"]
-        body.location = (0, 0, p["lift"])
+        p = K.PERSONAS[form]
+        stretch = p["stretch"]
+        lift = p["lift"] + (K.BOING_SPRING_HEIGHT if form == "boing" else 0.0)
+        feet.scale = (1 / math.sqrt(stretch), 1 / math.sqrt(stretch), stretch)
+        feet.location = (0, 0, lift)
+        middle.rotation_euler = (Matrix.Rotation(p["nod"], 3, "X") @ Matrix.Rotation(-p["tilt"], 3, "Y")).to_euler()
+        for boot, rest in zip(boots, boot_rest):
+            boot.location = rest + Vector((0, 0, lift))
         for o in bpy.data.objects:
             name = o.name
             if o.type != "MESH" or name.endswith("-ink") or name.endswith("-low"):
@@ -459,13 +442,26 @@ def main():
             kind = name.split("-")[1]
             if kind == "ear":
                 left = "-L" in name
-                o.rotation_euler = (0, -p["ears"] if left else p["ears"], 0)
-            elif name == "keebKerb-arm-R":
-                o.rotation_euler = (0, p["arm"], 0)
-            elif kind == "item":
-                o.rotation_euler = (0, -p["arm"], 0)  # held upright whatever the arm does
-            elif kind == "boot":
-                o.location.z = p["lift"]
+                raise_, back = p["ears"][0 if left else 1]
+                o.rotation_euler = Build.ear_rotation(raise_, back, left).to_euler()
+            elif kind == "arm":
+                left = "-L" in name
+                raise_, fwd = p["arms"][0 if left else 1]
+                sign = 1.0 if left else -1.0
+                o.rotation_euler = (Matrix.Rotation(-sign * fwd, 3, "Z") @ Matrix.Rotation(-sign * raise_, 3, "Y")).to_euler()
+        if body.data.shape_keys:
+            keys = body.data.shape_keys.key_blocks
+            keys["cheekPuff"].value = p["cheekPuff"]
+            keys["inhale"].value = p["inhale"]
+        show_frame(eyes, "eyes", p["eyes"])
+        show_frame(mouth, "mouth", p["mouth"])
+        bpy.context.view_layer.update()
+        # Held items: at the right hand, upright with the body, tipped as the persona says.
+        upright = middle.matrix_world.to_3x3().normalized()
+        pitch, roll = p["item"]
+        turn = upright @ Matrix.Rotation(-roll, 3, "Y") @ Matrix.Rotation(-pitch, 3, "X")
+        for item in items:
+            item.matrix_world = Matrix.Translation(hand.matrix_world.translation) @ turn.to_4x4()
         bpy.context.view_layer.update()
 
     def colour(form):

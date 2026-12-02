@@ -38,10 +38,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import keeb_kerb_constants as K  # noqa: E402
+import keeb_kerb_face as Face  # noqa: E402
 from blendkit import collection, reset_scene, summarise, total_triangles  # noqa: E402
 
 BLEND = os.path.join(K.REPO, "art", "blend", "keeb_kerb.blend")
 TAU = math.tau
+# Material slots, by index: the toon (slot colours), then the face's two islands.
+MATERIALS = ("keebKerb-toon", "keebKerb-eyes", "keebKerb-mouth")
+
+
+def material(name: str) -> bpy.types.Material:
+    return bpy.data.materials.get(name) or bpy.data.materials.new(name)
 
 
 # =============================================================================
@@ -132,15 +139,17 @@ class Shape:
         self.faces: list[tuple[int, ...]] = []
         self.slots: list[str] = []
         self.uvs: list[list[tuple[float, float]] | None] = []
+        self.mats: list[int] = []
 
     def vert(self, co) -> int:
         self.verts.append(Vector(co))
         return len(self.verts) - 1
 
-    def face(self, idx, slot: str, uv=None):
+    def face(self, idx, slot: str, uv=None, mat: int = 0):
         self.faces.append(tuple(idx))
         self.slots.append(slot)
         self.uvs.append(uv)
+        self.mats.append(mat)
 
     def mirrored_x(self, name: str) -> "Shape":
         out = Shape(name)
@@ -148,6 +157,7 @@ class Shape:
         out.faces = [tuple(reversed(f)) for f in self.faces]
         out.slots = list(self.slots)
         out.uvs = [list(reversed(u)) if u else None for u in self.uvs]
+        out.mats = list(self.mats)
         return out
 
     def emit(self, coll, origin=(0.0, 0.0, 0.0)) -> bpy.types.Object:
@@ -172,6 +182,11 @@ class Shape:
                 colour.data[li].color = (*key, 1.0)
                 uv.data[li].uv = corners[step] if corners else K.WHITE_UV
         mesh.color_attributes.active_color = colour
+        mesh.color_attributes.render_color_index = mesh.color_attributes.active_color_index
+        used = max(self.mats) if self.mats else 0
+        for name in MATERIALS[: used + 1]:
+            mesh.materials.append(material(name))
+        mesh.polygons.foreach_set("material_index", self.mats)
         obj = bpy.data.objects.new(self.name, mesh)
         obj.location = o
         coll.objects.link(obj)
@@ -283,6 +298,19 @@ def ear_clearance(body: Body, ear: bpy.types.Object) -> list[tuple[float, float]
     return rows
 
 
+def ear_rotation(raise_: float, back: float, left: bool = True) -> Matrix:
+    """An ear's pose, in Blender axes: raise about the forward axis, then back about the side axis."""
+    hinge = Matrix.Rotation(-raise_ if left else raise_, 3, "Y")
+    return Matrix.Rotation(back, 3, "X") @ hinge
+
+
+def ear_pose_clearance(body: Body, ear: bpy.types.Object, raise_: float, back: float) -> float:
+    pivot = ear.location
+    rot = ear_rotation(raise_, back, pivot.x > 0)
+    verts = [pivot + v.co for v in ear.data.vertices if v.co.length > K.EAR_ROOT_SINK + 0.095]
+    return min(-head_depth(body, pivot + rot @ (v - pivot)) for v in verts)
+
+
 def face_f(p: Vector) -> float:
     """< 0 inside the face oval (front view), > 0 outside; the back is always outside."""
     if p.y > -0.05:
@@ -291,11 +319,9 @@ def face_f(p: Vector) -> float:
     return (abs(p.x) / K.FACE_HALF_WIDTH) ** n + (abs(p.z - K.FACE_CENTRE_Z) / K.FACE_HALF_HEIGHT) ** n - 1.0
 
 
-def face_uv(p: Vector):
-    m = K.FACE_UV_MARGIN
-    u = m + (p.x + K.FACE_HALF_WIDTH) / (2 * K.FACE_HALF_WIDTH) * (1 - 2 * m)
-    v = m + (p.z - (K.FACE_CENTRE_Z - K.FACE_HALF_HEIGHT)) / (2 * K.FACE_HALF_HEIGHT) * (1 - 2 * m)
-    return (u, v)
+def mouth_split(p: Vector) -> float:
+    """< 0 below the curve between the eyes and the mouth (the mouth island), > 0 above."""
+    return (p.z - K.FACE_CENTRE_Z) - (K.MOUTH_SPLIT_Z - K.MOUTH_SPLIT_BEND * p.x * p.x)
 
 
 def build_body(body: Body, lod: dict, name: str, coll) -> bpy.types.Object:
@@ -338,13 +364,13 @@ def build_body(body: Body, lod: dict, name: str, coll) -> bpy.types.Object:
             ub += 1.0
         return (ua + (ub - ua) * t) % 1.0, a[ls] + (b[ls] - a[ls]) * t
 
-    def zero_on_edge(a, b):
-        """The (u, s) where face_f crosses zero between a and b, on the true surface."""
+    def zero_on_edge(a, b, fn=face_f):
+        """The (u, s) where ``fn`` crosses zero between a and b, on the true surface."""
         lo, hi = 0.0, 1.0
-        fa = face_f(body.point(a[lu], a[ls]))
+        fa = fn(body.point(a[lu], a[ls]))
         for _ in range(40):
             mid = (lo + hi) / 2
-            fm = face_f(body.point(*params_lerp(a, b, mid)))
+            fm = fn(body.point(*params_lerp(a, b, mid)))
             if (fm < 0) == (fa < 0):
                 lo = mid
             else:
@@ -395,25 +421,107 @@ def build_body(body: Body, lod: dict, name: str, coll) -> bpy.types.Object:
         bmesh.utils.face_split(f, mine[0], mine[1])
     assert odd == 0, f"{name}: {odd} faces met the oval more than twice — refine the grid"
 
-    # ---- slot and UV per face ----------------------------------------------
+    # ---- inside the face, cut the curve between the eyes and the mouth ------
+    def centre_of(f):
+        return sum((v.co for v in f.verts), Vector()) / len(f.verts)
+
+    inside = [f for f in bm.faces if face_f(centre_of(f)) < 0]
+    edges = list({e for f in inside for e in f.edges})
+    on_split = set()
+    for edge in edges:
+        a, b = edge.verts
+        if a in on_split or b in on_split:
+            continue
+        if mouth_split(a.co) * mouth_split(b.co) >= 0:
+            continue
+        (u, s), t = zero_on_edge(a, b, mouth_split)
+        target = a if t < 0.3 else b if t > 0.7 else None
+        if target is None or target in on:
+            continue  # never pull a vertex off the face's own edge
+        target[lu], target[ls] = u, s
+        target.co = body.point(u, s)
+        on_split.add(target)
+    for edge in edges:
+        if not edge.is_valid:
+            continue
+        a, b = edge.verts
+        if a in on_split or b in on_split:
+            continue
+        if mouth_split(a.co) * mouth_split(b.co) >= 0:
+            continue
+        (u, s), t = zero_on_edge(a, b, mouth_split)
+        _, v = bmesh.utils.edge_split(edge, a, t)
+        v[lu], v[ls] = u, s
+        v.co = body.point(u, s)
+        on_split.add(v)
+    odd = 0
+    for f in [f for f in bm.faces if face_f(centre_of(f)) < 0]:
+        verts = list(f.verts)
+        mine = [v for v in verts if v in on_split]
+        if len(mine) < 2:
+            continue
+        if len(mine) > 2:
+            odd += 1
+            continue
+        i, j = verts.index(mine[0]), verts.index(mine[1])
+        if abs(i - j) in (1, len(verts) - 1):
+            continue
+        bmesh.utils.face_split(f, mine[0], mine[1])
+    assert odd == 0, f"{name}: {odd} faces met the mouth curve more than twice"
+
+    # ---- slot, island and UV per face ---------------------------------------
     shape = Shape(name)
     index = {}
     for v in bm.verts:
         index[v] = shape.vert(v.co)
-    face_count = 0
+    islands = {1: 0, 2: 0}
     for f in bm.faces:
-        centre = sum((v.co for v in f.verts), Vector()) / len(f.verts)
+        centre = centre_of(f)
         if face_f(centre) < 0:
-            shape.face([index[v] for v in f.verts], "face", [face_uv(v.co) for v in f.verts])
-            face_count += 1
+            kind, mat = ("mouth", 2) if mouth_split(centre) < 0 else ("eyes", 1)
+            shape.face([index[v] for v in f.verts], "face", [Face.uv_of(v.co.x, v.co.z, kind) for v in f.verts], mat)
+            islands[mat] += 1
             continue
         col = f[cell] % cols
         row_from_top = rows - 1 - f[cell] // cols
         parity = (col // pc + row_from_top // pc) % 2
         shape.face([index[v] for v in f.verts], "checkA" if parity == 0 else "checkB")
     bm.free()
-    assert face_count > 0, f"{name}: the face oval cut nothing"
-    return shape.emit(coll)
+    assert islands[1] > 0 and islands[2] > 0, f"{name}: a face island is empty: {islands}"
+    obj = shape.emit(coll)
+    add_face_keys(obj)
+    return obj
+
+
+def add_face_keys(obj):
+    """cheekPuff and inhale, on a body mesh (its node sits at the origin)."""
+    mesh = obj.data
+    obj.shape_key_add(name="Basis", from_mix=False)
+    puff = obj.shape_key_add(name="cheekPuff", from_mix=False)
+    inhale = obj.shape_key_add(name="inhale", from_mix=False)
+    puff.value = inhale.value = 0.0  # Blender 5 adds a key switched fully on
+    a, b, cz = K.FACE_HALF_WIDTH, K.FACE_HALF_HEIGHT, K.FACE_CENTRE_Z
+    mz = cz + K.MOUTH_Y * b
+    rx, rz = K.INHALE_RADIUS
+    for v in mesh.vertices:
+        p, n = v.co, v.normal
+        if p.y > -0.05:
+            continue
+        for side in (-1, 1):
+            d2 = (p.x - side * K.CHEEK_X * a) ** 2 + (p.z - (cz + K.CHEEK_Y * b)) ** 2
+            puff.data[v.index].co = puff.data[v.index].co + n * (K.CHEEK_PUFF * math.exp(-d2 / K.CHEEK_PUFF_RADIUS ** 2))
+        r = math.hypot(p.x / rx, (p.z - mz) / rz)
+        w = 1.0 - smoothstep(0.35, 1.0, r)
+        if w > 0:
+            grow = (K.INHALE_STRETCH - 1.0) * w
+            inhale.data[v.index].co = Vector((p.x * (1 + grow), p.y - K.INHALE_PUSH * w, mz + (p.z - mz) * (1 + grow)))
+
+
+def add_empty_keys(obj):
+    """The same morph set as a body, all zero, so every skinned mesh is one shader program."""
+    obj.shape_key_add(name="Basis", from_mix=False)
+    for name in ("cheekPuff", "inhale"):
+        obj.shape_key_add(name=name, from_mix=False).value = 0.0
 
 
 # =============================================================================
@@ -559,6 +667,13 @@ def build_arm(body: Body, lod: dict, name: str):
     return shape, root, hand, tip
 
 
+def boot_sole(side: float) -> Vector:
+    """The middle of a boot's footprint, on the ground: its pivot and its ``sole`` socket."""
+    toe = max(r[1] for r in K.BOOT_PROFILE)
+    heel = max(r[2] for r in K.BOOT_PROFILE)
+    return Vector((side * K.BOOT_X, K.BOOT_Y - (toe - heel) / 2, 0.0))
+
+
 def build_boot(lod: dict, name: str, coll, side: float):
     pts = [Vector(p) for p in K.BOOT_PROFILE]
     dense = catmull(pts, 24)
@@ -587,7 +702,7 @@ def build_boot(lod: dict, name: str, coll, side: float):
 
     shape = Shape(name)
     grid(shape, rings, slot_of, pole_start=centre + Vector((0, 0, 0.0)), pole_end=centre + Vector((0, 0, top_h)))
-    return shape.emit(coll, origin=centre)
+    return shape.emit(coll, origin=boot_sole(side))
 
 
 def build_sprout(body: Body, lod: dict, name: str, coll):
@@ -659,14 +774,31 @@ def build_lod(body: Body, lod_name: str):
     objs["boot-L"] = build_boot(lod, f"keebKerb-boot-L{suffix}", coll, 1.0)
     objs["boot-R"] = build_boot(lod, f"keebKerb-boot-R{suffix}", coll, -1.0)
     objs["sprout"], crown = build_sprout(body, lod, f"keebKerb-sprout{suffix}", coll)
+    # Sockets and pivots; the low LOD has the same names, with its suffix.
+    socket(f"keebKerb-middle{suffix}", Vector((0.0, 0.0, middle_height())), coll)
+    socket(f"keebKerb-hand-L{suffix}", hand, coll, objs["arm-L"])
+    socket(f"keebKerb-hand-R{suffix}", Vector((-hand.x, hand.y, hand.z)), coll, objs["arm-R"])
+    socket(f"keebKerb-crown{suffix}", crown, coll)
+    socket(f"keebKerb-sprout-tip{suffix}", sprout_tip(body), coll, objs["sprout"])
+    socket(f"keebKerb-sole-L{suffix}", boot_sole(1.0), coll, objs["boot-L"])
+    socket(f"keebKerb-sole-R{suffix}", boot_sole(-1.0), coll, objs["boot-R"])
     if lod_name == "hero":
-        socket("keebKerb-hand-L", hand, coll, objs["arm-L"])
-        socket("keebKerb-hand-R", Vector((-hand.x, hand.y, hand.z)), coll, objs["arm-R"])
-        socket("keebKerb-crown", crown, coll)
         import keeb_kerb_forms  # noqa: PLC0415  (it imports this module)
 
         keeb_kerb_forms.build_forms(body, lod, Vector((-hand.x, hand.y, hand.z)))
+    for obj in coll.all_objects:
+        if obj.type == "MESH" and obj.name.startswith("keebKerb-ear-"):
+            add_empty_keys(obj)
+    for sub in coll.children:
+        for obj in sub.all_objects:
+            if obj.type == "MESH" and obj.name.startswith("keebKerb-ear-"):
+                add_empty_keys(obj)
     return coll, objs
+
+
+def middle_height() -> float:
+    """The ball's middle: the nod pivot."""
+    return K.BODY_BOTTOM + K.BODY_HEIGHT / 2
 
 
 def main():
@@ -683,11 +815,19 @@ def main():
         print(f"\n{lod_name}: {tris} triangles")
         print(summarise(list(objs.values())))
     bpy.context.view_layer.update()
-    rows = ear_clearance(body, bpy.data.objects["keebKerb-ear-L"])
-    worst = min(rows, key=lambda r: r[1])
-    print("  " + "  ".join(f"{a:.1f}:{c:+.3f}" for a, c in rows[::2]))
-    print(f"\near hinge 0..{K.EAR_HINGE_MAX} rad: least clearance off the head {worst[1]:+.3f} m at {worst[0]:.2f} rad")
-    assert worst[1] >= K.EAR_CLEARANCE, f"the raised ear goes into the head: {worst}"
+    ears = sorted(o.name for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("keebKerb-ear-L") and not o.name.endswith("-low"))
+    for name in ears:
+        rows = ear_clearance(body, bpy.data.objects[name])
+        worst = min(rows, key=lambda r: r[1])
+        print(f"{name}: hinge 0..{K.EAR_HINGE_MAX} rad, least clearance off the head {worst[1]:+.3f} m at {worst[0]:.2f} rad")
+        assert worst[1] >= K.EAR_CLEARANCE, f"{name}: the raised ear goes into the head: {worst}"
+    for form, persona in K.PERSONAS.items():
+        name = "keebKerb-ear-L" if form in ("base", "bubble") else f"keebKerb-ear-L-{form}"
+        for side, (raise_, back) in zip(("L", "R"), persona["ears"]):
+            # the right ear is the mirror: test its pose on the left ear's mirror image
+            gap = ear_pose_clearance(body, bpy.data.objects[name], raise_, back)
+            print(f"  {form} ear {side} at raise {raise_:.2f}, back {back:.2f}: clearance {gap:+.3f} m")
+            assert gap >= K.EAR_CLEARANCE, f"{form}: the {side} ear's rest pose goes into the head ({gap:+.3f} m)"
     top = max((o.matrix_world @ Vector(c)).z for o in bpy.data.objects if o.type == "MESH" and not o.name.endswith("-low") for c in o.bound_box)
     print(f"\ntotal height (hero): {top:.3f} m;  all triangles {total_triangles()}")
     bpy.ops.wm.save_as_mainfile(filepath=BLEND)

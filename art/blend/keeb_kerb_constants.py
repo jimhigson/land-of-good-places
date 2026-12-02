@@ -55,9 +55,7 @@ SLOTS = {
     "film": ((0.0, 0.0, 0.0), None),            # see-through: a bubble's skin
 }
 
-# Where non-face surfaces point in the face texture: a corner the face canvas
-# leaves white, so `vertexColor × map` is the slot colour untouched.
-WHITE_UV = (0.015, 0.015)
+# (WHITE_UV, where every non-face surface points, is set with the atlas below.)
 
 # =============================================================================
 # Levels of detail
@@ -109,7 +107,65 @@ FACE_CENTRE_Z = BODY_BOTTOM + 0.330
 FACE_HALF_WIDTH = 0.225
 FACE_HALF_HEIGHT = 0.160
 FACE_ROUNDNESS = 2.3       # superellipse exponent: 2 is an ellipse, higher is squarer
-FACE_UV_MARGIN = 0.06      # the oval's box maps to [margin, 1 - margin] of the texture
+
+# The face is two islands, each its own primitive, so the game picks the eyes
+# and the mouth independently. They are split by a smooth curve that dips
+# between the eyes and runs above the mouth:  z = MOUTH_SPLIT_Z - MOUTH_SPLIT_BEND·x²
+# (relative to FACE_CENTRE_Z). Below it is the mouth island; the rest of the
+# oval is the eyes island (eyes, brows, blush).
+MOUTH_SPLIT_Z = -0.008
+MOUTH_SPLIT_BEND = 2.85
+
+# The face atlas: one texture, ATLAS_COLS × ATLAS_ROWS square cells of
+# ATLAS_CELL pixels. Rows 0..1 (from the top) are eye frames, rows 2..3 mouth
+# frames; frame k of a kind is at column k % ATLAS_COLS, row k // ATLAS_COLS
+# of that kind. Every cell maps the same square of the face, FACE_ATLAS_HALF
+# either side of the face's centre, so both islands' UVs point at frame 0 and
+# a frame is a whole-cell UV offset.
+ATLAS_COLS = 8
+ATLAS_ROWS = 4
+ATLAS_CELL = 256
+FACE_ATLAS_HALF = 0.243
+EYE_FRAMES = (
+    "open",         # calm, curious: round buttons, two shines each
+    "halfLid",      # dreamy: lids half down, the shine still showing
+    "shut",         # a blink, asleep: closed, no shine
+    "wide",         # surprised, inhaling: bigger, two shines
+    "happy",        # happy arcs ^ ^
+    "ouch",         # > <
+    "determined",   # open, brows tipped down at the inner ends
+    "fierce",       # lids cut on a slant, steep brows
+    "dreamy",       # Bubble: half-lidded happy squint
+    "cross",        # Spark: narrowed under V brows (cross, never scary)
+    "crossShut",    # Spark's blink: shut, the V brows kept
+    "sparkly",      # Boing: wide, with a star in each
+    "shy",          # Leaf: closed gentle curves, blush lines
+)
+MOUTH_FRAMES = (
+    "smile",        # calm
+    "smallSmile",   # determined
+    "wideGrin",     # a wide closed smile
+    "openGrin",     # open, with the tongue
+    "wideOpenGrin", # open and wide, no tongue (fierce)
+    "flat",         # full cheeks
+    "smallO",       # puffy, ouch, Bubble's little "o"
+    "bigO",         # the inhale: the inhale shape key stretches it
+    "pout",         # Spark: a cross little frown
+    "teeth",        # gritted teeth
+    "hugeGrin",     # Boing: huge, open, tongue
+)
+WHITE_FRAME = ATLAS_COLS * 2 - 1   # the last mouth cell is left white
+# Every non-face surface points its UVs at the white cell's middle (Blender UV,
+# v up), so a material that does sample the atlas leaves its slot colour alone.
+WHITE_UV = ((WHITE_FRAME % ATLAS_COLS + 0.5) / ATLAS_COLS, (ATLAS_ROWS - 1 - (2 + WHITE_FRAME // ATLAS_COLS) + 0.5) / ATLAS_ROWS)
+
+# Shape keys on every body mesh (zero on every ear mesh, so all skinned meshes
+# carry the same morph set).
+CHEEK_PUFF = 0.030         # metres the cheeks swell, along the surface normal
+CHEEK_PUFF_RADIUS = 0.062
+INHALE_STRETCH = 1.70      # the mouth's middle grows this much…
+INHALE_RADIUS = (0.075, 0.060)   # …fading out over this ellipse (x, z) round the mouth
+INHALE_PUSH = 0.010        # and pushes forward, metres
 
 # Features on the face, in face-oval units (-1..1 across, -1..1 up).
 EYE_X = 0.47
@@ -250,8 +306,8 @@ BUBBLE_WAND_RING_TUBE = 0.024
 # The bolt's outline unrolled along the spine: (share of the ear's length,
 # metres across), counter-clockwise; then it is bent onto the spine.
 SPARK_EAR_OUTLINE = [
-    (0.00, -0.040), (0.00, 0.085), (0.40, 0.025), (0.40, 0.090),
-    (1.00, -0.075), (0.55, -0.025), (0.55, -0.090),
+    (0.00, -0.015), (0.00, 0.085), (0.40, 0.025), (0.40, 0.090),
+    (1.00, -0.075), (0.55, -0.025), (0.55, -0.090), (0.36, -0.012),
 ]
 SPARK_EAR_THICKNESS = 0.060
 SPARK_EAR_BEVEL = 0.020
@@ -268,7 +324,10 @@ SPARK_BOLT_OUTLINE = [(0.045, 0.000), (-0.060, -0.105), (0.000, -0.105), (-0.045
 
 # -- Leaf: leaf ears (wings when raised); a flower on the sprout; a watering can
 LEAF_EAR_WIDTH = 0.250
-LEAF_EAR_ROOT_SHARE = 0.32  # never narrower than this share near the root
+# The leaf ear's width along its length: a narrow stalk over the arch (so a
+# raised or resting ear never meets the head), then the blade where it hangs.
+LEAF_EAR_OUTLINE = [(0.00, 0.20), (0.30, 0.20), (0.46, 0.72), (0.64, 1.00), (0.84, 0.78), (1.00, 0.00)]
+LEAF_EAR_STAND_OFF = 0.45   # the blade's midrib sits this share of its half-width outboard of the spine
 LEAF_EAR_THICKNESS = 0.032
 LEAF_EAR_FOLD = 0.022
 LEAF_EAR_RIB = 0.20         # |cos φ| under this is the pale midrib
@@ -285,7 +344,9 @@ BOING_EAR_TURNS = 5.5
 BOING_EAR_COIL_RADIUS = 0.052
 BOING_EAR_WIRE = 0.019
 BOING_EAR_POM = 0.062
-BOING_SPRING_HEIGHT = 0.090 # rest height of the coil under each boot
+BOING_EAR_COIL_OUT = 0.026  # where it hangs, the coil stands this far off the spine, away from the head
+BOING_EAR_GROW = (0.28, 0.50)  # the coil stays tight over the arch and winds out to full here, so it never meets the head
+BOING_SPRING_HEIGHT = 0.090 # rest height of the coil under each boot: origin at its top (the sole), hanging down
 BOING_SPRING_TURNS = 3.0
 BOING_SPRING_RADIUS = 0.062
 BOING_SPRING_WIRE = 0.016
@@ -300,6 +361,46 @@ FORM_ACCENTS = {
     "leaf": {"accentA": "fairyBlue", "accentB": "markerLemon", "accentC": "blossomPink", "film": "bubbleSkin"},
     "boing": {"accentA": "ballPitA", "accentB": "markerLemon", "accentC": "stoneGreyLight", "film": "bubbleSkin"},
 }
+
+# =============================================================================
+# Personas: each form's attitude, held by its face and its rest pose
+# =============================================================================
+#
+# Jim, 2 December: "boing should be excitable, spark angry etc, their pose and
+# face should represent this". The game holds these as each form's rest and
+# animates on top of them. Angles in radians, in the character's own terms:
+#
+# * nod: the body about its middle, positive leans forward (figure.ts `nod`).
+# * tilt: the body about its middle round the forward axis, positive tips the
+#   top towards her right (−X).
+# * stretch: height scale from the feet (width goes 1/sqrt, so volume holds).
+# * lift: metres off the ground (Bubble floats, Boing is mid-bounce); boots too.
+# * ears (L, R): (raise, back). raise is the hinge, about the forward axis,
+#   positive lifts the ear out and up; back sweeps it backwards about the side axis.
+# * arms (L, R): (raise, forward). raise about the forward axis lifts the paw
+#   out and up; forward then swings it forwards about the vertical.
+# * item: (pitch, roll) of the held item against the body's upright, radians:
+#   pitch tips its top backwards, roll towards her right.
+# * eyes / mouth: frame names; cheekPuff / inhale: shape key weights.
+PERSONAS = {
+    "base": dict(eyes="open", mouth="openGrin", cheekPuff=0.0, inhale=0.0,
+                 nod=0.0, tilt=0.07, stretch=1.0, lift=0.0,
+                 ears=((0.18, 0.0), (0.12, 0.0)), arms=((0.30, 0.15), (0.30, 0.15)), item=(0.0, 0.0)),
+    "bubble": dict(eyes="dreamy", mouth="smallO", cheekPuff=0.35, inhale=0.0,
+                   nod=-0.17, tilt=-0.08, stretch=1.0, lift=0.07,
+                   ears=((0.62, 0.30), (0.40, 0.38)), arms=((0.35, 0.10), (2.05, 0.45)), item=(0.25, 0.15)),
+    "spark": dict(eyes="cross", mouth="pout", cheekPuff=0.75, inhale=0.0,
+                  nod=0.20, tilt=0.0, stretch=0.95, lift=0.0,
+                  ears=((2.30, 0.22), (2.30, 0.22)), arms=((-0.10, -0.30), (1.95, -0.60)), item=(0.50, 0.0)),
+    "leaf": dict(eyes="shy", mouth="smallSmile", cheekPuff=0.0, inhale=0.0,
+                 nod=0.10, tilt=0.17, stretch=1.0, lift=0.0,
+                 ears=((1.15, 0.12), (1.15, 0.12)), arms=((0.55, 1.20), (0.55, 1.20)), item=(0.0, 0.0)),
+    "boing": dict(eyes="sparkly", mouth="hugeGrin", cheekPuff=0.0, inhale=0.0,
+                  nod=-0.10, tilt=-0.06, stretch=1.12, lift=0.10,
+                  ears=((2.20, 0.10), (1.95, 0.0)), arms=((1.70, 0.30), (1.85, 0.30)), item=(0.0, 0.0)),
+}
+# Spark also has a cross blink, so a blink never drops the attitude.
+PERSONA_BLINK = {"spark": "crossShut"}
 
 # Outline thickness for the review render, metres (ART_DIRECTION §2: scale with the object).
 OUTLINE = 0.016
