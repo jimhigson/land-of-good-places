@@ -1026,7 +1026,7 @@ export class Building implements GameSystem {
     // Read from the park file; searched only in build tooling
     // (`procgen/world/slide/legs.ts`, `docs/design/PREBUILT-PARKS.md`).
     this.slideLegs = decideBuilt('slideLegs', (solver) =>
-      solver.slideLegs(SLIDE_PLAN.points, (x, z, radius) => collision.isClearCircle(x, z, radius)),
+      solver.slideLegs(SLIDE_PLAN.points, (x, z, radius) => collision.solidFitsAt(x, z, radius)),
     );
     // At park level, not under the castle's plot — the ride spans two plots and
     // its legs stand in the park between them. See `buildSlideSupports`.

@@ -188,7 +188,7 @@ export function stallBuilder(
       if (wanted.some((claim) => theirs.some((their) => shapesOverlap(claim.shape, their.shape)))) return false;
     }
     for (const [px, pz] of bodyPoints(x, z, candidate.facing, box)) {
-      if (!collision.isClearCircle(px, pz, box.wallHalfThickness)) return false;
+      if (!collision.solidFitsAt(px, pz, box.wallHalfThickness)) return false;
     }
     // The counter must still be usable: somewhere to stand, and a straight
     // walk to it from where the path spur ends. Tap-to-move does not

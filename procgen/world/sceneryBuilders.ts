@@ -292,7 +292,7 @@ export function treeBuilder(
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + TREE_TOP[kind], reach)) return null;
     // The real world as it stands: fixed structures' colliders (a bridge ramp,
     // a stall) and every claim any feature has committed.
-    if (!collision.isClearCircle(x, z, TREE_TRUNK_CLAIM)) return null;
+    if (!collision.solidFitsAt(x, z, TREE_TRUNK_CLAIM)) return null;
     const claim = disc(x, z, TREE_TRUNK_CLAIM);
     if (claims.blockers('trees', [claim]).length > 0) return null;
     if (!clearOfClaims(claim, keepClearOf)) return null;
@@ -514,7 +514,7 @@ export function bushBuilder(
     if (ground) return ground;
     if (!clearOfCruiser(x, z, BUSH_REACH, BUSH_TOP)) return 'cruiser';
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + BUSH_TOP, BUSH_REACH)) return 'hides-bus';
-    if (!collision.isClearCircle(x, z, BUSH_COLLIDER)) return 'collider';
+    if (!collision.solidFitsAt(x, z, BUSH_COLLIDER)) return 'collider';
     if (!clearOfWalls(x, z, BUSH_COLLIDER, 0, runs())) return 'wall';
     for (const tree of trees()) {
       if (Math.hypot(x - tree.x, z - tree.z) < TREE_REACH[tree.kind] + BUSH_COLLIDER) return 'tree';

@@ -485,6 +485,20 @@ function wallTopReaches(wall: Readonly<WallCollider>, x: number, z: number): boo
  * faces at `half + rounding`, their corners quarter-circles of `rounding` — so
  * nothing a child walks *round* moved; only the inside stopped being hollow.
  */
+/**
+ * **A stretch of a moving body's swept path, for placing solids beside it**
+ * ({@link CollisionWorld.addSweep}): a capsule from `(x1, z1)` to `(x2, z2)`
+ * whose `half` is the furthest the body reaches either side of it anywhere it
+ * goes along that stretch.
+ */
+export interface SweepSegment {
+  readonly x1: number;
+  readonly z1: number;
+  readonly x2: number;
+  readonly z2: number;
+  readonly half: number;
+}
+
 export interface BoxCollider extends SolidHeights {
   cx: number;
   cz: number;
@@ -1726,6 +1740,66 @@ export class CollisionWorld {
     return this.solidGridMemo;
   }
 
+  /**
+   * **Where a moving body goes, kept clear of whatever is placed beside it.**
+   *
+   * A moving body is registered once and moved every frame
+   * ({@link addMovingBox}), so the world only ever holds it where it is *now*
+   * — and a planning query asked of that ({@link isClearCircle}) sees the
+   * train wherever it happened to stand at build time, not the whole loop it
+   * runs. The owner of a moving body registers here where it goes, and
+   * `clearance`: how near its path anything solid may stand. For the train
+   * that is a body's width (`ParkTrain`): a pole nearer its path than she is
+   * wide pins her against it when it passes, or when she falls off it there
+   * (#818) — and three Sky Cruiser pylons and eight seeds' fairy poles stood
+   * *in* its path, the train driving through them, because nothing asked.
+   *
+   * `build` is asked once, at the first question ({@link solidFitsAt}): a
+   * played park reads its placements from its park file and never asks, so
+   * it never pays for the sweep. Never met by anybody, never stamped by the
+   * router: a sweep is a question for a placer, not a body.
+   */
+  addSweep(kind: string, clearance: number, build: () => readonly SweepSegment[]): void {
+    this.sweeps.push({ kind, clearance, build, segments: null });
+  }
+
+  /**
+   * **Is a solid of `radius` standing at `(x, z)` clear of every moving
+   * body's swept path**, by that path's clearance ({@link addSweep})? Only the
+   * sweeps: {@link solidFitsAt} asks this with everything else.
+   */
+  clearOfSweeps(x: number, z: number, radius: number): boolean {
+    for (const sweep of this.sweeps) {
+      sweep.segments ??= sweep.build();
+      for (const s of sweep.segments) {
+        const abx = s.x2 - s.x1;
+        const abz = s.z2 - s.z1;
+        const lengthSq = abx * abx + abz * abz || 1;
+        const t = Math.max(0, Math.min(1, ((x - s.x1) * abx + (z - s.z1) * abz) / lengthSq));
+        if (Math.hypot(x - (s.x1 + abx * t), z - (s.z1 + abz * t)) < radius + s.half + sweep.clearance) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * **Can a solid of `radius` stand at `(x, z)`?** — clear of every solid
+   * here ({@link isClearCircle}) and of every moving body's path by that
+   * path's clearance ({@link clearOfSweeps}). The question for a placer
+   * putting down something solid: a pole, a pylon, a leg, a booth wall, a
+   * trunk. A body being set down asks {@link isClearCircle}, which a moving
+   * body's whole path does not concern — it is put down beside the train
+   * where it stands, and the train stops for it.
+   */
+  solidFitsAt(x: number, z: number, radius: number): boolean {
+    return this.isClearCircle(x, z, radius) && this.clearOfSweeps(x, z, radius);
+  }
+
+  /** The sweeps registered ({@link addSweep}), for a measure's coverage line. */
+  get sweepKinds(): readonly string[] {
+    return this.sweeps.map((sweep) => sweep.kind);
+  }
+
   isClearCircle(x: number, z: number, radius: number): boolean {
     for (const circle of this.circles) {
       // A ground-plane planning query: a banded collider (baseHeight above the
@@ -1762,6 +1836,9 @@ export class CollisionWorld {
    * itself, with nobody needing to remember that this number existed.
    */
   private thinnestHalfWidth = Infinity;
+
+  /** Moving bodies' swept paths, for placers ({@link addSweep}); each built at the first question. */
+  private readonly sweeps: { kind: string; clearance: number; build: () => readonly SweepSegment[]; segments: readonly SweepSegment[] | null }[] = [];
 
   /**
    * The soft boundary you can never walk out of.

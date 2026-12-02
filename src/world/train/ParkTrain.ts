@@ -5,7 +5,7 @@ import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
-import type { BoxCollider, CollisionWorld } from '../Collision';
+import type { BoxCollider, CollisionWorld, SweepSegment } from '../Collision';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
 import type { MovingPlatform } from '../building/surfaces';
 import { TRACK_CLEARANCE, TrainRoute } from './route';
@@ -185,6 +185,30 @@ const NO_ACTIONS: readonly ZoneAction[] = [];
 
 /** How far below a car's datum its pieces begin: under the ground, so nobody stands beneath one. */
 const PIECE_BASE = -0.5;
+
+/**
+ * **How near the train's path anything solid may stand: her body's width.**
+ * A solid nearer than that leaves a slot beside the passing train narrower
+ * than she is — fall off the train there, or be dropped beside it, and she is
+ * pinned between the two (#818: a fairy pole beside Bluebell Halt held her
+ * against a carriage's backrest; seed 0's held her wedged against the engine).
+ * Registered with the collision world as the train's sweep
+ * (`CollisionWorld.addSweep`), so every placer asking `solidFitsAt` keeps it.
+ */
+export const TRAIN_PINCH_CLEARANCE = 2 * PLAYER_RADIUS;
+/**
+ * What the sweep's sampling could miss, added to {@link TRAIN_PINCH_CLEARANCE}
+ * for a placer: the train is placed every {@link SWEEP_STEP} and its pieces'
+ * outlines read every {@link SWEEP_OUTLINE}, and a measure sampling it
+ * differently must still find the body's width there.
+ */
+const SWEEP_MARGIN = 0.05;
+/** How far the train moves between placements, sweeping its path (metres). */
+const SWEEP_STEP = 0.25;
+/** How far apart a piece's outline is read, sweeping its path (metres). */
+const SWEEP_OUTLINE = 0.25;
+/** The length of each stretch of the swept path (metres): its reach is the widest the train goes anywhere along it, or beside it. */
+const SWEEP_BIN = 1;
 
 /** A car's pieces in the collision world, and the pieces they are. */
 interface CarBody {
@@ -501,7 +525,95 @@ export class ParkTrain implements GameSystem, TrainService {
     }
 
     this.placeCars();
+    // Where it goes, for whatever is placed beside it: built the first time a
+    // placer asks, never in a played park (its placements are read, not
+    // searched).
+    collision.addSweep('train', TRAIN_PINCH_CLEARANCE + SWEEP_MARGIN, () => this.sweptPath());
     setTrainService(this);
+  }
+
+  /**
+   * **The train placed at every `step` metres round its loop**, `visit`
+   * asked at each, then put back where it was. For a measure of where it
+   * goes, by its own placement (`placeCars`) and its own solid pieces —
+   * never a copy of either.
+   */
+  sweepRound(step: number, visit: (distance: number) => void): void {
+    const saved = this.distance;
+    try {
+      for (let distance = 0; distance < this.route.length; distance += step) {
+        this.distance = distance;
+        this.placeCars();
+        visit(distance);
+      }
+    } finally {
+      this.distance = saved;
+      this.placeCars();
+    }
+  }
+
+  /**
+   * **Where the train goes**, as the collision world's sweep
+   * (`CollisionWorld.addSweep`): every {@link SWEEP_BIN} of the line, a
+   * capsule along it as wide as the furthest any of its solid pieces reaches
+   * from the line's middle there — the train swept round its whole loop
+   * ({@link sweepRound}), each piece's outline read where the collision world
+   * holds it. Wider than the carriages on a curve's outside, where their
+   * corners swing out, and widest by the engine's cab.
+   */
+  private sweptPath(): SweepSegment[] {
+    const route = this.route;
+    const length = route.length;
+    const bins = Math.max(1, Math.ceil(length / SWEEP_BIN));
+    const reach = new Float64Array(bins);
+    const on = new Vector3();
+    const along = new Vector3();
+    const reachFrom = (x: number, z: number, start: number, rounding: number): void => {
+      // Onto the line from the car's own place on it, as `nearLine` does.
+      let at = start;
+      for (let k = 0; k < 2; k += 1) {
+        route.pointAt(at, on);
+        route.tangentAt(at, along);
+        at = route.wrap(at + (x - on.x) * along.x + (z - on.z) * along.z);
+      }
+      route.pointAt(at, on);
+      const lateral = Math.hypot(x - on.x, z - on.z) + rounding;
+      const bin = Math.min(bins - 1, Math.floor(at / SWEEP_BIN));
+      if (lateral > reach[bin]!) reach[bin] = lateral;
+    };
+    this.sweepRound(SWEEP_STEP, (distance) => {
+      this.bodies.forEach((body, i) => {
+        const start = route.wrap(distance - (this.carOffsets[i] ?? 0));
+        for (const box of body.boxes) {
+          const stepsX = Math.max(1, Math.ceil((2 * box.halfX) / SWEEP_OUTLINE));
+          const stepsZ = Math.max(1, Math.ceil((2 * box.halfZ) / SWEEP_OUTLINE));
+          const corner = (lx: number, lz: number): void =>
+            reachFrom(box.cx + lx * box.cos - lz * box.sin, box.cz + lx * box.sin + lz * box.cos, start, box.rounding);
+          for (let k = 0; k <= stepsX; k += 1) {
+            const lx = -box.halfX + (2 * box.halfX * k) / stepsX;
+            corner(lx, -box.halfZ);
+            corner(lx, box.halfZ);
+          }
+          for (let k = 1; k < stepsZ; k += 1) {
+            const lz = -box.halfZ + (2 * box.halfZ * k) / stepsZ;
+            corner(-box.halfX, lz);
+            corner(box.halfX, lz);
+          }
+        }
+      });
+    });
+    const segments: SweepSegment[] = [];
+    const from = new Vector3();
+    const to = new Vector3();
+    for (let bin = 0; bin < bins; bin += 1) {
+      route.pointAt(bin * SWEEP_BIN, from);
+      route.pointAt(Math.min(length, (bin + 1) * SWEEP_BIN), to);
+      // The widest of this stretch and its neighbours: a piece read into the
+      // next bin still reaches across the seam.
+      const half = Math.max(reach[(bin + bins - 1) % bins]!, reach[bin]!, reach[(bin + 1) % bins]!);
+      segments.push({ x1: from.x, z1: from.z, x2: to.x, z2: to.z, half });
+    }
+    return segments;
   }
 
   /**
@@ -911,29 +1023,6 @@ export class ParkTrain implements GameSystem, TrainService {
     carriage.root.updateMatrixWorld();
     const local = carriage.root.worldToLocal(_upOnScratch.copy(player.position));
     return Math.abs(local.x) <= CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS && Math.abs(local.z) <= CARRIAGE_LENGTH / 2 + PLAYER_RADIUS && local.y >= CAR_FLOOR_Y;
-  }
-
-  /**
-   * **Is a body standing up on the train** — feet at `y` (where it *stands*,
-   * `Player.feetSurface`) on or above a car's floor, its middle over one of
-   * that car's own solid pieces (`trainBodies.ts`), the engine's included.
-   * Asked by `NpcSystem.separateFromPlayer`: a child of the crowd riding in
-   * her seat and a player stood on the train beside her are both placed by
-   * the train, so neither shoves the other (issue #817 — a child sat in the
-   * carriage she stood on nudged her along its top, and a backrest turned the
-   * nudge sideways, off the carriage).
-   */
-  upOnTheTrain(x: number, y: number, z: number): boolean {
-    for (const body of this.bodies) {
-      const root = body.car.root;
-      root.updateMatrixWorld();
-      const local = root.worldToLocal(_upOnScratch.set(x, y, z));
-      if (local.y < CAR_FLOOR_Y) continue;
-      for (const piece of body.pieces) {
-        if (Math.abs(local.x - piece.x) <= piece.halfX && Math.abs(local.z - piece.z) <= piece.halfZ) return true;
-      }
-    }
-    return false;
   }
 
   seatValid(seat: number): boolean {

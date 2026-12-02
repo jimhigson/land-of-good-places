@@ -87,7 +87,7 @@ function trunkRise(tree: TrestleTree): { readonly height: number; readonly lean:
  * stage 5 reads what is left to migrate off the traces, not off this file.
  */
 function legacyRefuser(x: number, z: number, collision: CollisionWorld): LegacyPredicate | null {
-  if (!collision.isClearCircle(x, z, 1.1)) return 'legacy:collision';
+  if (!collision.solidFitsAt(x, z, 1.1)) return 'legacy:collision';
   if (distanceToPath(x, z) < 2.8) return 'legacy:distanceToPath';
   if (distanceToRailCorridor(x, z) < 2.4) return 'legacy:distanceToRailCorridor';
   const pinchesCorridor = [...PARK_LAYOUT.entries.values()].some(

@@ -592,7 +592,7 @@ export class Coaster implements GameSystem {
       solver.cruiserPylons(
         this.route,
         (x, z, radius) =>
-          collision.isClearCircle(x, z, radius) &&
+          collision.solidFitsAt(x, z, radius) &&
           !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
         this.options.clearTreesNear,
       ),
