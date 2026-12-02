@@ -132,8 +132,29 @@ Rehearsed on a throwaway worktree (3e4b913f + origin/fix/camera-bottom-edge-790)
 - CI 46971827673 on 3e4b913f measured the split: shard 12 9m19s, rest part (then 15) 8m30s. checks.yml comment
   now records those (estimates were 14m30s / 10m30s).
 
+## QA round 3 fail: picture taps (castle tower roofs, hotel canopy + flag) taken
+- Cause: buildingTapped used a hand-kept "solid core" box (x +-0.3, y -0.42..0.4 of size); drawCastle's
+  roofs reach -0.52 / +-0.44, drawHotel's canopy +-0.32 / -0.44, flag -0.58. Two definitions.
+- Fix (one owner): src/ui/canvasSilhouette.ts recordSilhouette(ctx, draw) - a Proxy ctx passes every call
+  through and keeps each filled/stroked path (canvas px); contains() asks isPointInPath/isPointInStroke.
+  parkMapArt.drawIcon now returns the picture's Silhouette (shadow excluded; drawPicture = no shadow).
+  ParkMap.pictures (all features, draw order) replaces buildingPictures; buildingTapped = ground (with
+  slop) then topmost picture (BUILDING_TAP_SLOP_PX = 2). A picture-only tap (off the plot) skips
+  attractionAt and goes to the door. iconBoxes (core) kept for labels only.
+- Check: __picturePoints(id) paints the picture alone (art kit, map's place/size via exported iconKey,
+  featureIconPx) + all others; points = whole-pixel corners wholly painted by it, no other paint, on-screen
+  colour matches; tops/bottoms of 8 strips, edges of 6 bands, middle. Tapped from inside (refused) and from
+  the park (door, or entrance stand spot within 7 m).
+- Red on the core-box hit test (a7376b28, src/ui = 3e4b913f's hit test + exports): 29 problems over 3 of 15
+  (seed 5 1280x800: castle roof (666,235) over (14.3,-61.8); hotel flag (578,243) over (-14.1,-59.2)).
+- Green 15/15: 549 own taps refused (384 on picture).
+- QA harness replay (copy in scratchpad map-789/qa-replay, lib patched: buildingPictures is gone, size from
+  featureIconPx): desktop 240/240 castle, 91/91 hotel refused. WebKit found 17 plot-edge taps taken (touch
+  rounds to whole px, 0.1 m outside the plot) -> plot gets the same 2 px slop (e250f379).
+- QA's own harness reads parkMap.buildingPictures, which no longer exists: tell QA.
+
 ## Next
-Push the merge; CI green -> SubagentHandback with head sha.
+Push all (renumber + picture fix) as one; CI green -> SubagentHandback with head sha.
 Don't merge. GAME_DESIGN #24 still waits on Jim. Comment on #810 that #794 now closes it.
 
 ## Port

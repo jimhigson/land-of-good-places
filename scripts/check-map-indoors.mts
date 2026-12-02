@@ -834,8 +834,8 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         );
         continue;
       }
-      if (attraction) parkTapsOnAnAttraction += 1;
-      else parkTapsToADoor += 1;
+      if (off <= ON_THE_DOOR) parkTapsToADoor += 1;
+      else parkTapsOnAnAttraction += 1;
       if (point.cx !== undefined) parkPictureTaps += 1;
     }
   }
