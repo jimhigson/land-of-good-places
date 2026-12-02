@@ -67,7 +67,7 @@ const CAMERA_DISTANCE = 40;
 const MIN_VIEW_HEIGHT = 8.6;
 /** …and the visible width never less than this. */
 const MIN_VIEW_WIDTH = 8.2;
-/** How much of the view is kept above her feet. */
+/** How much of the view is kept above her feet, at least: two jumps' worth. */
 const HEADROOM = 5.6;
 /** How far ahead of her the camera looks. */
 const LOOK_AHEAD = 1.4;
@@ -327,13 +327,15 @@ export class KeebView {
     // speed so they drift by slower than the ground.
     const far = new Group();
     const farBatch = new Batch();
+    // Low enough that they peek over the ground's horizon rather than fill the
+    // sky: the camera's tilt already lifts anything far back by depth × sin(tilt).
     for (let x = -10; x < width + 30; x += 7) {
       const size = 6 + ((x * 13) % 5);
-      farBatch.add(new SphereGeometry(0.5, 16, 10), theme.hillsFar, x, 1.5, -24, size * 1.6, size, 4);
+      farBatch.add(new SphereGeometry(0.5, 16, 10), theme.hillsFar, x, -2.2, -24, size * 1.7, size, 4);
     }
     for (let x = -6; x < width + 24; x += 5) {
       const size = 4 + ((x * 7) % 3);
-      farBatch.add(new SphereGeometry(0.5, 16, 10), theme.hills, x, 0.8, -14, size * 1.5, size * 0.9, 3);
+      farBatch.add(new SphereGeometry(0.5, 16, 10), theme.hills, x, -1.2, -14, size * 1.5, size * 0.85, 3);
     }
     if (theme.night) {
       for (let i = 0; i < 70; i++) {
@@ -435,7 +437,11 @@ export class KeebView {
     let x = hero.x + hero.facing * LOOK_AHEAD;
     x = Math.max(halfWidth - 0.5, Math.min(level.width - halfWidth + 0.5, x));
     if (level.width < this.viewWidth) x = level.width / 2;
-    const y = Math.max(hero.y, 1) + this.viewHeight / 2 - Math.min(HEADROOM, this.viewHeight * 0.62);
+    // Her feet sit 60% of the way down a landscape screen. An upright phone
+    // has far more height than it needs, so there she sits a little above the
+    // middle, and the spare goes below her — where the thumb buttons are.
+    const headroom = Math.min(this.viewHeight * 0.6, Math.max(HEADROOM, this.viewHeight * 0.45));
+    const y = Math.max(hero.y, 1) + headroom - this.viewHeight / 2;
     return { x, y };
   }
 

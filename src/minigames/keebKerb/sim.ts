@@ -327,6 +327,9 @@ export function parseLevel(definition: LevelDefinition): Level {
     }
   }
   if (!start) throw new Error(`keeb-kerb level '${definition.id}': no start (S)`);
+  // The start first, then the flags left to right — not the order the rows
+  // were read in, which put a flag written higher up ahead of the start.
+  checkpoints.sort((a, b) => (a.reached === b.reached ? a.x - b.x : a.reached ? -1 : 1));
   if (!goal) throw new Error(`keeb-kerb level '${definition.id}': no goal (G)`);
   // Settle anything drawn floating over ground onto it: decorations and walkers
   // stand on the first solid tile below where they were written.
