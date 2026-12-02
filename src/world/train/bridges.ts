@@ -1374,14 +1374,26 @@ const PLINTH_INSET = 0.03;
 /** A plinth's depth below which there is no slot to fill, metres. */
 const PLINTH_MIN_DEPTH = 0.05;
 /**
- * How far the plinth's top stands above the fence rail's, metres. Level with
- * it, the two tops are one plane a few millimetres apart wherever a bay's
- * straight rail bows over the plinth's inner edge on a curve (`check:coplanar`,
- * seed 0: 3.3 mm, 0.003 m²). A centimetre is the least `check:coplanar` lets
- * pass, so this is two. Standing on the plinth, the rail is then just under
- * her feet, never a lip in front of them.
+ * How far the plinth's top stands above the fence rail's, metres.
+ *
+ * Level with it, the two tops share a plane. The fence is drawn leaning with
+ * the planet (`placeOnSphere`), so a rail's top stands out over the plinth's
+ * inner edge on the side away from the park's middle. Measured there by
+ * `check:coplanar`, via `validate:parks`, the plinth's top was a few
+ * millimetres off the rail's:
+ *
+ * | plinth proud by | seed | rail below the plinth's top | shared area |
+ * |---|---|---|---|
+ * | 0 cm | 0 | 3.3 mm | 0.003 m² |
+ * | 2 cm | 4 | 9.1 mm | 0.035 m² |
+ * | 5 cm | 4 | 39.1 mm | — |
+ * | 5 cm | 0 | 46.3 mm | — |
+ *
+ * `check:coplanar` lets nothing within 1 cm pass. At five centimetres the
+ * rail's top tucks under the plinth's lip with room to spare. Standing on the
+ * plinth, the rail is then just under her feet, never a lip in front of them.
  */
-const PLINTH_PROUD = 0.02;
+const PLINTH_PROUD = 0.05;
 
 /** Both of one bridge's plinths: their solids, and the mesh that draws them. */
 interface Plinths {
@@ -1404,7 +1416,7 @@ interface Plinths {
  * head: where her middle can be, the vault is more than 3 m up.
  *
  * So the slot is filled. The plinth is pink stone like the abutment it stands
- * against. Its top is level with the fence rail, two centimetres proud
+ * against. Its top is level with the fence rail, five centimetres proud
  * (`PLINTH_PROUD`), so the fence runs into it at one height. On top she stands on a ledge at least as deep as the slot was,
  * with the abutment behind her and the line in front. That is a ledge
  * she can step off or hop down from, not a crack between two things that
