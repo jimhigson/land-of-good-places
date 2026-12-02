@@ -152,8 +152,8 @@ with a deep link as soon as every park is solved.
 ## 16-park solve (running)
 - Snapshot worktree `arcade-solve2` detached at f2257f21 (source hash e4fea0ed9efb; this branch
   differs from it only in parks/ and this file). Accepted and committed here so far:
-  0 r3, 2 r3, 3 r0, 4 r3, 5 r20, 6 r1, 7 r1, 8 r1, 9 r8, 10 r4, 12 r5, 14 r4, 15 r0 (6974c5ef).
-  Still solving: 1, 11, 13. CI reds until then are all "no entry 'arcade' in the manifest" on
+  0 r3, 2 r3, 3 r0, 4 r3, 5 r20, 6 r1, 7 r1, 8 r1, 9 r8, 10 r4, 12 r5, 14 r4, 15 r0 (6974c5ef), 1 r5 (4c8ce91b).
+  Still solving: 11, 13. CI reds until then are all "no entry 'arcade' in the manifest" on
   unsolved seeds; the PR preview is gated on every park accepted (ci.yml `preview` needs parks).
   NOTE for merging main: src/core/perfProbe.ts (changed by #809/#811) is IN the park source closure,
   so a merge re-validates all 16 parks in CI (validate, not re-solve).
