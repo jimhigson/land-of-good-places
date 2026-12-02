@@ -222,59 +222,106 @@ function ellipse(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: numb
 }
 
 /**
- * Keeb-Kerb, as the attract screen shows it: the gumdrop, its long ears, its
- * sprout, its eyes and cheeks — every colour and proportion from
- * `KEEB_KERB_LOOK`, the one owner of what Keeb-Kerb looks like.
+ * Keeb-Kerb, as the attract screen shows it: the round ball in its checks, its
+ * long pink ears, its sprout, the cream face with button eyes, and the mint
+ * boots — every colour and proportion from `KEEB_KERB_LOOK`, the one owner of
+ * what Keeb-Kerb looks like.
+ *
+ * The checks are the same checks the 3D ball carries, seen from the front:
+ * `checksAround` round the middle and half that from pole to pole, so four
+ * columns of the front half show, split down the middle, and each check is
+ * drawn as its own curved patch of the ball (longitude and latitude projected
+ * flat) rather than a flat grid laid over a circle.
  */
 function drawKeebKerb(ctx: CanvasRenderingContext2D, cx: number, feetY: number, width: number): void {
   const look = KEEB_KERB_LOOK;
+  const shape = look.shape;
   const halfW = width / 2;
-  const height = width * look.shape.bodyHeight;
+  const height = width * shape.bodyHeight;
+  const halfH = height / 2;
   const line = Math.max(2, width * 0.035);
-  const topY = feetY - height;
-  const earLen = width * look.shape.earLength;
-  const earW = width * look.shape.earWidth;
+  const bootH = width * shape.bootHeight;
+  const bottomY = feetY - bootH * 0.55;
+  const cy = bottomY - halfH;
+  const topY = bottomY - height;
+  // The ears hang behind the ball, from the top of the head down past the middle.
+  const earLen = width * shape.earLength;
+  const earW = width * shape.earWidth;
   for (const side of [-1, 1]) {
-    const ex = cx + side * halfW * 0.45;
-    const ey = topY + height * 0.12 - earLen * 0.45;
-    ellipse(ctx, ex, ey, earW / 2, earLen / 2, look.body, line, side * 0.25);
-    ellipse(ctx, ex, ey + earLen * 0.05, earW * 0.25, earLen * 0.32, look.earInner, 0, side * 0.25);
+    const ex = cx + side * halfW * 0.98;
+    const ey = topY + height * 0.14 + earLen * 0.42;
+    ellipse(ctx, ex, ey, earW / 2, earLen / 2, look.bodyShade, line, side * -0.3);
+    ellipse(ctx, ex, ey, earW * 0.2, earLen * 0.34, look.earInner, 0, side * -0.3);
   }
   // The sprout on top.
-  const sproutH = width * look.shape.sproutHeight;
+  const sproutH = width * shape.sproutHeight;
   ctx.lineWidth = line;
   ctx.strokeStyle = hexToCss(look.sproutStem);
   ctx.beginPath();
   ctx.moveTo(cx, topY + line);
   ctx.lineTo(cx, topY - sproutH);
   ctx.stroke();
-  const leaf = width * look.shape.sproutLeaf;
+  const leaf = width * shape.sproutLeaf;
   ellipse(ctx, cx - leaf * 0.5, topY - sproutH, leaf * 0.55, leaf * 0.28, look.sproutLeaf, line * 0.6, -0.4);
   ellipse(ctx, cx + leaf * 0.5, topY - sproutH, leaf * 0.55, leaf * 0.28, look.sproutLeaf, line * 0.6, 0.4);
-  // The gumdrop: round on top, flared at the foot.
-  const flare = halfW * (1 + look.shape.bodyFlare);
+  // The ball, check by check: column i spans longitude −90° + i·(360°/around)
+  // from the viewer's left, row j latitude −90° + j·(180°/rows) from the bottom,
+  // and the colour is the 3D ball's own parity, (i + j) % 2 → checkA on even.
+  const around = shape.checksAround;
+  const rows = around / 2;
+  const columns = around / 2;
+  const project = (lon: number, lat: number): [number, number] => [
+    cx + halfW * Math.sin(lon) * Math.cos(lat),
+    cy - halfH * Math.sin(lat),
+  ];
+  const steps = 8;
+  for (let i = 0; i < columns; i += 1) {
+    for (let j = 0; j < rows; j += 1) {
+      const lon0 = -Math.PI / 2 + (i * Math.PI) / columns;
+      const lon1 = lon0 + Math.PI / columns;
+      const lat0 = -Math.PI / 2 + (j * Math.PI) / rows;
+      const lat1 = lat0 + Math.PI / rows;
+      ctx.beginPath();
+      for (let k = 0; k <= steps; k += 1) ctx.lineTo(...project(lon0 + ((lon1 - lon0) * k) / steps, lat0));
+      for (let k = 0; k <= steps; k += 1) ctx.lineTo(...project(lon1, lat0 + ((lat1 - lat0) * k) / steps));
+      for (let k = steps; k >= 0; k -= 1) ctx.lineTo(...project(lon0 + ((lon1 - lon0) * k) / steps, lat1));
+      for (let k = steps; k >= 0; k -= 1) ctx.lineTo(...project(lon0, lat0 + ((lat1 - lat0) * k) / steps));
+      ctx.closePath();
+      const colour = hexToCss((i + j) % 2 === 0 ? look.checkA : look.checkB);
+      ctx.fillStyle = colour;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1;
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
   ctx.beginPath();
-  ctx.moveTo(cx - flare, feetY);
-  ctx.bezierCurveTo(cx - halfW, feetY - height * 0.45, cx - halfW, topY, cx, topY);
-  ctx.bezierCurveTo(cx + halfW, topY, cx + halfW, feetY - height * 0.45, cx + flare, feetY);
-  ctx.closePath();
-  ctx.fillStyle = hexToCss(look.body);
-  ctx.fill();
+  ctx.ellipse(cx, cy, halfW, halfH, 0, 0, Math.PI * 2);
   ctx.lineWidth = line;
   ctx.strokeStyle = INK;
   ctx.stroke();
-  ellipse(ctx, cx, feetY - height * 0.22, halfW * 0.55, height * 0.2, look.belly);
-  // The face.
-  const eyeY = feetY - height * 0.62;
-  const eyeH = width * look.shape.eyeHeight;
-  const eyeW = width * look.shape.eyeWidth;
+  // The boots, mint with cream cuffs, peeping out under the ball.
+  const bootL = width * shape.bootLength;
+  const bootW = width * shape.bootWidth;
   for (const side of [-1, 1]) {
-    ellipse(ctx, cx + side * halfW * 0.34, eyeY, eyeW / 2, eyeH / 2, look.eye);
-    ellipse(ctx, cx + side * halfW * 0.34 - eyeW * 0.15, eyeY - eyeH * 0.2, eyeW * 0.18, eyeW * 0.18, look.eyeShine);
-    ellipse(ctx, cx + side * halfW * 0.62, eyeY + eyeH * 0.55, eyeW * 0.5, eyeW * 0.3, look.cheek);
+    const bx = cx + side * width * 0.22;
+    ellipse(ctx, bx, feetY - bootH / 2, Math.max(bootW, bootL * 0.8) / 2, bootH / 2, look.boot, line * 0.8);
+    ellipse(ctx, bx, feetY - bootH * 0.95, bootW * 0.42, bootH * 0.22, look.bootCuff, line * 0.5);
+  }
+  // The cream face patch, and the face on it.
+  const faceY = bottomY - height * shape.faceY;
+  ellipse(ctx, cx, faceY, (width * shape.faceWidth) / 2, (width * shape.faceHeight) / 2, look.face, line * 0.6);
+  const eyeY = faceY - width * 0.04;
+  const eyeH = width * shape.eyeHeight;
+  const eyeW = width * shape.eyeWidth;
+  for (const side of [-1, 1]) {
+    const ex = cx + side * width * shape.eyeApart;
+    ellipse(ctx, ex, eyeY, eyeW / 2, eyeH / 2, look.eye);
+    ellipse(ctx, ex - eyeW * 0.15, eyeY - eyeH * 0.18, eyeW * 0.17, eyeW * 0.17, look.eyeShine);
+    ellipse(ctx, cx + side * width * 0.23, faceY + width * 0.08, eyeW * 0.45, eyeW * 0.27, look.cheek);
   }
   ctx.beginPath();
-  ctx.arc(cx, eyeY + eyeH * 0.35, eyeW * 0.5, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.arc(cx, faceY + width * 0.05, eyeW * 0.45, 0.15 * Math.PI, 0.85 * Math.PI);
   ctx.lineWidth = line * 0.8;
   ctx.strokeStyle = hexToCss(look.mouth);
   ctx.stroke();

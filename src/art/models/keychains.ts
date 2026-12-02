@@ -3,22 +3,21 @@ import {
   CylinderGeometry,
   Group,
   InstancedMesh,
-  LatheGeometry,
   Matrix4,
   Mesh,
   Quaternion,
   SphereGeometry,
   TorusGeometry,
-  Vector2,
   Vector3,
 } from 'three';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visibleTop } from '../style/measure';
-import { addOutline, addSmoothOutline, decal, solid, toonMaterial } from '../style/materials';
+import { addOutline, addSmoothOutline, decal, inkTint, solid, toonMaterial } from '../style/materials';
 import { starGeometry } from '../style/shapes';
 import { blob, type AssetHandle } from '../style/asset';
 import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
+import { checkerSphereGeometry } from '../style/checkerSphere';
 
 /**
  * Keychains — the little keyrings that dangle off the player's backpack.
@@ -466,9 +465,11 @@ function rumiKeyring(): Group {
  * **Keeb-Kerb, small enough to hang off a bag** (#791) — the arcade's prize
  * for finishing the game. Every colour and proportion is the game's own
  * (`minigames/keebKerb/look.ts`, the one owner of what Keeb-Kerb looks like):
- * a teal gumdrop with a cream belly, two long floppy ears, a two-leaf sprout,
- * tall plum eyes, rosy cheeks and violet boots. Recolour Keeb-Kerb there and
- * this follows.
+ * a round, puffy ball in yellow-and-pink checks, a cream face with round
+ * button eyes, two long floppy pink ears, a two-leaf sprout and little mint
+ * boots with cream cuffs — and no arms, because the ears do the waving. This
+ * function has no colours of its own; recolour or reshape Keeb-Kerb there and
+ * the charm follows.
  *
  * Sizes are body widths times {@link KEEB_KERB_CHARM_WIDTH}, so the charm
  * stands about as tall as its neighbours on the bag.
@@ -480,83 +481,115 @@ function keebKerbKeyring(): Group {
   const half = w / 2;
   const tall = w * shape.bodyHeight;
   const keyring = new Group();
-  const teal = toonMaterial(look.body);
-  const shade = toonMaterial(look.bodyShade);
-  const limb = toonMaterial(look.limb);
 
-  // The gumdrop: a lathe, wider at the bottom by the look's flare, rounded
-  // over the top. Not a ball — the silhouette is what makes it Keeb-Kerb.
-  // r(t) = half · (1 + flare · (½ − t)) · √(1 − t³) from base (t 0) to crown
-  // (t 1): straight-ish sides, wider low down, closing in a rounded dome.
-  const profile: Vector2[] = [new Vector2(0, 0)];
-  const rings = 14;
-  for (let i = 0; i <= rings; i += 1) {
-    const t = i / rings;
-    const radius = half * (1 + shape.bodyFlare * (0.5 - t)) * Math.sqrt(Math.max(0, 1 - t * t * t));
-    profile.push(new Vector2(radius, tall * t));
+  // The boots first, because the ball sits on them: small mint toes pointing
+  // forward, each with a cream cuff round its top.
+  const bootLength = w * shape.bootLength;
+  const bootWidth = w * shape.bootWidth;
+  const bootHeight = w * shape.bootHeight;
+  const bootMaterial = toonMaterial(look.boot);
+  const cuffMaterial = toonMaterial(look.bootCuff);
+  const lift = bootHeight * 0.55;
+  for (const side of [-1, 1] as const) {
+    const boot = blob(bootWidth / 2, bootMaterial, [1, bootHeight / bootWidth, bootLength / bootWidth], 12);
+    boot.position.set(side * w * 0.2, bootHeight / 2, half * 0.3);
+    keyring.add(boot);
+    addOutline(boot, 0.005);
+    const cuff = solid(new Mesh(new TorusGeometry(bootWidth * 0.34, bootWidth * 0.11, 6, 14), cuffMaterial));
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.set(side * w * 0.2, bootHeight * 0.92, half * 0.22);
+    keyring.add(cuff);
   }
-  const body = solid(new Mesh(new LatheGeometry(profile, 18), teal));
-  keyring.add(body);
-  addSmoothOutline(body, 0.007);
 
-  // The cream belly, a flattened disc on the front.
-  const belly = decal(new Mesh(new SphereGeometry(half * 0.62, 12, 8), toonMaterial(look.belly)));
-  belly.scale.set(1, 1.05, 0.32);
-  belly.position.set(0, tall * 0.3, half * 0.86);
-  keyring.add(belly);
+  // The ball: a sphere whose faces carry the checks as vertex colours, a
+  // shade under round (the look's height), resting on the boots.
+  const ballMaterial = toonMaterial(0xffffff);
+  ballMaterial.vertexColors = true;
+  const ball = solid(
+    new Mesh(checkerSphereGeometry(half, shape.checksAround, [look.checkA, look.checkB]), ballMaterial),
+  );
+  ball.scale.y = shape.bodyHeight;
+  const base = lift;
+  ball.position.y = base + tall / 2;
+  keyring.add(ball);
+  // Plain hull, not the welded one: the checks duplicate vertices by colour
+  // alone, every copy keeps the sphere's own normal, so the push already
+  // agrees at every seam.
+  addOutline(ball, 0.007, inkTint(look.body));
 
-  // Two long floppy ears, hanging down the sides from the top of the head.
+  /** The ball's front surface at a height above its base, for sitting things on it. */
+  const frontAt = (y: number): number => {
+    const t = (y - base - tall / 2) / (tall / 2);
+    return half * Math.sqrt(Math.max(0, 1 - t * t));
+  };
+
+  // The cream face patch, an oval on the front, carrying the face.
+  const faceY = base + tall * shape.faceY;
+  const face = decal(new Mesh(new SphereGeometry(1, 16, 12), toonMaterial(look.face)));
+  face.scale.set((w * shape.faceWidth) / 2, (w * shape.faceHeight) / 2, half * 0.3);
+  face.position.set(0, faceY, frontAt(faceY) - half * 0.22);
+  keyring.add(face);
+
+  // Round button eyes with a shine, on the face.
+  const eyeY = faceY + w * 0.04;
+  const eyeZ = frontAt(eyeY) + half * 0.06;
+  for (const side of [-1, 1] as const) {
+    const eye = decal(new Mesh(new SphereGeometry((w * shape.eyeWidth) / 2, 10, 8), toonMaterial(look.eye)));
+    eye.scale.set(1, shape.eyeHeight / shape.eyeWidth, 0.45);
+    eye.position.set(side * w * shape.eyeApart, eyeY, eyeZ);
+    keyring.add(eye);
+    const shine = decal(new Mesh(new SphereGeometry(w * 0.02, 6, 4), toonMaterial(look.eyeShine)));
+    shine.position.set(side * w * shape.eyeApart - w * 0.02, eyeY + w * 0.025, eyeZ + w * 0.02);
+    keyring.add(shine);
+  }
+
+  // Rosy cheeks either side, and a little smile between them.
+  const cheekY = faceY - w * 0.08;
+  for (const side of [-1, 1] as const) {
+    const cheek = decal(new Mesh(new SphereGeometry(w * 0.055, 8, 6), toonMaterial(look.cheek)));
+    cheek.scale.set(1, 0.6, 0.3);
+    cheek.position.set(side * w * 0.23, cheekY, frontAt(cheekY) + half * 0.02);
+    keyring.add(cheek);
+  }
+  const mouthY = faceY - w * 0.1;
+  const mouth = decal(new Mesh(new SphereGeometry(w * 0.035, 8, 6), toonMaterial(look.mouth)));
+  mouth.scale.set(1.3, 0.7, 0.4);
+  mouth.position.set(0, mouthY, frontAt(mouthY) + half * 0.06);
+  keyring.add(mouth);
+
+  // Two long floppy ears, pink outside and pale lemon inside, hanging from
+  // the top of the head down past the middle.
   const earLength = w * shape.earLength;
   const earWidth = w * shape.earWidth;
+  const earMaterial = toonMaterial(look.bodyShade);
+  const earInnerMaterial = toonMaterial(look.earInner);
+  const earY = base + tall * 0.86 - earLength * 0.42;
   for (const side of [-1, 1] as const) {
-    const ear = blob(earWidth / 2, shade, [1, earLength / earWidth, 0.55], 12);
-    ear.position.set(side * half * 0.95, tall * 0.78 - earLength * 0.35, 0);
-    ear.rotation.z = side * 0.35;
+    const ear = blob(earWidth / 2, earMaterial, [1, earLength / earWidth, 0.55], 12);
+    ear.position.set(side * half * 0.98, earY, 0);
+    ear.rotation.z = side * 0.3;
     keyring.add(ear);
-    const inner = decal(new Mesh(new SphereGeometry(earWidth * 0.32, 8, 6), toonMaterial(look.earInner)));
+    addOutline(ear, 0.005);
+    const inner = decal(new Mesh(new SphereGeometry(earWidth * 0.32, 8, 6), earInnerMaterial));
     inner.scale.set(1, (earLength / earWidth) * 0.8, 0.3);
-    inner.position.set(side * half * 0.95, tall * 0.78 - earLength * 0.35, earWidth * 0.2);
-    inner.rotation.z = side * 0.35;
+    inner.position.set(side * half * 0.98, earY, earWidth * 0.2);
+    inner.rotation.z = side * 0.3;
     keyring.add(inner);
   }
 
   // The sprout: a stem and two leaves on the crown.
+  const crown = base + tall;
   const stemHeight = w * shape.sproutHeight;
   const stem = solid(new Mesh(new CylinderGeometry(w * 0.025, w * 0.03, stemHeight, 6), toonMaterial(look.sproutStem)));
-  stem.position.y = tall + stemHeight / 2 - w * 0.04;
+  stem.position.y = crown + stemHeight / 2 - w * 0.04;
   keyring.add(stem);
   const leafLength = w * shape.sproutLeaf;
+  const leafMaterial = toonMaterial(look.sproutLeaf);
   for (const side of [-1, 1] as const) {
-    const leaf = blob(leafLength / 2, toonMaterial(look.sproutLeaf), [1, 0.35, 0.6], 10);
-    leaf.position.set(side * leafLength * 0.45, tall + stemHeight - w * 0.04, 0);
+    const leaf = blob(leafLength / 2, leafMaterial, [1, 0.35, 0.6], 10);
+    leaf.position.set(side * leafLength * 0.45, crown + stemHeight - w * 0.04, 0);
     leaf.rotation.z = side * 0.45;
     keyring.add(leaf);
-  }
-
-  // Tall oval eyes with a shine, and the rosy cheeks under them.
-  const eyeY = tall * 0.62;
-  for (const side of [-1, 1] as const) {
-    const eye = decal(new Mesh(new SphereGeometry(w * shape.eyeWidth * 0.5, 8, 8), toonMaterial(look.eye)));
-    eye.scale.set(1, shape.eyeHeight / shape.eyeWidth, 0.5);
-    eye.position.set(side * w * 0.17, eyeY, half * 0.9);
-    keyring.add(eye);
-    const shine = decal(new Mesh(new SphereGeometry(w * 0.022, 6, 4), toonMaterial(look.eyeShine)));
-    shine.position.set(side * w * 0.17 - w * 0.02, eyeY + w * 0.06, half * 0.97);
-    keyring.add(shine);
-    const cheek = decal(new Mesh(new SphereGeometry(w * 0.07, 8, 6), toonMaterial(look.cheek)));
-    cheek.scale.set(1, 0.65, 0.3);
-    cheek.position.set(side * w * 0.31, eyeY - w * 0.14, half * 0.84);
-    keyring.add(cheek);
-  }
-
-  // Stubby violet arms and boots.
-  for (const side of [-1, 1] as const) {
-    const arm = blob(w * 0.1, limb, [1, 0.8, 0.9], 10);
-    arm.position.set(side * half * 1.02, tall * 0.38, half * 0.2);
-    keyring.add(arm);
-    const boot = blob(w * 0.13, limb, [1.1, 0.7, 1.3], 10);
-    boot.position.set(side * w * 0.2, w * 0.05, half * 0.25);
-    keyring.add(boot);
   }
   return keyring;
 }
