@@ -68,5 +68,17 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   `DrawnSpaces.interiorRoots()`; placeholder/inner-door coplanar seams; my invariant's
   head-on rule. Re-solving seed 5 at 342b59c4 (log scratchpad/arcade/solve-5c.log).
 
+## Seed-5 restarts at 342b59c4 (arcade a tall obstacle) — config A
+- 0..19 all rejected: 12 by the BUILD (0,1,2,3,5,7,8,9,11,13,16,17), the rest by seed-specific
+  measures (lattice, climbable trees 20/24 vs >24, detour, bridge paving, slide legs, pegs seam).
+- Overseer (2 Dec) asked: is the arcade's HEIGHT what fails the Sky Cruiser? Rule: a plot is a
+  tall obstacle when it tops the car's underside at cruise, 6.04 m (`CRUISE_FLOOR` 6.2, #709);
+  so 8–9 m would still count — only < ~6 m drops out. Measuring with one-lane probe solves
+  (scratchpad/arcade/probe-restarts.sh, logs probe-{A,B,C}.log):
+  A = 342b59c4 failed restarts (causes); B = 342b59c4 with `arcadeTallObstacle()` dropped
+  (worktree arcade-noh, uncommitted patch); C = origin/main 951a453d (no arcade).
+  Worktrees arcade-noh and arcade-main are throwaway — remove when done.
+- The 3-lane solve was stopped for this; restart it at the end (from restart 0 again).
+
 ## Preview URLs
 - (per milestone)
