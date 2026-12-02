@@ -118,3 +118,22 @@ platform. #807 merges main after their fix; coverage commits stay in #807.
   where the Player calls the rim a step but the crack stops her centre.
   check:solids' insideTrain ignores pieces <= 0.59 over her feet, so a rim well under
   a step with a crack would pass silently: also an instrument gap.
+
+## Round 4 (coordinator ~15:55): walk-in by B, instrument gaps closed
+
+- Coordinator chose B (engine, no step-across). Agreed with ab7b7d26e2cf0ee92 (#816,
+  owns Player:1805 + playerSim fallIfOff; adds fallCarriesIntoCrack) and
+  a029698ced061c369 (#817/#818, Player/NpcSystem/train): I touch only standing.ts's
+  walkingOntoStep + new refusesStepDown / private stepBeyondRefusedDrop.
+- Root cause measured (DBG_WALK): at the station gap dropWedges says no wedge (deck is a
+  walk surface, not a solid); what holds her is Player.walksIntoWedge (stood in the gap
+  she is wedged against the carriage side). refusesStepDown = wedged at that ground ||
+  (drop > STEP_DOWN_ASKED && dropWedges).
+- Commits: 32d0257d walk-in at both stations + end-of-walk overlap with any piece;
+  a894d4c0 B; 07cdd720 her to the gate before the second station.
+- Sweeps: tp/pre-N = 32d0257d (no B, no gate fix) in station-tp; tp/pre2-1 = pre-B +
+  gate fix; tp/post-N = 07cdd720 in station-sp. Control: park part seed 5 with B
+  (station-platform) and without (station-tp) -> dbg/park-*-5.log, compare "pushes into
+  the tops she steps up onto" and clause 9. Instrument control: BREAK_B (every step
+  refused) -> clause 9 found 6 faces stopped dead (dbg/ctl-broken-5.log).
+- Pre-B walk-in reds: seeds 1, 5, 6, 7(x2), 8, 9, 12.
