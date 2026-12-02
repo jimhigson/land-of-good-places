@@ -70,7 +70,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       - name: Build every seed
         run: pnpm run check:every-seed-builds

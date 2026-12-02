@@ -949,19 +949,19 @@ function grantDebugPets(search: string): void {
 const MAX_DEBUG_PETS = 40;
 
 /**
- * `?pet=<species>` on any deep link: own that pet, at the front of her line,
- * before the park is built. `?pet=keebKerb` for the Keeb-Kerb pet (#799), and
- * any other species by the tail of its catalogue id (`pet.<species>`): `bunny`,
- * `puff`, `ripikaWild`, `snakeMint`… A comma list grants several, the last
- * one at the front.
+ * `?pet=<species>` on any deep link: own that companion, at the front of her
+ * line, before the park is built — any species by the tail of its catalogue id
+ * (`pet.<species>`): `bunny`, `puff`, `ripikaWild`, `snakeMint`… A comma list
+ * grants several, the last one at the front.
  *
  * `?pets=N` grants N in catalogue order, so it cannot ask for one animal in
- * particular, and that is exactly what a preview of a new pet needs:
- * `/spawn?pos=…&pet=keebKerb` stands her somewhere with Keeb-Kerb right
- * behind her. Granted the same way as `?pets=` (the store's own
- * `catchWildPetOnce`, newest at the front of the line), and the session is made
- * unsavable for the same reason: a link typed on the machine holding Eleri's
- * save must not hand her a pet for ever.
+ * particular, and that is what judging the slide's chase camera needs (#803):
+ * the front of her line is the one that rides, and a puff frames nothing like
+ * a mouse. `/slide?seed=1&pet=puff` puts the biggest companion there is on
+ * park 1's slide, straight away. Granted the same way as `?pets=` (the store's
+ * own `catchWildPetOnce`, newest at the front of the line), and the session is
+ * made unsavable for the same reason: a link typed on the machine holding
+ * Eleri's save must not hand her a pet for ever.
  *
  * Forgiving like the rest: a species the catalogue does not sell as a
  * companion grants nothing, and says so.
@@ -978,7 +978,7 @@ function grantDebugPet(search: string): void {
     if (spec === null) {
       console.warn(
         `?pet=${name}: no companion 'pet.${name}' in the catalogue, so it was not granted. ` +
-          `Expected something like ?pet=keebKerb.`,
+          `Expected something like ?pet=puff.`,
       );
     }
   }
@@ -1033,7 +1033,7 @@ function launchGame(
   // ask. A URL a developer types, never a button a child presses, exactly as
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
-  // `?pet=keebKerb` — the same funnel, for one species in particular (#799).
+  // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
