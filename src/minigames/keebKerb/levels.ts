@@ -59,6 +59,8 @@ export interface LevelTheme {
   readonly enemyAccent: number;
   /** True for the night level: stars in the sky, glowing berries. */
   readonly night?: boolean;
+  /** Platforms drawn as puffy clouds rather than planks. */
+  readonly puffyPlatforms?: boolean;
 }
 
 export interface LevelDefinition {
@@ -197,6 +199,7 @@ const CLOUDS: LevelDefinition = {
     flowerCentre: 0xff9ec7,
     enemy: 0xb9e8ff,
     enemyAccent: 0xffffff,
+    puffyPlatforms: true,
   },
   screens: [
     [
@@ -209,7 +212,7 @@ const CLOUDS: LevelDefinition = {
       '                ',
       '         o o    ',
       '                ',
-      '   S     ===    ',
+      ' f S     ===    ',
       '#######         ',
       '#######         ',
     ],
@@ -236,7 +239,7 @@ const CLOUDS: LevelDefinition = {
       '                ',
       '   o o o        ',
       '                ',
-      '  c     e       ',
+      '  c  b  e       ',
       '#########  ===  ',
       '#########       ',
       '                ',
@@ -265,7 +268,7 @@ const CLOUDS: LevelDefinition = {
       '     o o o      ',
       '    *******     ',
       '                ',
-      ' c   e     G    ',
+      ' c   e  f  G    ',
       '################',
       '################',
     ],
@@ -398,7 +401,7 @@ const NIGHT: LevelDefinition = {
       '                ',
       '        o o o   ',
       '                ',
-      '   S  f  ===  e ',
+      ' t S  f  ===  e ',
       '################',
       '################',
     ],
