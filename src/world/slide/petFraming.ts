@@ -1,3 +1,4 @@
+import type { Vector3 } from 'three';
 import { PARADE_MEMBER_RADIUS } from '../../core/constants';
 import { PET_RECLINED_LENGTH } from './petRiders';
 
@@ -143,6 +144,39 @@ export const PET_SCREEN_RADIUS = Math.sqrt(
   // for here and so wrong to use alone.
   (PET_RECLINED_LENGTH / 2) * PARADE_MEMBER_RADIUS,
 );
+
+/**
+ * **The screen radius of a body that has actually been measured** (#803): the
+ * radius of the circle with the same area as the outline the body throws when
+ * seen along `view` (a unit vector, from the lens towards it).
+ *
+ * The body is the ellipsoid inscribed in its own box — `halfAxes` are that
+ * box's three world-space half-axes, as `RiderBody` carries them — and an
+ * ellipsoid's outline has a closed-form area: with semi-axes `s` along unit
+ * directions `u`, it is `π·s₀s₁s₂·√Σ((view·uᵢ)/sᵢ)²`. Half the square root of
+ * that over π is this radius. A sphere of radius `r` gives back `r` from every
+ * side, which is the sanity check.
+ *
+ * **Why this replaced {@link PET_SCREEN_RADIUS} in the solve.** That constant
+ * is one size for every companion — the child's reclined length against the
+ * parade's collision radius, which happens to land near a kitten, a bunny and
+ * a mouse. The sticker & pet shop's puff is 1.23 m wide and 1.53 m tall;
+ * predicted as a mouse, the near bound let the lens close in on it, and it
+ * filled **36-37%** of the chase frame against a 25% ceiling on parks 0, 1 and
+ * 6, while the clause that guards it only ever rode a mouse. Same disease as
+ * #518 one layer in: a convenient stand-in where the drawn thing was available.
+ */
+export function projectedRadius(halfAxes: readonly [Vector3, Vector3, Vector3], view: Vector3): number {
+  const [a, b, c] = halfAxes;
+  const sa = a.length();
+  const sb = b.length();
+  const sc = c.length();
+  if (sa <= 0 || sb <= 0 || sc <= 0) return 0;
+  const ta = view.dot(a) / (sa * sa);
+  const tb = view.dot(b) / (sb * sb);
+  const tc = view.dot(c) / (sc * sc);
+  return Math.sqrt(sa * sb * sc * Math.sqrt(ta * ta + tb * tb + tc * tc));
+}
 
 /**
  * Roughly what fraction of the frame a body of `radius` at `distance` covers.

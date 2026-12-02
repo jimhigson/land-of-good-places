@@ -25,8 +25,10 @@ import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
 import { planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
 import {
+  emptyRiderBody,
   petSeatOnSlide,
   type PetSlideLink,
+  type RiderBody,
   type SlideSeat,
   type SlideSeatFor,
 } from '../slide/petRiders';
@@ -620,8 +622,8 @@ export class Building implements GameSystem {
   private chaseHighVelocity = 0;
   private readonly chaseAim = new Vector3();
   private readonly chasePet = new Vector3();
-  /** The body centre the near bound used this frame (#518), and whether it is set. */
-  private readonly chaseBody = new Vector3();
+  /** The body the near bound used this frame — centre (#518) and size (#803) — and whether it is set. */
+  private readonly chaseBody: RiderBody = emptyRiderBody();
   private chaseBodyValid = false;
   private readonly chaseSeat: SlideSeat = {
     x: 0, y: 0, z: 0, facing: 0, turn: new Quaternion(), recline: 0,
@@ -676,6 +678,16 @@ export class Building implements GameSystem {
    * restating it, and asserts its drift threshold keeps clear of it.
    */
   chaseNearestBodyCentre(): Vector3 | null {
+    return this.chaseBodyValid ? this.chaseBody.centre : null;
+  }
+
+  /**
+   * The whole body the near bound used this frame — centre and turned box —
+   * or `null` when there was none: what `check:pet-slide` predicts the frame
+   * share from, to set the solve's own estimate beside the raster (#803).
+   * One frame stale, as {@link chaseNearestBodyCentre} is and for its reason.
+   */
+  chaseNearestBody(): RiderBody | null {
     return this.chaseBodyValid ? this.chaseBody : null;
   }
 
@@ -2139,7 +2151,7 @@ export class Building implements GameSystem {
         // **Ask the parade where the animal actually is** (#518). It owns the
         // bodies and measures the drawn one; the ride only ever knew where it
         // offered a seat, which is an origin at the animal's feet.
-        this.chaseBodyValid = this.petParade?.nearestRiderBodyCentre(this.chaseBody) ?? false;
+        this.chaseBodyValid = this.petParade?.nearestRiderBody(this.chaseBody) ?? false;
       }
       const solved = solveChaseEye(
         this.rideMount.position,

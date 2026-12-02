@@ -60,7 +60,7 @@ export async function petSlide(
   // the camera solve has to respect the same two numbers while PLACING the lens.
   // A copy here would be the two-definitions fault inside the fix for a
   // two-definitions fault. This file measures the band; it does not define it.
-  const { PET_FRAME_FLOOR, PET_FRAME_CEILING } = await import(
+  const { PET_FRAME_FLOOR, PET_FRAME_CEILING, estimatedFrameShare, projectedRadius } = await import(
     '../../src/world/slide/petFraming.ts'
   );
   // **#518's instrument.** The near bound's own counters, so "it fires" and "it
@@ -448,6 +448,9 @@ export async function petSlide(
     readonly worstRegroup: number;
     /** The biggest share of the chase frame any companion's pixels took, 0..1. */
     readonly biggestPet: number;
+    /** Raster ÷ the solve's own estimate, lowest and highest; `Infinity`/0 when never measured. */
+    readonly lowestRatio: number;
+    readonly highestRatio: number;
   }
 
   /**
@@ -773,6 +776,17 @@ export async function petSlide(
     let worstChild = Infinity;
     let biggestPet = 0;
     let biggestPetName = '—';
+    /**
+     * **The solve's own prediction, set beside the raster** (#803): on every
+     * raster, what the near bound's estimate says the nearest companion should
+     * fill from where the lens actually is, and what it does fill. The ratio is
+     * how far the model is from the drawn animal — the number that was a third
+     * for the puff and nobody printed. Its range is what
+     * `CEILING_SAFETY` has to cover; read it before touching that factor.
+     */
+    let lowestRatio = Infinity;
+    let highestRatio = 0;
+    let ratioSamples = 0;
     let worstOffChute = 0;
     let worstStep = 0;
     let closestPair = Infinity;
@@ -1251,6 +1265,32 @@ export async function petSlide(
             }
           }
           const nearestShare = (shot.pets[0]?.[1] ?? 0) / shot.total;
+          {
+            const predicted = building.chaseNearestBody();
+            const cam = liveCamera as unknown as PerspectiveCameraLike & {
+              readonly aspect: number;
+              readonly matrixWorld: Matrix4;
+            };
+            if (predicted && nearestShare > 0) {
+              const toBody = predicted.centre.clone().sub(new Vector3().setFromMatrixPosition(cam.matrixWorld));
+              const distance = toBody.length();
+              const estimate =
+                distance > 0
+                  ? estimatedFrameShare(
+                      distance,
+                      projectedRadius(predicted.halfAxes, toBody.divideScalar(distance)),
+                      (cam.fov * Math.PI) / 360,
+                      cam.aspect,
+                    )
+                  : 0;
+              if (estimate > 0) {
+                const ratio = nearestShare / estimate;
+                ratioSamples += 1;
+                if (ratio < lowestRatio) lowestRatio = ratio;
+                if (ratio > highestRatio) highestRatio = ratio;
+              }
+            }
+          }
           // **Why is it not in the shot?** `LGP_SHOT_DEBUG=1` only. The raster
           // counts a pet hidden behind the trough wall and a pet outside the
           // frustum identically, at 0 px, and those are different bugs with
@@ -1535,6 +1575,7 @@ export async function petSlide(
         `(worst estimate ${(chaseCeilingWorstShare() * 100).toFixed(1)}% against ` +
         `${(CEILING_REJECT_ABOVE * 100).toFixed(1)}% to reject)` +
         `${chaseCeilingRejections() === 0 ? ' — NEVER FIRED' : ''}, ` +
+        `raster ÷ the solve's estimate ${ratioSamples === 0 ? 'NEVER MEASURED' : `${lowestRatio.toFixed(2)}–${highestRatio.toFixed(2)} over ${ratioSamples} rasters`}, ` +
         // The #514 aim guard's own number, printed green or red.
         `nearest pet worst ` +
         `${worstPetOffAxis < 0 ? 'NEVER MEASURED' : `${worstPetOffAxis.toFixed(1)}° off the lens axis (frame ${worstPetOffAxisFrame}, half-fov ${petHalfFov.toFixed(1)}°)`}, ` +
@@ -1570,6 +1611,8 @@ export async function petSlide(
       worstLie,
       worstRegroup,
       biggestPet,
+      lowestRatio,
+      highestRatio,
     };
   }
 
@@ -1625,7 +1668,15 @@ export async function petSlide(
     `check:pet-slide: on park seed ${PARK_SEED} (${parkSeedSource()}) the biggest companion in the chase frame was ` +
       `${top.name} (${top.id}) at ${(top.run.biggestPet * 100).toFixed(1)}%, against a ` +
       `${(PET_FRAME_CEILING * 100).toFixed(0)}% ceiling — rode ${descents.length} bodies: ` +
-      byShare.map((d) => `${d.name} ${(d.run.biggestPet * 100).toFixed(1)}%`).join(', ') +
+      byShare
+        .map(
+          (d) =>
+            `${d.name} ${(d.run.biggestPet * 100).toFixed(1)}%` +
+            (d.run.highestRatio > 0
+              ? ` (raster ÷ estimate ${d.run.lowestRatio.toFixed(2)}–${d.run.highestRatio.toFixed(2)})`
+              : ''),
+        )
+        .join(', ') +
       '\n',
   );
 
