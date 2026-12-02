@@ -14,15 +14,24 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
 - finish({id, outcome:'finished'|'quit'}) to leave.
 
 ## Milestones
-1. [x] api.ts pushed
-2. [ ] draft PR
-3. [ ] core movement + level 1 playable via /keeb-kerb
+1. [x] api.ts pushed; look.ts pushed (keychain reads it)
+2. [x] draft PR #795
+3. [x] all 4 levels playable via /keeb-kerb (meadow polished; clouds/candy/night are first drafts)
 4. [ ] all levels, inhale/spit, float, checkpoints, celebration
 5. [ ] touch controls (portrait + landscape)
 6. [ ] checks: scripted completion, onComplete once, touch 390x844, no mid-play programs
 
 ## State / decisions
-- (filled in as it goes)
+- three.js (not 2D canvas): host draws+warms a Scene; toon primitives = park look.
+- sim.ts is pure (no three), fixed STEP 1/120; levels.ts ASCII screens 16 wide.
+- ALL levels built at init (view.ts), shown one at a time -> no mid-play programs.
+- MiniGameHost.openGame({id,accent,create}) added for booth-less games (deep link; cabinet reuses).
+- /keeb-kerb (title card) and /keeb-kerb?level=N (1-based) in main.ts; deep link saves nothing.
+- Touch harness gotcha: CDP Input.dispatchTouchEvent touchEnd's touchPoints = the points that
+  ENDED (not the remaining set). To tap Jump while holding the pad: touchStart [jump id] then
+  touchEnd [jump id].
+- Window debug handle `__keebKerb` (DEV only): phase, levelIndex, sim, reached, progressCalls, completeCalls.
+- Verified headless (dev server 5841): desktop keyboard + 390x844 touch both finish level 1, no console errors.
 
 ## Preview URLs
 - (per milestone)
