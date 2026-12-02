@@ -129,7 +129,7 @@ export interface ReachCost {
 }
 
 /** Points round a solid's outline, each with the outward direction there. */
-function outline(solid: SolidView, spacing: number): { x: number; z: number; nx: number; nz: number }[] {
+export function outline(solid: SolidView, spacing: number): { x: number; z: number; nx: number; nz: number }[] {
   const out: { x: number; z: number; nx: number; nz: number }[] = [];
   // March rays out from the centre and find where `depthAt` crosses zero: works
   // for every shape `forEachSolid` offers without knowing which it is.

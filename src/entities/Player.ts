@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, WEDGE_SECONDS, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -159,25 +159,6 @@ export {
  * the way.
  */
 const AUTO_HOP_LOOKAHEAD = 0.5;
-
-/**
- * **A wedge lets go of her.** How deep inside something solid she may stay,
- * metres, and for how long, seconds, before she is put down somewhere she
- * fits — see the wedge section of {@link Player.update}.
- *
- * `resolve` ends in exact contact, so overlap that is still this deep half a
- * second later is not ordinary contact. Mostly it is a wedge: a gap narrower
- * than she is, between things too tall to step over, that a hop dropped her
- * into — and no walk gets her out of one.
- *
- * It can also be the tail of a deep escort. An escort walks her out at
- * `Collision.ts`'s `MAX_DEPENETRATION_SPEED`, 3 m/s, so an overlap of more than
- * about 1.5 m takes longer than this — the tortoise's bay or the library owl's
- * capsule is added at runtime, and if she is standing where it lands, that is
- * the depth she starts at. Then the rescue cuts the escort short and puts her
- * down clear at once, which is where the escort was taking her anyway.
- */
-const WEDGE_SECONDS = 0.5;
 
 /**
  * **A hover is a wedge too** — airborne this long in all, never further than

@@ -10028,6 +10028,55 @@ const aTapOnTheFountainWadesIn: Invariant = (facts) => {
   return clauses.filter((c) => !c.ok).map((c) => c.what);
 };
 
+/**
+ * **Walking off anything low leaves her standing, never wedged.** Issue #816:
+ * on seeds 9 and 11 a child walking off a knee-high garden fence on a slant
+ * came down inside a slot between it and two bushes narrower than she is —
+ * 0.11 m into both bushes on seed 9, 0.29 m on seed 11 — and the wedge rescue
+ * snapped her metres away half a second later. Measured in a real browser at
+ * 20, 30, 56 and ~110 fps, walking and sprinting; `check:solids-park` saw it
+ * too, but its census runs on seed 5 alone in CI.
+ *
+ * `scripts/lib/walkOffSweep.mts` owns the measurement and `parkFacts.ts` asks
+ * it (`ParkFacts.walkOffs`): from every low solid of the garden — a top within
+ * her jump of the ground at its middle — she walks off at points round its
+ * outline, in the game's own movement. Two answers each, both the game's own
+ * measures (`standing.ts`): the wedge rescue never fires (`WEDGE_DEPTH` held
+ * `WEDGE_SECONDS` on her feet), and where she settles she is not wedged.
+ */
+const walkingOffAnythingLowNeverWedgesHer: Invariant = (facts) => {
+  const sweep = facts.walkOffs;
+  const at = (p: { x: number; y: number; z: number }): string => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`;
+  const link = (p: { x: number; y: number; z: number }): string =>
+    `/spawn?pos=${p.x.toFixed(1)},${p.y.toFixed(2)},${p.z.toFixed(1)}&seed=${facts.seed}`;
+  const fouls: string[] = [];
+  for (const r of sweep.rescues) {
+    fouls.push(
+      `walking off the ${r.kind} from ${at(r.from)}, bearing (${r.bearing.x.toFixed(2)}, ${r.bearing.z.toFixed(2)}), ` +
+        `she is held ${r.depth.toFixed(3)} m inside something at ${at(r.at)} for the wedge rescue's whole ` +
+        `wait — it fires ${r.after.toFixed(2)} s after she set off; ${link(r.at)}`,
+    );
+  }
+  for (const w of sweep.wedged) {
+    fouls.push(
+      `walking off the ${w.kind} from ${at(w.from)}, bearing (${w.bearing.x.toFixed(2)}, ${w.bearing.z.toFixed(2)}), ` +
+        `she settles ${w.depth.toFixed(3)} m wedged at ${at(w.at)}; ${link(w.at)}`,
+    );
+  }
+  // What this ran against, on every run including a green one.
+  const unwalked = [...sweep.byKind].filter(([, k]) => k.walks === 0).map(([kind, k]) => `${kind} x${k.solids}`);
+  process.stderr.write(
+    `[walking off anything low] ${sweep.walks} walk-offs from ${sweep.solids} low solids ` +
+      `(${sweep.cameDown} came down, ${sweep.stayedOn} stayed on the top) in ${(sweep.ms / 1000).toFixed(1)} s: ` +
+      `${sweep.rescues.length} wedge rescue(s), ${sweep.wedged.length} wedged landing(s). ` +
+      `NOT covered: ${[...sweep.notWalked].map(([kind, n]) => `${kind} x${n.solids} (${n.why})`).join('; ') || 'nothing set aside'}` +
+      `${unwalked.length ? `; and no standable edge to walk off on ${unwalked.join(', ')}` : ''}; ` +
+      `a run or a jump off a top (check:solids' census asks those, on seed 5 in CI)\n`,
+  );
+  if (sweep.walks === 0) fouls.push('CONTROL: not one walk-off was simulated — the sweep measured nothing');
+  return fouls;
+};
+
 const theWalkInFromTheGateIsWalkable: Invariant = (facts) => {
   const walk = measureGatewayWalk((x, z) => facts.isStandable(x, z, PLAYER_RADIUS));
   const fouls: string[] = [];
@@ -13788,6 +13837,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['nothing stands in the gate arch\'s clear span', nothingStandsInTheGateArchSpan],
   ['a child can walk in through the front gate', theWalkInFromTheGateIsWalkable],
   ['a tap on the fountain wades her in, and she can get out', aTapOnTheFountainWadesIn],
+  ['walking off anything low leaves her standing, never wedged', walkingOffAnythingLowNeverWedgesHer],
   ['the road arrives at the park and goes in through the gate', theRoadArrivesAtTheParkAndGoesIn],
   [
     'the bus stop and the walk in from it are clear of trees and bushes',

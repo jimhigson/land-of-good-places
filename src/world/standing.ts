@@ -87,6 +87,27 @@ export function solidStepCeiling(collision: CollisionWorld, x: number, z: number
 export const WEDGE_DEPTH = 0.05;
 
 /**
+ * **A wedge lets go of her.** How deep inside something solid she may stay,
+ * metres, and for how long, seconds, before she is put down somewhere she
+ * fits — see the wedge section of `Player.update`. Here, beside
+ * {@link WEDGE_DEPTH}, so that a check asking whether the rescue would fire
+ * asks the rescue's own wait.
+ *
+ * `resolve` ends in exact contact, so overlap that is still this deep half a
+ * second later is not ordinary contact. Mostly it is a wedge: a gap narrower
+ * than she is, between things too tall to step over, that a hop dropped her
+ * into — and no walk gets her out of one.
+ *
+ * It can also be the tail of a deep escort. An escort walks her out at
+ * `Collision.ts`'s `MAX_DEPENETRATION_SPEED`, 3 m/s, so an overlap of more than
+ * about 1.5 m takes longer than this — the tortoise's bay or the library owl's
+ * capsule is added at runtime, and if she is standing where it lands, that is
+ * the depth she starts at. Then the rescue cuts the escort short and puts her
+ * down clear at once, which is where the escort was taking her anyway.
+ */
+export const WEDGE_SECONDS = 0.5;
+
+/**
  * **How deep inside something that holds her she stands at `position`, with
  * her feet on `feetY`** — the one owner of "is she wedged?", for `Player`'s
  * wedge rescue and for every check that asks whether a landing left her

@@ -23,6 +23,7 @@ import { createCatBus } from '../../src/world/entrance/catBus.ts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
+import type { WalkOffSweep } from '../../scripts/lib/walkOffSweep.mts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
@@ -708,6 +709,13 @@ export interface ParkFacts {
    * it from `invariants.ts` pins every seed file to the default seed.
    */
   readonly fountainHop: readonly FountainHopClause[];
+  /**
+   * She walks off every low solid of the park — `scripts/lib/walkOffSweep.mts`
+   * owns the measurement, in the game's own movement (`SimPlayer`). Measured
+   * here for the same reason as {@link fountainHop}: it reaches
+   * `Collision.ts`, which a static import from `invariants.ts` must not.
+   */
+  readonly walkOffs: WalkOffSweep;
   /** The entrance road's corridor, claimed and drawn — see {@link RoadCorridorFacts}. */
   readonly roadCorridor: RoadCorridorFacts;
   /** The castle's four corner turrets — see {@link CastleTurretFact}. */
@@ -1839,6 +1847,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const bridgeReservations = planConservativeFootprints(world.train.crossings);
   const { measureFountainHop } = await import('../../src/world/fountainHop.ts');
   const fountainHop = measureFountainHop(world.fountain, world.collision, sample);
+  const { sweepWalkOffs } = await import('../../scripts/lib/walkOffSweep.mts');
+  const walkOffs = sweepWalkOffs(world.collision, sample);
 
   // Same rule, same reason: the road's owner reaches PARK_BOUNDARY, so it is
   // imported here — after the world for this seed is built — and never at the
@@ -4106,6 +4116,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     restart,
     headless,
     fountainHop,
+    walkOffs,
     world,
     walls,
     trees,
