@@ -683,7 +683,7 @@ try {
   else if (wrongSeed.length > 0) fail(`asked for park seed ${SEED}, the page built ${wrongSeed.join(', ')}`);
   for (const error of pageErrors) fail(`page: ${error}`);
   if (covered < CASES.length && failures.length === 0) {
-    fail(`only ${covered} of ${CASES.length} spaces were measured${ONLY.length > 0 ? ` (MAP_INDOORS_ONLY=${ONLY.join(',')})` : ''}`);
+    fail(`only ${covered} of ${CASES.length} cases were measured${ONLY.length > 0 ? ` (MAP_INDOORS_ONLY=${ONLY.join(',')})` : ''}`);
   }
 } finally {
   await browser.close();
@@ -692,7 +692,7 @@ try {
 notes.push('every seed\'s door spots are the procgen invariant\'s (test/procgen): this check drives the map on one park');
 for (const note of notes) process.stderr.write(`check:map-indoors: note — ${note}\n`);
 if (failures.length > 0) {
-  say(`\ncheck:map-indoors FAILED — ${failures.length} problem(s) over ${covered} of ${CASES.length} space(s)${PROVE ? ` (MAP_INDOORS_PROVE=${PROVE})` : ''}`);
+  say(`\ncheck:map-indoors FAILED — ${failures.length} problem(s) over ${covered} of ${CASES.length} case(s)${PROVE ? ` (MAP_INDOORS_PROVE=${PROVE})` : ''}`);
   process.exit(1);
 }
-say(`\ncheck:map-indoors passed — ${covered} of ${CASES.length} spaces, park seed ${SEED}; screenshots in ${SHOT_DIR}`);
+say(`\ncheck:map-indoors passed — ${covered} of ${CASES.length} cases (every building space, plus an attraction pick and a tap on her own castle), park seed ${SEED}; screenshots in ${SHOT_DIR}`);
