@@ -82,6 +82,36 @@ export const TUNING = {
   /** …taking this long to float her back. was 0.9 */
   bubbleTime: 0.6,
 
+  // ---- copy abilities (see abilities.ts)
+  /** With an ability, holding X this long starts an inhale (a tap uses the ability). */
+  holdToInhale: 0.3,
+  /** Bubble: speed, life, how fast it rises, and the gap between bubbles. */
+  bubbleSpeed: 6.5,
+  bubbleLife: 1.2,
+  bubbleRise: 0.7,
+  bubbleCooldown: 0.25,
+  /** Spark: how long a zap lasts, how far it reaches, and the gap between zaps. */
+  sparkTime: 0.35,
+  sparkRadius: 1.8,
+  sparkCooldown: 0.4,
+  /** Leaf: how long a spin lasts, its speed, its lift at the start, gravity while spinning (share), gap. */
+  leafTime: 0.5,
+  leafSpeed: 9.5,
+  leafLift: 3,
+  leafGravity: 0.2,
+  leafCooldown: 0.2,
+  /** Boing: the big bounce (share of a jump), the stomp's speed, the shake's reach, the bounce after it (share of a jump). */
+  boingJump: 1.35,
+  stompSpeed: 22,
+  shockRadius: 2.6,
+  stompBounce: 0.75,
+  /** Boinkers hop this often, this high. */
+  hopEvery: 1.1,
+  hopSpeed: 7.5,
+  /** A dropped ability's star waits this long to be inhaled again, bouncing this much. */
+  droppedLife: 8,
+  droppedBounce: 0.55,
+
   // ---- the game around the level
   /** Pause on reaching the goal before the clear card. was 0.9 */
   clearPause: 0.6,
