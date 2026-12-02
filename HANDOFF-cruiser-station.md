@@ -101,6 +101,13 @@ Two modes, not one:
   (PIN_SEED/PIN_RESTART env), scratch pin-lane.sh -> pin-*.log.
 - Train agent (a029698ced061c369) told: my seeds 0 3 4 7 10 11 13 14 15; whoever merges second
   validates all 16 and re-solves rejects; mine likely later.
+- REPINNED (d85fae18): railRaceRefusals + railRaceRoadBounded -> seed 1 restart 2 (mutated
+  solve 33 turns, 0 dz, 9 s under load); both files pass (8 tests).
+- Per-layout refusal rates from the plan traces (scratch, decision-zero lines): base 0.88
+  refusals/layout (cruiser 0.41, nearly all "missed the castle" — PRE-EXISTING), L 0.88
+  (cruiser 0.34), F 0.94 (cruiser 0.48). So L restores base's per-layout rate.
+- validate:parks (LGP_LANES=2, nice 15) running on all 16 incl. the 6 uncommitted parks ->
+  scratch validate-parks.log.
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
