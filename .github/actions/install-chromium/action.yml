@@ -15,7 +15,7 @@ description: >-
 # against; what `install-deps` adds is fonts and a handful of upgrades — the
 # same ~26 MB of packages on every run of one image. So those exact packages
 # are cached, keyed on the machine's installed package state, and on a hit
-# they go in with `apt-get install --no-download` from disk: no
+# they go in with `apt-get install` from disk, shown no sources: no
 # `apt-get update`, no mirror, nothing to stall on. Never a bare `dpkg -i`:
 # the set can hold upgrades, which only apt knows how to order (2 Dec 2026).
 runs:
