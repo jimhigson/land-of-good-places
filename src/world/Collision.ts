@@ -938,6 +938,9 @@ export type StepCeiling = (x: number, z: number) => number;
  */
 const PINCH_TOLERANCE = 1e-4;
 
+/** A resolve that moved nothing — the carry guard's answer when even standing still would have carried her. */
+const NOTHING_RESOLVED: Readonly<{ clearedWall: boolean; escorting: boolean; corrected: boolean }> = { clearedWall: false, escorting: false, corrected: false };
+
 /**
  * The speed, in metres per second, at which a *deep* overlap (see
  * {@link SHALLOW_OVERLAP}) is allowed to resolve.
@@ -2648,6 +2651,23 @@ export class CollisionWorld {
     return SUBSTEP_FOOTPRINT_FRACTION * (this.thinnestHalfWidth + moverRadius);
   }
 
+  /**
+   * **Has a resolve carried her further than it honestly could?** — from
+   * `(fromX, fromZ)`, where a sub-step of `stepLength` began with her
+   * `depthBefore` deep in stone, to `position`. Honest is the step plus √2 of
+   * the overlap she began in (two pushes at right angles, a corner), the soft
+   * boundary's shortfall counted as an overlap too; the slack is
+   * {@link PINCH_TOLERANCE}. See `resolveMovement`'s carry guard.
+   */
+  private carriedPast(position: Vector3, fromX: number, fromZ: number, stepLength: number, depthBefore: number, radius: number): boolean {
+    const carried = Math.hypot(position.x - fromX, position.z - fromZ);
+    const honest = stepLength + Math.SQRT2 * Math.max(depthBefore, 0) + PINCH_TOLERANCE;
+    if (carried <= honest) return false;
+    // Only now, the rare case, the boundary: she may have begun outside it.
+    const gap = this.boundaryShortfall(fromX, fromZ, radius);
+    return gap === null || carried > honest + Math.SQRT2 * (radius - gap);
+  }
+
   /** {@link resolveMovement}'s answer, reused call to call. Read it at once; it is overwritten by the next call. */
   private readonly movementResult: MovementResult = { clearedWall: false, escorting: false, corrected: false };
 
@@ -2751,6 +2771,7 @@ export class CollisionWorld {
     let escorting = false;
     let corrected = false;
     let depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feetY ?? position.y);
+    const stepLength = Math.hypot(stepX, stepZ);
     for (let step = 0; step < steps; step += 1) {
       const fromX = position.x;
       const fromZ = position.z;
@@ -2769,11 +2790,30 @@ export class CollisionWorld {
       // who cannot squeeze through would — and `resolve` is asked there with
       // no movement, so an escort already under way still progresses.
       // `check:castle-towers` marches 48 bearings at every turret.
+      //
+      // **The carry guard: nor may it carry her further than the step and the
+      // stone she began in could.** Pushed out of what she walked into, she
+      // ends no further from where the step began than the step itself; out of
+      // what she was already in, no further than that overlap — √2 of it in a
+      // corner, where two pushes each take their own. A `resolve` that carries
+      // her further has chained: each push landed her in the next solid, as
+      // the 0.2 m slices of a railway bridge's vault did when her head was up
+      // in them, one push after another across the vault and out through the
+      // far abutment's face, 5.3 m in one call (#814). Then too she does not
+      // fit where the step was going: the step is refused, as a pinch is, and
+      // if even standing still would carry her, she is left where she was.
+      // The procgen invariant `aStepUnderABridgeNeverCarriesHerFurtherThanAStep`
+      // rises and steps her under every bridge.
       const depthAfter = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feetY ?? position.y);
-      if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE) {
+      if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE || this.carriedPast(position, fromX, fromZ, stepLength, depthBefore, radius)) {
         position.x = fromX;
         position.z = fromZ;
         result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feetY ?? position.y);
+        if (this.carriedPast(position, fromX, fromZ, 0, depthBefore, radius)) {
+          position.x = fromX;
+          position.z = fromZ;
+          result = NOTHING_RESOLVED;
+        }
         depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feetY ?? position.y);
       } else {
         depthBefore = depthAfter;
