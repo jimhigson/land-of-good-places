@@ -203,6 +203,9 @@ EAR_SPINE = [
 # build proves the clearance on every run.
 EAR_HINGE_MAX = 2.4
 EAR_CLEARANCE = 0.010      # metres the raised ear must stay off the head
+# ... asked of every ear vertex further than this from the hinge pivot. Nearer
+# is the ear's own root, buried in the head on purpose (EAR_ROOT_SINK deep).
+EAR_CLEARANCE_FROM = EAR_ROOT_SINK + 0.095
 # (s along the spine 0..1, full width, thickness, bow, twist°). The last share
 # of the length (EAR_TIP_ROUND) is then rounded off to a soft tip. Narrow at
 # the root, a broad leaf through the middle, cupped (bow) so the pale inside
