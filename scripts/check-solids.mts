@@ -183,11 +183,10 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  *   pushes her as it did before #817 (`NpcSystem.walledOff` always no) —
  *   clause 13's standing on it must find her shouldered off it. Seed 5 boards
  *   no child there while she stands: run it on seed 2 (`LGP_SEED=2`).
- * - `riders-push-her` (park): only a rider pushing her again, as furniture
- *   (`NpcSystem.walledOff` always no) — clause 13's standing on it must find
- *   her nudged off a carriage a child sits in (seed 6), and its walking into
- *   it standing must find her shoved in and out of a carriage's side by the
- *   child sat behind it (seeds 5, 6 and 12, #807).
+ * - `riders-push-her` (park): only a rider pushing her again, as the
+ *   furniture it was before #817 (`NpcSystem.walledOff` always no: she takes
+ *   the whole correction) — clause 13's standing on it must find her nudged
+ *   off a carriage a child sits in (seed 6).
  * - `train-blind-mid-jump` (park): only the lookout's half of the fix
  *   reverted — her height where she is drawn, not where she stands; the new
  *   band kept — clause 13's jumping on it, her line in her backpack, must

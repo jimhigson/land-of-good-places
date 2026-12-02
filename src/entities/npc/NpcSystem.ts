@@ -1285,7 +1285,10 @@ export class NpcSystem implements GameSystem {
       // Inside a carriage, its side between her and anybody out of it.
       if (this.walledOff(character)) continue;
       // Two pieces of furniture: nobody can step aside, so nobody is moved.
-      const childSeated = character.seated;
+      // A rider never gets here (`walledOff`); were it not walled off, it would
+      // be furniture as one on a cushion is — what `check:solids`'
+      // riders-push-her puts back, to see the clause catch it.
+      const childSeated = character.seated || onTheTrain(character);
       if (childSeated && playerRiding) continue;
       // A child standing at her place to wait for the train
       // (`NpcCharacter.holdsGround`) is furniture to the walking player, who
