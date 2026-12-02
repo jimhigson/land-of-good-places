@@ -137,3 +137,21 @@ platform. #807 merges main after their fix; coverage commits stay in #807.
   the tops she steps up onto" and clause 9. Instrument control: BREAK_B (every step
   refused) -> clause 9 found 6 faces stopped dead (dbg/ctl-broken-5.log).
 - Pre-B walk-in reds: seeds 1, 5, 6, 7(x2), 8, 9, 12.
+
+## Round 5: B measured
+
+- Post-B (tp/post-N, 07cdd720): walk-in green on 1, 7 (both stations), 8, 9. Seed 1
+  train part exit 0. Still red: 0 (drops, fairy pole, handed off), 10 and 11
+  (standing on it, other engineer), 5, 6, 12 (walk-in at Bluebell Halt).
+- 5/6/12 cause (DBGN in station-sp): a child riding the train sits by the near side;
+  NpcSystem.separateFromPlayer treats it as furniture and Player.nudge (no step
+  ceiling) pops her fully out of the tub; the step rule lets her back in: a 3-frame
+  shuttle up to 0.37 m inside the side. Proof: claimSeat -> null (DBG_NO_RIDERS in
+  station-sp) makes seeds 5, 6, 12 train part exit 0. Reported to main and a029698
+  (separateFromPlayer is in #817's area). Proposed: an on-train child never pushes a
+  player who is not up on that carriage.
+- B controls, seed 5 park part: clause 9 and step-up pushes identical; step-reached
+  tops identical (53 = 53); one chain-jump top lost (wooden wall post at 48.2, 21.1,
+  0.49 m above the wall she jumped from), census 721 -> 720.
+- Carriage pieces: tub halfX 0.82 top 1.06, two end walls top 1.34, lantern 1.56.
+  PLAYER_RADIUS is 0.62.
