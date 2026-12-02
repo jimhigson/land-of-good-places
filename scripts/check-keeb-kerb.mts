@@ -179,6 +179,7 @@ for (const [index, definition] of LEVELS.entries()) {
         return s.hero.bubble === 0 && kinds.includes('fall');
       });
       if (!kinds.includes('fall')) fail(`meadow: dropped into the pit at x=${pitX}, she never fell`);
+      // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
       else if (Math.abs(pit.hero.x - flag.x) > 0.01 || Math.abs(pit.hero.y - flag.y) > 0.01) {
         fail(`meadow: after the fall she came back at (${pit.hero.x.toFixed(2)}, ${pit.hero.y.toFixed(2)}), not the flag at (${flag.x}, ${flag.y})`);
       }

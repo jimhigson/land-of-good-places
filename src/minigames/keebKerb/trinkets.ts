@@ -114,7 +114,7 @@ export function createTrinket(kit: TrinketKit, ability: Ability, outlines = true
         spikes.add(spike);
       }
       const band = new Mesh(kit.geometry(new TorusGeometry(0.13, 0.03, 6, 16)), main);
-      band.rotation.x = Math.PI / 2;
+      band.rotation.x = Math.PI / 2; // flat-ok: object-local, a band round a head that carries its own up
       band.position.y = 0.01;
       spikes.add(band);
       const spark = new Mesh(kit.geometry(new OctahedronGeometry(0.1, 0)), accent);

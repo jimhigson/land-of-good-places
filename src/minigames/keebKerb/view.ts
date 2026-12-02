@@ -266,6 +266,7 @@ export class KeebView {
     this.zap.visible = false;
     this.scene.add(this.zap);
     this.shockRing = new Mesh(this.kit.geometry(new TorusGeometry(1, 0.12, 6, 32)), this.kit.toon(ABILITY.boing.accent));
+    // flat-ok: Keeb-Kerb's own flat side-on scene, whose ground is its y = 0 plane, not the planet
     this.shockRing.rotation.x = Math.PI / 2;
     this.shockRing.visible = false;
     this.scene.add(this.shockRing);
@@ -669,6 +670,7 @@ export class KeebView {
       model.body.rotation.z = pulled ? Math.sin(this.time * 30) * 0.3 : enemy.dizzy > 0 ? Math.sin(this.time * 20) * 0.25 : 0;
       const bob = Math.abs(Math.sin(enemy.age * 6)) * 0.08;
       model.body.position.y = enemy.kind === 'walker' ? bob : 0;
+      // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
       const shrink = pulled ? Math.max(0.35, Math.min(1, Math.hypot(enemy.x - hero.x, enemy.y - hero.y) / 2.4)) : 1;
       model.root.scale.setScalar(shrink);
       for (const [w, wing] of model.wings.entries()) wing.rotation.z = (w === 0 ? 1 : -1) * Math.sin(this.time * 14) * 0.6;
