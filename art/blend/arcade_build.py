@@ -367,25 +367,142 @@ def text_mesh(body: str, size: float, depth: float):
 
 
 def face_uvs(verts, faces, frame_inv: Matrix, lo, hi, front_axis=(0.0, -1.0, 0.0)):
-    """UVs for a painted panel: every polygon facing ``front_axis`` (in the
-    panel's own frame) is projected straight on, u across x, ``v`` written
+    """UVs for a painted panel: every polygon on the ``front_axis`` side of the
+    panel (in its own frame, judged by where the face sits relative to the
+    panel's centre — never by its winding) is projected straight on, u across x, ``v`` written
     ``(top − z) / height`` to cancel the exporter's ``1 − v`` — the library's
     and the Reptile House's convention, painted through
     ``planarUvCanvasTexture`` (flipY = true). Every other polygon is parked
     at (0.02, 0.02), which the canvas must keep as plain fill.
     """
     front = Vector(front_axis)
+    local = [frame_inv @ Vector(v) for v in verts]
+    centre = sum(local, Vector()) / len(local)
     uvs = []
     for face in faces:
-        pts = [frame_inv @ Vector(verts[i]) for i in face]
-        normal = mgeom.normal(pts) if len(pts) >= 3 else Vector((0, 0, 0))
-        if normal.dot(front) > 0.7:
+        pts = [local[i] for i in face]
+        # Which way the face looks, by where it sits — never by its winding.
+        out = sum(pts, Vector()) / len(pts) - centre
+        if out.length > 1e-9 and out.normalized().dot(front) > 0.7:
             uvs.append([
                 ((p.x - lo[0]) / (hi[0] - lo[0]), (hi[1] - p.z) / (hi[1] - lo[1])) for p in pts
             ])
         else:
             uvs.append([(0.02, 0.02)] * len(face))
     return uvs
+
+
+def outward(verts, faces):
+    """``faces`` rewound so each one's normal points away from the primitive's
+    centre. For a convex primitive only — every painted panel here is a box.
+
+    ``blendkit.box`` winds its faces inward. ``Part.emit`` recalculates normals
+    after the UVs are set and reverses the loops of every face it flips, while
+    the UVs stay written in the order they were given — so a painted face that
+    reaches ``emit`` wound inward comes out with its corners' UVs rotated. A
+    face that already points out is left alone by the recalculation.
+    """
+    centre = sum((Vector(v) for v in verts), Vector()) / len(verts)
+    out = []
+    for face in faces:
+        pts = [Vector(verts[i]) for i in face]
+        mid = sum(pts, Vector()) / len(pts)
+        out.append(tuple(reversed(face)) if mgeom.normal(pts).dot(mid - centre) < 0 else tuple(face))
+    return out
+
+
+def painted_box(part, width: float, depth: float, height: float, frame: Matrix) -> None:
+    """A painted panel: a thin box placed by ``frame`` whose local −Y face —
+    the one she looks at — carries the whole 0..1 canvas, upright. Registered
+    for :func:`assert_painted`, which checks the emitted mesh against ``frame``."""
+    verts, faces = box(width, depth, height)
+    faces = outward(verts, faces)
+    verts = [tuple(frame @ Vector(v)) for v in verts]
+    uvs = face_uvs(verts, faces, frame.inverted(), (-width / 2, -height / 2), (width / 2, height / 2))
+    part.add(verts, faces, uvs=uvs)
+    painted_panel(part.name, frame, width, height)
+
+
+# The panel each painted node was authored against: ``{node: (frame, width,
+# height)}``. ``frame`` is the panel's own frame — origin at its centre, local
+# −Y out of the face she looks at, +X to her right, +Z up — so
+# :func:`assert_painted` can check the finished mesh against what was meant
+# rather than against the code that produced it.
+PAINTED_PANELS: dict = {}
+
+
+def painted_panel(name: str, frame: Matrix, width: float, height: float) -> None:
+    assert name not in PAINTED_PANELS, f"{name} registered as a painted panel twice"
+    PAINTED_PANELS[name] = (frame.copy(), width, height)
+
+
+def assert_painted(objects) -> None:
+    """Every painted node's canvas lands on the face she looks at, upright.
+
+    Measured on the **emitted** mesh — after ``Part.emit`` has welded and
+    recalculated its normals, which reverses the loops of any face wound the
+    wrong way — so it sees what the exporter will write. For each node with a
+    UV layer:
+
+    * the polygons carrying the canvas (anything not parked at (0.02, 0.02))
+      all face the panel's outward axis, and the face that points along that
+      axis is not parked;
+    * every one of their corners holds exactly the UV its position asks for —
+      ``u`` growing to her right, ``v = (top − z) / height`` — so the canvas is
+      neither mirrored nor rotated (``planarUvCanvasTexture``, flipY = true);
+    * between them they span 0..1 both ways.
+
+    #791: the cabinets shipped with the canvas on the back of every screen
+    and marquee, because the front was chosen by a winding the primitive had
+    the wrong way round. Nothing else in the build could see it.
+    """
+    for name, obj in objects.items():
+        mesh = obj.data
+        if not mesh.uv_layers:
+            continue
+        assert name in PAINTED_PANELS, f"{name} carries UVs but was never registered as a painted panel"
+        frame, width, height = PAINTED_PANELS[name]
+        rot = frame.to_3x3()
+        outward = (rot @ Vector((0.0, -1.0, 0.0))).normalized()
+        inverse = frame.inverted()
+        world = obj.matrix_world
+        layer = mesh.uv_layers[0].data
+        painted = 0
+        lo_u = lo_v = 1e9
+        hi_u = hi_v = -1e9
+        for poly in mesh.polygons:
+            corners = [tuple(layer[i].uv) for i in poly.loop_indices]
+            parked = all(abs(u - 0.02) < 1e-6 and abs(v - 0.02) < 1e-6 for u, v in corners)
+            facing = poly.normal.dot(outward)
+            off = math.degrees(math.acos(max(-1.0, min(1.0, facing))))
+            if parked:
+                assert facing < 0.999, (
+                    f"{name}: the face she looks at (polygon {poly.index}, normal "
+                    f"{tuple(round(c, 3) for c in poly.normal)}) is parked at (0.02, 0.02) — "
+                    f"the canvas is on some other face"
+                )
+                continue
+            assert facing > 0.999, (
+                f"{name}: polygon {poly.index} carries the canvas but faces "
+                f"{tuple(round(c, 3) for c in poly.normal)}, {off:.1f}° off its outward axis "
+                f"{tuple(round(c, 3) for c in outward)}"
+            )
+            painted += 1
+            for loop_index, (u, v) in zip(poly.loop_indices, corners):
+                local = inverse @ (world @ mesh.vertices[mesh.loops[loop_index].vertex_index].co)
+                want_u = (local.x + width * 0.5) / width
+                want_v = (height * 0.5 - local.z) / height
+                assert abs(u - want_u) < 1e-3 and abs(v - want_v) < 1e-3, (
+                    f"{name}: polygon {poly.index}'s corner at panel ({local.x:.3f}, {local.z:.3f}) holds "
+                    f"UV ({u:.3f}, {v:.3f}) where it wants ({want_u:.3f}, {want_v:.3f}) — "
+                    f"the canvas is mirrored or rotated"
+                )
+                lo_u, hi_u, lo_v, hi_v = min(lo_u, u), max(hi_u, u), min(lo_v, v), max(hi_v, v)
+        assert painted, f"{name} carries UVs but no polygon holds the canvas"
+        assert max(abs(lo_u), abs(lo_v), abs(hi_u - 1.0), abs(hi_v - 1.0)) < 1e-3, (
+            f"{name}: the canvas spans u {lo_u:.3f}..{hi_u:.3f}, v {lo_v:.3f}..{hi_v:.3f}, not 0..1"
+        )
+        print(f"  {name}: canvas on {painted} face(s) facing {tuple(round(c, 3) for c in outward)}, upright")
 
 
 # =============================================================================
@@ -517,12 +634,7 @@ def build_exterior(coll):
                           frame @ Matrix.Translation((0, -0.02, 0)))
     screen_w = 2 * (hx - 1.05)
     screen_h = bezel_h - 0.42
-    sv, sf = box(screen_w, 0.06, screen_h)
-    screen_m = frame @ Matrix.Translation((0, -0.14, 0))
-    sv = [tuple(screen_m @ Vector(v)) for v in sv]
-    uvs = face_uvs(sv, sf, screen_m.inverted(), (-screen_w / 2, -screen_h / 2), (screen_w / 2, screen_h / 2))
-    # face_uvs works in the panel's own frame, where its front is −Y.
-    part("ext-screen").add(sv, sf, uvs=uvs)
+    painted_box(part("ext-screen"), screen_w, 0.06, screen_h, frame @ Matrix.Translation((0, -0.14, 0)))
     pixel = 0.2
     pixel_art(part("ext-pixels-star"), STAR_PIXELS, pixel, frame, 0.0, 0.0)
     for side in (-1, 1):
@@ -1054,19 +1166,13 @@ def build_cabinet(model: str, coll):
     frame = Matrix.Translation((0.0, gz(z_mid), y_mid)) @ Matrix.Rotation(-tilt, 4, "X")
     part("bezel").add(*rounded_box(2 * side - 0.12, 0.06, CAB_BEZEL_H, 0.04, 1), frame @ Matrix.Translation((0, -0.01, 0)))
     sw, sh = CAB_SCREEN_W, CAB_SCREEN_H
-    sv, sf = box(sw, 0.02, sh)
-    m = frame @ Matrix.Translation((0, -0.045, 0))
-    sv = [tuple(m @ Vector(v)) for v in sv]
-    part("screen").add(sv, sf, uvs=face_uvs(sv, sf, m.inverted(), (-sw / 2, -sh / 2), (sw / 2, sh / 2)))
+    painted_box(part("screen"), sw, 0.02, sh, frame @ Matrix.Translation((0, -0.045, 0)))
 
     # The marquee: a painted light box on the marquee's face.
     mq_lo = CAB_SCREEN_TOP_Y + 0.14
     mq_hi = top - 0.1
     mw, mh = 2 * side - 0.14, mq_hi - mq_lo
-    mv, mf = box(mw, 0.04, mh)
-    m = Matrix.Translation((0.0, gz(CAB_MARQUEE_Z + 0.01), (mq_lo + mq_hi) * 0.5))
-    mv = [tuple(m @ Vector(v)) for v in mv]
-    part("marquee").add(mv, mf, uvs=face_uvs(mv, mf, m.inverted(), (-mw / 2, -mh / 2), (mw / 2, mh / 2)))
+    painted_box(part("marquee"), mw, 0.04, mh, Matrix.Translation((0.0, gz(CAB_MARQUEE_Z + 0.01), (mq_lo + mq_hi) * 0.5)))
 
     # The crest over the marquee — each shape's silhouette — and its side art.
     crest_depth = CAB_MARQUEE_Z - back
@@ -1233,6 +1339,7 @@ def main() -> None:
     print("\narcade_build")
     exterior = build_exterior(collection("exterior"))
     assert_exterior(exterior)
+    assert_painted(exterior)
     ext_tris = triangles(exterior.values())
     print(summarise(exterior.values()))
     print(f"  exterior: {len(exterior)} nodes, {ext_tris} triangles (budget {EXTERIOR_TRIANGLE_BUDGET})")
@@ -1240,6 +1347,7 @@ def main() -> None:
 
     room = build_room(collection("room"))
     assert_room(room)
+    assert_painted(room)
     room_tris = triangles(room.values())
     print(summarise(room.values()))
     print(f"  room: {len(room)} nodes, {room_tris} triangles (budget {ROOM_TRIANGLE_BUDGET})")
@@ -1248,6 +1356,7 @@ def main() -> None:
     for model in CABINET_MODELS:
         cab = build_cabinet(model, collection(f"cab-{model}"))
         assert_cabinet(model, cab)
+        assert_painted(cab)
         tris = triangles(cab.values())
         print(summarise(cab.values()))
         print(f"  cab-{model}: {len(cab)} nodes, {tris} triangles (budget {CABINET_TRIANGLE_BUDGET})")
