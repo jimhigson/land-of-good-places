@@ -115,6 +115,11 @@ Two modes, not one:
 - Paired plan builds so far (compare.py base L): all 27/36 vs 23/36; seeds 7+11 15/18 vs 8/18;
   others 12/18 vs 15/18. Per-layout refusals equal (base 0.88-0.89, L 0.86-0.92; cruiser
   ~0.4 in both — base's own "missed the castle"). Difference is variance-shaped, not proven.
+- NODE: check:node needs Node >= 26 (.node-version = 26); default shell node is 25.6.1. Use
+  `eval "$(fnm env --shell zsh)" && fnm use --install-if-missing` (v26.5.0 installed) before
+  check / test:procgen / validate:parks / build:parks. Earlier build:parks + test:procgen ran
+  on 25 — validate:parks (now on 26) is what decides whether those parks stand (placement
+  digest). check + validate:parks running on 26 (scratch check.log, validate-parks.log).
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
