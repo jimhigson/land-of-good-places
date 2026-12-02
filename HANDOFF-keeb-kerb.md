@@ -73,6 +73,15 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
      max-width = pad width (it overlapped Inhale once — proved red). Keyboard hint centres beside it.
    - fixed on the way: Mumbles' faces were buried inside their bodies (eyes z 0.30 < surface 0.366).
 4. [x] check:flat-primitives (57bc15f2): control now excuses `Math.PI / 2 + angle`; minigame sites flat-ok.
+5. [x] checks cover abilities (c4bc047c, 207122bb):
+   - check:keeb-kerb section 6 plays them in the sim (meadow screen 0, ground y=2, her x=2, Bubbo 4.6,
+     Mumble 6.5). Red by mutation: M1 catch grants at once + M4 no shake -> 7 failures; M2 use on press
+     -> 5 ("blew 1 bubble(s) on the press", "pops 1 -> 2"); M2+M3 gulp grants nothing -> 7. Restored green.
+   - check:keeb-kerb-browser: suck Bubbo -> Down -> badge Bubble -> bubble -> Q drop; portrait ▼ gulps
+     Zippit; badge tap drops; badge never overlaps Inhale (red once at 390x844) nor the hint (red at
+     1280x800 and 1024x700 with the old layout). Green at 207122bb, 111 == 111 programs.
+   - screenshots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-{abilities-worn,abilities-used,
+     ability-creatures,holding-desktop,gulp-flash,holding-phone,gained-phone}.png
 
 Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratchpad root).
 
