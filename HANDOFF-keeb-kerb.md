@@ -51,10 +51,102 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
   hero.ts is a thin wrapper. Keychain (#792) and pet (#799) use it.
 - art/style/checkerSphere.ts came byte-for-byte from feat/arcade-791 1f825dfe — do NOT edit without
   telling main (the placement engineer owns the copy on their branch too).
-- c80cd331 (stride) parked on origin/feat/keeb-kerb-791-stride so it didn't cancel the queued preview
-  run for 2c7b07e9; fast-forward feat/keeb-kerb-791 to it once that preview is live, then delete the
-  side branch.
+- (the stride side branch is merged and deleted.) Pose also has stride, earDroop (pet asked).
 - Jim wants a playable sandbox to try the ENGINE first: do not polish levels 2-4 before his feedback.
+
+## Jim's round 2 (2 Dec, after the sandbox): cute expressive hero, copy abilities, play faster
+WAY OF WORKING: Jim's tweaks first, small steps, live dev server on 5841 (--host; LAN
+http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, push each step.
+1. [x] faster — tuning.ts owns every feel number (old values in `was` comments). c3473fa0.
+2. [x] expressive hero — figure.ts `expressive: true` (game only; charm + pet byte-identical: matrix
+   snapshot cmp, scratchpad/keeb-kerb-795/droop.mts vs charm-baseline.txt). Bean body (LOOK.hero),
+   bigger face, 6 expressions (calm/happy/determined/surprised/full/ouch), auto-blink, spring ears,
+   squash spring in view.ts. 03ef8a71. Sheet: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-hero-expressions.png
+3. [x] copy abilities — abilities.ts (data: Bubble/Spark/Leaf/Boing, carried by Bubbo u, Zippit z,
+   Leafling l, Boinker k), trinkets.ts (ONE owner of each ability's head trinket, worn by creature
+   and by her; figure.ts `crown` anchor, expressive only), sim/view/hud. Meadow screens 0-2 have one of each.
+   - Jim's tweak (ab806697): inhale puts it in her CHEEKS (full, hero.mouthful = its ability);
+     X spits, DOWN (↓/S, phone: wide ▼ "Gulp!" key under the pad arrows) swallows and only then gives
+     the ability (gulp squeeze + colour flash). Drop = Q or tap the badge. With an ability, tap X uses
+     it ON RELEASE; hold X (TUNING.holdToInhale) inhales — so a bubble/zap never pops the target first.
+   - HUD badge bottom left (icon + name, how-to line on desktop); on touch it sits above the pad,
+     max-width = pad width (it overlapped Inhale once — proved red). Keyboard hint centres beside it.
+   - fixed on the way: Mumbles' faces were buried inside their bodies (eyes z 0.30 < surface 0.366).
+4. [x] check:flat-primitives (57bc15f2): control now excuses `Math.PI / 2 + angle`; minigame sites flat-ok.
+5. [x] checks cover abilities (c4bc047c, 207122bb):
+   - check:keeb-kerb section 6 plays them in the sim (meadow screen 0, ground y=2, her x=2, Bubbo 4.6,
+     Mumble 6.5). Red by mutation: M1 catch grants at once + M4 no shake -> 7 failures; M2 use on press
+     -> 5 ("blew 1 bubble(s) on the press", "pops 1 -> 2"); M2+M3 gulp grants nothing -> 7. Restored green.
+   - check:keeb-kerb-browser: suck Bubbo -> Down -> badge Bubble -> bubble -> Q drop; portrait ▼ gulps
+     Zippit; badge tap drops; badge never overlaps Inhale (red once at 390x844) nor the hint (red at
+     1280x800 and 1024x700 with the old layout). Green at 207122bb, 111 == 111 programs.
+   - screenshots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-{abilities-worn,abilities-used,
+     ability-creatures,holding-desktop,gulp-flash,holding-phone,gained-phone}.png
+6. [x] portrait framing (e65417fb, Jim: "bigger looks better sure"): view.ts PORTRAIT_* — aspect < 0.8 shows
+   6.4 m across (was 8.2), feet 68% down, look-ahead 1.9 m. Before/after:
+   qa-screenshots arcade-791/keeb-kerb/keeb-kerb-portrait-before-after.png. Browser check green after it.
+7. [x] Jim's tweak "powers aren't distinctive enough ... not just a hat" (62f0aa71 + check):
+   - outfits.ts = one owner of each power's whole-body look (palette via rig.paint: checks' vertex colours
+     + material uniforms; ears swapped/raised; items; stance; face). figure.ts rig is expressive-only;
+     charm byte-identical (cmp). Hero no longer wears head trinkets; creatures still do.
+   - transform: hero.ts spin + pop over TRANSFORM_TIME 0.5 s, swap at halfway.
+   - check:keeb-kerb section 7: pairwise front-silhouette change >= 0.25 (measured min 0.37), distinct
+     check colours, exact revert. Red: M5 no paint-back + M7 sprout not reset -> 2 failures; M8 same
+     palette -> 1; M6 recolour-only Spark -> "silhouettes differ by 0.00". Browser check 111 == 111.
+   - shots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-powers-{5up,walking-5up,thumbnails}.png
+8. [x] levels 2-4 content (c8205712, 5538eeeb): +1 screen each, every power placed (night has all four),
+   candy's sealed berry crate, plain creatures recoloured off the power hues. New checks: every power
+   creature catchable from a standing spot within 3.2 m (red: meadow Leafling at y=5, moved to row 8);
+   plain-creature hue >= 12 deg from every power (red: old 3/4/2 deg). Browser check green, 111 programs.
+   Shots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-level-{2,3,4}-screens.png
+9. [ ] waiting on Jim's verdict on the power transformations (keeb-kerb-powers-5up.png).
+   NOTE: a 3D Artist is remodelling Keeb-Kerb in Blender (branch art/keeb-kerb-blender, contract
+   art/blend/KEEB_KERB_CONTRACT.md). Do NOT extend the primitive figure's look; keep KeebKerbPose stable so
+   the glb swap is internal to figure.ts. Review the contract against everything figure.ts animates.
+10. [x] Jim: "level 3 didn't load" = the HMR dev server (Safari "Importing a module script failed" 3 s after
+   an edit reload; 1000+ unbundled modules from a Mac at load ~100), not level 3. Level 3 loads in dev and
+   prod, Chromium and WebKit, phone and desktop.
+   RULE NOW: Jim only ever gets a stable snapshot, never :5841.
+   - scratchpad/keeb-kerb-795/snapshot/publish.sh: builds the clean HEAD to builds/<sha>, flips `current`.
+   - snapshot/server.mjs <current> 5843 <log>: SPA fallback, 0.0.0.0, request log (time, IP), no-cache
+     index/sw/version. Arm with `kill -USR1 <pid>` AFTER verifying the URL (phone + desktop): exits 10 min
+     after arming with no non-Mac request, or 30 min after the last one. Mac's own requests don't count.
+   - snapshot/reload.mts: persistent-profile check that a reload gets the new build (passed 00497f23 ->
+     07cf2508 in 5.7 s with the service worker active on 127.0.0.1).
+   - First snapshot: 07cf2508 on http://192.168.0.99:5843/keeb-kerb?level=3, server PID 24391.
+11. [x] CI shard 9 red on b70d2e8b: HUD top row overflowed at 390 on CI's font, squeezing ✕ to 34 px off
+   screen. 2777c1d9: level name ellipsises, ✕ never shrinks, <360 px phones get smaller thumbs; browser
+   check fails a squeezed ✕ and lays out 320x640 (red 4 failures before, green after).
+12. [x] RAGDOLL EARS (Jim: "if we can, do it - ragdoll ears"). f5feb3fe..835851b4.
+   - earChain.ts: verlet chain per ear in WORLD space, fixed EAR_STEP 1/120; springs/limits/lengths/
+     collision worked in the head's frame; head transform interpolated (lerp/slerp/lerp) for steps between
+     frames; drag damps swing relative to the anchor only; teleport (>3 widths/frame) resets to rest.
+     Hands back one direction per segment -> figure sets joint quaternions (fromUnitVectors from -Y).
+   - figure.ts: opt-in `earPhysics: EarTuning` (hero passes TUNING; charm/pet path untouched, charm
+     snapshot byte-identical). Ears cut into 3 capsules (+ inner strips) that lay out straight as the old
+     one-piece ear. rig.earAt(index, distance) -> {joint, y} (Bubble wand rides the tip). Pose gains
+     earStiffness/earDrag multipliers (outfits: Spark 3.5 stiff, Boing 0.7 + drag 0.85, Leaf 1.4, Bubble
+     0.85). Ragdoll figures swivel to a new facing (TURN_EASE 0.04 s) instead of snapping: a snap is a
+     jump no frame rate agrees on.
+   - COLLISION RULE (root cause of "ears stick straight out"): the approved one-piece ear rests half sunk
+     into her side (middle 0.049 in, inner edge 0.187). Margin is derived = -(approved middle-line sink),
+     measured "in from the side" (sinkInto) both when derived and when enforced. Positive margin = the
+     ears were levered out horizontal.
+   - check:keeb-kerb section 8 (real hero, 5 looks, sim-recorded run, 30/60/144 fps): surface (vertices +
+     points along long edges; capsules have no mid-side vertices) never sinks deeper than the approved ear
+     (0.187) + 0.02 past 0.2 of the pivot [0.199]; >= 0.15 off the pose's own aim somewhere [1.50];
+     every joint < 1e-3 widths/s within 4 s held still [5.2e-4]; chain alone: 240 fps == 120, 60/90 within
+     0.07 [0.021], 30 within 0.13 [0.058], reruns identical.
+   - RED proofs: no collision 0.498 in; no drag 1.3e-2 widths/s; one step per frame 0.957 drift; frozen
+     chain 0.281 drift; always-at-aim 0.000 off the aim. (LESSON: commit before mutating; a
+     `git checkout` restore once wiped uncommitted edits.)
+   - NEXT: snapshot to main; then personas (Jim approved the Blender personas: base cheerful, Bubble
+     dreamy/giggly, Spark cross, Leaf shy, Boing excitable; behaviour + reactions, tuning in tuning.ts);
+     then merge art/keeb-kerb-blender @2b0b3029 and swap to the glb (contract: 4 bones + tip per ear,
+     ear-*-0 is the hinge, rest bend arches out then hangs -Y -> EarChain needs per-segment rest bends;
+     glbs out of the boot chunk; keychain stays primitive).
+
+Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratchpad root).
 
 ## State / decisions
 - three.js (not 2D canvas): host draws+warms a Scene; toon primitives = park look.
@@ -78,6 +170,7 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
   branch, push, and confirm shard 1 (check:keeb-kerb) and shard 9 (check:served-keeb-kerb) green on CI.
 
 ## Preview URLs
+- newest: take it from PR #795's latest "Deploy PR preview" comment; never assemble one.
 - b72a5d9 (all 4 levels, before polish/pad fix): https://pr-795-b72a5d9-land-of-good-places.blockstack.workers.dev/keeb-kerb
   loaded headless: desktop title -> Space -> meadow finished by keys in ~27 s; 390x844 card tap starts,
   thumb buttons visible; 0 console errors. Sent to main (SendMessage) for Jim.

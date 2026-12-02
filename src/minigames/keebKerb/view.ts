@@ -11,6 +11,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  type MeshToonMaterial,
   OctahedronGeometry,
   OrthographicCamera,
   PlaneGeometry,
@@ -69,12 +70,23 @@ import { TrinketKit } from './trinkets';
 /** The camera tips down this much, so the tops of things show: a diorama, not a flat side view. */
 const TILT = 9 * (Math.PI / 180);
 const CAMERA_DISTANCE = 40;
-/** Visible height never less than this, in metres; a phone held upright sees more above and below. */
+/** Visible height never less than this, in metres. */
 const MIN_VIEW_HEIGHT = 8.6;
 /** …and the visible width never less than this. */
 const MIN_VIEW_WIDTH = 8.2;
 /** The share of the view kept above her feet. */
 const HEADROOM = 0.6;
+/**
+ * A phone held upright: a narrower view, so she and the creatures read big
+ * (at 8.2 m across she was about an eighth of the screen, with a third of it
+ * dirt behind the thumb buttons), her feet low enough that the ground line
+ * sits just above the buttons, and the camera further ahead of her, so a
+ * creature coming is still seen in time.
+ */
+const PORTRAIT_ASPECT = 0.8;
+const PORTRAIT_VIEW_WIDTH = 6.4;
+const PORTRAIT_HEADROOM = 0.68;
+const PORTRAIT_LOOK_AHEAD = 1.9;
 /**
  * How far above the top of the level the view may reach, metres. Puffed up,
  * with her sprout, she is drawn well over a metre above her feet, and her
@@ -86,6 +98,8 @@ const LOOK_AHEAD = 1.4;
 /** Squash and stretch: spring stiffness and damping. Underdamped, so a landing bounces. */
 const SQUASH_SPRING = 170;
 const SQUASH_DAMPING = 9;
+/** Seconds the gulp's colour flash lasts. */
+const GULP_FLASH = 0.4;
 
 /** How wide Keeb-Kerb is drawn, metres. A shade wider than the collision box reads better. */
 const HERO_DRAWN_WIDTH = HERO_WIDTH * 1.08;
@@ -156,6 +170,10 @@ export class KeebView {
   private readonly droppedStars = new Map<Ability, Mesh>();
   private spinAngle = 0;
   private shake = 0;
+  /** A gulp: a flash of the swallowed ability's colour, swelling out from her. */
+  private readonly gulpFlash: Mesh;
+  private readonly gulpMaterial: MeshToonMaterial;
+  private gulpAge = 99;
 
   private readonly sparkleMesh: InstancedMesh;
   private readonly sparkles: Sparkle[] = [];
@@ -167,6 +185,8 @@ export class KeebView {
 
   private viewWidth = 14;
   private viewHeight = MIN_VIEW_HEIGHT;
+  /** An upright phone: framed closer (see {@link PORTRAIT_VIEW_WIDTH}). */
+  private portrait = false;
   private cameraX = 0;
   private cameraY = 0;
   private puff = 0;
@@ -270,6 +290,11 @@ export class KeebView {
     this.shockRing.rotation.x = Math.PI / 2;
     this.shockRing.visible = false;
     this.scene.add(this.shockRing);
+    this.gulpMaterial = toonMaterial(0xffffff, { transparent: true, opacity: 0.6 });
+    this.kit.own(this.gulpMaterial);
+    this.gulpFlash = new Mesh(this.kit.sphere, this.gulpMaterial);
+    this.gulpFlash.visible = false;
+    this.scene.add(this.gulpFlash);
     for (const ability of ABILITIES) {
       const star = new Mesh(this.kit.starGeometry, this.kit.toon(ABILITY[ability].colour, ABILITY[ability].accent));
       star.visible = false;
@@ -510,6 +535,7 @@ export class KeebView {
     this.squashSpeed = 0;
     this.shockAge = 99;
     this.shake = 0;
+    this.gulpAge = 99;
     for (const berry of view.berries) berry.visible = true;
     for (const block of view.blocks.values()) block.visible = true;
     for (const flag of view.flags) {
@@ -543,15 +569,15 @@ export class KeebView {
     const hero = sim.hero;
     const level = sim.level;
     const halfWidth = this.viewWidth / 2;
-    let x = hero.x + hero.facing * LOOK_AHEAD;
+    let x = hero.x + hero.facing * (this.portrait ? PORTRAIT_LOOK_AHEAD : LOOK_AHEAD);
     x = Math.max(halfWidth - 0.5, Math.min(level.width - halfWidth + 0.5, x));
     if (level.width < this.viewWidth) x = level.width / 2;
-    // Her feet sit 60% of the way down the screen, but the view never rises
-    // past the top of the level. Floating along the ceiling then shows the
-    // level beneath her rather than empty sky above it, and an upright phone,
-    // which is taller than a whole level, holds still and shows all of it —
-    // the spare soil going under the thumb buttons.
-    const y = Math.max(hero.y, 1) + this.viewHeight * HEADROOM - this.viewHeight / 2;
+    // Her feet sit 60% of the way down the screen (68% on an upright phone, so
+    // the ground meets the thumb buttons), but the view never rises past the
+    // top of the level. Floating along the ceiling then shows the level
+    // beneath her rather than empty sky above it.
+    const headroom = this.portrait ? PORTRAIT_HEADROOM : HEADROOM;
+    const y = Math.max(hero.y, 1) + this.viewHeight * headroom - this.viewHeight / 2;
     const highest = level.height + CEILING_MARGIN - this.viewHeight / 2;
     return { x, y: Math.min(y, highest) };
   }
@@ -626,6 +652,14 @@ export class KeebView {
       this.zap.position.set(hero.x, hero.y + HERO_HEIGHT * 0.5, 0);
       this.zap.scale.setScalar(TUNING.sparkRadius * (0.45 + t * 0.55));
       this.zap.rotation.z = this.time * 6;
+    }
+    this.gulpAge += dt;
+    this.gulpFlash.visible = this.gulpAge < GULP_FLASH;
+    if (this.gulpFlash.visible) {
+      const t = this.gulpAge / GULP_FLASH;
+      this.gulpFlash.position.set(hero.x, hero.y + HERO_HEIGHT * 0.5, 0.2);
+      this.gulpFlash.scale.setScalar(HERO_DRAWN_WIDTH * (1.1 + t * 1.3));
+      this.gulpMaterial.opacity = 0.65 * (1 - t);
     }
     this.shockAge += dt;
     this.shockRing.visible = this.shockAge < 0.4;
@@ -767,10 +801,17 @@ export class KeebView {
           this.happyFor = 0;
           break;
         case 'gain':
-          this.burst(event.x, event.y, 22, 1.1);
+          // Always straight after a gulp, which does the squeeze and the flash.
           this.happyFor = 1.2;
-          this.squash = -0.5;
-          this.squashSpeed = 0;
+          break;
+        case 'gulp':
+          // Down it goes: a squeeze, a bounce, and a flash of its colour.
+          this.squash = 0.65;
+          this.squashSpeed = -9;
+          this.happyFor = 1;
+          this.gulpAge = 0;
+          this.gulpMaterial.color.setHex(event.ability ? ABILITY[event.ability].colour : 0xffffff);
+          this.burst(event.x, event.y, event.ability ? 18 : 6, event.ability ? 1 : 0.5);
           break;
         case 'drop':
           this.burst(event.x, event.y, 8, 0.6);
@@ -881,7 +922,8 @@ export class KeebView {
 
   resize(width: number, height: number): void {
     const aspect = width / Math.max(1, height);
-    this.viewHeight = Math.max(MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH / aspect);
+    this.portrait = aspect < PORTRAIT_ASPECT;
+    this.viewHeight = this.portrait ? PORTRAIT_VIEW_WIDTH / aspect : Math.max(MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH / aspect);
     this.viewWidth = this.viewHeight * aspect;
     this.camera.left = -this.viewWidth / 2;
     this.camera.right = this.viewWidth / 2;
