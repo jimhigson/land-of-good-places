@@ -218,16 +218,26 @@ def ink_material(name: str, colour: int) -> bpy.types.Material:
     return mat
 
 
-def paint_slots(obj, slot_colours: dict):
-    """Turns the slot keys into real colours in a new ``paint`` attribute (in memory only)."""
+SLOT_NAMES = list(K.SLOTS)
+
+
+def slot_loops(obj) -> np.ndarray:
+    """Each face corner's slot, as an index into SLOT_NAMES (nearest key wins)."""
+    src = obj.data.color_attributes["slot"]
+    raw = np.empty(len(src.data) * 4, dtype=np.float32)
+    src.data.foreach_get("color", raw)
+    rgb = raw.reshape(-1, 4)[:, :3]
+    keys = np.array([K.SLOTS[n][0] for n in SLOT_NAMES], dtype=np.float32)
+    return np.argmin(((rgb[:, None, :] - keys[None, :, :]) ** 2).sum(axis=2), axis=1)
+
+
+def paint(obj, loops: np.ndarray, colours: dict):
+    """Writes real colours for ``colours`` (slot -> linear RGB) into a ``paint`` attribute."""
     mesh = obj.data
-    keys = {name: np.array(key) for name, (key, _) in K.SLOTS.items()}
-    src = mesh.color_attributes["slot"]
-    dst = mesh.color_attributes.new("paint", "FLOAT_COLOR", "CORNER")
-    for i, item in enumerate(src.data):
-        c = np.array(item.color[:3])
-        name = min(keys, key=lambda k: float(np.sum((keys[k] - c) ** 2)))
-        dst.data[i].color = (*slot_colours[name], 1.0)
+    dst = mesh.color_attributes.get("paint") or mesh.color_attributes.new("paint", "FLOAT_COLOR", "CORNER")
+    table = np.array([(*colours[n], 1.0) for n in SLOT_NAMES], dtype=np.float32)
+    dst.data.foreach_set("color", table[loops].ravel())
+    mesh.update()
 
 
 def outline(obj, thickness: float, material) -> bpy.types.Object:
@@ -244,16 +254,71 @@ def outline(obj, thickness: float, material) -> bpy.types.Object:
     mesh.materials.clear()
     mesh.materials.append(material)
     ink = bpy.data.objects.new(obj.name + "-ink", mesh)
-    ink.location = obj.location
-    ink.parent = obj.parent
     for c in obj.users_collection:
         c.objects.link(ink)
+    ink.parent = obj
     return ink
 
 
 # =============================================================================
-# Main
+# Forms
 # =============================================================================
+
+FORM_NAMES = ("base",) + tuple(K.FORMS)
+
+
+def form_of(name: str):
+    """Which form a part belongs to: one of K.FORMS, or None for the base parts."""
+    for form in K.FORMS:
+        if f"-{form}" in name:
+            return form
+    return None
+
+
+def palette_values() -> dict:
+    text = open(os.path.join(K.REPO, "src", "core", "palette.ts"), encoding="utf-8").read()
+    return {k: int(v, 16) for k, v in re.findall(r"^  (\w+): 0x([0-9a-fA-F]{6}),", text, flags=re.MULTILINE)}
+
+
+def outfit_palettes() -> tuple[dict, str]:
+    """Each power's base-slot colours, from the game's outfits.ts (the one owner)."""
+    path = "src/minigames/keebKerb/outfits.ts"
+    full = os.path.join(K.REPO, path)
+    if os.path.exists(full):
+        text, source = open(full, encoding="utf-8").read(), path
+    else:
+        import subprocess  # noqa: PLC0415
+
+        text = subprocess.run(["git", "-C", K.REPO, "show", f"{K.LOOK_BRANCH}:{path}"], check=True, capture_output=True, text=True).stdout
+        source = f"{K.LOOK_BRANCH}:{path}"
+    out = {}
+    for form, body in re.findall(r"case '(\w+)': \{\s*const palette: KeebKerbPalette = \{([^}]*)\}", text):
+        out[form] = {k: int(v, 16) for k, v in re.findall(r"(\w+): 0x([0-9a-fA-F]{6})", body)}
+    assert set(K.FORMS) <= set(out), f"{source} lacks palettes for {set(K.FORMS) - set(out)}"
+    return out, source
+
+
+def form_colours(form: str, look: dict, outfits: dict, house: dict) -> dict:
+    hexes = {}
+    for name, (_, field) in K.SLOTS.items():
+        hexes[name] = 0xFFFFFF if field is None else look[field]
+    if form != "base":
+        pal = outfits[form]
+        for slot, key in (("checkA", "checkA"), ("checkB", "checkB"), ("ear", "ear"), ("earInner", "earInner"), ("boot", "boot"), ("cuff", "cuff")):
+            hexes[slot] = pal[key]
+        for slot, name in K.FORM_ACCENTS[form].items():
+            hexes[slot] = house[name]
+    return hexes
+
+
+# (part, hinge radians about the forward axis for each ear, right-arm raise)
+POSES = {
+    "base": {"ears": 0.0, "arm": 0.0, "lift": 0.0, "squash": (1.0, 1.0, 1.0)},
+    "bubble": {"ears": 0.25, "arm": 0.95, "lift": 0.0, "squash": (1.03, 1.03, 1.0)},
+    "spark": {"ears": 1.95, "arm": 0.75, "lift": 0.0, "squash": (1.07, 1.07, 0.9)},
+    "leaf": {"ears": 1.35, "arm": 0.25, "lift": 0.0, "squash": (1.0, 1.0, 1.0)},
+    "boing": {"ears": 1.9, "arm": 0.95, "lift": K.BOING_SPRING_HEIGHT, "squash": (1.08, 1.08, 0.92)},
+}
 
 
 def frame(camera, objs, azimuth, elevation, pad=1.18):
@@ -269,10 +334,7 @@ def frame(camera, objs, azimuth, elevation, pad=1.18):
     camera.data.ortho_scale = max((hi - lo).length * 0.86, 0.5) * pad
 
 
-def main():
-    look, source = K.look_colours()
-    ink = palette_ink()
-    bpy.ops.wm.open_mainfile(filepath=BLEND)
+def setup_scene():
     scene = bpy.context.scene
     # Cycles, emission only: the colours are exact and nothing waits on a GPU
     # shader compile (EEVEE stalled for a quarter of an hour here, then drew black).
@@ -289,46 +351,164 @@ def main():
     scene.render.image_settings.color_mode = "RGBA"
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
-
-    slot_colours = {}
-    for name, (_, field) in K.SLOTS.items():
-        slot_colours[name] = (1.0, 1.0, 1.0) if field is None else hex_linear(look[field])
-    face = paint_face(look)
-    toon = toon_material(face)
-    inks = {
-        "body": ink_material("ink-body", K.ink_tint(look["bodyShade"], ink)),
-        "boot": ink_material("ink-boot", K.ink_tint(look["boot"], ink)),
-        "leaf": ink_material("ink-leaf", K.ink_tint(look["sproutStem"], ink)),
-    }
-
-    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-    for obj in meshes:
-        paint_slots(obj, slot_colours)
-        obj.data.materials.clear()
-        obj.data.materials.append(toon)
-        kind = obj.name.split("-")[1]
-        mat = inks["boot"] if kind == "boot" else inks["leaf"] if kind == "sprout" else inks["body"]
-        thick = K.OUTLINE * (0.5 if kind == "sprout" else 1.0)
-        outline(obj, thick, mat)
-    bpy.context.view_layer.update()
-
     cam = bpy.data.objects.new("review-cam", bpy.data.cameras.new("review-cam"))
     scene.collection.objects.link(cam)
     scene.camera = cam
+    return scene, cam
 
+
+def film_material(colour: int):
+    mat = bpy.data.materials.new("film")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (*hex_linear(colour), 1.0)
+    clear = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = 0.5
+    nt.links.new(clear.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def main():
+    look, source = K.look_colours()
+    ink = palette_ink()
+    house = palette_values()
+    outfits, outfit_source = outfit_palettes()
+    bpy.ops.wm.open_mainfile(filepath=BLEND)
+    scene, cam = setup_scene()
+
+    face = paint_face(look)
+    toon = toon_material(face)
+    ink_body = ink_material("ink-body", 0)
+    ink_boot = ink_material("ink-boot", 0)
+    ink_item = ink_material("ink-item", 0)
+    ink_leaf = ink_material("ink-leaf", K.ink_tint(look["sproutStem"], ink))
+    film = None
+
+    def set_ink(mat, colour):
+        mat.node_tree.nodes["Emission"].inputs["Color"].default_value = (*hex_linear(K.ink_tint(colour, ink)), 1.0)
+
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    loops = {}
+    for obj in meshes:
+        loops[obj.name] = slot_loops(obj)
+        obj.data.materials.clear()
+        if obj.name.endswith("-film"):
+            film = film or film_material(house[K.FORM_ACCENTS["bubble"]["film"]])
+            obj.data.materials.append(film)
+            continue
+        obj.data.materials.append(toon)
+        kind = obj.name.split("-")[1]
+        mat = {"boot": ink_boot, "coil": ink_item, "sprout": ink_leaf, "flower": ink_leaf, "item": ink_item}.get(kind, ink_body)
+        thick = K.OUTLINE * (0.5 if kind in ("sprout", "flower") else 0.7 if kind in ("item", "coil") else 1.0)
+        outline(obj, thick, mat)
+
+    # Everything that rides on the body follows it; items follow the right hand.
+    body = bpy.data.objects["keebKerb-body"]
+    hand = bpy.data.objects["keebKerb-hand-R"]
+    bpy.context.view_layer.update()
+    for obj in meshes:
+        kind = obj.name.split("-")[1]
+        if obj.name.endswith("-low") or obj is body:
+            continue
+        if kind in ("ear", "arm", "sprout", "flower"):
+            obj.parent = body
+        elif kind == "item":
+            world = obj.matrix_world.copy()
+            obj.parent = hand
+            obj.matrix_parent_inverse = hand.matrix_world.inverted()
+            obj.matrix_world = world
+    bpy.context.view_layer.update()
+
+    def show(form, lod="hero"):
+        shown = []
+        for o in bpy.data.objects:
+            if o.type != "MESH":
+                continue
+            name = o.name.replace("-ink", "")
+            low = name.endswith("-low")
+            f = form_of(name)
+            kind = name.split("-")[1]
+            want = (lod == "low") == low
+            if form in (None, "base"):
+                want = want and f is None
+            else:
+                swapped_ears = form in ("spark", "leaf", "boing")
+                if f is None:
+                    want = want and not (kind == "ear" and swapped_ears)
+                else:
+                    want = want and f == form
+            o.hide_render = not want
+            if want and not o.name.endswith("-ink"):
+                shown.append(o)
+        return shown
+
+    def pose(form):
+        p = POSES[form]
+        body.scale = p["squash"]
+        body.location = (0, 0, p["lift"])
+        for o in bpy.data.objects:
+            name = o.name
+            if o.type != "MESH" or name.endswith("-ink") or name.endswith("-low"):
+                continue
+            kind = name.split("-")[1]
+            if kind == "ear":
+                left = "-L" in name
+                o.rotation_euler = (0, -p["ears"] if left else p["ears"], 0)
+            elif name == "keebKerb-arm-R":
+                o.rotation_euler = (0, p["arm"], 0)
+            elif kind == "item":
+                o.rotation_euler = (0, -p["arm"], 0)  # held upright whatever the arm does
+            elif kind == "boot":
+                o.location.z = p["lift"]
+        bpy.context.view_layer.update()
+
+    def colour(form):
+        hexes = form_colours(form, look, outfits, house)
+        lin = {k: hex_linear(v) for k, v in hexes.items()}
+        for obj in meshes:
+            paint(obj, loops[obj.name], lin)
+        set_ink(ink_body, hexes["ear"])
+        set_ink(ink_boot, hexes["boot"])
+        set_ink(ink_item, hexes["accentA"])
+
+    # --- the base, from four sides, and the low LOD ---------------------------
+    colour("base")
+    pose("base")
     for lod in ("hero", "low"):
         suffix = "-low" if lod == "low" else ""
-        shown = [o for o in bpy.data.objects if o.type == "MESH" and o.name.replace("-ink", "").endswith("-low") == (lod == "low")]
-        for o in bpy.data.objects:
-            if o.type == "MESH":
-                o.hide_render = o not in shown
-        solids = [o for o in shown if not o.name.endswith("-ink")]
+        solids = show("base", lod)
         for stem, az, el in SHOTS if lod == "hero" else SHOTS[1:2]:
             frame(cam, solids, az, el)
             scene.render.filepath = os.path.join(OUT, f"base-{stem}{suffix}.png")
             bpy.ops.render.render(write_still=True)
             print(f"  wrote base-{stem}{suffix}.png")
-    print(f"colours from {source}")
+
+    # --- the five forms, one camera, the game's three-quarter turn ------------
+    # One ortho scale for all five (the biggest), each centred on itself, so
+    # they are drawn to the same size and can be laid side by side.
+    turn = -math.degrees(0.62)
+    framing = {}
+    for form in FORM_NAMES:
+        pose(form)
+        frame(cam, show(form), turn, 16.0, pad=1.0)
+        framing[form] = (cam.location.copy(), cam.data.ortho_scale)
+    scale = max(v[1] for v in framing.values()) * 1.02
+    for form in FORM_NAMES:
+        colour(form)
+        pose(form)
+        show(form)
+        cam.location = framing[form][0]
+        cam.data.ortho_scale = scale
+        scene.render.filepath = os.path.join(OUT, f"form-{form}.png")
+        bpy.ops.render.render(write_still=True)
+        print(f"  wrote form-{form}.png")
+    print(f"colours from {source} and {outfit_source}; accents from palette.ts")
 
 
 if __name__ == "__main__":

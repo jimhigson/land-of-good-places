@@ -47,6 +47,12 @@ SLOTS = {
     "stem": ((0.0, 0.5, 0.0), "sproutStem"),
     "leaf": ((0.5, 1.0, 0.0), "sproutLeaf"),
     "paw": ((0.5, 0.5, 1.0), "face"),           # the mitten tips, cream like the face
+    # A copy power's own things — what it holds, and its extras. Painted from
+    # the power's palette (FORM_ACCENTS below proposes house-palette names).
+    "accentA": ((0.0, 0.0, 1.0), None),
+    "accentB": ((0.0, 1.0, 1.0), None),
+    "accentC": ((0.5, 0.0, 1.0), None),
+    "film": ((0.0, 0.0, 0.0), None),            # see-through: a bubble's skin
 }
 
 # Where non-face surfaces point in the face texture: a corner the face canvas
@@ -123,18 +129,24 @@ MOUTH_Y = -0.30
 # curls out. The left ear is the mirror image.
 EAR_ROOT_HEIGHT = 0.655    # above BODY_BOTTOM: high on the head, off the crown
 EAR_ROOT_AZIMUTH = 1.15    # radians from straight ahead: forward of the side, so they frame the face
-EAR_ROOT_SINK = 0.035      # the root starts this far inside the head
+EAR_ROOT_SINK = 0.025      # the root starts this far inside the head
 EAR_SPINE = [
     (0.000, 0.000),
-    (0.050, 0.060),
-    (0.120, 0.085),
-    (0.190, 0.060),
-    (0.240, -0.010),
-    (0.268, -0.100),
-    (0.285, -0.185),
-    (0.320, -0.245),
-    (0.370, -0.255),
+    (0.065, -0.004),
+    (0.135, -0.016),
+    (0.205, -0.046),
+    (0.274, -0.100),
+    (0.320, -0.172),
+    (0.345, -0.240),
+    (0.382, -0.290),
+    (0.432, -0.300),
 ]
+# The game hinges each ear at its root about the forward axis, 0 (as built) to
+# EAR_HINGE_MAX raised. The first stretch of the spine rises only a little, so
+# that fully raised it still passes over the crown instead of into it; the
+# build proves the clearance on every run.
+EAR_HINGE_MAX = 2.4
+EAR_CLEARANCE = 0.010      # metres the raised ear must stay off the head
 # (s along the spine 0..1, full width, thickness, bow, twist°). The last share
 # of the length (EAR_TIP_ROUND) is then rounded off to a soft tip. Narrow at
 # the root, a broad leaf through the middle, cupped (bow) so the pale inside
@@ -143,9 +155,9 @@ EAR_SECTIONS = [
     (0.00, 0.075, 0.050, 0.000, 0.0),
     (0.15, 0.130, 0.046, 0.014, 0.0),
     (0.40, 0.215, 0.042, 0.032, 34.0),
-    (0.62, 0.240, 0.038, 0.036, 62.0),
-    (0.80, 0.220, 0.035, 0.032, 68.0),
-    (1.00, 0.175, 0.032, 0.024, 72.0),
+    (0.62, 0.240, 0.038, 0.036, 58.0),
+    (0.80, 0.220, 0.035, 0.032, 64.0),
+    (1.00, 0.175, 0.032, 0.024, 68.0),
 ]
 EAR_TIP_ROUND = 0.16       # the last share of the length rounds off to the tip
 EAR_INNER_FROM = 0.16      # the pale inside runs from here along the ear…
@@ -213,6 +225,81 @@ SPROUT_LEAVES = [
 LEAF_OUTLINE = [(0.00, 0.10), (0.12, 0.55), (0.38, 1.00), (0.66, 0.88), (0.88, 0.48), (1.00, 0.00)]
 LEAF_THICKNESS = 0.014
 LEAF_FOLD = 0.012          # the midrib crease: the leaf is a shallow V
+
+# =============================================================================
+# Copy-ability forms: Keeb-Kerb remodelled, not a hat
+# =============================================================================
+#
+# Each form keeps the body, face and arms, and swaps parts at the same pivots:
+# ears (always), and per form the sprout, the boots and a held item. Items are
+# authored at rest in the **right hand** (`keebKerb-hand-R`, −X).
+
+FORMS = ("bubble", "spark", "leaf", "boing")
+
+# Every form's ears follow the plain ears' spine (EAR_SPINE) from the same
+# hinge, at the same length, so they ride the same bone chain; only the shape
+# round the spine changes. Bubble keeps the plain ears.
+
+# -- Bubble: a bubble wand ----------------------------------------------------
+BUBBLE_WAND_STICK = 0.240   # the stick, from the grip up to the ring
+BUBBLE_WAND_STICK_RADIUS = 0.016
+BUBBLE_WAND_RING = 0.115    # ring radius
+BUBBLE_WAND_RING_TUBE = 0.024
+
+# -- Spark: chunky lightning-bolt ears ----------------------------------------
+# The bolt's outline unrolled along the spine: (share of the ear's length,
+# metres across), counter-clockwise; then it is bent onto the spine.
+SPARK_EAR_OUTLINE = [
+    (0.00, -0.040), (0.00, 0.085), (0.40, 0.025), (0.40, 0.090),
+    (1.00, -0.075), (0.55, -0.025), (0.55, -0.090),
+]
+SPARK_EAR_THICKNESS = 0.060
+SPARK_EAR_BEVEL = 0.020
+# A storm cloud on a stick, with a little bolt under it.
+SPARK_STICK = 0.200
+SPARK_CLOUD_BLOBS = [       # (out, up, forward, radius) about the stick top
+    (0.000, 0.060, 0.000, 0.110),
+    (-0.110, 0.015, 0.015, 0.085),
+    (0.115, 0.012, 0.008, 0.088),
+    (0.045, 0.110, -0.015, 0.076),
+    (-0.060, 0.095, 0.020, 0.070),
+]
+SPARK_BOLT_OUTLINE = [(0.045, 0.000), (-0.060, -0.105), (0.000, -0.105), (-0.045, -0.225), (0.075, -0.083), (0.018, -0.083), (0.060, 0.000)]
+
+# -- Leaf: leaf ears (wings when raised); a flower on the sprout; a watering can
+LEAF_EAR_WIDTH = 0.250
+LEAF_EAR_ROOT_SHARE = 0.32  # never narrower than this share near the root
+LEAF_EAR_THICKNESS = 0.032
+LEAF_EAR_FOLD = 0.022
+LEAF_EAR_RIB = 0.20         # |cos φ| under this is the pale midrib
+LEAF_FLOWER_PETALS = 5
+LEAF_FLOWER_PETAL = (0.075, 0.055)   # length, width
+LEAF_FLOWER_TILT = 40.0     # degrees the flower's face tips towards the front
+LEAF_FLOWER_CENTRE = 0.032
+LEAF_CAN_RADIUS = 0.100
+LEAF_CAN_HEIGHT = 0.150
+LEAF_CAN_SPOUT = 0.200
+
+# -- Boing: coiled-spring ears with a pom; springs under the boots; a ball ----
+BOING_EAR_TURNS = 5.5
+BOING_EAR_COIL_RADIUS = 0.052
+BOING_EAR_WIRE = 0.019
+BOING_EAR_POM = 0.062
+BOING_SPRING_HEIGHT = 0.090 # rest height of the coil under each boot
+BOING_SPRING_TURNS = 3.0
+BOING_SPRING_RADIUS = 0.062
+BOING_SPRING_WIRE = 0.016
+BOING_BALL = 0.125
+
+# Proposed colours for each power's own things, as names in the house palette
+# (src/core/palette.ts). The base slots (checks, ears, boots) are the game's
+# outfits.ts palettes; these fill the accents.
+FORM_ACCENTS = {
+    "bubble": {"accentA": "fairyPink", "accentB": "blossomWhite", "accentC": "fairyPink", "film": "bubbleSkin"},
+    "spark": {"accentA": "stoneGreyLight", "accentB": "flowerYellow", "accentC": "woodLight", "film": "bubbleSkin"},
+    "leaf": {"accentA": "fairyBlue", "accentB": "markerLemon", "accentC": "blossomPink", "film": "bubbleSkin"},
+    "boing": {"accentA": "ballPitA", "accentB": "markerLemon", "accentC": "stoneGreyLight", "film": "bubbleSkin"},
+}
 
 # Outline thickness for the review render, metres (ART_DIRECTION §2: scale with the object).
 OUTLINE = 0.016

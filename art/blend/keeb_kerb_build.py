@@ -256,6 +256,33 @@ class Body:
         return (lo + hi) / 2
 
 
+def head_depth(body: Body, p: Vector) -> float:
+    """How far ``p`` is inside the body (positive) or outside (negative), ignoring the soft bulges."""
+    h = p.z - K.BODY_BOTTOM
+    if h <= 0 or h >= K.BODY_HEIGHT:
+        return -1.0
+    r = body.radius_height(body.s_at_height(h))[0]
+    return r - math.hypot(p.x, p.y / K.BODY_DEPTH)
+
+
+def ear_clearance(body: Body, ear: bpy.types.Object) -> list[tuple[float, float]]:
+    """(hinge angle, least clearance off the head) for the hinge's whole range.
+
+    The ear's own root is buried in the head on purpose, so only vertices
+    further than its first share from the pivot are asked.
+    """
+    pivot = ear.location
+    verts = [pivot + v.co for v in ear.data.vertices if v.co.length > K.EAR_ROOT_SINK + 0.095]
+    rows = []
+    steps = 24
+    for i in range(steps + 1):
+        angle = K.EAR_HINGE_MAX * i / steps
+        rot = Matrix.Rotation(-angle if pivot.x > 0 else angle, 3, "Y")
+        worst = min(-head_depth(body, pivot + rot @ (v - pivot)) for v in verts)
+        rows.append((angle, worst))
+    return rows
+
+
 def face_f(p: Vector) -> float:
     """< 0 inside the face oval (front view), > 0 outside; the back is always outside."""
     if p.y > -0.05:
@@ -451,14 +478,30 @@ def plane_axes(azimuth: float):
     return out, up, fwd
 
 
-def build_ear(body: Body, lod: dict, name: str, coll):
+def ear_root(body: Body):
+    """The left (+X) ear's pivot, and its plane's (out, up) axes. Every form's ears share it."""
     s_root = body.s_at_height(K.EAR_ROOT_HEIGHT)
     u_root = K.EAR_ROOT_AZIMUTH / TAU
     surface = body.point(u_root, s_root)
     normal = body.outward(u_root, s_root)
-    root = surface - normal * K.EAR_ROOT_SINK
     out, up, _ = plane_axes(K.EAR_ROOT_AZIMUTH)
-    spine = Polyline(catmull([root + out * a + up * b for a, b in K.EAR_SPINE], 24))
+    return surface - normal * K.EAR_ROOT_SINK, out, up
+
+
+def ear_spine(body: Body):
+    """The left (+X) ear's spine — the one path every form's ears follow — and its frame."""
+    root, out, up = ear_root(body)
+    return Polyline(catmull([root + out * a + up * b for a, b in K.EAR_SPINE], 24)), root, out, up
+
+
+def sprout_tip(body: Body) -> Vector:
+    crown = body.point(0.0, 1.0)
+    base = crown - Vector((0, 0, K.SPROUT_ROOT_SINK))
+    return base + Vector((K.SPROUT_STEM[-1][0], 0.0, K.SPROUT_STEM[-1][1]))
+
+
+def build_ear(body: Body, lod: dict, name: str, coll):
+    spine, root, out, up = ear_spine(body)
     width_axis = up.cross(out).normalized()
     m = lod["ear_stations"]
     stations = cosine_spacing(m)
@@ -620,6 +663,9 @@ def build_lod(body: Body, lod_name: str):
         socket("keebKerb-hand-L", hand, coll, objs["arm-L"])
         socket("keebKerb-hand-R", Vector((-hand.x, hand.y, hand.z)), coll, objs["arm-R"])
         socket("keebKerb-crown", crown, coll)
+        import keeb_kerb_forms  # noqa: PLC0415  (it imports this module)
+
+        keeb_kerb_forms.build_forms(body, lod, Vector((-hand.x, hand.y, hand.z)))
     return coll, objs
 
 
@@ -637,6 +683,11 @@ def main():
         print(f"\n{lod_name}: {tris} triangles")
         print(summarise(list(objs.values())))
     bpy.context.view_layer.update()
+    rows = ear_clearance(body, bpy.data.objects["keebKerb-ear-L"])
+    worst = min(rows, key=lambda r: r[1])
+    print("  " + "  ".join(f"{a:.1f}:{c:+.3f}" for a, c in rows[::2]))
+    print(f"\near hinge 0..{K.EAR_HINGE_MAX} rad: least clearance off the head {worst[1]:+.3f} m at {worst[0]:.2f} rad")
+    assert worst[1] >= K.EAR_CLEARANCE, f"the raised ear goes into the head: {worst}"
     top = max((o.matrix_world @ Vector(c)).z for o in bpy.data.objects if o.type == "MESH" and not o.name.endswith("-low") for c in o.bound_box)
     print(f"\ntotal height (hero): {top:.3f} m;  all triangles {total_triangles()}")
     bpy.ops.wm.save_as_mainfile(filepath=BLEND)
