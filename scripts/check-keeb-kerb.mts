@@ -25,6 +25,13 @@
  *    uses it on the let-go and holding X inhales (without zapping the target
  *    first); swallowing another swaps, the old one popping out as a star that
  *    can be sucked back in; Q drops one. Each of the four does what it says.
+ * 7. **Each power transforms the whole of her** (Jim, 2 December: *"not
+ *    just a hat"*): the game's real hero model, posed in Node with each power,
+ *    is repainted in its own two check colours (different from hers and from
+ *    every other power's), and seen from the front its silhouette differs
+ *    from every other look by at least {@link MIN_SILHOUETTE_CHANGE} (one
+ *    minus the overlap of the 10 cm cells its surfaces pass through). Losing
+ *    the power puts back exactly the approved colours and silhouette.
  *
  * The browser half — the real keyboard and thumb buttons, the completion event
  * and the programs — is `check:keeb-kerb-browser`.
@@ -42,8 +49,12 @@ import {
   type KeebInput,
   type Sim,
 } from '../src/minigames/keebKerb/sim.ts';
-import type { Ability } from '../src/minigames/keebKerb/abilities.ts';
+import { ABILITIES, type Ability } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
+import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
+import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
+import { isOutlineMesh } from '../src/art/style/materials.ts';
+import { Color, Mesh, Vector3 } from 'three';
 
 /** Game seconds a scripted run gets per level. The meadow takes about 26. */
 const LEVEL_TIME_LIMIT = 90;
@@ -51,6 +62,12 @@ const LEVEL_TIME_LIMIT = 90;
 const TAP_PERIOD = 0.24;
 /** The longest stretch, in metres, between where she could start again. */
 const MAX_CHECKPOINT_GAP = 40;
+/**
+ * How different two looks' front silhouettes must be: 1 − the overlap
+ * (intersection over union) of the 10 cm cells their surfaces pass through.
+ * Measured 2 December: every pair 0.37 or more, Leaf against Boing 0.60.
+ */
+const MIN_SILHOUETTE_CHANGE = 0.25;
 
 const failures: string[] = [];
 const fail = (line: string): void => {
@@ -343,9 +360,73 @@ for (const [index, definition] of LEVELS.entries()) {
   );
 }
 
+// ------------------------------------------------------- the whole of her
+{
+  const before = failures.length;
+  const hero = createHero();
+  hero.setSize(1);
+  const still: HeroPose = {
+    facing: 0, time: 0, walk: 0, vy: 0, onGround: true, puff: 0, inhale: 0, full: 0, hidden: false,
+    squash: 0, expression: 'calm', grin: 0, dt: 0, ability: null, busy: 0, spin: 0,
+  };
+  const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
+  const point = new Vector3();
+  const colour = new Color();
+  /** Wears `ability` (past its spin), then reads the checks' colours and the front silhouette. */
+  const look = (ability: Ability | null): { checks: string; cells: Set<string> } => {
+    for (let i = 0; i < 90; i++) hero.pose({ ...still, ability, time: 2 + i / 60, dt: 1 / 60 });
+    hero.pose({ ...still, ability });
+    hero.root.updateMatrixWorld(true);
+    const checks = new Set<string>();
+    const cells = new Set<string>();
+    hero.root.traverseVisible((object) => {
+      if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+      const position = object.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i++) {
+        point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
+        cells.add(`${Math.floor(point.x / 0.1)},${Math.floor(point.y / 0.1)}`);
+      }
+      const paint = object.geometry.getAttribute('color');
+      if (paint) for (let i = 0; i < paint.count; i++) checks.add(hex(colour.fromBufferAttribute(paint, i).getHex()));
+    });
+    return { checks: [...checks].sort().join(' '), cells };
+  };
+  const change = (a: Set<string>, b: Set<string>): number => {
+    let shared = 0;
+    for (const cell of a) if (b.has(cell)) shared++;
+    return 1 - shared / (a.size + b.size - shared);
+  };
+  const approved = [hex(KEEB_KERB_LOOK.checkA), hex(KEEB_KERB_LOOK.checkB)].sort().join(' ');
+  const plain = look(null);
+  if (plain.checks !== approved) fail(`the whole of her: with no power her checks are ${plain.checks}, not the approved ${approved}`);
+  const looks = new Map<string, { checks: string; cells: Set<string> }>([['no power', plain]]);
+  for (const ability of ABILITIES) looks.set(ability, look(ability));
+  const names = [...looks.keys()];
+  for (const [i, a] of names.entries()) {
+    for (const b of names.slice(i + 1)) {
+      const one = looks.get(a)!;
+      const other = looks.get(b)!;
+      if (one.checks === other.checks) fail(`the whole of her: ${a} and ${b} paint her checks the same (${one.checks})`);
+      const difference = change(one.cells, other.cells);
+      if (difference < MIN_SILHOUETTE_CHANGE) {
+        fail(`the whole of her: ${a} and ${b} look alike from the front: silhouettes differ by ${difference.toFixed(2)} (${one.cells.size} and ${other.cells.size} cells), need ${MIN_SILHOUETTE_CHANGE}`);
+      }
+    }
+  }
+  const back = look(null);
+  if (back.checks !== approved) fail(`the whole of her: after losing Boing her checks are ${back.checks}, not the approved ${approved}`);
+  const left = change(back.cells, plain.cells);
+  if (left > 0) fail(`the whole of her: after losing Boing her silhouette is ${left.toFixed(2)} off her own (${back.cells.size} cells, was ${plain.cells.size})`);
+  hero.dispose();
+  const closest = Math.min(...names.flatMap((a, i) => names.slice(i + 1).map((b) => change(looks.get(a)!.cells, looks.get(b)!.cells))));
+  console.log(
+    `${failures.length === before ? 'ok  ' : '    '} the whole of her: each power repaints her checks and changes her silhouette (closest pair ${closest.toFixed(2)}, need ${MIN_SILHOUETTE_CHANGE}); losing it puts her back exactly`,
+  );
+}
+
 if (failures.length > 0) {
   console.error(`\ncheck:keeb-kerb FAILED (${failures.length}):`);
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work.`);
+console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work, and each power transforms her.`);
