@@ -673,6 +673,10 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       for (const made of geometries) made.dispose();
       for (const made of materials) made.dispose();
       for (const made of textures) made.dispose();
+      // Each clone has skeletons of its own, and a skeleton keeps its bones in
+      // a texture the renderer makes the first time it draws: one per skin,
+      // left behind on every visit unless freed here. (Its ink shares it.)
+      for (const skeleton of new Set(skinned.map((mesh) => mesh.skeleton))) skeleton.dispose();
     },
   };
   wearLook(null);

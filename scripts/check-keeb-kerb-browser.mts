@@ -336,6 +336,88 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
   await page.close();
 }
 
+// ------------------------------------------------------------ visits
+
+/**
+ * **A visit leaves nothing behind on the GPU.** Every visit builds her again
+ * from the Artist's file (its skeletons, whose bones live in textures the
+ * renderer makes the first time each draws, her ink, the face's atlas) and
+ * must free all of it on leaving. Three visits in one page; after the first
+ * (which may warm what the park keeps), each must end where the last did.
+ * The GL program count above cannot see this: a leak here is textures and
+ * geometries, not programs.
+ */
+async function visits(context: BrowserContext): Promise<void> {
+  console.log('visits, 1280×800: open and leave three times; nothing left on the GPU');
+  const page = await context.newPage();
+  const log = watchConsole(page);
+  const memory = (): Promise<{ textures: number; geometries: number }> =>
+    page.evaluate(() => {
+      const m = (globalThis as { game?: any }).game.engine.renderer.info.memory;
+      return { textures: m.textures as number, geometries: m.geometries as number };
+    });
+  const play = async (): Promise<void> => {
+    // Walk and jump, so every part of her that a visit shows has drawn.
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('ArrowRight');
+    await page.waitForTimeout(300);
+  };
+  const leave = async (): Promise<boolean> => {
+    await page.click('.kk-leave');
+    const closed = await page
+      .waitForFunction(() => { const h = (globalThis as { game?: any }).game.miniGames; return h.phase === 'idle' && !h.hidesPark && !h.curtainShut; }, undefined, { timeout: 30_000, polling: 100 })
+      .then(() => true)
+      .catch(() => false);
+    // A few park frames, so whatever freeing waits on a frame has happened.
+    await page.waitForTimeout(1500);
+    return closed;
+  };
+  const reopen = async (): Promise<boolean> => {
+    const opened = await page.evaluate(async () => {
+      // The same module the deep link opened the game with (the dev server's URL for it).
+      const spec = '/src/minigames/keebKerb/api.ts';
+      const api = await import(/* @vite-ignore */ spec);
+      return (globalThis as { game?: any }).game.miniGames.openGame({
+        id: api.KEEB_KERB_ID,
+        accent: api.KEEB_KERB_ACCENT,
+        create: () => api.loadKeebKerb({ reachedLevel: 0, finished: false, startLevel: 0 }),
+      }) as boolean;
+    });
+    if (!opened) return false;
+    return page
+      .waitForFunction(() => { const g = (globalThis as { game?: any }).game; const k = (globalThis as { __keebKerb?: any }).__keebKerb; return !!k?.sim && k.phase === 'play' && g.miniGames.hidesPark && !g.miniGames.curtainShut; }, undefined, { timeout: 60_000, polling: 100 })
+      .then(() => true)
+      .catch(() => false);
+  };
+
+  await openGame(page, '/keeb-kerb?level=1');
+  const after: { textures: number; geometries: number }[] = [];
+  for (let visit = 1; visit <= 3; visit++) {
+    if (visit > 1 && !(await reopen())) {
+      fail(`visits: the game did not open again for visit ${visit}`);
+      break;
+    }
+    await play();
+    if (!(await leave())) {
+      fail(`visits: leaving visit ${visit} did not put the park back`);
+      break;
+    }
+    after.push(await memory());
+  }
+  if (after.length === 3) {
+    const [first, second, third] = after as [typeof after[0], typeof after[0], typeof after[0]];
+    const line = after.map((m, i) => `after visit ${i + 1}: ${m.textures} textures, ${m.geometries} geometries`).join('; ');
+    if (third.textures !== second.textures || third.geometries !== second.geometries) {
+      fail(`visits: each visit leaves ${third.textures - second.textures} texture(s) and ${third.geometries - second.geometries} geometr(ies) on the GPU (${line})`);
+    } else ok(`visits: ${line} — a visit frees all it made (the first warms ${second.textures - first.textures} texture(s) for the park)`);
+  }
+  if (log.errors.length > 0) fail(`visits: console errors: ${log.errors.join(' | ')}`);
+  await page.close();
+}
+
 // ------------------------------------------------------------ touch
 
 async function touchPoint(cdp: CDPSession, type: 'touchStart' | 'touchEnd' | 'touchMove', id: number, x: number, y: number): Promise<void> {
@@ -554,6 +636,9 @@ try {
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await keyboardRun(desktop);
   await desktop.close();
+  const visiting = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await visits(visiting);
+  await visiting.close();
   const portrait = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await touchRun(portrait);
   await portrait.close();
@@ -580,4 +665,4 @@ if (failures.length > 0) {
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log('\ncheck:keeb-kerb-browser: every level finished by keyboard; onComplete once, last level only; no programs mid-play; thumb buttons work at 390×844.');
+console.log('\ncheck:keeb-kerb-browser: every level finished by keyboard; onComplete once, last level only; no programs mid-play; a visit frees all it made on the GPU; thumb buttons work at 390×844.');
