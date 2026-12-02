@@ -32,13 +32,18 @@ Two modes, not one:
    STATION_HEIGHT within BUILDING_STEP_UP); parkFacts uses the same clearanceAt.
 
 ## Measured (16 checked-in layouts x 6 cruiser draws; scratchpad/cruiser-station/draws-*.jsonl)
-- C (main): builder accepts 16/16 layouts but only 7/16 board; per draw ok 97%, boards 52%;
-  0.71 M pieces/draw. Reproduces the checked-in table exactly (instrument control).
-- K30 (this design, measured with a scratch switch): accepts 11/16, all board; per draw 58%;
-  1.17 M pieces/draw. K24 12/16, K21 not run. Tangential pose filter / late influence: no help
-  on the hard layouts (3 4 7 12 13 — booth off a castle X-end, where the passage points).
-- P (main + dd47c7fa post-hoc predicate): running, worktree `.claude/worktrees/cruiser-station-p`.
-- F (final committed code): running, worktree `.claude/worktrees/cruiser-station-f`.
+- C (main): accepts 16/16 layouts, only 7/16 board; per draw 52% board; 0.71 M pieces/draw.
+  Reproduces the checked-in table exactly (instrument control).
+- P (main + dd47c7fa post-hoc predicate), on the 10 layouts main got wrong or 12: 3/10;
+  1.84 M pieces/draw.
+- F (final code, aeddd039): accepts 11/16, ALL board; per draw 57%; 1.21 M pieces/draw.
+  Fails layouts 3 4 7 12 13 (booth off a castle X-end) -> plan driver must pick another layout.
+- Variants tried and dropped: K24 12/16 (keep without station flat), tangential station poses
+  (0/5 on hard layouts), late castle influence (0/4) — no help.
+- Mutations (d446b27a message): no finishes hook -> 3,7,13 board 3.7/3.3/4.9 m up again;
+  no clear half -> still boards (hook checks both ends) but layout 11 unsolved.
+- Solve-rate numbers sent to main.
+- Scratch worktrees -f -m -p removed.
 
 ## In flight
 - `pnpm run build:parks` (LGP_LANES=4) in this worktree, log scratchpad/cruiser-station/
