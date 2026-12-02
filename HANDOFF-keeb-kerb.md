@@ -154,8 +154,29 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
    - view.ts: Boing + berry = big sparkle burst.
    - check:keeb-kerb section 9 (red: no moves 18 failures, one face 9, cross-as-calm caught).
    - Snapshot fc4c13f8 sent to main 15:38 (server PID 55672 on :5843, armed).
-   - NEXT: merge art/keeb-kerb-blender @2b0b3029, glb swap (hero + pet), glbs lazy/out of boot chunk,
-     2048 atlas memory on phone. Ask Artist (aa635d6f41e720ef5) for PERSONAS as JSON beside the glb.
+14. [x] GLB SWAP (game hero is the Artist's figure). d24014dd..6ebfdf22.
+   - glbAsset.ts: loadKeebKerbAsset('hero'|'pet') = chunkPart (retry) of the packed base64 module,
+     GLTFLoader.parseAsync, cached per page; readKeebKerbAsset(kind, bytes, {images:false}) for Node.
+   - glbFigure.ts: createKeebKerbGlbFigure(asset, {outlines, earPhysics}) -> KeebKerbFigure + rig
+     (rig.authored, rig.wearLook). Reads keebKerbPersonas.json (Artist's: atlas, frames, expressions,
+     slots, accents (PALETTE names), personas incl. quaternions). Pet = same call with the 'pet' asset.
+   - hero.ts createHero(asset|null): glb when given (KeebKerb.ts awaits loadKeebKerbAsset('hero')
+     behind the curtain); null = primitive (checks). Hero passes stride = walking (rest pose when still).
+   - outfits.ts: on rig.authored builds no shape and holds no stance (palette, effects, motion only);
+     stance.coil drives Boing's springs. personas.ts reads rest nod/tilt from the JSON (PERSONA_REST);
+     tuning's baseTilt/bubbleNod/sparkNod/leafNod/leafTilt/boingNod removed. earBoingDrag 0.85 -> 1.
+   - earChain.ts: bends (per-segment rest shape, carried with the parent), holds (springs bear gravity
+     along her own up: rests in the modelled arch), rims + edgeMargin (flat ear edges kept out),
+     collision now the SHORTEST way out of the solid of revolution (outline closed at both poles) -
+     the old straight-in-from-the-side threw Spark's ear off the top of her head.
+   - check:keeb-kerb: the Artist's figure section + glb ragdoll run. RED proofs (each alone, restored):
+     no holds -> "rests 0.105 from the shape"; no rims -> "sank 0.057 into her"; packed byte changed ->
+     "keebKerbLowGlb.ts does not hold keebKerbLow.glb"; coils always shown -> "shows another look's
+     keebKerb-coil-*"; face slot = LOOK.face -> "610 of 61154 vertices not painted"; atlas col/row
+     swapped -> "a blink shows cell 0,0.25, not 'shut'"; ear raise sign flipped -> "ear-L-0 rests 0.360
+     rad from the Artist's pose". Green: 0.002 into her (most 0.02), 0.86 off aim, rest 0.040 (most 0.05).
+   - Charm byte-identical (droop.mts + cmp) after all of this.
+   - NEXT: boot-chunk/precache, browser check, phone memory (2048 atlas), snapshot, pet note to main.
    - (old note) then personas (Jim approved the Blender personas: base cheerful, Bubble
      dreamy/giggly, Spark cross, Leaf shy, Boing excitable; behaviour + reactions, tuning in tuning.ts);
      then merge art/keeb-kerb-blender @2b0b3029 and swap to the glb (contract: 4 bones + tip per ear,
