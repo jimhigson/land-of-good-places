@@ -43,7 +43,7 @@ async function install(page: Page): Promise<void> {
       if (!w.__rec) return;
       const p = g.player.position;
       feet.copy(p).project(this.camera);
-      head.copy(p).addScaledVector(this.frameUp, g.player.topHeight ?? 2.12).project(this.camera);
+      head.copy(p).addScaledVector(this.frameUp, g.player.topHeight).project(this.camera);
       w.__frames.push({
         t: ctx.elapsed,
         dt: ctx.dt,

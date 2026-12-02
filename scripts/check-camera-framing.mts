@@ -19,15 +19,23 @@
  * - is **tapped** to walk in all eight directions (the phone's only way to
  *   walk), including the long dashes a far tap starts;
  * - walks at the **closest zoom the player can pinch to** (the keyboard's `+`,
- *   the same `nudgeZoom` a pinch and the wheel drive);
+ *   the same `nudgeZoom` a pinch and the wheel drive) — and asserts that zoom
+ *   *was* reached, so a `+` that stopped zooming cannot quietly turn these into
+ *   zoom-1 walks;
+ * - is pinched in and **then** has the frame change under her: a tall hat put
+ *   on, and the screen turned on its side (`reframe`) — the closest zoom
+ *   depends on both, so a zoom pinched before either must give way after;
  * - crosses a **humpback railway bridge** both ways (`/bridge`) — the climb
  *   and the drop;
  *
  * on a **desktop** window and an **iPhone held upright** (390x844 at 3x, touch).
  * Every frame must have her inside {@link BAND}. Two more clauses ride on the
  * same frames: **no snap** (the camera never moves further in a frame than she
- * could) and **no shake** (it never reverses on itself from one frame to the
- * next).
+ * could) and **no shake** (the park never oscillates on screen).
+ *
+ * And one part needs no browser at all: the band's own solve, on the real
+ * `IsoCamera` in node, under a shot that turns the camera's yaw up to 180
+ * degrees off its own ({@link bandUnderATurnedShot}).
  *
  * Then, separately, **drag to look around** (#419): a drag half the screen in
  * each of four directions, then a tap to walk while the view is still out.
@@ -68,11 +76,15 @@
  *   {@link SNAP_SLACK} times the furthest *she* could have moved in that frame
  *   at her fastest over the last second, plus {@link SNAP_FLOOR_M}. A follow
  *   cannot outrun the thing it follows; a camera that jumps does.
- * - **No shake.** That same point's motion on screen may not zig-zag — there,
- *   back and there again on three frames running, every step over
- *   {@link SHAKE_FLOOR} of the frame. A smooth follow turns a corner over many
- *   frames, and one bump in the ground is one reversal; a dithering camera
- *   flips every frame.
+ * - **No shake.** That same point, in **CSS pixels** on screen, may not reverse
+ *   direction {@link SHAKE_REVERSALS} times inside {@link SHAKE_WINDOW_S} (or
+ *   inside four frames, where a slow runner's four frames are longer), counting
+ *   only steps over {@link SHAKE_FLOOR_PX}. That is any oscillation from about
+ *   4 Hz up, whatever its period in frames: a smooth follow turns a corner or
+ *   rides a bump with one reversal, and the follow's damp cannot ring. The
+ *   first version only saw a reversal on *every* frame, and a ±3 cm wobble with
+ *   a period of four frames — 13 px a step at the closest zoom — walked
+ *   straight past it (PR #793 review).
  *
  * Both are taken with the camera's breath held still (`IsoCamera.breath`, the
  * test hook it exists for), so the motion measured is the follow's alone.
@@ -90,6 +102,11 @@
  * - `CHECK_CAMERA_FRAMING_MUTATE=snap` jumps the lens 0.6 m every sixty frames
  *   and `=shake` rocks it 0.15 m either way every frame; the snap and shake
  *   clauses must go red on the plainest walk.
+ * - `=wobble` is the shake that hid from the first version: ±3 cm sideways in
+ *   a square wave four frames long, only while she walks faster than 6 m/s —
+ *   the closest-zoom walks must go red on the shake clause.
+ * - `=no-recap` switches off the per-frame zoom cap (`IsoCamera.capPlayerZoom`);
+ *   the `reframe` cases must go red, her feet in the bottom strip.
  *
  * PR #793 carries the transcripts.
  *
@@ -99,13 +116,25 @@
  */
 import { writeSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { CAMERA_FOLLOW_BAND, CAMERA_LOOK_BAND, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
+import { Vector3 } from 'three';
+import {
+  CAMERA_DISTANCE,
+  CAMERA_FOLLOW_BAND,
+  CAMERA_LOOK_BAND,
+  CAMERA_PITCH_DEGREES,
+  CAMERA_YAW_DEGREES,
+  CAMERA_ZOOM_MAX,
+  PLAYER_MAX_SPEED,
+  PLAYER_SPRINT_MULTIPLIER,
+} from '../src/core/constants.ts';
+import { IsoCamera } from '../src/core/IsoCamera.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_CAMERA_FRAMING_URL ?? process.env.CHECK_WALKING_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_CAMERA_FRAMING_SEED ?? CANONICAL_PARK_SEED);
 const MUTATE = process.env.CHECK_CAMERA_FRAMING_MUTATE ?? '';
-const MUTATIONS = ['no-band', 'snap', 'shake'];
+const MUTATIONS = ['no-band', 'snap', 'shake', 'wobble', 'no-recap'];
 if (MUTATE !== '' && !MUTATIONS.includes(MUTATE)) throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: ${MUTATIONS.join(', ')}`);
 /** `CHECK_CAMERA_FRAMING_ONLY=desktop` or `=iphone` runs one screen; anything else both. */
 const ONLY = process.env.CHECK_CAMERA_FRAMING_ONLY ?? '';
@@ -125,7 +154,7 @@ const DRAW = process.env.CHECK_CAMERA_FRAMING_DRAW === '1';
 /** `CHECK_CAMERA_FRAMING_CPU_THROTTLE=n` slows the page n times (CDP) — to reproduce a slow runner locally. */
 const THROTTLE = Number(process.env.CHECK_CAMERA_FRAMING_CPU_THROTTLE ?? 1);
 /** `CHECK_CAMERA_FRAMING_PARTS=taps,zoom` runs only those parts — for working on the check, never CI. */
-const ALL_PARTS = ['keys', 'taps', 'zoom', 'drag', 'bridge'] as const;
+const ALL_PARTS = ['keys', 'taps', 'zoom', 'drag', 'reframe', 'bridge', 'turned-shot'] as const;
 const PARTS = new Set((process.env.CHECK_CAMERA_FRAMING_PARTS ?? ALL_PARTS.join(',')).split(','));
 const part = (name: (typeof ALL_PARTS)[number]): boolean => PARTS.has(name);
 
@@ -142,8 +171,22 @@ const LOOK_BAND: Band = { feet: 0.92, head: 0.04, side: 0.92 };
 const SNAP_SLACK = 1.3;
 /** ...plus this, in metres at the focus: a couple of pixels at any zoom she can reach. */
 const SNAP_FLOOR_M = 0.02;
-/** Steps smaller than this share of the frame are under a pixel and never count as shake. */
-const SHAKE_FLOOR = 0.002;
+/**
+ * Steps of the park on screen at most this many **CSS pixels** never count
+ * towards shake: 1 px is 3 device pixels on the iPhone. (The first version's
+ * floor, 0.2% of the frame, was described as "under a pixel" and was 1.6 px
+ * down a desktop and 2.6 px across it.)
+ */
+const SHAKE_FLOOR_PX = 1;
+/** This many reversals of direction inside {@link SHAKE_WINDOW_S} is shake. */
+const SHAKE_REVERSALS = 3;
+const SHAKE_WINDOW_S = 0.25;
+/** ...or inside this many frames, where a slow runner's frames span longer than the window. */
+const SHAKE_WINDOW_FRAMES = 4;
+/** Game seconds a zoom is given to ease back into the band after the frame changes under it. */
+const REFRAME_SETTLE_S = 1;
+/** On the bridge she must stand at least this far above the ground at the top, or she never climbed it. */
+const BRIDGE_CLIMB_M = 0.5;
 /** How long each key walk is held, in game seconds, and how long she is watched stopping. */
 const HOLD_SECONDS = 2.5;
 const STOP_SECONDS = 1.2;
@@ -203,6 +246,11 @@ interface Frame {
   excused: boolean;
   x: number;
   z: number;
+  /** Her clearance above the ground under her (`altitudeAt`) — the bridge's climb. */
+  above: number;
+  /** The viewport, CSS pixels — the shake clause's unit. */
+  vw: number;
+  vh: number;
 }
 
 interface CaseResult {
@@ -213,6 +261,14 @@ interface CaseResult {
   side: number;
   walked: number;
   fouls: string[];
+  /** What the case covered, for its coverage note. */
+  excused: number;
+  seconds: number;
+  zoomLow: number;
+  zoomHigh: number;
+  /** Frame steps the snap and shake clauses judged (zoom steady), and the most reversals any window held. */
+  smoothSteps: number;
+  mostReversals: number;
 }
 
 const fouls: string[] = [];
@@ -240,8 +296,11 @@ function checkGameBands(): void {
  * holds its breath still. Installed once per page; `record` switches it on.
  */
 async function install(page: Page): Promise<void> {
-  await page.evaluate(({ mutate, draw }) => {
+  await page.evaluate(async ({ mutate, draw }) => {
     const w = window as unknown as { game: any; __frames: unknown[]; __recording: boolean; __anchor: any };
+    // The game's own module, from the dev server that is serving it — the same
+    // instance the park imported, so `altitudeAt` is the park's ground.
+    const { altitudeAt } = await import('/src/world/terrain.ts' as string);
     const g = w.game;
     const camera = g.camera;
     if (!draw) {
@@ -260,6 +319,7 @@ async function install(page: Page): Promise<void> {
       return out;
     };
     if (mutate === 'no-band') camera.holdInBand = () => false;
+    if (mutate === 'no-recap') camera.capPlayerZoom = () => undefined;
     // Where each tap went, so a tap that walks nowhere can say why: onto a
     // parade pet, onto something selectable, or to the navigator.
     //
@@ -310,10 +370,16 @@ async function install(page: Page): Promise<void> {
       if (!w.__recording) return;
       const lens = this.camera;
       // The smoothness clauses' own red proofs: a camera that jumps 0.6 m
-      // every sixty frames, and one that rocks 0.15 m either way every frame.
-      if (mutate === 'snap' || mutate === 'shake') {
+      // every sixty frames, one that rocks 0.15 m either way every frame, and
+      // one that wobbles ±3 cm in a square wave four frames long while she
+      // walks fast — the band-against-follow fight the review asked about.
+      const speed = Math.hypot(g.player.velocity.x, g.player.velocity.z);
+      if (mutate === 'snap' || mutate === 'shake' || (mutate === 'wobble' && speed > 6)) {
         mutated += 1;
-        const by = mutate === 'snap' ? 0.6 * Math.floor(mutated / 60) : mutated % 2 ? 0.15 : -0.15;
+        const by =
+          mutate === 'snap' ? 0.6 * Math.floor(mutated / 60)
+          : mutate === 'shake' ? (mutated % 2 ? 0.15 : -0.15)
+          : Math.floor(mutated / 2) % 2 ? 0.03 : -0.03;
         lens.position.addScaledVector(this.right, by);
         lens.updateMatrixWorld();
       }
@@ -335,12 +401,15 @@ async function install(page: Page): Promise<void> {
         anchorY: anchor.y * this.viewHalfHeight,
         anchorNdcX: anchor.x,
         anchorNdcY: anchor.y,
-        speed: Math.hypot(g.player.velocity.x, g.player.velocity.z),
+        speed,
         zoom: this.zoom,
         look: this.lookDistance,
         excused: !!g.cameraOverride || g.player.riding || this.focusOverrideActive,
         x: g.player.position.x,
         z: g.player.position.z,
+        above: altitudeAt(g.player.position.x, g.player.position.y, g.player.position.z),
+        vw: window.innerWidth,
+        vh: window.innerHeight,
       });
     };
   }, { mutate: MUTATE, draw: DRAW });
@@ -388,7 +457,21 @@ async function record(page: Page, run: () => Promise<void>): Promise<Frame[]> {
  */
 function judge(label: string, frames: Frame[], band: Band, smooth: boolean): CaseResult {
   const live = frames.filter((f) => !f.excused);
-  const result: CaseResult = { label, frames: live.length, feet: 0, head: 1, side: 0, walked: 0, fouls: [] };
+  const result: CaseResult = {
+    label,
+    frames: live.length,
+    feet: 0,
+    head: 1,
+    side: 0,
+    walked: 0,
+    fouls: [],
+    excused: frames.length - live.length,
+    seconds: live.length ? live.at(-1)!.t - live[0]!.t : 0,
+    zoomLow: live.length ? Math.min(...live.map((f) => f.zoom)) : 0,
+    zoomHigh: live.length ? Math.max(...live.map((f) => f.zoom)) : 0,
+    smoothSteps: 0,
+    mostReversals: 0,
+  };
   if (live.length < 10) {
     result.fouls.push(`${label}: only ${live.length} follow frames were drawn, so nothing was measured`);
     return result;
@@ -418,21 +501,21 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
   }
   if (!smooth) return result;
 
-  // No snap, and no shake — see the header. Frames where the zoom is still
-  // moving are skipped: a zoom moves the park on screen by design.
+  // No snap, and no shake — see the header. Frames where the zoom or the
+  // viewport is changing are skipped: either moves the park on screen by design.
   let worstSnap = { ratio: 0, detail: '' };
-  let shakes = 0;
-  let shakeDetail = '';
-  let previous: { x: number; y: number } | null = null;
-  let earlier: { x: number; y: number } | null = null;
+  const reversals = { x: [] as { t: number; i: number; step: number }[], y: [] as { t: number; i: number; step: number }[] };
+  const lastSign = { x: 0, y: 0 };
+  let worstShake = { count: 0, detail: '' };
   for (let i = 1; i < live.length; i += 1) {
     const f = live[i]!;
     const before = live[i - 1]!;
-    if (Math.abs(f.zoom - before.zoom) > 1e-4 || f.dt <= 0) {
-      previous = null;
-      earlier = null;
+    if (Math.abs(f.zoom - before.zoom) > 1e-4 || f.dt <= 0 || f.vw !== before.vw || f.vh !== before.vh) {
+      lastSign.x = 0;
+      lastSign.y = 0;
       continue;
     }
+    result.smoothSteps += 1;
     const recent = live.filter((g) => g.t <= f.t && g.t >= f.t - 1);
     const fastest = Math.max(...recent.map((g) => g.speed));
     const moved = Math.hypot(f.anchorX - before.anchorX, f.anchorY - before.anchorY);
@@ -440,34 +523,52 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
     if (moved / allowed > worstSnap.ratio) {
       worstSnap = { ratio: moved / allowed, detail: `${moved.toFixed(3)} m in a ${(f.dt * 1000).toFixed(1)} ms frame, against ${allowed.toFixed(3)} m allowed (${at(f)})` };
     }
-    // As shares of the frame: half a unit of NDC is a quarter of it, so /2.
-    const step = { x: (f.anchorNdcX - before.anchorNdcX) / 2, y: (f.anchorNdcY - before.anchorNdcY) / 2 };
-    // A zig-zag: there, back, there again, every step over the floor. One
-    // reversal is not shake — she crossed a bump, and the camera went up and
-    // came down with her; at twelve frames a second that is two big steps
-    // (measured: 0.23% then -0.33% on a 20x-throttled run, the slow runner's
-    // rate). Shake is the motion that keeps changing its mind.
-    if (previous && earlier) {
-      for (const axis of ['x', 'y'] as const) {
-        const a = earlier[axis];
-        const b = previous[axis];
-        const c = step[axis];
-        const big = (v: number): boolean => Math.abs(v) > SHAKE_FLOOR;
-        if (Math.sign(a) !== Math.sign(b) && Math.sign(b) !== Math.sign(c) && big(a) && big(b) && big(c)) {
-          shakes += 1;
-          shakeDetail ||= `${axis} ${(a * 100).toFixed(2)}%, ${(b * 100).toFixed(2)}%, ${(c * 100).toFixed(2)}% of the frame (${at(f)})`;
+    // The fixed point's step on screen, in CSS pixels: NDC is -1..1 across
+    // the viewport, so half the viewport per unit.
+    const steps = { x: ((f.anchorNdcX - before.anchorNdcX) * f.vw) / 2, y: ((f.anchorNdcY - before.anchorNdcY) * f.vh) / 2 };
+    for (const axis of ['x', 'y'] as const) {
+      const step = steps[axis];
+      if (Math.abs(step) <= SHAKE_FLOOR_PX) continue;
+      const sign = Math.sign(step);
+      if (lastSign[axis] !== 0 && sign !== lastSign[axis]) {
+        const list = reversals[axis];
+        list.push({ t: f.t, i, step });
+        // How many reversals end here inside the window — the window being
+        // SHAKE_WINDOW_S, or SHAKE_WINDOW_FRAMES where those span longer.
+        let count = 0;
+        for (let k = list.length - 1; k >= 0; k -= 1) {
+          const r = list[k]!;
+          if (f.t - r.t > SHAKE_WINDOW_S && i - r.i > SHAKE_WINDOW_FRAMES) break;
+          count += 1;
+        }
+        result.mostReversals = Math.max(result.mostReversals, count);
+        if (count >= SHAKE_REVERSALS && count > worstShake.count) {
+          const run = list.slice(-count);
+          worstShake = {
+            count,
+            detail:
+              `${count} reversals on screen-${axis} in ${(f.t - run[0]!.t).toFixed(3)} s ` +
+              `(steps ${run.map((r) => `${r.step.toFixed(1)}`).join(', ')} px) (${at(f)})`,
+          };
         }
       }
+      lastSign[axis] = sign;
     }
-    earlier = previous;
-    previous = step;
   }
   if (worstSnap.ratio > 1) result.fouls.push(`${label}: the camera snapped — the park moved ${worstSnap.detail}`);
-  if (shakes > 0) result.fouls.push(`${label}: the camera shook ${shakes} time(s) — reversed on itself frame to frame, first ${shakeDetail}`);
+  if (worstShake.count > 0) result.fouls.push(`${label}: the camera shook — the park on screen reversed ${worstShake.detail}`);
   return result;
 }
 
 function report(screen: Screen, result: CaseResult): void {
+  note(
+    `check:camera-framing: ${screen.name}: ${result.label} covered ${result.frames} follow frames over ${result.seconds.toFixed(1)} s` +
+      `${result.excused ? ` (${result.excused} excused: a ride, a shot or a panel)` : ''}, walked ${result.walked.toFixed(1)} m, ` +
+      `zoom ${result.zoomLow.toFixed(2)}-${result.zoomHigh.toFixed(2)}; ` +
+      (result.smoothSteps
+        ? `snap and shake judged on ${result.smoothSteps} steps, at most ${result.mostReversals} reversal(s) in any window (shake at ${SHAKE_REVERSALS})`
+        : 'snap and shake NOT judged (a look-around case, or the zoom never held still)'),
+  );
   say(
     `  [${screen.name}] ${result.label.padEnd(26)} feet ${result.feet.toFixed(3)}  head ${result.head.toFixed(3)}  ` +
       `side ${result.side.toFixed(3)}  walked ${result.walked.toFixed(1)} m  (${result.frames} frames)` +
@@ -585,6 +686,51 @@ async function boot(browser: Browser, screen: Screen, path: string): Promise<Pag
   return page;
 }
 
+/**
+ * Pinches all the way in — through the real `+` key, the same `nudgeZoom` a
+ * pinch and the wheel drive, so any cap it has applies — and lets the zoom
+ * arrive. One press a frame: the key is read as "just pressed" once per
+ * frame, so forty presses inside one frame are one notch (measured: 1.16).
+ * Returns the zoom reached, and the game's own closest for the frame she is
+ * in, `min(CAMERA_ZOOM_MAX, closestFramingZoom())`, to hold it to.
+ */
+async function pinchAllTheWayIn(page: Page): Promise<{ zoom: number; cap: number; height: number }> {
+  let stuck = 0;
+  for (let i = 0; i < 80 && stuck < 4; i += 1) {
+    const before = await page.evaluate(() => (window as any).game.camera.targetZoom as number);
+    await page.keyboard.press('Equal');
+    await nextFrames(page, 2);
+    const after = await page.evaluate(() => (window as any).game.camera.targetZoom as number);
+    stuck = after > before + 1e-6 ? 0 : stuck + 1;
+  }
+  await waitGame(page, 1.5);
+  return zoomNow(page);
+}
+
+/** The zoom now, the game's closest for the frame she is in, and her height. */
+function zoomNow(page: Page): Promise<{ zoom: number; target: number; cap: number; height: number; aspect: number }> {
+  return page.evaluate((max) => {
+    const g = (window as any).game;
+    return {
+      zoom: g.camera.zoom as number,
+      target: g.camera.targetZoom as number,
+      cap: Math.min(max, g.camera.closestFramingZoom() as number),
+      height: g.player.topHeight as number,
+      aspect: g.camera.aspect as number,
+    };
+  }, CAMERA_ZOOM_MAX);
+}
+
+/** Puts a hat on her (or takes it off, with `null`) through the game's store — what the backpack's "wear this" does. */
+async function wearHat(page: Page, uid: string | null): Promise<number> {
+  await page.evaluate(async (hat) => {
+    const { gameStore } = await import('/src/state/store.ts' as string);
+    gameStore.setWornHat(hat);
+  }, uid);
+  await nextFrames(page, 3);
+  return page.evaluate(() => (window as any).game.player.topHeight as number);
+}
+
 async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
   say(`--- ${screen.name} ${screen.width}x${screen.height} @${screen.dpr}x${screen.touch ? ', touch' : ''} ---`);
   const page = await boot(browser, screen, '/spawn?pos=0,0');
@@ -657,25 +803,28 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     note(`check:camera-framing: ${screen.name}: ${idleTaps} of 8 taps landed on something that is not ground and did not walk — those directions are covered by keys only`);
   }
 
-  // 3. The closest zoom she can pinch to — through the real `+` key, the same
-  //    `nudgeZoom` a pinch and the wheel drive, so any cap it has applies.
-  //    One press a frame: the key is read as "just pressed" once per frame,
-  //    so forty presses inside one frame are one notch (measured: zoom 1.16).
+  // 3. The closest zoom she can pinch to (see `pinchAllTheWayIn`).
   if (part('zoom')) {
-    let stuck = 0;
-    for (let i = 0; i < 80 && stuck < 4; i += 1) {
-      const before = await page.evaluate(() => (window as any).game.camera.targetZoom as number);
-      await page.keyboard.press('Equal');
-      await nextFrames(page, 2);
-      const after = await page.evaluate(() => (window as any).game.camera.targetZoom as number);
-      stuck = after > before + 1e-6 ? 0 : stuck + 1;
+    const reached = await pinchAllTheWayIn(page);
+    // **The zoom these cases are about was actually reached** — the game's
+    // own closest, `min(CAMERA_ZOOM_MAX, closestFramingZoom())`. Without this
+    // a `+` that stopped zooming would turn all four into zoom-1 walks, which
+    // passed on `main` before the fix.
+    if (Math.abs(reached.zoom - reached.cap) > 0.02 || reached.zoom < 1.5) {
+      fouls.push(
+        `${screen.name}: pinching in reached zoom ${reached.zoom.toFixed(2)}, but the closest the game allows her here is ` +
+          `${reached.cap.toFixed(2)} — the closest-zoom walks would not be at the closest zoom`,
+      );
     }
+    note(`check:camera-framing: ${screen.name}: pinched in to zoom ${reached.zoom.toFixed(2)} (the game's closest here: ${reached.cap.toFixed(2)}, at her height ${reached.height.toFixed(2)} m)`);
   }
-  await waitGame(page, 1.5);
   const closest = await page.evaluate(() => (window as any).game.camera.zoom as number);
   for (const direction of part('zoom') ? DIRECTIONS.filter((d) => d.x === 0 || d.y === 0) : []) {
     const spot = await runway(page, direction.x, direction.y, PLAYER_MAX_SPEED * 2 + 4);
-    if (!spot) continue;
+    if (!spot) {
+      fouls.push(`${screen.name}: closest zoom ${direction.name}: no ${(PLAYER_MAX_SPEED * 2 + 4).toFixed(0)} m runway near the middle of park ${SEED}, so it was never walked`);
+      continue;
+    }
     await standAt(page, spot);
     const frames = await record(page, async () => {
       await hold(page, keysFor(direction.x, direction.y), 2);
@@ -710,7 +859,10 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
   const drags = [['down', 0, 1], ['up', 0, -1], ['left', -1, 0], ['right', 1, 0]] as const;
   for (const [name, dx, dy] of part('drag') ? drags : []) {
     const spot = await runway(page, 0, 1, 16);
-    if (!spot) continue;
+    if (!spot) {
+      fouls.push(`${screen.name}: drag ${name}: no 16 m runway near the middle of park ${SEED}, so it was never dragged`);
+      continue;
+    }
     await standAt(page, spot);
     await page.evaluate(() => void ((window as any).__walkThroughSelection = true));
     const frames = await record(page, async () => {
@@ -728,9 +880,17 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
   if (part('drag') && lookedFurthest < 1) {
     fouls.push(`${screen.name}: the drags never moved the view (furthest ${lookedFurthest.toFixed(2)} m), so the look-around was not measured`);
   }
+
+  // 5. The frame changes under a zoom she pinched before it did (PR #793
+  //    review): the closest zoom depends on her height, hat and all, and on
+  //    the screen's shape, so a zoom that was the closest a moment ago must
+  //    give way when either changes. Each change is given REFRAME_SETTLE_S to
+  //    ease the zoom back, then she walks down the screen — towards the camera,
+  //    the walk that puts her feet nearest the bottom.
+  if (part('reframe')) await reframe(page, screen);
   await page.context().close();
 
-  // 5. A humpback railway bridge, both ways: the climb and the drop.
+  // 6. A humpback railway bridge, both ways: the climb and the drop.
   if (!part('bridge')) return;
   const bridge = await boot(browser, screen, '/bridge');
   const along = await bridge.evaluate(() => {
@@ -747,12 +907,152 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
       await hold(bridge, keysFor(way.x * sign, way.y * sign), 2.2);
       await waitGame(bridge, STOP_SECONDS);
     });
+    // She actually climbed: a bridge walk that never left the ground measured
+    // a flat walk, which the key cases already cover.
+    const lowest = Math.min(...frames.map((f) => f.above));
+    const highest = Math.max(...frames.map((f) => f.above));
+    note(`check:camera-framing: ${screen.name}: ${name} rose from ${lowest.toFixed(2)} m to ${highest.toFixed(2)} m above the ground under her`);
+    if (!(highest - lowest >= BRIDGE_CLIMB_M)) {
+      fouls.push(`${screen.name}: ${name}: she rose only ${(highest - lowest).toFixed(2)} m (under ${BRIDGE_CLIMB_M} m), so the bridge's climb and drop were never walked`);
+    }
     report(screen, judge(name, frames, BAND, true));
   }
   await bridge.context().close();
 }
 
+/**
+ * The two changes of frame, each under a zoom pinched as close as it went
+ * before the change. A change that did not lower the zoom measured nothing
+ * new — said on every run — and a screen where neither did is a foul.
+ */
+async function reframe(page: Page, screen: Screen): Promise<void> {
+  const wornHat = await page.evaluate(async () => {
+    const { gameStore } = await import('/src/state/store.ts' as string);
+    return gameStore.get().wornHatUid as string | null;
+  });
+  let bound = 0;
+  const walkDown = async (label: string): Promise<void> => {
+    const frames = await record(page, async () => {
+      await waitGame(page, 0.4);
+      await hold(page, keysFor(0, -1), 2);
+      await waitGame(page, STOP_SECONDS);
+    });
+    report(screen, judge(label, frames, BAND, true));
+  };
+  const settled = async (what: string, before: number): Promise<void> => {
+    await waitGame(page, REFRAME_SETTLE_S);
+    const after = await zoomNow(page);
+    if (after.target < before - 1e-3) bound += 1;
+    else note(`check:camera-framing: ${screen.name}: ${what} did not lower the zoom (${before.toFixed(2)}; the closest now ${after.cap.toFixed(2)}) — nothing new measured`);
+    if (after.zoom > after.cap * 1.02) {
+      fouls.push(`${screen.name}: ${REFRAME_SETTLE_S} s after ${what} the zoom was still ${after.zoom.toFixed(2)}, past the closest the frame now allows, ${after.cap.toFixed(2)}`);
+    }
+  };
+  const spot = await runway(page, 0, -1, PLAYER_MAX_SPEED * 2 + 4);
+  if (!spot) {
+    fouls.push(`${screen.name}: reframe: no runway down the screen near the middle of park ${SEED}, so a change of frame was never measured`);
+    return;
+  }
+
+  // A tall hat goes on. Pinched in bareheaded first — the closest zoom for
+  // a bare head is nearer than for the hat.
+  if (!wornHat) {
+    fouls.push(`${screen.name}: reframe: she wears no hat on /spawn, so putting a hat on under a pinched zoom was never measured`);
+  } else {
+    const hatted = await page.evaluate(() => (window as any).game.player.topHeight as number);
+    const bare = await wearHat(page, null);
+    if (!(bare < hatted - 0.1)) {
+      fouls.push(`${screen.name}: reframe: taking her hat off left her ${bare.toFixed(2)} m tall (from ${hatted.toFixed(2)} m) — the store this check reached is not the game's`);
+    } else {
+      await standAt(page, spot);
+      const pinched = await pinchAllTheWayIn(page);
+      const height = await wearHat(page, wornHat);
+      await settled(`the hat went on (${bare.toFixed(2)} m to ${height.toFixed(2)} m)`, pinched.target);
+      const now = await zoomNow(page);
+      await walkDown(`hat on at ${pinched.zoom.toFixed(2)}, now ${now.zoom.toFixed(2)}`);
+    }
+  }
+
+  // The screen turns: the phone on its side, the desktop's window made short
+  // and wide. Pinched in first, on the screen as it was.
+  const turned = screen.touch ? { width: screen.height, height: screen.width } : { width: screen.width, height: Math.round(screen.width / 2.3) };
+  await standAt(page, spot);
+  const pinched = await pinchAllTheWayIn(page);
+  await page.setViewportSize(turned);
+  await settled(`the screen turned to ${turned.width}x${turned.height}`, pinched.target);
+  const now = await zoomNow(page);
+  if (Math.abs(now.aspect - turned.width / turned.height) > 0.01) {
+    fouls.push(`${screen.name}: reframe: the screen turned to ${turned.width}x${turned.height} but the camera's aspect is ${now.aspect.toFixed(3)} — the resize never reached it`);
+  }
+  await standAt(page, spot);
+  await walkDown(`turned ${turned.width}x${turned.height} at ${pinched.zoom.toFixed(2)}, now ${now.zoom.toFixed(2)}`);
+  await page.setViewportSize({ width: screen.width, height: screen.height });
+  await waitGame(page, 0.5);
+  if (bound === 0) fouls.push(`${screen.name}: reframe: neither the hat nor the turn lowered the zoom, so the cap's re-asking was never measured`);
+}
+
+/**
+ * **The band's solve under a turned shot** — node, the real `IsoCamera`, no
+ * browser (PR #793 review, item 4). The arrival's walking-in beat runs the band
+ * while its yaw swings home from up to 145 degrees off the rig's, and the
+ * first solve moved the view along the rig's own `forward` and `right` one
+ * screen axis each: measured, it converged with metre-a-frame jumps at 60
+ * degrees, threw the focus to 1e89 m at 85, and from 90 gave up and let her
+ * feet reach 1.03. Here: every 15 degrees from 0 to 180, a 2.9 m step puts her
+ * outside the band at zoom 3, and the next two seconds must bring her inside
+ * it without the focus leaving the park.
+ */
+function bandUnderATurnedShot(): void {
+  const home = new Vector3(0, 0, 0);
+  const still = new Vector3();
+  let worst = { feet: 0, head: 1, jump: 0, offset: 0 };
+  const frameAt = (camera: IsoCamera): Parameters<IsoCamera['update']>[0] =>
+    ({ dt: 1 / 120, elapsed: 0, frame: 0, playerPosition: home, cameraForward: camera.forward, input: { justPressed: () => false } }) as unknown as Parameters<IsoCamera['update']>[0];
+  for (let offset = 0; offset <= 180; offset += 15) {
+    const camera = new IsoCamera();
+    // `frameUp` is private (the up the frame is drawn with), and `breath` is the
+    // test hook the page holds still too.
+    const lens = camera as unknown as { frameUp: Vector3; breath: unknown };
+    lens.breath = (_seconds: number, out: { yawDegrees: number; pitchDegrees: number; reach: number }) => Object.assign(out, { yawDegrees: 0, pitchDegrees: 0, reach: 0 });
+    camera.resize(1280, 800);
+    camera.snapZoomTarget(3);
+    camera.snapToPlayer(home);
+    const frame = frameAt(camera);
+    for (let i = 0; i < 240; i += 1) camera.update(frame, home, still, undefined, KID_HEIGHT);
+    camera.snapShotOverride(CAMERA_YAW_DEGREES + offset, CAMERA_PITCH_DEGREES, CAMERA_DISTANCE);
+    for (let i = 0; i < 60; i += 1) camera.update(frame, home, still, undefined, KID_HEIGHT);
+    const down = camera.screenUpAxis;
+    const her = new Vector3(-down.x, 0, -down.z).normalize().multiplyScalar(2.9);
+    let previous = camera.focusPoint.clone();
+    let feet = 0;
+    let head = 1;
+    for (let i = 0; i < 240; i += 1) {
+      camera.update(frame, her, still, undefined, KID_HEIGHT);
+      const focus = camera.focusPoint;
+      const jump = focus.distanceTo(previous);
+      previous = focus.clone();
+      if (!(focus.length() < 1e4)) {
+        fouls.push(`turned shot +${offset} degrees: the band's solve diverged — the focus reached ${focus.length().toExponential(2)} m from her`);
+        break;
+      }
+      if (i > 0 && jump > worst.jump) worst = { ...worst, jump, offset };
+      feet = Math.max(feet, (1 - her.clone().project(camera.camera).y) / 2);
+      head = Math.min(head, (1 - her.clone().addScaledVector(lens.frameUp, KID_HEIGHT).project(camera.camera).y) / 2);
+    }
+    if (feet > BAND.feet || head < BAND.head) {
+      fouls.push(`turned shot +${offset} degrees: she was held at feet ${feet.toFixed(3)}, head ${head.toFixed(3)} — outside ${BAND.feet} / ${BAND.head}`);
+    }
+    if (feet > worst.feet) worst = { ...worst, feet };
+    if (head < worst.head) worst = { ...worst, head };
+  }
+  note(
+    `check:camera-framing: turned shot, 0-180 degrees off the rig's yaw every 15: worst feet ${worst.feet.toFixed(3)}, head ${worst.head.toFixed(3)}, ` +
+      `largest focus move after the first frame ${worst.jump.toFixed(3)} m (at +${worst.offset})`,
+  );
+}
+
 checkGameBands();
+if (part('turned-shot')) bandUnderATurnedShot();
 if (!DRAW) note('check:camera-framing: frames are simulated, not drawn (CHECK_CAMERA_FRAMING_DRAW=1 to draw them) — every number is the camera\'s own projection, no pixel is read');
 if (THROTTLE > 1) note(`check:camera-framing: CPU throttled ${THROTTLE}x`);
 for (const name of ALL_PARTS) {
