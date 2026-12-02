@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, fallCarriesIntoCrack, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { EdgeFallJudge, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -481,6 +481,8 @@ export class SimPlayer {
    */
   /** Her feet's sampler, bound once: what `fallCarriesIntoCrack` asks along her path. */
   private readonly groundAt = (x: number, z: number, y: number): number => this.sampleGround(x, z, y);
+  /** `Player`'s own, name for name: her judge of a walk off an edge. */
+  private readonly edgeFall = new EdgeFallJudge();
 
   /** `Player.levelWith`, name for name. */
   private levelWith(x: number, z: number, groundY: number): boolean {
@@ -503,7 +505,7 @@ export class SimPlayer {
       this.crackRules &&
       ((groundY < this.groundHeight - STEP_DOWN_ASKED &&
         (dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight) ||
-          fallCarriesIntoCrack(this.collision, this.groundAt, this.position.x, this.position.z, this.groundHeight, groundY, this.velocity.x, this.velocity.z, this.desired.x, this.desired.z))) ||
+          this.edgeFall.carriesIntoCrack(this.collision, this.groundAt, this.position.x, this.position.z, this.groundHeight, groundY, this.velocity.x, this.velocity.z, this.desired.x, this.desired.z))) ||
         this.walksIntoWedge(groundY))
     ) {
       // …held where the frame began, unless she was wedged there already.

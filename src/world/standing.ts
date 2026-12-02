@@ -212,10 +212,17 @@ const fallProbe = new Vector3Impl();
  * stopped her. Coming down she meets what her own landing rules would land
  * her on — the ground under her (`ground`, her own feet's sampler, asked from
  * her height), what stands either side of a crack (`crackFloor`), what holds
- * her (`liftOutOfSqueeze`) — and is put at the nearest place she fits when
- * squeezed in the air (`nearestFit`), as she is. Where she lands she is asked
- * whether she fits, pushed frame after frame as she would be standing there
+ * her (`liftOutOfSqueeze`). Where she lands she is asked whether she fits,
+ * pushed frame after frame as she would be standing there
  * ({@link settlesWedged}).
+ *
+ * Measured, walk for walk against the engine without it, over every walk-off
+ * from every low solid on seeds 6, 9 and 11 (`ParkFacts.walkOffs`, 13,978 of
+ * them): leave out `crackFloor` and `liftOutOfSqueeze` and 23 walk-offs her
+ * landing rules bring clear — into a crack between two bushes and popped up
+ * onto the higher — are held at the edge instead; with them, none is. Her
+ * nearest fit in the air (`nearestFit`) changed no walk-off and doubled the
+ * cost, so it is not asked.
  *
  * So this changes nothing about a fall her landing rules already bring to a
  * clear landing — even one that pops her up onto the top beside a crack —
@@ -296,9 +303,79 @@ export function fallCarriesIntoCrack(
       return settlesWedged(collision, fallProbe, under);
     }
     // Squeezed in the air, at the nearest place she fits, as she would be.
-    nearestFit(collision, fallProbe, fallProbe.y);
   }
   return false;
+}
+
+/** How near {@link EdgeFallJudge} counts as the same step off: a held child's next step off is within a frame's creep of her last. */
+const SAME_STEP_OFF = 0.02;
+/** How alike two stick pushes count as the same: within about three degrees, and 5% of the speed. */
+const SAME_PUSH = 0.0015;
+/** How many frames a refusal stands before {@link EdgeFallJudge} carries the fall again. */
+const REFUSAL_FRAMES = 8;
+
+/**
+ * **{@link fallCarriesIntoCrack} for one walker, every frame she asks it** —
+ * remembering a refusal for a few frames.
+ *
+ * A walk-off refused is asked again the very next frame: the edge put her back
+ * where the frame began, she pushes on, and she steps off the same edge in the
+ * same direction from within a centimetre of the same place. Carried in full
+ * every time, a child pressing the stick at one of these edges paid the whole
+ * fall, squeezed beside a bush most of the way down, every frame — 1.8 ms a
+ * call on a loaded Mac, against a frame of 8.3 ms. So a refusal stands while
+ * she asks from where she was refused (`SAME_STEP_OFF`), at the same push
+ * (`SAME_PUSH`), for `REFUSAL_FRAMES` frames, and is then carried afresh: the
+ * park does not change under her at a garden wall, but a train can, and a
+ * crack it closed opens again within a few frames of it leaving.
+ *
+ * A fall she is let take is never remembered: she takes it, and is in the air.
+ * `Player` and `playerSim.mts` each hold one, so they ask it alike.
+ */
+export class EdgeFallJudge {
+  private x = 0;
+  private z = 0;
+  private fromY = 0;
+  private wantX = 0;
+  private wantZ = 0;
+  private revision = -1;
+  private framesLeft = 0;
+
+  carriesIntoCrack(
+    collision: CollisionWorld,
+    ground: GroundSampler,
+    x: number,
+    z: number,
+    fromY: number,
+    groundY: number,
+    vx: number,
+    vz: number,
+    wantX: number,
+    wantZ: number,
+  ): boolean {
+    if (
+      this.framesLeft > 0 &&
+      collision.revision === this.revision &&
+      Math.abs(x - this.x) <= SAME_STEP_OFF &&
+      Math.abs(z - this.z) <= SAME_STEP_OFF &&
+      Math.abs(fromY - this.fromY) <= SAME_STEP_OFF &&
+      (wantX - this.wantX) ** 2 + (wantZ - this.wantZ) ** 2 <= SAME_PUSH * (this.wantX ** 2 + this.wantZ ** 2)
+    ) {
+      this.framesLeft -= 1;
+      return true;
+    }
+    const refused = fallCarriesIntoCrack(collision, ground, x, z, fromY, groundY, vx, vz, wantX, wantZ);
+    this.framesLeft = refused ? REFUSAL_FRAMES : 0;
+    if (refused) {
+      this.x = x;
+      this.z = z;
+      this.fromY = fromY;
+      this.wantX = wantX;
+      this.wantZ = wantZ;
+      this.revision = collision.revision;
+    }
+    return refused;
+  }
 }
 
 /** Scratch body for {@link liftOutOfSqueeze}. */

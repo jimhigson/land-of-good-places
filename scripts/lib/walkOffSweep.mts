@@ -17,8 +17,9 @@
  * movement (`SimPlayer`, `Player`'s copy name for name):
  *
  * - from just inside its edge, at points round its outline (`outline`, the
- *   census's own), she walks straight out along the outline's ray for 1.2 s at
- *   a walk — the census's walk-off — until she has come down, then lets go;
+ *   census's own) where she stands on it and fits, she walks straight out
+ *   along the outline's ray for 1.2 s at a walk — the census's walk-off —
+ *   until she has come down, then lets go;
  * - **no wedge rescue**: never on her feet `WEDGE_DEPTH` deep in something for
  *   `WEDGE_SECONDS` — the rescue's own measure and its own wait
  *   (`standing.ts`), so a count here is a count of times the game would have
@@ -64,6 +65,13 @@ export interface WalkOffSweep {
   readonly wedged: readonly WalkOffFault[];
   /** Low solids deliberately not walked off, by kind: how many, and why. */
   readonly notWalked: ReadonlyMap<string, { solids: number; why: string }>;
+  /**
+   * Points round an outline not walked off because she does not fit standing
+   * there — wedged before she takes a step, so nothing a walk-off does is the
+   * walk-off's fault (a booth's counter between its own side panels). Whether
+   * she can get there at all is `check:solids`' census's question.
+   */
+  readonly unfitStarts: number;
   readonly ms: number;
 }
 
@@ -141,6 +149,7 @@ export function sweepWalkOffs(
   let walks = 0;
   let cameDown = 0;
   let stayedOn = 0;
+  let unfitStarts = 0;
   for (const source of solids) {
     const kind = source.kind || source.owner || 'a solid';
     let entry = byKind.get(kind);
@@ -153,6 +162,11 @@ export function sweepWalkOffs(
       const z = o.z - o.nz * 0.1;
       const top = source.topAt(x, z);
       if (!source.standsAt(x, z) || Math.abs(standingHeight(sample(x, z, top), collision, x, z, top) - top) > 0.05) continue;
+      // Somewhere she fits standing: wedged already, a walk-off asks nothing.
+      if (wedgeDepth(collision, probe.set(x, top, z), top) > WEDGE_DEPTH) {
+        unfitStarts += 1;
+        continue;
+      }
       walks += 1;
       entry.walks += 1;
       const sim = new SimPlayer(collision, { ground: sample, hopProbe: hop });
@@ -207,5 +221,5 @@ export function sweepWalkOffs(
       }
     }
   }
-  return { byKind, solids: solids.length, walks, cameDown, stayedOn, rescues, wedged, notWalked, ms: performance.now() - t0 };
+  return { byKind, solids: solids.length, walks, cameDown, stayedOn, rescues, wedged, notWalked, unfitStarts, ms: performance.now() - t0 };
 }

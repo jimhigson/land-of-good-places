@@ -10070,6 +10070,7 @@ const walkingOffAnythingLowNeverWedgesHer: Invariant = (facts) => {
       `(${sweep.cameDown} came down, ${sweep.stayedOn} stayed on the top) in ${(sweep.ms / 1000).toFixed(1)} s: ` +
       `${sweep.rescues.length} wedge rescue(s), ${sweep.wedged.length} wedged landing(s). ` +
       `NOT covered: ${[...sweep.notWalked].map(([kind, n]) => `${kind} x${n.solids} (${n.why})`).join('; ') || 'nothing set aside'}` +
+      `; ${sweep.unfitStarts} outline point(s) she is wedged standing on before a step (whether she can get there is the census's question)` +
       `${unwalked.length ? `; and no standable edge to walk off on ${unwalked.join(', ')}` : ''}; ` +
       `a run or a jump off a top (check:solids' census asks those, on seed 5 in CI)\n`,
   );
