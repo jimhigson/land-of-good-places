@@ -1085,6 +1085,48 @@ export const CAMERA_FOLLOW_HALF_LIFE = 0.16;
 /** Camera looks slightly ahead of the player, in metres per unit of speed. */
 export const CAMERA_LOOK_AHEAD = 0.16;
 
+/**
+ * **Where the follow camera keeps her on screen, whatever happens** (#790) —
+ * fractions of the frame from its top-left: her feet never lower than `feet`
+ * of the way down, her head never higher than `head`, and neither further from
+ * the middle than `side` of the half-width.
+ *
+ * Jim, 2 December 2026: *"it is much to easy while walking around for the
+ * player to end up on the bottom edge of the screen."* The follow itself keeps
+ * her within a few percent of the middle at zoom 1 — measured in every
+ * direction, by key and by tap, on a desktop and an iPhone — so this is not the
+ * framing, it is the **floor under it**: `IsoCamera` measures her feet and head
+ * against the live frame every frame and moves the camera with her the moment
+ * either would cross. It only ever bites on what the follow cannot see coming:
+ * a fall, a steep ramp, the closest zoom.
+ *
+ * The numbers, and why:
+ * - **feet 0.80** — the bottom fifth of a phone is not park you can see her in.
+ *   On a 390x844 iPhone the hop button stands 0.875rem + the home-indicator
+ *   inset (34 px) off the bottom and is about 4rem tall, which with the 20 px
+ *   root is the bottom 15%; Safari's own toolbar sits over the same strip. And
+ *   walking towards the camera is walking *down* the screen, so whatever she
+ *   is about to walk into is below her feet.
+ * - **head 0.12** — the HUD's top row of pills, 0.75rem + the top inset.
+ * - **side 0.80** — a tenth of the screen clear either side, the same idea
+ *   across: she is never pressed against an edge.
+ *
+ * At the closest zoom on a wide screen she is 61% of the frame tall, so these
+ * still leave her room: the band is 68% tall.
+ */
+export const CAMERA_FOLLOW_BAND = { feet: 0.8, head: 0.12, side: 0.8 } as const;
+
+/**
+ * **How far "drag to look around" (#419) may move her on screen** — the same
+ * shape as {@link CAMERA_FOLLOW_BAND}, looser, because looking around *means*
+ * moving the view off her. What it may never do is lose her: the leash used to
+ * be {@link CAMERA_LOOK_MAX_DISTANCE} metres alone, and a half-screen drag down
+ * a portrait phone put her feet at 1.17 of the screen's height — off the bottom
+ * — for the three seconds before the view comes back, walking or not (#790).
+ * Bounded by this as well, she stays in shot, all of her, every time.
+ */
+export const CAMERA_LOOK_BAND = { feet: 0.9, head: 0.06, side: 0.9 } as const;
+
 // ------------------------------------------------- drag to look around (#419)
 
 /**
