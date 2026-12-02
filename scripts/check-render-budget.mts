@@ -17,9 +17,12 @@
  * (`core/perfProbe.ts`), so this reads **the same numbers a person sees on the
  * overlay**, not a second instrument's: `renderer.info.render` summed over every
  * render call in a frame (sky, scene, shadow pass, viewmodel, book reader).
- * It waits until the probe reports her in the expected space and the frame
- * count has settled, then takes the **maximum** over {@link SAMPLE_FRAMES}
- * frames — a ceiling is a question about the worst frame, not the typical one.
+ * It waits until the probe reports her in the expected space and the last
+ * {@link SETTLE_FRAMES} frames were all *seen* — none held behind a cover, the
+ * boot's included (`PerfFrame.held`) — then takes the **maximum** over
+ * {@link SAMPLE_FRAMES} frames, a ceiling being a question about the worst
+ * frame, not the typical one. A held frame in the sample is a failure of its
+ * own, never a count.
  *
  * The park is pinned to {@link CANONICAL_PARK_SEED} (`?seed=`), and the page is
  * held to having reported it: a different park has different stalls and a
@@ -41,6 +44,9 @@
  * pnpm run check:served-render-budget          # starts its own dev server
  * CHECK_RENDER_BUDGET_URL=http://127.0.0.1:5911 pnpm run check:render-budget
  * MEASURE=1 …                                  # print counts, assert nothing
+ * CPU_THROTTLE=4 SWIFTSHADER=1 …               # a CI runner's renderer, a slower main thread
+ * MUTATE=hold …                                # a cover put up mid-sample: must go red
+ * MUTATE=reattach …                            # a detached space put back: must go red
  * ```
  */
 import { chromium, type Page } from 'playwright-core';
@@ -49,6 +55,13 @@ import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 const BASE = (process.env.CHECK_RENDER_BUDGET_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_RENDER_BUDGET_SEED ?? CANONICAL_PARK_SEED);
 const MEASURE = process.env.MEASURE === '1';
+/**
+ * **`CPU_THROTTLE=4`** — the page's main thread slowed that many times
+ * (Chrome's own CPU throttling), to stand in for a CI runner on a fast
+ * machine. A slow main thread is what stretched the boot's cover over the
+ * frames this check used to sample (see {@link measure}).
+ */
+const CPU_THROTTLE = Number(process.env.CPU_THROTTLE ?? 1);
 /** Frames drawn in the expected space before sampling starts: the camera's snap and any iris settle. */
 const SETTLE_FRAMES = 20;
 /** Frames whose maximum is compared with the ceiling. */
@@ -115,6 +128,12 @@ interface Measured {
   readonly tris: number;
   readonly drawsMin: number;
   readonly trisMin: number;
+  /** Frames in the sample — {@link SAMPLE_FRAMES}, or the sample is short. */
+  readonly sampled: number;
+  /** Sampled frames a cover held back (`PerfFrame.held`). Must be 0: they are not what she sees. */
+  readonly heldInSample: number;
+  /** Frames held behind a cover before the sample — the boot's, as a rule. Reported, so the wait is audible. */
+  readonly heldBefore: number;
   readonly gpu: string;
   /** Objects reachable from the scene — what `updateMatrixWorld` and the render walk. */
   readonly sceneObjects: number;
@@ -135,12 +154,37 @@ interface Measured {
  */
 const MUTATE_REATTACH = process.env.MUTATE === 'reattach';
 
+/**
+ * **`MUTATE=hold`** — proves a held frame in the sample goes red. Once the
+ * clock is frozen and before the sample, a cover is put up over the view
+ * (`RevealHold.request`, what every iris does), so some of the sampled frames
+ * are held behind it.
+ */
+const MUTATE_HOLD = process.env.MUTATE === 'hold';
+
+/** What this check reads of `window.__perf` (`core/perfProbe.ts`). */
+interface PerfApi {
+  readonly frameCount: number;
+  frames(): { draws: number; tris: number; held: boolean }[];
+  context(): Record<string, unknown>;
+}
+
 async function measure(page: Page, scene: Scene): Promise<Measured> {
-  // Settled = the probe exists, she is where the link says, and SETTLE_FRAMES
-  // have been drawn there.
+  // Settled = the probe exists, she is where the link says, and the last
+  // SETTLE_FRAMES frames were drawn there **and seen** — none of them held
+  // behind a cover (`PerfFrame.held`). Counting frames alone was not enough:
+  // a deep link boots behind a cover that holds the frames back until the
+  // whole park is warm (`Game.holdFirstFrames`), and the probe counts those
+  // frames too. Each draws nothing while the programs link, then one draws
+  // the entire park unculled under each of its lightings
+  // (`ShaderWarmup.drawEverything`, ~3,800 draws). She is in the garden from
+  // the first of them, so on a runner slow enough for that cover to outlast
+  // twenty frames the sample took it in: 3762 draws against a ceiling of 437,
+  // min 0 (Checks shard 10, run 46868420240, 2 Dec 2026). Waiting on the
+  // frames' own record rather than on a count is waiting on the thing itself.
   const settledFrom = await page.waitForFunction(
     ({ space, riding }) => {
-      const perf = (window as unknown as { __perf?: { frameCount: number; context(): Record<string, unknown> } }).__perf;
+      const perf = (window as unknown as { __perf?: PerfApi }).__perf;
       if (!perf) return false;
       const context = perf.context();
       if (!String(context['space']).startsWith(space)) return false;
@@ -152,8 +196,16 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
   );
   const from = Number(await settledFrom.jsonValue());
   await page.waitForFunction(
-    (until) => ((window as unknown as { __perf: { frameCount: number } }).__perf.frameCount >= until),
-    from + SETTLE_FRAMES,
+    ({ until, settle, space, riding }) => {
+      const perf = (window as unknown as { __perf: PerfApi }).__perf;
+      if (perf.frameCount < until) return false;
+      const context = perf.context();
+      if (!String(context['space']).startsWith(space)) return false;
+      if (riding && context['riding'] !== true) return false;
+      const recent = perf.frames().slice(-settle);
+      return recent.length === settle && recent.every((frame) => !frame.held);
+    },
+    { until: from + SETTLE_FRAMES, settle: SETTLE_FRAMES, space: scene.space, riding: scene.riding === true },
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
   );
   // **Then stop the clock**, so the sample is of one moment, not of how fast
@@ -171,6 +223,11 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
     return true;
   });
   if (!frozen) throw new Error('no window.game to freeze — run against the dev server (`check:served-render-budget`), not a production build');
+  if (MUTATE_HOLD) {
+    await page.evaluate(() => {
+      void (window as unknown as { game: { revealHold: { request(why: string): Promise<void> } } }).game.revealHold.request('MUTATE=hold');
+    });
+  }
   const sampleFrom = await page.evaluate(() => (window as unknown as { __perf: { frameCount: number } }).__perf.frameCount);
   await page.waitForFunction(
     (until) => ((window as unknown as { __perf: { frameCount: number } }).__perf.frameCount >= until),
@@ -178,10 +235,9 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
   );
   return page.evaluate(({ n, reattach }) => {
-    const perf = (window as unknown as {
-      __perf: { frames(): { draws: number; tris: number }[]; context(): Record<string, unknown> };
-    }).__perf;
-    const frames = perf.frames().slice(-n);
+    const perf = (window as unknown as { __perf: PerfApi }).__perf;
+    const ring = perf.frames();
+    const frames = ring.slice(-n);
     const context = perf.context();
     const space = String(context['space']);
     // **The graph census** (120 fps plan, step 2). `DrawnSpaces` says which
@@ -217,6 +273,9 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
       tris: Math.max(...frames.map((f) => f.tris)),
       drawsMin: Math.min(...frames.map((f) => f.draws)),
       trisMin: Math.min(...frames.map((f) => f.tris)),
+      sampled: frames.length,
+      heldInSample: frames.filter((f) => f.held).length,
+      heldBefore: ring.slice(0, -n).filter((f) => f.held).length,
       sceneObjects: reachable.size,
       keptOut: rows.filter((r) => !reachable.has(r.uuid)).reduce((sum, r) => sum + r.objects, 0),
       detaching: spaces.isDetaching === true,
@@ -241,6 +300,10 @@ async function runScene(name: string, scene: Scene): Promise<{ result?: Measured
   try {
     const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
+    if (CPU_THROTTLE > 1) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE });
+    }
     page.on('pageerror', (e) => errors.push(String((e as Error)?.message ?? e)));
     page.on('console', (message) => {
       const said = /park seed (\d+)/.exec(message.text());
@@ -298,6 +361,7 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
   rows.push(row);
   say(row);
   if (rows.length === 1) say(`renderer: ${result.gpu}`);
+  say(`${name}: sampled ${result.sampled} frames, ${result.heldInSample} of them held behind a cover; ${result.heldBefore} held frames waited out before the sample`);
   say(`${name}: scene graph ${result.sceneObjects} objects, ${result.keptOut} kept out of it — ${result.census.join('; ')}`);
   if (MEASURE) continue;
   // **Nothing from a space she is not in is in the graph the renderer walks**
@@ -311,6 +375,17 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
   }
   if (result.keptOut === 0) {
     failures.push(`${name}: 0 objects are kept out of the scene graph — nothing is registered or nothing is detached, so "no strays" says nothing here`);
+  }
+  // **The sample is of frames she sees, or it is not a sample.** A frame a
+  // cover held back drew nothing, or drew the whole park unculled behind the
+  // cover (`PerfFrame.held`); its count is neither the ceiling's question nor
+  // a regression, so nothing below is asked of it.
+  if (result.sampled < SAMPLE_FRAMES || result.heldInSample > 0) {
+    failures.push(
+      `${name}: ${result.heldInSample} of ${result.sampled} sampled frames were held behind a cover (RevealHold) — ` +
+        `the counts are of a warm-up, not of what she sees (max ${result.draws} draws, min ${result.drawsMin})`,
+    );
+    continue;
   }
   if (!(result.draws > 0 && result.tris > 0)) {
     failures.push(`${name}: counted ${result.draws} draws and ${result.tris} triangles — the probe is not counting, so nothing here is measured`);
