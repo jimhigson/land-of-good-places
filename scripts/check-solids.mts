@@ -2694,7 +2694,10 @@ if (inPart('train')) {
         if (deepest > 0.03) ends.push(`${label}: ${deepest.toFixed(2)} m inside it, at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})`);
       }
       say(ends.length === 0, `walking into it along the line: at its nose and its tail she is never inside it${ends.length ? ` — ${ends.join('; ')}` : ''}`);
-      // And at the other station, the train let go to it and held there.
+      // And at the other station, the train let go to it and held there —
+      // she off to the gate first: left at its nose or its tail, on the line,
+      // she held it where it stood (seed 1).
+      awayWithHerLine();
       hold(false);
       play(240, STILL_INPUT, 1 / 30, () => {
         const at = train.stoppedAt();
