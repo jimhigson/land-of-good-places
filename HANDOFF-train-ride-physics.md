@@ -1,8 +1,9 @@
 # HANDOFF: train ride physics (#817, #818) and the train pinch rule
 
 **Scope narrowed 2 Dec by the coordinator.** Only the rider fix ships: a child riding the train
-never pushes her, whether she is on the carriage or beside it. It is on `fix/train-ride-physics`,
-a small PR off main. Everything else is parked on `wip/train-pinch-placement`: #818, the
+never pushes her, whether she is on the carriage or beside it. It is on `fix/riders-walled-off`
+(ff755c02), a small PR off main; `fix/train-ride-physics` on origin is a stale, narrower guard,
+so ignore it. Everything else is parked on `wip/train-pinch-placement`: #818, the
 fairy poles, the pylons and the pinch invariant. That branch is the one this file lives on.
 No solves were ever started.
 
