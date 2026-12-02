@@ -15,6 +15,7 @@ import { ClawHud } from './clawHud';
 import { clawPrize, type ClawPrize } from './clawPrize';
 import {
   CLAW_CABLE_REST,
+  CLAW_CAPSULE_LID_OPEN,
   CLAW_GANTRY_Y,
   CLAW_GLASS_MAX_X,
   CLAW_GLASS_MAX_Z,
@@ -118,8 +119,8 @@ export const CLAW_DROP_ZONE = 'arcade:claw-machine-drop';
 const CLAW_STAND_RADIUS = 1.6;
 /** Seconds the drop button stays pressed in. */
 const BUTTON_PRESS_SECONDS = 0.2;
-/** How far it goes in. */
-const BUTTON_TRAVEL = 0.025;
+/** How far down it squashes, pressed (the contract's "about 0.6"). */
+const BUTTON_PRESSED_SCALE = 0.6;
 /** How far the joystick leans at full stick, radians. */
 const JOYSTICK_LEAN = 0.45;
 
@@ -489,18 +490,17 @@ export class ClawMachine {
       node.rotation.x += ((leanZ * JOYSTICK_LEAN) - node.rotation.x) * 0.3;
       node.rotation.z += ((-leanX * JOYSTICK_LEAN) - node.rotation.z) * 0.3;
     }
-    model.dropButton.position.y = dropButtonRestY(model) - (this.buttonPressed > 0 ? BUTTON_TRAVEL : 0);
+    // Pressed by squashing it onto its base, which stays seated on the ledge (the contract).
+    model.dropButton.scale.y = this.buttonPressed > 0 ? BUTTON_PRESSED_SCALE : 1;
     model.chuteFlap.rotation.x = game.doorAngle;
     for (const [i, capsule] of game.capsules.entries()) {
       const view = this.capsules[i];
       if (!view) continue;
       view.root.visible = capsule.state !== 'chute';
       view.root.position.set(capsule.x, capsule.y, capsule.z);
-      // The top half pops off at the reveal and tumbles away.
+      // At the reveal the lid swings up on its hinge at the back, away from her.
       const opened = capsule.state === 'open' ? Math.max(0, Math.min(1, (capsule.t - CLAW_REVEAL_OPEN_AT) / 0.4)) : 0;
-      view.top.position.set(-opened * 0.12, opened * 0.18, 0);
-      view.top.rotation.z = opened * 1.1;
-      view.top.visible = capsule.state !== 'open' || capsule.t < CLAW_REVEAL_OPEN_AT + 1.4;
+      view.top.rotation.x = -(1 - (1 - opened) * (1 - opened)) * CLAW_CAPSULE_LID_OPEN;
     }
   }
 
@@ -548,17 +548,6 @@ function sightMarks(model: ClawMachineModel): Object3D[] {
     }
   }
   return [mark('claw-sight-claw', CLAW_REST_X, clawY, CLAW_REST_Z), ...asCrowd(corners)];
-}
-
-/** Where the drop button stands at rest: as built. */
-const buttonRest = new WeakMap<ClawMachineModel, number>();
-function dropButtonRestY(model: ClawMachineModel): number {
-  let y = buttonRest.get(model);
-  if (y === undefined) {
-    y = model.dropButton.position.y;
-    buttonRest.set(model, y);
-  }
-  return y;
 }
 
 /** The prize's picture: a glyph on a canvas, on a sprite that always faces her. */

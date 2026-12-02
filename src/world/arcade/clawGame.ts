@@ -10,6 +10,7 @@ import {
   CLAW_GLASS_MAX_Z,
   CLAW_GLASS_MIN_X,
   CLAW_GLASS_MIN_Z,
+  CLAW_DOOR_OPEN,
   CLAW_LOWEST_Y,
   CLAW_MACHINE_HALF_Z,
   CLAW_PIT_FLOOR_Y,
@@ -613,15 +614,16 @@ export class ClawGame {
   }
 
   /**
-   * **How open the prize door is**, radians about its hinge (positive swings
-   * its bottom in, the way a hand pushes it): pushed open by a capsule coming
-   * out, and swinging shut behind it.
+   * **How open the prize door is**, radians about its hinge (negative swings
+   * its bottom out towards her, to at most `CLAW_DOOR_OPEN`, which keeps it
+   * inside the footprint): pushed open by a capsule coming out, and swinging
+   * shut behind it.
    */
   get doorAngle(): number {
     const capsule = this.capsules.find((candidate) => candidate.state === 'door' || candidate.state === 'hop');
     if (!capsule) return 0;
-    if (capsule.state === 'door') return -0.9 * Math.min(1, capsule.t / (DOOR_SECONDS * 0.4));
-    return -0.9 * Math.max(0, 1 - capsule.t / 0.35);
+    if (capsule.state === 'door') return -CLAW_DOOR_OPEN * Math.min(1, capsule.t / (DOOR_SECONDS * 0.4));
+    return -CLAW_DOOR_OPEN * Math.max(0, 1 - capsule.t / 0.35);
   }
 }
 

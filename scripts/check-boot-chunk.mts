@@ -138,6 +138,8 @@ const LAZY_MODULES = [
   'src/world/arcade/clawHud.ts',
   'src/world/arcade/clawPrize.ts',
   'src/art/models/clawMachineAssets.ts',
+  'src/art/models/clawMachineStyles.ts',
+  'src/art/assets/clawMachineGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
