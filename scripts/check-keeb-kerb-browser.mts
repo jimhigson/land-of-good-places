@@ -39,6 +39,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_KEEB_KERB_URL ?? 'http://127.0.0.1:5841').replace(/\/$/, '');
@@ -133,6 +134,50 @@ async function openGame(page: Page, path: string): Promise<void> {
   );
   // Let the curtain finish opening and a few frames draw.
   await page.waitForTimeout(1200);
+}
+
+/** When a card may first be answered, in seconds of its phase (`tuning.ts`). */
+const CARD_OPENS = TUNING.clearPause + TUNING.cardLockout;
+const FINALE_OPENS = TUNING.clearPause + TUNING.finaleLockout;
+
+/**
+ * **A card is not skipped by a jump still being mashed** (QA, 2 December: a
+ * press during the lockout used to be kept, and closed the card the moment
+ * the lockout ended, so "You did it!" vanished after 0.9 s). Presses Space as
+ * a child mashing Jump would, every 60 ms from reaching the goal until a safe
+ * margin before the card can be answered; then waits well past it and asserts the card is
+ * still up and every press was thrown away. The game's own clock decides
+ * when to stop, not the wall's: a loaded machine draws fewer frames, never
+ * more game time.
+ */
+async function mashThroughLockout(page: Page, label: string, phase: 'clear' | 'finale', opensAt: number): Promise<void> {
+  const clock = (): Promise<{ phase: string; t: number; ignored: number; level: number }> =>
+    page.evaluate(() => {
+      const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+      return { phase: k.phase as string, t: k.phaseTime as number, ignored: k.cardPressesIgnored as number, level: k.levelIndex as number };
+    });
+  let now = await clock();
+  const before = now.ignored;
+  const level = now.level;
+  let presses = 0;
+  // Stop this far before the lockout ends: a press is read on the next frame,
+  // at most MAX_FRAME (0.1 s) of game time after it is sent.
+  while (now.phase === phase && now.t < opensAt - 0.25) {
+    await page.keyboard.press('Space');
+    presses += 1;
+    await page.waitForTimeout(60);
+    now = await clock();
+  }
+  // Well past the lockout, by the game's clock.
+  const settled = Date.now();
+  while (now.phase === phase && now.t < opensAt + 0.6 && Date.now() - settled < 20_000) {
+    await page.waitForTimeout(100);
+    now = await clock();
+  }
+  const ignored = now.ignored - before;
+  if (now.phase !== phase || now.level !== level) fail(`${label}: ${presses} Space press(es) during its lockout closed it ('${now.phase}', level ${now.level + 1}); a press before the card can be answered must be thrown away`);
+  else if (presses === 0 || ignored === 0) fail(`${label}: no press landed inside the lockout (${presses} sent, ${ignored} thrown away) — the instrument measured nothing`);
+  else ok(`${label}: ${presses} Space presses mashed during its lockout were thrown away (${ignored} counted); still up at ${now.t.toFixed(2)} s, past the ${opensAt.toFixed(1)} s it opens at`);
 }
 
 async function until(page: Page, predicate: (s: GameState) => boolean, timeoutMs: number, every = 50): Promise<GameState> {
@@ -298,6 +343,7 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
       fail(`after level ${level + 1}: onComplete fired ${s.completeCalls} time(s) (deep link saw ${log.complete.length}), expected ${wantComplete}`);
     }
 
+    if (level === 0 || last) await mashThroughLockout(page, last ? 'the finale' : "level 1's card", last ? 'finale' : 'clear', last ? FINALE_OPENS : CARD_OPENS);
     await page.waitForTimeout(2000);
     await page.screenshot({ path: `${SHOTS}/level-${level + 1}-${last ? 'finale' : 'clear'}.png` });
     if (!last) {

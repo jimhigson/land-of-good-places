@@ -47,6 +47,7 @@ const MAX_FRAME = 0.1;
 const CLEAR_PAUSE = TUNING.clearPause;
 /** Seconds the cards ignore presses, so a held jump does not skip them. */
 const CARD_LOCKOUT = TUNING.cardLockout;
+const FINALE_LOCKOUT = TUNING.finaleLockout;
 
 /** What a check can read, in a dev build only. Never part of the park's contract. */
 export interface KeebKerbDebug {
@@ -56,6 +57,10 @@ export interface KeebKerbDebug {
   readonly reached: number;
   readonly progressCalls: readonly number[];
   readonly completeCalls: number;
+  /** Seconds in the current phase, as the game counts them. */
+  readonly phaseTime: number;
+  /** Presses a card has thrown away because they came before it could be answered. */
+  readonly cardPressesIgnored: number;
   /** Where Keeb-Kerb's feet are on screen, 0..1 from the top left: for close-up screenshots. */
   heroOnScreen(): { readonly x: number; readonly y: number };
   /** The view, for a harness that wants to pose or inspect the hero directly. */
@@ -82,6 +87,7 @@ class KeebKerb implements MiniGame {
   private sim: Sim | null = null;
   private accumulator = 0;
   private phaseTime = 0;
+  private cardPressesIgnored = 0;
   private completed = false;
   private readonly progressCalls: number[] = [];
   private completeCalls = 0;
@@ -138,6 +144,12 @@ class KeebKerb implements MiniGame {
         },
         get completeCalls() {
           return game.completeCalls;
+        },
+        get phaseTime() {
+          return game.phaseTime;
+        },
+        get cardPressesIgnored() {
+          return game.cardPressesIgnored;
         },
       };
     }
@@ -262,13 +274,9 @@ class KeebKerb implements MiniGame {
             lines: [berryLine(sim.berries), `Next: ${LEVELS[next]!.name}`],
             go: controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
           });
-          controls.takeConfirm();
-          hud.takeCardPress();
         }
-        if (this.phaseTime > CLEAR_PAUSE + CARD_LOCKOUT) {
-          const go = controls.takeConfirm() || hud.takeCardPress();
-          if (go || this.phaseTime > CLEAR_PAUSE + 6) this.startLevel(this.levelIndex + 1);
-        }
+        const go = this.cardAnswered(controls, hud, CLEAR_PAUSE + CARD_LOCKOUT);
+        if (go || this.phaseTime > CLEAR_PAUSE + 6) this.startLevel(this.levelIndex + 1);
         break;
       }
       case 'finale': {
@@ -283,12 +291,8 @@ class KeebKerb implements MiniGame {
             lines: ['Keeb-Kerb made it all the way home.', 'Every level, done!'],
             go: controls.touchSeen ? 'Tap to finish' : 'Space to finish',
           });
-          controls.takeConfirm();
-          hud.takeCardPress();
         }
-        if (this.phaseTime > CLEAR_PAUSE + CARD_LOCKOUT) {
-          if (controls.takeConfirm() || hud.takeCardPress()) this.leave();
-        }
+        if (this.cardAnswered(controls, hud, CLEAR_PAUSE + FINALE_LOCKOUT)) this.leave();
         break;
       }
     }
@@ -299,6 +303,23 @@ class KeebKerb implements MiniGame {
     hud.setMouthful(hero.full, hero.mouthful);
     hud.update(dt);
     this.view.update(sim, dt);
+  }
+
+  /**
+   * Whether the card was answered this frame, once it may be (`opensAt`
+   * seconds into the phase: the pause before it shows, and its lockout).
+   * Called every frame of the phase, so every press is spent as it comes: one
+   * made before then (a jump still being mashed as she reaches the goal) is
+   * thrown away, never kept for the moment the lockout ends. Only a press
+   * made after it counts.
+   */
+  private cardAnswered(controls: KeebControls, hud: KeebHud, opensAt: number): boolean {
+    const key = controls.takeConfirm();
+    const tap = hud.takeCardPress();
+    if (!key && !tap) return false;
+    if (this.phaseTime > opensAt) return true;
+    this.cardPressesIgnored += 1;
+    return false;
   }
 
   /**
