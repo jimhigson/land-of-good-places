@@ -759,9 +759,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   followStride(): void {
     const player = this.player;
-    if (this.trail.push(player.position.x, player.position.y, player.position.z)) {
-      this.catchUpAfterTeleport();
-    }
+    // The first crumb of a run is a start, not a teleport, as far as the trail
+    // is concerned. For her line it is the same thing: she was put here, not
+    // walked here, so there is nothing behind her yet for it to stand on.
+    const starting = this.trail.empty;
+    const moved = this.trail.push(player.position.x, player.position.y, player.position.z);
+    if (moved || starting) this.catchUpAfterTeleport();
   }
 
   update(context: FrameContext): void {
@@ -1049,8 +1052,17 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * carried by the ride. Those are the same three exclusions `update` makes
    * when it decides what a member is aiming at, read from the same fields, so
    * there is no second opinion about who is in the parade.
+   *
+   * **And the line is formed up behind her, not on her** ({@link formUpBehind},
+   * the same run her line gets when she climbs off a ride). A teleport leaves
+   * the trail one crumb long, and a line sampling a one-crumb trail puts every
+   * companion on that crumb: inside her, where nobody can see them, until she
+   * has walked their whole spacing. Measured on `/spawn?pos=0,30&pet=keebKerb`
+   * (#801): Keeb-Kerb and RiPika both at her exact feet, 0.0 m from her, for
+   * the whole 25 s she stood there.
    */
   private catchUpAfterTeleport(): void {
+    this.formUpBehind();
     for (const member of this.members) {
       if (member.onSlide || member.onSeat || member.bedSpot || member.tablePlace) continue;
       this.routes.get(member.uid)?.clear();
