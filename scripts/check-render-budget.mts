@@ -56,10 +56,12 @@ const BASE = (process.env.CHECK_RENDER_BUDGET_URL ?? 'http://127.0.0.1:5173').re
 const SEED = Number(process.env.CHECK_RENDER_BUDGET_SEED ?? CANONICAL_PARK_SEED);
 const MEASURE = process.env.MEASURE === '1';
 /**
- * **`CPU_THROTTLE=4`** — the page's main thread slowed that many times
- * (Chrome's own CPU throttling), to stand in for a CI runner on a fast
- * machine. A slow main thread is what stretched the boot's cover over the
- * frames this check used to sample (see {@link measure}).
+ * **`CPU_THROTTLE=10`** — the page's main thread slowed that many times
+ * (Chrome's own CPU throttling) from the moment the game exists, so the park
+ * is still built at full speed and the slow thread falls on the boot's cover
+ * and the frames after it. A slow main thread is what stretched that cover
+ * over the frames this check used to sample (see {@link measure}); this is how
+ * to make a fast machine show it.
  */
 const CPU_THROTTLE = Number(process.env.CPU_THROTTLE ?? 1);
 /** Frames drawn in the expected space before sampling starts: the camera's snap and any iris settle. */
@@ -306,10 +308,6 @@ async function runScene(name: string, scene: Scene): Promise<{ result?: Measured
   try {
     const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 });
     const page = await context.newPage();
-    if (CPU_THROTTLE > 1) {
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE });
-    }
     page.on('pageerror', (e) => errors.push(String((e as Error)?.message ?? e)));
     page.on('console', (message) => {
       const said = /park seed (\d+)/.exec(message.text());
@@ -320,6 +318,13 @@ async function runScene(name: string, scene: Scene): Promise<{ result?: Measured
       if (frame === page.mainFrame()) loads.push(frame.url().replace(BASE, ''));
     });
     await page.goto(at(scene.path), { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    if (CPU_THROTTLE > 1) {
+      // From the moment the game exists: the park is built at full speed,
+      // and the slow thread falls on the boot's cover and what follows it.
+      await page.waitForFunction(() => (window as unknown as { __perf?: unknown }).__perf !== undefined, null, { timeout: BOOT_TIMEOUT_MS, polling: 50 });
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE });
+    }
     const result = await measure(page, scene);
     if (reloaded()) return { error: `${name}: ${reloaded()}` };
     const wrong = seeds.filter((s) => s !== SEED);
