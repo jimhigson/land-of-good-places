@@ -85,7 +85,10 @@
  *   deviations over {@link SHAKE_FLOOR_PX}. That is any oscillation from about
  *   4 Hz up, whatever its period in frames and **whether or not the park is
  *   moving**: a steady or easing follow sits on the line, and a corner, a start
- *   or a bump is one deviation. The first version only saw motion reversing on
+ *   or a bump is one deviation. Only the part of a swing beyond her own counts
+ *   (her feet against that point, through the same lens): a camera following
+ *   a child whose walk stutters — as it does on the bridge's slope at twelve
+ *   frames a second — is following, not shaking. The first version only saw motion reversing on
  *   *every* frame, and a ±3 cm wobble four frames long — 13 px a step at the
  *   closest zoom — walked straight past it (PR #793 review); a rule on the
  *   direction of motion alone still missed that wobble walking sideways, where
@@ -119,7 +122,7 @@
  * it reads `window.game`, which `main.ts` publishes only under
  * `import.meta.env.DEV`. Same shape as `check-walking.mts`.
  */
-import { writeSync } from 'node:fs';
+import { mkdirSync, writeFileSync, writeSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { Vector3 } from 'three';
 import {
@@ -161,6 +164,8 @@ const THROTTLE = Number(process.env.CHECK_CAMERA_FRAMING_CPU_THROTTLE ?? 1);
 /** `CHECK_CAMERA_FRAMING_PARTS=taps,zoom` runs only those parts — for working on the check, never CI. */
 const ALL_PARTS = ['keys', 'taps', 'zoom', 'drag', 'reframe', 'bridge', 'turned-shot'] as const;
 const PARTS = new Set((process.env.CHECK_CAMERA_FRAMING_PARTS ?? ALL_PARTS.join(',')).split(','));
+/** `CHECK_CAMERA_FRAMING_DUMP=dir` writes every case's frames there as JSON — for working on the check, never CI. */
+const DUMP = process.env.CHECK_CAMERA_FRAMING_DUMP ?? '';
 const part = (name: (typeof ALL_PARTS)[number]): boolean => PARTS.has(name);
 
 interface Band {
@@ -529,8 +534,18 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
   // follow moving steadily, or easing, sits on that line to well under a
   // pixel; a corner or a start is one deviation; an oscillation, whether the
   // park is moving or still, swings from one side of the line to the other.
+  //
+  // **Less whatever she swung by herself.** A follow that follows a stutter
+  // is following, not shaking: at twelve frames a second her own walk on the
+  // bridge's slope stutters (7.4, 2.4, 6.1, 0.0, 3.8 m/s on consecutive
+  // frames, measured at a 20x CPU throttle) and the camera rightly goes with
+  // her. Her own path is her feet against the fixed point — both projected
+  // through the same lens, so any move of the camera cancels out of it — and
+  // only the part of the park's swing beyond hers counts.
   let worstShake = { count: 0, detail: '' };
-  const pixel = (f: Frame, axis: 'x' | 'y'): number => (axis === 'x' ? (f.anchorNdcX * f.vw) / 2 : (f.anchorNdcY * f.vh) / 2);
+  const park = (f: Frame, axis: 'x' | 'y'): number => (axis === 'x' ? (f.anchorNdcX * f.vw) / 2 : (f.anchorNdcY * f.vh) / 2);
+  const her = (f: Frame, axis: 'x' | 'y'): number =>
+    (axis === 'x' ? ((f.feetX * 2 - 1) * f.vw) / 2 : ((1 - 2 * f.feetY) * f.vh) / 2) - park(f, axis);
   for (const axis of ['x', 'y'] as const) {
     const reversals: { t: number; i: number; off: number }[] = [];
     let lastSide = 0;
@@ -543,8 +558,9 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
         continue;
       }
       const along = (f.t - before.t) / Math.max(1e-9, after.t - before.t);
-      const off = pixel(f, axis) - (pixel(before, axis) + (pixel(after, axis) - pixel(before, axis)) * along);
-      if (Math.abs(off) <= SHAKE_FLOOR_PX) continue;
+      const offPath = (of: (g: Frame, a: 'x' | 'y') => number): number => of(f, axis) - (of(before, axis) + (of(after, axis) - of(before, axis)) * along);
+      const off = offPath(park);
+      if (Math.abs(off) - Math.abs(offPath(her)) <= SHAKE_FLOOR_PX) continue;
       const side = Math.sign(off);
       if (lastSide !== 0 && side !== lastSide) {
         reversals.push({ t: f.t, i, off });
@@ -575,7 +591,11 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
   return result;
 }
 
-function report(screen: Screen, result: CaseResult): void {
+function report(screen: Screen, result: CaseResult, frames?: Frame[]): void {
+  if (DUMP && frames) {
+    mkdirSync(DUMP, { recursive: true });
+    writeFileSync(`${DUMP}/${screen.name}-${result.label.replace(/[^\w.-]+/g, '_')}.json`, JSON.stringify(frames));
+  }
   note(
     `check:camera-framing: ${screen.name}: ${result.label} covered ${result.frames} follow frames over ${result.seconds.toFixed(1)} s` +
       `${result.excused ? ` (${result.excused} excused: a ride, a shot or a panel)` : ''}, walked ${result.walked.toFixed(1)} m, ` +
@@ -766,7 +786,7 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
         await hold(page, keys, HOLD_SECONDS);
         await waitGame(page, STOP_SECONDS);
       });
-      report(screen, judge(label, frames, BAND, true));
+      report(screen, judge(label, frames, BAND, true), frames);
     }
   }
 
@@ -804,7 +824,7 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
       const went = await page.evaluate(() => ((window as any).__taps as string[]).join(' then ') || 'nowhere the game heard');
       note(`check:camera-framing: ${screen.name}: ${label} walked her nowhere — the tap went to ${went}`);
     }
-    report(screen, result);
+    report(screen, result, frames);
   }
   for (const [id, count] of selectedInsteadCount) {
     note(
@@ -845,7 +865,7 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
       await hold(page, keysFor(direction.x, direction.y), 2);
       await waitGame(page, STOP_SECONDS);
     });
-    report(screen, judge(`closest zoom ${closest.toFixed(2)} ${direction.name}`, frames, BAND, true));
+    report(screen, judge(`closest zoom ${closest.toFixed(2)} ${direction.name}`, frames, BAND, true), frames);
   }
   await page.evaluate(() => (window as any).game.camera.snapZoomTarget(1));
 
@@ -890,7 +910,7 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     const furthest = Math.max(...frames.map((f) => f.look));
     if (furthest < 1) note(`check:camera-framing: ${screen.name}: the drag ${name} did not move the view (${furthest.toFixed(2)} m)`);
     lookedFurthest = Math.max(lookedFurthest, furthest);
-    report(screen, judge(`drag ${name}, then walk`, frames, LOOK_BAND, false));
+    report(screen, judge(`drag ${name}, then walk`, frames, LOOK_BAND, false), frames);
   }
   if (part('drag') && lookedFurthest < 1) {
     fouls.push(`${screen.name}: the drags never moved the view (furthest ${lookedFurthest.toFixed(2)} m), so the look-around was not measured`);
@@ -930,7 +950,7 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     if (!(highest - lowest >= BRIDGE_CLIMB_M)) {
       fouls.push(`${screen.name}: ${name}: she rose only ${(highest - lowest).toFixed(2)} m (under ${BRIDGE_CLIMB_M} m), so the bridge's climb and drop were never walked`);
     }
-    report(screen, judge(name, frames, BAND, true));
+    report(screen, judge(name, frames, BAND, true), frames);
   }
   await bridge.context().close();
 }
@@ -952,7 +972,7 @@ async function reframe(page: Page, screen: Screen): Promise<void> {
       await hold(page, keysFor(0, -1), 2);
       await waitGame(page, STOP_SECONDS);
     });
-    report(screen, judge(label, frames, BAND, true));
+    report(screen, judge(label, frames, BAND, true), frames);
   };
   const settled = async (what: string, before: number): Promise<void> => {
     await waitGame(page, REFRAME_SETTLE_S);
