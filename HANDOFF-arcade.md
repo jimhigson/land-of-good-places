@@ -71,6 +71,8 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 ## Seed-5 restarts at 342b59c4 (arcade a tall obstacle) — config A
 - 0..19 all rejected: 12 by the BUILD (0,1,2,3,5,7,8,9,11,13,16,17), the rest by seed-specific
   measures (lattice, climbable trees 20/24 vs >24, detour, bridge paving, slide legs, pegs seam).
+- CORRECTION: the "~80%" below was a selected sample; the honest figure is A 12/20 = 60% build
+  failure (pooled A+B 18/29 vs C 3/13). Tell the Overseer if not yet done.
 - Overseer (2 Dec) asked: is the arcade's HEIGHT what fails the Sky Cruiser? Rule: a plot is a
   tall obstacle when it tops the car's underside at cruise, 6.04 m (`CRUISE_FLOOR` 6.2, #709);
   so 8–9 m would still count — only < ~6 m drops out. Measuring with one-lane probe solves
@@ -99,6 +101,38 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   feat/keeb-kerb-791: merge, then make the keychain charm (`art/models/keychains.ts`
   keebKerbKeyring) AND the attract screen (`arcadeRoomAssets.ts` drawKeebKerb) draw the checks
   and the ball shape from `look.ts` — no colours of their own. Keeb-Kerb-as-a-pet is NOT mine.
+
+## Seed 5 accepted r20 (2a066847), then the cruiser defect (2 Dec)
+- r20 accepted (placement 20d8a5ce5a6adbaf; arcade (34.61, 6.9), doormat (38.19, 10.49)).
+- Its boot warning "station platform is 0.0 m of track from the castle's level run" is a DEFECT:
+  loop leaves the station straight into the castle; the castle run (carved after the station)
+  lifts the stop: car boards 6.69 m over the ground above a deck built for 1.10 m. Screenshot
+  qa-screenshots arcade-791/cruiser/seed5-r20-station-lifted-side.png. Not on main's seed 5.
+- 661e4c22 invariant `skyCruiserStopsAtItsPlatform` (fact `cruiserStationBoarding`), red on
+  r20: "6.69 m … platform built for 1.10 m — 5.59 m above" (1 failed | 118 passed).
+- dd47c7fa solver: `boardsAtItsPlatform` added to the cruiser brief's `satisfies` (route.ts);
+  `castleCarved` + `stationAlong` are the single owners shared with the profile carve.
+- Re-solve: scratch worktree `arcade-solve2` (65d8b61d + ARCADE_RESTART_FROM patch),
+  `ARCADE_RESTART_FROM=20 LGP_SEEDS=5`, log scratchpad/arcade/solve-5e.log. Copy parks/5.json +
+  manifest back, validate here, run seed-5 invariants green, commit.
+- Seed 0 solved r3 in arcade-solve at 342b59c4 (old cruiser rule) — must be validated under
+  the new code before copying in.
+
+## Screens UV (Artist fix merged 65d8b61d)
+- art/arcade-building 587a7d5d merged; every screen/marquee upright, headless room shots on
+  qa-screenshots arcade-791/room-uvfix/. Sent to the Overseer.
+
+## Pet hook (#799 / PR #801)
+- Whichever of #792/#801 merges second calls `awardKeebKerbPet()` (src/world/building/shops/
+  keebKerbPet.ts) unconditionally next to the keychain award in world/arcade/keebKerbKeychain.ts.
+  #801 open as of 2 Dec → call left OUT; say so in the PR body. Never merge the pet branch here.
+
+## Plan-budget investigation (Overseer ask)
+- Plan-only lanes (scratchpad/arcade/plan-lane.sh, plan-only.mts, draws.py): A = 342b59c4 in
+  arcade-solve, G = arcade-ghost (arcade plot shrunk to r0.5 via ARCADE_GHOST=1 patch in
+  procgen/world/parkLayout.ts), C = origin/main in arcade-main (queued after A). Early: per-draw
+  success 3/32; G r21 failed where A r21 built → looks like chaos, not physical blocking.
+  Mechanism + procgen fix + before/after on the same restarts still TODO.
 
 ## Preview URLs
 - (per milestone)
