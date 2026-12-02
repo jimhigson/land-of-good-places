@@ -6480,7 +6480,7 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
     `${k.how} at ${link(k.at)}, asked to move ${Math.hypot(k.move[0], k.move[1]).toFixed(3)} m at ${k.fps} fps: carried ${k.moved.toFixed(2)} m to (${k.to.map((v) => v.toFixed(2)).join(', ')})${k.depth > 0 ? `, ${k.depth.toFixed(2)} m in stone` : ''}`;
   process.stderr.write(
     `bridge carry, seed ${seed}: ${c.bridges} bridge(s); ${c.spots} places risen from (${c.heights} heights) and ${c.marches} marches, ${c.resolves} resolves watched; ` +
-      `the furthest one carried her ${c.worst.toFixed(3)} m (a step is ${c.step.toFixed(3)}); ${c.carried} further than a step, ${c.masonry} into the masonry, ${c.leftInside} left her in stone, ${c.roseInto} heights the rise put her head in stone; ` +
+      `the furthest one carried her ${c.worst.toFixed(3)} m (a step is ${c.step.toFixed(3)}); ${c.carried} further than a step (${c.carriedMarching} of them marching), ${c.masonry} into the masonry, ${c.leftInside} left her in stone, ${c.roseInto} heights the rise put her head in stone; ` +
       `lab: unguarded resolve chained ${c.lab.chainUnguarded.toFixed(2)} m, her head rose to ${c.lab.roseTo.toFixed(3)} under a lowest underside of ${c.lab.lowestOverHer.toFixed(3)}, a step from there carried her ${c.lab.steppedMoved.toFixed(3)} m; ` +
       `control: masonry seen ${c.control.masonrySeen}/${c.control.masonryAsked} behind the faces, ${c.control.tunnelSeenAsMasonry}/${c.control.tunnelAsked} in the tunnels\n`,
   );

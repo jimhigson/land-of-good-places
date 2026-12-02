@@ -67,6 +67,8 @@ export interface BridgeCarryFacts {
   readonly worst: number;
   /** Calls that carried her further than a step: the count and the first few. */
   readonly carried: number;
+  /** Of those, how many the game's own movement made (marching), rather than the rise. */
+  readonly carriedMarching: number;
   readonly carriedCases: readonly BridgeCarryCase[];
   /** Calls that left her in a bridge's masonry. */
   readonly masonry: number;
@@ -164,6 +166,7 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
   let resolves = 0;
   let worst = 0;
   let carried = 0;
+  let carriedMarching = 0;
   let masonry = 0;
   let leftInside = 0;
   let roseInto = 0;
@@ -178,6 +181,7 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
     const one = (): BridgeCarryCase => ({ how, at: [x, y, z], move: [dx, dz], fps, moved, to: [to.x, to.y, to.z], depth });
     if (moved > STEP) {
       carried += 1;
+      if (how === 'marching') carriedMarching += 1;
       if (carriedCases.length < KEEP) carriedCases.push(one());
     }
     if (inMasonry(to.x, to.z, to.y)) {
@@ -314,6 +318,7 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
     step: STEP,
     worst,
     carried,
+    carriedMarching,
     carriedCases,
     masonry,
     masonryCases,
