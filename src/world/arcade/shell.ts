@@ -55,6 +55,12 @@ import {
 /** One solid of the building, building-local, with its drawn underside and top. */
 interface ShellBox {
   readonly what: string;
+  /**
+   * The collision kind: the roof's own, so `check:solids` asserts she never
+   * reaches it (its `ROOF_KINDS`), and the control deck's, a canopy over the
+   * door far above any jump; everything else is the walls.
+   */
+  readonly kind?: 'arcade roof' | 'arcade control deck';
   readonly minX: number;
   readonly maxX: number;
   readonly minZ: number;
@@ -91,8 +97,8 @@ export function arcadeShellBoxes(): readonly ShellBox[] {
     // vestibule, the shell above the deck to its roof (back to the screen's
     // front), and the deck itself, out to its front edge.
     { what: 'the lintel over the vestibule', minX: vest.minX, maxX: vest.maxX, minZ: vest.minZ, maxZ: vest.maxZ, base: ARCADE_DOOR_HEIGHT, top: under },
-    { what: 'the shell above the deck', minX: body.minX, maxX: body.maxX, minZ: body.minZ, maxZ: screenFront, base: under, top: roof },
-    { what: 'the control deck', minX: deck.min.x, maxX: deck.max.x, minZ: screenFront, maxZ: deck.max.z, base: under, top: deck.max.y },
+    { what: 'the shell above the deck', kind: 'arcade roof', minX: body.minX, maxX: body.maxX, minZ: body.minZ, maxZ: screenFront, base: under, top: roof },
+    { what: 'the control deck', kind: 'arcade control deck', minX: deck.min.x, maxX: deck.max.x, minZ: screenFront, maxZ: deck.max.z, base: under, top: deck.max.y },
   ];
 }
 
@@ -116,17 +122,17 @@ export function registerArcadeShellCollision(collision: CollisionWorld, frame: B
   // building's own +X: what `addBox` turns a box by.
   const yaw = Math.atan2(across.z - origin.z, across.x - origin.x);
   const at = new Vector3();
-  collision.kinded('arcade walls', () => {
-    for (const piece of arcadeShellBoxes()) {
-      const cx = (piece.minX + piece.maxX) / 2;
-      const cz = (piece.minZ + piece.maxZ) / 2;
-      const centre = frame.foot(cx, cz);
-      const top = frame.toWorld(cx, piece.top, cz, at).y;
-      const base = piece.base === -Infinity ? -Infinity : frame.toWorld(cx, piece.base, cz, at).y;
-      const box = collision.addBox(centre.x, centre.z, (piece.maxX - piece.minX) / 2, (piece.maxZ - piece.minZ) / 2, yaw, 0, top, false, true, base);
-      solids.push({ what: piece.what, box });
-    }
-  });
+  for (const piece of arcadeShellBoxes()) {
+    const cx = (piece.minX + piece.maxX) / 2;
+    const cz = (piece.minZ + piece.maxZ) / 2;
+    const centre = frame.foot(cx, cz);
+    const top = frame.toWorld(cx, piece.top, cz, at).y;
+    const base = piece.base === -Infinity ? -Infinity : frame.toWorld(cx, piece.base, cz, at).y;
+    const box = collision.kinded(piece.kind ?? 'arcade walls', () =>
+      collision.addBox(centre.x, centre.z, (piece.maxX - piece.minX) / 2, (piece.maxZ - piece.minZ) / 2, yaw, 0, top, false, true, base),
+    );
+    solids.push({ what: piece.what, box });
+  }
   return solids;
 }
 

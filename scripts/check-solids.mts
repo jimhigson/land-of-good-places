@@ -315,6 +315,7 @@ const sample = park.sample;
  * - Out of the park: clause 7, at every height.
  */
 const ROOF_KINDS: Readonly<Record<string, string>> = {
+  'arcade roof': "the arcade's roof",
   'castle roof deck': "the castle's roof",
   'library roof': "the library's roof",
   'reptile house roof': "the reptile house's roof",
