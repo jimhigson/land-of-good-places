@@ -176,3 +176,11 @@ platform. #807 merges main after their fix; coverage commits stay in #807.
   with the canopy, hold and walk-in-at-both-stations instrument fixes.
 - Seed 5's Bluebell Halt walk-in is red until a029698's riders-never-push PR lands
   (the rider nudge, round 5); #807 merges main after it.
+- Gates on 40067bc6 alone: test:procgen 56/56 files, 2240/2240, exit 0; build exit 0;
+  check exit 1 at check:solids-park, only the seed-5 Bluebell Halt walk-in (rider
+  nudge), so the 49 steps after it did not run.
+- a029698's fix is branch fix/riders-walled-off (ff755c02). Scratch worktree
+  station-combo = 40067bc6 + that branch (one conflict at clause 13's `let stop`,
+  kept both: their live riders count, my second-station start). Seed-5
+  check:solids-park there: both walk-ins green, check:solids OK, exit 0. Full
+  check/procgen/build running there.
