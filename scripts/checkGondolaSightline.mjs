@@ -48,6 +48,10 @@ const RIDERS = [
   { id: 'pet.mouse', top: 1.46, width: 0.866, depth: 1.01 },
   { id: 'pet.puff', top: 1.46, width: 1.201, depth: 1.264 },
   { id: 'pet.ripika', top: 1.48, width: 1.206, depth: 0.86 },
+  // Keeb-Kerb (#799): ears folded to `earDroop` 0.6. At the game's own spread
+  // it measured 1.606 m wide, and an outer chair put its ear 1.853 m out
+  // against the 1.8 m glass — this row is what said so.
+  { id: 'pet.keebKerb', top: 1.46, width: 1.317, depth: 1.091 },
   { id: 'toy.biscuit', top: 1.16, width: 0.984, depth: 0.892 },
   { id: 'toy.star', top: 0.37, width: 0.378, depth: 0.312 },
   // A balloon's origin is the bottom of its string, so it is tied to the
