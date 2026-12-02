@@ -1,7 +1,7 @@
 import { Box3, Group, Vector3 } from 'three';
 import { Rng } from '../../core/mathUtils';
 import { PLAYER_MAX_SPEED } from '../../core/constants';
-import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
+import { createPet, PET_RENDER_HEIGHT, type PetKind } from '../../art/models/pets';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../art/models/ripika';
 import type { CreatureHandle } from '../../art/style/asset';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -13,8 +13,7 @@ import { pressZone, type InteractZone } from '../interact';
 import { shopItem } from './shops/catalogue';
 import { KEEB_KERB_PET } from './shops/keebKerbPet';
 import { gameStore } from '../../state';
-import { roofBurrows, roofMeadow, MEADOW_GRASS_HEIGHT, type Burrow } from './roofMeadow';
-import { CASTLE_FLOORS } from './floors';
+import type { Burrow } from './roofMeadow';
 
 /**
  * **Wild pets in the roof garden's long grass** (issue #406).
@@ -85,9 +84,6 @@ import { CASTLE_FLOORS } from './floors';
  * of `Selection.commitZone` for free rather than being built here.
  */
 
-/** How many wild ones are out at once. */
-const POPULATION = 4;
-
 /**
  * Top speed of a bolt, in m/s, against the player's {@link PLAYER_MAX_SPEED}
  * of 7.4.
@@ -143,13 +139,15 @@ const ANNOUNCE_SECONDS = 4;
 const ARRIVE_RADIUS = 0.8;
 
 /**
- * The most unseen time the roof lives on her arrival: enough for an empty roof
- * to fill — the first emergence, then every place surfacing at the slowest
- * respawn. Anything older than this changes nothing she could tell apart: a
- * roof that has been full for a minute and one that has been full for an hour
- * look the same.
+ * The most unseen time a habitat lives on her arrival: enough for an empty one
+ * to fill to `population` — the first emergence, then every place surfacing at
+ * the slowest respawn. Anything older than this changes nothing she could tell
+ * apart: a roof that has been full for a minute and one that has been full for
+ * an hour look the same.
  */
-const CATCH_UP_SECONDS = FIRST_EMERGENCE + POPULATION * (RESPAWN_DELAY[1] + EMERGE_SECONDS);
+function catchUpSeconds(population: number): number {
+  return FIRST_EMERGENCE + population * (RESPAWN_DELAY[1] + EMERGE_SECONDS);
+}
 
 /**
  * The step that unseen time is lived in. Coarse — the whole point is to be
@@ -182,7 +180,7 @@ const CATALOGUE_FOR_KIND: Readonly<Record<PetKind, string>> = {
 
 /**
  * **Where wild ones live, and who.** The roof garden's long grass is one
- * habitat ({@link roofHabitat}); the arcade's room is the other
+ * habitat (`roofWildlife.ts`); the arcade's room is the other
  * (`world/arcade/wildKeebKerb.ts`). Everything about the chase — the bursts,
  * the 80% flee, the catch radius, "Catch it!" — is this class's, and is the
  * same in both: a habitat only says where they may be and who comes.
@@ -207,6 +205,12 @@ export interface WildHabitat {
    * none: a creature is simply there, standing, and never leaves.
    */
   readonly burrows: readonly Burrow[] | null;
+  /**
+   * How far a creature sinks down a burrow to be gone, metres: deeper than
+   * whatever it hides in, so not even its ears are left standing in the hole.
+   * Zero where there are no burrows.
+   */
+  readonly sinkDepth: number;
   /** Who may come out next. */
   readonly kinds: readonly PetKind[];
   /** How many may be out at once, asked before every emergence: zero stops them coming. */
@@ -218,25 +222,6 @@ export interface WildHabitat {
    * is a fair run (the meadow, which has nothing standing in it).
    */
   readonly clearRun?: (fromX: number, fromZ: number, toX: number, toZ: number, radius: number) => boolean;
-}
-
-/**
- * **The roof garden's long grass** — the meadow's cells, its burrows, and
- * every kind there is except Keeb-Kerb, which she catches in the arcade and
- * nowhere else (Jim, 2 Dec 2026; `keebKerbPet.ts`).
- */
-export function roofHabitat(deck: number): WildHabitat {
-  const floor = CASTLE_FLOORS[deck];
-  return {
-    name: `${deck}`,
-    seed: 0x1d0e + deck * 31,
-    originX: floor?.originX ?? 0,
-    originZ: floor?.originZ ?? 0,
-    cells: roofMeadow(deck).cells,
-    burrows: roofBurrows(deck),
-    kinds: PET_KINDS.filter((kind) => kind !== 'keebKerb'),
-    population: () => POPULATION,
-  };
 }
 
 type Phase = 'emerging' | 'roaming' | 'leaving' | 'diving';
@@ -273,6 +258,12 @@ export class WildPets {
 
   private readonly camera: IsoCamera;
   private readonly habitat: WildHabitat;
+  /**
+   * Where the top of a pet is, for the announcement's anchor and for how far a
+   * creature sinks when it dives: a pet's height, or the habitat's
+   * {@link WildHabitat.sinkDepth} where that is deeper.
+   */
+  private readonly petTop: number;
   private readonly rng: Rng;
   private readonly burrows: readonly Burrow[];
   private readonly cells: readonly { readonly x: number; readonly z: number }[];
@@ -332,9 +323,7 @@ export class WildPets {
   private readonly originX: number;
   private readonly originZ: number;
 
-  /** A castle deck's roof garden ({@link roofHabitat}), or any other habitat. */
-  constructor(where: number | WildHabitat, camera: IsoCamera) {
-    const habitat = typeof where === 'number' ? roofHabitat(where) : where;
+  constructor(habitat: WildHabitat, camera: IsoCamera) {
     this.camera = camera;
     this.habitat = habitat;
     this.root.name = `wild-pets-${habitat.name}`;
@@ -343,6 +332,7 @@ export class WildPets {
     this.cells = habitat.cells;
     this.originX = habitat.originX;
     this.originZ = habitat.originZ;
+    this.petTop = Math.max(PET_RENDER_HEIGHT, habitat.sinkDepth);
     this.root.add(this.bubble.sprite);
   }
 
@@ -359,8 +349,21 @@ export class WildPets {
   }
 
   /** How many are out right now, for the checks: the arcade's Keeb-Kerb is one, and none once caught. */
-  get out(): readonly { readonly kind: PetKind; readonly uid: string; readonly x: number; readonly z: number }[] {
-    return this.live.map((one) => ({ kind: one.kind, uid: one.uid, x: this.originX + one.x, z: this.originZ + one.z }));
+  get out(): readonly {
+    readonly kind: PetKind;
+    readonly uid: string;
+    /** World metres. */
+    readonly x: number;
+    readonly z: number;
+    readonly radius: number;
+  }[] {
+    return this.live.map((one) => ({
+      kind: one.kind,
+      uid: one.uid,
+      x: this.originX + one.x,
+      z: this.originZ + one.z,
+      radius: one.radius,
+    }));
   }
 
   /**
@@ -402,15 +405,15 @@ export class WildPets {
    * the promise in `Building.update` that she arrives to a roof that was
    * already going, now that nothing runs while it is not drawn.
    *
-   * At most {@link CATCH_UP_SECONDS} — long enough for an empty roof to fill
-   * to {@link POPULATION} — in steps of {@link CATCH_UP_STEP}, which no
+   * At most {@link catchUpSeconds} — long enough for an empty roof to fill
+   * to its population — in steps of {@link CATCH_UP_STEP}, which no
    * creature can overshoot a destination in (`BURST_SPEED × CATCH_UP_STEP` is
    * under `ARRIVE_RADIUS`). It runs on the first frame the roof is drawn,
    * which is behind the lift's iris, with her already standing at the lift:
    * so the animals have been fleeing *her*, and none is diving beside her.
    */
   private catchUp(elapsed: number): void {
-    const owed = Math.min(this.unseen, CATCH_UP_SECONDS);
+    const owed = Math.min(this.unseen, catchUpSeconds(this.habitat.population()));
     this.unseen = 0;
     const steps = Math.ceil(owed / CATCH_UP_STEP);
     if (steps === 0) return;
@@ -498,7 +501,7 @@ export class WildPets {
   private sizeAnnouncement(): void {
     const one = this.announcing;
     if (!one || this.announceLeft <= 0) return;
-    this.bubble.anchorAt(one.x, PET_TOP + 0.5, one.z);
+    this.bubble.anchorAt(one.x, this.petTop + 0.5, one.z);
     this.bubble.updateScreenSize(this.camera);
   }
 
@@ -521,7 +524,7 @@ export class WildPets {
       const t = Math.min(1, one.phaseAge / EMERGE_SECONDS);
       // Rises out of the hole rather than fading in: a creature that pops up is
       // a creature that came from somewhere.
-      one.handle.root.position.y = (t - 1) * PET_TOP;
+      one.handle.root.position.y = (t - 1) * this.petTop;
       if (t >= 1) {
         one.handle.root.position.y = 0;
         this.beginRoaming(one);
@@ -531,7 +534,7 @@ export class WildPets {
 
     if (one.phase === 'diving') {
       const t = Math.min(1, one.phaseAge / DIVE_SECONDS);
-      one.handle.root.position.y = -t * PET_TOP;
+      one.handle.root.position.y = -t * this.petTop;
       return;
     }
 
@@ -678,7 +681,7 @@ export class WildPets {
    *
    * — so it `continue`d on every burrow and handed back `null` forever. The
    * creature could therefore never enter `leaving`, never dive, and never make
-   * room for the next one: with a population cap of {@link POPULATION}, the
+   * room for the next one: with a population cap of four (`ROOF_POPULATION`), the
    * roof filled up with four animals within the first fifteen seconds and then
    * stayed **completely static for the rest of the session**. Half of the
    * feature — "dives into a different one and is removed, new ones emerge" —
@@ -750,7 +753,7 @@ export class WildPets {
       walkPhase: 0,
       radius,
     };
-    handle.root.position.set(one.x, burrowless ? 0 : -PET_TOP, one.z);
+    handle.root.position.set(one.x, burrowless ? 0 : -this.petTop, one.z);
     handle.root.rotation.y = one.yaw;
     this.root.add(handle.root);
     this.live.push(one);
@@ -836,12 +839,6 @@ export class WildPets {
     this.live.splice(index, 1);
   }
 }
-
-/** Where the top of a pet is, for the announcement anchor and for how far a
- *  creature sinks when it dives. Taller than the grass on purpose — a diving
- *  animal must disappear, and `MEADOW_GRASS_HEIGHT` alone would leave its ears
- *  standing in the hole. */
-const PET_TOP = Math.max(1.46, MEADOW_GRASS_HEIGHT + 0.8);
 
 /** How far from her a burrowless creature may first be standing, metres. */
 const STANDING_START_AWAY = 4;

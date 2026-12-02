@@ -1,6 +1,5 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../Collision';
-import { CLEAR_TOLERANCE } from '../dismount';
 import type { WildHabitat } from '../building/WildPets';
 import { ownsKeebKerb } from '../building/shops/keebKerbPet';
 import { gameStore } from '../../state';
@@ -29,6 +28,13 @@ import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, 
 const CELL = 0.5;
 /** Steps along a run that are asked whether they are clear, metres apart: well under any patch it must miss. */
 const RUN_STEP = 0.2;
+/**
+ * A little more room than its radius on every step of a run it considers: a
+ * straight run asked at {@link RUN_STEP} could otherwise shave the corner of a
+ * keep-out between two steps, by the chord's sagitta (under a centimetre at
+ * these sizes). This is what makes "clear at every frame" true, not nearly.
+ */
+const RUN_MARGIN = 0.02;
 /** How tall the creature stands, for the collision world's height-aware question. Keeb-Kerb is 1.46 m. */
 const CREATURE_HEIGHT = 1.5;
 
@@ -52,7 +58,7 @@ export function arcadeHabitat(collision: CollisionWorld): WildHabitat {
   const clearAt = (x: number, z: number, radius: number): boolean => {
     if (!arcadeFloorClear(x, z, radius)) return false;
     probe.set(ARCADE_ORIGIN_X + x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + z);
-    return collision.deepestSolidOverlap(probe, radius, 0, undefined, CREATURE_HEIGHT) <= CLEAR_TOLERANCE;
+    return collision.deepestSolidOverlap(probe, radius, 0, undefined, CREATURE_HEIGHT) === 0;
   };
   return {
     name: 'arcade',
@@ -61,6 +67,7 @@ export function arcadeHabitat(collision: CollisionWorld): WildHabitat {
     originZ: ARCADE_ORIGIN_Z,
     cells: floorCells(),
     burrows: null,
+    sinkDepth: 0,
     kinds: ['keebKerb'],
     population: () => (ownsKeebKerb(gameStore.get()) ? 0 : 1),
     clearRun: (fromX, fromZ, toX, toZ, radius) => {
@@ -70,7 +77,7 @@ export function arcadeHabitat(collision: CollisionWorld): WildHabitat {
       // itself somewhere it should not be may always run out of it.
       for (let i = 1; i <= steps; i += 1) {
         const t = i / steps;
-        if (!clearAt(fromX + (toX - fromX) * t, fromZ + (toZ - fromZ) * t, radius)) return false;
+        if (!clearAt(fromX + (toX - fromX) * t, fromZ + (toZ - fromZ) * t, radius + RUN_MARGIN)) return false;
       }
       return true;
     },

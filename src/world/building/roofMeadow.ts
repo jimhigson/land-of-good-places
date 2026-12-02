@@ -120,8 +120,8 @@ const TUFTS_PER_CELL = 3;
  * taller and the animals vanish, which fails the whole point of putting them
  * there.
  *
- * Nothing else needs telling. `WildPets`' `PET_TOP` is already
- * `MEADOW_GRASS_HEIGHT + 0.8`, so how far a diving creature sinks moves with
+ * Nothing else needs telling. The roof's `sinkDepth` (`roofWildlife.ts`) is
+ * already `MEADOW_GRASS_HEIGHT + 0.8`, so how far a diving creature sinks moves with
  * this; {@link TUFT_BLADE_REACH} and so {@link KEEP_OUT_MARGIN} are derived
  * from it, so taller grass keeps further off the things a child must reach.
  *
