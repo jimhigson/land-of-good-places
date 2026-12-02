@@ -2435,10 +2435,7 @@ export class HotelInterior {
    */
   leaveNow(then: () => void): boolean {
     if (!this.inside) return false;
-    this.spaces.changeTo(() => {
-      this.leaveToPark();
-      then();
-    });
+    this.spaces.changeTo(() => this.leaveToPark(), undefined, then);
     return true;
   }
 

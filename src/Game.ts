@@ -1531,10 +1531,11 @@ export class Game {
   /**
    * **Out of the building she is in, through its own front door** — the map's
    * pick from inside (#789). The building's `leaveNow`: its door's own change
-   * of space and midpoint. `then` (the walk, or the attraction) runs behind the
-   * still-shut iris once she is on the doormat, after the frame's zone list is
+   * of space and midpoint. `then` (the walk, or the attraction) runs once the
+   * iris has opened on her standing at the door, after the frame's zone list is
    * forgotten — it was the room's, and the walk and the attraction it uses ask
-   * the park's.
+   * the park's. Not if something else has her by then: she is no longer in the
+   * park, or something is riding her.
    */
   private leaveBuilding(then: () => void): boolean {
     const { x, z } = this.player.position;
@@ -1545,6 +1546,8 @@ export class Game {
     // `SpaceManager.changeTo`, which cancels it (`cancelWalk`) itself.
     return building.leaveNow(() => {
       this.zoneCacheFrame = -1;
+      const at = this.player.position;
+      if (spaceAt(at.x, at.z) !== SPACE_GARDEN || this.player.riding) return;
       then();
     });
   }
@@ -1687,7 +1690,7 @@ export class Game {
   private interiorControls(): InteriorControls {
     return {
       cancelWalk: () => this.tapNavigator.cancel(),
-      iris: (midpoint, ready) => this.transitions.irisWipe(midpoint, undefined, ready),
+      iris: (midpoint, ready, opened) => this.transitions.irisWipe(midpoint, opened, ready),
       flash: () => this.transitions.flash(),
       snapCamera: () => this.camera.snapTo(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is

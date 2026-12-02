@@ -316,8 +316,13 @@ export interface InteriorControls {
    * closed iris rather than a frozen frame. A function is called only once
    * the iris is shut, so the work it starts is never on a frame she sees
    * (`SpaceManager.changeToFurnished`).
+   *
+   * With `opened`, that runs once the iris is **open again** — for what must
+   * start on a frame she can see, not behind the iris: the park map's walk
+   * out of a door (#794 QA: started at the midpoint, she was already metres
+   * down the path on the first frame anyone saw).
    */
-  iris(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>)): void;
+  iris(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void;
   /** A soft blink. */
   flash(): void;
   /** Put the camera exactly on the player, with no travelling. */
@@ -1828,15 +1833,13 @@ export class Building implements GameSystem {
    * from inside (#789). The door's own change of space and the door's own
    * midpoint ({@link leaveInterior}); the mall is the only floor with a door,
    * so from the hall or the roof this is the door she would reach by the lift.
-   * `then` runs behind the shut iris, once she is outside.
+   * `then` runs once the iris is open again, so the first frame she is seen
+   * on is the doormat (`LeavableBuilding.leaveNow`).
    */
   leaveNow(then: () => void): boolean {
     const player = this.player;
     if (!player || player.riding || !this.inside || this.ride || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => {
-      this.leaveInterior();
-      then();
-    });
+    this.spaces.changeTo(() => this.leaveInterior(), undefined, then);
     return true;
   }
 

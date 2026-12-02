@@ -39,7 +39,9 @@ export interface LeavableBuilding {
   wayOut(): WayOut | null;
   /**
    * **Out through that door now**, from anywhere inside, behind the door's own
-   * iris; `then` runs behind the still-shut iris once she is standing outside.
+   * iris; `then` runs once that iris is open again, so the first frame anyone
+   * sees has her standing on this door's spot (#794 QA: run behind the iris,
+   * the walk it starts had her metres down the path before she was seen).
    * False, with nothing done, when it cannot happen now (a change of space
    * already running, a ride holding her, no door into the park).
    */

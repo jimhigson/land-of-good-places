@@ -61,7 +61,8 @@ import type { WayOut } from '../world/wayOut';
  * `TapNavigator.navigateTo` — the same walk everything else in the game uses,
  * not a second movement system. From inside a building she is first taken out
  * through its own front door (`ParkMapDeps.leaveBuilding`: the door's own
- * change of space, behind its iris), and the walk starts from the doormat. A
+ * change of space, behind its iris), and the walk starts from the doormat once
+ * that iris has opened on her. A
  * tap on a wall or off the edge of the park politely refuses with a little
  * wobble instead of doing something odd — decided before she is taken out, so a
  * refused pick never moves her.
@@ -771,7 +772,7 @@ export class ParkMap {
       return;
     }
     // Out through her own front door first — the door's own change of space,
-    // behind its iris — and the walk starts from the doormat.
+    // behind its iris — and the walk starts from the doormat once it has opened.
     if (!this.deps.leaveBuilding(go)) {
       this.showRefusal(clientX, clientY, 'Not just now!');
       return;

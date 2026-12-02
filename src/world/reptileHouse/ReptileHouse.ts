@@ -756,10 +756,7 @@ export class ReptileHouse implements GameSystem {
   leaveNow(then: () => void): boolean {
     const player = this.player;
     if (!player || player.riding || !this.inside || this.spaces.isChanging || !this.wayOut()) return false;
-    this.spaces.changeTo(() => {
-      this.leaveToOutside();
-      then();
-    });
+    this.spaces.changeTo(() => this.leaveToOutside(), undefined, then);
     return true;
   }
 

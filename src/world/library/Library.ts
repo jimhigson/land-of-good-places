@@ -1365,10 +1365,7 @@ export class Library implements GameSystem {
   leaveNow(then: () => void): boolean {
     const player = this.player;
     if (!player || player.riding || !this.inside || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => {
-      this.standOutside();
-      then();
-    });
+    this.spaces.changeTo(() => this.standOutside(), undefined, then);
     return true;
   }
 
