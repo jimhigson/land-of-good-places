@@ -7,13 +7,14 @@
  *
  * | ability | carried by | what X does |
  * |---------|------------|-------------|
- * | Bubble  | Bubbo (a walker with a bubble on its head) | blows a bubble that floats ahead and traps a creature |
+ * | Bubble  | Bubbo (a walker with a bubble on its head) | blows a bubble that floats ahead and pops the first creature it meets |
  * | Spark   | Zippit (a walker with a spark on a stalk)   | a little zap all round her: pops creatures, cracks star blocks |
  * | Leaf    | Leafling (a flyer under a big leaf)         | a spinning glide forwards, popping whatever she spins into |
  * | Boing   | Boinker (a hopper on a spring)              | on the ground a huge bounce; in the air a stomp that shakes the ground |
  *
- * Drop one with S, ↓ or Q (or by tapping its badge): it pops out as a star
- * she can inhale again. Holding X to inhale while she has one swaps it.
+ * Drop one with S, ↓ or Q (or by tapping its badge, bottom left): it pops
+ * out as a star she can inhale again. Holding X while she has one inhales,
+ * and swallowing another ability creature swaps it (the old one pops out).
  *
  * Plain data, no three.js: the sim, the view, the HUD and the creatures all
  * read it. These are game-only; what Keeb-Kerb itself looks like stays in
@@ -37,6 +38,8 @@ export interface AbilityInfo {
   readonly accent: number;
   /** One line said when she gains it. */
   readonly tip: string;
+  /** The action button's word while she has it. */
+  readonly verb: string;
 }
 
 export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
@@ -48,6 +51,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0x8fd8ff,
     accent: 0xe6f8ff,
     tip: 'Bubble! Press X to blow bubbles!',
+    verb: 'Bubble',
   },
   spark: {
     name: 'Spark',
@@ -57,6 +61,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0xffd23f,
     accent: 0xfff3a0,
     tip: 'Spark! Press X to zap!',
+    verb: 'Zap!',
   },
   leaf: {
     name: 'Leaf',
@@ -66,6 +71,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0x6fcf5a,
     accent: 0xc2f28f,
     tip: 'Leaf! Press X to spin and glide!',
+    verb: 'Spin!',
   },
   boing: {
     name: 'Boing',
@@ -75,6 +81,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: 0xb28cff,
     accent: 0xe4d6ff,
     tip: 'Boing! Press X to bounce — and again to stomp!',
+    verb: 'Boing!',
   },
 };
 

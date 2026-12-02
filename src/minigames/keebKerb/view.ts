@@ -17,6 +17,7 @@ import {
   Quaternion,
   Scene,
   SphereGeometry,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import { toonMaterial } from '../../art/style/materials';
@@ -51,6 +52,8 @@ import {
   type SimEvent,
 } from './sim';
 import type { KeebKerbExpression } from './figure';
+import { ABILITIES, ABILITY, type Ability } from './abilities';
+import { TrinketKit } from './trinkets';
 
 /**
  * **What the game looks like** — a side-on diorama, read from the sim every
@@ -124,6 +127,8 @@ export class KeebView {
   readonly camera = new OrthographicCamera(-1, 1, 1, -1, 1, 120);
 
   private readonly kit = new PropKit();
+  /** The creatures' copy-ability trinkets. */
+  private readonly trinketKit = new TrinketKit();
   private readonly levelMaterial = toonMaterial(0xffffff);
   private readonly farMaterial = toonMaterial(0xffffff);
   private readonly skyMaterial = new MeshBasicMaterial({ vertexColors: true, depthWrite: false });
@@ -140,6 +145,17 @@ export class KeebView {
   private readonly streaks: Mesh[] = [];
   private readonly stars: Mesh[] = [];
   private readonly puffs: Mesh[] = [];
+  /** Blown bubbles (Bubble), one per shot slot. */
+  private readonly bubbles: Mesh[] = [];
+  /** Spark's zap: spikes round her while it lasts. */
+  private readonly zap = new Group();
+  /** Boing's stomp: a ring rolling out along the ground. */
+  private readonly shockRing: Mesh;
+  private shockAge = 99;
+  /** A dropped ability: its star, one per ability, the one dropped shown. */
+  private readonly droppedStars = new Map<Ability, Mesh>();
+  private spinAngle = 0;
+  private shake = 0;
 
   private readonly sparkleMesh: InstancedMesh;
   private readonly sparkles: Sparkle[] = [];
@@ -220,6 +236,44 @@ export class KeebView {
       puff.visible = false;
       this.scene.add(puff);
       this.puffs.push(puff);
+    }
+
+    // Copy abilities: everything built now, shown and hidden in play.
+    const bubbleGlass = toonMaterial(ABILITY.bubble.colour, { transparent: true, opacity: 0.5 });
+    this.kit.own(bubbleGlass);
+    for (let i = 0; i < 4; i++) {
+      const bubble = new Mesh(this.kit.sphere, bubbleGlass);
+      bubble.scale.setScalar(0.7);
+      bubble.visible = false;
+      const glint = new Mesh(this.kit.smallSphere, this.kit.pole);
+      glint.scale.set(0.16, 0.1, 0.05);
+      glint.position.set(-0.17, 0.2, 0.4);
+      glint.rotation.z = 0.6;
+      bubble.add(glint);
+      this.scene.add(bubble);
+      this.bubbles.push(bubble);
+    }
+    const zapMaterial = this.kit.toon(ABILITY.spark.colour, ABILITY.spark.accent);
+    const zapGeometry = this.kit.geometry(new OctahedronGeometry(0.22, 0));
+    for (let i = 0; i < 10; i++) {
+      const spike = new Mesh(zapGeometry, zapMaterial);
+      const angle = (i / 10) * Math.PI * 2;
+      spike.position.set(Math.cos(angle), Math.sin(angle), 0.3);
+      spike.scale.set(0.6, 1.6, 0.6);
+      spike.rotation.z = angle - Math.PI / 2;
+      this.zap.add(spike);
+    }
+    this.zap.visible = false;
+    this.scene.add(this.zap);
+    this.shockRing = new Mesh(this.kit.geometry(new TorusGeometry(1, 0.12, 6, 32)), this.kit.toon(ABILITY.boing.accent));
+    this.shockRing.rotation.x = Math.PI / 2;
+    this.shockRing.visible = false;
+    this.scene.add(this.shockRing);
+    for (const ability of ABILITIES) {
+      const star = new Mesh(this.kit.starGeometry, this.kit.toon(ABILITY[ability].colour, ABILITY[ability].accent));
+      star.visible = false;
+      this.scene.add(star);
+      this.droppedStars.set(ability, star);
     }
 
     // Sparkles: one instanced mesh with every instance's colour set now, so a
@@ -409,7 +463,7 @@ export class KeebView {
     // The things that move or change.
     const materials = enemyMaterials(this.kit, theme);
     const enemies = level.enemies.map((enemy) => {
-      const model = createEnemy(this.kit, theme, enemy.kind === 'flyer', materials);
+      const model = createEnemy(this.kit, theme, enemy.kind === 'flyer', materials, enemy.ability, this.trinketKit);
       group.add(model.root);
       return model;
     });
@@ -453,6 +507,8 @@ export class KeebView {
     this.happyFor = 0;
     this.squash = 0;
     this.squashSpeed = 0;
+    this.shockAge = 99;
+    this.shake = 0;
     for (const berry of view.berries) berry.visible = true;
     for (const block of view.blocks.values()) block.visible = true;
     for (const flag of view.flags) {
@@ -511,8 +567,11 @@ export class KeebView {
     this.cameraX = damp(this.cameraX, target.x, TUNING.cameraLagX, dt);
     this.cameraY = damp(this.cameraY, target.y, hero.onGround ? TUNING.cameraLagGround : TUNING.cameraLagAir, dt);
     const lift = Math.sin(TILT) * CAMERA_DISTANCE;
-    this.camera.position.set(this.cameraX, this.cameraY + lift, Math.cos(TILT) * CAMERA_DISTANCE);
-    this.camera.lookAt(this.cameraX, this.cameraY, 0);
+    // A stomp shakes the world a little.
+    this.shake = Math.max(0, this.shake - dt);
+    const shakeY = this.shake > 0 ? Math.sin(this.time * 70) * this.shake * 0.5 : 0;
+    this.camera.position.set(this.cameraX, this.cameraY + lift + shakeY, Math.cos(TILT) * CAMERA_DISTANCE);
+    this.camera.lookAt(this.cameraX, this.cameraY + shakeY, 0);
     this.sky.scale.set(this.viewWidth * 1.2, this.viewHeight * 1.2, 1);
     view.far.position.x = this.cameraX * 0.55;
     view.far.position.y = this.cameraY * 0.3;
@@ -527,6 +586,11 @@ export class KeebView {
     this.walk += (Math.abs(hero.vx) / TUNING.walkSpeed) * dt * 3;
     this.happyFor = Math.max(0, this.happyFor - dt);
     const inBubble = hero.bubble > 0;
+    // A Leaf spin turns her right round; otherwise she settles back to facing out.
+    const spinning = hero.ability === 'leaf' && hero.abilityTime > 0;
+    if (spinning) this.spinAngle += dt * 26;
+    else this.spinAngle = damp(this.spinAngle % (Math.PI * 2), 0, 0.05, dt);
+    const busy = hero.stomping || (hero.abilityTime > 0 && hero.ability !== null) ? 1 : 0;
     this.hero.root.position.set(hero.x, hero.y, 0);
     if (inBubble) {
       // Float up out of the pit and drift home: purely a picture, the sim
@@ -548,7 +612,37 @@ export class KeebView {
       expression: this.expressionOf(hero),
       grin: this.happyFor > 0 ? 1 : 0,
       dt,
+      ability: hero.ability,
+      busy,
+      spin: this.spinAngle,
     });
+
+    // ---- copy abilities
+    const zapping = hero.ability === 'spark' && hero.abilityTime > 0;
+    this.zap.visible = zapping;
+    if (zapping) {
+      const t = 1 - hero.abilityTime / TUNING.sparkTime;
+      this.zap.position.set(hero.x, hero.y + HERO_HEIGHT * 0.5, 0);
+      this.zap.scale.setScalar(TUNING.sparkRadius * (0.45 + t * 0.55));
+      this.zap.rotation.z = this.time * 6;
+    }
+    this.shockAge += dt;
+    this.shockRing.visible = this.shockAge < 0.4;
+    if (this.shockRing.visible) {
+      const t = this.shockAge / 0.4;
+      this.shockRing.scale.setScalar(0.3 + t * TUNING.shockRadius);
+      this.shockRing.scale.z = 1 - t;
+    }
+    const dropped = sim.dropped;
+    for (const [ability, star] of this.droppedStars) {
+      const shown = dropped.active && dropped.ability === ability;
+      // In its last two seconds it blinks, so she knows to hurry.
+      star.visible = shown && (dropped.life > 2 || Math.floor(dropped.life * 8) % 2 === 0);
+      if (!shown) continue;
+      star.position.set(dropped.x, dropped.y + 0.35, 0.3);
+      star.rotation.y = this.time * 4;
+      star.scale.setScalar(dropped.pulled ? 0.55 : 0.8 + Math.sin(this.time * 8) * 0.06);
+    }
     this.bubble.visible = inBubble;
     if (inBubble) this.bubble.position.set(this.hero.root.position.x, this.hero.root.position.y + HERO_HEIGHT * 0.55, 0.1);
 
@@ -578,6 +672,12 @@ export class KeebView {
       const shrink = pulled ? Math.max(0.35, Math.min(1, Math.hypot(enemy.x - hero.x, enemy.y - hero.y) / 2.4)) : 1;
       model.root.scale.setScalar(shrink);
       for (const [w, wing] of model.wings.entries()) wing.rotation.z = (w === 0 ? 1 : -1) * Math.sin(this.time * 14) * 0.6;
+      model.trinket?.animate(enemy.age, 0);
+      if (enemy.ability === 'boing') {
+        // A Boinker stretches up as it hops and squashes as it lands.
+        const stretch = Math.max(-0.2, Math.min(0.25, enemy.vy * 0.03));
+        model.body.scale.set(1 - stretch * 0.5, 1 + stretch, 1 - stretch * 0.5);
+      }
     }
 
     // ---- berries, blocks, flags, goal
@@ -607,6 +707,15 @@ export class KeebView {
       if (!star || !puff) continue;
       star.visible = shot.active && shot.kind === 'star';
       puff.visible = shot.active && shot.kind === 'puff';
+      const bubble = this.bubbles[i];
+      if (bubble) {
+        bubble.visible = shot.active && shot.kind === 'bubble';
+        if (bubble.visible) {
+          const wobble = Math.sin(this.time * 12 + i) * 0.06;
+          bubble.position.set(shot.x, shot.y, 0.25);
+          bubble.scale.set(0.7 + wobble, 0.7 - wobble, 0.7);
+        }
+      }
       if (star.visible) {
         star.position.set(shot.x, shot.y, 0.2);
         star.rotation.z = -this.time * 14 * Math.sign(shot.vx);
@@ -655,6 +764,40 @@ export class KeebView {
         case 'bump':
           this.happyFor = 0;
           break;
+        case 'gain':
+          this.burst(event.x, event.y, 22, 1.1);
+          this.happyFor = 1.2;
+          this.squash = -0.5;
+          this.squashSpeed = 0;
+          break;
+        case 'drop':
+          this.burst(event.x, event.y, 8, 0.6);
+          break;
+        case 'blow':
+          this.squash = 0.25;
+          break;
+        case 'zap':
+          this.burst(event.x, event.y, 12, 0.9);
+          break;
+        case 'spin':
+          this.burst(event.x, event.y, 6, 0.5);
+          break;
+        case 'boing':
+          this.squash = 0.45;
+          this.squashSpeed = -20;
+          break;
+        case 'stomp':
+          this.squash = -0.6;
+          this.squashSpeed = 0;
+          break;
+        case 'shock':
+          this.shockAge = 0;
+          this.shockRing.position.set(event.x, event.y + 0.1, 0);
+          this.shake = 0.25;
+          this.squash = 0.8;
+          this.squashSpeed = 0;
+          this.burst(event.x, event.y + 0.3, 16, 1.2);
+          break;
         case 'goal':
           this.burst(event.x, event.y + 2.5, 40, 1.6);
           this.happyFor = 99;
@@ -668,6 +811,7 @@ export class KeebView {
   /** The face Keeb-Kerb pulls, from what she is doing. */
   private expressionOf(hero: Hero): KeebKerbExpression {
     if (hero.bumped > TUNING.bumpTime * 0.45) return 'ouch';
+    if (hero.stomping || (hero.abilityTime > 0 && hero.ability !== null)) return 'determined';
     if (hero.inhaling) return 'surprised';
     if (hero.full || hero.puffed) return 'full';
     if (this.happyFor > 0) return 'happy';
@@ -747,6 +891,7 @@ export class KeebView {
   dispose(): void {
     this.hero.dispose();
     this.kit.dispose();
+    this.trinketKit.dispose();
     this.levelMaterial.dispose();
     this.farMaterial.dispose();
     this.skyMaterial.dispose();

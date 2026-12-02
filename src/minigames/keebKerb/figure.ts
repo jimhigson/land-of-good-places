@@ -110,6 +110,12 @@ export interface KeebKerbPose {
 
 export interface KeebKerbFigure {
   readonly root: Group;
+  /**
+   * An expressive figure only (null on the charm): an empty group on the top
+   * of the head, moving with every squash and nod, for the game to hang a
+   * copy ability's trinket on.
+   */
+  readonly crown: Group | null;
   /** Ball width in metres. */
   setSize(width: number): void;
   pose(pose: KeebKerbPose): void;
@@ -409,6 +415,14 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   }
   head.add(sprout);
 
+  let crown: Group | null = null;
+  if (expressive) {
+    crown = new Group();
+    crown.name = 'keebKerb:crown';
+    crown.position.set(0, lift + height - 0.02, 0);
+    head.add(crown);
+  }
+
   // Boots, outside the squash so they stay on the ground: a rounded mint toe
   // with a cream cuff round the ankle.
   const cuffGeometry = geometry(
@@ -511,6 +525,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
 
   const figure: KeebKerbFigure = {
     root,
+    crown,
 
     setSize(width: number): void {
       sized.scale.setScalar(width);

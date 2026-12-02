@@ -1,5 +1,7 @@
 import type { Group } from 'three';
+import { ABILITIES, type Ability } from './abilities';
 import { createKeebKerbFigure, type KeebKerbExpression } from './figure';
+import { createTrinket, TrinketKit, type Trinket } from './trinkets';
 
 /**
  * **Keeb-Kerb in the game**: the shared figure from `figure.ts` (which the
@@ -36,6 +38,12 @@ export interface HeroPose {
   readonly grin: number;
   /** Seconds since the last pose: springy ears and blinking. */
   readonly dt: number;
+  /** The copy ability she has: its trinket is worn on her head. */
+  readonly ability: Ability | null;
+  /** 0..1: how hard the ability is working (a zap, a spin, a bounce). */
+  readonly busy: number;
+  /** Radians about the vertical: a Leaf spin. */
+  readonly spin: number;
 }
 
 export interface HeroModel {
@@ -49,13 +57,33 @@ export interface HeroModel {
 export function createHero(): HeroModel {
   const figure = createKeebKerbFigure({ detail: 'full', outlines: true, expressive: true });
   figure.root.name = 'keebKerb:hero';
+  // Every ability's trinket is built now and only shown or hidden in play,
+  // tipped jauntily to one side so the sprout still shows.
+  const kit = new TrinketKit();
+  const trinkets = new Map<Ability, Trinket>();
+  for (const ability of ABILITIES) {
+    const trinket = createTrinket(kit, ability);
+    trinket.root.position.set(0.17, -0.05, -0.04);
+    trinket.root.rotation.z = -0.4;
+    trinket.root.visible = false;
+    figure.crown?.add(trinket.root);
+    trinkets.set(ability, trinket);
+  }
   return {
     root: figure.root,
     setSize: (width) => figure.setSize(width),
     pose(pose: HeroPose): void {
       figure.root.visible = !pose.hidden;
+      figure.root.rotation.y = pose.spin;
       figure.pose(pose);
+      for (const [ability, trinket] of trinkets) {
+        trinket.root.visible = ability === pose.ability;
+        if (trinket.root.visible) trinket.animate(pose.time, pose.busy);
+      }
     },
-    dispose: () => figure.dispose(),
+    dispose: () => {
+      figure.dispose();
+      kit.dispose();
+    },
   };
 }

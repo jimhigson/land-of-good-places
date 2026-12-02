@@ -1,4 +1,5 @@
 import type { KeebControls } from './controls';
+import { ABILITY, type Ability } from './abilities';
 
 /**
  * Keeb-Kerb's screen layer: the level and berry pills, a leave button, the
@@ -201,6 +202,41 @@ const STYLES = `
   background: #87c9ff;
 }
 
+/* ---- the copy ability, bottom left: above the walking pad on a phone */
+.kk-power {
+  position: absolute;
+  left: calc(0.9rem + env(safe-area-inset-left));
+  bottom: calc(0.9rem + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.35rem 1rem 0.35rem 0.35rem;
+  border-radius: 999px;
+  background: #fff6eae6;
+  box-shadow: var(--lgp-shadow);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+}
+.kk-hud[data-touch='true'] .kk-power { bottom: calc(6.3rem + env(safe-area-inset-bottom)); }
+.kk-power-icon {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  background: var(--kk-power, #e7e0ee);
+  box-shadow: inset 0 -0.2rem 0 rgba(74, 58, 82, 0.15);
+}
+.kk-power[data-ability='none'] .kk-power-icon { border: 0.18rem dashed #c9c3d9; background: transparent; }
+.kk-power-text { display: flex; flex-direction: column; line-height: 1.05; }
+.kk-power-name { font-size: var(--lgp-text-md); font-weight: 800; }
+.kk-power-how { font-size: var(--lgp-text-min); font-weight: 700; opacity: 0.75; }
+.kk-power[data-ability='none'] .kk-power-name { opacity: 0.55; }
+.kk-power[data-fresh='true'] { animation: kk-pop 320ms cubic-bezier(0.25, 1.6, 0.5, 1) both; }
+
 @keyframes kk-pop {
   from { transform: scale(0.7); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
@@ -253,9 +289,17 @@ export class KeebHud {
   private pickerStep = 0;
   /** The action button's word, which changes with what it will do. */
   private readonly actionLabel: HTMLElement;
+  /** The copy-ability badge, bottom left. Tapping it drops the ability. */
+  private readonly power = element('div', 'kk-power');
+  private readonly powerIcon = element('div', 'kk-power-icon');
+  private readonly powerName = element('span', 'kk-power-name');
+  private readonly powerHow = element('span', 'kk-power-how');
+  private shownAbility: Ability | null | undefined = undefined;
+  private touch: boolean;
 
   constructor(container: HTMLElement, controls: KeebControls, touch: boolean) {
     ensureStyles();
+    this.touch = touch;
     this.root.dataset.touch = touch ? 'true' : 'false';
 
     const top = element('div', 'kk-top');
@@ -269,7 +313,7 @@ export class KeebHud {
     });
     top.append(this.levelPill, this.berryPill, element('div', 'kk-spacer'), leave);
 
-    this.hint.textContent = '← → walk · Space jump, again to float · X inhale, X spit';
+    this.hint.textContent = '← → walk · Space jump, again to float · X inhale, X spit · S drop a power';
 
     const thumbs = element('div', 'kk-thumbs');
     const pad = element('div', 'kk-pad');
@@ -287,13 +331,55 @@ export class KeebHud {
     controls.attachButton(action, 'action');
     this.actionLabel = action.lastElementChild as HTMLElement;
 
-    this.root.append(top, this.centre, this.hint, thumbs);
+    this.power.dataset.role = 'power';
+    const text = element('div', 'kk-power-text');
+    text.append(this.powerName, this.powerHow);
+    this.power.append(this.powerIcon, text);
+    controls.attachButton(this.power, 'drop');
+    this.setAbility(null);
+
+    this.root.append(top, this.centre, this.hint, thumbs, this.power);
     container.append(this.root);
+  }
+
+  /** The badge bottom left: which copy ability she has, and how to drop it. */
+  setAbility(ability: Ability | null): void {
+    if (ability === this.shownAbility) return;
+    const fresh = this.shownAbility !== undefined && ability !== null;
+    this.shownAbility = ability;
+    this.power.dataset.ability = ability ?? 'none';
+    if (ability) {
+      const info = ABILITY[ability];
+      this.powerIcon.textContent = info.icon;
+      this.power.style.setProperty('--kk-power', `#${info.colour.toString(16).padStart(6, '0')}`);
+      this.powerName.textContent = info.name;
+    } else {
+      this.powerIcon.textContent = '';
+      this.power.style.removeProperty('--kk-power');
+      this.powerName.textContent = 'No power';
+    }
+    this.renderHow();
+    // Replay the pop on each new power.
+    this.power.dataset.fresh = 'false';
+    if (fresh) {
+      void this.power.offsetWidth;
+      this.power.dataset.fresh = 'true';
+    }
+  }
+
+  private renderHow(): void {
+    const ability = this.shownAbility ?? null;
+    if (ability) this.powerHow.textContent = this.touch ? 'tap here to drop' : 'S to drop';
+    else this.powerHow.textContent = 'swallow a friend with a hat!';
   }
 
   /** Shows the thumb buttons (a finger turned up on a machine that said it had none). */
   setTouch(touch: boolean): void {
     this.root.dataset.touch = touch ? 'true' : 'false';
+    if (touch !== this.touch) {
+      this.touch = touch;
+      this.renderHow();
+    }
   }
 
   setLevel(index: number, name: string): void {
@@ -305,7 +391,7 @@ export class KeebHud {
   }
 
   /** The action button says what it will do: inhale, or spit the star she is holding. */
-  setActionWord(word: 'Inhale' | 'Spit!' | 'Puff'): void {
+  setActionWord(word: string): void {
     if (this.actionLabel.textContent !== word) this.actionLabel.textContent = word;
   }
 
