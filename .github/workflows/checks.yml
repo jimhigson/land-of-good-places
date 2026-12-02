@@ -130,7 +130,9 @@ jobs:
       - name: Set up pnpm
         # Version comes from `packageManager` in package.json, so there is one
         # place to bump it rather than one per workflow.
-        uses: pnpm/action-setup@v4
+        uses: ./.github/actions/setup-pnpm
+        # From a cache keyed on the pin; a miss reaches the registry, so cap it.
+        timeout-minutes: 4
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -184,7 +186,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: ./.github/actions/setup-pnpm
+        # From a cache keyed on the pin; a miss reaches the registry, so cap it.
+        timeout-minutes: 4
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
