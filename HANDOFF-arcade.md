@@ -156,7 +156,15 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 - Per finished seed: `python3 scratchpad/arcade-792/sync-parks.py`, commit parks/<n>.json +
   parks/manifest.json, push, relaunch scratchpad/arcade-792/wait-next.sh (watches solve-rest.log).
 
-## check:solids-park seed-5 reds (Overseer ask, 2 Dec 13:10) — diagnosed, awaiting a decision
+## check:solids-park seed-5 reds (Overseer ask, 2 Dec 13:10) — DECIDED 13:47
+Decisions: (1) the bridge wedge is split out to another engineer. Leave it alone, and do not excuse it
+in the check; #792 merges main after that fix. (2) Census fix at the recorded point: DONE in
+e757c3d8 (solidReach.mts step stage: solidStepCeiling + wedgeDepth at ix,iz). (3a) Clause 9's
+no-room probe at the first standable point: DONE in ea44a984. (3b) is filed for later by the
+Overseer. Proofs: SOLIDS_PROVE=drawn-step with SOLIDS_SKIP_CENSUS=1 on seed 5 is RED (3 stopped
+dead, 3 no-room), log prove-drawn-step-5.log. Still to run: SOLIDS_PROVE=no-headroom must be red,
+and the unproved seed-5 run must show only the bridge wedge red.
+Before the fixes, seed 5: 766 tops, 1 cramped; 236 faces, 1 stopped, 0 no-room.
 Three reds, with or without #805; none of them from the arcade (it sits at (34.6, 6.9) r 8.4):
 1. Wedge at /spawn?pos=23.6,-3.44,-31.7: the slot between the railway fence and a bridge abutment
    (1.0 m wide) is open overhead. Measured on ALL 32 bridges of main's 16 parks: 3.3-4.0 m of
