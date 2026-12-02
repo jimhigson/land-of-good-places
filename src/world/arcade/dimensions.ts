@@ -91,8 +91,8 @@ export const ARCADE_DOOR_FRAME_PROUD = 0.2;
  * doorway as its canopy. Nothing of it comes below this height, which clears
  * the tallest hat at the top of a jump, so it needs no collider.
  */
-export const ARCADE_DECK_UNDERSIDE_Y = 4.4;
-export const ARCADE_DECK_FRONT_Z = 4.4;
+export const ARCADE_DECK_UNDERSIDE_Y = 4.6;
+export const ARCADE_DECK_FRONT_Z = 3.9;
 export const ARCADE_DECK_HALF_X = 6.3;
 
 /**
@@ -106,7 +106,7 @@ export const ARCADE_FOOTPRINT_RADIUS = 8;
 export const ARCADE_BOUNDING_RADIUS = 8.4;
 
 /** No vertex of the exterior stands above this (the star topper's tip is the top). */
-export const ARCADE_TOP_Y = 11.6;
+export const ARCADE_TOP_Y = 12.2;
 
 // ---------------------------------------------------------------------------
 // The interior — one room, its own space
