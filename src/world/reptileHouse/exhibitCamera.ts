@@ -199,8 +199,13 @@ export interface ShotRules {
    * **The shot we would draw by hand**, where it is not an exhibit's
    * (`IDEAL_SWING`, `IDEAL_BACK`, `IDEAL_HEIGHT`): the order the fan is tried
    * in, nearest first. It decides nothing about what a shot must see.
+   *
+   * `swing` is off "straight behind" to either side alike, unless `side`
+   * names one: then it is measured to that side's ideal, so the other
+   * shoulder costs twice the swing more (the claw machine's prize comes out
+   * on her left, and her head hides it from over her right shoulder).
    */
-  readonly ideal?: { readonly swing?: number; readonly back?: number; readonly height?: number };
+  readonly ideal?: { readonly swing?: number; readonly back?: number; readonly height?: number; readonly side?: 'left' | 'right' };
   /**
    * **A held aim that breathes** (`core/cameraBreath.ts`): the aim stays on
    * the focus the shot was solved for — it never follows the subjects — and
@@ -211,6 +216,19 @@ export interface ShotRules {
    * subjects as they move, at {@link LIVE_FOCUS_HALF_LIFE}.
    */
   readonly breath?: (seconds: number, out: ShotBreath) => ShotBreath;
+  /**
+   * **Her largest share of the frame**, where it is not an exhibit's
+   * ({@link HER_SHARE_TO_SOLVE}): the area of her body's box on screen,
+   * hat and all. An animal is across a rail from her and she is its
+   * shoulder; the arcade's claw machine (#825) is played at arm's length,
+   * and she is as tall as it is, so from any eye that can see into its case
+   * her box fills a third of the frame or more (measured: 0.33 at the least,
+   * over 420 eyes). There she is meant to be in the picture — a head at the
+   * bottom of it, as you would film a child at one — and what must not
+   * happen, her body between the eye and the case, is still the sightlines'
+   * to refuse.
+   */
+  readonly herShare?: number;
 }
 
 /**
@@ -1079,7 +1097,8 @@ export function shotZoom(camera: IsoCamera, subject: Box3): number {
 function shotCost(swing: number, back: number, height: number, yawDegrees: number, ideal: ShotRules['ideal'] = {}): number {
   const rigTurn = Math.abs(wrapDegrees(yawDegrees - CAMERA_YAW_DEGREES));
   return (
-    Math.abs(Math.abs(swing) - (ideal.swing ?? IDEAL_SWING)) / 10 +
+    // A positive swing is over her right shoulder.
+    (ideal.side ? Math.abs(swing - (ideal.side === 'right' ? 1 : -1) * (ideal.swing ?? IDEAL_SWING)) : Math.abs(Math.abs(swing) - (ideal.swing ?? IDEAL_SWING))) / 10 +
     Math.abs(back - (ideal.back ?? IDEAL_BACK)) +
     Math.abs(height - (ideal.height ?? IDEAL_HEIGHT)) +
     rigTurn / 90
@@ -1215,6 +1234,7 @@ export function* solveExhibitShotSteps(
     return fit < CAMERA_ZOOM_MIN ? null : Math.min(CAMERA_ZOOM_MAX, fit);
   };
   const herBox = her ?? (body ? bodyBoxOf(body) : null);
+  const herShareMax = rules.herShare ?? HER_SHARE_TO_SOLVE;
 
   // "Behind her": along the line from the animals through her. Stood right
   // on top of the focus, her own back is the answer instead — and always,
@@ -1279,7 +1299,7 @@ export function* solveExhibitShotSteps(
         // would fill, from this eye, at this shot's lens.
         const share = herBox ? screenShare(world.camera, eye, focus, zoom, herBox) : 0;
         if (report) report.herLeast = Math.min(report.herLeast ?? 1, share);
-        if (share > HER_SHARE_TO_SOLVE) {
+        if (share > herShareMax) {
           if (report) report.herTooBig += 1;
           continue;
         }
@@ -1298,7 +1318,7 @@ export function* solveExhibitShotSteps(
   // The eye that worked last time from here goes first: every test still runs
   // on it, so it is only ever a guess about where to start looking.
   const preferredZoom = preferred && insideHall(preferred, room) ? zoomFrom(preferred) : null;
-  if (preferred && preferredZoom !== null && (!herBox || screenShare(world.camera, preferred, focus, preferredZoom, herBox) <= HER_SHARE_TO_SOLVE)) {
+  if (preferred && preferredZoom !== null && (!herBox || screenShare(world.camera, preferred, focus, preferredZoom, herBox) <= herShareMax)) {
     candidates.unshift({ eye: preferred.clone(), cost: -1, zoom: preferredZoom });
   }
 

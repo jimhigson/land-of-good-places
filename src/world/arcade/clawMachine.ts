@@ -1,4 +1,4 @@
-import { CanvasTexture, Group, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3, type Object3D } from 'three';
+import { CanvasTexture, Group, Object3D, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3 } from 'three';
 import type { BoxCollider, CollisionWorld } from '../Collision';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { IsoCamera } from '../../core/IsoCamera';
@@ -10,6 +10,7 @@ import { playOpenChime, playPurchaseChime, playSurpriseChime } from '../../ui/ch
 import { createClawMachine, type ClawCapsuleModel, type ClawMachineModel } from '../../art/models/clawMachineAssets';
 import { CLAW_REVEAL_OPEN_AT, CLAW_REVEAL_POINT, ClawGame, type ClawEvent } from './clawGame';
 import { ClawCamera } from './clawCamera';
+import { asCrowd } from '../reptileHouse/exhibitCamera';
 import { ClawHud } from './clawHud';
 import { clawPrize, type ClawPrize } from './clawPrize';
 import {
@@ -24,7 +25,14 @@ import {
   CLAW_MACHINE_HALF_Z,
   CLAW_MACHINE_TOP_Y,
   CLAW_PIT_FLOOR_Y,
+  CLAW_PLAY_MAX_X,
+  CLAW_PLAY_MAX_Z,
+  CLAW_PLAY_MIN_X,
+  CLAW_PLAY_MIN_Z,
   CLAW_PRIZE_RADIUS,
+  CLAW_REST_X,
+  CLAW_REST_Y,
+  CLAW_REST_Z,
 } from './clawMachineDimensions';
 import { ARCADE_CLAW_MACHINE, ARCADE_CLAW_STAND, ARCADE_CLAW_YAW, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from './layout';
 
@@ -129,6 +137,8 @@ export class ClawMachine {
   private readonly deps: ClawMachineDeps;
   private readonly capsules: ClawCapsuleModel[];
   private readonly prizeSprite: Sprite;
+  /** What the close-up must see into the case: see {@link sightMarks}. */
+  private readonly sights: Object3D[];
   private hud: ClawHud | null = null;
   private player: Player | null = null;
   /** She is at the controls: held, and the shot is hers. */
@@ -172,6 +182,7 @@ export class ClawMachine {
     this.prizeSprite = prizeSprite();
     this.prizeSprite.visible = false;
     model.root.add(this.prizeSprite);
+    this.sights = sightMarks(model);
     this.camera = new ClawCamera({ hall: deps.roomRoot, collision: deps.collision, camera: deps.camera, seeThrough: model.glass });
     this.her = { position: new Vector3(), facing: 0, riding: false, group: model.root, topHeight: 2 };
     this.playZone = this.buildPlayZone();
@@ -235,7 +246,7 @@ export class ClawMachine {
     this.finishing = false;
     this.prize = null;
     this.copyHer(player);
-    this.camera.start(this.placed.model.glass, this.cast(), this.her, this.framed());
+    this.camera.start(this.sights, this.cast(), this.her, this.framed());
     this.hud?.show(true);
     this.hud?.say('Move the claw, then press Drop!');
     playOpenChime();
@@ -443,7 +454,7 @@ export class ClawMachine {
    * ledge, right in front of her knees, and holding it would put the whole of
    * her in the picture. World metres.
    */
-  private framed(): Vector3[] {
+  framed(): Vector3[] {
     const root = this.placed.model.root;
     root.updateWorldMatrix(true, false);
     const points = [
@@ -509,6 +520,34 @@ export class ClawMachine {
     sprite.position.set(won.x, won.y + 0.08 + 0.3 * grow + Math.sin(won.t * 4) * 0.02, won.z);
     sprite.material.rotation = Math.sin(won.t * 3) * 0.15;
   }
+}
+
+/**
+ * **What the close-up must see, inside the case** — the shot's subjects, as
+ * bare markers (`exhibitCamera`'s `boxOf` gives one a small box round its
+ * spot): the claw where it waits, which must be seen outright, and the
+ * corners of where it can go, at its height and down at the capsules', most
+ * of which must be (a crowd). Not the glass panes: the middle of a side pane
+ * is behind a corner post from most of the room, and the case the panes
+ * bound is held in frame by the `contain` points anyway. Nothing drawn.
+ */
+function sightMarks(model: ClawMachineModel): Object3D[] {
+  const mark = (name: string, x: number, y: number, z: number): Object3D => {
+    const marker = new Object3D();
+    marker.name = name;
+    marker.position.set(x, y, z);
+    model.root.add(marker);
+    return marker;
+  };
+  const clawY = CLAW_REST_Y - 0.08;
+  const pileY = model.capsuleY + CLAW_PRIZE_RADIUS;
+  const corners: Object3D[] = [];
+  for (const y of [clawY, pileY]) {
+    for (const x of [CLAW_PLAY_MIN_X, CLAW_PLAY_MAX_X]) {
+      for (const z of [CLAW_PLAY_MIN_Z, CLAW_PLAY_MAX_Z]) corners.push(mark('claw-sight-corner', x, y, z));
+    }
+  }
+  return [mark('claw-sight-claw', CLAW_REST_X, clawY, CLAW_REST_Z), ...asCrowd(corners)];
 }
 
 /** Where the drop button stands at rest: as built. */

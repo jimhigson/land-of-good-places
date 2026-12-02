@@ -45,13 +45,22 @@ export const ARCADE_SHOT_ROOM: ShotRoom = {
 const PLAYING: ShotInput = { manualMoveActive: false, justPressed: () => false };
 
 /**
- * The shot we would draw by hand: high over her head and close behind her,
- * looking down through the front glass into the pit, so she is a head at the
- * bottom of the picture and the case is the rest of it. (Lower, over her
- * shoulder like an exhibit's, she filled the frame: the case is an arm's
- * length in front of her, not across a hall.)
+ * The shot we would draw by hand: over her **left** shoulder, well round to
+ * her side, a little above her head — so the case fills the middle of the
+ * picture, she is at its right edge, and the prize door and the spot a won
+ * capsule opens in (both on her left, `clawMachineDimensions.ts`) are on the
+ * near side of her rather than behind her head. Measured on the canonical
+ * park: from straight behind her, or over her right shoulder, her head hid
+ * the reveal; from her left the solver takes swing -60, back 2.4, height 2.8.
  */
-const CLAW_IDEAL = { swing: 0, back: 1.6, height: 4.3 } as const;
+const CLAW_IDEAL = { swing: 60, back: 3.2, height: 3.8, side: 'left' } as const;
+
+/**
+ * How much of the frame she may fill (`ShotRules.herShare`): she is as tall as
+ * the machine and stands an arm's length from it, so the exhibits' 22% is out
+ * of reach from every eye that can see into the case.
+ */
+export const CLAW_HER_SHARE = 0.5;
 
 /** How far in from the screen's edges the case is held, as a share of the half-frame. */
 export const CLAW_FRAME_MARGIN = 0.12;
@@ -116,6 +125,7 @@ export class ClawCamera {
       contain: { points: contain, margin: CLAW_FRAME_MARGIN },
       // The aim held on the case it was solved for: the claw moves, the picture does not.
       breath: STILL_BREATH,
+      herShare: CLAW_HER_SHARE,
     });
   }
 
