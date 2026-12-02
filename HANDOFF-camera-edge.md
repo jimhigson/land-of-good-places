@@ -17,7 +17,12 @@ PR #793 (ready, not to be merged by me). Dev server for this task: port
       (`IsoCamera.capPlayerZoom`); check part `reframe` (hat on, screen turned)
 - [x] Review 2: shake = the park's position against the time-interpolated
       chord from frame before to frame after, 3 side-swings in 0.25 s (or 4
-      frames), each > 1 CSS px. Mutation `wobble` (period 4, ±3 cm, > 6 m/s)
+      frames), each > 1 CSS px **beyond her own swing** (her feet against the
+      anchor through the same lens). Mutation `wobble` (period 4, ±3 cm,
+      > 6 m/s). Why "beyond her own": at THROTTLE=20 (12 fps) her walk on the
+      bridge slope stutters 7.4/2.4/6.1/0.0/3.8 m/s and the plain chord rule
+      fouled the bridge (and once closest-zoom right). Offline analyser:
+      scratchpad camera-edge-790/rule.mjs over CHECK_CAMERA_FRAMING_DUMP dirs.
 - [x] Review 3: zoom/drag missing runways foul; closest zoom asserted against
       the game's cap; bridge must climb >= 0.5 m; per-case coverage on stderr
 - [x] Review 4: `holdInBand` solves the 2x2 (forward/right vs screen up/right);
@@ -26,8 +31,13 @@ PR #793 (ready, not to be merged by me). Dev server for this task: port
       player snaps use it; `check:look-around` §5 uses it, settle removed
 - [x] Review 6: measure-camera-framing's `?? 2.12` dropped (topHeight always
       exists); this file updated
-- [ ] Full framing run both screens; red proofs (no-recap, wobble, shake,
-      turned-shot on the reviewed IsoCamera); other camera checks
+- [x] Other camera node checks all exit 0 (flat-primitives, chain-coverage,
+      camera-breath, exhibit-camera, keyring-view, tap-dash, labels,
+      arrival-camera, look-around, ride-camera, reptile-house, library);
+      build 0; test:procgen 2224 passed
+- [ ] Final runs: full both screens, THROTTLE=20 both screens, red wobble/shake;
+      reviewed-head red proof (swap in scratchpad IsoCamera.reviewed.ts, which
+      has a snapToPlayer shim, PARTS=turned-shot,reframe; restore with git checkout)
 - [ ] CI green on the combination; PR body updated; report head to Overseer
 - [ ] Kill dev server by PID, remove worktree
 
