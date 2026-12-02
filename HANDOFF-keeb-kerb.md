@@ -19,7 +19,13 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
 3. [x] all 4 levels playable via /keeb-kerb (meadow polished; clouds/candy/night are first drafts)
 4. [ ] all levels, inhale/spit, float, checkpoints, celebration
 5. [ ] touch controls (portrait + landscape)
-6. [ ] checks: scripted completion, onComplete once, touch 390x844, no mid-play programs
+6. [x] checks written + wired: check:keeb-kerb (shard 1, node) and check:served-keeb-kerb (shard 9,
+       browser via with-dev-server; env CHECK_KEEB_KERB_URL). Raw: check:keeb-kerb-browser.
+   - node check proved red x4 (top row blocked; float disabled; SWALLOW_DISTANCE=-1; flags never home).
+   - browser check green locally (111 programs before == after; onComplete once; touch 390x844).
+     First run caught a real bug: pad overlapped Inhale at 390 wide -> pad width min(8.6rem, 40vw).
+   - browser red-proofs: B1 onComplete every level + B2 MeshNormalMaterial on swallow (run 1);
+     B3 controls.claim without stopPropagation + B4 keyboard axis ignored (run 2).
 
 ## State / decisions
 - three.js (not 2D canvas): host draws+warms a Scene; toon primitives = park look.

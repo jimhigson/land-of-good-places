@@ -228,10 +228,10 @@ class KeebKerb implements MiniGame {
         break;
       }
       case 'play':
-        this.runSim(sim, dt, controls.read());
+        this.runSim(sim, dt, controls);
         break;
       case 'clear': {
-        this.runSim(sim, dt, controls.read());
+        this.runSim(sim, dt, controls);
         if (this.phaseTime > CLEAR_PAUSE && this.phaseTime - dt <= CLEAR_PAUSE) {
           const next = this.levelIndex + 1;
           hud.showCard({
@@ -249,7 +249,7 @@ class KeebKerb implements MiniGame {
         break;
       }
       case 'finale': {
-        this.runSim(sim, dt, controls.read());
+        this.runSim(sim, dt, controls);
         if (this.finaleBursts < 6 && this.phaseTime > this.finaleBursts * 0.5) {
           this.finaleBursts += 1;
           this.view.celebrate(sim.level.goal.x + (this.finaleBursts % 2 ? -1.5 : 1.5), sim.level.goal.y + 3);
@@ -275,9 +275,18 @@ class KeebKerb implements MiniGame {
     this.view.update(sim, dt);
   }
 
-  /** Steps the sim at its fixed rate and answers its events. */
-  private runSim(sim: Sim, dt: number, input: KeebInput): void {
+  /**
+   * Steps the sim at its fixed rate and answers its events.
+   *
+   * The controls are read **only on a frame that steps**. Reading consumes a
+   * tap's latch, and at 120 Hz a frame and a step are the same 8.3 ms, so
+   * jitter makes plenty of frames take no step at all: read on one of those
+   * and a quick tap on an iPhone is spent on nothing.
+   */
+  private runSim(sim: Sim, dt: number, controls: KeebControls): void {
     this.accumulator += dt;
+    if (this.accumulator < STEP) return;
+    const input: KeebInput = controls.read();
     let steps = 0;
     while (this.accumulator >= STEP && steps < 16) {
       this.accumulator -= STEP;
