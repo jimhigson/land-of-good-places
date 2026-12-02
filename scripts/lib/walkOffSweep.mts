@@ -100,10 +100,21 @@ function isLowSolid(solid: SolidView, sample: (x: number, z: number, y: number) 
 
 const probe = new Vector3();
 
+/** One walk-off's outcome, for a measuring rig comparing two builds walk for walk. */
+export interface WalkOffOutcome {
+  readonly kind: string;
+  readonly from: { readonly x: number; readonly y: number; readonly z: number };
+  readonly bearing: { readonly x: number; readonly z: number };
+  readonly end: { readonly x: number; readonly y: number; readonly z: number };
+  readonly cameDown: boolean;
+  readonly rescued: boolean;
+}
+
 export function sweepWalkOffs(
   collision: CollisionWorld,
   sample: (x: number, z: number, y: number) => number,
   fps = 60,
+  onWalk?: (outcome: WalkOffOutcome) => void,
 ): WalkOffSweep {
   const t0 = performance.now();
   const dt = 1 / fps;
@@ -179,8 +190,17 @@ export function sweepWalkOffs(
       }
       const here = source.topAt(sim.position.x, sim.position.z);
       const onIt = source.depthAt(sim.position.x, sim.position.z) >= -0.05 && Math.abs(sim.groundHeight - here) < 0.05;
-      if (onIt || !(sim.groundHeight < Math.min(top, here) - 0.05)) stayedOn += 1;
-      else cameDown += 1;
+      const down = !(onIt || !(sim.groundHeight < Math.min(top, here) - 0.05));
+      if (down) cameDown += 1;
+      else stayedOn += 1;
+      onWalk?.({
+        kind,
+        from: { x, y: top, z },
+        bearing: { x: o.nx, z: o.nz },
+        end: { x: sim.position.x, y: sim.groundHeight, z: sim.position.z },
+        cameDown: down,
+        rescued,
+      });
       if (!sim.airborne) {
         const depth = wedgeDepth(collision, probe.set(sim.position.x, sim.position.y, sim.position.z), sim.groundHeight);
         if (depth > WEDGE_DEPTH) wedged.push(fault(walkFrames + settleFrames - 1, depth));
