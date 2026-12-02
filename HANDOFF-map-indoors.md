@@ -102,6 +102,9 @@ The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` the
 - Red: unfixed head f55c5eb1 31 problems; no-building-ground 32; chip-over-iris 6; hit test red on c04a730d.
   Green 96e4d4e0: 15/15, 165 own taps refused, 14+30 park taps, 6 chip cases.
 - The repick case's second pick now dispatched inside the reveal callback (CI run 46913238025 lost the race).
+- CI 46929595539 (9838bc17): shard 12 ran out of its watchdog (26m28s) - per-tap round trips cost ~1 s+ each
+  under SwiftShader. 6266686d batches each case's / building's taps into one page.evaluate (local 47 s green).
+- Pushes c04a730d..d8c2cd8e created NO CI runs (GitHub never made them); watch that the next push does.
 
 ## Next
 PR body (scratchpad map-indoors-789-pr-body.md) -> gh pr edit; push; CI green -> SubagentHandback with head sha.
