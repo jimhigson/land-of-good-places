@@ -233,6 +233,7 @@ function installTrain(): () => void {
     // No line in this park: nobody is ever on it, and off it is where they stand.
     onTheLine: () => false,
     downOnTheLine: () => false,
+    upOnTheTrain: () => false,
     wayOff: (x, z) => ({ x, z }),
   };
   setTrainService(service);

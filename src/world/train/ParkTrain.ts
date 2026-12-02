@@ -913,6 +913,29 @@ export class ParkTrain implements GameSystem, TrainService {
     return Math.abs(local.x) <= CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS && Math.abs(local.z) <= CARRIAGE_LENGTH / 2 + PLAYER_RADIUS && local.y >= CAR_FLOOR_Y;
   }
 
+  /**
+   * **Is a body standing up on the train** — feet at `y` (where it *stands*,
+   * `Player.feetSurface`) on or above a car's floor, its middle over one of
+   * that car's own solid pieces (`trainBodies.ts`), the engine's included.
+   * Asked by `NpcSystem.separateFromPlayer`: a child of the crowd riding in
+   * her seat and a player stood on the train beside her are both placed by
+   * the train, so neither shoves the other (issue #817 — a seated rider in the
+   * next carriage nudged her along the carriage top, and the backrest turned
+   * the nudge sideways, off the carriage).
+   */
+  upOnTheTrain(x: number, y: number, z: number): boolean {
+    for (const body of this.bodies) {
+      const root = body.car.root;
+      root.updateMatrixWorld();
+      const local = root.worldToLocal(_upOnScratch.set(x, y, z));
+      if (local.y < CAR_FLOOR_Y) continue;
+      for (const piece of body.pieces) {
+        if (Math.abs(local.x - piece.x) <= piece.halfX && Math.abs(local.z - piece.z) <= piece.halfZ) return true;
+      }
+    }
+    return false;
+  }
+
   seatValid(seat: number): boolean {
     return this.seats[seat]?.taken === 'npc';
   }
