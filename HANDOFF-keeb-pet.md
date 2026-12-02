@@ -136,3 +136,10 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
     killed. Browser-check RED proof still owed (first attempt went red for the wrong reason: chase stalled off screen).
   - Screenshots: qa-screenshots keeb-kerb-pet/arcade-wild-keeb-kerb-appears.png, arcade-caught-in-her-line.png.
   - PR body rewritten for the ruling. Next: CI green on the head, the red proof on a quiet machine, preview /arcade.
+- Browser check RED PROVED (load 13): population ignoring ownership -> exit 1, "room grew another keebKerb 0.3 s
+  after she caught hers" + "after a reload the room has a Keeb-Kerb again"; restored; GREEN exit 0 (caught 30.9 s).
+- NEXT (coordinator): pet onto the glb — loadKeebKerbAsset('pet') via createKeebKerbGlbFigure, ragdoll ears
+  (earPhysics: TUNING) + outlines; keychain stays on figure.ts byte-identical; lazy (glbFigure/glbAsset/keebKerbLowGlb
+  in LAZY_MODULES — import them dynamically from pets.ts); dispose clones' skeletons. createPet is sync, the asset is
+  async: measure-once consumers (petBedFit.measureLargestSleeper, WildPets planRadius, HotelGuests avatar, Node checks)
+  need the body ready first.
