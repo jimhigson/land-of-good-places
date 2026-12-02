@@ -88,7 +88,7 @@ with chaser bulbs. Rainbow stripes run over the roof and a star stands on top.
 | `ext-button-a/b/c` | three giant domed buttons |
 | `ext-coin-lamps` | two glowing "insert coin" slots on the deck's front edge (glow) |
 | `ext-bezel` | the screen surround |
-| `ext-screen` | **painted**: the big screen, 9.90 × 1.71 m (≈ 5.8 : 1), leaning back 12°. Glows its colour until painted |
+| `ext-screen` | **painted**: the big screen, 9.90 × 1.71 m (≈ 5.8 : 1), leaning back 13°. Glows its colour until painted |
 | `ext-pixels-star`, `ext-pixels-heart` | a chunky pixel-art star and two hearts standing proud of the screen (glow; hide them if you paint the screen) |
 | `ext-neon` | a neon tube round the screen bezel (glow) |
 | `ext-marquee` | the marquee's dark backing board |
