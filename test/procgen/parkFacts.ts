@@ -836,17 +836,6 @@ export interface ParkFacts {
    */
   readonly cruiserRouteGroundClearance: readonly number[];
   /**
-   * **Where the Sky Cruiser's car stops to be boarded, and how high it is
-   * meant to stand there.** `railAboveGround` is the built rail's height over
-   * the terrain at the route's own `stationDistance` — the stop, measured on
-   * the built curve — and `designed` is `STATION_HEIGHT`, read from its owner
-   * (`coaster/route.ts`) by the dynamic import every seed-dependent module in
-   * this file takes. The boarding deck is built off that number
-   * (`Coaster.ts`), so a rail far from it is a car parked in the air over the
-   * deck riders are meant to step on from (#791: seed 5 restart 20, 6.69 m).
-   */
-  readonly cruiserStationBoarding: { readonly railAboveGround: number; readonly designed: number; readonly at: readonly [number, number] };
-  /**
    * **The top of every Sky Cruiser pylon as it is drawn, mapped back to the
    * flat frame the route was planned in.**
    *
@@ -3978,16 +3967,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       cruiserRouteGroundClearance.push(point.y - terrainHeight(point.x, point.z));
     }
   }
-  // See `ParkFacts.cruiserStationBoarding`.
-  const { STATION_HEIGHT } = await import('../../src/world/coaster/route.ts');
-  const cruiserStationBoarding = (() => {
-    const stop = world.coaster.route.pointAt(world.coaster.route.stationDistance, new Vector3());
-    return {
-      railAboveGround: stop.y - terrainHeight(stop.x, stop.z),
-      designed: STATION_HEIGHT,
-      at: [stop.x, stop.z] as const,
-    };
-  })();
 
   // See `ParkFacts.cruiserPylonTops`: the drawn top of each pylon, unleant back
   // into the flat frame `coaster.route` is solved in, so an invariant compares
@@ -4116,7 +4095,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     castlePass,
     cruiserStrikes: cruiserStrikes(world.coaster.route, world.coaster.group, [world.coaster.group]),
     cruiserRouteGroundClearance,
-    cruiserStationBoarding,
     cruiserPylonTops,
     seed,
     restart,

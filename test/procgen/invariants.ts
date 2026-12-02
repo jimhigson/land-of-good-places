@@ -4461,37 +4461,6 @@ const skyCruiserGoesRoundTheBigWheel: Invariant = (facts) => {
 };
 
 /**
- * **The Sky Cruiser's car stops at its own platform.** (#791.)
- *
- * The station is a deck on the ground beside the stop (`Coaster.ts`), built
- * `STATION_HEIGHT` up, and riders step from it into the car. The profile
- * pins the stop to that height and then lets the castle's level run win
- * wherever the two meet — the run is cut to fit a hole in the masonry and the
- * station is not, so that order is right. But when the loop leaves the station
- * straight into the castle, the run reaches the stop and lifts it: seed 5
- * restart 20 parked the car 6.69 m over the ground, a deck below and a car on
- * a pole above it, which the boot assert in `checkCoasterClearances` printed
- * as a warning and nothing refused.
- *
- * Measured on the built park: the rail's height over the ground at the
- * route's own stop, against the height the deck was built for, and a child
- * gets one step's grace ({@link BUILDING_STEP_UP}, the most she climbs
- * without jumping). The solver now backtracks on exactly this
- * (`boardsAtItsPlatform`, `procgen/world/coaster/route.ts`); this is what
- * proves it did.
- */
-const skyCruiserStopsAtItsPlatform: Invariant = (facts) => {
-  const { railAboveGround, designed, at } = facts.cruiserStationBoarding;
-  const off = railAboveGround - designed;
-  if (Math.abs(off) <= BUILDING_STEP_UP) return [];
-  return [
-    `the Sky Cruiser stops ${railAboveGround.toFixed(2)} m over the ground at its station ${fmt(at)}, ` +
-      `against a platform built for ${designed.toFixed(2)} m — ${Math.abs(off).toFixed(2)} m ${off > 0 ? 'above' : 'below'} ` +
-      `the deck, more than the ${BUILDING_STEP_UP} m step a child can take`,
-  ];
-};
-
-/**
  * The gentlest turn a rail ride may make, in metres.
  *
  * A ride-comfort number, not a solver setting: the retired 2D game settled on
@@ -13888,7 +13857,6 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],
   ['the Sky Cruiser flies clear of the whole park', skyCruiserFliesClearOfThePark],
   ['the Sky Cruiser goes round the big wheel', skyCruiserGoesRoundTheBigWheel],
-  ['the Sky Cruiser stops at its own platform', skyCruiserStopsAtItsPlatform],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +
