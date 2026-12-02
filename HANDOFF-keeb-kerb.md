@@ -114,6 +114,37 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
    - snapshot/reload.mts: persistent-profile check that a reload gets the new build (passed 00497f23 ->
      07cf2508 in 5.7 s with the service worker active on 127.0.0.1).
    - First snapshot: 07cf2508 on http://192.168.0.99:5843/keeb-kerb?level=3, server PID 24391.
+11. [x] CI shard 9 red on b70d2e8b: HUD top row overflowed at 390 on CI's font, squeezing ✕ to 34 px off
+   screen. 2777c1d9: level name ellipsises, ✕ never shrinks, <360 px phones get smaller thumbs; browser
+   check fails a squeezed ✕ and lays out 320x640 (red 4 failures before, green after).
+12. [x] RAGDOLL EARS (Jim: "if we can, do it - ragdoll ears"). f5feb3fe..835851b4.
+   - earChain.ts: verlet chain per ear in WORLD space, fixed EAR_STEP 1/120; springs/limits/lengths/
+     collision worked in the head's frame; head transform interpolated (lerp/slerp/lerp) for steps between
+     frames; drag damps swing relative to the anchor only; teleport (>3 widths/frame) resets to rest.
+     Hands back one direction per segment -> figure sets joint quaternions (fromUnitVectors from -Y).
+   - figure.ts: opt-in `earPhysics: EarTuning` (hero passes TUNING; charm/pet path untouched, charm
+     snapshot byte-identical). Ears cut into 3 capsules (+ inner strips) that lay out straight as the old
+     one-piece ear. rig.earAt(index, distance) -> {joint, y} (Bubble wand rides the tip). Pose gains
+     earStiffness/earDrag multipliers (outfits: Spark 3.5 stiff, Boing 0.7 + drag 0.85, Leaf 1.4, Bubble
+     0.85). Ragdoll figures swivel to a new facing (TURN_EASE 0.04 s) instead of snapping: a snap is a
+     jump no frame rate agrees on.
+   - COLLISION RULE (root cause of "ears stick straight out"): the approved one-piece ear rests half sunk
+     into her side (middle 0.049 in, inner edge 0.187). Margin is derived = -(approved middle-line sink),
+     measured "in from the side" (sinkInto) both when derived and when enforced. Positive margin = the
+     ears were levered out horizontal.
+   - check:keeb-kerb section 8 (real hero, 5 looks, sim-recorded run, 30/60/144 fps): surface (vertices +
+     points along long edges; capsules have no mid-side vertices) never sinks deeper than the approved ear
+     (0.187) + 0.02 past 0.2 of the pivot [0.199]; >= 0.15 off the pose's own aim somewhere [1.50];
+     every joint < 1e-3 widths/s within 4 s held still [5.2e-4]; chain alone: 240 fps == 120, 60/90 within
+     0.07 [0.021], 30 within 0.13 [0.058], reruns identical.
+   - RED proofs: no collision 0.498 in; no drag 1.3e-2 widths/s; one step per frame 0.957 drift; frozen
+     chain 0.281 drift; always-at-aim 0.000 off the aim. (LESSON: commit before mutating; a
+     `git checkout` restore once wiped uncommitted edits.)
+   - NEXT: snapshot to main; then personas (Jim approved the Blender personas: base cheerful, Bubble
+     dreamy/giggly, Spark cross, Leaf shy, Boing excitable; behaviour + reactions, tuning in tuning.ts);
+     then merge art/keeb-kerb-blender @2b0b3029 and swap to the glb (contract: 4 bones + tip per ear,
+     ear-*-0 is the hinge, rest bend arches out then hangs -Y -> EarChain needs per-segment rest bends;
+     glbs out of the boot chunk; keychain stays primitive).
 
 Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratchpad root).
 
