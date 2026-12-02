@@ -97,6 +97,10 @@ const MUTATE = process.env.CHECK_CAMERA_FRAMING_MUTATE ?? '';
 if (MUTATE !== '' && MUTATE !== 'no-band') throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: no-band`);
 /** `CHECK_CAMERA_FRAMING_ONLY=desktop` or `=iphone` runs one screen; anything else both. */
 const ONLY = process.env.CHECK_CAMERA_FRAMING_ONLY ?? '';
+/** `CHECK_CAMERA_FRAMING_PARTS=taps,zoom` runs only those parts — for working on the check, never CI. */
+const ALL_PARTS = ['keys', 'taps', 'zoom', 'drag', 'bridge'] as const;
+const PARTS = new Set((process.env.CHECK_CAMERA_FRAMING_PARTS ?? ALL_PARTS.join(',')).split(','));
+const part = (name: (typeof ALL_PARTS)[number]): boolean => PARTS.has(name);
 
 interface Band {
   readonly feet: number;
@@ -220,6 +224,45 @@ async function install(page: Page): Promise<void> {
       return out;
     };
     if (mutate === 'no-band') camera.holdInBand = () => false;
+    // Where each tap went, so a tap that walks nowhere can say why: onto a
+    // parade pet, onto something selectable, or to the navigator.
+    //
+    // **A tap the selection eats is walked anyway**, and said so. This check
+    // is about the camera on a tapped walk, not about what a tap selects —
+    // and on 2 December 2026 every tap in the middle of park 5 selected the
+    // face-paint stall from up to 50 m away, because its pick box is cached
+    // from a group that also holds the painted-face decals worn by children
+    // wandering the park (`FacePaintStall.addNpcDecalPoolInto`). That is a
+    // real bug, reported separately; here it would have left the tapped walks
+    // unmeasured, so the tap is handed on to the navigator and a note names
+    // what it would have selected.
+    const w2 = window as any;
+    w2.__taps = [];
+    w2.__walkThroughSelection = false;
+    const parade = g.parade.handleTap;
+    g.parade.handleTap = function (this: unknown, ...args: unknown[]) {
+      const result = parade.apply(this, args);
+      if (result) w2.__taps.push('a parade pet');
+      return result;
+    };
+    const select = g.selection.handleTap;
+    g.selection.handleTap = function (this: any, ...args: unknown[]) {
+      const result = select.apply(this, args);
+      if (!result) return false;
+      const id = this.sticky?.id ?? '?';
+      if (!w2.__walkThroughSelection) {
+        w2.__taps.push(`something selectable (${id})`);
+        return true;
+      }
+      w2.__taps.push(`something selectable (${id}), walked anyway`);
+      w2.__selectedInstead = id;
+      return false;
+    };
+    const navigate = g.tapNavigator.handleTap;
+    g.tapNavigator.handleTap = function (this: unknown, ...args: unknown[]) {
+      w2.__taps.push('the navigator');
+      return navigate.apply(this, args);
+    };
     w.__frames = [];
     w.__recording = false;
     w.__anchor = g.player.position.clone();
@@ -269,6 +312,13 @@ async function waitGame(page: Page, seconds: number): Promise<void> {
     if (Date.now() > deadline) throw new Error(`the park advanced less than ${seconds} s of game time in four minutes`);
     await page.waitForTimeout(40);
   }
+}
+
+/** Waits for `count` more frames to be drawn. */
+async function nextFrames(page: Page, count: number): Promise<void> {
+  const frame = (): Promise<number> => page.evaluate(() => (window as any).game.frameContext.frame as number);
+  const start = await frame();
+  while ((await frame()) < start + count) await page.waitForTimeout(10);
 }
 
 async function record(page: Page, run: () => Promise<void>): Promise<Frame[]> {
@@ -371,14 +421,40 @@ function report(screen: Screen, result: CaseResult): void {
   for (const foul of result.fouls) fouls.push(`${screen.name}: ${foul}`);
 }
 
-/** Puts her on `spot`, at rest, with the camera on her and home. */
-async function standAt(page: Page, spot: { x: number; z: number }): Promise<void> {
+/**
+ * Puts her on `spot`, at rest, with the camera on her and home — and first
+ * says what, if anything, the last case left over the park. A walk that ends
+ * in a shop's doorway opens the shop, and every tap after that lands on the
+ * panel instead of the ground: measured, that silently turned all eight tap
+ * cases into "walked 0 m".
+ */
+async function standAt(page: Page, spot: { x: number; z: number }): Promise<string> {
+  const busy = await page.evaluate(() => {
+    const g = (window as any).game;
+    const open = [
+      g.shopping.uiOpen && 'a shop',
+      g.world.facePaintStall.uiOpen && 'the face-paint stall',
+      g.cuteODex.isOpen && 'the Cute-o-dex',
+      g.bookReader.isOpen && 'a book',
+      g.whatsNew.isOpen && "what's new",
+      g.miniGames.frozen && 'a mini-game',
+      g.player.riding && 'a ride',
+      g.parkMap.isOpen && 'the map',
+    ].filter(Boolean);
+    return open.join(', ');
+  });
+  if (busy) {
+    note(`check:camera-framing: the last case left ${busy} open at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)})'s predecessor — closing it`);
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Escape');
+    await waitGame(page, 0.5);
+  }
   await page.evaluate((s) => {
     const g = (window as any).game;
     g.player.teleport(s.x, s.z);
     g.camera.snapTo(g.player.position);
   }, spot);
   await waitGame(page, 1);
+  return busy;
 }
 
 /**
@@ -450,7 +526,7 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
   const page = await boot(browser, screen, '/spawn?pos=0,0');
 
   // 1. Keys: walk and sprint, every direction, then stop dead.
-  for (const direction of DIRECTIONS) {
+  for (const direction of part('keys') ? DIRECTIONS : []) {
     for (const sprint of [false, true]) {
       const speed = PLAYER_MAX_SPEED * (sprint ? PLAYER_SPRINT_MULTIPLIER : 1);
       const spot = await runway(page, direction.x, direction.y, speed * HOLD_SECONDS + 4);
@@ -471,7 +547,8 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
 
   // 2. Taps: the phone's walking. Far enough out to start a dash.
   let idleTaps = 0;
-  for (const direction of DIRECTIONS) {
+  const selectedInsteadCount = new Map<string, number>();
+  for (const direction of part('taps') ? DIRECTIONS : []) {
     const spot = await runway(page, direction.x, direction.y, 24);
     const label = `tap ${direction.name}`;
     if (!spot) {
@@ -480,13 +557,35 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     }
     await standAt(page, spot);
     const n = Math.hypot(direction.x, direction.y);
+    await page.evaluate(() => {
+      const w = window as any;
+      w.__taps.length = 0;
+      w.__selectedInstead = null;
+      w.__walkThroughSelection = true;
+    });
     const frames = await record(page, async () => {
       await tapAt(page, screen, (direction.x / n) * 0.8, (direction.y / n) * 0.8);
       await waitGame(page, TAP_SECONDS);
     });
+    const selectedInstead = await page.evaluate(() => {
+      const w = window as any;
+      w.__walkThroughSelection = false;
+      return w.__selectedInstead as string | null;
+    });
+    if (selectedInstead) selectedInsteadCount.set(selectedInstead, (selectedInsteadCount.get(selectedInstead) ?? 0) + 1);
     const result = judge(label, frames, BAND, true);
-    if (result.walked < 1) idleTaps += 1;
+    if (result.walked < 1) {
+      idleTaps += 1;
+      const went = await page.evaluate(() => ((window as any).__taps as string[]).join(' then ') || 'nowhere the game heard');
+      note(`check:camera-framing: ${screen.name}: ${label} walked her nowhere — the tap went to ${went}`);
+    }
     report(screen, result);
+  }
+  for (const [id, count] of selectedInsteadCount) {
+    note(
+      `check:camera-framing: ${screen.name}: ${count} of 8 taps on open ground would have SELECTED ${id} instead of walking her ` +
+        `(walked anyway, so the camera was still measured) — a selection bug, not a camera one`,
+    );
   }
   if (idleTaps > TAPS_ALLOWED_IDLE) {
     fouls.push(`${screen.name}: ${idleTaps} of 8 taps walked her nowhere — tapped walking was barely measured`);
@@ -496,10 +595,21 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
 
   // 3. The closest zoom she can pinch to — through the real `+` key, the same
   //    `nudgeZoom` a pinch and the wheel drive, so any cap it has applies.
-  for (let i = 0; i < 40; i += 1) await page.keyboard.press('Equal');
+  //    One press a frame: the key is read as "just pressed" once per frame,
+  //    so forty presses inside one frame are one notch (measured: zoom 1.16).
+  if (part('zoom')) {
+    let stuck = 0;
+    for (let i = 0; i < 80 && stuck < 4; i += 1) {
+      const before = await page.evaluate(() => (window as any).game.camera.targetZoom as number);
+      await page.keyboard.press('Equal');
+      await nextFrames(page, 2);
+      const after = await page.evaluate(() => (window as any).game.camera.targetZoom as number);
+      stuck = after > before + 1e-6 ? 0 : stuck + 1;
+    }
+  }
   await waitGame(page, 1.5);
   const closest = await page.evaluate(() => (window as any).game.camera.zoom as number);
-  for (const direction of DIRECTIONS.filter((d) => d.x === 0 || d.y === 0)) {
+  for (const direction of part('zoom') ? DIRECTIONS.filter((d) => d.x === 0 || d.y === 0) : []) {
     const spot = await runway(page, direction.x, direction.y, PLAYER_MAX_SPEED * 2 + 4);
     if (!spot) continue;
     await standAt(page, spot);
@@ -533,25 +643,31 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     }
   };
   let lookedFurthest = 0;
-  for (const [name, dx, dy] of [['down', 0, 1], ['up', 0, -1], ['left', -1, 0], ['right', 1, 0]] as const) {
+  const drags = [['down', 0, 1], ['up', 0, -1], ['left', -1, 0], ['right', 1, 0]] as const;
+  for (const [name, dx, dy] of part('drag') ? drags : []) {
     const spot = await runway(page, 0, 1, 16);
     if (!spot) continue;
     await standAt(page, spot);
+    await page.evaluate(() => void ((window as any).__walkThroughSelection = true));
     const frames = await record(page, async () => {
       await drag(dx, dy);
       await waitGame(page, 0.4);
       await tapAt(page, screen, 0, 0.6);
       await waitGame(page, 2.5);
     });
-    lookedFurthest = Math.max(lookedFurthest, ...frames.map((f) => f.look));
+    await page.evaluate(() => void ((window as any).__walkThroughSelection = false));
+    const furthest = Math.max(...frames.map((f) => f.look));
+    if (furthest < 1) note(`check:camera-framing: ${screen.name}: the drag ${name} did not move the view (${furthest.toFixed(2)} m)`);
+    lookedFurthest = Math.max(lookedFurthest, furthest);
     report(screen, judge(`drag ${name}, then walk`, frames, LOOK_BAND, false));
   }
-  if (lookedFurthest < 1) {
+  if (part('drag') && lookedFurthest < 1) {
     fouls.push(`${screen.name}: the drags never moved the view (furthest ${lookedFurthest.toFixed(2)} m), so the look-around was not measured`);
   }
   await page.context().close();
 
   // 5. A humpback railway bridge, both ways: the climb and the drop.
+  if (!part('bridge')) return;
   const bridge = await boot(browser, screen, '/bridge');
   const along = await bridge.evaluate(() => {
     const g = (window as any).game;
@@ -573,6 +689,9 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
 }
 
 checkGameBands();
+for (const name of ALL_PARTS) {
+  if (!part(name)) note(`check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "${name}" — it was NOT measured this run`);
+}
 say(`park seed ${SEED} (CHECK_CAMERA_FRAMING_SEED=n for another)${MUTATE ? `; MUTATED: ${MUTATE}` : ''}`);
 say(`band: feet <= ${BAND.feet}, head >= ${BAND.head}, side <= ${BAND.side}; looking around: feet <= ${LOOK_BAND.feet}, head >= ${LOOK_BAND.head}, side <= ${LOOK_BAND.side}`);
 for (const screen of SCREENS) {
