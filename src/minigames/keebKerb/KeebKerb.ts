@@ -236,7 +236,7 @@ class KeebKerb implements MiniGame {
           const next = this.levelIndex + 1;
           hud.showCard({
             title: 'Hooray!',
-            lines: [`Keeb-Kerb found ${sim.berries} berr${sim.berries === 1 ? 'y' : 'ies'}!`, `Next: ${LEVELS[next]!.name}`],
+            lines: [berryLine(sim.berries), `Next: ${LEVELS[next]!.name}`],
             go: controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
           });
           controls.takeConfirm();
@@ -328,4 +328,10 @@ class KeebKerb implements MiniGame {
 
 export function createKeebKerb(options: KeebKerbOptions): MiniGame {
   return new KeebKerb(options);
+}
+
+/** The clear card's first line. Never "found 0 berries": getting there was the point. */
+function berryLine(berries: number): string {
+  if (berries === 0) return 'Keeb-Kerb made it across!';
+  return `Keeb-Kerb found ${berries} berr${berries === 1 ? 'y' : 'ies'}!`;
 }
