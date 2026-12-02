@@ -1,0 +1,87 @@
+name: Set up pnpm
+description: >-
+  Puts the pnpm that `packageManager` pins on PATH, from a cache when it can,
+  so a job does not fetch pnpm itself from the npm registry. On a miss it runs
+  `pnpm/action-setup` exactly as before, then caches the result.
+# **Call this with a `timeout-minutes:` on the calling step.** A composite
+# action's own steps cannot carry one. A hit takes seconds; the cap is the
+# backstop for a miss, the only path that still reaches the registry.
+#
+# Why. `pnpm/action-setup` reinstalls pnpm in every job, about 45 times a CI
+# run. It deletes `~/setup-pnpm`, then has its bundled older pnpm run
+# `install pnpm@<pin>` against registry.npmjs.org. That means nine metadata
+# requests (pnpm and its eight `@pnpm/exe.*` platform packages, Windows
+# included) and three tarballs, one the native binary. Usually it takes 3 s.
+# But on 2 Dec 2026 (run 46861599986, job 143392740940, PR #794) the third
+# tarball stalled and the installer waited on it for 20 minutes, until the job
+# cap cancelled it, with nothing in the log. Earlier the same day a metadata GET
+# for `@pnpm/exe.win32-x64` sat out a 60 s socket timeout before its retry
+# (job 143400111665).
+#
+# What `action-setup` leaves behind is a plain directory: `~/setup-pnpm`, with
+# pnpm and its native binary under `node_modules`. Its main step then adds
+# `node_modules/.bin` to PATH; `PNPM_HOME` is set the same way. That is all
+# this action restores and re-exports on a hit, keyed on the pin, the OS and
+# the CPU. A new pin is a new key, so the pnpm that runs is always the pinned
+# one; the version check below makes sure of that rather than assuming it.
+#
+# The project's store lives under `$PNPM_HOME/store`, inside this directory, so
+# the save step runs straight after setup, before any `pnpm install` puts the
+# store there. setup-node's own `cache: pnpm` restores that later.
+runs:
+  using: composite
+  steps:
+    - name: pnpm cache key
+      id: key
+      shell: bash
+      # python3, not node: this runs before setup-node.
+      run: |
+        pm=$(python3 -I -c 'import json; print(json.load(open("package.json"))["packageManager"])')
+        case "$pm" in pnpm@*) ;; *) echo "::error::packageManager is '$pm', not pnpm@<version>"; exit 1;; esac
+        echo "version=${pm#pnpm@}" >> "$GITHUB_OUTPUT"
+        echo "key=setup-pnpm-${RUNNER_OS}-${RUNNER_ARCH}-${pm}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore pnpm
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/setup-pnpm
+        key: ${{ steps.key.outputs.key }}
+
+    # A miss: exactly the setup every job used to do, registry and all.
+    - name: Install pnpm from the registry (cache miss)
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: pnpm/action-setup@v4
+
+    # A hit: what action-setup's main step exports, and nothing else.
+    - name: Put the cached pnpm on PATH
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        bin="$HOME/setup-pnpm/node_modules/.bin"
+        echo "$bin" >> "$GITHUB_PATH"
+        echo "PNPM_HOME=$bin" >> "$GITHUB_ENV"
+
+    # Hit or miss, the binary that runs must be the pinned one. This is the
+    # binary's own version, which is the question here; it is not a check that
+    # pnpm would honour the pin (see CLAUDE.md on `pnpm --version`).
+    - name: Check pnpm is the pinned version
+      shell: bash
+      run: |
+        got=$("$HOME/setup-pnpm/node_modules/.bin/pnpm" --version)
+        want="${{ steps.key.outputs.version }}"
+        if [ "$got" != "$want" ]; then
+          echo "::error::~/setup-pnpm runs pnpm $got, but packageManager pins $want"
+          exit 1
+        fi
+        echo "pnpm $got, as pinned"
+
+    # Only after a successful setup (a failed step above stops the action), and
+    # only on a miss. Parallel jobs that all missed race to save the same key;
+    # the losers log "Unable to reserve cache" as a warning and carry on.
+    - name: Save pnpm
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/setup-pnpm
+        key: ${{ steps.key.outputs.key }}
