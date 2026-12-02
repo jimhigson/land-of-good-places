@@ -67,8 +67,18 @@ The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` the
 - NOT changed: a tap on the castle's steps inside the trigger band from inside takes her out and in
   (reachable open ground); same as walking there.
 
+## QA round (coordinator: QA pass, two follow-ups)
+- In this PR: the walk now starts on the iris's `opened` callback (InteriorControls.iris / SpaceManager.changeTo
+  gained optional `opened`; all four leaveNow pass `then` there). Game.leaveBuilding skips it if she is no longer
+  in the garden or is riding. Real-clock probe (scratchpad reveal-realtime-probe.mjs), hotel lobby: old = walking
+  at reveal, 14.65 m off the door when fully open; new = 0.00 m, not walking, at reveal. Check asserts it at
+  reveal via MutationObserver on transitions.iris data-closed; red under MAP_INDOORS_PROVE=walk-behind-iris.
+- Separate: filed #810 (map tap on the castle from the park walks her round the back: isReachable calls the
+  castle's hollow middle open ground). Fix in its own PR AFTER #794 lands; check every building.
+
 ## Next
 Full green run + node checks, PR body, push, CI green -> SendMessage main with head sha. Don't merge.
+Then #810 in a new branch/worktree once #794 is merged.
 GAME_DESIGN #24 still waits on Jim.
 
 ## Port
