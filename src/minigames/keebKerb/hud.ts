@@ -271,6 +271,11 @@ const STYLES = `
   box-shadow: inset 0 -0.2rem 0 rgba(74, 58, 82, 0.15);
 }
 .kk-power[data-ability='none'] .kk-power-icon { border: 0.18rem dashed #c9c3d9; background: transparent; }
+/* With a power, the whole badge takes its colours: a pale wash ringed in the power's own. */
+.kk-power:not([data-ability='none']) {
+  background: var(--kk-power-soft);
+  box-shadow: 0 0 0 0.22rem var(--kk-power), var(--lgp-shadow);
+}
 .kk-power-text { display: flex; flex-direction: column; line-height: 1.05; }
 .kk-power-name { font-size: var(--lgp-text-md); font-weight: 800; }
 .kk-power-how { font-size: var(--lgp-text-min); font-weight: 700; opacity: 0.75; }
@@ -400,10 +405,12 @@ export class KeebHud {
       const info = ABILITY[ability];
       this.powerIcon.textContent = info.icon;
       this.power.style.setProperty('--kk-power', `#${info.colour.toString(16).padStart(6, '0')}`);
+      this.power.style.setProperty('--kk-power-soft', `#${info.accent.toString(16).padStart(6, '0')}`);
       this.powerName.textContent = info.name;
     } else {
       this.powerIcon.textContent = '';
       this.power.style.removeProperty('--kk-power');
+      this.power.style.removeProperty('--kk-power-soft');
       this.powerName.textContent = 'No power';
     }
     this.renderHow();

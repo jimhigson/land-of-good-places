@@ -1,7 +1,8 @@
-import type { Group } from 'three';
+import { Group } from 'three';
 import { ABILITIES, type Ability } from './abilities';
 import { createKeebKerbFigure, type KeebKerbExpression } from './figure';
-import { createTrinket, TrinketKit, type Trinket } from './trinkets';
+import { createOutfit, plainStance, type Outfit } from './outfits';
+import { TrinketKit } from './trinkets';
 
 /**
  * **Keeb-Kerb in the game**: the shared figure from `figure.ts` (which the
@@ -38,7 +39,7 @@ export interface HeroPose {
   readonly grin: number;
   /** Seconds since the last pose: springy ears and blinking. */
   readonly dt: number;
-  /** The copy ability she has: its trinket is worn on her head. */
+  /** The copy power she has: it transforms the whole of her (`outfits.ts`). */
   readonly ability: Ability | null;
   /** 0..1: how hard the ability is working (a zap, a spin, a bounce). */
   readonly busy: number;
@@ -54,34 +55,73 @@ export interface HeroModel {
   dispose(): void;
 }
 
+/** Seconds of the spin that changes her into a power, or back. Halfway round, side on, she changes. */
+const TRANSFORM_TIME = 0.5;
+
 export function createHero(): HeroModel {
   const figure = createKeebKerbFigure({ detail: 'full', outlines: true, expressive: true });
-  figure.root.name = 'keebKerb:hero';
-  // Every ability's trinket is built now and only shown or hidden in play,
-  // tipped jauntily to one side so the sprout still shows.
+  const rig = figure.rig;
+  if (!rig) throw new Error('keebKerb hero: an expressive figure always has a rig');
+  // The figure inside a holder the game places, so a power can lift, rock and
+  // squash her without fighting the game over the figure's own position.
+  const root = new Group();
+  root.name = 'keebKerb:hero';
+  root.add(figure.root);
+  // Every power's outfit is built now, and only put on or taken off in play.
   const kit = new TrinketKit();
-  const trinkets = new Map<Ability, Trinket>();
-  for (const ability of ABILITIES) {
-    const trinket = createTrinket(kit, ability);
-    trinket.root.position.set(0.2, -0.07, 0.02);
-    trinket.root.rotation.z = -0.32;
-    // Big enough to read at a glance from across the screen.
-    trinket.root.scale.setScalar(1.7);
-    trinket.root.visible = false;
-    figure.crown?.add(trinket.root);
-    trinkets.set(ability, trinket);
-  }
+  const outfits = new Map<Ability, Outfit>();
+  for (const ability of ABILITIES) outfits.set(ability, createOutfit(kit, rig, ability));
+  const stance = plainStance();
+  let size = 1;
+  /** The power she is wearing, and the one she is turning into. */
+  let wearing: Ability | null = null;
+  let becoming: Ability | null = null;
+  let transform = TRANSFORM_TIME;
+  let first = true;
+  const putOn = (ability: Ability | null): void => {
+    if (wearing) outfits.get(wearing)?.wear(false);
+    wearing = ability;
+    const outfit = ability ? outfits.get(ability) : undefined;
+    outfit?.wear(true);
+    rig.paint(outfit?.palette ?? null);
+  };
   return {
-    root: figure.root,
-    setSize: (width) => figure.setSize(width),
+    root,
+    setSize(width) {
+      size = width;
+      figure.setSize(width);
+    },
     pose(pose: HeroPose): void {
-      figure.root.visible = !pose.hidden;
-      figure.root.rotation.y = pose.spin;
-      figure.pose(pose);
-      for (const [ability, trinket] of trinkets) {
-        trinket.root.visible = ability === pose.ability;
-        if (trinket.root.visible) trinket.animate(pose.time, pose.busy);
+      root.visible = !pose.hidden;
+      if (pose.ability !== becoming) {
+        becoming = pose.ability;
+        // A power carried in from the last level is simply worn; a new one
+        // (or losing one) is a spin and a pop, changing halfway round.
+        if (first) putOn(becoming);
+        else transform = 0;
       }
+      first = false;
+      transform = Math.min(TRANSFORM_TIME, transform + Math.max(0, pose.dt));
+      const t = transform / TRANSFORM_TIME;
+      if (t >= 0.5 && wearing !== becoming) putOn(becoming);
+      const eased = t * t * (3 - 2 * t);
+      const pop = 1 + Math.sin(Math.PI * t) * 0.28;
+
+      stance.lift = 0;
+      stance.lean = 0;
+      stance.wide = 1;
+      stance.tall = 1;
+      stance.earRaise[0] = 0;
+      stance.earRaise[1] = 0;
+      const outfit = wearing ? outfits.get(wearing) : undefined;
+      outfit?.animate({ time: pose.time, onGround: pose.onGround, busy: pose.busy, facing: pose.facing }, stance);
+
+      figure.root.position.y = stance.lift * size;
+      figure.root.rotation.set(0, pose.spin + eased * Math.PI * 2, stance.lean);
+      figure.root.scale.set(stance.wide * pop, stance.tall * pop, stance.wide * pop);
+      // Her resting face is the power's own.
+      const resting = pose.expression === 'calm' || pose.expression === 'determined';
+      figure.pose({ ...pose, expression: outfit && resting ? outfit.face : pose.expression, earRaise: stance.earRaise });
     },
     dispose: () => {
       figure.dispose();
