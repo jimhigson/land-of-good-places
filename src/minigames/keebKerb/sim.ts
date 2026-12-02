@@ -1,0 +1,852 @@
+import { SCREEN_WIDTH, type LevelDefinition } from './levels';
+
+/**
+ * **The Adventures of Keeb-Kerb, as numbers** — everything that happens in a
+ * level, with no three.js, no DOM and no clock of its own.
+ *
+ * The game steps it at a fixed {@link STEP} from whatever the frame's `dt` was,
+ * so it plays the same at 30, 60 or 120 frames a second, and `check:keeb-kerb`
+ * can drive it in Node a thousand times faster than real time and get the same
+ * answer every run. The view (`view.ts`) only ever reads it.
+ *
+ * World units are metres, one tile each. `x` runs right, `y` runs **up** from
+ * the bottom of the level; a level's top row is its ceiling.
+ */
+
+/** The fixed simulation step, seconds. */
+export const STEP = 1 / 120;
+
+// ------------------------------------------------------------------ tuning
+
+/** Keeb-Kerb's collision box. A little under a tile, so one-tile gaps fit. */
+export const HERO_WIDTH = 0.8;
+export const HERO_HEIGHT = 0.9;
+
+const WALK_SPEED = 4.4;
+const PUFF_SPEED = 3.3;
+const GROUND_ACCEL = 34;
+const AIR_ACCEL = 20;
+const GRAVITY = 30;
+/** Gives a jump apex of a little over two tiles. */
+const JUMP_SPEED = 11.6;
+const MAX_FALL = 16;
+/** Puffed up: gentle gravity, a slow fall, and a little lift on every press. */
+const PUFF_GRAVITY = 10;
+const PUFF_MAX_FALL = 2.3;
+const FLAP_SPEED = 5.4;
+const FLAP_COOLDOWN = 0.16;
+/** Forgiveness: a jump still counts this long after walking off an edge, or this long before landing. */
+const COYOTE = 0.12;
+const JUMP_BUFFER = 0.14;
+
+/** The inhale's reach in front of the mouth, and its height. */
+const INHALE_REACH = 3.4;
+const INHALE_HEIGHT = 1.8;
+const INHALE_PULL = 9;
+const SWALLOW_DISTANCE = 0.55;
+
+const STAR_SPEED = 13;
+const STAR_LIFE = 0.9;
+const STAR_RADIUS = 0.42;
+/** Exhaling a puff of air pops whatever is right in front. */
+const PUFF_SHOT_SPEED = 8;
+const PUFF_SHOT_LIFE = 0.28;
+
+const ENEMY_WIDTH = 0.8;
+const ENEMY_HEIGHT = 0.75;
+const WALKER_SPEED = 1.15;
+const FLYER_BOB = 0.8;
+const FLYER_DRIFT = 1.6;
+/** A popped or swallowed enemy comes back after this long, out of sight. */
+const ENEMY_RESPAWN = 7;
+const RESPAWN_CLEARANCE = 7;
+
+/** A bump from an enemy: pushed back, a moment of blinking, and nothing lost. */
+const BUMP_SPEED_X = 5.5;
+const BUMP_SPEED_Y = 6;
+const BUMP_TIME = 1.0;
+
+/** Falling this far below the level bubbles her back to her checkpoint. */
+const FALL_DEPTH = 3;
+const BUBBLE_TIME = 0.9;
+
+// ------------------------------------------------------------------ input
+
+/** The game's controls, boiled down. Built by `controls.ts`; the check builds its own. */
+export interface KeebInput {
+  /** -1, 0 or 1. */
+  readonly move: number;
+  /** Jump / flap button held. */
+  readonly jump: boolean;
+  /** Inhale / spit button held. */
+  readonly action: boolean;
+}
+
+export const NO_INPUT: KeebInput = { move: 0, jump: false, action: false };
+
+// ------------------------------------------------------------------ state
+
+export const TILE_EMPTY = 0;
+export const TILE_SOLID = 1;
+export const TILE_ONE_WAY = 2;
+export const TILE_STAR = 3;
+
+export type DecorKind = 'tree' | 'bush' | 'flower';
+
+export interface Decor {
+  readonly kind: DecorKind;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface Berry {
+  readonly x: number;
+  readonly y: number;
+  taken: boolean;
+}
+
+export interface Checkpoint {
+  readonly x: number;
+  readonly y: number;
+  reached: boolean;
+}
+
+export type EnemyKind = 'walker' | 'flyer';
+export type EnemyState = 'alive' | 'pulled' | 'gone';
+
+export interface Enemy {
+  readonly kind: EnemyKind;
+  readonly homeX: number;
+  readonly homeY: number;
+  x: number;
+  /** Bottom of the enemy. */
+  y: number;
+  vx: number;
+  vy: number;
+  state: EnemyState;
+  /** Seconds until a `gone` enemy may come back. */
+  respawn: number;
+  /** Seconds of dizziness after being let go mid-inhale. */
+  dizzy: number;
+  /** Seconds since it was born, for the bob and the wobble. */
+  age: number;
+}
+
+export type ShotKind = 'star' | 'puff';
+
+export interface Shot {
+  kind: ShotKind;
+  x: number;
+  y: number;
+  vx: number;
+  life: number;
+  active: boolean;
+}
+
+export interface Hero {
+  x: number;
+  /** Feet. */
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  onGround: boolean;
+  puffed: boolean;
+  /** Holding a swallowed enemy, ready to spit it as a star. */
+  full: boolean;
+  inhaling: boolean;
+  /** Seconds since the ground was last under her (for coyote time). */
+  airTime: number;
+  /** Seconds since jump was last pressed but not yet used. */
+  jumpBuffer: number;
+  flapCooldown: number;
+  /** Seconds of blinking after a bump. */
+  bumped: number;
+  /** Seconds left in the bubble that carries her back after a fall. */
+  bubble: number;
+  /** True while jump is held and the jump has not been cut short. */
+  rising: boolean;
+}
+
+export type SimEventKind =
+  | 'jump'
+  | 'flap'
+  | 'puff'
+  | 'land'
+  | 'inhale'
+  | 'swallow'
+  | 'spit'
+  | 'exhale'
+  | 'pop'
+  | 'block'
+  | 'berry'
+  | 'checkpoint'
+  | 'bump'
+  | 'fall'
+  | 'goal';
+
+export interface SimEvent {
+  readonly kind: SimEventKind;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface Level {
+  readonly definition: LevelDefinition;
+  readonly width: number;
+  readonly height: number;
+  /** Row-major from the **bottom** row: `tiles[ty * width + tx]`. */
+  readonly tiles: Uint8Array;
+  readonly start: { readonly x: number; readonly y: number };
+  readonly goal: { readonly x: number; readonly y: number };
+  readonly berries: readonly Berry[];
+  readonly checkpoints: readonly Checkpoint[];
+  readonly enemies: readonly Enemy[];
+  readonly decor: readonly Decor[];
+  /** Every star block's tile, so the view can draw them one by one and take each away. */
+  readonly starBlocks: readonly { readonly tx: number; readonly ty: number }[];
+}
+
+export interface Sim {
+  readonly level: Level;
+  readonly hero: Hero;
+  readonly shots: readonly Shot[];
+  /** Where she comes back to after a fall: the last flag touched. */
+  respawnX: number;
+  respawnY: number;
+  /** True from the step she reaches the goal. Nothing moves her after that. */
+  won: boolean;
+  /** Berries collected this visit to the level. */
+  berries: number;
+  /** Enemies popped, for the celebration. */
+  pops: number;
+  /** Seconds played. */
+  time: number;
+  /** Everything that happened during the last {@link stepSim}. Cleared at its start. */
+  readonly events: SimEvent[];
+  /** Jump and action as they were last step, for the press edges. */
+  previousJump: boolean;
+  previousAction: boolean;
+}
+
+// ------------------------------------------------------------------ parsing
+
+/**
+ * Turns a level's screens into tiles and things.
+ *
+ * Throws on a malformed level — a screen of the wrong width, no start, no
+ * goal — so a typo is found by the first check rather than by a child.
+ */
+export function parseLevel(definition: LevelDefinition): Level {
+  const screens = definition.screens;
+  if (screens.length === 0) throw new Error(`keeb-kerb level '${definition.id}': no screens`);
+  const height = screens[0]!.length;
+  const width = screens.length * SCREEN_WIDTH;
+  for (const [index, screen] of screens.entries()) {
+    if (screen.length !== height) {
+      throw new Error(`keeb-kerb level '${definition.id}' screen ${index}: ${screen.length} rows, expected ${height}`);
+    }
+    for (const [row, line] of screen.entries()) {
+      if (line.length !== SCREEN_WIDTH) {
+        throw new Error(
+          `keeb-kerb level '${definition.id}' screen ${index} row ${row}: ${line.length} wide, expected ${SCREEN_WIDTH}`,
+        );
+      }
+    }
+  }
+
+  const tiles = new Uint8Array(width * height);
+  const berries: Berry[] = [];
+  const checkpoints: Checkpoint[] = [];
+  const enemies: Enemy[] = [];
+  const decor: Decor[] = [];
+  const starBlocks: { tx: number; ty: number }[] = [];
+  let start: { x: number; y: number } | null = null;
+  let goal: { x: number; y: number } | null = null;
+
+  for (let row = 0; row < height; row++) {
+    const ty = height - 1 - row;
+    for (let tx = 0; tx < width; tx++) {
+      const screen = screens[Math.floor(tx / SCREEN_WIDTH)]!;
+      const char = screen[row]![tx % SCREEN_WIDTH]!;
+      const cx = tx + 0.5;
+      switch (char) {
+        case '#':
+          tiles[ty * width + tx] = TILE_SOLID;
+          break;
+        case '=':
+          tiles[ty * width + tx] = TILE_ONE_WAY;
+          break;
+        case '*':
+          tiles[ty * width + tx] = TILE_STAR;
+          starBlocks.push({ tx, ty });
+          break;
+        case 'S':
+          start = { x: cx, y: ty };
+          checkpoints.push({ x: cx, y: ty, reached: true });
+          break;
+        case 'c':
+          checkpoints.push({ x: cx, y: ty, reached: false });
+          break;
+        case 'G':
+          goal = { x: cx, y: ty };
+          break;
+        case 'o':
+          berries.push({ x: cx, y: ty + 0.5, taken: false });
+          break;
+        case 'e':
+        case 'F':
+          enemies.push({
+            kind: char === 'e' ? 'walker' : 'flyer',
+            homeX: cx,
+            homeY: ty,
+            x: cx,
+            y: ty,
+            vx: char === 'e' ? -WALKER_SPEED : 0,
+            vy: 0,
+            state: 'alive',
+            respawn: 0,
+            dizzy: 0,
+            age: (tx * 0.37) % 2,
+          });
+          break;
+        case 't':
+          decor.push({ kind: 'tree', x: cx, y: ty });
+          break;
+        case 'b':
+          decor.push({ kind: 'bush', x: cx, y: ty });
+          break;
+        case 'f':
+          decor.push({ kind: 'flower', x: cx, y: ty });
+          break;
+        case ' ':
+          break;
+        default:
+          throw new Error(`keeb-kerb level '${definition.id}': unknown tile '${char}' at column ${tx}, row ${row}`);
+      }
+    }
+  }
+  if (!start) throw new Error(`keeb-kerb level '${definition.id}': no start (S)`);
+  // The start first, then the flags left to right — not the order the rows
+  // were read in, which put a flag written higher up ahead of the start.
+  checkpoints.sort((a, b) => (a.reached === b.reached ? a.x - b.x : a.reached ? -1 : 1));
+  if (!goal) throw new Error(`keeb-kerb level '${definition.id}': no goal (G)`);
+  // Settle anything drawn floating over ground onto it: decorations and walkers
+  // stand on the first solid tile below where they were written.
+  const level: Level = { definition, width, height, tiles, start, goal, berries, checkpoints, enemies, decor, starBlocks };
+  for (const item of decor) (item as { y: number }).y = groundBelow(level, item.x, item.y);
+  for (const enemy of enemies) {
+    if (enemy.kind !== 'walker') continue;
+    const y = groundBelow(level, enemy.x, enemy.y);
+    (enemy as { homeY: number }).homeY = y;
+    enemy.y = y;
+  }
+  return level;
+}
+
+/** The top of the first tile you would stand on, at or below `y`. The level's floor if there is none. */
+function groundBelow(level: Level, x: number, y: number): number {
+  const tx = Math.floor(x);
+  for (let ty = Math.min(level.height - 1, Math.floor(y)); ty >= 0; ty--) {
+    const tile = tileAt(level, tx, ty);
+    if (tile !== TILE_EMPTY && ty + 1 <= y + 1e-6) return ty + 1;
+  }
+  return y;
+}
+
+export function tileAt(level: Level, tx: number, ty: number): number {
+  // The sides are walls; above the top is a ceiling; below the bottom is open.
+  if (tx < 0 || tx >= level.width) return TILE_SOLID;
+  if (ty >= level.height) return TILE_SOLID;
+  if (ty < 0) return TILE_EMPTY;
+  return level.tiles[ty * level.width + tx]!;
+}
+
+function isSolid(tile: number): boolean {
+  return tile === TILE_SOLID || tile === TILE_STAR;
+}
+
+// ------------------------------------------------------------------ setup
+
+export function createSim(definition: LevelDefinition): Sim {
+  const level = parseLevel(definition);
+  const shots: Shot[] = [];
+  for (let i = 0; i < 4; i++) shots.push({ kind: 'star', x: 0, y: 0, vx: 0, life: 0, active: false });
+  return {
+    level,
+    hero: {
+      x: level.start.x,
+      y: level.start.y,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      onGround: true,
+      puffed: false,
+      full: false,
+      inhaling: false,
+      airTime: 0,
+      jumpBuffer: 0,
+      flapCooldown: 0,
+      bumped: 0,
+      bubble: 0,
+      rising: false,
+    },
+    shots,
+    respawnX: level.start.x,
+    respawnY: level.start.y,
+    won: false,
+    berries: 0,
+    pops: 0,
+    time: 0,
+    events: [],
+    previousJump: false,
+    previousAction: false,
+  };
+}
+
+// ------------------------------------------------------------------ step
+
+/** Advances the level by exactly one {@link STEP}. */
+export function stepSim(sim: Sim, input: KeebInput): void {
+  sim.events.length = 0;
+  const dt = STEP;
+  sim.time += dt;
+  const jumpPressed = input.jump && !sim.previousJump;
+  const actionPressed = input.action && !sim.previousAction;
+  sim.previousJump = input.jump;
+  sim.previousAction = input.action;
+
+  updateEnemies(sim, dt);
+  updateShots(sim, dt);
+  if (!sim.won) updateHero(sim, input, jumpPressed, actionPressed, dt);
+  else settleWinner(sim, dt);
+}
+
+function emit(sim: Sim, kind: SimEventKind, x: number, y: number): void {
+  sim.events.push({ kind, x, y });
+}
+
+function updateHero(sim: Sim, input: KeebInput, jumpPressed: boolean, actionPressed: boolean, dt: number): void {
+  const hero = sim.hero;
+  const level = sim.level;
+
+  // ---- the bubble home after a fall: she is carried, not controlled.
+  if (hero.bubble > 0) {
+    hero.bubble -= dt;
+    if (hero.bubble <= 0) {
+      hero.bubble = 0;
+      hero.x = sim.respawnX;
+      hero.y = sim.respawnY;
+      hero.vx = 0;
+      hero.vy = 0;
+      hero.puffed = false;
+      hero.inhaling = false;
+      hero.onGround = true;
+      hero.bumped = 0.6;
+    }
+    return;
+  }
+
+  if (hero.bumped > 0) hero.bumped = Math.max(0, hero.bumped - dt);
+  if (hero.flapCooldown > 0) hero.flapCooldown = Math.max(0, hero.flapCooldown - dt);
+  hero.jumpBuffer = jumpPressed ? JUMP_BUFFER : Math.max(0, hero.jumpBuffer - dt);
+  hero.airTime = hero.onGround ? 0 : hero.airTime + dt;
+
+  if (input.move !== 0) hero.facing = input.move > 0 ? 1 : -1;
+
+  // ---- the action button: inhale, spit, or let the air out.
+  if (hero.puffed && actionPressed) {
+    hero.puffed = false;
+    fireShot(sim, 'puff');
+    emit(sim, 'exhale', hero.x, hero.y + HERO_HEIGHT * 0.5);
+  } else if (hero.full && actionPressed) {
+    hero.full = false;
+    fireShot(sim, 'star');
+    emit(sim, 'spit', hero.x, hero.y + HERO_HEIGHT * 0.5);
+  }
+  // An inhale starts on a fresh press and lasts while the button is held — so
+  // holding on after a spit does not swallow the next thing by accident.
+  if (!hero.inhaling) {
+    if (actionPressed && !hero.puffed && !hero.full && !actionPressedSpent(sim, actionPressed)) {
+      hero.inhaling = true;
+      emit(sim, 'inhale', hero.x, hero.y);
+    }
+  } else if (!input.action || hero.puffed || hero.full) {
+    hero.inhaling = false;
+    releasePulled(sim);
+  }
+
+  // ---- walking. Standing still to inhale, the way the genre does it.
+  const speed = hero.puffed ? PUFF_SPEED : WALK_SPEED;
+  const target = hero.inhaling ? 0 : input.move * speed;
+  const accel = hero.onGround ? GROUND_ACCEL : AIR_ACCEL;
+  hero.vx = approach(hero.vx, target, accel * dt);
+
+  // ---- jumping and floating.
+  const canJump = hero.onGround || hero.airTime < COYOTE;
+  if (hero.jumpBuffer > 0 && canJump && !hero.puffed && !hero.inhaling) {
+    hero.vy = JUMP_SPEED;
+    hero.onGround = false;
+    hero.airTime = COYOTE;
+    hero.jumpBuffer = 0;
+    hero.rising = true;
+    emit(sim, 'jump', hero.x, hero.y);
+  } else if (jumpPressed && !hero.onGround && !hero.full && !hero.inhaling && hero.flapCooldown === 0) {
+    if (!hero.puffed) emit(sim, 'puff', hero.x, hero.y);
+    hero.puffed = true;
+    hero.rising = false;
+    hero.vy = Math.max(hero.vy, FLAP_SPEED);
+    hero.flapCooldown = FLAP_COOLDOWN;
+    hero.jumpBuffer = 0;
+    emit(sim, 'flap', hero.x, hero.y);
+  }
+  // A short tap is a short hop: let go early and the rise is cut.
+  if (hero.rising && !input.jump && hero.vy > 0) {
+    hero.vy *= 0.5;
+    hero.rising = false;
+  }
+  if (hero.vy <= 0) hero.rising = false;
+
+  const gravity = hero.puffed ? PUFF_GRAVITY : GRAVITY;
+  const maxFall = hero.puffed ? PUFF_MAX_FALL : MAX_FALL;
+  hero.vy = Math.max(-maxFall, hero.vy - gravity * dt);
+
+  // ---- move and collide, one axis at a time.
+  moveX(level, hero, hero.vx * dt);
+  const wasOnGround = hero.onGround;
+  hero.onGround = moveY(level, hero, hero.vy * dt);
+  if (hero.onGround) {
+    if (!wasOnGround) emit(sim, 'land', hero.x, hero.y);
+    hero.vy = 0;
+    hero.rising = false;
+    if (hero.puffed) {
+      // Landing lets the air out with a little puff — no button to remember.
+      hero.puffed = false;
+      emit(sim, 'exhale', hero.x, hero.y + HERO_HEIGHT * 0.5);
+    }
+  }
+
+  if (hero.inhaling) pullEnemies(sim, dt);
+  touchThings(sim);
+
+  if (hero.y < -FALL_DEPTH) {
+    hero.bubble = BUBBLE_TIME;
+    hero.full = false;
+    hero.inhaling = false;
+    releasePulled(sim);
+    emit(sim, 'fall', hero.x, hero.y);
+  }
+}
+
+/**
+ * True on the step a press of the action button was spent on a spit or an
+ * exhale, so the same press does not also start an inhale.
+ */
+function actionPressedSpent(sim: Sim, actionPressed: boolean): boolean {
+  return actionPressed && sim.events.some((event) => event.kind === 'spit' || event.kind === 'exhale');
+}
+
+/** After the goal: let her fall to the ground and stand there for the celebration. */
+function settleWinner(sim: Sim, dt: number): void {
+  const hero = sim.hero;
+  hero.vx = approach(hero.vx, 0, GROUND_ACCEL * dt);
+  hero.inhaling = false;
+  const gravity = hero.puffed ? PUFF_GRAVITY : GRAVITY;
+  hero.vy = Math.max(hero.puffed ? -PUFF_MAX_FALL : -MAX_FALL, hero.vy - gravity * dt);
+  moveX(sim.level, hero, hero.vx * dt);
+  hero.onGround = moveY(sim.level, hero, hero.vy * dt);
+  if (hero.onGround) {
+    hero.vy = 0;
+    hero.puffed = false;
+  }
+}
+
+function approach(value: number, target: number, amount: number): number {
+  if (value < target) return Math.min(target, value + amount);
+  return Math.max(target, value - amount);
+}
+
+/** Moves a box (centre `x`, feet `y`) along x, stopping at solid tiles. */
+function moveX(level: Level, body: { x: number; y: number; vx: number }, dx: number, width = HERO_WIDTH, height = HERO_HEIGHT): boolean {
+  if (dx === 0) return false;
+  const half = width / 2;
+  let x = body.x + dx;
+  const bottom = Math.floor(body.y + 0.001);
+  const top = Math.floor(body.y + height - 0.001);
+  const edge = dx > 0 ? x + half : x - half;
+  const tx = Math.floor(edge);
+  for (let ty = bottom; ty <= top; ty++) {
+    if (isSolid(tileAt(level, tx, ty))) {
+      x = dx > 0 ? tx - half - 0.0001 : tx + 1 + half + 0.0001;
+      body.x = x;
+      body.vx = 0;
+      return true;
+    }
+  }
+  body.x = x;
+  return false;
+}
+
+/** Moves a box along y. Returns true if it landed on something. */
+function moveY(level: Level, body: { x: number; y: number; vy: number }, dy: number, width = HERO_WIDTH, height = HERO_HEIGHT): boolean {
+  const half = width / 2;
+  const left = Math.floor(body.x - half + 0.001);
+  const right = Math.floor(body.x + half - 0.001);
+  if (dy <= 0) {
+    const from = body.y;
+    const to = body.y + dy;
+    // Every tile row whose top lies between where the feet were and where they are going.
+    for (let ty = Math.floor(from - 0.0001); ty >= Math.floor(to); ty--) {
+      const top = ty + 1;
+      if (top > from + 0.0001 || top < to) continue;
+      for (let tx = left; tx <= right; tx++) {
+        const tile = tileAt(level, tx, ty);
+        if (isSolid(tile) || tile === TILE_ONE_WAY) {
+          body.y = top;
+          return true;
+        }
+      }
+    }
+    body.y = to;
+    return false;
+  }
+  const head = body.y + height + dy;
+  const ty = Math.floor(head);
+  for (let tx = left; tx <= right; tx++) {
+    if (isSolid(tileAt(level, tx, ty))) {
+      body.y = ty - height - 0.0001;
+      body.vy = 0;
+      return false;
+    }
+  }
+  body.y += dy;
+  return false;
+}
+
+function fireShot(sim: Sim, kind: ShotKind): void {
+  const hero = sim.hero;
+  const shot = sim.shots.find((candidate) => !candidate.active) ?? sim.shots[0]!;
+  shot.kind = kind;
+  shot.active = true;
+  shot.x = hero.x + hero.facing * 0.5;
+  shot.y = hero.y + HERO_HEIGHT * 0.5;
+  shot.vx = hero.facing * (kind === 'star' ? STAR_SPEED : PUFF_SHOT_SPEED);
+  shot.life = kind === 'star' ? STAR_LIFE : PUFF_SHOT_LIFE;
+}
+
+function updateShots(sim: Sim, dt: number): void {
+  const level = sim.level;
+  for (const shot of sim.shots) {
+    if (!shot.active) continue;
+    shot.life -= dt;
+    shot.x += shot.vx * dt;
+    if (shot.life <= 0) {
+      shot.active = false;
+      continue;
+    }
+    const tx = Math.floor(shot.x + Math.sign(shot.vx) * 0.2);
+    const ty = Math.floor(shot.y);
+    const tile = tileAt(level, tx, ty);
+    if (tile === TILE_STAR && shot.kind === 'star') {
+      // A star breaks the block it hits, and the one above and below it too,
+      // so a single good spit opens a doorway rather than a letterbox.
+      for (const dy of [0, 1, -1]) {
+        if (tileAt(level, tx, ty + dy) === TILE_STAR) {
+          level.tiles[(ty + dy) * level.width + tx] = TILE_EMPTY;
+          emit(sim, 'block', tx + 0.5, ty + dy + 0.5);
+        }
+      }
+      shot.active = false;
+      continue;
+    }
+    if (isSolid(tile)) {
+      shot.active = false;
+      continue;
+    }
+    for (const enemy of sim.level.enemies) {
+      if (enemy.state !== 'alive') continue;
+      const ex = enemy.x;
+      const ey = enemy.y + ENEMY_HEIGHT / 2;
+      if (Math.abs(ex - shot.x) < ENEMY_WIDTH / 2 + STAR_RADIUS && Math.abs(ey - shot.y) < ENEMY_HEIGHT / 2 + STAR_RADIUS) {
+        popEnemy(sim, enemy);
+        // A star flies on through a crowd; a puff of air is spent on the first.
+        if (shot.kind === 'puff') shot.active = false;
+      }
+    }
+  }
+}
+
+function popEnemy(sim: Sim, enemy: Enemy): void {
+  enemy.state = 'gone';
+  enemy.respawn = ENEMY_RESPAWN;
+  sim.pops += 1;
+  emit(sim, 'pop', enemy.x, enemy.y + ENEMY_HEIGHT / 2);
+}
+
+function updateEnemies(sim: Sim, dt: number): void {
+  const level = sim.level;
+  const hero = sim.hero;
+  for (const enemy of level.enemies) {
+    enemy.age += dt;
+    if (enemy.state === 'gone') {
+      enemy.respawn -= dt;
+      // Back where it lives, but never popping into being under her nose.
+      if (enemy.respawn <= 0 && Math.abs(hero.x - enemy.homeX) > RESPAWN_CLEARANCE) {
+        enemy.state = 'alive';
+        enemy.x = enemy.homeX;
+        enemy.y = enemy.homeY;
+        enemy.vx = enemy.kind === 'walker' ? -WALKER_SPEED : 0;
+        enemy.vy = 0;
+        enemy.dizzy = 0;
+      }
+      continue;
+    }
+    if (enemy.state === 'pulled') continue;
+    if (enemy.dizzy > 0) {
+      enemy.dizzy = Math.max(0, enemy.dizzy - dt);
+      continue;
+    }
+    if (enemy.kind === 'walker') {
+      enemy.vy = Math.max(-MAX_FALL, enemy.vy - GRAVITY * dt);
+      const before = enemy.vx;
+      const hitWall = moveX(level, enemy, enemy.vx * dt, ENEMY_WIDTH, ENEMY_HEIGHT);
+      if (moveY(level, enemy, enemy.vy * dt, ENEMY_WIDTH, ENEMY_HEIGHT)) {
+        enemy.vy = 0;
+        // Turn round at the edge of whatever it is walking on: gentle enemies
+        // do not walk off cliffs.
+        const aheadX = enemy.x + Math.sign(before) * (ENEMY_WIDTH / 2 + 0.05);
+        const below = tileAt(level, Math.floor(aheadX), Math.floor(enemy.y - 0.5));
+        if (below === TILE_EMPTY) enemy.vx = -before;
+        else enemy.vx = before;
+      }
+      if (hitWall) enemy.vx = -before;
+      if (enemy.y < -FALL_DEPTH) popEnemyQuietly(enemy);
+    } else {
+      enemy.x = enemy.homeX + Math.sin(enemy.age * 0.6) * FLYER_DRIFT;
+      enemy.y = enemy.homeY + Math.sin(enemy.age * 2.1) * FLYER_BOB * 0.5;
+    }
+  }
+}
+
+function popEnemyQuietly(enemy: Enemy): void {
+  enemy.state = 'gone';
+  enemy.respawn = ENEMY_RESPAWN;
+}
+
+/** Inside the inhale's reach in front of her mouth: pulled in, and swallowed on arrival. */
+function pullEnemies(sim: Sim, dt: number): void {
+  const hero = sim.hero;
+  const mouthX = hero.x + hero.facing * 0.35;
+  const mouthY = hero.y + HERO_HEIGHT * 0.45;
+  for (const enemy of sim.level.enemies) {
+    if (enemy.state === 'gone') continue;
+    const ex = enemy.x;
+    const ey = enemy.y + ENEMY_HEIGHT / 2;
+    const ahead = (ex - mouthX) * hero.facing;
+    const inReach = ahead > -0.4 && ahead < INHALE_REACH && Math.abs(ey - mouthY) < INHALE_HEIGHT / 2 + 0.3;
+    if (enemy.state === 'alive' && inReach) enemy.state = 'pulled';
+    if (enemy.state !== 'pulled') continue;
+    const dx = mouthX - ex;
+    const dy = mouthY - ey;
+    const distance = Math.hypot(dx, dy);
+    if (distance < SWALLOW_DISTANCE || hero.full) {
+      if (!hero.full) {
+        hero.full = true;
+        hero.inhaling = false;
+        enemy.state = 'gone';
+        enemy.respawn = ENEMY_RESPAWN;
+        emit(sim, 'swallow', mouthX, mouthY);
+        releasePulled(sim);
+      }
+      continue;
+    }
+    // Faster as it gets closer, the way a straw does it.
+    const pull = INHALE_PULL * (1.4 - Math.min(1, distance / INHALE_REACH)) * dt;
+    const step = Math.min(distance, pull);
+    enemy.x += (dx / distance) * step;
+    enemy.y += (dy / distance) * step;
+  }
+}
+
+/** Anything mid-inhale when she stops is let go, a little dizzy. */
+function releasePulled(sim: Sim): void {
+  for (const enemy of sim.level.enemies) {
+    if (enemy.state !== 'pulled') continue;
+    enemy.state = 'alive';
+    enemy.dizzy = 0.6;
+    enemy.vy = 0;
+    if (enemy.kind === 'flyer') {
+      // Re-centre its drift where it was let go, so it does not jump.
+      (enemy as { homeX: number }).homeX = enemy.x - Math.sin(enemy.age * 0.6) * FLYER_DRIFT;
+      (enemy as { homeY: number }).homeY = enemy.y - Math.sin(enemy.age * 2.1) * FLYER_BOB * 0.5;
+    }
+  }
+}
+
+/** Berries, flags, enemies and the goal: everything she can touch. */
+function touchThings(sim: Sim): void {
+  const hero = sim.hero;
+  const left = hero.x - HERO_WIDTH / 2;
+  const right = hero.x + HERO_WIDTH / 2;
+  const bottom = hero.y;
+  const top = hero.y + HERO_HEIGHT;
+
+  for (const berry of sim.level.berries) {
+    if (berry.taken) continue;
+    if (berry.x > left - 0.3 && berry.x < right + 0.3 && berry.y > bottom - 0.3 && berry.y < top + 0.3) {
+      berry.taken = true;
+      sim.berries += 1;
+      emit(sim, 'berry', berry.x, berry.y);
+    }
+  }
+
+  for (const flag of sim.level.checkpoints) {
+    if (Math.abs(flag.x - hero.x) < 0.9 && hero.y > flag.y - 1 && hero.y < flag.y + 4) {
+      if (!flag.reached) {
+        flag.reached = true;
+        emit(sim, 'checkpoint', flag.x, flag.y);
+      }
+      // The furthest flag touched is home, never one she walked back to.
+      if (flag.x >= sim.respawnX) {
+        sim.respawnX = flag.x;
+        sim.respawnY = flag.y;
+      }
+    }
+  }
+
+  if (hero.bumped === 0) {
+    for (const enemy of sim.level.enemies) {
+      if (enemy.state !== 'alive') continue;
+      if (
+        Math.abs(enemy.x - hero.x) < (ENEMY_WIDTH + HERO_WIDTH) / 2 - 0.1 &&
+        enemy.y < top - 0.1 &&
+        enemy.y + ENEMY_HEIGHT > bottom + 0.1
+      ) {
+        // A gentle bump: pushed back and up, blinking for a moment. Nothing is lost.
+        const away = hero.x < enemy.x ? -1 : 1;
+        hero.vx = away * BUMP_SPEED_X;
+        hero.vy = BUMP_SPEED_Y;
+        hero.onGround = false;
+        hero.bumped = BUMP_TIME;
+        if (enemy.kind === 'walker') enemy.vx = -away * WALKER_SPEED;
+        emit(sim, 'bump', hero.x, hero.y + HERO_HEIGHT / 2);
+        break;
+      }
+    }
+  }
+
+  // The goal is a tall archway: floating over it counts, so it can never be missed from above.
+  const goal = sim.level.goal;
+  if (Math.abs(goal.x - hero.x) < 1.0 && hero.y > goal.y - 1) {
+    sim.won = true;
+    hero.inhaling = false;
+    releasePulled(sim);
+    emit(sim, 'goal', goal.x, goal.y);
+  }
+}
+
+/** For the HUD's checkpoint and the checks: how far along the level she is, 0..1. */
+export function progressOf(sim: Sim): number {
+  const { start, goal } = sim.level;
+  return Math.min(1, Math.max(0, (sim.hero.x - start.x) / Math.max(1, goal.x - start.x)));
+}

@@ -1,0 +1,691 @@
+import {
+  BoxGeometry,
+  BufferAttribute,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  OctahedronGeometry,
+  OrthographicCamera,
+  PlaneGeometry,
+  Quaternion,
+  Scene,
+  SphereGeometry,
+  Vector3,
+} from 'three';
+import { toonMaterial } from '../../art/style/materials';
+import { damp } from '../../core/mathUtils';
+import { Batch } from './build';
+import { createHero, type HeroModel } from './hero';
+import type { LevelDefinition, LevelTheme } from './levels';
+import {
+  PropKit,
+  RAINBOW,
+  createBerry,
+  createEnemy,
+  createFlag,
+  createGoal,
+  createStarBlock,
+  enemyMaterials,
+  type EnemyModel,
+  type FlagModel,
+} from './props';
+import {
+  HERO_HEIGHT,
+  HERO_WIDTH,
+  TILE_ONE_WAY,
+  TILE_SOLID,
+  TILE_STAR,
+  parseLevel,
+  tileAt,
+  type Level,
+  type Sim,
+  type SimEvent,
+} from './sim';
+
+/**
+ * **What the game looks like** — a side-on diorama, read from the sim every
+ * frame and never written back to it.
+ *
+ * Every level is built at `init`, shown one at a time. That is the cheap way
+ * to keep CLAUDE.md's rule that play links no programs: all of it is in the
+ * scene when the curtain's warm-up compiles the scene, and changing level is a
+ * visibility flip rather than a build. Each level is a few merged meshes, so
+ * its cost is a handful of draw calls whatever is in it.
+ */
+
+/** The camera tips down this much, so the tops of things show: a diorama, not a flat side view. */
+const TILT = 9 * (Math.PI / 180);
+const CAMERA_DISTANCE = 40;
+/** Visible height never less than this, in metres; a phone held upright sees more above and below. */
+const MIN_VIEW_HEIGHT = 8.6;
+/** …and the visible width never less than this. */
+const MIN_VIEW_WIDTH = 8.2;
+/** How much of the view is kept above her feet, at least: two jumps' worth. */
+const HEADROOM = 5.6;
+/** How far ahead of her the camera looks. */
+const LOOK_AHEAD = 1.4;
+
+/** How wide Keeb-Kerb is drawn, metres. A shade wider than the collision box reads better. */
+const HERO_DRAWN_WIDTH = HERO_WIDTH * 1.08;
+
+/** Ground runs deep below the level, so an upright phone sees soil and not the void. */
+const SOIL_DEPTH = 14;
+/** How far ground at a level's edge carries on past it. */
+const EDGE_OVERHANG = 3;
+
+const SPARKLE_CAPACITY = 160;
+const SPARKLE_COLOURS = [0xffe066, 0xff8fc0, 0x87c9ff, 0x8fe39a, 0xffffff, 0xc9a9ff];
+
+interface LevelView {
+  readonly level: Level;
+  readonly group: Group;
+  readonly far: Group;
+  readonly enemies: EnemyModel[];
+  readonly berries: Group[];
+  /** Keyed by `ty * width + tx`. */
+  readonly blocks: Map<number, Group>;
+  readonly flags: FlagModel[];
+  readonly goalStar: Mesh;
+  readonly theme: LevelTheme;
+}
+
+interface Sparkle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  life: number;
+  ttl: number;
+  size: number;
+}
+
+export class KeebView {
+  readonly scene = new Scene();
+  readonly camera = new OrthographicCamera(-1, 1, 1, -1, 1, 120);
+
+  private readonly kit = new PropKit();
+  private readonly levelMaterial = toonMaterial(0xffffff);
+  private readonly farMaterial = toonMaterial(0xffffff);
+  private readonly skyMaterial = new MeshBasicMaterial({ vertexColors: true, depthWrite: false });
+  private readonly sky: Mesh;
+  private readonly skyColours: BufferAttribute;
+  private readonly hemisphere = new HemisphereLight(0xffffff, 0xb8d8a8, 1.5);
+  private readonly sun = new DirectionalLight(0xffffff, 1.6);
+
+  private readonly levels: LevelView[] = [];
+  private current: LevelView | null = null;
+
+  readonly hero: HeroModel = createHero();
+  private readonly bubble: Mesh;
+  private readonly streaks: Mesh[] = [];
+  private readonly stars: Mesh[] = [];
+  private readonly puffs: Mesh[] = [];
+
+  private readonly sparkleMesh: InstancedMesh;
+  private readonly sparkles: Sparkle[] = [];
+  private readonly matrix = new Matrix4();
+  private readonly quaternion = new Quaternion();
+  private readonly position = new Vector3();
+  private readonly scale = new Vector3();
+  private readonly spin = new Vector3(0.3, 0.8, 0.5).normalize();
+
+  private viewWidth = 14;
+  private viewHeight = MIN_VIEW_HEIGHT;
+  private cameraX = 0;
+  private cameraY = 0;
+  private puff = 0;
+  private inhale = 0;
+  private full = 0;
+  private squash = 0;
+  private walk = 0;
+  private time = 0;
+  private sparkleSeed = 1;
+
+  constructor(definitions: readonly LevelDefinition[]) {
+    this.levelMaterial.vertexColors = true;
+    this.farMaterial.vertexColors = true;
+
+    this.scene.add(this.hemisphere);
+    this.sun.position.set(4, 9, 10);
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+
+    // The sky: a gradient card hung on the camera, behind everything.
+    const skyGeometry = new PlaneGeometry(1, 1);
+    this.skyColours = new BufferAttribute(new Float32Array(4 * 3), 3);
+    skyGeometry.setAttribute('color', this.skyColours);
+    this.sky = new Mesh(skyGeometry, this.skyMaterial);
+    this.sky.renderOrder = -10;
+    this.sky.frustumCulled = false;
+    this.sky.position.z = -110;
+    this.camera.add(this.sky);
+    this.scene.add(this.camera);
+
+    for (const definition of definitions) this.levels.push(this.buildLevel(definition));
+
+    this.hero.setSize(HERO_DRAWN_WIDTH);
+    this.scene.add(this.hero.root);
+
+    // The bubble that carries her home after a fall.
+    const bubbleMaterial = toonMaterial(0xcfeeff, { transparent: true, opacity: 0.45 });
+    this.kit.own(bubbleMaterial);
+    this.bubble = new Mesh(this.kit.sphere, bubbleMaterial);
+    this.bubble.scale.setScalar(1.6);
+    this.bubble.visible = false;
+    this.scene.add(this.bubble);
+
+    // Wind streaks for the inhale.
+    const streakGeometry = this.kit.geometry(new BoxGeometry(0.5, 0.06, 0.06));
+    const streakMaterial = new MeshBasicMaterial({ color: 0xffffff });
+    this.kit.own(streakMaterial);
+    for (let i = 0; i < 7; i++) {
+      const streak = new Mesh(streakGeometry, streakMaterial);
+      streak.visible = false;
+      this.scene.add(streak);
+      this.streaks.push(streak);
+    }
+
+    // Spat stars and puffs of air: pooled, one per shot slot.
+    for (let i = 0; i < 4; i++) {
+      const star = new Mesh(this.kit.starGeometry, this.kit.star);
+      star.scale.setScalar(0.9);
+      star.visible = false;
+      this.scene.add(star);
+      this.stars.push(star);
+      const puff = new Mesh(this.kit.sphere, this.kit.pole);
+      puff.scale.setScalar(0.5);
+      puff.visible = false;
+      this.scene.add(puff);
+      this.puffs.push(puff);
+    }
+
+    // Sparkles: one instanced mesh with every instance's colour set now, so a
+    // first burst mid-level does not switch on per-instance colour (a new
+    // program) on the frame it happens.
+    const sparkleGeometry = this.kit.geometry(new OctahedronGeometry(0.14, 0));
+    const sparkleMaterial = new MeshBasicMaterial({ color: 0xffffff });
+    this.kit.own(sparkleMaterial);
+    this.sparkleMesh = new InstancedMesh(sparkleGeometry, sparkleMaterial, SPARKLE_CAPACITY);
+    const colour = new Color();
+    for (let i = 0; i < SPARKLE_CAPACITY; i++) {
+      colour.setHex(SPARKLE_COLOURS[i % SPARKLE_COLOURS.length]!);
+      this.sparkleMesh.setColorAt(i, colour);
+      this.matrix.makeScale(0, 0, 0);
+      this.sparkleMesh.setMatrixAt(i, this.matrix);
+    }
+    this.sparkleMesh.count = SPARKLE_CAPACITY;
+    this.sparkleMesh.frustumCulled = false;
+    this.scene.add(this.sparkleMesh);
+
+    this.show(0);
+  }
+
+  // ---------------------------------------------------------------- building
+
+  private buildLevel(definition: LevelDefinition): LevelView {
+    const level = parseLevel(definition);
+    const theme = definition.theme;
+    const group = new Group();
+    group.name = `keebKerb:level:${definition.id}`;
+    group.visible = false;
+    this.scene.add(group);
+
+    const batch = new Batch();
+    const { width, height } = level;
+
+    // Ground: runs of solid tiles per row, a fill box each, with a grass cap
+    // where the sky is above, and scallops along its front edge.
+    for (let ty = 0; ty < height; ty++) {
+      let tx = 0;
+      while (tx < width) {
+        if (tileAt(level, tx, ty) !== TILE_SOLID) {
+          tx++;
+          continue;
+        }
+        const from = tx;
+        while (tx < width && tileAt(level, tx, ty) === TILE_SOLID) tx++;
+        // Ground that meets the level's edge carries on past it, so the camera's
+        // last half-metre of overshoot shows soil rather than an empty sky.
+        const left = from === 0 ? -EDGE_OVERHANG : from;
+        const right = tx === width ? width + EDGE_OVERHANG : tx;
+        const to = tx;
+        const bottom = ty === 0 ? -SOIL_DEPTH : ty;
+        batch.add(new BoxGeometry(1, 1, 1), theme.groundFill, (left + right) / 2, (bottom + ty + 1) / 2, -0.4, right - left, ty + 1 - bottom, 2.2);
+        // Little pebbles in the soil.
+        for (let x = from + 0.7; x < to - 0.3; x += 2.3) {
+          batch.add(new SphereGeometry(0.5, 8, 6), shade(theme.groundFill, 0.85), x, ty + 0.4 - ((x * 7) % 3) * 0.1, 0.7, 0.26, 0.18, 0.1);
+        }
+      }
+      // Caps: solid tiles with no solid tile above.
+      tx = 0;
+      while (tx < width) {
+        const capped = (x: number): boolean => tileAt(level, x, ty) === TILE_SOLID && tileAt(level, x, ty + 1) !== TILE_SOLID;
+        if (!capped(tx)) {
+          tx++;
+          continue;
+        }
+        const from = tx;
+        while (tx < width && capped(tx)) tx++;
+        const to = tx;
+        const left = from === 0 ? -EDGE_OVERHANG : from;
+        const right = to === width ? width + EDGE_OVERHANG : to;
+        batch.add(new BoxGeometry(1, 1, 1), theme.groundTop, (left + right) / 2, ty + 0.9, -0.4, right - left + 0.08, 0.28, 2.3);
+        for (let x = from + 0.25; x < to; x += 0.5) {
+          batch.add(new SphereGeometry(0.5, 8, 6), theme.groundTop, x, ty + 0.76, 0.72, 0.5, 0.3, 0.2);
+        }
+      }
+    }
+
+    // Platforms: runs of one-way tiles, a plank with round ends (or a cloud).
+    for (let ty = 0; ty < height; ty++) {
+      let tx = 0;
+      while (tx < width) {
+        if (tileAt(level, tx, ty) !== TILE_ONE_WAY) {
+          tx++;
+          continue;
+        }
+        const from = tx;
+        while (tx < width && tileAt(level, tx, ty) === TILE_ONE_WAY) tx++;
+        const to = tx;
+        const top = ty + 1;
+        batch.add(new BoxGeometry(1, 1, 1), theme.platform, (from + to) / 2, top - 0.16, -0.2, to - from, 0.32, 1.6);
+        for (let x = from + 0.5; x < to; x += 1) {
+          batch.add(new SphereGeometry(0.5, 10, 8), theme.platform, x, top - 0.2, 0.15, 0.9, 0.5, 1.4);
+          batch.add(new SphereGeometry(0.5, 8, 6), shade(theme.platform, 0.86), x + 0.25, top - 0.36, 0.5, 0.5, 0.3, 0.4);
+        }
+      }
+    }
+
+    // Scenery, behind the lane she walks in.
+    for (const item of level.decor) {
+      if (item.kind === 'tree') {
+        batch.add(new CylinderGeometry(0.16, 0.22, 2.2, 8), theme.trunk, item.x, item.y + 1.1, -1.1);
+        batch.add(new SphereGeometry(0.5, 12, 10), theme.leaf, item.x, item.y + 2.5, -1.1, 1.9, 1.6, 1.4);
+        batch.add(new SphereGeometry(0.5, 12, 10), shade(theme.leaf, 1.1), item.x - 0.5, item.y + 2.2, -0.9, 1.1, 1.0, 1.0);
+        batch.add(new SphereGeometry(0.5, 12, 10), shade(theme.leaf, 0.92), item.x + 0.55, item.y + 2.15, -1.0, 1.1, 1.0, 1.0);
+      } else if (item.kind === 'bush') {
+        batch.add(new SphereGeometry(0.5, 12, 10), theme.leaf, item.x, item.y + 0.4, -1.0, 1.3, 0.95, 1.0);
+        batch.add(new SphereGeometry(0.5, 12, 10), shade(theme.leaf, 1.1), item.x - 0.5, item.y + 0.3, -0.85, 0.8, 0.7, 0.8);
+        batch.add(new SphereGeometry(0.5, 12, 10), shade(theme.leaf, 0.92), item.x + 0.5, item.y + 0.3, -0.85, 0.8, 0.7, 0.8);
+      } else {
+        batch.add(new CylinderGeometry(0.03, 0.03, 0.5, 6), theme.leaf, item.x, item.y + 0.25, -0.9);
+        for (let petal = 0; petal < 5; petal++) {
+          const angle = (petal / 5) * Math.PI * 2;
+          batch.add(new SphereGeometry(0.5, 8, 6), theme.flower, item.x + Math.cos(angle) * 0.12, item.y + 0.55 + Math.sin(angle) * 0.12, -0.85, 0.16, 0.16, 0.08);
+        }
+        batch.add(new SphereGeometry(0.5, 8, 6), theme.flowerCentre, item.x, item.y + 0.55, -0.8, 0.12, 0.12, 0.1);
+      }
+    }
+
+    const geometry = batch.build();
+    if (geometry) {
+      this.kit.geometry(geometry);
+      group.add(new Mesh(geometry, this.levelMaterial));
+    }
+
+    // Far away: rolling hills in two rows, moved at a fraction of the camera's
+    // speed so they drift by slower than the ground.
+    const far = new Group();
+    const farBatch = new Batch();
+    // Low enough that they peek over the ground's horizon rather than fill the
+    // sky: the camera's tilt already lifts anything far back by depth × sin(tilt).
+    for (let x = -10; x < width + 30; x += 7) {
+      const size = 6 + ((x * 13) % 5);
+      farBatch.add(new SphereGeometry(0.5, 16, 10), theme.hillsFar, x, -2.2, -24, size * 1.7, size, 4);
+    }
+    for (let x = -6; x < width + 24; x += 5) {
+      const size = 4 + ((x * 7) % 3);
+      farBatch.add(new SphereGeometry(0.5, 16, 10), theme.hills, x, -1.2, -14, size * 1.5, size * 0.85, 3);
+    }
+    if (theme.night) {
+      for (let i = 0; i < 70; i++) {
+        const x = ((i * 37.3) % (width + 40)) - 10;
+        const y = 6 + ((i * 17.9) % 14);
+        farBatch.add(new OctahedronGeometry(0.12, 0), 0xfff6c8, x, y, -40, 1, 1, 1);
+      }
+      farBatch.add(new SphereGeometry(0.5, 20, 14), 0xfff3c4, width * 0.6, 15, -45, 2.6, 2.6, 1);
+    } else {
+      for (let i = 0; i < 9; i++) {
+        const x = ((i * 23.7) % (width + 30)) - 5;
+        const y = 10 + ((i * 3.3) % 5);
+        farBatch.add(new SphereGeometry(0.5, 12, 8), 0xffffff, x, y, -40, 3.2, 1.2, 1);
+        farBatch.add(new SphereGeometry(0.5, 12, 8), 0xffffff, x + 1.1, y + 0.4, -40, 2.2, 1.4, 1);
+      }
+    }
+    const farGeometry = farBatch.build();
+    if (farGeometry) {
+      this.kit.geometry(farGeometry);
+      far.add(new Mesh(farGeometry, this.farMaterial));
+    }
+    group.add(far);
+
+    // The things that move or change.
+    const materials = enemyMaterials(this.kit, theme);
+    const enemies = level.enemies.map((enemy) => {
+      const model = createEnemy(this.kit, theme, enemy.kind === 'flyer', materials);
+      group.add(model.root);
+      return model;
+    });
+    const fruit = theme.night ? this.kit.toon(0xfff3a6, 0xffe066) : this.kit.toon(0xff6fae);
+    const leaf = this.kit.toon(0x6cc35a);
+    const berries = level.berries.map((berry) => {
+      const model = createBerry(this.kit, fruit, leaf);
+      model.position.set(berry.x, berry.y, 0);
+      group.add(model);
+      return model;
+    });
+    const blocks = new Map<number, Group>();
+    for (const { tx, ty } of level.starBlocks) {
+      const block = createStarBlock(this.kit);
+      block.position.set(tx + 0.5, ty + 0.5, 0);
+      group.add(block);
+      blocks.set(ty * width + tx, block);
+    }
+    const flags = level.checkpoints.slice(1).map((checkpoint) => {
+      const flag = createFlag(this.kit);
+      flag.root.position.set(checkpoint.x, checkpoint.y, -0.5);
+      group.add(flag.root);
+      return flag;
+    });
+    const rainbow = RAINBOW.map((colour) => this.kit.toon(colour));
+    const goal = createGoal(this.kit, rainbow);
+    goal.root.position.set(level.goal.x, level.goal.y, -0.6);
+    group.add(goal.root);
+
+    return { level, group, far, enemies, berries, blocks, flags, goalStar: goal.star, theme };
+  }
+
+  // ---------------------------------------------------------------- driving
+
+  /** Shows level `index` and puts its changeable things back as new. */
+  show(index: number): void {
+    for (const [i, view] of this.levels.entries()) view.group.visible = i === index;
+    const view = this.levels[index];
+    if (!view) return;
+    this.current = view;
+    for (const berry of view.berries) berry.visible = true;
+    for (const block of view.blocks.values()) block.visible = true;
+    for (const flag of view.flags) {
+      flag.flag.material = this.kit.flagWaiting;
+      flag.flag.position.y = 0.6;
+    }
+    const theme = view.theme;
+    const top = new Color(theme.skyTop);
+    const bottom = new Color(theme.skyBottom);
+    // PlaneGeometry's vertices: top-left, top-right, bottom-left, bottom-right.
+    this.skyColours.setXYZ(0, top.r, top.g, top.b);
+    this.skyColours.setXYZ(1, top.r, top.g, top.b);
+    this.skyColours.setXYZ(2, bottom.r, bottom.g, bottom.b);
+    this.skyColours.setXYZ(3, bottom.r, bottom.g, bottom.b);
+    this.skyColours.needsUpdate = true;
+    this.hemisphere.groundColor.setHex(theme.night ? 0x6a5aa8 : 0xb8d8a8);
+    this.hemisphere.intensity = theme.night ? 1.25 : 1.5;
+    this.sparkles.length = 0;
+  }
+
+  /** Snaps the camera onto her: on a level start and after a bubble home. */
+  snapCamera(sim: Sim): void {
+    const target = this.cameraTarget(sim);
+    this.cameraX = target.x;
+    this.cameraY = target.y;
+  }
+
+  private cameraTarget(sim: Sim): { x: number; y: number } {
+    const hero = sim.hero;
+    const level = sim.level;
+    const halfWidth = this.viewWidth / 2;
+    let x = hero.x + hero.facing * LOOK_AHEAD;
+    x = Math.max(halfWidth - 0.5, Math.min(level.width - halfWidth + 0.5, x));
+    if (level.width < this.viewWidth) x = level.width / 2;
+    // Her feet sit 60% of the way down a landscape screen. An upright phone
+    // has far more height than it needs, so there she sits a little above the
+    // middle, and the spare goes below her — where the thumb buttons are.
+    const headroom = Math.min(this.viewHeight * 0.6, Math.max(HEADROOM, this.viewHeight * 0.45));
+    const y = Math.max(hero.y, 1) + headroom - this.viewHeight / 2;
+    return { x, y };
+  }
+
+  /** Reads the sim into the scene. `dt` is the frame's, for easing. */
+  update(sim: Sim, dt: number): void {
+    const view = this.current;
+    if (!view) return;
+    this.time += dt;
+    const hero = sim.hero;
+
+    // ---- camera
+    const target = this.cameraTarget(sim);
+    this.cameraX = damp(this.cameraX, target.x, 0.18, dt);
+    this.cameraY = damp(this.cameraY, target.y, hero.onGround ? 0.22 : 0.4, dt);
+    const lift = Math.sin(TILT) * CAMERA_DISTANCE;
+    this.camera.position.set(this.cameraX, this.cameraY + lift, Math.cos(TILT) * CAMERA_DISTANCE);
+    this.camera.lookAt(this.cameraX, this.cameraY, 0);
+    this.sky.scale.set(this.viewWidth * 1.2, this.viewHeight * 1.2, 1);
+    view.far.position.x = this.cameraX * 0.55;
+    view.far.position.y = this.cameraY * 0.3;
+
+    // ---- Keeb-Kerb
+    this.puff = damp(this.puff, hero.puffed ? 1 : 0, 0.05, dt);
+    this.inhale = damp(this.inhale, hero.inhaling ? 1 : 0, 0.04, dt);
+    this.full = damp(this.full, hero.full ? 1 : 0, 0.06, dt);
+    this.squash = damp(this.squash, 0, 0.08, dt);
+    this.walk += (Math.abs(hero.vx) / 4.4) * dt * 2.2;
+    const inBubble = hero.bubble > 0;
+    this.hero.root.position.set(hero.x, hero.y, 0);
+    if (inBubble) {
+      // Float up out of the pit and drift home: purely a picture, the sim
+      // puts her back when the bubble time is up.
+      const t = 1 - hero.bubble / 0.9;
+      this.hero.root.position.y = hero.y + t * 4;
+    }
+    this.hero.pose({
+      facing: hero.facing,
+      time: this.time,
+      walk: this.walk,
+      vy: hero.vy,
+      onGround: hero.onGround,
+      puff: this.puff,
+      inhale: this.inhale,
+      full: this.full,
+      hidden: hero.bumped > 0 && Math.floor(hero.bumped * 14) % 2 === 1,
+      squash: this.squash,
+    });
+    this.bubble.visible = inBubble;
+    if (inBubble) this.bubble.position.set(this.hero.root.position.x, this.hero.root.position.y + HERO_HEIGHT * 0.55, 0.1);
+
+    // ---- inhale streaks, rushing towards the mouth
+    for (const [i, streak] of this.streaks.entries()) {
+      streak.visible = hero.inhaling;
+      if (!hero.inhaling) continue;
+      const phase = (this.time * 2.4 + i / this.streaks.length) % 1;
+      const distance = 3.2 * (1 - phase);
+      streak.position.set(hero.x + hero.facing * (0.6 + distance), hero.y + 0.45 + Math.sin(i * 2.3) * 0.6 * (1 - phase * 0.7), 0.3);
+      streak.scale.x = 0.4 + phase;
+    }
+
+    // ---- enemies
+    for (const [i, enemy] of sim.level.enemies.entries()) {
+      const model = view.enemies[i];
+      if (!model) continue;
+      model.root.visible = enemy.state !== 'gone';
+      if (!model.root.visible) continue;
+      model.root.position.set(enemy.x, enemy.y, 0);
+      const pulled = enemy.state === 'pulled';
+      const facing = enemy.kind === 'walker' ? Math.sign(enemy.vx) || 1 : 1;
+      model.body.rotation.y = facing * 0.5;
+      model.body.rotation.z = pulled ? Math.sin(this.time * 30) * 0.3 : enemy.dizzy > 0 ? Math.sin(this.time * 20) * 0.25 : 0;
+      const bob = Math.abs(Math.sin(enemy.age * 6)) * 0.08;
+      model.body.position.y = enemy.kind === 'walker' ? bob : 0;
+      const shrink = pulled ? Math.max(0.35, Math.min(1, Math.hypot(enemy.x - hero.x, enemy.y - hero.y) / 2.4)) : 1;
+      model.root.scale.setScalar(shrink);
+      for (const [w, wing] of model.wings.entries()) wing.rotation.z = (w === 0 ? 1 : -1) * Math.sin(this.time * 14) * 0.6;
+    }
+
+    // ---- berries, blocks, flags, goal
+    for (const [i, berry] of sim.level.berries.entries()) {
+      const model = view.berries[i];
+      if (!model) continue;
+      model.visible = !berry.taken;
+      model.position.y = berry.y + Math.sin(this.time * 3 + i) * 0.08;
+      model.rotation.y = this.time * 1.5 + i;
+    }
+    for (const [key, block] of view.blocks) block.visible = sim.level.tiles[key] === TILE_STAR;
+    for (const [i, flag] of view.flags.entries()) {
+      const checkpoint = sim.level.checkpoints[i + 1];
+      if (!checkpoint) continue;
+      if (checkpoint.reached) {
+        flag.flag.material = this.kit.flagReached;
+        flag.flag.position.y = damp(flag.flag.position.y, 2.05, 0.12, dt);
+        flag.flag.rotation.y = Math.sin(this.time * 5) * 0.25;
+      }
+    }
+    view.goalStar.rotation.y = this.time * 2;
+
+    // ---- shots
+    for (const [i, shot] of sim.shots.entries()) {
+      const star = this.stars[i];
+      const puff = this.puffs[i];
+      if (!star || !puff) continue;
+      star.visible = shot.active && shot.kind === 'star';
+      puff.visible = shot.active && shot.kind === 'puff';
+      if (star.visible) {
+        star.position.set(shot.x, shot.y, 0.2);
+        star.rotation.z = -this.time * 14 * Math.sign(shot.vx);
+      }
+      if (puff.visible) {
+        puff.position.set(shot.x, shot.y, 0.2);
+        puff.scale.setScalar(0.35 + (0.28 - shot.life) * 1.6);
+      }
+    }
+
+    this.updateSparkles(dt);
+  }
+
+  /** Answers what happened this frame with a squash or a burst of sparkles. */
+  react(events: readonly SimEvent[]): void {
+    for (const event of events) {
+      switch (event.kind) {
+        case 'land':
+          this.squash = 0.6;
+          break;
+        case 'jump':
+          this.squash = -0.4;
+          break;
+        case 'pop':
+          this.burst(event.x, event.y, 14, 1);
+          break;
+        case 'block':
+          this.burst(event.x, event.y, 10, 0.8);
+          break;
+        case 'berry':
+          this.burst(event.x, event.y, 6, 0.5);
+          break;
+        case 'checkpoint':
+          this.burst(event.x, event.y + 2, 18, 1);
+          break;
+        case 'swallow':
+          this.squash = 0.5;
+          break;
+        case 'goal':
+          this.burst(event.x, event.y + 2.5, 40, 1.6);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  /** The finale: a shower of sparkles over the goal. */
+  celebrate(x: number, y: number): void {
+    this.burst(x, y, 50, 1.8);
+  }
+
+  burst(x: number, y: number, count: number, power: number): void {
+    for (let i = 0; i < count; i++) {
+      if (this.sparkles.length >= SPARKLE_CAPACITY) break;
+      const angle = this.random() * Math.PI * 2;
+      const speed = (1.5 + this.random() * 4) * power;
+      this.sparkles.push({
+        x,
+        y,
+        z: 0.6 + this.random() * 0.4,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed + 2 * power,
+        life: 0,
+        ttl: 0.7 + this.random() * 0.6,
+        size: 0.6 + this.random() * 0.8,
+      });
+    }
+  }
+
+  private random(): number {
+    // A tiny LCG: sparkles need variety, not secrecy.
+    this.sparkleSeed = (this.sparkleSeed * 1664525 + 1013904223) >>> 0;
+    return this.sparkleSeed / 4294967296;
+  }
+
+  private updateSparkles(dt: number): void {
+    for (let i = this.sparkles.length - 1; i >= 0; i--) {
+      const sparkle = this.sparkles[i]!;
+      sparkle.life += dt;
+      if (sparkle.life >= sparkle.ttl) {
+        this.sparkles[i] = this.sparkles[this.sparkles.length - 1]!;
+        this.sparkles.pop();
+        continue;
+      }
+      sparkle.vy -= 7 * dt;
+      sparkle.x += sparkle.vx * dt;
+      sparkle.y += sparkle.vy * dt;
+    }
+    for (let i = 0; i < SPARKLE_CAPACITY; i++) {
+      const sparkle = this.sparkles[i];
+      if (!sparkle) {
+        this.matrix.makeScale(0, 0, 0);
+      } else {
+        const fade = 1 - sparkle.life / sparkle.ttl;
+        this.position.set(sparkle.x, sparkle.y, sparkle.z);
+        this.quaternion.setFromAxisAngle(this.spin, sparkle.life * 9 + i);
+        this.scale.setScalar(sparkle.size * fade);
+        this.matrix.compose(this.position, this.quaternion, this.scale);
+      }
+      this.sparkleMesh.setMatrixAt(i, this.matrix);
+    }
+    this.sparkleMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  resize(width: number, height: number): void {
+    const aspect = width / Math.max(1, height);
+    this.viewHeight = Math.max(MIN_VIEW_HEIGHT, MIN_VIEW_WIDTH / aspect);
+    this.viewWidth = this.viewHeight * aspect;
+    this.camera.left = -this.viewWidth / 2;
+    this.camera.right = this.viewWidth / 2;
+    this.camera.top = this.viewHeight / 2;
+    this.camera.bottom = -this.viewHeight / 2;
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose(): void {
+    this.hero.dispose();
+    this.kit.dispose();
+    this.levelMaterial.dispose();
+    this.farMaterial.dispose();
+    this.skyMaterial.dispose();
+    this.sky.geometry.dispose();
+    this.sparkleMesh.dispose();
+  }
+}
+
+function shade(colour: number, amount: number): number {
+  const c = new Color(colour);
+  c.multiplyScalar(amount);
+  return c.getHex();
+}
+
+export type { Material };

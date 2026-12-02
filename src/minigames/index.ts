@@ -12,7 +12,7 @@
  *
  * See ARCHITECTURE.md, "Appendix: adding a mini-game", for the whole recipe.
  */
-export { MiniGameHost, type MiniGameHostOptions } from './MiniGameHost';
+export { MiniGameHost, type MiniGameHostOptions, type OpenableGame } from './MiniGameHost';
 export { MiniGameStalls, STALLS, type StallInstance } from './stalls';
 export { createStallProp, type StallProp } from './stallProp';
 export type {
