@@ -786,13 +786,9 @@ def build_lod(body: Body, lod_name: str):
         import keeb_kerb_forms  # noqa: PLC0415  (it imports this module)
 
         keeb_kerb_forms.build_forms(body, lod, Vector((-hand.x, hand.y, hand.z)))
-    for obj in coll.all_objects:
-        if obj.type == "MESH" and obj.name.startswith("keebKerb-ear-"):
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj.name.startswith("keebKerb-ear-") and obj.data.shape_keys is None:
             add_empty_keys(obj)
-    for sub in coll.children:
-        for obj in sub.all_objects:
-            if obj.type == "MESH" and obj.name.startswith("keebKerb-ear-"):
-                add_empty_keys(obj)
     return coll, objs
 
 

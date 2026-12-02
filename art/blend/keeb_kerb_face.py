@@ -173,15 +173,15 @@ def paint_eyes(c: Cell, name: str):
             button(lid=ey + eh * 0.38, lid_slant=0.55)
             brow(0.62, lift=1.18, half=0.0095)
         elif name == "dreamy":
-            # a heavy, drooping lid (an arc, low at the sides) over a happy squint
-            w, h = ew, eh
-            lid_r = h * 2.1
-            lid_c = ey + h * 0.18 + lid_r
-            sdf = np.maximum(c.ellipse(cx, ey, w, h), lid_r - np.hypot(c.x - cx, c.z - lid_c))
-            sdf = np.maximum(sdf, -(np.hypot(c.x - cx, c.z - (ey - h * 2.35)) - h * 1.75))
-            c.fill(sdf, ink)
-            c.fill(c.arc(cx, lid_c, lid_r, -math.pi / 2 - 0.42, -math.pi / 2 + 0.42, stroke * 0.9), ink)
-            c.fill(c.ellipse(cx + side * w * 0.30, ey - h * 0.18, w * 0.2, w * 0.2), shine)
+            # Unmistakably happy: soft, wide upward arcs (closed, smiling eyes),
+            # each with a little lash flick out and a sparkle floating above.
+            r = ew * 1.12
+            ccz = ey - r * 0.62
+            c.fill(c.arc(cx, ccz, r, 0.62, math.pi - 0.62, stroke * 1.2), ink)
+            out_end = (cx + side * r * math.cos(0.62), ccz + r * math.sin(0.62))
+            c.fill(c.segment(out_end, (out_end[0] + side * 0.012, out_end[1] + 0.006), stroke * 0.7), ink)
+            c.fill(c.star(cx + side * ew * 0.95, ey + eh * 0.95, ew * 0.42), look["eye"])
+            c.fill(c.star(cx + side * ew * 0.95, ey + eh * 0.95, ew * 0.26), shine)
         elif name == "cross":
             button(scale=0.96, lid=ey + eh * 0.42, lid_slant=0.50, shines=1)
             brow(0.55, lift=1.12, length=1.75, half=0.0105)

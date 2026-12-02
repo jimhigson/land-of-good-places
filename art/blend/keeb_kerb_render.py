@@ -31,9 +31,9 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import keeb_kerb_build as Build  # noqa: E402
 import keeb_kerb_constants as K  # noqa: E402
 import keeb_kerb_face as Face  # noqa: E402
+import keeb_kerb_pose as Pose  # noqa: E402
 
 BLEND = os.path.join(K.REPO, "art", "blend", "keeb_kerb.blend")
 OUT = os.path.join(K.REPO, "art", "renders", "keeb-kerb")
@@ -225,14 +225,6 @@ def outline(obj, thickness: float, material) -> bpy.types.Object:
 FORM_NAMES = ("base",) + tuple(K.FORMS)
 
 
-def form_of(name: str):
-    """Which form a part belongs to: one of K.FORMS, or None for the base parts."""
-    for form in K.FORMS:
-        if f"-{form}" in name:
-            return form
-    return None
-
-
 def palette_values() -> dict:
     text = open(os.path.join(K.REPO, "src", "core", "palette.ts"), encoding="utf-8").read()
     return {k: int(v, 16) for k, v in re.findall(r"^  (\w+): 0x([0-9a-fA-F]{6}),", text, flags=re.MULTILINE)}
@@ -322,25 +314,6 @@ def film_material(colour: int):
     return mat
 
 
-def empty(name, at, parent=None):
-    e = bpy.data.objects.new(name, None)
-    bpy.context.scene.collection.objects.link(e)
-    if parent is not None:
-        e.parent = parent
-        e.location = at - parent.matrix_world.translation
-    else:
-        e.location = at
-    return e
-
-
-def adopt(child, parent):
-    """Parent ``child`` to ``parent`` without moving it."""
-    world = child.matrix_world.copy()
-    child.parent = parent
-    child.matrix_parent_inverse = parent.matrix_world.inverted()
-    child.matrix_world = world
-
-
 def main():
     look, source = K.look_colours()
     ink = palette_ink()
@@ -378,91 +351,24 @@ def main():
         thick = K.OUTLINE * (0.5 if kind in ("sprout", "flower") else 0.7 if kind in ("item", "coil") else 1.0)
         outline(obj, thick, mat)
 
-    # The pose rig: feet (stretch, lift) -> middle (nod, tilt) -> everything on the body.
-    bpy.context.view_layer.update()
-    middle_at = bpy.data.objects["keebKerb-middle"].matrix_world.translation.copy()
-    feet = empty("pose-feet", Vector((0, 0, 0)))
-    middle = empty("pose-middle", middle_at, feet)
-    bpy.context.view_layer.update()
-    riders = ("body", "ear", "arm", "sprout", "flower", "crown")
-    for obj in list(bpy.data.objects):
-        name = obj.name
-        if not name.startswith("keebKerb-") or name.endswith("-low") or name.endswith("-ink") or obj.parent is not None:
-            continue
-        kind = name.split("-")[1]
-        if kind in riders:
-            adopt(obj, middle)
-    hand = bpy.data.objects["keebKerb-hand-R"]
-    boots = [bpy.data.objects["keebKerb-boot-L"], bpy.data.objects["keebKerb-boot-R"]]
-    boot_rest = [b.location.copy() for b in boots]
-    for side, boot in zip("LR", boots):
-        coil = bpy.data.objects.get(f"keebKerb-coil-{side}-boing")
-        if coil is not None:
-            adopt(coil, boot)
-    bpy.context.view_layer.update()
-    body = bpy.data.objects["keebKerb-body"]
-    items = [o for o in meshes if o.name.startswith("keebKerb-item-")]
+    poser = Pose.Poser()
 
     def show(form, lod="hero"):
         shown = []
         for o in bpy.data.objects:
             if o.type != "MESH":
                 continue
-            name = o.name.replace("-ink", "")
-            low = name.endswith("-low")
-            f = form_of(name)
-            kind = name.split("-")[1]
-            want = (lod == "low") == low
-            if form in (None, "base"):
-                want = want and f is None
-            else:
-                swapped_ears = form in ("spark", "leaf", "boing")
-                if f is None:
-                    want = want and not (kind == "ear" and swapped_ears)
-                else:
-                    want = want and f == form
+            want = Pose.shown_in(o.name, form, lod)
             o.hide_render = not want
             if want and not o.name.endswith("-ink"):
                 shown.append(o)
         return shown
 
     def pose(form):
+        poser.pose(form)
         p = K.PERSONAS[form]
-        stretch = p["stretch"]
-        lift = p["lift"] + (K.BOING_SPRING_HEIGHT if form == "boing" else 0.0)
-        feet.scale = (1 / math.sqrt(stretch), 1 / math.sqrt(stretch), stretch)
-        feet.location = (0, 0, lift)
-        middle.rotation_euler = (Matrix.Rotation(p["nod"], 3, "X") @ Matrix.Rotation(-p["tilt"], 3, "Y")).to_euler()
-        for boot, rest in zip(boots, boot_rest):
-            boot.location = rest + Vector((0, 0, lift))
-        for o in bpy.data.objects:
-            name = o.name
-            if o.type != "MESH" or name.endswith("-ink") or name.endswith("-low"):
-                continue
-            kind = name.split("-")[1]
-            if kind == "ear":
-                left = "-L" in name
-                raise_, back = p["ears"][0 if left else 1]
-                o.rotation_euler = Build.ear_rotation(raise_, back, left).to_euler()
-            elif kind == "arm":
-                left = "-L" in name
-                raise_, fwd = p["arms"][0 if left else 1]
-                sign = 1.0 if left else -1.0
-                o.rotation_euler = (Matrix.Rotation(-sign * fwd, 3, "Z") @ Matrix.Rotation(-sign * raise_, 3, "Y")).to_euler()
-        if body.data.shape_keys:
-            keys = body.data.shape_keys.key_blocks
-            keys["cheekPuff"].value = p["cheekPuff"]
-            keys["inhale"].value = p["inhale"]
         show_frame(eyes, "eyes", p["eyes"])
         show_frame(mouth, "mouth", p["mouth"])
-        bpy.context.view_layer.update()
-        # Held items: at the right hand, upright with the body, tipped as the persona says.
-        upright = middle.matrix_world.to_3x3().normalized()
-        pitch, roll = p["item"]
-        turn = upright @ Matrix.Rotation(-roll, 3, "Y") @ Matrix.Rotation(-pitch, 3, "X")
-        for item in items:
-            item.matrix_world = Matrix.Translation(hand.matrix_world.translation) @ turn.to_4x4()
-        bpy.context.view_layer.update()
 
     def colour(form):
         hexes = form_colours(form, look, outfits, house)

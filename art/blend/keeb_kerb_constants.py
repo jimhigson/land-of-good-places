@@ -135,7 +135,7 @@ EYE_FRAMES = (
     "ouch",         # > <
     "determined",   # open, brows tipped down at the inner ends
     "fierce",       # lids cut on a slant, steep brows
-    "dreamy",       # Bubble: half-lidded happy squint
+    "dreamy",       # Bubble: soft closed smiling arcs with a sparkle
     "cross",        # Spark: narrowed under V brows (cross, never scary)
     "crossShut",    # Spark's blink: shut, the V brows kept
     "sparkly",      # Boing: wide, with a star in each
@@ -386,7 +386,7 @@ PERSONAS = {
     "base": dict(eyes="open", mouth="openGrin", cheekPuff=0.0, inhale=0.0,
                  nod=0.0, tilt=0.07, stretch=1.0, lift=0.0,
                  ears=((0.18, 0.0), (0.12, 0.0)), arms=((0.30, 0.15), (0.30, 0.15)), item=(0.0, 0.0)),
-    "bubble": dict(eyes="dreamy", mouth="smallO", cheekPuff=0.35, inhale=0.0,
+    "bubble": dict(eyes="dreamy", mouth="smile", cheekPuff=0.20, inhale=0.0,
                    nod=-0.17, tilt=-0.08, stretch=1.0, lift=0.07,
                    ears=((0.62, 0.30), (0.40, 0.38)), arms=((0.35, 0.10), (2.05, 0.45)), item=(0.25, 0.15)),
     "spark": dict(eyes="cross", mouth="pout", cheekPuff=0.75, inhale=0.0,

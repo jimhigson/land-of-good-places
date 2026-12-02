@@ -171,7 +171,7 @@ def boing_ear(body, lod):
         pts.append(p + away + (n * math.cos(t) + plane_n * math.sin(t)) * (K.BOING_EAR_COIL_RADIUS * grow))
     helix = B.Polyline(pts)
     shape = B.Shape("ear")
-    B.sweep(shape, helix, [i / (steps * 2) for i in range(steps * 2 + 1)], max(8, lod["ring"] // 2),
+    B.sweep(shape, helix, [i / steps for i in range(steps + 1)], 8,
             lambda s: (2 * K.BOING_EAR_WIRE, 2 * K.BOING_EAR_WIRE, 0.0, 0.0), plane_n, lambda r, c: "ear", round_from=0.02)
     _, _, n_tip = spine_frame(spine, plane_n, 1.0)
     tip = spine.at(1.0) + n_tip * K.BOING_EAR_COIL_OUT + spine.tangent(1.0) * (K.BOING_EAR_POM * 0.55)
