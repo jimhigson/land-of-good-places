@@ -60,10 +60,23 @@ unchanged. Commit 351aad02.
 
 B. Shake at 120 fps. Chord now over the next frame, +/-25 ms and +/-50 ms
 at once (largest deviation wins); window 0.4 s. MUTATE=sine (8 Hz, knob
-CHECK_CAMERA_FRAMING_SINE_HZ). At 120 fps desktop zoom: sine 8 Hz exit 1
-(5-6 reversals at 0.3 s window, 7-8 at 0.4), 4 Hz exit 1 (4), 15 Hz exit 1
-(10-12), wobble exit 1 (19-26). Clean dumps: 32 cases <= 1, throttled 6
-cases <= 2. Offline rule: scratchpad camera-edge-790/rule2.mjs.
+CHECK_CAMERA_FRAMING_SINE_HZ). Final window, 120 fps, desktop PARTS=zoom:
+sine 8 Hz exit 1 (7 swings), 4 Hz exit 1 (4-5, only 1.0-2.0 px: marginal),
+15 Hz exit 1 (13-14), wobble exit 1 (25-26), shake exit 1, snap exit 1.
+Clean full run both screens exit 0 (63 cases 0 swings, 1 case 1); 20x
+throttle exit 0 (62/1/1, max 2). Offline rule: scratchpad rule2.mjs.
+
+Also: drag tap now goes to the half of the screen she is not in (desktop
+drag up walked 0.0 m before, CI too); walked < 1 m is a foul (proved red).
+flat-ok on the indoor `f.y - p.y` lift.
+
+All local checks green on 430cdab5 (tsc, typecheck:test, build, procgen
+2224, 15 node checks). Step set 131 -> 136, nothing dropped.
+
+**CI status:** GitHub Actions major outage from ~18:00 on 2 Dec: no
+pull_request runs were created for any push after 4a532e7e. When it
+recovers, a push (or the next synchronize) should start CI; the preview
+comment only comes from a pull_request run.
 
 ## Measured for the review (node, real IsoCamera, breath held)
 
