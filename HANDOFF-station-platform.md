@@ -184,3 +184,10 @@ platform. #807 merges main after their fix; coverage commits stay in #807.
   kept both: their live riders count, my second-station start). Seed-5
   check:solids-park there: both walk-ins green, check:solids OK, exit 0. Full
   check/procgen/build running there.
+- Gates: validate:parks 16/16 accepted, placements unchanged, exit 0 (40067bc6).
+  station-combo full check: every step green but the last,
+  check:served-no-midwalk-links-bus (bus boot: `window.game` undefined in
+  `arrived()`); rerun alone on combo and on #807 timed out at 300 s, both at
+  load average 100-156 (machine saturated). Needs CI's word, not local.
+- No CI run fired for any push since f7e74e4d (16:15): no runs exist for 9bb64de2,
+  7dbba0e8, 40067bc6, 1afbbf67. This commit is a re-push to get a pull_request event.
