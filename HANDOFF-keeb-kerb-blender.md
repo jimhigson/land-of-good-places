@@ -30,8 +30,16 @@ Order: (1) base blockout renders to main ~45 min in, (2) 5-up of forms, (3) cont
   COLOR_0 and one level of node transforms: no morph targets yet. The contract
   must either live in that subset or ask the engineer to extend it.
 
+## Gotchas found
+- EEVEE headless stalled ~15 min then drew black: the review render uses Cycles
+  with emission-only materials (11 s for five shots).
+- A *generated* bpy image regenerates black on `pack()`/`update()`: the face
+  canvas is saved to PNG and loaded back as a file.
+
 ## Status
-- [ ] blockout renders sent
+- [x] blockout renders sent to main 13:20 (qa-screenshots keeb-kerb-blender/blockout-*.png).
+  Asked main two contract questions: face expressions as canvases + geometric
+  morphs only; flat top-level nodes + engineer adds morph reading to glb.ts.
 - [ ] forms 5-up
 - [ ] contract
 - [ ] export
