@@ -133,7 +133,7 @@ EYE_FRAMES = (
     "wide",         # surprised, inhaling: bigger, two shines
     "happy",        # happy arcs ^ ^
     "ouch",         # > <
-    "determined",   # open, brows tipped down at the inner ends
+    "determined",   # keen: a smiling squint under short arched brows (never a frown)
     "fierce",       # lids cut on a slant, steep brows
     "dreamy",       # Bubble: soft closed smiling arcs with a sparkle
     "cross",        # Spark: narrowed under V brows (cross, never scary)
