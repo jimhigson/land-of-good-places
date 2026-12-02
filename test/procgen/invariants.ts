@@ -2014,10 +2014,12 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     if (solid.kind === 'station bench') benches.push(solid);
   });
   const ray = new Raycaster();
+  // flat-ok: the walk sampler answers in a world column, so the drawn top is read down that same column
   const down = new Vector3(0, -1, 0);
   const from = new Vector3();
   /** The highest drawn top of `meshes` in column `(x, z)`, by a ray from well over `near`; `null` where the column misses them. */
   const drawnTopAt = (meshes: Mesh[], x: number, z: number, near: number): number | null => {
+    // flat-ok: down the world column the sampler is asked in, from 3 m over a top it is known to be near
     ray.set(from.set(x, near + 3, z), down);
     const hit = ray.intersectObjects(meshes, false)[0];
     return hit ? hit.point.y : null;
@@ -2033,6 +2035,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       for (let k = 0; k <= nz; k += 1) {
         const x = box.min.x + inset + ((box.max.x - box.min.x - 2 * inset) * i) / nx;
         const z = box.min.z + inset + ((box.max.z - box.min.z - 2 * inset) * k) / nz;
+        // flat-ok: the mesh's own local box (its top face), carried into the world by its own matrix
         points.push(mesh.localToWorld(new Vector3(x, box.max.y, z)));
       }
     }
@@ -2063,8 +2066,10 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     }
     const group = station.group;
     // The deck's up, read off the drawn deck: the group is rigid, so it is the seat's too.
+    // flat-ok: the deck's own local +Y, carried into the world by its leaned matrix
     const up = new Vector3(0, 1, 0).transformDirection(deck.matrixWorld);
     deck.geometry.computeBoundingBox();
+    // flat-ok: the deck's own local box top, read back in the station group's own (leaned) frame
     const deckTopLocal = group.worldToLocal(deck.localToWorld(new Vector3(0, deck.geometry.boundingBox!.max.y, 0))).y;
     const boards = [deck, stripe];
 
@@ -2155,6 +2160,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       if (top === null) continue;
       seatAsked += 1;
       // How high the seat is drawn over the deck, in the station's own frame.
+      // flat-ok: a height in the station group's own leaned frame, seat top over deck top
       drawnHeight = group.worldToLocal(new Vector3(s.x, top, s.z)).y - deckTopLocal;
       const walk = sample(s.x, s.z, top);
       const height = (top - walk) * up.y;

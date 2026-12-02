@@ -3148,7 +3148,9 @@ if (inPart('park')) {
       let benchFails = 0;
       for (const bench of benches) {
         const station = train.stations.reduce((best, stop) => (Math.hypot(stop.standX - bench.centreX, stop.standZ - bench.centreZ) < Math.hypot(best.standX - bench.centreX, best.standZ - bench.centreZ) ? stop : best));
-        const platform = sample(station.standX, station.standZ, 50);
+        // The deck leans with the planet (#805), so "the platform's level" is
+        // the deck's own top in her column, never one height for all of it.
+        const deckAt = (x: number, z: number): number => station.surfaceYAt(x, z);
         const upOn = (): boolean => !player.isAirborne && bench.depthAt(player.position.x, player.position.z) >= 0 && Math.abs(player.feetSurface - bench.topAt(player.position.x, player.position.z)) < 0.05;
         // From the platform round it, every way she can walk at it from: a
         // stride clear of it, on the platform's own level.
@@ -3176,7 +3178,7 @@ if (inPart('park')) {
           }
           const fromX = bench.centreX + ux * out;
           const fromZ = bench.centreZ + uz * out;
-          if (!out || !station.covers(fromX, fromZ) || Math.abs(sample(fromX, fromZ, 50) - platform) > 0.05 || !collision.isClearCircle(fromX, fromZ, PLAYER_RADIUS)) continue;
+          if (!out || !station.covers(fromX, fromZ) || Math.abs(sample(fromX, fromZ, 50) - deckAt(fromX, fromZ)) > 0.05 || !collision.isClearCircle(fromX, fromZ, PLAYER_RADIUS)) continue;
           tried += 1;
           player.teleportTo(fromX, sample(fromX, fromZ, 50), fromZ);
           play(0.5);
@@ -3184,7 +3186,7 @@ if (inPart('park')) {
           let wasUp = false;
           let rise = -Infinity;
           play(2.5, walkAlong(camera, -ux, -uz), 1 / 60, () => {
-            rise = Math.max(rise, player.feetSurface - platform);
+            rise = Math.max(rise, player.feetSurface - deckAt(player.position.x, player.position.z));
             return (wasUp = upOn());
           });
           // And let go there, she stays on it: no bounce back off, no carry on over its back.
@@ -3193,7 +3195,7 @@ if (inPart('park')) {
             wasUp = upOn();
           }
           if (wasUp) stood += 1;
-          else last = `from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}) her feet rose ${rise.toFixed(2)} m over the platform, its seat ${(bench.topAt(bench.centreX, bench.centreZ) - platform).toFixed(2)}; she ended at (${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)})`;
+          else last = `from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}) her feet rose ${rise.toFixed(2)} m over the platform, its seat ${(bench.topAt(bench.centreX, bench.centreZ) - deckAt(bench.centreX, bench.centreZ)).toFixed(2)}; she ended at (${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)})`;
         }
         if (tried === 0 || stood < tried) benchFails += 1;
         onBench.push(`the bench at (${bench.centreX.toFixed(1)}, ${bench.centreZ.toFixed(1)}): ${stood} of ${tried} walks at its front from the platform stepped her up onto its seat and left her standing there, let go${stood < tried && last ? ` — e.g. ${last}` : ''}`);
