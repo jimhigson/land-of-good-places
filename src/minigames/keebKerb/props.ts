@@ -143,14 +143,17 @@ export function createEnemy(
     body.add(cap);
   }
 
+  // The face sits on the dumpling's surface (an ellipsoid 0.44 × 0.37 × 0.40
+  // about y = 0.38, whose front is 0.366 out at the eyes and 0.311 at the
+  // cheeks): set any deeper and it is swallowed by the body, as it once was.
   for (const side of [-1, 1]) {
     const eye = new Mesh(kit.smallSphere, materials.eye);
     eye.scale.set(0.09, 0.15, 0.06);
-    eye.position.set(side * 0.15, 0.46, 0.3);
+    eye.position.set(side * 0.15, 0.46, 0.36);
     body.add(eye);
     const cheek = new Mesh(kit.smallSphere, materials.cheek);
     cheek.scale.set(0.12, 0.06, 0.04);
-    cheek.position.set(side * 0.27, 0.33, 0.27);
+    cheek.position.set(side * 0.27, 0.33, 0.305);
     cheek.rotation.y = side * 0.5;
     body.add(cheek);
   }
