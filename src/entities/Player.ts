@@ -2178,7 +2178,7 @@ export class Player implements GameSystem {
 
   /** One frame of vertical motion in the air; her head stops at an underside — `riseUnder`, its one owner. */
   private rise(dt: number): void {
-    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
+    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT, PLAYER_RADIUS);
   }
 
   /**

@@ -392,18 +392,21 @@ const meetScratch = { x: 0, z: 0 };
  *
  * A solid that begins above the ground (a canopy, a deck's rail) is a ceiling
  * to a body moving up into it: rising, the top of her head (`bodyHeight` above
- * her feet) may not pass the lowest underside over her
- * (`CollisionWorld.ceilingAt`), and meeting one takes her upward speed away,
- * so she drops back rather than standing with her head through a roof. The
- * sides of such a solid are the lateral rule's (`resolve`, given her height);
- * this is the one direction that rule cannot see. `Player` and
+ * her feet) may not pass the lowest underside over any of her — her whole
+ * column, `radius` wide (`CollisionWorld.ceilingOver`) — and meeting one takes
+ * her upward speed away, so she drops back rather than standing with her head
+ * through a roof. The sides of such a solid are the lateral rule's (`resolve`,
+ * given her height); this is the one direction that rule cannot see, and the
+ * two must agree on how wide she is: asked only over her centre, her shoulders
+ * rose into a railway bridge's vault towards its haunch, and `resolve` pushed
+ * her sideways through the whole vault to get them out (#814). `Player` and
  * `scripts/playerSim.mts` both rise through here.
  */
-export function riseUnder(collision: CollisionWorld, position: Vector3, velocity: number, dt: number, bodyHeight: number): number {
+export function riseUnder(collision: CollisionWorld, position: Vector3, velocity: number, dt: number, bodyHeight: number, radius: number): number {
   const head = position.y + bodyHeight;
   position.y += velocity * dt;
   if (velocity <= 0) return velocity;
-  const ceiling = collision.ceilingAt(position.x, position.z, head - 1e-6);
+  const ceiling = collision.ceilingOver(position.x, position.z, radius, head - 1e-6);
   if (position.y + bodyHeight <= ceiling) return velocity;
   position.y = ceiling - bodyHeight;
   return 0;

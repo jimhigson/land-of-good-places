@@ -1687,6 +1687,62 @@ export class CollisionWorld {
     return best;
   }
 
+  /**
+   * **The lowest underside over a body of `radius` at `(x, z)`, at or above
+   * `fromY`** — world `y`, or `Infinity` where nothing hangs over any of her.
+   * Where a rising head stops (`riseUnder`, its one caller in play).
+   *
+   * Her top is not a point: the lateral rule meets her as a column `radius`
+   * wide, so an underside over any of that column is one her head meets. Asked
+   * only at her centre ({@link ceilingAt}), a jump under a railway bridge's
+   * vault stopped her head at the stone over her middle while her shoulders
+   * were already up in the lower stone towards the haunch; `resolve`, which
+   * can only push sideways, then shoved her out of one slice of the vault into
+   * the next, and on into the next, and out through the far abutment's face —
+   * up to 5.5 m in one frame (#814). Capped here, her head stops at the first
+   * stone any of her meets, and the lateral rule never finds her head in it.
+   *
+   * Each underside is read where her column meets the solid, exactly as
+   * {@link contactWith} reads it, so the height this lets her rise to is a
+   * height at which every banded solid she overlaps is absent to `resolve`.
+   */
+  ceilingOver(x: number, z: number, radius: number, fromY: number): number {
+    let best = Infinity;
+    const gathered = this.gatherNear(x, z, radius);
+    for (const circle of gathered ? this.nearCircles : this.circles) {
+      if (!banded(circle) || circle.closure) continue;
+      const distance = Math.hypot(x - circle.x, z - circle.z);
+      if (distance >= circle.radius + radius) continue;
+      meetDisc(circle.x, circle.z, circle.radius, x, z, distance);
+      const base = solidBaseAt(circle, meetPoint.x, meetPoint.z);
+      if (base >= fromY && base < best) best = base;
+    }
+    for (const wall of gathered ? this.nearWalls : this.walls) {
+      if (!banded(wall) || wall.closure) continue;
+      const ax = wall.x2 - wall.x1;
+      const az = wall.z2 - wall.z1;
+      const lengthSquared = ax * ax + az * az;
+      let t = lengthSquared < 1e-8 ? 0 : ((x - wall.x1) * ax + (z - wall.z1) * az) / lengthSquared;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const closestX = wall.x1 + ax * t;
+      const closestZ = wall.z1 + az * t;
+      const distance = Math.hypot(x - closestX, z - closestZ);
+      if (distance >= wall.halfThickness + radius) continue;
+      meetDisc(closestX, closestZ, wall.halfThickness, x, z, distance);
+      const base = solidBaseAt(wall, meetPoint.x, meetPoint.z);
+      if (base >= fromY && base < best) best = base;
+    }
+    for (const box of gathered ? this.nearBoxes : this.boxes) {
+      if (!banded(box) || box.closure) continue;
+      const reading = readBox(box, x, z);
+      if (box.rounding + radius - reading.distance + reading.inside <= 0) continue;
+      meetBox(box, x, z, reading);
+      const base = solidBaseAt(box, meetPoint.x, meetPoint.z);
+      if (base >= fromY && base < best) best = base;
+    }
+    return best;
+  }
+
   /** The grid cell's bucket at `(x, z)`, if any, and the wide bucket every point shares. */
   private bucketsAt(x: number, z: number): readonly SolidBucket[] {
     const grid = this.solidGrid();

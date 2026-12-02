@@ -444,7 +444,7 @@ export class SimPlayer {
       this.verticalVelocity -= GRAVITY * dt;
       const before = this.position.y;
       this.flightHighest = Math.max(this.flightHighest, before);
-      this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
+      this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT, this.radius);
       // `Player`'s own: over a crack she does not fit, she comes down on what stands either side.
       if (this.verticalVelocity < 0 && this.crackRules) {
         const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
