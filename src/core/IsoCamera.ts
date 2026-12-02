@@ -884,14 +884,17 @@ export class IsoCamera {
    * the view is dragged, all of her stays in shot — {@link CAMERA_LOOK_BAND}.
    * Applied after the other two, and it only ever moves the view back towards
    * her. Called from {@link clampLookOffset}, so it holds while the finger is
-   * down, while she walks with the view out, and all through the return.
+   * down, and again from {@link update} on the frame's own axes, so it holds
+   * while she walks with the view out and all through the return. Returns
+   * whether it moved the view.
    */
-  private clampLookToBand(): void {
-    if (!this.subjectKnown || this.lookOffset.lengthSq() === 0) return;
+  private clampLookToBand(): boolean {
+    if (!this.subjectKnown || this.lookOffset.lengthSq() === 0) return false;
     const view = SCRATCH_LOOK_VIEW.copy(this.focus).add(this.lookOffset);
-    if (!this.holdInBand(view, CAMERA_LOOK_BAND)) return;
+    if (!this.holdInBand(view, CAMERA_LOOK_BAND)) return false;
     this.lookOffset.x = view.x - this.focus.x;
     this.lookOffset.z = view.z - this.focus.z;
+    return true;
   }
 
   /**
@@ -1128,19 +1131,29 @@ export class IsoCamera {
       this.focusAltitude = 0;
     }
 
-    // **The floor under the framing** (#790): wherever the follow has got to,
-    // she is inside `CAMERA_FOLLOW_BAND` on the frame being drawn. A composed
-    // shot (`focusOverrideActive`) frames its own subject and is left alone.
-    if (!this.focusOverrideActive && this.subjectKnown) {
-      if (this.holdInBand(this.focus, CAMERA_FOLLOW_BAND) && isOutdoors(this.focus.x, this.focus.z)) {
-        this.focus.y = yAtAltitude(this.focus.x, this.focus.z, this.focusAltitude);
-      }
-    }
-
     this.updateLook(dt);
     this.updatePose(dt);
     this.breathSeconds += dt;
     this.applyTransform();
+
+    // **The floor under the framing** (#790): wherever the follow and the
+    // look-around have got to, she is inside their bands on the frame being
+    // drawn. Measured on *this* frame's axes — after the transform, not before
+    // it — and the transform re-applied only if anything moved: against last
+    // frame's axes a held band dithered by a third of a pixel at 120 fps, which
+    // at the clamped 12 fps step is several pixels of shake. A composed shot
+    // (`focusOverrideActive`) frames its own subject and is left alone.
+    if (!this.focusOverrideActive && this.subjectKnown) {
+      let moved = false;
+      if (this.holdInBand(this.focus, CAMERA_FOLLOW_BAND)) {
+        if (isOutdoors(this.focus.x, this.focus.z)) {
+          this.focus.y = yAtAltitude(this.focus.x, this.focus.z, this.focusAltitude);
+        }
+        moved = true;
+      }
+      if (this.clampLookToBand()) moved = true;
+      if (moved) this.applyTransform();
+    }
   }
 
   /** How long this camera has breathed for, seconds of game time — the clock {@link breath} is read on. */
