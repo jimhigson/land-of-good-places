@@ -20,26 +20,34 @@ Two modes, not one:
 - **Castle at the start/end (0 4 11 departure, 3 7 13 arrival)**: stop is the start, but
   the castle span begins/ends 6.5-20 m of track away; the level run's 16 m ramp lifts it.
 
-## Fix design (in progress)
-1. The station IS the loop's start (plan 0, curve 0) — the pose the search chose for it.
-2. Castle keep-out: castle padded footprint (the span's own definition) is illegal within
-   KEEP m of track of the station. Departure: `clear` (distanceAlong, exact). Arrival:
-   new generic `RouteBrief.finishes(track, length)` hook, asked of every fitting closer
-   with the whole track (exact along-track), refusal = closer did not fit (search
-   continues), NOT satisfies (which abandons the pose = the 36M-piece blow-up).
-3. KEEP candidates: 21 (= WINDOW_FLAT + WINDOW_RAMP, stop untouched) vs 30 (+STATION_FLAT,
-   whole boarding flat untouched). Measuring.
+## Fix (committed aeddd039 + 1be... see git log)
+1. The station IS the loop's start (plan 0, curve 0). `coasterProfileSearch(plan, rng)` lost
+   its `stall` param.
+2. `STATION_CASTLE_KEEP` = STATION_FLAT + WINDOW_FLAT + WINDOW_RAMP + 1.5 = 31.5 m: castle
+   padded footprint illegal within it either way. `castleTooNearStation` is the one owner;
+   `clear` asks it on the way out (distanceAlong exact), `boardsAtItsPlatform` is the new
+   generic `RouteBrief.finishes` hook (whole track at closure, exact; refusal = closer did
+   not fit, search continues). NOT satisfies.
+3. Boot check in `checkCoasterClearances` now = invariant's question (clearanceAt at stop vs
+   STATION_HEIGHT within BUILDING_STEP_UP); parkFacts uses the same clearanceAt.
 
-## Measurement harness
-`scratchpad/cruiser-station/cruiser-draws.mts` + `lane.sh <variant> <seeds>`: hydrate the
-checked-in park, run the cruiser builder's draws 0..5 on that layout under
-`CRUISER_VARIANT` (scratch switch in procgen/world/coaster/route.ts — NOT to be committed):
-C = main, P = main+post-hoc predicate, S = station-at-start+post-hoc, K21/K30 = mine,
-L30 = straight-line keep-out both ends. Control: C draw 0 on seed 3 reproduces the
-checked-in loop exactly (pose 4/62, 864 candidates, span 177-208.5, stop 5.01 m).
+## Measured (16 checked-in layouts x 6 cruiser draws; scratchpad/cruiser-station/draws-*.jsonl)
+- C (main): builder accepts 16/16 layouts but only 7/16 board; per draw ok 97%, boards 52%;
+  0.71 M pieces/draw. Reproduces the checked-in table exactly (instrument control).
+- K30 (this design, measured with a scratch switch): accepts 11/16, all board; per draw 58%;
+  1.17 M pieces/draw. K24 12/16, K21 not run. Tangential pose filter / late influence: no help
+  on the hard layouts (3 4 7 12 13 — booth off a castle X-end, where the passage points).
+- P (main + dd47c7fa post-hoc predicate): running, worktree `.claude/worktrees/cruiser-station-p`.
+- F (final committed code): running, worktree `.claude/worktrees/cruiser-station-f`.
+
+## In flight
+- `pnpm run build:parks` (LGP_LANES=4) in this worktree, log scratchpad/cruiser-station/
+  build-parks.log; my PIDs zsh 15879 / pnpm 15881 / node 15888. DO NOT edit park-closure
+  source here while it runs. (PID 1330 is the arcade agent's build:parks — not mine.)
 
 ## Next
-- Results table C vs P vs K30 (solve rate per draw, pieces) -> choose KEEP.
-- Remove the variant switch; replace boot warning in `checkCoasterClearances`.
-- `pnpm run build:parks` (re-solves the 9 rejected), check, test:procgen, build, PR,
-  screenshots to qa-screenshots `cruiser-station/`, preview link + `/sky-cruiser`.
+- Mutation proof of both halves of the keep (disable clear half / finishes half in -f, expect
+  lifted stops on departure seeds 0/4/11 and arrival seeds 3/7/13).
+- Commit parks/ + manifest; check, test:procgen, build (exit codes); PR; screenshots;
+  preview link with /sky-cruiser.
+- Remove scratch worktrees cruiser-station-p and cruiser-station-f when done.
