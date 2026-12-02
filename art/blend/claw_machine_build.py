@@ -774,6 +774,12 @@ def assert_machine(centres, template) -> dict:
     near(pivot("claw").z, C.REST_Z, "CLAW_REST_Z")
     near(pivot("chute-flap").y, C.DOOR_TOP_Y, "CLAW_DOOR_TOP_Y")
     near(pivot("chute-flap").x, C.DOOR_X, "CLAW_DOOR_X")
+    # The prize door swings out towards her about its hinge, and stays inside the footprint.
+    door_hinge = pivot("chute-flap")
+    swing = Matrix.Rotation(-C.DOOR_OPEN, 3, "X")
+    door_reach = max((door_hinge + swing @ (to_game(v) - door_hinge)).z for v in world_verts(objs["chute-flap"]))
+    facts["door_reach"] = door_reach
+    assert door_reach <= C.HALF_Z, f"the prize door, open {C.DOOR_OPEN} rad, reaches z {door_reach:.3f}: past the footprint"
     cable_low = min(to_game(v).y for v in world_verts(objs["claw-cable"]))
     near(C.GANTRY_Y - cable_low - 0.004, C.CABLE_REST, "CLAW_CABLE_REST", 1e-3)
     # The template capsule.
@@ -857,6 +863,7 @@ def main() -> None:
     print(f"  top {facts['top']:.3f} m; {facts['capsules']} capsules, pile top {facts['pile_top']:.3f} m")
     print(f"  claw: lowest pivot {facts['lowest']:.3f}, prongs meet at {facts['closed']:.3f} rad, grip a capsule at {facts['grip']:.3f} rad")
     print(f"  capsule: opens on a hinge at the back, the lid swings clear to {facts['lid_open']}° (the leaf allows {math.degrees(C.LID_OPEN):.0f}°); a prize fits inside r {facts['prize_room']:.3f} m")
+    print(f"  prize door: open {C.DOOR_OPEN} rad it reaches z {facts['door_reach']:.3f} (footprint {C.HALF_Z})")
     print(f"  claw clearance: {facts['wall_margin']:.3f} m off the glass, {facts['above_pile']:.3f} m over the pile and chute")
     print("  triangles: " + ", ".join(f"{k} {v[0]} (≤ {v[1]})" for k, v in budget.items()))
     bpy.ops.wm.save_as_mainfile(filepath=BLEND)

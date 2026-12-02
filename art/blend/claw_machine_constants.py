@@ -65,6 +65,7 @@ DOOR_X = _dim("CLAW_DOOR_X")
 DOOR_HALF_WIDTH = _dim("CLAW_DOOR_HALF_WIDTH")
 DOOR_BOTTOM_Y = _dim("CLAW_DOOR_BOTTOM_Y")
 DOOR_TOP_Y = _dim("CLAW_DOOR_TOP_Y")
+DOOR_OPEN = _dim("CLAW_DOOR_OPEN")
 
 # --- game-wide, each from its own owner ----------------------------------------
 KID_HEIGHT = ts_const("src/art/models/kidHeight.ts", "KID_HEIGHT")

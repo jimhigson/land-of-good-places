@@ -85,3 +85,5 @@ export const CLAW_DOOR_HALF_WIDTH = 0.125;
 export const CLAW_DOOR_BOTTOM_Y = 0.305;
 /** The door hangs from a hinge along its top edge, at this height. */
 export const CLAW_DOOR_TOP_Y = 0.615;
+/** It swings out towards her by turning about its own local X by minus up to this, and stays inside the footprint. */
+export const CLAW_DOOR_OPEN = 0.85;
