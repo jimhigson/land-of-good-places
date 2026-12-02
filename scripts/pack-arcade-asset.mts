@@ -55,7 +55,7 @@ packGlbAsset({
   /**
    * 340 KB: the room (≤ 5 000 triangles) and four cabinet models (≤ 1 500
    * each), the library reading room's 310 KB being the precedent for a lazy
-   * interior kit. Measured: 7 180 triangles in 249.8 KB.
+   * interior kit. Measured: 7 488 triangles in 256.1 KB.
    */
   budgetBytes: 340 * 1024,
   docLines: [

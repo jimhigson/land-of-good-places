@@ -472,22 +472,7 @@ def build_exterior(coll):
         part("ext-windows").add(*slab_xy(outline, gz(ARCADE_FRONT_Z - WINDOW_RECESS), gz(ARCADE_FRONT_Z - WINDOW_RECESS - 0.1)))
 
     # --- the door frame: one fat round tube round the opening -----------------
-    r = DOOR_FRAME_RADIUS
-    cx = ARCADE_DOOR_HALF + r
-    path = [(-cx, -SINK)]
-    corner_r = ARCADE_DOOR_CORNER_RADIUS + r
-    top = ARCADE_DOOR_HEIGHT + r
-    for side, start, stop in ((-1, math.pi, math.pi / 2), (1, math.pi / 2, 0.0)):
-        ccx = side * (ARCADE_DOOR_HALF - ARCADE_DOOR_CORNER_RADIUS)
-        ccz = ARCADE_DOOR_HEIGHT - ARCADE_DOOR_CORNER_RADIUS
-        for s in range(7):
-            a = start + (stop - start) * s / 6
-            path.append((ccx + corner_r * math.cos(a), ccz + corner_r * math.sin(a)))
-    path.append((cx, -SINK))
-    frame_y = gz(ARCADE_FRONT_Z + ARCADE_DOOR_FRAME_PROUD - r)
-    pts3 = [(x, frame_y, z) for x, z in path]
-    part("ext-door-frame").add(*sweep_path(pts3, r, sides=10, up=(0.0, 1.0, 0.0), closed=False))
-    assert abs(top + r - (ARCADE_DOOR_HEIGHT + 2 * r)) < 1e-9
+    part("ext-door-frame").add(*door_frame_tube(gz(ARCADE_FRONT_Z + ARCADE_DOOR_FRAME_PROUD - DOOR_FRAME_RADIUS), -SINK))
 
     # --- the control deck: the canopy over the door ---------------------------
     deck_profile = [
@@ -621,6 +606,25 @@ def build_exterior(coll):
 
     objects = {name: p.emit(coll) for name, p in sorted(parts.items())}
     return objects
+
+
+def door_frame_tube(plane_y: float, foot: float):
+    """The fat round tube that frames the doorway, standing in the Blender
+    plane ``y = plane_y`` from ``foot`` up: its section exactly spans the
+    frame posts (x ±ARCADE_DOOR_HALF to ±ARCADE_DOOR_FRAME_HALF), its inner
+    edge follows the opening's rounded head. The same frame outside and in."""
+    r = DOOR_FRAME_RADIUS
+    cx = ARCADE_DOOR_HALF + r
+    path = [(-cx, foot)]
+    corner_r = ARCADE_DOOR_CORNER_RADIUS + r
+    for side, start, stop in ((-1, math.pi, math.pi / 2), (1, math.pi / 2, 0.0)):
+        ccx = side * (ARCADE_DOOR_HALF - ARCADE_DOOR_CORNER_RADIUS)
+        ccz = ARCADE_DOOR_HEIGHT - ARCADE_DOOR_CORNER_RADIUS
+        for step in range(7):
+            a = start + (stop - start) * step / 6
+            path.append((ccx + corner_r * math.cos(a), ccz + corner_r * math.sin(a)))
+    path.append((cx, foot))
+    return sweep_path([(x, plane_y, z) for x, z in path], r, sides=10, up=(0.0, 1.0, 0.0), closed=False)
 
 
 def prism_star(outline, depth):
@@ -859,6 +863,12 @@ def build_room(coll):
                 continue
             keep.append(face)
         p.faces = keep
+
+    # The way out, marked: the exterior's own door frame, standing the same
+    # 0.2 m proud of the south wall's inner face into the room (its posts are
+    # solid at child height: x ±1.5..±2.1, z 6.5..6.7 room-local).
+    inner_s = hz - w
+    part("room-door-frame").add(*door_frame_tube(gz(inner_s - ARCADE_DOOR_FRAME_PROUD + DOOR_FRAME_RADIUS), 0.0))
 
     # Neon: a pink zigzag along the north wall and a blue one along the west,
     # above the cabinets, standing off the wall on little clips (the clips

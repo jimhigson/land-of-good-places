@@ -69,6 +69,7 @@ export const ARCADE_EXTERIOR_STYLES: Readonly<Record<string, ArcadeNodeStyle>> =
 /** The room, `arcadeRoom.glb`'s `room-*` nodes. */
 export const ARCADE_ROOM_STYLES: Readonly<Record<string, ArcadeNodeStyle>> = {
   'room-floor': { colour: PALETTE.skySunsetTop },
+  'room-door-frame': { colour: PALETTE.markerLemon, outline: 0.02 },
   'room-confetti-a': { colour: PALETTE.markerPink },
   'room-confetti-b': { colour: PALETTE.markerLemon },
   'room-confetti-c': { colour: PALETTE.markerMint },

@@ -1,20 +1,22 @@
 # HANDOFF — arcade art (#791), 3D Artist
 
 Branch `art/arcade-building` (worktree `.claude/worktrees/arcade-art`). Merged into the
-Engineer's `feat/arcade-791`; no PR of its own.
+Engineer's `feat/arcade-791`; no PR of its own. Renders: `qa-screenshots` branch,
+`arcade-791/art/01-blockout/` and `02-detailed/` (qa worktree `.claude/worktrees/arcade-qa`).
 
 ## State
-- [x] Contract: `art/blend/ARCADE_CONTRACT.md`; numbers in `src/world/arcade/dimensions.ts`;
-      colours in `src/art/models/arcadeStyles.ts`.
+- [x] Contract `art/blend/ARCADE_CONTRACT.md` (kept current); numbers `src/world/arcade/dimensions.ts`;
+      colours `src/art/models/arcadeStyles.ts`.
 - **FROZEN (Overseer, 2 Dec):** `ARCADE_FOOTPRINT_RADIUS`, `ARCADE_BOUNDING_RADIUS` and every
-  door number (`ARCADE_DOOR_*`, `ARCADE_FRONT_Z`, `ARCADE_VESTIBULE_DEPTH`). The placement
-  engineer re-solves all 16 parks from them. Changing one: SendMessage "main" first and wait.
-- [ ] exterior blockout + renders (Jim wants early feedback: render iso + front, push to
-      `qa-screenshots` under `arcade-791/art/`, SendMessage "main" the raw URLs, at each milestone)
-- [ ] exterior detailed, [ ] interior room, [ ] cabinets, [ ] export + pack + package.json scripts,
-      [ ] ASSET_MANIFEST.md entry
+      door number. Changing one: SendMessage "main" first and wait.
+- [x] exterior (6 026 tris), room (2 648), cabinets keeb/a/b/c (1 410/1 122/1 234/1 074)
+- [x] export + pack (`pnpm run blend:arcade`), `render:arcade` (Eevee game look), ASSET_MANIFEST §45
+- Remaining: nothing required. Possible: an arcade style in `doorframes_build.py` is NOT needed —
+  the room carries its own `room-door-frame`.
 
 ## Decisions
 - Shape-only glbs (no materials/vertex colours), one node per colour role — library/reptile precedent.
-- Two glbs: `arcade.glb` (exterior, with the park) and `arcadeRoom.glb` (room + 4 cabinet models, lazy).
-- Exterior = a giant chunky arcade cabinet; door in the coin-door position; control deck is the canopy.
+- Two glbs: `arcade.glb` (exterior) and `arcadeRoom.glb` (room + 4 cabinet models, lazy).
+- Deck raised to 4.6 / overhang 1.1 (not frozen) so the doorway reads from the 38° camera.
+- Marquee backing is ink (dark) so the glowing pink letters and bulbs read.
+- mathutils Vectors are float32: compare profile points with 1e-4, not 1e-9.
