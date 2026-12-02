@@ -91,9 +91,6 @@ export interface TrainService {
   /** Is a body down on the track itself — on the line and not on a platform? (`ParkTrain.downOnTheLine`) */
   downOnTheLine(x: number, y: number, z: number, radius: number): boolean;
 
-  /** Is a body standing up on the train, feet at `y` on or above a car's floor? (`ParkTrain.upOnTheTrain`) */
-  upOnTheTrain(x: number, y: number, z: number): boolean;
-
   /**
    * **The nearest place off the line** for a child of the crowd stood on it
    * — pushed off a platform's edge, say, by a player running about on it —

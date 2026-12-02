@@ -1246,13 +1246,17 @@ export class NpcSystem implements GameSystem {
    *   children on their cushions): the player takes it all, through
    *   `Player.nudge`, so the child stays exactly on her cushion.
    * - **both**: neither can move, so neither is moved.
-   * - **a child riding the train is furniture** like one on a cushion: the
-   *   train places her in her seat every frame. A player stood up on the
-   *   train beside her (`TrainService.upOnTheTrain`) is placed by it too, so
-   *   that is two pieces of furniture, and neither is moved (#817): taking
-   *   the whole correction, she was nudged along the carriage top by a child
-   *   sat in it — the 1.52 m the two keep apart reaches most of a carriage —
-   *   until a backrest turned the nudge sideways, off its side.
+   * - **a child riding the train pushes nobody, and nobody pushes her**
+   *   ({@link walledOff}): she sits inside a carriage, with its side between
+   *   her and anybody out of it, and the train places her in her seat every
+   *   frame. As furniture (the player taking the whole correction, as for a
+   *   cushion) she did harm both ways. Stood up on the carriage, the player
+   *   was nudged along its top — the 1.52 m the two keep apart reaches most of
+   *   a carriage — until a backrest turned the nudge sideways and off its
+   *   side (#817, seed 6). On the platform, walking into a standing carriage
+   *   with a child sat on its near side, she was shoved back out of the tub
+   *   her own step had just put her a little way into, and back in, every few
+   *   frames, up to 0.37 m inside its side (#807, seeds 5, 6 and 12).
    * - **a player standing still is furniture** (`Player.isStandingStill`): a
    *   child walking past her goes round her, and she is not shoved. Waiting
    *   on a platform for the train, the children walking up to their own
@@ -1271,8 +1275,6 @@ export class NpcSystem implements GameSystem {
     const maxPush = MAX_DEPENETRATION_SPEED * dt;
     const playerRiding = player.riding;
     const playerStill = player.isStandingStill;
-    // Asked once a frame, and only if a child is on the train near her.
-    let playerAboard: boolean | null = null;
 
     for (const character of this.characters) {
       // A climbing child's (x, z) is the tree it is up, not somewhere it is
@@ -1280,9 +1282,10 @@ export class NpcSystem implements GameSystem {
       // scripted one's is a bus seat, and this is the pass that would shove the
       // player's own seatmate out through the bodywork beside her.
       if (character.climbing || character.scripted) continue;
+      // Inside a carriage, its side between her and anybody out of it.
+      if (this.walledOff(character)) continue;
       // Two pieces of furniture: nobody can step aside, so nobody is moved.
-      const childRiding = onTheTrain(character);
-      const childSeated = character.seated || childRiding;
+      const childSeated = character.seated;
       if (childSeated && playerRiding) continue;
       // A child standing at her place to wait for the train
       // (`NpcCharacter.holdsGround`) is furniture to the walking player, who
@@ -1302,14 +1305,6 @@ export class NpcSystem implements GameSystem {
         PLAYER_SEPARATION,
       );
       if (!push) continue;
-      // A child riding the train and a player stood up on it are both where
-      // the train puts them: neither is moved (#817). Taking it all, she was
-      // nudged along the carriage top by a child sat in it, and a backrest
-      // turned the nudge sideways and off the carriage.
-      if (childRiding) {
-        playerAboard ??= trainService()?.upOnTheTrain(at.x, player.feetSurface, at.z) ?? false;
-        if (playerAboard) continue;
-      }
 
       if (childSeated || childHolding || playerRiding || playerStill) {
         // One side is furniture, so the other takes the whole correction —
@@ -1339,6 +1334,17 @@ export class NpcSystem implements GameSystem {
       character.position.z -= dz;
       player.nudge(dx, dz);
     }
+  }
+
+  /**
+   * **Is this child of the crowd riding the train** — sat inside a carriage,
+   * placed in her seat by the train every frame, with its side between her and
+   * anybody out of it? Then she and the player never push each other, wherever
+   * the player is: up on the carriage (#817) or walking into it from the
+   * platform (#807). See {@link separateFromPlayer}.
+   */
+  private walledOff(character: NpcCharacter): boolean {
+    return onTheTrain(character);
   }
 
   /**

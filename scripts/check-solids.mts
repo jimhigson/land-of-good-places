@@ -180,10 +180,14 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  *   floor — clause 13 must find it leaving with her standing on it.
  * - `riders-sit-on-her` (park): a child of the crowd takes a seat in the
  *   carriage she is standing on (`ParkTrain.upOn` always no), and a rider
- *   shoves a player stood up on the train as it did before #817
- *   (`ParkTrain.upOnTheTrain` always no) — clause 13's standing on it must
- *   find her shouldered off it. Seed 5 boards no child there while she
- *   stands: run it on seed 2 (`LGP_SEED=2`).
+ *   pushes her as it did before #817 (`NpcSystem.walledOff` always no) —
+ *   clause 13's standing on it must find her shouldered off it. Seed 5 boards
+ *   no child there while she stands: run it on seed 2 (`LGP_SEED=2`).
+ * - `riders-push-her` (park): only a rider pushing her again, as furniture
+ *   (`NpcSystem.walledOff` always no) — clause 13's standing on it must find
+ *   her nudged off a carriage a child sits in (seed 6), and its walking into
+ *   it standing must find her shoved in and out of a carriage's side by the
+ *   child sat behind it (seeds 5, 6 and 12, #807).
  * - `train-blind-mid-jump` (park): only the lookout's half of the fix
  *   reverted — her height where she is drawn, not where she stands; the new
  *   band kept — clause 13's jumping on it, her line in her backpack, must
@@ -217,7 +221,7 @@ const PROOFS = [
   'infinite', 'tall-top', 'too-tall', 'low-roof', 'low-exhibit', 'trap', 'ghost', 'stranded', 'no-headroom', 'no-bounds',
   'reptile-roof', 'every-roof', 'new-roof', 'blind-hop', 'spawn-highest', 'single-step', 'drawn-feet',
   'sealed-line', 'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'parapets-to-ground', 'drawn-step', 'no-crack-rules', 'narrow-wedges', 'feet-judged',
-  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her',
+  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her', 'riders-push-her',
   'train-blind-mid-jump', 'train-band-two-metres', 'hover-any-air', 'child-left-on-line', 'low-vault', 'train-ignores-her-line',
 ];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`SOLIDS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
@@ -2410,10 +2414,8 @@ if (inPart('park')) {
         return y > floor.y + CAR_FLOOR_Y ? null : near;
       };
     }
-    if (PROVE === 'riders-sit-on-her') {
-      (train as unknown as { upOn(car: number): boolean }).upOn = () => false;
-      (train as unknown as { upOnTheTrain(x: number, y: number, z: number): boolean }).upOnTheTrain = () => false;
-    }
+    if (PROVE === 'riders-sit-on-her') (train as unknown as { upOn(car: number): boolean }).upOn = () => false;
+    if (PROVE === 'riders-sit-on-her' || PROVE === 'riders-push-her') (world.npcs as unknown as { walledOff(character: unknown): boolean }).walledOff = () => false;
     if (PROVE === 'train-ignores-her-line') {
       // Her and her line out of its lookout (the crowd still counted): the
       // drops beside it must find it pulling away from her.
@@ -2663,9 +2665,9 @@ if (inPart('park')) {
       // a carriage's middle, between its backrests; the engine's cab roof, off
       // its bobble; its funnel's rim — with room over her all the way off it
       // to the platform (under a canopy a carriage's top has none) — a child
-      // of the crowd riding in that car or not: one sat there and she, stood
-      // up on the train, are both where the train puts them, and neither
-      // shoves the other (`NpcSystem.separateFromPlayer`, #817). This clause
+      // of the crowd riding in that car or not: one sat there has the
+      // carriage's side between her and anybody out of it, and neither pushes
+      // the other (`NpcSystem.walledOff`, #817). This clause
       // once skipped a car with a rider in it, by a list taken before she
       // stood anywhere, so a child who sat down in the next carriage while she
       // stood on this one was asked with her all the same, and shoved her off
