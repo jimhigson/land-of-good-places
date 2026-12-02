@@ -171,6 +171,12 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
    A toppedNarrow-only fix changed nothing (measured). The fix: the edge beside the cella (sides z<cellaFrontZ,
    and the back) now stands to the ring's top (plan.height) with toppedNarrow(0); the portico's edges are unchanged.
    Replays: march -0.022 m at both steps (was 0.599); real rig overlap 0.000 every frame (was 0.595-0.601).
+   Second half: the residual 0.296 m at the PORTICO's west side (3.8 along) was the check's long-stride march
+   sampling feet once per 0.925 m stride (stale, downhill -> 'cleared' into a 0.3 m riser). The real rig climbs that
+   riser onto the portico (it is a legit step on this seed). Fixed the instrument f1ec99d1: the march passes onStep
+   (feet per sub-step, as Player.update does). check:library seed 5 rc=0 (0.037 m, back east corner); armed:
+   LIBRARY_CHECK_OPEN_EDGE=1 -> rc=1, 0.528 m. GAP (tell Overseer, not fixing): the march never steps up, so it
+   cannot see a stepping fault like the one fafd69d0 fixed; that was proved with scratchpad rig-plinth.mts instead.
    Task 5 DONE bb4742cc (railRaceRoadBounded/refusals -> 10r4, scatter control -> 10r4 / 0r3).
 4. check:cull-audit (shard 11), seed 5: off-screen draws over the ceiling. rail race 7/6 draws and
    73554/44146 tris, cruiser 17/16, slide 47/25. Reduce them with REAL culling, never by raising the ceilings.
