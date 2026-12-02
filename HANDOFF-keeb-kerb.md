@@ -140,7 +140,23 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
    - RED proofs: no collision 0.498 in; no drag 1.3e-2 widths/s; one step per frame 0.957 drift; frozen
      chain 0.281 drift; always-at-aim 0.000 off the aim. (LESSON: commit before mutating; a
      `git checkout` restore once wiped uncommitted edits.)
-   - NEXT: snapshot to main; then personas (Jim approved the Blender personas: base cheerful, Bubble
+   - 074f4af7 stiffer springs (1100/800: at 900/350 the tips curled in and lay against her); ed2a47e2
+     gravity is EarDrive.down = holder's own -up (planet; check:flat-primitives caught world -Y).
+   - Snapshot ed2a47e2 sent to main 15:05 (closed unvisited 15:15; superseded by fc4c13f8).
+13. [x] PERSONALITIES (Jim: "boing should be excitable, spark angry etc"). b8abd9a3, fc4c13f8.
+   - personas.ts: PERSONA_FACES per look (rest/going/bumped/treat) + Persona.act adds moves to the Stance
+     and sets face/grin/nod. Idle beats are STATELESS functions of the pose clock (slot of its gap + hash)
+     — a stateful first version broke check:keeb-kerb "losing a power puts her back exactly". State is
+     only reaction ages (bump/treat/landing) and an idle ramp (SETTLE_IN 0.3 s).
+   - figure.ts faces: + cheerful (smile x1.4), cross (narrowed lids 0.36, V brows 0.62, short pout, puff
+     0.75), shy (^ ^ eyes, small smile, blush 0.45); gleeful grin wider. Outfits lost `face`.
+   - HeroPose gains `walking` (0..1); HeroModel.acted exposes the face/nod for checks.
+   - view.ts: Boing + berry = big sparkle burst.
+   - check:keeb-kerb section 9 (red: no moves 18 failures, one face 9, cross-as-calm caught).
+   - Snapshot fc4c13f8 sent to main 15:38 (server PID 55672 on :5843, armed).
+   - NEXT: merge art/keeb-kerb-blender @2b0b3029, glb swap (hero + pet), glbs lazy/out of boot chunk,
+     2048 atlas memory on phone. Ask Artist (aa635d6f41e720ef5) for PERSONAS as JSON beside the glb.
+   - (old note) then personas (Jim approved the Blender personas: base cheerful, Bubble
      dreamy/giggly, Spark cross, Leaf shy, Boing excitable; behaviour + reactions, tuning in tuning.ts);
      then merge art/keeb-kerb-blender @2b0b3029 and swap to the glb (contract: 4 bones + tip per ear,
      ear-*-0 is the hinge, rest bend arches out then hangs -Y -> EarChain needs per-segment rest bends;
