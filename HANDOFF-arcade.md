@@ -145,7 +145,11 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 ## 16-park solve (running)
 - Snapshot worktree `arcade-solve2` detached at f2257f21 (source hash e4fea0ed9efb; this branch
   differs from it only in parks/ and this file). Accepted and committed here so far:
-  0 r3, 2 r3, 3 r0, 4 r3, 5 r20, 6 r1.
+  0 r3, 2 r3, 3 r0, 4 r3, 5 r20, 6 r1, 7 r1, 8 r1, 9 r8, 10 r4, 12 r5, 14 r4, 15 r0 (6974c5ef).
+  Still solving: 1, 11, 13. CI reds until then are all "no entry 'arcade' in the manifest" on
+  unsolved seeds; the PR preview is gated on every park accepted (ci.yml `preview` needs parks).
+  NOTE for merging main: src/core/perfProbe.ts (changed by #809/#811) is IN the park source closure,
+  so a merge re-validates all 16 parks in CI (validate, not re-solve).
 - First run (solve-all.log) died at 12:46: seed 8 restart 0's solve probe passed the 30-min
   probe cap with the machine at load ~77 on 14 cores, and a hung probe is fatal to the whole run
   by design (parkFiles.mts fileAttempt). Seed 1 had r0-r4 rejected; r5 was in flight.
