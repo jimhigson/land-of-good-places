@@ -29,4 +29,9 @@ Branch `fix/ci-install-chromium`, worktree `.claude/worktrees/ci-chromium`.
 
 ## State
 
-- [ ] commit + push, open PR, watch CI (want a hit on 20261122.9.1 green).
+- [x] commit 37f6f3d9 pushed, PR #796 opened.
+- [ ] watch CI run 46849363730 (CI) + 46849363530 (Update adoption); want a
+      hit on 20261122.9.1 green (its set holds the libasound upgrade). Rerun
+      single shard jobs (`gh run rerun --job <id>`) to force hits if needed.
+- Not run locally: `pnpm run check` / `test:procgen` (no source touched; CI
+  runs both).
