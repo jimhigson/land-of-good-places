@@ -9,6 +9,7 @@
  * MAP_INDOORS_PROVE=wrong-door …                                        # must go red
  * MAP_INDOORS_PROVE=no-walk …                                           # must go red
  * MAP_INDOORS_PROVE=midwalk-program …                                   # must go red
+ * MAP_INDOORS_ONLY=hotel.corridor …         # one case alone, from a fresh page (never green)
  * ```
  *
  * Jim, 2 December 2026: *"the map should work when inside a building, meaning
@@ -113,6 +114,8 @@ const WALK_SAMPLE_SECONDS = 0.5;
  * that is a jump, not a walk.
  */
 const MAX_HALF_SECOND = 25;
+/** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
+const ONLY = (process.env.MAP_INDOORS_ONLY ?? '').split(',').filter(Boolean);
 const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program'];
 
 if (!KNOWN_PROVES.includes(PROVE)) {
@@ -315,11 +318,10 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   if (visit.entry.kind === 'adopt') {
     // The hotel's interior is a lazy part, and a save restored into one of its
     // rooms has it preloaded (`interiorsToPreload`). On a page that has not
-    // been in the hotel yet, the lobby's own link loads it first.
-    const built = await page.evaluate(
-      (entry) => (window as unknown as { game: Any }).game.world.openAreaAt(entry.originX, entry.originZ).length > 0,
-      visit.entry,
-    );
+    // been in the hotel yet, the lobby's own link loads it first. Asked of
+    // the hotel, **not** of `World.openAreaAt`, which memoises per space: asked
+    // before the interior exists, it would keep that empty answer for good.
+    const built = await page.evaluate(() => (window as unknown as { game: Any }).game.world.hotel.interior !== null);
     if (!built) {
       await page.evaluate(() => (window as unknown as { game: Any }).game.miniGames.boardRide('hotelLobby'));
       await settleIn(page, 'hotel.lobby');
@@ -512,6 +514,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
 try {
   let park = await openPark(true);
   for (const each of CASES) {
+    if (ONLY.length > 0 && !ONLY.includes(each.space)) continue;
     say(`- ${each.name}`);
     const before = failures.length;
     try {
@@ -535,6 +538,9 @@ try {
   if (seedsSeen.length === 0) fail(`the page never reported its park seed, so the pin to ${SEED} is unproven`);
   else if (wrongSeed.length > 0) fail(`asked for park seed ${SEED}, the page built ${wrongSeed.join(', ')}`);
   for (const error of pageErrors) fail(`page: ${error}`);
+  if (covered < CASES.length && failures.length === 0) {
+    fail(`only ${covered} of ${CASES.length} spaces were measured${ONLY.length > 0 ? ` (MAP_INDOORS_ONLY=${ONLY.join(',')})` : ''}`);
+  }
 } finally {
   await browser.close();
 }
