@@ -1,0 +1,47 @@
+{
+ "site": "live",
+ "screen": "iphone",
+ "part": "ride",
+ "results": [
+  {
+   "label": "/slide: frames after getting off",
+   "n": 396,
+   "fps": 117,
+   "zoom": 1,
+   "feetMin": 0.538,
+   "feetMax": 0.563,
+   "headMin": 0.439,
+   "side": 0.208,
+   "labelTopMin": 0.394,
+   "maxSceneStep": 0,
+   "maxFeetStep": 0.0004,
+   "reversals": 0,
+   "walked": 0,
+   "lookMax": 0,
+   "gotOff": true,
+   "secs": "10"
+  },
+  {
+   "label": "/slide: walk down after getting off",
+   "n": 323,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.53,
+   "feetMax": 0.556,
+   "headMin": 0.43,
+   "side": 0.03,
+   "labelTopMin": 0.378,
+   "maxSceneStep": 0.0031,
+   "maxFeetStep": 0.0045,
+   "reversals": 0,
+   "walked": 14.3,
+   "lookMax": 0
+  }
+ ],
+ "log": [
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://landofgoodplaces.blockstack.ing/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "/slide: at start {\"riding\":true,\"override\":true}",
+  "wall clock 21 s"
+ ]
+}

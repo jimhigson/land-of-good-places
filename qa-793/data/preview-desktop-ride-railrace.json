@@ -1,0 +1,49 @@
+{
+ "site": "preview",
+ "screen": "desktop",
+ "part": "ride",
+ "results": [
+  {
+   "label": "/rail-race: frames after getting off",
+   "n": 302,
+   "fps": 116,
+   "zoom": 1,
+   "feetMin": 0.567,
+   "feetMax": 0.759,
+   "headMin": 0.41,
+   "side": 0.054,
+   "labelTopMin": 0.355,
+   "maxSceneStep": 0.0241,
+   "maxFeetStep": 0.0105,
+   "reversals": 0,
+   "walked": 2.6,
+   "lookMax": 0,
+   "gotOff": true,
+   "secs": "63"
+  },
+  {
+   "label": "/rail-race: walk down after getting off",
+   "n": 318,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.566,
+   "feetMax": 0.595,
+   "headMin": 0.409,
+   "side": 0.032,
+   "labelTopMin": 0.351,
+   "maxSceneStep": 0.0036,
+   "maxFeetStep": 0.0013,
+   "reversals": 0,
+   "walked": 18.2,
+   "lookMax": 0
+  }
+ ],
+ "log": [
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://pr-793-6b9ba68-land-of-good-places.blockstack.workers.dev/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "/rail-race: at start {\"riding\":true,\"override\":true}",
+  "/rail-race: chose Level 1",
+  "warning: Land of Good Places: the park's shader warm-up was not finished behind the cover (compile, 463 slices left) — finishing it in play.",
+  "wall clock 74 s"
+ ]
+}

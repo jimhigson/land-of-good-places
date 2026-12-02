@@ -1,0 +1,62 @@
+{
+ "site": "live",
+ "screen": "desktop",
+ "part": "ride",
+ "results": [
+  {
+   "label": "/slide: frames after getting off",
+   "n": 310,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.561,
+   "feetMax": 0.6,
+   "headMin": 0.404,
+   "side": 0.099,
+   "labelTopMin": 0.349,
+   "maxSceneStep": 0,
+   "maxFeetStep": 0.0004,
+   "reversals": 0,
+   "walked": 0,
+   "lookMax": 0,
+   "gotOff": true,
+   "secs": "9"
+  },
+  {
+   "label": "/slide: walk down after getting off",
+   "n": 317,
+   "fps": 120,
+   "zoom": 1,
+   "feetMin": 0.547,
+   "feetMax": 0.588,
+   "headMin": 0.388,
+   "side": 0.015,
+   "labelTopMin": 0.325,
+   "maxSceneStep": 0.0026,
+   "maxFeetStep": 0.0068,
+   "reversals": 0,
+   "walked": 14.3,
+   "lookMax": 0
+  },
+  {
+   "label": "/rail-race: frames after getting off",
+   "n": 0,
+   "note": "too few follow frames",
+   "gotOff": false,
+   "secs": "127"
+  },
+  {
+   "label": "/rail-race: walk down after getting off",
+   "n": 0,
+   "note": "too few follow frames"
+  }
+ ],
+ "log": [
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://landofgoodplaces.blockstack.ing/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "/slide: at start {\"riding\":true,\"override\":true}",
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://landofgoodplaces.blockstack.ing/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "/rail-race: at start {\"riding\":true,\"override\":true}",
+  "wall clock 156 s"
+ ]
+}

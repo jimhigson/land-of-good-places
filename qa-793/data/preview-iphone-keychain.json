@@ -1,0 +1,30 @@
+{
+ "site": "preview",
+ "screen": "iphone",
+ "part": "keychain",
+ "results": [
+  {
+   "label": "keychain: frames after closing (follow only)",
+   "n": 359,
+   "fps": 109,
+   "zoom": 1,
+   "feetMin": 0.54,
+   "feetMax": 0.668,
+   "headMin": 0.315,
+   "side": 0.784,
+   "labelTopMin": 0.241,
+   "maxSceneStep": 0.0414,
+   "maxFeetStep": 0.0119,
+   "reversals": 0,
+   "walked": 0,
+   "lookMax": 0
+  }
+ ],
+ "log": [
+  "warning: Service Worker registration blocked by Playwright",
+  "error: Land of Good Places: service worker registration failed. TypeError: Cannot read properties of undefined (reading 'waiting')\n    at https://pr-793-6b9ba68-land-of-good-places.blockstack.workers.dev/assets/workbox-window.prod.es5-B_06o6yq.js:2:2909",
+  "keychain: open {\"override\":true,\"zoom\":3.81,\"shop\":false}",
+  "keychain: after Escape {\"override\":false,\"zoom\":1,\"shop\":false}",
+  "wall clock 13 s"
+ ]
+}
