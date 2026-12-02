@@ -3054,9 +3054,9 @@ if (inPart('train')) {
       let askedHere = 0;
       // Under every station canopy —
       // (whose canopies are now tall enough for every hat — see below);
-      const canopies: { name: string; standX: number; standZ: number }[] = [];
+      const canopies: { name: string; standX: number; standZ: number; solid?: SolidView }[] = [];
       collision.forEachSolid((solid) => {
-        if (solid.kind === 'station canopy') canopies.push({ name: `the ${solid.kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)})`, standX: solid.centreX, standZ: solid.centreZ });
+        if (solid.kind === 'station canopy') canopies.push({ name: `the ${solid.kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)})`, standX: solid.centreX, standZ: solid.centreZ, solid });
       });
       // And one as low as Sunny Side's once was over its bench — 0.07 m over
       // her head, where the review found the rescue firing — on open ground by
@@ -3091,7 +3091,11 @@ if (inPart('train')) {
             // Not up on the train standing under it: that moves on (noted below).
             const onTrain = pieces.some((piece) => piece.standsAt(x, z) && Math.abs(piece.topAt(x, z) - feet) < 0.02);
             if (onTrain) hatSamples.onTrain += 1;
-            if (stop.name.includes('station canopy') && !onTrain) {
+            // Under the canopy itself: the square searched reaches 3 m round its
+            // middle, and a ceiling out there is something else's. On seed 12
+            // Bluebell Halt stands by the gate, and this check's own low canopy
+            // there (below), 2.17 m over her, was reported as the station's (#805).
+            if (stop.solid && stop.solid.depthAt(x, z) >= 0 && !onTrain) {
               const headroom = collision.ceilingAt(x, z, feet + 0.05) - feet;
               if (Number.isFinite(headroom) && headroom > 0) {
                 const onTop = feet > floor + 0.05;
