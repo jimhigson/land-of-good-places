@@ -45,7 +45,7 @@ import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
 import { ActionChips } from './ui/ActionChips';
-import { ParkMap } from './ui/ParkMap';
+import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
 import { Transitions } from './ui/Transitions';
 import { MiniGameHost } from './minigames';
@@ -738,11 +738,16 @@ export class Game {
       // Issue #309: a map tap that lands on an attraction (a ride, a stall, the
       // hotel lobby, a garden cart…) walks her to its stand point and uses it
       // on arrival, instead of the old flat refusal a solid collider used to
-      // get from `isReachable`. `useZoneNear` is built once `selection` exists
-      // below (referenced through a closure for the same reason `miniGames`
-      // is), and it is the *only* new "use this attraction" path — everything
-      // it calls is the ordinary walk-up-and-press-E plumbing.
-      useAttraction: (x, y, z) => this.useZoneNear(x, y, z),
+      // get from `isReachable`. `attractionNear` is built once `selection`
+      // exists below (referenced through a closure for the same reason
+      // `miniGames` is), and it is the *only* new "use this attraction" path —
+      // everything it calls is the ordinary walk-up-and-press-E plumbing.
+      attractionAt: (x, y, z) => this.attractionNear(x, y, z),
+      // #789: the map works from inside a building. Where she is in the park
+      // is her own feet, or the door of the building she is in; a pick from
+      // inside takes her out through that door first.
+      whereInPark: () => this.whereInPark(),
+      leaveBuilding: (then) => this.leaveBuilding(then),
     });
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
@@ -1494,14 +1499,52 @@ export class Game {
    * of what "using" it means, because arriving is what fires the doorway's
    * own crossing trigger (`Building`/`Hotel`'s `checkDoorways`), not a chip.
    */
-  private useZoneNear(x: number, y: number, z: number): boolean {
+  private attractionNear(x: number, y: number, z: number): (() => void) | null {
     const zone = pickInteractZone(this.currentZones(), x, y, z);
-    if (!zone) return false;
-    const actions = zone.actions?.() ?? [];
-    const primary = actions.find((action) => action.id === PRIMARY_ACTION) ?? actions[0];
-    if (primary) this.selection.commitZone(zone, primary);
-    else this.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
-    return true;
+    if (!zone) return null;
+    // Its actions read when it is used, not when it was picked: from inside a
+    // building that is once she is out of the door (#789), and what a zone
+    // offers can depend on where she stands.
+    return () => {
+      const actions = zone.actions?.() ?? [];
+      const primary = actions.find((action) => action.id === PRIMARY_ACTION) ?? actions[0];
+      if (primary) this.selection.commitZone(zone, primary);
+      else this.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
+    };
+  }
+
+  /**
+   * **Where she is in the park, as the map sees it** (#789): her own feet out
+   * in the park; inside a building, the door she would walk out of — its own
+   * `wayOut`, the spot the door puts her on. `null` from a space no building
+   * owns, or a building with no door into the park, so the map can refuse
+   * rather than guess.
+   */
+  private whereInPark(): ParkStand | null {
+    const { x, y, z } = this.player.position;
+    const space = spaceAt(x, z);
+    if (space === SPACE_GARDEN) return { x, y, z, facing: this.player.facing, indoors: false };
+    const out = this.world.buildingOf(space)?.wayOut() ?? null;
+    return out ? { ...out, indoors: true } : null;
+  }
+
+  /**
+   * **Out of the building she is in, through its own front door** — the map's
+   * pick from inside (#789). The building's `leaveNow`: its door's own change
+   * of space and midpoint. `then` (the walk, or the attraction) runs behind the
+   * still-shut iris once she is on the doormat, after the frame's zone list is
+   * forgotten — it was the room's, and the walk and the attraction it uses ask
+   * the park's.
+   */
+  private leaveBuilding(then: () => void): boolean {
+    const { x, z } = this.player.position;
+    const building = this.world.buildingOf(spaceAt(x, z));
+    if (!building) return false;
+    this.tapNavigator.cancel();
+    return building.leaveNow(() => {
+      this.zoneCacheFrame = -1;
+      then();
+    });
   }
 
   /**

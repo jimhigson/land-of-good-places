@@ -39,6 +39,7 @@ import type { Sky } from './Sky';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
+import type { LeavableBuilding } from './wayOut';
 import type { LevelConnector } from './building/surfaces';
 import { castleFloorFor } from './building/floors';
 import { roomFor } from './hotel/layout';
@@ -986,6 +987,23 @@ export class World implements GameSystem {
     if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse.openArea(space);
     if (space === SPACE_LIBRARY) return this.library.openArea();
     return [];
+  }
+
+  /**
+   * **The building whose space `space` is** — the castle for any of its floors,
+   * the hotel for any of its rooms, the Reptile House for its hall and its
+   * forecourt, the library for its reading room and den — or `null` for the
+   * garden and for a space no building owns. What the park map asks of it is
+   * its way out (#789); the dispatch is {@link openAreaOf}'s, by the same
+   * owners of which spaces exist (`floors.ts`, `hotel/layout.ts`, `spaces.ts`).
+   */
+  buildingOf(space: SpaceId): LeavableBuilding | null {
+    if (space === SPACE_GARDEN) return null;
+    if (castleFloorFor(space)) return this.building;
+    if (roomFor(space)) return this.hotel;
+    if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse;
+    if (space === SPACE_LIBRARY) return this.library;
+    return null;
   }
 
   /**

@@ -66,6 +66,7 @@ import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { CastleInteriorContent } from './castleInterior';
 import { CASTLE_INTERIOR } from '../interiors';
+import type { WayOut } from '../wayOut';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { WildPets } from './WildPets';
 import { createRoofClouds, type RoofClouds } from './roofClouds';
@@ -1805,10 +1806,36 @@ export class Building implements GameSystem {
     if (!player) return;
     this.exitToGarden();
 
+    const out = this.wayOut();
+    player.teleportTo(out.x, out.y, out.z, out.facing);
+  }
+
+  /**
+   * **Where the front door puts her on the way out** — the one owner, read by
+   * the door's own exit ({@link leaveInterior}) and by the park map's "you are
+   * here" while she is anywhere in the castle (#789). Just outside the front
+   * door, facing +Z out into the park — which is also the way the camera looks.
+   */
+  wayOut(): WayOut {
     const x = facadeX(1.5);
     const z = facadeZ(BUILDING_HALF_Z + 2.4);
-    // Facing +Z, out into the park — which is also the way the camera looks.
-    player.teleportTo(x, this.surfaces.sample(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, 0);
+    return { x, y: this.surfaces.sample(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, facing: 0 };
+  }
+
+  /**
+   * **Out through the front door now, from any floor** — the park map's pick
+   * from inside (#789). The door's own change of space and the door's own
+   * midpoint ({@link leaveInterior}); the mall is the only floor with a door,
+   * so from the hall or the roof this is the door she would reach by the lift.
+   * `then` runs behind the shut iris, once she is outside.
+   */
+  leaveNow(then: () => void): boolean {
+    if (!this.player || !this.inside || this.ride || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => {
+      this.leaveInterior();
+      then();
+    });
+    return true;
   }
 
   /**

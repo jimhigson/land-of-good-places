@@ -133,7 +133,7 @@ import { measureTop } from '../measuredTop';
 import { HotelProps, Plate, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
-import { placedEntry } from '../parkLayout';
+import type { WayOut } from '../wayOut';
 import { saveFlags } from '../../state/flags';
 import { gameStore, walksInParade } from '../../state';
 import { ZONE_HEIGHT_TOLERANCE, pressAction, type InteractZone } from '../interact';
@@ -699,6 +699,8 @@ export interface HotelShared {
     readonly yaw: number;
     readonly towerHeight: number;
   };
+  /** Where the front door puts her on the way out — `Hotel.wayOut`, the one owner. */
+  readonly wayOut: () => WayOut;
 }
 
 export interface HotelDeps {
@@ -1262,7 +1264,8 @@ export class HotelInterior {
 
   /** The tower's measured height, for a window's proportional vantage. */
   private readonly towerHeight: number;
-  private readonly facadeYaw: number;
+  /** `Hotel.wayOut` — where the front door puts her on the way out. */
+  private readonly wayOut: () => WayOut;
   private readonly facadeX: number;
   private readonly facadeZ: number;
 
@@ -1293,8 +1296,8 @@ export class HotelInterior {
     this.lift = shared.lift;
     this.facadeX = shared.facade.x;
     this.facadeZ = shared.facade.z;
-    this.facadeYaw = shared.facade.yaw;
     this.towerHeight = shared.facade.towerHeight;
+    this.wayOut = shared.wayOut;
 
     // ------------------------------------------------------------ the rooms
     // Its own constant warm light, because `World` now tells `DayNight` the
@@ -2420,10 +2423,23 @@ export class HotelInterior {
     this.inside = false;
     this.hotelRoot.visible = false;
     this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-    const plot = placedEntry('hotel');
-    const x = plot.entranceX;
-    const z = plot.entranceZ;
-    player.teleportTo(x, this.surfaces.sample(x, z, 3), z, this.facadeYaw);
+    const out = this.wayOut();
+    player.teleportTo(out.x, out.y, out.z, out.facing);
+  }
+
+  /**
+   * **Out through the lobby's front door now, from any room** — the park map's
+   * pick from inside (#789): the door's own change of space with the door's own
+   * midpoint ({@link leaveToPark}), as if she had walked through it. `then`
+   * runs behind the shut iris, once she is outside.
+   */
+  leaveNow(then: () => void): boolean {
+    if (!this.inside) return false;
+    this.spaces.changeTo(() => {
+      this.leaveToPark();
+      then();
+    });
+    return true;
   }
 
   private stepThroughDoor(
