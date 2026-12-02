@@ -82,6 +82,10 @@ http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, p
      1280x800 and 1024x700 with the old layout). Green at 207122bb, 111 == 111 programs.
    - screenshots: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-{abilities-worn,abilities-used,
      ability-creatures,holding-desktop,gulp-flash,holding-phone,gained-phone}.png
+6. [x] portrait framing (e65417fb, Jim: "bigger looks better sure"): view.ts PORTRAIT_* — aspect < 0.8 shows
+   6.4 m across (was 8.2), feet 68% down, look-ahead 1.9 m. Before/after:
+   qa-screenshots arcade-791/keeb-kerb/keeb-kerb-portrait-before-after.png. Browser check green after it.
+7. [ ] NEXT, between Jim's tweaks only: level content for levels 2-4 (drop it the moment a tweak arrives).
 
 Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratchpad root).
 
