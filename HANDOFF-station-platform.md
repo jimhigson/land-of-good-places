@@ -49,6 +49,12 @@ Probe: `scratchpad/station-platform/probe.mts` (run with
   boards after at all three spots. Dev server killed.
 - Before screenshots (main code, dev server 5881): scratchpad/station-platform/shots/*-before.png,
   she floats +0.57 m (seed 4 Sunny open end), +0.46 (seed 4 Bluebell by bench), +0.62 (seed 13 Bluebell).
-- [ ] validate:parks
-- [ ] check / test:procgen / build
-- [ ] PR, screenshots on qa-screenshots/station-platform/, preview link
+- [x] PR #807 (draft). CI on 6ae47b3 all green, incl. all 16 "Park N still accepted"
+  (validate:parks) — the local validate:parks run was stopped: it was on Node 25 (fnm's
+  default here; Node 26.5.0 is at ~/.local/share/fnm/node-versions/v26.5.0/installation/bin,
+  put it first on PATH) and the Mac was at load 100+.
+- [x] build: exit 0. Preview loaded myself (200, no errors):
+  /spawn?pos=66.6,10.4&facing=40&seed=4 shows her on Bluebell Halt by the bench.
+- [x] #792's seed-5 park, check:solids-park: without the fix 5 reds (2 station: canopy,
+  bench step-up); with it 3, none station — #792's own (told main). Scratch worktree removed.
+- [ ] local check (Node 26, nice +15) / test:procgen, then rebase, mark ready, link to main.
