@@ -74,7 +74,13 @@ const ROOF_WIDTH = PLATFORM_WIDTH + 0.5;
 const ROOF_THICKNESS = 0.16;
 const ROOF_OFFSET = 0.1;
 const ROOF_TILT = 0.06;
-/** How much the planet's lean can take off the room under the canopy at a station's far end, metres (measured 0.04 on seed 5). */
+/**
+ * How much the planet's lean could take off the room under the canopy at a
+ * station's far end, metres — measured 0.04 on seed 5 while the walk surface
+ * was flat. Since #805 she walks the deck where it is drawn, parallel to the
+ * roof, so the lean takes nothing off and this is spare headroom; kept, so
+ * the canopy stands where it always has.
+ */
 const CANOPY_LEAN_ALLOWANCE = 0.1;
 /**
  * **The canopy's height over the platform, at its middle** — high enough that
