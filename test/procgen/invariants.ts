@@ -2002,7 +2002,11 @@ const STATION_EDGE_AIR = 0.06;
  *   {@link STATION_SEAT_TOLERANCE}.
  *
  * The drawn parts are found by their `STATION_PART` tag; a station missing
- * one is a complaint, never a silent pass.
+ * one is a complaint, never a silent pass. Where the train stands over a
+ * deck's edge in the built park (a carriage swings in over it on a curve —
+ * seed 15's Sunny Side), she stands on the carriage, which is drawn there:
+ * those places are the train's to answer for (`check:solids` clause 13), so
+ * they are not asked, and how many is said on every run.
  */
 const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   const complaints: string[] = [];
@@ -2010,9 +2014,17 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   if (stations.length === 0) return ['the park has no railway station — this measured nothing'];
   const sample = facts.headless.sample;
   const benches: SolidView[] = [];
+  // The train, wherever the built park stood it: a carriage swinging in over
+  // a platform's edge on a curve is drawn there, and she stands on its floor —
+  // that is the train's own surface to answer for (`check:solids` clause 13),
+  // not the deck's. Places under it are not asked, and are counted.
+  const bodies: SolidView[] = [];
   facts.world.collision.forEachSolid((solid) => {
     if (solid.kind === 'station bench') benches.push(solid);
+    if (solid.moving) bodies.push(solid);
   });
+  const underTheTrain = (x: number, z: number): boolean => bodies.some((body) => body.depthAt(x, z) > 0);
+  let trainCovered = 0;
   const ray = new Raycaster();
   // flat-ok: the walk sampler answers in a world column, so the drawn top is read down that same column
   const down = new Vector3(0, -1, 0);
@@ -2081,6 +2093,10 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     for (const p of [...topGrid(deck, 0.25, 0.3, 0.03), ...topGrid(stripe, 0.12, 0.3, 0.03)]) {
       const drawn = drawnTopAt(boards, p.x, p.z, p.y);
       if (drawn === null) continue;
+      if (underTheTrain(p.x, p.z)) {
+        trainCovered += 1;
+        continue;
+      }
       asked += 1;
       const gap = sample(p.x, p.z, drawn) - drawn;
       if (Math.abs(gap) > Math.abs(here)) {
@@ -2122,11 +2138,17 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       past.push([extent.minX - STATION_EDGE_PROBE, z], [extent.maxX + STATION_EDGE_PROBE, z]);
     }
     let onAir = 0;
+    let edgeAsked = 0;
     let airWorst = 0;
     let airAt: readonly [number, number] = [0, 0];
     for (const [x, z] of past) {
       const q = group.localToWorld(new Vector3(x, deckTopLocal, z));
+      if (underTheTrain(q.x, q.z)) {
+        trainCovered += 1;
+        continue;
+      }
       edgeSamples += 1;
+      edgeAsked += 1;
       // The highest drawn thing under her there: the deck's own leaning side, or the ground.
       const ground = Math.max(drawnTopAt(boards, q.x, q.z, q.y) ?? -Infinity, terrainHeight(q.x, q.z));
       const air = sample(q.x, q.z, q.y) - ground;
@@ -2140,7 +2162,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     }
     if (onAir > 0) {
       complaints.push(
-        `${where}: past its drawn edge the walk surface carries on — at ${onAir} of ${past.length} places ` +
+        `${where}: past its drawn edge the walk surface carries on — at ${onAir} of ${edgeAsked} places ` +
           `${STATION_EDGE_PROBE} m past it she stands on air, as much as ${airWorst.toFixed(2)} m over the drawn ground at ${fmt(airAt)}`,
       );
     }
@@ -2204,7 +2226,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   }
   process.stderr.write(
     `  stationPlatformsAreWalkedWhereTheyAreDrawn: seed ${facts.seed}, ${stations.length} station(s): ` +
-      `${deckSamples} places on the decks (worst ${worstDeck.toFixed(3)} m off the drawn top), ` +
+      `${deckSamples} places on the decks (worst ${worstDeck.toFixed(3)} m off the drawn top; ${trainCovered} more under the train standing there, not asked), ` +
       `${edgeSamples} past their edges, ${seatSamples} on the drawn seats and ${solidSamples} on their solids ` +
       `(seat drawn ${designed.map((d) => d.toFixed(3)).join('/') || 'nowhere'} m over the deck; worst ${worstSeat.toFixed(3)} m out drawn, ` +
       `${worstSolid.toFixed(3)} m out on the solid)\n`,
