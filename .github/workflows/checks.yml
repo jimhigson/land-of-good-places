@@ -144,7 +144,7 @@ jobs:
       - name: Install dependencies
         # Registry hiccups are common enough to be worth retrying; the counts
         # live in `.npmrc`, which pnpm reads.
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       # Every `check:served-*` step drives a real page in Chromium;
       # `playwright-core` ships the driver but not the browser.
@@ -191,7 +191,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       # `vite build` on its own, kept here deliberately.
       #
