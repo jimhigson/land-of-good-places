@@ -275,7 +275,9 @@ with ready-made glTF quaternions:
 - `keebKerbLow.glb`, the pet: the base only.
 
 The pet has the same node names, the same joint names, the same morph set
-and the same embedded atlas as the hero.
+and the same embedded atlas as the hero. Each file is scaled to its own body
+width of 1. Every node the two share sits within 0.004 body widths of the
+hero's position (measured 2 December), so the facts below serve both.
 
 ## Gates checked on every build and export
 
