@@ -51,8 +51,8 @@ export async function petSlide(
   const { Raycaster } = await import('three');
   const { PARADE_MEMBER_RADIUS } = await import('../../src/core/constants.ts');
   const { IsoCamera } = await import('../../src/core/IsoCamera.ts');
-  const { gameStore } = await import('../../src/state/index.ts');
-  const { shopItem } = await import('../../src/world/building/shops/catalogue.ts');
+  const { gameStore, walksInParade } = await import('../../src/state/index.ts');
+  const { shopItem, ALL_CATALOGUE_ITEMS } = await import('../../src/world/building/shops/catalogue.ts');
   const { PARK_SEED } = await import('../../src/world/parkManifest.ts');
   const { parkSeedSource } = await import('../../src/world/parkSeedPool.ts');
   const { terrainHeight } = await import('../../src/world/terrain.ts');
@@ -105,15 +105,55 @@ export async function petSlide(
   };
 
   /**
-   * The companions she takes down with her.
+   * The companions she takes down with her: three out, and three different
+   * species — one would not prove they do not pile up, and two of a kind would
+   * not prove the spacing works for models of different heights. Granted the
+   * way the park grants them — `catchWildPet`, the roof garden's own route into
+   * the parade — rather than by building `ParadeMember`s here, so what rides
+   * the slide is what a child who caught three animals has.
    *
-   * Three, and three different species: one would not prove they do not pile up,
-   * and two of a kind would not prove the spacing works for models of different
-   * heights. Granted the way the park grants them — `catchWildPet`, the roof
-   * garden's own route into the parade — rather than by building `ParadeMember`s
-   * here, so what rides the slide is what a child who caught three animals has.
+   * **Two of them are always these two**, {@link BEHIND}, and ride in her
+   * backpack. **The third is the front of her line** — the newest, and the one
+   * that rides the chute — and that one is **every body a child can own, in
+   * turn** ({@link RIDERS}), one descent each.
+   *
+   * It used to be the mouse, always, and only the mouse (#803). The mouse is
+   * one of the smallest things that can ride, so the clause that keeps a
+   * companion off the glass was asked about the case least likely to press
+   * against it: the sticker & pet shop's puff, on sale the whole time, filled
+   * **36-37%** of the chase frame on parks 0, 1 and 6 against a 25% ceiling,
+   * and nothing could see it. A check that only ever rides the smallest rider
+   * is pointed away from the defect it exists for.
    */
-  const PET_IDS = ['pet.kitten', 'pet.bunny', 'pet.mouse'] as const;
+  const BEHIND = ['pet.kitten', 'pet.bunny'] as const;
+  /** How many of her companions are out on each descent: {@link BEHIND} and the one at the front. */
+  const COMPANIONS_OUT = BEHIND.length + 1;
+
+  /**
+   * **Every body that can ride the chute, one of each** (#803): whatever the
+   * catalogue sells or hatches that walks in her parade — `walksInParade`, the
+   * one answer to "is this a companion?" — so a new pet or toy is ridden the day
+   * it is added, with nothing here to remember.
+   *
+   * One of each **body**, not of each catalogue entry: three snakes in three
+   * colours, a wild Ripika and a shop one, an egg's mouse and the shop's, are
+   * the same shape and frame identically. Told apart by their measured size —
+   * the thing the clauses are about — rather than by a list of which ids are
+   * colourways of which, which would be the hand-kept list this replaces.
+   */
+  const RIDERS: readonly string[] = (() => {
+    const byBody = new Map<string, string>();
+    const size = new Vector3();
+    for (const item of ALL_CATALOGUE_ITEMS) {
+      if (!walksInParade(item.kind)) continue;
+      const handle = item.model();
+      new Box3().setFromObject(handle.root).getSize(size);
+      handle.dispose?.();
+      const body = `${size.x.toFixed(2)}x${size.y.toFixed(2)}x${size.z.toFixed(2)}`;
+      if (!byBody.has(body)) byBody.set(body, item.id);
+    }
+    return [...byBody.values()];
+  })();
   /**
    * **How many of them ride the chute: one** — Jim, 19 Oct 2026: *"all the pets
    * except one jump into her backpack on getting on any ride, then one rides on
@@ -406,6 +446,8 @@ export async function petSlide(
     /** The most upright any companion rode. See {@link LYING_DOWN_DOT}. */
     readonly worstLie: number;
     readonly worstRegroup: number;
+    /** The biggest share of the chase frame any companion's pixels took, 0..1. */
+    readonly biggestPet: number;
   }
 
   /**
@@ -812,7 +854,7 @@ export async function petSlide(
 
       // The bodies the game would draw, in line order, asked of the system that
       // owns them.
-      const bodies = PET_IDS.map((_, slot) => parade.companionAt(slot)).filter(
+      const bodies = Array.from({ length: COMPANIONS_OUT }, (_, slot) => parade.companionAt(slot)).filter(
         (member): member is NonNullable<typeof member> => member !== null,
       );
       // Her companion out, the front of her line; the rest in her backpack —
@@ -820,7 +862,7 @@ export async function petSlide(
       if (ridingFrames > BOARD_SECONDS * 60 && bodies.length !== RIDING) {
         say(
           'line',
-          `${bodies.length} of her ${PET_IDS.length} companions were out on ridden frame ` +
+          `${bodies.length} of her ${COMPANIONS_OUT} companions were out on ridden frame ` +
             `${ridingFrames}, against ${RIDING} — the front of her line rides, the rest in her backpack`,
         );
       }
@@ -1299,11 +1341,11 @@ export async function petSlide(
 
     // **And back to her at the bottom**, with nobody still riding — all of
     // them, out of her backpack too.
-    const settled = PET_IDS.map((_, slot) => parade.companionAt(slot)).filter(
+    const settled = Array.from({ length: COMPANIONS_OUT }, (_, slot) => parade.companionAt(slot)).filter(
       (member): member is NonNullable<typeof member> => member !== null,
     );
-    if (rideEnded && settled.length !== PET_IDS.length) {
-      say('regroup', `${settled.length} of her ${PET_IDS.length} companions were out ${REGROUP_SECONDS} s after the ride — the rest never came back out of her backpack`);
+    if (rideEnded && settled.length !== COMPANIONS_OUT) {
+      say('regroup', `${settled.length} of her ${COMPANIONS_OUT} companions were out ${REGROUP_SECONDS} s after the ride — the rest never came back out of her backpack`);
     }
     for (const member of settled) {
       if (member.onSlide) {
@@ -1527,27 +1569,65 @@ export async function petSlide(
       worstNeighbour,
       worstLie,
       worstRegroup,
+      biggestPet,
     };
   }
 
-  // Granted once, before either run: the store is the game's, there is one of it,
-  // and both descents must be taken by the same three animals or the control is
-  // not a control.
-  for (const id of PET_IDS) {
+  // The two behind her, granted once: the store is the game's, there is one of
+  // it, and every descent — the control's too — is taken with the same two in
+  // her backpack, or the descents are not comparable.
+  for (const id of BEHIND) {
     const spec = shopItem(id);
     if (!spec) throw new Error(`check:pet-slide — no catalogue entry for ${id}`);
     gameStore.catchWildPet(spec);
   }
 
-  log('  riding the ginormous slide with three companions out — the front of her line rides, two in her backpack:');
+  log(
+    `  riding the ginormous slide with three companions out — the front of her line rides, two in her backpack — ` +
+      `once for each of the ${RIDERS.length} bodies that can ride:`,
+  );
   // Said on every run: with one companion on the chute, the pair clauses have
   // no pair to ask about.
-  if (all) write(`check:pet-slide: ${RIDING} companion rides the chute (Jim, 19 Oct 2026), so "in order" and "no closer to the one in front" assert nothing; the other ${PET_IDS.length - RIDING} are asked to come back out at the bottom\n`);
-  const wired = await ride(true);
-  // The control is the instrument's own proof, not a question about this park:
-  // ridden only when every clause is asked.
-  if (all) log('  and again with the ride never told about the parade — the control:');
-  const control = all ? await ride(false) : null;
+  if (all) write(`check:pet-slide: ${RIDING} companion rides the chute (Jim, 19 Oct 2026), so "in order" and "no closer to the one in front" assert nothing; the other ${COMPANIONS_OUT - RIDING} are asked to come back out at the bottom\n`);
+
+  /** One descent per rider, in {@link RIDERS} order. */
+  const descents: { readonly id: string; readonly name: string; readonly run: RunResult }[] = [];
+  let control: RunResult | null = null;
+  for (const id of RIDERS) {
+    const spec = shopItem(id);
+    if (!spec) throw new Error(`check:pet-slide — no catalogue entry for ${id}`);
+    // Newest is the front of her line, so the one just caught is the one that
+    // rides; the one before it goes into her backpack below, so the line out is
+    // always {@link BEHIND} and this.
+    const caught = gameStore.catchWildPet(spec);
+    log(`  ${spec.displayName} (${id}) at the front of her line:`);
+    descents.push({ id, name: spec.displayName, run: await ride(true) });
+    // The control is the instrument's own proof, not a question about this park
+    // or this rider: ridden once, with the first, and only when every clause is
+    // asked.
+    if (all && control === null) {
+      log('  and again with the ride never told about the parade — the control:');
+      control = await ride(false);
+    }
+    gameStore.setStowed(caught.uid, true);
+  }
+  const first = descents[0];
+  if (!first) throw new Error('check:pet-slide — no body in the catalogue can ride the slide at all');
+
+  // **Which rider set the maximum, on every run, pass or fail** (#803). The
+  // ceiling is a question about the biggest thing in the lens, and for months it
+  // was asked only of the mouse: saying which rider the number belongs to is what
+  // stops the next reader taking "biggest pet 19%" for a statement about every
+  // companion a child can own.
+  const byShare = [...descents].sort((a, b) => b.run.biggestPet - a.run.biggestPet);
+  const top = byShare[0] ?? first;
+  write(
+    `check:pet-slide: on park seed ${PARK_SEED} (${parkSeedSource()}) the biggest companion in the chase frame was ` +
+      `${top.name} (${top.id}) at ${(top.run.biggestPet * 100).toFixed(1)}%, against a ` +
+      `${(PET_FRAME_CEILING * 100).toFixed(0)}% ceiling — rode ${descents.length} bodies: ` +
+      byShare.map((d) => `${d.name} ${(d.run.biggestPet * 100).toFixed(1)}%`).join(', ') +
+      '\n',
+  );
 
   /**
    * The clauses the park's own slide decides — how its route lets the chase lens
@@ -1560,10 +1640,14 @@ export async function petSlide(
   const decisions: string[] = [];
   const code: string[] = [];
   const notes: string[] = [];
-  for (const complaint of wired.complaints) {
-    const line = `${complaint.clause}: ${complaint.detail}`;
-    if (complaint.clause === 'coverage') voids.push(line);
-    else (DECISION_CLAUSES.has(complaint.clause) ? decisions : code).push(line);
+  for (const descent of descents) {
+    for (const complaint of descent.run.complaints) {
+      // Named by rider: the same clause can fail for a puff and pass for a mouse,
+      // and a failure that does not say which was riding cannot be acted on.
+      const line = `${complaint.clause}: riding ${descent.name} (${descent.id}) — ${complaint.detail}`;
+      if (complaint.clause === 'coverage') voids.push(line);
+      else (DECISION_CLAUSES.has(complaint.clause) ? decisions : code).push(line);
+    }
   }
   // **The control must fail.** If riding with the parade unwired passes every
   // clause above, then every clause above is satisfied by a pet standing in the
@@ -1576,24 +1660,29 @@ export async function petSlide(
         'the slide. Nothing green in this file can be believed until this goes red again',
     );
   }
+  /** The worst of one measurement over every rider's descent. */
+  const worst = (pick: (run: RunResult) => number, pickWorst: (...values: number[]) => number): number =>
+    pickWorst(...descents.map((d) => pick(d.run)));
   if (all) {
     notes.push(
       // The seed is on the green summary as well as on line 1 and on the failure,
       // because **the misleading pass was the expensive half**: a red log at least
       // gets read, while five green runs quoting different frame counts were read
       // as one park behaving inconsistently for a whole evening.
-      `check:pet-slide ok on park seed ${PARK_SEED} (${parkSeedSource()}) — her companion (the front ` +
-        `of her line of three; the other two in her backpack) rode all ${wired.ridingFrames} frames of the descent ` +
-        `behind her, never more than ${wired.worstOffChute.toFixed(2)} m off the chute, ` +
-        `lying down throughout (most upright ${wired.worstLie.toFixed(3)}, against ` +
+      `check:pet-slide ok on park seed ${PARK_SEED} (${parkSeedSource()}) — each of the ${descents.length} ` +
+        `bodies that can ride took its turn at the front of her line of three (the other two in her backpack) ` +
+        `and rode every frame of its descent behind her (fewest ${worst((d) => d.ridingFrames, Math.min)}), ` +
+        `never more than ${worst((d) => d.worstOffChute, Math.max).toFixed(2)} m off the chute, ` +
+        `lying down throughout (most upright ${worst((d) => d.worstLie, Math.max).toFixed(3)}, against ` +
         `${LYING_DOWN_DOT} required), never closer to her own body than ` +
-        `${wired.worstClearance.toFixed(2)} m, ` +
+        `${worst((d) => d.worstClearance, Math.min).toFixed(2)} m, ` +
         `(with one companion riding, "in order" and "closer to the one in front" ask nothing), never ` +
         `moving more than ` +
-        `${wired.worstStep.toFixed(3)} m in a frame, in the chase camera's shot on ` +
-        `${(wired.framedFraction * 100).toFixed(0)}% of its rasters, and all three back out within ` +
-        `${wired.worstRegroup.toFixed(1)} m of her ${REGROUP_SECONDS} s later.\n` +
-        `  The control (ride not wired to the parade) failed ` +
+        `${worst((d) => d.worstStep, Math.max).toFixed(3)} m in a frame, in the chase camera's shot on at least ` +
+        `${(worst((d) => d.framedFraction, Math.min) * 100).toFixed(0)}% of its rasters, never more than ` +
+        `${(top.run.biggestPet * 100).toFixed(0)}% of the frame (${top.name}), and all three back out within ` +
+        `${worst((d) => d.worstRegroup, Math.max).toFixed(1)} m of her ${REGROUP_SECONDS} s later.\n` +
+        `  The control (ride not wired to the parade, ${first.name} at the front) failed ` +
         `${control?.complaints.length ?? 0} of the same clauses — ` +
         `${(control?.complaints ?? []).map((c) => c.clause).join(', ')} — so they measure the ride and not ` +
         'the park.',
