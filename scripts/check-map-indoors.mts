@@ -68,7 +68,7 @@
  *    park needs was made before, and the exit's own (behind its iris, the
  *    cost of a normal exit) are reported.
  *
- * Two more picks, each from inside a building:
+ * Three more picks, each from inside a building:
  *
  * - **an attraction** — the keyring rack, from the hotel lobby: out of the door,
  *   walked to its stand spot, and **used** there (its view opens), which
@@ -77,7 +77,12 @@
  *   the reach its door zone has from outside: **refused** ("Can't walk
  *   there!"), nothing moves, the map stays open — as the hotel, the library and
  *   the Reptile House already did. It used to take her out, walk her to the door
- *   and in again onto the mall.
+ *   and in again onto the mall;
+ * - **two picks, the later winning** — the keyring rack from the hotel lobby,
+ *   then, while that door's iris is still opening (so before the rack pick's
+ *   walk is let go), the gate from the park: she must walk to the gate and the
+ *   rack must not be used. The check fails rather than passes if its second
+ *   pick lands after the iris has opened, since it would then assert nothing.
  *
  * It also asserts that it covered **every space a building owns**, read from the
  * owners (`CASTLE_FLOORS`, `HOTEL_ROOM_Z`, `spaces.ts`), so a space added later
@@ -169,9 +174,11 @@ type Entry =
  * What she picks on the map: open ground (the gate's arrival), an attraction
  * (the keyring rack — a stall, so the map's attraction path and the zone's own
  * action), or the door of the very building she is in (which must never take
- * her out and back in again).
+ * her out and back in again). `repick`: the keyring rack, and then — as the
+ * door's iris is opening, before that pick's walk has started — the gate; the
+ * later pick must win.
  */
-type Pick = 'gate' | 'keyring-rack' | 'own-door';
+type Pick = 'gate' | 'keyring-rack' | 'own-door' | 'repick';
 
 interface Case {
   readonly name: string;
@@ -221,6 +228,10 @@ const CASES: Case[] = [
   // An attraction, not open ground: the pick walks her to its stand spot and
   // uses it there (`attractionNear` → `Selection.commitZone`), out of a door.
   { name: 'the hotel lobby, picking the keyring rack', space: 'hotel.lobby', stem: 'hotel', entry: { kind: 'ride', stallId: 'hotelLobby' }, pick: 'keyring-rack' },
+  // Two picks, the second made from the park while the first's iris is still
+  // opening: the second must win (the first's walk is held for the iris, and
+  // used to arrive after the second and replace it).
+  { name: 'the hotel lobby, picking the keyring rack, then the gate as the iris opens', space: 'hotel.lobby', stem: 'hotel', entry: { kind: 'ride', stallId: 'hotelLobby' }, pick: 'repick' },
   // Last: its link leaves no durable mark (`makeSessionUnsavable`), and it is the same space as the reading room.
   { name: "the Library's secret den", space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'ride', stallId: 'libraryDen' } },
 ];
@@ -490,6 +501,11 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     if (!rack) return;
     tap = { x: rack.x, z: rack.z };
     destination = { x: rack.standX, z: rack.standZ };
+  } else if (pick === 'repick') {
+    const rack = park.zones.keyringRack;
+    if (!rack) return;
+    tap = { x: rack.x, z: rack.z };
+    destination = park.gate;
   } else {
     tap = park.gate;
     destination = park.gate;
@@ -511,19 +527,26 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     return;
   }
   // The first frame she is seen on: when the iris starts to open onto the park.
-  await page.evaluate(() => {
+  await page.evaluate((repick) => {
     const w = window as unknown as Any;
     const g = w.game;
     w.__atReveal = null;
+    w.__repickReady = false;
     const iris: HTMLElement = g.transitions.iris;
     const observer = new MutationObserver(() => {
       if (iris.dataset.closed !== 'false' || w.__atReveal || w.__here() !== 'garden') return;
       w.__atReveal = { navigating: g.tapNavigator.isNavigating, x: g.player.position.x, z: g.player.position.z };
       observer.disconnect();
+      // The iris has 0.42 s still to open: the map, opened now, is there for a
+      // second pick made before the first pick's walk is let go.
+      if (repick) {
+        g.parkMap.openMap();
+        w.__repickReady = true;
+      }
     });
     observer.observe(iris, { attributes: true, attributeFilter: ['data-closed'] });
     w.__revealObserver = observer;
-  });
+  }, pick === 'repick');
   await page.mouse.click(at.x, at.y);
   if (pick === 'own-door') {
     // Refused, there and then, and nothing moves her: no iris, the map stays
@@ -549,6 +572,18 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     await settleIn(page, 'garden');
     covered += 1;
     return;
+  }
+  if (pick === 'repick') {
+    await page.waitForFunction(() => (window as unknown as Any).__repickReady && (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: SPACE_TIMEOUT_MS });
+    const gateAt = await page.evaluate((gate) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(gate.x, gate.z), park.gate);
+    await page.mouse.click(gateAt.x, gateAt.y);
+    const second = await page.evaluate(() => {
+      const g = (window as unknown as { game: Any }).game;
+      return { wiping: g.transitions.wiping, navigating: g.tapNavigator.isNavigating, map: g.parkMap.isOpen };
+    });
+    // The control: the second pick must land while the first is still held.
+    if (!second.wiping) fail(`${visit.name}: the second pick landed after the iris had opened, so "the later pick wins" asserts nothing`);
+    if (!second.navigating || second.map) fail(`${visit.name}: the second pick, from the park, was not taken (walking ${second.navigating}, map open ${second.map})`);
   }
   const programsBefore = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
   try {
@@ -682,6 +717,12 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   // the rack's view then stands her at the rack itself (3.5 m on, measured the
   // same from outdoors), in the same frame the walk ends.
   else if (pick !== 'keyring-rack' && short > ARRIVED_WITHIN) fail(`${visit.name}: her walk ended ${short.toFixed(2)} m from the destination`);
+  if (pick === 'repick') {
+    await runWorld(page, 1);
+    const rackOpen = await page.evaluate(() => (window as unknown as { game: Any }).game.world.keychainShop.viewOpen);
+    if (rackOpen) fail(`${visit.name}: the keyring rack was used — the first pick's walk replaced the later one`);
+    else say('    the later pick won: she walked to the gate, and the keyring rack was not used');
+  }
   if (pick === 'keyring-rack') {
     // Arrived, the rack is used: the pick's own action, run by `Selection` on arrival.
     await runWorld(page, 1);
@@ -742,4 +783,4 @@ if (failures.length > 0) {
   say(`\ncheck:map-indoors FAILED — ${failures.length} problem(s) over ${covered} of ${CASES.length} case(s)${PROVE ? ` (MAP_INDOORS_PROVE=${PROVE})` : ''}`);
   process.exit(1);
 }
-say(`\ncheck:map-indoors passed — ${covered} of ${CASES.length} cases (every building space, plus an attraction pick and a tap on her own castle), park seed ${SEED}; screenshots in ${SHOT_DIR}`);
+say(`\ncheck:map-indoors passed — ${covered} of ${CASES.length} cases (every building space, an attraction pick, a tap on her own castle, and a pick overtaken by a later one), park seed ${SEED}; screenshots in ${SHOT_DIR}`);
