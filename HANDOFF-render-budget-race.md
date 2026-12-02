@@ -36,5 +36,13 @@ The warm-up runs at `HELD_WARMUP_BUDGET_MS` (30 ms) a frame, so held frames
 ## Proof (in progress)
 
 Baseline = worktree `.claude/worktrees/render-budget-before` at origin/main
-plus only the `CPU_THROTTLE` knob. Loop: `scratchpad/render-budget-race/loop.sh`.
-Results go here as they come in.
+(8d60b834) plus only the `CPU_THROTTLE` knob. Loop:
+`scratchpad/render-budget-race/loop.sh <tag> <n>` under `with-dev-server`.
+
+- **Reproduced on main, M4 Metal, `CPU_THROTTLE=6`**: run 1 of 3 gave
+  `draws 3762 (min 0)`, `tris 5969174 (min 0)` — the CI numbers exactly.
+  Throttle 1, 2, 4 (9 runs) and SwiftShader unthrottled (1 run): clean.
+- Seen once on main at throttle 2: `__perf` undefined in the second wait
+  (a second document). Cause not yet known; the check now names reloads
+  (main-frame loads + vite client console) instead of a bare TypeError.
+- Before/after side by side at throttle 6 and 8: running.
