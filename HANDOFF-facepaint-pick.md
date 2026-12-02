@@ -51,10 +51,19 @@ shard 10) and `-2` (share 2/2, shard 12). Chain verified by parsing scripts:
   main's red cluster on seed 5, ~30 m south of the stall): 4 taps, 4 walks.
 - scratch files: `scratchpad/facepaint-797/` only (fleet rule).
 
+## Review round 1 (changes requested, done)
+
+- four-way split: `check:served-tap-open-ground-1..4` in shards 12, 8, 10, 2
+  (lightest on main runs 46855528322/46866889167/46874922681). Chain parsed
+  against main: all 100 steps kept, 4 added; chain-coverage OK.
+- CI per-park cost 70-107 s (runs 46865979238, 46872873872); comments + PR
+  body corrected.
+- check imports `Selection.MAX_PICK_DISTANCE`, `TapNavigator.MAX_TARGET_DISTANCE`.
+- 4 m doc says bounding spheres; `parkStatics.ts` decal note fixed.
+- main merged (8d60b834). Heavy local checks under `nice -n 15`.
+- main's shard 10 `check:render-budget` flake is someone else's.
+
 ## Still to do
 
-- CI on the last (comment-only) push; fresh preview link from the newest
-  "Deploy PR preview" comment.
-- main CI run 46855528322 red: procgen shard 3 pnpm install
-  ERR_PNPM_META_FETCH_FAIL (registry flake) — reported to Overseer, not mine.
-- remove `.claude/worktrees/facepaint-pick-main` when done.
+- CI green on the head, then tell the coordinator the head sha.
+- remove `.claude/worktrees/facepaint-pick` when done.
