@@ -55,6 +55,8 @@ LOWEST_Y = _dim("CLAW_LOWEST_Y")
 PRONG_CLOSED = _dim("CLAW_PRONG_CLOSED")
 PRONG_GRIP = _dim("CLAW_PRONG_GRIP")
 PRIZE_RADIUS = _dim("CLAW_PRIZE_RADIUS")
+PRIZE_ROOM = _dim("CLAW_PRIZE_ROOM")
+LID_OPEN = _dim("CLAW_CAPSULE_LID_OPEN")
 CHUTE_X = _dim("CLAW_CHUTE_X")
 CHUTE_Z = _dim("CLAW_CHUTE_Z")
 CHUTE_RADIUS = _dim("CLAW_CHUTE_RADIUS")
@@ -153,6 +155,7 @@ PILE_TOP_Y = 1.40                   # no capsule reaches higher, so the open cla
 PRIZE_GAP = 0.004                   # between capsules, and to the glass and the chute
 CAPSULE_SEAM = 0.003                # half the gap between a capsule's two halves
 CAPSULE_LIP = (0.006, 0.01)         # the top half's lip band: proud, tall
+CAPSULE_WALL = PRIZE_RADIUS - PRIZE_ROOM   # the grabbable capsule's shell: it opens, so its halves are cups
 TEMPLATE_SEGMENTS = (28, 8)         # the grabbable capsule: round, rings per half
 PILE_SEGMENTS = (20, 5)             # the pile's capsules: many, but the zoom comes in close on them too
 

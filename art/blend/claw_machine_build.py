@@ -540,14 +540,28 @@ def build_marquee(coll):
 # =============================================================================
 
 
-def capsule_half(radius, segments, rings, top: bool, lip=True):
-    """One half of a capsule in game axes about the capsule's centre: a hemisphere, closed at the seam."""
+def capsule_half(radius, segments, rings, top: bool, lip=True, wall=None):
+    """One half of a capsule in game axes about the capsule's centre.
+
+    Solid (``wall=None``, the pile's, which never open): a hemisphere closed at
+    the seam. Hollow (``wall`` metres thick, the grabbable template's): a cup,
+    so the lid can swing back on whatever prize the game puts inside.
+    """
     s = C.CAPSULE_SEAM
-    start = math.asin(min(s / radius, 0.5))
-    arc = [(radius * math.cos(start + (math.pi / 2 - start) * k / rings), radius * math.sin(start + (math.pi / 2 - start) * k / rings))
-           for k in range(rings + 1)]
-    arc[-1] = (0.0, radius)
-    profile = [(0.0, s)] + arc[:-1] + [(0.0, radius)]
+
+    def arc(r):
+        start = math.asin(min(s / r, 0.5))
+        pts = [(r * math.cos(start + (math.pi / 2 - start) * k / rings), r * math.sin(start + (math.pi / 2 - start) * k / rings))
+               for k in range(rings + 1)]
+        pts[-1] = (0.0, r)
+        return pts
+
+    outer = arc(radius)
+    if wall is None:
+        profile = [(0.0, s)] + outer[:-1] + [(0.0, radius)]
+    else:
+        # Up the outside, down the inside, and the rim closes it: the same winding as the solid half.
+        profile = outer + list(reversed(arc(radius - wall)))
     verts, faces = revolve(profile, segments)
     sign = 1.0 if top else -1.0
     out_v = [(v[0], v[2] * sign, -v[1]) for v in verts]
@@ -556,7 +570,13 @@ def capsule_half(radius, segments, rings, top: bool, lip=True):
     parts = [(out_v, faces)]
     if top and lip:
         proud, tall = C.CAPSULE_LIP
-        verts, faces = tube(radius + proud - 0.003, tall, sides=segments, z0=s + 0.0005)
+        z0 = s + 0.0005
+        if wall is None:
+            verts, faces = tube(radius + proud - 0.003, tall, sides=segments, z0=z0)
+        else:
+            # A ring, not a disc: a solid band would put a lid across the cup's mouth.
+            inside, outside = radius - wall + 0.003, radius + proud - 0.003
+            verts, faces = revolve([(inside, z0), (outside, z0), (outside, z0 + tall), (inside, z0 + tall)], segments)
         parts.append(([(v[0], v[2], -v[1]) for v in verts], faces))
     return parts
 
@@ -597,6 +617,11 @@ def drop_pile(rng: random.Random):
     return placed
 
 
+def capsule_hinge() -> Vector:
+    """The lid's hinge, from the capsule's centre: on the seam, at the back (−Z, away from her)."""
+    return Vector((0.0, 0.0, -C.PRIZE_RADIUS))
+
+
 def build_prizes(coll):
     rng = random.Random(C.PRIZE_SEED)
     centres = drop_pile(rng)
@@ -605,11 +630,13 @@ def build_prizes(coll):
     template = max(centres, key=lambda c: c.y - 0.6 * (Vector((c.x, 0, c.z)) - rest).length)
     pile = [c for c in centres if c is not template]
 
+    # Two cups. The bottom's origin is the capsule's centre, where a prize sits; the
+    # lid's is its hinge, on the seam at the back, so it swings up and away from her.
     for name, top in (("prize-capsule-top", True), ("prize-capsule-bottom", False)):
         part = Part(name)
-        for verts, faces in capsule_half(C.PRIZE_RADIUS, *C.TEMPLATE_SEGMENTS, top):
+        for verts, faces in capsule_half(C.PRIZE_RADIUS, *C.TEMPLATE_SEGMENTS, top, wall=C.CAPSULE_WALL):
             game(part, verts, faces, Matrix.Translation(template))
-        emit(part, coll, pivot=tuple(template))
+        emit(part, coll, pivot=tuple(template + capsule_hinge() if top else template))
 
     tops = [Part(f"prize-pile-top-{k}") for k in range(4)]
     bottom = Part("prize-pile-bottom")
@@ -753,6 +780,32 @@ def assert_machine(centres, template) -> dict:
     t_pts = [to_game(v) - template for n in ("prize-capsule-top", "prize-capsule-bottom") for v in world_verts(objs[n])]
     radius = max(abs(p.y) for p in t_pts)
     near(radius, C.PRIZE_RADIUS, "CLAW_PRIZE_RADIUS", 1e-3)
+    near((pivot("prize-capsule-bottom") - template).length, 0.0, "the bottom cup's origin is the capsule's centre")
+    near((pivot("prize-capsule-top") - template - capsule_hinge()).length, 0.0, "the lid's origin is its hinge")
+    # The lid swings clear: how far it opens (5° steps) before any lid vertex is
+    # inside the bottom cup (below the seam, within the capsule's radius). Its
+    # lip stands proud of the shell, so past about 150° it folds onto the cup.
+    hinge = pivot("prize-capsule-top")
+    lid = [to_game(v) - hinge for v in world_verts(objs["prize-capsule-top"])]
+
+    def lid_depth(degrees):
+        turn = Matrix.Rotation(-math.radians(degrees), 3, "X")
+        depth = 0.0
+        for p in lid:
+            q = hinge + turn @ p - template
+            if q.y < -C.CAPSULE_SEAM:
+                depth = max(depth, C.PRIZE_RADIUS - q.length)
+        return depth
+
+    open_max = 0
+    while open_max < 180 and lid_depth(open_max + 5) <= 1e-4:
+        open_max += 5
+    facts["lid_open"] = open_max
+    assert lid_depth(math.degrees(C.LID_OPEN)) <= 1e-4, (
+        f"CLAW_CAPSULE_LID_OPEN ({math.degrees(C.LID_OPEN):.1f}°) puts the lid into the bottom cup; it clears to {open_max}°")
+    room = min((to_game(v) - template).length for v in world_verts(objs["prize-capsule-bottom"]) if (to_game(v) - template).y < -0.02)
+    near(room, C.PRIZE_ROOM, "CLAW_PRIZE_ROOM", 1e-3)
+    facts["prize_room"] = room
     # Capsules: none overlaps another, the glass or the chute.
     r = C.PRIZE_RADIUS
     for i, a in enumerate(centres):
@@ -795,7 +848,7 @@ def main() -> None:
     machine = [n for n in names if not n.startswith("prize-")]
     pile = [n for n in names if n.startswith("prize-pile-")]
     capsule = [n for n in names if n.startswith("prize-capsule-")]
-    budget = {"machine": (triangles(machine), 9000), "pile": (triangles(pile), 15000), "capsule": (triangles(capsule), 1400)}
+    budget = {"machine": (triangles(machine), 9000), "pile": (triangles(pile), 15000), "capsule": (triangles(capsule), 2800)}
     print(summarise())
     for what, (got, cap) in budget.items():
         assert got <= cap, f"the {what} is {got} triangles, over its {cap}"
@@ -803,6 +856,7 @@ def main() -> None:
     print("\nclaw machine:")
     print(f"  top {facts['top']:.3f} m; {facts['capsules']} capsules, pile top {facts['pile_top']:.3f} m")
     print(f"  claw: lowest pivot {facts['lowest']:.3f}, prongs meet at {facts['closed']:.3f} rad, grip a capsule at {facts['grip']:.3f} rad")
+    print(f"  capsule: opens on a hinge at the back, the lid swings clear to {facts['lid_open']}° (the leaf allows {math.degrees(C.LID_OPEN):.0f}°); a prize fits inside r {facts['prize_room']:.3f} m")
     print(f"  claw clearance: {facts['wall_margin']:.3f} m off the glass, {facts['above_pile']:.3f} m over the pile and chute")
     print("  triangles: " + ", ".join(f"{k} {v[0]} (≤ {v[1]})" for k, v in budget.items()))
     bpy.ops.wm.save_as_mainfile(filepath=BLEND)

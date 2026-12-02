@@ -62,8 +62,16 @@ export const CLAW_PRONG_GRIP = 0.19;
 
 // --- the prizes, the chute and the prize door -----------------------------------
 
-/** A prize capsule's radius. Its node origin is its centre. */
+/**
+ * A prize capsule's radius. The grabbable capsule is two cups: `prize-capsule-bottom`'s
+ * origin is the capsule's centre, and `prize-capsule-top` (the lid) has its origin on
+ * its hinge, on the seam at the back.
+ */
 export const CLAW_PRIZE_RADIUS = 0.09;
+/** Inside the cups: any prize fits if it stays within this of the bottom's origin. */
+export const CLAW_PRIZE_ROOM = 0.083;
+/** The lid opens by turning about its own local X by minus up to this. Further, its lip folds onto the cup. */
+export const CLAW_CAPSULE_LID_OPEN = 2.4;
 /** The chute: a round well in the front-left corner (her left hand), inside the play area. */
 export const CLAW_CHUTE_X = -0.48;
 export const CLAW_CHUTE_Z = 0.26;
