@@ -156,6 +156,24 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 - Per finished seed: `python3 scratchpad/arcade-792/sync-parks.py`, commit parks/<n>.json +
   parks/manifest.json, push, relaunch scratchpad/arcade-792/wait-next.sh (watches solve-rest.log).
 
+## check:solids-park seed-5 reds (Overseer ask, 2 Dec 13:10) — diagnosed, awaiting a decision
+Three reds, with or without #805; none of them from the arcade (it sits at (34.6, 6.9) r 8.4):
+1. Wedge at /spawn?pos=23.6,-3.44,-31.7: the slot between the railway fence and a bridge abutment
+   (1.0 m wide) is open overhead. Measured on ALL 32 bridges of main's 16 parks: 3.3-4.0 m of
+   headroom against KID_HEIGHT 2.12, which contradicts the ARCH_SPAN_HALF doc in bridges.ts. Generic
+   and big (geometry); proposed for splitting out. Tool: scratchpad/arcade-792/slot-diag.mts.
+2. Headroom at (52.9, 59.8): a census artifact. solidReach.mts's step stage asks solidStepCeiling
+   at the outline point `o`, then records the stand 5 cm in (ix, iz), which here is inside an
+   L-corner post. 384 SimPlayer walks at the post: her centre was never closer than 0.837 m with her
+   feet under its band. Tools: post-walk.mts, and spot-diag.mts (solids near a point).
+3. Stopped dead at (-25.5, 60.7): a bush 0.18 m past the far face of a 0.53 m wall. The game stands
+   her only once her middle is over the lean-shifted top, 0.1 m in, where the bush overlaps her by
+   0.085 m. The check's no-room probe asks at the footprint face instead. Options: (a) probe where
+   she would stand; (b) bushes keep a body's room behind step- and hop-height walls, plus an invariant.
+   Tool: walkin-diag.mts (WALK='[x,z,dx,dz]').
+Copy any of these tools into scripts/ to run them (the imports are relative), then delete the copy.
+main's check:solids-park sweep: scratchpad/arcade-792/main-sp/ (lanes.sh, LANES=2, nice 15).
+
 ## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
 - Main shares every big plot with the branch at the same restart (only arcade + stalls after it
   differ), so draws pair. Control: warped start (LGP_WARP={"layoutRestart":k}) reproduces main r23
