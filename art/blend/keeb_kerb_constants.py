@@ -72,7 +72,7 @@ LOD = {
 CHECKS_AROUND = 8          # even, so the pattern meets itself (look.ts shape.checksAround)
 CHECK_ROWS = 4             # top to bottom: squares come out square at the middle
 
-BODY_BOTTOM = 0.075        # the body sits down over the tops of its boots
+BODY_BOTTOM = 0.088        # the body sits down over the tops of its boots
 BODY_HEIGHT = 0.72
 # Half-profile of the body, (radius, height above BODY_BOTTOM), bottom pole to
 # top pole. Widest a third of the way up — a pear, sat down soft — and a
@@ -122,18 +122,18 @@ MOUTH_Y = -0.30
 # It rises off the head, arches over and hangs down the side, and the tip
 # curls out. The left ear is the mirror image.
 EAR_ROOT_HEIGHT = 0.655    # above BODY_BOTTOM: high on the head, off the crown
-EAR_ROOT_AZIMUTH = 1.32    # radians from straight ahead: just in front of the side
+EAR_ROOT_AZIMUTH = 1.15    # radians from straight ahead: forward of the side, so they frame the face
 EAR_ROOT_SINK = 0.035      # the root starts this far inside the head
 EAR_SPINE = [
     (0.000, 0.000),
-    (0.045, 0.055),
-    (0.105, 0.075),
-    (0.160, 0.045),
-    (0.195, -0.030),
-    (0.215, -0.120),
-    (0.235, -0.200),
-    (0.275, -0.250),
-    (0.320, -0.255),
+    (0.050, 0.060),
+    (0.120, 0.085),
+    (0.190, 0.060),
+    (0.240, -0.010),
+    (0.268, -0.100),
+    (0.285, -0.185),
+    (0.320, -0.245),
+    (0.370, -0.255),
 ]
 # (s along the spine 0..1, full width, thickness, bow, twist°). The last share
 # of the length (EAR_TIP_ROUND) is then rounded off to a soft tip. Narrow at
@@ -142,10 +142,10 @@ EAR_SPINE = [
 EAR_SECTIONS = [
     (0.00, 0.075, 0.050, 0.000, 0.0),
     (0.15, 0.130, 0.046, 0.014, 0.0),
-    (0.40, 0.210, 0.042, 0.032, 30.0),
-    (0.62, 0.235, 0.038, 0.036, 55.0),
-    (0.80, 0.215, 0.035, 0.032, 60.0),
-    (1.00, 0.170, 0.032, 0.024, 64.0),
+    (0.40, 0.215, 0.042, 0.032, 34.0),
+    (0.62, 0.240, 0.038, 0.036, 62.0),
+    (0.80, 0.220, 0.035, 0.032, 68.0),
+    (1.00, 0.175, 0.032, 0.024, 72.0),
 ]
 EAR_TIP_ROUND = 0.16       # the last share of the length rounds off to the tip
 EAR_INNER_FROM = 0.16      # the pale inside runs from here along the ear…
@@ -188,15 +188,14 @@ BOOT_PROFILE = [
     (0.004, 0.150, 0.085, 0.085),
     (0.022, 0.185, 0.100, 0.103),
     (0.055, 0.190, 0.105, 0.108),
-    (0.088, 0.150, 0.100, 0.100),
-    (0.112, 0.085, 0.090, 0.090),
-    (0.128, 0.088, 0.096, 0.096),   # the cuff rolls out…
-    (0.146, 0.090, 0.098, 0.098),
-    (0.162, 0.072, 0.080, 0.080),   # …and back in
-    (0.172, 0.000, 0.000, 0.000),
+    (0.068, 0.135, 0.100, 0.100),
+    (0.080, 0.104, 0.104, 0.106),   # the cuff rolls out…
+    (0.104, 0.100, 0.104, 0.106),
+    (0.128, 0.084, 0.090, 0.090),   # …and back in, under the body
+    (0.150, 0.000, 0.000, 0.000),
 ]
 BOOT_TOE_LIFT = 0.018      # the toe turns up a little
-BOOT_CUFF_FROM = 0.118     # cream above this height
+BOOT_CUFF_FROM = 0.070     # cream above this height: the band that shows under the body
 
 # =============================================================================
 # The sprout on top: a curved stem and two unequal leaves

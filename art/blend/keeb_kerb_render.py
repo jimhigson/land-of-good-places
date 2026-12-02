@@ -128,9 +128,17 @@ def paint_face(look: dict, expression: str = "calm") -> bpy.types.Image:
     image = bpy.data.images.new(f"face-{expression}", n, n, alpha=True)
     rgba = np.concatenate([img, np.ones((n, n, 1))], axis=2).astype(np.float32)
     image.pixels.foreach_set(rgba.ravel())
-    image.colorspace_settings.name = "sRGB"
-    image.pack()
-    return image
+    # Save it and load it back as a file: a *generated* image regenerates (black)
+    # on pack() and on update(), and the render would see that, not the paint.
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, f"face-{expression}.png")
+    image.filepath_raw = path
+    image.file_format = "PNG"
+    image.save()
+    bpy.data.images.remove(image)
+    loaded = bpy.data.images.load(path, check_existing=False)
+    loaded.colorspace_settings.name = "sRGB"
+    return loaded
 
 
 # =============================================================================
@@ -292,10 +300,6 @@ def main():
         "boot": ink_material("ink-boot", K.ink_tint(look["boot"], ink)),
         "leaf": ink_material("ink-leaf", K.ink_tint(look["sproutStem"], ink)),
     }
-    os.makedirs(OUT, exist_ok=True)
-    face.filepath_raw = os.path.join(OUT, "face-calm.png")
-    face.file_format = "PNG"
-    face.save()
 
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     for obj in meshes:
