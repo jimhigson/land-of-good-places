@@ -9,6 +9,8 @@
  * MAP_INDOORS_PROVE=wrong-door …                                        # must go red
  * MAP_INDOORS_PROVE=no-walk …                                           # must go red
  * MAP_INDOORS_PROVE=midwalk-program …                                   # must go red
+ * MAP_INDOORS_PROVE=own-door-offered …                                  # must go red
+ * MAP_INDOORS_PROVE=attraction-walk-only …                              # must go red
  * MAP_INDOORS_ONLY=hotel.corridor …         # one case alone, from a fresh page (never green)
  * ```
  *
@@ -35,10 +37,15 @@
  *    arrival at the gate, open ground — is **clicked** on its canvas, at the
  *    pixel the map itself draws it at (`ParkMap.clientPointOf`);
  * 3. once the iris has opened, with the world still held at that moment:
- *    - she stands on **that building's door spot** (`LeavableBuilding.wayOut`,
- *      read from the page before the pick), facing out, within 1 cm — and the
- *      collision world, asked about a body of her radius there, does not push
- *      her (she is not inside a collider);
+ *    - she stands on **the spot that building's `wayOut()` names**
+ *      (`LeavableBuilding.wayOut`, read from the page before the pick), facing
+ *      its way, within 1 cm — and the collision world, asked about a body of her
+ *      radius there, does not push her (she is not inside a collider). This pins
+ *      her to `wayOut()`, **not to the door**: a `wayOut()` that drifted off its
+ *      door would move her with it and stay green here. Whether each `wayOut()`
+ *      is at its door — out of its walk-in trigger, in front of the doorway, at
+ *      the foot of its steps, facing out — is the procgen invariant's, measured
+ *      against the door's own trigger band and drawn front on every seed;
  *    - she is in the garden, the **play bounds are the park's own** (the very
  *      object the park had at boot), the save would record the garden;
  *    - every one of her companions out of her backpack is beside her, in the
@@ -52,6 +59,17 @@
  *    and **no shader program may be made during the walk** — every one the
  *    park needs was made before, and the exit's own (behind its iris, the
  *    cost of a normal exit) are reported.
+ *
+ * Two more picks, each from inside a building:
+ *
+ * - **an attraction** — the keyring rack, from the hotel lobby: out of the door,
+ *   walked to its stand spot, and **used** there (its view opens), which
+ *   `Selection` does only once she is within the rack's reach;
+ * - **the building she is in** — the castle, tapped from its own roof, inside
+ *   the reach its door zone has from outside: **refused** ("Can't walk
+ *   there!"), nothing moves, the map stays open — as the hotel, the library and
+ *   the Reptile House already did. It used to take her out, walk her to the door
+ *   and in again onto the mall.
  *
  * It also asserts that it covered **every space a building owns**, read from the
  * owners (`CASTLE_FLOORS`, `HOTEL_ROOM_Z`, `spaces.ts`), so a space added later
@@ -75,6 +93,11 @@
  * - `no-walk` — out of the door, but the walk is never started. 5 must fail.
  * - `midwalk-program` — half a second into the walk, something is put beside
  *   her whose shader program nothing has made. The walk's program count must fail.
+ * - `own-door-offered` — the castle's door zone, as seen from outside, is
+ *   offered again while she is in the castle (the pre-review behaviour). The
+ *   own-castle pick must fail.
+ * - `attraction-walk-only` — a picked attraction is walked to but never used
+ *   (`Selection.commitZone` reduced to the walk). The keyring pick must fail.
  *
  * After any case fails, the next one gets a fresh page, so one broken case
  * cannot hide the next one's result behind the state it left.
@@ -116,7 +139,7 @@ const WALK_SAMPLE_SECONDS = 0.5;
 const MAX_HALF_SECOND = 25;
 /** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
 const ONLY = (process.env.MAP_INDOORS_ONLY ?? '').split(',').filter(Boolean);
-const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program'];
+const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program', 'own-door-offered', 'attraction-walk-only'];
 
 if (!KNOWN_PROVES.includes(PROVE)) {
   console.error(`check:map-indoors: MAP_INDOORS_PROVE=${PROVE} is not one of ${KNOWN_PROVES.filter(Boolean).join(', ')}`);
@@ -131,11 +154,20 @@ type Entry =
   | { readonly kind: 'library' }
   | { readonly kind: 'reptileHouse' };
 
+/**
+ * What she picks on the map: open ground (the gate's arrival), an attraction
+ * (the keyring rack — a stall, so the map's attraction path and the zone's own
+ * action), or the door of the very building she is in (which must never take
+ * her out and back in again).
+ */
+type Pick = 'gate' | 'keyring-rack' | 'own-door';
+
 interface Case {
   readonly name: string;
   readonly space: string;
   readonly stem: string;
   readonly entry: Entry;
+  readonly pick?: Pick;
 }
 
 const HOTEL_ENTRY: Readonly<Record<string, string>> = {
@@ -164,9 +196,26 @@ const CASES: Case[] = [
   }),
   { name: 'the Library reading room', space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'library' } },
   { name: 'the Reptile House hall', space: SPACE_REPTILE_HOUSE, stem: 'reptileHouse', entry: { kind: 'reptileHouse' } },
+  // A tap on the castle itself, from its own roof. Before #794's review the
+  // castle's door zone was still offered from inside, so this took her out,
+  // walked her to the door and in again onto the mall; the hotel, the library
+  // and the Reptile House drop theirs while she is in, and refuse.
+  {
+    name: "the castle's roof, picking the castle itself",
+    space: CASTLE_FLOORS[CASTLE_FLOORS.length - 1]!.space,
+    stem: 'castle',
+    entry: { kind: 'castle', deck: CASTLE_FLOORS[CASTLE_FLOORS.length - 1]!.index },
+    pick: 'own-door',
+  },
+  // An attraction, not open ground: the pick walks her to its stand spot and
+  // uses it there (`attractionNear` → `Selection.commitZone`), out of a door.
+  { name: 'the hotel lobby, picking the keyring rack', space: 'hotel.lobby', stem: 'hotel', entry: { kind: 'ride', stallId: 'hotelLobby' }, pick: 'keyring-rack' },
   // Last: its link leaves no durable mark (`makeSessionUnsavable`), and it is the same space as the reading room.
   { name: "the Library's secret den", space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'ride', stallId: 'libraryDen' } },
 ];
+
+/** How far into the castle, from its door zone's own point, the own-door case taps: inside that zone's reach, on the castle's front wall. */
+const INTO_THE_CASTLE = 2.5;
 
 const failures: string[] = [];
 const notes: string[] = [];
@@ -223,6 +272,18 @@ const seedsSeen: number[] = [];
 interface Park {
   readonly page: Page;
   readonly gate: { readonly x: number; readonly z: number };
+  /** Companions out beside her at boot: every one must come out of each door with her. */
+  readonly pets: number;
+  /** The castle's door zone and the keyring rack's, as the park offers them from outside. */
+  readonly zones: Readonly<Record<'castleDoor' | 'keyringRack', ZoneSeen | null>>;
+}
+
+interface ZoneSeen {
+  readonly x: number;
+  readonly z: number;
+  readonly pickRadius: number;
+  readonly standX: number;
+  readonly standZ: number;
 }
 
 /**
@@ -265,7 +326,12 @@ async function openPark(first: boolean): Promise<Park> {
     const g = w.game;
     w.__parkBounds = g.world.collision.playBounds;
     const gate = g.world.openAreaAt(0, 0)[0];
+    const seen = (id: string) => {
+      const zone = g.currentZones().find((each: Any) => each.id === id);
+      return zone ? { x: zone.x, z: zone.z, pickRadius: zone.pickRadius, standX: zone.standX, standZ: zone.standZ } : null;
+    };
     return {
+      zones: { castleDoor: seen('frontDoor'), keyringRack: seen('stall:keychain') },
       space: (window as unknown as Any).__here(),
       gate: { x: gate.x, z: gate.z },
       pets: g.parade.members.filter((member: Any) => member.root.visible).length,
@@ -280,6 +346,8 @@ async function openPark(first: boolean): Promise<Park> {
   }
   if (boot.space !== 'garden') fail(`the park boot left her in ${boot.space}, not the garden`);
   if (boot.pets < 1) fail('no companion is out, so "her pets come with her" asserts nothing');
+  if (!boot.zones.castleDoor) fail("the park offers no castle door zone ('frontDoor') from outside, so the own-door case asserts nothing");
+  if (!boot.zones.keyringRack) fail("the park offers no keyring rack ('stall:keychain'), so the attraction case asserts nothing");
   // A count that cannot move asserts nothing: the park on screen has made programs.
   if (boot.programs <= 0) fail(`the renderer reports ${boot.programs} shader programs on a drawn park, so "none made mid-walk" asserts nothing`);
 
@@ -297,6 +365,17 @@ async function openPark(first: boolean): Promise<Park> {
           return true;
         };
       }
+      if (prove === 'own-door-offered') {
+        const door = g.currentZones().find((zone: Any) => zone.id === 'frontDoor');
+        const real = g.currentZones.bind(g);
+        g.currentZones = () => {
+          const zones = real();
+          return door && g.world.building.inside && !zones.some((zone: Any) => zone.id === 'frontDoor') ? [...zones, door] : zones;
+        };
+      }
+      if (prove === 'attraction-walk-only') {
+        g.selection.commitZone = (zone: Any) => g.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
+      }
       if (prove === 'wrong-door' || prove === 'no-walk') {
         const real = g.leaveBuilding.bind(g);
         g.leaveBuilding = (then: () => void) =>
@@ -308,13 +387,13 @@ async function openPark(first: boolean): Promise<Park> {
       }
     }, PROVE);
   }
-  return { page, gate: boot.gate };
+  return { page, gate: boot.gate, pets: boot.pets, zones: boot.zones };
 }
 
 /** One building space: in by the game's own way in, the map, a far pick, out of the door, the walk. */
 async function visitCase(park: Park, visit: Case): Promise<void> {
   const { page } = park;
-  const boot = { gate: park.gate };
+  const pick = visit.pick ?? 'gate';
   if (visit.entry.kind === 'adopt') {
     // The hotel's interior is a lazy part, and a save restored into one of its
     // rooms has it preloaded (`interiorsToPreload`). On a page that has not
@@ -370,8 +449,33 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     return;
   }
   const out = inside.out as { x: number; y: number; z: number; facing: number };
-  const far = Math.hypot(out.x - boot.gate.x, out.z - boot.gate.z);
-  if (far < FAR_METRES) fail(`${visit.name}: the door is only ${far.toFixed(1)} m from the destination — not a far pick`);
+
+  // Where the finger goes, and where her walk must end.
+  let tap: { x: number; z: number };
+  let destination: { x: number; z: number };
+  if (pick === 'own-door') {
+    const door = park.zones.castleDoor;
+    if (!door) return;
+    // From the door's spot outside in through its zone's own point, on into the castle.
+    const inX = door.x - out.x;
+    const inZ = door.z - out.z;
+    const inLength = Math.hypot(inX, inZ);
+    tap = { x: door.x + (inX / inLength) * INTO_THE_CASTLE, z: door.z + (inZ / inLength) * INTO_THE_CASTLE };
+    destination = tap;
+    // The control: from outside, this tap is the castle's door zone's.
+    const reach = Math.hypot(tap.x - door.x, tap.z - door.z);
+    if (reach >= door.pickRadius) fail(`${visit.name}: the tap is ${reach.toFixed(2)} m from the door zone — outside its ${door.pickRadius} m reach, so this asserts nothing`);
+  } else if (pick === 'keyring-rack') {
+    const rack = park.zones.keyringRack;
+    if (!rack) return;
+    tap = { x: rack.x, z: rack.z };
+    destination = { x: rack.standX, z: rack.standZ };
+  } else {
+    tap = park.gate;
+    destination = park.gate;
+  }
+  const far = Math.hypot(out.x - destination.x, out.z - destination.z);
+  if (pick !== 'own-door' && far < FAR_METRES) fail(`${visit.name}: the door is only ${far.toFixed(1)} m from the destination — not a far pick`);
 
   // The map, opened as she would: the M key.
   await page.keyboard.press('KeyM');
@@ -379,14 +483,38 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   await page.waitForTimeout(350);
   await page.screenshot({ path: `${SHOT_DIR}/${visit.name.replace(/[^a-z0-9]+/gi, '-')}-map.png` });
   const at = await page.evaluate(
-    (gate) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(gate.x, gate.z),
-    boot.gate,
+    (point) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(point.x, point.z),
+    tap,
   );
   if (!at) {
     fail(`${visit.name}: the map is open but says it draws no point for the destination`);
     return;
   }
   await page.mouse.click(at.x, at.y);
+  if (pick === 'own-door') {
+    // Refused, there and then, and nothing moves her: no iris, the map stays
+    // open, and a second of world time later she is still on the roof.
+    const refused = await page.evaluate(() => {
+      const g = (window as unknown as { game: Any }).game;
+      return { chip: document.querySelector('.parkmap-refuse')?.textContent ?? null, wiping: g.transitions.wiping, changing: g.world.building.spaces?.isChanging ?? false };
+    });
+    await runWorld(page, 1);
+    const after = await page.evaluate(() => ({ space: (window as unknown as Any).__here(), map: (window as unknown as { game: Any }).game.parkMap.isOpen }));
+    if (!refused.chip) fail(`${visit.name}: no refusal was shown for a tap on the castle she is in`);
+    if (refused.wiping || refused.changing) fail(`${visit.name}: the tap on her own castle started a change of space`);
+    if (after.space !== visit.space) fail(`${visit.name}: the tap on her own castle moved her to ${after.space}`);
+    if (!after.map) fail(`${visit.name}: the map closed, as if the tap were taken`);
+    if (after.map) {
+      await page.keyboard.press('KeyM');
+      await page.waitForFunction(() => !(window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
+    }
+    say(`    tapped (${tap.x.toFixed(1)}, ${tap.z.toFixed(1)}), in the castle door zone's reach: refused ("${refused.chip ?? ''}"), still in ${after.space}`);
+    // Out through the castle's own door, so the next case starts in the park as every other does.
+    await page.evaluate(() => (window as unknown as { game: Any }).game.world.building.leaveNow(() => {}));
+    await settleIn(page, 'garden');
+    covered += 1;
+    return;
+  }
   const programsBefore = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
   try {
     await settleIn(page, 'garden');
@@ -440,7 +568,9 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   if (landed.saved !== 'garden') fail(`${visit.name}: the save would record ${String(landed.saved)}, not the park`);
   if (landed.mapOpen) fail(`${visit.name}: the map is still open`);
   const strays = landed.pets.filter((pet: { d: number; space: string }) => pet.d > PET_WITHIN || pet.space !== 'garden');
-  if (landed.pets.length === 0) fail(`${visit.name}: none of her companions is out beside her`);
+  // Against the count she started with, not just the ones still drawn: a pet
+  // left behind and hidden would otherwise drop out of the count, not fail it.
+  if (landed.pets.length < park.pets) fail(`${visit.name}: only ${landed.pets.length} of her ${park.pets} companions are out with her`);
   if (strays.length > 0) fail(`${visit.name}: ${strays.length} companion(s) left behind: ${strays.map((pet: { d: number; space: string }) => `${pet.d.toFixed(1)} m, ${pet.space}`).join('; ')}`);
 
   // One drawn frame on, still held: is the interior gone and the park back?
@@ -495,15 +625,29 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   if (longestHalfSecond > MAX_HALF_SECOND) {
     fail(`${visit.name}: she covered ${longestHalfSecond.toFixed(1)} m in half a second — faster than any dash, so not a walk`);
   }
-  const short = Math.hypot(state.x - boot.gate.x, state.z - boot.gate.z);
+  const short = Math.hypot(state.x - destination.x, state.z - destination.z);
   const programsAfter = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
   if (programsAfter > programsLanded) {
     fail(`${visit.name}: ${programsAfter - programsLanded} shader program(s) made during the walk — a mid-walk link`);
   }
   if (state.navigating) fail(`${visit.name}: still walking after ${WALK_WORLD_SECONDS} world seconds, ${short.toFixed(1)} m short`);
-  else if (short > ARRIVED_WITHIN) fail(`${visit.name}: her walk ended ${short.toFixed(2)} m from the destination`);
+  // An attraction's arrival is its use, below: `Selection.advancePending` runs
+  // the action only once she is within the zone's reach of its stand spot, and
+  // the rack's view then stands her at the rack itself (3.5 m on, measured the
+  // same from outdoors), in the same frame the walk ends.
+  else if (pick !== 'keyring-rack' && short > ARRIVED_WITHIN) fail(`${visit.name}: her walk ended ${short.toFixed(2)} m from the destination`);
+  if (pick === 'keyring-rack') {
+    // Arrived, the rack is used: the pick's own action, run by `Selection` on arrival.
+    await runWorld(page, 1);
+    const used = await page.evaluate(() => (window as unknown as { game: Any }).game.world.keychainShop.viewOpen);
+    if (!used) fail(`${visit.name}: her walk ended ${short.toFixed(2)} m from the keyring rack's stand spot and the rack was not used — its view is shut`);
+    else say('    the keyring rack was used on arrival: its view is open');
+    await page.screenshot({ path: `${SHOT_DIR}/${visit.name.replace(/[^a-z0-9]+/gi, '-')}-arrived.png` });
+    await page.evaluate(() => (window as unknown as { game: Any }).game.world.keychainShop.closeView());
+    await runWorld(page, 0.5);
+  }
   say(
-    `    door (${out.x.toFixed(1)}, ${out.z.toFixed(1)}) ${far.toFixed(0)} m from the gate; landed ${offDoor.toFixed(3)} m off it, ` +
+    `    door (${out.x.toFixed(1)}, ${out.z.toFixed(1)}) ${far.toFixed(0)} m from the destination; landed ${offDoor.toFixed(3)} m off it, ` +
       `${landed.pets.length} companion(s) beside her; walked ${travelled.toFixed(0)} m in ${walked} world s ` +
       `(fastest half second ${longestHalfSecond.toFixed(1)} m), ended ${short.toFixed(2)} m from it; ` +
       `shader programs made by the exit ${programsLanded - programsBefore}, during the walk ${programsAfter - programsLanded}`,
