@@ -74,7 +74,14 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
 ## Todo
 - [x] model  - [x] catalogue + switch  - [x] deep link  - [x] pen (left)  - [ ] check:hotel (statues)
 - [x] checks + red proof  - [x] GL programs  - [x] phone  - [x] screenshots  - [x] gondola table
-- [ ] CI green on head  - [ ] preview verified + sent to main  - [x] told main: arcade calls awardKeebKerbPet()
+- [ ] CI green on head  - [ ] preview verified + sent to main
+- [x] merged fix/slide-lens-companions (#806) into this branch (b4fe63c2): petSlide.mts taken whole from #806
+  (Keeb-Kerb rides automatically, it walksInParade); main.ts keeps ONE grantDebugPet (#806's wording).  - [x] told main: arcade calls awardKeebKerbPet()
+
+## #806 dependency (slide lens, 2 Dec)
+- The 25% "nothing in the lens" failure at park 1 was the lens sizing every companion as a kitten. #806 sizes the
+  rider actually riding; check:pet-slide now rides EVERY parade body (9 on main, 10 here with Keeb-Kerb).
+- #801 must merge AFTER #806. Re-merge origin/fix/slide-lens-companions if #806 moves.
 
 ## CI on de35a1a7 (run 46865068179)
 - Checks shard 1 red: check:flat-primitives — game branch code (told main 2 Dec). Re-merge 791 when fixed.
