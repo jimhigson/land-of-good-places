@@ -127,9 +127,9 @@ export const TUNING = {
   /** Pull of gravity on the ears, body widths per s². Under the game's (about 50) so they float up in a jump. */
   earGravity: 30,
   /** How hard the root springs back to where it rests, per s². Higher is stiffer and quicker. */
-  earStiffness: 900,
+  earStiffness: 1100,
   /** …and the tip, back to straight. Lower is floppier at the end. */
-  earTipStiffness: 350,
+  earTipStiffness: 800,
   /** How fast a wobble dies, per second. */
   earDrag: 4,
   /** Radians the root can swing from rest, and each joint after it can bend. */
