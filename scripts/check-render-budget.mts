@@ -100,6 +100,9 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   park: { path: '/spawn', space: 'garden', draws: 397, tris: 930_452 },
   library: { path: '/library', space: 'library', draws: 257, tris: 464_190 },
   'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 371, tris: 473_082 },
+  // The arcade (#791): its room, entered through `/arcade`. Measured on
+  // feat/arcade-791, seed 5, Apple M4 Pro (Metal), three runs, all 93 / 62,980.
+  arcade: { path: '/arcade', space: 'arcade', draws: 93, tris: 62_980 },
   castle: { path: '/castle', space: 'castle.', draws: 332, tris: 185_674 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 272, tris: 154_488 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
