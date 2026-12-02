@@ -1320,7 +1320,9 @@ export class NpcSystem implements GameSystem {
         const whole = Math.hypot(wholeX, wholeZ);
         const cap = whole > maxPush ? maxPush / whole : 1;
         if (childSeated || childHolding) {
-          player.nudge(wholeX * cap, wholeZ * cap);
+          // From a seated child, what she sits on is taken: no step to the
+          // player, so the shove holds her off it (`Player.nudge`).
+          player.nudge(wholeX * cap, wholeZ * cap, character.seated);
         } else {
           character.position.x -= wholeX * cap;
           character.position.z -= wholeZ * cap;

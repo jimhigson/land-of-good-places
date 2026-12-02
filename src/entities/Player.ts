@@ -1275,7 +1275,7 @@ export class Player implements GameSystem {
    * Shoves the character sideways without them asking — escalators, and any
    * moving walkway that comes later. Collision still applies.
    */
-  nudge(dx: number, dz: number): void {
+  nudge(dx: number, dz: number, fromASeat = false): void {
     // Sub-stepped for the same reason her own movement is (see `update`),
     // though an escalator's per-frame shove is far too small to reach even one
     // extra sub-step: a moving walkway that ever carried her a wall's width in
@@ -1289,13 +1289,18 @@ export class Player implements GameSystem {
     //   (`walkingOntoStep`). A shove resolved without that ceiling met the
     //   face as a wall: a 0.04 m shove put her 0.6 m back. Only while her
     //   walk is stepping: a shove is not her walking, and it never climbs her
-    //   onto what she was not already walking onto.
+    //   onto what she was not already walking onto. And never from a child
+    //   sat on a seat (`fromASeat`): what she sits on is taken, so it is a
+    //   wall to the player, and the shove holds her off it as it always has
+    //   (check:library, a seated child is furniture: nobody climbs onto an
+    //   occupied cushion).
     // - Standing, her feet are on the surface she stands on, not at her drawn
     //   height, which damps up behind them (`resolve`'s `feetY`). A shove
     //   asked at her drawn height, just up onto the seat and drawn 0.3 m
     //   under it, met the seat she stood on as a wall: a 0.05 m shove put her
     //   0.8 m off it.
-    if (this.walkStepping) {
+    const stepping = this.walkStepping && !fromASeat;
+    if (stepping) {
       this.moveFollowing = true;
       this.moveFromX = this.position.x;
       this.moveFromZ = this.position.z;
@@ -1309,7 +1314,7 @@ export class Player implements GameSystem {
       this.hopClearance,
       Infinity,
       undefined,
-      this.walkStepping ? this.stepCeilingHere : undefined,
+      stepping ? this.stepCeilingHere : undefined,
       KID_HEIGHT,
       this.airborne ? undefined : Math.max(this.position.y, this.groundHeight),
     );
