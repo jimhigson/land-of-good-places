@@ -163,3 +163,16 @@ platform. #807 merges main after their fix; coverage commits stay in #807.
   Sweep jumpAt 0.80-1.45: pre-B 2/14 land (both from the overlap), B 0/14. B kept.
 - Coordinator: a029698 owns separateFromPlayer and will make riders never push her;
   #807 merges on top of that.
+
+## Round 6: scope narrowed (coordinator)
+
+- #807 now only clears the station clauses blocking #792: seed 5, as CI runs it.
+  Station fixes and B stay.
+- **The every-seed train coverage is parked on `park/station-train-coverage`**
+  (= 9bb64de2, pushed; not merging now): the --part=train split,
+  scripts/lib/solidsPart.mts, the procgen suite's every-seed step and its
+  check:seed-coverage requirement. On #807 they are reverted in 7dbba0e8:
+  clauses 8 and 13 run in --part=park (check:solids-park, seed 5) as on main,
+  with the canopy, hold and walk-in-at-both-stations instrument fixes.
+- Seed 5's Bluebell Halt walk-in is red until a029698's riders-never-push PR lands
+  (the rider nudge, round 5); #807 merges main after it.
