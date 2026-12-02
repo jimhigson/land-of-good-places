@@ -2,49 +2,62 @@
 
 Branch `fix/camera-bottom-edge-790`, worktree `.claude/worktrees/camera-edge`,
 draft PR #793. Dev server for this task: port **5821** `--strictPort`
-(kill by PID when done).
+(kill by PID when done). Red proof runs against a detached `origin/main`
+worktree at `.claude/worktrees/camera-edge-main`, its dev server on **5822**
+(remove both when done).
 
 ## Status
 
 - [x] Measure framing before any change (`scripts/measure-camera-framing.mts`,
       `MEASURE_SCEN=keys,taps,drag,zoom,tour MEASURE_ONLY=desktop|iphone`)
 - [x] Root cause
-- [x] First fix pushed (93fe745f)
-- [ ] Preview link to main (Overseer) with numbers
-- [ ] Framing check `check:camera-framing` in the `check` chain, proved red on main
-- [ ] Other cameras unaffected (rides, /view, keychain, interiors, castle)
+- [x] Fix: lift/lag scale with zoom, lift up her own up, bands held on this
+      frame's axes in passes (`IsoCamera.holdFraming`), closest pinch capped
+      where she fits hat and all
+- [x] `check:camera-framing` written; wired as `check:shard-15`
+      (`check:served-camera-framing`), checks.yml matrix 1..15,
+      chain-coverage green; step sets compared by parsing (14 -> 15, only
+      `check:shard-15` added)
+- [ ] Red proof on main a38f4e7d pasted into PR (run in progress)
+- [ ] Preview link to main (Overseer) — waiting on CI (queue + Install
+      Chromium broken fleet-wide; PR #796 fixes that)
+- [ ] Other cameras evidence into PR (node checks run in progress)
 - [ ] Frame strip on `qa-screenshots` under `camera-edge-790/`
 
 ## Findings (feet/head = fraction of screen height from the top; 1 = bottom edge)
 
 Before (main a38f4e7d), seed 5, headless Chromium at 120 fps:
 
-- Zoom 1, every direction, keys (walk + sprint) and taps (half and 0.9 of the
-  screen out): feet 0.53-0.61, head >= 0.41. Desktop 1280x800 and iPhone
-  390x844@3. **The follow itself is fine at zoom 1.**
-- Random 40-tap wander, iPhone: feet max 0.664 — inside an interior at
-  (-600, 636), where the focus settles 5 m above her (not walking-related).
-- **Zoom** (key S, toward camera): desktop z2 0.698, z3.5 0.848, **z5.5 1.045**
-  (rest 0.80-0.93); iPhone z5.5 0.843.
-  Cause: lift 1.25 m and walking lag 0.071*v m are fixed lengths; the frame
-  shrinks with zoom. Also the lift was applied in world-Y column, not along her
-  own up, which on the sphere moves her ~0.17 m of screen at 80 m out.
-- **Drag to look** (#419), drag down then tap to walk: quarter-screen 0.82/0.81,
-  **half-screen 1.18 desktop / 1.17 iPhone** (18 m leash = off the bottom),
-  held for 3 s while she walks.
+- Zoom 1, every direction, keys (walk + sprint) and taps: feet 0.53-0.61,
+  head >= 0.41, desktop 1280x800 and iPhone 390x844@3. **The follow itself is
+  fine at zoom 1.**
+- **Zoom** (key S, toward camera): desktop z2 0.698, z3.5 0.848, **z5.5 1.045**;
+  iPhone z5.5 0.843. Cause: lift 1.25 m and walking lag 0.071*v m are fixed
+  lengths; the frame shrinks with zoom. Lift was also applied in world-Y, not
+  up her own body (sphere): ~0.17 m of screen at 80 m out.
+- **Drag to look** (#419), drag then tap to walk: **half-screen 1.18 desktop /
+  1.17 iPhone** (18 m leash = off the bottom), held for 3 s while she walks.
 
-## Fix (first cut, 93fe745f)
+After (branch): desktop closest zoom (4.12, hat cap) feet 0.770-0.800, head
+0.119; iPhone zoom 5.5 feet 0.70-0.80, head 0.134; drags 0.900 (look band);
+every zoom-1 case unchanged (0.54-0.61).
 
-- `cameraLead(speed, dt, zoom)`: residual lag scaled 1/zoom (zoom > 1 only).
-- `cameraFocusLift(zoom)`: 1.25 m at zoom <= 1, easing to body middle.
-  exhibitCamera's `rigPose` uses it (one owner).
-- Lift applied up her own `upFor` (sphere).
-- `holdInBand` — perspective-correct; follow held in `CAMERA_FOLLOW_BAND`
-  (feet 0.80, head 0.12, side 0.80); look offset held in `CAMERA_LOOK_BAND`
-  (0.90 / 0.06 / 0.90).
+## Separate bug found (NOT #790, reported to Overseer)
 
-After: zoom 5.5 walk desktop 0.80 (guard holds), iPhone 0.718; half-screen
-drag 0.90 / 0.901.
+Every tap in the middle of park 5 selects the **face-paint stall from up to
+50 m away**. `Selection.boundsFor` caches `boxWithoutBatches(stall group)`, and
+that group also holds `FacePaintStall.addNpcDecalPoolInto`'s decals, which sit
+on painted NPC children's heads all over the park: measured box
+(-40,-19)..(19,51), growing 16 -> 96 m over 90 s. `check:camera-framing`
+walks such taps anyway and names what they would have selected on stderr.
+
+## Gotchas
+
+- `check:look-around` §5 now lets the follow settle 1.5 s before its drag
+  (snapTo starts the focus at her feet; the look band against a rising follow
+  shortened the held offset 13.14 -> 12.43 m).
+- Zoom keys are read once per frame: press once per frame or forty presses
+  are one notch.
 
 ## Open questions for Jim
 
