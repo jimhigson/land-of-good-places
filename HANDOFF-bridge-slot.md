@@ -82,3 +82,16 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
      end caps past the plinth's open ends (drawn != solid) — cap ends with a box or inset the segment.
   3. Re-run every proof: invariant (16 seeds), #814's bridge-carry invariant (now on main), fixture
      check:solids-park, browser-place.mjs, reachability A/B, check/test:procgen/build on Node 26.
+
+## COMBINED with #814 (Overseer, 2 Dec): one PR (#820, retitled) fixes #813 and #814
+- Branch rebased onto fix/vault-resolve-chain (all #814 commits included). Goal: the minimum that gets
+  the arcade's (#792) seed-5 park green; then send the Overseer the preview /spawn link at an abutment.
+- Why combined: #814 alone turned check:solids (seed 5) red: her jump out of the slot only worked through
+  the vault's haunch (the #814 bug). #820 alone made #814's chain reachable.
+- flat-primitives fixed (2e19011b). Plinth reworked (ff084ba4): ONE box per abutment, along the fence's
+  chord, front at the fence's most line-ward point (covers the fence: no crack between plinth and rail top),
+  hidden as deep again behind the abutment face (inside pushes go to the line), ends within the outer faces.
+  Measured reason: census on seed 5 had 7 wedges with the old slices (fence crack + slice chains).
+- Fixture: worktree bridge-slot-fixture = #792 head a9372d31 + combined.patch (uncommitted; never commit).
+- To do: census + fine-march seed 5; both invariants 16 seeds; coplanar sweep; fixture census;
+  check/test:procgen/build on Node 26; PR body; preview /spawn link to the Overseer once CI green.
