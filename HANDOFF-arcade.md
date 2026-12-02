@@ -122,10 +122,16 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 - art/arcade-building 587a7d5d merged; every screen/marquee upright, headless room shots on
   qa-screenshots arcade-791/room-uvfix/. Sent to the Overseer.
 
-## Pet hook (#799 / PR #801)
-- Whichever of #792/#801 merges second calls `awardKeebKerbPet()` (src/world/building/shops/
-  keebKerbPet.ts) unconditionally next to the keychain award in world/arcade/keebKerbKeychain.ts.
-  #801 open as of 2 Dec → call left OUT; say so in the PR body. Never merge the pet branch here.
+## Pet (#799 / PR #801) — NO HOOK HERE (superseded 2 Dec ~17:10)
+- Jim ruled that the pet is caught wandering inside the arcade room (#801 builds it in
+  src/world/arcade/wildKeebKerb.ts). Finishing the game awards the keychain ONLY, and
+  `awardKeebKerbPet()` is deleted on #801. Never call it, and never merge the pet branch here.
+- #801 reads these from the arcade, read-only: Arcade.roomRoot, Arcade.playerIsInside,
+  layout.ts ARCADE_ORIGIN_X/Z, ARCADE_FLOOR_Y, ARCADE_ROOM_INNER_X/Z, ARCADE_CABINET_HALF_X/Z,
+  slotYaw, arcadeStandSpots(); dimensions.ts ARCADE_CABINET_SLOTS, ARCADE_DOOR_HALF; shell.ts
+  arcadeExitBand(); and the room's CollisionWorld. Don't rename them. arcadeStandSpots() stays the
+  ONE owner of stand spots. #801 adds `arcadeFloorKeepOuts()` to layout.ts itself, since #792 is
+  kept lean.
 
 ## Scratch dir moved (fleet rule): scratchpad/arcade-792/ (scratchpad/arcade is a symlink to it)
 
