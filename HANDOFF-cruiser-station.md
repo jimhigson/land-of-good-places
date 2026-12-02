@@ -80,6 +80,19 @@ Two modes, not one:
   end), so the layout redraws THAT candidate (no plan refusal). Hydration never re-runs
   validate(), so every checked-in park still validates. Measuring L vs base plan builds:
   seeds 7+11 r0-11 (plan-L-a/b.log) and seeds 0-15\{7,11} r0-2 (plan-L-e/f vs plan-base-e/f).
+- 16:00 Overseer: booth-redraw rule "is the right shape"; send build-rate numbers when in.
+  Train-physics agent (fix/train-ride-physics) adds a railway-clearance rule for pylons
+  (seed 11 pylon 0.62 m off the rail) and re-solves; agree merge order with it — second
+  re-solves its seeds on top.
+- COMMITTED daece384: `ManifestEntry.besideCastleLongWalls` on stall.skyCruiser, checked in
+  layout validate() (helper besideCastleLongWalls in procgen/world/parkLayout.ts).
+- build:parks under F FINISHED: all 9 solved (0 3 4 7 10 11 13 14 15), every stop 1.10 m with
+  a castle span. Exit 1 only because the source hash moved mid-run (doc commit a751b8f4).
+  Parks 7 10 11 13 14 15 + manifest are UNCOMMITTED in the worktree (Overseer: no park commits
+  until the refusal rate is measured down) — backed up at origin wip/cruiser-station-parks
+  (c530ee61). Restore: git checkout origin/wip/cruiser-station-parks -- parks/
+- Along-the-line feasibility (feas.mts, keep 0, 6 loops each): 3 0/6, 7 0/6, 12 1/6, 4 3/4,
+  13 mostly missed the castle.
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
