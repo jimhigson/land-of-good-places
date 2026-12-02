@@ -143,10 +143,18 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 - WHEN THE OVERSEER SAYS IT LANDED: merge origin/main into feat/arcade-791, re-validate parks.
 
 ## 16-park solve (running)
-- Snapshot worktree `arcade-solve2` detached at f2257f21 (+ parks/0.json r3 from arcade-solve):
-  `LGP_LANES=3 LGP_SEEDS=0..15 pnpm run build:parks`, log scratchpad/arcade-792/solve-all.log.
-  Seeds 0 (r3) and 5 (r20) validated/accepted; 14 solving 3 at a time. When done: copy
-  parks/*.json + parks/manifest.json into this worktree, validate here, commit, push.
+- Snapshot worktree `arcade-solve2` detached at f2257f21 (source hash e4fea0ed9efb; this branch
+  differs from it only in parks/ and this file). Accepted and committed here so far:
+  0 r3, 2 r3, 3 r0, 4 r3, 5 r20, 6 r1.
+- First run (solve-all.log) died at 12:46: seed 8 restart 0's solve probe passed the 30-min
+  probe cap with the machine at load ~77 on 14 cores, and a hung probe is fatal to the whole run
+  by design (parkFiles.mts fileAttempt). Seed 1 had r0-r4 rejected; r5 was in flight.
+- Second run, log scratchpad/arcade-792/solve-rest.log:
+  `LGP_SOLVE_ALL=1 LGP_SEEDS=7,8,9,10,11,12,13,14,15,1 LGP_LANES=3 LGP_PARK_TIMEOUT_MS=5400000`
+  (LGP_SOLVE_ALL because every asked seed is rejected; timeout is in build:parks' HARMLESS list).
+  Reniced to +15 on the Overseer's order; START ANY FUTURE SOLVE WITH `nice -n 15`.
+- Per finished seed: `python3 scratchpad/arcade-792/sync-parks.py`, commit parks/<n>.json +
+  parks/manifest.json, push, relaunch scratchpad/arcade-792/wait-next.sh (watches solve-rest.log).
 
 ## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
 - Main shares every big plot with the branch at the same restart (only arcade + stalls after it
