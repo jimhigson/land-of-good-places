@@ -664,7 +664,7 @@ export class Building implements GameSystem {
    * `Box3.setFromObject` of the **real drawn animal** and **fail** if the two
    * disagree — see that clause for the threshold and why it is where it is.
    *
-   * The point itself comes from `Parade.nearestRiderBodyCentre`, which measures
+   * The point itself comes from `Parade.nearestRiderBody`, which measures
    * the drawn mesh; nothing here derives it from the pose. An earlier attempt
    * did derive it and was **0.70 m out**, so what this accessor guards against
    * is not a formula drifting but the solve being handed the wrong point at
