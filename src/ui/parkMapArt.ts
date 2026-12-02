@@ -34,6 +34,8 @@
  * - **Generous empty lawn.** Nothing crowded; every label readable.
  */
 
+import { recordSilhouette, type Silhouette } from './canvasSilhouette';
+
 /**
  * The map's palette, sampled from the reference.
  *
@@ -767,7 +769,10 @@ export const ICONS: Readonly<Record<string, IconDrawer>> = {
 };
 
 /**
- * Draws `id`'s picture at a canvas point, with its shadow.
+ * Draws `id`'s picture at a canvas point, with its shadow, and answers what the
+ * picture covers: its silhouette, recorded from the fills that painted it, so a
+ * tap on the picture is asked of the picture itself (#794). The shadow is the
+ * lawn under it, not the thing, and is left out.
  */
 export function drawIcon(
   ctx: CanvasRenderingContext2D,
@@ -776,9 +781,9 @@ export function drawIcon(
   cy: number,
   size: number,
   fallbackColour: string,
-): void {
+): Silhouette {
   drawGroundShadow(ctx, cx, cy, size);
-  drawPicture(ctx, id, cx, cy, size, fallbackColour);
+  return recordSilhouette(ctx, (recording) => drawPicture(recording, id, cx, cy, size, fallbackColour));
 }
 
 /**

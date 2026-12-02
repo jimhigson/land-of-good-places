@@ -20,6 +20,7 @@ import {
   type TapCandidate,
 } from '../core/input/tapGesture';
 import { MAP_PALETTE, drawIcon } from './parkMapArt';
+import type { Silhouette } from './canvasSilhouette';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
 import {
   clampMapView,
@@ -184,6 +185,13 @@ export function featureIconPx(kind: MapFeature['kind'], scale: number): number {
   return Math.min(FEATURE_ICON_SIZE[kind] * uiUnitPx(), FEATURE_ICON_MAX_METRES[kind] * scale);
 }
 
+/**
+ * How near a picture's paint a tap still counts as on it, in CSS pixels: a
+ * finger's centre is not a pixel-perfect pointer, and the anti-aliased rim a
+ * child sees as the picture's edge is about a pixel wide.
+ */
+const PICTURE_TAP_SLOP_PX = 2;
+
 /** Which drawing a feature gets. Stations and the fountain share one each. */
 export function iconKey(feature: MapFeature): string {
   if (feature.kind === 'station') return 'station';
@@ -332,13 +340,24 @@ export class ParkMap {
   private canvasCssHeight = 0;
   /** Rebuilt every render; see `placeLabel`. */
   private readonly labelBoxes: LabelBox[] = [];
-  /** The pictures' own solid cores, so no name is written across one. */
+  /**
+   * The pictures' solid cores, so no name is written across one. For the
+   * labels only: a box is not the picture, and a tap is never asked of one —
+   * see {@link pictures}.
+   */
   private readonly iconBoxes: LabelBox[] = [];
   /**
-   * The same cores for the buildings with a door, each with its building — a
-   * tap on one is a tap on that building (see {@link buildingTapped}).
+   * **Every picture on the map, in the order drawn**, with what it covers —
+   * its silhouette, recorded from the very fills that painted it
+   * (`canvasSilhouette.ts`) — and the building with a door it is the picture
+   * of, if any. A tap on the picture is a tap on that building (see
+   * {@link buildingTapped}). Rebuilt every render.
+   *
+   * It used to be a hand-kept box, the picture's "solid core", and the
+   * castle's tower roofs and the hotel's canopy and flag were drawn outside it:
+   * taps on them walked her round behind the building (#794's third QA round).
    */
-  private readonly buildingPictures: { readonly building: LeavableBuilding; readonly box: LabelBox }[] = [];
+  private readonly pictures: { readonly building: LeavableBuilding | null; readonly silhouette: Silhouette }[] = [];
 
   private readonly deps: ParkMapDeps;
 
@@ -776,7 +795,7 @@ export class ParkMap {
     // mean "here", and taken it walked her out of the door and in again, or
     // out and round to the back.
     const tapped = this.buildingTapped(px, py, wx, wz);
-    if (tapped && tapped === from.inside) {
+    if (tapped && tapped.building === from.inside) {
       this.showRefusal(clientX, clientY, "You're already here!");
       return;
     }
@@ -790,9 +809,13 @@ export class ParkMap {
     // Elsewhere on a building, she walks to its doormat — its `wayOut`, the
     // spot its door puts her on — never to the tapped point inside its shell,
     // which the router can only get her "close to", round the back.
-    const door = tapped?.wayOut() ?? null;
+    // **On a building's picture but not its ground**, the park point under the
+    // finger is only where the paint happens to fall — the castle's tower roofs
+    // stand over the lawn behind it — so nothing there is asked: the tap is
+    // the building's, and she goes to its door.
+    const door = tapped?.building.wayOut() ?? null;
     const go =
-      this.deps.attractionAt(wx, y, wz) ??
+      (tapped && !tapped.onGround ? null : this.deps.attractionAt(wx, y, wz)) ??
       (door
         ? () => this.deps.walkTo(door.x, door.y, door.z)
         : !tapped && this.isReachable(wx, y, wz)
@@ -838,17 +861,26 @@ export class ParkMap {
 
   /**
    * **The building whose plot or picture a tap landed on**, or `null` — what a
-   * child means by "I tapped the castle". Its ground first: the worn-grass
-   * footprint the map draws under it, from `anchors.ts` at the spot the map
-   * draws it ({@link onBuildingGround}). Then its picture's solid core, as last
-   * drawn: the pictures are deliberately not to scale, and the corners of the
-   * hotel's stand past its round plot.
+   * child means by "I tapped the castle" — and whether it was on its ground.
+   * Its ground first: the worn-grass footprint the map draws under it, from
+   * `anchors.ts` at the spot the map draws it ({@link onBuildingGround}). Then
+   * the picture on top under the finger, as last drawn, within
+   * {@link PICTURE_TAP_SLOP_PX} of its paint: the pictures are deliberately not
+   * to scale, and stand well past their plots. A picture drawn over a
+   * building's is what she tapped, and is not the building.
    */
-  private buildingTapped(px: number, py: number, x: number, z: number): LeavableBuilding | null {
+  private buildingTapped(
+    px: number,
+    py: number,
+    x: number,
+    z: number,
+  ): { readonly building: LeavableBuilding; readonly onGround: boolean } | null {
     const ground = this.onBuildingGround(x, z);
-    if (ground) return ground;
-    for (const { building, box } of this.buildingPictures) {
-      if (px >= box.left && px <= box.right && py >= box.top && py <= box.bottom) return building;
+    if (ground) return { building: ground, onGround: true };
+    for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
+      const picture = this.pictures[i];
+      if (!picture?.silhouette.contains(px, py, PICTURE_TAP_SLOP_PX)) continue;
+      return picture.building ? { building: picture.building, onGround: false } : null;
     }
     return null;
   }
@@ -970,7 +1002,7 @@ export class ParkMap {
     // Fresh page, fresh list of where the labels ended up (see `placeLabel`).
     this.labelBoxes.length = 0;
     this.iconBoxes.length = 0;
-    this.buildingPictures.length = 0;
+    this.pictures.length = 0;
     // Before the canvas is measured: the hint is a card row, and what it says
     // depends on the card's own layout, which `render` re-runs on every resize
     // and rotation.
@@ -1147,7 +1179,8 @@ export class ParkMap {
         continue;
       }
       visibleFeatures += 1;
-      drawIcon(ctx, iconKey(feature), fx, fy, size, accent);
+      const silhouette = drawIcon(ctx, iconKey(feature), fx, fy, size, accent);
+      this.pictures.push({ building: this.leavableOn(feature), silhouette });
       // Reserve the picture's own box, so a *later* name cannot be written
       // across it — labels used to test only against other labels, which is
       // why "The Castle" painted straight over the Ball Pit.
@@ -1161,8 +1194,6 @@ export class ParkMap {
         bottom: fy + size * 0.4,
       };
       this.iconBoxes.push(core);
-      const building = this.leavableOn(feature);
-      if (building) this.buildingPictures.push({ building, box: core });
       placed.push({ px: fx, py: fy, size, label });
     }
     this.visibleFeatureCount = visibleFeatures;
