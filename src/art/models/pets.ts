@@ -17,6 +17,7 @@ import { paintFace, type Expression, type FacePaintOptions } from '../style/face
 import { applyWalk, blob, type CreatureHandle } from '../style/asset';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
 import { createRipika } from './ripika';
+import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
 
 /**
  * The little pets in the sticker & pet shop's pen — and, once the parade exists
@@ -31,12 +32,12 @@ import { createRipika } from './ripika';
  * with the same code it drives RiPika with. There is no follow or AI logic in
  * here — assets never contain it (ART_DIRECTION.md §7).
  */
-export type PetKind = 'bunny' | 'kitten' | 'mouse' | 'puff' | 'ripika';
+export type PetKind = 'bunny' | 'kitten' | 'mouse' | 'puff' | 'ripika' | 'keebKerb';
 
-export const PET_KINDS: readonly PetKind[] = ['bunny', 'kitten', 'mouse', 'puff', 'ripika'];
+export const PET_KINDS: readonly PetKind[] = ['bunny', 'kitten', 'mouse', 'puff', 'ripika', 'keebKerb'];
 
 /**
- * The recipe-driven kinds. Two of the five are built elsewhere and are excluded
+ * The recipe-driven kinds. Three of the six are built elsewhere and are excluded
  * here rather than given a column in {@link RECIPES}:
  *
  * - the **singing puff** is a different body plan (one ball, no ears, no tail),
@@ -44,9 +45,12 @@ export const PET_KINDS: readonly PetKind[] = ['bunny', 'kitten', 'mouse', 'puff'
  * - **RiPika** is a whole authored character with limbs, a tail and a
  *   colourway, and is built by `createRipika()` in `ripika.ts` — the same one
  *   function the toy shop, the parade, the fountain statue and the ferris
- *   wheel already call.
+ *   wheel already call;
+ * - **Keeb-Kerb** (#799) is the arcade game's hero, and is built by the game's
+ *   own `createKeebKerbFigure()` (`minigames/keebKerb/figure.ts`), so the pet
+ *   and the hero are one figure — see {@link createKeebKerbPet}.
  */
-type RecipeKind = Exclude<PetKind, 'puff' | 'ripika'>;
+type RecipeKind = Exclude<PetKind, 'puff' | 'ripika' | 'keebKerb'>;
 
 interface PetRecipe {
   readonly fur: number;
@@ -180,6 +184,9 @@ function sizeToStandard(sizer: Group, body: Group): void {
  */
 export const RIPIKA_DISPLAY_NAME = 'RiPika';
 
+/** The name Keeb-Kerb answers to as a pet (#799), and in the shop and the Cute-o-dex. */
+export const KEEB_KERB_DISPLAY_NAME = 'Keeb-Kerb';
+
 export function createPet(kind: PetKind): PetHandle {
   if (kind === 'puff') {
     const puff = createPuffCreature({ variant: 'pet' });
@@ -209,6 +216,10 @@ export function createPet(kind: PetKind): PetHandle {
   if (kind === 'ripika') {
     const ripika = createRipika();
     return { ...ripika, kind: 'ripika', displayName: RIPIKA_DISPLAY_NAME };
+  }
+
+  if (kind === 'keebKerb') {
+    return { ...createKeebKerbPet(), kind: 'keebKerb', displayName: KEEB_KERB_DISPLAY_NAME };
   }
 
   const recipe = RECIPES[kind];
@@ -566,6 +577,104 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
       notes.root.removeFromParent();
       notes.dispose();
       disposeTree(body);
+    },
+  };
+}
+
+// ------------------------------------------------------------ Keeb-Kerb
+
+/**
+ * **Keeb-Kerb, the arcade game's hero, as a pet** (#799). Jim, 2 Dec 2026:
+ * *"Keeb-Kerb should also be available as a pet."*
+ *
+ * **There is one Keeb-Kerb.** The body is the game's own figure,
+ * `createKeebKerbFigure()` (`minigames/keebKerb/figure.ts`), which reads every
+ * colour and proportion from `minigames/keebKerb/look.ts` — the game's hero
+ * and the keychain are the same figure. Recolour or reshape Keeb-Kerb there
+ * and the pet follows, with nothing to edit here: nothing in this function
+ * picks a colour or a size of its own. The scale comes from
+ * {@link sizeToStandard}, as every pet's does; the pose from the figure's own
+ * `pose()`.
+ *
+ * What this adds is the pet contract ({@link CreatureHandle}) over the figure:
+ *
+ * - **`body`** is a group round the figure that `applyWalk` bobs and squashes,
+ *   the same two-beat trot every recipe pet has.
+ * - **`head`** is what the park turns and nods — the parade's look up at her
+ *   and dip into a bowl (`rotation.x`), the hotel feast's chewing, the shop
+ *   pen's look about (`rotation.y`). Keeb-Kerb *is* a head, so the figure has
+ *   no separate one to hand over: `head` is a handle at the figure's middle
+ *   whose rotation is read every pose — `x` as the figure's own `nod`, which
+ *   tips the ball with its boots planted, and `y` as a turn of the whole
+ *   figure on the spot.
+ * - **The stride** goes to the figure as `walk`, so the ears swing and the
+ *   boots step; stopped, it stands on both boots.
+ * - **The face** is the figure's: `blink` shut for a pet asleep in its bed,
+ *   `grin` for a happy one.
+ */
+function createKeebKerbPet(): CreatureHandle {
+  const root = new Group();
+  root.name = 'pet.keebKerb';
+  const body = new Group();
+  const sizer = petSizer(root, body);
+
+  // In body widths; the sizer scales it to every pet's height.
+  const figure = createKeebKerbFigure({ size: 1 });
+  /** Turns the figure on the spot, for {@link head}'s `rotation.y`. */
+  const turn = new Group();
+  turn.add(figure.root);
+  body.add(turn);
+
+  sizeToStandard(sizer, body);
+
+  // The handle the park nods and turns, at the figure's measured middle so
+  // anything asking where the head is gets an honest answer.
+  const { bottom, top } = visibleBounds(figure.root);
+  const head = new Group();
+  head.name = 'pet.keebKerb.head';
+  head.position.y = (bottom + top) / 2;
+  body.add(head);
+
+  let time = 0;
+  let walk = 0;
+  let expression: Expression = 'neutral';
+
+  const pose = (): void => {
+    turn.rotation.y = head.rotation.y;
+    figure.pose({
+      time,
+      walk,
+      onGround: true,
+      nod: head.rotation.x,
+      blink: expression === 'blink' ? 1 : 0,
+      grin: expression === 'happy' ? 1 : 0,
+      inhale: expression === 'surprised' ? 0.4 : 0,
+    });
+  };
+
+  return {
+    root,
+    body,
+    head,
+    limbs: null,
+    height: PET_RENDER_HEIGHT,
+    setExpression(name: Expression) {
+      expression = name;
+      pose();
+    },
+    setWalkPhase(phase: number, speed: number) {
+      applyWalk(null, body, phase, speed, 0.85, 0.075);
+      // Standing still is the figure's rest stride, both boots down: a walk
+      // at no speed must move nothing (`check:assets`).
+      walk = speed > 0 ? phase : 0;
+      pose();
+    },
+    update(_dt: number, elapsed: number) {
+      time = elapsed;
+      pose();
+    },
+    dispose() {
+      figure.dispose();
     },
   };
 }

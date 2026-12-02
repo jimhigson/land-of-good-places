@@ -11,6 +11,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { pressZone, type InteractZone } from '../interact';
 import { shopItem } from './shops/catalogue';
+import { KEEB_KERB_PET, KEEB_KERB_PET_ROAMS } from './shops/keebKerbPet';
 import { gameStore } from '../../state';
 import { roofBurrows, roofMeadow, MEADOW_GRASS_HEIGHT, type Burrow } from './roofMeadow';
 import { CASTLE_FLOORS } from './floors';
@@ -176,7 +177,15 @@ const CATALOGUE_FOR_KIND: Readonly<Record<PetKind, string>> = {
   // yellow RiPika and the wild colour would be a lie the moment she joined the
   // parade.
   ripika: 'pet.ripikaWild',
+  keebKerb: KEEB_KERB_PET.id,
 };
+
+/**
+ * The kinds that can come up out of a burrow: every kind, except Keeb-Kerb
+ * while it has to be won in the arcade rather than found
+ * (`keebKerbPet.ts`'s switch, {@link KEEB_KERB_PET_ROAMS}).
+ */
+const ROAMING_KINDS: readonly PetKind[] = PET_KINDS.filter((kind) => kind !== 'keebKerb' || KEEB_KERB_PET_ROAMS);
 
 type Phase = 'emerging' | 'roaming' | 'leaving' | 'diving';
 
@@ -633,7 +642,7 @@ export class WildPets {
   private emerge(): void {
     const burrow = this.rng.pick(this.burrows);
     if (!burrow) return;
-    const kind = this.rng.pick(PET_KINDS);
+    const kind = this.rng.pick(ROAMING_KINDS);
     if (!kind) return;
 
     const handle = kind === 'ripika' ? createRipika({ palette: WILD_RIPIKA_PALETTE }) : createPet(kind);

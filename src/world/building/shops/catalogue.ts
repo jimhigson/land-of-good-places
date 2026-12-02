@@ -18,6 +18,7 @@ import {
   createSurpriseEgg,
 } from '../../../art/models/shopItems';
 import { createSpookyCandy } from '../../../minigames/spookyHouse/candyModel';
+import { KEEB_KERB_PET } from './keebKerbPet';
 import {
   createKeychain,
   KEYCHAIN_KINDS,
@@ -86,7 +87,7 @@ export interface ShopItem {
    * `Record<ShopId, …>` tables in `fitouts.ts`/`Shops.ts` never have to know
    * about a shop that doesn't physically exist.
    */
-  readonly shopId: ShopId | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery';
+  readonly shopId: ShopId | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade';
   readonly displayName: string;
   /** One cheerful line under the name in the purchase panel. */
   readonly blurb: string;
@@ -676,6 +677,10 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     heldScale: 0.45,
     rare: false,
   },
+  // Keeb-Kerb, the arcade game's hero (#799). Which shelf it is on, if any,
+  // is `keebKerbPet.ts`'s switch: today the sticker & pet shop's, like the
+  // pets above.
+  KEEB_KERB_PET,
 
   /**
    * **The wild RiPika, caught in the roof garden's long grass** (issue #406).
