@@ -1360,7 +1360,7 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint, rou
   return { bridge, platform, walls, vaults, group: bridgeGroup };
 }
 
-/** How finely a plinth follows the fence across the bridge's width, metres. */
+/** How finely a plinth's ends are sought along the fence, and its drawn top follows the planet, metres. */
 const PLINTH_CUT = 0.25;
 /** How far the plinth's top runs past the drawn abutment face into the masonry, metres, so that no hairline opens at the join. */
 const PLINTH_EMBED = 0.02;
@@ -1371,8 +1371,6 @@ const PLINTH_EMBED = 0.02;
  * would fight for the same pixels.
  */
 const PLINTH_INSET = 0.03;
-/** A plinth's depth below which there is no slot to fill, metres. */
-const PLINTH_MIN_DEPTH = 0.05;
 /**
  * How far the plinth's top stands above the fence rail's, metres.
  *
@@ -1416,20 +1414,39 @@ interface Plinths {
  * head: where her middle can be, the vault is more than 3 m up.
  *
  * So the slot is filled. The plinth is pink stone like the abutment it stands
- * against. Its top is level with the fence rail, five centimetres proud
- * (`PLINTH_PROUD`), so the fence runs into it at one height. On top she stands on a ledge at least as deep as the slot was,
- * with the abutment behind her and the line in front. That is a ledge
- * she can step off or hop down from, not a crack between two things that
- * hold her. Below a step from that top, neither the fence rail nor its posts
- * hold her (`standing.ts`'s `wedgeDepth`). The procgen invariant
- * `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment` drops her body
- * into every slot on the built park and asserts she comes down free.
+ * against, and it covers the fence as well, up to the fence's line-side face:
+ * its top, five centimetres over the rail's (`PLINTH_PROUD`), is one ledge
+ * from the line to the abutment, with the fence's posts standing up out of
+ * it. On top she stands with the abutment behind her and the line in front,
+ * and steps off or hops down onto the line. The procgen invariant
+ * `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment` drops her body into
+ * every slot on the built park and asserts she comes down free.
  *
- * Measured on the built geometry, not assumed. The inner edge follows the
- * fence's outer face (`FENCE_OFFSET + FENCE_HALF_THICKNESS` from the rail's
- * own centre line), in slices across the width. The back edge is the face the
- * shell actually drew, which stands at or behind the abutment's collider
- * (`ShellGeometry.abutmentAlong`).
+ * **Why over the fence, and why one box.** Measured, both, once the vault
+ * stopped throwing her about (#814):
+ *
+ * - Stopped at the fence's outer face, the plinth left a strip of the fence's
+ *   width beside it with nothing to stand on (the rail's top is 9 cm of a
+ *   36 cm solid). Walking off the plinth towards the line she fell into it,
+ *   held between the plinth and the fence below both their tops:
+ *   `check:solids`' census came down wedged there, seed 5.
+ * - Cut into 0.25 m slices along the slot, its insides were faces between
+ *   slices, and `resolve` pushes a body inside a box out by its nearest face:
+ *   along the slot, into the next slice, one slice after another — 3.5 m in
+ *   one call, which `resolveMovement`'s carry guard now refuses, leaving her
+ *   where she was, wedged.
+ *
+ * So it is one box per abutment, lying along the fence's chord, its front at
+ * the fence's most line-ward point and its ends within the bridge's outer
+ * faces. Behind the abutment's face it runs on, hidden in the masonry, as
+ * deep again as it shows: from anywhere inside it, its nearest face is the
+ * front, so whatever puts her inside is answered by a push onto the line, not
+ * into the abutment.
+ *
+ * Measured on the built geometry, not assumed: the fence's faces are found
+ * from the rail's own centre line (`FENCE_OFFSET ± FENCE_HALF_THICKNESS`),
+ * and the back is the face the shell actually drew, which stands at or behind
+ * the abutment's collider (`ShellGeometry.abutmentAlong`).
  */
 function buildPlinths(
   frame: import('./bridgeSpine').SpineFrame,
@@ -1438,7 +1455,6 @@ function buildPlinths(
   abutmentAlong: ShellGeometry['abutmentAlong'],
   route: TrainRoute,
 ): Plinths {
-  const fenceFace = FENCE_OFFSET + FENCE_HALF_THICKNESS;
   const railPoint = new Vector3();
   const fromRail = (x: number, z: number): number => {
     route.pointAt(route.distanceNear(x, z), railPoint);
@@ -1468,7 +1484,6 @@ function buildPlinths(
     if (normal.dot(want) >= 0) indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
     else indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   };
-  /** The local up at a slice's top, which that top faces. */
   const up = new Vector3();
   const want = new Vector3();
   const solids: BridgeVault[] = [];
@@ -1479,12 +1494,12 @@ function buildPlinths(
     const faceAbs = Math.abs(side > 0 ? abutmentAlong.plus : abutmentAlong.minus);
     const backAbs = faceAbs + PLINTH_EMBED;
     /**
-     * How far along the frame the fence's outer face is, at `across`. Found
-     * from the face inward, so it is the first fence met coming out of the
-     * abutment. `faceAbs` means the fence is at or behind the face here, and
-     * there is no slot.
+     * How far along the frame the fence's face `fenceFace` from the rail is,
+     * at `across`: found from the abutment's face inward, so it is the first
+     * fence met coming out of the abutment. `faceAbs` means the fence is at or
+     * behind the face here.
      */
-    const innerAbs = (across: number): number => {
+    const fenceAbs = (across: number, fenceFace: number): number => {
       const at = (u: number): number => {
         const p = frame.worldAt(side * u, across, shift);
         return fromRail(p.x, p.z) - fenceFace;
@@ -1506,124 +1521,118 @@ function buildPlinths(
       }
       return clear;
     };
-    interface Column {
-      readonly across: number;
-      readonly inner: number;
-      readonly ix: number;
-      readonly iz: number;
-      readonly bx: number;
-      readonly bz: number;
-      /**
-       * The fence rail's top over the ground at the column's inner point,
-       * held as a distance from the planet's centre: the frame a solid's top
-       * is held in (`Collision.ts`'s `solidTopAt`), and the fence's own.
-       */
-      readonly radius: number;
-    }
-    const columns: Column[] = [];
+
+    // Along the slot: the fence's line-side face and the abutment's drawn face,
+    // every `PLINTH_CUT` across the bridge, and the fence rail's top over each.
+    const front: Vector3[] = [];
+    const back: Vector3[] = [];
+    let radius = -Infinity;
     for (let k = 0; k <= cuts; k += 1) {
       const across = -reach + (2 * reach * k) / cuts;
-      const inner = innerAbs(across);
-      const i = frame.worldAt(side * inner, across, shift);
+      const f = frame.worldAt(side * fenceAbs(across, FENCE_OFFSET - FENCE_HALF_THICKNESS), across, shift);
+      const fence = frame.worldAt(side * fenceAbs(across, FENCE_OFFSET), across, shift);
+      front.push(new Vector3(f.x, 0, f.z));
       const b = frame.worldAt(side * backAbs, across, shift);
-      columns.push({ across, inner, ix: i.x, iz: i.z, bx: b.x, bz: b.z, radius: planetRadiusAt(i.x, yAtAltitude(i.x, i.z, FENCE_RAIL_TOP + PLINTH_PROUD), i.z) });
+      back.push(new Vector3(b.x, 0, b.z));
+      radius = Math.max(radius, planetRadiusAt(fence.x, yAtAltitude(fence.x, fence.z, FENCE_RAIL_TOP + PLINTH_PROUD), fence.z));
     }
+    const first = front[0] as Vector3;
+    const last = front[cuts] as Vector3;
+    if (first.distanceTo(last) < 1e-6) continue;
 
-    for (let k = 0; k < cuts; k += 1) {
-      const c0 = columns[k] as Column;
-      const c1 = columns[k + 1] as Column;
-      if (backAbs - c0.inner < PLINTH_MIN_DEPTH && backAbs - c1.inner < PLINTH_MIN_DEPTH) continue;
-      // The solid: from the nearer of the slice's two fence points to the
-      // drawn face, so no crack opens against the fence. Its top is one
-      // radius, the mean of its two columns', which is how a box's top is
-      // held (`solidTopAt`): handed a world `y`, a box converts it at its own
-      // centre, so a `y` taken at the inner edge would sit a sphere's slope
-      // times half the plinth's depth off where it was taken (0.13 m on seed
-      // 0, measured against the fence rail she stands beside).
-      const inner = Math.min(c0.inner, c1.inner);
-      const midAlong = (side * (inner + backAbs)) / 2;
-      const midAcross = (c0.across + c1.across) / 2;
-      const centre = frame.worldAt(midAlong, midAcross, shift);
-      const towards = frame.worldAt(midAlong, midAcross + 1, shift);
-      const radius = (c0.radius + c1.radius) / 2;
-      solids.push({
-        kind: 'bridge plinth',
-        cx: centre.x,
-        cz: centre.z,
-        halfX: (c1.across - c0.across) / 2,
-        halfZ: (backAbs - inner) / 2,
-        yaw: Math.atan2(towards.z - centre.z, towards.x - centre.x),
-        top: yAtRadius(centre.x, centre.z, radius),
-        base: -Infinity,
-      });
-      // Drawn: the top, on the same radius at every corner, so it lies where
-      // the solid's top does; and the face the line looks at. Neighbouring
-      // slices differ by a few centimetres, joined by a riser (below).
-      const top = (x: number, z: number): number => yAtRadius(x, z, radius);
-      const i0 = top(c0.ix, c0.iz);
-      const i1 = top(c1.ix, c1.iz);
+    // The box's own frame: `t` along the fence's chord, `n` across it towards
+    // the abutment. One box per abutment, so that nothing inside it is a face
+    // between two of its own pieces (see the note on `buildPlinths`).
+    const t = last.clone().sub(first).normalize();
+    const n = new Vector3(-t.z, 0, t.x);
+    const mid = frame.worldAt(side * backAbs, 0, shift);
+    if ((mid.x - first.x) * n.x + (mid.z - first.z) * n.z < 0) n.negate();
+    const tOf = (p: Vector3): number => (p.x - first.x) * t.x + (p.z - first.z) * t.z;
+    const nOf = (p: Vector3): number => (p.x - first.x) * n.x + (p.z - first.z) * n.z;
+    // Its front, the fence's most line-ward point: over the whole of the fence
+    // everywhere along the slot, so no strip of the fence's width is left
+    // between the plinth's edge and the rail's narrow top to fall into.
+    const nFront = Math.min(...front.map(nOf));
+    // The abutment's drawn face, as `n` along the chord: a straight line.
+    const backFirst = back[0] as Vector3;
+    const backLast = back[cuts] as Vector3;
+    const nBackAt = (tt: number): number => {
+      const t0 = tOf(backFirst);
+      const t1 = tOf(backLast);
+      const w = Math.abs(t1 - t0) < 1e-9 ? 0 : (tt - t0) / (t1 - t0);
+      return nOf(backFirst) + (nOf(backLast) - nOf(backFirst)) * w;
+    };
+    const nBack = Math.max(nOf(backFirst), nOf(backLast));
+    // Hidden behind the face, as deep again as the plinth: from anywhere in
+    // the plinth her nearest way out of the box is its front, onto the line,
+    // never its back into the abutment.
+    const nHidden = nBack + (nBack - nFront);
+    // Its ends: within the bridge's outer faces at every depth it reaches.
+    const endCorners = (k: number): Vector3[] => {
+      const across = -reach + (2 * reach * k) / cuts;
+      const hidden = frame.worldAt(side * (backAbs + (nBack - nFront)), across, shift);
+      return [front[k] as Vector3, back[k] as Vector3, new Vector3(hidden.x, 0, hidden.z)];
+    };
+    const tMin = Math.max(...endCorners(0).map(tOf));
+    const tMax = Math.min(...endCorners(cuts).map(tOf));
+    if (tMax - tMin < PLINTH_CUT) continue;
+
+    const at = (tt: number, nn: number): Vector3 => new Vector3(first.x + t.x * tt + n.x * nn, 0, first.z + t.z * tt + n.z * nn);
+    const centre = at((tMin + tMax) / 2, (nFront + nHidden) / 2);
+    solids.push({
+      kind: 'bridge plinth',
+      cx: centre.x,
+      cz: centre.z,
+      halfX: (tMax - tMin) / 2,
+      halfZ: (nHidden - nFront) / 2,
+      yaw: Math.atan2(t.z, t.x),
+      top: yAtRadius(centre.x, centre.z, radius),
+      base: -Infinity,
+    });
+
+    // Drawn: what of the box shows, in front of the abutment's face — its top
+    // on the same radius as the solid's, in strips so it follows the planet,
+    // the face the line looks at, and its two ends.
+    const top = (p: Vector3): number => yAtRadius(p.x, p.z, radius);
+    const foot = (p: Vector3): number => yAtAltitude(p.x, p.z, -0.5);
+    const strips = Math.max(1, Math.ceil((tMax - tMin) / PLINTH_CUT));
+    for (let j = 0; j < strips; j += 1) {
+      const ta = tMin + ((tMax - tMin) * j) / strips;
+      const tb = tMin + ((tMax - tMin) * (j + 1)) / strips;
+      const fa = at(ta, nFront);
+      const fb = at(tb, nFront);
+      const ba = at(ta, nBackAt(ta));
+      const bb = at(tb, nBackAt(tb));
       quad(
         [
-          [c0.ix, i0, c0.iz, c0.across / TEXTURE_METRES, (side * c0.inner) / TEXTURE_METRES],
-          [c1.ix, i1, c1.iz, c1.across / TEXTURE_METRES, (side * c1.inner) / TEXTURE_METRES],
-          [c1.bx, top(c1.bx, c1.bz), c1.bz, c1.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
-          [c0.bx, top(c0.bx, c0.bz), c0.bz, c0.across / TEXTURE_METRES, (side * backAbs) / TEXTURE_METRES],
+          [fa.x, top(fa), fa.z, ta / TEXTURE_METRES, nFront / TEXTURE_METRES],
+          [fb.x, top(fb), fb.z, tb / TEXTURE_METRES, nFront / TEXTURE_METRES],
+          [bb.x, top(bb), bb.z, tb / TEXTURE_METRES, nBackAt(tb) / TEXTURE_METRES],
+          [ba.x, top(ba), ba.z, ta / TEXTURE_METRES, nBackAt(ta) / TEXTURE_METRES],
         ],
-        upAt(c0.ix, i0, c0.iz, up),
+        upAt(fa.x, top(fa), fa.z, up),
       );
-      const foot0 = yAtAltitude(c0.ix, c0.iz, -0.5);
-      const foot1 = yAtAltitude(c1.ix, c1.iz, -0.5);
-      want.set(c0.ix - c0.bx, 0, c0.iz - c0.bz);
+      want.set(-n.x, 0, -n.z);
       quad(
         [
-          [c0.ix, foot0, c0.iz, c0.across / TEXTURE_METRES, foot0 / TEXTURE_METRES],
-          [c1.ix, foot1, c1.iz, c1.across / TEXTURE_METRES, foot1 / TEXTURE_METRES],
-          [c1.ix, i1, c1.iz, c1.across / TEXTURE_METRES, i1 / TEXTURE_METRES],
-          [c0.ix, i0, c0.iz, c0.across / TEXTURE_METRES, i0 / TEXTURE_METRES],
+          [fa.x, foot(fa), fa.z, ta / TEXTURE_METRES, foot(fa) / TEXTURE_METRES],
+          [fb.x, foot(fb), fb.z, tb / TEXTURE_METRES, foot(fb) / TEXTURE_METRES],
+          [fb.x, top(fb), fb.z, tb / TEXTURE_METRES, top(fb) / TEXTURE_METRES],
+          [fa.x, top(fa), fa.z, ta / TEXTURE_METRES, top(fa) / TEXTURE_METRES],
         ],
         want,
       );
-      // The riser between this slice's top and the next one's, across the
-      // whole depth at the column they share, facing whichever way is open.
-      const c2 = columns[k + 2];
-      if (c2 && !(backAbs - c1.inner < PLINTH_MIN_DEPTH && backAbs - c2.inner < PLINTH_MIN_DEPTH)) {
-        const next = (c1.radius + c2.radius) / 2;
-        if (Math.abs(next - radius) > 1e-4) {
-          const higher = Math.max(next, radius);
-          const lower = Math.min(next, radius);
-          const out = frame.worldAt(side * c1.inner, c1.across + (next < radius ? 1 : -1), shift);
-          want.set(out.x - c1.ix, 0, out.z - c1.iz);
-          quad(
-            [
-              [c1.ix, yAtRadius(c1.ix, c1.iz, lower), c1.iz, (side * c1.inner) / TEXTURE_METRES, 0],
-              [c1.bx, yAtRadius(c1.bx, c1.bz, lower), c1.bz, (side * backAbs) / TEXTURE_METRES, 0],
-              [c1.bx, yAtRadius(c1.bx, c1.bz, higher), c1.bz, (side * backAbs) / TEXTURE_METRES, (higher - lower) / TEXTURE_METRES],
-              [c1.ix, yAtRadius(c1.ix, c1.iz, higher), c1.iz, (side * c1.inner) / TEXTURE_METRES, (higher - lower) / TEXTURE_METRES],
-            ],
-            want,
-          );
-        }
-      }
     }
-    // The two ends, where the plinth meets the open park beside the bridge.
-    for (const [k, outward] of [[0, -1], [cuts, 1]] as const) {
-      const c = columns[k] as Column;
-      // The end slice's own radius: the mean of this column and its neighbour.
-      const neighbour = columns[k === 0 ? 1 : cuts - 1] as Column;
-      const radius = (c.radius + neighbour.radius) / 2;
-      if (backAbs - c.inner < PLINTH_MIN_DEPTH) continue;
-      const out = frame.worldAt(side * c.inner, c.across + outward, shift);
-      want.set(out.x - c.ix, 0, out.z - c.iz);
-      const footI = yAtAltitude(c.ix, c.iz, -0.5);
-      const footB = yAtAltitude(c.bx, c.bz, -0.5);
-      const topI = yAtRadius(c.ix, c.iz, radius);
-      const topB = yAtRadius(c.bx, c.bz, radius);
+    for (const [tt, outward] of [[tMin, -1], [tMax, 1]] as const) {
+      const f = at(tt, nFront);
+      const b = at(tt, nBackAt(tt));
+      want.set(t.x * outward, 0, t.z * outward);
       quad(
         [
-          [c.ix, footI, c.iz, (side * c.inner) / TEXTURE_METRES, footI / TEXTURE_METRES],
-          [c.bx, footB, c.bz, (side * backAbs) / TEXTURE_METRES, footB / TEXTURE_METRES],
-          [c.bx, topB, c.bz, (side * backAbs) / TEXTURE_METRES, topB / TEXTURE_METRES],
-          [c.ix, topI, c.iz, (side * c.inner) / TEXTURE_METRES, topI / TEXTURE_METRES],
+          [f.x, foot(f), f.z, nFront / TEXTURE_METRES, foot(f) / TEXTURE_METRES],
+          [b.x, foot(b), b.z, nBackAt(tt) / TEXTURE_METRES, foot(b) / TEXTURE_METRES],
+          [b.x, top(b), b.z, nBackAt(tt) / TEXTURE_METRES, top(b) / TEXTURE_METRES],
+          [f.x, top(f), f.z, nFront / TEXTURE_METRES, top(f) / TEXTURE_METRES],
         ],
         want,
       );
