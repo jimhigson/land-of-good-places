@@ -845,6 +845,8 @@ export class Player implements GameSystem {
   // The movement sub-steps' shared state, and the callbacks that read it —
   // bound once, here, so a stride allocates nothing. See `update`.
   private moveFollowing = false;
+  /** Was her own walk, this frame, walking into a step (`walkingOntoStep`)? A shove meets the world as it did: {@link nudge}. */
+  private walkStepping = false;
   private moveReference = 0;
   private moveGroundY = 0;
   private moveFromX = 0;
@@ -1278,7 +1280,23 @@ export class Player implements GameSystem {
     // though an escalator's per-frame shove is far too small to reach even one
     // extra sub-step: a moving walkway that ever carried her a wall's width in
     // a frame should not be able to carry her through one.
-    this.collision.resolveMovement(this.position, dx, dz, PLAYER_RADIUS, this.hopClearance, Infinity, undefined, undefined, KID_HEIGHT);
+    //
+    // A shove meets the world as her own walk met it this frame. Walking into
+    // a step, her walk lets her body into its face (`walkingOntoStep`). A
+    // shove resolved without that ceiling met the face as a wall and threw
+    // her clear of it, a body's depth for a few centimetres' shove. On the
+    // default park a child of the crowd brushing past the Sunny Side bench
+    // put her 0.6 m back off the seat she was stepping onto (check:solids,
+    // up onto a station's bench). Only while her walk is stepping: a shove is
+    // not her walking, and it never climbs her onto what she was not already
+    // walking onto.
+    if (this.walkStepping) {
+      this.moveFollowing = true;
+      this.moveFromX = this.position.x;
+      this.moveFromZ = this.position.z;
+      this.moveReference = this.groundHeight;
+    }
+    this.collision.resolveMovement(this.position, dx, dz, PLAYER_RADIUS, this.hopClearance, Infinity, undefined, this.walkStepping ? this.stepCeilingHere : undefined, KID_HEIGHT);
     this.group.position.copy(this.position);
   }
 
@@ -1539,6 +1557,7 @@ export class Player implements GameSystem {
     // stepped onto the escalator.
     this.hopRings.update(dt);
     this.dust.update(dt);
+    this.walkStepping = false;
 
     if (this.ridingFlag) {
       // The ride positions us; all we do is hold a suitably delighted pose.
@@ -1713,6 +1732,7 @@ export class Player implements GameSystem {
         undefined,
         this.feetFromStep,
       );
+    this.walkStepping = stepping;
     const { clearedWall, escorting, corrected } = this.collision.resolveMovement(
       this.position,
       this.velocity.x * dt,

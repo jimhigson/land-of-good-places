@@ -189,6 +189,10 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  *   furniture it was before #817 (`NpcSystem.walledOff` always no: she takes
  *   the whole correction) — clause 13's standing on it must find her nudged
  *   off a carriage a child sits in (seed 6).
+ * - `shove-walls-steps` (park): `Player.nudge` as it was before #817's PR,
+ *   resolved with no step ceiling while her walk is stepping into a face —
+ *   clause 13's up onto a station's bench must find a shove mid-step
+ *   throwing her clear of the seat's face.
  * - `train-blind-mid-jump` (park): only the lookout's half of the fix
  *   reverted — her height where she is drawn, not where she stands; the new
  *   band kept — clause 13's jumping on it, her line in her backpack, must
@@ -222,7 +226,7 @@ const PROOFS = [
   'infinite', 'tall-top', 'too-tall', 'low-roof', 'low-exhibit', 'trap', 'ghost', 'stranded', 'no-headroom', 'no-bounds',
   'reptile-roof', 'every-roof', 'new-roof', 'blind-hop', 'spawn-highest', 'single-step', 'drawn-feet',
   'sealed-line', 'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'parapets-to-ground', 'drawn-step', 'no-crack-rules', 'narrow-wedges', 'feet-judged',
-  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her', 'riders-push-her',
+  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her', 'riders-push-her', 'shove-walls-steps',
   'train-blind-mid-jump', 'train-band-two-metres', 'hover-any-air', 'child-left-on-line', 'low-vault', 'train-ignores-her-line',
 ];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`SOLIDS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
@@ -2417,6 +2421,13 @@ if (inPart('park')) {
     }
     if (PROVE === 'riders-sit-on-her') (train as unknown as { upOn(car: number): boolean }).upOn = () => false;
     if (PROVE === 'riders-sit-on-her' || PROVE === 'riders-push-her') (world.npcs as unknown as { walledOff(character: unknown): boolean }).walledOff = () => false;
+    if (PROVE === 'shove-walls-steps') {
+      const her = player as unknown as { collision: CollisionWorld; position: Vector3; hopClearance: number; group: { position: Vector3 }; nudge(dx: number, dz: number): void };
+      her.nudge = (dx: number, dz: number): void => {
+        her.collision.resolveMovement(her.position, dx, dz, PLAYER_RADIUS, her.hopClearance, Infinity, undefined, undefined, KID_HEIGHT);
+        her.group.position.copy(her.position);
+      };
+    }
     if (PROVE === 'train-ignores-her-line') {
       // Her and her line out of its lookout (the crowd still counted): the
       // drops beside it must find it pulling away from her.
@@ -3180,6 +3191,11 @@ if (inPart('park')) {
       });
       const onBench: string[] = [];
       let benchFails = 0;
+      /** The crowd's shove, as `NpcSystem.separateFromPlayer` gave her on the default park. */
+      const SHOVE = 0.04;
+      let shoves = 0;
+      let worstShove = 0;
+      let worstShoveAt = '';
       for (const bench of benches) {
         const station = train.stations.reduce((best, stop) => (Math.hypot(stop.standX - bench.centreX, stop.standZ - bench.centreZ) < Math.hypot(best.standX - bench.centreX, best.standZ - bench.centreZ) ? stop : best));
         const platform = sample(station.standX, station.standZ, 50);
@@ -3217,8 +3233,27 @@ if (inPart('park')) {
           // Until she is up on it (she would walk on across it and off its back).
           let wasUp = false;
           let rise = -Infinity;
+          let shoved = false;
           play(2.5, walkAlong(camera, -ux, -uz), 1 / 60, () => {
             rise = Math.max(rise, player.feetSurface - platform);
+            // A child of the crowd brushing past as she steps up: the crowd's
+            // separation shoves her a few centimetres (`Player.nudge`), and it
+            // must move her no more than that, not throw her clear of the face
+            // she is stepping into. On the default park, Rumi walked past the
+            // Sunny Side bench, and a 4 cm shove put her 0.6 m back off it.
+            const depth = bench.depthAt(player.position.x, player.position.z);
+            if (!shoved && !player.isAirborne && depth < 0 && depth > -(PLAYER_RADIUS - 0.05)) {
+              shoved = true;
+              const bx = player.position.x;
+              const bz = player.position.z;
+              player.nudge(-uz * SHOVE, ux * SHOVE);
+              const moved = Math.hypot(player.position.x - bx, player.position.z - bz);
+              shoves += 1;
+              if (moved > worstShove) {
+                worstShove = moved;
+                worstShoveAt = `(${bx.toFixed(2)}, ${bz.toFixed(2)}), ${(-depth).toFixed(2)} m short of the seat's face with her body into it`;
+              }
+            }
             return (wasUp = upOn());
           });
           // And let go there, she stays on it: no bounce back off, no carry on over its back.
@@ -3233,6 +3268,10 @@ if (inPart('park')) {
         onBench.push(`the bench at (${bench.centreX.toFixed(1)}, ${bench.centreZ.toFixed(1)}): ${stood} of ${tried} walks at its front from the platform stepped her up onto its seat and left her standing there, let go${stood < tried && last ? ` — e.g. ${last}` : ''}`);
       }
       say(benches.length > 0 && benchFails === 0, `up onto a station's bench: walking at it from the platform, she steps up onto its seat and stands there — ${onBench.join('; ') || 'NO BENCH FOUND'}`);
+      say(
+        shoves > 0 && worstShove <= SHOVE + 0.01,
+        `shoved mid-step onto a station's bench: ${shoves} shoves of ${SHOVE.toFixed(2)} m along its face, each as her walk had her body into the seat's face — it moves her no more than the shove, at the most ${worstShove.toFixed(3)} m${worstShove > SHOVE + 0.01 ? ` at ${worstShoveAt}: thrown clear of the face she was stepping into` : ''}${shoves === 0 ? ' — NO WALK REACHED THE FACE, so this asked nothing' : ''}`,
+      );
       awayWithHerLine();
     }
     note(`clause 13 walked her at the park's own train through Game's own wiring: ${pieces.length} moving bodies, every one of them the train's own`);
