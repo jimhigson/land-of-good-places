@@ -112,13 +112,18 @@ export async function petSlide(
    * heights. Granted the way the park grants them — `catchWildPet`, the roof
    * garden's own route into the parade — rather than by building `ParadeMember`s
    * here, so what rides the slide is what a child who caught three animals has.
+   *
+   * **Keeb-Kerb last, so it is the one that rides** (#799): the newest is the
+   * front of her line, and it is the widest pet (its long ears), so it is the
+   * one that would clip the chute or her own body first. The mouse it replaced
+   * is a recipe pet like the other two, so nothing it proved is lost.
    */
-  const PET_IDS = ['pet.kitten', 'pet.bunny', 'pet.mouse'] as const;
+  const PET_IDS = ['pet.kitten', 'pet.bunny', 'pet.keebKerb'] as const;
   /**
    * **How many of them ride the chute: one** — Jim, 19 Oct 2026: *"all the pets
    * except one jump into her backpack on getting on any ride, then one rides on
    * the seat alongside the player"*. The one is the front of her line (the
-   * newest, the mouse); the other two ride in her backpack, and all three are
+   * newest, Keeb-Kerb); the other two ride in her backpack, and all three are
    * asked to come back out at the bottom.
    */
   const RIDING = 1;
