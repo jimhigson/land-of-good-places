@@ -92,6 +92,10 @@ const LAZY_MODULES = [
   'src/art/models/libraryDenKit.ts',
   'src/art/assets/libraryRoomGlb.ts',
   'src/art/assets/libraryDenGlb.ts',
+  // Keeb-Kerb as a pet (#799): the builder over the Artist's file, fetched
+  // once she owns one, meets the wild one, or opens the hotel (`pets.ts`'s
+  // KEEB_KERB_PET_BODY).
+  'src/art/models/keebKerbPetFigure.ts',
   // The Adventures of Keeb-Kerb (#791): its game, fetched behind the curtain by
   // `keebKerb/api.ts`'s `loadKeebKerb`. Only `api.ts` and `look.ts` may load at boot.
   'src/minigames/keebKerb/KeebKerb.ts',
@@ -107,6 +111,15 @@ const LAZY_MODULES = [
   'src/minigames/keebKerb/trinkets.ts',
   'src/minigames/keebKerb/outfits.ts',
   'src/minigames/keebKerb/build.ts',
+  'src/minigames/keebKerb/personas.ts',
+  // The Artist's figure: its reader, its builder, its runtime tables, and the
+  // packed files themselves (1.4 MB and 305 KB), which load with the game (the
+  // hero) or once she owns it (the pet), never at boot.
+  'src/minigames/keebKerb/glbAsset.ts',
+  'src/minigames/keebKerb/glbFigure.ts',
+  'src/art/assets/keebKerbPersonas.json',
+  'src/art/assets/keebKerbGlb.ts',
+  'src/art/assets/keebKerbLowGlb.ts',
   // The Space Ferris Wheel's sky show, built on boarding (`world/ferrisWheel/show.ts`).
   'src/world/ferrisWheel/show.ts',
   'src/minigames/ferrisWheel/space.ts',
