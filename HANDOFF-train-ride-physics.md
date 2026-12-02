@@ -19,7 +19,7 @@ Run the check:
 PATH=~/.local/share/fnm/node-versions/v26.5.0/installation/bin:$PATH LGP_SEED=n nice -n 15 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=train
 ```
 
-## Shipped (PR on fix/train-ride-physics)
+## Shipped (PR on fix/riders-walled-off)
 
 `NpcSystem.separateFromPlayer` skips a child riding the train altogether (`walledOff`).
 
