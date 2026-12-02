@@ -1,5 +1,5 @@
 {
-  "$comment": "Written by art/blend/keeb_kerb_export.py from keeb_kerb_constants.py; do not edit. Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, quaternions glTF (x, y, z, w) local to the named node.",
+  "$comment": "Written by art/blend/keeb_kerb_export.py from keeb_kerb_constants.py; do not edit. Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, quaternions glTF (x, y, z, w) local to the named node. `slots`: each COLOR_0 slot's key, decode a vertex colour by the nearest key. `accents`: colour names, which resolve against PALETTE in src/core/palette.ts (the colours' only owner).",
   "atlas": {
     "width": 2048,
     "height": 1024,
@@ -135,6 +135,104 @@
       "cheekPuff": 0.0,
       "inhale": 1.0,
       "blink": "shut"
+    }
+  },
+  "slots": {
+    "checkA": [
+      1.0,
+      1.0,
+      0.0
+    ],
+    "checkB": [
+      1.0,
+      0.0,
+      1.0
+    ],
+    "face": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "ear": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "earInner": [
+      1.0,
+      0.5,
+      0.0
+    ],
+    "boot": [
+      0.0,
+      1.0,
+      0.5
+    ],
+    "cuff": [
+      0.0,
+      0.5,
+      1.0
+    ],
+    "stem": [
+      0.0,
+      0.5,
+      0.0
+    ],
+    "leaf": [
+      0.5,
+      1.0,
+      0.0
+    ],
+    "paw": [
+      0.5,
+      0.5,
+      1.0
+    ],
+    "accentA": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "accentB": [
+      0.0,
+      1.0,
+      1.0
+    ],
+    "accentC": [
+      0.5,
+      0.0,
+      1.0
+    ],
+    "film": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "accents": {
+    "bubble": {
+      "accentA": "fairyPink",
+      "accentB": "blossomWhite",
+      "accentC": "fairyPink",
+      "film": "bubbleSkin"
+    },
+    "spark": {
+      "accentA": "stoneGreyLight",
+      "accentB": "flowerYellow",
+      "accentC": "woodLight",
+      "film": "bubbleSkin"
+    },
+    "leaf": {
+      "accentA": "fairyBlue",
+      "accentB": "markerLemon",
+      "accentC": "blossomPink",
+      "film": "bubbleSkin"
+    },
+    "boing": {
+      "accentA": "ballPitA",
+      "accentB": "markerLemon",
+      "accentC": "stoneGreyLight",
+      "film": "bubbleSkin"
     }
   },
   "coilRestHeight": 0.10772,

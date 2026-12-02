@@ -24,6 +24,7 @@ cannot drift from the file.
 import json
 import math
 import os
+import re
 import struct
 import sys
 import traceback
@@ -443,6 +444,16 @@ def facts(s: float, body: Build.Body, spines: dict, sil: list) -> dict:
     return f
 
 
+def palette_keys() -> set[str]:
+    """The keys of ``PALETTE`` in src/core/palette.ts, the colours' one owner."""
+    text = open(os.path.join(K.REPO, "src", "core", "palette.ts"), encoding="utf-8").read()
+    start = text.index("export const PALETTE = {")
+    body = text[start:text.index("} as const;", start)]
+    keys = set(re.findall(r"^  (\w+):", body, flags=re.MULTILINE))
+    assert keys, "no keys found in PALETTE"
+    return keys
+
+
 def write_personas(fx: dict):
     """The runtime tables, one owner for the game: frame indices, faces, personas."""
     def frames(names):
@@ -454,7 +465,9 @@ def write_personas(fx: dict):
     out = {
         "$comment": "Written by art/blend/keeb_kerb_export.py from keeb_kerb_constants.py; do not edit. "
                     "Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, "
-                    "quaternions glTF (x, y, z, w) local to the named node.",
+                    "quaternions glTF (x, y, z, w) local to the named node. `slots`: each COLOR_0 slot's key, "
+                    "decode a vertex colour by the nearest key. `accents`: colour names, which resolve against "
+                    "PALETTE in src/core/palette.ts (the colours' only owner).",
         "atlas": {
             "width": K.ATLAS_COLS * K.ATLAS_CELL, "height": K.ATLAS_ROWS * K.ATLAS_CELL,
             "cols": K.ATLAS_COLS, "rows": K.ATLAS_ROWS, "eyeRow": 0, "mouthRow": 2,
@@ -463,6 +476,8 @@ def write_personas(fx: dict):
         "eyeFrames": frames(K.EYE_FRAMES),
         "mouthFrames": frames(K.MOUTH_FRAMES),
         "expressions": {name: dict(f) for name, f in K.EXPRESSIONS.items()},
+        "slots": {name: list(key) for name, (key, _) in K.SLOTS.items()},
+        "accents": {form: dict(K.FORM_ACCENTS[form]) for form in K.FORMS},
         "coilRestHeight": round(fx["coil_rest"], 5),
         "personas": {},
     }
@@ -488,9 +503,21 @@ def write_personas(fx: dict):
     for name, f in [*back["expressions"].items(), *back["personas"].items()]:
         assert f["eyes"] in back["eyeFrames"] and f["blink"] in back["eyeFrames"], f"{name}: eye frame"
         assert f["mouth"] in back["mouthFrames"], f"{name}: mouth frame"
+    palette = palette_keys()
+    accent_slots = {name for name, (_, look) in K.SLOTS.items() if look is None and name != "face"}
+    for form, accents in back["accents"].items():
+        assert set(accents) == accent_slots, f"{form}: accents {sorted(accents)}, want {sorted(accent_slots)}"
+        missing = [c for c in accents.values() if c not in palette]
+        assert not missing, f"{form}: {missing} are not PALETTE keys"
+    keys = list(back["slots"].items())
+    for i, (a, ka) in enumerate(keys):
+        assert all(c in (0.0, 0.5, 1.0) for c in ka), f"slot {a}: key {ka}"
+        for b, kb in keys[i + 1:]:
+            assert max(abs(x - y) for x, y in zip(ka, kb)) >= 0.5, f"slots {a} and {b} are too close"
     for form, p in back["personas"].items():
         assert all(abs(sum(c * c for c in q) - 1) < 1e-4 for q in p["quaternions"].values()), f"{form}: a quaternion is not unit"
-    print(f"wrote {os.path.relpath(PERSONAS_JSON, K.REPO)}: {len(back['expressions'])} expressions, {len(back['personas'])} personas")
+    print(f"wrote {os.path.relpath(PERSONAS_JSON, K.REPO)}: {len(back['expressions'])} expressions, {len(back['personas'])} personas, "
+          f"{len(back['slots'])} slots, accents for {len(back['accents'])} looks (all PALETTE keys)")
 
 
 def write_contract(fx: dict, reports: dict):
@@ -535,6 +562,13 @@ def write_contract(fx: dict, reports: dict):
             f"ears (raise, back) L {v['ears'][0]} R {v['ears'][1]}; arms (raise, forward) L {v['arms'][0]} R {v['arms'][1]}; item (pitch, roll) {v['item']}.",
         ]
         lines.append("  " + "; ".join(f"`{k}` {q}" for k, q in p["quaternions"].items()))
+    lines += ["", "**COLOR_0 slots** (`SLOTS`; JSON `slots`). Accents per look are JSON `accents`, PALETTE names:", "",
+              "| slot | key (r, g, b) | base look paints it with | " + " | ".join(K.FORMS) + " |",
+              "|---|---|---|" + "---|" * len(K.FORMS)]
+    for name, (key, look) in K.SLOTS.items():
+        base = f"`{look}`" if look else ("white (atlas unmultiplied)" if name == "face" else "—")
+        per = " | ".join(f"`{K.FORM_ACCENTS[f][name]}`" if name in K.FORM_ACCENTS[f] else "" for f in K.FORMS)
+        lines.append(f"| `{name}` | {', '.join(f'{c:g}' for c in key)} | {base} | {per} |")
     lines += ["", "**Expressions** (`EXPRESSIONS`; `figure.ts`'s names, plus `inhaling`):", "",
               "| expression | eyes | mouth | cheekPuff | inhale | blink |", "|---|---|---|---|---|---|"]
     for name, f in K.EXPRESSIONS.items():

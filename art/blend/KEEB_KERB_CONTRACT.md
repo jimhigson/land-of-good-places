@@ -130,20 +130,14 @@ slot**; the game paints the slot. Each channel of a key is exactly 0, 0.5 or
 some channel, so decode by **nearest key**. Anything within 0.25 per channel
 is unambiguous.
 
-| slot | key (r, g, b) | painted with (base look) |
-|---|---|---|
-| `checkA` | 1, 1, 0 | `checkA` (and the arms) |
-| `checkB` | 1, 0, 1 | `checkB` |
-| `face` | 1, 1, 1 | white: the atlas shows unmultiplied |
-| `ear` | 1, 0, 0 | `bodyShade` / a power's `ear` |
-| `earInner` | 1, 0.5, 0 | `earInner` |
-| `boot` | 0, 1, 0.5 | `boot` |
-| `cuff` | 0, 0.5, 1 | `bootCuff` / a power's `cuff` |
-| `stem` | 0, 0.5, 0 | `sproutStem` |
-| `leaf` | 0.5, 1, 0 | `sproutLeaf` |
-| `paw` | 0.5, 0.5, 1 | `face` (cream mitten tips) |
-| `accentA`, `accentB`, `accentC` | 0,0,1 · 0,1,1 · 0.5,0,1 | a power's own things (proposed names in `FORM_ACCENTS`) |
-| `film` | 0, 0, 0 | the bubble film: see-through |
+The slot table is in the measured facts and, for the game, in
+`keebKerbPersonas.json` as `slots` (slot name to its key). Each power's
+`accentA`, `accentB`, `accentC` and `film` colours are its `accents` there.
+Those are **PALETTE key names** from `src/core/palette.ts`, so resolve them
+against `PALETTE`: it is the colours' only owner, and the export fails if a
+name is not one of its keys. The base slots (checks, ears, boots, cuffs,
+sprout, paws) are painted from `look.ts` and `outfits.ts`; `face` stays
+white so the atlas shows unmultiplied, and `film` is see-through.
 
 - **Vertices are split at every slot edge** (COLOR_0 is per face corner in
   Blender, so the exporter duplicates them), so keys never blend across a
@@ -240,6 +234,8 @@ writes it, so never copy a number out of this file. It holds:
   `eyeRow` or `mouthRow`.
 - `eyeFrames` and `mouthFrames`: frame name to index.
 - `expressions`: the face table above.
+- `slots`: each COLOR_0 slot's [r, g, b] key.
+- `accents`: each power's accent and film colours, as PALETTE names.
 - `coilRestHeight`.
 - `personas`, one per look, each with:
   - `expression`, and its face spelled out (`eyes`, `mouth`, `cheekPuff`,
@@ -390,6 +386,25 @@ Measured on the export of src/art/assets/keebKerb.glb and src/art/assets/keebKer
   `middle` (0.0498, -0.00424, 0.08479, 0.99514); `ear-L-0` (0.05032, -0.03261, 0.54286, 0.83768); `ear-R-0` (0.05032, 0.03261, -0.54286, 0.83768); `keebKerb-arm-L` (-0.15333, -0.54343, 0.22412, 0.79432); `keebKerb-arm-R` (-0.15333, 0.54343, -0.22412, 0.79432); `item in hand-R` (0.15333, -0.54343, 0.22412, 0.79432)
 - **boing**: expression `gleeful` (eyes `sparkly`, mouth `hugeGrin`, cheekPuff 0.0, inhale 0.0, blink `shut`); nod -0.1, tilt -0.06, stretch 1.12 (`body` scale (0.9449, 1.12, 0.9449)), lift 0.1197 (body widths, boots too) and on her coils (coil rest height × the coils' Y scale); ears (raise, back) L (2.2, 0.1) R (1.95, 0.0); arms (raise, forward) L (1.7, 0.3) R (1.85, 0.3); item (pitch, roll) (0.0, 0.0).
   `middle` (-0.04996, -0.0015, -0.02996, 0.9983); `ear-L-0` (0.02267, -0.04454, 0.89009, 0.45303); `ear-R-0` (-0.0, -0.0, -0.8277, 0.56117); `keebKerb-arm-L` (-0.11227, -0.09863, 0.74284, 0.65257); `keebKerb-arm-R` (-0.11934, 0.08994, -0.78965, 0.59508); `item in hand-R` (0.11934, -0.08994, 0.78965, 0.59508)
+
+**COLOR_0 slots** (`SLOTS`; JSON `slots`). Accents per look are JSON `accents`, PALETTE names:
+
+| slot | key (r, g, b) | base look paints it with | bubble | spark | leaf | boing |
+|---|---|---|---|---|---|---|
+| `checkA` | 1, 1, 0 | `checkA` |  |  |  |  |
+| `checkB` | 1, 0, 1 | `checkB` |  |  |  |  |
+| `face` | 1, 1, 1 | white (atlas unmultiplied) |  |  |  |  |
+| `ear` | 1, 0, 0 | `bodyShade` |  |  |  |  |
+| `earInner` | 1, 0.5, 0 | `earInner` |  |  |  |  |
+| `boot` | 0, 1, 0.5 | `boot` |  |  |  |  |
+| `cuff` | 0, 0.5, 1 | `bootCuff` |  |  |  |  |
+| `stem` | 0, 0.5, 0 | `sproutStem` |  |  |  |  |
+| `leaf` | 0.5, 1, 0 | `sproutLeaf` |  |  |  |  |
+| `paw` | 0.5, 0.5, 1 | `face` |  |  |  |  |
+| `accentA` | 0, 0, 1 | — | `fairyPink` | `stoneGreyLight` | `fairyBlue` | `ballPitA` |
+| `accentB` | 0, 1, 1 | — | `blossomWhite` | `flowerYellow` | `markerLemon` | `markerLemon` |
+| `accentC` | 0.5, 0, 1 | — | `fairyPink` | `woodLight` | `blossomPink` | `stoneGreyLight` |
+| `film` | 0, 0, 0 | — | `bubbleSkin` | `bubbleSkin` | `bubbleSkin` | `bubbleSkin` |
 
 **Expressions** (`EXPRESSIONS`; `figure.ts`'s names, plus `inhaling`):
 
