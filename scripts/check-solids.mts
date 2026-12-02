@@ -158,51 +158,51 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  * - `parapets-to-ground` (park): every bridge parapet piece twinned from the
  *   ground up, straight across the open arch, as before the tunnel was
  *   modelled — clause 12 must find her stopped under a bridge.
- * - `train-ignores-her`, `train-ignores-pets`, `train-ignores-npcs` (park): the
+ * - `train-ignores-her`, `train-ignores-pets`, `train-ignores-npcs` (train): the
  *   train no longer looking out for her, for her line (her parade never
  *   introduced to it — the review's M5), or for the crowd — clause 8 must find
  *   it run into each.
- * - `platform-holds-train` (park): her platform counted as the line — standing
+ * - `platform-holds-train` (train): her platform counted as the line — standing
  *   on one, she reads as on the line's middle, so the train waits for her
  *   where its chip stands her, as it once waited for a child of the crowd
  *   idling at a platform's edge — clause 8's every-station case must find it
  *   never leaving a station she stands at.
- * - `pets-count-aboard` (park): her companion counted as standing while it
+ * - `pets-count-aboard` (train): her companion counted as standing while it
  *   rides beside her — clause 8's ride must find the train never leaving.
- * - `pets-stay-out` (park): no backpack — every ride taken as no ride, so her
+ * - `pets-stay-out` (train): no backpack — every ride taken as no ride, so her
  *   line walks the track behind the train, the blocker as it was — clause 8's
  *   ride must find it.
- * - `ghost-train` (park): the train's pieces registered in a world of their
+ * - `ghost-train` (train): the train's pieces registered in a world of their
  *   own — clause 13 must find her walking through it.
- * - `frozen-train` (park): its pieces never moved after clause 8 — clause 13
+ * - `frozen-train` (train): its pieces never moved after clause 8 — clause 13
  *   must find her walking through it where it has gone on to.
- * - `train-ignores-on-top` (park): the train blind to anybody higher than its
+ * - `train-ignores-on-top` (train): the train blind to anybody higher than its
  *   floor — clause 13 must find it leaving with her standing on it.
- * - `riders-sit-on-her` (park): a child of the crowd takes a seat in the
+ * - `riders-sit-on-her` (train): a child of the crowd takes a seat in the
  *   carriage she is standing on, as before (`ParkTrain.upOn` always no) —
  *   clause 13's standing on it must find her shouldered off it. Seed 5 boards
  *   no child there while she stands: run it on seed 2 (`LGP_SEED=2`).
- * - `train-blind-mid-jump` (park): only the lookout's half of the fix
+ * - `train-blind-mid-jump` (train): only the lookout's half of the fix
  *   reverted — her height where she is drawn, not where she stands; the new
  *   band kept — clause 13's jumping on it, her line in her backpack, must
  *   find it pulling away under her.
- * - `train-band-two-metres` (park): only the old 2 m band, her standing
+ * - `train-band-two-metres` (train): only the old 2 m band, her standing
  *   height kept — clause 13's jumping on it must find it leaving with her on
  *   its funnel's rim (2.26–2.38 m over the rails on seed 5: out of the old
  *   reach while she stands there, never mind jumps).
- * - `train-ignores-her-line` (park, from clause 13): her and her line out of
+ * - `train-ignores-her-line` (train, from clause 13): her and her line out of
  *   the train's lookout — clause 13's drops beside it, after its dwell, her
  *   line in her backpack, must find it moving while she is beside it.
  * - `low-vault` (park): a solid ceiling under each tunnel's arch, 0.35 m under
  *   the drawn soffit as the vault's foot once stood, low enough to reach —
  *   clause 12's standing jumps must find a ceiling under the drawn soffit.
- * - `child-left-on-line` (park): the crowd never takes a child off the line
+ * - `child-left-on-line` (train): the crowd never takes a child off the line
  *   (`NpcSystem.offTheLine` does nothing) — clause 8's child, let go, must
  *   find the train standing for them for good.
- * - `hover-any-air` (park): the hover rescue as it was — any second in the
+ * - `hover-any-air` (train): the hover rescue as it was — any second in the
  *   air within its span, nothing pushing her — clause 13's hopping under a
  *   canopy must find a rescue.
- * - `put-down-ignores-train` (park): the put-down rule asked of the world
+ * - `put-down-ignores-train` (train): the put-down rule asked of the world
  *   without the train in it — clause 13 must find a put-down, or a rescue,
  *   leaving her inside it or wedged against it.
  * - `spawn-highest` (park): a spawn asked from `Infinity`, as it was — clause 10.
@@ -246,17 +246,24 @@ const SKIP_CENSUS = process.env['SOLIDS_SKIP_CENSUS'] === '1';
 const ONLY_SPACES = (process.env['SOLIDS_SPACES'] ?? '').split(',').map((word) => word.trim()).filter(Boolean);
 
 /**
- * **Which part of the check this run is: `--part=core` or `--part=park`** — or
- * every clause, with no `--part`. The chain runs the two as two steps, so that
- * each fits a CI shard on its own:
+ * **Which part of the check this run is: `--part=core`, `--part=park` or
+ * `--part=train`** — or every clause, with no `--part`. Each runs as a step of
+ * its own, so that each fits where it runs:
  *
  * - `core` (`check:solids`): clauses 1, 3, 5 and 7, the census (4, with 2 and
  *   6 over what it reached) inside every building — the castle's floors, the
  *   hotel's lobby, the library, the reptile house — and the jet pack's report.
  * - `park` (`check:solids-park`): the census of the park, with 2 and 6 over
- *   what it reached.
+ *   what it reached, and clauses 9 to 12 — on the default seed, because the
+ *   census is minutes a seed.
+ * - `train`: clauses 8 and 13, the train and its stations — **on every seed**,
+ *   asked by the procgen suite of each one's park (`test/procgen/invariants.ts`,
+ *   through `scripts/lib/solidsPart.mts`). They are about a minute a seed, and
+ *   while they ran on seed 5 alone seven of the other fifteen parks were red
+ *   on `main` with nothing that blocks a merge able to see it (#805). By hand:
+ *   `LGP_SEED=<n> node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=train`.
  */
-const PARTS = ['core', 'park'] as const;
+const PARTS = ['core', 'park', 'train'] as const;
 type Part = (typeof PARTS)[number];
 const PART_ASKED = process.argv.find((arg: string) => arg.startsWith('--part='))?.slice('--part='.length) ?? null;
 if (PART_ASKED !== null && !(PARTS as readonly string[]).includes(PART_ASKED)) {
@@ -265,7 +272,7 @@ if (PART_ASKED !== null && !(PARTS as readonly string[]).includes(PART_ASKED)) {
 }
 /** Does this run do `part`'s clauses? */
 const inPart = (part: Part): boolean => PART_ASKED === null || PART_ASKED === part;
-const STEP_OF: Readonly<Record<Part, string>> = { core: 'check:solids', park: 'check:solids-park' };
+const STEP_OF: Readonly<Record<Part, string>> = { core: 'check:solids', park: 'check:solids-park', train: "test:procgen's every seed" };
 
 let failures = 0;
 function say(ok: boolean, line: string): void {
@@ -1958,7 +1965,10 @@ function walkAlong(camera: IsoCamera, dx: number, dz: number): typeof STILL_INPU
   };
 }
 const SHE_IS = { player: null as Player | null, parade: null as Parade | null, camera: null as IsoCamera | null };
-if (inPart('park')) {
+if (inPart('train')) {
+  // The park's own leash, as the game sets it — and as the clauses before this
+  // one leave it when they run; asked alone (`--part=train`) nothing else has.
+  collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
   console.log('\n8. THE TRAIN — it stops short of anyone on the line, waits, goes on once they have gone, and with her pets out takes her all the way round and lets her off:');
   const train = world.train;
   const route = train.route;
@@ -2385,7 +2395,7 @@ if (inPart('park')) {
  *   between them — the wedge rescue frees her within a few seconds, and the
  *   train does not move while she is there.
  */
-if (inPart('park')) {
+if (inPart('train')) {
   console.log('\n13. THE TRAIN IS SOLID — she bumps it, stands on it, and is never wedged against it:');
   const player = SHE_IS.player;
   const parade = SHE_IS.parade;
