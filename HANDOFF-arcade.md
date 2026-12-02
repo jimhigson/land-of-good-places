@@ -210,6 +210,17 @@ All 16 of main's parks have such slots (fwg-main.log; tool fence-wall-gap.mts). 
 When everything else on #792 is green, tell the Overseer which reds are left and who owns each
 (bridge slot: split-out engineer; fence-boundary slot: split-out engineer; station/train: #807).
 
+## Branch sweep, seeds 14 and 15
+- 15: station canopy only (#807).
+- 14: station bench (#807), plus clause 9 'hopped her over instead of stepping up' at the wooden
+  wall (22.4, 62.6). Diagnosed (walkin-hop.mts): she DID step up onto wall A (centre 25.08,62.64);
+  then her lookahead at (22.864, 62.475) met the L's other arm (centre 22.09,59.95), 0.599 m over her
+  feet, so the engine hopped (line BUILDING_STEP_UP-STEP_MARGIN = 0.59). The check's L-corner
+  exemption asked > BUILDING_STEP_UP (0.62) instead: a check bug. Dropping the corner post changed
+  nothing (control). Fixed in 397be393 (one STEP_LINE). Proofs running: seed 14 full ->
+  main-sp/branch-14b.log (want clause 9 green); SOLIDS_PROVE=feet-judged LGP_SEED=6 -> prove-feet-judged-6.log
+  (must still find a step-high face hopped).
+
 ## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
 - Main shares every big plot with the branch at the same restart (only arcade + stalls after it
   differ), so draws pair. Control: warped start (LGP_WARP={"layoutRestart":k}) reproduces main r23
