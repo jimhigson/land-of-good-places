@@ -997,14 +997,22 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     const frames = await record(page, async () => {
       await drag(dx, dy);
       await waitGame(page, 0.4);
-      await tapAt(page, screen, 0, 0.6);
+      // Tap away from her: a tap on her is a tap on her, not a walk. Measured:
+      // after the drag up her feet sat at 0.22 of the desktop frame, right
+      // where a tap at 0.6 up lands, and the "then walk" walked 0.0 m.
+      const feetY = await page.evaluate(() => ((window as any).__frames.at(-1)?.feetY as number | undefined) ?? 0.5);
+      await tapAt(page, screen, 0, feetY < 0.5 ? -0.4 : 0.6);
       await waitGame(page, 2.5);
     });
     await page.evaluate(() => void ((window as any).__walkThroughSelection = false));
     const furthest = Math.max(...frames.map((f) => f.look));
     if (furthest < 1) note(`check:camera-framing: ${screen.name}: the drag ${name} did not move the view (${furthest.toFixed(2)} m)`);
     lookedFurthest = Math.max(lookedFurthest, furthest);
-    report(screen, judge(`drag ${name}, then walk`, frames, LOOK_BAND, false), frames);
+    const result = judge(`drag ${name}, then walk`, frames, LOOK_BAND, false);
+    if (result.walked < 1) {
+      result.fouls.push(`drag ${name}: the tap after the drag walked her only ${result.walked.toFixed(1)} m, so walking while the view is out was not measured`);
+    }
+    report(screen, result, frames);
   }
   if (part('drag') && lookedFurthest < 1) {
     fouls.push(`${screen.name}: the drags never moved the view (furthest ${lookedFurthest.toFixed(2)} m), so the look-around was not measured`);
