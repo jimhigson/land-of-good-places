@@ -58,6 +58,7 @@ import {
   alongRun,
   pairKey,
   type ParkFacts,
+  type BridgeSlotPoint,
 } from './parkFacts.ts';
 import { offAxisGround, recutCarriers, type OffAxisGround } from '../../src/world/gridAxes.ts';
 import {
@@ -6618,6 +6619,78 @@ const nothingHangsIntoTheTunnel: Invariant = (facts) => {
     );
   }
 
+  return complaints;
+};
+
+/**
+ * **A child never wedges between the railway fence and a bridge abutment**
+ * (issue #813).
+ *
+ * The fence runs on under every bridge, about a metre in front of each
+ * abutment's inner face. She may hop the fence onto the line, and a jump back
+ * at the abutment brought her down in the slot between the two: about 1.0 m
+ * wide, against her 1.24 m, with the fence's rail higher than a step. The
+ * fence and the face held her there. The haunch over the slot never closed it;
+ * where her middle can be, the vault is more than 3 m up. Found by the
+ * census on PR #792's seed-5 park, and present at all 32 bridges of the 16
+ * parks.
+ *
+ * Measured on the built park ({@link ParkFacts.bridgeSlots}). Every point
+ * between an abutment's solid face and the fence, wherever there is room for
+ * her over it, is asked the game's own question: coming down there, is she
+ * held (`dropWedges`)? From wherever she came down free, walking at the line,
+ * or failing that jumping at it, must get her out: onto the line, or off the
+ * slot's end into the park. How many needed the jump is said on every run. The
+ * instrument's control is asserted too. It must find a wedge in a 1.0 m slot
+ * built on its own, and none in a 1.6 m one or on the open park beside each
+ * abutment. Otherwise a green run here would mean nothing.
+ */
+const aChildNeverWedgesBetweenTheFenceAndABridgeAbutment: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const slots = facts.bridgeSlots;
+  const { control } = slots;
+  if (!control.wedgedAtOneMetre) {
+    complaints.push('the instrument is blind: a knee-high fence and a tall face 1.0 m apart, built on their own, did not wedge her');
+  }
+  if (control.wedgedAtOnePointSix) {
+    complaints.push('the instrument is over-eager: a knee-high fence and a tall face 1.6 m apart wedged her, wider than she is');
+  }
+  if (control.openParkWedged > 0) {
+    complaints.push(`the instrument is over-eager: ${control.openParkWedged} of ${control.openParkAsked} drops on the open park beside the abutments wedged her`);
+  }
+  if (slots.bridges > 0 && slots.faces === 0) {
+    complaints.push(`${slots.bridges} bridge(s) built but no abutment face found among the solids, so no slot was asked`);
+  }
+  if (slots.faces > 0 && slots.points.length === 0) {
+    complaints.push(`${slots.faces} abutment face(s) found but no point between any of them and the fence was dropped into`);
+  }
+  const at = (p: BridgeSlotPoint): string => `/spawn?pos=${p.x.toFixed(2)},${p.floor.toFixed(2)},${p.z.toFixed(2)}&seed=${facts.seed}`;
+  const wedged = slots.points.filter((p) => p.wedged);
+  if (wedged.length > 0) {
+    complaints.push(
+      `${wedged.length} of ${slots.points.length} points between the railway fence and a bridge abutment wedge her when she comes down there ` +
+        `(slots ${Math.min(...wedged.map((p) => p.slotDepth)).toFixed(2)}–${Math.max(...wedged.map((p) => p.slotDepth)).toFixed(2)} m from face to fence, ` +
+        `against her ${(2 * PLAYER_RADIUS).toFixed(2)} m), e.g. ${wedged.slice(0, 3).map(at).join(', ')}`,
+    );
+  }
+  const kept = slots.points.filter((p) => !p.wedged && !p.out);
+  if (kept.length > 0) {
+    complaints.push(
+      `${kept.length} of ${slots.points.length} points she comes down free between the fence and an abutment, neither walking nor jumping at the line gets her out: ` +
+        kept
+          .slice(0, 3)
+          .map((p) => `from ${at(p)} she ended ${p.endedAt ? `at (${p.endedAt.map((v) => v.toFixed(2)).join(', ')})` : 'in the air'}`)
+          .join('; '),
+    );
+  }
+  process.stderr.write(
+    `fence-to-abutment slots, seed ${facts.seed}: ${slots.faces} abutment face(s) of ${slots.bridges} bridge(s), ` +
+      `narrowest ${Number.isFinite(slots.narrowest) ? `${slots.narrowest.toFixed(2)} m` : 'none measured'} from face to fence; ` +
+      `${slots.points.length} points dropped into (${slots.noRoom} more with no room for her over them, right under the haunch), ` +
+      `${wedged.length} wedged, ${slots.points.filter((p) => p.outBy === 'walking').length} walked out, ` +
+      `${slots.points.filter((p) => p.outBy === 'jumping').length} out only by jumping, ${kept.length} not out; control: 1.0 m ${control.wedgedAtOneMetre ? 'wedged' : 'NOT wedged'}, ` +
+      `1.6 m ${control.wedgedAtOnePointSix ? 'WEDGED' : 'free'}, open park ${control.openParkWedged}/${control.openParkAsked} wedged\n`,
+  );
   return complaints;
 };
 
@@ -13793,6 +13866,10 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'under a railway bridge one step never carries her further than a step, nor into its masonry',
     aStepUnderABridgeNeverCarriesHerFurtherThanAStep,
+  ],
+  [
+    'a child never wedges between the railway fence and a bridge abutment',
+    aChildNeverWedgesBetweenTheFenceAndABridgeAbutment,
   ],
   [
     'every modelled coping stone sits on the wall it caps',
