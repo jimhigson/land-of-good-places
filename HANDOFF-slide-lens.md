@@ -21,7 +21,25 @@ procgen backtracks — never shrink the ceiling; 3. check:pet-slide rides the wo
 reports to stderr which rider set the max; prove red on main's puff at seeds 1 and 6 FIRST;
 4. before/after screenshots of the puff on the seed-1 slide; preview; 5. then rebase #801 on it.
 
-## Plan
-- [ ] check: ride set = every pet that can ride (or worst measured), stderr names the max rider; red on main.
-- [ ] parade hands the solve the nearest rider's drawn extent (like nearestRiderBodyCentre); estimate from it.
-- [ ] sweep all 16 parks x riders; validate:parks; before/after screenshots; preview.
+## Done (commits on branch)
+- c5b4ef41 check: front of her line = every distinct body that walksInParade (dedup by measured box,
+  9 bodies on main), kitten+bunny behind; stderr line names the max rider + per-rider shares.
+- bd200633 fix: `Parade.nearestRiderBody(out: RiderBody)` (centre + 3 world half-axes from
+  `ParadeMember.bodyHalfAxes` = root.matrixWorld columns x own half-size measured at build);
+  `projectedRadius(halfAxes, view)` in petFraming.ts = ellipsoid-outline equivalent radius;
+  chaseEye uses it per candidate (PET_SCREEN_RADIUS only when no body). petSlide prints raster/estimate.
+- 8191bf64 `?pet=<species>` deep link ported from #801 (so `/slide?seed=1&pet=puff`).
+
+## Cost (why riding 9 bodies matters)
+One descent ~55-60 s locally (World build only ~3 s). 9 riders ~9-10 min. CI: shard 2 was 8 min,
+Parks jobs 5-6 min with a 20-min cap. Watch these; profile in scratchpad/slide-lens/prof/.
+
+## Screenshots
+Before/after taken with `/slide?seed=1&pets=7` (7th catalogue companion = Trilla the puff at front),
+1280x720, at ride distance 27 and 32 m (chase shots). Before worktree `.claude/worktrees/slide-lens-before`
+(detached origin/main). Dev servers: before :5862, after :5861 — kill by PID.
+
+## Todo
+- [ ] red proof on main (seeds 1, 6) -> scratchpad/slide-lens/red-main-seed*.txt
+- [ ] fix green on 0/1/6/canonical; all 16 parks (validate:parks); raster/estimate range -> CEILING_SAFETY?
+- [ ] upload shots to qa-screenshots slide-lens/; PR; preview; message main; rebase #801.
