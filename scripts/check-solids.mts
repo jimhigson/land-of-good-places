@@ -2590,7 +2590,8 @@ if (inPart('train')) {
     // Standing at a station: wait for it to come in to one.
     play(240, STILL_INPUT, 1 / 30, () => train.stoppedAt() !== null);
     const stopped = train.stoppedAt();
-    const station = stopped === null ? null : train.stations[stopped] ?? null;
+    const stationFirst = stopped === null ? null : train.stations[stopped] ?? null;
+    const station = stationFirst;
     if (!station) say(false, 'the solid train: it never stood at a station in 240 s');
     else {
       hold(true);
@@ -2601,12 +2602,14 @@ if (inPart('train')) {
         return [front - LOCO_LENGTH / 2, ...[0, 1, 2].map((i) => front - LOCO_LENGTH / 2 - (LOCO_LENGTH / 2 + CAR_GAP + CARRIAGE_LENGTH / 2 + i * (CARRIAGE_LENGTH + CAR_GAP)))];
       };
       const nose = train.noseDistance();
-      const carCentres = carsNow();
       const tail = nose - LOCO_LENGTH - 3 * CARRIAGE_LENGTH - 3 * CAR_GAP;
       // --- walking into it standing, from the platform at each carriage ---
+      // At both stations (#805): asked at the first it stood at alone, seeds
+      // whose other platform let her into a carriage stayed green.
+      const walkInAt = (station: NonNullable<typeof stationFirst>): void => {
       const bumped: string[] = [];
       let asked = 0;
-      for (const centre of carCentres.slice(1)) {
+      for (const centre of carsNow().slice(1)) {
         // Square off the line at the carriage's middle, on the platform's side:
         // straight at its side. Aimed at the line from the chip's stand spot,
         // the walk ran slantwise along a carriage further down the platform,
@@ -2648,9 +2651,32 @@ if (inPart('train')) {
             through = true;
           }
         });
-        if (through || deepest > 0.03) bumped.push(`at the carriage ${route.wrap(centre).toFixed(1)} m round: ${through ? `through to its far side at ${throughAt}, ` : ''}${deepest.toFixed(2)} m inside it (from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}), the train moved ${route.forwardGap(noseBefore, train.noseDistance()).toFixed(2)} m${deepestAt ? `; deepest ${deepestAt}` : ''})`);
+        // **Where the walk ends, not up on it: none of it in her**, a step or
+        // not. `insideTrain` passes over a piece within a step by design —
+        // she walks up onto it — so alone it could not see her stood at a
+        // platform's edge with half her body in a carriage whose rim was a
+        // step she never got her feet onto, the gap between the deck and the
+        // carriage a drop she would not take (#805).
+        const end = player.position;
+        let endInside = 0;
+        let endTop = 0;
+        const endOn = pieces.some((piece) => piece.standsAt(end.x, end.z) && end.y >= piece.topAt(end.x, end.z) - 0.1);
+        if (!endOn && !player.isAirborne) {
+          for (const piece of pieces) {
+            if (piece.topAt(end.x, end.z) - end.y <= 0.05 || end.y < piece.baseAt(end.x, end.z) - KID_HEIGHT) continue;
+            const inside = piece.depthAt(end.x, end.z) + PLAYER_RADIUS;
+            if (inside > endInside) {
+              endInside = inside;
+              endTop = piece.topAt(end.x, end.z) - end.y;
+            }
+          }
+        }
+        const endNote = endInside > 0.03 ? `, and ends the walk ${endInside.toFixed(2)} m inside a piece ${endTop.toFixed(2)} m over her feet, not up on it, at (${end.x.toFixed(2)}, ${end.y.toFixed(3)}, ${end.z.toFixed(2)})` : '';
+        if (through || deepest > 0.03 || endInside > 0.03) bumped.push(`at the carriage ${route.wrap(centre).toFixed(1)} m round: ${through ? `through to its far side at ${throughAt}, ` : ''}${deepest.toFixed(2)} m inside it${endNote} (from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}), the train moved ${route.forwardGap(noseBefore, train.noseDistance()).toFixed(2)} m${deepestAt ? `; deepest ${deepestAt}` : ''})`);
       }
       say(asked > 0 && bumped.length === 0, `walking into it standing at ${station.name}, from the platform at ${asked} carriage(s): she bumps its side, or steps up onto it where the platform is a step below its rim — never inside it, never through it${bumped.length ? ` — ${bumped.join('; ')}` : ''}`);
+      };
+      walkInAt(station);
       // --- and along the line at its nose and its tail ---
       const ends: string[] = [];
       for (const [label, start, toward] of [['its nose', nose + 6, -1], ['its tail', tail - 6, 1]] as const) {
@@ -2668,6 +2694,20 @@ if (inPart('train')) {
         if (deepest > 0.03) ends.push(`${label}: ${deepest.toFixed(2)} m inside it, at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})`);
       }
       say(ends.length === 0, `walking into it along the line: at its nose and its tail she is never inside it${ends.length ? ` — ${ends.join('; ')}` : ''}`);
+      // And at the other station, the train let go to it and held there.
+      hold(false);
+      play(240, STILL_INPUT, 1 / 30, () => {
+        const at = train.stoppedAt();
+        return at !== null && train.stations[at] !== station;
+      });
+      const otherAt = train.stoppedAt();
+      const other = otherAt === null ? null : train.stations[otherAt] ?? null;
+      if (!other || other === station) say(false, `walking into it standing: it never stood at a second station in 240 s — ${whereItIs()}`);
+      else {
+        hold(true);
+        play(4, STILL_INPUT, 1 / 30);
+        walkInAt(other);
+      }
       // --- standing on it, and jumping on it: every top on it she fits on ---
       // Up on it by a hand, as a jump from its platform puts her (the put-down
       // rule never stands her on a train: the router knows nothing that
@@ -2742,7 +2782,7 @@ if (inPart('train')) {
       };
       const standings: string[] = [];
       const askedOn: string[] = [];
-      let stop: Stop = station;
+      let stop: Stop = other && other !== station ? other : station;
       const passedBy: string[] = [];
       for (let stops = 0; stops < 2; stops += 1) {
         for (const spot of spotsAt(stop, KID_HEIGHT + 0.1)) {
