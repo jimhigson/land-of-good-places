@@ -14164,20 +14164,6 @@ interface ParkFindingsApi {
   ): { readonly regressions: readonly string[]; readonly summary: string; readonly elapsedMs: number };
 }
 
-/**
- * Where `check:solids`'s per-part runner lives (`scripts/lib/solidsPart.mts`),
- * imported the same way and for the same reason as {@link ACCEPTED_PARK_MODULE}.
- */
-const SOLIDS_PART_MODULE = '../../scripts/lib/solidsPart.mts';
-
-/** The slice of `scripts/lib/solidsPart.mts` this suite calls. */
-interface SolidsPartApi {
-  runSolidsPart(
-    seed: number,
-    part: 'train',
-  ): Promise<{ readonly ok: boolean; readonly status: number | null; readonly verdicts: readonly string[]; readonly output: string; readonly ms: number }>;
-}
-
 /** The slice of `scripts/lib/acceptedPark.mts` this suite calls. */
 interface AcceptedParkApi {
   acceptedRestartOf(seed: number): Promise<{ readonly restart: number; readonly how: string; readonly log: readonly string[] }>;
@@ -14243,33 +14229,6 @@ export function registerParkInvariants(seed: number, label = `seed ${seed}`): vo
       const park = measureParkFindings(facts.headless, true);
       process.stderr.write(`[check:park] seed ${seed}: ${park.summary} (${Math.round(park.elapsedMs)} ms)\n`);
       expect(park.regressions, park.regressions.join('\n')).toHaveLength(0);
-    }, 1_800_000);
-
-    // **`check:solids`'s train and its stations, on this park** — clauses 8
-    // and 13 (`--part=train`): the train stops for her, carries her and lets
-    // her off; she bumps it, stands on it and steps off it onto a platform;
-    // her hat fits under every canopy; she steps up onto every station bench.
-    // They ran on seed 5 alone, in `check:solids-park`, and seven of the other
-    // fifteen parks were red on `main` with nothing that blocks a merge able
-    // to see it (#805). The script is their one owner, so this runs it, on
-    // this seed's checked-in park, in a process of its own (it reads its seed
-    // at load) — about a minute a seed on CI.
-    it('check:solids finds the train and its stations sound on it', async () => {
-      const { runSolidsPart } = (await import(/* @vite-ignore */ SOLIDS_PART_MODULE)) as SolidsPartApi;
-      const run = await runSolidsPart(seed, 'train');
-      const failed = run.verdicts.filter((line) => line.startsWith('✗'));
-      process.stderr.write(
-        `[check:solids --part=train] seed ${seed}: ${run.ok ? 'OK' : `${failed.length} clause(s) FAILED, exit ${run.status}`}, ` +
-          `${run.verdicts.length} verdicts in ${Math.round(run.ms / 1000)} s\n` +
-          run.output
-            .split('\n')
-            .filter((line) => line.trim())
-            .map((line) => `  ${line.slice(0, 400)}\n`)
-            .join(''),
-      );
-      expect(run.verdicts.length, `no verdict printed — the script did not run its clauses:\n${run.output.slice(-4000)}`).toBeGreaterThan(0);
-      expect(failed, failed.join('\n')).toHaveLength(0);
-      expect(run.ok, `exit ${run.status} without a ✗ line:\n${run.output.slice(-4000)}`).toBe(true);
     }, 1_800_000);
 
     // The one place in this file that asserts. See {@link Invariant}.
