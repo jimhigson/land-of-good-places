@@ -236,6 +236,9 @@
     "pack:keeb-kerb": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-keeb-kerb-asset.mts",
     "blend:keeb-kerb": "blender --background --factory-startup --python-exit-code 1 --python art/blend/keeb_kerb_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/keeb_kerb_export.py && pnpm run pack:keeb-kerb",
     "render:keeb-kerb": "blender --background --factory-startup --python-exit-code 1 --python art/blend/keeb_kerb_render.py",
+    "pack:claw-machine": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-claw-machine-asset.mts",
+    "blend:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_export.py && pnpm run pack:claw-machine",
+    "render:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_render.py",
     "check:doorframes-glb": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-doorframes-glb.mts",
     "check:doorframes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-doorframes.mts"
   },

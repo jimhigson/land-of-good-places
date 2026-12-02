@@ -54,16 +54,24 @@ export const CLAW_CABLE_REST = 0.16;
 /** The `claw` node's pivot (the top of its head) at rest: `CLAW_GANTRY_Y − CLAW_CABLE_REST`. */
 export const CLAW_REST_Y = 1.8;
 /** The lowest the `claw` pivot may go: here the open prongs' tips touch the pit floor. */
-export const CLAW_LOWEST_Y = 1.32;
+export const CLAW_LOWEST_Y = 1.331;
 /** Each prong turns this far about its own local X to close: the tips meet. 0 is open, as built. */
-export const CLAW_PRONG_CLOSED = 0.6;
+export const CLAW_PRONG_CLOSED = 0.53;
 /** ... and this far to grip a prize whose centre is level with the tips. */
-export const CLAW_PRONG_GRIP = 0.25;
+export const CLAW_PRONG_GRIP = 0.19;
 
 // --- the prizes, the chute and the prize door -----------------------------------
 
-/** A prize capsule's radius. Its node origin is its centre. */
+/**
+ * A prize capsule's radius. The grabbable capsule is two cups: `prize-capsule-bottom`'s
+ * origin is the capsule's centre, and `prize-capsule-top` (the lid) has its origin on
+ * its hinge, on the seam at the back.
+ */
 export const CLAW_PRIZE_RADIUS = 0.09;
+/** Inside the cups: any prize fits if it stays within this of the bottom's origin. */
+export const CLAW_PRIZE_ROOM = 0.083;
+/** The lid opens by turning about its own local X by minus up to this. Further, its lip folds onto the cup. */
+export const CLAW_CAPSULE_LID_OPEN = 2.4;
 /** The chute: a round well in the front-left corner (her left hand), inside the play area. */
 export const CLAW_CHUTE_X = -0.48;
 export const CLAW_CHUTE_Z = 0.26;
@@ -77,10 +85,5 @@ export const CLAW_DOOR_HALF_WIDTH = 0.125;
 export const CLAW_DOOR_BOTTOM_Y = 0.305;
 /** The door hangs from a hinge along its top edge, at this height. */
 export const CLAW_DOOR_TOP_Y = 0.615;
-
-// --- where she plays -----------------------------------------------------------
-
-/** Where she stands to play: x 0, z this, her feet on the floor. */
-export const CLAW_MACHINE_STAND_Z = 1.55;
-/** Her facing there (`Player.facing`, degrees): looking along −Z, into the machine. */
-export const CLAW_MACHINE_STAND_FACING = 180;
+/** It swings out towards her by turning about its own local X by minus up to this, and stays inside the footprint. */
+export const CLAW_DOOR_OPEN = 0.85;
