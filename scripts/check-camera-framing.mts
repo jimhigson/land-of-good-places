@@ -33,6 +33,10 @@
  * same frames: **no snap** (the camera never moves further in a frame than she
  * could) and **no shake** (the park never oscillates on screen).
  *
+ * And she goes **through the door of each of the four buildings**
+ * ({@link throughTheDoors}): the view must open where it will stay, not open
+ * low and rise up her for a second after.
+ *
  * And one part needs no browser at all: the band's own solve, on the real
  * `IsoCamera` in node, under a shot that turns the camera's yaw up to 180
  * degrees off its own ({@link bandUnderATurnedShot}).
@@ -77,22 +81,39 @@
  *   at her fastest over the last second, plus {@link SNAP_FLOOR_M}. A follow
  *   cannot outrun the thing it follows; a camera that jumps does.
  * - **No shake.** That same point, in **CSS pixels** on screen, is measured
- *   each frame against the straight line from where it was the frame before to
- *   where it is the frame after (interpolated in time, so a ragged frame rate is
- *   not motion). It may not swing from one side of that line to the other
+ *   each frame against the straight line through where it was a little before
+ *   and where it is a little after (interpolated in time, so a ragged frame
+ *   rate is not motion) — "a little" being the next frame either side, ±25 ms
+ *   and ±50 ms at once ({@link SHAKE_SPANS_S}), whichever shows the frame
+ *   furthest off. It may not swing from one side of that line to the other
  *   {@link SHAKE_REVERSALS} times inside {@link SHAKE_WINDOW_S} (or inside
  *   four frames, where a slow runner's four frames are longer), counting only
- *   deviations over {@link SHAKE_FLOOR_PX}. That is any oscillation from about
- *   4 Hz up, whatever its period in frames and **whether or not the park is
- *   moving**: a steady or easing follow sits on the line, and a corner, a start
- *   or a bump is one deviation. Only the part of a swing beyond her own counts
- *   (her feet against that point, through the same lens): a camera following
- *   a child whose walk stutters — as it does on the bridge's slope at twelve
- *   frames a second — is following, not shaking. The first version only saw motion reversing on
+ *   deviations over {@link SHAKE_FLOOR_PX}. That holds **whether or not the
+ *   park is moving**: a steady or easing follow sits on the line, and a
+ *   corner, a start or a bump is one deviation. Only the part of a swing
+ *   beyond her own counts (her feet against that point, through the same
+ *   lens): a camera following a child whose walk stutters — as it does on the
+ *   bridge's slope at twelve frames a second — is following, not shaking.
+ *
+ *   **What it can see, in numbers.** Against the ±50 ms chord a sine of
+ *   amplitude A sits A·(1 − cos 2πf·50 ms) off its path: 0.19 A at 4 Hz,
+ *   0.69 A at 8 Hz, the whole of A from 10 Hz, where the shorter spans take
+ *   over. So with the 1 px floor a sway is caught from about ±5 px at 4 Hz
+ *   and ±1.5 px at 8 Hz, at any frame rate fast enough to have frames 50 ms
+ *   apart; below 4 Hz two swings no longer fit in the window, and that is a
+ *   drift, which the band owns. Measured at 120 fps, desktop, closest zoom
+ *   (±3 cm is ±6.5 px there): 4 Hz caught with 4 reversals, 8 Hz with 7 to
+ *   8, 15 Hz with 10 to 12.
+ *
+ *   It took three tries. The first version only saw motion reversing on
  *   *every* frame, and a ±3 cm wobble four frames long — 13 px a step at the
  *   closest zoom — walked straight past it (PR #793 review); a rule on the
  *   direction of motion alone still missed that wobble walking sideways, where
- *   it rides on 13 px a frame of follow and only ever stutters.
+ *   it rides on 13 px a frame of follow and only ever stutters. The third
+ *   drew the line from the frame before to the frame after only, and against
+ *   so short a chord a smooth sway's deviation shrinks as (2πf·dt)²: at 120 fps
+ *   an 8 Hz ±6.5 px sine stayed under the floor and passed (PR #793
+ *   re-review) — a rule that got blinder as the frame rate rose.
  *
  * Both are taken with the camera's breath held still (`IsoCamera.breath`, the
  * test hook it exists for), so the motion measured is the follow's alone.
@@ -113,6 +134,12 @@
  * - `=wobble` is the shake that hid from the first version: ±3 cm sideways in
  *   a square wave four frames long, only while she walks faster than 6 m/s —
  *   the closest-zoom walks must go red on the shake clause.
+ * - `=sine` is the sway that hid from the third: ±3 cm sideways in a smooth
+ *   8 Hz sine (`CHECK_CAMERA_FRAMING_SINE_HZ=n` for another), the same while
+ *   she walks fast — the closest-zoom walks must go red on the shake clause.
+ * - The doors part is proved against the camera before PR #793's re-review
+ *   (`git show 4a532e7e:src/core/IsoCamera.ts`): all four doors go red,
+ *   the view rising 3.5 to 3.7 m up her after the snap.
  * - `=no-recap` switches off the per-frame zoom cap (`IsoCamera.capPlayerZoom`);
  *   the `reframe` cases must go red, her feet in the bottom strip.
  *
@@ -144,6 +171,8 @@ const SEED = Number(process.env.CHECK_CAMERA_FRAMING_SEED ?? CANONICAL_PARK_SEED
 const MUTATE = process.env.CHECK_CAMERA_FRAMING_MUTATE ?? '';
 const MUTATIONS = ['no-band', 'snap', 'shake', 'wobble', 'sine', 'no-recap'];
 if (MUTATE !== '' && !MUTATIONS.includes(MUTATE)) throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: ${MUTATIONS.join(', ')}`);
+/** `MUTATE=sine`'s frequency, Hz: 8 unless `CHECK_CAMERA_FRAMING_SINE_HZ` says otherwise — to find where the shake clause stops seeing. */
+const SINE_HZ = Number(process.env.CHECK_CAMERA_FRAMING_SINE_HZ ?? 8);
 /** `CHECK_CAMERA_FRAMING_ONLY=desktop` or `=iphone` runs one screen; anything else both. */
 const ONLY = process.env.CHECK_CAMERA_FRAMING_ONLY ?? '';
 /**
@@ -190,7 +219,7 @@ const SNAP_FLOOR_M = 0.02;
 const SHAKE_FLOOR_PX = 1;
 /** This many swings across the park's own path inside {@link SHAKE_WINDOW_S} is shake. */
 const SHAKE_REVERSALS = 3;
-const SHAKE_WINDOW_S = 0.3;
+const SHAKE_WINDOW_S = 0.4;
 /**
  * How far either side the park's own path is drawn from, at once: the next
  * frame, and these fixed times (see the shake clause in {@link judge}). `0`
@@ -324,7 +353,7 @@ function checkGameBands(): void {
  * holds its breath still. Installed once per page; `record` switches it on.
  */
 async function install(page: Page): Promise<void> {
-  await page.evaluate(async ({ mutate, draw }) => {
+  await page.evaluate(async ({ mutate, draw, sineHz }) => {
     const w = window as unknown as { game: any; __frames: unknown[]; __recording: boolean; __anchor: any };
     // The game's own module, from the dev server that is serving it — the same
     // instance the park imported, so `altitudeAt` is the park's ground.
@@ -408,7 +437,7 @@ async function install(page: Page): Promise<void> {
       // every sixty frames, one that rocks 0.15 m either way every frame, and
       // one that wobbles ±3 cm in a square wave four frames long while she
       // walks fast — the band-against-follow fight the review asked about —
-      // and one that sways ±3 cm in a smooth 8 Hz sine, the same while she
+      // and one that sways ±3 cm in a smooth sine (8 Hz), the same while she
       // walks fast: the wobble a one-frame chord missed at 120 fps (PR #793
       // re-review).
       const speed = Math.hypot(g.player.velocity.x, g.player.velocity.z);
@@ -418,7 +447,7 @@ async function install(page: Page): Promise<void> {
         const by =
           mutate === 'snap' ? 0.6 * Math.floor(mutated / 60)
           : mutate === 'shake' ? (mutated % 2 ? 0.15 : -0.15)
-          : mutate === 'sine' ? 0.03 * Math.sin(2 * Math.PI * 8 * elapsed)
+          : mutate === 'sine' ? 0.03 * Math.sin(2 * Math.PI * sineHz * elapsed)
           : Math.floor(mutated / 2) % 2 ? 0.03 : -0.03;
         lens.position.addScaledVector(this.right, by);
         lens.updateMatrixWorld();
@@ -458,7 +487,7 @@ async function install(page: Page): Promise<void> {
         })(),
       });
     };
-  }, { mutate: MUTATE, draw: DRAW });
+  }, { mutate: MUTATE, draw: DRAW, sineHz: SINE_HZ });
 }
 
 const gameTime = (page: Page): Promise<number> =>
@@ -1292,7 +1321,7 @@ if (THROTTLE > 1) note(`check:camera-framing: CPU throttled ${THROTTLE}x`);
 for (const name of ALL_PARTS) {
   if (!part(name)) note(`check:camera-framing: CHECK_CAMERA_FRAMING_PARTS leaves out "${name}" — it was NOT measured this run`);
 }
-say(`park seed ${SEED} (CHECK_CAMERA_FRAMING_SEED=n for another)${MUTATE ? `; MUTATED: ${MUTATE}` : ''}`);
+say(`park seed ${SEED} (CHECK_CAMERA_FRAMING_SEED=n for another)${MUTATE ? `; MUTATED: ${MUTATE}${MUTATE === 'sine' ? ` at ${SINE_HZ} Hz` : ''}` : ''}`);
 say(`band: feet <= ${BAND.feet}, head >= ${BAND.head}, side <= ${BAND.side}; looking around: feet <= ${LOOK_BAND.feet}, head >= ${LOOK_BAND.head}, side <= ${LOOK_BAND.side}`);
 for (const screen of SCREENS) {
   if (ONLY && ONLY !== screen.name) {
