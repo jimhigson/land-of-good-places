@@ -19,6 +19,12 @@
  * 5. **The genre's moves work on its own enemies and blocks**: inhale the first
  *    enemy and swallow it, spit a star that pops an enemy or breaks a star
  *    block, and a fall into a pit bubbles her back to the last flag touched.
+ * 6. **Copy abilities work the way Jim asked** (2 December): sucking in a
+ *    creature that carries one only fills her cheeks; X spits it, Down
+ *    swallows it and only then gives the ability. With an ability a tap of X
+ *    uses it on the let-go and holding X inhales (without zapping the target
+ *    first); swallowing another swaps, the old one popping out as a star that
+ *    can be sucked back in; Q drops one. Each of the four does what it says.
  *
  * The browser half — the real keyboard and thumb buttons, the completion event
  * and the programs — is `check:keeb-kerb-browser`.
@@ -32,9 +38,12 @@ import {
   createSim,
   stepSim,
   tileAt,
+  type Enemy,
   type KeebInput,
   type Sim,
 } from '../src/minigames/keebKerb/sim.ts';
+import type { Ability } from '../src/minigames/keebKerb/abilities.ts';
+import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 
 /** Game seconds a scripted run gets per level. The meadow takes about 26. */
 const LEVEL_TIME_LIMIT = 90;
@@ -188,9 +197,154 @@ for (const [index, definition] of LEVELS.entries()) {
   console.log(`${failures.length === 0 ? 'ok  ' : '    '} the moves: inhale, swallow, spit, break a star block, bubble home from a pit`);
 }
 
+// ------------------------------------------------------------ copy abilities
+{
+  const before = failures.length;
+  const meadow = LEVELS[0]!;
+  const IDLE: KeebInput = { move: 0, jump: false, action: false };
+  const press = (extra: Partial<KeebInput>): KeebInput => ({ ...IDLE, ...extra });
+  /** The meadow's first screen, flat ground at y = 2, with every creature put away. */
+  const sandbox = (): Sim => {
+    const sim = createSim(meadow);
+    for (const enemy of sim.level.enemies) {
+      enemy.state = 'gone';
+      enemy.respawn = 1e9;
+    }
+    sim.hero.x = 2;
+    sim.hero.y = 2;
+    sim.hero.facing = 1;
+    return sim;
+  };
+  /** Brings one creature out — the one carrying `ability`, or a plain walker — standing still at `x`. */
+  const summon = (sim: Sim, ability: Ability | null, x: number): Enemy | null => {
+    const enemy = sim.level.enemies.find((e) => e.ability === ability && (ability !== null || e.kind === 'walker'));
+    if (!enemy) return null;
+    enemy.state = 'alive';
+    enemy.x = x;
+    enemy.y = 2;
+    enemy.vx = 0;
+    enemy.vy = 0;
+    enemy.dizzy = 1e9;
+    return enemy;
+  };
+  const kindsIn = (sim: Sim, seconds: number, input: KeebInput | ((time: number) => KeebInput), until?: (s: Sim) => boolean): string[] => {
+    const kinds: string[] = [];
+    run(sim, seconds, (time) => (typeof input === 'function' ? input(time) : input), (s) => {
+      kinds.push(...s.events.map((event) => event.kind));
+      return until?.(s) ?? false;
+    });
+    return kinds;
+  };
+  /** One press of X, let go on the next step. */
+  const tapX = (sim: Sim): string[] => [...kindsIn(sim, STEP, press({ action: true })), ...kindsIn(sim, STEP, IDLE)];
+  const bubbles = (sim: Sim): number => sim.shots.filter((shot) => shot.active && shot.kind === 'bubble').length;
+
+  // 1. Sucking Bubbo in fills her cheeks and gives nothing yet.
+  const a = sandbox();
+  if (!summon(a, 'bubble', 4.6)) fail('abilities: the meadow has no Bubbo');
+  kindsIn(a, 2, press({ action: true }), (s) => s.hero.full);
+  kindsIn(a, 0.05, IDLE);
+  if (!a.hero.full || a.hero.mouthful !== 'bubble') fail(`abilities: holding X at Bubbo left full=${a.hero.full}, holding '${a.hero.mouthful}'`);
+  if (a.hero.ability !== null) fail(`abilities: sucking Bubbo in gave '${a.hero.ability}' before Down was pressed`);
+
+  // 2. …X spits it instead: a star, and no power.
+  const spat = sandbox();
+  summon(spat, 'bubble', 4.6);
+  kindsIn(spat, 2, press({ action: true }), (s) => s.hero.full);
+  kindsIn(spat, 0.05, IDLE);
+  const spitKinds = tapX(spat);
+  if (!spitKinds.includes('spit') || spat.hero.full || spat.hero.ability !== null) {
+    fail(`abilities: X while holding Bubbo did not spit it (spit: ${spitKinds.includes('spit')}, full ${spat.hero.full}, ability '${spat.hero.ability}')`);
+  }
+
+  // 3. …Down swallows it, and only now is Bubble hers.
+  const gulpKinds = kindsIn(a, 0.05, press({ down: true }));
+  kindsIn(a, 0.05, IDLE);
+  if (a.hero.ability !== 'bubble' || a.hero.full || !gulpKinds.includes('gulp') || !gulpKinds.includes('gain')) {
+    fail(`abilities: Down while holding Bubbo gave '${a.hero.ability}' (full ${a.hero.full}, events ${[...new Set(gulpKinds)].join(', ') || 'none'})`);
+  }
+
+  // 4. A tap of X uses Bubble on the let-go, not on the press, and the bubble pops a Mumble.
+  const mumble = summon(a, null, 6.5);
+  kindsIn(a, STEP, press({ action: true }));
+  const onPress = bubbles(a);
+  kindsIn(a, STEP, IDLE);
+  const onRelease = bubbles(a);
+  if (onPress !== 0 || onRelease !== 1) fail(`abilities: a tap of X with Bubble blew ${onPress} bubble(s) on the press and ${onRelease} by the let-go, expected 0 then 1`);
+  kindsIn(a, 1.2, IDLE, () => mumble?.state === 'gone');
+  if (mumble && mumble.state !== 'gone') fail(`abilities: a blown bubble did not pop the Mumble ${(mumble.x - a.hero.x).toFixed(2)} m ahead`);
+
+  // 5. Holding X with Bubble inhales Zippit without bubbling it first; Down swaps, and Bubble pops out as a star.
+  kindsIn(a, 0.3, IDLE);
+  const popsBefore = a.pops;
+  summon(a, 'spark', a.hero.x + 2.6);
+  kindsIn(a, 2, press({ action: true }), (s) => s.hero.full);
+  kindsIn(a, 0.05, IDLE);
+  if (!a.hero.full || a.hero.mouthful !== 'spark') fail(`abilities: holding X with Bubble did not suck Zippit in (full ${a.hero.full}, holding '${a.hero.mouthful}')`);
+  if (a.pops !== popsBefore || bubbles(a) > 0) fail(`abilities: holding X to inhale Zippit blew a bubble or popped something first (pops ${popsBefore} -> ${a.pops})`);
+  kindsIn(a, 0.05, press({ down: true }));
+  kindsIn(a, 0.05, IDLE);
+  if (a.hero.ability !== 'spark' || !a.dropped.active || a.dropped.ability !== 'bubble') {
+    fail(`abilities: swallowing Zippit with Bubble gave '${a.hero.ability}', dropped star ${a.dropped.active ? a.dropped.ability : 'none'}; expected Spark, and Bubble's star out`);
+  }
+
+  // 6. The star can be sucked back in and swallowed: Bubble again, and Spark pops out in its place.
+  kindsIn(a, 1.5, IDLE, (s) => s.dropped.vy === 0 && s.dropped.y <= 2.01);
+  a.hero.facing = a.dropped.x < a.hero.x ? -1 : 1;
+  kindsIn(a, 2.5, press({ action: true }), (s) => s.hero.full);
+  kindsIn(a, 0.05, IDLE);
+  if (!a.hero.full || a.hero.mouthful !== 'bubble') fail(`abilities: holding X at Bubble's star ${Math.abs(a.dropped.x - a.hero.x).toFixed(2)} m away did not suck it in (full ${a.hero.full}, holding '${a.hero.mouthful}')`);
+  kindsIn(a, 0.05, press({ down: true }));
+  if (a.hero.ability !== 'bubble') fail(`abilities: swallowing Bubble's star gave '${a.hero.ability}'`);
+
+  // 7. Q drops it: no power, and its star out.
+  kindsIn(a, 0.05, IDLE);
+  kindsIn(a, 0.05, press({ drop: true }));
+  if (a.hero.ability !== null || !a.dropped.active || a.dropped.ability !== 'bubble') fail(`abilities: drop left '${a.hero.ability}', star ${a.dropped.active ? a.dropped.ability : 'none'}`);
+
+  // 8. Spark zaps a Mumble close by.
+  const z = sandbox();
+  z.hero.ability = 'spark';
+  const near = summon(z, null, z.hero.x + 1.3);
+  tapX(z);
+  kindsIn(z, TUNING.sparkTime, IDLE, () => near?.state === 'gone');
+  if (near && near.state !== 'gone') fail('abilities: a Spark zap did not pop a Mumble 1.3 m away');
+
+  // 9. Leaf spins her forward, faster than she walks.
+  const l = sandbox();
+  l.hero.ability = 'leaf';
+  const startX = l.hero.x;
+  tapX(l);
+  kindsIn(l, TUNING.leafTime * 0.9, IDLE);
+  const spun = l.hero.x - startX;
+  if (spun < TUNING.walkSpeed * TUNING.leafTime) fail(`abilities: a Leaf spin carried her ${spun.toFixed(2)} m in ${TUNING.leafTime} s, no further than walking`);
+
+  // 10. Boing bounces higher than a jump, and a stomp from the air pops a Mumble where she lands.
+  const b = sandbox();
+  b.hero.ability = 'boing';
+  tapX(b);
+  let top = b.hero.y;
+  kindsIn(b, 0.6, IDLE, (s) => {
+    top = Math.max(top, s.hero.y);
+    return s.hero.vy < 0;
+  });
+  const apex = (TUNING.jumpSpeed * TUNING.jumpSpeed) / (2 * TUNING.gravity);
+  // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
+  if (top - 2 < apex * 1.3) fail(`abilities: a Boing bounce rose ${(top - 2).toFixed(2)} m, not much above a jump's ${apex.toFixed(2)} m`);
+  const landing = summon(b, null, b.hero.x + 1.6);
+  const stompKinds = tapX(b);
+  const fallKinds = kindsIn(b, 1.5, IDLE, (s) => s.events.some((event) => event.kind === 'shock'));
+  if (!stompKinds.includes('stomp') || !fallKinds.includes('shock')) fail(`abilities: X in the air with Boing did not stomp and shake (events ${[...new Set([...stompKinds, ...fallKinds])].join(', ')})`);
+  if (landing && landing.state !== 'gone') fail('abilities: a Boing stomp did not pop a Mumble 1.6 m from where she landed');
+
+  console.log(
+    `${failures.length === before ? 'ok  ' : '    '} copy abilities: suck in, spit or Down to swallow, tap to use, hold to swap, the star back, drop; Bubble, Spark, Leaf, Boing`,
+  );
+}
+
 if (failures.length > 0) {
   console.error(`\ncheck:keeb-kerb FAILED (${failures.length}):`);
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves work.`);
+console.log(`\ncheck:keeb-kerb: ${LEVELS.length} levels well-formed and finished by a scripted run; the moves and the copy abilities work.`);

@@ -126,14 +126,24 @@ const STYLES = `
   animation: kk-pop 240ms cubic-bezier(0.25, 1.4, 0.5, 1) both;
 }
 
-.kk-hint {
+/* The bottom row: the power badge on the left, the keyboard hint centred in
+   whatever room it leaves (wrapping on a narrow window), so the two can never
+   cover each other however wide the badge's words are (check:keeb-kerb-browser).
+   On a phone the row rises over the walking pad and holds only the badge. */
+.kk-bottom {
   position: absolute;
-  /* Centred in the room the power badge leaves, bottom left; wraps rather
-     than running under it on a narrow window (check:keeb-kerb-browser). */
-  left: calc(13rem + env(safe-area-inset-left));
+  left: calc(0.9rem + env(safe-area-inset-left));
   right: calc(0.8rem + env(safe-area-inset-right));
-  bottom: calc(0.8rem + env(safe-area-inset-bottom));
-  width: fit-content;
+  bottom: calc(0.9rem + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  gap: 0.8rem;
+  pointer-events: none;
+}
+.kk-hud[data-touch='true'] .kk-bottom { bottom: calc(8.8rem + env(safe-area-inset-bottom)); }
+.kk-hint {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0 auto;
   padding: 0.4rem 1rem;
   border-radius: 1.2rem;
@@ -229,9 +239,7 @@ const STYLES = `
 
 /* ---- the copy ability, bottom left: above the walking pad on a phone */
 .kk-power {
-  position: absolute;
-  left: calc(0.9rem + env(safe-area-inset-left));
-  bottom: calc(0.9rem + env(safe-area-inset-bottom));
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 0.55rem;
@@ -246,7 +254,6 @@ const STYLES = `
 /* On a phone it is the drop button, sat over the walking pad and never wider
    than it, so it stays clear of Inhale (check:keeb-kerb-browser). */
 .kk-hud[data-touch='true'] .kk-power {
-  bottom: calc(8.8rem + env(safe-area-inset-bottom));
   max-width: min(8.6rem, 40vw);
   box-sizing: border-box;
   padding-right: 0.8rem;
@@ -377,7 +384,9 @@ export class KeebHud {
     controls.attachButton(this.power, 'drop');
     this.setAbility(null);
 
-    this.root.append(top, this.centre, this.hint, thumbs, this.power);
+    const bottom = element('div', 'kk-bottom');
+    bottom.append(this.power, this.hint);
+    this.root.append(top, this.centre, bottom, thumbs);
     container.append(this.root);
   }
 

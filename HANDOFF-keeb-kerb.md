@@ -51,10 +51,30 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
   hero.ts is a thin wrapper. Keychain (#792) and pet (#799) use it.
 - art/style/checkerSphere.ts came byte-for-byte from feat/arcade-791 1f825dfe — do NOT edit without
   telling main (the placement engineer owns the copy on their branch too).
-- c80cd331 (stride) parked on origin/feat/keeb-kerb-791-stride so it didn't cancel the queued preview
-  run for 2c7b07e9; fast-forward feat/keeb-kerb-791 to it once that preview is live, then delete the
-  side branch.
+- (the stride side branch is merged and deleted.) Pose also has stride, earDroop (pet asked).
 - Jim wants a playable sandbox to try the ENGINE first: do not polish levels 2-4 before his feedback.
+
+## Jim's round 2 (2 Dec, after the sandbox): cute expressive hero, copy abilities, play faster
+WAY OF WORKING: Jim's tweaks first, small steps, live dev server on 5841 (--host; LAN
+http://192.168.0.99:5841/keeb-kerb), one or two lines to main after each step, push each step.
+1. [x] faster — tuning.ts owns every feel number (old values in `was` comments). c3473fa0.
+2. [x] expressive hero — figure.ts `expressive: true` (game only; charm + pet byte-identical: matrix
+   snapshot cmp, scratchpad/keeb-kerb-795/droop.mts vs charm-baseline.txt). Bean body (LOOK.hero),
+   bigger face, 6 expressions (calm/happy/determined/surprised/full/ouch), auto-blink, spring ears,
+   squash spring in view.ts. 03ef8a71. Sheet: qa-screenshots arcade-791/keeb-kerb/keeb-kerb-hero-expressions.png
+3. [x] copy abilities — abilities.ts (data: Bubble/Spark/Leaf/Boing, carried by Bubbo u, Zippit z,
+   Leafling l, Boinker k), trinkets.ts (ONE owner of each ability's head trinket, worn by creature
+   and by her; figure.ts `crown` anchor, expressive only), sim/view/hud. Meadow screens 0-2 have one of each.
+   - Jim's tweak (ab806697): inhale puts it in her CHEEKS (full, hero.mouthful = its ability);
+     X spits, DOWN (↓/S, phone: wide ▼ "Gulp!" key under the pad arrows) swallows and only then gives
+     the ability (gulp squeeze + colour flash). Drop = Q or tap the badge. With an ability, tap X uses
+     it ON RELEASE; hold X (TUNING.holdToInhale) inhales — so a bubble/zap never pops the target first.
+   - HUD badge bottom left (icon + name, how-to line on desktop); on touch it sits above the pad,
+     max-width = pad width (it overlapped Inhale once — proved red). Keyboard hint centres beside it.
+   - fixed on the way: Mumbles' faces were buried inside their bodies (eyes z 0.30 < surface 0.366).
+4. [x] check:flat-primitives (57bc15f2): control now excuses `Math.PI / 2 + angle`; minigame sites flat-ok.
+
+Scratch files live in scratchpad/keeb-kerb-795/ (fleet rule: never at the scratchpad root).
 
 ## State / decisions
 - three.js (not 2D canvas): host draws+warms a Scene; toon primitives = park look.
@@ -78,6 +98,7 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
   branch, push, and confirm shard 1 (check:keeb-kerb) and shard 9 (check:served-keeb-kerb) green on CI.
 
 ## Preview URLs
+- newest: take it from PR #795's latest "Deploy PR preview" comment; never assemble one.
 - b72a5d9 (all 4 levels, before polish/pad fix): https://pr-795-b72a5d9-land-of-good-places.blockstack.workers.dev/keeb-kerb
   loaded headless: desktop title -> Space -> meadow finished by keys in ~27 s; 390x844 card tap starts,
   thumb buttons visible; 0 console errors. Sent to main (SendMessage) for Jim.

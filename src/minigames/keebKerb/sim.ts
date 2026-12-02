@@ -726,7 +726,8 @@ function gainAbility(sim: Sim, ability: Ability): void {
   if (hero.ability && hero.ability !== ability) dropAbility(sim);
   hero.ability = ability;
   hero.abilityTime = 0;
-  hero.abilityCooldown = 0.15;
+  // Ready at once: it arrives on Down, so no press of X is in flight to misfire.
+  hero.abilityCooldown = 0;
   hero.abilityArmed = false;
   emit(sim, 'gain', hero.x, hero.y + HERO_HEIGHT * 0.5, ability);
 }
