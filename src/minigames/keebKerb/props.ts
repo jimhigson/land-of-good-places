@@ -14,6 +14,8 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import type { LevelTheme } from './levels';
+import { ABILITY, type Ability } from './abilities';
+import { createTrinket, type Trinket, type TrinketKit } from './trinkets';
 
 /**
  * Everything in a level that moves or changes: the gentle enemies, the berries,
@@ -22,7 +24,9 @@ import type { LevelTheme } from './levels';
  *
  * The enemies are ours too: a **Mumble** is a round little dumpling in a leaf
  * cap that potters back and forth, and a **Flutter** is one with wings. They
- * are never cross — they bump you gently and that is all.
+ * are never cross — they bump you gently and that is all. The ones that carry
+ * a copy ability are dressed in its colour and wear its trinket instead of a
+ * leaf cap (`trinkets.ts`): Bubbo, Zippit, Leafling and Boinker.
  */
 
 /** Owns every geometry and material made here, for one `dispose`. */
@@ -96,37 +100,60 @@ export interface EnemyModel {
   readonly body: Group;
   readonly wings: readonly Mesh[];
   readonly flyer: boolean;
+  /** The copy ability's trinket on its head, or null for a plain one. */
+  readonly trinket: Trinket | null;
 }
 
 /** A Mumble (walker) or a Flutter (flyer), in the level's colours. */
-export function createEnemy(kit: PropKit, theme: LevelTheme, flyer: boolean, materials: EnemyMaterials): EnemyModel {
+export function createEnemy(
+  kit: PropKit,
+  theme: LevelTheme,
+  flyer: boolean,
+  materials: EnemyMaterials,
+  ability: Ability | null = null,
+  trinkets: TrinketKit | null = null,
+): EnemyModel {
   const root = new Group();
   const body = new Group();
   root.add(body);
 
-  const dumpling = new Mesh(kit.sphere, materials.body);
+  const colour = ability ? ABILITY[ability].colour : theme.enemy;
+  const dumpling = new Mesh(kit.sphere, ability ? kit.toon(colour) : materials.body);
   dumpling.scale.set(0.88, 0.74, 0.8);
   dumpling.position.y = 0.38;
   body.add(dumpling);
-  const outline = addOutline(dumpling, 0.04, inkTint(theme.enemy));
+  const outline = addOutline(dumpling, 0.04, inkTint(colour));
   kit.own(outline.material as Material);
   kit.geometry(outline.geometry);
 
-  // A leaf cap, tipped jauntily.
-  const cap = new Mesh(kit.sphere, materials.accent);
-  cap.scale.set(0.5, 0.16, 0.42);
-  cap.position.set(0.06, 0.76, 0);
-  cap.rotation.z = -0.3;
-  body.add(cap);
+  let trinket: Trinket | null = null;
+  if (ability && trinkets) {
+    // What it has on its head is what she gets.
+    trinket = createTrinket(trinkets, ability);
+    trinket.root.position.set(0.04, 0.7, 0);
+    trinket.root.scale.setScalar(1.15);
+    trinket.root.rotation.z = -0.2;
+    body.add(trinket.root);
+  } else {
+    // A leaf cap, tipped jauntily.
+    const cap = new Mesh(kit.sphere, materials.accent);
+    cap.scale.set(0.5, 0.16, 0.42);
+    cap.position.set(0.06, 0.76, 0);
+    cap.rotation.z = -0.3;
+    body.add(cap);
+  }
 
+  // The face sits on the dumpling's surface (an ellipsoid 0.44 × 0.37 × 0.40
+  // about y = 0.38, whose front is 0.366 out at the eyes and 0.311 at the
+  // cheeks): set any deeper and it is swallowed by the body, as it once was.
   for (const side of [-1, 1]) {
     const eye = new Mesh(kit.smallSphere, materials.eye);
     eye.scale.set(0.09, 0.15, 0.06);
-    eye.position.set(side * 0.15, 0.46, 0.3);
+    eye.position.set(side * 0.15, 0.46, 0.36);
     body.add(eye);
     const cheek = new Mesh(kit.smallSphere, materials.cheek);
     cheek.scale.set(0.12, 0.06, 0.04);
-    cheek.position.set(side * 0.27, 0.33, 0.27);
+    cheek.position.set(side * 0.27, 0.33, 0.305);
     cheek.rotation.y = side * 0.5;
     body.add(cheek);
   }
@@ -148,7 +175,7 @@ export function createEnemy(kit: PropKit, theme: LevelTheme, flyer: boolean, mat
       root.add(foot);
     }
   }
-  return { root, body, wings, flyer };
+  return { root, body, wings, flyer, trinket };
 }
 
 export interface EnemyMaterials {

@@ -668,6 +668,7 @@ const ARMING: readonly { rule: RuleId; source: string }[] = [
 const MUST_NOT_FIRE: readonly string[] = [
   'const z = p.y - p.y;', //                 the same column differenced with itself
   'paw.rotation.x = Math.PI / 2 - ARC;', //  a deliberately tilted part, not a flat disc
+  'ring.rotation.x = Math.PI / 2 + TILT;', // tilted the other way: no more flat (the control excuses both signs)
   '/** foo.rotation.x = -Math.PI / 2 */', // a docblock explaining the bug
   'if (face.y < 0) down += 1;', //           a facing test, not an altitude
   'raycaster.set(origin, tangent);', //      a ray along something derived, not a world axis
@@ -703,8 +704,11 @@ function selfTest(): string[] {
  * The relationship asserted is structural rather than a remembered number, so
  * it survives people actually fixing sites: **every textual hit is either an
  * AST finding, or one of the two things text cannot judge** — a hit inside a
- * comment, or a `Math.PI / 2 - <angle>`, which is a deliberately tilted part
- * and not a flat disc at all.
+ * comment, or a `Math.PI / 2 - <angle>` (or `+ <angle>`), which is a
+ * deliberately tilted part and not a flat disc at all. The `+` was added on
+ * 2 December 2026, when `trinkets.ts`'s `ring.rotation.x = Math.PI / 2 + 0.25`
+ * (a tilted spring coil) failed the control: text 104 - excused 12 = 92, AST 91.
+ * The AST was right; the excuse only knew one sign.
  */
 function textualControl(files: readonly string[]): { text: number; ast: number; excused: number } {
   const DISC = /rotation\.x = -?Math\.PI ?\/ ?2|rotateX\(-?Math\.PI ?\/ ?2\)/g;
@@ -719,7 +723,7 @@ function textualControl(files: readonly string[]): { text: number; ast: number; 
       const hits = line.match(DISC);
       if (!hits) continue;
       text += hits.length;
-      // A comment line, or `Math.PI / 2 - something`: the two cases a textual
+      // A comment line, or `Math.PI / 2 ± something`: the two cases a textual
       // match gets wrong and an AST gets right — and a site carrying the
       // `flat-ok:` hatch (on the line or the one above), which the AST scan
       // records as an exemption rather than a finding, so the count of
@@ -728,7 +732,7 @@ function textualControl(files: readonly string[]): { text: number; ast: number; 
       // honest exemption of this rule (found landing the procgen rework).
       const above = lines[index - 1] ?? '';
       if (/^\s*(\*|\/\/|\/\*)/.test(line)) excused += hits.length;
-      else if (/Math\.PI ?\/ ?2 ?-/.test(line)) excused += hits.length;
+      else if (/Math\.PI ?\/ ?2 ?[-+]/.test(line)) excused += hits.length;
       else if (/\/\/\s*flat-ok:\s*\S/.test(line) || /^\s*\/\/\s*flat-ok:\s*\S/.test(above)) excused += hits.length;
     }
     ast += scan(file, source).filter((f) => f.rule === 'FLAT_DISC').length;
@@ -770,7 +774,7 @@ function main(): number {
   const control = textualControl(scanned);
   process.stderr.write(
     `[flat-primitives] control: over src/, a textual sweep finds ${control.text} flat discs, ` +
-      `${control.excused} of them in a comment or a \`Math.PI / 2 - angle\` tilt; ` +
+      `${control.excused} of them in a comment or a \`Math.PI / 2 ± angle\` tilt; ` +
       `the AST finds ${control.ast}.\n`,
   );
   if (control.ast !== control.text - control.excused) {
