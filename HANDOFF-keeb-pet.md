@@ -99,3 +99,12 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   0.00 m in all 12. check:hotel/tap-dash/nav-frame/solids/library green with the fix.
 - Link for the coordinator: `/spawn?pos=0,30&facing=180&pet=keebKerb&seed=1` (facing 180 puts her line on the camera side).
 - Re-measured after merging 791 ed2a47e2 (ragdoll ears): box 1.259 x 1.460 x 1.086, ferris side 1.708/1.8 — unchanged.
+
+## RULING (Jim via coordinator, 2 Dec): caught wandering in the arcade
+- NOT owned at start; not in the shop/creator/roof grass. One wild Keeb-Kerb wanders the arcade room (#792,
+  feat/arcade-791, engineer ae3f4be863d0d5a6c); caught with the existing wild-pet flow (WildPets: tap, "Catch it!",
+  gameStore.catchWildPet); joins her line; never respawns once owned. DROP awardKeebKerbPet (game awards keychain).
+- Keeps out of cabinets + doorway, never on a stand spot. Check: fresh profile, walk into arcade, find it, catch,
+  assert in line + gone from room; red first. Preview deep link /arcade. Heavy work under nice -n 15.
+- Plan: generalise WildPets with a habitat (roof = burrows+meadow; arcade = free floor cells, no burrows,
+  population 1 until owned, kinds [keebKerb]); wire from World with Arcade's public API (no Arcade.ts edits).
