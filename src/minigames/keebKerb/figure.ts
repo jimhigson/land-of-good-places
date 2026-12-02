@@ -79,6 +79,13 @@ export interface KeebKerbPose {
   readonly nod?: number;
   /** 0..1: a wider smile, for a happy face. */
   readonly grin?: number;
+  /**
+   * 0..1, default 0: the ears' rest spread folds away. At 1 they hang straight
+   * down its sides (rotation 0), the narrowest it gets, for a pet asleep in a
+   * bed or squeezed into a ride's chair. The trailing flop, the puff and the
+   * walk swing still add on top.
+   */
+  readonly earDroop?: number;
 }
 
 export interface KeebKerbFigure {
@@ -92,6 +99,8 @@ export interface KeebKerbFigure {
 
 /** How far the ball turns at `facing` = 1, radians: a three-quarter view. */
 const TURN = 0.62;
+/** The ears' outward tilt at rest, radians, before `earDroop` folds it away. */
+const EAR_SPREAD = 0.5;
 
 /**
  * **The checked ball**: 1 body width wide and `bodyHeight` tall, bottom at
@@ -342,10 +351,11 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       // Ears trail behind the motion (down when rising, up when falling) and
       // spread wide when puffed. Without arms, they do the waving.
       const flop = Math.max(-1, Math.min(1, -(pose.vy ?? 0) / 10));
+      const spread = EAR_SPREAD * (1 - Math.max(0, Math.min(1, pose.earDroop ?? 0)));
       for (const [index, ear] of ears.entries()) {
         const side = index === 0 ? -1 : 1;
         const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
-        ear.rotation.z = side * (0.5 + flop * 0.5 + puff * 0.45) + swing;
+        ear.rotation.z = side * (spread + flop * 0.5 + puff * 0.45) + swing;
       }
 
       // Mouth: a smile, or a big round O to inhale.
