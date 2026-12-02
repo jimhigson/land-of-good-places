@@ -2,9 +2,12 @@
  * **`check:tap-open-ground` — a tap on open ground walks her** (#797).
  *
  * ```
- * pnpm run check:served-tap-open-ground                          # starts its own dev server
- * CHECK_TAP_OPEN_GROUND_URL=http://127.0.0.1:5851 pnpm run check:tap-open-ground
- * CHECK_TAP_OPEN_GROUND_SEEDS=5,9 …     # only these parks (default: every checked-in one)
+ * pnpm run check:served-tap-open-ground       # parks 0, 2, 4, …, with its own dev server
+ * pnpm run check:served-tap-open-ground-2     # parks 1, 3, 5, …
+ * CHECK_TAP_OPEN_GROUND_URL=http://127.0.0.1:5851 pnpm run check:tap-open-ground   # every park
+ * CHECK_TAP_OPEN_GROUND_SEEDS=5,9 …     # only these parks
+ * CHECK_TAP_OPEN_GROUND_SHARE=1/2 …     # every other park of the manifest, from the first
+ * CHECK_TAP_OPEN_GROUND_OUT=taps.json … # every tap of every park, for reading
  * SWIFTSHADER=1 …                       # CI's software rasteriser, on a machine with a GPU
  * ```
  *
@@ -68,7 +71,7 @@
  * reads `window.game`, which `main.ts` publishes only under
  * `import.meta.env.DEV`. Same shape as `check-walking.mts`.
  */
-import { writeSync } from 'node:fs';
+import { writeFileSync, writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
 import { readParksManifest } from './lib/checked-in-parks.mjs';
@@ -102,14 +105,32 @@ const say = (line: string): void => void writeSync(1, `${line}\n`);
 /** Coverage notes go to stderr: they must be heard on a passing run too. */
 const note = (line: string): void => void writeSync(2, `${line}\n`);
 
-function seedsToRun(): number[] {
+/**
+ * The parks this run taps: every checked-in one, or this run's share of them.
+ *
+ * `CHECK_TAP_OPEN_GROUND_SHARE=k/n` takes every n-th park of the manifest,
+ * starting at the k-th — how CI splits the sixteen across two runners
+ * (`check:served-tap-open-ground` and `-2`), each ~8 minutes on the hosted
+ * runner's software renderer. Shared out of the manifest rather than listed,
+ * so a park checked in tomorrow lands in one of the shares without anybody
+ * being told. `CHECK_TAP_OPEN_GROUND_SEEDS=5,9` names parks outright.
+ */
+function seedsToRun(): { seeds: number[]; share: string } {
   const asked = process.env.CHECK_TAP_OPEN_GROUND_SEEDS;
-  if (asked) return asked.split(',').map((seed) => Number(seed.trim()));
+  if (asked) return { seeds: asked.split(',').map((seed) => Number(seed.trim())), share: 'the parks asked for' };
   const manifest = readParksManifest(ROOT);
   if (!manifest) throw new Error('check:tap-open-ground: no parks/manifest.json — there are no checked-in parks to tap');
-  return Object.keys(manifest.seeds)
+  const all = Object.keys(manifest.seeds)
     .map(Number)
     .sort((a, b) => a - b);
+  const share = process.env.CHECK_TAP_OPEN_GROUND_SHARE;
+  if (!share) return { seeds: all, share: `all ${all.length} checked-in parks` };
+  const match = /^(\d+)\/(\d+)$/.exec(share);
+  const k = Number(match?.[1]);
+  const n = Number(match?.[2]);
+  if (!match || n < 1 || k < 1 || k > n) throw new Error(`CHECK_TAP_OPEN_GROUND_SHARE=${share} is not k/n with 1 <= k <= n`);
+  const seeds = all.filter((_, index) => index % n === k - 1);
+  return { seeds, share: `share ${k}/${n} of ${all.length} checked-in parks (the rest: ${all.filter((seed) => !seeds.includes(seed)).join(', ')})` };
 }
 
 interface TapRecord {
@@ -424,6 +445,7 @@ async function runSeed(page: Page, seed: number, failures: string[]): Promise<vo
   const booted = Date.now();
   const result = await tapThePark(page, { grid: GRID_M, few: FEW_METRES, safe: SAFE });
   const tapped = Date.now();
+  everyTap[seed] = result.taps;
 
   const label = `park ${seed}`;
   if (clock < CLOCK_SECONDS - 1e-6) failures.push(`${label}: the world ran ${clock.toFixed(2)} s, not ${CLOCK_SECONDS} s — the crowd has not had its time`);
@@ -496,11 +518,15 @@ async function runSeed(page: Page, seed: number, failures: string[]): Promise<vo
 }
 
 const failures: string[] = [];
-const seeds = seedsToRun();
+const { seeds, share } = seedsToRun();
+/** `CHECK_TAP_OPEN_GROUND_OUT=/path.json`: every tap of every park, for reading. */
+const OUT = process.env.CHECK_TAP_OPEN_GROUND_OUT ?? '';
+const everyTap: Record<number, readonly TapRecord[]> = {};
 const args = ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
 const browser = await chromium.launch({ channel: 'chromium', headless: true, args });
 try {
   say(`check:tap-open-ground: ${BASE}, parks ${seeds.join(', ')}, ${CLOCK_SECONDS} s of the world before tapping`);
+  note(`check:tap-open-ground: this run taps ${share}`);
   for (const seed of seeds) {
     const context = await browser.newContext({ viewport: SCREEN, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
     const page = await context.newPage();
@@ -516,6 +542,7 @@ try {
   }
 } finally {
   await browser.close();
+  if (OUT) writeFileSync(OUT, JSON.stringify(everyTap));
 }
 
 if (failures.length > 0) {
