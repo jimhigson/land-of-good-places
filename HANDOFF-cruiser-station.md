@@ -60,6 +60,14 @@ Two modes, not one:
   cruiser itself (4:2, 13:1, 10:3). Running base over seeds 7 and 11 restarts 0..12 for a
   like-for-like build rate.
 - Screenshots on qa-screenshots/cruiser-station/ (e15544db): seed3 before/after, seed4 after.
+- OVERSEER (15:00): refusal rate is a regression to fix IN THIS PR; search locally (station
+  position/orientation/deck/move obstacle) before refusing; no more parks committed until fixed.
+- Like-for-like plan builds, seeds 7+11 restarts 0..10: base 16/21, mine 9/21.
+- Geometry (scratch geom.mts): failing layouts 3 4 7 12 13 all have the booth off a castle X end
+  (castle-local |lx| 21-25), where the passage points. Z-side booths (1 2 5 6 8 9) all solve.
+- Tried: crossing moved into finishes (X) — worse. Running: radial station headings (R30, R24 =
+  keep 25.5, deck untouched) in scratch worktree cruiser-station-x (KEEP_SCRATCH env switch).
+  Base plan solves for seeds 0-15 r0-2 running (plan-base-e/f.log) for the final comparison.
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
