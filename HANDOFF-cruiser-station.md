@@ -108,6 +108,13 @@ Two modes, not one:
   (cruiser 0.34), F 0.94 (cruiser 0.48). So L restores base's per-layout rate.
 - validate:parks (LGP_LANES=2, nice 15) running on all 16 incl. the 6 uncommitted parks ->
   scratch validate-parks.log.
+- main moved (render-budget, CI pnpm; only src/core/perfProbe.ts is in the park closure).
+  Force-push is NOT permitted here, so main was MERGED in (a9255291), not rebased. The 6
+  uncommitted parks were stashed and restored around it. validate:parks restarted on the
+  merged source (scratch validate-parks.log).
+- Paired plan builds so far (compare.py base L): all 27/36 vs 23/36; seeds 7+11 15/18 vs 8/18;
+  others 12/18 vs 15/18. Per-layout refusals equal (base 0.88-0.89, L 0.86-0.92; cruiser
+  ~0.4 in both — base's own "missed the castle"). Difference is variance-shaped, not proven.
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
