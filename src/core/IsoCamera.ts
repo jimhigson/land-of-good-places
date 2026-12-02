@@ -811,6 +811,12 @@ export class IsoCamera {
       // see `pitchSine`.
       .addScaledVector(this.forwardVector, (dyPixels * metresPerPixel) / this.pitchSine);
     this.clampLookOffset();
+    // The third leash — all of her in shot (#790) — is a question about the
+    // frame, so it is asked of the frame this drag makes, not the last one.
+    if (this.subjectKnown && !this.focusOverrideActive) {
+      this.applyTransform();
+      this.holdFraming(false);
+    }
   }
 
   /**
@@ -849,13 +855,6 @@ export class IsoCamera {
   private clampLookOffset(): void {
     const requested = this.lookOffset.length();
     if (requested <= 0) return;
-    this.clampLookOffsetToLeashes();
-    this.clampLookToBand();
-  }
-
-  /** {@link clampLookOffset}'s first two leashes: the distance and the play bounds. */
-  private clampLookOffsetToLeashes(): void {
-    const requested = this.lookOffset.length();
     if (requested > CAMERA_LOOK_MAX_DISTANCE) {
       this.lookOffset.multiplyScalar(CAMERA_LOOK_MAX_DISTANCE / requested);
     }
@@ -882,11 +881,11 @@ export class IsoCamera {
   /**
    * The third leash, and the one about *her* rather than the park: however far
    * the view is dragged, all of her stays in shot — {@link CAMERA_LOOK_BAND}.
-   * Applied after the other two, and it only ever moves the view back towards
-   * her. Called from {@link clampLookOffset}, so it holds while the finger is
-   * down, and again from {@link update} on the frame's own axes, so it holds
-   * while she walks with the view out and all through the return. Returns
-   * whether it moved the view.
+   * Applied after the other two, on the frame's own axes ({@link
+   * holdFraming}), from {@link lookByPixels} and from every {@link update} —
+   * so it holds while the finger is down, while she walks with the view out,
+   * and all through the return. It only ever moves the view back towards her.
+   * Returns whether it moved the view.
    */
   private clampLookToBand(): boolean {
     if (!this.subjectKnown || this.lookOffset.lengthSq() === 0) return false;
@@ -1138,21 +1137,39 @@ export class IsoCamera {
 
     // **The floor under the framing** (#790): wherever the follow and the
     // look-around have got to, she is inside their bands on the frame being
-    // drawn. Measured on *this* frame's axes — after the transform, not before
-    // it — and the transform re-applied only if anything moved: against last
-    // frame's axes a held band dithered by a third of a pixel at 120 fps, which
-    // at the clamped 12 fps step is several pixels of shake. A composed shot
-    // (`focusOverrideActive`) frames its own subject and is left alone.
-    if (!this.focusOverrideActive && this.subjectKnown) {
+    // drawn. A composed shot (`focusOverrideActive`) frames its own subject and
+    // is left alone.
+    if (!this.focusOverrideActive && this.subjectKnown) this.holdFraming(true);
+  }
+
+  /**
+   * **Holds her inside the bands on this frame's own axes** — the follow in
+   * {@link CAMERA_FOLLOW_BAND} (when `follow`), the dragged view in
+   * {@link CAMERA_LOOK_BAND} — re-aiming the camera after each correction and
+   * asking again, until nothing moves. Called with the transform already
+   * applied for the frame.
+   *
+   * **Why after the transform and in passes.** Out on the sphere the rig tilts
+   * with the point it orbits, so the frame a correction lands on is not quite
+   * the frame it was measured on. Measured against the frame *before* a move —
+   * last frame's axes, or the axes from before a 13 m drag — the band was out
+   * by up to 0.5 m of offset, which then crept in over the following frames:
+   * the dragged view sliding while it was meant to be holding still for Jim's
+   * three seconds, and a held follow dithering by a third of a pixel. Two
+   * passes settle it to well under a millimetre; three is the ceiling.
+   */
+  private holdFraming(follow: boolean): void {
+    for (let pass = 0; pass < 3; pass += 1) {
       let moved = false;
-      if (this.holdInBand(this.focus, CAMERA_FOLLOW_BAND)) {
+      if (follow && this.holdInBand(this.focus, CAMERA_FOLLOW_BAND)) {
         if (isOutdoors(this.focus.x, this.focus.z)) {
           this.focus.y = yAtAltitude(this.focus.x, this.focus.z, this.focusAltitude);
         }
         moved = true;
       }
       if (this.clampLookToBand()) moved = true;
-      if (moved) this.applyTransform();
+      if (!moved) return;
+      this.applyTransform();
     }
   }
 

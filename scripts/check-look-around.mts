@@ -473,6 +473,13 @@ console.log('after about three seconds the camera returns to her');
 {
   camera.cancelLook();
   camera.snapTo(HOME);
+  // **Settled first.** `snapTo` puts the focus at her feet, and the follow then
+  // rises to her chest over about half a second. That drag (600 x 400 px) goes
+  // far enough to reach `CAMERA_LOOK_BAND` — all of her still in shot (#790) —
+  // and a band measured against a follow that is still rising shortens the
+  // offset as it rises: 13.14 m held to 12.43 m, read here as "the view did not
+  // hold still". A child drags a view that has long since settled on her.
+  tick(1.5);
   for (let i = 0; i < 10; i += 1) camera.lookByPixels(60, 40);
   const dragged = camera.lookDistance;
   check(dragged > 1, 'the drag must have moved the view somewhere to return from');

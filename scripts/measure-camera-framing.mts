@@ -25,6 +25,7 @@ const VIEWPORTS: Viewport[] = [
 ];
 
 async function install(page: Page): Promise<void> {
+  if (process.env.MEASURE_STILL) await page.evaluate(() => { (window as any).__still = true; });
   await page.evaluate(() => {
     const w = window as unknown as { game: any; __frames: any[]; __rec: boolean; __installed?: boolean };
     if (w.__installed) return;
@@ -33,6 +34,7 @@ async function install(page: Page): Promise<void> {
     w.__rec = false;
     const g = w.game;
     const cam = g.camera;
+    if ((window as any).__still) cam.breath = (_s: number, out: any) => { out.yawDegrees = 0; out.pitchDegrees = 0; out.reach = 0; return out; };
     const original = cam.update;
     const feet = g.player.position.clone();
     const head = g.player.position.clone();
