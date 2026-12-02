@@ -2135,7 +2135,17 @@ export class Building implements GameSystem {
       // the lens has been sitting INSIDE the line it films — the nearest pet
       // 34-45 degrees below its own axis against a 30 degree half-fov, on every
       // raster of every seed.
-      this.eyeMount.updateMatrixWorld(true);
+      // **`updateWorldMatrix(true, false)`, walking UP** (#803): `rideMount`
+      // was moved and turned a few lines above, and `updateMatrixWorld` on the
+      // child multiplies by the parent's matrix **as last computed** — by the
+      // renderer, a frame ago, in the game; and in headless checks, which
+      // render nothing, by whoever last happened to ask. `check:pet-slide`
+      // only asks on chase frames, so through every trackside shot this basis
+      // froze while the chute turned under it, and on the cut back the lens
+      // jumped 7 m to 1.2 m from the puff on park 6 — a camera no player ever
+      // saw, filling 54% of a raster. Taking this frame's mount, here, is the
+      // same answer in both places.
+      this.eyeMount.updateWorldMatrix(true, false);
       const basis = this.eyeMount.matrixWorld.elements;
       // `eyeMount` is yawed by PI, so its +Z is BEHIND the rider and its +Y is
       // up out of the trough. Read off the matrix rather than re-derived, so a
