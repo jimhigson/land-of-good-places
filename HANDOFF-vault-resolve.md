@@ -28,6 +28,16 @@ Seed 5 on branch: 0 carried, worst 0.850 m, lab chain 3.62 m. Scratch tracers in
 Red-on-main run: worktree `.claude/worktrees/vault-main` (97853385 + the three test files), log
 scratchpad/vault-resolve/inv-main-all.log.
 
+## check:park, seed 6 (fixed be34df69)
+Fix A made `rail.walkable` red on seed 6 at (-42.6, 27.0), the deck's edge over the line: isStandable's
+zero-height probe slid under the parapet (its underside, read where she meets it, is 1 cm over the sloped
+deck under her middle). Main passed only on a 1.25 cm push read at her centre. isStandable now probes at
+KID_HEIGHT; check:park exit 0 on all 16 seeds (scratch park/b-*.log).
+
+## Main red (all 16 seeds; scratch inv-main-all.log)
+Carried > a step on 12 seeds (worst 6.12 m, seed 9); into masonry on 11; every seed: head risen into stone,
+and the lab's riseUnder clause (2.880 vs 2.760). Branch seed 5: 0 / worst 0.850 m.
+
 ## Still to do
 - Quote main red numbers; run full test:procgen, check (Node 26: PATH=/opt/homebrew/opt/node@26/bin:$PATH),
   build; PR with preview + /spawn link at a vault.
