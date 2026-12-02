@@ -15,7 +15,7 @@
  * MAP_INDOORS_PROVE=walk-behind-iris …                                  # must go red
  * MAP_INDOORS_ONLY=hotel.corridor …         # one case alone, from a fresh page (never green)
  * pnpm run check:served-map-indoors-rooms   # CI shard 12: the castle floors and the hotel rooms
- * pnpm run check:served-map-indoors-rest    # CI shard 15: everything else, and the taps from the park
+ * pnpm run check:served-map-indoors-rest    # CI shard 17: everything else, and the taps from the park
  * ```
  *
  * **Two parts, on two runners** (`MAP_INDOORS_PART`). Whole, the check took

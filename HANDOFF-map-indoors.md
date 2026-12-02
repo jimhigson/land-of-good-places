@@ -110,7 +110,7 @@ The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` the
 ## Shard split (coordinator: shard 12 at 23m24s vs 26m28s watchdog is too thin)
 - Main's last 3 CI runs, Checks shards max: 12 is lightest at 2m31s; map-indoors alone 20m49s on CI (46944720307),
   so no shard (and no runner of its own, <5 min spare) gives 10 min. Split: MAP_INDOORS_PART=rooms (castle floors +
-  hotel rooms, 9 cases) on shard 12 via check:served-map-indoors-rooms; =rest (6 cases + park taps) on NEW shard 15
+  hotel rooms, 9 cases) on shard 12 via check:served-map-indoors-rooms; =rest (6 cases + park taps) on NEW shard 15 (17 since #793)
   via check:served-map-indoors-rest. Case.part is the partition. Estimated 12 ~14m30s, 15 ~10m30s.
 - Chain parsed (scratchpad chain-compare2.mjs): nothing lost vs main or 05d54e2d; shard steps: served-map-indoors
   -> -rooms + -rest. chain-coverage ok (15 shards, 102 steps). Both served parts green locally (99 + 66 taps).
@@ -127,8 +127,13 @@ Rehearsed on a throwaway worktree (3e4b913f + origin/fix/camera-bottom-edge-790)
 5. check-map-indoors.mts header: "CI shard 15" -> "CI shard 17".
 6. pnpm run check:chain-coverage; parse check/check:all reachable sets vs main and vs pre-merge head: lost [].
 
+## #793 merged first (main b0bb1b8a): renumber DONE
+- Applied the procedure above in the merge commit: shard-17 = check:served-map-indoors-rest; matrix [1..17].
+- CI 46971827673 on 3e4b913f measured the split: shard 12 9m19s, rest part (then 15) 8m30s. checks.yml comment
+  now records those (estimates were 14m30s / 10m30s).
+
 ## Next
-PR body (scratchpad map-indoors-789-pr-body.md) -> gh pr edit; push; CI green -> SubagentHandback with head sha.
+Push the merge; CI green -> SubagentHandback with head sha.
 Don't merge. GAME_DESIGN #24 still waits on Jim. Comment on #810 that #794 now closes it.
 
 ## Port

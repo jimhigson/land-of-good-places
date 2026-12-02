@@ -104,19 +104,21 @@ jobs:
         # `check:served-static-freeze` and `check:served-dom-churn`. None of the
         # three had run on a hosted runner when they were wired in.
         #
-        # 12 and 15 also run `check:served-map-indoors` (#789), in two parts
+        # 12 and 17 also run `check:served-map-indoors` (#789), in two parts
         # (`MAP_INDOORS_PART`): 12 the castle floors and the hotel rooms
-        # (`-rooms`, 9 cases), 15 everything else and the taps on every building
-        # from the park (`-rest`, 6 cases). Whole, after #794's re-QA added taps
-        # across every building, it took 20m49s here (46944720307: shard 12
-        # 23m24s, 3m04s inside its 26m28s watchdog). Main's last three runs
-        # (46911044474, 46909817122, 46898053542) had no shard with ten minutes
-        # to spare for it: the lightest was 12 itself at 2m31s at most, and on
-        # a runner of its own it would still leave under five. Split by that
-        # run's own per-case times, rooms is about 11m15s and rest about 8m51s
-        # (each plus ~45 s to boot the park), so 12 should be about 14m30s and
-        # 15 about 10m30s. Earlier, as one: 12 cases 16m19s (46855620724),
-        # 14 cases 17m09s (46893655703), 15 cases 13m31s (46913238025).
+        # (`-rooms`, 9 cases), 17 everything else and the taps on every building
+        # from the park (`-rest`, 6 cases). Measured split, 46971827673 (where
+        # the rest part was numbered 15): shard 12 took 9m19s and the rest part
+        # 8m30s, each over seventeen minutes inside its 26m28s watchdog.
+        #
+        # Why split: whole, after #794's re-QA added taps across every
+        # building, it took 20m49s here (46944720307: shard 12 23m24s, 3m04s
+        # inside its watchdog). Main's last three runs then (46911044474,
+        # 46909817122, 46898053542) had no shard with ten minutes to spare for
+        # it: the lightest was 12 itself at 2m31s at most, and on a runner of
+        # its own it would still have left under five. Earlier, as one: 12
+        # cases 16m19s (46855620724), 14 cases 17m09s (46893655703), 15 cases
+        # 13m31s (46913238025).
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made
@@ -124,7 +126,17 @@ jobs:
         # a whole tour by day and by night; 14 the bus ride and its skip. All
         # four on one runner took 26m31s and ran out its watchdog (each stop
         # waits on a slow frame, and the bus ride itself is minutes there).
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        #
+        # 15 and 16 are `check:camera-framing` (#790): walks her in eight
+        # directions by key and by tap, zoomed right in, dragged and over a
+        # bridge, measuring every frame. 15 the desktop, 16 the iPhone. It
+        # waits on game time, ~165 s of it a screen, and a software-rendered
+        # runner draws about a quarter of the game's seconds per real second
+        # (check-walking's own measurement), so both screens on one runner
+        # would sit at its watchdog the way 13 and 14 did.
+        #
+        # 17 is the `-rest` part of `check:served-map-indoors`; see 12 above.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium

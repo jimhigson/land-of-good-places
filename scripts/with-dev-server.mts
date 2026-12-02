@@ -181,6 +181,7 @@ for (const command of commands) {
       CHECK_CULL_AUDIT_URL: BASE,
       CHECK_NO_MIDWALK_LINKS_URL: BASE,
       CHECK_MAP_INDOORS_URL: BASE,
+      CHECK_CAMERA_FRAMING_URL: BASE,
     },
   });
   if (result.status !== 0) {
