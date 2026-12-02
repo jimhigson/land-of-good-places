@@ -16,7 +16,7 @@ export interface ClawNodeStyle {
   readonly glow?: true;
   /** Carries UVs for a canvas, as the arcade's painted nodes do (`planarUvCanvasTexture`). */
   readonly painted?: true;
-  /** See-through, at this opacity: the glass panes. Draw them after the rest, without writing depth. */
+  /** See-through, at this opacity: the glass panes and their shine. Draw them after the rest, without writing depth. */
   readonly opacity?: number;
 }
 
@@ -33,11 +33,11 @@ export const CLAW_MACHINE_STYLES: Readonly<Record<string, ClawNodeStyle>> = {
   hollow: { colour: PALETTE.ink },
   'pit-floor': { colour: PALETTE.markerLilac },
   chute: { colour: PALETTE.markerMint, outline: 0.01 },
-  'glass-front': { colour: PALETTE.glassTint, opacity: 0.2 },
-  'glass-back': { colour: PALETTE.glassTint, opacity: 0.2 },
-  'glass-left': { colour: PALETTE.glassTint, opacity: 0.2 },
-  'glass-right': { colour: PALETTE.glassTint, opacity: 0.2 },
-  shine: { colour: PALETTE.waterFoam, glow: true },
+  'glass-front': { colour: PALETTE.glassTint, opacity: 0.12 },
+  'glass-back': { colour: PALETTE.glassTint, opacity: 0.12 },
+  'glass-left': { colour: PALETTE.glassTint, opacity: 0.12 },
+  'glass-right': { colour: PALETTE.glassTint, opacity: 0.12 },
+  shine: { colour: PALETTE.waterFoam, glow: true, opacity: 0.35 },
   lamp: { colour: PALETTE.fairyWarm, glow: true },
   'rails-z': { colour: ART.castleSteel, outline: 0.008 },
   'rail-x': { colour: PALETTE.markerLemon, outline: 0.01 },
