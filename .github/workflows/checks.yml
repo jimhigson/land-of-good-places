@@ -102,7 +102,9 @@ jobs:
         # under the software renderer, the same shape as 10 and so on its own
         # runner. 12 is the two short served audits from the same landing,
         # `check:served-static-freeze` and `check:served-dom-churn`. None of the
-        # three had run on a hosted runner when they were wired in.
+        # three had run on a hosted runner when they were wired in. 12 also
+        # runs `check:served-claw-machine` (#825): one desktop and one phone
+        # round of the arcade's claw machine, short enough to share it.
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made

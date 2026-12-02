@@ -2248,6 +2248,9 @@ export class Game {
       // exactly the bug the two exclusions above this one already guard
       // against.
       !this.world.keychainShop.viewOpen &&
+      // The arcade's claw machine reads it the same way to stop playing
+      // (`ClawMachine`'s steer, run later this frame via `world.update`).
+      !this.world.arcade.clawPlaying &&
       // The look overlay owns the screen the same way those two do. Without
       // this, Escape — the one key anyone presses to back out of a modal —
       // toggled the pause of the park *behind* the open dialog. `lookOpen`

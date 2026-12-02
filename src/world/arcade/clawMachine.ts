@@ -341,7 +341,8 @@ export class ClawMachine {
   /** The stick, the keys, a finger on the picture, and Space — while she aims. */
   private steer(context: FrameContext): void {
     const input = context.input;
-    if (input.justPressed('cancel')) {
+    // Escape (the menu key) or B: the keyring rack's close keys, and `Game` leaves Escape to us while she plays.
+    if (input.justPressed('menu') || input.justPressed('cancel')) {
       this.stop();
       return;
     }

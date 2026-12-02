@@ -170,6 +170,14 @@ export class Arcade implements GameSystem {
     this.room = { content, keebZone: this.keebZone(content), claw };
   }
 
+  /**
+   * She is playing the claw machine (#825): Escape is its, to stop playing —
+   * `Game` must not also pause the park with it (the keyring rack's rule).
+   */
+  get clawPlaying(): boolean {
+    return this.room?.claw.isPlaying ?? false;
+  }
+
   /** The claw machine's game (#825), once the room is furnished — for `Game`'s camera and the checks. */
   get clawMachine(): ClawMachine | null {
     return this.room?.claw ?? null;
