@@ -768,10 +768,6 @@ export const ICONS: Readonly<Record<string, IconDrawer>> = {
 
 /**
  * Draws `id`'s picture at a canvas point, with its shadow.
- *
- * Anything without a bespoke drawing falls back to a striped booth in its own
- * accent colour rather than to nothing — a new stall appears on the map the day
- * it is added, looking like a stall, and can be given its own picture later.
  */
 export function drawIcon(
   ctx: CanvasRenderingContext2D,
@@ -782,6 +778,25 @@ export function drawIcon(
   fallbackColour: string,
 ): void {
   drawGroundShadow(ctx, cx, cy, size);
+  drawPicture(ctx, id, cx, cy, size, fallbackColour);
+}
+
+/**
+ * Draws `id`'s picture alone, without its shadow — the thing itself, where the
+ * shadow is only the lawn under it.
+ *
+ * Anything without a bespoke drawing falls back to a striped booth in its own
+ * accent colour rather than to nothing — a new stall appears on the map the day
+ * it is added, looking like a stall, and can be given its own picture later.
+ */
+export function drawPicture(
+  ctx: CanvasRenderingContext2D,
+  id: string,
+  cx: number,
+  cy: number,
+  size: number,
+  fallbackColour: string,
+): void {
   const icon = ICONS[id];
   if (icon) icon(ctx, cx, cy, size);
   else drawBooth(ctx, cx, cy, size, fallbackColour);

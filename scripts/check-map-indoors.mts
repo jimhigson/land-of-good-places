@@ -437,6 +437,17 @@ async function openPark(first: boolean): Promise<Park> {
       rect('right side', 0, -0.8 * halfAcross);
       return points;
     };
+    // Whether a park point is on a building's ground: its footprint, where
+    // the map draws it — the owners above, as the map reads them.
+    w.__onGround = (id: string, x: number, z: number) => {
+      const anchor = anchors.ANCHORS_BY_ID[id as 'building'];
+      if (!anchor) return false;
+      const [cx, cz] = id === 'building' ? [castle.BUILDING_CENTRE_X, castle.BUILDING_CENTRE_Z] : anchor.position;
+      const fp = anchor.footprint;
+      return fp.kind === 'circle'
+        ? Math.hypot(x - cx, z - cz) <= fp.radius
+        : Math.abs(x - cx) <= fp.halfX && Math.abs(z - cz) <= fp.halfZ;
+    };
     // **A tap on the map at a park point**, through the canvas's own pointer
     // handlers — the ones a finger drives — down and up in one task. A
     // Playwright click is two input events with a frame between them, and a
@@ -446,21 +457,134 @@ async function openPark(first: boolean): Promise<Park> {
     // one other question — what is under it — is asked too: it must be the
     // map. Answers the refusal it raised, read in the same task, so a chip
     // timed out in between cannot hide one.
-    w.__tapMap = (x: number, z: number) => {
-      const g = w.game;
-      const at = g.parkMap.clientPointOf(x, z);
-      if (!at) return { taken: false, problem: 'the map draws no point there — is it open?', refusal: null };
-      const canvas: HTMLCanvasElement = g.parkMap.canvas;
-      const under = document.elementFromPoint(at.x, at.y);
+    w.__tapAt = (clientX: number, clientY: number) => {
+      const canvas: HTMLCanvasElement = w.game.parkMap.canvas;
+      const under = document.elementFromPoint(clientX, clientY);
       if (under !== canvas) {
         return { taken: false, problem: `under the finger is ${under ? `${under.tagName.toLowerCase()}.${under.className}` : 'nothing'}, not the map`, refusal: null };
       }
       const before = document.querySelectorAll('.parkmap-refuse').length;
-      const init = { pointerId: 81, pointerType: 'mouse', isPrimary: true, clientX: at.x, clientY: at.y, bubbles: true };
+      const init = { pointerId: 81, pointerType: 'mouse', isPrimary: true, clientX, clientY, bubbles: true };
       canvas.dispatchEvent(new PointerEvent('pointerdown', init));
       canvas.dispatchEvent(new PointerEvent('pointerup', init));
       const chips = document.querySelectorAll('.parkmap-refuse');
       return { taken: true, problem: null, refusal: chips.length > before ? (chips[chips.length - 1]!.textContent ?? '') : null };
+    };
+    w.__tapMap = (x: number, z: number) => {
+      const at = w.game.parkMap.clientPointOf(x, z);
+      if (!at) return { taken: false, problem: 'the map draws no point there — is it open?', refusal: null };
+      return w.__tapAt(at.x, at.y);
+    };
+    // A point to tap: on the park (`x`, `z`), or — `cx`, `cy` — a point on the
+    // screen, with the park point under it for the messages.
+    w.__tapPoint = (p: { x: number; z: number; cx?: number; cy?: number }) =>
+      p.cx !== undefined && p.cy !== undefined ? w.__tapAt(p.cx, p.cy) : w.__tapMap(p.x, p.z);
+    // **Points on a building's picture, read off its own pixels** (#794's
+    // third QA round: taps on the castle's tower roofs and the hotel's canopy
+    // and flag walked her round behind the building — a hit box kept by hand
+    // beside the drawing left them out). The picture is painted alone, by the
+    // map's own art kit at the map's own place and size, into a canvas the
+    // size of the map's; every other picture into a second one. A point is
+    // the building's where its picture's paint is solid for two pixels all
+    // round, no other picture (or shadow) touches, and the map on screen shows
+    // exactly the picture's colour — nothing, name or marker, drawn over it.
+    // From those: the top and bottom of eight strips across it (the roof
+    // tips, the flag), the left and right of six bands down it, and its
+    // middle. Screen points, at whole pixels, as a finger gives them. Asked of
+    // the map as it is open now.
+    const art = await import(/* @vite-ignore */ '/src/ui/parkMapArt.ts');
+    const mapModule = await import(/* @vite-ignore */ '/src/ui/ParkMap.ts');
+    w.__picturePoints = (id: string) => {
+      const m = w.game.parkMap;
+      const canvas: HTMLCanvasElement = m.canvas;
+      const rect = canvas.getBoundingClientRect();
+      const dpr = canvas.width / rect.width;
+      const W = canvas.width;
+      const H = canvas.height;
+      const features: Any[] = m.features();
+      const feature = features.find((each) => each.id === id);
+      if (!feature || W === 0 || H === 0) return [];
+      const paint = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+        const layer = document.createElement('canvas');
+        layer.width = W;
+        layer.height = H;
+        const ctx = layer.getContext('2d')!;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        draw(ctx);
+        return ctx.getImageData(0, 0, W, H).data;
+      };
+      const drawOf = (ctx: CanvasRenderingContext2D, each: Any, draw: Any) => {
+        const [px, py] = m.planeToCanvas(each.x, each.z);
+        draw(ctx, mapModule.iconKey(each), px, py, mapModule.featureIconPx(each.kind, m.scale), m.featureCopy(each).accent);
+      };
+      const mine = paint((ctx) => drawOf(ctx, feature, art.drawPicture));
+      const others = paint((ctx) => {
+        for (const each of features) if (each !== feature) drawOf(ctx, each, art.drawIcon);
+      });
+      const onScreen = (canvas.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, W, H).data;
+      // The picture's extent, from its paint.
+      let top = H, bottom = -1, left = W, right = -1;
+      for (let iy = 0; iy < H; iy += 1) {
+        for (let ix = 0; ix < W; ix += 1) {
+          if (mine[(iy * W + ix) * 4 + 3] === 0) continue;
+          if (iy < top) top = iy;
+          if (iy > bottom) bottom = iy;
+          if (ix < left) left = ix;
+          if (ix > right) right = ix;
+        }
+      }
+      if (bottom < 0) return [];
+      const margin = Math.ceil(2 * dpr);
+      const solidAndAlone = (ix: number, iy: number) => {
+        for (let dy = -margin; dy <= margin; dy += 1) {
+          for (let dx = -margin; dx <= margin; dx += 1) {
+            const x = ix + dx;
+            const y = iy + dy;
+            if (x < 0 || y < 0 || x >= W || y >= H) return false;
+            const i = (y * W + x) * 4;
+            if (mine[i + 3] !== 255 || others[i + 3] !== 0) return false;
+          }
+        }
+        const i = (iy * W + ix) * 4;
+        return [0, 1, 2].every((c) => Math.abs(onScreen[i + c]! - mine[i + c]!) <= 2) && onScreen[i + 3] === 255;
+      };
+      const found: { cx: number; cy: number }[] = [];
+      for (let cy = Math.ceil(rect.top + top / dpr); cy <= Math.floor(rect.top + bottom / dpr); cy += 1) {
+        for (let cx = Math.ceil(rect.left + left / dpr); cx <= Math.floor(rect.left + right / dpr); cx += 1) {
+          const ix = Math.floor((cx - rect.left) * dpr);
+          const iy = Math.floor((cy - rect.top) * dpr);
+          if (solidAndAlone(ix, iy)) found.push({ cx, cy });
+        }
+      }
+      if (found.length === 0) return [];
+      const x0 = Math.min(...found.map((p) => p.cx));
+      const x1 = Math.max(...found.map((p) => p.cx));
+      const y0 = Math.min(...found.map((p) => p.cy));
+      const y1 = Math.max(...found.map((p) => p.cy));
+      const chosen: { name: string; x: number; z: number; cx: number; cy: number }[] = [];
+      const take = (name: string, p: { cx: number; cy: number } | undefined) => {
+        if (!p || chosen.some((q) => Math.hypot(q.cx - p.cx, q.cy - p.cy) < 3)) return;
+        const [x, z] = m.canvasToPlane(p.cx - rect.left, p.cy - rect.top);
+        chosen.push({ name: `picture's ${name}`, x, z, cx: p.cx, cy: p.cy });
+      };
+      const extreme = (list: { cx: number; cy: number }[], by: (p: { cx: number; cy: number }) => number) =>
+        list.reduce<{ cx: number; cy: number } | undefined>((best, p) => (best === undefined || by(p) < by(best) ? p : best), undefined);
+      const STRIPS = 8;
+      for (let s = 0; s < STRIPS; s += 1) {
+        const strip = found.filter((p) => Math.min(STRIPS - 1, Math.floor(((p.cx - x0) / (x1 - x0 + 1)) * STRIPS)) === s);
+        take(`top, ${s + 1}/${STRIPS} across`, extreme(strip, (p) => p.cy));
+        take(`bottom, ${s + 1}/${STRIPS} across`, extreme(strip, (p) => -p.cy));
+      }
+      const BANDS = 6;
+      for (let b = 0; b < BANDS; b += 1) {
+        const band = found.filter((p) => Math.min(BANDS - 1, Math.floor(((p.cy - y0) / (y1 - y0 + 1)) * BANDS)) === b);
+        take(`left edge, ${b + 1}/${BANDS} down`, extreme(band, (p) => p.cx));
+        take(`right edge, ${b + 1}/${BANDS} down`, extreme(band, (p) => -p.cx));
+      }
+      const mx = found.reduce((sum, p) => sum + p.cx, 0) / found.length;
+      const my = found.reduce((sum, p) => sum + p.cy, 0) / found.length;
+      take('middle', extreme(found, (p) => Math.hypot(p.cx - mx, p.cy - my)));
+      return chosen;
     };
   });
   // A few seconds of play first: her companions hop out and fall in behind her.
@@ -550,6 +674,7 @@ const inThisRun = CASES.filter((each) => runsPart(each.part));
 
 const ANCHOR_OF_STEM: Readonly<Record<string, string>> = { castle: 'building', hotel: 'hotel', library: 'library', reptileHouse: 'reptileHouse' };
 let ownTapsRefused = 0;
+let ownPictureTapsRefused = 0;
 
 /**
  * **From inside, a tap anywhere on the building she is in is refused** — the
@@ -560,11 +685,19 @@ let ownTapsRefused = 0;
  */
 async function refusedAcrossHerOwnBuilding(page: Page, visit: Case): Promise<boolean> {
   const id = ANCHOR_OF_STEM[visit.stem];
-  const points = await page.evaluate((anchor) => (window as unknown as Any).__footprintPoints(anchor), id);
-  if (points.length === 0) {
+  const { ground, picture } = await page.evaluate((anchor) => {
+    const w = window as unknown as Any;
+    return { ground: w.__footprintPoints(anchor), picture: w.__picturePoints(anchor) };
+  }, id);
+  if (ground.length === 0) {
     fail(`${visit.name}: no footprint points for ${id}, so "a tap on her own building is refused" asserts nothing`);
     return true;
   }
+  if (picture.length === 0) {
+    fail(`${visit.name}: no point of ${id}'s picture is on show on the map, so "a tap on its picture is refused" asserts nothing`);
+    return true;
+  }
+  const points = [...ground, ...picture];
   // **Every tap in one page task**, stopping at the first one taken: a round
   // trip to the page waits for a frame, and under CI's software renderer a
   // frame of a room is a second or more — thirteen taps a tap at a time put
@@ -575,7 +708,7 @@ async function refusedAcrossHerOwnBuilding(page: Page, visit: Case): Promise<boo
     const g = w.game;
     const out: Any[] = [];
     for (const p of all) {
-      const tap = w.__tapMap(p.x, p.z);
+      const tap = w.__tapPoint(p);
       const after = { ...tap, map: g.parkMap.isOpen, wiping: g.transitions.wiping, space: w.__here() };
       out.push(after);
       if (!after.taken || !after.refusal || !after.map || after.wiping) break;
@@ -583,8 +716,8 @@ async function refusedAcrossHerOwnBuilding(page: Page, visit: Case): Promise<boo
     return out;
   }, points);
   for (const [i, after] of results.entries()) {
-    const point = (points as { name: string; x: number; z: number }[])[i]!;
-    const where = `${point.name} of the building (${point.x.toFixed(1)}, ${point.z.toFixed(1)})`;
+    const point = (points as TapPoint[])[i]!;
+    const where = describeTap(point);
     if (!after.taken) {
       fail(`${visit.name}: could not tap ${where}: ${after.problem}`);
       return false;
@@ -594,12 +727,32 @@ async function refusedAcrossHerOwnBuilding(page: Page, visit: Case): Promise<boo
       return false;
     }
     ownTapsRefused += 1;
+    if (point.cx !== undefined) ownPictureTapsRefused += 1;
   }
   return true;
 }
 
+/** A tap the check makes: a park point, or a screen point on a picture with the park point under it. */
+interface TapPoint {
+  readonly name: string;
+  readonly x: number;
+  readonly z: number;
+  readonly cx?: number;
+  readonly cy?: number;
+  /** Whether the park point is on the building's own ground — set for the picture's points from the park. */
+  readonly onGround?: boolean;
+}
+
+function describeTap(point: TapPoint): string {
+  const park = `(${point.x.toFixed(1)}, ${point.z.toFixed(1)})`;
+  return point.cx === undefined
+    ? `${point.name} of the building ${park}`
+    : `the ${point.name} on the map (${point.cx}, ${point.cy}), over ${park}`;
+}
+
 let parkTapsToADoor = 0;
 let parkTapsOnAnAttraction = 0;
+let parkPictureTaps = 0;
 let chipCasesArmed = 0;
 
 /**
@@ -636,12 +789,16 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
       const w = window as unknown as Any;
       const g = w.game;
       const building = anchor === 'building' ? g.world.building : anchor === 'hotel' ? g.world.hotel : anchor === 'library' ? g.world.library : g.world.reptileHouse;
-      return { points: w.__footprintPoints(anchor), out: building.wayOut() };
+      g.parkMap.openMap();
+      const picture = g.parkMap.isOpen ? w.__picturePoints(anchor).map((p: Any) => ({ ...p, onGround: w.__onGround(anchor, p.x, p.z) })) : [];
+      g.parkMap.close();
+      return { ground: w.__footprintPoints(anchor), picture, out: building.wayOut() };
     }, id);
-    if (!sweep.out || sweep.points.length === 0) {
-      fail(`from the park: no way out or no footprint for ${id}, so this asserts nothing`);
+    if (!sweep.out || sweep.ground.length === 0 || sweep.picture.length === 0) {
+      fail(`from the park: no way out, no footprint or no picture on show for ${id} (${sweep.ground.length} ground and ${sweep.picture.length} picture points), so this asserts nothing`);
       continue;
     }
+    const points: TapPoint[] = [...sweep.ground, ...sweep.picture];
     // All of a building's taps in one page task, for the reason given in
     // `refusedAcrossHerOwnBuilding`. The map is opened for each by its own
     // `openMap` (the M key opens it the same way, and every case presses
@@ -653,21 +810,26 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
       const out: Any[] = [];
       for (const p of all) {
         // Whether an attraction — the building's own entrance, mostly — owns
-        // this point: then she is walked to its stand spot, by the door.
-        const attraction = g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
+        // this point: then she is walked to its stand spot, by the door. Only
+        // on the building's ground: on its picture alone, the park point is
+        // just where the paint fell, behind the building as often as not, and
+        // the tap is the building's.
+        const attraction =
+          p.onGround !== false &&
+          g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
         g.parkMap.openMap();
-        const tap = w.__tapMap(p.x, p.z);
+        const tap = w.__tapPoint(p);
         const target = g.tapNavigator.target;
         out.push({ ...tap, attraction, map: g.parkMap.isOpen, navigating: g.tapNavigator.isNavigating, tx: target.x, tz: target.z });
         g.tapNavigator.cancel();
         if (g.parkMap.isOpen) g.parkMap.close();
       }
       return out;
-    }, sweep.points);
+    }, points);
     for (const [i, after] of results.entries()) {
-      const point = (sweep.points as { name: string; x: number; z: number }[])[i]!;
+      const point = points[i]!;
       const attraction = after.attraction as boolean;
-      const where = `${id}'s ${point.name} (${point.x.toFixed(1)}, ${point.z.toFixed(1)})`;
+      const where = `${id}: ${describeTap(point)}`;
       if (!after.taken) {
         fail(`from the park: could not tap ${where}: ${after.problem}`);
         continue;
@@ -687,6 +849,7 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
       }
       if (attraction) parkTapsOnAnAttraction += 1;
       else parkTapsToADoor += 1;
+      if (point.cx !== undefined) parkPictureTaps += 1;
     }
   }
 
@@ -719,7 +882,8 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
   }
   say(
     `    ${parkTapsToADoor} tap(s) across the four buildings each sent her to that building's doormat; ` +
-      `${parkTapsOnAnAttraction} landed on its entrance and sent her to its stand spot, within ${ENTRANCE_STAND_REACH} m of the doormat; ` +
+      `${parkTapsOnAnAttraction} landed on its entrance and sent her to its stand spot, within ${ENTRANCE_STAND_REACH} m of the doormat ` +
+      `(${parkPictureTaps} of all those on its picture, read off its pixels); ` +
       `the castle's middle walked: ended ${short.toFixed(2)} m from its door, in ${end.space}`,
   );
 }
@@ -1147,8 +1311,10 @@ try {
       fail(`from the park: ${String(error).split('\n')[0]}`);
     }
     if (parkTapsToADoor === 0) fail('from the park: no tap on any building was measured, so "it goes to the door" asserts nothing');
+    if (parkPictureTaps === 0) fail('from the park: no tap on any building\'s picture was measured, so "its picture goes to the door" asserts nothing');
   }
-  say(`  ${ownTapsRefused} tap(s) on the building she was in, across its footprint, each refused`);
+  say(`  ${ownTapsRefused} tap(s) on the building she was in, across its footprint and its picture (${ownPictureTapsRefused} on the picture), each refused`);
+  if (ONLY.length === 0 && ownPictureTapsRefused === 0) fail('no tap on her own building\'s picture was measured, so "its picture is refused" asserts nothing');
   say(`  ${chipCasesArmed} case(s) had a room's action chip wanted while the exit iris was shut, and it was hidden in each`);
   if (ONLY.length === 0 && chipCasesArmed === 0) fail('no case had an action chip up as the iris shut, so "the chip is hidden behind the iris" asserts nothing');
 

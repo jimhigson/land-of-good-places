@@ -180,12 +180,12 @@ const FEATURE_ICON_MAX_METRES: Readonly<Record<MapFeature['kind'], number>> = {
 };
 
 /** An icon's drawn size: legible on the screen, honest about the park. */
-function featureIconPx(kind: MapFeature['kind'], scale: number): number {
+export function featureIconPx(kind: MapFeature['kind'], scale: number): number {
   return Math.min(FEATURE_ICON_SIZE[kind] * uiUnitPx(), FEATURE_ICON_MAX_METRES[kind] * scale);
 }
 
 /** Which drawing a feature gets. Stations and the fountain share one each. */
-function iconKey(feature: MapFeature): string {
+export function iconKey(feature: MapFeature): string {
   if (feature.kind === 'station') return 'station';
   if (feature.kind === 'fountain') return 'fountain';
   return feature.id;
