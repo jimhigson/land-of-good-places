@@ -629,6 +629,7 @@ export class KeebView {
       facing: hero.facing,
       time: this.time,
       walk: this.walk,
+      walking: Math.min(1, Math.abs(hero.vx) / TUNING.walkSpeed),
       vy: hero.vy,
       onGround: hero.onGround,
       puff: this.puff,

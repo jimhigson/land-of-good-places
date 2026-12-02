@@ -68,13 +68,18 @@ export interface KeebKerbFigureOptions {
 }
 
 /**
- * The faces an expressive figure can pull. Ignored by the charm. The last
- * four are a copy power's own resting face (`outfits.ts`): cheeks blown out
- * round a little O, brows down over a wide grin, half-shut dreamy eyes, and
- * wide eyes over a grin with the tongue out.
+ * The faces an expressive figure can pull. Ignored by the charm. Five are a
+ * look's resting face, its personality (`personas.ts`): `cheerful` (an open
+ * grin, tongue and all), `dreamy` (half-shut eyes, a soft smile, a little
+ * blush), `cross` (narrowed eyes under steep V brows, a pout, puffed cheeks:
+ * cross, never scary), `shy` (closed smiling eyes, a small smile, a big
+ * blush) and `gleeful` (wide eyes over a grin with the tongue out). `puffy`
+ * blows the cheeks out round a little O, and `fierce` is brows down over a
+ * wide toothy grin.
  */
 export type KeebKerbExpression =
   | 'calm'
+  | 'cheerful'
   | 'happy'
   | 'determined'
   | 'surprised'
@@ -82,7 +87,9 @@ export type KeebKerbExpression =
   | 'ouch'
   | 'puffy'
   | 'fierce'
+  | 'cross'
   | 'dreamy'
+  | 'shy'
   | 'gleeful';
 
 /** Everything optional: an empty pose is Keeb-Kerb standing still, facing you. */
@@ -231,6 +238,13 @@ const EAR_SPREAD = 0.5;
 const EAR_SEGMENTS = 3;
 /** Seconds for a ragdoll-eared figure to swivel most of the way to a new facing (about three of these to finish). */
 const TURN_EASE = 0.04;
+/** Radians a brow tips down at its inner end: determined; and steeper, cross. */
+const FACE_BROW = 0.38;
+const FACE_CROSS_BROW = 0.62;
+/** How far cross eyes narrow, 0..1 shut: still open, still shining. */
+const FACE_CROSS_LID = 0.36;
+/** How much bigger a shy face's blush is, as a cheek puff. */
+const FACE_SHY_BLUSH = 0.45;
 /** An ear segment's own axis, hanging from its joint. */
 const EAR_HANGS = new Vector3(0, -1, 0); // flat-ok: object-local, an ear segment's own axis in its joint's frame
 /** An expressive figure's blink: how long one takes, and the gap between them. */
@@ -748,7 +762,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
           const browY = eyeY + faceShape.eyeHeight * 0.72;
           const brow = new Group();
           brow.position.set(x, browY, onFace(browY) + 0.004);
-          brow.rotation.z = side * 0.38;
+          brow.rotation.z = side * FACE_BROW;
           const browStroke = new Mesh(stroke, eyeMaterial);
           browStroke.rotation.z = Math.PI / 2;
           brow.add(browStroke);
@@ -928,11 +942,12 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
             blinking = Math.sin((1 - acting.blinkLeft / BLINK_TIME) * Math.PI);
           }
         }
-        // Dreamy eyes rest half shut, still showing their shine.
-        const lidRest = expression === 'dreamy' ? 0.42 : 0;
+        // Dreamy eyes rest half shut, still showing their shine; cross ones
+        // narrow, glaring under the brows.
+        const lidRest = expression === 'dreamy' ? 0.42 : expression === 'cross' ? FACE_CROSS_LID : 0;
         const shut = Math.max(0, Math.min(1, Math.max(pose.blink ?? 0, blinking, lidRest)));
         const surprised = expression === 'surprised' || open > 0.3;
-        const eyesOpen = expression !== 'happy' && expression !== 'ouch';
+        const eyesOpen = expression !== 'happy' && expression !== 'ouch' && expression !== 'shy';
         const eyeSize = surprised ? 1.14 : expression === 'gleeful' ? 1.1 : expression === 'full' ? 0.9 : 1;
         for (const eye of eyes) {
           eye.visible = eyesOpen;
@@ -941,28 +956,39 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
         const shiny = eyesOpen && shut < 0.45;
         for (const shine of shines) shine.visible = shiny;
         for (const shine of acting.extraShines) shine.visible = shiny;
-        for (const brow of acting.brows) brow.visible = (expression === 'determined' || expression === 'fierce') && eyesOpen;
-        for (const eye of acting.happyEyes) eye.visible = expression === 'happy';
+        const browed = expression === 'determined' || expression === 'fierce' || expression === 'cross';
+        for (const [index, brow] of acting.brows.entries()) {
+          brow.visible = browed && eyesOpen;
+          brow.rotation.z = (index === 0 ? -1 : 1) * (expression === 'cross' ? FACE_CROSS_BROW : FACE_BROW);
+        }
+        for (const eye of acting.happyEyes) eye.visible = expression === 'happy' || expression === 'shy';
         for (const eye of acting.ouchEyes) eye.visible = expression === 'ouch';
 
         // Mouths: an O to inhale, to gasp or to say ouch; a big grin with a
         // tongue when happy; a smile, a smaller smile when determined, and a
         // tight line with puffed cheeks when full.
         const gasp = open > 0.05 || expression === 'surprised';
-        const grinning = !gasp && (expression === 'happy' || expression === 'gleeful' || expression === 'fierce');
+        const grinning = !gasp && (expression === 'happy' || expression === 'gleeful' || expression === 'fierce' || expression === 'cheerful');
         const ouch = !gasp && expression === 'ouch';
         const blowing = !gasp && expression === 'puffy';
         mouth.visible = gasp || grinning || ouch || blowing;
         if (expression === 'fierce' && grinning) mouth.scale.set(0.16, 0.055, 0.04);
+        else if (expression === 'cheerful' && grinning) mouth.scale.set(0.1 + grin * 0.04, 0.062 + grin * 0.018, 0.04);
         else if (grinning) mouth.scale.set(0.13 + grin * 0.04, 0.08, 0.04);
         else if (ouch) mouth.scale.set(0.06, 0.05, 0.04);
         else if (blowing) mouth.scale.set(0.05, 0.05, 0.04);
         else if (gasp) mouth.scale.set(0.08 + open * 0.15, 0.06 + open * 0.16, 0.04 + open * 0.04);
         acting.tongue.visible = grinning && expression !== 'fierce';
-        acting.smile.visible = !mouth.visible && (expression === 'calm' || expression === 'determined' || expression === 'dreamy');
-        acting.smile.scale.setScalar(expression === 'determined' ? 0.72 : 1 + grin * 0.3);
-        acting.flat.visible = !mouth.visible && expression === 'full';
-        const puffedCheeks = expression === 'full' ? 1 : expression === 'puffy' ? 0.75 : fullness;
+        acting.smile.visible = !mouth.visible && (expression === 'calm' || expression === 'determined' || expression === 'dreamy' || expression === 'shy');
+        acting.smile.scale.setScalar(expression === 'determined' ? 0.72 : expression === 'shy' ? 0.6 + grin * 0.2 : 1 + grin * 0.3);
+        // A tight line when full; a short pout when cross.
+        acting.flat.visible = !mouth.visible && (expression === 'full' || expression === 'cross');
+        if (expression === 'cross') acting.flat.scale.set(0.5, 0.6, 0.8);
+        else acting.flat.scale.set(0.8, 0.7, 0.8);
+        const puffedCheeks = Math.max(
+          fullness,
+          expression === 'full' ? 1 : expression === 'puffy' || expression === 'cross' ? 0.75 : expression === 'shy' ? FACE_SHY_BLUSH : expression === 'dreamy' ? 0.2 : 0,
+        );
         for (const cheek of cheeks) {
           cheek.scale.set(0.1 + puffedCheeks * 0.06, 0.06 + puffedCheeks * 0.035, 0.03 + puffedCheeks * 0.02);
         }

@@ -498,7 +498,7 @@ for (const [index, definition] of LEVELS.entries()) {
   const hero = createHero();
   hero.setSize(1);
   const still: HeroPose = {
-    facing: 0, time: 0, walk: 0, vy: 0, onGround: true, puff: 0, inhale: 0, full: 0, hidden: false,
+    facing: 0, time: 0, walk: 0, walking: 0, vy: 0, onGround: true, puff: 0, inhale: 0, full: 0, hidden: false,
     squash: 0, expression: 'calm', grin: 0, dt: 0, ability: null, busy: 0, spin: 0,
   };
   const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
@@ -576,14 +576,14 @@ for (const [index, definition] of LEVELS.entries()) {
   const STILL_FROM = 6.5;
   const RUN_TIME = STILL_FROM + EAR_SETTLE_TIME;
   const sim = createSim(LEVELS[0]!);
-  const record: { x: number; y: number; vy: number; onGround: boolean; facing: number; puff: number; inhale: number }[] = [];
+  const record: { x: number; y: number; vx: number; vy: number; onGround: boolean; facing: number; puff: number; inhale: number }[] = [];
   let puffed = 0;
   let inhaled = 0;
   for (let i = 0; i * STEP <= STILL_FROM + STEP / 2; i++) {
     const h = sim.hero;
     puffed += ((h.puffed ? 1 : 0) - puffed) * (1 - Math.exp(-STEP / 0.05));
     inhaled += ((h.inhaling ? 1 : 0) - inhaled) * (1 - Math.exp(-STEP / 0.04));
-    record.push({ x: h.x, y: h.y, vy: h.vy, onGround: h.onGround, facing: h.facing, puff: puffed, inhale: inhaled });
+    record.push({ x: h.x, y: h.y, vx: h.vx, vy: h.vy, onGround: h.onGround, facing: h.facing, puff: puffed, inhale: inhaled });
     stepSim(sim, script(i * STEP));
   }
   const last = record[record.length - 1]!;
@@ -598,7 +598,7 @@ for (const [index, definition] of LEVELS.entries()) {
     const b = record[i + 1]!;
     const u = f - i;
     const mix = (p: number, q: number): number => p + (q - p) * u;
-    return { ...a, x: mix(a.x, b.x), y: mix(a.y, b.y), vy: mix(a.vy, b.vy), puff: mix(a.puff, b.puff), inhale: mix(a.inhale, b.inhale) };
+    return { ...a, x: mix(a.x, b.x), y: mix(a.y, b.y), vx: mix(a.vx, b.vx), vy: mix(a.vy, b.vy), puff: mix(a.puff, b.puff), inhale: mix(a.inhale, b.inhale) };
   };
 
   /** The ball's outline from its own vertices: its widest radius in each 1 cm band, as a function of height. */
@@ -741,7 +741,7 @@ for (const [index, definition] of LEVELS.entries()) {
         const f = at(t);
         hero.root.position.set(f.x, f.y, 0);
         const pose: HeroPose = {
-          facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
+          facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, walking: Math.min(1, Math.abs(f.vx) / TUNING.walkSpeed), vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
           full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : dt, ability, busy: 0, spin: 0,
         };
         hero.pose(pose);

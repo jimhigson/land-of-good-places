@@ -143,4 +143,51 @@ export const TUNING = {
   earLeafStiffness: 1.4,
   earBoingStiffness: 0.7,
   earBoingDrag: 0.85,
+
+  // ---- personality (`personas.ts`). Jim, 2 December: "boing should be excitable, spark angry etc,
+  // their pose and face should represent this". Angles radians (a nod leans her top towards you, a
+  // tilt rocks her side to side), heights body widths, times seconds, and a "gap" is the average wait
+  // between two idle beats of that kind (each wait is that, give or take 40 %).
+  /** Base, cheerful and curious: a head tilt this far that changes every gap, a bob, a skip in her step. */
+  baseTilt: 0.07,
+  curiousTilt: 0.1,
+  curiousGap: 2.6,
+  cheerfulBob: 0.02,
+  cheerfulSkip: 0.06,
+  /** …and a happy hop this high for a treat (a berry, a checkpoint, a new power). */
+  treatHop: 0.25,
+  /** Bubble, dreamy and giggly: leans back, drifts side to side, floats higher as she goes, and giggles. */
+  bubbleNod: -0.15,
+  bubbleDrift: 0.07,
+  bubbleGlide: 0.06,
+  giggleGap: 4.5,
+  giggleTime: 0.7,
+  giggleShake: 0.06,
+  /** Spark, cross (never scary): leans in, huffs (swells this much), stomps (squashes this much a step). */
+  sparkNod: 0.18,
+  huffGap: 2.8,
+  huffTime: 0.5,
+  huffSwell: 0.08,
+  stompDepth: 0.09,
+  /** After a bump she stays cross this long, stamping on the spot. */
+  crossTime: 1.4,
+  /** Leaf, calm and shy: head down and to one side, a slow sway, and every gap she hides her face a while. */
+  leafNod: 0.1,
+  leafTilt: 0.12,
+  shySway: 0.05,
+  peekGap: 3.6,
+  peekTime: 1.3,
+  peekNod: 0.22,
+  /** After a bump she hides like that this long. */
+  hideTime: 1.4,
+  /** Boing, excitable: can't keep still (a wiggle, a hop every gap), over-bounces on landing, and squeals. */
+  boingNod: -0.1,
+  boingWiggle: 0.06,
+  boingHop: 0.3,
+  boingHopGap: 1.1,
+  boingHopTime: 0.35,
+  boingRebound: 0.45,
+  boingReboundTime: 0.9,
+  squealHop: 0.9,
+  squealTime: 0.55,
 } as const;

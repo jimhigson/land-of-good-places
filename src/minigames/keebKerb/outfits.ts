@@ -1,7 +1,7 @@
 import { CapsuleGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Mesh, OctahedronGeometry, TorusGeometry } from 'three';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import type { Ability } from './abilities';
-import type { KeebKerbExpression, KeebKerbPalette, KeebKerbRig } from './figure';
+import type { KeebKerbPalette, KeebKerbRig } from './figure';
 import type { TrinketKit } from './trinkets';
 import { TUNING } from './tuning';
 
@@ -13,17 +13,18 @@ import { TUNING } from './tuning';
  * should be more like this, not just a hat."* So a power transforms her, in
  * our own way, enough that the four tell apart as tiny silhouettes:
  *
- * | power  | checks          | ears                  | carries / wears          | stance                 | face    |
- * |--------|-----------------|-----------------------|--------------------------|------------------------|---------|
- * | Bubble | aqua and pearl  | one held out          | a bubble wand in an ear, | a floaty bob           | puffy   |
- * |        |                 |                       | glossy shines, bubbles   |                        |         |
- * | Spark  | yellow and blue | stiff zig-zags, up    | crackling sparks and ink | a twitchy crouch       | fierce  |
- * | Leaf   | two greens      | leaves, flapping      | a giant sprout in flower,| a sway                 | dreamy  |
- * |        |                 |                       | petals trailing          |                        |         |
- * | Boing  | violet and lilac| coiled springs        | spring boots             | bouncing, squashed wide| gleeful |
+ * | power  | checks          | ears                  | carries / wears          | stance                 |
+ * |--------|-----------------|-----------------------|--------------------------|------------------------|
+ * | Bubble | aqua and pearl  | one held out          | a bubble wand in an ear, | a floaty bob           |
+ * |        |                 |                       | glossy shines, bubbles   |                        |
+ * | Spark  | yellow and blue | stiff zig-zags, up    | crackling sparks and ink | a twitchy crouch       |
+ * | Leaf   | two greens      | leaves, flapping      | a giant sprout in flower,| a sway                 |
+ * |        |                 |                       | petals trailing          |                        |
+ * | Boing  | violet and lilac| coiled springs        | spring boots             | bouncing, squashed wide|
  *
- * The face, the eyes, the check pattern and the boots' shape always stay, so
- * it is still her. Everything is built when the game starts, from the same
+ * Each look's face and attitude, its personality, is `personas.ts`'s. The
+ * eyes, the check pattern and the boots' shape always stay, so it is still
+ * her. Everything is built when the game starts, from the same
  * toon materials as everything else (colours are uniforms, the checks are
  * vertex colours), so a power never links a new program mid-play.
  */
@@ -63,8 +64,6 @@ export function plainStance(): Stance {
 export interface Outfit {
   readonly ability: Ability;
   readonly palette: KeebKerbPalette;
-  /** Her resting face with this power, in place of calm. */
-  readonly face: KeebKerbExpression;
   /** Puts it on (repainting her, swapping ears) or takes it off. */
   wear(on: boolean): void;
   /** Moves its parts and fills in `stance`. Only called while worn. */
@@ -155,7 +154,6 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
       return {
         ability,
         palette,
-        face: 'puffy',
         wear(on) {
           show(on);
         },
@@ -231,7 +229,6 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
       return {
         ability,
         palette,
-        face: 'fierce',
         wear(on) {
           show(on);
           rig.plainEars(!on);
@@ -313,7 +310,6 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
       return {
         ability,
         palette,
-        face: 'dreamy',
         wear(on) {
           show(on);
           rig.plainEars(!on);
@@ -380,7 +376,6 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
       return {
         ability,
         palette,
-        face: 'gleeful',
         wear(on) {
           show(on);
           rig.plainEars(!on);

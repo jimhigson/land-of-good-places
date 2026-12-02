@@ -2,6 +2,7 @@ import { Group } from 'three';
 import { ABILITIES, type Ability } from './abilities';
 import { createKeebKerbFigure, type KeebKerbExpression } from './figure';
 import { createOutfit, plainStance, type Outfit } from './outfits';
+import { Persona, type PersonaAct } from './personas';
 import { TrinketKit } from './trinkets';
 import { TUNING } from './tuning';
 
@@ -21,6 +22,8 @@ export interface HeroPose {
   readonly time: number;
   /** 0..1, how far into a walk stride (speed-scaled by the caller). */
   readonly walk: number;
+  /** 0..1: how fast she is walking, of her top speed. Her personality walks with it. */
+  readonly walking: number;
   /** Metres per second, up positive. Flops the ears. */
   readonly vy: number;
   readonly onGround: boolean;
@@ -34,7 +37,10 @@ export interface HeroPose {
   readonly hidden: boolean;
   /** -1..1: squashed flat (+) after landing, stretched tall (-) on take-off. */
   readonly squash: number;
-  /** The face she is pulling. */
+  /**
+   * The face the game asks for, from what she is doing. Her personality
+   * (`personas.ts`) turns a resting, busy, bumped or happy face into her own.
+   */
   readonly expression: KeebKerbExpression;
   /** 0..1, a wider smile. */
   readonly grin: number;
@@ -53,6 +59,8 @@ export interface HeroModel {
   /** Body widths to metres: set once by the game. */
   setSize(width: number): void;
   pose(pose: HeroPose): void;
+  /** What her personality made of the last pose: the face she pulled, and how she nodded. */
+  readonly acted: Readonly<PersonaAct>;
   dispose(): void;
 }
 
@@ -73,6 +81,8 @@ export function createHero(): HeroModel {
   const outfits = new Map<Ability, Outfit>();
   for (const ability of ABILITIES) outfits.set(ability, createOutfit(kit, rig, ability));
   const stance = plainStance();
+  const persona = new Persona();
+  const acted: PersonaAct = { expression: 'calm', grin: 0, nod: 0 };
   let size = 1;
   /** The power she is wearing, and the one she is turning into. */
   let wearing: Ability | null = null;
@@ -118,20 +128,23 @@ export function createHero(): HeroModel {
       stance.earDrag = 1;
       const outfit = wearing ? outfits.get(wearing) : undefined;
       outfit?.animate({ time: pose.time, onGround: pose.onGround, busy: pose.busy, facing: pose.facing }, stance);
+      persona.wear(wearing ?? 'base');
+      persona.act({ time: pose.time, dt: pose.dt, onGround: pose.onGround, walking: pose.walking, mood: pose.expression }, stance, acted);
 
       figure.root.position.y = stance.lift * size;
       figure.root.rotation.set(0, pose.spin + eased * Math.PI * 2, stance.lean);
       figure.root.scale.set(stance.wide * pop, stance.tall * pop, stance.wide * pop);
-      // Her resting face is the power's own.
-      const resting = pose.expression === 'calm' || pose.expression === 'determined';
       figure.pose({
         ...pose,
-        expression: outfit && resting ? outfit.face : pose.expression,
+        expression: acted.expression,
+        grin: Math.max(pose.grin, acted.grin),
+        nod: acted.nod,
         earRaise: stance.earRaise,
         earStiffness: stance.earStiffness,
         earDrag: stance.earDrag,
       });
     },
+    acted,
     dispose: () => {
       figure.dispose();
       kit.dispose();
