@@ -38,7 +38,12 @@ runs:
       # installs it with apt; see install.sh for the 2 Dec 2026 outage.
       run: |
         version=$(node -p "require('./node_modules/playwright-core/package.json').version")
-        installed=$(dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package} ${Version}\n' | LC_ALL=C sort | sha256sum | cut -c1-16)
+        state=$(dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package} ${Version}\n' | LC_ALL=C sort)
+        # Collapsed in the log: diff two jobs' copies to see why they missed.
+        echo "::group::installed package state (hashed into the key)"
+        echo "$state"
+        echo "::endgroup::"
+        installed=$(echo "$state" | sha256sum | cut -c1-16)
         key="chromium-${ImageOS:-unknown}-${ImageVersion:-unknown}-dpkg-${installed}-playwright-core-${version}"
         echo "$key"
         echo "key=$key" >> "$GITHUB_OUTPUT"
