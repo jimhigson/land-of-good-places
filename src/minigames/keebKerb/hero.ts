@@ -3,6 +3,7 @@ import { ABILITIES, type Ability } from './abilities';
 import { createKeebKerbFigure, type KeebKerbExpression } from './figure';
 import { createOutfit, plainStance, type Outfit } from './outfits';
 import { TrinketKit } from './trinkets';
+import { TUNING } from './tuning';
 
 /**
  * **Keeb-Kerb in the game**: the shared figure from `figure.ts` (which the
@@ -59,7 +60,7 @@ export interface HeroModel {
 const TRANSFORM_TIME = 0.5;
 
 export function createHero(): HeroModel {
-  const figure = createKeebKerbFigure({ detail: 'full', outlines: true, expressive: true });
+  const figure = createKeebKerbFigure({ detail: 'full', outlines: true, expressive: true, earPhysics: TUNING });
   const rig = figure.rig;
   if (!rig) throw new Error('keebKerb hero: an expressive figure always has a rig');
   // The figure inside a holder the game places, so a power can lift, rock and
@@ -113,6 +114,8 @@ export function createHero(): HeroModel {
       stance.tall = 1;
       stance.earRaise[0] = 0;
       stance.earRaise[1] = 0;
+      stance.earStiffness = 1;
+      stance.earDrag = 1;
       const outfit = wearing ? outfits.get(wearing) : undefined;
       outfit?.animate({ time: pose.time, onGround: pose.onGround, busy: pose.busy, facing: pose.facing }, stance);
 
@@ -121,7 +124,13 @@ export function createHero(): HeroModel {
       figure.root.scale.set(stance.wide * pop, stance.tall * pop, stance.wide * pop);
       // Her resting face is the power's own.
       const resting = pose.expression === 'calm' || pose.expression === 'determined';
-      figure.pose({ ...pose, expression: outfit && resting ? outfit.face : pose.expression, earRaise: stance.earRaise });
+      figure.pose({
+        ...pose,
+        expression: outfit && resting ? outfit.face : pose.expression,
+        earRaise: stance.earRaise,
+        earStiffness: stance.earStiffness,
+        earDrag: stance.earDrag,
+      });
     },
     dispose: () => {
       figure.dispose();

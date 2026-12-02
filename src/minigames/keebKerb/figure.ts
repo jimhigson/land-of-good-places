@@ -8,12 +8,14 @@ import {
   Mesh,
   type MeshBasicMaterial,
   type MeshToonMaterial,
+  Quaternion,
   SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
 import { checkerSphereGeometry } from '../../art/style/checkerSphere';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
+import { EarChain, type EarBody, type EarDrive, type EarTuning } from './earChain';
 import { KEEB_KERB_LOOK as LOOK } from './look';
 
 /**
@@ -23,8 +25,8 @@ import { KEEB_KERB_LOOK as LOOK } from './look';
  * all draw Keeb-Kerb with this, so there is one figure, not three that
  * drift apart. Every colour and proportion comes from `look.ts`.
  *
- * **Boot-safe.** It imports only three.js, `look.ts` and the park's shared
- * `art/style` (materials, checkerSphere), never the game, so the keychain and
+ * **Boot-safe.** It imports only three.js, `look.ts`, `earChain.ts` and the
+ * park's shared `art/style` (materials, checkerSphere), never the game, so the keychain and
  * the pet (both built at boot) can use it without pulling in the game's chunk.
  * It must stay out of `check:boot-chunk`'s `LAZY_MODULES`.
  *
@@ -55,6 +57,14 @@ export interface KeebKerbFigureOptions {
    * the keychain charm and the pet, exactly as approved.
    */
   readonly expressive?: boolean;
+  /**
+   * Ragdoll ears (`earChain.ts`): each ear a chain of segments that swings,
+   * flops and bounces with the body's real motion and never goes into it.
+   * The numbers are `TUNING`'s, passed in, because this file is boot-safe and
+   * `tuning.ts` is the game's. Omitted: the ears are one stiff piece pointing
+   * where the pose aims them, as on the keychain charm.
+   */
+  readonly earPhysics?: EarTuning;
 }
 
 /**
@@ -130,6 +140,14 @@ export interface KeebKerbPose {
    * 2 they stand up off the head.
    */
   readonly earRaise?: readonly [number, number];
+  /**
+   * Ragdoll ears only, default 1: multiplies how hard they spring back to
+   * their rest bend. A power's ears lean on it: stiff for Spark, springy for
+   * Boing.
+   */
+  readonly earStiffness?: number;
+  /** Ragdoll ears only, default 1: multiplies their drag. Under 1 they wobble for longer. */
+  readonly earDrag?: number;
 }
 
 /**
@@ -170,6 +188,12 @@ export interface KeebKerbRig {
    */
   readonly ears: readonly Group[];
   readonly earLength: number;
+  /**
+   * Where a thing `distance` down ear `index` (body widths from its pivot,
+   * along -y) belongs: with ragdoll ears, the segment it is on and the place
+   * on it, so it bends with the ear; otherwise the pivot itself.
+   */
+  earAt(index: number, distance: number): { readonly joint: Group; readonly y: number };
   /** The boots, left then right, stepping with the walk, toes on y = 0. */
   readonly boots: readonly Group[];
   /** The sprout on the top of the head: grow it, or hide it. */
@@ -203,9 +227,10 @@ export interface KeebKerbFigure {
 const TURN = 0.62;
 /** The ears' outward tilt at rest, radians, before `earDroop` folds it away. */
 const EAR_SPREAD = 0.5;
-/** An expressive figure's ears: spring stiffness and damping. Underdamped, so they wobble. */
-const EAR_SPRING = 260;
-const EAR_DAMPING = 15;
+/** Ragdoll ears: how many segments each is cut into. */
+const EAR_SEGMENTS = 3;
+/** An ear segment's own axis, hanging from its joint. */
+const EAR_HANGS = new Vector3(0, -1, 0);
 /** An expressive figure's blink: how long one takes, and the gap between them. */
 const BLINK_TIME = 0.16;
 const BLINK_GAP_MIN = 2.2;
@@ -218,7 +243,14 @@ const BLINK_GAP_SPREAD = 2.4;
  * bottom, for placing the face. Normals are worked out from the bend itself,
  * so it still shades smooth.
  */
-function beanBody(detail: KeebKerbDetail): { geometry: BufferGeometry; height: number; front: (y: number) => number } {
+function beanBody(detail: KeebKerbDetail): {
+  geometry: BufferGeometry;
+  height: number;
+  front: (y: number) => number;
+  /** Its outline, bottom pole to top: heights above its bottom and radii. */
+  heights: readonly number[];
+  radii: readonly number[];
+} {
   const bean = LOOK.hero;
   const smooth = (t: number): number => {
     const x = (t + 1) / 2;
@@ -281,7 +313,7 @@ function beanBody(detail: KeebKerbDetail): { geometry: BufferGeometry; height: n
     }
     return fronts[fronts.length - 1]!;
   };
-  return { geometry, height, front };
+  return { geometry, height, front, heights, radii: fronts };
 }
 
 /**
@@ -455,14 +487,45 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   head.add(mouth);
 
   // Long floppy ears, hanging from the top of the head down its sides.
-  const earGeometry = geometry(
-    new CapsuleGeometry(shape.earWidth / 2, shape.earLength - shape.earWidth, full ? 6 : 3, full ? 12 : 8),
-  );
-  const earInnerGeometry = geometry(
-    new CapsuleGeometry(shape.earWidth * 0.3, (shape.earLength - shape.earWidth) * 0.8, full ? 4 : 2, full ? 10 : 6),
-  );
+  const ragdoll = options.earPhysics ?? null;
+  const earGeometry = ragdoll
+    ? null
+    : geometry(new CapsuleGeometry(shape.earWidth / 2, shape.earLength - shape.earWidth, full ? 6 : 3, full ? 12 : 8));
+  const earInnerGeometry = ragdoll
+    ? null
+    : geometry(new CapsuleGeometry(shape.earWidth * 0.3, (shape.earLength - shape.earWidth) * 0.8, full ? 4 : 2, full ? 10 : 6));
   const ears: Group[] = [];
   const plainEarParts: Mesh[] = [];
+  // Ragdoll ears: the same capsule and inner strip, cut across into
+  // EAR_SEGMENTS pieces hinged end to end. Laid out straight, the pieces are
+  // exactly the one-piece ear. The spine runs from `earTop` below the pivot;
+  // the root segment reaches from the pivot to the first cut.
+  const earSpine = (shape.earLength - shape.earWidth) / EAR_SEGMENTS;
+  const earTop = shape.earWidth * 0.2;
+  const earLengths = Array.from({ length: EAR_SEGMENTS }, (_, k) => (k === 0 ? earTop + earSpine : earSpine));
+  /** Ragdoll ears: each ear's joints, its pivot first, and the chain that moves them. */
+  const earJoints: Group[][] = [];
+  const earChains: EarChain[] = [];
+  /** The body the ears stay out of, in the head's coordinates. */
+  const earBody: EarBody | null = !ragdoll
+    ? null
+    : bean
+      ? { heights: bean.heights.map((y) => y + lift), radii: bean.radii }
+      : {
+          heights: Array.from({ length: 65 }, (_, k) => lift + (height * k) / 64),
+          radii: Array.from({ length: 65 }, (_, k) => 0.5 * Math.sqrt(Math.max(0, 1 - (-1 + (2 * k) / 64) ** 2))),
+        };
+  const segmentGeometry = ragdoll ? geometry(new CapsuleGeometry(shape.earWidth / 2, earSpine, full ? 6 : 3, full ? 12 : 8)) : null;
+  const innerGeometries = new Map<number, CapsuleGeometry>();
+  const innerGeometry = (length: number): CapsuleGeometry => {
+    const key = Math.round(length * 1e6);
+    let made = innerGeometries.get(key);
+    if (!made) {
+      made = geometry(new CapsuleGeometry(shape.earWidth * 0.3, length, full ? 4 : 2, full ? 10 : 6));
+      innerGeometries.set(key, made);
+    }
+    return made;
+  };
   for (const side of [-1, 1]) {
     const pivot = new Group();
     // Set out on the shoulders of the ball, so they hang outside its round
@@ -473,19 +536,58 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     } else {
       pivot.position.set(side * 0.36, lift + height * 0.84, 0.05);
     }
-    const ear = new Mesh(earGeometry, earMaterial);
-    ear.position.y = -shape.earLength / 2 + shape.earWidth * 0.3;
-    ear.scale.z = 0.55;
-    pivot.add(ear);
-    keepInk(outline(ear, 0.03, LOOK.bodyShade), bodyInk);
-    const inner = new Mesh(earInnerGeometry, earInnerMaterial);
-    inner.position.set(0, ear.position.y, shape.earWidth * 0.18);
-    inner.scale.z = 0.4;
-    pivot.add(inner);
-    plainEarParts.push(ear, inner);
+    if (ragdoll && segmentGeometry && earBody) {
+      // The inner strip's ends, below the pivot, as on the one-piece ear.
+      const innerMiddle = -shape.earLength / 2 + shape.earWidth * 0.3;
+      const innerHalf = (shape.earLength - shape.earWidth) * 0.4;
+      const joints: Group[] = [pivot];
+      let parent = pivot;
+      for (let k = 0; k < EAR_SEGMENTS; k++) {
+        /** This joint's height below the pivot, with the ear straight. */
+        const jointY = k === 0 ? 0 : -(earTop + k * earSpine);
+        if (k > 0) {
+          const joint = new Group();
+          joint.position.y = -earLengths[k - 1]!;
+          parent.add(joint);
+          joints.push(joint);
+          parent = joint;
+        }
+        const spineTop = -earTop - k * earSpine;
+        const piece = new Mesh(segmentGeometry, earMaterial);
+        piece.position.y = spineTop - earSpine / 2 - jointY;
+        piece.scale.z = 0.55;
+        parent.add(piece);
+        keepInk(outline(piece, 0.03, LOOK.bodyShade), bodyInk);
+        plainEarParts.push(piece);
+        const high = Math.min(innerMiddle + innerHalf, spineTop);
+        const low = Math.max(innerMiddle - innerHalf, spineTop - earSpine);
+        if (high - low > 1e-6) {
+          const inner = new Mesh(innerGeometry(high - low), earInnerMaterial);
+          inner.position.set(0, (high + low) / 2 - jointY, shape.earWidth * 0.18);
+          inner.scale.z = 0.4;
+          parent.add(inner);
+          plainEarParts.push(inner);
+        }
+      }
+      earJoints.push(joints);
+      earChains.push(new EarChain(earLengths, earBody, shape.earWidth / 2, side));
+    } else if (earGeometry && earInnerGeometry) {
+      const ear = new Mesh(earGeometry, earMaterial);
+      ear.position.y = -shape.earLength / 2 + shape.earWidth * 0.3;
+      ear.scale.z = 0.55;
+      pivot.add(ear);
+      keepInk(outline(ear, 0.03, LOOK.bodyShade), bodyInk);
+      const inner = new Mesh(earInnerGeometry, earInnerMaterial);
+      inner.position.set(0, ear.position.y, shape.earWidth * 0.18);
+      inner.scale.z = 0.4;
+      pivot.add(inner);
+      plainEarParts.push(ear, inner);
+    }
     head.add(pivot);
     ears.push(pivot);
   }
+  /** Whether the plain ears are showing; a power's stiff ears hang off the root, so its whole length must clear the body. */
+  let plainShown = true;
 
   // The sprout: a stem and two leaves.
   const sprout = new Group();
@@ -565,7 +667,19 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       earLength: shape.earLength,
       boots,
       sprout,
+      earAt(index: number, distance: number): { readonly joint: Group; readonly y: number } {
+        const joints = earJoints[index];
+        if (!joints) return { joint: ears[index]!, y: -distance };
+        let start = 0;
+        for (let k = 0; k < joints.length; k++) {
+          const length = earLengths[k]!;
+          if (distance <= start + length || k === joints.length - 1) return { joint: joints[k]!, y: -(distance - start) };
+          start += length;
+        }
+        return { joint: ears[index]!, y: -distance };
+      },
       plainEars(visible: boolean): void {
+        plainShown = visible;
         for (const part of plainEarParts) part.visible = visible;
       },
       paint(palette: KeebKerbPalette | null): void {
@@ -659,15 +773,20 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
           smile,
           flat,
           tongue,
-          earAngle: [0, 0],
-          earSpeed: [0, 0],
-          earsSettled: false,
           blinkIn: BLINK_GAP_MIN,
           blinkLeft: 0,
           seed: 0x2f6b9a1d,
         };
       })()
     : null;
+
+  // Scratch for posing the ragdoll ears.
+  const earRest = new Vector3();
+  const earWind = new Vector3();
+  const earLocal = new Vector3();
+  const earTurned = new Quaternion();
+  const earUnturn = new Quaternion();
+  const earDirections = Array.from({ length: EAR_SEGMENTS }, () => new Vector3());
 
   const figure: KeebKerbFigure = {
     root,
@@ -704,26 +823,50 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       const flop = Math.max(-1, Math.min(1, -(pose.vy ?? 0) / 10));
       const spread = EAR_SPREAD * (1 - Math.max(0, Math.min(1, pose.earDroop ?? 0)));
       const dt = Math.min(Math.max(pose.dt ?? 0, 0), 1 / 20);
-      for (const [index, ear] of ears.entries()) {
-        const side = index === 0 ? -1 : 1;
-        const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
-        const raise = acting ? (pose.earRaise?.[index] ?? 0) : 0;
-        const aim = side * (spread + flop * 0.5 + puff * 0.45 + raise) + swing;
-        if (acting && dt > 0 && acting.earsSettled) {
-          // Springy: they lag, overshoot and wobble back.
-          const speed = acting.earSpeed[index]! + (EAR_SPRING * (aim - acting.earAngle[index]!) - EAR_DAMPING * acting.earSpeed[index]!) * dt;
-          acting.earSpeed[index] = speed;
-          acting.earAngle[index] = acting.earAngle[index]! + speed * dt;
-          ear.rotation.z = acting.earAngle[index]!;
-        } else {
-          ear.rotation.z = aim;
-          if (acting) {
-            acting.earAngle[index] = aim;
-            acting.earSpeed[index] = 0;
+      if (ragdoll) {
+        // Ragdoll: the pose only says where each ear rests; the chain does
+        // the trailing, from where the head really went. Posed without a dt,
+        // they go straight to rest, trailing as the one-piece ears do.
+        head.updateWorldMatrix(true, false);
+        const scale = Math.cbrt(Math.abs(sized.matrixWorld.determinant()));
+        for (const [index, chain] of earChains.entries()) {
+          const side = index === 0 ? -1 : 1;
+          const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
+          const raise = pose.earRaise?.[index] ?? 0;
+          const aim = side * (spread + (dt > 0 ? 0 : flop * 0.5) + puff * 0.45 + raise) + swing;
+          earRest.set(Math.sin(aim), -Math.cos(aim), 0);
+          earWind.set(-side * 0.4, 0.2, 1).normalize().multiplyScalar(open * ragdoll.earInhaleWind);
+          const drive: EarDrive = {
+            frame: head.matrixWorld,
+            anchor: ears[index]!.position,
+            rest: earRest,
+            scale,
+            stiffness: pose.earStiffness ?? 1,
+            drag: pose.earDrag ?? 1,
+            wind: earWind,
+            reach: plainShown ? earLengths[0]! : shape.earLength,
+          };
+          if (dt > 0) chain.advance(dt, drive, ragdoll);
+          else chain.settle(drive);
+          chain.directions(drive, earDirections);
+          // Each joint turned from hanging straight down to its segment's
+          // direction, in its parent's own turned frame.
+          earTurned.identity();
+          for (const [k, joint] of earJoints[index]!.entries()) {
+            earLocal.copy(earDirections[k]!).applyQuaternion(earUnturn.copy(earTurned).invert());
+            joint.quaternion.setFromUnitVectors(EAR_HANGS, earLocal.normalize());
+            earTurned.multiply(joint.quaternion);
           }
         }
+      } else {
+        for (const [index, ear] of ears.entries()) {
+          const side = index === 0 ? -1 : 1;
+          const swing = stride === 0 ? 0 : Math.sin(walk * Math.PI * 2 + index) * 0.12 * stride;
+          const raise = acting ? (pose.earRaise?.[index] ?? 0) : 0;
+          const aim = side * (spread + flop * 0.5 + puff * 0.45 + raise) + swing;
+          ear.rotation.z = aim;
+        }
       }
-      if (acting) acting.earsSettled = dt > 0;
 
       // Mouth: a smile, or a big round O to inhale.
       const grin = pose.grin ?? 0;

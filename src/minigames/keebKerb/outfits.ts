@@ -3,6 +3,7 @@ import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import type { Ability } from './abilities';
 import type { KeebKerbExpression, KeebKerbPalette, KeebKerbRig } from './figure';
 import type { TrinketKit } from './trinkets';
+import { TUNING } from './tuning';
 
 /**
  * **What each copy power does to the whole of Keeb-Kerb** — one owner.
@@ -49,10 +50,14 @@ export interface Stance {
   tall: number;
   /** Radians each ear (left, right) is lifted beyond its rest spread. */
   readonly earRaise: [number, number];
+  /** Times the ragdoll ears' stiffness: stiff for Spark, springy for Boing. */
+  earStiffness: number;
+  /** Times their drag: under 1, a wobble lasts longer. */
+  earDrag: number;
 }
 
 export function plainStance(): Stance {
-  return { lift: 0, lean: 0, wide: 1, tall: 1, earRaise: [0, 0] };
+  return { lift: 0, lean: 0, wide: 1, tall: 1, earRaise: [0, 0], earStiffness: 1, earDrag: 1 };
 }
 
 export interface Outfit {
@@ -122,8 +127,9 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
         gloss.add(shine);
       }
       // A bubble wand, held out in her right ear, blowing a bubble.
-      const wand = part(rig.ears[1]!);
-      wand.position.set(0, -rig.earLength * 0.82, 0.07);
+      const held = rig.earAt(1, rig.earLength * 0.82);
+      const wand = part(held.joint);
+      wand.position.set(0, held.y, 0.07);
       const stick = new Mesh(kit.geometry(new CylinderGeometry(0.02, 0.02, 0.32, 6)), candy);
       stick.position.y = -0.16;
       wand.add(stick);
@@ -161,6 +167,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
           stance.wide = 1.04;
           stance.earRaise[0] = 0.15;
           stance.earRaise[1] = 0.95 + Math.sin(t * 2.4) * 0.08;
+          stance.earStiffness = TUNING.earBubbleStiffness;
           const grow = (t * (0.7 + moment.busy * 2)) % 1;
           blown.scale.setScalar(0.06 + grow * 0.34);
           blown.position.x = grow * 0.12;
@@ -238,6 +245,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
           stance.tall = 0.88 + twitch;
           stance.earRaise[0] = 2.3 + Math.sin(t * 19) * 0.06;
           stance.earRaise[1] = 2.3 + Math.sin(t * 23 + 1) * 0.06;
+          stance.earStiffness = TUNING.earSparkStiffness;
           const step = Math.max(0, t - lastTime);
           lastTime = t;
           rerollIn -= step;
@@ -319,6 +327,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
           const flap = moment.busy > 0 ? Math.sin(t * 22) * 0.5 : moment.onGround ? Math.sin(t * 2.6) * 0.15 : Math.sin(t * 13) * 0.45;
           stance.earRaise[0] = 1.15 + flap;
           stance.earRaise[1] = 1.15 + flap;
+          stance.earStiffness = TUNING.earLeafStiffness;
           for (const [i, one] of petals.entries()) {
             const phase = (t * 0.35 + i / petals.length) % 1;
             one.position.set(-moment.facing * (0.3 + phase * 1.1), 1.2 - phase * 1.0 + Math.sin(t * 3 + i) * 0.08, 0.2 - (i % 2) * 0.4);
@@ -388,6 +397,8 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
           stance.tall = 0.9 - down * 0.08 + hop * 0.06;
           stance.earRaise[0] = 0.3;
           stance.earRaise[1] = 0.3;
+          stance.earStiffness = TUNING.earBoingStiffness;
+          stance.earDrag = TUNING.earBoingDrag;
           for (const coil of coils) coil.scale.y = 0.85 + hop * 0.3 + moment.busy * 0.2;
         },
       };

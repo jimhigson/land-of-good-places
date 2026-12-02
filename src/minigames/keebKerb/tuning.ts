@@ -121,4 +121,26 @@ export const TUNING = {
   cameraLagX: 0.12,
   cameraLagGround: 0.15,
   cameraLagAir: 0.28,
+
+  // ---- ragdoll ears (`earChain.ts`). Jim, 2 December: "if we can, do it - ragdoll ears".
+  // Lengths are body widths; each ear is three segments, root to tip.
+  /** Pull of gravity on the ears, body widths per s². Under the game's (about 50) so they float up in a jump. */
+  earGravity: 30,
+  /** How hard the root springs back to where it rests, per s². Higher is stiffer and quicker. */
+  earStiffness: 900,
+  /** …and the tip, back to straight. Lower is floppier at the end. */
+  earTipStiffness: 350,
+  /** How fast a wobble dies, per second. */
+  earDrag: 4,
+  /** Radians the root can swing from rest, and each joint after it can bend. */
+  earRootLimit: 1.1,
+  earBendLimit: 0.9,
+  /** The inhale's wind, sucking the ears towards her mouth, body widths per s². */
+  earInhaleWind: 60,
+  /** Each power leans on the ears: times their stiffness, and Boing's times their drag. */
+  earBubbleStiffness: 0.85,
+  earSparkStiffness: 3.5,
+  earLeafStiffness: 1.4,
+  earBoingStiffness: 0.7,
+  earBoingDrag: 0.3,
 } as const;
