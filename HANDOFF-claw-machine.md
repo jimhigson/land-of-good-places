@@ -36,11 +36,15 @@ Scratch: `scratchpad/claw-machine/`. Heavy jobs under `nice -n 15`, one at a tim
 2. [x] clawGame.ts pure sim + unit tests (odds, states)
 3. [x] in-world system: zone (rainbow highlight), ride hold, input, animation, reveal, camera
 4. [x] /claw-machine deep link
-5. [ ] arcadeRoom.test.ts: reachability (control first) + outside probes at the machine
+5. [x] arcadeRoom.test.ts: reachability (control first) + outside probes at the machine
+   (control: collider removed -> 225 cells flooded inside; red: collider 0.1x0.1 -> 48 cells, 32/32 probes inside)
 6. [~] draft PR #829 (base feat/arcade-791) opened; early preview to main once its preview comment lands
-7. [ ] browser check (walk up, play, win, camera returns) + mutations proved red
+7. [~] `check:claw-machine-browser` (scripts/check-claw-machine-browser.mts), in shard 12 as
+   `check:served-claw-machine`; GREEN locally. Caught Esc pausing the park (fixed: Game excludes
+   arcade.clawPlaying from the pause toggle; claw reads menu||cancel). Mutations A-D running
+   (scratchpad mutations.sh: camera never home / steer flipped / never wins / no finger aim).
 8. [ ] screenshots desktop + 390x844 on qa-screenshots claw-machine/
-9. [ ] swap in the artist's glb
+9. [x] swap in the artist's glb (clawMachineAssets.ts rewritten; arcadeRoomAssets exports canvasOf/words/star/finish)
 10. [ ] check / test:procgen / build green
 
 ## Findings
