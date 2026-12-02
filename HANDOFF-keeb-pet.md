@@ -126,3 +126,13 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   while she stands north) — the check just waited, she stood still. Also near the Keeb-Kerb cabinet she is offered
   "Play", not "Catch it!". Fix: press an offered "Catch it!" first; else click it; else click the floor 3 m towards
   it (WALK_TOWARDS_M) so the camera brings it back. CHASE_MS 240 s.
+- 2 Dec evening (head 5f111e33 + this):
+  - CI on 9d1387e4 red: seed 11 "no entry 'arcade' in the manifest" (fixed on #792 by d9c1a894, now merged in, with
+    90d53cc5's flat-ok markers) and shard 9 out of watchdog budget (book-reader+menu-reach 14.5 min; keeb-kerb-browser
+    killed). Moved check:served-keeb-kerb-pet to SHARD 12 (1m40s last green). Step sets parsed: none lost or duplicated.
+  - That merge also brought #795's figure.ts ear change (+104 lines): the pet still builds from figure.ts (not the glb),
+    but its ears changed — CI's gondola-sightline / exits / pet-slide re-measure it.
+  - Coordinator: load avg 252 — ONE heavy job at a time, nice -n 15, full sweeps left to CI. My dev server (5861) is
+    killed. Browser-check RED proof still owed (first attempt went red for the wrong reason: chase stalled off screen).
+  - Screenshots: qa-screenshots keeb-kerb-pet/arcade-wild-keeb-kerb-appears.png, arcade-caught-in-her-line.png.
+  - PR body rewritten for the ruling. Next: CI green on the head, the red proof on a quiet machine, preview /arcade.
