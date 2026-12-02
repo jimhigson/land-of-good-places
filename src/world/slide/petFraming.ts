@@ -134,9 +134,11 @@ export const PET_FRAME_CEILING = 0.25;
  * was corrected rather than the factor, and why {@link estimatedFrameShare}'s
  * "cheap estimate" disclaimer is not licence for it to be wrong in shape.
  *
- * **It still does not make the ceiling bind — see the note on the solver's
- * reference point in `chaseEye.ts`.** Fixing the radius was necessary and is
- * not sufficient.
+ * **Now only the fallback** (#803), for a frame where the parade cannot say
+ * which body is riding. One radius for every companion is the same mistake one
+ * size up: it sits near a kitten, a bunny and a mouse — which is all the check
+ * ever rode — and it predicted the puff at a third of its area. The solve sizes
+ * the animal actually riding with {@link projectedRadius}.
  */
 export const PET_SCREEN_RADIUS = Math.sqrt(
   // half-length × half-width. The half-width *is* the collision radius: that

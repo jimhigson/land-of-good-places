@@ -1602,11 +1602,11 @@ export async function petSlide(
         `(smallest ${smallestNearest === Infinity ? 'n/a' : `${(smallestNearest * 100).toFixed(1)}%`}), ` +
         `${chaseFrames} chase frames, ` +
         `${rasters} chase rasters (child at worst ${worstChild === Infinity ? 'n/a' : `${worstChild} px`}, ` +
-        // **Both edges of the band, always.** `PET_FRAME_CEILING` is 25% and the
-        // ceiling guard in the solve cannot currently fire (#518), so the biggest
-        // raster is the number that says how much headroom is left — reporting
-        // only the smallest describes one edge of a band as if it were the whole
-        // of it.
+        // **Both edges of the band, always.** `PET_FRAME_CEILING` is 25%, and the
+        // solve's guard against it is an estimate (#518, #803), so the biggest
+        // raster is the number that says how much headroom is really left —
+        // reporting only the smallest describes one edge of a band as if it were
+        // the whole of it.
         `biggest pet ${(biggestPet * 100).toFixed(0)}% of frame — ${biggestPetName}, ` +
         `against a ${(PET_FRAME_CEILING * 100).toFixed(0)}% ceiling), ` +
         // **#518: did the near bound do anything?** Printed every run, because
