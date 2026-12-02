@@ -93,6 +93,14 @@ Two modes, not one:
   (c530ee61). Restore: git checkout origin/wip/cruiser-station-parks -- parks/
 - Along-the-line feasibility (feas.mts, keep 0, 6 loops each): 3 0/6, 7 0/6, 12 1/6, 4 3/4,
   13 mostly missed the castle.
+- test:procgen (with the 6 uncommitted parks, source daece384): 2232 passed, 1 failed + 1 file
+  failed — railRaceRoadBounded and railRaceRefusals TIMED OUT (240 s). Both live-solve the
+  pinned park seed 3 restart 7, whose layout my rule changes: road test ran decision-zero=6
+  in 449 s (doc expects 0). Their docs say re-pick the pin by measuring the mutated solve
+  (fewest decision-zero). Doing it: scratch worktree cruiser-station-t, test/pinProbe.test.ts
+  (PIN_SEED/PIN_RESTART env), scratch pin-lane.sh -> pin-*.log.
+- Train agent (a029698ced061c369) told: my seeds 0 3 4 7 10 11 13 14 15; whoever merges second
+  validates all 16 and re-solves rejects; mine likely later.
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
