@@ -44,6 +44,27 @@ PR #793 (ready, not to be merged by me). Dev server for this task: port
 - [ ] CI green on the combination; PR body updated; report head to Overseer
 - [ ] Kill dev server by PID, remove worktree
 
+## Re-review round 2 (issuecomment-7353370174, on 4a532e7e)
+
+A. Door rise indoors. `snapToPlayer` aimed 1.25 m up her body; `update()`
+sends the lift through `altitudeAt`/`yAtAltitude`, which indoors (far from
+the sphere's axis) rests 4.89 (library, reptile) / 5.07 (hotel) / 5.11 m
+(castle) up. Fix (option b, Overseer's choice): `IsoCamera.followAim` is
+the one owner, called by `update()` and `snapToPlayer`. Room framing is
+unchanged. Commit 351aad02.
+- Check: `doors` part, four fresh pages per screen (library + reptile
+  walked in from `requestEnterDoor`, hotel `requestEnterLobby`, castle
+  `enterCastleSpawn(0)`); after the snap, the focus may move <= 0.1 m up her
+  over 1.5 s. Fixed: +0.02/0.00/0.00/0.00 m. Red vs 4a532e7e's IsoCamera:
+  4 fouls, rises 3.46/3.50/3.64/3.67 m, feet 0.568 -> 0.743..0.754.
+
+B. Shake at 120 fps. Chord now over the next frame, +/-25 ms and +/-50 ms
+at once (largest deviation wins); window 0.4 s. MUTATE=sine (8 Hz, knob
+CHECK_CAMERA_FRAMING_SINE_HZ). At 120 fps desktop zoom: sine 8 Hz exit 1
+(5-6 reversals at 0.3 s window, 7-8 at 0.4), 4 Hz exit 1 (4), 15 Hz exit 1
+(10-12), wobble exit 1 (19-26). Clean dumps: 32 cases <= 1, throttled 6
+cases <= 2. Offline rule: scratchpad camera-edge-790/rule2.mjs.
+
 ## Measured for the review (node, real IsoCamera, breath held)
 
 Zoom cap, reviewed head 6b9ba686 -> branch:
