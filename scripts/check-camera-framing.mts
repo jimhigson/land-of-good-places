@@ -76,15 +76,20 @@
  *   {@link SNAP_SLACK} times the furthest *she* could have moved in that frame
  *   at her fastest over the last second, plus {@link SNAP_FLOOR_M}. A follow
  *   cannot outrun the thing it follows; a camera that jumps does.
- * - **No shake.** That same point, in **CSS pixels** on screen, may not reverse
- *   direction {@link SHAKE_REVERSALS} times inside {@link SHAKE_WINDOW_S} (or
- *   inside four frames, where a slow runner's four frames are longer), counting
- *   only steps over {@link SHAKE_FLOOR_PX}. That is any oscillation from about
- *   4 Hz up, whatever its period in frames: a smooth follow turns a corner or
- *   rides a bump with one reversal, and the follow's damp cannot ring. The
- *   first version only saw a reversal on *every* frame, and a ±3 cm wobble with
- *   a period of four frames — 13 px a step at the closest zoom — walked
- *   straight past it (PR #793 review).
+ * - **No shake.** That same point, in **CSS pixels** on screen, is measured
+ *   each frame against the straight line from where it was the frame before to
+ *   where it is the frame after (interpolated in time, so a ragged frame rate is
+ *   not motion). It may not swing from one side of that line to the other
+ *   {@link SHAKE_REVERSALS} times inside {@link SHAKE_WINDOW_S} (or inside
+ *   four frames, where a slow runner's four frames are longer), counting only
+ *   deviations over {@link SHAKE_FLOOR_PX}. That is any oscillation from about
+ *   4 Hz up, whatever its period in frames and **whether or not the park is
+ *   moving**: a steady or easing follow sits on the line, and a corner, a start
+ *   or a bump is one deviation. The first version only saw motion reversing on
+ *   *every* frame, and a ±3 cm wobble four frames long — 13 px a step at the
+ *   closest zoom — walked straight past it (PR #793 review); a rule on the
+ *   direction of motion alone still missed that wobble walking sideways, where
+ *   it rides on 13 px a frame of follow and only ever stutters.
  *
  * Both are taken with the camera's breath held still (`IsoCamera.breath`, the
  * test hook it exists for), so the motion measured is the follow's alone.
@@ -172,13 +177,13 @@ const SNAP_SLACK = 1.3;
 /** ...plus this, in metres at the focus: a couple of pixels at any zoom she can reach. */
 const SNAP_FLOOR_M = 0.02;
 /**
- * Steps of the park on screen at most this many **CSS pixels** never count
- * towards shake: 1 px is 3 device pixels on the iPhone. (The first version's
- * floor, 0.2% of the frame, was described as "under a pixel" and was 1.6 px
- * down a desktop and 2.6 px across it.)
+ * The park sitting at most this many **CSS pixels** off its own path never
+ * counts towards shake: 1 px is 3 device pixels on the iPhone. (The first
+ * version's floor, 0.2% of the frame, was described as "under a pixel" and was
+ * 1.6 px down a desktop and 2.6 px across it.)
  */
 const SHAKE_FLOOR_PX = 1;
-/** This many reversals of direction inside {@link SHAKE_WINDOW_S} is shake. */
+/** This many swings across the park's own path inside {@link SHAKE_WINDOW_S} is shake. */
 const SHAKE_REVERSALS = 3;
 const SHAKE_WINDOW_S = 0.25;
 /** ...or inside this many frames, where a slow runner's frames span longer than the window. */
@@ -503,18 +508,12 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
 
   // No snap, and no shake — see the header. Frames where the zoom or the
   // viewport is changing are skipped: either moves the park on screen by design.
+  const steady = (a: Frame, b: Frame): boolean => Math.abs(b.zoom - a.zoom) <= 1e-4 && b.dt > 0 && b.vw === a.vw && b.vh === a.vh;
   let worstSnap = { ratio: 0, detail: '' };
-  const reversals = { x: [] as { t: number; i: number; step: number }[], y: [] as { t: number; i: number; step: number }[] };
-  const lastSign = { x: 0, y: 0 };
-  let worstShake = { count: 0, detail: '' };
   for (let i = 1; i < live.length; i += 1) {
     const f = live[i]!;
     const before = live[i - 1]!;
-    if (Math.abs(f.zoom - before.zoom) > 1e-4 || f.dt <= 0 || f.vw !== before.vw || f.vh !== before.vh) {
-      lastSign.x = 0;
-      lastSign.y = 0;
-      continue;
-    }
+    if (!steady(before, f)) continue;
     result.smoothSteps += 1;
     const recent = live.filter((g) => g.t <= f.t && g.t >= f.t - 1);
     const fastest = Math.max(...recent.map((g) => g.speed));
@@ -523,40 +522,56 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
     if (moved / allowed > worstSnap.ratio) {
       worstSnap = { ratio: moved / allowed, detail: `${moved.toFixed(3)} m in a ${(f.dt * 1000).toFixed(1)} ms frame, against ${allowed.toFixed(3)} m allowed (${at(f)})` };
     }
-    // The fixed point's step on screen, in CSS pixels: NDC is -1..1 across
-    // the viewport, so half the viewport per unit.
-    const steps = { x: ((f.anchorNdcX - before.anchorNdcX) * f.vw) / 2, y: ((f.anchorNdcY - before.anchorNdcY) * f.vh) / 2 };
-    for (const axis of ['x', 'y'] as const) {
-      const step = steps[axis];
-      if (Math.abs(step) <= SHAKE_FLOOR_PX) continue;
-      const sign = Math.sign(step);
-      if (lastSign[axis] !== 0 && sign !== lastSign[axis]) {
-        const list = reversals[axis];
-        list.push({ t: f.t, i, step });
-        // How many reversals end here inside the window — the window being
-        // SHAKE_WINDOW_S, or SHAKE_WINDOW_FRAMES where those span longer.
+  }
+  // Shake: the fixed point's position each frame, in CSS pixels, against the
+  // straight line from where it was the frame before to where it is the frame
+  // after — interpolated in time, so a ragged frame rate is not motion. A
+  // follow moving steadily, or easing, sits on that line to well under a
+  // pixel; a corner or a start is one deviation; an oscillation, whether the
+  // park is moving or still, swings from one side of the line to the other.
+  let worstShake = { count: 0, detail: '' };
+  const pixel = (f: Frame, axis: 'x' | 'y'): number => (axis === 'x' ? (f.anchorNdcX * f.vw) / 2 : (f.anchorNdcY * f.vh) / 2);
+  for (const axis of ['x', 'y'] as const) {
+    const reversals: { t: number; i: number; off: number }[] = [];
+    let lastSide = 0;
+    for (let i = 1; i + 1 < live.length; i += 1) {
+      const before = live[i - 1]!;
+      const f = live[i]!;
+      const after = live[i + 1]!;
+      if (!steady(before, f) || !steady(f, after)) {
+        lastSide = 0;
+        continue;
+      }
+      const along = (f.t - before.t) / Math.max(1e-9, after.t - before.t);
+      const off = pixel(f, axis) - (pixel(before, axis) + (pixel(after, axis) - pixel(before, axis)) * along);
+      if (Math.abs(off) <= SHAKE_FLOOR_PX) continue;
+      const side = Math.sign(off);
+      if (lastSide !== 0 && side !== lastSide) {
+        reversals.push({ t: f.t, i, off });
+        // How many reversals end here inside the window — SHAKE_WINDOW_S, or
+        // SHAKE_WINDOW_FRAMES where those span longer.
         let count = 0;
-        for (let k = list.length - 1; k >= 0; k -= 1) {
-          const r = list[k]!;
+        for (let k = reversals.length - 1; k >= 0; k -= 1) {
+          const r = reversals[k]!;
           if (f.t - r.t > SHAKE_WINDOW_S && i - r.i > SHAKE_WINDOW_FRAMES) break;
           count += 1;
         }
         result.mostReversals = Math.max(result.mostReversals, count);
         if (count >= SHAKE_REVERSALS && count > worstShake.count) {
-          const run = list.slice(-count);
+          const run = reversals.slice(-count);
           worstShake = {
             count,
             detail:
-              `${count} reversals on screen-${axis} in ${(f.t - run[0]!.t).toFixed(3)} s ` +
-              `(steps ${run.map((r) => `${r.step.toFixed(1)}`).join(', ')} px) (${at(f)})`,
+              `${count} times in ${(f.t - run[0]!.t).toFixed(3)} s on screen-${axis}, ` +
+              `${run.map((r) => r.off.toFixed(1)).join(', ')} px off its own path (${at(f)})`,
           };
         }
       }
-      lastSign[axis] = sign;
+      lastSide = side;
     }
   }
   if (worstSnap.ratio > 1) result.fouls.push(`${label}: the camera snapped — the park moved ${worstSnap.detail}`);
-  if (worstShake.count > 0) result.fouls.push(`${label}: the camera shook — the park on screen reversed ${worstShake.detail}`);
+  if (worstShake.count > 0) result.fouls.push(`${label}: the camera shook — the park swung across its own path on screen ${worstShake.detail}`);
   return result;
 }
 
@@ -973,13 +988,19 @@ async function reframe(page: Page, screen: Screen): Promise<void> {
     }
   }
 
-  // The screen turns: the phone on its side, the desktop's window made short
-  // and wide. Pinched in first, on the screen as it was.
-  const turned = screen.touch ? { width: screen.height, height: screen.width } : { width: screen.width, height: Math.round(screen.width / 2.3) };
+  // The screen turns from upright to on its side: the phone, and a desktop
+  // window dragged from tall to wide. Pinched in first, upright — an upright
+  // frame has room for a nearer zoom than a wide one (past an aspect of about
+  // 1.6 the wide frame's closest no longer changes: measured, 1280x557 allows
+  // 4.12 exactly as 1280x800 does, so a desktop made wider binds nothing).
+  const upright = screen.touch ? { width: screen.width, height: screen.height } : { width: screen.height, height: screen.width };
+  const turned = { width: upright.height, height: upright.width };
+  await page.setViewportSize(upright);
+  await waitGame(page, 0.5);
   await standAt(page, spot);
   const pinched = await pinchAllTheWayIn(page);
   await page.setViewportSize(turned);
-  await settled(`the screen turned to ${turned.width}x${turned.height}`, pinched.target);
+  await settled(`the screen turned from ${upright.width}x${upright.height} to ${turned.width}x${turned.height}`, pinched.target);
   const now = await zoomNow(page);
   if (Math.abs(now.aspect - turned.width / turned.height) > 0.01) {
     fouls.push(`${screen.name}: reframe: the screen turned to ${turned.width}x${turned.height} but the camera's aspect is ${now.aspect.toFixed(3)} — the resize never reached it`);
