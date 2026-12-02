@@ -23,42 +23,50 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 1. [x] Draft PR #792
 2. [x] Save fields: `saveFlags.keebKerbReached` (flags.ts/save.ts, only grows); keychain
    charm `keebKerbKeyring` from `KEEB_KERB_LOOK` (art/models/keychains.ts,
-   `EXCLUSIVE_KEYCHAIN_KINDS`); catalogue entry `keychain.keebKerb` with `shopId: 'arcade'`
-   (on no rack — `keychainItems` lists only `keychainStall`). Charm NOT yet looked at in a browser.
-3. [~] Arcade in the park: manifest entry `arcade` (parkManifest.ts), anchor copy, router
-   keep-off (paths.ts), cruiser tall obstacle (coaster/route.ts), `SPACE_ARCADE` at
-   (0,-900) r70 (spaces.ts, spaceOrigins.ts). **Parks not yet re-solved** (see Solving).
-   Invariant not yet written.
-4. [~] Exterior placeholder from primitives to the contract (art/models/arcadeAssets.ts);
-   filled-box colliders (world/arcade/shell.ts `arcadeShellBoxes`), crossed entry band in the
-   vestibule, `BuildingFrame` shared with the library (world/buildingFrame.ts). Probes not written.
-5. [~] Lazy room `ARCADE_ROOM` (interiors.ts → world/arcade/room.ts), 7 placeholder cabinets
-   (art/models/arcadeRoomAssets.ts) on the Artist's slots, filled-box colliders, DrawnSpaces
-   'arcade', World/Game wiring. Keeb cabinet zone (highlightObject) offered only once
-   `Arcade.attachKeebKerb(fn)` is called — **waiting on `MiniGameHost.openGame` from
-   feat/keeb-kerb-791** (do not write our own opener). Exit has no door frame (doorwayExits
-   not extended).
-6. [~] Award: world/arcade/keebKerbKeychain.ts (`awardKeebKerbKeychain` idempotent, wears on
-   first award; `keebKerbProgress`). Test test/store/keeb-kerb-keychain.test.ts (in
-   procgenShards). **Proved red** 2 Dec: M1 always-wear → case 1 red; M2 award at last level
-   → case 2 red; M3 drop `put(flags,'keebKerbReached')` in save.ts → case 3 red; M4 shopId
-   keychainStall → case 4 red; M5 grantFree every time → cases 1+3 red; control 4/4 green.
-   Celebration moment not yet built (wire in Game when openGame lands).
-7. [~] `/arcade`, `/arcade?at=x,z&facing=`, `/arcade-door` (main.ts). `/keeb-kerb` →
-   `Arcade.requestPlayKeebKerb` once openGame exists.
-8. [ ] Checks: check:arcade (outside probes, doorway, reachability + control), invariant,
-   render-budget/cull-audit rows for the 'arcade' space, no mid-play programs.
+   `EXCLUSIVE_KEYCHAIN_KINDS`); catalogue entry `keychain.keebKerb` with `shopId: 'arcade'`.
+   Charm NOT yet looked at in a browser.
+3. [~] Arcade in the park: manifest entry `arcade`, anchor copy, router keep-off, cruiser
+   tall obstacle, `SPACE_ARCADE` at (0,-900) r70. **Parks not yet re-solved** (see Solving).
+   Invariant `aChildWalksIntoTheArcadeAndNowhereElse` written, proved red (see below).
+4. [x] Exterior = Artist's arcade.glb (merged c1a693d8), baked via art/style/bake.ts
+   (moved out of libraryRoomAssets) + art/models/arcadeParts.ts; door frame unbaked (paving
+   invariant finds `ext-door-frame`); bulbs a/b chase (userData handle keeps them out of
+   static batching). Upper colliders' heights from `arcadeExteriorExtent()` off the glb.
+   Inner doors use the PLAIN outline hull (welded one fought the jamb, check:coplanar).
+5. [x] Room = arcadeRoom.glb: shell baked (s/e walls collided, not drawn), 6 generic
+   cabinets one bake + merged painted screens/marquees ("Soon!"/"Coming soon!"), Keeb cabinet
+   own group (attract screen draws Keeb-Kerb from KEEB_KERB_LOOK, marquee = KEEB_KERB_TITLE).
+   Room door-frame posts are colliders. **Room centre kept free** (Overseer: claw machine /
+   prize counter may come). LAZY_MODULES has room.ts, arcadeRoomAssets.ts, arcadeRoomGlb.ts,
+   minigames/keebKerb/KeebKerb.ts — proved red (static import → FAIL naming both modules).
+6. [x] Award + celebration: keebKerbKeychain.ts; Game.openKeebKerbAtCabinet via
+   `miniGames.openGame`; CuteODex.celebrate(KEEB_KERB_PRIZE_COPY) after curtain closes.
+   test/store/keeb-kerb-keychain.test.ts proved red M1–M5. Not yet seen in a browser.
+7. [x] `/arcade`, `/arcade?at=x,z&facing=`, `/arcade-door`, `/keeb-kerb` (enter at stand,
+   open game after the iris).
+8. [~] Checks: test/arcade/arcadeRoom.test.ts (flood + wall-across CONTROL, cabinets from 16
+   bearings x2 strides) proved red M1 no keeb collider / M2 stand-out 0 / M3 no doorway; green
+   19757 cells, 224/224 probes. TODO: render-budget/cull-audit rows for 'arcade'; full
+   `pnpm run check`; `test:procgen` on solved parks.
+
+## Invariant red proof (seed 5 restart 12 attempt file, layout 618f9a9f32601014)
+- body east of x 0 un-collided (east wing removed, back box to x 0) → "her centre went
+  3.800 m inside its solid body" at 112.5°. Green: deepest 0.000, 96/96 reached face,
+  62 from beside/behind, straight-on in.
+- First version was wrong: assumed front-slant walks never slide into the door; they do
+  (to 52.5°). Rule now: only walks starting in front of the frame may cross.
 
 ## Solving
 - Solves run in a **snapshot worktree** `.claude/worktrees/arcade-solve` (detached at the
-  commit being solved) so edits here don't change the source mid-solve (that happened once:
-  restarts died in 1 s on half-written files). Copy `parks/<n>.json` + `parks/manifest.json`
-  back, then validate here.
-- Seed 5 restart 0 at ae2efb51: rejected — "sky cruiser: every closed loop … missed the
-  castle" after decision-zero x16 (193 s). Running `LGP_SEEDS=5 LGP_RESTART_LANES=3`.
-
-## State
-- Library (#716) is the template throughout.
+  commit being solved). Copy `parks/<n>.json` + `parks/manifest.json` back, then validate here.
+- Re-measure a rejected attempt with full first-complaints:
+  `LGP_SEED=5 LGP_PARK_RESTART=12 LGP_PARK_FILE=<attempt.json> node --no-warnings --import
+  ./scripts/ts-extension-resolver-register.mjs scripts/park-attempt.mts` (attempt files live in
+  `.cache/lgp-parks/attempts/<pid>/` of the solve worktree while it runs).
+- At ae2efb51 every restart of seed 5 failed on 3 source bugs (fixed in 342b59c4): arcade
+  room counted as park (ground sphere 907 m) → parkFacts now uses
+  `DrawnSpaces.interiorRoots()`; placeholder/inner-door coplanar seams; my invariant's
+  head-on rule. Re-solving seed 5 at 342b59c4 (log scratchpad/arcade/solve-5c.log).
 
 ## Preview URLs
 - (per milestone)
