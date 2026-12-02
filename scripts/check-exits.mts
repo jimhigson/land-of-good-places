@@ -43,7 +43,7 @@
  *    other code in `src/` writes her position — read from the source, so a new
  *    one cannot slip past.
  * 4. **Every exit, entered and left.** In every space — the park, each castle
- *    floor, each hotel room, the Reptile House, the library — every interact
+ *    floor, each hotel room, the Reptile House, the library, the arcade — every interact
  *    zone's every action is pressed from its own stand spot, and every one that
  *    takes her (`player.riding`) is an exit: left by its own "leave" chip where
  *    it has one, by `Player.letGo` otherwise, then asked: did the put-down rule
@@ -131,7 +131,7 @@ import {
 import type { PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
 import { TreeClimbing } from '../src/world/TreeClimbing.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { gameStore } from '../src/state/index.ts';
@@ -844,6 +844,7 @@ function releaseEverywhere(): void {
   world.hotel.releasePlayer();
   world.reptileHouse.releasePlayer();
   world.library.releasePlayer();
+  world.arcade.releasePlayer();
 }
 interface SpaceVisit {
   readonly name: string;
@@ -898,6 +899,14 @@ const SPACES: SpaceVisit[] = [
     enter: () => {
       releaseEverywhere();
       world.library.requestEnter();
+    },
+  },
+  {
+    name: 'the arcade',
+    space: SPACE_ARCADE,
+    enter: () => {
+      releaseEverywhere();
+      world.arcade.requestEnter();
     },
   },
 ];
@@ -1333,6 +1342,7 @@ function everyBand(): PortalBand[] {
     ...world.building.doorBands(),
     ...world.reptileHouse.doorBands(),
     ...world.library.doorBands(),
+    ...world.arcade.doorBands(),
     ...ROOMS.flatMap((room) => hotelDoorBands(room).filter((band) => band.kind !== 'lift')),
   ];
 }
@@ -1709,6 +1719,7 @@ for (const [label, go] of [
   ['the /hotel-suite link', () => world.hotel.requestEnterSuite()],
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
+  ['the /arcade-door link', () => world.arcade.requestEnterDoor()],
 ] as const) {
   settle();
   SPACES[0]!.enter();
