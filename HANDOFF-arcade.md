@@ -80,5 +80,12 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   Worktrees arcade-noh and arcade-main are throwaway — remove when done.
 - The 3-lane solve was stopped for this; restart it at the end (from restart 0 again).
 
+## Pending: Keeb-Kerb restyle (Jim, 2 Dec)
+- Keeb-Kerb is now a round puffy ball in yellow-and-pink checks (keeps ears, sprout, boots).
+  The game engineer adds the checks to `look.ts` (two colours + a check size). When it lands on
+  feat/keeb-kerb-791: merge, then make the keychain charm (`art/models/keychains.ts`
+  keebKerbKeyring) AND the attract screen (`arcadeRoomAssets.ts` drawKeebKerb) draw the checks
+  and the ball shape from `look.ts` — no colours of their own. Keeb-Kerb-as-a-pet is NOT mine.
+
 ## Preview URLs
 - (per milestone)
