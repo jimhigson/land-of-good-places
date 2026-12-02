@@ -11,6 +11,9 @@ Engineer's `feat/arcade-791`; no PR of its own. Renders: `qa-screenshots` branch
       door number. Changing one: SendMessage "main" first and wait.
 - [x] exterior (6 026 tris), room (2 648), cabinets keeb/a/b/c (1 410/1 122/1 234/1 074)
 - [x] export + pack (`pnpm run blend:arcade`), `render:arcade` (Eevee game look), ASSET_MANIFEST §45
+- [x] UV bug (coordinator, 2 Dec): canvases were on the BACK face, turned; fixed 2b9a5b18 —
+      face_uvs picks by position, painted_box rewinds outward, assert_painted guards it (proved red).
+      Test-card renders: qa-screenshots arcade-791/art/03-uv-testcard/.
 - Remaining: nothing required. Possible: an arcade style in `doorframes_build.py` is NOT needed —
   the room carries its own `room-door-frame`.
 
