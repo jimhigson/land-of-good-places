@@ -57,7 +57,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
       - name: Does this source still accept park ${{ matrix.seed }}?
         env:
           LGP_SEEDS: ${{ matrix.seed }}

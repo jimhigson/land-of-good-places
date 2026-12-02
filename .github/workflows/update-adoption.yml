@@ -58,7 +58,7 @@ jobs:
       - name: Install dependencies
         # Registry hiccups are common enough to be worth retrying — same
         # reasoning as deploy.yml; the counts live in `.npmrc`.
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       # `playwright-core` ships the driver but not the browser binaries.
       # From a cache, on its own clock — see the action and #737.
@@ -93,7 +93,7 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       # The browser build depends on the playwright-core version actually
       # installed, not the range in package.json, so that is the key.

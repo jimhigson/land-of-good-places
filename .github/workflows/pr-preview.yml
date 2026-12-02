@@ -54,7 +54,7 @@ jobs:
       - name: Install dependencies
         # Registry hiccups are common enough to be worth retrying — same
         # reasoning as deploy.yml; the counts live in `.npmrc`.
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       # The parks are checked in (`parks/`): `vite build` below ships them
       # from this checkout and fails if one is missing or is not the file its
