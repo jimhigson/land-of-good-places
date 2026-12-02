@@ -1469,17 +1469,6 @@ if (spacesInPart.length) {
   // clock. What she should do is the face's own rise over the ground where
   // her body meets it (the hop's own judgement, `CollisionWorld.hopsOver`):
   // a step at most `BUILDING_STEP_UP`, a hop up to `MAX_AUTO_HOP_HEIGHT`.
-  //
-  // **The line between them is the one `hopsOver` draws, and only that one**:
-  // a step to `BUILDING_STEP_UP - STEP_MARGIN`, a hop over it. Both questions
-  // below ask it of this constant. The L-corner exemption used to ask
-  // `BUILDING_STEP_UP` instead. That left a 3 cm band the engine hops and this
-  // check called "no taller than a step". Seed 14 fell into it: she stepped
-  // up onto the wooden wall centred (25.08, 62.64) and stood level with its
-  // top. Her lookahead at (22.864, 62.475) then met the L's other arm, centred
-  // (22.09, 59.95), 0.599 m over her feet. The engine's hop was right, and the
-  // check reported "hopped her over instead of stepping up".
-  const STEP_LINE = BUILDING_STEP_UP - STEP_MARGIN;
   let faces = 0;
   let stepFaces = 0;
   let hopFaces = 0;
@@ -1612,7 +1601,7 @@ if (spacesInPart.length) {
         if (rise < 0.05) continue;
         // What she should do, by the line both halves draw (`STEP_MARGIN`):
         // a step, or — within the auto-hop's height — a hop.
-        const want = rise <= STEP_LINE ? 'step' : rise <= MAX_AUTO_HOP_HEIGHT ? 'hop' : null;
+        const want = rise <= BUILDING_STEP_UP - STEP_MARGIN ? 'step' : rise <= MAX_AUTO_HOP_HEIGHT ? 'hop' : null;
         if (!want) continue;
         // …and nothing on the way: brushed aside by a pole beside her path,
         // she meets the face somewhere else, where it is another height (seed
@@ -1653,14 +1642,13 @@ if (spacesInPart.length) {
             if (want === 'step' && outcome === 'hop') {
               // A hop is hers to take where something more than a step over
               // her feet stands at her probe — an L's other arm, taller where
-              // they meet: the hop doing its job. "More than a step" means over
-              // `STEP_LINE`, the engine's line, never `BUILDING_STEP_UP`.
+              // they meet: the hop doing its job.
               const at = asked as { px: number; pz: number; fx: number; fy: number; fz: number } | null;
               let overStep = false;
               if (at) {
                 collision.forEachSolid((other) => {
                   if (overStep || other === solid || other.moving || !other.autoHoppable || other.depthAt(at.px, at.pz) <= -PLAYER_RADIUS) return;
-                  if (riseBetween(at.fx, at.fy, at.fz, at.px, other.topAt(at.px, at.pz), at.pz) > STEP_LINE) overStep = true;
+                  if (riseBetween(at.fx, at.fy, at.fz, at.px, other.topAt(at.px, at.pz), at.pz) > BUILDING_STEP_UP) overStep = true;
                 });
               }
               if (overStep) {
