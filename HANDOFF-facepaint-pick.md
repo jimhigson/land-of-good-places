@@ -32,10 +32,23 @@ shard 10) and `-2` (share 2/2, shard 12). Chain verified by parsing scripts:
 - main 951a453d: 15/16 parks red, stall:facePaint selected from up to 92 m.
 - fix: 16/16 green. ~45 s/park under SWIFTSHADER=1 locally.
 
+## Evidence (done)
+
+- red on main 951a453d with the final instrument: 15/16 parks (park 10 clean),
+  park 5 136 taps, worst (-20, 15) 37.2 m from anchor; park 14 202 taps, 57 m.
+  Transcript in the check's header and the PR body.
+- green on branch: 16/16, every open tap walked; furthest allowed 1.07-2.80 m,
+  3.42 m park 4 reptile-tail.
+- local: tsc, typecheck:test, vitest pickBox, served static-freeze /
+  render-budget / cull-audit, undrawn-still, coplanar all exit 0.
+- local Node is 25.6.1; use fnm's v26.5.0 for `check:node`
+  (`/Users/jim/.local/share/fnm/node-versions/v26.5.0/installation/bin`).
+- #793 still open: note left on it (whichever merges second drops the workaround).
+
 ## Still to do
 
-- final red transcript on main with the final instrument -> header + PR.
-- note on #793 (still open) about its workaround.
-- PR body, preview link (`/spawn?pos=..&seed=5`), CI watch.
+- CI green on the head; preview URL from the "Deploy PR preview" comment,
+  `/spawn?pos=-20,15&facing=90&seed=5` (worst red tap on park 5).
 - main CI run 46855528322 red: procgen shard 3 pnpm install
   ERR_PNPM_META_FETCH_FAIL (registry flake) — reported to Overseer, not mine.
+- remove `.claude/worktrees/facepaint-pick-main` when done.
