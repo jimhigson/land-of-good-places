@@ -25,7 +25,8 @@
  * run, file by file, and requires every pool seed to have a file that runs the
  * whole-park measures in {@link WHOLE_PARK_MEASURES}: the invariants'
  * representatives, `check:park` (with its ratchet), the walk in through the
- * front gate and the fountain hop. Each seed's park is built once, by that
+ * front gate, the fountain hop, and `check:solids`'s train and stations
+ * (`--part=train`, #805). Each seed's park is built once, by that
  * file, and every one of those is asked of it. So it fails if a seed file goes
  * missing, if one is skipped, or if a measure is dropped from the per-seed
  * registration.
@@ -143,6 +144,9 @@ const WHOLE_PARK_MEASURES: readonly string[] = [
   'check:park finds nothing new on it',
   'a child can walk in through the front gate',
   'a tap on the fountain wades her in, and she can get out',
+  // `check:solids --part=train`: the train and its stations (#805), which ran
+  // on seed 5 alone while seven other parks were red in them.
+  'check:solids finds the train and its stations sound on it',
 ];
 
 /** Test names per per-seed file, as vitest itself collects them. */
