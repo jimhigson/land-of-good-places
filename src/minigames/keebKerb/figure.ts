@@ -1,14 +1,13 @@
 import {
   type BufferGeometry,
   CapsuleGeometry,
-  Color,
   CylinderGeometry,
-  Float32BufferAttribute,
   Group,
   type Material,
   Mesh,
   SphereGeometry,
 } from 'three';
+import { checkerSphereGeometry } from '../../art/style/checkerSphere';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import { KEEB_KERB_LOOK as LOOK } from './look';
 
@@ -19,10 +18,10 @@ import { KEEB_KERB_LOOK as LOOK } from './look';
  * all draw Keeb-Kerb with this, so there is one figure, not three that
  * drift apart. Every colour and proportion comes from `look.ts`.
  *
- **Boot-safe.** It imports only three.js, `look.ts` and the park's shared
- * materials, never the game, so the keychain and the pet (both built at boot)
- * can use it without pulling in the game's chunk. It must stay out of
- * `check:boot-chunk`'s `LAZY_MODULES`.
+ * **Boot-safe.** It imports only three.js, `look.ts` and the park's shared
+ * `art/style` (materials, checkerSphere), never the game, so the keychain and
+ * the pet (both built at boot) can use it without pulling in the game's chunk.
+ * It must stay out of `check:boot-chunk`'s `LAZY_MODULES`.
  *
  * Three levels of reuse:
  * - {@link keebKerbBallGeometry} and {@link keebKerbBallMaterial}: just the
@@ -85,7 +84,8 @@ const TURN = 0.62;
  * attribute: each triangle is checkA or checkB by the square of the
  * checkerboard it falls in. Normals are the sphere's own, so it shades round.
  *
- * The segment counts are whole multiples of the checks, so every triangle lies
+ * The checks are `art/style/checkerSphere.ts`'s (the one owner of the
+ * pattern): whole multiples of segments per check, so every triangle lies
  * wholly inside one square and the edges are crisp, with no texture. The
  * parity rule is `(floor(u * checksAround) + floor(v * checksAround / 2)) % 2`,
  * from the sphere's own uv (`u` around, `v` top to bottom): 0 is checkA.
@@ -93,28 +93,12 @@ const TURN = 0.62;
  * The caller owns the geometry and disposes it.
  */
 export function keebKerbBallGeometry(detail: KeebKerbDetail = 'full'): BufferGeometry {
-  const around = LOOK.shape.checksAround;
-  const down = around / 2;
-  const split = detail === 'full' ? 3 : 2;
-  const sphere = new SphereGeometry(0.5, around * split, down * split);
-  const flat = sphere.toNonIndexed();
-  sphere.dispose();
-  const uv = flat.getAttribute('uv');
-  const colours = new Float32Array(uv.count * 3);
-  const a = new Color(LOOK.checkA);
-  const b = new Color(LOOK.checkB);
-  for (let i = 0; i < uv.count; i += 3) {
-    const u = (uv.getX(i) + uv.getX(i + 1) + uv.getX(i + 2)) / 3;
-    const v = (uv.getY(i) + uv.getY(i + 1) + uv.getY(i + 2)) / 3;
-    const colour = (Math.floor(u * around) + Math.floor(v * down)) % 2 === 0 ? a : b;
-    for (let k = 0; k < 3; k++) colour.toArray(colours, (i + k) * 3);
-  }
-  flat.setAttribute('color', new Float32BufferAttribute(colours, 3));
-  flat.deleteAttribute('uv');
+  const height = LOOK.shape.bodyHeight;
+  const ball = checkerSphereGeometry(0.5, LOOK.shape.checksAround, [LOOK.checkA, LOOK.checkB], detail === 'full' ? 3 : 2);
   // Squash to bodyHeight (normals follow, renormalised) and stand it on y = 0.
-  flat.scale(1, LOOK.shape.bodyHeight, 1);
-  flat.translate(0, LOOK.shape.bodyHeight / 2, 0);
-  return flat;
+  ball.scale(1, height, 1);
+  ball.translate(0, height / 2, 0);
+  return ball;
 }
 
 /**
