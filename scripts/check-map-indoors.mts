@@ -485,10 +485,10 @@ async function openPark(first: boolean): Promise<Park> {
     // beside the drawing left them out). The picture is painted alone, by the
     // map's own art kit at the map's own place and size, into a canvas the
     // size of the map's; every other picture into a second one. A point is
-    // the building's where its picture's paint is solid for two pixels all
-    // round, no other picture (or shadow) touches, and the map on screen shows
-    // exactly the picture's colour — nothing, name or marker, drawn over it.
-    // From those: the top and bottom of eight strips across it (the roof
+    // the building's where its picture's paint is solid under the finger, no
+    // other picture (or shadow) touches, and the map on screen shows exactly
+    // the picture's colour — nothing, name or marker, drawn over it. From
+    // those: the top and bottom of eight strips across it (the roof
     // tips, the flag), the left and right of six bands down it, and its
     // middle. Screen points, at whole pixels, as a finger gives them. Asked of
     // the map as it is open now.
@@ -534,26 +534,29 @@ async function openPark(first: boolean): Promise<Park> {
         }
       }
       if (bottom < 0) return [];
-      const margin = Math.ceil(2 * dpr);
-      const solidAndAlone = (ix: number, iy: number) => {
-        for (let dy = -margin; dy <= margin; dy += 1) {
-          for (let dx = -margin; dx <= margin; dx += 1) {
-            const x = ix + dx;
-            const y = iy + dy;
+      // A finger lands on a whole screen pixel's corner, so a point is the
+      // picture's where every canvas pixel touching that corner is wholly
+      // painted by it — the corner is then inside the shape, not on its
+      // anti-aliased edge — no other picture's paint touches them, and the
+      // map on screen shows those pixels in the picture's own colour.
+      const reach = Math.max(1, Math.round(dpr));
+      const solidAndAlone = (cx: number, cy: number) => {
+        const ix = Math.round((cx - rect.left) * dpr);
+        const iy = Math.round((cy - rect.top) * dpr);
+        for (let y = iy - reach; y < iy + reach; y += 1) {
+          for (let x = ix - reach; x < ix + reach; x += 1) {
             if (x < 0 || y < 0 || x >= W || y >= H) return false;
             const i = (y * W + x) * 4;
-            if (mine[i + 3] !== 255 || others[i + 3] !== 0) return false;
+            if (mine[i + 3] !== 255 || others[i + 3] !== 0 || onScreen[i + 3] !== 255) return false;
+            if (![0, 1, 2].every((c) => Math.abs(onScreen[i + c]! - mine[i + c]!) <= 2)) return false;
           }
         }
-        const i = (iy * W + ix) * 4;
-        return [0, 1, 2].every((c) => Math.abs(onScreen[i + c]! - mine[i + c]!) <= 2) && onScreen[i + 3] === 255;
+        return true;
       };
       const found: { cx: number; cy: number }[] = [];
-      for (let cy = Math.ceil(rect.top + top / dpr); cy <= Math.floor(rect.top + bottom / dpr); cy += 1) {
-        for (let cx = Math.ceil(rect.left + left / dpr); cx <= Math.floor(rect.left + right / dpr); cx += 1) {
-          const ix = Math.floor((cx - rect.left) * dpr);
-          const iy = Math.floor((cy - rect.top) * dpr);
-          if (solidAndAlone(ix, iy)) found.push({ cx, cy });
+      for (let cy = Math.floor(rect.top + top / dpr); cy <= Math.ceil(rect.top + (bottom + 1) / dpr); cy += 1) {
+        for (let cx = Math.floor(rect.left + left / dpr); cx <= Math.ceil(rect.left + (right + 1) / dpr); cx += 1) {
+          if (solidAndAlone(cx, cy)) found.push({ cx, cy });
         }
       }
       if (found.length === 0) return [];
