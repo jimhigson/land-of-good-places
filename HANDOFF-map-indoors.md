@@ -86,10 +86,26 @@ The session scratchpad is SHARED with sibling agents: a generic `pr-body.md` the
 - Separate: filed #810 (map tap on the castle from the park walks her round the back: isReachable calls the
   castle's hollow middle open ground). Fix in its own PR AFTER #794 lands; check every building.
 
+## Re-QA round (coordinator: FAIL; fold #810 in here)
+- Cause: ParkMap.isReachable called a building's hollow middle open ground; only the wall line was refused,
+  and the own-castle tap sat on the wall. Fixed: ParkMap.buildingTapped (footprint from ANCHORS_BY_ID at the
+  map feature's x,z, castle at BUILDING_CENTRE; else the picture core box recorded at render). Own building ->
+  refused "You're already here!" BEFORE attractions; other building -> attraction (its entrance) else walkTo(wayOut);
+  isReachable false on building ground. World.leavableBuildings pairs anchor<->building. ParkStand.inside replaces indoors.
+- Chip over iris: CSS `:has(> .iris[data-closed='true']) > .action-chips {visibility:hidden}` (immediate; the
+  check clock holds ticks during an iris, so a tick-based fix could not be measured).
+- Found by the check's hit test: hidden chips caught taps (.action-chip pointer-events:auto beats parent none).
+  CSS: `.action-chips[data-show='false'] .action-chip { pointer-events: none }`.
+- Check: own-building sweep (13 pts/building, every case), park sweep (4 buildings, entrance taps <= 7 m of
+  wayOut, others exactly wayOut, castle middle walked), chip sampling while iris shut (lobby + reptile chipUp),
+  every tap dispatched in-page via __tapMap (Playwright click flaked past TAP_MAX 600 ms) with elementFromPoint hit test.
+- Red: unfixed head f55c5eb1 31 problems; no-building-ground 32; chip-over-iris 6; hit test red on c04a730d.
+  Green 96e4d4e0: 15/15, 165 own taps refused, 14+30 park taps, 6 chip cases.
+- The repick case's second pick now dispatched inside the reveal callback (CI run 46913238025 lost the race).
+
 ## Next
-Full green run + node checks, PR body, push, CI green -> SendMessage main with head sha. Don't merge.
-Then #810 in a new branch/worktree once #794 is merged.
-GAME_DESIGN #24 still waits on Jim.
+PR body (scratchpad map-indoors-789-pr-body.md) -> gh pr edit; push; CI green -> SubagentHandback with head sha.
+Don't merge. GAME_DESIGN #24 still waits on Jim. Comment on #810 that #794 now closes it.
 
 ## Port
 Dev server 5811 (pid in scratchpad vite5811.pid). Kill by PID.
