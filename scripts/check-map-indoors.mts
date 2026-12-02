@@ -11,6 +11,7 @@
  * MAP_INDOORS_PROVE=midwalk-program …                                   # must go red
  * MAP_INDOORS_PROVE=own-door-offered …                                  # must go red
  * MAP_INDOORS_PROVE=attraction-walk-only …                              # must go red
+ * MAP_INDOORS_PROVE=walk-behind-iris …                                  # must go red
  * MAP_INDOORS_ONLY=hotel.corridor …         # one case alone, from a fresh page (never green)
  * ```
  *
@@ -36,7 +37,14 @@
  * 2. the map is opened **with the `M` key** and a far destination — the park's
  *    arrival at the gate, open ground — is **clicked** on its canvas, at the
  *    pixel the map itself draws it at (`ParkMap.clientPointOf`);
- * 3. once the iris has opened, with the world still held at that moment:
+ * 3. **the first frame anyone sees her on is the door**: the moment the iris
+ *    starts to open onto the park she stands on the way out and **her walk has
+ *    not started** — it starts once the iris is open (#794 QA: started behind
+ *    the iris, she was metres down the path on the first visible frame). Read
+ *    by a `MutationObserver` on the iris's own `data-closed`, which runs before
+ *    any frame can move her; the world being held cannot hide a walk already
+ *    started, because the navigator's state is read, not her position alone;
+ * 4. once the iris has opened, with the world still held at that moment:
  *    - she stands on **the spot that building's `wayOut()` names**
  *      (`LeavableBuilding.wayOut`, read from the page before the pick), facing
  *      its way, within 1 cm — and the collision world, asked about a body of her
@@ -50,10 +58,10 @@
  *      object the park had at boot), the save would record the garden;
  *    - every one of her companions out of her backpack is beside her, in the
  *      park;
- * 4. one held frame later (`World.update` runs on a drawn frame), **the
+ * 5. one held frame later (`World.update` runs on a drawn frame), **the
  *    interior is undrawn** — no root of any building in the scene graph
  *    (`DrawnSpaces.census`) — and the park is;
- * 5. the world is run until her walk ends, and she must be **at the
+ * 6. the world is run until her walk ends, and she must be **at the
  *    destination** (within `ARRIVE_RADIUS` and a hand's breadth), having
  *    walked rather than jumped (no half second covers more than a dash can),
  *    and **no shader program may be made during the walk** — every one the
@@ -98,6 +106,9 @@
  *   own-castle pick must fail.
  * - `attraction-walk-only` — a picked attraction is walked to but never used
  *   (`Selection.commitZone` reduced to the walk). The keyring pick must fail.
+ * - `walk-behind-iris` — the iris's `opened` callback is run at its midpoint,
+ *   behind the shut iris (the behaviour before #794's QA). Every case that
+ *   leaves a building must fail "her walk had already started".
  *
  * After any case fails, the next one gets a fresh page, so one broken case
  * cannot hide the next one's result behind the state it left.
@@ -139,7 +150,7 @@ const WALK_SAMPLE_SECONDS = 0.5;
 const MAX_HALF_SECOND = 25;
 /** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
 const ONLY = (process.env.MAP_INDOORS_ONLY ?? '').split(',').filter(Boolean);
-const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program', 'own-door-offered', 'attraction-walk-only'];
+const KNOWN_PROVES = ['', 'no-space-switch', 'wrong-door', 'no-walk', 'midwalk-program', 'own-door-offered', 'attraction-walk-only', 'walk-behind-iris'];
 
 if (!KNOWN_PROVES.includes(PROVE)) {
   console.error(`check:map-indoors: MAP_INDOORS_PROVE=${PROVE} is not one of ${KNOWN_PROVES.filter(Boolean).join(', ')}`);
@@ -373,6 +384,15 @@ async function openPark(first: boolean): Promise<Park> {
           return door && g.world.building.inside && !zones.some((zone: Any) => zone.id === 'frontDoor') ? [...zones, door] : zones;
         };
       }
+      if (prove === 'walk-behind-iris') {
+        const transitions = g.transitions;
+        const real = transitions.irisWipe.bind(transitions);
+        transitions.irisWipe = (midpoint: () => void, opened?: () => void, ready?: unknown) =>
+          real(() => {
+            midpoint();
+            opened?.();
+          }, undefined, ready);
+      }
       if (prove === 'attraction-walk-only') {
         g.selection.commitZone = (zone: Any) => g.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
       }
@@ -490,6 +510,20 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     fail(`${visit.name}: the map is open but says it draws no point for the destination`);
     return;
   }
+  // The first frame she is seen on: when the iris starts to open onto the park.
+  await page.evaluate(() => {
+    const w = window as unknown as Any;
+    const g = w.game;
+    w.__atReveal = null;
+    const iris: HTMLElement = g.transitions.iris;
+    const observer = new MutationObserver(() => {
+      if (iris.dataset.closed !== 'false' || w.__atReveal || w.__here() !== 'garden') return;
+      w.__atReveal = { navigating: g.tapNavigator.isNavigating, x: g.player.position.x, z: g.player.position.z };
+      observer.disconnect();
+    });
+    observer.observe(iris, { attributes: true, attributeFilter: ['data-closed'] });
+    w.__revealObserver = observer;
+  });
   await page.mouse.click(at.x, at.y);
   if (pick === 'own-door') {
     // Refused, there and then, and nothing moves her: no iris, the map stays
@@ -508,6 +542,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
       await page.keyboard.press('KeyM');
       await page.waitForFunction(() => !(window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
     }
+    await page.evaluate(() => (window as unknown as Any).__revealObserver.disconnect());
     say(`    tapped (${tap.x.toFixed(1)}, ${tap.z.toFixed(1)}), in the castle door zone's reach: refused ("${refused.chip ?? ''}"), still in ${after.space}`);
     // Out through the castle's own door, so the next case starts in the park as every other does.
     await page.evaluate(() => (window as unknown as { game: Any }).game.world.building.leaveNow(() => {}));
@@ -527,6 +562,17 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     return;
   }
 
+  const revealed = await page.evaluate(() => {
+    const w = window as unknown as Any;
+    w.__revealObserver.disconnect();
+    return w.__atReveal as { navigating: boolean; x: number; z: number } | null;
+  });
+  if (!revealed) fail(`${visit.name}: the iris never opened onto the park, so her first visible frame is unmeasured`);
+  else {
+    const offAtReveal = Math.hypot(revealed.x - out.x, revealed.z - out.z);
+    if (revealed.navigating) fail(`${visit.name}: her walk had already started when the iris began to open — the first frame she is seen on is not the door`);
+    if (offAtReveal > ON_THE_DOOR) fail(`${visit.name}: as the iris began to open she was ${offAtReveal.toFixed(3)} m from the door spot`);
+  }
   const programsLanded = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
   // The world is held at the moment the iris opened.
   const landed = await page.evaluate(
@@ -647,7 +693,8 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     await runWorld(page, 0.5);
   }
   say(
-    `    door (${out.x.toFixed(1)}, ${out.z.toFixed(1)}) ${far.toFixed(0)} m from the destination; landed ${offDoor.toFixed(3)} m off it, ` +
+    `    door (${out.x.toFixed(1)}, ${out.z.toFixed(1)}) ${far.toFixed(0)} m from the destination; ` +
+      `as the iris opened ${revealed ? `${Math.hypot(revealed.x - out.x, revealed.z - out.z).toFixed(3)} m off it, ${revealed.navigating ? 'already walking' : 'not yet walking'}` : 'unmeasured'}; landed ${offDoor.toFixed(3)} m off it, ` +
       `${landed.pets.length} companion(s) beside her; walked ${travelled.toFixed(0)} m in ${walked} world s ` +
       `(fastest half second ${longestHalfSecond.toFixed(1)} m), ended ${short.toFixed(2)} m from it; ` +
       `shader programs made by the exit ${programsLanded - programsBefore}, during the walk ${programsAfter - programsLanded}`,
