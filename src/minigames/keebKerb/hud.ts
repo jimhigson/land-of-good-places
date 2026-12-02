@@ -146,7 +146,9 @@ const STYLES = `
   position: absolute;
   left: calc(0.9rem + env(safe-area-inset-left));
   bottom: calc(1.1rem + env(safe-area-inset-bottom));
-  width: 8.6rem;
+  /* Never wider than 40% of the screen, so on an upright phone it stays clear
+     of the Inhale button in the other corner (check:keeb-kerb-browser). */
+  width: min(8.6rem, 40vw);
   height: 4.4rem;
   display: flex;
   gap: 0.4rem;

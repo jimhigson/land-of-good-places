@@ -67,8 +67,14 @@ const CAMERA_DISTANCE = 40;
 const MIN_VIEW_HEIGHT = 8.6;
 /** …and the visible width never less than this. */
 const MIN_VIEW_WIDTH = 8.2;
-/** How much of the view is kept above her feet, at least: two jumps' worth. */
-const HEADROOM = 5.6;
+/** The share of the view kept above her feet. */
+const HEADROOM = 0.6;
+/**
+ * How far above the top of the level the view may reach, metres. Puffed up,
+ * with her sprout, she is drawn well over a metre above her feet, and her
+ * feet can be in the top row: at 0.6 her head was cut off by the screen edge.
+ */
+const CEILING_MARGIN = 1.8;
 /** How far ahead of her the camera looks. */
 const LOOK_AHEAD = 1.4;
 
@@ -297,10 +303,31 @@ export class KeebView {
         const to = tx;
         const top = ty + 1;
         batch.add(new BoxGeometry(1, 1, 1), theme.platform, (from + to) / 2, top - 0.16, -0.2, to - from, 0.32, 1.6);
+        if (theme.puffyPlatforms) {
+          // Cloud platforms: round puffs along the top, so they read as clouds, not planks.
+          for (let x = from + 0.3; x < to; x += 0.6) {
+            batch.add(new SphereGeometry(0.5, 10, 8), theme.platform, x, top - 0.18, -0.2, 0.8, 0.55, 1.5);
+          }
+        }
         for (let x = from + 0.5; x < to; x += 1) {
           batch.add(new SphereGeometry(0.5, 10, 8), theme.platform, x, top - 0.2, 0.15, 0.9, 0.5, 1.4);
           batch.add(new SphereGeometry(0.5, 8, 6), shade(theme.platform, 0.86), x + 0.25, top - 0.36, 0.5, 0.5, 0.3, 0.4);
         }
+      }
+    }
+
+    // The near sky: something to float past up high, so the top of a level
+    // is never just an empty gradient. Puffy clouds by day, twinkly stars by
+    // night, well behind the lane so they never look like somewhere to stand.
+    for (let x = 4; x < width; x += 9) {
+      const y = 6.5 + ((x * 5.3) % 4.5);
+      if (theme.night) {
+        batch.add(new OctahedronGeometry(0.22, 0), 0xfff3a6, x, y, -4, 1, 1.3, 1);
+        batch.add(new OctahedronGeometry(0.14, 0), 0xffffff, x + 3.7, y + 1.8, -4.5, 1, 1.3, 1);
+      } else {
+        batch.add(new SphereGeometry(0.5, 12, 8), 0xffffff, x, y, -4, 2.6, 1.2, 1);
+        batch.add(new SphereGeometry(0.5, 12, 8), 0xffffff, x + 0.9, y + 0.35, -4.2, 1.8, 1.4, 1);
+        batch.add(new SphereGeometry(0.5, 12, 8), 0xffffff, x - 0.8, y + 0.2, -4.2, 1.4, 1.1, 1);
       }
     }
 
@@ -345,17 +372,20 @@ export class KeebView {
       const size = 4 + ((x * 7) % 3);
       farBatch.add(new SphereGeometry(0.5, 16, 10), theme.hills, x, -1.2, -14, size * 1.5, size * 0.85, 3);
     }
+    // The far sky. Heights are written low: the tilt lifts anything 40 m back
+    // by about six metres, so these land where she can see them while floating.
     if (theme.night) {
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < 90; i++) {
         const x = ((i * 37.3) % (width + 40)) - 10;
-        const y = 6 + ((i * 17.9) % 14);
-        farBatch.add(new OctahedronGeometry(0.12, 0), 0xfff6c8, x, y, -40, 1, 1, 1);
+        const y = -1 + ((i * 17.9) % 15);
+        const size = 1 + ((i * 7) % 3) * 0.5;
+        farBatch.add(new OctahedronGeometry(0.16, 0), 0xfff6c8, x, y, -40, size, size, size);
       }
-      farBatch.add(new SphereGeometry(0.5, 20, 14), 0xfff3c4, width * 0.6, 15, -45, 2.6, 2.6, 1);
+      farBatch.add(new SphereGeometry(0.5, 20, 14), 0xfff3c4, width * 0.45, 8, -45, 3.2, 3.2, 1);
     } else {
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 12; i++) {
         const x = ((i * 23.7) % (width + 30)) - 5;
-        const y = 10 + ((i * 3.3) % 5);
+        const y = 2 + ((i * 3.3) % 6);
         farBatch.add(new SphereGeometry(0.5, 12, 8), 0xffffff, x, y, -40, 3.2, 1.2, 1);
         farBatch.add(new SphereGeometry(0.5, 12, 8), 0xffffff, x + 1.1, y + 0.4, -40, 2.2, 1.4, 1);
       }
@@ -426,7 +456,9 @@ export class KeebView {
     this.skyColours.setXYZ(2, bottom.r, bottom.g, bottom.b);
     this.skyColours.setXYZ(3, bottom.r, bottom.g, bottom.b);
     this.skyColours.needsUpdate = true;
-    this.hemisphere.groundColor.setHex(theme.night ? 0x6a5aa8 : 0xb8d8a8);
+    // A neutral bounce light: a green one (the meadow's grass) turned every
+    // white cloud in Cuddle Clouds faintly green.
+    this.hemisphere.groundColor.setHex(theme.night ? 0x6a5aa8 : 0xe4dccf);
     this.hemisphere.intensity = theme.night ? 1.25 : 1.5;
     this.sparkles.length = 0;
   }
@@ -445,12 +477,14 @@ export class KeebView {
     let x = hero.x + hero.facing * LOOK_AHEAD;
     x = Math.max(halfWidth - 0.5, Math.min(level.width - halfWidth + 0.5, x));
     if (level.width < this.viewWidth) x = level.width / 2;
-    // Her feet sit 60% of the way down a landscape screen. An upright phone
-    // has far more height than it needs, so there she sits a little above the
-    // middle, and the spare goes below her — where the thumb buttons are.
-    const headroom = Math.min(this.viewHeight * 0.6, Math.max(HEADROOM, this.viewHeight * 0.45));
-    const y = Math.max(hero.y, 1) + headroom - this.viewHeight / 2;
-    return { x, y };
+    // Her feet sit 60% of the way down the screen, but the view never rises
+    // past the top of the level. Floating along the ceiling then shows the
+    // level beneath her rather than empty sky above it, and an upright phone,
+    // which is taller than a whole level, holds still and shows all of it —
+    // the spare soil going under the thumb buttons.
+    const y = Math.max(hero.y, 1) + this.viewHeight * HEADROOM - this.viewHeight / 2;
+    const highest = level.height + CEILING_MARGIN - this.viewHeight / 2;
+    return { x, y: Math.min(y, highest) };
   }
 
   /** Reads the sim into the scene. `dt` is the frame's, for easing. */

@@ -17,9 +17,30 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
 1. [x] api.ts pushed; look.ts pushed (keychain reads it)
 2. [x] draft PR #795
 3. [x] all 4 levels playable via /keeb-kerb (meadow polished; clouds/candy/night are first drafts)
-4. [ ] all levels, inhale/spit, float, checkpoints, celebration
-5. [ ] touch controls (portrait + landscape)
-6. [ ] checks: scripted completion, onComplete once, touch 390x844, no mid-play programs
+4. [x] all levels, inhale/spit, float, checkpoints, celebration (finale card + sparkles)
+5. [x] touch controls (portrait + landscape), checked at 390x844 and 844x390
+6. [x] checks written + wired: check:keeb-kerb (shard 1, node) and check:served-keeb-kerb (shard 9,
+       browser via with-dev-server; env CHECK_KEEB_KERB_URL). Raw: check:keeb-kerb-browser.
+   - node check proved red x4 (top row blocked; float disabled; SWALLOW_DISTANCE=-1; flags never home).
+   - browser check green locally (111 programs before == after; onComplete once; touch 390x844).
+     First run caught a real bug: pad overlapped Inhale at 390 wide -> pad width min(8.6rem, 40vw).
+   - browser red-proofs (dev server 5841, park seed 5):
+     run 1, B1 onComplete on every level + B2 `new MeshNormalMaterial` on swallow -> EXIT=1:
+       "after level 1: onComplete fired 1 time(s) (deep link saw 1), expected 0" ...
+       "GL programs: 111 when the curtain opened, 112 after playing every level — 1 created mid-play"
+     run 2, B3 controls.claim() without stopPropagation + B4 keyboard axis ignored -> EXIT=1:
+       "level 1: the scripted run ended at 'play' (x=1.57, y=2.91) after 150.1 s" (B4)
+       "portrait: holding ◀ moved her 0.27 m facing 1", "tapping Spit! while full did not spit",
+       "holding ▶ and tapping Jump ended at 'play' (x=23.60)" (B3)
+     restored -> green EXIT=0 at 443bd473 (all 4 levels ~22 s each by keyboard; 111 == 111 programs).
+7. [x] screenshots on qa-screenshots: arcade-791/keeb-kerb/*.png (17 files; refreshed 992796b0 after the camera fix)
+   https://raw.githubusercontent.com/jimhigson/land-of-good-places/qa-screenshots/arcade-791/keeb-kerb/00-title.png
+8. [x] level polish pass: near-sky clouds/stars on every level, puffy cloud platforms, bigger night
+       stars + moon, neutral bounce light (clouds were tinted green), scenery on clouds/night.
+   9e60f6de camera: feet 60% down, but the view never rises past level top + 1.8 m — floating at the
+       ceiling shows the level below; portrait 390x844 shows a whole level. Browser check green after.
+   75978ac7 clear card says "made it across!" when no berries (was "found 0 berries").
+9. [ ] sound (none yet). Levels 2-4 layouts are first drafts — playtest with Eleri.
 
 ## State / decisions
 - three.js (not 2D canvas): host draws+warms a Scene; toon primitives = park look.
@@ -32,6 +53,17 @@ Dev server/preview: port 5841 `--strictPort`, kill by PID. Headless playwright-c
   touchEnd [jump id].
 - Window debug handle `__keebKerb` (DEV only): phase, levelIndex, sim, reached, progressCalls, completeCalls.
 - Verified headless (dev server 5841): desktop keyboard + 390x844 touch both finish level 1, no console errors.
+- 5420a9e4: KeebKerb.runSim reads the controls only on a frame that will step (a 120 Hz frame can take
+  zero steps and would spend a tap's latch on nothing). Reasoned, typechecked, browser check green —
+  NOT proven by a red run (can't force zero-step frames deterministically from playwright).
+
+## CI
+- Every shard red on this branch from 09:19 on 2 Dec is NOT this code: `Install Chromium` dies in dpkg
+  (libasound2-data 1.2.15.3-1ubuntu1.2 vs installed 1ubuntu1.1) on every cache hit, all branches.
+  Another agent's PR #796 (fix/ci-install-chromium) fixes it. Once it merges: merge main into this
+  branch, push, and confirm shard 1 (check:keeb-kerb) and shard 9 (check:served-keeb-kerb) green on CI.
 
 ## Preview URLs
-- (per milestone)
+- b72a5d9 (all 4 levels, before polish/pad fix): https://pr-795-b72a5d9-land-of-good-places.blockstack.workers.dev/keeb-kerb
+  loaded headless: desktop title -> Space -> meadow finished by keys in ~27 s; 390x844 card tap starts,
+  thumb buttons visible; 0 console errors. Sent to main (SendMessage) for Jim.

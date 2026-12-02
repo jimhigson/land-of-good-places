@@ -79,6 +79,7 @@ class KeebKerb implements MiniGame {
   private readonly progressCalls: number[] = [];
   private completeCalls = 0;
   private finaleBursts = 0;
+  private fallsThisLevel = 0;
 
   constructor(options: KeebKerbOptions) {
     this.options = options;
@@ -159,6 +160,7 @@ class KeebKerb implements MiniGame {
     this.levelIndex = index;
     this.sim = createSim(LEVELS[index]!);
     this.accumulator = 0;
+    this.fallsThisLevel = 0;
     this.phase = 'play';
     this.phaseTime = 0;
     this.view.show(index);
@@ -226,15 +228,15 @@ class KeebKerb implements MiniGame {
         break;
       }
       case 'play':
-        this.runSim(sim, dt, controls.read());
+        this.runSim(sim, dt, controls);
         break;
       case 'clear': {
-        this.runSim(sim, dt, controls.read());
+        this.runSim(sim, dt, controls);
         if (this.phaseTime > CLEAR_PAUSE && this.phaseTime - dt <= CLEAR_PAUSE) {
           const next = this.levelIndex + 1;
           hud.showCard({
             title: 'Hooray!',
-            lines: [`Keeb-Kerb found ${sim.berries} berr${sim.berries === 1 ? 'y' : 'ies'}!`, `Next: ${LEVELS[next]!.name}`],
+            lines: [berryLine(sim.berries), `Next: ${LEVELS[next]!.name}`],
             go: controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
           });
           controls.takeConfirm();
@@ -247,7 +249,7 @@ class KeebKerb implements MiniGame {
         break;
       }
       case 'finale': {
-        this.runSim(sim, dt, controls.read());
+        this.runSim(sim, dt, controls);
         if (this.finaleBursts < 6 && this.phaseTime > this.finaleBursts * 0.5) {
           this.finaleBursts += 1;
           this.view.celebrate(sim.level.goal.x + (this.finaleBursts % 2 ? -1.5 : 1.5), sim.level.goal.y + 3);
@@ -273,9 +275,18 @@ class KeebKerb implements MiniGame {
     this.view.update(sim, dt);
   }
 
-  /** Steps the sim at its fixed rate and answers its events. */
-  private runSim(sim: Sim, dt: number, input: KeebInput): void {
+  /**
+   * Steps the sim at its fixed rate and answers its events.
+   *
+   * The controls are read **only on a frame that steps**. Reading consumes a
+   * tap's latch, and at 120 Hz a frame and a step are the same 8.3 ms, so
+   * jitter makes plenty of frames take no step at all: read on one of those
+   * and a quick tap on an iPhone is spent on nothing.
+   */
+  private runSim(sim: Sim, dt: number, controls: KeebControls): void {
     this.accumulator += dt;
+    if (this.accumulator < STEP) return;
+    const input: KeebInput = controls.read();
     let steps = 0;
     while (this.accumulator >= STEP && steps < 16) {
       this.accumulator -= STEP;
@@ -285,7 +296,11 @@ class KeebKerb implements MiniGame {
       for (const event of sim.events) {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
-        if (event.kind === 'fall') this.hud?.say('Whoops! Up you float!');
+        if (event.kind === 'fall') {
+          // The second fall in a level gets the one tip that makes every pit easy.
+          this.fallsThisLevel += 1;
+          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : 'Tap Jump in the air to float!', 2.2);
+        }
         if (event.kind === 'goal' && this.phase === 'play') this.reachGoal();
       }
     }
@@ -313,4 +328,10 @@ class KeebKerb implements MiniGame {
 
 export function createKeebKerb(options: KeebKerbOptions): MiniGame {
   return new KeebKerb(options);
+}
+
+/** The clear card's first line. Never "found 0 berries": getting there was the point. */
+function berryLine(berries: number): string {
+  if (berries === 0) return 'Keeb-Kerb made it across!';
+  return `Keeb-Kerb found ${berries} berr${berries === 1 ? 'y' : 'ies'}!`;
 }

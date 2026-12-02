@@ -92,6 +92,16 @@ const LAZY_MODULES = [
   'src/art/models/libraryDenKit.ts',
   'src/art/assets/libraryRoomGlb.ts',
   'src/art/assets/libraryDenGlb.ts',
+  // The Adventures of Keeb-Kerb (#791): its game, fetched behind the curtain by
+  // `keebKerb/api.ts`'s `loadKeebKerb`. Only `api.ts` and `look.ts` may load at boot.
+  'src/minigames/keebKerb/KeebKerb.ts',
+  'src/minigames/keebKerb/sim.ts',
+  'src/minigames/keebKerb/levels.ts',
+  'src/minigames/keebKerb/view.ts',
+  'src/minigames/keebKerb/hero.ts',
+  'src/minigames/keebKerb/props.ts',
+  'src/minigames/keebKerb/hud.ts',
+  'src/minigames/keebKerb/controls.ts',
   // The Space Ferris Wheel's sky show, built on boarding (`world/ferrisWheel/show.ts`).
   'src/world/ferrisWheel/show.ts',
   'src/minigames/ferrisWheel/space.ts',

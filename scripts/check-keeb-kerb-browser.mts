@@ -1,0 +1,451 @@
+/**
+ * **`check:keeb-kerb-browser` — The Adventures of Keeb-Kerb, played in a real
+ * browser through its real controls** (issue #791).
+ *
+ * `check:keeb-kerb` proves the levels in Node. This proves the game the park
+ * actually opens, at `/keeb-kerb`, through the same `MiniGameHost` curtain a
+ * cabinet will use:
+ *
+ * 1. **Every level is finished by a scripted run on the keyboard** — real key
+ *    events, read by the game's own `controls.ts`: hold → and tap Space (jump,
+ *    then float). Along the way it inhales a Mumble with X and spits it, and
+ *    walks into a pit on purpose so the bubble home is drawn too.
+ * 2. **The completion event fires exactly once, and only for the last level.**
+ *    Counted from the deep link's own `onProgress` / `onComplete` callbacks
+ *    (the `console.info` lines `main.ts` writes): after level N of the first
+ *    three, `onProgress` has said 1..N and `onComplete` nothing; after the last,
+ *    `onComplete` once — and still once three seconds into the celebration.
+ *    Then leaving reports `outcome: 'finished'` to the host.
+ * 3. **No GL program is created once play has started**: the renderer's
+ *    program count when the curtain has opened equals its count after all four
+ *    levels, every move and the finale (`check:no-midwalk-links`' rule, for
+ *    this game). Everything is built at init and warmed behind the curtain.
+ * 4. **The thumb buttons work on an upright iPhone-sized screen (390×844)**,
+ *    with real touch events: the pad walks right and left, Jump jumps, Inhale
+ *    swallows and spits, a level is finished by thumb alone, the card is tapped
+ *    on, and ✕ leaves. The buttons are on screen, big enough for a thumb, and
+ *    do not overlap — in portrait and in landscape (844×390).
+ *
+ * `CHECK_KEEB_KERB_URL` is the server (`with-dev-server` sets it); the dev
+ * server, because the check reads the game's dev-only `__keebKerb` handle.
+ * Screenshots go to `CHECK_KEEB_KERB_SHOTS` (default `/tmp/check-keeb-kerb`).
+ */
+import { mkdirSync } from 'node:fs';
+import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
+
+const BASE = (process.env.CHECK_KEEB_KERB_URL ?? 'http://127.0.0.1:5841').replace(/\/$/, '');
+const SHOTS = process.env.CHECK_KEEB_KERB_SHOTS ?? '/tmp/check-keeb-kerb';
+const SEED = CANONICAL_PARK_SEED;
+/** A cold dev server builds the park on first visit; the other served checks allow the same. */
+const BOOT_TIMEOUT_MS = 240_000;
+/** Wall-clock seconds a scripted run gets per level (each takes ~25 s of game time). */
+const LEVEL_TIMEOUT_MS = 150_000;
+/** Smallest thumb button, CSS pixels, either side. */
+const MIN_BUTTON_PX = 56;
+
+mkdirSync(SHOTS, { recursive: true });
+const failures: string[] = [];
+const fail = (line: string): void => {
+  failures.push(line);
+  console.error(`  FAIL ${line}`);
+};
+const ok = (line: string): void => console.log(`  ok   ${line}`);
+
+interface GameState {
+  phase: string;
+  level: number;
+  x: number;
+  y: number;
+  facing: number;
+  full: boolean;
+  bubble: number;
+  won: boolean;
+  progressCalls: number[];
+  completeCalls: number;
+  firstWalkerX: number | null;
+}
+
+async function state(page: Page): Promise<GameState> {
+  return page.evaluate(() => {
+    const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+    if (!k?.sim) throw new Error('no __keebKerb.sim');
+    const hero = k.sim.hero;
+    const walker = k.sim.level.enemies.find((enemy: any) => enemy.kind === 'walker' && enemy.state === 'alive');
+    return {
+      phase: k.phase,
+      level: k.levelIndex,
+      x: hero.x,
+      y: hero.y,
+      facing: hero.facing,
+      full: hero.full,
+      bubble: hero.bubble,
+      won: k.sim.won,
+      progressCalls: [...k.progressCalls],
+      completeCalls: k.completeCalls,
+      firstWalkerX: walker ? walker.x : null,
+    };
+  });
+}
+
+async function programs(page: Page): Promise<number> {
+  return page.evaluate(() => (globalThis as { game?: any }).game.engine.renderer.info.programs.length as number);
+}
+
+/** Opens a URL and waits for the game to be on screen with the curtain open. */
+async function openGame(page: Page, path: string): Promise<void> {
+  await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`);
+  await page.waitForFunction(
+    () => {
+      const g = (globalThis as { game?: any }).game;
+      const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+      return !!k?.sim && !!g?.miniGames?.hidesPark && !g.miniGames.curtainShut;
+    },
+    undefined,
+    { timeout: BOOT_TIMEOUT_MS, polling: 100 },
+  );
+  // Let the curtain finish opening and a few frames draw.
+  await page.waitForTimeout(1200);
+}
+
+async function until(page: Page, predicate: (s: GameState) => boolean, timeoutMs: number, every = 50): Promise<GameState> {
+  const started = Date.now();
+  let s = await state(page);
+  while (!predicate(s) && Date.now() - started < timeoutMs) {
+    await page.waitForTimeout(every);
+    s = await state(page);
+  }
+  return s;
+}
+
+function watchConsole(page: Page): { errors: string[]; progress: string[]; complete: string[] } {
+  const record = { errors: [] as string[], progress: [] as string[], complete: [] as string[] };
+  page.on('pageerror', (error) => record.errors.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    const text = message.text();
+    if (message.type() === 'error') record.errors.push(`console.error: ${text}`);
+    if (text.startsWith('/keeb-kerb: onProgress(')) record.progress.push(text);
+    if (text.startsWith('/keeb-kerb: onComplete()')) record.complete.push(text);
+  });
+  return record;
+}
+
+// ------------------------------------------------------------ keyboard
+
+async function keyboardRun(context: BrowserContext): Promise<void> {
+  console.log('keyboard, 1280×800: every level, the completion event, the programs');
+  const page = await context.newPage();
+  const log = watchConsole(page);
+  await openGame(page, '/keeb-kerb');
+  const before = await programs(page);
+  let s = await state(page);
+  if (s.phase !== 'title') fail(`/keeb-kerb opened on '${s.phase}', not the title card`);
+  await page.screenshot({ path: `${SHOTS}/title.png` });
+  await page.keyboard.press('Space');
+  s = await until(page, (now) => now.phase === 'play', 3000);
+  if (s.phase !== 'play') fail(`Space on the title card left it at '${s.phase}'`);
+
+  const tapJump = async (): Promise<void> => {
+    await page.keyboard.down('Space');
+    await page.waitForTimeout(70);
+    await page.keyboard.up('Space');
+    await page.waitForTimeout(90);
+  };
+
+  for (let level = 0; level < 4; level++) {
+    if (level === 0) {
+      // Inhale the first Mumble and spit it.
+      s = await state(page);
+      const target = s.firstWalkerX;
+      if (target === null) {
+        fail('level 1: no Mumble to inhale');
+      } else {
+        await page.keyboard.down('ArrowRight');
+        s = await until(page, (now) => now.firstWalkerX !== null && now.firstWalkerX - now.x < 2.6, 10_000, 20);
+        await page.keyboard.up('ArrowRight');
+        await page.keyboard.down('KeyX');
+        s = await until(page, (now) => now.full, 3000, 20);
+        await page.keyboard.up('KeyX');
+        if (!s.full) fail(`level 1: holding X ${((s.firstWalkerX ?? NaN) - s.x).toFixed(2)} m from a Mumble did not swallow it`);
+        else ok('level 1: X held near a Mumble swallowed it');
+        await page.screenshot({ path: `${SHOTS}/level-1-full.png` });
+        await page.waitForTimeout(150);
+        await page.keyboard.press('KeyX');
+        s = await until(page, (now) => !now.full, 1000, 20);
+        if (s.full) fail('level 1: pressing X while full did not spit');
+        else ok('level 1: X spat a star');
+        await page.waitForTimeout(120);
+        await page.screenshot({ path: `${SHOTS}/level-1-spit.png` });
+      }
+    }
+    if (level === 1) {
+      // Walk off the cloud on purpose: the bubble home is drawn.
+      await page.keyboard.down('ArrowRight');
+      s = await until(page, (now) => now.bubble > 0, 8000, 20);
+      await page.keyboard.up('ArrowRight');
+      if (s.bubble <= 0) fail(`level 2: walking off the first cloud never fell into the pit (x=${s.x.toFixed(2)}, y=${s.y.toFixed(2)})`);
+      else ok('level 2: walked into a pit and bubbled home');
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${SHOTS}/level-2-bubble.png` });
+      s = await until(page, (now) => now.bubble === 0, 3000);
+    }
+
+    await page.keyboard.down('ArrowRight');
+    const started = Date.now();
+    let shot = false;
+    while (Date.now() - started < LEVEL_TIMEOUT_MS) {
+      await tapJump();
+      s = await state(page);
+      if (!shot && Date.now() - started > 6000) {
+        shot = true;
+        await page.screenshot({ path: `${SHOTS}/level-${level + 1}-play.png` });
+      }
+      if (s.phase !== 'play') break;
+    }
+    await page.keyboard.up('ArrowRight');
+    const last = level === 3;
+    const expected = last ? 'finale' : 'clear';
+    if (s.phase !== expected) {
+      fail(`level ${level + 1}: the scripted run ended at '${s.phase}' (x=${s.x.toFixed(2)}, y=${s.y.toFixed(2)}) after ${((Date.now() - started) / 1000).toFixed(1)} s, not '${expected}'`);
+      break;
+    }
+    ok(`level ${level + 1}: finished by keyboard in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+
+    // The contract: progress after each of the first three, completion only after the last.
+    const wantProgress = Array.from({ length: Math.min(level + 1, 3) }, (_, i) => i + 1);
+    const gotProgress = JSON.stringify(s.progressCalls);
+    if (gotProgress !== JSON.stringify(wantProgress)) fail(`after level ${level + 1}: onProgress calls ${gotProgress}, expected ${JSON.stringify(wantProgress)}`);
+    if (log.progress.length !== wantProgress.length) fail(`after level ${level + 1}: the deep link's onProgress ran ${log.progress.length} time(s), expected ${wantProgress.length}`);
+    const wantComplete = last ? 1 : 0;
+    if (s.completeCalls !== wantComplete || log.complete.length !== wantComplete) {
+      fail(`after level ${level + 1}: onComplete fired ${s.completeCalls} time(s) (deep link saw ${log.complete.length}), expected ${wantComplete}`);
+    }
+
+    await page.waitForTimeout(2000);
+    await page.screenshot({ path: `${SHOTS}/level-${level + 1}-${last ? 'finale' : 'clear'}.png` });
+    if (!last) {
+      await page.keyboard.press('Space');
+      s = await until(page, (now) => now.phase === 'play' && now.level === level + 1, 4000);
+      if (s.level !== level + 1 || s.phase !== 'play') {
+        fail(`after level ${level + 1}: Space on the card did not start level ${level + 2} (at level ${s.level + 1}, '${s.phase}')`);
+        break;
+      }
+    }
+  }
+
+  s = await state(page);
+  if (s.phase === 'finale') {
+    await page.waitForTimeout(3000);
+    s = await state(page);
+    if (s.completeCalls !== 1 || log.complete.length !== 1) fail(`three seconds into the celebration onComplete has fired ${s.completeCalls} time(s) (deep link saw ${log.complete.length}), expected exactly 1`);
+    else ok('onComplete fired exactly once, on the last level only; onProgress said 1, 2, 3');
+  }
+
+  const after = await programs(page);
+  if (after !== before) fail(`GL programs: ${before} when the curtain opened, ${after} after playing every level — ${after - before} created mid-play`);
+  else ok(`GL programs: ${before} when the curtain opened, ${after} after every level, move and the finale — none created mid-play`);
+
+  if (s.phase === 'finale') {
+    await page.keyboard.press('Space');
+    const result = await page
+      .waitForFunction(() => (globalThis as { game?: any }).game.miniGames.lastResult, undefined, { timeout: 15_000 })
+      .then((handle) => handle.jsonValue() as Promise<{ id: string; outcome: string }>)
+      .catch(() => null);
+    if (!result || result.id !== 'keebKerb' || result.outcome !== 'finished') fail(`leaving after the finale: the host's result was ${JSON.stringify(result)}, expected keebKerb / finished`);
+    else ok(`leaving after the finale reported ${result.id} / ${result.outcome}`);
+  }
+
+  if (log.errors.length > 0) fail(`console errors: ${log.errors.join(' | ')}`);
+  await page.close();
+}
+
+// ------------------------------------------------------------ touch
+
+async function touchPoint(cdp: CDPSession, type: 'touchStart' | 'touchEnd' | 'touchMove', id: number, x: number, y: number): Promise<void> {
+  // CDP's touchPoints: for touchStart/Move the points that are down or moved;
+  // for touchEnd, the points that lifted.
+  await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y, id }] });
+}
+
+async function boxes(page: Page): Promise<Record<string, { x: number; y: number; width: number; height: number } | null>> {
+  const out: Record<string, { x: number; y: number; width: number; height: number } | null> = {};
+  for (const [name, selector] of Object.entries({ pad: '.kk-pad', jump: '.kk-jump', action: '.kk-action', leave: '.kk-leave' })) {
+    out[name] = await page.locator(selector).boundingBox();
+  }
+  return out;
+}
+
+function checkLayout(label: string, found: Awaited<ReturnType<typeof boxes>>, width: number, height: number): void {
+  const named = Object.entries(found);
+  for (const [name, box] of named) {
+    if (!box) {
+      fail(`${label}: the ${name} button is not on screen`);
+      continue;
+    }
+    if (box.x < 0 || box.y < 0 || box.x + box.width > width + 0.5 || box.y + box.height > height + 0.5) {
+      fail(`${label}: the ${name} button runs off the ${width}×${height} screen (${JSON.stringify(box)})`);
+    }
+    if (name !== 'leave' && Math.min(box.width, box.height) < MIN_BUTTON_PX) {
+      fail(`${label}: the ${name} button is ${box.width.toFixed(0)}×${box.height.toFixed(0)} px, under ${MIN_BUTTON_PX}`);
+    }
+  }
+  const thumbs = named.filter(([name]) => name !== 'leave');
+  for (let i = 0; i < thumbs.length; i++) {
+    for (let j = i + 1; j < thumbs.length; j++) {
+      const [an, a] = thumbs[i]!;
+      const [bn, b] = thumbs[j]!;
+      if (!a || !b) continue;
+      const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      if (overlap) fail(`${label}: the ${an} and ${bn} buttons overlap`);
+    }
+  }
+}
+
+async function touchRun(context: BrowserContext): Promise<void> {
+  console.log('touch, 390×844 portrait: the thumb buttons');
+  const page = await context.newPage();
+  const log = watchConsole(page);
+  await openGame(page, '/keeb-kerb?level=1');
+  const cdp = await context.newCDPSession(page);
+  const found = await boxes(page);
+  checkLayout('portrait 390×844', found, 390, 844);
+  const pad = found.pad;
+  const jump = found.jump;
+  const action = found.action;
+  const leave = found.leave;
+  if (!pad || !jump || !action || !leave) {
+    fail('portrait: a thumb button is missing; touch not tested');
+    await page.close();
+    return;
+  }
+  const right = { x: pad.x + pad.width * 0.75, y: pad.y + pad.height / 2 };
+  const left = { x: pad.x + pad.width * 0.25, y: pad.y + pad.height / 2 };
+  const jumpAt = { x: jump.x + jump.width / 2, y: jump.y + jump.height / 2 };
+  const actionAt = { x: action.x + action.width / 2, y: action.y + action.height / 2 };
+  await page.screenshot({ path: `${SHOTS}/touch-portrait.png` });
+
+  let s = await state(page);
+  if (s.phase !== 'play') fail(`/keeb-kerb?level=1 opened on '${s.phase}', not straight into play`);
+  const startX = s.x;
+  await touchPoint(cdp, 'touchStart', 1, right.x, right.y);
+  s = await until(page, (now) => now.x > startX + 2, 3000, 30);
+  await touchPoint(cdp, 'touchEnd', 1, right.x, right.y);
+  if (s.x <= startX + 2) fail(`portrait: holding ▶ moved her ${(s.x - startX).toFixed(2)} m, expected over 2`);
+  else ok(`portrait: holding ▶ walked her ${(s.x - startX).toFixed(2)} m right`);
+
+  await page.waitForTimeout(300);
+  s = await state(page);
+  const leftFrom = s.x;
+  await touchPoint(cdp, 'touchStart', 2, left.x, left.y);
+  s = await until(page, (now) => now.x < leftFrom - 0.8, 2000, 30);
+  await touchPoint(cdp, 'touchEnd', 2, left.x, left.y);
+  if (s.x >= leftFrom - 0.8 || s.facing !== -1) fail(`portrait: holding ◀ moved her ${(s.x - leftFrom).toFixed(2)} m facing ${s.facing}`);
+  else ok('portrait: holding ◀ walked her left, facing left');
+
+  await page.waitForTimeout(300);
+  s = await state(page);
+  const groundY = s.y;
+  await touchPoint(cdp, 'touchStart', 3, jumpAt.x, jumpAt.y);
+  await page.waitForTimeout(60);
+  await touchPoint(cdp, 'touchEnd', 3, jumpAt.x, jumpAt.y);
+  s = await until(page, (now) => now.y > groundY + 0.8, 1000, 20);
+  if (s.y <= groundY + 0.8) fail(`portrait: a tap on Jump lifted her ${(s.y - groundY).toFixed(2)} m`);
+  else ok('portrait: a tap on Jump jumped');
+  await until(page, (now) => Math.abs(now.y - groundY) < 0.01, 2000);
+
+  // Walk to the first Mumble by thumb, hold Inhale, then tap it to spit.
+  await touchPoint(cdp, 'touchStart', 4, right.x, right.y);
+  s = await until(page, (now) => now.firstWalkerX !== null && now.firstWalkerX - now.x < 2.6, 10_000, 20);
+  await touchPoint(cdp, 'touchEnd', 4, right.x, right.y);
+  await touchPoint(cdp, 'touchStart', 5, actionAt.x, actionAt.y);
+  s = await until(page, (now) => now.full, 3000, 20);
+  await touchPoint(cdp, 'touchEnd', 5, actionAt.x, actionAt.y);
+  if (!s.full) fail('portrait: holding Inhale near a Mumble did not swallow it');
+  await page.waitForTimeout(150);
+  await touchPoint(cdp, 'touchStart', 6, actionAt.x, actionAt.y);
+  await page.waitForTimeout(60);
+  await touchPoint(cdp, 'touchEnd', 6, actionAt.x, actionAt.y);
+  s = await until(page, (now) => !now.full, 1000, 20);
+  if (s.full) fail('portrait: tapping Spit! while full did not spit');
+  else ok('portrait: Inhale swallowed a Mumble and Spit! spat it');
+
+  // The rest of the level by thumb: hold ▶, tap Jump with the other thumb.
+  await touchPoint(cdp, 'touchStart', 7, right.x, right.y);
+  const started = Date.now();
+  let id = 100;
+  while (Date.now() - started < LEVEL_TIMEOUT_MS) {
+    id += 1;
+    await touchPoint(cdp, 'touchStart', id, jumpAt.x, jumpAt.y);
+    await page.waitForTimeout(60);
+    await touchPoint(cdp, 'touchEnd', id, jumpAt.x, jumpAt.y);
+    await page.waitForTimeout(90);
+    s = await state(page);
+    if (s.phase !== 'play') break;
+  }
+  await touchPoint(cdp, 'touchEnd', 7, right.x, right.y);
+  if (s.phase !== 'clear') fail(`portrait: holding ▶ and tapping Jump ended at '${s.phase}' (x=${s.x.toFixed(2)}), not the level's end`);
+  else ok(`portrait: finished level 1 by thumb in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+
+  // Tap the card to go on.
+  await page.waitForTimeout(2000);
+  await page.screenshot({ path: `${SHOTS}/touch-portrait-clear.png` });
+  const card = await page.locator('.kk-card').boundingBox();
+  if (!card) {
+    fail('portrait: no card after the level');
+  } else {
+    await touchPoint(cdp, 'touchStart', 200, card.x + card.width / 2, card.y + card.height / 2);
+    await page.waitForTimeout(60);
+    await touchPoint(cdp, 'touchEnd', 200, card.x + card.width / 2, card.y + card.height / 2);
+    s = await until(page, (now) => now.level === 1 && now.phase === 'play', 3000);
+    if (s.level !== 1 || s.phase !== 'play') fail(`portrait: tapping the card did not start level 2 (level ${s.level + 1}, '${s.phase}')`);
+    else ok('portrait: tapping the card started level 2');
+  }
+
+  // ✕ leaves, as a quit.
+  await touchPoint(cdp, 'touchStart', 201, leave.x + leave.width / 2, leave.y + leave.height / 2);
+  await page.waitForTimeout(60);
+  await touchPoint(cdp, 'touchEnd', 201, leave.x + leave.width / 2, leave.y + leave.height / 2);
+  const result = await page
+    .waitForFunction(() => (globalThis as { game?: any }).game.miniGames.lastResult, undefined, { timeout: 15_000 })
+    .then((handle) => handle.jsonValue() as Promise<{ id: string; outcome: string }>)
+    .catch(() => null);
+  if (!result || result.id !== 'keebKerb' || result.outcome !== 'quit') fail(`portrait: ✕ left with ${JSON.stringify(result)}, expected keebKerb / quit`);
+  else ok('portrait: ✕ left the game (keebKerb / quit)');
+  if (log.complete.length !== 0) fail(`portrait: onComplete fired ${log.complete.length} time(s) without the last level being finished`);
+
+  if (log.errors.length > 0) fail(`portrait: console errors: ${log.errors.join(' | ')}`);
+  await page.close();
+}
+
+async function landscapeLayout(context: BrowserContext): Promise<void> {
+  console.log('touch, 844×390 landscape: the thumb buttons fit');
+  const page = await context.newPage();
+  await openGame(page, '/keeb-kerb?level=1');
+  checkLayout('landscape 844×390', await boxes(page), 844, 390);
+  await page.screenshot({ path: `${SHOTS}/touch-landscape.png` });
+  ok('landscape: checked the thumb buttons');
+  await page.close();
+}
+
+const browser = await chromium.launch({ channel: 'chromium', headless: true });
+try {
+  const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await keyboardRun(desktop);
+  await desktop.close();
+  const portrait = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await touchRun(portrait);
+  await portrait.close();
+  const landscape = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await landscapeLayout(landscape);
+  await landscape.close();
+} finally {
+  await browser.close();
+}
+
+console.log(`(park seed ${SEED}; screenshots in ${SHOTS})`);
+if (failures.length > 0) {
+  console.error(`\ncheck:keeb-kerb-browser FAILED (${failures.length}):`);
+  for (const line of failures) console.error(`  - ${line}`);
+  process.exit(1);
+}
+console.log('\ncheck:keeb-kerb-browser: every level finished by keyboard; onComplete once, last level only; no programs mid-play; thumb buttons work at 390×844.');

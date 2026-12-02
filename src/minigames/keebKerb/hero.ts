@@ -54,7 +54,7 @@ export interface HeroModel {
 /** The gumdrop's outline: wider at the bottom, a dome on top, a flat-ish foot. */
 function bodyProfile(): Vector2[] {
   const height = LOOK.shape.bodyHeight;
-  const flare = LOOK.shape.bodyFlare;
+  const flare = 0;
   const centre = height * 0.42;
   const below = height * 0.42;
   const above = height * 0.58;
@@ -103,12 +103,12 @@ export function createHero(): HeroModel {
 
   const bodyMaterial = material(LOOK.body);
   const shadeMaterial = material(LOOK.bodyShade);
-  const bellyMaterial = material(LOOK.belly);
+  const bellyMaterial = material(LOOK.face);
   const cheekMaterial = material(LOOK.cheek);
   const eyeMaterial = material(LOOK.eye);
   const shineMaterial = material(LOOK.eyeShine);
   const mouthMaterial = material(LOOK.mouth);
-  const limbMaterial = material(LOOK.limb);
+  const limbMaterial = material(LOOK.boot);
   const earInnerMaterial = material(LOOK.earInner);
   const stemMaterial = material(LOOK.sproutStem);
   const leafMaterial = material(LOOK.sproutLeaf);
@@ -228,7 +228,7 @@ export function createHero(): HeroModel {
     boot.position.set(side * 0.2, 0.06, 0.06);
     turn.add(boot);
     boots.push(boot);
-    outlines.push(addOutline(boot, 0.03, inkTint(LOOK.limb)));
+    outlines.push(addOutline(boot, 0.03, inkTint(LOOK.boot)));
   }
 
   let size = 1;
