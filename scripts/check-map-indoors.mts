@@ -340,6 +340,74 @@ async function openPark(first: boolean): Promise<Park> {
     const w = window as unknown as Any;
     w.__spaces = await import(/* @vite-ignore */ '/src/world/spaces.ts');
     w.__here = () => w.__spaces.spaceAt(w.game.player.position.x, w.game.player.position.z);
+    // **Points across a building's ground, as the map draws it** — read here
+    // from the owners the map itself draws from (`anchors.ts`'s footprint, at
+    // the plot; the castle's at its facade centre, `building/layout.ts`, as
+    // `parkMapContent.ts` places it), not from the game's own "is this the
+    // building?" answer under test. The middle, depths along the door's axis
+    // from just inside the front to near the back, the four corners and the
+    // two sides — never just the wall line (#794 re-QA: only the wall line was
+    // refused, and the one spot this check tapped sat on it).
+    const anchors = await import(/* @vite-ignore */ '/src/world/anchors.ts');
+    const castle = await import(/* @vite-ignore */ '/src/world/building/layout.ts');
+    w.__footprintPoints = (id: string) => {
+      const g = w.game;
+      const building = id === 'building' ? g.world.building : id === 'hotel' ? g.world.hotel : id === 'library' ? g.world.library : g.world.reptileHouse;
+      const anchor = anchors.ANCHORS_BY_ID[id as 'building'];
+      const out = building.wayOut();
+      if (!anchor || !out) return [];
+      const [cx, cz] = id === 'building' ? [castle.BUILDING_CENTRE_X, castle.BUILDING_CENTRE_Z] : anchor.position;
+      const fp = anchor.footprint;
+      // Along the door's axis (`u`, towards the way out) and across it (`v`).
+      const toDoor = Math.hypot(out.x - cx, out.z - cz) || 1;
+      const ux = (out.x - cx) / toDoor;
+      const uz = (out.z - cz) / toDoor;
+      const points: { name: string; x: number; z: number }[] = [];
+      const at = (name: string, along: number, across: number) =>
+        points.push({ name, x: cx + ux * along - uz * across, z: cz + uz * along + ux * across });
+      if (fp.kind === 'circle') {
+        const r = fp.radius;
+        at('middle', 0, 0);
+        at('just inside the front', 0.75 * r, 0);
+        at('a third in', 0.35 * r, 0);
+        at('two thirds in', -0.35 * r, 0);
+        at('near the back', -0.75 * r, 0);
+        for (const [name, a, b] of [['front-left', 1, 1], ['front-right', 1, -1], ['back-left', -1, 1], ['back-right', -1, -1]] as const) {
+          at(`${name} corner`, (a * 0.7 * r) / Math.SQRT2, (b * 0.7 * r) / Math.SQRT2);
+        }
+        at('left side', 0, 0.75 * r);
+        at('right side', 0, -0.75 * r);
+        return points;
+      }
+      // A rect is drawn square to the map; its door faces one of its sides.
+      const alongX = Math.abs(ux) > Math.abs(uz);
+      const halfAlong = alongX ? fp.halfX : fp.halfZ;
+      const halfAcross = alongX ? fp.halfZ : fp.halfX;
+      const sx = alongX ? Math.sign(ux) : 0;
+      const sz = alongX ? 0 : Math.sign(uz);
+      const rect = (name: string, along: number, across: number) =>
+        points.push({ name, x: cx + sx * along - sz * across, z: cz + sz * along + sx * across });
+      rect('middle', 0, 0);
+      rect('just inside the front', 0.8 * halfAlong, 0);
+      rect('a third in', 0.4 * halfAlong, 0);
+      rect('two thirds in', -0.4 * halfAlong, 0);
+      rect('near the back', -0.8 * halfAlong, 0);
+      for (const [name, a, b] of [['front-left', 1, 1], ['front-right', 1, -1], ['back-left', -1, 1], ['back-right', -1, -1]] as const) {
+        rect(`${name} corner`, a * 0.85 * halfAlong, b * 0.85 * halfAcross);
+      }
+      rect('left side', 0, 0.8 * halfAcross);
+      rect('right side', 0, -0.8 * halfAcross);
+      return points;
+    };
+    // Every refusal the map shows, in order.
+    w.__refusals = [];
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement && node.classList.contains('parkmap-refuse')) w.__refusals.push(node.textContent ?? '');
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
   });
   // A few seconds of play first: her companions hop out and fall in behind her.
   await runWorld(page, 3);
@@ -419,6 +487,149 @@ async function openPark(first: boolean): Promise<Park> {
     }, PROVE);
   }
   return { page, gate: boot.gate, pets: boot.pets, zones: boot.zones };
+}
+
+const ANCHOR_OF_STEM: Readonly<Record<string, string>> = { castle: 'building', hotel: 'hotel', library: 'library', reptileHouse: 'reptileHouse' };
+let ownTapsRefused = 0;
+
+/**
+ * **From inside, a tap anywhere on the building she is in is refused** — the
+ * middle, depths, corners and sides of its footprint as the map draws it.
+ * Nothing may move her: a refusal shown, the map still open, no iris, still in
+ * the same space. False (with a failure) the moment one is taken: she is then
+ * on her way out, and the case cannot go on.
+ */
+async function refusedAcrossHerOwnBuilding(page: Page, visit: Case): Promise<boolean> {
+  const id = ANCHOR_OF_STEM[visit.stem];
+  const points = await page.evaluate((anchor) => (window as unknown as Any).__footprintPoints(anchor), id);
+  if (points.length === 0) {
+    fail(`${visit.name}: no footprint points for ${id}, so "a tap on her own building is refused" asserts nothing`);
+    return true;
+  }
+  for (const point of points as { name: string; x: number; z: number }[]) {
+    const at = await page.evaluate((p) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(p.x, p.z), point);
+    if (!at) {
+      fail(`${visit.name}: the map draws no point for ${point.name} of the building`);
+      return false;
+    }
+    const before = await page.evaluate(() => (window as unknown as Any).__refusals.length);
+    await page.mouse.click(at.x, at.y);
+    const after = await page.evaluate((count) => {
+      const w = window as unknown as Any;
+      const g = w.game;
+      return { refusal: w.__refusals.length > count ? w.__refusals[w.__refusals.length - 1] : null, map: g.parkMap.isOpen, wiping: g.transitions.wiping, space: w.__here() };
+    }, before);
+    const where = `${point.name} of the building (${point.x.toFixed(1)}, ${point.z.toFixed(1)})`;
+    if (!after.refusal || !after.map || after.wiping || after.space !== visit.space) {
+      fail(`${visit.name}: a tap on ${where}, her own building, was taken (refusal ${after.refusal === null ? 'none' : `"${after.refusal}"`}, map open ${after.map}, iris ${after.wiping})`);
+      return false;
+    }
+    ownTapsRefused += 1;
+  }
+  return true;
+}
+
+let parkTapsToADoor = 0;
+let parkTapsOnAnAttraction = 0;
+
+/**
+ * **From the park, a tap anywhere on a building walks her to its door** — its
+ * `wayOut()`, the doormat — never to the tapped point inside its shell, which
+ * the router could only get her "close to", round the back (#810). Every
+ * building, the same points as above; a point that is an attraction's own
+ * (the castle's front door, its trampoline) is the attraction's, and counted
+ * apart. Asked of the navigator's destination at the moment of the tap; then
+ * one walk all the way, the castle's middle, which is where #810 was seen.
+ */
+async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
+  say('- from the park, a tap on each building');
+  const here = await page.evaluate(() => (window as unknown as Any).__here());
+  if (here !== 'garden') {
+    fail(`from the park: she is in ${here}, not the park`);
+    return;
+  }
+  for (const id of Object.values(ANCHOR_OF_STEM)) {
+    const sweep = await page.evaluate((anchor) => {
+      const w = window as unknown as Any;
+      const g = w.game;
+      const building = anchor === 'building' ? g.world.building : anchor === 'hotel' ? g.world.hotel : anchor === 'library' ? g.world.library : g.world.reptileHouse;
+      return { points: w.__footprintPoints(anchor), out: building.wayOut() };
+    }, id);
+    if (!sweep.out || sweep.points.length === 0) {
+      fail(`from the park: no way out or no footprint for ${id}, so this asserts nothing`);
+      continue;
+    }
+    for (const point of sweep.points as { name: string; x: number; z: number }[]) {
+      const attraction = await page.evaluate((p) => {
+        const g = (window as unknown as { game: Any }).game;
+        return g.attractionNear(p.x, g.world.building.surfaces.sample(p.x, p.z, g.player.position.y), p.z) !== null;
+      }, point);
+      if (attraction) {
+        parkTapsOnAnAttraction += 1;
+        continue;
+      }
+      await page.keyboard.press('KeyM');
+      await page.waitForFunction(() => (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
+      const at = await page.evaluate((p) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(p.x, p.z), point);
+      const before = await page.evaluate(() => (window as unknown as Any).__refusals.length);
+      await page.mouse.click(at.x, at.y);
+      const after = await page.evaluate((count) => {
+        const w = window as unknown as Any;
+        const g = w.game;
+        const target = g.tapNavigator.target;
+        const result = {
+          refusal: w.__refusals.length > count ? w.__refusals[w.__refusals.length - 1] : null,
+          map: g.parkMap.isOpen,
+          navigating: g.tapNavigator.isNavigating,
+          tx: target.x,
+          tz: target.z,
+        };
+        g.tapNavigator.cancel();
+        return result;
+      }, before);
+      const where = `${id}'s ${point.name} (${point.x.toFixed(1)}, ${point.z.toFixed(1)})`;
+      if (after.map) {
+        fail(`from the park: a tap on ${where} was refused ("${after.refusal ?? ''}") — it should walk her to the door`);
+        await page.keyboard.press('KeyM');
+        continue;
+      }
+      const off = Math.hypot(after.tx - sweep.out.x, after.tz - sweep.out.z);
+      if (!after.navigating || off > ON_THE_DOOR) {
+        fail(`from the park: a tap on ${where} sends her to (${after.tx.toFixed(1)}, ${after.tz.toFixed(1)}), ${off.toFixed(1)} m from its door (${sweep.out.x.toFixed(1)}, ${sweep.out.z.toFixed(1)})`);
+        continue;
+      }
+      parkTapsToADoor += 1;
+    }
+  }
+
+  // One walked all the way: the castle's middle.
+  const castle = await page.evaluate(() => {
+    const w = window as unknown as Any;
+    return { middle: w.__footprintPoints('building')[0], out: w.game.world.building.wayOut() };
+  });
+  await page.keyboard.press('KeyM');
+  await page.waitForFunction(() => (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
+  const at = await page.evaluate((p) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(p.x, p.z), castle.middle);
+  await page.mouse.click(at.x, at.y);
+  let walked = 0;
+  while (walked < WALK_WORLD_SECONDS) {
+    await runWorld(page, WALK_SAMPLE_SECONDS);
+    walked += WALK_SAMPLE_SECONDS;
+    if (!(await page.evaluate(() => (window as unknown as { game: Any }).game.tapNavigator.isNavigating))) break;
+  }
+  const end = await page.evaluate(() => {
+    const w = window as unknown as Any;
+    return { x: w.game.player.position.x, z: w.game.player.position.z, space: w.__here() };
+  });
+  const short = Math.hypot(end.x - castle.out.x, end.z - castle.out.z);
+  await page.screenshot({ path: `${SHOT_DIR}/from-the-park-the-castle-tapped-in-its-middle.png` });
+  if (short > ARRIVED_WITHIN || end.space !== 'garden') {
+    fail(`from the park: a tap on the castle's middle ended her ${short.toFixed(1)} m from its door, in ${end.space}`);
+  }
+  say(
+    `    ${parkTapsToADoor} tap(s) across the four buildings each sent her to that building's door; ` +
+      `${parkTapsOnAnAttraction} landed on an attraction there and were its own; the castle's middle walked: ended ${short.toFixed(2)} m from its door, in ${end.space}`,
+  );
 }
 
 /** One building space: in by the game's own way in, the map, a far pick, out of the door, the walk. */
@@ -518,6 +729,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   await page.waitForFunction(() => (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
   await page.waitForTimeout(350);
   await page.screenshot({ path: `${SHOT_DIR}/${visit.name.replace(/[^a-z0-9]+/gi, '-')}-map.png` });
+  if (!(await refusedAcrossHerOwnBuilding(page, visit))) return;
   const at = await page.evaluate(
     (point) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(point.x, point.z),
     tap,
@@ -531,22 +743,32 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     const w = window as unknown as Any;
     const g = w.game;
     w.__atReveal = null;
-    w.__repickReady = false;
+    w.__secondPick = null;
     const iris: HTMLElement = g.transitions.iris;
     const observer = new MutationObserver(() => {
       if (iris.dataset.closed !== 'false' || w.__atReveal || w.__here() !== 'garden') return;
       w.__atReveal = { navigating: g.tapNavigator.isNavigating, x: g.player.position.x, z: g.player.position.z };
       observer.disconnect();
-      // The iris has 0.42 s still to open: the map, opened now, is there for a
-      // second pick made before the first pick's walk is let go.
+      // The second pick, made **here**, in the same task that began to open
+      // the iris — so it lands before the first pick's walk is let go however
+      // slow the machine is. A Playwright click made after this callback
+      // raced the iris's 0.42 s, and under CI's software renderer it lost
+      // (run 46913238025). Through the canvas's own pointer handlers, the
+      // ones a finger drives, at the pixel the map draws the gate at.
       if (repick) {
         g.parkMap.openMap();
-        w.__repickReady = true;
+        const gate = repick;
+        const at = g.parkMap.clientPointOf(gate.x, gate.z);
+        const canvas: HTMLCanvasElement = g.parkMap.canvas;
+        const init = { pointerId: 79, pointerType: 'mouse', isPrimary: true, clientX: at.x, clientY: at.y, bubbles: true };
+        canvas.dispatchEvent(new PointerEvent('pointerdown', init));
+        canvas.dispatchEvent(new PointerEvent('pointerup', init));
+        w.__secondPick = { wiping: g.transitions.wiping, navigating: g.tapNavigator.isNavigating, map: g.parkMap.isOpen };
       }
     });
     observer.observe(iris, { attributes: true, attributeFilter: ['data-closed'] });
     w.__revealObserver = observer;
-  }, pick === 'repick');
+  }, pick === 'repick' ? park.gate : null);
   await page.mouse.click(at.x, at.y);
   if (pick === 'own-door') {
     // Refused, there and then, and nothing moves her: no iris, the map stays
@@ -574,13 +796,8 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     return;
   }
   if (pick === 'repick') {
-    await page.waitForFunction(() => (window as unknown as Any).__repickReady && (window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: SPACE_TIMEOUT_MS });
-    const gateAt = await page.evaluate((gate) => (window as unknown as { game: Any }).game.parkMap.clientPointOf(gate.x, gate.z), park.gate);
-    await page.mouse.click(gateAt.x, gateAt.y);
-    const second = await page.evaluate(() => {
-      const g = (window as unknown as { game: Any }).game;
-      return { wiping: g.transitions.wiping, navigating: g.tapNavigator.isNavigating, map: g.parkMap.isOpen };
-    });
+    await page.waitForFunction(() => (window as unknown as Any).__secondPick !== null, undefined, { timeout: SPACE_TIMEOUT_MS });
+    const second = await page.evaluate(() => (window as unknown as Any).__secondPick as { wiping: boolean; navigating: boolean; map: boolean });
     // The control: the second pick must land while the first is still held.
     if (!second.wiping) fail(`${visit.name}: the second pick landed after the iris had opened, so "the later pick wins" asserts nothing`);
     if (!second.navigating || second.map) fail(`${visit.name}: the second pick, from the park, was not taken (walking ${second.navigating}, map open ${second.map})`);
@@ -759,6 +976,16 @@ try {
       park = await openPark(false);
     }
   }
+
+  if (ONLY.length === 0) {
+    try {
+      await eachBuildingTappedFromThePark(park.page);
+    } catch (error) {
+      fail(`from the park: ${String(error).split('\n')[0]}`);
+    }
+    if (parkTapsToADoor === 0) fail('from the park: no tap on any building was measured, so "it goes to the door" asserts nothing');
+  }
+  say(`  ${ownTapsRefused} tap(s) on the building she was in, across its footprint, each refused`);
 
   // Every space a building owns was visited — read from the owners, so a
   // space added later without a case here fails rather than going unmeasured.
