@@ -46,9 +46,10 @@
  *    - **never in the head**: at 30, 60 and 144 fps, every vertex of every
  *      ear mesh more than {@link EAR_ROOT_ZONE} from its pivot stays outside
  *      the ball, whose outline is read off the ball's own vertices;
- *    - **they move**: the tips swing at least {@link EAR_MIN_SWING} from
- *      where they hang at rest, so the first assertion is not true of ears
- *      that never move;
+ *    - **they move**: somewhere in the run the ears are at least
+ *      {@link EAR_MIN_SWING} from where the pose alone aims them (the same
+ *      hero posed with no time passing), so the first assertion is not true
+ *      of ears that merely point where they are told;
  *    - **they settle**: standing still, every ear joint is slower than
  *      {@link EAR_SETTLED} within {@link EAR_SETTLE_TIME} s: no jitter;
  *    - **frame rate does not change them**: the chain alone, under one smooth
@@ -107,7 +108,7 @@ const CATCH_REACH = 3.2;
 const EAR_ROOT_ZONE = 0.2;
 /** Body widths an ear vertex may sit inside the ball's outline: the outline is sampled in 1 cm bands. */
 const EAR_INSIDE_SLACK = 0.01;
-/** Body widths the ear tips must swing from rest at least once in the run. */
+/** Body widths the ears must be, at least once in the run, from where the pose alone would point them. */
 const EAR_MIN_SWING = 0.15;
 /** Body widths per second: an ear joint slower than this is still. */
 const EAR_SETTLED = 1e-3;
@@ -596,11 +597,17 @@ for (const [index, definition] of LEVELS.entries()) {
     for (const fps of [30, 60, 144]) {
       const hero = createHero();
       hero.setSize(HERO_WIDTH * 1.08);
+      /** The same hero posed with no time passing: where the pose alone points the ears. */
+      const aimed = createHero();
+      aimed.setSize(HERO_WIDTH * 1.08);
+      const aimedPivots = [aimed.root.getObjectByName('keebKerb:ear-left'), aimed.root.getObjectByName('keebKerb:ear-right')];
+      const aimedBall = aimed.root.getObjectByName('keebKerb:ball');
       const ball = hero.root.getObjectByName('keebKerb:ball');
       const pivots = [hero.root.getObjectByName('keebKerb:ear-left'), hero.root.getObjectByName('keebKerb:ear-right')];
-      if (!(ball instanceof Mesh) || !pivots[0] || !pivots[1]) {
+      if (!(ball instanceof Mesh) || !pivots[0] || !pivots[1] || !aimedBall || !aimedPivots[0] || !aimedPivots[1]) {
         fail(`ragdoll ears: the hero has no ball or ear pivots to measure (${look})`);
         hero.dispose();
+        aimed.dispose();
         continue;
       }
       // The ball's outline from its own vertices: its widest radius in each 1 cm band.
@@ -631,15 +638,15 @@ for (const [index, definition] of LEVELS.entries()) {
         return bands.get(below)! + ((bands.get(above)! - bands.get(below)!) * (k - below)) / (above - below);
       };
       const inverse = new Matrix4();
+      const aimedInverse = new Matrix4();
       const point = new Vector3();
       const pivotAt = new Vector3();
-      /** Every joint and part on each ear, in the ball's frame: a fixed list, frame to frame. */
-      const marks = (): Vector3[] => {
+      /** Every joint and part on each ear, in its ball's frame: a fixed list, frame to frame. */
+      const marks = (on: readonly (Object3D | undefined)[], into: Matrix4): Vector3[] => {
         const out: Vector3[] = [];
-        for (const pivot of pivots) pivot!.traverse((object: Object3D) => out.push(new Vector3().setFromMatrixPosition(object.matrixWorld).applyMatrix4(inverse)));
+        for (const pivot of on) pivot!.traverse((object: Object3D) => out.push(new Vector3().setFromMatrixPosition(object.matrixWorld).applyMatrix4(into)));
         return out;
       };
-      let rest: Vector3[] | null = null;
       let previous: Vector3[] | null = null;
       let swing = 0;
       let lateSpeed = 0;
@@ -650,12 +657,17 @@ for (const [index, definition] of LEVELS.entries()) {
         const t = n * dt;
         const f = at(t);
         hero.root.position.set(f.x, f.y, 0);
-        hero.pose({
+        const pose: HeroPose = {
           facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
           full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : dt, ability, busy: 0, spin: 0,
-        });
+        };
+        hero.pose(pose);
         hero.root.updateMatrixWorld(true);
         inverse.copy(ball.matrixWorld).invert();
+        aimed.root.position.copy(hero.root.position);
+        aimed.pose({ ...pose, vy: 0, dt: 0 });
+        aimed.root.updateMatrixWorld(true);
+        aimedInverse.copy(aimedBall.matrixWorld).invert();
         frames++;
         for (const pivot of pivots) {
           pivotAt.setFromMatrixPosition(pivot!.matrixWorld).applyMatrix4(inverse);
@@ -673,20 +685,21 @@ for (const [index, definition] of LEVELS.entries()) {
             }
           });
         }
-        const now = marks();
-        if (n === 0) rest = now;
-        else if (rest) for (const [i, mark] of now.entries()) swing = Math.max(swing, mark.distanceTo(rest[i]!));
+        const now = marks(pivots, inverse);
+        const told = marks(aimedPivots, aimedInverse);
+        for (const [i, mark] of now.entries()) swing = Math.max(swing, mark.distanceTo(told[i]!));
         if (t >= STILL_FROM + EAR_SETTLE_TIME - 0.5 && previous) {
           for (const [i, mark] of now.entries()) lateSpeed = Math.max(lateSpeed, mark.distanceTo(previous[i]!) / dt);
         }
         previous = now;
       }
       hero.dispose();
+      aimed.dispose();
       deepest = Math.max(deepest, worst);
       widestSwing = Math.min(widestSwing, swing);
       slowest = Math.max(slowest, lateSpeed);
       if (worst > EAR_INSIDE_SLACK) fail(`ragdoll ears (${look}, ${fps} fps): an ear went ${worst.toFixed(3)} into the head at ${worstAt}`);
-      if (swing < EAR_MIN_SWING) fail(`ragdoll ears (${look}, ${fps} fps): the ears never swung more than ${swing.toFixed(3)} from rest in the whole run (need ${EAR_MIN_SWING}): are they moving at all?`);
+      if (swing < EAR_MIN_SWING) fail(`ragdoll ears (${look}, ${fps} fps): the ears were never more than ${swing.toFixed(3)} from where the pose alone points them (need ${EAR_MIN_SWING}): are they a ragdoll at all?`);
       if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (${look}, ${fps} fps): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
     }
   }
@@ -755,7 +768,7 @@ for (const [index, definition] of LEVELS.entries()) {
     if (drift30 > EAR_RATE_DRIFT_30) fail(`ragdoll ears (${name}): at 30 fps the tip drifts ${drift30.toFixed(3)} from 120 fps (most ${EAR_RATE_DRIFT_30})`);
   }
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into the head (slack ${EAR_INSIDE_SLACK}), swung at least ${widestSwing.toFixed(2)}, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
+    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into the head (slack ${EAR_INSIDE_SLACK}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
   );
 }
 
