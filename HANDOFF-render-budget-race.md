@@ -45,4 +45,13 @@ Baseline = worktree `.claude/worktrees/render-budget-before` at origin/main
 - Seen once on main at throttle 2: `__perf` undefined in the second wait
   (a second document). Cause not yet known; the check now names reloads
   (main-frame loads + vite client console) instead of a bare TypeError.
-- Before/after side by side at throttle 6 and 8: running.
+- Whole-page throttle was too slow on this loaded machine (load avg 149 on
+  14 cores; 11–18 min a run). `CPU_THROTTLE` now starts when `__perf`
+  appears (park built at full speed). Same knob in both worktrees.
+- Targeted throttle, before (B) vs after (A), side by side:
+  - x2–x5, 4 runs each: B clean, A clean. A's held frames waited out:
+    x2 9–10, x3 12, x4 15–17, x5 18–20 (race needs >20 after `from`).
+  - x10, 2 runs: B **0 draws (min 0)** both (whole sample held); A clean,
+    51 and 54 held frames waited out.
+  - x6–x8: running (`sweep.sh`), looking for the 3762 band.
+- PR #809 (draft). #802 merged with main at c8e83c07, CI running.
