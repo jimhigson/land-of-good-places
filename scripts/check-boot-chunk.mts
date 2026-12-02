@@ -111,10 +111,17 @@ const LAZY_MODULES = [
   'src/world/building/greatHallBanquet.ts',
   'src/art/models/castleAssets.ts',
   'src/art/assets/castleGlb.ts',
+  // The arcade's room, its cabinets and the kit they are drawn from
+  // (`world/interiors.ts`'s `ARCADE_ROOM`). The building stays in the boot.
+  'src/world/arcade/room.ts',
+  'src/art/models/arcadeRoomAssets.ts',
+  'src/art/assets/arcadeRoomGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
   'src/minigames/spookyHouse/SpookyHouse.ts',
+  // The arcade's game, opened at its cabinet (`minigames/keebKerb/api.ts`'s `loadKeebKerb`).
+  'src/minigames/keebKerb/KeebKerb.ts',
 ];
 
 const MiB = 1024 * 1024;
