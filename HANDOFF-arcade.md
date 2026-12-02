@@ -129,17 +129,24 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
 
 ## Scratch dir moved (fleet rule): scratchpad/arcade-792/ (scratchpad/arcade is a symlink to it)
 
-## DECISION PENDING (sent to Overseer): cruiser station defect is MAIN-WIDE
-- Main's 16 parks, stop height over ground (deck 1.10): 9/16 in the air — 0:1.77 3:5.01 4:2.21
-  7:4.83 10:6.54 11:1.98 13:6.53 14:6.12 15:6.42 (only 10, 14 warn). Tool scratchpad/arcade-792/
-  stations.mjs (needs a dev server of the tree to measure); shot qa-screenshots arcade-791/cruiser/
-  main-seed10-station-car-6.5m-over-deck.png.
-- The predicate (dd47c7fa) makes the cruiser refuse most layouts: H lane (plan-H, current code)
-  r21, r22 FAILED where A built; r21 spent 36M/40M pieces in the cruiser. Seed-5 re-solve
-  (solve-5e.log) rejected r21-23 by build.
-- Options sent: (a) keep + make the cruiser generator cheap (castle influence off near the
-  station / tangential station poses), re-solve 16 here; (b) split into its own issue/PR, revert
-  661e4c22 + dd47c7fa from #792. Recommended (b). Await the answer.
+## Cruiser station defect → issue #804 (Overseer chose (b))
+- Main-wide: 9/16 main parks board the car in the air. Invariant 661e4c22 + predicate dd47c7fa
+  REVERTED here (a6860617, f2257f21); #804's engineer takes them from history — never delete.
+- PR body says seed 5 r20 boards in the air like 9 main parks; fix is #804. Whichever PR merges
+  second re-solves the parks.
+
+## Station bench / leaned platform defect → another engineer's PR (Overseer chose (b))
+- check:solids is RED on #792 seed 5 r20: "station bench at (40.6, -44.4), 68° at 0.05 m: 0.31 m
+  into it". Cause: Station.asPlatform walk surface is flat (surfaceY) while the deck + bench
+  collider lean (solidInFrame); seat-over-walk 0.08 m here (main 0.27-0.84). Main seeds 0,3,5,10,13
+  pass. Tool scratchpad/arcade-792/bench-lift.mts (copy into scripts/ to run, then delete).
+- WHEN THE OVERSEER SAYS IT LANDED: merge origin/main into feat/arcade-791, re-validate parks.
+
+## 16-park solve (running)
+- Snapshot worktree `arcade-solve2` detached at f2257f21 (+ parks/0.json r3 from arcade-solve):
+  `LGP_LANES=3 LGP_SEEDS=0..15 pnpm run build:parks`, log scratchpad/arcade-792/solve-all.log.
+  Seeds 0 (r3) and 5 (r20) validated/accepted; 14 solving 3 at a time. When done: copy
+  parks/*.json + parks/manifest.json into this worktree, validate here, commit, push.
 
 ## Plan-budget investigation (Overseer ask) — ANSWERED: not the arcade
 - Main shares every big plot with the branch at the same restart (only arcade + stalls after it
