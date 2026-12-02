@@ -177,6 +177,16 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
    (feet per sub-step, as Player.update does). check:library seed 5 rc=0 (0.037 m, back east corner); armed:
    LIBRARY_CHECK_OPEN_EDGE=1 -> rc=1, 0.528 m. GAP (tell Overseer, not fixing): the march never steps up, so it
    cannot see a stepping fault like the one fafd69d0 fixed; that was proved with scratchpad rig-plinth.mts instead.
+4 (cull-audit) PARTLY DONE 6d2b190e: culled the park ferris wheel (fixed hub sphere / static), ponytails
+   (rigid capsules, opt-out was wrong), rail race spark pool + train smoke (LiveInstanceBounds, exact-zero
+   dead, invisible when none alive). Local audit (M4, seed 5) before -> after: rail race draws 7 -> 5 (ceil 6) OK,
+   sky cruiser 17 -> 15 (16) OK, park 38 -> 23, ferris 17? -> 7, slide 47 -> 32 (ceil 25) STILL RED, rail race tris
+   73,554 -> 71,186 (ceil 44,146) STILL RED. No stale bounds. What is left is structural: slide = lamp posts (10 draws,
+   one InstancedMesh per part spanning the park, r 91 m) + 8 static batches + ~12 partly-visible tiles; rail race
+   tris = race sleepers 13.4k (frustumCulled=false; tiling breaks invariants.ts + check:tie-frame getObjectByName)
+   + oversized static scatter ~19k + bush tiles. ASKED OVERSEER how to progress (ceilings are pinned to main's
+   seed-5 park, which #792 replaces).
+Merged origin/main (#793) 10054045: chain rebuilt from main + check:keeb-kerb, step sets compared, none missing.
    Task 5 DONE bb4742cc (railRaceRoadBounded/refusals -> 10r4, scatter control -> 10r4 / 0r3).
 4. check:cull-audit (shard 11), seed 5: off-screen draws over the ceiling. rail race 7/6 draws and
    73554/44146 tris, cruiser 17/16, slide 47/25. Reduce them with REAL culling, never by raising the ceilings.
