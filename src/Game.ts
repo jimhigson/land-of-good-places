@@ -399,7 +399,7 @@ export class Game {
     // already put her somewhere on purpose. `world.attachPlayer` above runs
     // `ArrivalSequence.attachPlayer`, which seats her in the cat bus out at the
     // kerb; teleporting her to the spawn point immediately afterwards undid
-    // that, and then `camera.snapTo(this.player.position)` at the end of this
+    // that, and then `camera.snapToPlayer(this.player.position)` at the end of this
     // constructor snapped the camera to the **park**, not to the bus. Frame one
     // put her back in her seat and the camera spent the next half second gliding
     // across the park to find her — Jim, 7 August: *"the camera starts in the
@@ -1272,10 +1272,10 @@ export class Game {
 
     // **On the bus from the very first frame drawn**, not eased towards it.
     // `player.position` is wherever she genuinely is by now — her seat, if the
-    // cat bus is bringing her in (see the spawn block above) — and `snapTo`
-    // skips the follow smoothing outright rather than shortening it, so there
+    // cat bus is bringing her in (see the spawn block above) — and
+    // `snapToPlayer` skips the follow smoothing outright rather than shortening it, so there
     // is no opening pan across a park she has not arrived at yet.
-    this.camera.snapTo(this.player.position);
+    this.camera.snapToPlayer(this.player.position);
     // `?perf=1` — the frame counted and shown (120 fps plan, step 0; see
     // `core/perfProbe.ts`). Without the flag the loop calls `tick` directly,
     // exactly as it always has: nothing is constructed, nothing is wrapped.
@@ -1644,7 +1644,7 @@ export class Game {
       cancelWalk: () => this.tapNavigator.cancel(),
       iris: (midpoint, ready) => this.transitions.irisWipe(midpoint, undefined, ready),
       flash: () => this.transitions.flash(),
-      snapCamera: () => this.camera.snapTo(this.player.position),
+      snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
       openShop: (unitId) => this.shopping.openShopById(unitId),
@@ -1877,7 +1877,7 @@ export class Game {
           `${spot.moved.toFixed(2)} m, to (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)})`,
       );
     }
-    this.camera.snapTo(this.player.position);
+    this.camera.snapToPlayer(this.player.position);
   }
 
   /**
@@ -2442,7 +2442,15 @@ export class Game {
     // mid-drag cannot inherit an offset.
     if (this.lookAroundBlocked()) this.camera.cancelLook();
 
-    this.camera.update(this.frameContext, this.player.position, this.player.velocity, this.player.framePath);
+    // Her height, hat and all: the framing band (#790) keeps the top of her hat
+    // in shot as well as her feet, and the closest pinch is where she fits.
+    this.camera.update(
+      this.frameContext,
+      this.player.position,
+      this.player.velocity,
+      this.player.framePath,
+      this.player.topHeight,
+    );
     // Straight after the camera moves and before the sky is drawn: the stars,
     // the moon and the sun all slide with the park so the night sky reads as a
     // place a long way off rather than as wallpaper stuck to the screen. Fed
