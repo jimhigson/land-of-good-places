@@ -289,6 +289,7 @@ for (const [index, definition] of LEVELS.entries()) {
   }
 
   // 6. The star can be sucked back in and swallowed: Bubble again, and Spark pops out in its place.
+  // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   kindsIn(a, 1.5, IDLE, (s) => s.dropped.vy === 0 && s.dropped.y <= 2.01);
   a.hero.facing = a.dropped.x < a.hero.x ? -1 : 1;
   kindsIn(a, 2.5, press({ action: true }), (s) => s.hero.full);
