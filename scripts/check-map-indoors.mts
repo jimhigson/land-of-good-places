@@ -312,6 +312,19 @@ async function openPark(first: boolean): Promise<Park> {
 async function visitCase(park: Park, visit: Case): Promise<void> {
   const { page } = park;
   const boot = { gate: park.gate };
+  if (visit.entry.kind === 'adopt') {
+    // The hotel's interior is a lazy part, and a save restored into one of its
+    // rooms has it preloaded (`interiorsToPreload`). On a page that has not
+    // been in the hotel yet, the lobby's own link loads it first.
+    const built = await page.evaluate(
+      (entry) => (window as unknown as { game: Any }).game.world.openAreaAt(entry.originX, entry.originZ).length > 0,
+      visit.entry,
+    );
+    if (!built) {
+      await page.evaluate(() => (window as unknown as { game: Any }).game.miniGames.boardRide('hotelLobby'));
+      await settleIn(page, 'hotel.lobby');
+    }
+  }
   const entered = await page.evaluate((entry) => {
     const g = (window as unknown as { game: Any }).game;
     if (entry.kind === 'castle') return g.enterCastleSpawn(entry.deck);
