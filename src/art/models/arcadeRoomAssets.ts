@@ -65,6 +65,7 @@ export function createArcadeRoomShell(): Group {
   return arcadeBaked(source, 'arcade-room-shell');
 }
 
+// flat-ok: a cabinet's yaw axis in the room's own frame; the room hangs off roomRoot, room-local metres
 const UP = new Vector3(0, 1, 0);
 const ONE = new Vector3(1, 1, 1);
 function placementOf(cabinet: ArcadeCabinetPlacement): Matrix4 {
