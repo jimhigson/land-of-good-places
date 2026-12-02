@@ -14,21 +14,39 @@ description: >-
 # not avoid it. The runner image already carries every library Chromium links
 # against; what `install-deps` adds is fonts and a handful of upgrades — the
 # same ~26 MB of packages on every run of one image. So those exact packages
-# are cached, keyed on the runner image, and on a hit they go in with `dpkg`
-# from disk: no `apt-get update`, no mirror, nothing to stall on.
+# are cached, keyed on the machine's installed package state, and on a hit
+# they go in with `apt-get install` from disk, shown no sources: no
+# `apt-get update`, no mirror, nothing to stall on. Never a bare `dpkg -i`:
+# the set can hold upgrades, which only apt knows how to order (2 Dec 2026).
 runs:
   using: composite
   steps:
     - name: Chromium cache key
       id: key
       shell: bash
-      # The packages apt chooses depend on what the image already has, so the
-      # image version is in the key; the browser build depends on the
-      # playwright-core version actually installed, not the range in
-      # package.json.
+      # The packages apt chooses depend on what the machine already has, so
+      # that is in the key: a hash of every installed package and its version,
+      # which is exactly what apt resolved against. The image version names the
+      # same thing for a person reading `gh cache list`, but it is a proxy, and
+      # a set is only ever restored onto the package state it was made on. The
+      # browser build depends on the playwright-core version actually
+      # installed, not the range in package.json.
+      #
+      # What the key cannot hold is the archive: an update published after the
+      # image was baked is in the set as an *upgrade* of an installed package.
+      # That is fine, and frozen into the cache, as long as the hit path
+      # installs it with apt; see install.sh for the 2 Dec 2026 outage.
       run: |
         version=$(node -p "require('./node_modules/playwright-core/package.json').version")
-        echo "key=chromium-${ImageOS:-unknown}-${ImageVersion:-unknown}-playwright-core-${version}" >> "$GITHUB_OUTPUT"
+        state=$(dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package} ${Version}\n' | LC_ALL=C sort)
+        # Collapsed in the log: diff two jobs' copies to see why they missed.
+        echo "::group::installed package state (hashed into the key)"
+        echo "$state"
+        echo "::endgroup::"
+        installed=$(echo "$state" | sha256sum | cut -c1-16)
+        key="chromium-${ImageOS:-unknown}-${ImageVersion:-unknown}-dpkg-${installed}-playwright-core-${version}"
+        echo "$key"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
 
     - name: Restore Chromium and its system packages
       id: cache
