@@ -69,6 +69,14 @@ export interface EarDrive {
   readonly anchor: Vector3;
   /** Unit: which way the root segment points at rest. */
   readonly rest: Vector3;
+  /**
+   * Unit, one per segment, root first: the whole ear's shape at rest, for an
+   * ear that is not straight (the Artist's arches out over the shoulder and
+   * then hangs). Each segment springs to its own bend from the one before.
+   * Omitted: every segment rests straight on from its parent. The first is
+   * `rest`'s direction.
+   */
+  readonly bends?: readonly Vector3[];
   /** Metres to one body width, for gravity. */
   readonly scale: number;
   /**
@@ -187,6 +195,7 @@ export class EarChain {
   /** How far the anchor moved this step, world. */
   private readonly anchorMoved = new Vector3();
   private readonly windWorld = new Vector3();
+  private readonly bend = new Quaternion();
   private readonly a = new Vector3();
   private readonly b = new Vector3();
   private readonly c = new Vector3();
@@ -216,7 +225,7 @@ export class EarChain {
   settle(drive: EarDrive): void {
     const local = this.local;
     local[0]!.copy(drive.anchor);
-    for (let i = 1; i < local.length; i++) local[i]!.copy(local[i - 1]!).addScaledVector(drive.rest, this.lengths[i - 1]!);
+    for (let i = 1; i < local.length; i++) local[i]!.copy(local[i - 1]!).addScaledVector(drive.bends?.[i - 1] ?? drive.rest, this.lengths[i - 1]!);
     for (let i = 0; i < local.length; i++) {
       this.now[i]!.copy(local[i]!).applyMatrix4(drive.frame);
       this.then[i]!.copy(this.now[i]!);
@@ -320,12 +329,20 @@ export class EarChain {
     this.lastMotion = fastest;
   }
 
-  /** Which way joint `i`'s segment points at rest: the pose's aim for the root, straight on from its parent after that. */
+  /**
+   * Which way joint `i`'s segment points at rest: the pose's aim for the
+   * root; after that, on from its parent as it is now, straight or bent as
+   * the rest shape bends there.
+   */
   private towards(i: number, drive: EarDrive): Vector3 {
     if (i === 1) return drive.rest;
     const local = this.local;
     const parent = this.b.copy(local[i - 1]!).sub(local[i - 2]!);
-    return parent.lengthSq() > 1e-12 ? parent.normalize() : parent.copy(drive.rest);
+    if (parent.lengthSq() <= 1e-12) return parent.copy(drive.bends?.[i - 1] ?? drive.rest);
+    parent.normalize();
+    const bends = drive.bends;
+    if (bends) parent.applyQuaternion(this.bend.setFromUnitVectors(bends[i - 2]!, bends[i - 1]!));
+    return parent;
   }
 
   private stiffnessOf(segment: number, tuning: EarTuning): number {
@@ -403,7 +420,7 @@ export class EarChain {
     for (let i = 1; i <= count; i++) out[i - 1]!.copy(this.now[i]!).sub(this.now[i - 1]!).transformDirection(this.inverse);
     for (let i = 1; i <= count; i++) {
       dir.copy(out[i - 1]!);
-      if (dir.lengthSq() < 1e-12) dir.copy(drive.rest);
+      if (dir.lengthSq() < 1e-12) dir.copy(drive.bends?.[i - 1] ?? drive.rest);
       local[i]!.copy(local[i - 1]!).addScaledVector(dir.normalize(), this.lengths[i - 1]!);
       this.clear(i, drive.reach);
       out[i - 1]!.copy(local[i]!).sub(local[i - 1]!).normalize();
