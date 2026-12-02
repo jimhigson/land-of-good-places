@@ -65,7 +65,39 @@
  *
  * ## Proved red
  *
- * Filled in with the transcript from `main` before the fix.
+ * Measured against: `main` at 951a453d (before the fix), the sixteen parks of
+ * `parks/manifest.json` as last changed in c9b28b04 (sha1 8de91699), 90 s of
+ * world clock, the 5 m grid, a 390 x 844 touch screen, Chromium on an M4 Pro
+ * GPU. Run with this file copied onto that tree. **Red on 15 of 16 parks**,
+ * every failure the face-paint stall selected from open ground:
+ *
+ * ```
+ * park 5: 707 on open ground, 588 of them walked, 119 did not
+ * FAIL: park 5: 136 taps selected stall:facePaint from more than 4 m away — worst at (-20, 15),
+ *       26.3 m from its nearest part, 37.2 m from its anchor; its furthest mesh, facePaintOverlay, is 57.0 m from it
+ * FAIL: park 14: 202 taps selected stall:facePaint from more than 4 m away — worst at (35, 25),
+ *       52.0 m from its nearest part, 57.0 m from its anchor; its furthest mesh, facePaintOverlay, is 83.6 m from it
+ * FAIL: park 4: 159 taps …, worst 35.0 m from its nearest part, 41.4 m from its anchor
+ * … parks 0, 1, 2, 3, 6, 7, 8, 9, 11, 12, 13, 15 likewise (1 to 111 taps each)
+ * check:tap-open-ground: 15 failures                                    (exit 1)
+ * ```
+ *
+ * Park 10 was clean on that run: none of its painted children had left the
+ * booth's neighbourhood by 90 s. Two things to know when reading those
+ * numbers. On `main` the decals hang under the booth, so the instrument counts
+ * each one as a part of the stall — "nearest part" can be a painted child's
+ * head, which is why the anchor distance is the larger and more honest figure,
+ * and why taps right beside a painted child are not counted as open ground
+ * there. And the old box was cached at its first pick, so how big it was —
+ * and so how many taps it ate — varies from run to run: an earlier run of an
+ * earlier version of this instrument had the stall selected 81.6 m from any
+ * part of it on park 0 and 92.1 m on park 14.
+ *
+ * **Green on the fix**, same inputs: all 16 parks, ~862–874 taps each,
+ * 710–737 of them on open ground, **every one walked**. The furthest any
+ * allowed selection landed from its thing's parts was 1.07–2.80 m on fifteen
+ * parks and 3.42 m on park 4 (the Reptile House's tail, from (-40, -20)) —
+ * hence {@link FEW_METRES}.
  *
  * Needs a Chromium install (`channel: 'chromium'`) and the **dev** server: it
  * reads `window.game`, which `main.ts` publishes only under
