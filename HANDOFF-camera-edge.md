@@ -2,9 +2,8 @@
 
 Branch `fix/camera-bottom-edge-790`, worktree `.claude/worktrees/camera-edge`,
 draft PR #793. Dev server for this task: port **5821** `--strictPort`
-(kill by PID when done). Red proof runs against a detached `origin/main`
-worktree at `.claude/worktrees/camera-edge-main`, its dev server on **5822**
-(remove both when done).
+(kill by PID when done). The red proof ran against a detached `origin/main`
+worktree on 5822 — both already removed.
 
 ## Status
 
@@ -18,11 +17,16 @@ worktree at `.claude/worktrees/camera-edge-main`, its dev server on **5822**
       (`check:served-camera-framing`), checks.yml matrix 1..15,
       chain-coverage green; step sets compared by parsing (14 -> 15, only
       `check:shard-15` added)
-- [ ] Red proof on main a38f4e7d pasted into PR (run in progress)
-- [ ] Preview link to main (Overseer) — waiting on CI (queue + Install
-      Chromium broken fleet-wide; PR #796 fixes that)
-- [ ] Other cameras evidence into PR (node checks run in progress)
-- [ ] Frame strip on `qa-screenshots` under `camera-edge-790/`
+- [x] Red proof: main a38f4e7d 17 fouls; MUTATE=no-band 12, =snap, =shake
+      all exit 1; branch exit 0 (all in PR body and the check's header)
+- [x] Preview pr-793-5e12676 verified headless and sent to main (Overseer)
+      with numbers and the face-paint bug
+- [x] Other cameras: node checks + vitest pass; interiors identical on
+      main and branch (PR body table)
+- [x] Screenshots on `qa-screenshots` under `camera-edge-790/`
+- [x] Merged origin/main (951a453d, Chromium install fix #796)
+- [ ] CI green on head, then mark PR ready (do not merge)
+- [ ] Kill dev server 5821 (PIDs 19701/19705/19719), remove worktree
 
 ## Findings (feet/head = fraction of screen height from the top; 1 = bottom edge)
 
