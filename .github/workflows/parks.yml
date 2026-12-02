@@ -51,13 +51,16 @@ jobs:
         seed: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        # From a cache keyed on the pin; a miss reaches the registry, so cap it.
+        timeout-minutes: 4
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: pnpm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
       - name: Does this source still accept park ${{ matrix.seed }}?
         env:
           LGP_SEEDS: ${{ matrix.seed }}
