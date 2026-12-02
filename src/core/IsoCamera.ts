@@ -175,7 +175,7 @@ export class IsoCamera {
    */
   private readonly subjectFeet = new Vector3();
   private readonly subjectHead = new Vector3();
-  private readonly subjectUp = new Vector3(0, 1, 0);
+  private readonly subjectUp = new Vector3();
   private subjectKnown = false;
   /** How tall she is, hat and all — `Player.topHeight`, handed to {@link update}. */
   private subjectHeight = KID_HEIGHT;
