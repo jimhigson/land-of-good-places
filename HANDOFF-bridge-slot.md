@@ -38,3 +38,14 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - Clean main worktree for "before" runs: .claude/worktrees/bridge-slot-main (detached origin/main).
 - Fixture check:solids-park before: 4 reds, ours is the census wedge at /spawn?pos=23.6,-3.44,-31.7
   (log fixture-solids-before.log); other 3 = arcade garden wall + 2 station (#805), not ours.
+
+## Checkpoint 2 Dec (after radial fix)
+- ccb07864: plinth tops held as planet radii (a box converts a world y at its own centre; a y taken at the
+  inner edge sat up to 0.18 m off the fence rail -> seed 0 ledge where she could not walk at all). Now
+  fence-minus-plinth top is within 7 mm (seeds 0, 9). Drawn top on the same radius, risers between slices.
+- d9bbfc23: invariant aChildNeverWedgesBetweenTheFenceAndABridgeAbutment (+ ParkFacts.bridgeSlots).
+  RED on main (invariant patch applied to clean main worktree): 16/16 seeds fail, 25..69 wedged points each,
+  control passes every seed (log scratch inv-main-all.log).
+- Fixture check:solids-park with the (old, pre-radial) plinth: wedge clause green ("no jump or walk-off of
+  40958 leaves her wedged"); remaining 3 reds are the arcade branch's own (garden wall, canopy, bench).
+- Browser proof script: scratch browser-wedge.mjs <wt> 5891 <outDir> <label>; vite on 5891 from the fixture.
