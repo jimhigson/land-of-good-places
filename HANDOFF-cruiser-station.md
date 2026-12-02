@@ -52,6 +52,14 @@ Two modes, not one:
 - Validation verdict (source 73df1981ede1): accepted 1 2 5 6 8 9 12 (12 took 75 min, load 100+);
   rejected 0 3 4 7 10 11 13 14 15, all by "stops at its own platform" with main's exact numbers.
   Now solving those 9. If killed: `LGP_SEEDS=<the unsolved ones> nice -n 15 pnpm run build:parks`.
+- Accepted + committed (30376372): 0 r5, 3 r3, 4 r3 — all stop at 1.10 m (stop-height.mts).
+- COST FOUND: ~half my restarts fail the park build ("B"): the cruiser refusing ~1/3 of
+  layouts eats the plan's 16 decision-zero redraws. Base-commit plan-only on the same restarts
+  (worktree .claude/worktrees/cruiser-station-main at 076008a1, scratch plan-lane.sh, logs
+  plan-base-*.log): of 11 restarts mine failed, base built 6. Base also fails often on the
+  cruiser itself (4:2, 13:1, 10:3). Running base over seeds 7 and 11 restarts 0..12 for a
+  like-for-like build rate.
+- Screenshots on qa-screenshots/cruiser-station/ (e15544db): seed3 before/after, seed4 after.
 - Overseer: run every solver at low priority (`nice -n 15`; renice +15 anything running).
 
 ## Next
