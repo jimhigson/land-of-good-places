@@ -130,8 +130,8 @@ Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-c
   layout.ts ARCADE_ORIGIN_X/Z, ARCADE_FLOOR_Y, ARCADE_ROOM_INNER_X/Z, ARCADE_CABINET_HALF_X/Z,
   slotYaw, arcadeStandSpots(); dimensions.ts ARCADE_CABINET_SLOTS, ARCADE_DOOR_HALF; shell.ts
   arcadeExitBand(); and the room's CollisionWorld. Don't rename them. arcadeStandSpots() stays the
-  ONE owner of stand spots. #801 adds `arcadeFloorKeepOuts()` to layout.ts itself, since #792 is
-  kept lean.
+  ONE owner of stand spots. #801 ADDED `arcadeFloorKeepOuts()` / `arcadeFloorClear()` to layout.ts on its own branch.
+  It adds no solids; only the source hash moves.
 
 ## Scratch dir moved (fleet rule): scratchpad/arcade-792/ (scratchpad/arcade is a symlink to it)
 
@@ -158,8 +158,9 @@ with a deep link as soon as every park is solved.
 ## 16-park solve (running)
 - Snapshot worktree `arcade-solve2` detached at f2257f21 (source hash e4fea0ed9efb; this branch
   differs from it only in parks/ and this file). Accepted and committed here so far:
-  0 r3, 2 r3, 3 r0, 4 r3, 5 r20, 6 r1, 7 r1, 8 r1, 9 r8, 10 r4, 12 r5, 14 r4, 15 r0 (6974c5ef), 1 r5 (4c8ce91b).
-  Still solving: 11, 13. CI reds until then are all "no entry 'arcade' in the manifest" on
+  0 r3, 2 r3, 3 r0, 4 r3, 5 r20, 6 r1, 7 r1, 8 r1, 9 r8, 10 r4, 12 r5, 14 r4, 15 r0 (6974c5ef), 1 r5 (4c8ce91b), 13 r16 (513b10a2), 11 r44 (d9c1a894).
+  ALL 16 SOLVED. Source hash e4fea0ed9efb (same in this worktree and arcade-solve2). Gate running:
+  scratchpad/arcade-792/gate/run.sh, results in gate/summary.txt. Next: CI preview, then send it. CI reds until then are all "no entry 'arcade' in the manifest" on
   unsolved seeds; the PR preview is gated on every park accepted (ci.yml `preview` needs parks).
   NOTE for merging main: src/core/perfProbe.ts (changed by #809/#811) is IN the park source closure,
   so a merge re-validates all 16 parks in CI (validate, not re-solve).
