@@ -23,6 +23,7 @@ import { createCatBus } from '../../src/world/entrance/catBus.ts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
+import type { BridgeCarryFacts } from './bridgeCarry.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
@@ -708,6 +709,11 @@ export interface ParkFacts {
    * it from `invariants.ts` pins every seed file to the default seed.
    */
   readonly fountainHop: readonly FountainHopClause[];
+  /**
+   * Under every railway bridge, how far one `resolveMovement` ever carried her,
+   * rising and marching — see `bridgeCarry.ts` (#814).
+   */
+  readonly bridgeCarry: BridgeCarryFacts;
   /** The entrance road's corridor, claimed and drawn — see {@link RoadCorridorFacts}. */
   readonly roadCorridor: RoadCorridorFacts;
   /** The castle's four corner turrets — see {@link CastleTurretFact}. */
@@ -1839,6 +1845,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const bridgeReservations = planConservativeFootprints(world.train.crossings);
   const { measureFountainHop } = await import('../../src/world/fountainHop.ts');
   const fountainHop = measureFountainHop(world.fountain, world.collision, sample);
+  const { measureBridgeCarry } = await import('./bridgeCarry.ts');
+  const bridgeCarry = await measureBridgeCarry(world, sample);
 
   // Same rule, same reason: the road's owner reaches PARK_BOUNDARY, so it is
   // imported here — after the world for this seed is built — and never at the
@@ -4106,6 +4114,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     restart,
     headless,
     fountainHop,
+    bridgeCarry,
     world,
     walls,
     trees,

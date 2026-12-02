@@ -6451,6 +6451,58 @@ const railwayClearanceCoversTheTrainAndItsRiders: Invariant = (facts) => {
  *    routable edge without ever touching the deck or the ground.
  */
 /**
+ * **Under a railway bridge, one step never carries her further than a step**
+ * (#814) — nor into the masonry, nor into stone she was not in.
+ *
+ * A bridge's vault is solid as 0.2 m slices across its span. `resolve` pushes
+ * only sideways, so with her head up in them each push out of one slice landed
+ * her in the next: one call carried her 5.3 m across the vault and out through
+ * the far abutment's face, into masonry she could not leave. Three things kept
+ * her head out of it and keep a chain from ever moving her: the underside is
+ * read where her body meets a solid, not at her centre (`contactWith`); her
+ * head stops at the lowest underside over all of her, not over her middle
+ * (`riseUnder`, `CollisionWorld.ceilingOver`); and a resolve that carries her
+ * further than her step and the stone she began in could is refused, as a
+ * pinch is (`resolveMovement`'s carry guard).
+ *
+ * `bridgeCarry.ts` rises her and marches her under every bridge; this holds
+ * every one of its `resolveMovement` calls to the game's own longest step.
+ * Its control is asserted every run: the masonry is seen behind every face and
+ * not in the tunnel, and in a lab vault an unguarded `resolve` must be seen to
+ * chain. Coverage goes to stderr.
+ */
+const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
+  const c = facts.bridgeCarry;
+  const complaints: string[] = [];
+  const seed = facts.seed;
+  const link = (p: readonly [number, number, number]): string => `/spawn?pos=${p[0].toFixed(2)},${p[1].toFixed(2)},${p[2].toFixed(2)}&seed=${seed}`;
+  const show = (k: { how: string; at: readonly [number, number, number]; move: readonly [number, number]; fps: number; moved: number; to: readonly [number, number, number]; depth: number }): string =>
+    `${k.how} at ${link(k.at)}, asked to move ${Math.hypot(k.move[0], k.move[1]).toFixed(3)} m at ${k.fps} fps: carried ${k.moved.toFixed(2)} m to (${k.to.map((v) => v.toFixed(2)).join(', ')})${k.depth > 0 ? `, ${k.depth.toFixed(2)} m in stone` : ''}`;
+  process.stderr.write(
+    `bridge carry, seed ${seed}: ${c.bridges} bridge(s); ${c.spots} places risen from (${c.heights} heights) and ${c.marches} marches, ${c.resolves} resolves watched; ` +
+      `the furthest one carried her ${c.worst.toFixed(3)} m (a step is ${c.step.toFixed(3)}); ${c.carried} further than a step, ${c.masonry} into the masonry, ${c.leftInside} left her in stone, ${c.roseInto} heights the rise put her head in stone; ` +
+      `lab: unguarded resolve chained ${c.lab.chainUnguarded.toFixed(2)} m, her head rose to ${c.lab.roseTo.toFixed(3)} under a lowest underside of ${c.lab.lowestOverHer.toFixed(3)}, a step from there carried her ${c.lab.steppedMoved.toFixed(3)} m; ` +
+      `control: masonry seen ${c.control.masonrySeen}/${c.control.masonryAsked} behind the faces, ${c.control.tunnelSeenAsMasonry}/${c.control.tunnelAsked} in the tunnels\n`,
+  );
+  // The control: an instrument that cannot see a chain, or the masonry, asserts nothing.
+  if (!(c.lab.chainUnguarded > c.step)) complaints.push(`the control failed: in a lab vault an unguarded resolve with her head in the slices carried her only ${c.lab.chainUnguarded.toFixed(3)} m, so this instrument cannot be shown to see a chain`);
+  if (c.control.masonrySeen !== c.control.masonryAsked || c.control.masonryAsked === 0) complaints.push(`the control failed: a metre behind an abutment face read as masonry at ${c.control.masonrySeen} of ${c.control.masonryAsked} faces`);
+  if (c.control.tunnelSeenAsMasonry > 0) complaints.push(`the control failed: the middle of ${c.control.tunnelSeenAsMasonry} tunnel(s) read as masonry`);
+  if (c.bridges > 0 && (c.spots === 0 || c.marches === 0)) complaints.push(`${c.bridges} bridge(s) but nowhere under them she stands free to rise or march from: this asserts nothing`);
+  if (c.carried > 0) complaints.push(`${c.carried} of ${c.resolves} resolves under a bridge carried her further than a step (${c.step.toFixed(3)} m), up to ${c.worst.toFixed(2)} m — e.g. ${c.carriedCases.map(show).join('; ')}`);
+  if (c.masonry > 0) complaints.push(`${c.masonry} resolves under a bridge left her in its masonry, behind an abutment's face — e.g. ${c.masonryCases.map(show).join('; ')}`);
+  if (c.leftInside > 0) complaints.push(`${c.leftInside} resolves under a bridge began with her in nothing and left her in stone — e.g. ${c.leftInsideCases.map(show).join('; ')}`);
+  if (c.roseInto > 0) complaints.push(`at ${c.roseInto} heights a jump under a bridge put her head up in stone — e.g. ${c.roseIntoAt.map((p) => `${link([p[0], p[1], p[2]])} ${p[3].toFixed(2)} m up`).join('; ')}`);
+  // 5 mm: the slices' undersides are held as planet radii, so read at the
+  // edge of her body they sit up to 0.6 mm higher than their nominal heights.
+  // Without `ceilingOver` her head stops at the underside over her middle,
+  // 9–12 cm higher.
+  if (c.lab.roseTo > c.lab.lowestOverHer + 0.005) complaints.push(`in a lab vault her head rose to ${c.lab.roseTo.toFixed(3)} m, past the lowest underside over her (${c.lab.lowestOverHer.toFixed(3)} m)`);
+  if (c.lab.steppedMoved > c.step) complaints.push(`in a lab vault one step at a walk from the top of her jump carried her ${c.lab.steppedMoved.toFixed(2)} m`);
+  return complaints;
+};
+
+/**
  * **The masonry a bridge really builds leaves the train its air — measured by
  * firing rays up at it from the rail, not by reading a marker.**
  *
@@ -13737,6 +13789,10 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'nothing a bridge builds hangs into its own tunnel, measured by ray from the rail',
     nothingHangsIntoTheTunnel,
+  ],
+  [
+    'under a railway bridge one step never carries her further than a step, nor into its masonry',
+    aStepUnderABridgeNeverCarriesHerFurtherThanAStep,
   ],
   [
     'every modelled coping stone sits on the wall it caps',
