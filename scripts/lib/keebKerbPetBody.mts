@@ -11,13 +11,13 @@
  * throws, naming this file, if it has not run. `eagerInteriors.mts` imports
  * it, so every headless park has it.
  */
-import { KEEB_KERB_PET_BODY } from '../../src/art/models/pets.ts';
-import { keebKerbPetFigures } from '../../src/art/models/keebKerbPetFigure.ts';
+import { KEEB_KERB_PET_BODY, keebKerbPetFigures } from '../../src/art/models/pets.ts';
+import * as figureKit from '../../src/minigames/keebKerb/figureKit.ts';
 import { readKeebKerbAsset } from '../../src/minigames/keebKerb/glbAsset.ts';
 import { KEEB_KERB_LOW_GLB_BASE64 } from '../../src/art/assets/keebKerbLowGlb.ts';
 import { base64ToArrayBuffer } from '../../src/art/style/glb.ts';
 
 if (!KEEB_KERB_PET_BODY.loaded) {
   const asset = await readKeebKerbAsset('pet', base64ToArrayBuffer(KEEB_KERB_LOW_GLB_BASE64), { images: false });
-  KEEB_KERB_PET_BODY.provide(keebKerbPetFigures(asset));
+  KEEB_KERB_PET_BODY.provide(keebKerbPetFigures(figureKit, asset));
 }

@@ -24,7 +24,8 @@ import type { KeebKerbExpression } from '../../minigames/keebKerb/figure';
 import type { KeebKerbGlbFigure } from '../../minigames/keebKerb/glbFigure';
 import { LazyPart } from '../../world/LazyPart';
 import { chunkPart } from '../../world/lazyChunks';
-import type * as KeebKerbPetFigureModule from './keebKerbPetFigure';
+import type { KeebKerbAsset } from '../../minigames/keebKerb/glbAsset';
+import type * as FigureKit from '../../minigames/keebKerb/figureKit';
 
 /**
  * The little pets in the sticker & pet shop's pen — and, once the parade exists
@@ -593,7 +594,32 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
 /** Builds one Keeb-Kerb pet figure from the Artist's file, once it has been read. */
 export type KeebKerbPetFigures = () => KeebKerbGlbFigure;
 
-const KEEB_KERB_PET_FIGURE = chunkPart<typeof KeebKerbPetFigureModule>('the Keeb-Kerb pet figure', 'src/art/models/keebKerbPetFigure.ts', () => import('./keebKerbPetFigure'));
+/** What the pet takes from the Keeb-Kerb figure kit: the game's builder and the game's own tuning. */
+type PetFigureKit = Pick<typeof FigureKit, 'createKeebKerbGlbFigure' | 'TUNING'>;
+
+/**
+ * **The Artist's Keeb-Kerb, as the pet's figure** (#799): the same file the
+ * arcade game's hero is read from, in its low-detail cut (`keebKerbLow.glb`),
+ * with the game's own ink and the game's own ragdoll ears. Jim's ruling: the
+ * pet is the same character as the hero, so nothing here picks a colour, a
+ * shape or a number of its own.
+ *
+ * The kit is an argument, not an import: in the browser it is the figure kit's
+ * lazy chunk ({@link KEEB_KERB_PET_BODY}); in Node, the modules themselves
+ * (`scripts/lib/keebKerbPetBody.mts`).
+ */
+export function keebKerbPetFigures(kit: PetFigureKit, asset: KeebKerbAsset): KeebKerbPetFigures {
+  return () => kit.createKeebKerbGlbFigure(asset, { outlines: true, earPhysics: kit.TUNING });
+}
+
+/**
+ * The Keeb-Kerb figure kit (`minigames/keebKerb/figureKit.ts`, #795): one lazy
+ * chunk that the game and the pet both reach only through `import()`, so
+ * neither drags the other in and nothing is shared by accident. A value import
+ * here of `glbAsset.ts`, `glbFigure.ts` or `tuning.ts` would split them out of
+ * the kit again; `check:boot-chunk`'s "lazy kits" clause fails if it does.
+ */
+const FIGURE_KIT = chunkPart<typeof FigureKit>('keeb-kerb, the figure kit (pet)', 'src/minigames/keebKerb/figureKit.ts', () => import('../../minigames/keebKerb/figureKit'));
 
 /**
  * **Keeb-Kerb's body is a file** (#799): the Artist's `keebKerbLow.glb` and
@@ -616,9 +642,10 @@ const KEEB_KERB_PET_FIGURE = chunkPart<typeof KeebKerbPetFigureModule>('the Keeb
  * - **Node** has no image decoder, so a check reads the file without its face
  *   atlas and provides it (`scripts/lib/keebKerbPetBody.mts`).
  */
-export const KEEB_KERB_PET_BODY = new LazyPart<KeebKerbPetFigures>("Keeb-Kerb's body", async () =>
-  (await KEEB_KERB_PET_FIGURE.load()).loadKeebKerbPetFigures(),
-);
+export const KEEB_KERB_PET_BODY = new LazyPart<KeebKerbPetFigures>("Keeb-Kerb's body", async () => {
+  const kit = await FIGURE_KIT.load();
+  return keebKerbPetFigures(kit, await kit.loadKeebKerbAsset('pet'));
+});
 
 /** The pet contract's faces, as the figure's own expressions. */
 const KEEB_KERB_FACES: Readonly<Record<Expression, KeebKerbExpression>> = {

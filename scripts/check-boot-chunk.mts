@@ -92,10 +92,6 @@ const LAZY_MODULES = [
   'src/art/models/libraryDenKit.ts',
   'src/art/assets/libraryRoomGlb.ts',
   'src/art/assets/libraryDenGlb.ts',
-  // Keeb-Kerb as a pet (#799): the builder over the Artist's file, fetched
-  // once she owns one, meets the wild one, or opens the hotel (`pets.ts`'s
-  // KEEB_KERB_PET_BODY).
-  'src/art/models/keebKerbPetFigure.ts',
   // The Adventures of Keeb-Kerb (#791): its game, fetched behind the curtain by
   // `keebKerb/api.ts`'s `loadKeebKerb`. Only `api.ts` and `look.ts` may load at boot.
   'src/minigames/keebKerb/KeebKerb.ts',
