@@ -258,10 +258,20 @@ Preview 63fff181 verified headless (phone+desktop, 0 errors): https://pr-795-63f
       phaseTime/cardPressesIgnored): green 13 + 37 presses thrown away. RED (old queue): "level 1's card:
       8 Space press(es) during its lockout closed it ('play', level 2)" + finale "('left the game')".
 - [x] Q2 5dfbe05d touchTip per power + fall tip; toast wraps (max-content, max-width calc(100% - 2rem - safe areas)).
-      TODO verify at 390 px headless.
+      Browser clause tipsFitThePhone (fb5dedbc): green "says 'Spark! Tap the Zap! button to zap!'; all 5 touch
+      tips wrap inside 390 px". RED: keyboard tip -> "names a key"; nowrap -> "spans 28..770 px of 390".
+- [x] visits clause re-instrumented (fb5dedbc): renderer texture count includes the PARK (bakedFace redraw,
+      speech bubble) -> 75/75/76 with no leak = flaky. Now dispose listeners on the game's world; RED without
+      skeleton.dispose: "visit 3 left 5 of the 348 things in its world undisposed: bone texture of ...".
 - [x] Q3 Artist @4173e5fc (determined eye cell only, smiling squint); merged + repacked 400ee2f6.
 - Review item 4 (enemies primitive): Jim says leave them. Should-fix (not required):
   [x] 120 fps cost: hero.pose+matrices, headless Chromium, 2880 frames 5 looks: 0.116 ms mean (Mac),
       0.474 mean / 1.0 p95 at CPU x4, 0.728 / 1.5 at x6 (scratch herocost.mts). Not a real phone.
   [x] load waterfall 8207de66 (api.ts HERO_GLB_CHUNK started with the game chunk).
-  [ ] sim-time deadlines in browser check, charm identity clause, stale PR body.
+  [x] PR body rewritten (review/QA section on top).
+  [ ] sim-time deadlines in browser check, charm identity clause (not done; optional).
+- PR had gone CONFLICTING with main (#793 shards 15/16) -> no pull_request CI. Merged main 9e68cd44,
+  package.json rebuilt from main's scripts + mine, parsed: 0 lost steps. CI 46986766164 GREEN on 9e68cd44.
+  Preview https://pr-795-9e68cd4-land-of-good-places.blockstack.workers.dev/keeb-kerb?level=1: desktop
+  loads, 0 errors; phone run timed out under load avg 60-80 (screenshot shows curtain closing over park) --
+  re-verifying. Dev server on 5841 restarted after the merge: pnpm PID 27893, vite node 27901.
