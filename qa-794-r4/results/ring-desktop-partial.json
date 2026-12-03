@@ -1,0 +1,213 @@
+[
+ {
+  "profile": "desktop",
+  "case": "from-castle-roof",
+  "anchor": "building",
+  "door": {
+   "x": 24.523997419960775,
+   "y": -4.727413048092892,
+   "z": -37.92465672587107,
+   "facing": 0
+  },
+  "summary": {
+   "points": 10,
+   "alreadyHere": 0,
+   "cantWalk": 0,
+   "taken": 10,
+   "takenToTappedSpot": 10,
+   "takenToDoor": 0,
+   "none": 0,
+   "offPx": [
+    3,
+    5.8
+   ]
+  },
+  "rows": [
+   {
+    "cx": 664.3,
+    "cy": 224.8,
+    "off": 5.4,
+    "wx": 13.72,
+    "wz": -65.08,
+    "kind": "taken",
+    "text": null,
+    "tx": 13.71,
+    "tz": -65.1,
+    "end": {
+     "space": "garden",
+     "x": 13.44,
+     "z": -64.87
+    },
+    "targetFromTap": 0.02,
+    "targetFromDoor": 29.25
+   },
+   {
+    "cx": 670.3,
+    "cy": 226.8,
+    "off": 5,
+    "wx": 15.65,
+    "wz": -64.44,
+    "kind": "taken",
+    "text": null,
+    "tx": 15.64,
+    "tz": -64.45,
+    "end": {
+     "space": "garden",
+     "x": 15.32,
+     "z": -64.37
+    },
+    "targetFromTap": 0.01,
+    "targetFromDoor": 27.97
+   },
+   {
+    "cx": 714.3,
+    "cy": 228.8,
+    "off": 5,
+    "wx": 29.85,
+    "wz": -63.79,
+    "kind": "taken",
+    "text": null,
+    "tx": 29.84,
+    "tz": -63.8,
+    "end": {
+     "space": "garden",
+     "x": 30.16,
+     "z": -63.7
+    },
+    "targetFromTap": 0.01,
+    "targetFromDoor": 26.42
+   },
+   {
+    "cx": 660.3,
+    "cy": 232.8,
+    "off": 3.6,
+    "wx": 12.42,
+    "wz": -62.5,
+    "kind": "taken",
+    "text": null,
+    "tx": 12.42,
+    "tz": -62.51,
+    "end": {
+     "space": "garden",
+     "x": 12.1,
+     "z": -62.41
+    },
+    "targetFromTap": 0.01,
+    "targetFromDoor": 27.4
+   },
+   {
+    "cx": 654.3,
+    "cy": 234.8,
+    "off": 5,
+    "wx": 10.49,
+    "wz": -61.85,
+    "kind": "taken",
+    "text": null,
+    "tx": 10.48,
+    "tz": -61.87,
+    "end": {
+     "space": "garden",
+     "x": 10.18,
+     "z": -61.71
+    },
+    "targetFromTap": 0.02,
+    "targetFromDoor": 27.76
+   },
+   {
+    "cx": 688.3,
+    "cy": 234.8,
+    "off": 5,
+    "wx": 21.46,
+    "wz": -61.85,
+    "kind": "taken",
+    "text": null,
+    "tx": 21.45,
+    "tz": -61.87,
+    "end": {
+     "space": "garden",
+     "x": 21.1,
+     "z": -61.86
+    },
+    "targetFromTap": 0.02,
+    "targetFromDoor": 24.14
+   },
+   {
+    "cx": 710.3,
+    "cy": 234.8,
+    "off": 5,
+    "wx": 28.56,
+    "wz": -61.85,
+    "kind": "taken",
+    "text": null,
+    "tx": 28.55,
+    "tz": -61.87,
+    "end": {
+     "space": "garden",
+     "x": 28.9,
+     "z": -61.86
+    },
+    "targetFromTap": 0.02,
+    "targetFromDoor": 24.28
+   },
+   {
+    "cx": 642.3,
+    "cy": 236.8,
+    "off": 5.8,
+    "wx": 6.62,
+    "wz": -61.21,
+    "kind": "taken",
+    "text": null,
+    "tx": 6.61,
+    "tz": -61.22,
+    "end": {
+     "space": "garden",
+     "x": 6.63,
+     "z": -60.88
+    },
+    "targetFromTap": 0.01,
+    "targetFromDoor": 29.39
+   },
+   {
+    "cx": 678.3,
+    "cy": 236.8,
+    "off": 3,
+    "wx": 18.23,
+    "wz": -61.21,
+    "kind": "taken",
+    "text": null,
+    "tx": 18.22,
+    "tz": -61.22,
+    "end": {
+     "space": "garden",
+     "x": 17.87,
+     "z": -61.25
+    },
+    "targetFromTap": 0.01,
+    "targetFromDoor": 24.13
+   },
+   {
+    "cx": 700.3,
+    "cy": 236.8,
+    "off": 3,
+    "wx": 25.33,
+    "wz": -61.21,
+    "kind": "taken",
+    "text": null,
+    "tx": 25.32,
+    "tz": -61.22,
+    "end": {
+     "space": "garden",
+     "x": 25.67,
+     "z": -61.24
+    },
+    "targetFromTap": 0.01,
+    "targetFromDoor": 23.31
+   }
+  ]
+ },
+ {
+  "profile": "desktop",
+  "case": "from-hotel-lobby",
+  "error": "Error: page.waitForFunction: Target page, context or browser has been closed"
+ }
+]
