@@ -284,3 +284,22 @@ Preview 63fff181 verified headless (phone+desktop, 0 errors): https://pr-795-63f
   (B) steps between frames lag 10% (`along*0.9` when < 1) -> Boing 0.252 > 0.25 (no power 0.439, bubble 0.477).
 - trinkets.ts leaf parasol stalk: LOOK.sproutStem instead of a typed 0x4caf50 (reviewer nit).
 - Re-QA is on 75375ef7's preview; this push touches only the check and that one same-value colour.
+
+## Figure kit for the pet (#801) - ddaf8e45
+- Why: #801's pet and the game both statically imported glbAsset/glbFigure/tuning -> a 63 KB auto-named chunk
+  shared by two lazy chunks -> check:boot-chunk clause 4 red on #801.
+- `figureKit.ts` = the one lazy entry: re-exports loadKeebKerbAsset, createKeebKerbGlbFigure, TUNING,
+  createKeebKerbFigure, KEEB_KERB_LOOK, KEEB_KERB_PERSONAS (the JSON). Reached ONLY via chunkPart +
+  `await import()`. The game's door is `gameKit.ts` (top-level `await FIGURE_KIT.load()`, because sim.ts
+  reads TUNING as it loads); every game module imports those from gameKit, never from the modules directly.
+  figure.ts/look.ts had to go through the kit too: they are not boot on this branch (the keychain charm that puts them in the boot is on #801; clause 5 allows boot),
+  so a direct import split them into a shared chunk (seen: figure-*.js, then look-*.js).
+- check:boot-chunk clause 5 "lazy kits": each kit's modules must sit in its entry's chunk (or the boot),
+  and that chunk must be a dynamic entry named after the kit. Green: "1 lazy kit(s) each one chunk".
+- RED (a) sim.ts back to `import { TUNING } from './tuning'`: clause 4 on tuning-*.js from KeebKerb and
+  figureKit, plus clause 5 "tuning.ts is in assets/tuning-*.js, not the kit's assets/figureKit-*.js".
+  (b) gameKit importing the kit statically: "the kit ... is in assets/figureKit-*.js, which is not its own
+  dynamic chunk - something imports it statically" (two figureKit chunks emitted).
+- Verified locally on ddaf8e45: tsc 0, check:boot-chunk 0, check:keeb-kerb 0, check:keeb-kerb-browser 0
+  (dev server 5841, PIDs 52540/52566, killed).
+- Shape sent to the pet engineer af0661e19cb0ba6c6 (chunkPart source 'src/minigames/keebKerb/figureKit.ts').
