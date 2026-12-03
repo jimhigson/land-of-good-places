@@ -75,3 +75,60 @@ Scratch: `scratchpad/claw-machine/`. Heavy jobs under `nice -n 15`, one at a tim
 - C finger aim disabled: first run RED (both taps left the claw at rest); second run timed out
   at boot (machine load ~45), so re-run it
 - Esc: a real bug the check caught on its first run (Esc paused the park instead); fixed
+
+## STOPPED 3 Dec ~09:30 (Jim halted all agents). State at cbcf6bee
+
+Done since fe9ed545, all pushed:
+- 27004195: test/arcade/clawGame.test.ts added to procgen shard 6. This was
+  every procgen shard's startup error.
+- e8945926: no ink on the joystick shaft or the drop button, as on the cabinets.
+- 429c0b9b: the grabbable capsules are instanced. The machine went from 74
+  meshes to 34.
+- 36681ff1: check:claw-machine-browser asserts she hides <5% of the case's
+  on-screen box, and that the case fills >=75% (across on the phone, one way on
+  desktop), at the close-up and the reveal.
+  - Proved red on the old camera: desktop 52.4%, phone 52.2%, desktop fill 46%/64%.
+- 0b639cd4: the camera stands square-on where her head was
+  (CLAW_IDEAL swing 0, back 1.6, height 2.3) and she is hidden.
+  - ShotRules.herHidden makes her no occluder and gives her no share of the frame.
+  - ExhibitCamera.hidingHer times it: hidden from 60% of the way in until 40% of
+    the way out.
+  - ClawMachine.hideHer only shows what it hid.
+  - The check also asserts that the eye stays above CLAW_GLASS_TOP_Y and looks
+    down, and that she is drawn again once the camera is home.
+  - Neither camera assertion has been run against the new camera yet.
+- cbcf6bee: the Artist's art/claw-machine 51863474 is merged.
+  - It adds the joystick-base node, deletes the hidden faces and halves the
+    capsule weight to 448 tris.
+  - The .cache/claw/coplanar.mts probe reports 0 pairs. tsc is green.
+
+OPEN, in order:
+1. **Camera framing is unverified.** Run the check (port 5951 is stopped; start
+   your own) and look at desktop-2-close-up.png and phone-2-close-up.png:
+   `CHECK_CLAW_MACHINE_URL=... CHECK_CLAW_MACHINE_SHOTS=<dir> pnpm run check:claw-machine-browser`
+   - HIDE_HER_ALONG 0.6 may pop her visibly mid-flight. Judge it from frames
+     taken during the 'in' phase.
+   - If the solver picks an eye below 2.1 m, check the new eye assertion.
+     EYE_HEIGHTS starts at 2.3.
+   - Then send the screenshots to main.
+2. **The deleted ceiling.** The case has no inner ceiling now, so the eye must
+   stay above 2.1 m looking down. The check asserts this, but it has not run yet.
+3. **render-budget (arcade).** It was 161 draws / 139k tris against a ceiling of
+   103 / 69,278 on ef37d72f. The probe (.cache/claw/budget.mts) now gives the
+   claw 34 meshes and 14 shadow casters, about 63k tris including the shadow
+   pass, down from 116k.
+   - Measure: `MEASURE=1 pnpm run check:served-render-budget`.
+   - The coordinator says to instance or merge rather than raise the ceiling.
+     The pile is already baked into the body.
+   - The remaining cost is the body (12.4k) plus its outline (12.3k). Look at
+     the glow meshes and at whether the outline of the static pile is needed.
+4. **Coplanar on CI.** It should be green now. Confirm on the next run.
+5. **CI shards 3, 4 and 11** carry the arcade base's own failures (cull-audit
+   rail race/slide; a 2-clause failure in shard 3). They are identical on
+   ff9ff98c and belong to the arcade engineer, not this PR.
+6. **The prize.** clawPrize() is still the star placeholder and grants
+   nothing. Wait for Jim.
+7. Optional: re-run mutation C (finger aim) when the machine is less loaded.
+
+The local unsharded test:procgen run cannot be used here: under a load of 40
+every failure was a timeout. CI's sharded run is the honest one.
