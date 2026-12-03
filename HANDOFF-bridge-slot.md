@@ -125,3 +125,11 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - 16 seeds on 9ed2406c: both invariants GREEN (under-soffit worst 0.875; beyond worst 0.933).
 - Running: fixture census (combined3.patch) and branch seed-5 census. Then: rail clearance of the plinth front
   (plinth-back.mts railNearest), coplanar, main-red re-proof with final test files, full gates, rebase on main.
+
+## 3 Dec: merged main (e6806f5b; force-push refused, so merge not rebase)
+- Plinth front to rail, 16 seeds: min 1.505 m (seed 12) > TRACK_CLEARANCE 1.3.
+- Fixture baseline (#792 ca0be96a, unpatched): 3 reds = wedge (23.6,-31.7) + canopy + bench. Patched: canopy +
+  bench only — both #792's own.
+- #792 moved to ff9ff98c (camera/cull, no collision). Fixture re-made: detached ff9ff98c + combined4.patch.
+- Running: fixture census (fixture-solids-park4.log), coplanar + reach A/B 16 seeds (coplanar-e680.txt,
+  reach-ab-e680.txt), main-red re-proof in vault-main (origin/main + 3 final test files; inv-main-final.log).
