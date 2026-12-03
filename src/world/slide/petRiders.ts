@@ -92,8 +92,8 @@ export interface PetSlideLink {
   /** How many companions are on the chute right now. */
   petsOnSlide(): number;
   /**
-   * **Where the nearest companion's body is actually drawn**, world space,
-   * written into `out`; `false` when nobody is aboard (#518).
+   * **Where the nearest companion's body is actually drawn, and how big it is**,
+   * world space, written into `out`; `false` when nobody is aboard (#518, #803).
    *
    * The chase camera has to know how close the animal it is filming really is,
    * and the ride cannot answer that: it knows where it offered a **seat**,
@@ -113,8 +113,37 @@ export interface PetSlideLink {
    * on. What crosses back is a **point**, computed on demand from the bodies
    * the parade already draws — not a body for the ride to hold, and not state
    * for anyone to keep in step.
+   *
+   * **And its size crosses back with it** (#803), for the same reason the
+   * point does. The camera used to predict how much of the frame the animal
+   * would fill with one radius for every companion, derived from the child's
+   * length — so a puff 1.23 m wide was predicted the size of a mouse, the near
+   * bound let the lens close in on it, and it filled 36-37% of the frame
+   * against a 25% ceiling on three parks. What crosses back is the body's own
+   * box, turned as it is drawn this frame: three half-axes, nothing to hold.
    */
-  nearestRiderBodyCentre(out: Vector3): boolean;
+  nearestRiderBody(out: RiderBody): boolean;
+}
+
+/**
+ * The nearest companion's drawn body, as the chase camera needs it — written
+ * by {@link PetSlideLink.nearestRiderBody}.
+ */
+export interface RiderBody {
+  /** The middle of the drawn body, world space. */
+  readonly centre: Vector3;
+  /**
+   * The body's own box as three half-axes, world space: each one points along
+   * a side of the box as the body is turned this frame, and is half that
+   * side's length — scale included, so a companion still popping in is as
+   * small as it is drawn.
+   */
+  readonly halfAxes: readonly [Vector3, Vector3, Vector3];
+}
+
+/** A {@link RiderBody} to write into, allocated once by whoever asks every frame. */
+export function emptyRiderBody(): RiderBody {
+  return { centre: new Vector3(), halfAxes: [new Vector3(), new Vector3(), new Vector3()] };
 }
 
 /**
