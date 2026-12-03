@@ -51,7 +51,7 @@ const BOOT_TIMEOUT_MS = 240_000;
  * generous; it is a walk of a few metres, not something to race.
  */
 const WALK_IN_MS = 30_000;
-/** How long the room has to show a Keeb-Kerb once she is in it: its first appearance is 1.5 s. */
+/** How long the room has to show a Keeb-Kerb once she is in it. It is there from the room's first frame (`WildPets.nextEmergence`: no burrows), so this only covers its body's fetch on a slow machine. */
 const APPEARS_MS = 12_000;
 /** How long she watches it before chasing, and how far it must cover in that time to count as wandering. */
 const WATCH_MS = 4_000;
