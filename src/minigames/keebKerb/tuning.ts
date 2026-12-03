@@ -115,12 +115,19 @@ export const TUNING = {
   // ---- the game around the level
   /** Pause on reaching the goal before the clear card. was 0.9 */
   clearPause: 0.6,
-  /** A card ignores presses for this long, so a held button does not skip it. was 0.8 */
-  cardLockout: 0.5,
   /**
-   * The finale's card ignores presses for longer: it is the whole game's
-   * payoff, and a jump still being mashed as she reaches the last goal must
-   * not close it before she has seen it (QA, 2 December).
+   * The least time "Hooray!" stays up, from the moment it appears: every press
+   * until then is thrown away, so only a deliberate press after it goes on. A
+   * child still mashing Jump as she lands on the goal keeps mashing for a
+   * second or so: at 0.5 a thumb tapping every 0.2 s went straight through it
+   * and the card was gone 0.6 s after it came (re-QA on #795, 3 December).
+   * was 0.8, then 0.5
+   */
+  cardLockout: 1.5,
+  /**
+   * The same for the finale's card, longer: it is the whole game's payoff, and
+   * a jump still being mashed as she reaches the last goal must not close it
+   * before she has seen it (QA, 2 December).
    */
   finaleLockout: 2,
   /** Camera lag: seconds to close most of the gap, across, and up or down on the ground and in the air. was 0.18, 0.22, 0.4 */
