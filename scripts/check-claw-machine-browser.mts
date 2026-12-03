@@ -40,6 +40,8 @@ const SEED = CANONICAL_PARK_SEED;
 const BOOT_TIMEOUT_MS = 240_000;
 /** Wall-clock allowance for one round, drop to reveal, on a software renderer. */
 const ROUND_TIMEOUT_MS = 90_000;
+/** Wall-clock allowance for the close-up to solve and come in. */
+const CLOSE_UP_TIMEOUT_MS = 30_000;
 /** Smallest thumb target, CSS pixels, either side — `check:keeb-kerb-browser`'s figure. */
 const MIN_BUTTON_PX = 44;
 /** The zones' ids (`world/arcade/clawMachine.ts`). */
@@ -201,8 +203,13 @@ async function waitChip(page: Page, text: string, timeoutMs: number): Promise<Bo
 
 /** The close-up has come in and holds, with the whole case on screen. */
 async function closeUpHolds(page: Page, label: string): Promise<ClawState> {
-  const s = await until(page, (now) => now.camState === 'hold', 8000);
-  say(s.camState === 'hold', `${label}: the close-up came in and holds (camera ${s.camState}, zoom ${s.zoom.toFixed(2)})`);
+  // Wall-clock, generously: the shot is solved a candidate eye a frame and
+  // eased in on the game's clock, and a software renderer on a loaded runner
+  // draws a few frames a second. On a real screen it is well under 2 s.
+  const started = Date.now();
+  const s = await until(page, (now) => now.camState === 'hold', CLOSE_UP_TIMEOUT_MS);
+  const took = ((Date.now() - started) / 1000).toFixed(1);
+  say(s.camState === 'hold', `${label}: the close-up came in and holds (camera ${s.camState} after ${took} s, zoom ${s.zoom.toFixed(2)})`);
   say(s.zoom >= 3, `${label}: it zoomed in on the game (zoom ${s.zoom.toFixed(2)}, at least 3)`);
   say(s.caseReach[0] <= 1 && s.caseReach[1] <= 1, `${label}: the whole glass case is on screen (its corners reach ${s.caseReach[0].toFixed(2)}, ${s.caseReach[1].toFixed(2)} of the half-frame)`);
   return s;
@@ -329,7 +336,7 @@ async function desktopRun(context: BrowserContext): Promise<void> {
         continue;
       }
       await page.keyboard.press('KeyE');
-      s = await until(page, (now) => now.camState === 'hold', 8000);
+      s = await until(page, (now) => now.camState === 'hold', CLOSE_UP_TIMEOUT_MS);
       if (how === 'Esc') await page.keyboard.press('Escape');
       else await page.locator('.claw-close button').click();
       s = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', 6000);
