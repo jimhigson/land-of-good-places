@@ -1,113 +1,113 @@
 {
   "slot": {
-    "plinths": 32,
+    "plinths": 2,
     "ax": 0.979674071505976,
     "az": -0.2005958963162106
   },
   "results": [
     {
       "along": 0,
-      "stoodOn": -2.69,
+      "stoodOn": -2.67,
       "settled": [
-        23.55,
-        -2.67,
+        23.58,
+        -2.65,
         -31.47
       ],
       "overlap": 0,
       "walkedOut": true,
-      "walkBearing": 180,
-      "walkMoved": 1.98,
+      "walkBearing": 45,
+      "walkMoved": 1.56,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        23.12,
-        -3.02,
-        -29.53
+        25.14,
+        -2.8,
+        -31.46
       ]
     },
     {
       "along": -0.4,
-      "stoodOn": -2.63,
+      "stoodOn": -2.62,
       "settled": [
         23.19,
-        -2.62,
+        -2.6,
         -31.39
       ],
       "overlap": 0,
       "walkedOut": true,
-      "walkBearing": 180,
-      "walkMoved": 1.87,
+      "walkBearing": 45,
+      "walkMoved": 1.56,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        23.24,
-        -3.04,
-        -29.53
+        24.75,
+        -2.74,
+        -31.38
       ]
     },
     {
       "along": 0.4,
-      "stoodOn": -2.75,
+      "stoodOn": -2.73,
       "settled": [
-        23.75,
-        -2.71,
-        -31.51
+        23.98,
+        -2.7,
+        -31.55
       ],
       "overlap": 0,
       "walkedOut": true,
-      "walkBearing": 180,
-      "walkMoved": 1.98,
+      "walkBearing": 90,
+      "walkMoved": 2.93,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        23.12,
-        -3.02,
-        -29.53
+        26.59,
+        -3.54,
+        -30.24
       ]
     },
     {
       "along": -0.8,
-      "stoodOn": -2.58,
+      "stoodOn": -2.57,
       "settled": [
         22.8,
-        -2.56,
+        -2.54,
         -31.31
       ],
       "overlap": 0,
       "walkedOut": true,
-      "walkBearing": 180,
-      "walkMoved": 1.88,
+      "walkBearing": 45,
+      "walkMoved": 1.56,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        23.35,
-        -3.05,
-        -29.52
+        24.36,
+        -2.69,
+        -31.3
       ]
     },
     {
       "along": 0.8,
-      "stoodOn": -2.81,
+      "stoodOn": -2.78,
       "settled": [
-        24.43,
-        -2.8,
-        -31.65
+        24.37,
+        -2.76,
+        -31.63
       ],
       "overlap": 0,
       "walkedOut": true,
-      "walkBearing": 135,
-      "walkMoved": 2.06,
+      "walkBearing": 90,
+      "walkMoved": 2.62,
       "jumpedOut": null,
       "jumpMoved": null,
       "wedgeRescues": 0,
       "endedAt": [
-        26.29,
-        -3.5,
-        -30.23
+        26.66,
+        -3.57,
+        -30.37
       ]
     }
   ]
