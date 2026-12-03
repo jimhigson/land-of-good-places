@@ -13,8 +13,11 @@ import {
   CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_MIN,
   CAMERA_ZOOM_STEP,
+  CAMERA_FOLLOW_BAND,
+  CAMERA_LOOK_BAND,
   cameraViewHalfHeight,
 } from './constants';
+import { KID_HEIGHT } from '../art/models/kidHeight';
 import { clamp, damp, DEG } from './mathUtils';
 import { cameraOffset } from './cameraRig';
 import { screenBasis } from './screenBasis';
@@ -22,7 +25,7 @@ import { cameraBreath, CAMERA_BREATH_REFERENCE_FOV, CAMERA_BREATH_REFERENCE_REAC
 import type { FrameContext } from './types';
 import type { FramePath } from '../entities/framePath';
 import type { ParkBoundary } from '../world/boundary';
-import { eyeForFocus, isOutdoors } from '../world/up';
+import { eyeForFocus, isOutdoors, upFor } from '../world/up';
 import { altitudeAt, yAtAltitude } from '../world/terrain';
 
 /**
@@ -43,13 +46,53 @@ import { altitudeAt, yAtAltitude } from '../world/terrain';
  * as frames get short, and a little less on a slow frame. It blends in by
  * speed, so there is no step in the framing as a dash starts or ends.
  */
-export function cameraLead(speed: number, dt: number): number {
+export function cameraLead(speed: number, dt: number, zoom = 1): number {
   const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
   const dash = clamp((speed - sprint) / sprint, 0, 1);
-  if (dash === 0) return CAMERA_LOOK_AHEAD;
   const r = Math.pow(2, -dt / CAMERA_FOLLOW_HALF_LIFE);
   const settles = dt > 1e-6 ? (r * dt) / (1 - r) : CAMERA_FOLLOW_HALF_LIFE / Math.LN2;
-  return CAMERA_LOOK_AHEAD + (settles - CAMERA_LOOK_AHEAD) * dash;
+  // **The lag is a share of the frame, not a length (#790).** At a walk the
+  // focus settles `(settles − lead)·v` behind her — 0.5 m, which is 2% of the
+  // frame at zoom 1 and nobody sees it. But that 0.5 m is a fixed length, and
+  // the frame is not: pinched in to the closest zoom the same lag was 12% of
+  // the screen, on top of her standing 61% of it tall, and walking towards the
+  // camera at zoom 5.5 carried her feet clean off the bottom (measured: 1.045
+  // of the screen height, desktop). So the part of the lag that is left after
+  // the look-ahead shrinks with the zoom, and stays the share of the frame it
+  // is at zoom 1. Zoomed out it is left alone: there it is already a smaller
+  // share than at zoom 1.
+  const walk = settles - (settles - CAMERA_LOOK_AHEAD) / Math.max(1, zoom);
+  return walk + (settles - walk) * dash;
+}
+
+/**
+ * **How far above her feet the follow aims, at this zoom** — the one owner of
+ * the lift, for the follow and for anyone predicting where the follow rests
+ * (`reptileHouse/exhibitCamera.ts`'s `rigPose`).
+ *
+ * {@link CAMERA_FOCUS_LIFT} at zoom 1 and anything further out, unchanged: her
+ * feet sit a touch low on screen, leaving room for what she walks towards.
+ * Closer in, it eases down towards the middle of her body: the lift is a fixed
+ * 1.25 m but the frame shrinks with the zoom, so at the closest zoom the same
+ * lift put her feet 86% of the way down a 15 m-tall desktop frame — the bottom
+ * edge, with no walking needed (#790). Body-centred, a child who has pinched in
+ * to look at herself is framed like a portrait, not cropped at the shoes.
+ */
+export function cameraFocusLift(zoom: number): number {
+  const body = KID_HEIGHT / 2;
+  return body + (CAMERA_FOCUS_LIFT - body) / Math.max(1, zoom);
+}
+
+/**
+ * **Where on screen she is allowed to be** (#790): fractions of the frame,
+ * measured from its top-left like a CSS box. `feet` is the lowest her feet may
+ * sit, `head` the highest her head may, `side` how far from the middle either
+ * may stray, as a share of the half-width.
+ */
+export interface FramingBand {
+  readonly feet: number;
+  readonly head: number;
+  readonly side: number;
 }
 
 /**
@@ -122,6 +165,23 @@ export class IsoCamera {
    * view slide as she walks.
    */
   private readonly viewFocus = new Vector3();
+
+  /**
+   * **Her, as the framing band sees her** (#790): feet, the top of her head
+   * (her height, hat and all, up her own `up`), and that up — written by {@link update}
+   * from the follow target, read by {@link holdInBand}. `subjectKnown` is false
+   * until the first ordinary follow frame, so a camera that has only ever held
+   * a composed shot does not bound its look-around by a child it never saw.
+   */
+  private readonly subjectFeet = new Vector3();
+  private readonly subjectHead = new Vector3();
+  private readonly subjectUp = new Vector3();
+  private subjectKnown = false;
+  /** How tall she is, hat and all — `Player.topHeight`, handed to {@link update}. */
+  private subjectHeight = KID_HEIGHT;
+  /** The lift's ground-plane part this frame — see `update`'s "up her own body". */
+  private liftX = 0;
+  private liftZ = 0;
 
   /** Scratch for the shot's frame: which way is up here, and the rig offset placed into it. */
   private readonly frameUp = new Vector3(0, 1, 0);
@@ -220,6 +280,8 @@ export class IsoCamera {
   /** Scratch for the two screen-space axes read out of the camera's matrix. */
   private readonly screenRight = new Vector3();
   private readonly screenUp = new Vector3();
+  /** The way the lens looks, for {@link throughLens}'s depths. */
+  private readonly screenAhead = new Vector3();
 
   /**
    * **The camera breathes, all of the time** (`core/cameraBreath.ts`). Jim,
@@ -452,6 +514,70 @@ export class IsoCamera {
     this.applyTransform();
   }
 
+  /**
+   * {@link snapTo} for the follow: puts the focus where the follow comes to
+   * rest on her standing still ({@link followAim}, the follow's own answer),
+   * not at her feet — so a door or a `/spawn` opens on the settled shot.
+   *
+   * `snapTo(her feet)` opened 1.25 m low and the follow then rose to her chest
+   * over half a second, and anything done in that half-second rode the rise: a
+   * look-around drag held against the band crept from 13.14 m to 12.43 m while
+   * it was meant to be holding still (PR #793 review). `snapTo` itself still
+   * takes a focus point as given, which is what its other callers — a door
+   * shot, an exhibit's pose — hand it.
+   */
+  snapToPlayer(feet: Readonly<Vector3>): void {
+    this.followAim(feet, null, 0, SCRATCH_SNAP_UP, SCRATCH_SNAP_FOCUS);
+    this.snapTo(SCRATCH_SNAP_FOCUS);
+  }
+
+  /**
+   * **Where the follow aims for her, standing at `feet`** — the one owner of
+   * that question, asked by {@link update} every frame and by
+   * {@link snapToPlayer} on a door. Writes the aim into `out`, her own up into
+   * `up` and the lift's sideways part into `liftX`/`liftZ`; returns the
+   * altitude it aims at. `velocity` adds the look-ahead; `null` is her
+   * standing still, which is where the follow comes to rest.
+   *
+   * It used to be two answers. `snapToPlayer` aimed `cameraFocusLift` up her
+   * body; this sends that lift through `altitudeAt`/`yAtAltitude`, which agree
+   * with it outdoors and not indoors — the interiors sit far out from the
+   * sphere's axis, where 1.25 m of lift lands 4.9 to 5.1 m above her feet. So
+   * every door into a building opened at her chest and then rose 3.6 to 3.8 m
+   * over a second, her feet sliding from 0.57 to 0.75 down the screen (PR #793
+   * re-review, measured on the preview at all four doors). The rooms' framing
+   * itself is left exactly as it was; only the door now opens on it.
+   */
+  private followAim(feet: Readonly<Vector3>, velocity: Readonly<Vector3> | null, dt: number, up: Vector3, out: Vector3): number {
+    const lift = cameraFocusLift(this.zoomValue);
+    // **Up her own body, not up the world's `y` (#790).** The lift used to be
+    // an altitude in the *column* above her feet, which out on the sphere is
+    // not the line her body stands along: the ground leans a degree for every
+    // seven metres from the middle, so 80 m out the aim sat 0.27 m off her
+    // chest, out towards the boundary — 0.17 m of screen, and at the closest
+    // zoom 6% of the frame, pushing her down whenever she was on the far
+    // side. Indoors `upFor` is plain `+Y` and this is the old line exactly.
+    upFor(feet.x, feet.y, feet.z, up);
+    this.liftX = up.x * lift;
+    this.liftZ = up.z * lift;
+    out.copy(feet);
+    if (velocity) out.addScaledVector(velocity, cameraLead(Math.hypot(velocity.x, velocity.z), dt, this.zoomValue));
+    out.x += this.liftX;
+    out.z += this.liftZ;
+    // Aim a little above the player's feet so they sit slightly low on screen,
+    // leaving room to see what you are walking towards.
+    //
+    // **Taken at her own feet, not at the look-ahead point.** The look-ahead
+    // slides the focus a metre or two along the ground, and out at the park's
+    // edge a metre along the ground is more than a metre of world `y` — so
+    // reading the altitude at the shifted column would fold the cap's slope
+    // into the chest lift. Her position is where "how high is she standing"
+    // has an answer; the look-ahead is about `x` and `z` and nothing else.
+    const altitude = altitudeAt(feet.x, feet.y, feet.z) + lift;
+    out.y = yAtAltitude(out.x, out.z, altitude);
+    return altitude;
+  }
+
   resize(width: number, height: number): void {
     this.aspect = width / Math.max(1, height);
     this.viewportHeight = Math.max(1, height);
@@ -510,7 +636,53 @@ export class IsoCamera {
   }
 
   nudgeZoom(delta: number): void {
-    this.zoomTarget = clamp(this.zoomTarget + delta, this.zoomMin, CAMERA_ZOOM_MAX);
+    this.zoomTarget = clamp(this.zoomTarget + delta, this.zoomMin, Math.min(CAMERA_ZOOM_MAX, this.closestFramingZoom()));
+  }
+
+  /**
+   * **The closest a player may pinch in and still have all of her inside
+   * {@link CAMERA_FOLLOW_BAND}** (#790): the zoom at which her height, hat and
+   * all, fills the band's height — `CAMERA_ZOOM_MAX` wherever that is nearer.
+   *
+   * Without it the closest zoom on a wide screen made a hatted child 86% of
+   * the frame tall, against a band 68% tall, and the follow then had no room to
+   * keep her feet off the bottom: the live site, pinched right in and walking
+   * towards the camera, cut her off at the shoes and at the hat at once. Only
+   * the player's own zoom is capped by this — every nudge (`nudgeZoom` — pinch,
+   * wheel, `+`), and every frame the zoom is hers ({@link capPlayerZoom}); a
+   * composed shot that asks for a zoom (`setZoomTarget`) frames its own
+   * subject and is not hers to cap.
+   *
+   * A body standing up the local vertical is `cos(pitch)` of its height on
+   * screen; the band is `feet − head` of a frame `2·base/zoom` tall. 5% is left
+   * for the walking lag.
+   */
+  private closestFramingZoom(): number {
+    const band = CAMERA_FOLLOW_BAND;
+    const onScreen = this.subjectHeight * Math.cos(CAMERA_PITCH_DEGREES * DEG);
+    return (2 * this.frustumBase() * (band.feet - band.head) * 0.95) / Math.max(onScreen, 1e-3);
+  }
+
+  /**
+   * **The cap is a rule about the frame she is in, so it is asked every frame,
+   * not only when she pinches** (#790). `closestFramingZoom` depends on the
+   * screen's shape and on her height, hat and all, and either can change under
+   * a zoom she pinched long ago: measured against the real camera (PR #793
+   * review), an iPhone pinched to 5.50 upright and then turned on its side —
+   * where the cap is 4.13 — put her feet at 0.893 of the screen and her hat at
+   * 0.027, and so did a tall hat put on at 5.50 on a desktop. Lowering the
+   * *target* lets the ordinary zoom damp ease her back into the band over a
+   * few tenths of a second, the same move as a pinch outwards.
+   *
+   * Only while the zoom is hers: a composed shot — a focus claim (the keychain
+   * rack, the book glance) or a pose (the arrival, an exhibit) — frames its own
+   * subject at its own zoom, and gives hers back when it lets go, where this
+   * then holds it to the cap as usual.
+   */
+  private capPlayerZoom(): void {
+    if (this.focusOverrideActive || this.poseTarget.lengthSq() > 0) return;
+    const closest = Math.max(this.zoomMin, Math.min(CAMERA_ZOOM_MAX, this.closestFramingZoom()));
+    if (this.zoomTarget > closest) this.zoomTarget = closest;
   }
 
   /** What {@link zoom} is damping towards — read this, not `zoom` itself, to
@@ -726,6 +898,12 @@ export class IsoCamera {
       // see `pitchSine`.
       .addScaledVector(this.forwardVector, (dyPixels * metresPerPixel) / this.pitchSine);
     this.clampLookOffset();
+    // The third leash — all of her in shot (#790) — is a question about the
+    // frame, so it is asked of the frame this drag makes, not the last one.
+    if (this.subjectKnown && !this.focusOverrideActive) {
+      this.applyTransform();
+      this.holdFraming(false);
+    }
   }
 
   /**
@@ -788,6 +966,121 @@ export class IsoCamera {
   }
 
   /**
+   * The third leash, and the one about *her* rather than the park: however far
+   * the view is dragged, all of her stays in shot — {@link CAMERA_LOOK_BAND}.
+   * Applied after the other two, on the frame's own axes ({@link
+   * holdFraming}), from {@link lookByPixels} and from every {@link update} —
+   * so it holds while the finger is down, while she walks with the view out,
+   * and all through the return. It only ever moves the view back towards her.
+   * Returns whether it moved the view.
+   */
+  private clampLookToBand(): boolean {
+    if (!this.subjectKnown || this.lookOffset.lengthSq() === 0) return false;
+    const view = SCRATCH_LOOK_VIEW.copy(this.focus).add(this.lookOffset);
+    if (!this.holdInBand(view, CAMERA_LOOK_BAND)) return false;
+    this.lookOffset.x = view.x - this.focus.x;
+    this.lookOffset.z = view.z - this.focus.z;
+    return true;
+  }
+
+  /**
+   * **Keeps her inside `band` on screen, by moving `view` — the point the
+   * camera would orbit — along the ground and nothing else.** Returns whether
+   * it had to move it. The one owner of "is she where she should be on the
+   * screen", for the follow ({@link CAMERA_FOLLOW_BAND}) and the look-around
+   * ({@link CAMERA_LOOK_BAND}) alike (#790).
+   *
+   * Measured against the live frame — the screen axes {@link applyTransform}
+   * read off the camera's own matrix last frame, the eye's real distance and
+   * the half-extents at the focus — so it is right on every viewport and at
+   * every zoom with nothing to keep in step.
+   *
+   * **Through the lens, not flat.** A point the look-around has put 13 m down
+   * a portrait phone's screen is also 10 m nearer the eye than the focus, and
+   * so 13% bigger on screen than a flat sum says: the first version of this
+   * measured flat, believed she stopped at 0.90 of the screen, and she stopped
+   * at 0.947. So each point is projected (`depth / its own depth`), and because
+   * moving the view changes those depths too, the move is solved in a few
+   * passes rather than one — each pass re-projects and corrects what is left,
+   * and three take the error under a millimetre.
+   *
+   * **Why along the ground.** Outdoors the focus's `y` is derived from its
+   * altitude and its column, so a move up the screen's own axis would be undone
+   * next frame by the altitude and the shot would twitch. Moving the column
+   * instead — along the rig's `forward` and `right`, the same move a walk
+   * makes — lets `y` follow it.
+   *
+   * **Both screen axes at once, not one ground axis each.** A metre along
+   * `forward` moves her `forward·screenUp` up the screen *and*
+   * `forward·screenRight` across it, and likewise `right`; the move is the 2x2
+   * solve of the two, from the live axes. On the rig's own yaw the cross terms
+   * are nearly zero and this is the old one-axis-each sum. Under a shot that
+   * turns the camera — the arrival's walking-in beat swings the yaw home from
+   * up to 145 degrees off — they are not: solving each axis alone leaked
+   * `tan(yaw offset)` of every move into the other, which converged with
+   * metre-a-frame jumps at 60 degrees and **diverged at 85**, the focus thrown
+   * to 1e89 m in a node harness (PR #793 review). The 2x2's determinant is
+   * `sin(pitch)` of the screen at any yaw, so it cannot.
+   *
+   * When she is taller than the band (she never is: at the closest zoom she is
+   * 61% of a wide frame and the follow band is 68%), both edges are honoured
+   * halfway rather than one at the other's expense.
+   *
+   * Fails open — moves nothing — before the camera has ever been aimed, when the
+   * screen axes are still zero.
+   */
+  private holdInBand(view: Vector3, band: FramingBand): boolean {
+    // A metre along `forward` moves a point at the focus `upAlongForward` up
+    // the screen and `rightAlongForward` across it; likewise along `right`.
+    const upAlongForward = this.forwardVector.dot(this.screenUp);
+    const rightAlongForward = this.forwardVector.dot(this.screenRight);
+    const upAlongRight = this.rightVector.dot(this.screenUp);
+    const rightAlongRight = this.rightVector.dot(this.screenRight);
+    const determinant = upAlongForward * rightAlongRight - upAlongRight * rightAlongForward;
+    if (Math.abs(determinant) < 1e-3) return false;
+    const halfHeight = this.focusHalfHeight;
+    const halfWidth = this.focusHalfWidth;
+    // Screen-up metres from the middle of the frame: `feet` of the way down is
+    // `halfHeight·(1 − 2·feet)`, negative below the middle.
+    const lowest = halfHeight * (1 - 2 * band.feet);
+    const highest = halfHeight * (1 - 2 * band.head);
+    const side = halfWidth * band.side;
+
+    let moved = false;
+    for (let pass = 0; pass < BAND_PASSES; pass += 1) {
+      const feet = this.throughLens(this.subjectFeet, view, SCRATCH_FEET_ON_SCREEN);
+      const head = this.throughLens(this.subjectHead, view, SCRATCH_HEAD_ON_SCREEN);
+      // How far she must move up the screen, and across it: the least move
+      // that puts both her feet and her head inside the band.
+      const raise = settleBetween(lowest - feet.y, highest - head.y);
+      const shift = settleBetween(-side - Math.min(feet.x, head.x), side - Math.max(feet.x, head.x));
+      if (Math.abs(raise) < BAND_SETTLED && Math.abs(shift) < BAND_SETTLED) break;
+      // A metre of ground moves a point at the focus by the matrix above, and
+      // `scale` times that where she is. Raising her on screen is moving the
+      // view down it, so the view moves by minus the solve of (raise, shift).
+      const scale = ((feet.z + head.z) / 2) * determinant;
+      view.addScaledVector(this.forwardVector, (shift * upAlongRight - raise * rightAlongRight) / scale);
+      view.addScaledVector(this.rightVector, (raise * rightAlongForward - shift * upAlongForward) / scale);
+      moved = true;
+    }
+    return moved;
+  }
+
+  /**
+   * Where `point` lands on screen with the camera orbiting `view`, as screen
+   * metres at the focus (`x` right, `y` up, the units of the half-extents),
+   * with `z` the lens's magnification there — its depth against the focus's.
+   * The rig translates with its focus, so this needs the live axes and the
+   * eye's distance and nothing else.
+   */
+  private throughLens(point: Readonly<Vector3>, view: Readonly<Vector3>, out: Vector3): Vector3 {
+    const relative = SCRATCH_BAND.copy(point).sub(view);
+    const reach = this.eyeToFocusDistance;
+    const scale = reach / Math.max(1e-3, reach + relative.dot(this.screenAhead));
+    return out.set(relative.dot(this.screenRight) * scale, relative.dot(this.screenUp) * scale, scale);
+  }
+
+  /**
    * Follows `target`, leaning slightly in the direction of travel so the player
    * can see a touch further ahead when they run.
    */
@@ -798,8 +1091,11 @@ export class IsoCamera {
    * frame's end — so a 7 m frame with a corner in it does not fling the
    * framing (#745). Ignored unless it is this frame's path, ending at `target`.
    */
-  update(context: FrameContext, target: Vector3, velocity: Vector3, path?: FramePath): void {
+  update(context: FrameContext, target: Vector3, velocity: Vector3, path?: FramePath, height = KID_HEIGHT): void {
     const { dt, input } = context;
+
+    if (!this.focusOverrideActive) this.subjectHeight = height;
+    this.capPlayerZoom();
 
     // Manual pinch/scroll zoom is ignored while a shot is holding its own
     // framing — it would only be overwritten by the next re-asserted
@@ -846,18 +1142,10 @@ export class IsoCamera {
         this.desiredFocus.z,
       );
     } else {
-      this.desiredFocus.copy(target).addScaledVector(velocity, cameraLead(Math.hypot(velocity.x, velocity.z), dt));
-      // Aim a little above the player's feet so they sit slightly low on screen,
-      // leaving room to see what you are walking towards.
-      //
-      // **Taken at her own feet, not at the look-ahead point.** The look-ahead
-      // slides the focus a metre or two along the ground, and out at the park's
-      // edge a metre along the ground is more than a metre of world `y` — so
-      // reading the altitude at the shifted column would fold the cap's slope
-      // into the chest lift. Her position is where "how high is she standing"
-      // has an answer; the look-ahead is about `x` and `z` and nothing else.
-      desiredAltitude = altitudeAt(target.x, target.y, target.z) + CAMERA_FOCUS_LIFT;
-      this.desiredFocus.y = yAtAltitude(this.desiredFocus.x, this.desiredFocus.z, desiredAltitude);
+      desiredAltitude = this.followAim(target, velocity, dt, this.subjectUp, this.desiredFocus);
+      this.subjectFeet.copy(target);
+      this.subjectHead.copy(target).addScaledVector(this.subjectUp, height);
+      this.subjectKnown = true;
     }
 
     const strides = path ? path.count - 1 : 0;
@@ -877,9 +1165,9 @@ export class IsoCamera {
         const z = path.xz[i * 2 + 1] ?? target.z;
         const vx = (x - (path.xz[i * 2 - 2] ?? x)) / step;
         const vz = (z - (path.xz[i * 2 - 1] ?? z)) / step;
-        const lead = cameraLead(Math.hypot(vx, vz), step);
-        this.focus.x = damp(this.focus.x, x + vx * lead, CAMERA_FOLLOW_HALF_LIFE, step);
-        this.focus.z = damp(this.focus.z, z + vz * lead, CAMERA_FOLLOW_HALF_LIFE, step);
+        const lead = cameraLead(Math.hypot(vx, vz), step, this.zoomValue);
+        this.focus.x = damp(this.focus.x, x + vx * lead + this.liftX, CAMERA_FOLLOW_HALF_LIFE, step);
+        this.focus.z = damp(this.focus.z, z + vz * lead + this.liftZ, CAMERA_FOLLOW_HALF_LIFE, step);
       }
     } else {
       this.focus.x = damp(this.focus.x, this.desiredFocus.x, CAMERA_FOLLOW_HALF_LIFE, dt);
@@ -924,6 +1212,43 @@ export class IsoCamera {
     this.updatePose(dt);
     this.breathSeconds += dt;
     this.applyTransform();
+
+    // **The floor under the framing** (#790): wherever the follow and the
+    // look-around have got to, she is inside their bands on the frame being
+    // drawn. A composed shot (`focusOverrideActive`) frames its own subject and
+    // is left alone.
+    if (!this.focusOverrideActive && this.subjectKnown) this.holdFraming(true);
+  }
+
+  /**
+   * **Holds her inside the bands on this frame's own axes** — the follow in
+   * {@link CAMERA_FOLLOW_BAND} (when `follow`), the dragged view in
+   * {@link CAMERA_LOOK_BAND} — re-aiming the camera after each correction and
+   * asking again, until nothing moves. Called with the transform already
+   * applied for the frame.
+   *
+   * **Why after the transform and in passes.** Out on the sphere the rig tilts
+   * with the point it orbits, so the frame a correction lands on is not quite
+   * the frame it was measured on. Measured against the frame *before* a move —
+   * last frame's axes, or the axes from before a 13 m drag — the band was out
+   * by up to 0.5 m of offset, which then crept in over the following frames:
+   * the dragged view sliding while it was meant to be holding still for Jim's
+   * three seconds, and a held follow dithering by a third of a pixel. Two
+   * passes settle it to well under a millimetre; three is the ceiling.
+   */
+  private holdFraming(follow: boolean): void {
+    for (let pass = 0; pass < 3; pass += 1) {
+      let moved = false;
+      if (follow && this.holdInBand(this.focus, CAMERA_FOLLOW_BAND)) {
+        if (isOutdoors(this.focus.x, this.focus.z)) {
+          this.focus.y = yAtAltitude(this.focus.x, this.focus.z, this.focusAltitude);
+        }
+        moved = true;
+      }
+      if (this.clampLookToBand()) moved = true;
+      if (!moved) return;
+      this.applyTransform();
+    }
   }
 
   /** How long this camera has breathed for, seconds of game time — the clock {@link breath} is read on. */
@@ -1042,6 +1367,7 @@ export class IsoCamera {
     // Two dot products, no matrix inverse, nothing allocated.
     this.screenRight.setFromMatrixColumn(this.camera.matrixWorld, 0);
     this.screenUp.setFromMatrixColumn(this.camera.matrixWorld, 1);
+    this.screenAhead.setFromMatrixColumn(this.camera.matrixWorld, 2).negate();
     this.anchor.set(
       -this.camera.position.dot(this.screenRight),
       -this.camera.position.dot(this.screenUp),
@@ -1307,6 +1633,30 @@ const CAMERA_POSE_HALF_LIFE = 0.12;
 
 /** Below this, the rise has landed. Metres. */
 const POSE_HOME_EPSILON = 0.001;
+
+/**
+ * The number in `[low, high]` nearest zero — the least move that satisfies both
+ * edges of a band — or, if the band is narrower than what must fit in it, the
+ * middle of the two demands. `holdInBand`'s one piece of arithmetic.
+ */
+function settleBetween(low: number, high: number): number {
+  if (low > high) return (low + high) / 2;
+  return clamp(0, low, high);
+}
+
+/** Scratch for `throughLens`: a point relative to the view. */
+const SCRATCH_BAND = new Vector3();
+const SCRATCH_SNAP_UP = new Vector3();
+const SCRATCH_SNAP_FOCUS = new Vector3();
+/** `holdInBand`'s two projected points. */
+const SCRATCH_FEET_ON_SCREEN = new Vector3();
+const SCRATCH_HEAD_ON_SCREEN = new Vector3();
+/** Passes `holdInBand` solves its move in — see "through the lens" there. */
+const BAND_PASSES = 4;
+/** Screen metres under which she counts as inside the band: a tenth of a millimetre. */
+const BAND_SETTLED = 1e-4;
+/** Scratch for `clampLookToBand`: the dragged view's centre. */
+const SCRATCH_LOOK_VIEW = new Vector3();
 
 // Scratch vector for clampToFrustum's own intermediate maths — discarded
 // before the method returns, so safe to share across calls.

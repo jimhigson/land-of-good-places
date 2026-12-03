@@ -66,6 +66,7 @@ import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { CastleInteriorContent } from './castleInterior';
 import { CASTLE_INTERIOR } from '../interiors';
+import type { WayOut } from '../wayOut';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { WildPets } from './WildPets';
 import { createRoofClouds, type RoofClouds } from './roofClouds';
@@ -315,8 +316,13 @@ export interface InteriorControls {
    * closed iris rather than a frozen frame. A function is called only once
    * the iris is shut, so the work it starts is never on a frame she sees
    * (`SpaceManager.changeToFurnished`).
+   *
+   * With `opened`, that runs once the iris is **open again** — for what must
+   * start on a frame she can see, not behind the iris: the park map's walk
+   * out of a door (#794 QA: started at the midpoint, she was already metres
+   * down the path on the first frame anyone saw).
    */
-  iris(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>)): void;
+  iris(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void;
   /** A soft blink. */
   flash(): void;
   /** Put the camera exactly on the player, with no travelling. */
@@ -1139,6 +1145,7 @@ export class Building implements GameSystem {
 
   private buildingZones(): InteractZone[] {
     return buildingInteractZones({
+      inside: this.inside,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the
       // plumb deck height, which can be further from them than a step.
@@ -1805,10 +1812,35 @@ export class Building implements GameSystem {
     if (!player) return;
     this.exitToGarden();
 
+    const out = this.wayOut();
+    player.teleportTo(out.x, out.y, out.z, out.facing);
+  }
+
+  /**
+   * **Where the front door puts her on the way out** — the one owner, read by
+   * the door's own exit ({@link leaveInterior}) and by the park map's "you are
+   * here" while she is anywhere in the castle (#789). Just outside the front
+   * door, facing +Z out into the park — which is also the way the camera looks.
+   */
+  wayOut(): WayOut {
     const x = facadeX(1.5);
     const z = facadeZ(BUILDING_HALF_Z + 2.4);
-    // Facing +Z, out into the park — which is also the way the camera looks.
-    player.teleportTo(x, this.surfaces.sample(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, 0);
+    return { x, y: this.surfaces.sample(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, facing: 0 };
+  }
+
+  /**
+   * **Out through the front door now, from any floor** — the park map's pick
+   * from inside (#789). The door's own change of space and the door's own
+   * midpoint ({@link leaveInterior}); the mall is the only floor with a door,
+   * so from the hall or the roof this is the door she would reach by the lift.
+   * `then` runs once the iris is open again, so the first frame she is seen
+   * on is the doormat (`LeavableBuilding.leaveNow`).
+   */
+  leaveNow(then: () => void): boolean {
+    const player = this.player;
+    if (!player || player.riding || !this.inside || this.ride || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.leaveInterior(), undefined, then);
+    return true;
   }
 
   /**

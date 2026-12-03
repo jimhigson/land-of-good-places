@@ -45,7 +45,7 @@ import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
 import { ActionChips } from './ui/ActionChips';
-import { ParkMap } from './ui/ParkMap';
+import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
 import { Transitions } from './ui/Transitions';
 import { MiniGameHost } from './minigames';
@@ -399,7 +399,7 @@ export class Game {
     // already put her somewhere on purpose. `world.attachPlayer` above runs
     // `ArrivalSequence.attachPlayer`, which seats her in the cat bus out at the
     // kerb; teleporting her to the spawn point immediately afterwards undid
-    // that, and then `camera.snapTo(this.player.position)` at the end of this
+    // that, and then `camera.snapToPlayer(this.player.position)` at the end of this
     // constructor snapped the camera to the **park**, not to the bus. Frame one
     // put her back in her seat and the camera spent the next half second gliding
     // across the park to find her — Jim, 7 August: *"the camera starts in the
@@ -738,11 +738,16 @@ export class Game {
       // Issue #309: a map tap that lands on an attraction (a ride, a stall, the
       // hotel lobby, a garden cart…) walks her to its stand point and uses it
       // on arrival, instead of the old flat refusal a solid collider used to
-      // get from `isReachable`. `useZoneNear` is built once `selection` exists
-      // below (referenced through a closure for the same reason `miniGames`
-      // is), and it is the *only* new "use this attraction" path — everything
-      // it calls is the ordinary walk-up-and-press-E plumbing.
-      useAttraction: (x, y, z) => this.useZoneNear(x, y, z),
+      // get from `isReachable`. `attractionNear` is built once `selection`
+      // exists below (referenced through a closure for the same reason
+      // `miniGames` is), and it is the *only* new "use this attraction" path —
+      // everything it calls is the ordinary walk-up-and-press-E plumbing.
+      attractionAt: (x, y, z) => this.attractionNear(x, y, z),
+      // #789: the map works from inside a building. Where she is in the park
+      // is her own feet, or the door of the building she is in; a pick from
+      // inside takes her out through that door first.
+      whereInPark: () => this.whereInPark(),
+      leaveBuilding: (then) => this.leaveBuilding(then),
     });
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
@@ -1272,10 +1277,10 @@ export class Game {
 
     // **On the bus from the very first frame drawn**, not eased towards it.
     // `player.position` is wherever she genuinely is by now — her seat, if the
-    // cat bus is bringing her in (see the spawn block above) — and `snapTo`
-    // skips the follow smoothing outright rather than shortening it, so there
+    // cat bus is bringing her in (see the spawn block above) — and
+    // `snapToPlayer` skips the follow smoothing outright rather than shortening it, so there
     // is no opening pan across a park she has not arrived at yet.
-    this.camera.snapTo(this.player.position);
+    this.camera.snapToPlayer(this.player.position);
     // `?perf=1` — the frame counted and shown (120 fps plan, step 0; see
     // `core/perfProbe.ts`). Without the flag the loop calls `tick` directly,
     // exactly as it always has: nothing is constructed, nothing is wrapped.
@@ -1494,14 +1499,58 @@ export class Game {
    * of what "using" it means, because arriving is what fires the doorway's
    * own crossing trigger (`Building`/`Hotel`'s `checkDoorways`), not a chip.
    */
-  private useZoneNear(x: number, y: number, z: number): boolean {
+  private attractionNear(x: number, y: number, z: number): (() => void) | null {
     const zone = pickInteractZone(this.currentZones(), x, y, z);
-    if (!zone) return false;
-    const actions = zone.actions?.() ?? [];
-    const primary = actions.find((action) => action.id === PRIMARY_ACTION) ?? actions[0];
-    if (primary) this.selection.commitZone(zone, primary);
-    else this.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
-    return true;
+    if (!zone) return null;
+    // Its actions read when it is used, not when it was picked: from inside a
+    // building that is once she is out of the door (#789), and what a zone
+    // offers can depend on where she stands.
+    return () => {
+      const actions = zone.actions?.() ?? [];
+      const primary = actions.find((action) => action.id === PRIMARY_ACTION) ?? actions[0];
+      if (primary) this.selection.commitZone(zone, primary);
+      else this.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
+    };
+  }
+
+  /**
+   * **Where she is in the park, as the map sees it** (#789): her own feet out
+   * in the park; inside a building, the door she would walk out of — its own
+   * `wayOut`, the spot the door puts her on. `null` from a space no building
+   * owns, or a building with no door into the park, so the map can refuse
+   * rather than guess.
+   */
+  private whereInPark(): ParkStand | null {
+    const { x, y, z } = this.player.position;
+    const space = spaceAt(x, z);
+    if (space === SPACE_GARDEN) return { x, y, z, facing: this.player.facing, inside: null };
+    const building = this.world.buildingOf(space);
+    const out = building?.wayOut() ?? null;
+    return building && out ? { ...out, inside: building } : null;
+  }
+
+  /**
+   * **Out of the building she is in, through its own front door** — the map's
+   * pick from inside (#789). The building's `leaveNow`: its door's own change
+   * of space and midpoint. `then` (the walk, or the attraction) runs once the
+   * iris has opened on her standing at the door, after the frame's zone list is
+   * forgotten — it was the room's, and the walk and the attraction it uses ask
+   * the park's. Not if something else has her by then: she is no longer in the
+   * park, or something is riding her.
+   */
+  private leaveBuilding(then: () => void): boolean {
+    const { x, z } = this.player.position;
+    const building = this.world.buildingOf(spaceAt(x, z));
+    if (!building) return false;
+    // No `tapNavigator.cancel()` here: a refused leave ("Not just now!") must
+    // not drop a walk she was on, and an accepted one goes through
+    // `SpaceManager.changeTo`, which cancels it (`cancelWalk`) itself.
+    return building.leaveNow(() => {
+      this.zoneCacheFrame = -1;
+      const at = this.player.position;
+      if (spaceAt(at.x, at.z) !== SPACE_GARDEN || this.player.riding) return;
+      then();
+    });
   }
 
   /**
@@ -1642,9 +1691,9 @@ export class Game {
   private interiorControls(): InteriorControls {
     return {
       cancelWalk: () => this.tapNavigator.cancel(),
-      iris: (midpoint, ready) => this.transitions.irisWipe(midpoint, undefined, ready),
+      iris: (midpoint, ready, opened) => this.transitions.irisWipe(midpoint, opened, ready),
       flash: () => this.transitions.flash(),
-      snapCamera: () => this.camera.snapTo(this.player.position),
+      snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
       openShop: (unitId) => this.shopping.openShopById(unitId),
@@ -1877,7 +1926,7 @@ export class Game {
           `${spot.moved.toFixed(2)} m, to (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)})`,
       );
     }
-    this.camera.snapTo(this.player.position);
+    this.camera.snapToPlayer(this.player.position);
   }
 
   /**
@@ -2442,7 +2491,15 @@ export class Game {
     // mid-drag cannot inherit an offset.
     if (this.lookAroundBlocked()) this.camera.cancelLook();
 
-    this.camera.update(this.frameContext, this.player.position, this.player.velocity, this.player.framePath);
+    // Her height, hat and all: the framing band (#790) keeps the top of her hat
+    // in shot as well as her feet, and the closest pinch is where she fits.
+    this.camera.update(
+      this.frameContext,
+      this.player.position,
+      this.player.velocity,
+      this.player.framePath,
+      this.player.topHeight,
+    );
     // Straight after the camera moves and before the sky is drawn: the stars,
     // the moon and the sun all slide with the park so the night sky reads as a
     // place a long way off rather than as wallpaper stuck to the screen. Fed

@@ -66,6 +66,13 @@ const FEAST_FOODS: readonly { kind: FeastProp; label: string; glyph: string }[] 
 ];
 
 export interface BuildingZoneState {
+  /**
+   * She is inside, on some deck. The way in is then not offered: the hotel,
+   * the library and the Reptile House all drop their door's zone while she is
+   * in them, and a map pick on the castle from its own roof took her out,
+   * walked her to the door and in again onto the mall (#794 review).
+   */
+  readonly inside: boolean;
   /** Current top surface of the trampoline pad, in world units. */
   readonly trampolineSurfaceY: number;
   /** Ground height at the facade's front door, out in the garden. */
@@ -117,17 +124,20 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   ];
 
   // The way in, out in the garden. A tap on the tower walks a child to the top
-  // of the front steps, and stepping over the threshold does the rest.
-  zones.push({
-    id: 'frontDoor',
-    label: 'The Big Building',
-    x: facadeX(1.5),
-    y: state.doorstepY,
-    z: facadeZ(BUILDING_HALF_Z + 1.4),
-    pickRadius: 3.4,
-    standX: facadeX(1.5),
-    standZ: facadeZ(BUILDING_HALF_Z - 0.7),
-  });
+  // of the front steps, and stepping over the threshold does the rest. Not
+  // while she is already in — see `BuildingZoneState.inside`.
+  if (!state.inside) {
+    zones.push({
+      id: 'frontDoor',
+      label: 'The Big Building',
+      x: facadeX(1.5),
+      y: state.doorstepY,
+      z: facadeZ(BUILDING_HALF_Z + 1.4),
+      pickRadius: 3.4,
+      standX: facadeX(1.5),
+      standZ: facadeZ(BUILDING_HALF_Z - 0.7),
+    });
+  }
 
   // The lift doors, once per floor. Each floor's alcove is at the same
   // floor-local spot but in that floor's **own space**, hundreds of metres from
