@@ -130,8 +130,11 @@ const REPLAN_ATTEMPTS = 1;
  */
 export const SHORTFALL_TOLERANCE = 1.6;
 
-/** A destination further than this is almost certainly a mis-tap on the sky. */
-const MAX_TARGET_DISTANCE = 90;
+/**
+ * A destination further than this is almost certainly a mis-tap on the sky.
+ * Exported for `check:tap-open-ground`, which skips a tap no walk would follow.
+ */
+export const MAX_TARGET_DISTANCE = 90;
 
 /**
  * A walk the game asked for rather than the player.
