@@ -38,7 +38,7 @@ Scratch: `scratchpad/claw-machine/`. Heavy jobs under `nice -n 15`, one at a tim
 4. [x] /claw-machine deep link
 5. [x] arcadeRoom.test.ts: reachability (control first) + outside probes at the machine
    (control: collider removed -> 225 cells flooded inside; red: collider 0.1x0.1 -> 48 cells, 32/32 probes inside)
-6. [~] draft PR #829 (base feat/arcade-791) opened; early preview to main once its preview comment lands
+6. [x] draft PR #829 (base feat/arcade-791); early preview sent to main 3 Dec (loaded + played headless first)
 7. [~] `check:claw-machine-browser` (scripts/check-claw-machine-browser.mts), in shard 12 as
    `check:served-claw-machine`; GREEN locally. Caught Esc pausing the park (fixed: Game excludes
    arcade.clawPlaying from the pause toggle; claw reads menu||cancel). Mutations A-D running
@@ -65,4 +65,13 @@ Scratch: `scratchpad/claw-machine/`. Heavy jobs under `nice -n 15`, one at a tim
   Their manifest entry renumbered #46 -> #47 in my merge (Keeb-Kerb took #46).
 
 ## Preview URLs
-- (none yet)
+- ef37d72: https://pr-829-ef37d72-land-of-good-places.blockstack.workers.dev/claw-machine (played a round headless: won, home, no page errors)
+- Screenshots: qa-screenshots branch, claw-machine/*.png (a8babcc3)
+
+## Mutations of check:claw-machine-browser (scratchpad mutations.sh)
+- A camera.release() removed: RED (camera stays hold, she is never let go, zoom 5.5)
+- B steering basis flipped: RED (all four keys move the claw the wrong way on screen)
+- D never wins (willSlip = true): RED (no win in 3 drops, no prize, camera never home)
+- C finger aim disabled: first run RED (both taps left the claw at rest); second run timed out
+  at boot (machine load ~45), so re-run it
+- Esc: a real bug the check caught on its first run (Esc paused the park instead); fixed
