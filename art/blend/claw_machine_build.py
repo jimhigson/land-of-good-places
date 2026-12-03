@@ -177,6 +177,41 @@ def emit(part: Part, coll, pivot=None, yaw_deg=None, smooth=True, sharp_deg=46.0
     return part.emit(coll, smooth=smooth, sharp_deg=sharp_deg)
 
 
+def prune(obj, *planes):
+    """Delete the hidden faces of an emitted node (ART_DIRECTION §7: delete, never nudge).
+
+    Each plane is ``(axis, sign, value)`` in game space: a face goes if its normal
+    is ``sign`` along ``axis`` and every one of its vertices lies at ``value`` on
+    that axis. Done after :func:`emit`, so the faces that stay keep the normals a
+    closed solid gave them. Each plane has to find at least one face.
+    """
+    import bmesh
+
+    to_world = obj.matrix_basis   # no parents; matrix_world is stale until the view layer updates
+    turn = to_world.to_3x3()
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    gone = []
+    for axis, sign, value in planes:
+        hit = []
+        for face in bm.faces:
+            n = G3.inverted() @ (turn @ face.normal)
+            if n[axis] * sign < 0.999:
+                continue
+            if all(abs((G3.inverted() @ (to_world @ v.co))[axis] - value) < 1e-5 for v in face.verts):
+                hit.append(face)
+        assert hit, f"{obj.name}: no face facing {'+' if sign > 0 else '-'}{'xyz'[axis]} at {value}"
+        gone.extend(f for f in hit if f not in gone)
+    bmesh.ops.delete(bm, geom=gone, context="FACES_ONLY")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    return len(gone)
+
+
 # =============================================================================
 # The cabinet
 # =============================================================================
@@ -188,7 +223,9 @@ def build_cabinet(coll):
     gbox(body, -C.BASE_X, C.BASE_X, -0.02, C.BASE_TOP_Y, C.BASE_Z[0], C.BASE_Z[1], C.BASE_RADIUS, 3, flat_bottom=True)
     # The roof housing: its underside is the case's ceiling.
     gbox(body, -C.BASE_X, C.BASE_X, C.GLASS_TOP_Y, C.ROOF_TOP_Y, C.BASE_Z[0], C.BASE_Z[1], 0.05, 3)
-    emit(body, coll)
+    # Hidden: the base's top lies inside the pit floor, and the case's ceiling faces
+    # down where the camera never looks (its ink hung 2 cm into the rails).
+    prune(emit(body, coll), (1, 1, C.BASE_TOP_Y), (1, -1, C.GLASS_TOP_Y))
 
     trim = Part("trim")
     # Corner posts, the glass planes through their middles.
@@ -214,20 +251,37 @@ def build_cabinet(coll):
     gbox(trim, dx1, dx1 + f, C.DOOR_BOTTOM_Y - f, C.DOOR_TOP_Y + f, *zf, 0.01)
     gbox(trim, dx0 - f + 0.004, dx1 + f - 0.004, C.DOOR_TOP_Y, C.DOOR_TOP_Y + f, zf[0], zf[1] - 0.003, 0.01)
     gbox(trim, dx0 - f + 0.004, dx1 + f - 0.004, C.DOOR_BOTTOM_Y - f, C.DOOR_BOTTOM_Y, zf[0], zf[1] - 0.003, 0.01)
-    # The coin slot's bezel.
+    # The coin box: stands well up off the ledge, so its top is nowhere near the ledge's.
     cx, cz = C.COIN_AT
-    gbox(trim, cx - C.COIN[0] / 2 - 0.012, cx + C.COIN[0] / 2 + 0.012, C.PANEL_Y - 0.004, C.PANEL_Y + 0.003,
-         cz - C.COIN[1] / 2 - 0.012, cz + C.COIN[1] / 2 + 0.012, 0.006)
-    emit(trim, coll)
+    pad, box_top, sink = C.COIN_BOX["pad"], C.PANEL_Y + C.COIN_BOX["top"], C.PANEL_Y - C.COIN_BOX["sink"]
+    gbox(trim, cx - C.COIN[0] / 2 - pad, cx + C.COIN[0] / 2 + pad, sink, box_top,
+         cz - C.COIN[1] / 2 - pad, cz + C.COIN[1] / 2 + pad, 0.008, flat_bottom=True)
+    prune(emit(trim, coll), (1, -1, sink))
 
     hollow = Part("hollow")
-    # Behind the door: a dark box set into the base, so the flap swings in onto darkness.
-    gbox(hollow, dx0, dx1, C.DOOR_BOTTOM_Y, C.DOOR_TOP_Y, front - 0.25, front + 0.006)
-    # Down the chute: a dark disc just above the pit floor inside the well.
+    # Behind the door: a dark face standing proud of the base, its edges tucked into the frame,
+    # so the flap swings out from darkness. Only its front can be seen.
+    tuck = 0.01
+    gbox(hollow, dx0 - tuck, dx1 + tuck, C.DOOR_BOTTOM_Y - tuck, C.DOOR_TOP_Y + tuck,
+         front - 0.01, front + C.HOLLOW_PROUD)
+    # Down the chute: a dark disc over the pit floor, its rim in the chute's wall. Only its top shows.
     r_in = C.CHUTE_RADIUS - C.CHUTE_WALL
-    verts, faces = tube(r_in - 0.002, 0.004, sides=C.CHUTE_SIDES, z0=0.0)
-    blender_at(hollow, verts, faces, C.CHUTE_X, C.PIT_FLOOR_Y + 0.002, C.CHUTE_Z)
-    emit(hollow, coll, smooth=False)
+    dark_y = C.PIT_FLOOR_Y + C.CHUTE_DARK_Y
+    verts, faces = tube(r_in + 0.004, 0.004, sides=C.CHUTE_SIDES, z0=-0.004)
+    blender_at(hollow, verts, faces, C.CHUTE_X, dark_y, C.CHUTE_Z)
+    obj = emit(hollow, coll, smooth=False)
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    # (Blender axes here: the game's +Z is −Y, its up is +Z.)
+    door = [f for f in bm.faces if f.normal.y < -0.999 and abs(f.calc_center_median().y + (front + C.HOLLOW_PROUD)) < 1e-5]
+    disc = [f for f in bm.faces if f.normal.z > 0.999 and abs(f.calc_center_median().z - dark_y) < 1e-5]
+    assert door and disc, f"hollow: found {len(door)} door faces and {len(disc)} chute faces to keep"
+    keep = set(door + disc)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in keep], context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
 
     floor = Part("pit-floor")
     gbox(floor, C.GLASS_MIN_X + 0.001, C.GLASS_MAX_X - 0.001, C.PIT_FLOOR_Y - C.PIT_THICK, C.PIT_FLOOR_Y,
@@ -239,8 +293,11 @@ def build_cabinet(coll):
     emit(ledge, coll)
 
     coin = Part("coin-slot")
-    gbox(coin, cx - C.COIN[0] / 2, cx + C.COIN[0] / 2, C.PANEL_Y - 0.002, C.PANEL_Y + 0.006, cz - C.COIN[1] / 2, cz + C.COIN[1] / 2, 0.004)
-    emit(coin, coll)
+    slot_top = C.PANEL_Y + C.COIN_BOX["top"] + C.COIN_PROUD
+    slot_bottom = C.PANEL_Y + C.COIN_BOX["top"] - 0.012
+    gbox(coin, cx - C.COIN[0] / 2, cx + C.COIN[0] / 2, slot_bottom, slot_top, cz - C.COIN[1] / 2, cz + C.COIN[1] / 2,
+         0.006, flat_bottom=True)
+    prune(emit(coin, coll), (1, -1, slot_bottom))   # inside the box
 
     art = Part("art")
     mid_z = (C.BASE_Z[0] + C.BASE_Z[1]) / 2
@@ -253,18 +310,23 @@ def build_cabinet(coll):
 
 def build_controls(coll):
     sx, sz = C.STICK_AT
-    stick = Part("joystick")
     washer_r, washer_h = C.STICK["washer"]
     shaft_r, shaft_h = C.STICK["shaft"]
+    # The base stays put (static, its bottom hidden in the ledge); the shaft and the ball tilt.
+    base = Part("joystick-base")
     verts, faces = tube(washer_r, washer_h, sides=20, z0=-0.002)
+    blender_at(base, verts, faces, sx, C.PANEL_Y, sz)
+    prune(emit(base, coll), (1, -1, C.PANEL_Y - 0.002))
+
+    stick = Part("joystick")
+    # The shaft's foot is buried in the base at any tilt, so its end cap is never seen.
+    top = C.PANEL_Y + 0.008 + shaft_h
+    verts, faces = tube(shaft_r, top - (C.PANEL_Y - 0.002), sides=12, z0=-0.002)
     blender_at(stick, verts, faces, sx, C.PANEL_Y, sz)
-    verts, faces = tube(shaft_r, shaft_h, sides=12, z0=washer_h - 0.004)
-    blender_at(stick, verts, faces, sx, C.PANEL_Y, sz)
-    emit(stick, coll, pivot=(sx, C.PANEL_Y, sz))
+    prune(emit(stick, coll, pivot=(sx, C.PANEL_Y, sz)), (1, -1, C.PANEL_Y - 0.002))
 
     ball = Part("joystick-ball")
     verts, faces = low_sphere(C.STICK["ball"], 16, 8, squash=(1.0, 0.92, 1.0))
-    top = C.PANEL_Y + washer_h - 0.004 + shaft_h
     game(ball, verts, faces, Matrix.Translation((sx, top + C.STICK["ball"] * 0.8, sz)))
     emit(ball, coll, pivot=(sx, C.PANEL_Y, sz))
 
@@ -278,20 +340,22 @@ def build_controls(coll):
     profile[-1] = (0.0, dome_h)
     verts, faces = revolve(profile, 24)
     blender_at(button, verts, faces, bx, C.PANEL_Y + rim_h - 0.006, bz)
-    emit(button, coll, pivot=(bx, C.PANEL_Y, bz))
+    # Hidden: the rim's foot (in the ledge) and the dome's underside (inside the rim).
+    prune(emit(button, coll, pivot=(bx, C.PANEL_Y, bz)), (1, -1, C.PANEL_Y - 0.002), (1, -1, C.PANEL_Y + rim_h - 0.006))
 
     flap = Part("chute-flap")
     front = C.BASE_Z[1]
-    zc = front + 0.015
-    gbox(flap, C.DOOR_X - C.DOOR_HALF_WIDTH + 0.006, C.DOOR_X + C.DOOR_HALF_WIDTH - 0.006,
-         C.DOOR_BOTTOM_Y + 0.006, C.DOOR_TOP_Y - 0.004, zc - C.DOOR_THICK / 2, zc + C.DOOR_THICK / 2, 0.006)
-    # The hinge barrel along its top edge, and a little grab ridge at the bottom.
-    hinge = Matrix.Rotation(math.pi / 2, 4, "Y")
-    verts, faces = tube(0.009, C.DOOR_HALF_WIDTH * 2 - 0.02, sides=10, z0=-(C.DOOR_HALF_WIDTH - 0.01))
-    blender_at(flap, verts, faces, C.DOOR_X, C.DOOR_TOP_Y, zc, rot=hinge)
+    zc = front + C.DOOR_OUT
+    half = C.DOOR_HALF_WIDTH - C.DOOR_GAP
+    back, flap_top = zc - C.DOOR_THICK / 2, C.DOOR_TOP_Y + C.DOOR_TUCK
+    # The flap hangs from inside the frame's top bar (its hinge), clear of the frame's sides.
+    gbox(flap, C.DOOR_X - half, C.DOOR_X + half, C.DOOR_BOTTOM_Y + 0.006, flap_top, back, zc + C.DOOR_THICK / 2, 0.006)
+    # A little grab ridge at the bottom, rooted in the flap.
     gbox(flap, C.DOOR_X - 0.06, C.DOOR_X + 0.06, C.DOOR_BOTTOM_Y + 0.03, C.DOOR_BOTTOM_Y + 0.05,
          zc, zc + C.DOOR_THICK / 2 + 0.012, 0.006)
-    emit(flap, coll, pivot=(C.DOOR_X, C.DOOR_TOP_Y, zc))
+    # Hidden: its back (behind the dark face, and facing away when open), its top (in the bar)
+    # and the ridge's back (inside the flap).
+    prune(emit(flap, coll, pivot=(C.DOOR_X, C.DOOR_TOP_Y, zc)), (2, -1, back), (1, 1, flap_top), (2, -1, zc))
 
 
 # =============================================================================
@@ -346,7 +410,7 @@ def build_glass(coll):
     torus = [((r_out - lip) + lip * math.cos(a), (C.CHUTE_TOP_Y - lip) + lip * math.sin(a)) for a in [k * TAU / 8 for k in range(8)]]
     verts, faces = revolve(torus, C.CHUTE_SIDES)
     blender_at(chute, verts, faces, C.CHUTE_X, 0.0, C.CHUTE_Z)
-    emit(chute, coll)
+    prune(emit(chute, coll), (1, -1, C.PIT_FLOOR_Y - 0.02))   # the foot, inside the pit floor
 
     lamp = Part("lamp")
     gbox(lamp, -0.5, 0.5, C.GLASS_TOP_Y - 0.016, C.GLASS_TOP_Y + 0.002, C.GLASS_MAX_Z - 0.10, C.GLASS_MAX_Z - 0.03, 0.006)
@@ -362,18 +426,19 @@ def build_gantry(coll):
     rails = Part("rails-z")
     for sign in (-1, 1):
         x = sign * C.RAIL_X
-        gbox(rails, x - C.RAIL_THICK / 2, x + C.RAIL_THICK / 2, *C.RAIL_Y, C.GLASS_MIN_Z + 0.005, C.GLASS_MAX_Z - 0.005, 0.006)
-        for z in (C.GLASS_MIN_Z + 0.09, C.CASE_Z, C.GLASS_MAX_Z - 0.09):
+        gbox(rails, x - C.RAIL_THICK / 2, x + C.RAIL_THICK / 2, *C.RAIL_Y, *C.RAIL_Z, 0.006)
+        for z in (C.RAIL_Z[0] + 0.03, C.CASE_Z, C.RAIL_Z[1] - 0.03):
             gbox(rails, x - 0.012, x + 0.012, C.RAIL_Y[1] - 0.004, C.GLASS_TOP_Y + 0.004, z - 0.02, z + 0.02)
     emit(rails, coll)
 
     rail = Part("rail-x")
     y0, y1 = C.RAIL_X_BAR_Y
-    gbox(rail, -C.RAIL_X, C.RAIL_X, y0, y1, C.REST_Z - 0.022, C.REST_Z + 0.022, 0.008)
+    bar = C.RAIL_X - C.BAR_TUCK
+    gbox(rail, -bar, bar, y0, y1, C.REST_Z - 0.022, C.REST_Z + 0.022, 0.008)
     for sign in (-1, 1):
         x = sign * C.RAIL_X
         gbox(rail, x - 0.03, x + 0.03, y0 - 0.005, y0 - 0.005 + C.TRUCK[1], C.REST_Z - C.TRUCK[0] / 2, C.REST_Z + C.TRUCK[0] / 2, 0.01)
-    emit(rail, coll, pivot=(0.0, (y0 + y1) / 2, C.REST_Z))
+    prune(emit(rail, coll, pivot=(0.0, (y0 + y1) / 2, C.REST_Z)), (0, 1, bar), (0, -1, -bar))   # the bar's ends, inside the trucks
 
     carriage = Part("carriage")
     cx, cy, cz = C.CARRIAGE
@@ -540,16 +605,18 @@ def build_marquee(coll):
 # =============================================================================
 
 
-def capsule_half(radius, segments, rings, top: bool, lip=True, wall=None):
+def capsule_half(radius, segments, rings, top: bool, wall=None, inner_rings=None):
     """One half of a capsule in game axes about the capsule's centre.
 
     Solid (``wall=None``, the pile's, which never open): a hemisphere closed at
     the seam. Hollow (``wall`` metres thick, the grabbable template's): a cup,
-    so the lid can swing back on whatever prize the game puts inside.
+    so the lid can swing back on whatever prize the game puts inside. Neither
+    has a lip band: the grabbable capsule is drawn eleven times over, so it
+    has to be light, and it should look like the pile it came from.
     """
     s = C.CAPSULE_SEAM
 
-    def arc(r):
+    def arc(r, rings=rings):
         start = math.asin(min(s / r, 0.5))
         pts = [(r * math.cos(start + (math.pi / 2 - start) * k / rings), r * math.sin(start + (math.pi / 2 - start) * k / rings))
                for k in range(rings + 1)]
@@ -561,24 +628,13 @@ def capsule_half(radius, segments, rings, top: bool, lip=True, wall=None):
         profile = [(0.0, s)] + outer[:-1] + [(0.0, radius)]
     else:
         # Up the outside, down the inside, and the rim closes it: the same winding as the solid half.
-        profile = outer + list(reversed(arc(radius - wall)))
+        profile = outer + list(reversed(arc(radius - wall, inner_rings or rings)))
     verts, faces = revolve(profile, segments)
     sign = 1.0 if top else -1.0
     out_v = [(v[0], v[2] * sign, -v[1]) for v in verts]
     if not top:
         faces = [tuple(reversed(f)) for f in faces]
-    parts = [(out_v, faces)]
-    if top and lip:
-        proud, tall = C.CAPSULE_LIP
-        z0 = s + 0.0005
-        if wall is None:
-            verts, faces = tube(radius + proud - 0.003, tall, sides=segments, z0=z0)
-        else:
-            # A ring, not a disc: a solid band would put a lid across the cup's mouth.
-            inside, outside = radius - wall + 0.003, radius + proud - 0.003
-            verts, faces = revolve([(inside, z0), (outside, z0), (outside, z0 + tall), (inside, z0 + tall)], segments)
-        parts.append(([(v[0], v[2], -v[1]) for v in verts], faces))
-    return parts
+    return [(out_v, faces)]
 
 
 def drop_pile(rng: random.Random):
@@ -634,7 +690,8 @@ def build_prizes(coll):
     # lid's is its hinge, on the seam at the back, so it swings up and away from her.
     for name, top in (("prize-capsule-top", True), ("prize-capsule-bottom", False)):
         part = Part(name)
-        for verts, faces in capsule_half(C.PRIZE_RADIUS, *C.TEMPLATE_SEGMENTS, top, wall=C.CAPSULE_WALL):
+        segments, rings, inner = C.TEMPLATE_SEGMENTS
+        for verts, faces in capsule_half(C.PRIZE_RADIUS, segments, rings, top, wall=C.CAPSULE_WALL, inner_rings=inner):
             game(part, verts, faces, Matrix.Translation(template))
         emit(part, coll, pivot=tuple(template + capsule_hinge() if top else template))
 
@@ -643,7 +700,7 @@ def build_prizes(coll):
     for i, c in enumerate(pile):
         tilt = Matrix.Rotation(rng.uniform(0, TAU), 4, "Y") @ Matrix.Rotation(rng.uniform(0.0, 2.2), 4, "X")
         place = Matrix.Translation(c) @ tilt
-        for verts, faces in capsule_half(C.PRIZE_RADIUS, *C.PILE_SEGMENTS, True, lip=False):
+        for verts, faces in capsule_half(C.PRIZE_RADIUS, *C.PILE_SEGMENTS, True):
             game(tops[i % 4], verts, faces, place)
         for verts, faces in capsule_half(C.PRIZE_RADIUS, *C.PILE_SEGMENTS, False):
             game(bottom, verts, faces, place)
@@ -788,9 +845,8 @@ def assert_machine(centres, template) -> dict:
     near(radius, C.PRIZE_RADIUS, "CLAW_PRIZE_RADIUS", 1e-3)
     near((pivot("prize-capsule-bottom") - template).length, 0.0, "the bottom cup's origin is the capsule's centre")
     near((pivot("prize-capsule-top") - template - capsule_hinge()).length, 0.0, "the lid's origin is its hinge")
-    # The lid swings clear: how far it opens (5° steps) before any lid vertex is
-    # inside the bottom cup (below the seam, within the capsule's radius). Its
-    # lip stands proud of the shell, so past about 150° it folds onto the cup.
+    # The lid swings clear: how far it opens (5° steps, up to flat open behind) before any
+    # lid vertex is inside the bottom cup (below the seam, within the capsule's radius).
     hinge = pivot("prize-capsule-top")
     lid = [to_game(v) - hinge for v in world_verts(objs["prize-capsule-top"])]
 
@@ -854,7 +910,7 @@ def main() -> None:
     machine = [n for n in names if not n.startswith("prize-")]
     pile = [n for n in names if n.startswith("prize-pile-")]
     capsule = [n for n in names if n.startswith("prize-capsule-")]
-    budget = {"machine": (triangles(machine), 9000), "pile": (triangles(pile), 10000), "capsule": (triangles(capsule), 2800)}
+    budget = {"machine": (triangles(machine), 9000), "pile": (triangles(pile), 10000), "capsule": (triangles(capsule), 500)}
     print(summarise())
     for what, (got, cap) in budget.items():
         assert got <= cap, f"the {what} is {got} triangles, over its {cap}"
