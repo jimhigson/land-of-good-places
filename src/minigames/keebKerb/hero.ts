@@ -1,12 +1,11 @@
 import { Group } from 'three';
 import { ABILITIES, type Ability } from './abilities';
-import { createKeebKerbFigure, type KeebKerbExpression } from './figure';
+import type { KeebKerbExpression } from './figure';
 import type { KeebKerbAsset } from './glbAsset';
-import { createKeebKerbGlbFigure } from './glbFigure';
 import { createOutfit, plainStance, type Outfit } from './outfits';
 import { Persona, type PersonaAct } from './personas';
 import { TrinketKit } from './trinkets';
-import { TUNING } from './tuning';
+import { createKeebKerbFigure, createKeebKerbGlbFigure, TUNING } from './gameKit';
 
 /**
  * **Keeb-Kerb in the game**: the 3D Artist's figure (`glbFigure.ts`, from the

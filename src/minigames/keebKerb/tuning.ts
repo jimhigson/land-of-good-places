@@ -117,6 +117,12 @@ export const TUNING = {
   clearPause: 0.6,
   /** A card ignores presses for this long, so a held button does not skip it. was 0.8 */
   cardLockout: 0.5,
+  /**
+   * The finale's card ignores presses for longer: it is the whole game's
+   * payoff, and a jump still being mashed as she reaches the last goal must
+   * not close it before she has seen it (QA, 2 December).
+   */
+  finaleLockout: 2,
   /** Camera lag: seconds to close most of the gap, across, and up or down on the ground and in the air. was 0.18, 0.22, 0.4 */
   cameraLagX: 0.12,
   cameraLagGround: 0.15,

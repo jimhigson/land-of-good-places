@@ -117,6 +117,8 @@ const LAZY_MODULES = [
   // hero) or once she owns it (the pet), never at boot.
   'src/minigames/keebKerb/glbAsset.ts',
   'src/minigames/keebKerb/glbFigure.ts',
+  'src/minigames/keebKerb/figureKit.ts',
+  'src/minigames/keebKerb/gameKit.ts',
   'src/art/assets/keebKerbPersonas.json',
   'src/art/assets/keebKerbGlb.ts',
   'src/art/assets/keebKerbLowGlb.ts',
@@ -157,6 +159,34 @@ const MiB = 1024 * 1024;
 const BOOT_CHUNK_BUDGET = Math.round(PRECACHE_FILE_LIMIT_BYTES * 0.6);
 /** The whole boot set, every chunk together. */
 const BOOT_SET_BUDGET = Math.round(5 * MiB);
+
+/**
+ * **Lazy kits**: what two lazy chunks both need, as one chunk of its own that
+ * each reaches only with `await import()` of the kit's entry (through a
+ * `chunkPart`), so it is fetched, and retried, like any lazy chunk. Every
+ * module a kit holds must be in the chunk of its entry (or in the boot, which
+ * is loaded before anything lazy: the keychain puts Keeb-Kerb's primitive
+ * figure and ears there), and that chunk must be a dynamic entry named after
+ * it. A static import of one of them from either
+ * side splits it into a third chunk the two share: clause 4 fails on that, and
+ * this names which kit module escaped.
+ */
+const LAZY_KITS = [
+  {
+    // Keeb-Kerb's reader, builder, tables and ear tuning: the game (#791, through
+    // `gameKit.ts`) and the pet (#801).
+    entry: 'src/minigames/keebKerb/figureKit.ts',
+    holds: [
+      'src/minigames/keebKerb/glbAsset.ts',
+      'src/minigames/keebKerb/glbFigure.ts',
+      'src/minigames/keebKerb/tuning.ts',
+      'src/minigames/keebKerb/earChain.ts',
+      'src/minigames/keebKerb/figure.ts',
+      'src/minigames/keebKerb/look.ts',
+      'src/art/assets/keebKerbPersonas.json',
+    ],
+  },
+];
 
 interface ChunkFacts {
   readonly fileName: string;
@@ -280,6 +310,28 @@ try {
       }
     }
   }
+  // ------------------------------------------- 5. each lazy kit is one chunk
+  for (const kit of LAZY_KITS) {
+    const home = byModule.get(kit.entry);
+    const stem = kit.entry.replace(/^.*\//, '').replace(/\.ts$/, '');
+    if (!home) {
+      failures.push(`control: no chunk holds the kit ${kit.entry} — this clause asserts nothing for it`);
+      continue;
+    }
+    if (!home.isDynamicEntry || !home.fileName.includes(stem)) {
+      failures.push(`the kit ${kit.entry} is in ${home.fileName}, which is not its own dynamic chunk — something imports it statically`);
+    }
+    for (const held of kit.holds) {
+      const where = byModule.get(held);
+      if (where !== home && !(where && boot.has(where.fileName))) {
+        failures.push(
+          `${held} is in ${where?.fileName ?? 'no chunk'}, not the kit's ${home.fileName} — something reaches it with a static import ` +
+            `instead of through ${kit.entry}`,
+        );
+      }
+    }
+  }
+
   // Every `chunkPart(name, source, () => import(spec))` names, as `source`, the
   // module it imports, and the build wrote a chunk for it into the map a retry
   // reads (`lazy-chunks-<version>.json`).
@@ -316,7 +368,7 @@ try {
     `check:boot-chunk: boot set ${boot.size} chunks, ${kb(bootBytes)} (budget ${kb(BOOT_SET_BUDGET)}); ` +
       `largest ${bootList[0]?.fileName} ${kb(bootList[0]?.bytes ?? 0)} (budget ${kb(BOOT_CHUNK_BUDGET)}); ` +
       `${chunks.size - boot.size} lazy chunks, ${kb(lazyBytes)}; ${LAZY_MODULES.length} lazy modules asserted; ` +
-      `${calls} chunkPart sources matched to the build's map\n`,
+      `${calls} chunkPart sources matched to the build's map; ${LAZY_KITS.length} lazy kit(s) each one chunk\n`,
   );
   for (const chunk of bootList) process.stderr.write(`  boot  ${kb(chunk.bytes).padStart(8)}  ${chunk.fileName}\n`);
   if (process.argv.includes('--report')) {
