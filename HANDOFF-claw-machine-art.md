@@ -10,7 +10,7 @@ These are done and pushed:
 - the build, export, pack and render scripts;
 - the glb and module;
 - the contract (`art/blend/CLAW_MACHINE_CONTRACT.md`);
-- ASSET_MANIFEST #46.
+- ASSET_MANIFEST #47. The arcade is #45 and Keeb-Kerb #46 once the branches meet.
 
 The coordinator saw the blockout and approved the look. Jim has not yet
 chosen the prize, so the capsule is generic: two cups with a hinged lid.
@@ -34,6 +34,22 @@ chosen the prize, so the capsule is generic: two cups with a hinged lid.
   zoom; at 20 × 5 the glb was 596 KB.
 - **Glass opacity 0.12, shine 0.35.** At 0.2, the pile seen through the glass
   looked washed out.
+
+## #829: coplanar seams (3 Dec)
+
+`check:coplanar` found 7 seams. At a5340160 the engineer's probe reports 0;
+the steps to rerun it are below. Hidden faces are deleted after emitting, by
+`prune()` in the build. The capsule went from 2016 to 448 triangles, because
+`check:render-budget` was red. `joystick-base` is a new static node.
+
+Rerunning the probe:
+- The probe is `.cache/claw/coplanar.mts`, in the engineer's worktree
+  (gitignored).
+- Copy it into a scratch worktree checked out at `origin/feat/claw-machine-825`.
+- Copy in this branch's `clawMachineGlb.ts`, `clawMachineStyles.ts` and
+  `clawMachineDimensions.ts`.
+- Run it with
+  `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs .cache/claw/coplanar.mts`.
 
 ## To regenerate
 

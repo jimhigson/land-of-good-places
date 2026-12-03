@@ -70,7 +70,7 @@ export const CLAW_PRONG_GRIP = 0.19;
 export const CLAW_PRIZE_RADIUS = 0.09;
 /** Inside the cups: any prize fits if it stays within this of the bottom's origin. */
 export const CLAW_PRIZE_ROOM = 0.083;
-/** The lid opens by turning about its own local X by minus up to this. Further, its lip folds onto the cup. */
+/** The lid opens by turning about its own local X by minus up to this. The build proves it clear of the cup. */
 export const CLAW_CAPSULE_LID_OPEN = 2.4;
 /** The chute: a round well in the front-left corner (her left hand), inside the play area. */
 export const CLAW_CHUTE_X = -0.48;

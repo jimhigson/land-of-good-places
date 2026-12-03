@@ -44,14 +44,14 @@ On a loaded Mac, run Blender under `nice -n 15`.
 
 ## Nodes
 
-There are 39 mesh nodes, with no parents, one mesh each, no materials and no
+There are 40 mesh nodes, with no parents, one mesh each, no materials and no
 vertex colours. **Each node is one colour role**, and its row in
 `clawMachineStyles.ts` has the same name. The export asserts that the two sets
 are equal.
 
 **Static, at the identity transform:**
 
-- cabinet: `body`, `trim`, `art`, `panel`, `hollow`, `pit-floor`, `chute`, `lamp`, `rails-z`;
+- cabinet: `body`, `trim`, `art`, `panel`, `hollow`, `pit-floor`, `chute`, `lamp`, `rails-z`, `joystick-base` (the stick's disc on the ledge);
 - glass: `glass-front|back|left|right`, `shine`;
 - marquee: `marquee`, `marquee-panel`, `marquee-stars`, `bulbs-a|b`, `topper`;
 - the pile: `prize-pile-top-0..3`, `prize-pile-bottom`.
@@ -61,7 +61,7 @@ translation in the glb; read them from the glb, not from this table.
 
 | node | pivot (rest) | how to drive it |
 | --- | --- | --- |
-| `joystick` | stick base on the ledge (−0.28, 0.96, 0.62) | tilt about X and Z |
+| `joystick` | the shaft, pivoted at the stick's base on the ledge (−0.28, 0.96, 0.62) | tilt about X and Z; its foot stays buried in `joystick-base`, which does not move |
 | `joystick-ball` | **the same pivot as `joystick`** | give it the same rotation as `joystick` |
 | `drop-button` | its base on the ledge (0.24, 0.96, 0.62) | press by scaling Y to about 0.6; it stays seated |
 | `chute-flap` | its hinge, top edge (−0.48, 0.615, 0.535) | turn about local X by **−0 to −`CLAW_DOOR_OPEN`** (0.85) to swing it out to her; it stays inside the footprint (asserted) |
@@ -100,7 +100,10 @@ translation in the glb; read them from the glb, not from this table.
     `CLAW_PRIZE_ROOM` (0.083) of this node's origin.
   - `prize-capsule-top` is the lid, hinged on the seam at the back (−Z), so it
     swings up and away from her. The build measures that the lid swings clear
-    to 140°, and the leaf allows 2.4 rad (138°).
+    all the way to 180°, and the leaf allows 2.4 rad (138°).
+  - Each cup is about 220 triangles (16 round, 4 rings outside and 3 inside),
+    with no lip band, so a capsule out of the pit looks like the ones still
+    in it.
   - See `capsule-open.png`.
   - It rests on top of the pile near the claw's rest spot: the bottom cup's
     origin is at (−0.087, 1.2015, −0.158). The pile does not include it, so
@@ -125,13 +128,45 @@ translation in the glb; read them from the glb, not from this table.
 - **Outline** thickness is per row, in metres, for the inverted-hull ink. Glow
   rows and glass rows have none.
 
-## Budget (at 3dc32c3a)
+## Budget (at a5340160)
 
 | part | triangles | cap (asserted) |
 | --- | --- | --- |
-| machine | 8 772 | 9 000 |
+| machine | 8 436 | 9 000 |
 | pile | 9 216 | 10 000 |
-| capsule | 2 016 | 2 800 |
+| capsule | 448 | 500 |
 
-The glb is 484.3 KB (219 KB gzipped). As a module it is 645.7 KB
-(242 KB gzipped), against the packer's 560 KB budget for the glb.
+The glb is 443.3 KB (203 KB gzipped). As a module it is 591.0 KB
+(225 KB gzipped), against the packer's 560 KB budget for the glb.
+
+## No coplanar faces (#829)
+
+`check:coplanar` counts any two same-facing faces within 1 cm of each other,
+ink hulls included. At a5340160, the claw engineer's probe gives **0 pairs**;
+on the glb before, it gave 7. The probe sweeps `createClawMachine()` plus a
+capsule with the gate's own `sweepCoplanar`. A per-part sweep with the game's
+smooth hull also gives 0.
+
+These faces are hidden, so the build deletes them after emitting (`prune`)
+rather than nudging them:
+- the flap's back and its top, and the grab ridge's back;
+- the case's ceiling, and the base's top (under the pit floor);
+- the chute's foot;
+- the bottoms of the joystick base, the shaft, and the button's rim and dome;
+- the bottoms of the coin box and the slot;
+- the x-rail bar's ends;
+- every face of `hollow` except the dark face behind the door and the disc
+  down the chute.
+
+Where a visible face would have sat within 1 cm of another, the shape moved
+instead:
+- the flap is 2.6 cm in from the frame on each side, clear of the frame's
+  1.4 cm ink;
+- the coin slot stands 1.2 cm out of a 3 cm coin box;
+- the z-rails stop short of the corner posts and run at x ±0.64;
+- the trucks stand 1.5 cm over the z-rails;
+- the dark face behind the door stands 1.2 cm proud of the base, and 1.3 cm
+  behind the flap's front.
+
+**The case has no ceiling.** A camera looking up into the case from inside it
+would see through the roof. The game's camera only ever looks down.

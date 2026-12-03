@@ -101,28 +101,42 @@ LEDGE_BACK_Z = 0.44
 LEDGE_BOTTOM_Y = 0.86
 LEDGE_RADIUS = 0.04
 STICK_AT = (-0.28, 0.62)            # (x, z) on the ledge
-STICK = dict(washer=(0.05, 0.012), shaft=(0.014, 0.13), ball=0.045)
+STICK = dict(washer=(0.05, 0.016), shaft=(0.014, 0.13), ball=0.045)   # the washer is `joystick-base`, static
 BUTTON_AT = (0.24, 0.62)
 BUTTON = dict(rim=(0.075, 0.016), dome=(0.06, 0.036))
 COIN_AT = (0.54, 0.70)
-COIN = (0.09, 0.035)                # the slot's lamp: width, depth
+COIN = (0.07, 0.016)                # the glowing slot: width, depth. It stands up out of the coin box.
+COIN_BOX = dict(pad=0.016, top=0.03, sink=0.004)   # the lemon box round it: margin, height over the ledge
+COIN_PROUD = 0.012                  # the slot's top over the box's top
 
 # The prize door under the chute, in the base's front face.
 DOOR_FRAME = 0.035                  # the lemon frame's bar width
 DOOR_FRAME_PROUD = 0.035
-DOOR_THICK = 0.014
+DOOR_THICK = 0.02
+DOOR_OUT = 0.015                    # the flap's middle (and its hinge) out from the base's front
+#: The flap stands this far in from the frame each side. It has to clear the frame's ink by more
+#: than the coplanar tolerance (1 cm), or the flap's sides fight the hull (`check:coplanar`).
+DOOR_GAP = 0.026
+#: The flap runs up into the frame's top bar by this, so its top face is hidden inside the bar.
+DOOR_TUCK = 0.01
+#: The dark face behind the door stands this far proud of the base's front: clear of the base's
+#: face and of the flap's front by more than the coplanar tolerance.
+HOLLOW_PROUD = 0.012
 
 # The chute well.
 CHUTE_WALL = 0.022
 CHUTE_LIP = 0.016                   # the rolled rim's tube radius
 CHUTE_SIDES = 24
+CHUTE_DARK_Y = 0.016                # the dark disc down the chute, over the pit floor's top
 
 # The gantry.
-RAIL_X = 0.66                       # the two z-rails run at x = ±this
+RAIL_X = 0.64                       # the two z-rails run at x = ±this: the trucks clear the head lips' ink by 1.8 cm
+RAIL_Z = (-0.605, 0.39)             # ... and stop short of the corner posts' ink by more than 1 cm
 RAIL_Y = (2.04, 2.075)
 RAIL_THICK = 0.035
 RAIL_X_BAR_Y = (1.99, 2.035)        # the x-rail hangs below the z-rails
-TRUCK = (0.07, 0.10)                # the x-rail's end trucks: length in z, height
+TRUCK = (0.07, 0.105)               # the x-rail's end trucks: length in z, height (top 1.5 cm over the z-rails)
+BAR_TUCK = 0.027                    # the x-rail's bar ends this far inside the trucks' centres, clear of the z-rails' ink
 CARRIAGE = (0.16, 0.10, 0.16)       # x, y, z; its underside is GANTRY_Y
 CABLE_RADIUS = 0.009
 
@@ -155,9 +169,8 @@ PILE_COUNT = 36
 PILE_TOP_Y = 1.40                   # no capsule reaches higher, so the open claw at rest clears the pile
 PRIZE_GAP = 0.004                   # between capsules, and to the glass and the chute
 CAPSULE_SEAM = 0.003                # half the gap between a capsule's two halves
-CAPSULE_LIP = (0.006, 0.01)         # the top half's lip band: proud, tall
 CAPSULE_WALL = PRIZE_RADIUS - PRIZE_ROOM   # the grabbable capsule's shell: it opens, so its halves are cups
-TEMPLATE_SEGMENTS = (28, 8)         # the grabbable capsule: round, rings per half
+TEMPLATE_SEGMENTS = (16, 4, 3)      # the grabbable capsule: round, outer rings, inner rings per cup (~200 triangles a cup)
 PILE_SEGMENTS = (16, 4)             # the pile's capsules: many, but the zoom comes in close on them too
 
 
@@ -197,3 +210,6 @@ assert ROOF_TOP_Y > JUMP_APEX_HEIGHT + 0.5, "the roof is in jumping reach, so th
 #: contract asks for one filled box over the whole footprint, ledge included.
 assert PANEL_Y < JUMP_APEX_HEIGHT
 assert DOOR_TOP_Y < LEDGE_BOTTOM_Y, "the prize door runs up into the ledge"
+assert DOOR_GAP - style_rows()["trim"]["outline"] > 0.0105, "the flap's sides are within 1 cm of the door frame's ink"
+assert DOOR_OUT + DOOR_THICK / 2 - HOLLOW_PROUD > 0.0105 and HOLLOW_PROUD > 0.0105, (
+    "the dark face behind the door is within 1 cm of the base's front or of the flap's front")
