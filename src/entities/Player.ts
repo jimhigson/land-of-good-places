@@ -1281,44 +1281,71 @@ export class Player implements GameSystem {
     // extra sub-step: a moving walkway that ever carried her a wall's width in
     // a frame should not be able to carry her through one.
     //
-    // A shove meets the world as her own walk met it this frame, on two
-    // counts. On the default park a child of the crowd (Rumi) brushing past
-    // the Sunny Side bench threw her off the seat both ways (check:solids, up
-    // onto a station's bench):
-    // - Walking into a step, her walk lets her body into its face
-    //   (`walkingOntoStep`). A shove resolved without that ceiling met the
-    //   face as a wall: a 0.04 m shove put her 0.6 m back. Only while her
-    //   walk is stepping: a shove is not her walking, and it never climbs her
-    //   onto what she was not already walking onto. And never from a child
-    //   sat on a seat (`fromASeat`): what she sits on is taken, so it is a
-    //   wall to the player, and the shove holds her off it as it always has
-    //   (check:library, a seated child is furniture: nobody climbs onto an
-    //   occupied cushion).
-    // - Standing, her feet are on the surface she stands on, not at her drawn
-    //   height, which damps up behind them (`resolve`'s `feetY`). A shove
-    //   asked at her drawn height, just up onto the seat and drawn 0.3 m
-    //   under it, met the seat she stood on as a wall: a 0.05 m shove put her
-    //   0.8 m off it.
-    const stepping = this.walkStepping && !fromASeat;
-    if (stepping) {
-      this.moveFollowing = true;
-      this.moveFromX = this.position.x;
-      this.moveFromZ = this.position.z;
-      this.moveReference = this.groundHeight;
-    }
-    this.collision.resolveMovement(
+    // A shove meets the world as her own walk met it this frame — the same
+    // ask, {@link resolveMove}. On the default park a child of the crowd
+    // (Rumi) brushing past the Sunny Side bench threw her off the seat both
+    // ways when it did not (check:solids, up onto a station's bench): a shove
+    // asked without the step her walk was taking met the seat's face as a
+    // wall (0.04 m shoved, 0.6 m moved), and one asked at her drawn height
+    // met the seat she stood on as a wall (0.05 m shoved, 0.8 m moved).
+    //
+    // The step is her walk's own verdict (`walkStepping`), never a shove's:
+    // a shove is not her walking, and never climbs her onto what she was not
+    // already walking onto. And never from a child sat on a seat
+    // (`fromASeat`): what she sits on is taken, so it is a wall to the
+    // player, and the shove holds her off it as it always has (check:library,
+    // a seated child is furniture: nobody climbs onto an occupied cushion).
+    this.resolveMove(dx, dz, Infinity, this.walkStepping && !fromASeat);
+    this.group.position.copy(this.position);
+  }
+
+  /** The height a move starts from: the surface she stands on, or her own height in the air. */
+  private moveStart(): number {
+    return this.airborne ? this.position.y : this.groundHeight;
+  }
+
+  /**
+   * **How she meets the world moving `(dx, dz)` from where she is** — the one
+   * ask her walk ({@link update}) and a shove ({@link nudge}) both make, so the
+   * two cannot drift apart (#826 review: the shove was a hand copy of the
+   * walk's call, kept in step by a comment):
+   *
+   * - her radius, her hop, and her whole body, feet to the top of her head (a
+   *   solid that begins above her — a canopy, the underside of a rail's deck —
+   *   meets her only once her head is up there with it);
+   * - standing, her feet on the surface she stands on, not her drawn height
+   *   damping up to it behind them (`CollisionWorld.resolve`'s `feetY`: the
+   *   foyer log's shuttle);
+   * - a step's face let into her body only while `stepping` — the verdict of
+   *   her walk (`walkingOntoStep`), asked from the same carried reference this
+   *   sets up.
+   *
+   * What differs is the caller's: `dt` (her frame's, for the walk; none for a
+   * shove) and `onStep`, the walk's ground following.
+   *
+   * The sub-steps' shared state lives in fields, read by callbacks bound once
+   * at construction (`followSample`, `stepCeilingHere`): a closure per call
+   * was garbage once a stride, several strides a frame during a dash (#745).
+   */
+  private resolveMove(dx: number, dz: number, dt: number, stepping: boolean, onStep?: (at: Vector3) => void): ReturnType<CollisionWorld['resolveMovement']> {
+    const following = !this.airborne;
+    this.moveFollowing = following;
+    this.moveReference = this.moveStart();
+    this.moveGroundY = this.moveReference;
+    this.moveFromX = this.position.x;
+    this.moveFromZ = this.position.z;
+    return this.collision.resolveMovement(
       this.position,
       dx,
       dz,
       PLAYER_RADIUS,
       this.hopClearance,
-      Infinity,
-      undefined,
+      dt,
+      onStep,
       stepping ? this.stepCeilingHere : undefined,
       KID_HEIGHT,
-      this.airborne ? undefined : Math.max(this.position.y, this.groundHeight),
+      following ? Math.max(this.position.y, this.groundHeight) : undefined,
     );
-    this.group.position.copy(this.position);
   }
 
   /**
@@ -1716,17 +1743,8 @@ export class Player implements GameSystem {
     // direction; what spread is left is the damped height's lag over the
     // ground on a run downhill (see the take-off below), inside every guard's
     // margin.
-    // The sample state the sub-steps below share lives in fields, read by
-    // callbacks bound once at construction (`followSample`, `stepCeilingHere`):
-    // a closure per call was garbage once a stride, several strides a frame
-    // during a dash (#745). Same arithmetic, same order.
     const following = !this.airborne;
-    this.moveFollowing = following;
-    this.moveReference = following ? this.groundHeight : this.position.y;
-    this.moveGroundY = this.moveReference;
-    this.moveFromX = this.position.x;
-    this.moveFromZ = this.position.z;
-    const reference = this.moveReference;
+    const reference = this.moveStart();
     // --- stepping up onto a solid --------------------------------------------
     // A solid's top within one step of the surface she stands on is climbed
     // exactly as a deck of that height is — walking into a 0.44 m bench puts
@@ -1754,24 +1772,7 @@ export class Player implements GameSystem {
         this.feetFromStep,
       );
     this.walkStepping = stepping;
-    const { clearedWall, escorting, corrected } = this.collision.resolveMovement(
-      this.position,
-      this.velocity.x * dt,
-      this.velocity.z * dt,
-      PLAYER_RADIUS,
-      this.hopClearance,
-      dt,
-      this.followSample,
-      stepping ? this.stepCeilingHere : undefined,
-      // Her whole body, feet to the top of her head: a solid that begins above
-      // her (a canopy, the underside of a rail's deck) meets her only once her
-      // head is up there with it.
-      KID_HEIGHT,
-      // Standing, her feet are on the surface she stands on — not her drawn
-      // height, damping up to it behind them (see `CollisionWorld.resolve`'s
-      // `feetY`: the foyer log's shuttle).
-      following ? Math.max(this.position.y, this.groundHeight) : undefined,
-    );
+    const { clearedWall, escorting, corrected } = this.resolveMove(this.velocity.x * dt, this.velocity.z * dt, dt, stepping, this.followSample);
 
     let groundY = this.moveGroundY;
 
