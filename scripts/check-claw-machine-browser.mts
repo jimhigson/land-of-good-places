@@ -83,6 +83,14 @@ interface ClawState {
   prize: [number, number] | null;
   /** The glass case's eight corners, NDC: the largest |x| and |y| among them. */
   caseReach: [number, number];
+  /** The glass case's box on screen, NDC: min x, max x, min y, max y. */
+  caseBox: [number, number, number, number];
+  /**
+   * Her drawn box on screen, NDC (min x, max x, min y, max y) — every mesh of
+   * hers that is drawn, hat and hair and anything she holds — or null when
+   * none of her is. Any of her behind the eye counts as the whole screen.
+   */
+  herBox: [number, number, number, number] | null;
 }
 
 async function state(page: Page): Promise<ClawState> {
@@ -101,10 +109,47 @@ async function state(page: Page): Promise<ClawState> {
     const head = c.placed.model.claw.getWorldPosition(new V()).project(camera);
     let reachX = 0;
     let reachY = 0;
+    const caseBox: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
     for (let i = 0; i < 8; i += 1) {
       const [x, y] = ndc(new V(i & 1 ? 0.72 : -0.72, i & 2 ? 2.12 : 0.975, i & 4 ? 0.5 : -0.72));
       reachX = Math.max(reachX, Math.abs(x));
       reachY = Math.max(reachY, Math.abs(y));
+      caseBox[0] = Math.min(caseBox[0], x);
+      caseBox[1] = Math.max(caseBox[1], x);
+      caseBox[2] = Math.min(caseBox[2], y);
+      caseBox[3] = Math.max(caseBox[3], y);
+    }
+    // Her, as drawn: a mesh counts only if it and every one of its parents is visible.
+    const drawn = (object: any): boolean => {
+      for (let at = object; at; at = at.parent) if (!at.visible) return false;
+      return true;
+    };
+    camera.updateMatrixWorld();
+    let herBox: [number, number, number, number] | null = null;
+    if (drawn(g.player.group)) {
+      const box: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
+      let behind = false;
+      g.player.group.updateWorldMatrix(true, true);
+      g.player.group.traverse((mesh: any) => {
+        if (!mesh.isMesh || !drawn(mesh)) return;
+        const geometry = mesh.geometry;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        const b = geometry.boundingBox;
+        for (let i = 0; i < 8; i += 1) {
+          const v = new V(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(mesh.matrixWorld);
+          if (v.clone().applyMatrix4(camera.matrixWorldInverse).z > -camera.near) {
+            behind = true;
+            continue;
+          }
+          v.project(camera);
+          box[0] = Math.min(box[0], v.x);
+          box[1] = Math.max(box[1], v.x);
+          box[2] = Math.min(box[2], v.y);
+          box[3] = Math.max(box[3], v.y);
+        }
+      });
+      if (behind) herBox = [-1, 1, -1, 1];
+      else if (box[0] <= box[1]) herBox = box;
     }
     const sprite = root.getObjectByName('claw-prize');
     const prize = sprite?.visible ? (sprite.getWorldPosition(new V()).project(camera) as { x: number; y: number }) : null;
@@ -128,6 +173,8 @@ async function state(page: Page): Promise<ClawState> {
       clawNdc: [head.x, head.y],
       prize: prize ? [prize.x, prize.y] : null,
       caseReach: [reachX, reachY],
+      caseBox,
+      herBox,
     };
   });
 }
@@ -180,6 +227,52 @@ interface Box {
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const inView = (box: Box, width: number, height: number): boolean => box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height;
 
+/** How much of the case she may hide, as a share of its box on screen (the coordinator's figure, #825). */
+const HER_OVER_CASE_MAX = 0.05;
+/** How far across the frame the case reaches, on the screen's narrower way for it, as a share: "fills the shot". */
+const CASE_FILLS = 0.75;
+
+/** An NDC box cut to the screen. */
+const onScreen = ([x0, x1, y0, y1]: readonly number[]): [number, number, number, number] => [
+  Math.max(-1, x0 ?? 0),
+  Math.min(1, x1 ?? 0),
+  Math.max(-1, y0 ?? 0),
+  Math.min(1, y1 ?? 0),
+];
+const area = ([x0, x1, y0, y1]: readonly number[]): number => Math.max(0, (x1 ?? 0) - (x0 ?? 0)) * Math.max(0, (y1 ?? 0) - (y0 ?? 0));
+
+/** The share of the case's box on screen that her drawn box covers: 0 when none of her is drawn. */
+function herOverCase(s: ClawState): number {
+  if (!s.herBox) return 0;
+  const glass = onScreen(s.caseBox);
+  const her = onScreen(s.herBox);
+  const both = [Math.max(glass[0], her[0]), Math.min(glass[1], her[1]), Math.max(glass[2], her[2]), Math.min(glass[3], her[3])];
+  const whole = area(glass);
+  return whole > 0 ? area(both) / whole : 1;
+}
+
+/** The case's reach across the frame, each way, as a share of the whole frame: (across, up). */
+function caseFill(s: ClawState): [number, number] {
+  const glass = onScreen(s.caseBox);
+  return [(glass[1] - glass[0]) / 2, (glass[3] - glass[2]) / 2];
+}
+
+/**
+ * **She hides none of the game, and the game fills the picture** — Jim asked
+ * for the camera to *"zoom in on the game"*, and the first close-up put her hat
+ * and hair over a third of the frame and half the glass. `fillAcross` asks the
+ * case to fill the frame's width (an upright phone); otherwise its width or its
+ * height, whichever the frame is narrower for.
+ */
+function gameInView(s: ClawState, label: string, fillAcross: boolean): void {
+  const covered = herOverCase(s);
+  const her = s.herBox ? `her box ${s.herBox.map((n) => n.toFixed(2)).join(', ')}` : 'she is not drawn';
+  say(covered < HER_OVER_CASE_MAX, `${label}: she hides ${(covered * 100).toFixed(1)}% of the case on screen (under ${HER_OVER_CASE_MAX * 100}%; case box ${s.caseBox.map((n) => n.toFixed(2)).join(', ')}, ${her})`);
+  const [across, up] = caseFill(s);
+  const fills = fillAcross ? across : Math.max(across, up);
+  say(fills >= CASE_FILLS, `${label}: the case fills the shot (${(across * 100).toFixed(0)}% of the width, ${(up * 100).toFixed(0)}% of the height; at least ${CASE_FILLS * 100}% ${fillAcross ? 'across' : 'one way'})`);
+}
+
 /** The visible action chip whose words include `text`, if one is showing. */
 async function chip(page: Page, text: string): Promise<Box | null> {
   const chips = page.locator('.action-chip', { hasText: text });
@@ -210,8 +303,8 @@ async function closeUpHolds(page: Page, label: string): Promise<ClawState> {
   const s = await until(page, (now) => now.camState === 'hold', CLOSE_UP_TIMEOUT_MS);
   const took = ((Date.now() - started) / 1000).toFixed(1);
   say(s.camState === 'hold', `${label}: the close-up came in and holds (camera ${s.camState} after ${took} s, zoom ${s.zoom.toFixed(2)})`);
-  say(s.zoom >= 3, `${label}: it zoomed in on the game (zoom ${s.zoom.toFixed(2)}, at least 3)`);
   say(s.caseReach[0] <= 1 && s.caseReach[1] <= 1, `${label}: the whole glass case is on screen (its corners reach ${s.caseReach[0].toFixed(2)}, ${s.caseReach[1].toFixed(2)} of the half-frame)`);
+  gameInView(s, `${label} close-up`, label === 'phone');
   return s;
 }
 
@@ -237,6 +330,7 @@ async function playToWin(page: Page, label: string, press: () => Promise<void>, 
       await page.waitForTimeout(500);
       s = await state(page);
       sawPrize = s.prize;
+      gameInView(s, `${label} reveal`, label === 'phone');
       await page.screenshot({ path: `${SHOTS}/${shot}-reveal.png` });
       s = await until(page, (now) => now.wins > before.wins, 10_000);
     } else if (s.phase === 'aim') {
