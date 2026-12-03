@@ -58,7 +58,8 @@
  *    - **frame rate does not change them**: the hero, moved whole along one
  *      smooth path (standing, mouth shut), puts every ear joint within
  *      {@link EAR_RATE_DRIFT} at 60, 90 and 144 fps of where it is at 120,
- *      and {@link HERO_RATE_DRIFT_30} at 30; the chain alone traces the same
+ *      and {@link EAR_RATE_DRIFT_30} at 30 ({@link BOING_RATE_DRIFT_30} for
+ *      Boing's soft ears); the chain alone traces the same
  *      path at 240 fps as at 120 (it steps at a fixed 1/120 s), within
  *      {@link EAR_RATE_DRIFT} at 60 and 90 and {@link EAR_RATE_DRIFT_30} at
  *      30, and twice over identically. (Through a landing or the inhale the
@@ -173,17 +174,23 @@ const EAR_SETTLE_TIME = 4;
  * Body widths: the most an ear tip may drift at 60 or 90 fps from where it is
  * at 120, and at 30, the chain alone. Measured 2 December: 0.024 and 0.068.
  * The game's hero is held to the first at 60, 90 and 144 fps too (measured
- * 0.062, once the head's move within a frame kept her shear).
+ * 0.062, once the head's move within a frame kept her shear). At 30 fps the
+ * hero is held to {@link EAR_RATE_DRIFT_30} too, every look but Boing
+ * (measured 2 December: no power 0.081, Bubble 0.113, Spark 0.059, Leaf
+ * 0.068).
  */
 const EAR_RATE_DRIFT = 0.07;
 const EAR_RATE_DRIFT_30 = 0.13;
 /**
- * Body widths: the same, the game's hero at 30 fps. Measured 2 December:
- * 0.215, Boing (the softest ears, following her rock and bob, which a 30 fps
- * frame knows only 30 times a second); every other look under 0.13. Before
- * the head's move within a frame kept her shear it was 0.59.
+ * Body widths: Boing's own allowance at 30 fps, and only Boing's. Measured 2
+ * December: 0.215. Its ears are the softest she has (`earDrag` and
+ * `earStiffness` turned down so they wobble on after every bounce), and its
+ * stance never stops rocking and bobbing. A 30 fps frame knows that motion
+ * only 30 times a second, and soft ears carry what they missed between frames
+ * for longer, so they wander further from the 120 fps path than any stiffer
+ * look's. Before the head's move within a frame kept her shear it was 0.59.
  */
-const HERO_RATE_DRIFT_30 = 0.3;
+const BOING_RATE_DRIFT_30 = 0.25;
 /** Each look's resting face: the personalities Jim approved, 2 December. */
 const PERSONA_REST: Readonly<Record<Look, KeebKerbExpression>> = {
   base: 'cheerful',
@@ -927,7 +934,8 @@ for (const [index, definition] of LEVELS.entries()) {
   // moment every rate draws), each ear joint at 30, 60, 90 and 144 fps
   // against where it is at 120.
   let heroRateWorst = 0;
-  let heroRateWorst30 = 0;
+  /** Each look's drift at 30 fps, for the summary: what the two 30 fps limits are judged against. */
+  const heroRate30: string[] = [];
   const heroMove = new Matrix4();
   for (const ability of [null, ...ABILITIES]) {
     let reference: Vector3[][] = [];
@@ -964,15 +972,15 @@ for (const [index, definition] of LEVELS.entries()) {
           }
         }
       }
-      const most = fps === 30 ? HERO_RATE_DRIFT_30 : EAR_RATE_DRIFT;
-      if (fps === 30) heroRateWorst30 = Math.max(heroRateWorst30, drift);
+      const most = fps !== 30 ? EAR_RATE_DRIFT : ability === 'boing' ? BOING_RATE_DRIFT_30 : EAR_RATE_DRIFT_30;
+      if (fps === 30) heroRate30.push(`${ability ?? 'no power'} ${drift.toFixed(3)}`);
       else heroRateWorst = Math.max(heroRateWorst, drift);
       if (drift > most) fail(`ragdoll ears (the Artist's, ${ability ?? 'no power'}): at ${fps} fps an ear joint drifts ${drift.toFixed(3)} from where it is at 120 fps, at ${driftAt} of one smooth motion (most ${most})`);
     }
   }
 
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears (the Artist's figure, the game's hero): ${artistFrames} frames, 5 looks at ${ARTIST_RATES.join('/')} fps, never more than ${artistDeepest.toFixed(3)} into her (most ${artistAllowed.toFixed(3)}), at least ${artistSwing.toFixed(2)} off the aim, still within ${EAR_SETTLE_TIME} s (${artistSlowest.toExponential(1)} widths/s), resting ${artistHold.toFixed(3)} from the modelled shape; under one smooth motion the frame rate moves a joint at most ${heroRateWorst.toFixed(3)} at 60/90/144 fps, ${heroRateWorst30.toFixed(3)} at 30; the chain alone: ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
+    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears (the Artist's figure, the game's hero): ${artistFrames} frames, 5 looks at ${ARTIST_RATES.join('/')} fps, never more than ${artistDeepest.toFixed(3)} into her (most ${artistAllowed.toFixed(3)}), at least ${artistSwing.toFixed(2)} off the aim, still within ${EAR_SETTLE_TIME} s (${artistSlowest.toExponential(1)} widths/s), resting ${artistHold.toFixed(3)} from the modelled shape; under one smooth motion the frame rate moves a joint at most ${heroRateWorst.toFixed(3)} at 60/90/144 fps (most ${EAR_RATE_DRIFT}), and at 30 fps ${heroRate30.join(', ')} (most ${EAR_RATE_DRIFT_30}, Boing ${BOING_RATE_DRIFT_30}); the chain alone: ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
   );
 }
 

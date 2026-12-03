@@ -275,3 +275,12 @@ Preview 63fff181 verified headless (phone+desktop, 0 errors): https://pr-795-63f
   Preview https://pr-795-9e68cd4-land-of-good-places.blockstack.workers.dev/keeb-kerb?level=1: desktop
   loads, 0 errors; phone run timed out under load avg 60-80 (screenshot shows curtain closing over park) --
   re-verifying. Dev server on 5841 restarted after the merge: pnpm PID 27893, vite node 27901.
+
+## Re-review (comment 7372614169): 30 fps hero limit split
+- HERO_RATE_DRIFT_30 0.3 removed. Hero at 30 fps: every look but Boing held to EAR_RATE_DRIFT_30 0.13
+  (measured base 0.081, bubble 0.113, spark 0.059, leaf 0.068); Boing alone BOING_RATE_DRIFT_30 0.25
+  (measured 0.215; soft ears + never-still stance). Summary now prints each look's 30 fps drift.
+- RED, in the band the old 0.3 missed: (A) earChain `along` held to half-frames -> Spark 0.207 > 0.13;
+  (B) steps between frames lag 10% (`along*0.9` when < 1) -> Boing 0.252 > 0.25 (no power 0.439, bubble 0.477).
+- trinkets.ts leaf parasol stalk: LOOK.sproutStem instead of a typed 0x4caf50 (reviewer nit).
+- Re-QA is on 75375ef7's preview; this push touches only the check and that one same-value colour.
