@@ -204,3 +204,8 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   pets.ts -> exit 1 "tuning.ts is in the boot set" (clause 1). Restored.
 - Green after: tsc, typecheck:test, check:assets, check:backpack-peek, vitest arcade (22).
 - NEVER value-import glbAsset/glbFigure/tuning/personas JSON outside the kit: it splits them out again.
+- STOPPED 3 Dec (Jim halted all agents). State at stop: head pushed; boot-chunk fixed locally via #795's figureKit
+  (open until CI confirms on this head). Served browser check through the kit GREEN locally (catch 155.7 s / 68 presses
+  on a loaded Mac; CI shard 12 on ec22720c caught in 8.9 s; budget CHASE_MS 240 s — watch for slowness, not seen in CI).
+- Next on resume: wait for CI on this head; expect only #792's reds (solids shard 3, tap-dash shard 4, cull-audit
+  shard 11); send the coordinator the head sha once boot-chunk is green in CI.
