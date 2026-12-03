@@ -172,3 +172,19 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   (1) re-export createKeebKerbGlbFigure/loadKeebKerbAsset/TUNING from minigames/keebKerb/KeebKerb.ts and load the pet
   via the game's chunk (chunkPart on src/minigames/keebKerb/KeebKerb.ts; delete keebKerbPetFigure.ts) — RECOMMENDED,
   touches #795's dir; (2) boot them (contradicts #795 LAZY_MODULES); (3) vite chunk groups (fragile).
+
+## CI root cause, 3 Dec (run 46974691011 on 8001acee)
+- PR was CONFLICTING with main (package.json), so no CI ran after 8001acee. Fixed: merged #792's head ff9ff98c
+  (already contains main b0bb1b8a) -> ec22720c, conflict-free. Check chain parsed: no step lost from ours/#792/main.
+- shard 10 check:render-budget arcade 119 > 103: MINE. Cause: wild Keeb-Kerb surfaced after FIRST_EMERGENCE 1.5 s,
+  so GPU sampled without it (93) and CI's SwiftShader with it. Fix d8d209a1: burrowless habitat -> nextEmergence 0
+  (WildPets ctor); arcade baseline re-measured 112 / 66,196 (Metal == SwiftShader, 20/20 frames). +19 draws, +3,216 tris.
+- shard 3 check:solids (suite-room jump wedge at (-613.14,1373.19); station bench march 0.31 m): NOT MINE.
+  SOLIDS_SPACES=suite reproduces both identically on #792's head ff9ff98c (scratch worktree, removed).
+  Only diff between heads: +1 solid = 6th corridor statue plinth (Keeb-Kerb in PET_KINDS; row step 3.75 -> 3.0 m).
+  Bed fit unchanged (Keeb-Kerb asleep 0.833 x 0.999; snakes 1.712 / puff 1.530 set it).
+- shard 4 check:library plinth march: #792's, fixed on #792 (fafd69d0/f1ec99d1), now merged in.
+- shard 11 check:cull-audit + procgen shards 3/4/5 (seed-10 solve budget, railRaceRoadBounded): same shards red
+  on #792's own CI (a9372d3) -> #792's; its engineer asked the coordinator about cull-audit ceilings.
+- check:boot-chunk still RED (mine, decision pending). #795 head 75375ef7 still imports tuning/glbAsset statically
+  from KeebKerb.ts, so the shared chunk persists after both merge.
