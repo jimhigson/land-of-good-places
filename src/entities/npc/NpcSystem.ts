@@ -1247,10 +1247,13 @@ export class NpcSystem implements GameSystem {
    *   `Player.nudge`, so the child stays exactly on her cushion.
    * - **both**: neither can move, so neither is moved.
    * - **a child riding the train pushes nobody, and nobody pushes her**
-   *   ({@link walledOff}): she sits inside a carriage, with its side between
-   *   her and anybody out of it, and the train places her in her seat every
-   *   frame. As furniture (the player taking the whole correction, as for a
-   *   cushion) she did harm both ways. Stood up on the carriage, the player
+   *   ({@link walledOff}): the train places her in her seat every frame, and
+   *   she is solid to the player as the carriage she sits in is — a body in
+   *   the world round her seat (`ParkTrain.riderBodies`), met by the player's
+   *   walk, which touches it and goes no further. This pass keeps two bodies
+   *   1.52 m apart, nothing like touching, and pushes; as furniture here (the
+   *   player taking the whole correction, as for a cushion) she did harm both
+   *   ways. Stood up on the carriage, the player
    *   was nudged along its top — the 1.52 m the two keep apart reaches most of
    *   a carriage — until a backrest turned the nudge sideways and off its
    *   side (#817, seed 6). On the platform, walking into a standing carriage
@@ -1282,13 +1285,13 @@ export class NpcSystem implements GameSystem {
       // scripted one's is a bus seat, and this is the pass that would shove the
       // player's own seatmate out through the bodywork beside her.
       if (character.climbing || character.scripted) continue;
-      // Inside a carriage, its side between her and anybody out of it.
+      // A rider is a solid in the world, not a push (`walledOff`).
       if (this.walledOff(character)) continue;
       // Two pieces of furniture: nobody can step aside, so nobody is moved.
-      // A rider never gets here (`walledOff`); were it not walled off, it would
-      // be furniture as one on a cushion is — what `check:solids`'
-      // riders-push-her puts back, to see the clause catch it.
-      const childSeated = character.seated || onTheTrain(character);
+      // A rider never gets here (`walledOff`); `check:solids`' riders-push-her
+      // lets one through, a walking child like any other, to see the clause
+      // catch it pushing her.
+      const childSeated = character.seated;
       if (childSeated && playerRiding) continue;
       // A child standing at her place to wait for the train
       // (`NpcCharacter.holdsGround`) is furniture to the walking player, who
@@ -1343,10 +1346,11 @@ export class NpcSystem implements GameSystem {
 
   /**
    * **Is this child of the crowd riding the train** — sat inside a carriage,
-   * placed in her seat by the train every frame, with its side between her and
-   * anybody out of it? Then she and the player never push each other, wherever
-   * the player is: up on the carriage (#817) or walking into it from the
-   * platform (#807). See {@link separateFromPlayer}.
+   * placed in her seat by the train every frame, and solid there to the
+   * player as the carriage is (`ParkTrain.riderBodies`)? Then she and the
+   * player never push each other, wherever the player is: up on the carriage
+   * (#817) or walking into it from the platform (#807). She meets the player
+   * by touching, never further. See {@link separateFromPlayer}.
    */
   private walledOff(character: NpcCharacter): boolean {
     return onTheTrain(character);

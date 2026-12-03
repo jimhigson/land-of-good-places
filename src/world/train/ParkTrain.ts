@@ -1,5 +1,6 @@
 import { Group, type Object3D, PointLight, Quaternion, Vector3 } from 'three';
-import { PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { clamp01 } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -186,6 +187,17 @@ const NO_ACTIONS: readonly ZoneAction[] = [];
 /** How far below a car's datum its pieces begin: under the ground, so nobody stands beneath one. */
 const PIECE_BASE = -0.5;
 
+/**
+ * **The solid of a child riding in a seat**: a disc this wide round the seat —
+ * a child's own radius, as the crowd is solid on foot ({@link NPC_RADIUS}) —
+ * standing from under the car to a child's height over its floor.
+ */
+export const RIDER_RADIUS = NPC_RADIUS;
+/** Its top, car-local: a child's height ({@link KID_HEIGHT}) over the floor her feet are on. */
+const RIDER_TOP = CAR_FLOOR_Y + KID_HEIGHT;
+/** What the collision world files it as (`CollisionWorld.kinded`). */
+export const RIDER_KIND = 'train rider';
+
 /** A car's pieces in the collision world, and the pieces they are. */
 interface CarBody {
   readonly car: TrainCar;
@@ -276,6 +288,24 @@ export class ParkTrain implements GameSystem, TrainService {
   private readonly aboard = new Map<NpcCharacter, number>();
   /** Every car's solid pieces — see {@link CarBody}; moved with the car every frame ({@link placeCars}). */
   private readonly bodies: CarBody[] = [];
+  /**
+   * **A child riding is solid to her, as furniture is** (#826 review: "the
+   * player is not a ghost"). One body per seat, {@link RIDER_RADIUS} round it,
+   * in the world only while a child is carried in that seat
+   * ({@link carryPassengers}) and moved with its car every frame
+   * ({@link moveBodies}). Her walk meets it as it meets the carriage's side:
+   * she cannot walk into a rider, and one she lands in she is put out of the
+   * least way, as out of any solid — never further than touching, which the
+   * crowd's push-apart shoved her (#817: 1.52 m, off the carriage), and never
+   * left inside, which skipping riders altogether did (0.41 m, in his lap).
+   *
+   * Its top is a child's head, so it is no ledge (`toppedNarrow`, 0): she
+   * cannot reach it from the carriage, and from the engine's roof she does
+   * not land on anybody's head.
+   */
+  private readonly riderBodies: BoxCollider[] = [];
+  /** Is {@link riderBodies}' body in the world, by seat? */
+  private readonly riderIn: boolean[] = [];
   /**
    * **Ahead of the train beside a platform, how far off the line's middle a
    * body is in its way**, metres: the engine's widest as drawn (the cab's
@@ -498,6 +528,15 @@ export class ParkTrain implements GameSystem, TrainService {
       this.bodies.push({ car, pieces, boxes });
       this.trainTop = Math.max(this.trainTop, highestTop(pieces));
       if (car === this.locomotive) this.platformAhead = widestHalf(pieces) + PLATFORM_HAND;
+    }
+    // Registered once, out of the world until a child sits down (the owl's way, `LibraryOwl.body`).
+    for (let i = 0; i < this.seats.length; i += 1) {
+      const body = collision.kinded(RIDER_KIND, () =>
+        collision.toppedNarrow(0, () => collision.addMovingBox(0, 0, 0, 0, 0, RIDER_TOP, PIECE_BASE, RIDER_RADIUS)),
+      );
+      collision.removeBox(body);
+      this.riderBodies.push(body);
+      this.riderIn.push(false);
     }
 
     this.placeCars();
@@ -855,6 +894,7 @@ export class ParkTrain implements GameSystem, TrainService {
       // and the resolved-position velocity rewrite banked the shove as speed.
       character.setCarriedPose(this.seatWorld.x, this.seatWorld.z);
     }
+    this.seatRiders();
   }
 
   dispose(): void {
@@ -900,10 +940,11 @@ export class ParkTrain implements GameSystem, TrainService {
    * **Is she up on this carriage?** — standing in its tub, over its seats. A
    * child of the crowd never sits down on her. One put in the seat where she
    * stood once shouldered her off the carriage, over its far side and down
-   * into the slot by the fence (`check:solids` clause 13, seed 2); a rider no
-   * longer pushes her at all (`NpcSystem.walledOff`, #817), but a child sat
-   * down inside her is no better to look at. The child takes another
-   * carriage, or waits for the next train.
+   * into the slot by the fence (`check:solids` clause 13, seed 2). A rider no
+   * longer pushes her (`NpcSystem.walledOff`, #817) and is solid to her
+   * ({@link riderBodies}), so a child sat down where she stands would have her
+   * inside a solid, to be put out of it. The child takes another carriage, or
+   * waits for the next train.
    */
   private upOn(car: number): boolean {
     const player = this.player;
@@ -1086,6 +1127,41 @@ export class ParkTrain implements GameSystem, TrainService {
         root.localToWorld(_pieceBase.set(piece.x, PIECE_BASE, piece.z));
         this.collision.moveBox(box, _pieceAt.x, _pieceAt.z, yaw, _pieceTop.y, _pieceBase.y);
       }
+    }
+    for (let i = 0; i < this.seats.length; i += 1) if (this.riderIn[i]) this.moveRiderBody(i);
+  }
+
+  /** A seat's rider body to the seat, from under its car to {@link RIDER_TOP} — as {@link moveBodies} places a piece. */
+  private moveRiderBody(seatNumber: number): void {
+    const seat = this.seats[seatNumber];
+    const body = this.riderBodies[seatNumber];
+    const car = seat ? this.carriages[seat.car] : undefined;
+    const local = car?.seats[seat?.index ?? -1];
+    if (!body || !car || !local) return;
+    const root = car.root;
+    root.updateMatrixWorld();
+    root.localToWorld(_pieceAt.set(local.x, 0, local.z));
+    root.localToWorld(_pieceTop.set(local.x, RIDER_TOP, local.z));
+    root.localToWorld(_pieceBase.set(local.x, PIECE_BASE, local.z));
+    this.collision.moveBox(body, _pieceAt.x, _pieceAt.z, 0, _pieceTop.y, _pieceBase.y);
+  }
+
+  /**
+   * **Each seat's rider body in the world exactly while a child is carried
+   * there** ({@link riderBodies}) — asked of {@link aboard} once it has been
+   * brought up to date.
+   */
+  private seatRiders(): void {
+    for (let i = 0; i < this.seats.length; i += 1) {
+      let ridden = false;
+      for (const seat of this.aboard.values()) if (seat === i) ridden = true;
+      const body = this.riderBodies[i];
+      if (!body || ridden === this.riderIn[i]) continue;
+      this.riderIn[i] = ridden;
+      if (ridden) {
+        this.collision.restoreBox(body);
+        this.moveRiderBody(i);
+      } else this.collision.removeBox(body);
     }
   }
 
