@@ -1,6 +1,6 @@
 import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Raycaster, Sphere, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
-import { CAMERA_FOCUS_LIFT, type IsoCamera } from '../../core/IsoCamera';
+import { cameraFocusLift, type IsoCamera } from '../../core/IsoCamera';
 import type { CollisionWorld } from '../Collision';
 import { REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_WALL_HEIGHT } from './layout';
 import { REPTILE_INNER_X, REPTILE_INNER_Z } from './shell';
@@ -1450,7 +1450,7 @@ interface Pose {
 /** The pose the camera is in when nothing is overriding it, for a child standing at `feet`. */
 function rigPose(feet: Vector3, zoom: number): Pose {
   return {
-    focus: new Vector3(feet.x, feet.y + CAMERA_FOCUS_LIFT, feet.z),
+    focus: new Vector3(feet.x, feet.y + cameraFocusLift(zoom), feet.z),
     yawDegrees: CAMERA_YAW_DEGREES,
     pitchDegrees: CAMERA_PITCH_DEGREES,
     distance: CAMERA_DISTANCE,
