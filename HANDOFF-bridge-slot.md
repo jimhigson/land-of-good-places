@@ -133,3 +133,15 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - #792 moved to ff9ff98c (camera/cull, no collision). Fixture re-made: detached ff9ff98c + combined4.patch.
 - Running: fixture census (fixture-solids-park4.log), coplanar + reach A/B 16 seeds (coplanar-e680.txt,
   reach-ab-e680.txt), main-red re-proof in vault-main (origin/main + 3 final test files; inv-main-final.log).
+- DONE 3 Dec: main-red re-proof (origin/main b0bb1b8a + 3 final test files): 32 failed = exactly the 2 new
+  invariants x 16 seeds; table in scratch bridge-slot/main-table.md.
+- DONE: fixture census on #792 ff9ff98c + combined4.patch: wedge clause green (36155); only #792's canopy + bench red.
+- DONE: coplanar: nearest bridge-plinth plane pair 30 mm (end vs shell, the 3 cm inset), 36.1 mm vs rail; limit 1 cm.
+- reach-ab.mts was MEASURING THE WRONG THING: ground-level flood read terrain from below a ramp and walked under
+  it from the ramp's foot (no solid there; the ramp is a sampler surface) -> reported path samples "lost" over
+  the plinth's hidden part. reach-ab2.mts floods with the game's own sample(x,z,h). 16 seeds: 1083 spots, 0 lost;
+  control 2 (deck path samples reached at deck height) 509/509; control 3 ringed 48/48; 0 unreadable tops.
+  Seed 0: surface over the plinth's hidden top is >= 2.95 m above it (ramp-vs-plinth.mts).
+- DONE: browser-place.mjs on the new fixture: 5/5 on the plinth, 0 overlap, 0 rescues, all walk off.
+  Shots pushed to qa-screenshots b5f01d1a (same file names, replaced).
+- NEXT: gates (check, test:procgen, build) + validate:parks; PR body = scratch bridge-slot/pr-body-combined.md.
