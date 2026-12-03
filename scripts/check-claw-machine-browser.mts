@@ -31,6 +31,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_CLAW_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
+import { CLAW_GLASS_TOP_Y } from '../src/world/arcade/clawMachineDimensions.ts';
 
 const BASE = (process.env.CHECK_CLAW_MACHINE_URL ?? 'http://127.0.0.1:5951').replace(/\/$/, '');
 const SHOTS = process.env.CHECK_CLAW_MACHINE_SHOTS ?? '/tmp/check-claw-machine';
@@ -91,6 +92,10 @@ interface ClawState {
    * none of her is. Any of her behind the eye counts as the whole screen.
    */
   herBox: [number, number, number, number] | null;
+  /** The eye's height in the machine's own frame (its floor is 0). */
+  eyeY: number;
+  /** The way the camera looks, its upward part: below 0 looks down. */
+  lookY: number;
 }
 
 async function state(page: Page): Promise<ClawState> {
@@ -175,6 +180,8 @@ async function state(page: Page): Promise<ClawState> {
       caseReach: [reachX, reachY],
       caseBox,
       herBox,
+      eyeY: root.worldToLocal(camera.getWorldPosition(new V())).y,
+      lookY: camera.getWorldDirection(new V()).y,
     };
   });
 }
@@ -305,6 +312,12 @@ async function closeUpHolds(page: Page, label: string): Promise<ClawState> {
   say(s.camState === 'hold', `${label}: the close-up came in and holds (camera ${s.camState} after ${took} s, zoom ${s.zoom.toFixed(2)})`);
   say(s.caseReach[0] <= 1 && s.caseReach[1] <= 1, `${label}: the whole glass case is on screen (its corners reach ${s.caseReach[0].toFixed(2)}, ${s.caseReach[1].toFixed(2)} of the half-frame)`);
   gameInView(s, `${label} close-up`, label === 'phone');
+  // The case has no ceiling (the Artist deleted it, hidden from above): an eye
+  // below its top, or one looking up, would see up through the roof.
+  say(
+    s.eyeY > CLAW_GLASS_TOP_Y && s.lookY < 0,
+    `${label}: the eye is above the case's top and looks down into it (eye ${s.eyeY.toFixed(2)} m up, the case's top ${CLAW_GLASS_TOP_Y} m; looking ${s.lookY.toFixed(2)} up)`,
+  );
   return s;
 }
 
@@ -346,6 +359,7 @@ async function playToWin(page: Page, label: string, press: () => Promise<void>, 
   const home = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', 12_000);
   say(home.camState === 'idle', `${label}: the camera came home after the reveal (close-up ${home.camState})`);
   say(!home.riding && !home.playing, `${label}: she was let go (riding ${home.riding}, playing ${home.playing})`);
+  say(home.herBox !== null, `${label}: she is drawn again once the camera is home`);
   await page.waitForTimeout(800);
   const settled = await state(page);
   say(settled.zoom < 1.6, `${label}: the zoom is back to the park's (${settled.zoom.toFixed(2)})`);

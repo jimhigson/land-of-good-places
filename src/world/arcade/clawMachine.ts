@@ -146,6 +146,8 @@ export class ClawMachine {
   private playing = false;
   /** The round she won has been revealed: the camera is going home, and she is let go when it gets there. */
   private finishing = false;
+  /** This machine has hidden her for its close-up, and owes her back. */
+  private hidHer = false;
   private prize: ClawPrize | null = null;
   private buttonPressed = 0;
   private readonly lean = new Vector2();
@@ -296,10 +298,13 @@ export class ClawMachine {
   applyCamera(camera: IsoCamera, dt: number, inside: boolean): Readonly<Vector3> | null {
     const player = this.player;
     if (player) this.copyHer(player);
-    return this.camera.apply(camera, dt, this.her, inside);
+    const claim = this.camera.apply(camera, dt, this.her, inside);
+    this.hideHer(this.camera.hidesHer);
+    return claim;
   }
 
   dispose(): void {
+    this.hideHer(false);
     this.hud?.dispose();
   }
 
@@ -431,6 +436,18 @@ export class ClawMachine {
     this.game.reset();
     this.prize = null;
     this.prizeSprite.visible = false;
+  }
+
+  /**
+   * **Hidden while the close-up is in** (`ClawCamera.hidesHer`): the eye
+   * stands where her head was, square on to the glass. Only what this machine
+   * hid does it show again — a first-person ride hides her too (`Game.ts`).
+   */
+  private hideHer(hide: boolean): void {
+    const player = this.player;
+    if (!player || hide === this.hidHer) return;
+    this.hidHer = hide;
+    player.group.visible = !hide;
   }
 
   private copyHer(player: Player): void {

@@ -13,11 +13,13 @@ import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, 
  * No new camera. This is the game's one composed close-up — the Reptile
  * House's exhibit camera (`reptileHouse/exhibitCamera.ts`), director and
  * solver both, which story time already borrows (`library/storyCamera.ts`) —
- * in the arcade's room: a fan of eyes behind her and over her shoulder, each
- * raycast against everything drawn in the room and her own body (the glass is
- * see-through to it), the frame made to hold the whole glass case and the spot
- * a won capsule opens in, on whatever screen is there; the move down a smooth
- * curve, and home the same way. This file decides only *when* and *of what*.
+ * in the arcade's room: a fan of eyes behind her, each raycast against
+ * everything drawn in the room (the glass is see-through to it), the frame
+ * made to hold the whole glass case and the spot a won capsule opens in, on
+ * whatever screen is there; the move down a smooth curve, and home the same
+ * way. She is hidden while it is in ({@link ClawCamera.hidesHer}), so the eye
+ * stands square on to the glass where her head was and the game fills the
+ * picture. This file decides only *when* and *of what*.
  *
  * - **In** the moment she presses Play, and it **holds** while she plays —
  *   however long she takes to aim, and through as many near misses as she
@@ -45,22 +47,16 @@ export const ARCADE_SHOT_ROOM: ShotRoom = {
 const PLAYING: ShotInput = { manualMoveActive: false, justPressed: () => false };
 
 /**
- * The shot we would draw by hand: over her **left** shoulder, well round to
- * her side, a little above her head — so the case fills the middle of the
- * picture, she is at its right edge, and the prize door and the spot a won
- * capsule opens in (both on her left, `clawMachineDimensions.ts`) are on the
- * near side of her rather than behind her head. Measured on the canonical
- * park: from straight behind her, or over her right shoulder, her head hid
- * the reveal; from her left the solver takes swing -60, back 2.4, height 2.8.
+ * The shot we would draw by hand: **square on to the glass, from where she
+ * stands**, just over the case's roof line — the whole game filling the
+ * picture, as if she were leaning in to look. She is hidden for it
+ * (`ShotRules.herHidden`): she plays at arm's length and is as tall as the
+ * machine, so from every eye over her shoulder that could see into the case,
+ * her hat and hair covered half the glass (measured: 52%, desktop and phone).
+ * The nearest stand-back the fan has, and the solver goes further only as far
+ * as a narrow screen needs to hold the case's width.
  */
-const CLAW_IDEAL = { swing: 60, back: 3.2, height: 3.8, side: 'left' } as const;
-
-/**
- * How much of the frame she may fill (`ShotRules.herShare`): she is as tall as
- * the machine and stands an arm's length from it, so the exhibits' 22% is out
- * of reach from every eye that can see into the case.
- */
-export const CLAW_HER_SHARE = 0.5;
+const CLAW_IDEAL = { swing: 0, back: 1.6, height: 2.3 } as const;
 
 /** How far in from the screen's edges the case is held, as a share of the half-frame. */
 export const CLAW_FRAME_MARGIN = 0.12;
@@ -101,6 +97,15 @@ export class ClawCamera {
     return this.director.shot;
   }
 
+  /**
+   * **She is hidden this frame**: from late on the way in until early on the
+   * way home (`ExhibitCamera.hidingHer`), so she goes as the eye comes down
+   * behind her head and is back before the picture is the park's again.
+   */
+  get hidesHer(): boolean {
+    return this.director.hidingHer;
+  }
+
   /** Why the last solve turned its candidate eyes down — for the checks. */
   get report(): SolveReport | null {
     return this.director.report;
@@ -125,7 +130,7 @@ export class ClawCamera {
       contain: { points: contain, margin: CLAW_FRAME_MARGIN },
       // The aim held on the case it was solved for: the claw moves, the picture does not.
       breath: STILL_BREATH,
-      herShare: CLAW_HER_SHARE,
+      herHidden: true,
     });
   }
 
