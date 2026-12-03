@@ -188,3 +188,10 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   on #792's own CI (a9372d3) -> #792's; its engineer asked the coordinator about cull-audit ceilings.
 - check:boot-chunk still RED (mine, decision pending). #795 head 75375ef7 still imports tuning/glbAsset statically
   from KeebKerb.ts, so the shared chunk persists after both merge.
+- CI on ec22720c (run 47022356238): red shards 3, 4, 6, 11. Shard 6 = boot-chunk (mine, decision pending). Shards 3
+  (solids), 4 (tap-dash seed 0, 4.77 s > 4.35 s), 11 (cull-audit) are byte-identical to #792's run on ff9ff98c
+  (jobs 143833698491/799/742). Shard 10 render-budget now green. Procgen shards green.
+- Preview 88a50ea /arcade loaded headless: HTTP 200, 0 console errors, 0 failed requests; pet chunk + glb fetched;
+  wild Keeb-Kerb wandering (qa-screenshots keeb-kerb-pet/preview-88a50ea/arcade-wild-keeb-kerb-{15,40}s.png).
+- Served browser check re-run after the emergence change: GREEN (in room 2.5 s, caught 11.6 s, 61 looks clear).
+- Waiting on: coordinator's boot-chunk decision (option 1 needs KeebKerb.ts re-exports, #795's dir).
