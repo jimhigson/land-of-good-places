@@ -145,3 +145,18 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - DONE: browser-place.mjs on the new fixture: 5/5 on the plinth, 0 overlap, 0 rescues, all walk off.
   Shots pushed to qa-screenshots b5f01d1a (same file names, replaced).
 - NEXT: gates (check, test:procgen, build) + validate:parks; PR body = scratch bridge-slot/pr-body-combined.md.
+
+## STOPPED 3 Dec (Jim halted all agents). State for whoever resumes:
+- Branch head = this commit; all code pushed. PR #820 body is UP TO DATE (the full combined write-up, every proof
+  filled in) except: `pnpm run check` (shard 1 passed; stopped in shard 2), `validate:parks` (not run locally),
+  and the preview link sentence. 51c06c13 (same code, before the main merge) passed CI in full.
+- Gates done on the merged head: test:procgen exit 0 (56 files, 2256 tests), build exit 0, Node 26.13.1.
+- Remaining, in order: (1) CI green on the head (it runs check + parks); (2) take the preview URL from the
+  "Deploy PR preview" comment, append `/spawn?pos=23.6,-2.7,-31.5&facing=-37&seed=5`?? — NO: seed 5 on main is
+  NOT the arcade park; pick an abutment on main's seed-5 park instead (main seed 5 plinths at (-21.2,47.3) and
+  (-14.8,44.7)), load it headless, then send the link to the Overseer; (3) mark #820 ready; (4) clean up
+  worktrees vault-main, vault-combo, bridge-slot-main, bridge-slot-fixture (detached, patch staged: reset),
+  bridge-slot-fixture-base, vault-resolve.
+- Scratch (may be gone): bridge-slot/pr-body-combined.md (= the PR body), reach-ab2.mts (fixed instrument),
+  main-table.md, gate-*.log.
+- No processes of mine are running; vite 5891 stopped.
