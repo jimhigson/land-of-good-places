@@ -1,5 +1,18 @@
-import { Group, Mesh, MeshBasicMaterial, Quaternion, Vector3, type Material, type Object3D } from 'three';
-import { decal, markShared, toonMaterial } from '../style/materials';
+import {
+  BackSide,
+  Color,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Quaternion,
+  Sphere,
+  Vector3,
+  type Material,
+  type Object3D,
+} from 'three';
+import { decal, inkTint, markShared, toonMaterial } from '../style/materials';
 import type { GlbPart } from '../style/glb';
 import { PALETTE } from '../../core/palette';
 import { CLAW_MACHINE_GLB_BASE64 } from '../assets/clawMachineGlb';
@@ -35,15 +48,25 @@ export interface ClawProng {
 }
 
 /**
- * A grabbable capsule: the bottom cup, its origin the capsule's middle, and
- * the lid, hung on its hinge at the back of the seam — open it by turning
- * `top` about its own X by minus up to `CLAW_CAPSULE_LID_OPEN`.
+ * **Every grabbable capsule, drawn at once**: one instanced mesh for the
+ * bottoms, one for the lids, each with its ink sharing its `instanceMatrix`
+ * (`snake.ts`'s way) — four draws however many capsules, where a mesh each
+ * was four per capsule and pushed the arcade's room past its draw budget
+ * (`check:render-budget`). A lid's colour is its instance colour.
  */
-export interface ClawCapsuleModel {
-  /** At the capsule's middle: move this. */
+export interface ClawCapsulesModel {
+  /** Machine-local; holds the instanced meshes. */
   readonly root: Group;
-  readonly top: Object3D;
-  readonly bottom: Object3D;
+  /** The instanced meshes, for anything that has to name what moves. */
+  readonly meshes: readonly Object3D[];
+  /**
+   * Capsule `i`: its middle at (x, y, z), machine-local, its lid turned up on
+   * its hinge at the back of the seam by `lid` radians (0 shut, up to
+   * `CLAW_CAPSULE_LID_OPEN`); `shown` false takes it out of the picture.
+   */
+  place(i: number, x: number, y: number, z: number, lid: number, shown: boolean): void;
+  /** Hands this frame's placements to the renderer. */
+  commit(): void;
 }
 
 export interface ClawMachineModel {
@@ -73,8 +96,8 @@ export interface ClawMachineModel {
   readonly capsuleY: number;
   /** How many colours a capsule's lid comes in. */
   readonly capsuleColours: number;
-  /** A fresh capsule, its lid in colour `colour`. */
-  createCapsule(colour: number): ClawCapsuleModel;
+  /** The grabbable capsules, one per entry of `colours` (a lid colour index each). */
+  createCapsules(colours: readonly number[]): ClawCapsulesModel;
 }
 
 const GLB = 'clawMachine.glb';
@@ -219,15 +242,94 @@ export function createClawMachine(): ClawMachineModel {
     glass,
     capsuleY: bottomRest.y,
     capsuleColours: lidColours.length,
-    createCapsule(colour: number): ClawCapsuleModel {
-      const capsule = new Group();
-      capsule.name = 'claw-capsule';
-      const bottom = placed('prize-capsule-bottom');
-      bottom.position.set(0, 0, 0);
-      const top = placed('prize-capsule-top', lidColours[colour % lidColours.length]);
-      top.position.copy(lidOffset);
-      capsule.add(bottom, top);
-      return { root: capsule, top, bottom };
+    createCapsules(colours: readonly number[]): ClawCapsulesModel {
+      return capsules(colours.map((colour) => lidColours[colour % lidColours.length] ?? lidColours[0] ?? 0xffffff), lidOffset);
+    },
+  };
+}
+
+/** One capsule half, instanced `count` times: its paint and its ink, the ink sharing the paint's matrices. */
+function instancedHalf(name: string, count: number, white: boolean): { body: InstancedMesh; ink: InstancedMesh | null } {
+  // Built the ordinary way once, for its painted material and its welded ink hull.
+  const source = placed(name, white ? 0xffffff : undefined);
+  const body = new InstancedMesh(source.geometry, source.material as Material, count);
+  body.name = `${name}s`;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  const hull = source.children.find((child): child is Mesh => child instanceof Mesh);
+  if (!hull) return { body, ink: null };
+  const ink = new InstancedMesh(
+    hull.geometry,
+    markShared(new MeshBasicMaterial({ color: white ? 0xffffff : (hull.material as MeshBasicMaterial).color.getHex(), side: BackSide })),
+    count,
+  );
+  ink.name = `${name}s-ink`;
+  ink.instanceMatrix = body.instanceMatrix;
+  ink.renderOrder = -1;
+  ink.castShadow = false;
+  ink.receiveShadow = false;
+  return { body, ink };
+}
+
+/** How far a capsule's drawn shape, ink and open lid included, reaches from its middle: generous, for the bounds. */
+const CAPSULE_REACH = 0.3;
+
+function capsules(lids: readonly number[], lidOffset: Vector3): ClawCapsulesModel {
+  const count = lids.length;
+  const root = new Group();
+  root.name = 'claw-capsules';
+  const bottoms = instancedHalf('prize-capsule-bottom', count, false);
+  const tops = instancedHalf('prize-capsule-top', count, true);
+  const colour = new Color();
+  for (const [i, lid] of lids.entries()) {
+    tops.body.setColorAt(i, colour.setHex(lid));
+    tops.ink?.setColorAt(i, colour.setHex(inkTint(lid)));
+  }
+  const meshes = [bottoms.body, bottoms.ink, tops.body, tops.ink].filter((mesh): mesh is InstancedMesh => mesh !== null);
+  root.add(...meshes);
+
+  const matrix = new Matrix4();
+  const turn = new Matrix4();
+  const hidden = new Matrix4().makeScale(0, 0, 0);
+  const middles = lids.map(() => new Vector3());
+  const shownAt = lids.map(() => true);
+  // One sphere round wherever they all are, for the frustum, shared by all four.
+  const bounds = new Sphere();
+  const low = new Vector3();
+  const high = new Vector3();
+  for (const mesh of meshes) mesh.boundingSphere = bounds;
+  return {
+    root,
+    meshes,
+    place(i, x, y, z, lid, shown) {
+      shownAt[i] = shown;
+      middles[i]?.set(x, y, z);
+      if (!shown) {
+        bottoms.body.setMatrixAt(i, hidden);
+        tops.body.setMatrixAt(i, hidden);
+        return;
+      }
+      bottoms.body.setMatrixAt(i, matrix.makeTranslation(x, y, z));
+      // The lid hangs on its hinge at the back of the seam: there, then turned.
+      matrix.makeTranslation(x + lidOffset.x, y + lidOffset.y, z + lidOffset.z).multiply(turn.makeRotationX(-lid));
+      tops.body.setMatrixAt(i, matrix);
+    },
+    commit() {
+      bottoms.body.instanceMatrix.needsUpdate = true;
+      tops.body.instanceMatrix.needsUpdate = true;
+      low.set(Infinity, Infinity, Infinity);
+      high.set(-Infinity, -Infinity, -Infinity);
+      for (const [i, middle] of middles.entries()) {
+        if (!shownAt[i]) continue;
+        low.min(middle);
+        high.max(middle);
+      }
+      if (low.x > high.x) {
+        low.set(0, 0, 0);
+        high.set(0, 0, 0);
+      }
+      bounds.center.copy(low).add(high).multiplyScalar(0.5);
+      bounds.radius = low.distanceTo(high) / 2 + CAPSULE_REACH;
     },
   };
 }

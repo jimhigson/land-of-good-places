@@ -7,7 +7,7 @@ import { screenBasis } from '../../core/screenBasis';
 import { pressAction, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
 import { playOpenChime, playPurchaseChime, playSurpriseChime } from '../../ui/chime';
-import { createClawMachine, type ClawCapsuleModel, type ClawMachineModel } from '../../art/models/clawMachineAssets';
+import { createClawMachine, type ClawCapsulesModel, type ClawMachineModel } from '../../art/models/clawMachineAssets';
 import { CLAW_REVEAL_OPEN_AT, CLAW_REVEAL_POINT, ClawGame, type ClawEvent } from './clawGame';
 import { ClawCamera } from './clawCamera';
 import { asCrowd } from '../reptileHouse/exhibitCamera';
@@ -136,7 +136,7 @@ export class ClawMachine {
   readonly game: ClawGame;
   readonly camera: ClawCamera;
   private readonly deps: ClawMachineDeps;
-  private readonly capsules: ClawCapsuleModel[];
+  private readonly capsules: ClawCapsulesModel;
   private readonly prizeSprite: Sprite;
   /** What the close-up must see into the case: see {@link sightMarks}. */
   private readonly sights: Object3D[];
@@ -174,12 +174,9 @@ export class ClawMachine {
     this.deps = deps;
     const model = placed.model;
     this.game = new ClawGame({ capsuleY: model.capsuleY, random: Math.random, colours: model.capsuleColours });
-    this.capsules = this.game.capsules.map((capsule) => {
-      const view = model.createCapsule(capsule.colour);
-      view.root.userData['clawMachine'] = 'moves';
-      model.root.add(view.root);
-      return view;
-    });
+    this.capsules = model.createCapsules(this.game.capsules.map((capsule) => capsule.colour));
+    this.capsules.root.userData['clawMachine'] = 'moves';
+    model.root.add(this.capsules.root);
     this.prizeSprite = prizeSprite();
     this.prizeSprite.visible = false;
     model.root.add(this.prizeSprite);
@@ -446,7 +443,7 @@ export class ClawMachine {
   /** What moves while she plays, and so hides nothing from the shot: the gantry, the claw, the capsules, the prize. */
   private cast(): Object3D[] {
     const model = this.placed.model;
-    return [model.railX, model.carriage, model.cable, model.claw, ...this.capsules.map((capsule) => capsule.root), this.prizeSprite];
+    return [model.railX, model.carriage, model.cable, model.claw, ...this.capsules.meshes, this.prizeSprite];
   }
 
   /**
@@ -495,14 +492,12 @@ export class ClawMachine {
     model.dropButton.scale.y = this.buttonPressed > 0 ? BUTTON_PRESSED_SCALE : 1;
     model.chuteFlap.rotation.x = game.doorAngle;
     for (const [i, capsule] of game.capsules.entries()) {
-      const view = this.capsules[i];
-      if (!view) continue;
-      view.root.visible = capsule.state !== 'chute';
-      view.root.position.set(capsule.x, capsule.y, capsule.z);
       // At the reveal the lid swings up on its hinge at the back, away from her.
       const opened = capsule.state === 'open' ? Math.max(0, Math.min(1, (capsule.t - CLAW_REVEAL_OPEN_AT) / 0.4)) : 0;
-      view.top.rotation.x = -(1 - (1 - opened) * (1 - opened)) * CLAW_CAPSULE_LID_OPEN;
+      const lid = (1 - (1 - opened) * (1 - opened)) * CLAW_CAPSULE_LID_OPEN;
+      this.capsules.place(i, capsule.x, capsule.y, capsule.z, lid, capsule.state !== 'chute');
     }
+    this.capsules.commit();
   }
 
   /** The prize rises out of the opened capsule, grows, and bobs. */
