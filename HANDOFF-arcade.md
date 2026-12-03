@@ -1,5 +1,53 @@
 # HANDOFF — Arcade placement + keychain (#791)
 
+## HALTED 3 Dec ~09:15 (Jim stopped all agents) — READ THIS FIRST
+
+Head of feat/arcade-791: 1e275092 (pushed). CI not yet run on it.
+
+**Open reds in #792's CI (last full run ff9ff98c, run 46984133050) and owners:**
+- Shard 11 `check:cull-audit` — FIXED by 1e275092 (needs CI to confirm).
+  Coordinator's ruling: no tiling in #792; re-baseline rail race + slide on
+  #792's park only if (1) none of the excess is the arcade's, (2) render-budget
+  and frame-time pass untouched, (3) measured values, no headroom, documented.
+  All three held: per-mesh table in the check's comment; CI measured the same
+  71,186 / 32; render-budget green on CI shard 10; gpu:frame-time on #792 seed 5
+  p99.9 17.50 ms ✓ (main control 17.40 ✓) at load ~5. Lamp-post and sleeper
+  tiling = coordinator's perf ticket. PR body still needs the per-mesh table and
+  its stale "Still in progress" section fixed (scratchpad/arcade-792/pr-body-live.md).
+- Shard 3 `check:solids`, station bench (40.6, -44.4) 0.31 m — owner #807/#826.
+- Shard 3 `check:solids`, hotel suite wedge — MINE, fix unfinished, parked on
+  branch `wip/suite-crystals-791` (51ebca54). Cause: `petBedSlots` lays the west
+  bedroom's first pet bed at local (-13.14, -6.81), 0.33 m from the west crystal
+  cluster (-13.4, -7) — a 0.84 m bed through a 0.6 m cluster. A run-and-jump off
+  the west bedside table (-9.30, 1.00, -5.20 local) lands her wedged in it.
+  Same game on main (ran #792's census on main's tree: same wedge); main's census
+  never tried that jump — #792's census change (e757c3d8/2a82f5a0) does.
+  WIP adds check:hotel 3c (proved red) + SUITE_CRYSTAL_SPOTS in layout.ts and
+  drops slots in the crystals, but that moves the bed to (-13.14, -4.49), over
+  the west painting's viewing spot (-12.6, -4.8), and leaves bedroom 0 one slot
+  → check:hotel red ("painting viewing spot inside something solid", "kitten
+  has no bed at all in bedroom 0"). Next: move the west cluster out of the
+  pet-bed column instead (both slots then clear), re-run check:hotel and
+  `SOLIDS_SPACES=suite check:solids --part=core`. Visible change → screenshot.
+- Shard 4 `check:tap-dash` seed 0, 287 m dash 4.77 s > 4.35 s — NOT FIXED, needs
+  a decision. Yes, the arcade's park changed it: on main seed 0 the ferris wheel
+  is at (62.5, -38.4); on #792 at (57.8, 50.3), on this route ((81.20, 54.07) →
+  (-38.63, 31.34)). The dash clips a bush at the start (auto-hop at 86 m/s, a
+  ~25 m flight) and comes down against the ferris deck's +X end (a 0.46 m step,
+  not auto-hoppable) with hop 0.29 — 2 cm short of clearing it
+  (feet + JUMP_CLEARANCE_GRACE 0.44 < 0.46) — so `blocked` drops the dash to a
+  walk; then her feet sit 0.14–0.44 m under the deck's top while she crosses it
+  and she is escorted over at ~2.7 m/s. ~0.7 s lost. The deck/dash/step code is
+  not #792's: a fix is engine (step-up while descending, or the step-up lag on a
+  sloped solid top) or nav (route dashes off ride decks) — ask the coordinator.
+  Scratch tracer: scratchpad/arcade-792/_scratch-tap-dash.mts (TRACE_M=287.0,
+  run as the child: LGP_PARK_FILE=parks/0.json LGP_SEED=0 LGP_TAP_DASH_CHILD=1).
+- Not mine, ungated: garden wall seeds 9/11, clause 9 step line (#830 filed).
+
+Still to do after the reds: CI on the new head, report red jobs exactly, load
+the fresh preview from the PR comment and send `/arcade` + `/keeb-kerb`.
+Worktree `arcade-mainc` (main + the culling fixes, uncommitted) can be removed.
+
 Branch `feat/arcade-791`, worktree `.claude/worktrees/arcade`, draft PR #792 ("Closes #791").
 Engineer (Opus). **Scope changed (Jim): two engineers.**
 
