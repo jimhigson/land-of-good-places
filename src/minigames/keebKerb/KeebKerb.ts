@@ -11,8 +11,8 @@ import { KeebHud } from './hud';
 import { ABILITY } from './abilities';
 import { LEVELS } from './levels';
 import { STEP, createSim, stepSim, type KeebInput, type Sim } from './sim';
-import { TUNING } from './tuning';
-import { type KeebKerbAsset, loadKeebKerbAsset } from './glbAsset';
+import type { KeebKerbAsset } from './glbAsset';
+import { loadKeebKerbAsset, TUNING } from './gameKit';
 import { KeebView } from './view';
 
 /**

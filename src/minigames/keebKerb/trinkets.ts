@@ -11,7 +11,7 @@ import {
 } from 'three';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import { ABILITY, type Ability } from './abilities';
-import { KEEB_KERB_LOOK as LOOK } from './look';
+import { KEEB_KERB_LOOK as LOOK } from './gameKit';
 
 /**
  * **What each copy ability looks like on a head** — one owner, worn by the

@@ -4,7 +4,7 @@ import { PALETTE } from '../../core/palette';
 import { ABILITY, type Ability } from './abilities';
 import type { KeebKerbPalette, KeebKerbRig } from './figure';
 import type { TrinketKit } from './trinkets';
-import { TUNING } from './tuning';
+import { TUNING } from './gameKit';
 
 /**
  * **What each copy power does to the whole of Keeb-Kerb** — one owner.

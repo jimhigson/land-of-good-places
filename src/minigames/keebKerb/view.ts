@@ -27,7 +27,7 @@ import { Batch } from './build';
 import type { KeebKerbAsset } from './glbAsset';
 import { createHero, type HeroModel } from './hero';
 import type { LevelDefinition, LevelTheme } from './levels';
-import { TUNING } from './tuning';
+import { TUNING } from './gameKit';
 import {
   PropKit,
   RAINBOW,
