@@ -195,3 +195,12 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   wild Keeb-Kerb wandering (qa-screenshots keeb-kerb-pet/preview-88a50ea/arcade-wild-keeb-kerb-{15,40}s.png).
 - Served browser check re-run after the emergence change: GREEN (in room 2.5 s, caught 11.6 s, 61 looks clear).
 - Waiting on: coordinator's boot-chunk decision (option 1 needs KeebKerb.ts re-exports, #795's dir).
+
+## boot-chunk FIXED via #795's figure kit (coordinator decision, 3 Dec)
+- Merged #795 ddaf8e45 (1ea7fc50). Pet now: pets.ts FIGURE_KIT = chunkPart('src/minigames/keebKerb/figureKit.ts');
+  keebKerbPetFigures(kit, asset) takes the kit as an argument (Node passes `import * as figureKit`).
+  art/models/keebKerbPetFigure.ts deleted + its LAZY_MODULES entry (2e2dbad7).
+- check:boot-chunk exit 0 ("1 lazy kit(s) each one chunk"). RED proof: value import of TUNING from tuning.ts in
+  pets.ts -> exit 1 "tuning.ts is in the boot set" (clause 1). Restored.
+- Green after: tsc, typecheck:test, check:assets, check:backpack-peek, vitest arcade (22).
+- NEVER value-import glbAsset/glbFigure/tuning/personas JSON outside the kit: it splits them out again.
