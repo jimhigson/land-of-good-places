@@ -8,6 +8,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { LiveInstanceBounds } from '../../core/tiledInstances';
 
 /**
  * Chuff-chuff: the little clouds out of the funnel.
@@ -36,6 +37,7 @@ export class SmokePuffs {
   readonly group = new Group();
 
   private readonly mesh: InstancedMesh;
+  private readonly bounds: LiveInstanceBounds;
   private readonly age = new Float32Array(MAX_PUFFS);
   private readonly alive = new Uint8Array(MAX_PUFFS);
   private readonly positions: Vector3[] = [];
@@ -58,7 +60,6 @@ export class SmokePuffs {
       MAX_PUFFS,
     );
     this.mesh.name = 'smoke-puffs';
-    this.mesh.frustumCulled = false;
     this.mesh.count = MAX_PUFFS;
     // **Coloured from the start, not from the first puff.** three makes an
     // instanced mesh's colour buffer on its first `setColorAt`, and a mesh
@@ -75,6 +76,12 @@ export class SmokePuffs {
       this.age[i] = LIFETIME;
     }
     this.hideAll();
+    // **Culled by where the puffs are, and not drawn with none alive.** It was
+    // unculled, so the trail was a draw in every view of the park wherever the
+    // train was (`check:cull-audit`: the rail race, the sky cruiser and the
+    // slide on #792's seed 5). Twenty matrices a frame is nothing to bound.
+    this.bounds = new LiveInstanceBounds(this.mesh);
+    this.mesh.visible = false;
   }
 
   /** A new puff at the top of the funnel. */
@@ -135,6 +142,9 @@ export class SmokePuffs {
 
     this.mesh.instanceMatrix.needsUpdate = true;
     if (any && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.bounds.markDirty();
+    this.bounds.refresh();
+    this.mesh.visible = any;
   }
 
   dispose(): void {
@@ -142,10 +152,9 @@ export class SmokePuffs {
     (this.mesh.material as MeshBasicMaterial).dispose();
   }
 
+  /** Parked at exactly zero: it draws nothing, and no bound counts it. */
   private hide(index: number): void {
-    this.scale.setScalar(0.0001);
-    this.matrix.compose(ORIGIN, this.rotation, this.scale);
-    this.mesh.setMatrixAt(index, this.matrix);
+    this.mesh.setMatrixAt(index, HIDDEN);
   }
 
   private hideAll(): void {
@@ -154,4 +163,4 @@ export class SmokePuffs {
   }
 }
 
-const ORIGIN = new Vector3(0, -1000, 0);
+const HIDDEN = new Matrix4().makeScale(0, 0, 0);

@@ -210,9 +210,11 @@ export class PonytailChain {
       const mesh = solid(
         new Mesh(new CapsuleGeometry(radius, Math.max(0.01, this.segmentLength - radius), 5, 12), material),
       );
-      // Both ends move every frame, so a cached bounding sphere is stale the
-      // moment it is computed — same reasoning as `BalloonString`'s.
-      mesh.frustumCulled = false;
+      // Culled like any mesh: each segment is a rigid capsule posed by its own
+      // position and quaternion (`place`), never a geometry rewritten, so the
+      // sphere three takes off the capsule once moves with it. (It was opted
+      // out as a `BalloonString` is, whose vertices do move — and every child's
+      // ponytail was drawn off the screen: `check:cull-audit`, #792's slide.)
       addOutline(mesh, outlineThickness);
       this.group.add(mesh);
       segments.push(mesh);
