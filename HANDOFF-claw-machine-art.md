@@ -35,6 +35,22 @@ chosen the prize, so the capsule is generic: two cups with a hinged lid.
 - **Glass opacity 0.12, shine 0.35.** At 0.2, the pile seen through the glass
   looked washed out.
 
+## #829: coplanar seams (3 Dec)
+
+`check:coplanar` found 7 seams. At a5340160 the engineer's probe reports 0;
+the steps to rerun it are below. Hidden faces are deleted after emitting, by
+`prune()` in the build. The capsule went from 2016 to 448 triangles, because
+`check:render-budget` was red. `joystick-base` is a new static node.
+
+Rerunning the probe:
+- The probe is `.cache/claw/coplanar.mts`, in the engineer's worktree
+  (gitignored).
+- Copy it into a scratch worktree checked out at `origin/feat/claw-machine-825`.
+- Copy in this branch's `clawMachineGlb.ts`, `clawMachineStyles.ts` and
+  `clawMachineDimensions.ts`.
+- Run it with
+  `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs .cache/claw/coplanar.mts`.
+
 ## To regenerate
 
 Run `nice -n 15 pnpm run blend:claw-machine`, then `pnpm run render:claw-machine`.

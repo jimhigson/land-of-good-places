@@ -849,7 +849,7 @@ The pipeline:
 - `pnpm run render:claw-machine` writes `art/renders/claw-machine/*.png` in
   the game's look, including the room camera, the zoom, and the capsule open.
 
-It is about 20 000 triangles: 484 KB against a 560 KB budget. Shape only. The
+It is about 18 000 triangles: 443 KB against a 560 KB budget. It has no coplanar faces (`check:coplanar`, #829). Shape only. The
 colours are in `src/art/models/clawMachineStyles.ts`, and the numbers are in
 the leaf `src/world/arcade/clawMachineDimensions.ts`. Nodes, pivots and how to
 drive them are in `art/blend/CLAW_MACHINE_CONTRACT.md`.
