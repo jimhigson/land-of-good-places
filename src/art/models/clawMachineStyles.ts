@@ -25,9 +25,12 @@ export const CLAW_MACHINE_STYLES: Readonly<Record<string, ClawNodeStyle>> = {
   trim: { colour: PALETTE.markerLemon, outline: 0.014 },
   art: { colour: PALETTE.markerLemon, outline: 0.012 },
   panel: { colour: PALETTE.markerSky, outline: 0.016 },
-  joystick: { colour: ART.castleSteel, outline: 0.008 },
+  // The shaft and the button stand flush on the panel, so an ink hull's foot
+  // lies a few millimetres under the panel's face (`check:coplanar`): no ink,
+  // as the arcade cabinets' sticks and buttons have none (`arcadeStyles.ts`).
+  joystick: { colour: ART.castleSteel },
   'joystick-ball': { colour: ART.jumperRed, outline: 0.012 },
-  'drop-button': { colour: PALETTE.markerLemon, outline: 0.012 },
+  'drop-button': { colour: PALETTE.markerLemon },
   'coin-slot': { colour: PALETTE.flowerRed, glow: true },
   'chute-flap': { colour: PALETTE.markerSky, outline: 0.01 },
   hollow: { colour: PALETTE.ink },
