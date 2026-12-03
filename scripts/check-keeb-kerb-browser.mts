@@ -273,11 +273,15 @@ async function mashLikeAChild(page: Page, label: string, phase: 'clear' | 'final
         let afterArrival = 0;
         let arrivedAt: number | null = null;
         let next = -Infinity;
-        const done = (ended: string): void => resolve({ ended, presses, afterArrival, arrivedAt, stoppedAt: k?.phaseTime ?? NaN, level });
+        // The clock on the last frame the card's phase was still running: once it has gone on, the
+        // game's clock is the next phase's.
+        let seen = NaN;
+        const done = (ended: string): void => resolve({ ended, presses, afterArrival, arrivedAt, stoppedAt: seen, level });
         const frame = (): void => {
           if (!k?.sim || host.phase === 'idle') return done('she left the game');
           if (k.phase !== phase || k.levelIndex !== level) return done(`it went on to '${k.phase}', level ${(k.levelIndex as number) + 1}`);
           const t = k.phaseTime as number;
+          seen = t;
           const card = document.querySelector('.kk-card') !== null;
           if (arrivedAt === null && card) arrivedAt = t;
           else if (arrivedAt !== null && !card) return done('the card went away');
@@ -299,7 +303,7 @@ async function mashLikeAChild(page: Page, label: string, phase: 'clear' | 'final
   const sent = `${mash.presses} ${how}, ${mash.afterArrival} of them after the card came up`;
   const since = (t: number): string => (mash.arrivedAt === null || Number.isNaN(t) ? '' : `, ${(t - mash.arrivedAt).toFixed(2)} s after it appeared`);
   if (mash.ended !== 'mashed') {
-    fail(`${label}: ${sent}: ${mash.ended} while she was still mashing${since(mash.stoppedAt)}; its hold is ${hold.toFixed(1)} s, and a press inside it must be thrown away`);
+    fail(`${label}: ${sent}: ${mash.ended} while she was still mashing (last seen up${since(mash.stoppedAt)}); its hold is ${hold.toFixed(1)} s, and a press inside it must be thrown away`);
     return;
   }
   // Past the hold, by the game's clock: nothing was kept for the moment it ended.
