@@ -63,8 +63,9 @@ export function feetSampler(ground: GroundSampler, collision: CollisionWorld): G
  * **The highest solid top she can step or come down onto at `(x, z)`, from
  * `reference`** — one step's reach ({@link stepCeilingAt}, the walk sampler's
  * own), and no higher than leaves room for her whole body under whatever hangs
- * over the point (`CollisionWorld.ceilingAt`, the underside her rising head
- * stops at in {@link riseUnder}).
+ * over the point (`CollisionWorld.ceilingAt`, the lowest underside over the
+ * point itself — not over all of her, which is `ceilingOver`'s, where a rising
+ * head stops in {@link riseUnder} and a landing in {@link crackFloor}).
  *
  * **Headroom.** A bench under a bus shelter's canopy, a cart under its
  * parasol: a top she cannot stand on without her head inside the solid above
@@ -214,12 +215,26 @@ const crackProbe = new Vector3Impl();
  * wedge rescue (QA on PR #722: seed 5's wall and bush, and the census's own
  * landings once it stopped discarding them). She comes down on the bush, or
  * the wall, instead: on what is there, never in it.
+ *
+ * **Never higher than her head fits.** The grace lets a top a little over her
+ * feet hold her, and that lift is the one way up that did not ask what hangs
+ * over her. Under a railway bridge's vault (#820's QA, seed 5) a hop off the
+ * plinth was capped by {@link riseUnder} 5.6 cm under the stopped train's
+ * roof; coming down, this held her on that roof, a top only her body reached,
+ * with 2.064 m between it and the stone over her: her head 6 cm up in the
+ * vault. `resolve`, which can only push sideways, could not get a head out of
+ * a ceiling, so every step she tried was refused, and the put-down the wedge
+ * rescue asks found no floor clear of the vault within a step of the roof and
+ * left her there. So the tops asked are only those she fits on, under the
+ * first underside over any of her, read as `riseUnder` reads it: a landing
+ * puts her no higher than a rise could.
  */
 export function crackFloor(collision: CollisionWorld, x: number, z: number, fromY: number, toY: number, groundY: number): number | null {
   // The tops she has just come down past — clear of her feet at the frame's
   // start (within the clearance grace), holding her now. Only as she passes
   // one is there a choice to make: once she is below, it is the drop's.
-  const top = collision.highestTopReached(x, z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, fromY + JUMP_CLEARANCE_GRACE);
+  const headroom = collision.ceilingOver(x, z, PLAYER_RADIUS, fromY + KID_HEIGHT - 1e-6) - KID_HEIGHT;
+  const top = collision.highestTopReached(x, z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, Math.min(fromY + JUMP_CLEARANCE_GRACE, headroom));
   if (!Number.isFinite(top) || top <= groundY) return null;
   crackProbe.set(x, toY, z);
   if (wedgeDepth(collision, crackProbe, toY) <= WEDGE_DEPTH) return null;

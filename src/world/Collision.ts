@@ -1647,12 +1647,15 @@ export class CollisionWorld {
   }
 
   /**
-   * **The lowest underside over `(x, z)` at or above `fromY`** — world `y`, or
-   * `Infinity` where nothing hangs over the point. Where a rising head stops:
-   * `Player` asks it from the top of her head as she jumps, so a canopy over a
-   * bench is a ceiling she bumps rather than a slab her head passes through.
-   * Only banded solids have an underside; everything else stands on the
-   * ground and is met side-on.
+   * **The lowest underside over the point `(x, z)` at or above `fromY`** —
+   * world `y`, or `Infinity` where nothing hangs over the point. A point, not
+   * a body: the headroom over a top as `standing.ts`'s `solidStepCeiling`
+   * asks it, so a bench under a canopy is a side she bumps rather than a top
+   * she stands on. Where a rising head stops is {@link ceilingOver}'s, which
+   * asks over all of her: asked here, at her middle only, a jump under a
+   * railway bridge's vault let her shoulders up into the stone (#814). Only
+   * banded solids have an underside; everything else stands on the ground and
+   * is met side-on.
    */
   ceilingAt(x: number, z: number, fromY: number): number {
     let best = Infinity;
