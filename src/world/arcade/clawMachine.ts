@@ -116,6 +116,8 @@ function movingParts(model: ClawMachineModel): Object3D[] {
 export const CLAW_MACHINE_ZONE = 'arcade:claw-machine';
 export const CLAW_DROP_ZONE = 'arcade:claw-machine-drop';
 
+/** How near its rest pose a moving part counts as at rest (metres, or radians for the stick): a tenth of a millimetre. */
+const AT_REST = 1e-4;
 /** How close to her stand spot counts as standing at the machine, metres: a step either side. */
 const CLAW_STAND_RADIUS = 1.6;
 /** Seconds the drop button stays pressed in. */
@@ -152,6 +154,16 @@ export class ClawMachine {
   /** Her fade and her pets', while this machine's close-up has them dissolved at all. */
   private herFades: ModelFade[] | null = null;
   private prize: ClawPrize | null = null;
+  /**
+   * **The moving parts, baked as they stand at rest** — drawn in their place
+   * whenever nothing is moving ({@link standingStill}): two draws for the
+   * nineteen of the gantry, claw, stick, button and prize door with their
+   * inks, which kept the arcade's room over its draw ceiling
+   * (`check:render-budget`) for a machine nobody is playing.
+   */
+  private readonly atRest: Object3D;
+  /** Whether {@link atRest} is the one drawn. */
+  private stillShown = false;
   private buttonPressed = 0;
   private readonly lean = new Vector2();
   private readonly her: { position: Vector3; facing: number; riding: boolean; group: Object3D; topHeight: number };
@@ -191,6 +203,14 @@ export class ClawMachine {
     this.playZone = this.buildPlayZone();
     this.dropZone = this.buildDropZone();
     this.sync();
+    // Baked from the live parts as they now stand — at rest, the game just
+    // made — so swapping one for the other moves nothing. Never on screen
+    // together: declared for `check:coplanar`, which ignores `visible`.
+    this.atRest = model.bakeRest();
+    this.atRest.userData['shownAlone'] = { set: 'claw-machine-moving-parts', member: 'at rest' };
+    for (const node of movingParts(model)) node.userData['shownAlone'] = { set: 'claw-machine-moving-parts', member: 'live' };
+    model.root.add(this.atRest);
+    this.showStill(this.standingStill());
   }
 
   /**
@@ -262,6 +282,7 @@ export class ClawMachine {
     this.finishing = false;
     this.prize = null;
     this.copyHer(player);
+    this.showStill(false);
     this.camera.start(this.sights, this.cast(), this.her, this.framed());
     this.hud?.show(true);
     this.hud?.say('Move the claw, then press Drop!');
@@ -304,6 +325,7 @@ export class ClawMachine {
     this.buttonPressed = Math.max(0, this.buttonPressed - dt);
     if (this.finishing && !this.camera.active) this.finish();
     this.sync();
+    this.showStill(this.standingStill());
     this.animatePrize();
   }
 
@@ -480,7 +502,7 @@ export class ClawMachine {
   /** What moves while she plays, and so hides nothing from the shot: the gantry, the claw, the capsules, the prize. */
   private cast(): Object3D[] {
     const model = this.placed.model;
-    return [model.railX, model.carriage, model.cable, model.claw, ...this.capsules.meshes, this.prizeSprite];
+    return [model.railX, model.carriage, model.cable, model.claw, this.atRest, ...this.capsules.meshes, this.prizeSprite];
   }
 
   /**
@@ -501,6 +523,37 @@ export class ClawMachine {
       for (const y of [CLAW_PIT_FLOOR_Y, CLAW_GLASS_TOP_Y])
         for (const z of [CLAW_GLASS_MIN_Z, CLAW_GLASS_MAX_Z]) points.push(new Vector3(x, y, z));
     return points.map((point) => root.localToWorld(point));
+  }
+
+  /**
+   * **Nothing is moving, and nobody is playing**: every moving part is where
+   * {@link atRest} was baked — the claw home and open, the prize door shut,
+   * the button out, the stick upright. Whatever phase the game is in (a won
+   * round ends with the claw home), and never while she plays: the close-up's
+   * shot is solved against the live parts.
+   */
+  private standingStill(): boolean {
+    const game = this.game;
+    const near = (value: number, rest: number): boolean => Math.abs(value - rest) < AT_REST;
+    return (
+      !this.playing &&
+      !this.finishing &&
+      this.buttonPressed <= 0 &&
+      near(game.clawX, CLAW_REST_X) &&
+      near(game.clawZ, CLAW_REST_Z) &&
+      near(game.clawY, CLAW_REST_Y) &&
+      game.prong === 0 &&
+      game.doorAngle === 0 &&
+      this.placed.model.joystick.every((node) => near(node.rotation.x, 0) && near(node.rotation.z, 0))
+    );
+  }
+
+  /** Draws the baked parts, or the live ones: one or the other, never both. */
+  private showStill(still: boolean): void {
+    if (still === this.stillShown && this.atRest.visible === still) return;
+    this.stillShown = still;
+    this.atRest.visible = still;
+    for (const node of movingParts(this.placed.model)) node.visible = !still;
   }
 
   /** Writes the game's state onto the model's nodes. */

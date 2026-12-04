@@ -2,6 +2,7 @@ import {
   BackSide,
   Color,
   Group,
+  type BufferGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -12,6 +13,7 @@ import {
   type Material,
   type Object3D,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { decal, inkTint, markShared, toonMaterial } from '../style/materials';
 import type { GlbPart } from '../style/glb';
 import { PALETTE } from '../../core/palette';
@@ -35,7 +37,12 @@ import { canvasOf, finish, star, words } from './arcadeRoomAssets';
  *   claw at their rest offset, so moving the claw carries them and closing
  *   one is only its own turn (`rotation.set(close, yaw, 0, 'YXZ')`, which is
  *   its rest turn then the close: {@link ClawProng.rest}).
- * - **The glass** is drawn last, see-through, writing no depth, with no ink.
+ * - **At rest, what moves is baked too** ({@link ClawMachineModel.bakeRest}):
+ *   while nobody plays, the gantry, the claw, the stick, the button and the
+ *   prize door stand still for minutes at a time, so they are drawn as one
+ *   more body and outline (two draws) rather than as nineteen meshes and inks.
+ * - **The glass** is drawn last, see-through, writing no depth, with no ink:
+ *   the four panes one mesh (they share one paint), their shine another.
  * - **The marquee** is painted "Claw!" on a canvas, on every side.
  *
  * Loaded with the arcade's room, in its lazy chunk.
@@ -92,6 +99,14 @@ export interface ClawMachineModel {
   readonly chuteFlap: Object3D;
   /** The panes and their shine, see-through to the close-up's sightlines. */
   readonly glass: readonly Object3D[];
+  /**
+   * **The moving parts as they stand now, baked** into one body and one
+   * outline (and a glow, if any part glows): drawn in their place while they
+   * stand still, which is most of the time. Built from the live nodes in the
+   * pose they hold when it is called — so call it with them at rest, and the
+   * swap between the two cannot move anything by a millimetre.
+   */
+  bakeRest(): Object3D;
   /** A capsule's middle's height, lying on the pile — the template capsule's, as the Artist dropped it. */
   readonly capsuleY: number;
   /** How many colours a capsule's lid comes in. */
@@ -171,6 +186,37 @@ function glassPane(name: string): Mesh {
   return mesh;
 }
 
+/**
+ * The panes, one mesh per paint: four panes of one glass are one draw, and the
+ * shine over them another. Merged in the machine's frame, each pane where the
+ * glb stands it. Order within one draw does not matter: the panes are one
+ * colour at one opacity, and that blend is the same whichever lands first.
+ */
+function glassMeshes(): Mesh[] {
+  const byPaint = new Map<Material, { names: string[]; geometries: BufferGeometry[] }>();
+  for (const name of GLASS) {
+    const pane = glassPane(name);
+    pane.updateMatrix();
+    const flat = pane.geometry.index ? pane.geometry.toNonIndexed() : pane.geometry.clone();
+    for (const attribute of Object.keys(flat.attributes)) if (attribute !== 'position' && attribute !== 'normal') flat.deleteAttribute(attribute);
+    flat.applyMatrix4(pane.matrix);
+    const material = pane.material as Material;
+    const entry = byPaint.get(material) ?? { names: [], geometries: [] };
+    entry.names.push(name);
+    entry.geometries.push(flat);
+    byPaint.set(material, entry);
+  }
+  return [...byPaint].map(([material, { names, geometries }]) => {
+    const merged = mergeGeometries(geometries, false);
+    if (!merged) throw new Error(`clawMachineAssets: the glass (${names.join(', ')}) would not merge`);
+    merged.computeBoundingSphere();
+    const mesh = decal(new Mesh(merged, material));
+    mesh.name = names.length === 1 ? (names[0] ?? 'glass') : 'claw-glass';
+    mesh.renderOrder = 2;
+    return mesh;
+  });
+}
+
 /** The marquee's words, on every side: "Claw!" between two stars. */
 let marqueeTexture: ReturnType<typeof finish> | null = null;
 function marqueePanel(): Mesh {
@@ -221,8 +267,9 @@ export function createClawMachine(): ClawMachineModel {
   const chuteFlap = placed('chute-flap');
   root.add(railX, carriage, cable, claw, ...joystick, dropButton, chuteFlap);
 
-  const glass = [...GLASS].map(glassPane);
+  const glass = glassMeshes();
   root.add(...glass);
+  const moving: Object3D[] = [railX, carriage, cable, claw, ...joystick, dropButton, chuteFlap];
 
   const bottomRest = part('prize-capsule-bottom').position;
   const lidOffset = part('prize-capsule-top').position.clone().sub(bottomRest);
@@ -242,6 +289,14 @@ export function createClawMachine(): ClawMachineModel {
     glass,
     capsuleY: bottomRest.y,
     capsuleColours: lidColours.length,
+    bakeRest(): Object3D {
+      // Clones in the pose they hold, under a group standing where the root's
+      // own children do, so the bake lands exactly on them.
+      const pose = new Group();
+      for (const node of moving) pose.add(node.clone(true));
+      for (const node of pose.children) node.visible = true;
+      return arcadeBaked(pose, 'claw-machine-at-rest');
+    },
     createCapsules(colours: readonly number[]): ClawCapsulesModel {
       return capsules(colours.map((colour) => lidColours[colour % lidColours.length] ?? lidColours[0] ?? 0xffffff), lidOffset);
     },
