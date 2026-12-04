@@ -132,6 +132,36 @@ describe('addDrawn: a solid that leans is met where it is drawn', () => {
     const world = boundless();
     expect(() => world.addDrawn(new Matrix4().makeRotationZ(Math.PI), { shape: 'circle', radius: 0.2, top: 1 })).toThrow();
   });
+
+  // A 1 m crate drawn about its middle, as three.js's BoxGeometry is, leaning
+  // 20° towards +x with its foot on the ground at the origin: the drawing's
+  // origin is 0.5 m up its axis, at x = 0.5·sin 20° = 0.171. Its horizontal
+  // section is 0.5 / cos 20° = 0.532 m either side of the axis along x — on the
+  // ground −0.532…0.532, half-way up −0.361…0.703.
+  const middleOfCrate = (): Matrix4 => leaningTowardsX(20, 0.5 * Math.sin(20 * DEG), 0.5 * Math.cos(20 * DEG), 0);
+  const crate = { shape: 'box', halfX: 0.5, halfZ: 0.5, top: 0.5 } as const;
+
+  it('plans round its drawn foot, where it is told the foot is', () => {
+    const world = boundless();
+    world.addDrawn(middleOfCrate(), { ...crate, foot: -0.5, base: -0.5 });
+    // The planner's section is the one on the ground…
+    expect(world.isClearCircle(0.6, 0, 0.05)).toBe(true);
+    // …and it is planned round at all: a base at the foot is no underside, so
+    // the crate is not banded and skipped.
+    expect(world.isClearCircle(-0.5, 0, 0.05)).toBe(false);
+  });
+
+  it('control: told nothing, the planner reads the section at the origin, half-way up', () => {
+    const world = boundless();
+    world.addDrawn(middleOfCrate(), crate);
+    expect(world.isClearCircle(0.6, 0, 0.05)).toBe(false);
+    expect(world.isClearCircle(-0.5, 0, 0.05)).toBe(true);
+  });
+
+  it('refuses a base below its foot, which would drop it out of planning', () => {
+    const world = boundless();
+    expect(() => world.addDrawn(middleOfCrate(), { ...crate, base: -0.5 })).toThrow(/below the foot/);
+  });
 });
 
 describe('resolveMovement: her feet rising past a solid that leans over her', () => {

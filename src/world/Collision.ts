@@ -205,8 +205,9 @@ interface SolidHeights {
   shearZ: number;
   /**
    * **Where its drawn axis stands at `axisY`**, the world height at which the
-   * footprint as registered is its drawn section — the drawing's own origin,
-   * its foot. The top and base planes ({@link slopeX}) are taken through the
+   * footprint as registered is its drawn section — its drawn foot
+   * ({@link DrawnSolid}'s `foot`, the drawing's origin unless it says
+   * otherwise). The top and base planes ({@link slopeX}) are taken through the
    * axis. All three `0` for a solid not registered from a drawing (never read:
    * its shear is `0` and its slope `NaN`).
    */
@@ -567,13 +568,28 @@ export interface MovingShape {
  *   thickened by `rounding`.
  * - `capsule`: the segment `(x1, z1)`–`(x2, z2)` thickened by `halfThickness`.
  *
- * `top` is the local height of its top; `base`, given, the local height its
- * underside begins at (a canopy), and omitted it stands on the ground.
+ * `foot` is the local height of its drawn foot — where it meets the ground,
+ * and the height whose section is its registered footprint, the one the
+ * planner (`isClearCircle`, the route lattice) walks round. Omitted it is 0:
+ * the drawing's origin is its foot. A mesh drawn about its middle — three.js's
+ * `BoxGeometry` is — has its foot at minus half its height, and must say so,
+ * or the planner reads its section half-way up: `shear · h / 2` from where she
+ * meets it on the ground, 0.18 m for a 1 m crate leaning 20° (#834 review).
+ *
+ * `top` is the local height of its top. `base`, given, is the local height
+ * its underside begins at — **above its foot**: a canopy, an overhead sign,
+ * banded, which every ground query of the planner passes under. A `base` at
+ * the foot is no underside at all (the solid stands on the ground, as
+ * omitting it says), and a `base` below the foot is refused: the drawn foot is
+ * lower than `foot` says, and a solid read as banded there would drop out of
+ * planning altogether.
+ *
  * `hoppable` plans a hop over it, as `addBox`'s `autoHoppable` does, at its
  * drawn height above its foot.
  */
 export type DrawnSolid = {
   readonly top: number;
+  readonly foot?: number;
   readonly base?: number;
   readonly hoppable?: boolean;
   readonly navStamped?: boolean;
@@ -693,12 +709,28 @@ function sheared(solid: Readonly<SolidHeights>): boolean {
  * ({@link SolidHeights.shearX}). `x` itself for a plumb solid, whatever `y`.
  */
 function sectionX(solid: Readonly<SolidHeights>, x: number, y: number): number {
-  return solid.shearX === 0 ? x : x - solid.shearX * (y - solid.axisY);
+  return solid.shearX === 0 ? x : x - sectionShiftX(solid, y);
 }
 
 /** {@link sectionX} for `z`. */
 function sectionZ(solid: Readonly<SolidHeights>, z: number, y: number): number {
-  return solid.shearZ === 0 ? z : z - solid.shearZ * (y - solid.axisY);
+  return solid.shearZ === 0 ? z : z - sectionShiftZ(solid, y);
+}
+
+/**
+ * **How far a solid's section at world height `y` stands from its registered
+ * footprint, in world `x`** — its shear times the rise from its foot; 0 for a
+ * plumb solid. The one owner of where a leaning solid is at a height: the
+ * engine's queries ask it through {@link sectionX}, and a measure of the
+ * engine (`check:collider-fit`) asks it here rather than restating it.
+ */
+export function sectionShiftX(solid: Readonly<SolidHeights>, y: number): number {
+  return solid.shearX === 0 ? 0 : solid.shearX * (y - solid.axisY);
+}
+
+/** {@link sectionShiftX} for `z`. */
+export function sectionShiftZ(solid: Readonly<SolidHeights>, y: number): number {
+  return solid.shearZ === 0 ? 0 : solid.shearZ * (y - solid.axisY);
 }
 
 /**
@@ -2599,7 +2631,7 @@ export class CollisionWorld {
    * - **its lean** — the drawing's local up, as {@link SolidHeights.shearX}:
    *   her body meets its section at her feet, which moves with the lean as
    *   her feet rise, exactly as the drawn side does;
-   * - **its footprint** — the drawn section at the drawing's foot: the local
+   * - **its footprint** — the drawn section at its foot (`foot`): the local
    *   plan through {@link SectionMap}, so a leaning prism's longer horizontal
    *   cut is the footprint, not the prism's own width. A circle cut on the
    *   slant is an ellipse, registered as the capsule along its long axis
@@ -2624,9 +2656,16 @@ export class CollisionWorld {
     if (!(upY > 1e-6)) throw new Error('CollisionWorld.addDrawn: a drawing whose local up does not point up has no top to stand on');
     const shearX = upX / upY;
     const shearZ = upZ / upY;
-    const axisX = e[12] as number;
-    const axisY = e[13] as number;
-    const axisZ = e[14] as number;
+    const foot = solid.foot ?? 0;
+    if (solid.base !== undefined && solid.base < foot - 1e-9) {
+      throw new Error(`CollisionWorld.addDrawn: a base (${solid.base}) below the foot (${foot}) — the drawn foot is lower than \`foot\` says, and the solid would read as banded and drop out of planning`);
+    }
+    // The drawing's origin, and the point on its drawn axis at its foot: the
+    // footprint is the section there.
+    const originY = e[13] as number;
+    const axisX = (e[12] as number) + foot * upX;
+    const axisY = originY + foot * upY;
+    const axisZ = (e[14] as number) + foot * upZ;
     // Each local plan axis' world image, slid back along the drawn axis to the foot's height.
     const a: SectionMap = {
       xx: (e[0] as number) - (e[1] as number) * shearX,
@@ -2639,9 +2678,10 @@ export class CollisionWorld {
     const ny = (e[10] as number) * (e[0] as number) - (e[8] as number) * (e[2] as number);
     const nz = (e[8] as number) * (e[1] as number) - (e[9] as number) * (e[0] as number);
     if (!(ny > 1e-9)) throw new Error('CollisionWorld.addDrawn: a drawing whose top does not face up has no top to stand on');
-    const topY = axisY + solid.top * upY;
-    const baseY = solid.base === undefined ? -Infinity : axisY + solid.base * upY;
-    const hopHeight = solid.hoppable ? solid.top * Math.hypot(upX, upY, upZ) : Number.NaN;
+    const topY = originY + solid.top * upY;
+    // A base at the foot is no underside: it stands on the ground.
+    const baseY = solid.base === undefined || solid.base <= foot + 1e-9 ? -Infinity : originY + solid.base * upY;
+    const hopHeight = solid.hoppable ? (solid.top - foot) * Math.hypot(upX, upY, upZ) : Number.NaN;
     const heights = (): SolidHeights => ({
       ...this.heights(axisX, axisZ, topY, solid.hoppable ?? false, true, baseY, solid.navStamped ?? false, hopHeight),
       topRadius: Number.NaN,
