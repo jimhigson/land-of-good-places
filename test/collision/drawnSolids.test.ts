@@ -162,6 +162,24 @@ describe('addDrawn: a solid that leans is met where it is drawn', () => {
     const world = boundless();
     expect(() => world.addDrawn(middleOfCrate(), { ...crate, base: -0.5 })).toThrow(/below the foot/);
   });
+
+  it('names both fixes when it refuses: give the foot, or leave the base out of a sunk solid', () => {
+    const world = boundless();
+    // A leg drawn about its middle, sunk 0.15 m into its footing: its foot is right, its base below it.
+    const refusal = ((): string => {
+      try {
+        world.addDrawn(middleOfCrate(), { ...crate, foot: -0.35, base: -0.5 });
+      } catch (error) {
+        return String(error);
+      }
+      return 'no refusal';
+    })();
+    expect(refusal).toMatch(/give `foot`/);
+    expect(refusal).toMatch(/leave `base` out/);
+    // And the second fix is accepted: base left out, it stands on the ground and is planned round.
+    world.addDrawn(middleOfCrate(), { ...crate, foot: -0.35 });
+    expect(world.isClearCircle(0, 0, 0.05)).toBe(false);
+  });
 });
 
 describe('addMovingDrawn / moveDrawn: a body that moves, read off its drawing as it goes', () => {

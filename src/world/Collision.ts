@@ -589,9 +589,13 @@ export interface MovingShape {
  * its underside begins at — **above its foot**: a canopy, an overhead sign,
  * banded, which every ground query of the planner passes under. A `base` at
  * the foot is no underside at all (the solid stands on the ground, as
- * omitting it says), and a `base` below the foot is refused: the drawn foot is
- * lower than `foot` says, and a solid read as banded there would drop out of
- * planning altogether.
+ * omitting it says), and a `base` below the foot is refused, because a
+ * solid read as banded there would drop out of planning altogether. It is one
+ * of two mistakes, and the error names both: the origin is not the foot
+ * (give `foot`; a canopy drawn about its middle), or the mesh is sunk into the
+ * ground below its foot (leave `base` out; a slide leg set `LEG_SINK` into its
+ * footing — giving `foot` at the buried bottom there would plan its section
+ * underground and over-state its hop).
  *
  * `hoppable` plans a hop over it, as `addBox`'s `autoHoppable` does, at its
  * drawn height above its foot.
@@ -2807,7 +2811,11 @@ export class CollisionWorld {
   addDrawn(drawing: Matrix4, solid: DrawnSolid): WallCollider | BoxCollider {
     const foot = solid.foot ?? 0;
     if (solid.base !== undefined && solid.base < foot - 1e-9) {
-      throw new Error(`CollisionWorld.addDrawn: a base (${solid.base}) below the foot (${foot}) — the drawn foot is lower than \`foot\` says, and the solid would read as banded and drop out of planning`);
+      throw new Error(
+        `CollisionWorld.addDrawn: a base (${solid.base}) below the foot (${foot}). Either the drawing's origin is not its foot — give \`foot\` where it ` +
+          `meets the ground — or it is sunk into the ground below its foot (a leg set in its footing) — leave \`base\` out: it stands on the ground. ` +
+          'As it is, it would read as hanging over the ground and drop out of planning.',
+      );
     }
     const frame = readDrawing(drawing, foot, 'addDrawn');
     const { a, shearX, shearZ, axisX, axisY, axisZ, originY, upY, lean } = frame;
