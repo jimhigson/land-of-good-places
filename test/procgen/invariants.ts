@@ -6554,8 +6554,8 @@ const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
     (k.bearing !== undefined ? `; sprinting at ${k.bearing}°: largest frame ${(k.largestFrame ?? 0).toFixed(3)} m, pushed ${(k.against ?? 0).toFixed(2)} m against the stick` : '');
   process.stderr.write(
     `train under a vault, seed ${seed}: ${c.bridges} bridge(s), the train stopped at ${c.placings} places under them; ${c.drops} drops, ${c.upOff} came down off the floor (${c.onTrain} on a car), ${c.walks} walks from them (${c.held} held her: walls); ` +
-      `${c.headInStone} left her head in stone, ${c.wedged} wedged, ${c.trapped} frozen all eight ways, ${c.thrown} walks thrown (a frame over ${c.step.toFixed(3)} m or over ${c.radius} m against the stick); ` +
-      `out of a mouth, in the park, not held here: largest frame ${c.beyondWorst.toFixed(3)} m; ` +
+      `${c.headInStone} left her head in stone, ${c.wedged} wedged where the rescue's put-down finds nowhere (${c.rescued} more wedged that it moves clear: leavable), ${c.trapped} frozen all eight ways, ${c.thrown} walks thrown over ${c.radius} m against the stick; ` +
+      `not held here: ${c.forward} walks with a frame over a step along the stick (a squeeze's nudge on; largest ${c.forwardWorst.toFixed(3)} m, a step is ${c.step.toFixed(3)}), and out of a mouth, in the park, largest frame ${c.beyondWorst.toFixed(3)} m; ` +
       `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) on a car frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
       `control: ring trapped ${c.control.ringTrapped}, box thrown ${c.control.boxThrown}, open floor trapped ${c.control.openTrapped} / thrown ${c.control.openThrown}\n`,
   );
@@ -6566,9 +6566,9 @@ const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
   if (c.bridges > 0 && c.upOff === 0) complaints.push(`${c.bridges} bridge(s) and ${c.drops} drops, but she never came down off the floor: the walks assert nothing`);
   if (c.bridges > 0 && c.onTrain === 0) complaints.push(`${c.bridges} bridge(s) and ${c.drops} drops, but she never came down on a car: the train was not where this thinks it stopped`);
   if (c.headInStone > 0) complaints.push(`${c.headInStone} landings under a bridge left her head in stone — e.g. ${c.headInStoneCases.map(show).join('; ')}`);
-  if (c.wedged > 0) complaints.push(`${c.wedged} landings under a bridge left her wedged — e.g. ${c.wedgedCases.map(show).join('; ')}`);
+  if (c.wedged > 0) complaints.push(`${c.wedged} landings under a bridge left her wedged where the wedge rescue's put-down finds nowhere to move her — e.g. ${c.wedgedCases.map(show).join('; ')}`);
   if (c.trapped > 0) complaints.push(`${c.trapped} landings under a bridge left her frozen whichever of eight ways she pushed — e.g. ${c.trappedCases.map(show).join('; ')}`);
-  if (c.thrown > 0) complaints.push(`${c.thrown} walks from a landing under a bridge threw her — e.g. ${c.thrownCases.map(show).join('; ')}`);
+  if (c.thrown > 0) complaints.push(`${c.thrown} walks from a landing under a bridge threw her more than ${c.radius} m against the stick — e.g. ${c.thrownCases.map(show).join('; ')}`);
   return complaints;
 };
 

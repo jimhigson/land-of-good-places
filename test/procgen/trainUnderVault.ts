@@ -68,14 +68,19 @@ export interface TrainUnderVaultFacts {
   /** Landings off the floor (more than 0.1 m up), and of those how many on a car of the train. */
   readonly upOff: number;
   readonly onTrain: number;
-  /** Landings that left her more than `WEDGE_DEPTH` in something. */
+  /** Landings that left her more than `WEDGE_DEPTH` in something and that the wedge rescue's put-down could not move: stuck. */
   readonly wedged: number;
+  /** Landings that left her wedged and that the rescue's put-down moves to somewhere clear: leavable, counted. */
+  readonly rescued: number;
   readonly wedgedCases: readonly VaultLandingCase[];
   /** Landings off the floor frozen in all eight directions, but for `onACarTrapped`. */
   readonly trapped: number;
   readonly trappedCases: readonly VaultLandingCase[];
-  /** Walks with a frame beyond a step, or ending more than her radius against the stick. */
+  /** Walks that pushed her more than her radius against the stick while under the bridge. */
   readonly thrown: number;
+  /** Walks with a frame beyond a step under the bridge but not against the stick (a squeeze's nudge on), and the largest: counted. */
+  readonly forward: number;
+  readonly forwardWorst: number;
   readonly thrownCases: readonly VaultLandingCase[];
   /** Landings that left her head in anything over her (headroom over her body under `KID_HEIGHT`). */
   readonly headInStone: number;
@@ -111,6 +116,8 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
   const { PLAYER_LONGEST_STEP, PLAYER_RADIUS } = await import('../../src/core/constants.ts');
   const { SimPlayer, playerHopProbe } = await import('../../scripts/playerSim.mts');
+  const { putDownSpot } = await import('../../src/world/dismount.ts');
+  const { PLAYER_PUT_DOWN } = await import('../../src/entities/Player.ts');
   const collision = world.collision;
   const R = PLAYER_RADIUS;
   const STEP = PLAYER_LONGEST_STEP;
@@ -191,6 +198,9 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   let walks = 0;
   let held = 0;
   let headInStone = 0;
+  let rescued = 0;
+  let forward = 0;
+  let forwardWorst = 0;
   let onACarTrapped = 0;
   let beyondWorst = 0;
   const headInStoneCases: VaultLandingCase[] = [];
@@ -238,9 +248,17 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
               const p = sim.position;
               const depth = wedgeDepth(collision, p, p.y);
               const one = (extra: Partial<VaultLandingCase> = {}): VaultLandingCase => ({ from: [x, y, z], train: distance, landed: [p.x, p.y, p.z], depth, ...extra });
+              // Wedged, the game's rescue puts her down (`Player`'s wedge
+              // rescue, through `putDownSpot`) where her body is clear and she
+              // can walk out: leavable. QA's trap was the rescue finding
+              // nowhere and leaving her where she was.
               if (depth > WEDGE_DEPTH) {
-                wedged += 1;
-                if (wedgedCases.length < KEEP) wedgedCases.push(one());
+                const put = putDownSpot(collision, sample, { x: p.x, y: p.y, z: p.z }, PLAYER_PUT_DOWN);
+                if (put.found && put.moved > 1e-3) rescued += 1;
+                else {
+                  wedged += 1;
+                  if (wedgedCases.length < KEEP) wedgedCases.push(one());
+                }
               }
               // Her head in anything over her: what QA found, 7 mm into the vault.
               const headroom = collision.ceilingOver(p.x, p.z, R, p.y) - p.y;
@@ -272,7 +290,11 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
               }
               for (const b of bearings) {
                 beyondWorst = Math.max(beyondWorst, b.beyondFrame);
-                if (b.largestFrame <= STEP && b.against <= R) continue;
+                if (b.largestFrame > STEP) {
+                  forward += 1;
+                  forwardWorst = Math.max(forwardWorst, b.largestFrame);
+                }
+                if (b.against <= R) continue;
                 thrown += 1;
                 if (thrownCases.length < KEEP) thrownCases.push(one(b));
               }
@@ -302,6 +324,9 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     held,
     headInStone,
     headInStoneCases,
+    rescued,
+    forward,
+    forwardWorst,
     onACarTrapped,
     onACarCases,
     beyondWorst,
@@ -315,7 +340,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     const flat: GroundSampler = () => 0;
     const judge = (lab: InstanceType<typeof CollisionWorld>, from: Vector3): { trapped: boolean; thrown: boolean } => {
       const { frozen, bearings } = walk(lab, flat, from, () => true);
-      return { trapped: frozen === 8, thrown: bearings.some((b) => b.largestFrame > STEP || b.against > R) };
+      return { trapped: frozen === 8, thrown: bearings.some((b) => b.against > R) };
     };
     // A ring of eight posts taller than her hop, 2 cm clear of her body: she cannot leave it.
     const ring = new CollisionWorld();
