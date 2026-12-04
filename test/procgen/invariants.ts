@@ -2293,6 +2293,55 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
 };
 
 /**
+ * **Wherever she comes down on a standing car of the train, she can walk about
+ * on it, and nothing puts her off it against her stick** (#832; #826's QA;
+ * #837). `standingCars.ts` stands the train at every station and drops her
+ * over a grid on every car's drawn top and the gaps between cars, then walks
+ * her eight ways from every distinct place she came down on it.
+ *
+ * Fails on a landing left wedged, a place frozen in all eight directions (the
+ * coupling trap, #837), a walk that put her down off the car over a side she
+ * was not pushing to further than her radius (the QA case: seed 6, Bluebell
+ * Halt, carriage 1, put 1.6 m sideways and 1.8 m down), and a walk that carried
+ * her back against her stick further than her radius or a frame further than a
+ * step. Its control, in a world of its own, runs every time; and
+ * `PROVE_STANDING_CARS=plumb` stands the cars' pieces plumb and level, as they
+ * were before #832, which must turn this red.
+ */
+const everyStandingCarIsWalkedAbout: Invariant = (facts) => {
+  const c = facts.standingCars;
+  const complaints: string[] = [];
+  const at = (p: readonly [number, number, number]): string => `(${p.map((n) => n.toFixed(2)).join(', ')})`;
+  const where = (k: { station: string; car: number; landed: readonly [number, number, number] }): string =>
+    `${k.station}, car ${k.car} (0 the engine), landed ${at(k.landed)}`;
+  if (!c.control.ringTrapped) complaints.push('the instrument cannot see a trap: a ring of walls round her did not hold her in all eight directions');
+  if (c.control.openTrapped || c.control.openPutOut) complaints.push('the instrument sees faults on open floor: it would complain of anything');
+  if (!c.control.shovePutOut) complaints.push('the instrument cannot see her put out: a post shoving her off a deck square to her stick was not seen');
+  if (c.stops === 0 || c.places === 0) complaints.push(`the train stood at ${c.stops} station(s) and she came down on it at ${c.places} place(s) — this measured nothing`);
+  if (c.wedged > 0) complaints.push(`${c.wedged} landing(s) on a standing car left her wedged where the rescue cannot move her — e.g. ${c.wedgedCases.map((k) => `${where(k)}, ${k.depth?.toFixed(2)} m deep`).join('; ')}`);
+  if (c.trapped > 0) complaints.push(`${c.trapped} place(s) on a standing car hold her in all eight directions — e.g. ${c.trappedCases.map(where).join('; ')}`);
+  if (c.putOut > 0) {
+    complaints.push(
+      `${c.putOut} walk(s) on a standing car put her down off it over a side she was not pushing to — e.g. ` +
+        c.putOutCases.map((k) => `${where(k)}, walking at ${k.bearing}°, ${k.sideways?.toFixed(2)} m sideways to ${at(k.ended!)}`).join('; '),
+    );
+  }
+  if (c.thrown > 0) {
+    complaints.push(
+      `${c.thrown} walk(s) on a standing car threw her (back against her stick over ${c.radius} m, or a frame over ${c.step.toFixed(3)} m) — e.g. ` +
+        c.thrownCases.map((k) => `${where(k)}, walking at ${k.bearing}°, ${k.against?.toFixed(2)} m back, largest frame ${k.largestFrame?.toFixed(3)} m`).join('; '),
+    );
+  }
+  process.stderr.write(
+    `  everyStandingCarIsWalkedAbout: seed ${facts.seed}${c.proving ? ` [PROVE_STANDING_CARS=${c.proving}]` : ''}: the train stood at ${c.stops} station(s), ` +
+      `${c.cars} cars leaning up to ${c.steepestLean.toFixed(1)}°; ${c.drops} drops, ${c.onTrain} up on the train, walked from ${c.places} places (${c.walks} walks): ` +
+      `${c.wedged} wedged, ${c.trapped} trapped, ${c.putOut} put out, ${c.thrown} thrown; largest frame ${c.largestFrame.toFixed(3)} m against a stride of ${c.stride.toFixed(3)} m, ` +
+      `${c.shoved} walk(s) with a frame over twice it (said, not held). Asked only at stations: where the train stops for her on the line is not stood at.\n`,
+  );
+  return complaints;
+};
+
+/**
  * The Rail Race's exit has room for the whole **party** that arrives on it, not
  * just for one child.
  *
@@ -14431,6 +14480,10 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     "every station's platform is walked where it is drawn, and its bench seat stands the height it is drawn over it",
     stationPlatformsAreWalkedWhereTheyAreDrawn,
+  ],
+  [
+    'wherever she comes down on a standing car of the train, she can walk about on it and is never put off it against her stick',
+    everyStandingCarIsWalkedAbout,
   ],
   ['paths meet a bridge only at its two ends, never through its side', pathsMeetBridgesOnlyAtTheirEnds],
   ['no drawn paving stands up on edge as a sheet', noDrawnPavingStandsUpAsASheet],
