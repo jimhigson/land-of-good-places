@@ -131,3 +131,126 @@ Also in scope: hotel stair treads (+0.22 m), head-height probe for canopies, bet
 3. **addDrawn's foot.** c6deef41: `DrawnSolid.foot`. The axis point and footprint are at the foot. A base below the foot throws; a base at the foot is not banded. Three unit cases plus two mutations went red.
 - NEXT: run local check, test:procgen and build (running), then CI green, then send the sha to the coordinator and reply on the PR. Slice 2 has already been rebased onto 9c8c55e2.
 - Still open for slice 3: close the 0.128 m head-in-canopy gap (20° lean) and the 0.284 m gap (30° lean) in `ceilingAt`/`contactWith`'s band test with the head-height probe.
+
+### Slice 2 progress (4 Dec) — branch `fix/drawn-walk-surfaces-832`, worktree `.claude/worktrees/walk-surfaces-832`
+Stacked on slice 1 (PR #834). Slice 1 local: build 0, test:procgen 0 (58 files, 2258 tests); full `check` running at 97632de8.
+- ad03fe4f #807's net diff (less its handoff) applied; one conflict in standing.ts walkingOntoStep resolved (feetY + #807's refused-drop wrap).
+- 5a2bdc71 Station deck = DrawnPlate on the group's own matrix (parent ParkTrain.group never moves); carriage floor = DrawnPlate on live `root.matrixWorld`, made once per carriage (`carriageFloors`); instrument labels both by identity. Bench solid kept as #807's `solidInFrame` at the seat top (moves onto addDrawn in slice 3 with the other solids).
+- NEW CASE from the coordinator (#826 QA, seed 6, pr-826-555ef4f): in the rear of carriage 1's tub, pressing towards the engine, she was put out ~1.6 m sideways over the far side and ~1.8 m down; the rider was >1.57 m away. Check main does it; slice 2's proof must cover it. Probe: scratchpad `probe-carriage-tub.mts` (copy into a worktree's scripts/, LGP_SEED=6, MODE=frozen|live). Main worktree for it: `.claude/worktrees/main-probe-832` (detached 893e23ca) — remove when done.
+- TODO: run the probe on main and slice 2; find the cause; a proof that walks her about inside every standing carriage's tub; port the invariant's coverage to the carriage floor; tsc, check, test:procgen, build; PR after #834 is green; close #807 when slice 2 lands. #826 touches check-solids/ParkTrain/Player too: whichever lands second resolves.
+
+### Slice 2 progress, continued (4 Dec, rebased onto slice 1 f4d12f1b)
+- Root cause of #826's tub eject, measured on main with seed 6 at Bluebell Halt: carriage 0's drawn up is (−0.417, 0.897, −0.146), a 26° lean. Its pieces were plumb boxes with level tops, so she cycled, was shoved 0.36–0.39 m a frame, and was put off over the side. Of 180 walks in the tubs, 121 put her out, dropped her, or jumped her more than 0.3 m in a frame (scratchpad `probe-main-6.log`).
+- 63eab9d7: car pieces now use `CollisionWorld.addMovingDrawn` / `moveDrawn`, sharing one drawing reader (`readDrawing`, `drawnBoxPlan`) with `addDrawn`. `ParkTrain` keeps `bodies[].solids` and `moveBodies` calls `moveDrawn(box, root.matrixWorld, solid)`.
+- 7efe3d0b: unit tests (19 in drawnSolids). Two mutations go red: the top made level, the section made plumb.
+- ec32a610: check:solids' `frozen-train` now stubs `moveDrawn`, and `ghost-train` redirects `addMovingDrawn` too. Without this, neither proof broke anything any more.
+- 9697b28d: SimPlayer passes `deltaY` (resolvedFeet), as Player does.
+- fb94f94b: `test/procgen/standingCars.ts` plus the invariant `everyStandingCarIsWalkedAbout`, wired into parkFacts. NOT RUN YET.
+  - One-seed driver: scratchpad `run-standing-cars.mts`. Copy it into `<wt>/scripts/` with standingCars.ts, then run with `LGP_SEED=6`.
+  - Run the control on `main-probe-832` first (expect red on seed 6), then on slice 2.
+  - Watch for false positives: sliding round the lantern post at the car's edge could count as being put out.
+  - Watch the cost per seed.
+- #820 (fix/bridge-abutment-slot) has `onACarTrapped` in trainUnderVault.ts. Once #820 lands, make it a failure.
+
+### Slice 2 rescoped (4 Dec, on main b4b8b4be after #834 merged)
+- Review conditions done: 692ce997 `foot` error names both fixes; 05955d3c a `BASELINE LOOSE` entry fails (exit 1). Red proof is in d7b83c6d's message: main's baseline on this branch gave 7 loose entries, exit 1. Re-taken: exit 0, 724 keys, 0 loose.
+- Instrument corrected (a186b807): walks go in the car's 8 own directions, "down" is measured in the car's frame, SQUARE is 0.2, and a frame carrying her back by more than her stride counts as a throw. Seed 6 (trapped / put out / thrown):
+  - main: 115 / 41 / 177
+  - leaning pieces: 59 / 53 / 211
+  - #820 alone: 3 / 40 / 340
+  - slice 2 + #820: 6 / 63 / 313
+- Coordinator's ruling: slice 2 is walk surfaces only. 902895b4:
+  - the car pieces are back to plumb `addMovingBox` / `moveBox`, with `addMovingDrawn` / `moveDrawn` and their unit tests kept;
+  - check:solids' train breaks are back to main's shape;
+  - `everyStandingCarIsWalkedAbout` is REPORT-ONLY: counts go to stderr, and it fails only on its control or on measuring nothing.
+- Cause, for slice 3: she falls along world y while the car leans 26°, so the drawn side below the rim catches her stepping off uphill (shoves of 0.6–1.0 m a frame). Slice 3 is ON HOLD until falls follow the planet's local up (#621, eng/sphere-locomotion).
+- #621 assessment, sent to the coordinator:
+  - it gives falls along local up;
+  - it is about 3 months stale: 13 conflict hunks on main, and the semantic merge with riseUnder / perchFloor / #820's carry guard is the real work;
+  - estimate 1–2 days.
+- TODO:
+  - gates on d7b83c6d (running), then open the PR with a `/spawn` on a leaning platform;
+  - after #820 merges, re-run standingCars on seed 6 and record the counts;
+  - close #807 when slice 2 lands;
+  - remove worktrees main-probe-832 and colliders-match-meshes.
+
+### Slice 2 PR #840 (draft) — red on check:solids-park clause 13, root-caused (4 Dec)
+- Gates on 0692b239: test:procgen 0 (58 files, 2298 tests), build 0, check 1.
+  - The first check run failed on check:flat-primitives (`new Vector3(0, 1, 0)` in the standingCars control); 0692b239 marks it flat-ok.
+- Failing clause, clause 13: "walking into it standing at Bluebell Halt". On seed 5, carriage 106.9 m, she ends the walk 0.08 m inside the tub, 0.55 m under its rim.
+  - Inherited from #807: #807's head failed identically in CI on 2 Dec.
+- Cause: `NpcSystem.separateFromPlayer` → `Player.nudge` resolves with no step ceiling and her drawn height. The tub she is half-way up reads as a wall, and she is thrown out by the whole overlap (0.19–0.37 m) every 5–8 frames.
+- #826's `walkStepping` / `resolveMove` (a shove meets the world as her walk did) is the fix. A minimal version in scratch worktree `s2-scratch-832` turned both stations green.
+- How it was traced: in `s2-scratch-832` (scratch only, never pushed), with `TRACE_WALK=1 SOLIDS_SKIP_CENSUS=1 node … scripts/check-solids.mts --part=park`. It takes 31 s.
+- Asked the coordinator: merge #826 first, then rebase #840 (recommended), or port the hunk.
+- Before shots: live site 893e23ca, seed 6 Bluebell Halt, in scratchpad `shots-840/`.
+  - From the live camera the feet-vs-boards gap is hard to read.
+  - Live refuses `/spawn` at the uphill edge (put-down moves her 0.75 m).
+- #621 re-port engineer (a44eb8b09ba030c5d): agreed design.
+  - The airborne vertical work runs before the walk resolve; one resolve carries walk plus lift with deltaY equal to the rise.
+  - `resolvedFeet` is the post-resolve feet.
+  - The ceiling takes its section at the pre-rise feet.
+  - Unit-world proof: radial falls beside a 26° box, never wedged or perched; the lag variant goes red.
+
+### Slice 2 after #826 (4 Dec, evening)
+- Rebased onto main 6c92ac0d (#826 merged, arcade #792 on main). Head 5d68c885, then 76ead6d0 (comment fix: the bench is placed by `solidInFrame` and stands plumb; it is not `addDrawn`).
+- Gates on 5d68c885: test:procgen 0 (60 files, 2321 tests), build 0, check: shards 1, 2, 4–17 exit 0. Two reds, both owned by #841:
+  - shard 3: #820's bridge wedge, seed 5, `/spawn?seed=5&pos=23.6,-3.44,-31.7` (main has it too; #841 exempts it);
+  - shard 18: collider-fit baseline stale after the arcade re-solved the parks (#841 re-takes it).
+- CI run 47390435064 on 5d68c885 was cancelled at 18:59 (all Parks jobs at once, so a run-level cancel, not a timeout), so no preview. 76ead6d0's run should give it.
+- When #841 merges:
+  - merge main in with `-c rerere.enabled=false`;
+  - delete the four station exemptions in `scripts/check-solids.mts` `KNOWN_FAILURES`: `stationBenchMarch`, `stationCanopy`, `stationBenchStepUp`, `stationBenchStepUpHigh`. Leave #820's bridge-wedge exemption;
+  - re-take the collider-fit baseline on the combined parks (prove a loose entry fails first);
+  - run all three gates, push, fill the PR body's GATES and PREVIEW, mark ready, send the coordinator the sha and preview.
+- Parks moved with the arcade. Station middles now: seed 6 Bluebell Halt (41.1, 22.1) leans 12.2°; seed 5 Bluebell Halt (24.5, -80.1) leans 22.4°, the steepest.
+- Seed 5 Bluebell Halt, walk surface from -16 (main 6c92ac0d → slice 2):
+  - middle (24.5, -80.1): -16.366 → -16.326
+  - downhill side (24.59, -81.00): -16.366 → -16.691 (main floats her 0.33 m)
+  - uphill side (24.41, -79.20): -16.333 → -15.960 (main sinks her 0.37 m); `/spawn` there is refused on both builds (bench end, moved 0.75 m)
+  - along ±2.8 m: -16.366 → -16.105 / -16.547
+- Shots in scratchpad `shots-840/`: `before-down-*` / `after-down-*` (seed 5, 24.59,-16.66,-81.00, facing 84), `after-bench-*`, `after-t10-*` (seed 6 old spots, now off the platform). The 0.3 m gap is hard to read from the chase camera.
+- Slice 3 additions from the coordinator:
+  - give the library's full-height plinth-edge pieces an explicit `library plinth edge` kind. `src/world/library/shell.ts` labels by `edge = height !== plan.height`, so #792 mislabelled them `library walls` (`placeOne|library walls` 1.26 → 1.43, worst on seed 5 at (47.1, -28.3)). Re-take that pair.
+
+### STOPPED 4 Dec (Jim: all agents stopped for Keeb-Kerb). Exactly where things stand
+**#840 (slice 2), branch `fix/drawn-walk-surfaces-832`, head = this commit.** Draft PR.
+- 6ee9ec33: merged main 8ba10e08 (#841) with rerere off. The only conflict was `collider-fit-baseline.mts`; I took main's version, then re-took it (e3cd021a). `check-solids.mts` auto-merged; its train-hold, `takenSince` and shove hunks were checked by hand.
+- cc5962aa deleted the four station exemptions and their use sites. The clauses are back to their pre-#841 shape. #820's `bridgeWedge` stays.
+  - Proof they were unused, on 6ee9ec33 with the entries still in:
+    - `check:solids` (core) exit 1, its only red: "known failure stationBenchMarch did not happen".
+    - `check:solids-park` exit 1, its only reds: stationCanopy, stationBenchStepUp and stationBenchStepUpHigh "did not happen".
+    - bridgeWedge still happens and is exempt.
+  - Logs are in scratchpad `s2-gates4/solids-{core,park}-unused.log`.
+- e3cd021a re-took the collider-fit baseline.
+  - The loose proof: main's baseline on cc5962aa gave exit 1 with 7 BASELINE LOOSE entries, all station or carriage keys (numbers in the commit message).
+  - The re-take differs from main's in only those 7 keys, plus one comment: `place|fairy light pole` is still 0.80, but its median is over 57 poles where main has 60.
+  - Main re-takes its own baseline byte for byte at 8ba10e08, so the 57 comes from this branch, not from noise: 3 poles' side shift became null (unmeasured).
+- **NOT YET RUN on this head:** `pnpm run check`, `pnpm run test:procgen`, `pnpm run build`. Expect green: the only reds before were shard 3 (the exemptions, now done) and shard 18 (the baseline, now done). Run all three, checking exit codes, before anything else.
+- **Next steps for #840, in order:**
+  1. Find the 3 fairy light poles. Run `scripts/measure-collider-fit.mts` with `LGP_SEED=s OUT=…json` for seeds 0–15 on main 8ba10e08 (worktree `main-probe-832` is detached there) and on this branch. Diff the fairy light poles whose `side.shift` is null on one build and not the other.
+     - Likely cause: the probes sample the ground with `sample()` at the pole's perimeter, and a pole by a station deck or the train now reads the drawn deck rather than a level plate. Run it with `xargs -P 4 -n 1` through a wrapper script; a `sh -c` one-liner hit "command line too long".
+     - If that is the cause, say so in the PR body: a coverage note for 3 poles, value unchanged.
+  2. Run the gates (above). Push. CI's PR preview needs only the Parks jobs.
+     - The run on 5d68c885 was cancelled at 18:59: every Parks job at once, so a run-level cancel, not a timeout.
+  3. Take the preview URL from the PR's "Deploy PR preview" comment and load it.
+     - Candidate link: `/spawn?seed=5&pos=24.59,-16.66,-81.00&facing=84`, the downhill side of Bluebell Halt, the steepest platform at 22.4°. Main floats her 0.33 m over the drawn boards there; slice 2 puts her feet on them.
+     - The uphill side `/spawn` (24.41,-15.93,-79.20) is refused on both builds (bench end).
+     - The gap is hard to read from the chase camera; shots are in scratchpad `shots-840/before-down-*` and `after-down-*`.
+  4. Fill the PR body's GATES and PREVIEW sections (draft in scratchpad `pr-slice2-body.md`). Mark the PR ready. Send the coordinator the sha and the preview, with its sentence.
+- After #820 merges: re-run standingCars on seed 6 and record the counts here.
+
+**Slice 3: ON HOLD until #842 (the #621 re-port: falls along the planet's local up) lands.** Then:
+- put the train's car pieces back on `addMovingDrawn` / `moveDrawn` (kept, with their unit tests);
+- make `everyStandingCarIsWalkedAbout` a failure;
+- kinds worst first;
+- the library's full-height plinth-edge pieces get an explicit `library plinth edge` kind, then re-take that pair. `shell.ts` labels them by `edge = height !== plan.height`, so #792 mislabelled them `library walls` (`placeOne|library walls` 1.26 → 1.43, worst on seed 5 at (47.1, -28.3));
+- a canopy head probe;
+- the hotel stair treads;
+- an ARCHITECTURE-DECISIONS entry;
+- the all-seeds invariant.
+
+**Housekeeping:**
+- No dev servers, browsers or background jobs of mine are running.
+- Scratch worktrees still to remove: `s2-scratch-832` (detached, clean), `main-probe-832` (detached at 8ba10e08, needed for step 1), `colliders-match-meshes` (slice 1, merged), `station-platform` (old).
+- Scratch scripts live in the scratchpad only. Never commit them.

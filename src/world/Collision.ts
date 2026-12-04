@@ -589,9 +589,13 @@ export interface MovingShape {
  * its underside begins at — **above its foot**: a canopy, an overhead sign,
  * banded, which every ground query of the planner passes under. A `base` at
  * the foot is no underside at all (the solid stands on the ground, as
- * omitting it says), and a `base` below the foot is refused: the drawn foot is
- * lower than `foot` says, and a solid read as banded there would drop out of
- * planning altogether.
+ * omitting it says), and a `base` below the foot is refused, because a
+ * solid read as banded there would drop out of planning altogether. It is one
+ * of two mistakes, and the error names both: the origin is not the foot
+ * (give `foot`; a canopy drawn about its middle), or the mesh is sunk into the
+ * ground below its foot (leave `base` out; a slide leg set `LEG_SINK` into its
+ * footing — giving `foot` at the buried bottom there would plan its section
+ * underground and over-state its hop).
  *
  * `hoppable` plans a hop over it, as `addBox`'s `autoHoppable` does, at its
  * drawn height above its foot.
@@ -607,6 +611,9 @@ export type DrawnSolid = {
   | { readonly shape: 'box'; readonly halfX: number; readonly halfZ: number; readonly x?: number; readonly z?: number; readonly yaw?: number; readonly rounding?: number }
   | { readonly shape: 'capsule'; readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number; readonly halfThickness: number }
 );
+
+/** A {@link DrawnSolid} box — what {@link CollisionWorld.addMovingDrawn} takes. */
+export type DrawnBox = Extract<DrawnSolid, { readonly shape: 'box' }>;
 
 /**
  * **How a drawing's local plan lands in the world's plan at its foot's
@@ -657,6 +664,86 @@ function sectionAxes(a: SectionMap): { major: number; minor: number; alongX: num
 /** The most `A` stretches anything — a rounding's radius, cut on the slant, kept round at its widest. */
 function sectionStretch(a: SectionMap): number {
   return sectionAxes(a).major;
+}
+
+/**
+ * **A drawing, read once** — what {@link CollisionWorld.addDrawn},
+ * {@link CollisionWorld.addMovingDrawn} and {@link CollisionWorld.moveDrawn}
+ * all take off the matrix: the lean, the axis point at the foot, the plan map
+ * at the foot ({@link SectionMap}) and the top's slope. One reader, so a body
+ * that moves is read off its drawing exactly as one that stands still.
+ */
+interface DrawnFrame {
+  readonly a: SectionMap;
+  readonly shearX: number;
+  readonly shearZ: number;
+  readonly axisX: number;
+  readonly axisY: number;
+  readonly axisZ: number;
+  /** The drawing's origin's world `y`, and its local up's `y` and length: a local height `h` is at `originY + h · upY`. */
+  readonly originY: number;
+  readonly upY: number;
+  readonly upLength: number;
+  readonly slopeX: number;
+  readonly slopeZ: number;
+  readonly lean: number;
+}
+
+function readDrawing(drawing: Readonly<Matrix4>, foot: number, who: string): DrawnFrame {
+  const e = drawing.elements;
+  const upX = e[4] as number;
+  const upY = e[5] as number;
+  const upZ = e[6] as number;
+  if (!(upY > 1e-6)) throw new Error(`CollisionWorld.${who}: a drawing whose local up does not point up has no top to stand on`);
+  const shearX = upX / upY;
+  const shearZ = upZ / upY;
+  // The top's normal: square to both local plan axes (local z × local x is local up for a plain drawing).
+  const nx = (e[9] as number) * (e[2] as number) - (e[10] as number) * (e[1] as number);
+  const ny = (e[10] as number) * (e[0] as number) - (e[8] as number) * (e[2] as number);
+  const nz = (e[8] as number) * (e[1] as number) - (e[9] as number) * (e[0] as number);
+  if (!(ny > 1e-9)) throw new Error(`CollisionWorld.${who}: a drawing whose top does not face up has no top to stand on`);
+  const originY = e[13] as number;
+  return {
+    // Each local plan axis' world image, slid back along the drawn axis to the foot's height.
+    a: {
+      xx: (e[0] as number) - (e[1] as number) * shearX,
+      xz: (e[2] as number) - (e[1] as number) * shearZ,
+      zx: (e[8] as number) - (e[9] as number) * shearX,
+      zz: (e[10] as number) - (e[9] as number) * shearZ,
+    },
+    shearX,
+    shearZ,
+    // The point on the drawn axis at its foot: the footprint is the section there.
+    axisX: (e[12] as number) + foot * upX,
+    axisY: originY + foot * upY,
+    axisZ: (e[14] as number) + foot * upZ,
+    originY,
+    upY,
+    upLength: Math.hypot(upX, upY, upZ),
+    slopeX: -nx / ny,
+    slopeZ: -nz / ny,
+    lean: Math.hypot(shearX, shearZ),
+  };
+}
+
+/** A drawn box's plan — its footprint at the foot, as {@link BoxCollider} holds one. */
+function drawnBoxPlan(frame: DrawnFrame, solid: DrawnBox): Pick<BoxCollider, 'cx' | 'cz' | 'halfX' | 'halfZ' | 'cos' | 'sin' | 'rounding'> {
+  const a = frame.a;
+  const yaw = solid.yaw ?? 0;
+  const [wx, wz] = mapSection(a, solid.x ?? 0, solid.z ?? 0);
+  const [exX, exZ] = mapSection(a, Math.cos(yaw), Math.sin(yaw));
+  const [ezX, ezZ] = mapSection(a, -Math.sin(yaw), Math.cos(yaw));
+  const ex = Math.hypot(exX, exZ);
+  return {
+    cx: frame.axisX + wx,
+    cz: frame.axisZ + wz,
+    halfX: Math.max(0, solid.halfX) * ex,
+    // Its second side's reach square to the first: the rectangle of the parallelogram's area.
+    halfZ: (Math.max(0, solid.halfZ) * Math.abs(exX * ezZ - exZ * ezX)) / ex,
+    cos: exX / ex,
+    sin: exZ / ex,
+    rounding: (solid.rounding ?? 0) * sectionStretch(a),
+  };
 }
 
 /**
@@ -2617,6 +2704,69 @@ export class CollisionWorld {
   }
 
   /**
+   * **A body that moves, registered from its drawing** — {@link addMovingBox}
+   * for a thing that leans as it moves (the train's cars, leant with the
+   * sleepers and the planet: 26° at seed 6's Bluebell Halt), read off its
+   * drawing as {@link addDrawn} reads a still one: sheared along its drawn
+   * up, its footprint the drawn section at its foot, its top and base planes
+   * square to its axis. Its owner moves it with {@link moveDrawn}, handing the
+   * drawing as it now is and the same `solid`.
+   *
+   * `solid.base` is required and is kept, as {@link addMovingBox}'s is: a
+   * moving body is banded, so the planner and the route lattice pass by a
+   * thing that will not be there in a minute. Its foot is its base unless it
+   * says otherwise.
+   */
+  addMovingDrawn(drawing: Readonly<Matrix4>, solid: DrawnBox & { readonly base: number }): BoxCollider {
+    const box: BoxCollider = {
+      cx: 0,
+      cz: 0,
+      halfX: 0,
+      halfZ: 0,
+      cos: 1,
+      sin: 0,
+      rounding: 0,
+      ...this.heights(0, 0, 0, false, true, 0, false, Number.NaN),
+      moving: true,
+    };
+    this.placeDrawn(box, drawing, solid);
+    this.boxes.push(box);
+    this.changedBox(box);
+    return box;
+  }
+
+  /**
+   * **Moves a body {@link addMovingDrawn} registered** to where its drawing now
+   * is — in place, every field read off the drawing again by the reader a
+   * still drawing is read with. Not a change to the park, as {@link moveBox}
+   * is not.
+   */
+  moveDrawn(box: BoxCollider, drawing: Readonly<Matrix4>, solid: DrawnBox & { readonly base: number }): void {
+    if (!box.moving) throw new Error('CollisionWorld.moveDrawn: only a body addMovingDrawn registered may move');
+    this.placeDrawn(box, drawing, solid);
+  }
+
+  /** {@link addMovingDrawn}'s and {@link moveDrawn}'s one placing. */
+  private placeDrawn(box: BoxCollider, drawing: Readonly<Matrix4>, solid: DrawnBox & { readonly base: number }): void {
+    const frame = readDrawing(drawing, solid.foot ?? solid.base, 'moveDrawn');
+    Object.assign(box, drawnBoxPlan(frame, solid));
+    box.topHeight = frame.originY + solid.top * frame.upY;
+    box.baseHeight = frame.originY + solid.base * frame.upY;
+    box.topRadius = Number.NaN;
+    box.baseRadius = Number.NaN;
+    box.shearX = frame.shearX;
+    box.shearZ = frame.shearZ;
+    box.axisX = frame.axisX;
+    box.axisY = frame.axisY;
+    box.axisZ = frame.axisZ;
+    box.slopeX = frame.slopeX;
+    box.slopeZ = frame.slopeZ;
+    this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
+    // Never lowered: a sub-step budget sized for the steepest lean any body has had.
+    this.maxShear = Math.max(this.maxShear, frame.lean);
+  }
+
+  /**
    * Takes back a box {@link addBox} or {@link addRectangle} returned — the
    * same toggle {@link removeWall} is for walls (a library box that must come
    * and go: the secret shelf's closed and open sets).
@@ -2659,39 +2809,20 @@ export class CollisionWorld {
    * refused.
    */
   addDrawn(drawing: Matrix4, solid: DrawnSolid): WallCollider | BoxCollider {
-    const e = drawing.elements;
-    const upX = e[4] as number;
-    const upY = e[5] as number;
-    const upZ = e[6] as number;
-    if (!(upY > 1e-6)) throw new Error('CollisionWorld.addDrawn: a drawing whose local up does not point up has no top to stand on');
-    const shearX = upX / upY;
-    const shearZ = upZ / upY;
     const foot = solid.foot ?? 0;
     if (solid.base !== undefined && solid.base < foot - 1e-9) {
-      throw new Error(`CollisionWorld.addDrawn: a base (${solid.base}) below the foot (${foot}) — the drawn foot is lower than \`foot\` says, and the solid would read as banded and drop out of planning`);
+      throw new Error(
+        `CollisionWorld.addDrawn: a base (${solid.base}) below the foot (${foot}). Either the drawing's origin is not its foot — give \`foot\` where it ` +
+          `meets the ground — or it is sunk into the ground below its foot (a leg set in its footing) — leave \`base\` out: it stands on the ground. ` +
+          'As it is, it would read as hanging over the ground and drop out of planning.',
+      );
     }
-    // The drawing's origin, and the point on its drawn axis at its foot: the
-    // footprint is the section there.
-    const originY = e[13] as number;
-    const axisX = (e[12] as number) + foot * upX;
-    const axisY = originY + foot * upY;
-    const axisZ = (e[14] as number) + foot * upZ;
-    // Each local plan axis' world image, slid back along the drawn axis to the foot's height.
-    const a: SectionMap = {
-      xx: (e[0] as number) - (e[1] as number) * shearX,
-      xz: (e[2] as number) - (e[1] as number) * shearZ,
-      zx: (e[8] as number) - (e[9] as number) * shearX,
-      zz: (e[10] as number) - (e[9] as number) * shearZ,
-    };
-    // The top's normal: square to both local plan axes (local z × local x is local up for a plain drawing).
-    const nx = (e[9] as number) * (e[2] as number) - (e[10] as number) * (e[1] as number);
-    const ny = (e[10] as number) * (e[0] as number) - (e[8] as number) * (e[2] as number);
-    const nz = (e[8] as number) * (e[1] as number) - (e[9] as number) * (e[0] as number);
-    if (!(ny > 1e-9)) throw new Error('CollisionWorld.addDrawn: a drawing whose top does not face up has no top to stand on');
+    const frame = readDrawing(drawing, foot, 'addDrawn');
+    const { a, shearX, shearZ, axisX, axisY, axisZ, originY, upY, lean } = frame;
     const topY = originY + solid.top * upY;
     // A base at the foot is no underside: it stands on the ground.
     const baseY = solid.base === undefined || solid.base <= foot + 1e-9 ? -Infinity : originY + solid.base * upY;
-    const hopHeight = solid.hoppable ? (solid.top - foot) * Math.hypot(upX, upY, upZ) : Number.NaN;
+    const hopHeight = solid.hoppable ? (solid.top - foot) * frame.upLength : Number.NaN;
     const heights = (): SolidHeights => ({
       ...this.heights(axisX, axisZ, topY, solid.hoppable ?? false, true, baseY, solid.navStamped ?? false, hopHeight),
       topRadius: Number.NaN,
@@ -2701,32 +2832,16 @@ export class CollisionWorld {
       axisX,
       axisY,
       axisZ,
-      slopeX: -nx / ny,
-      slopeZ: -nz / ny,
+      slopeX: frame.slopeX,
+      slopeZ: frame.slopeZ,
     });
     const at = (lx: number, lz: number): [number, number] => {
       const [wx, wz] = mapSection(a, lx, lz);
       return [axisX + wx, axisZ + wz];
     };
-    const lean = Math.hypot(shearX, shearZ);
 
     if (solid.shape === 'box') {
-      const yaw = solid.yaw ?? 0;
-      const [cx, cz] = at(solid.x ?? 0, solid.z ?? 0);
-      const [exX, exZ] = mapSection(a, Math.cos(yaw), Math.sin(yaw));
-      const [ezX, ezZ] = mapSection(a, -Math.sin(yaw), Math.cos(yaw));
-      const ex = Math.hypot(exX, exZ);
-      const box: BoxCollider = {
-        cx,
-        cz,
-        halfX: Math.max(0, solid.halfX) * ex,
-        // Its second side's reach square to the first: the rectangle of the parallelogram's area.
-        halfZ: (Math.max(0, solid.halfZ) * Math.abs(exX * ezZ - exZ * ezX)) / ex,
-        cos: exX / ex,
-        sin: exZ / ex,
-        rounding: (solid.rounding ?? 0) * sectionStretch(a),
-        ...heights(),
-      };
+      const box: BoxCollider = { ...drawnBoxPlan(frame, solid), ...heights() };
       this.boxes.push(box);
       this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
       this.maxShear = Math.max(this.maxShear, lean);
