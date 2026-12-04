@@ -232,3 +232,21 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   4. check:solids-park: station canopy (41.8, -44.5): least room 2.74 m vs tallest child 2.97 m.
   5. check:solids-park: station bench (40.6, -44.4) step-up, 1 of 5 walks.
   Suite jump wedge (old shard 3) is FIXED by #792's 54ad4795.
+
+## Review round 1 (4 Dec, comment 7413715631): changes requested, QA passed
+- 800e3e4e FIX 1 DONE: WIDTH_CAPPED_PETS (pets.ts) is the cap's owner; checkPetHeightParity fails a capped pet wider
+  than the widest uncapped one, and any uncapped pet off PET_RENDER_HEIGHT. Gondola measures Keeb-Kerb's row off
+  createPet (script now needs the TS resolver --import). Red with cap removed: assets exit 1 (1.744 m, 0.510 over
+  the puff's 1.234); gondola exit 1 (side reach 1.922 / 1.8). Green restored.
+- 0e92f482 FIX 2 DONE + nits: test clause 4 asks arcadeFloorClear about stand spots (centre + 16-ring at 0.99 r),
+  doorway centre, doorway mouth (31 x 1.21 m) from their own owners; control 984/1053 open. Red: cabinets-only
+  454 allowed; no doorway box 282; no stand discs 31. planRadius = radial reach over rest + 16 phases of full bolt,
+  cached per kind (keebKerb 0.698, was 0.617). WildPets.out carries height; test reads it. CREATURE_HEIGHT comment.
+- FIX 3 IN PROGRESS: petStatue (interior.ts, module-level) owns a statue = Group 'hotel.petStatue.<kind>' with
+  plinth disc (0.95, top 0.4) + pet disc (visibleReachXZ, floor to 0.4 + measurePosedTop top, topHalf measured,
+  all < FOOT_HALF_WIDTH). measurePosedTop added to measuredTop.ts (skin + instances; measureTop untouched).
+  check-hotel: probe 34 (walk from 2.5 m + hop from 1.75 m, 5 bearings, every frame; control = open floor 3 m out);
+  retired the 'Floor 50 pet plinth' mustBeMountable entry (nobody fits beside a pet on its plinth).
+  NEXT: run check:hotel; prove probe 34 red by dropping the pet part from petStatue's parts.
+- Then: PR body nits (roof seeded order changed; sleeping 0.83 x 1.234 x 0.999 in the table; radius 0.70;
+  appears on frame one), push, CI (expect only #792's reds above), load preview /arcade, hand back sha + preview.
