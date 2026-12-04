@@ -1131,19 +1131,25 @@ export class ParkTrain implements GameSystem, TrainService {
     for (let i = 0; i < this.seats.length; i += 1) if (this.riderIn[i]) this.moveRiderBody(i);
   }
 
-  /** A seat's rider body to the seat, from under its car to {@link RIDER_TOP} — as {@link moveBodies} places a piece. */
+  /**
+   * A seat's rider body round the child sat there, from under its car to
+   * {@link RIDER_TOP}. Round where the child is put — her feet on the seat's
+   * floor, {@link seatPosition}, the one owner of that — and not round the
+   * seat's foot on the car's datum, as a piece is: with the car leant with
+   * the sleepers the two are 7 cm apart in plan at Sunny Side, and she
+   * stood 7 cm inside the child she was stopped by.
+   */
   private moveRiderBody(seatNumber: number): void {
     const seat = this.seats[seatNumber];
     const body = this.riderBodies[seatNumber];
     const car = seat ? this.carriages[seat.car] : undefined;
     const local = car?.seats[seat?.index ?? -1];
-    if (!body || !car || !local) return;
+    if (!seat || !body || !car || !local) return;
+    this.seatPosition(seat, 0, 0);
     const root = car.root;
-    root.updateMatrixWorld();
-    root.localToWorld(_pieceAt.set(local.x, 0, local.z));
     root.localToWorld(_pieceTop.set(local.x, RIDER_TOP, local.z));
     root.localToWorld(_pieceBase.set(local.x, PIECE_BASE, local.z));
-    this.collision.moveBox(body, _pieceAt.x, _pieceAt.z, 0, _pieceTop.y, _pieceBase.y);
+    this.collision.moveBox(body, this.seatWorld.x, this.seatWorld.z, 0, _pieceTop.y, _pieceBase.y);
   }
 
   /**

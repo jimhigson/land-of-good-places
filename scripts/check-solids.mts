@@ -2819,11 +2819,13 @@ if (inPart('park')) {
       // 1.52 m, off the carriage (#817). So at a car beside the platform with a
       // child riding in it, she:
       // - walks at the child from the platform, then along the car pressed
-      //   into its side, both ways;
-      // - walks along the train's top at the child from the next carriage's
-      //   middle, where one has nobody riding in it;
+      //   into its side, both ways; then hops at the child from the platform,
+      //   a jump each time she lands, which takes her up onto the car where
+      //   nothing stops her;
+      // - hops along the train's top at the child from the next carriage's
+      //   middle, where one has nobody riding in it, over the backrests;
       // - is put down in the car's middle, inside the child, as a jump that
-      //   came down there would, and let go; then walks at the child from
+      //   came down there would, and let go; then hops at the child from
       //   wherever that left her.
       // Every frame her plan gap to every child riding is at least the two
       // radii, less a contact skin — after the put-down, from the first frame
@@ -2893,6 +2895,8 @@ if (inPart('park')) {
           closest = Math.min(closest, nearest);
           walks.push(`${what} ${nearestAt || 'NOT MEASURED'}`);
         };
+        /** The stick held along `(dx, dz)` with a jump each time she lands. */
+        const hopAlong = (dx: number, dz: number): typeof STILL_INPUT => ({ ...walkAlong(camera, dx, dz), justPressed: (key: string) => key === 'jump' && !player.isAirborne, isDown: (key: string) => key === 'jump' });
         let putDown = '';
         let putDownOk = false;
         let at13: Stop | null = stop;
@@ -2932,6 +2936,9 @@ if (inPart('park')) {
             walk('at the child from the platform:', 2.5, walkAlong(camera, -outX, -outZ));
             walk('along the car, pressed into its side:', 1.5, walkAlong(camera, tx - outX * 0.5, tz - outZ * 0.5));
             walk('back along it:', 3, walkAlong(camera, -tx - outX * 0.5, -tz - outZ * 0.5));
+            player.teleportTo(fromX, sample(fromX, fromZ, lineY + 2), fromZ);
+            play(0.3);
+            walk('hopping at the child from the platform:', 2.5, hopAlong(-outX, -outZ));
             // Up on the train: along its top at the child from the next carriage, where nobody rides in that one.
             const next = [car - 1, car + 1].find((other) => other >= 1 && other < cars.length && !world.npcs.all.some((character) => onTheTrain(character) && seatCar(character) === other));
             if (next === undefined) walks.push('along the top from the next carriage: NOT ASKED, a child rides in each beside it');
@@ -2943,7 +2950,8 @@ if (inPart('park')) {
               player.position.set(nx, topAt(nx, nz) + 0.05, nz);
               player.launch(0);
               play(0.5);
-              walk(`along the top from ${carNames[next]}'s middle:`, 3, walkAlong(camera, rx - nx, rz - nz));
+              const along = Math.sign((rx - nx) * tx + (rz - nz) * tz) || 1;
+              walk(`hopping along the top from ${carNames[next]}'s middle:`, 3, hopAlong(tx * along, tz * along));
             }
             // On it: put down in its middle, inside the child, and let go.
             player.position.set(lineX, topAt(lineX, lineZ) + 0.05, lineZ);
@@ -2972,7 +2980,7 @@ if (inPart('park')) {
             putDownOk = !Number.isNaN(outAfter) && outAfter <= leastWayOut + 0.1 && outGap <= touching + PUT_OUT_MARGIN && backIn >= touching - SKIN;
             putDown = `put down in its middle ${startGap.toFixed(2)} m from ${rider.name}: ${Number.isNaN(outAfter) ? 'NEVER OUT in 3 s' : `out after ${outAfter.toFixed(2)} s (the least way out takes ${leastWayOut.toFixed(2)} s) at ${outGap.toFixed(3)} m, touching${outGap > touching + PUT_OUT_MARGIN ? ' AND FURTHER' : ''}, and from then no nearer than ${backIn.toFixed(3)} m`}; ${off ? `no room for her in that car, so the carriage put her off it, ${furthest.toFixed(2)} m from the child at ${herAt()} after 3 s` : `still up on the train at ${herAt()} after 3 s`}`;
             // And at the child from wherever that left her.
-            walk('at the child from where the put-down left her:', 1.5, walkAlong(camera, rx - player.position.x, rz - player.position.z));
+            walk('hopping at the child from where the put-down left her:', 2, hopAlong(rx - player.position.x, rz - player.position.z));
             watching = false;
           }
           if (asked) break;
