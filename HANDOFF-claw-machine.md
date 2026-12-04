@@ -132,3 +132,33 @@ OPEN, in order:
 
 The local unsharded test:procgen run cannot be used here: under a load of 40
 every failure was a timeout. CI's sharded run is the honest one.
+
+## RESUMED 4 Dec (coordinator's resume of af472619). State at 0427ea9a
+
+Done, all pushed:
+- f58c4f88: she and her pets **dissolve** rather than pop.
+  - ModelFade (src/art/style/modelFade.ts) swaps in alphaHash clones for the
+    fade only. ExhibitCamera.herShown is the amount: fading from 20% to 60% of
+    the way in, and back over the same stretch home.
+  - The parade's group fades with her (World.attachParade -> Arcade.attachCompanions).
+  - Desktop flight frames were viewed: a dithered dissolve, not a pop.
+- e5f7b0e0: **ShotRules.fill** and CAMERA_SHOT_ZOOM_MAX 10.
+  - The case was 56% of the height at CAMERA_ZOOM_MAX 5.5. On 1280x800 it asks
+    for 8.0-9.3. A nearer eye does not help.
+  - IsoCamera.snapShotZoom applies the shot's zoom. The pinch keeps 5.5.
+- 0427ea9a: **ShotRules.contain.drawn** holds points of something drawn to the
+  lens, and the claw holds all 8 glass corners there.
+  - With only the back-top corners held as label points, the phone cut the
+    case's sides off (1.07).
+  - The check now plays **loaded dice** (ClawMachine.dice): desktop slips the
+    first drop and wins the second, the phone wins the first.
+  - It waits for each round from that drop's own start. The old loop was flaky
+    and counted 3 drops.
+  - Proved red: removing `!this.lastSlipped` gives 9 failures (3 drops, 2 near misses).
+- check:claw-machine-browser exits 0. Desktop zoom 8.70 fills 67%x88%. Phone
+  zoom 5.48 fills 91% across, corners at 0.92. The eye is 2.8 m up, looking -0.35.
+
+Render budget, measured on 0427ea9a at /arcade (1000x700, seed 5):
+- 119 draws against a ceiling of 103.
+- 103,620 tris against a ceiling of 69,278.
+- The breakdown is from .cache/claw/budget-page.mts.
