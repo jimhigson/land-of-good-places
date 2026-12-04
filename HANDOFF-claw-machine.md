@@ -285,3 +285,27 @@ Render budget: arcade entry draws 95 / tris 103,620, `triHeadroom: 1`, per-part 
   fixed on #792 by 9c1a96a4). Shards are `&&`-chained, so local shards 4-17 did not run: CI is the evidence.
 - #792 moved to 6dee7aa3 (13 commits, hotel suite + check:exits + check:map-indoors). No file touched by both
   sides. Merge it in once shards 10/12 report on ce5c0d8d, then CI on the combination.
+
+### 4 Dec, late: CI on ce5c0d8d, then the press at 4x (commits b75b0ca3..e3391fd0)
+- Merged #792's head 6dee7aa3 (b75b0ca3): no file on both sides; scripts identical; tsc, typecheck:test,
+  check:served-map-indoors-rooms and check:served-claw-machine green on the combination.
+- CI 47363219825 shard 12 RED: watchdog ran out (26m34s) two minutes into the claw check, on a slow runner
+  (every map-indoors case ~45% slower than on cbc98172's run). 12 already carried map-indoors-rooms +
+  tap-open-ground-1 (19m47s with the claw check on a normal runner). 98809820 moves
+  check:served-claw-machine to shard 11 (4m49s-8m32s over 4 runs; claw adds 2m33s). Step set unchanged (111),
+  check:chain-coverage ok, checks.yml note updated.
+- The press at 4x was still solving: a remembered eye was re-checked only after the full 840-eye fan was built
+  (isClearCircle + lens 2.5-4 ms/frame). 8595e732: remembered eye judged first, fan only if it fails.
+  Proof `.cache/claw/exhibit-pref.mts` (15 exhibits x cold + 5 remembered eyes x plain/stepwise = 180 shots):
+  shots identical; reports differ only in the 68 cases the remembered eye was taken; control (trust a failing
+  remembered eye) changes 36 shots. check:exhibit-camera, check:reptile-house green.
+- f3805180: stepwise press slice FINE_SOLVE_BUDGET_MS = WARM_BUDGET_MS (2 ms), claw only.
+- Shipped build (vite preview :5953), seed 5, frames over 8.33 ms:
+  - Play press 1x: 0 (worst 3.3-4.1 ms; was 161-176 ms at c1758b14).
+  - Play press 4x: 0-2 per press, worst 10.6 desktop / 11.4 phone first press, 7.1 / 8.9 second (was 612-624).
+  - Arcade idle 4x: 0 (p99 4.2 / 4.8, max 6.5 / 6.7). Mid-round 4x: 0 (p99 3.7 / 3.5, max 4.4 / 3.8).
+  - Round end 4x: the engine's put-down (Player.endRide/putDownSpot) 13.6-15.7 ms, reported not fixed.
+  - Remaining press frames at 4x (profile, .cache/claw/pressprof.mts): render 3.5-5.3 + one 2 ms solve slice +
+    the frame's other updates; one engine frame ~+1.4 s (NPC syncTransform 2.9 + warmNavigation 1.6).
+- Guard re-proved red at f3805180 with warmCamera removed: share 14.2 desktop / 15.5 phone (3 / 4 over) vs
+  2.4 / 2.7 with it. Without warm the phone reveal fails too.
