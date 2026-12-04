@@ -71,7 +71,7 @@
  * coverage of every clause is said on stderr on every run.
  */
 import './headless-canvas.mjs';
-import { Vector3 } from 'three';
+import { Matrix4, type Object3D, Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { onTheTrain, PLAYER_SEPARATION } from '../src/entities/npc/NpcSystem.ts';
 import type { NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
@@ -88,7 +88,7 @@ import { CARRIAGE_BODY_HALF_WIDTH, CAR_FLOOR_Y } from '../src/world/train/trainD
 import { CAR_GAP, CARRIAGE_LENGTH, LOCO_LENGTH } from '../src/world/train/trainModel.ts';
 import { DWELL_SECONDS, RIDER_KIND, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
 import { AUTO_HOP_LOOKAHEAD, GRAVITY, JUMP_APEX_HEIGHT, JUMP_SPEED, SimPlayer, playerHopProbe, type HopProbe } from './playerSim.mts';
-import { CollisionWorld, FOOT_HALF_WIDTH, JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, MAX_DEPENETRATION_SPEED, type BoxCollider, type SolidView } from '../src/world/Collision.ts';
+import { CollisionWorld, FOOT_HALF_WIDTH, JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, MAX_DEPENETRATION_SPEED, type BoxCollider, type DrawnBox, type SolidView } from '../src/world/Collision.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { BUILDING_STEP_UP, HOTEL_PLAY_RADIUS, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS, MAX_FRAME_DELTA } from '../src/core/constants.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
@@ -502,8 +502,15 @@ note(`${movingBodies} moving bodies (the train's engine and carriages, and a bod
 // and the fence at a bend read as a wedged landing (seeds 2 and 4) — the train's
 // own question (clause 13's drops into the slots beside it), asked of wherever
 // it happened to be standing when the park was built.
-for (const body of (world.train as unknown as { bodies: { boxes: BoxCollider[] }[] }).bodies) {
-  for (const box of body.boxes) collision.moveBox(box, box.cx + 1e5, box.cz + 1e5, Math.atan2(box.sin, box.cos), box.topHeight, box.baseHeight);
+// Each read off its car's drawing (`CollisionWorld.moveDrawn`), so it is moved
+// as its drawing would be: the car's own matrix, carried 1e5 m east and south.
+{
+  const away = new Matrix4();
+  for (const body of (world.train as unknown as { bodies: { car: { root: Object3D }; boxes: BoxCollider[]; solids: (DrawnBox & { base: number })[] }[] }).bodies) {
+    body.car.root.updateMatrixWorld();
+    away.makeTranslation(1e5, 0, 1e5).multiply(body.car.root.matrixWorld);
+    body.boxes.forEach((box, i) => collision.moveDrawn(box, away, body.solids[i]!));
+  }
 }
 
 // ---------------------------------------------------------------------------

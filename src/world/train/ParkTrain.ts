@@ -6,7 +6,7 @@ import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
-import type { BoxCollider, CollisionWorld } from '../Collision';
+import type { BoxCollider, CollisionWorld, DrawnBox } from '../Collision';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
 import type { MovingPlatform } from '../building/surfaces';
 import { DrawnPlate } from '../drawnPlate';
@@ -214,11 +214,9 @@ interface CarBody {
   readonly car: TrainCar;
   readonly pieces: readonly CarPiece[];
   readonly boxes: BoxCollider[];
+  /** Each piece as drawn in the car's own frame, for `CollisionWorld.moveDrawn` — by index with {@link boxes}. */
+  readonly solids: readonly (DrawnBox & { readonly base: number })[];
 }
-
-const _pieceAt = /* @__PURE__ */ new Vector3();
-const _pieceTop = /* @__PURE__ */ new Vector3();
-const _pieceBase = /* @__PURE__ */ new Vector3();
 
 interface Seat {
   /** Which car, and which of its seats. */
@@ -534,12 +532,19 @@ export class ParkTrain implements GameSystem, TrainService {
     for (const car of this.cars) {
       const pieces = carPieces(car.root);
       const kind = car === this.locomotive ? 'train engine' : 'train carriage';
-      const boxes = pieces.map((piece) =>
+      // Each piece read off the car's drawing, as the car leans (#832): a
+      // car leant 26° with the sleepers and the planet (seed 6, Bluebell
+      // Halt) drew its tub's rim 0.36 m either side of a level top taken at
+      // its middle, and walking on it she was thrown 0.39 m a frame and put
+      // off over its far side (#826 QA).
+      const solids = pieces.map((piece) => ({ shape: 'box', x: piece.x, z: piece.z, halfX: piece.halfX, halfZ: piece.halfZ, top: piece.top, base: PIECE_BASE }) as const);
+      car.root.updateMatrixWorld();
+      const boxes = solids.map((solid, i) =>
         // As wide as it is drawn: the width rule decides whether she can
         // stand on it (`FOOT_HALF_WIDTH`), never a flag.
-        collision.kinded(kind, () => collision.toppedNarrow(piece.topHalf, () => collision.addMovingBox(0, 0, piece.halfX, piece.halfZ, 0, piece.top, PIECE_BASE))),
+        collision.kinded(kind, () => collision.toppedNarrow(pieces[i]!.topHalf, () => collision.addMovingDrawn(car.root.matrixWorld, solid))),
       );
-      this.bodies.push({ car, pieces, boxes });
+      this.bodies.push({ car, pieces, boxes, solids });
       this.trainTop = Math.max(this.trainTop, highestTop(pieces));
       if (car === this.locomotive) this.platformAhead = widestHalf(pieces) + PLATFORM_HAND;
     }
@@ -1123,24 +1128,15 @@ export class ParkTrain implements GameSystem, TrainService {
 
   /**
    * Every car's solid pieces to where the car now is — leant, turned and
-   * lifted exactly as its meshes are, by asking the car's own matrix where each
-   * piece's middle, top and base are.
+   * lifted exactly as its meshes are: each read off the car's own matrix
+   * (`CollisionWorld.moveDrawn`), sheared along the car's up, its top a plane
+   * through the drawn top.
    */
   private moveBodies(): void {
     for (const body of this.bodies) {
       const root = body.car.root;
       root.updateMatrixWorld();
-      // The collision world's yaw takes a box's local X onto the world, as
-      // `atan2(z, x)` measures it; a car's local X is its width.
-      const yaw = -planYawOf(root);
-      for (let i = 0; i < body.pieces.length; i += 1) {
-        const piece = body.pieces[i]!;
-        const box = body.boxes[i]!;
-        root.localToWorld(_pieceAt.set(piece.x, 0, piece.z));
-        root.localToWorld(_pieceTop.set(piece.x, piece.top, piece.z));
-        root.localToWorld(_pieceBase.set(piece.x, PIECE_BASE, piece.z));
-        this.collision.moveBox(box, _pieceAt.x, _pieceAt.z, yaw, _pieceTop.y, _pieceBase.y);
-      }
+      for (let i = 0; i < body.boxes.length; i += 1) this.collision.moveDrawn(body.boxes[i]!, root.matrixWorld, body.solids[i]!);
     }
     for (let i = 0; i < this.seats.length; i += 1) if (this.riderIn[i]) this.moveRiderBody(i);
   }
