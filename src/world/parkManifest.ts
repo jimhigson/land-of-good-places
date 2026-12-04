@@ -8,6 +8,8 @@ import {
   REPTILE_LIPS_REACH,
 } from './reptileHouse/layout';
 import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
+import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
+import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import { parkSeedAsked } from './parkSeedPool';
 import { generationSeed, restartFor } from './parkRestart';
 import { BUILT_SOLID_MARGIN, CASTLE_PLOT_REACH, PARK_SURFACE_SCALE, SPUR_PAVED_REACH } from '../core/constants';
@@ -350,6 +352,25 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     },
     // ALL assets face the camera (Jim, 7 Aug): the portico, the steps and the
     // doormat all derive from this one flag, as the hotel's door does.
+    cameraFacing: true,
+  },
+  // The video game arcade (#791, Jim, 2 Dec 2026): a giant walk-in arcade
+  // cabinet whose coin-door leads to a room of arcade cabinets that is its own
+  // space (`world/arcade/`), one of them The Adventures of Keeb-Kerb. Every
+  // size is the drawn building's own (`arcade/dimensions.ts`, the Artist's,
+  // asserted against `arcade.glb`): the plot is the circle holding every
+  // vertex at any camera-facing turn. The doormat stands a spur's paved
+  // half-width (plus the router's margin) out past the door frame's front,
+  // and the paving runs on into the vestibule to the inner doors, which she is
+  // let in before reaching — the Reptile House's mouth, the hotel's recess.
+  {
+    id: 'arcade',
+    footprint: { kind: 'circle', radius: ARCADE_FOOTPRINT_RADIUS },
+    boundingRadius: ARCADE_BOUNDING_RADIUS,
+    band: { min: 24, max: 90 },
+    door: { reach: ARCADE_FRAME_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: ARCADE_DOOR_LEAVES_Z },
+    // ALL assets face the camera (Jim, 7 Aug): the coin-door, the canopy and
+    // the doormat all derive from this one flag, as the hotel's door does.
     cameraFacing: true,
   },
   // Fun-fair stalls: doorways into mini-games, small plots near the paths.

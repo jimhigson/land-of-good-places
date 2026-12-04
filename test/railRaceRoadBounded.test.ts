@@ -29,7 +29,7 @@ import { describe, expect, it } from 'vitest';
  * old driver's semantics (no per-feature or decision-zero cap) was still
  * solving at 436 s, past vitest's 240 s timeout — which cannot interrupt a
  * synchronous solve, so it had to be killed by hand. With the budget: 21 s,
- * 43 turns, 3 road refusals. Seed 3 restart 7, given explicitly, so no
+ * 43 turns, 3 road refusals. The pinned restart is given explicitly, so no
  * acceptance loop runs: a park the accept loop ships, whose mutated solve
  * asks the road on its **first** layout — no organic decision-zero redraw
  * before the road's refusals end it.
@@ -51,9 +51,26 @@ import { describe, expect, it } from 'vitest';
  * 11, 168.3 s. When it next times out, do the same: measure the candidates'
  * stderr lines below and take the one with the fewest decision-zero redraws.
  * `railRaceRefusals.test.ts` is pinned to the same park, for the same reason.
+ *
+ * **Re-picked for the arcade (#791, PR #792)**, the fifth time the pin has gone
+ * stale. The arcade's plot moved every layout, and seed 3 restart 7 is no
+ * longer a park this source ships: seed 3 ships restart 0. Its mutated solve
+ * spent the solver's 40,000,000-step pieces budget before the road could end
+ * it (`pieces: 40000000 steps without finishing`, CI run 46939609020). The
+ * same way as before, the mutated solve was measured live on the shipped parks
+ * with the fastest plans. Live means with no park file offered, as vitest
+ * offers none. The results (turns, decision-zero, s):
+ *   - seed 10 restart 4: 26, 0, 3.0
+ *   - seed 0 restart 3: 42, 0, 3.9
+ *   - seed 1 restart 5: 31, 0, 7.6
+ *   - seed 8 restart 1: 77, 4, 12.3
+ *   - seed 12 restart 5: 62, 2, 16.5
+ *   - seed 3 restart 0: 52, 2, 17.2
+ *   - seed 2 restart 3: 56, 2, 25.0
+ * Seed 10 restart 4 has the fewest decision-zero redraws and is the cheapest.
  */
-process.env['LGP_SEED'] = '3';
-process.env['LGP_PARK_RESTART'] = '7';
+process.env['LGP_SEED'] = '10';
+process.env['LGP_PARK_RESTART'] = '4';
 // Through a variable, as the other tests reach Node-only scripts (`test/node-env.d.ts`).
 const HEADLESS_CANVAS = '../scripts/headless-canvas.mjs';
 await import(/* @vite-ignore */ HEADLESS_CANVAS);

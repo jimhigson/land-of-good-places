@@ -165,6 +165,7 @@ import {
   SUITE_BEDSIDE_X,
   SUITE_BEDSIDE_Z,
   SUITE_BEDSIDE_RADIUS,
+  SUITE_CRYSTAL_SPOTS,
   petBedSlots,
   petBedPitch,
   MIDDLE_BEDROOM_INDEX,
@@ -4957,13 +4958,13 @@ export class HotelInterior {
       PALETTE.markerMint,
       PALETTE.markerSky,
     ];
-    // x shifted 3.8 m with bedroom1/the bathroom (west, −9.6 → −13.4) and
-    // bedroom3 (east, 9.8 → 13.6) when `SUITE.halfX` grew for issue #274 —
-    // both still hug the same wall at the same margin, just further out.
+    // Where they stand is `layout.ts`'s (`SUITE_CRYSTAL_SPOTS`), because the
+    // pet beds keep clear of them.
+    const crystals = SUITE_CRYSTAL_SPOTS;
     this.placeProps(shell, SUITE, [
-      { prop: () => crystalCluster(0x40b1, 1, suiteCrystals), x: -13.4, z: -7 },
-      { prop: () => crystalCluster(0x40b2, 1, suiteCrystals), x: 13.6, z: -7 },
-      { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), x: -13.4, z: 6.6 },
+      { prop: () => crystalCluster(0x40b1, crystals.westCluster.scale, suiteCrystals), ...crystals.westCluster },
+      { prop: () => crystalCluster(0x40b2, crystals.eastCluster.scale, suiteCrystals), ...crystals.eastCluster },
+      { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), ...crystals.bathroomPlanter },
     ]);
     this.hangOnWalls(shell, SUITE, {
       // Threaded between the three north windows, one per bedroom.

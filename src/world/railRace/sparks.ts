@@ -10,6 +10,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
+import { LiveInstanceBounds } from '../../core/tiledInstances';
 
 /**
  * **Sparks off a black rail.**
@@ -58,9 +59,6 @@ export function createSparks(): Sparks {
   const material = new MeshBasicMaterial({ color: PALETTE.fairyWarm, toneMapped: false });
   const mesh = new InstancedMesh(geometry, material, POOL);
   mesh.name = 'railRace:sparks-pool';
-  // They are struck all round the ring; working out per-instance bounds for
-  // something that lives four tenths of a second is not worth the maths.
-  mesh.frustumCulled = false;
   root.add(mesh);
 
   const positions = new Float32Array(POOL * 3);
@@ -78,11 +76,17 @@ export function createSparks(): Sparks {
   const COOL = new Color(PALETTE.fairyWarm);
 
   // Everything starts dead, parked at zero size.
-  for (let i = 0; i < POOL; i += 1) {
-    matrix.compose(position.set(0, 0, 0), rotation, scale.set(0, 0, 0));
-    mesh.setMatrixAt(i, matrix);
-  }
+  for (let i = 0; i < POOL; i += 1) mesh.setMatrixAt(i, DEAD);
   mesh.instanceMatrix.needsUpdate = true;
+  // **Drawn only while a spark is alive, and culled by where they are.** It
+  // was unculled — "struck all round the ring, not worth the maths" — so the
+  // pool of 64 was a draw every frame in every view of the park, sparks or
+  // none (`check:cull-audit`: the rail race, the sky cruiser and the slide on
+  // #792's seed 5). The maths is `LiveInstanceBounds`, a few dozen
+  // multiply-adds while sparks fly, and nothing at all while none does; a
+  // dead spark is parked at exactly zero, which no bound counts.
+  const bounds = new LiveInstanceBounds(mesh);
+  mesh.visible = false;
 
   return {
     root,
@@ -115,6 +119,10 @@ export function createSparks(): Sparks {
         anyAlive = true;
         const remaining = Math.max(0, life - dt);
         lives[i] = remaining;
+        if (remaining === 0) {
+          mesh.setMatrixAt(i, DEAD);
+          continue;
+        }
 
         velocities[i * 3 + 1] = (velocities[i * 3 + 1] ?? 0) - GRAVITY * dt;
         positions[i * 3] = (positions[i * 3] ?? 0) + (velocities[i * 3] ?? 0) * dt;
@@ -140,7 +148,10 @@ export function createSparks(): Sparks {
       if (anyAlive) {
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        bounds.markDirty();
+        bounds.refresh();
       }
+      mesh.visible = anyAlive;
     },
 
     dispose(): void {
@@ -152,4 +163,6 @@ export function createSparks(): Sparks {
 }
 
 const FORWARD = new Vector3(0, 0, 1);
+/** A spark not in flight: exactly zero, so it draws nothing and no bound counts it. */
+const DEAD = new Matrix4().makeScale(0, 0, 0);
 const scratch = new Vector3();

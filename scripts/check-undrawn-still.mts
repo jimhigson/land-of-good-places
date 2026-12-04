@@ -31,8 +31,8 @@
  * 1. **The garden** — where she spends most of a session, and where every
  *    interior is undrawn.
  * 2. **Every room**, walked into through its own door code and out again the
- *    way its door lets her out: the hotel lobby, the library, the Reptile
- *    House, the castle's mall, great hall and roof. In each, the park is
+ *    way its door lets her out: the hotel lobby, the library, the arcade, the
+ *    Reptile House, the castle's mall, great hall and roof. In each, the park is
  *    undrawn too (`World.parkRoots`, the park's groups, hidden whole by
  *    `DrawnSpaces.showSpace`).
  *
@@ -395,6 +395,12 @@ const rooms: Room[] = [
     name: 'library',
     enter: () => world.library.requestEnter(),
     leave: () => (world.library as unknown as { standOutside(facing: number): void }).standOutside(0),
+    crowdLives: false,
+  },
+  {
+    name: 'arcade',
+    enter: () => world.arcade.requestEnter(),
+    leave: () => (world.arcade as unknown as { standOutside(facing: number): void }).standOutside(0),
     crowdLives: false,
   },
   {

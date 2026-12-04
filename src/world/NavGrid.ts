@@ -1783,7 +1783,9 @@ export class NavGrid {
         maxZ = Math.max(maxZ, z);
       }
       if (misses(minX - rounding, minZ - rounding, maxX + rounding, maxZ + rounding)) return;
-      if (this.walksOnto(topHeight, topIsAbsolute, centre[0], centre[1], sample, standable)) return;
+      // A step she walks onto, unless it is stamped on purpose (`navStamped`:
+      // the ferris deck, which routes go round rather than across).
+      if (!navStamped && this.walksOnto(topHeight, topIsAbsolute, centre[0], centre[1], sample, standable)) return;
       const into = hoppable ? hopBand : blocked;
       for (let i = 0; i < 4; i += 1) {
         const a = corners[i] as readonly [number, number];

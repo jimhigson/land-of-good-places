@@ -2116,19 +2116,13 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     // House's hall and forecourt (600 m east, 600–900 m north — counted, they
     // put the park "past the equator" on every seed, which is how the
     // acceptance loop failed every restart of seed 5 on 2 Oct 2026).
-    const excluded = [
-      world.building.interiorRoot,
-      world.hotel.hotelRoot,
-      world.reptileHouse.hallRoot,
-      world.reptileHouse.forecourtRoot,
-      // The Library's reading room (#716), at (-600, -600) — and its three
-      // children (#718), whose models hang under a root of their own at an
-      // identity transform (an `NpcCharacter` writes world positions onto its
-      // model's root), standing in that room. Without this line every seed
-      // fails: three children 850 m from the park's middle, the 2 Oct trap.
-      world.library.roomRoot,
-      world.library.kidsRoot,
-    ];
+    //
+    // The list is `DrawnSpaces`'s — every root registered under a space other
+    // than the garden — not one kept here. It was kept here until #791, and
+    // the arcade's room at (0, -900) then failed every restart of seed 5,
+    // 907 m "past the equator": the 2 Oct trap a third time, for want of a
+    // line nobody was told to write.
+    const excluded: readonly import('three').Object3D[] = world.drawnSpaces.interiorRoots();
     const instance = new reachThree.Matrix4();
     const toWorld = new reachThree.Matrix4();
     const vertex = new reachThree.Vector3();
