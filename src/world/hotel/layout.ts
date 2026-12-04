@@ -1697,20 +1697,33 @@ export const SUITE_BEDSIDE_RADIUS = 0.36;
  * **Here, not literals in `dressSuite`, because {@link petBedSlots} keeps every
  * pet bed clear of them**, and `check:hotel` (3c) asks it of every bedroom.
  *
- * **The west cluster stands between the first pet bed and the head of the
- * bed.** It was at (-13.4, -7), in the north-west corner, where the west
- * bedroom's first pet bed is laid: the bed at (-13.14, -6.81) stood 0.33 m from
- * its middle, a 0.84 m bed through a 0.6 m cluster, and a jump off the bedside
- * table onto that bed left her wedged in the crystals (check:solids on #792,
- * the suite). The bedroom has no other floor for it: the pet beds take the
- * west wall's two rows (the second over the painting's viewing spot), and the
- * bedside table stands 0.64 m off the partition. At (-11.6, -7.1) it is 0.12 m
- * off that pet bed, 0.3 m off the bed's head and against the north wall. The
- * east cluster was never in a pet bed's way: that bedroom's beds are west of
- * its bed, the cluster east of its bedside table.
+ * **The west cluster stands in the bedroom's south-west corner**, the one
+ * stretch of its floor that is neither a top's surroundings nor the doorway's
+ * clearance (x -12.22 to -8.58 along the hall partition). It was at
+ * (-13.4, -7), in the north-west corner, where the first pet bed is laid: that
+ * bed, 1.69 m across at (-13.14, -6.81), stood 0.33 m from the cluster's
+ * middle, and a jump off the bedside table onto it left her wedged in the
+ * crystals (check:solids on #792, the suite). The two pet beds fill the west
+ * wall from there to 1.04 m short of this corner.
+ *
+ * **Nowhere along the north wall**, which is where two other tries put it, each
+ * caught by a different check:
+ * - (-11.6, -7.1), between that pet bed and the head of the bed, shut the west
+ *   end of the strip between the bed's head and the wall, whose east end the
+ *   bedside table already shuts (it leaves 0.44 m and 0.64 m against her
+ *   1.24 m): a child put down in the strip walked 1.48 m at most (check:exits,
+ *   "off the lattice").
+ * - (-8.85, -7), behind the bedside table, as the east bedroom's stands: the
+ *   table's top is 0.72 m across under her 1.24 m, and a hop onto it from the
+ *   bed held her at its north-east edge against the cluster and the partition,
+ *   where every walk ends at the same spot (check:hotel, probe 33).
+ *
+ * Here it is 0.15 m off the west wall and 0.2 m off the hall partition, with
+ * its drawn crystals (0.70 m west and 0.74 m south of its middle at most)
+ * inside both.
  */
 export const SUITE_CRYSTAL_SPOTS = {
-  westCluster: { x: -11.6, z: -7.1 },
+  westCluster: { x: -13.8, z: -2.7 },
   eastCluster: { x: 13.6, z: -7 },
   bathroomPlanter: { x: -13.4, z: 6.6 },
 } as const;
