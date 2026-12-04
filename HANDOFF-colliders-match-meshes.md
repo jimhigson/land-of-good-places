@@ -173,3 +173,21 @@ Stacked on slice 1 (PR #834). Slice 1 local: build 0, test:procgen 0 (58 files, 
   - after #820 merges, re-run standingCars on seed 6 and record the counts;
   - close #807 when slice 2 lands;
   - remove worktrees main-probe-832 and colliders-match-meshes.
+
+### Slice 2 PR #840 (draft) — red on check:solids-park clause 13, root-caused (4 Dec)
+- Gates on 0692b239: test:procgen 0 (58 files, 2298 tests), build 0, check 1.
+  - The first check run failed on check:flat-primitives (`new Vector3(0, 1, 0)` in the standingCars control); 0692b239 marks it flat-ok.
+- Failing clause, clause 13: "walking into it standing at Bluebell Halt". On seed 5, carriage 106.9 m, she ends the walk 0.08 m inside the tub, 0.55 m under its rim.
+  - Inherited from #807: #807's head failed identically in CI on 2 Dec.
+- Cause: `NpcSystem.separateFromPlayer` → `Player.nudge` resolves with no step ceiling and her drawn height. The tub she is half-way up reads as a wall, and she is thrown out by the whole overlap (0.19–0.37 m) every 5–8 frames.
+- #826's `walkStepping` / `resolveMove` (a shove meets the world as her walk did) is the fix. A minimal version in scratch worktree `s2-scratch-832` turned both stations green.
+- How it was traced: in `s2-scratch-832` (scratch only, never pushed), with `TRACE_WALK=1 SOLIDS_SKIP_CENSUS=1 node … scripts/check-solids.mts --part=park`. It takes 31 s.
+- Asked the coordinator: merge #826 first, then rebase #840 (recommended), or port the hunk.
+- Before shots: live site 893e23ca, seed 6 Bluebell Halt, in scratchpad `shots-840/`.
+  - From the live camera the feet-vs-boards gap is hard to read.
+  - Live refuses `/spawn` at the uphill edge (put-down moves her 0.75 m).
+- #621 re-port engineer (a44eb8b09ba030c5d): agreed design.
+  - The airborne vertical work runs before the walk resolve; one resolve carries walk plus lift with deltaY equal to the rise.
+  - `resolvedFeet` is the post-resolve feet.
+  - The ceiling takes its section at the pre-rise feet.
+  - Unit-world proof: radial falls beside a 26° box, never wedged or perched; the lag variant goes red.
