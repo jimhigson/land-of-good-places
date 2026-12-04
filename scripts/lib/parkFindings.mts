@@ -10,6 +10,7 @@ import { quietly, type HeadlessPark } from '../park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS, TOP_REFERENCE } from '../../src/world/NavGrid.ts';
 import { BUILDING_STEP_UP, PLAYER_LONGEST_STEP, PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants.ts';
 import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { ANCHORS, anchorGroupName } from '../../src/world/anchors.ts';
 import { NUDGE_REACH, PoiGraph, SEEDS } from '../../src/entities/npc/poiGraph.ts';
 import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
@@ -274,8 +275,18 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     // every fence seam under a bridge deck and called the rail beside it
     // standable (`rail.walkable: 1` on seeds 4, 6, 9; 3 after the seam was
     // fixed). `walkReachable` below already stands at `park.sample`.
+    //
+    // **And as tall as she is.** A solid that begins above the ground (a
+    // bridge's parapet, a canopy) is one a body passes under only if her head
+    // clears it, and since #814 `resolve` asks that where her body meets the
+    // solid, not at her middle. A probe with no height passes under anything
+    // whose underside is above her feet there: on the slope of a bridge deck
+    // (seed 6, the deck's edge over the line at (-42.6, 27.0)) the parapet's
+    // underside where she would touch it is a centimetre over the deck under
+    // her middle, so a flat disc slid under the parapet and the deck's edge
+    // read as standable. A child is `KID_HEIGHT` tall; so is this probe.
     const probe = new Vector3(x, park.sample(x, z, 0), z);
-    collision.resolve(probe, radius);
+    collision.resolve(probe, radius, 0, Infinity, undefined, KID_HEIGHT);
     const dx = probe.x - x;
     const dz = probe.z - z;
     return dx * dx + dz * dz < 1e-6;

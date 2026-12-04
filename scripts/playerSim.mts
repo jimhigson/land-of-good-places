@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, bodyHeadroom, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -444,7 +444,7 @@ export class SimPlayer {
       this.verticalVelocity -= GRAVITY * dt;
       const before = this.position.y;
       this.flightHighest = Math.max(this.flightHighest, before);
-      this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
+      this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT, this.radius);
       // `Player`'s own: over a crack she does not fit, she comes down on what stands either side.
       if (this.verticalVelocity < 0 && this.crackRules) {
         const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
@@ -468,8 +468,8 @@ export class SimPlayer {
     // `Player`'s own: squeezed after all of that, at the nearest place she fits.
     if (!this.crackRules) {
       // (the proof's girl: nothing keeps her out of a crack)
-    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
-    else if (nearestFit(this.collision, this.position, groundY, (x, z) => this.levelWith(x, z, groundY))) groundY = this.sampleGround(this.position.x, this.position.z, groundY);
+    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y, undefined, this.previousPosition);
+    else if (nearestFit(this.collision, this.position, groundY, (x, z) => this.levelWith(x, z, groundY), this.previousPosition)) groundY = this.sampleGround(this.position.x, this.position.z, groundY);
     this.hopClearance = hopHeight;
     this.groundHeight = groundY;
   }
@@ -482,7 +482,11 @@ export class SimPlayer {
   /** `Player.levelWith`, name for name. */
   private levelWith(x: number, z: number, groundY: number): boolean {
     const there = this.sampleGround(x, z, groundY);
-    return there >= groundY - STEP_DOWN_ASKED && there <= groundY + BUILDING_STEP_UP;
+    // And never up onto a top her head does not fit under (`bodyHeadroom`):
+    // a squeeze beside a railway bridge's plinth was put up on the plinth,
+    // under the arch, with her head 8 cm into the stone (seed 0's train
+    // stopped under its bridge, #820).
+    return there >= groundY - STEP_DOWN_ASKED && there <= Math.min(groundY + BUILDING_STEP_UP, bodyHeadroom(this.collision, x, z, groundY));
   }
 
   /** `Player.walksIntoWedge`, name for name. */
@@ -495,12 +499,19 @@ export class SimPlayer {
   private fallIfOff(groundY: number): number {
     // `Player`'s own: a step down into a crack she does not fit is not taken,
     // nor a walk that ends wedged where the frame began she was not.
-    if (
-      !this.airborne &&
-      this.crackRules &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
-        this.walksIntoWedge(groundY))
-    ) {
+    // …unless she still rests on what held her (`perchFloor`): then she walks on along it.
+    let intoCrack = false;
+    if (!this.airborne && this.crackRules && groundY < this.groundHeight - STEP_DOWN_ASKED) {
+      intoCrack = dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight);
+      if (intoCrack || wedgeDepth(this.collision, this.position, groundY) > WEDGE_DEPTH) {
+        const perch = perchFloor(this.collision, this.position.x, this.position.z, this.groundHeight, groundY);
+        if (perch !== null) {
+          groundY = perch;
+          intoCrack = false;
+        }
+      }
+    }
+    if (!this.airborne && this.crackRules && (intoCrack || this.walksIntoWedge(groundY))) {
       // …held where the frame began, unless she was wedged there already.
       if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;

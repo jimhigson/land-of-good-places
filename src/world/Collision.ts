@@ -1,7 +1,7 @@
 import { Vector3, type Matrix4 } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { STEP_MARGIN, riseBetween } from './building/stepReach';
-import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS, PLAYER_LONGEST_STEP } from '../core/constants';
 import { planetRadiusAt, yAtRadius } from './terrain';
 import { SPACE_GARDEN, spaceAt } from './spaces';
 import { FOOT_HALF_WIDTH } from './measuredTop';
@@ -1080,6 +1080,45 @@ export function autoHopClears(topHeight: number, apexClearance: number): boolean
 }
 
 /**
+ * **Where a mover centred at `(x, z)` meets a solid** — the point of its
+ * footprint nearest her centre, or her centre itself when that is inside the
+ * footprint — written into {@link meetPoint}. What {@link contactWith} reads an
+ * underside at. One function per shape, each from the numbers its caller has
+ * already measured, so asking costs nothing new.
+ */
+const meetPoint = { x: 0, z: 0 };
+
+/** A disc of `radius` about `(cx, cz)`, met from `(x, z)`, `distance` from its centre. */
+function meetDisc(cx: number, cz: number, radius: number, x: number, z: number, distance: number): void {
+  if (distance <= radius || distance < 1e-9) {
+    meetPoint.x = x;
+    meetPoint.z = z;
+    return;
+  }
+  const f = radius / distance;
+  meetPoint.x = cx + (x - cx) * f;
+  meetPoint.z = cz + (z - cz) * f;
+}
+
+/** A box, met from `(x, z)`, given {@link readBox}'s reading there. */
+function meetBox(box: BoxCollider, x: number, z: number, reading: Readonly<BoxReading>): void {
+  const beyond = reading.distance - box.rounding;
+  meetPoint.x = beyond > 0 ? x - reading.outX * beyond : x;
+  meetPoint.z = beyond > 0 ? z - reading.outZ * beyond : z;
+}
+
+/**
+ * Carries {@link meetPoint}, found with her centre `(x, z)` moved to meet a
+ * leaning solid's section (`(px, pz)`, from `sectionX`/`sectionZ`), back to
+ * where that section really is: across by however far her centre was moved.
+ * Nothing at all for a plumb solid, whose section is her centre.
+ */
+function meetFrom(x: number, z: number, px: number, pz: number): void {
+  meetPoint.x += x - px;
+  meetPoint.z += z - pz;
+}
+
+/**
  * Overlaps up to this deep are ordinary contact — the everyday case of
  * walking (even sprinting) straight into a wall, tree or fountain rim — and
  * get corrected fully and instantly, exactly as before. That is what keeps
@@ -1119,13 +1158,29 @@ function contactWith(
   moverHeight = 0,
   feetY = position.y,
   anyWidth = false,
+  meetX = position.x,
+  meetZ = position.z,
 ): 'absent' | 'cleared' | 'stepped' | 'solid' {
   // A closure of the route lattice is no body: nothing meets it.
   if (collider.closure) return 'absent';
   // Below its base — her head under a canopy's underside, under the landing's
   // rail — it is not there at all. A mover with no height (a planning probe)
   // is a point at its feet, as every collider used to see every mover.
-  if (banded(collider) && position.y + moverHeight <= solidBaseAt(collider, position.x, position.z)) return 'absent';
+  //
+  // **The underside is read where her body meets the solid** (`meetX`,
+  // `meetZ`: the point of its footprint nearest her centre, her centre itself
+  // when that is inside it), never at her centre. Outdoors an underside is
+  // held as a planet radius, so read at her centre — up to her radius off the
+  // solid — it is the solid's underside carried along the curve of the world
+  // to somewhere it is not, and on the slope of the planet's shoulder that is
+  // centimetres wrong. Under a railway bridge (#814) it read one vault slice
+  // 9 cm low, beside her and below her head, when the stone over her was 2 cm
+  // above it; the push out of that slice moved her further out on the slope,
+  // which read the next slice low in its turn, and one `resolve` chained 26
+  // pushes across the vault and out through the far abutment's face, 5.3 m.
+  // Read where she meets it, a slice's underside is the slice's own: a push
+  // away from it cannot change it.
+  if (banded(collider) && position.y + moverHeight <= solidBaseAt(collider, meetX, meetZ)) return 'absent';
   if (!collider.topIsAbsolute) return clearsTop(collider.topHeight, clearance) ? 'cleared' : 'solid';
   const top = solidTopAt(collider, position.x, position.z);
   if (feetY + JUMP_CLEARANCE_GRACE >= top) return 'cleared';
@@ -1158,6 +1213,9 @@ export type StepCeiling = (x: number, z: number) => number;
  * in exact contact.
  */
 const PINCH_TOLERANCE = 1e-4;
+
+/** A resolve that moved nothing — the carry guard's answer when even standing still would have carried her. */
+const NOTHING_RESOLVED: Readonly<{ clearedWall: boolean; escorting: boolean; corrected: boolean }> = { clearedWall: false, escorting: false, corrected: false };
 
 /**
  * The speed, in metres per second, at which a *deep* overlap (see
@@ -1894,12 +1952,15 @@ export class CollisionWorld {
   }
 
   /**
-   * **The lowest underside over `(x, z)` at or above `fromY`** — world `y`, or
-   * `Infinity` where nothing hangs over the point. Where a rising head stops:
-   * `Player` asks it from the top of her head as she jumps, so a canopy over a
-   * bench is a ceiling she bumps rather than a slab her head passes through.
-   * Only banded solids have an underside; everything else stands on the
-   * ground and is met side-on.
+   * **The lowest underside over the point `(x, z)` at or above `fromY`** —
+   * world `y`, or `Infinity` where nothing hangs over the point. A point, not
+   * a body: the headroom over a top as `standing.ts`'s `solidStepCeiling`
+   * asks it, so a bench under a canopy is a side she bumps rather than a top
+   * she stands on. Where a rising head stops is {@link ceilingOver}'s, which
+   * asks over all of her: asked here, at her middle only, a jump under a
+   * railway bridge's vault let her shoulders up into the stone (#814). Only
+   * banded solids have an underside; everything else stands on the ground and
+   * is met side-on.
    *
    * `feetY` is where her feet are, when that is not `fromY`: a solid that
    * leans ({@link SolidHeights.shearX}) hangs over her where its section at
@@ -1940,6 +2001,75 @@ export class CollisionWorld {
         const base = solidBaseAt(box, x, z);
         if (base >= fromY && base < best) best = base;
       }
+    }
+    return best;
+  }
+
+  /**
+   * **The lowest underside over a body of `radius` at `(x, z)`, at or above
+   * `fromY`** — world `y`, or `Infinity` where nothing hangs over any of her.
+   * Where a rising head stops (`riseUnder`, its one caller in play).
+   *
+   * Her top is not a point: the lateral rule meets her as a column `radius`
+   * wide, so an underside over any of that column is one her head meets. Asked
+   * only at her centre ({@link ceilingAt}), a jump under a railway bridge's
+   * vault stopped her head at the stone over her middle while her shoulders
+   * were already up in the lower stone towards the haunch; `resolve`, which
+   * can only push sideways, then shoved her out of one slice of the vault into
+   * the next, and on into the next, and out through the far abutment's face —
+   * up to 5.5 m in one frame (#814). Capped here, her head stops at the first
+   * stone any of her meets, and the lateral rule never finds her head in it.
+   *
+   * Each underside is read where her column meets the solid, exactly as
+   * {@link contactWith} reads it, so the height this lets her rise to is a
+   * height at which every banded solid she overlaps is absent to `resolve`.
+   *
+   * `feetY` is where her feet are, as for {@link ceilingAt}: a solid that
+   * leans ({@link SolidHeights.shearX}) is met where its section at her feet
+   * is, as `resolve` meets it.
+   */
+  ceilingOver(x: number, z: number, radius: number, fromY: number, feetY = fromY): number {
+    let best = Infinity;
+    const gathered = this.gatherNear(x, z, radius);
+    for (const circle of gathered ? this.nearCircles : this.circles) {
+      if (!banded(circle) || circle.closure) continue;
+      const px = sectionX(circle, x, feetY);
+      const pz = sectionZ(circle, z, feetY);
+      const distance = Math.hypot(px - circle.x, pz - circle.z);
+      if (distance >= circle.radius + radius) continue;
+      meetDisc(circle.x, circle.z, circle.radius, px, pz, distance);
+      meetFrom(x, z, px, pz);
+      const base = solidBaseAt(circle, meetPoint.x, meetPoint.z);
+      if (base >= fromY && base < best) best = base;
+    }
+    for (const wall of gathered ? this.nearWalls : this.walls) {
+      if (!banded(wall) || wall.closure) continue;
+      const px = sectionX(wall, x, feetY);
+      const pz = sectionZ(wall, z, feetY);
+      const ax = wall.x2 - wall.x1;
+      const az = wall.z2 - wall.z1;
+      const lengthSquared = ax * ax + az * az;
+      let t = lengthSquared < 1e-8 ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const closestX = wall.x1 + ax * t;
+      const closestZ = wall.z1 + az * t;
+      const distance = Math.hypot(px - closestX, pz - closestZ);
+      if (distance >= wall.halfThickness + radius) continue;
+      meetDisc(closestX, closestZ, wall.halfThickness, px, pz, distance);
+      meetFrom(x, z, px, pz);
+      const base = solidBaseAt(wall, meetPoint.x, meetPoint.z);
+      if (base >= fromY && base < best) best = base;
+    }
+    for (const box of gathered ? this.nearBoxes : this.boxes) {
+      if (!banded(box) || box.closure) continue;
+      const px = sectionX(box, x, feetY);
+      const pz = sectionZ(box, z, feetY);
+      const reading = readBox(box, px, pz);
+      if (box.rounding + radius - reading.distance + reading.inside <= 0) continue;
+      meetBox(box, px, pz, reading);
+      meetFrom(x, z, px, pz);
+      const base = solidBaseAt(box, meetPoint.x, meetPoint.z);
+      if (base >= fromY && base < best) best = base;
     }
     return best;
   }
@@ -3047,6 +3177,35 @@ export class CollisionWorld {
     return SUBSTEP_FOOTPRINT_FRACTION * (this.thinnestHalfWidth + moverRadius);
   }
 
+  /**
+   * **Has a resolve carried her further than it honestly could?** — from
+   * `(fromX, fromZ)`, where a sub-step of `stepLength` began with her
+   * `depthBefore` deep in stone, to `position`. Up to a step
+   * ({@link PLAYER_LONGEST_STEP}, the furthest she moves in a frame) it never
+   * has: out of the crack between two bushes she comes down in, a push out of
+   * one lands her in the other, and the two together are a third of a metre
+   * from a 0.15 m overlap — honest, and refused when this asked less (seed 5,
+   * `check:solids`' walk-offs, frozen in the crack). Beyond a step, honest is
+   * the step plus twice the overlap she began in, the soft boundary's
+   * shortfall counted as an overlap too; the slack is {@link PINCH_TOLERANCE}.
+   * Twice, not once: out of a run of short walls along a curve — a bridge's
+   * parapet — each push takes its own wall's way out, and between them they
+   * carry her along the run about as far as out of it. Measured on the
+   * arcade's park (#792), seed 5: come down on a parapet's edge 0.598 m deep,
+   * standing still was carried 1.005 m, and refused at √2 of it she was left
+   * in the parapet, wedged, three times in its census. The chain this guards
+   * against began a hair deep and ran for metres (#814). See
+   * `resolveMovement`'s carry guard.
+   */
+  private carriedPast(position: Vector3, fromX: number, fromZ: number, stepLength: number, depthBefore: number, radius: number): boolean {
+    const carried = Math.hypot(position.x - fromX, position.z - fromZ);
+    const honest = Math.max(PLAYER_LONGEST_STEP, stepLength + 2 * Math.max(depthBefore, 0) + PINCH_TOLERANCE);
+    if (carried <= honest) return false;
+    // Only now, the rare case, the boundary: she may have begun outside it.
+    const gap = this.boundaryShortfall(fromX, fromZ, radius);
+    return gap === null || carried > honest + 2 * (radius - gap);
+  }
+
   /** {@link resolveMovement}'s answer, reused call to call. Read it at once; it is overwritten by the next call. */
   private readonly movementResult: MovementResult = { clearedWall: false, escorting: false, corrected: false };
 
@@ -3172,6 +3331,10 @@ export class CollisionWorld {
     // the start).
     let feet = feetY ?? position.y;
     let depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, feet - rising);
+    // How far each piece honestly moves her against the solids: her own step,
+    // and where something leans, its section sliding past her as her feet
+    // rise (`distance` above) — what the carry guard allows a push beyond.
+    const stepLength = distance / steps;
     for (let step = 0; step < steps; step += 1) {
       const fromX = position.x;
       const fromZ = position.z;
@@ -3192,11 +3355,32 @@ export class CollisionWorld {
       // who cannot squeeze through would — and `resolve` is asked there with
       // no movement, so an escort already under way still progresses.
       // `check:castle-towers` marches 48 bearings at every turret.
+      //
+      // **The carry guard: nor may it carry her further than a step, unless
+      // the step and the stone she began in could.** Pushed out of what she
+      // walked into, she ends no further from where the step began than the
+      // step itself; out of what she was already in, no further than twice
+      // that overlap — in a corner, or along a run of short walls, the pushes
+      // each take their own way out; and out of a crack between two solids, a
+      // little more, never a whole step (`carriedPast`). A `resolve` that carries her further than all
+      // of that has chained: each push landed her in the next solid, as
+      // the 0.2 m slices of a railway bridge's vault did when her head was up
+      // in them, one push after another across the vault and out through the
+      // far abutment's face, 5.3 m in one call (#814). Then too she does not
+      // fit where the step was going: the step is refused, as a pinch is, and
+      // if even standing still would carry her, she is left where she was.
+      // The procgen invariant `aStepUnderABridgeNeverCarriesHerFurtherThanAStep`
+      // rises and steps her under every bridge.
       const depthAfter = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
-      if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE) {
+      if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE || this.carriedPast(position, fromX, fromZ, stepLength, depthBefore, radius)) {
         position.x = fromX;
         position.z = fromZ;
         result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+        if (this.carriedPast(position, fromX, fromZ, 0, depthBefore, radius)) {
+          position.x = fromX;
+          position.z = fromZ;
+          result = NOTHING_RESOLVED;
+        }
         depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
       } else {
         depthBefore = depthAfter;
@@ -3334,9 +3518,14 @@ export class CollisionWorld {
     const boxes = gathered ? this.nearBoxes : this.boxes;
     for (const circle of circles) {
       const minimum = circle.radius + radius;
-      const depth = minimum - Math.hypot(sectionX(circle, position.x, sectionY) - circle.x, sectionZ(circle, position.z, sectionY) - circle.z);
+      const px = sectionX(circle, position.x, sectionY);
+      const pz = sectionZ(circle, position.z, sectionY);
+      const distance = Math.hypot(px - circle.x, pz - circle.z);
+      const depth = minimum - distance;
       if (depth <= deepest) continue;
-      if (contactWith(circle, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
+      meetDisc(circle.x, circle.z, circle.radius, px, pz, distance);
+      meetFrom(position.x, position.z, px, pz);
+      if (contactWith(circle, position, clearance, stepHere, moverHeight, feetY, anyWidth, meetPoint.x, meetPoint.z) !== 'solid') continue;
       deepest = depth;
     }
     for (const wall of walls) {
@@ -3348,17 +3537,25 @@ export class CollisionWorld {
       // A zero-length wall is a disc: its nearest point is its one end (see WallCollider).
       let t = lengthSquared < 1e-8 ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const depth =
-        wall.halfThickness + radius -
-        Math.hypot(px - (wall.x1 + ax * t), pz - (wall.z1 + az * t));
+      const closestX = wall.x1 + ax * t;
+      const closestZ = wall.z1 + az * t;
+      const distance = Math.hypot(px - closestX, pz - closestZ);
+      const depth = wall.halfThickness + radius - distance;
       if (depth <= deepest) continue;
-      if (contactWith(wall, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
+      meetDisc(closestX, closestZ, wall.halfThickness, px, pz, distance);
+      meetFrom(position.x, position.z, px, pz);
+      if (contactWith(wall, position, clearance, stepHere, moverHeight, feetY, anyWidth, meetPoint.x, meetPoint.z) !== 'solid') continue;
       deepest = depth;
     }
     for (const box of boxes) {
-      const depth = boxDepth(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY), radius);
+      const px = sectionX(box, position.x, sectionY);
+      const pz = sectionZ(box, position.z, sectionY);
+      const reading = readBox(box, px, pz);
+      const depth = box.rounding + radius - reading.distance + reading.inside;
       if (depth <= deepest) continue;
-      if (contactWith(box, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
+      meetBox(box, px, pz, reading);
+      meetFrom(position.x, position.z, px, pz);
+      if (contactWith(box, position, clearance, stepHere, moverHeight, feetY, anyWidth, meetPoint.x, meetPoint.z) !== 'solid') continue;
       deepest = depth;
     }
     return deepest;
@@ -3525,7 +3722,9 @@ export class CollisionWorld {
         const minimum = circle.radius + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
-        const contact = contactWith(circle, position, clearance, stepHere, moverHeight, feetY);
+        meetDisc(circle.x, circle.z, circle.radius, circle.x + dx, circle.z + dz, Math.sqrt(distanceSquared));
+        meetFrom(position.x, position.z, circle.x + dx, circle.z + dz);
+        const contact = contactWith(circle, position, clearance, stepHere, moverHeight, feetY, false, meetPoint.x, meetPoint.z);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
@@ -3562,7 +3761,9 @@ export class CollisionWorld {
         const minimum = wall.halfThickness + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
-        const contact = contactWith(wall, position, clearance, stepHere, moverHeight, feetY);
+        meetDisc(closestX, closestZ, wall.halfThickness, px, pz, Math.sqrt(distanceSquared));
+        meetFrom(position.x, position.z, px, pz);
+        const contact = contactWith(wall, position, clearance, stepHere, moverHeight, feetY, false, meetPoint.x, meetPoint.z);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
@@ -3591,10 +3792,14 @@ export class CollisionWorld {
       // from the nearest core point from outside. One shape, no hollow middle
       // for opposite pushes to cancel in — see {@link BoxCollider}.
       for (const box of boxes) {
-        const reading = readBox(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY));
+        const px = sectionX(box, position.x, sectionY);
+        const pz = sectionZ(box, position.z, sectionY);
+        const reading = readBox(box, px, pz);
         const depth = box.rounding + radius - reading.distance + reading.inside;
         if (depth <= 0) continue; // not overlapping at all
-        const contact = contactWith(box, position, clearance, stepHere, moverHeight, feetY);
+        meetBox(box, px, pz, reading);
+        meetFrom(position.x, position.z, px, pz);
+        const contact = contactWith(box, position, clearance, stepHere, moverHeight, feetY, false, meetPoint.x, meetPoint.z);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
