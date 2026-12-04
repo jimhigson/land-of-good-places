@@ -1690,6 +1690,35 @@ export const SUITE_BED_HALF_Z = 1;
 export const SUITE_BEDSIDE_RADIUS = 0.36;
 
 /**
+ * The suite's three crystal props, in the suite's local metres: a cluster in
+ * the west and east bedrooms and a planter in the bathroom. `Hotel.dressSuite`
+ * stands them here, each with a {@link SUITE_CRYSTAL_RADIUS} footprint.
+ *
+ * **Here, not literals in `dressSuite`, because {@link petBedSlots} keeps every
+ * pet bed clear of them**, and `check:hotel` (3c) asks it of every bedroom.
+ *
+ * **The west cluster stands between the first pet bed and the head of the
+ * bed.** It was at (-13.4, -7), in the north-west corner, where the west
+ * bedroom's first pet bed is laid: the bed at (-13.14, -6.81) stood 0.33 m from
+ * its middle, a 0.84 m bed through a 0.6 m cluster, and a jump off the bedside
+ * table onto that bed left her wedged in the crystals (check:solids on #792,
+ * the suite). The bedroom has no other floor for it: the pet beds take the
+ * west wall's two rows (the second over the painting's viewing spot), and the
+ * bedside table stands 0.64 m off the partition. At (-11.6, -7.1) it is 0.12 m
+ * off that pet bed, 0.3 m off the bed's head and against the north wall. The
+ * east cluster was never in a pet bed's way: that bedroom's beds are west of
+ * its bed, the cluster east of its bedside table.
+ */
+export const SUITE_CRYSTAL_SPOTS = {
+  westCluster: { x: -11.6, z: -7.1 },
+  eastCluster: { x: 13.6, z: -7 },
+  bathroomPlanter: { x: -13.4, z: 6.6 },
+} as const;
+
+/** The footprint each of {@link SUITE_CRYSTAL_SPOTS} registers: `placeProps`' own default, written down once for both. */
+export const SUITE_CRYSTAL_RADIUS = 0.6;
+
+/**
  * A pet bed's whole footprint radius, **as built** — half its own base, at the
  * scale {@link petBedFit} sizes it to.
  *
@@ -1812,6 +1841,16 @@ function clearsDoorways(x: number, z: number, doors: readonly DoorwayZone[]): bo
 }
 
 /**
+ * Does a pet bed centred at `(x, z)` stand clear of every one of
+ * {@link SUITE_CRYSTAL_SPOTS}? Footprint to footprint: the bed's own radius
+ * and the crystal prop's.
+ */
+function clearsCrystals(x: number, z: number): boolean {
+  const reach = petBedFootprintRadius() + SUITE_CRYSTAL_RADIUS;
+  return Object.values(SUITE_CRYSTAL_SPOTS).every((crystal) => Math.hypot(x - crystal.x, z - crystal.z) >= reach);
+}
+
+/**
  * Enough non-overlapping pet-bed slots for `count` pets, in one bedroom's own
  * local metres — one per pet the player owns, see `Hotel.dressPetBeds`
  * (issue #275). **Here, not a hand-typed list in `Hotel.ts`, for the same
@@ -1843,7 +1882,7 @@ function clearsDoorways(x: number, z: number, doors: readonly DoorwayZone[]): bo
  * doorway — outward from that furniture, west then east, across the
  * bedroom's own **real** clear floor at each row ({@link clearFloorAround},
  * never a hand-typed wall position), then drops any candidate
- * {@link clearsDoorways} rejects. A `count` past a bedroom's own capacity is
+ * {@link clearsDoorways} or {@link clearsCrystals} rejects. A `count` past a bedroom's own capacity is
  * capped rather than reusing a slot: nothing drawn is safer than something
  * drawn twice in the same spot, and a companion with no bed in the room she
  * chose simply stays standing in the line for the nap, which is what it does
@@ -1867,7 +1906,7 @@ export function petBedSlots(
       x - radius >= rect.minX;
       x -= pitch
     ) {
-      if (clearsDoorways(x, z, doors)) west.push(x);
+      if (clearsDoorways(x, z, doors) && clearsCrystals(x, z)) west.push(x);
     }
     const east: number[] = [];
     for (
@@ -1875,7 +1914,7 @@ export function petBedSlots(
       x + radius <= rect.maxX;
       x += pitch
     ) {
-      if (clearsDoorways(x, z, doors)) east.push(x);
+      if (clearsDoorways(x, z, doors) && clearsCrystals(x, z)) east.push(x);
     }
     // Closest to the human furniture first, alternating west and east.
     const columns = Math.max(west.length, east.length);
