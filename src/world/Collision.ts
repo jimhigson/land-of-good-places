@@ -101,6 +101,15 @@ import { FOOT_HALF_WIDTH } from './measuredTop';
  * red by check:nav-routes' walked-legs probe). A `navStamped` banded collider
  * is stamped like any wall — ground routes detour around its shadow, which is
  * the honest price of the lattice staying two-dimensional.
+ *
+ * **On a box she can step onto, `navStamped` keeps the player's routes off
+ * it** (`addBox`'s last argument). The lattice walks her onto any solid a step
+ * high; the crowd's never does (it stands on no solids), so the box is a wall
+ * to the crowd's routes already and this makes it one to hers. One user: the
+ * ferris wheel's boarding deck, under the cars, which a route crossed end to
+ * end on #792's seed 0 — a dash came down off a hop against its 0.46 m end,
+ * 2 cm short of clearing it, and walked the deck (`check:tap-dash`, 4.77 s).
+ * She can still step onto it; a route just never sends her across it.
  */
 
 /**
@@ -126,7 +135,7 @@ interface SolidHeights {
   topIsAbsolute: boolean;
   /** World Y below which this collider does not exist. See the header. */
   baseHeight: number;
-  /** Banded, yet stamped into route maps — a ramp's flank. See the header. */
+  /** Stamped into route maps though banded (a ramp's flank), or though she steps onto it (the ferris deck). See the header. */
   navStamped: boolean;
   /** What registered it, where the registration was scoped ({@link CollisionWorld.ownedBy}); `''` otherwise. */
   owner: string;
@@ -2220,6 +2229,7 @@ export class CollisionWorld {
     topIsAbsolute = false,
     baseHeight = -Infinity,
     hopHeight = Number.NaN,
+    navStamped = false,
   ): BoxCollider {
     const box: BoxCollider = {
       cx,
@@ -2229,7 +2239,7 @@ export class CollisionWorld {
       cos: yaw === 0 ? 1 : Math.cos(yaw),
       sin: yaw === 0 ? 0 : Math.sin(yaw),
       rounding,
-      ...this.heights(cx, cz, topHeight, autoHoppable, topIsAbsolute, baseHeight, false, hopHeight),
+      ...this.heights(cx, cz, topHeight, autoHoppable, topIsAbsolute, baseHeight, navStamped, hopHeight),
     };
     this.boxes.push(box);
     // The narrowest band a mover could hope to skip in one frame: its thin

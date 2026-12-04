@@ -299,6 +299,15 @@ export class ParadeMember {
    */
   private readonly slideOffset = new Vector3();
 
+  /**
+   * **Half this body's own box**, in its own frame, unturned and at full size:
+   * what the slide's chase camera predicts its share of the frame from (#803),
+   * through {@link bodyHalfAxes}. Measured once in the constructor, for
+   * {@link measureSlideOffset}'s reasons — the one moment the model is built,
+   * unposed, at full scale and without a lazy jet pack inside the box.
+   */
+  private readonly ownHalfSize = new Vector3();
+
   /** Scratch for turning {@link slideOffset} into the world frame each frame. */
   private readonly slideLift = new Vector3();
   /** Scratch: the recline as a turn, composed onto the seat's. */
@@ -329,6 +338,7 @@ export class ParadeMember {
     // pack (which is lazy, and would otherwise land inside the box).
     this.measureSleepOffset();
     this.measureSlideOffset();
+    posedBox(this.root, 0, 0).getSize(this.ownHalfSize).multiplyScalar(0.5);
 
     // Stagger the first joyful face so eight toys do not all beam at once.
     this.joyCountdown = 2 + Math.random() * 7;
@@ -913,6 +923,24 @@ export class ParadeMember {
     const box = posedBox(this.root, RIDE_RECLINE, 0);
     if (box.isEmpty()) return;
     this.slideOffset.set(-(box.min.x + box.max.x) / 2, -box.min.y, 0);
+  }
+
+  /**
+   * **This body's own box as it is drawn right now**: three world-space
+   * half-axes, each along one side of the box and half its length (#803).
+   *
+   * The sides are the columns of the root's world matrix — the turn of the
+   * chute, the recline, and any scale (a pop-in still growing, a parent's) all
+   * in it — times the size measured when the model was built. So the answer is
+   * the animal as the camera sees it this frame, not a description of it that
+   * has to be kept in step: read `updateWorldMatrix` first, as
+   * `Parade.nearestRiderBody` does.
+   */
+  bodyHalfAxes(out: readonly [Vector3, Vector3, Vector3]): void {
+    const e = this.root.matrixWorld.elements;
+    out[0].set(e[0] ?? 0, e[1] ?? 0, e[2] ?? 0).multiplyScalar(this.ownHalfSize.x);
+    out[1].set(e[4] ?? 0, e[5] ?? 0, e[6] ?? 0).multiplyScalar(this.ownHalfSize.y);
+    out[2].set(e[8] ?? 0, e[9] ?? 0, e[10] ?? 0).multiplyScalar(this.ownHalfSize.z);
   }
 
   /**

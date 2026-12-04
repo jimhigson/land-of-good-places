@@ -119,8 +119,8 @@ const BATCH_GROUP = Symbol.for('lgp.staticBatchGroup');
 /**
  * **Is this something static batching made** — a batch mesh, or the group of
  * them? For code that measures a selectable thing by walking it: the rainbow
- * outline's shell (`art/effects/rainbowOutline.ts`) and `Selection`'s pick
- * box. A batch draws on behalf of sources that are still there to be measured
+ * outline's shell (`art/effects/rainbowOutline.ts`) and the pick box
+ * (`world/pickBox.ts`). A batch draws on behalf of sources that are still there to be measured
  * (moved off layer 0, never out of the graph, when they are inside something
  * selectable), so a walk that skips batches measures exactly what it always
  * did.

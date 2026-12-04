@@ -106,6 +106,36 @@ jobs:
         # runs `check:served-claw-machine` (#825): one desktop and one phone
         # round of the arcade's claw machine, short enough to share it.
         #
+        # 12 and 17 also run `check:served-map-indoors` (#789), in two parts
+        # (`MAP_INDOORS_PART`): 12 the castle floors and the hotel rooms
+        # (`-rooms`, 9 cases), 17 everything else and the taps on every building
+        # from the park (`-rest`, 6 cases). Measured split, 46971827673 (where
+        # the rest part was numbered 15): shard 12 took 9m19s and the rest part
+        # 8m30s, each over seventeen minutes inside its 26m28s watchdog.
+        #
+        # Why split: whole, after #794's re-QA added taps across every
+        # building, it took 20m49s here (46944720307: shard 12 23m24s, 3m04s
+        # inside its watchdog). Main's last three runs then (46911044474,
+        # 46909817122, 46898053542) had no shard with ten minutes to spare for
+        # it: the lightest was 12 itself at 2m31s at most, and on a runner of
+        # its own it would still have left under five. Earlier, as one: 12
+        # cases 16m19s (46855620724), 14 cases 17m09s (46893655703), 15 cases
+        # 13m31s (46913238025).
+        #
+        # `check:tap-open-ground` (#797) taps every checked-in park after 90 s
+        # of its world: 70–107 s a park here, measured on runs 46865979238 and
+        # 46872873872 (61–99 s to boot and run, 4–9 s to tap). Split in two it
+        # made shard 10 CI's slowest (18.3 min), so it is split four ways,
+        # four parks each, onto the four lightest shards on main's last three
+        # runs (46855528322, 46866889167, 46874922681): `-1` in 12 (2.3–2.5
+        # min), `-2` in 8 (4.7–4.9), `-3` in 10 (4.2–5.2) and `-4` in 2
+        # (6.1–7.9). A quarter adds ~5–7.5 min to each.
+        #
+        # Shard 12 therefore carries both `check:served-map-indoors-rooms`
+        # (9m19s) and `check:served-tap-open-ground-1` (2.3–2.5 min before,
+        # ~5–7.5 min added): an estimated 15–17 min inside its 26m28s
+        # watchdog, combined when #798 merged after #794. Not yet measured.
+        #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made
         # after it is on screen. 13 the deep link and the continued save, each
@@ -120,7 +150,9 @@ jobs:
         # runner draws about a quarter of the game's seconds per real second
         # (check-walking's own measurement), so both screens on one runner
         # would sit at its watchdog the way 13 and 14 did.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        #
+        # 17 is the `-rest` part of `check:served-map-indoors`; see 12 above.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium

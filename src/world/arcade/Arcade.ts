@@ -21,6 +21,7 @@ import { ANCHORS_BY_ID } from '../anchors';
 import { createArcadeExterior } from '../../art/models/arcadeAssets';
 import { ARCADE_ROOM } from '../interiors';
 import type { OpenAreaPoint } from '../dismount';
+import type { WayOut } from '../wayOut';
 import type { ArcadeRoomContent } from './room';
 import type { ClawMachine } from './clawMachine';
 import { ARCADE_FRONT_Z, ARCADE_TOP_Y } from './dimensions';
@@ -294,6 +295,29 @@ export class Arcade implements GameSystem {
     return true;
   }
 
+  /**
+   * **Where the front door puts her on the way out**: the doormat, facing away
+   * from the door. The one owner: the door's own exit ({@link standOutside})
+   * and the park map's "you are here" from inside (#789) both read it.
+   */
+  wayOut(): WayOut {
+    const mat = this.doormat;
+    return { x: mat.x, y: this.surfaces.sample(mat.x, mat.z, terrainHeight(mat.x, mat.z) + 3), z: mat.z, facing: this.frame.yaw };
+  }
+
+  /**
+   * **Out through the front door now, from anywhere in the room**: the park
+   * map's pick from inside (#789). The door's own change of space and its own
+   * midpoint ({@link standOutside}); `then` runs once the iris has opened on
+   * her outside.
+   */
+  leaveNow(then: () => void): boolean {
+    const player = this.player;
+    if (!player || player.riding || !this.inside || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.standOutside(), undefined, then);
+    return true;
+  }
+
   /** `/arcade-door`: outside, on the doormat, facing the door. */
   requestEnterDoor(): boolean {
     const player = this.player;
@@ -423,15 +447,15 @@ export class Arcade implements GameSystem {
     player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);
   }
 
-  /** Out on the doormat, facing `facing` (radians): away from the door on leaving, at it for the door link. */
-  private standOutside(facing: number): void {
+  /** Out on the doormat ({@link wayOut}), facing `facing` (radians): away from the door on leaving, the default; at it for the door link. */
+  private standOutside(facing = this.wayOut().facing): void {
     const player = this.player;
     if (!player) return;
     this.inside = false;
     this.roomRoot.visible = false;
     this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-    const mat = this.doormat;
-    player.teleportTo(mat.x, this.surfaces.sample(mat.x, mat.z, terrainHeight(mat.x, mat.z) + 3), mat.z, facing);
+    const out = this.wayOut();
+    player.teleportTo(out.x, out.y, out.z, facing);
   }
 
   private boundToRoom(): void {

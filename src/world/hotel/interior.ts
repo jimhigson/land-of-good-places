@@ -133,7 +133,7 @@ import { measureTop } from '../measuredTop';
 import { HotelProps, Plate, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
-import { placedEntry } from '../parkLayout';
+import type { WayOut } from '../wayOut';
 import { saveFlags } from '../../state/flags';
 import { gameStore, walksInParade } from '../../state';
 import { ZONE_HEIGHT_TOLERANCE, pressAction, type InteractZone } from '../interact';
@@ -165,6 +165,8 @@ import {
   SUITE_BEDSIDE_X,
   SUITE_BEDSIDE_Z,
   SUITE_BEDSIDE_RADIUS,
+  SUITE_CRYSTAL_SPOTS,
+  SUITE_CRYSTAL_RADIUS,
   petBedSlots,
   petBedPitch,
   MIDDLE_BEDROOM_INDEX,
@@ -699,6 +701,8 @@ export interface HotelShared {
     readonly yaw: number;
     readonly towerHeight: number;
   };
+  /** Where the front door puts her on the way out — `Hotel.wayOut`, the one owner. */
+  readonly wayOut: () => WayOut;
 }
 
 export interface HotelDeps {
@@ -1262,7 +1266,8 @@ export class HotelInterior {
 
   /** The tower's measured height, for a window's proportional vantage. */
   private readonly towerHeight: number;
-  private readonly facadeYaw: number;
+  /** `Hotel.wayOut` — where the front door puts her on the way out. */
+  private readonly wayOut: () => WayOut;
   private readonly facadeX: number;
   private readonly facadeZ: number;
 
@@ -1293,8 +1298,8 @@ export class HotelInterior {
     this.lift = shared.lift;
     this.facadeX = shared.facade.x;
     this.facadeZ = shared.facade.z;
-    this.facadeYaw = shared.facade.yaw;
     this.towerHeight = shared.facade.towerHeight;
+    this.wayOut = shared.wayOut;
 
     // ------------------------------------------------------------ the rooms
     // Its own constant warm light, because `World` now tells `DayNight` the
@@ -2420,10 +2425,20 @@ export class HotelInterior {
     this.inside = false;
     this.hotelRoot.visible = false;
     this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-    const plot = placedEntry('hotel');
-    const x = plot.entranceX;
-    const z = plot.entranceZ;
-    player.teleportTo(x, this.surfaces.sample(x, z, 3), z, this.facadeYaw);
+    const out = this.wayOut();
+    player.teleportTo(out.x, out.y, out.z, out.facing);
+  }
+
+  /**
+   * **Out through the lobby's front door now, from any room** — the park map's
+   * pick from inside (#789): the door's own change of space with the door's own
+   * midpoint ({@link leaveToPark}), as if she had walked through it. `then`
+   * runs once the iris has opened on her outside — the iris's own `opened`.
+   */
+  leaveNow(then: () => void): boolean {
+    if (!this.inside) return false;
+    this.spaces.changeTo(() => this.leaveToPark(), undefined, then);
+    return true;
   }
 
   private stepThroughDoor(
@@ -4944,13 +4959,13 @@ export class HotelInterior {
       PALETTE.markerMint,
       PALETTE.markerSky,
     ];
-    // x shifted 3.8 m with bedroom1/the bathroom (west, −9.6 → −13.4) and
-    // bedroom3 (east, 9.8 → 13.6) when `SUITE.halfX` grew for issue #274 —
-    // both still hug the same wall at the same margin, just further out.
+    // Where they stand is `layout.ts`'s (`SUITE_CRYSTAL_SPOTS`), because the
+    // pet beds keep clear of them.
+    const crystals = SUITE_CRYSTAL_SPOTS;
     this.placeProps(shell, SUITE, [
-      { prop: () => crystalCluster(0x40b1, 1, suiteCrystals), x: -13.4, z: -7 },
-      { prop: () => crystalCluster(0x40b2, 1, suiteCrystals), x: 13.6, z: -7 },
-      { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), x: -13.4, z: 6.6 },
+      { prop: () => crystalCluster(0x40b1, 1, suiteCrystals), ...crystals.westCluster, radius: SUITE_CRYSTAL_RADIUS },
+      { prop: () => crystalCluster(0x40b2, 1, suiteCrystals), ...crystals.eastCluster, radius: SUITE_CRYSTAL_RADIUS },
+      { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), ...crystals.bathroomPlanter, radius: SUITE_CRYSTAL_RADIUS },
     ]);
     this.hangOnWalls(shell, SUITE, {
       // Threaded between the three north windows, one per bedroom.

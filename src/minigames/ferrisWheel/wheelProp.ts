@@ -411,6 +411,11 @@ export function createFerrisWheelProp(
   const deckY = deck.position.y;
   {
     const platformSolid = solidInFrame(centreX, centreZ, deckWorldX, deckWorldZ, deckY, deckY + DECK_HEIGHT);
+    // `navStamped`: she can step onto the deck, but a route never sends her
+    // across it. It is the cars' platform, under the wheel, not a way through
+    // the plot — and a dash routed end to end over it on #792's seed 0 came
+    // down off a hop against its end, 2 cm short of clearing it, and walked
+    // the deck (`check:tap-dash`, 4.77 s against 4.35).
     collision.kinded('ferris deck', () =>
       collision.addBox(
         platformSolid.x,
@@ -421,6 +426,9 @@ export function createFerrisWheelProp(
         DECK_ROUNDING,
         platformSolid.top,
         false,
+        true,
+        -Infinity,
+        Number.NaN,
         true,
       ),
     );
