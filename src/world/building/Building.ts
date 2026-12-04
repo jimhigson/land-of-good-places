@@ -25,8 +25,10 @@ import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
 import { planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
 import {
+  emptyRiderBody,
   petSeatOnSlide,
   type PetSlideLink,
+  type RiderBody,
   type SlideSeat,
   type SlideSeatFor,
 } from '../slide/petRiders';
@@ -66,6 +68,7 @@ import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { CastleInteriorContent } from './castleInterior';
 import { CASTLE_INTERIOR } from '../interiors';
+import type { WayOut } from '../wayOut';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { WildPets } from './WildPets';
 import { createRoofClouds, type RoofClouds } from './roofClouds';
@@ -315,8 +318,13 @@ export interface InteriorControls {
    * closed iris rather than a frozen frame. A function is called only once
    * the iris is shut, so the work it starts is never on a frame she sees
    * (`SpaceManager.changeToFurnished`).
+   *
+   * With `opened`, that runs once the iris is **open again** — for what must
+   * start on a frame she can see, not behind the iris: the park map's walk
+   * out of a door (#794 QA: started at the midpoint, she was already metres
+   * down the path on the first frame anyone saw).
    */
-  iris(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>)): void;
+  iris(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void;
   /** A soft blink. */
   flash(): void;
   /** Put the camera exactly on the player, with no travelling. */
@@ -620,8 +628,8 @@ export class Building implements GameSystem {
   private chaseHighVelocity = 0;
   private readonly chaseAim = new Vector3();
   private readonly chasePet = new Vector3();
-  /** The body centre the near bound used this frame (#518), and whether it is set. */
-  private readonly chaseBody = new Vector3();
+  /** The body the near bound used this frame — centre (#518) and size (#803) — and whether it is set. */
+  private readonly chaseBody: RiderBody = emptyRiderBody();
   private chaseBodyValid = false;
   private readonly chaseSeat: SlideSeat = {
     x: 0, y: 0, z: 0, facing: 0, turn: new Quaternion(), recline: 0,
@@ -662,7 +670,7 @@ export class Building implements GameSystem {
    * `Box3.setFromObject` of the **real drawn animal** and **fail** if the two
    * disagree — see that clause for the threshold and why it is where it is.
    *
-   * The point itself comes from `Parade.nearestRiderBodyCentre`, which measures
+   * The point itself comes from `Parade.nearestRiderBody`, which measures
    * the drawn mesh; nothing here derives it from the pose. An earlier attempt
    * did derive it and was **0.70 m out**, so what this accessor guards against
    * is not a formula drifting but the solve being handed the wrong point at
@@ -676,6 +684,16 @@ export class Building implements GameSystem {
    * restating it, and asserts its drift threshold keeps clear of it.
    */
   chaseNearestBodyCentre(): Vector3 | null {
+    return this.chaseBodyValid ? this.chaseBody.centre : null;
+  }
+
+  /**
+   * The whole body the near bound used this frame — centre and turned box —
+   * or `null` when there was none: what `check:pet-slide` predicts the frame
+   * share from, to set the solve's own estimate beside the raster (#803).
+   * One frame stale, as {@link chaseNearestBodyCentre} is and for its reason.
+   */
+  chaseNearestBody(): RiderBody | null {
     return this.chaseBodyValid ? this.chaseBody : null;
   }
 
@@ -1139,6 +1157,7 @@ export class Building implements GameSystem {
 
   private buildingZones(): InteractZone[] {
     return buildingInteractZones({
+      inside: this.inside,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the
       // plumb deck height, which can be further from them than a step.
@@ -1805,10 +1824,35 @@ export class Building implements GameSystem {
     if (!player) return;
     this.exitToGarden();
 
+    const out = this.wayOut();
+    player.teleportTo(out.x, out.y, out.z, out.facing);
+  }
+
+  /**
+   * **Where the front door puts her on the way out** — the one owner, read by
+   * the door's own exit ({@link leaveInterior}) and by the park map's "you are
+   * here" while she is anywhere in the castle (#789). Just outside the front
+   * door, facing +Z out into the park — which is also the way the camera looks.
+   */
+  wayOut(): WayOut {
     const x = facadeX(1.5);
     const z = facadeZ(BUILDING_HALF_Z + 2.4);
-    // Facing +Z, out into the park — which is also the way the camera looks.
-    player.teleportTo(x, this.surfaces.sample(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, 0);
+    return { x, y: this.surfaces.sample(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, facing: 0 };
+  }
+
+  /**
+   * **Out through the front door now, from any floor** — the park map's pick
+   * from inside (#789). The door's own change of space and the door's own
+   * midpoint ({@link leaveInterior}); the mall is the only floor with a door,
+   * so from the hall or the roof this is the door she would reach by the lift.
+   * `then` runs once the iris is open again, so the first frame she is seen
+   * on is the doormat (`LeavableBuilding.leaveNow`).
+   */
+  leaveNow(then: () => void): boolean {
+    const player = this.player;
+    if (!player || player.riding || !this.inside || this.ride || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.leaveInterior(), undefined, then);
+    return true;
   }
 
   /**
@@ -2123,7 +2167,17 @@ export class Building implements GameSystem {
       // the lens has been sitting INSIDE the line it films — the nearest pet
       // 34-45 degrees below its own axis against a 30 degree half-fov, on every
       // raster of every seed.
-      this.eyeMount.updateMatrixWorld(true);
+      // **`updateWorldMatrix(true, false)`, walking UP** (#803): `rideMount`
+      // was moved and turned a few lines above, and `updateMatrixWorld` on the
+      // child multiplies by the parent's matrix **as last computed** — by the
+      // renderer, a frame ago, in the game; and in headless checks, which
+      // render nothing, by whoever last happened to ask. `check:pet-slide`
+      // only asks on chase frames, so through every trackside shot this basis
+      // froze while the chute turned under it, and on the cut back the lens
+      // jumped 7 m to 1.2 m from the puff on park 6 — a camera no player ever
+      // saw, filling 54% of a raster. Taking this frame's mount, here, is the
+      // same answer in both places.
+      this.eyeMount.updateWorldMatrix(true, false);
       const basis = this.eyeMount.matrixWorld.elements;
       // `eyeMount` is yawed by PI, so its +Z is BEHIND the rider and its +Y is
       // up out of the trough. Read off the matrix rather than re-derived, so a
@@ -2139,7 +2193,7 @@ export class Building implements GameSystem {
         // **Ask the parade where the animal actually is** (#518). It owns the
         // bodies and measures the drawn one; the ride only ever knew where it
         // offered a seat, which is an origin at the animal's feet.
-        this.chaseBodyValid = this.petParade?.nearestRiderBodyCentre(this.chaseBody) ?? false;
+        this.chaseBodyValid = this.petParade?.nearestRiderBody(this.chaseBody) ?? false;
       }
       const solved = solveChaseEye(
         this.rideMount.position,

@@ -1,6 +1,6 @@
 // node hl.mjs <base> <out.json>
 // For every interact zone with a highlight: the pick box Selection uses
-// (its own boundsFor) and the rainbow outline shell buildHighlightShell makes
+// (`world/pickBox.ts`, via its PickBoxes) and the rainbow outline shell buildHighlightShell makes
 // (vertex count, position checksum, radius). Run on two builds and compare:
 // a batch must change neither. Dev server (window.game), park seed 5, ?clock=1.
 import { createRequire } from 'node:module';
@@ -26,7 +26,7 @@ const r = await page.evaluate(async () => {
   for (const zone of game.world.interactZones()) {
     if (!zone.highlight || zone.highlight.instanceId !== undefined) continue;
     const object = zone.highlight.object;
-    const box = game.selection.boundsFor(zone.highlight);
+    const box = game.selection.pickBoxes.boxFor(zone.highlight);
     const shell = buildHighlightShell(object);
     let sum = 0;
     let n = 0;

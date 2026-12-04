@@ -126,17 +126,23 @@ export class SpaceManager {
    * player over hundreds of metres otherwise, and the whip is visible on the
    * far side of the iris. Being inside somewhere is a camera and a set of play
    * bounds as much as it is a position.
+   *
+   * `opened` runs once the iris is open again (`InteriorControls.iris`).
    */
-  changeTo(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>)): void {
+  changeTo(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void {
     this.changing = true;
     this.controls.cancelWalk();
     this.beforeChange();
-    this.controls.iris(() => {
-      midpoint();
-      this.controls.snapCamera();
-      this.changing = false;
-      this.cooldown = SPACE_COOLDOWN;
-    }, ready);
+    this.controls.iris(
+      () => {
+        midpoint();
+        this.controls.snapCamera();
+        this.changing = false;
+        this.cooldown = SPACE_COOLDOWN;
+      },
+      ready,
+      opened,
+    );
   }
 
   /**
