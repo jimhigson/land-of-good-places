@@ -49,3 +49,24 @@ nice -n 15, one heavy job at a time, Node 26 first on PATH
   with the planet (toPlanet ≈ +1, lean ≈ tilt up to 28° at the rim: lamp
   posts, fence posts, trees, boundary pillars, booths, benches, dodgems
   barriers, canopy posts, train pieces) against plumb colliders.
+- **The engine's model (decides what "match" means)**: every side/top question
+  is asked at her FEET — is that world (x, z) inside a footprint that is the
+  same at every height; tops/bases are radii (along the local up). She is drawn
+  leaned at her feet (`faceOnGround`). So a footprint is right at a height her
+  feet are at only if the drawn section at that WORLD height matches. A prop
+  stood on the sphere leans (world lean = tilt): its section drifts tan(tilt)
+  per metre her feet rise (walk → jump apex 1.25 m → landing on a low top). A
+  plumb footprint is right at one height only. Sides are therefore probed by
+  world-horizontal rays at 0.1/0.5/0.9/1.25 m (+ just under a low top).
+  The fit against HER up (`lean`) reads ≈0 for things stood on the sphere
+  (her body stays parallel) and ≈tilt for plumb-drawn (bridge abutments 15°/11°).
+- Proposed mechanism (Phase 2, needs the go): a solid is a prism along its
+  DRAWN axis — shear s = up.xz/up.y from the drawing transform (matrixWorld /
+  instance matrix), footprint stored at reference height y0, evaluated at the
+  asking height (her feet y; a top query at the top; planning at the ground).
+  Registered by one owner from the Object3D/instance that draws it. Tops: plane
+  ⟂ axis through the drawn top (plumb-drawn → level). Walk surfaces: planes from
+  the frame (FramePlate pattern; carriage floor per frame from car matrix).
+  Only Player calls resolveMovement per frame; cost = a translate per gathered
+  collider + bbox growth by |s|·Δh in the solid grid; sub-step budget must add
+  |s|·|Δy|. Bench script: scratchpad/fit/bench.mts (WT=<worktree>).
