@@ -4,52 +4,70 @@
 **Branch** `eng/sphere-locomotion-2`, from `origin/main` b4b8b4be.
 **Worktree** `.claude/worktrees/sphere-locomotion-2`. Node 26:
 `export PATH=$HOME/.local/share/fnm/node-versions/v26.14.0/installation/bin:$PATH`.
+Baselines run in a detached worktree `.claude/worktrees/sphere-base` (main
+b4b8b4be); copy a check script in, run it, delete it. Remove that worktree at the end.
 
 Jim approved re-porting #621 on 4 Dec 2026, for #832 (leaning colliders need
 her airborne motion to follow the local up). #621's branch is
-`eng/sphere-locomotion`; its handoff there has the history. This is a re-port,
-not a merge: Player.ts has changed 31 times since.
+`eng/sphere-locomotion`. This is a re-port, not a merge.
 
 ## Coordination
 
-- #832 engineer `a949256f305b678e5` (asked for this). Slice 3 (collider kinds) is theirs, not mine.
-- #820 engineer `a44b39a2ce66c340a` (`fix/bridge-abutment-slot`): carry guard in
-  `resolveMovement`, and `riseUnder` gains a `radius` param. Rebase when it merges.
-- #826 (`fix/riders-walled-off`) brings `Player.resolveMove`, the one resolve owner. Rebase when it merges.
+- #832 engineer `a949256f305b678e5`. Slice 3 (collider kinds) is theirs, not mine.
+- #820 (`fix/bridge-abutment-slot`, `a44b39a2ce66c340a`): carry guard in
+  `resolveMovement` (one resolve per frame), `riseUnder` gains `radius` and uses
+  `ceilingOver`. Rebase when it merges; keep the pre-rise feet as the ceiling section.
+- #826 MERGED to main (6c92ac0d) — `Player.resolveMove`. Rebase onto it next.
 
-## Design on today's main (decided, with reasons)
+## Design (final)
 
-Main already carries her flight at constant planet radius while she moves in
-plan (#643, `followSample` -> `carryReference`). Gravity and the rise are still
-world-y (`riseUnder`: `y += v*dt`), so a hop at the rim reaches `cos θ` of its
-height, and has no sideways half.
+One owner: `src/entities/movement/gravity.ts` (altitudeAbove, riseInColumn,
+flightSideways, radialTravel, chartStep, realStep; `UpField`, `FLAT_UP`).
+Used by Player, NpcCharacter, SimPlayer.
 
-- **Order kept as main's**: gravity and the rise stay in the airborne branch,
-  after the jump press, so the jump frame and every guard timed off it are
-  unchanged. #621 moved gravity before the walk resolve (one frame of take-off
-  latency); not done here, because main's auto-hop/step guards are judged
-  "from where she will meet the face" and a frame's delay moves that.
-- **The lift's sideways half gets its own resolve**, in the airborne branch,
-  right before the rise: `u.xz * d`, `d = v*dt`, through the same resolve owner,
-  so nothing moves her in x/z except `resolveMovement`. Skipped when it is zero
-  (indoors, flat sim, the origin), so interiors are bit-identical to main.
-- **The rise is `riseInColumn(d)`**: the y that puts her `d` further from the
-  planet's centre in the column she ended in. NOT `u.y * d`: the carry has
-  already held her radius over the sideways move, so `y += u.y*d` after it gains
-  only `d*cos²θ` (half the hop at the rim). Unblocked, sideways-then-column-rise
-  lands exactly on `P + u*d`.
-- Landing: `altitudeAbove <= 0`; `landingCorrection` gives back the overshoot's
-  sideways part on the next frame's walk resolve (subtracted from the read-back).
-- Walk metric: `chartStep` before the walk resolve, `realStep` on the read-back.
+- **A frame already in flight does its vertical work before its one resolve**:
+  gravity/thrust, then `rise` = `riseInColumn(v·dt)` with `riseUnder` reading
+  the ceiling section at the pre-rise feet; its sideways half (`flightSideways`
+  = up.xz × radial travel) goes into the frame's single resolve with the walk,
+  with `deltaY` = the rise (#834). The carry (#643) keeps her radius over the
+  sideways move, so the two land exactly on P + up·d. NOT up.y·d (gains d·cos²θ).
+- **Take-off frame** rises after its resolve (jump on the frame pressed); its
+  sideways half is held for the next step (`heldSideways`).
+- **Landing** gives back the overshoot's sideways part via held.
+- **In flight the ground is sampled from the frame-start feet, carried**
+  (`previousPosition.y`): with the fall before the step, sampling from post-fall
+  y missed a deck she fell past (deck-fallthrough down 0.9 at 15 fps). This is
+  main's semantics exactly (main sampled before its rise).
+- Walk: `chartStep` before the resolve, `realStep` on the read-back (less the
+  carried sideways). Fall test and hop height use `altitudeAbove`.
+- Indoors / flat sim / origin: up is +Y, everything collapses to flat arithmetic.
+
+## Measurements (branch vs main b4b8b4be)
+
+- check:radial-hop: apex 1.2267 m everywhere incl. 157 m and the rim, sideways
+  err 0.0000, drift ≤0.0005. Main: apex 0.8616 at 157 m, 1.1095 at the 94 m rim, sideways 0.
+- check:walk-metric: worst radial 0.0112, tangential 0.0007. Main: 1.5824x outward at 157 m, 1.07–1.09x at rim.
+- check:npc-hop (real NpcCharacter): apex 0.5844 everywhere, sideways exact,
+  walk worst 0.0111. Main: apex 0.4101 at 157 m, sideways 0, walk 1.4726x at 157 m.
+- check:hop-clearance green, apex 1.2812 still matches MEASURED_HOP_APEX.
+- check:wall-tunnelling: hoppable old-integration tunnels 344 -> 0 (rise now
+  precedes the step, a real zero); control changed to "hop withheld, every wall
+  met on foot". Ordinary movement identical at one sub-step.
+- check:deck-fallthrough: origin 1.670 (same as main); hole rows equal to main
+  (7/76, 21/163, 36/94 main vs 7/75, 21/163, 36/95). Extended to x0 = -157
+  (45.5°) and 127; each off-origin prediction now from the pieces she actually
+  walked climbing (chartStep shortens steps; an accelerating step can land
+  just under one sub-step: 0.409 m x cos 15.8° = 0.394 m in one piece -> lost at 1.6).
 
 ## Status
 
-- [ ] gravity.ts owner + unit tests
-- [ ] SimPlayer (playerSim.mts)
-- [ ] check:radial-hop, check:walk-metric (baseline red on main first)
-- [ ] Player.ts
-- [ ] NpcCharacter.ts + a direct NPC measure
+- [x] gravity.ts owner + unit tests (test/entities/gravity.test.ts, shard 6)
+- [x] SimPlayer, Player, NpcCharacter
+- [x] check:radial-hop, check:walk-metric, check:npc-hop (red on main, green here), in shard 1
+- [ ] deck-fallthrough rim run green (in progress)
+- [ ] rebase onto main (#826 resolveMove)
 - [ ] mutation table
-- [ ] parks / procgen / solids / hop-clearance / wall-tunnelling / deck-fallthrough (to the rim)
+- [ ] unit-world #832 clauses (radial fall beside a 26° box: push ~0, never wedged/perched; world-y + held-lag variants red; maxShear-0 control)
+- [ ] validate:parks / test:procgen / check:solids / solids-park / full check / build
 - [ ] frame cost
-- [ ] PR, preview, close #621
+- [ ] PR, preview (/spawn near rim), close #621
