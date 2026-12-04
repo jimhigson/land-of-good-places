@@ -112,5 +112,9 @@ Used by Player, NpcCharacter, SimPlayer.
   add the wallBushSqueeze entry, push.
 - check:flat-primitives: FLAT_UP and the horizon guard marked flat-ok; 3 baseline entries removed.
 - [ ] validate:parks / test:procgen / check:solids / solids-park / full check / build
-- [ ] frame cost
+- [x] frame cost (scratchpad zz-bench.mts, 120 NPCs + SimPlayer, 120 Hz, interleaved x2, nice 15,
+  machine loaded): main 103.3/104.5 us/frame, branch (6cccfc51) 142.2/140.6 -> +37 us (+36%),
+  0.45% of the 8.3 ms budget.
+- [x] #843 exemption proven on sphere-mut (#842 + #841): green with it; entry moved 1 m -> 2 red
+  (the wedge, and "did not happen").
 - [ ] PR, preview (/spawn near rim), close #621
