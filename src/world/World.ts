@@ -29,6 +29,7 @@ import { RailRace } from './railRace/RailRace';
 import { Hotel } from './hotel/Hotel';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
+import { Arcade } from './arcade/Arcade';
 import type { ShopStand } from './building/shops/Shops';
 import { MiniGameStalls } from '../minigames';
 import { dressWaterFightPlot } from '../minigames/waterFight/plot';
@@ -48,6 +49,7 @@ import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from './entrance/layout';
 import {
   SPACE_GARDEN,
   SPACE_LIBRARY,
+  SPACE_ARCADE,
   SPACE_REPTILE_FORECOURT,
   SPACE_REPTILE_HOUSE,
   spaceAt,
@@ -130,6 +132,8 @@ export class World implements GameSystem {
   readonly reptileHouse: ReptileHouse;
   /** The Library (#714/#716): a pillared building whose door leads to a dim one-floor reading room. */
   readonly library: Library;
+  /** The video game arcade (#791): a giant walk-in arcade cabinet whose door leads to a room of cabinets. */
+  readonly arcade: Arcade;
 
   /**
    * **Every interior's way out to the park**: its doorway frame and its
@@ -280,6 +284,14 @@ export class World implements GameSystem {
       camera,
     }));
     tapZones.push(...this.library.interactZones());
+    // The arcade (#791): the walk-in cabinet on the `arcade` plot, its
+    // coin-door the way into a room of cabinets that is its own space.
+    this.arcade = this.collision.ownedBy('arcade', () => new Arcade(this.collision, interiorControls, this.building.surfaces, {
+      plot: placedEntry('arcade'),
+      anchorPlots: this.anchorPlots,
+      camera,
+    }));
+    tapZones.push(...this.arcade.interactZones());
     // The water-fight garden's shop window: takes the "coming soon" sign off the
     // `waterFight` plot and lays it out as a water-fight corner — pools, hedges,
     // a sprinkler and a rack of very big water guns. The fight itself is a
@@ -636,6 +648,7 @@ export class World implements GameSystem {
     // positions onto its model's root); the Library shows and hides them with
     // the room, so they come and go with it here too.
     this.drawnSpaces.register('library', this.library.roomRoot, this.library.kidsRoot);
+    this.drawnSpaces.register('arcade', this.arcade.roomRoot);
   }
 
   /**
@@ -788,7 +801,8 @@ export class World implements GameSystem {
       this.building.playerInRoofedInterior ||
       this.hotel.playerIsInside ||
       this.reptileHouse.playerIsInside ||
-      this.library.playerIsInside
+      this.library.playerIsInside ||
+      this.arcade.playerIsInside
     );
   }
 
@@ -870,6 +884,7 @@ export class World implements GameSystem {
     this.hotel.update(context);
     this.reptileHouse.update(context);
     this.library.update(context);
+    this.arcade.update(context);
 
     // The train runs before the children, and it has to: it carries the ones
     // who are aboard by writing their position, and their own movement code —
@@ -983,7 +998,7 @@ export class World implements GameSystem {
       const points: OpenAreaPoint[] = [{ x: ENTRANCE_PLAYER_X, z: ENTRANCE_PLAYER_Z }];
       // Each building's own doormat, through its one owner (`wayOut`), rather
       // than the plot's numbers read again by hand here.
-      for (const building of [this.hotel, this.reptileHouse, this.library]) {
+      for (const building of [this.hotel, this.reptileHouse, this.library, this.arcade]) {
         const out = building.wayOut();
         if (out) points.push({ x: out.x, z: out.z });
       }
@@ -995,13 +1010,15 @@ export class World implements GameSystem {
     if (room) return this.hotel.openArea(room);
     if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse.openArea(space);
     if (space === SPACE_LIBRARY) return this.library.openArea();
+    if (space === SPACE_ARCADE) return this.arcade.openArea();
     return [];
   }
 
   /**
    * **The building whose space `space` is** — the castle for any of its floors,
    * the hotel for any of its rooms, the Reptile House for its hall and its
-   * forecourt, the library for its reading room and den — or `null` for the
+   * forecourt, the library for its reading room and den, the arcade for its
+   * room — or `null` for the
    * garden and for a space no building owns. What the park map asks of it is
    * its way out (#789); the dispatch is {@link openAreaOf}'s, by the same
    * owners of which spaces exist (`floors.ts`, `hotel/layout.ts`, `spaces.ts`).
@@ -1012,6 +1029,7 @@ export class World implements GameSystem {
     if (roomFor(space)) return this.hotel;
     if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse;
     if (space === SPACE_LIBRARY) return this.library;
+    if (space === SPACE_ARCADE) return this.arcade;
     return null;
   }
 
@@ -1028,6 +1046,7 @@ export class World implements GameSystem {
       { anchor: 'hotel', building: this.hotel },
       { anchor: 'library', building: this.library },
       { anchor: 'reptileHouse', building: this.reptileHouse },
+      { anchor: 'arcade', building: this.arcade },
     ];
   }
 
@@ -1062,6 +1081,7 @@ export class World implements GameSystem {
       this.building.releasePlayer();
       this.reptileHouse.releasePlayer();
       this.library.releasePlayer();
+      this.arcade.releasePlayer();
     });
   }
 
@@ -1077,6 +1097,7 @@ export class World implements GameSystem {
       ...this.hotel.interactZones(),
       ...this.reptileHouse.interactZones(),
       ...this.library.interactZones(),
+      ...this.arcade.interactZones(),
       ...this.stalls.interactZones(),
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
@@ -1118,6 +1139,7 @@ export class World implements GameSystem {
     this.hotel.attachPlayer(player);
     this.reptileHouse.attachPlayer(player);
     this.library.attachPlayer(player);
+    this.arcade.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
     this.keychainShop.attachPlayer(player);
     this.train.attachPlayer(player);
@@ -1170,6 +1192,7 @@ export class World implements GameSystem {
   dispose(): void {
     this.reptileHouse.dispose();
     this.library.dispose();
+    this.arcade.dispose();
     this.fountain.dispose();
     this.fairyLights.dispose();
     this.lampPosts.dispose();

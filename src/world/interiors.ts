@@ -1,9 +1,10 @@
 import type { LazyPart } from './LazyPart';
 import { chunkPart } from './lazyChunks';
-import { HOTEL_ROOM_Z, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
 import type * as ReptileHallModule from './reptileHouse/hall';
 import type * as FerrisShowModule from './ferrisWheel/show';
 import type * as LibraryRoomModule from './library/room';
+import type * as ArcadeRoomModule from './arcade/room';
 import type * as HotelInteriorModule from './hotel/interior';
 import type * as CastleInteriorModule from './building/castleInterior';
 
@@ -32,13 +33,19 @@ export const FERRIS_SHOW = chunkPart<typeof FerrisShowModule>('the ferris wheel 
 export const LIBRARY_ROOM = chunkPart<typeof LibraryRoomModule>('the Library reading room', 'src/world/library/room.ts', () => import('./library/room'));
 
 /** The Land Hotel's inside: five rooms, their furniture and solids, the guests, and the hotel kit's inside half. */
+/**
+ * The arcade's room (#791): its walls and its seven cabinets. Fetched as she
+ * walks up to the coin-door and built behind its iris, as the library's is.
+ */
+export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room', 'src/world/arcade/room.ts', () => import('./arcade/room'));
+
 export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'));
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, and `castle.glb`. */
 export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'));
 
 /** Every lazy room, for the boot's preloading and Node's providing. */
-export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, LIBRARY_ROOM, HOTEL_INTERIOR, CASTLE_INTERIOR];
+export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, HOTEL_INTERIOR, CASTLE_INTERIOR];
 
 /**
  * The rooms a boot must load before the game is built: the one a restored save
@@ -57,6 +64,8 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   // `/book?id=` too: a page that pictures the library draws the room's own
   // owl and shelves (`LazyBookReader` loads the room with the reader).
   if (pathname === '/library' || pathname === '/library-den' || pathname === '/book') parts.add(LIBRARY_ROOM);
+  if (space === SPACE_ARCADE) parts.add(ARCADE_ROOM);
+  if (pathname === '/arcade' || pathname === '/keeb-kerb') parts.add(ARCADE_ROOM);
   if (HOTEL_ROOM_Z.some(([room]) => room === space)) parts.add(HOTEL_INTERIOR);
   if (pathname === '/hotel' || pathname.startsWith('/hotel-')) parts.add(HOTEL_INTERIOR);
   // A save never restores inside the castle (`Game.ts`'s `resolveSpawn`), so only its link.

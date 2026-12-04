@@ -24,6 +24,7 @@ class SaveFlags {
   private whatsNewSeenIdValue: number | null = null;
   private hotelKeyFlag = false;
   private bookPrizeSeenFlag = false;
+  private keebKerbReachedValue = 0;
   private changes = 0;
 
   /**
@@ -43,6 +44,7 @@ class SaveFlags {
     if (flags.hotelKey !== undefined) this.hotelKeyFlag = flags.hotelKey;
     if (flags.bookPrizeSeen !== undefined) this.bookPrizeSeenFlag = flags.bookPrizeSeen;
     if (flags.whatsNewSeenId !== undefined) this.whatsNewSeenIdValue = flags.whatsNewSeenId;
+    if (flags.keebKerbReached !== undefined) this.keebKerbReachedValue = Math.max(0, Math.floor(flags.keebKerbReached));
     this.changes += 1;
   }
 
@@ -61,6 +63,7 @@ class SaveFlags {
       hotelKey: boolean;
       bookPrizeSeen: boolean;
       whatsNewSeenId?: number;
+      keebKerbReached?: number;
     } = {
       createdCharacter: this.createdCharacterFlag,
       arrivedByBus: this.arrivedByBusFlag,
@@ -71,6 +74,9 @@ class SaveFlags {
     // Omitted rather than null: `exactOptionalPropertyTypes`, and "never seen
     // one" is exactly what an absent field means everywhere else in the save.
     if (this.whatsNewSeenIdValue !== null) flags.whatsNewSeenId = this.whatsNewSeenIdValue;
+    // Omitted at 0 for the same reason: "never got past the first level" is
+    // what an absent field means.
+    if (this.keebKerbReachedValue > 0) flags.keebKerbReached = this.keebKerbReachedValue;
     return flags;
   }
 
@@ -117,6 +123,29 @@ class SaveFlags {
   markBookPrizeSeen(): void {
     if (this.bookPrizeSeenFlag) return;
     this.bookPrizeSeenFlag = true;
+    this.changes += 1;
+  }
+
+  /**
+   * **How far she has got in The Adventures of Keeb-Kerb** (#791): the
+   * furthest level she may play, a 0-based index into the game's own
+   * `KEEB_KERB_LEVELS` (`minigames/keebKerb/api.ts`, the one owner of how many
+   * there are). 0 on a fresh save. The game is told this on every visit and
+   * reports a further level through `onProgress`; the arcade's cabinet stores
+   * it here, so leaving mid-game and coming back resumes where she got to.
+   *
+   * Whether she has *finished* the game is not here: that is owning the
+   * Keeb-Kerb keychain (`world/arcade/keebKerbKeychain.ts`), and the inventory
+   * is the one owner of that.
+   */
+  get keebKerbReached(): number {
+    return this.keebKerbReachedValue;
+  }
+
+  /** Only ever grows: a level she has opened stays open, whatever order reports arrive in. */
+  reachKeebKerbLevel(level: number): void {
+    if (!Number.isFinite(level) || level <= this.keebKerbReachedValue) return;
+    this.keebKerbReachedValue = Math.floor(level);
     this.changes += 1;
   }
 

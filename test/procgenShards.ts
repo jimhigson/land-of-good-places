@@ -99,6 +99,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/pickBox.test.ts',
     'test/collision/drawnSolids.test.ts',
     'test/store/library-card.test.ts',
+    'test/store/keeb-kerb-keychain.test.ts',
+    'test/arcade/arcadeRoom.test.ts',
     'test/store/live-look.test.ts',
     'test/store/overlay-pause.test.ts',
     'test/store/save-flags-round-trip.test.ts',

@@ -21,8 +21,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 // 10 restart 0, the pin before it, now plans in ~290 s, over the 240 s hook).
 // Pinned parks go stale when the park changes — see
 // `railRaceRoadBounded.test.ts` for how to re-pick one.
-process.env['LGP_SEED'] = '3';
-process.env['LGP_PARK_RESTART'] = '7';
+//
+// Seed 10 restart 4 since the arcade (#791, PR #792). Its plot moved every
+// layout, and seed 3 restart 7 stopped being a shipped park: seed 3 ships
+// restart 0. Its plan, solved live as vitest does, spent the solver's
+// 40,000,000-step pieces budget, with the train still searching (CI run
+// 46939609020). Seed 10 restart 4 is the shipped park with the fastest plan at
+// this source (3.2 s searched, under load). It is also the pin
+// `railRaceRoadBounded.test.ts` measured best: 26 turns, 0 decision-zero, 3.0 s.
+process.env['LGP_SEED'] = '10';
+process.env['LGP_PARK_RESTART'] = '4';
 // Through a variable, as the other tests reach Node-only scripts, so the test
 // project's typecheck does not follow it (`test/node-env.d.ts`).
 const HEADLESS_CANVAS = '../scripts/headless-canvas.mjs';
