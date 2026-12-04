@@ -129,6 +129,12 @@ export const MEASURES = {
   side: { threshold: FOOT_HALF_WIDTH, says: 'side drift across her feet\'s band' },
   /** The drawn section's displacement from the footprint at her ankle (median over the kind). */
   place: { threshold: FOOT_HALF_WIDTH, says: 'median placement off the footprint' },
+  /**
+   * The same, of the kind's **worst single solid**: one misplaced collider
+   * among hundreds of its kind moves no median, and is caught here (#834
+   * review: one crate of 288 moved 0.15 m passed).
+   */
+  placeOne: { threshold: FOOT_HALF_WIDTH, says: "one solid's placement off its footprint (the kind's worst)" },
 } as const;
 export type Measure = keyof typeof MEASURES;
 
@@ -172,6 +178,7 @@ export function fitWorsts(docs: readonly FitDocument[]): Map<string, FitWorst> {
         const list = shifts.get(kind) ?? [];
         list.push({ shift: solid.side.shift, where: at(doc.seed, solid.x, solid.z) });
         shifts.set(kind, list);
+        note(fitKey('placeOne', kind), Math.abs(solid.side.shift), at(doc.seed, solid.x, solid.z));
       }
     }
   }

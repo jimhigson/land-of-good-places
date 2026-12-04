@@ -8,13 +8,14 @@
  * pnpm run check:collider-fit -- --print-baseline > scripts/collider-fit-baseline.mts
  * LGP_RATCHET=off pnpm run check:collider-fit         # report, do not fail
  * MUTATE=shift pnpm run check:collider-fit            # the control: every collider 0.10 m east
+ * MUTATE=shift-one pnpm run check:collider-fit        # one crate on seed 5, 0.15 m east: one solid is seen
  * ```
  *
  * Jim, 4 Dec 2026: *"All collision meshes should match the render meshes,
  * rotation included, to a good approximation."* `measure-collider-fit.mts` is
  * the measurement — every solid and walk surface held against the drawn scene
  * by rays — and `lib/colliderFit.mts` the reading of it; this is only the
- * gate. Four measures, each per kind (or per walk surface), worst over all
+ * gate. Five measures, each per kind (or per walk surface), worst over all
  * sixteen parks, each against the engine's own tolerance rather than one
  * chosen here:
  *
@@ -24,7 +25,14 @@
  * - `side`: a solid's side drifting off its collider between her ankle and a
  *   jump's apex — `FOOT_HALF_WIDTH`, the width of what she stands on;
  * - `place`: the drawn section's median displacement from the footprint at
- *   her ankle — the same.
+ *   her ankle — the same: a whole kind registered off its drawing;
+ * - `placeOne`: the same displacement of the kind's worst single solid, so
+ *   one misplaced collider among hundreds is seen (a median is not moved by
+ *   it, and `side` measures lean, which a slide does not change).
+ *
+ * A kind whose worst solid is already over tolerance is held at that worst:
+ * a second solid of it, off by less, is not caught until the kind is moved
+ * onto its drawing and its entry goes. The coverage line says so.
  *
  * ## A ratchet, not a cleanup
  *
@@ -182,7 +190,8 @@ for (const line of loose) console.log(`BASELINE LOOSE: ${line} (scripts/collider
     `check:collider-fit coverage — ${docs.length} parks, ${solids} solids: sides measured on ${sided}; ` +
       `NOT measured: ${canopies} banded solids' sides (canopies — no head-height probe yet), ` +
       `${unpaired} tops with no drawn top near their middle (unpaired), ${moving} moving bodies (measured only where the build left them). ` +
-      `Tops measured on ${anchored}; walk surfaces measured on ${surfacesAnchored} of ${surfaces}.\n`,
+      `Tops measured on ${anchored}; walk surfaces measured on ${surfacesAnchored} of ${surfaces}. ` +
+      `Placement is held per kind at its median and at its worst solid: in a kind already in the baseline, a second solid off by less than its worst is not caught.\n`,
   );
 }
 

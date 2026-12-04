@@ -72,7 +72,9 @@
  * One JSON document to `$OUT` (or stdout); `measure-collider-fit-report.mts`
  * ranks many seeds' worst-first. `MUTATE=shift|lift|tilt` moves every measured
  * collider and surface 0.10 m east, 0.03 m up, or tips its top 5° — the
- * control that the instrument sees what it claims to.
+ * control that the instrument sees what it claims to. `MUTATE=shift-one` moves
+ * one solid only, seed 5's first crate, 0.15 m east: the control that one
+ * mismatched solid among hundreds of its kind is seen (#834 review).
  */
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
@@ -80,7 +82,7 @@ import { Box3, type Object3D } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { buildTriangleSoup, type ColumnHit } from './lib/triangleSoup.mts';
 import { softTopped } from './lib/drawnTops.mts';
-import { solidBaseAt, solidTopAt } from '../src/world/Collision.ts';
+import { sectionShiftX, sectionShiftZ, solidBaseAt, solidTopAt } from '../src/world/Collision.ts';
 import { terrainHeight, upAt } from '../src/world/terrain.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
 import { CAR_FLOOR_Y } from '../src/world/train/trainDimensions.ts';
@@ -121,7 +123,11 @@ const LEAN_MIN_SPREAD = 0.1;
 /** Largest `sin` of a lean a fit may report: past this it has fitted noise, not a prism. */
 const LEAN_MAX_SIN = Math.sin((50 * Math.PI) / 180);
 const MUTATE = process.env['MUTATE'] ?? '';
-const SHIFT = MUTATE === 'shift' ? 0.1 : 0;
+/** How far east the measure reads the drawing against a collider: `MUTATE=shift`'s, or `shift-one`'s on its one solid. */
+let SHIFT = MUTATE === 'shift' ? 0.1 : 0;
+/** `MUTATE=shift-one`: the kind and park whose first solid alone is moved, and how far. */
+const SHIFT_ONE = { kind: 'crate', seed: 5, by: 0.15 } as const;
+let shiftedOne = false;
 const LIFT = MUTATE === 'lift' ? 0.03 : 0;
 const TIP = MUTATE === 'tilt' ? Math.tan((5 * Math.PI) / 180) : 0;
 const DEG = 180 / Math.PI;
@@ -491,10 +497,17 @@ for (const shape of shapes) {
   const kind = h.kind || h.owner;
   const groundAtCentre = sample(cx, cz, Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1);
   const given = (x: number, z: number): number => solidTopAt(h, x, z) + LIFT + TIP * (x - cx);
-  // Where its section is at height y: the footprint moved by its shear (0 for a plumb collider).
+  // `MUTATE=shift-one`: this solid alone, if it is the one.
+  if (MUTATE === 'shift-one') {
+    const one = !shiftedOne && kind === SHIFT_ONE.kind && Number(process.env['LGP_SEED']) === SHIFT_ONE.seed;
+    if (one) shiftedOne = true;
+    SHIFT = one ? SHIFT_ONE.by : 0;
+  }
+  // Where its section is at height y: the footprint moved by its shear (0 for
+  // a plumb collider) — asked of the engine, the one owner of it.
   const sheared = h.shearX !== 0 || h.shearZ !== 0;
-  const dxAt = (y: number): number => (sheared ? h.shearX * (y - h.axisY) : 0);
-  const dzAt = (y: number): number => (sheared ? h.shearZ * (y - h.axisY) : 0);
+  const dxAt = (y: number): number => sectionShiftX(h, y);
+  const dzAt = (y: number): number => sectionShiftZ(h, y);
   // Its top's points: the section at the top's own height (the plane over the top's middle, found in two passes).
   let topMid = topAtCentre;
   if (sheared && Number.isFinite(topMid)) topMid = solidTopAt(h, cx + dxAt(topMid), cz + dzAt(topMid));
@@ -629,6 +642,13 @@ for (const shape of shapes) {
   records.push(record);
 }
 const solidsMs = performance.now() - t1;
+
+// `MUTATE=shift-one` moved one solid; none of the walk surfaces. A run that
+// found nothing to move proves nothing, and says so by failing.
+if (MUTATE === 'shift-one') {
+  SHIFT = 0;
+  if (Number(process.env['LGP_SEED']) === SHIFT_ONE.seed && !shiftedOne) throw new Error(`MUTATE=shift-one: no ${SHIFT_ONE.kind} measured on seed ${SHIFT_ONE.seed} to move`);
+}
 
 // --- walk surfaces -------------------------------------------------------------
 interface SurfaceRecord {
