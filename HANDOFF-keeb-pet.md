@@ -247,6 +247,10 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   all < FOOT_HALF_WIDTH). measurePosedTop added to measuredTop.ts (skin + instances; measureTop untouched).
   check-hotel: probe 34 (walk from 2.5 m + hop from 1.75 m, 5 bearings, every frame; control = open floor 3 m out);
   retired the 'Floor 50 pet plinth' mustBeMountable entry (nobody fits beside a pet on its plinth).
-  NEXT: run check:hotel; prove probe 34 red by dropping the pet part from petStatue's parts.
+  73df2ff4 FIX 3 DONE: check:hotel exit 0 (60 marches, closest 1.286 vs 0.666+0.62; control 0.058 m; corridor 374
+  cells reachable, 0 pockets, 230 doorway marches 0 short). Red without the pet disc: 60/60 inside. Marches zero
+  trapBody.velocity first (standBody keeps speed: slid 0.83 m). Local: check:solids/check:exits only #792's known
+  reds (station bench 0.31 m; suite exit 1.48 m); wild-pets-catch 18/18; check:boot-chunk ok; tsc + typecheck:test 0.
+  PR body draft: scratchpad/pet-801/pr-body-draft.md (needs the CI section for the new head).
 - Then: PR body nits (roof seeded order changed; sleeping 0.83 x 1.234 x 0.999 in the table; radius 0.70;
   appears on frame one), push, CI (expect only #792's reds above), load preview /arcade, hand back sha + preview.
