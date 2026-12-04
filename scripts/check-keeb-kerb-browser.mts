@@ -623,6 +623,7 @@ async function gamepadRun(context: BrowserContext): Promise<void> {
   await pad(page, '__pad.press(0, true)');
   const high = await until(page, (now) => now.y > ground + 0.8, 1500);
   await pad(page, '__pad.press(0, false)');
+  // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   if (high.y <= ground + 0.8) fail(`gamepad: A lifted her ${(high.y - ground).toFixed(2)} m`);
   else ok('gamepad: A jumped');
   await page.waitForTimeout(1200);
