@@ -86,7 +86,7 @@ import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { CLEAR_TOLERANCE } from '../src/world/dismount.ts';
 import { CARRIAGE_BODY_HALF_WIDTH, CAR_FLOOR_Y } from '../src/world/train/trainDimensions.ts';
 import { CAR_GAP, CARRIAGE_LENGTH, LOCO_LENGTH } from '../src/world/train/trainModel.ts';
-import { DWELL_SECONDS, RIDER_KIND, RIDER_RADIUS, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
+import { DWELL_SECONDS, RIDER_KIND, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
 import { AUTO_HOP_LOOKAHEAD, GRAVITY, JUMP_APEX_HEIGHT, JUMP_SPEED, SimPlayer, playerHopProbe, type HopProbe } from './playerSim.mts';
 import { CollisionWorld, FOOT_HALF_WIDTH, JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, MAX_DEPENETRATION_SPEED, type BoxCollider, type SolidView } from '../src/world/Collision.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
@@ -2837,7 +2837,10 @@ if (inPart('park')) {
       // no shove from the crowd's push-apart reaches her while only riders are
       // near her (`Player.nudge`, watched), walking or standing.
       {
-        const touching = RIDER_RADIUS + PLAYER_RADIUS;
+        // The bar is the two bodies' own sizes in the game, a child of the crowd's
+        // and hers, never the rider body's: read from `RIDER_RADIUS`, a body
+        // shrunk to 0.3 m stayed green with her 0.92 m from the child (#826 review).
+        const touching = NPC_RADIUS + PLAYER_RADIUS;
         const SKIN = 0.02;
         /** How far past touching the frame she is put out of a child may leave her: a resolve's own margin, not a shove. */
         const PUT_OUT_MARGIN = 0.03;
