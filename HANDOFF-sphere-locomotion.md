@@ -35,7 +35,13 @@ Used by Player, NpcCharacter, SimPlayer.
   sideways move, so the two land exactly on P + up·d. NOT up.y·d (gains d·cos²θ).
 - **Take-off frame** rises after its resolve (jump on the frame pressed); its
   sideways half is held for the next step (`heldSideways`).
-- **Landing** gives back the overshoot's sideways part via held.
+- **A fall stops at the surface it began the frame over** (`fallStoppedAt`,
+  b80f4806): ground = last frame's `groundHeight` (Player/Sim), NPC's
+  `flightGround`; take-off-frame rise uses this frame's `groundY`. Removes the
+  landing's column clamp beside a leaning face: 12 fps downhill wedge
+  0.1475 -> 0.0000. Asked by the #832 engineer (MAX_FRAME_DELTA = 1/12 is reachable).
+- **Landing** onto a surface higher than the one begun over still overshoots
+  and gives back the overshoot's sideways part via held.
 - **In flight the ground is sampled from the frame-start feet, carried**
   (`previousPosition.y`): with the fall before the step, sampling from post-fall
   y missed a deck she fell past (deck-fallthrough down 0.9 at 15 fps). This is
@@ -84,8 +90,17 @@ Used by Player, NpcCharacter, SimPlayer.
 | indoor branch dropped (radial up indoors) | gravity.test | lobby altitude 0.377 for 1.5; rise 1.194 for 0.3 |
 | flight ground sampled post-rise (Player/Sim) | deck-fallthrough | before the fix: ceiling 0.800, "down a 0.900 deck at 15 fps lost the surface at x=1.51: deck 7.450, sampler 0.121" (origin ramp, x0=0) |
 - [x] unit-world #832 clause: test/collision/radialFallBesideLean.test.ts. 60 fps: push <1 mm,
-  wedge 0.0119 (landing frame) <= WEDGE_DEPTH. world-y 0.5214 m, held-lag 0.0493 m. NOT asserted:
-  12 fps downhill wedge 0.1475, 30 fps 0.0618 (landing give-back lag) — report to #832.
+  wedge 0 (< 1 mm asserted). world-y 0.5214 m, held-lag 0.0493 m. Since b80f4806 the
+  wedge is asserted < 1 mm at 12 (MAX_FRAME_DELTA), 30, 120 fps; mutation (fallStoppedAt ->
+  metres) red: 0.0119 at 60, 0.1475 at 12. Push below 60 fps announced, not asserted:
+  0.0331 (12), 0.0081 (30), away from the box, on the longest single frames.
+- check:solids clause 12 (jumps under the bridge) measured `y` rise vs radial apex: false
+  "capped" at (25.3,-30.5). Fixed to measure radius from take-off (14704fb5).
+- Main 6c92ac0d is RED in check:solids (core: station bench march) and solids-park (bridge
+  wedge 23.6,-3.44,-31.7; station canopy; station bench step-up) since #792. #841 exempts
+  them narrowly (seed 5, own spot within 3 cm). Branch (pre-fall-stop) had the same plus a
+  SECOND wedge in the same #820 slot: run-and-jump came down at /spawn?pos=21.5,-3.15,-31.3
+  — #820 fills that slot; recheck after rebasing on #820.
 - check:flat-primitives: FLAT_UP and the horizon guard marked flat-ok; 3 baseline entries removed.
 - [ ] validate:parks / test:procgen / check:solids / solids-park / full check / build
 - [ ] frame cost
