@@ -140,19 +140,24 @@ const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
  * **The machine's own share of any one frame from Play to home** — its
  * `update` and its camera (`applyCamera`: the close-up's solve, a slice a
  * frame, and its flight): at most one frame's budget. The solve may take
- * `SOLVE_BUDGET_MS` (4 ms) of a frame and then finishes the step it is on,
- * which is a few rays once the room is cut into pieces ahead of time
- * (`ClawCamera.warm`, under the cover into the room) and was a sample's six
- * rays at the whole of the machine without that. This is the number a
- * slow runner cannot move much — the 4 ms is wall clock — and the one that
- * sees the warm-up go. Her put-down when she is let go is timed apart: it is
- * the engine's, every ride's (`Player.endRide`).
+ * its slice of a frame (`FINE_SOLVE_BUDGET_MS`, 2 ms, for this stepwise
+ * shot) and then finishes the step it is on, which is a few rays once the
+ * room is cut into pieces ahead of time (`ClawCamera.warm`, under the cover
+ * into the room) and was a sample's six rays at the whole of the machine
+ * without that. With the warm-up's eye remembered, a press only re-checks
+ * that one eye. This is the number a slow runner cannot move much — the
+ * slice is wall clock — and the one that sees the warm-up go. Her put-down
+ * when she is let go is timed apart: it is the engine's, every ride's
+ * (`Player.endRide`).
  *
  * Proved red with the warm-up removed (`warmCamera` never called), dev
- * server, M4 Pro, seed 5, 4 Dec 2026: the machine's own worst frame 14.9 ms
- * desktop and 13.0 ms phone, 4 and 3 frames over (the whole frame's worst
- * 16.0 and 14.3, under {@link FRAME_LIMIT_MS}), against 4.8 and 4.2 with it
- * (whole frames 6.2 and 6.6). Under the 4x throttle
+ * server, M4 Pro, seed 5, 4 Dec 2026, at f3805180 (2 ms slice, remembered
+ * eye judged first): the machine's own worst frame 14.2 ms desktop and
+ * 15.5 ms phone, 3 and 4 frames over (the whole frame's worst 15.1 and
+ * 16.8, under {@link FRAME_LIMIT_MS}), against 2.4 and 2.7 with it (whole
+ * frames 4.1 and 5.0); without it the phone's reveal fails too (she hid
+ * 30.5% of the case). Earlier, at ce5c0d8d (4 ms slice): 14.9 and 13.0
+ * without, 4.8 and 4.2 with; and under the 4x throttle
  * (`CHECK_CLAW_MACHINE_THROTTLE=4`) without it, the whole frame's worst was
  * 57.2 and 67.2 ms, 6 and 7 over; with it, 20.7 and 20.9 — her put-down,
  * 15.5 ms of it, then still counted.
