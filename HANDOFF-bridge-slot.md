@@ -210,5 +210,11 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   pass her feet); carry guard step = distance/steps (same while nothing leans).
 - Told the #621 engineer (a44eb8b09ba030c5d): keep coastingOff before perchFloor, nearestFit origin = previousPosition;
   they chose one resolve per frame (lift rides the next walk resolve) and riseUnder(…, rise, bodyHeight, radius).
-- NEXT: gates on a067a707 (running: check, test:procgen, build), PR body (scratch pr-body-new.md), CI, preview,
-  message Overseer.
+- main moved again (#792 arcade, #826 train shove): merged clean as 47899982 (checked: perch/coasting, nearestFit
+  origin, meetFrom, carry guard, invariants all still in). check:solids-park there: wedge GONE (35999 jumps, 0 wedged);
+  red only on #792's own: station canopy (41.8,-44.5) least room 2.74, benches (40.6,-44.4) 3/5 [main 1/5] and
+  (23.2,-79.8) 0/5. PR #841 (open) exempts these in KNOWN_FAILURES incl. `bridgeWedge` (owner #820).
+- AGREED with #841's engineer (ae3f4be863d0d5a6c): once #841 is on main, merge main and DELETE the `bridgeWedge`
+  entry from KNOWN_FAILURES in scripts/check-solids.mts (else "known failure bridgeWedge did not happen" goes red).
+- NEXT: test:procgen + build on 47899982 (running); wait for #841; merge; delete bridgeWedge; check; PR body; CI;
+  preview; message Overseer.
