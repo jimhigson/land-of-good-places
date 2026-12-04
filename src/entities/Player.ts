@@ -1803,8 +1803,14 @@ export class Player implements GameSystem {
     // crack (`crackFloor`'s landing), the ground under her middle is the
     // crack's floor whichever way she steps, and a hold on that put her back
     // every frame (`perchFloor`) — she walks on along the top instead.
+    // Only when she walks, though: a perch is never a reason to coast on. The
+    // edge under her middle is read before it, or else, let go at a run on the
+    // station bench, she slid on across its seat and stopped perched past its
+    // back edge, held up by her side (`check:solids` clause 13, the bench at
+    // (-79.2, 21.0)).
+    const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
     let intoCrack = false;
-    if (!this.airborne && groundY < this.groundHeight - STEP_DOWN_ASKED) {
+    if (!this.airborne && !coastingOff && groundY < this.groundHeight - STEP_DOWN_ASKED) {
       intoCrack = dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight);
       if (intoCrack || wedgeDepth(this.collision, this.position, groundY) > WEDGE_DEPTH) {
         const perch = perchFloor(this.collision, this.position.x, this.position.z, this.groundHeight, groundY);
@@ -1814,7 +1820,6 @@ export class Player implements GameSystem {
         }
       }
     }
-    const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
     if (!this.airborne && (intoCrack || coastingOff || this.walksIntoWedge(groundY))) {
       if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;
