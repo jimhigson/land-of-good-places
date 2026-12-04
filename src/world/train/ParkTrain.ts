@@ -9,6 +9,7 @@ import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { BoxCollider, CollisionWorld } from '../Collision';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
 import type { MovingPlatform } from '../building/surfaces';
+import { DrawnPlate } from '../drawnPlate';
 import { TRACK_CLEARANCE, TrainRoute } from './route';
 import { distanceToRailCorridor, TRAIN_PLAN } from './plan';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET } from './clearance';
@@ -340,6 +341,8 @@ export class ParkTrain implements GameSystem, TrainService {
   private clearFor = Infinity;
   /** The platforms, so someone standing on one is not on the line. */
   private readonly platformDecks: MovingPlatform[] = [];
+  /** Each carriage's floor, as a surface she stands on — {@link carriageFloor}; one per carriage, made once. */
+  private readonly carriageFloors: MovingPlatform[] = [];
   private dwellRemaining = 0;
   private stoppedStop: number | null = null;
   private nextStop = 0;
@@ -475,6 +478,7 @@ export class ParkTrain implements GameSystem, TrainService {
       this.carriages.push(carriage);
       this.cars.push(carriage);
       this.group.add(carriage.root);
+      this.carriageFloors.push(carriageFloor(carriage));
 
       for (let seat = 0; seat < carriage.seats.length; seat += 1) {
         this.seats.push({ car: i, index: seat, taken: null });
@@ -707,7 +711,7 @@ export class ParkTrain implements GameSystem, TrainService {
    * `WalkSurfaces.addPlatform`. */
   platforms(): MovingPlatform[] {
     const platforms: MovingPlatform[] = this.stations.map((station) => station.asPlatform());
-    for (const carriage of this.carriages) platforms.push(carriageFloor(carriage));
+    platforms.push(...this.carriageFloors);
     platforms.push(...this.bridgePlatforms);
     return platforms;
   }
@@ -1360,23 +1364,20 @@ export class ParkTrain implements GameSystem, TrainService {
   }
 }
 
-/** A carriage floor, as a surface you can stand on. */
+/**
+ * **A carriage floor, as a surface you can stand on** — read off the carriage's
+ * own drawing every time it is asked (#832): a plane through the drawn floor's
+ * top, square to the car's up, so where she stands is where the floor is drawn
+ * however the car leans through a curve or pitches on a grade. It used to be a
+ * level at the car's datum plus {@link CAR_FLOOR_Y}, turned only by the car's
+ * plan yaw, which #832's sweep measured 0.26 m off the drawn floor on a 12°
+ * lean.
+ *
+ * The car's `matrixWorld` is the one `moveBodies` refreshed when it last placed
+ * the car's pieces, so the floor and the pieces she bumps are read off the same
+ * pose. `ParkTrain.group`, its parent, is never moved.
+ */
 function carriageFloor(carriage: TrainCar): MovingPlatform {
-  const halfLength = CARRIAGE_LENGTH / 2;
-  const halfWidth = 0.72;
-  return {
-    get surfaceY(): number {
-      return carriage.root.position.y + CAR_FLOOR_Y;
-    },
-    covers(x: number, z: number): boolean {
-      const dx = x - carriage.root.position.x;
-      const dz = z - carriage.root.position.z;
-      const yaw = planYawOf(carriage.root);
-      const sin = Math.sin(yaw);
-      const cos = Math.cos(yaw);
-      const along = dx * sin + dz * cos;
-      const across = dx * cos - dz * sin;
-      return Math.abs(along) <= halfLength && Math.abs(across) <= halfWidth;
-    },
-  };
+  const root = carriage.root;
+  return new DrawnPlate(() => root.matrixWorld, { halfX: 0.72, halfZ: CARRIAGE_LENGTH / 2, top: CAR_FLOOR_Y });
 }

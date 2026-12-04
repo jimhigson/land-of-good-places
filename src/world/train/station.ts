@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   CylinderGeometry,
   Group,
+  type Matrix4,
   Mesh,
   MeshBasicMaterial,
   SphereGeometry,
@@ -16,6 +17,7 @@ import { solidInFrame, standOnSphere, terrainHeight } from '../terrain';
 import type { CollisionWorld } from '../Collision';
 import type { InteractZone } from '../interact';
 import type { MovingPlatform } from '../building/surfaces';
+import { DrawnPlate } from '../drawnPlate';
 import type { TrainRoute } from './route';
 import { PLATFORM_LENGTH } from './clearance';
 
@@ -186,22 +188,19 @@ export class Station {
   /** Lamp materials, brightened after dark. */
   readonly lamps: MeshBasicMaterial[] = [];
 
-  private readonly halfLength = PLATFORM_LENGTH / 2;
-  private readonly halfWidth = PLATFORM_WIDTH / 2;
   private readonly cosYaw: number;
   private readonly sinYaw: number;
   /**
-   * **The station's own frame, as the group stands** — its origin is the
-   * ground at the stand point (`standX`, {@link groundY}, `standZ`), and these
-   * are its local up, across (+X) and along (+Z) in the world, read off the
-   * group's own quaternion once it is leaned. One owner: the deck is drawn in
-   * this frame, its colliders are placed in it (`solidInFrame`), and the walk
-   * surface is answered in it ({@link surfaceYAt}, {@link covers}).
+   * **The station's drawing, as the group stands** — the group's own matrix
+   * once it is yawed and leaned onto the sphere, which is its world matrix:
+   * the group's parent, `ParkTrain.group`, is never moved. Its origin is the
+   * ground at the stand point; its local +X runs across the platform and +Z
+   * along it. One owner: the deck and the bench are drawn in it, and the walk
+   * surface ({@link deck}) and the bench's solid (`addDrawn`) are read off it.
    */
-  private readonly groundY: number;
-  private readonly up: Vector3;
-  private readonly across: Vector3;
-  private readonly along: Vector3;
+  private readonly drawing: Matrix4;
+  /** The deck she walks: its drawn top, read off {@link drawing} (#805, #832). */
+  private readonly deck: DrawnPlate;
 
   constructor(options: StationOptions, route: TrainRoute, collision: CollisionWorld) {
     this.index = options.index;
@@ -229,7 +228,6 @@ export class Station {
     this.standZ = centre.z - rightZ * trackSide * PLATFORM_OFFSET;
 
     const ground = terrainHeight(this.standX, this.standZ);
-    this.groundY = ground;
 
     const yaw = Math.atan2(tangent.x, tangent.z);
     this.cosYaw = Math.cos(yaw);
@@ -247,11 +245,11 @@ export class Station {
     // together — the cheapest correct answer, and the one to prefer whenever
     // the parts are already parented.
     standOnSphere(this.group);
-    // flat-ok: the group's own local +Y, carried into the world by its leaned quaternion — the frame's up
-    this.up = new Vector3(0, 1, 0).applyQuaternion(this.group.quaternion);
-    this.across = new Vector3(1, 0, 0).applyQuaternion(this.group.quaternion);
-    this.along = new Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
-    this.surfaceY = this.surfaceYAt(this.standX, this.standZ);
+    this.group.updateMatrix();
+    this.drawing = this.group.matrix.clone();
+    // Deck and stripe together: the stripe is the rest of the deck's width.
+    this.deck = new DrawnPlate(this.drawing, { halfX: PLATFORM_WIDTH / 2, halfZ: PLATFORM_LENGTH / 2, top: PLATFORM_HEIGHT });
+    this.surfaceY = this.deck.surfaceYAt(this.standX, this.standZ);
 
     this.build(options, trackSide, collision);
   }
@@ -276,46 +274,22 @@ export class Station {
    * drawn 0.47 m over the deck, and on a station 60 m out (#792's seed 5)
    * 0.08 m — she stepped up onto it, walked off its back and came down 0.31 m
    * inside it. And at a platform's ends she walked up to 0.75 m over the
-   * boards, or with her feet inside them. So the deck answers its own leaned
-   * top, the bridges' way (`bridges.ts`): one height-varying platform.
+   * boards, or with her feet inside them. So the deck is a {@link DrawnPlate}
+   * read off the station's own drawing: the same plate every time it is asked,
+   * so a caller can know it by identity.
    */
   asPlatform(): MovingPlatform {
-    return {
-      surfaceY: this.surfaceY,
-      covers: (x: number, z: number): boolean => this.covers(x, z),
-      surfaceYAt: (x: number, z: number): number => this.surfaceYAt(x, z),
-    };
+    return this.deck;
   }
 
-  /**
-   * **World `y` of the deck's drawn top in column `(x, z)`** — the plane
-   * {@link PLATFORM_HEIGHT} up the station's own up from its origin, which is
-   * exactly where the deck's top face is drawn (the group is rigid). Solved in
-   * closed form: the plane's height in a world column is the bridges'
-   * `tangentY`, `rise / up.y` because stepping up the world `y` axis by `δ`
-   * gains only `δ · up.y` of height over the plane.
-   */
+  /** **World `y` of the deck's drawn top in column `(x, z)`** — {@link DrawnPlate.surfaceYAt}. */
   surfaceYAt(x: number, z: number): number {
-    // flat-ok: WalkSurfaces asks a world y over a world (x, z); this is the deck's leaned plane read in that column
-    const up = this.up;
-    return this.groundY + (PLATFORM_HEIGHT - (x - this.standX) * up.x - (z - this.standZ) * up.z) / up.y;
+    return this.deck.surfaceYAt(x, z);
   }
 
-  /**
-   * **Is the deck's drawn top over this world column?** The deck's point in
-   * that column ({@link surfaceYAt}), taken into the station's own frame and
-   * asked against the platform's length and width — so the footprint she
-   * walks is the one drawn, leaned out from the park by the deck's height and
-   * shortened across the lean, not the plan rectangle at the stand point.
-   */
+  /** **Is the deck's drawn top over this world column?** — {@link DrawnPlate.covers}. */
   covers(x: number, z: number): boolean {
-    const dx = x - this.standX;
-    const dy = this.surfaceYAt(x, z) - this.groundY;
-    const dz = z - this.standZ;
-    // Its length runs along +Z local.
-    const along = dx * this.along.x + dy * this.along.y + dz * this.along.z;
-    const across = dx * this.across.x + dy * this.across.y + dz * this.across.z;
-    return Math.abs(along) <= this.halfLength && Math.abs(across) <= this.halfWidth;
+    return this.deck.covers(x, z);
   }
 
   /**
