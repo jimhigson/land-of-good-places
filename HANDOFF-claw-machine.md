@@ -276,3 +276,12 @@ wrapped; Player.endRide timed apart as the engine's), framesHeld() at home:
   4x green: frame 20.7-20.9 (put-down 15.5-15.7 inside it before it was taken off), share 5.3-7.9.
 - CHECK_CLAW_MACHINE_THROTTLE knob added for the 4x proof.
 Render budget: arcade entry draws 95 / tris 103,620, `triHeadroom: 1`, per-part table in the comment.
+
+### Gate on ce5c0d8d (guard + ceiling pushed)
+- CI run 47363219825: shard 3 red on `check:solids` clause 5, "station bench at (40.6, -44.4), 68° at
+  0.05 m: 0.31 m into it". #792's own head 6dee7aa3 fails the SAME clause (run 47357986926, job
+  145128825189); main 893e23ca is green, so it is #792's. `check:exits` passed in CI on this head.
+- Local `pnpm run check` exit 1: stops at shard 3's `check:exits` hotel.suite "off the lattice" (#792's,
+  fixed on #792 by 9c1a96a4). Shards are `&&`-chained, so local shards 4-17 did not run: CI is the evidence.
+- #792 moved to 6dee7aa3 (13 commits, hotel suite + check:exits + check:map-indoors). No file touched by both
+  sides. Merge it in once shards 10/12 report on ce5c0d8d, then CI on the combination.
