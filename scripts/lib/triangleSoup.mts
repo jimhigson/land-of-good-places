@@ -11,18 +11,37 @@
  * directly: everything a vertical line crosses, and the first thing a short
  * segment meets, in any direction.
  *
- * What counts as drawn is `drawnTops.mts`'s rule — a mesh and every parent
- * visible (each building's inside counted as drawn, see `spaceRoots`), people,
- * glows, decals and plants that bend ignored by name, see-through materials
- * ignored — plus one more: the terrain, which is the ground every collider
- * stands on, not part of any of them.
+ * What counts as drawn is `drawnTops.mts`'s `drawnMeshName`, asked here, not
+ * restated — plus one more rule of this soup's own: the terrain, which is the
+ * ground every collider stands on, not part of any of them. A mesh drawn
+ * other than by its raw geometry (skinned, batched, morphed, or drawing only a
+ * part of its geometry) would be read wrongly by this soup and is refused
+ * outright, so the first such mesh is loud rather than silently mismeasured
+ * (#834 review: none is drawn in the park today).
  *
  * Normals are each triangle's own, from its world-space winding, with a
  * mirrored instance's winding put back; "up-facing" therefore means the
  * outside of a top, not the underside of a canopy.
  */
-import { type InstancedMesh, Matrix4, type Material, type Mesh, type Object3D, Vector3 } from 'three';
-import { DRAWN_IGNORE } from './drawnTops.mts';
+import { type BufferGeometry, type InstancedMesh, Matrix4, type Mesh, type Object3D, Vector3 } from 'three';
+import { drawnMeshName } from './drawnTops.mts';
+
+/**
+ * Why `mesh` would be read wrongly as raw geometry, or `null`: what the soup
+ * reads is each mesh's position attribute through its world matrix, and these
+ * draw something else.
+ */
+function notRawGeometry(mesh: Mesh): string | null {
+  const flags = mesh as unknown as { isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
+  if (flags.isSkinnedMesh) return 'a skinned mesh (drawn posed by its bones, read here at its bind pose)';
+  if (flags.isBatchedMesh) return 'a batched mesh (drawn as its instances, read here as one geometry)';
+  const geometry: BufferGeometry = mesh.geometry;
+  if ((geometry.morphAttributes['position']?.length ?? 0) > 0) return 'a morphed mesh (its morph targets are not read here)';
+  const index = geometry.getIndex();
+  const total = index ? index.count : (geometry.getAttribute('position')?.count ?? 0);
+  if (geometry.drawRange.start > 0 || geometry.drawRange.count < total) return `a mesh drawing ${geometry.drawRange.count} of its ${total} vertices from ${geometry.drawRange.start} (read here whole)`;
+  return null;
+}
 
 const CELL = 1;
 
@@ -107,17 +126,12 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
   };
 
   scene.traverse((object) => {
+    const name = drawnMeshName(object, shown);
+    if (name === null) return;
     const mesh = object as Mesh;
-    if (!(mesh as { isMesh?: boolean }).isMesh) return;
-    for (let at: Object3D | null = mesh; at; at = at.parent) if (!at.visible && !shown.has(at)) return;
-    if (!mesh.geometry?.getAttribute('position')) return;
-    const path: string[] = [];
-    for (let at: Object3D | null = mesh; at && path.length < 4; at = at.parent) if (at.name) path.push(at.name);
-    const name = path.join('<') || mesh.type;
     if (mesh.name === 'terrain') return;
-    if (DRAWN_IGNORE.test(mesh.name || '') || path.some((part) => DRAWN_IGNORE.test(part))) return;
-    const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as (Material & { transparent?: boolean; opacity?: number })[];
-    if (materials.every((m) => m.transparent && (m.opacity ?? 1) < 0.5)) return;
+    const unread = notRawGeometry(mesh);
+    if (unread) throw new Error(`triangleSoup: ${name} is ${unread} — teach the soup to read it before measuring it`);
     const instanced = (mesh as unknown as InstancedMesh).isInstancedMesh ? (mesh as unknown as InstancedMesh) : null;
     if (instanced) {
       for (let i = 0; i < instanced.count; i += 1) {
