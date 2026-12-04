@@ -18,9 +18,14 @@ import {
   ARCADE_ORIGIN_X,
   ARCADE_ORIGIN_Z,
   ARCADE_PLAY_RADIUS,
+  ARCADE_ROOM_INNER_X,
+  ARCADE_ROOM_INNER_Z,
   arcadeFloorClear,
   arcadeFloorKeepOuts,
+  arcadeStandSpots,
 } from '../../src/world/arcade/layout';
+import { ARCADE_DOOR_HALF, ARCADE_ROOM_HALF_Z } from '../../src/world/arcade/dimensions';
+import { PLAYER_RADIUS } from '../../src/core/constants';
 import { arcadeHabitat } from '../../src/world/arcade/wildKeebKerb';
 import { WildPets, type WildHabitat } from '../../src/world/building/WildPets';
 import { ownsKeebKerb } from '../../src/world/building/shops/keebKerbPet';
@@ -42,6 +47,11 @@ import { gameStore } from '../../src/state';
  *    clause 1 is green because it cannot be red.
  * 3. **Caught, it is hers, and the room never grows another** — not in the next
  *    minute, not ever while she owns one.
+ * 4. **The plan it obeys refuses what it must**, asked independently of the
+ *    keep-out list: clauses 1 and 2 both measure against `arcadeFloorClear`, so
+ *    a patch lost from `arcadeFloorKeepOuts` would leave them green. This one
+ *    takes where to look from the owners of those places, `arcadeStandSpots`
+ *    and the south wall's door gap, and asks the plan about each.
  *
  * `check:keeb-kerb-pet-browser` walks a real child in through the coin-door on
  * a fresh profile and catches it with real taps; this is the part that wants
@@ -78,7 +88,6 @@ function furnishedRoom(): CollisionWorld {
 const CHASE_SPEED = 4;
 /** How far she stops short of it, so she chases without standing on it. */
 const CHASE_STOP = 1.5;
-const HEIGHT = 1.5;
 
 interface Run {
   readonly frames: number;
@@ -118,7 +127,7 @@ function live(wild: WildPets, collision: CollisionWorld): Run {
       inside = one.radius - Math.max(0, clearAt);
     }
     probe.set(one.x, ARCADE_FLOOR_Y, one.z);
-    inside = Math.max(inside, collision.deepestSolidOverlap(probe, one.radius, 0, undefined, HEIGHT));
+    inside = Math.max(inside, collision.deepestSolidOverlap(probe, one.radius, 0, undefined, one.height));
     if (inside > worstInside) {
       worstInside = inside;
       worstAt = `room-local (${localX.toFixed(2)}, ${localZ.toFixed(2)}) at ${t.toFixed(2)} s, radius ${one.radius.toFixed(2)} m`;
@@ -167,6 +176,56 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
       `wildKeebKerb control: deepest into a keep-out or collider ${(run.worstInside * 100).toFixed(1)} cm (${run.worstAt})\n`,
     );
     expect(run.worstInside, 'the instrument must be able to see a creature inside a keep-out').toBeGreaterThan(0.05);
+  });
+
+  it('refuses every spot she is invited to stand, and the doorway, asked without the keep-out list', () => {
+    // Where to look comes from the owners of those places, never from
+    // `arcadeFloorKeepOuts`, which is what this guards.
+    const asked: string[] = [];
+    const allowed: string[] = [];
+    const ask = (what: string, x: number, z: number): void => {
+      asked.push(what);
+      if (arcadeFloorClear(x, z, 0)) allowed.push(`${what} (room-local ${x.toFixed(2)}, ${z.toFixed(2)})`);
+    };
+    // Each spot, and the disc of her own body standing on it.
+    const ring = 16;
+    for (const spot of arcadeStandSpots()) {
+      ask(spot.what, spot.x, spot.z);
+      for (let i = 0; i < ring; i += 1) {
+        const angle = (i / ring) * Math.PI * 2;
+        const out = PLAYER_RADIUS * 0.99;
+        ask(`${spot.what}, ${out.toFixed(2)} m out`, spot.x + Math.sin(angle) * out, spot.z + Math.cos(angle) * out);
+      }
+    }
+    // The doorway: the gap's centre in the south wall, and its mouth — the
+    // gap's whole width, from the wall's inner face a stride (her diameter)
+    // into the room, the floor she crosses to leave.
+    ask('the doorway centre', 0, ARCADE_ROOM_HALF_Z);
+    const mouth = { across: 0, deep: 0 };
+    for (let x = -ARCADE_DOOR_HALF; x <= ARCADE_DOOR_HALF + 1e-9; x += 0.1) {
+      for (let depth = 0.01; depth <= PLAYER_RADIUS * 2 + 1e-9; depth += 0.1) {
+        ask(`the doorway's mouth, ${depth.toFixed(2)} m in`, x, ARCADE_ROOM_INNER_Z - depth);
+        mouth.deep = Math.max(mouth.deep, depth);
+      }
+      mouth.across += 1;
+    }
+    // The control: the same question says yes to open floor, or every refusal
+    // above is a plan that refuses everything.
+    let open = 0;
+    let lattice = 0;
+    for (let x = -ARCADE_ROOM_INNER_X; x <= ARCADE_ROOM_INNER_X; x += 0.5) {
+      for (let z = -ARCADE_ROOM_INNER_Z; z <= ARCADE_ROOM_INNER_Z; z += 0.5) {
+        lattice += 1;
+        if (arcadeFloorClear(x, z, 0)) open += 1;
+      }
+    }
+    process.stderr.write(
+      `wildKeebKerb keep-outs: asked ${asked.length} points (${arcadeStandSpots().length} stand spots with ${ring} round each, ` +
+        `the doorway centre, its mouth ${mouth.across} across by ${mouth.deep.toFixed(2)} m deep); ${allowed.length} allowed; ` +
+        `control: ${open} of ${lattice} floor lattice points open\n`,
+    );
+    expect(open, 'control: the plan must say yes to some of the floor').toBeGreaterThan(lattice / 4);
+    expect(allowed, 'the plan lets a wandering creature stand where she must').toEqual([]);
   });
 
   it('caught, it is hers, and the room never grows another', () => {

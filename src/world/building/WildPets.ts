@@ -1,9 +1,10 @@
-import { Box3, Group, Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 import { Rng } from '../../core/mathUtils';
 import { PLAYER_MAX_SPEED } from '../../core/constants';
 import { createPet, PET_RENDER_HEIGHT, type PetKind } from '../../art/models/pets';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../art/models/ripika';
 import type { CreatureHandle } from '../../art/style/asset';
+import { visiblePoints } from '../../art/style/measure';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { PALETTE } from '../../core/palette';
@@ -249,7 +250,7 @@ interface WildOne {
   speed: number;
   spurt: number;
   walkPhase: number;
-  /** Half its widest plan extent, measured off the built model: what a run must leave room for. */
+  /** How far any of it reaches from its axis, standing or bolting ({@link planRadius}): what a run must leave room for. */
   readonly radius: number;
 }
 
@@ -363,6 +364,8 @@ export class WildPets {
     readonly x: number;
     readonly z: number;
     readonly radius: number;
+    /** How tall it stands, metres: its handle's own `height`. */
+    readonly height: number;
   }[] {
     return this.live.map((one) => ({
       kind: one.kind,
@@ -370,6 +373,7 @@ export class WildPets {
       x: this.originX + one.x,
       z: this.originZ + one.z,
       radius: one.radius,
+      height: one.handle.height,
     }));
   }
 
@@ -729,7 +733,7 @@ export class WildPets {
 
     const handle = kind === 'ripika' ? createRipika({ palette: WILD_RIPIKA_PALETTE }) : createPet(kind);
     const displayName = kind === 'ripika' ? 'RiPika' : (createPetName(kind) ?? kind);
-    const radius = planRadius(handle);
+    const radius = planRadius(kind, handle);
     // No hole to come out of: it is simply there, somewhere it may stand and
     // not right at her feet. Nowhere like that (yet) and it tries again soon.
     const start = burrow ?? this.standingStart(radius);
@@ -850,12 +854,40 @@ export class WildPets {
 /** How far from her a burrowless creature may first be standing, metres. */
 const STANDING_START_AWAY = 4;
 
-/** Half the widest plan extent of a built creature, measured once as it is built. */
-function planRadius(handle: CreatureHandle): number {
-  handle.root.updateMatrixWorld(true);
-  const box = new Box3().setFromObject(handle.root, true);
-  if (box.isEmpty()) return 0;
-  return Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+/** How many phases of a full-speed stride {@link planRadius} poses a creature in. */
+const REACH_PHASES = 16;
+
+/** Each kind's {@link planRadius}, measured the first time one emerges: every one of a kind is the same body. */
+const planRadii = new Map<PetKind, number>();
+
+/**
+ * **How far from its own axis any of a creature reaches, standing or running
+ * flat out**: the largest `hypot(x, z)` over its drawn points (`visiblePoints`:
+ * skin applied, ink outlines included), at rest and at {@link REACH_PHASES}
+ * phases of a stride at full bolt (`setWalkPhase(phase, 1)`, the speed
+ * `step` poses a bolt at). A run kept this far off a cabinet keeps every arm
+ * and ear off it whichever way it faces and however it runs.
+ *
+ * It was half the wider side of its rest box: 0.617 m for Keeb-Kerb, whose arm
+ * reaches 0.666 m from its axis at rest and 0.693 m mid-bolt, so a run could
+ * put an arm about 5.6 cm into a cabinet face (review of #801).
+ */
+function planRadius(kind: PetKind, handle: CreatureHandle): number {
+  const known = planRadii.get(kind);
+  if (known !== undefined) return known;
+  let reach = 0;
+  const measure = (): void =>
+    visiblePoints(handle.root, (point) => {
+      reach = Math.max(reach, Math.hypot(point.x, point.z));
+    });
+  measure();
+  for (let i = 0; i < REACH_PHASES; i += 1) {
+    handle.setWalkPhase(i / REACH_PHASES, 1);
+    measure();
+  }
+  handle.setWalkPhase(0, 0);
+  planRadii.set(kind, reach);
+  return reach;
 }
 
 /** The display name a species answers to, from the one place that knows. */

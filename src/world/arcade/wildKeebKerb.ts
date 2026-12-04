@@ -36,7 +36,12 @@ const RUN_STEP = 0.2;
  * these sizes). This is what makes "clear at every frame" true, not nearly.
  */
 const RUN_MARGIN = 0.02;
-/** How tall the creature stands, for the collision world's height-aware question. Keeb-Kerb is 1.46 m. */
+/**
+ * How tall a body the collision world is asked about, metres. Keeb-Kerb stands
+ * 1.033 m (`sizeKeebKerb`: the width cap makes it shorter than the standard
+ * 1.46 m); asking to 1.5 m, over every pet's standard height, keeps it off a
+ * low shelf it would fit under too, so the room never relies on its cap.
+ */
 const CREATURE_HEIGHT = 1.5;
 
 /** Every lattice point on the room's floor that a body of no size could stand on: the cells a run may end at. */
