@@ -1,5 +1,5 @@
 import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Raycaster, Sphere, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
-import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
+import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_SHOT_ZOOM_MAX, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
 import { cameraFocusLift, type IsoCamera } from '../../core/IsoCamera';
 import type { CollisionWorld } from '../Collision';
 import { REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_WALL_HEIGHT } from './layout';
@@ -196,6 +196,19 @@ export interface ShotRules {
    * pixels across — seen on the PR preview, 25 Oct 2026.)
    */
   readonly contain?: { readonly points: readonly Vector3[]; readonly margin: number };
+  /**
+   * **The frame is filled by what {@link contain} holds**, not only holding
+   * it: the shot may frame as tight as a composed shot's own ceiling
+   * (`CAMERA_SHOT_ZOOM_MAX`, past the pinch's `CAMERA_ZOOM_MAX`), and an eye
+   * from which even that leaves it small in the middle of the picture is
+   * turned down rather than clamped short. The claw machine (#825): Jim asked
+   * for the camera to *"zoom in on the game"*, and at the pinch's ceiling its
+   * case was 56% of a landscape frame's height (it asks a zoom of 8.0–9.3 on a
+   * 1280×800 screen, measured; moving the eye nearer does not change that —
+   * the zoom is the framing at the focus, and a nearer eye only widens the
+   * lens).
+   */
+  readonly fill?: boolean;
   /**
    * **The fan stands round her, from her back** — the eyes tried are behind
    * her and over her shoulders by her own facing, not round the subjects'
@@ -1007,7 +1020,7 @@ export function screenShare(camera: IsoCamera, eye: Vector3, focus: Vector3, zoo
  */
 export function screenExtent(camera: IsoCamera, eye: Vector3, focus: Vector3, zoom: number, box: Box3): { share: number; span: number } {
   const aspect = camera.camera.aspect;
-  const halfHeight = cameraViewHalfHeight(aspect) / Math.min(CAMERA_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, zoom));
+  const halfHeight = cameraViewHalfHeight(aspect) / Math.min(CAMERA_SHOT_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, zoom));
   const lens = SCRATCH_LENS;
   lens.fov = (2 * Math.atan(halfHeight / eye.distanceTo(focus)) * 180) / Math.PI;
   lens.aspect = aspect;
@@ -1234,7 +1247,8 @@ export function* solveExhibitShotSteps(
   const zoomFrom = (eye: Vector3): number | null => {
     if (!contain) return framing;
     const fit = containZoom(world.camera, eye, focus, drawn, contain.points, contain.margin);
-    return fit < CAMERA_ZOOM_MIN ? null : Math.min(CAMERA_ZOOM_MAX, fit);
+    if (rules.fill && fit > CAMERA_SHOT_ZOOM_MAX) return null;
+    return fit < CAMERA_ZOOM_MIN ? null : Math.min(rules.fill ? CAMERA_SHOT_ZOOM_MAX : CAMERA_ZOOM_MAX, fit);
   };
   const herBox = rules.herHidden ? null : (her ?? (herBody ? bodyBoxOf(herBody) : null));
 
@@ -1388,7 +1402,7 @@ export interface SolveReport {
   approach: number;
   herTooBig: number;
   tooSmall: number;
-  /** Eyes from which the frame could not hold everything {@link ShotRules.contain} asks for. */
+  /** Eyes from which the frame could not hold everything {@link ShotRules.contain} asks for — or, asked to ({@link ShotRules.fill}), fill the frame with it. */
   uncontained: number;
   /** Eyes that saw every whole subject on the coarse spread and not on the finer one ({@link SPREAD_CONFIRM}). */
   unconfirmed: number;
@@ -1789,7 +1803,7 @@ export class ExhibitCamera {
     // off a rib at 6 m up). The curve starts from where the camera really
     // was (`start`), so the first frame does not move it.
     camera.snapShotOverride(pose.yawDegrees, pose.pitchDegrees, pose.distance);
-    camera.snapZoomTarget(pose.zoom);
+    camera.snapShotZoom(pose.zoom);
     camera.snapTo(pose.focus);
     this.engaged = true;
     return pose.focus;

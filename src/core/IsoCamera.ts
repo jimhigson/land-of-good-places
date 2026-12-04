@@ -10,6 +10,7 @@ import {
   CAMERA_LOOK_RETURN_HALF_LIFE,
   CAMERA_PITCH_DEGREES,
   CAMERA_YAW_DEGREES,
+  CAMERA_SHOT_ZOOM_MAX,
   CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_MIN,
   CAMERA_ZOOM_STEP,
@@ -631,6 +632,18 @@ export class IsoCamera {
    */
   snapZoomTarget(zoom: number): void {
     this.setZoomTarget(zoom);
+    this.zoomValue = this.zoomTarget;
+    this.applyFrustum();
+  }
+
+  /**
+   * {@link snapZoomTarget} for a composed shot, which may frame tighter than
+   * the pinch can (`CAMERA_SHOT_ZOOM_MAX`): the zoom already arrived, this
+   * frame. A shot that asks for no more than `CAMERA_ZOOM_MAX` gets exactly
+   * what {@link snapZoomTarget} would give it.
+   */
+  snapShotZoom(zoom: number): void {
+    this.zoomTarget = clamp(zoom, this.zoomMin, CAMERA_SHOT_ZOOM_MAX);
     this.zoomValue = this.zoomTarget;
     this.applyFrustum();
   }

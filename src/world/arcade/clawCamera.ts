@@ -53,8 +53,9 @@ const PLAYING: ShotInput = { manualMoveActive: false, justPressed: () => false }
  * (`ShotRules.herHidden`): she plays at arm's length and is as tall as the
  * machine, so from every eye over her shoulder that could see into the case,
  * her hat and hair covered half the glass (measured: 52%, desktop and phone).
- * The nearest stand-back the fan has, and the solver goes further only as far
- * as a narrow screen needs to hold the case's width.
+ * 1.6 m back holds the case's width on an upright phone; a landscape screen,
+ * whose frame the case would not fill from there (`ShotRules.fill`), takes the
+ * eye nearer, down to where she stood.
  */
 const CLAW_IDEAL = { swing: 0, back: 1.6, height: 2.3 } as const;
 
@@ -128,6 +129,8 @@ export class ClawCamera {
       overHerShoulder: true,
       ideal: CLAW_IDEAL,
       contain: { points: contain, margin: CLAW_FRAME_MARGIN },
+      // Filled, not only held: the eye comes nearer until the camera's longest lens fills the frame with it.
+      fill: true,
       // The aim held on the case it was solved for: the claw moves, the picture does not.
       breath: STILL_BREATH,
       herHidden: true,
