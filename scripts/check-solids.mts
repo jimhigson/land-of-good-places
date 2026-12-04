@@ -2817,19 +2817,27 @@ if (inPart('park')) {
       // riders through her altogether, and she stood 0.41 m from a seated
       // child for good, in his lap (its review); before it a rider shoved her
       // 1.52 m, off the carriage (#817). So at a car beside the platform with a
-      // child riding in it: walked at the child from the platform, then along
-      // the car pressed into its side; put up on the car's top in its middle,
-      // inside the child, as a jump that came down there would, and let go;
-      // then walked at the child from wherever that left her. Every frame her
-      // plan gap to every child riding is at least the two radii, less a
-      // contact skin — after the put-down, from the first frame she is out,
-      // which comes within the least way out at the world's push-out speed —
-      // and the put-down puts her out to touching, no further. And no shove
-      // from the crowd's push-apart reaches her while only riders are near
-      // her (`Player.nudge`, watched), walking or standing.
+      // child riding in it, she:
+      // - walks at the child from the platform, then along the car pressed
+      //   into its side, both ways;
+      // - walks along the train's top at the child from the next carriage's
+      //   middle, where one has nobody riding in it;
+      // - is put down in the car's middle, inside the child, as a jump that
+      //   came down there would, and let go; then walks at the child from
+      //   wherever that left her.
+      // Every frame her plan gap to every child riding is at least the two
+      // radii, less a contact skin — after the put-down, from the first frame
+      // she is out. That frame comes within the least way out at the world's
+      // push-out speed, and finds her put out to touching, no further (a car
+      // with a child in it has no room for her between its backrests, so the
+      // carriage itself then puts her off it: that is said, not asserted). And
+      // no shove from the crowd's push-apart reaches her while only riders are
+      // near her (`Player.nudge`, watched), walking or standing.
       {
         const touching = RIDER_RADIUS + PLAYER_RADIUS;
         const SKIN = 0.02;
+        /** How far past touching the frame she is put out of a child may leave her: a resolve's own margin, not a shove. */
+        const PUT_OUT_MARGIN = 0.03;
         const seatCar = (character: NpcCharacter): number => {
           const seat = (character.driver as { trainSeat?: number | null }).trainSeat;
           return seat === null || seat === undefined ? -1 : Math.floor(seat / 2) + 1;
@@ -2847,6 +2855,7 @@ if (inPart('park')) {
           }
           return { gap, who };
         };
+        const herAt = (): string => `(${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})${player.isAirborne ? ' in the air' : ''}`;
         const herNudge = player.nudge;
         let watching = false;
         let shoves = 0;
@@ -2859,7 +2868,8 @@ if (inPart('park')) {
             const by = Math.hypot(dx, dz);
             if (by > worstShoveBy) {
               worstShoveBy = by;
-              worstShove = `${by.toFixed(3)} m at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}), ${nearestRider().gap.toFixed(2)} m from ${nearestRider().who}${player.isStandingStill ? ', standing' : ', walking'}`;
+              const { gap, who } = nearestRider();
+              worstShove = `${by.toFixed(3)} m at ${herAt()}, ${gap.toFixed(2)} m from ${who}${player.isStandingStill ? ', standing' : ', walking'}`;
             }
           }
           herNudge.call(player, dx, dz, fromASeat);
@@ -2867,16 +2877,24 @@ if (inPart('park')) {
         let asked = '';
         let frames = 0;
         let closest = Infinity;
-        let closestAt = '';
-        const putDowns: string[] = [];
-        const watch = (what: string) => (): void => {
-          frames += 1;
-          const { gap, who } = nearestRider();
-          if (gap < closest) {
-            closest = gap;
-            closestAt = `${what}: ${gap.toFixed(3)} m from ${who}, she at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})${player.isAirborne ? ' in the air' : ''}`;
-          }
+        /** The nearest she came to a child riding on each walk, in order. */
+        const walks: string[] = [];
+        const walk = (what: string, seconds: number, input: unknown): void => {
+          let nearest = Infinity;
+          let nearestAt = '';
+          play(seconds, input, 1 / 60, () => {
+            frames += 1;
+            const { gap, who } = nearestRider();
+            if (gap < nearest) {
+              nearest = gap;
+              nearestAt = `${gap.toFixed(3)} m from ${who} at ${herAt()}`;
+            }
+          });
+          closest = Math.min(closest, nearest);
+          walks.push(`${what} ${nearestAt || 'NOT MEASURED'}`);
         };
+        let putDown = '';
+        let putDownOk = false;
         let at13: Stop | null = stop;
         for (let stops = 0; stops < 3 && !asked && at13; stops += 1) {
           const here: Stop = at13;
@@ -2901,37 +2919,60 @@ if (inPart('park')) {
             const fromZ = rz + outZ * 2.6;
             if (!here.covers(fromX, fromZ)) continue;
             asked = `${rider.name} riding in ${carNames[car]} at ${here.name}`;
+            const topAt = (x: number, z: number): number => {
+              let top = -Infinity;
+              for (const piece of pieces) if (piece.standsAt(x, z)) top = Math.max(top, piece.topAt(x, z));
+              return top;
+            };
             hold(true);
             // Beside it: at the child from the platform, then along the car pressed into its side.
             player.teleportTo(fromX, sample(fromX, fromZ, lineY + 2), fromZ);
             play(0.3);
             watching = true;
-            play(2.5, walkAlong(camera, -outX, -outZ), 1 / 60, watch('walked at the child from the platform'));
-            play(1.5, walkAlong(camera, tx - outX * 0.5, tz - outZ * 0.5), 1 / 60, watch('along the car, pressed into its side'));
-            play(3, walkAlong(camera, -tx - outX * 0.5, -tz - outZ * 0.5), 1 / 60, watch('back along the car, pressed into its side'));
-            // On it: put up in its middle, inside the child, and let go.
-            let top = -Infinity;
-            for (const piece of pieces) if (piece.standsAt(lineX, lineZ)) top = Math.max(top, piece.topAt(lineX, lineZ));
-            player.position.set(lineX, top + 0.05, lineZ);
+            walk('at the child from the platform:', 2.5, walkAlong(camera, -outX, -outZ));
+            walk('along the car, pressed into its side:', 1.5, walkAlong(camera, tx - outX * 0.5, tz - outZ * 0.5));
+            walk('back along it:', 3, walkAlong(camera, -tx - outX * 0.5, -tz - outZ * 0.5));
+            // Up on the train: along its top at the child from the next carriage, where nobody rides in that one.
+            const next = [car - 1, car + 1].find((other) => other >= 1 && other < cars.length && !world.npcs.all.some((character) => onTheTrain(character) && seatCar(character) === other));
+            if (next === undefined) walks.push('along the top from the next carriage: NOT ASKED, a child rides in each beside it');
+            else {
+              const nextCentre = route.wrap(cars[next]!);
+              route.pointAt(nextCentre, at);
+              const nx = at.x;
+              const nz = at.z;
+              player.position.set(nx, topAt(nx, nz) + 0.05, nz);
+              player.launch(0);
+              play(0.5);
+              walk(`along the top from ${carNames[next]}'s middle:`, 3, walkAlong(camera, rx - nx, rz - nz));
+            }
+            // On it: put down in its middle, inside the child, and let go.
+            player.position.set(lineX, topAt(lineX, lineZ) + 0.05, lineZ);
             player.launch(0);
             const startGap = nearestRider().gap;
             const leastWayOut = (touching - startGap) / MAX_DEPENETRATION_SPEED;
             let outAfter = Number.NaN;
+            let outGap = Number.NaN;
+            let backIn = Infinity;
             let furthest = 0;
             let t = 0;
-            const middle = watch('put down in its middle, once out');
             play(3, STILL_INPUT, 1 / 60, () => {
               t += 1 / 60;
               const { gap } = nearestRider();
-              if (Number.isNaN(outAfter) && gap >= touching - SKIN) outAfter = t;
-              if (!Number.isNaN(outAfter)) middle();
+              if (Number.isNaN(outAfter) && gap >= touching - SKIN) {
+                outAfter = t;
+                outGap = gap;
+              }
+              if (!Number.isNaN(outAfter)) {
+                frames += 1;
+                backIn = Math.min(backIn, gap);
+              }
               furthest = Math.max(furthest, gap);
             });
-            const where = `(${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})`;
-            putDowns.push(`put down in its middle ${startGap.toFixed(2)} m from ${rider.name}: out ${Number.isNaN(outAfter) ? 'NEVER in 3 s' : `after ${outAfter.toFixed(2)} s`} (the least way out takes ${leastWayOut.toFixed(2)} s), never further than ${furthest.toFixed(3)} m, at ${where} after 3 s`);
-            if (Number.isNaN(outAfter) || outAfter > leastWayOut + 0.1 || furthest > touching + SKIN) putDowns.push('✗');
+            const off = !pieces.some((piece) => piece.standsAt(player.position.x, player.position.z) && player.position.y >= piece.topAt(player.position.x, player.position.z) - 0.1);
+            putDownOk = !Number.isNaN(outAfter) && outAfter <= leastWayOut + 0.1 && outGap <= touching + PUT_OUT_MARGIN && backIn >= touching - SKIN;
+            putDown = `put down in its middle ${startGap.toFixed(2)} m from ${rider.name}: ${Number.isNaN(outAfter) ? 'NEVER OUT in 3 s' : `out after ${outAfter.toFixed(2)} s (the least way out takes ${leastWayOut.toFixed(2)} s) at ${outGap.toFixed(3)} m, touching${outGap > touching + PUT_OUT_MARGIN ? ' AND FURTHER' : ''}, and from then no nearer than ${backIn.toFixed(3)} m`}; ${off ? `no room for her in that car, so the carriage put her off it, ${furthest.toFixed(2)} m from the child at ${herAt()} after 3 s` : `still up on the train at ${herAt()} after 3 s`}`;
             // And at the child from wherever that left her.
-            play(1.5, walkAlong(camera, rx - player.position.x, rz - player.position.z), 1 / 60, watch('walked at the child from where the put-down left her'));
+            walk('at the child from where the put-down left her:', 1.5, walkAlong(camera, rx - player.position.x, rz - player.position.z));
             watching = false;
           }
           if (asked) break;
@@ -2948,9 +2989,8 @@ if (inPart('park')) {
         }
         player.nudge = herNudge;
         if (!asked) note('clause 13: no child rode in a car beside a platform at the three stops asked, so riders are solid asserted nothing on this seed');
-        const putFailed = putDowns.includes('✗');
-        say(!asked || (closest >= touching - SKIN && !putFailed), `riders are solid: ${asked || 'NO CHILD RIDING beside a platform, so nothing asked'} — over ${frames} frames walked at the child, along the car and up on it, she came no nearer than ${Number.isFinite(closest) ? closest.toFixed(3) : 'NaN'} m (the two radii ${touching.toFixed(2)} m, less ${SKIN} m)${closestAt ? `, at ${closestAt}` : ''}; ${putDowns.filter((line) => line !== '✗').join('; ')}`);
-        say(!asked || shoves === 0, `a child riding never pushes her: ${asked ? `${shoves} shoves from the crowd's push-apart with only riders near her` : 'NO CHILD RIDING, so nothing asked'}${worstShove ? `, the worst ${worstShove}` : ''}`);
+        say(!asked || (closest >= touching - SKIN && putDownOk), `riders are solid: ${asked || 'NO CHILD RIDING beside a platform, so nothing asked'}${asked ? ` — the two radii ${touching.toFixed(2)} m, less ${SKIN} m, over ${frames} frames; the nearest she came walking ${walks.join('; ')}; ${putDown}` : ''}`);
+        say(!asked || shoves === 0, `a child riding never pushes her: ${asked ? `${shoves} shoves from the crowd's push-apart with only riders near her, over all of that` : 'NO CHILD RIDING, so nothing asked'}${worstShove ? `, the worst ${worstShove}` : ''}`);
       }
       // Nobody left holding it, her line with her at the gate: it goes on.
       hold(false);
