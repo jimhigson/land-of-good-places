@@ -1,12 +1,10 @@
 import {
   CylinderGeometry,
   Group,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   OctahedronGeometry,
   RingGeometry,
-  Quaternion,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -124,12 +122,8 @@ const NPC_DECAL_RADIUS = 0.6;
 /** Rough head height above the feet for an average-scaled background child. */
 const NPC_HEAD_OFFSET = 1.3;
 
-/** Scratch for `updateNpcDecals` — one set for the whole module, never for a caller to keep. */
-const _fromWorld = /* @__PURE__ */ new Matrix4();
-const _groupQuaternion = /* @__PURE__ */ new Quaternion();
+/** Scratch for `updateNpcDecals` — one for the whole module, never for a caller to keep. */
 const _flat = /* @__PURE__ */ new Vector3();
-const _decalPosition = /* @__PURE__ */ new Vector3();
-const _decalQuaternion = /* @__PURE__ */ new Quaternion();
 
 /** How long the world-side cutscene (painter leans in, sparkles) lasts. */
 const PAINTING_DURATION = 1.6;
@@ -137,7 +131,27 @@ const SPARKLE_COUNT = 7;
 
 export class FacePaintStall implements GameSystem {
   readonly name = 'facePaintStall';
+  /**
+   * **The booth, and nothing that is anywhere else.** It is the stall's rainbow
+   * outline and its pick box (`world/pickBox.ts`), so everything under it is
+   * measured as the stall — see {@link npcDecalRoot} for what used to be here
+   * and must not be.
+   */
   readonly group = new Group();
+  /**
+   * **The painted faces worn by children wandering the park** — a root of
+   * their own, at an identity transform, so each decal's position is simply
+   * where the child's head is (the Library's `kidsRoot` is the same shape).
+   *
+   * They used to hang off {@link group}, "cheaper than a pool of their own",
+   * and that made the booth's pick box everything between the booth and the
+   * furthest painted child: on park 5 it grew from 3.8 m across at boot to
+   * 63 m x 60 m by 90 s, and taps on open ground across the middle of the
+   * park selected the stall from up to 57 m away instead of walking her
+   * (#797). A thing placed elsewhere in the world is not part of the thing
+   * that owns it.
+   */
+  readonly npcDecalRoot = new Group();
 
   private readonly standX: number;
   private readonly standZ: number;
@@ -198,7 +212,8 @@ export class FacePaintStall implements GameSystem {
 
     this.painterUpper = this.buildBooth();
     this.buildCollision(collision);
-    addNpcDecalPoolInto(this.group, this.npcDecals);
+    this.npcDecalRoot.name = 'facePaintNpcDecals';
+    addNpcDecalPoolInto(this.npcDecalRoot, this.npcDecals);
     this.buildSparklePool();
 
     registerFacePaintStall(stallX(), stallZ(), this.standX, this.standZ);
@@ -331,6 +346,7 @@ export class FacePaintStall implements GameSystem {
     this.panel?.dispose();
     this.hint?.remove();
     disposeGroup(this.group);
+    disposeGroup(this.npcDecalRoot);
   }
 
   // -------------------------------------------------------------- internals
@@ -431,30 +447,19 @@ export class FacePaintStall implements GameSystem {
    * Positions the small pool of painted-NPC decals from `wanderDriver.ts`'s
    * registry.
    *
-   * **These are the one thing here that is not near the booth.** The decals
-   * hang off `this.group` — cheaper than a pool of their own — but each one
-   * belongs to a painted child who has since wandered anywhere in the park, so
-   * its place is a *world* position that has to be brought back into the
-   * booth's frame. That frame is now translated, turned **and leaned onto the
-   * sphere**, and the lean is what makes the old hand-written inverse
-   * (`stallToLocal` plus a subtraction of the group's height) unusable: a few
-   * degrees of tilt applied to an offset tens of metres long throws the decal
-   * metres off the head it belongs to, which is exactly the bug the yaw
-   * version of this caused before it was fixed. So invert the group's real
-   * world matrix instead of re-deriving it by hand — one owner, no copy to
-   * keep in step.
+   * Each decal belongs to a painted child who has since wandered anywhere in
+   * the park, so it lives under {@link npcDecalRoot}, which stands at the
+   * world's origin unturned: a world position *is* its position, and the
+   * booth's own frame — translated, turned and leaned onto the sphere — never
+   * comes into it. (They used to hang off the booth's group, which meant
+   * inverting its world matrix here every frame, and made the booth's pick box
+   * reach every painted child in the park — #797.)
    *
-   * The head itself stands along *its own* local up, not the booth's, which is
-   * why the world transform comes from `placeOnSphere` at the child's own
-   * (x, z) before being pulled back into the group's frame.
+   * The head stands along *its own* local up, which is why the transform comes
+   * from `placeOnSphere` at the child's own (x, z).
    */
   private updateNpcDecals(): void {
     const faces = paintedNpcFaces();
-    this.group.updateWorldMatrix(true, false);
-    _fromWorld.copy(this.group.matrixWorld).invert();
-    this.group.getWorldQuaternion(_groupQuaternion);
-    _groupQuaternion.invert();
-
     for (let i = 0; i < this.npcDecals.length; i += 1) {
       const slot = this.npcDecals[i];
       const face = faces[i];
@@ -464,9 +469,7 @@ export class FacePaintStall implements GameSystem {
         continue;
       }
       _flat.set(face.x, terrainHeight(face.x, face.z) + NPC_HEAD_OFFSET, face.z);
-      placeOnSphere(_flat, face.yaw, _decalPosition, _decalQuaternion);
-      slot.mesh.position.copy(_decalPosition).applyMatrix4(_fromWorld);
-      slot.mesh.quaternion.copy(_groupQuaternion).multiply(_decalQuaternion);
+      placeOnSphere(_flat, face.yaw, slot.mesh.position, slot.mesh.quaternion);
       slot.setDesign(face.design);
     }
   }
@@ -508,9 +511,10 @@ export class FacePaintStall implements GameSystem {
       const sparkle = decal(new Mesh(new OctahedronGeometry(0.07, 0), material.clone()));
       sparkle.visible = false;
       sparkle.renderOrder = 5;
-      // Parented to the booth's group but positioned in world space each
-      // frame relative to the player — see `updatePaintingCutscene`. Cheaper
-      // than re-parenting to the player for a two-second effect.
+      // Part of the booth: `updatePaintingCutscene` rises them over the
+      // counter in the booth's own frame, within half a metre of its middle,
+      // so they belong under its group (and inside its pick box) — unlike the
+      // painted children's decals, which have a root of their own.
       this.group.add(sparkle);
       this.sparkles.push(sparkle);
       this.sparkleBase.push({ angle: 0, radius: 0.3, rise: 0.4 });
@@ -777,13 +781,14 @@ function playerLook(): FacePaintLook {
   };
 }
 
-function addNpcDecalPoolInto(group: Group, out: FacePaintOverlayHandle[]): void {
+function addNpcDecalPoolInto(root: Group, out: FacePaintOverlayHandle[]): void {
   for (let i = 0; i < NPC_DECAL_POOL; i += 1) {
     const overlay = createFacePaintOverlay(NPC_DECAL_RADIUS, { size: 256, spreadX: 1.6, spreadY: 1.6 });
     // Placed on a painted child's head every frame, or hidden: a handle, so
-    // the browser's static passes leave it live (`world/staticBatch.ts`).
+    // the browser's static passes leave it live (`world/staticBatch.ts`,
+    // `world/staticFreeze.ts`) should this root ever be handed to one.
     overlay.mesh.userData.followsAHead = true;
-    group.add(overlay.mesh);
+    root.add(overlay.mesh);
     out.push(overlay);
   }
 }
