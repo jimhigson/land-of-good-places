@@ -203,4 +203,12 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   she coasted across the seat and stopped perched 1.2 cm past its back edge (traced: scratch bench-debug2.log).
   Fix (commit after db05ebdb): coastingOff read from the raw floor first; perch only while she walks (Player only;
   playerSim has no coasting rule, so trainUnderVault unchanged).
-- NEXT: check:solids-park green?, full check, build, PR body (scratch pr-body-new.md), CI, preview, message Overseer.
+- check:solids-park on 06a1b60a: exit 0 (the bench 5/5 both benches). Full check on 5ca6b7cb: exit 0.
+- main moved (#834, leaning colliders, slice 1 of #832). Merged as a067a707. Conflicts in Collision.ts/standing.ts:
+  kept #834's sectionX/sectionZ at her feet + #820's meet points; meetFrom() carries a meet point found against a
+  leaning section back to where the section is; ceilingOver gained feetY (riseUnder, liftOutOfSqueeze, topHolding
+  pass her feet); carry guard step = distance/steps (same while nothing leans).
+- Told the #621 engineer (a44eb8b09ba030c5d): keep coastingOff before perchFloor, nearestFit origin = previousPosition;
+  they chose one resolve per frame (lift rides the next walk resolve) and riseUnder(…, rise, bodyHeight, radius).
+- NEXT: gates on a067a707 (running: check, test:procgen, build), PR body (scratch pr-body-new.md), CI, preview,
+  message Overseer.
