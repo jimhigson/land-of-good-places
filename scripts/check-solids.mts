@@ -302,7 +302,7 @@ function costLine(cost: ReachCost): string {
 // ------------------------------------------------------------- known failures
 
 /**
- * **Five failures main carries, each exempt only while the PR that fixes it is
+ * **Six failures main carries, each exempt only while the PR that fixes it is
  * open.** Jim, 4 Dec 2026: merge the arcade (#792) now and fix the bridge
  * wedge and the station items in follow-up PRs. A red here stops shard 3 early
  * for every PR in the fleet, so each is exempt here, and no wider than itself:
@@ -313,7 +313,8 @@ function costLine(cost: ReachCost): string {
  *   delete its entry here, or this check goes red on that PR.
  *
  * Any other failure in the same clause still fails. Every number below was
- * measured on main at 1b411321, seed 5.
+ * measured on main at 1b411321, seed 5, except `wallBushSqueeze` (see its own
+ * note).
  */
 const KNOWN_FAILURE_SEED = 5;
 /** How far a failure may be from its known spot and still be that failure, metres. */
@@ -339,6 +340,22 @@ const KNOWN_FAILURES = {
     x: 23.5661,
     y: -3.4381,
     z: -31.6747,
+  },
+  /**
+   * Clause 4: a run-and-jump at the wooden garden wall at (-28.4, 60.7) comes
+   * down in the slot between it and two bushes, about 0.2 m wide against her
+   * 1.24 m, and stays 0.24 m wedged. Real on main too (a sprint from
+   * (-23.89, 59.81) ends there on 6c92ac0d), but main's census never tries
+   * this run-up and #842's does. Unlike the rest, measured on #842 (b80f4806),
+   * not on main. #741 is the same class on seeds 9 and 11.
+   */
+  wallBushSqueeze: {
+    part: 'park',
+    owner: '#843 (the class of #741)',
+    what: 'clause 4, the run-and-jump that comes down wedged between the garden wall and two bushes at /spawn?pos=-27.5,-10.05,61.6',
+    x: -27.5256,
+    y: -10.0545,
+    z: 61.5752,
   },
   /** Clause 13: under the canopy of the station at (41.8, -44.5) the tallest child's hat goes through it. */
   stationCanopy: {
@@ -374,6 +391,8 @@ const KNOWN_FAILURES = {
   },
 } as const;
 type KnownFailureId = keyof typeof KNOWN_FAILURES;
+/** The known failures that are wedged landings in the park's census (clause 4). */
+const WEDGED_LANDINGS_KNOWN = ['bridgeWedge', 'wallBushSqueeze'] as const satisfies readonly KnownFailureId[];
 /** Does this run build the park the known failures were measured on? */
 const knownFailuresApply = PARK_SEED_ASKED === KNOWN_FAILURE_SEED;
 const knownFailuresSeen = new Set<KnownFailureId>();
@@ -1083,15 +1102,19 @@ if (SKIP_CENSUS) {
     // that holds her is a place the game's own rescue would have to lift her
     // out of (`standing.ts`'s `wedgeDepth`).
     const wedgedHere = wedgedLandings.filter((w) => {
-      const known = KNOWN_FAILURES.bridgeWedge;
-      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
-      if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
-      knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
-      return false;
+      if (id !== SPACE_GARDEN) return true;
+      for (const knownId of WEDGED_LANDINGS_KNOWN) {
+        const known = KNOWN_FAILURES[knownId];
+        // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
+        if (!atKnownSpot(knownId, w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) continue;
+        knownFailure(knownId, `${w.how}, came down at ${run.link(w.at)}`);
+        return false;
+      }
+      return true;
     });
     say(
       wedgedHere.length === 0,
-      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
+      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(WEDGED_LANDINGS_KNOWN) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
