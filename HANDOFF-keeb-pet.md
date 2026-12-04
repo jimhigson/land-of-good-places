@@ -209,3 +209,14 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   on a loaded Mac; CI shard 12 on ec22720c caught in 8.9 s; budget CHASE_MS 240 s — watch for slowness, not seen in CI).
 - Next on resume: wait for CI on this head; expect only #792's reds (solids shard 3, tap-dash shard 4, cull-audit
   shard 11); send the coordinator the head sha once boot-chunk is green in CI.
+
+## Resumed 4 Dec: merged #795 e9d597ab and #792 8c25a28e + 54ad4795 (all contain main 893e23ca), rerere OFF
+- 307b2d49: #795 merge. package.json rebuilt three-way from parsed step lists (tool:
+  scratchpad/pet-801/tools/mergescripts.mjs, controlled on ec22720c: good=exit 0, dropped step=exit 1).
+  shard-12 = static-freeze, dom-churn, keeb-kerb-pet, map-indoors-rooms, tap-open-ground-1.
+  World.ts: main's wayOut loop; Hotel.ts: both imports; invariants.ts: both new invariants + list entries.
+- 638c1f93: #792 8c25a28e (arcade gained wayOut; took theirs, dropped my interim doormat push).
+- 1445d237: #792 54ad4795 (suite crystal cluster fix), clean.
+- Local green on 1445d237: tsc, typecheck:test, check:boot-chunk ("1 lazy kit(s) each one chunk").
+- #792-owned reds to expect: station bench march (#807/#826), tap-dash seed 0 (decision pending). Suite wedge and
+  cull-audit should now be fixed by #792's 54ad4795 / 1e275092 — confirm on CI.
