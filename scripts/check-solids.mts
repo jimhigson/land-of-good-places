@@ -308,12 +308,17 @@ if (PART_ASKED !== null) {
 }
 
 // `ghost-train`'s break, before anything is built: every moving body (the
-// train's pieces) registered in a world of its own, which no mover asks.
+// train's pieces, registered from the cars' drawings, and anything still
+// registered as a plain moving box) in a world of its own, which no mover asks.
 if (PROVE === 'ghost-train') {
   const register = CollisionWorld.prototype.addMovingBox;
+  const registerDrawn = CollisionWorld.prototype.addMovingDrawn;
   const elsewhere = new CollisionWorld();
   CollisionWorld.prototype.addMovingBox = function (...args: Parameters<typeof register>) {
     return register.apply(elsewhere, args);
+  };
+  CollisionWorld.prototype.addMovingDrawn = function (...args: Parameters<typeof registerDrawn>) {
+    return registerDrawn.apply(elsewhere, args);
   };
 }
 const park = buildHeadlessPark();
@@ -2411,7 +2416,7 @@ if (inPart('park')) {
  * **She bumps the train, stands on it, and is never wedged against it**
  * (Jim, 19 Oct 2026: *"also solid trains"*). Its engine and carriages are
  * bodies in the collision world, moved by the train every frame
- * (`CollisionWorld.addMovingBox`, `ParkTrain.moveBodies`). With the same real
+ * (`CollisionWorld.addMovingDrawn`, `ParkTrain.moveBodies`). With the same real
  * `Player` and wiring as clause 8:
  *
  * - **Walking into it standing**: from its platform at every carriage, and
@@ -2444,7 +2449,7 @@ if (inPart('park')) {
     const route = train.route;
     const at = new Vector3();
     // The proofs' breaks, each of one thing the clause is for.
-    if (PROVE === 'frozen-train') CollisionWorld.prototype.moveBox = function () {};
+    if (PROVE === 'frozen-train') CollisionWorld.prototype.moveDrawn = function () {};
     if (PROVE === 'train-ignores-on-top') {
       const looking = train as unknown as { nearLine(x: number, y: number, z: number): { at: number } | null };
       const nearLine = looking.nearLine.bind(train);
