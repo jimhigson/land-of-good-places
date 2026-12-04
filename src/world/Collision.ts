@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector3, type Matrix4 } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { STEP_MARGIN, riseBetween } from './building/stepReach';
 import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS } from '../core/constants';
@@ -178,6 +178,53 @@ interface SolidHeights {
    */
   closure: boolean;
   /**
+   * **How far its drawn axis runs over in plan for every metre it rises** —
+   * `up.x / up.y` and `up.z / up.y` of the drawing it was registered from
+   * ({@link CollisionWorld.addDrawn}), so its horizontal section at world
+   * height `y` is the footprint as registered moved by
+   * `shear · (y − axisY)`. `0, 0` for a solid that stands plumb, which is
+   * every solid registered any other way: their footprint is the same at every
+   * height, exactly as it always was ({@link sheared} is false and every query
+   * takes its old path).
+   *
+   * Why a solid needs it (#832): a thing stood on the sphere leans with the
+   * planet, 20–33° on the park's far side, and a footprint the same at every
+   * height is right at one height only. Measured on all sixteen parks, the
+   * drawn side drifted up to 0.8 m from its footprint between her feet on the
+   * ground and her feet at a jump's height.
+   *
+   * **Which height a question is asked at** is the question's: her body at her
+   * feet (she is drawn leaned along the same local up as anything stood near
+   * her, so the section at her feet is where her drawn body meets the drawn
+   * solid, head under a canopy included); a top where that top is over the
+   * column asked; the planner and the route lattice the footprint as
+   * registered, which is the section at the drawing's foot. See
+   * {@link sectionX}.
+   */
+  shearX: number;
+  shearZ: number;
+  /**
+   * **Where its drawn axis stands at `axisY`**, the world height at which the
+   * footprint as registered is its drawn section — the drawing's own origin,
+   * its foot. The top and base planes ({@link slopeX}) are taken through the
+   * axis. All three `0` for a solid not registered from a drawing (never read:
+   * its shear is `0` and its slope `NaN`).
+   */
+  axisX: number;
+  axisY: number;
+  axisZ: number;
+  /**
+   * **Its top and base are planes square to its drawn axis**, rising
+   * `slopeX` per metre of world x and `slopeZ` per metre of world z — a
+   * drawing's top, wherever it stands and however it leans, the plumb ones
+   * included (a bridge's flat parapet stood on a 12° slope of the planet has a
+   * level top, not one that follows the sphere). `NaN` for a solid whose top
+   * and base are a radius from the planet's centre (out in the park) or a level
+   * (indoors) — every solid registered any other way.
+   */
+  slopeX: number;
+  slopeZ: number;
+  /**
    * **A body that moves** ({@link CollisionWorld.addMovingBox}) — the train's
    * engine and carriages, moved every frame by the train itself
    * ({@link CollisionWorld.moveBox}), and the library's owl on the wing. Every query a mover asks reads it where
@@ -303,8 +350,9 @@ export interface WallCollider extends SolidHeights {
  * footprint moved by {@link WallCollider.topShiftX}/`Z`.
  */
 function wallTopCovers(wall: Readonly<WallCollider>, x: number, z: number): boolean {
-  const px = x - wall.topShiftX;
-  const pz = z - wall.topShiftZ;
+  const ty = topSectionY(wall, x, z);
+  const px = sectionX(wall, x, ty) - wall.topShiftX;
+  const pz = sectionZ(wall, z, ty) - wall.topShiftZ;
   const ax = wall.x2 - wall.x1;
   const az = wall.z2 - wall.z1;
   const lengthSquared = ax * ax + az * az;
@@ -508,6 +556,85 @@ export interface MovingShape {
 }
 
 /**
+ * **A solid as it is drawn, in its drawing's own frame** — for
+ * {@link CollisionWorld.addDrawn}. Local `y` runs up the drawing's axis and
+ * the plan is local `x, z`, so a fence post is a circle about its own origin
+ * however the post leans in the world.
+ *
+ * - `circle`: a disc of `radius` about `(x, z)` (default the origin).
+ * - `box`: a rectangle `±halfX` by `±halfZ` about `(x, z)`, turned `yaw`
+ *   radians within the drawing (as {@link CollisionWorld.addBox} turns one),
+ *   thickened by `rounding`.
+ * - `capsule`: the segment `(x1, z1)`–`(x2, z2)` thickened by `halfThickness`.
+ *
+ * `top` is the local height of its top; `base`, given, the local height its
+ * underside begins at (a canopy), and omitted it stands on the ground.
+ * `hoppable` plans a hop over it, as `addBox`'s `autoHoppable` does, at its
+ * drawn height above its foot.
+ */
+export type DrawnSolid = {
+  readonly top: number;
+  readonly base?: number;
+  readonly hoppable?: boolean;
+  readonly navStamped?: boolean;
+} & (
+  | { readonly shape: 'circle'; readonly radius: number; readonly x?: number; readonly z?: number }
+  | { readonly shape: 'box'; readonly halfX: number; readonly halfZ: number; readonly x?: number; readonly z?: number; readonly yaw?: number; readonly rounding?: number }
+  | { readonly shape: 'capsule'; readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number; readonly halfThickness: number }
+);
+
+/**
+ * **How a drawing's local plan lands in the world's plan at its foot's
+ * height** — the two columns of the 2×2 map `A` that takes a local `(x, z)`
+ * offset to the world `(x, z)` offset of the drawn section at `axisY`
+ * ({@link CollisionWorld.addDrawn}): each local axis' world image, slid along
+ * the drawn axis back to the foot's height. For a drawing turned only about
+ * world `y` it is that turn; leaning by `θ`, it stretches the plan by
+ * `1 / cos θ` along the lean, because a horizontal cut through a leaning
+ * prism is longer than the prism is wide.
+ */
+interface SectionMap {
+  readonly xx: number;
+  readonly xz: number;
+  readonly zx: number;
+  readonly zz: number;
+}
+
+/** `A · (lx, lz)`, world plan offset — see {@link SectionMap}. */
+function mapSection(a: SectionMap, lx: number, lz: number): [number, number] {
+  return [a.xx * lx + a.zx * lz, a.xz * lx + a.zz * lz];
+}
+
+/** `|Aᵀ · (px, pz)|` — how far `A` carries the unit disc along the unit world direction `(px, pz)`: the support of the mapped disc. */
+function sectionSupport(a: SectionMap, px: number, pz: number): number {
+  return Math.hypot(a.xx * px + a.xz * pz, a.zx * px + a.zz * pz);
+}
+
+/**
+ * **The ellipse `A` makes of the unit disc** — its long and short semi-axes
+ * and the world direction of the long one (the singular values of `A`, from
+ * the eigen-pairs of `A·Aᵀ`).
+ */
+function sectionAxes(a: SectionMap): { major: number; minor: number; alongX: number; alongZ: number } {
+  const p = a.xx * a.xx + a.zx * a.zx;
+  const q = a.xx * a.xz + a.zx * a.zz;
+  const r = a.xz * a.xz + a.zz * a.zz;
+  const mean = (p + r) / 2;
+  const spread = Math.hypot((p - r) / 2, q);
+  const major = Math.sqrt(mean + spread);
+  const minor = Math.sqrt(Math.max(0, mean - spread));
+  if (Math.abs(q) < 1e-12) return p >= r ? { major, minor, alongX: 1, alongZ: 0 } : { major, minor, alongX: 0, alongZ: 1 };
+  const vx = mean + spread - r;
+  const length = Math.hypot(vx, q);
+  return { major, minor, alongX: vx / length, alongZ: q / length };
+}
+
+/** The most `A` stretches anything — a rounding's radius, cut on the slant, kept round at its widest. */
+function sectionStretch(a: SectionMap): number {
+  return sectionAxes(a).major;
+}
+
+/**
  * **A world `y` at the solid's reference point, held as its distance from the
  * planet's centre** — or `NaN` where heights are plain `y` (indoors, or a
  * height that is not a place: relative, infinite). See {@link SolidHeights}.
@@ -526,6 +653,7 @@ function radiusFor(x: number, z: number, y: number): number {
  */
 export function solidTopAt(solid: Readonly<SolidHeights>, x: number, z: number): number {
   if (!solid.topIsAbsolute) return Number.NaN;
+  if (!Number.isNaN(solid.slopeX)) return planeAt(solid, solid.topHeight, x, z);
   const slope = solid.topSlope;
   if (slope) {
     let t = slope.lengthSquared < 1e-8 ? 0 : ((x - slope.x1) * slope.dx + (z - slope.z1) * slope.dz) / slope.lengthSquared;
@@ -538,7 +666,95 @@ export function solidTopAt(solid: Readonly<SolidHeights>, x: number, z: number):
 
 /** A solid's base over column `(x, z)`, world `y` — `-Infinity` for one that stands on the ground. */
 export function solidBaseAt(solid: Readonly<SolidHeights>, x: number, z: number): number {
+  if (!Number.isNaN(solid.slopeX)) return planeAt(solid, solid.baseHeight, x, z);
   return Number.isNaN(solid.baseRadius) ? solid.baseHeight : yAtRadius(x, z, solid.baseRadius);
+}
+
+/**
+ * **A drawn solid's top or base plane over `(x, z)`** — the plane square to its
+ * drawn axis through the axis' point at height `h` ({@link SolidHeights.slopeX}).
+ * An infinite `h` (no top, no base) is itself: there is no plane to tilt.
+ */
+function planeAt(solid: Readonly<SolidHeights>, h: number, x: number, z: number): number {
+  if (!Number.isFinite(h)) return h;
+  const rise = h - solid.axisY;
+  return h + solid.slopeX * (x - solid.axisX - solid.shearX * rise) + solid.slopeZ * (z - solid.axisZ - solid.shearZ * rise);
+}
+
+/** Does `solid` lean — is its section a different place at different heights ({@link SolidHeights.shearX})? */
+function sheared(solid: Readonly<SolidHeights>): boolean {
+  return solid.shearX !== 0 || solid.shearZ !== 0;
+}
+
+/**
+ * **World `x` carried into the frame its footprint was registered in, for a
+ * question asked at world height `y`** — so the footprint as registered,
+ * tested at the result, is the solid's drawn section at `y`
+ * ({@link SolidHeights.shearX}). `x` itself for a plumb solid, whatever `y`.
+ */
+function sectionX(solid: Readonly<SolidHeights>, x: number, y: number): number {
+  return solid.shearX === 0 ? x : x - solid.shearX * (y - solid.axisY);
+}
+
+/** {@link sectionX} for `z`. */
+function sectionZ(solid: Readonly<SolidHeights>, z: number, y: number): number {
+  return solid.shearZ === 0 ? z : z - solid.shearZ * (y - solid.axisY);
+}
+
+/**
+ * **The height a question about the body she meets asks a solid's section
+ * at** — her feet, where given; where its top is over `(x, z)` otherwise
+ * ({@link topSectionY}).
+ */
+function bodySectionY(solid: Readonly<SolidHeights>, x: number, z: number, feetY: number): number {
+  return Number.isNaN(feetY) ? topSectionY(solid, x, z) : feetY;
+}
+
+/**
+ * **The height a question about where a top is asks a solid's section at** —
+ * the top itself over `(x, z)`, for a solid that leans; nothing to ask for one
+ * that does not (its section is its footprint at every height). A plane top's
+ * section at the plane's own height over a column is exactly the top face's
+ * plan, so a point is under the drawn top if and only if it is in that section.
+ */
+function topSectionY(solid: Readonly<SolidHeights>, x: number, z: number): number {
+  return sheared(solid) ? solidTopAt(solid, x, z) : 0;
+}
+
+/**
+ * **How far under a leaning solid's base her feet may be and still meet it** —
+ * a margin, not anybody's height: more than the tallest mover stands, so a
+ * banded solid (a canopy) is filed down to wherever the feet under it are
+ * asked from ({@link sectionSpan}).
+ */
+const SECTION_REACH_BELOW = 4;
+
+/** **How far past the heights a solid spans a question may still ask its section at**, metres — a jump's grace over a top, a foot below a foot on a slope. */
+const SECTION_MARGIN = 1;
+
+/**
+ * **The plan shifts of every section of a leaning solid that a question asks
+ * at** — from its feet's lowest (under its base, for a banded solid; below its
+ * foot otherwise) to over its top, its plane top's own rise across `reach`
+ * of plan included — as the least and most shift on each axis. The grid files
+ * it over all of them, so a point query near any section finds it.
+ */
+function sectionSpan(solid: Readonly<SolidHeights>, reach: number): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const tilt = Number.isNaN(solid.slopeX) ? 0 : Math.hypot(solid.slopeX, solid.slopeZ) * reach;
+  const low = Math.min(solid.axisY, Number.isFinite(solid.baseHeight) ? solid.baseHeight - SECTION_REACH_BELOW : solid.axisY) - SECTION_MARGIN - tilt;
+  const high = Math.max(solid.axisY, Number.isFinite(solid.topHeight) ? solid.topHeight : solid.axisY) + SECTION_MARGIN + tilt;
+  const lowX = solid.shearX * (low - solid.axisY);
+  const highX = solid.shearX * (high - solid.axisY);
+  const lowZ = solid.shearZ * (low - solid.axisY);
+  const highZ = solid.shearZ * (high - solid.axisY);
+  return { minX: Math.min(lowX, highX), maxX: Math.max(lowX, highX), minZ: Math.min(lowZ, highZ), maxZ: Math.max(lowZ, highZ) };
+}
+
+/** **The furthest any section of a solid stands from its footprint as registered** ({@link sectionSpan}) — 0 for a plumb one. */
+function sectionReach(solid: Readonly<SolidHeights>, reach: number): number {
+  if (!sheared(solid)) return 0;
+  const span = sectionSpan(solid, reach);
+  return Math.hypot(Math.max(-span.minX, span.maxX), Math.max(-span.minZ, span.maxZ));
 }
 
 /**
@@ -656,9 +872,17 @@ export interface SolidView {
   readonly centreZ: number;
   readonly halfWidth: number;
   readonly reach: number;
-  depthAt(x: number, z: number): number;
-  /** Can she stand on its top at `(x, z)` — inside its footprint, on a top wide enough for her feet ({@link FOOT_HALF_WIDTH})? */
+  /**
+   * How far inside it `(x, z)` is — its footprint as registered, the ground's
+   * question; given a world height `y`, its section there, which for a solid
+   * that leans ({@link shearX}) is somewhere else.
+   */
+  depthAt(x: number, z: number, y?: number): number;
+  /** Can she stand on its top at `(x, z)` — under its drawn top, on a top wide enough for her feet ({@link FOOT_HALF_WIDTH})? */
   standsAt(x: number, z: number): boolean;
+  /** How far its section moves in plan per metre of height — see `SolidHeights.shearX`; `0, 0` for a plumb solid. */
+  readonly shearX: number;
+  readonly shearZ: number;
   topAt(x: number, z: number): number;
   baseAt(x: number, z: number): number;
   readonly topIsAbsolute: boolean;
@@ -1317,6 +1541,13 @@ export class CollisionWorld {
       hopHeight: !topIsAbsolute ? topHeight : hopHeight,
       topHalf: this.currentTopHalf,
       closure: this.currentClosure,
+      shearX: 0,
+      shearZ: 0,
+      axisX: 0,
+      axisY: 0,
+      axisZ: 0,
+      slopeX: Number.NaN,
+      slopeZ: Number.NaN,
       moving: false,
       visit: 0,
     };
@@ -1405,8 +1636,9 @@ export class CollisionWorld {
     for (const bucket of this.bucketsAt(x, z)) {
       for (const circle of bucket.circles) {
         if (!circle.topIsAbsolute || circle.closure) continue;
-        const dx = x - circle.x;
-        const dz = z - circle.z;
+        const ty = topSectionY(circle, x, z);
+        const dx = sectionX(circle, x, ty) - circle.x;
+        const dz = sectionZ(circle, z, ty) - circle.z;
         if (dx * dx + dz * dz > circle.radius * circle.radius) continue;
         if (!standsWithin(circle, Math.hypot(dx, dz))) continue;
         const top = solidTopAt(circle, x, z);
@@ -1424,7 +1656,8 @@ export class CollisionWorld {
       }
       for (const box of bucket.boxes) {
         if (!box.topIsAbsolute || box.closure) continue;
-        if (boxDepth(box, x, z, 0) < 0) continue;
+        const ty = topSectionY(box, x, z);
+        if (boxDepth(box, sectionX(box, x, ty), sectionZ(box, z, ty), 0) < 0) continue;
         if (!standableTop(box)) continue;
         const top = solidTopAt(box, x, z);
         if (!Number.isFinite(top) || top > ceiling || top <= best) continue;
@@ -1457,15 +1690,20 @@ export class CollisionWorld {
    * stone wall at (−49.6, 61.6), whose top the lean draws 0.135 m outward,
    * and the auto-hop rightly called it a step, so she stood there (QA on PR
    * #722, round two).
+   *
+   * The body she meets is met at her feet: given `feetY`, a solid that leans
+   * ({@link SolidHeights.shearX}) is asked its section there, where her drawn
+   * body walks into it. Without, where its top is over the point.
    */
-  stepTopAt(x: number, z: number, ceiling: number): number {
+  stepTopAt(x: number, z: number, ceiling: number, feetY = Number.NaN): number {
     let best = -Infinity;
     if (!this.anyTopToStandOn()) return best;
     for (const bucket of this.bucketsAt(x, z)) {
       for (const circle of bucket.circles) {
         if (!circle.topIsAbsolute || !standableTop(circle)) continue;
-        const dx = x - circle.x;
-        const dz = z - circle.z;
+        const sy = sheared(circle) ? bodySectionY(circle, x, z, feetY) : 0;
+        const dx = sectionX(circle, x, sy) - circle.x;
+        const dz = sectionZ(circle, z, sy) - circle.z;
         if (dx * dx + dz * dz > circle.radius * circle.radius) continue;
         const top = solidTopAt(circle, x, z);
         if (!Number.isFinite(top) || top > ceiling || top <= best) continue;
@@ -1473,13 +1711,16 @@ export class CollisionWorld {
       }
       for (const wall of bucket.walls) {
         if (!wall.topIsAbsolute || !standableTop(wall)) continue;
+        const sy = sheared(wall) ? bodySectionY(wall, x, z, feetY) : 0;
+        const px = sectionX(wall, x, sy);
+        const pz = sectionZ(wall, z, sy);
         const ax = wall.x2 - wall.x1;
         const az = wall.z2 - wall.z1;
         const lengthSquared = ax * ax + az * az;
-        let t = lengthSquared < 1e-8 ? 0 : ((x - wall.x1) * ax + (z - wall.z1) * az) / lengthSquared;
+        let t = lengthSquared < 1e-8 ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
-        const dx = x - (wall.x1 + ax * t);
-        const dz = z - (wall.z1 + az * t);
+        const dx = px - (wall.x1 + ax * t);
+        const dz = pz - (wall.z1 + az * t);
         if (dx * dx + dz * dz > wall.halfThickness * wall.halfThickness) continue;
         const top = solidTopAt(wall, x, z);
         if (!Number.isFinite(top) || top > ceiling || top <= best) continue;
@@ -1487,7 +1728,8 @@ export class CollisionWorld {
       }
       for (const box of bucket.boxes) {
         if (!box.topIsAbsolute || !standableTop(box)) continue;
-        if (boxDepth(box, x, z, 0) < 0) continue;
+        const sy = sheared(box) ? bodySectionY(box, x, z, feetY) : 0;
+        if (boxDepth(box, sectionX(box, x, sy), sectionZ(box, z, sy), 0) < 0) continue;
         const top = solidTopAt(box, x, z);
         if (!Number.isFinite(top) || top > ceiling || top <= best) continue;
         best = top;
@@ -1532,9 +1774,12 @@ export class CollisionWorld {
       if (rise <= above || rise > under) return;
       best = entry;
     };
-    for (const circle of gathered ? this.nearCircles : this.circles) consider(circle, (px, pz) => circle.radius - Math.hypot(px - circle.x, pz - circle.z));
-    for (const wall of gathered ? this.nearWalls : this.walls) consider(wall, (px, pz) => wallFootprintDepth(wall, px, pz));
-    for (const box of gathered ? this.nearBoxes : this.boxes) consider(box, (px, pz) => boxDepth(box, px, pz, 0));
+    // Each face where her drawn body meets it: at her feet ({@link SolidHeights.shearX}).
+    for (const circle of gathered ? this.nearCircles : this.circles) {
+      consider(circle, (px, pz) => circle.radius - Math.hypot(sectionX(circle, px, feetY) - circle.x, sectionZ(circle, pz, feetY) - circle.z));
+    }
+    for (const wall of gathered ? this.nearWalls : this.walls) consider(wall, (px, pz) => wallFootprintDepth(wall, sectionX(wall, px, feetY), sectionZ(wall, pz, feetY)));
+    for (const box of gathered ? this.nearBoxes : this.boxes) consider(box, (px, pz) => boxDepth(box, sectionX(box, px, feetY), sectionZ(box, pz, feetY), 0));
     if (!Number.isFinite(best)) return false;
     out.x = x + ux * (best - radius);
     out.z = z + uz * (best - radius);
@@ -1560,14 +1805,18 @@ export class CollisionWorld {
       if (!Number.isFinite(top) || top <= above || top > ceiling || top <= best) return;
       best = top;
     };
+    // Each top where it is: a leaning solid's section at its own top ({@link topSectionY}).
     for (const circle of gathered ? this.nearCircles : this.circles) {
-      if (Math.hypot(x - circle.x, z - circle.z) < circle.radius + radius) consider(circle);
+      const ty = topSectionY(circle, x, z);
+      if (Math.hypot(sectionX(circle, x, ty) - circle.x, sectionZ(circle, z, ty) - circle.z) < circle.radius + radius) consider(circle);
     }
     for (const wall of gathered ? this.nearWalls : this.walls) {
-      if (wallFootprintDepth(wall, x, z) > -radius) consider(wall);
+      const ty = topSectionY(wall, x, z);
+      if (wallFootprintDepth(wall, sectionX(wall, x, ty), sectionZ(wall, z, ty)) > -radius) consider(wall);
     }
     for (const box of gathered ? this.nearBoxes : this.boxes) {
-      if (boxDepth(box, x, z, radius) > 0) consider(box);
+      const ty = topSectionY(box, x, z);
+      if (boxDepth(box, sectionX(box, x, ty), sectionZ(box, z, ty), radius) > 0) consider(box);
     }
     return best;
   }
@@ -1587,14 +1836,18 @@ export class CollisionWorld {
       if (!Number.isFinite(top) || top <= above) return;
       if (!tops.some((t) => Math.abs(t - top) < 1e-3)) tops.push(top);
     };
+    // Each top where it is: a leaning solid's section at its own top ({@link topSectionY}).
     for (const circle of gathered ? this.nearCircles : this.circles) {
-      if (Math.hypot(x - circle.x, z - circle.z) < circle.radius + radius) consider(circle);
+      const ty = topSectionY(circle, x, z);
+      if (Math.hypot(sectionX(circle, x, ty) - circle.x, sectionZ(circle, z, ty) - circle.z) < circle.radius + radius) consider(circle);
     }
     for (const wall of gathered ? this.nearWalls : this.walls) {
-      if (wallFootprintDepth(wall, x, z) > -radius) consider(wall);
+      const ty = topSectionY(wall, x, z);
+      if (wallFootprintDepth(wall, sectionX(wall, x, ty), sectionZ(wall, z, ty)) > -radius) consider(wall);
     }
     for (const box of gathered ? this.nearBoxes : this.boxes) {
-      if (boxDepth(box, x, z, radius) > 0) consider(box);
+      const ty = topSectionY(box, x, z);
+      if (boxDepth(box, sectionX(box, x, ty), sectionZ(box, z, ty), radius) > 0) consider(box);
     }
     return tops.sort((a, b) => a - b);
   }
@@ -1606,36 +1859,43 @@ export class CollisionWorld {
    * bench is a ceiling she bumps rather than a slab her head passes through.
    * Only banded solids have an underside; everything else stands on the
    * ground and is met side-on.
+   *
+   * `feetY` is where her feet are, when that is not `fromY`: a solid that
+   * leans ({@link SolidHeights.shearX}) hangs over her where its section at
+   * her feet is, because her drawn body leans with it and her head goes where
+   * her feet's section says.
    */
-  ceilingAt(x: number, z: number, fromY: number): number {
+  ceilingAt(x: number, z: number, fromY: number, feetY = fromY): number {
     let best = Infinity;
     // Only banded solids have an underside, and they are few: each is asked
     // its band before its footprint (this runs several times a frame).
     for (const bucket of this.bucketsAt(x, z)) {
       for (const circle of bucket.circles) {
         if (!banded(circle) || circle.closure) continue;
-        const dx = x - circle.x;
-        const dz = z - circle.z;
+        const dx = sectionX(circle, x, feetY) - circle.x;
+        const dz = sectionZ(circle, z, feetY) - circle.z;
         if (dx * dx + dz * dz > circle.radius * circle.radius) continue;
         const base = solidBaseAt(circle, x, z);
         if (base >= fromY && base < best) best = base;
       }
       for (const wall of bucket.walls) {
         if (!banded(wall) || wall.closure) continue;
+        const px = sectionX(wall, x, feetY);
+        const pz = sectionZ(wall, z, feetY);
         const ax = wall.x2 - wall.x1;
         const az = wall.z2 - wall.z1;
         const lengthSquared = ax * ax + az * az;
-        let t = lengthSquared < 1e-8 ? 0 : ((x - wall.x1) * ax + (z - wall.z1) * az) / lengthSquared;
+        let t = lengthSquared < 1e-8 ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
-        const dx = x - (wall.x1 + ax * t);
-        const dz = z - (wall.z1 + az * t);
+        const dx = px - (wall.x1 + ax * t);
+        const dz = pz - (wall.z1 + az * t);
         if (dx * dx + dz * dz > wall.halfThickness * wall.halfThickness) continue;
         const base = solidBaseAt(wall, x, z);
         if (base >= fromY && base < best) best = base;
       }
       for (const box of bucket.boxes) {
         if (!banded(box) || box.closure) continue;
-        if (boxDepth(box, x, z, 0) < 0) continue;
+        if (boxDepth(box, sectionX(box, x, feetY), sectionZ(box, z, feetY), 0) < 0) continue;
         const base = solidBaseAt(box, x, z);
         if (base >= fromY && base < best) best = base;
       }
@@ -1688,10 +1948,20 @@ export class CollisionWorld {
         }
       }
     };
-    for (const c of this.circles) stamp(c.x - c.radius, c.z - c.radius, c.x + c.radius, c.z + c.radius, (cell) => cell.circles.push(c));
+    // A leaning solid is filed wherever any section a question asks it at
+    // stands ({@link sectionSpan}): its footprint's bound, widened by them.
+    const stampSolid = (solid: SolidHeights, minX: number, minZ: number, maxX: number, maxZ: number, add: (cell: SolidBucket) => void): void => {
+      if (!sheared(solid)) {
+        stamp(minX, minZ, maxX, maxZ, add);
+        return;
+      }
+      const span = sectionSpan(solid, Math.max(maxX - minX, maxZ - minZ) / 2);
+      stamp(minX + span.minX, minZ + span.minZ, maxX + span.maxX, maxZ + span.maxZ, add);
+    };
+    for (const c of this.circles) stampSolid(c, c.x - c.radius, c.z - c.radius, c.x + c.radius, c.z + c.radius, (cell) => cell.circles.push(c));
     for (const w of this.walls) {
       const h = w.halfThickness;
-      stamp(Math.min(w.x1, w.x2) - h, Math.min(w.z1, w.z2) - h, Math.max(w.x1, w.x2) + h, Math.max(w.z1, w.z2) + h, (cell) => cell.walls.push(w));
+      stampSolid(w, Math.min(w.x1, w.x2) - h, Math.min(w.z1, w.z2) - h, Math.max(w.x1, w.x2) + h, Math.max(w.z1, w.z2) + h, (cell) => cell.walls.push(w));
     }
     for (const b of this.boxes) {
       // A moving body is wherever it is now, not where the grid was built:
@@ -1703,7 +1973,7 @@ export class CollisionWorld {
       // The turned box's own axis-aligned bound: each half-extent projected onto each axis.
       const reachX = Math.abs(b.cos) * b.halfX + Math.abs(b.sin) * b.halfZ + b.rounding;
       const reachZ = Math.abs(b.sin) * b.halfX + Math.abs(b.cos) * b.halfZ + b.rounding;
-      stamp(b.cx - reachX, b.cz - reachZ, b.cx + reachX, b.cz + reachZ, (cell) => cell.boxes.push(b));
+      stampSolid(b, b.cx - reachX, b.cz - reachZ, b.cx + reachX, b.cz + reachZ, (cell) => cell.boxes.push(b));
     }
     // A shifted top, where it is: its footprint's bound moved by its shift.
     for (const w of this.shiftedTops) {
@@ -1762,6 +2032,17 @@ export class CollisionWorld {
    * itself, with nobody needing to remember that this number existed.
    */
   private thinnestHalfWidth = Infinity;
+
+  /**
+   * **The most any registered solid's section moves in plan per metre of
+   * height** ({@link SolidHeights.shearX}) — 0 while every solid stands plumb.
+   * A mover's feet rising or falling past a leaning solid move its section
+   * across her as surely as walking does, so {@link resolveMovement} counts
+   * her vertical travel at this rate beside her horizontal. Tracked as solids
+   * are added, for {@link thinnestHalfWidth}'s reasons, and conservative after
+   * a removal in the same way.
+   */
+  private maxShear = 0;
 
   /**
    * The soft boundary you can never walk out of.
@@ -1944,8 +2225,9 @@ export class CollisionWorld {
   near(x: number, z: number, reach: number): CollisionWorld {
     const view = new CollisionWorld();
     view.bounds = this.bounds;
+    view.maxShear = this.maxShear;
     for (const circle of this.circles) {
-      if (Math.hypot(circle.x - x, circle.z - z) - circle.radius > reach) continue;
+      if (Math.hypot(circle.x - x, circle.z - z) - circle.radius - sectionReach(circle, circle.radius) > reach) continue;
       view.circles.push(circle);
       view.thinnestHalfWidth = Math.min(view.thinnestHalfWidth, circle.radius);
     }
@@ -1957,14 +2239,14 @@ export class CollisionWorld {
       const gap = Math.hypot(wall.x1 + t * dx - x, wall.z1 + t * dz - z) - wall.halfThickness;
       // A top drawn off the footprint answers where it is drawn, that far over.
       const shift = Math.hypot(wall.topShiftX, wall.topShiftZ);
-      if (gap - shift > reach) continue;
+      if (gap - shift - sectionReach(wall, Math.sqrt(lengthSq) / 2 + wall.halfThickness) > reach) continue;
       view.walls.push(wall);
       if (!unshifted(wall)) view.shiftedTops.push(wall);
       view.thinnestHalfWidth = Math.min(view.thinnestHalfWidth, wall.halfThickness);
     }
     for (const box of this.boxes) {
       // `boxDepth` at radius 0 is minus the gap to the rounded box's side.
-      if (-boxDepth(box, x, z, 0) > reach) continue;
+      if (-boxDepth(box, x, z, 0) - sectionReach(box, Math.hypot(box.halfX, box.halfZ) + box.rounding) > reach) continue;
       view.boxes.push(box);
       view.thinnestHalfWidth = Math.min(view.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
     }
@@ -2178,6 +2460,7 @@ export class CollisionWorld {
     this.walls.push(wall);
     if (!unshifted(wall) && !this.shiftedTops.includes(wall)) this.shiftedTops.push(wall);
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, wall.halfThickness);
+    this.maxShear = Math.max(this.maxShear, Math.hypot(wall.shearX, wall.shearZ));
     this.changedWall(wall);
   }
 
@@ -2274,6 +2557,7 @@ export class CollisionWorld {
    */
   moveBox(box: BoxCollider, cx: number, cz: number, yaw: number, top: number, base: number, shape?: Readonly<MovingShape>): void {
     if (!box.moving) throw new Error('CollisionWorld.moveBox: only a body addMovingBox registered may move');
+    if (sheared(box) || !Number.isNaN(box.slopeX)) throw new Error('CollisionWorld.moveBox: a body registered from its drawing moves with its drawing, not here');
     box.cx = cx;
     box.cz = cz;
     box.cos = Math.cos(yaw);
@@ -2302,6 +2586,156 @@ export class CollisionWorld {
     this.changedBox(box);
   }
 
+  /**
+   * **Registers a solid from its drawing** — the one owner of how a collider
+   * comes to match what is drawn (#832): `drawing` is the world matrix the
+   * thing is drawn with (an `Object3D`'s `matrixWorld`, an instance's matrix
+   * times its mesh's), and `solid` its shape in that drawing's own frame
+   * ({@link DrawnSolid}). Jim, 4 Dec 2026: *"All collision meshes should match
+   * the render meshes, rotation included, to a good approximation."*
+   *
+   * What it registers, all read off the matrix, nothing restated by hand:
+   *
+   * - **its lean** — the drawing's local up, as {@link SolidHeights.shearX}:
+   *   her body meets its section at her feet, which moves with the lean as
+   *   her feet rise, exactly as the drawn side does;
+   * - **its footprint** — the drawn section at the drawing's foot: the local
+   *   plan through {@link SectionMap}, so a leaning prism's longer horizontal
+   *   cut is the footprint, not the prism's own width. A circle cut on the
+   *   slant is an ellipse, registered as the capsule along its long axis
+   *   (within 4% of its radius of the ellipse everywhere); a box cut on a
+   *   slant not along one of its own axes is a parallelogram, registered as
+   *   the rectangle of the same area square to its first side (out at its
+   *   corners by under a tenth of its half-width at the park's rim);
+   * - **its top and base** — planes square to the drawn axis through the
+   *   drawn top and underside ({@link SolidHeights.slopeX}), level for a
+   *   plumb drawing, following its lean for a leaning one.
+   *
+   * Hands back the collider ({@link removeSolid} takes it back): a capsule
+   * for a circle or a capsule, a box for a box. A drawing that does not stand
+   * up (its local up level or pointing down) has no top to stand on and is
+   * refused.
+   */
+  addDrawn(drawing: Matrix4, solid: DrawnSolid): WallCollider | BoxCollider {
+    const e = drawing.elements;
+    const upX = e[4] as number;
+    const upY = e[5] as number;
+    const upZ = e[6] as number;
+    if (!(upY > 1e-6)) throw new Error('CollisionWorld.addDrawn: a drawing whose local up does not point up has no top to stand on');
+    const shearX = upX / upY;
+    const shearZ = upZ / upY;
+    const axisX = e[12] as number;
+    const axisY = e[13] as number;
+    const axisZ = e[14] as number;
+    // Each local plan axis' world image, slid back along the drawn axis to the foot's height.
+    const a: SectionMap = {
+      xx: (e[0] as number) - (e[1] as number) * shearX,
+      xz: (e[2] as number) - (e[1] as number) * shearZ,
+      zx: (e[8] as number) - (e[9] as number) * shearX,
+      zz: (e[10] as number) - (e[9] as number) * shearZ,
+    };
+    // The top's normal: square to both local plan axes (local z × local x is local up for a plain drawing).
+    const nx = (e[9] as number) * (e[2] as number) - (e[10] as number) * (e[1] as number);
+    const ny = (e[10] as number) * (e[0] as number) - (e[8] as number) * (e[2] as number);
+    const nz = (e[8] as number) * (e[1] as number) - (e[9] as number) * (e[0] as number);
+    if (!(ny > 1e-9)) throw new Error('CollisionWorld.addDrawn: a drawing whose top does not face up has no top to stand on');
+    const topY = axisY + solid.top * upY;
+    const baseY = solid.base === undefined ? -Infinity : axisY + solid.base * upY;
+    const hopHeight = solid.hoppable ? solid.top * Math.hypot(upX, upY, upZ) : Number.NaN;
+    const heights = (): SolidHeights => ({
+      ...this.heights(axisX, axisZ, topY, solid.hoppable ?? false, true, baseY, solid.navStamped ?? false, hopHeight),
+      topRadius: Number.NaN,
+      baseRadius: Number.NaN,
+      shearX,
+      shearZ,
+      axisX,
+      axisY,
+      axisZ,
+      slopeX: -nx / ny,
+      slopeZ: -nz / ny,
+    });
+    const at = (lx: number, lz: number): [number, number] => {
+      const [wx, wz] = mapSection(a, lx, lz);
+      return [axisX + wx, axisZ + wz];
+    };
+    const lean = Math.hypot(shearX, shearZ);
+
+    if (solid.shape === 'box') {
+      const yaw = solid.yaw ?? 0;
+      const [cx, cz] = at(solid.x ?? 0, solid.z ?? 0);
+      const [exX, exZ] = mapSection(a, Math.cos(yaw), Math.sin(yaw));
+      const [ezX, ezZ] = mapSection(a, -Math.sin(yaw), Math.cos(yaw));
+      const ex = Math.hypot(exX, exZ);
+      const box: BoxCollider = {
+        cx,
+        cz,
+        halfX: Math.max(0, solid.halfX) * ex,
+        // Its second side's reach square to the first: the rectangle of the parallelogram's area.
+        halfZ: (Math.max(0, solid.halfZ) * Math.abs(exX * ezZ - exZ * ezX)) / ex,
+        cos: exX / ex,
+        sin: exZ / ex,
+        rounding: (solid.rounding ?? 0) * sectionStretch(a),
+        ...heights(),
+      };
+      this.boxes.push(box);
+      this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
+      this.maxShear = Math.max(this.maxShear, lean);
+      this.changedBox(box);
+      return box;
+    }
+
+    let x1: number;
+    let z1: number;
+    let x2: number;
+    let z2: number;
+    let halfThickness: number;
+    const ends =
+      solid.shape === 'circle'
+        ? { x1: solid.x ?? 0, z1: solid.z ?? 0, x2: solid.x ?? 0, z2: solid.z ?? 0, half: solid.radius }
+        : { x1: solid.x1, z1: solid.z1, x2: solid.x2, z2: solid.z2, half: solid.halfThickness };
+    [x1, z1] = at(ends.x1, ends.z1);
+    [x2, z2] = at(ends.x2, ends.z2);
+    const length = Math.hypot(x2 - x1, z2 - z1);
+    if (length < 1e-6) {
+      // A disc cut on the slant: an ellipse, as the capsule along its long axis.
+      const { major, minor, alongX, alongZ } = sectionAxes(a);
+      const run = ends.half * (major - minor);
+      halfThickness = ends.half * minor;
+      x2 = x1 + alongX * run;
+      z2 = z1 + alongZ * run;
+      x1 -= alongX * run;
+      z1 -= alongZ * run;
+    } else {
+      // A capsule: its line where the drawing puts it, as thick across it as
+      // the slant cut is, run on past each end by however much further the cut
+      // reaches along it.
+      const dx = (x2 - x1) / length;
+      const dz = (z2 - z1) / length;
+      halfThickness = ends.half * sectionSupport(a, -dz, dx);
+      const past = Math.max(0, ends.half * sectionSupport(a, dx, dz) - halfThickness);
+      x1 -= dx * past;
+      z1 -= dz * past;
+      x2 += dx * past;
+      z2 += dz * past;
+    }
+    const wall: WallCollider = {
+      x1,
+      z1,
+      x2,
+      z2,
+      halfThickness,
+      ...heights(),
+      topEnds: this.currentTopEnds,
+      topShiftX: 0,
+      topShiftZ: 0,
+    };
+    this.walls.push(wall);
+    this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, halfThickness);
+    this.maxShear = Math.max(this.maxShear, lean);
+    this.changedWall(wall);
+    return wall;
+  }
+
   /** Takes back a wall or a box — whichever it is. See {@link removeWall}, {@link removeBox}. */
   removeSolid(solid: WallCollider | BoxCollider): void {
     if ('halfX' in solid) this.removeBox(solid);
@@ -2316,6 +2750,7 @@ export class CollisionWorld {
     if (this.boxes.includes(box)) return;
     this.boxes.push(box);
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
+    this.maxShear = Math.max(this.maxShear, Math.hypot(box.shearX, box.shearZ));
     this.changedBox(box);
   }
 
@@ -2329,6 +2764,7 @@ export class CollisionWorld {
     this.shiftedTops.length = 0;
     this.boxes.length = 0;
     this.thinnestHalfWidth = Infinity;
+    this.maxShear = 0;
     this.changedEverywhere();
   }
 
@@ -2470,11 +2906,15 @@ export class CollisionWorld {
         centreZ: circle.z,
         halfWidth: circle.radius,
         reach: circle.radius,
-        depthAt: (x, z) => circle.radius - Math.hypot(x - circle.x, z - circle.z),
+        depthAt: (x, z, y) =>
+          y === undefined ? circle.radius - Math.hypot(x - circle.x, z - circle.z) : circle.radius - Math.hypot(sectionX(circle, x, y) - circle.x, sectionZ(circle, z, y) - circle.z),
         standsAt: (x, z) => {
-          const d = Math.hypot(x - circle.x, z - circle.z);
+          const ty = topSectionY(circle, x, z);
+          const d = Math.hypot(sectionX(circle, x, ty) - circle.x, sectionZ(circle, z, ty) - circle.z);
           return d <= circle.radius && standsWithin(circle, d);
         },
+        shearX: circle.shearX,
+        shearZ: circle.shearZ,
         topAt: (x, z) => solidTopAt(circle, x, z),
         baseAt: (x, z) => solidBaseAt(circle, x, z),
         topIsAbsolute: circle.topIsAbsolute,
@@ -2498,12 +2938,16 @@ export class CollisionWorld {
         centreZ: (wall.z1 + wall.z2) / 2,
         halfWidth: wall.halfThickness,
         reach: Math.sqrt(lengthSquared) / 2 + wall.halfThickness,
-        depthAt: (x, z) => {
+        depthAt: (qx, qz, y) => {
+          const x = y === undefined ? qx : sectionX(wall, qx, y);
+          const z = y === undefined ? qz : sectionZ(wall, qz, y);
           let t = lengthSquared < 1e-8 ? 0 : ((x - wall.x1) * ax + (z - wall.z1) * az) / lengthSquared;
           t = t < 0 ? 0 : t > 1 ? 1 : t;
           return wall.halfThickness - Math.hypot(x - (wall.x1 + ax * t), z - (wall.z1 + az * t));
         },
         standsAt: (x, z) => wallTopCovers(wall, x, z),
+        shearX: wall.shearX,
+        shearZ: wall.shearZ,
         topAt: (x, z) => solidTopAt(wall, x, z),
         baseAt: (x, z) => solidBaseAt(wall, x, z),
         topIsAbsolute: wall.topIsAbsolute,
@@ -2524,8 +2968,13 @@ export class CollisionWorld {
         centreZ: box.cz,
         halfWidth: Math.min(box.halfX, box.halfZ) + box.rounding,
         reach: Math.hypot(box.halfX, box.halfZ) + box.rounding,
-        depthAt: (x, z) => boxDepth(box, x, z, 0),
-        standsAt: (x, z) => boxDepth(box, x, z, 0) >= 0 && standableTop(box),
+        depthAt: (x, z, y) => (y === undefined ? boxDepth(box, x, z, 0) : boxDepth(box, sectionX(box, x, y), sectionZ(box, z, y), 0)),
+        standsAt: (x, z) => {
+          const ty = topSectionY(box, x, z);
+          return boxDepth(box, sectionX(box, x, ty), sectionZ(box, z, ty), 0) >= 0 && standableTop(box);
+        },
+        shearX: box.shearX,
+        shearZ: box.shearZ,
         topAt: (x, z) => solidTopAt(box, x, z),
         baseAt: (x, z) => solidBaseAt(box, x, z),
         topIsAbsolute: box.topIsAbsolute,
@@ -2627,6 +3076,20 @@ export class CollisionWorld {
    * granularity from the lateral one, or quietly stop being asked at all. A
    * caller that passes nothing (every NPC, `nudge`) takes exactly the code
    * path it took before, including the single-`resolve` fast path.
+   *
+   * ### `deltaY` — her feet's own travel, past a solid that leans (#832)
+   *
+   * A solid drawn leaning with the planet ({@link SolidHeights.shearX}) is met
+   * where its section at her feet is, so feet that rise or fall move that
+   * section across her exactly as walking would: a jump's apex past a 30°
+   * fence post is 0.7 m of it. `deltaY` is how far her feet have travelled up
+   * or down since she was last resolved, and it is cut into the same pieces,
+   * at {@link maxShear} metres of plan per metre of height: each piece's
+   * section is asked a share of the way from where her feet were to where they
+   * are. Only the section moves with it — every height rule (`clearsTop`, the
+   * step, the band) is asked of `feetY` as it always was — and with nothing
+   * leaning (`maxShear` 0) it adds no piece and moves no section, so nothing
+   * that stands plumb is met any differently.
    */
   resolveMovement(
     position: Vector3,
@@ -2639,8 +3102,11 @@ export class CollisionWorld {
     stepCeiling?: StepCeiling,
     moverHeight = 0,
     feetY?: number,
+    deltaY = 0,
   ): Readonly<MovementResult> {
-    const distance = Math.hypot(deltaX, deltaZ);
+    // Her feet's travel counts only where something leans for it to carry past her.
+    const rising = this.maxShear > 0 ? deltaY : 0;
+    const distance = Math.hypot(deltaX, deltaZ) + this.maxShear * Math.abs(rising);
     const limit = this.maxSafeStep(radius);
     const steps = distance > limit ? Math.min(Math.ceil(distance / limit), MAX_SUBSTEPS) : 1;
     const stepX = deltaX / steps;
@@ -2650,13 +3116,20 @@ export class CollisionWorld {
     let clearedWall = false;
     let escorting = false;
     let corrected = false;
-    let depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feetY ?? position.y);
+    // Her feet as each call is made (`onStep` may carry them), and — where
+    // something leans — the height each piece asks its section at, a share of
+    // the way up from where her feet were (`rising` behind them, all of it at
+    // the start).
+    let feet = feetY ?? position.y;
+    let depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, feet - rising);
     for (let step = 0; step < steps; step += 1) {
       const fromX = position.x;
       const fromZ = position.z;
       position.x += stepX;
       position.z += stepZ;
-      let result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feetY ?? position.y);
+      feet = feetY ?? position.y;
+      const sectionY = rising === 0 ? feet : feet - rising * (1 - (step + 1) / steps);
+      let result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
       // **The pinch guard: a step may not leave her deeper in stone than it
       // found her.** `resolve` pushes out of each collider in turn, twice.
       // Between two colliders closer together than she is wide — a lamp post
@@ -2669,12 +3142,12 @@ export class CollisionWorld {
       // who cannot squeeze through would — and `resolve` is asked there with
       // no movement, so an escort already under way still progresses.
       // `check:castle-towers` marches 48 bearings at every turret.
-      const depthAfter = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feetY ?? position.y);
+      const depthAfter = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
       if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE) {
         position.x = fromX;
         position.z = fromZ;
-        result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feetY ?? position.y);
-        depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feetY ?? position.y);
+        result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+        depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
       } else {
         depthBefore = depthAfter;
       }
@@ -2791,7 +3264,16 @@ export class CollisionWorld {
    * ({@link contactWith}); the soft park boundary is not stone and is not
    * counted. Read-only — the measuring half of `resolveMovement`'s pinch guard.
    */
-  deepestSolidOverlap(position: Vector3, radius: number, clearance = 0, stepCeiling?: StepCeiling, moverHeight = 0, feetY = position.y, anyWidth = false): number {
+  deepestSolidOverlap(
+    position: Vector3,
+    radius: number,
+    clearance = 0,
+    stepCeiling?: StepCeiling,
+    moverHeight = 0,
+    feetY = position.y,
+    anyWidth = false,
+    sectionY = feetY,
+  ): number {
     let deepest = 0;
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
     // Only what reaches within her radius can overlap her: the gathered few,
@@ -2802,27 +3284,29 @@ export class CollisionWorld {
     const boxes = gathered ? this.nearBoxes : this.boxes;
     for (const circle of circles) {
       const minimum = circle.radius + radius;
-      const depth = minimum - Math.hypot(position.x - circle.x, position.z - circle.z);
+      const depth = minimum - Math.hypot(sectionX(circle, position.x, sectionY) - circle.x, sectionZ(circle, position.z, sectionY) - circle.z);
       if (depth <= deepest) continue;
       if (contactWith(circle, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
       deepest = depth;
     }
     for (const wall of walls) {
+      const px = sectionX(wall, position.x, sectionY);
+      const pz = sectionZ(wall, position.z, sectionY);
       const ax = wall.x2 - wall.x1;
       const az = wall.z2 - wall.z1;
       const lengthSquared = ax * ax + az * az;
       // A zero-length wall is a disc: its nearest point is its one end (see WallCollider).
-      let t = lengthSquared < 1e-8 ? 0 : ((position.x - wall.x1) * ax + (position.z - wall.z1) * az) / lengthSquared;
+      let t = lengthSquared < 1e-8 ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const depth =
         wall.halfThickness + radius -
-        Math.hypot(position.x - (wall.x1 + ax * t), position.z - (wall.z1 + az * t));
+        Math.hypot(px - (wall.x1 + ax * t), pz - (wall.z1 + az * t));
       if (depth <= deepest) continue;
       if (contactWith(wall, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
       deepest = depth;
     }
     for (const box of boxes) {
-      const depth = boxDepth(box, position.x, position.z, radius);
+      const depth = boxDepth(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY), radius);
       if (depth <= deepest) continue;
       if (contactWith(box, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
       deepest = depth;
@@ -2902,6 +3386,7 @@ export class CollisionWorld {
     stepCeiling?: StepCeiling,
     moverHeight = 0,
     feetY = position.y,
+    sectionY = feetY,
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } {
     // Asked once, where she is as this call begins: a push moves her by her
     // overlap at most, over which a step's reach does not change.
@@ -2913,12 +3398,12 @@ export class CollisionWorld {
     const originX = position.x;
     const originZ = position.z;
     if (this.gatherNear(originX, originZ, radius + RESOLVE_REACH)) {
-      const near = this.resolveAmong(this.nearCircles, this.nearWalls, this.nearBoxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, true);
+      const near = this.resolveAmong(this.nearCircles, this.nearWalls, this.nearBoxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, true, sectionY);
       if (near) return near;
       position.x = originX;
       position.z = originZ;
     }
-    return this.resolveAmong(this.circles, this.walls, this.boxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, false) as {
+    return this.resolveAmong(this.circles, this.walls, this.boxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, false, sectionY) as {
       clearedWall: boolean;
       escorting: boolean;
       corrected: boolean;
@@ -2942,6 +3427,7 @@ export class CollisionWorld {
     moverHeight: number,
     feetY: number,
     guarded: boolean,
+    sectionY: number,
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } | null {
     const originX = position.x;
     const originZ = position.z;
@@ -2983,8 +3469,9 @@ export class CollisionWorld {
       let moved = false;
 
       for (const circle of circles) {
-        const dx = position.x - circle.x;
-        const dz = position.z - circle.z;
+        // Its section at her feet ({@link SolidHeights.shearX}): her footprint as registered for a plumb solid.
+        const dx = sectionX(circle, position.x, sectionY) - circle.x;
+        const dz = sectionZ(circle, position.z, sectionY) - circle.z;
         const minimum = circle.radius + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
@@ -3009,17 +3496,19 @@ export class CollisionWorld {
       }
 
       for (const wall of walls) {
+        const px = sectionX(wall, position.x, sectionY);
+        const pz = sectionZ(wall, position.z, sectionY);
         const ax = wall.x2 - wall.x1;
         const az = wall.z2 - wall.z1;
         const lengthSquared = ax * ax + az * az;
         // A zero-length wall is a disc: its nearest point is its one end (see WallCollider).
         const degenerate = lengthSquared < 1e-8;
-        let t = degenerate ? 0 : ((position.x - wall.x1) * ax + (position.z - wall.z1) * az) / lengthSquared;
+        let t = degenerate ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const closestX = wall.x1 + ax * t;
         const closestZ = wall.z1 + az * t;
-        const dx = position.x - closestX;
-        const dz = position.z - closestZ;
+        const dx = px - closestX;
+        const dz = pz - closestZ;
         const minimum = wall.halfThickness + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
@@ -3052,7 +3541,7 @@ export class CollisionWorld {
       // from the nearest core point from outside. One shape, no hollow middle
       // for opposite pushes to cancel in — see {@link BoxCollider}.
       for (const box of boxes) {
-        const reading = readBox(box, position.x, position.z);
+        const reading = readBox(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY));
         const depth = box.rounding + radius - reading.distance + reading.inside;
         if (depth <= 0) continue; // not overlapping at all
         const contact = contactWith(box, position, clearance, stepHere, moverHeight, feetY);
@@ -3129,31 +3618,46 @@ export class CollisionWorld {
     feetAt?: (x: number, z: number) => number,
   ): boolean {
     const gathered = this.gatherNear(position.x, position.z, radius);
+    // Each solid where her drawn body meets it: its section at her feet
+    // ({@link SolidHeights.shearX}) — the lookahead's own height without them.
+    const sy = feet ? feet.y : position.y;
     for (const circle of gathered ? this.nearCircles : this.circles) {
       if (!circle.autoHoppable) continue;
-      const dx = position.x - circle.x;
-      const dz = position.z - circle.z;
+      const dx = sectionX(circle, position.x, sy) - circle.x;
+      const dz = sectionZ(circle, position.z, sy) - circle.z;
       const minimum = circle.radius + radius;
-      if (dx * dx + dz * dz < minimum * minimum && this.hopsOver(circle, position, radius, apexClearance, feet, feetAt, (x, z) => circle.radius - Math.hypot(x - circle.x, z - circle.z))) return true;
+      if (
+        dx * dx + dz * dz < minimum * minimum &&
+        this.hopsOver(circle, position, radius, apexClearance, feet, feetAt, (x, z) => circle.radius - Math.hypot(sectionX(circle, x, sy) - circle.x, sectionZ(circle, z, sy) - circle.z))
+      ) {
+        return true;
+      }
     }
 
     for (const wall of gathered ? this.nearWalls : this.walls) {
       if (!wall.autoHoppable) continue;
+      const px = sectionX(wall, position.x, sy);
+      const pz = sectionZ(wall, position.z, sy);
       const ax = wall.x2 - wall.x1;
       const az = wall.z2 - wall.z1;
       const lengthSquared = ax * ax + az * az;
       // A zero-length wall is a disc: its nearest point is its one end (see WallCollider).
-      let t = lengthSquared < 1e-8 ? 0 : ((position.x - wall.x1) * ax + (position.z - wall.z1) * az) / lengthSquared;
+      let t = lengthSquared < 1e-8 ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const dx = position.x - (wall.x1 + ax * t);
-      const dz = position.z - (wall.z1 + az * t);
+      const dx = px - (wall.x1 + ax * t);
+      const dz = pz - (wall.z1 + az * t);
       const minimum = wall.halfThickness + radius;
-      if (dx * dx + dz * dz < minimum * minimum && this.hopsOver(wall, position, radius, apexClearance, feet, feetAt, (x, z) => wallFootprintDepth(wall, x, z))) return true;
+      if (dx * dx + dz * dz < minimum * minimum && this.hopsOver(wall, position, radius, apexClearance, feet, feetAt, (x, z) => wallFootprintDepth(wall, sectionX(wall, x, sy), sectionZ(wall, z, sy)))) return true;
     }
 
     for (const box of gathered ? this.nearBoxes : this.boxes) {
       if (!box.autoHoppable) continue;
-      if (boxDepth(box, position.x, position.z, radius) > 0 && this.hopsOver(box, position, radius, apexClearance, feet, feetAt, (x, z) => boxDepth(box, x, z, 0))) return true;
+      if (
+        boxDepth(box, sectionX(box, position.x, sy), sectionZ(box, position.z, sy), radius) > 0 &&
+        this.hopsOver(box, position, radius, apexClearance, feet, feetAt, (x, z) => boxDepth(box, sectionX(box, x, sy), sectionZ(box, z, sy), 0))
+      ) {
+        return true;
+      }
     }
 
     return false;
