@@ -85,7 +85,7 @@ import { upFor } from '../../world/up';
 export type UpField = (x: number, y: number, z: number, target: Vector3) => Vector3;
 
 /** Plain `+Y` everywhere: a world with no planet (`playerSim.mts` given no ground). */
-export const FLAT_UP: UpField = (_x, _y, _z, target) => target.set(0, 1, 0);
+export const FLAT_UP: UpField = (_x, _y, _z, target) => target.set(0, 1, 0); // flat-ok: the flat world has no planet; this is its whole up
 
 const _up = /* @__PURE__ */ new Vector3();
 
@@ -237,7 +237,7 @@ function scaleRadial(
   // No lean — the exact origin, indoors, the flat world: the chart is the
   // ground. Returning early rather than dividing by a vanishing `horizontal`
   // is the difference between "no correction" and every component NaN.
-  if (horizontal < 1e-9 || _up.y <= 1e-6) return target.set(dx, 0, dz);
+  if (horizontal < 1e-9 || _up.y <= 1e-6) return target.set(dx, 0, dz); // flat-ok: a component of the local up (its horizon guard), not a height
   const radialX = _up.x / horizontal;
   const radialZ = _up.z / horizontal;
   const along = dx * radialX + dz * radialZ;
