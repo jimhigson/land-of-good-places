@@ -197,4 +197,10 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   1a0398fb: headInStone 59, wedged 49, trapped 1627, overStep 21 (seeds 1,2,3,6) -> every failing clause red.
 - #838 body updated with these numbers. PR body draft: scratch pr-body-new.md (review section + third invariant inserted;
   gates + preview still to fill).
-- NEXT: test:procgen (running on 9839bd9b), check, build, push PR body, CI, preview, message Overseer.
+- test:procgen on 9839bd9b: exit 0 (57 files, 2294 tests).
+- check on db05ebdb RED (CI shard 3 too): check:solids --part=park clause 13 "up onto a station's bench" — default
+  park's bench at (-79.2, 21.0), 0/5. Cause: perchFloor lifted groundY before coastingOff read it, so let go at a run
+  she coasted across the seat and stopped perched 1.2 cm past its back edge (traced: scratch bench-debug2.log).
+  Fix (commit after db05ebdb): coastingOff read from the raw floor first; perch only while she walks (Player only;
+  playerSim has no coasting rule, so trainUnderVault unchanged).
+- NEXT: check:solids-park green?, full check, build, PR body (scratch pr-body-new.md), CI, preview, message Overseer.
