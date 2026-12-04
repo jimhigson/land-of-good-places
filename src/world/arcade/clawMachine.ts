@@ -587,10 +587,17 @@ export class ClawMachine {
     this.her.topHeight = player.topHeight;
   }
 
-  /** What moves while she plays, and so hides nothing from the shot: the gantry, the claw, the capsules, the prize. */
+  /**
+   * What moves while she plays, and so hides nothing from the shot: the gantry, the claw, the
+   * stick, the drop button, the chute's flap, the capsules, the prize — and the at-rest bake
+   * that stands in for all of them. Every moving part, so that the warm-up (which sees the bake)
+   * and a press (which sees the live parts) judge the shot against the same room: the stick,
+   * the button and the flap were once left out, and a press read them as walls the warm-up
+   * had never seen.
+   */
   private cast(): Object3D[] {
     const model = this.placed.model;
-    return [model.railX, model.carriage, model.cable, model.claw, this.atRest, ...this.capsules.meshes, this.prizeSprite];
+    return [model.railX, model.carriage, model.cable, model.claw, ...model.joystick, model.dropButton, model.chuteFlap, this.atRest, ...this.capsules.meshes, this.prizeSprite];
   }
 
   /**

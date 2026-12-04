@@ -1715,6 +1715,90 @@ function blendPose(from: Pose, to: Pose, t: number, out: { focus: Vector3 }): Po
 
 type Phase = 'idle' | 'in' | 'hold' | 'out';
 
+/**
+ * **Everything judging an eye reads, for a shot whose scene stands still** ({@link ShotRules.stepwise},
+ * her hidden, nothing mutual, no spread — the claw machine's, #825), as identities and numbers in a
+ * fixed order; null for any other shot. Two readings equal item for item ({@link sameReading}) mean an
+ * eye judged against one sees exactly what it saw when judged against the other, so its answer can be
+ * taken without casting a ray: the same occluders — every drawn mesh `collectOccluders` would collect
+ * from the hall, where it stands, its geometry, its contents' versions, its bounds as three culls by
+ * them (stale ones included), the faces it is hit on, its instances — the same subjects where they
+ * stand, the same feet, the same rules and room, and the camera's zoom (the rig the eye comes down
+ * from), aspect and near plane (the lens). Her body is not read: the shot hides her. A skinned or
+ * morphing mesh is posed by more than its matrix, so a hall holding one is never read (null).
+ */
+export function judgedReading(world: ShotWorld, subjects: readonly Object3D[], cast: readonly Object3D[], feet: Vector3, rules: ShotRules): unknown[] | null {
+  if (rules.stepwise !== true || rules.herHidden !== true || rules.mutual === true || (rules.spread ?? 0) > 0) return null;
+  const camera = world.camera;
+  const reading: unknown[] = [JSON.stringify(rules), JSON.stringify(world.room), feet.x, feet.y, feet.z, camera.targetZoom, camera.camera.aspect, camera.camera.near];
+  const skip = new Set<Object3D>();
+  for (const root of [...subjects, ...cast, ...world.seeThrough]) root.traverse((child) => skip.add(child));
+  world.hall.updateWorldMatrix(true, true);
+  let readable = true;
+  world.hall.traverse((child) => {
+    if (skip.has(child)) return;
+    if (!(child instanceof Mesh) && !(child instanceof InstancedMesh)) return;
+    if (!shownInScene(child) || isSeeThrough(child.material)) return;
+    if ((child as { isSkinnedMesh?: boolean }).isSkinnedMesh === true || child.morphTargetInfluences?.some((weight) => weight !== 0)) readable = false;
+    const geometry = child.geometry;
+    reading.push(child, geometry, versionOf(geometry.getAttribute('position')), geometry.index?.version ?? -1, ...child.matrixWorld.elements);
+    const sphere = geometry.boundingSphere;
+    reading.push(sphere ? sphere.radius : null, sphere?.center.x, sphere?.center.y, sphere?.center.z);
+    const box = geometry.boundingBox;
+    reading.push(box ? box.min.x : null, box?.min.y, box?.min.z, box?.max.x, box?.max.y, box?.max.z);
+    for (const material of Array.isArray(child.material) ? child.material : [child.material]) reading.push(material, material.side);
+    if (child instanceof InstancedMesh) reading.push(child.count, child.instanceMatrix.version);
+  });
+  if (!readable) return null;
+  for (const subject of subjects) {
+    subject.updateWorldMatrix(true, true);
+    subject.traverse((node) => reading.push(node, ...node.matrixWorld.elements));
+  }
+  return reading;
+}
+
+/** Two {@link judgedReading}s, item for item: the same objects, the same numbers. */
+export function sameReading(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) if (!Object.is(a[index], b[index])) return false;
+  return true;
+}
+
+function versionOf(attribute: BufferAttribute | InterleavedBufferAttribute | undefined): number {
+  if (!attribute) return -1;
+  return 'isInterleavedBufferAttribute' in attribute ? attribute.data.version : attribute.version;
+}
+
+/** An eye that passed every test, and what it was judged against ({@link judgedReading}). */
+interface Judged {
+  readonly reading: readonly unknown[];
+  readonly shot: ExhibitShot;
+}
+
+/**
+ * `shot`, judged against `reading` — if the scene read the same when the solve finished as when it
+ * began: a solve spreads over frames, and one that something changed under is remembered without it.
+ */
+function judgedThrough(reading: unknown[] | null | undefined, read: () => unknown[] | null, shot: ExhibitShot): Judged | undefined {
+  if (!reading) return undefined;
+  const after = read();
+  return after && sameReading(reading, after) ? { reading, shot } : undefined;
+}
+
+/** The shot a press re-judging `shot`'s eye would solve: that eye, tried first and passing. */
+function judgedAgain(shot: ExhibitShot, cast: readonly Object3D[]): ExhibitShot {
+  return {
+    ...shot,
+    focus: shot.focus.clone(),
+    eye: shot.eye.clone(),
+    subject: shot.subject.clone(),
+    samples: shot.samples.map((sample) => ({ point: sample.point.clone(), seen: sample.seen })),
+    cast,
+    tried: 1,
+    clear: 1,
+  };
+}
+
 /** One exhibit to solve in the background from its stand spot — see {@link ExhibitCamera.warm}. */
 export interface WarmEntry {
   readonly id: string;
@@ -1769,12 +1853,26 @@ export class ExhibitCamera {
   private lastPlayer: ShotPlayer | null = null;
   private failures: string[] = [];
   private lastReport: SolveReport | null = null;
-  private readonly memory = new Map<string, { at: Vector3; eye: Vector3 }>();
+  /**
+   * Eyes that worked, by shot: where she stood, the eye, and — for a shot whose scene stands still
+   * — what it was judged against ({@link judgedReading}), so a press against the same can take it
+   * without a ray ({@link start}).
+   */
+  private readonly memory = new Map<string, { at: Vector3; eye: Vector3; judged?: Judged }>();
   /** The hall's big meshes being cut into pieces ({@link prepare}), a slice at a time, ahead of any solve. */
   private cutting: Generator<void, void> | null = null;
   private warmQueue: WarmEntry[] = [];
-  private warming: { id: string; at: Vector3; steps: Generator<void, ExhibitShot | null> } | null = null;
-  private pending: { id: string; subjects: readonly Object3D[]; breath: ShotRules['breath'] | null; steps: Generator<void, ExhibitShot | null>; budget: number } | null = null;
+  private warming: { id: string; at: Vector3; steps: Generator<void, ExhibitShot | null>; read: () => unknown[] | null; reading: unknown[] | null } | null = null;
+  private pending: {
+    id: string;
+    subjects: readonly Object3D[];
+    breath: ShotRules['breath'] | null;
+    steps: Generator<void, ExhibitShot | null>;
+    budget: number;
+    /** {@link judgedReading} of the scene as the solve reads it, taken as its first step runs. */
+    read: () => unknown[] | null;
+    reading: unknown[] | null | undefined;
+  } | null = null;
   private subjects: readonly Object3D[] = [];
   /** The shot's breath ({@link ShotRules.breath}), or null for an exhibit's following aim. */
   private breath: ShotRules['breath'] | null = null;
@@ -1848,16 +1946,36 @@ export class ExhibitCamera {
     this.lastReport = report;
     const remembered = this.memory.get(id);
     const preferred = remembered && Math.hypot(remembered.at.x - player.position.x, remembered.at.z - player.position.z) < REMEMBER_WITHIN ? remembered.eye : undefined;
+    const read = (): unknown[] | null => judgedReading(this.world, subjects, cast, player.position, rules);
+    this.hideHer = rules.herHidden === true;
+    this.anchor.copy(player.position);
+    this.lastPlayer = player;
+    // **The remembered eye, taken as judged** — for a shot whose scene stands still, when what it
+    // was judged against (the warm-up's, or the last press's) is what a re-check would read now,
+    // item for item. A re-check would cast every ray again at the same meshes, where they stood, for
+    // the same eye and lens, and see what they saw: the shot it would solve is the one remembered,
+    // tried first and passing. So it is taken, and the press casts nothing. Anything changed — a
+    // zoom, the screen's shape, something moved or shown — and it is judged again, as any press.
+    const judged = preferred ? remembered?.judged : undefined;
+    if (judged && preferred && judged.shot.eye.equals(preferred)) {
+      const reading = read();
+      if (reading && sameReading(reading, judged.reading)) {
+        this.pending = null;
+        const shot = judgedAgain(judged.shot, cast);
+        this.memory.set(id, { at: player.position.clone(), eye: shot.eye.clone(), judged });
+        this.begin(shot, subjects, player, rules.breath ?? null);
+        return true;
+      }
+    }
     this.pending = {
       id,
       subjects,
       breath: rules.breath ?? null,
       steps: solveExhibitShotSteps(this.world, id, subjects, cast, player.position, player.facing, player.group, report, preferred, herBodyBox(player.position, player.topHeight), rules),
       budget: rules.stepwise === true ? FINE_SOLVE_BUDGET_MS : SOLVE_BUDGET_MS,
+      read,
+      reading: undefined,
     };
-    this.hideHer = rules.herHidden === true;
-    this.anchor.copy(player.position);
-    this.lastPlayer = player;
     // Most shots solve inside this first slice; a hard one finishes over the
     // next frames, in `update`. A stepwise one (`ShotRules.stepwise`) starts
     // there too: a press can come from a click, outside the frame, and the
@@ -1921,15 +2039,26 @@ export class ExhibitCamera {
       if (!this.warming) {
         const next = this.warmQueue.shift();
         if (!next) return;
+        const subjects = next.subjects();
+        const cast = next.cast();
+        const at = next.at.clone();
+        const read = (): unknown[] | null => judgedReading(this.world, subjects, cast, at, next.rules ?? {});
         this.warming = {
           id: next.id,
-          at: next.at.clone(),
-          steps: solveExhibitShotSteps(this.world, next.id, next.subjects(), next.cast(), next.at, next.facing, null, undefined, undefined, this.herAt(next.at), next.rules),
+          at,
+          steps: solveExhibitShotSteps(this.world, next.id, subjects, cast, next.at, next.facing, null, undefined, undefined, this.herAt(next.at), next.rules),
+          read,
+          // Read as its first step reads the scene: just below, in this same call.
+          reading: read(),
         };
       }
-      const step = this.warming.steps.next();
+      const warming = this.warming;
+      const step = warming.steps.next();
       if (step.done) {
-        if (step.value && !this.memory.has(this.warming.id)) this.memory.set(this.warming.id, { at: this.warming.at, eye: step.value.eye.clone() });
+        if (step.value && !this.memory.has(warming.id)) {
+          const judged = judgedThrough(warming.reading, warming.read, step.value);
+          this.memory.set(warming.id, judged ? { at: warming.at, eye: step.value.eye.clone(), judged } : { at: warming.at, eye: step.value.eye.clone() });
+        }
         this.warming = null;
       }
     }
@@ -1943,12 +2072,15 @@ export class ExhibitCamera {
     // Cut first, if a press came before the cutting was done: a solve that reads the hall
     // whole is the hitch the cutting is for. Nothing else is cut ahead of a solve.
     if (!this.advanceCutting(deadline)) return;
+    // What the solve reads, as its first step reads it.
+    if (pending.reading === undefined) pending.reading = pending.read();
     for (;;) {
       const step = pending.steps.next();
       if (step.done) {
         this.pending = null;
         if (step.value) {
-          this.memory.set(pending.id, { at: player.position.clone(), eye: step.value.eye.clone() });
+          const judged = judgedThrough(pending.reading, pending.read, step.value);
+          this.memory.set(pending.id, judged ? { at: player.position.clone(), eye: step.value.eye.clone(), judged } : { at: player.position.clone(), eye: step.value.eye.clone() });
           this.begin(step.value, pending.subjects, player, pending.breath);
         }
         else this.failures.push(pending.id);
