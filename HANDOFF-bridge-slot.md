@@ -227,5 +227,9 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   build on 47899982: exit 0.
 - Scratch: tuv-case.mts (land + 8 walks, BEARING traces resolve), tuv-landtrace.mts (landing per frame),
   tuv-some.sh <wt> <out> <seeds...>.
-- NEXT: 16-seed table on c46bf271 (running), test:procgen, wait for #841, merge, delete bridgeWedge, check, build,
-  PR body, CI, preview, message Overseer.
+- 16-seed table on c46bf271 (re-solved parks, 7377 drops): headInStone 0, wedged 0, trapped 0, overStep 0;
+  counted nudged 57 (#838), coupling 20 (#837), rescued 100. test:procgen on 94a95a5e exit 0 (60 files, 2332).
+- #841 merged (main 8ba10e08). Merged as 02cf8fda; bridgeWedge entry + filter deleted in 68ee8384 (doc: four).
+- NEXT: gates on 68ee8384 (running: check, test:procgen, build), push PR body (scratch pr-body-new.md: gates +
+  preview still to fill), CI green, preview /spawn?pos=-20.45,-4.598,45.32&facing=110&seed=5 (re-check the spot
+  still lands on the plinth on the re-solved seed 5), message Overseer sha + preview.
