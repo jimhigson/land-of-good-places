@@ -1,4 +1,4 @@
-import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Raycaster, Sphere, Vector3, type BufferAttribute, type BufferGeometry, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
+import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Ray, Raycaster, Sphere, Vector3, type BufferAttribute, type BufferGeometry, type InterleavedBufferAttribute, type Intersection, type Material, type Object3D } from 'three';
 import { cutPieces, piecesOf, worthCutting } from './occluderPieces';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_SHOT_ZOOM_MAX, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
 import { cameraFocusLift, type IsoCamera } from '../../core/IsoCamera';
@@ -259,11 +259,17 @@ export interface ShotRules {
    */
   readonly herHidden?: boolean;
   /**
-   * **Solved a slice at a time even without a spread** — paused every few
-   * candidates and sightlines, as story time's is. For a scene that stands
-   * still while it is solved: the claw machine's (#825) — she is held at the
-   * controls and nothing in the room moves — whose first solve read the room
-   * in one step and judged candidates in steps of 100 ms and more. An
+   * **Solved a slice at a time even without a spread**, and in finer slices
+   * than story time's: paused every few candidates, after every candidate's
+   * own clearance, every sightline's five rays and every sample of the way
+   * there ({@link FINE_CANDIDATES_PER_STEP}, {@link FINE_SIGHTLINES_PER_STEP},
+   * {@link FINE_APPROACH_SAMPLES_PER_STEP}).
+   * For a scene that stands still while it is solved: the claw machine's
+   * (#825) — she is held at the controls and nothing in the room moves —
+   * whose first solve read the room in one step and judged candidates in
+   * steps of 100 ms and more, and in story time's slices still 8–22 ms under
+   * the phone stand-in's 4x throttle (a slice of ten samples of the way there
+   * is sixty rays beside the machine). An
    * exhibit's is never stepwise: its animals move, and pausing where it reads
    * them would change the eye it chooses (see {@link solveExhibitShotSteps}).
    */
@@ -625,8 +631,16 @@ function robustlySeen(eye: Vector3, target: Vector3, occluders: OccluderSet, rep
  */
 const SIGHTLINES_PER_STEP = 12;
 
+/**
+ * Sightlines between yields for a finely stepped solve ({@link ShotRules.stepwise}):
+ * one target's five ({@link robustlySeen}).
+ */
+const FINE_SIGHTLINES_PER_STEP = 5;
+
 /** How many candidate eyes a solve frames before it yields. */
 const CANDIDATES_PER_STEP = 40;
+/** And a finely stepped one ({@link ShotRules.stepwise}). */
+const FINE_CANDIDATES_PER_STEP = 10;
 
 /** How many times finer the spread a passing candidate is confirmed on ({@link ShotRules.spread}). */
 const SPREAD_CONFIRM = 6;
@@ -641,9 +655,10 @@ const SPREAD_FROM = 2000;
  * target's result. Equivalent to {@link sightlinesPass} over all of them,
  * without casting the rays that cannot change the answer — and, for a
  * `stepwise` solve ({@link solveExhibitShotSteps}), a step at a time,
- * yielding every {@link SIGHTLINES_PER_STEP} sightlines.
+ * yielding every `perStep` sightlines ({@link SIGHTLINES_PER_STEP}, or
+ * {@link FINE_SIGHTLINES_PER_STEP}).
  */
-function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders: OccluderSet, stepwise: boolean, report?: SolveReport, order?: number[]): Generator<void, boolean[] | null> {
+function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders: OccluderSet, stepwise: boolean, report?: SolveReport, order?: number[], perStep = SIGHTLINES_PER_STEP): Generator<void, boolean[] | null> {
   const seen: boolean[] = targets.map(() => false);
   let cast = 0;
   for (const [index, target] of targets.entries()) {
@@ -651,7 +666,7 @@ function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders:
     if (!robustlySeen(eye, target.point, occluders, report, target.owner)) return null;
     seen[index] = true;
     cast += 5;
-    if (stepwise && cast >= SIGHTLINES_PER_STEP) {
+    if (stepwise && cast >= perStep) {
       cast = 0;
       yield;
     }
@@ -670,7 +685,7 @@ function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders:
     const blocker = firstBlocker(eye, target.point, occluders, target.owner);
     const edge = firstBlocker(eye, whole.edge, occluders, target.owner);
     cast += 2;
-    if (stepwise && cast >= SIGHTLINES_PER_STEP) {
+    if (stepwise && cast >= perStep) {
       cast = 0;
       yield;
     }
@@ -816,9 +831,11 @@ export function collectOccluders(roots: readonly Object3D[], ignore: readonly Ob
     } else if (piecesOf(mesh.geometry)) {
       // Cut into pieces ahead of time (`occluderPieces.ts`): the same triangles, each piece
       // culled on its own bounds, held where the mesh is now like any other.
+      // Each piece culled here by the whole's sphere, as the whole would be: its own bounds
+      // only rule pieces out after that (`withinReach`, and three's own culls).
       for (const piece of pieceProxies(mesh)) {
         expanded.push(piece);
-        spheres.push(worldSphere(piece));
+        spheres.push(piece.whole.sphere);
         meshOwners.push(owner);
       }
     } else {
@@ -869,17 +886,18 @@ function instanceProxies(mesh: InstancedMesh): Mesh[] {
 }
 
 /** Per-piece stand-ins for a cut mesh, kept while it stands where it did: new ones, never moved ones, if it has moved. */
-const PIECE_PROXIES = new WeakMap<Mesh, { pieces: readonly BufferGeometry[]; world: Matrix4; proxies: Mesh[] }>();
+const PIECE_PROXIES = new WeakMap<Mesh, { pieces: readonly BufferGeometry[]; world: Matrix4; proxies: PieceProxy[] }>();
 /** Each piece stand-in's world box, padded a hair for rounding — for {@link withinReach}. */
 const PIECE_BOXES = new WeakMap<Mesh, Box3>();
 
-function pieceProxies(mesh: Mesh): Mesh[] {
+function pieceProxies(mesh: Mesh): PieceProxy[] {
   const pieces = piecesOf(mesh.geometry) ?? [];
   const cached = PIECE_PROXIES.get(mesh);
   if (cached && cached.pieces === pieces && cached.world.equals(mesh.matrixWorld)) return cached.proxies;
   const name = mesh.name || mesh.parent?.name || '';
+  const whole = new WholeCull(mesh);
   const proxies = pieces.map((piece) => {
-    const proxy = new Mesh(piece, mesh.material);
+    const proxy = new PieceProxy(piece, mesh.material, whole);
     proxy.name = name;
     proxy.matrixAutoUpdate = false;
     proxy.matrixWorldAutoUpdate = false;
@@ -891,6 +909,53 @@ function pieceProxies(mesh: Mesh): Mesh[] {
   return proxies;
 }
 
+const SCRATCH_RAY = new Ray();
+const SCRATCH_SPHERE_HIT = new Vector3();
+
+/**
+ * **A cut mesh's own culls, as three makes them** (`Mesh.raycast`): its
+ * bounding sphere in the world, with the ray's reach, then its bounding box
+ * along the ray carried into its own space — the same arithmetic on the same
+ * numbers, so a piece is tried exactly when the whole would have been.
+ */
+class WholeCull {
+  readonly mesh: Mesh;
+  /** The whole's world sphere, worked out once as three works it out every time. */
+  readonly sphere: Sphere;
+  readonly inverse: Matrix4;
+
+  constructor(mesh: Mesh) {
+    this.mesh = mesh;
+    this.sphere = worldSphere(mesh);
+    this.inverse = mesh.matrixWorld.clone().invert();
+  }
+
+  passes(raycaster: Raycaster): boolean {
+    const ray = SCRATCH_RAY.copy(raycaster.ray).recast(raycaster.near);
+    if (!this.sphere.containsPoint(ray.origin)) {
+      if (ray.intersectSphere(this.sphere, SCRATCH_SPHERE_HIT) === null) return false;
+      if (ray.origin.distanceToSquared(SCRATCH_SPHERE_HIT) > (raycaster.far - raycaster.near) ** 2) return false;
+    }
+    // Read when asked, as three reads it: a box worked out since counts from then.
+    const box = this.mesh.geometry.boundingBox;
+    return box === null || SCRATCH_RAY.copy(raycaster.ray).applyMatrix4(this.inverse).intersectsBox(box);
+  }
+}
+
+/** One piece of a cut mesh, tried only where the whole would have been ({@link WholeCull}). */
+class PieceProxy extends Mesh {
+  readonly whole: WholeCull;
+
+  constructor(piece: BufferGeometry, material: Mesh['material'], whole: WholeCull) {
+    super(piece, material);
+    this.whole = whole;
+  }
+
+  override raycast(raycaster: Raycaster, intersects: Intersection[]): void {
+    if (this.whole.passes(raycaster)) super.raycast(raycaster, intersects);
+  }
+}
+
 /**
  * **Every big mesh in `root`, cut into pieces** (`occluderPieces.ts`), a
  * slice at a time — for a director to run ahead of its solves
@@ -898,13 +963,22 @@ function pieceProxies(mesh: Mesh): Mesh[] {
  * moving parts are drawn only while she plays.
  */
 function* cutHall(root: Object3D): Generator<void, void> {
-  const geometries = new Set<BufferGeometry>();
+  const users = new Map<BufferGeometry, Mesh[]>();
   root.traverse((child) => {
-    if (child instanceof Mesh && !(child instanceof InstancedMesh) && worthCutting(child)) geometries.add(child.geometry);
+    if (!(child instanceof Mesh) || child instanceof InstancedMesh || !worthCutting(child)) return;
+    const meshes = users.get(child.geometry) ?? [];
+    meshes.push(child);
+    users.set(child.geometry, meshes);
   });
-  for (const geometry of geometries) {
+  yield;
+  for (const [geometry, meshes] of users) {
     yield* cutPieces(geometry);
     yield;
+    // Each user's stand-ins made now, a slice at a time, and not in a solve's first step.
+    for (const mesh of meshes) {
+      pieceProxies(mesh);
+      yield;
+    }
   }
 }
 
@@ -1276,6 +1350,9 @@ export function* solveExhibitShotSteps(
    * varied run to run with the real clock.)
    */
   const stepwise = (rules.spread ?? 0) > 0 || rules.stepwise === true;
+  /** Paused after every few rays, not every few dozen ({@link ShotRules.stepwise}). */
+  const finely = rules.stepwise === true;
+  const sightlinesPerStep = finely ? FINE_SIGHTLINES_PER_STEP : SIGHTLINES_PER_STEP;
   const middles = subjectOf(subjects);
   const box = middles.box;
   // A subject seen as a whole is judged on its spread, not on a tube to its middle as well.
@@ -1393,7 +1470,7 @@ export function* solveExhibitShotSteps(
       for (const height of EYE_HEIGHTS) {
         // A step at a time: each eye is framed through a lens or three, and there are hundreds.
         built += 1;
-        if (stepwise && built % CANDIDATES_PER_STEP === 0) {
+        if (stepwise && built % (finely ? FINE_CANDIDATES_PER_STEP : CANDIDATES_PER_STEP) === 0) {
           yield;
           floorClear = null;
         }
@@ -1454,14 +1531,15 @@ export function* solveExhibitShotSteps(
       if (report) report.tooClose += 1;
       continue;
     }
-    const seen = yield* shotSeesSteps(eye, targets, occludersToward(occluders, eye, focus, sightReach), stepwise, report, order);
+    if (finely) yield;
+    const seen = yield* shotSeesSteps(eye, targets, occludersToward(occluders, eye, focus, sightReach), stepwise, report, order, sightlinesPerStep);
     if (!seen) {
       if (report) report.blocked += 1;
       continue;
     }
     // And the way there and back: the eye sweeps down from the rig, and a
     // shot whose own approach crosses a wall, the log or a vine is no shot.
-    if (!(yield* approachClear(rig, { focus, ...shotAngles(eye, focus), zoom }, near, room, stepwise))) {
+    if (!(yield* approachClear(rig, { focus, ...shotAngles(eye, focus), zoom }, near, room, stepwise, finely ? FINE_APPROACH_SAMPLES_PER_STEP : APPROACH_SAMPLES_PER_STEP))) {
       if (report) report.approach += 1;
       continue;
     }
@@ -1470,7 +1548,7 @@ export function* solveExhibitShotSteps(
     if (rules.spread) {
       fine ??= [...judged(middles.targets), ...(yield* spreadTargets(subjects, rules.spread * SPREAD_CONFIRM, world.room.floorY, frozen, middlePoints))];
       fineOrder ??= fine.map((_, index) => index);
-      if (!(yield* shotSeesSteps(eye, fine, occludersToward(occluders, eye, focus, sightReach), stepwise, report, fineOrder))) {
+      if (!(yield* shotSeesSteps(eye, fine, occludersToward(occluders, eye, focus, sightReach), stepwise, report, fineOrder, sightlinesPerStep))) {
         if (report) report.unconfirmed += 1;
         continue;
       }
@@ -1536,7 +1614,7 @@ export function eyeOfPose(pose: Pose, out = new Vector3()): Vector3 {
  * in the room's space and clear of everything drawn — sampled on the same
  * blend {@link ExhibitCamera} drives, so it is the path the camera takes.
  */
-function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom, stepwise: boolean): Generator<void, boolean> {
+function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom, stepwise: boolean, perStep: number): Generator<void, boolean> {
   const scratch = { focus: new Vector3() };
   const eye = new Vector3();
   for (const [from, to] of [[rig, shot], [shot, rig]] as const) {
@@ -1545,7 +1623,7 @@ function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom
       if (!eyeInHallSpace(eye, room)) return false;
       if (eye.y < room.floorY + room.wallHeight + 3 && eyeTooClose(eye, near, APPROACH_CLEARANCE)) return false;
       // A step at a time, for a stepwise solve: every sample asks every drawn surface in the room.
-      if (stepwise && i % APPROACH_SAMPLES_PER_STEP === 0) yield;
+      if (stepwise && i % perStep === 0) yield;
     }
   }
   return true;
@@ -1553,6 +1631,8 @@ function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom
 
 /** Approach samples between yields — each asks every drawn surface in the room ({@link eyeTooClose}). */
 const APPROACH_SAMPLES_PER_STEP = 10;
+/** And for a finely stepped solve ({@link ShotRules.stepwise}): one sample's six rays. */
+const FINE_APPROACH_SAMPLES_PER_STEP = 1;
 
 // ---------------------------------------------------------------- director
 

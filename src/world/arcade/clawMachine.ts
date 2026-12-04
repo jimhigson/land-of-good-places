@@ -167,6 +167,8 @@ export class ClawMachine {
   private liveShown = true;
   /** What the prize's picture shows now. */
   private paintedGlyph = '';
+  /** Her dissolve's clones are standing in until drawn ({@link warmCamera}). */
+  private priming = false;
   private prize: ClawPrize | null = null;
   /**
    * **The moving parts and the capsules, baked as they stand at rest** —
@@ -366,6 +368,7 @@ export class ClawMachine {
   /** One frame. `inside` is whether she is in the arcade's room. */
   update(context: FrameContext, inside: boolean): void {
     const dt = context.dt;
+    if (this.priming) this.settlePrimes();
     if (inside && !this.warmed) this.warmCamera();
     if (this.playing && !inside) this.stop();
     if (this.playing && !this.finishing) this.steer(context);
@@ -527,11 +530,24 @@ export class ClawMachine {
     this.prizeSprite.visible = false;
   }
 
-  /** The close-up got ready the first time she is in the room ({@link ClawCamera.warm}). */
+  /**
+   * The close-up got ready the first time she is in the room — under the
+   * cover into it: its shot solved in the background ({@link ClawCamera.warm}),
+   * and her dissolve drawn once at full strength ({@link ModelFade.prime}).
+   */
   private warmCamera(): void {
     this.warmed = true;
     const stand = new Vector3(ARCADE_ORIGIN_X + ARCADE_CLAW_STAND.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_CLAW_STAND.z);
     this.camera.warm(stand, (ARCADE_CLAW_STAND.facing * Math.PI) / 180, this.sights, this.cast(), this.framed());
+    for (const fade of this.fades() ?? []) fade.prime();
+    this.priming = true;
+  }
+
+  /** Her own materials back on each fade whose primed clones have now been drawn. */
+  private settlePrimes(): void {
+    let left = false;
+    for (const fade of this.herFades ?? []) if (!fade.settlePrime()) left = true;
+    this.priming = left;
   }
 
   /**

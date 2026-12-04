@@ -1,4 +1,5 @@
 import type { Material, Object3D } from 'three';
+import { cloneMaterial } from './materials';
 
 /** An object that draws with a material: a mesh, a sprite, a line. */
 interface Drawn extends Object3D {
@@ -29,7 +30,12 @@ const drawsWithMaterial = (object: Object3D): object is Drawn => (object as Part
  * programs released with them — while she was hidden. So the clones are kept
  * for as long as this fade is ({@link dispose}), and {@link during} lets the
  * cover's warm-up link them behind the iris into the room
- * (`Game.warmPasses`), before the first fade needs them.
+ * (`Game.warmPasses`), before the first fade needs them. A link is not the
+ * whole of a first draw, though: three looks each material's program up again
+ * and lists its uniforms the first time it draws with it, compiled or not —
+ * for her clones and her pets', 1.9 ms on the M4 Pro and 7–9 ms under the 4x
+ * throttle, on the first frame of the fade out. {@link prime} draws them
+ * once, at full strength, on a frame of the caller's choosing.
  *
  * A material that is already see-through keeps its own blending and is only
  * thinned. The shadow is not faded (three's shadow pass ignores `alphaHash`):
@@ -42,6 +48,10 @@ export class ModelFade {
   /** Each original material's clone and the opacity the original had: kept, so its program is too. */
   private readonly clones = new Map<Material, { readonly material: Material; readonly base: number }>();
   private amount = 1;
+  /** Swapped in by {@link prime} and waiting to be drawn: each drawn object's own `onAfterRender`, to put back. */
+  private readonly primed = new Map<Object3D, Object3D['onAfterRender']>();
+  /** A primed clone has been drawn. */
+  private primeDrawn = false;
 
   constructor(root: Object3D) {
     this.root = root;
@@ -70,9 +80,45 @@ export class ModelFade {
     }
   }
 
+  /**
+   * **The clones drawn in place of her own materials until a frame has drawn
+   * them**, looking exactly as she does — at an opacity of 1, `alphaHash`
+   * discards nothing — so that three's first draw of each is paid on that
+   * frame and not on the fade's first: the claw machine primes on the frame
+   * she comes into the room, under its cover. {@link settlePrime} puts her own
+   * back once one has been drawn; a fade begun meanwhile simply carries on
+   * from them. Nothing to do mid-fade.
+   */
+  prime(): void {
+    if (this.amount < 1 || this.originals.size > 0) return;
+    this.swap();
+    this.primeDrawn = false;
+    for (const object of this.originals.keys()) {
+      const own = object.onAfterRender;
+      this.primed.set(object, own);
+      object.onAfterRender = (...args) => {
+        this.primeDrawn = true;
+        own.apply(object, args);
+      };
+    }
+  }
+
+  /** Her own materials back if the primed clones have been drawn ({@link prime}): true once nothing is primed. */
+  settlePrime(): boolean {
+    if (this.primed.size === 0) return true;
+    if (!this.primeDrawn) return false;
+    this.unprime();
+    if (this.amount >= 1) this.unswap();
+    return true;
+  }
+
   /** Draws her at `amount` (0..1). */
   set(amount: number): void {
     const next = Math.max(0, Math.min(1, amount));
+    if (this.primed.size > 0) {
+      this.unprime();
+      if (next >= 1) this.unswap();
+    }
     if (next === this.amount) return;
     this.amount = next;
     if (next >= 1) {
@@ -91,12 +137,19 @@ export class ModelFade {
 
   /** Her own materials back for good, and the clones let go. */
   dispose(): void {
+    this.unprime();
     this.unswap();
     // Shown again only if this fade was what hid her: a first-person ride hides her too.
     if (this.amount < 1) this.root.visible = true;
     for (const { material } of this.clones.values()) material.dispose();
     this.clones.clear();
     this.amount = 1;
+  }
+
+  /** Each primed object's own `onAfterRender` back ({@link prime}); the materials are the caller's to put back. */
+  private unprime(): void {
+    for (const [object, own] of this.primed) object.onAfterRender = own;
+    this.primed.clear();
   }
 
   /** Her own materials back; the clones are kept, linked, for next time. */
@@ -109,7 +162,9 @@ export class ModelFade {
     const fading = (material: Material): Material => {
       let clone = this.clones.get(material);
       if (!clone) {
-        const made = material.clone();
+        // Not `material.clone()`: her face owns its expression canvases in `userData`, and a plain
+        // clone encodes every one as a PNG — 17 ms of an M4 Pro's frame (`cloneMaterial`).
+        const made = cloneMaterial(material);
         if (!material.transparent) made.alphaHash = true;
         clone = { material: made, base: material.opacity };
         this.clones.set(material, clone);

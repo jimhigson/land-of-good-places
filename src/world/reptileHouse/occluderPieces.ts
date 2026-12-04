@@ -14,14 +14,18 @@ import { BufferAttribute, BufferGeometry, type InterleavedBufferAttribute, type 
  * phone stand-in's 4x CPU throttle (profile: 136 ms of it the clearance
  * rays, `eyeTooClose`).
  *
- * Cut into pieces of a few hundred triangles, each with its own bounds, a ray
+ * Cut into pieces of a few dozen triangles, each with its own bounds, a ray
  * is culled against the few pieces it passes near and tries only theirs.
  * **The answers do not change**: every triangle is in exactly one piece, at
  * exactly the same float32 coordinates, drawn with the same material (so the
- * same side is culled), under the same world matrix — and the solver's own
- * culls are sphere tests that a piece's tighter sphere can only pass where the
- * whole's would have. A geometry whose positions are not plain float32 is
- * left whole: copying a quantised position into a float32 would round it.
+ * same side is culled), under the same world matrix; a piece is tried only
+ * where the whole would have been, by the whole's own bounds, exactly as three
+ * culls it (`exhibitCamera.ts`'s `PieceProxy`) — which matters, because a
+ * mesh's bounds can be stale, and on the Reptile House's gecko wall fresh
+ * ones let a piece find 8 blockers the whole never could; and its own bounds,
+ * padded, rule out only rays that can hit none of its triangles. A geometry
+ * whose positions are not plain float32 is left whole: copying a quantised
+ * position into a float32 would round it.
  *
  * Cutting is O(triangles) and is done ahead of the solve, a slice at a time
  * ({@link cutPieces} is a generator), so it never makes a long frame of its
@@ -31,12 +35,23 @@ import { BufferAttribute, BufferGeometry, type InterleavedBufferAttribute, type 
  * solver's per-instance proxies are the precedent this extends.
  */
 
-/** Pieces a cut aims at: triangles in one. */
-export const PIECE_TRIANGLES = 256;
+/**
+ * Triangles a piece aims at. Measured on the claw machine's Play solve under
+ * the 4x throttle (4 Dec 2026, two runs each): 256 → 62–67 ms in all, 128 →
+ * 44.5, **64 → 35–37**, 32 → 28–31 but a slower worst slice (2.9–4.4 ms
+ * against 64's 2.4), each piece a box and a sphere more for every ray to cull.
+ */
+export const PIECE_TRIANGLES = 64;
+/** Metres a piece's bounds are padded by, past rounding at any coordinate in the park. */
+const BOUND_PAD = 1e-5;
 /** A geometry with no more triangles than this is cast against whole. */
 export const CUT_FROM_TRIANGLES = 2 * PIECE_TRIANGLES;
-/** Triangles a slice of cutting handles before it yields. */
-const TRIANGLES_PER_SLICE = 2000;
+/**
+ * Triangles a slice of cutting handles before it yields: 2000 made a first
+ * slice of 1.6 ms on the M4 Pro (6.8 ms under the 4x throttle), its code not
+ * yet compiled by the engine.
+ */
+const TRIANGLES_PER_SLICE = 500;
 /** A cell holding more than this many pieces' worth is cut again, finer, up to {@link MAX_DEPTH} times. */
 const RECUT_FROM = 4 * PIECE_TRIANGLES;
 const MAX_DEPTH = 3;
@@ -154,8 +169,12 @@ export function* cutPieces(geometry: BufferGeometry): Generator<void, void> {
     }
     const piece = new BufferGeometry();
     piece.setAttribute('position', new BufferAttribute(out, 3));
+    // Padded a hair: a piece's bounds only ever rule out a ray that can hit none of its
+    // triangles, never one that grazes a triangle on their face (a flat piece's box is flat).
     piece.computeBoundingBox();
+    piece.boundingBox?.expandByScalar(BOUND_PAD);
     piece.computeBoundingSphere();
+    if (piece.boundingSphere) piece.boundingSphere.radius += BOUND_PAD;
     pieces.push(piece);
     written += group.length;
     if (written >= TRIANGLES_PER_SLICE) {
