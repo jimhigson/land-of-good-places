@@ -26,31 +26,37 @@
  * - No face within {@link ANCHOR} anywhere near the middle: `anchored` false,
  *   and `centre` is the nearest drawn top within {@link WINDOW} there.
  *
- * ### Sides (a solid's) — in her frame
+ * ### Sides (a solid's) — at her feet
  *
- * She is drawn leaned onto the sphere at her feet (`faceOnGround`) and every
- * outdoor height is taken along the local up, so the engine's own collider is
- * the footprint **extruded along her up**, not along world `y`. A prop stood
- * on the sphere at its foot leans with her and matches that; a prop drawn
- * plumb does not. So each side probe is a ray across the face in the tangent
- * plane, at one of her heights ({@link LEVELS}) above the ground beside it,
- * from {@link REACH} outside inward, against the solid's own meshes (its
- * top's, and any met by {@link OWN_SHARE} of a first pass's rays — so a bench
- * beside a wall is not read as the wall sticking out). Where it meets a drawn
- * side is its `offset`: positive outside the collider's face (she walks into
- * the mesh), negative inside it (she stops short). A ray that starts inside
- * the drawn thing looks outward for the side it leaves by.
+ * The engine asks every side question at her **feet**: is that point inside a
+ * footprint, which is the same plan shape at every height. So a footprint is
+ * right at a height her feet are at only if the drawn cross-section at that
+ * world height is the same shape in the same place. Each probe is a
+ * world-horizontal ray across the face at a height her feet can be beside it
+ * ({@link LEVELS}: walking, and up through a jump; plus just under a low top,
+ * the section she lands on), from {@link REACH} outside inward, against the
+ * solid's own meshes (its top's, and any met by {@link OWN_SHARE} of a first
+ * pass's rays — so a bench beside a wall is not read as the wall sticking
+ * out). Where it meets a drawn side is its `offset`: positive outside the
+ * collider's face (her feet go into the mesh), negative inside (she stops
+ * short). A ray that starts inside the drawn thing looks outward for the side
+ * it leaves by.
  *
  * - `shift`, `grow`: `offset = grow + shift · n̂` fitted round the perimeter at
  *   her ankle — the drawn cross-section's displacement from the footprint and
  *   its uniform oversize.
- * - `lean`: against her up, a drawn side leaned by θ toward plan direction L
- *   has `normal · up = −sin θ (n̂ · L)` on a face of plan normal n̂, while a
- *   taper tips every face the same way; `normal · up = a + b · n̂` fitted over
- *   the faces hit gives `|b| = sin θ`, its direction (`toPlanet`, the cosine
- *   with the planet's outward lean) and the taper `a`. `worldLean` is the same
- *   fit against world `y`: ≈ the tilt for a thing stood on the sphere, ≈ 0
- *   for one drawn plumb.
+ * - `spread`: how far the drawn side moves between the lowest and highest of
+ *   her feet's heights probed at one point — what a footprint that is the
+ *   same at every height cannot follow, wherever it is put.
+ * - `worldLean`: a drawn side leaned by θ toward plan direction L has normal
+ *   `y = −sin θ (n̂ · L)` on a face of plan normal n̂, while a taper tips every
+ *   face the same way; `ny = a + b · n̂` fitted over the faces hit gives
+ *   `|b| = sin θ`, its direction (`worldToPlanet`, the cosine with the
+ *   planet's outward lean) and the taper `a`. ≈ the tilt for a thing stood on
+ *   the sphere, ≈ 0 for one drawn plumb.
+ * - `lean`, `toPlanet`, `taper`: the same fit against **her** up (she is drawn
+ *   stood on the sphere at her feet, `faceOnGround`): ≈ 0 for a thing that
+ *   leans with her, so her body and it stay parallel as she walks up to it.
  *
  * ### Output
  *
@@ -83,8 +89,14 @@ const PLANE_TOL = 0.06;
 const PLANE_ANGLE = 4;
 /** How far outside a collider's face a side ray starts (and how far inside it reaches). */
 const REACH = 0.75;
-/** Her heights above the ground, metres: ankle, knee, chest, head. */
-const LEVELS = [0.1, 0.5, 1.0, 1.6] as const;
+/**
+ * Where her feet can be beside a solid, metres above the ground: walking
+ * (her ankle), and up through a jump to its apex (`JUMP_APEX_HEIGHT`, 1.28 m) —
+ * the engine asks every side question at her feet.
+ */
+const LEVELS = [0.1, 0.5, 0.9, 1.25] as const;
+/** A top this close above the ground is also probed just under its edge: the section she lands on. */
+const LANDING_REACH = 1.35;
 /** Inset from the footprint's edge for top samples, so a bevel is not read as a step. */
 const INSET = 0.08;
 /** A mesh met by at least this share of a solid's side rays is one of its own. */
@@ -100,6 +112,7 @@ const SHIFT = MUTATE === 'shift' ? 0.1 : 0;
 const LIFT = MUTATE === 'lift' ? 0.03 : 0;
 const TIP = MUTATE === 'tilt' ? Math.tan((5 * Math.PI) / 180) : 0;
 const DEG = 180 / Math.PI;
+const WORLD_UP: readonly [number, number, number] = [0, 1, 0];
 
 const park = buildHeadlessPark();
 const world = park.world;
@@ -126,14 +139,15 @@ interface TopFit {
 interface SideFit {
   probes: number;
   miss: number;
-  /** Furthest the drawn side stands outside the collider's face, in her frame: she walks into the mesh by this. */
+  /** Furthest the drawn side stands outside the collider's face at a height her feet can be: she walks into the mesh by this. */
   worstOut: number;
   /** Furthest it stands inside: she stops this short of it. */
   worstIn: number;
   /**
    * Placement: the drawn cross-section's plan displacement from the footprint
-   * at her ankle, metres, from `offset = grow + shift · n̂` fitted round the
-   * perimeter; null with too few hits.
+   * at her ankle (the lowest height fitted), metres, from
+   * `offset = grow + shift · n̂` fitted round the perimeter; null with too few
+   * hits.
    */
   shift: number | null;
   /** Cosine between that displacement and the planet's outward lean there. */
@@ -141,20 +155,25 @@ interface SideFit {
   /** Size: how far the drawn section stands outside the footprint all round at her ankle (negative inside). */
   grow: number | null;
   /**
-   * Rotation: the drawn sides against the engine's own collider — the
-   * footprint extruded along her up, which is how every outdoor height is
-   * taken — degrees, from the faces' normals. ≈ 0 for a thing stood on the
-   * sphere as she is; ≈ the tilt for one drawn plumb.
+   * The drawn sides' lean against **her** up — she is drawn stood on the
+   * sphere at her feet (`faceOnGround`) — degrees, from the faces' normals:
+   * ≈ 0 for a thing stood on the sphere as she is (her body and it stay
+   * parallel as she walks up to it), ≈ the tilt for one drawn plumb.
    */
   lean: number | null;
   /** Cosine between that lean's direction and the planet's outward lean; null indoors or with no lean. */
   toPlanet: number | null;
   /** Degrees every drawn face tips the same way against her up (a taper), signed: positive faces look up. */
   taper: number | null;
-  /** The same fit against world Y: how the drawn sides stand in the world (≈ tilt stood on the sphere, ≈ 0 drawn plumb). */
+  /**
+   * The same fit against world `y` — the collider's own axis, since the
+   * engine's footprint is the same at every height: ≈ the tilt for a thing
+   * stood on the sphere, ≈ 0 for one drawn plumb. Its tangent is how far the
+   * drawn section drifts per metre her feet rise.
+   */
   worldLean: number | null;
   worldToPlanet: number | null;
-  /** Median over perimeter points of how far the drawn side moves between her lowest and highest measured heights, in her frame, metres. */
+  /** Median over perimeter points of how far the drawn side moves between the lowest and highest of her feet's heights probed there, metres. */
   spread: number;
   meshes: string[];
 }
@@ -441,38 +460,32 @@ for (const shape of shapes) {
     side: null,
   };
 
-  // --- the sides: in her frame, two passes ------------------------------------
-  // Every outdoor height is taken along the local up (`SolidHeights`), and she
-  // is drawn leaned onto the sphere at her feet (`faceOnGround`), so the
-  // engine's collider is its footprint extruded along *her* up, not world Y.
-  // Each probe is a ray across the face in the tangent plane at one of her
-  // heights above the ground beside it. The first pass keeps, as the solid's
-  // own, its top's mesh and every mesh met by a fair share of rays; the second
-  // measures against those alone, so a bench beside a wall is not read as the
-  // wall sticking out.
+  // --- the sides: at her feet, two passes --------------------------------------
+  // The engine asks whether her *feet* are inside a footprint, at whatever
+  // height they are — so each probe is a world-horizontal ray across the face
+  // at a height her feet can be beside it. The first pass keeps, as the
+  // solid's own, its top's mesh and every mesh met by a fair share of rays;
+  // the second measures against those alone, so a bench beside a wall is not
+  // read as the wall sticking out.
   const yRef = Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1;
   interface Probe { gx: number; gy: number; gz: number; up: [number, number, number]; tx: number; ty: number; tz: number; level: number; key: string }
   const probes: Probe[] = [];
   for (const [px, pz, nx, nz] of shape.perimeter()) {
     const ground = sample(px + nx * 0.3, pz + nz * 0.3, yRef);
     const up: [number, number, number] = space === SPACE_GARDEN ? upAt(px, ground, pz).toArray() : [0, 1, 0];
-    const along = nx * up[0] + nz * up[2];
-    let tx = nx - along * up[0];
-    let ty = -along * up[1];
-    let tz = nz - along * up[2];
-    const length = Math.hypot(tx, ty, tz);
-    tx /= length; ty /= length; tz /= length;
     const base = solidBaseAt(h, px, pz);
     const top = h.topIsAbsolute ? given(px, pz) : ground + h.topHeight;
-    for (const level of LEVELS) {
-      const y = ground + up[1] * level;
+    const levels: number[] = [...LEVELS];
+    if (top - ground < LANDING_REACH && top - ground > 0.15) levels.push(top - ground - 0.05);
+    for (const level of levels) {
+      const y = ground + level;
       if (y <= base + 0.02 || y >= top - 0.02) continue;
-      probes.push({ gx: px + up[0] * level - SHIFT, gy: y, gz: pz + up[2] * level, up, tx, ty, tz, level, key: `${px},${pz}` });
+      probes.push({ gx: px - SHIFT, gy: y, gz: pz, up, tx: nx, ty: 0, tz: nz, level, key: `${px},${pz}` });
     }
   }
   if (probes.length) {
     const across = (p: Probe, only?: (mesh: number) => boolean) =>
-      soup.segment(p.gx + p.tx * REACH, p.gy + p.ty * REACH, p.gz + p.tz * REACH, -p.tx, -p.ty, -p.tz, 2 * REACH, p.up, SIDE_MAX_NY, only);
+      soup.segment(p.gx + p.tx * REACH, p.gy, p.gz + p.tz * REACH, -p.tx, 0, -p.tz, 2 * REACH, WORLD_UP, SIDE_MAX_NY, only);
     const firstHits = new Map<string, number>();
     let hits = 0;
     for (const p of probes) {
@@ -510,13 +523,12 @@ for (const shape of shapes) {
       } else if (own.size) {
         // Started inside the drawn thing: looking outward from the face, the
         // first of its own sides met is one it leaves by.
-        const out = soup.segment(p.gx, p.gy, p.gz, p.tx, p.ty, p.tz, PROTRUDE, p.up, SIDE_MAX_NY, accept);
+        const out = soup.segment(p.gx, p.gy, p.gz, p.tx, 0, p.tz, PROTRUDE, WORLD_UP, SIDE_MAX_NY, accept);
         if (out && out.facing > 0) offset = out.t;
       }
       if (offset === null) { miss += 1; continue; }
       offsets.push(offset);
-      const plan = Math.hypot(p.tx, p.tz);
-      byLevel.set(p.level, [...(byLevel.get(p.level) ?? []), [p.tx / plan, p.tz / plan, offset]]);
+      byLevel.set(p.level, [...(byLevel.get(p.level) ?? []), [p.tx, p.tz, offset]]);
       byPoint.set(p.key, [...(byPoint.get(p.key) ?? []), [p.level, offset]]);
     }
     const outward = Math.hypot(cx, cz);
