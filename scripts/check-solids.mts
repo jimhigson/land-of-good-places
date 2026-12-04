@@ -183,8 +183,9 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  * - `riders-sit-on-her` (park): a child of the crowd takes a seat in the
  *   carriage she is standing on (`ParkTrain.upOn` always no), and a rider is
  *   in the crowd's push-apart again (`NpcSystem.walledOff` always no) —
- *   clause 13's standing on it must find her put off it. Seed 5 boards no
- *   child there while she stands: run it on seed 2 (`LGP_SEED=2`).
+ *   clause 13's jumping on it must find her put off carriage 3 by a child
+ *   sat down in it, and riders are solid a rider shoving her. Seed 5 boards
+ *   no child there while she stands: run it on seed 2 (`LGP_SEED=2`).
  * - `riders-push-her` (park): only a rider in the crowd's push-apart again,
  *   a walking child like any other (`NpcSystem.walledOff` always no) —
  *   clause 13's riders are solid must find a shove from a rider while she
@@ -2861,12 +2862,15 @@ if (inPart('park')) {
         const herNudge = player.nudge;
         let watching = false;
         let shoves = 0;
+        /** Of {@link shoves}, those that reached her walking — not standing still, where she is furniture. */
+        let walkingShoves = 0;
         let worstShove = '';
         let worstShoveBy = 0;
         player.nudge = (dx: number, dz: number, fromASeat?: boolean): void => {
           const p = player.position;
           if (watching && !world.npcs.all.some((character) => !onTheTrain(character) && Math.hypot(character.position.x - p.x, character.position.z - p.z) < PLAYER_SEPARATION + 0.05)) {
             shoves += 1;
+            if (!player.isStandingStill) walkingShoves += 1;
             const by = Math.hypot(dx, dz);
             if (by > worstShoveBy) {
               worstShoveBy = by;
@@ -2998,7 +3002,7 @@ if (inPart('park')) {
         player.nudge = herNudge;
         if (!asked) note('clause 13: no child rode in a car beside a platform at the three stops asked, so riders are solid asserted nothing on this seed');
         say(!asked || (closest >= touching - SKIN && putDownOk), `riders are solid: ${asked || 'NO CHILD RIDING beside a platform, so nothing asked'}${asked ? ` — the two radii ${touching.toFixed(2)} m, less ${SKIN} m, over ${frames} frames; the nearest she came walking ${walks.join('; ')}; ${putDown}` : ''}`);
-        say(!asked || shoves === 0, `a child riding never pushes her: ${asked ? `${shoves} shoves from the crowd's push-apart with only riders near her, over all of that` : 'NO CHILD RIDING, so nothing asked'}${worstShove ? `, the worst ${worstShove}` : ''}`);
+        say(!asked || shoves === 0, `a child riding never pushes her: ${asked ? `${shoves} shoves from the crowd's push-apart with only riders near her, over all of that, ${walkingShoves} of them while she was walking` : 'NO CHILD RIDING, so nothing asked'}${worstShove ? `, the worst ${worstShove}` : ''}`);
       }
       // Nobody left holding it, her line with her at the gate: it goes on.
       hold(false);
