@@ -9,10 +9,14 @@
  *
  * 1. **Walk surfaces**: a platform's height against the drawn top under it —
  *    `lean` the angle between them, `worst` the height error over it.
- * 2. **Side lean**: the drawn sides against the engine's own collider (the
- *    footprint extruded along her up). `body` is what that lean moves the
- *    drawn side across her height — from her ankle to her head or the solid's
- *    top — which no footprint can follow.
+ * 2. **Side drift**: the engine asks every side question at her feet against
+ *    a footprint that is the same at every height, so a drawn side that leans
+ *    in the world (`worldLean`) is matched at one height only. `drift` is how
+ *    far that lean carries the drawn section across the band her feet use
+ *    beside it — ankle to a jump's apex, or to its top if lower — which no
+ *    such footprint can follow; `spread` is the same thing measured
+ *    directly, the median over its perimeter. `her°` is the lean against her
+ *    own up: ≈ 0 when it leans with her, ≈ the tilt when drawn plumb.
  * 3. **Top lean**: a collider's top against its drawn top, where the drawn top
  *    is level in world `y` while the engine's top is level about the planet
  *    (`|lean − tilt|` within {@link PLUMB_TOP}): a top drawn plumb.
@@ -32,9 +36,9 @@ const PLUMB_TOP = 1.5;
 const TILT_FLOOR = 3;
 /** A side lean below this many degrees is noise in the fit, not a lean. */
 const LEAN_FLOOR = 2;
-/** Her ankle and her head, the band a side lean acts over. */
+/** Her ankle, and her feet at a jump's apex: the band a side's drift acts over. */
 const ANKLE = 0.1;
-const HEAD = 1.6;
+const APEX = 1.25;
 const MERGED_KINDS = 3;
 
 interface TopFit { anchored: boolean; centre: number | null; lean: number; n: number; beyond: number; worst: number; worstAt: [number, number]; mesh: string }
@@ -100,15 +104,15 @@ interface KindRow {
   kind: string;
   count: number;
   outdoor: number;
-  // side lean
+  // side drift
   leaned: number;
-  leanWorst: number;
-  leanBody: number;
-  leanTilt: number;
-  leanToPlanet: number | null;
-  leanWorld: number | null;
-  leanWhere: string;
-  leanMedian: number[];
+  drift: number;
+  driftWorld: number;
+  driftTilt: number;
+  driftHer: number | null;
+  driftSpread: number;
+  driftWhere: string;
+  spreads: number[];
   // top lean (drawn plumb)
   plumbTops: number;
   plumbTopWorst: number;
@@ -129,7 +133,7 @@ const kinds = new Map<string, KindRow>();
 for (const doc of docs) for (const solid of doc.solids) {
   const kind = kindOf(solid);
   const row: KindRow = kinds.get(kind) ?? {
-    kind, count: 0, outdoor: 0, leaned: 0, leanWorst: 0, leanBody: 0, leanTilt: 0, leanToPlanet: null, leanWorld: null, leanWhere: '', leanMedian: [],
+    kind, count: 0, outdoor: 0, leaned: 0, drift: 0, driftWorld: 0, driftTilt: 0, driftHer: null, driftSpread: 0, driftWhere: '', spreads: [],
     plumbTops: 0, plumbTopWorst: 0, plumbTopLean: 0, plumbTopWhere: '', shifts: [], shiftWorst: 0, shiftToPlanet: null, shiftWhere: '', shiftMerged: false,
     unanchored: 0, soft: solid.soft, moving: solid.moving,
   };
@@ -138,18 +142,18 @@ for (const doc of docs) for (const solid of doc.solids) {
   if (solid.space !== 'garden') continue;
   row.outdoor += 1;
   const side = solid.side;
-  if (side?.lean !== null && side?.lean !== undefined) {
-    row.leanMedian.push(side.lean);
-    const tall = Math.min(Number.isFinite(solid.height) ? Math.max(solid.height, ANKLE) : HEAD, HEAD);
-    const body = Math.max(0, tall - ANKLE) * Math.tan((side.lean * Math.PI) / 180);
-    if (side.lean >= LEAN_FLOOR) row.leaned += 1;
-    if (body > row.leanBody) {
-      row.leanBody = body;
-      row.leanWorst = side.lean;
-      row.leanTilt = solid.tilt;
-      row.leanToPlanet = side.toPlanet;
-      row.leanWorld = side.worldLean;
-      row.leanWhere = at(doc.seed, solid.x, solid.z);
+  if (side && side.probes > side.miss) row.spreads.push(side.spread);
+  if (side?.worldLean !== null && side?.worldLean !== undefined) {
+    const band = Math.min(Number.isFinite(solid.height) ? Math.max(solid.height, ANKLE) : APEX, APEX) - ANKLE;
+    const drift = Math.max(0, band) * Math.tan((side.worldLean * Math.PI) / 180);
+    if (side.worldLean >= LEAN_FLOOR) row.leaned += 1;
+    if (drift > row.drift) {
+      row.drift = drift;
+      row.driftWorld = side.worldLean;
+      row.driftTilt = solid.tilt;
+      row.driftHer = side.lean;
+      row.driftSpread = side.spread;
+      row.driftWhere = at(doc.seed, solid.x, solid.z);
     }
   }
   if (side?.shift !== null && side?.shift !== undefined) {
@@ -175,11 +179,11 @@ for (const doc of docs) for (const solid of doc.solids) {
 const median = (values: number[]): number => (values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]! : 0);
 const flags = (row: KindRow): string => `${row.soft ? ' soft-topped' : ''}${row.moving ? ' moving' : ''}`;
 
-// --- 2. side lean -------------------------------------------------------------------
-console.log(`\n2. SIDE LEAN — drawn sides against the collider extruded along her up (body = the drift over her ankle-to-head band, m; lean ≥ ${LEAN_FLOOR}° counted):`);
-console.log(`   ${pad('kind', 30)} ${pad('leaned/out', 11)} ${pad('body m', 7)} ${pad('lean°', 6)} ${pad('tilt°', 6)} ${pad('toPlanet', 8)} ${pad('world°', 7)} ${pad('median°', 8)} where`);
-for (const row of [...kinds.values()].filter((r) => r.leaned > 0).sort((a, b) => b.leanBody - a.leanBody)) {
-  console.log(`   ${pad(row.kind, 30)} ${pad(`${row.leaned}/${row.outdoor}`, 11)} ${pad(row.leanBody.toFixed(2), 7)} ${pad(row.leanWorst.toFixed(1), 6)} ${pad(row.leanTilt.toFixed(1), 6)} ${pad(row.leanToPlanet === null ? '-' : num(row.leanToPlanet), 8)} ${pad(row.leanWorld === null ? '-' : row.leanWorld.toFixed(1), 7)} ${pad(median(row.leanMedian).toFixed(1), 8)} ${row.leanWhere}${flags(row)}`);
+// --- 2. side drift ------------------------------------------------------------------
+console.log(`\n2. SIDE DRIFT — a drawn side leaning in the world against a footprint that is the same at every height (drift m over her feet's band, ankle to ${APEX} m; world lean ≥ ${LEAN_FLOOR}° counted):`);
+console.log(`   ${pad('kind', 30)} ${pad('leaned/out', 11)} ${pad('drift m', 8)} ${pad('world°', 7)} ${pad('tilt°', 6)} ${pad('spread m', 9)} ${pad('her°', 5)} ${pad('med spread', 10)} where`);
+for (const row of [...kinds.values()].filter((r) => r.leaned > 0).sort((a, b) => b.drift - a.drift)) {
+  console.log(`   ${pad(row.kind, 30)} ${pad(`${row.leaned}/${row.outdoor}`, 11)} ${pad(row.drift.toFixed(2), 8)} ${pad(row.driftWorld.toFixed(1), 7)} ${pad(row.driftTilt.toFixed(1), 6)} ${pad(row.driftSpread.toFixed(2), 9)} ${pad(row.driftHer === null ? '-' : row.driftHer.toFixed(1), 5)} ${pad(median(row.spreads).toFixed(2), 10)} ${row.driftWhere}${flags(row)}`);
 }
 
 // --- 3. top lean --------------------------------------------------------------------

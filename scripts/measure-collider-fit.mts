@@ -107,6 +107,10 @@ const SIDE_MAX_NY = 0.7;
 const PROTRUDE = 2;
 /** Fewest side hits a lean is fitted from. */
 const LEAN_MIN_HITS = 8;
+/** Least variance of the hit faces' plan normals (largest direction) for a fit to separate lean from taper. */
+const LEAN_MIN_SPREAD = 0.1;
+/** Largest `sin` of a lean a fit may report: past this it has fitted noise, not a prism. */
+const LEAN_MAX_SIN = Math.sin((50 * Math.PI) / 180);
 const MUTATE = process.env['MUTATE'] ?? '';
 const SHIFT = MUTATE === 'shift' ? 0.1 : 0;
 const LIFT = MUTATE === 'lift' ? 0.03 : 0;
@@ -403,9 +407,27 @@ const fitTop = (points: readonly [number, number][], centre: [number, number], g
   return { anchored: true, centre: null, lean, n, beyond, worst, worstAt, mesh };
 };
 
-/** Least squares `ny = a + bx·hx + bz·hz` (a small ridge on b keeps a one-sided wall solvable). */
-const fitLean = (faces: readonly [number, number, number][]): [number, number, number] | null => {
+/**
+ * Least squares `ny = a + bx·hx + bz·hz` (a small ridge on b keeps a
+ * one-sided wall solvable). Null with too few faces, with plan normals that
+ * all point one way (then `a` and `b` cannot be told apart), or with
+ * `|b| > maxB` (no fit a drawn prism could give).
+ */
+const fitLean = (faces: readonly [number, number, number][], maxB = Infinity): [number, number, number] | null => {
   if (faces.length < LEAN_MIN_HITS) return null;
+  let mx = 0;
+  let mz = 0;
+  for (const [hx, hz] of faces) { mx += hx; mz += hz; }
+  mx /= faces.length;
+  mz /= faces.length;
+  let cxx = 0;
+  let czz = 0;
+  let cxz = 0;
+  for (const [hx, hz] of faces) { cxx += (hx - mx) ** 2; czz += (hz - mz) ** 2; cxz += (hx - mx) * (hz - mz); }
+  cxx /= faces.length;
+  czz /= faces.length;
+  cxz /= faces.length;
+  if ((cxx + czz) / 2 + Math.hypot((cxx - czz) / 2, cxz) < LEAN_MIN_SPREAD) return null;
   // Normal equations for [a, bx, bz].
   const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const v = [0, 0, 0];
@@ -423,7 +445,8 @@ const fitLean = (faces: readonly [number, number, number][]): [number, number, n
   const d = det(m);
   if (Math.abs(d) < 1e-9) return null;
   const solve = (k: number): number => det(m.map((row, i) => row.map((cell, j) => (j === k ? v[i]! : cell)))) / d;
-  return [solve(0), solve(1), solve(2)];
+  const fit: [number, number, number] = [solve(0), solve(1), solve(2)];
+  return Math.hypot(fit[1], fit[2]) > maxB ? null : fit;
 };
 
 const tiltAt = (x: number, y: number, z: number): number => {
@@ -536,8 +559,8 @@ for (const shape of shapes) {
       const b = Math.hypot(bx, bz);
       return space === SPACE_GARDEN && b > 1e-6 && outward > 1e-6 ? (bx * cx + bz * cz) / (b * outward) : null;
     };
-    const radial = fitLean(radialFaces);
-    const world = fitLean(worldFaces);
+    const radial = fitLean(radialFaces, LEAN_MAX_SIN);
+    const world = fitLean(worldFaces, LEAN_MAX_SIN);
     const ankle = [...byLevel.keys()].sort((p, q) => p - q).map((level) => fitLean(byLevel.get(level)!)).find((fit) => fit !== null) ?? null;
     const spreads: number[] = [];
     for (const levels of byPoint.values()) if (levels.length >= 2) spreads.push(Math.abs(levels[levels.length - 1]![1] - levels[0]![1]));
