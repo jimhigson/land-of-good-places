@@ -211,6 +211,18 @@ const NAP_FADE_SECONDS = 0.7;
 /** A corridor statue's plinth: its radius at the foot, and its height. */
 const STATUE_PLINTH_RADIUS = 0.95;
 const STATUE_PLINTH_TOP = 0.4;
+/**
+ * **The floor between two statues: her width, and room to turn round in.**
+ *
+ * Any gap she can hop into she must be able to walk out of, so the gap is
+ * sized from her, not from the corridor. At a 3.0 m pitch there was 1.10 m
+ * between two plinths, and she is 1.24 m (`PLAYER_RADIUS`, the same for every
+ * child): she could not walk in, but one hop at the gap's mouth dropped her
+ * into the wedge behind it, against the wall, where no arrow key moved her
+ * (re-review of #801, at (-594.00, 1116.92)). With this much over her width
+ * she walks into a gap and back out of it like any other bit of floor.
+ */
+const STATUE_GAP = 2 * PLAYER_RADIUS + 0.16;
 
 /**
  * **A corridor statue — a pet stood on a plinth — and the solids it is.**
@@ -232,7 +244,7 @@ const STATUE_PLINTH_TOP = 0.4;
  * Every number is measured off the model built here, so a resized pet moves
  * its solid with it. The model's origin is the floor under the plinth's middle.
  */
-function petStatue(kind: PetKind): { model: Group; top: number; parts: PropPart[] } {
+function petStatue(kind: PetKind): { model: Group; top: number; footprint: number; parts: PropPart[] } {
   const model = new Group();
   model.name = `hotel.petStatue.${kind}`;
   const plinth = solid(
@@ -249,6 +261,9 @@ function petStatue(kind: PetKind): { model: Group; top: number; parts: PropPart[
   return {
     model,
     top,
+    // The disc guests and doorways keep clear of: the plinth, or the pet if
+    // any of it reaches further (none does today; probe 34 asserts it).
+    footprint: Math.max(STATUE_PLINTH_RADIUS, reach),
     parts: [
       { x: 0, z: 0, radius: STATUE_PLINTH_RADIUS, top: STATUE_PLINTH_TOP },
       { x: 0, z: 0, radius: reach, top, topHalf: figure.topHalf },
@@ -4470,33 +4485,30 @@ export class HotelInterior {
     // solid as drawn: see {@link petStatue}, the one owner of what a statue is
     // and the solids it is.
     /**
-     * **The row's spacing is fitted, not typed.**
+     * **The row's spacing is derived, not typed: from her.**
      *
      * It was `-7.5 + index * 5`, which is centred for exactly four pets and
      * silently walks off the end for five: RiPika joining `PET_KINDS` put a
-     * plinth at x = 12.5 in a corridor whose wall is at 11.
+     * plinth at x = 12.5 in a corridor whose wall is at 11. Then it was fitted
+     * to a ±7.5 m span, which at six pets left 1.10 m between plinths — under
+     * her width, and a hop at the gap stranded her (see {@link STATUE_GAP}).
      *
-     * The row is fitted to {@link STATUE_ROW_HALF_SPAN} rather than to
-     * `CORRIDOR.halfX`, because the wall is not the binding constraint — the
-     * **doorway clearance zones** are, and they reach much further in than the
-     * masonry does. Fitting to `halfX` minus the plinth put the outermost pair
-     * at ±9.45 and `check:hotel` refused it: *"2 prop(s) block a doorway's
-     * clearance zone"*. So the span is the one the four-statue row already
-     * occupied and which that check already passes, and everything else is
-     * derived from it.
-     *
-     * Returns exactly 5 for four pets, so this is a no-op for the layout as it
-     * stood, and shrinks only as far as it must when there are more.
+     * So the pitch is two plinths and one {@link STATUE_GAP}, 3.3 m, and the
+     * row is centred: ±8.25 m for six pets. What bounds it is not the wall but
+     * the **doorway clearance zones** at the corridor's ends, which reach much
+     * further in than the masonry does — outermost statues at ±9.45 m once
+     * made `check:hotel` refuse with *"2 prop(s) block a doorway's clearance
+     * zone"*. That check is the guard: a pet more in `PET_KINDS` lengthens the
+     * row, and it says so if the ends reach a doorway.
      */
-    const STATUE_ROW_HALF_SPAN = 7.5;
-    const step = Math.min(5, (2 * STATUE_ROW_HALF_SPAN) / (PET_KINDS.length - 1));
+    const step = 2 * STATUE_PLINTH_RADIUS + STATUE_GAP;
     PET_KINDS.forEach((kind, index) => {
       const statue = petStatue(kind);
       const x = (index - (PET_KINDS.length - 1) / 2) * step;
       const z = -CORRIDOR.halfZ + 1.4;
-      // The plinth's disc is the footprint guests and doorways keep clear of;
-      // the parts are what she bumps.
-      this.props.place(shell, CORRIDOR, statue.model, { x, z, radius: STATUE_PLINTH_RADIUS, top: statue.top, parts: statue.parts });
+      // The footprint is what guests and doorways keep clear of; the parts are
+      // what she bumps.
+      this.props.place(shell, CORRIDOR, statue.model, { x, z, radius: statue.footprint, top: statue.top, parts: statue.parts });
     });
 
     // The runner from the lift to the door. It is also the plainest possible

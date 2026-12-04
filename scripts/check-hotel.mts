@@ -440,6 +440,14 @@ function deflection(worldX: number, worldZ: number): number {
 // answer for the furniture. (See `BOUNDARY_LEASH_REACH` in `Collision.ts`.)
 collision.setPlayBounds({ radius: 1e6, distanceToEdge: () => 1e6 });
 
+// The first pet statue where the corridor drew it, by name (`petStatue`), never
+// a typed spot: the row's pitch is derived from her width, and a literal here
+// went stale the last time it changed.
+hotel.hotelRoot.updateMatrixWorld(true);
+const firstStatue = new Vector3(NaN, NaN, NaN);
+hotel.hotelRoot.getObjectByName(`hotel.petStatue.${PET_KINDS[0]}`)?.getWorldPosition(firstStatue);
+if (Number.isNaN(firstStatue.x)) problems.push(`no corridor statue named hotel.petStatue.${PET_KINDS[0]} to probe`);
+
 const mustBeSolid: readonly [string, number, number][] = [
   // On the axis south of the arch (the imperial relayout) — the walk-through
   // runs entrance → statue medallion → under the arch, and you go round it.
@@ -471,7 +479,7 @@ const mustBeSolid: readonly [string, number, number][] = [
   // moves again, `dressBreakfast`'s table list is the owner to copy from.
   ['a breakfast table', BREAKFAST.originX - 6.4, BREAKFAST.originZ + 6.2],
   ['the buffet counter', BREAKFAST.originX + 1.5, BREAKFAST.originZ - 7.4],
-  ['a Floor 50 pet plinth', CORRIDOR.originX - 7.5, CORRIDOR.originZ - CORRIDOR.halfZ + 1.4],
+  ['a Floor 50 pet statue', firstStatue.x, firstStatue.z],
   ['a suite bedside table', SUITE.originX + (SUITE_BEDSIDE_X[0] ?? 0), SUITE.originZ + SUITE_BEDSIDE_Z],
 ];
 for (const [what, x, z] of mustBeSolid) {
