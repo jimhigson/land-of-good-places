@@ -68,7 +68,21 @@ Used by Player, NpcCharacter, SimPlayer.
 - [x] check:radial-hop, check:walk-metric, check:npc-hop (red on main, green here), in shard 1
 - [x] deck-fallthrough rim run green (ceilings -60/60/-157: 1.400, 127: 1.600, each = prediction)
 - [x] rebase onto main (#826 resolveMove)
-- [ ] mutation table (scratchpad mutate.py, running)
+- [x] mutation table (scratchpad mutate.py, on 036eef77; every one red):
+
+| mutation | red in | numbers |
+|---|---|---|
+| altitudeAbove -> y - groundY | gravity.test | 1.7179 m read for a 1.2 m radial height at 157 m |
+| riseInColumn -> metres | radial-hop, npc-hop, gravity.test | apex 1.1424 at 80 m (-0.0842); NPC 0.4097 at 157 m |
+| riseInColumn -> up.y*d | radial-hop, npc-hop, gravity.test | apex 1.0640 at 80 m; NPC 0.2872 at 157 m |
+| flightSideways -> 0 | radial-hop, npc-hop, lean test | across 0 (wanted 0.2227 at 40 m); lean push 0.5818 |
+| radialTravel unclamped | gravity.test | 0.162 m sideways on a landing put up onto a top (wanted 0) |
+| landing give-back removed (sim+NPC) | radial-hop, npc-hop, lean test | drift 0.0163 at 80 m; NPC 0.0285 at 157 m |
+| realStep dropped | walk-metric, npc-hop, gravity.test | outward at 157 m covers 0.3366; NPC 0.3907 |
+| chartStep divides | walk-metric, npc-hop, gravity.test | outward 1.5539 at 120 m; NPC 2.2023 at 157 m |
+| chartStep scales whole step | walk-metric, npc-hop, gravity.test | tangential 0.2431 at 157 m |
+| indoor branch dropped (radial up indoors) | gravity.test | lobby altitude 0.377 for 1.5; rise 1.194 for 0.3 |
+| flight ground sampled post-rise (Player/Sim) | deck-fallthrough | before the fix: ceiling 0.800, "down a 0.900 deck at 15 fps lost the surface at x=1.51: deck 7.450, sampler 0.121" (origin ramp, x0=0) |
 - [x] unit-world #832 clause: test/collision/radialFallBesideLean.test.ts. 60 fps: push <1 mm,
   wedge 0.0119 (landing frame) <= WEDGE_DEPTH. world-y 0.5214 m, held-lag 0.0493 m. NOT asserted:
   12 fps downhill wedge 0.1475, 30 fps 0.0618 (landing give-back lag) — report to #832.
