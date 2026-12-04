@@ -75,7 +75,7 @@ import { Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { onTheTrain, PLAYER_SEPARATION } from '../src/entities/npc/NpcSystem.ts';
 import type { NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
-import { indexDrawnTops } from './lib/drawnTops.mts';
+import { indexDrawnTops, SOFT_TOPPED, softTopped } from './lib/drawnTops.mts';
 import { reachWithJumps, joinsMain, runAndJump, type ReachCost, type ReachedTop, type Stand } from './lib/solidReach.mts';
 import type { FrameContext } from '../src/core/types.ts';
 import { Player, type RideHolder } from '../src/entities/Player.ts';
@@ -1006,27 +1006,12 @@ if (SKIP_CENSUS) {
 // ---------------------------------------------------------------------------
 if (spacesInPart.length) {
 console.log('\n2. DRAWN TOPS — where she lands on a solid, its drawn top is under her feet:');
-  /**
-   * Kinds whose top is not their mesh's highest point by a ruling, each with
-   * it. Foliage is soft — leaves are what she brushes through — so a solid
-   * under a plant stands to the solid and she stands in the leaves.
-   */
   // Every building's inside is hidden while she is in the park, which is where
   // this one world stands; the census stood her in each, so each is measured
   // as drawn while she is there. Spaces are disjoint in plan, so showing all
   // four roots at once draws nothing over another space's floor. A building
   // missing here reads "nothing drawn under her" at every landing in it.
   const drawn = indexDrawnTops(park.scene, [world.building.interiorRoot, world.hotel.hotelRoot, world.library.roomRoot, world.reptileHouse.hallRoot]);
-  const SOFT_OVER: Readonly<Record<string, string>> = {
-    'roof trough': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
-    'mall planter': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
-    bush: 'she stands in its leaves (the planters ruling); its solid is its crown over the clump',
-    'water fight hedge': 'its top is puffs of leaves (the planters ruling)',
-    tree: 'its top is the crown of leaves (the planters ruling)',
-    'shop counter': "the stock on display is the shop's dressing: she stands on the counter's board among it",
-    'palm at': 'its fronds are foliage',
-    "bed '": "a planting bed's plants are foliage",
-  };
   /**
    * Her feet: where she stands is a footprint, not a point — her two feet a
    * stance apart (`Player`'s dust trail puts them 0.14 m either side) and
@@ -1060,7 +1045,7 @@ console.log('\n2. DRAWN TOPS — where she lands on a solid, its drawn top is un
   const off: { kind: string; line: string }[] = [];
   for (const { space, top } of allReached) {
     const kind = top.solid.kind || top.solid.owner;
-    if (Object.keys(SOFT_OVER).some((k) => kind.startsWith(k))) {
+    if (softTopped(kind)) {
       foliage += 1;
       continue;
     }
@@ -1085,7 +1070,7 @@ console.log('\n2. DRAWN TOPS — where she lands on a solid, its drawn top is un
     off.length === 0,
     `${measured} landings on solids measured against the drawn scene: ${off.length} more than ${TOLERANCE} m off the drawn top${off.length ? `, by kind:\n      ${[...byKind].map(([k, lines]) => `${k} ×${lines.length}: ${lines[0]}`).join('\n      ')}` : ''}`,
   );
-  note(`clause 2 measured ${measured} of ${allReached.length} reached tops; ${foliage} were foliage-topped by ruling (${Object.entries(SOFT_OVER).map(([k, why]) => `${k}: ${why}`).join('; ')})${SKIP_CENSUS ? ' — and the census was skipped, so this asserted nothing' : ''}`);
+  note(`clause 2 measured ${measured} of ${allReached.length} reached tops; ${foliage} were foliage-topped by ruling (${Object.entries(SOFT_TOPPED).map(([k, why]) => `${k}: ${why}`).join('; ')})${SKIP_CENSUS ? ' — and the census was skipped, so this asserted nothing' : ''}`);
 }
 
 // ---------------------------------------------------------------------------

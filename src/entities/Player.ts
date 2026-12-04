@@ -625,6 +625,15 @@ export class Player implements GameSystem {
    * property is load-bearing — do not add a way of moving her that skips it.
    */
   readonly previousPosition = new Vector3();
+  /**
+   * **Where her feet were the last time she was resolved** — so the next
+   * resolve knows how far they have risen or fallen since, and a solid that
+   * leans with the planet is met along the way rather than jumped across
+   * (`CollisionWorld.resolveMovement`'s `deltaY`). `NaN` after a teleport,
+   * collapsed with {@link previousPosition}: feet that arrived from another
+   * place did not travel.
+   */
+  private resolvedFeet = Number.NaN;
   /** Scratch point for the auto-hop lookahead — see `wouldAutoHopClear` below. */
   private readonly hopProbe = new Vector3();
   /** Her feet, where the auto-hop judges a wall's height from. */
@@ -985,6 +994,7 @@ export class Player implements GameSystem {
     this.position.y = terrainHeight(spawn.x, spawn.z);
     this.groundHeight = this.position.y;
     this.previousPosition.copy(this.position);
+    this.resolvedFeet = Number.NaN;
     this.group.position.copy(this.position);
   }
 
@@ -1092,6 +1102,7 @@ export class Player implements GameSystem {
     }
     this.position.set(x, y, z);
     this.previousPosition.copy(this.position);
+    this.resolvedFeet = Number.NaN;
     // Collapsed onto the destination for exactly the reason `previousPosition`
     // is: a sampling reference carried across a 848 m change of space is a
     // reference to a surface in the world she just left.
@@ -1320,6 +1331,10 @@ export class Player implements GameSystem {
    *   her walk (`walkingOntoStep`), asked from the same carried reference this
    *   sets up.
    *
+   * - how far her feet have risen or fallen since she was last resolved, by
+   *   her walk or a shove ({@link resolvedFeet}), so a solid that leans is met
+   *   along the way (`resolveMovement`'s `deltaY`).
+   *
    * What differs is the caller's: `dt` (her frame's, for the walk; none for a
    * shove) and `onStep`, the walk's ground following.
    *
@@ -1334,7 +1349,8 @@ export class Player implements GameSystem {
     this.moveGroundY = this.moveReference;
     this.moveFromX = this.position.x;
     this.moveFromZ = this.position.z;
-    return this.collision.resolveMovement(
+    const feetNow = following ? Math.max(this.position.y, this.groundHeight) : this.position.y;
+    const result = this.collision.resolveMovement(
       this.position,
       dx,
       dz,
@@ -1345,7 +1361,10 @@ export class Player implements GameSystem {
       stepping ? this.stepCeilingHere : undefined,
       KID_HEIGHT,
       following ? Math.max(this.position.y, this.groundHeight) : undefined,
+      Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
     );
+    this.resolvedFeet = feetNow;
+    return result;
   }
 
   /**
@@ -1409,6 +1428,7 @@ export class Player implements GameSystem {
   setRidePose(x: number, y: number, z: number, facing: number, pitch = 0): void {
     this.position.set(x, y, z);
     this.previousPosition.copy(this.position);
+    this.resolvedFeet = Number.NaN;
     this.groundHeight = y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1433,6 +1453,7 @@ export class Player implements GameSystem {
   setRideFrame(position: Vector3, orientation: Quaternion, facing: number): void {
     this.position.copy(position);
     this.previousPosition.copy(this.position);
+    this.resolvedFeet = Number.NaN;
     this.groundHeight = position.y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1578,6 +1599,7 @@ export class Player implements GameSystem {
     this.verticalVelocity = velocity?.y ?? 0;
     this.position.set(spot.x, spot.y, spot.z);
     this.previousPosition.copy(this.position);
+    this.resolvedFeet = Number.NaN;
     // The surface under her, not the height she is let go at: the slide's
     // little drop is gravity's to close, from the floor's own reference.
     this.groundHeight = spot.floor;
