@@ -215,3 +215,30 @@ Screenshots are on the qa-screenshots branch under claw-machine/4-dec/.
   - (b) Lose ink on the pile and capsules (-14k) **and** have the Artist make the
     capsules low-poly. Even then it is over.
 - **STOPPED on tris, as instructed.** Nothing has been degraded.
+
+## 4 Dec, later: coordinator's three conditions (option (a), re-measure the ceiling). STOPPED on condition 1
+
+Head c1758b14 (pushed): her dissolve's programs are warmed behind the cover into the arcade and its
+clones are kept (was 29 ms M4 / 72 ms 4x at the fade); `check:claw-machine-browser` now counts programs
+from Play to home, proved red with the warm off (87 -> 90 desktop, 120 -> 123 phone). The loose
+capsules join the at-rest bake while all lie on their spots (`ClawGame.capsulesHome`).
+
+Frame time, shipped build, `?perf=1` cpu (main thread incl. render calls), seed 5:
+- arcade idle, 4x throttle: p50 3.8-4.4, p99 5.6-5.8 ms. Mid-round (after Play), 4x: p50 2.9-3.0, p99 4.7-5.2.
+- garden control, phone 4x: 29.4 / 39.4 ms (doc's stand-in park: 31.0 / 43.0): the instrument is right.
+- **FAIL: the first Play press of a visit is one frame of 161-176 ms (M4 Pro) / 612-624 ms (4x).**
+  The second press is clean (<= 1.5 / 6.6 ms): the director remembers the eye.
+  Cause (CDP profile, dev, 1x): the close-up's first solve. `approachClear` (10 samples x 6 rays a step)
+  and `eyeTooClose` (6 rays a candidate) brute-force every triangle of the machine's baked body and its
+  ink (~25k tris, one bounding volume each). eyeTooClose 136 ms incl, approachClear 127, intersectObjects 181.
+  Plus 25 live-part geometries uploaded at first Play (bake hid them): a separate ~40 ms frame on dev.
+  Proposed: (a) split big occluder meshes into spatial chunks when collecting occluders (same triangles,
+  same answers); (b) then warm the claw shot on entering the room (`ExhibitCamera.warm`); upload the live
+  parts' geometry behind the entry cover. Waiting for the coordinator's call.
+
+Counts at check:render-budget's viewport (1000x700 DPR 1): arcade 95 draws / 103,620 tris; without the
+claw 85 / 60,868. Claw parts: body (cabinet+pile) 12,428; body ink 12,334; glows 1,726 (3 draws);
+marquee+glass+shine 192 (3); at-rest bake (moving parts + 11 capsules) 8,234 + ink 7,838 (2).
+Capsule merge: -4 draws, 0 tris. A/B at room distance: 0.1% of the machine's pixels differ (ink edge order).
+check-render-budget.mts NOT yet edited (condition 3 waits on condition 1).
+Scratch: .cache/claw/{frametime,presscost,spike2,playcost,parts,restab,restcrop,links}.mts.
