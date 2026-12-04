@@ -292,3 +292,10 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   main 6c92ac0d (clean). Scripts/chains intact; 3-dot audit clean (66 files, 0 deleted, all explained).
   On the merged head: tsc 0, typecheck:test 0, check:hotel 0, check:exits 0. Detector re-proved red on the new Player
   with the old 3.0 m pitch (STATUE_GAP = 3.0 - 2*plinth): probe 34 15/45 stranded, probe 33 corridor 80 ways in.
+- bed8e0c0: CI run 47399593564 CANCELLED BY THE COORDINATOR to let #841 (turns main green) through first.
+  WAIT for the coordinator to say #841 merged; then merge main (rerere off, parse scripts, 3-dot audit), push
+  -> fresh CI. Local on bed8e0c0: tsc, typecheck:test, check:hotel, check:exits, check:library all 0;
+  collider-fit = main's own 30 arcade kinds (identical to #792+main), none of ours. PR body round 2 published
+  (scratchpad/pet-801/pr-body-r2.md has @@SHA@@/@@CI@@ placeholders for the CI section).
+  Preview: none newer than 518ef02 (preview job never ran on cancelled heads). Corridor evidence: /hotel-suite,
+  hold ArrowUp+ArrowLeft ~2.3 s -> mid-row; scratchpad/pet-801/preview-r2/walk.mjs (headless, swiftshader).
