@@ -196,7 +196,9 @@ export class Station {
    * the group's parent, `ParkTrain.group`, is never moved. Its origin is the
    * ground at the stand point; its local +X runs across the platform and +Z
    * along it. One owner: the deck and the bench are drawn in it, and the walk
-   * surface ({@link deck}) and the bench's solid (`addDrawn`) are read off it.
+   * surface ({@link deck}) is read off it. The bench's solid is placed in the
+   * same frame (`solidInFrame`) but stands plumb, as every raised solid does
+   * until falls follow the planet's local up (#832 slice 3, #621).
    */
   private readonly drawing: Matrix4;
   /** The deck she walks: its drawn top, read off {@link drawing} (#805, #832). */
