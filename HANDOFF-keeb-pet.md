@@ -279,3 +279,10 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   + main b4b8b4be without this branch (scratch worktree, removed). This branch adds 112 solids, none over.
 - Local on e0e39b6d: tsc 0, typecheck:test 0, check:hotel 0, check:library 0, check:exits 0, arcade test 5/5;
   check:solids only the station bench (#792's). Next: PR body, CI, preview, hand back.
+- #792 MERGED to main as squash 1b411321 (tree == #792's final 1205ca04, 0 diff lines). PR base is now main.
+  A direct merge of the squash conflicts on 36 files (AA: #792 carried #795 only up to 63fff181; #795's head has
+  ~25 commits since, incl. ddaf8e45 the figure kit #801 needs) — so instead: 6e5399e9 merged 1205ca04 WITH history
+  (clean, changed nothing), then 4d5a79c7 merged main -s ours (its tree is 1205ca04's). Tree == 538884ee (0 lines).
+  Audit: every file in `git diff origin/main...HEAD` (66, 0 deleted) has a non-merge commit in 1205ca04..HEAD;
+  parsed scripts: none lost vs ours/main/#795, all 34 && chains' steps present (check: 18).
+  Main's shard 3 is red on four station/bridge traps until an exemption PR lands (coordinator, 4 Dec).
