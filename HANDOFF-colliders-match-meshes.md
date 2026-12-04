@@ -124,3 +124,10 @@ Also in scope: hotel stair treads (+0.22 m), head-height probe for canopies, bet
 - DONE 6161da7a `scripts/check-collider-fit.mts` + generated `scripts/collider-fit-baseline.mts` (279 over + 18 within slack), `check:shard-18` (chain-coverage OK). Green exit 0 in 85 s; MUTATE=shift → 132 NEW/WORSE, exit 1.
 - PR #834 opened (slice 1). TODO: local build + test:procgen + check; CI green; send PR + sha to the coordinator.
 - Later: `checkSubstepBudget` should count maxShear × a frame's longest rise once anything leans (slice 3). Instrument's `labelOf` keys station platform on `surfaceY` equality — update in slice 2.
+
+### #834 review: changes requested, then fixed (4 Dec)
+1. **One bad solid must fail.** 9c8c55e2 adds a `placeOne` measure (each kind's worst single solid's placement, against FOOT_HALF_WIDTH) and `MUTATE=shift-one` (seed 5's first crate, 0.15 m east). Baseline re-taken in 0162b972 (224 placeOne entries; nothing else moved). Green exit 0; shift-one exit 1 with exactly `WORSE placeOne|crate 0.150 vs 0.10`; shift exit 1 with 259 regressions. The coverage line says a second solid in a kind already in the baseline, off by less than its worst, is not caught.
+2. **One owner of "drawn".** bf43ad05: `drawnMeshName` in `lib/drawnTops.mts`, used by `triangleSoup.mts`, which also throws on skinned, batched or morphed meshes and on a partial drawRange.
+3. **addDrawn's foot.** c6deef41: `DrawnSolid.foot`. The axis point and footprint are at the foot. A base below the foot throws; a base at the foot is not banded. Three unit cases plus two mutations went red.
+- NEXT: run local check, test:procgen and build (running), then CI green, then send the sha to the coordinator and reply on the PR. Slice 2 has already been rebased onto 9c8c55e2.
+- Still open for slice 3: close the 0.128 m head-in-canopy gap (20° lean) and the 0.284 m gap (30° lean) in `ceilingAt`/`contactWith`'s band test with the head-height probe.
