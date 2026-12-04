@@ -1246,9 +1246,20 @@ export class NpcSystem implements GameSystem {
    *   children on their cushions): the player takes it all, through
    *   `Player.nudge`, so the child stays exactly on her cushion.
    * - **both**: neither can move, so neither is moved.
-   * - **a child riding the train is furniture** like one on a cushion: the
-   *   train places her in her seat every frame, so a player who has jumped up
-   *   onto the carriage beside her takes the whole correction.
+   * - **a child riding the train pushes nobody, and nobody pushes her**
+   *   ({@link walledOff}): the train places her in her seat every frame, and
+   *   she is solid to the player as the carriage she sits in is — a body in
+   *   the world round her seat (`ParkTrain.riderBodies`), met by the player's
+   *   walk, which touches it and goes no further. This pass keeps two bodies
+   *   1.52 m apart, nothing like touching, and pushes; as furniture here (the
+   *   player taking the whole correction, as for a cushion) she did harm both
+   *   ways. Stood up on the carriage, the player
+   *   was nudged along its top — the 1.52 m the two keep apart reaches most of
+   *   a carriage — until a backrest turned the nudge sideways and off its
+   *   side (#817, seed 6). On the platform, walking into a standing carriage
+   *   with a child sat on its near side, she was shoved back out of the tub
+   *   her own step had just put her a little way into, and back in, every few
+   *   frames, up to 0.37 m inside its side (#807, seeds 5, 6 and 12).
    * - **a player standing still is furniture** (`Player.isStandingStill`): a
    *   child walking past her goes round her, and she is not shoved. Waiting
    *   on a platform for the train, the children walking up to their own
@@ -1274,8 +1285,13 @@ export class NpcSystem implements GameSystem {
       // scripted one's is a bus seat, and this is the pass that would shove the
       // player's own seatmate out through the bodywork beside her.
       if (character.climbing || character.scripted) continue;
+      // A rider is a solid in the world, not a push (`walledOff`).
+      if (this.walledOff(character)) continue;
       // Two pieces of furniture: nobody can step aside, so nobody is moved.
-      const childSeated = character.seated || onTheTrain(character);
+      // A rider never gets here (`walledOff`); `check:solids`' riders-push-her
+      // lets one through, a walking child like any other, to see the clause
+      // catch it pushing her.
+      const childSeated = character.seated;
       if (childSeated && playerRiding) continue;
       // A child standing at her place to wait for the train
       // (`NpcCharacter.holdsGround`) is furniture to the walking player, who
@@ -1307,7 +1323,9 @@ export class NpcSystem implements GameSystem {
         const whole = Math.hypot(wholeX, wholeZ);
         const cap = whole > maxPush ? maxPush / whole : 1;
         if (childSeated || childHolding) {
-          player.nudge(wholeX * cap, wholeZ * cap);
+          // From a seated child, what she sits on is taken: no step to the
+          // player, so the shove holds her off it (`Player.nudge`).
+          player.nudge(wholeX * cap, wholeZ * cap, character.seated);
         } else {
           character.position.x -= wholeX * cap;
           character.position.z -= wholeZ * cap;
@@ -1324,6 +1342,18 @@ export class NpcSystem implements GameSystem {
       character.position.z -= dz;
       player.nudge(dx, dz);
     }
+  }
+
+  /**
+   * **Is this child of the crowd riding the train** — sat inside a carriage,
+   * placed in her seat by the train every frame, and solid there to the
+   * player as the carriage is (`ParkTrain.riderBodies`)? Then she and the
+   * player never push each other, wherever the player is: up on the carriage
+   * (#817) or walking into it from the platform (#807). She meets the player
+   * by touching, never further. See {@link separateFromPlayer}.
+   */
+  private walledOff(character: NpcCharacter): boolean {
+    return onTheTrain(character);
   }
 
   /**
@@ -1881,8 +1911,12 @@ function pickColours(rng: Rng): KidColours {
   };
 }
 
-/** Is this child riding the train — in a seat it places her in every frame (`ParkTrain.carryPassengers`)? */
-function onTheTrain(character: NpcCharacter): boolean {
+/**
+ * Is this child riding the train — in a seat it places her in every frame
+ * (`ParkTrain.carryPassengers`)? The one owner of the question: the train is
+ * told about every child but these ({@link NpcSystem.onTheLine}).
+ */
+export function onTheTrain(character: NpcCharacter): boolean {
   const seat = (character.driver as Partial<TrainPassenger>).trainSeat;
   return seat !== null && seat !== undefined;
 }
