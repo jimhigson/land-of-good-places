@@ -66,6 +66,26 @@ check:exits, so check:solids (the bench, #807/#826) and check:solids-park
 (#807/#826) and the bridge slot (check:solids-park, #820). All three PRs are
 still OPEN (checked 4 Dec).
 
+## 4 Dec, later — crystals back NW, map-indoors arcade case
+- ebd8d208: the suite's west cluster is at 0.45 scale (0.87 m tall) in the
+  NW corner (-14.175, -7.375), radius 0.32 (its drawn reach). Each crystal
+  spot carries its own scale and radius (layout.ts SUITE_CRYSTAL_SPOTS); the
+  petBedSlots clearance and check:hotel 3c read them. check:hotel passes
+  (probe 33: 0 trapped, same ~ notes as before), check:exits passes (10022
+  exits), and the suite census is clean (228 jumps). At 0.48 the radius
+  reaches into the walls; at 0.52 the crystals go through the pet bed.
+  Visibility: from the default camera the first pet bed stands in front of
+  it, and two tips show through its canopy (qa-screenshots
+  suite-nw-cluster-*-ebd8d208.png). That's no better than the SW corner's
+  one tip; it's the coordinator's/Jim's call.
+- 2c22c2fa + 546e231d: check:map-indoors has an arcade case (part rest,
+  entry Game.enterArcadeSpawn). Buildings come from World.leavableBuildings.
+  Proved red twice (buildingOf without the arcade; Arcade.leaveNow refusing)
+  and green (rest: 7 of 7). Local run commands:
+  `SERVED_CHECKS_PORT=5831 MAP_INDOORS_PART=rest pnpm run check:served-map-indoors`.
+- wip/suite-crystals-791 is deleted (its tip was 51ebca54, superseded).
+- #792 waits on #820 (the park wedge) and #832 slice 2 (the station items).
+
 ## Milestones (mine)
 1. [x] Draft PR #792
 2. [x] Save fields: `saveFlags.keebKerbReached` (flags.ts/save.ts, only grows); keychain
