@@ -192,4 +192,9 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   was that. Walks now start from the landing sim's groundHeight/groundY.
 - Head-in-stone at the plinth back edge (seeds 1, 6) came from nearestFit's metre nudges; 0 after the cap.
 - Scratch: tuv-seeds.sh <wt> <out> runs 16 seeds 4-wide; tuv-table.py <out>; tuv-forward.mts attributes a frame.
-- NEXT: 16-seed tables branch vs 1a0398fb (running), test:procgen, check, build, PR body, issue #838 numbers, CI, preview.
+- 16-seed tables, current instrument (c1eb9493 vs 1a0398fb, 7529 drops each):
+  branch: headInStone 0, wedged 0, trapped 0, overStep 0; counted: lurched 5, nudged 42 (#838), coupling 23 (#837), rescued 54.
+  1a0398fb: headInStone 59, wedged 49, trapped 1627, overStep 21 (seeds 1,2,3,6) -> every failing clause red.
+- #838 body updated with these numbers. PR body draft: scratch pr-body-new.md (review section + third invariant inserted;
+  gates + preview still to fill).
+- NEXT: test:procgen (running on 9839bd9b), check, build, push PR body, CI, preview, message Overseer.
