@@ -5,9 +5,9 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { TapPoint } from '../../core/input/PointerControls';
 import type { CollisionWorld } from '../../world/Collision';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
-import type { PetSlideLink, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
+import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
 
-/** Scratch for {@link Parade.nearestRiderBodyCentre}, so a per-frame call allocates nothing. */
+/** Scratch for {@link Parade.nearestRiderBody}, so a per-frame call allocates nothing. */
 const SLIDE_BODY_BOX = new Box3();
 import { shopItem } from '../../world/building/shops/catalogue';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
@@ -629,8 +629,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   /**
-   * **Where the nearest companion's body actually is** — measured off the drawn
-   * animal, not derived from the seat it was put in (#518).
+   * **Where the nearest companion's body actually is, and how big** — measured
+   * off the drawn animal, not derived from the seat it was put in (#518, #803).
    *
    * Same principle as {@link petsOnSlide} and {@link companionAt} directly
    * above: a question about these bodies, answered by the system that owns
@@ -644,14 +644,20 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * measures where the animal was **last** frame — the identical fault, one
    * frame instead of one metre, and the one that made three of
    * `check:pet-slide`'s own numbers false until it was fixed.
+   *
+   * **The size comes from the member too** (#803): its own box, measured when
+   * it was built, turned by the world matrix it is drawn with this frame — see
+   * {@link ParadeMember.bodyHalfAxes}. A puff is not a mouse, and the camera
+   * filming it has to know.
    */
-  nearestRiderBodyCentre(out: Vector3): boolean {
+  nearestRiderBody(out: RiderBody): boolean {
     const member = this.members[0];
     if (!member || !member.onSlide) return false;
     member.root.updateWorldMatrix(true, true);
     SLIDE_BODY_BOX.setFromObject(member.root);
     if (SLIDE_BODY_BOX.isEmpty()) return false;
-    SLIDE_BODY_BOX.getCenter(out);
+    SLIDE_BODY_BOX.getCenter(out.centre);
+    member.bodyHalfAxes(out.halfAxes);
     return true;
   }
 

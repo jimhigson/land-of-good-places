@@ -27,6 +27,7 @@ import { spaceAt, SPACE_GARDEN } from '../spaces';
 import { SpaceManager } from '../SpaceManager';
 import { yAtAltitude } from '../terrain';
 import { HOTEL_INTERIOR } from '../interiors';
+import type { WayOut } from '../wayOut';
 import type { HotelDeps, HotelInterior, PetParadeLink } from './interior';
 
 export type { HotelDeps, PetBedSpot, PetParadeLink } from './interior';
@@ -278,6 +279,7 @@ export class Hotel implements GameSystem {
           yaw: this.facadeYaw,
           towerHeight: this.towerHeight,
         },
+        wayOut: () => this.wayOut(),
       }),
     );
     this.interior = interior;
@@ -337,6 +339,33 @@ export class Hotel implements GameSystem {
     if (!room) return false;
     const lift = hotelDoorBands(room).find((band) => band.kind === 'lift');
     return lift !== undefined && bandContains(lift, player.position.x, player.position.z);
+  }
+
+  /**
+   * **Where the front door puts her on the way out** — the plot's doormat,
+   * facing out the way the tower does. The one owner: the lobby's exit
+   * (`HotelInterior.leaveToPark`), a restore that has to wait at the door, and
+   * the park map's "you are here" from any room (#789) all read it.
+   */
+  wayOut(): WayOut {
+    return {
+      x: this.entranceX,
+      y: this.surfaces.sample(this.entranceX, this.entranceZ, 3),
+      z: this.entranceZ,
+      facing: this.facadeYaw,
+    };
+  }
+
+  /**
+   * **Out through the front door now, from any room** — the park map's pick
+   * from inside (#789). The lobby door's own change of space and midpoint
+   * (`HotelInterior.leaveNow`); `then` runs once the iris has opened on her
+   * at the door (`LeavableBuilding.leaveNow`).
+   */
+  leaveNow(then: () => void): boolean {
+    const player = this.player;
+    if (!player || player.riding || this.spaces.isChanging || !this.inside) return false;
+    return this.interior?.leaveNow(then) ?? false;
   }
 
   /** May a deep link take her in now? */
@@ -544,7 +573,7 @@ export class Hotel implements GameSystem {
    * specifically.
    *
    * One zone covering the whole crystal footprint, so a `ui/ParkMap.ts` tap
-   * anywhere on the tower's plot finds it (`Game.useZoneNear`'s
+   * anywhere on the tower's plot finds it (`Game.attractionNear`'s
    * `pickInteractZone`, tested against `pickRadius`) rather than getting the
    * flat "can't walk there" a solid collider used to earn. No `actions` —
    * same as `world/building/interactZones.ts`'s own `frontDoor` — because
@@ -618,7 +647,8 @@ export class Hotel implements GameSystem {
       // Out of the empty room at once, onto the doormat — where she stays,
       // told why, if the interior cannot be fetched (`refuseDoor`).
       this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-      player.teleportTo(this.entranceX, this.surfaces.sample(this.entranceX, this.entranceZ, 3), this.entranceZ, this.facadeYaw);
+      const out = this.wayOut();
+      player.teleportTo(out.x, out.y, out.z, out.facing);
       this.controls.snapCamera();
       this.changeIn((interior) => interior.enterLobby());
     }

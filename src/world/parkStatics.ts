@@ -73,8 +73,10 @@ const ONE_TILE = Number.POSITIVE_INFINITY;
  * stall flags (`stallProp.ts`), the dodgems' and the welcome sign's bulbs, the
  * arrival's cat bus, the hotel's sliding door leaves, the reptile house's
  * head, tongue and dusk-lit windows, the ferris wheel's turning wheel, the
- * face painter and her decals on painted children, the rival riders and the
- * cart wheels, the train's cars, axles and dusk-lit lamps.
+ * face painter, the rival riders and the cart wheels, the train's cars, axles
+ * and dusk-lit lamps. (The decals on painted children are not in the
+ * face-paint area at all: they hang from a root of their own,
+ * `FacePaintStall.npcDecalRoot`, which no area lists — #797.)
  *
  * Every area but the walls folds colours (`staticBatch`'s `foldColours`):
  * parts that differ only in colour are one draw, their colours carried per

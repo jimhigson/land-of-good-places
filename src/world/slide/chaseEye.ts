@@ -1,7 +1,8 @@
 import { Vector3 } from 'three';
 import { terrainHeight } from '../terrain';
 import { PET_SLIDE_LEAD } from './petRiders';
-import { PET_FRAME_CEILING, PET_SCREEN_RADIUS, estimatedFrameShare } from './petFraming';
+import { PET_FRAME_CEILING, PET_SCREEN_RADIUS, estimatedFrameShare, projectedRadius } from './petFraming';
+import type { RiderBody } from './petRiders';
 
 /**
  * **Where the ginormous slide's chase camera goes, solved against the ride
@@ -306,12 +307,13 @@ export function solveChaseEye(
   rider: Vector3,
   pet: Vector3 | null,
   /**
-   * The nearest companion's **drawn body centre**, from the parade that owns
-   * the animal (#518) — or `null` when it cannot be measured, in which case the
-   * near bound falls back to the seat and is, as it always was, unable to fire.
-   * Passed in rather than derived: see the note at its use.
+   * The nearest companion's **drawn body** — its centre (#518) and its own box
+   * as turned this frame (#803) — from the parade that owns the animal, or
+   * `null` when it cannot be measured, in which case the near bound falls back
+   * to the seat and {@link PET_SCREEN_RADIUS} and is, as it always was, unable
+   * to fire. Passed in rather than derived: see the note at its use.
    */
-  petBodyCentre: Vector3 | null,
+  petBodyNow: RiderBody | null,
   behind: Vector3,
   up: Vector3,
   halfFovRad: number,
@@ -373,7 +375,7 @@ export function solveChaseEye(
       // and **rejected nothing in its entire life**.
       //
       // The point is **handed in**, measured off the drawn animal by
-      // `Parade.nearestRiderBodyCentre` — the system that owns the bodies.
+      // `Parade.nearestRiderBody` — the system that owns the bodies.
       // This module derives nothing, which is the whole point: #518 is the
       // *third* instance of "a measurement taken on a convenient origin rather
       // than on the thing that gets drawn" (with #471 and #513), and computing
@@ -390,14 +392,21 @@ export function solveChaseEye(
       // the error the fix was meant to remove: a second description of where an
       // animal is, kept in step with the drawn one by hand, inside the fix for
       // an instance of exactly that fault.
-      petBody.copy(petBodyCentre ?? pet);
+      petBody.copy(petBodyNow?.centre ?? pet);
       toPetBody.copy(petBody).sub(eye);
+      const distanceToBody = toPetBody.length();
       const share = estimatedFrameShare(
-        toPetBody.length(),
-        // The radius that predicts *screen area*, not the collision radius —
-        // see PET_SCREEN_RADIUS. Using PARADE_MEMBER_RADIUS here made this
-        // guard read a median 4.2x light across the pool.
-        PET_SCREEN_RADIUS,
+        distanceToBody,
+        // **The animal actually riding, seen from here** (#803): its own box,
+        // turned as it is drawn, projected along this candidate's line of
+        // sight. One radius for every companion — PET_SCREEN_RADIUS, sized
+        // near a mouse — predicted the puff at a third of its real area, so
+        // this guard let the lens close in until it filled 36-37% of the
+        // frame. (And never PARADE_MEMBER_RADIUS, the collision radius, which
+        // read a median 4.2x light across the pool.)
+        petBodyNow && distanceToBody > 0
+          ? projectedRadius(petBodyNow.halfAxes, toPetBody.multiplyScalar(1 / distanceToBody))
+          : PET_SCREEN_RADIUS,
         halfFovRad,
         aspect,
       );

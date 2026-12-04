@@ -10,6 +10,7 @@ import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { circleBoundary, GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../spaces';
 import type { OpenAreaPoint } from '../dismount';
+import type { WayOut } from '../wayOut';
 import type { InteractZone } from '../interact';
 import { pressZone } from '../interact';
 import { highlightObject } from '../highlight';
@@ -713,7 +714,7 @@ export class ReptileHouse implements GameSystem {
     this.hushDoor();
   }
 
-  /** Out through the door: into the park at the plot's doormat, or onto the forecourt. */
+  /** Out through the door: into the park at the plot's doormat ({@link wayOut}), or onto the forecourt. */
   private leaveToOutside(): void {
     const player = this.player;
     if (!player) return;
@@ -721,13 +722,42 @@ export class ReptileHouse implements GameSystem {
     this.exhibitCamera.cancel();
     this.hallRoot.visible = false;
     this.bubble.setText(null);
-    const plot = this.deps.plot;
-    if (plot) {
+    const out = this.wayOut();
+    if (out) {
       this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-      player.teleportTo(plot.entranceX, this.surfaces.sample(plot.entranceX, plot.entranceZ, 3), plot.entranceZ, this.frame.yaw);
+      player.teleportTo(out.x, out.y, out.z, out.facing);
       return;
     }
     this.standAtDoor(this.frame.yaw);
+  }
+
+  /**
+   * **Where the door puts her on the way out into the park** — the plot's
+   * doormat, facing away from the door — or `null` on a park with no plot for
+   * the house, whose door opens onto its forecourt instead. The one owner: the
+   * door's own exit ({@link leaveToOutside}) and the park map's "you are here"
+   * from the hall (#789) both read it.
+   */
+  wayOut(): WayOut | null {
+    // No plot, no door into the park: its doormat (below) is then on the
+    // forecourt, a space of its own, which is not a way out of anything.
+    if (!this.deps.plot) return null;
+    const mat = this.doormat;
+    return { x: mat.x, y: this.surfaces.sample(mat.x, mat.z, 3), z: mat.z, facing: this.frame.yaw };
+  }
+
+  /**
+   * **Out through the door into the park now, from anywhere in the hall** —
+   * the park map's pick from inside (#789). The door's own change of space and
+   * its own midpoint ({@link leaveToOutside}); `then` runs once the iris has
+   * opened on her outside — the iris's own `opened`. False with no plot: the
+   * door then opens onto the forecourt, which is not the park.
+   */
+  leaveNow(then: () => void): boolean {
+    const player = this.player;
+    if (!player || player.riding || !this.inside || this.spaces.isChanging || !this.wayOut()) return false;
+    this.spaces.changeTo(() => this.leaveToOutside(), undefined, then);
+    return true;
   }
 
   /** On the doormat outside the door — the park plot's, or the forecourt's — facing the door. */

@@ -982,6 +982,47 @@ function grantDebugPets(search: string): void {
  */
 const MAX_DEBUG_PETS = 40;
 
+/**
+ * `?pet=<species>` on any deep link: own that companion, at the front of her
+ * line, before the park is built — any species by the tail of its catalogue id
+ * (`pet.<species>`): `bunny`, `puff`, `ripikaWild`, `snakeMint`… A comma list
+ * grants several, the last one at the front.
+ *
+ * `?pets=N` grants N in catalogue order, so it cannot ask for one animal in
+ * particular, and that is what judging the slide's chase camera needs (#803):
+ * the front of her line is the one that rides, and a puff frames nothing like
+ * a mouse. `/slide?seed=1&pet=puff` puts the biggest companion there is on
+ * park 1's slide, straight away. Granted the same way as `?pets=` (the store's
+ * own `catchWildPetOnce`, newest at the front of the line), and the session is
+ * made unsavable for the same reason: a link typed on the machine holding
+ * Eleri's save must not hand her a pet for ever.
+ *
+ * Forgiving like the rest: a species the catalogue does not sell as a
+ * companion grants nothing, and says so.
+ */
+function grantDebugPet(search: string): void {
+  const raw = new URLSearchParams(search).get('pet');
+  if (raw === null) return;
+  const species = raw.split(',').map((name) => name.trim()).filter((name) => name.length > 0);
+  const specs = species.map((name) => ({
+    name,
+    spec: ALL_CATALOGUE_ITEMS.find((item) => item.id === `pet.${name}` && walksInParade(item.kind)) ?? null,
+  }));
+  for (const { name, spec } of specs) {
+    if (spec === null) {
+      console.warn(
+        `?pet=${name}: no companion 'pet.${name}' in the catalogue, so it was not granted. ` +
+          `Expected something like ?pet=puff.`,
+      );
+    }
+  }
+  const found = specs.flatMap(({ spec }) => (spec === null ? [] : [spec]));
+  if (found.length === 0) return;
+  makeSessionUnsavable();
+  for (const spec of found) gameStore.catchWildPetOnce(spec);
+  gameStore.setCarried(null);
+}
+
 function launchGame(
   canvas: HTMLCanvasElement,
   uiRoot: HTMLElement,
@@ -1026,6 +1067,8 @@ function launchGame(
   // ask. A URL a developer types, never a button a child presses, exactly as
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
+  // `?pet=puff` — the same funnel, for one species in particular (#803).
+  grantDebugPet(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();

@@ -80,6 +80,7 @@ import {
   type LocalPoint,
 } from './layout';
 import type { OpenAreaPoint } from '../dismount';
+import type { WayOut } from '../wayOut';
 
 /**
  * **The Library** (#714, part 2: #716) — Jim, 13 October 2026: *"a library,
@@ -1015,7 +1016,7 @@ export class Library implements GameSystem {
       this.restoreInto = null;
       // Out of the empty room at once, onto the doormat — where she stays,
       // told why, if the room cannot be fetched (`refuseDoor`).
-      this.standOutside(this.frame.yaw);
+      this.standOutside();
       this.controls.snapCamera();
       this.changeToRoom(() => this.enterRoom(restore));
     }
@@ -1275,7 +1276,7 @@ export class Library implements GameSystem {
       return;
     }
     if (bandWalkedThrough(libraryExitBand(), player)) {
-      this.spaces.changeTo(() => this.standOutside(this.frame.yaw));
+      this.spaces.changeTo(() => this.standOutside());
     }
   }
 
@@ -1328,8 +1329,11 @@ export class Library implements GameSystem {
     this.leaveRoom();
   }
 
-  /** Out on the doormat, facing `facing` (radians): away from the door on leaving, at it for the door link. */
-  private standOutside(facing: number): void {
+  /**
+   * Out on the doormat ({@link wayOut}), facing `facing` (radians): away from
+   * the door on leaving, the default; at it for the door link.
+   */
+  private standOutside(facing = this.wayOut().facing): void {
     const player = this.player;
     if (!player) return;
     this.standUp();
@@ -1337,8 +1341,32 @@ export class Library implements GameSystem {
     this.showRoom(false);
     this.leaveRoom();
     this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
+    const out = this.wayOut();
+    player.teleportTo(out.x, out.y, out.z, facing);
+  }
+
+  /**
+   * **Where the front door puts her on the way out** — the doormat at the foot
+   * of the steps, facing away from the door. The one owner: the door's own exit
+   * ({@link standOutside}) and the park map's "you are here" from the reading
+   * room or the den (#789) both read it.
+   */
+  wayOut(): WayOut {
     const mat = this.doormat;
-    player.teleportTo(mat.x, this.surfaces.sample(mat.x, mat.z, terrainHeight(mat.x, mat.z) + 3), mat.z, facing);
+    return { x: mat.x, y: this.surfaces.sample(mat.x, mat.z, terrainHeight(mat.x, mat.z) + 3), z: mat.z, facing: this.frame.yaw };
+  }
+
+  /**
+   * **Out through the front door now, from the reading room or the den** — the
+   * park map's pick from inside (#789). The door's own change of space and its
+   * own midpoint ({@link standOutside}); `then` runs once the iris has opened
+   * on her outside — the iris's own `opened`.
+   */
+  leaveNow(then: () => void): boolean {
+    const player = this.player;
+    if (!player || player.riding || !this.inside || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.standOutside(), undefined, then);
+    return true;
   }
 
   /**
