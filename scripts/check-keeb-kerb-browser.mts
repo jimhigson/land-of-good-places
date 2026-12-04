@@ -31,7 +31,9 @@
  *    phone with the longest level name, where ✕ must keep its round size. The copy-ability
  *    badge counts as one of them: it drops the ability on a tap, and it sits
  *    bottom left, over the walking pad. The pad's ▼ key swallows what she is
- *    holding and gives its ability.
+ *    holding and gives its ability, and the tip it says names a button to tap,
+ *    never a key. Every power's touch tip, said on the phone, wraps inside
+ *    the screen.
  *
  * `CHECK_KEEB_KERB_URL` is the server (`with-dev-server` sets it); the dev
  * server, because the check reads the game's dev-only `__keebKerb` handle.
@@ -39,6 +41,8 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import { ABILITIES, ABILITY } from '../src/minigames/keebKerb/abilities.ts';
+import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_KEEB_KERB_URL ?? 'http://127.0.0.1:5841').replace(/\/$/, '');
@@ -133,6 +137,190 @@ async function openGame(page: Page, path: string): Promise<void> {
   );
   // Let the curtain finish opening and a few frames draw.
   await page.waitForTimeout(1200);
+}
+
+/** How long after a card appears it may first be answered, in seconds of the game's clock (`tuning.ts`). */
+const CARD_HOLD = TUNING.cardLockout;
+const FINALE_HOLD = TUNING.finaleLockout;
+/**
+ * A child's mash: how often a thumb or a finger comes down on Jump, and how
+ * long she keeps it up once the card has appeared (re-QA on #795: a tap every
+ * 0.2 s, still going a second after "Hooray!" came up). Facts about children,
+ * not the game: a card's hold has to outlast them, never the other way round.
+ */
+const MASH_EVERY_MS = 200;
+const MASH_PAST_ARRIVAL = 1;
+
+/**
+ * The tip she was just given (on touch, for Spark) names something to tap,
+ * not a key; then every power's touch tip, put in that same toast, stays
+ * inside the screen (QA on #795: "Press X to blow bubbles!" on a phone, one
+ * line wider than it).
+ */
+async function tipsFitThePhone(page: Page, label: string): Promise<void> {
+  const said = await page.evaluate(() => document.querySelector('.kk-toast')?.textContent ?? null);
+  if (said === null) fail(`${label}: gaining Spark by touch said nothing`);
+  else if (/\bPress\b|\bSpace\b|\bX\b/.test(said) || !/\bTap\b/.test(said)) fail(`${label}: gaining Spark by touch said '${said}', which names a key, not a button to tap`);
+  const tips = [...ABILITIES.map((ability) => ABILITY[ability].touchTip), 'Tap Jump in the air to float!'];
+  const out = await page.evaluate((texts) => {
+    const toast = document.querySelector<HTMLElement>('.kk-toast');
+    if (!toast) return ['(no toast on screen to measure in)'];
+    const was = toast.textContent;
+    const problems: string[] = [];
+    for (const text of texts) {
+      toast.textContent = text;
+      // The box, and the words themselves: a box held inside the screen can
+      // still have its words spill out of it.
+      const box = toast.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(toast);
+      const words = range.getBoundingClientRect();
+      const left = Math.min(box.left, words.left);
+      const right = Math.max(box.right, words.right);
+      if (left < 0 || right > innerWidth || box.width === 0 || toast.scrollWidth > toast.clientWidth + 1) {
+        problems.push(`'${text}' spans ${left.toFixed(0)}..${right.toFixed(0)} px of ${innerWidth} (its box ${box.left.toFixed(0)}..${box.right.toFixed(0)})`);
+      }
+    }
+    toast.textContent = was;
+    return problems;
+  }, tips);
+  for (const problem of out) fail(`${label}: a tip runs off the screen: ${problem}`);
+  if (said !== null && out.length === 0 && /\bTap\b/.test(said)) ok(`${label}: the power's tip says '${said}'; all ${tips.length} touch tips wrap inside ${await page.evaluate(() => innerWidth)} px`);
+}
+
+interface CardClock {
+  phase: string;
+  t: number;
+  /** When the card came up, by the game's clock; null before it has. */
+  shownAt: number | null;
+  ignored: number;
+  level: number;
+  /** A card is on the screen. */
+  card: boolean;
+}
+
+const cardClock = (page: Page): Promise<CardClock> =>
+  page.evaluate(() => {
+    const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+    const card = document.querySelector('.kk-card') !== null;
+    // Gone: the card was answered and she left the game.
+    if (!k?.sim || (globalThis as { game?: any }).game.miniGames.phase === 'idle') return { phase: 'left the game', t: NaN, shownAt: null, ignored: NaN, level: NaN, card };
+    return { phase: k.phase as string, t: k.phaseTime as number, shownAt: k.cardShownAt as number | null, ignored: k.cardPressesIgnored as number, level: k.levelIndex as number, card };
+  });
+
+/** Waits, by the game's clock, until the card on screen may be answered: a press before then is rightly thrown away. */
+async function untilCardOpens(page: Page, hold: number): Promise<void> {
+  const started = Date.now();
+  let now = await cardClock(page);
+  while (Date.now() - started < 20_000 && now.t < (now.shownAt ?? TUNING.clearPause) + hold + 0.15) {
+    await page.waitForTimeout(50);
+    now = await cardClock(page);
+  }
+}
+
+interface Mash {
+  /** How it ended: 'mashed' once the child's second was up, else what took the card away. */
+  ended: string;
+  /** Presses sent, and how many of them after the card came up. */
+  presses: number;
+  afterArrival: number;
+  /** When the card came up on the screen, by the game's clock; and the clock when the mash stopped. */
+  arrivedAt: number | null;
+  stoppedAt: number;
+  level: number;
+}
+
+/**
+ * **A card is not skipped by a child mashing Jump** (QA, 2 December: a press
+ * during the lockout used to be kept, and closed "You did it!" after 0.9 s;
+ * re-QA on #795, 3 December: a thumb tapping every 0.2 s ran straight past
+ * "Hooray!"'s 0.5 s lockout, and the card was gone 0.6 s after it came).
+ *
+ * Presses Jump as a child would, by key or by thumb, every
+ * {@link MASH_EVERY_MS} from reaching the goal, through the card's arrival
+ * (the frame `.kk-card` is on the screen) and on for
+ * {@link MASH_PAST_ARRIVAL} s after it; then asserts the card is still up and
+ * every press was thrown away; then waits past the card's hold and asserts it
+ * is still up, so no press was kept for the moment the hold ended. How long
+ * the mash lasts is the child's, never the tuning's: a hold too short for it
+ * fails here.
+ *
+ * The presses are made in the page, each frame, by the game's own clock, into
+ * the same listeners the keys and the Jump button feed (the real input path is
+ * played through elsewhere in this check, by keyboard and by CDP touches).
+ * Sent from here instead, a loaded machine could hold a press back past the
+ * hold and the card would rightly close: a red that was the harness's.
+ */
+async function mashLikeAChild(page: Page, label: string, phase: 'clear' | 'finale', hold: number, by: 'key' | 'thumb'): Promise<void> {
+  const before = (await cardClock(page)).ignored;
+  const mash = await page.evaluate(
+    ({ phase, every, past, by }) =>
+      new Promise<Mash>((resolve) => {
+        const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+        const host = (globalThis as { game?: any }).game.miniGames;
+        const level = k.levelIndex as number;
+        const jump = document.querySelector<HTMLElement>('.kk-jump');
+        let pointer = 9000;
+        const press = (): void => {
+          if (by === 'key') {
+            for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+          } else {
+            pointer += 1;
+            for (const type of ['pointerdown', 'pointerup']) jump?.dispatchEvent(new PointerEvent(type, { pointerId: pointer, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true }));
+          }
+        };
+        let presses = 0;
+        let afterArrival = 0;
+        let arrivedAt: number | null = null;
+        let next = -Infinity;
+        // The clock on the last frame the card's phase was still running: once it has gone on, the
+        // game's clock is the next phase's.
+        let seen = NaN;
+        const done = (ended: string): void => resolve({ ended, presses, afterArrival, arrivedAt, stoppedAt: seen, level });
+        const frame = (): void => {
+          if (!k?.sim || host.phase === 'idle') return done('she left the game');
+          if (k.phase !== phase || k.levelIndex !== level) return done(`it went on to '${k.phase}', level ${(k.levelIndex as number) + 1}`);
+          const t = k.phaseTime as number;
+          seen = t;
+          const card = document.querySelector('.kk-card') !== null;
+          if (arrivedAt === null && card) arrivedAt = t;
+          else if (arrivedAt !== null && !card) return done('the card went away');
+          if (arrivedAt !== null && t >= arrivedAt + past) return done('mashed');
+          if (t >= next) {
+            press();
+            presses += 1;
+            if (arrivedAt !== null) afterArrival += 1;
+            next = t + every;
+          }
+          requestAnimationFrame(frame);
+        };
+        if (!jump && by === 'thumb') return done('no Jump button to tap');
+        requestAnimationFrame(frame);
+      }),
+    { phase, every: MASH_EVERY_MS / 1000, past: MASH_PAST_ARRIVAL, by },
+  );
+  const how = by === 'key' ? 'Space presses' : 'thumb taps on Jump';
+  const sent = `${mash.presses} ${how}, ${mash.afterArrival} of them after the card came up`;
+  const since = (t: number): string => (mash.arrivedAt === null || Number.isNaN(t) ? '' : `, ${(t - mash.arrivedAt).toFixed(2)} s after it appeared`);
+  if (mash.ended !== 'mashed') {
+    fail(`${label}: ${sent}: ${mash.ended} while she was still mashing (last seen up${since(mash.stoppedAt)}); its hold is ${hold.toFixed(1)} s, and a press inside it must be thrown away`);
+    return;
+  }
+  // Past the hold, by the game's clock: nothing was kept for the moment it ended.
+  let now = await cardClock(page);
+  const settled = Date.now();
+  while (now.phase === phase && now.level === mash.level && now.card && now.t < mash.arrivedAt! + hold + 0.6 && Date.now() - settled < 20_000) {
+    await page.waitForTimeout(100);
+    now = await cardClock(page);
+  }
+  const ignored = now.ignored - before;
+  if (now.phase !== phase || now.level !== mash.level || !now.card) {
+    fail(`${label}: ${sent}: the card went away after the mash had stopped, with no press since ('${now.phase}'${since(now.t)}); a press inside the hold was kept`);
+  } else if (mash.afterArrival < 4 || ignored < mash.presses) {
+    fail(`${label}: the mash measured nothing (${sent}, ${ignored} thrown away)`);
+  } else {
+    ok(`${label}: ${sent} (one every ${MASH_EVERY_MS / 1000} s, to ${(mash.stoppedAt - mash.arrivedAt!).toFixed(2)} s past its arrival), all thrown away; still up ${(now.t - mash.arrivedAt!).toFixed(2)} s after it came (hold ${hold.toFixed(1)} s)`);
+  }
 }
 
 async function until(page: Page, predicate: (s: GameState) => boolean, timeoutMs: number, every = 50): Promise<GameState> {
@@ -298,7 +486,9 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
       fail(`after level ${level + 1}: onComplete fired ${s.completeCalls} time(s) (deep link saw ${log.complete.length}), expected ${wantComplete}`);
     }
 
-    await page.waitForTimeout(2000);
+    const hold = last ? FINALE_HOLD : CARD_HOLD;
+    if (level === 0 || last) await mashLikeAChild(page, last ? 'the finale' : "level 1's card", last ? 'finale' : 'clear', hold, 'key');
+    await untilCardOpens(page, hold);
     await page.screenshot({ path: `${SHOTS}/level-${level + 1}-${last ? 'finale' : 'clear'}.png` });
     if (!last) {
       await page.keyboard.press('Space');
@@ -310,8 +500,10 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
     }
   }
 
-  s = await state(page);
-  if (s.phase === 'finale') {
+  // (If the finale was closed early, the game has gone: that has failed above.)
+  const gone = await page.evaluate(() => !(globalThis as { __keebKerb?: any }).__keebKerb?.sim || (globalThis as { game?: any }).game.miniGames.phase === 'idle');
+  if (!gone) s = await state(page);
+  if (!gone && s.phase === 'finale') {
     await page.waitForTimeout(3000);
     s = await state(page);
     if (s.completeCalls !== 1 || log.complete.length !== 1) fail(`three seconds into the celebration onComplete has fired ${s.completeCalls} time(s) (deep link saw ${log.complete.length}), expected exactly 1`);
@@ -333,6 +525,140 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
   }
 
   if (log.errors.length > 0) fail(`console errors: ${log.errors.join(' | ')}`);
+  await page.close();
+}
+
+// ------------------------------------------------------------ visits
+
+/**
+ * **A visit leaves nothing behind on the GPU.** Every visit builds her again
+ * from the Artist's file (its skeletons, whose bones live in textures the
+ * renderer makes the first time each draws, her ink, the face's atlas) and
+ * must free all of it on leaving. Three visits in one page. Once she has
+ * played, every geometry, material and texture in the game's world (each
+ * skeleton's bone texture included) is listened to for its `dispose`; after
+ * she leaves, anything visit 3 made that visit 2 did not also hold (what the
+ * page keeps for every visit, a shared ramp or the file's own read, is held
+ * by both) and that was never disposed is a leak.
+ *
+ * Not the renderer's texture count, which this once compared: that counts
+ * the park too, and the park lives on between visits (a face redrawn, a
+ * speech bubble), so the count moved by one on some runs with no leak at all
+ * (measured, 2 December: the +1 was a park `bakedFace` map). The count is
+ * still printed, for the record. The GL program count above cannot see a
+ * leak here: it is textures and geometries, not programs.
+ */
+async function visits(context: BrowserContext): Promise<void> {
+  console.log('visits, 1280×800: open and leave three times; nothing left on the GPU');
+  const page = await context.newPage();
+  const log = watchConsole(page);
+  const memory = (): Promise<{ textures: number; geometries: number }> =>
+    page.evaluate(() => {
+      const m = (globalThis as { game?: any }).game.engine.renderer.info.memory;
+      return { textures: m.textures as number, geometries: m.geometries as number };
+    });
+  const play = async (): Promise<void> => {
+    // Walk and jump, so every part of her that a visit shows has drawn.
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('ArrowRight');
+    await page.waitForTimeout(300);
+  };
+  const leave = async (): Promise<boolean> => {
+    await page.click('.kk-leave');
+    const closed = await page
+      .waitForFunction(() => { const h = (globalThis as { game?: any }).game.miniGames; return h.phase === 'idle' && !h.hidesPark && !h.curtainShut; }, undefined, { timeout: 30_000, polling: 100 })
+      .then(() => true)
+      .catch(() => false);
+    // A few park frames, so whatever freeing waits on a frame has happened.
+    await page.waitForTimeout(1500);
+    return closed;
+  };
+  const reopen = async (): Promise<boolean> => {
+    const opened = await page.evaluate(async () => {
+      // The same module the deep link opened the game with (the dev server's URL for it).
+      const spec = '/src/minigames/keebKerb/api.ts';
+      const api = await import(/* @vite-ignore */ spec);
+      return (globalThis as { game?: any }).game.miniGames.openGame({
+        id: api.KEEB_KERB_ID,
+        accent: api.KEEB_KERB_ACCENT,
+        create: () => api.loadKeebKerb({ reachedLevel: 0, finished: false, startLevel: 0 }),
+      }) as boolean;
+    });
+    if (!opened) return false;
+    return page
+      .waitForFunction(() => { const g = (globalThis as { game?: any }).game; const k = (globalThis as { __keebKerb?: any }).__keebKerb; return !!k?.sim && k.phase === 'play' && g.miniGames.hidesPark && !g.miniGames.curtainShut; }, undefined, { timeout: 60_000, polling: 100 })
+      .then(() => true)
+      .catch(() => false);
+  };
+
+  /** Listens for the dispose of everything in the game's world now, under `visit`; returns how many it holds. */
+  const listen = (visit: number): Promise<number> =>
+    page.evaluate((visit) => {
+      const all = ((globalThis as { __kkHeld?: Map<number, Map<string, { what: string; disposed: boolean }>> }).__kkHeld ??= new Map());
+      const held = new Map<string, { what: string; disposed: boolean }>();
+      all.set(visit, held);
+      const hold = (thing: any, what: string): void => {
+        if (!thing || typeof thing.addEventListener !== 'function' || held.has(thing.uuid)) return;
+        const entry = { what: `${what} ${thing.name || (thing.isTexture ? `${thing.image?.width ?? '?'}x${thing.image?.height ?? '?'} texture` : thing.type)}`, disposed: false };
+        held.set(thing.uuid, entry);
+        thing.addEventListener('dispose', () => {
+          entry.disposed = true;
+        });
+      };
+      const scene = (globalThis as { __keebKerb?: any }).__keebKerb.view.scene;
+      scene.traverse((object: any) => {
+        if (object.geometry) hold(object.geometry, `geometry of ${object.name || object.type}:`);
+        for (const material of Array.isArray(object.material) ? object.material : object.material ? [object.material] : []) {
+          hold(material, `material of ${object.name || object.type}:`);
+          for (const [key, value] of Object.entries(material)) if ((value as any)?.isTexture) hold(value, `${key} of ${object.name || object.type}:`);
+          for (const [key, uniform] of Object.entries((material as any).uniforms ?? {})) if ((uniform as any)?.value?.isTexture) hold((uniform as any).value, `uniform ${key} of ${object.name || object.type}:`);
+        }
+        if (object.skeleton?.boneTexture) hold(object.skeleton.boneTexture, `bone texture of ${object.name}:`);
+      });
+      return held.size;
+    }, visit);
+  /** What `visit` held that `before` did not, and that was never disposed. */
+  const kept = (visit: number, before: number): Promise<string[]> =>
+    page.evaluate(
+      ([visit, before]) => {
+        const all = (globalThis as { __kkHeld?: Map<number, Map<string, { what: string; disposed: boolean }>> }).__kkHeld!;
+        const earlier = all.get(before)!;
+        return [...all.get(visit)!].filter(([uuid, entry]) => !entry.disposed && !earlier.has(uuid)).map(([, entry]) => entry.what);
+      },
+      [visit, before] as const,
+    );
+
+  await openGame(page, '/keeb-kerb?level=1');
+  const after: { textures: number; geometries: number }[] = [];
+  const held: number[] = [];
+  for (let visit = 1; visit <= 3; visit++) {
+    if (visit > 1 && !(await reopen())) {
+      fail(`visits: the game did not open again for visit ${visit}`);
+      break;
+    }
+    await play();
+    held.push(await listen(visit));
+    if (!(await leave())) {
+      fail(`visits: leaving visit ${visit} did not put the park back`);
+      break;
+    }
+    after.push(await memory());
+  }
+  if (after.length === 3) {
+    const line = after.map((m, i) => `after visit ${i + 1}: ${m.textures} textures, ${m.geometries} geometries`).join('; ');
+    const leaks = await kept(3, 2);
+    const boneTextures = await page.evaluate(() => [...(globalThis as { __kkHeld?: Map<number, Map<string, { what: string }>> }).__kkHeld!.get(3)!.values()].filter((entry) => entry.what.startsWith('bone texture')).length);
+    if (boneTextures === 0) fail('visits: visit 3 held no bone texture to listen to: the measure cannot see a skeleton leak');
+    if (leaks.length > 0) {
+      fail(`visits: visit 3 left ${leaks.length} of the ${held[2]} things in its world undisposed: ${leaks.slice(0, 6).join('; ')}${leaks.length > 6 ? '; …' : ''} (renderer, park included: ${line})`);
+    } else if (boneTextures > 0) {
+      ok(`visits: visit 3's world held ${held[2]} geometries, materials and textures (${boneTextures} bone textures); every one it made was disposed on leaving (renderer, park included: ${line})`);
+    }
+  }
+  if (log.errors.length > 0) fail(`visits: console errors: ${log.errors.join(' | ')}`);
   await page.close();
 }
 
@@ -470,6 +796,7 @@ async function touchRun(context: BrowserContext): Promise<void> {
     if (s.ability !== 'spark' || s.full) fail(`portrait: tapping ▼ while holding Zippit gave '${s.ability}' (still full: ${s.full})`);
     else if (s.badge !== 'spark') fail(`portrait: she has Spark but the badge says '${s.badge}'`);
     else ok('portrait: tapping ▼ on the pad swallowed Zippit and gave Spark');
+    await tipsFitThePhone(page, 'portrait');
   }
 
   // The power badge is the drop button on a phone: give her Leaf, tap it.
@@ -508,8 +835,13 @@ async function touchRun(context: BrowserContext): Promise<void> {
   if (s.phase !== 'clear') fail(`portrait: holding ▶ and tapping Jump ended at '${s.phase}' (x=${s.x.toFixed(2)}), not the level's end`);
   else ok(`portrait: finished level 1 by thumb in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 
-  // Tap the card to go on.
-  await page.waitForTimeout(2000);
+  // Her thumb is still on Jump as she lands: keep tapping it through "Hooray!".
+  if (s.phase === 'clear') {
+    await mashLikeAChild(page, "portrait: level 1's card", 'clear', CARD_HOLD, 'thumb');
+  }
+
+  // Tap the card to go on, once it may be.
+  await untilCardOpens(page, CARD_HOLD);
   await page.screenshot({ path: `${SHOTS}/touch-portrait-clear.png` });
   const card = await page.locator('.kk-card').boundingBox();
   if (!card) {
@@ -554,6 +886,9 @@ try {
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await keyboardRun(desktop);
   await desktop.close();
+  const visiting = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await visits(visiting);
+  await visiting.close();
   const portrait = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await touchRun(portrait);
   await portrait.close();
@@ -580,4 +915,4 @@ if (failures.length > 0) {
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log('\ncheck:keeb-kerb-browser: every level finished by keyboard; onComplete once, last level only; no programs mid-play; thumb buttons work at 390×844.');
+console.log('\ncheck:keeb-kerb-browser: every level finished by keyboard; onComplete once, last level only; no programs mid-play; a visit frees all it made on the GPU; thumb buttons work at 390×844.');

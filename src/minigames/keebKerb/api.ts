@@ -1,6 +1,7 @@
 import { PALETTE } from '../../core/palette';
 import { chunkPart } from '../../world/lazyChunks';
 import type { MiniGame } from '../types';
+import type * as HeroGlbModule from '../../art/assets/keebKerbGlb';
 import type * as KeebKerbModule from './KeebKerb';
 
 /**
@@ -109,6 +110,18 @@ const KEEB_KERB_CHUNK = chunkPart<typeof KeebKerbModule>(
 );
 
 /**
+ * The Artist's hero (1.4 MB, the bigger download), started with the game's
+ * chunk rather than after it: the game reads it from the same module
+ * (`glbAsset.ts`), which the browser fetches once, so a first visit on a
+ * phone network waits for the slower of the two, not both end to end.
+ */
+const HERO_GLB_CHUNK = chunkPart<typeof HeroGlbModule>(
+  'keeb-kerb, the hero, early',
+  'src/art/assets/keebKerbGlb.ts',
+  () => import('../../art/assets/keebKerbGlb'),
+);
+
+/**
  * Builds a fresh game for one visit — a `MiniGameFactory` body. Call it from
  * the stall definition's `create`, on every visit, with the progress as it
  * stands now.
@@ -119,6 +132,9 @@ const KEEB_KERB_CHUNK = chunkPart<typeof KeebKerbModule>(
  * `onComplete` have always fired before that, on the frames they happened.
  */
 export function loadKeebKerb(options: KeebKerbOptions): Promise<MiniGame> {
+  // Only a head start: if it fails, the game's own read of the file reports
+  // it and retries under a fresh URL.
+  HERO_GLB_CHUNK.load().catch(() => undefined);
   return KEEB_KERB_CHUNK.load().then((module) => module.createKeebKerb(options));
 }
 

@@ -275,9 +275,11 @@ export class EarChain {
   /** The head's world matrix at the last frame, and at the step being worked. */
   private readonly framePrevious = new Matrix4();
   private readonly frameStep = new Matrix4();
-  private readonly fromPosition = new Vector3();
-  private readonly fromTurn = new Quaternion();
-  private readonly fromScale = new Vector3();
+  /** The head's move over a frame, in the world about where it was: {@link advance}. */
+  private readonly frameMove = new Matrix4();
+  private readonly pivot = new Matrix4();
+  private readonly pivotBack = new Matrix4();
+  private readonly b3 = new Matrix4();
   private readonly toPosition = new Vector3();
   private readonly toTurn = new Quaternion();
   private readonly toScale = new Vector3();
@@ -355,19 +357,30 @@ export class EarChain {
     }
     const still = this.framePrevious.equals(drive.frame);
     if (!still) {
-      this.framePrevious.decompose(this.fromPosition, this.fromTurn, this.fromScale);
-      drive.frame.decompose(this.toPosition, this.toTurn, this.toScale);
+      // The frame's move, in the world, about where the head was. The head's
+      // own matrix is not a position, turn and scale: a figure squashed one
+      // way and turned another is sheared, which no decomposition holds, so
+      // pulling the two ends apart and lerping them gave every step between
+      // frames a different head from the one the frames themselves show (an
+      // ear joint up to 0.6 off at 30 fps, 0.5 at 144, against 120, where
+      // every step is on a frame). The move over one frame is nearly rigid:
+      // it is what is pulled apart, and the shear stays where it is.
+      this.a.setFromMatrixPosition(this.framePrevious);
+      this.pivot.makeTranslation(this.a.x, this.a.y, this.a.z);
+      this.pivotBack.makeTranslation(-this.a.x, -this.a.y, -this.a.z);
+      this.frameMove.copy(this.pivotBack).multiply(drive.frame).multiply(this.b3.copy(this.framePrevious).invert()).multiply(this.pivot);
+      this.frameMove.decompose(this.toPosition, this.toTurn, this.toScale);
     }
     for (let k = 1; k <= steps; k++) {
       // The head as it was at this step's moment within the frame.
       const along = Math.min(1, (k * EAR_STEP - carried) / dt);
       if (still || along >= 1) this.frameStep.copy(drive.frame);
       else {
-        this.frameStep.compose(
-          this.a.copy(this.fromPosition).lerp(this.toPosition, along),
-          this.turnStep.copy(this.fromTurn).slerp(this.toTurn, along),
-          this.b.copy(this.fromScale).lerp(this.toScale, along),
-        );
+        this.frameStep
+          .compose(this.a.copy(this.toPosition).multiplyScalar(along), this.turnStep.identity().slerp(this.toTurn, along), this.b.set(1, 1, 1).lerp(this.toScale, along))
+          .premultiply(this.pivot)
+          .multiply(this.pivotBack)
+          .multiply(this.framePrevious);
       }
       this.inverse.copy(this.frameStep).invert();
       this.step(drive, tuning);

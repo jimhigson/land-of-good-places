@@ -167,8 +167,13 @@ def paint_eyes(c: Cell, name: str):
             for up in (1, -1):
                 c.fill(c.segment(apex, (cx - inner * ew * 0.72, ey + up * eh * 0.62), stroke * 1.1), ink)
         elif name == "determined":
-            button()
-            brow(0.38)
+            # Keen, and still cheerful: bright eyes lifted a little from below (a
+            # smiling squint) under a short brow arched up. Nothing slants, so
+            # nothing reads as the frown of `cross` or `fierce`.
+            button(lower=1.9, shines=1)
+            r = ew * 1.15
+            top = ey + eh * 1.40
+            c.fill(c.arc(cx, top - r, r, math.pi / 2 - 0.62, math.pi / 2 + 0.62, 0.0072), ink)
         elif name == "fierce":
             button(lid=ey + eh * 0.38, lid_slant=0.55)
             brow(0.62, lift=1.18, half=0.0095)

@@ -121,13 +121,22 @@ const STYLES = `
   left: 50%;
   top: 22%;
   transform: translateX(-50%);
+  /* One line where it fits; wrapped, centred, inside the screen where it does
+     not (a power's tip on a 390 px phone). max-content keeps it one line
+     rather than the half-width an absolute box at left: 50% would shrink to. */
+  width: max-content;
+  max-width: calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+  box-sizing: border-box;
   padding: 0.5rem 1.3rem;
-  border-radius: 999px;
+  border-radius: 1.4rem;
   background: #ffd166;
   box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2);
   font-size: var(--lgp-text-lg);
   font-weight: 800;
-  white-space: nowrap;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
   animation: kk-pop 240ms cubic-bezier(0.25, 1.4, 0.5, 1) both;
 }
 

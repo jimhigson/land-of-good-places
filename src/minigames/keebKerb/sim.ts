@@ -1,5 +1,5 @@
 import { SCREEN_WIDTH, type LevelDefinition } from './levels';
-import { TUNING } from './tuning';
+import { TUNING } from './gameKit';
 import { abilityOfChar, type Ability } from './abilities';
 
 /**
