@@ -92,7 +92,7 @@
     "measure:slide-boot": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-slide-boot.mts",
     "check:shop-spacing": "node scripts/checkShopSpacing.mjs",
     "check:stall-shape": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-stall-shape.mts",
-    "check:gondola-sightline": "node scripts/checkGondolaSightline.mjs",
+    "check:gondola-sightline": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/checkGondolaSightline.mjs",
     "check:hop-clearance": "node --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-hop-clearance.mts",
     "check:character-parity": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-character-parity.mts",
     "check:library-glb": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-library-glb.mts",

@@ -45,6 +45,16 @@ export type PetKind = 'bunny' | 'kitten' | 'mouse' | 'puff' | 'ripika' | 'keebKe
 export const PET_KINDS: readonly PetKind[] = ['bunny', 'kitten', 'mouse', 'puff', 'ripika', 'keebKerb'];
 
 /**
+ * **The pets sized by the width cap** ({@link sizeKeebKerb}): as tall as every
+ * pet unless that would make them wider than the widest companion not in this
+ * list, and then exactly that wide, and shorter. Every other pet stands at
+ * {@link PET_RENDER_HEIGHT} whatever its width, and the widest of them sets the
+ * cap ({@link widestCompanion}). `check:assets` holds both rules on the built
+ * pets, reading this list for which rule is whose.
+ */
+export const WIDTH_CAPPED_PETS: readonly PetKind[] = ['keebKerb'];
+
+/**
  * The recipe-driven kinds. Three of the six are built elsewhere and are excluded
  * here rather than given a column in {@link RECIPES}:
  *
@@ -672,15 +682,16 @@ function visibleWidth(root: Object3D): number {
 let widestCompanionWidth: number | null = null;
 
 /**
- * **The widest any other companion stands**, measured off each one as built —
- * the puff, today. Keeb-Kerb's size cap ({@link sizeKeebKerb}) reads it, so a
- * wider kitten tomorrow moves the cap with it rather than a number here.
+ * **The widest any uncapped companion stands** (every kind not in
+ * {@link WIDTH_CAPPED_PETS}), measured off each one as built — the puff,
+ * today. Keeb-Kerb's size cap ({@link sizeKeebKerb}) reads it, so a wider
+ * kitten tomorrow moves the cap with it rather than a number here.
  */
 function widestCompanion(): number {
   if (widestCompanionWidth !== null) return widestCompanionWidth;
   let widest = 0;
   for (const kind of PET_KINDS) {
-    if (kind === 'keebKerb') continue;
+    if (WIDTH_CAPPED_PETS.includes(kind)) continue;
     const pet = createPet(kind);
     widest = Math.max(widest, visibleWidth(pet.root));
     pet.dispose?.();
@@ -707,8 +718,10 @@ function widestCompanion(): number {
  * every bed, every gondola seat and every slide already fits: measured asleep
  * it is 0.83 × 1.23 (up) × 1.00 m against the puff's 1.28 × 1.23 × 1.53, so
  * the beds `petBedFit` sizes are unchanged. Every other pet is taller than it
- * is wide, so for them the height still decides; `check:assets` holds both
- * halves of the rule on the built pets.
+ * is wide, so for them the height still decides. `check:assets` holds both
+ * halves of the rule on the built pets: a capped pet is no wider than the
+ * widest uncapped one, and if it is shorter than the standard it is exactly
+ * that wide.
  *
  * Returns the height it stands, for {@link CreatureHandle.height}.
  */

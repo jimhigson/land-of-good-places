@@ -74,7 +74,7 @@ import { createBiscuit } from '../src/art/models/biscuit.ts';
 import { createKeeper } from '../src/art/models/keeper.ts';
 import { createMini } from '../src/art/models/mini.ts';
 import { createSpaceTurtle } from '../src/art/models/spaceTurtle.ts';
-import { createPet, PET_KINDS, PET_RENDER_HEIGHT, type PetHandle } from '../src/art/models/pets.ts';
+import { createPet, PET_KINDS, PET_RENDER_HEIGHT, WIDTH_CAPPED_PETS, type PetHandle } from '../src/art/models/pets.ts';
 import { createBalloon } from '../src/art/models/balloons.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
 import { createGlasses, GLASSES_KINDS } from '../src/art/models/glasses.ts';
@@ -689,28 +689,43 @@ function checkPetHeightParity(): void {
       right = Math.max(right, point.x);
     });
     pet.dispose?.();
-    return { kind, built: top - bottom, width: right - left };
+    return { kind, built: top - bottom, width: right - left, capped: WIDTH_CAPPED_PETS.includes(kind) };
   });
-  for (const { kind, built, width } of pets) {
-    if (Math.abs(built - PET_RENDER_HEIGHT) <= PET_HEIGHT_TOLERANCE) continue;
-    const widestOther = Math.max(...pets.filter((other) => other.kind !== kind).map((other) => other.width));
-    if (built < PET_RENDER_HEIGHT && Math.abs(width - widestOther) <= PET_HEIGHT_TOLERANCE) {
+  // The cap: the widest companion the cap does not apply to, measured here off
+  // the built pets rather than read from the sizer that applies it.
+  const uncapped = pets.filter((pet) => !pet.capped);
+  const cap = Math.max(...uncapped.map((pet) => pet.width));
+  const capSetBy = uncapped.find((pet) => pet.width === cap)?.kind ?? '?';
+  const rule =
+    'Every pet is rendered at one height so a parade of them reads as a collection rather than a mistake; ' +
+    `a pet in WIDTH_CAPPED_PETS is that height unless it would then be wider than the widest other companion, ` +
+    'and then it is exactly that wide — see sizeToStandard, sizeKeebKerb and WIDTH_CAPPED_PETS in art/models/pets.ts.';
+  for (const { kind, built, width, capped } of pets) {
+    const standard = Math.abs(built - PET_RENDER_HEIGHT) <= PET_HEIGHT_TOLERANCE;
+    const sizes = `builds ${built.toFixed(3)} m tall and ${width.toFixed(3)} m wide, against PET_RENDER_HEIGHT ${PET_RENDER_HEIGHT.toFixed(3)} m`;
+    if (!capped) {
+      if (!standard) failures.push({ name: `pet.${kind}`, problem: `${sizes}. ${rule}` });
+      continue;
+    }
+    if (width > cap + PET_HEIGHT_TOLERANCE) {
+      failures.push({
+        name: `pet.${kind}`,
+        problem: `${sizes}: ${(width - cap).toFixed(3)} m wider than the widest other companion (pet.${capSetBy}, ${cap.toFixed(3)} m), the width cap. ${rule}`,
+      });
+      continue;
+    }
+    if (standard) continue;
+    if (built < PET_RENDER_HEIGHT && Math.abs(width - cap) <= PET_HEIGHT_TOLERANCE) {
       process.stderr.write(
         `  note: pet.${kind} stands ${built.toFixed(3)} m, shorter than PET_RENDER_HEIGHT, because at that ` +
           `height it would be wider than every other companion: it is ${width.toFixed(3)} m wide, the widest other is ` +
-          `${widestOther.toFixed(3)} m (sizeKeebKerb, art/models/pets.ts)\n`,
+          `pet.${capSetBy} at ${cap.toFixed(3)} m (sizeKeebKerb, art/models/pets.ts)\n`,
       );
       continue;
     }
     failures.push({
       name: `pet.${kind}`,
-      problem:
-        `builds ${built.toFixed(3)} m tall and ${width.toFixed(3)} m wide, against PET_RENDER_HEIGHT ` +
-        `${PET_RENDER_HEIGHT.toFixed(3)} m (${(built - PET_RENDER_HEIGHT >= 0 ? '+' : '') + (built - PET_RENDER_HEIGHT).toFixed(3)} m) ` +
-        `and a widest other companion of ${widestOther.toFixed(3)} m. ` +
-        'Every pet is rendered at one height so a parade of them reads as a ' +
-        'collection rather than a mistake, unless that height would make it the widest companion, ' +
-        'when it is exactly as wide as the widest one — see sizeToStandard and sizeKeebKerb in art/models/pets.ts.',
+      problem: `${sizes}, and is neither that height nor as wide as the widest other companion (pet.${capSetBy}, ${cap.toFixed(3)} m). ${rule}`,
     });
   }
 }
