@@ -151,3 +151,25 @@ Stacked on slice 1 (PR #834). Slice 1 local: build 0, test:procgen 0 (58 files, 
   - Watch for false positives: sliding round the lantern post at the car's edge could count as being put out.
   - Watch the cost per seed.
 - #820 (fix/bridge-abutment-slot) has `onACarTrapped` in trainUnderVault.ts. Once #820 lands, make it a failure.
+
+### Slice 2 rescoped (4 Dec, on main b4b8b4be after #834 merged)
+- Review conditions done: 692ce997 `foot` error names both fixes; 05955d3c a `BASELINE LOOSE` entry fails (exit 1). Red proof is in d7b83c6d's message: main's baseline on this branch gave 7 loose entries, exit 1. Re-taken: exit 0, 724 keys, 0 loose.
+- Instrument corrected (a186b807): walks go in the car's 8 own directions, "down" is measured in the car's frame, SQUARE is 0.2, and a frame carrying her back by more than her stride counts as a throw. Seed 6 (trapped / put out / thrown):
+  - main: 115 / 41 / 177
+  - leaning pieces: 59 / 53 / 211
+  - #820 alone: 3 / 40 / 340
+  - slice 2 + #820: 6 / 63 / 313
+- Coordinator's ruling: slice 2 is walk surfaces only. 902895b4:
+  - the car pieces are back to plumb `addMovingBox` / `moveBox`, with `addMovingDrawn` / `moveDrawn` and their unit tests kept;
+  - check:solids' train breaks are back to main's shape;
+  - `everyStandingCarIsWalkedAbout` is REPORT-ONLY: counts go to stderr, and it fails only on its control or on measuring nothing.
+- Cause, for slice 3: she falls along world y while the car leans 26°, so the drawn side below the rim catches her stepping off uphill (shoves of 0.6–1.0 m a frame). Slice 3 is ON HOLD until falls follow the planet's local up (#621, eng/sphere-locomotion).
+- #621 assessment, sent to the coordinator:
+  - it gives falls along local up;
+  - it is about 3 months stale: 13 conflict hunks on main, and the semantic merge with riseUnder / perchFloor / #820's carry guard is the real work;
+  - estimate 1–2 days.
+- TODO:
+  - gates on d7b83c6d (running), then open the PR with a `/spawn` on a leaning platform;
+  - after #820 merges, re-run standingCars on seed 6 and record the counts;
+  - close #807 when slice 2 lands;
+  - remove worktrees main-probe-832 and colliders-match-meshes.
