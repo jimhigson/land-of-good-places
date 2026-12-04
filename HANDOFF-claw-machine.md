@@ -158,7 +158,44 @@ Done, all pushed:
 - check:claw-machine-browser exits 0. Desktop zoom 8.70 fills 67%x88%. Phone
   zoom 5.48 fills 91% across, corners at 0.92. The eye is 2.8 m up, looking -0.35.
 
-Render budget, measured on 0427ea9a at /arcade (1000x700, seed 5):
-- 119 draws against a ceiling of 103.
-- 103,620 tris against a ceiling of 69,278.
-- The breakdown is from .cache/claw/budget-page.mts.
+Later commits, all pushed:
+- 653647b7: merged #792's head b3a4f4b5, which has merged main.
+  - package.json was rebuilt by parsing: 249 keys = 244 + 5, every step on both
+    sides kept.
+- 9b6ee030: **draws went from 34 to 14.**
+  - While still, ClawMachineModel.bakeRest() bakes the moving parts into one
+    body and outline. It is built from the live nodes after the first sync, so
+    the swap is exact.
+  - The baked and live parts are declared shownAlone for check:coplanar: 0 pairs
+    with the declaration, 1116 without it (the control).
+  - The four glass panes are now one mesh.
+- 488c1c86: **check:undrawn-still is green.**
+  - Before: 2400 changes in 600 garden frames, from the capsules re-uploading
+    every frame.
+  - The fix writes a matrix only when it changes, compared at float32, and
+    snaps the joystick's ease.
+- eee2fe8e: check:flat-primitives is green (the corners of her local box are flat-ok).
+
+**Render budget, the arcade at /arcade (1000x700, seed 5, M4 Pro):**
+- Now 99 draws against a ceiling of 103, which is OK.
+- 103,620 tris against a ceiling of 69,278: **OVER, and the coordinator must decide.**
+- The room without the claw machine is 85 draws and 60,868 tris. That leaves the
+  machine 8,410 tris.
+- The machine is 42,752 tris (no shadow pass: the arcade's only shadow light is
+  invisible):
+
+  | part | tris |
+  | --- | --- |
+  | body (cabinet 3.2k + static pile 9.2k) | 12,428 |
+  | outline | 12,334 |
+  | 11 loose capsules (body + ink, 4 instanced) | 9,856 |
+  | moving parts, baked (body 3,306 + outline 2,910) | 6,216 |
+  | glows | 1,726 |
+  | glass, shine and marquee | 192 |
+
+- The cabinet with no capsules at all is about 14k, already over 8.4k. No real
+  reduction that keeps the look fits. The options:
+  - (a) Re-measure the arcade's ceiling with the machine in it.
+  - (b) Lose ink on the pile and capsules (-14k) **and** have the Artist make the
+    capsules low-poly. Even then it is over.
+- **STOPPED on tris, as instructed.** Nothing has been degraded.

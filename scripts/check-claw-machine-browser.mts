@@ -351,21 +351,28 @@ async function playToWin(page: Page, label: string, press: () => Promise<void>, 
     await press();
     drops += 1;
     // This drop has gone: the claw left its aim.
-    await until(page, (now) => now.phase !== 'aim' || now.drops > round.drops, 4000, 50);
+    await until(page, (now) => now.phase !== 'aim' || now.drops > round.drops, ROUND_TIMEOUT_MS, 50);
     // And its round has ended: the reveal, or aiming again after a near miss.
     s = await until(page, (now) => now.wins > round.wins || now.saying.startsWith('You won') || now.phase === 'reveal' || (now.phase === 'aim' && now.slips > round.slips), ROUND_TIMEOUT_MS);
     say(s.slips + s.wins > round.slips + round.wins || s.phase === 'reveal' || s.saying.startsWith('You won'), `${label}: drop ${drops} took hold of a capsule and finished (slips ${round.slips} → ${s.slips}, wins ${round.wins} → ${s.wins}, phase ${s.phase})`);
     if (s.saying.startsWith('You won') || s.phase === 'reveal') {
-      s = await until(page, (now) => now.prize !== null, 4000, 50);
+      // Every wait on the game is bounded by the round's own timeout, never a
+      // few seconds of wall clock: the capsule's trip down the chute and out of
+      // the door is game time, and on CI's software renderer it took longer
+      // than the 4 s this once allowed (reveal at 12:49:10.6, clause read at
+      // :15.3, "never shown", Checks shard 12 on eee2fe8e) — the prize, which
+      // stays up until the camera is home, simply had not opened yet. A round
+      // that ends without one still fails at once: she is let go.
+      s = await until(page, (now) => now.prize !== null || !now.playing, ROUND_TIMEOUT_MS, 50);
       // Let it finish rising.
       await page.waitForTimeout(500);
       s = await state(page);
       sawPrize = s.prize;
       gameInView(s, `${label} reveal`, label === 'phone');
       await page.screenshot({ path: `${SHOTS}/${shot}-reveal.png` });
-      s = await until(page, (now) => now.wins > before.wins, 10_000);
+      s = await until(page, (now) => now.wins > before.wins, ROUND_TIMEOUT_MS);
     } else if (s.phase === 'aim') {
-      s = await until(page, (now) => now.saying === 'Have another go!', 4000, 50);
+      s = await until(page, (now) => now.saying === 'Have another go!', ROUND_TIMEOUT_MS, 50);
       say(s.saying === 'Have another go!' && s.phase === 'aim', `${label}: a near miss says so ("${s.saying}") and the claw is hers again (${s.phase})`);
     }
   }
@@ -381,7 +388,7 @@ async function playToWin(page: Page, label: string, press: () => Promise<void>, 
     sawPrize !== null && Math.abs(sawPrize[0]) < 0.95 && Math.abs(sawPrize[1]) < 0.95,
     `${label}: the prize rose on screen (${sawPrize ? `at ${sawPrize[0].toFixed(2)}, ${sawPrize[1].toFixed(2)}` : 'never shown'})`,
   );
-  const home = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', 12_000);
+  const home = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', ROUND_TIMEOUT_MS);
   say(home.camState === 'idle', `${label}: the camera came home after the reveal (close-up ${home.camState})`);
   say(!home.riding && !home.playing, `${label}: she was let go (riding ${home.riding}, playing ${home.playing})`);
   say(home.herBox !== null, `${label}: she is drawn again once the camera is home`);
@@ -445,7 +452,7 @@ async function desktopRun(context: BrowserContext): Promise<void> {
       page,
       'desktop',
       async () => {
-        await until(page, (now) => now.phase === 'aim', 10_000);
+        await until(page, (now) => now.phase === 'aim', ROUND_TIMEOUT_MS);
         await page.keyboard.press('Space');
       },
       'desktop-3',
@@ -473,7 +480,7 @@ async function desktopRun(context: BrowserContext): Promise<void> {
       s = await until(page, (now) => now.camState === 'hold', CLOSE_UP_TIMEOUT_MS);
       if (how === 'Esc') await page.keyboard.press('Escape');
       else await page.locator('.claw-close button').click();
-      s = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', 6000);
+      s = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', ROUND_TIMEOUT_MS);
       say(!s.playing && !s.riding && s.camState === 'idle', `${how} stops the game and the camera comes home (playing ${s.playing}, riding ${s.riding}, close-up ${s.camState})`);
     }
   } finally {
@@ -522,7 +529,7 @@ async function phoneRun(context: BrowserContext): Promise<void> {
     ] as const) {
       const at = await onPage(page, tx, 1.29, tz);
       await page.touchscreen.tap(at.x, at.y);
-      s = await until(page, (now) => Math.hypot(now.clawX - tx, now.clawZ - tz) < 0.06, 4000);
+      s = await until(page, (now) => Math.hypot(now.clawX - tx, now.clawZ - tz) < 0.06, ROUND_TIMEOUT_MS);
       say(Math.hypot(s.clawX - tx, s.clawZ - tz) < 0.06, `a tap on the picture sends the claw there (aimed at ${tx}, ${tz}; it went to ${s.clawX.toFixed(2)}, ${s.clawZ.toFixed(2)})`);
     }
     await page.screenshot({ path: `${SHOTS}/phone-3-aimed.png` });
