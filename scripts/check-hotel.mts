@@ -99,7 +99,6 @@ import {
   SUITE_BEDSIDE_Z,
   SUITE_BEDSIDE_RADIUS,
   SUITE_CRYSTAL_SPOTS,
-  SUITE_CRYSTAL_RADIUS,
   SUITE_BED_SPOTS,
   SUITE_BED_HALF_X,
   SUITE_BED_HALF_Z,
@@ -731,11 +730,11 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
         measured += 1;
         for (const [name, crystal] of Object.entries(SUITE_CRYSTAL_SPOTS)) {
           const apart = Math.hypot(slot.x - crystal.x, slot.z - crystal.z);
-          if (apart < bedRadius + SUITE_CRYSTAL_RADIUS) {
+          if (apart < bedRadius + crystal.radius) {
             problems.push(
               `petBedSlots(${count}, ${bedIndex})[${index}] at local (${slot.x.toFixed(2)}, ${slot.z.toFixed(2)}) is ` +
                 `${apart.toFixed(2)} m from the ${name} at (${crystal.x}, ${crystal.z}) — a ${bedRadius.toFixed(2)} m bed ` +
-                `through a ${SUITE_CRYSTAL_RADIUS} m crystal prop (${(bedRadius + SUITE_CRYSTAL_RADIUS).toFixed(2)} m apart is touching)`,
+                `through a ${crystal.radius} m crystal prop (${(bedRadius + crystal.radius).toFixed(2)} m apart is touching)`,
             );
           }
         }

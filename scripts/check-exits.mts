@@ -1109,7 +1109,11 @@ function lineBesideHer(what: string): void {
  * Only the edges are swept: a cell within {@link SWEEP_BAND} cells of a cell
  * she cannot stand on *and* of one she can. An exit out on open floor is
  * accepted where it is, on the lattice, and has nothing to say here; an exit
- * in the void beyond a room's walls has nowhere to go. Every third cell of an
+ * in the void beyond a room's walls has nowhere to go. **That exemption is
+ * asserted, not assumed**: an exit the rule finds nowhere for must be off the
+ * floor she walks from her arrival (the router's own flood), or it is a trap
+ * and fails. Each one is counted on every run, said to be off her floor, and
+ * not walked from. Every third cell of an
  * interior's band, every sixth of the park's: about 10,600 exits on seed 5,
  * and at that density it finds 503bd56f's sealed nooks — five exits in the
  * Reptile House and the park put where she walks at most 0.10–0.28 m.
@@ -1117,6 +1121,7 @@ function lineBesideHer(what: string): void {
 const SWEEP_BAND = 3;
 let sweepAsked = 0;
 let sweepOffLattice = 0;
+let sweepHopeless = 0;
 const sweepBySpace: string[] = [];
 for (const visit of SPACES) {
   settle();
@@ -1169,14 +1174,26 @@ for (const visit of SPACES) {
   // here instead, rather than one line per hopeless exit into a wall.
   const warn = console.warn;
   let hopeless = 0;
-  console.warn = (): void => {
-    hopeless += 1;
-  };
+  console.warn = (): void => {};
+  // The floor she walks from where she came in. An exit with nowhere within
+  // reach is exempt only off it: beyond a room's walls, where nothing puts her.
+  const herFloor = router.floodFrom(arrival.x, arrival.z, arrival.y, sample);
+  if (!herFloor) fail(`off the lattice: the router has no floor from her arrival in ${visit.name}, so no exit with nowhere to go can be shown off it`);
   for (const point of points) {
     const y = floorAt(point.x, point.z);
     const spot = putDownAt(point.x, y, point.z);
     asked += 1;
-    if (!spot.found || router.canStandAt(spot.x, spot.z, spot.y, sample)) continue;
+    if (!spot.found) {
+      hopeless += 1;
+      if (herFloor?.has(point.x, point.z, y)) {
+        fail(
+          `off the lattice: ${visit.name}, an exit at (${point.x.toFixed(2)}, ${y.toFixed(2)}, ${point.z.toFixed(2)}) on the floor ` +
+            `she walks from her arrival has no clear spot within reach — a trap, not the void beyond a wall`,
+        );
+      }
+      continue;
+    }
+    if (router.canStandAt(spot.x, spot.z, spot.y, sample)) continue;
     offLattice += 1;
     const walked = walkAway(spot.x, spot.y, spot.z, WALK_AWAY, `off the lattice, ${visit.name}`);
     if (walked < WALK_AWAY) {
@@ -1195,8 +1212,13 @@ for (const visit of SPACES) {
   sweepAsked += asked;
   sweepOffLattice += offLattice;
   sweepBySpace.push(`${visit.name}: ${asked} exits, ${offLattice} put off the lattice, ${hopeless} with nowhere within reach`);
+  sweepHopeless += hopeless;
 }
-notes.push(`off the lattice: ${sweepAsked} would-be exits, ${sweepOffLattice} put where the router cannot stand her, each walked away from — ${sweepBySpace.join('; ')}`);
+notes.push(
+  `off the lattice: ${sweepAsked} would-be exits, ${sweepOffLattice} put where the router cannot stand her, each walked away from; ` +
+    `${sweepHopeless} with nowhere within reach, every one off the floor she walks from her arrival (the void beyond a wall), so not walked from — ` +
+    sweepBySpace.join('; '),
+);
 // Said on every run, so a sweep with no line out cannot pass as one that asked.
 process.stderr.write(
   `check:exits — 2d: put down in ${linesBeside.length} of ${SPACES.length} spaces with her line out, its nearest companion at least ` +

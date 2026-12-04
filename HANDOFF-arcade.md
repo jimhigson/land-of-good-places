@@ -1,71 +1,123 @@
 # HANDOFF — Arcade placement + keychain (#791)
 
-## HALTED 3 Dec ~09:15 (Jim stopped all agents) — READ THIS FIRST
+## RESUMED 4 Dec — state (READ FIRST)
 
-Head of feat/arcade-791: 1e275092 (pushed). CI not yet run on it.
+Coordinator's orders (4 Dec): merge main (rerere off, rebuild package.json and
+compare step sets), finish the suite wedge, fix tap-dash's cause without
+raising the limit (stop before any engine work), leave the bench (#807/#826)
+and the bridge (#820) to their owners and merge them in when they land, get
+CI green apart from those, then send the head sha and a loaded `/arcade`
+preview. Run everything at nice 15, one heavy job at a time.
 
-**Open reds in #792's CI (last full run ff9ff98c, run 46984133050) and owners:**
-- Shard 11 `check:cull-audit` — FIXED by 1e275092 (needs CI to confirm).
-  Coordinator's ruling: no tiling in #792; re-baseline rail race + slide on
-  #792's park only if (1) none of the excess is the arcade's, (2) render-budget
-  and frame-time pass untouched, (3) measured values, no headroom, documented.
-  All three held: per-mesh table in the check's comment; CI measured the same
-  71,186 / 32; render-budget green on CI shard 10; gpu:frame-time on #792 seed 5
-  p99.9 17.50 ms ✓ (main control 17.40 ✓) at load ~5. Lamp-post and sleeper
-  tiling = coordinator's perf ticket. PR body still needs the per-mesh table and
-  its stale "Still in progress" section fixed (scratchpad/arcade-792/pr-body-live.md).
-- Shard 3 `check:solids`, station bench (40.6, -44.4) 0.31 m — owner #807/#826.
-- Shard 3 `check:solids`, hotel suite wedge — MINE, fix unfinished, parked on
-  branch `wip/suite-crystals-791` (51ebca54). Cause: `petBedSlots` lays the west
-  bedroom's first pet bed at local (-13.14, -6.81), 0.33 m from the west crystal
-  cluster (-13.4, -7) — a 0.84 m bed through a 0.6 m cluster. A run-and-jump off
-  the west bedside table (-9.30, 1.00, -5.20 local) lands her wedged in it.
-  Same game on main (ran #792's census on main's tree: same wedge); main's census
-  never tried that jump — #792's census change (e757c3d8/2a82f5a0) does.
-  WIP adds check:hotel 3c (proved red) + SUITE_CRYSTAL_SPOTS in layout.ts and
-  drops slots in the crystals, but that moves the bed to (-13.14, -4.49), over
-  the west painting's viewing spot (-12.6, -4.8), and leaves bedroom 0 one slot
-  → check:hotel red ("painting viewing spot inside something solid", "kitten
-  has no bed at all in bedroom 0"). Next: move the west cluster out of the
-  pet-bed column instead (both slots then clear), re-run check:hotel and
-  `SOLIDS_SPACES=suite check:solids --part=core`. Visible change → screenshot.
-- Shard 4 `check:tap-dash` seed 0, 287 m dash 4.77 s > 4.35 s — NOT FIXED, needs
-  a decision. Yes, the arcade's park changed it: on main seed 0 the ferris wheel
-  is at (62.5, -38.4); on #792 at (57.8, 50.3), on this route ((81.20, 54.07) →
-  (-38.63, 31.34)). The dash clips a bush at the start (auto-hop at 86 m/s, a
-  ~25 m flight) and comes down against the ferris deck's +X end (a 0.46 m step,
-  not auto-hoppable) with hop 0.29 — 2 cm short of clearing it
-  (feet + JUMP_CLEARANCE_GRACE 0.44 < 0.46) — so `blocked` drops the dash to a
-  walk; then her feet sit 0.14–0.44 m under the deck's top while she crosses it
-  and she is escorted over at ~2.7 m/s. ~0.7 s lost. The deck/dash/step code is
-  not #792's: a fix is engine (step-up while descending, or the step-up lag on a
-  sloped solid top) or nav (route dashes off ride decks) — ask the coordinator.
-  Scratch tracer: scratchpad/arcade-792/_scratch-tap-dash.mts (TRACE_M=287.0,
-  run as the child: LGP_PARK_FILE=parks/0.json LGP_SEED=0 LGP_TAP_DASH_CHILD=1).
-- Not mine, ungated: garden wall seeds 9/11, clause 9 step line (#830 filed).
+Done:
+- 8c25a28e merge origin/main (#794, #806, #798). package.json is main's 108
+  steps plus mine (check:keeb-kerb, check:served-keeb-kerb): 110, compared as
+  parsed sets. The arcade joins #794's map-indoors: Arcade.wayOut/leaveNow,
+  World.buildingOf/leavableBuildings/openAreaOf, and the way-out invariant
+  (front mesh 'ext-door-frame'). The browser check check:map-indoors has no
+  arcade case yet (it enumerates its spaces by hand).
+- 54ad4795 suite wedge (superseded spot, see 2fb9c69c): the west crystal cluster moves to (-11.6, -7.1) local,
+  SUITE_CRYSTAL_SPOTS lives in layout.ts, petBedSlots keeps slots clear of
+  the crystals, and check:hotel 3c (proven red) is added. check:hotel is OK.
+  `SOLIDS_SPACES=suite` census: no wedge in 230 jumps.
+- b3a4f4b5 tap-dash: the ferris deck is navStamped (an addBox flag; NavGrid
+  skips walksOnto for a stamped box), so routes go round it. Control with
+  the deck unstamped: seed 0 red (273.1 m in 4.42 s). Stamped: all four seeds
+  green (seed 0's slowest is 4.17 s).
+- 1e275092 cull-audit re-baseline (see the PR body's table). The PR body is
+  updated.
 
-Still to do after the reds: CI on the new head, report red jobs exactly, load
-the fresh preview from the PR comment and send `/arcade` + `/keeb-kerb`.
-Worktree `arcade-mainc` (main + the culling fixes, uncommitted) can be removed.
+- 2fb9c69c suite, second fix: CI on b3a4f4b5 was red only on shard 3,
+  check:exits "off the lattice" in the suite (an exit she walks 1.48 m from
+  at most, local (-10.02, -7.07)). The cluster at (-11.6, -7.1) shut the west
+  end of the strip behind the bed's head (the bedside table shuts the east
+  end). Reproduced locally (scratchpad exits-red-b3a4.log). The NE corner
+  (-8.85, -7) was tried next and failed check:hotel probe 33 (a hop from the
+  bed holds her on the bedside table's edge against the cluster and the
+  partition). Final spot is the SW corner (-13.8, -2.7): check:hotel OK,
+  check:exits OK (10023 exits), suite census clean (228 jumps).
+  The cluster is visible: it needs a fresh screenshot.
 
-Branch `feat/arcade-791`, worktree `.claude/worktrees/arcade`, draft PR #792 ("Closes #791").
-Engineer (Opus). **Scope changed (Jim): two engineers.**
+CI on 745c46e4 (pushed 4 Dec): shard 3's check:exits is OK and the suite
+census is clean; its one failure is the station bench march (0.31 m), which
+the coordinator now assigns to #832 (whole-park collider and mesh fix,
+replacing #807), along with the station canopy (2.74 m against 2.97 m).
+Coordinator, 4 Dec: run check:solids and check:solids-park locally, since
+shard 3 never reaches solids-park. A run-and-jump from (22.18, -3.34, -31.97)
+leaves her wedged at /spawn?pos=23.6,-3.44,-31.7. Check main; if main is
+clean, it's mine. Send the head sha once shard 3 is green apart from #832.
+RESOLVED 4 Dec: CI on 745c46e4 finished. The only red is shard 3 (the
+station bench march, #832) plus the Checks gate. check:solids-park locally:
+- branch 745c46e4: the census wedge plus the two #832 station clauses (3 red);
+- main 893e23ca: green (its seed-5 bridge is elsewhere, at (-18, 46));
+- branch with #820 merged (scratch, uncommitted): the wedge clause is green
+  ("no jump or walk-off of 36147"); only the two #832 clauses remain.
+So the wedge is #820's (its own HANDOFF names this exact spot as its fixture).
+#820 merges before #792. Scratch worktrees are removed.
+Preview 745c46e: /arcade and /keeb-kerb load (headless). Screenshots are on
+qa-screenshots/arcade-791/*-745c46e.png. The suite's west cluster in the SW
+corner is mostly hidden behind the hall partition from the default camera
+(one tip shows): a visible change for Jim's call.
 
-- **Me (this branch):** the arcade in the park — procgen placement with backtracking,
-  the `test/procgen/invariants.ts` invariant, re-solving rejected parks, collision +
-  outside probes, the doorway (crossed-band), the lazy interior (`LazyPart`, `interiors.ts`),
-  `DrawnSpaces`, wiring the Artist's building (`art/blend/ARCADE_CONTRACT.md` on
-  `art/arcade-building`), the playable cabinet with rainbow highlight that opens the game;
-  the exclusive keychain (awarded once, only on finishing, survives reload, celebration,
-  never sold); the save fields for game progress + keychain; `/arcade`, and `/keeb-kerb`
-  pointed at the cabinet.
-- **NOT me:** the game itself. Another engineer owns `src/minigames/keebKerb/` on
-  `feat/keeb-kerb-791` (its own PR). Its `src/minigames/keebKerb/api.ts` defines how the
-  host opens it, passes saved progress and hears progress/completion. Merge that branch
-  (or main) in when needed. Never edit `src/minigames/keebKerb/`.
-- No game code was written on this branch before the scope change.
+CI on b3a4f4b5: shard 3 is the only red; every other shard and all 16 parks
+passed (shard 4 tap-dash and the cull audit included). Shard 3 stops at
+check:exits, so check:solids (the bench, #807/#826) and check:solids-park
+(the bridge, #820) have not run there yet. Owned reds: the station bench
+(#807/#826) and the bridge slot (check:solids-park, #820). All three PRs are
+still OPEN (checked 4 Dec).
 
-Dev server/preview: port 5831 `--strictPort`, kill by PID. Headless playwright-core only.
+## 4 Dec, later — crystals back NW, map-indoors arcade case
+- ebd8d208: the suite's west cluster is at 0.45 scale (0.87 m tall) in the
+  NW corner (-14.175, -7.375), radius 0.32 (its drawn reach). Each crystal
+  spot carries its own scale and radius (layout.ts SUITE_CRYSTAL_SPOTS); the
+  petBedSlots clearance and check:hotel 3c read them. check:hotel passes
+  (probe 33: 0 trapped, same ~ notes as before), check:exits passes (10022
+  exits), and the suite census is clean (228 jumps). At 0.48 the radius
+  reaches into the walls; at 0.52 the crystals go through the pet bed.
+  Visibility: from the default camera the first pet bed stands in front of
+  it, and two tips show through its canopy (qa-screenshots
+  suite-nw-cluster-*-ebd8d208.png). That's no better than the SW corner's
+  one tip; it's the coordinator's/Jim's call.
+- 2c22c2fa + 546e231d: check:map-indoors has an arcade case (part rest,
+  entry Game.enterArcadeSpawn). Buildings come from World.leavableBuildings.
+  Proved red twice (buildingOf without the arcade; Arcade.leaveNow refusing)
+  and green (rest: 7 of 7). Local run commands:
+  `SERVED_CHECKS_PORT=5831 MAP_INDOORS_PART=rest pnpm run check:served-map-indoors`.
+- wip/suite-crystals-791 is deleted (its tip was 51ebca54, superseded).
+- #792 waits on #820 (the park wedge) and #832 slice 2 (the station items).
+
+## 4 Dec, latest — west cluster moved to the middle bedroom, in view
+- 48e4d2ed: the west cluster is full size (scale 1, radius 0.69, its drawn
+  plan reach) in the MIDDLE bedroom's NW corner (-6.95, -6.95), against the
+  x=-8 partition. The west bedroom has no cluster now. Nothing stands between
+  it and the camera, and it's in the arrival frame (she lands at (-13.2, 0)).
+  - Pet-bed slots are identical in all three bedrooms (petBedSlots(400, i));
+    the nearest pet bed (-5.15, -6.81) is 0.27 m off.
+  - check:hotel passes (suite probe 33: 0 trapped; ~ notes identical).
+    check:exits passes (suite 623 exits, 1 with nowhere in reach, same as
+    before). The suite census is clean; the only reds are the #832 bench and
+    the "0 walks" filter artefact, as before. tsc and typecheck:test pass.
+  - Shots: qa-screenshots arcade-791/suite-arrival-48e4d2ed.png, the -crop-
+    version, and suite-middle-bedroom-48e4d2ed.png.
+  - Instruments in the scratchpad: suite-vis.mjs (marker visibility map) and
+    suite-cand.mjs (draws candidate clusters live, shoots the arrival frame).
+- Other candidates from the vis map: the hall's north side (-5.2, -0.83) is
+  visible but sits in the corridor. The lounge's north wall is visible but
+  wasn't tried.
+
+## 4 Dec — check:exits "1 with nowhere within reach" in the suite (coordinator ask)
+- The one suite exit is the sweep point at local (-15.25, -7.75), world
+  (-615.25, 0, 1372.25). It is 0.15 m outside the suite's west outer wall at
+  its north-west corner, so it is the void beyond the wall. The put-down rule
+  finds no spot within 4 m and leaves her at the point itself.
+- The router's flood from her arrival doesn't reach it (nearest floor cell
+  1.80 m away, inside the wall). The census shows she can't get beyond the
+  walls. It was 1 before the crystal move too, so the move didn't cause it.
+- All 42 such exits on seed 5 are off her floor: castle roof 7, hotel garden
+  1, suite 1, Reptile House 33.
+- 9c1a96a4 turns the exemption into an assertion: one on her floor fails as a
+  trap. The stderr line now says all are off her floor and not walked from.
+  Proved red: asking the flood at her arrival fails all 42.
 
 ## Milestones (mine)
 1. [x] Draft PR #792
