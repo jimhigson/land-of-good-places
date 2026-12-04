@@ -544,7 +544,7 @@ export class ClawMachine {
       near(game.clawY, CLAW_REST_Y) &&
       game.prong === 0 &&
       game.doorAngle === 0 &&
-      this.placed.model.joystick.every((node) => near(node.rotation.x, 0) && near(node.rotation.z, 0))
+      this.placed.model.joystick.every((node) => node.rotation.x === 0 && node.rotation.z === 0)
     );
   }
 
@@ -574,9 +574,12 @@ export class ClawMachine {
     const steering = this.playing && game.phase === 'aim';
     const leanX = steering ? this.lean.x : 0;
     const leanZ = steering ? this.lean.y : 0;
+    // Eased, and snapped the last tenth of a millimetre: an ease alone never
+    // arrives, and would rewrite the stick every frame for ever after.
+    const ease = (value: number, target: number): number => (Math.abs(target - value) < AT_REST ? target : value + (target - value) * 0.3);
     for (const node of model.joystick) {
-      node.rotation.x += ((leanZ * JOYSTICK_LEAN) - node.rotation.x) * 0.3;
-      node.rotation.z += ((-leanX * JOYSTICK_LEAN) - node.rotation.z) * 0.3;
+      node.rotation.x = ease(node.rotation.x, leanZ * JOYSTICK_LEAN);
+      node.rotation.z = ease(node.rotation.z, -leanX * JOYSTICK_LEAN);
     }
     // Pressed by squashing it onto its base, which stays seated on the ledge (the contract).
     model.dropButton.scale.y = this.buttonPressed > 0 ? BUTTON_PRESSED_SCALE : 1;

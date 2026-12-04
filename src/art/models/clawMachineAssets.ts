@@ -72,7 +72,7 @@ export interface ClawCapsulesModel {
    * `CLAW_CAPSULE_LID_OPEN`); `shown` false takes it out of the picture.
    */
   place(i: number, x: number, y: number, z: number, lid: number, shown: boolean): void;
-  /** Hands this frame's placements to the renderer. */
+  /** Hands this frame's placements to the renderer — only if one of them changed. */
   commit(): void;
 }
 
@@ -353,6 +353,25 @@ function capsules(lids: readonly number[], lidOffset: Vector3): ClawCapsulesMode
   const low = new Vector3();
   const high = new Vector3();
   for (const mesh of meshes) mesh.boundingSphere = bounds;
+  /**
+   * Whether any placement changed since the last {@link ClawCapsulesModel.commit}.
+   * A frame in which nothing moved uploads nothing: the machine stands still
+   * for minutes at a time, and re-sending its matrices every frame — in the
+   * garden too, the arcade undrawn — is work nobody can see
+   * (`check:undrawn-still`, which counted it: four changes a frame, the four
+   * instanced meshes sharing two buffers).
+   */
+  let dirty = true;
+  const current = new Matrix4();
+  const write = (mesh: InstancedMesh, i: number, next: Matrix4): void => {
+    mesh.getMatrixAt(i, current);
+    // Compared as the buffer holds it — 32-bit: a 64-bit matrix that rounds to
+    // the one already there is the one already there (compared unrounded,
+    // every frame differed, and every frame uploaded).
+    if (current.elements.every((value, k) => value === Math.fround(next.elements[k] ?? Number.NaN))) return;
+    mesh.setMatrixAt(i, next);
+    dirty = true;
+  };
   return {
     root,
     meshes,
@@ -360,16 +379,18 @@ function capsules(lids: readonly number[], lidOffset: Vector3): ClawCapsulesMode
       shownAt[i] = shown;
       middles[i]?.set(x, y, z);
       if (!shown) {
-        bottoms.body.setMatrixAt(i, hidden);
-        tops.body.setMatrixAt(i, hidden);
+        write(bottoms.body, i, hidden);
+        write(tops.body, i, hidden);
         return;
       }
-      bottoms.body.setMatrixAt(i, matrix.makeTranslation(x, y, z));
+      write(bottoms.body, i, matrix.makeTranslation(x, y, z));
       // The lid hangs on its hinge at the back of the seam: there, then turned.
       matrix.makeTranslation(x + lidOffset.x, y + lidOffset.y, z + lidOffset.z).multiply(turn.makeRotationX(-lid));
-      tops.body.setMatrixAt(i, matrix);
+      write(tops.body, i, matrix);
     },
     commit() {
+      if (!dirty) return;
+      dirty = false;
       bottoms.body.instanceMatrix.needsUpdate = true;
       tops.body.instanceMatrix.needsUpdate = true;
       low.set(Infinity, Infinity, Infinity);
