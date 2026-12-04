@@ -75,12 +75,15 @@ export const EXHIBIT_SHOT_EASE_OUT = 0.9;
  */
 export const EXHIBIT_SHOT_EASE_CANCEL = 0.45;
 /**
- * How far along the way in a shot that hides her ({@link ShotRules.herHidden})
- * does so, and how far short of home on the way out she is back: late, so she
- * goes as the eye comes down behind her head rather than vanishing from the
- * park's own picture, and is there again before it is the park's once more.
+ * Where along the way in a shot that hides her ({@link ShotRules.herHidden})
+ * she starts to dissolve, and where she is gone — and, mirrored, where she is
+ * back on the way home. Over the middle of the flight: by the time the eye is
+ * low behind her head she is gone, and she is whole again well before the
+ * picture is the park's. (Switched off at a single point instead, she filled
+ * the bottom of the frame one frame and was gone the next.)
  */
-export const HIDE_HER_ALONG = 0.6;
+export const HER_FADE_FROM = 0.2;
+export const HER_FADE_TO = 0.6;
 /** The least time the shot holds once it has landed — every reaction is about two seconds. */
 export const EXHIBIT_SHOT_HOLD = 2.6;
 /**
@@ -219,8 +222,8 @@ export interface ShotRules {
    */
   readonly breath?: (seconds: number, out: ShotBreath) => ShotBreath;
   /**
-   * **She is not drawn while the shot is in** — the caller hides her when
-   * {@link ExhibitCamera.hidingHer} says so — so her body blocks no sightline
+   * **She is not drawn while the shot is in** — the caller fades her out as
+   * {@link ExhibitCamera.herShown} says — so her body blocks no sightline
    * and fills none of the frame, and the eye may stand where she does. The
    * arcade's claw machine (#825) is played at arm's length and she is as tall
    * as it is: from every eye that could see into its case over her shoulder,
@@ -1589,18 +1592,18 @@ export class ExhibitCamera {
   }
 
   /**
-   * **Whether she is to be hidden this frame**, for a shot that asked
-   * ({@link ShotRules.herHidden}; always false for one that did not): from
-   * {@link HIDE_HER_ALONG} of the way in, all the while it holds, and until
-   * that far from home on the way out. Hiding her is the caller's.
+   * **How much of her to draw this frame**, 1 all of her and 0 none, for a
+   * shot that asked to hide her ({@link ShotRules.herHidden}; always 1 for one
+   * that did not): dissolving from {@link HER_FADE_FROM} to {@link HER_FADE_TO}
+   * of the way in, gone while it holds, and back over the same stretch of the
+   * way home. Drawing her so is the caller's.
    */
-  get hidingHer(): boolean {
-    if (!this.hideHer) return false;
+  get herShown(): number {
+    if (!this.hideHer || this.phase === 'idle') return 1;
+    if (this.phase === 'hold') return 0;
     const along = Math.min(1, this.t / Math.max(this.duration, 1e-6));
-    if (this.phase === 'hold') return true;
-    if (this.phase === 'in') return along >= HIDE_HER_ALONG;
-    if (this.phase === 'out') return along < 1 - HIDE_HER_ALONG;
-    return false;
+    const gone = Math.max(0, Math.min(1, (along - HER_FADE_FROM) / (HER_FADE_TO - HER_FADE_FROM)));
+    return this.phase === 'in' ? 1 - gone : Math.max(0, Math.min(1, (along - (1 - HER_FADE_TO)) / (HER_FADE_TO - HER_FADE_FROM)));
   }
 
   /**

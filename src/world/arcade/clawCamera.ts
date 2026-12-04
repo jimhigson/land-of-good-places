@@ -17,7 +17,7 @@ import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, 
  * everything drawn in the room (the glass is see-through to it), the frame
  * made to hold the whole glass case and the spot a won capsule opens in, on
  * whatever screen is there; the move down a smooth curve, and home the same
- * way. She is hidden while it is in ({@link ClawCamera.hidesHer}), so the eye
+ * way. She dissolves as it comes in ({@link ClawCamera.herShown}), so the eye
  * stands square on to the glass where her head was and the game fills the
  * picture. This file decides only *when* and *of what*.
  *
@@ -98,12 +98,12 @@ export class ClawCamera {
   }
 
   /**
-   * **She is hidden this frame**: from late on the way in until early on the
-   * way home (`ExhibitCamera.hidingHer`), so she goes as the eye comes down
-   * behind her head and is back before the picture is the park's again.
+   * **How much of her is drawn this frame**, 1 to 0: she dissolves over the
+   * middle of the way in, is gone while it holds, and comes back over the
+   * middle of the way home (`ExhibitCamera.herShown`).
    */
-  get hidesHer(): boolean {
-    return this.director.hidingHer;
+  get herShown(): number {
+    return this.director.herShown;
   }
 
   /** Why the last solve turned its candidate eyes down — for the checks. */

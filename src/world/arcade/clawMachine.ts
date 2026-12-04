@@ -5,6 +5,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { screenBasis } from '../../core/screenBasis';
 import { pressAction, type InteractZone } from '../interact';
+import { ModelFade } from '../../art/style/modelFade';
 import { highlightObject } from '../highlight';
 import { playOpenChime, playPurchaseChime, playSurpriseChime } from '../../ui/chime';
 import { createClawMachine, type ClawCapsulesModel, type ClawMachineModel } from '../../art/models/clawMachineAssets';
@@ -146,8 +147,10 @@ export class ClawMachine {
   private playing = false;
   /** The round she won has been revealed: the camera is going home, and she is let go when it gets there. */
   private finishing = false;
-  /** This machine has hidden her for its close-up, and owes her back. */
-  private hidHer = false;
+  /** Her pets' line, if the park has given it. */
+  private companions: Object3D | null = null;
+  /** Her fade and her pets', while this machine's close-up has them dissolved at all. */
+  private herFades: ModelFade[] | null = null;
   private prize: ClawPrize | null = null;
   private buttonPressed = 0;
   private readonly lean = new Vector2();
@@ -227,6 +230,11 @@ export class ClawMachine {
     this.player = player;
   }
 
+  /** Her pets' line: they stand at her side, in front of the eye, so they fade with her. */
+  attachCompanions(group: Object3D): void {
+    this.companions = group;
+  }
+
   /**
    * **Play**: hold her at the controls, facing the glass, and bring the camera
    * down. Returns whether it started.
@@ -299,12 +307,12 @@ export class ClawMachine {
     const player = this.player;
     if (player) this.copyHer(player);
     const claim = this.camera.apply(camera, dt, this.her, inside);
-    this.hideHer(this.camera.hidesHer);
+    this.fadeHer(this.camera.herShown);
     return claim;
   }
 
   dispose(): void {
-    this.hideHer(false);
+    this.fadeHer(1);
     this.hud?.dispose();
   }
 
@@ -439,15 +447,19 @@ export class ClawMachine {
   }
 
   /**
-   * **Hidden while the close-up is in** (`ClawCamera.hidesHer`): the eye
-   * stands where her head was, square on to the glass. Only what this machine
-   * hid does it show again — a first-person ride hides her too (`Game.ts`).
+   * **Dissolved while the close-up is in** (`ClawCamera.herShown`), and her
+   * pets with her: the eye comes down to stand where her head was, square on
+   * to the glass, and they stand at her side, between it and the machine.
+   * Only a fade this machine began does it end — a first-person ride hides
+   * her too (`Game.ts`).
    */
-  private hideHer(hide: boolean): void {
+  private fadeHer(shown: number): void {
     const player = this.player;
-    if (!player || hide === this.hidHer) return;
-    this.hidHer = hide;
-    player.group.visible = !hide;
+    if (!player) return;
+    if (shown >= 1 && !this.herFades) return;
+    this.herFades ??= [player.group, ...(this.companions ? [this.companions] : [])].map((root) => new ModelFade(root));
+    for (const fade of this.herFades) fade.set(shown);
+    if (shown >= 1) this.herFades = null;
   }
 
   private copyHer(player: Player): void {

@@ -1,4 +1,4 @@
-import { Group, Vector3 } from 'three';
+import { Group, Vector3, type Object3D } from 'three';
 import type { CollisionWorld } from '../Collision';
 import type { WalkSurfaces } from '../building/surfaces';
 import type { InteriorControls } from '../building/Building';
@@ -103,6 +103,7 @@ export class Arcade implements GameSystem {
   private readonly chase: (t: number) => void;
   private readonly from = new Vector3();
   private player: Player | null = null;
+  private companions: Object3D | null = null;
   private room: { readonly content: ArcadeRoomContent; readonly keebZone: InteractZone; readonly claw: ClawMachine } | null = null;
   /** The HUD's overlay, once `Game` has one — the claw machine's words and its ✕ go in it. */
   private uiRoot: HTMLElement | null = null;
@@ -166,6 +167,7 @@ export class Arcade implements GameSystem {
     );
     const claw = new module.ClawMachine(content.clawMachine, { roomRoot: this.roomRoot, collision: this.collision, camera: this.deps.camera });
     if (this.player) claw.attachPlayer(this.player);
+    if (this.companions) claw.attachCompanions(this.companions);
     if (this.uiRoot) claw.mountUi(this.uiRoot);
     this.room = { content, keebZone: this.keebZone(content), claw };
   }
@@ -234,6 +236,12 @@ export class Arcade implements GameSystem {
   attachPlayer(player: Player): void {
     this.player = player;
     this.room?.claw.attachPlayer(player);
+  }
+
+  /** Her pets' line (`Parade.group`): the claw machine's close-up fades them with her. */
+  attachCompanions(group: Object3D): void {
+    this.companions = group;
+    this.room?.claw.attachCompanions(group);
   }
 
   /**
