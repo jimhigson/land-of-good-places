@@ -138,3 +138,16 @@ Stacked on slice 1 (PR #834). Slice 1 local: build 0, test:procgen 0 (58 files, 
 - 5a2bdc71 Station deck = DrawnPlate on the group's own matrix (parent ParkTrain.group never moves); carriage floor = DrawnPlate on live `root.matrixWorld`, made once per carriage (`carriageFloors`); instrument labels both by identity. Bench solid kept as #807's `solidInFrame` at the seat top (moves onto addDrawn in slice 3 with the other solids).
 - NEW CASE from the coordinator (#826 QA, seed 6, pr-826-555ef4f): in the rear of carriage 1's tub, pressing towards the engine, she was put out ~1.6 m sideways over the far side and ~1.8 m down; the rider was >1.57 m away. Check main does it; slice 2's proof must cover it. Probe: scratchpad `probe-carriage-tub.mts` (copy into a worktree's scripts/, LGP_SEED=6, MODE=frozen|live). Main worktree for it: `.claude/worktrees/main-probe-832` (detached 893e23ca) — remove when done.
 - TODO: run the probe on main and slice 2; find the cause; a proof that walks her about inside every standing carriage's tub; port the invariant's coverage to the carriage floor; tsc, check, test:procgen, build; PR after #834 is green; close #807 when slice 2 lands. #826 touches check-solids/ParkTrain/Player too: whichever lands second resolves.
+
+### Slice 2 progress, continued (4 Dec, rebased onto slice 1 f4d12f1b)
+- Root cause of #826's tub eject, measured on main with seed 6 at Bluebell Halt: carriage 0's drawn up is (−0.417, 0.897, −0.146), a 26° lean. Its pieces were plumb boxes with level tops, so she cycled, was shoved 0.36–0.39 m a frame, and was put off over the side. Of 180 walks in the tubs, 121 put her out, dropped her, or jumped her more than 0.3 m in a frame (scratchpad `probe-main-6.log`).
+- 63eab9d7: car pieces now use `CollisionWorld.addMovingDrawn` / `moveDrawn`, sharing one drawing reader (`readDrawing`, `drawnBoxPlan`) with `addDrawn`. `ParkTrain` keeps `bodies[].solids` and `moveBodies` calls `moveDrawn(box, root.matrixWorld, solid)`.
+- 7efe3d0b: unit tests (19 in drawnSolids). Two mutations go red: the top made level, the section made plumb.
+- ec32a610: check:solids' `frozen-train` now stubs `moveDrawn`, and `ghost-train` redirects `addMovingDrawn` too. Without this, neither proof broke anything any more.
+- 9697b28d: SimPlayer passes `deltaY` (resolvedFeet), as Player does.
+- fb94f94b: `test/procgen/standingCars.ts` plus the invariant `everyStandingCarIsWalkedAbout`, wired into parkFacts. NOT RUN YET.
+  - One-seed driver: scratchpad `run-standing-cars.mts`. Copy it into `<wt>/scripts/` with standingCars.ts, then run with `LGP_SEED=6`.
+  - Run the control on `main-probe-832` first (expect red on seed 6), then on slice 2.
+  - Watch for false positives: sliding round the lantern post at the car's edge could count as being put out.
+  - Watch the cost per seed.
+- #820 (fix/bridge-abutment-slot) has `onACarTrapped` in trainUnderVault.ts. Once #820 lands, make it a failure.
