@@ -1,4 +1,5 @@
-import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Raycaster, Sphere, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
+import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Raycaster, Sphere, Vector3, type BufferAttribute, type BufferGeometry, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
+import { cutPieces, piecesOf, worthCutting } from './occluderPieces';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_SHOT_ZOOM_MAX, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
 import { cameraFocusLift, type IsoCamera } from '../../core/IsoCamera';
 import type { CollisionWorld } from '../Collision';
@@ -257,6 +258,16 @@ export interface ShotRules {
    * them). Jim asked for the camera to *"zoom in on the game"*.
    */
   readonly herHidden?: boolean;
+  /**
+   * **Solved a slice at a time even without a spread** — paused every few
+   * candidates and sightlines, as story time's is. For a scene that stands
+   * still while it is solved: the claw machine's (#825) — she is held at the
+   * controls and nothing in the room moves — whose first solve read the room
+   * in one step and judged candidates in steps of 100 ms and more. An
+   * exhibit's is never stepwise: its animals move, and pausing where it reads
+   * them would change the eye it chooses (see {@link solveExhibitShotSteps}).
+   */
+  readonly stepwise?: boolean;
 }
 
 /**
@@ -802,6 +813,14 @@ export function collectOccluders(roots: readonly Object3D[], ignore: readonly Ob
         spheres.push(worldSphere(proxy));
         meshOwners.push(owner);
       }
+    } else if (piecesOf(mesh.geometry)) {
+      // Cut into pieces ahead of time (`occluderPieces.ts`): the same triangles, each piece
+      // culled on its own bounds, held where the mesh is now like any other.
+      for (const piece of pieceProxies(mesh)) {
+        expanded.push(piece);
+        spheres.push(worldSphere(piece));
+        meshOwners.push(owner);
+      }
     } else {
       // Where it is now, held: a solve spreads over frames while a child sways or an animal
       // breathes, and its answer must be the scene's as it stood when it began, not a race
@@ -847,6 +866,43 @@ function instanceProxies(mesh: InstancedMesh): Mesh[] {
   }
   PROXIES.set(mesh, { version: mesh.instanceMatrix.version, count: mesh.count, world: mesh.matrixWorld.clone(), proxies });
   return proxies;
+}
+
+/** Per-piece stand-ins for a cut mesh, kept while it stands where it did: new ones, never moved ones, if it has moved. */
+const PIECE_PROXIES = new WeakMap<Mesh, { pieces: readonly BufferGeometry[]; world: Matrix4; proxies: Mesh[] }>();
+
+function pieceProxies(mesh: Mesh): Mesh[] {
+  const pieces = piecesOf(mesh.geometry) ?? [];
+  const cached = PIECE_PROXIES.get(mesh);
+  if (cached && cached.pieces === pieces && cached.world.equals(mesh.matrixWorld)) return cached.proxies;
+  const name = mesh.name || mesh.parent?.name || '';
+  const proxies = pieces.map((piece) => {
+    const proxy = new Mesh(piece, mesh.material);
+    proxy.name = name;
+    proxy.matrixAutoUpdate = false;
+    proxy.matrixWorldAutoUpdate = false;
+    proxy.matrixWorld.copy(mesh.matrixWorld);
+    return proxy;
+  });
+  PIECE_PROXIES.set(mesh, { pieces, world: mesh.matrixWorld.clone(), proxies });
+  return proxies;
+}
+
+/**
+ * **Every big mesh in `root`, cut into pieces** (`occluderPieces.ts`), a
+ * slice at a time — for a director to run ahead of its solves
+ * ({@link ExhibitCamera.prepare}). Hidden meshes too: the claw machine's
+ * moving parts are drawn only while she plays.
+ */
+function* cutHall(root: Object3D): Generator<void, void> {
+  const geometries = new Set<BufferGeometry>();
+  root.traverse((child) => {
+    if (child instanceof Mesh && !(child instanceof InstancedMesh) && worthCutting(child)) geometries.add(child.geometry);
+  });
+  for (const geometry of geometries) {
+    yield* cutPieces(geometry);
+    yield;
+  }
 }
 
 /**
@@ -1187,7 +1243,7 @@ export function* solveExhibitShotSteps(
    * of fifteen exhibits moved from main's eye — the skink by 0.35 m — and
    * varied run to run with the real clock.)
    */
-  const stepwise = (rules.spread ?? 0) > 0;
+  const stepwise = (rules.spread ?? 0) > 0 || rules.stepwise === true;
   const middles = subjectOf(subjects);
   const box = middles.box;
   // A subject seen as a whole is judged on its spread, not on a tube to its middle as well.
@@ -1528,6 +1584,8 @@ export interface WarmEntry {
   readonly at: Vector3;
   /** Her facing there, radians. */
   readonly facing: number;
+  /** What the shot asks beyond an exhibit's, as its press will ({@link ExhibitCamera.start}'s `rules`). */
+  readonly rules?: ShotRules;
 }
 
 /** What the director needs to know about her each frame. */
@@ -1572,6 +1630,8 @@ export class ExhibitCamera {
   private failures: string[] = [];
   private lastReport: SolveReport | null = null;
   private readonly memory = new Map<string, { at: Vector3; eye: Vector3 }>();
+  /** The hall's big meshes being cut into pieces ({@link prepare}), a slice at a time, ahead of any solve. */
+  private cutting: Generator<void, void> | null = null;
   private warmQueue: WarmEntry[] = [];
   private warming: { id: string; at: Vector3; steps: Generator<void, ExhibitShot | null> } | null = null;
   private pending: { id: string; subjects: readonly Object3D[]; breath: ShotRules['breath'] | null; steps: Generator<void, ExhibitShot | null> } | null = null;
@@ -1658,8 +1718,10 @@ export class ExhibitCamera {
     this.anchor.copy(player.position);
     this.lastPlayer = player;
     // Most shots solve inside this first slice; a hard one finishes over the
-    // next frames, in `update`.
-    this.advanceSolve(player);
+    // next frames, in `update`. A stepwise one (`ShotRules.stepwise`) starts
+    // there too: a press can come from a click, outside the frame, and the
+    // frame's own slice would then be a second one.
+    if (rules.stepwise !== true) this.advanceSolve(player);
     return true;
   }
 
@@ -1672,6 +1734,31 @@ export class ExhibitCamera {
   warm(entries: readonly WarmEntry[]): void {
     this.warmQueue = [...entries];
     this.warming = null;
+  }
+
+  /**
+   * **Cuts the hall's big meshes into pieces for the solver's rays**
+   * (`occluderPieces.ts`), in the background: a slice a frame while no shot
+   * is wanted, and ahead of a solve that is pressed for before it is done.
+   * Opt-in — the claw machine's (#825), whose baked body is the hall's whole
+   * cost. The answers are the same cut or not; only the time differs.
+   */
+  prepare(): void {
+    this.cutting = cutHall(this.world.hall);
+  }
+
+  /** The hall is still being cut ({@link prepare}) — for the check. */
+  get preparing(): boolean {
+    return this.cutting !== null;
+  }
+
+  /** One slice of the cutting, if any is left, before `deadline`. True when none is. */
+  private advanceCutting(deadline: number): boolean {
+    while (this.cutting) {
+      if (this.cutting.next().done) this.cutting = null;
+      else if (now() >= deadline) return false;
+    }
+    return true;
   }
 
   /** How many exhibits' shots are still to be warmed — for the check. */
@@ -1688,6 +1775,7 @@ export class ExhibitCamera {
 
   private advanceWarm(): void {
     const deadline = now() + WARM_BUDGET_MS;
+    if (!this.advanceCutting(deadline)) return;
     while (now() < deadline) {
       if (!this.warming) {
         const next = this.warmQueue.shift();
@@ -1695,7 +1783,7 @@ export class ExhibitCamera {
         this.warming = {
           id: next.id,
           at: next.at.clone(),
-          steps: solveExhibitShotSteps(this.world, next.id, next.subjects(), next.cast(), next.at, next.facing, null, undefined, undefined, this.herAt(next.at)),
+          steps: solveExhibitShotSteps(this.world, next.id, next.subjects(), next.cast(), next.at, next.facing, null, undefined, undefined, this.herAt(next.at), next.rules),
         };
       }
       const step = this.warming.steps.next();
@@ -1711,6 +1799,9 @@ export class ExhibitCamera {
     const pending = this.pending;
     if (!pending) return;
     const deadline = now() + SOLVE_BUDGET_MS;
+    // Cut first, if a press came before the cutting was done: a solve that reads the hall
+    // whole is the hitch the cutting is for. Nothing else is cut ahead of a solve.
+    if (!this.advanceCutting(deadline)) return;
     for (;;) {
       const step = pending.steps.next();
       if (step.done) {

@@ -2,7 +2,7 @@ import type { Object3D, Vector3 } from 'three';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { STILL_BREATH } from '../../core/cameraBreath';
 import type { CollisionWorld } from '../Collision';
-import { ExhibitCamera, type ExhibitShot, type ShotInput, type ShotPlayer, type ShotRoom, type SolveReport } from '../reptileHouse/exhibitCamera';
+import { ExhibitCamera, type ExhibitShot, type ShotInput, type ShotPlayer, type ShotRoom, type ShotRules, type SolveReport } from '../reptileHouse/exhibitCamera';
 import { ARCADE_ROOM_WALL_HEIGHT } from './dimensions';
 import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, ARCADE_ROOM_INNER_Z } from './layout';
 
@@ -42,6 +42,26 @@ export const ARCADE_SHOT_ROOM: ShotRoom = {
   floorY: ARCADE_FLOOR_Y,
   wallHeight: ARCADE_ROOM_WALL_HEIGHT,
 };
+
+/**
+ * What the close-up asks of the solver, for the press and for the warm-up
+ * alike: the same rules, so the warm-up's eye is the one a press would find.
+ */
+function clawRules(contain: readonly Vector3[]): ShotRules {
+  return {
+    overHerShoulder: true,
+    ideal: CLAW_IDEAL,
+    contain: { points: [], drawn: contain, margin: CLAW_FRAME_MARGIN },
+    // Filled, not only held: the eye comes nearer until the camera's longest lens fills the frame with it.
+    fill: true,
+    // The aim held on the case it was solved for: the claw moves, the picture does not.
+    breath: STILL_BREATH,
+    herHidden: true,
+    // Nothing in the room moves while it is solved — she is held at the controls — so it may
+    // pause anywhere, and a slice a frame never makes a long one.
+    stepwise: true,
+  };
+}
 
 /** While she plays, the stick is the claw's: nothing she presses takes the camera back. */
 const PLAYING: ShotInput = { manualMoveActive: false, justPressed: () => false };
@@ -125,16 +145,28 @@ export class ClawCamera {
    */
   start(subjects: readonly Object3D[], cast: readonly Object3D[], her: ShotPlayer, contain: readonly Vector3[]): boolean {
     this.holding = true;
-    return this.director.start(CLAW_SHOT_ID, subjects, cast, her, {
-      overHerShoulder: true,
-      ideal: CLAW_IDEAL,
-      contain: { points: [], drawn: contain, margin: CLAW_FRAME_MARGIN },
-      // Filled, not only held: the eye comes nearer until the camera's longest lens fills the frame with it.
-      fill: true,
-      // The aim held on the case it was solved for: the claw moves, the picture does not.
-      breath: STILL_BREATH,
-      herHidden: true,
-    });
+    return this.director.start(CLAW_SHOT_ID, subjects, cast, her, clawRules(contain));
+  }
+
+  /**
+   * **On entering the room: get the shot ready before she asks for it** — the
+   * room's big meshes cut into pieces for the solver's rays
+   * (`ExhibitCamera.prepare`), then the shot solved from her spot at the
+   * controls (`ExhibitCamera.warm`), both a slice a frame while nothing else
+   * wants the camera. The press then re-checks an eye that worked. Measured
+   * before, on the shipped build: the first press of a visit was one frame of
+   * 161 ms on an M4 Pro and 612 ms under the phone stand-in's 4x CPU
+   * throttle, the solve reading the machine's 25,000 baked triangles ray by
+   * ray. The answer is the one a press solves; only when it is worked out moves.
+   */
+  warm(stand: Vector3, facing: number, subjects: readonly Object3D[], cast: readonly Object3D[], contain: readonly Vector3[]): void {
+    this.director.prepare();
+    this.director.warm([{ id: CLAW_SHOT_ID, at: stand, facing, subjects: () => subjects, cast: () => cast, rules: clawRules(contain) }]);
+  }
+
+  /** The room is still being got ready ({@link warm}) — for the checks. */
+  get warming(): boolean {
+    return this.director.preparing || this.director.warmingLeft > 0;
   }
 
   /** **The round is over**: the shot eases home on its own once it has held its least. */
@@ -150,7 +182,10 @@ export class ClawCamera {
 
   /** One frame: steps the director and writes the camera through it, returning the focus it claims, or `null`. */
   apply(camera: IsoCamera, dt: number, her: ShotPlayer, inside: boolean): Readonly<Vector3> | null {
-    this.director.update(dt, PLAYING, her, inside, this.holding ? Infinity : 0);
+    // Out in the park with no shot under way, there is nothing to step — and
+    // the room's getting ready ({@link warm}) waits for her to come back in
+    // rather than spend the park's frames.
+    if (inside || this.director.active) this.director.update(dt, PLAYING, her, inside, this.holding ? Infinity : 0);
     return this.director.apply(camera);
   }
 }

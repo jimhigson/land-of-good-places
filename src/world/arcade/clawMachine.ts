@@ -1,4 +1,4 @@
-import { CanvasTexture, Group, Object3D, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3 } from 'three';
+import { CanvasTexture, Group, Object3D, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3, type Mesh } from 'three';
 import type { BoxCollider, CollisionWorld } from '../Collision';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { IsoCamera } from '../../core/IsoCamera';
@@ -159,6 +159,14 @@ export class ClawMachine {
   private herFades: ModelFade[] | null = null;
   /** This machine's close-up has them dissolved at all. */
   private fading = false;
+  /** The close-up has been got ready ({@link warmCamera}). */
+  private warmed = false;
+  /** The live parts have been drawn at least once ({@link drawLiveOnce}). */
+  private liveDrawn = false;
+  /** The live parts are shown ({@link showStill}). */
+  private liveShown = true;
+  /** What the prize's picture shows now. */
+  private paintedGlyph = '';
   private prize: ClawPrize | null = null;
   /**
    * **The moving parts and the capsules, baked as they stand at rest** —
@@ -220,7 +228,12 @@ export class ClawMachine {
     this.atRest.userData['shownAlone'] = { set: 'claw-machine-moving-parts', member: 'at rest' };
     for (const node of this.live()) node.userData['shownAlone'] = { set: 'claw-machine-moving-parts', member: 'live' };
     model.root.add(this.atRest);
+    this.drawLiveOnce();
     this.showStill(this.standingStill());
+    // The prize's picture painted now, while the room is furnished, rather than on the frame it is
+    // revealed: an emoji drawn into a canvas, and its upload, were most of that frame (`paintPrize`).
+    this.paintedGlyph = clawPrize(0).glyph;
+    paintPrize(this.prizeSprite, this.paintedGlyph);
   }
 
   /**
@@ -353,6 +366,7 @@ export class ClawMachine {
   /** One frame. `inside` is whether she is in the arcade's room. */
   update(context: FrameContext, inside: boolean): void {
     const dt = context.dt;
+    if (inside && !this.warmed) this.warmCamera();
     if (this.playing && !inside) this.stop();
     if (this.playing && !this.finishing) this.steer(context);
     for (const event of this.game.update(dt)) this.hear(event);
@@ -482,7 +496,10 @@ export class ClawMachine {
         const prize = clawPrize(event.capsule);
         this.prize = prize;
         prize.grant();
-        paintPrize(this.prizeSprite, prize.glyph);
+        if (prize.glyph !== this.paintedGlyph) {
+          this.paintedGlyph = prize.glyph;
+          paintPrize(this.prizeSprite, prize.glyph);
+        }
         hud?.say(`You won ${prize.name}!`);
         playSurpriseChime();
         break;
@@ -508,6 +525,13 @@ export class ClawMachine {
     this.game.reset();
     this.prize = null;
     this.prizeSprite.visible = false;
+  }
+
+  /** The close-up got ready the first time she is in the room ({@link ClawCamera.warm}). */
+  private warmCamera(): void {
+    this.warmed = true;
+    const stand = new Vector3(ARCADE_ORIGIN_X + ARCADE_CLAW_STAND.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_CLAW_STAND.z);
+    this.camera.warm(stand, (ARCADE_CLAW_STAND.facing * Math.PI) / 180, this.sights, this.cast(), this.framed());
   }
 
   /**
@@ -598,12 +622,51 @@ export class ClawMachine {
     );
   }
 
-  /** Draws the baked parts, or the live ones: one or the other, never both. */
+  /**
+   * Draws the baked parts, or the live ones: one or the other, never both —
+   * except until the live ones have been drawn once ({@link drawLiveOnce}).
+   */
   private showStill(still: boolean): void {
-    if (still === this.stillShown && this.atRest.visible === still) return;
+    const live = !still || !this.liveDrawn;
+    if (still === this.stillShown && this.atRest.visible === still && this.liveShown === live) return;
     this.stillShown = still;
+    this.liveShown = live;
     this.atRest.visible = still;
-    for (const node of this.live()) node.visible = !still;
+    for (const node of this.live()) node.visible = live;
+  }
+
+  /**
+   * **The live parts drawn once, the first time the room is** — under the
+   * cover into it, where nobody sees them drawn with the bake on top. Their
+   * buffers go up to the GPU the first time they are drawn, and with the
+   * bake standing in for them that was the first Play: 25 meshes uploaded on
+   * the frame she pressed it (measured 7.1 ms on an M4 Pro, 26 ms under the
+   * phone stand-in's 4x CPU throttle). Not culled until then, so the first
+   * frame draws them wherever the camera looks; the first draw of any of
+   * them flips {@link liveDrawn}, and the next frame's `showStill` puts the
+   * bake back alone.
+   */
+  private drawLiveOnce(): void {
+    const meshes: Object3D[] = [];
+    for (const root of this.live()) root.traverse((node) => {
+      if ((node as Mesh).isMesh) meshes.push(node);
+    });
+    const culled = meshes.map((mesh) => mesh.frustumCulled);
+    const first = meshes[0];
+    if (!first) {
+      this.liveDrawn = true;
+      return;
+    }
+    for (const mesh of meshes) mesh.frustumCulled = false;
+    const before = first.onBeforeRender;
+    first.onBeforeRender = (...args) => {
+      first.onBeforeRender = before;
+      meshes.forEach((mesh, i) => {
+        mesh.frustumCulled = culled[i] ?? true;
+      });
+      this.liveDrawn = true;
+      before.apply(first, args);
+    };
   }
 
   /** What {@link atRest} stands in for: the moving parts, and the capsules. */
