@@ -16,7 +16,7 @@ Done:
   World.buildingOf/leavableBuildings/openAreaOf, and the way-out invariant
   (front mesh 'ext-door-frame'). The browser check check:map-indoors has no
   arcade case yet (it enumerates its spaces by hand).
-- 54ad4795 suite wedge: the west crystal cluster moves to (-11.6, -7.1) local,
+- 54ad4795 suite wedge (superseded spot, see 2fb9c69c): the west crystal cluster moves to (-11.6, -7.1) local,
   SUITE_CRYSTAL_SPOTS lives in layout.ts, petBedSlots keeps slots clear of
   the crystals, and check:hotel 3c (proven red) is added. check:hotel is OK.
   `SOLIDS_SPACES=suite` census: no wedge in 230 jumps.
@@ -27,8 +27,23 @@ Done:
 - 1e275092 cull-audit re-baseline (see the PR body's table). The PR body is
   updated.
 
-Open reds, by owner: the station bench (#807/#826); the bridge slot
-(check:solids-park, #820). All three PRs are still OPEN.
+- 2fb9c69c suite, second fix: CI on b3a4f4b5 was red only on shard 3,
+  check:exits "off the lattice" in the suite (an exit she walks 1.48 m from
+  at most, local (-10.02, -7.07)). The cluster at (-11.6, -7.1) shut the west
+  end of the strip behind the bed's head (the bedside table shuts the east
+  end). Reproduced locally (scratchpad exits-red-b3a4.log). The NE corner
+  (-8.85, -7) was tried next and failed check:hotel probe 33 (a hop from the
+  bed holds her on the bedside table's edge against the cluster and the
+  partition). Final spot is the SW corner (-13.8, -2.7): check:hotel OK,
+  check:exits OK (10023 exits), suite census clean (228 jumps).
+  The cluster is visible: it needs a fresh screenshot.
+
+CI on b3a4f4b5: shard 3 is the only red; every other shard and all 16 parks
+passed (shard 4 tap-dash and the cull audit included). Shard 3 stops at
+check:exits, so check:solids (the bench, #807/#826) and check:solids-park
+(the bridge, #820) have not run there yet. Owned reds: the station bench
+(#807/#826) and the bridge slot (check:solids-park, #820). All three PRs are
+still OPEN (checked 4 Dec).
 
 ## Milestones (mine)
 1. [x] Draft PR #792
