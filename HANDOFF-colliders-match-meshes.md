@@ -97,3 +97,22 @@ Reproduce: `for s in 0..15: LGP_SEED=$s OUT=…/seed-$s.json node … scripts/me
 - Gaps: 36,494/61,968 tops not anchored (no drawn top within 0.3 m near the
   middle) so unmeasured for top lean; canopies (banded above her feet) not
   probed by sides.
+
+## Phase 2 — GO received (4 Dec). Slices, each green on CI before the next
+
+1. **Mechanism only, no behaviour change** (branch `fix/colliders-match-meshes-832`).
+2. Walk surfaces: station platform + carriage floor (own PR; unblocks #792; close #807).
+3. Solids kind by kind, worst first (trestle, boundary wall/pillar, tree, fence post, booth, lamp, pylon, canopy post…), reachability re-proved (control first) when a footprint moves in; then the all-seeds invariant + ARCHITECTURE-DECISIONS entry.
+Also in scope: hotel stair treads (+0.22 m), head-height probe for canopies, better pairing for the 36k unanchored tops, eyeball merged-mesh outliers before acting, before/after screenshots on the preview. Coordinate with #826 (a029698ced061c369) on train pieces. `nice -n 15`, one heavy job at a time.
+
+### Slice 1 design (decided)
+- `SolidHeights` gains `shearX/shearZ` (drawn axis' plan drift per metre of world rise, up.xz/up.y), `axisX/axisY/axisZ` (axis point at which the registered footprint is the drawn section), `slopeX/slopeZ` (top & base are planes ⟂ the drawn axis: y = h + slope·(xz − axis(h).xz); NaN = old radius/level tops). Shear 0 → every query takes the old path untouched.
+- **Which height each question is asked at** (the section = footprint + shear·(y − axisY)):
+  - her body (resolve, deepestSolidOverlap, auto-hop, faceMeetAhead, stepTopAt w/ feet, ceilingAt w/ feet): **her feet's y**. She is drawn leaned along the same local up as anything stood on the sphere near her, so body-vs-solid contact is the same at every height of her and the feet section is the drawn contact (head under a canopy included).
+  - where a top is (highestTopAt, highestTopReached, topsReached, standsAt): **the top's own y over that column** (exact for a plane top: the stretched section at the plane's height is the projection of the top face).
+  - planning (isClearCircle, solidDepthAt, closedAt, NavGrid's forEach*): **the registered footprint** = section at the foot (axisY is the drawing's local y=0).
+- `addDrawn(matrix, shape)`: shape in the drawing's local frame (local y up the drawn axis, footprint at local y=0). Footprint registered is the drawn **horizontal section** (the local shape stretched by sec(tilt) along the tilt: affine map A = M.xz − M.y·s per local axis). Circle → capsule along the major axis (ellipse ≈ stadium); box → rectangle (parallelogram's long-edge yaw, same area; ≤ 0.09·half error at 33°/45° skew); capsule → segment mapped, thickness by A's support.
+- Grid filing for a sheared solid covers its sections from min(axisY, base−KID_HEIGHT)−1 to top+0.5.
+- Sub-step: `resolveMovement(..., deltaY)` — steps from |Δplan| + maxShear·|Δy| ≤ maxSafeStep, feetY interpolated across sub-steps. maxShear tracked at registration like thinnestHalfWidth (0 today).
+- Walk surfaces: `FramePlatform` (building/surfaces or new file) — local rect at local y = top, from an Object3D's matrixWorld read live (moving carriage) or a fixed Matrix4; plane solve, no Newton.
+- Instrument as a check: own workflow like coplanar (`collider-fit.yml` via ci.yml), ratchet baseline per (measure, kind), worst over 16 seeds; fails new/worse only. Needs Jim to make it required.
