@@ -17,6 +17,61 @@ import { Box3, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Vect
 export const DRAWN_IGNORE =
   /^(crowd|hair|bakedFace|kid|npc|player|food-|lamp-ground-glow|fairy-|tree-light|ties|.*glow|.*halo|.*shadow|.*decal|flowers?|bloom|petal|grass|tuft|fireflies|label|bubble|.*outline)/i;
 
+/**
+ * **What counts as drawn — the one owner**, for {@link indexDrawnTops} and the
+ * collider-fit instrument's triangle soup (`triangleSoup.mts`): `object` is a
+ * mesh with positions to draw; it and every one of its parents are visible
+ * (a space's own root in `shownRoots` excepted — it is hidden only because
+ * she is not in it); neither its name nor any name on its path is in
+ * {@link DRAWN_IGNORE}; and not every one of its materials is see-through.
+ *
+ * Its name path (`name<parent<grandparent<…`, four names deep, or its type
+ * when nothing up it is named) if it is drawn, else `null`. Each caller keeps
+ * its own rule on top: drawn tops drop ground-sized meshes as floors, the
+ * soup drops the terrain.
+ */
+export function drawnMeshName(object: Object3D, shownRoots: ReadonlySet<Object3D>): string | null {
+  const mesh = object as Mesh;
+  if (!(mesh as { isMesh?: boolean }).isMesh) return null;
+  // Drawn only if it and every one of its parents are: a hidden group's
+  // children are hidden too (the suite's nap blanket, hidden as a group, read
+  // as "0.49 m sunk" under her on its beds — PR #722's review). A space's
+  // own root is the exception: it is hidden only because she is not in it.
+  for (let at: Object3D | null = mesh; at; at = at.parent) if (!at.visible && !shownRoots.has(at)) return null;
+  if (!mesh.geometry?.attributes['position']) return null;
+  const path: string[] = [];
+  for (let at: Object3D | null = mesh; at && path.length < 4; at = at.parent) if (at.name) path.push(at.name);
+  // A person anywhere up its parents — a seated hotel guest's hem is under
+  // a 'body' under a 'kid' — is soft, and never anybody's floor.
+  if (DRAWN_IGNORE.test(mesh.name || '') || path.some((name) => DRAWN_IGNORE.test(name))) return null;
+  const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as (Material & { transparent?: boolean; opacity?: number })[];
+  if (materials.every((m) => m.transparent && (m.opacity ?? 1) < 0.5)) return null;
+  return path.join('<') || mesh.type;
+}
+
+/**
+ * Kinds whose top is not their mesh's highest point by a ruling, each with
+ * it, matched as a prefix of the solid's kind. Foliage is soft — leaves are
+ * what she brushes through — so a solid under a plant stands to the solid and
+ * she stands in the leaves. One list for every measure of drawn tops
+ * (`check:solids` clause 2, `measure-collider-fit.mts`).
+ */
+export const SOFT_TOPPED: Readonly<Record<string, string>> = {
+  'roof trough': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
+  'mall planter': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
+  bush: 'she stands in its leaves (the planters ruling); its solid is its crown over the clump',
+  'water fight hedge': 'its top is puffs of leaves (the planters ruling)',
+  tree: 'its top is the crown of leaves (the planters ruling)',
+  'shop counter': "the stock on display is the shop's dressing: she stands on the counter's board among it",
+  'palm at': 'its fronds are foliage',
+  "bed '": "a planting bed's plants are foliage",
+};
+
+/** Is this solid's kind topped by foliage or dressing by a ruling ({@link SOFT_TOPPED})? */
+export function softTopped(kind: string): boolean {
+  return Object.keys(SOFT_TOPPED).some((prefix) => kind.startsWith(prefix));
+}
+
 interface Entry {
   readonly mesh: Mesh;
   readonly box: Box3;
@@ -48,23 +103,11 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
   const entries: Entry[] = [];
   const local = new Matrix4();
   scene.traverse((object) => {
+    const name = drawnMeshName(object, shownRoots);
+    if (name === null) return;
     const mesh = object as Mesh;
-    if (!(mesh as { isMesh?: boolean }).isMesh) return;
-    // Drawn only if it and every one of its parents are: a hidden group's
-    // children are hidden too (the suite's nap blanket, hidden as a group, read
-    // as "0.49 m sunk" under her on its beds — PR #722's review). A space's
-    // own root is the exception: it is hidden only because she is not in it.
-    for (let at: Object3D | null = mesh; at; at = at.parent) if (!at.visible && !shownRoots.has(at)) return;
     const geometry = mesh.geometry;
-    if (!geometry?.attributes['position']) return;
-    const path: string[] = [];
-    for (let at: Object3D | null = mesh; at && path.length < 4; at = at.parent) if (at.name) path.push(at.name);
-    const name = path.join('<') || mesh.type;
-    // A person anywhere up its parents — a seated hotel guest's hem is under
-    // a 'body' under a 'kid' — is soft, and never anybody's floor.
-    if (DRAWN_IGNORE.test(mesh.name || '') || path.some((name) => DRAWN_IGNORE.test(name))) return;
-    const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as (Material & { side: number; transparent?: boolean; opacity?: number })[];
-    if (materials.every((m) => m.transparent && (m.opacity ?? 1) < 0.5)) return;
+    const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as (Material & { side: number })[];
     for (const material of materials) material.side = DoubleSide;
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const instanced = (mesh as unknown as InstancedMesh).isInstancedMesh ? (mesh as unknown as InstancedMesh) : null;

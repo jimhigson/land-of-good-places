@@ -316,8 +316,9 @@ export function walkingOntoStep(
    * What she steps onto at a point within a ceiling — the body she walks
    * into (`stepTopAt`). Only `check:solids`' `drawn-step` proof asks where a
    * top is drawn instead, as this did before seed 5's knee-high wall.
+   * Asked with her feet there, where a solid that leans is met.
    */
-  stepTop: (x: number, z: number, ceiling: number) => number = (px, pz, ceiling) => collision.stepTopAt(px, pz, ceiling),
+  stepTop: (x: number, z: number, ceiling: number, feetY: number) => number = (px, pz, ceiling, feetY) => collision.stepTopAt(px, pz, ceiling, feetY),
   /**
    * Her feet at a plan point, reached on foot from where she stands — given,
    * a face is judged from where her body meets it head on, the point the
@@ -358,8 +359,8 @@ export function walkingOntoStep(
     // with neither (seed 2's stone wall at (19.4, 18.6), 0.620 m: QA on PR
     // #722, round two). Over the margin it is the auto-hop's (`hopsOver`).
     const step = stepCeilingAt(aheadX, aheadZ, from) - STEP_MARGIN;
-    if (stepTop(aheadX, aheadZ, step) <= from + STEP_ABOVE) continue;
-    if (stepTop(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN) > from + STEP_ABOVE) return true;
+    if (stepTop(aheadX, aheadZ, step, from) <= from + STEP_ABOVE) continue;
+    if (stepTop(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN, from) > from + STEP_ABOVE) return true;
   }
   return false;
 }
@@ -403,7 +404,8 @@ export function riseUnder(collision: CollisionWorld, position: Vector3, velocity
   const head = position.y + bodyHeight;
   position.y += velocity * dt;
   if (velocity <= 0) return velocity;
-  const ceiling = collision.ceilingAt(position.x, position.z, head - 1e-6);
+  // Asked from her feet's section too: an underside that leans meets her where her drawn head goes.
+  const ceiling = collision.ceilingAt(position.x, position.z, head - 1e-6, position.y);
   if (position.y + bodyHeight <= ceiling) return velocity;
   position.y = ceiling - bodyHeight;
   return 0;
