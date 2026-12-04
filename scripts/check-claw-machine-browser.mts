@@ -144,13 +144,23 @@ const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
  * shot) and then finishes the step it is on, which is a few rays once the
  * room is cut into pieces ahead of time (`ClawCamera.warm`, under the cover
  * into the room) and was a sample's six rays at the whole of the machine
- * without that. With the warm-up's eye remembered, a press only re-checks
- * that one eye. This is the number a slow runner cannot move much — the
- * slice is wall clock — and the one that sees the warm-up go. Her put-down
- * when she is let go is timed apart: it is the engine's, every ride's
- * (`Player.endRide`).
+ * without that. With the warm-up's eye remembered and judged against the
+ * room as it still stands (`judgedReading`), a press casts no ray at all: it
+ * takes the shot. The press itself (`start`, in the click or the tap, between
+ * frames) is held to the same limit, as an entry of its own. This is the
+ * number a slow runner cannot move much — the slice is wall clock — and the
+ * one that sees the warm-up go. Her put-down when she is let go is timed
+ * apart: it is the engine's, every ride's (`Player.endRide`).
  *
- * Proved red with the warm-up removed (`warmCamera` never called), dev
+ * At 4b754b78 with the press's entry, dev server, M4 Pro, seed 5, 4 Dec
+ * 2026: the machine's own worst 2.3 ms desktop and 0.9 phone (the press);
+ * at `CHECK_CLAW_MACHINE_THROTTLE=4`, 5.2 and 4.4 (the press). Proved red
+ * there with the warm-up removed (`warmCamera` never called): 15.1 and
+ * 13.2 ms, 4 and 3 over; and with a 20 ms wait put into the press: 21.0 and
+ * 21.1 ms, "the press itself, between frames", 1 over each, which no frame's
+ * own record had counted.
+ *
+ * Earlier, with the warm-up removed (`warmCamera` never called), dev
  * server, M4 Pro, seed 5, 4 Dec 2026, at f3805180 (2 ms slice, remembered
  * eye judged first): the machine's own worst frame 14.2 ms desktop and
  * 15.5 ms phone, 3 and 4 frames over (the whole frame's worst 15.1 and
@@ -170,7 +180,8 @@ const sessions = new Map<Page, CDPSession>();
 /**
  * Starts recording every frame from now: `?perf=1`'s records (copied out of
  * its ring every second, so a long round loses none) and, per tick, the time
- * spent in the machine's own `update` and `applyCamera`. A full collection
+ * spent in the machine's own `update` and `applyCamera` — and the press
+ * itself (`start`), which runs between frames, as an entry of its own. A full collection
  * first, so that the old generation a boot leaves behind is not swept on a
  * frame of the round — the round's own garbage is young and cheap, and is
  * counted.
@@ -212,6 +223,19 @@ async function watchFrames(page: Page): Promise<void> {
           }
         };
       }
+      // The press itself (`start`) runs in the click or the tap, between two frames and in no
+      // tick, yet whatever it does holds the next frame back all the same: its own entry, held to
+      // the same limit. A solve begun there, or a judgement read, would otherwise be in no frame.
+      const press = claw.start;
+      claw.start = function (this: unknown, ...args: unknown[]) {
+        const t = performance.now();
+        try {
+          return press.apply(this, args);
+        } finally {
+          const watch = w.__clawWatch;
+          if (watch?.on) watch.shares.push({ t, ms: performance.now() - t, engine: 0, at: 'the press itself, between frames' });
+        }
+      };
       const tick = game.tick;
       game.tick = function (this: unknown, ...args: unknown[]) {
         spent = 0;
