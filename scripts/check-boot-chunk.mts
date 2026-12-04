@@ -146,8 +146,6 @@ const LAZY_MODULES = [
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
   'src/minigames/spookyHouse/SpookyHouse.ts',
-  // The arcade's game, opened at its cabinet (`minigames/keebKerb/api.ts`'s `loadKeebKerb`).
-  'src/minigames/keebKerb/KeebKerb.ts',
 ];
 
 const MiB = 1024 * 1024;
