@@ -309,3 +309,31 @@ Render budget: arcade entry draws 95 / tris 103,620, `triHeadroom: 1`, per-part 
     the frame's other updates; one engine frame ~+1.4 s (NPC syncTransform 2.9 + warmNavigation 1.6).
 - Guard re-proved red at f3805180 with warmCamera removed: share 14.2 desktop / 15.5 phone (3 / 4 over) vs
   2.4 / 2.7 with it. Without warm the phone reveal fails too.
+
+### 4 Dec, evening: coordinator's two items (flake, warmed press). Engine costs are #839: leave them
+- **Item 2, the warmed press still solving: FIXED, 4b754b78.** The remembered eye WAS taken (tried 1), but the
+  re-check of that one eye was 122 steps (6-7 ms at 1x, 23-34 ms at 4x, in 2 ms slices). Two causes:
+  (1) the re-check itself, against an unchanged scene: `judgedReading` (exhibitCamera.ts) now records
+  everything judging reads (occluders as collectOccluders collects them: matrix, geometry, versions,
+  bounds, faces, instances; subjects; feet; rules; room; camera zoom/aspect/near), for stepwise + herHidden
+  shots only (the claw). Same reading item for item, so the press takes the remembered shot with no solve.
+  A solve is remembered as judged only if the reading at its end equals the one at its start.
+  (2) the stick, its ball, the drop button and the chute flap were not in `cast()`: the warm-up saw them
+  inside the ignored bake, a press saw them as walls. Now cast.
+  Proof `.cache/claw/judged.mts`: press 1/3 = 0 steps, press 2 (judgement deleted) = 122 steps and the
+  identical shot; controls (1% zoom, 1 mm nudge to the room shell) re-check. exhibit-pref.mts 180 shots
+  unchanged; check:exhibit-camera, check:reptile-house, typecheck:test green.
+  At 4x (.cache/claw/presshandler.mts, dev): press handler 4.3-4.5 ms first press (director 0.9-1.1),
+  1.2-1.7 second; the machine's per-frame share at most 1.2 ms. Shipped build 4x, first press still has
+  1-5 frames over 8.3 (9-12.7 ms): perf attribution says tick 7.1 + render 5.6 (three.js JS, 3 new
+  geometries): the engine's (#839), not the claw's.
+  Guard now also times the press handler (`start`, between frames) as its own share entry.
+- **Item 1, the render-budget exit 1: my instrument, not load, not the check.** It ran at 15:17:41 against
+  the 5951 dev server ~25 s after the mutation proof restored clawMachine.ts with no page open. Vite queues
+  that `full-reload` for the next page to connect, so the run's page loaded twice and the check rightly
+  refused it ("the page loaded 2 times"). Reproduced: edits from 20 s before to 5 s into a run, 7 of 7
+  exit 1 in 3-8 s with no arcade row (the original's signature). Control 1/1 clean. A drain page
+  (`.cache/claw/drain.mts`) after an edit takes the queued reload, and the next run is clean.
+  Not reachable in CI: check:served-render-budget starts its own dev server and nothing edits sources.
+  Runs logged to scratchpad/claw-machine/rb/: metal 20/20 exit 0 (load 6-37), swift (SwiftShader) and
+  swift4x (+ CPU_THROTTLE=4) in progress. The arcade was 95 / 103,620 on every run.
