@@ -302,9 +302,10 @@ function costLine(cost: ReachCost): string {
 // ------------------------------------------------------------- known failures
 
 /**
- * **Five failures main carries, each exempt only while the PR that fixes it is
+ * **Four failures main carries, each exempt only while the PR that fixes it is
  * open.** Jim, 4 Dec 2026: merge the arcade (#792) now and fix the bridge
- * wedge and the station items in follow-up PRs. A red here stops shard 3 early
+ * wedge and the station items in follow-up PRs. (The bridge wedge was a fifth;
+ * #820 fixed it and deleted its entry.) A red here stops shard 3 early
  * for every PR in the fleet, so each is exempt here, and no wider than itself:
  * - on seed {@link KNOWN_FAILURE_SEED} only, at its own spot to
  *   {@link KNOWN_FAILURE_REACH} m, and no worse than it was measured;
@@ -330,15 +331,6 @@ const KNOWN_FAILURES = {
     stride: 0.05,
     /** The deepest she got into it, metres. */
     deepest: 0.31,
-  },
-  /** Clause 4: a run-and-jump off the bridge comes down wedged. */
-  bridgeWedge: {
-    part: 'park',
-    owner: '#820 (with #813)',
-    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.6,-3.44,-31.7',
-    x: 23.5661,
-    y: -3.4381,
-    z: -31.6747,
   },
   /** Clause 13: under the canopy of the station at (41.8, -44.5) the tallest child's hat goes through it. */
   stationCanopy: {
@@ -1082,16 +1074,9 @@ if (SKIP_CENSUS) {
     // Never wedged: a jump or a walk-off that leaves her inside something
     // that holds her is a place the game's own rescue would have to lift her
     // out of (`standing.ts`'s `wedgeDepth`).
-    const wedgedHere = wedgedLandings.filter((w) => {
-      const known = KNOWN_FAILURES.bridgeWedge;
-      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
-      if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
-      knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
-      return false;
-    });
     say(
-      wedgedHere.length === 0,
-      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
+      wedgedLandings.length === 0,
+      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${wedgedLandings.length ? ` — ${wedgedLandings.length}: ${wedgedLandings.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
