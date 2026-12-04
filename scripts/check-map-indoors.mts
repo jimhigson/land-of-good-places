@@ -873,7 +873,7 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
     fail(`from the park: a tap on the castle's middle ended her ${short.toFixed(1)} m from its door, in ${end.space}`);
   }
   say(
-    `    ${parkTapsToADoor} tap(s) across the four buildings each sent her to that building's doormat; ` +
+    `    ${parkTapsToADoor} tap(s) across the ${Object.keys(ANCHOR_OF_STEM).length} buildings each sent her to that building's doormat; ` +
       `${parkTapsOnAnAttraction} landed on its entrance and sent her to its stand spot, within ${ENTRANCE_STAND_REACH} m of the doormat ` +
       `(${parkPictureTaps} of all those on its picture, read off its pixels); ` +
       `the castle's middle walked: ended ${short.toFixed(2)} m from its door, in ${end.space}`,
