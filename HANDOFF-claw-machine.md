@@ -349,3 +349,27 @@ Render budget: arcade entry draws 95 / tris 103,620, `triHeadroom: 1`, per-part 
   36 armed boots (.cache/claw/wsclose.mts, control proved), not seen in 9 CI shard-10 logs. Reported, not fixed.
 - Guard (check:claw-machine-browser) now times the press handler; green 1x/4x, red with warm-up removed and
   with a 20 ms press (numbers in its comment).
+
+### 4 Dec, stopped by Jim's order (Keeb-Kerb feedback first). EXACTLY WHERE #829 STANDS
+- Head = this commit, on top of a845434e "Merge main 8ba10e08 (#841, main green again)". Pushed. PR #829 base
+  is main. Three-dot diff vs main: our 50 files only. Check chain parsed: 111 = main's 110 +
+  check:served-claw-machine (shard 11).
+- Local gates on the 8ba10e08 merge: check:collider-fit OK, check:solids OK, check:solids-park OK, tsc 0,
+  typecheck:test 0, build 0, check:shard-1 0. test:procgen was killed mid-run by the stop: NOT run on this
+  merge (it passed, 2294 tests, on da6e5f49, and #841 touched only check-solids.mts and the collider-fit
+  baseline). The claw check passed on da6e5f49 (66 ok; machine's own worst 2.5 / 1.0 ms).
+- CI: this push starts a fresh run; nobody has read it. No preview of today's work loaded yet: the newest
+  loaded preview is the 61c54a8 build (/claw-machine boots at the machine, Play chip, no page errors).
+
+### Next steps on restart
+1. Read CI on the head. Expected green now main is (#841). If shard 1 fails, check:flat-primitives; if 18,
+   check:collider-fit (our machine's collider is not in main's baseline, passed locally).
+2. Run `pnpm run test:procgen` on the head (exit code checked) if CI's procgen gate has not already.
+3. When green: take the newest "Deploy PR preview" comment URL on #829 (never construct it), load
+   `<url>/claw-machine` yourself (`.cache/claw/preview.mts`, URL_=... SHOT=...), and send the coordinator
+   the sha + that link.
+4. Nothing else is open for #825: items 1 (render-budget exit 1: my own edit's queued vite reload) and 2
+   (judged eye, 0 solve steps on a warmed press) are done and in the PR body. Reported, not fixed:
+   swift-10's dev-server websocket drop on the castle (unreproduced in 36 armed boots); engine first-press
+   costs at 4x (#839).
+- No dev servers, background jobs or browsers of mine are running. The worktree claw-rb-61c54a8e is removed.
