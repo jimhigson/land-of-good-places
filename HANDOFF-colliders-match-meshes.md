@@ -191,3 +191,24 @@ Stacked on slice 1 (PR #834). Slice 1 local: build 0, test:procgen 0 (58 files, 
   - `resolvedFeet` is the post-resolve feet.
   - The ceiling takes its section at the pre-rise feet.
   - Unit-world proof: radial falls beside a 26° box, never wedged or perched; the lag variant goes red.
+
+### Slice 2 after #826 (4 Dec, evening)
+- Rebased onto main 6c92ac0d (#826 merged, arcade #792 on main). Head 5d68c885, then 76ead6d0 (comment fix: the bench is placed by `solidInFrame` and stands plumb; it is not `addDrawn`).
+- Gates on 5d68c885: test:procgen 0 (60 files, 2321 tests), build 0, check: shards 1, 2, 4–17 exit 0. Two reds, both owned by #841:
+  - shard 3: #820's bridge wedge, seed 5, `/spawn?seed=5&pos=23.6,-3.44,-31.7` (main has it too; #841 exempts it);
+  - shard 18: collider-fit baseline stale after the arcade re-solved the parks (#841 re-takes it).
+- CI run 47390435064 on 5d68c885 was cancelled at 18:59 (all Parks jobs at once, so a run-level cancel, not a timeout), so no preview. 76ead6d0's run should give it.
+- When #841 merges:
+  - merge main in with `-c rerere.enabled=false`;
+  - delete the four station exemptions in `scripts/check-solids.mts` `KNOWN_FAILURES`: `stationBenchMarch`, `stationCanopy`, `stationBenchStepUp`, `stationBenchStepUpHigh`. Leave #820's bridge-wedge exemption;
+  - re-take the collider-fit baseline on the combined parks (prove a loose entry fails first);
+  - run all three gates, push, fill the PR body's GATES and PREVIEW, mark ready, send the coordinator the sha and preview.
+- Parks moved with the arcade. Station middles now: seed 6 Bluebell Halt (41.1, 22.1) leans 12.2°; seed 5 Bluebell Halt (24.5, -80.1) leans 22.4°, the steepest.
+- Seed 5 Bluebell Halt, walk surface from -16 (main 6c92ac0d → slice 2):
+  - middle (24.5, -80.1): -16.366 → -16.326
+  - downhill side (24.59, -81.00): -16.366 → -16.691 (main floats her 0.33 m)
+  - uphill side (24.41, -79.20): -16.333 → -15.960 (main sinks her 0.37 m); `/spawn` there is refused on both builds (bench end, moved 0.75 m)
+  - along ±2.8 m: -16.366 → -16.105 / -16.547
+- Shots in scratchpad `shots-840/`: `before-down-*` / `after-down-*` (seed 5, 24.59,-16.66,-81.00, facing 84), `after-bench-*`, `after-t10-*` (seed 6 old spots, now off the platform). The 0.3 m gap is hard to read from the chase camera.
+- Slice 3 additions from the coordinator:
+  - give the library's full-height plinth-edge pieces an explicit `library plinth edge` kind. `src/world/library/shell.ts` labels by `edge = height !== plan.height`, so #792 mislabelled them `library walls` (`placeOne|library walls` 1.26 → 1.43, worst on seed 5 at (47.1, -28.3)). Re-take that pair.
