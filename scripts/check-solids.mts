@@ -73,6 +73,8 @@
 import './headless-canvas.mjs';
 import { Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
+import { onTheTrain, PLAYER_SEPARATION } from '../src/entities/npc/NpcSystem.ts';
+import type { NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
 import { indexDrawnTops, SOFT_TOPPED, softTopped } from './lib/drawnTops.mts';
 import { reachWithJumps, joinsMain, runAndJump, type ReachCost, type ReachedTop, type Stand } from './lib/solidReach.mts';
 import type { FrameContext } from '../src/core/types.ts';
@@ -84,9 +86,9 @@ import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { CLEAR_TOLERANCE } from '../src/world/dismount.ts';
 import { CARRIAGE_BODY_HALF_WIDTH, CAR_FLOOR_Y } from '../src/world/train/trainDimensions.ts';
 import { CAR_GAP, CARRIAGE_LENGTH, LOCO_LENGTH } from '../src/world/train/trainModel.ts';
-import { DWELL_SECONDS, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
+import { DWELL_SECONDS, RIDER_KIND, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
 import { AUTO_HOP_LOOKAHEAD, GRAVITY, JUMP_APEX_HEIGHT, JUMP_SPEED, SimPlayer, playerHopProbe, type HopProbe } from './playerSim.mts';
-import { CollisionWorld, FOOT_HALF_WIDTH, JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, type BoxCollider, type SolidView } from '../src/world/Collision.ts';
+import { CollisionWorld, FOOT_HALF_WIDTH, JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, MAX_DEPENETRATION_SPEED, type BoxCollider, type SolidView } from '../src/world/Collision.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { BUILDING_STEP_UP, HOTEL_PLAY_RADIUS, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS, MAX_FRAME_DELTA } from '../src/core/constants.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
@@ -179,9 +181,22 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  * - `train-ignores-on-top` (park): the train blind to anybody higher than its
  *   floor — clause 13 must find it leaving with her standing on it.
  * - `riders-sit-on-her` (park): a child of the crowd takes a seat in the
- *   carriage she is standing on, as before (`ParkTrain.upOn` always no) —
- *   clause 13's standing on it must find her shouldered off it. Seed 5 boards
+ *   carriage she is standing on (`ParkTrain.upOn` always no), and a rider is
+ *   in the crowd's push-apart again (`NpcSystem.walledOff` always no) —
+ *   clause 13's jumping on it must find her put off carriage 3 by a child
+ *   sat down in it, and riders are solid a rider shoving her. Seed 5 boards
  *   no child there while she stands: run it on seed 2 (`LGP_SEED=2`).
+ * - `riders-push-her` (park): only a rider in the crowd's push-apart again,
+ *   a walking child like any other (`NpcSystem.walledOff` always no) —
+ *   clause 13's riders are solid must find a shove from a rider while she
+ *   walks at one (#826 review: nothing asked that while she moved).
+ * - `riders-ghosts` (park): a rider no body in the world
+ *   (`ParkTrain.seatRiders` does nothing), as #826 first shipped — clause
+ *   13's riders are solid must find her inside a child riding.
+ * - `shove-walls-steps` (park): `Player.nudge` as it was before #817's PR:
+ *   no step ceiling while her walk is stepping into a face, and asked at her
+ *   drawn height rather than her feet. Clause 13's shoved onto a station's
+ *   bench must find a shove throwing her clear of the seat.
  * - `train-blind-mid-jump` (park): only the lookout's half of the fix
  *   reverted — her height where she is drawn, not where she stands; the new
  *   band kept — clause 13's jumping on it, her line in her backpack, must
@@ -215,7 +230,7 @@ const PROOFS = [
   'infinite', 'tall-top', 'too-tall', 'low-roof', 'low-exhibit', 'trap', 'ghost', 'stranded', 'no-headroom', 'no-bounds',
   'reptile-roof', 'every-roof', 'new-roof', 'blind-hop', 'spawn-highest', 'single-step', 'drawn-feet',
   'sealed-line', 'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'parapets-to-ground', 'drawn-step', 'no-crack-rules', 'narrow-wedges', 'feet-judged',
-  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her',
+  'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her', 'riders-push-her', 'riders-ghosts', 'shove-walls-steps',
   'train-blind-mid-jump', 'train-band-two-metres', 'hover-any-air', 'child-left-on-line', 'low-vault', 'train-ignores-her-line',
 ];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`SOLIDS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
@@ -283,6 +298,101 @@ function costLine(cost: ReachCost): string {
   return `${stages} (simulated: ${sims}; jumps aimed/won by kind: ${kinds})`;
 }
 
+
+// ------------------------------------------------------------- known failures
+
+/**
+ * **Five failures main carries, each exempt only while the PR that fixes it is
+ * open.** Jim, 4 Dec 2026: merge the arcade (#792) now and fix the bridge
+ * wedge and the station items in follow-up PRs. A red here stops shard 3 early
+ * for every PR in the fleet, so each is exempt here, and no wider than itself:
+ * - on seed {@link KNOWN_FAILURE_SEED} only, at its own spot to
+ *   {@link KNOWN_FAILURE_REACH} m, and no worse than it was measured;
+ * - announced on stderr on every run, with the PR that owns it;
+ * - **a failure itself once it stops happening**: the PR that fixes it must
+ *   delete its entry here, or this check goes red on that PR.
+ *
+ * Any other failure in the same clause still fails. Every number below was
+ * measured on main at 1b411321, seed 5.
+ */
+const KNOWN_FAILURE_SEED = 5;
+/** How far a failure may be from its known spot and still be that failure, metres. */
+const KNOWN_FAILURE_REACH = 0.03;
+const KNOWN_FAILURES = {
+  /** Clause 5: marching at the bench of the station at (40.6, -44.4) gets her body into it. */
+  stationBenchMarch: {
+    part: 'core',
+    owner: '#832 (slice 2)',
+    what: 'clause 5, the station bench at (40.6, -44.4) marched at from 67.5° in 0.05 m strides',
+    x: 40.5661,
+    z: -44.3658,
+    bearing: 3,
+    stride: 0.05,
+    /** The deepest she got into it, metres. */
+    deepest: 0.31,
+  },
+  /** Clause 4: a run-and-jump off the bridge comes down wedged. */
+  bridgeWedge: {
+    part: 'park',
+    owner: '#820 (with #813)',
+    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.6,-3.44,-31.7',
+    x: 23.5661,
+    y: -3.4381,
+    z: -31.6747,
+  },
+  /** Clause 13: under the canopy of the station at (41.8, -44.5) the tallest child's hat goes through it. */
+  stationCanopy: {
+    part: 'park',
+    owner: '#832 (slice 2)',
+    what: 'clause 13, the tallest child under the station canopy at (41.8, -44.5)',
+    x: 41.8344,
+    z: -44.4611,
+    /** The least room under it, metres, against the tallest child's 2.97. */
+    leastRoom: 2.74,
+    /** How many places under it are too low for her. */
+    places: 54,
+  },
+  /** Clause 13: walking at the bench of the station at (40.6, -44.4), one walk in five does not leave her on its seat. */
+  stationBenchStepUp: {
+    part: 'park',
+    owner: '#832 (slice 2)',
+    what: "clause 13, up onto the station bench at (40.6, -44.4)",
+    x: 40.5661,
+    z: -44.3658,
+    stood: 1,
+    tried: 5,
+  },
+  /** Clause 13: the bench of the station at (23.2, -79.8) is 0.84 m over the platform she walks at it from. */
+  stationBenchStepUpHigh: {
+    part: 'park',
+    owner: '#832 (slice 2)',
+    what: "clause 13, up onto the station bench at (23.2, -79.8)",
+    x: 23.1654,
+    z: -79.7632,
+    stood: 0,
+    tried: 5,
+  },
+} as const;
+type KnownFailureId = keyof typeof KNOWN_FAILURES;
+/** Does this run build the park the known failures were measured on? */
+const knownFailuresApply = PARK_SEED_ASKED === KNOWN_FAILURE_SEED;
+const knownFailuresSeen = new Set<KnownFailureId>();
+/** Is `(x, z)` a known failure's spot? */
+function atKnownSpot(id: KnownFailureId, x: number, z: number): boolean {
+  const known = KNOWN_FAILURES[id];
+  return knownFailuresApply && Math.hypot(x - known.x, z - known.z) <= KNOWN_FAILURE_REACH;
+}
+/** A known failure happened, and is exempt: said on stderr, every time. */
+function knownFailure(id: KnownFailureId, measured: string): void {
+  knownFailuresSeen.add(id);
+  const known = KNOWN_FAILURES[id];
+  note(`KNOWN FAILURE, exempt until ${known.owner} deletes its entry (${id} in KNOWN_FAILURES): ${known.what} — ${measured}`);
+}
+/** The words a clause's own line adds for the known failures it exempted. */
+function exemptedHere(ids: readonly KnownFailureId[]): string {
+  const seen = ids.filter((id) => knownFailuresSeen.has(id));
+  return seen.length ? ` (apart from ${seen.length} known failure(s) exempt until their PRs land: ${seen.map((id) => `${id}, ${KNOWN_FAILURES[id].owner}`).join('; ')} — see stderr)` : '';
+}
 
 if (PART_ASKED !== null) {
   note(`this is --part=${PART_ASKED}: the rest of the check is ${PARTS.filter((part) => part !== PART_ASKED).map((part) => `${STEP_OF[part]} (--part=${part})`).join(' and ')}, run as their own steps`);
@@ -475,7 +585,7 @@ collision.forEachSolid((solid) => {
   if (solid.moving) movingBodies += 1;
   else solids.push(solid);
 });
-note(`${movingBodies} moving bodies (the train's engine and carriages) are not in the census (4, and 2 and 6 over what it reached), clauses 1, 5, 9 and 10, or the jet pack's report — they move; clause 13 asks them, standing and moving. Until clause 8 first runs the train they stand out of the park, so nothing before it meets them`);
+note(`${movingBodies} moving bodies (the train's engine and carriages, and a body for a child riding in each of its seats, away until one sits there) are not in the census (4, and 2 and 6 over what it reached), clauses 1, 5, 9 and 10, or the jet pack's report — they move; clause 13 asks them, standing and moving. Until clause 8 first runs the train they stand out of the park, so nothing before it meets them`);
 // **The park without the train in it**, for every clause before 8: its bodies
 // stood far out of the park until clause 8's first frame, when the train places
 // them again itself (`ParkTrain.moveBodies`, every frame). Left where the park
@@ -972,9 +1082,16 @@ if (SKIP_CENSUS) {
     // Never wedged: a jump or a walk-off that leaves her inside something
     // that holds her is a place the game's own rescue would have to lift her
     // out of (`standing.ts`'s `wedgeDepth`).
+    const wedgedHere = wedgedLandings.filter((w) => {
+      const known = KNOWN_FAILURES.bridgeWedge;
+      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
+      if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
+      knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
+      return false;
+    });
     say(
-      wedgedLandings.length === 0,
-      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${wedgedLandings.length ? ` — ${wedgedLandings.length}: ${wedgedLandings.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
+      wedgedHere.length === 0,
+      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
@@ -1140,13 +1257,20 @@ console.log('\n5. MARCHES — walked at from sixteen bearings, at 5 cm and at a 
               deepest = Math.max(deepest, solid.depthAt(p.x, p.z) + PLAYER_RADIUS);
             }
           }
-          if (deepest > 0.07) into.push(`${kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)}), ${(a * 180 / Math.PI).toFixed(0)}° at ${step} m: ${deepest.toFixed(2)} m into it`);
+          if (deepest > 0.07) {
+            const known = KNOWN_FAILURES.stationBenchMarch;
+            if (kind === 'station bench' && atKnownSpot('stationBenchMarch', solid.centreX, solid.centreZ) && i === known.bearing && step === known.stride && deepest <= known.deepest) {
+              knownFailure('stationBenchMarch', `${deepest.toFixed(2)} m into it, no deeper than the ${known.deepest} m measured`);
+            } else {
+              into.push(`${kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)}), ${(a * 180 / Math.PI).toFixed(0)}° at ${step} m: ${deepest.toFixed(2)} m into it`);
+            }
+          }
         }
       }
     }
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-  say(into.length === 0, `${marches} marches at ${NEW_KINDS.length - missing.length} new kinds of solid: ${into.length} got a body into one below its top${into.length ? `:\n      ${into.slice(0, 8).join('\n      ')}` : ''}`);
+  say(into.length === 0, `${marches} marches at ${NEW_KINDS.length - missing.length} new kinds of solid: ${into.length} got a body into one below its top${exemptedHere(['stationBenchMarch'])}${into.length ? `:\n      ${into.slice(0, 8).join('\n      ')}` : ''}`);
   if (missing.length) note(`clause 5: no ${missing.join(', ')} in this park (a seed may not build one), so none was marched at`);
 }
 
@@ -2431,6 +2555,15 @@ if (inPart('park')) {
       };
     }
     if (PROVE === 'riders-sit-on-her') (train as unknown as { upOn(car: number): boolean }).upOn = () => false;
+    if (PROVE === 'riders-sit-on-her' || PROVE === 'riders-push-her') (world.npcs as unknown as { walledOff(character: unknown): boolean }).walledOff = () => false;
+    if (PROVE === 'riders-ghosts') (train as unknown as { seatRiders(): void }).seatRiders = () => {};
+    if (PROVE === 'shove-walls-steps') {
+      const her = player as unknown as { collision: CollisionWorld; position: Vector3; hopClearance: number; group: { position: Vector3 }; nudge(dx: number, dz: number): void };
+      her.nudge = (dx: number, dz: number): void => {
+        her.collision.resolveMovement(her.position, dx, dz, PLAYER_RADIUS, her.hopClearance, Infinity, undefined, undefined, KID_HEIGHT);
+        her.group.position.copy(her.position);
+      };
+    }
     if (PROVE === 'train-ignores-her-line') {
       // Her and her line out of its lookout (the crowd still counted): the
       // drops beside it must find it pulling away from her.
@@ -2476,8 +2609,19 @@ if (inPart('park')) {
      * (clause 8). `null` lets it go.
      */
     let holdAt: Vector3 | null = null;
-    const holder = world.npcs.all.find((character) => !((character.driver as { trainSeat?: number | null }).trainSeat ?? null)) ?? null;
+    /**
+     * A child the train waits for, which one riding it is not: it is told of
+     * every child but its riders (`NpcSystem.onTheLine`), and the crowd boards
+     * when it likes. So the holder is asked again every frame it holds, and
+     * swapped for one on foot once it has taken a seat. Picked once, it had sat
+     * down at Sunny Side by the second slot drop on the default park, as soon
+     * as #817's standing on it asked every carriage and moved the clock 20 s,
+     * and the train left with her beside it.
+     */
+    const onFoot = (): NpcCharacter | null => world.npcs.all.find((character) => !onTheTrain(character)) ?? null;
+    let holder = onFoot();
     const hold = (on: boolean): void => {
+      if (on && (!holder || onTheTrain(holder))) holder = onFoot();
       if (!on || !holder) {
         if (holdAt && holder) holder.position.set(ENTRANCE_PLAYER_X + 3, terrainHeight(ENTRANCE_PLAYER_X + 3, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
         holdAt = null;
@@ -2497,6 +2641,7 @@ if (inPart('park')) {
         clock.elapsed += dt;
         clock.frame += 1;
         clock.input = input as FrameContext['input'];
+        if (holdAt && (!holder || onTheTrain(holder))) holder = onFoot();
         if (holdAt && holder) {
           holder.position.copy(holdAt);
           holder.setCarriedPose(holdAt.x, holdAt.z);
@@ -2507,10 +2652,10 @@ if (inPart('park')) {
         if (each?.() === true) return;
       }
     };
-    /** The train's own pieces, as the collision world holds them. */
+    /** The train's own pieces, as the collision world holds them — not a child riding in it, who comes and goes (riders are solid, below). */
     const pieces: SolidView[] = [];
     collision.forEachSolid((solid) => {
-      if (solid.moving) pieces.push(solid);
+      if (solid.moving && solid.kind !== RIDER_KIND) pieces.push(solid);
     });
     /**
      * How far her body reaches inside any piece of the train that stands more
@@ -2679,16 +2824,20 @@ if (inPart('park')) {
       // moves), at every place on it beside the platform she fits standing —
       // a carriage's middle, between its backrests; the engine's cab roof, off
       // its bobble; its funnel's rim — with room over her all the way off it
-      // to the platform (under a canopy a carriage's top has none) and no
-      // child of the crowd riding in that car (one sat in it is furniture to
-      // her, `NpcSystem.separateFromPlayer`, and shoulders her off). Then
+      // to the platform (under a canopy a carriage's top has none). A car
+      // with a child riding in it has no room for her between its backrests:
+      // the child is solid (`ParkTrain.riderBodies`), and riders are solid,
+      // below, asks her there. Asked by a list taken before she stood
+      // anywhere, a child could sit down in a car between the list and her
+      // being put up on it (seed 6), so that is asked again the moment she is
+      // put there, and the places taken since are said. Then
       // nobody but her holding it: standing, it waits; **jumping on it — a
       // jump each time she lands — it waits** (PR #722's review: its lookout
       // asked where she was drawn, a jump took her feet out of its reach,
       // and it pulled away under her). Where nothing fits at this stop it goes
       // on to its next, and she looks there too.
       type Stop = NonNullable<typeof station>;
-      interface Spot { readonly what: string; readonly x: number; readonly z: number; readonly top: number }
+      interface Spot { readonly what: string; readonly car: number; readonly x: number; readonly z: number; readonly top: number }
       const carNames = ['the engine', 'carriage 1', 'carriage 2', 'carriage 3'];
       /** Places on the train she fits standing — beside `stop`'s platform, or anywhere when it is `null` — with `room` over her. */
       const spotsAt = (stop: Stop | null, room: number): Spot[] => {
@@ -2698,13 +2847,11 @@ if (inPart('park')) {
         const across = Math.hypot(acrossX0, acrossZ0) || 1;
         const acrossX = acrossX0 / across;
         const acrossZ = acrossZ0 / across;
-        const riders = new Set(world.npcs.all.map((character) => (character.driver as { trainSeat?: number | null }).trainSeat).filter((seat): seat is number => seat !== null && seat !== undefined));
         const cars = carsNow();
         const spots: Spot[] = [];
         const tangent = new Vector3();
         const rails = new Vector3();
         for (let car = 0; car < cars.length; car += 1) {
-          if (car > 0 && (riders.has((car - 1) * 2) || riders.has((car - 1) * 2 + 1))) continue;
           const half = (car === 0 ? LOCO_LENGTH : CARRIAGE_LENGTH) / 2;
           const centre = route.wrap(cars[car]!);
           route.pointAt(centre, at);
@@ -2740,19 +2887,31 @@ if (inPart('park')) {
             if (!headroom) continue;
             asked.add(under);
             route.pointAt(route.distanceNear(x, z), rails);
-            spots.push({ what: `${carNames[car]} (its top ${(altitudeAt(x, top, z) - altitudeAt(rails.x, rails.y, rails.z)).toFixed(2)} m over the rails)`, x, z, top });
+            spots.push({ what: `${carNames[car]} (its top ${(altitudeAt(x, top, z) - altitudeAt(rails.x, rails.y, rails.z)).toFixed(2)} m over the rails)`, car, x, z, top });
           }
         }
         return spots;
       };
       const standings: string[] = [];
       const askedOn: string[] = [];
+      /** Places a child of the crowd sat down in the car of, between the list and her being put there. */
+      const takenSince: string[] = [];
+      const ridingIn = (car: number): boolean =>
+        car > 0 &&
+        world.npcs.all.some((character) => {
+          const seat = (character.driver as { trainSeat?: number | null }).trainSeat;
+          return seat === (car - 1) * 2 || seat === (car - 1) * 2 + 1;
+        });
       let stop: Stop = station;
       const passedBy: string[] = [];
       for (let stops = 0; stops < 2; stops += 1) {
         for (const spot of spotsAt(stop, KID_HEIGHT + 0.1)) {
           hold(true);
           play(1, STILL_INPUT, 1 / 30);
+          if (ridingIn(spot.car)) {
+            takenSince.push(`${spot.what} at ${stop.name}`);
+            continue;
+          }
           player.position.set(spot.x, spot.top + 0.05, spot.z);
           player.launch(0);
           play(0.5);
@@ -2784,6 +2943,201 @@ if (inPart('park')) {
         hold(true);
         play(4, STILL_INPUT, 1 / 30);
       }
+      // --- riders are solid: she never walks into a child riding, nor is pushed by one ---
+      // "The player is not a ghost", for a child riding: solid to her as the
+      // carriage she sits in is (`ParkTrain.riderBodies`). #826 first let
+      // riders through her altogether, and she stood 0.41 m from a seated
+      // child for good, in his lap (its review); before it a rider shoved her
+      // 1.52 m, off the carriage (#817). So at a car beside the platform with a
+      // child riding in it, she:
+      // - walks at the child from the platform, then along the car pressed
+      //   into its side, both ways; then hops at the child from the platform,
+      //   a jump each time she lands, which takes her up onto the car where
+      //   nothing stops her;
+      // - hops along the train's top at the child from the next carriage's
+      //   middle, where one has nobody riding in it, over the backrests;
+      // - is put down in the car's middle, inside the child, as a jump that
+      //   came down there would, and let go; then hops at the child from
+      //   wherever that left her.
+      // Every frame her plan gap to every child riding is at least the two
+      // radii, less a contact skin — after the put-down, from the first frame
+      // she is out. That frame comes within the least way out at the world's
+      // push-out speed, and finds her put out to touching, no further (a car
+      // with a child in it has no room for her between its backrests, so the
+      // carriage itself then puts her off it: that is said, not asserted). And
+      // no shove from the crowd's push-apart reaches her while only riders are
+      // near her (`Player.nudge`, watched), walking or standing.
+      {
+        // The bar is the two bodies' own sizes in the game, a child of the crowd's
+        // and hers, never the rider body's: read from `RIDER_RADIUS`, a body
+        // shrunk to 0.3 m stayed green with her 0.92 m from the child (#826 review).
+        const touching = NPC_RADIUS + PLAYER_RADIUS;
+        const SKIN = 0.02;
+        /** How far past touching the frame she is put out of a child may leave her: a resolve's own margin, not a shove. */
+        const PUT_OUT_MARGIN = 0.03;
+        const seatCar = (character: NpcCharacter): number => {
+          const seat = (character.driver as { trainSeat?: number | null }).trainSeat;
+          return seat === null || seat === undefined ? -1 : Math.floor(seat / 2) + 1;
+        };
+        const nearestRider = (): { gap: number; who: string } => {
+          let gap = Infinity;
+          let who = 'nobody';
+          for (const character of world.npcs.all) {
+            if (!onTheTrain(character)) continue;
+            const d = Math.hypot(character.position.x - player.position.x, character.position.z - player.position.z);
+            if (d < gap) {
+              gap = d;
+              who = character.name;
+            }
+          }
+          return { gap, who };
+        };
+        const herAt = (): string => `(${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})${player.isAirborne ? ' in the air' : ''}`;
+        const herNudge = player.nudge;
+        let watching = false;
+        let shoves = 0;
+        /** Of {@link shoves}, those that reached her walking — not standing still, where she is furniture. */
+        let walkingShoves = 0;
+        let worstShove = '';
+        let worstShoveBy = 0;
+        player.nudge = (dx: number, dz: number, fromASeat?: boolean): void => {
+          const p = player.position;
+          if (watching && !world.npcs.all.some((character) => !onTheTrain(character) && Math.hypot(character.position.x - p.x, character.position.z - p.z) < PLAYER_SEPARATION + 0.05)) {
+            shoves += 1;
+            if (!player.isStandingStill) walkingShoves += 1;
+            const by = Math.hypot(dx, dz);
+            if (by > worstShoveBy) {
+              worstShoveBy = by;
+              const { gap, who } = nearestRider();
+              worstShove = `${by.toFixed(3)} m at ${herAt()}, ${gap.toFixed(2)} m from ${who}${player.isStandingStill ? ', standing' : ', walking'}`;
+            }
+          }
+          herNudge.call(player, dx, dz, fromASeat);
+        };
+        let asked = '';
+        let frames = 0;
+        let closest = Infinity;
+        /** The nearest she came to a child riding on each walk, in order. */
+        const walks: string[] = [];
+        const walk = (what: string, seconds: number, input: unknown): void => {
+          let nearest = Infinity;
+          let nearestAt = '';
+          play(seconds, input, 1 / 60, () => {
+            frames += 1;
+            const { gap, who } = nearestRider();
+            if (gap < nearest) {
+              nearest = gap;
+              nearestAt = `${gap.toFixed(3)} m from ${who} at ${herAt()}`;
+            }
+          });
+          closest = Math.min(closest, nearest);
+          walks.push(`${what} ${nearestAt || 'NOT MEASURED'}`);
+        };
+        /** The stick held along `(dx, dz)` with a jump each time she lands. */
+        const hopAlong = (dx: number, dz: number): typeof STILL_INPUT => ({ ...walkAlong(camera, dx, dz), justPressed: (key: string) => key === 'jump' && !player.isAirborne, isDown: (key: string) => key === 'jump' });
+        let putDown = '';
+        let putDownOk = false;
+        let at13: Stop | null = stop;
+        for (let stops = 0; stops < 3 && !asked && at13; stops += 1) {
+          const here: Stop = at13;
+          const cars = carsNow();
+          for (let car = 1; car < cars.length && !asked; car += 1) {
+            const rider = world.npcs.all.find((character) => onTheTrain(character) && seatCar(character) === car);
+            if (!rider) continue;
+            const centre = route.wrap(cars[car]!);
+            route.pointAt(centre, at);
+            const lineX = at.x;
+            const lineY = at.y;
+            const lineZ = at.z;
+            route.tangentAt(centre, at);
+            const tx = at.x;
+            const tz = at.z;
+            const towards = Math.sign(tz * (here.standX - lineX) - tx * (here.standZ - lineZ)) || 1;
+            const outX = tz * towards;
+            const outZ = -tx * towards;
+            const rx = rider.position.x;
+            const rz = rider.position.z;
+            const fromX = rx + outX * 2.6;
+            const fromZ = rz + outZ * 2.6;
+            if (!here.covers(fromX, fromZ)) continue;
+            asked = `${rider.name} riding in ${carNames[car]} at ${here.name}`;
+            const topAt = (x: number, z: number): number => {
+              let top = -Infinity;
+              for (const piece of pieces) if (piece.standsAt(x, z)) top = Math.max(top, piece.topAt(x, z));
+              return top;
+            };
+            hold(true);
+            // Beside it: at the child from the platform, then along the car pressed into its side.
+            player.teleportTo(fromX, sample(fromX, fromZ, lineY + 2), fromZ);
+            play(0.3);
+            watching = true;
+            walk('at the child from the platform:', 2.5, walkAlong(camera, -outX, -outZ));
+            walk('along the car, pressed into its side:', 1.5, walkAlong(camera, tx - outX * 0.5, tz - outZ * 0.5));
+            walk('back along it:', 3, walkAlong(camera, -tx - outX * 0.5, -tz - outZ * 0.5));
+            player.teleportTo(fromX, sample(fromX, fromZ, lineY + 2), fromZ);
+            play(0.3);
+            walk('hopping at the child from the platform:', 2.5, hopAlong(-outX, -outZ));
+            // Up on the train: along its top at the child from the next carriage, where nobody rides in that one.
+            const next = [car - 1, car + 1].find((other) => other >= 1 && other < cars.length && !world.npcs.all.some((character) => onTheTrain(character) && seatCar(character) === other));
+            if (next === undefined) walks.push('along the top from the next carriage: NOT ASKED, a child rides in each beside it');
+            else {
+              const nextCentre = route.wrap(cars[next]!);
+              route.pointAt(nextCentre, at);
+              const nx = at.x;
+              const nz = at.z;
+              player.position.set(nx, topAt(nx, nz) + 0.05, nz);
+              player.launch(0);
+              play(0.5);
+              const along = Math.sign((rx - nx) * tx + (rz - nz) * tz) || 1;
+              walk(`hopping along the top from ${carNames[next]}'s middle:`, 3, hopAlong(tx * along, tz * along));
+            }
+            // On it: put down in its middle, inside the child, and let go.
+            player.position.set(lineX, topAt(lineX, lineZ) + 0.05, lineZ);
+            player.launch(0);
+            const startGap = nearestRider().gap;
+            const leastWayOut = (touching - startGap) / MAX_DEPENETRATION_SPEED;
+            let outAfter = Number.NaN;
+            let outGap = Number.NaN;
+            let backIn = Infinity;
+            let furthest = 0;
+            let t = 0;
+            play(3, STILL_INPUT, 1 / 60, () => {
+              t += 1 / 60;
+              const { gap } = nearestRider();
+              if (Number.isNaN(outAfter) && gap >= touching - SKIN) {
+                outAfter = t;
+                outGap = gap;
+              }
+              if (!Number.isNaN(outAfter)) {
+                frames += 1;
+                backIn = Math.min(backIn, gap);
+              }
+              furthest = Math.max(furthest, gap);
+            });
+            const off = !pieces.some((piece) => piece.standsAt(player.position.x, player.position.z) && player.position.y >= piece.topAt(player.position.x, player.position.z) - 0.1);
+            putDownOk = !Number.isNaN(outAfter) && outAfter <= leastWayOut + 0.1 && outGap <= touching + PUT_OUT_MARGIN && backIn >= touching - SKIN;
+            putDown = `put down in its middle ${startGap.toFixed(2)} m from ${rider.name}: ${Number.isNaN(outAfter) ? 'NEVER OUT in 3 s' : `out after ${outAfter.toFixed(2)} s (the least way out takes ${leastWayOut.toFixed(2)} s) at ${outGap.toFixed(3)} m, touching${outGap > touching + PUT_OUT_MARGIN ? ' AND FURTHER' : ''}, and from then no nearer than ${backIn.toFixed(3)} m`}; ${off ? `no room for her in that car, so the carriage put her off it, ${furthest.toFixed(2)} m from the child at ${herAt()} after 3 s` : `still up on the train at ${herAt()} after 3 s`}`;
+            // And at the child from wherever that left her.
+            walk('hopping at the child from where the put-down left her:', 2, hopAlong(rx - player.position.x, rz - player.position.z));
+            watching = false;
+          }
+          if (asked) break;
+          // No child riding beside this platform: on to the next stop, and look there.
+          player.teleportTo(here.standX, sample(here.standX, here.standZ, 50), here.standZ);
+          hold(false);
+          play(60, STILL_INPUT, 1 / 30, () => train.stoppedAt() === null);
+          play(240, STILL_INPUT, 1 / 30, () => train.stoppedAt() !== null);
+          at13 = train.stoppedAt() === null ? null : train.stations[train.stoppedAt()!] ?? null;
+          if (at13) {
+            hold(true);
+            play(4, STILL_INPUT, 1 / 30);
+          }
+        }
+        player.nudge = herNudge;
+        if (!asked) note('clause 13: no child rode in a car beside a platform at the three stops asked, so riders are solid asserted nothing on this seed');
+        say(!asked || (closest >= touching - SKIN && putDownOk), `riders are solid: ${asked || 'NO CHILD RIDING beside a platform, so nothing asked'}${asked ? ` — the two radii ${touching.toFixed(2)} m, less ${SKIN} m, over ${frames} frames; the nearest she came walking ${walks.join('; ')}; ${putDown}` : ''}`);
+        say(!asked || shoves === 0, `a child riding never pushes her: ${asked ? `${shoves} shoves from the crowd's push-apart with only riders near her, over all of that, ${walkingShoves} of them while she was walking` : 'NO CHILD RIDING, so nothing asked'}${worstShove ? `, the worst ${worstShove}` : ''}`);
+      }
       // Nobody left holding it, her line with her at the gate: it goes on.
       hold(false);
       awayWithHerLine();
@@ -2794,7 +3148,7 @@ if (inPart('park')) {
       const onEngine = askedOn.some((s) => s.startsWith('the engine'));
       const passed = passedBy.length ? ` (nowhere at ${passedBy.join(', ')})` : '';
       if (!onEngine) note('clause 13: nowhere on the engine had room for her beside a platform at either stop asked, so standing on it at a platform was asked of the carriages only (jumping on it, below, asks the engine out on the loop)');
-      say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${standings.length ? ` — ${standings.join('; ')}` : ''}`);
+      say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}${takenSince.length ? ` (${takenSince.length} taken by a child riding there by the time she was put up: ${takenSince.join('; ')})` : ''}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${standings.length ? ` — ${standings.join('; ')}` : ''}`);
       // --- jumping on it, out on the loop: room over every top for a whole jump ---
       // Out of every station and from under every bridge, held by a child of
       // the crowd ahead of it while she is put up on it, then held by nobody
@@ -3062,6 +3416,8 @@ if (inPart('park')) {
     {
       const hops: string[] = [];
       const hatsThrough: string[] = [];
+      /** Places under the known-failure canopy too low for her, and the least room among them. */
+      const canopyKnown = { places: 0, least: Infinity };
       const hatSamples = { platform: 0, top: 0, tightest: Infinity, tightestOnTop: Infinity, onTrain: 0 };
       let askedHere = 0;
       // Under every station canopy —
@@ -3111,7 +3467,10 @@ if (inPart('park')) {
                 hatSamples.top += onTop ? 1 : 0;
                 if (onTop) hatSamples.tightestOnTop = Math.min(hatSamples.tightestOnTop, headroom);
                 hatSamples.tightest = Math.min(hatSamples.tightest, headroom);
-                if (headroom < TALLEST_CHILD_HEIGHT && hatsThrough.length < 4) hatsThrough.push(`under ${stop.name} at (${x.toFixed(2)}, ${z.toFixed(2)}), feet on ${onTop ? 'a top' : 'the platform'} at ${feet.toFixed(2)}: ${headroom.toFixed(2)} m of room against the tallest child's ${TALLEST_CHILD_HEIGHT.toFixed(2)}`);
+                if (headroom < TALLEST_CHILD_HEIGHT && atKnownSpot('stationCanopy', stop.standX, stop.standZ) && headroom >= KNOWN_FAILURES.stationCanopy.leastRoom) {
+                  canopyKnown.places += 1;
+                  canopyKnown.least = Math.min(canopyKnown.least, headroom);
+                } else if (headroom < TALLEST_CHILD_HEIGHT && hatsThrough.length < 4) hatsThrough.push(`under ${stop.name} at (${x.toFixed(2)}, ${z.toFixed(2)}), feet on ${onTop ? 'a top' : 'the platform'} at ${feet.toFixed(2)}: ${headroom.toFixed(2)} m of room against the tallest child's ${TALLEST_CHILD_HEIGHT.toFixed(2)}`);
               }
             }
             if (!collision.isClearCircle(x, z, PLAYER_RADIUS) && feet <= floor + 0.05) continue;
@@ -3147,12 +3506,17 @@ if (inPart('park')) {
         if (rescues > 0 || jumps < 10) hops.push(line);
         else hops.push(`ok: ${line}`);
       }
+      if (canopyKnown.places > KNOWN_FAILURES.stationCanopy.places) {
+        hatsThrough.push(`under the station canopy at (41.8, -44.5): ${canopyKnown.places} places too low for her, more than the ${KNOWN_FAILURES.stationCanopy.places} known (stationCanopy, ${KNOWN_FAILURES.stationCanopy.owner})`);
+      } else if (canopyKnown.places > 0) {
+        knownFailure('stationCanopy', `${canopyKnown.places} places under it too low for her (no more than the ${KNOWN_FAILURES.stationCanopy.places} measured), the least room ${canopyKnown.least.toFixed(2)} m (no less than ${KNOWN_FAILURES.stationCanopy.leastRoom})`);
+      }
       const bad = hops.filter((line) => !line.startsWith('ok: '));
       collision.removeBox(lowCanopy);
       if (hatSamples.onTrain > 0) note(`clause 13: ${hatSamples.onTrain} places under a station canopy were up on the train standing there, and are not in "nothing she wears goes through a canopy": on a carriage's rim the tallest hat comes within a few centimetres of the canopy, and on the engine's cab roof through it — her body fits, her hat is taller than her body (PR #742 lists it as a gap)`);
       say(
         hatSamples.platform > 0 && hatSamples.top > 0 && hatsThrough.length === 0,
-        `nothing she wears goes through a station's canopy: under every one, ${hatSamples.platform} places on the platform and ${hatSamples.top} on its bench, the tallest child the park builds (${TALLEST_CHILD_HEIGHT.toFixed(2)} m, hat and hair) fits under its underside — the least room ${hatSamples.tightest.toFixed(2)} m, on the bench ${hatSamples.tightestOnTop.toFixed(2)} m${hatSamples.top ? '' : ' (NO BENCH SAMPLED)'}${hatsThrough.length ? ` — ${hatsThrough.join('; ')}` : ''}`,
+        `nothing she wears goes through a station's canopy: under every one, ${hatSamples.platform} places on the platform and ${hatSamples.top} on its bench, the tallest child the park builds (${TALLEST_CHILD_HEIGHT.toFixed(2)} m, hat and hair) fits under its underside${exemptedHere(['stationCanopy'])} — the least room ${hatSamples.tightest.toFixed(2)} m, on the bench ${hatSamples.tightestOnTop.toFixed(2)} m${hatSamples.top ? '' : ' (NO BENCH SAMPLED)'}${hatsThrough.length ? ` — ${hatsThrough.join('; ')}` : ''}`,
       );
       say(askedHere > 0 && bad.length === 0, `hopping under a canopy: under ${askedHere} canopies, a jump each time she lands for 8 s, capped by the canopy — no hover rescue — ${hops.map((line) => line.replace(/^ok: /, '')).join('; ') || 'NOWHERE ASKED'}`);
       awayWithHerLine();
@@ -3168,6 +3532,12 @@ if (inPart('park')) {
       });
       const onBench: string[] = [];
       let benchFails = 0;
+      /** The crowd's shove, as `NpcSystem.separateFromPlayer` gave her on the default park. */
+      const SHOVE = 0.04;
+      let stepShoves = 0;
+      let upShoves = 0;
+      let worstShove = 0;
+      let worstShoveAt = '';
       for (const bench of benches) {
         const station = train.stations.reduce((best, stop) => (Math.hypot(stop.standX - bench.centreX, stop.standZ - bench.centreZ) < Math.hypot(best.standX - bench.centreX, best.standZ - bench.centreZ) ? stop : best));
         const platform = sample(station.standX, station.standZ, 50);
@@ -3205,8 +3575,34 @@ if (inPart('park')) {
           // Until she is up on it (she would walk on across it and off its back).
           let wasUp = false;
           let rise = -Infinity;
+          let shoved = false;
+          // A child of the crowd brushing past as she steps up: the crowd's
+          // separation shoves her a few centimetres (`Player.nudge`), and it
+          // must move her no more than that. On the default park, Rumi walked
+          // past the Sunny Side bench: a 0.04 m shove put her 0.6 m back off
+          // the seat's face mid-step, and a 0.05 m one put her 0.8 m off the
+          // seat she had just stepped up onto.
+          const shove = (where: string): void => {
+            const bx = player.position.x;
+            const bz = player.position.z;
+            player.nudge(-uz * SHOVE, ux * SHOVE);
+            const moved = Math.hypot(player.position.x - bx, player.position.z - bz);
+            if (moved > worstShove) {
+              worstShove = moved;
+              worstShoveAt = `(${bx.toFixed(2)}, ${bz.toFixed(2)}), ${where}`;
+            }
+          };
           play(2.5, walkAlong(camera, -ux, -uz), 1 / 60, () => {
             rise = Math.max(rise, player.feetSurface - platform);
+            const depth = bench.depthAt(player.position.x, player.position.z);
+            if (!shoved && !player.isAirborne && depth < 0 && depth > -(PLAYER_RADIUS - 0.05)) {
+              shoved = true;
+              stepShoves += 1;
+              shove(`mid-step, ${(-depth).toFixed(2)} m short of the seat's face with her body into it`);
+            }
+            if (!upOn()) return false;
+            upShoves += 1;
+            shove(`just up on the seat, drawn ${(player.feetSurface - player.position.y).toFixed(2)} m under her feet`);
             return (wasUp = upOn());
           });
           // And let go there, she stays on it: no bounce back off, no carry on over its back.
@@ -3217,14 +3613,39 @@ if (inPart('park')) {
           if (wasUp) stood += 1;
           else last = `from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}) her feet rose ${rise.toFixed(2)} m over the platform, its seat ${(bench.topAt(bench.centreX, bench.centreZ) - platform).toFixed(2)}; she ended at (${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)})`;
         }
-        if (tried === 0 || stood < tried) benchFails += 1;
+        const knownBench = (['stationBenchStepUp', 'stationBenchStepUpHigh'] as const).find((benchId) => atKnownSpot(benchId, bench.centreX, bench.centreZ));
+        if (tried === 0 || stood < tried) {
+          const known = knownBench ? KNOWN_FAILURES[knownBench] : null;
+          if (knownBench && known && tried === known.tried && stood >= known.stood) {
+            knownFailure(knownBench, `${stood} of ${tried} walks left her on its seat (no fewer than the ${known.stood} measured)${last ? ` — e.g. ${last}` : ''}`);
+          } else benchFails += 1;
+        }
         onBench.push(`the bench at (${bench.centreX.toFixed(1)}, ${bench.centreZ.toFixed(1)}): ${stood} of ${tried} walks at its front from the platform stepped her up onto its seat and left her standing there, let go${stood < tried && last ? ` — e.g. ${last}` : ''}`);
       }
-      say(benches.length > 0 && benchFails === 0, `up onto a station's bench: walking at it from the platform, she steps up onto its seat and stands there — ${onBench.join('; ') || 'NO BENCH FOUND'}`);
+      say(benches.length > 0 && benchFails === 0, `up onto a station's bench: walking at it from the platform, she steps up onto its seat and stands there${exemptedHere(['stationBenchStepUp', 'stationBenchStepUpHigh'])} — ${onBench.join('; ') || 'NO BENCH FOUND'}`);
+      say(
+        stepShoves > 0 && upShoves > 0 && worstShove <= SHOVE + 0.01,
+        `shoved onto a station's bench: a ${SHOVE.toFixed(2)} m shove along its face ${stepShoves} times mid-step, her body into the seat's face, and ${upShoves} times just up on the seat — each moves her no more than the shove, at the most ${worstShove.toFixed(3)} m${worstShove > SHOVE + 0.01 ? ` at ${worstShoveAt}: thrown clear` : ''}${stepShoves === 0 || upShoves === 0 ? ' — A WALK NEVER GOT THERE, so this asked nothing of it' : ''}`,
+      );
       awayWithHerLine();
     }
     note(`clause 13 walked her at the park's own train through Game's own wiring: ${pieces.length} moving bodies, every one of them the train's own`);
   }
+}
+
+// Every known failure this run could have met: it happened, or its entry must go.
+for (const [id, known] of Object.entries(KNOWN_FAILURES) as [KnownFailureId, (typeof KNOWN_FAILURES)[KnownFailureId]][]) {
+  if (!inPart(known.part)) continue;
+  if (!knownFailuresApply) {
+    note(`known failure ${id} (${known.owner}) is seed ${KNOWN_FAILURE_SEED}'s and this run is seed ${PARK_SEED_ASKED}: it is not exempt here, and not asked`);
+    continue;
+  }
+  say(
+    knownFailuresSeen.has(id),
+    knownFailuresSeen.has(id)
+      ? `known failure ${id} still happens, and is exempt until ${known.owner} deletes its entry: ${known.what}`
+      : `known failure ${id} did not happen — its trap is gone, so delete its entry in KNOWN_FAILURES (scripts/check-solids.mts), as ${known.owner} must: ${known.what}`,
+  );
 }
 
 console.log(failures ? `\n${failures} clause(s) FAILED.` : '\ncheck:solids OK');
