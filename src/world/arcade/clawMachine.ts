@@ -178,7 +178,7 @@ export class ClawMachine {
     this.placed = placed;
     this.deps = deps;
     const model = placed.model;
-    this.game = new ClawGame({ capsuleY: model.capsuleY, random: Math.random, colours: model.capsuleColours });
+    this.game = new ClawGame({ capsuleY: model.capsuleY, random: () => this.dice(), colours: model.capsuleColours });
     this.capsules = model.createCapsules(this.game.capsules.map((capsule) => capsule.colour));
     this.capsules.root.userData['clawMachine'] = 'moves';
     model.root.add(this.capsules.root);
@@ -225,6 +225,14 @@ export class ClawMachine {
     });
     this.hud = hud;
   }
+
+  /**
+   * **The odds' dice**, `[0, 1)` — `Math.random`. Loaded only by
+   * `check:claw-machine-browser`, which plays a near miss and then a win on
+   * purpose rather than whichever the dice gave (a check that wins first time
+   * four runs in five, and fails the fifth, is a flaky check).
+   */
+  dice: () => number = Math.random;
 
   attachPlayer(player: Player): void {
     this.player = player;
@@ -477,21 +485,21 @@ export class ClawMachine {
 
   /**
    * What the frame must hold besides the case: the spot a won capsule opens
-   * in and its prize over it, so the reveal happens in shot, and the case's
-   * top back and front bottom corners. Not the prize door: it is under the
+   * in and its prize over it, so the reveal happens in shot, and **every
+   * corner of the glass case**. All eight, not the four a straight-on view
+   * would suggest: the top front corners are the nearest to the eye and
+   * reach widest on screen (held to the lens, `ShotRules.contain.drawn`, for
+   * the same reason). Not the prize door: it is under the
    * ledge, right in front of her knees, and holding it would put the whole of
    * her in the picture. World metres.
    */
   framed(): Vector3[] {
     const root = this.placed.model.root;
     root.updateWorldMatrix(true, false);
-    const points = [
-      new Vector3(CLAW_REVEAL_POINT.x, CLAW_REVEAL_POINT.y + 0.45, CLAW_REVEAL_POINT.z),
-      new Vector3(CLAW_GLASS_MIN_X, CLAW_GLASS_TOP_Y, CLAW_GLASS_MIN_Z),
-      new Vector3(CLAW_GLASS_MAX_X, CLAW_GLASS_TOP_Y, CLAW_GLASS_MIN_Z),
-      new Vector3(CLAW_GLASS_MIN_X, CLAW_PIT_FLOOR_Y, CLAW_GLASS_MAX_Z),
-      new Vector3(CLAW_GLASS_MAX_X, CLAW_PIT_FLOOR_Y, CLAW_GLASS_MAX_Z),
-    ];
+    const points = [new Vector3(CLAW_REVEAL_POINT.x, CLAW_REVEAL_POINT.y + 0.45, CLAW_REVEAL_POINT.z)];
+    for (const x of [CLAW_GLASS_MIN_X, CLAW_GLASS_MAX_X])
+      for (const y of [CLAW_PIT_FLOOR_Y, CLAW_GLASS_TOP_Y])
+        for (const z of [CLAW_GLASS_MIN_Z, CLAW_GLASS_MAX_Z]) points.push(new Vector3(x, y, z));
     return points.map((point) => root.localToWorld(point));
   }
 

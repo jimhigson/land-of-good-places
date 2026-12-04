@@ -12,14 +12,17 @@
  *    and a click on the chip walks her to its stand spot and starts the game.
  *    The camera comes in (the close-up holds, the whole glass case on screen),
  *    → moves the claw right on the screen and ↑ up it, and Space drops it.
- *    She **wins within two drops** (one near miss at most: the never-two-in-a-
- *    row rule), the prize rises on screen, and the **camera comes home**: the
+ *    The dice are loaded so every grab would slip if it could: the first is
+ *    a **near miss** ("So close!", then the claw is hers again), and the
+ *    second **wins anyway** — the never-two-in-a-row rule, seen working in
+ *    the park. The prize rises on screen, and the **camera comes home**: the
  *    close-up idle, the zoom back, she let go on her stand spot, free to walk
  *    off. Then Esc and the ✕ each stop a game in progress.
  * 2. **An upright phone, 390×844, by touch alone.** From `/claw-machine` the
  *    Play chip is tapped; a tap on the picture sends the claw to the spot
- *    under the finger (twice, to two spots); the Drop chip is tapped until she
- *    wins; the camera comes home. The ✕ and both chips are thumb-sized, on
+ *    under the finger (twice, to two spots); the Drop chip is tapped, and
+ *    with the dice loaded to win she wins on that one drop; the camera comes
+ *    home. The ✕ and both chips are thumb-sized, on
  *    screen and clear of each other and of the words.
  *
  * `CHECK_CLAW_MACHINE_URL` is the server (`with-dev-server` sets it) — the dev
@@ -322,21 +325,36 @@ async function closeUpHolds(page: Page, label: string): Promise<ClawState> {
 }
 
 /**
- * Drops until she has won — `press` is how this player drops — and checks it
- * took at most two (a near miss at most, never two in a row), that the prize
- * rose on screen, and that the camera then came home and let her go.
+ * Drops until she has won — `press` is how this player drops — with the dice
+ * loaded to `dice` (`ClawMachine.dice`), and checks the rounds went as the
+ * dice say they must: `slipFirst` (dice that would slip every grab) is one
+ * near miss then a win, the never-two-in-a-row rule; otherwise a win on the
+ * first drop. Every drop takes hold of a capsule (she aimed at the pile), the
+ * prize rises on screen, and the camera then comes home and lets her go.
+ *
+ * Each round is waited for against the state **before that drop**, never the
+ * state before the first: after a near miss the slip count has already moved,
+ * so measuring the second round against the first one's start finds it over
+ * before it has begun (the first cut of this did, and counted three drops).
  */
-async function playToWin(page: Page, label: string, press: () => Promise<void>, shot: string): Promise<void> {
+async function playToWin(page: Page, label: string, press: () => Promise<void>, shot: string, slipFirst: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    (globalThis as { game?: any }).game.world.arcade.clawMachine.dice = () => value;
+  }, slipFirst ? 0.999 : 0);
   const before = await state(page);
   let drops = 0;
   let s = before;
   let sawPrize: [number, number] | null = null;
   const started = Date.now();
   while (s.wins === before.wins && drops < 3 && Date.now() - started < ROUND_TIMEOUT_MS) {
+    const round = await state(page);
     await press();
     drops += 1;
-    // Wait for the round to end: aiming again after a miss, or the reveal.
-    s = await until(page, (now) => now.wins > before.wins || now.saying.startsWith('You won') || (now.phase === 'aim' && now.slips + now.wins > before.slips + before.wins), ROUND_TIMEOUT_MS);
+    // This drop has gone: the claw left its aim.
+    await until(page, (now) => now.phase !== 'aim' || now.drops > round.drops, 4000, 50);
+    // And its round has ended: the reveal, or aiming again after a near miss.
+    s = await until(page, (now) => now.wins > round.wins || now.saying.startsWith('You won') || now.phase === 'reveal' || (now.phase === 'aim' && now.slips > round.slips), ROUND_TIMEOUT_MS);
+    say(s.slips + s.wins > round.slips + round.wins || s.phase === 'reveal' || s.saying.startsWith('You won'), `${label}: drop ${drops} took hold of a capsule and finished (slips ${round.slips} → ${s.slips}, wins ${round.wins} → ${s.wins}, phase ${s.phase})`);
     if (s.saying.startsWith('You won') || s.phase === 'reveal') {
       s = await until(page, (now) => now.prize !== null, 4000, 50);
       // Let it finish rising.
@@ -347,11 +365,18 @@ async function playToWin(page: Page, label: string, press: () => Promise<void>, 
       await page.screenshot({ path: `${SHOTS}/${shot}-reveal.png` });
       s = await until(page, (now) => now.wins > before.wins, 10_000);
     } else if (s.phase === 'aim') {
-      say(s.saying === 'Have another go!', `${label}: a near miss says so ("${s.saying}") and the claw is hers again`);
+      s = await until(page, (now) => now.saying === 'Have another go!', 4000, 50);
+      say(s.saying === 'Have another go!' && s.phase === 'aim', `${label}: a near miss says so ("${s.saying}") and the claw is hers again (${s.phase})`);
     }
   }
-  say(s.wins === before.wins + 1, `${label}: she won, in ${drops} drop${drops === 1 ? '' : 's'} (at most 2 — never two misses in a row)`);
-  say(drops <= 2, `${label}: no more than one near miss (${drops - 1})`);
+  const expected = slipFirst ? 2 : 1;
+  say(s.wins === before.wins + 1, `${label}: she won, in ${drops} drop${drops === 1 ? '' : 's'}`);
+  say(
+    drops === expected && s.slips === before.slips + expected - 1,
+    slipFirst
+      ? `${label}: dice that would slip every grab gave one near miss, then a win — never two misses in a row (${drops} drops, ${s.slips - before.slips} near miss)`
+      : `${label}: dice that never slip won on the first drop (${drops} drops, ${s.slips - before.slips} near misses)`,
+  );
   say(
     sawPrize !== null && Math.abs(sawPrize[0]) < 0.95 && Math.abs(sawPrize[1]) < 0.95,
     `${label}: the prize rose on screen (${sawPrize ? `at ${sawPrize[0].toFixed(2)}, ${sawPrize[1].toFixed(2)}` : 'never shown'})`,
@@ -424,6 +449,7 @@ async function desktopRun(context: BrowserContext): Promise<void> {
         await page.keyboard.press('Space');
       },
       'desktop-3',
+      true,
     );
     await page.screenshot({ path: `${SHOTS}/desktop-4-home.png` });
 
@@ -513,6 +539,7 @@ async function phoneRun(context: BrowserContext): Promise<void> {
         await page.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2);
       },
       'phone-4',
+      false,
     );
     await page.screenshot({ path: `${SHOTS}/phone-5-home.png` });
   } finally {

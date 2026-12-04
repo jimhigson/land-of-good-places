@@ -128,7 +128,7 @@ export class ClawCamera {
     return this.director.start(CLAW_SHOT_ID, subjects, cast, her, {
       overHerShoulder: true,
       ideal: CLAW_IDEAL,
-      contain: { points: contain, margin: CLAW_FRAME_MARGIN },
+      contain: { points: [], drawn: contain, margin: CLAW_FRAME_MARGIN },
       // Filled, not only held: the eye comes nearer until the camera's longest lens fills the frame with it.
       fill: true,
       // The aim held on the case it was solved for: the claw moves, the picture does not.

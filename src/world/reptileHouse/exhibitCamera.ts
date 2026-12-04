@@ -195,7 +195,20 @@ export interface ShotRules {
    * came out at a lens a hundred and thirty-five degrees tall, the owl a few
    * pixels across — seen on the PR preview, 25 Oct 2026.)
    */
-  readonly contain?: { readonly points: readonly Vector3[]; readonly margin: number };
+  readonly contain?: {
+    readonly points: readonly Vector3[];
+    /**
+     * Points of **something drawn** that is not a subject, held to the lens
+     * as a subject's corners are (perspective and all) rather than to the
+     * label test `points` get. The claw machine's glass case (#825): its top
+     * front corners are the nearest to the eye and reach widest on screen,
+     * and held as `points` — measured flat, at the focus — a close-up framed
+     * to fill an upright phone cut the case's sides off (corners at 1.07 of
+     * the half-frame).
+     */
+    readonly drawn?: readonly Vector3[];
+    readonly margin: number;
+  };
   /**
    * **The frame is filled by what {@link contain} holds**, not only holding
    * it: the shot may frame as tight as a composed shot's own ceiling
@@ -1226,6 +1239,7 @@ export function* solveExhibitShotSteps(
    */
   const drawn: Vector3[] = [];
   if (contain) {
+    drawn.push(...(contain.drawn ?? []));
     const sampled = new Set<number>();
     for (const target of targets) {
       if (target.whole && target.owner === target.whole.subject) {
