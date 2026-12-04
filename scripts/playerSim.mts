@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -495,12 +495,19 @@ export class SimPlayer {
   private fallIfOff(groundY: number): number {
     // `Player`'s own: a step down into a crack she does not fit is not taken,
     // nor a walk that ends wedged where the frame began she was not.
-    if (
-      !this.airborne &&
-      this.crackRules &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
-        this.walksIntoWedge(groundY))
-    ) {
+    // …unless she still rests on what held her (`perchFloor`): then she walks on along it.
+    let intoCrack = false;
+    if (!this.airborne && this.crackRules && groundY < this.groundHeight - STEP_DOWN_ASKED) {
+      intoCrack = dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight);
+      if (intoCrack || wedgeDepth(this.collision, this.position, groundY) > WEDGE_DEPTH) {
+        const perch = perchFloor(this.collision, this.position.x, this.position.z, this.groundHeight, groundY);
+        if (perch !== null) {
+          groundY = perch;
+          intoCrack = false;
+        }
+      }
+    }
+    if (!this.airborne && this.crackRules && (intoCrack || this.walksIntoWedge(groundY))) {
       // …held where the frame began, unless she was wedged there already.
       if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;

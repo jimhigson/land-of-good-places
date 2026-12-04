@@ -177,10 +177,14 @@ export function liftOutOfSqueeze(collision: CollisionWorld, position: Vector3, h
   if (wedgeDepth(collision, position, position.y) <= WEDGE_DEPTH) return null;
   liftProbe.copy(position);
   if (!settlesWedged(collision, liftProbe, liftProbe.y)) return null;
+  // Never higher than her head fits (`crackFloor`'s rule): under a railway
+  // bridge's vault a squeeze between a stopped train's pieces put her up on
+  // one with her head 2.7 cm into the stone, which no step could get out of.
+  const headroom = collision.ceilingOver(position.x, position.z, PLAYER_RADIUS, position.y + KID_HEIGHT - 1e-6) - KID_HEIGHT;
   for (const top of collision.topsReached(position.x, position.z, PLAYER_RADIUS, position.y)) {
     // Only what this flight came down past: never up onto a pylon she was
     // never over (seed 5: a ring of bushes round the Sky Cruiser's pylon).
-    if (top > highest + JUMP_CLEARANCE_GRACE) break;
+    if (top > highest + JUMP_CLEARANCE_GRACE || top > headroom) break;
     liftProbe.set(position.x, top, position.z);
     if (settlesWedged(collision, liftProbe, top)) continue;
     position.set(liftProbe.x, top, liftProbe.z);
@@ -199,6 +203,50 @@ const DROP_STAGE = 0.25;
  * down is asked {@link dropWedges} before she takes it.
  */
 export const STEP_DOWN_ASKED = 0.1;
+
+/**
+ * **The highest top any of her rests on at `(x, z)`, over `above`**, no
+ * higher than `reach` nor than her whole body, standing at `standingY`, fits
+ * under what hangs over any of her (`ceilingOver`, read as {@link riseUnder}
+ * reads it) — world `y`, or `-Infinity`. The one reading of "what holds her
+ * up over a crack", for a landing ({@link crackFloor}) and a walk
+ * ({@link perchFloor}) alike.
+ */
+function topHolding(collision: CollisionWorld, x: number, z: number, above: number, standingY: number, reach: number): number {
+  const headroom = collision.ceilingOver(x, z, PLAYER_RADIUS, standingY + KID_HEIGHT - 1e-6) - KID_HEIGHT;
+  return collision.highestTopReached(x, z, PLAYER_RADIUS, above, Math.min(reach, headroom));
+}
+
+/**
+ * **What still holds her up as she walks over a crack she does not fit** —
+ * the top her body rests on at `(x, z)` ({@link topHolding}), standing at
+ * `standingY` over a crack whose floor is `groundY`; `null` where nothing of
+ * her rests on anything there. Up to a step over where she stands, as a walk
+ * steps up.
+ *
+ * {@link crackFloor} puts her down on the edge of what stands beside a crack,
+ * her middle over the gap; the edge rule (`Player`'s step-down hold, asked
+ * with {@link dropWedges}) then read every step she took from there as a step
+ * down into the crack, because the ground under her middle was the crack's
+ * floor, and put her back where the frame began. A step a frame is a
+ * centimetre or two, so no step ever got her middle back over the top: she
+ * stood perched and could not walk anywhere at all. Measured on main: beside
+ * seed 5's train stopped at 100 m, 42 of the 46 spots a hop over the fence
+ * came down perched were frozen in all eight directions; under the vault (QA
+ * on #820) the bridge's plinth did the same. Still resting on that top, she
+ * is on it, not stepping off it: she walks along it at its height, onto it,
+ * and off it where she fits — and is held at its edge only where nothing of
+ * her rests on anything any more.
+ */
+export function perchFloor(collision: CollisionWorld, x: number, z: number, standingY: number, groundY: number): number | null {
+  // Up to a step: a top beside the crack that she stands below the edge of
+  // (put down level with something lower beside it) is one she steps up onto,
+  // as she would from the ground — not one that leaves her hanging in the air
+  // over the crack, held there by the edge rule (seed 5's train stopped under
+  // the bridge: held 16 cm under the fence's top and 21 cm under the plinth's).
+  const top = topHolding(collision, x, z, groundY + JUMP_CLEARANCE_GRACE, standingY, stepCeilingAt(x, z, standingY));
+  return Number.isFinite(top) && top > groundY ? top : null;
+}
 
 /** Scratch body for {@link crackFloor}. */
 const crackProbe = new Vector3Impl();
@@ -233,8 +281,7 @@ export function crackFloor(collision: CollisionWorld, x: number, z: number, from
   // The tops she has just come down past — clear of her feet at the frame's
   // start (within the clearance grace), holding her now. Only as she passes
   // one is there a choice to make: once she is below, it is the drop's.
-  const headroom = collision.ceilingOver(x, z, PLAYER_RADIUS, fromY + KID_HEIGHT - 1e-6) - KID_HEIGHT;
-  const top = collision.highestTopReached(x, z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, Math.min(fromY + JUMP_CLEARANCE_GRACE, headroom));
+  const top = topHolding(collision, x, z, toY + JUMP_CLEARANCE_GRACE, fromY, fromY + JUMP_CLEARANCE_GRACE);
   if (!Number.isFinite(top) || top <= groundY) return null;
   crackProbe.set(x, toY, z);
   if (wedgeDepth(collision, crackProbe, toY) <= WEDGE_DEPTH) return null;

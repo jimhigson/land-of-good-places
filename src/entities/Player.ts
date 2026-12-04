@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -1799,13 +1799,23 @@ export class Player implements GameSystem {
     // carried on over its back and down (QA on PR #742) — its seat is half a
     // metre deep, under her stopping distance; a child who lets go has
     // stopped, and walking on off it is hers to ask for.
+    // Unless she still rests on what held her: perched on an edge over the
+    // crack (`crackFloor`'s landing), the ground under her middle is the
+    // crack's floor whichever way she steps, and a hold on that put her back
+    // every frame (`perchFloor`) — she walks on along the top instead.
+    let intoCrack = false;
+    if (!this.airborne && groundY < this.groundHeight - STEP_DOWN_ASKED) {
+      intoCrack = dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight);
+      if (intoCrack || wedgeDepth(this.collision, this.position, groundY) > WEDGE_DEPTH) {
+        const perch = perchFloor(this.collision, this.position.x, this.position.z, this.groundHeight, groundY);
+        if (perch !== null) {
+          groundY = perch;
+          intoCrack = false;
+        }
+      }
+    }
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
-    if (
-      !this.airborne &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
-        coastingOff ||
-        this.walksIntoWedge(groundY))
-    ) {
+    if (!this.airborne && (intoCrack || coastingOff || this.walksIntoWedge(groundY))) {
       if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;
         this.position.z = this.previousPosition.z;

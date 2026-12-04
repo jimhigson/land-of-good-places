@@ -116,31 +116,23 @@ export interface BridgeCarryLab {
 /** How many of each failing case to keep for the message. */
 const KEEP = 4;
 
-export async function measureBridgeCarry(world: World, sample: GroundSampler): Promise<BridgeCarryFacts> {
-  const { CollisionWorld } = await import('../../src/world/Collision.ts');
-  const { WEDGE_DEPTH, riseUnder } = await import('../../src/world/standing.ts');
-  const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
-  const { GRAVITY, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } = await import('../../src/core/constants.ts');
-  const { SimPlayer, playerHopProbe } = await import('../../scripts/playerSim.mts');
+/**
+ * **Each bridge's span, off its two abutment faces as the collision world
+ * holds them**: the middle `(mx, mz)`, the unit way across from one face to
+ * the other `(ux, uz)`, half the clear span between the faces, half a face's
+ * length along the line, and half a face's thickness.
+ */
+export interface BridgeSpan { readonly mx: number; readonly mz: number; readonly ux: number; readonly uz: number; readonly span: number; readonly half: number; readonly thin: number }
+
+export function bridgeSpans(world: World): BridgeSpan[] {
   const collision = world.collision;
-  const R = PLAYER_RADIUS;
-  const STEP = PLAYER_LONGEST_STEP;
-  const SPEEDS = [0, 0.2 * PLAYER_MAX_SPEED, PLAYER_MAX_SPEED, PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER] as const;
-  const FPS = [30, 60, 120] as const;
-  const bridgeList = world.train.bridges;
-
-  const inMasonry = (x: number, z: number, y: number): boolean =>
-    bridgeList.some((bridge) => bridge.covers(x, z) && bridge.soffitYAt(x, z) === null && y + 1 < bridge.heightAt(x, z));
-
-  // Each bridge's span, off its two abutment faces as the collision world holds them.
   interface Face { readonly x: number; readonly z: number; readonly half: number; readonly thin: number }
   const faces: Face[] = [];
   collision.forEachSolid((solid) => {
     if (solid.kind !== 'bridge abutment') return;
     faces.push({ x: solid.centreX, z: solid.centreZ, thin: solid.halfWidth, half: Math.sqrt(Math.max(0, solid.reach * solid.reach - solid.halfWidth * solid.halfWidth)) });
   });
-  interface Span { readonly mx: number; readonly mz: number; readonly ux: number; readonly uz: number; readonly span: number; readonly half: number; readonly thin: number }
-  const spans: Span[] = [];
+  const spans: BridgeSpan[] = [];
   const paired = new Set<Face>();
   for (const a of faces) {
     if (paired.has(a)) continue;
@@ -159,6 +151,27 @@ export async function measureBridgeCarry(world: World, sample: GroundSampler): P
     paired.add(partner);
     spans.push({ mx: (a.x + partner.x) / 2, mz: (a.z + partner.z) / 2, ux: (partner.x - a.x) / nearest, uz: (partner.z - a.z) / nearest, span: nearest / 2 - a.thin, half: a.half, thin: a.thin });
   }
+
+  return spans;
+}
+
+export async function measureBridgeCarry(world: World, sample: GroundSampler): Promise<BridgeCarryFacts> {
+  const { CollisionWorld } = await import('../../src/world/Collision.ts');
+  const { WEDGE_DEPTH, riseUnder } = await import('../../src/world/standing.ts');
+  const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
+  const { GRAVITY, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } = await import('../../src/core/constants.ts');
+  const { SimPlayer, playerHopProbe } = await import('../../scripts/playerSim.mts');
+  const collision = world.collision;
+  const R = PLAYER_RADIUS;
+  const STEP = PLAYER_LONGEST_STEP;
+  const SPEEDS = [0, 0.2 * PLAYER_MAX_SPEED, PLAYER_MAX_SPEED, PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER] as const;
+  const FPS = [30, 60, 120] as const;
+  const bridgeList = world.train.bridges;
+
+  const inMasonry = (x: number, z: number, y: number): boolean =>
+    bridgeList.some((bridge) => bridge.covers(x, z) && bridge.soffitYAt(x, z) === null && y + 1 < bridge.heightAt(x, z));
+
+  const spans = bridgeSpans(world);
 
   const floorAt = (x: number, z: number): number => {
     const ground = sample(x, z, -1e9);
