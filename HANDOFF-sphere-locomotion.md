@@ -108,13 +108,52 @@ Used by Player, NpcCharacter, SimPlayer.
   #842, owned by #843, links #741; do NOT fix placement here. Built and proven on
   sphere-mut (my branch + #841 merged; copy in scratchpad check-solids.843.mts).
   With #841 merged, the five #841 exemptions all match on my branch.
-- Coordinator cancelled my CI to let #841 through; when told #841 merged: merge main,
-  add the wallBushSqueeze entry, push.
+- #841 MERGED (main 8ba10e08). Merged main into the branch (218cf74a; step sets: main 111,
+  mine 114, none missing, added radial-hop/walk-metric/npc-hop) and added `wallBushSqueeze`
+  to KNOWN_FAILURES (3d335ec4, the file proven on sphere-mut, byte-identical apart from the
+  entry's hunks).
 - check:flat-primitives: FLAT_UP and the horizon guard marked flat-ok; 3 baseline entries removed.
-- [ ] validate:parks / test:procgen / check:solids / solids-park / full check / build
 - [x] frame cost (scratchpad zz-bench.mts, 120 NPCs + SimPlayer, 120 Hz, interleaved x2, nice 15,
   machine loaded): main 103.3/104.5 us/frame, branch (6cccfc51) 142.2/140.6 -> +37 us (+36%),
   0.45% of the 8.3 ms budget.
 - [x] #843 exemption proven on sphere-mut (#842 + #841): green with it; entry moved 1 m -> 2 red
   (the wedge, and "did not happen").
-- [ ] PR, preview (/spawn near rim), close #621
+- [x] test:procgen on the fall-stop code (c744b118; the main merge touched only check-solids and
+  collider-fit-baseline, which it does not read): exit 0, 62 files, 2310 tests passed.
+- [x] validate:parks, same code: exit 0, 16 of 16 checked-in parks accepted (1243 s).
+- [x] On the fall-stop code: radial-hop, walk-metric, npc-hop, hop-clearance, deck-fallthrough,
+  wall-tunnelling, jitter all exit 0. check:solids + solids-park green with #841 + #843 entry.
+
+## STOPPED 4 Dec ~19:50 (Jim: all agents stop for Keeb-Kerb feedback)
+
+**Head 3d335ec4 + this handoff commit. PR #842 is still DRAFT.** Nothing running; no dev
+server, no browser was opened.
+
+Where it stands:
+- Full `pnpm run check` on 3d335ec4 was STOPPED mid-run: shards 1-2 and shard 3 up to
+  check:solids-park passed with 0 failures (log: scratchpad check-full2.log, may be gone).
+  `build` not yet run on this head.
+- CI on 3d335ec4 was pending (queued behind the fleet); no "Deploy PR preview" comment seen
+  for any recent sha yet.
+- #820 (bridge slot) still OPEN — not rebased onto it.
+
+Next steps, in order:
+1. `git fetch origin && git merge origin/main` (merge, not rebase: the branch is pushed with
+   merges now). If #820 has merged: keep riseUnder reading the ceiling at the PRE-RISE feet
+   (its new `radius`/`ceilingOver` args), keep #820's carry guard (one resolve per frame —
+   the flight's sideways half already rides that one resolve), and re-run bridgeCarry,
+   trainUnderVault, slots tests + check:solids-park; #820 must delete `bridgeWedge`.
+   Check the chain by parsing scripts (compare step SETS).
+2. `pnpm run check`, `pnpm run test:procgen`, `pnpm run build` under `nice -n 15`, one at a
+   time; check exit codes (no tail/head pipes).
+3. Wait for CI + the PR's "Deploy PR preview" comment (each push cancels in-flight CI; don't
+   push needlessly). Load `<preview>/spawn?pos=91,0&facing=90` (rim, 0°) yourself (curl or
+   headless) — never construct the URL.
+4. PR body: scratchpad pr-body2.md is a draft (fill MUTATION_TABLE from the table above plus
+   the row "fallStoppedAt -> metres | lean test | 0.0119 at 60 fps, 0.1475 at 12 fps", and
+   RESULTS). Mark ready. Close #621 with a pointer to #842.
+5. SendMessage "main": PR #842, sha, newest preview URL + `/spawn?pos=91,0&facing=90`, one
+   sentence ("hop at the park's rim: the hop goes up along the ground's own up, and walking
+   outward covers the ground it should"), <=5 lines of numbers.
+6. Remove worktrees `.claude/worktrees/sphere-base` and `.claude/worktrees/sphere-mut`
+   (sphere-mut is detached at a local merge of #841 + the exemption; nothing to keep).
