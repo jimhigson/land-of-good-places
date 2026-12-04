@@ -254,3 +254,8 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   PR body draft: scratchpad/pet-801/pr-body-draft.md (needs the CI section for the new head).
 - Then: PR body nits (roof seeded order changed; sleeping 0.83 x 1.234 x 0.999 in the table; radius 0.70;
   appears on frame one), push, CI (expect only #792's reds above), load preview /arcade, hand back sha + preview.
+- f8cc85b9: merged #792's 6dee7aa3 (rerere off; one conflict in check-exits.mts' sweep note: theirs + my 2d stderr).
+  check:exits now GREEN locally and in CI. CI on f8cc85b9: all green except shard 3 = check:solids station bench
+  (40.6, -44.4) 0.31 m (#792's, #807/#826/#832). Preview pr-801-f8cc85b /arcade loaded headless: 200, 0 errors,
+  0 failed requests; shots on qa-screenshots keeb-kerb-pet/preview-f8cc85b/. PR body updated (all review nits).
+  Handed back to the coordinator. NOTE zsh: "$C:refs/..." eats ':r' — write "${C}:refs/...".
