@@ -1,0 +1,246 @@
+import { Vector3 } from 'three';
+import { planetRadiusAt, yAtRadius } from '../../world/terrain';
+import { upFor } from '../../world/up';
+
+/**
+ * **How a mover leaves the ground and comes back to it, and how a step over the
+ * real ground becomes a step on the chart — one owner, for the player, every
+ * NPC, and `scripts/playerSim.mts`.**
+ *
+ * Re-ported from #621 onto the park as it stands after #643, #826 and #834.
+ *
+ * ## The two things a sphere changes about a jump
+ *
+ * On a flat park a hop is `position.y += verticalVelocity * dt`, and both of
+ * the quantities in it mean what they say. On a ball neither does.
+ *
+ * 1. **Her height above the ground is not a `y` difference.** At the park's
+ *    reach the ground leans 45 degrees, so a metre of world `+Y` between her
+ *    feet and the grass is `cos θ` = 0.70 m of the height a child would feel.
+ *    Run the jump in `y` and the apex shrinks with every metre she walks
+ *    outward: 30 % of her hop spent on being far from the middle of the park.
+ *    {@link altitudeAbove} is the honest quantity: a difference of two radii
+ *    from the planet's centre, so the sphere's own fall cancels exactly.
+ *
+ * 2. **A jump is not vertical. It is radial**, and the two are the same thing
+ *    only at the park's origin. She pushes off along the ground's own up, which
+ *    out in the park leans outwards, so the hop carries her `apex · sin θ`
+ *    across the ground and brings her back. Moved in `y` alone she lurches that
+ *    far towards the middle of the park in her own frame, every hop — and a
+ *    solid drawn leaning with the planet (#832) meets her side as she falls
+ *    straight down past it, and shoves her off it.
+ *
+ * ## How the hop is integrated, and why in these pieces
+ *
+ * A frame of flight moves her `d = verticalVelocity · dt` along the local up.
+ * It is applied as two moves, in this order, and the order is the point:
+ *
+ * 1. **Up, in her own column** — {@link riseInColumn}: the `y` that puts her
+ *    `d` further from the planet's centre without moving `x` or `z`, with her
+ *    head stopped at an underside as it always was (`riseUnder`).
+ * 2. **Then sideways, through the frame's one collision step** —
+ *    {@link flightSideways}: `up.xz` times the radius the rise actually
+ *    travelled, added to the walk's own step in its one `resolveMovement`
+ *    call. Nothing moves a mover in `x` or `z` except that solver, and a frame
+ *    gets one bounded call of it (#820's carry guard). In the air her height
+ *    rides that step at its distance from the planet's centre
+ *    (`carryReference`, #643), so the sideways half restores the bearing of the
+ *    column she rose in and changes nothing else; and the same call is handed
+ *    the rise as `deltaY` (#834), so a solid drawn leaning with the planet has
+ *    its section swept past her in the same pieces she moves sideways in. For
+ *    a solid whose up is the planet's the two cancel, and nothing is pushed.
+ *
+ * So a frame already in the air does its vertical work *before* its collision
+ * step, and everything the frame asks afterwards — a crack floor, the landing,
+ * the fall test, the drawn pose — sees her on the radial line. Two moments
+ * hold their sideways half for the *next* frame's step instead: the frame she
+ * leaves the ground, which rises after its step exactly as it always did (so
+ * a jump takes off on the frame it is pressed), and a landing, whose clamp
+ * back onto the surface gives back the overshoot's sideways part.
+ *
+ * Unblocked, the two land exactly on `position + up · d`. The rise is **not**
+ * `up.y · d`: the carry over the sideways move lowers her `y` by
+ * `d · sin²θ / cos θ`, and `up.y · d` after it would gain only `d · cos²θ` of
+ * radius — half the hop at the rim.
+ *
+ * **Never a position re-derived from an altitude.** `position = foot + up ·
+ * altitude` was tried on `eng/radial-collide` and is a runaway: lateral
+ * position becomes a function of altitude, so a surface dropping away
+ * teleports the mover sideways, which raises the altitude further
+ * (`check:deck-fallthrough`: 401 of 1280 runs lost the surface). Here the
+ * sideways half is an integrated impulse and the radius is integrated too;
+ * altitude is only ever *read*. There is no path from altitude to `x` or `z`.
+ *
+ * ## Indoors, and the flat simulation
+ *
+ * Interiors are real coordinates hundreds of metres from the origin, where the
+ * sphere's up leans 56 degrees. Every function here asks an {@link UpField},
+ * by default `upFor`, which hands back plain `+Y` in any room; `playerSim.mts`'s
+ * flat world (no ground sampler, no planet) passes {@link FLAT_UP}. With `+Y`
+ * every function collapses to exactly the flat arithmetic it replaces, to the
+ * last decimal, which is why an interior can never change an answer.
+ */
+
+/** Which way is up at a point, written into `target`. */
+export type UpField = (x: number, y: number, z: number, target: Vector3) => Vector3;
+
+/** Plain `+Y` everywhere: a world with no planet (`playerSim.mts` given no ground). */
+export const FLAT_UP: UpField = (_x, _y, _z, target) => target.set(0, 1, 0);
+
+const _up = /* @__PURE__ */ new Vector3();
+
+/** True when `up` (as written by an {@link UpField}) is plain `+Y`: indoors, the flat world, or the origin. */
+function isPlumb(up: Vector3): boolean {
+  return up.x === 0 && up.z === 0;
+}
+
+/**
+ * **How high she is above the surface under her**, in the metres a child would
+ * feel — never a `y` difference.
+ *
+ * Outdoors the difference of two radii from the planet's centre: her own, and
+ * that of `groundY` in her column. Indoors, and in the flat world, `y -
+ * groundY`, because there that *is* the clearance.
+ *
+ * `groundY` is the world height of the surface she stands on or falls towards,
+ * in her own column: whatever her sampler said, terrain or deck or a solid's
+ * top.
+ */
+export function altitudeAbove(x: number, y: number, z: number, groundY: number, up: UpField = upFor): number {
+  if (isPlumb(up(x, y, z, _up))) return y - groundY;
+  return planetRadiusAt(x, y, z) - planetRadiusAt(x, groundY, z);
+}
+
+/**
+ * **The change of world `y` that takes a point `metres` further from the
+ * planet's centre without leaving its column** — the vertical half of a
+ * frame's flight; {@link flightSideways} is the other.
+ *
+ * Indoors and in the flat world it is `metres`. Outdoors it is `d / cos θ` to
+ * first order: a column is not the radial, and rising along it at the rim buys
+ * radius at `cos θ` per metre. At the origin the two agree.
+ *
+ * Past the horizon, where no column reaches the asked radius, it falls back to
+ * `metres` rather than return a non-number.
+ */
+export function riseInColumn(x: number, y: number, z: number, metres: number, up: UpField = upFor): number {
+  if (metres === 0 || isPlumb(up(x, y, z, _up))) return metres;
+  const to = yAtRadius(x, z, planetRadiusAt(x, y, z) + metres);
+  return Number.isFinite(to) ? to - y : metres;
+}
+
+/**
+ * **The sideways half of a frame's flight**, for a collision step to carry:
+ * `up.xz` at her column, before the frame's vertical work, times the radius
+ * that work actually travelled ({@link radialTravel}).
+ *
+ * `yBefore` and `yAfter` are her heights in column `(x, z)` either side of the
+ * vertical work being measured; `intended` is what she was asked to travel.
+ * The travel is measured, then held between 0 and `intended`:
+ *
+ * - **Measured, because a ceiling stops a rising head**, and a head that rose
+ *   less went sideways less.
+ * - **Held to `intended`, because a landing may put her *up* onto a top**
+ *   (`crackFloor`, `liftOutOfSqueeze`). That stands her on it in her column,
+ *   as it always has: placing, not flight, with no sideways half.
+ *
+ * A landing asks this too, for what to give back: from her height before the
+ * clamp to the surface, with `intended` the negative of what the frame's rise
+ * travelled. The last part-frame of a fall overshoots, and its sideways half
+ * has already been carried; #621 measured 0.0319 m of outward drift per hop
+ * at the rim without the give-back, growing with radius, on a hop that used to
+ * land where it left.
+ *
+ * `y` of the result is always 0. Indoors, in the flat world and at the origin
+ * the result is zero and nothing moves.
+ */
+export function flightSideways(
+  x: number,
+  yBefore: number,
+  z: number,
+  yAfter: number,
+  intended: number,
+  target: Vector3,
+  up: UpField = upFor,
+): Vector3 {
+  up(x, yBefore, z, _up);
+  if (isPlumb(_up)) return target.set(0, 0, 0);
+  const travel = radialTravel(x, yBefore, z, yAfter, intended, up);
+  return target.set(_up.x * travel, 0, _up.z * travel);
+}
+
+/**
+ * **How far along the up a frame's vertical work carried her**, held between
+ * 0 and `intended` — {@link flightSideways}'s measure, for a caller that must
+ * remember it (the landing gives back what the frame's sideways half took, and
+ * no more). A radius difference outdoors, a `y` difference indoors and flat.
+ */
+export function radialTravel(x: number, yBefore: number, z: number, yAfter: number, intended: number, up: UpField = upFor): number {
+  const travelled = isPlumb(up(x, yBefore, z, _up)) ? yAfter - yBefore : planetRadiusAt(x, yAfter, z) - planetRadiusAt(x, yBefore, z);
+  return Math.min(Math.max(travelled, Math.min(0, intended)), Math.max(0, intended));
+}
+
+/**
+ * **A step over the real ground, in the chart metres `CollisionWorld` takes.**
+ *
+ * Every speed in this game is metres per second of ground a child covers.
+ * `CollisionWorld.resolveMovement` takes **chart** metres — deliberately: it
+ * is a chart-space solver end to end, and its anti-tunnelling guarantee is a
+ * statement about chart distance against chart-registered bands. On a flat
+ * park the two were the same number; on a ball they are not, and nothing
+ * converted between them, so a child walked outward near the rim about 1.5x
+ * the speed she walked sideways.
+ *
+ * > **chart delta = real arc × cos θ**, on the radial component only.
+ *
+ * On the cap a surface point's chart coordinate is `R sin θ` and its arc from
+ * the pole `R θ`, so `d(chart)/d(arc) = cos θ`. Tangentially the chart is
+ * undistorted. The radial direction is the horizontal part of the local up, so
+ * indoors (plain `+Y`) the step comes back unchanged.
+ *
+ * **For a step along the ground only.** A hop's sideways half is a
+ * displacement, not an arc, and must not go through this.
+ */
+export function chartStep(x: number, y: number, z: number, dx: number, dz: number, target: Vector3, up: UpField = upFor): Vector3 {
+  return scaleRadial(x, y, z, dx, dz, target, true, up);
+}
+
+/**
+ * **The inverse of {@link chartStep}: how much real ground a resolved chart
+ * step carried her over.**
+ *
+ * Not optional tidiness. `Player.update` and `NpcCharacter.move` read their
+ * velocity back off the resolved position ("trust the resolved position over
+ * the intended one"), and that velocity is a **real** speed `chartStep` will
+ * compress again next frame. Read a chart delta back as a real velocity and
+ * her speed decays by `cos θ` a frame: #621's mutation took the covered/asked
+ * ratio at the rim to 0.3366 — a child crawling, which reads as the walk
+ * sticking rather than as a units bug.
+ */
+export function realStep(x: number, y: number, z: number, dx: number, dz: number, target: Vector3, up: UpField = upFor): Vector3 {
+  return scaleRadial(x, y, z, dx, dz, target, false, up);
+}
+
+/** The shared body of {@link chartStep} and {@link realStep}; `compress` picks the direction. */
+function scaleRadial(
+  x: number,
+  y: number,
+  z: number,
+  dx: number,
+  dz: number,
+  target: Vector3,
+  compress: boolean,
+  up: UpField,
+): Vector3 {
+  up(x, y, z, _up);
+  const horizontal = Math.hypot(_up.x, _up.z);
+  // No lean — the exact origin, indoors, the flat world: the chart is the
+  // ground. Returning early rather than dividing by a vanishing `horizontal`
+  // is the difference between "no correction" and every component NaN.
+  if (horizontal < 1e-9 || _up.y <= 1e-6) return target.set(dx, 0, dz);
+  const radialX = _up.x / horizontal;
+  const radialZ = _up.z / horizontal;
+  const along = dx * radialX + dz * radialZ;
+  const change = (compress ? along * _up.y : along / _up.y) - along;
+  return target.set(dx + change * radialX, 0, dz + change * radialZ);
+}
