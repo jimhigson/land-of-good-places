@@ -94,6 +94,14 @@ export const EXHIBIT_SHOT_HOLD = 2.6;
 const SOLVE_BUDGET_MS = 4;
 /** Milliseconds a frame of background warming may take, while no shot is wanted. */
 const WARM_BUDGET_MS = 2;
+/**
+ * Milliseconds of solving per frame for a stepwise shot's press ({@link ShotRules.stepwise}): the
+ * warm-up's slice, not {@link SOLVE_BUDGET_MS}. Its scene stands still while it is solved, so a
+ * thinner slice costs only how soon the move starts. Under the phone stand-in's 4x CPU throttle the
+ * arcade's frame is 4–6 ms before any solving, and with a 4 ms slice on it the claw machine's press
+ * (#825) made frames of 9–11 ms; at 1x its whole re-check is a few milliseconds either way.
+ */
+const FINE_SOLVE_BUDGET_MS = WARM_BUDGET_MS;
 /** A remembered eye is tried first when she presses from within this many metres of where it was solved. */
 const REMEMBER_WITHIN = 0.6;
 const now = (): number => performance.now();
@@ -1766,7 +1774,7 @@ export class ExhibitCamera {
   private cutting: Generator<void, void> | null = null;
   private warmQueue: WarmEntry[] = [];
   private warming: { id: string; at: Vector3; steps: Generator<void, ExhibitShot | null> } | null = null;
-  private pending: { id: string; subjects: readonly Object3D[]; breath: ShotRules['breath'] | null; steps: Generator<void, ExhibitShot | null> } | null = null;
+  private pending: { id: string; subjects: readonly Object3D[]; breath: ShotRules['breath'] | null; steps: Generator<void, ExhibitShot | null>; budget: number } | null = null;
   private subjects: readonly Object3D[] = [];
   /** The shot's breath ({@link ShotRules.breath}), or null for an exhibit's following aim. */
   private breath: ShotRules['breath'] | null = null;
@@ -1845,6 +1853,7 @@ export class ExhibitCamera {
       subjects,
       breath: rules.breath ?? null,
       steps: solveExhibitShotSteps(this.world, id, subjects, cast, player.position, player.facing, player.group, report, preferred, herBodyBox(player.position, player.topHeight), rules),
+      budget: rules.stepwise === true ? FINE_SOLVE_BUDGET_MS : SOLVE_BUDGET_MS,
     };
     this.hideHer = rules.herHidden === true;
     this.anchor.copy(player.position);
@@ -1926,11 +1935,11 @@ export class ExhibitCamera {
     }
   }
 
-  /** Runs the pending solve for up to {@link SOLVE_BUDGET_MS}, and starts the move when it lands. */
+  /** Runs the pending solve for up to its slice ({@link SOLVE_BUDGET_MS}, or {@link FINE_SOLVE_BUDGET_MS} stepwise), and starts the move when it lands. */
   private advanceSolve(player: ShotPlayer): void {
     const pending = this.pending;
     if (!pending) return;
-    const deadline = now() + SOLVE_BUDGET_MS;
+    const deadline = now() + pending.budget;
     // Cut first, if a press came before the cutting was done: a solve that reads the hall
     // whole is the hitch the cutting is for. Nothing else is cut ahead of a solve.
     if (!this.advanceCutting(deadline)) return;
