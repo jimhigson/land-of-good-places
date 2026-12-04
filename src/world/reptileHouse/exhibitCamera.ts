@@ -870,6 +870,8 @@ function instanceProxies(mesh: InstancedMesh): Mesh[] {
 
 /** Per-piece stand-ins for a cut mesh, kept while it stands where it did: new ones, never moved ones, if it has moved. */
 const PIECE_PROXIES = new WeakMap<Mesh, { pieces: readonly BufferGeometry[]; world: Matrix4; proxies: Mesh[] }>();
+/** Each piece stand-in's world box, padded a hair for rounding — for {@link withinReach}. */
+const PIECE_BOXES = new WeakMap<Mesh, Box3>();
 
 function pieceProxies(mesh: Mesh): Mesh[] {
   const pieces = piecesOf(mesh.geometry) ?? [];
@@ -882,6 +884,7 @@ function pieceProxies(mesh: Mesh): Mesh[] {
     proxy.matrixAutoUpdate = false;
     proxy.matrixWorldAutoUpdate = false;
     proxy.matrixWorld.copy(mesh.matrixWorld);
+    if (piece.boundingBox) PIECE_BOXES.set(proxy, piece.boundingBox.clone().applyMatrix4(proxy.matrixWorld).expandByScalar(BOX_PAD));
     return proxy;
   });
   PIECE_PROXIES.set(mesh, { pieces, world: mesh.matrixWorld.clone(), proxies });
@@ -992,7 +995,7 @@ export function firstBlocker(eye: Vector3, target: Vector3, occluders: OccluderS
   RAYCASTER.near = 0;
   // A hair short of the target, so the far side of a thin animal is never "in front" of it.
   RAYCASTER.far = Math.max(0, length - 0.05);
-  const hit = RAYCASTER.intersectObjects(candidates, false)[0];
+  const hit = RAYCASTER.intersectObjects(withinReach(candidates, RAYCASTER.far), false)[0];
   return hit ? { name: hit.object.name || hit.object.parent?.name || '(unnamed)', owner: whose.get(hit.object) ?? -1 } : null;
 }
 
@@ -1004,9 +1007,38 @@ export function eyeTooClose(eye: Vector3, occluders: OccluderSet, clearance = EY
   RAYCASTER.far = clearance;
   for (const direction of DIRECTIONS) {
     RAYCASTER.set(eye, direction);
-    if (RAYCASTER.intersectObjects(nearby, false).length > 0) return true;
+    const reached = withinReach(nearby, clearance);
+    if (reached.length > 0 && RAYCASTER.intersectObjects(reached, false).length > 0) return true;
   }
   return false;
+}
+
+const SCRATCH_ENTRY = new Vector3();
+/** A millimetre's thousandth: room for rounding in a box carried into the world, so nothing on its face is missed. */
+const BOX_PAD = 1e-6;
+
+/**
+ * **The meshes `RAYCASTER`'s ray can meet within `far`** — the same hits,
+ * found sooner. three.js culls a mesh by its sphere within `far`, then by its
+ * box along the whole infinite ray, and then tries every triangle: a short
+ * ray beside the claw machine (an eye's clearance, 0.3–0.6 m) passed the box
+ * of every piece of the cabinet behind it and tried them all. Here a piece
+ * (`occluderPieces.ts`, its world box worked out once, {@link PIECE_BOXES})
+ * is kept if the ray starts in its box or enters it within `far`; a triangle
+ * it hits within `far` is inside that box, so no hit is lost, and the order
+ * of the meshes kept is theirs — the nearest hit, and a tie's winner, are the
+ * ones three would have found. Anything else is kept as it is: worked out per
+ * solve for every mesh, the boxes cost the Reptile House more than they saved.
+ */
+function withinReach(meshes: readonly Mesh[], far: number): Mesh[] {
+  const ray = RAYCASTER.ray;
+  return meshes.filter((mesh) => {
+    const box = PIECE_BOXES.get(mesh);
+    if (!box) return true;
+    if (box.containsPoint(ray.origin)) return true;
+    const entry = ray.intersectBox(box, SCRATCH_ENTRY);
+    return entry !== null && entry.distanceTo(ray.origin) <= far + BOX_PAD;
+  });
 }
 
 /** Whether a world point is inside the room's walls, clear of them by `margin`. */
