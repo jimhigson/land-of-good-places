@@ -83,8 +83,6 @@ export const TUNING = {
   bubbleTime: 0.6,
 
   // ---- copy abilities (see abilities.ts)
-  /** With an ability, holding X this long starts an inhale (a tap uses the ability). */
-  holdToInhale: 0.3,
   /** Bubble: speed, life, how fast it rises, and the gap between bubbles. */
   bubbleSpeed: 6.5,
   bubbleLife: 1.2,

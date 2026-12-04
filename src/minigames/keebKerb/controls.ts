@@ -11,7 +11,7 @@ import type { KeebInput } from './sim';
  *
  * Keys: ← → or A D walk; Space, ↑, W or Z jump (press again in the air to
  * puff up and float); X, J or Shift inhale, and spit a star when full — or,
- * with a copy ability, tap to use it and hold to inhale; ↓ or S swallows
+ * with a copy ability, X only ever uses it (it never inhales); ↓ or S swallows
  * what she is holding (taking its ability); Q drops an ability.
  *
  * The thumb buttons never steer by rotation (GAME_DESIGN's CONTROL RULE): the
