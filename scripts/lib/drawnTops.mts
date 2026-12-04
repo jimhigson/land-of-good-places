@@ -17,6 +17,29 @@ import { Box3, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Vect
 export const DRAWN_IGNORE =
   /^(crowd|hair|bakedFace|kid|npc|player|food-|lamp-ground-glow|fairy-|tree-light|ties|.*glow|.*halo|.*shadow|.*decal|flowers?|bloom|petal|grass|tuft|fireflies|label|bubble|.*outline)/i;
 
+/**
+ * Kinds whose top is not their mesh's highest point by a ruling, each with
+ * it, matched as a prefix of the solid's kind. Foliage is soft — leaves are
+ * what she brushes through — so a solid under a plant stands to the solid and
+ * she stands in the leaves. One list for every measure of drawn tops
+ * (`check:solids` clause 2, `measure-collider-fit.mts`).
+ */
+export const SOFT_TOPPED: Readonly<Record<string, string>> = {
+  'roof trough': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
+  'mall planter': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
+  bush: 'she stands in its leaves (the planters ruling); its solid is its crown over the clump',
+  'water fight hedge': 'its top is puffs of leaves (the planters ruling)',
+  tree: 'its top is the crown of leaves (the planters ruling)',
+  'shop counter': "the stock on display is the shop's dressing: she stands on the counter's board among it",
+  'palm at': 'its fronds are foliage',
+  "bed '": "a planting bed's plants are foliage",
+};
+
+/** Is this solid's kind topped by foliage or dressing by a ruling ({@link SOFT_TOPPED})? */
+export function softTopped(kind: string): boolean {
+  return Object.keys(SOFT_TOPPED).some((prefix) => kind.startsWith(prefix));
+}
+
 interface Entry {
   readonly mesh: Mesh;
   readonly box: Box3;

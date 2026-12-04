@@ -32,12 +32,20 @@ export interface ColumnHit {
   mesh: number;
   /** The face's unit normal's world `y`: 1 a level top, -1 an underside, 0 a wall. */
   ny: number;
+  nx: number;
+  nz: number;
 }
 
 export interface SegmentHit {
   /** Distance along the segment. */
   t: number;
   mesh: number;
+  /** The face's unit normal dotted with the segment's direction: negative where the segment enters a solid, positive where it leaves one. */
+  facing: number;
+  /** The face's unit normal. */
+  nx: number;
+  ny: number;
+  nz: number;
 }
 
 export interface TriangleSoup {
@@ -49,9 +57,10 @@ export interface TriangleSoup {
   /**
    * The first face a horizontal segment from `(x, y, z)` along unit plan
    * direction `(dx, dz)` meets within `length`, among faces steeper than
-   * `|ny| < maxNy` — a side, not a floor or a top it grazes.
+   * `|ny| < maxNy` — a side, not a floor or a top it grazes — and, given
+   * `only`, among the meshes it accepts.
    */
-  segment(x: number, y: number, z: number, dx: number, dz: number, length: number, maxNy: number): SegmentHit | null;
+  segment(x: number, y: number, z: number, dx: number, dz: number, length: number, maxNy: number, only?: (mesh: number) => boolean): SegmentHit | null;
 }
 
 export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D[] = []): TriangleSoup {
@@ -167,11 +176,11 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
         if (l1 < -1e-7 || l2 < -1e-7 || l3 < -1e-7) continue;
         const y = l1 * ay + l2 * by + l3 * cy;
         if (y < yLo || y > yHi) continue;
-        hits.push({ y, mesh: M[t]!, ny });
+        hits.push({ y, mesh: M[t]!, ny, nx: N[t * 3]!, nz: N[t * 3 + 2]! });
       }
       return hits;
     },
-    segment(x, y, z, dx, dz, length, maxNy) {
+    segment(x, y, z, dx, dz, length, maxNy, only) {
       query += 1;
       const x2 = x + dx * length;
       const z2 = z + dz * length;
@@ -184,6 +193,7 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
             if (stamp[t] === query) continue;
             stamp[t] = query;
             if (Math.abs(N[t * 3 + 1]!) >= maxNy) continue;
+            if (only && !only(M[t]!)) continue;
             const o = t * 9;
             // Möller–Trumbore, direction (dx, 0, dz).
             const e1x = P[o + 3]! - P[o]!, e1y = P[o + 4]! - P[o + 1]!, e1z = P[o + 5]! - P[o + 2]!;
@@ -205,7 +215,7 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
             if (v < 0 || u + v > 1) continue;
             const hitT = (e2x * qx + e2y * qy + e2z * qz) * inv;
             if (hitT < 0 || hitT > length) continue;
-            if (!best || hitT < best.t) best = { t: hitT, mesh: M[t]! };
+            if (!best || hitT < best.t) best = { t: hitT, mesh: M[t]!, facing: N[t * 3]! * dx + N[t * 3 + 2]! * dz, nx: N[t * 3]!, ny: N[t * 3 + 1]!, nz: N[t * 3 + 2]! };
           }
         }
       }

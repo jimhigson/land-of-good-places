@@ -1,57 +1,98 @@
 /**
  * **Does every collider and walk surface sit where its mesh is drawn — tilt
- * included?** Issue #832's instrument. One park per run (`LGP_SEED`), every
- * solid in its `CollisionWorld` and every platform in its `WalkSurfaces`,
- * each held against the drawn scene by rays — never against an assumed lean,
+ * included?** Issue #832's instrument. One park per run (`LGP_SEED`): every
+ * solid in its `CollisionWorld` and every platform in its `WalkSurfaces`, each
+ * held against the drawn scene by rays — **never against an assumed lean**,
  * because some things are drawn plumb on purpose (the bridge plinths, PR #820).
  *
- * node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-collider-fit.mts
+ * LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-collider-fit.mts
  *
- * Per solid:
+ * ### Tops (a solid's, a platform's)
  *
- * - **Top**: over a grid inside its footprint, its top (`solidTopAt`) against
- *   the nearest up-facing drawn face in that column within ±{@link WINDOW}.
- *   Signed `drawn − collider`: positive she sinks into it, negative she stands
- *   on air over it. A plane fitted to that error gives the top's **tilt
- *   mismatch**, in degrees.
- * - **Sides**: round its perimeter, at her heights above the ground beside it
- *   ({@link LEVELS}), a horizontal ray from {@link REACH} outside the face
- *   inward; where it meets a drawn side is `drawn offset`, positive outside
- *   the collider's face (she walks into the mesh), negative inside it (she
- *   stops short of it on air). How that offset changes with height at one
- *   perimeter point is the **lean mismatch** between the drawn side and the
- *   collider's plumb wall, in degrees — measured, so a plumb-drawn plinth
- *   reads 0 and a leaned bench reads its lean.
+ * Its own drawn top is found where a leaned top and a level one still agree —
+ * the up-facing face nearest the given top, within {@link ANCHOR}, at the
+ * point of the footprint nearest its middle that has one — and taken as a
+ * **plane**: that face's point and normal. Then:
  *
- * Per walk surface (station platforms, carriage floors, bridge decks, interior
- * plates) and per garden ramp point: the surface height she is given against
- * the nearest up-facing drawn face, the same way as a top.
+ * - `lean`: the angle between the drawn top's normal and the given surface's
+ *   own (a collider's top is a sphere about the planet's centre, so its normal
+ *   is the local up; a platform's `surfaceY` is level in world `y`). This is
+ *   the rotation mismatch itself, read off one face.
+ * - `worst`: over the footprint, wherever that same plane is drawn (a face
+ *   within {@link PLANE_TOL} of it and within {@link PLANE_ANGLE} of its
+ *   normal), drawn minus given height. Positive she sinks into it, negative
+ *   she stands on air over it. Points where the plane is not drawn are
+ *   `beyond` — the footprint overhangs the drawn top, a different question.
+ * - No face within {@link ANCHOR} anywhere near the middle: `anchored` false,
+ *   and `centre` is the nearest drawn top within {@link WINDOW} there.
  *
- * Writes one JSON document to `$OUT` (or stdout); `measure-collider-fit-report.mts`
- * ranks many seeds' documents worst-first. `MUTATE=shift|lift|tilt` moves
- * every solid's measured collider (0.10 m east, 0.03 m up, or its top tipped
- * 5°) — the control that the instrument sees what it claims to.
+ * ### Sides (a solid's)
+ *
+ * Round its perimeter, at her heights above the ground beside it
+ * ({@link LEVELS}), a horizontal ray from {@link REACH} outside the face
+ * inward, against the solid's own meshes (its top's, and any met by
+ * {@link OWN_SHARE} of a first pass's rays — so a bench beside a wall is not
+ * read as the wall sticking out). Where it meets a drawn side is its
+ * `offset`, positive outside the collider's face (she walks into the mesh),
+ * negative inside it (she stops short of it). A ray that starts inside the
+ * drawn thing looks outward for the side it leaves by.
+ *
+ * Every collider wall is plumb. A drawn side leaned by θ toward plan direction
+ * L has normal `y = −sin θ (n̂ · L)` on a face whose plan normal is n̂, while a
+ * taper (a cone, a battered plinth) tips every face the same way. So a fit
+ * `ny = a + b · n̂` over the faces hit separates them: `|b|` is the **lean**
+ * (`sin θ`), `−b/|b|` its direction — `toPlanet` is its cosine with the
+ * planet's outward lean there, ≈ +1 for a thing stood on the sphere — and `a`
+ * the taper.
+ *
+ * ### Output
+ *
+ * One JSON document to `$OUT` (or stdout); `measure-collider-fit-report.mts`
+ * ranks many seeds' worst-first. `MUTATE=shift|lift|tilt` moves every measured
+ * collider and surface 0.10 m east, 0.03 m up, or tips its top 5° — the
+ * control that the instrument sees what it claims to.
  */
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
 import { Box3, type Object3D } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { buildTriangleSoup, type ColumnHit } from './lib/triangleSoup.mts';
+import { softTopped } from './lib/drawnTops.mts';
 import { solidBaseAt, solidTopAt } from '../src/world/Collision.ts';
 import { terrainHeight, upAt } from '../src/world/terrain.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
 import { CAR_FLOOR_Y } from '../src/world/train/trainDimensions.ts';
 import type { MovingPlatform } from '../src/world/building/surfaces.ts';
 
-/** How far either side of a collider's top a drawn face still counts as its top. */
+/** How far either side of a given top a drawn face is looked for when nothing is near. */
 const WINDOW = 1.5;
+/** How close a drawn top must be to the given one, near the middle, to be its own. */
+const ANCHOR = 0.3;
+/** The middle: this fraction of the footprint's extent, nearest its centre, is searched for the anchor. */
+const CORE = 0.35;
+/** A face within this of the anchor's plane, in height… */
+const PLANE_TOL = 0.06;
+/** …and within this many degrees of its normal, is the same drawn top. */
+const PLANE_ANGLE = 4;
 /** How far outside a collider's face a side ray starts (and how far inside it reaches). */
 const REACH = 0.75;
 /** Her heights above the ground, metres: ankle, knee, chest, head. */
 const LEVELS = [0.1, 0.5, 1.0, 1.6] as const;
 /** Inset from the footprint's edge for top samples, so a bevel is not read as a step. */
 const INSET = 0.08;
+/** A mesh met by at least this share of a solid's side rays is one of its own. */
+const OWN_SHARE = 0.15;
+/** Steepest face a side ray counts: |normal y| below this is a side. */
+const SIDE_MAX_NY = 0.7;
+/** How far outside its collider a drawn side is looked for, from the face outward. */
+const PROTRUDE = 2;
+/** Fewest side hits a lean is fitted from. */
+const LEAN_MIN_HITS = 8;
 const MUTATE = process.env['MUTATE'] ?? '';
+const SHIFT = MUTATE === 'shift' ? 0.1 : 0;
+const LIFT = MUTATE === 'lift' ? 0.03 : 0;
+const TIP = MUTATE === 'tilt' ? Math.tan((5 * Math.PI) / 180) : 0;
+const DEG = 180 / Math.PI;
 
 const park = buildHeadlessPark();
 const world = park.world;
@@ -60,6 +101,40 @@ const t0 = performance.now();
 const soup = buildTriangleSoup(park.scene, spaceRoots);
 const soupMs = performance.now() - t0;
 const sample = park.sample;
+
+/** A top's fit against what is drawn — see the header. */
+interface TopFit {
+  anchored: boolean;
+  /** Unanchored only: the nearest drawn top at the middle, drawn − given; null if none within WINDOW. */
+  centre: number | null;
+  /** Degrees between the drawn top's normal and the given surface's. */
+  lean: number;
+  n: number;
+  beyond: number;
+  worst: number;
+  worstAt: [number, number];
+  mesh: string;
+}
+
+interface SideFit {
+  probes: number;
+  miss: number;
+  worstOut: number;
+  worstIn: number;
+  /** Rotation of the drawn sides against the collider's plumb walls, degrees; null if too few or one-sided hits. */
+  lean: number | null;
+  /** Cosine between that lean's direction and the planet's outward lean there; null indoors or with no lean. */
+  toPlanet: number | null;
+  /** Degrees every drawn face tips the same way (a taper), signed: positive faces look up. */
+  taper: number | null;
+  /**
+   * Median over perimeter points of how far the drawn side moves between the
+   * lowest and highest of her heights measured there, metres: what a plumb
+   * collider cannot follow wherever its footprint is put.
+   */
+  spread: number;
+  meshes: string[];
+}
 
 interface SolidRecord {
   shape: 'circle' | 'capsule' | 'box';
@@ -72,8 +147,12 @@ interface SolidRecord {
   space: string;
   /** The planet's lean at its centre, degrees from world Y (0 indoors). */
   tilt: number;
-  top: null | { n: number; miss: number; worst: number; mean: number; tiltDeg: number; mesh: string };
-  side: null | { n: number; miss: number; worstOut: number; worstIn: number; medianLean: number; worstLean: number; meshes: string[] };
+  /** Topped by foliage or dressing by a ruling (`SOFT_TOPPED`). */
+  soft: boolean;
+  /** Its height above the ground at its centre, metres (Infinity for no top). */
+  height: number;
+  top: TopFit | null;
+  side: SideFit | null;
 }
 
 interface Shape {
@@ -204,59 +283,114 @@ for (const box of collision.boxes) {
   });
 }
 
-/** The world `y` of a solid's top over `(x, z)`, after any MUTATE. */
-const topOf = (h: Shape['heights'], cx: number, cz: number, x: number, z: number): number => {
-  let y = solidTopAt(h, x, z);
-  if (MUTATE === 'lift') y += 0.03;
-  if (MUTATE === 'tilt') y += Math.tan((5 * Math.PI) / 180) * (x - cx);
-  return y;
-};
-const SHIFT = MUTATE === 'shift' ? 0.1 : 0;
+/** A drawn top taken as a plane: a point on it and its unit normal. */
+interface Plane { x: number; y: number; z: number; nx: number; ny: number; nz: number }
+const planeY = (p: Plane, x: number, z: number): number => p.y - (p.nx * (x - p.x) + p.nz * (z - p.z)) / p.ny;
+const COS_PLANE = Math.cos(PLANE_ANGLE / DEG);
 
-/** The nearest up-facing drawn face to `y` in the column, within the window. */
-const nearestTop = (x: number, z: number, y: number): ColumnHit | null => {
+/** The nearest up-facing drawn face to `y` in the column, within `window`. */
+const nearestTop = (x: number, z: number, y: number, window: number): ColumnHit | null => {
   let best: ColumnHit | null = null;
-  for (const hit of soup.column(x, z, y - WINDOW, y + WINDOW)) {
+  for (const hit of soup.column(x, z, y - window, y + window)) {
     if (hit.ny < 0.5) continue;
     if (!best || Math.abs(hit.y - y) < Math.abs(best.y - y)) best = hit;
   }
   return best;
 };
 
-/** Least-squares plane of `e` over `(x, z)`; its slope in degrees. */
-const planeSlope = (points: readonly [number, number, number][]): number => {
-  if (points.length < 3) return 0;
-  let sx = 0, sz = 0, se = 0;
-  for (const [x, z, e] of points) { sx += x; sz += z; se += e; }
-  const n = points.length;
-  const mx = sx / n, mz = sz / n, me = se / n;
-  let xx = 0, xz = 0, zz = 0, xe = 0, ze = 0;
-  for (const [x, z, e] of points) {
-    const dx = x - mx, dz = z - mz, de = e - me;
-    xx += dx * dx; xz += dx * dz; zz += dz * dz; xe += dx * de; ze += dz * de;
+/** The face of plane `p` drawn over `(x, z)`, if it is drawn there. */
+const onPlane = (p: Plane, x: number, z: number): ColumnHit | null => {
+  const want = planeY(p, x, z);
+  let best: ColumnHit | null = null;
+  for (const hit of soup.column(x, z, want - PLANE_TOL, want + PLANE_TOL)) {
+    if (hit.nx * p.nx + hit.ny * p.ny + hit.nz * p.nz < COS_PLANE) continue;
+    if (!best || Math.abs(hit.y - want) < Math.abs(best.y - want)) best = hit;
   }
-  // A small ridge keeps a one-dimensional sample (a thin wall's axis) solvable.
-  const ridge = 1e-6 * (xx + zz + 1e-9);
-  const a = xx + ridge, d = zz + ridge;
-  const det = a * d - xz * xz;
-  if (Math.abs(det) < 1e-12) return 0;
-  const gx = (d * xe - xz * ze) / det;
-  const gz = (a * ze - xz * xe) / det;
-  return (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
+  return best;
 };
 
-const median = (values: number[]): number => {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((p, q) => p - q);
-  return sorted[Math.floor(sorted.length / 2)]!;
+/** A height field's unit normal at `(x, z)`, by central differences. */
+const normalOf = (given: (x: number, z: number) => number, x: number, z: number): [number, number, number] => {
+  const e = 0.05;
+  const gx = (given(x + e, z) - given(x - e, z)) / (2 * e);
+  const gz = (given(x, z + e) - given(x, z - e)) / (2 * e);
+  const length = Math.hypot(gx, 1, gz);
+  return [-gx / length, 1 / length, -gz / length];
+};
+
+/**
+ * Fit a given top (`given`, world `y` over a column) against the drawn one,
+ * over `points` inside it. `centre` orders the search for the anchor.
+ */
+const fitTop = (points: readonly [number, number][], centre: [number, number], given: (x: number, z: number) => number): TopFit => {
+  const ordered = [...points].sort((p, q) => Math.hypot(p[0] - centre[0], p[1] - centre[1]) - Math.hypot(q[0] - centre[0], q[1] - centre[1]));
+  const far = Math.max(1e-6, Math.hypot(ordered[ordered.length - 1]![0] - centre[0], ordered[ordered.length - 1]![1] - centre[1]));
+  let plane: Plane | null = null;
+  let mesh = '';
+  for (const [x, z] of ordered) {
+    if (Math.hypot(x - centre[0], z - centre[1]) > CORE * far + 1e-6) break;
+    const y = given(x, z);
+    if (!Number.isFinite(y)) continue;
+    const hit = nearestTop(x - SHIFT, z, y, ANCHOR);
+    if (!hit) continue;
+    plane = { x, y: hit.y, z, nx: hit.nx, ny: hit.ny, nz: hit.nz };
+    mesh = soup.names[hit.mesh]!;
+    break;
+  }
+  if (!plane) {
+    const [x, z] = ordered[0]!;
+    const y = given(x, z);
+    const hit = Number.isFinite(y) ? nearestTop(x - SHIFT, z, y, WINDOW) : null;
+    return { anchored: false, centre: hit ? hit.y - y : null, lean: 0, n: 0, beyond: 0, worst: 0, worstAt: [x, z], mesh: hit ? soup.names[hit.mesh]! : '' };
+  }
+  const [gx, gy, gz] = normalOf(given, plane.x, plane.z);
+  const lean = Math.acos(Math.min(1, gx * plane.nx + gy * plane.ny + gz * plane.nz)) * DEG;
+  let n = 0;
+  let beyond = 0;
+  let worst = 0;
+  let worstAt: [number, number] = [plane.x, plane.z];
+  for (const [x, z] of points) {
+    const y = given(x, z);
+    if (!Number.isFinite(y)) continue;
+    const hit = onPlane(plane, x - SHIFT, z);
+    if (!hit) { beyond += 1; continue; }
+    n += 1;
+    const error = hit.y - y;
+    if (Math.abs(error) > Math.abs(worst)) { worst = error; worstAt = [x, z]; }
+  }
+  return { anchored: true, centre: null, lean, n, beyond, worst, worstAt, mesh };
+};
+
+/** Least squares `ny = a + bx·hx + bz·hz` (a small ridge on b keeps a one-sided wall solvable). */
+const fitLean = (faces: readonly [number, number, number][]): [number, number, number] | null => {
+  if (faces.length < LEAN_MIN_HITS) return null;
+  // Normal equations for [a, bx, bz].
+  const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const v = [0, 0, 0];
+  for (const [hx, hz, ny] of faces) {
+    const row = [1, hx, hz];
+    for (let i = 0; i < 3; i += 1) {
+      v[i]! += row[i]! * ny;
+      for (let j = 0; j < 3; j += 1) m[i]![j]! += row[i]! * row[j]!;
+    }
+  }
+  const ridge = 1e-3 * faces.length;
+  m[1]![1]! += ridge;
+  m[2]![2]! += ridge;
+  const det = (q: number[][]): number => q[0]![0]! * (q[1]![1]! * q[2]![2]! - q[1]![2]! * q[2]![1]!) - q[0]![1]! * (q[1]![0]! * q[2]![2]! - q[1]![2]! * q[2]![0]!) + q[0]![2]! * (q[1]![0]! * q[2]![1]! - q[1]![1]! * q[2]![0]!);
+  const d = det(m);
+  if (Math.abs(d) < 1e-9) return null;
+  const solve = (k: number): number => det(m.map((row, i) => row.map((cell, j) => (j === k ? v[i]! : cell)))) / d;
+  return [solve(0), solve(1), solve(2)];
 };
 
 const tiltAt = (x: number, y: number, z: number): number => {
   if (spaceAt(x, z) !== SPACE_GARDEN) return 0;
   const up = upAt(x, y, z);
-  return (Math.acos(Math.min(1, up.y)) * 180) / Math.PI;
+  return Math.acos(Math.min(1, up.y)) * DEG;
 };
 
+// --- solids ---------------------------------------------------------------------
 const records: SolidRecord[] = [];
 const t1 = performance.now();
 for (const shape of shapes) {
@@ -265,6 +399,9 @@ for (const shape of shapes) {
   const [cx, cz] = shape.centre;
   const space = spaceAt(cx, cz);
   const topAtCentre = solidTopAt(h, cx, cz);
+  const kind = h.kind || h.owner;
+  const groundAtCentre = sample(cx, cz, Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1);
+  const given = (x: number, z: number): number => solidTopAt(h, x, z) + LIFT + TIP * (x - cx);
   const record: SolidRecord = {
     shape: shape.shape,
     kind: h.kind,
@@ -274,79 +411,95 @@ for (const shape of shapes) {
     x: cx,
     z: cz,
     space,
-    tilt: tiltAt(cx, Number.isFinite(topAtCentre) ? topAtCentre : terrainHeight(cx, cz), cz),
-    top: null,
+    tilt: tiltAt(cx, groundAtCentre, cz),
+    soft: softTopped(kind),
+    height: h.topIsAbsolute ? topAtCentre - groundAtCentre : h.topHeight,
+    top: h.topIsAbsolute && Number.isFinite(topAtCentre) ? fitTop(shape.inside(), [cx, cz], given) : null,
     side: null,
   };
 
-  // --- the top ---------------------------------------------------------------
-  if (h.topIsAbsolute && Number.isFinite(topAtCentre)) {
-    const errors: [number, number, number][] = [];
-    let miss = 0;
-    const meshCount = new Map<number, number>();
-    for (const [x, z] of shape.inside()) {
-      const y = topOf(h, cx, cz, x, z);
-      if (!Number.isFinite(y)) continue;
-      const hit = nearestTop(x - SHIFT, z, y);
-      if (!hit) { miss += 1; continue; }
-      errors.push([x, z, hit.y - y]);
-      meshCount.set(hit.mesh, (meshCount.get(hit.mesh) ?? 0) + 1);
-    }
-    let worst = 0;
-    let sum = 0;
-    for (const [, , e] of errors) { if (Math.abs(e) > Math.abs(worst)) worst = e; sum += e; }
-    const mesh = [...meshCount].sort((p, q) => q[1] - p[1])[0];
-    record.top = {
-      n: errors.length,
-      miss,
-      worst,
-      mean: errors.length ? sum / errors.length : 0,
-      tiltDeg: planeSlope(errors),
-      mesh: mesh ? soup.names[mesh[0]]! : '',
-    };
-  }
-
-  // --- the sides -------------------------------------------------------------
-  const offsets: number[] = [];
-  const leans: number[] = [];
-  let sideMiss = 0;
-  let sideN = 0;
-  const sideMeshes = new Map<number, number>();
+  // --- the sides: two passes, the second against its own meshes alone ----------
   const yRef = Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1;
+  interface Probe { px: number; pz: number; nx: number; nz: number; y: number; level: number }
+  const probes: Probe[] = [];
   for (const [px, pz, nx, nz] of shape.perimeter()) {
-    const ox = px + nx * 0.3;
-    const oz = pz + nz * 0.3;
-    const ground = sample(ox, oz, yRef);
+    const ground = sample(px + nx * 0.3, pz + nz * 0.3, yRef);
     const base = solidBaseAt(h, px, pz);
-    const top = h.topIsAbsolute ? topOf(h, cx, cz, px, pz) : ground + h.topHeight;
-    const atLevel: [number, number][] = [];
+    const top = h.topIsAbsolute ? given(px, pz) : ground + h.topHeight;
     for (const level of LEVELS) {
       const y = ground + level;
       if (y <= base + 0.02 || y >= top - 0.02) continue;
-      sideN += 1;
-      const sx = px + nx * REACH - SHIFT;
-      const hit = soup.segment(sx, y, pz + nz * REACH, -nx, -nz, 2 * REACH, 0.7);
-      if (!hit) { sideMiss += 1; continue; }
-      const offset = REACH - hit.t;
-      offsets.push(offset);
-      atLevel.push([level, offset]);
-      sideMeshes.set(hit.mesh, (sideMeshes.get(hit.mesh) ?? 0) + 1);
-    }
-    if (atLevel.length >= 2) {
-      const [l0, o0] = atLevel[0]!;
-      const [l1, o1] = atLevel[atLevel.length - 1]!;
-      leans.push((Math.atan(Math.abs((o1 - o0) / (l1 - l0))) * 180) / Math.PI);
+      probes.push({ px, pz, nx, nz, y, level });
     }
   }
-  if (sideN) {
+  if (probes.length) {
+    const firstHits = new Map<string, number>();
+    let hits = 0;
+    for (const p of probes) {
+      const hit = soup.segment(p.px + p.nx * REACH - SHIFT, p.y, p.pz + p.nz * REACH, -p.nx, -p.nz, 2 * REACH, SIDE_MAX_NY);
+      if (!hit || hit.facing > 0) continue;
+      hits += 1;
+      const name = soup.names[hit.mesh]!;
+      firstHits.set(name, (firstHits.get(name) ?? 0) + 1);
+    }
+    const own = new Set<string>();
+    if (record.top?.anchored) own.add(record.top.mesh);
+    for (const [name, count] of firstHits) if (count >= Math.max(2, OWN_SHARE * hits)) own.add(name);
+    const accept = (mesh: number): boolean => own.has(soup.names[mesh]!);
+    const offsets: number[] = [];
+    const faces: [number, number, number][] = [];
+    let miss = 0;
+    const sideMeshes = new Map<string, number>();
+    const byPoint = new Map<string, [number, number][]>();
+    for (const p of probes) {
+      let offset: number | null = null;
+      let face: { nx: number; ny: number; nz: number } | null = null;
+      const hit = own.size ? soup.segment(p.px + p.nx * REACH - SHIFT, p.y, p.pz + p.nz * REACH, -p.nx, -p.nz, 2 * REACH, SIDE_MAX_NY, accept) : null;
+      if (hit && hit.facing <= 0) {
+        offset = REACH - hit.t;
+        face = hit;
+        const name = soup.names[hit.mesh]!;
+        sideMeshes.set(name, (sideMeshes.get(name) ?? 0) + 1);
+      } else if (own.size) {
+        // Started inside the drawn thing: looking outward from the face, the
+        // first of its own sides met is one it leaves by.
+        const out = soup.segment(p.px - SHIFT, p.y, p.pz, p.nx, p.nz, PROTRUDE, SIDE_MAX_NY, accept);
+        if (out && out.facing > 0) offset = out.t;
+      }
+      if (offset === null) { miss += 1; continue; }
+      offsets.push(offset);
+      const at = `${p.px},${p.pz}`;
+      byPoint.set(at, [...(byPoint.get(at) ?? []), [p.level, offset]]);
+      if (face) {
+        const plan = Math.hypot(face.nx, face.nz);
+        if (plan > 1e-6) faces.push([face.nx / plan, face.nz / plan, face.ny]);
+      }
+    }
+    const fit = fitLean(faces);
+    let lean: number | null = null;
+    let toPlanet: number | null = null;
+    let taper: number | null = null;
+    if (fit) {
+      const [a, bx, bz] = fit;
+      const b = Math.hypot(bx, bz);
+      lean = Math.asin(Math.min(1, b)) * DEG;
+      taper = Math.asin(Math.max(-1, Math.min(1, a))) * DEG;
+      const out = Math.hypot(cx, cz);
+      if (space === SPACE_GARDEN && b > 1e-6 && out > 1e-6) toPlanet = (-bx * cx - bz * cz) / (b * out);
+    }
+    const spreads: number[] = [];
+    for (const levels of byPoint.values()) if (levels.length >= 2) spreads.push(Math.abs(levels[levels.length - 1]![1] - levels[0]![1]));
+    spreads.sort((p, q) => p - q);
     record.side = {
-      n: sideN,
-      miss: sideMiss,
+      probes: probes.length,
+      spread: spreads.length ? spreads[Math.floor(spreads.length / 2)]! : 0,
+      miss,
       worstOut: offsets.length ? Math.max(0, ...offsets) : 0,
       worstIn: offsets.length ? Math.max(0, ...offsets.map((o) => -o)) : 0,
-      medianLean: median(leans),
-      worstLean: leans.length ? Math.max(...leans) : 0,
-      meshes: [...sideMeshes].sort((p, q) => q[1] - p[1]).slice(0, 2).map(([m]) => soup.names[m]!),
+      lean,
+      toPlanet,
+      taper,
+      meshes: [...sideMeshes].sort((p, q) => q[1] - p[1]).slice(0, 2).map(([name]) => name),
     };
   }
   records.push(record);
@@ -360,12 +513,9 @@ interface SurfaceRecord {
   x: number;
   z: number;
   tilt: number;
-  n: number;
-  miss: number;
-  worst: number;
-  mean: number;
-  tiltDeg: number;
-  mesh: string;
+  /** Half its longest plan extent, metres: how far a lean has to act. */
+  reach: number;
+  top: TopFit;
 }
 const surfaceRecords: SurfaceRecord[] = [];
 const surfaces = world.building.surfaces as unknown as { platforms: MovingPlatform[] };
@@ -392,7 +542,6 @@ const labelOf = (platform: MovingPlatform): string => {
 };
 const STEP = 0.4;
 const t2 = performance.now();
-const covered = new Set<string>();
 for (const platform of surfaces.platforms) {
   const label = labelOf(platform);
   const points: [number, number][] = [];
@@ -407,64 +556,31 @@ for (const platform of surfaces.platforms) {
   }
   if (!points.length) continue;
   const stride = Math.max(1, Math.floor(points.length / 600));
-  const errors: [number, number, number][] = [];
-  let miss = 0;
-  const meshCount = new Map<number, number>();
-  for (let i = 0; i < points.length; i += stride) {
-    const [x, z] = points[i]!;
-    covered.add(`${x.toFixed(1)},${z.toFixed(1)}`);
-    let y = platform.surfaceYAt ? platform.surfaceYAt(x, z) : platform.surfaceY;
-    if (MUTATE === 'lift') y += 0.03;
-    const hit = nearestTop(x - SHIFT, z, y);
-    if (!hit) { miss += 1; continue; }
-    errors.push([x, z, hit.y - y]);
-    meshCount.set(hit.mesh, (meshCount.get(hit.mesh) ?? 0) + 1);
-  }
-  let worst = 0;
-  let sum = 0;
-  for (const [, , e] of errors) { if (Math.abs(e) > Math.abs(worst)) worst = e; sum += e; }
-  const [mx, mz] = points[Math.floor(points.length / 2)]!;
-  const mesh = [...meshCount].sort((p, q) => q[1] - p[1])[0];
-  surfaceRecords.push({
-    label,
-    space: spaceAt(mx, mz),
-    x: mx,
-    z: mz,
-    tilt: tiltAt(mx, platform.surfaceY, mz),
-    n: errors.length,
-    miss,
-    worst,
-    mean: errors.length ? sum / errors.length : 0,
-    tiltDeg: planeSlope(errors),
-    mesh: mesh ? soup.names[mesh[0]]! : '',
-  });
+  const kept = points.filter((_, i) => i % stride === 0);
+  let sx = 0;
+  let sz = 0;
+  for (const [x, z] of points) { sx += x; sz += z; }
+  const mx = sx / points.length;
+  const mz = sz / points.length;
+  const reach = Math.max(...points.map(([x, z]) => Math.hypot(x - mx, z - mz)));
+  const given = (x: number, z: number): number => (platform.surfaceYAt ? platform.surfaceYAt(x, z) : platform.surfaceY) + LIFT + TIP * (x - mx);
+  surfaceRecords.push({ label, space: spaceAt(mx, mz), x: mx, z: mz, tilt: tiltAt(mx, platform.surfaceY, mz), reach, top: fitTop(kept, [mx, mz], given) });
 }
-// Garden ramps (the castle's front steps): wherever the sampler answers above
-// the terrain and no platform covers the point.
-{
-  const errors: [number, number, number][] = [];
-  let miss = 0;
-  const meshCount = new Map<number, number>();
-  for (let x = -170; x <= 170; x += STEP) {
-    for (let z = -170; z <= 170; z += STEP) {
-      if (spaceAt(x, z) !== SPACE_GARDEN) continue;
-      const ground = terrainHeight(x, z);
-      const y = sample(x, z, ground + 3);
-      if (y <= ground + 0.03) continue;
-      if (surfaces.platforms.some((p) => p.covers(x, z))) continue;
-      const hit = nearestTop(x - SHIFT, z, y);
-      if (!hit) { miss += 1; continue; }
-      errors.push([x, z, hit.y - y]);
-      meshCount.set(hit.mesh, (meshCount.get(hit.mesh) ?? 0) + 1);
-    }
-  }
-  if (errors.length || miss) {
-    let worst = 0;
-    let sum = 0;
-    for (const [, , e] of errors) { if (Math.abs(e) > Math.abs(worst)) worst = e; sum += e; }
-    const at = errors[0] ?? [0, 0, 0];
-    const mesh = [...meshCount].sort((p, q) => q[1] - p[1])[0];
-    surfaceRecords.push({ label: 'garden ramp', space: SPACE_GARDEN, x: at[0], z: at[1], tilt: tiltAt(at[0], 0, at[1]), n: errors.length, miss, worst, mean: errors.length ? sum / errors.length : 0, tiltDeg: 0, mesh: mesh ? soup.names[mesh[0]]! : '' });
+// Garden ramps — the castle's front steps: wherever the sampler answers above
+// the terrain and no platform covers the point, each point on its own (a
+// flight of steps is many planes).
+const rampPoints: { x: number; z: number; error: number | null; lean: number; mesh: string }[] = [];
+for (let x = -170; x <= 170; x += STEP) {
+  for (let z = -170; z <= 170; z += STEP) {
+    if (spaceAt(x, z) !== SPACE_GARDEN) continue;
+    const ground = terrainHeight(x, z);
+    const y = sample(x, z, ground + 3);
+    if (y <= ground + 0.03) continue;
+    if (surfaces.platforms.some((p) => p.covers(x, z))) continue;
+    const hit = nearestTop(x - SHIFT, z, y + LIFT, ANCHOR);
+    if (!hit) { rampPoints.push({ x, z, error: null, lean: 0, mesh: '' }); continue; }
+    const [gx, gy, gz] = upAt(x, y, z).toArray();
+    rampPoints.push({ x, z, error: hit.y - (y + LIFT), lean: Math.acos(Math.min(1, gx * hit.nx + gy * hit.ny + gz * hit.nz)) * DEG, mesh: soup.names[hit.mesh]! });
   }
 }
 const surfacesMs = performance.now() - t2;
@@ -476,9 +592,10 @@ const document = {
   ms: { build: Math.round(park.buildMs), soup: Math.round(soupMs), solids: Math.round(solidsMs), surfaces: Math.round(surfacesMs) },
   solids: records,
   surfaces: surfaceRecords,
+  ramps: rampPoints,
 };
 const out = process.env['OUT'];
 if (out) writeFileSync(out, JSON.stringify(document));
 else process.stdout.write(JSON.stringify(document));
-process.stderr.write(`seed ${document.seed}${MUTATE ? ` MUTATE=${MUTATE}` : ''}: ${soup.triangles} triangles, ${records.length} solids, ${surfaceRecords.length} walk surfaces; ms ${JSON.stringify(document.ms)}\n`);
+process.stderr.write(`seed ${document.seed}${MUTATE ? ` MUTATE=${MUTATE}` : ''}: ${soup.triangles} triangles, ${records.length} solids, ${surfaceRecords.length} walk surfaces, ${rampPoints.length} ramp points; ms ${JSON.stringify(document.ms)}\n`);
 process.exit(0);
