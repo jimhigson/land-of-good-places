@@ -242,3 +242,28 @@ marquee+glass+shine 192 (3); at-rest bake (moving parts + 11 capsules) 8,234 + i
 Capsule merge: -4 draws, 0 tris. A/B at room distance: 0.1% of the machine's pixels differ (ink edge order).
 check-render-budget.mts NOT yet edited (condition 3 waits on condition 1).
 Scratch: .cache/claw/{frametime,presscost,spike2,playcost,parts,restab,restcrop,links}.mts.
+
+## 4 Dec, evening: coordinator approved (a)+(b)+(c) + guard. Head 8909e534 (pushed)
+
+Done (commits 53dae561, c02d7050, 8909e534):
+- (a) `occluderPieces.ts`: big hall meshes cut into 64-tri pieces (opt-in, `ExhibitCamera.prepare`).
+  Exact by construction: `PieceProxy` culls by the WHOLE's bounds as three does (`WholeCull`), then its own
+  padded ones. Needed: many reptile-house geometries have STALE bounding boxes (`.cache/claw/stalebounds.mts`:
+  rc-case-plinth/rim, rr-snake-head, rn-mound...) and fresh piece bounds found 8 extra gecko-wall blockers.
+  Proof: `.cache/claw/pieces-same.mts` 15/15 identical (control collapse: 2 differ; no whole-cull: geckoWall
+  differs); `.cache/claw/exhibit-eyes.mts` identical to cbc98172 (worktree claw-base-cbc98172, detached).
+  Repo search: nothing else indexes mesh triangles for rays. `withinReach`: per-piece world box within far.
+- Fine stepping for `ShotRules.stepwise` (claw only): fan /10, after clearance, per sightline target, per
+  approach sample. Play solve at 4x: 33 steps max 22 ms -> 206 steps max 2.3-2.9 ms, 47-50 ms total.
+- (b) `ClawCamera.warm` on first inside frame (under the cover: perf frame 2, hold 'collect').
+  Warm slices: 1x max 0.6/1.2 ms (cut/solve), 4x max 3.5/5.8. Uses director WARM_BUDGET_MS 2.
+- (c) `drawLiveOnce`: live parts drawn unculled on the first draw, then bake alone.
+- Prize glyph pre-painted in the constructor.
+- `ModelFade.prime`: clones drawn once at full strength under the cover; `cloneMaterial` (plain clone
+  toDataURL'd face canvases: 17 ms M4). The 'in' frame's render 7-9 ms at 4x is gone.
+Dev frames, desktop: Play->home 1x max 5.8-6.0 ms, 0 over 8.33; 4x max ~17-19 (engine: see below).
+Engine costs found (report, not ours): Player.endRide -> putDownSpot/OpenFloor 2.4-3.2 ms at 1x
+(13.6 at 4x) at the round's end; ball pit warm-up (BallPit settle, budget 2 ms) runs 3-7.5 ms a frame
+and one 28-29 ms frame at boot with or without our warm; Highlights shell build ~6-8 ms at boot.
+NEXT: guard in check:claw-machine-browser (no frame Play->home over 3x8.33 = 25 ms, like nav-frame's 3x),
+prove red with warm removed; prod re-measure; render-budget ceiling 103,620 no headroom; PR body; CI.
