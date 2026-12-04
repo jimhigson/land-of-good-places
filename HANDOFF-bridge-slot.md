@@ -160,3 +160,24 @@ fence rail top. Collider kind 'bridge plinth' via BridgeVault. Invariant via dro
 - Scratch (may be gone): bridge-slot/pr-body-combined.md (= the PR body), reach-ab2.mts (fixed instrument),
   main-table.md, gate-*.log.
 - No processes of mine are running; vite 5891 stopped.
+
+## Review round 4 Dec: QA's train-roof trap (changes requested on 1a0398fb)
+QA: seed 5, train stopped, on its roof under the vault, head 7 mm in the soffit; frozen 8 ways; rescue returns same spot.
+Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
+- crackFloor held her on a top only her BODY reached (engine roof, centre 0.52 m off it) with no headroom check:
+  2.064 m over her body. Head in the slices -> every resolve refused -> frozen. Rescue's putDownSpot looks for floors
+  within a step of the roof's height; all of them are under the vault -> found:false -> she stays.
+- Fix (unreachable, not leavable): crackFloor + liftOutOfSqueeze bounded by ceilingOver headroom (topHolding in standing.ts).
+- Second trap class (general, on main everywhere a train stops): perched by her body over a crack, the edge hold read
+  every step as a step into the crack -> frozen. Main: 42/46 hop landings beside seed 5's train at 100 m frozen.
+  Fix: perchFloor (standing.ts) — in Player's/playerSim's step-down hold, if the step is into a crack or a wedge and her
+  body still rests on a top within a step and under the headroom, she stands on it. Branch: 0/46.
+- Third class: coupling between two cars. Overseer filed #837 (given to #832 slice 2). The invariant COUNTS it, prints
+  to stderr, does not fail on it. Whoever fixes #837 turns onACarTrapped into a complaint.
+- Invariant underAVaultWithTheTrainBelowSheAlwaysWalksOut (test/procgen/trainUnderVault.ts): fails on headInStone,
+  wedged, trapped (frozen 8/8), thrown (frame > step or > radius against stick, under the soffit only).
+  Red proofs, seed 5 (logs in scratch tuv-red-*.log): 1a0398fb headInStone 5, wedged 4, trapped 99, thrown 0;
+  origin/main 893e23ca thrown 4 (instrument's ceilingOver swapped for ceilingAt there); 1a0398fb with the carry guard
+  mutated out still thrown 0. Branch: all 0, coupling 3. Controls every run: ring=trap, box=throw, open=neither.
+- Stale ceilingAt comments fixed (Collision.ts ceilingAt doc, standing.ts solidStepCeiling doc).
+- NEXT: test:procgen all seeds, check, build, CI, preview, update PR body, message Overseer with sha + preview.
