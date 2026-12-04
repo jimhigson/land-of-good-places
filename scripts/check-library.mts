@@ -3946,8 +3946,9 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
 
     // A seated child is furniture: the same walk, at the same cushion, with the child sitting on it.
     // The push-apart (`NpcSystem.separateFromPlayer`) gives the whole correction to the player,
-    // through `Player.nudge`, which re-resolves her against the world with no step in it — so the
-    // occupied cushion is a wall to her, the sitter never moves, and nobody climbs onto a seated child.
+    // through `Player.nudge`, which re-resolves her against the world with no step in it for a shove
+    // from a seated child (`fromASeat`) — so the occupied cushion is a wall to her, the sitter never
+    // moves, and nobody climbs onto a seated child.
     {
       const sitterBefore = sitter.body.position.clone();
       const occupied = walkAtTheSeat();
