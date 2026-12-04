@@ -175,6 +175,22 @@ Later commits, all pushed:
   - The fix writes a matrix only when it changes, compared at float32, and
     snaps the joystick's ease.
 - eee2fe8e: check:flat-primitives is green (the corners of her local box are flat-ok).
+- c93922b4: check:claw-machine-browser waits on the game for ROUND_TIMEOUT_MS
+  instead of 4 s of wall clock.
+  - On CI (SwiftShader) the prize took more than 4 s to open after the reveal
+    on eee2fe8e: shard 12 said "prize never shown".
+  - The local run exits 0.
+
+CI on eee2fe8e is red in three places:
+- Shard 10: the arcade tris. That is the decision above.
+- Shard 3: check:exits hotel.suite. It is IDENTICAL on #792's own b3a4f4b5
+  (run 47329148172), so it is #792's, not this PR's.
+- Shard 12: fixed by c93922b4.
+
+The preview was loaded and played on desktop and at 390x844 with no page errors:
+https://pr-829-eee2fe8-land-of-good-places.blockstack.workers.dev/claw-machine
+
+Screenshots are on the qa-screenshots branch under claw-machine/4-dec/.
 
 **Render budget, the arcade at /arcade (1000x700, seed 5, M4 Pro):**
 - Now 99 draws against a ceiling of 103, which is OK.
