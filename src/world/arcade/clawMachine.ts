@@ -6,6 +6,7 @@ import type { FrameContext } from '../../core/types';
 import { screenBasis } from '../../core/screenBasis';
 import { pressAction, type InteractZone } from '../interact';
 import { ModelFade } from '../../art/style/modelFade';
+import type { WarmVariant } from '../../boot/shaderWarmup';
 import { highlightObject } from '../highlight';
 import { playOpenChime, playPurchaseChime, playSurpriseChime } from '../../ui/chime';
 import { createClawMachine, type ClawCapsulesModel, type ClawMachineModel } from '../../art/models/clawMachineAssets';
@@ -151,15 +152,24 @@ export class ClawMachine {
   private finishing = false;
   /** Her pets' line, if the park has given it. */
   private companions: Object3D | null = null;
-  /** Her fade and her pets', while this machine's close-up has them dissolved at all. */
+  /**
+   * Her fade and her pets', kept for as long as they are hers: a fade's
+   * clones are kept so their programs are (`art/style/modelFade.ts`).
+   */
   private herFades: ModelFade[] | null = null;
+  /** This machine's close-up has them dissolved at all. */
+  private fading = false;
   private prize: ClawPrize | null = null;
   /**
-   * **The moving parts, baked as they stand at rest** — drawn in their place
-   * whenever nothing is moving ({@link standingStill}): two draws for the
-   * nineteen of the gantry, claw, stick, button and prize door with their
+   * **The moving parts and the capsules, baked as they stand at rest** —
+   * drawn in their place whenever nothing is moving ({@link standingStill}):
+   * two draws for the nineteen of the gantry, claw, stick, button and prize
+   * door with their inks, and the four of the capsules' instanced halves and
    * inks, which kept the arcade's room over its draw ceiling
-   * (`check:render-budget`) for a machine nobody is playing.
+   * (`check:render-budget`) for a machine nobody is playing. The capsules are
+   * baked lying on their spots, as the game lays the pit out; after a near
+   * miss leaves one on the rim the live ones are drawn until it is laid out
+   * again, so the bake is made once and never rebuilt.
    */
   private readonly atRest: Object3D;
   /** Whether {@link atRest} is the one drawn. */
@@ -206,9 +216,9 @@ export class ClawMachine {
     // Baked from the live parts as they now stand — at rest, the game just
     // made — so swapping one for the other moves nothing. Never on screen
     // together: declared for `check:coplanar`, which ignores `visible`.
-    this.atRest = model.bakeRest();
+    this.atRest = model.bakeRest(this.capsules.pose());
     this.atRest.userData['shownAlone'] = { set: 'claw-machine-moving-parts', member: 'at rest' };
-    for (const node of movingParts(model)) node.userData['shownAlone'] = { set: 'claw-machine-moving-parts', member: 'live' };
+    for (const node of this.live()) node.userData['shownAlone'] = { set: 'claw-machine-moving-parts', member: 'live' };
     model.root.add(this.atRest);
     this.showStill(this.standingStill());
   }
@@ -255,12 +265,36 @@ export class ClawMachine {
   dice: () => number = Math.random;
 
   attachPlayer(player: Player): void {
+    this.dropFades();
     this.player = player;
   }
 
   /** Her pets' line: they stand at her side, in front of the eye, so they fade with her. */
   attachCompanions(group: Object3D): void {
+    this.dropFades();
     this.companions = group;
+  }
+
+  /**
+   * **Her dissolve, for a warm-up** (`Game.warmPasses`): her model and her
+   * pets', with every material swapped for the fade's clone while `during`
+   * runs. Their programs are compiled behind the cover into the room, under
+   * its lights, so the close-up's first fade links nothing on a frame she can
+   * see — measured 29 ms (M4 Pro) and 72 ms (the phone stand-in, 4x CPU
+   * throttle) for the first frame of a fade that had not been warmed.
+   */
+  herFadeVariant(): WarmVariant | null {
+    const fades = this.fades();
+    if (!fades) return null;
+    const player = this.player;
+    return {
+      name: 'claw-machine-her-fade',
+      roots: [...(player ? [player.group] : []), ...(this.companions ? [this.companions] : [])],
+      during: (fn) => {
+        const run = fades.reduceRight<() => void>((next, fade) => () => fade.during(next), fn);
+        run();
+      },
+    };
   }
 
   /**
@@ -342,7 +376,7 @@ export class ClawMachine {
   }
 
   dispose(): void {
-    this.fadeHer(1);
+    this.dropFades();
     this.hud?.dispose();
   }
 
@@ -484,12 +518,26 @@ export class ClawMachine {
    * her too (`Game.ts`).
    */
   private fadeHer(shown: number): void {
+    if (shown >= 1 && !this.fading) return;
+    const fades = this.fades();
+    if (!fades) return;
+    for (const fade of fades) fade.set(shown);
+    this.fading = shown < 1;
+  }
+
+  /** Her fade and her pets', made the first time they are asked for. */
+  private fades(): ModelFade[] | null {
     const player = this.player;
-    if (!player) return;
-    if (shown >= 1 && !this.herFades) return;
+    if (!player) return null;
     this.herFades ??= [player.group, ...(this.companions ? [this.companions] : [])].map((root) => new ModelFade(root));
-    for (const fade of this.herFades) fade.set(shown);
-    if (shown >= 1) this.herFades = null;
+    return this.herFades;
+  }
+
+  /** Her own materials back, and the fades' clones let go — she or her pets are someone else's now. */
+  private dropFades(): void {
+    for (const fade of this.herFades ?? []) fade.dispose();
+    this.herFades = null;
+    this.fading = false;
   }
 
   private copyHer(player: Player): void {
@@ -528,9 +576,10 @@ export class ClawMachine {
   /**
    * **Nothing is moving, and nobody is playing**: every moving part is where
    * {@link atRest} was baked — the claw home and open, the prize door shut,
-   * the button out, the stick upright. Whatever phase the game is in (a won
-   * round ends with the claw home), and never while she plays: the close-up's
-   * shot is solved against the live parts.
+   * the button out, the stick upright, every capsule on its spot. Whatever
+   * phase the game is in (a won round ends with the claw home and the pit
+   * laid out), and never while she plays: the close-up's shot is solved
+   * against the live parts.
    */
   private standingStill(): boolean {
     const game = this.game;
@@ -544,6 +593,7 @@ export class ClawMachine {
       near(game.clawY, CLAW_REST_Y) &&
       game.prong === 0 &&
       game.doorAngle === 0 &&
+      game.capsulesHome &&
       this.placed.model.joystick.every((node) => node.rotation.x === 0 && node.rotation.z === 0)
     );
   }
@@ -553,7 +603,12 @@ export class ClawMachine {
     if (still === this.stillShown && this.atRest.visible === still) return;
     this.stillShown = still;
     this.atRest.visible = still;
-    for (const node of movingParts(this.placed.model)) node.visible = !still;
+    for (const node of this.live()) node.visible = !still;
+  }
+
+  /** What {@link atRest} stands in for: the moving parts, and the capsules. */
+  private live(): Object3D[] {
+    return [...movingParts(this.placed.model), this.capsules.root];
   }
 
   /** Writes the game's state onto the model's nodes. */

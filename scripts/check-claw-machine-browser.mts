@@ -101,6 +101,19 @@ interface ClawState {
   lookY: number;
 }
 
+/**
+ * Shader programs the renderer holds. Counted at Play and again once the round
+ * is home: a program linked on a frame she can see blocks it
+ * (`core/viewWarmup.ts`), and the close-up's dissolve is made of new ones —
+ * her materials' dithered clones (`art/style/modelFade.ts`) — which the cover
+ * into the room must have linked already (`Game.warmPasses`). Unwarmed, the
+ * first fade linked three, measured at 29 ms (M4 Pro) to 72 ms (the phone
+ * stand-in, 4x CPU throttle) in one frame.
+ */
+async function programs(page: Page): Promise<number> {
+  return page.evaluate(() => (globalThis as { game?: any }).game.engine.renderer.info.programs.length as number);
+}
+
 async function state(page: Page): Promise<ClawState> {
   return page.evaluate(() => {
     const g = (globalThis as { game?: any }).game;
@@ -419,6 +432,7 @@ async function desktopRun(context: BrowserContext): Promise<void> {
     say(play !== null, 'its "Play" chip shows');
     await page.screenshot({ path: `${SHOTS}/desktop-1-selected.png` });
     if (!play) return;
+    const linkedBefore = await programs(page);
     await page.mouse.click(play.x + play.width / 2, play.y + play.height / 2);
     s = await until(page, (now) => now.playing, 30_000);
     say(s.playing, 'the chip walked her to the machine and started the game');
@@ -459,6 +473,8 @@ async function desktopRun(context: BrowserContext): Promise<void> {
       true,
     );
     await page.screenshot({ path: `${SHOTS}/desktop-4-home.png` });
+    const linkedAfter = await programs(page);
+    say(linkedAfter === linkedBefore, `no shader program is linked between Play and home, her dissolve included (${linkedBefore} before, ${linkedAfter} after)`);
 
     // Free to walk off.
     const still = await state(page);
@@ -505,6 +521,7 @@ async function phoneRun(context: BrowserContext): Promise<void> {
     say(play !== null && play.height >= MIN_BUTTON_PX, `the Play chip is thumb-sized (${play ? `${play.width.toFixed(0)}×${play.height.toFixed(0)}` : 'missing'} px)`);
     await page.screenshot({ path: `${SHOTS}/phone-1-at-the-machine.png` });
     if (!play) return;
+    const linkedBefore = await programs(page);
     await page.touchscreen.tap(play.x + play.width / 2, play.y + play.height / 2);
     s = await until(page, (now) => now.playing, 5000);
     say(s.playing, 'a tap on Play starts the game');
@@ -549,6 +566,8 @@ async function phoneRun(context: BrowserContext): Promise<void> {
       false,
     );
     await page.screenshot({ path: `${SHOTS}/phone-5-home.png` });
+    const linkedAfter = await programs(page);
+    say(linkedAfter === linkedBefore, `no shader program is linked between Play and home, her dissolve included (${linkedBefore} before, ${linkedAfter} after)`);
   } finally {
     await page.close();
   }

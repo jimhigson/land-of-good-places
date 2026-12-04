@@ -2812,6 +2812,11 @@ export class Game {
       ],
     };
     warmup.add(this.engine.scene, camera, reach);
+    // Her dissolve for the claw machine's close-up (#825): a dithered clone of
+    // every material of hers and her pets', other programs, which would
+    // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
+    const herFade = this.world.arcade.herFadeVariant();
+    if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
     if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride) {
       this.cameraOverride.layers.set(VIEWMODEL_LAYER);
       warmup.add(this.engine.scene, this.cameraOverride, reach);

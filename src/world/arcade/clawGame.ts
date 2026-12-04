@@ -250,9 +250,12 @@ export class ClawGame {
   /** Events raised between steps (a Drop pressed), handed out with the next step's. */
   private readonly queued: ClawEvent[] = [];
 
+  /** Where each capsule lies when the pit is laid out ({@link reset}): by index. */
+  private readonly spots: readonly { readonly x: number; readonly z: number }[] = clawCapsuleSpots();
+
   constructor(options: ClawGameOptions) {
     this.options = options;
-    this.capsules = clawCapsuleSpots().map((spot, index) => ({
+    this.capsules = this.spots.map((spot, index) => ({
       index,
       colour: index % Math.max(1, options.colours),
       x: spot.x,
@@ -264,6 +267,19 @@ export class ClawGame {
       landX: spot.x,
       landZ: spot.z,
     }));
+  }
+
+  /**
+   * **Every capsule lying on its own spot in the pit**, as {@link reset} lays
+   * them — the layout the view bakes for a machine standing still
+   * (`ClawMachine.standingStill`). False after a near miss leaves one on the
+   * rim, until the pit is laid out again.
+   */
+  get capsulesHome(): boolean {
+    return this.capsules.every((capsule) => {
+      const spot = this.spots[capsule.index];
+      return capsule.state === 'pit' && !!spot && capsule.x === spot.x && capsule.z === spot.z && capsule.y === this.options.capsuleY;
+    });
   }
 
   /** The capsule being revealed, once one has been won this round. */
@@ -591,9 +607,8 @@ export class ClawGame {
    * afternoon — and the claw at rest. Called while the camera is away.
    */
   reset(): void {
-    const spots = clawCapsuleSpots();
     for (const capsule of this.capsules) {
-      const spot = spots[capsule.index];
+      const spot = this.spots[capsule.index];
       if (!spot) continue;
       capsule.state = 'pit';
       capsule.x = spot.x;

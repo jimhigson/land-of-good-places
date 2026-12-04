@@ -24,6 +24,7 @@ import type { OpenAreaPoint } from '../dismount';
 import type { WayOut } from '../wayOut';
 import type { ArcadeRoomContent } from './room';
 import type { ClawMachine } from './clawMachine';
+import type { WarmVariant } from '../../boot/shaderWarmup';
 import { ARCADE_FRONT_Z, ARCADE_TOP_Y } from './dimensions';
 import {
   ARCADE_ARRIVAL,
@@ -243,6 +244,17 @@ export class Arcade implements GameSystem {
   attachCompanions(group: Object3D): void {
     this.companions = group;
     this.room?.claw.attachCompanions(group);
+  }
+
+  /**
+   * **Her dissolve, for the cover's warm-up into this room** (`Game.warmPasses`)
+   * — the claw machine's close-up (`ClawMachine.herFadeVariant`). Only while she
+   * is in here: the programs are keyed on the room's lights, so anywhere else
+   * they would be the wrong ones.
+   */
+  herFadeVariant(): WarmVariant | null {
+    if (!this.playerIsInside) return null;
+    return this.room?.claw.herFadeVariant() ?? null;
   }
 
   /**

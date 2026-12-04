@@ -19,7 +19,7 @@ import type { GlbPart } from '../style/glb';
 import { PALETTE } from '../../core/palette';
 import { CLAW_MACHINE_GLB_BASE64 } from '../assets/clawMachineGlb';
 import { CLAW_MACHINE_STYLES, type ClawNodeStyle } from './clawMachineStyles';
-import { arcadeBaked, arcadeGlbParts, arcadePlaced } from './arcadeParts';
+import { arcadeBaked, arcadeGlbParts, arcadePaint, arcadePlaced } from './arcadeParts';
 import { canvasOf, finish, star, words } from './arcadeRoomAssets';
 
 /**
@@ -74,6 +74,12 @@ export interface ClawCapsulesModel {
   place(i: number, x: number, y: number, z: number, lid: number, shown: boolean): void;
   /** Hands this frame's placements to the renderer — only if one of them changed. */
   commit(): void;
+  /**
+   * **The capsules as they now lie, as plain meshes** — one painted half and
+   * its ink per half, each lid in its own colour — for a bake to merge
+   * ({@link ClawMachineModel.bakeRest}), which cannot see instances.
+   */
+  pose(): Object3D;
 }
 
 export interface ClawMachineModel {
@@ -106,7 +112,7 @@ export interface ClawMachineModel {
    * pose they hold when it is called — so call it with them at rest, and the
    * swap between the two cannot move anything by a millimetre.
    */
-  bakeRest(): Object3D;
+  bakeRest(extra?: Object3D): Object3D;
   /** A capsule's middle's height, lying on the pile — the template capsule's, as the Artist dropped it. */
   readonly capsuleY: number;
   /** How many colours a capsule's lid comes in. */
@@ -289,12 +295,14 @@ export function createClawMachine(): ClawMachineModel {
     glass,
     capsuleY: bottomRest.y,
     capsuleColours: lidColours.length,
-    bakeRest(): Object3D {
+    bakeRest(extra?: Object3D): Object3D {
       // Clones in the pose they hold, under a group standing where the root's
-      // own children do, so the bake lands exactly on them.
+      // own children do, so the bake lands exactly on them — and `extra` (the
+      // capsules' pose) with them, in the same frame.
       const pose = new Group();
       for (const node of moving) pose.add(node.clone(true));
       for (const node of pose.children) node.visible = true;
+      if (extra) pose.add(extra);
       return arcadeBaked(pose, 'claw-machine-at-rest');
     },
     createCapsules(colours: readonly number[]): ClawCapsulesModel {
@@ -304,15 +312,42 @@ export function createClawMachine(): ClawMachineModel {
 }
 
 /** One capsule half, instanced `count` times: its paint and its ink, the ink sharing the paint's matrices. */
-function instancedHalf(name: string, count: number, white: boolean): { body: InstancedMesh; ink: InstancedMesh | null } {
+interface InstancedHalf {
+  readonly body: InstancedMesh;
+  readonly ink: InstancedMesh | null;
+  /** The ink's own shape (the welded hull), for a half drawn on its own. */
+  readonly hull: Mesh | null;
+}
+
+/** An ink of this colour, for a capsule half posed for a bake: one per colour, shared. */
+const poseInks = new Map<number, MeshBasicMaterial>();
+function poseInk(colour: number): MeshBasicMaterial {
+  let ink = poseInks.get(colour);
+  if (!ink) {
+    ink = markShared(new MeshBasicMaterial({ color: colour, side: BackSide }));
+    poseInks.set(colour, ink);
+  }
+  return ink;
+}
+
+/** Instance `i` of `half` as a plain mesh, in `paint` with its ink in `ink`, standing where the instance does. */
+function posedHalf(half: InstancedHalf, i: number, paint: Material, ink: number): Mesh {
+  const mesh = new Mesh(half.body.geometry, paint);
+  half.body.getMatrixAt(i, mesh.matrix);
+  mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
+  if (half.hull) mesh.add(new Mesh(half.hull.geometry, poseInk(ink)));
+  return mesh;
+}
+
+function instancedHalf(name: string, count: number, white: boolean): InstancedHalf {
   // Built the ordinary way once, for its painted material and its welded ink hull.
   const source = placed(name, white ? 0xffffff : undefined);
   const body = new InstancedMesh(source.geometry, source.material as Material, count);
   body.name = `${name}s`;
   body.castShadow = true;
   body.receiveShadow = true;
-  const hull = source.children.find((child): child is Mesh => child instanceof Mesh);
-  if (!hull) return { body, ink: null };
+  const hull = source.children.find((child): child is Mesh => child instanceof Mesh) ?? null;
+  if (!hull) return { body, ink: null, hull: null };
   const ink = new InstancedMesh(
     hull.geometry,
     markShared(new MeshBasicMaterial({ color: white ? 0xffffff : (hull.material as MeshBasicMaterial).color.getHex(), side: BackSide })),
@@ -323,7 +358,7 @@ function instancedHalf(name: string, count: number, white: boolean): { body: Ins
   ink.renderOrder = -1;
   ink.castShadow = false;
   ink.receiveShadow = false;
-  return { body, ink };
+  return { body, ink, hull };
 }
 
 /** How far a capsule's drawn shape, ink and open lid included, reaches from its middle: generous, for the bounds. */
@@ -387,6 +422,16 @@ function capsules(lids: readonly number[], lidOffset: Vector3): ClawCapsulesMode
       // The lid hangs on its hinge at the back of the seam: there, then turned.
       matrix.makeTranslation(x + lidOffset.x, y + lidOffset.y, z + lidOffset.z).multiply(turn.makeRotationX(-lid));
       write(tops.body, i, matrix);
+    },
+    pose() {
+      const group = new Group();
+      const bottomPaint = bottoms.body.material as Material;
+      const bottomInk = bottoms.ink ? (bottoms.ink.material as MeshBasicMaterial).color.getHex() : 0;
+      for (const [i, lid] of lids.entries()) {
+        if (!shownAt[i]) continue;
+        group.add(posedHalf(bottoms, i, bottomPaint, bottomInk), posedHalf(tops, i, arcadePaint(lid, false), inkTint(lid)));
+      }
+      return group;
     },
     commit() {
       if (!dirty) return;
