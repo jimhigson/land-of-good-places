@@ -34,7 +34,8 @@ import { PLATFORM_LENGTH } from './clearance';
  */
 
 /**
- * How high the platform stands.
+ * How high the platform stands, in its own frame: its deck's top over the
+ * ground at the stand point, along the up there.
  *
  * Has to stay under `BUILDING_STEP_UP` (0.62) *including* the roll of the
  * ground under it, or a child walks into the side of it and stops. 0.34 leaves
@@ -73,7 +74,13 @@ const ROOF_WIDTH = PLATFORM_WIDTH + 0.5;
 const ROOF_THICKNESS = 0.16;
 const ROOF_OFFSET = 0.1;
 const ROOF_TILT = 0.06;
-/** How much the planet's lean can take off the room under the canopy at a station's far end, metres (measured 0.04 on seed 5). */
+/**
+ * How much the planet's lean could take off the room under the canopy at a
+ * station's far end, metres — measured 0.04 on seed 5 while the walk surface
+ * was flat. Since #805 she walks the deck where it is drawn, parallel to the
+ * roof, so the lean takes nothing off and this is spare headroom; kept, so
+ * the canopy stands where it always has.
+ */
 const CANOPY_LEAN_ALLOWANCE = 0.1;
 /**
  * **The canopy's height over the platform, at its middle** — high enough that
@@ -118,6 +125,16 @@ const WAIT_ALONG = 2.7;
 const WAIT_ALONGS: readonly number[] = [WAIT_ALONG, WAIT_ALONG - CHILD_FOOTPRINT];
 
 
+/**
+ * **Which drawn part of a station a mesh is** — `'deck'`, `'stripe'` (the
+ * painted edge, which is the rest of the deck's width) or `'bench seat'` —
+ * kept in `userData` under this key so a measure can find the drawn deck and
+ * seat in the built scene (`test/procgen/invariants.ts`'s
+ * `stationPlatformsAreWalkedWhereTheyAreDrawn`). A tag rather than a name:
+ * the meshes' names are what `check:coplanar`'s baseline keys them by.
+ */
+export const STATION_PART = 'stationPart';
+
 /** The sheltered end: how much of the platform it covers, and where. */
 const CANOPY_LENGTH = 3.4;
 const CANOPY_CENTRE = -1.4;
@@ -142,7 +159,11 @@ export class Station {
   readonly standX: number;
   readonly standZ: number;
 
-  /** Top of the platform, in world units. */
+  /**
+   * **Top of the platform at its stand point**, world `y` — where the chip
+   * stands her and where she is set down off the train. The deck leans, so
+   * anywhere else on it ask {@link surfaceYAt}.
+   */
   readonly surfaceY: number;
 
   /**
@@ -169,6 +190,18 @@ export class Station {
   private readonly halfWidth = PLATFORM_WIDTH / 2;
   private readonly cosYaw: number;
   private readonly sinYaw: number;
+  /**
+   * **The station's own frame, as the group stands** — its origin is the
+   * ground at the stand point (`standX`, {@link groundY}, `standZ`), and these
+   * are its local up, across (+X) and along (+Z) in the world, read off the
+   * group's own quaternion once it is leaned. One owner: the deck is drawn in
+   * this frame, its colliders are placed in it (`solidInFrame`), and the walk
+   * surface is answered in it ({@link surfaceYAt}, {@link covers}).
+   */
+  private readonly groundY: number;
+  private readonly up: Vector3;
+  private readonly across: Vector3;
+  private readonly along: Vector3;
 
   constructor(options: StationOptions, route: TrainRoute, collision: CollisionWorld) {
     this.index = options.index;
@@ -196,7 +229,7 @@ export class Station {
     this.standZ = centre.z - rightZ * trackSide * PLATFORM_OFFSET;
 
     const ground = terrainHeight(this.standX, this.standZ);
-    this.surfaceY = ground + PLATFORM_HEIGHT;
+    this.groundY = ground;
 
     const yaw = Math.atan2(tangent.x, tangent.z);
     this.cosYaw = Math.cos(yaw);
@@ -214,6 +247,11 @@ export class Station {
     // together — the cheapest correct answer, and the one to prefer whenever
     // the parts are already parented.
     standOnSphere(this.group);
+    // flat-ok: the group's own local +Y, carried into the world by its leaned quaternion — the frame's up
+    this.up = new Vector3(0, 1, 0).applyQuaternion(this.group.quaternion);
+    this.across = new Vector3(1, 0, 0).applyQuaternion(this.group.quaternion);
+    this.along = new Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
+    this.surfaceY = this.surfaceYAt(this.standX, this.standZ);
 
     this.build(options, trackSide, collision);
   }
@@ -226,21 +264,57 @@ export class Station {
     };
   }
 
-  /** The platform deck, for `WalkSurfaces.addPlatform`. */
+  /**
+   * The platform deck, for `WalkSurfaces.addPlatform` — **walked where it is
+   * drawn** (#805).
+   *
+   * The deck is drawn in the station's leaned frame, and so are the bench and
+   * its solid. Its walk surface used to be one flat height, the ground at the
+   * stand point plus {@link PLATFORM_HEIGHT}, so how high the bench's seat
+   * stood over her feet depended on the station's lean and which way it
+   * faced: 0.11–0.81 m over where she walked on the shipped parks for a seat
+   * drawn 0.47 m over the deck, and on a station 60 m out (#792's seed 5)
+   * 0.08 m — she stepped up onto it, walked off its back and came down 0.31 m
+   * inside it. And at a platform's ends she walked up to 0.75 m over the
+   * boards, or with her feet inside them. So the deck answers its own leaned
+   * top, the bridges' way (`bridges.ts`): one height-varying platform.
+   */
   asPlatform(): MovingPlatform {
     return {
       surfaceY: this.surfaceY,
       covers: (x: number, z: number): boolean => this.covers(x, z),
+      surfaceYAt: (x: number, z: number): number => this.surfaceYAt(x, z),
     };
   }
 
-  /** Is this point on the platform deck? */
+  /**
+   * **World `y` of the deck's drawn top in column `(x, z)`** — the plane
+   * {@link PLATFORM_HEIGHT} up the station's own up from its origin, which is
+   * exactly where the deck's top face is drawn (the group is rigid). Solved in
+   * closed form: the plane's height in a world column is the bridges'
+   * `tangentY`, `rise / up.y` because stepping up the world `y` axis by `δ`
+   * gains only `δ · up.y` of height over the plane.
+   */
+  surfaceYAt(x: number, z: number): number {
+    // flat-ok: WalkSurfaces asks a world y over a world (x, z); this is the deck's leaned plane read in that column
+    const up = this.up;
+    return this.groundY + (PLATFORM_HEIGHT - (x - this.standX) * up.x - (z - this.standZ) * up.z) / up.y;
+  }
+
+  /**
+   * **Is the deck's drawn top over this world column?** The deck's point in
+   * that column ({@link surfaceYAt}), taken into the station's own frame and
+   * asked against the platform's length and width — so the footprint she
+   * walks is the one drawn, leaned out from the park by the deck's height and
+   * shortened across the lean, not the plan rectangle at the stand point.
+   */
   covers(x: number, z: number): boolean {
     const dx = x - this.standX;
+    const dy = this.surfaceYAt(x, z) - this.groundY;
     const dz = z - this.standZ;
-    // Rotate into the platform's own frame. Its length runs along +Z local.
-    const along = dx * this.sinYaw + dz * this.cosYaw;
-    const across = dx * this.cosYaw - dz * this.sinYaw;
+    // Its length runs along +Z local.
+    const along = dx * this.along.x + dy * this.along.y + dz * this.along.z;
+    const across = dx * this.across.x + dy * this.across.y + dz * this.across.z;
     return Math.abs(along) <= this.halfLength && Math.abs(across) <= this.halfWidth;
   }
 
@@ -308,6 +382,7 @@ export class Station {
     deck.position.set(-trackSide * (STRIPE_WIDTH / 2), PLATFORM_HEIGHT / 2, 0);
     deck.castShadow = true;
     deck.receiveShadow = true;
+    deck.userData[STATION_PART] = 'deck';
     this.group.add(deck);
 
     // A painted stripe along the platform edge, the side the train comes to.
@@ -318,6 +393,7 @@ export class Station {
     stripe.position.set(trackSide * (PLATFORM_WIDTH / 2 - STRIPE_WIDTH / 2), PLATFORM_HEIGHT / 2, 0);
     stripe.castShadow = false;
     stripe.receiveShadow = true;
+    stripe.userData[STATION_PART] = 'stripe';
     this.group.add(stripe);
 
     // --- canopy --------------------------------------------------------------
@@ -401,6 +477,7 @@ export class Station {
     benchSeat.position.set(-trackSide * (PLATFORM_WIDTH / 2 - BENCH_SEAT_IN), PLATFORM_HEIGHT + BENCH_SEAT_Y, BENCH_ALONG);
     benchSeat.castShadow = false;
     benchSeat.receiveShadow = true;
+    benchSeat.userData[STATION_PART] = 'bench seat';
     this.group.add(benchSeat);
 
     const benchBack = new Mesh(new BoxGeometry(BENCH_BACK_DEPTH, BENCH_BACK_HEIGHT, BENCH_LENGTH), boardMaterial);
@@ -417,12 +494,22 @@ export class Station {
     // other bench in the park she could stand on, these two not). So the back
     // above the seat is open to her, as a sofa's is: she steps up onto the
     // seat from the platform and stands on it, her knees at the back.
+    //
+    // **Stood where the seat's top is drawn**, not where the bench's middle
+    // is. The solid is upright and the bench leans with the planet, so the
+    // seat's top is drawn its height times the lean out from the middle's
+    // column: a footprint stood at the middle left 0.1 m of solid behind the
+    // drawn seat at a station 74 m out, under the back leaning over it, where
+    // she stood on nothing drawn (seed 11, #805). The seat is where she stands;
+    // the legs under it lean back the other way, a few centimetres inside her
+    // reach.
     {
       const yaw = Math.atan2(-this.sinYaw, this.cosYaw);
       const front = BENCH_SEAT_IN + BENCH_SEAT_DEPTH / 2;
       const rear = BENCH_BACK_IN - BENCH_BACK_DEPTH / 2;
       const seatAt = this.local(-trackSide * (PLATFORM_WIDTH / 2 - (front + rear) / 2), BENCH_ALONG);
-      const seat = solidInFrame(this.standX, this.standZ, seatAt.x, seatAt.z, PLATFORM_HEIGHT, PLATFORM_HEIGHT + BENCH_SEAT_Y + BENCH_SEAT_THICKNESS / 2);
+      const seatTop = PLATFORM_HEIGHT + BENCH_SEAT_Y + BENCH_SEAT_THICKNESS / 2;
+      const seat = solidInFrame(this.standX, this.standZ, seatAt.x, seatAt.z, seatTop, seatTop);
       collision.kinded('station bench', () => {
         collision.addBox(seat.x, seat.z, (front - rear) / 2, BENCH_LENGTH / 2, yaw, 0, seat.top, false, true);
       });

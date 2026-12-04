@@ -217,6 +217,9 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, solidStepCeiling, standingHeigh
  * - `hover-any-air` (park): the hover rescue as it was — any second in the
  *   air within its span, nothing pushing her — clause 13's hopping under a
  *   canopy must find a rescue.
+ * - `no-hold` (park): the check's own hold on the train never told to it —
+ *   the control on the hold itself: clause 13's drops, each asked once the
+ *   dwell is over with the train held, must find it gone from the station.
  * - `put-down-ignores-train` (park): the put-down rule asked of the world
  *   without the train in it — clause 13 must find a put-down, or a rescue,
  *   leaving her inside it or wedged against it.
@@ -232,6 +235,7 @@ const PROOFS = [
   'sealed-line', 'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'parapets-to-ground', 'drawn-step', 'no-crack-rules', 'narrow-wedges', 'feet-judged',
   'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her', 'riders-push-her', 'riders-ghosts', 'shove-walls-steps',
   'train-blind-mid-jump', 'train-band-two-metres', 'hover-any-air', 'child-left-on-line', 'low-vault', 'train-ignores-her-line',
+  'no-hold',
 ];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`SOLIDS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 /** The frame rate the census simulates her at: 60 unless `SOLIDS_FPS` asks for another (never in the chain). */
@@ -2495,26 +2499,22 @@ if (inPart('park')) {
     const clock = { dt: 1 / 60, elapsed: 0, frame: 0, input: STILL_INPUT as unknown as FrameContext['input'], playerPosition: player.position, cameraForward: camera.forward };
     /**
      * **Holding it standing**, while a test needs it to stand still rather than
-     * to decide to: a child of the crowd stood on the line just ahead of its
-     * nose, every frame — the train waits for her as it waits for anybody
-     * (clause 8). `null` lets it go.
+     * to decide to: a child-sized body on the line just ahead of its nose,
+     * told to the train the way the crowd is (`keepClearOf`) — it waits for it
+     * as it waits for anybody (clause 8). `null` lets it go.
+     *
+     * The check's own body, not a child of the crowd. It used to be the first
+     * child not in a train seat, written to the line every frame — and a child
+     * sitting on a bench or up a tree is put back where she sits by her own
+     * pose every frame, so on seeds 0, 8 and 12 the train saw nobody ahead,
+     * left at the end of its 8 s dwell in the middle of the 9 s hold, and the
+     * drops reported a train that "never stood at a station" (#805). The
+     * crowd's own wiring is clause 8's to ask, and it does; this is scaffolding.
      */
     let holdAt: Vector3 | null = null;
-    /**
-     * A child the train waits for, which one riding it is not: it is told of
-     * every child but its riders (`NpcSystem.onTheLine`), and the crowd boards
-     * when it likes. So the holder is asked again every frame it holds, and
-     * swapped for one on foot once it has taken a seat. Picked once, it had sat
-     * down at Sunny Side by the second slot drop on the default park, as soon
-     * as #817's standing on it asked every carriage and moved the clock 20 s,
-     * and the train left with her beside it.
-     */
-    const onFoot = (): NpcCharacter | null => world.npcs.all.find((character) => !onTheTrain(character)) ?? null;
-    let holder = onFoot();
+    if (PROVE !== 'no-hold') train.keepClearOf(() => (holdAt ? [{ x: holdAt.x, y: holdAt.y, z: holdAt.z, radius: NPC_RADIUS }] : []));
     const hold = (on: boolean): void => {
-      if (on && (!holder || onTheTrain(holder))) holder = onFoot();
-      if (!on || !holder) {
-        if (holdAt && holder) holder.position.set(ENTRANCE_PLAYER_X + 3, terrainHeight(ENTRANCE_PLAYER_X + 3, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
+      if (!on) {
         holdAt = null;
         return;
       }
@@ -2532,11 +2532,6 @@ if (inPart('park')) {
         clock.elapsed += dt;
         clock.frame += 1;
         clock.input = input as FrameContext['input'];
-        if (holdAt && (!holder || onTheTrain(holder))) holder = onFoot();
-        if (holdAt && holder) {
-          holder.position.copy(holdAt);
-          holder.setCarriedPose(holdAt.x, holdAt.z);
-        }
         player.update(clock as unknown as FrameContext);
         world.update(clock as unknown as FrameContext);
         parade.update(clock as unknown as FrameContext);
@@ -2631,7 +2626,8 @@ if (inPart('park')) {
     // Standing at a station: wait for it to come in to one.
     play(240, STILL_INPUT, 1 / 30, () => train.stoppedAt() !== null);
     const stopped = train.stoppedAt();
-    const station = stopped === null ? null : train.stations[stopped] ?? null;
+    const stationFirst = stopped === null ? null : train.stations[stopped] ?? null;
+    const station = stationFirst;
     if (!station) say(false, 'the solid train: it never stood at a station in 240 s');
     else {
       hold(true);
@@ -2642,12 +2638,14 @@ if (inPart('park')) {
         return [front - LOCO_LENGTH / 2, ...[0, 1, 2].map((i) => front - LOCO_LENGTH / 2 - (LOCO_LENGTH / 2 + CAR_GAP + CARRIAGE_LENGTH / 2 + i * (CARRIAGE_LENGTH + CAR_GAP)))];
       };
       const nose = train.noseDistance();
-      const carCentres = carsNow();
       const tail = nose - LOCO_LENGTH - 3 * CARRIAGE_LENGTH - 3 * CAR_GAP;
       // --- walking into it standing, from the platform at each carriage ---
+      // At both stations (#805): asked at the first it stood at alone, seeds
+      // whose other platform let her into a carriage stayed green.
+      const walkInAt = (station: NonNullable<typeof stationFirst>): void => {
       const bumped: string[] = [];
       let asked = 0;
-      for (const centre of carCentres.slice(1)) {
+      for (const centre of carsNow().slice(1)) {
         // Square off the line at the carriage's middle, on the platform's side:
         // straight at its side. Aimed at the line from the chip's stand spot,
         // the walk ran slantwise along a carriage further down the platform,
@@ -2689,9 +2687,32 @@ if (inPart('park')) {
             through = true;
           }
         });
-        if (through || deepest > 0.03) bumped.push(`at the carriage ${route.wrap(centre).toFixed(1)} m round: ${through ? `through to its far side at ${throughAt}, ` : ''}${deepest.toFixed(2)} m inside it (from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}), the train moved ${route.forwardGap(noseBefore, train.noseDistance()).toFixed(2)} m${deepestAt ? `; deepest ${deepestAt}` : ''})`);
+        // **Where the walk ends, not up on it: none of it in her**, a step or
+        // not. `insideTrain` passes over a piece within a step by design —
+        // she walks up onto it — so alone it could not see her stood at a
+        // platform's edge with half her body in a carriage whose rim was a
+        // step she never got her feet onto, the gap between the deck and the
+        // carriage a drop she would not take (#805).
+        const end = player.position;
+        let endInside = 0;
+        let endTop = 0;
+        const endOn = pieces.some((piece) => piece.standsAt(end.x, end.z) && end.y >= piece.topAt(end.x, end.z) - 0.1);
+        if (!endOn && !player.isAirborne) {
+          for (const piece of pieces) {
+            if (piece.topAt(end.x, end.z) - end.y <= 0.05 || end.y < piece.baseAt(end.x, end.z) - KID_HEIGHT) continue;
+            const inside = piece.depthAt(end.x, end.z) + PLAYER_RADIUS;
+            if (inside > endInside) {
+              endInside = inside;
+              endTop = piece.topAt(end.x, end.z) - end.y;
+            }
+          }
+        }
+        const endNote = endInside > 0.03 ? `, and ends the walk ${endInside.toFixed(2)} m inside a piece ${endTop.toFixed(2)} m over her feet, not up on it, at (${end.x.toFixed(2)}, ${end.y.toFixed(3)}, ${end.z.toFixed(2)})` : '';
+        if (through || deepest > 0.03 || endInside > 0.03) bumped.push(`at the carriage ${route.wrap(centre).toFixed(1)} m round: ${through ? `through to its far side at ${throughAt}, ` : ''}${deepest.toFixed(2)} m inside it${endNote} (from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}), the train moved ${route.forwardGap(noseBefore, train.noseDistance()).toFixed(2)} m${deepestAt ? `; deepest ${deepestAt}` : ''})`);
       }
       say(asked > 0 && bumped.length === 0, `walking into it standing at ${station.name}, from the platform at ${asked} carriage(s): she bumps its side, or steps up onto it where the platform is a step below its rim — never inside it, never through it${bumped.length ? ` — ${bumped.join('; ')}` : ''}`);
+      };
+      walkInAt(station);
       // --- and along the line at its nose and its tail ---
       const ends: string[] = [];
       for (const [label, start, toward] of [['its nose', nose + 6, -1], ['its tail', tail - 6, 1]] as const) {
@@ -2709,6 +2730,23 @@ if (inPart('park')) {
         if (deepest > 0.03) ends.push(`${label}: ${deepest.toFixed(2)} m inside it, at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})`);
       }
       say(ends.length === 0, `walking into it along the line: at its nose and its tail she is never inside it${ends.length ? ` — ${ends.join('; ')}` : ''}`);
+      // And at the other station, the train let go to it and held there —
+      // she off to the gate first: left at its nose or its tail, on the line,
+      // she held it where it stood (seed 1).
+      awayWithHerLine();
+      hold(false);
+      play(240, STILL_INPUT, 1 / 30, () => {
+        const at = train.stoppedAt();
+        return at !== null && train.stations[at] !== station;
+      });
+      const otherAt = train.stoppedAt();
+      const other = otherAt === null ? null : train.stations[otherAt] ?? null;
+      if (!other || other === station) say(false, `walking into it standing: it never stood at a second station in 240 s — ${whereItIs()}`);
+      else {
+        hold(true);
+        play(4, STILL_INPUT, 1 / 30);
+        walkInAt(other);
+      }
       // --- standing on it, and jumping on it: every top on it she fits on ---
       // Up on it by a hand, as a jump from its platform puts her (the put-down
       // rule never stands her on a train: the router knows nothing that
@@ -2793,7 +2831,7 @@ if (inPart('park')) {
           const seat = (character.driver as { trainSeat?: number | null }).trainSeat;
           return seat === (car - 1) * 2 || seat === (car - 1) * 2 + 1;
         });
-      let stop: Stop = station;
+      let stop: Stop = other && other !== station ? other : station;
       const passedBy: string[] = [];
       for (let stops = 0; stops < 2; stops += 1) {
         for (const spot of spotsAt(stop, KID_HEIGHT + 0.1)) {
@@ -3311,9 +3349,9 @@ if (inPart('park')) {
       let askedHere = 0;
       // Under every station canopy —
       // (whose canopies are now tall enough for every hat — see below);
-      const canopies: { name: string; standX: number; standZ: number }[] = [];
+      const canopies: { name: string; standX: number; standZ: number; solid?: SolidView }[] = [];
       collision.forEachSolid((solid) => {
-        if (solid.kind === 'station canopy') canopies.push({ name: `the ${solid.kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)})`, standX: solid.centreX, standZ: solid.centreZ });
+        if (solid.kind === 'station canopy') canopies.push({ name: `the ${solid.kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)})`, standX: solid.centreX, standZ: solid.centreZ, solid });
       });
       // And one as low as Sunny Side's once was over its bench — 0.07 m over
       // her head, where the review found the rescue firing — on open ground by
@@ -3348,7 +3386,11 @@ if (inPart('park')) {
             // Not up on the train standing under it: that moves on (noted below).
             const onTrain = pieces.some((piece) => piece.standsAt(x, z) && Math.abs(piece.topAt(x, z) - feet) < 0.02);
             if (onTrain) hatSamples.onTrain += 1;
-            if (stop.name.includes('station canopy') && !onTrain) {
+            // Under the canopy itself: the square searched reaches 3 m round its
+            // middle, and a ceiling out there is something else's. On seed 12
+            // Bluebell Halt stands by the gate, and this check's own low canopy
+            // there (below), 2.17 m over her, was reported as the station's (#805).
+            if (stop.solid && stop.solid.depthAt(x, z) >= 0 && !onTrain) {
               const headroom = collision.ceilingAt(x, z, feet + 0.05) - feet;
               if (Number.isFinite(headroom) && headroom > 0) {
                 const onTop = feet > floor + 0.05;
@@ -3421,7 +3463,9 @@ if (inPart('park')) {
       let worstShoveAt = '';
       for (const bench of benches) {
         const station = train.stations.reduce((best, stop) => (Math.hypot(stop.standX - bench.centreX, stop.standZ - bench.centreZ) < Math.hypot(best.standX - bench.centreX, best.standZ - bench.centreZ) ? stop : best));
-        const platform = sample(station.standX, station.standZ, 50);
+        // The deck leans with the planet (#805), so "the platform's level" is
+        // the deck's own top in her column, never one height for all of it.
+        const deckAt = (x: number, z: number): number => station.surfaceYAt(x, z);
         const upOn = (): boolean => !player.isAirborne && bench.depthAt(player.position.x, player.position.z) >= 0 && Math.abs(player.feetSurface - bench.topAt(player.position.x, player.position.z)) < 0.05;
         // From the platform round it, every way she can walk at it from: a
         // stride clear of it, on the platform's own level.
@@ -3449,7 +3493,7 @@ if (inPart('park')) {
           }
           const fromX = bench.centreX + ux * out;
           const fromZ = bench.centreZ + uz * out;
-          if (!out || !station.covers(fromX, fromZ) || Math.abs(sample(fromX, fromZ, 50) - platform) > 0.05 || !collision.isClearCircle(fromX, fromZ, PLAYER_RADIUS)) continue;
+          if (!out || !station.covers(fromX, fromZ) || Math.abs(sample(fromX, fromZ, 50) - deckAt(fromX, fromZ)) > 0.05 || !collision.isClearCircle(fromX, fromZ, PLAYER_RADIUS)) continue;
           tried += 1;
           player.teleportTo(fromX, sample(fromX, fromZ, 50), fromZ);
           play(0.5);
@@ -3474,7 +3518,7 @@ if (inPart('park')) {
             }
           };
           play(2.5, walkAlong(camera, -ux, -uz), 1 / 60, () => {
-            rise = Math.max(rise, player.feetSurface - platform);
+            rise = Math.max(rise, player.feetSurface - deckAt(player.position.x, player.position.z));
             const depth = bench.depthAt(player.position.x, player.position.z);
             if (!shoved && !player.isAirborne && depth < 0 && depth > -(PLAYER_RADIUS - 0.05)) {
               shoved = true;
@@ -3492,7 +3536,7 @@ if (inPart('park')) {
             wasUp = upOn();
           }
           if (wasUp) stood += 1;
-          else last = `from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}) her feet rose ${rise.toFixed(2)} m over the platform, its seat ${(bench.topAt(bench.centreX, bench.centreZ) - platform).toFixed(2)}; she ended at (${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)})`;
+          else last = `from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}) her feet rose ${rise.toFixed(2)} m over the platform, its seat ${(bench.topAt(bench.centreX, bench.centreZ) - deckAt(bench.centreX, bench.centreZ)).toFixed(2)}; she ended at (${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)})`;
         }
         if (tried === 0 || stood < tried) benchFails += 1;
         onBench.push(`the bench at (${bench.centreX.toFixed(1)}, ${bench.centreZ.toFixed(1)}): ${stood} of ${tried} walks at its front from the platform stepped her up onto its seat and left her standing there, let go${stood < tried && last ? ` — e.g. ${last}` : ''}`);

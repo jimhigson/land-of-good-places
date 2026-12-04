@@ -634,7 +634,8 @@ export class ParkTrain implements GameSystem, TrainService {
     const near = this.nearScratch;
     near.at = at;
     near.lateral = Math.hypot(x - this.point.x, z - this.point.z);
-    near.onPlatform = this.platformDecks.some((deck) => deck.covers(x, z) && y >= deck.surfaceY - 0.05);
+    // The deck's own top in her column: a platform leans with the planet (#805).
+    near.onPlatform = this.platformDecks.some((deck) => deck.covers(x, z) && y >= (deck.surfaceYAt ? deck.surfaceYAt(x, z) : deck.surfaceY) - 0.05);
     return near;
   }
 
