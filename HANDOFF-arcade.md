@@ -105,6 +105,20 @@ still OPEN (checked 4 Dec).
   visible but sits in the corridor. The lounge's north wall is visible but
   wasn't tried.
 
+## 4 Dec — check:exits "1 with nowhere within reach" in the suite (coordinator ask)
+- The one suite exit is the sweep point at local (-15.25, -7.75), world
+  (-615.25, 0, 1372.25). It is 0.15 m outside the suite's west outer wall at
+  its north-west corner, so it is the void beyond the wall. The put-down rule
+  finds no spot within 4 m and leaves her at the point itself.
+- The router's flood from her arrival doesn't reach it (nearest floor cell
+  1.80 m away, inside the wall). The census shows she can't get beyond the
+  walls. It was 1 before the crystal move too, so the move didn't cause it.
+- All 42 such exits on seed 5 are off her floor: castle roof 7, hotel garden
+  1, suite 1, Reptile House 33.
+- 9c1a96a4 turns the exemption into an assertion: one on her floor fails as a
+  trap. The stderr line now says all are off her floor and not walked from.
+  Proved red: asking the flood at her arrival fails all 42.
+
 ## Milestones (mine)
 1. [x] Draft PR #792
 2. [x] Save fields: `saveFlags.keebKerbReached` (flags.ts/save.ts, only grows); keychain
