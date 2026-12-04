@@ -1069,6 +1069,7 @@ if (SKIP_CENSUS) {
     // out of (`standing.ts`'s `wedgeDepth`).
     const wedgedHere = wedgedLandings.filter((w) => {
       const known = KNOWN_FAILURES.bridgeWedge;
+      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
       if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
       knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
       return false;
