@@ -102,9 +102,16 @@ jobs:
         # under the software renderer, the same shape as 10 and so on its own
         # runner. 12 is the two short served audits from the same landing,
         # `check:served-static-freeze` and `check:served-dom-churn`. None of the
-        # three had run on a hosted runner when they were wired in. 12 also
-        # runs `check:served-claw-machine` (#825): one desktop and one phone
-        # round of the arcade's claw machine, short enough to share it.
+        # three had run on a hosted runner when they were wired in.
+        #
+        # 11 also runs `check:served-claw-machine` (#825): one desktop and one
+        # phone round of the arcade's claw machine, 2m33s on a hosted runner
+        # (47347582733). It was first put in 12, which already carried
+        # `-map-indoors-rooms` and `-tap-open-ground-1`: 19m47s there on that
+        # run, and on a slow runner (47363219825, every map-indoors case ~45%
+        # slower) 12 ran out its 26m34s watchdog two minutes into the claw
+        # machine. 11 was the lightest shard on the four runs before it
+        # (4m49s–8m32s: 47101488731, 47097246681, 47347582733, 47357986926).
         #
         # 12 and 17 also run `check:served-map-indoors` (#789), in two parts
         # (`MAP_INDOORS_PART`): 12 the castle floors and the hotel rooms
