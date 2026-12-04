@@ -286,3 +286,9 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   Audit: every file in `git diff origin/main...HEAD` (66, 0 deleted) has a non-merge commit in 1205ca04..HEAD;
   parsed scripts: none lost vs ours/main/#795, all 34 && chains' steps present (check: 18).
   Main's shard 3 is red on four station/bridge traps until an exemption PR lands (coordinator, 4 Dec).
+- 18:22Z CI on 68623c8f was cancelled mid-run (with other PRs' runs; queue management, not a newer push of mine).
+  Meanwhile main -> 6c92ac0d (#826 train/Player) and #795 -> 96b65be8 (merged main 1b411321). Merged #795 96b65be8
+  (clean; only change: dedupe of #792's 2nd KeebKerb.ts in boot-chunk's LAZY_MODULES, still listed at line 97) then
+  main 6c92ac0d (clean). Scripts/chains intact; 3-dot audit clean (66 files, 0 deleted, all explained).
+  On the merged head: tsc 0, typecheck:test 0, check:hotel 0, check:exits 0. Detector re-proved red on the new Player
+  with the old 3.0 m pitch (STATUE_GAP = 3.0 - 2*plinth): probe 34 15/45 stranded, probe 33 corridor 80 ways in.
