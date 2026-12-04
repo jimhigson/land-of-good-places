@@ -230,6 +230,36 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
 - 16-seed table on c46bf271 (re-solved parks, 7377 drops): headInStone 0, wedged 0, trapped 0, overStep 0;
   counted nudged 57 (#838), coupling 20 (#837), rescued 100. test:procgen on 94a95a5e exit 0 (60 files, 2332).
 - #841 merged (main 8ba10e08). Merged as 02cf8fda; bridgeWedge entry + filter deleted in 68ee8384 (doc: four).
-- NEXT: gates on 68ee8384 (running: check, test:procgen, build), push PR body (scratch pr-body-new.md: gates +
-  preview still to fill), CI green, preview /spawn?pos=-20.45,-4.598,45.32&facing=110&seed=5 (re-check the spot
-  still lands on the plinth on the re-solved seed 5), message Overseer sha + preview.
+
+## STOPPED 4 Dec ~19:50 (Jim halted all agents for Keeb-Kerb). Exactly where #820 stands:
+- Code head = 68ee8384 (main 8ba10e08 merged in as 02cf8fda; bridgeWedge entry + filter deleted). Every commit after
+  it is this file only. All pushed. Overseer's last ask: "merge #841, delete bridgeWedge, run the gates, send sha +
+  newest preview; re-review follows straight away." Merge + deletion DONE; gates and preview NOT done.
+- Local gates on 68ee8384: STOPPED UNFINISHED, by PID, by me. check got into shard 1 as far as check:solids
+  --part=core with 0 failures so far (scratch check-68ee8384.log); test:procgen and build never started.
+  Last full results on earlier heads: check exit 0 on 5ca6b7cb; test:procgen exit 0 on 94a95a5e (60 files, 2332
+  tests); build exit 0 on 47899982; check:solids-park on 47899982 red only on #792's own (now exempt via #841).
+- CI on 773948c8 (same code as 68ee8384): NOT a real result. 46 jobs cancelled at 1m45s during the stop; the
+  "Procgen invariants" aggregate reads failure and "Checks" sat queued only because their shards were cancelled.
+  This handoff commit is pushed with [skip ci], so the head has no fresh run: the next code push starts one, or
+  re-run 47410338229 (gh run rerun 47410338229) if the head has not moved.
+- PR #820 body on GitHub is STALE (pre-review). Full draft = scratch bridge-slot/pr-body-new.md; still to fill: the
+  gates section (results above, once re-run) and the preview sentence. If the scratch is gone, rebuild it from this
+  file's "Review round 4 Dec" section + the Overseer ruling.
+
+### Next steps, in order
+1. git fetch; if main moved, MERGE it (force-push is refused). After any merge: parse package.json scripts and check
+   KNOWN_FAILURES in scripts/check-solids.mts still has no bridgeWedge; check Player/playerSim still read coastingOff
+   before perchFloor, pass previousPosition to nearestFit, and levelWith caps at bodyHeadroom.
+2. Local gates under nice -n 15, one at a time, exit codes read, never piped: pnpm run check, pnpm run test:procgen,
+   pnpm run build (Node 26: PATH=/opt/homebrew/opt/node@26/bin:$PATH).
+3. Push; CI green on the head (all of Checks, Procgen invariants, Parks, Coplanar).
+4. Preview: take the URL from the PR's newest "Deploy PR preview" comment (never build it by hand). The deep link
+   /spawn?pos=-20.45,-4.598,45.32&facing=110&seed=5 is STALE (#792 re-solved seed 5). List the 'bridge plinth'
+   solids on the current seed 5, pick a point on one's top, x,y,z, facing the line; load it headless (playwright-core,
+   own port with --strictPort, close it after) and confirm she stands on the plinth.
+5. gh pr edit 820 --body-file <pr-body-new.md, filled>; message the Overseer the head sha + preview link + one
+   sentence ("stand on the stone footing beside the bridge's arch; walk off it any way, and hop under the vault").
+6. Clean up worktrees: vault-combo, vault-main, vault-resolve, bridge-slot-main, bridge-slot-fixture (detached, has a
+   staged patch: reset first), bridge-slot-fixture-base. Never commit in any of them.
+- No processes of mine running; no dev server, no browser open.
