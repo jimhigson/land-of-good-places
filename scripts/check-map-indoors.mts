@@ -39,10 +39,10 @@
  * check clock (`?clock=0`, `core/checkClock.ts`) so a walk costs world seconds,
  * not a software renderer's minutes. Then, for **every space a building owns**
  * — each castle floor, each hotel room, the Library's reading room and its den,
- * the Reptile House's hall — in turn:
+ * the Reptile House's hall, the arcade's room — in turn:
  *
  * 1. she is put inside by the game's own way in (the deep links' own
- *    `enterCastleSpawn` / `requestEnter…`, or for the hotel corridor, which has
+ *    `enterCastleSpawn` / `enterArcadeSpawn` / `requestEnter…`, or for the hotel corridor, which has
  *    no link, the hotel's own restore-a-save adoption), and is asserted to be
  *    there: the space, and the building's root drawn;
  * 2. the map is opened **with the `M` key** and a far destination — the park's
@@ -136,7 +136,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { HOTEL_ROOM_Z, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
 import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
 
 const BASE = (process.env.CHECK_MAP_INDOORS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -192,7 +192,8 @@ type Entry =
   | { readonly kind: 'ride'; readonly stallId: string }
   | { readonly kind: 'adopt'; readonly originX: number; readonly originZ: number }
   | { readonly kind: 'library' }
-  | { readonly kind: 'reptileHouse' };
+  | { readonly kind: 'reptileHouse' }
+  | { readonly kind: 'arcade' };
 
 /**
  * What she picks on the map: open ground (the gate's arrival), an attraction
@@ -249,6 +250,8 @@ const CASES: Case[] = [
   }),
   { name: 'the Library reading room', space: SPACE_LIBRARY, stem: 'library', entry: { kind: 'library' }, part: 'rest' },
   { name: 'the Reptile House hall', space: SPACE_REPTILE_HOUSE, stem: 'reptileHouse', entry: { kind: 'reptileHouse' }, chipUp: true, part: 'rest' },
+  // The arcade's room (#791), by its own link's way in (`/arcade`), just in from its door.
+  { name: 'the arcade', space: SPACE_ARCADE, stem: 'arcade', entry: { kind: 'arcade' }, part: 'rest' },
   // A tap on the castle itself, from its own roof, inside its door zone's
   // reach. Before #794's review the castle's door zone was still offered from
   // inside, so this took her out, walked her to the door and in again onto the
@@ -390,7 +393,9 @@ async function openPark(first: boolean): Promise<Park> {
     const castle = await import(/* @vite-ignore */ '/src/world/building/layout.ts');
     w.__footprintPoints = (id: string) => {
       const g = w.game;
-      const building = id === 'building' ? g.world.building : id === 'hotel' ? g.world.hotel : id === 'library' ? g.world.library : g.world.reptileHouse;
+      // The building behind an anchor, from its one owner (`World.leavableBuildings`).
+      const building = g.world.leavableBuildings.find((each: Any) => each.anchor === id)?.building;
+      if (!building) return [];
       const anchor = anchors.ANCHORS_BY_ID[id as 'building'];
       const out = building.wayOut();
       if (!anchor || !out) return [];
@@ -664,7 +669,7 @@ async function openPark(first: boolean): Promise<Park> {
 /** The cases this run measures: its part's, or all of them. */
 const inThisRun = CASES.filter((each) => runsPart(each.part));
 
-const ANCHOR_OF_STEM: Readonly<Record<string, string>> = { castle: 'building', hotel: 'hotel', library: 'library', reptileHouse: 'reptileHouse' };
+const ANCHOR_OF_STEM: Readonly<Record<string, string>> = { castle: 'building', hotel: 'hotel', library: 'library', reptileHouse: 'reptileHouse', arcade: 'arcade' };
 let ownTapsRefused = 0;
 let ownPictureTapsRefused = 0;
 
@@ -778,11 +783,11 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
     const sweep = await page.evaluate((anchor) => {
       const w = window as unknown as Any;
       const g = w.game;
-      const building = anchor === 'building' ? g.world.building : anchor === 'hotel' ? g.world.hotel : anchor === 'library' ? g.world.library : g.world.reptileHouse;
+      const building = g.world.leavableBuildings.find((each: Any) => each.anchor === anchor)?.building;
       g.parkMap.openMap();
       const picture = g.parkMap.isOpen ? w.__picturePoints(anchor) : [];
       g.parkMap.close();
-      return { ground: w.__footprintPoints(anchor), picture, out: building.wayOut() };
+      return { ground: w.__footprintPoints(anchor), picture, out: building?.wayOut() ?? null };
     }, id);
     if (!sweep.out || sweep.ground.length === 0 || sweep.picture.length === 0) {
       fail(`from the park: no way out, no footprint or no picture on show for ${id} (${sweep.ground.length} ground and ${sweep.picture.length} picture points), so this asserts nothing`);
@@ -897,6 +902,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     if (entry.kind === 'ride') return g.miniGames.boardRide(entry.stallId);
     if (entry.kind === 'library') return g.enterLibrarySpawn();
     if (entry.kind === 'reptileHouse') return g.enterReptileSpawn();
+    if (entry.kind === 'arcade') return g.enterArcadeSpawn();
     // The hotel's restore-a-save adoption, in `Game`'s own order — the one
     // way into a room with no door from the park and no link.
     const door = g.world.openAreaAt(entry.originX, entry.originZ)[0];
@@ -1307,7 +1313,7 @@ try {
 
   // Every space a building owns was visited — read from the owners, so a
   // space added later without a case here fails rather than going unmeasured.
-  const owned = [...CASTLE_FLOORS.map((floor) => floor.space), ...HOTEL_ROOM_Z.map(([space]) => space), SPACE_LIBRARY, SPACE_REPTILE_HOUSE];
+  const owned = [...CASTLE_FLOORS.map((floor) => floor.space), ...HOTEL_ROOM_Z.map(([space]) => space), SPACE_LIBRARY, SPACE_REPTILE_HOUSE, SPACE_ARCADE];
   const visited = new Set(CASES.map((visit) => visit.space));
   for (const space of owned) if (!visited.has(space)) fail(`no case visits ${space} — a building's space this check does not measure`);
 
@@ -1338,6 +1344,6 @@ say(
   PART === 'rooms'
     ? `\ncheck:map-indoors passed — part rooms, ${covered} of ${inThisRun.length} cases (every castle floor and hotel room), park seed ${SEED}; screenshots in ${SHOT_DIR}`
     : PART === 'rest'
-      ? `\ncheck:map-indoors passed — part rest, ${covered} of ${inThisRun.length} cases (the Library and its den, the Reptile House, an attraction pick, a tap on her own castle, a pick overtaken by a later one) and the taps from the park, park seed ${SEED}; screenshots in ${SHOT_DIR}`
+      ? `\ncheck:map-indoors passed — part rest, ${covered} of ${inThisRun.length} cases (the Library and its den, the Reptile House, the arcade, an attraction pick, a tap on her own castle, a pick overtaken by a later one) and the taps from the park, park seed ${SEED}; screenshots in ${SHOT_DIR}`
       : `\ncheck:map-indoors passed — ${covered} of ${CASES.length} cases (every building space, an attraction pick, a tap on her own castle, and a pick overtaken by a later one), park seed ${SEED}; screenshots in ${SHOT_DIR}`,
 );
