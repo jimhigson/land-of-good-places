@@ -337,3 +337,15 @@ Render budget: arcade entry draws 95 / tris 103,620, `triHeadroom: 1`, per-part 
   Not reachable in CI: check:served-render-budget starts its own dev server and nothing edits sources.
   Runs logged to scratchpad/claw-machine/rb/: metal 20/20 exit 0 (load 6-37), swift (SwiftShader) and
   swift4x (+ CPU_THROTTLE=4) in progress. The arcade was 95 / 103,620 on every run.
+
+### 4 Dec, night: state for a restart
+- Head da6e5f49 pushed (03c17834 flat-ok fix for shard 1's check:flat-primitives; merges of 1205ca04, main
+  1b411321 and main 6c92ac0d, rerere off, 111 steps = main's 110 + check:served-claw-machine). PR base is main.
+- Coordinator cancelled CI 47401290404 on da6e5f49 to let #841 (main green again) through. ON THEIR WORD:
+  fetch, merge main (rerere off, parse step sets), push, wait for CI, load the new preview's /claw-machine,
+  send sha + preview. Main's own red until #841: shard 3 (station/bridge traps), shard 18 check:collider-fit.
+- Render budget: Metal 20/20, SwiftShader 19/20, SwiftShader 4x 10/10; arcade 95 / 103,620 on all 50.
+  swift-10 failed on the castle: dev-server websocket dropped (no server restart logged), not reproduced in
+  36 armed boots (.cache/claw/wsclose.mts, control proved), not seen in 9 CI shard-10 logs. Reported, not fixed.
+- Guard (check:claw-machine-browser) now times the press handler; green 1x/4x, red with warm-up removed and
+  with a 20 ms press (numbers in its comment).
