@@ -37,6 +37,8 @@ import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
 import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { FLAT_UP, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
+import { upFor } from '../src/world/up.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
   BUILDING_STEP_UP,
@@ -181,6 +183,21 @@ export interface SimOptions {
    * can demonstrate the absence of is a fix nobody can defend later.
    */
   substepping?: boolean;
+  /**
+   * Which way is up. Omitted, the planet's (`upFor`) over a `ground` and `+Y`
+   * in the flat world. **`FLAT_UP` over a `ground` is her flight as it was
+   * before the sphere re-port** — gravity along world `y`, no sideways half,
+   * the walk in chart metres: the control a leaning solid (#832) is proved
+   * against, never what ships.
+   */
+  up?: UpField;
+  /**
+   * `'held'`: every frame's sideways half rides the *next* frame's step, the
+   * rise a frame ahead of the move that keeps her on her radial line — a
+   * design rejected for #832, kept as the control that shows why. Omitted,
+   * a frame in flight carries its own (what ships).
+   */
+  flightSideways?: 'same-frame' | 'held';
 }
 
 export class SimPlayer {
@@ -221,6 +238,29 @@ export class SimPlayer {
   groundY = 0;
   /** `Player`'s own: the highest her feet have been since she last stood on something. */
   private flightHighest = -Infinity;
+  /** `Player.resolvedFeet`, name for name: where her feet were when last resolved, for `resolveMovement`'s `deltaY`. */
+  private resolvedFeet = Number.NaN;
+  /**
+   * `Player`'s flight on the sphere, name for name (`entities/movement/
+   * gravity.ts`): the sideways half held for the next step, this frame's, what
+   * this frame's step carried, the walk in chart metres and back, a landing's
+   * give-back, and how far the rise carried her along the up.
+   */
+  private readonly heldSideways = new Vector3();
+  private readonly flightStep = new Vector3();
+  readonly carriedSideways = new Vector3();
+  private readonly walkStep = new Vector3();
+  private readonly walkBack = new Vector3();
+  private readonly giveBack = new Vector3();
+  private risen = 0;
+  /**
+   * Which way is up: the planet's (`upFor`) when she walks a `ground`, plain
+   * `+Y` in the flat world, which has no planet — so there every function of
+   * the flight collapses to the old flat arithmetic.
+   */
+  private readonly up: UpField;
+  /** `SimOptions.flightSideways` is `'held'`: the rejected design's control. */
+  private readonly flightHeld: boolean;
   private readonly collision: CollisionWorld;
   private readonly hopProbe: HopProbe;
   private readonly stepSamples: number;
@@ -259,6 +299,8 @@ export class SimPlayer {
     this.stepTop = options.drawnStep ? (x, z, ceiling) => collision.highestTopAt(x, z, ceiling) : undefined;
     this.crackRules = options.crackRules ?? true;
     this.faceFromFeet = options.faceFromFeet ?? false;
+    this.up = options.up ?? (this.ground ? upFor : FLAT_UP);
+    this.flightHeld = options.flightSideways === 'held';
   }
 
   /**
@@ -274,6 +316,8 @@ export class SimPlayer {
     this.groundY = y;
     this.airborne = false;
     this.verticalVelocity = 0;
+    this.resolvedFeet = Number.NaN;
+    this.heldSideways.set(0, 0, 0);
   }
 
   /**
@@ -293,8 +337,29 @@ export class SimPlayer {
     approach(this.velocity, this.desired, rate * dt);
 
     this.previousPosition.copy(this.position);
-    const deltaX = this.velocity.x * dt;
-    const deltaZ = this.velocity.z * dt;
+    // `Player.update`'s flight, name for name: a frame already in the air does
+    // its vertical work first — gravity, the rise in her column, her head
+    // stopped at an underside — and its sideways half rides this frame's step.
+    const inFlight = this.airborne;
+    this.flightStep.set(0, 0, 0);
+    if (inFlight) {
+      this.verticalVelocity -= GRAVITY * dt;
+      this.rise(dt, this.groundHeight);
+      this.hopClearance = Math.max(0, this.hopClearance + this.risen);
+    }
+    // …and the walk goes from real ground to chart metres; the flight's
+    // sideways half is a displacement and is added after.
+    chartStep(this.position.x, this.position.y, this.position.z, this.velocity.x * dt, this.velocity.z * dt, this.walkStep, this.up);
+    if (this.flightHeld) {
+      // The control: this frame's sideways half waits a frame.
+      this.carriedSideways.copy(this.heldSideways);
+      this.heldSideways.copy(this.flightStep);
+    } else {
+      this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
+      this.heldSideways.set(0, 0, 0);
+    }
+    const deltaX = this.walkStep.x + this.carriedSideways.x;
+    const deltaZ = this.walkStep.z + this.carriedSideways.z;
 
     // `Player.update`'s ground sample, riding the same sub-steps. `following`
     // and `reference` mirror it name for name.
@@ -303,7 +368,9 @@ export class SimPlayer {
     // only the last sub-step's answer is used.
     const damped = this.groundReference === 'damped';
     const following = !this.airborne && !damped;
-    let reference = this.airborne || damped ? this.position.y : this.groundHeight;
+    // In flight, from where her feet began the frame (`Player`'s own): the
+    // rise has already happened, and a surface she fell past is one she lands on.
+    let reference = this.airborne ? this.previousPosition.y : damped ? this.position.y : this.groundHeight;
     let groundY = reference;
     let fromX = this.position.x;
     let fromZ = this.position.z;
@@ -315,7 +382,7 @@ export class SimPlayer {
         // `Player.update`'s flight, name for name: her own height travels
         // with her at her distance from the planet's centre.
         at.y = this.carryFlight(fromX, fromZ, at.y, at.x, at.z);
-        reference = at.y;
+        reference = this.carryFlight(fromX, fromZ, reference, at.x, at.z);
       }
       fromX = at.x;
       fromZ = at.z;
@@ -341,6 +408,10 @@ export class SimPlayer {
       ? (x: number, z: number): number => solidStepCeiling(this.collision, x, z, carryReference(fromX, fromZ, reference, x, z))
       : undefined;
 
+    // `Player`'s own: her feet as the step is asked, and how far they have
+    // risen or fallen since she was last resolved (`deltaY`).
+    const feetGiven = following && this.feetOnGround;
+    const feetNow = feetGiven ? Math.max(this.position.y, this.groundHeight) : this.position.y;
     let result;
     if (this.substepping) {
       result = this.collision.resolveMovement(
@@ -354,7 +425,8 @@ export class SimPlayer {
         stepCeiling,
         KID_HEIGHT,
         // `Player`'s own: standing, her feet are the surface she stands on.
-        following && this.feetOnGround ? Math.max(this.position.y, this.groundHeight) : undefined,
+        feetGiven ? feetNow : undefined,
+        Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
       );
     } else {
       // The whole frame in one move and one `resolve`: one sub-step of
@@ -372,6 +444,8 @@ export class SimPlayer {
       if (this.airborne) this.position.y = this.carryFlight(startX, startZ, this.position.y, this.position.x, this.position.z);
     }
 
+    // `Player`'s own: where her feet ended the step.
+    this.resolvedFeet = feetGiven ? feetNow : this.position.y;
     this.clearedWall = result.clearedWall;
     this.corrected = result.corrected;
     this.deepThisStep = result.escorting;
@@ -384,8 +458,18 @@ export class SimPlayer {
 
     if (dt > 0 && !this.escorting) {
       const previousSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      const derivedX = (this.position.x - this.previousPosition.x) / dt;
-      const derivedZ = (this.position.z - this.previousPosition.z) / dt;
+      // `Player`'s own: her walk only, back in real ground metres.
+      realStep(
+        this.position.x,
+        this.position.y,
+        this.position.z,
+        this.position.x - this.previousPosition.x - this.carriedSideways.x,
+        this.position.z - this.previousPosition.z - this.carriedSideways.z,
+        this.walkBack,
+        this.up,
+      );
+      const derivedX = this.walkBack.x / dt;
+      const derivedZ = this.walkBack.z / dt;
       if (Math.hypot(derivedX, derivedZ) <= previousSpeed) {
         this.velocity.x = derivedX;
         this.velocity.z = derivedZ;
@@ -429,7 +513,7 @@ export class SimPlayer {
         ? carryReference(this.previousPosition.x, this.previousPosition.z, reference, x, z)
         : tookOff
           ? reference
-          : this.position.y;
+          : this.carryFlight(this.previousPosition.x, this.previousPosition.z, this.previousPosition.y, x, z);
       groundY = this.sampleGround(x, z, asked);
     }
     this.groundY = groundY;
@@ -441,10 +525,19 @@ export class SimPlayer {
 
     let hopHeight = 0;
     if (this.airborne) {
-      this.verticalVelocity -= GRAVITY * dt;
-      const before = this.position.y;
+      // `Player.update`'s airborne block, name for name: in flight her
+      // pre-rise height carried to the column she is in now; on the frame she
+      // left the ground, the rise here, its sideways half held.
+      let before: number;
+      if (inFlight) {
+        before = this.carryFlight(this.previousPosition.x, this.previousPosition.z, this.previousPosition.y, this.position.x, this.position.z);
+      } else {
+        before = this.position.y;
+        this.verticalVelocity -= GRAVITY * dt;
+        this.rise(dt, groundY);
+        this.heldSideways.add(this.flightStep);
+      }
       this.flightHighest = Math.max(this.flightHighest, before);
-      this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
       // `Player`'s own: over a crack she does not fit, she comes down on what stands either side.
       if (this.verticalVelocity < 0 && this.crackRules) {
         const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
@@ -455,12 +548,14 @@ export class SimPlayer {
         }
       }
       // The landing. Its absence is what made the earlier rig over-count.
+      // `Player`'s own give-back: the overshoot's sideways half, on the next step.
       if (this.position.y <= groundY) {
+        this.heldSideways.add(flightSideways(this.position.x, this.position.y, this.position.z, groundY, -this.risen, this.giveBack, this.up));
         this.position.y = groundY;
         this.verticalVelocity = 0;
         this.airborne = false;
       }
-      hopHeight = this.position.y - groundY;
+      hopHeight = Math.max(0, altitudeAbove(this.position.x, this.position.y, this.position.z, groundY, this.up));
     } else {
       this.flightHighest = this.position.y;
       this.position.y = damp(this.position.y, groundY, PLAYER_HEIGHT_DAMP_HALF_LIFE, dt);
@@ -510,11 +605,26 @@ export class SimPlayer {
       }
       return this.groundHeight;
     }
-    if (!this.airborne && this.position.y - groundY > FALL_THRESHOLD) {
+    // `Player`'s own: her height over the surface, radially.
+    if (!this.airborne && altitudeAbove(this.position.x, this.position.y, this.position.z, groundY, this.up) > FALL_THRESHOLD) {
       this.airborne = true;
       this.verticalVelocity = 0;
     }
     return groundY;
+  }
+
+  /**
+   * `Player.rise`, name for name: one frame along the up — the rise in her
+   * column, her head stopped at an underside and her feet at `groundY`
+   * (`fallStoppedAt`), the sideways half of what it actually travelled into
+   * `flightStep`.
+   */
+  private rise(dt: number, groundY: number): void {
+    const { x, y: before, z } = this.position;
+    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundY, this.up);
+    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended, this.up), KID_HEIGHT);
+    this.risen = radialTravel(x, before, z, this.position.y, intended, this.up);
+    flightSideways(x, before, z, this.position.y, intended, this.flightStep, this.up);
   }
 
   /**
