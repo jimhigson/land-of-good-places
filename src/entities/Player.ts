@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, bodyHeadroom, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -2291,7 +2291,11 @@ export class Player implements GameSystem {
   /** Is the floor at `(x, z)` the one she stands on at `groundY` — no drop off it, nothing more than a step up? */
   private levelWith(x: number, z: number, groundY: number): boolean {
     const there = this.groundAt(x, z, groundY);
-    return there >= groundY - STEP_DOWN_ASKED && there <= groundY + BUILDING_STEP_UP;
+    // And never up onto a top her head does not fit under (`bodyHeadroom`):
+    // a squeeze beside a railway bridge's plinth was put up on the plinth,
+    // under the arch, with her head 8 cm into the stone (seed 0's train
+    // stopped under its bridge, #820).
+    return there >= groundY - STEP_DOWN_ASKED && there <= Math.min(groundY + BUILDING_STEP_UP, bodyHeadroom(this.collision, x, z, groundY));
   }
 
   /** Has this frame's walk left her wedged, where the frame began she was not? */

@@ -105,9 +105,10 @@ export interface TrainUnderVaultFacts {
   readonly headInStone: number;
   readonly headInStoneCases: readonly VaultLandingCase[];
   /**
-   * Landings frozen all eight ways stood on a car, her middle over it and her
-   * head clear: the coupling between two cars, a shape the train has wherever
-   * it stops, not the bridge's. Told apart from `trapped`, and counted.
+   * Landings frozen all eight ways in the gap between two cars, head clear —
+   * stood on a car with her middle over it, or her body reaching two cars at
+   * once: the coupling (#837), a shape the train has wherever it stops, not
+   * the bridge's. Told apart from `trapped`, and counted.
    */
   readonly onACarTrapped: number;
   readonly onACarCases: readonly VaultLandingCase[];
@@ -154,7 +155,15 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   const STEP = PLAYER_LONGEST_STEP;
   const bridgeList = world.train.bridges;
   // `ParkTrain` keeps where it stands to itself; a test stands it still.
-  const train = world.train as unknown as { distance: number; speed: number; carOffsets: number[]; placeCars(): void; route: { distanceNear(x: number, z: number): number } };
+  const train = world.train as unknown as {
+    distance: number;
+    speed: number;
+    carOffsets: number[];
+    placeCars(): void;
+    route: { distanceNear(x: number, z: number): number };
+    /** Each car's solid pieces, car by car: which car a piece belongs to. */
+    bodies: readonly { readonly boxes: readonly { readonly cx: number; readonly cz: number }[] }[];
+  };
   const keptDistance = train.distance;
   const keptSpeed = train.speed;
   const place = (distance: number): void => {
@@ -262,9 +271,14 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
         place(distance);
         placings += 1;
         const walkedFrom = new Set<string>();
-        const cars: { depthAt(x: number, z: number): number; topAt(x: number, z: number): number }[] = [];
+        // Every car piece, and which car it is (by where `placeCars` put it).
+        const carOf = new Map<string, number>();
+        train.bodies.forEach((body, i) => {
+          for (const box of body.boxes) carOf.set(`${box.cx},${box.cz}`, i);
+        });
+        const cars: { depthAt(x: number, z: number): number; topAt(x: number, z: number): number; car: number }[] = [];
         collision.forEachSolid((solid) => {
-          if (solid.kind === 'train engine' || solid.kind === 'train carriage') cars.push(solid);
+          if (solid.kind === 'train engine' || solid.kind === 'train carriage') cars.push({ depthAt: (x, z) => solid.depthAt(x, z), topAt: (x, z) => solid.topAt(x, z), car: carOf.get(`${solid.centreX},${solid.centreZ}`) ?? -1 });
         });
         for (let u = -s.span + 0.2; u <= s.span - 0.2 + 1e-9; u += 0.3) {
           for (const f of [-0.5, 0, 0.5]) {
@@ -309,10 +323,14 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
               if (p.y <= sample(p.x, p.z, -1e9) + 0.1) continue;
               upOff += 1;
               if (cars.some((car) => car.depthAt(p.x, p.z) > -R && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02)) onTrain += 1;
-              // Stood on a car with her middle over it, head clear: a trap
-              // there is the train's own shape (the coupling between two
-              // cars), met wherever it stops — told apart, and counted.
-              const onACar = headroom >= KID_HEIGHT - 1e-3 && cars.some((car) => car.depthAt(p.x, p.z) > 0 && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02);
+              // In the gap between two cars, head clear — stood on a car with
+              // her middle over it, or her body reaching two cars at once: a
+              // trap there is the train's own shape (the coupling, #837), met
+              // wherever it stops — told apart, and counted.
+              const touching = new Set(cars.filter((car) => car.depthAt(p.x, p.z) > -R).map((car) => car.car));
+              const onACar =
+                headroom >= KID_HEIGHT - 1e-3 &&
+                (touching.size >= 2 || cars.some((car) => car.depthAt(p.x, p.z) > 0 && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02));
               // Many drops come down on the same spot: walk from each once.
               const key = `${Math.round(p.x * 20)},${Math.round(p.y * 20)},${Math.round(p.z * 20)}`;
               if (walkedFrom.has(key)) continue;

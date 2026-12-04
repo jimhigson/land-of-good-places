@@ -180,7 +180,7 @@ export function liftOutOfSqueeze(collision: CollisionWorld, position: Vector3, h
   // Never higher than her head fits (`crackFloor`'s rule): under a railway
   // bridge's vault a squeeze between a stopped train's pieces put her up on
   // one with her head 2.7 cm into the stone, which no step could get out of.
-  const headroom = collision.ceilingOver(position.x, position.z, PLAYER_RADIUS, position.y + KID_HEIGHT - 1e-6, position.y) - KID_HEIGHT;
+  const headroom = bodyHeadroom(collision, position.x, position.z, position.y);
   for (const top of collision.topsReached(position.x, position.z, PLAYER_RADIUS, position.y)) {
     // Only what this flight came down past: never up onto a pylon she was
     // never over (seed 5: a ring of bushes round the Sky Cruiser's pylon).
@@ -213,8 +213,22 @@ export const STEP_DOWN_ASKED = 0.1;
  * ({@link perchFloor}) alike.
  */
 function topHolding(collision: CollisionWorld, x: number, z: number, above: number, standingY: number, reach: number): number {
-  const headroom = collision.ceilingOver(x, z, PLAYER_RADIUS, standingY + KID_HEIGHT - 1e-6, standingY) - KID_HEIGHT;
-  return collision.highestTopReached(x, z, PLAYER_RADIUS, above, Math.min(reach, headroom));
+  return collision.highestTopReached(x, z, PLAYER_RADIUS, above, Math.min(reach, bodyHeadroom(collision, x, z, standingY)));
+}
+
+/**
+ * **The highest her feet may be at `(x, z)` with all of her under what hangs
+ * over any of her**, asked by a child standing at `standingY` — world `y`, or
+ * `Infinity` where nothing hangs over her. The lowest underside over her body
+ * (`ceilingOver`, read as {@link riseUnder} reads it, from her feet's
+ * section) at or above her head, less her height. The one reading of "does
+ * she fit under it" for every rule that puts her somewhere higher than she
+ * stands: a landing ({@link crackFloor}), a lift out of a squeeze
+ * ({@link liftOutOfSqueeze}), a perch ({@link perchFloor}), and a squeeze's
+ * nearest fit (`Player.levelWith`).
+ */
+export function bodyHeadroom(collision: CollisionWorld, x: number, z: number, standingY: number): number {
+  return collision.ceilingOver(x, z, PLAYER_RADIUS, standingY + KID_HEIGHT - 1e-6, standingY) - KID_HEIGHT;
 }
 
 /**
@@ -244,7 +258,15 @@ export function perchFloor(collision: CollisionWorld, x: number, z: number, stan
   // as she would from the ground — not one that leaves her hanging in the air
   // over the crack, held there by the edge rule (seed 5's train stopped under
   // the bridge: held 16 cm under the fence's top and 21 cm under the plinth's).
-  const top = topHolding(collision, x, z, groundY + JUMP_CLEARANCE_GRACE, standingY, stepCeilingAt(x, z, standingY));
+  //
+  // And down to anything the step down was a step down from
+  // ({@link STEP_DOWN_ASKED}): a top only a little over the crack's floor
+  // holds her just as well, and asked only over the floor's jump grace, the
+  // top she stood on was not one (#792's seed 13, a stopped engine's roof
+  // under the arch: the roof 0.123 m over the floor under her middle, a
+  // higher piece beside it under a vault 1 cm over her head; every step read
+  // as down into a wedge, and she was frozen all eight ways).
+  const top = topHolding(collision, x, z, groundY + STEP_DOWN_ASKED, standingY, stepCeilingAt(x, z, standingY));
   return Number.isFinite(top) && top > groundY ? top : null;
 }
 

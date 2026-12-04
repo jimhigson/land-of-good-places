@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, bodyHeadroom, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -482,7 +482,11 @@ export class SimPlayer {
   /** `Player.levelWith`, name for name. */
   private levelWith(x: number, z: number, groundY: number): boolean {
     const there = this.sampleGround(x, z, groundY);
-    return there >= groundY - STEP_DOWN_ASKED && there <= groundY + BUILDING_STEP_UP;
+    // And never up onto a top her head does not fit under (`bodyHeadroom`):
+    // a squeeze beside a railway bridge's plinth was put up on the plinth,
+    // under the arch, with her head 8 cm into the stone (seed 0's train
+    // stopped under its bridge, #820).
+    return there >= groundY - STEP_DOWN_ASKED && there <= Math.min(groundY + BUILDING_STEP_UP, bodyHeadroom(this.collision, x, z, groundY));
   }
 
   /** `Player.walksIntoWedge`, name for name. */

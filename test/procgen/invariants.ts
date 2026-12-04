@@ -6554,9 +6554,13 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
  *
  * **Not yet held, counted and said on every run** — whoever fixes one turns
  * its count into a complaint here:
- * - **#837, the coupling between two cars.** Stood on a car with her head
- *   clear, frozen all eight ways: the train's own shape, met wherever it
- *   stops, not the bridge's.
+ * - **#837, the coupling between two cars.** In the gap between two cars
+ *   with her head clear — stood on a car with her middle over it, or her
+ *   body reaching two cars at once — frozen all eight ways: the train's own
+ *   shape, met wherever it stops, not the bridge's. (The second half came
+ *   with the parks #792 re-solved: on seeds 0, 10 and 12 the engine's tail
+ *   and the first carriage stop under the mouth, and she comes down on the
+ *   engine's edge, half in the carriage's tub.)
  * - **#838, nudges in the gap beside a stopped train.** A second's sprint
  *   nudged back more than her radius against the stick, a frame at a time,
  *   never a frame over a step: the squeeze and escort pushes in the gap #832's
@@ -6578,7 +6582,7 @@ const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
       `${c.headInStone} left her head in stone, ${c.wedged} wedged where the rescue's put-down finds nowhere (${c.rescued} more wedged that it moves clear: leavable), ${c.trapped} frozen all eight ways, ${c.overStep} walks with a frame over a step (${c.step.toFixed(3)} m) back against the stick (largest ${c.overStepWorst.toFixed(3)} m); ` +
       `not held here: ${c.lurched} walks with a frame over a step only the way she was going (an escort out of an overlap carrying her on; the largest frame of any walk ${c.lurchWorst.toFixed(3)} m), and out of a mouth, in the park, largest frame ${c.beyondWorst.toFixed(3)} m; ` +
       `NOT YET HELD (#838, the gap beside a stopped train): ${c.nudged} walks nudged her over ${c.radius} m back against the stick, a frame at a time${c.nudgedCases.length > 0 ? ` — e.g. ${c.nudgedCases.map((k) => `${link(k.landed)} at ${k.bearing}°`).join(', ')}` : ''}; ` +
-      `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) on a car frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
+      `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) in the gap between two cars frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
       `control: ring trapped ${c.control.ringTrapped}, wall push a nudge ${c.control.boxNudged}, long frames over a step ${c.control.longFrameSeen}; open floor trapped ${c.control.openTrapped} / nudged ${c.control.openNudged} / over a step ${c.control.openOverStep}\n`,
   );
   if (!c.control.ringTrapped) complaints.push('the control failed: a ring of posts she cannot leave did not read as a trap, so this instrument cannot be shown to see one');
