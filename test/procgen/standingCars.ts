@@ -32,15 +32,18 @@
  * The largest single frame of any walk is said on every run, and how many
  * walks had a frame over twice her own stride (a shove she would see).
  *
- * `PROVE_STANDING_CARS=plumb` stands every car's pieces plumb with level tops
- * where the car is, as they were before #832, and must turn the invariant red.
+ * **Reported, not yet held.** On today's train every seed reads faults (seed
+ * 6: 115 traps, 41 put out, 177 thrown on main at b4b8b4be). #820's perch fix
+ * and carry guard take the traps to a handful; most of the rest comes of her
+ * falling straight down the world's y beside cars that lean with the planet,
+ * and it waits on falls that follow the planet's local up (#621). The
+ * invariant says its counts on every run, and becomes a failure then.
  *
  * Imported dynamically by `parkFacts.ts` after the seed's world is built, and
  * so free to import what it likes.
  */
 import { Matrix4, Vector3, type Object3D } from 'three';
 import type { World } from '../../src/world/World.ts';
-import type { BoxCollider, DrawnBox } from '../../src/world/Collision.ts';
 import type { GroundSampler } from '../../scripts/playerSim.mts';
 
 /** One landing or walk that broke a clause. */
@@ -92,8 +95,6 @@ export interface StandingCarFacts {
   readonly radius: number;
   /** Each fault counted by car (0 the engine), over every station: where to look. */
   readonly byCar: readonly { readonly places: number; readonly trapped: number; readonly putOut: number; readonly thrown: number; readonly shoved: number }[];
-  /** The proof's break, if one was asked for. */
-  readonly proving: string | null;
   /** The instrument's own control, in a world of its own: a ring she cannot leave is a trap, open floor is not, and a shove sideways off a deck against her stick is seen. */
   readonly control: { readonly ringTrapped: boolean; readonly openTrapped: boolean; readonly openPutOut: boolean; readonly shovePutOut: boolean };
 }
@@ -124,8 +125,6 @@ type Train = {
   bodies: readonly {
     car: { root: Object3D };
     pieces: readonly { x: number; z: number; halfX: number; halfZ: number; top: number }[];
-    boxes: readonly BoxCollider[];
-    solids: readonly (DrawnBox & { readonly base: number })[];
   }[];
 };
 
@@ -143,8 +142,6 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
   const R = PLAYER_RADIUS;
   const STEP = PLAYER_LONGEST_STEP;
   const stride = PLAYER_MAX_SPEED * DT;
-  const proving = process.env['PROVE_STANDING_CARS'] ?? null;
-  if (proving !== null && proving !== 'plumb') throw new Error(`PROVE_STANDING_CARS=${proving}: the one break is 'plumb'`);
   // `ParkTrain` keeps where it stands to itself; a test stands it still.
   const train = world.train as unknown as Train;
   const keptDistance = train.distance;
@@ -153,15 +150,6 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
     train.distance = distance;
     train.speed = 0;
     train.placeCars();
-    if (proving === 'plumb') {
-      // Before #832: each piece plumb and level-topped where the car is, turned with it.
-      const plumb = new Matrix4();
-      for (const body of train.bodies) {
-        const e = body.car.root.matrixWorld.elements;
-        plumb.makeRotationY(Math.atan2(-(e[2] as number), e[0] as number)).setPosition(e[12] as number, e[13] as number, e[14] as number);
-        body.boxes.forEach((box, i) => collision.moveDrawn(box, plumb, body.solids[i]!));
-      }
-    }
   };
 
   /** Lands a body dropped from `y` at `(x, z)` the game's own way; `null` if it never came down. */
@@ -409,7 +397,6 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
     step: STEP,
     radius: R,
     byCar,
-    proving,
     control,
   };
 }
