@@ -1,4 +1,5 @@
 import type { Camera, Scene, WebGLRenderer } from 'three';
+import type { GamepadFrame } from '../core/input/InputSystem';
 
 /**
  * The mini-game contract.
@@ -51,6 +52,12 @@ export interface MiniGameInput {
   readonly holdReleased: boolean;
   /** The player asked to leave (Backspace, gamepad B, the ✕ on the overlay). */
   readonly quit: boolean;
+  /**
+   * A connected gamepad on its own, read once by the park's `InputSystem`:
+   * for a game with controls of its own (Keeb-Kerb) to walk, jump and act by
+   * pad without reading it a second time. Null while none is connected.
+   */
+  readonly pad: GamepadFrame | null;
 }
 
 export interface MiniGameFrame {

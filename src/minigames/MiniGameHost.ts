@@ -461,6 +461,7 @@ export class MiniGameHost {
       holdPressed: hold && !this.holdPrevious,
       holdReleased: !hold && this.holdPrevious,
       quit,
+      pad: this.input.gamepadFrame,
     };
     this.holdPrevious = hold;
     this.overlay.setHeld(hold);

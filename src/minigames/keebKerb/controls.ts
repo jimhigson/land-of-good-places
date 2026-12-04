@@ -1,4 +1,14 @@
+import type { GamepadFrame } from '../../core/input/InputSystem';
 import type { KeebInput } from './sim';
+
+/**
+ * A gamepad, as the park's `InputSystem` reads it (its one reader, handed to
+ * every mini-game as `frame.input.pad`): the stick or d-pad walks and, held
+ * down, swallows; A (the park's 'jump') jumps, floats and answers a card; X
+ * (its 'interact') inhales, spits and uses a power; Y (its 'photo') drops one.
+ * B stays the framework's: it leaves the game, as in every other.
+ */
+const PAD_TILT = 0.4;
 
 /**
  * **Keeb-Kerb's own reading of the keyboard and the thumb buttons.**
@@ -11,7 +21,7 @@ import type { KeebInput } from './sim';
  *
  * Keys: ← → or A D walk; Space, ↑, W or Z jump (press again in the air to
  * puff up and float); X, J or Shift inhale, and spit a star when full — or,
- * with a copy ability, tap to use it and hold to inhale; ↓ or S swallows
+ * with a copy ability, X only ever uses it (it never inhales); ↓ or S swallows
  * what she is holding (taking its ability); Q drops an ability.
  *
  * The thumb buttons never steer by rotation (GAME_DESIGN's CONTROL RULE): the
@@ -39,6 +49,10 @@ export interface KeebControls {
   takeStep(): number;
   /** True once a finger has touched one of the buttons (or `touch` said so). */
   readonly touchSeen: boolean;
+  /** This frame's gamepad (`frame.input.pad`), before anything reads; null with none connected. */
+  feedPad(pad: GamepadFrame | null): void;
+  /** A gamepad is connected: the thumb buttons step aside. */
+  readonly padConnected: boolean;
   /** Wires the left/right pad: the half of it a thumb is on is the way she walks. */
   attachPad(element: HTMLElement): void;
   attachButton(element: HTMLElement, role: ButtonRole): void;
@@ -59,6 +73,17 @@ export function createControls(touch: boolean): KeebControls {
   let actionLatch = false;
   let dropLatch = false;
   let downLatch = false;
+  /** The gamepad as last fed, and the frame before it, for its presses. */
+  interface PadHeld {
+    readonly move: number;
+    readonly jump: boolean;
+    readonly action: boolean;
+    readonly drop: boolean;
+    readonly down: boolean;
+  }
+  const PAD_IDLE: PadHeld = { move: 0, jump: false, action: false, drop: false, down: false };
+  let pad: PadHeld | null = null;
+  let padPrevious: PadHeld = PAD_IDLE;
   /** pointerId → where each thumb on the pad is: -1 left, 1 right, 0 on ▼. */
   const padPointers = new Map<number, number>();
   const buttonPointers: Record<ButtonRole, Set<number>> = { jump: new Set(), action: new Set(), drop: new Set() };
@@ -135,6 +160,7 @@ export function createControls(touch: boolean): KeebControls {
       if (RIGHT_KEYS.has(code)) move += 1;
     }
     for (const direction of padPointers.values()) move += direction;
+    if (pad) move += pad.move;
     return Math.max(-1, Math.min(1, move));
   }
 
@@ -152,10 +178,10 @@ export function createControls(touch: boolean): KeebControls {
     read(): KeebInput {
       const input = {
         move: axis(),
-        jump: jumpLatch || anyKey(JUMP_KEYS) || buttonPointers.jump.size > 0,
-        action: actionLatch || anyKey(ACTION_KEYS) || buttonPointers.action.size > 0,
-        drop: dropLatch || anyKey(DROP_KEYS) || buttonPointers.drop.size > 0,
-        down: downLatch || anyKey(DOWN_KEYS) || padDown(),
+        jump: jumpLatch || anyKey(JUMP_KEYS) || buttonPointers.jump.size > 0 || (pad?.jump ?? false),
+        action: actionLatch || anyKey(ACTION_KEYS) || buttonPointers.action.size > 0 || (pad?.action ?? false),
+        drop: dropLatch || anyKey(DROP_KEYS) || buttonPointers.drop.size > 0 || (pad?.drop ?? false),
+        down: downLatch || anyKey(DOWN_KEYS) || padDown() || (pad?.down ?? false),
       };
       jumpLatch = false;
       actionLatch = false;
@@ -178,6 +204,36 @@ export function createControls(touch: boolean): KeebControls {
 
     get touchSeen(): boolean {
       return touchSeen;
+    },
+
+    feedPad(frame: GamepadFrame | null): void {
+      if (!frame) {
+        pad = null;
+        padPrevious = PAD_IDLE;
+        return;
+      }
+      const now: PadHeld = {
+        move: Math.abs(frame.x) >= PAD_TILT ? Math.sign(frame.x) : 0,
+        jump: frame.held.has('jump'),
+        action: frame.held.has('interact'),
+        drop: frame.held.has('photo'),
+        down: frame.y <= -PAD_TILT,
+      };
+      // A press is latched like a key's, so one shorter than a step is still seen.
+      if (now.jump && !padPrevious.jump) {
+        jumpLatch = true;
+        confirmQueued = true;
+      }
+      if (now.action && !padPrevious.action) actionLatch = true;
+      if (now.drop && !padPrevious.drop) dropLatch = true;
+      if (now.down && !padPrevious.down) downLatch = true;
+      if (now.move !== 0 && now.move !== padPrevious.move) stepQueued = now.move;
+      pad = now;
+      padPrevious = now;
+    },
+
+    get padConnected(): boolean {
+      return pad !== null;
     },
 
     attachPad(element: HTMLElement): void {

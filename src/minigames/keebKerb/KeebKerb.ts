@@ -257,7 +257,12 @@ class KeebKerb implements MiniGame {
       this.leave();
       return;
     }
-    if (controls.touchSeen) hud.setTouch(true);
+    // A gamepad (the park's one reading of it) plays her too; while one is
+    // connected the thumb buttons and the key hint step aside, and come back
+    // when it is unplugged (Jim, 4 December).
+    controls.feedPad(frame.input.pad);
+    hud.setPad(controls.padConnected);
+    hud.setTouch(controls.touchSeen && !controls.padConnected);
 
     switch (this.phase) {
       case 'title': {
@@ -284,7 +289,7 @@ class KeebKerb implements MiniGame {
           hud.showCard({
             title: 'Hooray!',
             lines: [berryLine(sim.berries), `Next: ${LEVELS[next]!.name}`],
-            go: controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
+            go: controls.padConnected ? 'Press A to go on!' : controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
           });
         }
         const go = this.cardAnswered(controls, hud, CARD_LOCKOUT);
@@ -302,7 +307,7 @@ class KeebKerb implements MiniGame {
           hud.showCard({
             title: 'You did it!',
             lines: ['Keeb-Kerb made it all the way home.', 'Every level, done!'],
-            go: controls.touchSeen ? 'Tap to finish' : 'Space to finish',
+            go: controls.padConnected ? 'Press A to finish' : controls.touchSeen ? 'Tap to finish' : 'Space to finish',
           });
         }
         if (this.cardAnswered(controls, hud, FINALE_LOCKOUT)) this.leave();
@@ -357,7 +362,7 @@ class KeebKerb implements MiniGame {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
         // Every tip names what she presses on the screen she has: a key, or a button to tap.
-        const touch = this.controls?.touchSeen ?? false;
+        const touch = (this.controls?.touchSeen ?? false) && !(this.controls?.padConnected ?? false);
         if (event.kind === 'gain' && event.ability) this.hud?.say(touch ? ABILITY[event.ability].touchTip : ABILITY[event.ability].tip, 2.4);
         // A friend with a power in her cheeks: say how to take it, the first few times.
         if (event.kind === 'swallow' && event.ability && this.swallowTips < 3) {
