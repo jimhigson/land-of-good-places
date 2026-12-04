@@ -70,3 +70,30 @@ nice -n 15, one heavy job at a time, Node 26 first on PATH
   Only Player calls resolveMovement per frame; cost = a translate per gathered
   collider + bbox growth by |s|·Δh in the solid grid; sub-step budget must add
   |s|·|Δy|. Bench script: scratchpad/fit/bench.mts (WT=<worktree>).
+
+## Phase 1 result (4 Dec, all 16 seeds, head 6beea52a + report fix) — sent to the coordinator, WAITING FOR THE GO
+Reproduce: `for s in 0..15: LGP_SEED=$s OUT=…/seed-$s.json node … scripts/measure-collider-fit.mts`
+(~20 s a seed), then `node scripts/measure-collider-fit-report.mts …/seed-*.json`.
+- Walk surfaces: station platform worst +1.18 m (seed 13, lean = tilt 20.5°,
+  max 25.7°); carriage floor −0.26 m at build pose (12.3°; ≈0.57 m scaled to a
+  25.7° station). Known-good: FramePlate/FacadePlate ≤0.05 m, 0.0°; bridge deck 0.06.
+- Side drift (leans with the planet, footprint same at every height; over her
+  feet band 0.1–1.25 m): rail race trestle 0.80 m (34.7° at 33.2° tilt), boundary
+  wall 0.71, boundary pillar 0.70, tree 0.65, railway fence post 0.63, stall
+  booth 0.59, lamp post 0.58, sky cruiser pylon 0.56, station canopy post 0.56,
+  … wooden garden wall 0.42, bus shelter post 0.41, station bench 0.32, train
+  engine 0.33 (moving), train carriage 0.29 (moving).
+- Drawn plumb (footprint already right at every feet height): bridge parapet 339,
+  slide leg 148, bridge abutment 22, bush 765 — matches #820's finding.
+- Top lean (drawn top world-level): stall booth +0.57, reptile house roof −0.52,
+  library roof −0.47, stall awning −0.41, bridge arch +0.31 …
+- Placement medians (association-limited where meshes are merged): reptile house
+  0.62, fountain rim 0.63, boundary wall 0.35 — need eyes before trusting.
+- Cost baseline: resolveMovement 8.0–8.2 µs/call (seed 5, Player only, once a
+  frame) = 0.1% of 8.3 ms.
+- Side finding (indoor, not tilt; file don't fix): hotel stair treads' walk
+  surface 0.22 m under the drawn tread top at nosings (seed 0 (-601.1, 592.8):
+  sample 5.20 vs drawn 5.42/5.44).
+- Gaps: 36,494/61,968 tops not anchored (no drawn top within 0.3 m near the
+  middle) so unmeasured for top lean; canopies (banded above her feet) not
+  probed by sides.
