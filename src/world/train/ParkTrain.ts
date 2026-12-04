@@ -197,6 +197,16 @@ export const RIDER_RADIUS = NPC_RADIUS;
 const RIDER_TOP = CAR_FLOOR_Y + KID_HEIGHT;
 /** What the collision world files it as (`CollisionWorld.kinded`). */
 export const RIDER_KIND = 'train rider';
+/**
+ * **Where a seat's rider body waits while nobody sits in it**, metres east and
+ * south: far out of the park, where nothing goes. The body is moved there and
+ * back, never taken out of the world and put back. Either of those is a change
+ * to the park, and the route lattice patches for every change, so children
+ * sitting down and getting up cost two patches a session and a 29 ms frame of
+ * route-finding in CI (`check:nav-frame`). A move is not a change
+ * (`CollisionWorld.moveBox`).
+ */
+const RIDER_AWAY = 1e5;
 
 /** A car's pieces in the collision world, and the pieces they are. */
 interface CarBody {
@@ -290,10 +300,10 @@ export class ParkTrain implements GameSystem, TrainService {
   private readonly bodies: CarBody[] = [];
   /**
    * **A child riding is solid to her, as furniture is** (#826 review: "the
-   * player is not a ghost"). One body per seat, {@link RIDER_RADIUS} round it,
-   * in the world only while a child is carried in that seat
-   * ({@link carryPassengers}) and moved with its car every frame
-   * ({@link moveBodies}). Her walk meets it as it meets the carriage's side:
+   * player is not a ghost"). One body per seat, {@link RIDER_RADIUS} round it.
+   * It stands round the child only while a child is carried in that seat
+   * ({@link carryPassengers}), moved with the car every frame
+   * ({@link moveBodies}); otherwise it waits at {@link RIDER_AWAY}. Her walk meets it as it meets the carriage's side:
    * she cannot walk into a rider, and one she lands in she is put out of the
    * least way, as out of any solid — never further than touching, which the
    * crowd's push-apart shoved her (#817: 1.52 m, off the carriage), and never
@@ -304,7 +314,7 @@ export class ParkTrain implements GameSystem, TrainService {
    * not land on anybody's head.
    */
   private readonly riderBodies: BoxCollider[] = [];
-  /** Is {@link riderBodies}' body in the world, by seat? */
+  /** Is {@link riderBodies}' body round a child riding, by seat (rather than {@link RIDER_AWAY})? */
   private readonly riderIn: boolean[] = [];
   /**
    * **Ahead of the train beside a platform, how far off the line's middle a
@@ -529,12 +539,11 @@ export class ParkTrain implements GameSystem, TrainService {
       this.trainTop = Math.max(this.trainTop, highestTop(pieces));
       if (car === this.locomotive) this.platformAhead = widestHalf(pieces) + PLATFORM_HAND;
     }
-    // Registered once, out of the world until a child sits down (the owl's way, `LibraryOwl.body`).
+    // Registered once, away until a child sits down (`RIDER_AWAY`).
     for (let i = 0; i < this.seats.length; i += 1) {
       const body = collision.kinded(RIDER_KIND, () =>
-        collision.toppedNarrow(0, () => collision.addMovingBox(0, 0, 0, 0, 0, RIDER_TOP, PIECE_BASE, RIDER_RADIUS)),
+        collision.toppedNarrow(0, () => collision.addMovingBox(RIDER_AWAY, RIDER_AWAY, 0, 0, 0, RIDER_TOP, PIECE_BASE, RIDER_RADIUS)),
       );
-      collision.removeBox(body);
       this.riderBodies.push(body);
       this.riderIn.push(false);
     }
@@ -1153,9 +1162,9 @@ export class ParkTrain implements GameSystem, TrainService {
   }
 
   /**
-   * **Each seat's rider body in the world exactly while a child is carried
-   * there** ({@link riderBodies}) — asked of {@link aboard} once it has been
-   * brought up to date.
+   * **Each seat's rider body round the child exactly while a child is carried
+   * there, and away otherwise** ({@link riderBodies}, {@link RIDER_AWAY}).
+   * Asked of {@link aboard} once that is up to date.
    */
   private seatRiders(): void {
     for (let i = 0; i < this.seats.length; i += 1) {
@@ -1164,10 +1173,8 @@ export class ParkTrain implements GameSystem, TrainService {
       const body = this.riderBodies[i];
       if (!body || ridden === this.riderIn[i]) continue;
       this.riderIn[i] = ridden;
-      if (ridden) {
-        this.collision.restoreBox(body);
-        this.moveRiderBody(i);
-      } else this.collision.removeBox(body);
+      if (ridden) this.moveRiderBody(i);
+      else this.collision.moveBox(body, RIDER_AWAY, RIDER_AWAY, 0, body.topHeight, body.baseHeight);
     }
   }
 

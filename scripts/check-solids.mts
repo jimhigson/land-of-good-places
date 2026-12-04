@@ -489,7 +489,7 @@ collision.forEachSolid((solid) => {
   if (solid.moving) movingBodies += 1;
   else solids.push(solid);
 });
-note(`${movingBodies} moving bodies (the train's engine and carriages) are not in the census (4, and 2 and 6 over what it reached), clauses 1, 5, 9 and 10, or the jet pack's report — they move; clause 13 asks them, standing and moving. Until clause 8 first runs the train they stand out of the park, so nothing before it meets them`);
+note(`${movingBodies} moving bodies (the train's engine and carriages, and a body for a child riding in each of its seats, away until one sits there) are not in the census (4, and 2 and 6 over what it reached), clauses 1, 5, 9 and 10, or the jet pack's report — they move; clause 13 asks them, standing and moving. Until clause 8 first runs the train they stand out of the park, so nothing before it meets them`);
 // **The park without the train in it**, for every clause before 8: its bodies
 // stood far out of the park until clause 8's first frame, when the train places
 // them again itself (`ParkTrain.moveBodies`, every frame). Left where the park
