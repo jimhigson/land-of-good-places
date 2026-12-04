@@ -1745,6 +1745,7 @@ export function judgedReading(world: ShotWorld, subjects: readonly Object3D[], c
     const sphere = geometry.boundingSphere;
     reading.push(sphere ? sphere.radius : null, sphere?.center.x, sphere?.center.y, sphere?.center.z);
     const box = geometry.boundingBox;
+    // flat-ok: the box's six numbers recorded as they stand, to see whether it changed; no height is read from it
     reading.push(box ? box.min.x : null, box?.min.y, box?.min.z, box?.max.x, box?.max.y, box?.max.z);
     for (const material of Array.isArray(child.material) ? child.material : [child.material]) reading.push(material, material.side);
     if (child instanceof InstancedMesh) reading.push(child.count, child.instanceMatrix.version);
