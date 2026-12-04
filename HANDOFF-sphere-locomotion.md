@@ -17,7 +17,9 @@ her airborne motion to follow the local up). #621's branch is
 - #820 (`fix/bridge-abutment-slot`, `a44b39a2ce66c340a`): carry guard in
   `resolveMovement` (one resolve per frame), `riseUnder` gains `radius` and uses
   `ceilingOver`. Rebase when it merges; keep the pre-rise feet as the ceiling section.
-- #826 MERGED to main (6c92ac0d) — `Player.resolveMove`. Rebase onto it next.
+- #826 MERGED to main (6c92ac0d) — `Player.resolveMove`. REBASED onto it: resolveMove
+  takes `from` (in flight: previousPosition.y) and sets resolvedFeet post-resolve.
+- PR **#842** (draft). Mutation worktree `.claude/worktrees/sphere-mut` (detached; remove at end).
 
 ## Design (final)
 
@@ -64,10 +66,13 @@ Used by Player, NpcCharacter, SimPlayer.
 - [x] gravity.ts owner + unit tests (test/entities/gravity.test.ts, shard 6)
 - [x] SimPlayer, Player, NpcCharacter
 - [x] check:radial-hop, check:walk-metric, check:npc-hop (red on main, green here), in shard 1
-- [ ] deck-fallthrough rim run green (in progress)
-- [ ] rebase onto main (#826 resolveMove)
-- [ ] mutation table
-- [ ] unit-world #832 clauses (radial fall beside a 26° box: push ~0, never wedged/perched; world-y + held-lag variants red; maxShear-0 control)
+- [x] deck-fallthrough rim run green (ceilings -60/60/-157: 1.400, 127: 1.600, each = prediction)
+- [x] rebase onto main (#826 resolveMove)
+- [ ] mutation table (scratchpad mutate.py, running)
+- [x] unit-world #832 clause: test/collision/radialFallBesideLean.test.ts. 60 fps: push <1 mm,
+  wedge 0.0119 (landing frame) <= WEDGE_DEPTH. world-y 0.5214 m, held-lag 0.0493 m. NOT asserted:
+  12 fps downhill wedge 0.1475, 30 fps 0.0618 (landing give-back lag) — report to #832.
+- check:flat-primitives: FLAT_UP and the horizon guard marked flat-ok; 3 baseline entries removed.
 - [ ] validate:parks / test:procgen / check:solids / solids-park / full check / build
 - [ ] frame cost
 - [ ] PR, preview (/spawn near rim), close #621
