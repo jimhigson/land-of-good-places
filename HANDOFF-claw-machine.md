@@ -267,3 +267,12 @@ Engine costs found (report, not ours): Player.endRide -> putDownSpot/OpenFloor 2
 and one 28-29 ms frame at boot with or without our warm; Highlights shell build ~6-8 ms at boot.
 NEXT: guard in check:claw-machine-browser (no frame Play->home over 3x8.33 = 25 ms, like nav-frame's 3x),
 prove red with warm removed; prod re-measure; render-budget ceiling 103,620 no headroom; PR body; CI.
+Guard (uncommitted until the runs finish, then committed): check:claw-machine-browser boots `?perf=1`,
+watchFrames() at Play (forced GC first, perf ring copied every 1 s, game.tick + claw update/applyCamera
+wrapped; Player.endRide timed apart as the engine's), framesHeld() at home:
+- FRAME_LIMIT_MS = 3 x FRAME_BUDGET_MS = 25 ms on perf cpu minus the put-down; CLAW_SHARE_LIMIT_MS = 8.33.
+- 1x green: frame worst 6.0-7.0, share 4.4-4.8, put-down 3.6-3.7. 1x warm removed: share 12.4-13.1 RED
+  (3-4 over), frame 13.3-14.0 (not red at 1x). 4x warm removed: frame 57-67 RED, share 52-61 RED;
+  4x green: frame 20.7-20.9 (put-down 15.5-15.7 inside it before it was taken off), share 5.3-7.9.
+- CHECK_CLAW_MACHINE_THROTTLE knob added for the 4x proof.
+Render budget: arcade entry draws 95 / tris 103,620, `triHeadroom: 1`, per-part table in the comment.

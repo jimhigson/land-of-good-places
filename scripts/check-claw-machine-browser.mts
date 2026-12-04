@@ -27,18 +27,27 @@
  *
  * `CHECK_CLAW_MACHINE_URL` is the server (`with-dev-server` sets it) — the dev
  * server, because the check reads the dev-only `window.game`.
- * `CHECK_CLAW_MACHINE_ONLY=desktop|phone` runs one half. Screenshots go to
+ * `CHECK_CLAW_MACHINE_ONLY=desktop|phone` runs one half;
+ * `CHECK_CLAW_MACHINE_THROTTLE=4` plays the rounds under the phone stand-in's
+ * CPU throttle. Screenshots go to
  * `CHECK_CLAW_MACHINE_SHOTS` (default `/tmp/check-claw-machine`).
  */
 import { mkdirSync } from 'node:fs';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_CLAW_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
 import { CLAW_GLASS_TOP_Y } from '../src/world/arcade/clawMachineDimensions.ts';
+import { FRAME_BUDGET_MS } from '../src/core/perfProbe.ts';
 
 const BASE = (process.env.CHECK_CLAW_MACHINE_URL ?? 'http://127.0.0.1:5951').replace(/\/$/, '');
 const SHOTS = process.env.CHECK_CLAW_MACHINE_SHOTS ?? '/tmp/check-claw-machine';
 const ONLY = process.env.CHECK_CLAW_MACHINE_ONLY ?? '';
+/**
+ * A CPU throttle for the round, from Play to home — `4` is the repo's phone
+ * stand-in (`docs/perf`). Off (1) in the gate: what a busy runner does to the
+ * frame limit is its margin's to absorb, not a multiplier's.
+ */
+const THROTTLE = Number(process.env.CHECK_CLAW_MACHINE_THROTTLE ?? 1);
 const SEED = CANONICAL_PARK_SEED;
 /** A cold dev server builds the park on first visit; the other served checks allow the same. */
 const BOOT_TIMEOUT_MS = 240_000;
@@ -112,6 +121,173 @@ interface ClawState {
  */
 async function programs(page: Page): Promise<number> {
   return page.evaluate(() => (globalThis as { game?: any }).game.engine.renderer.info.programs.length as number);
+}
+
+/**
+ * **The longest frame she may see from Play to home**: three of the game's
+ * 8.3 ms frames (`FRAME_BUDGET_MS`, 120 fps), main-thread work as `?perf=1`
+ * counts it (`cpu`: the tick and its render calls). Three, as
+ * `check:nav-frame` allows its own budget three times over, so that a busy
+ * CI runner — a software renderer, a neighbour on the VM, a collection — does
+ * not fail a build for reasons that are not this machine. What it is for is
+ * the close-up's first solve landing in one frame: 161 ms on an M4 Pro (612
+ * under the phone stand-in's 4x throttle) when it cast every ray at the
+ * machine's 25,000 baked triangles in one go.
+ */
+const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
+
+/**
+ * **The machine's own share of any one frame from Play to home** — its
+ * `update` and its camera (`applyCamera`: the close-up's solve, a slice a
+ * frame, and its flight): at most one frame's budget. The solve may take
+ * `SOLVE_BUDGET_MS` (4 ms) of a frame and then finishes the step it is on,
+ * which is a few rays once the room is cut into pieces ahead of time
+ * (`ClawCamera.warm`, under the cover into the room) and was a sample's six
+ * rays at the whole of the machine without that. This is the number a
+ * slow runner cannot move much — the 4 ms is wall clock — and the one that
+ * sees the warm-up go. Her put-down when she is let go is timed apart: it is
+ * the engine's, every ride's (`Player.endRide`).
+ *
+ * Proved red with the warm-up removed (`warmCamera` never called), dev
+ * server, M4 Pro, seed 5, 4 Dec 2026: the machine's own worst frame 14.9 ms
+ * desktop and 13.0 ms phone, 4 and 3 frames over (the whole frame's worst
+ * 16.0 and 14.3, under {@link FRAME_LIMIT_MS}), against 4.8 and 4.2 with it
+ * (whole frames 6.2 and 6.6). Under the 4x throttle
+ * (`CHECK_CLAW_MACHINE_THROTTLE=4`) without it, the whole frame's worst was
+ * 57.2 and 67.2 ms, 6 and 7 over; with it, 20.7 and 20.9 — her put-down,
+ * 15.5 ms of it, then still counted.
+ */
+const CLAW_SHARE_LIMIT_MS = FRAME_BUDGET_MS;
+
+/** Each page's DevTools session while its frames are watched ({@link watchFrames}). */
+const sessions = new Map<Page, CDPSession>();
+
+/**
+ * Starts recording every frame from now: `?perf=1`'s records (copied out of
+ * its ring every second, so a long round loses none) and, per tick, the time
+ * spent in the machine's own `update` and `applyCamera`. A full collection
+ * first, so that the old generation a boot leaves behind is not swept on a
+ * frame of the round — the round's own garbage is young and cheap, and is
+ * counted.
+ */
+async function watchFrames(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('HeapProfiler.collectGarbage');
+  // Held open until home: a session's emulation goes with it.
+  if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
+  sessions.set(page, cdp);
+  await page.evaluate(() => {
+    const w = globalThis as any;
+    const game = w.game;
+    const claw = game.world.arcade.clawMachine;
+    if (!w.__clawShareWrapped) {
+      w.__clawShareWrapped = true;
+      let spent = 0;
+      let engine = 0;
+      // Her put-down when she is let go is the engine's, every ride's (`Player.endRide` →
+      // `putDownSpot`): 2.4–3.2 ms on an M4 Pro at the stand. Timed, and not counted as the machine's.
+      const player = game.player;
+      const endRide = player.endRide;
+      player.endRide = function (this: unknown, ...args: unknown[]) {
+        const from = performance.now();
+        try {
+          return endRide.apply(this, args);
+        } finally {
+          engine += performance.now() - from;
+        }
+      };
+      for (const key of ['update', 'applyCamera']) {
+        const own = claw[key];
+        claw[key] = function (this: unknown, ...args: unknown[]) {
+          const from = performance.now();
+          try {
+            return own.apply(this, args);
+          } finally {
+            spent += performance.now() - from;
+          }
+        };
+      }
+      const tick = game.tick;
+      game.tick = function (this: unknown, ...args: unknown[]) {
+        spent = 0;
+        engine = 0;
+        const t = performance.now();
+        try {
+          return tick.apply(this, args);
+        } finally {
+          const watch = w.__clawWatch;
+          if (watch?.on) watch.shares.push({ t, ms: spent - engine, engine, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
+        }
+      };
+    }
+    const watch = { on: true, from: performance.now(), frames: new Map<number, { t: number; cpu: number }>(), shares: [] as unknown[], timer: 0 };
+    const copy = (): void => {
+      for (const frame of w.__perf.frames()) if (frame.t >= watch.from && !frame.held) watch.frames.set(frame.t, { t: frame.t, cpu: frame.cpu });
+    };
+    watch.timer = setInterval(copy, 1000);
+    (watch as any).copy = copy;
+    w.__clawWatch = watch;
+  });
+}
+
+/** Stops the recording and holds the frames from Play to home to {@link FRAME_LIMIT_MS} and {@link CLAW_SHARE_LIMIT_MS}. */
+async function framesHeld(page: Page, label: string): Promise<void> {
+  const cdp = sessions.get(page);
+  if (cdp) {
+    if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await cdp.detach();
+    sessions.delete(page);
+  }
+  if (THROTTLE > 1) label = `${label} at ${THROTTLE}x`;
+  const { frames, shares } = await page.evaluate(() => {
+    const watch = (globalThis as any).__clawWatch;
+    watch.copy();
+    clearInterval(watch.timer);
+    watch.on = false;
+    return { frames: [...watch.frames.values()] as { t: number; cpu: number }[], shares: watch.shares as { t: number; ms: number; engine: number; at: string }[] };
+  });
+  // Each frame's tick: the first begun at or after the frame's start, and inside it — the probe
+  // stamps the frame just before it calls the tick (`Game`'s loop under `?perf=1`).
+  shares.sort((a, b) => a.t - b.t);
+  const tickOf = (frame: { t: number; cpu: number }): { t: number; ms: number; engine: number; at: string } | null => {
+    let low = 0;
+    let high = shares.length - 1;
+    let found = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if ((shares[mid]?.t ?? -Infinity) >= frame.t) {
+        found = mid;
+        high = mid - 1;
+      } else low = mid + 1;
+    }
+    const tick = shares[found];
+    return tick && tick.t <= frame.t + frame.cpu ? tick : null;
+  };
+  // Her put-down is the engine's (above): timed apart, and taken off the frame it lands in.
+  const counted = frames.map((frame) => {
+    const tick = tickOf(frame);
+    return { frame, tick, ms: frame.cpu - (tick?.engine ?? 0) };
+  });
+  const sorted = counted.map((entry) => entry.ms).sort((a, b) => a - b);
+  const worst = counted.reduce<(typeof counted)[number] | null>((most, entry) => (most === null || entry.ms > most.ms ? entry : most), null);
+  const p99 = sorted[Math.floor(sorted.length * 0.99)] ?? NaN;
+  const over = counted.filter((entry) => entry.ms > FRAME_LIMIT_MS).length;
+  const unmatched = counted.filter((entry) => entry.tick === null).length;
+  say(
+    frames.length > 100 && worst !== null && over === 0 && unmatched === 0,
+    `${label}: no frame from Play to home over ${FRAME_LIMIT_MS.toFixed(1)} ms of main-thread work (3 × the ${FRAME_BUDGET_MS.toFixed(2)} ms frame): ` +
+      `worst ${worst ? worst.ms.toFixed(1) : 'none'} ms${worst?.tick ? ` (${worst.tick.at}; the machine's own ${worst.tick.ms.toFixed(1)} ms)` : ''}, ` +
+      `p99 ${p99.toFixed(1)} ms, ${over} over, of ${frames.length} frames${unmatched > 0 ? `; ${unmatched} with no tick recorded` : ''}`,
+  );
+  const most = shares.reduce<{ t: number; ms: number; at: string } | null>((top, share) => (top === null || share.ms > top.ms ? share : top), null);
+  const shareOver = shares.filter((share) => share.ms > CLAW_SHARE_LIMIT_MS).length;
+  const putDown = Math.max(0, ...shares.map((share) => share.engine));
+  say(
+    shares.length > 100 && most !== null && shareOver === 0,
+    `${label}: the machine's own work stays inside one ${CLAW_SHARE_LIMIT_MS.toFixed(2)} ms frame on every frame from Play to home: ` +
+      `worst ${most ? most.ms.toFixed(1) : 'none'} ms${most ? ` (${most.at})` : ''}, ${shareOver} over, of ${shares.length} frames ` +
+      `(her put-down when let go, the engine's, ${putDown.toFixed(1)} ms, not counted)`,
+  );
 }
 
 async function state(page: Page): Promise<ClawState> {
@@ -227,7 +403,8 @@ async function onPage(page: Page, x: number, y: number, z: number): Promise<{ x:
 }
 
 async function boot(page: Page, path: string): Promise<void> {
-  await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`);
+  // `?perf=1`: the game's own frame records ({@link watchFrames}).
+  await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1`);
   await page.waitForFunction(
     () => {
       const g = (globalThis as { game?: any }).game;
@@ -433,6 +610,7 @@ async function desktopRun(context: BrowserContext): Promise<void> {
     await page.screenshot({ path: `${SHOTS}/desktop-1-selected.png` });
     if (!play) return;
     const linkedBefore = await programs(page);
+    await watchFrames(page);
     await page.mouse.click(play.x + play.width / 2, play.y + play.height / 2);
     s = await until(page, (now) => now.playing, 30_000);
     say(s.playing, 'the chip walked her to the machine and started the game');
@@ -472,6 +650,7 @@ async function desktopRun(context: BrowserContext): Promise<void> {
       'desktop-3',
       true,
     );
+    await framesHeld(page, 'desktop');
     await page.screenshot({ path: `${SHOTS}/desktop-4-home.png` });
     const linkedAfter = await programs(page);
     say(linkedAfter === linkedBefore, `no shader program is linked between Play and home, her dissolve included (${linkedBefore} before, ${linkedAfter} after)`);
@@ -522,6 +701,7 @@ async function phoneRun(context: BrowserContext): Promise<void> {
     await page.screenshot({ path: `${SHOTS}/phone-1-at-the-machine.png` });
     if (!play) return;
     const linkedBefore = await programs(page);
+    await watchFrames(page);
     await page.touchscreen.tap(play.x + play.width / 2, play.y + play.height / 2);
     s = await until(page, (now) => now.playing, 5000);
     say(s.playing, 'a tap on Play starts the game');
@@ -565,6 +745,7 @@ async function phoneRun(context: BrowserContext): Promise<void> {
       'phone-4',
       false,
     );
+    await framesHeld(page, 'phone');
     await page.screenshot({ path: `${SHOTS}/phone-5-home.png` });
     const linkedAfter = await programs(page);
     say(linkedAfter === linkedBefore, `no shader program is linked between Play and home, her dissolve included (${linkedBefore} before, ${linkedAfter} after)`);
