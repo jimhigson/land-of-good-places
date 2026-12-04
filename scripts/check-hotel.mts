@@ -63,6 +63,9 @@ import { circleBoundary } from '../src/world/boundary.ts';
 import { HotelCinematic, MIN_SHOT_DISTANCE } from '../src/world/hotel/cinematic.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
+import { visibleBounds, visibleReachXZ } from '../src/art/style/measure.ts';
+import { PET_KINDS } from '../src/art/models/pets.ts';
+import { JUMP_CLEARANCE_GRACE } from '../src/world/Collision.ts';
 import { BED_MATTRESS_TOP, STAIR_RAIL_RADIUS } from '../src/art/models/hotelAssets.ts';
 import {
   CAMERA_DISTANCE,
@@ -527,7 +530,11 @@ const mustBeMountable: readonly [string, number, number, number][] = [
   ['a lobby sofa', LOBBY.originX + 5.9, LOBBY.originZ + 4.8 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT, SOFA_SEAT_TOP],
   ['the buffet counter', BREAKFAST.originX + 1.5, BREAKFAST.originZ - 7.4, BUFFET_TOP],
   ['a breakfast table', BREAKFAST.originX - 6.4, BREAKFAST.originZ + 6.2, 0.74],
-  ['a Floor 50 pet plinth', CORRIDOR.originX - 7.5, CORRIDOR.originZ - CORRIDOR.halfZ + 1.4, 0.4],
+  // Not a Floor 50 pet plinth, any more: a pet stands on its middle, and no
+  // child fits beside one (her radius and the slimmest pet's reach, the
+  // bunny's 0.46 m, are more than the plinth's 0.95), so its top was only ever
+  // reached by standing inside the pet (review of #801). Probe 34 walks and
+  // hops at every statue and holds her out of it.
 ];
 for (const [what, x, z, top] of mustBeMountable) {
   const atop = deflectionAt(x, top + 0.05, z);
@@ -5631,6 +5638,156 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       '    (a pocket is aimed at only where a body fits at a lattice cell\'s centre; a nook narrower than that is reached ' +
       'only by the walks aimed at its neighbours, and a wedge there lets go of her — `Player`\'s WEDGE_SECONDS)\n',
   );
+}
+
+/**
+ * Probe 34: **a corridor statue is solid as drawn, whichever way she comes at
+ * it** (review of #801).
+ *
+ * The plinth was each statue's only solid, and at 0.4 m it is under the step
+ * she walks up, so she stepped onto the puff's plinth and stood 0.83 m from its
+ * axis, inside the puff. With a real `Player` on the built corridor, for every
+ * statue found by name in the drawn corridor (`hotel.petStatue.<kind>`, built by
+ * `petStatue`), never typed here:
+ *
+ * - **the pet as drawn**: how far it reaches from its axis (`visibleReachXZ` on
+ *   the figure stood on the plinth — the drawing, not the collider) and its
+ *   drawn top;
+ * - **she walks at its axis** from 2 m out, and **hops at it** from 1.75 m
+ *   out (onto the plinth, as the review did), on five bearings across the open
+ *   side, ±30° (the wall is behind it, and the gaps between plinths are
+ *   narrower than she is), the stick held toward the axis for 2 s;
+ * - on **every frame** her feet are under the pet's top by more than the jump's
+ *   grace, her centre keeps her radius clear of the pet, less 2 cm for the
+ *   solver's give.
+ *
+ * **The control, first**: the same marches aimed at open floor 1.6 m into the
+ * corridor in front of each statue must arrive within 0.1 m of it, so a statue
+ * stopping her is the statue's doing, not a march that never got there. And
+ * every march must start where it says: a start with something on it puts her
+ * down elsewhere, and that march is not the one described. Both caught the
+ * first draft: she was stood on her start still carrying the last march's
+ * speed, and slid as far as 0.83 m off it.
+ */
+{
+  const STATUE_PREFIX = 'hotel.petStatue.';
+  const GIVE = 0.02;
+  const corridorShell = hotel.hotelRoot.children.find((child) => child.name === `hotel:${CORRIDOR.space}`);
+  const statues: { kind: string; x: number; z: number; reach: number; top: number }[] = [];
+  corridorShell?.updateMatrixWorld(true);
+  corridorShell?.traverse((object) => {
+    if (!object.name.startsWith(STATUE_PREFIX)) return;
+    const figure = object.children.find((child) => !(child instanceof Mesh));
+    if (!figure) return;
+    const at = object.getWorldPosition(new Vector3());
+    statues.push({
+      kind: object.name.slice(STATUE_PREFIX.length),
+      x: at.x,
+      z: at.z,
+      reach: visibleReachXZ(figure),
+      top: figure.position.y + visibleBounds(figure).top,
+    });
+  });
+  if (statues.length !== PET_KINDS.length) {
+    problems.push(
+      `probe 34: found ${statues.length} corridor statue(s) named ${STATUE_PREFIX}<kind> where PET_KINDS has ${PET_KINDS.length} — ` +
+        'the probe cannot find what it measures',
+    );
+  } else {
+    collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, CORRIDOR.originX, CORRIDOR.originZ));
+    const bearings = [-30, -15, 0, 15, 30].map((degrees) => (degrees * Math.PI) / 180);
+    const marches = [
+      { how: 'walks', from: 2, hop: false },
+      { how: 'hops', from: 1.75, hop: true },
+    ] as const;
+    /** Where {@link march}'s closest frame had her, as a link that stands her there. */
+    let closestAt = '';
+    /** One march at (`tx`, `tz`) from `from` m out along `bearing`: the closest her centre came on any frame her feet were under `under`. */
+    /** Marches whose start was not where she was stood: something was there, so the march is not the one described. */
+    const misplaced: string[] = [];
+    const march = (tx: number, tz: number, bearing: number, from: number, hop: boolean, under: number): number => {
+      const startX = tx + Math.sin(bearing) * from;
+      const startZ = tz + Math.cos(bearing) * from;
+      // Still, first: `standBody` moves her but keeps her speed, and the last
+      // march (or probe 33's) left her running — she slid 0.75 m off her start.
+      trapBody.velocity.set(0, 0, 0);
+      standBody(startX, 0, startZ);
+      const off = Math.hypot(trapBody.position.x - startX, trapBody.position.z - startZ);
+      if (off > 0.05) {
+        misplaced.push(`local (${(startX - CORRIDOR.originX).toFixed(2)}, ${(startZ - CORRIDOR.originZ).toFixed(2)}) put her ${off.toFixed(2)} m away`);
+      }
+      let closest = Infinity;
+      closestAt = 'never under';
+      const look = (): boolean => {
+        const gap = Math.hypot(trapBody.position.x - tx, trapBody.position.z - tz);
+        if (trapBody.position.y < under && gap < closest) {
+          closest = gap;
+          const { x, y, z } = trapBody.position;
+          closestAt = `/spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;
+        }
+        return false;
+      };
+      look();
+      driveBody(2, -Math.sin(bearing), -Math.cos(bearing), hop, look, 1);
+      return closest;
+    };
+    // The control: open floor 1.6 m in front of each statue.
+    let controlWorst = 0;
+    let controlWorstLine = 'none';
+    for (const statue of statues) {
+      for (const bearing of bearings) {
+        for (const { how, from, hop } of marches) {
+          const closest = march(statue.x, statue.z + 1.6, bearing, from, hop, Infinity);
+          if (closest > controlWorst) {
+            controlWorst = closest;
+            controlWorstLine =
+              `she ${how} at open floor 1.6 m in front of the ${statue.kind} statue from ${from} m out on a bearing of ` +
+              `${((bearing * 180) / Math.PI).toFixed(0)}° and gets no nearer than ${closest.toFixed(2)} m, closest at ${closestAt}`;
+          }
+        }
+      }
+    }
+    const controlled = controlWorst <= 0.1 && misplaced.length === 0;
+    if (controlWorst > 0.1) {
+      problems.push(
+        `probe 34 CONTROL FAILED: ${controlWorstLine}, so a march stopping short of a statue would say nothing about the statue`,
+      );
+    }
+    const inside: string[] = [];
+    let worstMargin = Infinity;
+    let worstLine = 'none';
+    let counted = 0;
+    for (const statue of statues) {
+      const keep = statue.reach + PLAYER_RADIUS;
+      for (const bearing of bearings) {
+        for (const { how, from, hop } of marches) {
+          counted += 1;
+          const closest = march(statue.x, statue.z, bearing, from, hop, statue.top - JUMP_CLEARANCE_GRACE);
+          const margin = closest - keep;
+          const line =
+            `she ${how} at the ${statue.kind} statue from ${from} m out on a bearing of ${((bearing * 180) / Math.PI).toFixed(0)}° ` +
+            `and comes within ${closest.toFixed(3)} m of its axis, against its reach ${statue.reach.toFixed(3)} m and her radius ` +
+            `${PLAYER_RADIUS} m (${(margin * 100).toFixed(1)} cm)`;
+          if (margin < worstMargin) {
+            worstMargin = margin;
+            worstLine = line;
+          }
+          if (margin < -GIVE) inside.push(`${line} — inside the ${statue.kind}, at ${closestAt}`);
+        }
+      }
+    }
+    if (inside.length > 0) {
+      problems.push(`probe 34: ${inside.length} of ${counted} marches at a corridor statue put her inside the pet:\n      ${inside.join('\n      ')}`);
+    }
+    if (misplaced.length > 0) {
+      problems.push(`probe 34: ${misplaced.length} march(es) could not start where they say — ${misplaced.slice(0, 4).join('; ')}`);
+    }
+    collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ));
+    process.stderr.write(
+      `probe 34 statues — ${controlled ? `${statues.length} statues, ${counted} marches (a walk and a hop on ${bearings.length} bearings each)` : 'ASSERTS NOTHING: the control failed'}; ` +
+        `closest: ${worstLine}; control: marches at open floor came within ${controlWorst.toFixed(3)} m of it\n`,
+    );
+  }
 }
 
 // ----------------------------------------------------------------- report
