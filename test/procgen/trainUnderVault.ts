@@ -78,8 +78,9 @@ export interface TrainUnderVaultFacts {
   readonly trappedCases: readonly VaultLandingCase[];
   /**
    * Walks in which one frame under the bridge moved her further than a step
-   * (`PLAYER_LONGEST_STEP`), whichever way — further than she can move
-   * herself, so something threw her — and the largest such frame.
+   * (`PLAYER_LONGEST_STEP`) and any way back against the stick — further than
+   * she can move herself, the way she did not ask: a throw — and the largest
+   * such frame.
    */
   readonly overStep: number;
   readonly overStepWorst: number;
@@ -92,6 +93,14 @@ export interface TrainUnderVaultFacts {
    */
   readonly nudged: number;
   readonly nudgedCases: readonly VaultLandingCase[];
+  /**
+   * Walks with a frame over a step only the way she was going — a push out
+   * of an overlap carrying her on (`resolve`'s escort, within its carry
+   * guard's step plus twice the overlap) — and the largest frame of any walk
+   * under the bridge. Counted, not held: never against her.
+   */
+  readonly lurched: number;
+  readonly lurchWorst: number;
   /** Landings that left her head in anything over her (headroom over her body under `KID_HEIGHT`). */
   readonly headInStone: number;
   readonly headInStoneCases: readonly VaultLandingCase[];
@@ -114,8 +123,8 @@ export interface TrainUnderVaultFacts {
   /**
    * The instrument's own control, in a world of its own: a ring she cannot
    * leave reads as a trap, a push out of a wall against her stick as a nudge,
-   * a sprint at a tenth of a second a frame as a frame over a step, and open
-   * floor at 60 fps as none of them.
+   * a sprint at a tenth of a second a frame as a frame over a step (the frame
+   * measure both clauses read), and open floor at 60 fps as none of them.
    */
   readonly control: {
     readonly ringTrapped: boolean;
@@ -171,14 +180,15 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   };
   /**
    * A second's sprint each of eight ways from where she stands: the bearings
-   * that held her, and per bearing the largest frame and the furthest she was
-   * pushed back against the stick — both only while the frame began `under`
+   * that held her, and per bearing the largest frame, the largest frame that
+   * took her any way back against the stick, and the furthest she was pushed
+   * back against the stick over the second — all only while the frame began `under`
    * the bridge: out of a mouth she is in the park, whose own (counted, as
    * `bridgeCarry` counts its marches out).
    */
-  const walk = (world_: InstanceType<typeof CollisionWorld>, ground: GroundSampler, from: Readonly<Vector3>, standing: { readonly groundHeight: number; readonly groundY: number }, under: (x: number, z: number) => boolean, dt = 1 / 60): { frozen: number; bearings: { bearing: number; largestFrame: number; against: number; beyondFrame: number }[] } => {
+  const walk = (world_: InstanceType<typeof CollisionWorld>, ground: GroundSampler, from: Readonly<Vector3>, standing: { readonly groundHeight: number; readonly groundY: number }, under: (x: number, z: number) => boolean, dt = 1 / 60): { frozen: number; bearings: { bearing: number; largestFrame: number; largestBackFrame: number; against: number; beyondFrame: number }[] } => {
     let frozen = 0;
-    const bearings: { bearing: number; largestFrame: number; against: number; beyondFrame: number }[] = [];
+    const bearings: { bearing: number; largestFrame: number; largestBackFrame: number; against: number; beyondFrame: number }[] = [];
     for (let k = 0; k < 8; k += 1) {
       const a = (k * Math.PI) / 4;
       const dx = Math.sin(a);
@@ -192,6 +202,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
       sim.groundHeight = standing.groundHeight;
       sim.groundY = standing.groundY;
       let largestFrame = 0;
+      let largestBackFrame = 0;
       let beyondFrame = 0;
       let against = 0;
       for (let f = 0; f < Math.round(1 / dt); f += 1) {
@@ -205,10 +216,11 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
           continue;
         }
         largestFrame = Math.max(largestFrame, frame);
+        if ((sim.position.x - px) * dx + (sim.position.z - pz) * dz < 0) largestBackFrame = Math.max(largestBackFrame, frame);
         against = Math.max(against, -((sim.position.x - from.x) * dx + (sim.position.z - from.z) * dz));
       }
       if (Math.hypot(sim.position.x - from.x, sim.position.z - from.z) < FROZEN) frozen += 1;
-      bearings.push({ bearing: k * 45, largestFrame, against, beyondFrame });
+      bearings.push({ bearing: k * 45, largestFrame, largestBackFrame, against, beyondFrame });
     }
     return { frozen, bearings };
   };
@@ -222,6 +234,8 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   let overStep = 0;
   let overStepWorst = 0;
   let nudged = 0;
+  let lurched = 0;
+  let lurchWorst = 0;
   let walks = 0;
   let held = 0;
   let headInStone = 0;
@@ -316,10 +330,13 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
               }
               for (const b of bearings) {
                 beyondWorst = Math.max(beyondWorst, b.beyondFrame);
-                if (b.largestFrame > STEP) {
+                lurchWorst = Math.max(lurchWorst, b.largestFrame);
+                if (b.largestBackFrame > STEP) {
                   overStep += 1;
-                  overStepWorst = Math.max(overStepWorst, b.largestFrame);
+                  overStepWorst = Math.max(overStepWorst, b.largestBackFrame);
                   if (overStepCases.length < KEEP) overStepCases.push(one(b));
+                } else if (b.largestFrame > STEP) {
+                  lurched += 1;
                 } else if (b.against > R) {
                   nudged += 1;
                   if (nudgedCases.length < KEEP) nudgedCases.push(one(b));
@@ -350,6 +367,8 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     overStepCases,
     nudged,
     nudgedCases,
+    lurched,
+    lurchWorst,
     walks,
     held,
     headInStone,

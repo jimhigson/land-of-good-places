@@ -6538,11 +6538,13 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
  * wall against her stick as a nudge, a sprint at a tenth of a second a frame
  * as a frame over a step, and open floor as none of them.
  *
- * And no frame may move her further than a step, whichever way: further
- * than she can move herself is a throw. `resolve` was held to a step (#814's
+ * And no frame may throw her further than a step back against the stick.
+ * `resolve` was held to a step and twice the overlap it began in (#814's
  * carry guard); `nearestFit`, the squeeze's last word, then added up to a
  * metre on top, against the stick — now never further from where the frame
- * began than a step.
+ * began than a step. A frame over a step only the way she was going (an
+ * escort out of an overlap carrying her on, within the carry guard) is
+ * counted and said, not held.
  *
  * **Not yet held, counted and said on every run** — whoever fixes one turns
  * its count into a complaint here:
@@ -6567,8 +6569,8 @@ const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
     (k.bearing !== undefined ? `; sprinting at ${k.bearing}°: largest frame ${(k.largestFrame ?? 0).toFixed(3)} m, nudged ${(k.against ?? 0).toFixed(2)} m back against the stick` : '');
   process.stderr.write(
     `train under a vault, seed ${seed}: ${c.bridges} bridge(s), the train stopped at ${c.placings} places under them; ${c.drops} drops, ${c.upOff} came down off the floor (${c.onTrain} on a car), ${c.walks} walks from them (${c.held} held her: walls); ` +
-      `${c.headInStone} left her head in stone, ${c.wedged} wedged where the rescue's put-down finds nowhere (${c.rescued} more wedged that it moves clear: leavable), ${c.trapped} frozen all eight ways, ${c.overStep} walks with a frame over a step (${c.step.toFixed(3)} m; largest ${c.overStepWorst.toFixed(3)} m); ` +
-      `out of a mouth, in the park, not held here: largest frame ${c.beyondWorst.toFixed(3)} m; ` +
+      `${c.headInStone} left her head in stone, ${c.wedged} wedged where the rescue's put-down finds nowhere (${c.rescued} more wedged that it moves clear: leavable), ${c.trapped} frozen all eight ways, ${c.overStep} walks with a frame over a step (${c.step.toFixed(3)} m) back against the stick (largest ${c.overStepWorst.toFixed(3)} m); ` +
+      `not held here: ${c.lurched} walks with a frame over a step only the way she was going (an escort out of an overlap carrying her on; the largest frame of any walk ${c.lurchWorst.toFixed(3)} m), and out of a mouth, in the park, largest frame ${c.beyondWorst.toFixed(3)} m; ` +
       `NOT YET HELD (#838, the gap beside a stopped train): ${c.nudged} walks nudged her over ${c.radius} m back against the stick, a frame at a time${c.nudgedCases.length > 0 ? ` — e.g. ${c.nudgedCases.map((k) => `${link(k.landed)} at ${k.bearing}°`).join(', ')}` : ''}; ` +
       `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) on a car frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
       `control: ring trapped ${c.control.ringTrapped}, wall push a nudge ${c.control.boxNudged}, long frames over a step ${c.control.longFrameSeen}; open floor trapped ${c.control.openTrapped} / nudged ${c.control.openNudged} / over a step ${c.control.openOverStep}\n`,
@@ -6583,7 +6585,7 @@ const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
   if (c.headInStone > 0) complaints.push(`${c.headInStone} landings under a bridge left her head in stone — e.g. ${c.headInStoneCases.map(show).join('; ')}`);
   if (c.wedged > 0) complaints.push(`${c.wedged} landings under a bridge left her wedged where the wedge rescue's put-down finds nowhere to move her — e.g. ${c.wedgedCases.map(show).join('; ')}`);
   if (c.trapped > 0) complaints.push(`${c.trapped} landings under a bridge left her frozen whichever of eight ways she pushed — e.g. ${c.trappedCases.map(show).join('; ')}`);
-  if (c.overStep > 0) complaints.push(`${c.overStep} walks from a landing under a bridge had a frame that moved her further than a step (${c.step.toFixed(3)} m), up to ${c.overStepWorst.toFixed(3)} m — e.g. ${c.overStepCases.map(show).join('; ')}`);
+  if (c.overStep > 0) complaints.push(`${c.overStep} walks from a landing under a bridge had a frame that threw her further than a step (${c.step.toFixed(3)} m) back against the stick, up to ${c.overStepWorst.toFixed(3)} m — e.g. ${c.overStepCases.map(show).join('; ')}`);
   return complaints;
 };
 
