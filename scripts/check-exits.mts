@@ -43,7 +43,7 @@
  *    other code in `src/` writes her position — read from the source, so a new
  *    one cannot slip past.
  * 4. **Every exit, entered and left.** In every space — the park, each castle
- *    floor, each hotel room, the Reptile House, the library — every interact
+ *    floor, each hotel room, the Reptile House, the library, the arcade — every interact
  *    zone's every action is pressed from its own stand spot, and every one that
  *    takes her (`player.riding`) is an exit: left by its own "leave" chip where
  *    it has one, by `Player.letGo` otherwise, then asked: did the put-down rule
@@ -131,7 +131,7 @@ import {
 import type { PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
 import { TreeClimbing } from '../src/world/TreeClimbing.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { gameStore } from '../src/state/index.ts';
@@ -844,6 +844,7 @@ function releaseEverywhere(): void {
   world.hotel.releasePlayer();
   world.reptileHouse.releasePlayer();
   world.library.releasePlayer();
+  world.arcade.releasePlayer();
 }
 interface SpaceVisit {
   readonly name: string;
@@ -898,6 +899,14 @@ const SPACES: SpaceVisit[] = [
     enter: () => {
       releaseEverywhere();
       world.library.requestEnter();
+    },
+  },
+  {
+    name: 'the arcade',
+    space: SPACE_ARCADE,
+    enter: () => {
+      releaseEverywhere();
+      world.arcade.requestEnter();
     },
   },
 ];
@@ -1048,7 +1057,11 @@ notes.push(`router agreement: ${agreeAsked} points, ${agreeMoved.length} moved �
  * Only the edges are swept: a cell within {@link SWEEP_BAND} cells of a cell
  * she cannot stand on *and* of one she can. An exit out on open floor is
  * accepted where it is, on the lattice, and has nothing to say here; an exit
- * in the void beyond a room's walls has nowhere to go. Every third cell of an
+ * in the void beyond a room's walls has nowhere to go. **That exemption is
+ * asserted, not assumed**: an exit the rule finds nowhere for must be off the
+ * floor she walks from her arrival (the router's own flood), or it is a trap
+ * and fails. Each one is counted on every run, said to be off her floor, and
+ * not walked from. Every third cell of an
  * interior's band, every sixth of the park's: about 10,600 exits on seed 5,
  * and at that density it finds 503bd56f's sealed nooks — five exits in the
  * Reptile House and the park put where she walks at most 0.10–0.28 m.
@@ -1056,6 +1069,7 @@ notes.push(`router agreement: ${agreeAsked} points, ${agreeMoved.length} moved �
 const SWEEP_BAND = 3;
 let sweepAsked = 0;
 let sweepOffLattice = 0;
+let sweepHopeless = 0;
 const sweepBySpace: string[] = [];
 for (const visit of SPACES) {
   settle();
@@ -1107,14 +1121,26 @@ for (const visit of SPACES) {
   // here instead, rather than one line per hopeless exit into a wall.
   const warn = console.warn;
   let hopeless = 0;
-  console.warn = (): void => {
-    hopeless += 1;
-  };
+  console.warn = (): void => {};
+  // The floor she walks from where she came in. An exit with nowhere within
+  // reach is exempt only off it: beyond a room's walls, where nothing puts her.
+  const herFloor = router.floodFrom(arrival.x, arrival.z, arrival.y, sample);
+  if (!herFloor) fail(`off the lattice: the router has no floor from her arrival in ${visit.name}, so no exit with nowhere to go can be shown off it`);
   for (const point of points) {
     const y = floorAt(point.x, point.z);
     const spot = putDownAt(point.x, y, point.z);
     asked += 1;
-    if (!spot.found || router.canStandAt(spot.x, spot.z, spot.y, sample)) continue;
+    if (!spot.found) {
+      hopeless += 1;
+      if (herFloor?.has(point.x, point.z, y)) {
+        fail(
+          `off the lattice: ${visit.name}, an exit at (${point.x.toFixed(2)}, ${y.toFixed(2)}, ${point.z.toFixed(2)}) on the floor ` +
+            `she walks from her arrival has no clear spot within reach — a trap, not the void beyond a wall`,
+        );
+      }
+      continue;
+    }
+    if (router.canStandAt(spot.x, spot.z, spot.y, sample)) continue;
     offLattice += 1;
     const walked = walkAway(spot.x, spot.y, spot.z, WALK_AWAY, `off the lattice, ${visit.name}`);
     if (walked < WALK_AWAY) {
@@ -1133,8 +1159,13 @@ for (const visit of SPACES) {
   sweepAsked += asked;
   sweepOffLattice += offLattice;
   sweepBySpace.push(`${visit.name}: ${asked} exits, ${offLattice} put off the lattice, ${hopeless} with nowhere within reach`);
+  sweepHopeless += hopeless;
 }
-notes.push(`off the lattice: ${sweepAsked} would-be exits, ${sweepOffLattice} put where the router cannot stand her, each walked away from — ${sweepBySpace.join('; ')}`);
+notes.push(
+  `off the lattice: ${sweepAsked} would-be exits, ${sweepOffLattice} put where the router cannot stand her, each walked away from; ` +
+    `${sweepHopeless} with nowhere within reach, every one off the floor she walks from her arrival (the void beyond a wall), so not walked from — ` +
+    sweepBySpace.join('; '),
+);
 
 // ------------------------------------------------------------------ 3. the source
 
@@ -1333,6 +1364,7 @@ function everyBand(): PortalBand[] {
     ...world.building.doorBands(),
     ...world.reptileHouse.doorBands(),
     ...world.library.doorBands(),
+    ...world.arcade.doorBands(),
     ...ROOMS.flatMap((room) => hotelDoorBands(room).filter((band) => band.kind !== 'lift')),
   ];
 }
@@ -1709,6 +1741,7 @@ for (const [label, go] of [
   ['the /hotel-suite link', () => world.hotel.requestEnterSuite()],
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
+  ['the /arcade-door link', () => world.arcade.requestEnterDoor()],
 ] as const) {
   settle();
   SPACES[0]!.enter();

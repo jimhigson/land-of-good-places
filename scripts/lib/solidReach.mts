@@ -532,10 +532,15 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
     //    because a region's membership test answers for the cell whatever
     //    height it is asked at, and so read a station's roof as reached by
     //    whoever walked under it.
-    for (const solid of solids) {
-      if (stopped) break;
-      if (reached.has(solid)) continue;
-      for (const o of outline(solid, 0.6)) {
+    /**
+     * One pass of step-ups onto `solid`: its outline every `spacing` metres,
+     * each stand asked `insets` in from it (the first that passes). True when
+     * it stood her on it; `refused` says whether a stand passed every test but
+     * the room asked where she is recorded (below).
+     */
+    const stepOnto = (solid: SolidView, spacing: number, insets: readonly number[], local: boolean): { stood: boolean; refused: boolean } => {
+      let refused = false;
+      for (const o of outline(solid, spacing)) {
         const top = solid.topAt(o.x, o.z);
         const sx = o.x + o.nx * (PLAYER_RADIUS + 0.1);
         const sz = o.z + o.nz * (PLAYER_RADIUS + 0.1);
@@ -543,18 +548,56 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
         if (!(top > ground + 0.02)) continue;
         if (!groundReached(sx, sz, ground)) continue;
         if (top > solidStepCeiling(collision, o.x, o.z, ground)) continue;
-        const ix = o.x - o.nx * 0.05;
-        const iz = o.z - o.nz * 0.05;
-        // Only if her feet would actually come to rest on THIS top there — on
-        // it, not on ground that happens to stand as high (a wall's uphill end
-        // on a bank: seeds 10, 11 and 15 read the grass beside a wall's end as
-        // the wall's top, past its drawn coping).
-        if (!solid.standsAt(ix, iz)) continue;
-        if (Math.abs(standingHeight(sample(ix, iz, ground), collision, ix, iz, ground) - top) > 0.05) continue;
-        markReached({ solid, top, how: 'step', at: { x: ix, z: iz, y: top }, from: { x: sx, z: sz, y: ground } });
-        changed = true;
-        break;
+        for (const inset of insets) {
+          const ix = o.x - o.nx * inset;
+          const iz = o.z - o.nz * inset;
+          const at = local ? solid.topAt(ix, iz) : top;
+          // Only if her feet would actually come to rest on THIS top there — on
+          // it, not on ground that happens to stand as high (a wall's uphill end
+          // on a bank: seeds 10, 11 and 15 read the grass beside a wall's end as
+          // the wall's top, past its drawn coping).
+          if (!solid.standsAt(ix, iz)) continue;
+          if (Math.abs(standingHeight(sample(ix, iz, ground), collision, ix, iz, ground) - at) > 0.05) continue;
+          // **And asked where she is recorded standing, not at the outline 5 cm
+          // out.** The headroom above (`solidStepCeiling` at `o`) and the stand
+          // below (`at`) were two points, so a top with something hanging over
+          // `at` but not over `o` was a stand she was never given: seed 5's
+          // low garden wall at (52.9, 59.8), buried to a step at its end, stood
+          // her 0.17 m from an L-corner post's middle, under the post's band
+          // 0.01 m over her feet. Clause 6 then found that post over her head.
+          // In 384 walks at the post (32 bearings, two run-ups, a walk and a
+          // sprint, 30, 60 and 120 fps), her feet under its band never brought
+          // her middle closer than 0.837 m to its centre, which is touching it.
+          // So both are asked at `at`: room for her head there, and her body
+          // there by the rescue's own measure (`wedgeDepth`), the same test a
+          // landing passes before it counts as a stand.
+          if (at > solidStepCeiling(collision, ix, iz, ground) || (options.wedgedBy ?? wedgeDepth)(collision, wedged.set(ix, at, iz), at) > WEDGE_DEPTH) {
+            refused = true;
+            continue;
+          }
+          markReached({ solid, top: at, how: 'step', at: { x: ix, z: iz, y: at }, from: { x: sx, z: sz, y: ground } });
+          return { stood: true, refused };
+        }
       }
+      return { stood: false, refused };
+    };
+    for (const solid of solids) {
+      if (stopped) break;
+      if (reached.has(solid)) continue;
+      const coarse = stepOnto(solid, 0.6, [0.05], false);
+      if (coarse.stood) {
+        changed = true;
+        continue;
+      }
+      // **Refused only for where it stood her: look closer before giving the
+      // top up.** A stand 5 cm in at every 0.6 m of outline can miss the
+      // stretch of a top where she fits: seed 5's library plinth edge at
+      // (59.02, -28.42) had her wedged at each of them, yet 17 of its 162
+      // standable points take her, wedged 0.025 m at the least. Found when
+      // asking about room where she is recorded dropped the census from 766
+      // tops to 765. So a top refused that way is asked again every 0.15 m,
+      // up to 0.35 m in, before it counts as out of a step's reach.
+      if (coarse.refused && stepOnto(solid, 0.15, [0.05, 0.1, 0.15, 0.25, 0.35], true).stood) changed = true;
     }
 
     spent('step');

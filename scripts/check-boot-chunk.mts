@@ -92,6 +92,21 @@ const LAZY_MODULES = [
   'src/art/models/libraryDenKit.ts',
   'src/art/assets/libraryRoomGlb.ts',
   'src/art/assets/libraryDenGlb.ts',
+  // The Adventures of Keeb-Kerb (#791): its game, fetched behind the curtain by
+  // `keebKerb/api.ts`'s `loadKeebKerb`. Only `api.ts` and `look.ts` may load at boot.
+  'src/minigames/keebKerb/KeebKerb.ts',
+  'src/minigames/keebKerb/sim.ts',
+  'src/minigames/keebKerb/levels.ts',
+  'src/minigames/keebKerb/view.ts',
+  'src/minigames/keebKerb/hero.ts',
+  'src/minigames/keebKerb/props.ts',
+  'src/minigames/keebKerb/hud.ts',
+  'src/minigames/keebKerb/controls.ts',
+  'src/minigames/keebKerb/tuning.ts',
+  'src/minigames/keebKerb/abilities.ts',
+  'src/minigames/keebKerb/trinkets.ts',
+  'src/minigames/keebKerb/outfits.ts',
+  'src/minigames/keebKerb/build.ts',
   // The Space Ferris Wheel's sky show, built on boarding (`world/ferrisWheel/show.ts`).
   'src/world/ferrisWheel/show.ts',
   'src/minigames/ferrisWheel/space.ts',
@@ -111,10 +126,17 @@ const LAZY_MODULES = [
   'src/world/building/greatHallBanquet.ts',
   'src/art/models/castleAssets.ts',
   'src/art/assets/castleGlb.ts',
+  // The arcade's room, its cabinets and the kit they are drawn from
+  // (`world/interiors.ts`'s `ARCADE_ROOM`). The building stays in the boot.
+  'src/world/arcade/room.ts',
+  'src/art/models/arcadeRoomAssets.ts',
+  'src/art/assets/arcadeRoomGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
   'src/minigames/spookyHouse/SpookyHouse.ts',
+  // The arcade's game, opened at its cabinet (`minigames/keebKerb/api.ts`'s `loadKeebKerb`).
+  'src/minigames/keebKerb/KeebKerb.ts',
 ];
 
 const MiB = 1024 * 1024;

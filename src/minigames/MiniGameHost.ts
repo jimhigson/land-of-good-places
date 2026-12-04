@@ -6,7 +6,14 @@ import { PALETTE } from '../core/palette';
 import { Transition } from './Transition';
 import { MiniGameOverlay } from './overlay';
 import type { StallInstance } from './stalls';
-import type { MiniGame, MiniGameInput, MiniGameResult } from './types';
+import type { MiniGame, MiniGameInput, MiniGameResult, StallDefinition } from './types';
+
+/**
+ * All the host needs to run a game: its id, its curtain colour and its
+ * factory. A garden booth is one of these with a place in the park; an arcade
+ * cabinet is one with no booth at all ({@link MiniGameHost.openGame}).
+ */
+export type OpenableGame = Pick<StallDefinition, 'id' | 'accent' | 'create'>;
 
 /**
  * The thing that runs mini-games.
@@ -85,7 +92,7 @@ export class MiniGameHost {
 
   private phase: Phase = 'idle';
   private game: MiniGame | null = null;
-  private pending: StallInstance | null = null;
+  private pending: { readonly definition: OpenableGame } | null = null;
   /**
    * The game being fetched for {@link pending}: started the moment the curtain
    * starts to close, so the load runs behind the wipe and usually costs nothing.
@@ -182,6 +189,19 @@ export class MiniGameHost {
     const stall = this.stalls.find((candidate) => candidate.definition.id === stallId);
     if (!stall) return false;
     this.begin(stall);
+    return true;
+  }
+
+  /**
+   * Opens a game that has no booth in the garden — an arcade cabinet's, or a
+   * developer deep link's (`/keeb-kerb`). The same curtain, warm-up and
+   * result as {@link open}; only the lookup is skipped, because the caller
+   * already holds the definition. False if something is already open.
+   */
+  openGame(definition: OpenableGame): boolean {
+    if (this.phase !== 'idle') return false;
+    if (this.riding?.()) return false;
+    this.begin({ definition });
     return true;
   }
 
@@ -326,7 +346,7 @@ export class MiniGameHost {
     if (stall) this.begin(stall);
   }
 
-  private begin(stall: StallInstance): void {
+  private begin(stall: { readonly definition: OpenableGame }): void {
     // The sensor permission used to be asked for here, on the theory that this
     // was the last gesture before the ride began. It is asked for once on the
     // first gesture of the *session* now (`askForOrientationOnFirstGesture`),

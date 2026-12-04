@@ -95,6 +95,7 @@ import {
   SUITE_BEDSIDE_X,
   SUITE_BEDSIDE_Z,
   SUITE_BEDSIDE_RADIUS,
+  SUITE_CRYSTAL_SPOTS,
   SUITE_BED_SPOTS,
   SUITE_BED_HALF_X,
   SUITE_BED_HALF_Z,
@@ -703,6 +704,37 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
       }
     }
   }
+}
+
+// ----------------------------- 3c. no pet bed stands in the suite's crystals
+//
+// In all three bedrooms, not only the middle one 3b measures: the west
+// bedroom's first pet bed was laid 0.33 m from the west crystal cluster's
+// middle, a 0.84 m bed through a 0.6 m cluster, and a jump onto it left her
+// wedged in the crystals (check:solids on #792). Every slot at every count up
+// to that bedroom's capacity, against every crystal prop's footprint.
+{
+  const bedRadius = petBedFootprintRadius();
+  let measured = 0;
+  for (const bedIndex of SUITE_BED_SPOTS.keys()) {
+    const capacity = petBedSlots(400, bedIndex).length;
+    for (const count of new Set([1, 2, capacity])) {
+      for (const [index, slot] of petBedSlots(count, bedIndex).entries()) {
+        measured += 1;
+        for (const [name, crystal] of Object.entries(SUITE_CRYSTAL_SPOTS)) {
+          const apart = Math.hypot(slot.x - crystal.x, slot.z - crystal.z);
+          if (apart < bedRadius + crystal.radius) {
+            problems.push(
+              `petBedSlots(${count}, ${bedIndex})[${index}] at local (${slot.x.toFixed(2)}, ${slot.z.toFixed(2)}) is ` +
+                `${apart.toFixed(2)} m from the ${name} at (${crystal.x}, ${crystal.z}) — a ${bedRadius.toFixed(2)} m bed ` +
+                `through a ${crystal.radius} m crystal prop (${(bedRadius + crystal.radius).toFixed(2)} m apart is touching)`,
+            );
+          }
+        }
+      }
+    }
+  }
+  if (measured === 0) problems.push('3c measured no pet-bed slot in any bedroom — it asserts nothing');
 }
 
 // ---------------------------------------------------------------- 4. windows

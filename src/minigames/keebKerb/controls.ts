@@ -1,0 +1,262 @@
+import type { KeebInput } from './sim';
+
+/**
+ * **Keeb-Kerb's own reading of the keyboard and the thumb buttons.**
+ *
+ * The mini-game framework hands every game one button, which is the right
+ * answer for a fairground stall and not enough for a platformer: she has to
+ * walk, jump and inhale. So, as the water fight does (`waterFight/controls.ts`),
+ * this reads its own keys on `window` in the capture phase, and its own touch
+ * buttons, and ignores the framework's hold.
+ *
+ * Keys: ← → or A D walk; Space, ↑, W or Z jump (press again in the air to
+ * puff up and float); X, J or Shift inhale, and spit a star when full — or,
+ * with a copy ability, tap to use it and hold to inhale; ↓ or S swallows
+ * what she is holding (taking its ability); Q drops an ability.
+ *
+ * The thumb buttons never steer by rotation (GAME_DESIGN's CONTROL RULE): the
+ * left pad is "go left" and "go right", read from where the thumb is, so a
+ * thumb can slide from one to the other without lifting.
+ */
+
+const LEFT_KEYS = new Set(['ArrowLeft', 'KeyA']);
+const RIGHT_KEYS = new Set(['ArrowRight', 'KeyD']);
+const JUMP_KEYS = new Set(['Space', 'ArrowUp', 'KeyW', 'KeyZ', 'KeyK']);
+const ACTION_KEYS = new Set(['KeyX', 'KeyJ', 'ShiftLeft', 'ShiftRight', 'KeyC']);
+const DOWN_KEYS = new Set(['ArrowDown', 'KeyS']);
+const DROP_KEYS = new Set(['KeyQ']);
+/** Keys that also say "yes, go on" on a card. */
+const CONFIRM_KEYS = new Set(['Enter', ...JUMP_KEYS]);
+
+export type ButtonRole = 'jump' | 'action' | 'drop';
+
+export interface KeebControls {
+  /** The input as it stands this frame. */
+  read(): KeebInput;
+  /** True once per press of a confirm key or the jump button — for the cards. */
+  takeConfirm(): boolean;
+  /** -1 / 1 once per press of left or right — for picking a level on the title card. */
+  takeStep(): number;
+  /** True once a finger has touched one of the buttons (or `touch` said so). */
+  readonly touchSeen: boolean;
+  /** Wires the left/right pad: the half of it a thumb is on is the way she walks. */
+  attachPad(element: HTMLElement): void;
+  attachButton(element: HTMLElement, role: ButtonRole): void;
+  dispose(): void;
+}
+
+export function createControls(touch: boolean): KeebControls {
+  const keys = new Set<string>();
+  let confirmQueued = false;
+  let stepQueued = 0;
+  let touchSeen = touch;
+  /**
+   * A press is latched until the next {@link KeebControls.read}, so a tap
+   * shorter than a frame still jumps: down and up between two frames would
+   * otherwise never be seen held.
+   */
+  let jumpLatch = false;
+  let actionLatch = false;
+  let dropLatch = false;
+  let downLatch = false;
+  /** pointerId → where each thumb on the pad is: -1 left, 1 right, 0 on ▼. */
+  const padPointers = new Map<number, number>();
+  const buttonPointers: Record<ButtonRole, Set<number>> = { jump: new Set(), action: new Set(), drop: new Set() };
+  const cleanups: (() => void)[] = [];
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    const code = event.code;
+    const ours =
+      LEFT_KEYS.has(code) ||
+      RIGHT_KEYS.has(code) ||
+      JUMP_KEYS.has(code) ||
+      ACTION_KEYS.has(code) ||
+      DOWN_KEYS.has(code) ||
+      DROP_KEYS.has(code) ||
+      code === 'Enter';
+    if (!ours) return;
+    // Arrows and Space scroll the page; nothing scrolls under a game.
+    event.preventDefault();
+    if (event.repeat) return;
+    keys.add(code);
+    if (JUMP_KEYS.has(code)) jumpLatch = true;
+    if (ACTION_KEYS.has(code)) actionLatch = true;
+    if (DROP_KEYS.has(code)) dropLatch = true;
+    if (DOWN_KEYS.has(code)) downLatch = true;
+    if (CONFIRM_KEYS.has(code)) confirmQueued = true;
+    if (LEFT_KEYS.has(code)) stepQueued = -1;
+    if (RIGHT_KEYS.has(code)) stepQueued = 1;
+  };
+  const onKeyUp = (event: KeyboardEvent): void => {
+    keys.delete(event.code);
+  };
+  /** A lost focus lets go of everything: a child must not be left walking. */
+  const onBlur = (): void => {
+    keys.clear();
+    padPointers.clear();
+    buttonPointers.jump.clear();
+    buttonPointers.action.clear();
+    buttonPointers.drop.clear();
+  };
+  window.addEventListener('keydown', onKeyDown, { capture: true });
+  window.addEventListener('keyup', onKeyUp, { capture: true });
+  window.addEventListener('blur', onBlur);
+  cleanups.push(() => {
+    window.removeEventListener('keydown', onKeyDown, { capture: true });
+    window.removeEventListener('keyup', onKeyUp, { capture: true });
+    window.removeEventListener('blur', onBlur);
+  });
+
+  /**
+   * Presses on our buttons stop here: the framework's layer underneath takes
+   * pointer capture on every press, which would steal this pointer's `up`.
+   */
+  function claim(element: HTMLElement, event: PointerEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    touchSeen = touchSeen || event.pointerType === 'touch';
+    try {
+      element.setPointerCapture(event.pointerId);
+    } catch {
+      // Already gone; nothing to hold.
+    }
+  }
+
+  function listen(element: HTMLElement, type: string, handler: (event: PointerEvent) => void): void {
+    const wrapped = (event: Event): void => handler(event as PointerEvent);
+    element.addEventListener(type, wrapped);
+    cleanups.push(() => element.removeEventListener(type, wrapped));
+  }
+
+  function axis(): number {
+    let move = 0;
+    for (const code of keys) {
+      if (LEFT_KEYS.has(code)) move -= 1;
+      if (RIGHT_KEYS.has(code)) move += 1;
+    }
+    for (const direction of padPointers.values()) move += direction;
+    return Math.max(-1, Math.min(1, move));
+  }
+
+  function padDown(): boolean {
+    for (const direction of padPointers.values()) if (direction === 0) return true;
+    return false;
+  }
+
+  function anyKey(set: ReadonlySet<string>): boolean {
+    for (const code of keys) if (set.has(code)) return true;
+    return false;
+  }
+
+  return {
+    read(): KeebInput {
+      const input = {
+        move: axis(),
+        jump: jumpLatch || anyKey(JUMP_KEYS) || buttonPointers.jump.size > 0,
+        action: actionLatch || anyKey(ACTION_KEYS) || buttonPointers.action.size > 0,
+        drop: dropLatch || anyKey(DROP_KEYS) || buttonPointers.drop.size > 0,
+        down: downLatch || anyKey(DOWN_KEYS) || padDown(),
+      };
+      jumpLatch = false;
+      actionLatch = false;
+      dropLatch = false;
+      downLatch = false;
+      return input;
+    },
+
+    takeConfirm(): boolean {
+      const queued = confirmQueued;
+      confirmQueued = false;
+      return queued;
+    },
+
+    takeStep(): number {
+      const queued = stepQueued;
+      stepQueued = 0;
+      return queued;
+    },
+
+    get touchSeen(): boolean {
+      return touchSeen;
+    },
+
+    attachPad(element: HTMLElement): void {
+      // The ▼ key, if the pad has one (`data-dir="down"`): a thumb on it is
+      // Down, and a thumb anywhere else on the pad walks by which half it is in.
+      const downKey = element.querySelector<HTMLElement>('[data-dir="down"]');
+      const directionAt = (event: PointerEvent): number => {
+        if (downKey) {
+          const down = downKey.getBoundingClientRect();
+          if (event.clientY >= down.top) return 0;
+        }
+        const box = element.getBoundingClientRect();
+        return event.clientX < box.left + box.width / 2 ? -1 : 1;
+      };
+      const mark = (): void => {
+        let left = false;
+        let right = false;
+        let down = false;
+        for (const direction of padPointers.values()) {
+          if (direction < 0) left = true;
+          else if (direction > 0) right = true;
+          else down = true;
+        }
+        element.dataset.left = left ? 'true' : 'false';
+        element.dataset.right = right ? 'true' : 'false';
+        element.dataset.down = down ? 'true' : 'false';
+      };
+      listen(element, 'pointerdown', (event) => {
+        claim(element, event);
+        const direction = directionAt(event);
+        padPointers.set(event.pointerId, direction);
+        if (direction === 0) downLatch = true;
+        else stepQueued = direction;
+        mark();
+      });
+      listen(element, 'pointermove', (event) => {
+        if (!padPointers.has(event.pointerId)) return;
+        const direction = directionAt(event);
+        if (direction === 0 && padPointers.get(event.pointerId) !== 0) downLatch = true;
+        padPointers.set(event.pointerId, direction);
+        mark();
+      });
+      const release = (event: PointerEvent): void => {
+        padPointers.delete(event.pointerId);
+        mark();
+      };
+      listen(element, 'pointerup', release);
+      listen(element, 'pointercancel', release);
+      listen(element, 'lostpointercapture', release);
+    },
+
+    attachButton(element: HTMLElement, role: ButtonRole): void {
+      const pointers = buttonPointers[role];
+      listen(element, 'pointerdown', (event) => {
+        claim(element, event);
+        pointers.add(event.pointerId);
+        if (role === 'jump') {
+          confirmQueued = true;
+          jumpLatch = true;
+        } else if (role === 'action') {
+          actionLatch = true;
+        } else {
+          dropLatch = true;
+        }
+        element.dataset.held = 'true';
+      });
+      const release = (event: PointerEvent): void => {
+        pointers.delete(event.pointerId);
+        element.dataset.held = pointers.size > 0 ? 'true' : 'false';
+      };
+      listen(element, 'pointerup', release);
+      listen(element, 'pointercancel', release);
+      listen(element, 'lostpointercapture', release);
+    },
+
+    dispose(): void {
+      for (const cleanup of cleanups) cleanup();
+      cleanups.length = 0;
+      keys.clear();
+    },
+  };
+}

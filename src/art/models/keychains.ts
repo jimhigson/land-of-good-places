@@ -16,6 +16,7 @@ import { visibleBounds, visibleTop } from '../style/measure';
 import { addOutline, addSmoothOutline, decal, solid, toonMaterial } from '../style/materials';
 import { starGeometry } from '../style/shapes';
 import { blob, type AssetHandle } from '../style/asset';
+import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
 
 /**
  * Keychains — the little keyrings that dangle off the player's backpack.
@@ -50,7 +51,7 @@ import { blob, type AssetHandle } from '../style/asset';
  * this file: a canvas texture per keyring would cost more than the keyring.
  */
 
-export type KeychainKind = 'ripika' | 'star' | 'strawberry' | 'rainbow' | 'heart' | 'rumi';
+export type KeychainKind = 'ripika' | 'star' | 'strawberry' | 'rainbow' | 'heart' | 'rumi' | 'keebKerb';
 
 /**
  * How big a keyring is once it is actually **worn** on the bag, versus the
@@ -126,6 +127,11 @@ export const KEYCHAIN_SWAY_Z_RATE = 2.1;
 export const KEYCHAIN_SWAY_X = 0.07;
 export const KEYCHAIN_SWAY_X_RATE = 1.37;
 
+/**
+ * **The keyrings the garden stall gives away** — its rack's three by two, the
+ * catalogue's `keychainStall` entries and the library's picture books all read
+ * this list. Not every {@link KeychainKind}: see {@link EXCLUSIVE_KEYCHAIN_KINDS}.
+ */
 export const KEYCHAIN_KINDS: readonly KeychainKind[] = [
   'ripika',
   'star',
@@ -134,6 +140,14 @@ export const KEYCHAIN_KINDS: readonly KeychainKind[] = [
   'heart',
   'rumi',
 ];
+
+/**
+ * **Keyrings that are won, never collected at the stall** (#791). Built by
+ * {@link createKeychain} like any other and worn the same way, but on nobody's
+ * rack: Keeb-Kerb's is awarded for finishing The Adventures of Keeb-Kerb in
+ * the arcade (`world/arcade/keebKerbKeychain.ts`), and nowhere else.
+ */
+export const EXCLUSIVE_KEYCHAIN_KINDS: readonly KeychainKind[] = ['keebKerb'];
 
 // --- the hardware ----------------------------------------------------------
 //
@@ -446,6 +460,26 @@ function rumiKeyring(): Group {
   return keyring;
 }
 
+/**
+ * **Keeb-Kerb, small enough to hang off a bag** (#791) — the arcade's prize
+ * for finishing the game. It is not a model of Keeb-Kerb but Keeb-Kerb
+ * itself: the same figure the game and the pet draw
+ * (`minigames/keebKerb/figure.ts`, at its low detail), standing still and
+ * facing you, {@link KEEB_KERB_CHARM_WIDTH} wide. Nothing here has a colour
+ * or a proportion of its own, so whatever `look.ts` says Keeb-Kerb looks
+ * like, the charm looks like too.
+ */
+function keebKerbKeyring(): Group {
+  const figure = createKeebKerbFigure({ size: KEEB_KERB_CHARM_WIDTH, detail: 'low' });
+  figure.pose({});
+  const keyring = new Group();
+  keyring.add(figure.root);
+  return keyring;
+}
+
+/** Keeb-Kerb's body width on the keyring, metres: about the other charms' size. */
+const KEEB_KERB_CHARM_WIDTH = 0.085;
+
 const KEYRINGS: Readonly<Record<KeychainKind, () => Group>> = {
   ripika: ripikaKeyring,
   star: starKeyring,
@@ -453,6 +487,7 @@ const KEYRINGS: Readonly<Record<KeychainKind, () => Group>> = {
   rainbow: rainbowKeyring,
   heart: heartKeyring,
   rumi: rumiKeyring,
+  keebKerb: keebKerbKeyring,
 };
 
 /**

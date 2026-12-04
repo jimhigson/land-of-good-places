@@ -55,6 +55,7 @@ import {
   REPTILE_HOUSE_SPACE_RADIUS,
 } from './reptileHouse/layout';
 import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_SPACE_RADIUS } from './library/layout';
+import { ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_SPACE_RADIUS } from './arcade/layout';
 
 /**
  * A place, as a save file names it.
@@ -128,6 +129,13 @@ export const SPACE_REPTILE_FORECOURT: SpaceId = 'reptileHouse.forecourt';
 export const SPACE_LIBRARY: SpaceId = 'library';
 
 /**
+ * **The arcade's room** (#791) — one floor, one disjoint space at its own far
+ * origin (`arcade/layout.ts`'s `ARCADE_ORIGIN_X`), entered through the coin-door
+ * of the walk-in cabinet the park places. The library's reading room in shape.
+ */
+export const SPACE_ARCADE: SpaceId = 'arcade';
+
+/**
  * Every reptile-house space's origin, written once — read by {@link spaceAt}
  * here and by `spaceOrigins.ts` for saves, for the same reason
  * {@link HOTEL_ROOM_Z} exists.
@@ -170,7 +178,10 @@ const HOTEL_ROOM_RADIUS = 70;
  * third of `check:wall-tunnelling`'s time was spent here).
  */
 const GARDEN_CERTAIN_SQ = (() => {
-  let nearest = Math.hypot(LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z) - LIBRARY_SPACE_RADIUS;
+  let nearest = Math.min(
+    Math.hypot(LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z) - LIBRARY_SPACE_RADIUS,
+    Math.hypot(ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z) - ARCADE_SPACE_RADIUS,
+  );
   for (const floor of CASTLE_FLOORS) nearest = Math.min(nearest, Math.hypot(floor.originX, floor.originZ) - CASTLE_FLOOR_RADIUS);
   for (const [, roomZ] of HOTEL_ROOM_Z) nearest = Math.min(nearest, Math.hypot(HOTEL_ORIGIN_X, roomZ) - HOTEL_ROOM_RADIUS);
   for (const [, originX, originZ] of REPTILE_SPACE_ORIGINS) nearest = Math.min(nearest, Math.hypot(originX, originZ) - REPTILE_HOUSE_SPACE_RADIUS);
@@ -209,6 +220,11 @@ export function spaceAt(x: number, z: number): SpaceId {
     const lx = x - LIBRARY_ORIGIN_X;
     const lz = z - LIBRARY_ORIGIN_Z;
     if (lx * lx + lz * lz <= LIBRARY_SPACE_RADIUS * LIBRARY_SPACE_RADIUS) return SPACE_LIBRARY;
+  }
+  {
+    const ax = x - ARCADE_ORIGIN_X;
+    const az = z - ARCADE_ORIGIN_Z;
+    if (ax * ax + az * az <= ARCADE_SPACE_RADIUS * ARCADE_SPACE_RADIUS) return SPACE_ARCADE;
   }
   return SPACE_GARDEN;
 }

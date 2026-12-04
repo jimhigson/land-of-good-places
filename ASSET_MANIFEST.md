@@ -184,6 +184,8 @@ only question asked is whether the bytes still match.
 | `library.glb` | `pnpm run blend:library` | 439 KB | the Library kit (#715): building, furniture, books, owl, dragon, cat — 65 nodes, 18 568 triangles |
 | `storyProps.glb` | `pnpm run blend:story-props` | 449 KB | the story-props kit: every prop the six chapter books' pictures need that the park had no model for — 31 assets, 61 nodes, 17 232 triangles |
 | `libraryDen.glb` | `pnpm run blend:library-den` | 80 KB | the Library's secret den kit (#719, Library v2): the den's room, a wall lantern, the pull book — 14 nodes, 2 748 triangles |
+| `arcade.glb` | `pnpm run blend:arcade` | 167 KB | the video game arcade's exterior (#791), a giant walk-in arcade cabinet — 28 nodes, 6 026 triangles |
+| `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -829,3 +831,102 @@ tallest-child post in the opening, colours read from the loader). Budget
   of it on the built park, marches at every post, and walks lanes through every
   opening both ways with and without the frame, with a narrowed-frame control;
   `pnpm run check:doorframes-glb` runs the shared GLB-kit questions.
+
+### 45 — The video game arcade (#791; `art/blend/ARCADE_CONTRACT.md`)
+
+Jim, 2 December 2026: *"A new building - a video game arcade, which will
+contain playable sub-games ... Building modeled in blender."* The building is
+a **giant walk-in arcade cabinet**: the doorway where the coin door would be,
+the control deck (a giant joystick and three buttons) as the canopy over it,
+a leaning screen with a pixel-art star, a dark marquee with glowing 3D ARCADE
+letters and chaser bulbs, rainbow stripes over the roof and a star on top.
+Inside: a 20 × 14 m room with arcade-carpet confetti, neon zigzags and
+spotlight cans, and four cabinet models: **"The Adventures of Keeb-Kerb"**
+(sky blue, cloud crest, star topper, stars and bubbles up its sides; abstract,
+no character art) and three cheerful generic shapes (rounded, scalloped and
+crown tops) for the "coming soon" cabinets.
+
+`art/blend/arcade_build.py` → `arcade.blend` → `arcade_export.py` →
+`src/art/assets/arcade.glb` (exterior, with the park) and `arcadeRoom.glb`
+(room and cabinets, a lazy chunk) → `scripts/pack-arcade-asset.mts` →
+`arcadeGlb.ts`, `arcadeRoomGlb.ts`. `pnpm run blend:arcade` runs all three;
+`pnpm run render:arcade` writes `art/renders/arcade/*.png` in the game's look
+(Eevee with the toon ramp read from `materials.ts`, glow, `inkTint` outlines).
+Budgets 240 KB and 340 KB.
+
+- **One owner for every shared number**: `src/world/arcade/dimensions.ts`, a
+  leaf of plain literals the game imports and `arcade_constants.py` reads with
+  `ts_const` (and a one-line-per-slot regex for `ARCADE_CABINET_SLOTS`). The
+  plot radii and the door numbers are frozen: the parks are solved from them.
+- **Colours**: `src/art/models/arcadeStyles.ts`, a palette-only leaf, one row
+  per node (colour, outline, glow, painted). Shape-only `.glb`s; the export
+  asserts every node has a row and every row a node, and that only painted
+  nodes (the screens and marquees) carry UVs, in the library's
+  `planarUvCanvasTexture` convention.
+- **Asserted against the emitted vertices**: the plot reach (7.73 m of 8.0),
+  the top (12.10 m of 12.2), the exact solid at child height (the body box
+  less the vestibule, plus the door-frame posts), a clear vestibule and a
+  clear inner doorway, the walls' faces, each cabinet inside its 1.4 × 1.2 m
+  footprint with its screen centred at 1.75 m, and every triangle budget.
+- **No shared planes**: recess bottoms the cutters leave are deleted where a
+  door or a pane stands; east and west walls stand between north and south
+  with their hidden end faces dropped; confetti is 2 cm over the floor.
+
+### 46 — Keeb-Kerb, modelled (issue #791; branch `art/keeb-kerb-blender`)
+
+Jim, 2 December 2026: *"keeb-kirb's arms look like just rounded cylinders - are
+you modelling from primatives again instead of using blender? ... new models in
+blender that are expressive and not geometric shapes, for the character with
+copy abilities too"*. Keeb-Kerb is our own puffball: yellow and pink checks, a
+cream face, long pink ears, a green sprout, mint boots. She is the game's hero
+in the arcade and the pet. She is modelled here as continuous soft forms:
+
+- a pear-shaped body with its checks and face oval cut into one topology;
+- swept, cupped ears that arch off the head and hang;
+- stubby mitten arms, added so the ears never read as arms;
+- lofted boots and a two-leaf sprout.
+
+**Four copy-ability forms** remodel her rather than hat her: Bubble (wand),
+Spark (bolt ears, storm cloud), Leaf (leaf ears, flower, watering can) and
+Boing (coil ears with poms, springs under the boots, ball). Each look has a
+**persona**, a rest face and pose, so Boing is excitable, Spark cross,
+Bubble dreamy and Leaf shy. The keychain charm keeps the primitive figure
+(Jim: *"the keychain as a geometric shape is fine"*).
+
+The pipeline:
+
+- `art/blend/keeb_kerb_build.py` (with `keeb_kerb_forms.py`) builds
+  `art/blend/keeb_kerb.blend`.
+- `keeb_kerb_export.py` writes `src/art/assets/keebKerb.glb` (hero, about
+  1 MB) and `keebKerbLow.glb` (the pet, about 220 KB, the same names).
+- `keeb_kerb_render.py` writes `art/renders/keeb-kerb/` (base views,
+  `form-*.png`, `face-atlas.png`).
+- `pnpm run blend:keeb-kerb` runs the build and the export, and `pnpm run
+  render:keeb-kerb` runs the render.
+- `keeb_kerb_constants.py` owns every number, the slot table, the atlas
+  layout and the personas. `keeb_kerb_face.py` paints the atlas, and
+  `keeb_kerb_pose.py` poses a persona for both the render and the export.
+
+**The contract** is `art/blend/KEEB_KERB_CONTRACT.md`. Its measured block is
+rewritten by every export from the file it has just read back.
+
+- **Rig**: a skinned ear chain per side, `body` → `middle` →
+  `ear-{L,R}-0..3` → `ear-*-tip`, every rest rotation the identity, so the
+  game can ragdoll the ears.
+- **Morphs**: `cheekPuff` and `inhale` on the body and every ear mesh.
+- **Colour**: COLOR_0 carries slot keys, which the game paints from
+  `look.ts` and `outfits.ts`.
+- **Face**: separate eyes and mouth primitives in one embedded atlas, with
+  13 eye frames and 11 mouth frames, so a frame is a UV offset.
+- **Rigid parts**: top-level nodes at their pivots, with sockets.
+- **Proved on every build**: the hinge range of 0 to 2.4 rad and every
+  persona keep every ear clear of the head.
+- **Proved on every export**:
+  - the joints, skin, morph names, primitives and COLOR_0 keys (within
+    0.02) are read back;
+  - the body is 1 wide, with the soles on y = 0;
+  - check:keeb-kerb's front-silhouette metric is ≥ 0.25 for every pair of
+    looks.
+- **Khronos glTF validator**: 0 errors. The only warning is
+  `NODE_SKINNED_MESH_NON_ROOT`: the skinned meshes sit under the
+  identity-transform rig node.

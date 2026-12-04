@@ -20,6 +20,7 @@ import {
 import { createSpookyCandy } from '../../../minigames/spookyHouse/candyModel';
 import {
   createKeychain,
+  EXCLUSIVE_KEYCHAIN_KINDS,
   KEYCHAIN_KINDS,
   type KeychainKind,
 } from '../../../art/models/keychains';
@@ -64,6 +65,7 @@ const KEYCHAIN_COPY: Record<KeychainKind, { displayName: string; blurb: string; 
   },
   heart: { displayName: 'Heart Keychain', blurb: 'A little heart bouncing on your bag.', icon: '💗' },
   rumi: { displayName: 'Rumi Keychain', blurb: 'A tiny Rumi doll, ponytail and all.', icon: '🖤' },
+  keebKerb: { displayName: 'Keeb-Kerb Keychain', blurb: "Won by finishing Keeb-Kerb's adventure!", icon: '🌱' },
 };
 
 export type ShopId =
@@ -86,7 +88,7 @@ export interface ShopItem {
    * `Record<ShopId, …>` tables in `fitouts.ts`/`Shops.ts` never have to know
    * about a shop that doesn't physically exist.
    */
-  readonly shopId: ShopId | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery';
+  readonly shopId: ShopId | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade';
   readonly displayName: string;
   /** One cheerful line under the name in the purchase panel. */
   readonly blurb: string;
@@ -775,6 +777,24 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     model: () => createKeychain(kind),
     // Never held — kept sane rather than zero so a preview that scales by it
     // cannot collapse the keyring to nothing.
+    heldScale: 1,
+    rare: false,
+  })),
+  // **The keychains nobody collects at the stall** (#791): Keeb-Kerb's is won
+  // by finishing The Adventures of Keeb-Kerb in the arcade, and that is the
+  // only way in (`world/arcade/keebKerbKeychain.ts`). `shopId: 'arcade'`
+  // matches no shop and no rack — the stall's rack is `KEYCHAIN_KINDS`, which
+  // does not hold these — so it is on no shelf anywhere, while being here
+  // still gets it the Cute-o-dex page, the save and the asset checks.
+  ...EXCLUSIVE_KEYCHAIN_KINDS.map((kind) => ({
+    id: `keychain.${kind}`,
+    shopId: 'arcade' as const,
+    ...KEYCHAIN_COPY[kind],
+    price: 0,
+    kind: 'keychain' as const,
+    category: 'keychain' as const,
+    carryable: false,
+    model: () => createKeychain(kind),
     heldScale: 1,
     rare: false,
   })),

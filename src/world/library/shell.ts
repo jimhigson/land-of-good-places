@@ -1,11 +1,12 @@
-import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { CollisionWorld, WallCollider } from '../Collision';
 import type { MovingPlatform, WalkSurfaces } from '../building/surfaces';
 import type { PortalBand } from '../tapSpacing';
-import { placeOnSphere, planetRadiusAt, yAtRadius } from '../terrain';
+import { BuildingFrame } from '../buildingFrame';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { END_HALF } from './props';
 import { libraryTopOver } from '../../art/models/libraryKit';
+import { PLAYER_RADIUS } from '../../core/constants';
+import { FOOT_HALF_WIDTH } from '../measuredTop';
 import {
   LIBRARY_DEN_DOOR_HALF,
   LIBRARY_DOOR_HALF,
@@ -47,88 +48,10 @@ import {
 // ---------------------------------------------------------------------------
 
 /**
- * **Where the building stands, and the one map between its own metres and the
- * world's.** Built from the plot's centre and the door's bearing with
- * `placeOnSphere` — the same transform `standInPlot` gives the drawn root, so
- * the colliders, the walkable plinth and the mesh are three readings of one
- * placement.
+ * The building's frame — {@link BuildingFrame}, which the arcade shares (#791).
+ * Kept under this name so every library reader is unchanged.
  */
-export class LibraryFrame {
-  /** The plot centre and the door's bearing (`Player.facing` radians: 0 looks along +Z). */
-  readonly x: number;
-  readonly z: number;
-  readonly yaw: number;
-  private readonly matrix = new Matrix4();
-  private readonly inverse = new Matrix4();
-  private readonly scratch = new Vector3();
-
-  constructor(x: number, z: number, yaw: number, groundY: number) {
-    this.x = x;
-    this.z = z;
-    this.yaw = yaw;
-    const position = new Vector3();
-    const quaternion = new Quaternion();
-    placeOnSphere({ x, y: groundY, z }, yaw, position, quaternion);
-    this.matrix.compose(position, quaternion, new Vector3(1, 1, 1));
-    this.inverse.copy(this.matrix).invert();
-  }
-
-  /** Building-local metres -> world. */
-  toWorld(localX: number, localY: number, localZ: number, target = new Vector3()): Vector3 {
-    return target.set(localX, localY, localZ).applyMatrix4(this.matrix);
-  }
-
-  /**
-   * The tangent of the building's lean — how far a vertical world line drifts
-   * across the building's own floor per metre it climbs. Zero at the park's
-   * middle, ~0.4 out by the boundary.
-   */
-  leanTangent(): number {
-    const up = this.toWorld(0, 1, 0, new Vector3()).sub(this.toWorld(0, 0, 0, this.scratch));
-    return Math.hypot(up.x, up.z) / up.y;
-  }
-
-  /** World -> building-local metres. */
-  toLocal(worldX: number, worldY: number, worldZ: number, target = new Vector3()): Vector3 {
-    return target.set(worldX, worldY, worldZ).applyMatrix4(this.inverse);
-  }
-
-  /** The world plan point at the foot of a building-local (x, z) — where a collider goes. */
-  foot(localX: number, localZ: number): { x: number; z: number } {
-    const p = this.toWorld(localX, 0, localZ, this.scratch);
-    return { x: p.x, z: p.z };
-  }
-
-  /**
-   * **A building-local height as a solid's real top, in world column
-   * `(x, z)`** — the drawn point's own radius from the planet's centre, read
-   * back in the collider's column, so a solid's top is where the leaning
-   * stone's is.
-   */
-  topY(x: number, z: number, localX: number, localZ: number, height: number): number {
-    const p = this.toWorld(localX, height, localZ, this.scratch);
-    return yAtRadius(x, z, planetRadiusAt(p.x, p.y, p.z));
-  }
-
-  /**
-   * **World `y` of a building-local surface over a world plan point**, or
-   * `null` where it does not cover that column — `castleSurfaceY`'s Newton
-   * on world `y`, then `covers` asked at the converged point.
-   */
-  surfaceY(x: number, z: number, heightAt: number, covers: (localX: number, localZ: number) => boolean): number | null {
-    // flat-ok: WalkSurfaces asks a world y over a world (x, z), so the Newton step runs along the world column by the sampler's own contract (castleSurfaceY's)
-    const upY = this.toWorld(0, 1, 0, new Vector3()).y - this.toWorld(0, 0, 0, this.scratch).y;
-    let y = this.toWorld(0, heightAt, 0, this.scratch).y;
-    for (let i = 0; i < 8; i += 1) {
-      const local = this.toLocal(x, y, z, this.scratch);
-      const step = (heightAt - local.y) / upY;
-      y += step;
-      if (Math.abs(step) < 1e-7) break;
-    }
-    const local = this.toLocal(x, y, z, this.scratch);
-    return covers(local.x, local.z) ? y : null;
-  }
-}
+export { BuildingFrame as LibraryFrame };
 
 /**
  * A walkable rectangle of the building — the portico's floor, the step — in
@@ -136,13 +59,13 @@ export class LibraryFrame {
  */
 class FramePlate implements MovingPlatform {
   readonly surfaceY: number;
-  private readonly frame: LibraryFrame;
+  private readonly frame: BuildingFrame;
   private readonly top: number;
   private readonly halfX: number;
   private readonly fromZ: number;
   private readonly toZ: number;
 
-  constructor(frame: LibraryFrame, top: number, halfX: number, fromZ: number, toZ: number) {
+  constructor(frame: BuildingFrame, top: number, halfX: number, fromZ: number, toZ: number) {
     this.frame = frame;
     this.top = top;
     this.halfX = halfX;
@@ -188,7 +111,7 @@ class FramePlate implements MovingPlatform {
  * covers (`WalkSurfaces.sample` takes the highest surface within a step) and
  * no column is left uncovered at any lean.
  */
-export function registerLibrarySteps(surfaces: WalkSurfaces, frame: LibraryFrame, plan: LibraryExteriorPlan): void {
+export function registerLibrarySteps(surfaces: WalkSurfaces, frame: BuildingFrame, plan: LibraryExteriorPlan): void {
   const sliver = (plan.plinthTop - plan.stepTop) * frame.leanTangent();
   surfaces.addPlatform(new FramePlate(frame, plan.plinthTop, plan.plinthHalfX, plan.plinthBackZ, plan.stepBackZ));
   surfaces.addPlatform(new FramePlate(frame, plan.stepTop, plan.plinthHalfX, plan.stepBackZ - sliver - STEP_UNDERLAP_MARGIN, plan.stepFrontZ));
@@ -245,7 +168,7 @@ export interface LibraryShellSolids {
  *   own top: a step where the riser is one, a side to bump or jump where it
  *   is not. Nothing marks it otherwise (PR #722).
  */
-export function registerLibraryShellCollision(collision: CollisionWorld, frame: LibraryFrame, plan: LibraryExteriorPlan): LibraryShellSolids {
+export function registerLibraryShellCollision(collision: CollisionWorld, frame: BuildingFrame, plan: LibraryExteriorPlan): LibraryShellSolids {
   // Every solid to its real top, in the building's own leaning frame
   // (`LibraryFrame.topY`): the cella and its corners to the building's height,
   // the plinth's edges to the plinth's top — a step where its riser is one,
@@ -309,20 +232,46 @@ export function registerLibraryShellCollision(collision: CollisionWorld, frame: 
   // the sphere bows under that straight line — by L²/8R, 0.16 m along the
   // 17 m back edge, where she stood over the drawn plinth (seeds 2, 3, 7, 9, 13
   // and 14). Two metres is under 3 mm.
-  const addPieces = (x1: number, z1: number, x2: number, z2: number, height: number): void => {
+  //
+  // **And where the ledge behind an edge has no room for her, the edge is the
+  // foot of the wall.** Round the cella the plinth stands out past the ring's
+  // outer faces by 0.62 m at the sides and 0.6 m at the back, and her body is
+  // 0.62 m round her centre: over the ledge her centre is nearer the wall
+  // than her radius everywhere, so nothing can ever lift her onto it. As a
+  // stone-high edge it let her body in anyway, wherever her feet came within
+  // `JUMP_CLEARANCE_GRACE` of its top — a hillside rising to the stone, or a
+  // jump — and the moment the ground fell away under her she was deep in
+  // stone she could see, escorted out slower than she walked back in: on
+  // #792's seed 5, whose west side stands 0.2 m proud, she walked its whole
+  // length with her body 0.6 m into the plinth. For a body her size there is
+  // no ledge there, so its edge stands to the ring's own top, and its top is
+  // nowhere to land (`toppedNarrow`). Beside the portico the ledge is the
+  // portico's floor, and its edge stays the stone's.
+  const ledgeHolds = (width: number): boolean => width - PLAYER_RADIUS >= 2 * FOOT_HALF_WIDTH;
+  const sideHolds = ledgeHolds(plan.plinthHalfX - plan.cellaHalfX);
+  const backHolds = ledgeHolds(plan.cellaBackZ - plan.plinthBackZ);
+  const addPieces = (x1: number, z1: number, x2: number, z2: number, height: number, holds = true): void => {
     const pieces = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / EDGE_PIECE));
     for (let i = 0; i < pieces; i += 1) {
       const u0 = i / pieces;
       const u1 = (i + 1) / pieces;
-      add(edges, x1 + (x2 - x1) * u0, z1 + (z2 - z1) * u0, x1 + (x2 - x1) * u1, z1 + (z2 - z1) * u1, t, height);
+      const piece = (top: number) => (): void => add(edges, x1 + (x2 - x1) * u0, z1 + (z2 - z1) * u0, x1 + (x2 - x1) * u1, z1 + (z2 - z1) * u1, t, top);
+      if (holds) piece(height)();
+      else collision.toppedNarrow(0, piece(plan.height));
     }
   };
   // Each side, back to front, in runs of one drawn height: the plinth, then
-  // each tread of the steps down to the path (`edgeRun`).
+  // each tread of the steps down to the path (`edgeRun`) — the plinth's run
+  // split where the cella's front ends and the portico begins.
   for (const x of [px, -px]) {
-    for (const run of edgeRuns(x, plan.plinthBackZ + t, plan.stepFrontZ - t)) addPieces(x, run.fromZ, x, run.toZ, run.top);
+    for (const run of edgeRuns(x, plan.plinthBackZ + t, plan.stepFrontZ - t)) {
+      if (run.fromZ < plan.cellaFrontZ && plan.cellaFrontZ < run.toZ) {
+        addPieces(x, run.fromZ, x, plan.cellaFrontZ, run.top, sideHolds);
+        addPieces(x, plan.cellaFrontZ, x, run.toZ, run.top);
+      } else addPieces(x, run.fromZ, x, run.toZ, run.top, sideHolds || run.fromZ >= plan.cellaFrontZ);
+    }
   }
-  addPieces(px, plan.plinthBackZ + t, -px, plan.plinthBackZ + t, plan.plinthTop);
+  addPieces(px, plan.plinthBackZ + t, -px, plan.plinthBackZ + t, plan.plinthTop, backHolds);
 
   const columns = plan.columns.map((column) => {
     const at = frame.foot(column.x, column.z);
@@ -378,7 +327,7 @@ const ROOF_PIECE = 2;
  * Banded, so no route lattice stamps them, and the door's recess keeps its
  * air: the strips start at the walls' top, nine metres over its floor.
  */
-export function registerLibraryRoofCollision(collision: CollisionWorld, frame: LibraryFrame, plan: LibraryExteriorPlan): void {
+export function registerLibraryRoofCollision(collision: CollisionWorld, frame: BuildingFrame, plan: LibraryExteriorPlan): void {
   const H = SHELL_HALF;
   const minX = -plan.cellaHalfX + 2 * H;
   const maxX = plan.cellaHalfX - 2 * H;
@@ -412,7 +361,7 @@ export function registerLibraryRoofCollision(collision: CollisionWorld, frame: L
  * The front door's walk-through band, from just out of the door leaves to past
  * the cella's front (`layout.ts`'s offsets on the measured doorway). World metres.
  */
-export function libraryEntryBand(frame: LibraryFrame, plan: LibraryExteriorPlan): PortalBand {
+export function libraryEntryBand(frame: BuildingFrame, plan: LibraryExteriorPlan): PortalBand {
   const inner = plan.recessBackZ + LIBRARY_ENTRY_BAND_INNER_INSET;
   const outer = plan.cellaFrontZ + LIBRARY_ENTRY_BAND_OUTER_REACH;
   const centre = frame.foot(0, (inner + outer) / 2);

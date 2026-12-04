@@ -1522,6 +1522,17 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
       at: `the back ${side < 0 ? 'west' : 'east'} corner, head on`,
     });
   }
+  //
+  // Her feet are asked after every piece of a stride, as `Player.update` asks
+  // them (`resolveMovement`'s `onStep`, #358): asked once a stride, the long
+  // stride met the stone with the feet it had 0.925 m back, and downhill to
+  // the plinth those stood within `JUMP_CLEARANCE_GRACE` of a riser her real
+  // feet were 0.3 m under — so the march passed into it as though over it,
+  // a body no player is (#792's seed 5, the portico's west side: 0.296 m at
+  // the long stride, -0.022 at the short one, from the same approach).
+  const feetEachPiece = (at: Vector3): void => {
+    at.y = surfaces.sample(at.x, at.z, at.y);
+  };
   for (const approach of approaches) {
     const from = frame.foot(approach.from.x, approach.from.z);
     const to = frame.foot(approach.to.x, approach.to.z);
@@ -1530,7 +1541,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
       const p = onGround(from.x, from.z);
       const dir = new Vector3(to.x - from.x, 0, to.z - from.z).normalize();
       for (let travelled = 0; travelled < 5; travelled += step) {
-        collision.resolveMovement(p, dir.x * step, dir.z * step, PLAYER_RADIUS, 0, MAX_FRAME_DELTA);
+        collision.resolveMovement(p, dir.x * step, dir.z * step, PLAYER_RADIUS, 0, MAX_FRAME_DELTA, feetEachPiece);
         p.y = surfaces.sample(p.x, p.z, p.y);
         const depth = intoPlinth(p.x, p.z);
         const stoneTop = frame.topY(p.x, p.z, local.x, local.z, plan.plinthTop);
@@ -3935,8 +3946,9 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
 
     // A seated child is furniture: the same walk, at the same cushion, with the child sitting on it.
     // The push-apart (`NpcSystem.separateFromPlayer`) gives the whole correction to the player,
-    // through `Player.nudge`, which re-resolves her against the world with no step in it — so the
-    // occupied cushion is a wall to her, the sitter never moves, and nobody climbs onto a seated child.
+    // through `Player.nudge`, which re-resolves her against the world with no step in it for a shove
+    // from a seated child (`fromASeat`) — so the occupied cushion is a wall to her, the sitter never
+    // moves, and nobody climbs onto a seated child.
     {
       const sitterBefore = sitter.body.position.clone();
       const occupied = walkAtTheSeat();

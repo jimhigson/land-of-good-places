@@ -134,6 +134,11 @@ export interface SavedFlags {
   readonly hotelKey?: boolean;
   /** The every-library-book-read celebration has fired (#717) — `dexPrizeSeen`'s twin. */
   readonly bookPrizeSeen?: boolean;
+  /**
+   * The furthest level of The Adventures of Keeb-Kerb she may play (#791), a
+   * 0-based index — `saveFlags.keebKerbReached`. Absent means the first level.
+   */
+  readonly keebKerbReached?: number;
 }
 
 /**
@@ -633,6 +638,7 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'hotelKey', readBoolean(value['hotelKey']));
   put(flags, 'bookPrizeSeen', readBoolean(value['bookPrizeSeen']));
   put(flags, 'whatsNewSeenId', readNumber(value['whatsNewSeenId']));
+  put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
   return flags;
 }
 

@@ -186,10 +186,18 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
   // layout attempt 5 against 4, trees "moved" 100 m.
   const restart = acceptedRestart(park.env);
   const seed = Number(park.env['LGP_SEED'] ?? CANONICAL_PARK_SEED);
-  // Seed 10 restart 0 since #708's band fix: the shipped park with the
-  // fastest plan (11.5 s on CI). A pinned restart goes stale when the park
-  // changes; re-pick from the Parks job's "plan N ms searched" lines.
-  const otherSeed = seed === 10 ? 11 : 10;
+  // Seed 10 restart 4 since the arcade (#791, PR #792): the shipped park with
+  // the fastest plan at that source (3.2 s searched). Seed 10 restart 0, the
+  // pin since #708's band fix, is no longer shipped. The arcade's plot moved
+  // every layout, and its solve spent the solver's 40,000,000-step pieces
+  // budget, with the cruiser still searching (CI run 46939609020). A shipped
+  // restart is hydrated from its park file here (`scatter-digest.mts` runs
+  // under the `--import` hook), so the control costs nothing to build. Seed 0
+  // restart 3 (3.4 s) stands in when the park under test is seed 10 itself.
+  // A pinned restart goes stale when the park changes; re-pick from the Parks
+  // job's "plan N ms searched" lines.
+  const controlPark = seed === 10 ? { seed: 0, restart: 3 } : { seed: 10, restart: 4 };
+  const otherSeed = controlPark.seed;
   const [baseline, bowed, other] = await Promise.all([
     buildDigest(park.env),
     buildDigest({ ...park.env, LGP_PARK_RESTART: String(restart), LGP_SPUR_STRETCH: String(BOW) }),
@@ -197,7 +205,7 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
     // seed's accepted one, and leaving the restart unset made the resolver run
     // the whole acceptance loop for it (442 s on #705's CI, over the 240 s
     // timeout), measuring nothing this test asks about.
-    options.control ? buildDigest({ LGP_SEED: String(otherSeed), LGP_PARK_RESTART: '0' }) : Promise.resolve(null),
+    options.control ? buildDigest({ LGP_SEED: String(otherSeed), LGP_PARK_RESTART: String(controlPark.restart) }) : Promise.resolve(null),
   ]);
 
   describe('scenery scatter is decoupled from the paths', () => {
