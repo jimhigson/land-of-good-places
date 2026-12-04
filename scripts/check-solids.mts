@@ -299,6 +299,101 @@ function costLine(cost: ReachCost): string {
 }
 
 
+// ------------------------------------------------------------- known failures
+
+/**
+ * **Five failures main carries, each exempt only while the PR that fixes it is
+ * open.** Jim, 4 Dec 2026: merge the arcade (#792) now and fix the bridge
+ * wedge and the station items in follow-up PRs. A red here stops shard 3 early
+ * for every PR in the fleet, so each is exempt here, and no wider than itself:
+ * - on seed {@link KNOWN_FAILURE_SEED} only, at its own spot to
+ *   {@link KNOWN_FAILURE_REACH} m, and no worse than it was measured;
+ * - announced on stderr on every run, with the PR that owns it;
+ * - **a failure itself once it stops happening**: the PR that fixes it must
+ *   delete its entry here, or this check goes red on that PR.
+ *
+ * Any other failure in the same clause still fails. Every number below was
+ * measured on main at 1b411321, seed 5.
+ */
+const KNOWN_FAILURE_SEED = 5;
+/** How far a failure may be from its known spot and still be that failure, metres. */
+const KNOWN_FAILURE_REACH = 0.03;
+const KNOWN_FAILURES = {
+  /** Clause 5: marching at the bench of the station at (40.6, -44.4) gets her body into it. */
+  stationBenchMarch: {
+    part: 'core',
+    owner: '#832 (slice 2)',
+    what: 'clause 5, the station bench at (40.6, -44.4) marched at from 67.5° in 0.05 m strides',
+    x: 40.5661,
+    z: -44.3658,
+    bearing: 3,
+    stride: 0.05,
+    /** The deepest she got into it, metres. */
+    deepest: 0.31,
+  },
+  /** Clause 4: a run-and-jump off the bridge comes down wedged. */
+  bridgeWedge: {
+    part: 'park',
+    owner: '#820 (with #813)',
+    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.6,-3.44,-31.7',
+    x: 23.5661,
+    y: -3.4381,
+    z: -31.6747,
+  },
+  /** Clause 13: under the canopy of the station at (41.8, -44.5) the tallest child's hat goes through it. */
+  stationCanopy: {
+    part: 'park',
+    owner: '#832 (slice 2)',
+    what: 'clause 13, the tallest child under the station canopy at (41.8, -44.5)',
+    x: 41.8344,
+    z: -44.4611,
+    /** The least room under it, metres, against the tallest child's 2.97. */
+    leastRoom: 2.74,
+    /** How many places under it are too low for her. */
+    places: 54,
+  },
+  /** Clause 13: walking at the bench of the station at (40.6, -44.4), one walk in five does not leave her on its seat. */
+  stationBenchStepUp: {
+    part: 'park',
+    owner: '#832 (slice 2)',
+    what: "clause 13, up onto the station bench at (40.6, -44.4)",
+    x: 40.5661,
+    z: -44.3658,
+    stood: 1,
+    tried: 5,
+  },
+  /** Clause 13: the bench of the station at (23.2, -79.8) is 0.84 m over the platform she walks at it from. */
+  stationBenchStepUpHigh: {
+    part: 'park',
+    owner: '#832 (slice 2)',
+    what: "clause 13, up onto the station bench at (23.2, -79.8)",
+    x: 23.1654,
+    z: -79.7632,
+    stood: 0,
+    tried: 5,
+  },
+} as const;
+type KnownFailureId = keyof typeof KNOWN_FAILURES;
+/** Does this run build the park the known failures were measured on? */
+const knownFailuresApply = PARK_SEED_ASKED === KNOWN_FAILURE_SEED;
+const knownFailuresSeen = new Set<KnownFailureId>();
+/** Is `(x, z)` a known failure's spot? */
+function atKnownSpot(id: KnownFailureId, x: number, z: number): boolean {
+  const known = KNOWN_FAILURES[id];
+  return knownFailuresApply && Math.hypot(x - known.x, z - known.z) <= KNOWN_FAILURE_REACH;
+}
+/** A known failure happened, and is exempt: said on stderr, every time. */
+function knownFailure(id: KnownFailureId, measured: string): void {
+  knownFailuresSeen.add(id);
+  const known = KNOWN_FAILURES[id];
+  note(`KNOWN FAILURE, exempt until ${known.owner} deletes its entry (${id} in KNOWN_FAILURES): ${known.what} — ${measured}`);
+}
+/** The words a clause's own line adds for the known failures it exempted. */
+function exemptedHere(ids: readonly KnownFailureId[]): string {
+  const seen = ids.filter((id) => knownFailuresSeen.has(id));
+  return seen.length ? ` (apart from ${seen.length} known failure(s) exempt until their PRs land: ${seen.map((id) => `${id}, ${KNOWN_FAILURES[id].owner}`).join('; ')} — see stderr)` : '';
+}
+
 if (PART_ASKED !== null) {
   note(`this is --part=${PART_ASKED}: the rest of the check is ${PARTS.filter((part) => part !== PART_ASKED).map((part) => `${STEP_OF[part]} (--part=${part})`).join(' and ')}, run as their own steps`);
 }
@@ -987,9 +1082,16 @@ if (SKIP_CENSUS) {
     // Never wedged: a jump or a walk-off that leaves her inside something
     // that holds her is a place the game's own rescue would have to lift her
     // out of (`standing.ts`'s `wedgeDepth`).
+    const wedgedHere = wedgedLandings.filter((w) => {
+      const known = KNOWN_FAILURES.bridgeWedge;
+      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
+      if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
+      knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
+      return false;
+    });
     say(
-      wedgedLandings.length === 0,
-      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${wedgedLandings.length ? ` — ${wedgedLandings.length}: ${wedgedLandings.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
+      wedgedHere.length === 0,
+      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
@@ -1158,13 +1260,20 @@ console.log('\n5. MARCHES — walked at from sixteen bearings, at 5 cm and at a 
               deepest = Math.max(deepest, solid.depthAt(p.x, p.z) + PLAYER_RADIUS);
             }
           }
-          if (deepest > 0.07) into.push(`${kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)}), ${(a * 180 / Math.PI).toFixed(0)}° at ${step} m: ${deepest.toFixed(2)} m into it`);
+          if (deepest > 0.07) {
+            const known = KNOWN_FAILURES.stationBenchMarch;
+            if (kind === 'station bench' && atKnownSpot('stationBenchMarch', solid.centreX, solid.centreZ) && i === known.bearing && step === known.stride && deepest <= known.deepest) {
+              knownFailure('stationBenchMarch', `${deepest.toFixed(2)} m into it, no deeper than the ${known.deepest} m measured`);
+            } else {
+              into.push(`${kind} at (${solid.centreX.toFixed(1)}, ${solid.centreZ.toFixed(1)}), ${(a * 180 / Math.PI).toFixed(0)}° at ${step} m: ${deepest.toFixed(2)} m into it`);
+            }
+          }
         }
       }
     }
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-  say(into.length === 0, `${marches} marches at ${NEW_KINDS.length - missing.length} new kinds of solid: ${into.length} got a body into one below its top${into.length ? `:\n      ${into.slice(0, 8).join('\n      ')}` : ''}`);
+  say(into.length === 0, `${marches} marches at ${NEW_KINDS.length - missing.length} new kinds of solid: ${into.length} got a body into one below its top${exemptedHere(['stationBenchMarch'])}${into.length ? `:\n      ${into.slice(0, 8).join('\n      ')}` : ''}`);
   if (missing.length) note(`clause 5: no ${missing.join(', ')} in this park (a seed may not build one), so none was marched at`);
 }
 
@@ -3310,6 +3419,8 @@ if (inPart('park')) {
     {
       const hops: string[] = [];
       const hatsThrough: string[] = [];
+      /** Places under the known-failure canopy too low for her, and the least room among them. */
+      const canopyKnown = { places: 0, least: Infinity };
       const hatSamples = { platform: 0, top: 0, tightest: Infinity, tightestOnTop: Infinity, onTrain: 0 };
       let askedHere = 0;
       // Under every station canopy —
@@ -3359,7 +3470,10 @@ if (inPart('park')) {
                 hatSamples.top += onTop ? 1 : 0;
                 if (onTop) hatSamples.tightestOnTop = Math.min(hatSamples.tightestOnTop, headroom);
                 hatSamples.tightest = Math.min(hatSamples.tightest, headroom);
-                if (headroom < TALLEST_CHILD_HEIGHT && hatsThrough.length < 4) hatsThrough.push(`under ${stop.name} at (${x.toFixed(2)}, ${z.toFixed(2)}), feet on ${onTop ? 'a top' : 'the platform'} at ${feet.toFixed(2)}: ${headroom.toFixed(2)} m of room against the tallest child's ${TALLEST_CHILD_HEIGHT.toFixed(2)}`);
+                if (headroom < TALLEST_CHILD_HEIGHT && atKnownSpot('stationCanopy', stop.standX, stop.standZ) && headroom >= KNOWN_FAILURES.stationCanopy.leastRoom) {
+                  canopyKnown.places += 1;
+                  canopyKnown.least = Math.min(canopyKnown.least, headroom);
+                } else if (headroom < TALLEST_CHILD_HEIGHT && hatsThrough.length < 4) hatsThrough.push(`under ${stop.name} at (${x.toFixed(2)}, ${z.toFixed(2)}), feet on ${onTop ? 'a top' : 'the platform'} at ${feet.toFixed(2)}: ${headroom.toFixed(2)} m of room against the tallest child's ${TALLEST_CHILD_HEIGHT.toFixed(2)}`);
               }
             }
             if (!collision.isClearCircle(x, z, PLAYER_RADIUS) && feet <= floor + 0.05) continue;
@@ -3395,12 +3509,17 @@ if (inPart('park')) {
         if (rescues > 0 || jumps < 10) hops.push(line);
         else hops.push(`ok: ${line}`);
       }
+      if (canopyKnown.places > KNOWN_FAILURES.stationCanopy.places) {
+        hatsThrough.push(`under the station canopy at (41.8, -44.5): ${canopyKnown.places} places too low for her, more than the ${KNOWN_FAILURES.stationCanopy.places} known (stationCanopy, ${KNOWN_FAILURES.stationCanopy.owner})`);
+      } else if (canopyKnown.places > 0) {
+        knownFailure('stationCanopy', `${canopyKnown.places} places under it too low for her (no more than the ${KNOWN_FAILURES.stationCanopy.places} measured), the least room ${canopyKnown.least.toFixed(2)} m (no less than ${KNOWN_FAILURES.stationCanopy.leastRoom})`);
+      }
       const bad = hops.filter((line) => !line.startsWith('ok: '));
       collision.removeBox(lowCanopy);
       if (hatSamples.onTrain > 0) note(`clause 13: ${hatSamples.onTrain} places under a station canopy were up on the train standing there, and are not in "nothing she wears goes through a canopy": on a carriage's rim the tallest hat comes within a few centimetres of the canopy, and on the engine's cab roof through it — her body fits, her hat is taller than her body (PR #742 lists it as a gap)`);
       say(
         hatSamples.platform > 0 && hatSamples.top > 0 && hatsThrough.length === 0,
-        `nothing she wears goes through a station's canopy: under every one, ${hatSamples.platform} places on the platform and ${hatSamples.top} on its bench, the tallest child the park builds (${TALLEST_CHILD_HEIGHT.toFixed(2)} m, hat and hair) fits under its underside — the least room ${hatSamples.tightest.toFixed(2)} m, on the bench ${hatSamples.tightestOnTop.toFixed(2)} m${hatSamples.top ? '' : ' (NO BENCH SAMPLED)'}${hatsThrough.length ? ` — ${hatsThrough.join('; ')}` : ''}`,
+        `nothing she wears goes through a station's canopy: under every one, ${hatSamples.platform} places on the platform and ${hatSamples.top} on its bench, the tallest child the park builds (${TALLEST_CHILD_HEIGHT.toFixed(2)} m, hat and hair) fits under its underside${exemptedHere(['stationCanopy'])} — the least room ${hatSamples.tightest.toFixed(2)} m, on the bench ${hatSamples.tightestOnTop.toFixed(2)} m${hatSamples.top ? '' : ' (NO BENCH SAMPLED)'}${hatsThrough.length ? ` — ${hatsThrough.join('; ')}` : ''}`,
       );
       say(askedHere > 0 && bad.length === 0, `hopping under a canopy: under ${askedHere} canopies, a jump each time she lands for 8 s, capped by the canopy — no hover rescue — ${hops.map((line) => line.replace(/^ok: /, '')).join('; ') || 'NOWHERE ASKED'}`);
       awayWithHerLine();
@@ -3497,10 +3616,16 @@ if (inPart('park')) {
           if (wasUp) stood += 1;
           else last = `from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}) her feet rose ${rise.toFixed(2)} m over the platform, its seat ${(bench.topAt(bench.centreX, bench.centreZ) - platform).toFixed(2)}; she ended at (${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)})`;
         }
-        if (tried === 0 || stood < tried) benchFails += 1;
+        const knownBench = (['stationBenchStepUp', 'stationBenchStepUpHigh'] as const).find((benchId) => atKnownSpot(benchId, bench.centreX, bench.centreZ));
+        if (tried === 0 || stood < tried) {
+          const known = knownBench ? KNOWN_FAILURES[knownBench] : null;
+          if (knownBench && known && tried === known.tried && stood >= known.stood) {
+            knownFailure(knownBench, `${stood} of ${tried} walks left her on its seat (no fewer than the ${known.stood} measured)${last ? ` — e.g. ${last}` : ''}`);
+          } else benchFails += 1;
+        }
         onBench.push(`the bench at (${bench.centreX.toFixed(1)}, ${bench.centreZ.toFixed(1)}): ${stood} of ${tried} walks at its front from the platform stepped her up onto its seat and left her standing there, let go${stood < tried && last ? ` — e.g. ${last}` : ''}`);
       }
-      say(benches.length > 0 && benchFails === 0, `up onto a station's bench: walking at it from the platform, she steps up onto its seat and stands there — ${onBench.join('; ') || 'NO BENCH FOUND'}`);
+      say(benches.length > 0 && benchFails === 0, `up onto a station's bench: walking at it from the platform, she steps up onto its seat and stands there${exemptedHere(['stationBenchStepUp', 'stationBenchStepUpHigh'])} — ${onBench.join('; ') || 'NO BENCH FOUND'}`);
       say(
         stepShoves > 0 && upShoves > 0 && worstShove <= SHOVE + 0.01,
         `shoved onto a station's bench: a ${SHOVE.toFixed(2)} m shove along its face ${stepShoves} times mid-step, her body into the seat's face, and ${upShoves} times just up on the seat — each moves her no more than the shove, at the most ${worstShove.toFixed(3)} m${worstShove > SHOVE + 0.01 ? ` at ${worstShoveAt}: thrown clear` : ''}${stepShoves === 0 || upShoves === 0 ? ' — A WALK NEVER GOT THERE, so this asked nothing of it' : ''}`,
@@ -3509,6 +3634,21 @@ if (inPart('park')) {
     }
     note(`clause 13 walked her at the park's own train through Game's own wiring: ${pieces.length} moving bodies, every one of them the train's own`);
   }
+}
+
+// Every known failure this run could have met: it happened, or its entry must go.
+for (const [id, known] of Object.entries(KNOWN_FAILURES) as [KnownFailureId, (typeof KNOWN_FAILURES)[KnownFailureId]][]) {
+  if (!inPart(known.part)) continue;
+  if (!knownFailuresApply) {
+    note(`known failure ${id} (${known.owner}) is seed ${KNOWN_FAILURE_SEED}'s and this run is seed ${PARK_SEED_ASKED}: it is not exempt here, and not asked`);
+    continue;
+  }
+  say(
+    knownFailuresSeen.has(id),
+    knownFailuresSeen.has(id)
+      ? `known failure ${id} still happens, and is exempt until ${known.owner} deletes its entry: ${known.what}`
+      : `known failure ${id} did not happen — its trap is gone, so delete its entry in KNOWN_FAILURES (scripts/check-solids.mts), as ${known.owner} must: ${known.what}`,
+  );
 }
 
 console.log(failures ? `\n${failures} clause(s) FAILED.` : '\ncheck:solids OK');
