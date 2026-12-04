@@ -220,3 +220,15 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
 - Local green on 1445d237: tsc, typecheck:test, check:boot-chunk ("1 lazy kit(s) each one chunk").
 - #792-owned reds to expect: station bench march (#807/#826), tap-dash seed 0 (decision pending). Suite wedge and
   cull-audit should now be fixed by #792's 54ad4795 / 1e275092 — confirm on CI.
+- 94cdcbaa: #792 b3a4f4b5 (routes round the ferris deck) merged, clean. All of main 893e23ca, #795 e9d597ab,
+  #792 b3a4f4b5 are in #801.
+- CI on d5e6e082 (superseded): green shards 1,4 (tap-dash now passes),5,6 (boot-chunk),10,11 (cull-audit), all
+  procgen; red shard 3 = check:exits only (chain stops there, so solids never ran in CI).
+- #792-owned reds, each reproduced IDENTICALLY on #792's own head b3a4f4b5 (scratch worktree, removed):
+  1. check:exits: hotel.suite exit (-610.75, 1372.25) put down at (-610.02, 1372.93), walks at most 1.48 m
+     (new with #792's 54ad4795 crystal-cluster move; same on 54ad4795 alone).
+  2. check:solids: station bench (40.6, -44.4), 68° at 0.05 m: 0.31 m into it (#807/#826).
+  3. check:solids-park: park wedge, run-and-jump from (22.18, -3.34, -31.97) lands at /spawn?pos=23.6,-3.44,-31.7.
+  4. check:solids-park: station canopy (41.8, -44.5): least room 2.74 m vs tallest child 2.97 m.
+  5. check:solids-park: station bench (40.6, -44.4) step-up, 1 of 5 walks.
+  Suite jump wedge (old shard 3) is FIXED by #792's 54ad4795.
