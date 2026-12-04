@@ -299,3 +299,7 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   (scratchpad/pet-801/pr-body-r2.md has @@SHA@@/@@CI@@ placeholders for the CI section).
   Preview: none newer than 518ef02 (preview job never ran on cancelled heads). Corridor evidence: /hotel-suite,
   hold ArrowUp+ArrowLeft ~2.3 s -> mid-row; scratchpad/pet-801/preview-r2/walk.mjs (headless, swiftshader).
+- #841 merged (main 8ba10e08: check:solids exemptions + re-taken collider-fit baseline). Merged main (clean, rerere
+  off, scripts intact, 3-dot audit clean). Local: check:collider-fit OK (728 kinds, all within baseline, 0 loose;
+  statues measured under kind `hotel`, corridor side 0.059 m); check:solids OK (station bench exempt by #841).
+  Pushed for the fresh CI run the coordinator asked for. Next: CI green -> preview -> hand back sha + preview.
