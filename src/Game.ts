@@ -2297,6 +2297,9 @@ export class Game {
       // exactly the bug the two exclusions above this one already guard
       // against.
       !this.world.keychainShop.viewOpen &&
+      // The arcade's claw machine reads it the same way to stop playing
+      // (`ClawMachine`'s steer, run later this frame via `world.update`).
+      !this.world.arcade.clawPlaying &&
       // The look overlay owns the screen the same way those two do. Without
       // this, Escape — the one key anyone presses to back out of a modal —
       // toggled the pause of the park *behind* the open dialog. `lookOpen`
@@ -2520,6 +2523,16 @@ export class Game {
     // in the hall and the park.
     const storyClaim = this.storyCamera.apply(this.camera, this.player, this.frameContext.dt);
     if (storyClaim) focusClaim = storyClaim;
+
+    // The arcade's claw machine (#825): pressing Play brings the camera down
+    // over her shoulder to the glass case, and it holds while she plays and
+    // goes home after a won capsule's reveal, or when she stops
+    // (`world/arcade/clawCamera.ts` — the exhibit camera's director again).
+    // It writes its own pose and zoom and claims the focus like the others;
+    // it can never hold with them — it is in the arcade, they are in the
+    // hall, the reading room and the park.
+    const clawClaim = this.world.arcade.applyClawCamera(this.camera, this.frameContext.dt);
+    if (clawClaim) focusClaim = clawClaim;
 
     // The keychain rack's zoomed picker (#331): the camera orbits the centre of
     // everything that must be in shot (`KeychainShop.viewFocus`) instead of the
@@ -2799,6 +2812,11 @@ export class Game {
       ],
     };
     warmup.add(this.engine.scene, camera, reach);
+    // Her dissolve for the claw machine's close-up (#825): a dithered clone of
+    // every material of hers and her pets', other programs, which would
+    // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
+    const herFade = this.world.arcade.herFadeVariant();
+    if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
     if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride) {
       this.cameraOverride.layers.set(VIEWMODEL_LAYER);
       warmup.add(this.engine.scene, this.cameraOverride, reach);

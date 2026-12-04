@@ -19,6 +19,11 @@ import {
 } from './dimensions';
 import { ARCADE_CABINET_HALF_X, ARCADE_CABINET_HALF_Z, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, slotYaw } from './layout';
 import { arcadeDoorGap } from './shell';
+import { placeClawMachine, type ClawMachinePlaced } from './clawMachine';
+
+// The claw machine's game, built by `Arcade` once this chunk is here — so it
+// rides in the room's lazy chunk with everything it draws (#825).
+export { ClawMachine } from './clawMachine';
 
 /**
  * **The arcade's room, furnished (#791)** — a lazy chunk
@@ -35,9 +40,9 @@ import { arcadeDoorGap } from './shell';
  * fill and a key and no point light, so it spends no more lights than a
  * hotel room.
  *
- * **The middle of the room is kept clear** — no collider and no stand spot
- * between the cabinets and the door — because a claw machine or a prize
- * counter may yet stand there (the Overseer, 2 Dec).
+ * **The claw machine (#825)** stands east of the room's middle line, so the
+ * walk from the door up to Keeb-Kerb's cabinet stays clear (`layout.ts`'s
+ * `ARCADE_CLAW_MACHINE`); its model and collider are `clawMachine.ts`'s.
  */
 
 export interface ArcadeCabinetPlaced {
@@ -52,6 +57,8 @@ export interface ArcadeRoomContent {
   readonly cabinets: readonly ArcadeCabinetPlaced[];
   /** Keeb-Kerb's cabinet, whole — what the rainbow outline is drawn round. */
   readonly keebCabinet: Object3D;
+  /** The claw machine (#825): its model, placed, and its collider. */
+  readonly clawMachine: ClawMachinePlaced;
   readonly lights: readonly Light[];
 }
 
@@ -163,6 +170,10 @@ export function furnishArcadeRoom(deps: ArcadeRoomDeps): ArcadeRoomContent {
     }
   });
 
+  // The claw machine (#825), east of the middle (`layout.ts`'s
+  // ARCADE_CLAW_MACHINE says why), solid over its whole footprint.
+  const clawMachine = placeClawMachine(roomRoot, collision);
+
   // The light: a cheerful fill and a key over the camera's shoulder (+X+Z).
   const fill = new HemisphereLight(PALETTE.fairyWarm, PALETTE.markerLilac, 1.1);
   fill.name = 'arcade-fill';
@@ -173,5 +184,5 @@ export function furnishArcadeRoom(deps: ArcadeRoomDeps): ArcadeRoomContent {
   key.castShadow = false;
   roomRoot.add(fill, key, key.target);
 
-  return { walls, doorFramePosts, cabinets, keebCabinet, lights: [fill, key] };
+  return { walls, doorFramePosts, cabinets, keebCabinet, clawMachine, lights: [fill, key] };
 }
