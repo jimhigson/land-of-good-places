@@ -144,7 +144,7 @@ async function state(page: Page): Promise<ClawState> {
         if (!geometry.boundingBox) geometry.computeBoundingBox();
         const b = geometry.boundingBox;
         for (let i = 0; i < 8; i += 1) {
-          const v = new V(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(mesh.matrixWorld);
+          const v = new V(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(mesh.matrixWorld); // flat-ok: the mesh's own local box, every corner carried through its world matrix and projected — no world height is read off it
           if (v.clone().applyMatrix4(camera.matrixWorldInverse).z > -camera.near) {
             behind = true;
             continue;
