@@ -183,6 +183,21 @@ export interface SimOptions {
    * can demonstrate the absence of is a fix nobody can defend later.
    */
   substepping?: boolean;
+  /**
+   * Which way is up. Omitted, the planet's (`upFor`) over a `ground` and `+Y`
+   * in the flat world. **`FLAT_UP` over a `ground` is her flight as it was
+   * before the sphere re-port** — gravity along world `y`, no sideways half,
+   * the walk in chart metres: the control a leaning solid (#832) is proved
+   * against, never what ships.
+   */
+  up?: UpField;
+  /**
+   * `'held'`: every frame's sideways half rides the *next* frame's step, the
+   * rise a frame ahead of the move that keeps her on her radial line — a
+   * design rejected for #832, kept as the control that shows why. Omitted,
+   * a frame in flight carries its own (what ships).
+   */
+  flightSideways?: 'same-frame' | 'held';
 }
 
 export class SimPlayer {
@@ -244,6 +259,8 @@ export class SimPlayer {
    * the flight collapses to the old flat arithmetic.
    */
   private readonly up: UpField;
+  /** `SimOptions.flightSideways` is `'held'`: the rejected design's control. */
+  private readonly flightHeld: boolean;
   private readonly collision: CollisionWorld;
   private readonly hopProbe: HopProbe;
   private readonly stepSamples: number;
@@ -282,7 +299,8 @@ export class SimPlayer {
     this.stepTop = options.drawnStep ? (x, z, ceiling) => collision.highestTopAt(x, z, ceiling) : undefined;
     this.crackRules = options.crackRules ?? true;
     this.faceFromFeet = options.faceFromFeet ?? false;
-    this.up = this.ground ? upFor : FLAT_UP;
+    this.up = options.up ?? (this.ground ? upFor : FLAT_UP);
+    this.flightHeld = options.flightSideways === 'held';
   }
 
   /**
@@ -332,8 +350,14 @@ export class SimPlayer {
     // …and the walk goes from real ground to chart metres; the flight's
     // sideways half is a displacement and is added after.
     chartStep(this.position.x, this.position.y, this.position.z, this.velocity.x * dt, this.velocity.z * dt, this.walkStep, this.up);
-    this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
-    this.heldSideways.set(0, 0, 0);
+    if (this.flightHeld) {
+      // The control: this frame's sideways half waits a frame.
+      this.carriedSideways.copy(this.heldSideways);
+      this.heldSideways.copy(this.flightStep);
+    } else {
+      this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
+      this.heldSideways.set(0, 0, 0);
+    }
     const deltaX = this.walkStep.x + this.carriedSideways.x;
     const deltaZ = this.walkStep.z + this.carriedSideways.z;
 
