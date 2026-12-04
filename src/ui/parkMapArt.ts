@@ -34,6 +34,8 @@
  * - **Generous empty lawn.** Nothing crowded; every label readable.
  */
 
+import { recordSilhouette, type Silhouette } from './canvasSilhouette';
+
 /**
  * The map's palette, sampled from the reference.
  *
@@ -767,11 +769,10 @@ export const ICONS: Readonly<Record<string, IconDrawer>> = {
 };
 
 /**
- * Draws `id`'s picture at a canvas point, with its shadow.
- *
- * Anything without a bespoke drawing falls back to a striped booth in its own
- * accent colour rather than to nothing — a new stall appears on the map the day
- * it is added, looking like a stall, and can be given its own picture later.
+ * Draws `id`'s picture at a canvas point, with its shadow, and answers what the
+ * picture covers: its silhouette, recorded from the fills that painted it, so a
+ * tap on the picture is asked of the picture itself (#794). The shadow is the
+ * lawn under it, not the thing, and is left out.
  */
 export function drawIcon(
   ctx: CanvasRenderingContext2D,
@@ -780,8 +781,27 @@ export function drawIcon(
   cy: number,
   size: number,
   fallbackColour: string,
-): void {
+): Silhouette {
   drawGroundShadow(ctx, cx, cy, size);
+  return recordSilhouette(ctx, (recording) => drawPicture(recording, id, cx, cy, size, fallbackColour));
+}
+
+/**
+ * Draws `id`'s picture alone, without its shadow — the thing itself, where the
+ * shadow is only the lawn under it.
+ *
+ * Anything without a bespoke drawing falls back to a striped booth in its own
+ * accent colour rather than to nothing — a new stall appears on the map the day
+ * it is added, looking like a stall, and can be given its own picture later.
+ */
+export function drawPicture(
+  ctx: CanvasRenderingContext2D,
+  id: string,
+  cx: number,
+  cy: number,
+  size: number,
+  fallbackColour: string,
+): void {
   const icon = ICONS[id];
   if (icon) icon(ctx, cx, cy, size);
   else drawBooth(ctx, cx, cy, size, fallbackColour);
