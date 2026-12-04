@@ -2328,8 +2328,8 @@ const everyStandingCarIsWalkedAbout: Invariant = (facts) => {
   }
   if (c.thrown > 0) {
     complaints.push(
-      `${c.thrown} walk(s) on a standing car threw her (back against her stick over ${c.radius} m, or a frame over ${c.step.toFixed(3)} m) — e.g. ` +
-        c.thrownCases.map((k) => `${where(k)}, walking at ${k.bearing}°, ${k.against?.toFixed(2)} m back, largest frame ${k.largestFrame?.toFixed(3)} m`).join('; '),
+      `${c.thrown} walk(s) on a standing car threw her (back against her stick over ${c.radius} m in all, or over her stride of ${c.stride.toFixed(3)} m in one frame, or any frame over ${c.step.toFixed(3)} m) — e.g. ` +
+        c.thrownCases.map((k) => `${where(k)}, walking at ${k.bearing}° in the car's frame, ${k.against?.toFixed(2)} m back in all, ${k.backFrame?.toFixed(3)} m back in one frame, largest frame ${k.largestFrame?.toFixed(3)} m`).join('; '),
     );
   }
   process.stderr.write(

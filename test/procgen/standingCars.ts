@@ -23,8 +23,11 @@
  * - **No putting out:** she never comes down off the car over a side her stick
  *   was not pointing to, further sideways than her radius — the QA case.
  * - **No throw:** she is never carried back against her stick further than
- *   her radius, and no frame carries her further than a step
- *   (`PLAYER_LONGEST_STEP`).
+ *   her radius, nor in any one frame further than her own stride (a frame of
+ *   walking: she went the other way faster than she can walk — QA's case
+ *   began as exactly that, 0.39 m a frame back and forth at the rear of the
+ *   tub, before it put her out), and no frame carries her further than a
+ *   step (`PLAYER_LONGEST_STEP`).
  *
  * The largest single frame of any walk is said on every run, and how many
  * walks had a frame over twice her own stride (a shove she would see).
@@ -48,11 +51,12 @@ export interface StandingCarCase {
   /** Where she was dropped from, and where she came down. */
   readonly from: readonly [number, number, number];
   readonly landed: readonly [number, number, number];
-  /** For a walk: the bearing (degrees from +z towards +x), where it ended, and its measures. */
+  /** For a walk: the bearing in the car's own frame (degrees from its +z, towards the engine, round to its +x), where it ended, and its measures. */
   readonly bearing?: number;
   readonly ended?: readonly [number, number, number];
   readonly largestFrame?: number;
   readonly against?: number;
+  readonly backFrame?: number;
   readonly sideways?: number;
   /** For a wedged landing, how deep. */
   readonly depth?: number;
@@ -77,7 +81,7 @@ export interface StandingCarFacts {
   /** Walks that put her down off the car over a side she was not pushing to. */
   readonly putOut: number;
   readonly putOutCases: readonly StandingCarCase[];
-  /** Walks that carried her back against her stick further than her radius, or a frame further than a step. */
+  /** Walks that threw her: back against her stick further than her radius over the walk, or further than her own stride in one frame (the QA case's cycle: 0.39 m a frame back and forth at a carriage's rear), or any frame further than a step. */
   readonly thrown: number;
   readonly thrownCases: readonly StandingCarCase[];
   /** The largest single frame of any walk, her stride for a frame, and walks with a frame over twice it. */
@@ -86,6 +90,8 @@ export interface StandingCarFacts {
   readonly shoved: number;
   readonly step: number;
   readonly radius: number;
+  /** Each fault counted by car (0 the engine), over every station: where to look. */
+  readonly byCar: readonly { readonly places: number; readonly trapped: number; readonly putOut: number; readonly thrown: number; readonly shoved: number }[];
   /** The proof's break, if one was asked for. */
   readonly proving: string | null;
   /** The instrument's own control, in a world of its own: a ring she cannot leave is a trap, open floor is not, and a shove sideways off a deck against her stick is seen. */
@@ -103,8 +109,10 @@ const WALK = 0.75;
 const DT = 1 / 60;
 /** How far over a car's highest top she is dropped from: a hop onto it. */
 const DROP_OVER = 0.25;
-/** Come down this far below where she landed: off the car. */
+/** Come down this far below where she landed, in the car's own frame: off the car. */
 const CAME_DOWN = 0.3;
+/** A stick pointing to a side by less than this (11°) did not send her that way. */
+const SQUARE = 0.2;
 
 type Train = {
   distance: number;
@@ -176,22 +184,44 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
     readonly ended: Vector3;
     readonly largestFrame: number;
     readonly against: number;
+    /** The most one frame carried her back against her stick. */
+    readonly backFrame: number;
     /** Sideways off the car over a side not pushed to, metres; 0 if she stayed up or went the way she pushed. */
     readonly sideways: number;
   }
   /**
-   * Walks from `from` in each of eight directions. `across` is the car's own
-   * width axis in plan: coming down off the car (more than {@link CAME_DOWN}
-   * below `from`) further along it than her radius, on a side her stick
-   * pointed to by less than half, is being put out.
+   * Walks from `from` in each of eight directions **of the car's own frame**:
+   * along it both ways, across it both ways, and the four diagonals, so
+   * "pressed along the car" is asked exactly, as QA pressed it. `frame` is the
+   * car's drawing; a flat frame for the control.
+   *
+   * She is put out when she ends down off the car — more than
+   * {@link CAME_DOWN} lower **in the car's own frame** (the car leans with
+   * the planet, up to 26°, so a world height is not "down" across it) — and
+   * further across it than her radius, over a side her stick did not point to:
+   * the far side, or either side when she pushed along it. Pushed across or on
+   * a diagonal and leaving by that side is where she was going.
    */
-  const walk = (into: Collision, ground: GroundSampler, from: Readonly<Vector3>, acrossX: number, acrossZ: number): { frozen: number; walks: Walk[] } => {
+  const walk = (into: Collision, ground: GroundSampler, from: Readonly<Vector3>, frame: Readonly<Matrix4>): { frozen: number; walks: Walk[] } => {
+    const e = frame.elements;
+    const acrossLength = Math.hypot(e[0] as number, e[2] as number);
+    const acrossX = (e[0] as number) / acrossLength;
+    const acrossZ = (e[2] as number) / acrossLength;
+    const alongLength = Math.hypot(e[8] as number, e[10] as number);
+    const alongX = (e[8] as number) / alongLength;
+    const alongZ = (e[10] as number) / alongLength;
+    const toCar = frame.clone().invert();
+    const carY = (p: Readonly<Vector3>): number => p.clone().applyMatrix4(toCar).y;
+    const fromY = carY(from);
     let frozen = 0;
     const walks: Walk[] = [];
     for (let k = 0; k < 8; k += 1) {
       const a = (k * Math.PI) / 4;
-      const dx = Math.sin(a);
-      const dz = Math.cos(a);
+      const sx = Math.sin(a) * acrossX + Math.cos(a) * alongX;
+      const sz = Math.sin(a) * acrossZ + Math.cos(a) * alongZ;
+      const stick = Math.hypot(sx, sz);
+      const dx = sx / stick;
+      const dz = sz / stick;
       const sim = new SimPlayer(into, { ground, hopProbe: playerHopProbe(into) });
       sim.position.copy(from);
       sim.previousPosition.copy(from);
@@ -199,20 +229,24 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
       sim.groundY = from.y;
       let largestFrame = 0;
       let against = 0;
+      let backFrame = 0;
       for (let f = 0; f < Math.round(WALK / DT); f += 1) {
         const px = sim.position.x;
         const pz = sim.position.z;
         sim.step(DT, dx, dz, false);
         largestFrame = Math.max(largestFrame, Math.hypot(sim.position.x - px, sim.position.z - pz));
+        backFrame = Math.max(backFrame, -((sim.position.x - px) * dx + (sim.position.z - pz) * dz));
         against = Math.max(against, -((sim.position.x - from.x) * dx + (sim.position.z - from.z) * dz));
       }
       const p = sim.position;
       if (Math.hypot(p.x - from.x, p.z - from.z) < FROZEN) frozen += 1;
       const side = (p.x - from.x) * acrossX + (p.z - from.z) * acrossZ;
-      const pushed = Math.sign(side) * (dx * acrossX + dz * acrossZ);
-      const cameDown = p.y < from.y - CAME_DOWN;
-      const sideways = cameDown && pushed < 0.5 ? Math.abs(side) : 0;
-      walks.push({ bearing: k * 45, ended: p.clone(), largestFrame, against, sideways });
+      // How much her stick pointed to the side she left by: a diagonal is
+      // 0.71, along the car 0, the far side negative.
+      const toward = Math.sign(side) * (dx * acrossX + dz * acrossZ);
+      const cameDown = carY(p) < fromY - CAME_DOWN;
+      const sideways = cameDown && toward < SQUARE ? Math.abs(side) : 0;
+      walks.push({ bearing: k * 45, ended: p.clone(), largestFrame, against, backFrame, sideways });
     }
     return { frozen, walks };
   };
@@ -233,6 +267,7 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
   const trappedCases: StandingCarCase[] = [];
   const putOutCases: StandingCarCase[] = [];
   const thrownCases: StandingCarCase[] = [];
+  const byCar = train.bodies.map(() => ({ places: 0, trapped: 0, putOut: 0, thrown: 0, shoved: 0 }));
   const at = new Vector3();
   const local = new Vector3();
   const v3 = (p: Readonly<Vector3>): readonly [number, number, number] => [p.x, p.y, p.z];
@@ -247,9 +282,6 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
         const e = root.matrixWorld.elements;
         const upLength = Math.hypot(e[4] as number, e[5] as number, e[6] as number);
         steepestLean = Math.max(steepestLean, (Math.acos(Math.min(1, (e[5] as number) / upLength)) * 180) / Math.PI);
-        const acrossLength = Math.hypot(e[0] as number, e[2] as number);
-        const acrossX = (e[0] as number) / acrossLength;
-        const acrossZ = (e[2] as number) / acrossLength;
         const halfX = Math.max(...body.pieces.map((piece) => Math.abs(piece.x) + piece.halfX));
         const halfZ = Math.max(...body.pieces.map((piece) => Math.abs(piece.z) + piece.halfZ));
         const top = Math.max(...body.pieces.map((piece) => piece.top));
@@ -286,23 +318,30 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
             if (walkedFrom.has(key)) continue;
             walkedFrom.add(key);
             places += 1;
+            byCar[c]!.places += 1;
             const landed = p.clone();
-            const asked = walk(collision, sample, landed, acrossX, acrossZ);
+            const asked = walk(collision, sample, landed, root.matrixWorld);
             walks += asked.walks.length;
             if (asked.frozen === 8) {
               trapped += 1;
+              byCar[c]!.trapped += 1;
               if (trappedCases.length < KEEP) trappedCases.push(one());
             }
             for (const w of asked.walks) {
               largestFrame = Math.max(largestFrame, w.largestFrame);
-              if (w.largestFrame > 2 * stride) shoved += 1;
-              const measures = { bearing: w.bearing, ended: v3(w.ended), largestFrame: w.largestFrame, against: w.against, sideways: w.sideways };
+              if (w.largestFrame > 2 * stride) {
+                shoved += 1;
+                byCar[c]!.shoved += 1;
+              }
+              const measures = { bearing: w.bearing, ended: v3(w.ended), largestFrame: w.largestFrame, against: w.against, backFrame: w.backFrame, sideways: w.sideways };
               if (w.sideways > R) {
                 putOut += 1;
+                byCar[c]!.putOut += 1;
                 if (putOutCases.length < KEEP) putOutCases.push(one(measures));
               }
-              if (w.against > R || w.largestFrame > STEP) {
+              if (w.against > R || w.largestFrame > STEP || w.backFrame > stride) {
                 thrown += 1;
+                byCar[c]!.thrown += 1;
                 if (thrownCases.length < KEEP) thrownCases.push(one(measures));
               }
             }
@@ -324,21 +363,22 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
    */
   const control = ((): StandingCarFacts['control'] => {
     const flat: GroundSampler = () => 0;
+    const level = new Matrix4();
     const ring = new CollisionWorld();
     for (let k = 0; k < 16; k += 1) {
       const a0 = (k * Math.PI) / 8;
       const a1 = ((k + 1) * Math.PI) / 8;
       ring.addWall(Math.sin(a0) * (R + 0.05), Math.cos(a0) * (R + 0.05), Math.sin(a1) * (R + 0.05), Math.cos(a1) * (R + 0.05), 0.05, 3, false, true);
     }
-    const ringTrapped = walk(ring, flat, new Vector3(0, 0, 0), 1, 0).frozen === 8;
-    const open = walk(new CollisionWorld(), flat, new Vector3(0, 0, 0), 1, 0);
+    const ringTrapped = walk(ring, flat, new Vector3(0, 0, 0), level).frozen === 8;
+    const open = walk(new CollisionWorld(), flat, new Vector3(0, 0, 0), level);
     // A deck 1 m up, 1.2 m wide along x, and a tall post 2 m along it, off
     // its middle towards -x and wider than the deck: walking along z, she is
     // shoved round it and off the deck's +x side.
     const shove = new CollisionWorld();
     shove.addBox(0, 0, 0.6, 20, 0, 0, 1, false, true);
     shove.addCircle(-0.4, 2, 1, 3, false, true);
-    const shoveWalk = walk(shove, flat, new Vector3(0, 1, 0), 1, 0).walks[0]!;
+    const shoveWalk = walk(shove, flat, new Vector3(0, 1, 0), level).walks[0]!;
     return {
       ringTrapped,
       openTrapped: open.frozen === 8,
@@ -368,6 +408,7 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
     shoved,
     step: STEP,
     radius: R,
+    byCar,
     proving,
     control,
   };
