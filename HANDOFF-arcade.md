@@ -38,6 +38,17 @@ Done:
   check:exits OK (10023 exits), suite census clean (228 jumps).
   The cluster is visible: it needs a fresh screenshot.
 
+CI on 745c46e4 (pushed 4 Dec): shard 3's check:exits is OK and the suite
+census is clean; its one failure is the station bench march (0.31 m), which
+the coordinator now assigns to #832 (whole-park collider and mesh fix,
+replacing #807), along with the station canopy (2.74 m against 2.97 m).
+Coordinator, 4 Dec: run check:solids and check:solids-park locally, since
+shard 3 never reaches solids-park. A run-and-jump from (22.18, -3.34, -31.97)
+leaves her wedged at /spawn?pos=23.6,-3.44,-31.7. Check main; if main is
+clean, it's mine. Send the head sha once shard 3 is green apart from #832.
+A main worktree for that comparison is at .claude/worktrees/arcade-mainx
+(893e23ca). Preview 745c46e: /arcade and /keeb-kerb load (headless).
+
 CI on b3a4f4b5: shard 3 is the only red; every other shard and all 16 parks
 passed (shard 4 tap-dash and the cull audit included). Shard 3 stops at
 check:exits, so check:solids (the bench, #807/#826) and check:solids-park
