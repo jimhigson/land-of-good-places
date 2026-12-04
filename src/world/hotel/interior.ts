@@ -130,7 +130,7 @@ import {
   trellisArch,
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
-import { measurePosedTop, measureTop, type PropPart } from '../measuredTop';
+import { measureTop, type PropPart } from '../measuredTop';
 import { HotelProps, Plate, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
@@ -238,7 +238,7 @@ const STATUE_GAP = 2 * PLAYER_RADIUS + 0.16;
  * - **the pet**, from the floor to the top of the figure as drawn, as wide as
  *   any of it reaches from its axis (`visibleReachXZ`, outlines included), and
  *   with as much of a top as a foot could stand on — every pet's head is an
- *   ear, a tuft or a dome a few centimetres across (`measurePosedTop`), so
+ *   ear, a tuft or a dome a few centimetres across (`measureTop`, as posed), so
  *   the width rule holds nobody on one.
  *
  * Every number is measured off the model built here, so a resized pet moves
@@ -254,7 +254,7 @@ function petStatue(kind: PetKind): { model: Group; top: number; footprint: numbe
   const pet = createPet(kind);
   model.add(plinth, pet.root);
   // Measured in the pet's own frame, stood on the floor, then lifted.
-  const figure = measurePosedTop(pet.root);
+  const figure = measureTop(pet.root);
   const reach = visibleReachXZ(pet.root);
   pet.root.position.y = STATUE_PLINTH_TOP;
   const top = STATUE_PLINTH_TOP + figure.top;

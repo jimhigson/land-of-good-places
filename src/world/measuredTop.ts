@@ -161,7 +161,19 @@ export function measureTriangleSets(sets: readonly TriangleSet[], keep?: PlanKee
   return { top, topHalf };
 }
 
-/** Every visible, solid mesh under `model`, measured in `model`'s own frame. */
+/**
+ * Every visible, solid mesh under `model`, **as drawn**, measured in `model`'s
+ * own frame: every vertex read through `getVertexPosition`, so a skinned mesh
+ * is measured in its pose and a morphed one in its morph, and every instance
+ * of an `InstancedMesh` measured where it stands.
+ *
+ * It read each geometry as stored, which is right for a prop and wrong for a
+ * creature: a skinned glb's stored vertices are its bind pose, and a bunny's
+ * ears are instances, so its stored top was its crown, 0.87 m, under ears that
+ * reach 1.46 m. For a while #801 had a second reader for the corridor's pet
+ * statues beside this one; the re-review measured every other call (387 of
+ * them) giving the same answer either way, so this is the one reader.
+ */
 export function measureTop(model: Object3D, keep?: PlanKeep): MeasuredTop {
   model.updateMatrixWorld(true);
   const toModel = new Matrix4().copy(model.matrixWorld).invert();
@@ -172,31 +184,6 @@ export function measureTop(model: Object3D, keep?: PlanKeep): MeasuredTop {
     for (let at: Object3D | null = mesh; at && at !== model.parent; at = at.parent) if (!at.visible) return;
     // An outline is an inverted hull a few centimetres proud of what it
     // outlines — ink, not body.
-    const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as Material[];
-    if (materials.every((material) => material.side === BackSide)) return;
-    const matrix = new Matrix4().multiplyMatrices(toModel, mesh.matrixWorld);
-    sets.push(geometryTriangles(mesh.geometry, matrix));
-  });
-  return measureTriangleSets(sets, keep);
-}
-
-/**
- * **{@link measureTop} for a figure, as posed**: every vertex read through
- * `getVertexPosition` (skin and morphs applied) and every instance of an
- * `InstancedMesh` measured. {@link measureTop} reads a geometry as it is
- * stored, which is right for a prop and wrong for a creature: a skinned glb's
- * stored vertices are its bind pose, and a bunny's ears are instances, so its
- * stored top is its crown, 0.87 m, under ears that reach 1.46 m. The corridor's
- * pet statues are measured by this (`Hotel`'s `dressCorridor`).
- */
-export function measurePosedTop(model: Object3D, keep?: PlanKeep): MeasuredTop {
-  model.updateMatrixWorld(true);
-  const toModel = new Matrix4().copy(model.matrixWorld).invert();
-  const sets: TriangleSet[] = [];
-  model.traverse((object) => {
-    const mesh = object as Mesh;
-    if (!(mesh as { isMesh?: boolean }).isMesh) return;
-    for (let at: Object3D | null = mesh; at && at !== model.parent; at = at.parent) if (!at.visible) return;
     const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as Material[];
     if (materials.every((material) => material.side === BackSide)) return;
     const toFrame = new Matrix4().multiplyMatrices(toModel, mesh.matrixWorld);
