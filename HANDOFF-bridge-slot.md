@@ -181,3 +181,15 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   mutated out still thrown 0. Branch: all 0, coupling 3. Controls every run: ring=trap, box=throw, open=neither.
 - Stale ceilingAt comments fixed (Collision.ts ceilingAt doc, standing.ts solidStepCeiling doc).
 - NEXT: test:procgen all seeds, check, build, CI, preview, update PR body, message Overseer with sha + preview.
+
+### Overseer ruling (4 Dec) and what followed
+- Fail at zero: head in stone, wedged-and-unrescuable (putDownSpot finds nowhere), frozen 8/8 (not coupling),
+  any frame over a step BACK against the stick. Count + stderr: #837 coupling, #838 nudges (filed by me),
+  frames over a step only along the stick (resolve escort within the carry guard).
+- 52 frames over a step: cause = nearestFit's rings (up to 1 m) on top of resolve's step. Fix: nearestFit(…, origin)
+  never further than PLAYER_LONGEST_STEP from the frame start (Player + playerSim pass previousPosition).
+- Instrument bug fixed: walks began with groundHeight = drawn y (mid-damp) -> stood her on air; seed 0's one "trap"
+  was that. Walks now start from the landing sim's groundHeight/groundY.
+- Head-in-stone at the plinth back edge (seeds 1, 6) came from nearestFit's metre nudges; 0 after the cap.
+- Scratch: tuv-seeds.sh <wt> <out> runs 16 seeds 4-wide; tuv-table.py <out>; tuv-forward.mts attributes a frame.
+- NEXT: 16-seed tables branch vs 1a0398fb (running), test:procgen, check, build, PR body, issue #838 numbers, CI, preview.
