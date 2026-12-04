@@ -86,6 +86,25 @@ still OPEN (checked 4 Dec).
 - wip/suite-crystals-791 is deleted (its tip was 51ebca54, superseded).
 - #792 waits on #820 (the park wedge) and #832 slice 2 (the station items).
 
+## 4 Dec, latest — west cluster moved to the middle bedroom, in view
+- 48e4d2ed: the west cluster is full size (scale 1, radius 0.69, its drawn
+  plan reach) in the MIDDLE bedroom's NW corner (-6.95, -6.95), against the
+  x=-8 partition. The west bedroom has no cluster now. Nothing stands between
+  it and the camera, and it's in the arrival frame (she lands at (-13.2, 0)).
+  - Pet-bed slots are identical in all three bedrooms (petBedSlots(400, i));
+    the nearest pet bed (-5.15, -6.81) is 0.27 m off.
+  - check:hotel passes (suite probe 33: 0 trapped; ~ notes identical).
+    check:exits passes (suite 623 exits, 1 with nowhere in reach, same as
+    before). The suite census is clean; the only reds are the #832 bench and
+    the "0 walks" filter artefact, as before. tsc and typecheck:test pass.
+  - Shots: qa-screenshots arcade-791/suite-arrival-48e4d2ed.png, the -crop-
+    version, and suite-middle-bedroom-48e4d2ed.png.
+  - Instruments in the scratchpad: suite-vis.mjs (marker visibility map) and
+    suite-cand.mjs (draws candidate clusters live, shoots the arrival frame).
+- Other candidates from the vis map: the hall's north side (-5.2, -0.83) is
+  visible but sits in the corridor. The lounge's north wall is visible but
+  wasn't tried.
+
 ## Milestones (mine)
 1. [x] Draft PR #792
 2. [x] Save fields: `saveFlags.keebKerbReached` (flags.ts/save.ts, only grows); keychain
