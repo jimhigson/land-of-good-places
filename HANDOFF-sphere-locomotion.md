@@ -101,6 +101,15 @@ Used by Player, NpcCharacter, SimPlayer.
   them narrowly (seed 5, own spot within 3 cm). Branch (pre-fall-stop) had the same plus a
   SECOND wedge in the same #820 slot: run-and-jump came down at /spawn?pos=21.5,-3.15,-31.3
   — #820 fills that slot; recheck after rebasing on #820.
+- After the fall stop (b80f4806) the 21.5 wedge is gone; a different one appears:
+  wall-and-bush slot at (-27.5,-10.05,61.6). REAL ON MAIN TOO (sprint from
+  (-23.89,59.81) wedges 0.244 on 6c92ac0d) — main's census never tries that run-up.
+  Filed #843. Coordinator's ruling: narrow #841-style exemption `wallBushSqueeze` on
+  #842, owned by #843, links #741; do NOT fix placement here. Built and proven on
+  sphere-mut (my branch + #841 merged; copy in scratchpad check-solids.843.mts).
+  With #841 merged, the five #841 exemptions all match on my branch.
+- Coordinator cancelled my CI to let #841 through; when told #841 merged: merge main,
+  add the wallBushSqueeze entry, push.
 - check:flat-primitives: FLAT_UP and the horizon guard marked flat-ok; 3 baseline entries removed.
 - [ ] validate:parks / test:procgen / check:solids / solids-park / full check / build
 - [ ] frame cost
