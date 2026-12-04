@@ -11,7 +11,7 @@ import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
 import { carryReference } from '../../world/building/stepReach';
-import { altitudeAbove, chartStep, flightSideways, radialTravel, realStep, riseInColumn } from '../movement/gravity';
+import { altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from '../movement/gravity';
 import type { GroundSampler } from '../Player';
 import type { Expression } from '../../art/style/faces';
 import { createIntent, clearIntent, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
@@ -119,6 +119,12 @@ export class NpcCharacter {
   private readonly giveBack = new Vector3();
   /** How far along the up this frame's vertical work carried her. */
   private risen = 0;
+  /**
+   * The surface under her as the last frame of a hop ended, which the next
+   * frame's fall stops at (`fallStoppedAt`); set on every frame she is in the
+   * air, and every reset lands her, so it is never read stale.
+   */
+  private flightGround = 0;
   private expression: Expression = 'neutral';
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
@@ -511,11 +517,12 @@ export class NpcCharacter {
 
   /**
    * This frame's vertical work: `verticalVelocity · dt` along the up, in her
-   * own column (`riseInColumn`), with its sideways half left in `flightStep`.
+   * own column (`riseInColumn`), a fall stopped at `groundY` (`fallStoppedAt`),
+   * with its sideways half left in `flightStep`.
    */
-  private rise(dt: number): void {
-    const intended = this.verticalVelocity * dt;
+  private rise(dt: number, groundY: number): void {
     const { x, y: before, z } = this.position;
+    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundY);
     this.position.y += riseInColumn(x, before, z, intended);
     this.risen = radialTravel(x, before, z, this.position.y, intended);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep);
@@ -846,7 +853,7 @@ export class NpcCharacter {
     this.flightStep.set(0, 0, 0);
     if (inFlight) {
       this.verticalVelocity -= GRAVITY * dt;
-      this.rise(dt);
+      this.rise(dt, this.flightGround);
     }
     // The walk in the chart metres the resolve takes (`chartStep`): walking
     // outward near the rim covered about 1.5x the ground asked for. The
@@ -939,9 +946,10 @@ export class NpcCharacter {
         // The frame she leaves the ground rises after its step, so a hop starts
         // on the frame it is asked for; its sideways half waits for the next.
         this.verticalVelocity -= GRAVITY * dt;
-        this.rise(dt);
+        this.rise(dt, groundY);
         this.heldSideways.add(this.flightStep);
       }
+      this.flightGround = groundY;
       if (this.position.y <= groundY) {
         // The clamp back onto the surface gives back the overshoot's sideways
         // part, which this frame's step has already carried.

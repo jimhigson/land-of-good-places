@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import {
   FLAT_UP,
+  LANDING_OVERSHOOT,
   altitudeAbove,
   chartStep,
+  fallStoppedAt,
   flightSideways,
   radialTravel,
   realStep,
@@ -73,6 +75,38 @@ describe('riseInColumn', () => {
   it('is the metres asked indoors and in the flat world', () => {
     expect(riseInColumn(LOBBY.x, 2, LOBBY.z, 0.3)).toBe(0.3);
     expect(riseInColumn(157, 0, 0, 0.3, FLAT_UP)).toBe(0.3);
+  });
+});
+
+describe('fallStoppedAt: a fall reaches the surface along the up, never past it', () => {
+  it('stops a fall at the surface it began over, a hair past it, at the rim', () => {
+    const foot = onSphere(157);
+    const p = foot.clone().addScaledVector(upAt(foot.x, foot.y, foot.z), 0.3);
+    const groundY = yAtRadius(p.x, p.z, R);
+    const d = fallStoppedAt(p.x, p.y, p.z, -0.5, groundY);
+    expect(d).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 9);
+    // Applied as the frame applies it, it puts her on the surface, and the
+    // landing's own test (y <= groundY) sees her there.
+    const y = p.y + riseInColumn(p.x, p.y, p.z, d);
+    expect(y).toBeLessThanOrEqual(groundY);
+    expect(groundY - y).toBeLessThan(1e-5);
+  });
+
+  it('leaves a rise, and a fall that does not reach the surface, alone', () => {
+    const p = onSphere(157);
+    const groundY = p.y - 2;
+    expect(fallStoppedAt(p.x, p.y, p.z, 0.4, groundY)).toBe(0.4);
+    expect(fallStoppedAt(p.x, p.y, p.z, -0.4, groundY)).toBe(-0.4);
+  });
+
+  it('lets a mover already under the surface fall no further than the hair', () => {
+    expect(fallStoppedAt(0, -0.2, 0, -0.5, 0)).toBe(-LANDING_OVERSHOOT);
+  });
+
+  it('is the y arithmetic at the origin, indoors and in the flat world', () => {
+    expect(fallStoppedAt(0, 0.3, 0, -0.5, 0)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
+    expect(fallStoppedAt(LOBBY.x, 2.3, LOBBY.z, -0.5, 2)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
+    expect(fallStoppedAt(157, 2.3, 0, -0.5, 2, FLAT_UP)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
   });
 });
 

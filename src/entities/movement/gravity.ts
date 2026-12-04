@@ -55,8 +55,10 @@ import { upFor } from '../../world/up';
  * the fall test, the drawn pose — sees her on the radial line. Two moments
  * hold their sideways half for the *next* frame's step instead: the frame she
  * leaves the ground, which rises after its step exactly as it always did (so
- * a jump takes off on the frame it is pressed), and a landing, whose clamp
- * back onto the surface gives back the overshoot's sideways part.
+ * a jump takes off on the frame it is pressed), and a landing on a surface
+ * higher than the one the frame began over, whose clamp back up onto it gives
+ * back the overshoot's sideways part. A fall onto the surface it began over
+ * never overshoots at all: {@link fallStoppedAt} stops it there, along the up.
  *
  * Unblocked, the two land exactly on `position + up · d`. The rise is **not**
  * `up.y · d`: the carry over the sideways move lowers her `y` by
@@ -130,6 +132,39 @@ export function riseInColumn(x: number, y: number, z: number, metres: number, up
 }
 
 /**
+ * How far past the surface a fall stopped by {@link fallStoppedAt} still goes:
+ * a hair, so the landing's own test (`y <= groundY`) sees her on it.
+ */
+export const LANDING_OVERSHOOT = 1e-6;
+
+/**
+ * **A frame's travel along the up, its fall stopped at the surface she began
+ * the frame over** — `metres` itself when rising, or when the surface is
+ * further down than the frame falls.
+ *
+ * The landing used to let the last part-frame of a fall overshoot the surface
+ * and clamp her back up her *column*, its sideways half given back on the
+ * next step. A column is not the radial, so for that one frame she stood
+ * `overshoot · tan θ` off her radial line, and beside a solid drawn leaning
+ * with the planet (#832) that is inside it: 0.1475 m into a downhill face at
+ * the rim at `MAX_FRAME_DELTA` (12 fps), 0.0618 m at 30 fps, both past
+ * `WEDGE_DEPTH` (`test/collision/radialFallBesideLean.test.ts`). Stopped here,
+ * the fall reaches the surface along the up and there is no overshoot to put
+ * right.
+ *
+ * `groundY` is the surface under her column as the frame begins (the last
+ * frame's answer): where she then lands is still the landing's to judge,
+ * after the step, from the surface under where the step put her. A surface
+ * higher there stands her on it as it always did; a lower one (she went off
+ * an edge this frame) she keeps falling to next frame, a fall at most one
+ * frame late.
+ */
+export function fallStoppedAt(x: number, y: number, z: number, metres: number, groundY: number, up: UpField = upFor): number {
+  if (metres >= 0) return metres;
+  return Math.max(metres, -(Math.max(0, altitudeAbove(x, y, z, groundY, up)) + LANDING_OVERSHOOT));
+}
+
+/**
  * **The sideways half of a frame's flight**, for a collision step to carry:
  * `up.xz` at her column, before the frame's vertical work, times the radius
  * that work actually travelled ({@link radialTravel}).
@@ -146,10 +181,11 @@ export function riseInColumn(x: number, y: number, z: number, metres: number, up
  *
  * A landing asks this too, for what to give back: from her height before the
  * clamp to the surface, with `intended` the negative of what the frame's rise
- * travelled. The last part-frame of a fall overshoots, and its sideways half
- * has already been carried; #621 measured 0.0319 m of outward drift per hop
- * at the rim without the give-back, growing with radius, on a hop that used to
- * land where it left.
+ * travelled. A fall that meets a surface the frame did not begin over (a top
+ * it came down onto across the step) overshoots it, and its sideways half has
+ * already been carried; #621 measured 0.0319 m of outward drift per hop at the
+ * rim without the give-back, growing with radius, when every landing
+ * overshot.
  *
  * `y` of the result is always 0. Indoors, in the flat world and at the origin
  * the result is zero and nothing moves.

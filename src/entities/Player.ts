@@ -28,7 +28,7 @@ import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
 import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
-import { altitudeAbove, chartStep, flightSideways, radialTravel, realStep, riseInColumn } from './movement/gravity';
+import { altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
 import { KID_HEIGHT } from '../art/models/kidHeight';
@@ -1840,7 +1840,9 @@ export class Player implements GameSystem {
       // same height everywhere in the park; one frame stale, as `hopClearance`
       // always is, and imperceptible against a ceiling ease.
       this.fall(dt, thrusting, this.hopClearance);
-      this.rise(dt);
+      // Stopped at the surface she began the frame over (`fallStoppedAt`):
+      // never past it and back up her column, inside a leaning solid's face.
+      this.rise(dt, this.groundHeight);
       // The clearance the step is asked at is this frame's: her `y` has
       // already risen, and a wall judged from last frame's height would go
       // solid a frame early on the way down.
@@ -2071,7 +2073,7 @@ export class Player implements GameSystem {
         // its sideways half held for the next step.
         before = this.position.y;
         this.fall(dt, false, 0);
-        this.rise(dt);
+        this.rise(dt, groundY);
         this.heldSideways.add(this.flightStep);
       }
       groundY = this.comeDownOn(before, groundY);
@@ -2364,13 +2366,14 @@ export class Player implements GameSystem {
   /**
    * One frame of vertical motion in the air, along the planet's up: the rise
    * in her own column (`riseInColumn`), her head stopped at an underside
-   * (`riseUnder`, its one owner), and the sideways half of what that actually
-   * travelled into {@link flightStep} for a step to carry. See
+   * (`riseUnder`, its one owner) and her feet at `groundY`, the surface under
+   * her as the frame began (`fallStoppedAt`), and the sideways half of what
+   * that actually travelled into {@link flightStep} for a step to carry. See
    * `entities/movement/gravity.ts`.
    */
-  private rise(dt: number): void {
-    const intended = this.verticalVelocity * dt;
+  private rise(dt: number, groundY: number): void {
     const { x, y: before, z } = this.position;
+    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundY);
     this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended), KID_HEIGHT);
     this.risen = radialTravel(x, before, z, this.position.y, intended);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep);

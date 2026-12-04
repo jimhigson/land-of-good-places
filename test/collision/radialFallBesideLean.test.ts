@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Matrix4, Vector3 } from 'three';
 import { CollisionWorld } from '../../src/world/Collision.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
-import { GROUND_SPHERE_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, MAX_FRAME_DELTA, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { terrainHeight } from '../../src/world/terrain.ts';
 import { WEDGE_DEPTH, wedgeDepth } from '../../src/world/standing.ts';
@@ -130,10 +130,11 @@ describe('a hop beside a box leaning with the planet, 26 degrees out', () => {
       const hop = hopBeside(RIM, side);
       expect(hop.airborne).toBeGreaterThan(30);
       expect(hop.push).toBeLessThan(0.001);
-      // Inside it at a frame's end only on the landing frame, by the part of
-      // the overshoot whose sideways half the next step gives back: 0.0119 m
-      // at 60 fps on the downhill face, under WEDGE_DEPTH, so never a wedge.
-      expect(hop.wedged).toBeLessThanOrEqual(WEDGE_DEPTH);
+      // Never inside it at a frame's end, the landing frame included: the
+      // fall stops at the grass along the up (`fallStoppedAt`). It used to
+      // overshoot and be clamped back up her column, and stood her 0.0119 m
+      // inside the downhill face at 60 fps.
+      expect(hop.wedged).toBeLessThan(0.001);
       expect(hop.perched).toBeLessThan(0.05);
     });
   }
@@ -153,20 +154,27 @@ describe('a hop beside a box leaning with the planet, 26 degrees out', () => {
     expect(hop.push).toBeGreaterThan(0.01);
   });
 
-  it('says, every run, what it does not hold at a slow frame clock', () => {
-    // Asserted at 60 fps only. Slower, a landing's last part-frame overshoots
-    // further below the grass, the clamp back up its column lands her inside a
-    // downhill face until the next frame's step gives the overshoot back, and
-    // the take-off and landing frames' held halves are longer. Measured, not
-    // asserted: nothing registers a leaning solid yet (#832 slice 3 will).
-    for (const fps of [12, 30, 120]) {
+  it(`is never wedged in either face, nor stood on it, at any frame clock down to MAX_FRAME_DELTA (${Math.round(1 / MAX_FRAME_DELTA)} fps)`, () => {
+    // MAX_FRAME_DELTA is the longest frame the game ever simulates, so the
+    // slowest phone gets exactly this. Before `fallStoppedAt` the landing's
+    // overshoot, clamped back up her column, stood her 0.1475 m inside the
+    // downhill face at 12 fps and 0.0618 m at 30 fps: both past WEDGE_DEPTH.
+    for (const dt of [MAX_FRAME_DELTA, 1 / 30, 1 / 120]) {
+      const fps = Math.round(1 / dt);
       for (const side of [1, -1] as const) {
-        const hop = hopBeside(RIM, side, {}, 1 / fps);
-        expect(Number.isFinite(hop.push) && Number.isFinite(hop.wedged)).toBe(true);
+        const face = side > 0 ? 'downhill' : 'uphill';
+        const hop = hopBeside(RIM, side, {}, dt);
+        expect(hop.airborne * dt, `${fps} fps, ${face}: the hop happened`).toBeGreaterThan(0.5);
+        expect(hop.wedged, `${fps} fps, ${face}: stood inside it at a frame's end`).toBeLessThan(0.001);
+        expect(hop.perched, `${fps} fps, ${face}: stood on it`).toBeLessThan(0.05);
+        // The push is asserted at 60 fps only (above). On a slower clock the
+        // box nudges her *away* from it on the hop's longest single frames
+        // (the first rising frame on the downhill face, the last falling ones
+        // on the uphill): 0.0331 m at 12 fps, 0.0081 m at 30 fps, measured
+        // here and said on every run.
         process.stderr.write(
-          `radialFallBesideLean: NOT ASSERTED at ${fps} fps, ${side > 0 ? 'downhill' : 'uphill'} face: ` +
-            `pushed ${hop.push.toFixed(4)} m, stood ${hop.wedged.toFixed(4)} m inside it at a frame's end ` +
-            `(WEDGE_DEPTH ${WEDGE_DEPTH})\n`,
+          `radialFallBesideLean: at ${fps} fps, ${face} face: stood ${hop.wedged.toFixed(4)} m inside it (asserted < 0.001, WEDGE_DEPTH ${WEDGE_DEPTH}); ` +
+            `pushed ${hop.push.toFixed(4)} m (${fps < 60 ? 'NOT ASSERTED: the push is asserted at 60 fps only' : 'not asserted here; asserted at 60 fps'})\n`,
         );
       }
     }
