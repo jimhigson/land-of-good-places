@@ -1451,71 +1451,68 @@ export function* solveExhibitShotSteps(
   // Every candidate, cheapest-to-reject tests first, then in order of how
   // close each is to the shot we would draw by hand: the first that passes
   // everything is the best there is, so nothing after it is ever cast.
-  const candidates: { eye: Vector3; cost: number; zoom: number }[] = [];
-  let built = 0;
-  for (const swing of EYE_SWINGS) {
-    const bearing = behind + (swing * Math.PI) / 180;
-    for (const back of EYE_BACKS) {
-      /**
-       * Whether the floor under this bearing and distance is open — the same
-       * answer at every height, so asked once rather than once a height:
-       * `isClearCircle` walks every collider in the park, and asked for all
-       * 840 eyes it was most of the frame an exhibit's warm-up took on her
-       * first walk into the hall (a 63 ms frame, 33 ms of it here, measured on
-       * the shipped build). Asked lazily, at the first height that gets this
-       * far, so every eye still meets the tests in the order it always did —
-       * and asked again after a pause, when the world may have moved on.
-       */
-      let floorClear: boolean | null = null;
-      for (const height of EYE_HEIGHTS) {
-        // A step at a time: each eye is framed through a lens or three, and there are hundreds.
-        built += 1;
-        if (stepwise && built % (finely ? FINE_CANDIDATES_PER_STEP : CANDIDATES_PER_STEP) === 0) {
-          yield;
-          floorClear = null;
+  const fan = function* (): Generator<void, { eye: Vector3; cost: number; zoom: number }[]> {
+    const candidates: { eye: Vector3; cost: number; zoom: number }[] = [];
+    let built = 0;
+    for (const swing of EYE_SWINGS) {
+      const bearing = behind + (swing * Math.PI) / 180;
+      for (const back of EYE_BACKS) {
+        /**
+         * Whether the floor under this bearing and distance is open — the same
+         * answer at every height, so asked once rather than once a height:
+         * `isClearCircle` walks every collider in the park, and asked for all
+         * 840 eyes it was most of the frame an exhibit's warm-up took on her
+         * first walk into the hall (a 63 ms frame, 33 ms of it here, measured on
+         * the shipped build). Asked lazily, at the first height that gets this
+         * far, so every eye still meets the tests in the order it always did —
+         * and asked again after a pause, when the world may have moved on.
+         */
+        let floorClear: boolean | null = null;
+        for (const height of EYE_HEIGHTS) {
+          // A step at a time: each eye is framed through a lens or three, and there are hundreds.
+          built += 1;
+          if (stepwise && built % (finely ? FINE_CANDIDATES_PER_STEP : CANDIDATES_PER_STEP) === 0) {
+            yield;
+            floorClear = null;
+          }
+          const out = start + back;
+          const eye = new Vector3(origin.x + Math.sin(bearing) * out, room.floorY + height, origin.z + Math.cos(bearing) * out);
+          if (!insideHall(eye, room)) {
+            if (report) report.outside += 1;
+            continue;
+          }
+          floorClear ??= world.collision.isClearCircle(eye.x, eye.z, EYE_FLOOR_CLEAR);
+          if (!floorClear) {
+            if (report) report.overSolid += 1;
+            continue;
+          }
+          const zoom = zoomFrom(eye);
+          if (zoom === null) {
+            if (report) report.uncontained += 1;
+            continue;
+          }
+          // Over her shoulder, not through her: how much of the frame she
+          // would fill, from this eye, at this shot's lens.
+          const share = herBox ? screenShare(world.camera, eye, focus, zoom, herBox) : 0;
+          if (report) report.herLeast = Math.min(report.herLeast ?? 1, share);
+          if (share > HER_SHARE_TO_SOLVE) {
+            if (report) report.herTooBig += 1;
+            continue;
+          }
+          // And big enough to see the reaction: the clamped zoom can only
+          // frame so tight, so a small animal wants the eye nearer.
+          const { span } = screenExtent(world.camera, eye, focus, zoom, box);
+          if (span < SUBJECT_SPAN_TO_SOLVE) {
+            if (report) report.tooSmall += 1;
+            continue;
+          }
+          candidates.push({ eye, zoom, cost: shotCost(swing, back, height, shotAngles(eye, focus).yawDegrees, rules.ideal) + share * 4 + Math.max(0, 0.35 - span) * 6 });
         }
-        const out = start + back;
-        const eye = new Vector3(origin.x + Math.sin(bearing) * out, room.floorY + height, origin.z + Math.cos(bearing) * out);
-        if (!insideHall(eye, room)) {
-          if (report) report.outside += 1;
-          continue;
-        }
-        floorClear ??= world.collision.isClearCircle(eye.x, eye.z, EYE_FLOOR_CLEAR);
-        if (!floorClear) {
-          if (report) report.overSolid += 1;
-          continue;
-        }
-        const zoom = zoomFrom(eye);
-        if (zoom === null) {
-          if (report) report.uncontained += 1;
-          continue;
-        }
-        // Over her shoulder, not through her: how much of the frame she
-        // would fill, from this eye, at this shot's lens.
-        const share = herBox ? screenShare(world.camera, eye, focus, zoom, herBox) : 0;
-        if (report) report.herLeast = Math.min(report.herLeast ?? 1, share);
-        if (share > HER_SHARE_TO_SOLVE) {
-          if (report) report.herTooBig += 1;
-          continue;
-        }
-        // And big enough to see the reaction: the clamped zoom can only
-        // frame so tight, so a small animal wants the eye nearer.
-        const { span } = screenExtent(world.camera, eye, focus, zoom, box);
-        if (span < SUBJECT_SPAN_TO_SOLVE) {
-          if (report) report.tooSmall += 1;
-          continue;
-        }
-        candidates.push({ eye, zoom, cost: shotCost(swing, back, height, shotAngles(eye, focus).yawDegrees, rules.ideal) + share * 4 + Math.max(0, 0.35 - span) * 6 });
       }
     }
-  }
-  candidates.sort((a, b) => a.cost - b.cost);
-  // The eye that worked last time from here goes first: every test still runs
-  // on it, so it is only ever a guess about where to start looking.
-  const preferredZoom = preferred && insideHall(preferred, room) ? zoomFrom(preferred) : null;
-  if (preferred && preferredZoom !== null && (!herBox || screenShare(world.camera, preferred, focus, preferredZoom, herBox) <= HER_SHARE_TO_SOLVE)) {
-    candidates.unshift({ eye: preferred.clone(), cost: -1, zoom: preferredZoom });
-  }
+    candidates.sort((a, b) => a.cost - b.cost);
+    return candidates;
+  };
 
   let best: { eye: Vector3; seen: boolean[]; cost: number; zoom: number } | null = null;
   /** The finer spread a passing candidate is confirmed on, sampled the first time one passes. */
@@ -1523,25 +1520,23 @@ export function* solveExhibitShotSteps(
   /** The order each spread's sightlines are asked in, kept from candidate to candidate ({@link firstFrom}). */
   const order = targets.map((_, index) => index);
   let fineOrder: number[] | null = null;
-  let tried = 0;
-  for (const { eye, cost, zoom } of candidates) {
-    if (tried > 0) yield;
-    tried += 1;
+  /** Every test on one eye, in the order they have always run: what it sees, or null when it is turned down. */
+  const judge = function* (eye: Vector3, zoom: number): Generator<void, boolean[] | null> {
     if (eyeTooClose(eye, near)) {
       if (report) report.tooClose += 1;
-      continue;
+      return null;
     }
     if (finely) yield;
     const seen = yield* shotSeesSteps(eye, targets, occludersToward(occluders, eye, focus, sightReach), stepwise, report, order, sightlinesPerStep);
     if (!seen) {
       if (report) report.blocked += 1;
-      continue;
+      return null;
     }
     // And the way there and back: the eye sweeps down from the rig, and a
     // shot whose own approach crosses a wall, the log or a vine is no shot.
     if (!(yield* approachClear(rig, { focus, ...shotAngles(eye, focus), zoom }, near, room, stepwise, finely ? FINE_APPROACH_SAMPLES_PER_STEP : APPROACH_SAMPLES_PER_STEP))) {
       if (report) report.approach += 1;
-      continue;
+      return null;
     }
     // Seen whole on the coarse spread, confirmed on a finer one before it is taken: sixteen points
     // can sit either side of the corner of a bookcase that a child's back is behind.
@@ -1550,11 +1545,36 @@ export function* solveExhibitShotSteps(
       fineOrder ??= fine.map((_, index) => index);
       if (!(yield* shotSeesSteps(eye, fine, occludersToward(occluders, eye, focus, sightReach), stepwise, report, fineOrder, sightlinesPerStep))) {
         if (report) report.unconfirmed += 1;
-        continue;
+        return null;
       }
     }
-    best = { eye, seen, cost, zoom };
-    break;
+    return seen;
+  };
+  let tried = 0;
+  // The eye that worked last time from here goes first, and on its own. Every test still runs on
+  // it, so it is only ever a guess about where to start looking; but when it passes it is the
+  // answer the fan would have given — it went first there too, and the first to pass is taken —
+  // so the fan is built only when it fails. Building it is most of what a re-check costs: 840
+  // eyes, each one's floor asked of the whole collision world and its framing measured (the claw
+  // machine's press at 4x CPU throttle, #825: `isClearCircle` and the lens, 2.5–4 ms of each of
+  // its first frames, for an eye the warm-up had already found).
+  const preferredZoom = preferred && insideHall(preferred, room) ? zoomFrom(preferred) : null;
+  if (preferred && preferredZoom !== null && (!herBox || screenShare(world.camera, preferred, focus, preferredZoom, herBox) <= HER_SHARE_TO_SOLVE)) {
+    tried += 1;
+    const eye = preferred.clone();
+    const seen = yield* judge(eye, preferredZoom);
+    if (seen) best = { eye, seen, cost: -1, zoom: preferredZoom };
+  }
+  if (!best) {
+    const candidates = yield* fan();
+    for (const { eye, cost, zoom } of candidates) {
+      if (tried > 0) yield;
+      tried += 1;
+      const seen = yield* judge(eye, zoom);
+      if (!seen) continue;
+      best = { eye, seen, cost, zoom };
+      break;
+    }
   }
   const clear = best ? 1 : 0;
   if (!best) return null;
