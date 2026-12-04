@@ -303,3 +303,29 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   off, scripts intact, 3-dot audit clean). Local: check:collider-fit OK (728 kinds, all within baseline, 0 loose;
   statues measured under kind `hotel`, corridor side 0.059 m); check:solids OK (station bench exempt by #841).
   Pushed for the fresh CI run the coordinator asked for. Next: CI green -> preview -> hand back sha + preview.
+
+## STOPPED 4 Dec on Jim's order (all agents halted for his Keeb-Kerb feedback) — where #801 stands
+- Code head 531ae71f = round-2 fixes + main 8ba10e08 (#841) + #795 96b65be8. Base: main. Draft PR, never merge.
+- Review round 2 (comment 7416967350) is ADDRESSED in code, all proven red then green (details above):
+  detector (probe 34 gap hops + walk-away, probe 33 edge hops, walkOutOf = 8 arrow-key ways), STATUE_GAP pitch
+  3.3 m, footprint = max(plinth, reach) asserted, measurePosedTop folded into measureTop, triangleSoup reads
+  skinned meshes (collider-fit no longer dies on the Keeb-Kerb glb).
+- Local on 531ae71f's tree: tsc, typecheck:test, check:hotel, check:exits, check:library, check:collider-fit,
+  check:solids all exit 0.
+- CI: run 47411412612 on 531ae71f was still QUEUED (0/46) when stopped; this handoff push supersedes it. NO CI
+  result yet on any round-2 head, and NO preview newer than 518ef02 (the preview job never ran).
+- PR body: round 2 published; its CI section still says "held for #841" — replace it from
+  scratchpad/pet-801/pr-body-r2.md (@@SHA@@ / @@CI@@ placeholders) once CI reports.
+- Nothing of mine running: no dev server (5861 free), no browser, no background job, scratch worktree removed.
+
+## Next steps on resume
+1. git fetch; merge main and #795's head if they moved (rerere OFF; parse package.json scripts + every && chain
+   vs ours/main/#795; `git diff origin/main...HEAD` audit: every file explained by a non-merge commit, none
+   deleted). If #795 merged into main as a squash, merge #795's final head WITH HISTORY first, then main.
+2. Push; let CI run (dispatch `gh workflow run ci.yml --ref feat/keeb-kerb-pet-799` only if no pull_request
+   run appears). Expect green: #841 exempts the station bench; collider-fit baseline holds all 728 kinds.
+3. Pull the preview URL from the PR's newest "Deploy PR preview" comment; load headless (playwright-core,
+   swiftshader): `/arcade` (wild Keeb-Kerb) and `/hotel-suite` + ArrowUp+ArrowLeft ~2.3 s (corridor statues; hop
+   into a gap and walk out). Script: scratchpad/pet-801/preview-r2/walk.mjs. Upload shots to qa-screenshots
+   (`"${C}:refs/heads/qa-screenshots"` in zsh).
+4. Fill the PR body's CI section; hand the coordinator the sha + preview deep links (/arcade, /hotel-suite).
