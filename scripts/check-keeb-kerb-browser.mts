@@ -139,9 +139,17 @@ async function openGame(page: Page, path: string): Promise<void> {
   await page.waitForTimeout(1200);
 }
 
-/** When a card may first be answered, in seconds of its phase (`tuning.ts`). */
-const CARD_OPENS = TUNING.clearPause + TUNING.cardLockout;
-const FINALE_OPENS = TUNING.clearPause + TUNING.finaleLockout;
+/** How long after a card appears it may first be answered, in seconds of the game's clock (`tuning.ts`). */
+const CARD_HOLD = TUNING.cardLockout;
+const FINALE_HOLD = TUNING.finaleLockout;
+/**
+ * A child's mash: how often a thumb or a finger comes down on Jump, and how
+ * long she keeps it up once the card has appeared (re-QA on #795: a tap every
+ * 0.2 s, still going a second after "Hooray!" came up). Facts about children,
+ * not the game: a card's hold has to outlast them, never the other way round.
+ */
+const MASH_EVERY_MS = 200;
+const MASH_PAST_ARRIVAL = 1;
 
 /**
  * The tip she was just given (on touch, for Spark) names something to tap,
@@ -180,49 +188,139 @@ async function tipsFitThePhone(page: Page, label: string): Promise<void> {
   if (said !== null && out.length === 0 && /\bTap\b/.test(said)) ok(`${label}: the power's tip says '${said}'; all ${tips.length} touch tips wrap inside ${await page.evaluate(() => innerWidth)} px`);
 }
 
+interface CardClock {
+  phase: string;
+  t: number;
+  /** When the card came up, by the game's clock; null before it has. */
+  shownAt: number | null;
+  ignored: number;
+  level: number;
+  /** A card is on the screen. */
+  card: boolean;
+}
+
+const cardClock = (page: Page): Promise<CardClock> =>
+  page.evaluate(() => {
+    const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+    const card = document.querySelector('.kk-card') !== null;
+    // Gone: the card was answered and she left the game.
+    if (!k?.sim || (globalThis as { game?: any }).game.miniGames.phase === 'idle') return { phase: 'left the game', t: NaN, shownAt: null, ignored: NaN, level: NaN, card };
+    return { phase: k.phase as string, t: k.phaseTime as number, shownAt: k.cardShownAt as number | null, ignored: k.cardPressesIgnored as number, level: k.levelIndex as number, card };
+  });
+
+/** Waits, by the game's clock, until the card on screen may be answered: a press before then is rightly thrown away. */
+async function untilCardOpens(page: Page, hold: number): Promise<void> {
+  const started = Date.now();
+  let now = await cardClock(page);
+  while (Date.now() - started < 20_000 && now.t < (now.shownAt ?? TUNING.clearPause) + hold + 0.15) {
+    await page.waitForTimeout(50);
+    now = await cardClock(page);
+  }
+}
+
+interface Mash {
+  /** How it ended: 'mashed' once the child's second was up, else what took the card away. */
+  ended: string;
+  /** Presses sent, and how many of them after the card came up. */
+  presses: number;
+  afterArrival: number;
+  /** When the card came up on the screen, by the game's clock; and the clock when the mash stopped. */
+  arrivedAt: number | null;
+  stoppedAt: number;
+  level: number;
+}
+
 /**
- * **A card is not skipped by a jump still being mashed** (QA, 2 December: a
- * press during the lockout used to be kept, and closed the card the moment
- * the lockout ended, so "You did it!" vanished after 0.9 s). Presses Space as
- * a child mashing Jump would, every 60 ms from reaching the goal until a safe
- * margin before the card can be answered; then waits well past it and asserts the card is
- * still up and every press was thrown away. The game's own clock decides
- * when to stop, not the wall's: a loaded machine draws fewer frames, never
- * more game time.
+ * **A card is not skipped by a child mashing Jump** (QA, 2 December: a press
+ * during the lockout used to be kept, and closed "You did it!" after 0.9 s;
+ * re-QA on #795, 3 December: a thumb tapping every 0.2 s ran straight past
+ * "Hooray!"'s 0.5 s lockout, and the card was gone 0.6 s after it came).
+ *
+ * Presses Jump as a child would, by key or by thumb, every
+ * {@link MASH_EVERY_MS} from reaching the goal, through the card's arrival
+ * (the frame `.kk-card` is on the screen) and on for
+ * {@link MASH_PAST_ARRIVAL} s after it; then asserts the card is still up and
+ * every press was thrown away; then waits past the card's hold and asserts it
+ * is still up, so no press was kept for the moment the hold ended. How long
+ * the mash lasts is the child's, never the tuning's: a hold too short for it
+ * fails here.
+ *
+ * The presses are made in the page, each frame, by the game's own clock, into
+ * the same listeners the keys and the Jump button feed (the real input path is
+ * played through elsewhere in this check, by keyboard and by CDP touches).
+ * Sent from here instead, a loaded machine could hold a press back past the
+ * hold and the card would rightly close: a red that was the harness's.
  */
-async function mashThroughLockout(page: Page, label: string, phase: 'clear' | 'finale', opensAt: number): Promise<void> {
-  const clock = (): Promise<{ phase: string; t: number; ignored: number; level: number }> =>
-    page.evaluate(() => {
-      const k = (globalThis as { __keebKerb?: any }).__keebKerb;
-      // Gone: the card was answered and she left the game.
-      if (!k?.sim || (globalThis as { game?: any }).game.miniGames.phase === 'idle') return { phase: 'left the game', t: NaN, ignored: NaN, level: NaN };
-      return { phase: k.phase as string, t: k.phaseTime as number, ignored: k.cardPressesIgnored as number, level: k.levelIndex as number };
-    });
-  let now = await clock();
-  const before = now.ignored;
-  const level = now.level;
-  let presses = 0;
-  // Stop this far before the lockout ends: a press is read on the next frame,
-  // at most MAX_FRAME (0.1 s) of game time after it is sent.
-  while (now.phase === phase && now.t < opensAt - 0.25) {
-    await page.keyboard.press('Space');
-    presses += 1;
-    await page.waitForTimeout(60);
-    now = await clock();
-  }
-  // Well past the lockout, by the game's clock.
-  const settled = Date.now();
-  while (now.phase === phase && now.t < opensAt + 0.6 && Date.now() - settled < 20_000) {
-    await page.waitForTimeout(100);
-    now = await clock();
-  }
-  const ignored = now.ignored - before;
-  if (now.phase !== phase || now.level !== level) {
-    fail(`${label}: ${presses} Space press(es) during its lockout closed it ('${now.phase}'${Number.isNaN(now.level) ? '' : `, level ${now.level + 1}`}); a press before the card can be answered must be thrown away`);
+async function mashLikeAChild(page: Page, label: string, phase: 'clear' | 'finale', hold: number, by: 'key' | 'thumb'): Promise<void> {
+  const before = (await cardClock(page)).ignored;
+  const mash = await page.evaluate(
+    ({ phase, every, past, by }) =>
+      new Promise<Mash>((resolve) => {
+        const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+        const host = (globalThis as { game?: any }).game.miniGames;
+        const level = k.levelIndex as number;
+        const jump = document.querySelector<HTMLElement>('.kk-jump');
+        let pointer = 9000;
+        const press = (): void => {
+          if (by === 'key') {
+            for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+          } else {
+            pointer += 1;
+            for (const type of ['pointerdown', 'pointerup']) jump?.dispatchEvent(new PointerEvent(type, { pointerId: pointer, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true }));
+          }
+        };
+        let presses = 0;
+        let afterArrival = 0;
+        let arrivedAt: number | null = null;
+        let next = -Infinity;
+        // The clock on the last frame the card's phase was still running: once it has gone on, the
+        // game's clock is the next phase's.
+        let seen = NaN;
+        const done = (ended: string): void => resolve({ ended, presses, afterArrival, arrivedAt, stoppedAt: seen, level });
+        const frame = (): void => {
+          if (!k?.sim || host.phase === 'idle') return done('she left the game');
+          if (k.phase !== phase || k.levelIndex !== level) return done(`it went on to '${k.phase}', level ${(k.levelIndex as number) + 1}`);
+          const t = k.phaseTime as number;
+          seen = t;
+          const card = document.querySelector('.kk-card') !== null;
+          if (arrivedAt === null && card) arrivedAt = t;
+          else if (arrivedAt !== null && !card) return done('the card went away');
+          if (arrivedAt !== null && t >= arrivedAt + past) return done('mashed');
+          if (t >= next) {
+            press();
+            presses += 1;
+            if (arrivedAt !== null) afterArrival += 1;
+            next = t + every;
+          }
+          requestAnimationFrame(frame);
+        };
+        if (!jump && by === 'thumb') return done('no Jump button to tap');
+        requestAnimationFrame(frame);
+      }),
+    { phase, every: MASH_EVERY_MS / 1000, past: MASH_PAST_ARRIVAL, by },
+  );
+  const how = by === 'key' ? 'Space presses' : 'thumb taps on Jump';
+  const sent = `${mash.presses} ${how}, ${mash.afterArrival} of them after the card came up`;
+  const since = (t: number): string => (mash.arrivedAt === null || Number.isNaN(t) ? '' : `, ${(t - mash.arrivedAt).toFixed(2)} s after it appeared`);
+  if (mash.ended !== 'mashed') {
+    fail(`${label}: ${sent}: ${mash.ended} while she was still mashing (last seen up${since(mash.stoppedAt)}); its hold is ${hold.toFixed(1)} s, and a press inside it must be thrown away`);
     return;
   }
-  else if (presses === 0 || ignored === 0) fail(`${label}: no press landed inside the lockout (${presses} sent, ${ignored} thrown away) — the instrument measured nothing`);
-  else ok(`${label}: ${presses} Space presses mashed during its lockout were thrown away (${ignored} counted); still up at ${now.t.toFixed(2)} s, past the ${opensAt.toFixed(1)} s it opens at`);
+  // Past the hold, by the game's clock: nothing was kept for the moment it ended.
+  let now = await cardClock(page);
+  const settled = Date.now();
+  while (now.phase === phase && now.level === mash.level && now.card && now.t < mash.arrivedAt! + hold + 0.6 && Date.now() - settled < 20_000) {
+    await page.waitForTimeout(100);
+    now = await cardClock(page);
+  }
+  const ignored = now.ignored - before;
+  if (now.phase !== phase || now.level !== mash.level || !now.card) {
+    fail(`${label}: ${sent}: the card went away after the mash had stopped, with no press since ('${now.phase}'${since(now.t)}); a press inside the hold was kept`);
+  } else if (mash.afterArrival < 4 || ignored < mash.presses) {
+    fail(`${label}: the mash measured nothing (${sent}, ${ignored} thrown away)`);
+  } else {
+    ok(`${label}: ${sent} (one every ${MASH_EVERY_MS / 1000} s, to ${(mash.stoppedAt - mash.arrivedAt!).toFixed(2)} s past its arrival), all thrown away; still up ${(now.t - mash.arrivedAt!).toFixed(2)} s after it came (hold ${hold.toFixed(1)} s)`);
+  }
 }
 
 async function until(page: Page, predicate: (s: GameState) => boolean, timeoutMs: number, every = 50): Promise<GameState> {
@@ -388,8 +486,9 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
       fail(`after level ${level + 1}: onComplete fired ${s.completeCalls} time(s) (deep link saw ${log.complete.length}), expected ${wantComplete}`);
     }
 
-    if (level === 0 || last) await mashThroughLockout(page, last ? 'the finale' : "level 1's card", last ? 'finale' : 'clear', last ? FINALE_OPENS : CARD_OPENS);
-    await page.waitForTimeout(2000);
+    const hold = last ? FINALE_HOLD : CARD_HOLD;
+    if (level === 0 || last) await mashLikeAChild(page, last ? 'the finale' : "level 1's card", last ? 'finale' : 'clear', hold, 'key');
+    await untilCardOpens(page, hold);
     await page.screenshot({ path: `${SHOTS}/level-${level + 1}-${last ? 'finale' : 'clear'}.png` });
     if (!last) {
       await page.keyboard.press('Space');
@@ -736,8 +835,13 @@ async function touchRun(context: BrowserContext): Promise<void> {
   if (s.phase !== 'clear') fail(`portrait: holding ▶ and tapping Jump ended at '${s.phase}' (x=${s.x.toFixed(2)}), not the level's end`);
   else ok(`portrait: finished level 1 by thumb in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 
-  // Tap the card to go on.
-  await page.waitForTimeout(2000);
+  // Her thumb is still on Jump as she lands: keep tapping it through "Hooray!".
+  if (s.phase === 'clear') {
+    await mashLikeAChild(page, "portrait: level 1's card", 'clear', CARD_HOLD, 'thumb');
+  }
+
+  // Tap the card to go on, once it may be.
+  await untilCardOpens(page, CARD_HOLD);
   await page.screenshot({ path: `${SHOTS}/touch-portrait-clear.png` });
   const card = await page.locator('.kk-card').boundingBox();
   if (!card) {

@@ -17,7 +17,7 @@ import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
-import { PARK_LAYOUT, placedEntry } from './parkLayout';
+import { placedEntry } from './parkLayout';
 import { DayNight } from './DayNight';
 import { DrawnSpaces } from './DrawnSpaces';
 import { Building, type InteriorControls } from './building';
@@ -43,6 +43,8 @@ import type { Sky } from './Sky';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
+import type { LeavableBuilding } from './wayOut';
+import type { AnchorId } from './anchors';
 import type { LevelConnector } from './building/surfaces';
 import { castleFloorFor } from './building/floors';
 import { roomFor } from './hotel/layout';
@@ -609,6 +611,9 @@ export class World implements GameSystem {
       this.npcs.group,
       this.stalls.group,
       this.facePaintStall.group,
+      // The painted children's face decals: a root of their own beside the
+      // booth's, never inside it — they are wherever the children are (#797).
+      this.facePaintStall.npcDecalRoot,
       this.keychainShop.group,
       this.train.group,
       this.coaster.group,
@@ -968,7 +973,10 @@ export class World implements GameSystem {
     let points = this.openAreas.get(space);
     if (!points) {
       points = this.openAreaOf(space);
-      this.openAreas.set(space, points);
+      // An empty answer is not memoised: a lazy interior asked before it is
+      // built has no open area *yet*, and keeping that would leave the
+      // put-down rule nothing to aim at in a room for the rest of the session.
+      if (points.length > 0) this.openAreas.set(space, points);
     }
     return points;
   }
@@ -1008,10 +1016,14 @@ export class World implements GameSystem {
   private openAreaOf(space: SpaceId): readonly OpenAreaPoint[] {
     if (space === SPACE_GARDEN) {
       const points: OpenAreaPoint[] = [{ x: ENTRANCE_PLAYER_X, z: ENTRANCE_PLAYER_Z }];
-      for (const id of ['hotel', 'reptileHouse', 'library', 'arcade']) {
-        const plot = PARK_LAYOUT.entries.get(id);
-        if (plot) points.push({ x: plot.entranceX, z: plot.entranceZ });
+      // Each building's own doormat, through its one owner (`wayOut`), rather
+      // than the plot's numbers read again by hand here. The arcade has no
+      // `wayOut` yet; its `doormat` is the same one owner for its door.
+      for (const building of [this.hotel, this.reptileHouse, this.library]) {
+        const out = building.wayOut();
+        if (out) points.push({ x: out.x, z: out.z });
       }
+      points.push(this.arcade.doormat);
       return points;
     }
     const floor = castleFloorFor(space);
@@ -1022,6 +1034,39 @@ export class World implements GameSystem {
     if (space === SPACE_LIBRARY) return this.library.openArea();
     if (space === SPACE_ARCADE) return this.arcade.openArea();
     return [];
+  }
+
+  /**
+   * **The building whose space `space` is** — the castle for any of its floors,
+   * the hotel for any of its rooms, the Reptile House for its hall and its
+   * forecourt, the library for its reading room and den — or `null` for the
+   * garden and for a space no building owns. What the park map asks of it is
+   * its way out (#789); the dispatch is {@link openAreaOf}'s, by the same
+   * owners of which spaces exist (`floors.ts`, `hotel/layout.ts`, `spaces.ts`).
+   */
+  buildingOf(space: SpaceId): LeavableBuilding | null {
+    if (space === SPACE_GARDEN) return null;
+    if (castleFloorFor(space)) return this.building;
+    if (roomFor(space)) return this.hotel;
+    if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse;
+    if (space === SPACE_LIBRARY) return this.library;
+    return null;
+  }
+
+  /**
+   * **Every building with a door, by the plot it stands on** — the anchor the
+   * park map draws it from (its worn-grass footprint and its picture), paired
+   * with the building itself, whose door a tap on that ground leads to. The
+   * map's question "which building did that tap land on?" (#794's re-QA,
+   * #810) joins here, so a plot and the door it leads to are paired once.
+   */
+  get leavableBuildings(): readonly { readonly anchor: AnchorId; readonly building: LeavableBuilding }[] {
+    return [
+      { anchor: 'building', building: this.building },
+      { anchor: 'hotel', building: this.hotel },
+      { anchor: 'library', building: this.library },
+      { anchor: 'reptileHouse', building: this.reptileHouse },
+    ];
   }
 
   /**

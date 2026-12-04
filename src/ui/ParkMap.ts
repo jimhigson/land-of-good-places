@@ -1,12 +1,11 @@
 import { Vector3 } from 'three';
-import { floorName } from '../world/building/liftRide';
-import { BUILDING_FLOOR_COUNT, INTERIOR_HALF_X, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, PLAYER_RADIUS } from '../core/constants';
+import { PLAYER_RADIUS } from '../core/constants';
 import { PALETTE, hexToCss } from '../core/palette';
 import { isTouchDevice } from '../core/device';
 import { minTextPx, uiUnitPx } from '../core/uiScale';
 import { gameStore } from '../state';
 import { ANCHORS_BY_ID } from '../world/anchors';
-import { PARK_BOUNDARY } from '../world/boundary';
+import { GARDEN_PLAY_BOUNDARY, PARK_BOUNDARY } from '../world/boundary';
 import { PLAZA, type RouteDefinition } from '../world/paths';
 import { ROUTES, routeCurve } from '../world/pathGraph';
 import { STALLS } from '../minigames';
@@ -21,6 +20,7 @@ import {
   type TapCandidate,
 } from '../core/input/tapGesture';
 import { MAP_PALETTE, drawIcon } from './parkMapArt';
+import type { Silhouette } from './canvasSilhouette';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
 import {
   clampMapView,
@@ -34,62 +34,45 @@ import {
 } from './parkMapProjection';
 import type { World } from '../world/World';
 import type { Player } from '../entities/Player';
-import { SLIDE_PLAN } from '../world/slide/plan';
-import {
-  GROWN_UP_X,
-  GROWN_UP_Z,
-  LIFT_CAR_X,
-  LIFT_CAR_Z,
-  ROOF_PAVILION_HALF_X,
-  ROOF_PAVILION_HALF_Z,
-  ROOF_PAVILION_X,
-  ROOF_PAVILION_Z,
-  SHOP_UNITS,
-  TOILET_DECK,
-  TOILET_STAND_X,
-  TOILET_STAND_Z,
-  TOP_DECK,
-  TRAMPOLINE_X,
-  TRAMPOLINE_Z,
-  insideInterior,
-  worldX,
-  worldZ,
-} from '../world/building/layout';
+import type { LeavableBuilding, WayOut } from '../world/wayOut';
 
 /**
  * The park map — GAME_DESIGN.md #24, and the tap-to-travel half of it, #30d.
  *
  * A full-screen overlay, opened by a HUD pill or the `M` key, that draws the
- * park (or, indoors, the current floor) **from the same data everything else in
- * the game is built from** — `world/anchors.ts`'s plots, `world/paths.ts`'s
- * route control points, `world/building/layout.ts`'s floor plan, the solved
- * train loop, the fairground stalls — rather than a hand-drawn picture. Move an
- * anchor, add a shop, re-route the train, and the map simply draws it in its new
+ * park **from the same data everything else in the game is built from** —
+ * `world/anchors.ts`'s plots, `world/paths.ts`'s route control points, the
+ * solved train loop, the fairground stalls — rather than a hand-drawn picture.
+ * Move an anchor, re-route the train, and the map simply draws it in its new
  * place next time it opens: there is nothing here for a builder to remember to
  * update.
  *
- * Two views, chosen automatically by where the player actually is
- * (`world.building.playerIsInside`):
- *
- * - **Outdoors**: the whole park from above — paths, the fountain plaza, every
- *   ride plot, the train loop and its stations, the stalls, and a marker for the
- *   player showing position and facing.
- * - **Indoors**: the current floor's plan — shop units, the stairs/lift/
- *   escalator/trampoline/helter-skelter, the toilets, the roof pavilion —
- *   with buttons and the arrow keys to look at other floors. Opens on the
- *   player's own floor.
+ * **One view, wherever she is** (#789). The whole park from above — paths, the
+ * fountain plaza, every ride plot, the train loop and its stations, the stalls,
+ * and a marker for her showing position and facing. Out in the park the marker
+ * is her own feet; **inside a building it is that building's door**, where she
+ * will be standing the moment she picks somewhere to go. Jim, 2 December 2026:
+ * *"the map should work when inside a building, meaning when selecting from the
+ * map the player is instantly outside the building they were in (at the door)
+ * and walks to the chosen destination."* There used to be a second, indoor
+ * view — the castle's floor plan, a floor at a time — and nothing in any other
+ * building; a pick on the park from a hotel room walked nowhere.
  *
  * Tapping a reachable spot closes the map and sends the character there through
  * `TapNavigator.navigateTo` — the same walk everything else in the game uses,
- * not a second movement system. A tap on a wall, off the edge of the park, or
- * (indoors) on a floor other than the one being viewed politely refuses with a
- * little wobble instead of doing something odd.
+ * not a second movement system. From inside a building she is first taken out
+ * through its own front door (`ParkMapDeps.leaveBuilding`: the door's own
+ * change of space, behind its iris), and the walk starts from the doormat once
+ * that iris has opened on her. A
+ * tap on a wall or off the edge of the park politely refuses with a little
+ * wobble instead of doing something odd — decided before she is taken out, so a
+ * refused pick never moves her.
  *
  * **A tap that lands on an attraction is the one exception** (GitHub issue
  * #309): a ride, a stall, the hotel lobby, a garden cart — every one of them
  * has a collision footprint, which used to be indistinguishable from a wall as
  * far as this map was concerned, so tapping a ride's plot got the same
- * "can't walk there" refusal as tapping its fence. `Game.useZoneNear` is
+ * "can't walk there" refusal as tapping its fence. `Game.attractionNear` is
  * tried before the plain reachability check: if the tap lands on a
  * registered `InteractZone`, she walks to its stand point and uses it on
  * arrival — the ordinary walk-up-and-press-E flow, not a second one — and
@@ -198,12 +181,21 @@ const FEATURE_ICON_MAX_METRES: Readonly<Record<MapFeature['kind'], number>> = {
 };
 
 /** An icon's drawn size: legible on the screen, honest about the park. */
-function featureIconPx(kind: MapFeature['kind'], scale: number): number {
+export function featureIconPx(kind: MapFeature['kind'], scale: number): number {
   return Math.min(FEATURE_ICON_SIZE[kind] * uiUnitPx(), FEATURE_ICON_MAX_METRES[kind] * scale);
 }
 
+/**
+ * How near a building's drawing — its picture's paint, or the worn grass of
+ * its plot — a tap still counts as on it, in CSS pixels. A finger's centre is
+ * not a pixel-perfect pointer: a touch lands on a whole pixel (QA's WebKit
+ * taps a hair inside the castle's plot arrived 0.1 m outside it), and the
+ * anti-aliased rim a child sees as a picture's edge is about a pixel wide.
+ */
+const BUILDING_TAP_SLOP_PX = 2;
+
 /** Which drawing a feature gets. Stations and the fountain share one each. */
-function iconKey(feature: MapFeature): string {
+export function iconKey(feature: MapFeature): string {
   if (feature.kind === 'station') return 'station';
   if (feature.kind === 'fountain') return 'fountain';
   return feature.id;
@@ -217,14 +209,37 @@ export interface ParkMapDeps {
   /** True while something else already owns the screen (a ride, a mini-game). */
   blocked(): boolean;
   /**
-   * GitHub issue #309: a tap that landed on an attraction (ride, stall, the
-   * hotel lobby, a garden cart…) — walks her to its stand point and uses it
-   * on arrival, the same walk-up-and-press-E plumbing a chip commit already
-   * uses. Returns false for anything that isn't a real, usable attraction, so
-   * the ordinary reachability check and plain walk below still run for open
-   * ground. Wraps `Game.useZoneNear`.
+   * GitHub issue #309: the attraction (ride, stall, the hotel lobby, a garden
+   * cart…) a tap landed on, as **what using it does** — walk her to its stand
+   * point and use it on arrival, the same walk-up-and-press-E plumbing a chip
+   * commit already uses — or `null` for anything that isn't a real, usable
+   * attraction, so the ordinary reachability check and plain walk below still
+   * run for open ground. Not run here: from inside a building it is run once
+   * she is out of the door (#789). Wraps `Game.attractionNear`.
    */
-  useAttraction(x: number, y: number, z: number): boolean;
+  attractionAt(x: number, y: number, z: number): (() => void) | null;
+  /**
+   * **Where she is in the park, as the map draws and plans from it** (#789):
+   * her own feet and facing out in the park; inside a building, the door she
+   * would walk out of (`LeavableBuilding.wayOut`), with `inside` set. `null`
+   * when she is somewhere with no way into the park at all, which the map says
+   * rather than guesses at.
+   */
+  whereInPark(): ParkStand | null;
+  /**
+   * Out of the building she is in, through its own front door, behind its own
+   * iris — then `then`, once she is outside (`LeavableBuilding.leaveNow`).
+   * False, with nothing done, when it cannot happen now.
+   */
+  leaveBuilding(then: () => void): boolean;
+}
+
+/**
+ * {@link ParkMapDeps.whereInPark}'s answer: a park spot, and the building she
+ * is in when it is that building's door rather than her feet (`null` outside).
+ */
+export interface ParkStand extends WayOut {
+  readonly inside: LeavableBuilding | null;
 }
 
 /** Where a place name ended up on the canvas, so the next one can avoid it. */
@@ -245,43 +260,6 @@ interface LabelPlacement {
   readonly box: LabelBox;
 }
 
-interface FloorFeature {
-  readonly x: number;
-  readonly z: number;
-  readonly glyph: string;
-  readonly label: string;
-  /** Which decks show this feature. */
-  readonly decks: readonly number[];
-}
-
-/** Fixed floor furniture, straight out of `layout.ts` — never hand-copied. */
-const FLOOR_FEATURES: readonly FloorFeature[] = (() => {
-  const everyDeck = Array.from({ length: BUILDING_FLOOR_COUNT }, (_, i) => i);
-  return [
-    // The lift is on every floor, and since #377 it is the **only** thing that
-    // is: the stairs, the escalator and the helter-skelter are gone, and the
-    // trampoline has moved to the roof garden as a toy rather than a way up.
-    { x: LIFT_CAR_X, z: LIFT_CAR_Z, glyph: '🛗', label: 'Lift', decks: everyDeck },
-    { x: TRAMPOLINE_X, z: TRAMPOLINE_Z, glyph: '🤸', label: 'Trampoline', decks: [TOP_DECK] },
-    { x: TOILET_STAND_X, z: TOILET_STAND_Z, glyph: '🚻', label: 'Toilets', decks: [TOILET_DECK] },
-    {
-      x: SLIDE_PLAN.entryX,
-      z: SLIDE_PLAN.entryZ,
-      glyph: '🎢',
-      label: 'Ginormous slide',
-      decks: [TOP_DECK],
-    },
-    { x: GROWN_UP_X, z: GROWN_UP_Z, glyph: '🤗', label: 'Grown-up', decks: [TOP_DECK] },
-    {
-      x: ROOF_PAVILION_X,
-      z: ROOF_PAVILION_Z,
-      glyph: '🏡',
-      label: 'Pavilion',
-      decks: [TOP_DECK],
-    },
-  ];
-})();
-
 export class ParkMap {
   private readonly root: HTMLElement;
   private readonly card: HTMLElement;
@@ -290,17 +268,18 @@ export class ParkMap {
   private readonly canvasWrap: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly floorRow: HTMLElement;
-  private readonly floorLabel: HTMLElement;
-  private readonly upButton: HTMLButtonElement;
-  private readonly downButton: HTMLButtonElement;
   private readonly hint: HTMLElement;
 
   private open = false;
+  /**
+   * Counts the picks the map has acted on, so **the latest one wins**. A pick
+   * from inside waits for the door's iris to open before its walk starts; by
+   * then she is in the park, and the map can be opened and picked from again.
+   * That later pick starts at once, and the earlier one's walk, arriving when
+   * the iris opens, must not then replace it.
+   */
+  private picks = 0;
   private pausedByUs = false;
-  private indoor = false;
-  private viewingDeck = 0;
-  private playerDeck: number | null = null;
 
   private projection: MapProjection = frameHalfExtent(1, 1, 1, 1);
   private scale = 1;
@@ -314,9 +293,6 @@ export class ParkMap {
    * showing the whole park rather than wherever she left it: a six-year-old
    * who opens the map to find out where she is wants the overview, and a map
    * that reopens zoomed into a corner reads as broken.
-   *
-   * Outdoor only. The indoor floor plan has one screen's worth of building and
-   * nothing to pan to.
    */
   private view: MapView | null = null;
 
@@ -364,10 +340,26 @@ export class ParkMap {
   private missingLabelNames: string[] = [];
   private canvasCssWidth = 0;
   private canvasCssHeight = 0;
-  /** Rebuilt every render; see `drawLabel`. */
+  /** Rebuilt every render; see `placeLabel`. */
   private readonly labelBoxes: LabelBox[] = [];
-  /** The pictures' own solid cores, so no name is written across one. */
+  /**
+   * The pictures' solid cores, so no name is written across one. For the
+   * labels only: a box is not the picture, and a tap is never asked of one —
+   * see {@link pictures}.
+   */
   private readonly iconBoxes: LabelBox[] = [];
+  /**
+   * **Every picture on the map, in the order drawn**, with what it covers —
+   * its silhouette, recorded from the very fills that painted it
+   * (`canvasSilhouette.ts`) — and the building with a door it is the picture
+   * of, if any. A tap on the picture is a tap on that building (see
+   * {@link buildingTapped}). Rebuilt every render.
+   *
+   * It used to be a hand-kept box, the picture's "solid core", and the
+   * castle's tower roofs and the hotel's canopy and flag were drawn outside it:
+   * taps on them walked her round behind the building (#794's third QA round).
+   */
+  private readonly pictures: { readonly building: LeavableBuilding | null; readonly silhouette: Silhouette }[] = [];
 
   private readonly deps: ParkMapDeps;
 
@@ -433,30 +425,6 @@ export class ParkMap {
     });
     head.append(glyph, titles, close);
 
-    this.floorRow = document.createElement('div');
-    this.floorRow.className = 'parkmap-floors';
-    this.downButton = document.createElement('button');
-    this.downButton.type = 'button';
-    this.downButton.className = 'parkmap-floor-btn';
-    this.downButton.setAttribute('aria-label', 'Look at the floor below');
-    this.downButton.textContent = '⬇️';
-    this.downButton.addEventListener('click', () => {
-      this.downButton.blur();
-      this.changeDeck(-1);
-    });
-    this.floorLabel = document.createElement('span');
-    this.floorLabel.className = 'parkmap-floor-label';
-    this.upButton = document.createElement('button');
-    this.upButton.type = 'button';
-    this.upButton.className = 'parkmap-floor-btn';
-    this.upButton.setAttribute('aria-label', 'Look at the floor above');
-    this.upButton.textContent = '⬆️';
-    this.upButton.addEventListener('click', () => {
-      this.upButton.blur();
-      this.changeDeck(1);
-    });
-    this.floorRow.append(this.downButton, this.floorLabel, this.upButton);
-
     this.canvasWrap = document.createElement('div');
     this.canvasWrap.className = 'parkmap-canvas-wrap';
     this.canvas = document.createElement('canvas');
@@ -484,7 +452,7 @@ export class ParkMap {
     // Text set in `updateHint`, from the layout that actually rendered — see
     // there for why it cannot be settled here.
 
-    this.card.append(head, this.floorRow, this.canvasWrap, this.hint);
+    this.card.append(head, this.canvasWrap, this.hint);
     this.root.append(this.card);
     container.append(this.root);
 
@@ -506,13 +474,6 @@ export class ParkMap {
     // backpack…) or while a ride/mini-game already owns the screen.
     if (gameStore.get().paused && !this.pausedByUs) return;
     if (this.deps.blocked()) return;
-
-    this.indoor = this.deps.world.building.playerIsInside;
-    const { x, z } = this.deps.player.position;
-    this.playerDeck = this.indoor
-      ? this.deps.world.building.surfaces.floorAt(x, z)?.index ?? null
-      : null;
-    this.viewingDeck = this.playerDeck ?? 0;
 
     this.open = true;
     this.root.dataset.open = 'true';
@@ -562,29 +523,12 @@ export class ParkMap {
     if (event.code === 'KeyM') {
       event.preventDefault();
       this.toggle();
-      return;
-    }
-    if (!this.open) return;
-    if (event.code === 'ArrowUp' && this.indoor) {
-      event.preventDefault();
-      this.changeDeck(1);
-    } else if (event.code === 'ArrowDown' && this.indoor) {
-      event.preventDefault();
-      this.changeDeck(-1);
     }
   };
 
   private readonly onResize = (): void => {
     if (this.open) this.render();
   };
-
-  private changeDeck(delta: number): void {
-    if (!this.indoor) return;
-    const next = this.viewingDeck + delta;
-    if (next < 0 || next > TOP_DECK) return;
-    this.viewingDeck = next;
-    this.render();
-  }
 
   // ------------------------------------------------------------- the hint
 
@@ -732,9 +676,6 @@ export class ParkMap {
     const point = this.canvasPoint(event);
     this.mapPointers.set(event.pointerId, point);
 
-    // The floor plan is one screen of building; nothing to pan to.
-    if (this.indoor) return;
-
     if (this.mapPointers.size >= 2) {
       const distance = this.pointerSeparation();
       if (this.pinchStartDistance > 0 && distance > 0) {
@@ -789,7 +730,6 @@ export class ParkMap {
   }
 
   private onCanvasWheel(event: WheelEvent): void {
-    if (this.indoor) return;
     // Always, so the page never scrolls under a wheel that landed on the map.
     event.preventDefault();
     const rect = this.canvas.getBoundingClientRect();
@@ -827,55 +767,157 @@ export class ParkMap {
 
   private onCanvasTap(event: PointerEvent): void {
     const rect = this.canvas.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
-    const worldPoint = this.canvasToPlane(px, py);
+    this.pickAt(event.clientX - rect.left, event.clientY - rect.top, event.clientX, event.clientY);
+  }
 
-    if (this.indoor) {
-      if (this.viewingDeck !== this.playerDeck) {
-        // Out of scope for now (see brief item 4): walking to a different
-        // floor from the map needs the stairs/lift ride wired in as well.
-        this.showRefusal(event.clientX, event.clientY, "Can't get there from here yet!");
-        return;
-      }
-      const [localX, localZ] = worldPoint;
-      if (!insideInterior(localX, localZ, 3)) {
-        this.showRefusal(event.clientX, event.clientY, 'Too far!');
-        return;
-      }
-      const wx = worldX(localX);
-      const wz = worldZ(localZ);
-      const y = this.deps.world.building.surfaces.sample(wx, wz, this.deps.player.position.y);
-      // Issue #309: an attraction's stand point may sit inside its own
-      // collision footprint — a shop counter, a booth — which is exactly what
-      // `isReachable` exists to reject for open ground. Try the attraction
-      // first, so a tap that lands on one walks her there and uses it rather
-      // than being told "can't walk there" for standing on solid scenery.
-      if (this.deps.useAttraction(wx, y, wz)) {
-        this.close();
-        return;
-      }
-      if (!this.isReachable(wx, y, wz)) {
-        this.showRefusal(event.clientX, event.clientY, "Can't walk there!");
-        return;
-      }
+  /**
+   * **A pick on the map at canvas pixel `(px, py)`** — the whole of what a tap
+   * does; `clientX/Y` is only where a refusal is shown.
+   *
+   * Decided first, acted on second, so a pick that is going to be refused is
+   * refused **before** anything moves her: from inside a building a tap on a
+   * wall must not throw her out of the door to do nothing. Asked as if she
+   * stood where the map shows her — her own feet, or (inside) the door she is
+   * about to come out of — which is what makes the map work indoors exactly as
+   * it does outdoors (#789).
+   */
+  private pickAt(px: number, py: number, clientX: number, clientY: number): void {
+    const [wx, wz] = this.canvasToPlane(px, py);
+    const from = this.deps.whereInPark();
+    if (!from) {
+      console.error(
+        'Land of Good Places: the map was asked for a walk from a place with no way into the park ' +
+          '(World.buildingOf / LeavableBuilding.wayOut) — refused rather than guessed at.',
+      );
+      this.showRefusal(clientX, clientY, "Can't get out from here!");
+      return;
+    }
+    // **A tap on a building is a tap on its door** (#794's re-QA, #810). On the
+    // one she is in, it is refused before anything else is asked: it can only
+    // mean "here", and taken it walked her out of the door and in again, or
+    // out and round to the back.
+    const tapped = this.buildingTapped(px, py, wx, wz);
+    if (tapped && tapped.building === from.inside) {
+      this.showRefusal(clientX, clientY, "You're already here!");
+      return;
+    }
+    const y = this.deps.world.building.surfaces.sample(wx, wz, from.y);
+    // Issue #309: an attraction's stand point may sit inside its own collision
+    // footprint — a shop counter, a booth — which is exactly what `isReachable`
+    // exists to reject for open ground. Try the attraction first, so a tap that
+    // lands on one walks her there and uses it rather than being told "can't
+    // walk there" for standing on solid scenery. A building's own entrance is
+    // one (the hotel's covers its whole tower): she walks up and goes in.
+    // Elsewhere on a building, she walks to its doormat — its `wayOut`, the
+    // spot its door puts her on — never to the tapped point inside its shell,
+    // which the router can only get her "close to", round the back.
+    // **On a building's picture but not its ground**, the park point under the
+    // finger is only where the paint happens to fall — the castle's tower roofs
+    // stand over the lawn behind it — so nothing there is asked: the tap is
+    // the building's, and she goes to its door.
+    const door = tapped?.building.wayOut() ?? null;
+    const go =
+      (tapped && !tapped.onGround ? null : this.deps.attractionAt(wx, y, wz)) ??
+      (door
+        ? () => this.deps.walkTo(door.x, door.y, door.z)
+        : !tapped && this.isReachable(wx, y, wz)
+          ? () => this.deps.walkTo(wx, y, wz)
+          : null);
+    if (!go) {
+      this.showRefusal(clientX, clientY, "Can't walk there!");
+      return;
+    }
+    if (!from.inside) {
+      this.picks += 1;
       this.close();
-      this.deps.walkTo(wx, y, wz);
+      go();
       return;
     }
-
-    const [wx, wz] = worldPoint;
-    const y = this.deps.world.building.surfaces.sample(wx, wz, this.deps.player.position.y);
-    if (this.deps.useAttraction(wx, y, wz)) {
-      this.close();
+    // Out through her own front door first — the door's own change of space,
+    // behind its iris — and the walk starts from the doormat once it has opened,
+    // unless a later pick has been made by then.
+    const pick = this.picks + 1;
+    const goUnlessSuperseded = (): void => {
+      if (pick === this.picks) go();
+    };
+    if (!this.deps.leaveBuilding(goUnlessSuperseded)) {
+      this.showRefusal(clientX, clientY, 'Not just now!');
       return;
     }
-    if (!this.isReachable(wx, y, wz)) {
-      this.showRefusal(event.clientX, event.clientY, "Can't walk there!");
-      return;
-    }
+    this.picks = pick;
     this.close();
-    this.deps.walkTo(wx, y, wz);
+  }
+
+  /**
+   * **Where a park point is drawn on the screen, in client pixels** — or `null`
+   * while the map is shut. For a check that taps the map the way a finger does
+   * (`check:map-indoors`), through the same projection the map draws with,
+   * rather than a second copy of it.
+   */
+  clientPointOf(x: number, z: number): { readonly x: number; readonly y: number } | null {
+    if (!this.open) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const [px, py] = this.planeToCanvas(x, z);
+    return { x: rect.left + px, y: rect.top + py };
+  }
+
+  /**
+   * **The building whose plot or picture a tap landed on**, or `null` — what a
+   * child means by "I tapped the castle" — and whether it was on its ground.
+   * Its ground first: the worn-grass footprint the map draws under it, from
+   * `anchors.ts` at the spot the map draws it ({@link onBuildingGround}). Then
+   * the picture on top under the finger, as last drawn: the pictures are
+   * deliberately not to scale, and stand well past their plots. Each within
+   * {@link BUILDING_TAP_SLOP_PX} of what is drawn. A picture drawn over a
+   * building's is what she tapped, and is not the building.
+   */
+  private buildingTapped(
+    px: number,
+    py: number,
+    x: number,
+    z: number,
+  ): { readonly building: LeavableBuilding; readonly onGround: boolean } | null {
+    const ground = this.onBuildingGround(x, z, BUILDING_TAP_SLOP_PX / this.scale);
+    if (ground) return { building: ground, onGround: true };
+    for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
+      const picture = this.pictures[i];
+      if (!picture?.silhouette.contains(px, py, BUILDING_TAP_SLOP_PX)) continue;
+      return picture.building ? { building: picture.building, onGround: false } : null;
+    }
+    return null;
+  }
+
+  /**
+   * **The building whose ground `(x, z)` is on**, or `null`: inside the
+   * footprint its plot declares (`anchors.ts`), centred where the map draws it
+   * (`parkMapContent.ts`; the castle at its facade, not its plot) — the same
+   * shape and place the map paints as worn grass. A building's ground is never
+   * open ground: everything inside its walls is a hollow middle the collision
+   * world does not push a probe out of (#810), and the play space behind the
+   * door is somewhere else entirely. `slop` widens it by that many metres all
+   * round, for a finger.
+   */
+  private onBuildingGround(x: number, z: number, slop = 0): LeavableBuilding | null {
+    for (const feature of this.features()) {
+      const building = this.leavableOn(feature);
+      const anchor = building ? ANCHORS_BY_ID[feature.id as keyof typeof ANCHORS_BY_ID] : undefined;
+      if (!building || !anchor) continue;
+      const dx = x - feature.x;
+      const dz = z - feature.z;
+      const footprint = anchor.footprint;
+      const on =
+        footprint.kind === 'circle'
+          ? Math.hypot(dx, dz) <= footprint.radius + slop
+          : Math.abs(dx) <= footprint.halfX + slop && Math.abs(dz) <= footprint.halfZ + slop;
+      if (on) return building;
+    }
+    return null;
+  }
+
+  /** The building with a door that a map feature is the plot of — `World.leavableBuildings`, joined on the anchor id. */
+  private leavableOn(feature: MapFeature): LeavableBuilding | null {
+    if (feature.kind !== 'castle' && feature.kind !== 'anchor') return null;
+    return this.deps.world.leavableBuildings.find((each) => each.anchor === feature.id)?.building ?? null;
   }
 
   /**
@@ -893,8 +935,25 @@ export class ParkMap {
    * clears it. The probe stands where her feet would.
    */
   private isReachable(x: number, y: number, z: number): boolean {
+    // A building's ground is not open ground, whatever the probe says:
+    // between its walls the probe is pushed nowhere (#810).
+    if (this.onBuildingGround(x, z)) return false;
+    const collision = this.deps.world.collision;
     const probe = new Vector3(x, y, z);
-    this.deps.world.collision.resolve(probe, PLAYER_RADIUS);
+    // **Against the park's own edge, wherever she is** (#789). Indoors the
+    // play bounds are the room's, and a park point is so far outside a room's
+    // edge that the edge has nothing to say about it (`inAnotherSpace`) — so a
+    // tap hard against the park's wall would be allowed from a hotel room and
+    // refused from the lawn beside it. The map is a map of the park, and asks
+    // the park's question: the same resolve, with the garden's bounds for the
+    // length of this one call.
+    const bounds = collision.playBounds;
+    collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
+    try {
+      collision.resolve(probe, PLAYER_RADIUS);
+    } finally {
+      collision.setPlayBounds(bounds);
+    }
     const dx = probe.x - x;
     const dz = probe.z - z;
     return dx * dx + dz * dz < REACHABLE_TOLERANCE_SQ;
@@ -925,7 +984,7 @@ export class ParkMap {
   }
 
   /**
-   * World (outdoor) or interior-local (indoor) metres -> canvas CSS pixels.
+   * World metres -> canvas CSS pixels.
    *
    * Delegates to the live `MapProjection` rather than repeating its arithmetic.
    * These two used to be a second copy of `toCanvas`/`toPlane` — correct, but
@@ -943,13 +1002,10 @@ export class ParkMap {
   }
 
   private render(): void {
-    // Fresh page, fresh list of where the labels ended up (see `drawLabel`).
+    // Fresh page, fresh list of where the labels ended up (see `placeLabel`).
     this.labelBoxes.length = 0;
     this.iconBoxes.length = 0;
-    this.canvasWrap.dataset.mode = this.indoor ? 'indoor' : 'outdoor';
-    this.floorRow.hidden = !this.indoor;
-    this.upButton.disabled = this.viewingDeck >= TOP_DECK;
-    this.downButton.disabled = this.viewingDeck <= 0;
+    this.pictures.length = 0;
     // Before the canvas is measured: the hint is a card row, and what it says
     // depends on the card's own layout, which `render` re-runs on every resize
     // and rotation.
@@ -960,30 +1016,23 @@ export class ParkMap {
     // world-to-canvas transform, and the thing #234 was a bug in. Outdoors it
     // frames the real boundary's own extent, so nothing the park generated can
     // fall off the edge of the map whatever shape the seed rolled.
-    const projection = this.indoor
-      ? frameHalfExtent(INTERIOR_HALF_X + 6, INTERIOR_HALF_Z + 4, this.canvasCssWidth, this.canvasCssHeight)
-      : outdoorParkMapProjection(this.canvasCssWidth, this.canvasCssHeight, this.currentView());
+    const projection = outdoorParkMapProjection(this.canvasCssWidth, this.canvasCssHeight, this.currentView());
     this.projection = projection;
     this.scale = projection.scale;
 
-    if (this.indoor) {
-      this.titleEl.textContent = `Map: ${floorLabelText(this.viewingDeck)}`;
-      this.renderIndoor();
-    } else {
-      this.titleEl.textContent = 'Map of the Park';
-      this.renderOutdoor();
-    }
+    this.titleEl.textContent = 'Map of the Park';
+    this.renderOutdoor();
     // How many names actually got placed, for QA to read off the DOM.
     // Counting painted text runs from outside over-counts, because a long name
     // is drawn as two lines — which is exactly how a "9 of 14" was reported to
     // a reviewer who had correctly measured 8.
     this.canvas.dataset.labelCount = String(this.labelBoxes.length);
     // So QA can report counts against the zoom they were measured at.
-    this.canvas.dataset.zoom = this.indoor ? '1' : this.currentView().zoom.toFixed(3);
+    this.canvas.dataset.zoom = this.currentView().zoom.toFixed(3);
     // The denominator, from the same list the renderer drew — so "11 of 16" is
     // two numbers read off the DOM rather than one read and one remembered.
     // The remembered one is what went wrong last time.
-    this.canvas.dataset.featureCount = String(this.indoor ? 0 : this.visibleFeatureCount);
+    this.canvas.dataset.featureCount = String(this.visibleFeatureCount);
     // By name, so a report can say which attraction lost its name rather than
     // only how many did.
     this.canvas.dataset.labelNames = JSON.stringify(this.drawnLabelNames);
@@ -1133,19 +1182,21 @@ export class ParkMap {
         continue;
       }
       visibleFeatures += 1;
-      drawIcon(ctx, iconKey(feature), fx, fy, size, accent);
+      const silhouette = drawIcon(ctx, iconKey(feature), fx, fy, size, accent);
+      this.pictures.push({ building: this.leavableOn(feature), silhouette });
       // Reserve the picture's own box, so a *later* name cannot be written
       // across it — labels used to test only against other labels, which is
       // why "The Castle" painted straight over the Ball Pit.
       // The picture's solid core only. A sprite's box is mostly air at the
       // corners, and reserving the whole of it starved the labels: measured at
       // 7 names of 14 on a desktop, worse than the bug being fixed.
-      this.iconBoxes.push({
+      const core: LabelBox = {
         left: fx - size * 0.3,
         right: fx + size * 0.3,
         top: fy - size * 0.42,
         bottom: fy + size * 0.4,
-      });
+      };
+      this.iconBoxes.push(core);
       placed.push({ px: fx, py: fy, size, label });
     }
     this.visibleFeatureCount = visibleFeatures;
@@ -1173,10 +1224,11 @@ export class ParkMap {
     for (const { placement } of placements) this.paintLabel(placement);
 
     // --- the player ----------------------------------------------------------
-    if (!this.indoor) {
-      const { x, z } = this.deps.player.position;
-      this.drawPlayerMarker(x, z);
-    }
+    // Her own feet, or — inside a building — its door, where she will be
+    // standing the moment she picks somewhere (#789). Nothing at all from a
+    // place with no way into the park: a marker there would be a guess.
+    const at = this.deps.whereInPark();
+    if (at) this.drawPlayerMarker(at.x, at.z, at.facing);
   }
 
   /**
@@ -1197,7 +1249,7 @@ export class ParkMap {
    * what a map is for. But there is an honest way to fill it with **names**,
    * which is the thing that was actually scarce: a name that has nowhere to sit
    * beside its picture goes out into the band, with a leader line back to the
-   * picture it belongs to (see `drawLabel`).
+   * picture it belongs to (see `placeLabel`).
    *
    * The ladder is generated rather than listed so its reach follows the canvas.
    * It used to be twelve hand-written positions stopping two steps out, which
@@ -1217,7 +1269,7 @@ export class ParkMap {
     // right (park drawn 306x270 in a 626x270 canvas). A ladder that only
     // marched vertically used the first and ignored the second.
     const sideStep = step * 1.6; // names are wider than they are tall
-    // Enough rungs to cross the canvas from anywhere in it; `drawLabel` clamps
+    // Enough rungs to cross the canvas from anywhere in it; `placeLabel` clamps
     // anything that overshoots, so an over-long ladder costs a few failed
     // collision tests and nothing else.
     const rungs = Math.max(2, Math.ceil(Math.max(this.canvasCssHeight / step, this.canvasCssWidth / sideStep)));
@@ -1313,55 +1365,6 @@ export class ParkMap {
     return { label: feature.id, accent: MAP_PALETTE.mustard };
   }
 
-  private renderIndoor(): void {
-    const ctx = this.ctx;
-    const w = this.canvasCssWidth;
-    const h = this.canvasCssHeight;
-    ctx.clearRect(0, 0, w, h);
-
-    // --- the floor plate -----------------------------------------------------
-    this.drawRect(
-      0,
-      0,
-      INTERIOR_HALF_X,
-      INTERIOR_HALF_Z,
-      hexToCss(PALETTE.buildingFloor),
-      hexToCss(PALETTE.buildingWall),
-    );
-
-    // --- shafts and machinery on this floor ----------------------------------
-    for (const feature of FLOOR_FEATURES) {
-      if (!feature.decks.includes(this.viewingDeck)) continue;
-      const [fx, fy] = this.planeToCanvas(feature.x, feature.z);
-      this.drawPin(fx, fy, feature.glyph, feature.label, hexToCss(PALETTE.markerMint));
-    }
-
-    // --- the roof pavilion's own footprint, on the roof only -----------------
-    if (this.viewingDeck === TOP_DECK) {
-      this.drawRect(
-        ROOF_PAVILION_X,
-        ROOF_PAVILION_Z,
-        ROOF_PAVILION_HALF_X,
-        ROOF_PAVILION_HALF_Z,
-        hexToCss(PALETTE.buildingFloorAlt),
-        hexToCss(PALETTE.buildingTrimDeep),
-      );
-    }
-
-    // --- shops on this floor ---------------------------------------------------
-    for (const unit of SHOP_UNITS) {
-      if (unit.deck !== this.viewingDeck) continue;
-      const [ux, uy] = this.planeToCanvas(unit.x, unit.z);
-      this.drawPin(ux, uy, unit.glyph, unit.title, hexToCss(unit.accent));
-    }
-
-    // --- the player, only when looking at the floor they are actually on -----
-    if (this.viewingDeck === this.playerDeck) {
-      const { x, z } = this.deps.player.position;
-      this.drawPlayerMarker(x - INTERIOR_ORIGIN_X, z - INTERIOR_ORIGIN_Z);
-    }
-  }
-
   private strokeRoute(route: RouteDefinition): void {
     // The one owner of the drawn shape — the map strokes what the park paves.
     const curve = routeCurve(route);
@@ -1403,57 +1406,6 @@ export class ParkMap {
     }
     if (closed) ctx.closePath();
     ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawRect(
-    cx: number,
-    cz: number,
-    halfX: number,
-    halfZ: number,
-    fill: string,
-    stroke: string,
-  ): void {
-    const [x0, y0] = this.planeToCanvas(cx - halfX, cz - halfZ);
-    const [x1, y1] = this.planeToCanvas(cx + halfX, cz + halfZ);
-    const ctx = this.ctx;
-    const radius = Math.min(10, Math.abs(x1 - x0) * 0.12, Math.abs(y1 - y0) * 0.12);
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect?.(
-      Math.min(x0, x1),
-      Math.min(y0, y1),
-      Math.abs(x1 - x0),
-      Math.abs(y1 - y0),
-      radius,
-    ) ?? ctx.rect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  private drawPin(px: number, py: number, glyph: string, label: string, colour: string): void {
-    const ctx = this.ctx;
-    const r = 0.65 * uiUnitPx();
-    ctx.fillStyle = colour;
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    this.drawGlyph(glyph, px, py, 0.75 * uiUnitPx());
-    this.drawLabel(label, px, py + r + 0.3 * uiUnitPx());
-  }
-
-  private drawGlyph(glyph: string, px: number, py: number, size: number): void {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(glyph, px, py + 1);
     ctx.restore();
   }
 
@@ -1575,17 +1527,6 @@ export class ParkMap {
   }
 
   /**
-   * Place and paint in one go — the indoor floor plan, which has few enough
-   * pins that it has never needed a leader line or a second pass.
-   */
-  private drawLabel(text: string, px: number, py: number): boolean {
-    const placement = this.placeLabel(text, px, py);
-    if (!placement) return false;
-    this.paintLabel(placement);
-    return true;
-  }
-
-  /**
    * Breaks a long name onto two lines when it is wide for the canvas.
    *
    * On a portrait phone the map is only ~325 px across, and "Space Ferris
@@ -1618,9 +1559,8 @@ export class ParkMap {
     return [words.slice(0, best).join(' '), words.slice(best).join(' ')];
   }
 
-  private drawPlayerMarker(planeX: number, planeZ: number): void {
+  private drawPlayerMarker(planeX: number, planeZ: number, facing: number): void {
     const [px, py] = this.planeToCanvas(planeX, planeZ);
-    const facing = this.deps.player.group.rotation.y;
     // Forward on the ground plane, matching the (sin, cos) convention every
     // yaw in this game uses (see `anchors.ts`'s `signYaw` doc).
     const dx = Math.sin(facing);
@@ -1658,13 +1598,4 @@ export class ParkMap {
 
     ctx.restore();
   }
-}
-
-/**
- * What a floor is called — **from `floors.ts`, the one table**, so the map, the
- * lift panel and the HUD pill cannot disagree. All three used to carry their
- * own `deck <= 0 ? 'Ground floor' : …` ladder.
- */
-function floorLabelText(deck: number): string {
-  return floorName(deck);
 }

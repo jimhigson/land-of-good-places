@@ -284,3 +284,48 @@ Preview 63fff181 verified headless (phone+desktop, 0 errors): https://pr-795-63f
   (B) steps between frames lag 10% (`along*0.9` when < 1) -> Boing 0.252 > 0.25 (no power 0.439, bubble 0.477).
 - trinkets.ts leaf parasol stalk: LOOK.sproutStem instead of a typed 0x4caf50 (reviewer nit).
 - Re-QA is on 75375ef7's preview; this push touches only the check and that one same-value colour.
+
+## Figure kit for the pet (#801) - ddaf8e45
+- Why: #801's pet and the game both statically imported glbAsset/glbFigure/tuning -> a 63 KB auto-named chunk
+  shared by two lazy chunks -> check:boot-chunk clause 4 red on #801.
+- `figureKit.ts` = the one lazy entry: re-exports loadKeebKerbAsset, createKeebKerbGlbFigure, TUNING,
+  createKeebKerbFigure, KEEB_KERB_LOOK, KEEB_KERB_PERSONAS (the JSON). Reached ONLY via chunkPart +
+  `await import()`. The game's door is `gameKit.ts` (top-level `await FIGURE_KIT.load()`, because sim.ts
+  reads TUNING as it loads); every game module imports those from gameKit, never from the modules directly.
+  figure.ts/look.ts had to go through the kit too: they are not boot on this branch (the keychain charm that puts them in the boot is on #801; clause 5 allows boot),
+  so a direct import split them into a shared chunk (seen: figure-*.js, then look-*.js).
+- check:boot-chunk clause 5 "lazy kits": each kit's modules must sit in its entry's chunk (or the boot),
+  and that chunk must be a dynamic entry named after the kit. Green: "1 lazy kit(s) each one chunk".
+- RED (a) sim.ts back to `import { TUNING } from './tuning'`: clause 4 on tuning-*.js from KeebKerb and
+  figureKit, plus clause 5 "tuning.ts is in assets/tuning-*.js, not the kit's assets/figureKit-*.js".
+  (b) gameKit importing the kit statically: "the kit ... is in assets/figureKit-*.js, which is not its own
+  dynamic chunk - something imports it statically" (two figureKit chunks emitted).
+- Verified locally on ddaf8e45: tsc 0, check:boot-chunk 0, check:keeb-kerb 0, check:keeb-kerb-browser 0
+  (dev server 5841, PIDs 52540/52566, killed).
+- Shape sent to the pet engineer af0661e19cb0ba6c6 (chunkPart source 'src/minigames/keebKerb/figureKit.ts').
+
+## STOPPED 3 Dec ~09:15 (Jim halted all agents). Unfinished items for #795, all go in ONE push:
+1. **Hooray hold (re-QA Q1 fail)**, WIP committed here and NOT verified:
+   - tuning.ts `cardLockout` 0.5 -> 1.5 (finaleLockout 2 unchanged).
+   - KeebKerb.ts: new `cardShownAt` (set at each showCard, null at every phase reset, on the debug surface);
+     cardAnswered(…, hold) counts a press only when `phaseTime - cardShownAt > hold`.
+   - check-keeb-kerb-browser.mts: `mashLikeAChild(page, label, phase, hold, 'key'|'thumb')` replaces
+     mashThroughLockout. It presses IN THE PAGE (a rAF loop on the game's clock dispatches synthetic Space or
+     Jump-button pointer events) every 0.2 s from the goal until 1 s past `.kk-card` appearing. It asserts the
+     card is still up, then still up past the hold, with every press thrown away. It runs on level 1's card,
+     the finale and the portrait card (thumb). `untilCardOpens(page, hold)` replaced the fixed 2000 ms waits
+     before a card press, which a 1.5 s hold would have made flaky.
+   - The earlier CDP-paced version passed locally (8 presses, still up at 2.20 s, finale 2.70 s, phone 2.13 s).
+     The in-page version was mid-run when stopped. RUN IT FIRST.
+   - TODO: prove red on 75375ef7. Make a detached worktree, copy in this check, serve it on its own port, and
+     expect "it went on to 'play', level 2 while she was still mashing, ~0.6 s after it appeared; hold 0.5 s".
+     Record the output in the PR body.
+   - TODO: confirm with QA that check:keeb-kerb (the Node ear-drift check, the only guard for the shear bug) is
+     in CI: package.json `check:shard-1` includes it, so parse the scripts to confirm.
+2. **Drift limits**: DONE, pushed 810b96cf (EAR_RATE_DRIFT_30 0.13, BOING_RATE_DRIFT_30 0.25, both proved red).
+3. **trinkets nit**: DONE, pushed 810b96cf (LOOK.sproutStem).
+4. **figureKit**: DONE, pushed ddaf8e45 (see above). The pet #801 has adopted it (2e2dbad7), and their
+   boot-chunk is green.
+- CI: the runs on 810b96cf/ddaf8e45/debc6690 were cancelled by later pushes, so no head is green yet. After the
+  Hooray push: wait for CI, send the coordinator the head sha, refresh the preview link and verify it headless.
+- No processes running: dev server 57223/57235 killed, check run stopped.

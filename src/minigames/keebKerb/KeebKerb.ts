@@ -45,7 +45,7 @@ type Phase = 'title' | 'play' | 'clear' | 'finale';
 const MAX_FRAME = 0.1;
 /** Seconds after a level's arch before the "Hooray!" card. */
 const CLEAR_PAUSE = TUNING.clearPause;
-/** Seconds the cards ignore presses, so a held jump does not skip them. */
+/** Seconds a card stays up before a press may answer it, from when it appears: a mashed jump does not skip it. */
 const CARD_LOCKOUT = TUNING.cardLockout;
 const FINALE_LOCKOUT = TUNING.finaleLockout;
 
@@ -61,6 +61,8 @@ export interface KeebKerbDebug {
   readonly phaseTime: number;
   /** Presses a card has thrown away because they came before it could be answered. */
   readonly cardPressesIgnored: number;
+  /** Seconds into the phase the card came up, by the game's clock; null until it has. */
+  readonly cardShownAt: number | null;
   /** Where Keeb-Kerb's feet are on screen, 0..1 from the top left: for close-up screenshots. */
   heroOnScreen(): { readonly x: number; readonly y: number };
   /** The view, for a harness that wants to pose or inspect the hero directly. */
@@ -88,6 +90,8 @@ class KeebKerb implements MiniGame {
   private accumulator = 0;
   private phaseTime = 0;
   private cardPressesIgnored = 0;
+  /** Seconds into the phase the clear or finale card came up; null until it has. */
+  private cardShownAt: number | null = null;
   private completed = false;
   private readonly progressCalls: number[] = [];
   private completeCalls = 0;
@@ -151,6 +155,9 @@ class KeebKerb implements MiniGame {
         get cardPressesIgnored() {
           return game.cardPressesIgnored;
         },
+        get cardShownAt() {
+          return game.cardShownAt;
+        },
       };
     }
   }
@@ -160,6 +167,7 @@ class KeebKerb implements MiniGame {
   private showTitle(): void {
     this.phase = 'title';
     this.phaseTime = 0;
+    this.cardShownAt = null;
     this.sim = createSim(LEVELS[this.levelIndex]!);
     this.view.show(this.levelIndex);
     this.view.snapCamera(this.sim);
@@ -198,6 +206,7 @@ class KeebKerb implements MiniGame {
     this.fallsThisLevel = 0;
     this.phase = 'play';
     this.phaseTime = 0;
+    this.cardShownAt = null;
     this.view.show(index);
     this.view.snapCamera(this.sim);
     this.hud?.hideCard();
@@ -217,6 +226,7 @@ class KeebKerb implements MiniGame {
       }
       this.phase = 'finale';
       this.phaseTime = 0;
+    this.cardShownAt = null;
       this.finaleBursts = 0;
       this.hud?.say('You did it!', CLEAR_PAUSE);
       return;
@@ -229,6 +239,7 @@ class KeebKerb implements MiniGame {
     }
     this.phase = 'clear';
     this.phaseTime = 0;
+    this.cardShownAt = null;
     this.hud?.say('Hooray!', CLEAR_PAUSE);
   }
 
@@ -269,13 +280,14 @@ class KeebKerb implements MiniGame {
         this.runSim(sim, dt, controls);
         if (this.phaseTime > CLEAR_PAUSE && this.phaseTime - dt <= CLEAR_PAUSE) {
           const next = this.levelIndex + 1;
+          this.cardShownAt = this.phaseTime;
           hud.showCard({
             title: 'Hooray!',
             lines: [berryLine(sim.berries), `Next: ${LEVELS[next]!.name}`],
             go: controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
           });
         }
-        const go = this.cardAnswered(controls, hud, CLEAR_PAUSE + CARD_LOCKOUT);
+        const go = this.cardAnswered(controls, hud, CARD_LOCKOUT);
         if (go || this.phaseTime > CLEAR_PAUSE + 6) this.startLevel(this.levelIndex + 1);
         break;
       }
@@ -286,13 +298,14 @@ class KeebKerb implements MiniGame {
           this.view.celebrate(sim.level.goal.x + (this.finaleBursts % 2 ? -1.5 : 1.5), sim.level.goal.y + 3);
         }
         if (this.phaseTime > CLEAR_PAUSE && this.phaseTime - dt <= CLEAR_PAUSE) {
+          this.cardShownAt = this.phaseTime;
           hud.showCard({
             title: 'You did it!',
             lines: ['Keeb-Kerb made it all the way home.', 'Every level, done!'],
             go: controls.touchSeen ? 'Tap to finish' : 'Space to finish',
           });
         }
-        if (this.cardAnswered(controls, hud, CLEAR_PAUSE + FINALE_LOCKOUT)) this.leave();
+        if (this.cardAnswered(controls, hud, FINALE_LOCKOUT)) this.leave();
         break;
       }
     }
@@ -306,18 +319,18 @@ class KeebKerb implements MiniGame {
   }
 
   /**
-   * Whether the card was answered this frame, once it may be (`opensAt`
-   * seconds into the phase: the pause before it shows, and its lockout).
-   * Called every frame of the phase, so every press is spent as it comes: one
-   * made before then (a jump still being mashed as she reaches the goal) is
-   * thrown away, never kept for the moment the lockout ends. Only a press
-   * made after it counts.
+   * Whether the card was answered this frame, once it may be: `hold` seconds
+   * after it came up, by the game's clock. Called every frame of the phase, so
+   * every press is spent as it comes: one made before then (a jump still being
+   * mashed as she reaches the goal, and on through the card's arrival) is
+   * thrown away, never kept for the moment the hold ends. Only a press made
+   * after it counts.
    */
-  private cardAnswered(controls: KeebControls, hud: KeebHud, opensAt: number): boolean {
+  private cardAnswered(controls: KeebControls, hud: KeebHud, hold: number): boolean {
     const key = controls.takeConfirm();
     const tap = hud.takeCardPress();
     if (!key && !tap) return false;
-    if (this.phaseTime > opensAt) return true;
+    if (this.cardShownAt !== null && this.phaseTime - this.cardShownAt > hold) return true;
     this.cardPressesIgnored += 1;
     return false;
   }
