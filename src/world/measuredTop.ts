@@ -1,4 +1,4 @@
-import { BackSide, Matrix4, Vector3, type BufferAttribute, type BufferGeometry, type Material, type Mesh, type Object3D } from 'three';
+import { BackSide, Matrix4, Vector3, type BufferAttribute, type BufferGeometry, type InstancedMesh, type Material, type Mesh, type Object3D } from 'three';
 
 /**
  * **How tall a thing is as drawn, and how much of its top she could stand on**
@@ -178,6 +178,55 @@ export function measureTop(model: Object3D, keep?: PlanKeep): MeasuredTop {
     sets.push(geometryTriangles(mesh.geometry, matrix));
   });
   return measureTriangleSets(sets, keep);
+}
+
+/**
+ * **{@link measureTop} for a figure, as posed**: every vertex read through
+ * `getVertexPosition` (skin and morphs applied) and every instance of an
+ * `InstancedMesh` measured. {@link measureTop} reads a geometry as it is
+ * stored, which is right for a prop and wrong for a creature: a skinned glb's
+ * stored vertices are its bind pose, and a bunny's ears are instances, so its
+ * stored top is its crown, 0.87 m, under ears that reach 1.46 m. The corridor's
+ * pet statues are measured by this (`Hotel`'s `dressCorridor`).
+ */
+export function measurePosedTop(model: Object3D, keep?: PlanKeep): MeasuredTop {
+  model.updateMatrixWorld(true);
+  const toModel = new Matrix4().copy(model.matrixWorld).invert();
+  const sets: TriangleSet[] = [];
+  model.traverse((object) => {
+    const mesh = object as Mesh;
+    if (!(mesh as { isMesh?: boolean }).isMesh) return;
+    for (let at: Object3D | null = mesh; at && at !== model.parent; at = at.parent) if (!at.visible) return;
+    const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as Material[];
+    if (materials.every((material) => material.side === BackSide)) return;
+    const toFrame = new Matrix4().multiplyMatrices(toModel, mesh.matrixWorld);
+    const instanced = (mesh as InstancedMesh).isInstancedMesh ? (mesh as InstancedMesh) : null;
+    for (let n = 0; n < (instanced ? instanced.count : 1); n += 1) {
+      const matrix = toFrame.clone();
+      if (instanced) {
+        const instance = new Matrix4();
+        instanced.getMatrixAt(n, instance);
+        matrix.multiply(instance);
+      }
+      sets.push(posedTriangles(mesh, matrix));
+    }
+  });
+  return measureTriangleSets(sets, keep);
+}
+
+/** One mesh's triangles as drawn (`getVertexPosition`), carried by `matrix` into the measured frame. */
+function posedTriangles(mesh: Mesh, matrix: Matrix4): TriangleSet {
+  return (visit) => {
+    const position = mesh.geometry.getAttribute('position') as BufferAttribute | undefined;
+    if (!position) return;
+    const index = mesh.geometry.getIndex();
+    const count = index ? index.count : position.count;
+    const a = new Vector3();
+    const b = new Vector3();
+    const c = new Vector3();
+    const at = (i: number, target: Vector3): Vector3 => mesh.getVertexPosition(index ? index.getX(i) : i, target).applyMatrix4(matrix);
+    for (let i = 0; i + 2 < count; i += 3) visit(at(i, a), at(i + 1, b), at(i + 2, c));
+  };
 }
 
 /** One geometry's triangles, carried by `matrix` into the measured frame. */

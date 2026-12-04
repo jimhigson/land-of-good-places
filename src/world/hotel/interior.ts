@@ -88,6 +88,7 @@ import {
 import { petBedFit } from './petBedFit';
 import { createRipikaStatue, type RipikaStatueHandle } from '../../art/models/ripikaStatue';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
+import { visibleReachXZ } from '../../art/style/measure';
 import { shopItem } from '../building/shops/catalogue';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { KID_SKIN_TONES } from '../../art/models/kid';
@@ -129,7 +130,7 @@ import {
   trellisArch,
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
-import { measureTop } from '../measuredTop';
+import { measurePosedTop, measureTop, type PropPart } from '../measuredTop';
 import { HotelProps, Plate, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
@@ -207,6 +208,54 @@ import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
  * {@link Hotel.wakeNap}.
  */
 const NAP_FADE_SECONDS = 0.7;
+
+/** A corridor statue's plinth: its radius at the foot, and its height. */
+const STATUE_PLINTH_RADIUS = 0.95;
+const STATUE_PLINTH_TOP = 0.4;
+
+/**
+ * **A corridor statue — a pet stood on a plinth — and the solids it is.**
+ *
+ * The plinth was its only collider, on the reasoning that anything able to
+ * reach the pet is already stopped by the plinth. It is not: the plinth is
+ * 0.4 m, under the step she walks up (`BUILDING_STEP_UP`), so she stepped onto
+ * it and stood 0.83 m from the puff statue's axis, inside the puff (review of
+ * #801). So a statue is two discs, both round, so neither is a hollow box she
+ * could be caught inside: a disc pushes her out from its middle wherever she is:
+ *
+ * - **the plinth**, its own radius, to its 0.4 m top;
+ * - **the pet**, from the floor to the top of the figure as drawn, as wide as
+ *   any of it reaches from its axis (`visibleReachXZ`, outlines included), and
+ *   with as much of a top as a foot could stand on — every pet's head is an
+ *   ear, a tuft or a dome a few centimetres across (`measurePosedTop`), so
+ *   the width rule holds nobody on one.
+ *
+ * Every number is measured off the model built here, so a resized pet moves
+ * its solid with it. The model's origin is the floor under the plinth's middle.
+ */
+function petStatue(kind: PetKind): { model: Group; top: number; parts: PropPart[] } {
+  const model = new Group();
+  model.name = `hotel.petStatue.${kind}`;
+  const plinth = solid(
+    new Mesh(new CylinderGeometry(0.85, STATUE_PLINTH_RADIUS, STATUE_PLINTH_TOP, 16), softMaterial(PALETTE.stonePink)),
+  );
+  plinth.position.y = STATUE_PLINTH_TOP / 2;
+  const pet = createPet(kind);
+  model.add(plinth, pet.root);
+  // Measured in the pet's own frame, stood on the floor, then lifted.
+  const figure = measurePosedTop(pet.root);
+  const reach = visibleReachXZ(pet.root);
+  pet.root.position.y = STATUE_PLINTH_TOP;
+  const top = STATUE_PLINTH_TOP + figure.top;
+  return {
+    model,
+    top,
+    parts: [
+      { x: 0, z: 0, radius: STATUE_PLINTH_RADIUS, top: STATUE_PLINTH_TOP },
+      { x: 0, z: 0, radius: reach, top, topHalf: figure.topHalf },
+    ],
+  };
+}
 
 /**
  * How far off its own bed, in metres, a companion starts that trot — toward
@@ -4418,10 +4467,9 @@ export class HotelInterior {
       PALETTE.buildingRoof,
     ];
 
-    // Life-sized statues of all the cute pets, on little plinths. The plinth
-    // is what carries the footprint — Jim's "the statues … you can clip
-    // through are weird" — and the pet standing on it needs none of its own,
-    // since anything that can reach the pet is already stopped by the plinth.
+    // Life-sized statues of all the cute pets, on little plinths, each one
+    // solid as drawn: see {@link petStatue}, the one owner of what a statue is
+    // and the solids it is.
     /**
      * **The row's spacing is fitted, not typed.**
      *
@@ -4441,21 +4489,15 @@ export class HotelInterior {
      * Returns exactly 5 for four pets, so this is a no-op for the layout as it
      * stood, and shrinks only as far as it must when there are more.
      */
-    const PLINTH_RADIUS = 0.95;
     const STATUE_ROW_HALF_SPAN = 7.5;
     const step = Math.min(5, (2 * STATUE_ROW_HALF_SPAN) / (PET_KINDS.length - 1));
     PET_KINDS.forEach((kind, index) => {
-      const plinth = solid(
-        new Mesh(new CylinderGeometry(0.85, PLINTH_RADIUS, 0.4, 16), softMaterial(PALETTE.stonePink)),
-      );
+      const statue = petStatue(kind);
       const x = (index - (PET_KINDS.length - 1) / 2) * step;
       const z = -CORRIDOR.halfZ + 1.4;
-      // Top 0.4: the plinth's own height (`y` only centres the cylinder), so
-      // a jump lands her on the plinth beside the pet — pure six-year-old.
-      this.props.place(shell, CORRIDOR, plinth, { x, y: 0.2, z, radius: 0.95, top: 0.4 });
-      const pet = createPet(kind);
-      pet.root.position.set(x, 0.4, z);
-      shell.add(pet.root);
+      // The plinth's disc is the footprint guests and doorways keep clear of;
+      // the parts are what she bumps.
+      this.props.place(shell, CORRIDOR, statue.model, { x, z, radius: STATUE_PLINTH_RADIUS, top: statue.top, parts: statue.parts });
     });
 
     // The runner from the lift to the door. It is also the plainest possible
