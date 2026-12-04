@@ -887,9 +887,12 @@ export class Player implements GameSystem {
     if (this.moveFollowing) this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
     else {
       // In the air her own height travels with her: see "a jump is a
-      // jump everywhere" in `update`.
+      // jump everywhere" in `update`. The sampler is asked from where her
+      // feet began the frame, carried the same way — in flight the rise has
+      // already happened, and a surface she fell past this frame is one she
+      // lands on (#358's deck, walked down at a run).
       at.y = carryReference(this.moveFromX, this.moveFromZ, at.y, at.x, at.z);
-      this.moveReference = at.y;
+      this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
     }
     this.moveFromX = at.x;
     this.moveFromZ = at.z;

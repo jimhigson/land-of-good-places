@@ -11,6 +11,7 @@ import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
 import { carryReference } from '../../world/building/stepReach';
+import { altitudeAbove, chartStep, flightSideways, radialTravel, realStep, riseInColumn } from '../movement/gravity';
 import type { GroundSampler } from '../Player';
 import type { Expression } from '../../art/style/faces';
 import { createIntent, clearIntent, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
@@ -106,6 +107,18 @@ export class NpcCharacter {
    * the crowd never stands on a top, so a hop must never carry it over one.
    */
   private takeoffY = 0;
+  // --- flight on the sphere (`entities/movement/gravity.ts`, as hers) --------
+  /** A take-off's or a landing's sideways half, for the next frame's step to carry. */
+  private readonly heldSideways = new Vector3();
+  /** This frame's flight's sideways half. */
+  private readonly flightStep = new Vector3();
+  /** What this frame's step carried that was not walking: held plus flight. */
+  private readonly carriedSideways = new Vector3();
+  private readonly walkStep = new Vector3();
+  private readonly walkBack = new Vector3();
+  private readonly giveBack = new Vector3();
+  /** How far along the up this frame's vertical work carried her. */
+  private risen = 0;
   private expression: Expression = 'neutral';
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
@@ -226,6 +239,7 @@ export class NpcCharacter {
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
     this.airborne = false;
+    this.heldSideways.set(0, 0, 0);
   }
 
   /** Called by `TreeClimbing` every frame while it owns the pose. */
@@ -258,6 +272,7 @@ export class NpcCharacter {
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
     this.airborne = false;
+    this.heldSideways.set(0, 0, 0);
     this.facing = facing;
     this.avatar.rig.root.position.copy(this.position);
     faceOnGround(this.avatar.rig.root, facing);
@@ -298,6 +313,7 @@ export class NpcCharacter {
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
     this.airborne = false;
+    this.heldSideways.set(0, 0, 0);
     this.scriptedGait = 0;
   }
 
@@ -391,6 +407,7 @@ export class NpcCharacter {
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
     this.airborne = false;
+    this.heldSideways.set(0, 0, 0);
     this.facing = facing;
     if (glideSeconds > 0) {
       // A hop onto the seat from where her walk ended, over `glideSeconds`
@@ -490,6 +507,18 @@ export class NpcCharacter {
     const { x, z } = this.position;
     this.position.y = carryReference(fromX, fromZ, this.position.y, x, z);
     this.takeoffY = carryReference(fromX, fromZ, this.takeoffY, x, z);
+  }
+
+  /**
+   * This frame's vertical work: `verticalVelocity · dt` along the up, in her
+   * own column (`riseInColumn`), with its sideways half left in `flightStep`.
+   */
+  private rise(dt: number): void {
+    const intended = this.verticalVelocity * dt;
+    const { x, y: before, z } = this.position;
+    this.position.y += riseInColumn(x, before, z, intended);
+    this.risen = radialTravel(x, before, z, this.position.y, intended);
+    flightSideways(x, before, z, this.position.y, intended, this.flightStep);
   }
 
   private clearsFrom(): number {
@@ -729,6 +758,7 @@ export class NpcCharacter {
     // the seat), no falling off the edge of the carriage floor.
     this.verticalVelocity = 0;
     this.airborne = false;
+    this.heldSideways.set(0, 0, 0);
 
     const groundY = this.groundAt(this.position.x, this.position.z, this.position.y);
     this.position.y = damp(this.position.y, groundY, 0.04, dt);
@@ -809,8 +839,23 @@ export class NpcCharacter {
     const askedSpeed = Math.hypot(this.velocity.x, this.velocity.z);
 
     this.previousPosition.copy(this.position);
-    this.position.x += this.velocity.x * dt;
-    this.position.z += this.velocity.z * dt;
+    // A frame already in the air does its vertical work *before* its step, as
+    // hers does (`Player.update`; `entities/movement/gravity.ts` has why): up
+    // in her own column, then the sideways half through the one resolve below.
+    const inFlight = this.airborne;
+    this.flightStep.set(0, 0, 0);
+    if (inFlight) {
+      this.verticalVelocity -= GRAVITY * dt;
+      this.rise(dt);
+    }
+    // The walk in the chart metres the resolve takes (`chartStep`): walking
+    // outward near the rim covered about 1.5x the ground asked for. The
+    // flight's sideways half is a displacement, added after the conversion.
+    chartStep(this.position.x, this.position.y, this.position.z, this.velocity.x * dt, this.velocity.z * dt, this.walkStep);
+    this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
+    this.heldSideways.set(0, 0, 0);
+    this.position.x += this.walkStep.x + this.carriedSideways.x;
+    this.position.z += this.walkStep.z + this.carriedSideways.z;
     // A hop keeps its distance from the planet's centre, as hers does
     // (`Player.update`: a jump is a jump everywhere) — before the resolve, so
     // the height it clears from is the one in the column it is asked in.
@@ -824,8 +869,19 @@ export class NpcCharacter {
     // Trust the resolved position over the intended one, so walking into a wall
     // kills the momentum instead of grinding against it.
     if (dt > 0) {
-      this.velocity.x = (this.position.x - this.previousPosition.x) / dt;
-      this.velocity.z = (this.position.z - this.previousPosition.z) / dt;
+      // Real ground covered (`realStep`), less what the step carried that was
+      // not walking: a chart delta read back as a real speed is compressed
+      // again next frame, a decay to a crawl at the rim.
+      realStep(
+        this.position.x,
+        this.position.y,
+        this.position.z,
+        this.position.x - this.previousPosition.x - this.carriedSideways.x,
+        this.position.z - this.previousPosition.z - this.carriedSideways.z,
+        this.walkBack,
+      );
+      this.velocity.x = this.walkBack.x / dt;
+      this.velocity.z = this.walkBack.z / dt;
 
       // A wall can only ever take momentum away — this formula has no other
       // way to express "stopped dead" than dividing the resolved delta by
@@ -853,9 +909,17 @@ export class NpcCharacter {
       }
     }
 
-    const groundY = this.groundAt(this.position.x, this.position.z, this.position.y);
+    // In flight, asked from where her feet began the frame, carried: the
+    // frame's fall has already happened, and a surface she fell past is one she
+    // lands on.
+    const reference = inFlight
+      ? carryReference(this.previousPosition.x, this.previousPosition.z, this.previousPosition.y, this.position.x, this.position.z)
+      : this.position.y;
+    const groundY = this.groundAt(this.position.x, this.position.z, reference);
 
-    if (!this.airborne && this.position.y - groundY > FALL_THRESHOLD) {
+    // Her real height above it, as hers is: at the rim a y difference
+    // over-reads it by 1 / cos θ.
+    if (!this.airborne && altitudeAbove(this.position.x, this.position.y, this.position.z, groundY) > FALL_THRESHOLD) {
       this.airborne = true;
       this.takeoffY = this.position.y;
       this.verticalVelocity = 0;
@@ -871,9 +935,19 @@ export class NpcCharacter {
     }
 
     if (this.airborne) {
-      this.verticalVelocity -= GRAVITY * dt;
-      this.position.y += this.verticalVelocity * dt;
+      if (!inFlight) {
+        // The frame she leaves the ground rises after its step, so a hop starts
+        // on the frame it is asked for; its sideways half waits for the next.
+        this.verticalVelocity -= GRAVITY * dt;
+        this.rise(dt);
+        this.heldSideways.add(this.flightStep);
+      }
       if (this.position.y <= groundY) {
+        // The clamp back onto the surface gives back the overshoot's sideways
+        // part, which this frame's step has already carried.
+        this.heldSideways.add(
+          flightSideways(this.position.x, this.position.y, this.position.z, groundY, -this.risen, this.giveBack),
+        );
         this.position.y = groundY;
         this.verticalVelocity = 0;
         this.airborne = false;
@@ -996,7 +1070,9 @@ export class NpcCharacter {
     // a bus floor is 0.62 m above the terrain, which is not a hop, and reading
     // it as one tucks her knees up on the seat.
     const hopHeight =
-      this.climbingFlag || this.scriptedFlag ? 0 : Math.max(0, this.position.y - groundY);
+      this.climbingFlag || this.scriptedFlag
+        ? 0
+        : Math.max(0, altitudeAbove(this.position.x, this.position.y, this.position.z, groundY));
 
     const bob = Math.abs(Math.sin(phase)) * PLAYER_BOB_HEIGHT * gait;
     const breathe = Math.sin(elapsed * 1.9 + this.walkPhase) * 0.014 * (1 - gait);

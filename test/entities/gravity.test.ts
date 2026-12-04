@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
+import {
+  FLAT_UP,
+  altitudeAbove,
+  chartStep,
+  flightSideways,
+  radialTravel,
+  realStep,
+  riseInColumn,
+} from '../../src/entities/movement/gravity.ts';
+import { GROUND_SPHERE_RADIUS, HOTEL_LOBBY_Z, HOTEL_ORIGIN_X } from '../../src/core/constants.ts';
+import { planetRadiusAt, upAt, yAtRadius } from '../../src/world/terrain.ts';
+import { carryReference } from '../../src/world/building/stepReach.ts';
+import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
+
+/**
+ * `entities/movement/gravity.ts` — the one owner of how a mover leaves the
+ * ground and comes back to it on the sphere, and of the walk's chart metric.
+ *
+ * Every case runs against plain geometry: the bare sphere (no waves), where the
+ * right answer is worked out from the planet's centre, with the park's origin
+ * and an interior as the controls that must give back the flat arithmetic.
+ */
+
+const R = GROUND_SPHERE_RADIUS;
+/** A point on the bare sphere `d` metres out along +x — `sin θ = d / R`. */
+function onSphere(d: number): Vector3 {
+  return new Vector3(d, yAtRadius(d, 0, R), 0);
+}
+/** The hotel lobby, a real interior: up there is plain +Y. */
+const LOBBY = new Vector3(HOTEL_ORIGIN_X, 0, HOTEL_LOBBY_Z);
+
+describe('the controls', () => {
+  it('the lobby is indoors, and far enough out that the sphere would lean it', () => {
+    expect(spaceAt(LOBBY.x, LOBBY.z)).not.toBe(SPACE_GARDEN);
+    const lean = Math.acos(upAt(LOBBY.x, LOBBY.y, LOBBY.z).y);
+    expect(lean).toBeGreaterThan(0.5);
+  });
+});
+
+describe('altitudeAbove', () => {
+  it('is the radial height at the rim, not the y difference', () => {
+    const foot = onSphere(157);
+    const head = foot.clone().addScaledVector(upAt(foot.x, foot.y, foot.z), 1.2);
+    expect(altitudeAbove(head.x, head.y, head.z, yAtRadius(head.x, head.z, R))).toBeCloseTo(1.2, 9);
+    // The y difference over-reads it by about 1 / cos θ.
+    expect(head.y - yAtRadius(head.x, head.z, R)).toBeGreaterThan(1.6);
+  });
+
+  it('is the y difference at the origin, indoors and in the flat world', () => {
+    expect(altitudeAbove(0, 1.25, 0, 0)).toBeCloseTo(1.25, 12);
+    expect(altitudeAbove(LOBBY.x, 3.5, LOBBY.z, 2)).toBe(1.5);
+    expect(altitudeAbove(157, 3.5, 0, 2, FLAT_UP)).toBe(1.5);
+  });
+});
+
+describe('riseInColumn', () => {
+  it('takes her exactly that far from the planet’s centre, without moving x or z', () => {
+    for (const d of [0, 40, 100, 157]) {
+      const p = onSphere(d);
+      const dy = riseInColumn(p.x, p.y, p.z, 0.3);
+      expect(planetRadiusAt(p.x, p.y + dy, p.z) - planetRadiusAt(p.x, p.y, p.z)).toBeCloseTo(0.3, 9);
+    }
+  });
+
+  it('is d / cos θ at the rim, to first order', () => {
+    const p = onSphere(157);
+    const cos = upAt(p.x, p.y, p.z).y;
+    expect(riseInColumn(p.x, p.y, p.z, 0.01)).toBeCloseTo(0.01 / cos, 5);
+  });
+
+  it('is the metres asked indoors and in the flat world', () => {
+    expect(riseInColumn(LOBBY.x, 2, LOBBY.z, 0.3)).toBe(0.3);
+    expect(riseInColumn(157, 0, 0, 0.3, FLAT_UP)).toBe(0.3);
+  });
+});
+
+describe('flightSideways: the rise in the column, then sideways at constant radius, is the move along the up', () => {
+  it('lands exactly on position + up · d', () => {
+    for (const d of [40, 100, 157]) {
+      for (const metres of [0.08, -0.08]) {
+        const p = onSphere(d);
+        p.y += 0.5;
+        const up = upAt(p.x, p.y, p.z);
+        const wanted = p.clone().addScaledVector(up, metres);
+        const risenY = p.y + riseInColumn(p.x, p.y, p.z, metres);
+        const side = flightSideways(p.x, p.y, p.z, risenY, metres, new Vector3());
+        expect(side.y).toBe(0);
+        const x = p.x + side.x;
+        const z = p.z + side.z;
+        // The step carries her height at her distance from the centre (#643).
+        const y = carryReference(p.x, p.z, risenY, x, z);
+        expect(x).toBeCloseTo(wanted.x, 9);
+        expect(y).toBeCloseTo(wanted.y, 9);
+        expect(z).toBeCloseTo(wanted.z, 9);
+      }
+    }
+  });
+
+  it('control: up.y · d after the carry would gain only d · cos²θ of radius', () => {
+    const p = onSphere(157);
+    const up = upAt(p.x, p.y, p.z);
+    const x = p.x + up.x * 0.1;
+    const y = carryReference(p.x, p.z, p.y, x, p.z) + up.y * 0.1;
+    const gained = planetRadiusAt(x, y, p.z) - planetRadiusAt(p.x, p.y, p.z);
+    expect(gained).toBeCloseTo(0.1 * up.y * up.y, 3);
+    expect(gained).toBeLessThan(0.06);
+  });
+
+  it('goes only as far sideways as a ceiling let her rise', () => {
+    const p = onSphere(100);
+    const full = riseInColumn(p.x, p.y, p.z, 0.1);
+    const side = flightSideways(p.x, p.y, p.z, p.y + full / 2, 0.1, new Vector3());
+    const up = upAt(p.x, p.y, p.z);
+    const travelled = planetRadiusAt(p.x, p.y + full / 2, p.z) - planetRadiusAt(p.x, p.y, p.z);
+    expect(travelled).toBeLessThan(0.0501);
+    expect(side.x).toBeCloseTo(up.x * travelled, 12);
+  });
+
+  it('has no sideways half when a landing puts her up onto a top, nor more than the frame asked', () => {
+    const p = onSphere(100);
+    // Asked to fall 0.1, put up 0.4 instead: placing, not flight.
+    expect(flightSideways(p.x, p.y, p.z, p.y + 0.4, -0.1, new Vector3()).length()).toBe(0);
+    // Asked to rise 0.1, carried 0.4: held to the 0.1 asked.
+    expect(radialTravel(p.x, p.y, p.z, p.y + 0.4, 0.1)).toBeCloseTo(0.1, 12);
+  });
+
+  it('gives back the overshoot on landing: the give-back points outward when she fell inward', () => {
+    const p = onSphere(157);
+    const ground = p.y;
+    const fell = -0.1;
+    const below = ground + riseInColumn(p.x, ground + 0.06, p.z, fell) + 0.06; // 4 cm under the ground
+    const give = flightSideways(p.x, below, p.z, ground, -fell, new Vector3());
+    const up = upAt(p.x, below, p.z);
+    expect(give.x).toBeGreaterThan(0);
+    expect(give.x).toBeCloseTo(up.x * (planetRadiusAt(p.x, ground, p.z) - planetRadiusAt(p.x, below, p.z)), 9);
+  });
+
+  it('is zero at the origin, indoors and in the flat world', () => {
+    expect(flightSideways(0, 0, 0, 0.1, 0.1, new Vector3()).length()).toBe(0);
+    expect(flightSideways(LOBBY.x, 2, LOBBY.z, 2.1, 0.1, new Vector3()).length()).toBe(0);
+    expect(flightSideways(157, 0, 0, 0.1, 0.1, new Vector3(), FLAT_UP).length()).toBe(0);
+  });
+});
+
+describe('chartStep and realStep: a real-ground step and its chart metres', () => {
+  it('compresses the radial component by cos θ and leaves the tangential alone', () => {
+    const p = onSphere(157);
+    const cos = upAt(p.x, p.y, p.z).y;
+    const out = chartStep(p.x, p.y, p.z, 0.1, 0, new Vector3());
+    expect(out.x).toBeCloseTo(0.1 * cos, 12);
+    expect(out.z).toBe(0);
+    const across = chartStep(p.x, p.y, p.z, 0, 0.1, new Vector3());
+    expect(across.x).toBeCloseTo(0, 12);
+    expect(across.z).toBeCloseTo(0.1, 12);
+  });
+
+  it('a chart step outward covers the real arc it was asked to', () => {
+    const p = onSphere(157);
+    const out = chartStep(p.x, p.y, p.z, 0.01, 0, new Vector3());
+    const q = new Vector3(p.x + out.x, yAtRadius(p.x + out.x, 0, R), 0);
+    const arc = R * Math.acos(upAt(p.x, p.y, p.z).dot(upAt(q.x, q.y, q.z)));
+    expect(arc).toBeCloseTo(0.01, 6);
+  });
+
+  it('realStep is its exact inverse, in every direction', () => {
+    const p = onSphere(120);
+    for (const a of [0, 0.7, 1.9, 3.3, 5.1]) {
+      const chart = chartStep(p.x, p.y, p.z, Math.cos(a) * 0.2, Math.sin(a) * 0.2, new Vector3());
+      const back = realStep(p.x, p.y, p.z, chart.x, chart.z, new Vector3());
+      expect(back.x).toBeCloseTo(Math.cos(a) * 0.2, 12);
+      expect(back.z).toBeCloseTo(Math.sin(a) * 0.2, 12);
+    }
+  });
+
+  it('is the identity at the origin, indoors and in the flat world', () => {
+    for (const [x, y, z, up] of [
+      [0, 0, 0, undefined],
+      [LOBBY.x, 2, LOBBY.z, undefined],
+      [157, 0, 0, FLAT_UP],
+    ] as const) {
+      const out = up ? chartStep(x, y, z, 0.3, -0.2, new Vector3(), up) : chartStep(x, y, z, 0.3, -0.2, new Vector3());
+      expect(out.x).toBe(0.3);
+      expect(out.z).toBe(-0.2);
+    }
+  });
+});

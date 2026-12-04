@@ -344,7 +344,9 @@ export class SimPlayer {
     // only the last sub-step's answer is used.
     const damped = this.groundReference === 'damped';
     const following = !this.airborne && !damped;
-    let reference = this.airborne || damped ? this.position.y : this.groundHeight;
+    // In flight, from where her feet began the frame (`Player`'s own): the
+    // rise has already happened, and a surface she fell past is one she lands on.
+    let reference = this.airborne ? this.previousPosition.y : damped ? this.position.y : this.groundHeight;
     let groundY = reference;
     let fromX = this.position.x;
     let fromZ = this.position.z;
@@ -356,7 +358,7 @@ export class SimPlayer {
         // `Player.update`'s flight, name for name: her own height travels
         // with her at her distance from the planet's centre.
         at.y = this.carryFlight(fromX, fromZ, at.y, at.x, at.z);
-        reference = at.y;
+        reference = this.carryFlight(fromX, fromZ, reference, at.x, at.z);
       }
       fromX = at.x;
       fromZ = at.z;
@@ -487,7 +489,7 @@ export class SimPlayer {
         ? carryReference(this.previousPosition.x, this.previousPosition.z, reference, x, z)
         : tookOff
           ? reference
-          : this.position.y;
+          : this.carryFlight(this.previousPosition.x, this.previousPosition.z, this.previousPosition.y, x, z);
       groundY = this.sampleGround(x, z, asked);
     }
     this.groundY = groundY;

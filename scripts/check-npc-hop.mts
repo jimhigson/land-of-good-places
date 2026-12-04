@@ -1,0 +1,220 @@
+/**
+ * **The crowd hops and walks the same everywhere in the park, as she does.**
+ *
+ * `check:radial-hop` and `check:walk-metric` measure `scripts/playerSim.mts`,
+ * the copy of `Player.update`'s integration. An NPC is moved by its own code
+ * (`NpcCharacter.move`), which shares the one owner of flight on the sphere
+ * (`entities/movement/gravity.ts`) but not a line of its integration with
+ * either. So this drives a **real `NpcCharacter`**, on the real terrain, and
+ * reads the same quantities off it:
+ *
+ * - **a hop** at 0, 40, 80, 120 and 157 m from the origin on a world with no
+ *   park edge: its apex as a radial altitude, against the origin's; how far it
+ *   carries her across the ground on the way, which along the local up must be
+ *   `apex · sin θ` (exactly 0 along world `+Y`); and where she settles, which
+ *   must be where she took off;
+ * - **a walk**, outward and tangential at the same radii: the real ground she
+ *   covers, against `NPC_WALK_SPEED` times the time.
+ *
+ * ## Proved red
+ *
+ * On main b4b8b4be (the NPC's hop along world `y`, its walk in chart metres):
+ * apex **0.4101 m at 157 m** against 0.5844 m at the origin, sideways **0**
+ * everywhere (wanted 0.2925 m at 157 m), and the outward walk covering
+ * **1.4726x** what was asked at 157 m (1.0813x at 80 m). On this branch every
+ * row is within 0.0111.
+ *
+ * Run: `pnpm run check:npc-hop`
+ */
+import './headless-canvas.mjs';
+import { Object3D, Vector3 } from 'three';
+import { CollisionWorld } from '../src/world/Collision.ts';
+import type { ParkBoundary } from '../src/world/boundary.ts';
+import { planetRadiusAt } from '../src/world/terrain.ts';
+import { Geo } from '../src/world/geo/Geo.ts';
+import { dropToGround } from '../src/world/geo/ground.ts';
+import { NPC_WALK_SPEED, NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
+import type { CharacterDriver, CharacterIntent, DriverContext } from '../src/entities/npc/driver.ts';
+import type { NpcAvatar } from '../src/entities/npc/npcAvatar.ts';
+
+const DT = 1 / 60;
+const RADII = [0, 40, 80, 120, 157] as const;
+
+/** A world with no park edge, so the planet can be measured past it with no leash. */
+const BOUNDLESS: ParkBoundary = {
+  contains: () => true,
+  distanceToEdge: () => 1e6,
+  area: Infinity,
+  perimeter: Infinity,
+  maxRadius: 1e6,
+  extent: { minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 },
+  outline: () => [],
+};
+
+function stubAvatar(): NpcAvatar {
+  const part = (): Object3D => new Object3D();
+  return {
+    rig: { root: part(), body: part(), head: part(), leftArm: part(), rightArm: part(), leftLeg: part(), rightLeg: part() },
+    headBaseY: 1,
+    height: 1.3,
+    setExpression: () => {},
+  };
+}
+
+/** Walks the way it is told, and hops once when asked. */
+class TestDriver implements CharacterDriver {
+  readonly name = 'npc-hop';
+  moveX = 0;
+  moveZ = 0;
+  hopNext = false;
+  update(_context: DriverContext, intent: CharacterIntent): void {
+    intent.moveX = this.moveX;
+    intent.moveZ = this.moveZ;
+    intent.hop = this.hopNext;
+    this.hopNext = false;
+  }
+}
+
+const nobody = new Vector3(1e5, 0, 1e5);
+let elapsed = 0;
+
+function child(x: number, z: number): { npc: NpcCharacter; driver: TestDriver } {
+  const collision = new CollisionWorld();
+  collision.setPlayBounds(BOUNDLESS);
+  const driver = new TestDriver();
+  const npc = new NpcCharacter(stubAvatar(), driver, collision, x, z, 0, 'npc-hop');
+  // A few still frames, so she is settled on the ground before anything is asked.
+  for (let f = 0; f < 30; f += 1) step(npc);
+  return { npc, driver };
+}
+
+function step(npc: NpcCharacter): void {
+  elapsed += DT;
+  npc.update(DT, elapsed, nobody, false);
+}
+
+interface Hop {
+  apex: number;
+  lateral: number;
+  drift: number;
+  airborneFrames: number;
+  sinLean: number;
+}
+
+function hopAt(x: number, z: number): Hop {
+  const { npc, driver } = child(x, z);
+  const startX = npc.position.x;
+  const startZ = npc.position.z;
+  const startRadius = planetRadiusAt(startX, npc.position.y, startZ);
+  const sinLean = Math.hypot(startX, startZ) / startRadius;
+  driver.hopNext = true;
+  let apex = 0;
+  let lateral = 0;
+  let airborneFrames = 0;
+  let settled = -1;
+  for (let frame = 0; frame < 200; frame += 1) {
+    step(npc);
+    if (npc.isAirborne) airborneFrames += 1;
+    apex = Math.max(apex, planetRadiusAt(npc.position.x, npc.position.y, npc.position.z) - startRadius);
+    lateral = Math.max(lateral, Math.hypot(npc.position.x - startX, npc.position.z - startZ));
+    // Read the drift where she settles: the landing's give-back rides the next step.
+    if (!npc.isAirborne && frame > 2) {
+      settled = settled < 0 ? 0 : settled + 1;
+      if (settled >= 5) break;
+    }
+  }
+  return { apex, lateral, drift: Math.hypot(npc.position.x - startX, npc.position.z - startZ), airborneFrames, sinLean };
+}
+
+const _a = new Geo();
+const _b = new Geo();
+
+/** Real ground covered over one second of walking, after one second to reach speed, over what was asked. */
+function walkRatio(x: number, z: number, dirX: number, dirZ: number): number {
+  const { npc, driver } = child(x, z);
+  driver.moveX = dirX;
+  driver.moveZ = dirZ;
+  for (let f = 0; f < 60; f += 1) step(npc);
+  let real = 0;
+  const previous = new Vector3().copy(npc.position);
+  for (let f = 0; f < 60; f += 1) {
+    step(npc);
+    dropToGround(_a.setFromWorldVector(previous));
+    dropToGround(_b.setFromWorldVector(npc.position));
+    real += _a.arcTo(_b);
+    previous.copy(npc.position);
+  }
+  return real / (NPC_WALK_SPEED * 60 * DT);
+}
+
+let failed = false;
+const note = (line: string): void => process.stderr.write(`${line}\n`);
+note('check:npc-hop — a real NpcCharacter hops and walks the same everywhere in the park');
+note('');
+
+const control = hopAt(0, 0);
+note(`CONTROL (park origin): apex ${control.apex.toFixed(4)} m, drift ${control.drift.toFixed(4)} m, ${control.airborneFrames} frames airborne.`);
+if (!(control.apex > 0.4) || control.airborneFrames < 10) {
+  note('CONTROL FAILED: she did not hop. Nothing below means anything.');
+  failed = true;
+}
+const walkControl = walkRatio(0, 0, 1, 0);
+note(`CONTROL (park origin): walk covered ${walkControl.toFixed(4)} of NPC_WALK_SPEED x time.`);
+if (Math.abs(walkControl - 1) > 0.02) {
+  note('CONTROL FAILED: at the origin the walk does not cover what it was asked to — the instrument is wrong.');
+  failed = true;
+}
+note('');
+
+// The same tolerances as the player's own checks.
+const APEX_TOLERANCE = 0.06;
+const DRIFT_TOLERANCE = 0.01;
+const LATERAL_TOLERANCE = 0.02;
+const WALK_TOLERANCE = 0.02;
+let worstApex = 0;
+let worstLateral = 0;
+let worstDrift = 0;
+let worstWalk = 0;
+
+for (const d of RADII) {
+  if (d === 0) continue;
+  const hop = hopAt(d, 0);
+  const lean = (Math.asin(hop.sinLean) * 180) / Math.PI;
+  const wanted = hop.apex * hop.sinLean;
+  const apexError = Math.abs(hop.apex - control.apex);
+  const lateralError = Math.abs(hop.lateral - wanted);
+  worstApex = Math.max(worstApex, apexError);
+  worstLateral = Math.max(worstLateral, lateralError);
+  worstDrift = Math.max(worstDrift, hop.drift);
+  const hopBad = apexError > APEX_TOLERANCE || lateralError > LATERAL_TOLERANCE || hop.drift > DRIFT_TOLERANCE;
+  note(
+    `  hop  d=${String(d).padStart(3)} m (lean ${lean.toFixed(1).padStart(4)} deg): apex ${hop.apex.toFixed(4)} m ` +
+      `(${(hop.apex - control.apex).toFixed(4)} vs origin), across ${hop.lateral.toFixed(4)} m (wanted ${wanted.toFixed(4)}), ` +
+      `drift ${hop.drift.toFixed(4)} m` + (hopBad ? '   <-- FAILED' : ''),
+  );
+  if (hopBad) failed = true;
+  for (const [label, dirX, dirZ] of [['outward', 1, 0], ['tangential', 0, 1]] as const) {
+    const ratio = walkRatio(d, 0, dirX, dirZ);
+    const error = Math.abs(ratio - 1);
+    worstWalk = Math.max(worstWalk, error);
+    const walkBad = error > WALK_TOLERANCE;
+    note(`  walk d=${String(d).padStart(3)} m ${label.padEnd(10)}: covered ${ratio.toFixed(4)} of what was asked` + (walkBad ? '   <-- FAILED' : ''));
+    if (walkBad) failed = true;
+  }
+}
+
+note('');
+note(
+  `Worst apex error ${worstApex.toFixed(4)} m (tolerance ${APEX_TOLERANCE}); worst sideways error ` +
+    `${worstLateral.toFixed(4)} m (${LATERAL_TOLERANCE}); worst drift ${worstDrift.toFixed(4)} m (${DRIFT_TOLERANCE}); ` +
+    `worst walk error ${worstWalk.toFixed(4)} (${WALK_TOLERANCE}).`,
+);
+note(
+  'What this check does NOT cover: an NPC meeting a solid mid-hop, a deck, an interior, or the ' +
+    "crowd's push-apart — every run here is one child alone on open grass.",
+);
+if (failed) {
+  note('');
+  note('check:npc-hop FAILED');
+}
+process.exit(failed ? 1 : 0);
