@@ -46,8 +46,18 @@ Coordinator, 4 Dec: run check:solids and check:solids-park locally, since
 shard 3 never reaches solids-park. A run-and-jump from (22.18, -3.34, -31.97)
 leaves her wedged at /spawn?pos=23.6,-3.44,-31.7. Check main; if main is
 clean, it's mine. Send the head sha once shard 3 is green apart from #832.
-A main worktree for that comparison is at .claude/worktrees/arcade-mainx
-(893e23ca). Preview 745c46e: /arcade and /keeb-kerb load (headless).
+RESOLVED 4 Dec: CI on 745c46e4 finished. The only red is shard 3 (the
+station bench march, #832) plus the Checks gate. check:solids-park locally:
+- branch 745c46e4: the census wedge plus the two #832 station clauses (3 red);
+- main 893e23ca: green (its seed-5 bridge is elsewhere, at (-18, 46));
+- branch with #820 merged (scratch, uncommitted): the wedge clause is green
+  ("no jump or walk-off of 36147"); only the two #832 clauses remain.
+So the wedge is #820's (its own HANDOFF names this exact spot as its fixture).
+#820 merges before #792. Scratch worktrees are removed.
+Preview 745c46e: /arcade and /keeb-kerb load (headless). Screenshots are on
+qa-screenshots/arcade-791/*-745c46e.png. The suite's west cluster in the SW
+corner is mostly hidden behind the hall partition from the default camera
+(one tip shows): a visible change for Jim's call.
 
 CI on b3a4f4b5: shard 3 is the only red; every other shard and all 16 parks
 passed (shard 4 tap-dash and the cull audit included). Shard 3 stops at
