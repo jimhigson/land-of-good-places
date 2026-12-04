@@ -1691,32 +1691,56 @@ export const SUITE_BEDSIDE_RADIUS = 0.36;
 
 /**
  * The suite's three crystal props, in the suite's local metres: a cluster in
- * the west and east bedrooms and a planter in the bathroom. `Hotel.dressSuite`
- * stands them here, each with a {@link SUITE_CRYSTAL_RADIUS} footprint.
+ * the middle and east bedrooms and a planter in the bathroom. `Hotel.dressSuite`
+ * stands them here, each at its own `scale` with its own footprint `radius`.
  *
  * **Here, not literals in `dressSuite`, because {@link petBedSlots} keeps every
  * pet bed clear of them**, and `check:hotel` (3c) asks it of every bedroom.
  *
- * **The west cluster stands between the first pet bed and the head of the
- * bed.** It was at (-13.4, -7), in the north-west corner, where the west
- * bedroom's first pet bed is laid: the bed at (-13.14, -6.81) stood 0.33 m from
- * its middle, a 0.84 m bed through a 0.6 m cluster, and a jump off the bedside
- * table onto that bed left her wedged in the crystals (check:solids on #792,
- * the suite). The bedroom has no other floor for it: the pet beds take the
- * west wall's two rows (the second over the painting's viewing spot), and the
- * bedside table stands 0.64 m off the partition. At (-11.6, -7.1) it is 0.12 m
- * off that pet bed, 0.3 m off the bed's head and against the north wall. The
- * east cluster was never in a pet bed's way: that bedroom's beds are west of
- * its bed, the cluster east of its bedside table.
+ * **The west cluster stands full size in the middle bedroom's north-west
+ * corner, (-6.95, -6.95)**, against the partition it shares with the west
+ * bedroom. It is chosen to be *seen*: the default camera looks north-west, so
+ * a prop with a partition or a pet bed between it and the camera is a prop
+ * nobody sees, and this corner has neither. It is in the frame she arrives to
+ * at the suite door, and in every frame of the middle bedroom.
+ * - Its `radius` is the drawn plan reach, 0.69 m, so the collider covers
+ *   every crystal; the drawn crystals reach 0.70 m west and 0.67 m north.
+ * - The collider clears the partition's and the north wall's bands (0.25 m
+ *   and 0.3 m from their lines), which is `check:hotel`'s
+ *   furniture-against-wall pass.
+ * - The nearest pet bed, the middle bedroom's westmost at (-5.15, -6.81), is
+ *   0.27 m off it, and no pet bed slot moves for it: {@link petBedSlots}
+ *   never reaches this corner.
+ * - It is too close to the corner for her to get behind it, and the floor in
+ *   front of it is open down to the hall partition, so it shuts no strip.
+ *
+ * **Not in the west bedroom, where main stands it.** Every spot there either
+ * trapped her or was hidden:
+ * - Full size in the north-west corner, at (-13.4, -7), the pet bed laid
+ *   there — 1.69 m across at (-13.14, -6.81) — went 0.33 m from its middle; a
+ *   jump off the bedside table onto that bed left her wedged in the crystals
+ *   (check:solids on #792, the suite).
+ * - At 0.45 scale tucked into that corner it trapped nothing, but the pet bed
+ *   stands between it and the camera: two crystal tips showed through the
+ *   bed's canopy. At 0.48 its radius reached into the walls; at 0.52 the
+ *   crystals went through the pet bed.
+ * - (-11.6, -7.1), between that pet bed and the head of the bed, shut the west
+ *   end of the strip between the bed's head and the north wall, whose east end
+ *   the bedside table already shuts (it leaves 0.44 m and 0.64 m against her
+ *   1.24 m): a child put down in the strip walked 1.48 m at most (check:exits,
+ *   "off the lattice").
+ * - (-8.85, -7), behind the bedside table, as the east bedroom's stands: the
+ *   table's top is 0.72 m across under her 1.24 m, and a hop onto it from the
+ *   bed held her at its north-east edge against the cluster and the partition,
+ *   where every walk ends at the same spot (check:hotel, probe 33).
+ * - (-13.8, -2.7), the south-west corner, trapped nothing, but the hall
+ *   partition stands between it and the camera: a child saw one crystal tip.
  */
 export const SUITE_CRYSTAL_SPOTS = {
-  westCluster: { x: -11.6, z: -7.1 },
-  eastCluster: { x: 13.6, z: -7 },
-  bathroomPlanter: { x: -13.4, z: 6.6 },
+  westCluster: { x: -6.95, z: -6.95, scale: 1, radius: 0.69 },
+  eastCluster: { x: 13.6, z: -7, scale: 1, radius: 0.6 },
+  bathroomPlanter: { x: -13.4, z: 6.6, scale: 1, radius: 0.6 },
 } as const;
-
-/** The footprint each of {@link SUITE_CRYSTAL_SPOTS} registers: `placeProps`' own default, written down once for both. */
-export const SUITE_CRYSTAL_RADIUS = 0.6;
 
 /**
  * A pet bed's whole footprint radius, **as built** — half its own base, at the
@@ -1846,8 +1870,8 @@ function clearsDoorways(x: number, z: number, doors: readonly DoorwayZone[]): bo
  * and the crystal prop's.
  */
 function clearsCrystals(x: number, z: number): boolean {
-  const reach = petBedFootprintRadius() + SUITE_CRYSTAL_RADIUS;
-  return Object.values(SUITE_CRYSTAL_SPOTS).every((crystal) => Math.hypot(x - crystal.x, z - crystal.z) >= reach);
+  const bed = petBedFootprintRadius();
+  return Object.values(SUITE_CRYSTAL_SPOTS).every((crystal) => Math.hypot(x - crystal.x, z - crystal.z) >= bed + crystal.radius);
 }
 
 /**

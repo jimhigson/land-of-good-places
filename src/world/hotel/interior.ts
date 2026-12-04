@@ -166,7 +166,6 @@ import {
   SUITE_BEDSIDE_Z,
   SUITE_BEDSIDE_RADIUS,
   SUITE_CRYSTAL_SPOTS,
-  SUITE_CRYSTAL_RADIUS,
   petBedSlots,
   petBedPitch,
   MIDDLE_BEDROOM_INDEX,
@@ -4963,9 +4962,9 @@ export class HotelInterior {
     // pet beds keep clear of them.
     const crystals = SUITE_CRYSTAL_SPOTS;
     this.placeProps(shell, SUITE, [
-      { prop: () => crystalCluster(0x40b1, 1, suiteCrystals), ...crystals.westCluster, radius: SUITE_CRYSTAL_RADIUS },
-      { prop: () => crystalCluster(0x40b2, 1, suiteCrystals), ...crystals.eastCluster, radius: SUITE_CRYSTAL_RADIUS },
-      { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), ...crystals.bathroomPlanter, radius: SUITE_CRYSTAL_RADIUS },
+      { prop: () => crystalCluster(0x40b1, crystals.westCluster.scale, suiteCrystals), ...crystals.westCluster },
+      { prop: () => crystalCluster(0x40b2, crystals.eastCluster.scale, suiteCrystals), ...crystals.eastCluster },
+      { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), ...crystals.bathroomPlanter },
     ]);
     this.hangOnWalls(shell, SUITE, {
       // Threaded between the three north windows, one per bedroom.
