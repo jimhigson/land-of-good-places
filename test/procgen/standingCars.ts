@@ -366,6 +366,7 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
     const shove = new CollisionWorld();
     shove.addBox(0, 0, 0.6, 20, 0, 0, 1, false, true);
     shove.addCircle(-0.4, 2, 1, 3, false, true);
+    // flat-ok: a point on the control's own 1 m deck, in a flat CollisionWorld built here, not an up
     const shoveWalk = walk(shove, flat, new Vector3(0, 1, 0), level).walks[0]!;
     return {
       ringTrapped,
