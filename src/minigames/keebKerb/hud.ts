@@ -167,6 +167,8 @@ const STYLES = `
   text-align: center;
 }
 .kk-hud[data-touch='true'] .kk-hint { display: none; }
+/* A gamepad is connected: no key hint, and (setTouch(false)) no thumb buttons. */
+.kk-hud[data-pad='true'] .kk-hint { display: none; }
 
 /* ---- thumb buttons */
 .kk-thumbs { display: none; }
@@ -463,9 +465,16 @@ export class KeebHud {
     this.renderHow();
   }
 
-  /** Shows the thumb buttons (a finger turned up on a machine that said it had none). */
+  /** A gamepad is connected (the key hint hides; the game hides the thumb buttons through {@link setTouch}). */
+  setPad(connected: boolean): void {
+    const value = connected ? 'true' : 'false';
+    if (this.root.dataset.pad !== value) this.root.dataset.pad = value;
+  }
+
+  /** Shows the thumb buttons (a finger turned up on a machine that said it had none), or hides them. */
   setTouch(touch: boolean): void {
-    this.root.dataset.touch = touch ? 'true' : 'false';
+    const value = touch ? 'true' : 'false';
+    if (this.root.dataset.touch !== value) this.root.dataset.touch = value;
     if (touch !== this.touch) {
       this.touch = touch;
       this.renderHow();
