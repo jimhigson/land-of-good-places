@@ -216,5 +216,16 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   (23.2,-79.8) 0/5. PR #841 (open) exempts these in KNOWN_FAILURES incl. `bridgeWedge` (owner #820).
 - AGREED with #841's engineer (ae3f4be863d0d5a6c): once #841 is on main, merge main and DELETE the `bridgeWedge`
   entry from KNOWN_FAILURES in scripts/check-solids.mts (else "known failure bridgeWedge did not happen" goes red).
-- NEXT: test:procgen + build on 47899982 (running); wait for #841; merge; delete bridgeWedge; check; PR body; CI;
-  preview; message Overseer.
+- test:procgen on 47899982 RED: trainUnderVault on seeds 0,10,12,13,14 (the parks #792 re-solved; a067a707 with
+  the old parks is clean on the same seeds). Fixed in c46bf271:
+  * perchFloor: lower bound groundY + STEP_DOWN_ASKED (was + JUMP_CLEARANCE_GRACE) — seeds 13/14, engine roof
+    0.123 m over the crack floor under a vault 1 cm over her head: frozen.
+  * bodyHeadroom() in standing.ts = one owner of "all of her fits under it"; levelWith (nearestFit's fit, Player +
+    playerSim) now refuses a spot higher than it — seed 0: squeeze put her up on the plinth under the arch, head 8 cm in.
+  * instrument: coupling (#837) = frozen, head clear, and (centre on a car top OR body reaching two cars) — seeds
+    0/10/12: engine tail + first carriage under the mouth, she lands on the engine's edge half in the carriage tub.
+  build on 47899982: exit 0.
+- Scratch: tuv-case.mts (land + 8 walks, BEARING traces resolve), tuv-landtrace.mts (landing per frame),
+  tuv-some.sh <wt> <out> <seeds...>.
+- NEXT: 16-seed table on c46bf271 (running), test:procgen, wait for #841, merge, delete bridgeWedge, check, build,
+  PR body, CI, preview, message Overseer.
