@@ -6511,6 +6511,68 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
 };
 
 /**
+ * **Under a railway bridge, with the train stopped beneath it, wherever she
+ * comes down she can walk away** (QA on #820) — never with her head in the
+ * stone, never wedged, never frozen, never thrown.
+ *
+ * QA found her on seed 5 on a stopped train's roof under the vault, her head
+ * 7 mm into the stone, unable to walk off any of eight ways, and the wedge
+ * rescue put her back on the same spot: its put-down looks for a floor within
+ * a step of where she stands, and every one near the roof was under the
+ * vault too. She got there because a landing (`crackFloor`) and a squeeze's
+ * lift (`liftOutOfSqueeze`) held her on tops only her body reached without
+ * asking what hung over her; both now stop at the headroom over all of her,
+ * read as a rising head reads it (`ceilingOver`), so the roof under the vault
+ * is unreachable rather than merely leavable. And beside the stopped train,
+ * perched on an edge over a crack she does not fit, the edge rule read every
+ * step as a step into the crack and put her back where the frame began —
+ * frozen whichever way she pushed (`perchFloor`: she walks on along what
+ * holds her).
+ *
+ * `trainUnderVault.ts` stops the train with each stretch of it under each
+ * bridge, drops her the game's own way at every place under the vault near a
+ * car, from the highest she can be there and from a hop off the floor, and
+ * walks her eight ways from every landing off the floor. Its control runs
+ * every run: a ring she cannot leave must read as a trap, a push out of a box
+ * against her stick as a throw, open floor as neither.
+ *
+ * **Not yet held: a trap on the coupling between two cars** (#837). Stood on
+ * a car with her head clear, frozen all eight ways: the train's own shape,
+ * met wherever it stops, not the bridge's. Counted and said on every run;
+ * whoever fixes #837 turns that count into a complaint here.
+ */
+const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
+  const c = facts.trainUnderVault;
+  const complaints: string[] = [];
+  const seed = facts.seed;
+  const link = (p: readonly [number, number, number]): string => `/spawn?pos=${p[0].toFixed(2)},${p[1].toFixed(2)},${p[2].toFixed(2)}&seed=${seed}`;
+  const height = c.height;
+  const show = (k: { from: readonly [number, number, number]; train: number; landed: readonly [number, number, number]; depth: number; bearing?: number; largestFrame?: number; against?: number; headroom?: number }): string =>
+    `dropped from (${k.from.map((v) => v.toFixed(2)).join(', ')}) with the train at ${k.train.toFixed(1)} m, came down at ${link(k.landed)}` +
+    (k.depth > 0 ? `, ${k.depth.toFixed(3)} m in something` : '') +
+    (k.headroom !== undefined ? `, ${k.headroom.toFixed(3)} m over her body (she is ${height})` : '') +
+    (k.bearing !== undefined ? `; sprinting at ${k.bearing}°: largest frame ${(k.largestFrame ?? 0).toFixed(3)} m, pushed ${(k.against ?? 0).toFixed(2)} m against the stick` : '');
+  process.stderr.write(
+    `train under a vault, seed ${seed}: ${c.bridges} bridge(s), the train stopped at ${c.placings} places under them; ${c.drops} drops, ${c.upOff} came down off the floor (${c.onTrain} on a car), ${c.walks} walks from them (${c.held} held her: walls); ` +
+      `${c.headInStone} left her head in stone, ${c.wedged} wedged, ${c.trapped} frozen all eight ways, ${c.thrown} walks thrown (a frame over ${c.step.toFixed(3)} m or over ${c.radius} m against the stick); ` +
+      `out of a mouth, in the park, not held here: largest frame ${c.beyondWorst.toFixed(3)} m; ` +
+      `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) on a car frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
+      `control: ring trapped ${c.control.ringTrapped}, box thrown ${c.control.boxThrown}, open floor trapped ${c.control.openTrapped} / thrown ${c.control.openThrown}\n`,
+  );
+  if (!c.control.ringTrapped) complaints.push('the control failed: a ring of posts she cannot leave did not read as a trap, so this instrument cannot be shown to see one');
+  if (!c.control.boxThrown) complaints.push('the control failed: a push out of a wall against her stick did not read as a throw, so this instrument cannot be shown to see one');
+  if (c.control.openTrapped || c.control.openThrown) complaints.push(`the control failed: open floor read as ${c.control.openTrapped ? 'a trap' : 'a throw'}`);
+  if (c.bridges > 0 && c.placings === 0) complaints.push(`${c.bridges} bridge(s) but the train was never stopped under one: this asserts nothing`);
+  if (c.bridges > 0 && c.upOff === 0) complaints.push(`${c.bridges} bridge(s) and ${c.drops} drops, but she never came down off the floor: the walks assert nothing`);
+  if (c.bridges > 0 && c.onTrain === 0) complaints.push(`${c.bridges} bridge(s) and ${c.drops} drops, but she never came down on a car: the train was not where this thinks it stopped`);
+  if (c.headInStone > 0) complaints.push(`${c.headInStone} landings under a bridge left her head in stone — e.g. ${c.headInStoneCases.map(show).join('; ')}`);
+  if (c.wedged > 0) complaints.push(`${c.wedged} landings under a bridge left her wedged — e.g. ${c.wedgedCases.map(show).join('; ')}`);
+  if (c.trapped > 0) complaints.push(`${c.trapped} landings under a bridge left her frozen whichever of eight ways she pushed — e.g. ${c.trappedCases.map(show).join('; ')}`);
+  if (c.thrown > 0) complaints.push(`${c.thrown} walks from a landing under a bridge threw her — e.g. ${c.thrownCases.map(show).join('; ')}`);
+  return complaints;
+};
+
+/**
  * **The masonry a bridge really builds leaves the train its air — measured by
  * firing rays up at it from the rail, not by reading a marker.**
  *
@@ -14026,6 +14088,10 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'under a railway bridge one step never carries her further than a step, nor into its masonry',
     aStepUnderABridgeNeverCarriesHerFurtherThanAStep,
+  ],
+  [
+    'under a railway bridge with the train stopped beneath it, wherever she comes down she can walk away',
+    underAVaultWithTheTrainBelowSheAlwaysWalksOut,
   ],
   [
     'a child never wedges between the railway fence and a bridge abutment',

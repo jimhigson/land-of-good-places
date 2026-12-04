@@ -24,6 +24,7 @@ import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { BridgeCarryFacts } from './bridgeCarry.ts';
+import type { TrainUnderVaultFacts } from './trainUnderVault.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
@@ -762,6 +763,12 @@ export interface ParkFacts {
    * rising and marching — see `bridgeCarry.ts` (#814).
    */
   readonly bridgeCarry: BridgeCarryFacts;
+  /**
+   * Under every railway bridge with the train stopped beneath it: where she
+   * comes down, and whether she can walk away from there — see
+   * `trainUnderVault.ts` (QA on #820).
+   */
+  readonly trainUnderVault: TrainUnderVaultFacts;
   /**
    * **Every slot between the railway fence and a bridge abutment, dropped
    * into** (issue #813). The fence runs on under each bridge and the
@@ -1906,6 +1913,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const fountainHop = measureFountainHop(world.fountain, world.collision, sample);
   const { measureBridgeCarry } = await import('./bridgeCarry.ts');
   const bridgeCarry = await measureBridgeCarry(world, sample);
+  const { measureTrainUnderVault } = await import('./trainUnderVault.ts');
+  const trainUnderVault = await measureTrainUnderVault(world, sample);
 
   // The fence-to-abutment slots (issue #813): see `ParkFacts.bridgeSlots`.
   // Imported here, after the world, for the same reason as everything above.
@@ -4337,6 +4346,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     headless,
     fountainHop,
     bridgeCarry,
+    trainUnderVault,
     bridgeSlots,
     world,
     walls,

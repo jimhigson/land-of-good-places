@@ -52,10 +52,12 @@ export interface VaultLandingCase {
   /** Where she came down, and how deep in anything that left her. */
   readonly landed: readonly [number, number, number];
   readonly depth: number;
-  /** For a walk: the bearing (degrees from +z towards +x), the largest frame, and how far against the stick it ended. */
+  /** For a walk: the bearing (degrees from +z towards +x), the largest frame, and the furthest against the stick, both while under the bridge. */
   readonly bearing?: number;
   readonly largestFrame?: number;
   readonly against?: number;
+  /** For a landing with her head in something: the room over her body. */
+  readonly headroom?: number;
 }
 
 export interface TrainUnderVaultFacts {
@@ -69,18 +71,31 @@ export interface TrainUnderVaultFacts {
   /** Landings that left her more than `WEDGE_DEPTH` in something. */
   readonly wedged: number;
   readonly wedgedCases: readonly VaultLandingCase[];
-  /** Landings off the floor frozen in all eight directions. */
+  /** Landings off the floor frozen in all eight directions, but for `onACarTrapped`. */
   readonly trapped: number;
   readonly trappedCases: readonly VaultLandingCase[];
   /** Walks with a frame beyond a step, or ending more than her radius against the stick. */
   readonly thrown: number;
   readonly thrownCases: readonly VaultLandingCase[];
-  /** Of the walks off the floor (eight a landing), how many held her where she stood: walls, not traps. */
+  /** Landings that left her head in anything over her (headroom over her body under `KID_HEIGHT`). */
+  readonly headInStone: number;
+  readonly headInStoneCases: readonly VaultLandingCase[];
+  /**
+   * Landings frozen all eight ways stood on a car, her middle over it and her
+   * head clear: the coupling between two cars, a shape the train has wherever
+   * it stops, not the bridge's. Told apart from `trapped`, and counted.
+   */
+  readonly onACarTrapped: number;
+  readonly onACarCases: readonly VaultLandingCase[];
+  /** The largest frame of any walk once out of a mouth, in the park: said, not held to a step. */
+  readonly beyondWorst: number;
+  /** Of the walks off the floor (eight from each distinct place she came down, per placing of the train), how many held her where she stood: walls, not traps. */
   readonly walks: number;
   readonly held: number;
-  /** `PLAYER_LONGEST_STEP` and `PLAYER_RADIUS`, the thresholds. */
+  /** `PLAYER_LONGEST_STEP`, `PLAYER_RADIUS` and `KID_HEIGHT`, the thresholds. */
   readonly step: number;
   readonly radius: number;
+  readonly height: number;
   /** The instrument's own control, in a world of its own: a ring she cannot leave is seen as a trap, a push out of a box against her stick as a throw, and open floor as neither. */
   readonly control: { readonly ringTrapped: boolean; readonly boxThrown: boolean; readonly openTrapped: boolean; readonly openThrown: boolean };
 }
@@ -125,10 +140,16 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     for (let f = 0; f < 30; f += 1) sim.step(1 / 60, 0, 0, false);
     return sim;
   };
-  /** A second's sprint each of eight ways from where she stands: frozen bearings, and the worst frame and backslide. */
-  const walk = (world_: InstanceType<typeof CollisionWorld>, ground: GroundSampler, from: Readonly<Vector3>): { frozen: number; bearings: { bearing: number; largestFrame: number; against: number }[] } => {
+  /**
+   * A second's sprint each of eight ways from where she stands: the bearings
+   * that held her, and per bearing the largest frame and the furthest she was
+   * pushed back against the stick — both only while the frame began `under`
+   * the bridge: out of a mouth she is in the park, whose own (counted, as
+   * `bridgeCarry` counts its marches out).
+   */
+  const walk = (world_: InstanceType<typeof CollisionWorld>, ground: GroundSampler, from: Readonly<Vector3>, under: (x: number, z: number) => boolean): { frozen: number; bearings: { bearing: number; largestFrame: number; against: number; beyondFrame: number }[] } => {
     let frozen = 0;
-    const bearings: { bearing: number; largestFrame: number; against: number }[] = [];
+    const bearings: { bearing: number; largestFrame: number; against: number; beyondFrame: number }[] = [];
     for (let k = 0; k < 8; k += 1) {
       const a = (k * Math.PI) / 4;
       const dx = Math.sin(a);
@@ -139,16 +160,23 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
       sim.groundHeight = from.y;
       sim.groundY = from.y;
       let largestFrame = 0;
+      let beyondFrame = 0;
+      let against = 0;
       for (let f = 0; f < 60; f += 1) {
         const px = sim.position.x;
         const pz = sim.position.z;
+        const inside = under(px, pz);
         sim.step(1 / 60, dx, dz, true);
-        largestFrame = Math.max(largestFrame, Math.hypot(sim.position.x - px, sim.position.z - pz));
+        const frame = Math.hypot(sim.position.x - px, sim.position.z - pz);
+        if (!inside) {
+          beyondFrame = Math.max(beyondFrame, frame);
+          continue;
+        }
+        largestFrame = Math.max(largestFrame, frame);
+        against = Math.max(against, -((sim.position.x - from.x) * dx + (sim.position.z - from.z) * dz));
       }
-      const mx = sim.position.x - from.x;
-      const mz = sim.position.z - from.z;
-      if (Math.hypot(mx, mz) < FROZEN) frozen += 1;
-      bearings.push({ bearing: k * 45, largestFrame, against: -(mx * dx + mz * dz) });
+      if (Math.hypot(sim.position.x - from.x, sim.position.z - from.z) < FROZEN) frozen += 1;
+      bearings.push({ bearing: k * 45, largestFrame, against, beyondFrame });
     }
     return { frozen, bearings };
   };
@@ -162,10 +190,16 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   let thrown = 0;
   let walks = 0;
   let held = 0;
+  let headInStone = 0;
+  let onACarTrapped = 0;
+  let beyondWorst = 0;
+  const headInStoneCases: VaultLandingCase[] = [];
+  const onACarCases: VaultLandingCase[] = [];
   const wedgedCases: VaultLandingCase[] = [];
   const trappedCases: VaultLandingCase[] = [];
   const thrownCases: VaultLandingCase[] = [];
   const spans = bridgeSpans(world);
+  const underABridge = (x: number, z: number): boolean => bridgeList.some((bridge) => bridge.soffitYAt(x, z) !== null);
   const at = new Vector3();
   try {
     for (const s of spans) {
@@ -177,6 +211,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
       for (let distance = middle - s.half - 1; distance <= middle + length + s.half + 1 + 1e-9; distance += 2) {
         place(distance);
         placings += 1;
+        const walkedFrom = new Set<string>();
         const cars: { depthAt(x: number, z: number): number; topAt(x: number, z: number): number }[] = [];
         collision.forEachSolid((solid) => {
           if (solid.kind === 'train engine' || solid.kind === 'train carriage') cars.push(solid);
@@ -185,7 +220,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
           for (const f of [-0.5, 0, 0.5]) {
             const x = s.mx + s.ux * u + ax * f * s.half;
             const z = s.mz + s.uz * u + az * f * s.half;
-            if (!bridgeList.some((bridge) => bridge.soffitYAt(x, z) !== null)) continue;
+            if (!underABridge(x, z)) continue;
             // Only near a car: elsewhere the train changes nothing, and `bridgeCarry` has it.
             if (!cars.some((car) => car.depthAt(x, z) > -(R + 1))) continue;
             const ground = sample(x, z, -1e9);
@@ -207,18 +242,36 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
                 wedged += 1;
                 if (wedgedCases.length < KEEP) wedgedCases.push(one());
               }
+              // Her head in anything over her: what QA found, 7 mm into the vault.
+              const headroom = collision.ceilingOver(p.x, p.z, R, p.y) - p.y;
+              if (headroom < KID_HEIGHT - 1e-3) {
+                headInStone += 1;
+                if (headInStoneCases.length < KEEP) headInStoneCases.push(one({ headroom }));
+              }
               if (p.y <= sample(p.x, p.z, -1e9) + 0.1) continue;
               upOff += 1;
               if (cars.some((car) => car.depthAt(p.x, p.z) > -R && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02)) onTrain += 1;
+              // Stood on a car with her middle over it, head clear: a trap
+              // there is the train's own shape (the coupling between two
+              // cars), met wherever it stops — told apart, and counted.
+              const onACar = headroom >= KID_HEIGHT - 1e-3 && cars.some((car) => car.depthAt(p.x, p.z) > 0 && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02);
+              // Many drops come down on the same spot: walk from each once.
+              const key = `${Math.round(p.x * 20)},${Math.round(p.y * 20)},${Math.round(p.z * 20)}`;
+              if (walkedFrom.has(key)) continue;
+              walkedFrom.add(key);
               const landed = p.clone();
-              const { frozen, bearings } = walk(collision, sample, landed);
+              const { frozen, bearings } = walk(collision, sample, landed, underABridge);
               walks += 8;
               held += frozen;
-              if (frozen === 8) {
+              if (frozen === 8 && onACar) {
+                onACarTrapped += 1;
+                if (onACarCases.length < KEEP) onACarCases.push(one());
+              } else if (frozen === 8) {
                 trapped += 1;
                 if (trappedCases.length < KEEP) trappedCases.push(one());
               }
               for (const b of bearings) {
+                beyondWorst = Math.max(beyondWorst, b.beyondFrame);
                 if (b.largestFrame <= STEP && b.against <= R) continue;
                 thrown += 1;
                 if (thrownCases.length < KEEP) thrownCases.push(one(b));
@@ -247,15 +300,21 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     thrownCases,
     walks,
     held,
+    headInStone,
+    headInStoneCases,
+    onACarTrapped,
+    onACarCases,
+    beyondWorst,
     step: STEP,
     radius: R,
+    height: KID_HEIGHT,
     control: measureControl(),
   };
 
   function measureControl(): TrainUnderVaultFacts['control'] {
     const flat: GroundSampler = () => 0;
     const judge = (lab: InstanceType<typeof CollisionWorld>, from: Vector3): { trapped: boolean; thrown: boolean } => {
-      const { frozen, bearings } = walk(lab, flat, from);
+      const { frozen, bearings } = walk(lab, flat, from, () => true);
       return { trapped: frozen === 8, thrown: bearings.some((b) => b.largestFrame > STEP || b.against > R) };
     };
     // A ring of eight posts taller than her hop, 2 cm clear of her body: she cannot leave it.
