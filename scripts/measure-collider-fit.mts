@@ -26,24 +26,31 @@
  * - No face within {@link ANCHOR} anywhere near the middle: `anchored` false,
  *   and `centre` is the nearest drawn top within {@link WINDOW} there.
  *
- * ### Sides (a solid's)
+ * ### Sides (a solid's) — in her frame
  *
- * Round its perimeter, at her heights above the ground beside it
- * ({@link LEVELS}), a horizontal ray from {@link REACH} outside the face
- * inward, against the solid's own meshes (its top's, and any met by
- * {@link OWN_SHARE} of a first pass's rays — so a bench beside a wall is not
- * read as the wall sticking out). Where it meets a drawn side is its
- * `offset`, positive outside the collider's face (she walks into the mesh),
- * negative inside it (she stops short of it). A ray that starts inside the
- * drawn thing looks outward for the side it leaves by.
+ * She is drawn leaned onto the sphere at her feet (`faceOnGround`) and every
+ * outdoor height is taken along the local up, so the engine's own collider is
+ * the footprint **extruded along her up**, not along world `y`. A prop stood
+ * on the sphere at its foot leans with her and matches that; a prop drawn
+ * plumb does not. So each side probe is a ray across the face in the tangent
+ * plane, at one of her heights ({@link LEVELS}) above the ground beside it,
+ * from {@link REACH} outside inward, against the solid's own meshes (its
+ * top's, and any met by {@link OWN_SHARE} of a first pass's rays — so a bench
+ * beside a wall is not read as the wall sticking out). Where it meets a drawn
+ * side is its `offset`: positive outside the collider's face (she walks into
+ * the mesh), negative inside it (she stops short). A ray that starts inside
+ * the drawn thing looks outward for the side it leaves by.
  *
- * Every collider wall is plumb. A drawn side leaned by θ toward plan direction
- * L has normal `y = −sin θ (n̂ · L)` on a face whose plan normal is n̂, while a
- * taper (a cone, a battered plinth) tips every face the same way. So a fit
- * `ny = a + b · n̂` over the faces hit separates them: `|b|` is the **lean**
- * (`sin θ`), `−b/|b|` its direction — `toPlanet` is its cosine with the
- * planet's outward lean there, ≈ +1 for a thing stood on the sphere — and `a`
- * the taper.
+ * - `shift`, `grow`: `offset = grow + shift · n̂` fitted round the perimeter at
+ *   her ankle — the drawn cross-section's displacement from the footprint and
+ *   its uniform oversize.
+ * - `lean`: against her up, a drawn side leaned by θ toward plan direction L
+ *   has `normal · up = −sin θ (n̂ · L)` on a face of plan normal n̂, while a
+ *   taper tips every face the same way; `normal · up = a + b · n̂` fitted over
+ *   the faces hit gives `|b| = sin θ`, its direction (`toPlanet`, the cosine
+ *   with the planet's outward lean) and the taper `a`. `worldLean` is the same
+ *   fit against world `y`: ≈ the tilt for a thing stood on the sphere, ≈ 0
+ *   for one drawn plumb.
  *
  * ### Output
  *
@@ -119,19 +126,35 @@ interface TopFit {
 interface SideFit {
   probes: number;
   miss: number;
+  /** Furthest the drawn side stands outside the collider's face, in her frame: she walks into the mesh by this. */
   worstOut: number;
+  /** Furthest it stands inside: she stops this short of it. */
   worstIn: number;
-  /** Rotation of the drawn sides against the collider's plumb walls, degrees; null if too few or one-sided hits. */
-  lean: number | null;
-  /** Cosine between that lean's direction and the planet's outward lean there; null indoors or with no lean. */
-  toPlanet: number | null;
-  /** Degrees every drawn face tips the same way (a taper), signed: positive faces look up. */
-  taper: number | null;
   /**
-   * Median over perimeter points of how far the drawn side moves between the
-   * lowest and highest of her heights measured there, metres: what a plumb
-   * collider cannot follow wherever its footprint is put.
+   * Placement: the drawn cross-section's plan displacement from the footprint
+   * at her ankle, metres, from `offset = grow + shift · n̂` fitted round the
+   * perimeter; null with too few hits.
    */
+  shift: number | null;
+  /** Cosine between that displacement and the planet's outward lean there. */
+  shiftToPlanet: number | null;
+  /** Size: how far the drawn section stands outside the footprint all round at her ankle (negative inside). */
+  grow: number | null;
+  /**
+   * Rotation: the drawn sides against the engine's own collider — the
+   * footprint extruded along her up, which is how every outdoor height is
+   * taken — degrees, from the faces' normals. ≈ 0 for a thing stood on the
+   * sphere as she is; ≈ the tilt for one drawn plumb.
+   */
+  lean: number | null;
+  /** Cosine between that lean's direction and the planet's outward lean; null indoors or with no lean. */
+  toPlanet: number | null;
+  /** Degrees every drawn face tips the same way against her up (a taper), signed: positive faces look up. */
+  taper: number | null;
+  /** The same fit against world Y: how the drawn sides stand in the world (≈ tilt stood on the sphere, ≈ 0 drawn plumb). */
+  worldLean: number | null;
+  worldToPlanet: number | null;
+  /** Median over perimeter points of how far the drawn side moves between her lowest and highest measured heights, in her frame, metres. */
   spread: number;
   meshes: string[];
 }
@@ -418,25 +441,42 @@ for (const shape of shapes) {
     side: null,
   };
 
-  // --- the sides: two passes, the second against its own meshes alone ----------
+  // --- the sides: in her frame, two passes ------------------------------------
+  // Every outdoor height is taken along the local up (`SolidHeights`), and she
+  // is drawn leaned onto the sphere at her feet (`faceOnGround`), so the
+  // engine's collider is its footprint extruded along *her* up, not world Y.
+  // Each probe is a ray across the face in the tangent plane at one of her
+  // heights above the ground beside it. The first pass keeps, as the solid's
+  // own, its top's mesh and every mesh met by a fair share of rays; the second
+  // measures against those alone, so a bench beside a wall is not read as the
+  // wall sticking out.
   const yRef = Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1;
-  interface Probe { px: number; pz: number; nx: number; nz: number; y: number; level: number }
+  interface Probe { gx: number; gy: number; gz: number; up: [number, number, number]; tx: number; ty: number; tz: number; level: number; key: string }
   const probes: Probe[] = [];
   for (const [px, pz, nx, nz] of shape.perimeter()) {
     const ground = sample(px + nx * 0.3, pz + nz * 0.3, yRef);
+    const up: [number, number, number] = space === SPACE_GARDEN ? upAt(px, ground, pz).toArray() : [0, 1, 0];
+    const along = nx * up[0] + nz * up[2];
+    let tx = nx - along * up[0];
+    let ty = -along * up[1];
+    let tz = nz - along * up[2];
+    const length = Math.hypot(tx, ty, tz);
+    tx /= length; ty /= length; tz /= length;
     const base = solidBaseAt(h, px, pz);
     const top = h.topIsAbsolute ? given(px, pz) : ground + h.topHeight;
     for (const level of LEVELS) {
-      const y = ground + level;
+      const y = ground + up[1] * level;
       if (y <= base + 0.02 || y >= top - 0.02) continue;
-      probes.push({ px, pz, nx, nz, y, level });
+      probes.push({ gx: px + up[0] * level - SHIFT, gy: y, gz: pz + up[2] * level, up, tx, ty, tz, level, key: `${px},${pz}` });
     }
   }
   if (probes.length) {
+    const across = (p: Probe, only?: (mesh: number) => boolean) =>
+      soup.segment(p.gx + p.tx * REACH, p.gy + p.ty * REACH, p.gz + p.tz * REACH, -p.tx, -p.ty, -p.tz, 2 * REACH, p.up, SIDE_MAX_NY, only);
     const firstHits = new Map<string, number>();
     let hits = 0;
     for (const p of probes) {
-      const hit = soup.segment(p.px + p.nx * REACH - SHIFT, p.y, p.pz + p.nz * REACH, -p.nx, -p.nz, 2 * REACH, SIDE_MAX_NY);
+      const hit = across(p);
       if (!hit || hit.facing > 0) continue;
       hits += 1;
       const name = soup.names[hit.mesh]!;
@@ -447,58 +487,63 @@ for (const shape of shapes) {
     for (const [name, count] of firstHits) if (count >= Math.max(2, OWN_SHARE * hits)) own.add(name);
     const accept = (mesh: number): boolean => own.has(soup.names[mesh]!);
     const offsets: number[] = [];
-    const faces: [number, number, number][] = [];
+    const radialFaces: [number, number, number][] = [];
+    const worldFaces: [number, number, number][] = [];
+    const byLevel = new Map<number, [number, number, number][]>();
+    const byPoint = new Map<string, [number, number][]>();
     let miss = 0;
     const sideMeshes = new Map<string, number>();
-    const byPoint = new Map<string, [number, number][]>();
     for (const p of probes) {
       let offset: number | null = null;
-      let face: { nx: number; ny: number; nz: number } | null = null;
-      const hit = own.size ? soup.segment(p.px + p.nx * REACH - SHIFT, p.y, p.pz + p.nz * REACH, -p.nx, -p.nz, 2 * REACH, SIDE_MAX_NY, accept) : null;
+      const hit = own.size ? across(p, accept) : null;
       if (hit && hit.facing <= 0) {
         offset = REACH - hit.t;
-        face = hit;
         const name = soup.names[hit.mesh]!;
         sideMeshes.set(name, (sideMeshes.get(name) ?? 0) + 1);
+        const nu = hit.nx * p.up[0] + hit.ny * p.up[1] + hit.nz * p.up[2];
+        const hx = hit.nx - nu * p.up[0];
+        const hz = hit.nz - nu * p.up[2];
+        const plan = Math.hypot(hx, hz);
+        if (plan > 1e-6) radialFaces.push([hx / plan, hz / plan, nu]);
+        const worldPlan = Math.hypot(hit.nx, hit.nz);
+        if (worldPlan > 1e-6) worldFaces.push([hit.nx / worldPlan, hit.nz / worldPlan, hit.ny]);
       } else if (own.size) {
         // Started inside the drawn thing: looking outward from the face, the
         // first of its own sides met is one it leaves by.
-        const out = soup.segment(p.px - SHIFT, p.y, p.pz, p.nx, p.nz, PROTRUDE, SIDE_MAX_NY, accept);
+        const out = soup.segment(p.gx, p.gy, p.gz, p.tx, p.ty, p.tz, PROTRUDE, p.up, SIDE_MAX_NY, accept);
         if (out && out.facing > 0) offset = out.t;
       }
       if (offset === null) { miss += 1; continue; }
       offsets.push(offset);
-      const at = `${p.px},${p.pz}`;
-      byPoint.set(at, [...(byPoint.get(at) ?? []), [p.level, offset]]);
-      if (face) {
-        const plan = Math.hypot(face.nx, face.nz);
-        if (plan > 1e-6) faces.push([face.nx / plan, face.nz / plan, face.ny]);
-      }
+      const plan = Math.hypot(p.tx, p.tz);
+      byLevel.set(p.level, [...(byLevel.get(p.level) ?? []), [p.tx / plan, p.tz / plan, offset]]);
+      byPoint.set(p.key, [...(byPoint.get(p.key) ?? []), [p.level, offset]]);
     }
-    const fit = fitLean(faces);
-    let lean: number | null = null;
-    let toPlanet: number | null = null;
-    let taper: number | null = null;
-    if (fit) {
-      const [a, bx, bz] = fit;
+    const outward = Math.hypot(cx, cz);
+    const toOutward = (bx: number, bz: number): number | null => {
       const b = Math.hypot(bx, bz);
-      lean = Math.asin(Math.min(1, b)) * DEG;
-      taper = Math.asin(Math.max(-1, Math.min(1, a))) * DEG;
-      const out = Math.hypot(cx, cz);
-      if (space === SPACE_GARDEN && b > 1e-6 && out > 1e-6) toPlanet = (-bx * cx - bz * cz) / (b * out);
-    }
+      return space === SPACE_GARDEN && b > 1e-6 && outward > 1e-6 ? (bx * cx + bz * cz) / (b * outward) : null;
+    };
+    const radial = fitLean(radialFaces);
+    const world = fitLean(worldFaces);
+    const ankle = [...byLevel.keys()].sort((p, q) => p - q).map((level) => fitLean(byLevel.get(level)!)).find((fit) => fit !== null) ?? null;
     const spreads: number[] = [];
     for (const levels of byPoint.values()) if (levels.length >= 2) spreads.push(Math.abs(levels[levels.length - 1]![1] - levels[0]![1]));
     spreads.sort((p, q) => p - q);
     record.side = {
       probes: probes.length,
-      spread: spreads.length ? spreads[Math.floor(spreads.length / 2)]! : 0,
       miss,
       worstOut: offsets.length ? Math.max(0, ...offsets) : 0,
       worstIn: offsets.length ? Math.max(0, ...offsets.map((o) => -o)) : 0,
-      lean,
-      toPlanet,
-      taper,
+      shift: ankle ? Math.hypot(ankle[1], ankle[2]) : null,
+      shiftToPlanet: ankle ? toOutward(ankle[1], ankle[2]) : null,
+      grow: ankle ? ankle[0] : null,
+      lean: radial ? Math.asin(Math.min(1, Math.hypot(radial[1], radial[2]))) * DEG : null,
+      toPlanet: radial ? toOutward(-radial[1], -radial[2]) : null,
+      taper: radial ? Math.asin(Math.max(-1, Math.min(1, radial[0]))) * DEG : null,
+      worldLean: world ? Math.asin(Math.min(1, Math.hypot(world[1], world[2]))) * DEG : null,
+      worldToPlanet: world ? toOutward(-world[1], -world[2]) : null,
+      spread: spreads.length ? spreads[Math.floor(spreads.length / 2)]! : 0,
       meshes: [...sideMeshes].sort((p, q) => q[1] - p[1]).slice(0, 2).map(([name]) => name),
     };
   }

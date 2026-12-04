@@ -9,7 +9,7 @@
  * seed is a few hundred thousand rays a park, so this flattens the drawn scene
  * once into triangles bucketed on a 1 m plan grid and answers two questions
  * directly: everything a vertical line crosses, and the first thing a short
- * horizontal segment meets.
+ * segment meets, in any direction.
  *
  * What counts as drawn is `drawnTops.mts`'s rule — a mesh and every parent
  * visible (each building's inside counted as drawn, see `spaceRoots`), people,
@@ -55,12 +55,13 @@ export interface TriangleSoup {
   /** Every face the vertical line through `(x, z)` crosses with `yLo <= y <= yHi`. */
   column(x: number, z: number, yLo: number, yHi: number): ColumnHit[];
   /**
-   * The first face a horizontal segment from `(x, y, z)` along unit plan
-   * direction `(dx, dz)` meets within `length`, among faces steeper than
-   * `|ny| < maxNy` — a side, not a floor or a top it grazes — and, given
-   * `only`, among the meshes it accepts.
+   * The first face a segment from `(x, y, z)` along unit direction
+   * `(dx, dy, dz)` meets within `length`, among faces that are sides against
+   * `up` (`|normal · up| < maxNu`, not a floor or a top it grazes) and, given
+   * `only`, among the meshes it accepts. The segment is short: its cells are
+   * those under its plan box.
    */
-  segment(x: number, y: number, z: number, dx: number, dz: number, length: number, maxNy: number, only?: (mesh: number) => boolean): SegmentHit | null;
+  segment(x: number, y: number, z: number, dx: number, dy: number, dz: number, length: number, up: readonly [number, number, number], maxNu: number, only?: (mesh: number) => boolean): SegmentHit | null;
 }
 
 export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D[] = []): TriangleSoup {
@@ -180,7 +181,7 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
       }
       return hits;
     },
-    segment(x, y, z, dx, dz, length, maxNy, only) {
+    segment(x, y, z, dx, dy, dz, length, up, maxNu, only) {
       query += 1;
       const x2 = x + dx * length;
       const z2 = z + dz * length;
@@ -192,16 +193,16 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
           for (const t of cell) {
             if (stamp[t] === query) continue;
             stamp[t] = query;
-            if (Math.abs(N[t * 3 + 1]!) >= maxNy) continue;
+            const fnx = N[t * 3]!, fny = N[t * 3 + 1]!, fnz = N[t * 3 + 2]!;
+            if (Math.abs(fnx * up[0] + fny * up[1] + fnz * up[2]) >= maxNu) continue;
             if (only && !only(M[t]!)) continue;
             const o = t * 9;
-            // Möller–Trumbore, direction (dx, 0, dz).
+            // Möller–Trumbore.
             const e1x = P[o + 3]! - P[o]!, e1y = P[o + 4]! - P[o + 1]!, e1z = P[o + 5]! - P[o + 2]!;
             const e2x = P[o + 6]! - P[o]!, e2y = P[o + 7]! - P[o + 1]!, e2z = P[o + 8]! - P[o + 2]!;
-            // p = dir × e2
-            const px = 0 * e2z - dz * e2y;
+            const px = dy * e2z - dz * e2y;
             const py = dz * e2x - dx * e2z;
-            const pz = dx * e2y - 0 * e2x;
+            const pz = dx * e2y - dy * e2x;
             const det = e1x * px + e1y * py + e1z * pz;
             if (Math.abs(det) < 1e-12) continue;
             const inv = 1 / det;
@@ -211,11 +212,11 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
             const qx = sy * e1z - sz * e1y;
             const qy = sz * e1x - sx * e1z;
             const qz = sx * e1y - sy * e1x;
-            const v = (dx * qx + 0 * qy + dz * qz) * inv;
+            const v = (dx * qx + dy * qy + dz * qz) * inv;
             if (v < 0 || u + v > 1) continue;
             const hitT = (e2x * qx + e2y * qy + e2z * qz) * inv;
             if (hitT < 0 || hitT > length) continue;
-            if (!best || hitT < best.t) best = { t: hitT, mesh: M[t]!, facing: N[t * 3]! * dx + N[t * 3 + 2]! * dz, nx: N[t * 3]!, ny: N[t * 3 + 1]!, nz: N[t * 3 + 2]! };
+            if (!best || hitT < best.t) best = { t: hitT, mesh: M[t]!, facing: fnx * dx + fny * dy + fnz * dz, nx: fnx, ny: fny, nz: fnz };
           }
         }
       }
