@@ -1691,34 +1691,39 @@ export const SUITE_BEDSIDE_RADIUS = 0.36;
 
 /**
  * The suite's three crystal props, in the suite's local metres: a cluster in
- * the west and east bedrooms and a planter in the bathroom. `Hotel.dressSuite`
+ * the middle and east bedrooms and a planter in the bathroom. `Hotel.dressSuite`
  * stands them here, each at its own `scale` with its own footprint `radius`.
  *
  * **Here, not literals in `dressSuite`, because {@link petBedSlots} keeps every
  * pet bed clear of them**, and `check:hotel` (3c) asks it of every bedroom.
  *
- * **The west cluster is a little under half size, tucked into the
- * north-west corner behind the first pet bed**, where main stands it. From the
- * default camera that pet bed stands in front of it, and two crystal tips show
- * through the bed's canopy. Full size it stood at (-13.4, -7), and the pet bed laid there — 1.69 m
- * across at (-13.14, -6.81) — went 0.33 m from its middle; a jump off the
- * bedside table onto that bed left her wedged in the crystals (check:solids on
- * #792, the suite). The corner beyond the pet bed holds a cluster this size
- * and no bigger. At 0.45:
- * - its drawn crystals reach 0.329 m west and 0.315 m north of its middle;
- * - it is 0.87 m tall;
- * - its `radius` is the drawn plan reach, 0.32 m, so the collider covers every
- *   crystal;
- * - it stands with both the crystals and that radius clear of the walls'
- *   faces, which `check:hotel`'s furniture-against-wall pass puts at 0.3 m
- *   from each wall's line;
- * - it is 0.015 m off the pet bed's footprint.
+ * **The west cluster stands full size in the middle bedroom's north-west
+ * corner, (-6.95, -6.95)**, against the partition it shares with the west
+ * bedroom. It is chosen to be *seen*: the default camera looks north-west, so
+ * a prop with a partition or a pet bed between it and the camera is a prop
+ * nobody sees, and this corner has neither. It is in the frame she arrives to
+ * at the suite door, and in every frame of the middle bedroom.
+ * - Its `radius` is the drawn plan reach, 0.69 m, so the collider covers
+ *   every crystal; the drawn crystals reach 0.70 m west and 0.67 m north.
+ * - The collider clears the partition's and the north wall's bands (0.25 m
+ *   and 0.3 m from their lines), which is `check:hotel`'s
+ *   furniture-against-wall pass.
+ * - The nearest pet bed, the middle bedroom's westmost at (-5.15, -6.81), is
+ *   0.27 m off it, and no pet bed slot moves for it: {@link petBedSlots}
+ *   never reaches this corner.
+ * - It is too close to the corner for her to get behind it, and the floor in
+ *   front of it is open down to the hall partition, so it shuts no strip.
  *
- * At 0.48 the radius reaches into the walls. At 0.52 the crystals are through
- * the pet bed.
- *
- * **Not full size anywhere else in that bedroom.** Three other spots each
- * failed a different check:
+ * **Not in the west bedroom, where main stands it.** Every spot there either
+ * trapped her or was hidden:
+ * - Full size in the north-west corner, at (-13.4, -7), the pet bed laid
+ *   there — 1.69 m across at (-13.14, -6.81) — went 0.33 m from its middle; a
+ *   jump off the bedside table onto that bed left her wedged in the crystals
+ *   (check:solids on #792, the suite).
+ * - At 0.45 scale tucked into that corner it trapped nothing, but the pet bed
+ *   stands between it and the camera: two crystal tips showed through the
+ *   bed's canopy. At 0.48 its radius reached into the walls; at 0.52 the
+ *   crystals went through the pet bed.
  * - (-11.6, -7.1), between that pet bed and the head of the bed, shut the west
  *   end of the strip between the bed's head and the north wall, whose east end
  *   the bedside table already shuts (it leaves 0.44 m and 0.64 m against her
@@ -1732,7 +1737,7 @@ export const SUITE_BEDSIDE_RADIUS = 0.36;
  *   partition stands between it and the camera: a child saw one crystal tip.
  */
 export const SUITE_CRYSTAL_SPOTS = {
-  westCluster: { x: -14.175, z: -7.375, scale: 0.45, radius: 0.32 },
+  westCluster: { x: -6.95, z: -6.95, scale: 1, radius: 0.69 },
   eastCluster: { x: 13.6, z: -7, scale: 1, radius: 0.6 },
   bathroomPlanter: { x: -13.4, z: 6.6, scale: 1, radius: 0.6 },
 } as const;
