@@ -468,8 +468,8 @@ export class SimPlayer {
     // `Player`'s own: squeezed after all of that, at the nearest place she fits.
     if (!this.crackRules) {
       // (the proof's girl: nothing keeps her out of a crack)
-    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
-    else if (nearestFit(this.collision, this.position, groundY, (x, z) => this.levelWith(x, z, groundY))) groundY = this.sampleGround(this.position.x, this.position.z, groundY);
+    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y, undefined, this.previousPosition);
+    else if (nearestFit(this.collision, this.position, groundY, (x, z) => this.levelWith(x, z, groundY), this.previousPosition)) groundY = this.sampleGround(this.position.x, this.position.z, groundY);
     this.hopClearance = hopHeight;
     this.groundHeight = groundY;
   }

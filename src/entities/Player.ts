@@ -1943,10 +1943,11 @@ export class Player implements GameSystem {
     // Squeezed after all of that — between two lamp posts and a wall's end —
     // she is at the nearest place she fits (`nearestFit`): on her feet, on
     // her own floor's level, never over a drop or up onto a top.
-    if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
+    // Never further from where her frame began than a step.
+    if (this.airborne) nearestFit(this.collision, this.position, this.position.y, undefined, this.previousPosition);
     else {
       this.levelGroundY = groundY;
-      if (nearestFit(this.collision, this.position, groundY, this.levelWithGround)) groundY = this.groundAt(this.position.x, this.position.z, groundY);
+      if (nearestFit(this.collision, this.position, groundY, this.levelWithGround, this.previousPosition)) groundY = this.groundAt(this.position.x, this.position.z, groundY);
     }
     this.hopClearance = hopHeight;
     // Next frame's sampling reference: the surface she is on, not the damped

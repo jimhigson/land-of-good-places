@@ -3,7 +3,7 @@ import { JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, type CollisionWorld } from '
 import type { GroundSampler } from '../entities/Player';
 import { STEP_MARGIN, carryFrom, riseBetween, stepCeilingAt } from './building/stepReach';
 export { STEP_MARGIN } from './building/stepReach';
-import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 
 /**
@@ -305,12 +305,21 @@ const FIT_BEARINGS = 16;
  * leaves her be, and says not, where she fits already or fits nowhere near
  * (the wedge rescue's). `fits`, if given, says whether a spot is somewhere
  * she may be put — on her own floor, not over a drop.
+ *
+ * **Never further in a frame than a step.** `origin` is where her frame
+ * began; a spot further from it than `PLAYER_LONGEST_STEP` is not taken,
+ * because no frame may move her further than she can move herself. A metre's
+ * ring on top of the step `resolve` had already given her carried her up to
+ * 1.8 m in one frame, against the stick she held, in the gap beside a train
+ * stopped under a bridge (QA on #820: 52 such frames across the 16 parks).
+ * Where nowhere within a step fits, the squeeze is the wedge rescue's.
  */
 export function nearestFit(
   collision: CollisionWorld,
   position: Vector3,
   feetY: number,
   fits: (x: number, z: number) => boolean = () => true,
+  origin: { readonly x: number; readonly z: number } = position,
 ): boolean {
   if (wedgeDepth(collision, position, feetY) <= WEDGE_DEPTH) return false;
   // Only a squeeze: overlap one push gets her out of is `resolve`'s, next
@@ -322,6 +331,7 @@ export function nearestFit(
     for (let b = 0; b < FIT_BEARINGS; b += 1) {
       const a = (b / FIT_BEARINGS) * Math.PI * 2;
       fitProbe.set(position.x + Math.cos(a) * ring, position.y, position.z + Math.sin(a) * ring);
+      if (Math.hypot(fitProbe.x - origin.x, fitProbe.z - origin.z) > PLAYER_LONGEST_STEP) continue;
       if (wedgeDepth(collision, fitProbe, feetY) > WEDGE_DEPTH) continue;
       if (!fits(fitProbe.x, fitProbe.z)) continue;
       position.x = fitProbe.x;
