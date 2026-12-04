@@ -57,6 +57,15 @@
  * - `lean`, `toPlanet`, `taper`: the same fit against **her** up (she is drawn
  *   stood on the sphere at her feet, `faceOnGround`): ≈ 0 for a thing that
  *   leans with her, so her body and it stay parallel as she walks up to it.
+ * - `relLean`: `worldLean` against the collider's own lean — the same fit with
+ *   every face's normal taken back through the collider's shear
+ *   (`CollisionWorld.addDrawn`, `SolidHeights.shearX`). A collider that leans
+ *   as it is drawn reads ≈ 0; one registered plumb reads its `worldLean`.
+ *
+ * **A collider that leans is probed where it is at each height**: every probe
+ * starts from its section at that height (the footprint moved by its shear),
+ * so `offset`, `shift`, `grow` and `spread` are against the section her feet
+ * meet there, and a top's points are its section at its own height.
  *
  * ### Output
  *
@@ -177,6 +186,8 @@ interface SideFit {
    */
   worldLean: number | null;
   worldToPlanet: number | null;
+  /** `worldLean` against the collider's own lean (its shear): ≈ 0 when it leans as drawn — see the header. */
+  relLean: number | null;
   /** Median over perimeter points of how far the drawn side moves between the lowest and highest of her feet's heights probed there, metres. */
   spread: number;
   meshes: string[];
@@ -193,6 +204,8 @@ interface SolidRecord {
   space: string;
   /** The planet's lean at its centre, degrees from world Y (0 indoors). */
   tilt: number;
+  /** Registered leaning, from its drawing (`addDrawn`) — its section moves with height. */
+  sheared: boolean;
   /** Topped by foliage or dressing by a ruling (`SOFT_TOPPED`). */
   soft: boolean;
   /** Its height above the ground at its centre, metres (Infinity for no top). */
@@ -203,7 +216,18 @@ interface SolidRecord {
 
 interface Shape {
   shape: 'circle' | 'capsule' | 'box';
-  heights: Parameters<typeof solidTopAt>[0] & { moving: boolean; closure: boolean; baseHeight: number; topHeight: number; topIsAbsolute: boolean; kind: string; owner: string };
+  heights: Parameters<typeof solidTopAt>[0] & {
+    moving: boolean;
+    closure: boolean;
+    baseHeight: number;
+    topHeight: number;
+    topIsAbsolute: boolean;
+    kind: string;
+    owner: string;
+    shearX: number;
+    shearZ: number;
+    axisY: number;
+  };
   centre: [number, number];
   /** Points inside the footprint, inset. */
   inside(): [number, number][];
@@ -467,6 +491,16 @@ for (const shape of shapes) {
   const kind = h.kind || h.owner;
   const groundAtCentre = sample(cx, cz, Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1);
   const given = (x: number, z: number): number => solidTopAt(h, x, z) + LIFT + TIP * (x - cx);
+  // Where its section is at height y: the footprint moved by its shear (0 for a plumb collider).
+  const sheared = h.shearX !== 0 || h.shearZ !== 0;
+  const dxAt = (y: number): number => (sheared ? h.shearX * (y - h.axisY) : 0);
+  const dzAt = (y: number): number => (sheared ? h.shearZ * (y - h.axisY) : 0);
+  // Its top's points: the section at the top's own height (the plane over the top's middle, found in two passes).
+  let topMid = topAtCentre;
+  if (sheared && Number.isFinite(topMid)) topMid = solidTopAt(h, cx + dxAt(topMid), cz + dzAt(topMid));
+  const topPoints = (): [number, number][] =>
+    sheared && Number.isFinite(topMid) ? shape.inside().map(([x, z]) => [x + dxAt(topMid), z + dzAt(topMid)]) : shape.inside();
+  const topCentre: [number, number] = sheared && Number.isFinite(topMid) ? [cx + dxAt(topMid), cz + dzAt(topMid)] : [cx, cz];
   const record: SolidRecord = {
     shape: shape.shape,
     kind: h.kind,
@@ -477,9 +511,10 @@ for (const shape of shapes) {
     z: cz,
     space,
     tilt: tiltAt(cx, groundAtCentre, cz),
+    sheared,
     soft: softTopped(kind),
     height: h.topIsAbsolute ? topAtCentre - groundAtCentre : h.topHeight,
-    top: h.topIsAbsolute && Number.isFinite(topAtCentre) ? fitTop(shape.inside(), [cx, cz], given) : null,
+    top: h.topIsAbsolute && Number.isFinite(topAtCentre) ? fitTop(topPoints(), topCentre, given) : null,
     side: null,
   };
 
@@ -503,7 +538,7 @@ for (const shape of shapes) {
     for (const level of levels) {
       const y = ground + level;
       if (y <= base + 0.02 || y >= top - 0.02) continue;
-      probes.push({ gx: px - SHIFT, gy: y, gz: pz, up, tx: nx, ty: 0, tz: nz, level, key: `${px},${pz}` });
+      probes.push({ gx: px + dxAt(y) - SHIFT, gy: y, gz: pz + dzAt(y), up, tx: nx, ty: 0, tz: nz, level, key: `${px},${pz}` });
     }
   }
   if (probes.length) {
@@ -525,6 +560,7 @@ for (const shape of shapes) {
     const offsets: number[] = [];
     const radialFaces: [number, number, number][] = [];
     const worldFaces: [number, number, number][] = [];
+    const relFaces: [number, number, number][] = [];
     const byLevel = new Map<number, [number, number, number][]>();
     const byPoint = new Map<string, [number, number][]>();
     let miss = 0;
@@ -543,6 +579,12 @@ for (const shape of shapes) {
         if (plan > 1e-6) radialFaces.push([hx / plan, hz / plan, nu]);
         const worldPlan = Math.hypot(hit.nx, hit.nz);
         if (worldPlan > 1e-6) worldFaces.push([hit.nx / worldPlan, hit.nz / worldPlan, hit.ny]);
+        // Taken back through the collider's shear — a normal maps by the
+        // shear's transpose — so a face that leans exactly as the collider
+        // does comes back vertical.
+        const ry = hit.ny + h.shearX * hit.nx + h.shearZ * hit.nz;
+        const rLength = Math.hypot(hit.nx, ry, hit.nz);
+        if (worldPlan > 1e-6 && rLength > 1e-9) relFaces.push([hit.nx / worldPlan, hit.nz / worldPlan, ry / rLength]);
       } else if (own.size) {
         // Started inside the drawn thing: looking outward from the face, the
         // first of its own sides met is one it leaves by.
@@ -561,6 +603,7 @@ for (const shape of shapes) {
     };
     const radial = fitLean(radialFaces, LEAN_MAX_SIN);
     const world = fitLean(worldFaces, LEAN_MAX_SIN);
+    const relative = sheared ? fitLean(relFaces, LEAN_MAX_SIN) : world;
     const ankle = [...byLevel.keys()].sort((p, q) => p - q).map((level) => fitLean(byLevel.get(level)!)).find((fit) => fit !== null) ?? null;
     const spreads: number[] = [];
     for (const levels of byPoint.values()) if (levels.length >= 2) spreads.push(Math.abs(levels[levels.length - 1]![1] - levels[0]![1]));
@@ -578,6 +621,7 @@ for (const shape of shapes) {
       taper: radial ? Math.asin(Math.max(-1, Math.min(1, radial[0]))) * DEG : null,
       worldLean: world ? Math.asin(Math.min(1, Math.hypot(world[1], world[2]))) * DEG : null,
       worldToPlanet: world ? toOutward(-world[1], -world[2]) : null,
+      relLean: relative ? Math.asin(Math.min(1, Math.hypot(relative[1], relative[2]))) * DEG : null,
       spread: spreads.length ? spreads[Math.floor(spreads.length / 2)]! : 0,
       meshes: [...sideMeshes].sort((p, q) => q[1] - p[1]).slice(0, 2).map(([name]) => name),
     };

@@ -35,35 +35,18 @@
  * without a look. Lean, read off face normals, survives that.
  */
 import { readFileSync } from 'node:fs';
+import { APEX, TILT_FLOOR, kindOf, sideClass, sideDrift, surfaceLabel, type FitDocument, type FitSolid } from './lib/colliderFit.mts';
 
 /** A drawn top this close to world-level, where the planet tilts, is drawn plumb. */
 const PLUMB_TOP = 1.5;
-/** Below this the planet is too level for a lean to tell plumb from leaned. */
-const TILT_FLOOR = 3;
-/** A side lean below this many degrees is noise in the fit, not a lean. */
-const LEAN_FLOOR = 2;
-/** A world lean within this many degrees (plus a fifth of the tilt) of the planet's tilt leans with the planet. */
-const WITH_PLANET = 3;
-/** Her ankle, and her feet at a jump's apex: the band a side's drift acts over. */
-const ANKLE = 0.1;
-const APEX = 1.25;
 const MERGED_KINDS = 3;
 
-interface TopFit { anchored: boolean; centre: number | null; lean: number; n: number; beyond: number; worst: number; worstAt: [number, number]; mesh: string }
-interface SideFit {
-  probes: number; miss: number; worstOut: number; worstIn: number;
-  shift: number | null; shiftToPlanet: number | null; grow: number | null;
-  lean: number | null; toPlanet: number | null; taper: number | null;
-  worldLean: number | null; worldToPlanet: number | null; spread: number; meshes: string[];
-}
-interface Solid { shape: string; kind: string; owner: string; moving: boolean; banded: boolean; x: number; z: number; space: string; tilt: number; soft: boolean; height: number; top: TopFit | null; side: SideFit | null }
-interface Surface { label: string; space: string; x: number; z: number; tilt: number; reach: number; top: TopFit }
-interface Doc { seed: number; mutate: string; solids: Solid[]; surfaces: Surface[] }
+type Solid = FitSolid;
+type Doc = FitDocument;
 
 const docs: Doc[] = process.argv.slice(2).map((path) => JSON.parse(readFileSync(path, 'utf8')) as Doc);
 if (!docs.length) throw new Error('give it the per-seed JSON documents');
 const seeds = docs.map((doc) => doc.seed).sort((a, b) => a - b);
-const kindOf = (solid: Solid): string => solid.kind || solid.owner || `(unnamed ${solid.shape})`;
 const at = (seed: number, x: number, z: number): string => `seed ${seed} (${x.toFixed(1)}, ${z.toFixed(1)})`;
 const pad = (text: string, width: number): string => (text.length >= width ? text.slice(0, width) : text + ' '.repeat(width - text.length));
 const num = (value: number, digits = 2): string => (value >= 0 ? ' ' : '') + value.toFixed(digits);
@@ -84,7 +67,7 @@ const merged = (solid: Solid): boolean => (solid.side?.meshes ?? []).some((mesh)
   interface Row { label: string; count: number; worst: number; lean: number; tilt: number; where: string; maxLean: number; beyond: number; n: number }
   const rows = new Map<string, Row>();
   for (const doc of docs) for (const surface of doc.surfaces) {
-    const label = `${surface.label}${surface.space === 'garden' ? '' : ` (${surface.space.split('.')[0]})`}`;
+    const label = surfaceLabel(surface);
     const row = rows.get(label) ?? { label, count: 0, worst: 0, lean: 0, tilt: 0, where: '', maxLean: 0, beyond: 0, n: 0 };
     row.count += 1;
     if (surface.top.anchored) {
@@ -154,15 +137,13 @@ for (const doc of docs) for (const solid of doc.solids) {
   row.outdoor += 1;
   const side = solid.side;
   if (side && side.probes > side.miss) row.spreads.push(side.spread);
-  if (side?.worldLean !== null && side?.worldLean !== undefined && side.lean !== null) {
-    const leansWithPlanet = Math.abs(side.worldLean - solid.tilt) <= WITH_PLANET + 0.2 * solid.tilt && side.lean < WITH_PLANET;
-    const drawnPlumb = solid.tilt >= TILT_FLOOR && side.worldLean < LEAN_FLOOR;
-    if (leansWithPlanet && side.worldLean >= LEAN_FLOOR) row.withPlanet += 1;
-    else if (drawnPlumb) row.plumb += 1;
-    else if (side.worldLean >= LEAN_FLOOR) row.other += 1;
-    const band = Math.min(Number.isFinite(solid.height) ? Math.max(solid.height, ANKLE) : APEX, APEX) - ANKLE;
-    const drift = leansWithPlanet ? Math.max(0, band) * Math.tan((side.worldLean * Math.PI) / 180) : 0;
-    if (leansWithPlanet && side.worldLean >= LEAN_FLOOR) row.leaned += 1;
+  const cls = sideClass(solid);
+  if (side && cls !== null && side.worldLean !== null) {
+    if (cls === 'with planet') row.withPlanet += 1;
+    else if (cls === 'plumb' && solid.tilt >= TILT_FLOOR) row.plumb += 1;
+    else if (cls === 'other') row.other += 1;
+    const drift = sideDrift(solid);
+    if (drift > 0 && (cls === 'with planet' || solid.sheared)) row.leaned += 1;
     if (drift > row.drift) {
       row.drift = drift;
       row.driftWorld = side.worldLean;
