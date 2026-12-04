@@ -259,3 +259,23 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   (40.6, -44.4) 0.31 m (#792's, #807/#826/#832). Preview pr-801-f8cc85b /arcade loaded headless: 200, 0 errors,
   0 failed requests; shots on qa-screenshots keeb-kerb-pet/preview-f8cc85b/. PR body updated (all review nits).
   Handed back to the coordinator. NOTE zsh: "$C:refs/..." eats ':r' — write "${C}:refs/...".
+
+## Review round 2 (4 Dec, comment 7416967350): changes requested — a hop strands her between statues
+- 109037b9 DETECTOR, red on f8cc85b9's geometry (plinth r 0.95, pitch 3.0, 1.11 m between solids):
+  probe 34 hops into every gap from its mouth (0/±15°) + after every statue hop, walkOutOf must succeed -> 15/45
+  stranded, e.g. ripika|keebKerb /spawn?pos=-594.00,0.00,1116.92 (the reviewer's spot). probe 33 now hops from
+  every 'out' cell toward each non-out neighbour (edge hops) -> corridor 80 ways in, e.g. local (-5.99,0,-3.08).
+  KEY: walkOutOf was 16 even world headings; at 67.5° she slid out over a plinth step, which no key does. It is now
+  the 8 arrow-key ways along trapCamera.right/forward (driveBody's own mapping). Control pen still traps 17.
+  standBody now zeroes velocity itself.
+- 3cddf1ae FIX: STATUE_GAP = 2*PLAYER_RADIUS + 0.16; pitch = 2*plinth + gap = 3.3 m (row ±8.25, doorways pass).
+  footprint = max(plinth, reach) by construction; probe 34 asserts reach <= registered keep-out (red with 0.6 m:
+  kitten .664 mouse .642 puff .642 ripika .671 keebKerb .666; bunny .460 not flagged). mustBeSolid finds the
+  statue by name (was a typed -7.5). Green: narrowest 1.40 m, 0/45 stranded, corridor 364 edge hops 0 trapped.
+- 8554b9e4: measurePosedTop folded into measureTop (getVertexPosition + instances). Library's 4 builders identical.
+- 0a652226: merged #795 5f3f1447 (= main b4b8b4be #834 'colliders that lean'), clean, script/check sets intact.
+- e0e39b6d: #834's triangleSoup refused skinned meshes -> check:collider-fit threw on the Keeb-Kerb glb. Taught it
+  getVertexPosition. collider-fit then: 30 kinds over baseline, ALL #792's arcade — identical list on #792 6dee7aa3
+  + main b4b8b4be without this branch (scratch worktree, removed). This branch adds 112 solids, none over.
+- Local on e0e39b6d: tsc 0, typecheck:test 0, check:hotel 0, check:library 0, check:exits 0, arcade test 5/5;
+  check:solids only the station bench (#792's). Next: PR body, CI, preview, hand back.
