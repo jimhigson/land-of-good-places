@@ -1017,13 +1017,11 @@ export class World implements GameSystem {
     if (space === SPACE_GARDEN) {
       const points: OpenAreaPoint[] = [{ x: ENTRANCE_PLAYER_X, z: ENTRANCE_PLAYER_Z }];
       // Each building's own doormat, through its one owner (`wayOut`), rather
-      // than the plot's numbers read again by hand here. The arcade has no
-      // `wayOut` yet; its `doormat` is the same one owner for its door.
-      for (const building of [this.hotel, this.reptileHouse, this.library]) {
+      // than the plot's numbers read again by hand here.
+      for (const building of [this.hotel, this.reptileHouse, this.library, this.arcade]) {
         const out = building.wayOut();
         if (out) points.push({ x: out.x, z: out.z });
       }
-      points.push(this.arcade.doormat);
       return points;
     }
     const floor = castleFloorFor(space);
@@ -1039,7 +1037,8 @@ export class World implements GameSystem {
   /**
    * **The building whose space `space` is** — the castle for any of its floors,
    * the hotel for any of its rooms, the Reptile House for its hall and its
-   * forecourt, the library for its reading room and den — or `null` for the
+   * forecourt, the library for its reading room and den, the arcade for its
+   * room — or `null` for the
    * garden and for a space no building owns. What the park map asks of it is
    * its way out (#789); the dispatch is {@link openAreaOf}'s, by the same
    * owners of which spaces exist (`floors.ts`, `hotel/layout.ts`, `spaces.ts`).
@@ -1050,6 +1049,7 @@ export class World implements GameSystem {
     if (roomFor(space)) return this.hotel;
     if (space === SPACE_REPTILE_HOUSE || space === SPACE_REPTILE_FORECOURT) return this.reptileHouse;
     if (space === SPACE_LIBRARY) return this.library;
+    if (space === SPACE_ARCADE) return this.arcade;
     return null;
   }
 
@@ -1066,6 +1066,7 @@ export class World implements GameSystem {
       { anchor: 'hotel', building: this.hotel },
       { anchor: 'library', building: this.library },
       { anchor: 'reptileHouse', building: this.reptileHouse },
+      { anchor: 'arcade', building: this.arcade },
     ];
   }
 

@@ -210,7 +210,7 @@ import { CLAIM_COMPATIBILITY, distanceOutside, shapesOverlap, type Claim } from 
 import { RAIL_RACE_FEATURE } from '../../src/world/railRace/feature.ts';
 // Space ids and `spaceAt` only — `spaces.ts` imports the constants, the castle's
 // floor table and two leaf layouts, nothing that reads the park's seed.
-import { HOTEL_ROOM_Z, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
 import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
 import type { LeavableBuilding, WayOut } from '../../src/world/wayOut.ts';
 
@@ -13780,10 +13780,11 @@ const aChildWalksIntoTheArcadeAndNowhereElse: Invariant = (facts) => {
  *   to it, so a pick anywhere the gate reaches can be walked to from it;
  * - **at that building's door** — measured against things that do *not* come
  *   from `wayOut()`: the door's own walk-in trigger (`castleEntranceBand`,
- *   `Hotel.towerDoorBand`, `libraryEntryBand`, `reptileEntryBand` — the band
- *   `checkDoorways` and friends walk her in through) and the door's drawn front
- *   (the castle's and the library's steps, the tower's door recess, Sunny's
- *   mouth — {@link drawnDoorstep}, off the built scene). See
+ *   `Hotel.towerDoorBand`, `libraryEntryBand`, `reptileEntryBand`,
+ *   `arcadeEntryBand` — the band `checkDoorways` and friends walk her in
+ *   through) and the door's drawn front (the castle's and the library's steps,
+ *   the tower's door recess, Sunny's mouth, the arcade's door frame —
+ *   {@link drawnDoorstep}, off the built scene). See
  *   {@link wayOutIsAtItsDoor}. Without this, every clause above holds of a spot
  *   anywhere on open ground: a review moved `Library.wayOut()` 4 m towards its
  *   door, up its steps, and the browser check stayed green, because it pins her
@@ -13834,6 +13835,7 @@ function wayOutIsAtItsDoor(facts: ParkFacts, building: LeavableBuilding, out: Wa
     : building === facts.world.hotel ? { band: facts.world.hotel.towerDoorBand(), front: 'tower-door-glow' }
     : building === facts.world.library ? { band: facts.world.library.doorBands()[0] ?? null, front: 'shell-steps' }
     : building === facts.world.reptileHouse ? { band: facts.world.reptileHouse.doorBands()[0] ?? null, front: 'rh-mouth' }
+    : building === facts.world.arcade ? { band: facts.world.arcade.doorBands()[0] ?? null, front: 'ext-door-frame' }
     : null;
   if (!door) return [`${at}: no walk-in door is known for this building, so "at its door" is unmeasured`];
   const { band, front } = door;
@@ -13875,6 +13877,7 @@ const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
     ...HOTEL_ROOM_Z.map(([space]) => space),
     SPACE_LIBRARY,
     SPACE_REPTILE_HOUSE,
+    SPACE_ARCADE,
   ];
   const spacesOf = new Map<LeavableBuilding, string[]>();
   for (const space of owned) {

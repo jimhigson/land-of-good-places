@@ -188,6 +188,12 @@ interface Scene {
   readonly offDraws: number;
   readonly offTris: number;
   /**
+   * The margin over what was measured, when it is not {@link HEADROOM}: `1`
+   * for a figure re-measured on a new park with nothing added, which keeps no
+   * room for anything to grow into (the Rail Race and the slide, #792).
+   */
+  readonly headroom?: number;
+  /**
    * Instanced meshes whose bound three culls by is known to miss live
    * instances — at the audited moment or in the sweep after it. A ratchet like
    * the rest: the count may only fall, every one is named on stderr on every
@@ -242,10 +248,39 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // eight off-screen draws are the room's children's ponytails
   // (`npcs/kid/hair.ponytail`, frustumCulled=false), none the arcade's own.
   arcade: { path: '/arcade', clock: 1, space: 'arcade', offDraws: 8, offTris: 2_112 },
-  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 5, offTris: 40_132 },
+  // **The Rail Race and the slide, re-measured on #792's park, with no headroom.**
+  // Their figures were measured on main's seed-5 park, and the arcade (#791,
+  // PR #792) replaces that park: the arcade's plot moved the layout, and the
+  // same park meshes now stand in different places relative to these two
+  // rides' cameras. Compared mesh by mesh, main's park against #792's, with
+  // the same culling fixes on both (6d2b190e: the ferris wheel, ponytails,
+  // the race's sparks and the train's smoke):
+  //
+  //   slide, off-screen draws: main 7, #792 32. The 32 are the lamp posts
+  //   (10: each part one instanced mesh across the whole park), 9 static
+  //   batches (6 scenery, 3 fairy lights), the railway fence (2) and 11
+  //   partly visible tiles (bushes, tree trunks, treeline, stone-wall finials
+  //   and collars, fairy bulbs, the castle's tower finials, the park train's
+  //   sleepers); main's 7 were castle facade parts, flower petals and a bush
+  //   tile, none of them drawn off the screen on #792's.
+  //   rail race, off-screen triangles: main 37,764, #792 71,186. The extra is
+  //   foliage and treeline tiles in other grid cells (bushes 7,560 + 5,400,
+  //   treeline canopies 3,360 + 2,720 + 2,080 + 1,120, …), the dodgems'
+  //   batch 5,914, the race's own sleepers 13,428 against 8,520, the boundary
+  //   wall, flowers, tree lights and lamp posts.
+  //
+  // Every one is built on main by code #792 does not touch; none is the
+  // arcade's (no mesh of the arcade, inside or out, is drawn off the screen in
+  // any of the twelve spaces). Measured on an Apple M4 Pro, and CI's
+  // SwiftShader measured the same two figures on ff9ff98c (71,186 and 32).
+  // The render budget and the frame-time tail pass on this park unchanged.
+  // Lamp-post and sleeper tiling, which would take most of it back, is its
+  // own ticket.
+  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 5, offTris: 71_186, headroom: 1 },
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 22, offTris: 216_016 },
+  // Re-measured on #792's park with no headroom: see the Rail Race's note above.
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 32, offTris: 214_076, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>
@@ -1084,8 +1119,9 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
     for (const [mesh, how] of stale) say(`    ${mesh}: ${how}`);
   }
   if (MEASURE) continue;
-  const drawCeiling = Math.max(FLOOR_DRAWS, Math.ceil(scene.offDraws * HEADROOM));
-  const triCeiling = Math.max(FLOOR_TRIS, Math.ceil(scene.offTris * HEADROOM));
+  const headroom = scene.headroom ?? HEADROOM;
+  const drawCeiling = Math.max(FLOOR_DRAWS, Math.ceil(scene.offDraws * headroom));
+  const triCeiling = Math.max(FLOOR_TRIS, Math.ceil(scene.offTris * headroom));
   say(`  budget: off-screen draws ${offDraws} / ceiling ${drawCeiling}, off-screen tris ${offTris} / ceiling ${triCeiling}`);
   if (offDraws > drawCeiling) failures.push(`${name}: ${offDraws} draws a frame for meshes wholly off the screen, ceiling ${drawCeiling} (measured ${scene.offDraws})`);
   if (offTris > triCeiling) failures.push(`${name}: ${offTris} triangles a frame off the screen, ceiling ${triCeiling} (measured ${scene.offTris})`);
