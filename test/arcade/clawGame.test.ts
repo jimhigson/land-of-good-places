@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_FRAME_DELTA } from '../../src/core/constants';
 import {
   CLAW_GRAB_REACH,
   CLAW_TIP_DROP,
@@ -194,5 +195,64 @@ describe('the claw machine is generous (#825)', () => {
     const share = inReach / points;
     process.stderr.write(`clawGame: ${spots.length} capsules; ${inReach} of ${points} drop points (${(100 * share).toFixed(1)}%) are within ${CLAW_GRAB_REACH} m of one\n`);
     expect(share).toBeGreaterThan(0.9);
+  });
+});
+
+/**
+ * **Every won round opens its capsule, at the frame times a browser really gives (#851).** The
+ * reveal's "opened" (the prize, its name, its chime) fired on the frame its capsule's clock
+ * crossed `CLAW_REVEAL_OPEN_AT`, and that crossing was found by taking the frame's `dt` back off
+ * the clock. In floating point that can land exactly on the threshold, and then no frame crosses:
+ * the capsule hopped out, sat closed for its whole reveal, and the round was won with no prize.
+ * A browser's frames make it likely rather than freak: they come on a vsync and their stamps are
+ * coarsened to 0.1 ms, so the clock's true value often hits 0.5 s exactly (30 frames at 60 Hz),
+ * and from there it is a coin toss on the last bit. Seen in `check:claw-machine-browser` under a
+ * noisy CPU: "in-the-chute", "out-of-the-door", "won", and no "opened".
+ *
+ * Each round here is played on the loop's own `dt` (`core/Loop.ts`: stamps differenced, in
+ * seconds, clamped to `MAX_FRAME_DELTA`), the stamps on a 60 or 120 Hz vsync from a seeded phase,
+ * coarsened to 0.1 ms, with a seeded share of vsyncs missed as a busy device misses them.
+ */
+describe('the reveal opens on every win, whatever the frame times (#851)', () => {
+  /** A won round on browser-shaped frames: the events it gave. */
+  function wonRoundOn(hz: number, missed: number, seed: number): ClawEvent[] {
+    const random = seeded(seed);
+    const game = new ClawGame({ capsuleY: CAPSULE_Y, random: () => 0, colours: 4 });
+    const spot = clawCapsuleSpots()[5];
+    const phase = 1000 + random() * 20_000;
+    let vsync = Math.floor(random() * 1000);
+    const stamp = (n: number): number => Math.round((phase + (n * 1000) / hz) * 10) / 10;
+    let last = stamp(vsync);
+    const frame = (): readonly ClawEvent[] => {
+      vsync += 1;
+      while (random() < missed) vsync += 1;
+      const now = stamp(vsync);
+      const dt = Math.min(Math.max((now - last) / 1000, 0), MAX_FRAME_DELTA);
+      last = now;
+      return game.update(dt);
+    };
+    game.aimAt(spot?.x ?? 0, spot?.z ?? 0);
+    for (let i = 0; i < 2000 && (Math.abs(game.clawX - (spot?.x ?? 0)) > 1e-6 || Math.abs(game.clawZ - (spot?.z ?? 0)) > 1e-6); i += 1) frame();
+    expect(game.drop(), 'Drop refused while aiming').toBe(true);
+    const events: ClawEvent[] = [];
+    for (let i = 0; i < 20_000 && game.phase !== 'done'; i += 1) for (const event of frame()) events.push({ ...event });
+    return events;
+  }
+
+  it('opens exactly once, before it is won, on 60 and 120 Hz, steady and missing frames', () => {
+    let rounds = 0;
+    const unopened: string[] = [];
+    for (const hz of [60, 120]) {
+      for (const missed of [0, 0.25]) {
+        for (let seed = 1; seed <= 150; seed += 1) {
+          const kinds = wonRoundOn(hz, missed, seed).map((event) => event.kind);
+          rounds += 1;
+          const opened = kinds.filter((kind) => kind === 'opened').length;
+          if (!kinds.includes('won') || opened !== 1 || kinds.indexOf('opened') > kinds.indexOf('won')) unopened.push(`${hz} Hz, ${missed * 100}% missed, seed ${seed}: ${kinds.join(' ')}`);
+        }
+      }
+    }
+    process.stderr.write(`clawGame: ${rounds} won rounds on browser-shaped frames, ${rounds - unopened.length} opened their capsule once before the win\n`);
+    expect(unopened.slice(0, 5), `${unopened.length} of ${rounds} rounds did not open exactly once before the win`).toEqual([]);
   });
 });
