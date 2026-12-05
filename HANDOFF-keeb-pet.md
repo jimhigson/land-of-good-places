@@ -351,3 +351,23 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
 - Local: tsc, typecheck:test, arcade tests (wildKeebKerb 5, clawGame, arcadeRoom), check:boot-chunk, check:hotel,
   check:served-claw-machine (desktop + phone), check:render-budget ONLY=arcade, test:procgen 62 files / 2299 tests:
   all exit 0. Pushed; the coordinator merges on green CI on this head.
+
+## CI on 5688e7b0 (run 47554999283): red in shards 12 and 4 — 5 Dec evening
+**Shard 12 (`check:keeb-kerb-pet-browser`), ROOT CAUSE (in the instrument), FIXED in 59067aa2 + 7801d68a:**
+the check's clicks reached chips it never meant, and put her in a game that holds her for the rest of the 240 s.
+- Creature hidden behind the claw machine: a click on its middle selects the machine (the ray hits its pick box
+  first). The machine's "Play" chip hangs above its top, where the hidden creature is drawn, so the next click
+  lands on Play and starts the claw game. Repro: `scratchpad/pet-801/freeze-repro.mts` (creature held at room
+  (1.25, -2.75), her at the arrival).
+- A "Catch it!" found by the locator turned into the cabinet's "Play" under the pointer as she walked into its stand;
+  the press opened the Keeb-Kerb mini-game.
+- Fix: `guardAim` (capture-phase guard: a click reaches only the canvas, or a "Catch it!" chip; withheld presses printed
+  by aim and target); she clicks the creature only where `Selection.pickRay` would pick it; the walk fans round
+  obstacles to open floor; fail at once if she is ever playing the claw machine or a mini-game. Steps 5 and 6 now run
+  only after a catch, because CI's "caught, yet still in the room" lines were follow-ons of the timeout.
+- Mutation proof: start the claw game at the beginning of the chase. Result: "FAIL she ended up playing the claw machine mid-chase".
+**Shard 4 (tap-dash seed 0, 4.37 s against 4.35 s): IN PROGRESS.**
+- Routes are drawn from Math.random, seeded BEFORE `buildHeadlessPark`, so any park-build use of Math.random shifts
+  which routes are drawn. Main's seed 0 longest routes were 306.5/303.7/285.6/279.1; the combined head's are 291.6/271.8/270.1/264.2.
+- On the combined head, the 271.8 m route runs 4.37 s at dt 1/60 and 1/30 but 4.08 s at 1/12. Its "moved 0.54" is over
+  the 0.45 stride, which looks like a push from a collider. Next: find where.
