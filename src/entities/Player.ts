@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -861,7 +861,14 @@ export class Player implements GameSystem {
   private moveFromX = 0;
   private moveFromZ = 0;
   private levelGroundY = 0;
-  private readonly followSample = (at: Vector3): void => {
+  /** Did she fit where the last piece of this frame's movement left her (`fitsAt`)? The piece hold's "unless she was squeezed already". */
+  private moveFits = true;
+  private readonly moveProbe = new Vector3();
+  private readonly followSample = (at: Vector3): boolean => {
+    const backX = this.moveFromX;
+    const backZ = this.moveFromZ;
+    const backGround = this.moveGroundY;
+    const backReference = this.moveReference;
     if (this.moveFollowing) this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
     else {
       // In the air her own height travels with her: see "a jump is a
@@ -873,6 +880,28 @@ export class Player implements GameSystem {
     this.moveFromZ = at.z;
     this.moveGroundY = this.groundAt(at.x, at.z, this.moveReference);
     if (this.moveFollowing) this.moveReference = this.moveGroundY;
+    if (!this.moveFollowing) return true;
+    // **The step-down hold, piece by piece** (#843). A piece that steps down
+    // into a crack she does not fit (`dropWedges`), or ends anywhere she does
+    // not fit where it began she did (`fitsAt`), is not taken: she is put
+    // back where it began, and the rest of the frame's movement with it. The
+    // hold at the end of `update` asks the frame's two ends, and at 12 fps a
+    // sprint is 0.93 m a frame: up onto a knee-high wall and off its far side
+    // into the 0.2 m before a bush, all between them.
+    const ground = this.moveGroundY;
+    this.moveProbe.set(at.x, ground, at.z);
+    const held = ground < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, ground, backGround) : !fitsAt(this.collision, this.moveProbe, ground);
+    if (held && this.moveFits) {
+      at.x = backX;
+      at.z = backZ;
+      this.moveFromX = backX;
+      this.moveFromZ = backZ;
+      this.moveGroundY = backGround;
+      this.moveReference = backReference;
+      return false;
+    }
+    this.moveFits = !held;
+    return true;
   };
   private readonly stepCeilingHere = (x: number, z: number): number =>
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
@@ -1342,13 +1371,15 @@ export class Player implements GameSystem {
    * at construction (`followSample`, `stepCeilingHere`): a closure per call
    * was garbage once a stride, several strides a frame during a dash (#745).
    */
-  private resolveMove(dx: number, dz: number, dt: number, stepping: boolean, onStep?: (at: Vector3) => void): ReturnType<CollisionWorld['resolveMovement']> {
+  private resolveMove(dx: number, dz: number, dt: number, stepping: boolean, onStep?: (at: Vector3) => boolean): ReturnType<CollisionWorld['resolveMovement']> {
     const following = !this.airborne;
     this.moveFollowing = following;
     this.moveReference = this.moveStart();
     this.moveGroundY = this.moveReference;
     this.moveFromX = this.position.x;
     this.moveFromZ = this.position.z;
+    this.moveProbe.set(this.position.x, this.moveGroundY, this.position.z);
+    this.moveFits = !following || fitsAt(this.collision, this.moveProbe, this.moveGroundY);
     const feetNow = following ? Math.max(this.position.y, this.groundHeight) : this.position.y;
     const result = this.collision.resolveMovement(
       this.position,

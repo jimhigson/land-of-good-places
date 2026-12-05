@@ -3171,6 +3171,13 @@ export class CollisionWorld {
    * caller that passes nothing (every NPC, `nudge`) takes exactly the code
    * path it took before, including the single-`resolve` fast path.
    *
+   * **And `onStep` may stop her there** by returning `false`: the rest of the
+   * movement is not taken. A step down is a vertical question asked of the
+   * same pieces — at 12 fps a sprint is 0.93 m a frame, enough to go up onto
+   * a knee-high wall and off its far side into a crack within one frame, and
+   * a hold asked only of the frame's two ends never saw the drop (#843). The
+   * caller puts her back where the piece began and stops.
+   *
    * ### `deltaY` — her feet's own travel, past a solid that leans (#832)
    *
    * A solid drawn leaning with the planet ({@link SolidHeights.shearX}) is met
@@ -3192,7 +3199,7 @@ export class CollisionWorld {
     radius: number,
     clearance = 0,
     dt = Infinity,
-    onStep?: (position: Vector3) => void,
+    onStep?: (position: Vector3) => boolean | void,
     stepCeiling?: StepCeiling,
     moverHeight = 0,
     feetY?: number,
@@ -3259,7 +3266,7 @@ export class CollisionWorld {
             if (Number.isFinite(back)) this.squeezeOut(position, back, stepDt);
           }
           depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
-          onStep?.(position);
+          if (onStep?.(position) === false) break;
           continue;
         }
       }
@@ -3285,10 +3292,11 @@ export class CollisionWorld {
       } else {
         depthBefore = depthAfter;
       }
-      onStep?.(position);
+      const going = onStep?.(position) !== false;
       clearedWall = clearedWall || result.clearedWall;
       escorting = escorting || result.escorting;
       corrected = corrected || result.corrected;
+      if (!going) break;
     }
     // Written into one object per world and handed back, never a fresh one:
     // a tapped dash calls this once a stride, several times a frame, and every

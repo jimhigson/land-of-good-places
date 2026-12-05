@@ -1,5 +1,6 @@
 import { Vector3 as Vector3Impl, type Vector3 } from 'three';
 import { JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, type CollisionWorld } from './Collision';
+import { CLEAR_EPSILON } from './squeeze';
 import type { GroundSampler } from '../entities/Player';
 import { STEP_MARGIN, carryFrom, riseBetween, stepCeilingAt } from './building/stepReach';
 export { STEP_MARGIN } from './building/stepReach';
@@ -144,6 +145,7 @@ const fitTarget = { x: 0, z: 0 };
  * way out of that slot short of 2.65 m along it, and this says so (#843).
  */
 export function fitsAt(collision: CollisionWorld, probe: Vector3, feetY: number): boolean {
+  if (bodyDepth(collision, probe, feetY) <= CLEAR_EPSILON) return true;
   const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
   return Number.isFinite(collision.nearestClear(probe, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, undefined, lean));
 }

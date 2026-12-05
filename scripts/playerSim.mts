@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -238,6 +238,8 @@ export class SimPlayer {
   private readonly desired = new Vector3();
   private readonly probe = new Vector3();
   private readonly feet = new Vector3();
+  /** `Player.moveProbe`: where the piece hold asks whether she fits. */
+  private readonly moveProbe = new Vector3();
   /** `Player`'s own: her feet at a plan point, reached on foot from {@link feet} — where the auto-hop judges a face from. */
   private readonly feetFromHop = (x: number, z: number): number =>
     this.sampleGround(x, z, carryReference(this.feet.x, this.feet.z, this.feet.y, x, z));
@@ -307,7 +309,15 @@ export class SimPlayer {
     let groundY = reference;
     let fromX = this.position.x;
     let fromZ = this.position.z;
-    const onStep = (at: Vector3): void => {
+    // `Player.followSample`'s piece hold, name for name: did she fit where the
+    // last piece left her?
+    this.moveProbe.set(this.position.x, groundY, this.position.z);
+    let fitsHere = !following || !this.crackRules || fitsAt(this.collision, this.moveProbe, groundY);
+    const onStep = (at: Vector3): boolean => {
+      const backX = fromX;
+      const backZ = fromZ;
+      const backGround = groundY;
+      const backReference = reference;
       // The damped control carries its reference too: it models the damp's
       // lag, not a world-y reach, and must not start counting the planet.
       if (!this.airborne) reference = carryReference(fromX, fromZ, reference, at.x, at.z);
@@ -321,13 +331,29 @@ export class SimPlayer {
       fromZ = at.z;
       groundY = this.sampleGround(at.x, at.z, reference);
       if (following) reference = groundY;
+      if (!following || !this.crackRules) return true;
+      // `Player.followSample`'s step-down hold, piece by piece (#843).
+      this.moveProbe.set(at.x, groundY, at.z);
+      const held = groundY < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, groundY, backGround) : !fitsAt(this.collision, this.moveProbe, groundY);
+      if (held && fitsHere) {
+        at.x = backX;
+        at.z = backZ;
+        fromX = backX;
+        fromZ = backZ;
+        groundY = backGround;
+        reference = backReference;
+        return false;
+      }
+      fitsHere = !held;
+      return true;
     };
     // The flight's carry is motion, not sampling, so the pre-#358 control
     // (one ground sample a frame) keeps it too.
-    const carryOnly = (at: Vector3): void => {
+    const carryOnly = (at: Vector3): boolean => {
       if (this.airborne) at.y = this.carryFlight(fromX, fromZ, at.y, at.x, at.z);
       fromX = at.x;
       fromZ = at.z;
+      return true;
     };
 
     // `Player.update`'s step up onto a solid, name for name: only walking
