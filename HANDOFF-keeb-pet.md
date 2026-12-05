@@ -379,4 +379,9 @@ the check's clicks reached chips it never meant, and put her in a game that hold
 - Fix: `stepLookahead(stride)` in standing.ts. Player passes it, and playerSim mirrors it. tap-dash pins the journey.
   Now 4.03 s. tap-dash is green on all 4 seeds. Red proof: the old lookahead with the stream shifted gives 4.37 s.
 - Scratch tools: `scratchpad/pet-801/tapdash-trace.mts` (ONLY=x,z TRACE=fps COUNT=1).
-- Pending: full `pnpm run check` + `test:procgen` locally on c3d245ac, then push, then report the sha.
+- Locally on c3d245ac: `pnpm run check` exit 0 (on Node 26: `PATH=/opt/homebrew/opt/node@26/bin:$PATH`, because the default
+  node is 25.6.1 and check:node fails on it), `test:procgen` exit 0 (2299 passed), tsc and typecheck:test exit 0.
+- CI on a4bcabae: shard 12 is green (caught, 1 withheld). Shard 4 was the old tap-dash, as expected. Shard 11 was
+  `check:claw-machine-browser` "phone: worst 25.7 ms" against 25.0, with p99 21.4 ms (other runs: 10-13 ms worst). It is
+  runner noise: game code is identical to 7801d68a's (12.4 ms there), and the shard took 13m22s, against 7-9.5 min on
+  the other runs. The cause is #829's wall-clock frame limit on a shared runner. Reported to the coordinator; not loosened.
