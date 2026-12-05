@@ -338,3 +338,16 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
   src/minigames/keebKerb/. PR is now 35 files, all ours. Scripts + 34 chains intact; 3-dot audit clean.
 - Local on the merged head: tsc 0, typecheck:test 0, check:boot-chunk ok, check:hotel 0, check:exits 0.
 - Next: CI green -> newest preview (/arcade, /hotel-suite + ArrowUp+ArrowLeft) -> PR body CI section -> hand back.
+
+## 5 Dec: Jim said yes; review approved. Merged main 5bbe78e5 (#829 claw machine), rerere off
+- Conflicts: package.json (rebuilt from parsed sides; no script changed by both; 4 lines off main's file; every
+  script + step of ours/main present), arcade/layout.ts (claw section FIRST, then floor keep-outs — module-load
+  order: arcadeFloorKeepOuts() reads ARCADE_CLAW_STAND/ARCADE_CLAW_MACHINE; the machine's footprint added as a
+  keep-out; its stand spot already in arcadeStandSpots), check-render-budget (arcade 114 / 106,836 with both,
+  = 95/103,620 + 19/3,216; 3 GPU + 3 SwiftShader runs incl. CPU_THROTTLE=4; tris exact, red at 106,835),
+  procgenShards (both tests).
+- Test clause 4 asks the claw footprint from its own owners, 1 % inside its edge: 0/761 allowed; red with the
+  keep-out removed: 289/289.
+- Local: tsc, typecheck:test, arcade tests (wildKeebKerb 5, clawGame, arcadeRoom), check:boot-chunk, check:hotel,
+  check:served-claw-machine (desktop + phone), check:render-budget ONLY=arcade, test:procgen 62 files / 2299 tests:
+  all exit 0. Pushed; the coordinator merges on green CI on this head.
