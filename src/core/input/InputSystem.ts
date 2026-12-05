@@ -11,6 +11,19 @@ import {
   type InteractFreeAction,
 } from './actions';
 
+/**
+ * What the gamepad alone is doing this frame: its stick and d-pad merged (x
+ * right, y forward, |v| <= 1, past the deadzone) and the actions its buttons
+ * hold (`GAMEPAD_ACTION_BINDINGS`). For a mini-game with controls of its own
+ * (Keeb-Kerb), which reads its keys itself but must not read the pad a second
+ * time: this class is the pad's one reader.
+ */
+export interface GamepadFrame {
+  readonly x: number;
+  readonly y: number;
+  readonly held: ReadonlySet<GameAction>;
+}
+
 /** A read-only snapshot of "what the player is asking for" this frame. */
 export interface InputSnapshot {
   /** Movement intent on the ground plane. x = right, y = forward. |v| <= 1. */
@@ -146,6 +159,10 @@ export class InputSystem {
   private readonly released = new Set<GameAction>();
   private readonly downPrevious = new Set<GameAction>();
 
+  /** The gamepad's own part of this frame; null with no pad. See {@link GamepadFrame}. */
+  private readonly padHeld = new Set<GameAction>();
+  private padFrameValue: GamepadFrame | null = null;
+
   private moveXValue = 0;
   private moveYValue = 0;
   private moveAmountValue = 0;
@@ -224,6 +241,11 @@ export class InputSystem {
 
   get gamepadConnected(): boolean {
     return this.gamepadIndex !== null;
+  }
+
+  /** The gamepad alone, this frame; null while none is connected. */
+  get gamepadFrame(): GamepadFrame | null {
+    return this.padFrameValue;
   }
 
   get lastDevice(): 'keyboard' | 'gamepad' {
@@ -415,6 +437,7 @@ export class InputSystem {
     const pad = this.readGamepad();
     let padX = 0;
     let padY = 0;
+    this.padHeld.clear();
     if (pad) {
       const rawX = pad.axes[0] ?? 0;
       // Browsers report "stick up" as -1 on the Y axis; flip it to "forward".
@@ -422,7 +445,10 @@ export class InputSystem {
       [padX, padY] = applyRadialDeadzone(rawX, rawY, GAMEPAD_DEADZONE);
 
       for (const [indexText, action] of Object.entries(GAMEPAD_ACTION_BINDINGS)) {
-        if (isButtonPressed(pad, Number(indexText))) this.down.add(action);
+        if (isButtonPressed(pad, Number(indexText))) {
+          this.down.add(action);
+          this.padHeld.add(action);
+        }
       }
       for (const [indexText, axis] of Object.entries(GAMEPAD_DPAD_BINDINGS)) {
         if (isButtonPressed(pad, Number(indexText))) {
@@ -437,6 +463,7 @@ export class InputSystem {
       }
     }
     const padActive = Math.hypot(padX, padY) > 0;
+    this.padFrameValue = pad ? { x: padX, y: padY, held: this.padHeld } : null;
 
     // --- mouse buttons ----------------------------------------------------
     // Same shape as the gamepad loop above: a held button's bound action goes

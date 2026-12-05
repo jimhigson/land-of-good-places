@@ -24,10 +24,12 @@
  *    block, and a fall into a pit bubbles her back to the last flag touched.
  * 6. **Copy abilities work the way Jim asked** (2 December): sucking in a
  *    creature that carries one only fills her cheeks; X spits it, Down
- *    swallows it and only then gives the ability. With an ability a tap of X
- *    uses it on the let-go and holding X inhales (without zapping the target
- *    first); swallowing another swaps, the old one popping out as a star that
- *    can be sucked back in; Q drops one. Each of the four does what it says.
+ *    swallows it and only then gives the ability. With an ability X only
+ *    ever uses it, on the press: held on beside a creature that carries
+ *    another, she never inhales it and never loses hers (Jim, 4 December:
+ *    "using the copy abilities should not lose them (not eject a star)").
+ *    Q drops one, as a star that can be sucked back in and swallowed again.
+ *    Each of the four does what it says.
  * 6b. **Every creature carrying a power can be had**: in every level, from
  *    somewhere she can stand within {@link CATCH_REACH} m of where it is
  *    drawn, facing it and holding X sucks it in. A power a six-year-old can
@@ -516,31 +518,36 @@ for (const [index, definition] of LEVELS.entries()) {
     fail(`abilities: Down while holding Bubbo gave '${a.hero.ability}' (full ${a.hero.full}, events ${[...new Set(gulpKinds)].join(', ') || 'none'})`);
   }
 
-  // 4. A tap of X uses Bubble on the let-go, not on the press, and the bubble pops a Mumble.
+  // 4. A tap of X uses Bubble on the press, and the bubble pops a Mumble.
   const mumble = summon(a, null, 6.5);
   kindsIn(a, STEP, press({ action: true }));
   const onPress = bubbles(a);
   kindsIn(a, STEP, IDLE);
   const onRelease = bubbles(a);
-  if (onPress !== 0 || onRelease !== 1) fail(`abilities: a tap of X with Bubble blew ${onPress} bubble(s) on the press and ${onRelease} by the let-go, expected 0 then 1`);
+  if (onPress !== 1 || onRelease !== 1) fail(`abilities: a tap of X with Bubble blew ${onPress} bubble(s) on the press and ${onRelease} by the let-go, expected 1 on the press`);
   kindsIn(a, 1.2, IDLE, () => mumble?.state === 'gone');
   if (mumble && mumble.state !== 'gone') fail(`abilities: a blown bubble did not pop the Mumble ${(mumble.x - a.hero.x).toFixed(2)} m ahead`);
 
-  // 5. Holding X with Bubble inhales Zippit without bubbling it first; Down swaps, and Bubble pops out as a star.
+  // 5. Holding X with Bubble, beside Zippit, never inhales it and never loses Bubble: no star, still hers.
   kindsIn(a, 0.3, IDLE);
-  const popsBefore = a.pops;
   summon(a, 'spark', a.hero.x + 2.6);
-  kindsIn(a, 2, press({ action: true }), (s) => s.hero.full);
+  const heldKinds = kindsIn(a, 2, press({ action: true }), (s) => s.hero.full || s.hero.ability !== 'bubble');
   kindsIn(a, 0.05, IDLE);
-  if (!a.hero.full || a.hero.mouthful !== 'spark') fail(`abilities: holding X with Bubble did not suck Zippit in (full ${a.hero.full}, holding '${a.hero.mouthful}')`);
-  if (a.pops !== popsBefore || bubbles(a) > 0) fail(`abilities: holding X to inhale Zippit blew a bubble or popped something first (pops ${popsBefore} -> ${a.pops})`);
   kindsIn(a, 0.05, press({ down: true }));
   kindsIn(a, 0.05, IDLE);
-  if (a.hero.ability !== 'spark' || !a.dropped.active || a.dropped.ability !== 'bubble') {
-    fail(`abilities: swallowing Zippit with Bubble gave '${a.hero.ability}', dropped star ${a.dropped.active ? a.dropped.ability : 'none'}; expected Spark, and Bubble's star out`);
+  if (a.hero.ability !== 'bubble' || a.dropped.active || a.hero.full || heldKinds.includes('inhale')) {
+    fail(
+      `abilities: holding X with Bubble beside Zippit, then Down, left '${a.hero.ability}' (full ${a.hero.full}, holding '${a.hero.mouthful}', ` +
+        `inhaled ${heldKinds.includes('inhale')}, star out ${a.dropped.active ? a.dropped.ability : 'none'}); using a power must never lose it`,
+    );
   }
 
-  // 6. The star can be sucked back in and swallowed: Bubble again, and Spark pops out in its place.
+  // 6. Q drops it: no power, and its star out.
+  kindsIn(a, 0.05, press({ drop: true }));
+  kindsIn(a, 0.05, IDLE);
+  if (a.hero.ability !== null || !a.dropped.active || a.dropped.ability !== 'bubble') fail(`abilities: drop left '${a.hero.ability}', star ${a.dropped.active ? a.dropped.ability : 'none'}`);
+
+  // 7. The star can be sucked back in and swallowed: Bubble again.
   // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   kindsIn(a, 1.5, IDLE, (s) => s.dropped.vy === 0 && s.dropped.y <= 2.01);
   a.hero.facing = a.dropped.x < a.hero.x ? -1 : 1;
@@ -549,11 +556,6 @@ for (const [index, definition] of LEVELS.entries()) {
   if (!a.hero.full || a.hero.mouthful !== 'bubble') fail(`abilities: holding X at Bubble's star ${Math.abs(a.dropped.x - a.hero.x).toFixed(2)} m away did not suck it in (full ${a.hero.full}, holding '${a.hero.mouthful}')`);
   kindsIn(a, 0.05, press({ down: true }));
   if (a.hero.ability !== 'bubble') fail(`abilities: swallowing Bubble's star gave '${a.hero.ability}'`);
-
-  // 7. Q drops it: no power, and its star out.
-  kindsIn(a, 0.05, IDLE);
-  kindsIn(a, 0.05, press({ drop: true }));
-  if (a.hero.ability !== null || !a.dropped.active || a.dropped.ability !== 'bubble') fail(`abilities: drop left '${a.hero.ability}', star ${a.dropped.active ? a.dropped.ability : 'none'}`);
 
   // 8. Spark zaps a Mumble close by.
   const z = sandbox();
@@ -591,7 +593,7 @@ for (const [index, definition] of LEVELS.entries()) {
   if (landing && landing.state !== 'gone') fail('abilities: a Boing stomp did not pop a Mumble 1.6 m from where she landed');
 
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} copy abilities: suck in, spit or Down to swallow, tap to use, hold to swap, the star back, drop; Bubble, Spark, Leaf, Boing`,
+    `${failures.length === before ? 'ok  ' : '    '} copy abilities: suck in, spit or Down to swallow, X only uses a power (held, it never inhales or loses it), drop, the star back; Bubble, Spark, Leaf, Boing`,
   );
 }
 

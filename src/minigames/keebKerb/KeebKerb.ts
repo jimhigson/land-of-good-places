@@ -63,6 +63,8 @@ export interface KeebKerbDebug {
   readonly cardPressesIgnored: number;
   /** Seconds into the phase the card came up, by the game's clock; null until it has. */
   readonly cardShownAt: number | null;
+  /** The pad's Start has paused the game. */
+  readonly paused: boolean;
   /** Where Keeb-Kerb's feet are on screen, 0..1 from the top left: for close-up screenshots. */
   heroOnScreen(): { readonly x: number; readonly y: number };
   /** The view, for a harness that wants to pose or inspect the hero directly. */
@@ -72,6 +74,8 @@ export interface KeebKerbDebug {
 class KeebKerb implements MiniGame {
   readonly id = KEEB_KERB_ID;
   readonly title = KEEB_KERB_TITLE;
+  /** The pad's Start pauses and its B quits from the pause menu, never from play. */
+  readonly ownsPadStartAndBack = true;
   readonly view: KeebView;
   readonly scene: KeebView['scene'];
   readonly camera: KeebView['camera'];
@@ -90,6 +94,8 @@ class KeebKerb implements MiniGame {
   private accumulator = 0;
   private phaseTime = 0;
   private cardPressesIgnored = 0;
+  /** The pad's Start paused the game: nothing moves until A or Start, and B quits. */
+  private paused = false;
   /** Seconds into the phase the clear or finale card came up; null until it has. */
   private cardShownAt: number | null = null;
   private completed = false;
@@ -157,6 +163,9 @@ class KeebKerb implements MiniGame {
         },
         get cardShownAt() {
           return game.cardShownAt;
+        },
+        get paused() {
+          return game.paused;
         },
       };
     }
@@ -251,13 +260,42 @@ class KeebKerb implements MiniGame {
     const sim = this.sim;
     if (!controls || !hud || !sim) return;
     const dt = Math.min(frame.dt, MAX_FRAME);
-    this.phaseTime += dt;
 
     if (frame.input.quit || hud.takeLeave()) {
       this.leave();
       return;
     }
-    if (controls.touchSeen) hud.setTouch(true);
+    // A gamepad (the park's one reading of it) plays her too; while one is
+    // connected the thumb buttons and the key hint step aside, and come back
+    // when it is unplugged (Jim, 4 December).
+    controls.feedPad(frame.input.pad);
+    hud.setPad(controls.padConnected);
+    hud.setTouch(controls.touchSeen && !controls.padConnected);
+
+    // The pad's Start pauses: everything holds still under a menu where A or
+    // Start resumes and B quits, and B does nothing in play (Jim, 5 December:
+    // "make it start to pause and then a menu with b to quit if on gamepad").
+    if (this.paused) {
+      if (controls.takeBack()) {
+        this.leave();
+        return;
+      }
+      if (controls.takeStart() || controls.takeConfirm()) {
+        this.paused = false;
+        hud.hidePause();
+      }
+      // Nothing pressed in the menu reaches the game, not even the A that resumed.
+      controls.clearPresses();
+      return;
+    }
+    if (controls.takeStart()) {
+      this.paused = true;
+      controls.clearPresses();
+      hud.showPause();
+      return;
+    }
+    controls.takeBack();
+    this.phaseTime += dt;
 
     switch (this.phase) {
       case 'title': {
@@ -284,7 +322,7 @@ class KeebKerb implements MiniGame {
           hud.showCard({
             title: 'Hooray!',
             lines: [berryLine(sim.berries), `Next: ${LEVELS[next]!.name}`],
-            go: controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
+            go: controls.padConnected ? 'Press A to go on!' : controls.touchSeen ? 'Tap to go on!' : 'Space to go on!',
           });
         }
         const go = this.cardAnswered(controls, hud, CARD_LOCKOUT);
@@ -302,7 +340,7 @@ class KeebKerb implements MiniGame {
           hud.showCard({
             title: 'You did it!',
             lines: ['Keeb-Kerb made it all the way home.', 'Every level, done!'],
-            go: controls.touchSeen ? 'Tap to finish' : 'Space to finish',
+            go: controls.padConnected ? 'Press A to finish' : controls.touchSeen ? 'Tap to finish' : 'Space to finish',
           });
         }
         if (this.cardAnswered(controls, hud, FINALE_LOCKOUT)) this.leave();
@@ -357,7 +395,7 @@ class KeebKerb implements MiniGame {
         if (event.kind === 'berry') this.hud?.setBerries(sim.berries);
         if (event.kind === 'checkpoint') this.hud?.say('Checkpoint!');
         // Every tip names what she presses on the screen she has: a key, or a button to tap.
-        const touch = this.controls?.touchSeen ?? false;
+        const touch = (this.controls?.touchSeen ?? false) && !(this.controls?.padConnected ?? false);
         if (event.kind === 'gain' && event.ability) this.hud?.say(touch ? ABILITY[event.ability].touchTip : ABILITY[event.ability].tip, 2.4);
         // A friend with a power in her cheeks: say how to take it, the first few times.
         if (event.kind === 'swallow' && event.ability && this.swallowTips < 3) {
