@@ -617,10 +617,19 @@ export interface Bridge {
    * railway fence post: a post standing in a plinth is left out, because the
    * plinth's top is a ledge she walks on and a stub of post standing up out of
    * it is a thing she can neither step onto (too narrow) nor hop under the
-   * haunch, which held her against it (seeds 9 and 15). The rail runs on
-   * inside the plinth, below its top.
+   * haunch, which held her against it (seeds 9 and 15). The rail stops at the
+   * plinth ({@link Bridge.plinthSpans}).
    */
   plinthReaches(x: number, z: number, radius: number): boolean;
+  /**
+   * **Where the segment from `(ax, az)` to `(bx, bz)` runs inside one of this
+   * bridge's plinths**, as fractions of the way along it, one `[enter, leave]`
+   * per plinth it crosses (none if it crosses none). `fence.ts` asks it of
+   * every bay: the plinth is solid to above the rail's top and drawn over it,
+   * so the rail stops at the plinth rather than running on inside it, a
+   * collider inside a collider and a drawing inside a drawing.
+   */
+  plinthSpans(ax: number, az: number, bx: number, bz: number): [number, number][];
 }
 
 export interface BuiltBridges {
@@ -1336,6 +1345,33 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint, rou
         const across = Math.abs(-dx * sin + dz * cos) - box.halfZ;
         return Math.hypot(Math.max(along, 0), Math.max(across, 0)) < radius;
       }),
+    plinthSpans: (ax: number, az: number, bx: number, bz: number): [number, number][] =>
+      plinths.solids.flatMap((box): [number, number][] => {
+        // The segment clipped to the box's footprint, in the box's own frame
+        // (the same frame as `plinthReaches`): one slab per axis.
+        const cos = Math.cos(box.yaw);
+        const sin = Math.sin(box.yaw);
+        const dx = ax - box.cx;
+        const dz = az - box.cz;
+        const ex = bx - ax;
+        const ez = bz - az;
+        let enter = 0;
+        let leave = 1;
+        for (const [from, by, half] of [
+          [dx * cos + dz * sin, ex * cos + ez * sin, box.halfX],
+          [-dx * sin + dz * cos, -ex * sin + ez * cos, box.halfZ],
+        ] as const) {
+          if (Math.abs(by) < 1e-12) {
+            if (Math.abs(from) > half) return [];
+            continue;
+          }
+          const t0 = (-half - from) / by;
+          const t1 = (half - from) / by;
+          enter = Math.max(enter, Math.min(t0, t1));
+          leave = Math.min(leave, Math.max(t0, t1));
+        }
+        return enter < leave ? [[enter, leave]] : [];
+      }),
     deckY: crownY,
     covers: (x: number, z: number): boolean => footprint.covers(x, z),
     deckCovers: (x: number, z: number, margin = 0): boolean => {
@@ -1392,6 +1428,16 @@ const PLINTH_EMBED = 0.02;
  */
 const PLINTH_INSET = 0.03;
 /**
+ * How far each of a plinth's hidden faces, its back and the hidden part of its
+ * ends, runs past the edge it shares with the next, metres. Met exactly at an
+ * edge, two faces leave a seam a ray along one of them passes through:
+ * `check:collider-fit` probes each corner along the end's plane, and one such
+ * ray slipped between the back and the end into the masonry behind, reading the
+ * flank's far side 1.92 m off as the plinth's (seed 6). Lapped, the box is
+ * closed at every corner. All of it is inside the masonry, where nobody sees.
+ */
+const PLINTH_LAP = 0.01;
+/**
  * How far the plinth's top stands above the fence rail's, metres.
  *
  * Level with it, the two tops share a plane. The fence is drawn leaning with
@@ -1436,9 +1482,9 @@ interface Plinths {
  * So the slot is filled. The plinth is pink stone like the abutment it stands
  * against, and it covers the fence as well, up to the fence's line-side face:
  * its top, five centimetres over the rail's (`PLINTH_PROUD`), is one ledge
- * from the line to the abutment. The fence's rail runs on inside it, and the
- * fence leaves out the posts that would stand in it
- * ({@link Bridge.plinthReaches}). On top she stands with the abutment behind
+ * from the line to the abutment. The fence's rail stops at it
+ * ({@link Bridge.plinthSpans}), and the fence leaves out the posts that would
+ * stand in it ({@link Bridge.plinthReaches}). On top she stands with the abutment behind
  * her and the line in front, and steps off or hops down onto the line. The
  * procgen invariant
  * `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment` drops her body into
@@ -1473,8 +1519,11 @@ interface Plinths {
  * inside its back half was pushed back into the abutment's face and forward
  * again by that, and stayed (the arcade's park, #792, seed 5). Behind the
  * face the masonry is a shell over open ground under the ramp, so the hidden
- * part's top is drawn too: it is solid, and `check:solids`' census stands her
- * on it from the ground there, which it counts as reached.
+ * part is drawn too, the whole box: its top because `check:solids`' census
+ * stands her on it from the ground there, which it counts as reached; its
+ * ends and back because `check:collider-fit` holds every collider against what
+ * is drawn, and with nothing drawn behind the face it read the shell's far
+ * side, up to 1.92 m off, as the plinth's (seed 6). Nobody sees those faces.
  *
  * Measured on the built geometry, not assumed: the fence's faces are found
  * from the rail's own centre line (`FENCE_OFFSET ± FENCE_HALF_THICKNESS`),
@@ -1618,10 +1667,10 @@ function buildPlinths(
       base: -Infinity,
     });
 
-    // Drawn: its whole top, on the same radius as the solid's, in strips so it
-    // follows the planet — the hidden part too, inside the masonry, because a
-    // top that is solid is drawn — and, of its sides, what shows in front of
-    // the abutment's face: the face the line looks at, and its two ends.
+    // Drawn: the whole box the solid is. Its top on the same radius as the
+    // solid's, in strips so it follows the planet; its front, the face the line
+    // looks at; and its ends and back, the hidden part too, inside the
+    // masonry, because what is solid is drawn (see the note on `buildPlinths`).
     const top = (p: Vector3): number => yAtRadius(p.x, p.z, radius);
     const foot = (p: Vector3): number => yAtAltitude(p.x, p.z, -0.5);
     const strips = Math.max(1, Math.ceil((tMax - tMin) / PLINTH_CUT));
@@ -1651,16 +1700,29 @@ function buildPlinths(
         ],
         want,
       );
+      // The back, past each end by a lap (see `PLINTH_LAP`).
+      const la = at(j === 0 ? ta - PLINTH_LAP : ta, nHidden);
+      const lb = at(j === strips - 1 ? tb + PLINTH_LAP : tb, nHidden);
+      want.set(n.x, 0, n.z);
+      quad(
+        [
+          [la.x, foot(la), la.z, ta / TEXTURE_METRES, foot(la) / TEXTURE_METRES],
+          [lb.x, foot(lb), lb.z, tb / TEXTURE_METRES, foot(lb) / TEXTURE_METRES],
+          [lb.x, top(lb), lb.z, tb / TEXTURE_METRES, top(lb) / TEXTURE_METRES],
+          [la.x, top(la), la.z, ta / TEXTURE_METRES, top(la) / TEXTURE_METRES],
+        ],
+        want,
+      );
     }
     for (const [tt, outward] of [[tMin, -1], [tMax, 1]] as const) {
       const f = at(tt, nFront);
-      const b = at(tt, nBack);
+      const b = at(tt, nHidden + PLINTH_LAP);
       want.set(t.x * outward, 0, t.z * outward);
       quad(
         [
           [f.x, foot(f), f.z, nFront / TEXTURE_METRES, foot(f) / TEXTURE_METRES],
-          [b.x, foot(b), b.z, nBack / TEXTURE_METRES, foot(b) / TEXTURE_METRES],
-          [b.x, top(b), b.z, nBack / TEXTURE_METRES, top(b) / TEXTURE_METRES],
+          [b.x, foot(b), b.z, nHidden / TEXTURE_METRES, foot(b) / TEXTURE_METRES],
+          [b.x, top(b), b.z, nHidden / TEXTURE_METRES, top(b) / TEXTURE_METRES],
           [f.x, top(f), f.z, nFront / TEXTURE_METRES, top(f) / TEXTURE_METRES],
         ],
         want,

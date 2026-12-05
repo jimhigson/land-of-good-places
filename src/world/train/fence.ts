@@ -55,6 +55,12 @@ const RAIL_DEPTH = FENCE_RAIL_DEPTH;
 const RAIL_TOP = FENCE_RAIL_TOP;
 /** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough (`FOOT_HALF_WIDTH`). */
 const RAIL_WIDTH = 0.09;
+/**
+ * How far a rail that stops at a bridge's plinth runs on into it, metres: its
+ * own fattened half-thickness, so neither the drawn rail's corners nor its
+ * collider's end stand out of the plinth's end where the two meet at an angle.
+ */
+const PLINTH_RAIL_EMBED = FENCE_HALF_THICKNESS;
 const POST_TOP_RADIUS = 0.09;
 // Re-exported so existing importers keep one obvious home for it; the value
 // itself lives in the leaf module (see clearance.ts's own note).
@@ -310,9 +316,8 @@ export function buildRailFence(
   };
   /**
    * A post at `p`, its own solid, as tall as it is drawn: a rail's ends stand
-   * on it. Not where it would stand in a bridge's plinth: the rail runs on in
-   * there under the plinth's top, and the post is left out (see
-   * {@link Bridge.plinthReaches}).
+   * on it. Not where it would stand in a bridge's plinth: the rail stops at the
+   * plinth (`bay`), and the post is left out (see {@link Bridge.plinthReaches}).
    */
   const addFencePost = (p: Post): void => {
     if (bridges.some((bridge) => bridge.plinthReaches(p.x, p.z, POST_RADIUS))) return;
@@ -339,16 +344,53 @@ export function buildRailFence(
       }),
     );
   };
-  const link = (a: Post, b: Post) => {
-    addFenceWall(a, b);
-    rails.push({
-      x: (a.x + b.x) / 2,
-      z: (a.z + b.z) / 2,
-      y: (a.y + b.y) / 2 + RAIL_CENTRE,
-      yaw: Math.atan2(b.x - a.x, b.z - a.z),
-      length: Math.hypot(b.x - a.x, b.z - a.z),
-    });
+  /**
+   * One bay's rail from `a` to `b`, solid and drawn — **where no bridge's
+   * plinth stands on it** (issue #813). A plinth covers the fence up to its
+   * line-side face and stands five centimetres over the rail's top, so a rail
+   * run on inside it was a collider inside a collider and a drawing inside a
+   * drawing; `check:collider-fit` read the plinth's faces as the rail's, 1.01 m
+   * off (seed 0). So the rail stops at the plinth, its end buried in it by
+   * {@link PLINTH_RAIL_EMBED} so that no corner shows where the plinth's end
+   * meets the fence at an angle. Away from every plinth it is the bay it always
+   * was, from the same two posts.
+   */
+  const bay = (a: Post, b: Post): void => {
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    // A bay that only grazes a plinth's corner, by less than the two buried
+    // ends would take, runs on through it: cut, its pieces would overlap.
+    const spans =
+      length > 1e-9
+        ? bridges
+            .flatMap((bridge) => bridge.plinthSpans(a.x, a.z, b.x, b.z))
+            .filter(([enter, leave]) => (leave - enter) * length > 2 * PLINTH_RAIL_EMBED)
+            .sort((p, q) => p[0] - q[0])
+        : [];
+    const embed = spans.length ? PLINTH_RAIL_EMBED / length : 0;
+    // The runs outside every plinth, each run on into the plinth it meets.
+    const pieces: [number, number][] = [];
+    const reach = 1e-9;
+    let outside = 0;
+    for (const [enter, leave] of spans) {
+      if (enter > outside + reach) pieces.push([outside > 0 ? Math.max(0, outside - embed) : 0, Math.min(1, enter + embed)]);
+      outside = Math.max(outside, leave);
+    }
+    if (outside < 1 - reach) pieces.push([outside > 0 ? Math.max(0, outside - embed) : 0, 1]);
+    const along = (f: number): Post => (f === 0 ? a : f === 1 ? b : { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, y: a.y + (b.y - a.y) * f });
+    for (const [from, to] of pieces) {
+      const p = along(from);
+      const q = along(to);
+      addFenceWall(p, q);
+      rails.push({
+        x: (p.x + q.x) / 2,
+        z: (p.z + q.z) / 2,
+        y: (p.y + q.y) / 2 + RAIL_CENTRE,
+        yaw: Math.atan2(q.x - p.x, q.z - p.z),
+        length: Math.hypot(q.x - p.x, q.z - p.z),
+      });
+    }
   };
+  const link = (a: Post, b: Post) => bay(a, b);
   /**
    * A box end cap crosses the track, and the train drives through it four
    * times a lap — so the *visible* rail is two short stubs flanking the rails

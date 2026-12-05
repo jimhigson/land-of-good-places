@@ -1953,12 +1953,17 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
       else if (solid.kind === 'bridge arch') vault.push(solid);
       else if (solid.kind === 'railway fence' || solid.kind === 'railway fence post') fence.push(solid);
     });
-    const inFence = (x: number, z: number): boolean => fence.some((solid) => solid.depthAt(x, z) >= 0);
     const railPoint = new Vector3();
     const fromRail = (x: number, z: number): number => {
       route.pointAt(route.distanceNear(x, z), railPoint);
       return Math.hypot(x - railPoint.x, z - railPoint.z);
     };
+    // The fence: its solids, or its line where a plinth stands on it — the
+    // rail stops at a plinth (`fence.ts`'s `bay`), and the slot is still the
+    // one between the fence's line and the face. On main, with no plinths, the
+    // two are the same place.
+    const inFence = (x: number, z: number): boolean =>
+      fence.some((solid) => solid.depthAt(x, z) >= 0) || Math.abs(fromRail(x, z) - FENCE_OFFSET) <= FENCE_HALF_THICKNESS;
     const underBridge = (x: number, z: number): boolean => world.train.bridges.some((bridge) => bridge.soffitYAt(x, z) !== null);
     const ground = (x: number, z: number): number => sample(x, z, -1e9);
     /** What she comes down on at a point: the ground, or the top of what stands on it (within reach of a hop). */
