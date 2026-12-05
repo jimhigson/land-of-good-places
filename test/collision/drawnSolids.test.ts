@@ -239,6 +239,14 @@ describe('addMovingDrawn / moveDrawn: a body that moves, read off its drawing as
     const still = world.addDrawn(new Matrix4(), { shape: 'box', halfX: 1, halfZ: 1, top: 1 }) as Parameters<CollisionWorld['moveDrawn']>[0];
     expect(() => world.moveDrawn(still, new Matrix4(), tub)).toThrow(/only a body/);
   });
+
+  it('a drawing it cannot read is refused in the name of whichever was called (#840 review)', () => {
+    const world = boundless();
+    const upsideDown = new Matrix4().makeRotationZ(Math.PI);
+    expect(() => world.addMovingDrawn(upsideDown, tub)).toThrow(/CollisionWorld\.addMovingDrawn:/);
+    const box = world.addMovingDrawn(new Matrix4(), tub);
+    expect(() => world.moveDrawn(box, upsideDown, tub)).toThrow(/CollisionWorld\.moveDrawn:/);
+  });
 });
 
 describe('resolveMovement: her feet rising past a solid that leans over her', () => {

@@ -2729,7 +2729,7 @@ export class CollisionWorld {
       ...this.heights(0, 0, 0, false, true, 0, false, Number.NaN),
       moving: true,
     };
-    this.placeDrawn(box, drawing, solid);
+    this.placeDrawn(box, drawing, solid, 'addMovingDrawn');
     this.boxes.push(box);
     this.changedBox(box);
     return box;
@@ -2743,12 +2743,12 @@ export class CollisionWorld {
    */
   moveDrawn(box: BoxCollider, drawing: Readonly<Matrix4>, solid: DrawnBox & { readonly base: number }): void {
     if (!box.moving) throw new Error('CollisionWorld.moveDrawn: only a body addMovingDrawn registered may move');
-    this.placeDrawn(box, drawing, solid);
+    this.placeDrawn(box, drawing, solid, 'moveDrawn');
   }
 
-  /** {@link addMovingDrawn}'s and {@link moveDrawn}'s one placing. */
-  private placeDrawn(box: BoxCollider, drawing: Readonly<Matrix4>, solid: DrawnBox & { readonly base: number }): void {
-    const frame = readDrawing(drawing, solid.foot ?? solid.base, 'moveDrawn');
+  /** {@link addMovingDrawn}'s and {@link moveDrawn}'s one placing; `caller` is whose name a refusal carries. */
+  private placeDrawn(box: BoxCollider, drawing: Readonly<Matrix4>, solid: DrawnBox & { readonly base: number }, caller: 'addMovingDrawn' | 'moveDrawn'): void {
+    const frame = readDrawing(drawing, solid.foot ?? solid.base, caller);
     Object.assign(box, drawnBoxPlan(frame, solid));
     box.topHeight = frame.originY + solid.top * frame.upY;
     box.baseHeight = frame.originY + solid.base * frame.upY;
