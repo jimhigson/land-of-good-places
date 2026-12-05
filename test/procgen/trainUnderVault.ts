@@ -121,7 +121,7 @@ export interface TrainUnderVaultFacts {
    * Landings frozen all eight ways with her body reaching (or flush
    * against) a car and the railway fence at once and no stone of any bridge within `BRIDGE_REACH`
    * of her: the gap the fence leaves beside a stopped train, narrower than
-   * she is (#838), met all round the line, not the bridge's — dropped the
+   * she is (#849; #838 is its nudges), met all round the line, not the bridge's — dropped the
    * same way beside the engine at stops up to 63 m from seed 7's only
    * bridge, 7 of 53 froze her. Told apart from `trapped`, and counted.
    */
@@ -414,7 +414,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
             held += frozen;
             // Held between a car and the fence (touching either counts: seed
             // 0's carriage rests flush) with no bridge stone near: the gap the
-            // fence leaves beside a stopped train (#838), all round the line.
+            // fence leaves beside a stopped train (#849), all round the line.
             // Any stone of the bridge near her and it is the bridge's.
             const inTheSlot =
               cars.some((car) => car.depthAt(p.x, p.z) > -R - FLUSH) &&
