@@ -21,8 +21,22 @@
  *    on to hold still — and again, a lunge at a time, if it bolted before she
  *    got there. Each lunge is given {@link LUNGE_MS}, about what a child waits
  *    before tapping again. When it cannot be clicked from where she stands
- *    (off screen, or the click missed it), she walks {@link WALK_TOWARDS_M}
- *    towards it on a click of the floor, as a child would.
+ *    (off screen, hidden behind the claw machine, or the click missed it), she
+ *    walks {@link WALK_TOWARDS_M} towards it on a click of the floor, as a
+ *    child would — round whatever stands in the way, because a click on the
+ *    claw machine selects the machine rather than walking her.
+ *
+ *    **She presses only what she means** ({@link aimAt}). Every chip floats
+ *    over its thing, and the claw machine's *"Play"* hangs just above its top:
+ *    exactly where a Keeb-Kerb hiding behind the machine is drawn. A click
+ *    there used to start the claw game, which holds her at its controls; and a
+ *    *"Catch it!"* found a moment earlier could turn into the Keeb-Kerb
+ *    cabinet's *"Play"* under the pointer as she walked into its stand, and
+ *    open the mini-game. Either way the chase spent the rest of its 240 s
+ *    clicking a park nobody could see (CI on 5688e7b0: 106 clicks, 5 presses,
+ *    108 walks, nothing caught). So a click meant for the park reaches only the
+ *    park, a press meant for *"Catch it!"* reaches only that chip, and if she
+ *    is ever in a game anyway the check says so at once rather than timing out.
  * 5. **It is hers and in her line**: a parade member is `pet.keebKerb`, the
  *    autosave writes it to her inventory unstowed, and it is gone from the room.
  * 6. **It never comes back**: not in the room over the next
@@ -76,6 +90,14 @@ const LUNGE_MS = 500;
  * screen this close to her, and the camera brings it back into view.
  */
 const WALK_TOWARDS_M = 3;
+/**
+ * The headings she tries for that walk, degrees off the straight line to it:
+ * straight first, then wider either side, until one is open floor that a click
+ * walks her across rather than a thing a click would select.
+ */
+const WALK_FAN_DEG = [0, 30, -30, 60, -60, 90, -90, 120, -120] as const;
+/** Where on the creature she aims, metres over the floor: its middle, as before. */
+const CREATURE_MIDDLE_Y = 0.6;
 /** Clicks keep this far inside the canvas, CSS pixels, and below the Menu button. */
 const SCREEN_INSET_PX = 40;
 const MENU_CLEAR_PX = 100;
@@ -97,6 +119,8 @@ interface Room {
   her: { x: number; z: number };
   wild: { kind: string; x: number; z: number; radius: number }[];
   line: string[];
+  /** A game she is in instead of the park — the claw machine's, or a mini-game's — or `null`. */
+  playing: string | null;
 }
 
 async function room(page: Page): Promise<Room> {
@@ -108,6 +132,7 @@ async function room(page: Page): Promise<Room> {
       her: { x: p.x, z: p.z },
       wild: g.world.arcadeWildlife.out.map((one: any) => ({ kind: one.kind, x: one.x, z: one.z, radius: one.radius })),
       line: g.parade.members.map((member: any) => member.itemId as string),
+      playing: g.world.arcade.clawMachine?.isPlaying === true ? 'the claw machine' : g.miniGames.active === true ? 'a mini-game' : null,
     };
   });
 }
@@ -131,10 +156,71 @@ function look(r: Room): void {
   }
 }
 
-/** Where on the page a world point is drawn, through the game's own camera. */
-async function screenPoint(page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number } | null> {
+/** What a click may reach: the park (the canvas), or the *"Catch it!"* chip and nothing else. */
+type Aim = 'park' | 'catch';
+
+/**
+ * **She presses only what she means.** Installs, once, a capture-phase guard
+ * on the page's pointer and mouse events that lets a click through only to
+ * what {@link aimAt} last named: the canvas, for a tap on the park, or a
+ * *"Catch it!"* chip. Anything else under the pointer when the event lands — a
+ * *"Play"* chip floating over the claw machine where the creature is drawn, or
+ * a chip row that changed under the pointer between finding the chip and
+ * clicking it — is withheld, as a child withholds a press on a button she did
+ * not come for. Real events throughout; the guard only declines to deliver
+ * the ones that would land somewhere she did not aim. Withheld presses are
+ * counted and printed on every run, so a chase that leans on the guard says so.
+ */
+async function guardAim(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const aim: { want: string | null; withheld: Record<string, number> } = { want: null, withheld: {} };
+    const meant = (target: EventTarget | null): boolean => {
+      if (aim.want === 'park') return target instanceof HTMLCanvasElement;
+      const chip = target instanceof Element ? target.closest('.action-chip') : null;
+      return chip !== null && (chip.textContent ?? '').includes('Catch it!');
+    };
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      window.addEventListener(
+        type,
+        (event) => {
+          if (aim.want === null || meant(event.target)) return;
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          if (type !== 'pointerdown') return;
+          const target = event.target instanceof Element ? event.target : null;
+          const chip = target?.closest('.action-chip') ?? null;
+          const what = chip ? `the "${(chip.textContent ?? '').replace(/\s+/g, ' ').trim()}" chip` : (target?.tagName.toLowerCase() ?? 'nothing');
+          const key = `${aim.want === 'park' ? 'a tap on the park' : 'a "Catch it!" press'} that would have landed on ${what}`;
+          aim.withheld[key] = (aim.withheld[key] ?? 0) + 1;
+        },
+        true,
+      );
+    }
+    (globalThis as { petCheckAim?: typeof aim }).petCheckAim = aim;
+  });
+}
+
+/** Names what the next click is for (see {@link guardAim}). */
+async function aimAt(page: Page, want: Aim): Promise<void> {
+  await page.evaluate((want) => {
+    (globalThis as unknown as { petCheckAim: { want: string } }).petCheckAim.want = want;
+  }, want);
+}
+
+/** The presses {@link guardAim} has withheld so far, by what she aimed at and what they would have reached. */
+async function withheld(page: Page): Promise<Record<string, number>> {
+  return page.evaluate(() => (globalThis as unknown as { petCheckAim: { withheld: Record<string, number> } }).petCheckAim.withheld);
+}
+
+/**
+ * Where on the page the creature's middle is drawn, **if she can see it
+ * there**: the game's own tap rule (`Selection`'s ray, nearest pick box first)
+ * would pick it. Behind the claw machine the ray finds the machine first, and
+ * a click there would select the machine — so it is not clicked; she walks.
+ */
+async function creatureUnderFinger(page: Page, x: number, z: number): Promise<{ x: number; y: number } | null> {
   return page.evaluate(
-    ({ x, y, z, inset, menu }) => {
+    ({ x, z, y, inset, menu }) => {
       const g = (globalThis as { game?: any }).game;
       const camera = g.camera.camera;
       const canvas = document.querySelector('canvas');
@@ -146,9 +232,54 @@ async function screenPoint(page: Page, x: number, y: number, z: number): Promise
       const px = rect.left + ((v.x + 1) / 2) * rect.width;
       const py = rect.top + ((1 - v.y) / 2) * rect.height;
       if (px < rect.left + inset || px > rect.right - inset || py < rect.top + menu || py > rect.bottom - inset) return null;
-      return { x: px, y: py };
+      // A chip or a label drawn over it is what a finger there would touch.
+      if (!(document.elementFromPoint(px, py) instanceof HTMLCanvasElement)) return null;
+      const selection = g.selection;
+      selection.raycaster.setFromCamera(selection.ndc.set(v.x, v.y), camera);
+      const picked = selection.pickRay(selection.raycaster.ray);
+      return typeof picked?.id === 'string' && picked.id.startsWith('wildPet:') ? { x: px, y: py } : null;
     },
-    { x, y, z, inset: SCREEN_INSET_PX, menu: MENU_CLEAR_PX },
+    { x, z, y: CREATURE_MIDDLE_Y, inset: SCREEN_INSET_PX, menu: MENU_CLEAR_PX },
+  );
+}
+
+/**
+ * A click on the floor that walks her towards the creature: {@link WALK_TOWARDS_M}
+ * along the first heading of a fan about the straight line ({@link WALK_FAN_DEG})
+ * whose spot is on screen, has the park drawn under it, and is open floor to the
+ * game's own tap rule — so it walks rather than selects. Straight at it is
+ * tried first; when the claw machine stands in the way a click on it would
+ * select the machine and she would never move, so she goes round, as a child
+ * taps the floor beside a thing rather than the thing.
+ */
+async function floorTowards(page: Page, her: { x: number; z: number }, to: { x: number; z: number }): Promise<{ x: number; y: number } | null> {
+  return page.evaluate(
+    ({ her, to, metres, fan, inset, menu }) => {
+      const g = (globalThis as { game?: any }).game;
+      const camera = g.camera.camera;
+      const canvas = document.querySelector('canvas');
+      if (!canvas) return null;
+      camera.updateMatrixWorld();
+      const rect = canvas.getBoundingClientRect();
+      const selection = g.selection;
+      const away = Math.hypot(to.x - her.x, to.z - her.z);
+      const step = Math.min(metres, away);
+      const heading = Math.atan2(to.x - her.x, to.z - her.z);
+      for (const degrees of fan) {
+        const a = heading + (degrees * Math.PI) / 180;
+        const v = g.player.position.clone().set(her.x + Math.sin(a) * step, 0, her.z + Math.cos(a) * step).project(camera);
+        if (v.z > 1) continue;
+        const px = rect.left + ((v.x + 1) / 2) * rect.width;
+        const py = rect.top + ((1 - v.y) / 2) * rect.height;
+        if (px < rect.left + inset || px > rect.right - inset || py < rect.top + menu || py > rect.bottom - inset) continue;
+        if (!(document.elementFromPoint(px, py) instanceof HTMLCanvasElement)) continue;
+        selection.raycaster.setFromCamera(selection.ndc.set(v.x, v.y), camera);
+        if (selection.pickRay(selection.raycaster.ray) !== null) continue;
+        return { x: px, y: py };
+      }
+      return null;
+    },
+    { her, to, metres: WALK_TOWARDS_M, fan: WALK_FAN_DEG, inset: SCREEN_INSET_PX, menu: MENU_CLEAR_PX },
   );
 }
 
@@ -167,9 +298,12 @@ async function shot(page: Page, name: string): Promise<void> {
  * Presses the *"Catch it!"* chip if one is offered within `timeoutMs`: by a
  * click where it is drawn, because it rides on the running creature and never
  * holds still for Playwright's `click()`. Never any other chip — standing at
- * Keeb-Kerb's cabinet offers "Play", which is not what she came for.
+ * Keeb-Kerb's cabinet offers "Play", which is not what she came for — and
+ * {@link guardAim} holds that even when the row changes under the pointer
+ * between finding the chip and the click landing.
  */
 async function pressCatchIt(page: Page, timeoutMs: number): Promise<boolean> {
+  await aimAt(page, 'catch');
   const chip = page.locator('.action-chip', { hasText: 'Catch it!' }).first();
   const shown =
     timeoutMs > 0
@@ -260,6 +394,7 @@ try {
       // 4. She catches it: a "Catch it!" chip already offered is pressed; else
       // a click on it, then its chip; else (off screen, or the click did not
       // land on it) a walk towards it — again until it is hers.
+      await guardAim(page);
       let taps = 0;
       let chips = 0;
       let walks = 0;
@@ -270,7 +405,7 @@ try {
           await page.waitForTimeout(100);
           r = await room(page);
           look(r);
-          if (r.line.includes(PET_ID)) return;
+          if (r.line.includes(PET_ID) || r.playing) return;
         }
       };
       const chaseStarted = Date.now();
@@ -278,6 +413,7 @@ try {
         r = await room(page);
         look(r);
         if (r.line.includes(PET_ID)) break;
+        if (r.playing) break;
         const target = r.wild.find((one) => one.kind === 'keebKerb');
         if (!target) {
           await page.waitForTimeout(100);
@@ -288,8 +424,9 @@ try {
           await lunge();
           continue;
         }
-        const at = await screenPoint(page, target.x, 0.6, target.z);
+        const at = await creatureUnderFinger(page, target.x, target.z);
         if (at) {
+          await aimAt(page, 'park');
           await page.mouse.click(at.x, at.y);
           taps += 1;
           if (await pressCatchIt(page, 1000)) {
@@ -298,17 +435,22 @@ try {
             continue;
           }
         }
-        const away = Math.hypot(target.x - r.her.x, target.z - r.her.z);
-        const k = Math.min(1, WALK_TOWARDS_M / Math.max(away, 1e-6));
-        const towards = await screenPoint(page, r.her.x + (target.x - r.her.x) * k, 0, r.her.z + (target.z - r.her.z) * k);
+        const towards = await floorTowards(page, r.her, target);
         if (towards) {
+          await aimAt(page, 'park');
           await page.mouse.click(towards.x, towards.y);
           walks += 1;
         }
         await lunge();
       }
       r = await room(page);
-      if (!r.line.includes(PET_ID)) {
+      const held = Object.entries(await withheld(page));
+      process.stderr.write(
+        `  note: the chase withheld ${held.reduce((sum, [, n]) => sum + n, 0)} press(es) that would have reached something she did not aim at${held.map(([what, n]) => `\n        ${n} × ${what}`).join('')}\n`,
+      );
+      if (r.playing) {
+        fail(`she ended up playing ${r.playing} mid-chase (${taps} clicks on it, ${chips} "Catch it!" presses, ${walks} walks towards it): a press reached something she did not aim at`);
+      } else if (!r.line.includes(PET_ID)) {
         fail(`no Keeb-Kerb in her line after ${CHASE_MS / 1000} s of chasing (${taps} clicks on it, ${chips} "Catch it!" presses, ${walks} walks towards it; line: ${r.line.join(', ')})`);
       } else {
         caught = true;
