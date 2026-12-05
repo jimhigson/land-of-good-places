@@ -286,3 +286,22 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   is 3 cm outside them, and reads as their side), back face kept with its 1 cm lap past the ends.
   check:collider-fit then exit 0 (16 parks, 178 s; 489 over tolerance, all within baseline; 0 loose).
 - NEXT: test:procgen, check, build (one at a time, nice -n 15), CI green (incl. Coplanar faces), preview /spawn.
+
+## 5 Dec, after e4e17f21 (front never proud; fence out along the plinth; gap drops)
+- Seed-10 trap root cause (fixed in e4e17f21): the plinth front stood proud of the fence and closed the ~5 cm-spare
+  gap beside a stopped engine. Red proof (old front, all 16 seeds, scratch tuv-red-front-all.log): frozen on seeds
+  0, 7, 9, 10, 11 (1 each). Head-in-stone also fired on 9 seeds there, but that was the instrument (next point).
+- CI on e4e17f21: "Park 5/7 still accepted" REJECTED. All-seed run (tuv-e4e1-all.log): head in stone on 8 seeds
+  (150 landings), frozen on seeds 0 and 7.
+  * Head in stone: ALL 150 are gap drops resting flush against a vault flank's face (overlap 9e-10 m, resolve's
+    residue); ceilingOver at full R reads the flank's underside at her shoulder. All clear when read 1 mm in
+    (diag: R-1e-6 still IN, R-1e-3 clear). Fix: instrument reads headroom at R - FLUSH (1e-3).
+  * Frozen seed 7 / seed 0: between a car and the railway fence, no bridge stone within 0.3 m. Engine footplate
+    (top ~0.56) reaches 0.74-0.89 m from the rail, fence face 1.76-1.85: gap 0.89-1.11 < 1.24 all round the line.
+    scratch engine-fence.mts: same drop beside the engine at 53 stops round seed 7's loop (up to 63 m from the bridge)
+    froze her 8/8 at 7. Not the bridge's: told apart as slotTrapped (car + fence within FLUSH, no bridge stone within
+    BRIDGE_REACH 0.1) and printed NOT YET HELD (#838). Issue draft: scratch issue-slot-freeze.md (to file).
+- 12e9ffaa: those two instrument changes. All 16 seeds: 0 head in stone, 0 frozen, slot 1 on seeds 0 and 7.
+- Controls running: (A) bodyHeadroom -> Infinity (QA's roof trap) must read head in stone 1 mm in; (B) old proud
+  front must stay `trapped` on seeds 9/10/11, not slot. Logs: scratch ctl-head.log, ctl-front.log.
+- NEXT: file the slot issue; gates (test:procgen, check, build); CI; seed-5 /spawn preview; PR body; worktree cleanup.
