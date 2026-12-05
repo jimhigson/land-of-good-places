@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import {
   FLAT_UP,
   LANDING_OVERSHOOT,
+  aheadOf,
   altitudeAbove,
   chartStep,
   fallStoppedAt,
@@ -83,7 +84,7 @@ describe('fallStoppedAt: a fall reaches the surface along the up, never past it'
     const foot = onSphere(157);
     const p = foot.clone().addScaledVector(upAt(foot.x, foot.y, foot.z), 0.3);
     const groundY = yAtRadius(p.x, p.z, R);
-    const d = fallStoppedAt(p.x, p.y, p.z, -0.5, groundY);
+    const d = fallStoppedAt(p.x, p.y, p.z, -0.5, groundY, groundY);
     expect(d).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 9);
     // Applied as the frame applies it, it puts her on the surface, and the
     // landing's own test (y <= groundY) sees her there.
@@ -95,18 +96,49 @@ describe('fallStoppedAt: a fall reaches the surface along the up, never past it'
   it('leaves a rise, and a fall that does not reach the surface, alone', () => {
     const p = onSphere(157);
     const groundY = p.y - 2;
-    expect(fallStoppedAt(p.x, p.y, p.z, 0.4, groundY)).toBe(0.4);
-    expect(fallStoppedAt(p.x, p.y, p.z, -0.4, groundY)).toBe(-0.4);
+    expect(fallStoppedAt(p.x, p.y, p.z, 0.4, groundY, groundY)).toBe(0.4);
+    expect(fallStoppedAt(p.x, p.y, p.z, -0.4, groundY, groundY)).toBe(-0.4);
+  });
+
+  it('stops at the lower of the surface under her and the one ahead: a walk downhill comes down, a blocked step is not held up', () => {
+    // Downhill: the ground ahead is 0.2 m lower than under her; she falls to it.
+    expect(fallStoppedAt(0, 0.3, 0, -0.6, 0, -0.2)).toBeCloseTo(-(0.5 + LANDING_OVERSHOOT), 12);
+    // Ahead is a top higher than the ground under her (a step a wall may block):
+    // she falls to the ground under her, never held at the top's height.
+    expect(fallStoppedAt(0, 0.3, 0, -0.6, 0, 0.25)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
   });
 
   it('lets a mover already under the surface fall no further than the hair', () => {
-    expect(fallStoppedAt(0, -0.2, 0, -0.5, 0)).toBe(-LANDING_OVERSHOOT);
+    expect(fallStoppedAt(0, -0.2, 0, -0.5, 0, 0)).toBe(-LANDING_OVERSHOOT);
   });
 
   it('is the y arithmetic at the origin, indoors and in the flat world', () => {
-    expect(fallStoppedAt(0, 0.3, 0, -0.5, 0)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
-    expect(fallStoppedAt(LOBBY.x, 2.3, LOBBY.z, -0.5, 2)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
-    expect(fallStoppedAt(157, 2.3, 0, -0.5, 2, FLAT_UP)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
+    expect(fallStoppedAt(0, 0.3, 0, -0.5, 0, 0)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
+    expect(fallStoppedAt(LOBBY.x, 2.3, LOBBY.z, -0.5, 2, 2)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
+    expect(fallStoppedAt(157, 2.3, 0, -0.5, 2, 2, FLAT_UP)).toBeCloseTo(-(0.3 + LANDING_OVERSHOOT), 12);
+  });
+});
+
+describe('aheadOf: where an unblocked step ends', () => {
+  it('is her walk, what the step carries, and the flight’s sideways half, at her own height', () => {
+    const p = onSphere(157);
+    const walk = new Vector3(0.1, 0, -0.05);
+    const held = new Vector3(0.01, 0, 0.02);
+    const across = flightSideways(p.x, p.y, p.z, p.y + riseInColumn(p.x, p.y, p.z, -0.3), -0.3, new Vector3());
+    const at = aheadOf(p.x, p.y, p.z, walk, held, -0.3, new Vector3());
+    expect(at.x).toBeCloseTo(p.x + 0.1 + 0.01 + across.x, 12);
+    expect(at.z).toBeCloseTo(p.z - 0.05 + 0.02 + across.z, 12);
+    expect(at.y).toBe(p.y);
+    // A fall at the rim carries her inward: the sideways half points at the origin.
+    expect(across.x).toBeLessThan(0);
+  });
+
+  it('has no flight half at the origin, indoors and in the flat world', () => {
+    const walk = new Vector3(0.1, 0, 0);
+    const none = new Vector3();
+    expect(aheadOf(0, 0, 0, walk, none, -0.3, new Vector3()).x).toBeCloseTo(0.1, 12);
+    expect(aheadOf(LOBBY.x, 2, LOBBY.z, walk, none, -0.3, new Vector3()).x).toBeCloseTo(LOBBY.x + 0.1, 9);
+    expect(aheadOf(157, 2, 0, walk, none, -0.3, new Vector3(), FLAT_UP).x).toBeCloseTo(157.1, 12);
   });
 });
 

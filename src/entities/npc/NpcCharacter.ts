@@ -11,7 +11,7 @@ import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
 import { carryReference } from '../../world/building/stepReach';
-import { altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from '../movement/gravity';
+import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from '../movement/gravity';
 import type { GroundSampler } from '../Player';
 import type { Expression } from '../../art/style/faces';
 import { createIntent, clearIntent, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
@@ -120,11 +120,14 @@ export class NpcCharacter {
   /** How far along the up this frame's vertical work carried her. */
   private risen = 0;
   /**
-   * The surface under her as the last frame of a hop ended, which the next
-   * frame's fall stops at (`fallStoppedAt`); set on every frame she is in the
-   * air, and every reset lands her, so it is never read stale.
+   * The surface under her as the last frame of a hop ended: half of what the
+   * next frame's fall stops at (`fallStoppedAt`); set on every frame she is in
+   * the air, and every reset lands her, so it is never read stale.
    */
   private flightGround = 0;
+  /** Scratch for `groundAhead`: the walk, and where the step is taking her. */
+  private readonly aheadWalk = new Vector3();
+  private readonly ahead = new Vector3();
   private expression: Expression = 'neutral';
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
@@ -517,15 +520,23 @@ export class NpcCharacter {
 
   /**
    * This frame's vertical work: `verticalVelocity · dt` along the up, in her
-   * own column (`riseInColumn`), a fall stopped at `groundY` (`fallStoppedAt`),
-   * with its sideways half left in `flightStep`.
+   * own column (`riseInColumn`), a fall stopped at the surface it is falling
+   * to (`fallStoppedAt`), with its sideways half left in `flightStep`.
    */
-  private rise(dt: number, groundY: number): void {
+  private rise(dt: number, groundHere: number, groundAhead: number): void {
     const { x, y: before, z } = this.position;
-    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundY);
+    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundHere, groundAhead);
     this.position.y += riseInColumn(x, before, z, intended);
     this.risen = radialTravel(x, before, z, this.position.y, intended);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep);
+  }
+
+  /** `Player.groundAhead`, as hers: the surface under where this frame's step is taking her. */
+  private groundAhead(dt: number): number {
+    const { x, y, z } = this.position;
+    chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk);
+    aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead);
+    return this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
   }
 
   private clearsFrom(): number {
@@ -853,7 +864,7 @@ export class NpcCharacter {
     this.flightStep.set(0, 0, 0);
     if (inFlight) {
       this.verticalVelocity -= GRAVITY * dt;
-      this.rise(dt, this.flightGround);
+      this.rise(dt, this.flightGround, this.groundAhead(dt));
     }
     // The walk in the chart metres the resolve takes (`chartStep`): walking
     // outward near the rim covered about 1.5x the ground asked for. The
@@ -946,7 +957,7 @@ export class NpcCharacter {
         // The frame she leaves the ground rises after its step, so a hop starts
         // on the frame it is asked for; its sideways half waits for the next.
         this.verticalVelocity -= GRAVITY * dt;
-        this.rise(dt, groundY);
+        this.rise(dt, groundY, groundY);
         this.heldSideways.add(this.flightStep);
       }
       this.flightGround = groundY;

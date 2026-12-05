@@ -102,6 +102,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/entities/gravity.test.ts',
     // A hop beside a box leaning with the planet, a few SimPlayer hops: milliseconds.
     'test/collision/radialFallBesideLean.test.ts',
+    // A hop walking down a ramp comes down (the fall stop's other half): milliseconds.
+    'test/collision/hopDownhill.test.ts',
     'test/store/library-card.test.ts',
     'test/store/keeb-kerb-keychain.test.ts',
     'test/arcade/arcadeRoom.test.ts',

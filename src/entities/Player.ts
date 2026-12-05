@@ -28,7 +28,7 @@ import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
 import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
-import { altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from './movement/gravity';
+import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
 import { KID_HEIGHT } from '../art/models/kidHeight';
@@ -701,6 +701,9 @@ export class Player implements GameSystem {
   private readonly carriedSideways = new Vector3();
   /** This frame's walk, in the chart metres `resolveMovement` takes. */
   private readonly walkStep = new Vector3();
+  /** Scratch for {@link groundAhead}: the walk, and where the step is taking her. */
+  private readonly aheadWalk = new Vector3();
+  private readonly ahead = new Vector3();
   /** The resolved walk, back in real ground metres for the velocity read-back. */
   private readonly walkBack = new Vector3();
   /** Scratch: a landing's give-back. */
@@ -1840,9 +1843,9 @@ export class Player implements GameSystem {
       // same height everywhere in the park; one frame stale, as `hopClearance`
       // always is, and imperceptible against a ceiling ease.
       this.fall(dt, thrusting, this.hopClearance);
-      // Stopped at the surface she began the frame over (`fallStoppedAt`):
-      // never past it and back up her column, inside a leaning solid's face.
-      this.rise(dt, this.groundHeight);
+      // Stopped at the surface she is falling to (`fallStoppedAt`): never
+      // past it and back up her column, inside a leaning solid's face.
+      this.rise(dt, this.groundHeight, this.groundAhead(dt));
       // The clearance the step is asked at is this frame's: her `y` has
       // already risen, and a wall judged from last frame's height would go
       // solid a frame early on the way down.
@@ -2073,7 +2076,7 @@ export class Player implements GameSystem {
         // its sideways half held for the next step.
         before = this.position.y;
         this.fall(dt, false, 0);
-        this.rise(dt, groundY);
+        this.rise(dt, groundY, groundY);
         this.heldSideways.add(this.flightStep);
       }
       groundY = this.comeDownOn(before, groundY);
@@ -2366,17 +2369,29 @@ export class Player implements GameSystem {
   /**
    * One frame of vertical motion in the air, along the planet's up: the rise
    * in her own column (`riseInColumn`), her head stopped at an underside
-   * (`riseUnder`, its one owner) and her feet at `groundY`, the surface under
-   * her as the frame began (`fallStoppedAt`), and the sideways half of what
-   * that actually travelled into {@link flightStep} for a step to carry. See
-   * `entities/movement/gravity.ts`.
+   * (`riseUnder`, its one owner) and her feet at the surface she is falling
+   * to (`fallStoppedAt`: the lower of `groundHere` and `groundAhead`), and the
+   * sideways half of what that actually travelled into {@link flightStep} for
+   * a step to carry. See `entities/movement/gravity.ts`.
    */
-  private rise(dt: number, groundY: number): void {
+  private rise(dt: number, groundHere: number, groundAhead: number): void {
     const { x, y: before, z } = this.position;
-    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundY);
+    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundHere, groundAhead);
     this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended), KID_HEIGHT);
     this.risen = radialTravel(x, before, z, this.position.y, intended);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep);
+  }
+
+  /**
+   * The surface under where this frame's step is taking her (`aheadOf`),
+   * asked from her feet carried there as the step's own sampler asks it: half
+   * of what her fall stops at (`fallStoppedAt`).
+   */
+  private groundAhead(dt: number): number {
+    const { x, y, z } = this.position;
+    chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk);
+    aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead);
+    return this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
   }
 
   /**

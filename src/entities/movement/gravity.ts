@@ -56,9 +56,9 @@ import { upFor } from '../../world/up';
  * hold their sideways half for the *next* frame's step instead: the frame she
  * leaves the ground, which rises after its step exactly as it always did (so
  * a jump takes off on the frame it is pressed), and a landing on a surface
- * higher than the one the frame began over, whose clamp back up onto it gives
- * back the overshoot's sideways part. A fall onto the surface it began over
- * never overshoots at all: {@link fallStoppedAt} stops it there, along the up.
+ * higher than the one the fall was stopped at, whose clamp back up onto it
+ * gives back the overshoot's sideways part. Any other fall never overshoots at
+ * all: {@link fallStoppedAt} stops it at the surface, along the up.
  *
  * Unblocked, the two land exactly on `position + up · d`. The rise is **not**
  * `up.y · d`: the carry over the sideways move lowers her `y` by
@@ -138,9 +138,9 @@ export function riseInColumn(x: number, y: number, z: number, metres: number, up
 export const LANDING_OVERSHOOT = 1e-6;
 
 /**
- * **A frame's travel along the up, its fall stopped at the surface she began
- * the frame over** — `metres` itself when rising, or when the surface is
- * further down than the frame falls.
+ * **A frame's travel along the up, its fall stopped at the surface it is
+ * falling to** — `metres` itself when rising, or when that surface is further
+ * down than the frame falls.
  *
  * The landing used to let the last part-frame of a fall overshoot the surface
  * and clamp her back up her *column*, its sideways half given back on the
@@ -152,16 +152,37 @@ export const LANDING_OVERSHOOT = 1e-6;
  * the fall reaches the surface along the up and there is no overshoot to put
  * right.
  *
- * `groundY` is the surface under her column as the frame begins (the last
- * frame's answer): where she then lands is still the landing's to judge,
- * after the step, from the surface under where the step put her. A surface
- * higher there stands her on it as it always did; a lower one (she went off
- * an edge this frame) she keeps falling to next frame, a fall at most one
- * frame late.
+ * **The surface is the lower of two**: `groundHere`, under her as the frame
+ * begins (the last frame's answer), and `groundAhead`, under where this
+ * frame's step is taking her ({@link aheadOf}, asked with the mover's own
+ * sampler). Stopped at `groundHere` alone, a hop that came down while she
+ * walked downhill was held each frame at the height of the ground she had
+ * just left and never landed: `check:exits` caught the hover rescue lifting
+ * her out of that glide four times on ordinary walks. Stopped at
+ * `groundAhead` alone, a step a wall blocks would hold her at the height of
+ * whatever it was taking her onto. The lower of the two is never above where
+ * the step leaves her, on any slope, so she always comes down to it.
+ *
+ * Where she then lands is still the landing's to judge, after the step, from
+ * the surface under where the step put her: a surface higher there stands
+ * her on it as it always did.
  */
-export function fallStoppedAt(x: number, y: number, z: number, metres: number, groundY: number, up: UpField = upFor): number {
+export function fallStoppedAt(x: number, y: number, z: number, metres: number, groundHere: number, groundAhead: number, up: UpField = upFor): number {
   if (metres >= 0) return metres;
-  return Math.max(metres, -(Math.max(0, altitudeAbove(x, y, z, groundY, up)) + LANDING_OVERSHOOT));
+  return Math.max(metres, -(Math.max(0, altitudeAbove(x, y, z, Math.min(groundHere, groundAhead), up)) + LANDING_OVERSHOOT));
+}
+
+/**
+ * **Where this frame's step will carry her, before it runs** — unblocked, it
+ * ends exactly here: her walk (`walk`, already in chart metres, from
+ * {@link chartStep}), what the step carries that is not walking (`held`), and
+ * the sideways half of the `metres` of flight she is asked to travel
+ * ({@link flightSideways}). For asking the ground there, the other half of
+ * {@link fallStoppedAt}'s surface. `y` of the result is hers.
+ */
+export function aheadOf(x: number, y: number, z: number, walk: Vector3, held: Vector3, metres: number, target: Vector3, up: UpField = upFor): Vector3 {
+  flightSideways(x, y, z, y + riseInColumn(x, y, z, metres, up), metres, target, up);
+  return target.set(x + walk.x + held.x + target.x, y, z + walk.z + held.z + target.z);
 }
 
 /**

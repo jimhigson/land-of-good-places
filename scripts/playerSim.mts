@@ -37,7 +37,7 @@ import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
 import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
-import { FLAT_UP, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
+import { FLAT_UP, aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
 import { upFor } from '../src/world/up.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -247,6 +247,9 @@ export class SimPlayer {
    * give-back, and how far the rise carried her along the up.
    */
   private readonly heldSideways = new Vector3();
+  /** Scratch for `groundAhead`: the walk, and where the step is taking her. */
+  private readonly aheadWalk = new Vector3();
+  private readonly ahead = new Vector3();
   private readonly flightStep = new Vector3();
   readonly carriedSideways = new Vector3();
   private readonly walkStep = new Vector3();
@@ -344,7 +347,7 @@ export class SimPlayer {
     this.flightStep.set(0, 0, 0);
     if (inFlight) {
       this.verticalVelocity -= GRAVITY * dt;
-      this.rise(dt, this.groundHeight);
+      this.rise(dt, this.groundHeight, this.groundAhead(dt));
       this.hopClearance = Math.max(0, this.hopClearance + this.risen);
     }
     // …and the walk goes from real ground to chart metres; the flight's
@@ -534,7 +537,7 @@ export class SimPlayer {
       } else {
         before = this.position.y;
         this.verticalVelocity -= GRAVITY * dt;
-        this.rise(dt, groundY);
+        this.rise(dt, groundY, groundY);
         this.heldSideways.add(this.flightStep);
       }
       this.flightHighest = Math.max(this.flightHighest, before);
@@ -615,16 +618,24 @@ export class SimPlayer {
 
   /**
    * `Player.rise`, name for name: one frame along the up — the rise in her
-   * column, her head stopped at an underside and her feet at `groundY`
-   * (`fallStoppedAt`), the sideways half of what it actually travelled into
-   * `flightStep`.
+   * column, her head stopped at an underside and her feet at the surface she
+   * is falling to (`fallStoppedAt`), the sideways half of what it actually
+   * travelled into `flightStep`.
    */
-  private rise(dt: number, groundY: number): void {
+  private rise(dt: number, groundHere: number, groundAhead: number): void {
     const { x, y: before, z } = this.position;
-    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundY, this.up);
+    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundHere, groundAhead, this.up);
     this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended, this.up), KID_HEIGHT);
     this.risen = radialTravel(x, before, z, this.position.y, intended, this.up);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep, this.up);
+  }
+
+  /** `Player.groundAhead`, name for name: the surface under where this frame's step is taking her. */
+  private groundAhead(dt: number): number {
+    const { x, y, z } = this.position;
+    chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk, this.up);
+    aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead, this.up);
+    return this.sampleGround(this.ahead.x, this.ahead.z, this.carryFlight(x, z, y, this.ahead.x, this.ahead.z));
   }
 
   /**

@@ -124,36 +124,29 @@ Used by Player, NpcCharacter, SimPlayer.
 - [x] On the fall-stop code: radial-hop, walk-metric, npc-hop, hop-clearance, deck-fallthrough,
   wall-tunnelling, jitter all exit 0. check:solids + solids-park green with #841 + #843 entry.
 
-## STOPPED 4 Dec ~19:50 (Jim: all agents stop for Keeb-Kerb feedback)
+## Resumed 5 Dec (main db6a2536 merged: 7c2ae976)
 
-**Head 3d335ec4 + this handoff commit. PR #842 is still DRAFT.** Nothing running; no dev
-server, no browser was opened.
+- CORRECTION: the stopped 4 Dec run had NOT passed shard 3 up to solids-park — I read
+  that off the shard-3 command line, which names every step. On 7c2ae976 the full
+  `check` FAILED in check:exits: "the wedge rescue fired 4 time(s) on ordinary walks…
+  0.000 m deep" — the HOVER rescue. Main passes check:exits; with fallStoppedAt
+  removed the branch passes too (probe). Cause: the fall stopped at the ground under
+  her as the frame BEGAN; hopping while walking downhill she was held each frame at
+  the height of the ground she had just left and glided, never landing.
+- FIX: the fall stops at the LOWER of the ground under her and the ground under where
+  the step is taking her (`aheadOf` + each mover's own sampler, `groundAhead`).
+  New test/collision/hopDownhill.test.ts (shard 6): a hop down a 0.3 ramp lands on the
+  exact frame her own flight meets it at 120/60/30/12 fps. Mutation (ahead ignored):
+  red, in the air 6.25 s over 46 m against 0.97 s. Lean test unchanged (0.0000 at every
+  fps). gravity.test: +aheadOf, +the lower-of-two rule.
+- build exit 0 and test:procgen exit 0 (2310) on 7c2ae976 (pre-fix).
 
-Where it stands:
-- Full `pnpm run check` on 3d335ec4 was STOPPED mid-run: shards 1-2 and shard 3 up to
-  check:solids-park passed with 0 failures (log: scratchpad check-full2.log, may be gone).
-  `build` not yet run on this head.
-- CI on 3d335ec4 was pending (queued behind the fleet); no "Deploy PR preview" comment seen
-  for any recent sha yet.
-- #820 (bridge slot) still OPEN — not rebased onto it.
-
-Next steps, in order:
-1. `git fetch origin && git merge origin/main` (merge, not rebase: the branch is pushed with
-   merges now). If #820 has merged: keep riseUnder reading the ceiling at the PRE-RISE feet
-   (its new `radius`/`ceilingOver` args), keep #820's carry guard (one resolve per frame —
-   the flight's sideways half already rides that one resolve), and re-run bridgeCarry,
-   trainUnderVault, slots tests + check:solids-park; #820 must delete `bridgeWedge`.
-   Check the chain by parsing scripts (compare step SETS).
-2. `pnpm run check`, `pnpm run test:procgen`, `pnpm run build` under `nice -n 15`, one at a
-   time; check exit codes (no tail/head pipes).
-3. Wait for CI + the PR's "Deploy PR preview" comment (each push cancels in-flight CI; don't
-   push needlessly). Load `<preview>/spawn?pos=91,0&facing=90` (rim, 0°) yourself (curl or
-   headless) — never construct the URL.
-4. PR body: scratchpad pr-body2.md is a draft (fill MUTATION_TABLE from the table above plus
-   the row "fallStoppedAt -> metres | lean test | 0.0119 at 60 fps, 0.1475 at 12 fps", and
-   RESULTS). Mark ready. Close #621 with a pointer to #842.
-5. SendMessage "main": PR #842, sha, newest preview URL + `/spawn?pos=91,0&facing=90`, one
-   sentence ("hop at the park's rim: the hop goes up along the ground's own up, and walking
-   outward covers the ground it should"), <=5 lines of numbers.
-6. Remove worktrees `.claude/worktrees/sphere-base` and `.claude/worktrees/sphere-mut`
-   (sphere-mut is detached at a local merge of #841 + the exemption; nothing to keep).
+Next steps:
+1. check:exits green on the fix -> commit, push.
+2. Full `pnpm run check`, `test:procgen`, `build` under nice, exit codes.
+3. Re-run the mutation of fallStoppedAt for the PR table; validate:parks if time.
+4. CI green; load the newest "Deploy PR preview" URL + `/spawn?pos=91,0&facing=90`
+   yourself; PR body (scratchpad pr-body2.md; add the hopDownhill row + glide finding);
+   mark ready; close #621; SendMessage main the sha + preview + one sentence.
+5. #820 is NOT on main: do not merge its branch (coordinator). Follow main only.
+6. Remove worktrees sphere-base and sphere-mut at the end.
