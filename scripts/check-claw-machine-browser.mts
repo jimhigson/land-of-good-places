@@ -213,7 +213,12 @@ interface Mark {
   ts: number;
   /** The page's main thread's own CPU time: it stands still while the thread is not running. */
   tts: number | undefined;
+  /** The thread that made it, `pid:tid`: another page's marks are numbered from 1 as well. */
+  thread: string;
 }
+
+/** How long the trace may take to hand everything over once it is ended, before that is a failure rather than a hung job. */
+const TRACE_END_TIMEOUT_MS = 30_000;
 
 /** Each page's DevTools session while its frames are watched ({@link watchFrames}), and the marks its trace has given up so far. */
 const sessions = new Map<Page, { cdp: CDPSession; marks: Mark[] }>();
@@ -282,9 +287,9 @@ async function watchFrames(page: Page): Promise<void> {
   // category, so the trace records next to nothing but them. Replied to once every process traces.
   const marks: Mark[] = [];
   cdp.on('Tracing.dataCollected', (event) => {
-    for (const item of event.value as { name?: unknown; ts?: unknown; tts?: unknown }[]) {
+    for (const item of event.value as { name?: unknown; ts?: unknown; tts?: unknown; pid?: unknown; tid?: unknown }[]) {
       if (typeof item.name === 'string' && item.name.startsWith('claw ') && typeof item.ts === 'number') {
-        marks.push({ name: item.name, ts: item.ts, tts: typeof item.tts === 'number' ? item.tts : undefined });
+        marks.push({ name: item.name, ts: item.ts, tts: typeof item.tts === 'number' ? item.tts : undefined, thread: `${String(item.pid)}:${String(item.tid)}` });
       }
     }
   });
@@ -403,8 +408,15 @@ async function framesHeld(page: Page, label: string): Promise<void> {
   if (watching) {
     const traced = new Promise<void>((resolve) => watching.cdp.once('Tracing.tracingComplete', () => resolve()));
     await watching.cdp.send('Tracing.end');
-    await traced;
-    marks.push(...watching.marks);
+    // Bounded: a trace that never completes is a failure here, not a job left to its runner's timeout,
+    // which GitHub reports as cancelled rather than red.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = await Promise.race([traced.then(() => true), new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), TRACE_END_TIMEOUT_MS)))]);
+    clearTimeout(timer);
+    if (!ended) fail(`${label}: the trace had not completed ${TRACE_END_TIMEOUT_MS / 1000} s after it was ended (${watching.marks.length} marks so far)`);
+    // This page's own: the thread its first mark came from.
+    const own = watching.marks[0]?.thread;
+    marks.push(...watching.marks.filter((mark) => mark.thread === own));
     if (THROTTLE > 1) await watching.cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await watching.cdp.detach();
     sessions.delete(page);
@@ -447,16 +459,23 @@ async function framesHeld(page: Page, label: string): Promise<void> {
   const timed = shares.map((share) => ({ ...share, cpu: ownTime.get(share.n) ?? NaN }));
   const unmeasured = timed.filter((share) => !Number.isFinite(share.cpu)).length;
   const presses = timed.filter((share) => share.at === PRESS_AT).length;
+  // The press does about a millisecond of real work: a thread clock that does not move over it is
+  // frozen, and would read every share as 0 and pass.
+  const press = timed.find((share) => share.at === PRESS_AT);
+  const clockMoved = press !== undefined && press.cpu > 0;
+  const foreign = (watching?.marks.length ?? 0) - marks.length;
   const most = timed.reduce<(typeof timed)[number] | null>((top, share) => (top === null || share.cpu > top.cpu ? share : top), null);
   const byWall = timed.reduce<(typeof timed)[number] | null>((top, share) => (top === null || share.ms > top.ms ? share : top), null);
   const shareOver = timed.filter((share) => share.cpu > CLAW_SHARE_LIMIT_MS).length;
   const putDown = Math.max(0, ...shares.map((share) => share.engine));
   say(
-    timed.length > 100 && most !== null && unmeasured === 0 && presses === 1 && shareOver === 0,
+    timed.length > 100 && most !== null && unmeasured === 0 && presses === 1 && clockMoved && shareOver === 0,
     `${label}: the machine's own work stays inside one ${CLAW_SHARE_LIMIT_MS.toFixed(2)} ms frame on every frame from Play to home and in the press, ` +
       `by the main thread's own clock: worst ${most ? `${most.cpu.toFixed(1)} ms (${most.at}; ${most.ms.toFixed(1)} by the wall clock)` : 'none'}, ` +
       `${shareOver} over, of ${timed.length - presses} frames and ${presses} press${presses === 1 ? '' : 'es'}` +
       `${unmeasured > 0 ? `; ${unmeasured} with no thread time in the trace (${marks.length} marks)` : ''}` +
+      `${press && !clockMoved ? `; the press took ${press.cpu} ms by the thread clock, so it is not moving` : ''}` +
+      `${foreign > 0 ? `; ${foreign} marks from another thread left out` : ''}` +
       `${byWall ? `; the wall clock's worst ${byWall.ms.toFixed(1)} ms (${byWall.at}; the thread's own ${byWall.cpu.toFixed(1)})` : ''} ` +
       `(her put-down when let go, the engine's, ${putDown.toFixed(1)} ms, not counted)`,
   );
