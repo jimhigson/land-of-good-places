@@ -175,3 +175,19 @@ Next steps:
 2. Fill HEADSHA/CISTATUS/FLAKEISSUE in scratchpad pr-body2.md; gh pr edit; mark ready.
 3. SendMessage main: sha, preview + deep link, one sentence, <=5 lines of numbers.
 4. #820 is NOT on main: do not merge its branch. Remove worktrees sphere-base, sphere-mut.
+
+## Review round 2 (comment 7444455041, 5 Dec) — changes requested
+1. Landing on a solid's top heading inward stops her dead at <=30 fps: resolveMovement
+   resolves each sub-step at her height BEFORE the carry (followSample carries after), so a
+   radial top reads s*tan(theta) higher one column in and the pinch guard refuses the step.
+   Fix: carry her height (air: position.y; foot: feetY) into each sub-step's column before
+   resolve (opt-in `carry` on resolveMovement; Player + sim pass it; followSample/carryOnly
+   stop carrying at.y). Same may fix main's older 12 fps walk-off-the-box stuck at 28.5 deg.
+   Repro: scripts/zz-inward.mts (real Player, lead swept 0.1..3 m): before the fix 26 deg 30 fps
+   sprint 18/18 top landings stopped dead (worst kept 0.078); 15 deg 12 fps walk 11, sprint 24.
+2. fallStoppedAt compares world y across columns: groundAhead must return
+   carryReference(ahead.x, ahead.z, ground, x, z) (Player, NpcCharacter, playerSim).
+3a. Real-Player rows in radial-hop and walk-metric (scripts/realPlayer.mts rig).
+3b. A give-back guard (standing hop onto ground raised under her: ends on her radial line)
+    + an outward-hop overshoot row; fix the stale mutation-table row in the PR body.
+Prove every new guard red first with its geometry. Then push, CI green, sha to coordinator.
