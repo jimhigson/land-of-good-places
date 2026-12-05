@@ -163,7 +163,11 @@ const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
  * thread is still counted, and so is the 4x throttle, which Chromium makes
  * by spinning in a signal handler on that very thread. A share with no
  * thread time in the trace fails the check rather than counting as 0, and so
- * does a run whose press was not measured.
+ * does a run whose press was not measured. Only the thread's own work is
+ * counted: a wait on the GPU process (a shader link, a read-back) would not
+ * be. Seeing that is the whole frame's job, and the whole frame is still
+ * held by the wall clock ({@link FRAME_LIMIT_MS}), with its three frames of
+ * margin for the runner.
  *
  * Proved with a noisy neighbour on demand, on the dev server, M4 Pro, seed 5,
  * 5 Dec 2026: the page's renderer was SIGSTOPped for 6–14 ms, about every
