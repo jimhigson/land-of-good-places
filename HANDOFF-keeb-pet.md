@@ -329,3 +329,12 @@ following-her, riding-the-slide, asleep-in-its-bed, phone-390x844-webkit, ferris
    into a gap and walk out). Script: scratchpad/pet-801/preview-r2/walk.mjs. Upload shots to qa-screenshots
    (`"${C}:refs/heads/qa-screenshots"` in zsh).
 4. Fill the PR body's CI section; hand the coordinator the sha + preview deep links (/arcade, /hotel-suite).
+
+## Resumed 5 Dec: main db6a2536 (#795 squashed as 6cea631d; #844 gamepad, #845, #846 pause menu)
+- Merged #795's final head 8463221a WITH history (0 lines changed; its tree == squash 6cea631d), recorded 6cea631d
+  with -s ours, then merged main db6a2536 (clean). rerere off throughout.
+- Both sides kept: all 12 files #844-#846 touched are byte-identical to main (MiniGameHost ownsPadStartAndBack,
+  InputSystem, Hud, keebKerb controls/hud/sim); this branch touches none of them and nothing under
+  src/minigames/keebKerb/. PR is now 35 files, all ours. Scripts + 34 chains intact; 3-dot audit clean.
+- Local on the merged head: tsc 0, typecheck:test 0, check:boot-chunk ok, check:hotel 0, check:exits 0.
+- Next: CI green -> newest preview (/arcade, /hotel-suite + ArrowUp+ArrowLeft) -> PR body CI section -> hand back.
