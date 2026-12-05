@@ -266,3 +266,20 @@ Stacked on slice 1 (PR #834). Slice 1 local: build 0, test:procgen 0 (58 files, 
   - On main, 1592 of the 1652 poles get no side fit at all. The other 60 are each fitted to a neighbour: bushes, the library's skirt steps, the rail fence, stone walls, the station, a carriage tub.
   - So all four baseline entries for the kind are readings of neighbours, never of a pole: `place|fairy light pole` 0.80, `placeOne` 1.26, `side` 0.52, `top` 0.36. This is on main and predates slice 2.
   - **Slice 3 item:** let the soup see the poles (keep `fairy-string-*` and the bulbs ignored), re-take the four entries, and make the coverage line count kinds whose own mesh is never met.
+
+### Review round 1 on #840 (5 Dec): one blocker, three nits, all addressed
+- **Blocker: the refused-drop rule had no check CI could fail.**
+  - Fixed by `test/collision/refusedDrop.test.ts` (bfe35917), which sits in procgen shard 6 (4282c093). The scene is a deck at 0.5, a carriage rim at 0.8 and a 0.2 m gap down to the ballast.
+  - Red with the rule removed (1 failed). Red with `refusesStepDown` never refusing (2 failed).
+- `refusedDropTally` in standing.ts counts each refusal (13d6e289).
+  - check:solids' walk-in line now says how many gaps it met, and on stderr when it met none.
+  - Seed 7: Sunny Side 137, Bluebell Halt 0.
+  - Seed 5, the park CI builds: 0 at both stations, and the note fires.
+- **Nits:**
+  - `placeDrawn` names its real caller (75768b64), with a unit case that is red on the old labelling;
+  - the station invariant counts seatless places instead of folding Infinity to 0 (cf9614f9);
+  - the PR body now lists the `check:solids` changes carried over from #807.
+- Merged main 5bbe78e5 (#829), commit 5932997b. #829 brought `check:seed-coverage`'s shard rule: every test file must be in `test/procgenShards.ts`.
+- **Gates:**
+  - on 5932997b: test:procgen 0 (62 files, 2337 tests), build 0;
+  - on 4282c093: check 0.
