@@ -206,7 +206,7 @@
     "check:shard-8": "pnpm run check:served-walking && pnpm run check:served-tap-open-ground-2",
     "check:shard-9": "pnpm run check:served-book-reader && pnpm run check:served-menu-reach && pnpm run check:served-keeb-kerb",
     "check:shard-10": "pnpm run check:served-render-budget && pnpm run check:served-tap-open-ground-3",
-    "check:shard-11": "pnpm run check:served-cull-audit",
+    "check:shard-11": "pnpm run check:served-cull-audit && pnpm run check:served-claw-machine",
     "check:shard-12": "pnpm run check:served-static-freeze && pnpm run check:served-dom-churn && pnpm run check:served-map-indoors-rooms && pnpm run check:served-tap-open-ground-1",
     "check:shard-13": "pnpm run check:served-no-midwalk-links",
     "check:shard-14": "pnpm run check:served-no-midwalk-links-bus",
@@ -257,7 +257,12 @@
     "check:served-tap-open-ground-1": "CHECK_TAP_OPEN_GROUND_SHARE=1/4 pnpm run with-dev-server pnpm run check:tap-open-ground",
     "check:served-tap-open-ground-2": "CHECK_TAP_OPEN_GROUND_SHARE=2/4 pnpm run with-dev-server pnpm run check:tap-open-ground",
     "check:served-tap-open-ground-3": "CHECK_TAP_OPEN_GROUND_SHARE=3/4 pnpm run with-dev-server pnpm run check:tap-open-ground",
-    "check:served-tap-open-ground-4": "CHECK_TAP_OPEN_GROUND_SHARE=4/4 pnpm run with-dev-server pnpm run check:tap-open-ground"
+    "check:served-tap-open-ground-4": "CHECK_TAP_OPEN_GROUND_SHARE=4/4 pnpm run with-dev-server pnpm run check:tap-open-ground",
+    "check:claw-machine-browser": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-claw-machine-browser.mts",
+    "check:served-claw-machine": "pnpm run with-dev-server pnpm run check:claw-machine-browser",
+    "pack:claw-machine": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-claw-machine-asset.mts",
+    "blend:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_export.py && pnpm run pack:claw-machine",
+    "render:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_render.py"
   },
   "dependencies": {
     "three": "^0.185.1",

@@ -65,7 +65,7 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   // owl and shelves (`LazyBookReader` loads the room with the reader).
   if (pathname === '/library' || pathname === '/library-den' || pathname === '/book') parts.add(LIBRARY_ROOM);
   if (space === SPACE_ARCADE) parts.add(ARCADE_ROOM);
-  if (pathname === '/arcade' || pathname === '/keeb-kerb') parts.add(ARCADE_ROOM);
+  if (pathname === '/arcade' || pathname === '/keeb-kerb' || pathname === '/claw-machine') parts.add(ARCADE_ROOM);
   if (HOTEL_ROOM_Z.some(([room]) => room === space)) parts.add(HOTEL_INTERIOR);
   if (pathname === '/hotel' || pathname.startsWith('/hotel-')) parts.add(HOTEL_INTERIOR);
   // A save never restores inside the castle (`Game.ts`'s `resolveSpawn`), so only its link.

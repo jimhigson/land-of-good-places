@@ -1121,6 +1121,8 @@ export class World implements GameSystem {
     // picker — but the zoomed view it opens into does need its own ✕
     // (`world/KeychainShop.ts`'s own header).
     this.keychainShop.mountUi(uiRoot);
+    // The arcade's claw machine (#825): its words and its ✕ while she plays.
+    this.arcade.mountUi(uiRoot);
   }
 
   /**
@@ -1178,7 +1180,8 @@ export class World implements GameSystem {
    * - the ferris wheel, whose gondola seats her companion — the front of her
    *   line — in a chair of its own (`CompanionRide`'s `'drawn by the ride'`);
    * - the library's owl, who waits for any of them in her way as she does for
-   *   her: never flown into, never landed on (#718).
+   *   her: never flown into, never landed on (#718);
+   * - the arcade's claw machine, whose close-up fades them out with her (#825).
    */
   attachParade(parade: Parade): void {
     this.hotel.petParade = parade;
@@ -1186,6 +1189,7 @@ export class World implements GameSystem {
     this.train.attachParade(parade);
     this.ferrisWheel.attachParade(parade);
     this.library.attachParade(parade);
+    this.arcade.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }
 

@@ -16,6 +16,7 @@ import {
   ARCADE_VESTIBULE_DEPTH,
   type ArcadeCabinetSlot,
 } from './dimensions';
+import { CLAW_MACHINE_HALF_Z } from './clawMachineDimensions';
 
 /**
  * **The arcade's own numbers (#791) — every one derived from the Artist's
@@ -197,5 +198,60 @@ export function arcadeStandSpots(): ArcadeSpot[] {
     ARCADE_ARRIVAL,
     { what: 'the doorway', x: 0, z: ARCADE_ROOM_INNER_Z - PLAYER_RADIUS, facing: 0 },
     ARCADE_KEEB_STAND,
+    ARCADE_CLAW_STAND,
   ];
+}
+
+// ---------------------------------------------------------------------------
+// The claw machine (#825)
+// ---------------------------------------------------------------------------
+
+/**
+ * **Where the claw machine stands** — room-local, its glass front turned to
+ * face `facing` (`Player.facing` degrees, the cabinets' convention: 0 faces
+ * +Z, down the room towards the door and the camera). The Artist's
+ * `clawMachineDimensions.ts` owns its shape in its own machine-local frame;
+ * this owns only where that frame is put.
+ *
+ * East of the middle rather than on it: the room's middle line, x 0, is the
+ * walk from the arrival up to Keeb-Kerb's cabinet, and a 2.8 m machine on it
+ * would hide the one real game from the door. At x 3.6 its footprint (x 2.8
+ * to 4.4) clears that walk, a body's width either side of it, by more than
+ * two metres, and the east wall's free floor beyond it is left to the wild
+ * Keeb-Kerb (#801).
+ */
+export const ARCADE_CLAW_MACHINE = { x: 3.6, z: 0, facing: 0 } as const;
+
+/** The claw machine's yaw in radians (`Player.facing`: 0 looks along +Z). */
+export const ARCADE_CLAW_YAW = (ARCADE_CLAW_MACHINE.facing * Math.PI) / 180;
+
+/**
+ * **Where she stands to play the claw machine** — in front of its control
+ * ledge by the room's one rule for every machine in it
+ * ({@link ARCADE_CABINET_STAND_OUT}: her radius and a hand's breadth past
+ * the footprint), facing the glass. A member of {@link arcadeStandSpots}, so
+ * the put-down rule, the reachability check and the wild Keeb-Kerb's
+ * keep-outs (#801) all hear of it from the one owner.
+ */
+export const ARCADE_CLAW_STAND: ArcadeSpot = (() => {
+  const out = CLAW_MACHINE_HALF_Z + ARCADE_CABINET_STAND_OUT;
+  return {
+    what: 'in front of the claw machine',
+    x: ARCADE_CLAW_MACHINE.x + Math.sin(ARCADE_CLAW_YAW) * out,
+    z: ARCADE_CLAW_MACHINE.z + Math.cos(ARCADE_CLAW_YAW) * out,
+    facing: (ARCADE_CLAW_MACHINE.facing + 180) % 360,
+  };
+})();
+
+/**
+ * A point in the claw machine's own frame (`clawMachineDimensions.ts`'s:
+ * origin on the floor at its footprint's middle, +Z out through the glass)
+ * as room-local metres — `out` is written and returned.
+ */
+export function clawMachineToRoom(x: number, z: number, out: { x: number; z: number } = { x: 0, z: 0 }): { x: number; z: number } {
+  const cos = Math.cos(ARCADE_CLAW_YAW);
+  const sin = Math.sin(ARCADE_CLAW_YAW);
+  out.x = ARCADE_CLAW_MACHINE.x + x * cos + z * sin;
+  out.z = ARCADE_CLAW_MACHINE.z - x * sin + z * cos;
+  return out;
 }
