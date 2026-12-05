@@ -263,3 +263,9 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
 6. Clean up worktrees: vault-combo, vault-main, vault-resolve, bridge-slot-main, bridge-slot-fixture (detached, has a
    staged patch: reset first), bridge-slot-fixture-base. Never commit in any of them.
 - No processes of mine running; no dev server, no browser open.
+
+## RESUMED 5 Dec (coordinator: merge main db6a2536, gates, CI green, sha + preview /spawn at the bridge)
+- Merged main db6a2536 (#844-#846, Keeb-Kerb only, no file overlap) as d3f21193; scripts set unchanged (246, none
+  missing); bridgeWedge still gone; Player/playerSim fixes intact.
+- Gates on d3f21193 running in turn: scratch check-d3f21193.log, procgen-d3f21193.log, build-d3f21193.log.
+- Then: list seed-5 'bridge plinth' solids (scratch spawn-point.mts, AT=x,z), pick the spawn, load the preview headless.
