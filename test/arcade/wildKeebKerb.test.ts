@@ -215,13 +215,18 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
     }
     // The claw machine (#825): its whole footprint, from the machine's own
     // owners (where it stands, and its half-extents), carried into the room by
-    // its own frame — the box its collider is.
+    // its own frame — the box its collider is. Inside it by 1 %, as the rings
+    // above are: a body of no size exactly on the box's edge touches it rather
+    // than standing in it, and the plan rightly lets that pass.
     let clawPoints = 0;
     const room = { x: 0, z: 0 };
-    for (let mx = -CLAW_MACHINE_HALF_X; mx <= CLAW_MACHINE_HALF_X + 1e-9; mx += 0.1) {
-      for (let mz = -CLAW_MACHINE_HALF_Z; mz <= CLAW_MACHINE_HALF_Z + 1e-9; mz += 0.1) {
+    const steps = 16;
+    for (let i = 0; i <= steps; i += 1) {
+      for (let j = 0; j <= steps; j += 1) {
+        const mx = CLAW_MACHINE_HALF_X * 0.99 * ((2 * i) / steps - 1);
+        const mz = CLAW_MACHINE_HALF_Z * 0.99 * ((2 * j) / steps - 1);
         clawMachineToRoom(mx, mz, room);
-        ask(`the claw machine, (${mx.toFixed(1)}, ${mz.toFixed(1)}) in its own frame`, room.x, room.z);
+        ask(`the claw machine, (${mx.toFixed(2)}, ${mz.toFixed(2)}) in its own frame`, room.x, room.z);
         clawPoints += 1;
       }
     }
