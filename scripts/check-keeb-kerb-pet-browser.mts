@@ -301,21 +301,40 @@ async function shot(page: Page, name: string): Promise<void> {
  * Keeb-Kerb's cabinet offers "Play", which is not what she came for — and
  * {@link guardAim} holds that even when the row changes under the pointer
  * between finding the chip and the click landing.
+ *
+ * **Offered means she can press it**: the chip row shown, and the chip itself
+ * what a finger at its middle touches. A row put away is `opacity: 0;
+ * pointer-events: none` (`.action-chips[data-show='false']`), which Playwright
+ * still calls visible — so a "Catch it!" left in a put-away row was "pressed"
+ * by a click that fell through to the park and walked her there instead. With
+ * the guard holding such clicks back, a chase on a row that stayed put away
+ * pressed nothing 251 times in 240 s; before the guard, every one of those
+ * presses was really a tap on the park, counted as a press.
  */
 async function pressCatchIt(page: Page, timeoutMs: number): Promise<boolean> {
-  await aimAt(page, 'catch');
-  const chip = page.locator('.action-chip', { hasText: 'Catch it!' }).first();
-  const shown =
-    timeoutMs > 0
-      ? await chip
-          .waitFor({ state: 'visible', timeout: timeoutMs })
-          .then(() => true)
-          .catch(() => false)
-      : await chip.isVisible().catch(() => false);
-  const box = shown ? await chip.boundingBox().catch(() => null) : null;
-  if (!box) return false;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  return true;
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const at = await page.evaluate(() => {
+      for (const chip of document.querySelectorAll<HTMLElement>('.action-chip')) {
+        if (!(chip.textContent ?? '').includes('Catch it!')) continue;
+        if (chip.closest(".action-chips[data-show='false']")) continue;
+        const box = chip.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) continue;
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        if (document.elementFromPoint(x, y)?.closest('.action-chip') !== chip) continue;
+        (globalThis as unknown as { petCheckAim: { want: string } }).petCheckAim.want = 'catch';
+        return { x, y };
+      }
+      return null;
+    });
+    if (at) {
+      await page.mouse.click(at.x, at.y);
+      return true;
+    }
+    if (Date.now() >= until) return false;
+    await page.waitForTimeout(50);
+  }
 }
 
 const browser = await chromium.launch({ headless: true });
