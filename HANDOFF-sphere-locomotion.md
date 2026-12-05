@@ -139,10 +139,18 @@ Used by Player, NpcCharacter, SimPlayer.
   exact frame her own flight meets it at 120/60/30/12 fps. Mutation (ahead ignored):
   red, in the air 6.25 s over 46 m against 0.97 s. Lean test unchanged (0.0000 at every
   fps). gravity.test: +aheadOf, +the lower-of-two rule.
+- That fix alone left 3 hover misfires (eb0c6410): the fall stops a hair past the surface
+  under her column, then the step's carry (constant radius) lifts her over a world-flat top
+  as she walks towards the origin, or a push off a wall moves her; `y <= groundY` never
+  held, she hung 2 mm over the station platform. FIX (b6781ab7): `landsOn` — at/under the
+  surface, or over it by no more than the fall `fallStoppedAt` held back (`unspentFall`).
+  Test: zero-speed drop onto a flat top 40 m out, walking to the origin, lands on frame 1
+  at 60/30/12 fps; mutated to `y <= groundY`: hangs 0.0257/0.0515/0.1288 m for 2 s.
+  Sim repro script: scratchpad zz-hover.mts (FROM=x,y,z,heading LAUNCH=1).
 - build exit 0 and test:procgen exit 0 (2310) on 7c2ae976 (pre-fix).
 
 Next steps:
-1. check:exits green on the fix -> commit, push.
+1. check:exits on b6781ab7 (running), then the full chain.
 2. Full `pnpm run check`, `test:procgen`, `build` under nice, exit codes.
 3. Re-run the mutation of fallStoppedAt for the PR table; validate:parks if time.
 4. CI green; load the newest "Deploy PR preview" URL + `/spawn?pos=91,0&facing=90`
