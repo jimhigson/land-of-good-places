@@ -124,12 +124,55 @@ deep) and the engine 6 / 7 frozen.
 
 Full outputs are in the scratchpad: `red-main-sim.txt` and `red-main-real.txt`.
 
+## Unit test now green (21b354db), and red on main with the same file
+
+`test/collision/squeezeTraps.test.ts`, 28 tests, ~41 s. On the branch all 28
+pass. On main c5fffc36, the same file (with a five-line `bodyDepth` shim in
+standing.ts, since main has no such export) fails **25 of 28**
+(scratchpad `red-final.txt`). Findings at 120 / 60 / 30 / 12 fps:
+
+| squeeze | SimPlayer | real Player 60 / 12 | deepest end on main |
+|---|---|---|---|
+| wall 0.7 | 5 / 8 / 9 / 21 | 7 / 11 | frozen on the bush crown |
+| wall 0.5 | 123 / 128 / 118 / 162 | 54 / 63 | 0.52-0.62 m in the wall |
+| engine | 20 / 20 / 24 / 1 | 12 / 7 | frozen on the fence over the crack |
+| carriage | 31 / 33 / 37 / 23 | 15 / 13 | frozen, body-edge perch |
+
+`ties` fails on main because there is no `nearestClear`. Three pass on main and
+are guards rather than red-firsts: the instrument control, the armchair
+(the lean-on rule keeps main's sitting), and the shove.
+
+The test's own data had #843's census bug twice: two off-the-top starts were
+0.18 m inside a bush, and the engine's footplate (0.26 m outside the body
+above it) is nowhere a place she is clear. A bad start is now a finding, not
+a skip; run-up starts inside a solid are counted on stderr.
+
+### What changed in the engine
+
+- `src/world/squeeze.ts`: the exact solver (`nearestClearPoint`).
+- `CollisionWorld.nearestClear` gathers within reach and calls it;
+  `deepestSolidOverlap` takes a `leanCeiling` (a narrow top within a step is
+  leant on, never a squeeze: the library armchair's arms).
+- `resolveMovement`: a piece that begins inside something goes out by the
+  least distance (shallow at once, deep at the escort's 3 m/s); `onStep` can
+  return false to stop the move.
+- standing.ts: `bodyDepth` (no step ceiling), `fitsAt` (exact), `dropWedges`
+  on `fitsAt`, `standOn` (a come-down is a proper stand: centre over the
+  top), `liftOutOfSqueeze`, `crackFloor`, `nearestFit` all on the solver.
+  `settlesWedged` is gone.
+- Player.followSample / SimPlayer: the step-down hold rides each sub-step.
+
 ## Status
 
 - [x] root cause measured, Overseer told
-- [x] unit test, red on main (cd516fe2)
-- [ ] solver
+- [x] unit test, red on main (cd516fe2), green on branch (21b354db)
+- [x] solver
 - [ ] invariant in test/procgen/invariants.ts
 - [ ] check-solids exemptions and census run-up bug (#843 part 2)
 - [ ] frame cost
+- [ ] reachability with a control; perch/step-up checks named
+- [ ] real repros re-measured (seed 5, seed 0 at 272.8, seed 7 at 10.9)
 - [ ] check / test:procgen / build, PR, preview
+
+Red-proof worktree: `.claude/worktrees/squeeze-red` at c5fffc36 with the
+shim uncommitted (detached). Remove it when done.
