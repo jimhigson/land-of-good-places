@@ -447,7 +447,7 @@ export class SimPlayer {
       this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
       // `Player`'s own: over a crack she does not fit, she comes down on what stands either side.
       if (this.verticalVelocity < 0 && this.crackRules) {
-        const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
+        const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY);
         if (floor !== null && floor > groundY) groundY = floor;
         else {
           const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);

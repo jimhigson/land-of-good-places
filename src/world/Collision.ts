@@ -1,10 +1,11 @@
 import { Vector3, type Matrix4 } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
-import { STEP_MARGIN, riseBetween } from './building/stepReach';
+import { STEP_MARGIN, riseBetween, stepCeilingAt } from './building/stepReach';
 import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS } from '../core/constants';
 import { planetRadiusAt, yAtRadius } from './terrain';
 import { SPACE_GARDEN, spaceAt } from './spaces';
 import { FOOT_HALF_WIDTH } from './measuredTop';
+import { coreDistance, makeCore, nearestClearPoint, setPoint, setRect, setSegment, type Core, type Squeeze } from './squeeze';
 
 /**
  * Deliberately simple solid-object handling.
@@ -1138,6 +1139,26 @@ function contactWith(
 }
 
 /**
+ * **A body she leans on, never stands in** — a top no higher than
+ * `leanCeiling` (a step over her feet, as the caller reckons it) and too
+ * narrow for her feet: a chair's rolled arm, its back's roll, a rail. She
+ * cannot stand on one, and pushed against it in a seat narrower than she is
+ * she rests against it, as she always has; it holds her no more than a step
+ * does (`standing.ts`'s `wedgeDepth`: the library's armchairs, QA on PR #722
+ * round two). A step-high top she *could* stand on is no such thing: she is
+ * on it or beside it, never half inside it — 0.44 m into seed 5's knee-high
+ * wall was a wedge the step's exemption could not see (#843).
+ *
+ * Only {@link CollisionWorld.nearestClear}'s squeeze, and the depth that asks
+ * whether there is one, set lean-ons aside: `resolve` still pushes off them
+ * exactly as before, so a seat between two arms is sat in as it was.
+ */
+function leansOn(collider: Readonly<SolidHeights>, x: number, z: number, leanCeiling: number): boolean {
+  if (!collider.topIsAbsolute || standableTop(collider)) return false;
+  return solidTopAt(collider, x, z) <= leanCeiling;
+}
+
+/**
  * **The highest top a grounded mover may step up onto at `(x, z)`**, world Y —
  * or nothing, for a mover that is not stepping (in the air, standing still,
  * brushing past rather than walking into something, or a member of the crowd,
@@ -1158,6 +1179,29 @@ export type StepCeiling = (x: number, z: number) => number;
  * in exact contact.
  */
 const PINCH_TOLERANCE = 1e-4;
+
+/**
+ * **Two tops this close in height are the same top**, metres — the
+ * standing question {@link CollisionWorld.nearestClear} asks with `onTop`:
+ * float noise between the height a top was found at and the height asked.
+ */
+const TOP_MATCH = 1e-3;
+
+/**
+ * **How far inside a top's edge a stand on it is sought**, metres — so the
+ * place {@link CollisionWorld.nearestClear} finds is on the top by
+ * {@link CollisionWorld.highestTopAt}'s own rule, not on its rim by a
+ * rounding error.
+ */
+const KEEP_IN_INSET = 0.01;
+
+/**
+ * **How far {@link CollisionWorld.resolveMovement} looks for a way out of a
+ * squeeze**, metres. Seed 5's slot between a wall and two bushes is closed for
+ * 2.65 m either side of its middle; past this she is pushed as before and the
+ * wedge rescue (`Player`) puts her down.
+ */
+const SQUEEZE_REACH = 3;
 
 /**
  * The speed, in metres per second, at which a *deep* overlap (see
@@ -3179,6 +3223,46 @@ export class CollisionWorld {
       position.z += stepZ;
       feet = feetY ?? position.y;
       const sectionY = rising === 0 ? feet : feet - rising * (1 - (step + 1) / steps);
+      // **Already in something: out by the nearest way that goes through
+      // nothing** (#843). A piece that begins clear is pushed, and the pinch
+      // guard below keeps it clear — she stops at the mouth of a slot she
+      // does not fit, so nothing but this branch ever has to get her out of
+      // one. A piece that begins inside something (come down into a crack, a
+      // solid moved into her, a step's reach gone from under her) is where
+      // the pushes fail: between two solids closer than she is wide each
+      // push lands her in the other, and they settle with her still in both
+      // — seed 5's wall and bush held her 0.244 m into the bush on every
+      // frame. So the pushes are not asked: {@link nearestClear} is, exactly,
+      // and she goes there at the escort's pace (shallow at once, deep at
+      // {@link MAX_DEPENETRATION_SPEED}) along a way that deepens nothing she
+      // is in and touches nothing she is not. Nowhere within reach, she is
+      // pushed as she always was, and the wedge rescue has the last word.
+      // What she leans on (a seat's arms) is no squeeze ({@link leansOn}).
+      const leans = (x: number, z: number): number => stepCeilingAt(x, z, feet);
+      const squeezed =
+        depthBefore > PINCH_TOLERANCE
+          ? this.deepestSolidOverlap(this.squeezeFrom.set(fromX, position.y, fromZ), radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans)
+          : 0;
+      if (squeezed > PINCH_TOLERANCE) {
+        const away = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, Number.NaN, undefined, leans);
+        if (Number.isFinite(away)) {
+          this.squeezeOut(position, away, stepDt);
+          corrected = corrected || away > 0;
+          escorting = escorting || away > SHALLOW_OVERLAP;
+          const after = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans);
+          if (after > squeezed + PINCH_TOLERANCE) {
+            // The step took her deeper than the way out could undo: the
+            // step is not taken, and the way out is asked from where she was.
+            position.x = fromX;
+            position.z = fromZ;
+            const back = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, Number.NaN, undefined, leans);
+            if (Number.isFinite(back)) this.squeezeOut(position, back, stepDt);
+          }
+          depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
+          onStep?.(position);
+          continue;
+        }
+      }
       let result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
       // **The pinch guard: a step may not leave her deeper in stone than it
       // found her.** `resolve` pushes out of each collider in turn, twice.
@@ -3323,9 +3407,11 @@ export class CollisionWorld {
     feetY = position.y,
     anyWidth = false,
     sectionY = feetY,
+    leanCeiling?: StepCeiling,
   ): number {
     let deepest = 0;
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
+    const leanHere = leanCeiling ? leanCeiling(position.x, position.z) : -Infinity;
     // Only what reaches within her radius can overlap her: the gathered few,
     // or every collider when the gather would be too wide to be worth it.
     const gathered = this.gatherNear(position.x, position.z, radius);
@@ -3337,6 +3423,7 @@ export class CollisionWorld {
       const depth = minimum - Math.hypot(sectionX(circle, position.x, sectionY) - circle.x, sectionZ(circle, position.z, sectionY) - circle.z);
       if (depth <= deepest) continue;
       if (contactWith(circle, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
+      if (leansOn(circle, position.x, position.z, leanHere)) continue;
       deepest = depth;
     }
     for (const wall of walls) {
@@ -3353,16 +3440,191 @@ export class CollisionWorld {
         Math.hypot(px - (wall.x1 + ax * t), pz - (wall.z1 + az * t));
       if (depth <= deepest) continue;
       if (contactWith(wall, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
+      if (leansOn(wall, position.x, position.z, leanHere)) continue;
       deepest = depth;
     }
     for (const box of boxes) {
       const depth = boxDepth(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY), radius);
       if (depth <= deepest) continue;
       if (contactWith(box, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
+      if (leansOn(box, position.x, position.z, leanHere)) continue;
       deepest = depth;
     }
     return deepest;
   }
+
+  /**
+   * **The nearest place a body of `radius` at `position` is clear of
+   * everything solid to her, and that she can get to without passing through
+   * anything** — no further than `reach`, written into `out`, its distance
+   * returned (`Infinity`, and `out` untouched, where there is none within
+   * reach). Solid by exactly {@link deepestSolidOverlap}'s rule, asked with
+   * the same arguments, so "clear" here is "clear" there.
+   *
+   * The one least-distance answer to a squeeze (`world/squeeze.ts` has the
+   * geometry and why it is exact): `resolveMovement` asks it when its pushes
+   * settle with her still in something, and every standing question in
+   * `standing.ts` asks it in place of running those pushes and hoping.
+   *
+   * `onTop`, where given, is a top she is to *stand* on: the answer must also
+   * put her centre over a top of that height, as {@link highestTopAt} counts
+   * one — a perch held up by nothing but her body's edge is not a stand
+   * (#849: lifted onto a carriage's roof by its edge, every step a drop into
+   * the crack). `accept` has the last word on any place, for a caller with a
+   * rule of its own (`nearestFit`: on her own floor's level). `leanCeiling`
+   * sets aside what she leans on rather than stands in ({@link leansOn}), here
+   * and in {@link deepestSolidOverlap} alike.
+   *
+   * The soft park edge counts as a wall where it is pushing her, and as a
+   * place she may not be put anywhere else.
+   */
+  nearestClear(
+    position: Vector3,
+    radius: number,
+    reach: number,
+    out: { x: number; z: number },
+    clearance = 0,
+    stepCeiling?: StepCeiling,
+    moverHeight = 0,
+    feetY = position.y,
+    anyWidth = false,
+    sectionY = feetY,
+    onTop = Number.NaN,
+    accept?: (x: number, z: number) => boolean,
+    leanCeiling?: StepCeiling,
+  ): number {
+    const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
+    const px = position.x;
+    const pz = position.z;
+    const leanHere = leanCeiling ? leanCeiling(px, pz) : -Infinity;
+    const holds = (solid: Readonly<SolidHeights>): boolean =>
+      contactWith(solid, position, clearance, stepHere, moverHeight, feetY, anyWidth) === 'solid' && !leansOn(solid, px, pz, leanHere);
+    const gathered = this.gatherNear(px, pz, radius + reach);
+    const circles = gathered ? this.nearCircles : this.circles;
+    const walls = gathered ? this.nearWalls : this.walls;
+    const boxes = gathered ? this.nearBoxes : this.boxes;
+    const solids = this.squeezeSolids;
+    const keepIns = this.squeezeKeepIns;
+    let n = 0;
+    let k = 0;
+    const solidCore = (): Core => (solids[n] ??= makeCore());
+    const keepInCore = (): Core => (keepIns[k] ??= makeCore());
+    const standing = !Number.isNaN(onTop);
+    const topHere = (solid: Readonly<SolidHeights>): boolean => {
+      if (!standing || !solid.topIsAbsolute || !standableTop(solid)) return false;
+      return Math.abs(solidTopAt(solid, px, pz) - onTop) <= TOP_MATCH;
+    };
+    for (const circle of circles) {
+      const cx = circle.x + sectionShiftX(circle, sectionY);
+      const cz = circle.z + sectionShiftZ(circle, sectionY);
+      const r = circle.radius + radius;
+      if (Math.hypot(px - cx, pz - cz) - r < reach && holds(circle)) {
+        setPoint(solidCore(), cx, cz, r);
+        n += 1;
+      }
+      if (topHere(circle)) {
+        const half = Number.isNaN(circle.topHalf) ? circle.radius : Math.min(circle.radius, circle.topHalf);
+        setPoint(keepInCore(), circle.x + sectionShiftX(circle, onTop), circle.z + sectionShiftZ(circle, onTop), Math.max(half - KEEP_IN_INSET, 0));
+        k += 1;
+      }
+    }
+    for (const wall of walls) {
+      const sx = sectionShiftX(wall, sectionY);
+      const sz = sectionShiftZ(wall, sectionY);
+      const r = wall.halfThickness + radius;
+      const core = solidCore();
+      setSegment(core, wall.x1 + sx, wall.z1 + sz, wall.x2 + sx, wall.z2 + sz, r);
+      if (coreDistance(core, px, pz) - r < reach && holds(wall)) n += 1;
+      if (topHere(wall)) {
+        const tx = sectionShiftX(wall, onTop) + wall.topShiftX;
+        const tz = sectionShiftZ(wall, onTop) + wall.topShiftZ;
+        const half = Number.isNaN(wall.topHalf) ? wall.halfThickness : Math.min(wall.halfThickness, wall.topHalf);
+        setSegment(keepInCore(), wall.x1 + tx, wall.z1 + tz, wall.x2 + tx, wall.z2 + tz, Math.max(half - KEEP_IN_INSET, 0));
+        k += 1;
+      }
+    }
+    for (const box of boxes) {
+      const sx = sectionShiftX(box, sectionY);
+      const sz = sectionShiftZ(box, sectionY);
+      const r = box.rounding + radius;
+      const core = solidCore();
+      setRect(core, box.cx + sx, box.cz + sz, box.halfX, box.halfZ, box.cos, box.sin, r);
+      if (coreDistance(core, px, pz) - r < reach && holds(box)) n += 1;
+      if (topHere(box)) {
+        const inset = Math.max(KEEP_IN_INSET - box.rounding, 0);
+        setRect(
+          keepInCore(),
+          box.cx + sectionShiftX(box, onTop),
+          box.cz + sectionShiftZ(box, onTop),
+          Math.max(box.halfX - inset, 0),
+          Math.max(box.halfZ - inset, 0),
+          box.cos,
+          box.sin,
+          Math.max(box.rounding - KEEP_IN_INSET, 0),
+        );
+        k += 1;
+      }
+    }
+    if (standing && k === 0) return Infinity;
+    const squeeze = this.squeeze;
+    squeeze.solidCount = n;
+    squeeze.keepInCount = k;
+    // The park edge, where it pushes: the half-plane its gradient says is in
+    // (`resolveAmong`'s own reading of it).
+    const edgeGap = this.boundaryShortfall(px, pz, radius);
+    squeeze.edgeNeed = Number.NaN;
+    if (edgeGap !== null) {
+      const e = 0.25;
+      const gx = this.bounds.distanceToEdge(px + e, pz) - this.bounds.distanceToEdge(px - e, pz);
+      const gz = this.bounds.distanceToEdge(px, pz + e) - this.bounds.distanceToEdge(px, pz - e);
+      const length = Math.hypot(gx, gz);
+      if (length > 1e-9) {
+        squeeze.edgeX = gx / length;
+        squeeze.edgeZ = gz / length;
+        squeeze.edgeNeed = radius - edgeGap;
+      }
+    }
+    const edged = !Number.isNaN(squeeze.edgeNeed);
+    squeeze.accept = (x, z) =>
+      (edged || this.clearOfBoundary(x, z, radius)) &&
+      (!standing || Math.abs(this.highestTopAt(x, z, onTop + TOP_MATCH) - onTop) <= TOP_MATCH) &&
+      (accept ? accept(x, z) : true);
+    const found = nearestClearPoint(px, pz, reach, squeeze, out);
+    squeeze.accept = undefined;
+    return found;
+  }
+
+  /** Where {@link resolveMovement}'s way out of a squeeze leads, and where the piece it is asked for began, reused call to call. */
+  private readonly squeezeTarget = { x: 0, z: 0 };
+  private readonly squeezeFrom = new Vector3();
+
+  /**
+   * Along the way out to {@link squeezeTarget}, `away` metres off: all of it
+   * for ordinary contact, the escort's pace for more ({@link SHALLOW_OVERLAP},
+   * {@link MAX_DEPENETRATION_SPEED}) — the pace `resolve` gets her out of a
+   * deep overlap at, so a way out is no faster or slower than a push.
+   */
+  private squeezeOut(position: Vector3, away: number, dt: number): void {
+    if (!(away > 0)) return;
+    const allowed = away <= SHALLOW_OVERLAP ? away : Math.min(away, MAX_DEPENETRATION_SPEED * dt);
+    const t = allowed / away;
+    position.x += (this.squeezeTarget.x - position.x) * t;
+    position.z += (this.squeezeTarget.z - position.z) * t;
+  }
+
+  /** {@link nearestClear}'s solids, keep-ins and question, reused call to call. */
+  private readonly squeezeSolids: Core[] = [];
+  private readonly squeezeKeepIns: Core[] = [];
+  private readonly squeeze: Squeeze = {
+    solids: this.squeezeSolids,
+    solidCount: 0,
+    keepIns: this.squeezeKeepIns,
+    keepInCount: 0,
+    edgeX: 0,
+    edgeZ: 0,
+    edgeNeed: Number.NaN,
+    accept: undefined,
+  };
 
   /** Scratch {@link gatherNear} fills: reused by every call, never handed out past the query that filled it. */
   private readonly nearCircles: CircleCollider[] = [];

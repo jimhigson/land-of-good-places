@@ -2293,7 +2293,7 @@ export class Player implements GameSystem {
   private comeDownOn(before: number, groundY: number): number {
     this.flightHighest = Math.max(this.flightHighest, before);
     if (this.verticalVelocity >= 0) return groundY;
-    const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
+    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY);
     if (floor !== null && floor > groundY) return floor;
     // …and if a crack holds her anyway, out onto what holds her.
     const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);
