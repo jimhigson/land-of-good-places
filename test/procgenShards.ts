@@ -102,6 +102,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/keeb-kerb-keychain.test.ts',
     'test/arcade/arcadeRoom.test.ts',
     'test/arcade/wildKeebKerb.test.ts',
+    // The claw machine's own game, pure state: milliseconds.
+    'test/arcade/clawGame.test.ts',
     'test/store/live-look.test.ts',
     'test/store/overlay-pause.test.ts',
     'test/store/save-flags-round-trip.test.ts',

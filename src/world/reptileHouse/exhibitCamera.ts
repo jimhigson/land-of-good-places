@@ -1,5 +1,6 @@
-import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Raycaster, Sphere, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type Material, type Object3D } from 'three';
-import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
+import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Ray, Raycaster, Sphere, Vector3, type BufferAttribute, type BufferGeometry, type InterleavedBufferAttribute, type Intersection, type Material, type Object3D } from 'three';
+import { cutPieces, piecesOf, worthCutting } from './occluderPieces';
+import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_SHOT_ZOOM_MAX, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
 import { cameraFocusLift, type IsoCamera } from '../../core/IsoCamera';
 import type { CollisionWorld } from '../Collision';
 import { REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_WALL_HEIGHT } from './layout';
@@ -74,6 +75,16 @@ export const EXHIBIT_SHOT_EASE_OUT = 0.9;
  * CONTROL rule).
  */
 export const EXHIBIT_SHOT_EASE_CANCEL = 0.45;
+/**
+ * Where along the way in a shot that hides her ({@link ShotRules.herHidden})
+ * she starts to dissolve, and where she is gone — and, mirrored, where she is
+ * back on the way home. Over the middle of the flight: by the time the eye is
+ * low behind her head she is gone, and she is whole again well before the
+ * picture is the park's. (Switched off at a single point instead, she filled
+ * the bottom of the frame one frame and was gone the next.)
+ */
+export const HER_FADE_FROM = 0.2;
+export const HER_FADE_TO = 0.6;
 /** The least time the shot holds once it has landed — every reaction is about two seconds. */
 export const EXHIBIT_SHOT_HOLD = 2.6;
 /**
@@ -83,6 +94,14 @@ export const EXHIBIT_SHOT_HOLD = 2.6;
 const SOLVE_BUDGET_MS = 4;
 /** Milliseconds a frame of background warming may take, while no shot is wanted. */
 const WARM_BUDGET_MS = 2;
+/**
+ * Milliseconds of solving per frame for a stepwise shot's press ({@link ShotRules.stepwise}): the
+ * warm-up's slice, not {@link SOLVE_BUDGET_MS}. Its scene stands still while it is solved, so a
+ * thinner slice costs only how soon the move starts. Under the phone stand-in's 4x CPU throttle the
+ * arcade's frame is 4–6 ms before any solving, and with a 4 ms slice on it the claw machine's press
+ * (#825) made frames of 9–11 ms; at 1x its whole re-check is a few milliseconds either way.
+ */
+const FINE_SOLVE_BUDGET_MS = WARM_BUDGET_MS;
 /** A remembered eye is tried first when she presses from within this many metres of where it was solved. */
 const REMEMBER_WITHIN = 0.6;
 const now = (): number => performance.now();
@@ -185,7 +204,33 @@ export interface ShotRules {
    * came out at a lens a hundred and thirty-five degrees tall, the owl a few
    * pixels across — seen on the PR preview, 25 Oct 2026.)
    */
-  readonly contain?: { readonly points: readonly Vector3[]; readonly margin: number };
+  readonly contain?: {
+    readonly points: readonly Vector3[];
+    /**
+     * Points of **something drawn** that is not a subject, held to the lens
+     * as a subject's corners are (perspective and all) rather than to the
+     * label test `points` get. The claw machine's glass case (#825): its top
+     * front corners are the nearest to the eye and reach widest on screen,
+     * and held as `points` — measured flat, at the focus — a close-up framed
+     * to fill an upright phone cut the case's sides off (corners at 1.07 of
+     * the half-frame).
+     */
+    readonly drawn?: readonly Vector3[];
+    readonly margin: number;
+  };
+  /**
+   * **The frame is filled by what {@link contain} holds**, not only holding
+   * it: the shot may frame as tight as a composed shot's own ceiling
+   * (`CAMERA_SHOT_ZOOM_MAX`, past the pinch's `CAMERA_ZOOM_MAX`), and an eye
+   * from which even that leaves it small in the middle of the picture is
+   * turned down rather than clamped short. The claw machine (#825): Jim asked
+   * for the camera to *"zoom in on the game"*, and at the pinch's ceiling its
+   * case was 56% of a landscape frame's height (it asks a zoom of 8.0–9.3 on a
+   * 1280×800 screen, measured; moving the eye nearer does not change that —
+   * the zoom is the framing at the focus, and a nearer eye only widens the
+   * lens).
+   */
+  readonly fill?: boolean;
   /**
    * **The fan stands round her, from her back** — the eyes tried are behind
    * her and over her shoulders by her own facing, not round the subjects'
@@ -211,6 +256,32 @@ export interface ShotRules {
    * subjects as they move, at {@link LIVE_FOCUS_HALF_LIFE}.
    */
   readonly breath?: (seconds: number, out: ShotBreath) => ShotBreath;
+  /**
+   * **She is not drawn while the shot is in** — the caller fades her out as
+   * {@link ExhibitCamera.herShown} says — so her body blocks no sightline
+   * and fills none of the frame, and the eye may stand where she does. The
+   * arcade's claw machine (#825) is played at arm's length and she is as tall
+   * as it is: from every eye that could see into its case over her shoulder,
+   * her hat and hair covered half the glass (measured: 52%, from the best of
+   * them). Jim asked for the camera to *"zoom in on the game"*.
+   */
+  readonly herHidden?: boolean;
+  /**
+   * **Solved a slice at a time even without a spread**, and in finer slices
+   * than story time's: paused every few candidates, after every candidate's
+   * own clearance, every sightline's five rays and every sample of the way
+   * there ({@link FINE_CANDIDATES_PER_STEP}, {@link FINE_SIGHTLINES_PER_STEP},
+   * {@link FINE_APPROACH_SAMPLES_PER_STEP}).
+   * For a scene that stands still while it is solved: the claw machine's
+   * (#825) — she is held at the controls and nothing in the room moves —
+   * whose first solve read the room in one step and judged candidates in
+   * steps of 100 ms and more, and in story time's slices still 8–22 ms under
+   * the phone stand-in's 4x throttle (a slice of ten samples of the way there
+   * is sixty rays beside the machine). An
+   * exhibit's is never stepwise: its animals move, and pausing where it reads
+   * them would change the eye it chooses (see {@link solveExhibitShotSteps}).
+   */
+  readonly stepwise?: boolean;
 }
 
 /**
@@ -568,8 +639,16 @@ function robustlySeen(eye: Vector3, target: Vector3, occluders: OccluderSet, rep
  */
 const SIGHTLINES_PER_STEP = 12;
 
+/**
+ * Sightlines between yields for a finely stepped solve ({@link ShotRules.stepwise}):
+ * one target's five ({@link robustlySeen}).
+ */
+const FINE_SIGHTLINES_PER_STEP = 5;
+
 /** How many candidate eyes a solve frames before it yields. */
 const CANDIDATES_PER_STEP = 40;
+/** And a finely stepped one ({@link ShotRules.stepwise}). */
+const FINE_CANDIDATES_PER_STEP = 10;
 
 /** How many times finer the spread a passing candidate is confirmed on ({@link ShotRules.spread}). */
 const SPREAD_CONFIRM = 6;
@@ -584,9 +663,10 @@ const SPREAD_FROM = 2000;
  * target's result. Equivalent to {@link sightlinesPass} over all of them,
  * without casting the rays that cannot change the answer — and, for a
  * `stepwise` solve ({@link solveExhibitShotSteps}), a step at a time,
- * yielding every {@link SIGHTLINES_PER_STEP} sightlines.
+ * yielding every `perStep` sightlines ({@link SIGHTLINES_PER_STEP}, or
+ * {@link FINE_SIGHTLINES_PER_STEP}).
  */
-function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders: OccluderSet, stepwise: boolean, report?: SolveReport, order?: number[]): Generator<void, boolean[] | null> {
+function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders: OccluderSet, stepwise: boolean, report?: SolveReport, order?: number[], perStep = SIGHTLINES_PER_STEP): Generator<void, boolean[] | null> {
   const seen: boolean[] = targets.map(() => false);
   let cast = 0;
   for (const [index, target] of targets.entries()) {
@@ -594,7 +674,7 @@ function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders:
     if (!robustlySeen(eye, target.point, occluders, report, target.owner)) return null;
     seen[index] = true;
     cast += 5;
-    if (stepwise && cast >= SIGHTLINES_PER_STEP) {
+    if (stepwise && cast >= perStep) {
       cast = 0;
       yield;
     }
@@ -613,7 +693,7 @@ function* shotSeesSteps(eye: Vector3, targets: readonly ShotTarget[], occluders:
     const blocker = firstBlocker(eye, target.point, occluders, target.owner);
     const edge = firstBlocker(eye, whole.edge, occluders, target.owner);
     cast += 2;
-    if (stepwise && cast >= SIGHTLINES_PER_STEP) {
+    if (stepwise && cast >= perStep) {
       cast = 0;
       yield;
     }
@@ -756,6 +836,16 @@ export function collectOccluders(roots: readonly Object3D[], ignore: readonly Ob
         spheres.push(worldSphere(proxy));
         meshOwners.push(owner);
       }
+    } else if (piecesOf(mesh.geometry)) {
+      // Cut into pieces ahead of time (`occluderPieces.ts`): the same triangles, each piece
+      // culled on its own bounds, held where the mesh is now like any other.
+      // Each piece culled here by the whole's sphere, as the whole would be: its own bounds
+      // only rule pieces out after that (`withinReach`, and three's own culls).
+      for (const piece of pieceProxies(mesh)) {
+        expanded.push(piece);
+        spheres.push(piece.whole.sphere);
+        meshOwners.push(owner);
+      }
     } else {
       // Where it is now, held: a solve spreads over frames while a child sways or an animal
       // breathes, and its answer must be the scene's as it stood when it began, not a race
@@ -801,6 +891,103 @@ function instanceProxies(mesh: InstancedMesh): Mesh[] {
   }
   PROXIES.set(mesh, { version: mesh.instanceMatrix.version, count: mesh.count, world: mesh.matrixWorld.clone(), proxies });
   return proxies;
+}
+
+/** Per-piece stand-ins for a cut mesh, kept while it stands where it did: new ones, never moved ones, if it has moved. */
+const PIECE_PROXIES = new WeakMap<Mesh, { pieces: readonly BufferGeometry[]; world: Matrix4; proxies: PieceProxy[] }>();
+/** Each piece stand-in's world box, padded a hair for rounding — for {@link withinReach}. */
+const PIECE_BOXES = new WeakMap<Mesh, Box3>();
+
+function pieceProxies(mesh: Mesh): PieceProxy[] {
+  const pieces = piecesOf(mesh.geometry) ?? [];
+  const cached = PIECE_PROXIES.get(mesh);
+  if (cached && cached.pieces === pieces && cached.world.equals(mesh.matrixWorld)) return cached.proxies;
+  const name = mesh.name || mesh.parent?.name || '';
+  const whole = new WholeCull(mesh);
+  const proxies = pieces.map((piece) => {
+    const proxy = new PieceProxy(piece, mesh.material, whole);
+    proxy.name = name;
+    proxy.matrixAutoUpdate = false;
+    proxy.matrixWorldAutoUpdate = false;
+    proxy.matrixWorld.copy(mesh.matrixWorld);
+    if (piece.boundingBox) PIECE_BOXES.set(proxy, piece.boundingBox.clone().applyMatrix4(proxy.matrixWorld).expandByScalar(BOX_PAD));
+    return proxy;
+  });
+  PIECE_PROXIES.set(mesh, { pieces, world: mesh.matrixWorld.clone(), proxies });
+  return proxies;
+}
+
+const SCRATCH_RAY = new Ray();
+const SCRATCH_SPHERE_HIT = new Vector3();
+
+/**
+ * **A cut mesh's own culls, as three makes them** (`Mesh.raycast`): its
+ * bounding sphere in the world, with the ray's reach, then its bounding box
+ * along the ray carried into its own space — the same arithmetic on the same
+ * numbers, so a piece is tried exactly when the whole would have been.
+ */
+class WholeCull {
+  readonly mesh: Mesh;
+  /** The whole's world sphere, worked out once as three works it out every time. */
+  readonly sphere: Sphere;
+  readonly inverse: Matrix4;
+
+  constructor(mesh: Mesh) {
+    this.mesh = mesh;
+    this.sphere = worldSphere(mesh);
+    this.inverse = mesh.matrixWorld.clone().invert();
+  }
+
+  passes(raycaster: Raycaster): boolean {
+    const ray = SCRATCH_RAY.copy(raycaster.ray).recast(raycaster.near);
+    if (!this.sphere.containsPoint(ray.origin)) {
+      if (ray.intersectSphere(this.sphere, SCRATCH_SPHERE_HIT) === null) return false;
+      if (ray.origin.distanceToSquared(SCRATCH_SPHERE_HIT) > (raycaster.far - raycaster.near) ** 2) return false;
+    }
+    // Read when asked, as three reads it: a box worked out since counts from then.
+    const box = this.mesh.geometry.boundingBox;
+    return box === null || SCRATCH_RAY.copy(raycaster.ray).applyMatrix4(this.inverse).intersectsBox(box);
+  }
+}
+
+/** One piece of a cut mesh, tried only where the whole would have been ({@link WholeCull}). */
+class PieceProxy extends Mesh {
+  readonly whole: WholeCull;
+
+  constructor(piece: BufferGeometry, material: Mesh['material'], whole: WholeCull) {
+    super(piece, material);
+    this.whole = whole;
+  }
+
+  override raycast(raycaster: Raycaster, intersects: Intersection[]): void {
+    if (this.whole.passes(raycaster)) super.raycast(raycaster, intersects);
+  }
+}
+
+/**
+ * **Every big mesh in `root`, cut into pieces** (`occluderPieces.ts`), a
+ * slice at a time — for a director to run ahead of its solves
+ * ({@link ExhibitCamera.prepare}). Hidden meshes too: the claw machine's
+ * moving parts are drawn only while she plays.
+ */
+function* cutHall(root: Object3D): Generator<void, void> {
+  const users = new Map<BufferGeometry, Mesh[]>();
+  root.traverse((child) => {
+    if (!(child instanceof Mesh) || child instanceof InstancedMesh || !worthCutting(child)) return;
+    const meshes = users.get(child.geometry) ?? [];
+    meshes.push(child);
+    users.set(child.geometry, meshes);
+  });
+  yield;
+  for (const [geometry, meshes] of users) {
+    yield* cutPieces(geometry);
+    yield;
+    // Each user's stand-ins made now, a slice at a time, and not in a solve's first step.
+    for (const mesh of meshes) {
+      pieceProxies(mesh);
+      yield;
+    }
+  }
 }
 
 /**
@@ -890,7 +1077,7 @@ export function firstBlocker(eye: Vector3, target: Vector3, occluders: OccluderS
   RAYCASTER.near = 0;
   // A hair short of the target, so the far side of a thin animal is never "in front" of it.
   RAYCASTER.far = Math.max(0, length - 0.05);
-  const hit = RAYCASTER.intersectObjects(candidates, false)[0];
+  const hit = RAYCASTER.intersectObjects(withinReach(candidates, RAYCASTER.far), false)[0];
   return hit ? { name: hit.object.name || hit.object.parent?.name || '(unnamed)', owner: whose.get(hit.object) ?? -1 } : null;
 }
 
@@ -902,9 +1089,38 @@ export function eyeTooClose(eye: Vector3, occluders: OccluderSet, clearance = EY
   RAYCASTER.far = clearance;
   for (const direction of DIRECTIONS) {
     RAYCASTER.set(eye, direction);
-    if (RAYCASTER.intersectObjects(nearby, false).length > 0) return true;
+    const reached = withinReach(nearby, clearance);
+    if (reached.length > 0 && RAYCASTER.intersectObjects(reached, false).length > 0) return true;
   }
   return false;
+}
+
+const SCRATCH_ENTRY = new Vector3();
+/** A millimetre's thousandth: room for rounding in a box carried into the world, so nothing on its face is missed. */
+const BOX_PAD = 1e-6;
+
+/**
+ * **The meshes `RAYCASTER`'s ray can meet within `far`** — the same hits,
+ * found sooner. three.js culls a mesh by its sphere within `far`, then by its
+ * box along the whole infinite ray, and then tries every triangle: a short
+ * ray beside the claw machine (an eye's clearance, 0.3–0.6 m) passed the box
+ * of every piece of the cabinet behind it and tried them all. Here a piece
+ * (`occluderPieces.ts`, its world box worked out once, {@link PIECE_BOXES})
+ * is kept if the ray starts in its box or enters it within `far`; a triangle
+ * it hits within `far` is inside that box, so no hit is lost, and the order
+ * of the meshes kept is theirs — the nearest hit, and a tie's winner, are the
+ * ones three would have found. Anything else is kept as it is: worked out per
+ * solve for every mesh, the boxes cost the Reptile House more than they saved.
+ */
+function withinReach(meshes: readonly Mesh[], far: number): Mesh[] {
+  const ray = RAYCASTER.ray;
+  return meshes.filter((mesh) => {
+    const box = PIECE_BOXES.get(mesh);
+    if (!box) return true;
+    if (box.containsPoint(ray.origin)) return true;
+    const entry = ray.intersectBox(box, SCRATCH_ENTRY);
+    return entry !== null && entry.distanceTo(ray.origin) <= far + BOX_PAD;
+  });
 }
 
 /** Whether a world point is inside the room's walls, clear of them by `margin`. */
@@ -987,7 +1203,7 @@ export function screenShare(camera: IsoCamera, eye: Vector3, focus: Vector3, zoo
  */
 export function screenExtent(camera: IsoCamera, eye: Vector3, focus: Vector3, zoom: number, box: Box3): { share: number; span: number } {
   const aspect = camera.camera.aspect;
-  const halfHeight = cameraViewHalfHeight(aspect) / Math.min(CAMERA_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, zoom));
+  const halfHeight = cameraViewHalfHeight(aspect) / Math.min(CAMERA_SHOT_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, zoom));
   const lens = SCRATCH_LENS;
   lens.fov = (2 * Math.atan(halfHeight / eye.distanceTo(focus)) * 180) / Math.PI;
   lens.aspect = aspect;
@@ -1141,7 +1357,10 @@ export function* solveExhibitShotSteps(
    * of fifteen exhibits moved from main's eye — the skink by 0.35 m — and
    * varied run to run with the real clock.)
    */
-  const stepwise = (rules.spread ?? 0) > 0;
+  const stepwise = (rules.spread ?? 0) > 0 || rules.stepwise === true;
+  /** Paused after every few rays, not every few dozen ({@link ShotRules.stepwise}). */
+  const finely = rules.stepwise === true;
+  const sightlinesPerStep = finely ? FINE_SIGHTLINES_PER_STEP : SIGHTLINES_PER_STEP;
   const middles = subjectOf(subjects);
   const box = middles.box;
   // A subject seen as a whole is judged on its spread, not on a tube to its middle as well.
@@ -1163,13 +1382,15 @@ export function* solveExhibitShotSteps(
     }
   }
   const mutualRoots = [...owners.keys()];
-  if (body) owners.set(body, HER);
+  // Hidden while the shot is in, she is nothing in its way (`ShotRules.herHidden`).
+  const herBody = rules.herHidden ? null : body;
+  if (herBody) owners.set(herBody, HER);
   const ignore = [...(rules.mutual ? [] : subjects), ...cast, ...world.seeThrough];
   // **Everything the solve reads of the scene, as it stands this frame**: the occluders held where
   // they are (`collectOccluders`) and the whole subjects' drawn meshes frozen — so the eye it
   // chooses is this frame's answer, however many frames the solve then spreads over while the
   // listeners sway (two runs of one scene once chose two eyes).
-  const occluders = collectOccluders([world.hall, ...(body ? [body] : []), ...mutualRoots], ignore, owners);
+  const occluders = collectOccluders([world.hall, ...(herBody ? [herBody] : []), ...mutualRoots], ignore, owners);
   // The eye must not be inside her, either, but she is not something to keep
   // clear of by a hand's breadth — the shot is over her shoulder.
   const near = collectOccluders([world.hall, ...mutualRoots], ignore);
@@ -1191,6 +1412,7 @@ export function* solveExhibitShotSteps(
    */
   const drawn: Vector3[] = [];
   if (contain) {
+    drawn.push(...(contain.drawn ?? []));
     const sampled = new Set<number>();
     for (const target of targets) {
       if (target.whole && target.owner === target.whole.subject) {
@@ -1212,9 +1434,10 @@ export function* solveExhibitShotSteps(
   const zoomFrom = (eye: Vector3): number | null => {
     if (!contain) return framing;
     const fit = containZoom(world.camera, eye, focus, drawn, contain.points, contain.margin);
-    return fit < CAMERA_ZOOM_MIN ? null : Math.min(CAMERA_ZOOM_MAX, fit);
+    if (rules.fill && fit > CAMERA_SHOT_ZOOM_MAX) return null;
+    return fit < CAMERA_ZOOM_MIN ? null : Math.min(rules.fill ? CAMERA_SHOT_ZOOM_MAX : CAMERA_ZOOM_MAX, fit);
   };
-  const herBox = her ?? (body ? bodyBoxOf(body) : null);
+  const herBox = rules.herHidden ? null : (her ?? (herBody ? bodyBoxOf(herBody) : null));
 
   // "Behind her": along the line from the animals through her. Stood right
   // on top of the focus, her own back is the answer instead — and always,
@@ -1236,71 +1459,68 @@ export function* solveExhibitShotSteps(
   // Every candidate, cheapest-to-reject tests first, then in order of how
   // close each is to the shot we would draw by hand: the first that passes
   // everything is the best there is, so nothing after it is ever cast.
-  const candidates: { eye: Vector3; cost: number; zoom: number }[] = [];
-  let built = 0;
-  for (const swing of EYE_SWINGS) {
-    const bearing = behind + (swing * Math.PI) / 180;
-    for (const back of EYE_BACKS) {
-      /**
-       * Whether the floor under this bearing and distance is open — the same
-       * answer at every height, so asked once rather than once a height:
-       * `isClearCircle` walks every collider in the park, and asked for all
-       * 840 eyes it was most of the frame an exhibit's warm-up took on her
-       * first walk into the hall (a 63 ms frame, 33 ms of it here, measured on
-       * the shipped build). Asked lazily, at the first height that gets this
-       * far, so every eye still meets the tests in the order it always did —
-       * and asked again after a pause, when the world may have moved on.
-       */
-      let floorClear: boolean | null = null;
-      for (const height of EYE_HEIGHTS) {
-        // A step at a time: each eye is framed through a lens or three, and there are hundreds.
-        built += 1;
-        if (stepwise && built % CANDIDATES_PER_STEP === 0) {
-          yield;
-          floorClear = null;
+  const fan = function* (): Generator<void, { eye: Vector3; cost: number; zoom: number }[]> {
+    const candidates: { eye: Vector3; cost: number; zoom: number }[] = [];
+    let built = 0;
+    for (const swing of EYE_SWINGS) {
+      const bearing = behind + (swing * Math.PI) / 180;
+      for (const back of EYE_BACKS) {
+        /**
+         * Whether the floor under this bearing and distance is open — the same
+         * answer at every height, so asked once rather than once a height:
+         * `isClearCircle` walks every collider in the park, and asked for all
+         * 840 eyes it was most of the frame an exhibit's warm-up took on her
+         * first walk into the hall (a 63 ms frame, 33 ms of it here, measured on
+         * the shipped build). Asked lazily, at the first height that gets this
+         * far, so every eye still meets the tests in the order it always did —
+         * and asked again after a pause, when the world may have moved on.
+         */
+        let floorClear: boolean | null = null;
+        for (const height of EYE_HEIGHTS) {
+          // A step at a time: each eye is framed through a lens or three, and there are hundreds.
+          built += 1;
+          if (stepwise && built % (finely ? FINE_CANDIDATES_PER_STEP : CANDIDATES_PER_STEP) === 0) {
+            yield;
+            floorClear = null;
+          }
+          const out = start + back;
+          const eye = new Vector3(origin.x + Math.sin(bearing) * out, room.floorY + height, origin.z + Math.cos(bearing) * out);
+          if (!insideHall(eye, room)) {
+            if (report) report.outside += 1;
+            continue;
+          }
+          floorClear ??= world.collision.isClearCircle(eye.x, eye.z, EYE_FLOOR_CLEAR);
+          if (!floorClear) {
+            if (report) report.overSolid += 1;
+            continue;
+          }
+          const zoom = zoomFrom(eye);
+          if (zoom === null) {
+            if (report) report.uncontained += 1;
+            continue;
+          }
+          // Over her shoulder, not through her: how much of the frame she
+          // would fill, from this eye, at this shot's lens.
+          const share = herBox ? screenShare(world.camera, eye, focus, zoom, herBox) : 0;
+          if (report) report.herLeast = Math.min(report.herLeast ?? 1, share);
+          if (share > HER_SHARE_TO_SOLVE) {
+            if (report) report.herTooBig += 1;
+            continue;
+          }
+          // And big enough to see the reaction: the clamped zoom can only
+          // frame so tight, so a small animal wants the eye nearer.
+          const { span } = screenExtent(world.camera, eye, focus, zoom, box);
+          if (span < SUBJECT_SPAN_TO_SOLVE) {
+            if (report) report.tooSmall += 1;
+            continue;
+          }
+          candidates.push({ eye, zoom, cost: shotCost(swing, back, height, shotAngles(eye, focus).yawDegrees, rules.ideal) + share * 4 + Math.max(0, 0.35 - span) * 6 });
         }
-        const out = start + back;
-        const eye = new Vector3(origin.x + Math.sin(bearing) * out, room.floorY + height, origin.z + Math.cos(bearing) * out);
-        if (!insideHall(eye, room)) {
-          if (report) report.outside += 1;
-          continue;
-        }
-        floorClear ??= world.collision.isClearCircle(eye.x, eye.z, EYE_FLOOR_CLEAR);
-        if (!floorClear) {
-          if (report) report.overSolid += 1;
-          continue;
-        }
-        const zoom = zoomFrom(eye);
-        if (zoom === null) {
-          if (report) report.uncontained += 1;
-          continue;
-        }
-        // Over her shoulder, not through her: how much of the frame she
-        // would fill, from this eye, at this shot's lens.
-        const share = herBox ? screenShare(world.camera, eye, focus, zoom, herBox) : 0;
-        if (report) report.herLeast = Math.min(report.herLeast ?? 1, share);
-        if (share > HER_SHARE_TO_SOLVE) {
-          if (report) report.herTooBig += 1;
-          continue;
-        }
-        // And big enough to see the reaction: the clamped zoom can only
-        // frame so tight, so a small animal wants the eye nearer.
-        const { span } = screenExtent(world.camera, eye, focus, zoom, box);
-        if (span < SUBJECT_SPAN_TO_SOLVE) {
-          if (report) report.tooSmall += 1;
-          continue;
-        }
-        candidates.push({ eye, zoom, cost: shotCost(swing, back, height, shotAngles(eye, focus).yawDegrees, rules.ideal) + share * 4 + Math.max(0, 0.35 - span) * 6 });
       }
     }
-  }
-  candidates.sort((a, b) => a.cost - b.cost);
-  // The eye that worked last time from here goes first: every test still runs
-  // on it, so it is only ever a guess about where to start looking.
-  const preferredZoom = preferred && insideHall(preferred, room) ? zoomFrom(preferred) : null;
-  if (preferred && preferredZoom !== null && (!herBox || screenShare(world.camera, preferred, focus, preferredZoom, herBox) <= HER_SHARE_TO_SOLVE)) {
-    candidates.unshift({ eye: preferred.clone(), cost: -1, zoom: preferredZoom });
-  }
+    candidates.sort((a, b) => a.cost - b.cost);
+    return candidates;
+  };
 
   let best: { eye: Vector3; seen: boolean[]; cost: number; zoom: number } | null = null;
   /** The finer spread a passing candidate is confirmed on, sampled the first time one passes. */
@@ -1308,37 +1528,61 @@ export function* solveExhibitShotSteps(
   /** The order each spread's sightlines are asked in, kept from candidate to candidate ({@link firstFrom}). */
   const order = targets.map((_, index) => index);
   let fineOrder: number[] | null = null;
-  let tried = 0;
-  for (const { eye, cost, zoom } of candidates) {
-    if (tried > 0) yield;
-    tried += 1;
+  /** Every test on one eye, in the order they have always run: what it sees, or null when it is turned down. */
+  const judge = function* (eye: Vector3, zoom: number): Generator<void, boolean[] | null> {
     if (eyeTooClose(eye, near)) {
       if (report) report.tooClose += 1;
-      continue;
+      return null;
     }
-    const seen = yield* shotSeesSteps(eye, targets, occludersToward(occluders, eye, focus, sightReach), stepwise, report, order);
+    if (finely) yield;
+    const seen = yield* shotSeesSteps(eye, targets, occludersToward(occluders, eye, focus, sightReach), stepwise, report, order, sightlinesPerStep);
     if (!seen) {
       if (report) report.blocked += 1;
-      continue;
+      return null;
     }
     // And the way there and back: the eye sweeps down from the rig, and a
     // shot whose own approach crosses a wall, the log or a vine is no shot.
-    if (!(yield* approachClear(rig, { focus, ...shotAngles(eye, focus), zoom }, near, room, stepwise))) {
+    if (!(yield* approachClear(rig, { focus, ...shotAngles(eye, focus), zoom }, near, room, stepwise, finely ? FINE_APPROACH_SAMPLES_PER_STEP : APPROACH_SAMPLES_PER_STEP))) {
       if (report) report.approach += 1;
-      continue;
+      return null;
     }
     // Seen whole on the coarse spread, confirmed on a finer one before it is taken: sixteen points
     // can sit either side of the corner of a bookcase that a child's back is behind.
     if (rules.spread) {
       fine ??= [...judged(middles.targets), ...(yield* spreadTargets(subjects, rules.spread * SPREAD_CONFIRM, world.room.floorY, frozen, middlePoints))];
       fineOrder ??= fine.map((_, index) => index);
-      if (!(yield* shotSeesSteps(eye, fine, occludersToward(occluders, eye, focus, sightReach), stepwise, report, fineOrder))) {
+      if (!(yield* shotSeesSteps(eye, fine, occludersToward(occluders, eye, focus, sightReach), stepwise, report, fineOrder, sightlinesPerStep))) {
         if (report) report.unconfirmed += 1;
-        continue;
+        return null;
       }
     }
-    best = { eye, seen, cost, zoom };
-    break;
+    return seen;
+  };
+  let tried = 0;
+  // The eye that worked last time from here goes first, and on its own. Every test still runs on
+  // it, so it is only ever a guess about where to start looking; but when it passes it is the
+  // answer the fan would have given — it went first there too, and the first to pass is taken —
+  // so the fan is built only when it fails. Building it is most of what a re-check costs: 840
+  // eyes, each one's floor asked of the whole collision world and its framing measured (the claw
+  // machine's press at 4x CPU throttle, #825: `isClearCircle` and the lens, 2.5–4 ms of each of
+  // its first frames, for an eye the warm-up had already found).
+  const preferredZoom = preferred && insideHall(preferred, room) ? zoomFrom(preferred) : null;
+  if (preferred && preferredZoom !== null && (!herBox || screenShare(world.camera, preferred, focus, preferredZoom, herBox) <= HER_SHARE_TO_SOLVE)) {
+    tried += 1;
+    const eye = preferred.clone();
+    const seen = yield* judge(eye, preferredZoom);
+    if (seen) best = { eye, seen, cost: -1, zoom: preferredZoom };
+  }
+  if (!best) {
+    const candidates = yield* fan();
+    for (const { eye, cost, zoom } of candidates) {
+      if (tried > 0) yield;
+      tried += 1;
+      const seen = yield* judge(eye, zoom);
+      if (!seen) continue;
+      best = { eye, seen, cost, zoom };
+      break;
+    }
   }
   const clear = best ? 1 : 0;
   if (!best) return null;
@@ -1366,7 +1610,7 @@ export interface SolveReport {
   approach: number;
   herTooBig: number;
   tooSmall: number;
-  /** Eyes from which the frame could not hold everything {@link ShotRules.contain} asks for. */
+  /** Eyes from which the frame could not hold everything {@link ShotRules.contain} asks for — or, asked to ({@link ShotRules.fill}), fill the frame with it. */
   uncontained: number;
   /** Eyes that saw every whole subject on the coarse spread and not on the finer one ({@link SPREAD_CONFIRM}). */
   unconfirmed: number;
@@ -1398,7 +1642,7 @@ export function eyeOfPose(pose: Pose, out = new Vector3()): Vector3 {
  * in the room's space and clear of everything drawn — sampled on the same
  * blend {@link ExhibitCamera} drives, so it is the path the camera takes.
  */
-function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom, stepwise: boolean): Generator<void, boolean> {
+function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom, stepwise: boolean, perStep: number): Generator<void, boolean> {
   const scratch = { focus: new Vector3() };
   const eye = new Vector3();
   for (const [from, to] of [[rig, shot], [shot, rig]] as const) {
@@ -1407,7 +1651,7 @@ function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom
       if (!eyeInHallSpace(eye, room)) return false;
       if (eye.y < room.floorY + room.wallHeight + 3 && eyeTooClose(eye, near, APPROACH_CLEARANCE)) return false;
       // A step at a time, for a stepwise solve: every sample asks every drawn surface in the room.
-      if (stepwise && i % APPROACH_SAMPLES_PER_STEP === 0) yield;
+      if (stepwise && i % perStep === 0) yield;
     }
   }
   return true;
@@ -1415,6 +1659,8 @@ function* approachClear(rig: Pose, shot: Pose, near: OccluderSet, room: ShotRoom
 
 /** Approach samples between yields — each asks every drawn surface in the room ({@link eyeTooClose}). */
 const APPROACH_SAMPLES_PER_STEP = 10;
+/** And for a finely stepped solve ({@link ShotRules.stepwise}): one sample's six rays. */
+const FINE_APPROACH_SAMPLES_PER_STEP = 1;
 
 // ---------------------------------------------------------------- director
 
@@ -1469,6 +1715,91 @@ function blendPose(from: Pose, to: Pose, t: number, out: { focus: Vector3 }): Po
 
 type Phase = 'idle' | 'in' | 'hold' | 'out';
 
+/**
+ * **Everything judging an eye reads, for a shot whose scene stands still** ({@link ShotRules.stepwise},
+ * her hidden, nothing mutual, no spread — the claw machine's, #825), as identities and numbers in a
+ * fixed order; null for any other shot. Two readings equal item for item ({@link sameReading}) mean an
+ * eye judged against one sees exactly what it saw when judged against the other, so its answer can be
+ * taken without casting a ray: the same occluders — every drawn mesh `collectOccluders` would collect
+ * from the hall, where it stands, its geometry, its contents' versions, its bounds as three culls by
+ * them (stale ones included), the faces it is hit on, its instances — the same subjects where they
+ * stand, the same feet, the same rules and room, and the camera's zoom (the rig the eye comes down
+ * from), aspect and near plane (the lens). Her body is not read: the shot hides her. A skinned or
+ * morphing mesh is posed by more than its matrix, so a hall holding one is never read (null).
+ */
+export function judgedReading(world: ShotWorld, subjects: readonly Object3D[], cast: readonly Object3D[], feet: Vector3, rules: ShotRules): unknown[] | null {
+  if (rules.stepwise !== true || rules.herHidden !== true || rules.mutual === true || (rules.spread ?? 0) > 0) return null;
+  const camera = world.camera;
+  const reading: unknown[] = [JSON.stringify(rules), JSON.stringify(world.room), feet.x, feet.y, feet.z, camera.targetZoom, camera.camera.aspect, camera.camera.near];
+  const skip = new Set<Object3D>();
+  for (const root of [...subjects, ...cast, ...world.seeThrough]) root.traverse((child) => skip.add(child));
+  world.hall.updateWorldMatrix(true, true);
+  let readable = true;
+  world.hall.traverse((child) => {
+    if (skip.has(child)) return;
+    if (!(child instanceof Mesh) && !(child instanceof InstancedMesh)) return;
+    if (!shownInScene(child) || isSeeThrough(child.material)) return;
+    if ((child as { isSkinnedMesh?: boolean }).isSkinnedMesh === true || child.morphTargetInfluences?.some((weight) => weight !== 0)) readable = false;
+    const geometry = child.geometry;
+    reading.push(child, geometry, versionOf(geometry.getAttribute('position')), geometry.index?.version ?? -1, ...child.matrixWorld.elements);
+    const sphere = geometry.boundingSphere;
+    reading.push(sphere ? sphere.radius : null, sphere?.center.x, sphere?.center.y, sphere?.center.z);
+    const box = geometry.boundingBox;
+    // flat-ok: the box's six numbers recorded as they stand, to see whether it changed; no height is read from it
+    reading.push(box ? box.min.x : null, box?.min.y, box?.min.z, box?.max.x, box?.max.y, box?.max.z);
+    for (const material of Array.isArray(child.material) ? child.material : [child.material]) reading.push(material, material.side);
+    if (child instanceof InstancedMesh) reading.push(child.count, child.instanceMatrix.version);
+  });
+  if (!readable) return null;
+  for (const subject of subjects) {
+    subject.updateWorldMatrix(true, true);
+    subject.traverse((node) => reading.push(node, ...node.matrixWorld.elements));
+  }
+  return reading;
+}
+
+/** Two {@link judgedReading}s, item for item: the same objects, the same numbers. */
+export function sameReading(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) if (!Object.is(a[index], b[index])) return false;
+  return true;
+}
+
+function versionOf(attribute: BufferAttribute | InterleavedBufferAttribute | undefined): number {
+  if (!attribute) return -1;
+  return 'isInterleavedBufferAttribute' in attribute ? attribute.data.version : attribute.version;
+}
+
+/** An eye that passed every test, and what it was judged against ({@link judgedReading}). */
+interface Judged {
+  readonly reading: readonly unknown[];
+  readonly shot: ExhibitShot;
+}
+
+/**
+ * `shot`, judged against `reading` — if the scene read the same when the solve finished as when it
+ * began: a solve spreads over frames, and one that something changed under is remembered without it.
+ */
+function judgedThrough(reading: unknown[] | null | undefined, read: () => unknown[] | null, shot: ExhibitShot): Judged | undefined {
+  if (!reading) return undefined;
+  const after = read();
+  return after && sameReading(reading, after) ? { reading, shot } : undefined;
+}
+
+/** The shot a press re-judging `shot`'s eye would solve: that eye, tried first and passing. */
+function judgedAgain(shot: ExhibitShot, cast: readonly Object3D[]): ExhibitShot {
+  return {
+    ...shot,
+    focus: shot.focus.clone(),
+    eye: shot.eye.clone(),
+    subject: shot.subject.clone(),
+    samples: shot.samples.map((sample) => ({ point: sample.point.clone(), seen: sample.seen })),
+    cast,
+    tried: 1,
+    clear: 1,
+  };
+}
+
 /** One exhibit to solve in the background from its stand spot — see {@link ExhibitCamera.warm}. */
 export interface WarmEntry {
   readonly id: string;
@@ -1478,6 +1809,8 @@ export interface WarmEntry {
   readonly at: Vector3;
   /** Her facing there, radians. */
   readonly facing: number;
+  /** What the shot asks beyond an exhibit's, as its press will ({@link ExhibitCamera.start}'s `rules`). */
+  readonly rules?: ShotRules;
 }
 
 /** What the director needs to know about her each frame. */
@@ -1511,6 +1844,8 @@ export class ExhibitCamera {
   private duration = 1;
   private held = 0;
   private engaged = false;
+  /** The shot asked for her to be hidden ({@link ShotRules.herHidden}). */
+  private hideHer = false;
   private zoomBefore = 1;
   private readonly anchor = new Vector3();
   private readonly blended = { focus: new Vector3() };
@@ -1519,10 +1854,26 @@ export class ExhibitCamera {
   private lastPlayer: ShotPlayer | null = null;
   private failures: string[] = [];
   private lastReport: SolveReport | null = null;
-  private readonly memory = new Map<string, { at: Vector3; eye: Vector3 }>();
+  /**
+   * Eyes that worked, by shot: where she stood, the eye, and — for a shot whose scene stands still
+   * — what it was judged against ({@link judgedReading}), so a press against the same can take it
+   * without a ray ({@link start}).
+   */
+  private readonly memory = new Map<string, { at: Vector3; eye: Vector3; judged?: Judged }>();
+  /** The hall's big meshes being cut into pieces ({@link prepare}), a slice at a time, ahead of any solve. */
+  private cutting: Generator<void, void> | null = null;
   private warmQueue: WarmEntry[] = [];
-  private warming: { id: string; at: Vector3; steps: Generator<void, ExhibitShot | null> } | null = null;
-  private pending: { id: string; subjects: readonly Object3D[]; breath: ShotRules['breath'] | null; steps: Generator<void, ExhibitShot | null> } | null = null;
+  private warming: { id: string; at: Vector3; steps: Generator<void, ExhibitShot | null>; read: () => unknown[] | null; reading: unknown[] | null } | null = null;
+  private pending: {
+    id: string;
+    subjects: readonly Object3D[];
+    breath: ShotRules['breath'] | null;
+    steps: Generator<void, ExhibitShot | null>;
+    budget: number;
+    /** {@link judgedReading} of the scene as the solve reads it, taken as its first step runs. */
+    read: () => unknown[] | null;
+    reading: unknown[] | null | undefined;
+  } | null = null;
   private subjects: readonly Object3D[] = [];
   /** The shot's breath ({@link ShotRules.breath}), or null for an exhibit's following aim. */
   private breath: ShotRules['breath'] | null = null;
@@ -1568,6 +1919,21 @@ export class ExhibitCamera {
   }
 
   /**
+   * **How much of her to draw this frame**, 1 all of her and 0 none, for a
+   * shot that asked to hide her ({@link ShotRules.herHidden}; always 1 for one
+   * that did not): dissolving from {@link HER_FADE_FROM} to {@link HER_FADE_TO}
+   * of the way in, gone while it holds, and back over the same stretch of the
+   * way home. Drawing her so is the caller's.
+   */
+  get herShown(): number {
+    if (!this.hideHer || this.phase === 'idle') return 1;
+    if (this.phase === 'hold') return 0;
+    const along = Math.min(1, this.t / Math.max(this.duration, 1e-6));
+    const gone = Math.max(0, Math.min(1, (along - HER_FADE_FROM) / (HER_FADE_TO - HER_FADE_FROM)));
+    return this.phase === 'in' ? 1 - gone : Math.max(0, Math.min(1, (along - (1 - HER_FADE_TO)) / (HER_FADE_TO - HER_FADE_FROM)));
+  }
+
+  /**
    * A chip was pressed on exhibit `id`, whose reacting animals are
    * `subjects`. Solves the shot from where she stands now and starts the
    * move — from wherever the camera is, so a second chip mid-shot glides on
@@ -1581,17 +1947,41 @@ export class ExhibitCamera {
     this.lastReport = report;
     const remembered = this.memory.get(id);
     const preferred = remembered && Math.hypot(remembered.at.x - player.position.x, remembered.at.z - player.position.z) < REMEMBER_WITHIN ? remembered.eye : undefined;
+    const read = (): unknown[] | null => judgedReading(this.world, subjects, cast, player.position, rules);
+    this.hideHer = rules.herHidden === true;
+    this.anchor.copy(player.position);
+    this.lastPlayer = player;
+    // **The remembered eye, taken as judged** — for a shot whose scene stands still, when what it
+    // was judged against (the warm-up's, or the last press's) is what a re-check would read now,
+    // item for item. A re-check would cast every ray again at the same meshes, where they stood, for
+    // the same eye and lens, and see what they saw: the shot it would solve is the one remembered,
+    // tried first and passing. So it is taken, and the press casts nothing. Anything changed — a
+    // zoom, the screen's shape, something moved or shown — and it is judged again, as any press.
+    const judged = preferred ? remembered?.judged : undefined;
+    if (judged && preferred && judged.shot.eye.equals(preferred)) {
+      const reading = read();
+      if (reading && sameReading(reading, judged.reading)) {
+        this.pending = null;
+        const shot = judgedAgain(judged.shot, cast);
+        this.memory.set(id, { at: player.position.clone(), eye: shot.eye.clone(), judged });
+        this.begin(shot, subjects, player, rules.breath ?? null);
+        return true;
+      }
+    }
     this.pending = {
       id,
       subjects,
       breath: rules.breath ?? null,
       steps: solveExhibitShotSteps(this.world, id, subjects, cast, player.position, player.facing, player.group, report, preferred, herBodyBox(player.position, player.topHeight), rules),
+      budget: rules.stepwise === true ? FINE_SOLVE_BUDGET_MS : SOLVE_BUDGET_MS,
+      read,
+      reading: undefined,
     };
-    this.anchor.copy(player.position);
-    this.lastPlayer = player;
     // Most shots solve inside this first slice; a hard one finishes over the
-    // next frames, in `update`.
-    this.advanceSolve(player);
+    // next frames, in `update`. A stepwise one (`ShotRules.stepwise`) starts
+    // there too: a press can come from a click, outside the frame, and the
+    // frame's own slice would then be a second one.
+    if (rules.stepwise !== true) this.advanceSolve(player);
     return true;
   }
 
@@ -1604,6 +1994,31 @@ export class ExhibitCamera {
   warm(entries: readonly WarmEntry[]): void {
     this.warmQueue = [...entries];
     this.warming = null;
+  }
+
+  /**
+   * **Cuts the hall's big meshes into pieces for the solver's rays**
+   * (`occluderPieces.ts`), in the background: a slice a frame while no shot
+   * is wanted, and ahead of a solve that is pressed for before it is done.
+   * Opt-in — the claw machine's (#825), whose baked body is the hall's whole
+   * cost. The answers are the same cut or not; only the time differs.
+   */
+  prepare(): void {
+    this.cutting = cutHall(this.world.hall);
+  }
+
+  /** The hall is still being cut ({@link prepare}) — for the check. */
+  get preparing(): boolean {
+    return this.cutting !== null;
+  }
+
+  /** One slice of the cutting, if any is left, before `deadline`. True when none is. */
+  private advanceCutting(deadline: number): boolean {
+    while (this.cutting) {
+      if (this.cutting.next().done) this.cutting = null;
+      else if (now() >= deadline) return false;
+    }
+    return true;
   }
 
   /** How many exhibits' shots are still to be warmed — for the check. */
@@ -1620,35 +2035,53 @@ export class ExhibitCamera {
 
   private advanceWarm(): void {
     const deadline = now() + WARM_BUDGET_MS;
+    if (!this.advanceCutting(deadline)) return;
     while (now() < deadline) {
       if (!this.warming) {
         const next = this.warmQueue.shift();
         if (!next) return;
+        const subjects = next.subjects();
+        const cast = next.cast();
+        const at = next.at.clone();
+        const read = (): unknown[] | null => judgedReading(this.world, subjects, cast, at, next.rules ?? {});
         this.warming = {
           id: next.id,
-          at: next.at.clone(),
-          steps: solveExhibitShotSteps(this.world, next.id, next.subjects(), next.cast(), next.at, next.facing, null, undefined, undefined, this.herAt(next.at)),
+          at,
+          steps: solveExhibitShotSteps(this.world, next.id, subjects, cast, next.at, next.facing, null, undefined, undefined, this.herAt(next.at), next.rules),
+          read,
+          // Read as its first step reads the scene: just below, in this same call.
+          reading: read(),
         };
       }
-      const step = this.warming.steps.next();
+      const warming = this.warming;
+      const step = warming.steps.next();
       if (step.done) {
-        if (step.value && !this.memory.has(this.warming.id)) this.memory.set(this.warming.id, { at: this.warming.at, eye: step.value.eye.clone() });
+        if (step.value && !this.memory.has(warming.id)) {
+          const judged = judgedThrough(warming.reading, warming.read, step.value);
+          this.memory.set(warming.id, judged ? { at: warming.at, eye: step.value.eye.clone(), judged } : { at: warming.at, eye: step.value.eye.clone() });
+        }
         this.warming = null;
       }
     }
   }
 
-  /** Runs the pending solve for up to {@link SOLVE_BUDGET_MS}, and starts the move when it lands. */
+  /** Runs the pending solve for up to its slice ({@link SOLVE_BUDGET_MS}, or {@link FINE_SOLVE_BUDGET_MS} stepwise), and starts the move when it lands. */
   private advanceSolve(player: ShotPlayer): void {
     const pending = this.pending;
     if (!pending) return;
-    const deadline = now() + SOLVE_BUDGET_MS;
+    const deadline = now() + pending.budget;
+    // Cut first, if a press came before the cutting was done: a solve that reads the hall
+    // whole is the hitch the cutting is for. Nothing else is cut ahead of a solve.
+    if (!this.advanceCutting(deadline)) return;
+    // What the solve reads, as its first step reads it.
+    if (pending.reading === undefined) pending.reading = pending.read();
     for (;;) {
       const step = pending.steps.next();
       if (step.done) {
         this.pending = null;
         if (step.value) {
-          this.memory.set(pending.id, { at: player.position.clone(), eye: step.value.eye.clone() });
+          const judged = judgedThrough(pending.reading, pending.read, step.value);
+          this.memory.set(pending.id, judged ? { at: player.position.clone(), eye: step.value.eye.clone(), judged } : { at: player.position.clone(), eye: step.value.eye.clone() });
           this.begin(step.value, pending.subjects, player, pending.breath);
         }
         else this.failures.push(pending.id);
@@ -1749,7 +2182,7 @@ export class ExhibitCamera {
     // off a rib at 6 m up). The curve starts from where the camera really
     // was (`start`), so the first frame does not move it.
     camera.snapShotOverride(pose.yawDegrees, pose.pitchDegrees, pose.distance);
-    camera.snapZoomTarget(pose.zoom);
+    camera.snapShotZoom(pose.zoom);
     camera.snapTo(pose.focus);
     this.engaged = true;
     return pose.focus;

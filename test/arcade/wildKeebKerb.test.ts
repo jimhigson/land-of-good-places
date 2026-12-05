@@ -23,8 +23,10 @@ import {
   arcadeFloorClear,
   arcadeFloorKeepOuts,
   arcadeStandSpots,
+  clawMachineToRoom,
 } from '../../src/world/arcade/layout';
 import { ARCADE_DOOR_HALF, ARCADE_ROOM_HALF_Z } from '../../src/world/arcade/dimensions';
+import { CLAW_MACHINE_HALF_X, CLAW_MACHINE_HALF_Z } from '../../src/world/arcade/clawMachineDimensions';
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { arcadeHabitat } from '../../src/world/arcade/wildKeebKerb';
 import { WildPets, type WildHabitat } from '../../src/world/building/WildPets';
@@ -50,8 +52,10 @@ import { gameStore } from '../../src/state';
  * 4. **The plan it obeys refuses what it must**, asked independently of the
  *    keep-out list: clauses 1 and 2 both measure against `arcadeFloorClear`, so
  *    a patch lost from `arcadeFloorKeepOuts` would leave them green. This one
- *    takes where to look from the owners of those places, `arcadeStandSpots`
- *    and the south wall's door gap, and asks the plan about each.
+ *    takes where to look from the owners of those places, `arcadeStandSpots`,
+ *    the south wall's door gap and the claw machine's own footprint
+ *    (`ARCADE_CLAW_MACHINE`, `clawMachineDimensions.ts`), and asks the plan
+ *    about each.
  *
  * `check:keeb-kerb-pet-browser` walks a real child in through the coin-door on
  * a fresh profile and catches it with real taps; this is the part that wants
@@ -178,7 +182,7 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
     expect(run.worstInside, 'the instrument must be able to see a creature inside a keep-out').toBeGreaterThan(0.05);
   });
 
-  it('refuses every spot she is invited to stand, and the doorway, asked without the keep-out list', () => {
+  it('refuses every spot she is invited to stand, the doorway and the claw machine, asked without the keep-out list', () => {
     // Where to look comes from the owners of those places, never from
     // `arcadeFloorKeepOuts`, which is what this guards.
     const asked: string[] = [];
@@ -209,6 +213,18 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
       }
       mouth.across += 1;
     }
+    // The claw machine (#825): its whole footprint, from the machine's own
+    // owners (where it stands, and its half-extents), carried into the room by
+    // its own frame — the box its collider is.
+    let clawPoints = 0;
+    const room = { x: 0, z: 0 };
+    for (let mx = -CLAW_MACHINE_HALF_X; mx <= CLAW_MACHINE_HALF_X + 1e-9; mx += 0.1) {
+      for (let mz = -CLAW_MACHINE_HALF_Z; mz <= CLAW_MACHINE_HALF_Z + 1e-9; mz += 0.1) {
+        clawMachineToRoom(mx, mz, room);
+        ask(`the claw machine, (${mx.toFixed(1)}, ${mz.toFixed(1)}) in its own frame`, room.x, room.z);
+        clawPoints += 1;
+      }
+    }
     // The control: the same question says yes to open floor, or every refusal
     // above is a plan that refuses everything.
     let open = 0;
@@ -221,7 +237,8 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
     }
     process.stderr.write(
       `wildKeebKerb keep-outs: asked ${asked.length} points (${arcadeStandSpots().length} stand spots with ${ring} round each, ` +
-        `the doorway centre, its mouth ${mouth.across} across by ${mouth.deep.toFixed(2)} m deep); ${allowed.length} allowed; ` +
+        `the doorway centre, its mouth ${mouth.across} across by ${mouth.deep.toFixed(2)} m deep, the claw machine's footprint at ${clawPoints} points); ` +
+        `${allowed.length} allowed; ` +
         `control: ${open} of ${lattice} floor lattice points open\n`,
     );
     expect(open, 'control: the plan must say yes to some of the floor').toBeGreaterThan(lattice / 4);

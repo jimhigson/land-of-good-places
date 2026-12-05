@@ -20,7 +20,8 @@ import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, 
  *   never grows another — nor if she came by one another way.
  * - **It keeps off everything solid and everywhere she must stand**: every run
  *   it considers is asked of the room's plan ({@link arcadeFloorClear}: the
- *   cabinets, the doorway, every spot in `arcadeStandSpots`) and of the live
+ *   cabinets, the claw machine, the doorway, every spot in `arcadeStandSpots`,
+ *   the claw machine's own among them) and of the live
  *   `CollisionWorld`, so a solid added to the room later is kept off without
  *   anybody remembering to say so here.
  */
