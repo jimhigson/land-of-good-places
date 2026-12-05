@@ -366,8 +366,17 @@ the check's clicks reached chips it never meant, and put her in a game that hold
   obstacles to open floor; fail at once if she is ever playing the claw machine or a mini-game. Steps 5 and 6 now run
   only after a catch, because CI's "caught, yet still in the room" lines were follow-ons of the timeout.
 - Mutation proof: start the claw game at the beginning of the chase. Result: "FAIL she ended up playing the claw machine mid-chase".
-**Shard 4 (tap-dash seed 0, 4.37 s against 4.35 s): IN PROGRESS.**
-- Routes are drawn from Math.random, seeded BEFORE `buildHeadlessPark`, so any park-build use of Math.random shifts
-  which routes are drawn. Main's seed 0 longest routes were 306.5/303.7/285.6/279.1; the combined head's are 291.6/271.8/270.1/264.2.
-- On the combined head, the 271.8 m route runs 4.37 s at dt 1/60 and 1/30 but 4.08 s at 1/12. Its "moved 0.54" is over
-  the 0.45 stride, which looks like a push from a collider. Next: find where.
+- a4bcabae: "Catch it!" is offered only when the chip is pressable (row shown, elementFromPoint is the chip). A put-away
+  row (`.action-chips[data-show='false']`: opacity 0, pointer-events none) keeps stale buttons that Playwright calls
+  visible. The old check "pressed" those by tapping the park through them. With the guard they were withheld 98 times
+  in CI on 7801d68a, and 251 times in one local run. After the fix: 6/6 local runs caught it in 4.5 to 5.3 s, with 0 withheld.
+**Shard 4 (tap-dash seed 0, 4.37 s against 4.35 s): ROOT CAUSE (engine, latent on main), FIXED in c3d245ac.**
+- No dash got slower. The routes are drawn from Math.random seeded BEFORE `buildHeadlessPark`, and three.js spends
+  that stream on UUIDs (167,592 draws for seed 0), so the combination drew a new 271.8 m route,
+  (59.54,-49.64) to (-11.34,50.40).
+- That route crosses a 0.33 m kerb at (25.5, -38.35), up a slope. A dash stride began 0.81 m from the kerb's face, and
+  STEP_LOOKAHEAD (0.72) did not see it. She ran into it: `Player.blocked`, then a walk for DASH_RECOVER_SECONDS, +0.29 s.
+- Fix: `stepLookahead(stride)` in standing.ts. Player passes it, and playerSim mirrors it. tap-dash pins the journey.
+  Now 4.03 s. tap-dash is green on all 4 seeds. Red proof: the old lookahead with the stream shifted gives 4.37 s.
+- Scratch tools: `scratchpad/pet-801/tapdash-trace.mts` (ONLY=x,z TRACE=fps COUNT=1).
+- Pending: full `pnpm run check` + `test:procgen` locally on c3d245ac, then push, then report the sha.
