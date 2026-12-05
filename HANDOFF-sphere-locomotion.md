@@ -209,3 +209,31 @@ main 152 / branch 155, nothing missing. tsc + check:served-claw-machine exit 0 o
 PR body updated (Results names 721aca44). Scratch zz-*.mts moved to scratchpad/zz.
 Next: CI green on head; load newest preview /spawn?pos=-63.9,57.5&facing=45&seed=5;
 SubagentHandback with the sha.
+
+## Re-review (comment 7446995982, 5 Dec): approved, one stale row
+The landsOn row was stale: with landsOn -> y <= groundY, hopDownhill and check:exits stayed green.
+Only deck-fallthrough went red (ceiling 0.900 at x0 -60, 0.200 at x0 -157).
+- Why: the flat top no longer needs landsOn, because round 2's groundAhead in her own column lands it.
+  Either fix alone is enough.
+- What landsOn still guards: ahead is asked on the whole asked fall. Off the origin, the fall's held-back
+  part is inward sideways travel she never makes, so on the stop frame she ends past the place asked.
+  Over ground falling away outward, she is over lower ground.
+  Gradient-1 ramp 35 m out, 12 fps: 0.350 m held back, she ends 0.048 m past the place asked and
+  0.048 m over the ramp.
+- 5b22c244: a new hopDownhill case, a radial ramp falling away outward.
+  Starts 45/140 m, gradient 1/0.3, walk/sprint, 60/30/12 fps.
+  Each spell in the air must end within 2*speed*gradient/g + 2 frames.
+- Proved red:
+  - landsOn mutated: 12/12 fail, 1.70-1.92 s in the air against bounds of 0.43-1.47 s.
+  - Copy's groundAhead left in its own column: 19/19 green.
+  - Both together: flat top 3/3 red at 0.0257/0.0515/0.1288 m. Re-described as guarding the pair.
+- landsOn doc in gravity.ts rewritten to name the live mechanism (comment only).
+- PR body row and bullet corrected; ramp geometry note added.
+- test:procgen on 5b22c244: exit 0, 2342 passed.
+- Neighbouring row also stale: "fallStoppedAt ignores the ground ahead" is now red alone only in
+  gravity.test (-0.300001 vs -0.500001). hopDownhill and check:exits stay green
+  (exits 1/2108, 0 without landing). With landsOn also mutated, the downhill hop goes 5.28-5.33 s.
+  Docstring and PR row corrected.
+- Every other round-1 row was re-run on the head (scratchpad mutate-old.py, logs in mut-old/).
+  All still red with the quoted numbers.
+- Next: CI green on head, preview load, SubagentHandback.

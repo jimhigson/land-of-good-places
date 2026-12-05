@@ -18,6 +18,15 @@ import { GRAVITY, JUMP_SPEED, SimPlayer } from '../../scripts/playerSim.mts';
  * ordinary walks. The fall stops at the lower of that and the ground under
  * where the step is taking her (`aheadOf`).
  *
+ * **Today, either of two things lands this hop.** That glide was measured
+ * before `landsOn` took the unspent part of the fall. A fall stopped at the
+ * ground under where the frame began now still lands, on the same frame,
+ * because the gap left is within the part of the fall held back. So this test
+ * is red only when both are removed: the hop then spends 5.28–5.33 s in the
+ * air. Each alone is guarded elsewhere:
+ * - the ground ahead in `fallStoppedAt` by `gravity.test.ts`;
+ * - `landsOn`'s give by the ramp falling away below.
+ *
  * A plain ramp, 0.3 down for every metre along +x, in a world whose up is +Y
  * (so the hop is plain `y`; the step's carry is still the planet's, and the
  * flight it is measured against carries the same way). She walks down it, hops, and must
