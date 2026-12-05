@@ -459,32 +459,39 @@ try {
         await shot(page, '2-caught');
       }
 
-      // 5. Gone from the room, and saved as hers.
-      if (r.wild.length > 0) fail(`caught, yet still in the room: ${JSON.stringify(r.wild)}`);
-      const savedBy = Date.now() + SAVED_MS;
-      let saved = await savedInventory(page);
-      while (Date.now() < savedBy && !saved?.some((item) => item.id === PET_ID)) {
-        await page.waitForTimeout(500);
-        saved = await savedInventory(page);
-      }
-      const mine = saved?.filter((item) => item.id === PET_ID) ?? [];
-      if (mine.length !== 1) fail(`the save holds ${mine.length} ${PET_ID} (saved: ${saved === null ? 'nothing' : saved.map((item) => item.id).join(', ')})`);
-      else if (mine[0]!.stowed === true) fail('saved, but stowed in her backpack rather than walking with her');
-      else ok('the autosave has it in her inventory, walking with her');
-
-      // 6. It never comes back: not now, and not after a reload.
-      let regrown: Room | null = null;
-      const goneStarted = Date.now();
-      while (Date.now() - goneStarted < STAYS_GONE_MS) {
-        await page.waitForTimeout(250);
-        r = await room(page);
-        if (r.wild.length > 0) {
-          regrown = r;
-          break;
+      // 5 and 6 are about the catch, so they are asked only once she has made
+      // it. CI on 5688e7b0 read "caught, yet still in the room" and "the room
+      // grew another" off a chase that never caught anything.
+      if (!caught) {
+        process.stderr.write('  note: the after-the-catch clauses (gone from the room, saved, never regrown) were not run, because she never caught it\n');
+      } else {
+        // 5. Gone from the room, and saved as hers.
+        if (r.wild.length > 0) fail(`caught, yet still in the room: ${JSON.stringify(r.wild)}`);
+        const savedBy = Date.now() + SAVED_MS;
+        let saved = await savedInventory(page);
+        while (Date.now() < savedBy && !saved?.some((item) => item.id === PET_ID)) {
+          await page.waitForTimeout(500);
+          saved = await savedInventory(page);
         }
+        const mine = saved?.filter((item) => item.id === PET_ID) ?? [];
+        if (mine.length !== 1) fail(`the save holds ${mine.length} ${PET_ID} (saved: ${saved === null ? 'nothing' : saved.map((item) => item.id).join(', ')})`);
+        else if (mine[0]!.stowed === true) fail('saved, but stowed in her backpack rather than walking with her');
+        else ok('the autosave has it in her inventory, walking with her');
+
+        // 6. It never comes back: not now, and not after a reload.
+        let regrown: Room | null = null;
+        const goneStarted = Date.now();
+        while (Date.now() - goneStarted < STAYS_GONE_MS) {
+          await page.waitForTimeout(250);
+          r = await room(page);
+          if (r.wild.length > 0) {
+            regrown = r;
+            break;
+          }
+        }
+        if (regrown) fail(`the room grew another ${regrown.wild[0]!.kind} ${((Date.now() - goneStarted) / 1000).toFixed(1)} s after she caught hers`);
+        else ok(`the room stayed empty for ${STAYS_GONE_MS / 1000} s after the catch`);
       }
-      if (regrown) fail(`the room grew another ${regrown.wild[0]!.kind} ${((Date.now() - goneStarted) / 1000).toFixed(1)} s after she caught hers`);
-      else ok(`the room stayed empty for ${STAYS_GONE_MS / 1000} s after the catch`);
     }
   }
 
