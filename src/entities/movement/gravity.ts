@@ -185,15 +185,29 @@ export function fallStoppedAt(x: number, y: number, z: number, metres: number, g
  * always — or over it by no more than `unspent`, the part of the fall the
  * frame asked for that {@link fallStoppedAt} held back.
  *
- * A fall stopped a hair past the surface under her column can still end the
- * frame a little over the surface under where the step put her: the step
- * carries her height at her distance from the planet's centre, which over a
- * flat platform lifts her as she moves towards the origin, and a push back
- * off a wall moves her too. Asked `y <= groundY` alone, she then hung there
- * in the air frame after frame, her speed growing and never spent, until the
- * hover rescue lifted her out: `check:exits` caught it three times on ordinary
- * walks (by a station platform's edge, 2 mm over it). Within the fall she was
- * asked to make, the ground is one she reaches this frame.
+ * A fall stopped a hair past the surface it is falling to can still end the
+ * frame a little over the surface under where the step put her. The surface
+ * ahead is asked where the step would take her on the **whole** fall she was
+ * asked to make ({@link aheadOf}). But off the origin, a fall along her up
+ * also moves her in towards the middle of the park, so the part of the fall
+ * held back is sideways travel she never makes, and the step ends that much
+ * further out than the place that was asked. Over ground falling away
+ * outward, she is then over lower ground than the ground her fall was
+ * stopped at. A push back off a wall moves her too.
+ *
+ * Asked `y <= groundY` alone, she then hangs there in the air, frame after
+ * frame, her speed growing and never spent:
+ * - Walking off a gradient-1 ramp 35 m out at 12 fps, the frame her fall is
+ *   stopped holds back 0.350 m. She ends 0.048 m further out than the place
+ *   asked, and 0.048 m over the ramp.
+ * - From there she never lands for the rest of the ramp
+ *   (`hopDownhill.test.ts`, `check:deck-fallthrough`).
+ * - Before the ground ahead was asked in her own column (#842), the same
+ *   hang showed over a flat station platform as she walked inward. It was
+ *   2 mm, and `check:exits` saw the hover rescue fire three times.
+ *
+ * Within the fall she was asked to make, the ground is one she reaches this
+ * frame.
  */
 export function landsOn(x: number, y: number, z: number, groundY: number, unspent: number, up: UpField = upFor): boolean {
   return y <= groundY || altitudeAbove(x, y, z, groundY, up) <= unspent;
