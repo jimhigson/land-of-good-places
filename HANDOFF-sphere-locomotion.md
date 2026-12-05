@@ -157,10 +157,21 @@ slot. Entry deleted (f0de00bc); clause 12's radial rise kept. The slot is still 
 PR body (scratchpad pr-body2.md) updated: glide, landsOn, two new mutation rows, and
 the "No new exemption" paragraph. RESULTS still to fill.
 
+f0de00bc locally: solids-park and shards 4-8 exit 0 (shard 9 broke only because I merged
+main into the worktree mid-run: Vite reloaded the page. Never touch the tree during a run.)
+CI on f0de00bc: all green except shard 11, #829's check:claw-machine-browser, phone,
+"the press itself" 9.1 ms > 8.33 (main's run <3.1; local 0.9-2.1 at 1x, 3.7-4.4 at 4x on
+both). Branch touches that path only by heldSideways.set in setRidePose. Flake: filed.
+Main 5bbe78e5 (#829) merged clean as 8934b0bd; step sets compared (main 152, branch 155,
+none missing, +radial-hop/walk-metric/npc-hop); tsc + typecheck:test 0.
+#621 closed with a pointer to #842.
+Preview deep link: /spawn?pos=-63.9,57.5&facing=45&seed=5 (open grass 23 deg out, seed 5;
+the seed matters: every fresh profile draws its own park). Real game there, hop frozen at
+its top: branch 1.2537 m along her up, 0.49 m across in xz; main 1.1544 m, 0 across.
+Screenshots: scratchpad apexB-apex.png / apexM-apex.png.
+
 Next steps:
-1. solids-park + shards 4-18 on f0de00bc (background, logs scratchpad s5-shard-N.log).
-2. CI green on f0de00bc (or the push after); load the newest "Deploy PR preview" URL +
-   `/spawn?pos=91,0&facing=90` yourself; fill RESULTS; mark ready; close #621;
-   SendMessage main the sha + preview + one sentence.
-3. #820 is NOT on main: do not merge its branch (coordinator). Follow main only.
-4. Remove worktrees sphere-base and sphere-mut at the end.
+1. CI green on 8934b0bd+; newest preview comment; load it with the deep link.
+2. Fill HEADSHA/CISTATUS/FLAKEISSUE in scratchpad pr-body2.md; gh pr edit; mark ready.
+3. SendMessage main: sha, preview + deep link, one sentence, <=5 lines of numbers.
+4. #820 is NOT on main: do not merge its branch. Remove worktrees sphere-base, sphere-mut.
