@@ -173,9 +173,63 @@ const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
  * 15.5 ms of it, then still counted.
  */
 const CLAW_SHARE_LIMIT_MS = FRAME_BUDGET_MS;
+/** The press's share's label ({@link watchFrames}): exactly one per run, or the press went unmeasured. */
+const PRESS_AT = 'the press itself, between frames';
 
-/** Each page's DevTools session while its frames are watched ({@link watchFrames}). */
-const sessions = new Map<Page, CDPSession>();
+/** A mark the page made (`performance.mark`) as the trace recorded it: its name, and when, by both clocks (µs). */
+interface Mark {
+  name: string;
+  /** Wall clock. */
+  ts: number;
+  /** The page's main thread's own CPU time: it stands still while the thread is not running. */
+  tts: number | undefined;
+}
+
+/** Each page's DevTools session while its frames are watched ({@link watchFrames}), and the marks its trace has given up so far. */
+const sessions = new Map<Page, { cdp: CDPSession; marks: Mark[] }>();
+
+/**
+ * **The machine's own work, in the main thread's own time**: each share's (`claw <n> …` marks,
+ * {@link watchFrames}) CPU time — its spans of the machine's work, less the engine's spans inside
+ * them — by the trace's thread clock (`tts`), which a runner taking the CPU away does not move.
+ * A share whose marks are missing, unbalanced or carry no thread clock is NaN, never 0: it is
+ * counted as unmeasured, not as cheap.
+ */
+function threadTimes(marks: Mark[]): Map<number, number> {
+  const byShare = new Map<number, Mark[]>();
+  for (const mark of marks) {
+    const n = Number(mark.name.split(' ')[1]);
+    byShare.set(n, [...(byShare.get(n) ?? []), mark]);
+  }
+  const times = new Map<number, number>();
+  for (const [n, own] of byShare) {
+    own.sort((a, b) => a.ts - b.ts);
+    let ms = 0;
+    let depth = 0;
+    let engineDepth = 0;
+    let from = NaN;
+    let engineFrom = NaN;
+    let begun = false;
+    let ended = false;
+    for (const mark of own) {
+      const at = (mark.tts ?? NaN) / 1000;
+      const what = mark.name.split(' ').slice(2).join(' ');
+      if (what === 'share b') begun = true;
+      else if (what === 'share e') ended = true;
+      else if (what === 'own b') {
+        if (depth++ === 0) from = at;
+      } else if (what === 'own e') {
+        if (--depth === 0) ms += at - from;
+      } else if (what === 'engine b') {
+        if (depth > 0 && engineDepth++ === 0) engineFrom = at;
+      } else if (what === 'engine e') {
+        if (engineDepth > 0 && --engineDepth === 0) ms -= at - engineFrom;
+      }
+    }
+    times.set(n, begun && ended && depth === 0 && engineDepth === 0 ? ms : NaN);
+  }
+  return times;
+}
 
 /**
  * Starts recording every frame from now: `?perf=1`'s records (copied out of
@@ -191,8 +245,19 @@ async function watchFrames(page: Page): Promise<void> {
   await cdp.send('HeapProfiler.collectGarbage');
   // Held open until home: a session's emulation goes with it.
   if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
-  sessions.set(page, cdp);
-  await page.evaluate(() => {
+  // The page's marks, with the main thread's own clock on each (`tts`): only the user-timing
+  // category, so the trace records next to nothing but them. Replied to once every process traces.
+  const marks: Mark[] = [];
+  cdp.on('Tracing.dataCollected', (event) => {
+    for (const item of event.value as { name?: unknown; ts?: unknown; tts?: unknown }[]) {
+      if (typeof item.name === 'string' && item.name.startsWith('claw ') && typeof item.ts === 'number') {
+        marks.push({ name: item.name, ts: item.ts, tts: typeof item.tts === 'number' ? item.tts : undefined });
+      }
+    }
+  });
+  await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['blink.user_timing'], excludedCategories: ['*'] }, transferMode: 'ReportEvents' });
+  sessions.set(page, { cdp, marks });
+  await page.evaluate((pressAt) => {
     const w = globalThis as any;
     const game = w.game;
     const claw = game.world.arcade.clawMachine;
@@ -200,26 +265,38 @@ async function watchFrames(page: Page): Promise<void> {
       w.__clawShareWrapped = true;
       let spent = 0;
       let engine = 0;
+      // Every share (a tick's, or the press's) is numbered, and its edges and the spans inside it are
+      // marked for the trace: `claw <n> share b|e`, `own b|e` round the machine's work, `engine b|e`
+      // round her put-down. 0 between shares: a call outside one is in none, as `spent` drops it.
+      let numbered = 0;
+      let current = 0;
+      const mark = (what: string): void => {
+        if (current !== 0) performance.mark(`claw ${current} ${what}`);
+      };
       // Her put-down when she is let go is the engine's, every ride's (`Player.endRide` →
       // `putDownSpot`): 2.4–3.2 ms on an M4 Pro at the stand. Timed, and not counted as the machine's.
       const player = game.player;
       const endRide = player.endRide;
       player.endRide = function (this: unknown, ...args: unknown[]) {
+        mark('engine b');
         const from = performance.now();
         try {
           return endRide.apply(this, args);
         } finally {
           engine += performance.now() - from;
+          mark('engine e');
         }
       };
       for (const key of ['update', 'applyCamera']) {
         const own = claw[key];
         claw[key] = function (this: unknown, ...args: unknown[]) {
+          mark('own b');
           const from = performance.now();
           try {
             return own.apply(this, args);
           } finally {
             spent += performance.now() - from;
+            mark('own e');
           }
         };
       }
@@ -228,24 +305,38 @@ async function watchFrames(page: Page): Promise<void> {
       // the same limit. A solve begun there, or a judgement read, would otherwise be in no frame.
       const press = claw.start;
       claw.start = function (this: unknown, ...args: unknown[]) {
+        const outer = current;
+        const n = w.__clawWatch?.on ? ++numbered : 0;
+        current = n;
+        mark('share b');
+        mark('own b');
         const t = performance.now();
         try {
           return press.apply(this, args);
         } finally {
+          const ms = performance.now() - t;
+          mark('own e');
+          mark('share e');
+          current = outer;
           const watch = w.__clawWatch;
-          if (watch?.on) watch.shares.push({ t, ms: performance.now() - t, engine: 0, at: 'the press itself, between frames' });
+          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms, engine: 0, at: pressAt });
         }
       };
       const tick = game.tick;
       game.tick = function (this: unknown, ...args: unknown[]) {
         spent = 0;
         engine = 0;
+        const n = w.__clawWatch?.on ? ++numbered : 0;
+        current = n;
+        mark('share b');
         const t = performance.now();
         try {
           return tick.apply(this, args);
         } finally {
+          mark('share e');
+          current = 0;
           const watch = w.__clawWatch;
-          if (watch?.on) watch.shares.push({ t, ms: spent - engine, engine, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
+          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms: spent - engine, engine, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
         }
       };
     }
@@ -256,25 +347,35 @@ async function watchFrames(page: Page): Promise<void> {
     watch.timer = setInterval(copy, 1000);
     (watch as any).copy = copy;
     w.__clawWatch = watch;
-  });
+  }, PRESS_AT);
 }
 
 /** Stops the recording and holds the frames from Play to home to {@link FRAME_LIMIT_MS} and {@link CLAW_SHARE_LIMIT_MS}. */
 async function framesHeld(page: Page, label: string): Promise<void> {
-  const cdp = sessions.get(page);
-  if (cdp) {
-    if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    await cdp.detach();
-    sessions.delete(page);
-  }
   if (THROTTLE > 1) label = `${label} at ${THROTTLE}x`;
+  // The page stops recording first and the trace after, so every share it kept was made while the trace ran.
   const { frames, shares } = await page.evaluate(() => {
     const watch = (globalThis as any).__clawWatch;
     watch.copy();
     clearInterval(watch.timer);
     watch.on = false;
-    return { frames: [...watch.frames.values()] as { t: number; cpu: number }[], shares: watch.shares as { t: number; ms: number; engine: number; at: string }[] };
+    performance.clearMarks();
+    return {
+      frames: [...watch.frames.values()] as { t: number; cpu: number }[],
+      shares: watch.shares as { n: number; t: number; ms: number; engine: number; at: string }[],
+    };
   });
+  const watching = sessions.get(page);
+  const marks: Mark[] = [];
+  if (watching) {
+    const traced = new Promise<void>((resolve) => watching.cdp.once('Tracing.tracingComplete', () => resolve()));
+    await watching.cdp.send('Tracing.end');
+    await traced;
+    marks.push(...watching.marks);
+    if (THROTTLE > 1) await watching.cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await watching.cdp.detach();
+    sessions.delete(page);
+  }
   // Each frame's tick: the first begun at or after the frame's start, and inside it — the probe
   // stamps the frame just before it calls the tick (`Game`'s loop under `?perf=1`).
   shares.sort((a, b) => a.t - b.t);
@@ -308,13 +409,22 @@ async function framesHeld(page: Page, label: string): Promise<void> {
       `worst ${worst ? worst.ms.toFixed(1) : 'none'} ms${worst?.tick ? ` (${worst.tick.at}; the machine's own ${worst.tick.ms.toFixed(1)} ms)` : ''}, ` +
       `p99 ${p99.toFixed(1)} ms, ${over} over, of ${frames.length} frames${unmatched > 0 ? `; ${unmatched} with no tick recorded` : ''}`,
   );
-  const most = shares.reduce<{ t: number; ms: number; at: string } | null>((top, share) => (top === null || share.ms > top.ms ? share : top), null);
-  const shareOver = shares.filter((share) => share.ms > CLAW_SHARE_LIMIT_MS).length;
+  // Held by the main thread's own clock, not the wall's: see CLAW_SHARE_LIMIT_MS.
+  const ownTime = threadTimes(marks);
+  const timed = shares.map((share) => ({ ...share, cpu: ownTime.get(share.n) ?? NaN }));
+  const unmeasured = timed.filter((share) => !Number.isFinite(share.cpu)).length;
+  const presses = timed.filter((share) => share.at === PRESS_AT).length;
+  const most = timed.reduce<(typeof timed)[number] | null>((top, share) => (top === null || share.cpu > top.cpu ? share : top), null);
+  const byWall = timed.reduce<(typeof timed)[number] | null>((top, share) => (top === null || share.ms > top.ms ? share : top), null);
+  const shareOver = timed.filter((share) => share.cpu > CLAW_SHARE_LIMIT_MS).length;
   const putDown = Math.max(0, ...shares.map((share) => share.engine));
   say(
-    shares.length > 100 && most !== null && shareOver === 0,
-    `${label}: the machine's own work stays inside one ${CLAW_SHARE_LIMIT_MS.toFixed(2)} ms frame on every frame from Play to home: ` +
-      `worst ${most ? most.ms.toFixed(1) : 'none'} ms${most ? ` (${most.at})` : ''}, ${shareOver} over, of ${shares.length} frames ` +
+    timed.length > 100 && most !== null && unmeasured === 0 && presses === 1 && shareOver === 0,
+    `${label}: the machine's own work stays inside one ${CLAW_SHARE_LIMIT_MS.toFixed(2)} ms frame on every frame from Play to home and in the press, ` +
+      `by the main thread's own clock: worst ${most ? `${most.cpu.toFixed(1)} ms (${most.at}; ${most.ms.toFixed(1)} by the wall clock)` : 'none'}, ` +
+      `${shareOver} over, of ${timed.length - presses} frames and ${presses} press${presses === 1 ? '' : 'es'}` +
+      `${unmeasured > 0 ? `; ${unmeasured} with no thread time in the trace (${marks.length} marks)` : ''}` +
+      `${byWall ? `; the wall clock's worst ${byWall.ms.toFixed(1)} ms (${byWall.at}; the thread's own ${byWall.cpu.toFixed(1)})` : ''} ` +
       `(her put-down when let go, the engine's, ${putDown.toFixed(1)} ms, not counted)`,
   );
 }
