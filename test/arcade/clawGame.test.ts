@@ -206,8 +206,9 @@ describe('the claw machine is generous (#825)', () => {
  * the capsule hopped out, sat closed for its whole reveal, and the round was won with no prize.
  * A browser's frames make it likely rather than freak: they come on a vsync and their stamps are
  * coarsened to 0.1 ms, so the clock's true value often hits 0.5 s exactly (30 frames at 60 Hz),
- * and from there it is a coin toss on the last bit. Seen in `check:claw-machine-browser` under a
- * noisy CPU: "in-the-chute", "out-of-the-door", "won", and no "opened".
+ * and from there it is a coin toss on the last bit. The same arithmetic could fire it twice, on two
+ * frames running. Both were seen in `check:claw-machine-browser`, 3 of 72 wins under a noisy CPU:
+ * "in-the-chute", "out-of-the-door", "won", and no "opened"; and "opened" twice, 2 ms apart.
  *
  * Each round here is played on the loop's own `dt` (`core/Loop.ts`: stamps differenced, in
  * seconds, clamped to `MAX_FRAME_DELTA`), the stamps on a 60 or 120 Hz vsync from a seeded phase,
