@@ -78,7 +78,7 @@ export interface TrainUnderVaultFacts {
   /** Landings that left her wedged and that the rescue's put-down moves to somewhere clear: leavable, counted. */
   readonly rescued: number;
   readonly wedgedCases: readonly VaultLandingCase[];
-  /** Landings off the floor frozen in all eight directions, but for `onACarTrapped`. */
+  /** Landings off the floor frozen in all eight directions, but for `onACarTrapped` and `slotTrapped`. */
   readonly trapped: number;
   readonly trappedCases: readonly VaultLandingCase[];
   /**
@@ -117,6 +117,16 @@ export interface TrainUnderVaultFacts {
    */
   readonly onACarTrapped: number;
   readonly onACarCases: readonly VaultLandingCase[];
+  /**
+   * Landings frozen all eight ways with her body reaching (or flush
+   * against) a car and the railway fence at once and no stone of any bridge within `BRIDGE_REACH`
+   * of her: the gap the fence leaves beside a stopped train, narrower than
+   * she is (#838), met all round the line, not the bridge's — dropped the
+   * same way beside the engine at stops up to 63 m from seed 7's only
+   * bridge, 7 of 53 froze her. Told apart from `trapped`, and counted.
+   */
+  readonly slotTrapped: number;
+  readonly slotCases: readonly VaultLandingCase[];
   /** The largest frame of any walk once out of a mouth, in the park: said, not held to a step. */
   readonly beyondWorst: number;
   /** Of the walks off the floor (eight from each distinct place she came down, per placing of the train), how many held her where she stood: walls, not traps. */
@@ -148,6 +158,17 @@ const KEEP = 4;
 const FROZEN = 0.05;
 /** How far apart the drops into the gap beside a plinth are, round it, metres. */
 const PLINTH_RING = 0.2;
+/**
+ * How far inside her edge her headroom is read, metres. A solid her side
+ * rests flush against is beside her, not over her: `resolve` leaves her
+ * against a face to a nanometre (9e-10 m beside seed 10's arch), and read
+ * at her full radius the underside of a vault's flank at her shoulder counts
+ * as her head in it. All 150 such landings, on 8 seeds, came out clear read
+ * a millimetre in; the same millimetre `KID_HEIGHT` is given.
+ */
+const FLUSH = 1e-3;
+/** A trap with any bridge stone this near her body (metres beyond her radius) is the bridge's, whatever else holds her. */
+const BRIDGE_REACH = 0.1;
 
 export async function measureTrainUnderVault(world: World, sample: GroundSampler): Promise<TrainUnderVaultFacts> {
   const { CollisionWorld } = await import('../../src/world/Collision.ts');
@@ -258,17 +279,25 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   let headInStone = 0;
   let rescued = 0;
   let onACarTrapped = 0;
+  let slotTrapped = 0;
   let beyondWorst = 0;
   const headInStoneCases: VaultLandingCase[] = [];
   const onACarCases: VaultLandingCase[] = [];
+  const slotCases: VaultLandingCase[] = [];
   const wedgedCases: VaultLandingCase[] = [];
   const trappedCases: VaultLandingCase[] = [];
   const overStepCases: VaultLandingCase[] = [];
   const nudgedCases: VaultLandingCase[] = [];
   const spans = bridgeSpans(world);
   const plinths: { readonly centreX: number; readonly centreZ: number; readonly reach: number; depthAt(x: number, z: number): number }[] = [];
+  // Every stone of every bridge, and the fence beside the line, for telling
+  // a trap in the gap beside the train (#838) from one the bridge makes.
+  const bridgeStone: typeof plinths = [];
+  const fence: typeof plinths = [];
   collision.forEachSolid((solid) => {
     if (solid.kind === 'bridge plinth') plinths.push(solid);
+    if (solid.kind.startsWith('bridge ')) bridgeStone.push(solid);
+    if (solid.kind === 'railway fence') fence.push(solid);
   });
   const underABridge = (x: number, z: number): boolean => bridgeList.some((bridge) => bridge.soffitYAt(x, z) !== null);
   const at = new Vector3();
@@ -358,7 +387,8 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
               }
             }
             // Her head in anything over her: what QA found, 7 mm into the vault.
-            const headroom = collision.ceilingOver(p.x, p.z, R, p.y) - p.y;
+            // Read `FLUSH` inside her edge: a face she rests against is beside her.
+            const headroom = collision.ceilingOver(p.x, p.z, R - FLUSH, p.y) - p.y;
             if (headroom < KID_HEIGHT - 1e-3) {
               headInStone += 1;
               if (headInStoneCases.length < KEEP) headInStoneCases.push(one({ headroom }));
@@ -382,9 +412,20 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
             const { frozen, bearings } = walk(collision, sample, landed, sim, underABridge);
             walks += 8;
             held += frozen;
+            // Held between a car and the fence (touching either counts: seed
+            // 0's carriage rests flush) with no bridge stone near: the gap the
+            // fence leaves beside a stopped train (#838), all round the line.
+            // Any stone of the bridge near her and it is the bridge's.
+            const inTheSlot =
+              cars.some((car) => car.depthAt(p.x, p.z) > -R - FLUSH) &&
+              fence.some((f) => f.depthAt(p.x, p.z) > -R - FLUSH) &&
+              !bridgeStone.some((b) => b.depthAt(p.x, p.z) > -R - BRIDGE_REACH);
             if (frozen === 8 && onACar) {
               onACarTrapped += 1;
               if (onACarCases.length < KEEP) onACarCases.push(one());
+            } else if (frozen === 8 && inTheSlot) {
+              slotTrapped += 1;
+              if (slotCases.length < KEEP) slotCases.push(one());
             } else if (frozen === 8) {
               trapped += 1;
               if (trappedCases.length < KEEP) trappedCases.push(one());
@@ -437,6 +478,8 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     rescued,
     onACarTrapped,
     onACarCases,
+    slotTrapped,
+    slotCases,
     beyondWorst,
     step: STEP,
     radius: R,

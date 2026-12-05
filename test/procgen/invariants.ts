@@ -6565,6 +6565,18 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
  *   nudged back more than her radius against the stick, a frame at a time,
  *   never a frame over a step: the squeeze and escort pushes in the gap #832's
  *   slice 2 is rebuilding.
+ * - **The same gap, frozen.** Her body reaching a car and the railway fence
+ *   at once, no stone of any bridge within 0.1 m, frozen all eight ways: the
+ *   engine's knee-high footplate reaches 0.74–0.89 m from the rail and the
+ *   fence's face is 1.76–1.85 m out, a gap of 0.89–1.11 m for a child
+ *   1.24 m wide, all round the line. Dropped the same way beside the engine
+ *   at 53 stops round seed 7's loop, up to 63 m from its bridge, 7 froze
+ *   her. The drops into the gap beside a plinth (which reach just past its
+ *   ends) found it; it is the train's, not the bridge's.
+ *
+ * Headroom is read a millimetre inside her edge: `resolve` leaves her flush
+ * against a face to a nanometre, and read at her full radius a vault
+ * flank's underside at her shoulder counted as her head in it.
  */
 const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
   const c = facts.trainUnderVault;
@@ -6583,6 +6595,7 @@ const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
       `not held here: ${c.lurched} walks with a frame over a step only the way she was going (an escort out of an overlap carrying her on; the largest frame of any walk ${c.lurchWorst.toFixed(3)} m), and out of a mouth, in the park, largest frame ${c.beyondWorst.toFixed(3)} m; ` +
       `NOT YET HELD (#838, the gap beside a stopped train): ${c.nudged} walks nudged her over ${c.radius} m back against the stick, a frame at a time${c.nudgedCases.length > 0 ? ` — e.g. ${c.nudgedCases.map((k) => `${link(k.landed)} at ${k.bearing}°`).join(', ')}` : ''}; ` +
       `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) in the gap between two cars frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
+      `NOT YET HELD (#838, the gap beside a stopped train): ${c.slotTrapped} landing(s) between a car and the fence, no bridge stone near, frozen all eight ways${c.slotCases.length > 0 ? ` — e.g. ${c.slotCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
       `control: ring trapped ${c.control.ringTrapped}, wall push a nudge ${c.control.boxNudged}, long frames over a step ${c.control.longFrameSeen}; open floor trapped ${c.control.openTrapped} / nudged ${c.control.openNudged} / over a step ${c.control.openOverStep}\n`,
   );
   if (!c.control.ringTrapped) complaints.push('the control failed: a ring of posts she cannot leave did not read as a trap, so this instrument cannot be shown to see one');
