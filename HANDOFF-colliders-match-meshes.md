@@ -254,3 +254,15 @@ Stacked on slice 1 (PR #834). Slice 1 local: build 0, test:procgen 0 (58 files, 
 - No dev servers, browsers or background jobs of mine are running.
 - Scratch worktrees still to remove: `s2-scratch-832` (detached, clean), `main-probe-832` (detached at 8ba10e08, needed for step 1), `colliders-match-meshes` (slice 1, merged), `station-platform` (old).
 - Scratch scripts live in the scratchpad only. Never commit them.
+
+### Resumed 5 Dec: merged main db6a2536 (8121a87f); the three fairy light poles explained
+- **The three poles that lost their measurement** are all on seed 4: (-35.07, 29.78), (-28.90, 50.11) and (-40.71, 29.71).
+  - The first two stand 0.3–0.5 m from a station canopy post. Their probes met only the station's own mesh (`train-station-0` / `train-station-1`).
+  - The third stands 1.0 m from the standing train. Its probes met only carriage 1's tub.
+  - Slice 2 makes the deck and the carriage floor the drawn plates, so the ground under their probes moves (0.06 m and 0.44 m at the two station poles; the station ones' recorded height went 4.78 → 4.84 and 4.14 → 4.58). The fit over those foreign faces no longer converges, so `shift` is null.
+  - Main read them as 0.49, 0.32 and 0.45 m. That is the distance to the station or carriage, not to the pole.
+- **Why that is possible: the collider-fit soup cannot see any fairy light pole.**
+  - `DRAWN_IGNORE` in `scripts/lib/drawnTops.mts` contains `fairy-`, and every pole is named `fairy-pole-N` (`FairyLights.ts:369`) under the group `fairy-lights`. So every pole mesh is dropped from the triangle soup.
+  - On main, 1592 of the 1652 poles get no side fit at all. The other 60 are each fitted to a neighbour: bushes, the library's skirt steps, the rail fence, stone walls, the station, a carriage tub.
+  - So all four baseline entries for the kind are readings of neighbours, never of a pole: `place|fairy light pole` 0.80, `placeOne` 1.26, `side` 0.52, `top` 0.36. This is on main and predates slice 2.
+  - **Slice 3 item:** let the soup see the poles (keep `fairy-string-*` and the bulbs ignored), re-take the four entries, and make the coverage line count kinds whose own mesh is never met.
