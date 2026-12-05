@@ -37,7 +37,7 @@ import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
 import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
-import { FLAT_UP, aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
+import { FLAT_UP, aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
 import { upFor } from '../src/world/up.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -256,6 +256,7 @@ export class SimPlayer {
   private readonly walkBack = new Vector3();
   private readonly giveBack = new Vector3();
   private risen = 0;
+  private unspentFall = 0;
   /**
    * Which way is up: the planet's (`upFor`) when she walks a `ground`, plain
    * `+Y` in the flat world, which has no planet — so there every function of
@@ -552,7 +553,7 @@ export class SimPlayer {
       }
       // The landing. Its absence is what made the earlier rig over-count.
       // `Player`'s own give-back: the overshoot's sideways half, on the next step.
-      if (this.position.y <= groundY) {
+      if (landsOn(this.position.x, this.position.y, this.position.z, groundY, this.unspentFall, this.up)) {
         this.heldSideways.add(flightSideways(this.position.x, this.position.y, this.position.z, groundY, -this.risen, this.giveBack, this.up));
         this.position.y = groundY;
         this.verticalVelocity = 0;
@@ -624,7 +625,9 @@ export class SimPlayer {
    */
   private rise(dt: number, groundHere: number, groundAhead: number): void {
     const { x, y: before, z } = this.position;
-    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundHere, groundAhead, this.up);
+    const asked = this.verticalVelocity * dt;
+    const intended = fallStoppedAt(x, before, z, asked, groundHere, groundAhead, this.up);
+    this.unspentFall = intended - asked;
     this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended, this.up), KID_HEIGHT);
     this.risen = radialTravel(x, before, z, this.position.y, intended, this.up);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep, this.up);

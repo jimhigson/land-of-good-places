@@ -96,3 +96,37 @@ describe('a hop while walking down a ramp', () => {
     });
   }
 });
+
+/**
+ * **…and a drop onto a flat top lands, walking towards the middle of the
+ * park** (`landsOn`). A put-down stands her a hair over the surface with no
+ * speed (`launch(0)`); the fall stops at the surface under her column, and the
+ * step then carries her height at her distance from the planet's centre,
+ * which over a top flat in world `y` lifts her as she walks towards the
+ * origin. Asked `y <= groundY` alone she hung 2 mm over a station platform,
+ * her speed growing, until the hover rescue lifted her out (`check:exits`,
+ * three misfires on ordinary walks). Out where the platform is: 40 m.
+ */
+describe('a zero-speed drop onto a flat top, walking towards the middle of the park', () => {
+  for (const dt of [1 / 60, 1 / 30, MAX_FRAME_DELTA]) {
+    const fps = Math.round(1 / dt);
+    it(`lands on the frame it starts, at ${fps} fps`, () => {
+      const top = -7.59;
+      const sim = new SimPlayer(boundless(), { ground: () => top });
+      sim.position.set(40, top, -42);
+      sim.previousPosition.copy(sim.position);
+      sim.groundHeight = top;
+      sim.groundY = top;
+      sim.airborne = true;
+      sim.verticalVelocity = 0;
+      const toward = Math.hypot(40, 42);
+      let frames = 0;
+      while (sim.airborne && frames < 2 / dt) {
+        sim.step(dt, -40 / toward, 42 / toward, false);
+        frames += 1;
+      }
+      expect(sim.airborne, `${fps} fps: still in the air after ${frames} frames, ${(sim.position.y - top).toFixed(4)} m over the top`).toBe(false);
+      expect(frames).toBe(1);
+    });
+  }
+});

@@ -11,7 +11,7 @@ import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
 import { carryReference } from '../../world/building/stepReach';
-import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from '../movement/gravity';
+import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from '../movement/gravity';
 import type { GroundSampler } from '../Player';
 import type { Expression } from '../../art/style/faces';
 import { createIntent, clearIntent, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
@@ -119,6 +119,8 @@ export class NpcCharacter {
   private readonly giveBack = new Vector3();
   /** How far along the up this frame's vertical work carried her. */
   private risen = 0;
+  /** What of this frame's fall `fallStoppedAt` held back (`landsOn`). */
+  private unspentFall = 0;
   /**
    * The surface under her as the last frame of a hop ended: half of what the
    * next frame's fall stops at (`fallStoppedAt`); set on every frame she is in
@@ -525,7 +527,9 @@ export class NpcCharacter {
    */
   private rise(dt: number, groundHere: number, groundAhead: number): void {
     const { x, y: before, z } = this.position;
-    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundHere, groundAhead);
+    const asked = this.verticalVelocity * dt;
+    const intended = fallStoppedAt(x, before, z, asked, groundHere, groundAhead);
+    this.unspentFall = intended - asked;
     this.position.y += riseInColumn(x, before, z, intended);
     this.risen = radialTravel(x, before, z, this.position.y, intended);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep);
@@ -961,7 +965,7 @@ export class NpcCharacter {
         this.heldSideways.add(this.flightStep);
       }
       this.flightGround = groundY;
-      if (this.position.y <= groundY) {
+      if (landsOn(this.position.x, this.position.y, this.position.z, groundY, this.unspentFall)) {
         // The clamp back onto the surface gives back the overshoot's sideways
         // part, which this frame's step has already carried.
         this.heldSideways.add(

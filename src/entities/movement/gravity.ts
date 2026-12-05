@@ -173,6 +173,25 @@ export function fallStoppedAt(x: number, y: number, z: number, metres: number, g
 }
 
 /**
+ * **Has the frame's fall put her down on `groundY`?** At or under it, as
+ * always — or over it by no more than `unspent`, the part of the fall the
+ * frame asked for that {@link fallStoppedAt} held back.
+ *
+ * A fall stopped a hair past the surface under her column can still end the
+ * frame a little over the surface under where the step put her: the step
+ * carries her height at her distance from the planet's centre, which over a
+ * flat platform lifts her as she moves towards the origin, and a push back
+ * off a wall moves her too. Asked `y <= groundY` alone, she then hung there
+ * in the air frame after frame, her speed growing and never spent, until the
+ * hover rescue lifted her out: `check:exits` caught it three times on ordinary
+ * walks (by a station platform's edge, 2 mm over it). Within the fall she was
+ * asked to make, the ground is one she reaches this frame.
+ */
+export function landsOn(x: number, y: number, z: number, groundY: number, unspent: number, up: UpField = upFor): boolean {
+  return y <= groundY || altitudeAbove(x, y, z, groundY, up) <= unspent;
+}
+
+/**
  * **Where this frame's step will carry her, before it runs** — unblocked, it
  * ends exactly here: her walk (`walk`, already in chart metres, from
  * {@link chartStep}), what the step carries that is not walking (`held`), and

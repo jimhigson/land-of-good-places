@@ -28,7 +28,7 @@ import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
 import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
-import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, radialTravel, realStep, riseInColumn } from './movement/gravity';
+import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
 import { KID_HEIGHT } from '../art/models/kidHeight';
@@ -710,6 +710,8 @@ export class Player implements GameSystem {
   private readonly giveBack = new Vector3();
   /** How far along the up this frame's rise carried her, signed — what a landing may give back the sideways half of. */
   private risen = 0;
+  /** What of this frame's fall `fallStoppedAt` held back, metres along the up (`landsOn`). */
+  private unspentFall = 0;
 
   /**
    * How she holds herself while a ride owns her.
@@ -2080,11 +2082,13 @@ export class Player implements GameSystem {
         this.heldSideways.add(this.flightStep);
       }
       groundY = this.comeDownOn(before, groundY);
-      if (this.position.y <= groundY) {
-        // The landing: back onto the surface she overshot, in her column. The
-        // overshoot was along the up, so its sideways half has been carried
-        // already (or is held); the give-back returns it on the next step —
-        // without it every hop at the rim drifted outward (#621: 0.0319 m).
+      if (landsOn(this.position.x, this.position.y, this.position.z, groundY, this.unspentFall)) {
+        // The landing: onto the surface in her column — back up onto one she
+        // overshot (a top the step brought her over), or down by no more than
+        // the fall this frame held back (`landsOn`). An overshoot was along the
+        // up, so its sideways half has been carried already (or is held); the
+        // give-back returns it on the next step — without it every hop at the
+        // rim drifted outward (#621: 0.0319 m). Down onto it gives back nothing.
         this.heldSideways.add(
           flightSideways(this.position.x, this.position.y, this.position.z, groundY, -this.risen, this.giveBack),
         );
@@ -2376,7 +2380,9 @@ export class Player implements GameSystem {
    */
   private rise(dt: number, groundHere: number, groundAhead: number): void {
     const { x, y: before, z } = this.position;
-    const intended = fallStoppedAt(x, before, z, this.verticalVelocity * dt, groundHere, groundAhead);
+    const asked = this.verticalVelocity * dt;
+    const intended = fallStoppedAt(x, before, z, asked, groundHere, groundAhead);
+    this.unspentFall = intended - asked;
     this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended), KID_HEIGHT);
     this.risen = radialTravel(x, before, z, this.position.y, intended);
     flightSideways(x, before, z, this.position.y, intended, this.flightStep);
