@@ -45,6 +45,21 @@ import type { GroundSampler } from '../../scripts/playerSim.mts';
 import { bridgeSpans } from './bridgeCarry.ts';
 
 /** One landing or walk that broke a clause. */
+/**
+ * The freezes in the gap between a car and the fence (`slotTrapped`) at one
+ * stop of the train: which bridge (its index in `bridgeSpans`), which stop of
+ * the train under it (0 = the first, the engine's nose a metre short of the
+ * near mouth; every 2 m after), the train's distance there, how many
+ * landings froze, and one of them.
+ */
+export interface SlotStop {
+  readonly span: number;
+  readonly stop: number;
+  readonly train: number;
+  readonly landings: number;
+  readonly example: VaultLandingCase;
+}
+
 export interface VaultLandingCase {
   /** Where she was dropped from, and the train's distance along its route. */
   readonly from: readonly [number, number, number];
@@ -123,10 +138,12 @@ export interface TrainUnderVaultFacts {
    * of her: the gap the fence leaves beside a stopped train, narrower than
    * she is (#849; #838 is its nudges), met all round the line, not the bridge's — dropped the
    * same way beside the engine at stops up to 63 m from seed 7's only
-   * bridge, 7 of 53 froze her. Told apart from `trapped`, and counted.
+   * bridge, 7 of 53 froze her. Told apart from `trapped`, and recorded by
+   * the bridge and the stop of the train they came at (`slotStops`): the
+   * invariant exempts only #849's known ones, each no worse than measured.
    */
   readonly slotTrapped: number;
-  readonly slotCases: readonly VaultLandingCase[];
+  readonly slotStops: readonly SlotStop[];
   /** The largest frame of any walk once out of a mouth, in the park: said, not held to a step. */
   readonly beyondWorst: number;
   /** Of the walks off the floor (eight from each distinct place she came down, per placing of the train), how many held her where she stood: walls, not traps. */
@@ -280,10 +297,10 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   let rescued = 0;
   let onACarTrapped = 0;
   let slotTrapped = 0;
+  const slotStops = new Map<string, { span: number; stop: number; train: number; landings: number; example: VaultLandingCase }>();
   let beyondWorst = 0;
   const headInStoneCases: VaultLandingCase[] = [];
   const onACarCases: VaultLandingCase[] = [];
-  const slotCases: VaultLandingCase[] = [];
   const wedgedCases: VaultLandingCase[] = [];
   const trappedCases: VaultLandingCase[] = [];
   const overStepCases: VaultLandingCase[] = [];
@@ -302,7 +319,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   const underABridge = (x: number, z: number): boolean => bridgeList.some((bridge) => bridge.soffitYAt(x, z) !== null);
   const at = new Vector3();
   try {
-    for (const s of spans) {
+    for (const [spanIndex, s] of spans.entries()) {
       const ax = -s.uz;
       const az = s.ux;
       const middle = train.route.distanceNear(s.mx, s.mz);
@@ -334,9 +351,11 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
       }
       // Each stretch of the train under the bridge in turn: the engine's nose
       // a metre short of the near mouth to the last car's tail a metre past it.
+      let stop = -1;
       for (let distance = middle - s.half - 1; distance <= middle + length + s.half + 1 + 1e-9; distance += 2) {
         place(distance);
         placings += 1;
+        stop += 1;
         const walkedFrom = new Set<string>();
         // Every car piece, and which car it is (by where `placeCars` put it).
         const carOf = new Map<string, number>();
@@ -425,7 +444,9 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
               if (onACarCases.length < KEEP) onACarCases.push(one());
             } else if (frozen === 8 && inTheSlot) {
               slotTrapped += 1;
-              if (slotCases.length < KEEP) slotCases.push(one());
+              const at = slotStops.get(`${spanIndex}:${stop}`);
+              if (at) at.landings += 1;
+              else slotStops.set(`${spanIndex}:${stop}`, { span: spanIndex, stop, train: distance, landings: 1, example: one() });
             } else if (frozen === 8) {
               trapped += 1;
               if (trappedCases.length < KEEP) trappedCases.push(one());
@@ -479,7 +500,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     onACarTrapped,
     onACarCases,
     slotTrapped,
-    slotCases,
+    slotStops: [...slotStops.values()],
     beyondWorst,
     step: STEP,
     radius: R,

@@ -6565,7 +6565,8 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
  *   nudged back more than her radius against the stick, a frame at a time,
  *   never a frame over a step: the squeeze and escort pushes in the gap #832's
  *   slice 2 is rebuilding.
- * - **#849, the same gap, frozen.** Her body reaching a car and the railway fence
+ * - **#849, the same gap, frozen — exempt only as listed in
+ *   {@link KNOWN_TRAIN_FENCE_FREEZES}.** Her body reaching a car and the railway fence
  *   at once, no stone of any bridge within 0.1 m, frozen all eight ways: the
  *   engine's knee-high footplate reaches 0.74–0.89 m from the rail and the
  *   fence's face is 1.76–1.85 m out, a gap of 0.89–1.11 m for a child
@@ -6578,6 +6579,26 @@ const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
  * against a face to a nanometre, and read at her full radius a vault
  * flank's underside at her shoulder counted as her head in it.
  */
+/**
+ * **#849's freezes, each exempt only while #849 is open** (the Overseer's
+ * ruling on #820, 5 Dec 2026, in the shape of #841's `KNOWN_FAILURES` in
+ * `scripts/check-solids.mts`). Each is a landing frozen all eight ways in the
+ * gap between a car and the railway fence (`slotStops`), and each is exempt
+ * no wider than itself:
+ * - on its own seed, at its own bridge and stop of the train only, and on no
+ *   more landings than were measured;
+ * - announced on stderr on every run, naming #849;
+ * - **a failure itself once it stops happening**: whoever fixes #849 must
+ *   delete its entry here, or this invariant goes red on their PR.
+ *
+ * Any other freeze, in the gap or not, on any seed or stop, still fails.
+ * Measured on #820 at 2af80503.
+ */
+const KNOWN_TRAIN_FENCE_FREEZES: readonly { readonly seed: number; readonly span: number; readonly stop: number; readonly landings: number; readonly what: string }[] = [
+  { seed: 0, span: 0, stop: 6, landings: 1, what: 'beside a carriage, the train at 272.8 m (/spawn?pos=-75.41,-13.88,-16.90&seed=0)' },
+  { seed: 7, span: 0, stop: 0, landings: 1, what: 'beside the engine, the train at 10.9 m (/spawn?pos=41.11,-3.24,-9.66&seed=7)' },
+];
+
 const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
   const c = facts.trainUnderVault;
   const complaints: string[] = [];
@@ -6589,13 +6610,29 @@ const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
     (k.depth > 0 ? `, ${k.depth.toFixed(3)} m in something` : '') +
     (k.headroom !== undefined ? `, ${k.headroom.toFixed(3)} m over her body (she is ${height})` : '') +
     (k.bearing !== undefined ? `; sprinting at ${k.bearing}°: largest frame ${(k.largestFrame ?? 0).toFixed(3)} m, nudged ${(k.against ?? 0).toFixed(2)} m back against the stick` : '');
+  // #849: a freeze in the gap between a car and the fence passes only as one
+  // of its known entries, no worse than measured; an entry that no longer
+  // happens fails too, so whoever fixes #849 deletes it.
+  const known = KNOWN_TRAIN_FENCE_FREEZES.filter((k) => k.seed === seed);
+  const knownNotes: string[] = [];
+  for (const at of c.slotStops) {
+    const where = `bridge ${at.span}, stop ${at.stop} of the train (at ${at.train.toFixed(1)} m), ${at.landings} landing(s) — e.g. ${show(at.example)}`;
+    const entry = known.find((k) => k.span === at.span && k.stop === at.stop);
+    if (!entry) complaints.push(`a landing frozen all eight ways between a car and the fence at ${where}: not one of #849's known freezes (KNOWN_TRAIN_FENCE_FREEZES), so it fails`);
+    else if (at.landings > entry.landings) complaints.push(`#849's known freeze at ${where}: more landings than the ${entry.landings} it was measured at`);
+  }
+  for (const entry of known) {
+    const at = c.slotStops.find((k) => k.span === entry.span && k.stop === entry.stop);
+    if (!at) complaints.push(`#849's known freeze on seed ${seed} at bridge ${entry.span}, stop ${entry.stop}, ${entry.what}, no longer happens: delete its entry in KNOWN_TRAIN_FENCE_FREEZES`);
+    else knownNotes.push(`KNOWN FAILURE, exempt until #849 deletes its entry (KNOWN_TRAIN_FENCE_FREEZES): ${entry.what}, bridge ${entry.span}, stop ${entry.stop} — ${at.landings} landing(s), at most ${entry.landings}`);
+  }
   process.stderr.write(
     `train under a vault, seed ${seed}: ${c.bridges} bridge(s), the train stopped at ${c.placings} places under them; ${c.drops} drops (${c.gapDrops} of them into the gap beside a plinth), ${c.upOff} came down off the floor (${c.onTrain} on a car), ${c.walks} walks from them (${c.held} held her: walls); ` +
       `${c.headInStone} left her head in stone, ${c.wedged} wedged where the rescue's put-down finds nowhere (${c.rescued} more wedged that it moves clear: leavable), ${c.trapped} frozen all eight ways, ${c.overStep} walks with a frame over a step (${c.step.toFixed(3)} m) back against the stick (largest ${c.overStepWorst.toFixed(3)} m); ` +
       `not held here: ${c.lurched} walks with a frame over a step only the way she was going (an escort out of an overlap carrying her on; the largest frame of any walk ${c.lurchWorst.toFixed(3)} m), and out of a mouth, in the park, largest frame ${c.beyondWorst.toFixed(3)} m; ` +
       `NOT YET HELD (#838, the gap beside a stopped train): ${c.nudged} walks nudged her over ${c.radius} m back against the stick, a frame at a time${c.nudgedCases.length > 0 ? ` — e.g. ${c.nudgedCases.map((k) => `${link(k.landed)} at ${k.bearing}°`).join(', ')}` : ''}; ` +
       `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) in the gap between two cars frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
-      `NOT YET HELD (#849, frozen in the same gap): ${c.slotTrapped} landing(s) between a car and the fence, no bridge stone near, frozen all eight ways${c.slotCases.length > 0 ? ` — e.g. ${c.slotCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
+      `#849, frozen in the same gap: ${c.slotTrapped} landing(s) between a car and the fence, no bridge stone near, frozen all eight ways, at ${c.slotStops.length} stop(s) of the train; ${known.length > 0 ? knownNotes.join('; ') || 'none of its known entries happened' : 'none known on this seed, so any is a failure'}; ` +
       `control: ring trapped ${c.control.ringTrapped}, wall push a nudge ${c.control.boxNudged}, long frames over a step ${c.control.longFrameSeen}; open floor trapped ${c.control.openTrapped} / nudged ${c.control.openNudged} / over a step ${c.control.openOverStep}\n`,
   );
   if (!c.control.ringTrapped) complaints.push('the control failed: a ring of posts she cannot leave did not read as a trap, so this instrument cannot be shown to see one');
