@@ -165,10 +165,11 @@ const COMPLETION_STATUS_KHR = 0x91b1;
  * attribution times them into (the list above, in prose). One owner: the
  * attribution wraps exactly these, and `check:claw-machine-browser` holds a
  * frame's time blocked in them against the frame, where its thread clock
- * cannot see it. `getProgramParameter` is in none of the buckets: it is timed
- * apart, since one of its questions (`COMPLETION_STATUS_KHR`) never waits.
+ * cannot see it.
  */
 export const GL_WAITING_CALLS = {
+  /** A program's first use, and a link's status: timed apart, since one of its questions (`COMPLETION_STATUS_KHR`) never waits. */
+  program: ['getProgramParameter'],
   /** A program's or shader's status: what blocks until a link is done. */
   status: ['getProgramInfoLog', 'getShaderInfoLog', 'getShaderParameter'],
   /** The rest of a program's first use: a round trip each. */

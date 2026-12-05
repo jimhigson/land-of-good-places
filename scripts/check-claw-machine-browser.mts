@@ -38,6 +38,8 @@ import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_CLAW_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
 import { CLAW_GLASS_TOP_Y } from '../src/world/arcade/clawMachineDimensions.ts';
 import { FRAME_BUDGET_MS } from '../src/core/perfProbe.ts';
+import { GL_WAITING_CALLS } from '../src/core/perfAttribution.ts';
+import { randomUUID } from 'node:crypto';
 
 const BASE = (process.env.CHECK_CLAW_MACHINE_URL ?? 'http://127.0.0.1:5951').replace(/\/$/, '');
 const SHOTS = process.env.CHECK_CLAW_MACHINE_SHOTS ?? '/tmp/check-claw-machine';
@@ -213,30 +215,43 @@ interface Mark {
   ts: number;
   /** The page's main thread's own CPU time: it stands still while the thread is not running. */
   tts: number | undefined;
-  /** The thread that made it, `pid:tid`: another page's marks are numbered from 1 as well. */
+  /** The thread that made it, `pid:tid`: every one of a watch's marks must come from one. */
   thread: string;
+}
+
+/** A share's time by the main thread's own clock ({@link threadTimes}), ms: NaN when its marks cannot say. */
+interface ShareTime {
+  /** The machine's own spans in it, less the engine's spans inside them. */
+  own: number;
+  /** All of it, edge to edge, less every span of the engine's in it. */
+  whole: number;
 }
 
 /** How long the trace may take to hand everything over once it is ended, before that is a failure rather than a hung job. */
 const TRACE_END_TIMEOUT_MS = 30_000;
 
-/** Each page's DevTools session while its frames are watched ({@link watchFrames}), and the marks its trace has given up so far. */
-const sessions = new Map<Page, { cdp: CDPSession; marks: Mark[] }>();
+/**
+ * Each page's DevTools session while its frames are watched ({@link watchFrames}): the watch's
+ * nonce, the marks its trace has given up so far that carry it, and how many named like the
+ * watch's own (`claw …`) did not.
+ */
+const sessions = new Map<Page, { cdp: CDPSession; nonce: string; marks: Mark[]; foreign: number }>();
 
 /**
- * **The machine's own work, in the main thread's own time**: each share's (`claw <n> …` marks,
- * {@link watchFrames}) CPU time — its spans of the machine's work, less the engine's spans inside
- * them — by the trace's thread clock (`tts`), which a runner taking the CPU away does not move.
- * A share whose marks are missing, unbalanced or carry no thread clock is NaN, never 0: it is
- * counted as unmeasured, not as cheap.
+ * **Each share in the main thread's own time**: its marks' (`claw <nonce> <n> …`, {@link watchFrames})
+ * thread clock (`tts`), which a runner taking the CPU away does not move. Two numbers a share: the
+ * machine's own spans less the engine's spans inside them, held to {@link CLAW_SHARE_LIMIT_MS}; and
+ * the share edge to edge less every engine span in it — for a tick, the whole frame's own work,
+ * held with its GPU waits to {@link FRAME_LIMIT_MS}. A share whose marks are missing, unbalanced or
+ * carry no thread clock is NaN in both, never 0: it is counted as unmeasured, not as cheap.
  */
-function threadTimes(marks: Mark[]): Map<number, number> {
+function threadTimes(marks: Mark[]): Map<number, ShareTime> {
   const byShare = new Map<number, Mark[]>();
   for (const mark of marks) {
-    const n = Number(mark.name.split(' ')[1]);
+    const n = Number(mark.name.split(' ')[2]);
     byShare.set(n, [...(byShare.get(n) ?? []), mark]);
   }
-  const times = new Map<number, number>();
+  const times = new Map<number, ShareTime>();
   for (const [n, own] of byShare) {
     own.sort((a, b) => a.ts - b.ts);
     let ms = 0;
@@ -244,24 +259,31 @@ function threadTimes(marks: Mark[]): Map<number, number> {
     let engineDepth = 0;
     let from = NaN;
     let engineFrom = NaN;
-    let begun = false;
-    let ended = false;
+    // Every engine span, inside the machine's or not: the whole share's to take off.
+    let engine = 0;
+    let anyEngineDepth = 0;
+    let anyEngineFrom = NaN;
+    let begun = NaN;
+    let ended = NaN;
     for (const mark of own) {
       const at = (mark.tts ?? NaN) / 1000;
-      const what = mark.name.split(' ').slice(2).join(' ');
-      if (what === 'share b') begun = true;
-      else if (what === 'share e') ended = true;
+      const what = mark.name.split(' ').slice(3).join(' ');
+      if (what === 'share b') begun = at;
+      else if (what === 'share e') ended = at;
       else if (what === 'own b') {
         if (depth++ === 0) from = at;
       } else if (what === 'own e') {
         if (--depth === 0) ms += at - from;
       } else if (what === 'engine b') {
+        if (anyEngineDepth++ === 0) anyEngineFrom = at;
         if (depth > 0 && engineDepth++ === 0) engineFrom = at;
       } else if (what === 'engine e') {
+        if (anyEngineDepth > 0 && --anyEngineDepth === 0) engine += at - anyEngineFrom;
         if (engineDepth > 0 && --engineDepth === 0) ms -= at - engineFrom;
       }
     }
-    times.set(n, begun && ended && depth === 0 && engineDepth === 0 ? ms : NaN);
+    const whole = Number.isFinite(begun) && Number.isFinite(ended) && depth === 0 && engineDepth === 0 && anyEngineDepth === 0;
+    times.set(n, whole ? { own: ms, whole: ended - begun - engine } : { own: NaN, whole: NaN });
   }
   return times;
 }
@@ -273,7 +295,11 @@ function threadTimes(marks: Mark[]): Map<number, number> {
  * itself (`start`), which runs between frames, as an entry of its own. Each
  * of those shares is timed twice: by the wall clock in the page, and by the
  * main thread's own clock in a trace of the page's marks ({@link threadTimes}),
- * which is the one held to the limit. A full collection
+ * which is the one held to the limit. Each tick also sums its time blocked in
+ * the context's calls that wait on the GPU process (`GL_WAITING_CALLS`), which
+ * that clock cannot see. Every mark carries a nonce made for this watch, so
+ * only this page's marks are ever counted, whatever else marks in the trace
+ * and whichever of it arrives first. A full collection
  * first, so that the old generation a boot leaves behind is not swept on a
  * frame of the round — the round's own garbage is young and cheap, and is
  * counted.
@@ -285,17 +311,20 @@ async function watchFrames(page: Page): Promise<void> {
   if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
   // The page's marks, with the main thread's own clock on each (`tts`): only the user-timing
   // category, so the trace records next to nothing but them. Replied to once every process traces.
-  const marks: Mark[] = [];
+  const nonce = randomUUID().slice(0, 8);
+  const ours = `claw ${nonce} `;
+  const session = { cdp, nonce, marks: [] as Mark[], foreign: 0 };
   cdp.on('Tracing.dataCollected', (event) => {
     for (const item of event.value as { name?: unknown; ts?: unknown; tts?: unknown; pid?: unknown; tid?: unknown }[]) {
-      if (typeof item.name === 'string' && item.name.startsWith('claw ') && typeof item.ts === 'number') {
-        marks.push({ name: item.name, ts: item.ts, tts: typeof item.tts === 'number' ? item.tts : undefined, thread: `${String(item.pid)}:${String(item.tid)}` });
-      }
+      if (typeof item.name !== 'string' || !item.name.startsWith('claw ') || typeof item.ts !== 'number') continue;
+      if (!item.name.startsWith(ours)) session.foreign += 1;
+      else session.marks.push({ name: item.name, ts: item.ts, tts: typeof item.tts === 'number' ? item.tts : undefined, thread: `${String(item.pid)}:${String(item.tid)}` });
     }
   });
   await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['blink.user_timing'], excludedCategories: ['*'] }, transferMode: 'ReportEvents' });
-  sessions.set(page, { cdp, marks });
-  await page.evaluate((pressAt) => {
+  sessions.set(page, session);
+  const waiting: readonly string[] = Object.values(GL_WAITING_CALLS).flat();
+  await page.evaluate(({ pressAt, nonce, waiting }) => {
     const w = globalThis as any;
     const game = w.game;
     const claw = game.world.arcade.clawMachine;
@@ -304,13 +333,35 @@ async function watchFrames(page: Page): Promise<void> {
       let spent = 0;
       let engine = 0;
       // Every share (a tick's, or the press's) is numbered, and its edges and the spans inside it are
-      // marked for the trace: `claw <n> share b|e`, `own b|e` round the machine's work, `engine b|e`
-      // round her put-down. 0 between shares: a call outside one is in none, as `spent` drops it.
+      // marked for the trace: `claw <nonce> <n> share b|e`, `own b|e` round the machine's work,
+      // `engine b|e` round her put-down. 0 between shares: a call outside one is in none, as `spent`
+      // drops it. The nonce is the current watch's.
       let numbered = 0;
       let current = 0;
       const mark = (what: string): void => {
-        if (current !== 0) performance.mark(`claw ${current} ${what}`);
+        if (current !== 0) performance.mark(`claw ${w.__clawWatch.nonce} ${current} ${what}`);
       };
+      // A tick's time blocked in the calls that wait on the GPU process — a program's link, a
+      // read-back — by the wall clock: the thread is off the CPU while it waits, so its own clock
+      // never sees it. Wrapped on the context instance, over `?perf=1`'s own wrappers.
+      let waited = 0;
+      let waits = 0;
+      const gl = game.engine.renderer.getContext();
+      for (const name of waiting) {
+        const call = gl[name];
+        if (typeof call !== 'function') continue;
+        gl[name] = function (...args: unknown[]) {
+          const from = performance.now();
+          try {
+            return call.apply(gl, args);
+          } finally {
+            if (current !== 0) {
+              waited += performance.now() - from;
+              waits += 1;
+            }
+          }
+        };
+      }
       // Her put-down when she is let go is the engine's, every ride's (`Player.endRide` →
       // `putDownSpot`): 2.4–3.2 ms on an M4 Pro at the stand. Timed, and not counted as the machine's.
       const player = game.player;
@@ -357,13 +408,15 @@ async function watchFrames(page: Page): Promise<void> {
           mark('share e');
           current = outer;
           const watch = w.__clawWatch;
-          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms, engine: 0, at: pressAt });
+          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms, engine: 0, gpu: 0, waits: 0, at: pressAt });
         }
       };
       const tick = game.tick;
       game.tick = function (this: unknown, ...args: unknown[]) {
         spent = 0;
         engine = 0;
+        waited = 0;
+        waits = 0;
         const n = w.__clawWatch?.on ? ++numbered : 0;
         current = n;
         mark('share b');
@@ -374,18 +427,33 @@ async function watchFrames(page: Page): Promise<void> {
           mark('share e');
           current = 0;
           const watch = w.__clawWatch;
-          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms: spent - engine, engine, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
+          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms: spent - engine, engine, gpu: waited, waits, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
         }
       };
     }
-    const watch = { on: true, from: performance.now(), frames: new Map<number, { t: number; cpu: number }>(), shares: [] as unknown[], timer: 0 };
+    const watch = { on: true, nonce, from: performance.now(), frames: new Map<number, { t: number; cpu: number }>(), shares: [] as unknown[], timer: 0 };
     const copy = (): void => {
       for (const frame of w.__perf.frames()) if (frame.t >= watch.from && !frame.held) watch.frames.set(frame.t, { t: frame.t, cpu: frame.cpu });
     };
     watch.timer = setInterval(copy, 1000);
     (watch as any).copy = copy;
     w.__clawWatch = watch;
-  }, PRESS_AT);
+  }, { pressAt: PRESS_AT, nonce, waiting });
+}
+
+/**
+ * A share as the page timed it ({@link watchFrames}): a tick, or the press. `ms` is the machine's own
+ * work in it and `engine` her put-down, both by the wall clock; `gpu` is its time blocked in the
+ * calls that wait on the GPU process, in `waits` of them (a tick's only: the press's is 0).
+ */
+interface Share {
+  n: number;
+  t: number;
+  ms: number;
+  engine: number;
+  gpu: number;
+  waits: number;
+  at: string;
 }
 
 /** Stops the recording and holds the frames from Play to home to {@link FRAME_LIMIT_MS} and {@link CLAW_SHARE_LIMIT_MS}. */
@@ -400,11 +468,14 @@ async function framesHeld(page: Page, label: string): Promise<void> {
     performance.clearMarks();
     return {
       frames: [...watch.frames.values()] as { t: number; cpu: number }[],
-      shares: watch.shares as { n: number; t: number; ms: number; engine: number; at: string }[],
+      shares: watch.shares as Share[],
     };
   });
   const watching = sessions.get(page);
+  // This watch's own marks: its nonce is in every one (watchFrames). Another page's or thread's are
+  // numbered from 1 as well, and are only counted, as left out.
   const marks: Mark[] = [];
+  let foreign = 0;
   if (watching) {
     const traced = new Promise<void>((resolve) => watching.cdp.once('Tracing.tracingComplete', () => resolve()));
     await watching.cdp.send('Tracing.end');
@@ -414,17 +485,30 @@ async function framesHeld(page: Page, label: string): Promise<void> {
     const ended = await Promise.race([traced.then(() => true), new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), TRACE_END_TIMEOUT_MS)))]);
     clearTimeout(timer);
     if (!ended) fail(`${label}: the trace had not completed ${TRACE_END_TIMEOUT_MS / 1000} s after it was ended (${watching.marks.length} marks so far)`);
-    // This page's own: the thread its first mark came from.
-    const own = watching.marks[0]?.thread;
-    marks.push(...watching.marks.filter((mark) => mark.thread === own));
+    marks.push(...watching.marks);
+    foreign = watching.foreign;
     if (THROTTLE > 1) await watching.cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await watching.cdp.detach();
     sessions.delete(page);
   }
+  const ownTime = threadTimes(marks);
+  // Faults of the clock itself, which either guard would otherwise pass over. The press does about a
+  // millisecond of real work: a thread clock that does not move over it is frozen, and would read
+  // every share and every frame as 0. And one page's marks all come from its one main thread.
+  const press = shares.find((share) => share.at === PRESS_AT);
+  const pressTime = press ? (ownTime.get(press.n)?.own ?? NaN) : NaN;
+  const clockMoved = pressTime > 0;
+  const threads = new Set(marks.map((mark) => mark.thread)).size;
+  const clockSound = clockMoved && threads === 1;
+  const clockNotes =
+    `${press && !clockMoved ? `; the press took ${pressTime} ms by the thread clock, so it is not moving` : ''}` +
+    `${threads !== 1 ? `; this watch's marks came from ${threads} threads` : ''}` +
+    `${foreign > 0 ? `; ${foreign} marks from another page or thread left out` : ''}`;
+
   // Each frame's tick: the first begun at or after the frame's start, and inside it — the probe
   // stamps the frame just before it calls the tick (`Game`'s loop under `?perf=1`).
   shares.sort((a, b) => a.t - b.t);
-  const tickOf = (frame: { t: number; cpu: number }): { t: number; ms: number; engine: number; at: string } | null => {
+  const tickOf = (frame: { t: number; cpu: number }): Share | null => {
     let low = 0;
     let high = shares.length - 1;
     let found = -1;
@@ -438,45 +522,57 @@ async function framesHeld(page: Page, label: string): Promise<void> {
     const tick = shares[found];
     return tick && tick.t <= frame.t + frame.cpu ? tick : null;
   };
-  // Her put-down is the engine's (above): timed apart, and taken off the frame it lands in.
+  // A frame is its tick's own work by the thread clock, her put-down taken off (the engine's, above),
+  // plus its time blocked on the GPU process: see FRAME_LIMIT_MS. The wall clock's reading is kept to
+  // be printed, never held.
   const counted = frames.map((frame) => {
     const tick = tickOf(frame);
-    return { frame, tick, ms: frame.cpu - (tick?.engine ?? 0) };
+    const thread = tick ? (ownTime.get(tick.n)?.whole ?? NaN) : NaN;
+    const gpu = tick?.gpu ?? NaN;
+    return { tick, thread, gpu, ms: thread + gpu, wall: frame.cpu - (tick?.engine ?? 0) };
   });
-  const sorted = counted.map((entry) => entry.ms).sort((a, b) => a - b);
-  const worst = counted.reduce<(typeof counted)[number] | null>((most, entry) => (most === null || entry.ms > most.ms ? entry : most), null);
+  type Counted = (typeof counted)[number];
+  const top = (by: (entry: Counted) => number): Counted | null =>
+    counted.reduce<Counted | null>((most, entry) => (Number.isFinite(by(entry)) && (most === null || by(entry) > by(most)) ? entry : most), null);
+  const worst = top((entry) => entry.ms);
+  const byWall = top((entry) => entry.wall);
+  const longestWait = top((entry) => entry.gpu);
+  const sorted = counted
+    .map((entry) => entry.ms)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
   const p99 = sorted[Math.floor(sorted.length * 0.99)] ?? NaN;
   const over = counted.filter((entry) => entry.ms > FRAME_LIMIT_MS).length;
   const unmatched = counted.filter((entry) => entry.tick === null).length;
+  const unclocked = counted.filter((entry) => entry.tick !== null && !Number.isFinite(entry.ms)).length;
+  const parts = (entry: Counted): string => `its own ${entry.thread.toFixed(1)}, waiting ${entry.gpu.toFixed(1)} in ${entry.tick?.waits ?? 0} calls`;
   say(
-    frames.length > 100 && worst !== null && over === 0 && unmatched === 0,
-    `${label}: no frame from Play to home over ${FRAME_LIMIT_MS.toFixed(1)} ms of main-thread work (3 × the ${FRAME_BUDGET_MS.toFixed(2)} ms frame): ` +
-      `worst ${worst ? worst.ms.toFixed(1) : 'none'} ms${worst?.tick ? ` (${worst.tick.at}; the machine's own ${worst.tick.ms.toFixed(1)} ms)` : ''}, ` +
-      `p99 ${p99.toFixed(1)} ms, ${over} over, of ${frames.length} frames${unmatched > 0 ? `; ${unmatched} with no tick recorded` : ''}`,
+    frames.length > 100 && worst !== null && over === 0 && unmatched === 0 && unclocked === 0 && clockSound,
+    `${label}: no frame from Play to home over ${FRAME_LIMIT_MS.toFixed(1)} ms (3 × the ${FRAME_BUDGET_MS.toFixed(2)} ms frame) of the main thread's own work and its waits on the GPU process: ` +
+      `worst ${worst ? `${worst.ms.toFixed(1)} ms (${worst.tick?.at}; ${parts(worst)})` : 'none'}, ` +
+      `p99 ${p99.toFixed(1)} ms, ${over} over, of ${frames.length} frames` +
+      `${unmatched > 0 ? `; ${unmatched} with no tick recorded` : ''}` +
+      `${unclocked > 0 ? `; ${unclocked} with no thread time in the trace (${marks.length} marks)` : ''}` +
+      clockNotes +
+      `${longestWait && longestWait.gpu > 0 ? `; the longest wait ${longestWait.gpu.toFixed(1)} ms in ${longestWait.tick?.waits} calls (${longestWait.tick?.at})` : '; no wait on the GPU process'}` +
+      `${byWall ? `; the wall clock's worst ${byWall.wall.toFixed(1)} ms (${byWall.tick?.at}; ${parts(byWall)})` : ''}`,
   );
   // Held by the main thread's own clock, not the wall's: see CLAW_SHARE_LIMIT_MS.
-  const ownTime = threadTimes(marks);
-  const timed = shares.map((share) => ({ ...share, cpu: ownTime.get(share.n) ?? NaN }));
+  const timed = shares.map((share) => ({ ...share, cpu: ownTime.get(share.n)?.own ?? NaN }));
   const unmeasured = timed.filter((share) => !Number.isFinite(share.cpu)).length;
   const presses = timed.filter((share) => share.at === PRESS_AT).length;
-  // The press does about a millisecond of real work: a thread clock that does not move over it is
-  // frozen, and would read every share as 0 and pass.
-  const press = timed.find((share) => share.at === PRESS_AT);
-  const clockMoved = press !== undefined && press.cpu > 0;
-  const foreign = (watching?.marks.length ?? 0) - marks.length;
   const most = timed.reduce<(typeof timed)[number] | null>((top, share) => (top === null || share.cpu > top.cpu ? share : top), null);
-  const byWall = timed.reduce<(typeof timed)[number] | null>((top, share) => (top === null || share.ms > top.ms ? share : top), null);
+  const byWallShare = timed.reduce<(typeof timed)[number] | null>((top, share) => (top === null || share.ms > top.ms ? share : top), null);
   const shareOver = timed.filter((share) => share.cpu > CLAW_SHARE_LIMIT_MS).length;
   const putDown = Math.max(0, ...shares.map((share) => share.engine));
   say(
-    timed.length > 100 && most !== null && unmeasured === 0 && presses === 1 && clockMoved && shareOver === 0,
+    timed.length > 100 && most !== null && unmeasured === 0 && presses === 1 && clockSound && shareOver === 0,
     `${label}: the machine's own work stays inside one ${CLAW_SHARE_LIMIT_MS.toFixed(2)} ms frame on every frame from Play to home and in the press, ` +
       `by the main thread's own clock: worst ${most ? `${most.cpu.toFixed(1)} ms (${most.at}; ${most.ms.toFixed(1)} by the wall clock)` : 'none'}, ` +
       `${shareOver} over, of ${timed.length - presses} frames and ${presses} press${presses === 1 ? '' : 'es'}` +
       `${unmeasured > 0 ? `; ${unmeasured} with no thread time in the trace (${marks.length} marks)` : ''}` +
-      `${press && !clockMoved ? `; the press took ${press.cpu} ms by the thread clock, so it is not moving` : ''}` +
-      `${foreign > 0 ? `; ${foreign} marks from another thread left out` : ''}` +
-      `${byWall ? `; the wall clock's worst ${byWall.ms.toFixed(1)} ms (${byWall.at}; the thread's own ${byWall.cpu.toFixed(1)})` : ''} ` +
+      clockNotes +
+      `${byWallShare ? `; the wall clock's worst ${byWallShare.ms.toFixed(1)} ms (${byWallShare.at}; the thread's own ${byWallShare.cpu.toFixed(1)})` : ''} ` +
       `(her put-down when let go, the engine's, ${putDown.toFixed(1)} ms, not counted)`,
   );
 }
