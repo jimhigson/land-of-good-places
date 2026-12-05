@@ -644,12 +644,78 @@ async function gamepadRun(context: BrowserContext): Promise<void> {
   if (s.ability !== 'bubble' || s.dropped || s.full) fail(`gamepad: holding X with Bubble left '${s.ability}' (star out ${s.dropped}, full ${s.full}); a power is never lost by using it`);
   if (blown > shotsBefore && s.ability === 'bubble' && !s.dropped && !s.full) ok('gamepad: X blew a bubble, and held on she kept Bubble (no star, nothing inhaled)');
 
+  // B in play leaves her in the game (it used to quit it: Jim, 5 December).
+  const open = (): Promise<boolean> => page.evaluate(() => (globalThis as { game?: any }).game.miniGames.phase !== 'idle' && !!(globalThis as { __keebKerb?: any }).__keebKerb?.sim);
+  const tap = async (index: number): Promise<void> => {
+    await pad(page, `__pad.press(${index}, true)`);
+    await page.waitForTimeout(120);
+    await pad(page, `__pad.press(${index}, false)`);
+  };
+  await tap(1);
+  await page.waitForTimeout(600);
+  if (!(await open())) {
+    fail('gamepad: B during play left the game; it must only quit from the pause menu');
+    await page.close();
+    return;
+  }
+  ok('gamepad: B during play left her in the game');
+
+  // Start pauses: the menu is up, with its glyphs, and nothing moves.
+  await tap(9);
+  await page.waitForTimeout(300);
+  const menu = (): Promise<{ up: boolean; paused: boolean; words: string; t: number }> =>
+    page.evaluate(() => {
+      const k = (globalThis as { __keebKerb?: any }).__keebKerb;
+      const el = document.querySelector<HTMLElement>('.kk-pause');
+      return { up: !!el && el.getBoundingClientRect().width > 0, paused: k.paused as boolean, words: el?.textContent ?? '', t: k.phaseTime as number };
+    });
+  const paused = await menu();
+  if (!paused.up || !paused.paused || !/A.*Resume/.test(paused.words) || !/B.*Quit/.test(paused.words)) {
+    fail(`gamepad: Start did not bring up the pause menu (up ${paused.up}, paused ${paused.paused}, it says '${paused.words}')`);
+  }
+  s = await state(page);
+  const xHeld = s.x;
+  await pad(page, '__pad.axes[0] = 1');
+  await page.waitForTimeout(700);
+  await pad(page, '__pad.axes[0] = 0');
+  const still = await menu();
+  s = await state(page);
+  if (Math.abs(s.x - xHeld) > 0.01 || still.t !== paused.t) fail(`gamepad: paused, the stick still moved her ${(s.x - xHeld).toFixed(2)} m and the clock ${(still.t - paused.t).toFixed(2)} s`);
+  else if (paused.up && paused.paused) ok(`gamepad: Start paused under a menu ('${paused.words}'); 0.7 s of stick moved nothing`);
+  await page.screenshot({ path: `${SHOTS}/gamepad-paused.png` });
+
+  // A resumes, and she plays on.
+  await tap(0);
+  await page.waitForTimeout(300);
+  const resumed = await menu();
+  s = await state(page);
+  const xResumed = s.x;
+  await pad(page, '__pad.axes[0] = 1');
+  await page.waitForTimeout(600);
+  await pad(page, '__pad.axes[0] = 0');
+  s = await state(page);
+  if (resumed.up || resumed.paused || s.x - xResumed < 0.5) fail(`gamepad: A in the pause menu left it up ${resumed.up} (paused ${resumed.paused}); then the stick walked her ${(s.x - xResumed).toFixed(2)} m`);
+  else ok(`gamepad: A resumed, and the stick walked her ${(s.x - xResumed).toFixed(2)} m`);
+
   // Unplugged: the thumb buttons come back.
   await pad(page, '__pad.connected = false');
   await page.waitForTimeout(400);
   const unplugged = await looks();
   if (unplugged.thumbs === 'none' || unplugged.padAttr !== 'false') fail(`gamepad: unplugged, the thumb buttons show '${unplugged.thumbs}' (data-pad ${unplugged.padAttr}); they must come back`);
   else ok('gamepad: unplugged, the thumb buttons came back');
+
+  // Plugged back in: Start, then B, quits.
+  await pad(page, '__pad.connected = true');
+  await page.waitForTimeout(400);
+  await tap(9);
+  await page.waitForTimeout(300);
+  await tap(1);
+  const result = await page
+    .waitForFunction(() => (globalThis as { game?: any }).game.miniGames.lastResult, undefined, { timeout: 15_000 })
+    .then((handle) => handle.jsonValue() as Promise<{ id: string; outcome: string }>)
+    .catch(() => null);
+  if (!result || result.id !== 'keebKerb' || result.outcome !== 'quit') fail(`gamepad: Start then B left with ${JSON.stringify(result)}, expected keebKerb / quit`);
+  else ok('gamepad: Start, then B, quit the game (keebKerb / quit)');
 
   if (log.errors.length > 0) fail(`gamepad: console errors: ${log.errors.join(' | ')}`);
   await page.close();
@@ -1045,4 +1111,4 @@ if (failures.length > 0) {
   for (const line of failures) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log('\ncheck:keeb-kerb-browser: every level finished by keyboard; onComplete once, last level only; no programs mid-play; a visit frees all it made on the GPU; thumb buttons work at 390×844; a gamepad plays it, and the thumb buttons step aside for one.');
+console.log('\ncheck:keeb-kerb-browser: every level finished by keyboard; onComplete once, last level only; no programs mid-play; a visit frees all it made on the GPU; thumb buttons work at 390×844; a gamepad plays it, the thumb buttons step aside for one, and its Start pauses (B quits only from there).');

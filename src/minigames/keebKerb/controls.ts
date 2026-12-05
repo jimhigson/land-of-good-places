@@ -6,7 +6,9 @@ import type { KeebInput } from './sim';
  * every mini-game as `frame.input.pad`): the stick or d-pad walks and, held
  * down, swallows; A (the park's 'jump') jumps, floats and answers a card; X
  * (its 'interact') inhales, spits and uses a power; Y (its 'photo') drops one.
- * B stays the framework's: it leaves the game, as in every other.
+ * Start (its 'menu') pauses, and in the pause menu A or Start resumes and B
+ * (its 'cancel') quits: the game owns the pad's Start and B
+ * (`MiniGame.ownsPadStartAndBack`), so B never leaves from play.
  */
 const PAD_TILT = 0.4;
 
@@ -53,6 +55,11 @@ export interface KeebControls {
   feedPad(pad: GamepadFrame | null): void;
   /** A gamepad is connected: the thumb buttons step aside. */
   readonly padConnected: boolean;
+  /** True once per press of the pad's Start, and of its B. */
+  takeStart(): boolean;
+  takeBack(): boolean;
+  /** Forgets every press not yet read (on leaving the pause menu, so the A that resumed does not jump). */
+  clearPresses(): void;
   /** Wires the left/right pad: the half of it a thumb is on is the way she walks. */
   attachPad(element: HTMLElement): void;
   attachButton(element: HTMLElement, role: ButtonRole): void;
@@ -80,8 +87,12 @@ export function createControls(touch: boolean): KeebControls {
     readonly action: boolean;
     readonly drop: boolean;
     readonly down: boolean;
+    readonly start: boolean;
+    readonly back: boolean;
   }
-  const PAD_IDLE: PadHeld = { move: 0, jump: false, action: false, drop: false, down: false };
+  const PAD_IDLE: PadHeld = { move: 0, jump: false, action: false, drop: false, down: false, start: false, back: false };
+  let startQueued = false;
+  let backQueued = false;
   let pad: PadHeld | null = null;
   let padPrevious: PadHeld = PAD_IDLE;
   /** pointerId → where each thumb on the pad is: -1 left, 1 right, 0 on ▼. */
@@ -218,7 +229,11 @@ export function createControls(touch: boolean): KeebControls {
         action: frame.held.has('interact'),
         drop: frame.held.has('photo'),
         down: frame.y <= -PAD_TILT,
+        start: frame.held.has('menu'),
+        back: frame.held.has('cancel'),
       };
+      if (now.start && !padPrevious.start) startQueued = true;
+      if (now.back && !padPrevious.back) backQueued = true;
       // A press is latched like a key's, so one shorter than a step is still seen.
       if (now.jump && !padPrevious.jump) {
         jumpLatch = true;
@@ -234,6 +249,29 @@ export function createControls(touch: boolean): KeebControls {
 
     get padConnected(): boolean {
       return pad !== null;
+    },
+
+    takeStart(): boolean {
+      const queued = startQueued;
+      startQueued = false;
+      return queued;
+    },
+
+    takeBack(): boolean {
+      const queued = backQueued;
+      backQueued = false;
+      return queued;
+    },
+
+    clearPresses(): void {
+      jumpLatch = false;
+      actionLatch = false;
+      dropLatch = false;
+      downLatch = false;
+      confirmQueued = false;
+      stepQueued = 0;
+      startQueued = false;
+      backQueued = false;
     },
 
     attachPad(element: HTMLElement): void {

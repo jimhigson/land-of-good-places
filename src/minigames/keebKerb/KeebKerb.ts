@@ -63,6 +63,8 @@ export interface KeebKerbDebug {
   readonly cardPressesIgnored: number;
   /** Seconds into the phase the card came up, by the game's clock; null until it has. */
   readonly cardShownAt: number | null;
+  /** The pad's Start has paused the game. */
+  readonly paused: boolean;
   /** Where Keeb-Kerb's feet are on screen, 0..1 from the top left: for close-up screenshots. */
   heroOnScreen(): { readonly x: number; readonly y: number };
   /** The view, for a harness that wants to pose or inspect the hero directly. */
@@ -72,6 +74,8 @@ export interface KeebKerbDebug {
 class KeebKerb implements MiniGame {
   readonly id = KEEB_KERB_ID;
   readonly title = KEEB_KERB_TITLE;
+  /** The pad's Start pauses and its B quits from the pause menu, never from play. */
+  readonly ownsPadStartAndBack = true;
   readonly view: KeebView;
   readonly scene: KeebView['scene'];
   readonly camera: KeebView['camera'];
@@ -90,6 +94,8 @@ class KeebKerb implements MiniGame {
   private accumulator = 0;
   private phaseTime = 0;
   private cardPressesIgnored = 0;
+  /** The pad's Start paused the game: nothing moves until A or Start, and B quits. */
+  private paused = false;
   /** Seconds into the phase the clear or finale card came up; null until it has. */
   private cardShownAt: number | null = null;
   private completed = false;
@@ -157,6 +163,9 @@ class KeebKerb implements MiniGame {
         },
         get cardShownAt() {
           return game.cardShownAt;
+        },
+        get paused() {
+          return game.paused;
         },
       };
     }
@@ -251,7 +260,6 @@ class KeebKerb implements MiniGame {
     const sim = this.sim;
     if (!controls || !hud || !sim) return;
     const dt = Math.min(frame.dt, MAX_FRAME);
-    this.phaseTime += dt;
 
     if (frame.input.quit || hud.takeLeave()) {
       this.leave();
@@ -263,6 +271,31 @@ class KeebKerb implements MiniGame {
     controls.feedPad(frame.input.pad);
     hud.setPad(controls.padConnected);
     hud.setTouch(controls.touchSeen && !controls.padConnected);
+
+    // The pad's Start pauses: everything holds still under a menu where A or
+    // Start resumes and B quits, and B does nothing in play (Jim, 5 December:
+    // "make it start to pause and then a menu with b to quit if on gamepad").
+    if (this.paused) {
+      if (controls.takeBack()) {
+        this.leave();
+        return;
+      }
+      if (controls.takeStart() || controls.takeConfirm()) {
+        this.paused = false;
+        hud.hidePause();
+      }
+      // Nothing pressed in the menu reaches the game, not even the A that resumed.
+      controls.clearPresses();
+      return;
+    }
+    if (controls.takeStart()) {
+      this.paused = true;
+      controls.clearPresses();
+      hud.showPause();
+      return;
+    }
+    controls.takeBack();
+    this.phaseTime += dt;
 
     switch (this.phase) {
       case 'title': {
