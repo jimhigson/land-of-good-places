@@ -644,12 +644,17 @@ export class SimPlayer {
     flightSideways(x, before, z, this.position.y, intended, this.flightStep, this.up);
   }
 
-  /** `Player.groundAhead`, name for name: the surface under where this frame's step is taking her. */
+  /**
+   * `Player.groundAhead`, name for name: the surface under where this frame's
+   * step is taking her, handed back in her own column at the same distance
+   * from the planet's centre.
+   */
   private groundAhead(dt: number): number {
     const { x, y, z } = this.position;
     chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk, this.up);
     aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead, this.up);
-    return this.sampleGround(this.ahead.x, this.ahead.z, this.carryFlight(x, z, y, this.ahead.x, this.ahead.z));
+    const ground = this.sampleGround(this.ahead.x, this.ahead.z, this.carryFlight(x, z, y, this.ahead.x, this.ahead.z));
+    return this.carryFlight(this.ahead.x, this.ahead.z, ground, x, z);
   }
 
   /**

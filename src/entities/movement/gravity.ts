@@ -163,6 +163,14 @@ export const LANDING_OVERSHOOT = 1e-6;
  * whatever it was taking her onto. The lower of the two is never above where
  * the step leaves her, on any slope, so she always comes down to it.
  *
+ * **Both are heights in her own column.** The mover hands `groundAhead` back
+ * carried from the column it was sampled in to hers, at the same distance
+ * from the planet's centre (`carryReference`). Compared in world `y` across
+ * the two columns, the same radial ground one step further out read
+ * `s · tan θ` lower, so a hop landing while she ran outward was not stopped
+ * at it, overshot, and was clamped back up her column: 0.0261, 0.0523 and
+ * 0.1075 m inside her radial line at 60, 30 and 12 fps, sprinting 26° out.
+ *
  * Where she then lands is still the landing's to judge, after the step, from
  * the surface under where the step put her: a surface higher there stands
  * her on it as it always did.

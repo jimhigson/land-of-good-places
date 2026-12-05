@@ -2394,13 +2394,20 @@ export class Player implements GameSystem {
   /**
    * The surface under where this frame's step is taking her (`aheadOf`),
    * asked from her feet carried there as the step's own sampler asks it: half
-   * of what her fall stops at (`fallStoppedAt`).
+   * of what her fall stops at (`fallStoppedAt`). **Handed back in her own
+   * column**, at the same distance from the planet's centre
+   * (`carryReference`), because `fallStoppedAt` compares it with the ground
+   * under her: read in its own column, the same radial ground one step further
+   * out stands `s · tan θ` lower in `y`, and a hop landing while she ran
+   * outward was not stopped at it (#842's review: 0.1075 m inside her radial
+   * line at 12 fps, sprinting, 26° out).
    */
   private groundAhead(dt: number): number {
     const { x, y, z } = this.position;
     chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk);
     aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead);
-    return this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
+    const ground = this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
+    return carryReference(this.ahead.x, this.ahead.z, ground, x, z);
   }
 
   /**

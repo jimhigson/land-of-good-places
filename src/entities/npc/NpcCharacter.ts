@@ -535,12 +535,17 @@ export class NpcCharacter {
     flightSideways(x, before, z, this.position.y, intended, this.flightStep);
   }
 
-  /** `Player.groundAhead`, as hers: the surface under where this frame's step is taking her. */
+  /**
+   * `Player.groundAhead`, as hers: the surface under where this frame's step
+   * is taking her, handed back in her own column at the same distance from
+   * the planet's centre, so `fallStoppedAt` compares like with like.
+   */
   private groundAhead(dt: number): number {
     const { x, y, z } = this.position;
     chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk);
     aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead);
-    return this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
+    const ground = this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
+    return carryReference(this.ahead.x, this.ahead.z, ground, x, z);
   }
 
   private clearsFrom(): number {
