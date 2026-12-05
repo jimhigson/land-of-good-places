@@ -24,8 +24,16 @@ A share with no thread time fails (NaN, never 0), and a run must measure exactly
 - `run.sh <tag> <throttle> <steal>`: one run against my dev server on 5957.
 - `mutations.sh`: removes the warm-up, and adds a 20 ms wait to the press.
 
-## Proofs so far
+## Proofs (all done)
 - **Control:** the old guard under steal was red in 3 of 5 runs.
-- **New guard under steal:** green in 3 of 3.
-- **Mutations:** red at 1x and at 4x (numbers are in the `CLAW_SHARE_LIMIT_MS` doc).
-- **Still to do:** 20 green runs at 4x and 10 under steal (`greens.sh`), then the gates, then the PR.
+- **New share guard under steal:** green in 28 of 28 runs.
+- **4x:** green in 20 of 20 runs.
+- **Mutations:** red at 1x and at 4x.
+- **Gates:** `check:shard-1`, `test:procgen` and `build` all exit 0.
+
+## Open, reported and not fixed
+- The whole-frame guard (wall clock, 25 ms) went over in 3 of 28 runs under steal (25.1–27.8 ms).
+- One phone reveal under steal read after she was let go. It did not reproduce in 15 diagnostic runs.
+
+## Next
+Open the PR (body in scratchpad `claw847/pr-body.md`), wait for CI, and hand the sha to the coordinator.
