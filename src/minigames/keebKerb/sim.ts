@@ -1,5 +1,5 @@
 import { SCREEN_WIDTH, type LevelDefinition } from './levels';
-import { TUNING } from './tuning';
+import { TUNING } from './gameKit';
 import { abilityOfChar, type Ability } from './abilities';
 
 /**
@@ -177,14 +177,6 @@ export interface Hero {
   rising: boolean;
   /** The copy ability she has, or null. */
   ability: Ability | null;
-  /** Seconds the action button has been held, for hold-to-inhale with an ability. */
-  actionHeld: number;
-  /**
-   * With an ability, a press is armed to use it when it is let go — unless it
-   * is held long enough to become an inhale. Using it on the press would pop
-   * the very creature she meant to inhale.
-   */
-  abilityArmed: boolean;
   /** Seconds left of a Spark zap or a Leaf spin. */
   abilityTime: number;
   abilityCooldown: number;
@@ -454,8 +446,6 @@ export function createSim(definition: LevelDefinition): Sim {
       bubble: 0,
       rising: false,
       ability: null,
-      actionHeld: 0,
-      abilityArmed: false,
       abilityTime: 0,
       abilityCooldown: 0,
       stomping: false,
@@ -513,7 +503,7 @@ interface Edges {
 }
 
 function updateHero(sim: Sim, input: KeebInput, edges: Edges, dt: number): void {
-  const { jumpPressed, actionPressed, actionReleased, dropPressed, downPressed } = edges;
+  const { jumpPressed, actionPressed, dropPressed, downPressed } = edges;
   const hero = sim.hero;
   const level = sim.level;
 
@@ -540,7 +530,6 @@ function updateHero(sim: Sim, input: KeebInput, edges: Edges, dt: number): void 
   if (hero.flapCooldown > 0) hero.flapCooldown = Math.max(0, hero.flapCooldown - dt);
   if (hero.abilityCooldown > 0) hero.abilityCooldown = Math.max(0, hero.abilityCooldown - dt);
   if (hero.abilityTime > 0) hero.abilityTime = Math.max(0, hero.abilityTime - dt);
-  hero.actionHeld = input.action ? hero.actionHeld + dt : 0;
 
   // ---- dropping an ability: it pops out as a star, to inhale again.
   if (dropPressed && hero.ability) dropAbility(sim);
@@ -561,12 +550,12 @@ function updateHero(sim: Sim, input: KeebInput, edges: Edges, dt: number): void 
     hero.mouthful = null;
     fireShot(sim, 'star');
     emit(sim, 'spit', hero.x, hero.y + HERO_HEIGHT * 0.5);
-  } else if (hero.ability && actionPressed && !hero.inhaling) {
-    hero.abilityArmed = true;
-  }
-  // With an ability, a tap uses it — on the let-go — and holding on inhales.
-  if (hero.abilityArmed && actionReleased) {
-    hero.abilityArmed = false;
+  } else if (hero.ability && actionPressed) {
+    // With a power, X only ever uses it, on the press, and holding it on never
+    // inhales. It used to: a child holding X to use her power sucked in a
+    // creature instead, and the next X spat it as a star or Down swapped her
+    // power out as one (Jim, 4 December: "using the copy abilities should not
+    // lose them"). She keeps it until she drops it (Q, or the badge).
     useAbility(sim);
   }
   // An inhale starts on a fresh press and lasts while the button is held — so
@@ -574,9 +563,7 @@ function updateHero(sim: Sim, input: KeebInput, edges: Edges, dt: number): void 
   if (!hero.inhaling) {
     const ready = !hero.puffed && !hero.full;
     const fresh = actionPressed && !hero.ability && !actionPressedSpent(sim, actionPressed);
-    const held = hero.abilityArmed && input.action && hero.actionHeld >= TUNING.holdToInhale;
-    if (held) hero.abilityArmed = false;
-    if (ready && (fresh || held)) {
+    if (ready && fresh) {
       hero.inhaling = true;
       emit(sim, 'inhale', hero.x, hero.y);
     }
@@ -728,7 +715,6 @@ function gainAbility(sim: Sim, ability: Ability): void {
   hero.abilityTime = 0;
   // Ready at once: it arrives on Down, so no press of X is in flight to misfire.
   hero.abilityCooldown = 0;
-  hero.abilityArmed = false;
   emit(sim, 'gain', hero.x, hero.y + HERO_HEIGHT * 0.5, ability);
 }
 

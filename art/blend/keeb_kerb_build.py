@@ -284,10 +284,10 @@ def ear_clearance(body: Body, ear: bpy.types.Object) -> list[tuple[float, float]
     """(hinge angle, least clearance off the head) for the hinge's whole range.
 
     The ear's own root is buried in the head on purpose, so only vertices
-    further than its first share from the pivot are asked.
+    further than ``K.EAR_CLEARANCE_FROM`` from the pivot are asked.
     """
     pivot = ear.location
-    verts = [pivot + v.co for v in ear.data.vertices if v.co.length > K.EAR_ROOT_SINK + 0.095]
+    verts = [pivot + v.co for v in ear.data.vertices if v.co.length > K.EAR_CLEARANCE_FROM]
     rows = []
     steps = 24
     for i in range(steps + 1):
@@ -307,7 +307,7 @@ def ear_rotation(raise_: float, back: float, left: bool = True) -> Matrix:
 def ear_pose_clearance(body: Body, ear: bpy.types.Object, raise_: float, back: float) -> float:
     pivot = ear.location
     rot = ear_rotation(raise_, back, pivot.x > 0)
-    verts = [pivot + v.co for v in ear.data.vertices if v.co.length > K.EAR_ROOT_SINK + 0.095]
+    verts = [pivot + v.co for v in ear.data.vertices if v.co.length > K.EAR_CLEARANCE_FROM]
     return min(-head_depth(body, pivot + rot @ (v - pivot)) for v in verts)
 
 
