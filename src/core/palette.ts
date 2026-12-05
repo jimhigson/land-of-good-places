@@ -175,6 +175,53 @@ export const PALETTE = {
   fairyMint: 0x9df2d0,
   fairyBlue: 0x9ad4ff,
 
+  // Keeb-Kerb's copy powers (#791). Each power: its badge and the paler
+  // shade with it (the HUD, the hint on its creature, the dropped star, the
+  // gulp), her checks, ears and boots while she wears it, and the things it
+  // brings. `ABILITY` in keebKerb/abilities.ts is the one table that says
+  // which is which; the Artist's figure names its items' colours from this
+  // file too (keebKerbPersonas.json `accents`).
+  keebCandyPink: 0xff8fcf,
+  keebBubble: 0x8fd8ff,
+  keebBubblePale: 0xe6f8ff,
+  keebBubbleCheckA: 0x5ccaff,
+  keebBubbleCheckB: 0xf4fbff,
+  keebBubbleEar: 0x2fa3e0,
+  keebBubbleEarInner: 0xdff5ff,
+  keebBubbleBoot: 0xe6ddff,
+  keebBubbleCuff: 0x8fe3ff,
+  keebBubbleShine: 0xffffff,
+  keebBubbleFilm: 0xbff0ff,
+  keebSpark: 0xffd23f,
+  keebSparkPale: 0xfff3a0,
+  keebSparkYellow: 0xffe03a,
+  keebSparkBlue: 0x3d6dff,
+  keebSparkEar: 0xffc21a,
+  keebSparkBoot: 0x2b3fae,
+  keebSparkBolt: 0xffd21a,
+  keebSparkFlash: 0xfffbe0,
+  keebSparkCrackle: 0x7fe9ff,
+  keebLeaf: 0x6fcf5a,
+  keebLeafPale: 0xc2f28f,
+  keebLeafLight: 0xc8f08a,
+  keebLeafDeep: 0x4fbf4a,
+  keebLeafEar: 0x3f9e46,
+  keebLeafBoot: 0xb07a45,
+  keebLeafCuff: 0xe6f7b0,
+  keebLeafBlade: 0x5cc24f,
+  keebLeafRib: 0xe2f8a8,
+  keebLeafPetal: 0xff9ad5,
+  keebBoing: 0xb28cff,
+  keebBoingPale: 0xe4d6ff,
+  keebBoingCheckA: 0xb08aff,
+  keebBoingCheckB: 0xe6dbff,
+  keebBoingEar: 0x7e4fe0,
+  keebBoingEarInner: 0xffb3e0,
+  keebBoingBoot: 0xff9a3c,
+  keebBoingCuff: 0xffe0a8,
+  keebBoingCoil: 0x9d6cff,
+  keebBoingMetal: 0xe3def5,
+
   // ui / markers
   markerPink: 0xff8fc0,
   markerMint: 0x7fe3c0,

@@ -1,8 +1,7 @@
-import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
 import type { Ability } from './abilities';
 import type { KeebKerbExpression } from './figure';
 import type { Stance } from './outfits';
-import { TUNING } from './tuning';
+import { KEEB_KERB_PERSONAS as PERSONAS, TUNING } from './gameKit';
 
 /**
  * **Each look's personality** — one owner. Jim, 2 December, on the forms:

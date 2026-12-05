@@ -1,5 +1,5 @@
 {
-  "$comment": "Written by art/blend/keeb_kerb_export.py from keeb_kerb_constants.py; do not edit. Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, quaternions glTF (x, y, z, w) local to the named node. `slots`: each COLOR_0 slot's key, decode a vertex colour by the nearest key. `accents`: colour names, which resolve against PALETTE in src/core/palette.ts (the colours' only owner).",
+  "$comment": "Written by art/blend/keeb_kerb_export.py from keeb_kerb_constants.py; do not edit. Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, quaternions glTF (x, y, z, w) local to the named node. `slots`: each COLOR_0 slot's key, decode a vertex colour by the nearest key. `accents`: colour names, which resolve against PALETTE in src/core/palette.ts (the colours' only owner). `earClearance`: what the build proves over the whole hinge range and every persona, in body widths: every ear vertex further than `root` from its hinge pivot (ear-*-0) stays at least `clear` outside the head.",
   "atlas": {
     "width": 2048,
     "height": 1024,
@@ -234,6 +234,10 @@
       "accentC": "stoneGreyLight",
       "film": "bubbleSkin"
     }
+  },
+  "earClearance": {
+    "root": 0.14362,
+    "clear": 0.01197
   },
   "coilRestHeight": 0.10772,
   "personas": {

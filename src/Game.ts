@@ -2306,7 +2306,10 @@ export class Game {
       // has no close path of its own, so Escape here is simply ignored;
       // `syncLookPaused` would put the pause back a frame later anyway, but
       // ignoring it outright means the park never flickers between the two.
-      !this.lookOpen
+      !this.lookOpen &&
+      // A mini-game that owns the pad's Start (Keeb-Kerb's pause menu) has it;
+      // the park must not pause underneath. The keyboard's Escape is unchanged.
+      !(this.miniGames.ownsPadStartAndBack && (this.input.gamepadFrame?.held.has('menu') ?? false))
     ) {
       gameStore.setPaused(!gameStore.get().paused);
     }
