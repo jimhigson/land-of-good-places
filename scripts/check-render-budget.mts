@@ -90,6 +90,11 @@ interface Scene {
   /** Measured counts on the commit that set them, before {@link HEADROOM}. */
   readonly draws: number;
   readonly tris: number;
+  /**
+   * The triangles' own headroom where the plan's {@link HEADROOM} is not
+   * wanted: `1` holds a scene to exactly what it measured (the arcade's, below).
+   */
+  readonly triHeadroom?: number;
 }
 
 /**
@@ -115,9 +120,28 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   park: { path: '/spawn', space: 'garden', draws: 397, tris: 930_452 },
   library: { path: '/library', space: 'library', draws: 257, tris: 464_190 },
   'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 371, tris: 473_082 },
-  // The arcade (#791): its room, entered through `/arcade`. Measured on
-  // feat/arcade-791, seed 5, Apple M4 Pro (Metal), three runs, all 93 / 62,980.
-  arcade: { path: '/arcade', space: 'arcade', draws: 93, tris: 62_980 },
+  // The arcade (#791) **with the claw machine in it** (#825): its room, entered
+  // through `/arcade`. The empty room measured 93 / 62,980 on feat/arcade-791
+  // (seed 5, Apple M4 Pro, three runs); this branch without the machine,
+  // 85 / 60,868. The machine adds 10 draws and 42,752 triangles:
+  //
+  //   part                                               tris   draws
+  //   body: the cabinet and the pile of capsules       12,428     1
+  //   the body's ink (its outline hull)                12,334     1
+  //   glows                                             1,726     3
+  //   marquee, glass and its shine                        192     3
+  //   at rest: gantry, claw, cable and the 11 loose
+  //     capsules, baked into one while nothing moves    8,234     1
+  //   the bake's ink                                    7,838     1
+  //
+  // **The triangles held to the measured count, with no headroom** — the
+  // coordinator's ruling on #825 (4 Dec 2026): a new feature's ceiling is
+  // re-measured with the feature in the room, not the empty room's figure
+  // stretched, and taken exactly, so that any triangle added here later is a
+  // decision made in its own PR, not slack quietly spent. What the machine
+  // costs a frame is held where it is spent: `check:claw-machine-browser`
+  // holds every frame from Play to home to the 8.3 ms budget.
+  arcade: { path: '/arcade', space: 'arcade', draws: 95, tris: 103_620, triHeadroom: 1 },
   castle: { path: '/castle', space: 'castle.', draws: 332, tris: 185_674 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 272, tris: 154_488 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
@@ -379,7 +403,8 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
   }
   measuredScenes++;
   const drawCeiling = Math.ceil(scene.draws * HEADROOM);
-  const triCeiling = Math.ceil(scene.tris * HEADROOM);
+  const triHeadroom = scene.triHeadroom ?? HEADROOM;
+  const triCeiling = Math.ceil(scene.tris * triHeadroom);
   const row =
     `${name.padEnd(14)} ${result.space.padEnd(14)} draws ${String(result.draws).padStart(5)} (min ${result.drawsMin}) / ceiling ${drawCeiling}` +
     `   tris ${String(result.tris).padStart(9)} (min ${result.trisMin}) / ceiling ${triCeiling}   ${secs} s`;
@@ -420,7 +445,7 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
     failures.push(`${name}: ${result.draws} draw calls a frame, ceiling ${drawCeiling} (measured ${scene.draws} + ${Math.round((HEADROOM - 1) * 100)} %)`);
   }
   if (result.tris > triCeiling) {
-    failures.push(`${name}: ${result.tris} triangles a frame, ceiling ${triCeiling} (measured ${scene.tris} + ${Math.round((HEADROOM - 1) * 100)} %)`);
+    failures.push(`${name}: ${result.tris} triangles a frame, ceiling ${triCeiling} (measured ${scene.tris} + ${Math.round((triHeadroom - 1) * 100)} %)`);
   }
   if (result.draws < scene.draws * 0.8 || result.tris < scene.tris * 0.8) {
     say(`${name}: well under its measured count — lower its entry in BUDGETS in this PR so the gain is kept`);
