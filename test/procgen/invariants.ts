@@ -2087,6 +2087,8 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   let worstDeck = 0;
   let worstSeat = 0;
   let worstSolid = 0;
+  /** Places on a bench's solid with no seat drawn over them at all — an unbounded miss, counted rather than folded into {@link worstSolid}. */
+  let seatless = 0;
   const designed: number[] = [];
   for (const station of stations) {
     const where = `${station.name} at ${fmt([station.standX, station.standZ])}`;
@@ -2235,6 +2237,8 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     let bareOn = 0;
     let bareAsked = 0;
     let bareWorst = 0;
+    /** The worst of the places that do have a seat drawn over them. */
+    let bareWorstDrawn = 0;
     let bareAt = '';
     for (const bench of mine) {
       for (let x = bench.centreX - 1.3; x <= bench.centreX + 1.3; x += 0.08) {
@@ -2244,6 +2248,8 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
           const top = bench.topAt(x, z);
           const drawn = drawnTopAt([seat], x, z, top);
           const off = drawn === null ? Infinity : Math.abs(top - drawn);
+          if (drawn === null) seatless += 1;
+          else bareWorstDrawn = Math.max(bareWorstDrawn, off);
           if (off > STATION_SEAT_TOLERANCE) bareOn += 1;
           if (off > bareWorst) {
             bareWorst = off;
@@ -2253,7 +2259,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       }
     }
     solidSamples += bareAsked;
-    worstSolid = Math.max(worstSolid, Number.isFinite(bareWorst) ? bareWorst : 0);
+    worstSolid = Math.max(worstSolid, bareWorstDrawn);
     if (mine.length > 0 && bareAsked === 0) complaints.push(`${where}: no place on its bench's solid was asked — nothing was measured there`);
     if (bareOn > 0) {
       complaints.push(
@@ -2288,7 +2294,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       `${deckSamples} places on the decks (worst ${worstDeck.toFixed(3)} m off the drawn top; ${trainCovered} more under the train standing there, not asked), ` +
       `${edgeSamples} past their edges, ${seatSamples} on the drawn seats and ${solidSamples} on their solids ` +
       `(seat drawn ${designed.map((d) => d.toFixed(3)).join('/') || 'nowhere'} m over the deck; worst ${worstSeat.toFixed(3)} m out drawn, ` +
-      `${worstSolid.toFixed(3)} m out on the solid)\n`,
+      `${worstSolid.toFixed(3)} m out on the solid${seatless ? `, and ${seatless} place(s) on a solid with no seat drawn over them at all` : ''})\n`,
   );
   return complaints;
 };
