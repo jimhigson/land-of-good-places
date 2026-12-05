@@ -148,11 +148,37 @@ const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
  * room as it still stands (`judgedReading`), a press casts no ray at all: it
  * takes the shot. The press itself (`start`, in the click or the tap, between
  * frames) is held to the same limit, as an entry of its own. This is the
- * number a slow runner cannot move much — the slice is wall clock — and the
- * one that sees the warm-up go. Her put-down when she is let go is timed
+ * number that sees the warm-up go. Her put-down when she is let go is timed
  * apart: it is the engine's, every ride's (`Player.endRide`).
  *
- * At 4b754b78 with the press's entry, dev server, M4 Pro, seed 5, 4 Dec
+ * **Counted by the main thread's own clock, not the wall's** (#847). Each
+ * share was once one `performance.now()` sample, and a shared runner's main
+ * thread is not always on the CPU: the press read 9.1 ms on one CI run
+ * (47554554279, phone) and a release frame 8.5 ms on another (47557132561,
+ * desktop), on paths those runs otherwise measured at 1–6 ms. Whichever
+ * share the runner stalled in failed the build. Now each share's edges and
+ * spans are marked for a user-timing trace, whose thread clock (`tts`,
+ * {@link threadTimes}) stands still while the thread is not running, so
+ * time taken by the runner is never the machine's. A collection on the
+ * thread is still counted, and so is the 4x throttle, which Chromium makes
+ * by spinning in a signal handler on that very thread. A share with no
+ * thread time in the trace fails the check rather than counting as 0, and so
+ * does a run whose press was not measured.
+ *
+ * Proved with a noisy neighbour on demand, on the dev server, M4 Pro, seed 5,
+ * 5 Dec 2026: the page's renderer was SIGSTOPped for 6–14 ms, about every
+ * 30 ms, by a script that SIGCONTs it after. Under that noise the wall-clock
+ * guard (main, 5bbe78e5) went red in 3 of 5 runs (worst 9.9, 12.5, 12.2 and
+ * 11.6 ms, every one on a share that measures under 3.2 ms unperturbed).
+ * This one stayed green in 3 of 3 (worst 3.1 ms, while the wall clock read
+ * 13.6 ms for a share whose own time was 0.1). At 1a95f149, unperturbed:
+ * 2.9 ms desktop, 1.0 phone (the press). Still red with the warm-up removed
+ * (`warmCamera` never called): 16.3 and 12.6 ms, 4 and 3 over; at
+ * `CHECK_CLAW_MACHINE_THROTTLE=4`, 55.9 and 55.0, 34 over each. Still red
+ * with a 20 ms wait put into the press: 20.9 and 21.0 ms, "the press
+ * itself, between frames", 1 over each; at 4x, 23.3 and 24.9.
+ *
+ * By the wall clock, at 4b754b78 with the press's entry, dev server, M4 Pro, seed 5, 4 Dec
  * 2026: the machine's own worst 2.3 ms desktop and 0.9 phone (the press);
  * at `CHECK_CLAW_MACHINE_THROTTLE=4`, 5.2 and 4.4 (the press). Proved red
  * there with the warm-up removed (`warmCamera` never called): 15.1 and
@@ -235,7 +261,10 @@ function threadTimes(marks: Mark[]): Map<number, number> {
  * Starts recording every frame from now: `?perf=1`'s records (copied out of
  * its ring every second, so a long round loses none) and, per tick, the time
  * spent in the machine's own `update` and `applyCamera` — and the press
- * itself (`start`), which runs between frames, as an entry of its own. A full collection
+ * itself (`start`), which runs between frames, as an entry of its own. Each
+ * of those shares is timed twice: by the wall clock in the page, and by the
+ * main thread's own clock in a trace of the page's marks ({@link threadTimes}),
+ * which is the one held to the limit. A full collection
  * first, so that the old generation a boot leaves behind is not swept on a
  * frame of the round — the round's own garbage is young and cheap, and is
  * counted.
