@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CollisionWorld } from '../../src/world/Collision.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
 import type { GroundSampler } from '../../src/entities/Player.ts';
-import { feetSampler, refusesStepDown, STEP_DOWN_ASKED, walkingOntoStep } from '../../src/world/standing.ts';
+import { feetSampler, refusedDropTally, refusesStepDown, STEP_DOWN_ASKED, walkingOntoStep } from '../../src/world/standing.ts';
 
 /**
  * **The refused-drop rule** (#805, #807; `standing.ts`'s
@@ -86,12 +86,16 @@ describe('the refused-drop rule: a step beyond a gap she will not step down into
     expect(refusesStepDown(collision, STAND_X, 0, DECK, DECK)).toBe(false);
   });
 
-  it('across the gap, walking at the carriage is not a step up onto it', () => {
+  it('across the gap, walking at the carriage is not a step up onto it — and the refusal is counted', () => {
+    const before = refusedDropTally.refused;
     expect(stepsOn(scene(0))).toBe(false);
+    expect(refusedDropTally.refused - before).toBe(1);
   });
 
-  it('control: with the gap filled to the carriage, the same walk is a step up onto it', () => {
+  it('control: with the gap filled to the carriage, the same walk is a step up onto it, and nothing is counted', () => {
+    const before = refusedDropTally.refused;
     expect(stepsOn(scene(GAP))).toBe(true);
+    expect(refusedDropTally.refused - before).toBe(0);
   });
 
   it('control: a dip shallower than a step down is no gap, and the rim is still a step', () => {

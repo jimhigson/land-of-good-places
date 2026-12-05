@@ -290,6 +290,17 @@ const CRACK_SCAN = 0.02;
 const refuseProbe = new Vector3Impl();
 
 /**
+ * **How many times the refused-drop rule has turned a step into a side** —
+ * {@link walkingOntoStep} found a top within a step and {@link stepBeyondRefusedDrop}
+ * found a gap on the way to it. Counted, not acted on: `check:solids`' walk-in
+ * reads it to say whether its walks ever met such a gap, because on a park
+ * where none does a green walk-in says nothing about the rule (#840's review:
+ * CI builds seed 5, which has no such gap). Its guard there is
+ * `test/collision/refusedDrop.test.ts`.
+ */
+export const refusedDropTally = { refused: 0 };
+
+/**
  * **Would she refuse to walk her middle into column `(x, z)`**, the ground
  * there `groundY` and her feet on `fromY`? — down more than
  * {@link STEP_DOWN_ASKED} into a crack she does not fit ({@link dropWedges}),
@@ -435,7 +446,9 @@ export function walkingOntoStep(
       // cannot get her middle to is a side she bumps. Asked where her feet
       // can be asked (`feetAt`); the `feet-judged` proof's girl, judged from
       // where she stands, asks nothing of the ground between.
-      return !(feetAt && stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt));
+      if (!feetAt || !stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt)) return true;
+      refusedDropTally.refused += 1;
+      return false;
     }
   }
   return false;
