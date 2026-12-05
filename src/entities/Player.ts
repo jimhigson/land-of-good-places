@@ -889,16 +889,13 @@ export class Player implements GameSystem {
   private moveFromZ = 0;
   private levelGroundY = 0;
   private readonly followSample = (at: Vector3): void => {
-    if (this.moveFollowing) this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
-    else {
-      // In the air her own height travels with her: see "a jump is a
-      // jump everywhere" in `update`. The sampler is asked from where her
-      // feet began the frame, carried the same way — in flight the rise has
-      // already happened, and a surface she fell past this frame is one she
-      // lands on (#358's deck, walked down at a run).
-      at.y = carryReference(this.moveFromX, this.moveFromZ, at.y, at.x, at.z);
-      this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
-    }
+    // In the air her own height travels with her — see "a jump is a jump
+    // everywhere" in `update` — and `resolveMovement` has already carried it
+    // into this piece's column (`carry`), before the piece was resolved there.
+    // The sampler is asked from where her feet began the frame, carried the
+    // same way: in flight the rise has already happened, and a surface she
+    // fell past this frame is one she lands on (#358's deck, walked down at a run).
+    this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
     this.moveFromX = at.x;
     this.moveFromZ = at.z;
     this.moveGroundY = this.groundAt(at.x, at.z, this.moveReference);
@@ -1403,6 +1400,12 @@ export class Player implements GameSystem {
       KID_HEIGHT,
       following ? Math.max(this.position.y, this.groundHeight) : undefined,
       Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
+      // Her height carried into each piece's column before it is resolved
+      // there: her own `y` in the air, her feet on foot. Asked at the height
+      // of the column before, a real top one piece nearer the middle read
+      // `s · tan θ` higher and went solid with her inside it — a landing on
+      // a box running inward stopped her dead at 30 fps (#842's review).
+      true,
     );
     // Where her feet ended the step, not where they began it: in the air the
     // step carries her height at her distance from the planet's centre, and

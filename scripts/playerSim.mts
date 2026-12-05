@@ -381,22 +381,19 @@ export class SimPlayer {
     const onStep = (at: Vector3): void => {
       // The damped control carries its reference too: it models the damp's
       // lag, not a world-y reach, and must not start counting the planet.
+      // `Player.update`'s flight, name for name: her own height travels with
+      // her at her distance from the planet's centre, carried into each
+      // piece's column by `resolveMovement` itself (`carry`, below).
       if (!this.airborne) reference = carryReference(fromX, fromZ, reference, at.x, at.z);
-      else {
-        // `Player.update`'s flight, name for name: her own height travels
-        // with her at her distance from the planet's centre.
-        at.y = this.carryFlight(fromX, fromZ, at.y, at.x, at.z);
-        reference = this.carryFlight(fromX, fromZ, reference, at.x, at.z);
-      }
+      else reference = this.carryFlight(fromX, fromZ, reference, at.x, at.z);
       fromX = at.x;
       fromZ = at.z;
       groundY = this.sampleGround(at.x, at.z, reference);
       if (following) reference = groundY;
     };
-    // The flight's carry is motion, not sampling, so the pre-#358 control
-    // (one ground sample a frame) keeps it too.
+    // The pre-#358 control (one ground sample a frame) samples nothing per
+    // piece; the flight's carry, being motion, is `resolveMovement`'s for it too.
     const carryOnly = (at: Vector3): void => {
-      if (this.airborne) at.y = this.carryFlight(fromX, fromZ, at.y, at.x, at.z);
       fromX = at.x;
       fromZ = at.z;
     };
@@ -431,6 +428,11 @@ export class SimPlayer {
         // `Player`'s own: standing, her feet are the surface she stands on.
         feetGiven ? feetNow : undefined,
         Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
+        // `Player`'s own: her height carried into each piece's column — her
+        // `y` in the air, her feet when they are given. Only on a planet (the
+        // flat world, no `ground`, carries nothing), and not her `y` on foot
+        // when no feet are given: there it is the drawn height, not a place.
+        this.ground !== null && (this.airborne || feetGiven),
       );
     } else {
       // The whole frame in one move and one `resolve`: one sub-step of
@@ -444,8 +446,17 @@ export class SimPlayer {
       const startZ = this.position.z;
       this.position.x += deltaX;
       this.position.z += deltaZ;
+      // Carried into the column `resolve` is asked in, then on to where it
+      // left her: exactly the one piece's `carry`, so the two paths ask
+      // `resolve` about the same feet and agree to the bit when nothing
+      // touches her (check:wall-tunnelling's "ordinary movement is untouched").
+      // (`carryHeight`'s own rule: a column she has not left is not carried.)
+      const moved = (fromX: number, fromZ: number): boolean => this.position.x !== fromX || this.position.z !== fromZ;
+      if (this.airborne && moved(startX, startZ)) this.position.y = this.carryFlight(startX, startZ, this.position.y, this.position.x, this.position.z);
+      const askedX = this.position.x;
+      const askedZ = this.position.z;
       result = this.collision.resolve(this.position, this.radius, this.hopClearance, dt, stepCeiling, KID_HEIGHT);
-      if (this.airborne) this.position.y = this.carryFlight(startX, startZ, this.position.y, this.position.x, this.position.z);
+      if (this.airborne && moved(askedX, askedZ)) this.position.y = this.carryFlight(askedX, askedZ, this.position.y, this.position.x, this.position.z);
     }
 
     // `Player`'s own: where her feet ended the step.
