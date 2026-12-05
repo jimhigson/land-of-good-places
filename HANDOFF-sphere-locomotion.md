@@ -203,5 +203,9 @@ Done (3a665f92 carry, 60cd7396 ground ahead, a8316f92 + a0bd8064 guards). Mutati
 - P2 rise without riseInColumn: real apex 1.1424 at 80 m, 1.0280 at 120 m.
 - P3 take-off sideways not held: real across 0.2035 (wanted 0.2227) at 40 m, drift 0.0190.
 Green: radial-hop, walk-metric, npc-hop exit 0; gravity/lean/hopDownhill 36/36.
-Next: full check + test:procgen + build (nice, one job); PR body (mutation table, finding
-numbers); push; CI; SendMessage coordinator the sha.
+Full gate on 065cc620: check exit 0 (5742 s), test:procgen exit 0 (2330 passed), build exit 0.
+Merged main c5fffc36 (#850, claw press; closes #847) as 721aca44: no overlap, check chain
+main 152 / branch 155, nothing missing. tsc + check:served-claw-machine exit 0 on the merge.
+PR body updated (Results names 721aca44). Scratch zz-*.mts moved to scratchpad/zz.
+Next: CI green on head; load newest preview /spawn?pos=-63.9,57.5&facing=45&seed=5;
+SubagentHandback with the sha.
