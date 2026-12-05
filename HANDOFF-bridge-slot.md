@@ -302,6 +302,17 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
     froze her 8/8 at 7. Not the bridge's: told apart as slotTrapped (car + fence within FLUSH, no bridge stone within
     BRIDGE_REACH 0.1) and printed NOT YET HELD (#838). Issue draft: scratch issue-slot-freeze.md (to file).
 - 12e9ffaa: those two instrument changes. All 16 seeds: 0 head in stone, 0 frozen, slot 1 on seeds 0 and 7.
-- Controls running: (A) bodyHeadroom -> Infinity (QA's roof trap) must read head in stone 1 mm in; (B) old proud
-  front must stay `trapped` on seeds 9/10/11, not slot. Logs: scratch ctl-head.log, ctl-front.log.
-- NEXT: file the slot issue; gates (test:procgen, check, build); CI; seed-5 /spawn preview; PR body; worktree cleanup.
+- Controls, both red as they must be: (A) bodyHeadroom -> Infinity: head in stone seed 0 x6, seed 10 x11 (~10 cm
+  in), read 1 mm in. (B) old proud front: seeds 9/10/11 frozen 1 each, held as `trapped` (plinth near), 0 slot.
+- Filed #849 (the train-fence gap freeze; instrument prints "NOT YET HELD (#849, ...)"), 96a0d2d8.
+- Merged main 5bbe78e5 (#829 claw machine; no file overlap) as d6a6cc2f; package.json scripts identical to main (251).
+- check:flat-primitives flagged fence.ts bay's chord lerp `b.y - a.y`: marked flat-ok (2af80503).
+- Gates on 2af80503 (d6a6cc2f + comment): test:procgen exit 0 (61 files, 2342 tests; vault totals 20008 drops, 12631
+  gap, 0 head/wedged/frozen/over-step; counted 160 #838, 22 #837, 2 #849). check: shards 1-15 pass; shard 16
+  camera-framing-iphone threw "Execution context was destroyed" once, passed on rerun -> flake filed #852 (not this
+  PR); shards 17+18 exit 0 (collider-fit OK, 489 within baseline, 0 loose). build exit 0. CI on 2af80503: 51 green.
+- Preview /spawn: the ledge is now narrower than her radius, so the put-down rule won't stand her ON it (moves her
+  1.5-3 m). Link stands her at the arch mouth outside the fence, 0.7 m from plinth (24.41,-25.66)'s end:
+  /spawn?pos=26.91,-26.91&facing=-63&seed=5 (screenshot scratch preview-2af8050-a/). PR body draft: scratch
+  pr-body-new.md (PREVIEW_URL placeholder -> newest preview comment URL), then gh pr edit 820 --body-file.
+- Scratch worktrees all removed (vault-*, bridge-slot-main/-fixture/-fixture-base/-prev).
