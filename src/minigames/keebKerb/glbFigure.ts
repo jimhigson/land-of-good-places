@@ -80,14 +80,25 @@ const TABLES = PERSONAS as unknown as {
   readonly personas: Readonly<Record<Look, Persona>>;
   readonly slots: Readonly<Record<string, readonly number[]>>;
   readonly accents: Readonly<Record<Ability, Readonly<Record<string, string>>>>;
+  readonly earClearance: { readonly root: number; readonly clear: number };
 };
 
 /** Ears: the figure's index 0 is her right (-X), 1 her left. */
 const EAR_SIDES = ['R', 'L'] as const;
-/** Body widths of ear, from its pivot, that grow out of the head (the contract's 0.12 design m). */
-const EAR_ROOT = 0.144;
-/** Body widths every ear surface past {@link EAR_ROOT} keeps outside the head (the contract's 1 cm). */
-const EAR_CLEAR = 0.012;
+/**
+ * Body widths of ear, from its pivot, that grow out of the head, and the
+ * clearance every ear surface past that keeps outside it: the Artist's, as the
+ * build proves the hinge against them (the export refuses to write the file
+ * without both, positive).
+ */
+const EAR_ROOT = positive(TABLES.earClearance?.root, 'earClearance.root');
+/** Body widths every ear surface past {@link EAR_ROOT} keeps outside the head. */
+const EAR_CLEAR = positive(TABLES.earClearance?.clear, 'earClearance.clear');
+
+function positive(value: number | undefined, name: string): number {
+  if (typeof value !== 'number' || !(value > 0)) throw new Error(`keebKerbPersonas.json: ${name} is ${String(value)}, not a positive number of body widths`);
+  return value;
+}
 /** Ink thickness, body widths: round the body and ears, and round the smaller rigid parts. */
 const INK_BODY = 0.03;
 const INK_PART = 0.022;
@@ -379,14 +390,24 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
         return LOOK.sproutLeaf;
       case 'paw':
         return LOOK.face;
-      default: {
-        // The face is white (the atlas shows unmultiplied); a power's own
-        // things are its accents, named in the house palette.
-        if (name === 'face') return 0xffffff;
-        const named = look === 'base' ? undefined : TABLES.accents[look][name];
-        const value = named ? (PALETTE as Readonly<Record<string, number>>)[named] : undefined;
-        return value ?? with_.ear;
+      case 'face':
+        // White: the atlas shows unmultiplied.
+        return 0xffffff;
+      case 'accentA':
+      case 'accentB':
+      case 'accentC':
+      case 'film': {
+        // A power's own things are its accents, named in the house palette.
+        // They are only on that power's own meshes (its item, flower or
+        // springs), hidden while she wears none: unseen, so the ears' colour.
+        if (look === 'base') return with_.ear;
+        const named = TABLES.accents[look][name];
+        const value = named === undefined ? undefined : (PALETTE as Readonly<Record<string, number>>)[named];
+        if (value === undefined) throw new Error(`keebKerbPersonas.json: ${look}'s ${name} is ${named === undefined ? 'missing' : `'${named}', which PALETTE does not name`}`);
+        return value;
       }
+      default:
+        throw new Error(`keebKerbPersonas.json: slot '${name}' has no colour in glbFigure`);
     }
   };
   const repaint = (): void => {
@@ -673,6 +694,10 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       for (const made of geometries) made.dispose();
       for (const made of materials) made.dispose();
       for (const made of textures) made.dispose();
+      // Each clone has skeletons of its own, and a skeleton keeps its bones in
+      // a texture the renderer makes the first time it draws: one per skin,
+      // left behind on every visit unless freed here. (Its ink shares it.)
+      for (const skeleton of new Set(skinned.map((mesh) => mesh.skeleton))) skeleton.dispose();
     },
   };
   wearLook(null);

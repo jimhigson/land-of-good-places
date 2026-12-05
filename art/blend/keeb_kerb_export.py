@@ -467,7 +467,9 @@ def write_personas(fx: dict):
                     "Conventions: art/blend/KEEB_KERB_CONTRACT.md. Lengths are body widths, angles radians, "
                     "quaternions glTF (x, y, z, w) local to the named node. `slots`: each COLOR_0 slot's key, "
                     "decode a vertex colour by the nearest key. `accents`: colour names, which resolve against "
-                    "PALETTE in src/core/palette.ts (the colours' only owner).",
+                    "PALETTE in src/core/palette.ts (the colours' only owner). `earClearance`: what the build proves "
+                    "over the whole hinge range and every persona, in body widths: every ear vertex further than "
+                    "`root` from its hinge pivot (ear-*-0) stays at least `clear` outside the head.",
         "atlas": {
             "width": K.ATLAS_COLS * K.ATLAS_CELL, "height": K.ATLAS_ROWS * K.ATLAS_CELL,
             "cols": K.ATLAS_COLS, "rows": K.ATLAS_ROWS, "eyeRow": 0, "mouthRow": 2,
@@ -478,6 +480,7 @@ def write_personas(fx: dict):
         "expressions": {name: dict(f) for name, f in K.EXPRESSIONS.items()},
         "slots": {name: list(key) for name, (key, _) in K.SLOTS.items()},
         "accents": {form: dict(K.FORM_ACCENTS[form]) for form in K.FORMS},
+        "earClearance": {"root": round(K.EAR_CLEARANCE_FROM * fx["scale"], 5), "clear": round(K.EAR_CLEARANCE * fx["scale"], 5)},
         "coilRestHeight": round(fx["coil_rest"], 5),
         "personas": {},
     }
@@ -503,6 +506,9 @@ def write_personas(fx: dict):
     for name, f in [*back["expressions"].items(), *back["personas"].items()]:
         assert f["eyes"] in back["eyeFrames"] and f["blink"] in back["eyeFrames"], f"{name}: eye frame"
         assert f["mouth"] in back["mouthFrames"], f"{name}: mouth frame"
+    ear = back.get("earClearance", {})
+    for key in ("root", "clear"):
+        assert isinstance(ear.get(key), (int, float)) and ear[key] > 0, f"earClearance.{key} is {ear.get(key)!r}"
     palette = palette_keys()
     accent_slots = {name for name, (_, look) in K.SLOTS.items() if look is None and name != "face"}
     for form, accents in back["accents"].items():
@@ -517,7 +523,8 @@ def write_personas(fx: dict):
     for form, p in back["personas"].items():
         assert all(abs(sum(c * c for c in q) - 1) < 1e-4 for q in p["quaternions"].values()), f"{form}: a quaternion is not unit"
     print(f"wrote {os.path.relpath(PERSONAS_JSON, K.REPO)}: {len(back['expressions'])} expressions, {len(back['personas'])} personas, "
-          f"{len(back['slots'])} slots, accents for {len(back['accents'])} looks (all PALETTE keys)")
+          f"{len(back['slots'])} slots, accents for {len(back['accents'])} looks (all PALETTE keys), "
+          f"earClearance root {back['earClearance']['root']} clear {back['earClearance']['clear']}")
 
 
 def write_contract(fx: dict, reports: dict):

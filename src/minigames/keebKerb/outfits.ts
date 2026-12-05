@@ -1,9 +1,10 @@
 import { CapsuleGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Mesh, type Object3D, OctahedronGeometry, TorusGeometry } from 'three';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
-import type { Ability } from './abilities';
+import { PALETTE } from '../../core/palette';
+import { ABILITY, type Ability } from './abilities';
 import type { KeebKerbPalette, KeebKerbRig } from './figure';
 import type { TrinketKit } from './trinkets';
-import { TUNING } from './tuning';
+import { TUNING } from './gameKit';
 
 /**
  * **What each copy power does to the whole of Keeb-Kerb** — one owner.
@@ -115,10 +116,10 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
   switch (ability) {
     // ------------------------------------------------------------- Bubble
     case 'bubble': {
-      const palette: KeebKerbPalette = { checkA: 0x5ccaff, checkB: 0xf4fbff, ear: 0x2fa3e0, earInner: 0xdff5ff, boot: 0xe6ddff, cuff: 0x8fe3ff };
-      const white = paint(0xffffff);
-      const candy = paint(0xff8fcf);
-      const film = glass(0xbff0ff, 0.45);
+      const palette = ABILITY.bubble.palette;
+      const white = paint(PALETTE.keebBubbleShine);
+      const candy = paint(PALETTE.keebCandyPink);
+      const film = glass(PALETTE.keebBubbleFilm, 0.45);
       // Glossy shines on the ball, high on the side away from the face, and a
       // bubble wand held out in her right ear, blowing a bubble.
       let blown: Mesh | null = null;
@@ -147,7 +148,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
         const ring = new Mesh(kit.geometry(new TorusGeometry(0.12, 0.028, 6, 18)), candy);
         ring.position.y = -0.32 - 0.12;
         wand.add(ring);
-        ink(ring, 0.022, 0xff8fcf);
+        ink(ring, 0.022, PALETTE.keebCandyPink);
         const sheet = new Mesh(kit.sphere, film);
         sheet.scale.set(0.2, 0.2, 0.02);
         sheet.position.copy(ring.position);
@@ -200,10 +201,10 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
 
     // -------------------------------------------------------------- Spark
     case 'spark': {
-      const palette: KeebKerbPalette = { checkA: 0xffe03a, checkB: 0x3d6dff, ear: 0xffc21a, earInner: 0x3d6dff, boot: 0x2b3fae, cuff: 0xffe03a };
-      const bolt = paint(0xffd21a);
-      const spark = paint(0xfffbe0);
-      const blue = paint(0x7fe9ff);
+      const palette = ABILITY.spark.palette;
+      const bolt = paint(PALETTE.keebSparkBolt);
+      const spark = paint(PALETTE.keebSparkFlash);
+      const blue = paint(PALETTE.keebSparkCrackle);
       // Stiff zig-zag ears, standing up off her head like bolts.
       if (!authored) {
         const zig: readonly (readonly [number, number])[] = [
@@ -226,7 +227,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
             segment.rotation.z = Math.atan2(-dx, dy);
             segment.scale.z = 0.6;
             ear.add(segment);
-            ink(segment, 0.025, 0x3d6dff);
+            ink(segment, 0.025, PALETTE.keebSparkBlue);
           }
           const [xl, yl] = zig[zig.length - 1]!;
           const tip = new Mesh(kit.geometry(new ConeGeometry(0.075, 0.2, 6)), bolt);
@@ -281,7 +282,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
               one.scale.setScalar(0.7 + roll() * 0.8);
             }
             // The ink round her crackles electric now and then.
-            rig.ink(roll() < (busy ? 0.6 : 0.22) ? 0x7fe9ff : null);
+            rig.ink(roll() < (busy ? 0.6 : 0.22) ? PALETTE.keebSparkCrackle : null);
           }
         },
       };
@@ -289,11 +290,11 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
 
     // --------------------------------------------------------------- Leaf
     case 'leaf': {
-      const palette: KeebKerbPalette = { checkA: 0xc8f08a, checkB: 0x4fbf4a, ear: 0x3f9e46, earInner: 0xc8f08a, boot: 0xb07a45, cuff: 0xe6f7b0 };
-      const leafGreen = paint(0x5cc24f);
-      const rib = paint(0xe2f8a8);
-      const petal = paint(0xff9ad5);
-      const middle = paint(0xffe066);
+      const palette = ABILITY.leaf.palette;
+      const leafGreen = paint(PALETTE.keebLeafBlade);
+      const rib = paint(PALETTE.keebLeafRib);
+      const petal = paint(PALETTE.keebLeafPetal);
+      const middle = paint(PALETTE.flowerYellow);
       // Leaf ears, held out like wings, and the sprout grown giant, in flower.
       if (!authored) {
         for (const pivot of rig.ears) {
@@ -302,7 +303,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
           blade.scale.set(0.3, 0.72, 0.08);
           blade.position.y = -0.38;
           ear.add(blade);
-          ink(blade, 0.03, 0x3f9e46);
+          ink(blade, 0.03, PALETTE.keebLeafEar);
           const vein = new Mesh(kit.geometry(new CapsuleGeometry(0.014, 0.5, 2, 5)), rib);
           vein.position.set(0, -0.36, 0.035);
           ear.add(vein);
@@ -361,10 +362,10 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
 
     // -------------------------------------------------------------- Boing
     case 'boing': {
-      const palette: KeebKerbPalette = { checkA: 0xb08aff, checkB: 0xe6dbff, ear: 0x7e4fe0, earInner: 0xffb3e0, boot: 0xff9a3c, cuff: 0xffe0a8 };
-      const coilPaint = paint(0x9d6cff);
-      const pom = paint(0xff8fcf);
-      const metal = paint(0xe3def5);
+      const palette = ABILITY.boing.palette;
+      const coilPaint = paint(PALETTE.keebBoingCoil);
+      const pom = paint(PALETTE.keebCandyPink);
+      const metal = paint(PALETTE.keebBoingMetal);
       // Ears coiled like springs, each with a pom-pom on the end, and spring
       // boots: a coil under each.
       const coils: Group[] = [];
@@ -386,7 +387,7 @@ export function createOutfit(kit: TrinketKit, rig: KeebKerbRig, ability: Ability
           ball.scale.setScalar(0.24);
           ball.position.y = -0.62;
           coil.add(ball);
-          ink(ball, 0.03, 0xff8fcf);
+          ink(ball, 0.03, PALETTE.keebCandyPink);
         }
         const small = kit.geometry(new TorusGeometry(0.075, 0.024, 6, 12));
         for (const boot of rig.boots) {

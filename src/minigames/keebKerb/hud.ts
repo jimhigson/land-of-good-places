@@ -88,6 +88,34 @@ const STYLES = `
   touch-action: none;
 }
 .kk-card h1 { margin: 0 0 0.3rem; font-size: 2rem; line-height: 1.1; }
+/* ---- the pad's pause menu: over everything, the game held still behind it */
+.kk-pause-layer { background: rgba(74, 58, 82, 0.35); z-index: 5; }
+.kk-pause { cursor: default; }
+.kk-pause .kk-pause-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  margin: 0.6rem 0 0;
+  font-size: var(--lgp-text-xl);
+  font-weight: 800;
+}
+.kk-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.4rem;
+  height: 2.4rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: var(--lgp-text-lg);
+  font-weight: 900;
+  box-shadow: 0 0.2rem 0 rgba(74, 58, 82, 0.25);
+}
+.kk-glyph--a { background: #3fae5a; }
+.kk-glyph--b { background: #e0464e; }
+.kk-glyph--start { background: #6b6475; border-radius: 0.8rem; font-size: var(--lgp-text-md); }
 .kk-card h2 { margin: 0.2rem 0; font-size: var(--lgp-text-xl); }
 .kk-card p { margin: 0.35rem 0; font-size: var(--lgp-text-md); }
 .kk-card .kk-go {
@@ -121,13 +149,22 @@ const STYLES = `
   left: 50%;
   top: 22%;
   transform: translateX(-50%);
+  /* One line where it fits; wrapped, centred, inside the screen where it does
+     not (a power's tip on a 390 px phone). max-content keeps it one line
+     rather than the half-width an absolute box at left: 50% would shrink to. */
+  width: max-content;
+  max-width: calc(100% - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right));
+  box-sizing: border-box;
   padding: 0.5rem 1.3rem;
-  border-radius: 999px;
+  border-radius: 1.4rem;
   background: #ffd166;
   box-shadow: 0 0.3rem 0 rgba(74, 58, 82, 0.2);
   font-size: var(--lgp-text-lg);
   font-weight: 800;
-  white-space: nowrap;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: break-word;
   animation: kk-pop 240ms cubic-bezier(0.25, 1.4, 0.5, 1) both;
 }
 
@@ -158,6 +195,8 @@ const STYLES = `
   text-align: center;
 }
 .kk-hud[data-touch='true'] .kk-hint { display: none; }
+/* A gamepad is connected: no key hint, and (setTouch(false)) no thumb buttons. */
+.kk-hud[data-pad='true'] .kk-hint { display: none; }
 
 /* ---- thumb buttons */
 .kk-thumbs { display: none; }
@@ -338,6 +377,8 @@ export class KeebHud {
   private readonly levelPill = element('div', 'kk-pill');
   private readonly berryPill = element('div', 'kk-pill');
   private readonly centre = element('div', 'kk-centre');
+  /** The pad's pause menu while it is up. */
+  private pause: HTMLElement | null = null;
   private readonly hint = element('div', 'kk-hint');
   private toast: HTMLElement | null = null;
   private toastTimer = 0;
@@ -454,9 +495,16 @@ export class KeebHud {
     this.renderHow();
   }
 
-  /** Shows the thumb buttons (a finger turned up on a machine that said it had none). */
+  /** A gamepad is connected (the key hint hides; the game hides the thumb buttons through {@link setTouch}). */
+  setPad(connected: boolean): void {
+    const value = connected ? 'true' : 'false';
+    if (this.root.dataset.pad !== value) this.root.dataset.pad = value;
+  }
+
+  /** Shows the thumb buttons (a finger turned up on a machine that said it had none), or hides them. */
   setTouch(touch: boolean): void {
-    this.root.dataset.touch = touch ? 'true' : 'false';
+    const value = touch ? 'true' : 'false';
+    if (this.root.dataset.touch !== value) this.root.dataset.touch = value;
     if (touch !== this.touch) {
       this.touch = touch;
       this.renderHow();
@@ -511,6 +559,32 @@ export class KeebHud {
     });
     this.centre.append(card);
     this.cardPressed = false;
+  }
+
+  /** The pad's pause menu: Resume (A or Start) and Quit (B), with the pad's own button glyphs. */
+  showPause(): void {
+    if (this.pause) return;
+    const layer = element('div', 'kk-centre kk-pause-layer');
+    const card = element('div', 'kk-card kk-pause');
+    card.append(element('h1', '', 'Paused'));
+    const row = (glyphs: readonly [string, string][], word: string): HTMLElement => {
+      const line = element('div', 'kk-pause-row');
+      glyphs.forEach(([cls, label], i) => {
+        if (i > 0) line.append(element('span', '', 'or'));
+        line.append(element('span', `kk-glyph ${cls}`, label));
+      });
+      line.append(element('span', '', word));
+      return line;
+    };
+    card.append(row([['kk-glyph--a', 'A'], ['kk-glyph--start', 'Start']], 'Resume'), row([['kk-glyph--b', 'B']], 'Quit'));
+    layer.append(card);
+    this.root.append(layer);
+    this.pause = layer;
+  }
+
+  hidePause(): void {
+    this.pause?.remove();
+    this.pause = null;
   }
 
   hideCard(): void {
