@@ -20,3 +20,10 @@ Rule: root-cause and remove, no retry (flake = failure).
 ## Next
 - Reproduce with the trail on: loop CHECK_CAMERA_FRAMING_ONLY=iphone (parts drag first, then full), stop at first
   throw, read the trail.
+
+## Control on the trail (passed)
+- A temporary `location.reload()` after "drag down" (CF_CONTROL_RELOAD, never committed): the throw printed the trail
+  with the HMR websocket opening and "[vite] connected." at boot, every drag step, then "navigation requested:
+  reload, currentTab" and "navigation started: reload". So a script reload is named. Log: scratch cf-control.log.
+- Reproduction loop: scratch bridge-slot/cf-loop.sh <runs> <parts|all> <tag> (iphone, stops at first throw).
+- #820 was handed to the coordinator at dde33bff (CI green) before this started.
