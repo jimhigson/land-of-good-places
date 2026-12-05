@@ -613,21 +613,22 @@ export interface Bridge {
   soffitYAt(x: number, z: number): number | null;
   /**
    * **Does a disc of `radius` at `(x, z)` reach into one of this bridge's
-   * plinths?** ({@link buildPlinths}, issue #813.) `fence.ts` asks it of every
-   * railway fence post: a post standing in a plinth is left out, because the
+   * plinths, or the fence's run in front of one?** ({@link buildPlinths},
+   * issue #813; the run in front is {@link PLINTH_FENCE_REACH}.) `fence.ts`
+   * asks it of every railway fence post: such a post is left out, because the
    * plinth's top is a ledge she walks on and a stub of post standing up out of
-   * it is a thing she can neither step onto (too narrow) nor hop under the
-   * haunch, which held her against it (seeds 9 and 15). The rail stops at the
-   * plinth ({@link Bridge.plinthSpans}).
+   * it, or at its edge, is a thing she can neither step onto (too narrow) nor
+   * hop under the haunch, which held her against it (seeds 9 and 15). The
+   * rail is taken out there too ({@link Bridge.plinthSpans}).
    */
   plinthReaches(x: number, z: number, radius: number): boolean;
   /**
-   * **Where the segment from `(ax, az)` to `(bx, bz)` runs inside one of this
-   * bridge's plinths**, as fractions of the way along it, one `[enter, leave]`
-   * per plinth it crosses (none if it crosses none). `fence.ts` asks it of
-   * every bay: the plinth is solid to above the rail's top and drawn over it,
-   * so the rail stops at the plinth rather than running on inside it, a
-   * collider inside a collider and a drawing inside a drawing.
+   * **Where the segment from `(ax, az)` to `(bx, bz)` runs along one of this
+   * bridge's plinths** — inside it, or in the fence's run in front of it
+   * ({@link PLINTH_FENCE_REACH}) — as fractions of the way along it, one
+   * `[enter, leave]` per plinth (none if it meets none). `fence.ts` asks it
+   * of every bay and takes the rail out there: along a plinth the plinth is
+   * the fence (see the note on `buildPlinths`).
    */
   plinthSpans(ax: number, az: number, bx: number, bz: number): [number, number][];
 }
@@ -1342,13 +1343,16 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint, rou
         const dx = x - box.cx;
         const dz = z - box.cz;
         const along = Math.abs(dx * cos + dz * sin) - box.halfX;
-        const across = Math.abs(-dx * sin + dz * cos) - box.halfZ;
+        const across = Math.abs(-dx * sin + dz * cos) - box.halfZ - PLINTH_FENCE_REACH;
         return Math.hypot(Math.max(along, 0), Math.max(across, 0)) < radius;
       }),
     plinthSpans: (ax: number, az: number, bx: number, bz: number): [number, number][] =>
       plinths.solids.flatMap((box): [number, number][] => {
-        // The segment clipped to the box's footprint, in the box's own frame
-        // (the same frame as `plinthReaches`): one slab per axis.
+        // The segment clipped to the box's footprint and the fence's run in
+        // front of it, in the box's own frame (the same frame as
+        // `plinthReaches`): one slab per axis. Widened behind it as well as in
+        // front, where nothing of the fence ever is, so as not to ask which
+        // way the box's frame faces.
         const cos = Math.cos(box.yaw);
         const sin = Math.sin(box.yaw);
         const dx = ax - box.cx;
@@ -1359,7 +1363,7 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint, rou
         let leave = 1;
         for (const [from, by, half] of [
           [dx * cos + dz * sin, ex * cos + ez * sin, box.halfX],
-          [-dx * sin + dz * cos, -ex * sin + ez * cos, box.halfZ],
+          [-dx * sin + dz * cos, -ex * sin + ez * cos, box.halfZ + PLINTH_FENCE_REACH],
         ] as const) {
           if (Math.abs(by) < 1e-12) {
             if (Math.abs(from) > half) return [];
@@ -1428,6 +1432,16 @@ const PLINTH_EMBED = 0.02;
  */
 const PLINTH_INSET = 0.03;
 /**
+ * How far in front of a plinth the fence is taken out as well, metres: the
+ * fence's own fattened width. The plinth's front stands at the fence's
+ * line-side face where that is furthest from the line, so along an oblique
+ * slot the fence runs up to this far in front of it (measured over the
+ * sixteen parks: 0.345 m, seed 11). Left there, a rail whose top is a strip
+ * she cannot stand on would run along the plinth's edge — the strip the census
+ * once came down wedged in (seed 5) — and a post would stand up at its edge.
+ */
+const PLINTH_FENCE_REACH = 2 * FENCE_HALF_THICKNESS;
+/**
  * How far a plinth's hidden back runs past each of its ends, metres. Ending
  * exactly at the end's plane, the back leaves an edge a ray along that plane
  * slips past: `check:collider-fit` probes each corner along the end's plane,
@@ -1479,12 +1493,12 @@ interface Plinths {
  * head: where her middle can be, the vault is more than 3 m up.
  *
  * So the slot is filled. The plinth is pink stone like the abutment it stands
- * against, and it covers the fence as well, up to the fence's line-side face:
- * its top, five centimetres over the rail's (`PLINTH_PROUD`), is one ledge
- * from the line to the abutment. The fence's rail stops at it
- * ({@link Bridge.plinthSpans}), and the fence leaves out the posts that would
- * stand in it ({@link Bridge.plinthReaches}). On top she stands with the abutment behind
- * her and the line in front, and steps off or hops down onto the line. The
+ * against, and along it the plinth is the fence: its top, five centimetres
+ * over the rail's (`PLINTH_PROUD`), is one ledge from the line to the
+ * abutment, and the fence's rail and posts are taken out along it
+ * ({@link Bridge.plinthSpans}, {@link Bridge.plinthReaches}). On top she
+ * stands with the abutment behind her and the line in front, and steps off
+ * or hops down onto the line. The
  * procgen invariant
  * `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment` drops her body into
  * every slot on the built park and asserts she comes down free.
@@ -1503,13 +1517,24 @@ interface Plinths {
  *   one call, which `resolveMovement`'s carry guard now refuses, leaving her
  *   where she was, wedged.
  *
- * So it is one box per abutment, square to the abutment's drawn face: its
- * front at the fence's most line-ward point, its ends within the bridge's
- * outer faces. Square to the face, not along the fence: on an oblique
- * crossing the fence and the face are not parallel, and a box along the fence
- * left a corner of the slot open at one mouth (seeds 4, 7 and 13, wedged
- * there). So at the slot's narrow end its front stands a little proud of the
- * fence, towards the line.
+ * So it is one box per abutment, square to the abutment's drawn face, its
+ * ends within the bridge's outer faces. Square to the face, not along the
+ * fence: on an oblique crossing the fence and the face are not parallel, and
+ * a box along the fence left a corner of the slot open at one mouth (seeds 4,
+ * 7 and 13, wedged there).
+ *
+ * **Its front is never proud of the fence towards the line.** Beside a
+ * stopped train the fence's line-side face leaves her a few centimetres more
+ * than her width, and no more: the engine's cab stands 0.53 m from the rail,
+ * the face 1.82 m. Square to an oblique face, a front at the fence's most
+ * line-ward point stood up to 0.345 m proud of it at the slot's other end
+ * (seed 11), and on seed 10 she came down between it and a stopped engine,
+ * 1.238 m apart, frozen whichever way she pushed. So the front is at the
+ * fence's line-side face where that is furthest from the line, which is
+ * still in front of the fence's slot-side face everywhere (the fence is
+ * 0.36 m thick), so the slot is filled; and the fence is taken out along the
+ * whole plinth and as far in front of it as it runs
+ * ({@link PLINTH_FENCE_REACH}), so that no rail runs along the plinth's edge.
  *
  * Behind the face it runs on, hidden in the masonry, as deep again as it
  * shows and through the abutment's solid face (`ABUTMENT_FACE`) too: from
@@ -1610,13 +1635,16 @@ function buildPlinths(
     // Along the slot: the fence's line-side face and the abutment's drawn face,
     // every `PLINTH_CUT` across the bridge, and the fence rail's top over each.
     const front: Vector3[] = [];
+    const inner: Vector3[] = [];
     const back: Vector3[] = [];
     let radius = -Infinity;
     for (let k = 0; k <= cuts; k += 1) {
       const across = -reach + (2 * reach * k) / cuts;
       const f = frame.worldAt(side * fenceAbs(across, FENCE_OFFSET - FENCE_HALF_THICKNESS), across, shift);
       const fence = frame.worldAt(side * fenceAbs(across, FENCE_OFFSET), across, shift);
+      const i = frame.worldAt(side * fenceAbs(across, FENCE_OFFSET + FENCE_HALF_THICKNESS), across, shift);
       front.push(new Vector3(f.x, 0, f.z));
+      inner.push(new Vector3(i.x, 0, i.z));
       const b = frame.worldAt(side * backAbs, across, shift);
       back.push(new Vector3(b.x, 0, b.z));
       radius = Math.max(radius, planetRadiusAt(fence.x, yAtAltitude(fence.x, fence.z, FENCE_RAIL_TOP + PLINTH_PROUD), fence.z));
@@ -1636,10 +1664,13 @@ function buildPlinths(
     if ((first.x - line.x) * n.x + (first.z - line.z) * n.z < 0) n.negate();
     const tOf = (p: Vector3): number => (p.x - first.x) * t.x + (p.z - first.z) * t.z;
     const nOf = (p: Vector3): number => (p.x - first.x) * n.x + (p.z - first.z) * n.z;
-    // Its front, the fence's most line-ward point: over the whole of the fence
-    // everywhere along the slot, so no strip of the fence's width is left
-    // between the plinth's edge and the rail's narrow top to fall into.
-    const nFront = Math.min(...front.map(nOf));
+    // Its front, the fence's line-side face where that is furthest from the
+    // line: never proud of the fence towards the line, where a stopped train
+    // leaves her only the fence's own few centimetres to spare (see the note
+    // on `buildPlinths`). Still in front of the fence's slot-side face
+    // everywhere, so the slot is filled; along the plinth the fence is taken
+    // out ({@link Bridge.plinthSpans}), so the plinth is the fence there.
+    const nFront = Math.min(Math.max(...front.map(nOf)), Math.min(...inner.map(nOf)) - PLINTH_EMBED);
     // Its drawn back, the abutment's drawn face, `PLINTH_EMBED` into it.
     const nBack = Math.max(...back.map(nOf));
     // Hidden behind the face, as deep again as it shows and through the

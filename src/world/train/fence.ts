@@ -316,8 +316,8 @@ export function buildRailFence(
   };
   /**
    * A post at `p`, its own solid, as tall as it is drawn: a rail's ends stand
-   * on it. Not where it would stand in a bridge's plinth: the rail stops at the
-   * plinth (`bay`), and the post is left out (see {@link Bridge.plinthReaches}).
+   * on it. Not along a bridge's plinth: the rail is taken out there (`bay`),
+   * and the post is left out (see {@link Bridge.plinthReaches}).
    */
   const addFencePost = (p: Post): void => {
     if (bridges.some((bridge) => bridge.plinthReaches(p.x, p.z, POST_RADIUS))) return;
@@ -345,12 +345,13 @@ export function buildRailFence(
     );
   };
   /**
-   * One bay's rail from `a` to `b`, solid and drawn — **where no bridge's
-   * plinth stands on it** (issue #813). A plinth covers the fence up to its
-   * line-side face and stands five centimetres over the rail's top, so a rail
-   * run on inside it was a collider inside a collider and a drawing inside a
-   * drawing; `check:collider-fit` read the plinth's faces as the rail's, 1.01 m
-   * off (seed 0). So the rail stops at the plinth, its end buried in it by
+   * One bay's rail from `a` to `b`, solid and drawn — **except along a
+   * bridge's plinth** (issue #813), where the plinth is the fence: solid to
+   * five centimetres over the rail's top, and never proud of the fence towards
+   * the line ({@link Bridge.plinthSpans}). A rail run on inside the plinth was
+   * a collider inside a collider and a drawing inside a drawing:
+   * `check:collider-fit` read the plinth's faces as the rail's, 1.01 m off
+   * (seed 0). So the rail stops at the plinth's end, run on past it by
    * {@link PLINTH_RAIL_EMBED} so that no corner shows where the plinth's end
    * meets the fence at an angle. Away from every plinth it is the bay it always
    * was, from the same two posts.

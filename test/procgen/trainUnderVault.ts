@@ -65,6 +65,11 @@ export interface TrainUnderVaultFacts {
   /** Train positions asked, and places under the vault near a car dropped onto. */
   readonly placings: number;
   readonly drops: number;
+  /**
+   * Of those, the drops aimed at the gap between a stopped train and a
+   * bridge's plinth: her body just clear of the plinth all round it (`plinthGap`).
+   */
+  readonly gapDrops: number;
   /** Landings off the floor (more than 0.1 m up), and of those how many on a car of the train. */
   readonly upOff: number;
   readonly onTrain: number;
@@ -141,6 +146,8 @@ export interface TrainUnderVaultFacts {
 const KEEP = 4;
 /** Moved less than this in a second's sprint: held where she stood. */
 const FROZEN = 0.05;
+/** How far apart the drops into the gap beside a plinth are, round it, metres. */
+const PLINTH_RING = 0.2;
 
 export async function measureTrainUnderVault(world: World, sample: GroundSampler): Promise<TrainUnderVaultFacts> {
   const { CollisionWorld } = await import('../../src/world/Collision.ts');
@@ -236,6 +243,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
 
   let placings = 0;
   let drops = 0;
+  let gapDrops = 0;
   let upOff = 0;
   let onTrain = 0;
   let wedged = 0;
@@ -258,6 +266,10 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
   const overStepCases: VaultLandingCase[] = [];
   const nudgedCases: VaultLandingCase[] = [];
   const spans = bridgeSpans(world);
+  const plinths: { readonly centreX: number; readonly centreZ: number; readonly reach: number; depthAt(x: number, z: number): number }[] = [];
+  collision.forEachSolid((solid) => {
+    if (solid.kind === 'bridge plinth') plinths.push(solid);
+  });
   const underABridge = (x: number, z: number): boolean => bridgeList.some((bridge) => bridge.soffitYAt(x, z) !== null);
   const at = new Vector3();
   try {
@@ -265,6 +277,32 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
       const ax = -s.uz;
       const az = s.ux;
       const middle = train.route.distanceNear(s.mx, s.mz);
+      // Where she stands beside a plinth, her body just clear of it all round:
+      // between its front and a stopped train is a gap the fence leaves only a
+      // few centimetres wider than she is, and a front stood proud of the fence
+      // closed it under her (seed 10, frozen all eight ways). The grid below
+      // is too coarse to be sure of landing there, so the gap is asked for by
+      // name. One point a cell of `PLINTH_RING`, round every plinth near this
+      // bridge; the filters below keep only those beside a car, where she
+      // could be standing.
+      const plinthGap: [number, number][] = [];
+      for (const p of plinths) {
+        if (Math.hypot(p.centreX - s.mx, p.centreZ - s.mz) > s.span + p.reach + R) continue;
+        const cells = new Set<string>();
+        const out = p.reach + R + 0.2;
+        for (let gx = -out; gx <= out; gx += 0.05) {
+          for (let gz = -out; gz <= out; gz += 0.05) {
+            const x = p.centreX + gx;
+            const z = p.centreZ + gz;
+            const d = p.depthAt(x, z);
+            if (d > -R - 0.005 || d < -R - 0.03) continue;
+            const cell = `${Math.round(x / PLINTH_RING)},${Math.round(z / PLINTH_RING)}`;
+            if (cells.has(cell)) continue;
+            cells.add(cell);
+            plinthGap.push([x, z]);
+          }
+        }
+      }
       // Each stretch of the train under the bridge in turn: the engine's nose
       // a metre short of the near mouth to the last car's tail a metre past it.
       for (let distance = middle - s.half - 1; distance <= middle + length + s.half + 1 + 1e-9; distance += 2) {
@@ -280,85 +318,89 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
         collision.forEachSolid((solid) => {
           if (solid.kind === 'train engine' || solid.kind === 'train carriage') cars.push({ depthAt: (x, z) => solid.depthAt(x, z), topAt: (x, z) => solid.topAt(x, z), car: carOf.get(`${solid.centreX},${solid.centreZ}`) ?? -1 });
         });
+        const asked: [number, number, boolean][] = [];
         for (let u = -s.span + 0.2; u <= s.span - 0.2 + 1e-9; u += 0.3) {
-          for (const f of [-0.5, 0, 0.5]) {
-            const x = s.mx + s.ux * u + ax * f * s.half;
-            const z = s.mz + s.uz * u + az * f * s.half;
-            if (!underABridge(x, z)) continue;
-            // Only near a car: elsewhere the train changes nothing, and `bridgeCarry` has it.
-            if (!cars.some((car) => car.depthAt(x, z) > -(R + 1))) continue;
-            const ground = sample(x, z, -1e9);
-            const cap = collision.ceilingOver(x, z, R, ground + 0.5) - KID_HEIGHT;
-            for (const y of new Set([cap - 1e-3, Math.min(cap - 1e-3, ground + 1)])) {
-              if (!Number.isFinite(y) || y <= ground + 0.05) continue;
-              // Only from somewhere she could be: her middle over nothing
-              // that reaches higher than her feet, and not in anything else.
-              if (collision.highestTopAt(x, z, y + KID_HEIGHT) > y) continue;
-              at.set(x, y, z);
-              if (collision.deepestSolidOverlap(at, R, y - ground, undefined, KID_HEIGHT, y, true) > WEDGE_DEPTH) continue;
-              const sim = land(collision, sample, x, y, z, ground);
-              drops += 1;
-              if (!sim) continue;
-              const p = sim.position;
-              const depth = wedgeDepth(collision, p, p.y);
-              const one = (extra: Partial<VaultLandingCase> = {}): VaultLandingCase => ({ from: [x, y, z], train: distance, landed: [p.x, p.y, p.z], depth, ...extra });
-              // Wedged, the game's rescue puts her down (`Player`'s wedge
-              // rescue, through `putDownSpot`) where her body is clear and she
-              // can walk out: leavable. QA's trap was the rescue finding
-              // nowhere and leaving her where she was.
-              if (depth > WEDGE_DEPTH) {
-                const put = putDownSpot(collision, sample, { x: p.x, y: p.y, z: p.z }, PLAYER_PUT_DOWN);
-                if (put.found && put.moved > 1e-3) rescued += 1;
-                else {
-                  wedged += 1;
-                  if (wedgedCases.length < KEEP) wedgedCases.push(one());
-                }
+          for (const f of [-0.5, 0, 0.5]) asked.push([s.mx + s.ux * u + ax * f * s.half, s.mz + s.uz * u + az * f * s.half, false]);
+        }
+        for (const [x, z] of plinthGap) asked.push([x, z, true]);
+        for (const [x, z, gap] of asked) {
+          // The gap beside a plinth whether or not the vault is over it: a
+          // stopped train holds her there with or without an arch overhead.
+          if (!gap && !underABridge(x, z)) continue;
+          // Only near a car: elsewhere the train changes nothing, and `bridgeCarry` has it.
+          if (!cars.some((car) => car.depthAt(x, z) > -(R + 1))) continue;
+          const ground = sample(x, z, -1e9);
+          const cap = collision.ceilingOver(x, z, R, ground + 0.5) - KID_HEIGHT;
+          for (const y of new Set([cap - 1e-3, Math.min(cap - 1e-3, ground + 1)])) {
+            if (!Number.isFinite(y) || y <= ground + 0.05) continue;
+            // Only from somewhere she could be: her middle over nothing
+            // that reaches higher than her feet, and not in anything else.
+            if (collision.highestTopAt(x, z, y + KID_HEIGHT) > y) continue;
+            at.set(x, y, z);
+            if (collision.deepestSolidOverlap(at, R, y - ground, undefined, KID_HEIGHT, y, true) > WEDGE_DEPTH) continue;
+            const sim = land(collision, sample, x, y, z, ground);
+            drops += 1;
+            if (gap) gapDrops += 1;
+            if (!sim) continue;
+            const p = sim.position;
+            const depth = wedgeDepth(collision, p, p.y);
+            const one = (extra: Partial<VaultLandingCase> = {}): VaultLandingCase => ({ from: [x, y, z], train: distance, landed: [p.x, p.y, p.z], depth, ...extra });
+            // Wedged, the game's rescue puts her down (`Player`'s wedge
+            // rescue, through `putDownSpot`) where her body is clear and she
+            // can walk out: leavable. QA's trap was the rescue finding
+            // nowhere and leaving her where she was.
+            if (depth > WEDGE_DEPTH) {
+              const put = putDownSpot(collision, sample, { x: p.x, y: p.y, z: p.z }, PLAYER_PUT_DOWN);
+              if (put.found && put.moved > 1e-3) rescued += 1;
+              else {
+                wedged += 1;
+                if (wedgedCases.length < KEEP) wedgedCases.push(one());
               }
-              // Her head in anything over her: what QA found, 7 mm into the vault.
-              const headroom = collision.ceilingOver(p.x, p.z, R, p.y) - p.y;
-              if (headroom < KID_HEIGHT - 1e-3) {
-                headInStone += 1;
-                if (headInStoneCases.length < KEEP) headInStoneCases.push(one({ headroom }));
-              }
-              if (p.y <= sample(p.x, p.z, -1e9) + 0.1) continue;
-              upOff += 1;
-              if (cars.some((car) => car.depthAt(p.x, p.z) > -R && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02)) onTrain += 1;
-              // In the gap between two cars, head clear — stood on a car with
-              // her middle over it, or her body reaching two cars at once: a
-              // trap there is the train's own shape (the coupling, #837), met
-              // wherever it stops — told apart, and counted.
-              const touching = new Set(cars.filter((car) => car.depthAt(p.x, p.z) > -R).map((car) => car.car));
-              const onACar =
-                headroom >= KID_HEIGHT - 1e-3 &&
-                (touching.size >= 2 || cars.some((car) => car.depthAt(p.x, p.z) > 0 && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02));
-              // Many drops come down on the same spot: walk from each once.
-              const key = `${Math.round(p.x * 20)},${Math.round(p.y * 20)},${Math.round(p.z * 20)}`;
-              if (walkedFrom.has(key)) continue;
-              walkedFrom.add(key);
-              const landed = p.clone();
-              const { frozen, bearings } = walk(collision, sample, landed, sim, underABridge);
-              walks += 8;
-              held += frozen;
-              if (frozen === 8 && onACar) {
-                onACarTrapped += 1;
-                if (onACarCases.length < KEEP) onACarCases.push(one());
-              } else if (frozen === 8) {
-                trapped += 1;
-                if (trappedCases.length < KEEP) trappedCases.push(one());
-              }
-              for (const b of bearings) {
-                beyondWorst = Math.max(beyondWorst, b.beyondFrame);
-                lurchWorst = Math.max(lurchWorst, b.largestFrame);
-                if (b.largestBackFrame > STEP) {
-                  overStep += 1;
-                  overStepWorst = Math.max(overStepWorst, b.largestBackFrame);
-                  if (overStepCases.length < KEEP) overStepCases.push(one(b));
-                } else if (b.largestFrame > STEP) {
-                  lurched += 1;
-                } else if (b.against > R) {
-                  nudged += 1;
-                  if (nudgedCases.length < KEEP) nudgedCases.push(one(b));
-                }
+            }
+            // Her head in anything over her: what QA found, 7 mm into the vault.
+            const headroom = collision.ceilingOver(p.x, p.z, R, p.y) - p.y;
+            if (headroom < KID_HEIGHT - 1e-3) {
+              headInStone += 1;
+              if (headInStoneCases.length < KEEP) headInStoneCases.push(one({ headroom }));
+            }
+            if (p.y <= sample(p.x, p.z, -1e9) + 0.1) continue;
+            upOff += 1;
+            if (cars.some((car) => car.depthAt(p.x, p.z) > -R && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02)) onTrain += 1;
+            // In the gap between two cars, head clear — stood on a car with
+            // her middle over it, or her body reaching two cars at once: a
+            // trap there is the train's own shape (the coupling, #837), met
+            // wherever it stops — told apart, and counted.
+            const touching = new Set(cars.filter((car) => car.depthAt(p.x, p.z) > -R).map((car) => car.car));
+            const onACar =
+              headroom >= KID_HEIGHT - 1e-3 &&
+              (touching.size >= 2 || cars.some((car) => car.depthAt(p.x, p.z) > 0 && Math.abs(car.topAt(p.x, p.z) - p.y) < 0.02));
+            // Many drops come down on the same spot: walk from each once.
+            const key = `${Math.round(p.x * 20)},${Math.round(p.y * 20)},${Math.round(p.z * 20)}`;
+            if (walkedFrom.has(key)) continue;
+            walkedFrom.add(key);
+            const landed = p.clone();
+            const { frozen, bearings } = walk(collision, sample, landed, sim, underABridge);
+            walks += 8;
+            held += frozen;
+            if (frozen === 8 && onACar) {
+              onACarTrapped += 1;
+              if (onACarCases.length < KEEP) onACarCases.push(one());
+            } else if (frozen === 8) {
+              trapped += 1;
+              if (trappedCases.length < KEEP) trappedCases.push(one());
+            }
+            for (const b of bearings) {
+              beyondWorst = Math.max(beyondWorst, b.beyondFrame);
+              lurchWorst = Math.max(lurchWorst, b.largestFrame);
+              if (b.largestBackFrame > STEP) {
+                overStep += 1;
+                overStepWorst = Math.max(overStepWorst, b.largestBackFrame);
+                if (overStepCases.length < KEEP) overStepCases.push(one(b));
+              } else if (b.largestFrame > STEP) {
+                lurched += 1;
+              } else if (b.against > R) {
+                nudged += 1;
+                if (nudgedCases.length < KEEP) nudgedCases.push(one(b));
               }
             }
           }
@@ -374,6 +416,7 @@ export async function measureTrainUnderVault(world: World, sample: GroundSampler
     bridges: spans.length,
     placings,
     drops,
+    gapDrops,
     upOff,
     onTrain,
     wedged,
