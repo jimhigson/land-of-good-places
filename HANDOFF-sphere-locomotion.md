@@ -149,12 +149,18 @@ Used by Player, NpcCharacter, SimPlayer.
   Sim repro script: scratchpad zz-hover.mts (FROM=x,y,z,heading LAUNCH=1).
 - build exit 0 and test:procgen exit 0 (2310) on 7c2ae976 (pre-fix).
 
+Results on b6781ab7: check:exits exit 0 (1 firing, 0 with no landing). build 0.
+test:procgen 0 (2320). Full check exit 1, and only because `known failure
+wallBushSqueeze did not happen`: with landsOn the census no longer reaches the #843
+slot. Entry deleted (f0de00bc); clause 12's radial rise kept. The slot is still real
+(zz-walkin: sprint from (-26.10, 59.64) ends 0.244 deep on f0de00bc); said so on #843.
+PR body (scratchpad pr-body2.md) updated: glide, landsOn, two new mutation rows, and
+the "No new exemption" paragraph. RESULTS still to fill.
+
 Next steps:
-1. check:exits on b6781ab7 (running), then the full chain.
-2. Full `pnpm run check`, `test:procgen`, `build` under nice, exit codes.
-3. Re-run the mutation of fallStoppedAt for the PR table; validate:parks if time.
-4. CI green; load the newest "Deploy PR preview" URL + `/spawn?pos=91,0&facing=90`
-   yourself; PR body (scratchpad pr-body2.md; add the hopDownhill row + glide finding);
-   mark ready; close #621; SendMessage main the sha + preview + one sentence.
-5. #820 is NOT on main: do not merge its branch (coordinator). Follow main only.
-6. Remove worktrees sphere-base and sphere-mut at the end.
+1. solids-park + shards 4-18 on f0de00bc (background, logs scratchpad s5-shard-N.log).
+2. CI green on f0de00bc (or the push after); load the newest "Deploy PR preview" URL +
+   `/spawn?pos=91,0&facing=90` yourself; fill RESULTS; mark ready; close #621;
+   SendMessage main the sha + preview + one sentence.
+3. #820 is NOT on main: do not merge its branch (coordinator). Follow main only.
+4. Remove worktrees sphere-base and sphere-mut at the end.
