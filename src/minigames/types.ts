@@ -90,6 +90,13 @@ export interface MiniGame {
   readonly id: string;
   /** Shown on the stall sign and during the wipe. */
   readonly title: string;
+  /**
+   * True: the gamepad's Start and B are this game's own (Keeb-Kerb's pause
+   * menu, where B quits). The host then does not quit on the pad's B, and the
+   * park does not pause on its Start; the keyboard and the ✕ are unchanged.
+   * Omitted: B leaves the game, as in every other.
+   */
+  readonly ownsPadStartAndBack?: boolean;
   /** Drawn by the framework every frame while the game is on screen. */
   readonly scene: Scene;
   readonly camera: Camera;
