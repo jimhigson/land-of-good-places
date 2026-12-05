@@ -89,9 +89,9 @@ function child(x: number, z: number): { npc: NpcCharacter; driver: TestDriver } 
   return { npc, driver };
 }
 
-function step(npc: NpcCharacter): void {
-  elapsed += DT;
-  npc.update(DT, elapsed, nobody, false);
+function step(npc: NpcCharacter, dt = DT): void {
+  elapsed += dt;
+  npc.update(dt, elapsed, nobody, false);
 }
 
 interface Hop {
@@ -255,28 +255,33 @@ let worstOutward = 0;
 note('');
 note(`A hop landing while she walks, 26 deg out: how far inside her radial line the landing left her (within ${OUTWARD_TOLERANCE} m):`);
 for (const [label, dir] of [['outward', 1], ['inward ', -1]] as const) {
-  let worst = 0;
-  let landings = 0;
-  for (let phase = 0; phase < 8; phase += 1) {
-    const { npc, driver } = child(GROUND_SPHERE_RADIUS * Math.sin((26 * Math.PI) / 180) - dir * 4, 0);
-    const held = (npc as unknown as { heldSideways: Vector3 }).heldSideways;
-    driver.moveX = dir;
-    for (let frame = 0; frame < 30 + phase; frame += 1) step(npc);
-    driver.hopNext = true;
-    let wasAirborne = false;
-    for (let frame = 0; frame < 120; frame += 1) {
-      step(npc);
-      if (wasAirborne && !npc.isAirborne) {
-        landings += 1;
-        worst = Math.max(worst, Math.hypot(held.x, held.z));
-        break;
+  const cells: string[] = [];
+  let bad = false;
+  for (const fps of [60, 30, 12]) {
+    let worst = 0;
+    let landings = 0;
+    for (let phase = 0; phase < 8; phase += 1) {
+      const { npc, driver } = child(GROUND_SPHERE_RADIUS * Math.sin((26 * Math.PI) / 180) - dir * 4, 0);
+      const held = (npc as unknown as { heldSideways: Vector3 }).heldSideways;
+      driver.moveX = dir;
+      for (let frame = 0; frame < Math.round(fps / 2) + phase; frame += 1) step(npc, 1 / fps);
+      driver.hopNext = true;
+      let wasAirborne = false;
+      for (let frame = 0; frame < fps * 2; frame += 1) {
+        step(npc, 1 / fps);
+        if (wasAirborne && !npc.isAirborne) {
+          landings += 1;
+          worst = Math.max(worst, Math.hypot(held.x, held.z));
+          break;
+        }
+        wasAirborne = npc.isAirborne;
       }
-      wasAirborne = npc.isAirborne;
     }
+    worstOutward = Math.max(worstOutward, worst);
+    if (landings === 0 || worst > OUTWARD_TOLERANCE) bad = true;
+    cells.push(landings === 0 ? `${fps} fps NEVER LANDED (asserts nothing)` : `${fps} fps ${worst.toFixed(4)} m (${landings} landings)`);
   }
-  worstOutward = Math.max(worstOutward, worst);
-  const bad = landings === 0 || worst > OUTWARD_TOLERANCE;
-  note(`  ${label}: ${landings === 0 ? 'NEVER LANDED (asserts nothing)' : `${worst.toFixed(4)} m over ${landings} landings`}` + (bad ? '   <-- FAILED' : ''));
+  note(`  ${label}: ${cells.join(', ')}` + (bad ? '   <-- FAILED' : ''));
   if (bad) failed = true;
 }
 
