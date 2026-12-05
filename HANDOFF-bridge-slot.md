@@ -269,3 +269,20 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   missing); bridgeWedge still gone; Player/playerSim fixes intact.
 - Gates on d3f21193 running in turn: scratch check-d3f21193.log, procgen-d3f21193.log, build-d3f21193.log.
 - Then: list seed-5 'bridge plinth' solids (scratch spawn-point.mts, AT=x,z), pick the spawn, load the preview headless.
+- CI on 5fe4c8c9: shard 18 RED at check:collider-fit (came in with #834; never ran on this branch before, CI on
+  94a95a5e/773948c8 was cancelled): NEW placeOne|bridge plinth 0.490 (seed 6 (58.4, 40.6)), WORSE placeOne|railway
+  fence 1.010 vs 0.96 (seed 0 (-72.7, -15.5)). Root cause (probe dump: scratch fit-debug.patch adds DEBUG_AT=x,z to
+  measure-collider-fit.mts; never commit it): plinth's hidden part had only its top drawn, so back probes read the
+  shell's far side (1.92 m); the fence rail ran on inside the plinth, so the plinth was read as the rail's own.
+- Fix aa05f8f0: whole plinth box drawn (hidden ends + back, lapped 1 cm past shared edges: PLINTH_LAP, a corner probe
+  slipped through the exact seam); fence bays stop at plinths (Bridge.plinthSpans, fence.ts bay, buried by
+  PLINTH_RAIL_EMBED = FENCE_HALF_THICKNESS); parkFacts' slot finder also reads the fence line from clearance.ts.
+  (Commit message's "see next commit for the lap" is wrong: the lap is in aa05f8f0.)
+  Seeds 0/6 before the lap: plinth 0.089 / 0.012, fence seed 0 0.690 (not near a plinth). A float slip in bay first
+  left a buried 0.18 m stub (1 - (1 - e) > e); rewritten to track outside runs.
+- check:collider-fit on aa05f8f0 RED: WORSE place|bridge abutment median 0.486 vs 0.11 — the drawn hidden ENDS took
+  first hits from the abutment slab's end probes (the slab lies inside the plinth's hidden part), so the plinth became
+  the abutment's own (seed 6 abutment 0.112 -> 0.635). Fix (next commit): hidden ends not drawn (the flank's outer face
+  is 3 cm outside them, and reads as their side), back face kept with its 1 cm lap past the ends.
+  check:collider-fit then exit 0 (16 parks, 178 s; 489 over tolerance, all within baseline; 0 loose).
+- NEXT: test:procgen, check, build (one at a time, nice -n 15), CI green (incl. Coplanar faces), preview /spawn.

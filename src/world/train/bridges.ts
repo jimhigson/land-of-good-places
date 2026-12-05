@@ -1428,13 +1428,12 @@ const PLINTH_EMBED = 0.02;
  */
 const PLINTH_INSET = 0.03;
 /**
- * How far each of a plinth's hidden faces, its back and the hidden part of its
- * ends, runs past the edge it shares with the next, metres. Met exactly at an
- * edge, two faces leave a seam a ray along one of them passes through:
- * `check:collider-fit` probes each corner along the end's plane, and one such
- * ray slipped between the back and the end into the masonry behind, reading the
- * flank's far side 1.92 m off as the plinth's (seed 6). Lapped, the box is
- * closed at every corner. All of it is inside the masonry, where nobody sees.
+ * How far a plinth's hidden back runs past each of its ends, metres. Ending
+ * exactly at the end's plane, the back leaves an edge a ray along that plane
+ * slips past: `check:collider-fit` probes each corner along the end's plane,
+ * and one such ray slipped by into the masonry behind, reading the flank's far
+ * side 1.92 m off as the plinth's (seed 6). It is inside the masonry, where
+ * nobody sees.
  */
 const PLINTH_LAP = 0.01;
 /**
@@ -1519,11 +1518,15 @@ interface Plinths {
  * inside its back half was pushed back into the abutment's face and forward
  * again by that, and stayed (the arcade's park, #792, seed 5). Behind the
  * face the masonry is a shell over open ground under the ramp, so the hidden
- * part is drawn too, the whole box: its top because `check:solids`' census
- * stands her on it from the ground there, which it counts as reached; its
- * ends and back because `check:collider-fit` holds every collider against what
- * is drawn, and with nothing drawn behind the face it read the shell's far
- * side, up to 1.92 m off, as the plinth's (seed 6). Nobody sees those faces.
+ * part is drawn too: its top, because `check:solids`' census stands her on it
+ * from the ground there, which it counts as reached; and its back, because
+ * `check:collider-fit` holds every collider against what is drawn, and with
+ * nothing drawn behind the face it read the shell's far side, up to 1.92 m
+ * off, as the plinth's (seed 6). Its ends behind the face are not drawn: the
+ * bridge's flanks are drawn three centimetres outside them, and the
+ * abutment's own solid face lies inside the hidden part, so drawn ends there
+ * were taken for the abutment's sides (its median placement went from 0.11 m
+ * to 0.49 m). Nobody sees any of it.
  *
  * Measured on the built geometry, not assumed: the fence's faces are found
  * from the rail's own centre line (`FENCE_OFFSET ± FENCE_HALF_THICKNESS`),
@@ -1667,10 +1670,11 @@ function buildPlinths(
       base: -Infinity,
     });
 
-    // Drawn: the whole box the solid is. Its top on the same radius as the
-    // solid's, in strips so it follows the planet; its front, the face the line
-    // looks at; and its ends and back, the hidden part too, inside the
-    // masonry, because what is solid is drawn (see the note on `buildPlinths`).
+    // Drawn: its whole top, on the same radius as the solid's, in strips so it
+    // follows the planet; its front, the face the line looks at; its ends as
+    // far as the abutment's face; and its back, hidden in the masonry. Behind
+    // the face its ends are not drawn: the bridge's flanks are, three
+    // centimetres outside them (see the note on `buildPlinths`).
     const top = (p: Vector3): number => yAtRadius(p.x, p.z, radius);
     const foot = (p: Vector3): number => yAtAltitude(p.x, p.z, -0.5);
     const strips = Math.max(1, Math.ceil((tMax - tMin) / PLINTH_CUT));
@@ -1716,13 +1720,13 @@ function buildPlinths(
     }
     for (const [tt, outward] of [[tMin, -1], [tMax, 1]] as const) {
       const f = at(tt, nFront);
-      const b = at(tt, nHidden + PLINTH_LAP);
+      const b = at(tt, nBack);
       want.set(t.x * outward, 0, t.z * outward);
       quad(
         [
           [f.x, foot(f), f.z, nFront / TEXTURE_METRES, foot(f) / TEXTURE_METRES],
-          [b.x, foot(b), b.z, nHidden / TEXTURE_METRES, foot(b) / TEXTURE_METRES],
-          [b.x, top(b), b.z, nHidden / TEXTURE_METRES, top(b) / TEXTURE_METRES],
+          [b.x, foot(b), b.z, nBack / TEXTURE_METRES, foot(b) / TEXTURE_METRES],
+          [b.x, top(b), b.z, nBack / TEXTURE_METRES, top(b) / TEXTURE_METRES],
           [f.x, top(f), f.z, nFront / TEXTURE_METRES, top(f) / TEXTURE_METRES],
         ],
         want,
