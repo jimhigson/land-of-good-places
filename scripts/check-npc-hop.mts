@@ -30,7 +30,8 @@ import './headless-canvas.mjs';
 import { Object3D, Vector3 } from 'three';
 import { CollisionWorld } from '../src/world/Collision.ts';
 import type { ParkBoundary } from '../src/world/boundary.ts';
-import { planetRadiusAt } from '../src/world/terrain.ts';
+import { planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
 import { Geo } from '../src/world/geo/Geo.ts';
 import { dropToGround } from '../src/world/geo/ground.ts';
 import { NPC_WALK_SPEED, NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
@@ -203,7 +204,87 @@ for (const d of RADII) {
   }
 }
 
+// A fall that goes past a surface is given back onto the radial line it fell
+// along: `check:radial-hop`'s clause, for the crowd. With the give-back taken
+// out of `NpcCharacter` this file stayed green (#842's review), because
+// nothing on open ground overshoots any more. So the overshoot is made: a
+// standing hop, the ground swapped on the way down for a sphere 2 cm under her.
+const OFF_LINE_TOLERANCE = 0.005;
+function offRadialLine(p: Vector3, t: Vector3): number {
+  const u = new Vector3(t.x, t.y + GROUND_SPHERE_RADIUS, t.z).normalize();
+  const q = new Vector3(p.x, p.y + GROUND_SPHERE_RADIUS, p.z);
+  return q.sub(u.multiplyScalar(q.dot(u))).length();
+}
+let worstOffLine = 0;
 note('');
+note(`A fall that goes past a surface is given back: a standing hop, the ground swapped on the way down for a sphere 0.02 m under her (within ${OFF_LINE_TOLERANCE} m of her radial line):`);
+for (const deg of [0, 15, 26]) {
+  const x = GROUND_SPHERE_RADIUS * Math.sin((deg * Math.PI) / 180);
+  const { npc, driver } = child(x, 0);
+  let swapped = -1;
+  npc.groundSampler = (px, pz) => (swapped > 0 ? yAtRadius(px, pz, swapped) : terrainHeight(px, pz));
+  const takeOff = npc.position.clone();
+  const startRadius = planetRadiusAt(takeOff.x, takeOff.y, takeOff.z);
+  driver.hopNext = true;
+  let previous = startRadius;
+  let settled = -1;
+  let landedOnIt = false;
+  for (let frame = 0; frame < 200; frame += 1) {
+    step(npc);
+    const radius = planetRadiusAt(npc.position.x, npc.position.y, npc.position.z);
+    if (swapped < 0 && npc.isAirborne && radius < previous && radius - startRadius < 0.3) swapped = radius - 0.02;
+    previous = radius;
+    if (swapped > 0 && !npc.isAirborne) {
+      landedOnIt = landedOnIt || Math.abs(radius - swapped) < 0.01;
+      settled = settled < 0 ? 0 : settled + 1;
+      if (settled >= 5) break;
+    }
+  }
+  const off = offRadialLine(npc.position, takeOff);
+  const bad = !landedOnIt || off > OFF_LINE_TOLERANCE;
+  if (deg > 0) worstOffLine = Math.max(worstOffLine, off);
+  note(`  ${String(deg).padStart(2)} deg out${deg === 0 ? ' (control)' : '          '}: ${landedOnIt ? `off her radial line ${off.toFixed(4)} m` : 'MEASURED NOTHING (no swap, or not landed on it)'}` + (bad ? '   <-- FAILED' : ''));
+  if (bad) failed = true;
+}
+
+// A hop landing while she walks outward is stopped at the ground: the ground
+// ahead is compared in her own column (`NpcCharacter.groundAhead`). The
+// landing's give-back is how far inside her radial line the landing left her.
+const OUTWARD_TOLERANCE = 0.005;
+let worstOutward = 0;
+note('');
+note(`A hop landing while she walks, 26 deg out: how far inside her radial line the landing left her (within ${OUTWARD_TOLERANCE} m):`);
+for (const [label, dir] of [['outward', 1], ['inward ', -1]] as const) {
+  let worst = 0;
+  let landings = 0;
+  for (let phase = 0; phase < 8; phase += 1) {
+    const { npc, driver } = child(GROUND_SPHERE_RADIUS * Math.sin((26 * Math.PI) / 180) - dir * 4, 0);
+    const held = (npc as unknown as { heldSideways: Vector3 }).heldSideways;
+    driver.moveX = dir;
+    for (let frame = 0; frame < 30 + phase; frame += 1) step(npc);
+    driver.hopNext = true;
+    let wasAirborne = false;
+    for (let frame = 0; frame < 120; frame += 1) {
+      step(npc);
+      if (wasAirborne && !npc.isAirborne) {
+        landings += 1;
+        worst = Math.max(worst, Math.hypot(held.x, held.z));
+        break;
+      }
+      wasAirborne = npc.isAirborne;
+    }
+  }
+  worstOutward = Math.max(worstOutward, worst);
+  const bad = landings === 0 || worst > OUTWARD_TOLERANCE;
+  note(`  ${label}: ${landings === 0 ? 'NEVER LANDED (asserts nothing)' : `${worst.toFixed(4)} m over ${landings} landings`}` + (bad ? '   <-- FAILED' : ''));
+  if (bad) failed = true;
+}
+
+note('');
+note(
+  `Off the radial line after a fall given back ${worstOffLine.toFixed(4)} m (${OFF_LINE_TOLERANCE}); ` +
+    `left inside it by a landing on the walk ${worstOutward.toFixed(4)} m (${OUTWARD_TOLERANCE}).`,
+);
 note(
   `Worst apex error ${worstApex.toFixed(4)} m (tolerance ${APEX_TOLERANCE}); worst sideways error ` +
     `${worstLateral.toFixed(4)} m (${LATERAL_TOLERANCE}); worst drift ${worstDrift.toFixed(4)} m (${DRIFT_TOLERANCE}); ` +

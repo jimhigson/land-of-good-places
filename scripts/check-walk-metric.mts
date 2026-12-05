@@ -58,6 +58,7 @@ import { Geo } from '../src/world/geo/Geo.ts';
 import { dropToGround } from '../src/world/geo/ground.ts';
 import { PLAYER_MAX_SPEED } from '../src/core/constants.ts';
 import { SimPlayer } from './playerSim.mts';
+import { RealPlayer } from './realPlayer.mts';
 
 const DT = 1 / 60;
 /** Long enough to be well past `approach`'s ramp, short enough not to wander far. */
@@ -88,15 +89,23 @@ const _b = new Geo();
  * surface between successive ground points, not the chart distance and not the
  * straight line through the air.
  */
-function walkRun(startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary): {
+function walkRun(startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary, who: 'copy' | 'real' = 'copy'): {
   real: number;
   intended: number;
   minEdge: number;
 } {
   const collision = new CollisionWorld();
   collision.setPlayBounds(bounds);
-  const player = new SimPlayer(collision, { ground: (x, z) => terrainHeight(x, z) });
-  player.placeOnGround(startX, startZ);
+  // The copy (`SimPlayer`) or the child's own `Player.update` (#842's review:
+  // with `Player.ts` alone reading her walk back without `realStep`, she
+  // walked outward at 0.58x at 120 m and every row driving the copy stayed green).
+  let player: { position: Vector3; step(dt: number, dirX: number, dirZ: number, sprint: boolean): void };
+  if (who === 'real') player = new RealPlayer(collision, startX, startZ);
+  else {
+    const copy = new SimPlayer(collision, { ground: (x, z) => terrainHeight(x, z) });
+    copy.placeOnGround(startX, startZ);
+    player = copy;
+  }
 
   for (let f = 0; f < SETTLE_FRAMES; f += 1) player.step(DT, dirX, dirZ, false);
 
@@ -133,9 +142,9 @@ let worstRadial = 0;
 let worstTangential = 0;
 let leashed = false;
 
-function row(label: string, startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary, tangential: boolean): void {
+function row(label: string, startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary, tangential: boolean, who: 'copy' | 'real' = 'copy'): void {
   const d = Math.hypot(startX, startZ);
-  const { real, intended, minEdge } = walkRun(startX, startZ, dirX, dirZ, bounds);
+  const { real, intended, minEdge } = walkRun(startX, startZ, dirX, dirZ, bounds, who);
   const ratio = real / intended;
   const error = Math.abs(ratio - 1);
   if (minEdge < EDGE_MARGIN) {
@@ -160,6 +169,14 @@ for (const d of RADII) {
   if (d === 0) continue;
   row('inward    ', d, 0, -1, 0, BOUNDLESS, false);
   row('tangential', d, 0, 0, 1, BOUNDLESS, true);
+}
+note('');
+note('The real Player (`Player.update`, not the copy), on the planet with no park edge:');
+for (const d of RADII) {
+  row('real outward   ', d, 0, 1, 0, BOUNDLESS, false, 'real');
+  if (d === 0) continue;
+  row('real inward    ', d, 0, -1, 0, BOUNDLESS, false, 'real');
+  row('real tangential', d, 0, 0, 1, BOUNDLESS, true, 'real');
 }
 note('');
 note(`The canonical park, from ${RIM_INSET} m inside its edge, with its real bounds:`);
