@@ -225,6 +225,13 @@ interface ShareTime {
   own: number;
   /** All of it, edge to edge, less every span of the engine's in it. */
   whole: number;
+  /**
+   * Its time off the CPU inside the context's calls that wait on the GPU process: each such call's
+   * wall time less its thread time, so a call's own work is never counted twice.
+   */
+  waited: number;
+  /** How many of those calls it made. */
+  waits: number;
 }
 
 /** How long the trace may take to hand everything over once it is ended, before that is a failure rather than a hung job. */
@@ -239,11 +246,12 @@ const sessions = new Map<Page, { cdp: CDPSession; nonce: string; marks: Mark[]; 
 
 /**
  * **Each share in the main thread's own time**: its marks' (`claw <nonce> <n> …`, {@link watchFrames})
- * thread clock (`tts`), which a runner taking the CPU away does not move. Two numbers a share: the
- * machine's own spans less the engine's spans inside them, held to {@link CLAW_SHARE_LIMIT_MS}; and
- * the share edge to edge less every engine span in it — for a tick, the whole frame's own work,
- * held with its GPU waits to {@link FRAME_LIMIT_MS}. A share whose marks are missing, unbalanced or
- * carry no thread clock is NaN in both, never 0: it is counted as unmeasured, not as cheap.
+ * thread clock (`tts`), which a runner taking the CPU away does not move. The machine's own spans
+ * less the engine's spans inside them, held to {@link CLAW_SHARE_LIMIT_MS}; the share edge to edge
+ * less every engine span in it — for a tick, the whole frame's own work; and its waits on the GPU
+ * process, the one time off the CPU that is the frame's (`gl b|e`, by both clocks). The last two
+ * together are held to {@link FRAME_LIMIT_MS}. A share whose marks are missing, unbalanced or carry
+ * no thread clock is NaN throughout, never 0: it is counted as unmeasured, not as cheap.
  */
 function threadTimes(marks: Mark[]): Map<number, ShareTime> {
   const byShare = new Map<number, Mark[]>();
@@ -263,6 +271,11 @@ function threadTimes(marks: Mark[]): Map<number, ShareTime> {
     let engine = 0;
     let anyEngineDepth = 0;
     let anyEngineFrom = NaN;
+    // The calls that wait on the GPU process: never nested, as only the outermost wrapper marks.
+    let waited = 0;
+    let waits = 0;
+    let glDepth = 0;
+    let glFrom: Mark | null = null;
     let begun = NaN;
     let ended = NaN;
     for (const mark of own) {
@@ -280,10 +293,18 @@ function threadTimes(marks: Mark[]): Map<number, ShareTime> {
       } else if (what === 'engine e') {
         if (anyEngineDepth > 0 && --anyEngineDepth === 0) engine += at - anyEngineFrom;
         if (engineDepth > 0 && --engineDepth === 0) ms -= at - engineFrom;
+      } else if (what === 'gl b') {
+        if (glDepth++ === 0) glFrom = mark;
+      } else if (what === 'gl e') {
+        if (glDepth > 0 && --glDepth === 0 && glFrom) {
+          // Off the CPU: its wall time less its thread time (both µs). Never below 0 for the clocks' grain.
+          waited += Math.max(0, mark.ts - glFrom.ts - ((mark.tts ?? NaN) - (glFrom.tts ?? NaN))) / 1000;
+          waits += 1;
+        }
       }
     }
-    const whole = Number.isFinite(begun) && Number.isFinite(ended) && depth === 0 && engineDepth === 0 && anyEngineDepth === 0;
-    times.set(n, whole ? { own: ms, whole: ended - begun - engine } : { own: NaN, whole: NaN });
+    const whole = Number.isFinite(begun) && Number.isFinite(ended) && Number.isFinite(waited) && depth === 0 && engineDepth === 0 && anyEngineDepth === 0 && glDepth === 0;
+    times.set(n, whole ? { own: ms, whole: ended - begun - engine, waited, waits } : { own: NaN, whole: NaN, waited: NaN, waits });
   }
   return times;
 }
@@ -341,24 +362,20 @@ async function watchFrames(page: Page): Promise<void> {
       const mark = (what: string): void => {
         if (current !== 0) performance.mark(`claw ${w.__clawWatch.nonce} ${current} ${what}`);
       };
-      // A tick's time blocked in the calls that wait on the GPU process — a program's link, a
-      // read-back — by the wall clock: the thread is off the CPU while it waits, so its own clock
-      // never sees it. Wrapped on the context instance, over `?perf=1`'s own wrappers.
-      let waited = 0;
-      let waits = 0;
+      // The calls that wait on the GPU process — a program's link, a read-back — marked round
+      // (`gl b|e`): the thread is off the CPU while it waits, so its own clock never sees that, and
+      // the wall clock across just these calls is what does. Wrapped on the context instance, over
+      // `?perf=1`'s own wrappers.
       const gl = game.engine.renderer.getContext();
       for (const name of waiting) {
         const call = gl[name];
         if (typeof call !== 'function') continue;
         gl[name] = function (...args: unknown[]) {
-          const from = performance.now();
+          mark('gl b');
           try {
             return call.apply(gl, args);
           } finally {
-            if (current !== 0) {
-              waited += performance.now() - from;
-              waits += 1;
-            }
+            mark('gl e');
           }
         };
       }
@@ -408,15 +425,13 @@ async function watchFrames(page: Page): Promise<void> {
           mark('share e');
           current = outer;
           const watch = w.__clawWatch;
-          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms, engine: 0, gpu: 0, waits: 0, at: pressAt });
+          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms, engine: 0, at: pressAt });
         }
       };
       const tick = game.tick;
       game.tick = function (this: unknown, ...args: unknown[]) {
         spent = 0;
         engine = 0;
-        waited = 0;
-        waits = 0;
         const n = w.__clawWatch?.on ? ++numbered : 0;
         current = n;
         mark('share b');
@@ -427,7 +442,7 @@ async function watchFrames(page: Page): Promise<void> {
           mark('share e');
           current = 0;
           const watch = w.__clawWatch;
-          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms: spent - engine, engine, gpu: waited, waits, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
+          if (watch?.on && n !== 0) watch.shares.push({ n, t, ms: spent - engine, engine, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
         }
       };
     }
@@ -441,18 +456,12 @@ async function watchFrames(page: Page): Promise<void> {
   }, { pressAt: PRESS_AT, nonce, waiting });
 }
 
-/**
- * A share as the page timed it ({@link watchFrames}): a tick, or the press. `ms` is the machine's own
- * work in it and `engine` her put-down, both by the wall clock; `gpu` is its time blocked in the
- * calls that wait on the GPU process, in `waits` of them (a tick's only: the press's is 0).
- */
+/** A share as the page timed it ({@link watchFrames}): a tick, or the press. `ms` is the machine's own work in it and `engine` her put-down, both by the wall clock. */
 interface Share {
   n: number;
   t: number;
   ms: number;
   engine: number;
-  gpu: number;
-  waits: number;
   at: string;
 }
 
@@ -527,9 +536,10 @@ async function framesHeld(page: Page, label: string): Promise<void> {
   // be printed, never held.
   const counted = frames.map((frame) => {
     const tick = tickOf(frame);
-    const thread = tick ? (ownTime.get(tick.n)?.whole ?? NaN) : NaN;
-    const gpu = tick?.gpu ?? NaN;
-    return { tick, thread, gpu, ms: thread + gpu, wall: frame.cpu - (tick?.engine ?? 0) };
+    const time = tick ? ownTime.get(tick.n) : undefined;
+    const thread = time?.whole ?? NaN;
+    const gpu = time?.waited ?? NaN;
+    return { tick, thread, gpu, waits: time?.waits ?? 0, ms: thread + gpu, wall: frame.cpu - (tick?.engine ?? 0) };
   });
   type Counted = (typeof counted)[number];
   const top = (by: (entry: Counted) => number): Counted | null =>
@@ -545,7 +555,7 @@ async function framesHeld(page: Page, label: string): Promise<void> {
   const over = counted.filter((entry) => entry.ms > FRAME_LIMIT_MS).length;
   const unmatched = counted.filter((entry) => entry.tick === null).length;
   const unclocked = counted.filter((entry) => entry.tick !== null && !Number.isFinite(entry.ms)).length;
-  const parts = (entry: Counted): string => `its own ${entry.thread.toFixed(1)}, waiting ${entry.gpu.toFixed(1)} in ${entry.tick?.waits ?? 0} calls`;
+  const parts = (entry: Counted): string => `its own ${entry.thread.toFixed(1)}, waiting ${entry.gpu.toFixed(1)} in ${entry.waits} calls`;
   say(
     frames.length > 100 && worst !== null && over === 0 && unmatched === 0 && unclocked === 0 && clockSound,
     `${label}: no frame from Play to home over ${FRAME_LIMIT_MS.toFixed(1)} ms (3 × the ${FRAME_BUDGET_MS.toFixed(2)} ms frame) of the main thread's own work and its waits on the GPU process: ` +
@@ -554,7 +564,7 @@ async function framesHeld(page: Page, label: string): Promise<void> {
       `${unmatched > 0 ? `; ${unmatched} with no tick recorded` : ''}` +
       `${unclocked > 0 ? `; ${unclocked} with no thread time in the trace (${marks.length} marks)` : ''}` +
       clockNotes +
-      `${longestWait && longestWait.gpu > 0 ? `; the longest wait ${longestWait.gpu.toFixed(1)} ms in ${longestWait.tick?.waits} calls (${longestWait.tick?.at})` : '; no wait on the GPU process'}` +
+      `${longestWait && longestWait.gpu > 0 ? `; the longest wait ${longestWait.gpu.toFixed(1)} ms in ${longestWait.waits} calls (${longestWait.tick?.at})` : '; no wait on the GPU process'}` +
       `${byWall ? `; the wall clock's worst ${byWall.wall.toFixed(1)} ms (${byWall.tick?.at}; ${parts(byWall)})` : ''}`,
   );
   // Held by the main thread's own clock, not the wall's: see CLAW_SHARE_LIMIT_MS.
