@@ -83,10 +83,52 @@ so the answer is wrong.
 - #840 only adds `addMovingDrawn`/`moveDrawn`.
 - Add new stages; do not rewrite their lines. Do not merge their branches.
 
+## Coordinator's approval: five points to cover
+
+1. Cost: pairwise crossings only among solids within reach. Measure per-frame
+   cost (player plus 120 NPCs if they share the path) against 8.3 ms. Only
+   Player uses `resolveMovement`; NPCs use `resolve`.
+2. "Never forward of where she stepped to" must hold under a shove
+   (`walkStepping`, #826), riding, and a moving deck (#840 `moveDrawn`).
+   Test them.
+3. Perch change must not cost knee-high perching or `topIsAbsolute` hops.
+   Keep the existing perch and step-up checks green, and name them.
+4. The measure must count overlap with any body she is not stood on top of
+   (no step ceiling). Prove the 0.44 m-in-the-wall case red.
+5. Ties resolve deterministically: independent of registration order, and
+   the same at every frame rate.
+
+## Unit test: `test/collision/squeezeTraps.test.ts` (cd516fe2, shard 6)
+
+Red on main c5fffc36, SimPlayer, all 16 fail (the instrument control passes).
+Geometry, at the library origin (-600, -600), floor at 0:
+- wall (-604,-600)-(-596,-600), half 0.22, top 0.7 or 0.5, hoppable; bushes
+  r 0.85, top 1.0, at (-601.245, -598.73) and (-598.755, -598.73). Crown to
+  face is 0.2 m; bush to bush is 0.79 m.
+- The engine is boxes ±0.8×±1.8 (top 0.58), ±0.5416×±1.1 at z 0.55 (1.2855),
+  ±0.4553×±1.1 at z 0.55 (1.4324), ±0.56×±0.4816 at z 1.62 (1.1624), and
+  ±0.92×±0.75 at z -1.05 (1.85). The carriage is ±0.82×±1.3 (1.06). Fence
+  x 2, half 0.18, top 0.72, so the gap is 1.02 m and 1.00 m respectively.
+
+Findings at each frame rate (120 / 60 / 30 / 12 fps):
+
+| squeeze | findings | what fails |
+|---|---|---|
+| wall 0.7 | 5 / 8 / 9 / 21 | frozen at (-600.0, 1.0, -599.16) on the bush crown |
+| wall 0.5 | 119 / 128 / 118 / 164 | up to 0.62 m inside the step-high wall |
+| engine | 20 / 20 / 24 / 1 | frozen 8/8 at (-598.46, 0.72, -601.2), perched on the fence over the crack (#849) |
+| carriage | 31 / 33 / 37 / 23 | frozen 8/8 at (-598.56, 0.72, z), body-edge perch on the fence top |
+
+The real Player shows the same: wall 0.5 gives 52 / 68 findings (0.50–0.62 m
+deep) and the engine 6 / 7 frozen.
+
+Full outputs are in the scratchpad: `red-main-sim.txt` and `red-main-real.txt`.
+
 ## Status
 
 - [x] root cause measured, Overseer told
-- [ ] solver + unit test (red on main first, geometry pasted)
+- [x] unit test, red on main (cd516fe2)
+- [ ] solver
 - [ ] invariant in test/procgen/invariants.ts
 - [ ] check-solids exemptions and census run-up bug (#843 part 2)
 - [ ] frame cost
