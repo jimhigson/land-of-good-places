@@ -11,6 +11,7 @@ import {
 } from 'three';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import { ABILITY, type Ability } from './abilities';
+import { KEEB_KERB_LOOK as LOOK } from './gameKit';
 
 /**
  * **What each copy ability looks like on a head** — one owner, worn by the
@@ -133,7 +134,7 @@ export function createTrinket(kit: TrinketKit, ability: Ability, outlines = true
     case 'leaf': {
       const parasol = new Group();
       root.add(parasol);
-      const stalk = new Mesh(kit.geometry(new CylinderGeometry(0.02, 0.025, 0.3, 6)), kit.material(toonMaterial(0x4caf50)));
+      const stalk = new Mesh(kit.geometry(new CylinderGeometry(0.02, 0.025, 0.3, 6)), kit.material(toonMaterial(LOOK.sproutStem)));
       stalk.position.y = 0.15;
       parasol.add(stalk);
       const leaf = new Mesh(kit.sphere, main);

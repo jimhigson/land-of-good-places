@@ -99,9 +99,10 @@ keebKerb-rig
   45 % of its length and then **hangs along −Y**.
 - **Proved on every build** (`keeb_kerb_build.py` fails otherwise): over the
   hinge's whole range, **0 to 2.4 rad**, every vertex of every ear mesh
-  (plain, spark, leaf, boing) further than 0.12 design m (≈ 0.144 body
-  widths) from the pivot stays at least 1 cm (design) outside the head. So does
-  every persona's rest ear pose.
+  (plain, spark, leaf, boing) further than `earClearance.root` from the pivot stays at least
+  `earClearance.clear` outside the head, and so does every persona's rest ear
+  pose. Both numbers are in `keebKerbPersonas.json`, in body widths
+  (`EAR_CLEARANCE_FROM` and `EAR_CLEARANCE` in the constants, scaled).
 - **Back** (a persona's ear sweep) is `ear-*-0`'s rotation about local **X**,
   positive sweeping the tip backwards. It is applied after the hinge:
   `q = Rx(back) · Rz(±raise)`.
@@ -234,6 +235,7 @@ writes it, so never copy a number out of this file. It holds:
   `eyeRow` or `mouthRow`.
 - `eyeFrames` and `mouthFrames`: frame name to index.
 - `expressions`: the face table above.
+- `earClearance`: `{root, clear}`, the hinge-clearance proof's terms (above).
 - `slots`: each COLOR_0 slot's [r, g, b] key.
 - `accents`: each power's accent and film colours, as PALETTE names.
 - `coilRestHeight`.

@@ -1,6 +1,9 @@
 import { gameStore, type GameState } from '../state';
 import { isTouchDevice } from '../core/device';
 
+/** How long "Controller connected" stays up after a gamepad is plugged in, before it fades (260 ms, `style.css`). */
+export const PAD_PILL_SHOWN_MS = 1800;
+
 /**
  * The on-screen overlay: one menu button, the things behind it, and the
  * control hints.
@@ -49,6 +52,9 @@ export class Hud {
   private readonly parkPill: HTMLElement;
   private readonly moneyPill: HTMLElement;
   private readonly padPill: HTMLElement;
+  /** Whether a gamepad was connected last frame, and the timer that fades its pill. */
+  private padConnected = false;
+  private padPillTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly debugPill: HTMLElement;
   private readonly backpackButton: HTMLButtonElement;
   private readonly lookButton: HTMLButtonElement;
@@ -338,10 +344,23 @@ export class Hud {
     if (text) this.promptPill.innerHTML = `<span class="emoji">✨</span><span>${escapeHtml(text)}</span>`;
   }
 
-  /** Shows or hides the controller hint. */
+  /**
+   * The controller hint: shown for a moment when a gamepad is plugged in, then
+   * faded (Jim, 4 December: it should "only last a moment"), and gone at once
+   * if it is unplugged. Called every frame; it acts only on a change.
+   */
   setGamepadConnected(connected: boolean): void {
-    const value = connected ? 'true' : 'false';
-    if (this.padPill.dataset.connected !== value) this.padPill.dataset.connected = value;
+    if (connected === this.padConnected) return;
+    this.padConnected = connected;
+    if (this.padPillTimer !== null) clearTimeout(this.padPillTimer);
+    this.padPillTimer = null;
+    this.padPill.dataset.connected = connected ? 'true' : 'false';
+    if (connected) {
+      this.padPillTimer = setTimeout(() => {
+        this.padPillTimer = null;
+        this.padPill.dataset.connected = 'false';
+      }, PAD_PILL_SHOWN_MS);
+    }
   }
 
   /** Refreshes the debug line. Cheap enough to call every frame when visible. */
@@ -355,6 +374,7 @@ export class Hud {
   }
 
   dispose(): void {
+    if (this.padPillTimer !== null) clearTimeout(this.padPillTimer);
     document.removeEventListener('pointerdown', this.onOutsidePointerDown, true);
     this.unsubscribe();
     this.root.innerHTML = '';

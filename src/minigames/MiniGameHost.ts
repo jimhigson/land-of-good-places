@@ -168,6 +168,14 @@ export class MiniGameHost {
     return this.phase !== 'idle';
   }
 
+  /**
+   * The game on screen owns the gamepad's Start and B (`MiniGame.ownsPadStartAndBack`):
+   * the park must not pause on the pad's Start under it.
+   */
+  get ownsPadStartAndBack(): boolean {
+    return this.phase !== 'idle' && this.game?.ownsPadStartAndBack === true;
+  }
+
   /** True while the curtain covers the whole screen — for `?perf=1`'s context. */
   get curtainShut(): boolean {
     return this.phase !== 'idle' && this.transition.covered;
@@ -453,14 +461,19 @@ export class MiniGameHost {
     if (!game) return;
 
     const hold = this.input.isDown('jump') || this.overlay.held;
+    // The one place B means "leave": not for a game that owns the pad's B
+    // (its pause menu quits instead), where a cancel the pad's B is holding is
+    // the game's. The keyboard's cancel and the ✕ leave every game.
+    const padBack = game.ownsPadStartAndBack === true && (this.input.gamepadFrame?.held.has('cancel') ?? false);
     const quit =
-      this.input.justPressed('cancel') || this.overlay.takeQuitRequest();
+      (this.input.justPressed('cancel') && !padBack) || this.overlay.takeQuitRequest();
 
     const input: MiniGameInput = {
       hold,
       holdPressed: hold && !this.holdPrevious,
       holdReleased: !hold && this.holdPrevious,
       quit,
+      pad: this.input.gamepadFrame,
     };
     this.holdPrevious = hold;
     this.overlay.setHeld(hold);

@@ -24,10 +24,12 @@
  *    block, and a fall into a pit bubbles her back to the last flag touched.
  * 6. **Copy abilities work the way Jim asked** (2 December): sucking in a
  *    creature that carries one only fills her cheeks; X spits it, Down
- *    swallows it and only then gives the ability. With an ability a tap of X
- *    uses it on the let-go and holding X inhales (without zapping the target
- *    first); swallowing another swaps, the old one popping out as a star that
- *    can be sucked back in; Q drops one. Each of the four does what it says.
+ *    swallows it and only then gives the ability. With an ability X only
+ *    ever uses it, on the press: held on beside a creature that carries
+ *    another, she never inhales it and never loses hers (Jim, 4 December:
+ *    "using the copy abilities should not lose them (not eject a star)").
+ *    Q drops one, as a star that can be sucked back in and swallowed again.
+ *    Each of the four does what it says.
  * 6b. **Every creature carrying a power can be had**: in every level, from
  *    somewhere she can stand within {@link CATCH_REACH} m of where it is
  *    drawn, facing it and holding X sucks it in. A power a six-year-old can
@@ -40,26 +42,31 @@
  *    minus the overlap of the 10 cm cells its surfaces pass through). Losing
  *    the power puts back exactly the approved colours and silhouette.
  * 8. **The ragdoll ears** (Jim, 2 December: *"if we can, do it - ragdoll
- *    ears"*), on the game's real hero, plain and with every power, driven
- *    through a run recorded from the real simulation (walk, jump, float
- *    flapping, turn round, inhale, jump, stand still):
- *    - **never into the head**: at 30, 60 and 144 fps, no point of any ear's
- *      surface more than {@link EAR_ROOT_ZONE} from its pivot sinks into the
- *      ball deeper than the approved one-piece ear rests in it (the ears
- *      have always lain half sunk into her sides), give or take
- *      {@link EAR_INSIDE_SLACK}. The ball's outline is read off its own
- *      vertices; an ear's surface is its vertices and points along every
- *      long edge (a capsule's straight sides have vertices only at the ends);
+ *    ears"*), on the game's hero (the Artist's figure, as the game builds
+ *    it), plain and with every power, driven through a run recorded from the
+ *    real simulation (walk, jump, float flapping, turn round, inhale, jump,
+ *    stand still), at 30, 60, 90, 120 and 144 fps:
+ *    - **never into the head**: no ear vertex more than its root's reach
+ *      from its pivot sinks into her body (measured the shortest way out of
+ *      her own outline) deeper than the pose alone puts it, give or take
+ *      {@link EAR_INSIDE_SLACK}; settled, every ear joint rests within
+ *      {@link ARTIST_EAR_HOLD} of the shape she was modelled in;
  *    - **they move**: somewhere in the run the ears are at least
  *      {@link EAR_MIN_SWING} from where the pose alone aims them (the same
  *      hero posed with no time passing), so the first assertion is not true
  *      of ears that merely point where they are told;
  *    - **they settle**: standing still, every ear joint is slower than
  *      {@link EAR_SETTLED} within {@link EAR_SETTLE_TIME} s: no jitter;
- *    - **frame rate does not change them**: the chain alone, under one smooth
- *      head motion, traces the same path at 240 fps as at 120 (it steps at a
- *      fixed 1/120 s), within {@link EAR_RATE_DRIFT} at 60 and 90 and
- *      {@link EAR_RATE_DRIFT_30} at 30, and twice over identically.
+ *    - **frame rate does not change them**: the hero, moved whole along one
+ *      smooth path (standing, mouth shut), puts every ear joint within
+ *      {@link EAR_RATE_DRIFT} at 60, 90 and 144 fps of where it is at 120,
+ *      and {@link EAR_RATE_DRIFT_30} at 30 ({@link BOING_RATE_DRIFT_30} for
+ *      Boing's soft ears); the chain alone traces the same
+ *      path at 240 fps as at 120 (it steps at a fixed 1/120 s), within
+ *      {@link EAR_RATE_DRIFT} at 60 and 90 and {@link EAR_RATE_DRIFT_30} at
+ *      30, and twice over identically. (Through a landing or the inhale the
+ *      path is not compared: there it turns on which frame an event falls
+ *      in, and the speed of settling is read over whole steps of the chain.)
  * 9. **Every look has its personality** (Jim, 2 December: *"boing should be
  *    excitable, spark angry etc, their pose and face should represent
  *    this"*), on the game's real hero, posed in Node at 60 fps, every
@@ -104,7 +111,7 @@ import {
 import { ABILITIES, ABILITY, type Ability } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
-import { createKeebKerbFigure, type KeebKerbExpression } from '../src/minigames/keebKerb/figure.ts';
+import type { KeebKerbExpression } from '../src/minigames/keebKerb/figure.ts';
 import { type Look, PERSONA_REST as LOOK_REST } from '../src/minigames/keebKerb/personas.ts';
 import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
@@ -126,9 +133,12 @@ const TAP_PERIOD = 0.24;
 /** The longest stretch, in metres, between where she could start again. */
 const MAX_CHECKPOINT_GAP = 40;
 /**
- * How different two looks' front silhouettes must be: 1 − the overlap
- * (intersection over union) of the 10 cm cells their surfaces pass through.
- * Measured 2 December: every pair 0.37 or more, Leaf against Boing 0.60.
+ * How different two looks' silhouettes must be, as the game draws her
+ * (facing one way, the camera's plane): 1 − the overlap (intersection over
+ * union) of the 10 cm cells their surfaces pass through. Measured 2 December
+ * on the Artist's figure: closest pair 0.30 (no power against Spark; 0.24
+ * seen straight on, a view the game never shows). The primitive figure,
+ * before it: every pair 0.37 or more.
  */
 const MIN_SILHOUETTE_CHANGE = 0.25;
 /** Degrees of hue between a level's plain creatures and any power's colour. Was 3 (clouds, Bubble), 4 (candy, Boing) and 2 (night, Spark). */
@@ -156,17 +166,33 @@ const EAR_INSIDE_SLACK = 0.02;
  * tipping them a little). Measured 2 December: 0.040 at most.
  */
 const ARTIST_EAR_HOLD = 0.05;
-/** Body widths: a mesh edge longer than this is sampled along its length too, not only at its ends. */
-const EAR_EDGE_STEP = 0.04;
 /** Body widths the ears must be, at least once in the run, from where the pose alone would point them. */
 const EAR_MIN_SWING = 0.15;
 /** Body widths per second: an ear joint slower than this is still. */
 const EAR_SETTLED = 1e-3;
 /** Seconds of standing still by which every ear joint must be still. */
 const EAR_SETTLE_TIME = 4;
-/** Body widths: the most an ear tip may drift at 60 or 90 fps from where it is at 120, and at 30. Measured 2 December: 0.024 and 0.068. */
+/**
+ * Body widths: the most an ear tip may drift at 60 or 90 fps from where it is
+ * at 120, and at 30, the chain alone. Measured 2 December: 0.024 and 0.068.
+ * The game's hero is held to the first at 60, 90 and 144 fps too (measured
+ * 0.062, once the head's move within a frame kept her shear). At 30 fps the
+ * hero is held to {@link EAR_RATE_DRIFT_30} too, every look but Boing
+ * (measured 2 December: no power 0.081, Bubble 0.113, Spark 0.059, Leaf
+ * 0.068).
+ */
 const EAR_RATE_DRIFT = 0.07;
 const EAR_RATE_DRIFT_30 = 0.13;
+/**
+ * Body widths: Boing's own allowance at 30 fps, and only Boing's. Measured 2
+ * December: 0.215. Its ears are the softest she has (`earDrag` and
+ * `earStiffness` turned down so they wobble on after every bounce), and its
+ * stance never stops rocking and bobbing. A 30 fps frame knows that motion
+ * only 30 times a second, and soft ears carry what they missed between frames
+ * for longer, so they wander further from the 120 fps path than any stiffer
+ * look's. Before the head's move within a frame kept her shear it was 0.59.
+ */
+const BOING_RATE_DRIFT_30 = 0.25;
 /** Each look's resting face: the personalities Jim approved, 2 December. */
 const PERSONA_REST: Readonly<Record<Look, KeebKerbExpression>> = {
   base: 'cheerful',
@@ -175,6 +201,9 @@ const PERSONA_REST: Readonly<Record<Look, KeebKerbExpression>> = {
   leaf: 'shy',
   boing: 'gleeful',
 };
+/** The greatest common divisor of two whole numbers. */
+const gcdOf = (a: number, b: number): number => (b === 0 ? a : gcdOf(b, a % b));
+
 /** Of each persona number, the share the hero must show (a beat seldom peaks exactly on a frame). */
 const PERSONA_SHARE = 0.8;
 
@@ -185,6 +214,35 @@ const artistBytes = (name: string): ArrayBuffer => {
 };
 const ARTIST_HERO = await readKeebKerbAsset('hero', artistBytes('keebKerb.glb'), { images: false });
 const ARTIST_PET = await readKeebKerbAsset('pet', artistBytes('keebKerbLow.glb'), { images: false });
+
+/**
+ * Each of the hero file's meshes, by name: the slot every vertex's colour key
+ * names (the nearest of the contract's keys; the Artist's section holds the
+ * keys to within 0.02 of one). A figure repaints its own copy of the colours,
+ * so a vertex's slot is read here, from the file.
+ */
+const ARTIST_SLOTS = new Map<string, string[]>();
+{
+  const keys = Object.entries((PERSONAS as unknown as { slots: Record<string, [number, number, number]> }).slots);
+  ARTIST_HERO.scene.traverse((object) => {
+    const colours = object instanceof Mesh ? object.geometry.getAttribute('color') : undefined;
+    if (!colours) return;
+    const slots: string[] = [];
+    for (let i = 0; i < colours.count; i++) {
+      let best = '';
+      let bestOff = Infinity;
+      for (const [name, key] of keys) {
+        const off = Math.max(Math.abs(colours.getX(i) - key[0]), Math.abs(colours.getY(i) - key[1]), Math.abs(colours.getZ(i) - key[2]));
+        if (off < bestOff) {
+          bestOff = off;
+          best = name;
+        }
+      }
+      slots.push(best);
+    }
+    ARTIST_SLOTS.set(object.name, slots);
+  });
+}
 
 /** The Artist's figure, for measuring: its `middle` joint, body and ear meshes, and every ear joint (right, then left). */
 function artistParts(root: Object3D): { middle: Object3D; body: SkinnedMesh[]; ears: SkinnedMesh[]; joints: Object3D[] } {
@@ -460,31 +518,36 @@ for (const [index, definition] of LEVELS.entries()) {
     fail(`abilities: Down while holding Bubbo gave '${a.hero.ability}' (full ${a.hero.full}, events ${[...new Set(gulpKinds)].join(', ') || 'none'})`);
   }
 
-  // 4. A tap of X uses Bubble on the let-go, not on the press, and the bubble pops a Mumble.
+  // 4. A tap of X uses Bubble on the press, and the bubble pops a Mumble.
   const mumble = summon(a, null, 6.5);
   kindsIn(a, STEP, press({ action: true }));
   const onPress = bubbles(a);
   kindsIn(a, STEP, IDLE);
   const onRelease = bubbles(a);
-  if (onPress !== 0 || onRelease !== 1) fail(`abilities: a tap of X with Bubble blew ${onPress} bubble(s) on the press and ${onRelease} by the let-go, expected 0 then 1`);
+  if (onPress !== 1 || onRelease !== 1) fail(`abilities: a tap of X with Bubble blew ${onPress} bubble(s) on the press and ${onRelease} by the let-go, expected 1 on the press`);
   kindsIn(a, 1.2, IDLE, () => mumble?.state === 'gone');
   if (mumble && mumble.state !== 'gone') fail(`abilities: a blown bubble did not pop the Mumble ${(mumble.x - a.hero.x).toFixed(2)} m ahead`);
 
-  // 5. Holding X with Bubble inhales Zippit without bubbling it first; Down swaps, and Bubble pops out as a star.
+  // 5. Holding X with Bubble, beside Zippit, never inhales it and never loses Bubble: no star, still hers.
   kindsIn(a, 0.3, IDLE);
-  const popsBefore = a.pops;
   summon(a, 'spark', a.hero.x + 2.6);
-  kindsIn(a, 2, press({ action: true }), (s) => s.hero.full);
+  const heldKinds = kindsIn(a, 2, press({ action: true }), (s) => s.hero.full || s.hero.ability !== 'bubble');
   kindsIn(a, 0.05, IDLE);
-  if (!a.hero.full || a.hero.mouthful !== 'spark') fail(`abilities: holding X with Bubble did not suck Zippit in (full ${a.hero.full}, holding '${a.hero.mouthful}')`);
-  if (a.pops !== popsBefore || bubbles(a) > 0) fail(`abilities: holding X to inhale Zippit blew a bubble or popped something first (pops ${popsBefore} -> ${a.pops})`);
   kindsIn(a, 0.05, press({ down: true }));
   kindsIn(a, 0.05, IDLE);
-  if (a.hero.ability !== 'spark' || !a.dropped.active || a.dropped.ability !== 'bubble') {
-    fail(`abilities: swallowing Zippit with Bubble gave '${a.hero.ability}', dropped star ${a.dropped.active ? a.dropped.ability : 'none'}; expected Spark, and Bubble's star out`);
+  if (a.hero.ability !== 'bubble' || a.dropped.active || a.hero.full || heldKinds.includes('inhale')) {
+    fail(
+      `abilities: holding X with Bubble beside Zippit, then Down, left '${a.hero.ability}' (full ${a.hero.full}, holding '${a.hero.mouthful}', ` +
+        `inhaled ${heldKinds.includes('inhale')}, star out ${a.dropped.active ? a.dropped.ability : 'none'}); using a power must never lose it`,
+    );
   }
 
-  // 6. The star can be sucked back in and swallowed: Bubble again, and Spark pops out in its place.
+  // 6. Q drops it: no power, and its star out.
+  kindsIn(a, 0.05, press({ drop: true }));
+  kindsIn(a, 0.05, IDLE);
+  if (a.hero.ability !== null || !a.dropped.active || a.dropped.ability !== 'bubble') fail(`abilities: drop left '${a.hero.ability}', star ${a.dropped.active ? a.dropped.ability : 'none'}`);
+
+  // 7. The star can be sucked back in and swallowed: Bubble again.
   // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   kindsIn(a, 1.5, IDLE, (s) => s.dropped.vy === 0 && s.dropped.y <= 2.01);
   a.hero.facing = a.dropped.x < a.hero.x ? -1 : 1;
@@ -493,11 +556,6 @@ for (const [index, definition] of LEVELS.entries()) {
   if (!a.hero.full || a.hero.mouthful !== 'bubble') fail(`abilities: holding X at Bubble's star ${Math.abs(a.dropped.x - a.hero.x).toFixed(2)} m away did not suck it in (full ${a.hero.full}, holding '${a.hero.mouthful}')`);
   kindsIn(a, 0.05, press({ down: true }));
   if (a.hero.ability !== 'bubble') fail(`abilities: swallowing Bubble's star gave '${a.hero.ability}'`);
-
-  // 7. Q drops it: no power, and its star out.
-  kindsIn(a, 0.05, IDLE);
-  kindsIn(a, 0.05, press({ drop: true }));
-  if (a.hero.ability !== null || !a.dropped.active || a.dropped.ability !== 'bubble') fail(`abilities: drop left '${a.hero.ability}', star ${a.dropped.active ? a.dropped.ability : 'none'}`);
 
   // 8. Spark zaps a Mumble close by.
   const z = sandbox();
@@ -535,7 +593,7 @@ for (const [index, definition] of LEVELS.entries()) {
   if (landing && landing.state !== 'gone') fail('abilities: a Boing stomp did not pop a Mumble 1.6 m from where she landed');
 
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} copy abilities: suck in, spit or Down to swallow, tap to use, hold to swap, the star back, drop; Bubble, Spark, Leaf, Boing`,
+    `${failures.length === before ? 'ok  ' : '    '} copy abilities: suck in, spit or Down to swallow, X only uses a power (held, it never inhales or loses it), drop, the star back; Bubble, Spark, Leaf, Boing`,
   );
 }
 
@@ -600,12 +658,15 @@ for (const [index, definition] of LEVELS.entries()) {
 }
 
 // ------------------------------------------------------- the whole of her
+// On the game's hero: the Artist's figure, as the game builds it.
 {
   const before = failures.length;
-  const hero = createHero();
+  const hero = createHero(ARTIST_HERO);
   hero.setSize(1);
+  // Facing on, as the game always draws her (the sim's facing is 1 or -1,
+  // never 0): her silhouette as the camera sees it, the level's own plane.
   const still: HeroPose = {
-    facing: 0, time: 0, walk: 0, walking: 0, vy: 0, onGround: true, puff: 0, inhale: 0, full: 0, hidden: false,
+    facing: 1, time: 0, walk: 0, walking: 0, vy: 0, onGround: true, puff: 0, inhale: 0, full: 0, hidden: false,
     squash: 0, expression: 'calm', grin: 0, dt: 0, ability: null, busy: 0, spin: 0,
   };
   const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
@@ -622,11 +683,13 @@ for (const [index, definition] of LEVELS.entries()) {
       if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
       const position = object.geometry.getAttribute('position');
       for (let i = 0; i < position.count; i++) {
-        point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
+        // Where it is drawn: skinned and morphed as the renderer does it.
+        object.getVertexPosition(i, point).applyMatrix4(object.matrixWorld);
         cells.add(`${Math.floor(point.x / 0.1)},${Math.floor(point.y / 0.1)}`);
       }
       const paint = object.geometry.getAttribute('color');
-      if (paint) for (let i = 0; i < paint.count; i++) checks.add(hex(colour.fromBufferAttribute(paint, i).getHex()));
+      const slots = ARTIST_SLOTS.get(object.name);
+      if (paint && slots) for (let i = 0; i < paint.count; i++) if (slots[i] === 'checkA' || slots[i] === 'checkB') checks.add(hex(colour.fromBufferAttribute(paint, i).getHex()));
     });
     return { checks: [...checks].sort().join(' '), cells };
   };
@@ -648,7 +711,7 @@ for (const [index, definition] of LEVELS.entries()) {
       if (one.checks === other.checks) fail(`the whole of her: ${a} and ${b} paint her checks the same (${one.checks})`);
       const difference = change(one.cells, other.cells);
       if (difference < MIN_SILHOUETTE_CHANGE) {
-        fail(`the whole of her: ${a} and ${b} look alike from the front: silhouettes differ by ${difference.toFixed(2)} (${one.cells.size} and ${other.cells.size} cells), need ${MIN_SILHOUETTE_CHANGE}`);
+        fail(`the whole of her: ${a} and ${b} look alike as the game draws her: silhouettes differ by ${difference.toFixed(2)} (${one.cells.size} and ${other.cells.size} cells), need ${MIN_SILHOUETTE_CHANGE}`);
       }
     }
   }
@@ -659,7 +722,7 @@ for (const [index, definition] of LEVELS.entries()) {
   hero.dispose();
   const closest = Math.min(...names.flatMap((a, i) => names.slice(i + 1).map((b) => change(looks.get(a)!.cells, looks.get(b)!.cells))));
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} the whole of her: each power repaints her checks and changes her silhouette (closest pair ${closest.toFixed(2)}, need ${MIN_SILHOUETTE_CHANGE}); losing it puts her back exactly`,
+    `${failures.length === before ? 'ok  ' : '    '} the whole of her (the Artist's figure, as the game draws her): each power repaints her checks and changes her silhouette (closest pair ${closest.toFixed(2)}, need ${MIN_SILHOUETTE_CHANGE}); losing it puts her back exactly`,
   );
 }
 
@@ -708,193 +771,34 @@ for (const [index, definition] of LEVELS.entries()) {
     return { ...a, x: mix(a.x, b.x), y: mix(a.y, b.y), vx: mix(a.vx, b.vx), vy: mix(a.vy, b.vy), puff: mix(a.puff, b.puff), inhale: mix(a.inhale, b.inhale) };
   };
 
-  /** The ball's outline from its own vertices: its widest radius in each 1 cm band, as a function of height. */
-  const outlineOf = (ball: Mesh): ((y: number) => number) => {
-    const corners = ball.geometry.getAttribute('position');
-    const bands = new Map<number, number>();
-    let bottom = Infinity;
-    let top = -Infinity;
-    for (let i = 0; i < corners.count; i++) {
-      const band = Math.round(corners.getY(i) / 0.01);
-      bands.set(band, Math.max(bands.get(band) ?? 0, Math.hypot(corners.getX(i), corners.getZ(i))));
-      bottom = Math.min(bottom, corners.getY(i));
-      top = Math.max(top, corners.getY(i));
-    }
-    const sorted = [...bands.keys()].sort((a, b) => a - b);
-    return (y: number): number => {
-      if (y <= bottom || y >= top) return 0;
-      const k = y / 0.01;
-      let below = sorted[0]!;
-      let above = sorted[sorted.length - 1]!;
-      for (const band of sorted) {
-        if (band <= k) below = band;
-        if (band >= k) {
-          above = band;
-          break;
-        }
-      }
-      if (above === below) return bands.get(below)!;
-      return bands.get(below)! + ((bands.get(above)! - bands.get(below)!) * (k - below)) / (above - below);
-    };
-  };
-  /** A mesh's surface, sampled: its vertices, and points every EAR_EDGE_STEP along each longer edge. */
-  const surfaces = new Map<BufferGeometry, number[]>();
-  const surfaceOf = (geometry: BufferGeometry): number[] => {
-    const known = surfaces.get(geometry);
-    if (known) return known;
-    const position = geometry.getAttribute('position');
-    const out: number[] = [];
-    for (let i = 0; i < position.count; i++) out.push(position.getX(i), position.getY(i), position.getZ(i));
-    const index = geometry.getIndex();
-    const corner = (n: number): number => (index ? index.getX(n) : n);
-    const count = index ? index.count : position.count;
-    const a = new Vector3();
-    const b = new Vector3();
-    const along = new Vector3();
-    for (let n = 0; n + 2 < count; n += 3) {
-      for (const [p, q] of [[0, 1], [1, 2], [2, 0]] as const) {
-        a.fromBufferAttribute(position, corner(n + p));
-        b.fromBufferAttribute(position, corner(n + q));
-        const pieces = Math.floor(a.distanceTo(b) / EAR_EDGE_STEP);
-        for (let k = 1; k < pieces; k++) {
-          along.lerpVectors(a, b, k / pieces);
-          out.push(along.x, along.y, along.z);
-        }
-      }
-    }
-    surfaces.set(geometry, out);
-    return out;
-  };
-  /** The deepest any ear surface more than EAR_ROOT_ZONE from its pivot is into the ball, and where. */
-  const sunk = (ball: Mesh, pivots: readonly Object3D[], radius: (y: number) => number): { depth: number; where: string } => {
-    const inverse = new Matrix4().copy(ball.matrixWorld).invert();
-    const pivotAt = new Vector3();
-    const point = new Vector3();
-    const toBall = new Matrix4();
-    let depth = -Infinity;
-    let where = '';
-    for (const pivot of pivots) {
-      pivotAt.setFromMatrixPosition(pivot.matrixWorld).applyMatrix4(inverse);
-      pivot.traverseVisible((object: Object3D) => {
-        if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
-        toBall.multiplyMatrices(inverse, object.matrixWorld);
-        const samples = surfaceOf(object.geometry);
-        for (let i = 0; i < samples.length; i += 3) {
-          point.set(samples[i]!, samples[i + 1]!, samples[i + 2]!).applyMatrix4(toBall);
-          const from = point.distanceTo(pivotAt);
-          if (from <= EAR_ROOT_ZONE) continue;
-          const into = radius(point.y) - Math.hypot(point.x, point.z);
-          if (into > depth) {
-            depth = into;
-            where = `${from.toFixed(2)} from the pivot`;
-          }
-        }
-      });
-    }
-    return { depth, where };
-  };
-  // How deep the approved one-piece ear rests in her: the most the ragdoll may sink.
-  const approved = createKeebKerbFigure({ detail: 'full', outlines: false, expressive: true });
-  approved.pose({});
-  approved.root.updateMatrixWorld(true);
-  const approvedBall = approved.root.getObjectByName('keebKerb:ball');
-  const approvedEars = [approved.root.getObjectByName('keebKerb:ear-left'), approved.root.getObjectByName('keebKerb:ear-right')];
-  let restSink = 0;
-  if (!(approvedBall instanceof Mesh) || !approvedEars[0] || !approvedEars[1]) fail('ragdoll ears: the approved figure has no ball or ears to measure');
-  else restSink = sunk(approvedBall, [approvedEars[0], approvedEars[1]], outlineOf(approvedBall)).depth;
-  approved.dispose();
-  const allowed = restSink + EAR_INSIDE_SLACK;
-
-  let frames = 0;
-  let deepest = -Infinity;
-  let widestSwing = Infinity;
-  let slowest = 0;
-  for (const ability of [null, ...ABILITIES]) {
-    const look = ability ?? 'no power';
-    for (const fps of [30, 60, 144]) {
-      const hero = createHero();
-      hero.setSize(HERO_WIDTH * 1.08);
-      /** The same hero posed with no time passing: where the pose alone points the ears. */
-      const aimed = createHero();
-      aimed.setSize(HERO_WIDTH * 1.08);
-      const aimedPivots = [aimed.root.getObjectByName('keebKerb:ear-left'), aimed.root.getObjectByName('keebKerb:ear-right')];
-      const aimedBall = aimed.root.getObjectByName('keebKerb:ball');
-      const ball = hero.root.getObjectByName('keebKerb:ball');
-      const pivots = [hero.root.getObjectByName('keebKerb:ear-left'), hero.root.getObjectByName('keebKerb:ear-right')];
-      if (!(ball instanceof Mesh) || !pivots[0] || !pivots[1] || !aimedBall || !aimedPivots[0] || !aimedPivots[1]) {
-        fail(`ragdoll ears: the hero has no ball or ear pivots to measure (${look})`);
-        hero.dispose();
-        aimed.dispose();
-        continue;
-      }
-      const radius = outlineOf(ball);
-      const ears = [pivots[0], pivots[1]];
-      const inverse = new Matrix4();
-      const aimedInverse = new Matrix4();
-      /** Every joint and part on each ear, in its ball's frame: a fixed list, frame to frame. */
-      const marks = (on: readonly (Object3D | undefined)[], into: Matrix4): Vector3[] => {
-        const out: Vector3[] = [];
-        for (const pivot of on) pivot!.traverse((object: Object3D) => out.push(new Vector3().setFromMatrixPosition(object.matrixWorld).applyMatrix4(into)));
-        return out;
-      };
-      let previous: Vector3[] | null = null;
-      let swing = 0;
-      let lateSpeed = 0;
-      let worst = -Infinity;
-      let worstAt = '';
-      const dt = 1 / fps;
-      for (let n = 0; n * dt <= RUN_TIME; n++) {
-        const t = n * dt;
-        const f = at(t);
-        hero.root.position.set(f.x, f.y, 0);
-        const pose: HeroPose = {
-          facing: f.facing, time: 1 + Math.min(t, STILL_FROM), walk: 0, walking: Math.min(1, Math.abs(f.vx) / TUNING.walkSpeed), vy: f.vy, onGround: f.onGround, puff: f.puff, inhale: f.inhale,
-          full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : dt, ability, busy: 0, spin: 0,
-        };
-        hero.pose(pose);
-        hero.root.updateMatrixWorld(true);
-        inverse.copy(ball.matrixWorld).invert();
-        aimed.root.position.copy(hero.root.position);
-        aimed.pose({ ...pose, vy: 0, dt: 0 });
-        aimed.root.updateMatrixWorld(true);
-        aimedInverse.copy(aimedBall.matrixWorld).invert();
-        frames++;
-        const into = sunk(ball, ears, radius);
-        if (into.depth > worst) {
-          worst = into.depth;
-          worstAt = `${t.toFixed(2)} s, ${into.where}`;
-        }
-        const now = marks(pivots, inverse);
-        const told = marks(aimedPivots, aimedInverse);
-        for (const [i, mark] of now.entries()) swing = Math.max(swing, mark.distanceTo(told[i]!));
-        if (t >= STILL_FROM + EAR_SETTLE_TIME - 0.5 && previous) {
-          for (const [i, mark] of now.entries()) lateSpeed = Math.max(lateSpeed, mark.distanceTo(previous[i]!) / dt);
-        }
-        previous = now;
-      }
-      hero.dispose();
-      aimed.dispose();
-      deepest = Math.max(deepest, worst);
-      widestSwing = Math.min(widestSwing, swing);
-      slowest = Math.max(slowest, lateSpeed);
-      if (worst > allowed) fail(`ragdoll ears (${look}, ${fps} fps): an ear sank ${worst.toFixed(3)} into her at ${worstAt}; the approved ear rests ${restSink.toFixed(3)} in, so the most is ${allowed.toFixed(3)}`);
-      if (swing < EAR_MIN_SWING) fail(`ragdoll ears (${look}, ${fps} fps): the ears were never more than ${swing.toFixed(3)} from where the pose alone points them (need ${EAR_MIN_SWING}): are they a ragdoll at all?`);
-      if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (${look}, ${fps} fps): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
-    }
-  }
-
-  // The Artist's figure, the game's hero: the same run, at 60 fps (the chain's
-  // independence of frame rate is measured on its own below). Its ears are
+  // The Artist's figure, the game's hero (the ears that ship: held, bent and
+  // rimmed): the same run, at 30, 60, 90, 120 and 144 fps. Its ears are
   // modelled standing clear of her (1 cm), so they may not sink into her at
-  // all, past the same slack, unless the pose alone puts them deeper.
+  // all, past the same slack, unless the pose alone puts them deeper. (Where
+  // a joint is at a given moment of this run is not compared across rates:
+  // it is measured on a smooth run below. Through a landing, or the inhale's
+  // wind throwing them against her, the ears' path turns on which frame an
+  // event falls in: 120 and 240 fps, which step on the same moments, agree to
+  // 0.000 everywhere but just after a landing (0.27); 30 to 144 fps part from
+  // 120 by up to 0.7 for half a second there and meet again, 0.000, once she
+  // is still. Measured 2 December.)
   let artistFrames = 0;
   let artistDeepest = -Infinity;
   let artistAllowed = -Infinity;
   let artistSwing = Infinity;
   let artistSlowest = 0;
   let artistHold = 0;
-  for (const ability of [null, ...ABILITIES]) {
-    const look = ability ?? 'no power';
+  const ARTIST_RATES = [30, 60, 90, 120, 144] as const;
+  for (const ability of [null, ...ABILITIES]) for (const fps of ARTIST_RATES) {
+    const look = `${ability ?? 'no power'}, ${fps} fps`;
+    // The settling speed is read over a whole number of the chain's steps:
+    // frames that end on a step (every 1/24 s at 144 fps, 1/30 at 90, every
+    // frame at 30, 60 and 120). Frame by frame, a 144 fps frame holds one
+    // step or none and a 90 fps frame one or two, so motion over a frame's
+    // own time reads up to 1.5 times fast (measured: 1.30e-3 at 90 fps where
+    // 60 reads 8.6e-4).
+    const window = fps / gcdOf(fps, 120);
+    let windowMark: Vector3[] | null = null;
     const hero = createHero(ARTIST_HERO);
     hero.setSize(HERO_WIDTH * 1.08);
     const aimed = createHero(ARTIST_HERO);
@@ -904,14 +808,13 @@ for (const [index, definition] of LEVELS.entries()) {
     const inverse = new Matrix4();
     const aimedInverse = new Matrix4();
     const marks = (joints: readonly Object3D[], into: Matrix4): Vector3[] => joints.map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld).applyMatrix4(into));
-    let previous: Vector3[] | null = null;
     let swing = 0;
     let lateSpeed = 0;
     let worst = -Infinity;
     let worstAt = '';
     let aimedWorst = -Infinity;
     let restOff = 0;
-    const dt = 1 / 60;
+    const dt = 1 / fps;
     for (let n = 0; n * dt <= RUN_TIME; n++) {
       const t = n * dt;
       const f = at(t);
@@ -928,7 +831,8 @@ for (const [index, definition] of LEVELS.entries()) {
       aimed.root.updateMatrixWorld(true);
       aimedInverse.copy(aimedParts.middle.matrixWorld).invert();
       artistFrames++;
-      if (n % 5 === 0) {
+      // The sink, about 12 times a second at every rate.
+      if (n === 0 || Math.floor((n * 12) / fps) !== Math.floor(((n - 1) * 12) / fps)) {
         const depth = artistSink(parts);
         if (depth > worst) {
           worst = depth;
@@ -939,11 +843,13 @@ for (const [index, definition] of LEVELS.entries()) {
       const now = marks(parts.joints, inverse);
       const told = marks(aimedParts.joints, aimedInverse);
       for (const [i, mark] of now.entries()) swing = Math.max(swing, mark.distanceTo(told[i]!));
-      if (t >= STILL_FROM + EAR_SETTLE_TIME - 0.5 && previous) {
-        for (const [i, mark] of now.entries()) lateSpeed = Math.max(lateSpeed, mark.distanceTo(previous[i]!) / dt);
+      if (n % window === 0) {
+        if (t >= STILL_FROM + EAR_SETTLE_TIME - 0.5 && windowMark) {
+          for (const [i, mark] of now.entries()) lateSpeed = Math.max(lateSpeed, mark.distanceTo(windowMark[i]!) / (window * dt));
+        }
+        windowMark = now;
       }
       if (t + dt > RUN_TIME) for (const [i, mark] of now.entries()) restOff = Math.max(restOff, mark.distanceTo(told[i]!));
-      previous = now;
     }
     hero.dispose();
     aimed.dispose();
@@ -959,7 +865,8 @@ for (const [index, definition] of LEVELS.entries()) {
     if (lateSpeed > EAR_SETTLED) fail(`ragdoll ears (the Artist's, ${look}): after ${EAR_SETTLE_TIME} s standing still an ear is still moving at ${lateSpeed.toExponential(2)} widths/s (need under ${EAR_SETTLED})`);
   }
 
-  // The chain alone, under one smooth head motion, at several frame rates.
+  // The chain alone (round ears, no rims), under one smooth head motion, at
+  // several frame rates.
   const body: EarBody = {
     heights: Array.from({ length: 65 }, (_, k) => 0.08 + k / 64),
     radii: Array.from({ length: 65 }, (_, k) => 0.5 * Math.sqrt(Math.max(0, 1 - (-1 + (2 * k) / 64) ** 2))),
@@ -1023,8 +930,59 @@ for (const [index, definition] of LEVELS.entries()) {
     rateWorst30 = Math.max(rateWorst30, drift30);
     if (drift30 > EAR_RATE_DRIFT_30) fail(`ragdoll ears (${name}): at 30 fps the tip drifts ${drift30.toFixed(3)} from 120 fps (most ${EAR_RATE_DRIFT_30})`);
   }
+  // The frame rate, on the game's hero: the chain-alone's smooth head motion
+  // given to her whole, standing (no landing), mouth shut (no wind), so all
+  // that differs between rates is how her ears are stepped. Every 1/6 s (a
+  // moment every rate draws), each ear joint at 30, 60, 90 and 144 fps
+  // against where it is at 120.
+  let heroRateWorst = 0;
+  /** Each look's drift at 30 fps, for the summary: what the two 30 fps limits are judged against. */
+  const heroRate30: string[] = [];
+  const heroMove = new Matrix4();
+  for (const ability of [null, ...ABILITIES]) {
+    let reference: Vector3[][] = [];
+    for (const fps of [120, 30, 60, 90, 144]) {
+      const hero = createHero(ARTIST_HERO);
+      hero.setSize(HERO_WIDTH * 1.08);
+      const parts = artistParts(hero.root);
+      const inverse = new Matrix4();
+      const samples: Vector3[][] = [];
+      for (let n = 0; n <= 4 * fps; n++) {
+        const t = n / fps;
+        head(t, heroMove).decompose(hero.root.position, hero.root.quaternion, hero.root.scale);
+        hero.pose({
+          facing: 1, time: 1 + t, walk: 0, walking: 0, vy: 0, onGround: true, puff: 0, inhale: 0,
+          full: 0, hidden: false, squash: 0, expression: 'calm', grin: 0, dt: n === 0 ? 0 : 1 / fps, ability, busy: 0, spin: 0,
+        });
+        hero.root.updateMatrixWorld(true);
+        inverse.copy(parts.middle.matrixWorld).invert();
+        if (n % (fps / 6) === 0) samples.push(parts.joints.map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld).applyMatrix4(inverse)));
+      }
+      hero.dispose();
+      if (fps === 120) {
+        reference = samples;
+        continue;
+      }
+      let drift = samples.length === reference.length ? 0 : Infinity;
+      let driftAt = '';
+      for (const [k, sample] of samples.entries()) {
+        for (const [i, mark] of sample.entries()) {
+          const off = reference[k] ? mark.distanceTo(reference[k]![i]!) : Infinity;
+          if (off > drift) {
+            drift = off;
+            driftAt = `${(k / 6).toFixed(2)} s`;
+          }
+        }
+      }
+      const most = fps !== 30 ? EAR_RATE_DRIFT : ability === 'boing' ? BOING_RATE_DRIFT_30 : EAR_RATE_DRIFT_30;
+      if (fps === 30) heroRate30.push(`${ability ?? 'no power'} ${drift.toFixed(3)}`);
+      else heroRateWorst = Math.max(heroRateWorst, drift);
+      if (drift > most) fail(`ragdoll ears (the Artist's, ${ability ?? 'no power'}): at ${fps} fps an ear joint drifts ${drift.toFixed(3)} from where it is at 120 fps, at ${driftAt} of one smooth motion (most ${most})`);
+    }
+  }
+
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears: ${frames} frames, 5 looks at 30/60/144 fps: never more than ${deepest.toFixed(3)} into her (the approved ear rests ${restSink.toFixed(3)} in; most ${allowed.toFixed(3)}), at least ${widestSwing.toFixed(2)} off the pose's aim at some point, still within ${EAR_SETTLE_TIME} s (${slowest.toExponential(1)} widths/s); frame rate moves a tip at most ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30; the Artist's: ${artistFrames} frames at 60 fps, never more than ${artistDeepest.toFixed(3)} into her (most ${artistAllowed.toFixed(3)}), at least ${artistSwing.toFixed(2)} off the aim, still within ${EAR_SETTLE_TIME} s (${artistSlowest.toExponential(1)} widths/s) and resting ${artistHold.toFixed(3)} from the modelled shape`,
+    `${failures.length === before ? 'ok  ' : '    '} ragdoll ears (the Artist's figure, the game's hero): ${artistFrames} frames, 5 looks at ${ARTIST_RATES.join('/')} fps, never more than ${artistDeepest.toFixed(3)} into her (most ${artistAllowed.toFixed(3)}), at least ${artistSwing.toFixed(2)} off the aim, still within ${EAR_SETTLE_TIME} s (${artistSlowest.toExponential(1)} widths/s), resting ${artistHold.toFixed(3)} from the modelled shape; under one smooth motion the frame rate moves a joint at most ${heroRateWorst.toFixed(3)} at 60/90/144 fps (most ${EAR_RATE_DRIFT}), and at 30 fps ${heroRate30.join(', ')} (most ${EAR_RATE_DRIFT_30}, Boing ${BOING_RATE_DRIFT_30}); the chain alone: ${rateWorst.toFixed(3)} at 60/90 fps, ${rateWorst30.toFixed(3)} at 30`,
   );
 }
 
@@ -1048,9 +1006,9 @@ for (const [index, definition] of LEVELS.entries()) {
     readonly mood?: KeebKerbExpression;
     readonly grin?: number;
   }
-  /** Poses a fresh hero in `look` through `stretches`, one sample a frame, each stretch's own. */
+  /** Poses a fresh hero (the game's: the Artist's figure) in `look` through `stretches`, one sample a frame, each stretch's own. */
   const play = (look: Look, stretches: readonly Stretch[]): Sample[][] => {
-    const hero = createHero();
+    const hero = createHero(ARTIST_HERO);
     hero.setSize(1);
     const body = hero.root.getObjectByName('keebKerb');
     if (!body) throw new Error('check:keeb-kerb: the hero has no figure called keebKerb');
@@ -1106,13 +1064,18 @@ for (const [index, definition] of LEVELS.entries()) {
     const worn = mostly(idle.get(look)!);
     if (worn !== PERSONA_REST[look]) fail(`personality (${look}): standing about she mostly wears '${worn}', not her own '${PERSONA_REST[look]}'`);
   }
-  const plain = createKeebKerbFigure({ detail: 'full', outlines: false, expressive: true });
+  // As the Artist's figure draws them: the atlas cells its eyes and mouth
+  // show, and its morphs.
+  const plain = createKeebKerbGlbFigure({ ...ARTIST_HERO, atlas: new Texture() }, { outlines: false });
   const drawn = new Map<string, string>();
   for (const face of ['calm', ...looks.map((look) => PERSONA_REST[look])] as KeebKerbExpression[]) {
     plain.pose({ expression: face });
     const parts: string[] = [];
     plain.root.traverseVisible((object) => {
-      if (object instanceof Mesh) parts.push(`${object.id}:${object.scale.toArray().map((v) => v.toFixed(3)).join(',')}`);
+      if (!(object instanceof Mesh)) return;
+      const map = (object.material as Material & { map?: Texture | null }).map;
+      if (map) parts.push(`${object.name}@${map.offset.x.toFixed(4)},${map.offset.y.toFixed(4)}`);
+      if (object.morphTargetInfluences?.length) parts.push(`${object.name}:${object.morphTargetInfluences.map((v) => v.toFixed(3)).join(',')}`);
     });
     const signature = parts.join(' ');
     const twin = [...drawn.entries()].find(([, other]) => other === signature);
@@ -1212,7 +1175,7 @@ for (const [index, definition] of LEVELS.entries()) {
     notes.push(`a treat, Boing leaps +${squeal.toFixed(2)}, base hops +${hop.toFixed(2)}`);
   }
 
-  console.log(`${failures.length === before ? 'ok  ' : '    '} personality: resting faces ${looks.map((look) => PERSONA_REST[look]).join('/')}, each drawn apart; ${notes.join('; ')}`);
+  console.log(`${failures.length === before ? 'ok  ' : '    '} personality (the Artist's figure, as the game draws her): resting faces ${looks.map((look) => PERSONA_REST[look]).join('/')}, each drawn apart; ${notes.join('; ')}`);
 }
 
 // ------------------------------------------------------- the Artist's figure
