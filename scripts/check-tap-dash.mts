@@ -93,6 +93,27 @@ import { offeredParkFile } from '../src/world/prebuilt/parkFileStore.ts';
 const SEEDS = [5, 0, 9, 13];
 
 /**
+ * **Journeys walked whatever the seeded stream draws**: routes that once
+ * caught a real fault, kept so a redraw cannot drop them.
+ *
+ * The routes are drawn from the same stream the park build spends, and
+ * three.js spends it on every UUID: 167,592 draws while building seed 0 on
+ * 5688e7b0, nearly all of them materials and geometry. So any PR that adds a
+ * material anywhere redraws every route. The route below appeared only when
+ * #801 and #829 were combined, and it was a fault on `main` all along.
+ */
+const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
+  {
+    seed: 0,
+    from: { x: 59.543573047014846, z: -49.63958602573131 },
+    to: { x: -11.340588556388825, z: 50.39913699066729 },
+    why:
+      'a 0.33 m kerb at (25.5, -38.35), up a slope: a dash stride began 0.81 m from its face, the step verdict looked only 0.72 m ahead, ' +
+      'and she ran into it — blocked, a walk for DASH_RECOVER_SECONDS, 4.37 s door to door at 1/60 and 1/30 — until the lookahead covered the stride (`stepLookahead`)',
+  },
+];
+
+/**
  * **The parks this run walks** — {@link SEEDS}, unless the `--import` hook
  * has bound the process to one park file (`LGP_PARK_FILE`,
  * `ts-extension-resolver-register.mjs`). Every child inherits that binding and
@@ -364,6 +385,22 @@ async function child(seed: number): Promise<void> {
   const spread: Pair[] = [];
   for (let i = 0; i < 6 && rest.length > 0; i += 1) spread.push(rest[Math.floor((i / 6) * rest.length)] as Pair);
   const chosen = [...longest, ...spread, ...short];
+  for (const pin of PINNED_JOURNEYS) {
+    if (pin.seed !== seed) continue;
+    const fy = terrainHeight(pin.from.x, pin.from.z);
+    const ty = terrainHeight(pin.to.x, pin.to.z);
+    const count = navGrid.findRoute(pin.from.x, pin.from.z, fy, pin.to.x, pin.to.z, ty, sampler, out);
+    if (count === 0 || !navGrid.lastRouteReachedGoal) {
+      throw new Error(`check:tap-dash: seed ${seed}'s pinned journey (${pin.from.x.toFixed(2)}, ${pin.from.z.toFixed(2)}) → (${pin.to.x.toFixed(2)}, ${pin.to.z.toFixed(2)}) no longer routes — the park changed under it; re-find ${pin.why}`);
+    }
+    let metres = Math.hypot((out[0] ?? 0) - pin.from.x, (out[1] ?? 0) - pin.from.z);
+    for (let i = 0; i < count - 1; i += 1) {
+      metres += Math.hypot((out[i * 2 + 2] ?? 0) - (out[i * 2] ?? 0), (out[i * 2 + 3] ?? 0) - (out[i * 2 + 1] ?? 0));
+    }
+    const drawn = chosen.some((pair) => Math.hypot(pair.from.x - pin.from.x, pair.from.z - pin.from.z) < 0.01 && Math.hypot(pair.to.x - pin.to.x, pair.to.z - pin.to.z) < 0.01);
+    process.stderr.write(`check:tap-dash: seed ${seed}: pinned journey of ${metres.toFixed(1)} m (${drawn ? 'drawn this run as well' : 'not drawn this run; walked anyway'}) — ${pin.why}\n`);
+    if (!drawn) chosen.push({ from: { ...pin.from }, to: { ...pin.to }, metres });
+  }
 
   // ---- one journey, one way
   type Mode = 'dash' | 'walk';

@@ -16,7 +16,7 @@ import {
   ARCADE_VESTIBULE_DEPTH,
   type ArcadeCabinetSlot,
 } from './dimensions';
-import { CLAW_MACHINE_HALF_Z } from './clawMachineDimensions';
+import { CLAW_MACHINE_HALF_X, CLAW_MACHINE_HALF_Z } from './clawMachineDimensions';
 
 /**
  * **The arcade's own numbers (#791) — every one derived from the Artist's
@@ -255,3 +255,116 @@ export function clawMachineToRoom(x: number, z: number, out: { x: number; z: num
   out.z = ARCADE_CLAW_MACHINE.z - x * sin + z * cos;
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// The floor, for things that are not her
+// ---------------------------------------------------------------------------
+
+/**
+ * How far into the room from the inner face of the south wall the doorway is
+ * kept clear, metres: the doorway's own stand spot and a stride beyond it, so
+ * nothing loiters in the way out.
+ */
+export const ARCADE_DOOR_APRON_DEPTH = 1.6;
+
+/** One patch of the room's floor that something other than her may not stand on, room-local. */
+export type ArcadeKeepOut =
+  | {
+      readonly what: string;
+      readonly shape: 'box';
+      readonly x: number;
+      readonly z: number;
+      readonly halfX: number;
+      readonly halfZ: number;
+      /** Turned about its centre, `Player.facing` radians. */
+      readonly yaw: number;
+    }
+  | { readonly what: string; readonly shape: 'disc'; readonly x: number; readonly z: number; readonly radius: number };
+
+/**
+ * **Where nothing that wanders the room may stand** (#799) — the one owner,
+ * room-local, asked by the wild Keeb-Kerb (`wildKeebKerb.ts`) and the check
+ * that catches it:
+ *
+ * - **every cabinet's footprint** (`ARCADE_CABINET_SLOTS`, the drawn and solid
+ *   box each one is), and **the claw machine's** ({@link ARCADE_CLAW_MACHINE}
+ *   and `clawMachineDimensions.ts`'s half-extents, the box its collider is in
+ *   `clawMachine.ts`), because anything a child can see is solid, and a
+ *   creature half inside a cabinet is the same lie as her walking through one;
+ * - **the doorway**: the gap in the south wall, the exit band across it, and
+ *   {@link ARCADE_DOOR_APRON_DEPTH} in front of it, so nothing loiters in the
+ *   way out;
+ * - **every spot she is invited to stand** ({@link arcadeStandSpots}, the
+ *   single owner of those), as a disc of her own radius: nothing may ever be
+ *   standing where she has to, so Keeb-Kerb's cabinet can always be played.
+ *
+ * Each is the patch itself; a body asking ({@link arcadeFloorClear}) keeps its
+ * own radius off it.
+ */
+export function arcadeFloorKeepOuts(): ArcadeKeepOut[] {
+  const doorFront = ARCADE_ROOM_INNER_Z - ARCADE_DOOR_APRON_DEPTH;
+  const doorBack = ARCADE_ROOM_HALF_Z + ARCADE_EXIT_BAND_HALF_ALONG;
+  return [
+    ...ARCADE_CABINET_SLOTS.map(
+      (slot): ArcadeKeepOut => ({
+        what: `cabinet ${slot.id}`,
+        shape: 'box',
+        x: slot.x,
+        z: slot.z,
+        halfX: ARCADE_CABINET_HALF_X,
+        halfZ: ARCADE_CABINET_HALF_Z,
+        yaw: slotYaw(slot),
+      }),
+    ),
+    {
+      what: 'the claw machine',
+      shape: 'box',
+      x: ARCADE_CLAW_MACHINE.x,
+      z: ARCADE_CLAW_MACHINE.z,
+      halfX: CLAW_MACHINE_HALF_X,
+      halfZ: CLAW_MACHINE_HALF_Z,
+      yaw: ARCADE_CLAW_YAW,
+    },
+    {
+      what: 'the doorway',
+      shape: 'box',
+      x: 0,
+      z: (doorFront + doorBack) / 2,
+      halfX: ARCADE_DOOR_HALF + 0.3,
+      halfZ: (doorBack - doorFront) / 2,
+      yaw: 0,
+    },
+    ...arcadeStandSpots().map(
+      (spot): ArcadeKeepOut => ({ what: spot.what, shape: 'disc', x: spot.x, z: spot.z, radius: PLAYER_RADIUS }),
+    ),
+  ];
+}
+
+/**
+ * **May a body of `radius` stand at room-local (`x`, `z`)?** Inside the walls'
+ * inner faces by its radius, and its radius clear of every
+ * {@link arcadeFloorKeepOuts} patch. Plan geometry only: a caller that wants
+ * the room's colliders as well asks the `CollisionWorld` too.
+ */
+export function arcadeFloorClear(x: number, z: number, radius: number): boolean {
+  if (Math.abs(x) > ARCADE_ROOM_INNER_X - radius || Math.abs(z) > ARCADE_ROOM_INNER_Z - radius) return false;
+  for (const patch of ARCADE_FLOOR_KEEP_OUTS) {
+    if (patch.shape === 'disc') {
+      if (Math.hypot(x - patch.x, z - patch.z) < patch.radius + radius) return false;
+      continue;
+    }
+    // Into the box's own frame, then the distance from the point to the box.
+    const dx = x - patch.x;
+    const dz = z - patch.z;
+    const cos = Math.cos(patch.yaw);
+    const sin = Math.sin(patch.yaw);
+    const along = Math.abs(dx * cos - dz * sin) - patch.halfX;
+    const across = Math.abs(dx * sin + dz * cos) - patch.halfZ;
+    const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
+    if (Math.max(along, across) < 0 || outside < radius) return false;
+  }
+  return true;
+}
+
+/** {@link arcadeFloorKeepOuts}, built once: every input to it is a constant. */
+const ARCADE_FLOOR_KEEP_OUTS: readonly ArcadeKeepOut[] = arcadeFloorKeepOuts();

@@ -10,6 +10,7 @@ import '../../procgen/install.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { WildPets } from '../../src/world/building/WildPets';
+import { roofHabitat } from '../../src/world/building/roofWildlife';
 import {
   TOP_DECK,
   TRAMPOLINE_RADIUS,
@@ -107,7 +108,7 @@ describe('wild pets in the roof garden', () => {
   // rather than an absolute count. A fresh `WildPets` per test is enough
   // isolation for the system itself, which owns all its own state.
   beforeEach(() => {
-    pets = new WildPets(TOP_DECK, camera);
+    pets = new WildPets(roofHabitat(TOP_DECK), camera);
   });
 
   it('has somewhere to live at all — a meadow and burrows on the roof', () => {
@@ -276,7 +277,7 @@ describe('wild pets in the roof garden', () => {
    */
   it('lives the time it was not drawn on the first frame it is, so she arrives to a full roof', () => {
     const at = new Vector3(200, 0, 200);
-    const control = new WildPets(TOP_DECK, camera);
+    const control = new WildPets(roofHabitat(TOP_DECK), camera);
     control.update(frame(60, 1 / 60, at));
     expect(control.interactZones().length, 'control: a roof with no banked time has nobody out yet').toBe(0);
 
@@ -431,7 +432,7 @@ describe('the roof garden gets the burrows it asks for', () => {
  */
 describe('the wild pets are where the player is', () => {
   it('offers its tap targets in world metres, on the roof floor plate', () => {
-    const pets = new WildPets(TOP_DECK, camera);
+    const pets = new WildPets(roofHabitat(TOP_DECK), camera);
     // Far enough away in *world* metres to leave them roaming undisturbed.
     run(pets, 10, new Vector3(CASTLE_ROOF.originX + 200, 0, CASTLE_ROOF.originZ + 200));
     const zones = pets.interactZones();
@@ -462,7 +463,7 @@ describe('the wild pets are where the player is', () => {
    * against another number the same code produced.
    */
   it('puts the tap target on the creature that is drawn', () => {
-    const pets = new WildPets(TOP_DECK, camera);
+    const pets = new WildPets(roofHabitat(TOP_DECK), camera);
     run(pets, 10, new Vector3(CASTLE_ROOF.originX + 200, 0, CASTLE_ROOF.originZ + 200));
     const zones = pets.interactZones();
     expect(zones.length, 'something must be out').toBeGreaterThan(0);

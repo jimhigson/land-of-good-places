@@ -71,6 +71,11 @@ export class PlayerTrail {
     return (this.head + i) & MASK;
   }
 
+  /** True until the first crumb of a run has been dropped. */
+  get empty(): boolean {
+    return this.size === 0;
+  }
+
   /** True once there is enough history for anybody to follow. */
   get ready(): boolean {
     return this.size > 1;
