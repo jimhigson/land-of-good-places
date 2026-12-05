@@ -316,3 +316,18 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   /spawn?pos=26.91,-26.91&facing=-63&seed=5 (screenshot scratch preview-2af8050-a/). PR body draft: scratch
   pr-body-new.md (PREVIEW_URL placeholder -> newest preview comment URL), then gh pr edit 820 --body-file.
 - Scratch worktrees all removed (vault-*, bridge-slot-main/-fixture/-fixture-base/-prev).
+
+## 5 Dec eve: #849 exemption reshaped (coordinator's ruling: #841-shaped, exact seeds and stops)
+- Ruling: an uncapped stderr count can never fail. Now: trainUnderVault records slot freezes per (bridge index in
+  bridgeSpans, stop index of the 2 m train loop) as `slotStops`; invariants.ts holds KNOWN_TRAIN_FENCE_FREEZES:
+  seed 0 bridge 0 stop 6 (272.8 m) <= 1 landing; seed 7 bridge 0 stop 0 (10.9 m) <= 1 landing. Fails on: unlisted
+  freeze, landings over the ceiling, a listed entry not happening. stderr names #849 on every run. Commit 624198d8.
+- Red proofs (scratch red-third.log, red-list.log): fence posts 0.1 m in (fence.ts sideAt FENCE_OFFSET - 0.1;
+  NOT FENCE_OFFSET itself, which sizes the arch and throws at import) -> seed 0 stop 4 (268.8 m) unlisted, and both
+  listed entries "no longer happen". List-only control (geometry untouched): drop seed 7's entry -> unlisted fails;
+  fake seed 1 stop 3 -> "no longer happens"; seed 0 ceiling 0 -> "more landings than the 0". All restored.
+- PR body draft with the new section: scratch pr-body-849.md (apply with gh pr edit 820 --body-file once gates pass).
+- Gates on 624198d8 running (procgen, check, build in sequence; scratch procgen-/check-/build-624198d8.log).
+- Next after #820's sha: #852 (camera-framing iphone flake) in worktree .claude/worktrees/camframe-flake, branch
+  fix/camera-framing-navigation off main c5fffc36. Finding so far: it threw in the "drag up" iteration (only
+  "drag down" printed), not in reframe() as #852 says.
