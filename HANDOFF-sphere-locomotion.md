@@ -191,3 +191,17 @@ Next steps:
 3b. A give-back guard (standing hop onto ground raised under her: ends on her radial line)
     + an outward-hop overshoot row; fix the stale mutation-table row in the PR body.
 Prove every new guard red first with its geometry. Then push, CI green, sha to coordinator.
+Done (3a665f92 carry, 60cd7396 ground ahead, a8316f92 + a0bd8064 guards). Mutation battery
+(scratchpad mutate.py, logs in scratchpad/mut/), every one red:
+- M1 carry off (old resolve + followSample y carry): radial-hop inward-landing rows 15 deg 12 fps
+  walk 0.077 / sprint 0.045, 26 deg 30 fps sprint 0.078, 28.5 deg 30 fps sprint 0.131; walk-off
+  28.5 deg 12 fps NEVER GOT OFF (24/24 blocked), 26 deg blocked 6/24.
+- M2 ground ahead in its own column: Player outward sprint 0.0067/0.0416/0.1203, walk
+  0.0117/0.0235/0.0278; copy sprint 0.0238/0.0482/0.1324; NPC 12 fps 0.0097 (tol 0.005).
+- M3 give-back removed: Player/copy 26 deg 0.0334/0.0766/0.0638 off the line; NPC 26 deg 0.0174.
+- P1 no realStep read-back (Player only): walk-metric real outward 120 m 0.5801, 157 m 0.3366.
+- P2 rise without riseInColumn: real apex 1.1424 at 80 m, 1.0280 at 120 m.
+- P3 take-off sideways not held: real across 0.2035 (wanted 0.2227) at 40 m, drift 0.0190.
+Green: radial-hop, walk-metric, npc-hop exit 0; gravity/lean/hopDownhill 36/36.
+Next: full check + test:procgen + build (nice, one job); PR body (mutation table, finding
+numbers); push; CI; SendMessage coordinator the sha.
