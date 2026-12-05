@@ -377,6 +377,7 @@ export function buildRailFence(
       outside = Math.max(outside, leave);
     }
     if (outside < 1 - reach) pieces.push([outside > 0 ? Math.max(0, outside - embed) : 0, 1]);
+    // flat-ok: a point on the bay's straight chord between its two posts, which is where the rail is drawn
     const along = (f: number): Post => (f === 0 ? a : f === 1 ? b : { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, y: a.y + (b.y - a.y) * f });
     for (const [from, to] of pieces) {
       const p = along(from);
