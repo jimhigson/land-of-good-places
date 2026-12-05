@@ -184,6 +184,7 @@ for (const command of commands) {
       CHECK_TAP_OPEN_GROUND_URL: BASE,
       CHECK_MAP_INDOORS_URL: BASE,
       CHECK_CAMERA_FRAMING_URL: BASE,
+      CHECK_CLAW_MACHINE_URL: BASE,
     },
   });
   if (result.status !== 0) {

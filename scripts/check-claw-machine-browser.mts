@@ -1,0 +1,807 @@
+/**
+ * **`check:claw-machine-browser` — the arcade's claw machine, played in a real
+ * browser through its real controls** (issue #825).
+ *
+ * `test/arcade/clawGame.test.ts` proves the round and its odds in Node, and
+ * `test/arcade/arcadeRoom.test.ts` that the machine is solid. This proves the
+ * machine the park actually builds:
+ *
+ * 1. **Desktop, 1280×800, mouse and keyboard.** From just inside the arcade's
+ *    door she is **walked up** the way a child would: a click on the machine
+ *    selects it — the rainbow outline is drawn and the "Play" chip shows —
+ *    and a click on the chip walks her to its stand spot and starts the game.
+ *    The camera comes in (the close-up holds, the whole glass case on screen),
+ *    → moves the claw right on the screen and ↑ up it, and Space drops it.
+ *    The dice are loaded so every grab would slip if it could: the first is
+ *    a **near miss** ("So close!", then the claw is hers again), and the
+ *    second **wins anyway** — the never-two-in-a-row rule, seen working in
+ *    the park. The prize rises on screen, and the **camera comes home**: the
+ *    close-up idle, the zoom back, she let go on her stand spot, free to walk
+ *    off. Then Esc and the ✕ each stop a game in progress.
+ * 2. **An upright phone, 390×844, by touch alone.** From `/claw-machine` the
+ *    Play chip is tapped; a tap on the picture sends the claw to the spot
+ *    under the finger (twice, to two spots); the Drop chip is tapped, and
+ *    with the dice loaded to win she wins on that one drop; the camera comes
+ *    home. The ✕ and both chips are thumb-sized, on
+ *    screen and clear of each other and of the words.
+ *
+ * `CHECK_CLAW_MACHINE_URL` is the server (`with-dev-server` sets it) — the dev
+ * server, because the check reads the dev-only `window.game`.
+ * `CHECK_CLAW_MACHINE_ONLY=desktop|phone` runs one half;
+ * `CHECK_CLAW_MACHINE_THROTTLE=4` plays the rounds under the phone stand-in's
+ * CPU throttle. Screenshots go to
+ * `CHECK_CLAW_MACHINE_SHOTS` (default `/tmp/check-claw-machine`).
+ */
+import { mkdirSync } from 'node:fs';
+import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
+import { ARCADE_CLAW_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
+import { CLAW_GLASS_TOP_Y } from '../src/world/arcade/clawMachineDimensions.ts';
+import { FRAME_BUDGET_MS } from '../src/core/perfProbe.ts';
+
+const BASE = (process.env.CHECK_CLAW_MACHINE_URL ?? 'http://127.0.0.1:5951').replace(/\/$/, '');
+const SHOTS = process.env.CHECK_CLAW_MACHINE_SHOTS ?? '/tmp/check-claw-machine';
+const ONLY = process.env.CHECK_CLAW_MACHINE_ONLY ?? '';
+/**
+ * A CPU throttle for the round, from Play to home — `4` is the repo's phone
+ * stand-in (`docs/perf`). Off (1) in the gate: what a busy runner does to the
+ * frame limit is its margin's to absorb, not a multiplier's.
+ */
+const THROTTLE = Number(process.env.CHECK_CLAW_MACHINE_THROTTLE ?? 1);
+const SEED = CANONICAL_PARK_SEED;
+/** A cold dev server builds the park on first visit; the other served checks allow the same. */
+const BOOT_TIMEOUT_MS = 240_000;
+/** Wall-clock allowance for one round, drop to reveal, on a software renderer. */
+const ROUND_TIMEOUT_MS = 90_000;
+/** Wall-clock allowance for the close-up to solve and come in. */
+const CLOSE_UP_TIMEOUT_MS = 30_000;
+/** Smallest thumb target, CSS pixels, either side — `check:keeb-kerb-browser`'s figure. */
+const MIN_BUTTON_PX = 44;
+/** The zones' ids (`world/arcade/clawMachine.ts`). */
+const PLAY_ZONE = 'arcade:claw-machine';
+const STAND = { x: ARCADE_ORIGIN_X + ARCADE_CLAW_STAND.x, z: ARCADE_ORIGIN_Z + ARCADE_CLAW_STAND.z };
+
+mkdirSync(SHOTS, { recursive: true });
+const failures: string[] = [];
+const fail = (line: string): void => {
+  failures.push(line);
+  console.error(`  FAIL ${line}`);
+};
+const ok = (line: string): void => console.log(`  ok   ${line}`);
+const say = (cond: boolean, line: string): boolean => {
+  if (cond) ok(line);
+  else fail(line);
+  return cond;
+};
+
+interface ClawState {
+  phase: string;
+  playing: boolean;
+  saying: string;
+  camState: string;
+  riding: boolean;
+  x: number;
+  z: number;
+  zoom: number;
+  selected: string | null;
+  outlined: boolean;
+  wins: number;
+  slips: number;
+  drops: number;
+  clawX: number;
+  clawZ: number;
+  /** The claw head on screen, NDC. */
+  clawNdc: [number, number];
+  /** The prize picture, when shown: on screen, NDC. */
+  prize: [number, number] | null;
+  /** The glass case's eight corners, NDC: the largest |x| and |y| among them. */
+  caseReach: [number, number];
+  /** The glass case's box on screen, NDC: min x, max x, min y, max y. */
+  caseBox: [number, number, number, number];
+  /**
+   * Her drawn box on screen, NDC (min x, max x, min y, max y) — every mesh of
+   * hers that is drawn, hat and hair and anything she holds — or null when
+   * none of her is. Any of her behind the eye counts as the whole screen.
+   */
+  herBox: [number, number, number, number] | null;
+  /** The eye's height in the machine's own frame (its floor is 0). */
+  eyeY: number;
+  /** The way the camera looks, its upward part: below 0 looks down. */
+  lookY: number;
+}
+
+/**
+ * Shader programs the renderer holds. Counted at Play and again once the round
+ * is home: a program linked on a frame she can see blocks it
+ * (`core/viewWarmup.ts`), and the close-up's dissolve is made of new ones —
+ * her materials' dithered clones (`art/style/modelFade.ts`) — which the cover
+ * into the room must have linked already (`Game.warmPasses`). Unwarmed, the
+ * first fade linked three, measured at 29 ms (M4 Pro) to 72 ms (the phone
+ * stand-in, 4x CPU throttle) in one frame.
+ */
+async function programs(page: Page): Promise<number> {
+  return page.evaluate(() => (globalThis as { game?: any }).game.engine.renderer.info.programs.length as number);
+}
+
+/**
+ * **The longest frame she may see from Play to home**: three of the game's
+ * 8.3 ms frames (`FRAME_BUDGET_MS`, 120 fps), main-thread work as `?perf=1`
+ * counts it (`cpu`: the tick and its render calls). Three, as
+ * `check:nav-frame` allows its own budget three times over, so that a busy
+ * CI runner — a software renderer, a neighbour on the VM, a collection — does
+ * not fail a build for reasons that are not this machine. What it is for is
+ * the close-up's first solve landing in one frame: 161 ms on an M4 Pro (612
+ * under the phone stand-in's 4x throttle) when it cast every ray at the
+ * machine's 25,000 baked triangles in one go.
+ */
+const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
+
+/**
+ * **The machine's own share of any one frame from Play to home** — its
+ * `update` and its camera (`applyCamera`: the close-up's solve, a slice a
+ * frame, and its flight): at most one frame's budget. The solve may take
+ * its slice of a frame (`FINE_SOLVE_BUDGET_MS`, 2 ms, for this stepwise
+ * shot) and then finishes the step it is on, which is a few rays once the
+ * room is cut into pieces ahead of time (`ClawCamera.warm`, under the cover
+ * into the room) and was a sample's six rays at the whole of the machine
+ * without that. With the warm-up's eye remembered and judged against the
+ * room as it still stands (`judgedReading`), a press casts no ray at all: it
+ * takes the shot. The press itself (`start`, in the click or the tap, between
+ * frames) is held to the same limit, as an entry of its own. This is the
+ * number a slow runner cannot move much — the slice is wall clock — and the
+ * one that sees the warm-up go. Her put-down when she is let go is timed
+ * apart: it is the engine's, every ride's (`Player.endRide`).
+ *
+ * At 4b754b78 with the press's entry, dev server, M4 Pro, seed 5, 4 Dec
+ * 2026: the machine's own worst 2.3 ms desktop and 0.9 phone (the press);
+ * at `CHECK_CLAW_MACHINE_THROTTLE=4`, 5.2 and 4.4 (the press). Proved red
+ * there with the warm-up removed (`warmCamera` never called): 15.1 and
+ * 13.2 ms, 4 and 3 over; and with a 20 ms wait put into the press: 21.0 and
+ * 21.1 ms, "the press itself, between frames", 1 over each, which no frame's
+ * own record had counted.
+ *
+ * Earlier, with the warm-up removed (`warmCamera` never called), dev
+ * server, M4 Pro, seed 5, 4 Dec 2026, at f3805180 (2 ms slice, remembered
+ * eye judged first): the machine's own worst frame 14.2 ms desktop and
+ * 15.5 ms phone, 3 and 4 frames over (the whole frame's worst 15.1 and
+ * 16.8, under {@link FRAME_LIMIT_MS}), against 2.4 and 2.7 with it (whole
+ * frames 4.1 and 5.0); without it the phone's reveal fails too (she hid
+ * 30.5% of the case). Earlier, at ce5c0d8d (4 ms slice): 14.9 and 13.0
+ * without, 4.8 and 4.2 with; and under the 4x throttle
+ * (`CHECK_CLAW_MACHINE_THROTTLE=4`) without it, the whole frame's worst was
+ * 57.2 and 67.2 ms, 6 and 7 over; with it, 20.7 and 20.9 — her put-down,
+ * 15.5 ms of it, then still counted.
+ */
+const CLAW_SHARE_LIMIT_MS = FRAME_BUDGET_MS;
+
+/** Each page's DevTools session while its frames are watched ({@link watchFrames}). */
+const sessions = new Map<Page, CDPSession>();
+
+/**
+ * Starts recording every frame from now: `?perf=1`'s records (copied out of
+ * its ring every second, so a long round loses none) and, per tick, the time
+ * spent in the machine's own `update` and `applyCamera` — and the press
+ * itself (`start`), which runs between frames, as an entry of its own. A full collection
+ * first, so that the old generation a boot leaves behind is not swept on a
+ * frame of the round — the round's own garbage is young and cheap, and is
+ * counted.
+ */
+async function watchFrames(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('HeapProfiler.collectGarbage');
+  // Held open until home: a session's emulation goes with it.
+  if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
+  sessions.set(page, cdp);
+  await page.evaluate(() => {
+    const w = globalThis as any;
+    const game = w.game;
+    const claw = game.world.arcade.clawMachine;
+    if (!w.__clawShareWrapped) {
+      w.__clawShareWrapped = true;
+      let spent = 0;
+      let engine = 0;
+      // Her put-down when she is let go is the engine's, every ride's (`Player.endRide` →
+      // `putDownSpot`): 2.4–3.2 ms on an M4 Pro at the stand. Timed, and not counted as the machine's.
+      const player = game.player;
+      const endRide = player.endRide;
+      player.endRide = function (this: unknown, ...args: unknown[]) {
+        const from = performance.now();
+        try {
+          return endRide.apply(this, args);
+        } finally {
+          engine += performance.now() - from;
+        }
+      };
+      for (const key of ['update', 'applyCamera']) {
+        const own = claw[key];
+        claw[key] = function (this: unknown, ...args: unknown[]) {
+          const from = performance.now();
+          try {
+            return own.apply(this, args);
+          } finally {
+            spent += performance.now() - from;
+          }
+        };
+      }
+      // The press itself (`start`) runs in the click or the tap, between two frames and in no
+      // tick, yet whatever it does holds the next frame back all the same: its own entry, held to
+      // the same limit. A solve begun there, or a judgement read, would otherwise be in no frame.
+      const press = claw.start;
+      claw.start = function (this: unknown, ...args: unknown[]) {
+        const t = performance.now();
+        try {
+          return press.apply(this, args);
+        } finally {
+          const watch = w.__clawWatch;
+          if (watch?.on) watch.shares.push({ t, ms: performance.now() - t, engine: 0, at: 'the press itself, between frames' });
+        }
+      };
+      const tick = game.tick;
+      game.tick = function (this: unknown, ...args: unknown[]) {
+        spent = 0;
+        engine = 0;
+        const t = performance.now();
+        try {
+          return tick.apply(this, args);
+        } finally {
+          const watch = w.__clawWatch;
+          if (watch?.on) watch.shares.push({ t, ms: spent - engine, engine, at: `${claw.game.phase}, close-up ${claw.camera.state}` });
+        }
+      };
+    }
+    const watch = { on: true, from: performance.now(), frames: new Map<number, { t: number; cpu: number }>(), shares: [] as unknown[], timer: 0 };
+    const copy = (): void => {
+      for (const frame of w.__perf.frames()) if (frame.t >= watch.from && !frame.held) watch.frames.set(frame.t, { t: frame.t, cpu: frame.cpu });
+    };
+    watch.timer = setInterval(copy, 1000);
+    (watch as any).copy = copy;
+    w.__clawWatch = watch;
+  });
+}
+
+/** Stops the recording and holds the frames from Play to home to {@link FRAME_LIMIT_MS} and {@link CLAW_SHARE_LIMIT_MS}. */
+async function framesHeld(page: Page, label: string): Promise<void> {
+  const cdp = sessions.get(page);
+  if (cdp) {
+    if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await cdp.detach();
+    sessions.delete(page);
+  }
+  if (THROTTLE > 1) label = `${label} at ${THROTTLE}x`;
+  const { frames, shares } = await page.evaluate(() => {
+    const watch = (globalThis as any).__clawWatch;
+    watch.copy();
+    clearInterval(watch.timer);
+    watch.on = false;
+    return { frames: [...watch.frames.values()] as { t: number; cpu: number }[], shares: watch.shares as { t: number; ms: number; engine: number; at: string }[] };
+  });
+  // Each frame's tick: the first begun at or after the frame's start, and inside it — the probe
+  // stamps the frame just before it calls the tick (`Game`'s loop under `?perf=1`).
+  shares.sort((a, b) => a.t - b.t);
+  const tickOf = (frame: { t: number; cpu: number }): { t: number; ms: number; engine: number; at: string } | null => {
+    let low = 0;
+    let high = shares.length - 1;
+    let found = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if ((shares[mid]?.t ?? -Infinity) >= frame.t) {
+        found = mid;
+        high = mid - 1;
+      } else low = mid + 1;
+    }
+    const tick = shares[found];
+    return tick && tick.t <= frame.t + frame.cpu ? tick : null;
+  };
+  // Her put-down is the engine's (above): timed apart, and taken off the frame it lands in.
+  const counted = frames.map((frame) => {
+    const tick = tickOf(frame);
+    return { frame, tick, ms: frame.cpu - (tick?.engine ?? 0) };
+  });
+  const sorted = counted.map((entry) => entry.ms).sort((a, b) => a - b);
+  const worst = counted.reduce<(typeof counted)[number] | null>((most, entry) => (most === null || entry.ms > most.ms ? entry : most), null);
+  const p99 = sorted[Math.floor(sorted.length * 0.99)] ?? NaN;
+  const over = counted.filter((entry) => entry.ms > FRAME_LIMIT_MS).length;
+  const unmatched = counted.filter((entry) => entry.tick === null).length;
+  say(
+    frames.length > 100 && worst !== null && over === 0 && unmatched === 0,
+    `${label}: no frame from Play to home over ${FRAME_LIMIT_MS.toFixed(1)} ms of main-thread work (3 × the ${FRAME_BUDGET_MS.toFixed(2)} ms frame): ` +
+      `worst ${worst ? worst.ms.toFixed(1) : 'none'} ms${worst?.tick ? ` (${worst.tick.at}; the machine's own ${worst.tick.ms.toFixed(1)} ms)` : ''}, ` +
+      `p99 ${p99.toFixed(1)} ms, ${over} over, of ${frames.length} frames${unmatched > 0 ? `; ${unmatched} with no tick recorded` : ''}`,
+  );
+  const most = shares.reduce<{ t: number; ms: number; at: string } | null>((top, share) => (top === null || share.ms > top.ms ? share : top), null);
+  const shareOver = shares.filter((share) => share.ms > CLAW_SHARE_LIMIT_MS).length;
+  const putDown = Math.max(0, ...shares.map((share) => share.engine));
+  say(
+    shares.length > 100 && most !== null && shareOver === 0,
+    `${label}: the machine's own work stays inside one ${CLAW_SHARE_LIMIT_MS.toFixed(2)} ms frame on every frame from Play to home: ` +
+      `worst ${most ? most.ms.toFixed(1) : 'none'} ms${most ? ` (${most.at})` : ''}, ${shareOver} over, of ${shares.length} frames ` +
+      `(her put-down when let go, the engine's, ${putDown.toFixed(1)} ms, not counted)`,
+  );
+}
+
+async function state(page: Page): Promise<ClawState> {
+  return page.evaluate(() => {
+    const g = (globalThis as { game?: any }).game;
+    const c = g?.world?.arcade?.clawMachine;
+    if (!c) throw new Error('no game.world.arcade.clawMachine');
+    const camera = g.camera.camera;
+    const V = g.player.position.constructor;
+    const root = c.placed.model.root;
+    root.updateWorldMatrix(true, true);
+    const ndc = (local: any): [number, number] => {
+      const v = root.localToWorld(local).project(camera);
+      return [v.x, v.y];
+    };
+    const head = c.placed.model.claw.getWorldPosition(new V()).project(camera);
+    let reachX = 0;
+    let reachY = 0;
+    const caseBox: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = 0; i < 8; i += 1) {
+      const [x, y] = ndc(new V(i & 1 ? 0.72 : -0.72, i & 2 ? 2.12 : 0.975, i & 4 ? 0.5 : -0.72));
+      reachX = Math.max(reachX, Math.abs(x));
+      reachY = Math.max(reachY, Math.abs(y));
+      caseBox[0] = Math.min(caseBox[0], x);
+      caseBox[1] = Math.max(caseBox[1], x);
+      caseBox[2] = Math.min(caseBox[2], y);
+      caseBox[3] = Math.max(caseBox[3], y);
+    }
+    // Her, as drawn: a mesh counts only if it and every one of its parents is visible.
+    const drawn = (object: any): boolean => {
+      for (let at = object; at; at = at.parent) if (!at.visible) return false;
+      return true;
+    };
+    camera.updateMatrixWorld();
+    let herBox: [number, number, number, number] | null = null;
+    if (drawn(g.player.group)) {
+      const box: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
+      let behind = false;
+      g.player.group.updateWorldMatrix(true, true);
+      g.player.group.traverse((mesh: any) => {
+        if (!mesh.isMesh || !drawn(mesh)) return;
+        const geometry = mesh.geometry;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        const b = geometry.boundingBox;
+        for (let i = 0; i < 8; i += 1) {
+          const v = new V(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(mesh.matrixWorld); // flat-ok: the mesh's own local box, every corner carried through its world matrix and projected — no world height is read off it
+          if (v.clone().applyMatrix4(camera.matrixWorldInverse).z > -camera.near) {
+            behind = true;
+            continue;
+          }
+          v.project(camera);
+          box[0] = Math.min(box[0], v.x);
+          box[1] = Math.max(box[1], v.x);
+          box[2] = Math.min(box[2], v.y);
+          box[3] = Math.max(box[3], v.y);
+        }
+      });
+      if (behind) herBox = [-1, 1, -1, 1];
+      else if (box[0] <= box[1]) herBox = box;
+    }
+    const sprite = root.getObjectByName('claw-prize');
+    const prize = sprite?.visible ? (sprite.getWorldPosition(new V()).project(camera) as { x: number; y: number }) : null;
+    const slot = g.highlights?.slots?.[0];
+    return {
+      phase: c.game.phase,
+      playing: c.isPlaying,
+      saying: c.saying,
+      camState: c.camera.state,
+      riding: g.player.riding,
+      x: g.player.position.x,
+      z: g.player.position.z,
+      zoom: g.camera.zoom,
+      selected: g.selection?.selected?.id ?? null,
+      outlined: !!(slot?.shell?.visible || slot?.ring?.visible),
+      wins: c.game.wins,
+      slips: c.game.slips,
+      drops: c.game.drops,
+      clawX: c.game.clawX,
+      clawZ: c.game.clawZ,
+      clawNdc: [head.x, head.y],
+      prize: prize ? [prize.x, prize.y] : null,
+      caseReach: [reachX, reachY],
+      caseBox,
+      herBox,
+      eyeY: root.worldToLocal(camera.getWorldPosition(new V())).y,
+      lookY: camera.getWorldDirection(new V()).y,
+    };
+  });
+}
+
+async function until(page: Page, predicate: (s: ClawState) => boolean, timeoutMs: number, every = 100): Promise<ClawState> {
+  const started = Date.now();
+  let s = await state(page);
+  while (!predicate(s) && Date.now() - started < timeoutMs) {
+    await page.waitForTimeout(every);
+    s = await state(page);
+  }
+  return s;
+}
+
+/** A machine-local point, on the page, in CSS pixels. */
+async function onPage(page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number }> {
+  return page.evaluate(
+    ([lx, ly, lz]) => {
+      const g = (globalThis as { game?: any }).game;
+      const root = g.world.arcade.clawMachine.placed.model.root;
+      root.updateWorldMatrix(true, true);
+      const v = root.localToWorld(new g.player.position.constructor(lx, ly, lz)).project(g.camera.camera);
+      return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
+    },
+    [x, y, z] as const,
+  );
+}
+
+async function boot(page: Page, path: string): Promise<void> {
+  // `?perf=1`: the game's own frame records ({@link watchFrames}).
+  await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1`);
+  await page.waitForFunction(
+    () => {
+      const g = (globalThis as { game?: any }).game;
+      const arcade = g?.world?.arcade;
+      return !!arcade?.clawMachine && arcade.playerIsInside && !arcade.isChanging;
+    },
+    undefined,
+    { timeout: BOOT_TIMEOUT_MS, polling: 250 },
+  );
+  // The door's iris and a few frames.
+  await page.waitForTimeout(1500);
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const inView = (box: Box, width: number, height: number): boolean => box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height;
+
+/** How much of the case she may hide, as a share of its box on screen (the coordinator's figure, #825). */
+const HER_OVER_CASE_MAX = 0.05;
+/** How far across the frame the case reaches, on the screen's narrower way for it, as a share: "fills the shot". */
+const CASE_FILLS = 0.75;
+
+/** An NDC box cut to the screen. */
+const onScreen = ([x0, x1, y0, y1]: readonly number[]): [number, number, number, number] => [
+  Math.max(-1, x0 ?? 0),
+  Math.min(1, x1 ?? 0),
+  Math.max(-1, y0 ?? 0),
+  Math.min(1, y1 ?? 0),
+];
+const area = ([x0, x1, y0, y1]: readonly number[]): number => Math.max(0, (x1 ?? 0) - (x0 ?? 0)) * Math.max(0, (y1 ?? 0) - (y0 ?? 0));
+
+/** The share of the case's box on screen that her drawn box covers: 0 when none of her is drawn. */
+function herOverCase(s: ClawState): number {
+  if (!s.herBox) return 0;
+  const glass = onScreen(s.caseBox);
+  const her = onScreen(s.herBox);
+  const both = [Math.max(glass[0], her[0]), Math.min(glass[1], her[1]), Math.max(glass[2], her[2]), Math.min(glass[3], her[3])];
+  const whole = area(glass);
+  return whole > 0 ? area(both) / whole : 1;
+}
+
+/** The case's reach across the frame, each way, as a share of the whole frame: (across, up). */
+function caseFill(s: ClawState): [number, number] {
+  const glass = onScreen(s.caseBox);
+  return [(glass[1] - glass[0]) / 2, (glass[3] - glass[2]) / 2];
+}
+
+/**
+ * **She hides none of the game, and the game fills the picture** — Jim asked
+ * for the camera to *"zoom in on the game"*, and the first close-up put her hat
+ * and hair over a third of the frame and half the glass. `fillAcross` asks the
+ * case to fill the frame's width (an upright phone); otherwise its width or its
+ * height, whichever the frame is narrower for.
+ */
+function gameInView(s: ClawState, label: string, fillAcross: boolean): void {
+  const covered = herOverCase(s);
+  const her = s.herBox ? `her box ${s.herBox.map((n) => n.toFixed(2)).join(', ')}` : 'she is not drawn';
+  say(covered < HER_OVER_CASE_MAX, `${label}: she hides ${(covered * 100).toFixed(1)}% of the case on screen (under ${HER_OVER_CASE_MAX * 100}%; case box ${s.caseBox.map((n) => n.toFixed(2)).join(', ')}, ${her})`);
+  const [across, up] = caseFill(s);
+  const fills = fillAcross ? across : Math.max(across, up);
+  say(fills >= CASE_FILLS, `${label}: the case fills the shot (${(across * 100).toFixed(0)}% of the width, ${(up * 100).toFixed(0)}% of the height; at least ${CASE_FILLS * 100}% ${fillAcross ? 'across' : 'one way'})`);
+}
+
+/** The visible action chip whose words include `text`, if one is showing. */
+async function chip(page: Page, text: string): Promise<Box | null> {
+  const chips = page.locator('.action-chip', { hasText: text });
+  const count = await chips.count();
+  for (let i = 0; i < count; i += 1) {
+    const box = await chips.nth(i).boundingBox();
+    if (box && box.width > 0 && box.height > 0 && (await chips.nth(i).isVisible())) return box;
+  }
+  return null;
+}
+
+async function waitChip(page: Page, text: string, timeoutMs: number): Promise<Box | null> {
+  const started = Date.now();
+  let box = await chip(page, text);
+  while (!box && Date.now() - started < timeoutMs) {
+    await page.waitForTimeout(100);
+    box = await chip(page, text);
+  }
+  return box;
+}
+
+/** The close-up has come in and holds, with the whole case on screen. */
+async function closeUpHolds(page: Page, label: string): Promise<ClawState> {
+  // Wall-clock, generously: the shot is solved a candidate eye a frame and
+  // eased in on the game's clock, and a software renderer on a loaded runner
+  // draws a few frames a second. On a real screen it is well under 2 s.
+  const started = Date.now();
+  const s = await until(page, (now) => now.camState === 'hold', CLOSE_UP_TIMEOUT_MS);
+  const took = ((Date.now() - started) / 1000).toFixed(1);
+  say(s.camState === 'hold', `${label}: the close-up came in and holds (camera ${s.camState} after ${took} s, zoom ${s.zoom.toFixed(2)})`);
+  say(s.caseReach[0] <= 1 && s.caseReach[1] <= 1, `${label}: the whole glass case is on screen (its corners reach ${s.caseReach[0].toFixed(2)}, ${s.caseReach[1].toFixed(2)} of the half-frame)`);
+  gameInView(s, `${label} close-up`, label === 'phone');
+  // The case has no ceiling (the Artist deleted it, hidden from above): an eye
+  // below its top, or one looking up, would see up through the roof.
+  say(
+    s.eyeY > CLAW_GLASS_TOP_Y && s.lookY < 0,
+    `${label}: the eye is above the case's top and looks down into it (eye ${s.eyeY.toFixed(2)} m up, the case's top ${CLAW_GLASS_TOP_Y} m; looking ${s.lookY.toFixed(2)} up)`,
+  );
+  return s;
+}
+
+/**
+ * Drops until she has won — `press` is how this player drops — with the dice
+ * loaded to `dice` (`ClawMachine.dice`), and checks the rounds went as the
+ * dice say they must: `slipFirst` (dice that would slip every grab) is one
+ * near miss then a win, the never-two-in-a-row rule; otherwise a win on the
+ * first drop. Every drop takes hold of a capsule (she aimed at the pile), the
+ * prize rises on screen, and the camera then comes home and lets her go.
+ *
+ * Each round is waited for against the state **before that drop**, never the
+ * state before the first: after a near miss the slip count has already moved,
+ * so measuring the second round against the first one's start finds it over
+ * before it has begun (the first cut of this did, and counted three drops).
+ */
+async function playToWin(page: Page, label: string, press: () => Promise<void>, shot: string, slipFirst: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    (globalThis as { game?: any }).game.world.arcade.clawMachine.dice = () => value;
+  }, slipFirst ? 0.999 : 0);
+  const before = await state(page);
+  let drops = 0;
+  let s = before;
+  let sawPrize: [number, number] | null = null;
+  const started = Date.now();
+  while (s.wins === before.wins && drops < 3 && Date.now() - started < ROUND_TIMEOUT_MS) {
+    const round = await state(page);
+    await press();
+    drops += 1;
+    // This drop has gone: the claw left its aim.
+    await until(page, (now) => now.phase !== 'aim' || now.drops > round.drops, ROUND_TIMEOUT_MS, 50);
+    // And its round has ended: the reveal, or aiming again after a near miss.
+    s = await until(page, (now) => now.wins > round.wins || now.saying.startsWith('You won') || now.phase === 'reveal' || (now.phase === 'aim' && now.slips > round.slips), ROUND_TIMEOUT_MS);
+    say(s.slips + s.wins > round.slips + round.wins || s.phase === 'reveal' || s.saying.startsWith('You won'), `${label}: drop ${drops} took hold of a capsule and finished (slips ${round.slips} → ${s.slips}, wins ${round.wins} → ${s.wins}, phase ${s.phase})`);
+    if (s.saying.startsWith('You won') || s.phase === 'reveal') {
+      // Every wait on the game is bounded by the round's own timeout, never a
+      // few seconds of wall clock: the capsule's trip down the chute and out of
+      // the door is game time, and on CI's software renderer it took longer
+      // than the 4 s this once allowed (reveal at 12:49:10.6, clause read at
+      // :15.3, "never shown", Checks shard 12 on eee2fe8e) — the prize, which
+      // stays up until the camera is home, simply had not opened yet. A round
+      // that ends without one still fails at once: she is let go.
+      s = await until(page, (now) => now.prize !== null || !now.playing, ROUND_TIMEOUT_MS, 50);
+      // Let it finish rising.
+      await page.waitForTimeout(500);
+      s = await state(page);
+      sawPrize = s.prize;
+      gameInView(s, `${label} reveal`, label === 'phone');
+      await page.screenshot({ path: `${SHOTS}/${shot}-reveal.png` });
+      s = await until(page, (now) => now.wins > before.wins, ROUND_TIMEOUT_MS);
+    } else if (s.phase === 'aim') {
+      s = await until(page, (now) => now.saying === 'Have another go!', ROUND_TIMEOUT_MS, 50);
+      say(s.saying === 'Have another go!' && s.phase === 'aim', `${label}: a near miss says so ("${s.saying}") and the claw is hers again (${s.phase})`);
+    }
+  }
+  const expected = slipFirst ? 2 : 1;
+  say(s.wins === before.wins + 1, `${label}: she won, in ${drops} drop${drops === 1 ? '' : 's'}`);
+  say(
+    drops === expected && s.slips === before.slips + expected - 1,
+    slipFirst
+      ? `${label}: dice that would slip every grab gave one near miss, then a win — never two misses in a row (${drops} drops, ${s.slips - before.slips} near miss)`
+      : `${label}: dice that never slip won on the first drop (${drops} drops, ${s.slips - before.slips} near misses)`,
+  );
+  say(
+    sawPrize !== null && Math.abs(sawPrize[0]) < 0.95 && Math.abs(sawPrize[1]) < 0.95,
+    `${label}: the prize rose on screen (${sawPrize ? `at ${sawPrize[0].toFixed(2)}, ${sawPrize[1].toFixed(2)}` : 'never shown'})`,
+  );
+  const home = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', ROUND_TIMEOUT_MS);
+  say(home.camState === 'idle', `${label}: the camera came home after the reveal (close-up ${home.camState})`);
+  say(!home.riding && !home.playing, `${label}: she was let go (riding ${home.riding}, playing ${home.playing})`);
+  say(home.herBox !== null, `${label}: she is drawn again once the camera is home`);
+  await page.waitForTimeout(800);
+  const settled = await state(page);
+  say(settled.zoom < 1.6, `${label}: the zoom is back to the park's (${settled.zoom.toFixed(2)})`);
+  const off = Math.hypot(settled.x - STAND.x, settled.z - STAND.z);
+  say(off < 0.25, `${label}: she is on the machine's stand spot (${off.toFixed(2)} m off it)`);
+}
+
+async function desktopRun(context: BrowserContext): Promise<void> {
+  console.log('desktop, 1280×800: walked up, played on the keyboard');
+  const page = await context.newPage();
+  page.on('pageerror', (error) => fail(`page error: ${error.message}`));
+  try {
+    await boot(page, '/arcade');
+    let s = await state(page);
+    const startDistance = Math.hypot(s.x - STAND.x, s.z - STAND.z);
+    say(startDistance > 3, `she starts across the room from the machine (${startDistance.toFixed(1)} m from its stand)`);
+
+    // Walk up: click the machine (selects it: outline and chip), then the chip (walks there and plays).
+    const machine = await onPage(page, 0, 1.4, 0);
+    await page.mouse.click(machine.x, machine.y);
+    s = await until(page, (now) => now.selected === PLAY_ZONE, 3000);
+    say(s.selected === PLAY_ZONE, `a click on the machine selects it (selected: ${s.selected})`);
+    say(s.outlined, 'the rainbow outline is drawn round it');
+    const play = await waitChip(page, 'Play', 3000);
+    say(play !== null, 'its "Play" chip shows');
+    await page.screenshot({ path: `${SHOTS}/desktop-1-selected.png` });
+    if (!play) return;
+    const linkedBefore = await programs(page);
+    await watchFrames(page);
+    await page.mouse.click(play.x + play.width / 2, play.y + play.height / 2);
+    s = await until(page, (now) => now.playing, 30_000);
+    say(s.playing, 'the chip walked her to the machine and started the game');
+    say(Math.hypot(s.x - STAND.x, s.z - STAND.z) < 0.25, `she is held on its stand spot (${Math.hypot(s.x - STAND.x, s.z - STAND.z).toFixed(2)} m off)`);
+    say(s.riding, 'she is held at the controls');
+
+    s = await closeUpHolds(page, 'desktop');
+    await page.screenshot({ path: `${SHOTS}/desktop-2-close-up.png` });
+    const hud = await page.locator('.claw-hud[data-show="true"]').count();
+    say(hud === 1, 'the words and the ✕ are showing');
+
+    // Screen-relative steering.
+    for (const [key, axis, sign] of [
+      ['ArrowRight', 0, 1],
+      ['ArrowUp', 1, 1],
+      ['ArrowLeft', 0, -1],
+      ['KeyS', 1, -1],
+    ] as const) {
+      const a = await state(page);
+      await page.keyboard.down(key);
+      await page.waitForTimeout(300);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(150);
+      const b = await state(page);
+      const along = (b.clawNdc[axis] - a.clawNdc[axis]) * sign;
+      const across = Math.abs(b.clawNdc[1 - axis] - a.clawNdc[1 - axis]);
+      say(along > 0.01 && across < along, `${key} moves the claw ${['right', 'up', 'left', 'down'][axis + (sign < 0 ? 2 : 0)]} on the screen (${along.toFixed(3)} that way, ${across.toFixed(3)} across)`);
+    }
+
+    await playToWin(
+      page,
+      'desktop',
+      async () => {
+        await until(page, (now) => now.phase === 'aim', ROUND_TIMEOUT_MS);
+        await page.keyboard.press('Space');
+      },
+      'desktop-3',
+      true,
+    );
+    await framesHeld(page, 'desktop');
+    await page.screenshot({ path: `${SHOTS}/desktop-4-home.png` });
+    const linkedAfter = await programs(page);
+    say(linkedAfter === linkedBefore, `no shader program is linked between Play and home, her dissolve included (${linkedBefore} before, ${linkedAfter} after)`);
+
+    // Free to walk off.
+    const still = await state(page);
+    await page.keyboard.down('ArrowDown');
+    await page.waitForTimeout(700);
+    await page.keyboard.up('ArrowDown');
+    const walked = await state(page);
+    say(Math.hypot(walked.x - still.x, walked.z - still.z) > 0.3, `she can walk away afterwards (${Math.hypot(walked.x - still.x, walked.z - still.z).toFixed(2)} m)`);
+
+    // Esc, then the ✕, each stop a game in progress.
+    for (const how of ['Esc', '✕'] as const) {
+      await boot(page, '/claw-machine');
+      const start = await waitChip(page, 'Play', 3000);
+      if (!start) {
+        fail(`${how}: no Play chip at /claw-machine`);
+        continue;
+      }
+      await page.keyboard.press('KeyE');
+      s = await until(page, (now) => now.camState === 'hold', CLOSE_UP_TIMEOUT_MS);
+      if (how === 'Esc') await page.keyboard.press('Escape');
+      else await page.locator('.claw-close button').click();
+      s = await until(page, (now) => !now.playing && !now.riding && now.camState === 'idle', ROUND_TIMEOUT_MS);
+      say(!s.playing && !s.riding && s.camState === 'idle', `${how} stops the game and the camera comes home (playing ${s.playing}, riding ${s.riding}, close-up ${s.camState})`);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function boxOf(page: Page, selector: string): Promise<Box | null> {
+  const box = await page.locator(selector).first().boundingBox();
+  return box && box.width > 0 ? box : null;
+}
+
+async function phoneRun(context: BrowserContext): Promise<void> {
+  console.log('phone, 390×844 upright: by touch alone');
+  const page = await context.newPage();
+  page.on('pageerror', (error) => fail(`page error: ${error.message}`));
+  try {
+    await boot(page, '/claw-machine');
+    let s = await state(page);
+    say(s.selected === PLAY_ZONE && s.outlined, `/claw-machine stands her at the machine, selected and outlined (selected: ${s.selected})`);
+    const play = await waitChip(page, 'Play', 3000);
+    say(play !== null && play.height >= MIN_BUTTON_PX, `the Play chip is thumb-sized (${play ? `${play.width.toFixed(0)}×${play.height.toFixed(0)}` : 'missing'} px)`);
+    await page.screenshot({ path: `${SHOTS}/phone-1-at-the-machine.png` });
+    if (!play) return;
+    const linkedBefore = await programs(page);
+    await watchFrames(page);
+    await page.touchscreen.tap(play.x + play.width / 2, play.y + play.height / 2);
+    s = await until(page, (now) => now.playing, 5000);
+    say(s.playing, 'a tap on Play starts the game');
+    await closeUpHolds(page, 'phone');
+
+    // The screen's furniture: on it, thumb-sized, clear of each other.
+    const close = await boxOf(page, '.claw-close button');
+    const words = await boxOf(page, '.claw-say');
+    const drop = await waitChip(page, 'Drop', 3000);
+    say(close !== null && close.width >= MIN_BUTTON_PX && close.height >= MIN_BUTTON_PX && inView(close, 390, 844), `the ✕ is on screen and thumb-sized (${close ? `${close.width.toFixed(0)}×${close.height.toFixed(0)}` : 'missing'})`);
+    say(drop !== null && drop.height >= MIN_BUTTON_PX && inView(drop, 390, 844), `the Drop chip is on screen and thumb-sized (${drop ? `${drop.width.toFixed(0)}×${drop.height.toFixed(0)}` : 'missing'})`);
+    say(words !== null && inView(words, 390, 844), 'the words are on screen');
+    if (close && words) say(!overlaps(close, words), 'the words keep clear of the ✕');
+    if (drop && words) say(!overlaps(drop, words), 'the words keep clear of the Drop chip');
+    if (drop && close) say(!overlaps(drop, close), 'the Drop chip keeps clear of the ✕');
+    await page.screenshot({ path: `${SHOTS}/phone-2-close-up.png` });
+
+    // Point with a finger: the claw goes to the spot under it, on the capsules' level.
+    for (const [tx, tz] of [
+      [0.3, 0.1],
+      [-0.3, -0.3],
+    ] as const) {
+      const at = await onPage(page, tx, 1.29, tz);
+      await page.touchscreen.tap(at.x, at.y);
+      s = await until(page, (now) => Math.hypot(now.clawX - tx, now.clawZ - tz) < 0.06, ROUND_TIMEOUT_MS);
+      say(Math.hypot(s.clawX - tx, s.clawZ - tz) < 0.06, `a tap on the picture sends the claw there (aimed at ${tx}, ${tz}; it went to ${s.clawX.toFixed(2)}, ${s.clawZ.toFixed(2)})`);
+    }
+    await page.screenshot({ path: `${SHOTS}/phone-3-aimed.png` });
+
+    await playToWin(
+      page,
+      'phone',
+      async () => {
+        const button = await waitChip(page, 'Drop', 10_000);
+        if (!button) {
+          fail('phone: no Drop chip to tap');
+          return;
+        }
+        await page.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2);
+      },
+      'phone-4',
+      false,
+    );
+    await framesHeld(page, 'phone');
+    await page.screenshot({ path: `${SHOTS}/phone-5-home.png` });
+    const linkedAfter = await programs(page);
+    say(linkedAfter === linkedBefore, `no shader program is linked between Play and home, her dissolve included (${linkedBefore} before, ${linkedAfter} after)`);
+  } finally {
+    await page.close();
+  }
+}
+
+const browser = await chromium.launch({ channel: 'chromium', headless: true });
+try {
+  if (ONLY !== 'phone') {
+    const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await desktopRun(desktop);
+    await desktop.close();
+  }
+  if (ONLY !== 'desktop') {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await phoneRun(phone);
+    await phone.close();
+  }
+} finally {
+  await browser.close();
+}
+
+console.log(`screenshots: ${SHOTS}`);
+if (failures.length > 0) {
+  console.error(`check:claw-machine-browser: ${failures.length} failure(s)`);
+  process.exit(1);
+}
+console.log('check:claw-machine-browser: the claw machine walks up, plays, wins and comes home, on a desktop and a phone');

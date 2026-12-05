@@ -1399,6 +1399,71 @@ kbd {
   pointer-events: auto;
 }
 
+/* The arcade's claw machine (#825), while she plays — `world/arcade/clawHud.ts`.
+
+   `.claw-touch` lies over the whole picture so a press or a drag on it
+   steers the claw instead of walking her or panning the view. It is the
+   first child of `#ui-root` and has no z-index of its own, so everything
+   else in the HUD — the Drop chip, the menu — is drawn over it and stays
+   pressable. Off, it takes no pointer at all.
+
+   `.claw-say` is one line of big friendly words at the top; `.claw-close`
+   is the same floating `.shop-close` the keyring rack's close-up uses. */
+.claw-touch {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.claw-touch[data-show='true'] {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.claw-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.claw-hud[data-show='true'] {
+  opacity: 1;
+}
+
+.claw-say {
+  position: absolute;
+  top: calc(1rem + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 9rem);
+  padding: 0.5rem 1.25rem;
+  border-radius: 999px;
+  border: 0.1875rem solid #fff;
+  background: var(--lgp-cream);
+  color: var(--lgp-ink);
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  text-align: center;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+}
+
+.claw-say[data-empty='true'] {
+  display: none;
+}
+
+.claw-close {
+  position: absolute;
+  top: calc(1rem + env(safe-area-inset-top));
+  right: calc(1rem + env(safe-area-inset-right));
+}
+
+.claw-hud[data-show='true'] .claw-close {
+  pointer-events: auto;
+}
+
 /* ---- the backpack drawer ---- */
 
 .backpack {
