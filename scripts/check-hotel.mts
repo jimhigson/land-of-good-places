@@ -63,6 +63,9 @@ import { circleBoundary } from '../src/world/boundary.ts';
 import { HotelCinematic, MIN_SHOT_DISTANCE } from '../src/world/hotel/cinematic.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
+import { visibleBounds, visibleReachXZ } from '../src/art/style/measure.ts';
+import { PET_KINDS } from '../src/art/models/pets.ts';
+import { JUMP_CLEARANCE_GRACE } from '../src/world/Collision.ts';
 import { BED_MATTRESS_TOP, STAIR_RAIL_RADIUS } from '../src/art/models/hotelAssets.ts';
 import {
   CAMERA_DISTANCE,
@@ -437,6 +440,14 @@ function deflection(worldX: number, worldZ: number): number {
 // answer for the furniture. (See `BOUNDARY_LEASH_REACH` in `Collision.ts`.)
 collision.setPlayBounds({ radius: 1e6, distanceToEdge: () => 1e6 });
 
+// The first pet statue where the corridor drew it, by name (`petStatue`), never
+// a typed spot: the row's pitch is derived from her width, and a literal here
+// went stale the last time it changed.
+hotel.hotelRoot.updateMatrixWorld(true);
+const firstStatue = new Vector3(NaN, NaN, NaN);
+hotel.hotelRoot.getObjectByName(`hotel.petStatue.${PET_KINDS[0]}`)?.getWorldPosition(firstStatue);
+if (Number.isNaN(firstStatue.x)) problems.push(`no corridor statue named hotel.petStatue.${PET_KINDS[0]} to probe`);
+
 const mustBeSolid: readonly [string, number, number][] = [
   // On the axis south of the arch (the imperial relayout) — the walk-through
   // runs entrance → statue medallion → under the arch, and you go round it.
@@ -468,7 +479,7 @@ const mustBeSolid: readonly [string, number, number][] = [
   // moves again, `dressBreakfast`'s table list is the owner to copy from.
   ['a breakfast table', BREAKFAST.originX - 6.4, BREAKFAST.originZ + 6.2],
   ['the buffet counter', BREAKFAST.originX + 1.5, BREAKFAST.originZ - 7.4],
-  ['a Floor 50 pet plinth', CORRIDOR.originX - 7.5, CORRIDOR.originZ - CORRIDOR.halfZ + 1.4],
+  ['a Floor 50 pet statue', firstStatue.x, firstStatue.z],
   ['a suite bedside table', SUITE.originX + (SUITE_BEDSIDE_X[0] ?? 0), SUITE.originZ + SUITE_BEDSIDE_Z],
 ];
 for (const [what, x, z] of mustBeSolid) {
@@ -526,7 +537,11 @@ const mustBeMountable: readonly [string, number, number, number][] = [
   ['a lobby sofa', LOBBY.originX + 5.9, LOBBY.originZ + 4.8 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT, SOFA_SEAT_TOP],
   ['the buffet counter', BREAKFAST.originX + 1.5, BREAKFAST.originZ - 7.4, BUFFET_TOP],
   ['a breakfast table', BREAKFAST.originX - 6.4, BREAKFAST.originZ + 6.2, 0.74],
-  ['a Floor 50 pet plinth', CORRIDOR.originX - 7.5, CORRIDOR.originZ - CORRIDOR.halfZ + 1.4, 0.4],
+  // Not a Floor 50 pet plinth, any more: a pet stands on its middle, and no
+  // child fits beside one (her radius and the slimmest pet's reach, the
+  // bunny's 0.46 m, are more than the plinth's 0.95), so its top was only ever
+  // reached by standing inside the pet (review of #801). Probe 34 walks and
+  // hops at every statue and holds her out of it.
 ];
 for (const [what, x, z, top] of mustBeMountable) {
   const atop = deflectionAt(x, top + 0.05, z);
@@ -5185,8 +5200,14 @@ function driveBody(seconds: number, dx: number, dz: number, hop = false, stopWhe
     if (stopWhen && frame % every === 0 && stopWhen()) return;
   }
 }
-/** Stands her on a spot by hand — raw, on purpose: the put-down rule would rightly refuse a pocket. */
+/**
+ * Stands her on a spot by hand — raw, on purpose: the put-down rule would
+ * rightly refuse a pocket. **Still**: her speed is zeroed too, or the last
+ * walk's run carries her off the spot in the settle (probe 34 measured her
+ * sliding 0.83 m off a start before this did so).
+ */
 function standBody(x: number, y: number, z: number): void {
+  trapBody.velocity.set(0, 0, 0);
   trapBody.position.set(x, y, z);
   trapBody.previousPosition.copy(trapBody.position);
   trapBody.launch(0);
@@ -5322,14 +5343,29 @@ function walkableFloor(room: HotelRoom): WalkableFloor | string {
 }
 /** How long she tries to walk out of a spot, each of {@link WALK_OUT_WAYS} ways. */
 const WALK_OUT_SECONDS = 3;
-const WALK_OUT_WAYS = 16;
-/** Can she walk out of `(x, y, z)` — sixteen ways, 3 s each, out as soon as she is on floor that walks out? */
+/**
+ * **The ways she tries to walk out: the eight the arrow keys give** — each key
+ * and each pair, along the camera's own ground axes (`trapCamera.right`,
+ * `.forward`), as `Player` maps them. A stick can aim between them, and the
+ * keys cannot, so a spot she leaves only at an in-between angle is a trap for
+ * a child at a keyboard. It was sixteen evenly spaced headings, and that is how
+ * the wedge behind two corridor statues on f8cc85b9 passed: at 67.5° she slid
+ * out over a plinth's step, where none of the keys' eight moved her out.
+ */
+const WALK_OUT_KEYS: readonly (readonly [number, number])[] = [
+  [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1],
+];
+const WALK_OUT_WAYS = WALK_OUT_KEYS.length;
+/** Can she walk out of `(x, y, z)` — the keys' eight ways, 3 s each, out as soon as she is on floor that walks out? */
 function walkOutOf(floor: WalkableFloor, x: number, y: number, z: number): number {
   for (let w = 0; w < WALK_OUT_WAYS; w += 1) {
     standBody(x, y, z);
-    const heading = (w / WALK_OUT_WAYS) * Math.PI * 2;
+    // Right and up on the keys, into the world along the camera's ground axes.
+    const [right, up] = WALK_OUT_KEYS[w]!;
+    const dx = right * trapCamera.right.x + up * trapCamera.forward.x;
+    const dz = right * trapCamera.right.z + up * trapCamera.forward.z;
     let out = false;
-    driveBody(WALK_OUT_SECONDS, Math.sin(heading), Math.cos(heading), false, () => {
+    driveBody(WALK_OUT_SECONDS, dx, dz, false, () => {
       out = floor.walksOut(trapBody.position.x, trapBody.position.y, trapBody.position.z);
       return out;
     });
@@ -5476,10 +5512,13 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
   const ENTRY_REACH = 3;
   const ENTRY_STARTS = 12;
   const ENTRY_SECONDS = 2;
+  /** How long the stick is held through an edge hop: a hop's whole flight, and a little on the far side. */
+  const EDGE_HOP_SECONDS = 1;
   interface Attack {
     readonly pockets: number;
     readonly cells: number;
     readonly tops: number;
+    readonly edgeHops: number;
     readonly tries: number;
     readonly endedCut: number;
     /** How many times, in all of it, a wedge let go of her (`Player`'s `WEDGE_SECONDS`). */
@@ -5546,7 +5585,30 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
         judge(`walking off the top at local ${localOf(room, cell.x, cell.y, cell.z)} heading ${(heading * 180 / Math.PI).toFixed(0)}°`);
       }
     }
-    return { pockets: pockets.length, cells: cut.length, tops: tops.length, tries, endedCut, rescued: trapBody.wedgeRescues - rescuesAtStart, traps };
+    // **Every edge of the floor, hopped at.** A pocket can be finer than this
+    // lattice — the wedge behind two corridor statues (re-review of f8cc85b9)
+    // is about 0.28 × 0.32 m of room for her centre, so no cell centre lands in
+    // it and the walks above are never aimed at it — but a hop at its mouth
+    // puts her in it. So from every cell of floor that walks out, toward every
+    // neighbouring cell that is not such floor, a hop with the stick held on.
+    const outAt = new Set(floor.out.map((cell) => `${Math.round(cell.x * 100)},${Math.round(cell.z * 100)}`));
+    let edgeHops = 0;
+    for (const cell of floor.out) {
+      if (near && Math.hypot(cell.x - near.x, cell.z - near.z) >= 3) continue;
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dz = -1; dz <= 1; dz += 1) {
+          if (dx === 0 && dz === 0) continue;
+          if (outAt.has(`${Math.round((cell.x + dx * NAV_CELL) * 100)},${Math.round((cell.z + dz * NAV_CELL) * 100)}`)) continue;
+          edgeHops += 1;
+          const len = Math.hypot(dx, dz);
+          standBody(cell.x, cell.y, cell.z);
+          driveBody(EDGE_HOP_SECONDS, dx / len, dz / len, true);
+          driveBody(0.5, 0, 0);
+          judge(`a hop from local ${localOf(room, cell.x, cell.y, cell.z)} heading ${((Math.atan2(dx, dz) * 180) / Math.PI).toFixed(0)}°`);
+        }
+      }
+    }
+    return { pockets: pockets.length, cells: cut.length, tops: tops.length, edgeHops, tries, endedCut, rescued: trapBody.wedgeRescues - rescuesAtStart, traps };
   };
 
   // CONTROL, before any room is read: a pen she hops into and cannot walk out of.
@@ -5612,7 +5674,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       const found = attack(floor, null);
       trapSummaries.push(
         `${room.space}: ${found.pockets} pocket(s) of floor she cannot walk out of (${(found.cells * NAV_CELL * NAV_CELL).toFixed(2)} m²), ` +
-          `${found.tops} top(s) to walk off; ${found.tries} tries, ${found.endedCut} ended off the floor that walks out, ` +
+          `${found.tops} top(s) to walk off, ${found.edgeHops} hop(s) at its edges; ${found.tries} tries, ${found.endedCut} ended off the floor that walks out, ` +
           `a wedge let go of her ${found.rescued} time(s), ${found.traps.length} trapped her`,
       );
       if (found.traps.length > 0) {
@@ -5630,6 +5692,230 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       '    (a pocket is aimed at only where a body fits at a lattice cell\'s centre; a nook narrower than that is reached ' +
       'only by the walks aimed at its neighbours, and a wedge there lets go of her — `Player`\'s WEDGE_SECONDS)\n',
   );
+}
+
+/**
+ * Probe 34: **a corridor statue is solid as drawn, whichever way she comes at
+ * it** (review of #801).
+ *
+ * The plinth was each statue's only solid, and at 0.4 m it is under the step
+ * she walks up, so she stepped onto the puff's plinth and stood 0.83 m from its
+ * axis, inside the puff. With a real `Player` on the built corridor, for every
+ * statue found by name in the drawn corridor (`hotel.petStatue.<kind>`, built by
+ * `petStatue`), never typed here:
+ *
+ * - **the pet as drawn**: how far it reaches from its axis (`visibleReachXZ` on
+ *   the figure stood on the plinth — the drawing, not the collider) and its
+ *   drawn top;
+ * - **she walks at its axis** from 2 m out, and **hops at it** from 1.75 m
+ *   out (onto the plinth, as the review did), on five bearings across the open
+ *   side, ±30° (the wall is behind it, and the gaps between plinths are
+ *   narrower than she is), the stick held toward the axis for 2 s;
+ * - on **every frame** her feet are under the pet's top by more than the jump's
+ *   grace, her centre keeps her radius clear of the pet, less 2 cm for the
+ *   solver's give;
+ * - **every hop ends somewhere she can walk away from**: at a statue, and
+ *   **into every gap between two statues**, from its mouth — walked up to it,
+ *   then a hop with the stick held on into it, straight and ±15°. The re-review
+ *   of f8cc85b9 found the gap: 1.10 m between two plinths' solids, and she is
+ *   1.24 m wide, so one hop put her in the wedge behind it, against the wall,
+ *   where no walk moved her at all. "Walk away" is probe 33's answer
+ *   (`walkOutOf`): onto floor that walks out to the room's way out;
+ * - **the pet stays inside its footprint**: the drawn pet's reach is no more
+ *   than the keep-out disc `HotelProps` registered for it, the footprint
+ *   doorways and guests keep clear of.
+ *
+ * **The control, first**: the same marches aimed at open floor 1.6 m into the
+ * corridor in front of each statue must arrive within 0.1 m of it, so a statue
+ * stopping her is the statue's doing, not a march that never got there. And
+ * every march must start where it says: a start with something on it puts her
+ * down elsewhere, and that march is not the one described. Both caught the
+ * first draft: she was stood on her start still carrying the last march's
+ * speed, and slid as far as 0.83 m off it.
+ */
+{
+  const STATUE_PREFIX = 'hotel.petStatue.';
+  const GIVE = 0.02;
+  const corridorShell = hotel.hotelRoot.children.find((child) => child.name === `hotel:${CORRIDOR.space}`);
+  const statues: { kind: string; x: number; z: number; reach: number; top: number }[] = [];
+  corridorShell?.updateMatrixWorld(true);
+  corridorShell?.traverse((object) => {
+    if (!object.name.startsWith(STATUE_PREFIX)) return;
+    const figure = object.children.find((child) => !(child instanceof Mesh));
+    if (!figure) return;
+    const at = object.getWorldPosition(new Vector3());
+    statues.push({
+      kind: object.name.slice(STATUE_PREFIX.length),
+      x: at.x,
+      z: at.z,
+      reach: visibleReachXZ(figure),
+      top: figure.position.y + visibleBounds(figure).top,
+    });
+  });
+  if (statues.length !== PET_KINDS.length) {
+    problems.push(
+      `probe 34: found ${statues.length} corridor statue(s) named ${STATUE_PREFIX}<kind> where PET_KINDS has ${PET_KINDS.length} — ` +
+        'the probe cannot find what it measures',
+    );
+  } else {
+    const corridorFloor = walkableFloor(CORRIDOR);
+    if (typeof corridorFloor === 'string') problems.push(`probe 34: ${corridorFloor}`);
+    collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, CORRIDOR.originX, CORRIDOR.originZ));
+    /** Hops that left her somewhere no walk gets her out of. */
+    const stranded: string[] = [];
+    let judged = 0;
+    /** After a hop: can she walk away from where it put her (probe 33's `walkOutOf`)? */
+    const walksAway = (what: string): void => {
+      if (typeof corridorFloor === 'string') return;
+      judged += 1;
+      const { x, y, z } = trapBody.position.clone();
+      if (corridorFloor.walksOut(x, y, z) || walkOutOf(corridorFloor, x, y, z) >= 0) return;
+      stranded.push(`${what} leaves her at /spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}, and no walk of ${WALK_OUT_WAYS} ways gets her out`);
+    };
+    const bearings = [-30, -15, 0, 15, 30].map((degrees) => (degrees * Math.PI) / 180);
+    const marches = [
+      { how: 'walks', from: 2, hop: false },
+      { how: 'hops', from: 1.75, hop: true },
+    ] as const;
+    /** Where {@link march}'s closest frame had her, as a link that stands her there. */
+    let closestAt = '';
+    /** One march at (`tx`, `tz`) from `from` m out along `bearing`: the closest her centre came on any frame her feet were under `under`. */
+    /** Marches whose start was not where she was stood: something was there, so the march is not the one described. */
+    const misplaced: string[] = [];
+    const march = (tx: number, tz: number, bearing: number, from: number, hop: boolean, under: number): number => {
+      const startX = tx + Math.sin(bearing) * from;
+      const startZ = tz + Math.cos(bearing) * from;
+      standBody(startX, 0, startZ);
+      const off = Math.hypot(trapBody.position.x - startX, trapBody.position.z - startZ);
+      if (off > 0.05) {
+        misplaced.push(`local (${(startX - CORRIDOR.originX).toFixed(2)}, ${(startZ - CORRIDOR.originZ).toFixed(2)}) put her ${off.toFixed(2)} m away`);
+      }
+      let closest = Infinity;
+      closestAt = 'never under';
+      const look = (): boolean => {
+        const gap = Math.hypot(trapBody.position.x - tx, trapBody.position.z - tz);
+        if (trapBody.position.y < under && gap < closest) {
+          closest = gap;
+          const { x, y, z } = trapBody.position;
+          closestAt = `/spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;
+        }
+        return false;
+      };
+      look();
+      driveBody(2, -Math.sin(bearing), -Math.cos(bearing), hop, look, 1);
+      return closest;
+    };
+    // The control: open floor 1.6 m in front of each statue.
+    let controlWorst = 0;
+    let controlWorstLine = 'none';
+    for (const statue of statues) {
+      for (const bearing of bearings) {
+        for (const { how, from, hop } of marches) {
+          const closest = march(statue.x, statue.z + 1.6, bearing, from, hop, Infinity);
+          if (closest > controlWorst) {
+            controlWorst = closest;
+            controlWorstLine =
+              `she ${how} at open floor 1.6 m in front of the ${statue.kind} statue from ${from} m out on a bearing of ` +
+              `${((bearing * 180) / Math.PI).toFixed(0)}° and gets no nearer than ${closest.toFixed(2)} m, closest at ${closestAt}`;
+          }
+        }
+      }
+    }
+    const controlled = controlWorst <= 0.1 && misplaced.length === 0;
+    if (controlWorst > 0.1) {
+      problems.push(
+        `probe 34 CONTROL FAILED: ${controlWorstLine}, so a march stopping short of a statue would say nothing about the statue`,
+      );
+    }
+    const inside: string[] = [];
+    let worstMargin = Infinity;
+    let worstLine = 'none';
+    let counted = 0;
+    for (const statue of statues) {
+      const keep = statue.reach + PLAYER_RADIUS;
+      for (const bearing of bearings) {
+        for (const { how, from, hop } of marches) {
+          counted += 1;
+          const closest = march(statue.x, statue.z, bearing, from, hop, statue.top - JUMP_CLEARANCE_GRACE);
+          const margin = closest - keep;
+          const line =
+            `she ${how} at the ${statue.kind} statue from ${from} m out on a bearing of ${((bearing * 180) / Math.PI).toFixed(0)}° ` +
+            `and comes within ${closest.toFixed(3)} m of its axis, against its reach ${statue.reach.toFixed(3)} m and her radius ` +
+            `${PLAYER_RADIUS} m (${(margin * 100).toFixed(1)} cm)`;
+          if (margin < worstMargin) {
+            worstMargin = margin;
+            worstLine = line;
+          }
+          if (margin < -GIVE) inside.push(`${line} — inside the ${statue.kind}, at ${closestAt}`);
+          if (hop) {
+            driveBody(0.5, 0, 0);
+            walksAway(`a hop at the ${statue.kind} statue from ${from} m out on a bearing of ${((bearing * 180) / Math.PI).toFixed(0)}°`);
+          }
+        }
+      }
+    }
+    // Into every gap between two statues, from its mouth: walked up to it, then
+    // a hop with the stick held on into it.
+    const row = [...statues].sort((a, b) => a.x - b.x);
+    let gapHops = 0;
+    let narrowest = Infinity;
+    for (let i = 0; i + 1 < row.length; i += 1) {
+      const a = row[i]!;
+      const b = row[i + 1]!;
+      const midX = (a.x + b.x) / 2;
+      const midZ = (a.z + b.z) / 2;
+      // The gap between the two solids, measured: from the middle, out along
+      // the row each way until a body of no size meets something solid.
+      let half = 0;
+      for (; half < 3; half += 0.005) {
+        bodyProbe.set(midX + half, 0.1, midZ);
+        if (collision.deepestSolidOverlap(bodyProbe, 0, 0) > 0) break;
+      }
+      narrowest = Math.min(narrowest, 2 * half);
+      for (const lean of [-15, 0, 15].map((degrees) => (degrees * Math.PI) / 180)) {
+        gapHops += 1;
+        standBody(midX, 0, midZ + 1.4);
+        driveBody(1.5, Math.sin(lean), -Math.cos(lean));
+        driveBody(1.5, Math.sin(lean), -Math.cos(lean), true);
+        driveBody(0.5, 0, 0);
+        walksAway(
+          `a hop into the gap between the ${a.kind} and ${b.kind} statues (${(2 * half).toFixed(2)} m between their solids, she is ` +
+            `${(2 * PLAYER_RADIUS).toFixed(2)} m wide) from its mouth, leaning ${((lean * 180) / Math.PI).toFixed(0)}°`,
+        );
+      }
+    }
+    // The pet inside its footprint: the keep-out disc `HotelProps` registered at
+    // each statue, against the drawn pet's reach.
+    const overhangs: string[] = [];
+    for (const statue of statues) {
+      const disc = hotel.propKeepOuts.find(
+        (keepOut) =>
+          keepOut.room === CORRIDOR &&
+          Math.hypot(CORRIDOR.originX + keepOut.x - statue.x, CORRIDOR.originZ + keepOut.z - statue.z) < 0.01,
+      );
+      if (!disc) overhangs.push(`the ${statue.kind} statue has no keep-out registered at its own spot`);
+      else if (statue.reach > disc.radius + 1e-6) {
+        overhangs.push(`the ${statue.kind} reaches ${statue.reach.toFixed(3)} m from its axis, past its ${disc.radius.toFixed(3)} m footprint`);
+      }
+    }
+    if (overhangs.length > 0) problems.push(`probe 34: a statue's pet is wider than its footprint — ${overhangs.join('; ')}`);
+    if (stranded.length > 0) {
+      problems.push(`probe 34: ${stranded.length} of ${judged} hops at the corridor statues strand her:\n      ${stranded.join('\n      ')}`);
+    }
+    if (inside.length > 0) {
+      problems.push(`probe 34: ${inside.length} of ${counted} marches at a corridor statue put her inside the pet:\n      ${inside.join('\n      ')}`);
+    }
+    if (misplaced.length > 0) {
+      problems.push(`probe 34: ${misplaced.length} march(es) could not start where they say — ${misplaced.slice(0, 4).join('; ')}`);
+    }
+    collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ));
+    process.stderr.write(
+      `probe 34 statues — ${controlled ? `${statues.length} statues, ${counted} marches (a walk and a hop on ${bearings.length} bearings each)` : 'ASSERTS NOTHING: the control failed'}; ` +
+        `closest: ${worstLine}; control: marches at open floor came within ${controlWorst.toFixed(3)} m of it; ` +
+        `${gapHops} hops into the ${row.length - 1} gaps (narrowest ${narrowest.toFixed(2)} m between solids, she is ${(2 * PLAYER_RADIUS).toFixed(2)} m wide); ` +
+        `${judged} hops judged, ${stranded.length} stranded her; every pet inside its footprint: ${overhangs.length === 0 ? 'yes' : 'NO'}\n`,
+    );
+  }
 }
 
 // ----------------------------------------------------------------- report

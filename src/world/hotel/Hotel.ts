@@ -27,6 +27,8 @@ import { spaceAt, SPACE_GARDEN } from '../spaces';
 import { SpaceManager } from '../SpaceManager';
 import { yAtAltitude } from '../terrain';
 import { HOTEL_INTERIOR } from '../interiors';
+import { LAZY_BODIES } from '../building/shops/catalogue';
+import type { LazyPart } from '../LazyPart';
 import type { WayOut } from '../wayOut';
 import type { HotelDeps, HotelInterior, PetParadeLink } from './interior';
 
@@ -74,6 +76,15 @@ const AUTO_DOOR_SECONDS = 1.2;
  * the door's job, behind its iris, so walking up costs nothing on screen.
  */
 const HOTEL_PREFETCH_RADIUS = 24;
+
+/**
+ * **What the interior needs before it can be built**: its own chunk, and the
+ * body of every companion that is a lazy file (Keeb-Kerb's, #799) — its
+ * statues stand one of every pet, and its beds are measured off every
+ * companion (`petBedFit`), so neither can be built from a body still on its
+ * way. The boot preloads the same list for a save inside (`interiorsToPreload`).
+ */
+const HOTEL_PARTS: readonly LazyPart<unknown>[] = [HOTEL_INTERIOR, ...LAZY_BODIES];
 
 /** What the door says when the interior could not be fetched. */
 const DOOR_REFUSED_LINE = 'The hotel is still getting your room ready — try again in a moment!';
@@ -259,13 +270,13 @@ export class Hotel implements GameSystem {
    */
   furnish(): Promise<void> {
     if (this.interior) return Promise.resolve();
-    return HOTEL_INTERIOR.load().then(() => this.furnishIfLoaded());
+    return Promise.all(HOTEL_PARTS.map((part) => part.load())).then(() => this.furnishIfLoaded());
   }
 
   private furnishIfLoaded(): void {
     if (this.interior) return;
     const module = HOTEL_INTERIOR.loaded;
-    if (!module) return;
+    if (!module || !HOTEL_PARTS.every((part) => part.loaded !== null)) return;
     const late = this.onLateResidents;
     const interior = this.collision.ownedBy('hotel', () =>
       new module.HotelInterior(this.collision, this.controls, this.surfaces, this.deps, {
@@ -657,9 +668,11 @@ export class Hotel implements GameSystem {
     // walking up costs nothing; the door then builds it behind its iris
     // without waiting on the network.
     if (!this.interior && Math.hypot(player.position.x - this.facadeX, player.position.z - this.facadeZ) < HOTEL_PREFETCH_RADIUS) {
-      HOTEL_INTERIOR.load().catch(() => {
-        // The door asks again, and says so if it still cannot.
-      });
+      for (const part of HOTEL_PARTS) {
+        part.load().catch(() => {
+          // The door asks again, and says so if it still cannot.
+        });
+      }
     }
     if (!this.spaces.isChanging && !player.riding) this.checkTowerDoor(player);
   }

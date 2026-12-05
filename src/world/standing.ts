@@ -361,6 +361,24 @@ function stepBeyondRefusedDrop(
 }
 
 /**
+ * **How far ahead a stride of `stride` metres looks for a step up**:
+ * {@link STEP_LOOKAHEAD}, or her front edge plus the stride itself, whichever
+ * is further. The verdict is asked once a stride, before the stride is taken,
+ * so it has to see as far as the stride will carry her.
+ *
+ * A hand's breadth is more than a walk covers in a frame (0.12 m at 60 fps),
+ * and that is all the old lookahead was sized for. A dash stride is up to
+ * `DASH_STRIDE` (0.5 m). One that starts 0.81 m from a kerb's face did not
+ * see the kerb at 0.72 m and walked her body into it: `Player.blocked`, a
+ * walk for `DASH_RECOVER_SECONDS`, and a dash 0.29 s late (`check:tap-dash`,
+ * seed 0, the kerb at (25.5, -38.35), 4.37 s door to door). Asked from her
+ * front edge plus the stride, the same stride climbs the kerb as a walk does.
+ */
+export function stepLookahead(stride: number): number {
+  return Math.max(STEP_LOOKAHEAD, PLAYER_RADIUS + stride);
+}
+
+/**
  * **Is she walking straight into a solid she can step up onto?** — a top
  * within one step of the surface she stands on, under any point of the
  * stretch from her middle to just past her front edge in the direction she is
@@ -409,15 +427,21 @@ export function walkingOntoStep(
    * way (QA on PR #722, round three).
    */
   feetAt?: (x: number, z: number) => number,
+  /** How far ahead of her middle to look: {@link stepLookahead} of the stride she is about to take. */
+  lookahead = STEP_LOOKAHEAD,
 ): boolean {
   if (!collision.anyTopToStandOn()) return false;
   let carry = carryFrom(x, z, reference);
-  if (feetAt && collision.faceMeetAhead(x, z, dirX, dirZ, STEP_LOOKAHEAD, PLAYER_RADIUS, reference, STEP_ABOVE, MAX_AUTO_HOP_HEIGHT, meetScratch)) {
+  if (feetAt && collision.faceMeetAhead(x, z, dirX, dirZ, lookahead, PLAYER_RADIUS, reference, STEP_ABOVE, MAX_AUTO_HOP_HEIGHT, meetScratch)) {
     const there = feetAt(meetScratch.x, meetScratch.z);
     if (Number.isFinite(there) && Math.abs(riseBetween(x, reference, z, meetScratch.x, there, meetScratch.z)) <= BUILDING_STEP_UP) carry = carryFrom(meetScratch.x, meetScratch.z, there);
   }
-  for (let i = 1; i <= samples; i += 1) {
-    const along = (STEP_LOOKAHEAD * i) / samples;
+  // About as closely spaced over a longer stretch as over the old one, so a
+  // narrow top (the foyer log, ±0.2 m) is never stepped between; and a single
+  // sample (`check:solids`' `single-step` proof, the far end alone) stays one.
+  const count = Math.max(samples, Math.round((samples * lookahead) / STEP_LOOKAHEAD));
+  for (let i = 1; i <= count; i += 1) {
+    const along = (lookahead * i) / count;
     const aheadX = x + dirX * along;
     const aheadZ = z + dirZ * along;
     const from = carry(aheadX, aheadZ);
