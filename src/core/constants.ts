@@ -1074,6 +1074,16 @@ export function cameraViewHalfHeight(aspect: number): number {
  */
 export const CAMERA_ZOOM_MIN = 0.42;
 export const CAMERA_ZOOM_MAX = 5.5;
+/**
+ * **How tight a composed shot may frame** — above {@link CAMERA_ZOOM_MAX},
+ * which stays the pinch's and the wheel's: a close-up chosen for her is not a
+ * zoom she can reach for everywhere. Only a shot that asks to fill its frame
+ * (`ShotRules.fill`) goes past the pinch's ceiling; every other shot is still
+ * held to it by its own solver. The claw machine's case asks 8.0–9.3 on a
+ * 1280×800 screen (#825, measured), and an eye that would need more than this
+ * is turned down, never clamped short.
+ */
+export const CAMERA_SHOT_ZOOM_MAX = 10;
 export const CAMERA_ZOOM_STEP = 0.16;
 
 /** Distance the camera sits back from its target (affects clipping only). */

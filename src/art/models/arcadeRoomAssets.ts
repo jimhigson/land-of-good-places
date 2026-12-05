@@ -160,7 +160,7 @@ const INK = hexToCss(PALETTE.ink);
 /** The park's display face for a painted sign (`style.css`'s round fat one first). */
 const FACE = '900 %PX%px "Baloo 2", "Arial Rounded MT Bold", "Nunito", "Arial Black", sans-serif';
 
-function canvasOf(width: number, height: number, fill: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+export function canvasOf(width: number, height: number, fill: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -175,7 +175,7 @@ function canvasOf(width: number, height: number, fill: number): { canvas: HTMLCa
 }
 
 /** Text fitted to `maxWidth`, inked round its edge so it reads over anything. */
-function words(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, maxWidth: number, colour: number): void {
+export function words(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, maxWidth: number, colour: number): void {
   let size = Math.round(px);
   ctx.font = FACE.replace('%PX%', String(size));
   while (ctx.measureText(text).width > maxWidth && size > 8) {
@@ -192,7 +192,7 @@ function words(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.fillText(text, x, y);
 }
 
-function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, colour: number): void {
+export function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, colour: number): void {
   ctx.beginPath();
   for (let i = 0; i < 10; i += 1) {
     const angle = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -392,7 +392,7 @@ function once(paint: () => CanvasTexture): CanvasTexture {
   return texture;
 }
 
-function finish(canvas: HTMLCanvasElement): CanvasTexture {
+export function finish(canvas: HTMLCanvasElement): CanvasTexture {
   const texture = planarUvCanvasTexture(canvas);
   texture.anisotropy = 8;
   return markShared(texture);

@@ -325,7 +325,22 @@ export class ViewWarmup {
   add(scene: Scene, camera: Camera, reach?: WarmReach | 'whole'): void {
     // `'whole'`: a little world of its own (a curtain game's), every part of
     // which is drawn soon — all of it, shown or not.
-    const objects = reach === 'whole' ? everythingIn(scene, camera) : drawnBy(scene, camera, reach);
+    this.compileObjects(reach === 'whole' ? everythingIn(scene, camera) : drawnBy(scene, camera, reach), scene, camera);
+  }
+
+  /**
+   * **These subtrees, whole, shown or not**, lit as `scene` is — a material
+   * state switched into during play (`boot/shaderWarmup.ts`'s `WarmVariant`),
+   * compiled while its `during` has it switched on: her dissolve for the claw
+   * machine's close-up (`art/style/modelFade.ts`).
+   */
+  addRoots(roots: readonly Object3D[], scene: Scene, camera: Camera): void {
+    const objects: Object3D[] = [];
+    for (const root of roots) root.traverse((object) => objects.push(object));
+    this.compileObjects(objects, scene, camera);
+  }
+
+  private compileObjects(objects: readonly Object3D[], scene: Scene, camera: Camera): void {
     const programsBefore = this.renderer.info.programs?.length ?? 0;
     const started = performance.now();
     const compiled = this.renderer.compile(new ObjectList(objects), camera, scene);

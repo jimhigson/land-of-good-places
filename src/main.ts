@@ -43,6 +43,7 @@ import { parkStamp } from './world/prebuilt/parkFileStore';
 import { askForOrientationOnFirstGesture } from './core/deviceOrientationLook';
 import { BOOKS, bookById } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
+import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { installChunkImporter } from './world/lazyChunks';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
 
@@ -412,6 +413,10 @@ type DeepLink =
    * stands her at that room-local spot instead (`world/arcade/layout.ts`: +X
    * east, +Z towards the camera, the door in the south wall). Read by
    * `Game.enterArcadeSpawn`.
+   *
+   * `/claw-machine` (#825) is the same kind, standing her at the claw
+   * machine's controls facing the glass (`ARCADE_CLAW_STAND`, the room's one
+   * owner of that spot), where its "Play" chip is offered.
    */
   | { readonly kind: 'arcade'; readonly at?: { readonly x: number; readonly z: number; readonly facing?: number } }
   /**
@@ -444,6 +449,7 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (pathname === '/library') return parseLibraryLink(search);
   if (pathname === '/book') return parseBookLink(search);
   if (pathname === '/arcade') return parseArcadeLink(search);
+  if (pathname === '/claw-machine') return { kind: 'arcade', at: ARCADE_CLAW_STAND };
   if (pathname === '/keeb-kerb') return parseKeebKerbLink(search);
   return null;
 }
