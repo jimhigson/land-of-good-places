@@ -159,6 +159,25 @@ const NAMES_KEPT = 4;
 export const SLOWEST_KEPT = 8;
 
 const COMPLETION_STATUS_KHR = 0x91b1;
+
+/**
+ * **The context's calls that can wait on the GPU process**, by the bucket the
+ * attribution times them into (the list above, in prose). One owner: the
+ * attribution wraps exactly these, and `check:claw-machine-browser` holds a
+ * frame's time blocked in them against the frame, where its thread clock
+ * cannot see it. `getProgramParameter` is in none of the buckets: it is timed
+ * apart, since one of its questions (`COMPLETION_STATUS_KHR`) never waits.
+ */
+export const GL_WAITING_CALLS = {
+  /** A program's or shader's status: what blocks until a link is done. */
+  status: ['getProgramInfoLog', 'getShaderInfoLog', 'getShaderParameter'],
+  /** The rest of a program's first use: a round trip each. */
+  introspection: ['getActiveUniform', 'getUniformLocation', 'getActiveAttrib', 'getAttribLocation', 'getUniformBlockIndex'],
+  /** Asking for a link or a compile: the whole of it where it is not parallel. */
+  requests: ['linkProgram', 'compileShader'],
+  /** Every other question the GPU process must answer before the call returns. */
+  sync: ['getParameter', 'getError', 'checkFramebufferStatus', 'readPixels', 'finish', 'clientWaitSync', 'getBufferSubData'],
+} as const;
 const ACTIVE_UNIFORMS = 0x8b86;
 const ACTIVE_ATTRIBUTES = 0x8b89;
 
@@ -600,14 +619,15 @@ export class FrameAttribution {
       else self.noteStatus(ms);
       return result;
     };
-    for (const name of ['getProgramInfoLog', 'getShaderInfoLog', 'getShaderParameter']) {
+    for (const name of GL_WAITING_CALLS.status) {
       timed(name, (ms) => self.noteStatus(ms));
     }
-    for (const name of ['getActiveUniform', 'getUniformLocation', 'getActiveAttrib', 'getAttribLocation', 'getUniformBlockIndex']) {
+    for (const name of GL_WAITING_CALLS.introspection) {
       timed(name, (ms) => self.add('introspectMs', 'introspectCalls', ms));
     }
-    timed('linkProgram', (ms) => self.add('linkRequestMs', 'linkRequests', ms));
-    timed('compileShader', (ms) => self.add('shaderCompileMs', 'shaderCompiles', ms));
+    const [link, compile] = GL_WAITING_CALLS.requests;
+    timed(link, (ms) => self.add('linkRequestMs', 'linkRequests', ms));
+    timed(compile, (ms) => self.add('shaderCompileMs', 'shaderCompiles', ms));
 
     for (const name of ['texImage2D', 'texSubImage2D', 'texImage3D', 'texSubImage3D', 'compressedTexImage2D', 'compressedTexSubImage2D']) {
       timedUpload(name, true);
@@ -637,7 +657,7 @@ export class FrameAttribution {
       self.noteBuffer(performance.now() - started, length ? length * element : byteLengthOf(data));
     };
 
-    for (const name of ['getParameter', 'getError', 'checkFramebufferStatus', 'readPixels', 'finish', 'clientWaitSync', 'getBufferSubData']) {
+    for (const name of GL_WAITING_CALLS.sync) {
       timed(name, (ms) => self.add('syncQueryMs', 'syncQueries', ms));
     }
     // Six hundred a frame: two clock reads each and no garbage (`timed`).
