@@ -273,3 +273,39 @@ Summarise a dir with scratchpad `summ.sh <dir>`.
     step-high piece). Seed 11 is held by the refused-drop rule; seed 2 by the bar.
 - Clause 9 step-or-hop on seeds 3 and 8 (stone walls at 0.59 m, the clause's threshold):
   new against main; main fails seed 14 in the same way. Not analysed further.
+
+### 16-seed result on 3aba607c (posted on the PR as comment 7464906097)
+
+| Seed | Sunny Side walk-in | Bluebell Halt walk-in | Jumping on it | Jumping on it, 51551780 (before the give-back) | main 4be0c05d (walk-in SS / BH / jump) |
+|---|---|---|---|---|---|
+| 0 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 1 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 2 | ✓ | **✗ 0.11 m inside** a 0.60 m piece | ✓ | ✓ | ✓ ✓ ✓ |
+| 3 | ✓ | ✓ (406ae569: ✗ 0.56 m) | ✓ | ✓ | ✓ ✓ ✓ |
+| 4 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 5 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 6 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 7 | ✓ | ✓ | **✗** engine roofs 1.54 and 2.03 m: not on it | ✗ the same two, plus carriages 2 and 3 | ✓ ✓ ✓ |
+| 8 | ✓ | ✓ | ✓ | ✗ the ratchet | ✓ ✓ ✓ |
+| 9 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 10 | ✓ | ✓ | **✗** engine roof 1.90 m: not on it | ✗ the same | ✓ ✓ ✓ |
+| 11 | ✓ | **✗ 0.46 m inside** a 0.59 m piece (main's own, the same number) | ✓ | ✗ carriage 2 | ✓ **✗ 0.46 m** ✓ |
+| 12 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 13 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 14 | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+| 15 | ✓ | ✓ | **✗** engine roof 1.96 m: not on it | ✗ the same | ✓ ✓ ✓ |
+
+The other red clauses (the census clauses are skipped, and fail as a result, so they are left out):
+
+- **New against main, and mine:** clause 9 step-or-hop. A wall at 0.59 m, walked at outward, is hopped instead of stepped:
+  - seed 3: stone wall at (-23.2, 31.9);
+  - seed 8: stone wall at (35.8, -61.2);
+  - seed 14: wooden wall at (-55.1, -8.9), at 30 fps sprinting. This also fails "every face got one answer on every frame clock".
+
+  51551780 has these too, so the give-back did not cause them. They have not been root-caused.
+- **Red on both:** seed 5 "known failure bridgeWedge did not happen"; seed 11 "riders are solid"; seed 14's 0.42 m wall at (22.4, 62.6).
+- **Red on main only:** seed 1 "a child of the crowd" (the train stops 0.65 m short); seed 10 "dropped into a slot beside it".
+
+- Next, unless the coordinator rules otherwise: root-cause clause 9 on the 0.59 m walls on seeds 3, 8 and 14. Each wall is walked at outward. Reproduce with `/spawn?pos=-21.0,31.9&seed=3`, walking at -x.
+- The engine roof on seeds 7, 10 and 15 waits for a ruling: either (a) the clause asks a place at least 5 cm in from the top's edge (the permission classifier refused that edit), or (b) the train's pieces lean with the planet's up.
+- Filed #871: the check:keeb-kerb-pet-browser flake (one catch saved two pets), seen once on 51551780.
