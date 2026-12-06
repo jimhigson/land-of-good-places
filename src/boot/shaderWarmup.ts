@@ -292,8 +292,8 @@ export class ShaderWarmup {
       this.depthTarget = null;
       this.phaseValue = this.options.finish ? 'link' : 'done';
       // Every program there is by now, not only the ones made here: a cover's
-      // own view warm-up (`core/viewWarmup.ts`) made the view's first, and
-      // only those the cover's frames drew have had their first use.
+      // own view warm-up (`core/viewWarmup.ts`) made the view's first (and has
+      // used them once; asking again costs nothing).
       this.finishing = ((this.renderer.info?.programs ?? []) as unknown as Program[]).filter(live);
       this.linking = this.finishing.slice();
     }
