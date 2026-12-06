@@ -1,9 +1,9 @@
-import type { Group, Object3D } from 'three';
-import type { CollisionWorld } from '../Collision';
+import type { BoxGeometry, CylinderGeometry, Group, Mesh, Object3D } from 'three';
+import type { CollisionWorld, DrawnSolid } from '../Collision';
 import type { MovingPlatform } from '../building/surfaces';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { doorwayClearanceZones, type DoorwayZone, type HotelRoom } from './layout';
-import type { PropPart } from '../measuredTop';
+import { measureTop, type PropPart } from '../measuredTop';
 
 /**
  * **Putting a thing in a hotel room is one call, and that call decides
@@ -267,6 +267,48 @@ export interface PropPlan {
    * `top` must be the highest of them; `halfX`/`halfZ` stay its keep-out.
    */
   readonly parts?: readonly PropPart[];
+  /**
+   * **The meshes it is solid as**, each registered from the transform that
+   * draws it (`CollisionWorld.addDrawn`, #832) — so the collider is where the
+   * mesh is, as tall as the mesh is, turned as the mesh is, and nothing about
+   * its shape is written down twice. Each mesh's footprint is its geometry's
+   * (a box's own box; anything else the circle round it), and its top's
+   * width is measured off that mesh alone (`measureTop`). Given, these are
+   * its colliders and `top` must be the highest of them; `radius` or
+   * `halfX`/`halfZ` stay its keep-out and its doorway check. Only through
+   * {@link HotelProps.place}: the meshes must be stood where they are drawn.
+   */
+  readonly drawn?: readonly Mesh[];
+}
+
+/**
+ * **A mesh's own solid, in its own frame** — what {@link HotelProps.place}
+ * hands `CollisionWorld.addDrawn` for a {@link PropPlan.drawn} mesh. A box
+ * geometry is its box; anything else is the circle round its plan, centred
+ * where its plan is: a cylinder its wider end, a crystal its girdle. The
+ * geometry's foot is its drawing's foot, so the solid stands on the ground
+ * under it (`addDrawn`'s rule for a base at the foot) — a part on a table
+ * stands inside the table's own footprint, so the column under it changes
+ * nothing she meets.
+ */
+export function meshSolid(mesh: Mesh): DrawnSolid {
+  const geometry = mesh.geometry;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  if (!box || box.isEmpty()) throw new Error(`HotelProps: '${mesh.name || mesh.type}' has no geometry to be solid as`);
+  const x = (box.min.x + box.max.x) / 2;
+  const z = (box.min.z + box.max.z) / 2;
+  const foot = box.min.y;
+  const top = box.max.y;
+  if ((geometry as BoxGeometry).type === 'BoxGeometry') {
+    return { shape: 'box', x, z, halfX: (box.max.x - box.min.x) / 2, halfZ: (box.max.z - box.min.z) / 2, top, foot };
+  }
+  const cylinder = geometry as CylinderGeometry;
+  const radius =
+    cylinder.type === 'CylinderGeometry'
+      ? Math.max(cylinder.parameters.radiusTop, cylinder.parameters.radiusBottom)
+      : Math.max(box.max.x - x, box.max.z - z);
+  return { shape: 'circle', x, z, radius, top, foot };
 }
 
 /**
@@ -340,7 +382,31 @@ export class HotelProps {
     prop.position.set(plan.x, plan.y ?? 0, plan.z);
     if (plan.spin !== undefined) prop.rotation.y = plan.spin;
     shell.add(prop);
-    this.footprint(room, plan);
+    this.register(room, plan);
+    if (plan.drawn && (plan.solid ?? true)) this.registerDrawn(room, prop, plan, plan.drawn);
+  }
+
+  /**
+   * {@link PropPlan.drawn}'s colliders: each mesh from the matrix it is drawn
+   * with, its top as narrow as that mesh's own is measured. The shell is
+   * stood at its room's origin under the hotel's root, so the world matrix
+   * read here is the one the mesh is rendered with.
+   */
+  private registerDrawn(room: HotelRoom, prop: Object3D, plan: PropPlan, meshes: readonly Mesh[]): void {
+    prop.updateWorldMatrix(true, true);
+    let highest = -Infinity;
+    for (const mesh of meshes) {
+      let inside = false;
+      for (let at: Object3D | null = mesh; at && !inside; at = at.parent) inside = at === prop;
+      if (!inside) throw new Error(`HotelProps: a drawn solid of the prop at ${room.space} (${plan.x}, ${plan.z}) is not part of it`);
+      const solid = meshSolid(mesh);
+      const collider = this.collision.toppedNarrow(measureTop(mesh).topHalf, () => this.collision.addDrawn(mesh.matrixWorld, solid));
+      highest = Math.max(highest, collider.topHeight);
+    }
+    const said = (plan.base ?? 0) + plan.top;
+    if (Math.abs(highest - said) > 1e-6) {
+      throw new Error(`HotelProps: a prop at ${room.space} (${plan.x}, ${plan.z}) says its top is ${said} m but its drawn solids reach ${highest} m`);
+    }
   }
 
   /**
@@ -354,6 +420,12 @@ export class HotelProps {
    * exactly what {@link place} registers.
    */
   footprint(room: HotelRoom, plan: PropPlan): void {
+    if (plan.drawn) throw new Error(`HotelProps.footprint: a prop at ${room.space} (${plan.x}, ${plan.z}) is solid as drawn meshes — place it, so they stand where they are drawn`);
+    this.register(room, plan);
+  }
+
+  /** What {@link place} and {@link footprint} both register: the doorway check, the keep-out, and every collider not read off a drawing. */
+  private register(room: HotelRoom, plan: PropPlan): void {
     const worldX = room.originX + plan.x;
     const worldZ = room.originZ + plan.z;
     const solid = plan.solid ?? true;
@@ -392,7 +464,7 @@ export class HotelProps {
     }
 
     if (plan.radius !== undefined) {
-      if (solid && !plan.parts) this.collision.toppedNarrow(topHalf, () => this.collision.addCircle(worldX, worldZ, plan.radius!, worldTop, false, true));
+      if (solid && !plan.parts && !plan.drawn) this.collision.toppedNarrow(topHalf, () => this.collision.addCircle(worldX, worldZ, plan.radius!, worldTop, false, true));
       this.keepOuts.push({ room, x: plan.x, z: plan.z, radius: plan.radius });
       return;
     }
@@ -405,7 +477,7 @@ export class HotelProps {
       plan.halfZ ?? 0.5,
       plan.spin,
     );
-    if (solid && !plan.parts) {
+    if (solid && !plan.parts && !plan.drawn) {
       // One filled box, inset by its own rounding so its outline lands on the
       // visual edge rather than {@link WALL_HALF_THICKNESS} beyond it. Floored
       // well above zero so a shallow prop still makes a box rather than a

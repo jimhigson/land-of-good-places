@@ -131,6 +131,7 @@ import {
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
+
 import { HotelProps, Plate, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
@@ -194,6 +195,9 @@ import { spaceAt, SPACE_GARDEN } from '../spaces';
 import type { SpaceManager } from '../SpaceManager';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
+
+/** What a bedside table's colliders are filed as (`CollisionWorld.kinded`), so a measure reports the kind by name. */
+const BEDSIDE_KIND = 'hotel bedside table';
 
 /**
  * How long the room's light and the sleep glyphs take to fade in or out at
@@ -4148,12 +4152,16 @@ export class HotelInterior {
           ...sofaPlan(2.6),
         });
       }
-      this.props.place(shell, LOBBY, bedsideTable(), {
-        x: side * 7.6,
-        z: 6.4 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
-        radius: 0.36,
-        top: 1.0,
-      });
+      const table = bedsideTable();
+      this.collision.kinded(BEDSIDE_KIND, () =>
+        this.props.place(shell, LOBBY, table.model, {
+          x: side * 7.6,
+          z: 6.4 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
+          radius: 0.36,
+          ...measureTop(table.model),
+          drawn: table.solids,
+        }),
+      );
     }
 
     // Crystal columns — the lobby's theme is "a grand crystal welcome", and a
@@ -4968,15 +4976,19 @@ export class HotelInterior {
       this.beds.push({ x: SUITE.originX + x, z: SUITE.originZ + z, id, blanket, bedIndex: index });
     });
 
-    // A bedside table and its little crystal lamp beside each bed. The lamp
-    // is the top.
+    // A bedside table and its little crystal lamp beside each bed, solid
+    // as it is drawn (`bedsideTable`).
     for (const x of SUITE_BEDSIDE_X) {
-      this.props.place(shell, SUITE, bedsideTable(), {
-        x,
-        z: SUITE_BEDSIDE_Z,
-        radius: SUITE_BEDSIDE_RADIUS,
-        top: 1.0,
-      });
+      const table = bedsideTable();
+      this.collision.kinded(BEDSIDE_KIND, () =>
+        this.props.place(shell, SUITE, table.model, {
+          x,
+          z: SUITE_BEDSIDE_Z,
+          radius: SUITE_BEDSIDE_RADIUS,
+          ...measureTop(table.model),
+          drawn: table.solids,
+        }),
+      );
     }
 
     // **A pet bed for each pet she owns**, in the middle bedroom — Eleri's
@@ -6050,14 +6062,18 @@ export class HotelInterior {
           ...sofaPlan(2.3),
         });
       }
-      this.props.place(overhang, LOBBY, bedsideTable(), {
-        x: nookX,
-        y: height,
-        z: -9.4 - LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
-        radius: 0.36,
-        base: height,
-        top: 1.0,
-      });
+      const table = bedsideTable();
+      this.collision.kinded(BEDSIDE_KIND, () =>
+        this.props.place(overhang, LOBBY, table.model, {
+          x: nookX,
+          y: height,
+          z: -9.4 - LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
+          radius: 0.36,
+          base: height,
+          ...measureTop(table.model),
+          drawn: table.solids,
+        }),
+      );
     }
 
     // Planters bookending the gallery, and a pair on the landing's back

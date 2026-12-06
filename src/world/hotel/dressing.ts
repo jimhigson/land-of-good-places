@@ -1538,12 +1538,25 @@ export function seaweed(seed: number, scale = 1): Group {
   return group;
 }
 
-/** A bedside table with a crystal lamp on it. Front on +Z. */
-export function bedsideTable(): Group {
+/**
+ * **A bedside table with a crystal lamp on it**, and the meshes it is solid
+ * as (`PropPlan.drawn`): the table, the lamp's stem and its crystal. Front on
+ * +Z.
+ *
+ * The crystal is solid as well as lit: it stands over the middle of a table
+ * narrower than she is, so with it she cannot stand on the table with a lamp
+ * through her, and its point is no floor (its top's width is measured). Its
+ * collider used to be one disc 0.36 m across standing to the crystal's tip,
+ * 1.0 m, over a table drawn 0.5 m tall: its rim was a floor half a metre
+ * over the table, and from it, in the suite, a jump cleared the 2.2 m
+ * partition onto the bathroom nook's roof (#832, found on #854).
+ */
+export function bedsideTable(): { readonly model: Group; readonly solids: readonly Mesh[] } {
   const group = new Group();
   group.name = 'hotel.bedside';
 
   const box = solid(new Mesh(new BoxGeometry(0.56, 0.5, 0.5), toonMaterial(PALETTE.woodLight)));
+  box.name = 'hotel.bedside.table';
   box.position.y = 0.25;
   addOutline(box, 0.018);
   group.add(box);
@@ -1557,11 +1570,13 @@ export function bedsideTable(): Group {
   const stem = solid(
     new Mesh(new CylinderGeometry(0.05, 0.07, 0.18, 8), toonMaterial(PALETTE.liftFrame)),
   );
+  stem.name = 'hotel.bedside.stem';
   stem.position.y = 0.59;
   group.add(stem);
 
   const lamp = glowCrystal(PALETTE.markerLemon, 0.19);
+  lamp.name = 'hotel.bedside.lamp';
   lamp.position.y = 0.82;
   group.add(lamp);
-  return group;
+  return { model: group, solids: [box, stem, lamp] };
 }
