@@ -13914,7 +13914,36 @@ const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
   return complaints;
 };
 
+/**
+ * **She is never left in a gap narrower than she is, and she can always get
+ * out of anywhere she comes to rest** — the squeeze traps (#843, #849, #741,
+ * #838), on the park that was built. `squeezeCensus.ts` finds every place in
+ * the garden where two solids press on her from opposite sides, runs her at
+ * each from every side a child can reach (a sprint, and a sprint with a hop),
+ * and asks where she settled: in nothing, by `bodyDepth` (any body she is not
+ * stood on, a step-high one included), and able to sprint or jump half a
+ * metre away. The engine's half, every way in at every frame rate, is
+ * `test/collision/squeezeTraps.test.ts`.
+ *
+ * Measured in `parkFacts.ts` (it runs `SimPlayer` over the built world); this
+ * reads the census and says what it covered on every run.
+ */
+const noGapNarrowerThanHerHoldsHer: Invariant = (facts) => {
+  const census = facts.squeezes;
+  process.stderr.write(
+    `noGapNarrowerThanHerHoldsHer: seed ${facts.seed}: ${census.gaps} gap(s) narrower than her in the garden, ` +
+      `${census.reachableGaps} with a run-up a child can stand at, ${census.runs} run(s), ${census.ends} resting place(s) each got out of, ` +
+      `${census.reordered} run(s) beside a bridge run again with its stone registered in another order ` +
+      `(${Math.round(census.elapsedMs)} ms). Not covered here: the train's slots, which move (check:solids clause 13 and the unit test), and the rooms.\n`,
+  );
+  const complaints = census.findings.map((finding) => finding.what);
+  if (census.reachableGaps === 0) complaints.push('no gap in the garden had a run-up a child could stand at — this asserted nothing');
+  if (census.reordered === 0) complaints.push('no run was beside a bridge, so registration order (#864) was asserted nowhere');
+  return complaints;
+};
+
 const INVARIANTS: readonly (readonly [string, Invariant])[] = [
+  ['she is never left in a gap narrower than she is, and can always get out', noGapNarrowerThanHerHoldsHer],
   [
     'every scattered feature actually puts something in the park',
     everyScatteredFeaturePlacesSomething,

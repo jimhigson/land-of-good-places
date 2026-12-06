@@ -23,6 +23,7 @@ import { createCatBus } from '../../src/world/entrance/catBus.ts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
+import type { SqueezeCensus } from './squeezeCensus.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
@@ -708,6 +709,13 @@ export interface ParkFacts {
    * it from `invariants.ts` pins every seed file to the default seed.
    */
   readonly fountainHop: readonly FountainHopClause[];
+  /**
+   * Every gap in the garden narrower than she is, run at from every reachable
+   * side, and where it left her — `squeezeCensus.ts`. Measured here for the
+   * same reason as {@link fountainHop}: it runs `SimPlayer` over the built
+   * `CollisionWorld`.
+   */
+  readonly squeezes: SqueezeCensus;
   /** The entrance road's corridor, claimed and drawn — see {@link RoadCorridorFacts}. */
   readonly roadCorridor: RoadCorridorFacts;
   /** The castle's four corner turrets — see {@link CastleTurretFact}. */
@@ -3079,6 +3087,25 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     return Math.hypot(endX - x, endZ - z) < 1.5;
   };
 
+  // The squeeze census: after the nav lattice, whose flood says which run-ups
+  // a child can reach.
+  const { measureSqueezes } = await import('./squeezeCensus.ts');
+  const { SimPlayer, playerHopProbe, JUMP_SPEED: SIM_JUMP_SPEED } = await import('../../scripts/playerSim.mts');
+  const { bodyDepth } = await import('../../src/world/standing.ts');
+  const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
+  const { spaceAt, SPACE_GARDEN } = await import('../../src/world/spaces.ts');
+  const squeezeReach = navGrid.floodFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0), sample);
+  if (!squeezeReach) throw new Error('parkFacts: the nav flood from the entrance reached nothing, so no squeeze run-up can be judged reachable');
+  const squeezes = measureSqueezes(world, sample, squeezeReach, {
+    SimPlayer,
+    playerHopProbe,
+    JUMP_SPEED: SIM_JUMP_SPEED,
+    bodyDepth,
+    inGarden: (x, z) => spaceAt(x, z) === SPACE_GARDEN,
+    radius: PLAYER_RADIUS,
+    height: KID_HEIGHT,
+  });
+
   let reachableGroundMemo: Float64Array | null = null;
   const reachableGroundCells = (): Float64Array => {
     if (reachableGroundMemo) return reachableGroundMemo;
@@ -4100,6 +4127,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     restart,
     headless,
     fountainHop,
+    squeezes,
     world,
     walls,
     trees,

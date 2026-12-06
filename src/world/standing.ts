@@ -328,7 +328,9 @@ const crackProbe = new Vector3Impl();
  * a slide off the crack ({@link slideOff}) is asked to come down clear;
  * `slideStep`, how far this frame's slide may carry her (`AIR_SLIDE_SPEED`
  * times the frame) — given, the slide looks further and drifts, frame by
- * frame, rather than leaping there in one.
+ * frame, rather than leaping there in one; `from`, where this frame's move
+ * began — over a crack from ground with room, she is kept to it (the mouth),
+ * never carried on in.
  */
 export function crackFloor(
   collision: CollisionWorld,
@@ -338,6 +340,7 @@ export function crackFloor(
   groundY: number,
   groundAt?: (x: number, z: number, y: number) => number,
   slideStep = Number.POSITIVE_INFINITY,
+  from?: { readonly x: number; readonly z: number },
 ): number | null {
   // The tops she has just come down past — clear of her feet at the frame's
   // start (within the clearance grace), holding her now. As she passes one
@@ -379,8 +382,20 @@ export function crackFloor(
     if (toY <= groundY) return null;
     if (bodyDepth(collision, crackProbe.set(position.x, fromY, position.z), fromY) > CLEAR_EPSILON) return null;
     if (!dropWedges(collision, position.x, position.z, groundY, toY)) return null;
+    // Carried over the crack this frame from where she would have come down
+    // clear: she stops at the mouth, as she does on her feet. A slide back
+    // out at her run speed is no match for her sprinting on in, and the two
+    // held her hovering over a parapet's slot until she landed in it (seed 10).
+    if (from && (from.x !== position.x || from.z !== position.z) && groundAt) {
+      const fromGround = groundAt(from.x, from.z, toY);
+      if (toY > fromGround && !dropWedges(collision, from.x, from.z, fromGround, toY)) {
+        position.x = from.x;
+        position.z = from.z;
+        return null;
+      }
+    }
   }
-  slideOff(collision, position, fromY, toY, groundY, groundAt, slideStep);
+  slideOff(collision, position, fromY, toY, groundY, groundAt, slideStep, from);
   return null;
 }
 
@@ -435,6 +450,7 @@ function slideOff(
   groundY: number,
   groundAt?: (x: number, z: number, y: number) => number,
   step = Number.POSITIVE_INFINITY,
+  from?: { readonly x: number; readonly z: number },
 ): boolean {
   slideProbe.set(position.x, toY, position.z);
   const drifting = Number.isFinite(step);
@@ -458,9 +474,16 @@ function slideOff(
     away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, groundY, false, groundY, Number.NaN, clearDown, lean, fromY);
   }
   if (!Number.isFinite(away) || away <= 0) return false;
-  // This frame's part of the way: the way is clear at the height she came
-  // from, so any point along it is too.
-  const part = drifting && away > step ? step / away : 1;
+  // This frame's part of the way, from wherever of her frame's start and its
+  // end is nearer: what the frame's run carried her further in, the slide
+  // takes back first — or her sprinting on in outruns it, and the two held
+  // her hovering over a parapet's slot until she landed in it (seed 10).
+  if (drifting && from && Math.hypot(fitTarget.x - from.x, fitTarget.z - from.z) < away) {
+    position.x = from.x;
+    position.z = from.z;
+  }
+  const left = Math.hypot(fitTarget.x - position.x, fitTarget.z - position.z);
+  const part = drifting && left > step ? step / left : 1;
   position.x += (fitTarget.x - position.x) * part;
   position.z += (fitTarget.z - position.z) * part;
   return true;
