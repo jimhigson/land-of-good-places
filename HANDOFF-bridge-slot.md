@@ -384,3 +384,23 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
 - After shots on pr-820-363757f at the same cameras: buried sliver gone at every view; before/after sheets in
   scratch before-after-a.png / before-after-b.png. View link (graze at pier, by /spawn):
   /view?camPos=28.60,-1.60,-27.60&camDir=-0.83,-0.20,0.52&timeOfDay=12:00&seed=5
+
+## 6 Dec (night): the obvious hole is the arch's missing haunch
+
+- Jim on pr-820-363757f: "the hole is still there, and it isn't thin, it is obvious." Jim then: no CI detector;
+  check this one surface is a manifold once, then fix it. (The started detector was never committed; deleted.)
+- Method (scratch `blend/`): diag-tmp-export-arch.mts writes seed 5's built bridge as OBJ in game world coords;
+  headless Blender `manifold_check.py` (merge by distance 0.5 mm, select_non_manifold, boundary loops);
+  diag-tmp-loops.mts classifies loops against terrainHeight; section.py cuts the drawn bridge across the tunnel.
+- Result: archRing/coping (the Blender kit) watertight. The shell (procedural TS) had two exposed loop PAIRS:
+  each abutment face's top edge and the first in-tunnel ring's soffit edge, nothing between. South gap
+  4.05 x 1.30 x 0.60 m centred ~(23.1,-0.3,-32.0); north 4.05 x 1.17 x 0.60 centred ~(24.3,0.3,-26.1).
+  Main 4be0c05d: identical section, so not new on this branch.
+- Cause: rings spread evenly (`alongs`), none at the springing, and the soffit starts at the first ring inside
+  the tunnel, where the three-centred arch has already risen 1.3 m.
+- Fix cbf128f6: buildShellGeometry draws a haunch strip at each abutment (face top, springing, arch by arc
+  length HAUNCH_STEP 0.15 m, inner ring soffit), with the soffit material/UVs and shared inner-ring vertices.
+  Rings untouched. buildShellGeometry takes the ArchCurve. Re-check: the two pairs became one chain each
+  (strip's mouth edges + face outline, lying in the flank plane); every other loop unchanged.
+- Known, not a hole: at each mouth the flank's bottom edge runs straight from the face foot to the first
+  ring, so a wedge of flank covers the opening's lower corner, seen from outside. It was there before.
