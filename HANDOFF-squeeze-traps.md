@@ -607,8 +607,14 @@ refuses main's pushes (they deepen the carriage). Not frozen (hops out
 - [x] reachability with a control
 - [ ] perch/step-up checks named (from check-solids output)
 - [x] real repros re-measured
-- [ ] census16 at c034246c (scratchpad census16.txt); check:solids core+park; check / test:procgen / build; reach; PR body (draft in scratchpad pr-854-body.md); CI; preview
-- [ ] suite decision (above) is the Overseer's
+- [x] census16 at c034246c: 0 findings all 16 seeds; trajectory hash identical to af71ccf8 on all 16
+- [x] check:solids-park exit 0 (632cea2a); local shards 1-2, 4-18 exit 0; shard 3 only the suite's 2 clauses; test:procgen 2423/2423; build 0
+- [x] CI on 632cea2a: all green but shard 3 (suite) + its aggregator; preview https://pr-854-632cea2-land-of-good-places.blockstack.workers.dev loaded headless (/spawn seed 5 lands by the wall and bushes)
+- [x] reach at 632cea2a vs main 4be0c05d: same verdict on all 69 zones, seeds 5 and 0; control 0/69
+- [x] PR body updated from scratchpad pr-854-body.md
+- [ ] suite decision (above) is the Overseer's / Jim's; #832 has the bedside instance
+- [ ] residual: fence-carriage slot from synthetic starts (#863 1 and 5, seed 6) worse than main; options in the repro section
 
-Red-proof worktree: `.claude/worktrees/squeeze-red` at c5fffc36 with the
-shim uncommitted (detached). Remove it when done.
+squeeze-red and squeeze-main comparison worktrees removed. This worktree's
+untracked scratch/ holds the instruments (censuscpu.mts with the trajectory
+hash, framereplay.mts, train3.mts, startdepth.mts, case1.mts, reach.mts).
