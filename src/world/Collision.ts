@@ -3477,13 +3477,41 @@ export class CollisionWorld {
       // is in and touches nothing she is not. Nowhere within reach, she is
       // pushed as she always was, and the wedge rescue has the last word.
       // What she leans on (a seat's arms) is no squeeze ({@link leansOn}).
+      //
+      // **The pushes are asked first, and kept while they are getting her
+      // out**: clear of everything, or shallower than the step found her
+      // and deeper into nothing. Inside one thing with room beside it is no
+      // squeeze: come down a hand under a hoppable fence's top as she hops
+      // it, she is in the fence and in the next panel at the join, and the
+      // pushes land her on its far face, at once or at the escort's pace,
+      // as they always have. Taken by this branch instead, she was walked
+      // out a different way, and check:wall-tunnelling's "ordinary movement
+      // is untouched" saw a hop over a fence chain part from the walk it has
+      // always been by 0.6 m. A squeeze is where the pushes stall — seed
+      // 5's wall and bush, 0.244 m into the bush on every frame.
       const leanFloor = leanFloorY ?? feet;
       const leans = (x: number, z: number): number => stepCeilingAt(x, z, leanFloor);
       const squeezed =
         depthBefore > PINCH_TOLERANCE
           ? this.deepestSolidOverlap(this.squeezeFrom.set(fromX, position.y, fromZ), radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans)
           : 0;
+      let pushedClear: { clearedWall: boolean; escorting: boolean; corrected: boolean } | null = null;
       if (squeezed > PINCH_TOLERANCE) {
+        const steppedX = position.x;
+        const steppedZ = position.z;
+        const pushed = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+        const left = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans);
+        if (
+          left <= PINCH_TOLERANCE ||
+          (left < squeezed - PINCH_TOLERANCE && !this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans))
+        ) {
+          pushedClear = pushed;
+        } else {
+          position.x = steppedX;
+          position.z = steppedZ;
+        }
+      }
+      if (squeezed > PINCH_TOLERANCE && pushedClear === null) {
         const away = this.squeezeAway(position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, standsAt, leans, leanFloorY);
         if (Number.isFinite(away)) {
           this.squeezeOut(position, away, stepDt);
@@ -3505,7 +3533,7 @@ export class CollisionWorld {
           continue;
         }
       }
-      let result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+      let result = pushedClear ?? this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
       // **The pinch guard: a step may not leave her deeper in stone than it
       // found her.** `resolve` pushes out of each collider in turn, twice.
       // Between two colliders closer together than she is wide — a lamp post
