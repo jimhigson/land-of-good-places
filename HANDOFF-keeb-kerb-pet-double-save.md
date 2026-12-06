@@ -32,7 +32,17 @@ main (expected 2 to be 1), green with the fix.
 Selection serving a stale zone for one frame after an arrival action (the zone cache filled before
 the action ran). Owners that guard their own action (Flowers, now WildPets) are safe.
 
-## State: PAUSED by the coordinator (fewer agents running)
+## State: RESUMED, urgent (main red on this exact bug)
+
+Main 5f9a416b went red in run 47707561295, shard 12: "the save holds 2 pet.keebKerb" after
+1 walk towards it and 3 "Catch it!" presses, which is the arrival path above. The coordinator
+asked me to merge main 5f9a416b into #873 (rerere off). The merge was clean, and the three-dot diff
+is still only the three files. On the merge: test:procgen exit 0 (2348 tests), and
+check:served-keeb-kerb-pet exit 0. The coordinator said to skip the full check locally
+because CI covers it. Next: CI green on the pushed head, report the sha, and remove the worktree
+once the coordinator confirms the merge.
+
+## Earlier state, at the pause
 
 - PR #873 is open at 1ce9373d, rebased on main 4be0c05d. Issue #874 is filed for the stale-selection frame.
 - Local results:
