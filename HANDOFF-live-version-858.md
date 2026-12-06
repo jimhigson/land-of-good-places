@@ -26,6 +26,15 @@ scheduled run passes for real. It is invisible, so it merges on review plus gree
 - 1648e6b6: the head's runs must also be completed at their own address (`laggingRuns`). At 00:44:16 the list said
   completed a second before the run did.
 
+## Verified
+- Local gate on 540bbc8f: tsc, typecheck:test, `pnpm run check` (Node 26) and test:procgen (2301) all exit 0.
+- PR CI on 540bbc8f is green. check:live-version-wait ran in shard 1.
+- The branch's own workflow ran for real via `gh workflow run live-version.yml --ref fix/live-version-wait-858`:
+  run 47589846946 succeeded (wait ready on fa87c7f0, check agreed on the first attempt). That proves the YAML,
+  GITHUB_TOKEN, outputs and env wiring in Actions, which PR CI never runs.
+- Merged main 068cb0d0 (#859, no overlap) as db5078e8 for CI on the combination.
+
 ## Still to do
-- Local gate (check, procgen) was running on 159ea28d+. Get PR CI green and send the sha. After the merge, watch a
-  scheduled Live version run pass, then close #858 (the workflow's own success step closes it).
+- PR CI green on the head, then send the sha. #858 was already auto-closed at 00:45:07 by main's own (old-code)
+  workflow_run pass after fa87c7f0 deployed. After the merge, watch the first scheduled Live version run on main
+  with the fix, and report it.
