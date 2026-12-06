@@ -537,8 +537,10 @@ export class SimPlayer {
     if (
       !this.airborne &&
       this.crackRules &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.groundUnder)) ||
-        this.walksIntoWedge(groundY))
+      // A step down is the drop's question alone (`Player`'s own).
+      (groundY < this.groundHeight - STEP_DOWN_ASKED
+        ? dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.groundUnder)
+        : this.walksIntoWedge(groundY))
     ) {
       // …held where the frame began, unless she was wedged there already, or
       // the frame took her less deep into a body than it found her.

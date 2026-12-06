@@ -1910,9 +1910,18 @@ export class Player implements GameSystem {
     // body whose top is within a step, and on seed 3 it read her as clear
     // 0.67 m inside a paddling pool's rim and put her back there every frame.
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
+    //
+    // A step down is the drop's question alone (`dropWedges`: her body at
+    // every height on the way down, and where it lands), as it is to the
+    // sub-step hold. Asked as a walk into a wedge too, with her feet already
+    // at the bottom, the top she was standing on was a wall round her:
+    // escorted out of a post on a 1.9 m wooden garden wall's top, the way out
+    // crossed the top's edge and was put back every frame, 0.34 m inside the
+    // post (check:solids clause 4, seed 5).
     const intoWedge =
-      (groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.groundUnder)) ||
-      this.walksIntoWedge(groundY);
+      groundY < this.groundHeight - STEP_DOWN_ASKED
+        ? dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.groundUnder)
+        : this.walksIntoWedge(groundY);
     if (!this.airborne && (intoWedge || coastingOff)) {
       const gotOut = !coastingOff && getsOut(this.collision, this.previousPosition.x, this.groundHeight, this.previousPosition.z, this.position.x, groundY, this.position.z);
       if (!gotOut && wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
