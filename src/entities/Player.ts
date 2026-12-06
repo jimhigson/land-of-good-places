@@ -2341,8 +2341,16 @@ export class Player implements GameSystem {
   private comeDownOn(before: number, groundY: number, dt: number): number {
     this.flightHighest = Math.max(this.flightHighest, before);
     if (this.verticalVelocity >= 0) return groundY;
+    const askedX = this.position.x;
+    const askedZ = this.position.z;
     const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, this.groundUnder, AIR_SLIDE_SPEED * dt, this.previousPosition);
     if (floor !== null && floor > groundY) return floor;
+    // Kept to the mouth, or slid off the crack: the ground is the ground
+    // where she is now, asked from where her feet began the frame, as the
+    // frame asked it. The ground over the crack, kept, let her fall past the
+    // 0.74 m table she was held over and come down beside it 0.09 m in it
+    // (check:solids, the hotel lobby, seed 5).
+    if (this.position.x !== askedX || this.position.z !== askedZ) groundY = this.groundAt(this.position.x, this.position.z, before);
     // …and if a crack holds her anyway, out onto what holds her.
     const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);
     return lifted !== null && lifted > groundY ? lifted : groundY;

@@ -405,12 +405,16 @@ export function crackFloor(
     // clear: she stops at the mouth, as she does on her feet. A slide back
     // out at her run speed is no match for her sprinting on in, and the two
     // held her hovering over a parapet's slot until she landed in it (seed 10).
+    // And held there all the way down: the frame her feet pass the ground at
+    // the mouth, she lands on it. Let go of once she was below it, she was
+    // carried into the crack and came down 0.09 m into the 0.74 m table she
+    // had been held over (check:solids, the hotel lobby, seed 5).
     if (from && (from.x !== position.x || from.z !== position.z) && groundAt) {
-      const fromGround = groundAt(from.x, from.z, toY);
-      if (toY > fromGround && !dropWedges(collision, from.x, from.z, fromGround, toY)) {
+      const fromGround = groundAt(from.x, from.z, fromY);
+      if (fromY >= fromGround && !dropWedges(collision, from.x, from.z, fromGround, Math.max(toY, fromGround))) {
         position.x = from.x;
         position.z = from.z;
-        return null;
+        return toY <= fromGround ? fromGround : null;
       }
     }
   }
