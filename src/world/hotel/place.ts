@@ -300,8 +300,8 @@ export function meshSolid(mesh: Mesh): DrawnSolid & ({ readonly shape: 'box'; re
   if (!box || box.isEmpty()) throw new Error(`HotelProps: '${mesh.name || mesh.type}' has no geometry to be solid as`);
   const x = (box.min.x + box.max.x) / 2;
   const z = (box.min.z + box.max.z) / 2;
-  const foot = box.min.y;
-  const top = box.max.y;
+  const foot = box.min.y; // flat-ok: the mesh's own geometry bound, in its own frame (y is its up); addDrawn carries it through the mesh's matrix, lean and all
+  const top = box.max.y; // flat-ok: the same object-local bound, the mesh's own frame
   if ((geometry as BoxGeometry).type === 'BoxGeometry') {
     return { shape: 'box', x, z, halfX: (box.max.x - box.min.x) / 2, halfZ: (box.max.z - box.min.z) / 2, top, foot };
   }
