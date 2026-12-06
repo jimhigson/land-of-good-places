@@ -431,9 +431,28 @@ since the walk-off fix. bridgeWedge entry + exemption deleted (did not
 happen in the full census run) — #820 also deletes it: whoever lands
 second resolves.
 
-Running: full check:solids park at 5e789a26 (A: parapet walk-off wedge at
-(22.69,-43.66); B: one landing 0.15 m off its drawn top — both at 97ef009b,
-before the walk-off fix). Then core.
+Full check:solids park at 5e789a26: A and B gone; C, D green; only one
+failure — clause 4 (now bodyDepth) on seed 5, a run-and-jump onto a 1.9 m
+wooden garden wall's top 0.34 m into a post on it. Cause: the escort out
+along the wall crossed the thin top's edge, and fallIfOff's walksIntoWedge
+asked wedgeDepth with her feet at the ground 1.88 m below (the wall round
+her) and put her back every frame — a jitter. **Fixed 55e90d32**: a step
+down is dropWedges' question alone in the end-of-frame hold (as in the
+sub-step hold), Player + SimPlayer. Scratch repro: scratch/onejump.mts.
+
+Census residuals (seeds 2, 7, 8, 11) **fixed f3fe18ae** — `deepensAny` in
+resolveMovement's squeeze branch: a squeezed step that deepens ANY body
+(not just the deepest) is refused and she is escorted from where she was.
+Seed 7: escorted back over the fence at 0.05 m/frame while sprinting 0.1
+m/frame into a fairy light pole; post overlap (the deepest) held at 0.50 so
+every step was taken. Census 2/7/8/11 all clean. NO unit test for this one:
+flat, sphere-site, mechanism and verbatim-collider replays (scratch/
+polesweep.mts, escortpole.mts, pocket7.mts + scratchpad seed7-pocket.json)
+were all green on the parent — the run turns on the park's exact ground
+sampler. Evidence = the census red/green, written in the commit message.
+
+Main moved one commit (6423d6d2, #860, check scripts + vite.config, no
+overlap) — merge after the running full census, then gates.
 
 ## Status
 
