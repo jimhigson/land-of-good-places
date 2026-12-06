@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { FLAT_UP, aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
 import { upFor } from '../src/world/up.ts';
@@ -404,7 +404,7 @@ export class SimPlayer {
     const stepping =
       following &&
       inputLength > 1e-4 &&
-      walkingOntoStep(this.collision, this.position.x, this.position.z, dirX / inputLength, dirZ / inputLength, reference, this.stepSamples, this.stepTop, this.faceFromFeet ? undefined : this.feetFromStep);
+      walkingOntoStep(this.collision, this.position.x, this.position.z, dirX / inputLength, dirZ / inputLength, reference, this.stepSamples, this.stepTop, this.faceFromFeet ? undefined : this.feetFromStep, stepLookahead(Math.hypot(deltaX, deltaZ)));
     const stepCeiling = stepping
       ? (x: number, z: number): number => solidStepCeiling(this.collision, x, z, carryReference(fromX, fromZ, reference, x, z))
       : undefined;

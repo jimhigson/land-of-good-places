@@ -134,6 +134,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
@@ -327,7 +328,7 @@ async function settleIn(page: Page, space: string): Promise<void> {
   );
 }
 
-const browser = await chromium.launch({ channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
 let covered = 0;
 const pageErrors: string[] = [];
 const seedsSeen: number[] = [];

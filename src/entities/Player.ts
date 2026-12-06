@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
@@ -1890,6 +1890,8 @@ export class Player implements GameSystem {
         undefined,
         undefined,
         this.feetFromStep,
+        // As far as this stride will carry her: a dash stride is longer than the hand's breadth past her front edge.
+        stepLookahead(Math.hypot(this.velocity.x, this.velocity.z) * dt),
       );
     this.walkStepping = stepping;
     // The walk in chart metres, and whatever sideways half of flight this

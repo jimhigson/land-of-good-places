@@ -1,4 +1,4 @@
-import { InstancedMesh, Matrix4, Mesh, Vector3, type BufferAttribute, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Vector3, type Object3D } from 'three';
 
 /** The lowest and highest visible points of a model, in metres about its origin. */
 export interface VisibleBounds {
@@ -35,6 +35,14 @@ export interface VisibleBounds {
  * of two mirrored copies, and the copies live in `instanceMatrix`, not in the
  * geometry — walk the geometry alone and a bunny loses its ears, which is the
  * precise shape of the bug this exists to catch.
+ *
+ * **Posed, not bind-posed.** Each vertex is read through `getVertexPosition`,
+ * which applies a mesh's morph targets and, on a `SkinnedMesh`, its bones. The
+ * raw position attribute of a skinned mesh is where the Artist bound it, not
+ * where it is drawn: read raw, a Keeb-Kerb pet (`keebKerbLow.glb`, #799) would
+ * be measured with its ears where the file left them, wherever the ragdoll has
+ * swung them since. For a mesh with neither — every mesh the park had before
+ * that one — it is the same read as the attribute.
  */
 export function visibleBounds(root: Object3D): VisibleBounds {
   let bottom = Number.POSITIVE_INFINITY;
@@ -94,7 +102,7 @@ export function visiblePoints(
       // a moving ride reports the same numbers as one measured on the bench.
       combined.premultiply(toFrame);
       for (let i = 0; i < position.count; i += 1) {
-        visit(point.fromBufferAttribute(position as BufferAttribute, i).applyMatrix4(combined));
+        visit(object.getVertexPosition(i, point).applyMatrix4(combined));
       }
     }
   });

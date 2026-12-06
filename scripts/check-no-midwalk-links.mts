@@ -61,6 +61,7 @@
  * transcript against `main` 2f28ee01 and the geometry it was proved against.
  */
 import { chromium, webkit, type Browser, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_NO_MIDWALK_LINKS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -399,9 +400,9 @@ async function tour(page: Page, phases: readonly string[], stride: number): Prom
 }
 
 async function openBrowser(): Promise<Browser> {
-  if (ENGINE === 'webkit') return webkit.launch({ headless: true });
+  if (ENGINE === 'webkit') return launchServedBrowser(webkit, { headless: true });
   const args = ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
-  return chromium.launch({ channel: 'chromium', headless: true, args });
+  return launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
 }
 
 async function runBoot(boot: Boot): Promise<Result> {

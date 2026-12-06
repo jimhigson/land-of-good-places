@@ -166,6 +166,7 @@ import {
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 
 const BASE = (process.env.CHECK_CAMERA_FRAMING_URL ?? process.env.CHECK_WALKING_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_CAMERA_FRAMING_SEED ?? CANONICAL_PARK_SEED);
@@ -333,6 +334,18 @@ const fouls: string[] = [];
 const say = (line: string): void => void writeSync(1, `${line}\n`);
 /** Coverage notes go to stderr: they must be heard on a passing run too. */
 const note = (line: string): void => void writeSync(2, `${line}\n`);
+
+/**
+ * What the pages did lately, newest last — every navigation, its reason as the
+ * browser gives it, the dev server's socket, and the console — so a run that
+ * throws says what happened to the page rather than only that its context
+ * went away (#852).
+ */
+const pageTrail: string[] = [];
+const trail = (line: string): void => {
+  pageTrail.push(`${new Date().toISOString().slice(11, 23)} ${line}`);
+  if (pageTrail.length > 80) pageTrail.shift();
+};
 
 /** The game may hold her tighter than this check asks, never looser. */
 function checkGameBands(): void {
@@ -688,6 +701,7 @@ function judge(label: string, frames: Frame[], band: Band, smooth: boolean): Cas
 }
 
 function report(screen: Screen, result: CaseResult, frames?: Frame[]): void {
+  trail(`${screen.name}: case done: ${result.label}`);
   if (DUMP && frames) {
     mkdirSync(DUMP, { recursive: true });
     writeFileSync(`${DUMP}/${screen.name}-${result.label.replace(/[^\w.-]+/g, '_')}.json`, JSON.stringify(frames));
@@ -804,12 +818,29 @@ async function boot(browser: Browser, screen: Screen, path: string): Promise<Pag
     isMobile: screen.touch,
     hasTouch: screen.touch,
   });
+  // The browser is `launchServedBrowser`'s, so this page's vite socket is
+  // held: it can never see it close, or hear a reload, mid-walk (#852).
   const page = await context.newPage();
   if (THROTTLE > 1) {
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
   }
   page.on('pageerror', (error) => fouls.push(`${screen.name} ${path}: page error — ${String(error).split('\n')[0]}`));
+  page.on('console', (message) => {
+    trail(`${path} console.${message.type()}: ${message.text().slice(0, 240)}`);
+  });
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) trail(`${path} main frame now at ${frame.url()}`);
+  });
+  page.on('crash', () => trail(`${path} the page crashed`));
+  const watch = await context.newCDPSession(page);
+  watch.on('Page.frameRequestedNavigation', (e) => trail(`${path} navigation requested: ${e.reason}, ${e.disposition}, to ${e.url}`));
+  watch.on('Page.frameStartedNavigating', (e) => trail(`${path} navigation started: ${e.navigationType} to ${e.url}`));
+  watch.on('Network.webSocketCreated', (e) => trail(`${path} websocket ${e.requestId} opened: ${e.url}`));
+  watch.on('Network.webSocketClosed', (e) => trail(`${path} websocket ${e.requestId} closed`));
+  watch.on('Network.webSocketFrameError', (e) => trail(`${path} websocket ${e.requestId} error: ${e.errorMessage}`));
+  await watch.send('Page.enable');
+  await watch.send('Network.enable');
   await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!(window as any).game?.player, undefined, { timeout: 300_000 });
   await waitGame(page, 2);
@@ -989,6 +1020,7 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
   let lookedFurthest = 0;
   const drags = [['down', 0, 1], ['up', 0, -1], ['left', -1, 0], ['right', 1, 0]] as const;
   for (const [name, dx, dy] of part('drag') ? drags : []) {
+    trail(`${screen.name}: drag ${name}: looking for a runway`);
     const spot = await runway(page, 0, 1, 16);
     if (!spot) {
       fouls.push(`${screen.name}: drag ${name}: no 16 m runway near the middle of park ${SEED}, so it was never dragged`);
@@ -997,13 +1029,17 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     await standAt(page, spot);
     await page.evaluate(() => void ((window as any).__walkThroughSelection = true));
     const frames = await record(page, async () => {
+      trail(`${screen.name}: drag ${name}: dragging`);
       await drag(dx, dy);
+      trail(`${screen.name}: drag ${name}: dragged`);
       await waitGame(page, 0.4);
       // Tap away from her: a tap on her is a tap on her, not a walk. Measured:
       // after the drag up her feet sat at 0.22 of the desktop frame, right
       // where a tap at 0.6 up lands, and the "then walk" walked 0.0 m.
       const feetY = await page.evaluate(() => ((window as any).__frames.at(-1)?.feetY as number | undefined) ?? 0.5);
+      trail(`${screen.name}: drag ${name}: tapping at ${feetY < 0.5 ? -0.4 : 0.6} (feet at ${feetY.toFixed(2)})`);
       await tapAt(page, screen, 0, feetY < 0.5 ? -0.4 : 0.6);
+      trail(`${screen.name}: drag ${name}: tapped`);
       await waitGame(page, 2.5);
     });
     await page.evaluate(() => void ((window as any).__walkThroughSelection = false));
@@ -1341,13 +1377,14 @@ for (const screen of SCREENS) {
     );
     continue;
   }
-  const browser = await chromium.launch({ channel: 'chromium', headless: true });
+  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
   const started = Date.now();
   try {
     await walkTheScreen(browser, screen);
     say(`  (${screen.name} took ${((Date.now() - started) / 1000).toFixed(0)} s of wall clock)`);
   } catch (error) {
     fouls.push(`${screen.name}: threw — ${String(error).slice(0, 400)}`);
+    note(`check:camera-framing: ${screen.name} threw; what the page did last, oldest first:\n${pageTrail.map((l) => `    ${l}`).join('\n')}`);
   } finally {
     await browser.close();
   }
