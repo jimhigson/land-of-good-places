@@ -77,8 +77,8 @@ export interface ReachOptions {
    */
   readonly until?: (stand: Stand) => boolean;
   /**
-   * **Told of every landing that leaves her wedged** (`standing.ts`'s
-   * `wedgeDepth`, the game's own rescue's measure): where, and the jump or
+   * **Told of every landing that leaves her wedged** ({@link wedgedBy}:
+   * her body in anything she is not stood on): where, and the jump or
    * walk-off that put her there. A wedged landing is never a place she
    * reached — the search goes on without it — and it is never thrown away
    * either: `check:solids` fails on every one (QA on PR #722: the census
@@ -87,9 +87,11 @@ export interface ReachOptions {
    */
   readonly onWedged?: (at: Stand, how: string) => void;
   /**
-   * What counts her as wedged where a landing leaves her: the game's own
-   * rescue's measure (`standing.ts`'s `wedgeDepth`) unless a proof asks for
-   * another (`check:solids`' `narrow-wedges`).
+   * What counts her as wedged where a landing leaves her: her body in anything
+   * she is not stood on top of (`standing.ts`'s `bodyDepth`), unless a proof
+   * asks for another (`check:solids`' `narrow-wedges`). Not the rescue's own
+   * `wedgeDepth`, which exempts a top within a step of her feet: stood 0.44 m
+   * inside seed 5's knee-high wooden wall (#843), it read nothing.
    */
   readonly wedgedBy?: (collision: CollisionWorld, position: Vector3, feetY: number) => number;
   /** Her movement's options for every simulation the search runs — a proof's girl (`crackRules: false`), or `Player`'s own. */
@@ -246,7 +248,7 @@ export function runAndJump(
   if (!jumped || landedAt < 0 || sim.airborne) return null;
   // Where she can be, not where a landing wedged her — and said, never
   // dropped (`onWedged`).
-  if ((options.wedgedBy ?? wedgeDepth)(options.collision, wedged.set(sim.position.x, sim.position.y, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
+  if ((options.wedgedBy ?? bodyDepth)(options.collision, wedged.set(sim.position.x, sim.groundHeight, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
     options.onWedged?.(
       { x: sim.position.x, z: sim.position.z, y: sim.groundHeight },
       `a run-and-jump from (${from.x.toFixed(2)}, ${from.y.toFixed(2)}, ${from.z.toFixed(2)}) at (${aimX.toFixed(2)}, ${aimZ.toFixed(2)}), jumping ${jumpAt.toFixed(2)} m out`,
@@ -313,7 +315,7 @@ function walkOff(options: Pick<ReachOptions, 'collision' | 'sample' | 'onWedged'
   if (source.depthAt(sim.position.x, sim.position.z) >= -0.05 && Math.abs(sim.groundHeight - here) < 0.05) return null;
   if (!(sim.groundHeight < Math.min(top, here) - 0.05)) return null;
   // Came down, and wedged where she came down: said, never dropped.
-  if ((options.wedgedBy ?? wedgeDepth)(options.collision, wedged.set(sim.position.x, sim.position.y, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
+  if ((options.wedgedBy ?? bodyDepth)(options.collision, wedged.set(sim.position.x, sim.groundHeight, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
     options.onWedged?.(
       { x: sim.position.x, z: sim.position.z, y: sim.groundHeight },
       `walking off ${source.kind || source.owner || 'a solid'} at (${o.x.toFixed(2)}, ${o.z.toFixed(2)})`,

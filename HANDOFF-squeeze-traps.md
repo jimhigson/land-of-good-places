@@ -198,11 +198,47 @@ bush + garden wall hops, fairy pole + fence. A walk into a stone garden wall
 (shifted drawn top) lets her 0.83 m into its body while stepping (main: 0.61
 after rest).
 
+### Fixed since (b69008d9 and before)
+
+4. Seed 3 wall end: stepping into a garden wall's round capsule end past its
+   square coping. `walkingOntoStep` now asks `toppedAhead` (a top ahead within
+   her reach), so she stops at the mouth.
+5. Seed 14 wall top + bush crown: the escort's target was off the shifted
+   coping. `resolveMovement` takes `standsAt`; `squeezeAway` tries the
+   keep-in's own top (`onTop`) first.
+6. Seed 1 wooden wall end: a straight escape dipped 17 mm into a bush touched
+   by 1 mm. `PATH_GRAZE` 0.05 in squeeze.ts.
+7. Garden unit-test site: off one bush crown beside another, the airborne way
+   out led over the second crown. In the air `standsAt` is
+   `clearAllTheWayDown`, and `squeezeAway` falls back to asking the floor's
+   bodies by a way clear at her height.
+8. `slideOff` reach is `FIT_REACH` (1 m); at 3 m it popped her 2.4 m in a frame
+   beside the engine.
+
+Unit test: 52/52 green at b69008d9 (library + garden sites).
+
+### The invariant (uncommitted until the census is clean)
+
+`test/procgen/squeezeCensus.ts` (the census as a module), `parkFacts.ts`
+(`facts.squeezes`), `invariants.ts` (`noGapNarrowerThanHerHoldsHer`, first in
+the list). Census scratch: `scratch/census2.mts`; all-seed output in the
+scratchpad `census-all-3.txt`.
+
+### check-solids
+
+- solidReach: run-ups gated by `startsClear`; landings judged by `bodyDepth`
+  (was `wedgeDepth`). check-solids prints `runUpsNotStood` per space.
+- `KNOWN_FAILURES.bridgeWedge` (owned by #820) came from a wedged run-up; if
+  it no longer happens, delete it (the check goes red otherwise).
+- #820's `KNOWN_TRAIN_FENCE_FREEZES` lives on #820's branch: whoever lands
+  second reconciles it.
+
 ## Status
 
 - [x] root cause measured, Overseer told
 - [x] unit test, red on main (cd516fe2), green on branch (21b354db)
 - [x] solver
+- [x] unit test at a second (garden) site
 - [ ] invariant in test/procgen/invariants.ts
 - [ ] check-solids exemptions and census run-up bug (#843 part 2)
 - [ ] frame cost

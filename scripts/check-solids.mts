@@ -1093,6 +1093,10 @@ if (SKIP_CENSUS) {
       wedgedHere.length === 0,
       `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
+    // A run-up she could not stand at is no run-up (#843: a start already
+    // 0.57 m wedged reported its own wedge as the jump's landing). Each one
+    // skipped is a jump this clause did not try, so it is said, every run.
+    if (result.runUpsNotStood > 0) note(`clause 4, ${run.name}: ${result.runUpsNotStood} run-up(s) skipped because she is in something there (bodyDepth over ${WEDGE_DEPTH} m) — jumps not tried`);
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
   note(
