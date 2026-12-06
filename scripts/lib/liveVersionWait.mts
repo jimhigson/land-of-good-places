@@ -50,6 +50,21 @@
  * limit. Waiting for one fixed commit's run always ends, because that run ends.
  */
 
+/** The workflow whose run on the default branch deploys: `ci.yml` calls `deploy.yml` as a job. */
+export const DEPLOYING_WORKFLOW = 'ci.yml';
+
+/**
+ * **The REST path the runs are read from: every run on `branch`, with no
+ * status filter and no event filter.** A status filter is #858 itself. An
+ * event filter of `push` would hide a hand-made republish
+ * (`gh workflow run ci.yml --ref main`), which deploys too. `pull_request` runs
+ * are dropped by {@link judge} instead, because `branch=` matches a fork's PR
+ * opened from its own `main`.
+ */
+export function runsListPath(repo: string, branch: string): string {
+  return `/repos/${repo}/actions/workflows/${DEPLOYING_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&per_page=100`;
+}
+
 /** One run of the deploying workflow, as the REST API's `workflow_runs` entries carry it. */
 export interface CiRun {
   readonly id: number;
@@ -89,7 +104,13 @@ export function describeRun(run: CiRun): string {
  * of the deploying workflow on the default branch that could still be in
  * flight: in practice the newest page, newest first or in any order.
  */
-export function judge(head: string, runs: readonly CiRun[]): Verdict {
+export function judge(head: string, listed: readonly CiRun[]): Verdict {
+  // A `pull_request` run never deploys: `ci.yml`'s deploy job is gated on
+  // `github.event_name != 'pull_request'`. But the list's `branch=main` matches
+  // a run's head branch, and that includes a fork's PR opened from its own
+  // `main`. Left in, such a run would hold the wait for an hour and then turn
+  // it red, and its commit, which is not on main, would be accepted as later.
+  const runs = listed.filter((run) => run.event !== 'pull_request');
   const own = runs.filter((run) => run.head_sha === head);
   if (own.length === 0) {
     return { ready: false, waitingOn: [], why: `main's head ${short(head)} has no CI run yet` };

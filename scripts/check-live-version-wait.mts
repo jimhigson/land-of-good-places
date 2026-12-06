@@ -1,4 +1,4 @@
-import { judge, type CiRun, type Verdict } from './lib/liveVersionWait.mts';
+import { judge, runsListPath, type CiRun, type Verdict } from './lib/liveVersionWait.mts';
 
 /**
  * **Does the live-version wait end at the right moment?** It must not end while
@@ -87,9 +87,41 @@ for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested'
 }
 
 {
-  // A re-run of the head's own run: same id, back in flight, and a deploy may land again.
+  // The head with two runs: its push run back in flight (a re-run keeps its id and number), and a later republish done.
   const verdict = judge(B3, [run(47581665587, 861, B3, 'in_progress', 'push'), run(47581665999, 862, B3, 'completed', 'workflow_dispatch'), before]);
-  say(!verdict.ready, `the head with two runs, one finished and one in flight, waits for both (${describe(verdict)})`);
+  say(!verdict.ready, `the head with two runs, the earlier back in flight, waits for it (${describe(verdict)})`);
+}
+
+{
+  // The stale-site issue says to republish by hand (`gh workflow run ci.yml --ref main`). That is a second, higher-numbered
+  // run of the head. Its deploy is the one that may yet land, so it must be waited for. Measuring "up to the head's run" from
+  // its first run rather than its last would end the wait before the republish lands.
+  const verdict = judge(B3, [run(47581666000, 866, B3, 'in_progress', 'workflow_dispatch'), run(47581665587, 861, B3, 'completed'), before]);
+  say(
+    !verdict.ready && verdict.waitingOn.map((r) => r.id).join() === '47581666000',
+    `a hand-made republish of the head (#866), in flight after its push run finished, holds the wait (${describe(verdict)})`,
+  );
+}
+
+{
+  // A fork's PR opened from its own `main` is listed under branch=main. It never deploys, and its commit is not on main.
+  const FORK = 'f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0';
+  const inFlight = judge(B3, [run(47581665700, 863, FORK, 'in_progress', 'pull_request'), run(47581665587, 861, B3, 'completed'), before]);
+  say(
+    inFlight.ready && inFlight.alsoAccept.length === 0,
+    `a fork's pull_request run listed under main, in flight and numbered after the head's, is neither waited on nor accepted (${describe(inFlight)})`,
+  );
+  const earlier = judge(B3, [run(47581665587, 861, B3, 'completed'), run(47581665500, 855, FORK, 'in_progress', 'pull_request'), before]);
+  say(earlier.ready, `the same numbered before the head's own run does not hold the wait either (${describe(earlier)})`);
+}
+
+{
+  // #858 itself was the listing, not the judgement: a status filter that came back empty mid-transition.
+  const path = runsListPath('owner/name', 'main');
+  say(
+    !/[?&](status|event)=/.test(path) && path.includes('branch=main') && path.includes('/workflows/ci.yml/runs'),
+    `the runs are listed with no status or event filter, on the default branch only: ${path}`,
+  );
 }
 
 {

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describeRun, judge, type CiRun, type Verdict } from './lib/liveVersionWait.mts';
+import { DEPLOYING_WORKFLOW, describeRun, judge, runsListPath, type CiRun, type Verdict } from './lib/liveVersionWait.mts';
 
 /**
  * **Waits until the live park has had its chance to catch up with `main`,**
@@ -36,9 +36,6 @@ import { describeRun, judge, type CiRun, type Verdict } from './lib/liveVersionW
  */
 
 const NAME = 'live-version-wait';
-
-/** The workflow whose run on the default branch deploys: `ci.yml` calls `deploy.yml` as a job. */
-const DEPLOYING_WORKFLOW = 'ci.yml';
 
 /**
  * **How long a run may stay in flight before this calls it stuck.** CI on
@@ -109,10 +106,7 @@ const asRun = ({ id, run_number, head_sha, status, conclusion, event }: CiRun): 
  * filter** (see `scripts/lib/liveVersionWait.mts` for why).
  */
 async function recentRuns(repo: string, branch: string, auth: string): Promise<CiRun[]> {
-  const body = await api<{ workflow_runs?: CiRun[] }>(
-    `/repos/${repo}/actions/workflows/${DEPLOYING_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&per_page=100`,
-    auth,
-  );
+  const body = await api<{ workflow_runs?: CiRun[] }>(runsListPath(repo, branch), auth);
   if (!Array.isArray(body.workflow_runs)) throw new Error(`${NAME}: no workflow_runs in the answer`);
   return body.workflow_runs.map(asRun);
 }
@@ -126,6 +120,11 @@ async function recentRuns(repo: string, branch: string, auth: string): Promise<C
  * ahead and wrong would end the wait early, and that is exactly the direction
  * that matters. So the wait ends only when both views agree on the runs it
  * hangs on.
+ *
+ * Only the head's own runs are asked, and not the earlier ones. The same
+ * "ahead and wrong" could in principle end the wait while an earlier run is
+ * still deploying. Asking every earlier run costs up to a hundred calls a
+ * poll, and the head's run is the one that publishes the commit expected.
  */
 async function laggingRuns(repo: string, head: string, runs: readonly CiRun[], auth: string): Promise<string[]> {
   const lagging: string[] = [];
@@ -153,38 +152,36 @@ console.log(`${NAME}: waiting on ${repo}'s ${branch} at ${head}, as it stood whe
 for (;;) {
   const runs = await recentRuns(repo, branch, auth);
   const verdict = judge(head, runs);
-  const elapsed = Date.now() - started;
   const lagging = verdict.ready ? await laggingRuns(repo, head, runs, auth) : [];
+  const elapsed = Date.now() - started;
   if (verdict.ready && lagging.length === 0) {
     report(verdict);
     break;
   }
-  if (verdict.ready) {
-    console.log(`${NAME}: ${Math.round(elapsed / 1000)} s — the run list says finished, but ${lagging.join('; ')}; asking again.`);
-    if (once) {
-      process.exitCode = 3;
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    continue;
-  }
+  // Still waiting, for one of three reasons. Every one of them is under a limit, checked here
+  // once for all three. A wait with no limit ends only at the job's `timeout-minutes`, as
+  // *cancelled*, the grey tick this exists to avoid. Until #862's review, the third reason (the
+  // views disagreeing) had none: a fast-clock mock was still waiting at 1000 simulated minutes.
+  const noRun = !verdict.ready && verdict.waitingOn.length === 0;
+  const why = verdict.ready ? `the run list says finished, but ${lagging.join('; ')}` : verdict.why;
   if (once) {
-    console.log(`${NAME}: would wait — ${verdict.why}.`);
+    console.log(`${NAME}: would wait — ${why}.`);
     process.exitCode = 3;
     break;
   }
-  const noRun = verdict.waitingOn.length === 0;
   if (elapsed > (noRun ? NO_RUN_LIMIT_MS : LIMIT_MS)) {
-    console.error(`${NAME}: FAILED after ${Math.round(elapsed / 60_000)} min — ${verdict.why}.`);
+    console.error(`${NAME}: FAILED after ${Math.round(elapsed / 60_000)} min — ${why}.`);
     console.error(
       noRun
         ? `  A push to ${branch} starts its ${DEPLOYING_WORKFLOW} run within seconds, so nothing is going to deploy ${head}.`
-        : `  The deploy cannot be judged until these runs finish. A run in flight this long is stuck: ${verdict.waitingOn.map(describeRun).join(', ')}.`,
+        : verdict.ready
+          ? `  GitHub's run list and the runs' own addresses have disagreed this long about whether ${head}'s run finished, so the deploy cannot be judged.`
+          : `  The deploy cannot be judged until these runs finish. A run in flight this long is stuck: ${verdict.waitingOn.map(describeRun).join(', ')}.`,
     );
     console.error('  The live site was not asked. This is about the deploy never getting its chance, not about the site.');
     process.exitCode = 1;
     break;
   }
-  console.log(`${NAME}: ${Math.round(elapsed / 1000)} s — ${verdict.why}; waiting.`);
+  console.log(`${NAME}: ${Math.round(elapsed / 1000)} s — ${why}; waiting.`);
   await new Promise((resolve) => setTimeout(resolve, POLL_MS));
 }
