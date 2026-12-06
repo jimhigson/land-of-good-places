@@ -308,7 +308,8 @@ function costLine(cost: ReachCost): string {
 /**
  * **Failures main carries, each exempt only while the PR that fixes it is
  * open.** Jim, 4 Dec 2026: merge the arcade (#792) now and fix the bridge
- * wedge and the station items in follow-up PRs. A red here stops shard 3 early
+ * wedge and the station items in follow-up PRs. (The bridge wedge was a fifth;
+ * #820 fixed it and deleted its entry.) A red here stops shard 3 early
  * for every PR in the fleet, so each is exempt here, and no wider than itself:
  * - on seed {@link KNOWN_FAILURE_SEED} only, at its own spot to
  *   {@link KNOWN_FAILURE_REACH} m, and no worse than it was measured;
@@ -323,36 +324,41 @@ function costLine(cost: ReachCost): string {
 const KNOWN_FAILURE_SEED = 5;
 /** How far a failure may be from its known spot and still be that failure, metres. */
 const KNOWN_FAILURE_REACH = 0.03;
-const KNOWN_FAILURES = {
-  /** Clause 4: a run-and-jump off the bridge comes down wedged. */
-  bridgeWedge: {
-    part: 'park',
-    owner: '#820 (with #813)',
-    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.6,-3.44,-31.7',
-    x: 23.5661,
-    y: -3.4381,
-    z: -31.6747,
-  },
-} as const;
-type KnownFailureId = keyof typeof KNOWN_FAILURES;
+/** One known failure: where it happens, which part of this check meets it, and the PR that owns its fix. */
+interface KnownFailure {
+  readonly part: Part;
+  readonly owner: string;
+  readonly what: string;
+  readonly x: number;
+  readonly z: number;
+}
+/**
+ * Empty now: the station's four went with #832 slice 2 and the bridge wedge
+ * with #820, each by the PR that fixed it. Kept, typed, for the next one; a
+ * new entry also needs its call site in its clause (`atKnownSpot`,
+ * `knownFailure`, `exemptedHere`), as the bridge wedge's had in clause 4.
+ */
+const KNOWN_FAILURES: { readonly [id: string]: KnownFailure } = {};
+type KnownFailureId = string;
 /** Does this run build the park the known failures were measured on? */
 const knownFailuresApply = PARK_SEED_ASKED === KNOWN_FAILURE_SEED;
 const knownFailuresSeen = new Set<KnownFailureId>();
 /** Is `(x, z)` a known failure's spot? */
 function atKnownSpot(id: KnownFailureId, x: number, z: number): boolean {
   const known = KNOWN_FAILURES[id];
-  return knownFailuresApply && Math.hypot(x - known.x, z - known.z) <= KNOWN_FAILURE_REACH;
+  return knownFailuresApply && known !== undefined && Math.hypot(x - known.x, z - known.z) <= KNOWN_FAILURE_REACH;
 }
 /** A known failure happened, and is exempt: said on stderr, every time. */
 function knownFailure(id: KnownFailureId, measured: string): void {
   knownFailuresSeen.add(id);
   const known = KNOWN_FAILURES[id];
+  if (!known) throw new Error(`knownFailure('${id}'): no such entry in KNOWN_FAILURES`);
   note(`KNOWN FAILURE, exempt until ${known.owner} deletes its entry (${id} in KNOWN_FAILURES): ${known.what} — ${measured}`);
 }
 /** The words a clause's own line adds for the known failures it exempted. */
 function exemptedHere(ids: readonly KnownFailureId[]): string {
   const seen = ids.filter((id) => knownFailuresSeen.has(id));
-  return seen.length ? ` (apart from ${seen.length} known failure(s) exempt until their PRs land: ${seen.map((id) => `${id}, ${KNOWN_FAILURES[id].owner}`).join('; ')} — see stderr)` : '';
+  return seen.length ? ` (apart from ${seen.length} known failure(s) exempt until their PRs land: ${seen.map((id) => `${id}, ${KNOWN_FAILURES[id]?.owner}`).join('; ')} — see stderr)` : '';
 }
 
 if (PART_ASKED !== null) {
@@ -1043,16 +1049,9 @@ if (SKIP_CENSUS) {
     // Never wedged: a jump or a walk-off that leaves her inside something
     // that holds her is a place the game's own rescue would have to lift her
     // out of (`standing.ts`'s `wedgeDepth`).
-    const wedgedHere = wedgedLandings.filter((w) => {
-      const known = KNOWN_FAILURES.bridgeWedge;
-      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
-      if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
-      knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
-      return false;
-    });
     say(
-      wedgedHere.length === 0,
-      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
+      wedgedLandings.length === 0,
+      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${wedgedLandings.length ? ` — ${wedgedLandings.length}: ${wedgedLandings.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
@@ -1160,6 +1159,9 @@ console.log('\n5. MARCHES — walked at from sixteen bearings, at 5 cm and at a 
     'armour on its plinth',
     'treasure chest',
     'fireside bench',
+    // The stone filling the slot between the railway fence and each bridge
+    // abutment (issue #813).
+    'bridge plinth',
   ];
   // Every solid that stands still: the train's pieces are clause 13's.
   const all: SolidView[] = [...solids];

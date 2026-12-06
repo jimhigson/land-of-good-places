@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, bodyHeadroom, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, perchFloor, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -1865,13 +1865,28 @@ export class Player implements GameSystem {
     // carried on over its back and down (QA on PR #742) — its seat is half a
     // metre deep, under her stopping distance; a child who lets go has
     // stopped, and walking on off it is hers to ask for.
+    // Unless she still rests on what held her: perched on an edge over the
+    // crack (`crackFloor`'s landing), the ground under her middle is the
+    // crack's floor whichever way she steps, and a hold on that put her back
+    // every frame (`perchFloor`) — she walks on along the top instead.
+    // Only when she walks, though: a perch is never a reason to coast on. The
+    // edge under her middle is read before it, or else, let go at a run on the
+    // station bench, she slid on across its seat and stopped perched past its
+    // back edge, held up by her side (`check:solids` clause 13, the bench at
+    // (-79.2, 21.0)).
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
-    if (
-      !this.airborne &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
-        coastingOff ||
-        this.walksIntoWedge(groundY))
-    ) {
+    let intoCrack = false;
+    if (!this.airborne && !coastingOff && groundY < this.groundHeight - STEP_DOWN_ASKED) {
+      intoCrack = dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight);
+      if (intoCrack || wedgeDepth(this.collision, this.position, groundY) > WEDGE_DEPTH) {
+        const perch = perchFloor(this.collision, this.position.x, this.position.z, this.groundHeight, groundY);
+        if (perch !== null) {
+          groundY = perch;
+          intoCrack = false;
+        }
+      }
+    }
+    if (!this.airborne && (intoCrack || coastingOff || this.walksIntoWedge(groundY))) {
       if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;
         this.position.z = this.previousPosition.z;
@@ -1999,10 +2014,11 @@ export class Player implements GameSystem {
     // Squeezed after all of that — between two lamp posts and a wall's end —
     // she is at the nearest place she fits (`nearestFit`): on her feet, on
     // her own floor's level, never over a drop or up onto a top.
-    if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
+    // Never further from where her frame began than a step.
+    if (this.airborne) nearestFit(this.collision, this.position, this.position.y, undefined, this.previousPosition);
     else {
       this.levelGroundY = groundY;
-      if (nearestFit(this.collision, this.position, groundY, this.levelWithGround)) groundY = this.groundAt(this.position.x, this.position.z, groundY);
+      if (nearestFit(this.collision, this.position, groundY, this.levelWithGround, this.previousPosition)) groundY = this.groundAt(this.position.x, this.position.z, groundY);
     }
     this.hopClearance = hopHeight;
     // Next frame's sampling reference: the surface she is on, not the damped
@@ -2244,7 +2260,7 @@ export class Player implements GameSystem {
 
   /** One frame of vertical motion in the air; her head stops at an underside — `riseUnder`, its one owner. */
   private rise(dt: number): void {
-    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
+    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT, PLAYER_RADIUS);
   }
 
   /**
@@ -2277,7 +2293,11 @@ export class Player implements GameSystem {
   /** Is the floor at `(x, z)` the one she stands on at `groundY` — no drop off it, nothing more than a step up? */
   private levelWith(x: number, z: number, groundY: number): boolean {
     const there = this.groundAt(x, z, groundY);
-    return there >= groundY - STEP_DOWN_ASKED && there <= groundY + BUILDING_STEP_UP;
+    // And never up onto a top her head does not fit under (`bodyHeadroom`):
+    // a squeeze beside a railway bridge's plinth was put up on the plinth,
+    // under the arch, with her head 8 cm into the stone (seed 0's train
+    // stopped under its bridge, #820).
+    return there >= groundY - STEP_DOWN_ASKED && there <= Math.min(groundY + BUILDING_STEP_UP, bodyHeadroom(this.collision, x, z, groundY));
   }
 
   /** Has this frame's walk left her wedged, where the frame began she was not? */

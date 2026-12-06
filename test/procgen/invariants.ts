@@ -58,6 +58,7 @@ import {
   alongRun,
   pairKey,
   type ParkFacts,
+  type BridgeSlotPoint,
 } from './parkFacts.ts';
 import { offAxisGround, recutCarriers, type OffAxisGround } from '../../src/world/gridAxes.ts';
 import {
@@ -6849,6 +6850,193 @@ const railwayClearanceCoversTheTrainAndItsRiders: Invariant = (facts) => {
  *    routable edge without ever touching the deck or the ground.
  */
 /**
+ * **Under a railway bridge, one step never carries her further than a step**
+ * (#814) — nor into the masonry, nor into stone she was not in.
+ *
+ * A bridge's vault is solid as 0.2 m slices across its span. `resolve` pushes
+ * only sideways, so with her head up in them each push out of one slice landed
+ * her in the next: one call carried her 5.3 m across the vault and out through
+ * the far abutment's face, into masonry she could not leave. Three things kept
+ * her head out of it and keep a chain from ever moving her: the underside is
+ * read where her body meets a solid, not at her centre (`contactWith`); her
+ * head stops at the lowest underside over all of her, not over her middle
+ * (`riseUnder`, `CollisionWorld.ceilingOver`); and a resolve that carries her
+ * further than her step and the stone she began in could is refused, as a
+ * pinch is (`resolveMovement`'s carry guard).
+ *
+ * `bridgeCarry.ts` rises her and marches her under every bridge; this holds
+ * every one of its `resolveMovement` calls to the game's own longest step.
+ * Its control is asserted every run: the masonry is seen behind every face and
+ * not in the tunnel, and in a lab vault an unguarded `resolve` must be seen to
+ * chain. Coverage goes to stderr.
+ */
+const aStepUnderABridgeNeverCarriesHerFurtherThanAStep: Invariant = (facts) => {
+  const c = facts.bridgeCarry;
+  const complaints: string[] = [];
+  const seed = facts.seed;
+  const link = (p: readonly [number, number, number]): string => `/spawn?pos=${p[0].toFixed(2)},${p[1].toFixed(2)},${p[2].toFixed(2)}&seed=${seed}`;
+  const show = (k: { how: string; at: readonly [number, number, number]; move: readonly [number, number]; fps: number; moved: number; to: readonly [number, number, number]; depth: number }): string =>
+    `${k.how} at ${link(k.at)}, asked to move ${Math.hypot(k.move[0], k.move[1]).toFixed(3)} m at ${k.fps} fps: carried ${k.moved.toFixed(2)} m to (${k.to.map((v) => v.toFixed(2)).join(', ')})${k.depth > 0 ? `, ${k.depth.toFixed(2)} m in stone` : ''}`;
+  process.stderr.write(
+    `bridge carry, seed ${seed}: ${c.bridges} bridge(s); ${c.spots} places risen from (${c.heights} heights) and ${c.marches} marches, ${c.resolves} resolves watched; ` +
+      `the furthest one under a soffit carried her ${c.worst.toFixed(3)} m (a step is ${c.step.toFixed(3)}); ${c.carried} further than a step (${c.carriedMarching} of them marching), ${c.masonry} into the masonry, ${c.leftInside} left her in stone, ${c.roseInto} heights the rise put her head in stone; ` +
+      `${c.beyond} began beyond the soffit, marched out of a mouth, not held to a step: the furthest of them ${c.beyondWorst.toFixed(3)} m; ` +
+      `lab: unguarded resolve chained ${c.lab.chainUnguarded.toFixed(2)} m, her head rose to ${c.lab.roseTo.toFixed(3)} under a lowest underside of ${c.lab.lowestOverHer.toFixed(3)}, a step from there carried her ${c.lab.steppedMoved.toFixed(3)} m; ` +
+      `control: masonry seen ${c.control.masonrySeen}/${c.control.masonryAsked} behind the faces, ${c.control.tunnelSeenAsMasonry}/${c.control.tunnelAsked} in the tunnels\n`,
+  );
+  // The control: an instrument that cannot see a chain, or the masonry, asserts nothing.
+  if (!(c.lab.chainUnguarded > c.step)) complaints.push(`the control failed: in a lab vault an unguarded resolve with her head in the slices carried her only ${c.lab.chainUnguarded.toFixed(3)} m, so this instrument cannot be shown to see a chain`);
+  if (c.control.masonrySeen !== c.control.masonryAsked || c.control.masonryAsked === 0) complaints.push(`the control failed: a metre behind an abutment face read as masonry at ${c.control.masonrySeen} of ${c.control.masonryAsked} faces`);
+  if (c.control.tunnelSeenAsMasonry > 0) complaints.push(`the control failed: the middle of ${c.control.tunnelSeenAsMasonry} tunnel(s) read as masonry`);
+  if (c.bridges > 0 && (c.spots === 0 || c.marches === 0)) complaints.push(`${c.bridges} bridge(s) but nowhere under them she stands free to rise or march from: this asserts nothing`);
+  if (c.bridges > 0 && c.beyond >= c.resolves) complaints.push(`all ${c.resolves} resolves watched began beyond a bridge's soffit: the step clause asserts nothing`);
+  if (c.carried > 0) complaints.push(`${c.carried} of ${c.resolves - c.beyond} resolves under a bridge carried her further than a step (${c.step.toFixed(3)} m), up to ${c.worst.toFixed(2)} m — e.g. ${c.carriedCases.map(show).join('; ')}`);
+  if (c.masonry > 0) complaints.push(`${c.masonry} resolves under a bridge left her in its masonry, behind an abutment's face — e.g. ${c.masonryCases.map(show).join('; ')}`);
+  if (c.leftInside > 0) complaints.push(`${c.leftInside} resolves under a bridge began with her in nothing and left her in stone — e.g. ${c.leftInsideCases.map(show).join('; ')}`);
+  if (c.roseInto > 0) complaints.push(`at ${c.roseInto} heights a jump under a bridge put her head up in stone — e.g. ${c.roseIntoAt.map((p) => `${link([p[0], p[1], p[2]])} ${p[3].toFixed(2)} m up`).join('; ')}`);
+  // 5 mm: the slices' undersides are held as planet radii, so read at the
+  // edge of her body they sit up to 0.6 mm higher than their nominal heights.
+  // Without `ceilingOver` her head stops at the underside over her middle,
+  // 9–12 cm higher.
+  if (c.lab.roseTo > c.lab.lowestOverHer + 0.005) complaints.push(`in a lab vault her head rose to ${c.lab.roseTo.toFixed(3)} m, past the lowest underside over her (${c.lab.lowestOverHer.toFixed(3)} m)`);
+  if (c.lab.steppedMoved > c.step) complaints.push(`in a lab vault one step at a walk from the top of her jump carried her ${c.lab.steppedMoved.toFixed(2)} m`);
+  return complaints;
+};
+
+/**
+ * **Under a railway bridge, with the train stopped beneath it, wherever she
+ * comes down she can walk away** (QA on #820) — never with her head in the
+ * stone, never wedged where the rescue cannot move her, never frozen, never
+ * thrown.
+ *
+ * QA found her on seed 5 on a stopped train's roof under the vault, her head
+ * 7 mm into the stone, unable to walk off any of eight ways, and the wedge
+ * rescue put her back on the same spot: its put-down looks for a floor within
+ * a step of where she stands, and every one near the roof was under the
+ * vault too. She got there because a landing (`crackFloor`) and a squeeze's
+ * lift (`liftOutOfSqueeze`) held her on tops only her body reached without
+ * asking what hung over her; both now stop at the headroom over all of her,
+ * read as a rising head reads it (`ceilingOver`), so the roof under the vault
+ * is unreachable rather than merely leavable. And beside the stopped train,
+ * perched on an edge over a crack she does not fit, the edge rule read every
+ * step as a step into the crack and put her back where the frame began —
+ * frozen whichever way she pushed (`perchFloor`: she walks on along what
+ * holds her).
+ *
+ * `trainUnderVault.ts` stops the train with each stretch of it under each
+ * bridge, drops her the game's own way at every place under the vault near a
+ * car, from the highest she can be there and from a hop off the floor, and
+ * walks her eight ways from every landing off the floor. Its control runs
+ * every run: a ring she cannot leave must read as a trap, a push out of a
+ * wall against her stick as a nudge, a sprint at a tenth of a second a frame
+ * as a frame over a step, and open floor as none of them.
+ *
+ * And no frame may throw her further than a step back against the stick.
+ * `resolve` was held to a step and twice the overlap it began in (#814's
+ * carry guard); `nearestFit`, the squeeze's last word, then added up to a
+ * metre on top, against the stick — now never further from where the frame
+ * began than a step. A frame over a step only the way she was going (an
+ * escort out of an overlap carrying her on, within the carry guard) is
+ * counted and said, not held.
+ *
+ * **Not yet held, counted and said on every run** — whoever fixes one turns
+ * its count into a complaint here:
+ * - **#837, the coupling between two cars.** In the gap between two cars
+ *   with her head clear — stood on a car with her middle over it, or her
+ *   body reaching two cars at once — frozen all eight ways: the train's own
+ *   shape, met wherever it stops, not the bridge's. (The second half came
+ *   with the parks #792 re-solved: on seeds 0, 10 and 12 the engine's tail
+ *   and the first carriage stop under the mouth, and she comes down on the
+ *   engine's edge, half in the carriage's tub.)
+ * - **#838, nudges in the gap beside a stopped train.** A second's sprint
+ *   nudged back more than her radius against the stick, a frame at a time,
+ *   never a frame over a step: the squeeze and escort pushes in the gap #832's
+ *   slice 2 is rebuilding.
+ * - **#849, the same gap, frozen — exempt only as listed in
+ *   {@link KNOWN_TRAIN_FENCE_FREEZES}.** Her body reaching a car and the railway fence
+ *   at once, no stone of any bridge within 0.1 m, frozen all eight ways: the
+ *   engine's knee-high footplate reaches 0.74–0.89 m from the rail and the
+ *   fence's face is 1.76–1.85 m out, a gap of 0.89–1.11 m for a child
+ *   1.24 m wide, all round the line. Dropped the same way beside the engine
+ *   at 53 stops round seed 7's loop, up to 63 m from its bridge, 7 froze
+ *   her. The drops into the gap beside a plinth (which reach just past its
+ *   ends) found it; it is the train's, not the bridge's.
+ *
+ * Headroom is read a millimetre inside her edge: `resolve` leaves her flush
+ * against a face to a nanometre, and read at her full radius a vault
+ * flank's underside at her shoulder counted as her head in it.
+ */
+/**
+ * **#849's freezes, each exempt only while #849 is open** (the Overseer's
+ * ruling on #820, 5 Dec 2026, in the shape of #841's `KNOWN_FAILURES` in
+ * `scripts/check-solids.mts`). Each is a landing frozen all eight ways in the
+ * gap between a car and the railway fence (`slotStops`), and each is exempt
+ * no wider than itself:
+ * - on its own seed, at its own bridge and stop of the train only, and on no
+ *   more landings than were measured;
+ * - announced on stderr on every run, naming #849;
+ * - **a failure itself once it stops happening**: whoever fixes #849 must
+ *   delete its entry here, or this invariant goes red on their PR.
+ *
+ * Any other freeze, in the gap or not, on any seed or stop, still fails.
+ * Measured on #820 at 2af80503.
+ */
+const KNOWN_TRAIN_FENCE_FREEZES: readonly { readonly seed: number; readonly span: number; readonly stop: number; readonly landings: number; readonly what: string }[] = [
+  { seed: 0, span: 0, stop: 6, landings: 1, what: 'beside a carriage, the train at 272.8 m (/spawn?pos=-75.41,-13.88,-16.90&seed=0)' },
+  { seed: 7, span: 0, stop: 0, landings: 1, what: 'beside the engine, the train at 10.9 m (/spawn?pos=41.11,-3.24,-9.66&seed=7)' },
+];
+
+const underAVaultWithTheTrainBelowSheAlwaysWalksOut: Invariant = (facts) => {
+  const c = facts.trainUnderVault;
+  const complaints: string[] = [];
+  const seed = facts.seed;
+  const link = (p: readonly [number, number, number]): string => `/spawn?pos=${p[0].toFixed(2)},${p[1].toFixed(2)},${p[2].toFixed(2)}&seed=${seed}`;
+  const height = c.height;
+  const show = (k: { from: readonly [number, number, number]; train: number; landed: readonly [number, number, number]; depth: number; bearing?: number; largestFrame?: number; against?: number; headroom?: number }): string =>
+    `dropped from (${k.from.map((v) => v.toFixed(2)).join(', ')}) with the train at ${k.train.toFixed(1)} m, came down at ${link(k.landed)}` +
+    (k.depth > 0 ? `, ${k.depth.toFixed(3)} m in something` : '') +
+    (k.headroom !== undefined ? `, ${k.headroom.toFixed(3)} m over her body (she is ${height})` : '') +
+    (k.bearing !== undefined ? `; sprinting at ${k.bearing}°: largest frame ${(k.largestFrame ?? 0).toFixed(3)} m, nudged ${(k.against ?? 0).toFixed(2)} m back against the stick` : '');
+  // #849: a freeze in the gap between a car and the fence passes only as one
+  // of its known entries, no worse than measured; an entry that no longer
+  // happens fails too, so whoever fixes #849 deletes it.
+  const known = KNOWN_TRAIN_FENCE_FREEZES.filter((k) => k.seed === seed);
+  const knownNotes: string[] = [];
+  for (const at of c.slotStops) {
+    const where = `bridge ${at.span}, stop ${at.stop} of the train (at ${at.train.toFixed(1)} m), ${at.landings} landing(s) — e.g. ${show(at.example)}`;
+    const entry = known.find((k) => k.span === at.span && k.stop === at.stop);
+    if (!entry) complaints.push(`a landing frozen all eight ways between a car and the fence at ${where}: not one of #849's known freezes (KNOWN_TRAIN_FENCE_FREEZES), so it fails`);
+    else if (at.landings > entry.landings) complaints.push(`#849's known freeze at ${where}: more landings than the ${entry.landings} it was measured at`);
+  }
+  for (const entry of known) {
+    const at = c.slotStops.find((k) => k.span === entry.span && k.stop === entry.stop);
+    if (!at) complaints.push(`#849's known freeze on seed ${seed} at bridge ${entry.span}, stop ${entry.stop}, ${entry.what}, no longer happens: delete its entry in KNOWN_TRAIN_FENCE_FREEZES`);
+    else knownNotes.push(`KNOWN FAILURE, exempt until #849 deletes its entry (KNOWN_TRAIN_FENCE_FREEZES): ${entry.what}, bridge ${entry.span}, stop ${entry.stop} — ${at.landings} landing(s), at most ${entry.landings}`);
+  }
+  process.stderr.write(
+    `train under a vault, seed ${seed}: ${c.bridges} bridge(s), the train stopped at ${c.placings} places under them; ${c.drops} drops (${c.gapDrops} of them into the gap beside a plinth), ${c.upOff} came down off the floor (${c.onTrain} on a car), ${c.walks} walks from them (${c.held} held her: walls); ` +
+      `${c.headInStone} left her head in stone, ${c.wedged} wedged where the rescue's put-down finds nowhere (${c.rescued} more wedged that it moves clear: leavable), ${c.trapped} frozen all eight ways, ${c.overStep} walks with a frame over a step (${c.step.toFixed(3)} m) back against the stick (largest ${c.overStepWorst.toFixed(3)} m); ` +
+      `not held here: ${c.lurched} walks with a frame over a step only the way she was going (an escort out of an overlap carrying her on; the largest frame of any walk ${c.lurchWorst.toFixed(3)} m), and out of a mouth, in the park, largest frame ${c.beyondWorst.toFixed(3)} m; ` +
+      `NOT YET HELD (#838, the gap beside a stopped train): ${c.nudged} walks nudged her over ${c.radius} m back against the stick, a frame at a time${c.nudgedCases.length > 0 ? ` — e.g. ${c.nudgedCases.map((k) => `${link(k.landed)} at ${k.bearing}°`).join(', ')}` : ''}; ` +
+      `NOT YET HELD (#837, the coupling between two cars): ${c.onACarTrapped} landing(s) in the gap between two cars frozen all eight ways${c.onACarCases.length > 0 ? ` — e.g. ${c.onACarCases.map((k) => link(k.landed)).join(', ')}` : ''}; ` +
+      `#849, frozen in the same gap: ${c.slotTrapped} landing(s) between a car and the fence, no bridge stone near, frozen all eight ways, at ${c.slotStops.length} stop(s) of the train; ${known.length > 0 ? knownNotes.join('; ') || 'none of its known entries happened' : 'none known on this seed, so any is a failure'}; ` +
+      `control: ring trapped ${c.control.ringTrapped}, wall push a nudge ${c.control.boxNudged}, long frames over a step ${c.control.longFrameSeen}; open floor trapped ${c.control.openTrapped} / nudged ${c.control.openNudged} / over a step ${c.control.openOverStep}\n`,
+  );
+  if (!c.control.ringTrapped) complaints.push('the control failed: a ring of posts she cannot leave did not read as a trap, so this instrument cannot be shown to see one');
+  if (!c.control.boxNudged) complaints.push('the control failed: a push out of a wall against her stick did not read as one, so this instrument cannot be shown to see a nudge');
+  if (!c.control.longFrameSeen) complaints.push('the control failed: a sprint at a tenth of a second a frame did not read as a frame over a step, so this instrument cannot be shown to see one');
+  if (c.control.openTrapped || c.control.openNudged || c.control.openOverStep) complaints.push(`the control failed: open floor at 60 fps read as ${c.control.openTrapped ? 'a trap' : c.control.openNudged ? 'a nudge' : 'a frame over a step'}`);
+  if (c.bridges > 0 && c.placings === 0) complaints.push(`${c.bridges} bridge(s) but the train was never stopped under one: this asserts nothing`);
+  if (c.bridges > 0 && c.upOff === 0) complaints.push(`${c.bridges} bridge(s) and ${c.drops} drops, but she never came down off the floor: the walks assert nothing`);
+  if (c.bridges > 0 && c.onTrain === 0) complaints.push(`${c.bridges} bridge(s) and ${c.drops} drops, but she never came down on a car: the train was not where this thinks it stopped`);
+  if (c.headInStone > 0) complaints.push(`${c.headInStone} landings under a bridge left her head in stone — e.g. ${c.headInStoneCases.map(show).join('; ')}`);
+  if (c.wedged > 0) complaints.push(`${c.wedged} landings under a bridge left her wedged where the wedge rescue's put-down finds nowhere to move her — e.g. ${c.wedgedCases.map(show).join('; ')}`);
+  if (c.trapped > 0) complaints.push(`${c.trapped} landings under a bridge left her frozen whichever of eight ways she pushed — e.g. ${c.trappedCases.map(show).join('; ')}`);
+  if (c.overStep > 0) complaints.push(`${c.overStep} walks from a landing under a bridge had a frame that threw her further than a step (${c.step.toFixed(3)} m) back against the stick, up to ${c.overStepWorst.toFixed(3)} m — e.g. ${c.overStepCases.map(show).join('; ')}`);
+  return complaints;
+};
+
+/**
  * **The masonry a bridge really builds leaves the train its air — measured by
  * firing rays up at it from the rail, not by reading a marker.**
  *
@@ -6964,6 +7152,78 @@ const nothingHangsIntoTheTunnel: Invariant = (facts) => {
     );
   }
 
+  return complaints;
+};
+
+/**
+ * **A child never wedges between the railway fence and a bridge abutment**
+ * (issue #813).
+ *
+ * The fence runs on under every bridge, about a metre in front of each
+ * abutment's inner face. She may hop the fence onto the line, and a jump back
+ * at the abutment brought her down in the slot between the two: about 1.0 m
+ * wide, against her 1.24 m, with the fence's rail higher than a step. The
+ * fence and the face held her there. The haunch over the slot never closed it;
+ * where her middle can be, the vault is more than 3 m up. Found by the
+ * census on PR #792's seed-5 park, and present at all 32 bridges of the 16
+ * parks.
+ *
+ * Measured on the built park ({@link ParkFacts.bridgeSlots}). Every point
+ * between an abutment's solid face and the fence, wherever there is room for
+ * her over it, is asked the game's own question: coming down there, is she
+ * held (`dropWedges`)? From wherever she came down free, walking at the line,
+ * or failing that jumping at it, must get her out: onto the line, or off the
+ * slot's end into the park. How many needed the jump is said on every run. The
+ * instrument's control is asserted too. It must find a wedge in a 1.0 m slot
+ * built on its own, and none in a 1.6 m one or on the open park beside each
+ * abutment. Otherwise a green run here would mean nothing.
+ */
+const aChildNeverWedgesBetweenTheFenceAndABridgeAbutment: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const slots = facts.bridgeSlots;
+  const { control } = slots;
+  if (!control.wedgedAtOneMetre) {
+    complaints.push('the instrument is blind: a knee-high fence and a tall face 1.0 m apart, built on their own, did not wedge her');
+  }
+  if (control.wedgedAtOnePointSix) {
+    complaints.push('the instrument is over-eager: a knee-high fence and a tall face 1.6 m apart wedged her, wider than she is');
+  }
+  if (control.openParkWedged > 0) {
+    complaints.push(`the instrument is over-eager: ${control.openParkWedged} of ${control.openParkAsked} drops on the open park beside the abutments wedged her`);
+  }
+  if (slots.bridges > 0 && slots.faces === 0) {
+    complaints.push(`${slots.bridges} bridge(s) built but no abutment face found among the solids, so no slot was asked`);
+  }
+  if (slots.faces > 0 && slots.points.length === 0) {
+    complaints.push(`${slots.faces} abutment face(s) found but no point between any of them and the fence was dropped into`);
+  }
+  const at = (p: BridgeSlotPoint): string => `/spawn?pos=${p.x.toFixed(2)},${p.floor.toFixed(2)},${p.z.toFixed(2)}&seed=${facts.seed}`;
+  const wedged = slots.points.filter((p) => p.wedged);
+  if (wedged.length > 0) {
+    complaints.push(
+      `${wedged.length} of ${slots.points.length} points between the railway fence and a bridge abutment wedge her when she comes down there ` +
+        `(slots ${Math.min(...wedged.map((p) => p.slotDepth)).toFixed(2)}–${Math.max(...wedged.map((p) => p.slotDepth)).toFixed(2)} m from face to fence, ` +
+        `against her ${(2 * PLAYER_RADIUS).toFixed(2)} m), e.g. ${wedged.slice(0, 3).map(at).join(', ')}`,
+    );
+  }
+  const kept = slots.points.filter((p) => !p.wedged && !p.out);
+  if (kept.length > 0) {
+    complaints.push(
+      `${kept.length} of ${slots.points.length} points she comes down free between the fence and an abutment, neither walking nor jumping at the line gets her out: ` +
+        kept
+          .slice(0, 3)
+          .map((p) => `from ${at(p)} she ended ${p.endedAt ? `at (${p.endedAt.map((v) => v.toFixed(2)).join(', ')})` : 'in the air'}`)
+          .join('; '),
+    );
+  }
+  process.stderr.write(
+    `fence-to-abutment slots, seed ${facts.seed}: ${slots.faces} abutment face(s) of ${slots.bridges} bridge(s), ` +
+      `narrowest ${Number.isFinite(slots.narrowest) ? `${slots.narrowest.toFixed(2)} m` : 'none measured'} from face to fence; ` +
+      `${slots.points.length} points dropped into (${slots.noRoom} more with no room for her over them, right under the haunch), ` +
+      `${wedged.length} wedged, ${slots.points.filter((p) => p.outBy === 'walking').length} walked out, ` +
+      `${slots.points.filter((p) => p.outBy === 'jumping').length} out only by jumping, ${kept.length} not out; control: 1.0 m ${control.wedgedAtOneMetre ? 'wedged' : 'NOT wedged'}, ` +
+      `1.6 m ${control.wedgedAtOnePointSix ? 'WEDGED' : 'free'}, open park ${control.openParkWedged}/${control.openParkAsked} wedged\n`,
+  );
   return complaints;
 };
 
@@ -14448,6 +14708,18 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'nothing a bridge builds hangs into its own tunnel, measured by ray from the rail',
     nothingHangsIntoTheTunnel,
+  ],
+  [
+    'under a railway bridge one step never carries her further than a step, nor into its masonry',
+    aStepUnderABridgeNeverCarriesHerFurtherThanAStep,
+  ],
+  [
+    'under a railway bridge with the train stopped beneath it, wherever she comes down she can walk away',
+    underAVaultWithTheTrainBelowSheAlwaysWalksOut,
+  ],
+  [
+    'a child never wedges between the railway fence and a bridge abutment',
+    aChildNeverWedgesBetweenTheFenceAndABridgeAbutment,
   ],
   [
     'every modelled coping stone sits on the wall it caps',

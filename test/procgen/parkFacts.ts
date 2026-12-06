@@ -23,6 +23,8 @@ import { createCatBus } from '../../src/world/entrance/catBus.ts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
+import type { BridgeCarryFacts } from './bridgeCarry.ts';
+import type { TrainUnderVaultFacts } from './trainUnderVault.ts';
 import type { StandingCarFacts } from './standingCars.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
@@ -55,6 +57,54 @@ export interface BridgeParapetRing {
    * invariant counting it would be failing on a bridge that is right.
    */
   readonly expected: boolean;
+}
+
+/**
+ * One point of a slot between the railway fence and a bridge abutment's inner
+ * face, dropped into and walked out of. See {@link ParkFacts.bridgeSlots}.
+ */
+export interface BridgeSlotPoint {
+  readonly x: number;
+  readonly z: number;
+  /** What she comes down on there: the ground, or the top of whatever stands on it. */
+  readonly floor: number;
+  /** How far the fence stands from the abutment's face in this point's column, metres. */
+  readonly slotDepth: number;
+  /** Whether coming down here leaves her wedged (`standing.ts`'s `dropWedges`, the game's own question). */
+  readonly wedged: boolean;
+  /**
+   * Not wedged: whether walking at the line got her out — onto the line, or
+   * off the slot's end into the open park. Always false when `wedged`.
+   */
+  readonly out: boolean;
+  /** How she got out: walking at the line, or only by jumping at it. Null when she did not. */
+  readonly outBy: 'walking' | 'jumping' | null;
+  /** Where the walk left her, or null when it was not asked (wedged) or she was still in the air. */
+  readonly endedAt: readonly [number, number, number] | null;
+}
+
+/** Every bridge's fence-to-abutment slots, measured on the built colliders. See {@link ParkFacts.bridgeSlots}. */
+export interface BridgeSlotFacts {
+  /** Bridges built, and the abutment faces found among the built solids. */
+  readonly bridges: number;
+  readonly faces: number;
+  readonly points: readonly BridgeSlotPoint[];
+  /** Points in a slot with no room for her over them, so nothing comes down there (the haunch, right against the face). */
+  readonly noRoom: number;
+  /** The narrowest slot measured from face to fence, metres (Infinity with none). */
+  readonly narrowest: number;
+  /**
+   * The instrument's control, asked every run: a knee-high fence and a tall
+   * face built in an empty collision world 1.0 m apart must wedge her, and
+   * 1.6 m apart must not; and the same drops on the open park beside each
+   * abutment must never wedge her.
+   */
+  readonly control: {
+    readonly wedgedAtOneMetre: boolean;
+    readonly wedgedAtOnePointSix: boolean;
+    readonly openParkAsked: number;
+    readonly openParkWedged: number;
+  };
 }
 
 /** One planted thing found standing in front of the arriving cat bus. */
@@ -715,6 +765,28 @@ export interface ParkFacts {
    * it from `invariants.ts` pins every seed file to the default seed.
    */
   readonly fountainHop: readonly FountainHopClause[];
+  /**
+   * Under every railway bridge, how far one `resolveMovement` ever carried her,
+   * rising and marching — see `bridgeCarry.ts` (#814).
+   */
+  readonly bridgeCarry: BridgeCarryFacts;
+  /**
+   * Under every railway bridge with the train stopped beneath it: where she
+   * comes down, and whether she can walk away from there — see
+   * `trainUnderVault.ts` (QA on #820).
+   */
+  readonly trainUnderVault: TrainUnderVaultFacts;
+  /**
+   * **Every slot between the railway fence and a bridge abutment, dropped
+   * into** (issue #813). The fence runs on under each bridge and the
+   * abutment's face stands about a metre beyond it, so a hop over the fence
+   * from the line could bring her down between the two. For each abutment
+   * among the built solids, points between its face and the fence are asked
+   * the game's own question (`dropWedges`): coming down there, is she held?
+   * And from wherever she came down free, does walking at the line get her
+   * out? With the instrument's control alongside.
+   */
+  readonly bridgeSlots: BridgeSlotFacts;
   /** The entrance road's corridor, claimed and drawn — see {@link RoadCorridorFacts}. */
   readonly roadCorridor: RoadCorridorFacts;
   /** The castle's four corner turrets — see {@link CastleTurretFact}. */
@@ -1846,6 +1918,178 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const bridgeReservations = planConservativeFootprints(world.train.crossings);
   const { measureFountainHop } = await import('../../src/world/fountainHop.ts');
   const fountainHop = measureFountainHop(world.fountain, world.collision, sample);
+  const { measureBridgeCarry } = await import('./bridgeCarry.ts');
+  const bridgeCarry = await measureBridgeCarry(world, sample);
+  const { measureTrainUnderVault } = await import('./trainUnderVault.ts');
+  const trainUnderVault = await measureTrainUnderVault(world, sample);
+
+  // The fence-to-abutment slots (issue #813): see `ParkFacts.bridgeSlots`.
+  // Imported here, after the world, for the same reason as everything above.
+  const bridgeSlots = await (async (): Promise<BridgeSlotFacts> => {
+    const { dropWedges } = await import('../../src/world/standing.ts');
+    const { CollisionWorld } = await import('../../src/world/Collision.ts');
+    const { FENCE_OFFSET, FENCE_HALF_THICKNESS } = await import('../../src/world/train/clearance.ts');
+    const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
+    const { SimPlayer, playerHopProbe } = await import('../../scripts/playerSim.mts');
+    const { runAndJump } = await import('../../scripts/lib/solidReach.mts');
+    const { altitude, scratchGeo } = await import('../../src/world/geo/index.ts');
+    const collision = world.collision;
+    const route = world.train.route;
+
+    // The control: the instrument must see a wedge where there is one, and
+    // only there. A knee-high fence (the rail's height, more than a step) and
+    // a tall face, built in a world of their own.
+    const controlDrop = (gap: number): boolean => {
+      const lab = new CollisionWorld();
+      lab.addWall(-5, 0, 5, 0, FENCE_HALF_THICKNESS, 0.67, false, true);
+      lab.addBox(0, FENCE_HALF_THICKNESS + gap + 0.5, 5, 0.5, 0, 0, 5, false, true);
+      return dropWedges(lab, 0, FENCE_HALF_THICKNESS + gap / 2, 0, 1);
+    };
+
+    interface View {
+      readonly kind: string;
+      readonly centreX: number;
+      readonly centreZ: number;
+      depthAt(x: number, z: number): number;
+    }
+    const abutments: View[] = [];
+    const vault: View[] = [];
+    const fence: View[] = [];
+    collision.forEachSolid((solid) => {
+      if (solid.kind === 'bridge abutment') abutments.push(solid);
+      else if (solid.kind === 'bridge arch') vault.push(solid);
+      else if (solid.kind === 'railway fence' || solid.kind === 'railway fence post') fence.push(solid);
+    });
+    const railPoint = new Vector3();
+    const fromRail = (x: number, z: number): number => {
+      route.pointAt(route.distanceNear(x, z), railPoint);
+      return Math.hypot(x - railPoint.x, z - railPoint.z);
+    };
+    // The fence: its solids, or its line where a plinth stands on it — the
+    // rail stops at a plinth (`fence.ts`'s `bay`), and the slot is still the
+    // one between the fence's line and the face. On main, with no plinths, the
+    // two are the same place.
+    const inFence = (x: number, z: number): boolean =>
+      fence.some((solid) => solid.depthAt(x, z) >= 0) || Math.abs(fromRail(x, z) - FENCE_OFFSET) <= FENCE_HALF_THICKNESS;
+    const underBridge = (x: number, z: number): boolean => world.train.bridges.some((bridge) => bridge.soffitYAt(x, z) !== null);
+    const ground = (x: number, z: number): number => sample(x, z, -1e9);
+    /** What she comes down on at a point: the ground, or the top of what stands on it (within reach of a hop). */
+    const floorAt = (x: number, z: number): number => Math.max(ground(x, z), collision.highestTopAt(x, z, ground(x, z) + 1.5));
+
+    const points: BridgeSlotPoint[] = [];
+    let noRoom = 0;
+    let narrowest = Infinity;
+    let openParkAsked = 0;
+    let openParkWedged = 0;
+    for (const face of abutments) {
+      // Into the tunnel: towards the nearest slice of this bridge's vault.
+      let near: View | null = null;
+      let nearDistance = Infinity;
+      for (const slice of vault) {
+        const d = Math.hypot(slice.centreX - face.centreX, slice.centreZ - face.centreZ);
+        if (d < nearDistance) {
+          nearDistance = d;
+          near = slice;
+        }
+      }
+      if (!near) continue;
+      const ux = (near.centreX - face.centreX) / nearDistance;
+      const uz = (near.centreZ - face.centreZ) / nearDistance;
+      const vx = -uz;
+      const vz = ux;
+      // Its inner face, and how far across it runs, off the solid itself.
+      let inward = 0;
+      while (face.depthAt(face.centreX + ux * inward, face.centreZ + uz * inward) >= 0 && inward < 2) inward += 0.005;
+      let half = 0;
+      while (face.depthAt(face.centreX + vx * half, face.centreZ + vz * half) >= 0 && half < 10) half += 0.02;
+      for (let across = -half + 0.1; across <= half - 0.1 + 1e-6; across += 0.4) {
+        const ox = face.centreX + vx * across + ux * inward;
+        const oz = face.centreZ + vz * across + uz * inward;
+        // Out from the face to the fence: how deep the slot is in this column.
+        let depth = Number.NaN;
+        for (let t = 0; t <= 3; t += 0.01) {
+          if (inFence(ox + ux * t, oz + uz * t)) {
+            depth = t;
+            break;
+          }
+        }
+        if (!Number.isFinite(depth)) continue;
+        narrowest = Math.min(narrowest, depth);
+        for (let t = 0.1; t < depth - 0.02; t += 0.2) {
+          const x = ox + ux * t;
+          const z = oz + uz * t;
+          const floor = floorAt(x, z);
+          // Room for her over it, or she never comes down here at all: her
+          // rising head stops at the underside over her middle.
+          const ceiling = collision.ceilingAt(x, z, floor + 1e-3);
+          if (ceiling - floor < KID_HEIGHT) {
+            noRoom += 1;
+            continue;
+          }
+          // Coming down from a hop over the fence, as high as the room allows.
+          const fromY = Math.min(floor + 1, ceiling - KID_HEIGHT);
+          if (dropWedges(collision, x, z, floor, fromY)) {
+            points.push({ x, z, floor, slotDepth: depth, wedged: true, out: false, outBy: null, endedAt: null });
+            continue;
+          }
+          // Free: she gets out with her own moves. First she walks at the line
+          // until she is on it, for up to three seconds; where that is stopped
+          // (a fence post square in front of her), she jumps at the rail
+          // instead (the census's own run and jump). Out is on the line, or
+          // off the slot's end into the open park beside the bridge.
+          const isOut = (q: { x: number; y: number; z: number }): boolean =>
+            fromRail(q.x, q.z) < FENCE_OFFSET - FENCE_HALF_THICKNESS || (!underBridge(q.x, q.z) && Math.abs(altitude(scratchGeo().setFromWorld(q.x, q.y, q.z))) < 0.05);
+          const sim = new SimPlayer(collision, { ground: sample, hopProbe: playerHopProbe(collision) });
+          sim.position.set(x, floor, z);
+          sim.previousPosition.copy(sim.position);
+          sim.groundHeight = floor;
+          sim.groundY = floor;
+          for (let f = 0; f < 30; f += 1) sim.step(1 / 60, 0, 0, false);
+          for (let f = 0; f < 180; f += 1) {
+            if (!sim.airborne && fromRail(sim.position.x, sim.position.z) < FENCE_OFFSET - FENCE_HALF_THICKNESS - 0.3) break;
+            sim.step(1 / 60, ux, uz, false);
+          }
+          for (let f = 0; f < 60; f += 1) sim.step(1 / 60, 0, 0, false);
+          let ended: { x: number; y: number; z: number } | null = sim.airborne ? null : { x: sim.position.x, y: sim.position.y, z: sim.position.z };
+          let out = ended !== null && isOut(ended);
+          const walked = out;
+          if (!out) {
+            // At the rail nearest her: a jump from where she stands, and a
+            // jump pressed where her run at it stops.
+            route.pointAt(route.distanceNear(x, z), railPoint);
+            const railX = railPoint.x;
+            const railZ = railPoint.z;
+            for (const jumpAt of [Infinity, 0.3]) {
+              const hopped = runAndJump({ collision, sample }, { x, z, y: floor }, railX, railZ, jumpAt, 60);
+              if (hopped) ended = { x: hopped.x, y: hopped.y, z: hopped.z };
+              out = hopped !== null && isOut(hopped);
+              if (out) break;
+            }
+          }
+          const p = ended;
+          points.push({ x, z, floor, slotDepth: depth, wedged: false, out, outBy: walked ? 'walking' : out ? 'jumping' : null, endedAt: p ? [p.x, p.y, p.z] : null });
+        }
+      }
+      // The open park beside each end of the abutment, the same band out from its face.
+      for (const end of [-1, 1]) {
+        for (let t = 0.2; t < 1; t += 0.2) {
+          const x = face.centreX + vx * end * (half + 2.5) + ux * (inward + t);
+          const z = face.centreZ + vz * end * (half + 2.5) + uz * (inward + t);
+          const floor = floorAt(x, z);
+          openParkAsked += 1;
+          if (dropWedges(collision, x, z, floor, floor + 1)) openParkWedged += 1;
+        }
+      }
+    }
+    return {
+      bridges: world.train.bridges.length,
+      faces: abutments.length,
+      points,
+      noRoom,
+      narrowest,
+      control: { wedgedAtOneMetre: controlDrop(1.0), wedgedAtOnePointSix: controlDrop(1.6), openParkAsked, openParkWedged },
+    };
+  })();
 
   // Same rule, same reason: the road's owner reaches PARK_BOUNDARY, so it is
   // imported here — after the world for this seed is built — and never at the
@@ -4111,6 +4355,9 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     restart,
     headless,
     fountainHop,
+    bridgeCarry,
+    trainUnderVault,
+    bridgeSlots,
     world,
     walls,
     trees,

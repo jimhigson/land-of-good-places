@@ -3,7 +3,7 @@ import { JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, type CollisionWorld } from '
 import type { GroundSampler } from '../entities/Player';
 import { STEP_MARGIN, carryFrom, riseBetween, stepCeilingAt } from './building/stepReach';
 export { STEP_MARGIN } from './building/stepReach';
-import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 
 /**
@@ -63,8 +63,9 @@ export function feetSampler(ground: GroundSampler, collision: CollisionWorld): G
  * **The highest solid top she can step or come down onto at `(x, z)`, from
  * `reference`** — one step's reach ({@link stepCeilingAt}, the walk sampler's
  * own), and no higher than leaves room for her whole body under whatever hangs
- * over the point (`CollisionWorld.ceilingAt`, the underside her rising head
- * stops at in {@link riseUnder}).
+ * over the point (`CollisionWorld.ceilingAt`, the lowest underside over the
+ * point itself — not over all of her, which is `ceilingOver`'s, where a rising
+ * head stops in {@link riseUnder} and a landing in {@link crackFloor}).
  *
  * **Headroom.** A bench under a bus shelter's canopy, a cart under its
  * parasol: a top she cannot stand on without her head inside the solid above
@@ -176,10 +177,14 @@ export function liftOutOfSqueeze(collision: CollisionWorld, position: Vector3, h
   if (wedgeDepth(collision, position, position.y) <= WEDGE_DEPTH) return null;
   liftProbe.copy(position);
   if (!settlesWedged(collision, liftProbe, liftProbe.y)) return null;
+  // Never higher than her head fits (`crackFloor`'s rule): under a railway
+  // bridge's vault a squeeze between a stopped train's pieces put her up on
+  // one with her head 2.7 cm into the stone, which no step could get out of.
+  const headroom = bodyHeadroom(collision, position.x, position.z, position.y);
   for (const top of collision.topsReached(position.x, position.z, PLAYER_RADIUS, position.y)) {
     // Only what this flight came down past: never up onto a pylon she was
     // never over (seed 5: a ring of bushes round the Sky Cruiser's pylon).
-    if (top > highest + JUMP_CLEARANCE_GRACE) break;
+    if (top > highest + JUMP_CLEARANCE_GRACE || top > headroom) break;
     liftProbe.set(position.x, top, position.z);
     if (settlesWedged(collision, liftProbe, top)) continue;
     position.set(liftProbe.x, top, liftProbe.z);
@@ -199,6 +204,72 @@ const DROP_STAGE = 0.25;
  */
 export const STEP_DOWN_ASKED = 0.1;
 
+/**
+ * **The highest top any of her rests on at `(x, z)`, over `above`**, no
+ * higher than `reach` nor than her whole body, standing at `standingY`, fits
+ * under what hangs over any of her (`ceilingOver`, read as {@link riseUnder}
+ * reads it) — world `y`, or `-Infinity`. The one reading of "what holds her
+ * up over a crack", for a landing ({@link crackFloor}) and a walk
+ * ({@link perchFloor}) alike.
+ */
+function topHolding(collision: CollisionWorld, x: number, z: number, above: number, standingY: number, reach: number): number {
+  return collision.highestTopReached(x, z, PLAYER_RADIUS, above, Math.min(reach, bodyHeadroom(collision, x, z, standingY)));
+}
+
+/**
+ * **The highest her feet may be at `(x, z)` with all of her under what hangs
+ * over any of her**, asked by a child standing at `standingY` — world `y`, or
+ * `Infinity` where nothing hangs over her. The lowest underside over her body
+ * (`ceilingOver`, read as {@link riseUnder} reads it, from her feet's
+ * section) at or above her head, less her height. The one reading of "does
+ * she fit under it" for every rule that puts her somewhere higher than she
+ * stands: a landing ({@link crackFloor}), a lift out of a squeeze
+ * ({@link liftOutOfSqueeze}), a perch ({@link perchFloor}), and a squeeze's
+ * nearest fit (`Player.levelWith`).
+ */
+export function bodyHeadroom(collision: CollisionWorld, x: number, z: number, standingY: number): number {
+  return collision.ceilingOver(x, z, PLAYER_RADIUS, standingY + KID_HEIGHT - 1e-6, standingY) - KID_HEIGHT;
+}
+
+/**
+ * **What still holds her up as she walks over a crack she does not fit** —
+ * the top her body rests on at `(x, z)` ({@link topHolding}), standing at
+ * `standingY` over a crack whose floor is `groundY`; `null` where nothing of
+ * her rests on anything there. Up to a step over where she stands, as a walk
+ * steps up.
+ *
+ * {@link crackFloor} puts her down on the edge of what stands beside a crack,
+ * her middle over the gap; the edge rule (`Player`'s step-down hold, asked
+ * with {@link dropWedges}) then read every step she took from there as a step
+ * down into the crack, because the ground under her middle was the crack's
+ * floor, and put her back where the frame began. A step a frame is a
+ * centimetre or two, so no step ever got her middle back over the top: she
+ * stood perched and could not walk anywhere at all. Measured on main: beside
+ * seed 5's train stopped at 100 m, 42 of the 46 spots a hop over the fence
+ * came down perched were frozen in all eight directions; under the vault (QA
+ * on #820) the bridge's plinth did the same. Still resting on that top, she
+ * is on it, not stepping off it: she walks along it at its height, onto it,
+ * and off it where she fits — and is held at its edge only where nothing of
+ * her rests on anything any more.
+ */
+export function perchFloor(collision: CollisionWorld, x: number, z: number, standingY: number, groundY: number): number | null {
+  // Up to a step: a top beside the crack that she stands below the edge of
+  // (put down level with something lower beside it) is one she steps up onto,
+  // as she would from the ground — not one that leaves her hanging in the air
+  // over the crack, held there by the edge rule (seed 5's train stopped under
+  // the bridge: held 16 cm under the fence's top and 21 cm under the plinth's).
+  //
+  // And down to anything the step down was a step down from
+  // ({@link STEP_DOWN_ASKED}): a top only a little over the crack's floor
+  // holds her just as well, and asked only over the floor's jump grace, the
+  // top she stood on was not one (#792's seed 13, a stopped engine's roof
+  // under the arch: the roof 0.123 m over the floor under her middle, a
+  // higher piece beside it under a vault 1 cm over her head; every step read
+  // as down into a wedge, and she was frozen all eight ways).
+  const top = topHolding(collision, x, z, groundY + STEP_DOWN_ASKED, standingY, stepCeilingAt(x, z, standingY));
+  return Number.isFinite(top) && top > groundY ? top : null;
+}
+
 /** Scratch body for {@link crackFloor}. */
 const crackProbe = new Vector3Impl();
 
@@ -214,12 +285,25 @@ const crackProbe = new Vector3Impl();
  * wedge rescue (QA on PR #722: seed 5's wall and bush, and the census's own
  * landings once it stopped discarding them). She comes down on the bush, or
  * the wall, instead: on what is there, never in it.
+ *
+ * **Never higher than her head fits.** The grace lets a top a little over her
+ * feet hold her, and that lift is the one way up that did not ask what hangs
+ * over her. Under a railway bridge's vault (#820's QA, seed 5) a hop off the
+ * plinth was capped by {@link riseUnder} 5.6 cm under the stopped train's
+ * roof; coming down, this held her on that roof, a top only her body reached,
+ * with 2.064 m between it and the stone over her: her head 6 cm up in the
+ * vault. `resolve`, which can only push sideways, could not get a head out of
+ * a ceiling, so every step she tried was refused, and the put-down the wedge
+ * rescue asks found no floor clear of the vault within a step of the roof and
+ * left her there. So the tops asked are only those she fits on, under the
+ * first underside over any of her, read as `riseUnder` reads it: a landing
+ * puts her no higher than a rise could.
  */
 export function crackFloor(collision: CollisionWorld, x: number, z: number, fromY: number, toY: number, groundY: number): number | null {
   // The tops she has just come down past — clear of her feet at the frame's
   // start (within the clearance grace), holding her now. Only as she passes
   // one is there a choice to make: once she is below, it is the drop's.
-  const top = collision.highestTopReached(x, z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, fromY + JUMP_CLEARANCE_GRACE);
+  const top = topHolding(collision, x, z, toY + JUMP_CLEARANCE_GRACE, fromY, fromY + JUMP_CLEARANCE_GRACE);
   if (!Number.isFinite(top) || top <= groundY) return null;
   crackProbe.set(x, toY, z);
   if (wedgeDepth(collision, crackProbe, toY) <= WEDGE_DEPTH) return null;
@@ -243,12 +327,21 @@ const FIT_BEARINGS = 16;
  * leaves her be, and says not, where she fits already or fits nowhere near
  * (the wedge rescue's). `fits`, if given, says whether a spot is somewhere
  * she may be put — on her own floor, not over a drop.
+ *
+ * **Never further in a frame than a step.** `origin` is where her frame
+ * began; a spot further from it than `PLAYER_LONGEST_STEP` is not taken,
+ * because no frame may move her further than she can move herself. A metre's
+ * ring on top of the step `resolve` had already given her carried her up to
+ * 1.8 m in one frame, against the stick she held, in the gap beside a train
+ * stopped under a bridge (QA on #820: 52 such frames across the 16 parks).
+ * Where nowhere within a step fits, the squeeze is the wedge rescue's.
  */
 export function nearestFit(
   collision: CollisionWorld,
   position: Vector3,
   feetY: number,
   fits: (x: number, z: number) => boolean = () => true,
+  origin: { readonly x: number; readonly z: number } = position,
 ): boolean {
   if (wedgeDepth(collision, position, feetY) <= WEDGE_DEPTH) return false;
   // Only a squeeze: overlap one push gets her out of is `resolve`'s, next
@@ -260,6 +353,7 @@ export function nearestFit(
     for (let b = 0; b < FIT_BEARINGS; b += 1) {
       const a = (b / FIT_BEARINGS) * Math.PI * 2;
       fitProbe.set(position.x + Math.cos(a) * ring, position.y, position.z + Math.sin(a) * ring);
+      if (Math.hypot(fitProbe.x - origin.x, fitProbe.z - origin.z) > PLAYER_LONGEST_STEP) continue;
       if (wedgeDepth(collision, fitProbe, feetY) > WEDGE_DEPTH) continue;
       if (!fits(fitProbe.x, fitProbe.z)) continue;
       position.x = fitProbe.x;
@@ -506,19 +600,23 @@ const meetScratch = { x: 0, z: 0 };
  *
  * A solid that begins above the ground (a canopy, a deck's rail) is a ceiling
  * to a body moving up into it: rising, the top of her head (`bodyHeight` above
- * her feet) may not pass the lowest underside over her
- * (`CollisionWorld.ceilingAt`), and meeting one takes her upward speed away,
- * so she drops back rather than standing with her head through a roof. The
- * sides of such a solid are the lateral rule's (`resolve`, given her height);
- * this is the one direction that rule cannot see. `Player` and
+ * her feet) may not pass the lowest underside over any of her — her whole
+ * column, `radius` wide (`CollisionWorld.ceilingOver`) — and meeting one takes
+ * her upward speed away, so she drops back rather than standing with her head
+ * through a roof. The sides of such a solid are the lateral rule's (`resolve`,
+ * given her height); this is the one direction that rule cannot see, and the
+ * two must agree on how wide she is: asked only over her centre, her shoulders
+ * rose into a railway bridge's vault towards its haunch, and `resolve` pushed
+ * her sideways through the whole vault to get them out (#814). `Player` and
  * `scripts/playerSim.mts` both rise through here.
  */
-export function riseUnder(collision: CollisionWorld, position: Vector3, velocity: number, dt: number, bodyHeight: number): number {
+export function riseUnder(collision: CollisionWorld, position: Vector3, velocity: number, dt: number, bodyHeight: number, radius: number): number {
   const head = position.y + bodyHeight;
   position.y += velocity * dt;
   if (velocity <= 0) return velocity;
-  // Asked from her feet's section too: an underside that leans meets her where her drawn head goes.
-  const ceiling = collision.ceilingAt(position.x, position.z, head - 1e-6, position.y);
+  // Over all of her, and asked from her feet's section too: an underside that
+  // leans meets her where her drawn head goes.
+  const ceiling = collision.ceilingOver(position.x, position.z, radius, head - 1e-6, position.y);
   if (position.y + bodyHeight <= ceiling) return velocity;
   position.y = ceiling - bodyHeight;
   return 0;

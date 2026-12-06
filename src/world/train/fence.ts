@@ -10,7 +10,7 @@ import {
 import type { TrainRoute } from './route';
 import { TRACK_CLEARANCE } from './route';
 import type { Bridge } from './bridges';
-import { FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
+import { FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_RAIL_CENTRE, FENCE_RAIL_DEPTH, FENCE_RAIL_TOP, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
 import { PLAYER_RADIUS } from '../../core/constants';
 import type { CollisionWorld } from '../Collision';
 import { PALETTE } from '../../core/palette';
@@ -49,12 +49,18 @@ const POST_RADIUS = 0.11;
 const POST_LENGTH = 0.95;
 const POST_MIDDLE = 0.48;
 const POST_TOP = POST_MIDDLE + POST_LENGTH / 2;
-/** The rail: its centre's height above the ground, and its own depth, so its top is `RAIL_TOP`. */
-const RAIL_CENTRE = 0.62;
-const RAIL_DEPTH = 0.1;
-const RAIL_TOP = RAIL_CENTRE + RAIL_DEPTH / 2;
+/** The rail: its centre's height above the ground, and its own depth, so its top is `RAIL_TOP` (`clearance.ts` owns all three; a bridge's plinth stands to the same top). */
+const RAIL_CENTRE = FENCE_RAIL_CENTRE;
+const RAIL_DEPTH = FENCE_RAIL_DEPTH;
+const RAIL_TOP = FENCE_RAIL_TOP;
 /** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough (`FOOT_HALF_WIDTH`). */
 const RAIL_WIDTH = 0.09;
+/**
+ * How far a rail that stops at a bridge's plinth runs on into it, metres: its
+ * own fattened half-thickness, so neither the drawn rail's corners nor its
+ * collider's end stand out of the plinth's end where the two meet at an angle.
+ */
+const PLINTH_RAIL_EMBED = FENCE_HALF_THICKNESS;
 const POST_TOP_RADIUS = 0.09;
 // Re-exported so existing importers keep one obvious home for it; the value
 // itself lives in the leaf module (see clearance.ts's own note).
@@ -308,8 +314,13 @@ export function buildRailFence(
       ),
     );
   };
-  /** A post at `p`, its own solid, as tall as it is drawn: a rail's ends stand on it. */
+  /**
+   * A post at `p`, its own solid, as tall as it is drawn: a rail's ends stand
+   * on it. Not along a bridge's plinth: the rail is taken out there (`bay`),
+   * and the post is left out (see {@link Bridge.plinthReaches}).
+   */
   const addFencePost = (p: Post): void => {
+    if (bridges.some((bridge) => bridge.plinthReaches(p.x, p.z, POST_RADIUS))) return;
     posts.push(p);
     collision.kinded('railway fence post', () =>
       collision.toppedNarrow(POST_TOP_RADIUS, () => collision.addCircle(p.x, p.z, POST_RADIUS, yAtAltitude(p.x, p.z, POST_TOP), false, true)),
@@ -333,16 +344,55 @@ export function buildRailFence(
       }),
     );
   };
-  const link = (a: Post, b: Post) => {
-    addFenceWall(a, b);
-    rails.push({
-      x: (a.x + b.x) / 2,
-      z: (a.z + b.z) / 2,
-      y: (a.y + b.y) / 2 + RAIL_CENTRE,
-      yaw: Math.atan2(b.x - a.x, b.z - a.z),
-      length: Math.hypot(b.x - a.x, b.z - a.z),
-    });
+  /**
+   * One bay's rail from `a` to `b`, solid and drawn — **except along a
+   * bridge's plinth** (issue #813), where the plinth is the fence: solid to
+   * five centimetres over the rail's top, and never proud of the fence towards
+   * the line ({@link Bridge.plinthSpans}). A rail run on inside the plinth was
+   * a collider inside a collider and a drawing inside a drawing:
+   * `check:collider-fit` read the plinth's faces as the rail's, 1.01 m off
+   * (seed 0). So the rail stops at the plinth's end, run on past it by
+   * {@link PLINTH_RAIL_EMBED} so that no corner shows where the plinth's end
+   * meets the fence at an angle. Away from every plinth it is the bay it always
+   * was, from the same two posts.
+   */
+  const bay = (a: Post, b: Post): void => {
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    // A bay that only grazes a plinth's corner, by less than the two buried
+    // ends would take, runs on through it: cut, its pieces would overlap.
+    const spans =
+      length > 1e-9
+        ? bridges
+            .flatMap((bridge) => bridge.plinthSpans(a.x, a.z, b.x, b.z))
+            .filter(([enter, leave]) => (leave - enter) * length > 2 * PLINTH_RAIL_EMBED)
+            .sort((p, q) => p[0] - q[0])
+        : [];
+    const embed = spans.length ? PLINTH_RAIL_EMBED / length : 0;
+    // The runs outside every plinth, each run on into the plinth it meets.
+    const pieces: [number, number][] = [];
+    const reach = 1e-9;
+    let outside = 0;
+    for (const [enter, leave] of spans) {
+      if (enter > outside + reach) pieces.push([outside > 0 ? Math.max(0, outside - embed) : 0, Math.min(1, enter + embed)]);
+      outside = Math.max(outside, leave);
+    }
+    if (outside < 1 - reach) pieces.push([outside > 0 ? Math.max(0, outside - embed) : 0, 1]);
+    // flat-ok: a point on the bay's straight chord between its two posts, which is where the rail is drawn
+    const along = (f: number): Post => (f === 0 ? a : f === 1 ? b : { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, y: a.y + (b.y - a.y) * f });
+    for (const [from, to] of pieces) {
+      const p = along(from);
+      const q = along(to);
+      addFenceWall(p, q);
+      rails.push({
+        x: (p.x + q.x) / 2,
+        z: (p.z + q.z) / 2,
+        y: (p.y + q.y) / 2 + RAIL_CENTRE,
+        yaw: Math.atan2(q.x - p.x, q.z - p.z),
+        length: Math.hypot(q.x - p.x, q.z - p.z),
+      });
+    }
   };
+  const link = (a: Post, b: Post) => bay(a, b);
   /**
    * A box end cap crosses the track, and the train drives through it four
    * times a lap — so the *visible* rail is two short stubs flanking the rails
