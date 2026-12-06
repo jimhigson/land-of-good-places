@@ -404,7 +404,11 @@ export const crowdedStepTally = { refused: 0 };
  * any stride she is in nothing and her middle is over a top she steps up onto,
  * there is room. Any such top, not only one level with the edge: a garden
  * wall's top follows the ground, and on seed 0 (74.7, 0.1) it stands 0.24 m
- * lower where she gets up beside the post than at the post.
+ * lower where she gets up beside the post than at the post. On seed 4
+ * (63.9, -11.0) it climbs 0.18 m instead, so the walk's pushes let her up
+ * onto anything within a step of her feet ({@link solidStepCeiling}, as
+ * {@link wedgeDepth} asks). Otherwise the climbing top was a side to the
+ * walk, which pushed her 0.45 m back off it.
  * - A child sat beside where she gets up, rather than ahead of it, pushes her
  *   along the rim, not off it.
  * - A post on a garden wall's top, a hand's breadth off her line, first pushes
@@ -436,7 +440,7 @@ function roomOnStep(
     if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) !== -Infinity) return true;
     roomProbe.x += dirX * ROOM_STRIDE;
     roomProbe.z += dirZ * ROOM_STRIDE;
-    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, top);
+    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, (px, pz) => solidStepCeiling(collision, px, pz, top), KID_HEIGHT, top);
   }
   return false;
 }

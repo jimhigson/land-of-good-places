@@ -62,6 +62,8 @@ Proved red with `ROOM_STRIDES = 1`, which is the old one-check rule: exactly the
 
 The 16-seed sweep of 9fd637e1 still had 6 unsteady faces, on seeds 0, 1, 4, 8 and 13. They are L-corners where the wall's top follows the ground: on seed 0 at (74.7, 0.1), the top where she gets up beside the post is 0.24 m lower than at the post. The walk did find her over the top, but the test asked for a top level with the edge (within `STEP_DOWN_ASKED`). Now any step top under her middle counts. Unit test: two-level top; it is red with the level-only check (the sloped test, exactly).
 
+Then seed 4's (63.9, -11.0) climbs instead. The walk's resolve had no step ceiling, so the climbing top was a side and pushed her 0.45 m back. The walk now resolves with `solidStepCeiling` from her feet, as `wedgeDepth` does. Unit test: a sloped wall climbing 0.3 m/m; red without the ceiling. Seed 4's face is now "on" on every clock, 0 refusals.
+
 Probe seeds 5, 9, 10 and 11 with the level-only version: clause 9 counts identical to main. Seed 11's walk-in is green (room refusals 137 at Bluebell). Seed 11's riders is still red: that is #868, unchanged. Seed 10's slot drop and seed 5's census artefact are as on main.
 
 ## Not this fix (filed)
