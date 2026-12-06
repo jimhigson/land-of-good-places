@@ -14,6 +14,7 @@ import { STEP, createSim, stepSim, type KeebInput, type Sim } from './sim';
 import type { KeebKerbAsset } from './glbAsset';
 import { loadKeebKerbAsset, TUNING } from './gameKit';
 import { KeebView } from './view';
+import { crossed, KEEB_MAX_FRAME } from './phaseClock';
 
 /**
  * **The Adventures of Keeb-Kerb** — a floaty side-on platformer behind the
@@ -41,8 +42,7 @@ import { KeebView } from './view';
 
 type Phase = 'title' | 'play' | 'clear' | 'finale';
 
-/** Longest frame the sim will catch up on: a stall should not become a teleport. */
-const MAX_FRAME = 0.1;
+const MAX_FRAME = KEEB_MAX_FRAME;
 /** Seconds after a level's arch before the "Hooray!" card. */
 const CLEAR_PAUSE = TUNING.clearPause;
 /** Seconds a card stays up before a press may answer it, from when it appears: a mashed jump does not skip it. */
@@ -93,6 +93,8 @@ class KeebKerb implements MiniGame {
   private sim: Sim | null = null;
   private accumulator = 0;
   private phaseTime = 0;
+  /** The phase's clock before this frame: what {@link crossed} compares with, never `phaseTime - dt` (#855). */
+  private phaseBefore = 0;
   private cardPressesIgnored = 0;
   /** The pad's Start paused the game: nothing moves until A or Start, and B quits. */
   private paused = false;
@@ -176,6 +178,7 @@ class KeebKerb implements MiniGame {
   private showTitle(): void {
     this.phase = 'title';
     this.phaseTime = 0;
+    this.phaseBefore = 0;
     this.cardShownAt = null;
     this.sim = createSim(LEVELS[this.levelIndex]!);
     this.view.show(this.levelIndex);
@@ -215,6 +218,7 @@ class KeebKerb implements MiniGame {
     this.fallsThisLevel = 0;
     this.phase = 'play';
     this.phaseTime = 0;
+    this.phaseBefore = 0;
     this.cardShownAt = null;
     this.view.show(index);
     this.view.snapCamera(this.sim);
@@ -235,6 +239,7 @@ class KeebKerb implements MiniGame {
       }
       this.phase = 'finale';
       this.phaseTime = 0;
+    this.phaseBefore = 0;
     this.cardShownAt = null;
       this.finaleBursts = 0;
       this.hud?.say('You did it!', CLEAR_PAUSE);
@@ -248,6 +253,7 @@ class KeebKerb implements MiniGame {
     }
     this.phase = 'clear';
     this.phaseTime = 0;
+    this.phaseBefore = 0;
     this.cardShownAt = null;
     this.hud?.say('Hooray!', CLEAR_PAUSE);
   }
@@ -295,6 +301,7 @@ class KeebKerb implements MiniGame {
       return;
     }
     controls.takeBack();
+    this.phaseBefore = this.phaseTime;
     this.phaseTime += dt;
 
     switch (this.phase) {
@@ -316,7 +323,7 @@ class KeebKerb implements MiniGame {
         break;
       case 'clear': {
         this.runSim(sim, dt, controls);
-        if (this.phaseTime > CLEAR_PAUSE && this.phaseTime - dt <= CLEAR_PAUSE) {
+        if (crossed(this.phaseBefore, this.phaseTime, CLEAR_PAUSE)) {
           const next = this.levelIndex + 1;
           this.cardShownAt = this.phaseTime;
           hud.showCard({
@@ -335,7 +342,7 @@ class KeebKerb implements MiniGame {
           this.finaleBursts += 1;
           this.view.celebrate(sim.level.goal.x + (this.finaleBursts % 2 ? -1.5 : 1.5), sim.level.goal.y + 3);
         }
-        if (this.phaseTime > CLEAR_PAUSE && this.phaseTime - dt <= CLEAR_PAUSE) {
+        if (crossed(this.phaseBefore, this.phaseTime, CLEAR_PAUSE)) {
           this.cardShownAt = this.phaseTime;
           hud.showCard({
             title: 'You did it!',
