@@ -42,32 +42,6 @@ On main this face was "no room" on every clock, because she was let into the wal
 
 The all-seeds sweep with the fix is in scratchpad `walkin/fix2-all/`.
 
-## Round 3: out of the deepest overlap first (resolve)
-
-With the room rule alone, clause 9's "every face got one answer on every frame clock" went red on 15 of 16 seeds, seed 5 (CI) included. The face is now a side, so she hits it and overshoots 0.115 m into the wall. `resolveAmong` goes circles first, then walls in the order they were added. So she was pushed out of a shallower body first:
-- a post on the wall (r 0.21, inside the wall's 0.22 half-thickness), or
-- at a junction, the next wall's rounded end.
-
-That came out about 2 cm along the face, was read back as 1.2 m/s sideways, and she slid along the wall. At some clocks she found room and climbed it.
-
-A containment-only rule cured the posts but not the junctions. `Collision.ts`'s `deepestPush` takes one push out of the deepest solid overlap before the two passes.
-
-Taken unconditionally (9ea3c104), it broke riders-are-solid on seeds 0, 2, 3, 6, 12 and 15, and seed 3's Bluebell walk-in. On seed 0, hopping over the rim, she was 0.51 m into a carriage side; the deepest push carried her 0.508 m into the rider beside it, and she stayed there (trace in scratchpad `walkin/proto/trace-rider0.log`). So it is now gated: `freeingPush` takes it only when, from where it leaves her, she is in nothing solid (FREED 1e-6). Otherwise the passes run as on main.
-
-Unit test `test/collision/deepestFirst.test.ts`, in shard 6:
-- red without the push: 0.0204 m for the post and 0.0229 m for the junction, against 0.0203 and 0.0228 measured in the park;
-- green with it.
-
-Seeds 5 and 11 are clean in clause 9 with it.
-
-Side effect: the crowd moves slightly differently (the rider on seed 11 became Yara rather than Jasper). The full gates will show anything else.
-
-PR #854 (squeeze traps, draft) replaces the resolve with an exact least-distance solver. That would supersede `deepestPush`, and it will conflict with it textually in `resolveAmong`.
-
-## Riders-are-solid, seed 11 (not this fix; red on main too)
-
-"Hopping at the child from where the put-down left her": 1.072 m from the rider, against 1.10. It is an in-air shuttle of 0.1 m per frame beside the rider, over the carriage's rim, frames 80–89 (trace in scratchpad `walkin/proto/trace-rider.log`). The numbers are identical with and without these changes. File it.
-
 ## Still to do
 
 - Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`.

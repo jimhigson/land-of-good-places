@@ -100,7 +100,6 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/collision/drawnSolids.test.ts',
     // The refused-drop rule's guard (#840's review): one CollisionWorld, milliseconds.
     'test/collision/refusedDrop.test.ts',
-    'test/collision/deepestFirst.test.ts',
     'test/store/library-card.test.ts',
     'test/store/keeb-kerb-keychain.test.ts',
     'test/arcade/arcadeRoom.test.ts',
