@@ -173,6 +173,23 @@ export function getsOut(collision: CollisionWorld, fromX: number, fromY: number,
 /** How much less deep a move must leave her to be a way out, metres: float noise. */
 const GETTING_OUT = 1e-4;
 
+/**
+ * **Does a step up from `(fromX, fromZ)`, feet at `fromY`, onto `toY` at
+ * `(toX, toZ)` take her deeper into something** ({@link bodyDepth}) than it
+ * found her? A step is onto a top, not into what stands beside it: a sprint
+ * along a garden wall stepped up onto a wall post's top, a step's height
+ * over her feet, with a bush a hand from the post — on the post her body was
+ * 0.26 m into the bush, and there she stayed (seed 2's census). `fitsAt` let
+ * it, because a clear place lay within a metre; the pinch guard's rule, that
+ * a step may not leave her deeper than it found her, does not.
+ */
+export function stepsUpInto(collision: CollisionWorld, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number): boolean {
+  if (!(toY > fromY + STEP_DOWN_ASKED)) return false;
+  const after = bodyDepth(collision, outTo.set(toX, toY, toZ), toY);
+  if (after <= CLEAR_EPSILON) return false;
+  return after > Math.max(bodyDepth(collision, outFrom.set(fromX, fromY, fromZ), fromY), 0) + GETTING_OUT;
+}
+
 /** Scratch body for {@link dropWedges}. */
 const dropProbe = new Vector3Impl();
 

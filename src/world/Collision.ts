@@ -1191,6 +1191,34 @@ export type StepCeiling = (x: number, z: number) => number;
  */
 const PINCH_TOLERANCE = 1e-4;
 
+/**
+ * **How far to the side of the way out a push still on its way may lead, as
+ * a share of how far along it it goes** ({@link pushAgrees}): about six
+ * degrees. The pushes and the way out measure the nearest face a little
+ * differently at a fence's joins (a 0.42 m push at 120 fps ran 2 degrees off
+ * the way out to the same far face); a push that is not taking her where the
+ * way out goes points somewhere else entirely.
+ */
+const PUSH_AGREES = 0.1;
+
+/**
+ * Does a push from `(fromX, fromZ)` to `(x, z)` lead along the way from there
+ * to `(toX, toZ)` — forward, no further than it, and no more than
+ * {@link PUSH_AGREES} of the way to either side? `resolveMovement`'s test of
+ * whether an escort under way is taking her where the way out would.
+ */
+function pushAgrees(fromX: number, fromZ: number, x: number, z: number, toX: number, toZ: number): boolean {
+  const wayX = toX - fromX;
+  const wayZ = toZ - fromZ;
+  const length = Math.hypot(wayX, wayZ);
+  if (!(length > 1e-9)) return false;
+  const pushX = x - fromX;
+  const pushZ = z - fromZ;
+  const along = (pushX * wayX + pushZ * wayZ) / length;
+  const aside = Math.abs(pushX * wayZ - pushZ * wayX) / length;
+  return along > 0 && along <= length + 1e-6 && aside <= PUSH_AGREES * along;
+}
+
 /** `-1`, `0` or `1`: `a` before, level with, or after `b` — with infinities in their places and `NaN` level with anything. */
 function order(a: number | string | boolean, b: number | string | boolean): number {
   // NaN (no such height) after every number, and level with itself: a
@@ -3478,24 +3506,21 @@ export class CollisionWorld {
       // pushed as she always was, and the wedge rescue has the last word.
       // What she leans on (a seat's arms) is no squeeze ({@link leansOn}).
       //
-      // **The pushes are asked first, and kept while they are getting her
-      // out**: clear of everything, or shallower than the step found her
-      // and deeper into nothing. Inside one thing with room beside it is no
-      // squeeze: come down a hand under a hoppable fence's top as she hops
-      // it, she is in the fence and in the next panel at the join, and the
-      // pushes land her on its far face, at once or at the escort's pace,
-      // as they always have. Taken by this branch instead, she was walked
-      // out a different way, and check:wall-tunnelling's "ordinary movement
-      // is untouched" saw a hop over a fence chain part from the walk it has
-      // always been by 0.6 m. A squeeze is where the pushes stall — seed
-      // 5's wall and bush, 0.244 m into the bush on every frame. And a push
-      // that gets her out is kept only where a way out may end (`standsAt`),
-      // as the solver's is: in the air, one pushed her 0.52 m clear of a
-      // stopped train's engine at her own height but over the crack beside
-      // it, she came down into it 0.18 m deep, and no stand lay within reach
-      // of there (seed 15's census). Still on its way out — in the air, at the
-      // escort's pace — a push keeps its way until the frame it clears her;
-      // on her feet, never past where she may stand.
+      // **Coming down onto what she hops, the pushes are asked first**, and
+      // kept when they get her clear where a way out may end (`standsAt`),
+      // or are still on their way out at the escort's pace. A hop that comes
+      // down a hand under a hoppable fence's top is in the fence (and in the
+      // next panel at a join), and the pushes land her on one side of it or
+      // the other, as they always have — that is the hop. Taken by this
+      // branch instead, she was walked out a different way, and
+      // check:wall-tunnelling's "ordinary movement is untouched" saw a hop
+      // over a fence chain part from the walk it has always been by 0.6 m.
+      // Held by anything else, the way out is taken: the pushes cleared her
+      // of a pole and a fence post in the air, her run carried her on, and
+      // she came down 0.6 m deep between the railway fence and a stopped
+      // train (seed 0's census), and on her feet into a bush and garden wall
+      // gap (seed 2). Only all-hoppable holds — in the air, and on her feet
+      // where a deep landing on a thick one is still being escorted out.
       const leanFloor = leanFloorY ?? feet;
       const leans = (x: number, z: number): number => stepCeilingAt(x, z, leanFloor);
       const squeezed =
@@ -3503,18 +3528,28 @@ export class CollisionWorld {
           ? this.deepestSolidOverlap(this.squeezeFrom.set(fromX, position.y, fromZ), radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans)
           : 0;
       let pushedClear: { clearedWall: boolean; escorting: boolean; corrected: boolean } | null = null;
-      if (squeezed > PINCH_TOLERANCE) {
+      if (squeezed > PINCH_TOLERANCE && this.heldOnlyByHoppable(fromX, fromZ, position.y, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans)) {
         const steppedX = position.x;
         const steppedZ = position.z;
         const pushed = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
         const left = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans);
         const endsWell = !standsAt || standsAt(position.x, position.z);
         const getsOut = left <= PINCH_TOLERANCE;
-        const onTheWay =
-          !getsOut &&
-          left < squeezed - PINCH_TOLERANCE &&
-          (feetY === undefined || endsWell) &&
-          !this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans);
+        let onTheWay = !getsOut && left < squeezed - PINCH_TOLERANCE && !this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans);
+        if (onTheWay) {
+          // …and on the way the way out goes: a sprint into a stone garden
+          // wall beside a bush was pushed back a few millimetres a frame
+          // while her run carried her in, "progress" all the way to 0.61 m
+          // inside it (seed 3's census).
+          const pushedX = position.x;
+          const pushedZ = position.z;
+          position.x = steppedX;
+          position.z = steppedZ;
+          const way = this.squeezeAway(position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, standsAt, leans, leanFloorY);
+          onTheWay = Number.isFinite(way) && pushAgrees(steppedX, steppedZ, pushedX, pushedZ, this.squeezeTarget.x, this.squeezeTarget.z);
+          position.x = pushedX;
+          position.z = pushedZ;
+        }
         if ((getsOut && endsWell) || onTheWay) {
           pushedClear = pushed;
         } else {
@@ -3773,6 +3808,58 @@ export class CollisionWorld {
       deepest = depth;
     }
     return deepest;
+  }
+
+  /**
+   * **Is everything that holds her at `(fromX, y, fromZ)` something she
+   * hops** (`autoHoppable`) — by {@link deepestSolidOverlap}'s rule, asked
+   * body by body, more than {@link PINCH_TOLERANCE} deep — and is she held
+   * at all? `resolveMovement` lets the pushes have a hop that comes down
+   * short onto a hoppable wall, and nothing else.
+   */
+  private heldOnlyByHoppable(
+    fromX: number,
+    fromZ: number,
+    y: number,
+    radius: number,
+    clearance: number,
+    stepCeiling: StepCeiling | undefined,
+    moverHeight: number,
+    feetY: number,
+    sectionY: number,
+    leanCeiling: StepCeiling,
+  ): boolean {
+    const at = this.squeezeFrom.set(fromX, y, fromZ);
+    const stepHere = stepCeiling ? stepCeiling(fromX, fromZ) : -Infinity;
+    const leanHere = leanCeiling(fromX, fromZ);
+    const gathered = this.gatherNear(fromX, fromZ, radius);
+    const circles = gathered ? this.nearCircles : this.circles;
+    const walls = gathered ? this.nearWalls : this.walls;
+    const boxes = gathered ? this.nearBoxes : this.boxes;
+    const stairs = this.stairFloorsDepth;
+    floorsUnder(stairs, fromX, fromZ, feetY, sectionY, circles, walls, boxes);
+    let held = false;
+    const holds = (solid: AnyCollider, depth: number): boolean =>
+      depth > PINCH_TOLERANCE &&
+      contactWith(solid, at, clearance, stepHere, moverHeight, feetY, false) === 'solid' &&
+      !leansOn(solid, fromX, fromZ, leanHere) &&
+      !stairStep(stairs, solid, fromX, fromZ, feetY, sectionY);
+    for (const circle of circles) {
+      if (!holds(circle, circle.radius + radius - Math.hypot(sectionX(circle, fromX, sectionY) - circle.x, sectionZ(circle, fromZ, sectionY) - circle.z))) continue;
+      if (!circle.autoHoppable) return false;
+      held = true;
+    }
+    for (const wall of walls) {
+      if (!holds(wall, wallDepthAt(wall, sectionX(wall, fromX, sectionY), sectionZ(wall, fromZ, sectionY), radius))) continue;
+      if (!wall.autoHoppable) return false;
+      held = true;
+    }
+    for (const box of boxes) {
+      if (!holds(box, boxDepth(box, sectionX(box, fromX, sectionY), sectionZ(box, fromZ, sectionY), radius))) continue;
+      if (!box.autoHoppable) return false;
+      held = true;
+    }
+    return held;
   }
 
   /**

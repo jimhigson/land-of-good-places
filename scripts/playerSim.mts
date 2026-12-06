@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth, stepsUpInto } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -332,7 +332,10 @@ export class SimPlayer {
       if (!following || !this.crackRules) return true;
       // `Player.followSample`'s step-down hold, piece by piece (#843).
       this.moveProbe.set(at.x, groundY, at.z);
-      const held = groundY < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, groundY, backGround, this.groundUnder) : !fitsAt(this.collision, this.moveProbe, groundY);
+      const held =
+        groundY < backGround - STEP_DOWN_ASKED
+          ? dropWedges(this.collision, at.x, at.z, groundY, backGround, this.groundUnder)
+          : !fitsAt(this.collision, this.moveProbe, groundY) || stepsUpInto(this.collision, backX, backGround, backZ, at.x, groundY, at.z);
       if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, groundY, at.z)) {
         at.x = backX;
         at.z = backZ;
