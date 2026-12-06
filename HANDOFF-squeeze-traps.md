@@ -535,7 +535,21 @@ the suite. CI showed two more:
   census3t.mts TRACE_FROM="x,z,h|s" LGP_SEED=n and fix the hole it shows.
 - stepsUpInto (b7658710, Player + SimPlayer): no step up deeper into
   anything (seed 2, 0.21 m post beside a bush) — a real hole.
-- Census of 16 seeds at b7658710 running (scratchpad census-hop.txt).
+- Census of 16 seeds at b7658710: **0 findings on every seed** (census-hop.txt).
+  But seeds 14/15 took 1857/1317 s: pushesSettle pushed down a bridge valley
+  in 5 cm stages every frame of a slide. b9d397ec caps the fall at 2 m
+  (PUSH_FALL): 29/30 s, still 0 findings; library exit 0; unit 62/62.
+- Frame cost re-measured (scratch/bench2.mts on branch + squeeze-main, same
+  clear test): her p99 0.09-0.11 ms vs main 0.19-0.20; frame mean 0.44 vs
+  0.41-0.44. scratch/censusworst.mts: census p99.99 1.3-1.5 ms; max is noise
+  (moves between runs). Numbers are in the PR body draft.
+- Rebase onto main conflicted (branch has merges of main) -> aborted, merged
+  origin/main instead (d3186972). Gates running shard by shard
+  (scratchpad gates/run.sh, gates/summary.txt): check:solids core red is the
+  known suite (decision pending); every other shard must be 0.
+- Still to do: reach.mts re-measure + control; PR body from scratchpad
+  pr-854-body.md; CI; preview URL + /spawn?pos=-23.89,59.81&facing=-60&seed=5
+  loaded headless; remove squeeze-main/squeeze-red worktrees; handback.
 
 ## Status
 
