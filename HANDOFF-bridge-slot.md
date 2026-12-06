@@ -404,3 +404,11 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   (strip's mouth edges + face outline, lying in the flank plane); every other loop unchanged.
 - Known, not a hole: at each mouth the flank's bottom edge runs straight from the face foot to the first
   ring, so a wedge of flank covers the opening's lower corner, seen from outside. It was there before.
+- check:coplanar (not in the required chain; ci.yml calls coplanar.yml) went red on cbf128f6: NEW archRing|shell,
+  0.039 m² at 3.5 mm, seed 8. An even 0.15 m strip facet was centred on a voussoir, so it was parallel to the
+  stone's flat intrados. f2763ee8: the facets break at voussoir middles and joints (bridgeStonework.ts exports
+  `voussoirLayout`, the one owner both use). check:coplanar on f2763ee8: OK, all 16 seeds, no new seam.
+- Manifold re-check on f2763ee8 (seed 5): shell 13 loops -> 11; the two face/soffit pairs became one chain each
+  (face outline + the strip's mouth edges, in the flank plane); every other loop identical. Before/after sheets
+  (local build of f2763ee8): scratch haunch-before-after-inside.png, haunch-before-after-mouths.png. Cameras in
+  scratch haunch-cams.json; best one: /view?camPos=24.60,-2.30,-27.00&camDir=-0.268,0.358,-0.894&seed=5
