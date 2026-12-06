@@ -66,6 +66,7 @@ import { archStoneTexture, pinkStoneTexture } from '../../core/textures';
 import { toonMaterial } from '../../art/style/materials';
 import {
   ARCH_CROWN_DIP,
+  type ArchCurve,
   archCurve,
   buildCopingRun,
   buildVoussoirRing,
@@ -387,6 +388,14 @@ const GROUND_SAMPLE_STEP = 0.3;
 
 /** Along-axis sampling pitch of the built shell, metres. */
 const SHELL_STEP = 0.6;
+
+/**
+ * Facet length of the haunch strip between an abutment face and the first
+ * ring's soffit, in arc length along the arch, metres. See the haunch note in
+ * `buildShellGeometry`. Measured along the curve, not along the bridge, because
+ * the foot of a three-centred arch is close to vertical.
+ */
+const HAUNCH_STEP = 0.15;
 
 /**
  * Height of one masonry course on the bridge's outer flank.
@@ -977,7 +986,6 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint, rou
   // *tilted* in world `y`. It used to be flat in world `y`, which over a 3.6 m
   // span at the park's reach leaves one haunch 3.9 m out of place.
   const arch = archCurve(ARCH_CLEAR_HALF, ARCH_SPAN_HALF, soffitCrownRise);
-  const springRise = arch.springY;
   const soffitRiseAt = (alongAbs: number): number => arch.soffitAt(alongAbs);
 
   // --- meshes ---------------------------------------------------------------
@@ -1081,8 +1089,7 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint, rou
     roadHalf,
     halfAcross,
     surfaceProfile,
-    soffitRiseAt,
-    springRise,
+    arch,
     tangentY,
     parapetTopFor,
   );
@@ -1896,11 +1903,12 @@ function buildShellGeometry(
   roadHalf: number,
   halfAcross: number,
   surfaceProfile: (x: number, z: number, along: number) => number,
-  soffitRiseAt: (alongAbs: number) => number,
-  springRise: number,
+  arch: ArchCurve,
   tangentY: (x: number, z: number, rise: number) => number,
   parapetTopFor: (surface: number, outerX: number, outerZ: number) => number,
 ): ShellGeometry {
+  const soffitRiseAt = (alongAbs: number): number => arch.soffitAt(alongAbs);
+  const springRise = arch.springY;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -2441,6 +2449,82 @@ function buildShellGeometry(
         const v3 = vertex(ax, springA, az, 0, springA / TEXTURE_METRES);
         if (face > 0) quad(indices, v0, v1, v2, v3);
         else quad(indices, v0, v3, v2, v1);
+
+        // **The haunch: from the top of this face, through the springing, up
+        // the arch to the first ring's soffit.** The rings are spread evenly
+        // (see `alongs`), so none of them lands on the springing at
+        // ±`ARCH_SPAN_HALF`. The sweep above therefore starts the soffit at
+        // the first ring inside the tunnel, where a three-centred arch has
+        // already climbed most of its haunch. Nothing used to draw the steep
+        // foot of the vault below that ring: a slot the tunnel's full length,
+        // 1.2-1.3 m tall and 0.6 m deep on seed 5, open to the sky through
+        // the single-sided masonry behind it. Jim, 6 Dec 2026, on #820's
+        // preview: *"the hole is still there, and it isn't thin, it is
+        // obvious."* It was on main too. A manifold check found it, where
+        // looking for it by eye had not: in headless Blender, after merging
+        // by distance, this face's top edge and that ring's soffit edge were
+        // both open boundaries with nothing between them.
+        //
+        // So the strip is drawn here, on the arch's own curve
+        // (`ArchCurve.at`, by arc length, so the near-vertical foot gets as
+        // many facets as the rest). It shares the inner ring's soffit
+        // vertices, and its face-top vertices sit exactly on this face's.
+        // The rings are left alone, because the coping run, `parapetLine`,
+        // the plinths and the colliders are all keyed to them.
+        const inner = isTunnel ? ring : previous;
+        const innerAlong = isTunnel ? along : previousAlong;
+        if (inner.soffitA !== null && inner.soffitB !== null) {
+          const end = isTunnel ? -1 : 1; // which end of the tunnel this is, in `along`
+          const faceAlong = isTunnel ? previousAlong : along;
+          const reach = Math.abs(innerAlong);
+          // The arc length to the inner ring: `at(s).along` rises with `s`.
+          let lo = 0;
+          let hi = arch.arcHalf;
+          for (let k = 0; k < 48; k += 1) {
+            const mid = (lo + hi) / 2;
+            if (arch.at(mid).along < reach) lo = mid;
+            else hi = mid;
+          }
+          const sInner = (lo + hi) / 2;
+          interface Rung {
+            readonly a: number;
+            readonly b: number;
+          }
+          const u = (fromInner: number): number => (innerAlong + end * fromInner) / TEXTURE_METRES;
+          const rungAt = (signedAlong: number, rise: number, fromInner: number): Rung => {
+            const c = frame.pointAt(signedAlong);
+            const plusX = c.x + c.acrossX * (halfAcross + shift);
+            const plusZ = c.z + c.acrossZ * (halfAcross + shift);
+            const minusX = c.x + c.acrossX * (-halfAcross + shift);
+            const minusZ = c.z + c.acrossZ * (-halfAcross + shift);
+            return {
+              a: vertex(plusX, tangentY(plusX, plusZ, rise), plusZ, u(fromInner), 1),
+              b: vertex(minusX, tangentY(minusX, minusZ, rise), minusZ, u(fromInner), 0),
+            };
+          };
+          // Inner ring outward, then put into the sweep's own (increasing
+          // `along`) order, so every quad winds the way the soffit's do.
+          const rungs: Rung[] = [{ a: inner.soffitA, b: inner.soffitB }];
+          const firstStep = Math.ceil((sInner + HAUNCH_STEP / 2) / HAUNCH_STEP) * HAUNCH_STEP;
+          for (let s = firstStep; s < arch.arcHalf - HAUNCH_STEP / 2; s += HAUNCH_STEP) {
+            const point = arch.at(s);
+            rungs.push(rungAt(end * point.along, point.y, s - sInner));
+          }
+          const springToFace = Math.abs(faceAlong) - ARCH_SPAN_HALF;
+          const toSpring = arch.arcHalf - sInner;
+          // The springing itself, unless the face already stands on it.
+          if (springToFace > HAUNCH_STEP / 10) rungs.push(rungAt(end * ARCH_SPAN_HALF, springRise, toSpring));
+          rungs.push({
+            a: vertex(ax, springA, az, u(toSpring + springToFace), 1),
+            b: vertex(bx, springB, bz, u(toSpring + springToFace), 0),
+          });
+          if (isTunnel) rungs.reverse();
+          for (let k = 1; k < rungs.length; k += 1) {
+            const p = rungs[k - 1] as Rung;
+            const q = rungs[k] as Rung;
+            quad(voussoirIndices, p.a, p.b, q.b, q.a);
+          }
+        }
       }
     }
     parapetLine.push({ along, top: [parapetTopPlus, parapetTopMinus], surface });
