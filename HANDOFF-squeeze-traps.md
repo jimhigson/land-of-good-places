@@ -217,6 +217,32 @@ after rest).
 
 Unit test: 52/52 green at b69008d9 (library + garden sites).
 
+### Fixed since (d75a6307, 505cfaf6)
+
+9. Seed 1 bush + stone (0.468): `crackFloor` takes the nearer of standing
+   on the top and being pushed out of it.
+10. Seed 4 pylon (0.541): `dropWedges` asks one push (`pushesClear`), and a
+    step down must end clear outright; squeeze.ts paths may never go deeper.
+11. **#864, registration order.** Every collider list in `CollisionWorld` is
+    kept in canonical geometric order (`canonicalOrder`, `insertInOrder`), so
+    `restoreWall`/`restoreBox` and any build order give the same lists. Unit
+    test: each squeeze's `add*` calls replayed reversed and in 3 seeded
+    shuffles, every run's end compared to the bit. The census reruns every
+    bridge-side run with the bridge stone removed and restored reversed.
+12. Bridge parapets (many seeds): `stairStep` in Collision.ts. Stood on a
+    standable top, the next step-high top whose outline touches it is a
+    stair, never a wall (deepestSolidOverlap, nearestClear holds, resolve).
+13. Seed 15 railway fence + stopped train: `nearestFit` seeks a place clear
+    by bodyDepth's rule (the train's knee-high chassis was a "step" to the
+    wedge rule), and in the air only where she comes down clear.
+    `slideOff` asks clear down to the ground under its target
+    (`crackFloor(..., groundAt)`), not under where she left.
+
+Unit test: 60/60 at 505cfaf6. Census of the invariant module on all 16
+seeds: `scratch/census3.mts`, output in scratchpad `census-all-5.txt`.
+Open, seed 15: hop at a railway fence joint under a bridge (21.23, 30.42),
+0.22 m in the fence.
+
 ### The invariant (uncommitted until the census is clean)
 
 `test/procgen/squeezeCensus.ts` (the census as a module), `parkFacts.ts`
@@ -239,6 +265,9 @@ scratchpad `census-all-3.txt`.
 - [x] unit test, red on main (cd516fe2), green on branch (21b354db)
 - [x] solver
 - [x] unit test at a second (garden) site
+- [x] registration order (#864) canonical, unit-tested (505cfaf6)
+- [ ] order test proved red on main (squeeze-red)
+- [ ] #863: seed 0 five landings (bridge 0, stop 3, train 266.8)
 - [ ] invariant in test/procgen/invariants.ts
 - [ ] check-solids exemptions and census run-up bug (#843 part 2)
 - [ ] frame cost
