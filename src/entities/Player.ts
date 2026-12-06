@@ -646,6 +646,8 @@ export class Player implements GameSystem {
   private readonly stepFeet = new Vector3();
   private readonly feetFromStep = (x: number, z: number): number =>
     this.groundAt(x, z, carryReference(this.stepFeet.x, this.stepFeet.z, this.stepFeet.y, x, z));
+  /** {@link groundAt}, as the sampler the edge rule follows a push off a ledge with (`dropWedges`). */
+  private readonly feetAt: GroundSampler = (x, z, y) => this.groundAt(x, z, y);
 
   /** Start facing the camera, so the first thing you see is her face. */
   private facingAngle = CAMERA_YAW_DEGREES * DEG;
@@ -1970,7 +1972,8 @@ export class Player implements GameSystem {
     // A step down off anything — a wall's top, a bush, the edge of a deck —
     // into a crack she does not fit is not taken (`dropWedges`): the edge
     // holds her on what she was standing on, as a ledge over a gap too narrow
-    // to step into would.
+    // to step into would. Nor onto a ledge she would be pushed off, into such
+    // a crack (`dropWedges` follows the push, with her own feet's sampler).
     // And on the level: a walk that ends wedged — pressed into a slot between
     // a wall's end and a lamp post — is not taken either, unless she was
     // wedged already (then any way out is hers).
@@ -1989,7 +1992,7 @@ export class Player implements GameSystem {
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
     if (
       !this.airborne &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
+      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)) ||
         coastingOff ||
         this.walksIntoWedge(groundY))
     ) {

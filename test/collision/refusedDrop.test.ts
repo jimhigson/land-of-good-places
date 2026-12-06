@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { CollisionWorld } from '../../src/world/Collision.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
 import type { GroundSampler } from '../../src/entities/Player.ts';
-import { feetSampler, refusedDropTally, refusesStepDown, STEP_DOWN_ASKED, walkingOntoStep } from '../../src/world/standing.ts';
+import { dropWedges, feetSampler, refusedDropTally, refusesStepDown, STEP_DOWN_ASKED, walkingOntoStep } from '../../src/world/standing.ts';
+import { PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { FLAT_UP } from '../../src/entities/movement/gravity.ts';
+import { SimPlayer } from '../../scripts/playerSim.mts';
 
 /**
  * **The refused-drop rule** (#805, #807; `standing.ts`'s
@@ -104,5 +107,91 @@ describe('the refused-drop rule: a step beyond a gap she will not step down into
 
   it('judged from where she stands (no feet to ask, as check:solids\' feet-judged proof asks), the ground between asks nothing', () => {
     expect(stepsOn(scene(0), false)).toBe(true);
+  });
+});
+
+/**
+ * **The mirror of the gap: off a carriage's far side onto a ledge she is
+ * pushed off** (`dropWedges`, followed with her feet's sampler). Seed 3's
+ * Bluebell Halt, on #842: she walked across a carriage and off its far side,
+ * 0.40 m down onto ballast 0.1 m wide, the carriage's floor 0.35 m over her
+ * feet and in her by 0.59 m; beyond the ballast a drop into the gap before
+ * the line's fence that she does not fit. A top within a step holds nobody,
+ * so the ballast was let her; the drop beyond was refused; and walking on,
+ * away from the floor, `resolve` pushed her out of it, over the drop — which
+ * the refusal undid, every frame. She ended the walk 0.56 m inside the
+ * carriage. Nothing about it is the planet's: the same scene on the flat.
+ *
+ * The scene: the floor a 2 m × 4 m body to `x = 0`, its top {@link FLOOR} m
+ * over the ledge; the ledge out to {@link LEDGE}; beyond it the ground
+ * {@link DROP} m down; and a fence `fenceAt` m out, too close to the floor for
+ * her to stand between them.
+ */
+const FLOOR = 0.4;
+const LEDGE = 0.1;
+const DROP = -0.7;
+const FENCE_TOP = 1.5;
+
+function ledgeScene(fenceAt: number, ledge = LEDGE): { collision: CollisionWorld; ground: GroundSampler; feet: GroundSampler } {
+  const collision = boundless();
+  collision.addBox(-1, 0, 1, 2, 0, 0, FLOOR, false, true);
+  collision.addBox(fenceAt + 1, 0, 1, 2, 0, 0, FENCE_TOP, false, true);
+  const ground: GroundSampler = (x) => (x <= ledge ? 0 : DROP);
+  return { collision, ground, feet: feetSampler(ground, collision) };
+}
+
+/** Where a walk off the floor's edge, +x for three seconds at 60 fps, ends her — and how deep in the floor, below its top. */
+function walkOff(world: ReturnType<typeof ledgeScene>): { x: number; y: number; inFloor: number } {
+  const sim = new SimPlayer(world.collision, { ground: world.ground, up: FLAT_UP });
+  sim.placeOnGround(-1, 0);
+  for (let t = 0; t < 3; t += 1 / 60) sim.step(1 / 60, 1, 0, false);
+  const { x, y } = sim.position;
+  const inFloor = y < FLOOR - 0.05 ? Math.max(0, PLAYER_RADIUS - x) : 0;
+  return { x, y, inFloor };
+}
+
+describe('a ledge she is pushed off, over a drop she will not take, is not somewhere she fits', () => {
+  it('the scene is what it says: on the ledge the floor is in her, below its top; down in the gap she is wedged', () => {
+    const { collision, feet } = ledgeScene(0.9);
+    expect(feet(-1, 0, FLOOR)).toBeCloseTo(FLOOR, 2);
+    expect(feet(LEDGE / 2, 0, FLOOR)).toBe(0);
+    expect(feet(0.5, 0, 0)).toBe(DROP);
+    // Off the ledge into the gap she does not fit, from the ledge.
+    expect(refusesStepDown(collision, 0.5, 0, DROP, 0)).toBe(true);
+  });
+
+  it('off the floor onto the ledge is a drop she does not fit — followed to where the push puts her', () => {
+    const { collision, feet } = ledgeScene(0.9);
+    expect(dropWedges(collision, LEDGE / 2, 0, 0, FLOOR, feet)).toBe(true);
+  });
+
+  it('control: the column alone (no feet to follow her with) lets her onto the ledge — the blind spot', () => {
+    const { collision } = ledgeScene(0.9);
+    expect(dropWedges(collision, LEDGE / 2, 0, 0, FLOOR)).toBe(false);
+  });
+
+  it('control: with room in the gap to stand, the same step down is hers', () => {
+    const { collision, feet } = ledgeScene(2);
+    expect(dropWedges(collision, LEDGE / 2, 0, 0, FLOOR, feet)).toBe(false);
+  });
+
+  it('control: a ledge wide enough to stand on clear of the floor is hers', () => {
+    const { collision, feet } = ledgeScene(2, 0.9);
+    expect(dropWedges(collision, LEDGE / 2, 0, 0, FLOOR, feet)).toBe(false);
+  });
+
+  it('walking off the floor\'s edge there, she stays up on it — never ends with it in her', () => {
+    const end = walkOff(ledgeScene(0.9));
+    process.stderr.write(`refusedDrop: off the floor towards a ledge she is pushed off, she ends at x ${end.x.toFixed(3)}, y ${end.y.toFixed(3)} (the floor's top ${FLOOR}), ${end.inFloor.toFixed(3)} m inside it\n`);
+    expect(end.inFloor).toBe(0);
+    expect(end.y).toBeCloseTo(FLOOR, 2);
+    expect(end.x).toBeLessThanOrEqual(0.01);
+  });
+
+  it('control: with room in the gap, the same walk takes her off the floor and down, clear of it', () => {
+    const end = walkOff(ledgeScene(2.5));
+    process.stderr.write(`refusedDrop: control, room in the gap: she ends at x ${end.x.toFixed(3)}, y ${end.y.toFixed(3)}\n`);
+    expect(end.y).toBeLessThan(0);
+    expect(end.inFloor).toBe(0);
   });
 });

@@ -604,6 +604,9 @@ export class SimPlayer {
     return there >= groundY - STEP_DOWN_ASKED && there <= groundY + BUILDING_STEP_UP;
   }
 
+  /** `Player.feetAt`, name for name: the sampler the edge rule follows a push off a ledge with. */
+  private readonly feetAt = (x: number, z: number, y: number): number => this.sampleGround(x, z, y);
+
   /** `Player.walksIntoWedge`, name for name. */
   private walksIntoWedge(groundY: number): boolean {
     if (this.position.x === this.previousPosition.x && this.position.z === this.previousPosition.z) return false;
@@ -617,7 +620,7 @@ export class SimPlayer {
     if (
       !this.airborne &&
       this.crackRules &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
+      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)) ||
         this.walksIntoWedge(groundY))
     ) {
       // …held where the frame began, unless she was wedged there already.

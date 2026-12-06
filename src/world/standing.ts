@@ -143,7 +143,20 @@ const dropProbe = new Vector3Impl();
  * body 1.24 m across does not fall into a 0.8 m slot: she stays on the top,
  * at its edge, as she would on a ledge over a gap too narrow to step into.
  */
-export function dropWedges(collision: CollisionWorld, x: number, z: number, groundY: number, fromY = groundY): boolean {
+export function dropWedges(
+  collision: CollisionWorld,
+  x: number,
+  z: number,
+  groundY: number,
+  fromY = groundY,
+  /**
+   * Her feet's sampler ({@link feetSampler}, `Player.groundAt`): given, a
+   * ledge she lands on but is pushed off is followed down to where the push
+   * puts her (see below). Without it only the column she lands in is asked.
+   */
+  feet?: GroundSampler,
+  follows = LEDGE_FOLLOWS,
+): boolean {
   // Down from just under where things begin to hold her to the ground, a
   // quarter-metre at a time, pushed at each height by what holds her there —
   // as the drop itself pushes her: a bush she comes down beside shoves her
@@ -155,9 +168,48 @@ export function dropWedges(collision: CollisionWorld, x: number, z: number, grou
   for (let y = start; ; y = Math.max(groundY, y - DROP_STAGE)) {
     dropProbe.y = y;
     if (settlesWedged(collision, dropProbe, y)) return true;
-    if (y <= groundY) return false;
+    if (y <= groundY) break;
   }
+  if (!feet || follows <= 0) return false;
+  // **A ledge she is pushed off is not somewhere she fits.** Down there her
+  // body can still be in what she stepped off: a carriage's floor at her
+  // knee, the seat of a bench. A top within a step holds nobody, so none of
+  // that is a wedge — she could step back up onto it — but walking on, away
+  // from it, she is not climbing it, and `resolve` pushes her out of it. Where
+  // that push puts her is where she is, and if the ground there is a drop
+  // further down, that drop is hers too. Seed 3's Bluebell Halt (#842): across
+  // a carriage and off its far side, 0.40 m down onto ballast 0.1 m wide, the
+  // carriage's floor 0.35 m over her feet and in her by 0.59 m; beyond, a
+  // drop into the gap before the line's fence that she does not fit. The
+  // ballast was let her and the drop refused, so each frame the push put her
+  // over the drop and the refusal put her back, 0.56 m inside the carriage,
+  // for as long as she walked. Followed, the ballast is no ledge: she stays
+  // up on the carriage, at its edge.
+  ledgeProbe.copy(dropProbe);
+  for (let k = 0; k < SETTLE_FRAMES; k += 1) {
+    const beforeX = ledgeProbe.x;
+    const beforeZ = ledgeProbe.z;
+    collision.resolve(ledgeProbe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, groundY);
+    if (Math.hypot(ledgeProbe.x - beforeX, ledgeProbe.z - beforeZ) < 1e-4) break;
+  }
+  const pushedX = ledgeProbe.x;
+  const pushedZ = ledgeProbe.z;
+  // Her height carried into the column she is pushed to, and the ground there.
+  const height = carryFrom(x, z, groundY)(pushedX, pushedZ);
+  const there = feet(pushedX, pushedZ, height);
+  if (!Number.isFinite(there) || riseBetween(x, groundY, z, pushedX, there, pushedZ) >= -STEP_DOWN_ASKED) return false;
+  return dropWedges(collision, pushedX, pushedZ, there, height, feet, follows - 1);
 }
+
+/** Scratch body for {@link dropWedges}'s push off a ledge. */
+const ledgeProbe = new Vector3Impl();
+
+/**
+ * How many ledges in a row {@link dropWedges} follows a push off: a step down
+ * a flight of stairs is pushed off each tread onto the next, and a few treads
+ * on she is clear of the one she left.
+ */
+const LEDGE_FOLLOWS = 3;
 
 /** Scratch body for {@link liftOutOfSqueeze}. */
 const liftProbe = new Vector3Impl();
