@@ -1180,6 +1180,102 @@ export function autoHopClears(topHeight: number, apexClearance: number): boolean
  */
 const SHALLOW_OVERLAP = 0.5;
 
+/** Scratch for {@link deepestPush}: the push out of the deepest overlap. */
+const deepestScratch = { x: 0, z: 0 };
+
+/**
+ * **The push out of the one solid the mover is deepest inside**, into
+ * {@link deepestScratch}; `false` where she is inside nothing solid to her.
+ * Each solid is read exactly as `resolveAmong`'s own loops read it.
+ *
+ * `resolveAmong` takes this push before its two passes, which go through
+ * circles, then walls, then boxes. A body she is only in because her frame
+ * carried her through the face of a deeper one was otherwise pushed first,
+ * and pushed her sideways. Two cases on seed 11 (#867):
+ * - A post on a garden wall: r 0.21 on the wall's line, inside its 0.22
+ *   half-thickness.
+ * - At a junction, the next wall's rounded end, standing on this wall's line.
+ *
+ * Walking square into the wall where there is no room on its top
+ * (`standing.ts`'s `roomOnStep`), her frame took her 0.115 m into its face,
+ * 0.08–0.09 m into the post or the rounded end. Pushed out of that first, she
+ * came out 2 cm along the face. The 2 cm was read back as 1.2 m/s of
+ * sideways speed, so she slid along the wall and, at some frame clocks,
+ * found room and climbed it (`check:solids` clause 9: "every face got one
+ * answer on every frame clock", red on 15 of 16 seeds). Pushed out of the
+ * wall first, she is clear of both.
+ */
+function deepestPush(
+  circles: readonly CircleCollider[],
+  walls: readonly WallCollider[],
+  boxes: readonly BoxCollider[],
+  position: Vector3,
+  radius: number,
+  clearance: number,
+  stepHere: number,
+  moverHeight: number,
+  feetY: number,
+  sectionY: number,
+): boolean {
+  let deepest = 0;
+  for (const circle of circles) {
+    const dx = sectionX(circle, position.x, sectionY) - circle.x;
+    const dz = sectionZ(circle, position.z, sectionY) - circle.z;
+    const minimum = circle.radius + radius;
+    const distance = Math.hypot(dx, dz);
+    const depth = minimum - distance;
+    if (depth <= deepest) continue;
+    if (contactWith(circle, position, clearance, stepHere, moverHeight, feetY) !== 'solid') continue;
+    deepest = depth;
+    if (distance < 1e-5) {
+      deepestScratch.x = minimum;
+      deepestScratch.z = 0;
+    } else {
+      deepestScratch.x = (dx / distance) * depth;
+      deepestScratch.z = (dz / distance) * depth;
+    }
+  }
+  for (const wall of walls) {
+    const px = sectionX(wall, position.x, sectionY);
+    const pz = sectionZ(wall, position.z, sectionY);
+    const ax = wall.x2 - wall.x1;
+    const az = wall.z2 - wall.z1;
+    const lengthSquared = ax * ax + az * az;
+    const degenerate = lengthSquared < 1e-8;
+    let t = degenerate ? 0 : ((px - wall.x1) * ax + (pz - wall.z1) * az) / lengthSquared;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = px - (wall.x1 + ax * t);
+    const dz = pz - (wall.z1 + az * t);
+    const minimum = wall.halfThickness + radius;
+    const distance = Math.hypot(dx, dz);
+    const depth = minimum - distance;
+    if (depth <= deepest) continue;
+    if (contactWith(wall, position, clearance, stepHere, moverHeight, feetY) !== 'solid') continue;
+    deepest = depth;
+    if (distance >= 1e-5) {
+      deepestScratch.x = (dx / distance) * depth;
+      deepestScratch.z = (dz / distance) * depth;
+    } else if (degenerate) {
+      deepestScratch.x = minimum;
+      deepestScratch.z = 0;
+    } else {
+      const invLength = 1 / Math.sqrt(lengthSquared);
+      deepestScratch.x = -az * invLength * minimum;
+      deepestScratch.z = ax * invLength * minimum;
+    }
+  }
+  for (const box of boxes) {
+    const reading = readBox(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY));
+    const depth = box.rounding + radius - reading.distance + reading.inside;
+    if (depth <= deepest) continue;
+    if (contactWith(box, position, clearance, stepHere, moverHeight, feetY) !== 'solid') continue;
+    deepest = depth;
+    deepestScratch.x = reading.outX * depth;
+    deepestScratch.z = reading.outZ * depth;
+  }
+  return deepest > 0;
+}
+
 /**
  * **Whether one collider pushes back on a mover at `position`, right now** —
  * the one owner of that rule, asked by {@link CollisionWorld.resolve} and by
@@ -3629,6 +3725,12 @@ export class CollisionWorld {
         if (dx * dx + dz * dz > RESOLVE_REACH * RESOLVE_REACH) strayed = true;
       }
     };
+
+    // Out of the one she is deepest inside first ({@link deepestPush}).
+    if (deepestPush(circles, walls, boxes, position, radius, clearance, stepHere, moverHeight, feetY, sectionY)) {
+      applyCorrection(deepestScratch.x, deepestScratch.z);
+      if (strayed) return null;
+    }
 
     for (let pass = 0; pass < 2; pass += 1) {
       let moved = false;
