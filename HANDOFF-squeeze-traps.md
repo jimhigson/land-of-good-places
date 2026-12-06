@@ -464,12 +464,14 @@ overlap) — merge after the running full census, then gates.
 - [x] order test proved red on main (squeeze-red)
 - [x] #863: seed 0 five landings (see table)
 - [x] invariant in test/procgen/invariants.ts (06a12caf)
-- [x] check-solids regressions fixed (48ebf52c, b4b5842c); [ ] rerun core + park; bridgeWedge entry
+- [x] check-solids regressions fixed (48ebf52c, b4b5842c, 34926987, 5e789a26, 55e90d32); bridgeWedge entry deleted (5e789a26)
+- [x] census residuals fixed (f3fe18ae); census 0 findings on all 16 seeds at f3fe18ae
+- [x] merged main 6423d6d2 (2d5060c6); check chain and every script body identical to main's
 - [x] frame cost
 - [x] reachability with a control
 - [ ] perch/step-up checks named (from check-solids output)
 - [x] real repros re-measured
-- [ ] check / test:procgen / build, PR, preview
+- [ ] check (running at 2d5060c6) / test:procgen / build; re-measure bench + reach; PR body (draft in scratchpad pr-854-body.md, updated); CI; preview
 
 Red-proof worktree: `.claude/worktrees/squeeze-red` at c5fffc36 with the
 shim uncommitted (detached). Remove it when done.
