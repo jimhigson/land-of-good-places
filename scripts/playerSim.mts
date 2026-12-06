@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth, stepsUpInto } from '../src/world/standing.ts';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth, stepsUpInto } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -402,7 +402,7 @@ export class SimPlayer {
           : following
             ? (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, groundY, this.sampleGround(x, z, groundY))
             : this.airborne
-              ? (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.sampleGround(x, z, this.position.y))
+              ? (x: number, z: number): boolean => clearAllTheWayDownTo(this.collision, x, z, this.position.y, (gx, gz, gy) => this.sampleGround(gx, gz, gy))
               : undefined,
       );
       this.resolvedFeet = feetNow;
@@ -522,7 +522,7 @@ export class SimPlayer {
     // `Player`'s own: squeezed after all of that, at the nearest place she fits.
     if (!this.crackRules) {
       // (the proof's girl: nothing keeps her out of a crack)
-    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y, (x, z) => clearAllTheWayDown(this.collision, x, z, this.position.y, this.sampleGround(x, z, this.position.y)));
+    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y, (x, z) => clearAllTheWayDownTo(this.collision, x, z, this.position.y, (gx, gz, gy) => this.sampleGround(gx, gz, gy)));
     else if (nearestFit(this.collision, this.position, groundY, (x, z) => this.levelWith(x, z, groundY))) groundY = this.sampleGround(this.position.x, this.position.z, groundY);
     this.hopClearance = hopHeight;
     this.groundHeight = groundY;

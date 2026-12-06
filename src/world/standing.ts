@@ -587,7 +587,7 @@ function slideOff(
   // and a fence top a step over the near ground, leant on all the way down to
   // it, was a wall over the far ground she landed on — 0.19 m inside it, a
   // stopped train at her other side (seed 15's census).
-  const clearDown = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, groundAt ? groundAt(x, z, toY) : groundY);
+  const clearDown = (x: number, z: number): boolean => (groundAt ? clearAllTheWayDownTo(collision, x, z, toY, groundAt) : clearAllTheWayDown(collision, x, z, toY, groundY));
   const reach = drifting ? AIR_SLIDE_REACH : SLIDE_REACH;
   let away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
   if (!(away > 0 && Number.isFinite(away))) {
@@ -638,6 +638,27 @@ const downProbe = new Vector3Impl();
 /** The heights {@link clearAllTheWayDown} asks at, reused call to call. */
 const downHeights: number[] = [];
 
+/** Is a body at `(x, z)` clear of everything ({@link bodyDepth}) with its feet at `y`? */
+function clearAt(collision: CollisionWorld, x: number, z: number, y: number): boolean {
+  return !(bodyDepth(collision, downProbe.set(x, y, z), y) > CLEAR_EPSILON);
+}
+
+/**
+ * {@link clearAllTheWayDown}'s heights below `fromY`, from the bottom up: the
+ * same heights, made by the same subtraction from `fromY`, every time.
+ */
+function clearBelowTop(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
+  downHeights.length = 0;
+  for (let y = fromY; ; y = Math.max(groundY, y - DROP_STAGE)) {
+    downHeights.push(y);
+    if (y <= groundY) break;
+  }
+  for (let i = downHeights.length - 1; i >= 1; i -= 1) {
+    if (!clearAt(collision, x, z, downHeights[i] as number)) return false;
+  }
+  return true;
+}
+
 /**
  * Is a body at `(x, z)` clear of everything ({@link bodyDepth}) at every
  * height from `fromY` down to `groundY`, a {@link DROP_STAGE} at a time? Where
@@ -650,22 +671,32 @@ const downHeights: number[] = [];
  * cannot change the answer — the heights are the same ones, made by the same
  * subtraction from `fromY` — only how soon a column that is not clear says
  * so. The way out asks this of every candidate nearer than the one it takes,
- * and the ones it turns down are held low: the worst census frame (seed 7,
- * in the air by a bridge with the train stopped beside it, 400 candidates
- * turned down) found all but two blocked in the bottom three of six heights,
- * never at the top — where the candidate is, the way out has already asked.
+ * and the ones it turns down are mostly held low: the worst census frame
+ * (seed 7, in the air by a bridge with the train stopped beside it, 400
+ * candidates turned down) found all but two blocked in the bottom three of
+ * six heights.
  */
 export function clearAllTheWayDown(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
-  downHeights.length = 0;
-  for (let y = fromY; ; y = Math.max(groundY, y - DROP_STAGE)) {
-    downHeights.push(y);
-    if (y <= groundY) break;
-  }
-  for (let i = downHeights.length - 1; i >= 0; i -= 1) {
-    const y = downHeights[i] as number;
-    if (bodyDepth(collision, downProbe.set(x, y, z), y) > CLEAR_EPSILON) return false;
-  }
-  return true;
+  return clearBelowTop(collision, x, z, fromY, groundY) && clearAt(collision, x, z, fromY);
+}
+
+/**
+ * {@link clearAllTheWayDown} down to the ground `groundAt` finds under
+ * `(x, z)` from `fromY` — asked only once her own height there is clear.
+ * That height is in every column, so asking it first changes no answer; it
+ * saves the ground's sample where it is not, which is most of the cost when a
+ * way out onto a top above her feet is turned down: seed 10's costliest
+ * census frame, in the air under a bridge's deck, turned down about 1,700
+ * such candidates, each a ground sample and one height.
+ */
+export function clearAllTheWayDownTo(
+  collision: CollisionWorld,
+  x: number,
+  z: number,
+  fromY: number,
+  groundAt: (x: number, z: number, y: number) => number,
+): boolean {
+  return clearAt(collision, x, z, fromY) && clearBelowTop(collision, x, z, fromY, groundAt(x, z, fromY));
 }
 
 /**

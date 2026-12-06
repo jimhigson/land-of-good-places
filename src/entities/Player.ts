@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, stepsUpInto, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, stepsUpInto, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -910,9 +910,9 @@ export class Player implements GameSystem {
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
   private readonly levelWithMove = (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, this.moveGroundY, this.groundAt(x, z, this.moveGroundY));
-  private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.groundAt(x, z, this.position.y));
-  /** {@link groundAt}, bound: for `crackFloor`'s slide off a crack. */
+  /** {@link groundAt}, bound: for `crackFloor`'s slide off a crack, and the column under a way out in the air. */
   private readonly groundUnder = (x: number, z: number, y: number): number => this.groundAt(x, z, y);
+  private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDownTo(this.collision, x, z, this.position.y, this.groundUnder);
 
   /**
    * Sets the dash multiplier for this frame. See {@link travelBoost}.
