@@ -2841,8 +2841,12 @@ if (inPart('park')) {
       type Stop = NonNullable<typeof station>;
       interface Spot { readonly what: string; readonly car: number; readonly x: number; readonly z: number; readonly top: number }
       const carNames = ['the engine', 'carriage 1', 'carriage 2', 'carriage 3'];
-      /** Places on the train she fits standing — beside `stop`'s platform, or anywhere when it is `null` — with `room` over her. */
-      const spotsAt = (stop: Stop | null, room: number): Spot[] => {
+      /**
+       * Places on the train she fits standing — beside `stop`'s platform, or
+       * anywhere when it is `null` — with `room` over her, and at least
+       * `inset` metres in from the edge of the top she stands on, all round.
+       */
+      const spotsAt = (stop: Stop | null, room: number, inset = 0): Spot[] => {
         route.pointAt(stop?.distance ?? 0, at);
         const acrossX0 = (stop?.standX ?? at.x) - at.x;
         const acrossZ0 = (stop?.standZ ?? at.z) - at.z;
@@ -2877,6 +2881,14 @@ if (inPart('park')) {
               under = piece;
             }
             if (!under || asked.has(under)) continue;
+            // In from its edge by `inset`, all round: the same top under her a
+            // little way off in every direction.
+            let inFromEdge = true;
+            for (let b = 0; inFromEdge && inset > 0 && b < 8; b += 1) {
+              const bearing = (b / 8) * Math.PI * 2;
+              if (!under.standsAt(x + Math.cos(bearing) * inset, z + Math.sin(bearing) * inset)) inFromEdge = false;
+            }
+            if (!inFromEdge) continue;
             // Beside the platform: straight off it there, she is on it.
             if (stop && !stop.covers(x + acrossX * 2.2, z + acrossZ * 2.2)) continue;
             if (collision.deepestSolidOverlap(new Vector3(x, top, z), PLAYER_RADIUS, 0, undefined, KID_HEIGHT, top) > 0.01) continue;
@@ -3190,7 +3202,17 @@ if (inPart('park')) {
         else {
           hold(true);
           play(4, STILL_INPUT, 1 / 30);
-          for (const spot of spotsAt(null, KID_HEIGHT + JUMP_APEX_HEIGHT + 0.1)) {
+          // Each top asked at least `JUMP_TOP_INSET` in from its edge: Jim's
+          // ruling of 6 Dec 2026 on #842 (relayed by its coordinator) — this
+          // asks whether she can land on a top, not on its exact edge. Taken
+          // at the sample nearest the car's middle, the engine's cab roof was
+          // asked 0.4 mm in from its edge on seed 10 (and on seeds 7 and 15
+          // the same way). On the sphere she comes down along her own radial
+          // up, which carries her a couple of centimetres sideways over the
+          // 5 cm put-down: off a top she was stood on the very edge of. On
+          // main the drop is vertical and lands on the edge to the micrometre.
+          const JUMP_TOP_INSET = 0.05;
+          for (const spot of spotsAt(null, KID_HEIGHT + JUMP_APEX_HEIGHT + 0.1, JUMP_TOP_INSET)) {
             hold(true);
             play(0.5, STILL_INPUT, 1 / 30);
             player.position.set(spot.x, spot.top + 0.05, spot.z);
