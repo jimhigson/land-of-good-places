@@ -525,10 +525,17 @@ the suite. CI showed two more:
   of a straight fall brings her down clear onto a top over the ground under
   her (the back's push onto the seat), slideOff leaves her to the pushes.
   Only onto a top: onto the ground the slide stays (seed 3, 0.13 m without).
-- Gate tightened 1950a4fd: a push that clears her is kept only where
-  standsAt holds (seed 15: pushed clear over a crack in the air, came down
-  0.18 m in); one still on its way out keeps its way in the air (identity).
-- Census of 16 seeds at 1950a4fd running (scratchpad census-1950.txt).
+- Gate, final shape b7658710: resolve first ONLY where every hold is
+  autoHoppable (heldOnlyByHoppable), air or feet; a push that clears her
+  kept where standsAt holds; one still on its way out kept only if it leads
+  toward the solver's target within ~6 deg (pushAgrees, PUSH_AGREES 0.1).
+  Broader gates each failed the census (seeds 0, 3, 15: pushes went where
+  the way out would not and her run carried her on). LESSON: every engine
+  change moves census trajectories; replay each finding with scratch/
+  census3t.mts TRACE_FROM="x,z,h|s" LGP_SEED=n and fix the hole it shows.
+- stepsUpInto (b7658710, Player + SimPlayer): no step up deeper into
+  anything (seed 2, 0.21 m post beside a bush) — a real hole.
+- Census of 16 seeds at b7658710 running (scratchpad census-hop.txt).
 
 ## Status
 
