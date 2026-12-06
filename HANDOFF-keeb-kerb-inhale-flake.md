@@ -22,12 +22,23 @@ swallows nothing. The Spit clause after it passes vacuously because she was neve
   always falls between CDP touchStart and touchEnd (20 of 20), but the new predicate rules it out too.
 - The keyboard clauses ("X held near Bubbo", "X held near a Mumble") use the same predicate.
 
-## Fix (in progress)
+## Fix (committed: 56709c9c, 15f03c54)
 
 One helper, `walkUpTo`: walk towards the creature on whichever side it is, turning if it gets
-behind her, until it is **in front of her** (facing * (cx - x)) between 0.5 and 2.6 m. Used by the
-touch clause and both keyboard clauses. Failure messages carry x, facing and the creature's x.
-The Spit clause no longer says ok when Inhale never filled her.
+behind her, until it is **in front of her** (facing * (cx - x)) between 0.5 and 2.6 m **and she has
+stopped** (vx === 0, added to GameState), so press latency on a slow runner cannot carry her past it.
+Used by the touch clause and both keyboard clauses. Failure messages carry x, facing and the
+creature's x. The Spit clauses no longer say ok when Inhale never filled her.
+
+## Proof
+
+- Red before (real check, portrait only, first touch pinned by a scratch mutation
+  `scratchpad/kk-inhale/mutate.py`, KK_PHASE = level time at first touch): 10.8, 11.2, 11.4 -> the
+  exact CI line, Mumble -1.51 / -1.35 / -0.96 m "in front" at the press. Control (no pin, 1.29 s)
+  and 10.3 green; 11.0 green by luck (she never turned, the Mumble happened to be on her left).
+- Green after, same pins: 6 of 6, she turns and faces it (0.87-1.32 m in front, facing left).
+- Sim model (`scratchpad/kk-inhale/simsweep.mts`, MODE=old/new): old 719 of 16020 fail; new 0 of
+  19224 (frames 1/120-1/10 s, 0-3 frames latency).
 
 ## Not a game bug
 
