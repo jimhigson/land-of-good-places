@@ -317,21 +317,32 @@ function costLine(cost: ReachCost): string {
  *   delete its entry here, or this check goes red on that PR.
  *
  * Any other failure in the same clause still fails. Every number below was
- * measured on main at 1b411321, seed 5. The station's four (bench march,
- * canopy, two bench step-ups) were deleted by #832 slice 2, which fixed them.
+ * measured on seed 5, on main at 1b411321 unless its entry says otherwise. The
+ * station's four (bench march, canopy, two bench step-ups) were deleted by
+ * #832 slice 2, which fixed them.
  */
 const KNOWN_FAILURE_SEED = 5;
 /** How far a failure may be from its known spot and still be that failure, metres. */
 const KNOWN_FAILURE_REACH = 0.03;
 const KNOWN_FAILURES = {
-  /** Clause 4: a run-and-jump off the bridge comes down wedged. */
+  /**
+   * Clause 4: a run-and-jump off the bridge comes down wedged.
+   *
+   * **The same trap, moved 0.60 m by #842's fix D** (830fa77d: a squeeze
+   * probe's height goes where the push puts her). It is the same run-and-jump,
+   * from (22.18, -3.34, -31.97) and 2.22 m out. Main lands it at
+   * (23.5661, -3.4381, -31.6747), measured at 1b411321. This branch lands it at
+   * the spot below, measured at 30e3ea0a. A seed 5 census at 71a60367, the
+   * commit before fix D, still lands on main's spot, and so does one at fix A
+   * (1e26d33c). Whichever of #820 and #842 lands second resolves the overlap.
+   */
   bridgeWedge: {
     part: 'park',
     owner: '#820 (with #813)',
-    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.6,-3.44,-31.7',
-    x: 23.5661,
-    y: -3.4381,
-    z: -31.6747,
+    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.0,-3.35,-31.6',
+    x: 22.9786,
+    y: -3.3528,
+    z: -31.5544,
   },
 } as const;
 type KnownFailureId = keyof typeof KNOWN_FAILURES;

@@ -420,3 +420,20 @@ it reads as a new wedge plus "known failure did not happen". It is the same trap
 a ruling (owner #820). Table and this note were posted as PR comment 7466782218.
 Preview (loaded headless, 200, no errors): pr-842-e73c837…/spawn?pos=-63.9,57.5&facing=45&seed=5.
 Scratch is cleaned up: the zz scripts are deleted and sphere-cmp-main2 is removed.
+
+## Rulings of 6 Dec late (coordinator): move the bridge wedge spot, file the three seeds
+
+- **Engine work stops here.** Fix A stays. The three seeds are filed, one issue each, with
+  exact repros, as existing engine weaknesses that #854 (squeeze traps) must clear in its
+  16-seed sweep after #842 lands: **#876** (s6 riders, fix A), **#877** (s8 jump, fix D),
+  **#878** (s15 SS walk-in, fix A). They are listed in the PR body.
+- **bridgeWedge moved, and it was fix D, NOT fix A** (the coordinator's ruling assumed fix A
+  and said to confirm first). Seed 5 census bisect, per commit, with the census on:
+  - at 1e26d33c (A), f54c6148 and 71a60367 (C): main's spot, exempt;
+  - at 830fa77d (D) and e0385e49 (E): /spawn?pos=23.0,-3.35,-31.6.
+  It is the same run-and-jump, from (22.18, -3.34, -31.97) and 2.22 m out. Measured
+  exactly at 30e3ea0a: (22.9786, -3.3528, -31.5544). That is 0.60 m across from main's
+  (23.5661, -3.4381, -31.6747); the 0.57 quoted earlier was from rounded links.
+  `KNOWN_FAILURES.bridgeWedge` now holds the new spot. Its owner #820 and its
+  one-landing matcher are unchanged, and a comment cites 830fa77d and the bisect.
+  Whichever of #820 and #842 lands second resolves the overlap.
