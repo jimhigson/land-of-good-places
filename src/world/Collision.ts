@@ -1182,16 +1182,22 @@ const SHALLOW_OVERLAP = 0.5;
 
 /** Scratch for {@link deepestPush}: the push out of the deepest overlap. */
 const deepestScratch = { x: 0, z: 0 };
+/** Scratch for {@link freeingPush}: where that push would leave her. */
+const freedScratch = new Vector3();
+/** Inside nothing by more than this after a push, metres: clear of it, to rounding. */
+const FREED = 1e-6;
 
 /**
- * **The push out of the one solid the mover is deepest inside**, into
- * {@link deepestScratch}; `false` where she is inside nothing solid to her.
- * Each solid is read exactly as `resolveAmong`'s own loops read it.
+ * **One push that frees her of every solid she is in**, into
+ * {@link deepestScratch}: the push out of the one she is deepest inside
+ * ({@link deepestPush}), and only when, from where it leaves her, she is in
+ * nothing solid at all. Otherwise `false`, and `resolveAmong`'s two passes
+ * resolve her as they always have.
  *
- * `resolveAmong` takes this push before its two passes, which go through
- * circles, then walls, then boxes. A body she is only in because her frame
- * carried her through the face of a deeper one was otherwise pushed first,
- * and pushed her sideways. Two cases on seed 11 (#867):
+ * `resolveAmong` takes this push before its passes, which go through
+ * circles, then walls, then boxes in the order they were added. A body she is
+ * only in because her frame carried her through the face of a deeper one was
+ * otherwise pushed first, and pushed her sideways. Two cases on seed 11 (#867):
  * - A post on a garden wall: r 0.21 on the wall's line, inside its 0.22
  *   half-thickness.
  * - At a junction, the next wall's rounded end, standing on this wall's line.
@@ -1204,6 +1210,41 @@ const deepestScratch = { x: 0, z: 0 };
  * found room and climbed it (`check:solids` clause 9: "every face got one
  * answer on every frame clock", red on 15 of 16 seeds). Pushed out of the
  * wall first, she is clear of both.
+ *
+ * **Only when it frees her of everything.** Taken whenever she was in
+ * anything, the deepest push carried her out of a carriage's side and 0.5 m
+ * into the child riding beside it, where the passes had always put her out
+ * of both (`check:solids` clause 13, riders are solid: red on six seeds that
+ * were green). Where one push does not free her, the bodies she is in are not
+ * one face and its shadows, and the passes are left to them.
+ */
+function freeingPush(
+  circles: readonly CircleCollider[],
+  walls: readonly WallCollider[],
+  boxes: readonly BoxCollider[],
+  position: Vector3,
+  radius: number,
+  clearance: number,
+  stepHere: number,
+  moverHeight: number,
+  feetY: number,
+  sectionY: number,
+): boolean {
+  if (deepestPush(circles, walls, boxes, position, radius, clearance, stepHere, moverHeight, feetY, sectionY) <= 0) return false;
+  const pushX = deepestScratch.x;
+  const pushZ = deepestScratch.z;
+  freedScratch.set(position.x + pushX, position.y, position.z + pushZ);
+  if (deepestPush(circles, walls, boxes, freedScratch, radius, clearance, stepHere, moverHeight, feetY, sectionY) > FREED) return false;
+  deepestScratch.x = pushX;
+  deepestScratch.z = pushZ;
+  return true;
+}
+
+/**
+ * **How deep the mover is inside the one solid she is deepest inside**, and
+ * the push out of it into {@link deepestScratch}; 0 where she is inside
+ * nothing solid to her. Each solid is read exactly as `resolveAmong`'s own
+ * loops read it.
  */
 function deepestPush(
   circles: readonly CircleCollider[],
@@ -1216,7 +1257,7 @@ function deepestPush(
   moverHeight: number,
   feetY: number,
   sectionY: number,
-): boolean {
+): number {
   let deepest = 0;
   for (const circle of circles) {
     const dx = sectionX(circle, position.x, sectionY) - circle.x;
@@ -1273,7 +1314,7 @@ function deepestPush(
     deepestScratch.x = reading.outX * depth;
     deepestScratch.z = reading.outZ * depth;
   }
-  return deepest > 0;
+  return deepest;
 }
 
 /**
@@ -3726,8 +3767,8 @@ export class CollisionWorld {
       }
     };
 
-    // Out of the one she is deepest inside first ({@link deepestPush}).
-    if (deepestPush(circles, walls, boxes, position, radius, clearance, stepHere, moverHeight, feetY, sectionY)) {
+    // One push that frees her of everything, where there is one ({@link freeingPush}).
+    if (freeingPush(circles, walls, boxes, position, radius, clearance, stepHere, moverHeight, feetY, sectionY)) {
       applyCorrection(deepestScratch.x, deepestScratch.z);
       if (strayed) return null;
     }

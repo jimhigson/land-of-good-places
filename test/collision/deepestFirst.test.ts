@@ -6,8 +6,9 @@ import { PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 
 /**
- * **Out of the one she is deepest inside first** (#867; `Collision.ts`'s
- * `deepestPush`, taken by `resolveAmong` before its two passes).
+ * **Out of the one she is deepest inside first, where that frees her** (#867;
+ * `Collision.ts`'s `freeingPush`, taken by `resolveAmong` before its two
+ * passes when one push out of the deepest leaves her in nothing at all).
  *
  * The scenes are seed 11's wooden garden walls as the park builds them. Each
  * wall is 0.22 m in half-thickness, with its top {@link WALL_TOP} over the

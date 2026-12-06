@@ -50,7 +50,9 @@ With the room rule alone, clause 9's "every face got one answer on every frame c
 
 That came out about 2 cm along the face, was read back as 1.2 m/s sideways, and she slid along the wall. At some clocks she found room and climbed it.
 
-A containment-only rule cured the posts but not the junctions. What landed is `Collision.ts`'s `deepestPush`: one push out of the deepest solid overlap, taken before the two passes.
+A containment-only rule cured the posts but not the junctions. `Collision.ts`'s `deepestPush` takes one push out of the deepest solid overlap before the two passes.
+
+Taken unconditionally (9ea3c104), it broke riders-are-solid on seeds 0, 2, 3, 6, 12 and 15, and seed 3's Bluebell walk-in. On seed 0, hopping over the rim, she was 0.51 m into a carriage side; the deepest push carried her 0.508 m into the rider beside it, and she stayed there (trace in scratchpad `walkin/proto/trace-rider0.log`). So it is now gated: `freeingPush` takes it only when, from where it leaves her, she is in nothing solid (FREED 1e-6). Otherwise the passes run as on main.
 
 Unit test `test/collision/deepestFirst.test.ts`, in shard 6:
 - red without the push: 0.0204 m for the post and 0.0229 m for the junction, against 0.0203 and 0.0228 measured in the park;
