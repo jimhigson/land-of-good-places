@@ -78,6 +78,15 @@ const RUN_UP = 2.2;
 /** How close to the gap the hop is taken, metres. */
 const HOP_AT = 1.2;
 const FPS = 60;
+/**
+ * How long she is given to come down after the run, seconds: where she rests
+ * is on her feet. Sprinting at a gap she cannot get into, she hops off the
+ * walls either side of it, and half a second after the last hop she was still
+ * in the air, grazing a bush's rim on the way down (seed 0) — a frame of a
+ * hop, not a resting place. One who has not come down by then never does,
+ * and that is a finding of its own.
+ */
+const COMES_DOWN = 3;
 /** A gap this near a bridge's stone is run again with the stone re-registered (#864), metres. */
 const NEAR_BRIDGE = 3;
 /** What a bridge's own walls and boxes are called (`bridges.ts`'s `kinded`). */
@@ -195,7 +204,7 @@ export function measureSqueezes(
   let runs = 0;
   let reachableGaps = 0;
   const probe = new Vector3();
-  /** One run: from `(sx, sy, sz)` at the gap, sprinting, with a hop or not; where she rests half a second after. */
+  /** One run: from `(sx, sy, sz)` at the gap, sprinting, with a hop or not; where she rests, half a second on her feet ({@link COMES_DOWN}). */
   const run = (gap: { x: number; z: number }, sx: number, sy: number, sz: number, hop: boolean): InstanceType<typeof SimPlayer> => {
     const sim = make(sx, sy, sz);
     let hopped = false;
@@ -217,7 +226,13 @@ export function measureSqueezes(
       if (l <= 0.05 && !sim.airborne) break;
       sim.step(dt, dx / l, dz / l, true);
     }
-    for (let t = 0; t < 0.5; t += dt) sim.step(dt, 0, 0, false);
+    // Half a second on her feet, without a break: a settle that ends in the
+    // air — she coasted off a parapet as it began — has not ended.
+    let onFeet = 0;
+    for (let t = 0; t < COMES_DOWN + 0.5 && onFeet < 0.5; t += dt) {
+      sim.step(dt, 0, 0, false);
+      onFeet = sim.airborne ? 0 : onFeet + dt;
+    }
     return sim;
   };
   const bridgeStone = solids.filter((solid) => solid.kind.startsWith(BRIDGE_KIND));
@@ -241,7 +256,9 @@ export function measureSqueezes(
         const how = `${hop ? 'a sprint and hop' : 'a sprint'} from (${sx.toFixed(2)}, ${sz.toFixed(2)}) at the ${gap.what} gap at (${gap.x.toFixed(2)}, ${gap.z.toFixed(2)})`;
         if (nearBridge) again.push({ gap, sx, sy, sz, hop, how, x: sim.position.x, feet, z: sim.position.z });
         const depth = bodyDepth(collision, probe.set(sim.position.x, feet, sim.position.z), feet);
-        if (depth > SQUEEZE_TOLERANCE) {
+        if (sim.airborne) {
+          findings.push({ what: `${how} never came down: not half a second on her feet in the ${COMES_DOWN + 0.5} s after the run, at /spawn?pos=${sim.position.x.toFixed(2)},${feet.toFixed(2)},${sim.position.z.toFixed(2)}`, depth });
+        } else if (depth > SQUEEZE_TOLERANCE) {
           findings.push({ what: `${how} left her ${depth.toFixed(3)} m in something at /spawn?pos=${sim.position.x.toFixed(2)},${feet.toFixed(2)},${sim.position.z.toFixed(2)}`, depth });
         }
         const key = `${Math.round(sim.position.x * 10)},${Math.round(feet * 10)},${Math.round(sim.position.z * 10)}`;
