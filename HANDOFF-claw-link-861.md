@@ -37,7 +37,18 @@ work in that frame and move it out of play. Don't widen the ceiling.
 Under SwiftShader only, a MeshToonMaterial program (her skull/crown and a pet's baked face) is created on
 a visible frame about 1.9 s after the `/arcade` boot, 1.7–1.9 s long, before Play. Metal: no such link.
 
+## Review on PR #869 (comment 7465071619): changes requested, now done
+
+- **Positive control** for `GPU_WAITS_IN_PLAY` (and the frame guard's waits). Once the round is home, in no
+  frame, the page links a program of its own through three (`renderer.compile`) and gives it its first use
+  (`getUniforms`/`getAttributes`), each in its own share, then disposes it. Both must be seen to wait,
+  and every `GL_WAITING_CALLS` name must exist on the context. Otherwise the instrument's own line fails,
+  and the two guards fail with "THE INSTRUMENT IS NOT LIVE". Green: link 3 calls, first use 30, both halves.
+  Red proofs in scratchpad `claw861/proofs2.out`.
+- **Nit**: `ViewWarmup.step` reads the program list again if a cached program was released (material
+  disposed mid-hold). `test/viewWarmup.test.ts`: red with the re-read off, green with it.
+
 ## State
 
-- Dev server: mine on 5961 (pid in `claw861/vite.pid`). Kill by PID when done.
-- `scripts/check-claw-machine-browser.diag.mts` is an untracked diag copy: delete before finishing.
+- Dev server: mine on 5961, the listening pid in `claw861/vite.listen.pid` (kill that one, not the
+  pnpm wrapper). Kill by PID when done.
