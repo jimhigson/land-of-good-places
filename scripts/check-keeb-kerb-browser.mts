@@ -334,6 +334,64 @@ async function until(page: Page, predicate: (s: GameState) => boolean, timeoutMs
   return s;
 }
 
+/** How far in front of her `x` is, in metres: positive on the side she is facing, negative behind her. */
+function aheadOf(now: GameState, x: number | null): number | null {
+  return x === null ? null : now.facing * (x - now.x);
+}
+
+/**
+ * Near enough to inhale: in front of her and under 2.6 m away, well inside the
+ * reach, and at least half a metre clear, so the frame or two between seeing
+ * this and the press landing cannot carry her past it.
+ */
+function inhaleRange(ahead: number | null): ahead is number {
+  return ahead !== null && ahead > 0.5 && ahead < 2.6;
+}
+
+/** Where she is and what she faces, and where the creature is, for a failure message. */
+function standing(now: GameState, x: number | null, what: string): string {
+  return `she is at x=${now.x.toFixed(2)} facing ${now.facing > 0 ? 'right' : 'left'}, the ${what} at ${x === null ? 'none' : `x=${x.toFixed(2)}`}`;
+}
+
+/**
+ * Walks her up to a creature until it is in {@link inhaleRange}: towards it on
+ * whichever side it is, and round again if it gets behind her.
+ *
+ * Where a creature is when this starts is not fixed. Level 1's creatures walk
+ * their beats whatever she does, so where they are depends on how long the
+ * level has been running, and that is the runner's speed: the Mumble reaches her
+ * starting ground about 11 s in, and can walk through her while she blinks after
+ * a bump. This used to walk right until the Mumble was "less than 2.6 m to her
+ * right", which a Mumble behind her is too: on a slow runner she stopped with it
+ * a metre or more behind her, held Inhale facing away from it, and CI failed
+ * "holding Inhale near a Mumble did not swallow it" (run 47604680713) with the
+ * game doing exactly what it should. Facing it is part of the answer as well:
+ * a thumb on ▶ that is lifted before a frame has read it never turns her round.
+ */
+async function walkUpTo(
+  page: Page,
+  where: (now: GameState) => number | null,
+  walk: { hold(direction: 1 | -1): Promise<void>; release(direction: 1 | -1): Promise<void> },
+  timeoutMs = 10_000,
+): Promise<GameState> {
+  const started = Date.now();
+  let held: 1 | -1 | 0 = 0;
+  let s = await state(page);
+  while (!inhaleRange(aheadOf(s, where(s))) && Date.now() - started < timeoutMs) {
+    const x = where(s);
+    const towards: 1 | -1 = x === null || x >= s.x ? 1 : -1;
+    if (towards !== held) {
+      if (held !== 0) await walk.release(held);
+      await walk.hold(towards);
+      held = towards;
+    }
+    await page.waitForTimeout(20);
+    s = await state(page);
+  }
+  if (held !== 0) await walk.release(held);
+  return s;
+}
+
 function watchConsole(page: Page): { errors: string[]; progress: string[]; complete: string[] } {
   const record = { errors: [] as string[], progress: [] as string[], complete: [] as string[] };
   page.on('pageerror', (error) => record.errors.push(`pageerror: ${error.message}`));
@@ -388,18 +446,22 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
       // A copy ability: suck Bubbo in (held in her cheeks, no power yet), press
       // Down to swallow it and see the badge say Bubble, blow a bubble, drop it
       // (Q) and see the badge empty and the star pop out.
+      const arrows = {
+        hold: (direction: 1 | -1) => page.keyboard.down(direction > 0 ? 'ArrowRight' : 'ArrowLeft'),
+        release: (direction: 1 | -1) => page.keyboard.up(direction > 0 ? 'ArrowRight' : 'ArrowLeft'),
+      };
       s = await state(page);
       if (s.badge !== 'none') fail(`level 1: the power badge says '${s.badge}' before any power`);
       if (s.bubboX === null) {
         fail('level 1: no Bubbo to inhale');
       } else {
-        await page.keyboard.down('ArrowRight');
-        s = await until(page, (now) => now.bubboX !== null && now.bubboX - now.x < 2.6, 10_000, 20);
-        await page.keyboard.up('ArrowRight');
+        s = await walkUpTo(page, (now) => now.bubboX, arrows);
+        const atBubbo = s;
+        if (!inhaleRange(aheadOf(s, s.bubboX))) fail(`level 1: could not walk up to Bubbo with the arrow keys: ${standing(s, s.bubboX, 'Bubbo')}`);
         await page.keyboard.down('KeyX');
         s = await until(page, (now) => now.full, 3000, 20);
         await page.keyboard.up('KeyX');
-        if (!s.full || s.mouthful !== 'bubble') fail(`level 1: holding X near Bubbo left her full=${s.full} holding '${s.mouthful}', not Bubbo`);
+        if (!s.full || s.mouthful !== 'bubble') fail(`level 1: holding X near Bubbo left her full=${s.full} holding '${s.mouthful}', not Bubbo (at the press ${standing(atBubbo, atBubbo.bubboX, 'Bubbo')})`);
         else if (s.ability !== null) fail(`level 1: sucking Bubbo in gave '${s.ability}' before she pressed Down`);
         else ok('level 1: X held near Bubbo sucked it into her cheeks, and gave nothing yet');
         await page.waitForTimeout(150);
@@ -426,22 +488,28 @@ async function keyboardRun(context: BrowserContext): Promise<void> {
       if (target === null) {
         fail('level 1: no Mumble to inhale');
       } else {
-        await page.keyboard.down('ArrowRight');
-        s = await until(page, (now) => now.firstWalkerX !== null && now.firstWalkerX - now.x < 2.6, 10_000, 20);
-        await page.keyboard.up('ArrowRight');
+        s = await walkUpTo(page, (now) => now.firstWalkerX, arrows);
+        const atMumble = s;
+        const ahead = aheadOf(s, s.firstWalkerX);
+        if (!inhaleRange(ahead)) fail(`level 1: could not walk up to a Mumble with the arrow keys: ${standing(s, s.firstWalkerX, 'Mumble')}`);
         await page.keyboard.down('KeyX');
         s = await until(page, (now) => now.full, 3000, 20);
         await page.keyboard.up('KeyX');
-        if (!s.full) fail(`level 1: holding X ${((s.firstWalkerX ?? NaN) - s.x).toFixed(2)} m from a Mumble did not swallow it`);
-        else ok('level 1: X held near a Mumble swallowed it');
         await page.screenshot({ path: `${SHOTS}/level-1-full.png` });
-        await page.waitForTimeout(150);
-        await page.keyboard.press('KeyX');
-        s = await until(page, (now) => !now.full, 1000, 20);
-        if (s.full) fail('level 1: pressing X while full did not spit');
-        else ok('level 1: X spat a star');
-        await page.waitForTimeout(120);
-        await page.screenshot({ path: `${SHOTS}/level-1-spit.png` });
+        if (!s.full) {
+          fail(`level 1: holding X ${ahead?.toFixed(2) ?? '?'} m in front of a Mumble did not swallow it (at the press ${standing(atMumble, atMumble.firstWalkerX, 'Mumble')})`);
+          // Spitting needs something in her cheeks: say so, rather than pass a spit of nothing.
+          fail('level 1: X to spit was not tested, because she was never full');
+        } else {
+          ok('level 1: X held near a Mumble swallowed it');
+          await page.waitForTimeout(150);
+          await page.keyboard.press('KeyX');
+          s = await until(page, (now) => !now.full, 1000, 20);
+          if (s.full) fail('level 1: pressing X while full did not spit');
+          else ok('level 1: X spat a star');
+          await page.waitForTimeout(120);
+          await page.screenshot({ path: `${SHOTS}/level-1-spit.png` });
+        }
       }
     }
     if (level === 1) {
@@ -956,21 +1024,31 @@ async function touchRun(context: BrowserContext): Promise<void> {
   // flat-ok: Keeb-Kerb's sim is its own flat side-on plane (x across, y up, metres), not the planet
   await until(page, (now) => Math.abs(now.y - groundY) < 0.01, 2000);
 
-  // Walk to the first Mumble by thumb, hold Inhale, then tap it to spit.
-  await touchPoint(cdp, 'touchStart', 4, right.x, right.y);
-  s = await until(page, (now) => now.firstWalkerX !== null && now.firstWalkerX - now.x < 2.6, 10_000, 20);
-  await touchPoint(cdp, 'touchEnd', 4, right.x, right.y);
+  // Walk up to the first Mumble by thumb, hold Inhale, then tap it to spit.
+  const thumb = {
+    hold: (direction: 1 | -1) => touchPoint(cdp, 'touchStart', 4, (direction > 0 ? right : left).x, (direction > 0 ? right : left).y),
+    release: (direction: 1 | -1) => touchPoint(cdp, 'touchEnd', 4, (direction > 0 ? right : left).x, (direction > 0 ? right : left).y),
+  };
+  s = await walkUpTo(page, (now) => now.firstWalkerX, thumb);
+  const atMumble = s;
+  const ahead = aheadOf(s, s.firstWalkerX);
+  if (!inhaleRange(ahead)) fail(`portrait: could not walk up to a Mumble by thumb: ${standing(s, s.firstWalkerX, 'Mumble')}`);
   await touchPoint(cdp, 'touchStart', 5, actionAt.x, actionAt.y);
   s = await until(page, (now) => now.full, 3000, 20);
   await touchPoint(cdp, 'touchEnd', 5, actionAt.x, actionAt.y);
-  if (!s.full) fail('portrait: holding Inhale near a Mumble did not swallow it');
-  await page.waitForTimeout(150);
-  await touchPoint(cdp, 'touchStart', 6, actionAt.x, actionAt.y);
-  await page.waitForTimeout(60);
-  await touchPoint(cdp, 'touchEnd', 6, actionAt.x, actionAt.y);
-  s = await until(page, (now) => !now.full, 1000, 20);
-  if (s.full) fail('portrait: tapping Spit! while full did not spit');
-  else ok('portrait: Inhale swallowed a Mumble and Spit! spat it');
+  if (!s.full) {
+    fail(`portrait: holding Inhale ${ahead?.toFixed(2) ?? '?'} m in front of a Mumble did not swallow it (at the press ${standing(atMumble, atMumble.firstWalkerX, 'Mumble')})`);
+    // Spitting needs something in her cheeks: say so, rather than pass a spit of nothing.
+    fail('portrait: Spit! was not tested, because she was never full');
+  } else {
+    await page.waitForTimeout(150);
+    await touchPoint(cdp, 'touchStart', 6, actionAt.x, actionAt.y);
+    await page.waitForTimeout(60);
+    await touchPoint(cdp, 'touchEnd', 6, actionAt.x, actionAt.y);
+    s = await until(page, (now) => !now.full, 1000, 20);
+    if (s.full) fail('portrait: tapping Spit! while full did not spit');
+    else ok('portrait: Inhale swallowed a Mumble and Spit! spat it');
+  }
 
   // ▼ on the pad swallows what she holds: put Zippit in her cheeks, tap ▼.
   const downKey = await page.locator('.kk-arrow-down').boundingBox();
