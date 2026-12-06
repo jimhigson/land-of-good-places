@@ -274,8 +274,10 @@ export interface PropPlan {
    * its shape is written down twice. Each mesh's footprint is its geometry's
    * (a box's own box; anything else the circle round it), and its top's
    * width is measured off that mesh alone (`measureTop`). Given, these are
-   * its colliders and `top` must be the highest of them; `radius` or
-   * `halfX`/`halfZ` stay its keep-out and its doorway check. Only through
+   * its colliders, and none may stand over `top`, the prop's own drawn top
+   * (`measureTop` of the whole model: a glow over its solids is drawn, not
+   * solid); `radius` or `halfX`/`halfZ` stay its keep-out and its doorway
+   * check. Only through
    * {@link HotelProps.place}: the meshes must be stood where they are drawn.
    */
   readonly drawn?: readonly Mesh[];
@@ -404,7 +406,7 @@ export class HotelProps {
       highest = Math.max(highest, collider.topHeight);
     }
     const said = (plan.base ?? 0) + plan.top;
-    if (Math.abs(highest - said) > 1e-6) {
+    if (highest > said + 1e-6) {
       throw new Error(`HotelProps: a prop at ${room.space} (${plan.x}, ${plan.z}) says its top is ${said} m but its drawn solids reach ${highest} m`);
     }
   }
