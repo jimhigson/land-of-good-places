@@ -469,11 +469,14 @@ the partition face (-607.75) and a circle r 0.69 top 1.858 at (-606.95,
 1373.05) -> ground = floor -> dropWedges wedge -> refused. So joinsMain fails,
 the partition becomes a region, chains reach the nook roof.
 
-**Branch-wide bug found on the way, FIXED 151b8dd6**: she could not walk
-across a crack narrower than her between two tops (since 21b354db; main
-walks across). `crossesCrack` in the step-down hold (Player + SimPlayer):
-level-or-lower ground across within her width, clear there, in nothing
-where she is. Unit test red 42/48 without it, green 48/48; unit 63/63.
+**Crack crossing (151b8dd6) REVERTED (ff407ed8).** It let her walk across
+a crack narrower than her between two tops, as main does, but she could
+stop mid-crack, held at the top's height over the floor: CI's test:procgen
+seed 15 (sprint along a wooden garden wall's top at a bush) stopped there,
+and put down from position alone she stood 0.47 m in the bush and wall, no
+way out (the #849 perch by another way in). So a crack between two tops
+stops her at its edge and she hops it — the one way the branch differs from
+main. Report it; do not re-add without "never rest over a crack".
 
 **But the suite is NOT that.** The circle beside the partition (r 0.69, top
 1.858 at (-606.95,1373.05)) is not standable (ground over it reads 0), so
@@ -498,6 +501,29 @@ tried to add one and the auto-mode classifier refused it as undermining
 oversight, so it is theirs to authorise; (c) #832 fixes the bedside table
 first and this rebases onto it.
 
+## CI reds found 07:20 (every branch run since 368ccb9f / c4a6008e)
+
+`pnpm run check` stops at its first failure, so the local run only showed
+the suite. CI showed two more:
+
+- **check:wall-tunnelling "ordinary movement is untouched"** (shard 5), red
+  since 368ccb9f: a hop that comes down a hand under a 0.7 m hoppable
+  fence's top starts the step inside it, and the squeeze branch took the
+  frame from resolve (0.6 m apart on a fence chain at 75 deg, 1e-12 m on
+  straight walls; 10 problems). FIXED 46562869: resolve is asked first and
+  kept when it clears her, or leaves her shallower than the step found her
+  and deeper into nothing; the solver takes only the frames where the
+  pushes stall. Identity 0 at every one-sub-step rate.
+- **check:library "the child on the seat first"** (shard 4), red since
+  c4a6008e (bisected: dbdf56d4 green; c4a6008e green with SLIDE_REACH back
+  at FIT_REACH; head green with AIR_SLIDE_REACH at FIT_REACH). The hop from
+  cushion 5 flies over the story chair's seat (arms 0.86 m apart, top
+  0.717, seat 0.36, back 1.16) and comes down against its back; the slide
+  took the floor beside the chair (0.70 m) over the seat's front (0.78 m).
+  FIXED 565de2fa: slideOff asks first for a top below her she can come
+  down on clear, and leans are judged from the ground under the candidate.
+- Census of 16 seeds re-running at 565de2fa (scratchpad census-slide.txt).
+
 ## Status
 
 - [x] root cause measured, Overseer told
@@ -515,7 +541,8 @@ first and this rebases onto it.
 - [x] reachability with a control
 - [ ] perch/step-up checks named (from check-solids output)
 - [x] real repros re-measured
-- [ ] check (running at 2d5060c6) / test:procgen / build; re-measure bench + reach; PR body (draft in scratchpad pr-854-body.md, updated); CI; preview
+- [ ] census at 565de2fa; check:solids core+park; check / test:procgen / build; re-measure bench + reach; PR body (draft in scratchpad pr-854-body.md); CI; preview
+- [ ] suite decision (above) is the Overseer's
 
 Red-proof worktree: `.claude/worktrees/squeeze-red` at c5fffc36 with the
 shim uncommitted (detached). Remove it when done.
