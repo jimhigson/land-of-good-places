@@ -259,6 +259,63 @@ scratchpad `census-all-3.txt`.
 - #820's `KNOWN_TRAIN_FENCE_FREEZES` lives on #820's branch: whoever lands
   second reconciles it.
 
+## Measured at 5350564c (merged with main 1d7aaee5)
+
+- **Census**, the invariant's own module (`scratch/census3.mts`): at
+  06a12caf, 0 findings on all 16 seeds (census-all-6 found 1, on seed 10,
+  and the air hold fixed it; the per-case rerun is clean). On main c5fffc36:
+  - seed 0: 1298 findings
+  - seed 6: 1309
+  - seed 14: 1069
+  - seed 5: 1002
+
+  Most of main's findings are #864 runs that ended elsewhere: 85% of them
+  more than 1 cm apart, and up to 5.6 m. 33-77 a seed leave her 0.54-0.61 m
+  in something, and 2 freeze her (seed 0). Main also moves 504-626 walls
+  and 80 boxes in the lists. The control (`scratch/order.mts`, the same
+  runs twice in build order) is identical to the bit on main, while
+  reordering moves the end by 1.4-2.0 m.
+- **Order unit test on main**: 5 of 8 fail (red-order.txt).
+- **Real Player, seed 5 #843 sprint**:
+  - main: wedge depth up to 0.251, wedged on 20 frames, the rescue fires;
+  - branch: 0, and no rescue.
+- **Train stops** (`scratch/train3.mts`; body depth at rest):
+
+  | case | main | branch |
+  |---|---|---|
+  | seed 7, train 10.9 | 0.277 / 0.277 | 0 / 0 |
+  | seed 14, train 3.0 | 0.332 | 0 |
+  | seed 0, train 272.8 | 0 / 0.299 | 0 / 0 |
+  | seed 0, train 266.8 (#863) | 0.050, 0.048, 0.037, 0.498, 0.470 | 0, 0, 0, 0, 0.192 |
+  | seed 6, train 217 / 219 | 0.290 / 0.267 | 0.243 / 0.215 |
+
+  - #863 case 5 starts 0.85 m inside a solid on main's geometry: the point
+    came from #820's.
+  - On seed 6 the carriage is parked 1.0 m from the railway fence. She is
+    not frozen (she walks out 9.7 m) but rests 0.22 m in the fence. That
+    point also comes from #820's geometry, and #820's vault invariant owns
+    it.
+  - With REORDER=1 the branch is identical on every case; main changes.
+- **Reachability** (`scratch/reach.mts`; 69 zones, walk to each stand spot
+  from 16 starts and stand on it):
+  - seed 5: 67/69 reached on both branch and main;
+  - seed 0: 68/69 on both;
+  - main and branch give the same verdict on every zone.
+  - The control (a solid post on every spot) reads 0/69 on both seeds.
+    It first read 58/69, because the post was registered with a relative
+    top and was not solid at all. Fixed by making it `topIsAbsolute`.
+- **Frame cost** (`scratch/bench.mts`; seed 5; 64820 frames at 120 fps;
+  two runs each, ms):
+
+  | | mean | p99 | max |
+  |---|---|---|---|
+  | her movement, branch | 0.030 | 0.09 | — |
+  | her movement, main | 0.034 | 0.18 | — |
+  | her + 120 walkers, branch | 0.44 | 0.65 | 2.5 |
+  | her + 120 walkers, main | 0.38-0.39 | 0.63-0.67 | 2.2 |
+
+  The budget is 8.3 ms.
+
 ## Status
 
 - [x] root cause measured, Overseer told
@@ -266,13 +323,14 @@ scratchpad `census-all-3.txt`.
 - [x] solver
 - [x] unit test at a second (garden) site
 - [x] registration order (#864) canonical, unit-tested (505cfaf6)
-- [ ] order test proved red on main (squeeze-red)
-- [ ] #863: seed 0 five landings (bridge 0, stop 3, train 266.8)
-- [ ] invariant in test/procgen/invariants.ts
-- [ ] check-solids exemptions and census run-up bug (#843 part 2)
-- [ ] frame cost
-- [ ] reachability with a control; perch/step-up checks named
-- [ ] real repros re-measured (seed 5, seed 0 at 272.8, seed 7 at 10.9)
+- [x] order test proved red on main (squeeze-red)
+- [x] #863: seed 0 five landings (see table)
+- [x] invariant in test/procgen/invariants.ts (06a12caf)
+- [ ] check-solids: run core + park; bridgeWedge entry
+- [x] frame cost
+- [x] reachability with a control
+- [ ] perch/step-up checks named (from check-solids output)
+- [x] real repros re-measured
 - [ ] check / test:procgen / build, PR, preview
 
 Red-proof worktree: `.claude/worktrees/squeeze-red` at c5fffc36 with the
