@@ -117,6 +117,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { BOOKS, BOOK_PAGE_COUNTS, PICTURE_MODELS, bookCollectionId, type LibraryBook } from '../src/world/library/books.ts';
 import {
   CHAPTER_MIN_PICTURE_SCALE,
@@ -1042,7 +1043,7 @@ function watchPage(target: Page): void {
     if (took > 1000 || /reader\/BookReader|BookReader-/.test(request.url())) logLine(`fetched in ${took} ms: ${request.url()}`);
   });
 }
-const browser = await chromium.launch({ channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
 try {
   const first = VIEWPORTS[0];
   const page = await browser.newPage({ viewport: { width: first.width, height: first.height } });

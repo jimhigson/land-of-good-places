@@ -30,14 +30,27 @@
  *   green run about the wrong game.
  * - **Stopped by PID**, never by a process-name match, in every exit path.
  *
+ * - **Nothing can reload a checked page (#852).** Every check served here
+ *   launches its browser through `launchServedBrowser`
+ *   (`lib/devServerSocket.mts`), which holds vite's HMR socket in each page so
+ *   that no lid, network blip, server restart or edited file can close it and
+ *   make vite reload the page mid-check. This harness insists on it: each
+ *   command writes a ledger of the documents that loaded vite's client and the
+ *   sockets held for them, and a command passes only if every page had exactly
+ *   one held per document. A command that opened no page through it fails too.
+ *
  * Commands are separated by `--`. Each runs in turn with the URL in the
  * environment variables those checks read; the first failure stops the rest
  * and is this process's exit code.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
+import { SOCKET_LEDGER_ENV, socketLedgerComplaints } from './lib/devServerSocket.mts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /**
@@ -161,13 +174,17 @@ const warmStarted = Date.now();
 say(`park seed ${CANONICAL_PARK_SEED} served from the checked-in parks in ${Date.now() - warmStarted} ms`);
 
 let exitCode = 0;
-for (const command of commands) {
+const ledgers = mkdtempSync(join(tmpdir(), 'served-sockets-'));
+for (const [index, command] of commands.entries()) {
   say(`running: ${command.join(' ')}`);
+  const ledger = join(ledgers, `${index}.ledger`);
+  writeFileSync(ledger, '');
   const result = spawnSync(command[0]!, command.slice(1), {
     cwd: ROOT,
     stdio: 'inherit',
     env: {
       ...process.env,
+      [SOCKET_LEDGER_ENV]: ledger,
       CHECK_WALKING_URL: BASE,
       CHECK_DEEP_LINKS_URL: BASE,
       CHECK_BOOK_READER_URL: BASE,
@@ -192,7 +209,17 @@ for (const command of commands) {
     exitCode = result.status ?? 1;
     break;
   }
+  // Said on every run, so the cover is heard: how many pages and documents had their socket held (#852).
+  const sockets = socketLedgerComplaints(readFileSync(ledger, 'utf8'));
+  if (sockets.complaints.length > 0) {
+    for (const complaint of sockets.complaints) say(`vite's socket: ${complaint} (#852, scripts/lib/devServerSocket.mts)`);
+    say(`FAILED: ${command.join(' ')} — not every page's dev-server socket was held`);
+    exitCode = 1;
+    break;
+  }
+  say(`vite's socket held in all ${sockets.pages} page(s), one for each of their ${sockets.documents} document(s): nothing could reload them`);
 }
+rmSync(ledgers, { recursive: true, force: true });
 
 stopServer();
 process.exit(exitCode);

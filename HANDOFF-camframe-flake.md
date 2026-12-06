@@ -49,3 +49,18 @@ Rule: root-cause and remove, no retry (flake = failure).
   sockets were held for this page, not 1 ...".
 - The same exposure exists in every check run under with-dev-server (20 package scripts, 23 browser scripts, no shared
   launcher). 5 Dec 19:05 another session's check-keeb-kerb-browser died the same way from a file change. Follow-up.
+
+## 6 Dec: coordinator — fix all served checks in this PR, not as a follow-up
+- scripts/lib/devServerSocket.mts now exports launchServedBrowser(type, launchOptions): wraps browser.newContext
+  (browser.newPage goes through it) and context.newPage, so every page gets page.routeWebSocket on vite's HMR socket
+  (pathname '/', has token), answered {type:'connected'}, never joined to the server. Forwarded console
+  (vite:forward-console over the socket) is printed to stderr as vite would have.
+- Guard lives in with-dev-server: per command it sets SERVED_SOCKET_LEDGER; the lib writes `client <page>` per
+  /@vite/client request and `held <page>` per held socket; socketLedgerComplaints fails the command unless every
+  page held exactly one per document, and fails a command that opened no page through the launcher. Prints
+  "vite's socket held in all N page(s), one for each of their M document(s)" on every run.
+- All 15 served scripts converted (chromium/webkit.launch -> launchServedBrowser); camera-framing's own guard removed.
+- Finding: touching vite.config.ts mid map-indoors, WITH the hold, still failed: the restart window broke a lazy
+  import in flight ("a room failed to load ... Failed to fetch dynamically imported module castleInterior.ts"),
+  then a 180 s timeout. Next: serve without watching under the harness (server.watch null), so no edit can restart
+  the server or swap modules mid-check. Red worktree for proofs: .claude/worktrees/camframe-red at main 068cb0d0.

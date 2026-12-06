@@ -166,7 +166,7 @@ import {
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
-import { holdDevServerSocket } from './lib/devServerSocket.mts';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 
 const BASE = (process.env.CHECK_CAMERA_FRAMING_URL ?? process.env.CHECK_WALKING_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_CAMERA_FRAMING_SEED ?? CANONICAL_PARK_SEED);
@@ -818,9 +818,8 @@ async function boot(browser: Browser, screen: Screen, path: string): Promise<Pag
     isMobile: screen.touch,
     hasTouch: screen.touch,
   });
-  // Before the page exists: vite's client must never see its socket close, or
-  // hear a reload, mid-walk (#852, `lib/devServerSocket.mts`).
-  const socket = await holdDevServerSocket(context);
+  // The browser is `launchServedBrowser`'s, so this page's vite socket is
+  // held: it can never see it close, or hear a reload, mid-walk (#852).
   const page = await context.newPage();
   if (THROTTLE > 1) {
     const cdp = await context.newCDPSession(page);
@@ -829,9 +828,6 @@ async function boot(browser: Browser, screen: Screen, path: string): Promise<Pag
   page.on('pageerror', (error) => fouls.push(`${screen.name} ${path}: page error — ${String(error).split('\n')[0]}`));
   page.on('console', (message) => {
     trail(`${path} console.${message.type()}: ${message.text().slice(0, 240)}`);
-    // The page's warnings used to reach this log through vite, over the socket
-    // that is now held; said here instead.
-    if (message.type() === 'warning' || message.type() === 'error') note(`  [${screen.name} ${path}] console.${message.type()}: ${message.text().slice(0, 240)}`);
   });
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) trail(`${path} main frame now at ${frame.url()}`);
@@ -847,12 +843,6 @@ async function boot(browser: Browser, screen: Screen, path: string): Promise<Pag
   await watch.send('Network.enable');
   await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!(window as any).game?.player, undefined, { timeout: 300_000 });
-  if (socket.held() !== 1) {
-    throw new Error(
-      `${path}: ${socket.held()} dev-server sockets were held for this page, not 1 — vite's HMR socket has moved, ` +
-        'so a closed socket or an edited file could reload the page mid-walk again (#852, scripts/lib/devServerSocket.mts)',
-    );
-  }
   await waitGame(page, 2);
   await install(page);
   return page;
@@ -1387,7 +1377,7 @@ for (const screen of SCREENS) {
     );
     continue;
   }
-  const browser = await chromium.launch({ channel: 'chromium', headless: true });
+  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
   const started = Date.now();
   try {
     await walkTheScreen(browser, screen);
