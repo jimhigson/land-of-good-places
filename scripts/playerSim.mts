@@ -212,6 +212,16 @@ export class SimPlayer {
   /** `Player`'s escort latch (PR #59): held until corrections stop entirely. */
   escorting = false;
 
+  /**
+   * `Player`'s own: her feet's height when `resolve` last asked about her, so
+   * the next frame tells `resolveMovement` how far they have risen past
+   * anything that leans (#832). Unknown (`NaN`, a rise of 0) until she has
+   * been resolved once, and again after she is placed. Where her feet ended
+   * the step, as `Player` keeps it: her feet when they are given, her `y` in
+   * the air (#842), set after either path.
+   */
+  private resolvedFeet = Number.NaN;
+
   /** What the last step's `resolve` reported, for a caller that watches it. */
   clearedWall = false;
   corrected = false;
@@ -238,8 +248,6 @@ export class SimPlayer {
   groundY = 0;
   /** `Player`'s own: the highest her feet have been since she last stood on something. */
   private flightHighest = -Infinity;
-  /** `Player.resolvedFeet`, name for name: where her feet were when last resolved, for `resolveMovement`'s `deltaY`. */
-  private resolvedFeet = Number.NaN;
   /**
    * `Player`'s flight on the sphere, name for name (`entities/movement/
    * gravity.ts`): the sideways half held for the next step, this frame's, what
@@ -427,6 +435,7 @@ export class SimPlayer {
         KID_HEIGHT,
         // `Player`'s own: standing, her feet are the surface she stands on.
         feetGiven ? feetNow : undefined,
+        // And how far they have risen or fallen since she was last resolved.
         Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
         // `Player`'s own: her height carried into each piece's column — her
         // `y` in the air, her feet when they are given. Only on a planet (the
