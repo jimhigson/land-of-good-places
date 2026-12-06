@@ -105,6 +105,7 @@
 import { writeSync } from 'node:fs';
 import { tapEscapeWithinOneFrame } from './lib/keys.mts';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 
 import { KEYBOARD_MOVE_BINDINGS } from '../src/core/input/actions.ts';
@@ -611,7 +612,7 @@ async function inFreshBrowser(run: (page: Page) => Promise<void>): Promise<strin
   const pageErrors: string[] = [];
   let browser: Browser | null = null;
   try {
-    browser = await chromium.launch({ channel: 'chromium', headless: true });
+    browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
     const context = await browser.newContext({ viewport: { width: 900, height: 650 } });
     const page = await context.newPage();
     page.on('pageerror', (error) => pageErrors.push(String((error as Error)?.stack ?? error)));

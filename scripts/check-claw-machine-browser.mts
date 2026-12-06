@@ -34,6 +34,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_CLAW_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
 import { CLAW_GLASS_TOP_Y } from '../src/world/arcade/clawMachineDimensions.ts';
@@ -1092,7 +1093,7 @@ async function phoneRun(context: BrowserContext): Promise<void> {
   }
 }
 
-const browser = await chromium.launch({ channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
 try {
   if (ONLY !== 'phone') {
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });

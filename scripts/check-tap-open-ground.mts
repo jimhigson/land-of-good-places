@@ -110,6 +110,7 @@
 import { writeFileSync, writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { readParksManifest } from './lib/checked-in-parks.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -572,7 +573,7 @@ const { seeds, share } = seedsToRun();
 const OUT = process.env.CHECK_TAP_OPEN_GROUND_OUT ?? '';
 const everyTap: Record<number, readonly TapRecord[]> = {};
 const args = ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
-const browser = await chromium.launch({ channel: 'chromium', headless: true, args });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
 try {
   say(`check:tap-open-ground: ${BASE}, parks ${seeds.join(', ')}, ${CLOCK_SECONDS} s of the world before tapping`);
   note(`check:tap-open-ground: this run taps ${share}`);
