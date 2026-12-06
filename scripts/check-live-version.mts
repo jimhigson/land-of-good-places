@@ -219,7 +219,7 @@ if (acceptable(last.version) && last.version !== expected.sha) {
   );
 } else if (last.version === expected.sha) {
   console.log(
-    `${NAME}: ${host} is serving ${expected.sha} — the head of the default branch ` +
+    `${NAME}: ${host} is serving ${expected.sha} — ${expected.source === REMOTE_HEAD ? 'the head of the default branch' : 'the commit expected'} ` +
       `(via ${expected.source}). Agreed after ${attempts} attempt(s), ${elapsedS} s.`,
   );
 } else {
