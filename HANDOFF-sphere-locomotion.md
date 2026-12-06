@@ -371,3 +371,43 @@ until the sweep):
 | 14 | ✓ | ✓ | ✓ | ✗ only the 0.42 m wall, main's own (was also ✗ at (-55.1, -8.9), fix C) | ✓ ✓ ✓ |
 | 15 | ✓ | ✓ | ✗ engine roof (waiting on Jim) | ✓ | ✓ ✓ ✓ |
 | others | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
+
+## Resumed 6 Dec eve: engine roof ruled, sweep on e0385e49
+
+- **e117f674 — jump clause asks each top 5 cm in from its edge** (option (a), Jim's
+  ruling of 6 Dec relayed by the coordinator; only `spotsAt(null, …, JUMP_TOP_INSET)` for
+  the jump clause, standing-on-it unchanged). Seeds 7, 10, 15 jump: ✓.
+- **e0385e49 — fix E: a drop between her and a step comes first, taken or refused**
+  (`stepBeyondRefusedDrop` now returns 'clear' | 'refused' | 'drop'; tally counts refused
+  only). Seed 5's Bluebell walk-in (the CI seed) had gone red after fix A moved her path:
+  0.046 m into a 0.60 m floor the frame she stepped down into the platform gap. Test in
+  `refusedDrop.test.ts` (0.6 m gap, narrower than her radius; red on the old rule).
+
+Sweep on e0385e49 (scratchpad `gb8/`), against main 4be0c05d (`base-main/`):
+
+| Seed | SS walk-in | BH walk-in | Jump | Other reds | vs main |
+|---|---|---|---|---|---|
+| 0, 2, 3, 4, 9, 12, 13 | ✓ | ✓ | ✓ | — | same |
+| 1 | ✓ | ✓ | ✓ | — | better (main: "a child of the crowd") |
+| 5 | ✓ | ✓ | ✓ | bridgeWedge known-failure (both) | same |
+| 6 | ✓ | ✓ | ✓ | **riders are solid** (0.62 m from Uma, a hop from the put-down) | **worse** |
+| 7 | ✓ | ✓ | ✓ (was ✗ roofs) | — | same |
+| 8 | ✓ | ✓ | **✗ carriage 3: train moved 0.19 m** | — | **worse** |
+| 10 | ✓ | ✓ | ✓ (was ✗ roof) | — | better (main: "dropped into a slot") |
+| 11 | ✓ | ✗ 0.46 m (main's own) | ✓ | riders are solid (main's own) | same |
+| 14 | ✓ | ✓ | ✓ | 0.42 m wall clause 9 (main's own) | same |
+| 15 | **✗ 0.59 m in a 0.58 m floor** | ✓ | ✓ (was ✗ roof) | **riders are solid** (out after 0.45 s, least 0.25 s) | **worse** |
+
+Bisected (per-seed runs with files reverted): s6 riders and s15 walk-in + riders come
+from fix A (bearing kept) alone; s8 jump from fix D. All are paths moved onto existing
+fragilities, not new mechanisms:
+- s15 SS: a rider in the carriage and its backrest leave a gap 0.8 mm narrower than she
+  is; the pinch guard holds her at its mouth (correct) while the step has let her body
+  0.59 m into the floor, middle 2.7 cm short of its edge. A predictive "walk her middle
+  to the edge" probe in `walkingOntoStep` fixed it but made clause 9 on seed 5 (CI
+  seed) give two answers on the wooden wall at (-26.4, 60.7) (the bush-behind-wall
+  case); reverted, not committed.
+- s8: she drifts off carriage 3's top while jumping (squeeze lift puts her back each
+  time, with D and without); with D she ends the 12 s somewhere the train stops
+  watching her during the following second. Chaotic, not root-caused.
+- s6 riders: hop from the put-down spot ends 0.62 m from the rider. Not traced.
