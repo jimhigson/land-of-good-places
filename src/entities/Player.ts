@@ -23,7 +23,7 @@ import { DASH_CADENCE_SPEED } from './tapDash';
 import { createFramePath, type FramePath } from './framePath';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
-import { JUMP_CLEARANCE_GRACE, type CollisionWorld } from '../world/Collision';
+import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
 import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
@@ -1392,12 +1392,7 @@ export class Player implements GameSystem {
       onStep,
       stepping ? this.stepCeilingHere : undefined,
       KID_HEIGHT,
-      // Coming down, her body passes over nothing whose top is above her
-      // feet: the clearance grace is for a jump going up and over, and on the
-      // way down it let her slide in over a rim she was already below — into
-      // the slot between a railway fence post and a fairy light pole, 0.59 m
-      // deep (seed 7's census). Her feet, less the grace, take it away.
-      following ? Math.max(this.position.y, this.groundHeight) : this.airborne && this.verticalVelocity < 0 ? this.position.y - JUMP_CLEARANCE_GRACE : undefined,
+      following ? Math.max(this.position.y, this.groundHeight) : undefined,
       Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
       // In the air, what she leans on is judged from the ground she is coming
       // down on (`resolveMovement`'s `leanFloorY`).

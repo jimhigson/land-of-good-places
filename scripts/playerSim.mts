@@ -33,7 +33,7 @@
  * surface** (see `lostSurface`), not by whether she ever left the ground.
  */
 import { Vector3 } from 'three';
-import { JUMP_CLEARANCE_GRACE, type CollisionWorld } from '../src/world/Collision.ts';
+import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
 import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
@@ -377,8 +377,7 @@ export class SimPlayer {
         stepCeiling,
         KID_HEIGHT,
         // `Player`'s own: standing, her feet are the surface she stands on.
-        // …and coming down, no clearance grace (`Player`'s own, name for name).
-        following && this.feetOnGround ? Math.max(this.position.y, this.groundHeight) : this.airborne && this.verticalVelocity < 0 ? this.position.y - JUMP_CLEARANCE_GRACE : undefined,
+        following && this.feetOnGround ? Math.max(this.position.y, this.groundHeight) : undefined,
         0,
         // `Player`'s own: in the air, leaning is judged from the ground below.
         this.airborne ? this.groundHeight : undefined,
