@@ -240,6 +240,8 @@ export class SimPlayer {
   private readonly feet = new Vector3();
   /** `Player.moveProbe`: where the piece hold asks whether she fits. */
   private readonly moveProbe = new Vector3();
+  /** Her ground, bound: for `dropWedges`' push off the top she stepped from (`Player.groundUnder`). */
+  private readonly groundUnder = (x: number, z: number, y: number): number => this.sampleGround(x, z, y);
   /** `Player`'s own: her feet at a plan point, reached on foot from {@link feet} — where the auto-hop judges a face from. */
   private readonly feetFromHop = (x: number, z: number): number =>
     this.sampleGround(x, z, carryReference(this.feet.x, this.feet.z, this.feet.y, x, z));
@@ -330,7 +332,7 @@ export class SimPlayer {
       if (!following || !this.crackRules) return true;
       // `Player.followSample`'s step-down hold, piece by piece (#843).
       this.moveProbe.set(at.x, groundY, at.z);
-      const held = groundY < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, groundY, backGround) : !fitsAt(this.collision, this.moveProbe, groundY);
+      const held = groundY < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, groundY, backGround, this.groundUnder) : !fitsAt(this.collision, this.moveProbe, groundY);
       if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, groundY, at.z)) {
         at.x = backX;
         at.z = backZ;
@@ -535,7 +537,7 @@ export class SimPlayer {
     if (
       !this.airborne &&
       this.crackRules &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
+      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.groundUnder)) ||
         this.walksIntoWedge(groundY))
     ) {
       // …held where the frame began, unless she was wedged there already, or

@@ -890,7 +890,7 @@ export class Player implements GameSystem {
     // her (`getsOut`): any way out is hers.
     const ground = this.moveGroundY;
     this.moveProbe.set(at.x, ground, at.z);
-    const held = ground < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, ground, backGround) : !fitsAt(this.collision, this.moveProbe, ground);
+    const held = ground < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, ground, backGround, this.groundUnder) : !fitsAt(this.collision, this.moveProbe, ground);
     if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, ground, at.z)) {
       at.x = backX;
       at.z = backZ;
@@ -1911,7 +1911,7 @@ export class Player implements GameSystem {
     // 0.67 m inside a paddling pool's rim and put her back there every frame.
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
     const intoWedge =
-      (groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
+      (groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.groundUnder)) ||
       this.walksIntoWedge(groundY);
     if (!this.airborne && (intoWedge || coastingOff)) {
       const gotOut = !coastingOff && getsOut(this.collision, this.previousPosition.x, this.groundHeight, this.previousPosition.z, this.position.x, groundY, this.position.z);

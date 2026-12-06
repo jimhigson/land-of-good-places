@@ -219,8 +219,17 @@ function pushesClear(collision: CollisionWorld, probe: Vector3, feetY: number): 
  * the slot beside the engine, so it never came, and she stood in the boiler
  * for good (the unit test's engine). A step down she was already in deeper
  * is the holds' `getsOut`, not this.
+ *
+ * Unless one push out of what she came down in puts her on a floor level
+ * with it ({@link landsBeside}) — which needs her ground, `groundAt`, so a
+ * hold that has it gives it. Stepped off a knee-high box, her middle a stride
+ * past its edge, she comes down 0.53 m inside it: the box she has just left,
+ * and a push from open ground beside it. Asked "clear outright", every edge
+ * of every top a step or more high held her for good, and she could only
+ * ever jump down (552 of 775 tops on seed 5 with no edge to walk off; main,
+ * 33). The boiler's push was over the slot, which no floor is level with.
  */
-export function dropWedges(collision: CollisionWorld, x: number, z: number, groundY: number, fromY = groundY): boolean {
+export function dropWedges(collision: CollisionWorld, x: number, z: number, groundY: number, fromY = groundY, groundAt?: GroundSampler): boolean {
   // Down from just under where things begin to hold her to the ground, a
   // quarter-metre at a time: squeezed at any height on the way down is a
   // crack.
@@ -228,9 +237,30 @@ export function dropWedges(collision: CollisionWorld, x: number, z: number, grou
   dropProbe.set(x, start, z);
   for (let y = start; ; y = Math.max(groundY, y - DROP_STAGE)) {
     dropProbe.y = y;
-    if (y <= groundY) return bodyDepth(collision, dropProbe, y) > CLEAR_EPSILON;
+    if (y <= groundY) {
+      const depth = bodyDepth(collision, dropProbe, y);
+      return depth > CLEAR_EPSILON && !(groundAt && landsBeside(collision, dropProbe, y, depth, groundAt));
+    }
     if (!pushesClear(collision, dropProbe, y)) return true;
   }
+}
+
+/** Where {@link landsBeside}'s push ends. */
+const besideTarget = { x: 0, z: 0 };
+
+/**
+ * **Come down `depth` into something at `probe`, does one push out of it put
+ * her on a floor level with where she came down?** — the push
+ * {@link pushesClear} asks for, ending where a way out on her feet may end
+ * ({@link squeezeEndsOn}): no more than a step up, and no further down than
+ * the step-down hold lets her go clear all the way. A push over a slot ends on
+ * the slot's floor, far below, and is no way down.
+ */
+function landsBeside(collision: CollisionWorld, probe: Vector3, feetY: number, depth: number, groundAt: GroundSampler): boolean {
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
+  const away = collision.nearestClear(probe, PLAYER_RADIUS, depth + PATH_GRAZE, besideTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, undefined, lean);
+  if (!(away <= depth + PATH_GRAZE)) return false;
+  return squeezeEndsOn(collision, besideTarget.x, besideTarget.z, feetY, groundAt(besideTarget.x, besideTarget.z, feetY));
 }
 
 /** Scratch body for {@link standOn}. */
@@ -354,7 +384,7 @@ export function crackFloor(
   fromY: number,
   toY: number,
   groundY: number,
-  groundAt?: (x: number, z: number, y: number) => number,
+  groundAt?: GroundSampler,
   slideStep = Number.POSITIVE_INFINITY,
   from?: { readonly x: number; readonly z: number },
 ): number | null {
@@ -370,7 +400,7 @@ export function crackFloor(
     // Would she fit where this fall ends? And if only by a push out of what
     // she came down past, how far is that push?
     crackProbe.set(position.x, toY, position.z);
-    const fits = fitsAt(collision, crackProbe, toY) && !dropWedges(collision, position.x, position.z, groundY, toY);
+    const fits = fitsAt(collision, crackProbe, toY) && !dropWedges(collision, position.x, position.z, groundY, toY, groundAt);
     const pushOut = bodyDepth(collision, crackProbe, toY);
     if (fits && pushOut <= CLEAR_EPSILON) return null;
     const fromX = position.x;
@@ -400,7 +430,7 @@ export function crackFloor(
     // one now, she slides off it below.
     if (toY <= groundY) return null;
     if (bodyDepth(collision, crackProbe.set(position.x, fromY, position.z), fromY) > CLEAR_EPSILON) return null;
-    if (!dropWedges(collision, position.x, position.z, groundY, toY)) return null;
+    if (!dropWedges(collision, position.x, position.z, groundY, toY, groundAt)) return null;
     // Carried over the crack this frame from where she would have come down
     // clear: she stops at the mouth, as she does on her feet. A slide back
     // out at her run speed is no match for her sprinting on in, and the two
@@ -411,7 +441,7 @@ export function crackFloor(
     // had been held over (check:solids, the hotel lobby, seed 5).
     if (from && (from.x !== position.x || from.z !== position.z) && groundAt) {
       const fromGround = groundAt(from.x, from.z, fromY);
-      if (fromY >= fromGround && !dropWedges(collision, from.x, from.z, fromGround, Math.max(toY, fromGround))) {
+      if (fromY >= fromGround && !dropWedges(collision, from.x, from.z, fromGround, Math.max(toY, fromGround), groundAt)) {
         position.x = from.x;
         position.z = from.z;
         return toY <= fromGround ? fromGround : null;
