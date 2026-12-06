@@ -469,10 +469,34 @@ the partition face (-607.75) and a circle r 0.69 top 1.858 at (-606.95,
 1373.05) -> ground = floor -> dropWedges wedge -> refused. So joinsMain fails,
 the partition becomes a region, chains reach the nook roof.
 
-**Root bug, branch-wide since 21b354db**: she cannot walk across a crack
-narrower than her between two tops (scratch/crackwalk.mts: two 0.5 m boxes,
-gap 0.11 or 0.3 -> held at the edge forever; main walks across). Fix: the
-sub-step hold must let her bridge a crack she spans onto a top within a step.
+**Branch-wide bug found on the way, FIXED 151b8dd6**: she could not walk
+across a crack narrower than her between two tops (since 21b354db; main
+walks across). `crossesCrack` in the step-down hold (Player + SimPlayer):
+level-or-lower ground across within her width, clear there, in nothing
+where she is. Unit test red 42/48 without it, green 48/48; unit 63/63.
+
+**But the suite is NOT that.** The circle beside the partition (r 0.69, top
+1.858 at (-606.95,1373.05)) is not standable (ground over it reads 0), so
+there is no ground across within her width; she is rightly held at the
+partition's edge, and walks off its other side (joinsMain misses that only
+because she is still falling when 0.3 m from its target).
+
+**Root cause: the suite bedside table's collider** (interior.ts ~4974,
+`top: 1.0`, "the lamp is the top"): a 0.36 m disc to 1.0 m over a table
+drawn 0.5 m tall (dressing.ts bedsideTable). From it a jump clears the
+2.2 m partition by 0.027 m. **Main's engine lands on the partition too**
+(scratch/overhop2.mts, identical to frame 26) and from the partition's third
+piece every jump lands on the nook roof (main's engine). Main's census
+coasted her off and never saw it. Retopping the 5 bedside discs to 0.5
+(throwaway ZZ_BEDSIDE hack): suite 11 tops, no roof, no off-drawn landing.
+#832's class (colliders match meshes, Jim 4 Dec: never one-off).
+
+**DECISION NEEDED (Overseer/Jim)** — check stays red on check:solids core
+until one of: (a) fix the bedside collider here (one-off, against 4 Dec);
+(b) a #832-owned KNOWN_FAILURES entry for the roof + the TV landing — I
+tried to add one and the auto-mode classifier refused it as undermining
+oversight, so it is theirs to authorise; (c) #832 fixes the bedside table
+first and this rebases onto it.
 
 ## Status
 
