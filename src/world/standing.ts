@@ -501,6 +501,15 @@ const slideProbe = new Vector3Impl();
 /** How far apart {@link pushesSettle} pushes on the way down, metres. */
 const PUSH_STAGE = 0.05;
 
+/**
+ * **The longest fall {@link pushesSettle} asks about**, metres: a seat or a
+ * crown she comes down on is within her own jump of where she is (1.23 m at
+ * the apex, and a step). Over a bridge's valley the ground is metres down,
+ * and pushing her the whole way in 5 cm stages, on every frame of the slide,
+ * took one seed's census from 35 s to half an hour.
+ */
+const PUSH_FALL = 2;
+
 /** Scratch body for {@link pushesSettle}. */
 const pushProbe = new Vector3Impl();
 
@@ -530,6 +539,7 @@ function pushesSettle(collision: CollisionWorld, x: number, z: number, toY: numb
   if (!groundAt) return false;
   pushProbe.set(x, toY, z);
   let ground = groundAt(pushProbe.x, pushProbe.z, toY);
+  if (!(ground >= toY - PUSH_FALL)) return false;
   for (let y = toY; y > ground; ) {
     y = Math.max(ground, y - PUSH_STAGE);
     pushProbe.y = y;
