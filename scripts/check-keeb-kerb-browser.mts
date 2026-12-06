@@ -69,6 +69,8 @@ interface GameState {
   level: number;
   x: number;
   y: number;
+  /** Her speed across, m/s: 0 when she is standing. */
+  vx: number;
   facing: number;
   full: boolean;
   bubble: number;
@@ -102,6 +104,7 @@ async function state(page: Page): Promise<GameState> {
       level: k.levelIndex,
       x: hero.x,
       y: hero.y,
+      vx: hero.vx,
       facing: hero.facing,
       full: hero.full,
       bubble: hero.bubble,
@@ -341,8 +344,7 @@ function aheadOf(now: GameState, x: number | null): number | null {
 
 /**
  * Near enough to inhale: in front of her and under 2.6 m away, well inside the
- * reach, and at least half a metre clear, so the frame or two between seeing
- * this and the press landing cannot carry her past it.
+ * reach, and at least half a metre clear of her.
  */
 function inhaleRange(ahead: number | null): ahead is number {
   return ahead !== null && ahead > 0.5 && ahead < 2.6;
@@ -354,8 +356,13 @@ function standing(now: GameState, x: number | null, what: string): string {
 }
 
 /**
- * Walks her up to a creature until it is in {@link inhaleRange}: towards it on
- * whichever side it is, and round again if it gets behind her.
+ * Walks her up to a creature until it is in {@link inhaleRange} and she has
+ * stopped: towards it on whichever side it is, and round again if it gets
+ * behind her. She stops before it counts because the press lands a poll or so
+ * after the look, and at a walk that is far enough to carry her past it (a slow
+ * runner's polls are about 75 ms apart: "holding ▶ walked her 2.48 m right" for
+ * a 2 m mark); standing, only the creature moves in that time, at a walker's
+ * 1.5 m/s.
  *
  * Where a creature is when this starts is not fixed. Level 1's creatures walk
  * their beats whatever she does, so where they are depends on how long the
@@ -377,13 +384,21 @@ async function walkUpTo(
   const started = Date.now();
   let held: 1 | -1 | 0 = 0;
   let s = await state(page);
-  while (!inhaleRange(aheadOf(s, where(s))) && Date.now() - started < timeoutMs) {
+  while (Date.now() - started < timeoutMs) {
     const x = where(s);
-    const towards: 1 | -1 = x === null || x >= s.x ? 1 : -1;
-    if (towards !== held) {
-      if (held !== 0) await walk.release(held);
-      await walk.hold(towards);
-      held = towards;
+    if (inhaleRange(aheadOf(s, x))) {
+      if (held !== 0) {
+        await walk.release(held);
+        held = 0;
+      }
+      if (s.vx === 0) break;
+    } else {
+      const towards: 1 | -1 = x === null || x >= s.x ? 1 : -1;
+      if (towards !== held) {
+        if (held !== 0) await walk.release(held);
+        await walk.hold(towards);
+        held = towards;
+      }
     }
     await page.waitForTimeout(20);
     s = await state(page);
