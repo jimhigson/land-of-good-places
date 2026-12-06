@@ -316,6 +316,54 @@ scratchpad `census-all-3.txt`.
 
   The budget is 8.3 ms.
 
+
+## check:solids found two regressions, both fixed (48ebf52c, b4b5842c)
+
+On 5350564c, `check:solids --part=core` failed on seed 5. Main 1d7aaee5 is
+green on CI (shard 3 log).
+
+1. **Reptile house**: 281 tops reached where main reaches 4, all 15
+   enclosures among them. **Hotel suite**: 27 tops where main reaches 11,
+   including the bathroom nook's roof.
+   - Cause: `crackFloor` and `liftOutOfSqueeze` stood her on any top within
+     `JUMP_CLEARANCE_GRACE` (0.15 m) over her feet, and `standOn` moves her
+     middle onto it.
+   - The foyer pot (2.4 m) is 1.36 m over the stall counter (1.04 m), beyond
+     her 1.227 m jump at 60 fps. She grazed it at 2.255 and was stood on it.
+     From there the beds (3.1 m) and every enclosure were in reach.
+   - Fix: `STOOD_ABOVE = 1e-6`. A stand needs her feet to have been over the
+     top, not within the grace of it.
+   - Unit test: "a top her feet never got over is never stood on". It is
+     red with the grace (60 findings, e.g. stood at 1.330, feet no higher
+     than 1.254) and green after. Its control (a 0.95 m post) is landed on
+     120 times.
+2. **Hotel lobby**: a chain off the sofa came down 0.087 m wedged into a
+   0.74 m table.
+   - Cause: the air hold kept her at the mouth only while `toY >
+     fromGround`. The frame her feet passed the table top she was let go,
+     slid into the crack between the table and the stool, and landed on the
+     stool.
+   - Fix: hold while `fromY >= fromGround`, and return `fromGround` as the
+     floor once `toY <= fromGround`.
+   - Also: after `crackFloor` moves her, `Player.comeDownOn` and SimPlayer
+     re-sample the ground at her new column, from `before`.
+   - The lobby census now gives 17 tops, the same as main.
+3. **Latent, not fixed (#832's class).** The lobby and suite bedside
+   collider is a disc of r 0.36 to 1.0 m ("the lamp is the top"). What is
+   drawn at 1.0 is a crystal point: `measureTop` gives top 1.01 and topHalf
+   0.023. At the disc's rim the drawn top is the 0.5 m table.
+   - Main's own sim lands on that rim too (tgtDepth 0.016) and then slides
+     to the middle.
+   - Clause 2 passes today only because the census lands where a foot
+     sample reaches the crystal.
+   - Report it; do not fix it one-off (Jim's colliders-match-meshes ruling).
+
+Scratch: `scratch/jumpreplay.mts` replays one census jump frame by frame;
+`scratch/at.mts` lists the overlaps at a point. `scripts/zz-solids-dbg.mts`
+(untracked, delete it) is check-solids with DBGALL/DBGREGION prints. The
+`squeeze-main` worktree (detached at 1d7aaee5) is for comparisons; remove it
+when done.
+
 ## Status
 
 - [x] root cause measured, Overseer told
@@ -326,7 +374,7 @@ scratchpad `census-all-3.txt`.
 - [x] order test proved red on main (squeeze-red)
 - [x] #863: seed 0 five landings (see table)
 - [x] invariant in test/procgen/invariants.ts (06a12caf)
-- [ ] check-solids: run core + park; bridgeWedge entry
+- [x] check-solids regressions fixed (48ebf52c, b4b5842c); [ ] rerun core + park; bridgeWedge entry
 - [x] frame cost
 - [x] reachability with a control
 - [ ] perch/step-up checks named (from check-solids output)
