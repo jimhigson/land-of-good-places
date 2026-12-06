@@ -2347,6 +2347,46 @@ const everyStandingCarIsWalkedAbout: Invariant = (facts) => {
 };
 
 /**
+ * **Walked at a standing carriage from its platform, she bumps its side or
+ * steps up onto it, and never ends the walk inside it** (#867). See
+ * `stationWalkIns.ts` for how it is asked: at every station, with nobody
+ * aboard and with a child in every seat, at five points along each carriage.
+ *
+ * `check:solids` clause 13 asks the same of seed 5, the one park it builds in
+ * CI. On main at 4be0c05d, seed 11's Bluebell Halt failed it and nothing went
+ * red: the rim of carriage 1 was a step over the platform, so her body was let
+ * in, and the child riding inside it held her middle short of it. She ended
+ * the walk 0.46 m inside the carriage. This asks it of every seed.
+ *
+ * Fails on its own control too: her body set 0.46 m into a step-high block
+ * must be seen inside it, and set against its side must not. It also fails
+ * if no walk was asked at all. Its counts are said on every run, including
+ * how often each refusal of the step rule was met.
+ */
+const everyStationWalkInEndsOutsideTheTrain: Invariant = (facts) => {
+  const w = facts.stationWalkIns;
+  const complaints: string[] = [];
+  if (!(w.control.seesInside > 0.4)) complaints.push(`the instrument cannot see her inside the train: her body set 0.46 m into a step-high block measured ${w.control.seesInside.toFixed(3)} m`);
+  if (w.control.seesContact > 0.03) complaints.push(`the instrument sees her inside the train when she is only against it: ${w.control.seesContact.toFixed(3)} m`);
+  if (w.walks === 0) complaints.push(`no walk was asked at ${w.stations} station(s) (${w.offDeck} starts off the deck) — this measured nothing`);
+  process.stderr.write(
+    `  everyStationWalkInEndsOutsideTheTrain (#867): seed ${facts.seed}: ${w.walks} walks at the carriages of ${w.stations} station(s), nobody aboard and a child in each of ${w.seats} seats ` +
+      `(${w.offDeck} starts off the deck not asked): ${w.steppedUp} ended up on the train, ${w.bumped} against its side, ${w.faults} inside it; ` +
+      `a gap she will not step down into met ${w.refusedDrops} time(s), a rim with no room for her on it ${w.crowdedSteps}\n`,
+  );
+  const at = (p: readonly number[]): string => `(${p.map((n) => n.toFixed(2)).join(', ')})`;
+  for (const k of w.cases) {
+    complaints.push(
+      `${k.station}, carriage ${k.car}, ${k.along.toFixed(1)} m along it, ${k.riders === 'none' ? 'nobody aboard' : 'a child in every seat'}: walked from ${at(k.from)}, ` +
+        `${k.endInside > 0.03 ? `she ends ${k.endInside.toFixed(2)} m inside a piece ${k.endTop.toFixed(2)} m over her feet, not up on it, at ${at(k.ended)}` : `she ends at ${at(k.ended)}`}` +
+        `${k.deepest > 0.03 ? `; on the way she went ${k.deepest.toFixed(2)} m into a side more than a step over her feet` : ''}`,
+    );
+  }
+  if (w.faults > w.cases.length) complaints.push(`…and ${w.faults - w.cases.length} more walk(s) like these`);
+  return complaints;
+};
+
+/**
  * The Rail Race's exit has room for the whole **party** that arrives on it, not
  * just for one child.
  *
@@ -14489,6 +14529,10 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     "wherever she comes down on a standing car of the train, she can walk about on it (reported, not held, until falls follow the planet's local up)",
     everyStandingCarIsWalkedAbout,
+  ],
+  [
+    'walked at a standing carriage from its platform, empty or full, she bumps its side or steps up onto it, never ending inside it',
+    everyStationWalkInEndsOutsideTheTrain,
   ],
   ['paths meet a bridge only at its two ends, never through its side', pathsMeetBridgesOnlyAtTheirEnds],
   ['no drawn paving stands up on edge as a sheet', noDrawnPavingStandsUpAsASheet],
