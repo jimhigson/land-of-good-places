@@ -370,3 +370,10 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   (#820 the bridge wedge, #832 slice 2 the station four), so the list is EMPTY: kept the machinery, typed
   (`KnownFailure`, index signature) so an empty list is sound, helpers guarded. Script sets parsed: 18 = 18.
   tsc and tsc -p tsconfig.test.json both exit 0. No local suite (Jim: look first).
+- CI on d1d8ad29 went red, and the preview is gated on Parks: the wedge invariant failed on 9 parks (1 2 3 5 7 11
+  12 13 14), walk-away on 7 and 11, one-step on 4 and 8. Wedge points are the first probe column (abutment half
+  - 0.1), which with the whole box at 0.09 inset was 1 cm OUTSIDE the plinth's end. The shrink opened a 9 cm end
+  gap she comes down wedged in. Fix: the solid keeps the old 0.03 reach (PLINTH_SOLID_INSET), the box's frame,
+  cuts and fence spans all from it, bit-identical to d96bf0f1; only the DRAWN ends (drawnMin/drawnMax) use
+  PLINTH_INSET. Risk to watch: the drawn hidden back now laps past the drawn end, 5 cm short of the solid's
+  end, so check:collider-fit's corner probe could slip by into the masonry again (PLINTH_LAP's seed-6 case).

@@ -1425,8 +1425,21 @@ const PLINTH_CUT = 0.25;
 /** How far the plinth's top runs past the drawn abutment face into the masonry, metres, so that no hairline opens at the join. */
 const PLINTH_EMBED = 0.02;
 /**
- * How far a plinth's ends stop short of the bridge's outer faces, metres:
- * three centimetres inside the flank's **deepest** course, not its outermost.
+ * How far a plinth's solid stops short of the bridge's outer faces, metres.
+ * Its drawn ends stop further in (`PLINTH_INSET`), and the solid does not
+ * follow them: at the mouth it fills the slot to 3 cm from the outer plane,
+ * and a solid that stopped where the drawing does left a 9 cm gap at each end
+ * that `aChildNeverWedgesBetweenTheFenceAndABridgeAbutment` comes down in
+ * wedged, on nine of the sixteen parks. The 6 cm it stands past the drawn end
+ * is in the air of the mouth or within the flank's outer plane, and within
+ * the width of her foot (`FOOT_HALF_WIDTH`), the tolerance
+ * `check:collider-fit` holds a side to.
+ */
+const PLINTH_SOLID_INSET = 0.03;
+/**
+ * How far a plinth's drawn ends stop short of the bridge's outer faces,
+ * metres: three centimetres inside the flank's **deepest** course, not its
+ * outermost.
  *
  * The flank is coursed, and every other course is cut `COURSE_RECESS` into it
  * (see the course levels in `buildShellGeometry`). This was once 3 cm measured
@@ -1438,7 +1451,8 @@ const PLINTH_EMBED = 0.02;
  * the mesh for the bridge under the arch that's visible at some rotations"*.
  * Measured on seed 5's bridge, of 69,360 sightlines from outside the flank at
  * the buried part near each end, 9,938 saw plinth at 3 cm; at this inset, none
- * (and with the ends 5 cm proud of the outer plane, the control, 39,225).
+ * (and with the ends 5 cm proud of the outer plane, the control, 39,225). The
+ * solid keeps the 3 cm (`PLINTH_SOLID_INSET`).
  *
  * The margin past the recess is the same as before, and for the same reason:
  * flush with a course, the two faces would fight for the same pixels.
@@ -1612,7 +1626,8 @@ function buildPlinths(
   const up = new Vector3();
   const want = new Vector3();
   const solids: BridgeVault[] = [];
-  const reach = halfAcross - PLINTH_INSET;
+  const reach = halfAcross - PLINTH_SOLID_INSET;
+  const drawnReach = halfAcross - PLINTH_INSET;
   const cuts = Math.max(1, Math.ceil((2 * reach) / PLINTH_CUT));
 
   for (const side of [1, -1] as const) {
@@ -1702,6 +1717,15 @@ function buildPlinths(
     const tMin = Math.max(...endCorners(0).map(tOf));
     const tMax = Math.min(...endCorners(cuts).map(tOf));
     if (tMax - tMin < PLINTH_CUT) continue;
+    // Its drawn ends: the same, at the drawing's own reach (see `PLINTH_INSET`).
+    const drawnCorners = (across: number): Vector3[] => {
+      const f = frame.worldAt(side * fenceAbs(across, FENCE_OFFSET - FENCE_HALF_THICKNESS), across, shift);
+      const b = frame.worldAt(side * backAbs, across, shift);
+      const hidden = frame.worldAt(side * (backAbs + hiddenDepth), across, shift);
+      return [new Vector3(f.x, 0, f.z), new Vector3(b.x, 0, b.z), new Vector3(hidden.x, 0, hidden.z)];
+    };
+    const drawnMin = Math.max(...drawnCorners(-drawnReach).map(tOf));
+    const drawnMax = Math.min(...drawnCorners(drawnReach).map(tOf));
 
     const at = (tt: number, nn: number): Vector3 => new Vector3(first.x + t.x * tt + n.x * nn, 0, first.z + t.z * tt + n.z * nn);
     const centre = at((tMin + tMax) / 2, (nFront + nHidden) / 2);
@@ -1723,10 +1747,10 @@ function buildPlinths(
     // three centimetres outside them on every course (see `PLINTH_INSET`).
     const top = (p: Vector3): number => yAtRadius(p.x, p.z, radius);
     const foot = (p: Vector3): number => yAtAltitude(p.x, p.z, -0.5);
-    const strips = Math.max(1, Math.ceil((tMax - tMin) / PLINTH_CUT));
+    const strips = Math.max(1, Math.ceil((drawnMax - drawnMin) / PLINTH_CUT));
     for (let j = 0; j < strips; j += 1) {
-      const ta = tMin + ((tMax - tMin) * j) / strips;
-      const tb = tMin + ((tMax - tMin) * (j + 1)) / strips;
+      const ta = drawnMin + ((drawnMax - drawnMin) * j) / strips;
+      const tb = drawnMin + ((drawnMax - drawnMin) * (j + 1)) / strips;
       const fa = at(ta, nFront);
       const fb = at(tb, nFront);
       const ha = at(ta, nHidden);
@@ -1764,7 +1788,7 @@ function buildPlinths(
         want,
       );
     }
-    for (const [tt, outward] of [[tMin, -1], [tMax, 1]] as const) {
+    for (const [tt, outward] of [[drawnMin, -1], [drawnMax, 1]] as const) {
       const f = at(tt, nFront);
       const b = at(tt, nBack);
       want.set(t.x * outward, 0, t.z * outward);
