@@ -101,6 +101,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Four squeezes at two sites (the library, the garden) at four frame
     // rates, SimPlayer and the real Player: ~90 s.
     'test/collision/squeezeTraps.test.ts',
+    // The refused-drop rule's guard (#840's review): one CollisionWorld, milliseconds.
+    'test/collision/refusedDrop.test.ts',
     'test/store/library-card.test.ts',
     'test/store/keeb-kerb-keychain.test.ts',
     'test/arcade/arcadeRoom.test.ts',

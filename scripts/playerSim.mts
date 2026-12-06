@@ -195,6 +195,14 @@ export class SimPlayer {
   /** `Player`'s escort latch (PR #59): held until corrections stop entirely. */
   escorting = false;
 
+  /**
+   * `Player`'s own: her feet's height when `resolve` last asked about her, so
+   * the next frame tells `resolveMovement` how far they have risen past
+   * anything that leans (#832). Unknown (`NaN`, a rise of 0) until she has
+   * been resolved once, and again after she is placed.
+   */
+  private resolvedFeet = Number.NaN;
+
   /** What the last step's `resolve` reported, for a caller that watches it. */
   clearedWall = false;
   corrected = false;
@@ -278,6 +286,7 @@ export class SimPlayer {
     this.groundY = y;
     this.airborne = false;
     this.verticalVelocity = 0;
+    this.resolvedFeet = Number.NaN;
   }
 
   /**
@@ -369,6 +378,7 @@ export class SimPlayer {
 
     let result;
     if (this.substepping) {
+      const feetNow = following && this.feetOnGround ? Math.max(this.position.y, this.groundHeight) : this.position.y;
       result = this.collision.resolveMovement(
         this.position,
         deltaX,
@@ -381,7 +391,8 @@ export class SimPlayer {
         KID_HEIGHT,
         // `Player`'s own: standing, her feet are the surface she stands on.
         following && this.feetOnGround ? Math.max(this.position.y, this.groundHeight) : undefined,
-        0,
+        // And how far they have risen or fallen since she was last resolved.
+        Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
         // `Player`'s own: in the air, leaning is judged from the ground below.
         this.airborne ? this.groundHeight : undefined,
         // …and a way out ends where she can stand: level with her on her
@@ -394,6 +405,7 @@ export class SimPlayer {
               ? (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.sampleGround(x, z, this.position.y))
               : undefined,
       );
+      this.resolvedFeet = feetNow;
     } else {
       // The whole frame in one move and one `resolve`: one sub-step of
       // `resolveMovement`, less its pinch guard. So the flight is carried the

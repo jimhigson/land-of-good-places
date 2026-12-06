@@ -516,6 +516,7 @@ export class ClawGame {
 
   private updateCapsules(dt: number): void {
     for (const capsule of this.capsules) {
+      const before = capsule.t;
       capsule.t += dt;
       switch (capsule.state) {
         case 'pit':
@@ -553,7 +554,13 @@ export class ClawGame {
           break;
         }
         case 'open':
-          if (capsule.t >= CLAW_REVEAL_OPEN_AT && capsule.t - dt < CLAW_REVEAL_OPEN_AT) this.events.push({ kind: 'opened', capsule: capsule.index });
+          // Opened on the frame its clock crosses the moment: the clock as it was and as it is now,
+          // never the clock less `dt`. Taken back off, `dt` can land exactly on the moment in floating
+          // point, and then no frame crosses. On frame times shaped like a 60 Hz screen's that was about
+          // half of all wins, revealed with the capsule shut and no prize; and the same rounding the
+          // other way could open it twice, on two frames running (#851, `clawGame.test.ts`). The clock
+          // only goes up, so exactly one frame has the one before the moment and the other at or after it.
+          if (before < CLAW_REVEAL_OPEN_AT && capsule.t >= CLAW_REVEAL_OPEN_AT) this.events.push({ kind: 'opened', capsule: capsule.index });
           if (capsule.t >= CLAW_REVEAL_SECONDS && this.phase !== 'done') {
             this.wins += 1;
             this.events.push({ kind: 'won', capsule: capsule.index });

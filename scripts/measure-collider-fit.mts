@@ -85,7 +85,6 @@ import { softTopped } from './lib/drawnTops.mts';
 import { sectionShiftX, sectionShiftZ, solidBaseAt, solidTopAt } from '../src/world/Collision.ts';
 import { terrainHeight, upAt } from '../src/world/terrain.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
-import { CAR_FLOOR_Y } from '../src/world/train/trainDimensions.ts';
 import type { MovingPlatform } from '../src/world/building/surfaces.ts';
 
 /** How far either side of a given top a drawn face is looked for when nothing is near. */
@@ -664,8 +663,8 @@ interface SurfaceRecord {
 const surfaceRecords: SurfaceRecord[] = [];
 const surfaces = world.building.surfaces as unknown as { platforms: MovingPlatform[] };
 const train = world.train as unknown as {
-  stations: { standX: number; standZ: number; surfaceY: number }[];
-  carriages: { root: Object3D }[];
+  stations: { asPlatform(): MovingPlatform }[];
+  carriageFloors: readonly MovingPlatform[];
   bridgePlatforms: readonly MovingPlatform[];
 };
 const regions: [number, number, number, number][] = [[-170, 170, -170, 170]];
@@ -675,13 +674,9 @@ for (const root of spaceRoots) {
 }
 const labelOf = (platform: MovingPlatform): string => {
   if (train.bridgePlatforms.includes(platform)) return 'bridge deck';
-  for (const station of train.stations) {
-    if (Math.abs(platform.surfaceY - station.surfaceY) < 1e-9 && platform.covers(station.standX, station.standZ)) return 'station platform';
-  }
-  for (const carriage of train.carriages) {
-    const p = carriage.root.position;
-    if (platform.covers(p.x, p.z) && Math.abs(platform.surfaceY - (p.y + CAR_FLOOR_Y)) < 1e-6) return 'carriage floor';
-  }
+  // Known by identity: each is one plate, made once (#832 slice 2).
+  if (train.stations.some((station) => station.asPlatform() === platform)) return 'station platform';
+  if (train.carriageFloors.includes(platform)) return 'carriage floor';
   return `${(platform as object).constructor?.name ?? 'platform'}`;
 };
 const STEP = 0.4;

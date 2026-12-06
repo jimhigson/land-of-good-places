@@ -41,9 +41,10 @@ export interface MovingPlatform {
   /**
    * Optional height-varying answer for a platform whose surface is not one
    * flat level — the railway bridges' smooth hump (a continuous rise and
-   * fall, Jim's 2026-08-23 bridge feedback) is the one user. Only ever
-   * consulted where {@link covers} is true; a platform without it is flat
-   * at {@link surfaceY}, exactly as every platform always was.
+   * fall, Jim's 2026-08-23 bridge feedback), and every rigid deck that leans
+   * with the planet: a station's platform (#805), the Library's plinth. Only
+   * ever consulted where {@link covers} is true; a platform without it is
+   * flat at {@link surfaceY}.
    */
   surfaceYAt?(x: number, z: number): number;
 }
@@ -181,8 +182,10 @@ export class WalkSurfaces {
       if (height <= ceiling && height > best) best = height;
     }
 
-    // The bridges' humps, the one platform kind whose surface height varies
-    // across its own footprint. The castle has no moving platforms any more —
+    // Every registered platform — the bridges' humps, the stations' leaning
+    // decks, the carriage floors — by `surfaceYAt` where its height varies
+    // across its own footprint, else its one `surfaceY`. The castle has no
+    // moving platforms any more —
     // the lift car is gone, and with it the last reason the interior had one.
     for (const platform of this.platforms) {
       if (!platform.covers(x, z)) continue;
