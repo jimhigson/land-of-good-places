@@ -309,3 +309,65 @@ The other red clauses (the census clauses are skipped, and fail as a result, so 
 - Next, unless the coordinator rules otherwise: root-cause clause 9 on the 0.59 m walls on seeds 3, 8 and 14. Each wall is walked at outward. Reproduce with `/spawn?pos=-21.0,31.9&seed=3`, walking at -x.
 - The engine roof on seeds 7, 10 and 15 waits for a ruling: either (a) the clause asks a place at least 5 cm in from the top's edge (the permission classifier refused that edit), or (b) the train's pieces lean with the planet's up.
 - Filed #871: the check:keeb-kerb-pet-browser flake (one catch saved two pets), seen once on 51551780.
+
+## Paused 6 Dec on the coordinator's word (Jim's questions open) — head 830fa77d
+
+Coordinator's order before the pause: (1) clause 9, (2) seed 2's walk-in, in the
+engine. Do NOT touch the engine roof (options a/b) until Jim's answer is relayed.
+
+Three fixes since 3aba607c, one root cause between them: a height asked in one column
+and compared in another. On the sphere `y` is not height; carry it at constant radius
+(`carryReference` / `carryFrom`).
+
+- **1e26d33c — fix A, the step keeps the stick's bearing** (`gravity.ts` `scaleRadial`):
+  only the length is converted (divided by sqrt(across² + out²/cos²θ)); the bearing
+  used to bend up to ~4° on a diagonal at the rim. Clause 9 seeds 3 and 8.
+  Test `test/entities/gravity.test.ts` (red on the old chartStep).
+  **Visible**: a diagonal walk at the rim moves up to ~4° differently. Needs Jim's preview.
+- **71a60367 — fix C, a step's reach is carried where a push moves her**
+  (`Collision.ts` `resolveAmong`'s `stepAt`). Clause 9 seed 14's wall at (-55.1, -8.9)
+  and its "every face got one answer". Test `test/collision/stepReachCarried.test.ts`.
+- **830fa77d — fix D, a squeeze probe's height goes where the push puts her**
+  (`standing.ts`: `settlesWedged`, `dropWedges` stages and ledge follow,
+  `liftOutOfSqueeze`, `nearestFit`). Seed 2's Bluebell walk-in: the drop off the
+  carriage's far side was judged with feet 0.15 m over the ground she was pushed onto,
+  so the 0.70 m fence read as a 0.56 m step and the slot was let her. Test
+  `test/collision/dropCarried.test.ts` (red on the old standing.ts; control: a wide slot).
+
+Where things stand:
+- **Clause 9:** all 16 seeds match main (on 71a60367). One red left, seed 14's 0.42 m
+  wooden wall at (22.4, 62.6). It is main's own (red on main 4be0c05d): she is asked
+  with her feet on or near its top, 0.5 m sideways. Different mechanism. The
+  coordinator is filing main's non-CI-seed reds.
+- **Seed 2:** check:solids --part=park on 830fa77d matches main (both stations ✓, jump ✓;
+  only the two census clauses that SOLIDS_SKIP_CENSUS always fails). Log: scratchpad
+  `gb4/s2.log`.
+- **NOT YET RUN: the 16-seed sweep on 830fa77d.** Fixes A, C and D can move other
+  clauses. Next step on resume: scratchpad `sweep.sh gb4` (~35 s a seed, one at a time
+  under nice 15), then `summ.sh gb4` against `base-main/`, and rebuild the table below.
+  Then check `gh pr checks 842` on the head, post the table and shas on the PR, and
+  hand back.
+- Seed 11's walk-in (0.46 m) is main's own and #840's engineer's. Not re-checked on
+  830fa77d. Fix D may touch it (it is in `dropWedges`), so read it in the sweep.
+- Engine roof on seeds 7, 10, 15: waiting on Jim (coordinator relays).
+
+Scratch left in place for resume (all untracked, never commit; delete when done):
+`scripts/zz-c9.mts`, `scripts/zz-solids.mts` (ZZ_TRACE walk-in tracer), and the
+comparison worktree `.claude/worktrees/sphere-cmp-main2` (detached at origin/main
+4be0c05d, with ZZ traces in its Collision.ts and playerSim.mts: `git checkout` them,
+then `git worktree remove`). No jobs running at the pause.
+
+Table, 3aba607c → now (seed 2 updated from its own run; the rest still 3aba607c's
+until the sweep):
+
+| Seed | SS walk-in | BH walk-in | Jump | Clause 9 | main (SS / BH / jump) |
+|---|---|---|---|---|---|
+| 2 | ✓ | ✓ (was ✗ 0.11–0.16 m) | ✓ | ✓ | ✓ ✓ ✓ |
+| 3 | ✓ | ✓ | ✓ | ✓ (was ✗, fix A) | ✓ ✓ ✓ |
+| 7 | ✓ | ✓ | ✗ engine roofs (waiting on Jim) | ✓ | ✓ ✓ ✓ |
+| 8 | ✓ | ✓ | ✓ | ✓ (was ✗, fix A) | ✓ ✓ ✓ |
+| 10 | ✓ | ✓ | ✗ engine roof (waiting on Jim) | ✓ | ✓ ✓ ✓ |
+| 11 | ✓ | ✗ 0.46 m (main's own) | ✓ | ✓ | ✓ ✗ ✓ |
+| 14 | ✓ | ✓ | ✓ | ✗ only the 0.42 m wall, main's own (was also ✗ at (-55.1, -8.9), fix C) | ✓ ✓ ✓ |
+| 15 | ✓ | ✓ | ✗ engine roof (waiting on Jim) | ✓ | ✓ ✓ ✓ |
+| others | ✓ | ✓ | ✓ | ✓ | ✓ ✓ ✓ |
