@@ -84,28 +84,56 @@ function token(): string {
   }
 }
 
-/**
- * Every recent run of {@link DEPLOYING_WORKFLOW} on `branch`, **with no status
- * filter** (see `scripts/lib/liveVersionWait.mts` for why). A failed call is
- * retried, and never read as "nothing in flight".
- */
-async function recentRuns(repo: string, branch: string, auth: string): Promise<CiRun[]> {
-  const url = `https://api.github.com/repos/${repo}/actions/workflows/${DEPLOYING_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&per_page=100`;
+/** One GET of the REST API, retried; a failed call is never read as an answer. */
+async function api<T>(path: string, auth: string): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const response = await fetch(url, {
+      const response = await fetch(`https://api.github.com${path}`, {
         headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${auth}`, 'x-github-api-version': '2022-11-28' },
       });
       if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
-      const body = (await response.json()) as { workflow_runs?: CiRun[] };
-      if (!Array.isArray(body.workflow_runs)) throw new Error('no workflow_runs in the answer');
-      return body.workflow_runs.map(({ id, run_number, head_sha, status, conclusion, event }) => ({ id, run_number, head_sha, status, conclusion, event }));
+      return (await response.json()) as T;
     } catch (error) {
-      if (attempt >= 6) throw new Error(`${NAME}: listing ${DEPLOYING_WORKFLOW}'s runs failed ${attempt} times: ${error instanceof Error ? error.message : String(error)}`);
-      process.stderr.write(`${NAME}: listing runs failed (${error instanceof Error ? error.message : String(error)}), retrying\n`);
+      const why = error instanceof Error ? error.message : String(error);
+      if (attempt >= 6) throw new Error(`${NAME}: GET ${path} failed ${attempt} times: ${why}`);
+      process.stderr.write(`${NAME}: GET ${path} failed (${why}), retrying\n`);
       await new Promise((resolve) => setTimeout(resolve, attempt * 30_000));
     }
   }
+}
+
+const asRun = ({ id, run_number, head_sha, status, conclusion, event }: CiRun): CiRun => ({ id, run_number, head_sha, status, conclusion, event });
+
+/**
+ * Every recent run of {@link DEPLOYING_WORKFLOW} on `branch`, **with no status
+ * filter** (see `scripts/lib/liveVersionWait.mts` for why).
+ */
+async function recentRuns(repo: string, branch: string, auth: string): Promise<CiRun[]> {
+  const body = await api<{ workflow_runs?: CiRun[] }>(
+    `/repos/${repo}/actions/workflows/${DEPLOYING_WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&per_page=100`,
+    auth,
+  );
+  if (!Array.isArray(body.workflow_runs)) throw new Error(`${NAME}: no workflow_runs in the answer`);
+  return body.workflow_runs.map(asRun);
+}
+
+/**
+ * **The head's own runs, asked one by one, where the run list says they have
+ * finished.** GitHub's views of one run disagree while it changes state. At
+ * 00:44:16 on 6 December, run 47585520283 was `completed` in the run list and
+ * `in_progress` at its own address, a second before it finished. That was
+ * harmless there, because the list was ahead and right. But a list that is
+ * ahead and wrong would end the wait early, and that is exactly the direction
+ * that matters. So the wait ends only when both views agree on the runs it
+ * hangs on.
+ */
+async function laggingRuns(repo: string, head: string, runs: readonly CiRun[], auth: string): Promise<string[]> {
+  const lagging: string[] = [];
+  for (const run of runs.filter((each) => each.head_sha === head)) {
+    const own = asRun(await api<CiRun>(`/repos/${repo}/actions/runs/${run.id}`, auth));
+    if (own.status !== 'completed') lagging.push(`${describeRun(run)} is ${own.status} at its own address`);
+  }
+  return lagging;
 }
 
 function report(verdict: Verdict & { ready: true }): void {
@@ -123,11 +151,22 @@ const started = Date.now();
 console.log(`${NAME}: waiting on ${repo}'s ${branch} at ${head}, as it stood when this began.`);
 
 for (;;) {
-  const verdict = judge(head, await recentRuns(repo, branch, auth));
+  const runs = await recentRuns(repo, branch, auth);
+  const verdict = judge(head, runs);
   const elapsed = Date.now() - started;
-  if (verdict.ready) {
+  const lagging = verdict.ready ? await laggingRuns(repo, head, runs, auth) : [];
+  if (verdict.ready && lagging.length === 0) {
     report(verdict);
     break;
+  }
+  if (verdict.ready) {
+    console.log(`${NAME}: ${Math.round(elapsed / 1000)} s — the run list says finished, but ${lagging.join('; ')}; asking again.`);
+    if (once) {
+      process.exitCode = 3;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    continue;
   }
   if (once) {
     console.log(`${NAME}: would wait — ${verdict.why}.`);

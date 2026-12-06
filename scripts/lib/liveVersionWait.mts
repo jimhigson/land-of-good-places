@@ -28,6 +28,20 @@
  * and failed (#858). Here every run comes back, and anything not `completed`
  * is in flight, whatever GitHub calls its state.
  *
+ * The cause was caught live the next night, polling every 17 s. At 00:43:41
+ * on 6 December, run 47585520283 (fa87c7f0) was in flight, and its deploy job
+ * had just been picked up. At that moment:
+ *
+ * - none of the five status filters returned it;
+ * - its own address said `queued`;
+ * - the unfiltered list said `in_progress`.
+ *
+ * The filtered lists found it again 17 s later. The old step, run verbatim at
+ * 00:43:43, returned "nothing in flight" 33 s before the deploy finished. A run
+ * changes state each time a job is queued or picked up, and the filtered
+ * search does not keep up. A single empty answer was enough to end the old
+ * wait.
+ *
  * **Why the commit is fixed when the wait starts.** The step this replaces
  * waited for *no run at all* to be in flight. That is a moving target: with
  * merges landing every half hour, CI on `main` can be busy for hours on end.
