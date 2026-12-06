@@ -508,8 +508,12 @@ function slideOff(
   slideProbe.set(position.x, toY, position.z);
   const drifting = Number.isFinite(step);
   // What she leans on is judged from the ground she is coming down on, as
-  // `resolveMovement`'s `leanFloorY` judges it.
-  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, groundY);
+  // `resolveMovement`'s `leanFloorY` judges it — under the place she slides
+  // to, as `clearDown` is: over a story chair's seat its rolled arms are a
+  // step over the seat, so she sits between them, where from the floor beside
+  // the chair they were walls, and a hop over the seat that came down against
+  // its back slid her 1.2 m off the chair onto the floor (check:library).
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, groundAt ? groundAt(x, z, toY) : groundY);
   // Clear down to the ground under the place she slides to, not under the
   // place she left: off a railway fence the ground falls 0.08 m to the track,
   // and a fence top a step over the near ground, leant on all the way down to
@@ -517,7 +521,26 @@ function slideOff(
   // stopped train at her other side (seed 15's census).
   const clearDown = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, groundAt ? groundAt(x, z, toY) : groundY);
   const reach = drifting ? AIR_SLIDE_REACH : SLIDE_REACH;
-  let away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
+  // **On what is there first** (`crackFloor`: on it, never in it): a top her
+  // body is over, below her and above the ground, that she can come down on
+  // clear — her centre over it, clear of everything all the way down to it.
+  // Off the floor beside it only where there is none. A hop over a story
+  // chair's seat came down against its back with her middle over the floor
+  // behind it; the floor beside the chair, 0.70 m off, was nearer than the
+  // seat's front, 0.78 m, and the slide carried her off the chair she had
+  // jumped onto (check:library: on main the back's push sat her on the seat).
+  let away = Number.POSITIVE_INFINITY;
+  const below = collision.topsReached(position.x, position.z, PLAYER_RADIUS, groundY + STEP_DOWN_ASKED);
+  for (let i = below.length - 1; i >= 0 && !Number.isFinite(away); i -= 1) {
+    const top = below[i] as number;
+    if (!(top < toY)) continue;
+    slideProbe.set(position.x, top, position.z);
+    const onTopLean = (x: number, z: number): number => solidStepCeiling(collision, x, z, top);
+    const downOnto = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, top);
+    away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, top, false, top, top, downOnto, onTopLean, fromY);
+  }
+  slideProbe.set(position.x, toY, position.z);
+  if (!(away > 0 && Number.isFinite(away))) away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
   if (!(away > 0 && Number.isFinite(away))) {
     // Clear where she is, over a pocket that holds her only below: the ways
     // out are round what holds her at the bottom of the fall. Over the fence
