@@ -43,11 +43,13 @@ waits (shader links). No limit raise, no retry. Also the #853 reviewer's nit: no
   first-thread rule red 3 of 3 (it took the worker's thread as the page's, 9408 page marks dropped,
   and measured 1531 of 1567 shares against the worker's marks: red only because 36 were not covered);
   nonce filter removed: red ("marks came from 2 threads").
-- SIGSTOP campaign: see below once done.
+- SIGSTOP campaign (renderer stopped 6–14 ms about every 30 ms, 2 workers, each alternating the two
+  checks): main's wall-clock guard red in 2 of 12 runs (phone 25.1, 25.3 ms), this branch 0 of 12
+  (worst 4.0–6.5). Every proof was rerun at a498e8c7; the numbers are in the `FRAME_LIMIT_MS` doc.
 
 ## State
 
-- Dev server: mine on 5959 (pid in `clawframe/vite.pid`). Kill by PID when done.
-- `scripts/check-claw-machine-browser.main.mts` is a temporary untracked copy of main's check (the
-  control); delete before committing anything with a wildcard (never `git add -A` anyway).
+- Dev server: mine on 5959 when running (pid in `clawframe/vite.pid`); stopped at handback.
+- PR #859 (draft until CI is green). The local SwiftShader finding (a warmed program first used before
+  its link finishes) is being filed as its own issue by the coordinator: not this PR's.
 - #853 (claw-reveal-851 worktree) is still open waiting on Jim: keep that worktree.
