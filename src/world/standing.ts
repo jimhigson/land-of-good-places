@@ -401,8 +401,10 @@ export const crowdedStepTally = { refused: 0 };
  * along is a step still. Pushed out of what she is in ({@link settlesWedged}),
  * she walks on along her line in {@link ROOM_STRIDES} strides of
  * {@link ROOM_STRIDE}, pushed after each as `resolve` would push her. If at
- * any stride her middle is over the same top and she is in nothing, there is
- * room.
+ * any stride she is in nothing and her middle is over a top she steps up onto,
+ * there is room. Any such top, not only one level with the edge: a garden
+ * wall's top follows the ground, and on seed 0 (74.7, 0.1) it stands 0.24 m
+ * lower where she gets up beside the post than at the post.
  * - A child sat beside where she gets up, rather than ahead of it, pushes her
  *   along the rim, not off it.
  * - A post on a garden wall's top, a hand's breadth off her line, first pushes
@@ -431,7 +433,7 @@ function roomOnStep(
   if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH) return true;
   if (settlesWedged(collision, roomProbe, top)) return false;
   for (let k = 0; k < ROOM_STRIDES; k += 1) {
-    if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) >= top - STEP_DOWN_ASKED) return true;
+    if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) !== -Infinity) return true;
     roomProbe.x += dirX * ROOM_STRIDE;
     roomProbe.z += dirZ * ROOM_STRIDE;
     collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, top);

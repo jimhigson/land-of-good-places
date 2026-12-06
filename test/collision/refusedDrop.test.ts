@@ -186,6 +186,19 @@ describe('the room-on-step rule: a step with no room for her on it where she get
     expect(crowdedStepTally.refused - before).toBe(0);
   });
 
+  it("the same post where the top is lower the way it pushes her, as a garden wall's top follows the ground (seed 0's (74.7, 0.1): 0.24 m lower where she gets up): still a step", () => {
+    const collision = boundless();
+    // The top at RIM where she meets it; from z = -0.25 on, the way the post
+    // pushes her, 0.2 m lower, and still a step over the deck.
+    collision.addBox(GAP + 1, 1, 1, 1.25, 0, 0, RIM, false, true);
+    collision.addBox(GAP + 1, -1.25, 1, 1, 0, 0, RIM - 0.2, false, true);
+    collision.addCircle(GAP + POST_IN, 0.19, 0.21, RIM + 0.92, false, true, RIM);
+    const feet = feetSampler((x) => (x <= GAP ? DECK : 0), collision);
+    const before = crowdedStepTally.refused;
+    expect(stepsOn({ collision, feetAt: (x, z) => feet(x, z, DECK) })).toBe(true);
+    expect(crowdedStepTally.refused - before).toBe(0);
+  });
+
   it('control: a post dead ahead on her line, its foot clear of the edge, pushes her straight back at every stride — no room, not a step', () => {
     // Half a metre in, so its footprint leaves the edge where she gets up: a
     // post over the edge itself is the headroom rule's, not this one's.
