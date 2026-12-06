@@ -198,6 +198,13 @@ export interface SimOptions {
    * a frame in flight carries its own (what ships).
    */
   flightSideways?: 'same-frame' | 'held';
+  /**
+   * `'lost'`: what a solid refused of the flight's sideways half on the way up
+   * is taken again on the way down, as it was before seed 8's carriage 1 —
+   * every jump beside a plumb solid at the rim set her down nearer the park's
+   * middle. Omitted, it is handed back (`Player.flightRefused`, what ships).
+   */
+  flightRefusal?: 'returned' | 'lost';
 }
 
 export class SimPlayer {
@@ -260,6 +267,8 @@ export class SimPlayer {
   private readonly ahead = new Vector3();
   private readonly flightStep = new Vector3();
   readonly carriedSideways = new Vector3();
+  /** `Player.flightRefused`, name for name. */
+  private readonly flightRefused = new Vector3();
   private readonly walkStep = new Vector3();
   private readonly walkBack = new Vector3();
   private readonly giveBack = new Vector3();
@@ -273,6 +282,8 @@ export class SimPlayer {
   private readonly up: UpField;
   /** `SimOptions.flightSideways` is `'held'`: the rejected design's control. */
   private readonly flightHeld: boolean;
+  /** `SimOptions.flightRefusal` is `'lost'`: the control. */
+  private readonly refusalLost: boolean;
   private readonly collision: CollisionWorld;
   private readonly hopProbe: HopProbe;
   private readonly stepSamples: number;
@@ -313,6 +324,7 @@ export class SimPlayer {
     this.faceFromFeet = options.faceFromFeet ?? false;
     this.up = options.up ?? (this.ground ? upFor : FLAT_UP);
     this.flightHeld = options.flightSideways === 'held';
+    this.refusalLost = options.flightRefusal === 'lost';
   }
 
   /**
@@ -330,6 +342,7 @@ export class SimPlayer {
     this.verticalVelocity = 0;
     this.resolvedFeet = Number.NaN;
     this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
   }
 
   /**
@@ -370,6 +383,11 @@ export class SimPlayer {
       this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
       this.heldSideways.set(0, 0, 0);
     }
+    // `Player.update`'s own: the way down gives back no more than the way up took.
+    if (inFlight && !this.refusalLost) this.returnRefused(this.carriedSideways);
+    else if (!inFlight) this.flightRefused.set(0, 0, 0);
+    const stepFromX = this.position.x;
+    const stepFromZ = this.position.z;
     const deltaX = this.walkStep.x + this.carriedSideways.x;
     const deltaZ = this.walkStep.z + this.carriedSideways.z;
 
@@ -468,8 +486,9 @@ export class SimPlayer {
       if (this.airborne && moved(askedX, askedZ)) this.position.y = this.carryFlight(askedX, askedZ, this.position.y, this.position.x, this.position.z);
     }
 
-    // `Player`'s own: where her feet ended the step.
+    // `Player`'s own: where her feet ended the step, and what of the flight's sideways half it refused.
     this.resolvedFeet = feetGiven ? feetNow : this.position.y;
+    if (inFlight) this.keepRefused(this.position.x - stepFromX - this.walkStep.x, this.position.z - stepFromZ - this.walkStep.z);
     this.clearedWall = result.clearedWall;
     this.corrected = result.corrected;
     this.deepThisStep = result.escorting;
@@ -638,6 +657,34 @@ export class SimPlayer {
       this.verticalVelocity = 0;
     }
     return groundY;
+  }
+
+  /** `Player.returnRefused`, name for name. */
+  private returnRefused(carried: Vector3): void {
+    const owed = Math.hypot(this.flightRefused.x, this.flightRefused.z);
+    if (owed < 1e-9) return;
+    const ux = this.flightRefused.x / owed;
+    const uz = this.flightRefused.z / owed;
+    const along = carried.x * ux + carried.z * uz;
+    if (along >= 0) return;
+    const back = Math.min(-along, owed);
+    carried.x += ux * back;
+    carried.z += uz * back;
+    this.flightRefused.x -= ux * back;
+    this.flightRefused.z -= uz * back;
+  }
+
+  /** `Player.keepRefused`, name for name. */
+  private keepRefused(travelledX: number, travelledZ: number): void {
+    const cx = this.carriedSideways.x;
+    const cz = this.carriedSideways.z;
+    const carried = Math.hypot(cx, cz);
+    if (carried < 1e-9) return;
+    const short = ((cx - travelledX) * cx + (cz - travelledZ) * cz) / carried;
+    if (short <= 0) return;
+    const kept = Math.min(short, carried) / carried;
+    this.flightRefused.x += cx * kept;
+    this.flightRefused.z += cz * kept;
   }
 
   /**

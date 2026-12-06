@@ -167,14 +167,18 @@ describe('a hop beside a box leaning with the planet, 26 degrees out', () => {
         expect(hop.airborne * dt, `${fps} fps, ${face}: the hop happened`).toBeGreaterThan(0.5);
         expect(hop.wedged, `${fps} fps, ${face}: stood inside it at a frame's end`).toBeLessThan(0.001);
         expect(hop.perched, `${fps} fps, ${face}: stood on it`).toBeLessThan(0.05);
-        // The push is asserted at 60 fps only (above). On a slower clock the
-        // box nudges her *away* from it on the hop's longest single frames
-        // (the first rising frame on the downhill face, the last falling ones
-        // on the uphill): 0.0331 m at 12 fps, 0.0081 m at 30 fps, measured
-        // here and said on every run.
+        // And never pushed, at any clock. On a slower clock the box once
+        // nudged her *away* from it on the hop's longest single frames (the
+        // first rising frame on the downhill face, the last falling ones on
+        // the uphill): 0.0331 m at 12 fps, 0.0081 m at 30 fps. Both read
+        // 0.0000 m now, at every clock and both faces — measured on 6 Dec
+        // with and without `Player.flightRefused` (a leaning face refuses
+        // nothing, so that is not what took them away) — and this said
+        // "NOT ASSERTED" over zeros. So it is asserted.
+        expect(hop.push, `${fps} fps, ${face}: pushed`).toBeLessThan(0.001);
         process.stderr.write(
           `radialFallBesideLean: at ${fps} fps, ${face} face: stood ${hop.wedged.toFixed(4)} m inside it (asserted < 0.001, WEDGE_DEPTH ${WEDGE_DEPTH}); ` +
-            `pushed ${hop.push.toFixed(4)} m (${fps < 60 ? 'NOT ASSERTED: the push is asserted at 60 fps only' : 'not asserted here; asserted at 60 fps'})\n`,
+            `pushed ${hop.push.toFixed(4)} m (asserted < 0.001)\n`,
         );
       }
     }

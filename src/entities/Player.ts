@@ -701,6 +701,17 @@ export class Player implements GameSystem {
   private readonly flightStep = new Vector3();
   /** What of {@link heldSideways} and {@link flightStep} this frame's step carried: taken back out of the walk's read-back. */
   private readonly carriedSideways = new Vector3();
+  /**
+   * **What of this flight's sideways half a solid refused her** — handed back
+   * against its return, so the way down takes back no more than the way up
+   * took (`returnRefused`, `keepRefused`). Up her own up, a solid standing
+   * plumb leans across her: at seed 8's carriage 1 a child sat in it, 100 m
+   * out, leant 24° over her, and every jump beside it pressed her into it on
+   * the way up and fell her freely away on the way down — a third of a metre
+   * off the carriage a jump, until she came down beside it. Cleared when a
+   * flight begins, and wherever {@link heldSideways} is.
+   */
+  private readonly flightRefused = new Vector3();
   /** This frame's walk, in the chart metres `resolveMovement` takes. */
   private readonly walkStep = new Vector3();
   /** Scratch for {@link groundAhead}: the walk, and where the step is taking her. */
@@ -1025,6 +1036,7 @@ export class Player implements GameSystem {
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
     this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     this.group.position.copy(this.position);
   }
 
@@ -1134,6 +1146,7 @@ export class Player implements GameSystem {
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
     this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     // Collapsed onto the destination for exactly the reason `previousPosition`
     // is: a sampling reference carried across a 848 m change of space is a
     // reference to a surface in the world she just left.
@@ -1480,6 +1493,7 @@ export class Player implements GameSystem {
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
     this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     this.groundHeight = y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1506,6 +1520,7 @@ export class Player implements GameSystem {
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
     this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     this.groundHeight = position.y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1653,6 +1668,7 @@ export class Player implements GameSystem {
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
     this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     // The surface under her, not the height she is let go at: the slide's
     // little drop is gravity's to close, from the floor's own reference.
     this.groundHeight = spot.floor;
@@ -1865,6 +1881,10 @@ export class Player implements GameSystem {
     chartStep(this.position.x, this.position.y, this.position.z, this.velocity.x * dt, this.velocity.z * dt, this.walkStep);
     this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
     this.heldSideways.set(0, 0, 0);
+    if (inFlight) this.returnRefused(this.carriedSideways);
+    else this.flightRefused.set(0, 0, 0);
+    const stepFromX = this.position.x;
+    const stepFromZ = this.position.z;
     const following = !this.airborne;
     const reference = this.moveStart();
     // --- stepping up onto a solid --------------------------------------------
@@ -1909,6 +1929,7 @@ export class Player implements GameSystem {
     );
 
     let groundY = this.moveGroundY;
+    if (inFlight) this.keepRefused(this.position.x - stepFromX - this.walkStep.x, this.position.z - stepFromZ - this.walkStep.z);
 
     // An escort runs until the pushing stops, not until it goes quiet.
     //
@@ -2449,6 +2470,46 @@ export class Player implements GameSystem {
   }
 
   /** Has this frame's walk left her wedged, where the frame began she was not? */
+  /**
+   * **The way down gives back no more than the way up took** — this frame's
+   * carried sideways half (`carried`, changed in place) less whatever of it
+   * runs back against what a solid refused her on the way up
+   * ({@link flightRefused}), and that much of the refusal spent. The flight
+   * is radial, its sideways half the planet's lean, never a push of hers:
+   * what a wall took from it going up is not taken again coming down.
+   */
+  private returnRefused(carried: Vector3): void {
+    const owed = Math.hypot(this.flightRefused.x, this.flightRefused.z);
+    if (owed < 1e-9) return;
+    const ux = this.flightRefused.x / owed;
+    const uz = this.flightRefused.z / owed;
+    const along = carried.x * ux + carried.z * uz;
+    if (along >= 0) return;
+    const back = Math.min(-along, owed);
+    carried.x += ux * back;
+    carried.z += uz * back;
+    this.flightRefused.x -= ux * back;
+    this.flightRefused.z -= uz * back;
+  }
+
+  /**
+   * What of this frame's carried sideways half the step refused — the step's
+   * travel, less the walk (`travelledX`/`travelledZ`), short of the half it
+   * carried, along it, and never more than it — kept in
+   * {@link flightRefused} for the way back.
+   */
+  private keepRefused(travelledX: number, travelledZ: number): void {
+    const cx = this.carriedSideways.x;
+    const cz = this.carriedSideways.z;
+    const carried = Math.hypot(cx, cz);
+    if (carried < 1e-9) return;
+    const short = ((cx - travelledX) * cx + (cz - travelledZ) * cz) / carried;
+    if (short <= 0) return;
+    const kept = Math.min(short, carried) / carried;
+    this.flightRefused.x += cx * kept;
+    this.flightRefused.z += cz * kept;
+  }
+
   private walksIntoWedge(groundY: number): boolean {
     if (this.position.x === this.previousPosition.x && this.position.z === this.previousPosition.z) return false;
     if (wedgeDepth(this.collision, this.position, groundY) <= WEDGE_DEPTH) return false;
