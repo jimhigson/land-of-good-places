@@ -64,6 +64,7 @@
  * again rather than trusted.
  */
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_STATIC_FREEZE_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -277,7 +278,7 @@ function report(where: string, audit: PageAudit): boolean {
 }
 
 const args = ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
-const browser = await chromium.launch({ channel: 'chromium', headless: true, args });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
 let failed = false;
 try {
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1, serviceWorkers: 'block' });

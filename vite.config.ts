@@ -197,6 +197,13 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    // **Under `with-dev-server`, nothing is watched** (#852). A check measures
+    // the build it booted. Watching only lets an edit in the worktree restart
+    // this server mid-check, and a lazy import in flight at that instant fails
+    // (measured: touching this file mid `check:map-indoors` broke the castle's
+    // interior chunk, "a room failed to load"). It can also swap modules under
+    // a page that already booted. Set by `scripts/with-dev-server.mts` only.
+    ...(process.env.SERVED_CHECKS_NO_WATCH ? { watch: null } : {}),
   },
   build: {
     target: 'es2022',

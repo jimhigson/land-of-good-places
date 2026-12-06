@@ -47,6 +47,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Browser } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_MENU_REACH_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -293,7 +294,7 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
   }
 }
 
-const browser = await chromium.launch({ channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
 try {
   for (const viewport of VIEWPORTS) {
     try {

@@ -49,6 +49,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, arcadeFloorClear, arcadeFloorKeepOuts } from '../src/world/arcade/layout.ts';
 import { KEEB_KERB_PET } from '../src/world/building/shops/keebKerbPet.ts';
@@ -337,7 +338,7 @@ async function pressCatchIt(page: Page, timeoutMs: number): Promise<boolean> {
   }
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await launchServedBrowser(chromium, { headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();

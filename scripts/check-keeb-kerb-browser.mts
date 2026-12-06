@@ -41,6 +41,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { ABILITIES, ABILITY } from '../src/minigames/keebKerb/abilities.ts';
 import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
@@ -1074,7 +1075,7 @@ async function landscapeLayout(context: BrowserContext): Promise<void> {
   await page.close();
 }
 
-const browser = await chromium.launch({ channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
 try {
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await keyboardRun(desktop);
