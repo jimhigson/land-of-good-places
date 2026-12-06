@@ -377,3 +377,10 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   cuts and fence spans all from it, bit-identical to d96bf0f1; only the DRAWN ends (drawnMin/drawnMax) use
   PLINTH_INSET. Risk to watch: the drawn hidden back now laps past the drawn end, 5 cm short of the solid's
   end, so check:collider-fit's corner probe could slip by into the masonry again (PLINTH_LAP's seed-6 case).
+- 363757f5 local: validate:parks seeds 1, 4, 11 all accepted (one of each invariant that went red). CI: Parks
+  green enough for the preview (pr-820-363757f); check:collider-fit (shard 18) RED, as predicted for the solid
+  standing 6 cm past the drawn ends. Not chased: Jim judges the look first. Reconciling solid vs drawn ends
+  (likely the hidden back's corner probe, PLINTH_LAP's seed-6 case) is the next job if he approves.
+- After shots on pr-820-363757f at the same cameras: buried sliver gone at every view; before/after sheets in
+  scratch before-after-a.png / before-after-b.png. View link (graze at pier, by /spawn):
+  /view?camPos=28.60,-1.60,-27.60&camDir=-0.83,-0.20,0.52&timeOfDay=12:00&seed=5
