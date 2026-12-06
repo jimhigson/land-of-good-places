@@ -1390,6 +1390,9 @@ export class Player implements GameSystem {
       KID_HEIGHT,
       following ? Math.max(this.position.y, this.groundHeight) : undefined,
       Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
+      // In the air, what she leans on is judged from the ground she is coming
+      // down on (`resolveMovement`'s `leanFloorY`).
+      following ? undefined : this.groundHeight,
     );
     this.resolvedFeet = feetNow;
     return result;

@@ -3191,6 +3191,16 @@ export class CollisionWorld {
    * step, the band) is asked of `feetY` as it always was — and with nothing
    * leaning (`maxShear` 0) it adds no piece and moves no section, so nothing
    * that stands plumb is met any differently.
+   *
+   * ### `leanFloorY` — the floor what she leans on is judged from
+   *
+   * A crown too narrow for her feet and within a step of the floor (a chair's
+   * rolled arm) is leant on, never a squeeze ({@link leansOn}). Within a step
+   * of *the floor*: her feet when she stands, and in the air the ground she is
+   * coming down on — never her feet in flight, or the railway fence, a step
+   * and a hair over the ground, was leant on all the way down a hop beside a
+   * bridge's arch, and the arch's push walked her 0.36 m into it (seed 3).
+   * Her feet unless given.
    */
   resolveMovement(
     position: Vector3,
@@ -3204,6 +3214,7 @@ export class CollisionWorld {
     moverHeight = 0,
     feetY?: number,
     deltaY = 0,
+    leanFloorY?: number,
   ): Readonly<MovementResult> {
     // Her feet's travel counts only where something leans for it to carry past her.
     const rising = this.maxShear > 0 ? deltaY : 0;
@@ -3245,7 +3256,8 @@ export class CollisionWorld {
       // is in and touches nothing she is not. Nowhere within reach, she is
       // pushed as she always was, and the wedge rescue has the last word.
       // What she leans on (a seat's arms) is no squeeze ({@link leansOn}).
-      const leans = (x: number, z: number): number => stepCeilingAt(x, z, feet);
+      const leanFloor = leanFloorY ?? feet;
+      const leans = (x: number, z: number): number => stepCeilingAt(x, z, leanFloor);
       const squeezed =
         depthBefore > PINCH_TOLERANCE
           ? this.deepestSolidOverlap(this.squeezeFrom.set(fromX, position.y, fromZ), radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans)

@@ -326,6 +326,14 @@ export function crackFloor(collision: CollisionWorld, position: Vector3, fromY: 
   return null;
 }
 
+/**
+ * How far {@link slideOff} may carry her, metres: back over the fence she
+ * hopped, if that is the nearest ground with room for her — a slot between a
+ * railway fence and a bridge's arch is two metres long and nowhere in it wide
+ * enough (seed 3).
+ */
+const SLIDE_REACH = 3;
+
 /** Scratch body for {@link slideOff}. */
 const slideProbe = new Vector3Impl();
 
@@ -345,9 +353,11 @@ const slideProbe = new Vector3Impl();
  */
 function slideOff(collision: CollisionWorld, position: Vector3, fromY: number, toY: number, groundY: number): boolean {
   slideProbe.set(position.x, toY, position.z);
-  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, toY);
+  // What she leans on is judged from the ground she is coming down on, as
+  // `resolveMovement`'s `leanFloorY` judges it.
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, groundY);
   const clearDown = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, groundY);
-  const away = collision.nearestClear(slideProbe, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
+  const away = collision.nearestClear(slideProbe, PLAYER_RADIUS, SLIDE_REACH, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
   if (!Number.isFinite(away) || away <= 0) return false;
   position.x = fitTarget.x;
   position.z = fitTarget.z;
@@ -427,6 +437,10 @@ export const STEP_SAMPLES = 8;
  * over the log, shoved back out the moment it had passed beyond it, and let
  * in again, eight times a second, never climbing. Under any point of her
  * front half, it is a step for the whole of the way in, and she stands on it.
+ *
+ * **And only a step she can finish** ({@link toppedAhead}): the body is what
+ * she meets, but the top is what she stands on, and a body with no top ahead
+ * of her on the way she walks is a side, not a step.
  */
 export function walkingOntoStep(
   collision: CollisionWorld,
@@ -484,7 +498,33 @@ export function walkingOntoStep(
     // #722, round two). Over the margin it is the auto-hop's (`hopsOver`).
     const step = stepCeilingAt(aheadX, aheadZ, from) - STEP_MARGIN;
     if (stepTop(aheadX, aheadZ, step, from) <= from + STEP_ABOVE) continue;
-    if (stepTop(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN, from) > from + STEP_ABOVE) return true;
+    if (stepTop(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN, from) > from + STEP_ABOVE) return toppedAhead(collision, x, z, dirX, dirZ, carry);
+  }
+  return false;
+}
+
+/** How far apart {@link toppedAhead} asks along her way, metres. */
+const TOPPED_AHEAD_STRIDE = 0.05;
+
+/**
+ * **Does the way she walks take her middle under a drawn top within a step**,
+ * before she has gone {@link STEP_LOOKAHEAD} past her front edge? A body she
+ * steps into is met before its top is (`stepTopAt`), and she sinks into it
+ * until her middle is over the top and the sampler stands her there — which
+ * only ever happens if the top is ahead of her. Past a garden wall's square
+ * coping its capsule's round end goes on 0.34 m with nothing drawn over it:
+ * sliding round that end she was stepping into it the whole way, never
+ * reached the coping, and stood 0.61 m inside the stone (seed 3, wedged there
+ * against two bushes). Walked into end on, the coping is ahead; slid past, it
+ * is not, and the end is a side she slides round.
+ */
+function toppedAhead(collision: CollisionWorld, x: number, z: number, dirX: number, dirZ: number, carry: (x: number, z: number) => number): boolean {
+  const furthest = STEP_LOOKAHEAD + PLAYER_RADIUS;
+  for (let along = 0; along <= furthest + 1e-9; along += TOPPED_AHEAD_STRIDE) {
+    const aheadX = x + dirX * along;
+    const aheadZ = z + dirZ * along;
+    const from = carry(aheadX, aheadZ);
+    if (collision.highestTopAt(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from) - STEP_MARGIN) > from + STEP_ABOVE) return true;
   }
   return false;
 }

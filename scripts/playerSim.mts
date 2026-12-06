@@ -376,6 +376,9 @@ export class SimPlayer {
         KID_HEIGHT,
         // `Player`'s own: standing, her feet are the surface she stands on.
         following && this.feetOnGround ? Math.max(this.position.y, this.groundHeight) : undefined,
+        0,
+        // `Player`'s own: in the air, leaning is judged from the ground below.
+        this.airborne ? this.groundHeight : undefined,
       );
     } else {
       // The whole frame in one move and one `resolve`: one sub-step of

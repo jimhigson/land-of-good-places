@@ -26,7 +26,7 @@ import type { NavGrid } from '../../src/world/NavGrid.ts';
 import { PLAYER_RADIUS, BUILDING_STEP_UP } from '../../src/core/constants.ts';
 import { SimPlayer, playerHopProbe, type SimOptions } from '../playerSim.mts';
 import { stepCeilingAt } from '../../src/world/building/stepReach.ts';
-import { WEDGE_DEPTH, solidStepCeiling, standingHeight, wedgeDepth } from '../../src/world/standing.ts';
+import { WEDGE_DEPTH, bodyDepth, solidStepCeiling, standingHeight, wedgeDepth } from '../../src/world/standing.ts';
 
 export type Sampler = (x: number, z: number, y: number) => number;
 
@@ -107,6 +107,12 @@ export interface ReachResult {
   readonly jumps: number;
   /** True when `until` said yes and the search stopped there. */
   readonly stopped: boolean;
+  /**
+   * Run-ups not run from, because she cannot stand where they start
+   * ({@link startsClear}) — for the coverage line: each is a jump the search
+   * did not try.
+   */
+  readonly runUpsNotStood: number;
   /**
    * Tops she reached and never came down from by walking off an edge — every
    * walk-off stopped at a wall or kept her at the same height. Not stuck by
@@ -380,6 +386,21 @@ const wedged = new Vector3();
 /** How far from a solid's face she runs up to a jump: room to run, less room, a standing hop. */
 const RUN_UPS = [2.4, 1.2, 0.4] as const;
 
+/** A scratch body for {@link startsClear}. */
+const startProbe = new Vector3();
+
+/**
+ * **Can she stand where a run-up starts?** Clear of every body she is not
+ * stood on top of (`standing.ts`'s `bodyDepth`), to the landings' own
+ * threshold. The lattice answers for a whole cell, never for the point
+ * (#843): a run-up 0.29 m into a bush reported the start's own wedge as the
+ * jump's landing, and main's `bridgeWedge` was found the same way, its run-up
+ * 0.57 m wedged before the jump began.
+ */
+function startsClear(collision: CollisionWorld, at: Stand): boolean {
+  return bodyDepth(collision, startProbe.set(at.x, at.y, at.z), at.y) <= WEDGE_DEPTH;
+}
+
 export function reachWithJumps(options: ReachOptions): ReachResult {
   const fps = options.fps ?? 60;
   const say = options.say ?? (() => {});
@@ -472,6 +493,7 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
 
   const reached = new Map<SolidView, ReachedTop>();
   let jumps = 0;
+  let runUpsNotStood = 0;
   const beyond = new Vector3();
   /** Tops a walk-off brought her down from. */
   const walkedOffFrom = new Set<SolidView>();
@@ -628,6 +650,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
           const key = `${sx.toFixed(2)},${sz.toFixed(2)},${sy.toFixed(2)}`;
           if (triedRunUps.has(key)) continue;
           triedRunUps.add(key);
+          if (!startsClear(collision, { x: sx, z: sz, y: sy })) {
+            runUpsNotStood += 1;
+            continue;
+          }
           for (const jumpAt of [PLAYER_RADIUS + 0.9, PLAYER_RADIUS + 1.6, PLAYER_RADIUS + 0.4]) {
             jumps += 1;
             cost.sims.jump += 1;
@@ -790,6 +816,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
           const key = `over ${sx.toFixed(2)},${sz.toFixed(2)},${sy.toFixed(2)}`;
           if (triedRunUps.has(key)) continue;
           triedRunUps.add(key);
+          if (!startsClear(collision, { x: sx, z: sz, y: sy })) {
+            runUpsNotStood += 1;
+            continue;
+          }
           for (const jumpAt of [PLAYER_RADIUS + 0.9, PLAYER_RADIUS + 1.6, PLAYER_RADIUS + 2.3]) {
             jumps += 1;
             cost.sims.over += 1;
@@ -851,6 +881,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
         const bz = best.z + (source.at.z - best.z) * 0.8;
         const start = { x: bx, z: bz, y: source.solid.topAt(bx, bz) };
         if (source.solid.depthAt(bx, bz) < 0) continue;
+        if (!startsClear(collision, start)) {
+          runUpsNotStood += 1;
+          continue;
+        }
         for (const jumpAt of [Math.max(0.3, bestD - 0.3), bestD + 0.6]) {
           jumps += 1;
           cost.sims.chain += 1;
@@ -931,6 +965,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
         const bz = best.z + (source.at.z - best.z) * 0.8;
         if (source.solid.depthAt(bx, bz) < 0) continue;
         const start = { x: bx, z: bz, y: source.solid.topAt(bx, bz) };
+        if (!startsClear(collision, start)) {
+          runUpsNotStood += 1;
+          continue;
+        }
         // Through it, along the line from her start, to a body's width beyond its far face.
         const dx = solid.centreX - start.x;
         const dz = solid.centreZ - start.z;
@@ -968,7 +1006,7 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
   }
 
   const tops = [...reached.values()];
-  return { tops, regions, groundReached, jumps, stopped, cost, hemmedIn: stopped ? [] : tops.filter((top) => !walkedOffFrom.has(top.solid)) };
+  return { tops, regions, groundReached, jumps, stopped, runUpsNotStood, cost, hemmedIn: stopped ? [] : tops.filter((top) => !walkedOffFrom.has(top.solid)) };
 }
 
 /** Within one step of `fromY` at (x, z) — the reach her walking spends. */
