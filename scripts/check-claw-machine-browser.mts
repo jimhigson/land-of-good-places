@@ -151,9 +151,9 @@ async function programs(page: Page): Promise<number> {
  *   calls that block until that process answers (`GL_WAITING_CALLS`, the
  *   list `core/perfAttribution.ts` times): a program's first use, which waits
  *   out its link, a status query, a read-back. Each such call's wall time
- *   less its thread time, so its own work is not counted twice. They are rare
- *   in a round (the first uses of two or three warmed programs: 58 calls on
- *   the desktop run), so a stall that lands in one is rare too.
+ *   less its thread time, so its own work is not counted twice. A round
+ *   makes none of these calls at all ({@link GPU_WAITS_IN_PLAY}); this is
+ *   what a link that gets into one anyway costs.
  *
  * The thread clock alone cannot see a link at all, so the waits are added,
  * not dropped. Three frames still: the margin for what the thread clock does
@@ -180,6 +180,34 @@ async function programs(page: Page): Promise<number> {
  * - Unperturbed: worst 5.7 ms desktop, 5.6 phone (its own 5.1, waiting 0.5).
  */
 const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
+
+/**
+ * **How many calls that wait on the GPU process the round may make, Play to
+ * home: none** (#861). Each is a synchronous round trip, and a round trip
+ * waits for everything the GPU process has queued before it, so its cost is
+ * however far behind the GPU is: the first use of a program (three reading
+ * its uniforms back), 0.4 ms on the M4 Pro, was 18.1 ms on a CI runner (#854,
+ * 59c0f6fc: desktop's worst frame 33.1 ms, 18.1 of it this wait, in the 22
+ * calls of the tap marker's first use) and 111–189 ms under SwiftShader,
+ * where a `getError` put just before it took the whole wait and the
+ * program's own query 0.3–0.5 ms. A count, so no runner's speed moves it:
+ * every program the round draws has had its first use behind the cover into
+ * the room (`ViewWarmup.step`), and nothing else in it asks.
+ *
+ * Proved on the dev server, M4 Pro, seed 5, 6 Dec 2026, at 1f310538 (the
+ * fix) with this guard:
+ * - With the fix: 0 calls, desktop and phone; under SwiftShader
+ *   (`--use-angle=swiftshader`), 0 and 0, the worst frame 8.9 and 8.3 ms; at
+ *   `CHECK_CLAW_MACHINE_THROTTLE=4`, 0 and 0; under the SIGSTOP noise (6–14
+ *   ms about every 30 ms), 0 and 0 in 2 of 2 runs.
+ * - With `ViewWarmup`'s first uses left to play: red, 58 calls in 2 frames
+ *   desktop (the tap marker's 22 as she is walked to the stand, then the
+ *   prize's) and 90 in 3 phone (the highlight's rings, her name label, the
+ *   prize), 0.4–0.5 ms a frame on Metal, under the frame limit there. Under
+ *   SwiftShader the same calls waited 189.0 ms desktop and 303.1 phone, and
+ *   the frame guard went red at 198.5 and 313.9 ms.
+ */
+const GPU_WAITS_IN_PLAY = 0;
 
 /**
  * **The machine's own share of any one frame from Play to home** — its
@@ -626,6 +654,17 @@ async function framesHeld(page: Page, label: string): Promise<void> {
       clockNotes +
       `${byWallShare ? `; the wall clock's worst ${byWallShare.ms.toFixed(1)} ms (${byWallShare.at}; the thread's own ${byWallShare.cpu.toFixed(1)})` : ''} ` +
       `(her put-down when let go, the engine's, ${putDown.toFixed(1)} ms, not counted)`,
+  );
+  // Nothing in play asks the GPU process anything it must wait for: see GPU_WAITS_IN_PLAY.
+  const asking = timed.filter((share) => (ownTime.get(share.n)?.waits ?? 0) > 0);
+  const asks = asking.reduce((sum, share) => sum + (ownTime.get(share.n)?.waits ?? 0), 0);
+  say(
+    timed.length > 100 && unmeasured === 0 && clockSound && asks <= GPU_WAITS_IN_PLAY,
+    `${label}: nothing from Play to home waits on the GPU process, on any frame or in the press: ` +
+      `${asks} calls that must (GL_WAITING_CALLS) in ${asking.length} of ${timed.length}` +
+      `${asking[0] ? `, the first at ${asking[0].at} (${ownTime.get(asking[0].n)?.waits} calls, ${(ownTime.get(asking[0].n)?.waited ?? NaN).toFixed(1)} ms)` : ''}` +
+      `${unmeasured > 0 ? `; ${unmeasured} with no thread time in the trace` : ''}` +
+      clockNotes,
   );
 }
 
