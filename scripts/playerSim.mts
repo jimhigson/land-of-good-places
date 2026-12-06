@@ -190,6 +190,12 @@ export class SimPlayer {
 
   verticalVelocity = 0;
   airborne = false;
+  /**
+   * Was her walk, the last step, walking into a step up (`walkingOntoStep`)?
+   * `Player`'s `walkStepping`, read by instruments that must tell a step up in
+   * progress, her body let into its face, from a side she went into.
+   */
+  walkStepping = false;
   /** Feet height above the ground, one frame stale — exactly as in `Player`. */
   hopClearance = 0;
   /** `Player`'s escort latch (PR #59): held until corrections stop entirely. */
@@ -346,6 +352,7 @@ export class SimPlayer {
       following &&
       inputLength > 1e-4 &&
       walkingOntoStep(this.collision, this.position.x, this.position.z, dirX / inputLength, dirZ / inputLength, reference, this.stepSamples, this.stepTop, this.faceFromFeet ? undefined : this.feetFromStep, stepLookahead(Math.hypot(deltaX, deltaZ)));
+    this.walkStepping = stepping;
     const stepCeiling = stepping
       ? (x: number, z: number): number => solidStepCeiling(this.collision, x, z, carryReference(fromX, fromZ, reference, x, z))
       : undefined;

@@ -66,6 +66,18 @@ Then seed 4's (63.9, -11.0) climbs instead. The walk's resolve had no step ceili
 
 Probe seeds 5, 9, 10 and 11 with the level-only version: clause 9 counts identical to main. Seed 11's walk-in is green (room refusals 137 at Bluebell). Seed 11's riders is still red: that is #868, unchanged. Seed 10's slot drop and seed 5's census artefact are as on main.
 
+## The invariant (test/procgen)
+
+`everyStationWalkInEndsOutsideTheTrain` walks five points along each carriage at both stations, with the train empty and with every seat full. On main's seed 11 it first also failed on empty-train walks that were not #867:
+- At carriage 1, -0.5 m, she stepped up a rim 0.599–0.614 m over her middle's feet. The drawn deck climbs to the line, and `walkingOntoStep` measures the step from the ground at her front. She then crossed the empty carriage and dropped off its far side.
+- At carriage 2, she was let in 0.04 m for one frame at a rim 0.593 m over her feet.
+
+Both are identical on main and the branch. So the on-the-way depth now counts only on frames her walk was not a step up (`SimPlayer.walkStepping`, a copy of `Player.walkStepping`, added for this), and the walk ends once she stands up on the train. A rim called a step that leaves her inside it (#867) is caught by where she ends.
+
+Proofs:
+- Red on main's seed 11 (worktree main-probe-867, the invariant files copied in): exactly #867's two cases, "carriage 1, 0.0 m along it, a child in every seat: walked from (55.46, -23.89), she ends 0.46 m inside a piece 0.59 m over her feet, not up on it, at (56.49, -8.14, -22.63)", plus -0.5 m.
+- Green on the branch's seed 11: 122/122.
+
 ## Not this fix (filed)
 
 - #868: seed 11 riders-are-solid, an in-air shuttle beside the rider, 0.048 m in. Red on main too.

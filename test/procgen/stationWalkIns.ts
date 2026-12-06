@@ -19,8 +19,15 @@
  * 2.6 m out from the line, square to it, as `check:solids` starts her. She is
  * walked straight at the line for 2.5 s the game's own way (`SimPlayer`, the
  * one faithful copy of `Player`'s movement). Two things are measured:
- * - **On the way:** her body never reaches more than 0.03 m into a piece that
- *   stands more than a step over her feet. Such a piece is a side; she bumps it.
+ * - **On the way:** on a frame her walk was not a step up (`SimPlayer`'s
+ *   `walkStepping`), her body never reaches more than 0.03 m into a piece
+ *   that stands more than a step over her feet. Such a piece is a side; she
+ *   bumps it. On a frame it was, her body let into the face is the step up in
+ *   progress. Measured from her middle's feet, a drawn deck climbing to the
+ *   line put a rim she was walking up 0.593–0.614 m over them on seed 11.
+ *   Once she stands up on the train the walk-in has its answer, and the walk
+ *   ends there: crossing it and dropping off its far side is another question
+ *   (`check:solids`' slot drops; the squeeze traps of #854).
  * - **Where she ends, not up on the train:** none of it is in her. A piece
  *   within a step is one she walks up onto, so it may hold her body only on
  *   the way up, never at the end. This is the #867 case.
@@ -223,7 +230,14 @@ export async function measureStationWalkIns(world: World, sample: GroundSampler)
             let deepest = 0;
             for (let f = 0; f < Math.round(WALK / DT); f += 1) {
               sim.step(DT, -outX, -outZ, false);
-              deepest = Math.max(deepest, intoSide(pieces, sim.position));
+              const q = sim.position;
+              // Up on the train, the walk-in has its answer: what she meets
+              // crossing it and off its far side is not this question.
+              if (upOn(pieces, q)) break;
+              // A frame her walk was a step up is a step in progress: her body
+              // let into its face is the game's own rule, and if it leaves her
+              // there the end of the walk says so.
+              if (!sim.walkStepping) deepest = Math.max(deepest, intoSide(pieces, q));
             }
             const p = sim.position;
             const end = sim.airborne ? { inside: 0, top: 0 } : endedIn(pieces, p);
