@@ -3488,7 +3488,14 @@ export class CollisionWorld {
       // out a different way, and check:wall-tunnelling's "ordinary movement
       // is untouched" saw a hop over a fence chain part from the walk it has
       // always been by 0.6 m. A squeeze is where the pushes stall — seed
-      // 5's wall and bush, 0.244 m into the bush on every frame.
+      // 5's wall and bush, 0.244 m into the bush on every frame. And a push
+      // that gets her out is kept only where a way out may end (`standsAt`),
+      // as the solver's is: in the air, one pushed her 0.52 m clear of a
+      // stopped train's engine at her own height but over the crack beside
+      // it, she came down into it 0.18 m deep, and no stand lay within reach
+      // of there (seed 15's census). Still on its way out — in the air, at the
+      // escort's pace — a push keeps its way until the frame it clears her;
+      // on her feet, never past where she may stand.
       const leanFloor = leanFloorY ?? feet;
       const leans = (x: number, z: number): number => stepCeilingAt(x, z, leanFloor);
       const squeezed =
@@ -3501,10 +3508,14 @@ export class CollisionWorld {
         const steppedZ = position.z;
         const pushed = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
         const left = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans);
-        if (
-          left <= PINCH_TOLERANCE ||
-          (left < squeezed - PINCH_TOLERANCE && !this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans))
-        ) {
+        const endsWell = !standsAt || standsAt(position.x, position.z);
+        const getsOut = left <= PINCH_TOLERANCE;
+        const onTheWay =
+          !getsOut &&
+          left < squeezed - PINCH_TOLERANCE &&
+          (feetY === undefined || endsWell) &&
+          !this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans);
+        if ((getsOut && endsWell) || onTheWay) {
           pushedClear = pushed;
         } else {
           position.x = steppedX;
