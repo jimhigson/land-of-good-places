@@ -449,6 +449,50 @@ async function watchFrames(page: Page): Promise<void> {
           }
         };
       }
+      // A name in the list the context does not have is wrapped as nothing: held against the run
+      // (framesHeld), never skipped in silence.
+      w.__clawUnwrapped = waiting.filter((name) => typeof gl[name] !== 'function');
+      // The instrument's control (see GPU_WAITS_IN_PLAY), made once the round is home: a program
+      // linked and given its first use through three's own path, each in a share of its own and in
+      // no tick, then released. Both must be seen to wait, or nothing in the round could have been.
+      w.__clawControl = (): { link: number; firstUse: number } => {
+        const renderer = game.engine.renderer;
+        let like: any = null;
+        claw.placed.model.root.traverse((object: any) => {
+          if (!like && object.isMesh && !object.isInstancedMesh && !object.isSkinnedMesh && object.material && !Array.isArray(object.material)) like = object;
+        });
+        if (!like) return { link: 0, firstUse: 0 };
+        const material = like.material.clone();
+        material.name = 'claw: the instrument\'s control';
+        // A program of its own, never one already linked and used.
+        material.customProgramCacheKey = () => `claw control ${w.__clawWatch.nonce}`;
+        const mesh = new like.constructor(like.geometry, material);
+        const share = (work: () => void): number => {
+          const outer = current;
+          const n = ++numbered;
+          current = n;
+          mark('share b');
+          try {
+            work();
+          } finally {
+            mark('share e');
+            current = outer;
+          }
+          return n;
+        };
+        try {
+          const link = share(() => renderer.compile(mesh, game.camera.camera));
+          const program = renderer.properties.get(material).currentProgram;
+          const firstUse = share(() => {
+            program?.getUniforms();
+            program?.getAttributes();
+          });
+          return { link, firstUse };
+        } finally {
+          // Its program goes with it, so the count of programs linked is as the round left it.
+          material.dispose();
+        }
+      };
       // Her put-down when she is let go is the engine's, every ride's (`Player.endRide` →
       // `putDownSpot`): 2.4–3.2 ms on an M4 Pro at the stand. Timed, and not counted as the machine's.
       const player = game.player;
@@ -539,15 +583,20 @@ interface Share {
 async function framesHeld(page: Page, label: string): Promise<void> {
   if (THROTTLE > 1) label = `${label} at ${THROTTLE}x`;
   // The page stops recording first and the trace after, so every share it kept was made while the trace ran.
-  const { frames, shares } = await page.evaluate(() => {
-    const watch = (globalThis as any).__clawWatch;
+  const { frames, shares, control, unwrapped } = await page.evaluate(() => {
+    const w = globalThis as any;
+    const watch = w.__clawWatch;
     watch.copy();
     clearInterval(watch.timer);
+    // Home, every frame copied, and the next tick not yet run: off the round, in no frame.
+    const control = w.__clawControl() as { link: number; firstUse: number };
     watch.on = false;
     performance.clearMarks();
     return {
       frames: [...watch.frames.values()] as { t: number; cpu: number }[],
       shares: watch.shares as Share[],
+      control,
+      unwrapped: w.__clawUnwrapped as string[],
     };
   });
   const watching = sessions.get(page);
@@ -583,6 +632,23 @@ async function framesHeld(page: Page, label: string): Promise<void> {
     `${press && !clockMoved ? `; the press took ${pressTime} ms by the thread clock, so it is not moving` : ''}` +
     `${threads !== 1 ? `; this watch's marks came from ${threads} threads` : ''}` +
     `${foreign > 0 ? `; ${foreign} marks from another page or thread left out` : ''}`;
+  // The instrument's control (GPU_WAITS_IN_PLAY): without it, an instrument that sees nothing reads
+  // as a round that asks nothing. Both guards that count waits are held to it.
+  const linkTime = ownTime.get(control.link);
+  const useTime = ownTime.get(control.firstUse);
+  const seen = (time: ShareTime | undefined): number => (time && Number.isFinite(time.waited) ? time.waits : 0);
+  const instrumentLive = seen(linkTime) > 0 && seen(useTime) > 0 && unwrapped.length === 0;
+  const instrumentNotes = instrumentLive
+    ? ''
+    : `; THE INSTRUMENT IS NOT LIVE, so no wait could have been seen: its control's link made ${seen(linkTime)} calls that must wait, its first use ${seen(useTime)}` +
+      `${unwrapped.length > 0 ? `, and the context has no ${unwrapped.join(', ')} to wrap` : ''}`;
+  say(
+    instrumentLive,
+    `${label}: the instrument sees the calls that wait on the GPU process: a program of its own, off the round, linked through three in ${seen(linkTime)} of them ` +
+      `(${(linkTime?.waited ?? NaN).toFixed(1)} ms) and given its first use in ${seen(useTime)} (${(useTime?.waited ?? NaN).toFixed(1)} ms), ` +
+      `every name in GL_WAITING_CALLS wrapped${unwrapped.length > 0 ? ` but ${unwrapped.join(', ')}` : ''}` +
+      instrumentNotes,
+  );
 
   // Each frame's tick: the first begun at or after the frame's start, and inside it — the probe
   // stamps the frame just before it calls the tick (`Game`'s loop under `?perf=1`).
@@ -627,13 +693,14 @@ async function framesHeld(page: Page, label: string): Promise<void> {
   const unclocked = counted.filter((entry) => entry.tick !== null && !Number.isFinite(entry.ms)).length;
   const parts = (entry: Counted): string => `its own ${entry.thread.toFixed(1)}, waiting ${entry.gpu.toFixed(1)} in ${entry.waits} calls`;
   say(
-    frames.length > 100 && worst !== null && over === 0 && unmatched === 0 && unclocked === 0 && clockSound,
+    frames.length > 100 && worst !== null && over === 0 && unmatched === 0 && unclocked === 0 && clockSound && instrumentLive,
     `${label}: no frame from Play to home over ${FRAME_LIMIT_MS.toFixed(1)} ms (3 × the ${FRAME_BUDGET_MS.toFixed(2)} ms frame) of the main thread's own work and its waits on the GPU process: ` +
       `worst ${worst ? `${worst.ms.toFixed(1)} ms (${worst.tick?.at}; ${parts(worst)})` : 'none'}, ` +
       `p99 ${p99.toFixed(1)} ms, ${over} over, of ${frames.length} frames` +
       `${unmatched > 0 ? `; ${unmatched} with no tick recorded` : ''}` +
       `${unclocked > 0 ? `; ${unclocked} with no thread time in the trace (${marks.length} marks)` : ''}` +
       clockNotes +
+      instrumentNotes +
       `${longestWait && longestWait.gpu > 0 ? `; the longest wait ${longestWait.gpu.toFixed(1)} ms in ${longestWait.waits} calls (${longestWait.tick?.at})` : '; no wait on the GPU process'}` +
       `${byWall ? `; the wall clock's worst ${byWall.wall.toFixed(1)} ms (${byWall.tick?.at}; ${parts(byWall)})` : ''}`,
   );
@@ -659,12 +726,13 @@ async function framesHeld(page: Page, label: string): Promise<void> {
   const asking = timed.filter((share) => (ownTime.get(share.n)?.waits ?? 0) > 0);
   const asks = asking.reduce((sum, share) => sum + (ownTime.get(share.n)?.waits ?? 0), 0);
   say(
-    timed.length > 100 && unmeasured === 0 && clockSound && asks <= GPU_WAITS_IN_PLAY,
+    timed.length > 100 && unmeasured === 0 && clockSound && instrumentLive && asks <= GPU_WAITS_IN_PLAY,
     `${label}: nothing from Play to home waits on the GPU process, on any frame or in the press: ` +
       `${asks} calls that must (GL_WAITING_CALLS) in ${asking.length} of ${timed.length}` +
       `${asking[0] ? `, the first at ${asking[0].at} (${ownTime.get(asking[0].n)?.waits} calls, ${(ownTime.get(asking[0].n)?.waited ?? NaN).toFixed(1)} ms)` : ''}` +
       `${unmeasured > 0 ? `; ${unmeasured} with no thread time in the trace` : ''}` +
-      clockNotes,
+      clockNotes +
+      instrumentNotes,
   );
 }
 
