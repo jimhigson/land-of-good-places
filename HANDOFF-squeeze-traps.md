@@ -454,6 +454,26 @@ sampler. Evidence = the census red/green, written in the commit message.
 Main moved one commit (6423d6d2, #860, check scripts + vite.config, no
 overlap) — merge after the running full census, then gates.
 
+## OPEN: check at 2d5060c6 red — hotel suite (found 06:40)
+
+`pnpm run check` exit 1: check:solids core, the suite room — "no roof
+reached" (toilet privacy roof, by chain) and clause 2 (tv-body 0.67 m).
+Bisect (SOLIDS_SPACES=suite, 15 s a run): b4b5842c/34926987 11 tops;
+f170c441 onward 19. Mechanism, traced (scratch/overhop.mts, overhop2.mts):
+a census over-hop from a 1.0 m hotel circle (-609.2,1374.8) stalls at its
+edge, jumps, apex feet 2.227 > the 2.2 m partition (x=-608, half 0.25), and
+lands on it at f26 — **main lands there too** (identical to f26). Main then
+coasts off with momentum; the branch is HELD on the partition top by the
+sub-step hold: the next sub-step's centre is over the 0.11 m crack between
+the partition face (-607.75) and a circle r 0.69 top 1.858 at (-606.95,
+1373.05) -> ground = floor -> dropWedges wedge -> refused. So joinsMain fails,
+the partition becomes a region, chains reach the nook roof.
+
+**Root bug, branch-wide since 21b354db**: she cannot walk across a crack
+narrower than her between two tops (scratch/crackwalk.mts: two 0.5 m boxes,
+gap 0.11 or 0.3 -> held at the edge forever; main walks across). Fix: the
+sub-step hold must let her bridge a crack she spans onto a top within a step.
+
 ## Status
 
 - [x] root cause measured, Overseer told
