@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -309,10 +309,6 @@ export class SimPlayer {
     let groundY = reference;
     let fromX = this.position.x;
     let fromZ = this.position.z;
-    // `Player.followSample`'s piece hold, name for name: did she fit where the
-    // last piece left her?
-    this.moveProbe.set(this.position.x, groundY, this.position.z);
-    let fitsHere = !following || !this.crackRules || fitsAt(this.collision, this.moveProbe, groundY);
     const onStep = (at: Vector3): boolean => {
       const backX = fromX;
       const backZ = fromZ;
@@ -335,7 +331,7 @@ export class SimPlayer {
       // `Player.followSample`'s step-down hold, piece by piece (#843).
       this.moveProbe.set(at.x, groundY, at.z);
       const held = groundY < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, groundY, backGround) : !fitsAt(this.collision, this.moveProbe, groundY);
-      if (held && fitsHere) {
+      if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, groundY, at.z)) {
         at.x = backX;
         at.z = backZ;
         fromX = backX;
@@ -344,7 +340,6 @@ export class SimPlayer {
         reference = backReference;
         return false;
       }
-      fitsHere = !held;
       return true;
     };
     // The flight's carry is motion, not sampling, so the pre-#358 control
@@ -527,8 +522,10 @@ export class SimPlayer {
       ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
         this.walksIntoWedge(groundY))
     ) {
-      // …held where the frame began, unless she was wedged there already.
-      if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
+      // …held where the frame began, unless she was wedged there already, or
+      // the frame took her less deep into a body than it found her.
+      const gotOut = getsOut(this.collision, this.previousPosition.x, this.groundHeight, this.previousPosition.z, this.position.x, groundY, this.position.z);
+      if (!gotOut && wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;
         this.position.z = this.previousPosition.z;
         this.velocity.x = 0;

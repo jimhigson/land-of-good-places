@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -861,8 +861,6 @@ export class Player implements GameSystem {
   private moveFromX = 0;
   private moveFromZ = 0;
   private levelGroundY = 0;
-  /** Did she fit where the last piece of this frame's movement left her (`fitsAt`)? The piece hold's "unless she was squeezed already". */
-  private moveFits = true;
   private readonly moveProbe = new Vector3();
   private readonly followSample = (at: Vector3): boolean => {
     const backX = this.moveFromX;
@@ -883,15 +881,17 @@ export class Player implements GameSystem {
     if (!this.moveFollowing) return true;
     // **The step-down hold, piece by piece** (#843). A piece that steps down
     // into a crack she does not fit (`dropWedges`), or ends anywhere she does
-    // not fit where it began she did (`fitsAt`), is not taken: she is put
+    // not fit (`fitsAt`), is not taken: she is put
     // back where it began, and the rest of the frame's movement with it. The
     // hold at the end of `update` asks the frame's two ends, and at 12 fps a
     // sprint is 0.93 m a frame: up onto a knee-high wall and off its far side
     // into the 0.2 m before a bush, all between them.
+    // Unless the piece takes her less deep into what holds her than it found
+    // her (`getsOut`): any way out is hers.
     const ground = this.moveGroundY;
     this.moveProbe.set(at.x, ground, at.z);
     const held = ground < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, ground, backGround) : !fitsAt(this.collision, this.moveProbe, ground);
-    if (held && this.moveFits) {
+    if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, ground, at.z)) {
       at.x = backX;
       at.z = backZ;
       this.moveFromX = backX;
@@ -900,7 +900,6 @@ export class Player implements GameSystem {
       this.moveReference = backReference;
       return false;
     }
-    this.moveFits = !held;
     return true;
   };
   private readonly stepCeilingHere = (x: number, z: number): number =>
@@ -1378,8 +1377,6 @@ export class Player implements GameSystem {
     this.moveGroundY = this.moveReference;
     this.moveFromX = this.position.x;
     this.moveFromZ = this.position.z;
-    this.moveProbe.set(this.position.x, this.moveGroundY, this.position.z);
-    this.moveFits = !following || fitsAt(this.collision, this.moveProbe, this.moveGroundY);
     const feetNow = following ? Math.max(this.position.y, this.groundHeight) : this.position.y;
     const result = this.collision.resolveMovement(
       this.position,
@@ -1894,14 +1891,18 @@ export class Player implements GameSystem {
     // carried on over its back and down (QA on PR #742) — its seat is half a
     // metre deep, under her stopping distance; a child who lets go has
     // stopped, and walking on off it is hers to ask for.
+    //
+    // And a hold that puts her back deeper into a body than the frame took
+    // her (`getsOut`) is no hold either: the wedge's measure is blind to a
+    // body whose top is within a step, and on seed 3 it read her as clear
+    // 0.67 m inside a paddling pool's rim and put her back there every frame.
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
-    if (
-      !this.airborne &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
-        coastingOff ||
-        this.walksIntoWedge(groundY))
-    ) {
-      if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
+    const intoWedge =
+      (groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight)) ||
+      this.walksIntoWedge(groundY);
+    if (!this.airborne && (intoWedge || coastingOff)) {
+      const gotOut = !coastingOff && getsOut(this.collision, this.previousPosition.x, this.groundHeight, this.previousPosition.z, this.position.x, groundY, this.position.z);
+      if (!gotOut && wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;
         this.position.z = this.previousPosition.z;
         this.velocity.x = 0;

@@ -5,7 +5,7 @@ import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS } from '../core/constants';
 import { planetRadiusAt, yAtRadius } from './terrain';
 import { SPACE_GARDEN, spaceAt } from './spaces';
 import { FOOT_HALF_WIDTH } from './measuredTop';
-import { coreDistance, makeCore, nearestClearPoint, setPoint, setRect, setSegment, type Core, type Squeeze } from './squeeze';
+import { CLEAR_EPSILON, coreDistance, makeCore, nearestClearPoint, setPoint, setRect, setSegment, type Core, type Squeeze } from './squeeze';
 
 /**
  * Deliberately simple solid-object handling.
@@ -3500,6 +3500,7 @@ export class CollisionWorld {
     onTop = Number.NaN,
     accept?: (x: number, z: number) => boolean,
     leanCeiling?: StepCeiling,
+    pathFeetY = Number.NaN,
   ): number {
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
     const px = position.x;
@@ -3507,6 +3508,15 @@ export class CollisionWorld {
     const leanHere = leanCeiling ? leanCeiling(px, pz) : -Infinity;
     const holds = (solid: Readonly<SolidHeights>): boolean =>
       contactWith(solid, position, clearance, stepHere, moverHeight, feetY, anyWidth) === 'solid' && !leansOn(solid, px, pz, leanHere);
+    // From above: the way out is asked of what held her where she came from.
+    const fromAbove = Number.isFinite(pathFeetY);
+    const pathProbe = this.squeezePathProbe.set(px, pathFeetY, pz);
+    const pathLean = fromAbove && leanCeiling ? leanCeiling(px, pz) + (pathFeetY - feetY) : -Infinity;
+    const pathHolds = (solid: Readonly<SolidHeights>): boolean =>
+      contactWith(solid, pathProbe, clearance, -Infinity, moverHeight, pathFeetY, anyWidth) === 'solid' && !leansOn(solid, px, pz, pathLean);
+    const paths = this.squeezePaths;
+    let m = 0;
+    const pathCore = (): Core => (paths[m] ??= makeCore());
     const gathered = this.gatherNear(px, pz, radius + reach);
     const circles = gathered ? this.nearCircles : this.circles;
     const walls = gathered ? this.nearWalls : this.walls;
@@ -3516,7 +3526,11 @@ export class CollisionWorld {
     let n = 0;
     let k = 0;
     const solidCore = (): Core => (solids[n] ??= makeCore());
-    const keepInCore = (): Core => (keepIns[k] ??= makeCore());
+    const keepInSolids = this.squeezeKeepInSolids;
+    const keepInCore = (solid: Readonly<SolidHeights>): Core => {
+      keepInSolids[k] = solid;
+      return (keepIns[k] ??= makeCore());
+    };
     const standing = !Number.isNaN(onTop);
     const topHere = (solid: Readonly<SolidHeights>): boolean => {
       if (!standing || !solid.topIsAbsolute || !standableTop(solid)) return false;
@@ -3530,9 +3544,13 @@ export class CollisionWorld {
         setPoint(solidCore(), cx, cz, r);
         n += 1;
       }
+      if (fromAbove && Math.hypot(px - cx, pz - cz) - r < reach && pathHolds(circle)) {
+        setPoint(pathCore(), circle.x + sectionShiftX(circle, pathFeetY), circle.z + sectionShiftZ(circle, pathFeetY), r);
+        m += 1;
+      }
       if (topHere(circle)) {
         const half = Number.isNaN(circle.topHalf) ? circle.radius : Math.min(circle.radius, circle.topHalf);
-        setPoint(keepInCore(), circle.x + sectionShiftX(circle, onTop), circle.z + sectionShiftZ(circle, onTop), Math.max(half - KEEP_IN_INSET, 0));
+        setPoint(keepInCore(circle), circle.x + sectionShiftX(circle, onTop), circle.z + sectionShiftZ(circle, onTop), Math.max(half - KEEP_IN_INSET, 0));
         k += 1;
       }
     }
@@ -3543,11 +3561,18 @@ export class CollisionWorld {
       const core = solidCore();
       setSegment(core, wall.x1 + sx, wall.z1 + sz, wall.x2 + sx, wall.z2 + sz, r);
       if (coreDistance(core, px, pz) - r < reach && holds(wall)) n += 1;
+      if (fromAbove && pathHolds(wall)) {
+        const path = pathCore();
+        const qx = sectionShiftX(wall, pathFeetY);
+        const qz = sectionShiftZ(wall, pathFeetY);
+        setSegment(path, wall.x1 + qx, wall.z1 + qz, wall.x2 + qx, wall.z2 + qz, r);
+        if (coreDistance(path, px, pz) - r < reach) m += 1;
+      }
       if (topHere(wall)) {
         const tx = sectionShiftX(wall, onTop) + wall.topShiftX;
         const tz = sectionShiftZ(wall, onTop) + wall.topShiftZ;
         const half = Number.isNaN(wall.topHalf) ? wall.halfThickness : Math.min(wall.halfThickness, wall.topHalf);
-        setSegment(keepInCore(), wall.x1 + tx, wall.z1 + tz, wall.x2 + tx, wall.z2 + tz, Math.max(half - KEEP_IN_INSET, 0));
+        setSegment(keepInCore(wall), wall.x1 + tx, wall.z1 + tz, wall.x2 + tx, wall.z2 + tz, Math.max(half - KEEP_IN_INSET, 0));
         k += 1;
       }
     }
@@ -3558,10 +3583,15 @@ export class CollisionWorld {
       const core = solidCore();
       setRect(core, box.cx + sx, box.cz + sz, box.halfX, box.halfZ, box.cos, box.sin, r);
       if (coreDistance(core, px, pz) - r < reach && holds(box)) n += 1;
+      if (fromAbove && pathHolds(box)) {
+        const path = pathCore();
+        setRect(path, box.cx + sectionShiftX(box, pathFeetY), box.cz + sectionShiftZ(box, pathFeetY), box.halfX, box.halfZ, box.cos, box.sin, r);
+        if (coreDistance(path, px, pz) - r < reach) m += 1;
+      }
       if (topHere(box)) {
         const inset = Math.max(KEEP_IN_INSET - box.rounding, 0);
         setRect(
-          keepInCore(),
+          keepInCore(box),
           box.cx + sectionShiftX(box, onTop),
           box.cz + sectionShiftZ(box, onTop),
           Math.max(box.halfX - inset, 0),
@@ -3577,6 +3607,7 @@ export class CollisionWorld {
     const squeeze = this.squeeze;
     squeeze.solidCount = n;
     squeeze.keepInCount = k;
+    squeeze.pathCount = fromAbove ? m : -1;
     // The park edge, where it pushes: the half-plane its gradient says is in
     // (`resolveAmong`'s own reading of it).
     const edgeGap = this.boundaryShortfall(px, pz, radius);
@@ -3595,10 +3626,11 @@ export class CollisionWorld {
     const edged = !Number.isNaN(squeeze.edgeNeed);
     squeeze.accept = (x, z) =>
       (edged || this.clearOfBoundary(x, z, radius)) &&
-      (!standing || Math.abs(this.highestTopAt(x, z, onTop + TOP_MATCH) - onTop) <= TOP_MATCH) &&
+      (!standing || !Number.isNaN(this.standTopOnKeepIn(x, z, k))) &&
       (accept ? accept(x, z) : true);
     const found = nearestClearPoint(px, pz, reach, squeeze, out);
     squeeze.accept = undefined;
+    this.standTop = standing && Number.isFinite(found) ? this.standTopOnKeepIn(out.x, out.z, k) : Number.NaN;
     return found;
   }
 
@@ -3620,9 +3652,43 @@ export class CollisionWorld {
     position.z += (this.squeezeTarget.z - position.z) * t;
   }
 
+  /**
+   * **The top `(x, z)` is a stand on, of {@link nearestClear}'s first `count`
+   * keep-ins** — inside it, and its top the highest there, by
+   * {@link highestTopAt}'s own rule; `NaN` where it is none. Each top is read *here*, never carried
+   * from where she was: a garden top holds one radius from the planet's
+   * centre, so its height moves with the ground's curve (0.06 m in half a
+   * metre, 25 m out on a 220 m sphere), and a height asked of her centre
+   * matched no top anywhere else — every stand in the garden failed, and she
+   * came down into a ring of bushes on seed 5 that she fits nowhere in.
+   */
+  private standTopOnKeepIn(x: number, z: number, count: number): number {
+    let best = Number.NaN;
+    for (let i = 0; i < count; i += 1) {
+      const core = this.squeezeKeepIns[i] as Core;
+      if (coreDistance(core, x, z) > core.reach + CLEAR_EPSILON) continue;
+      const top = solidTopAt(this.squeezeKeepInSolids[i] as Readonly<SolidHeights>, x, z);
+      if (!Number.isFinite(top) || !(Number.isNaN(best) || top > best)) continue;
+      if (Math.abs(this.highestTopAt(x, z, top + TOP_MATCH) - top) <= TOP_MATCH) best = top;
+    }
+    return best;
+  }
+
+  /**
+   * The top the last {@link nearestClear} asked with `onTop` stood her on,
+   * read where it stood her (`NaN` if it found no stand) — the height to put
+   * her feet at, which on a garden top is not quite the height asked.
+   */
+  standTop = Number.NaN;
+
   /** {@link nearestClear}'s solids, keep-ins and question, reused call to call. */
   private readonly squeezeSolids: Core[] = [];
   private readonly squeezeKeepIns: Core[] = [];
+  /** What a way out from above must go through nothing of ({@link nearestClear}'s `pathFeetY`), and the height it asks at. */
+  private readonly squeezePaths: Core[] = [];
+  private readonly squeezePathProbe = new Vector3();
+  /** The solid each of {@link squeezeKeepIns} is the top of, index for index. */
+  private readonly squeezeKeepInSolids: Readonly<SolidHeights>[] = [];
   private readonly squeeze: Squeeze = {
     solids: this.squeezeSolids,
     solidCount: 0,
@@ -3632,6 +3698,8 @@ export class CollisionWorld {
     edgeZ: 0,
     edgeNeed: Number.NaN,
     accept: undefined,
+    paths: this.squeezePaths,
+    pathCount: -1,
   };
 
   /** Scratch {@link gatherNear} fills: reused by every call, never handed out past the query that filled it. */

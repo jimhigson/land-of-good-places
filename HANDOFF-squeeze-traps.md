@@ -162,6 +162,42 @@ a skip; run-up starts inside a solid are counted on stderr.
   `settlesWedged` is gone.
 - Player.followSample / SimPlayer: the step-down hold rides each sub-step.
 
+
+## Park census (scratch/census2.mts — becoming the invariant)
+
+Garden only, static solids. Every pair of solids pressing on her from
+opposite sides (normals more than 120° apart) with her centre clear of both,
+merged within 0.5 m: ~600-700 reachable gaps a seed. From 8 bearings at
+2.2 m, a start that is standable and on the entrance's nav flood: sprint at
+the gap, and sprint with a hop at 1.2 m; settle 0.5 s; then she must be in
+nothing (bodyDepth <= 0.01) and get 0.5 m away sprinting, or sprinting with a
+jump, in one of 8 directions. ~30 s a seed.
+
+Main c5fffc36: seed 5 33 findings, seed 3 34. Branch before the fixes below:
+1-15 a seed (108 over 16 seeds).
+
+Found and fixed by it (all real, all on the branch):
+1. **Stands never worked in the garden.** `nearestClear`'s `onTop` matched a
+   top's height read at her centre against `highestTopAt` at the candidate;
+   garden tops are radial (220 m sphere), so 0.5 m away the height differs
+   by 0.06. Now a stand is matched by the keep-in's own solid, read at the
+   candidate (`standTopOnKeepIn`), and `standOn` returns the top's height
+   there (`collision.standTop`).
+2. **Coming down into a crack with nothing to stand on** (a fence's narrow
+   rail beside a bridge arch; a ring of bush, wall and post 3 mm too small):
+   `crackFloor` now slides her off it (`slideOff`): the nearest point clear
+   all the way down, by a way clear at the height she came from
+   (`nearestClear`'s new `pathFeetY`; `squeeze.ts`'s `paths`).
+3. **The end-of-frame hold put her back 0.67 m inside a paddling pool rim**
+   every frame the escort took her out: its "unless wedged already" used
+   wedgeDepth, which exempts a top within a step. Now also exempt when the
+   frame took her less deep into a body (`getsOut`).
+
+Open (as of this note): bridge parapet hops (most seeds), fence + bridge arch,
+bush + garden wall hops, fairy pole + fence. A walk into a stone garden wall
+(shifted drawn top) lets her 0.83 m into its body while stepping (main: 0.61
+after rest).
+
 ## Status
 
 - [x] root cause measured, Overseer told

@@ -150,6 +150,29 @@ export function fitsAt(collision: CollisionWorld, probe: Vector3, feetY: number)
   return Number.isFinite(collision.nearestClear(probe, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, undefined, lean));
 }
 
+/** Scratch bodies for {@link getsOut}. */
+const outFrom = new Vector3Impl();
+const outTo = new Vector3Impl();
+
+/**
+ * **Does going from `(fromX, fromZ)`, feet at `fromY`, to `(toX, toZ)`, feet
+ * at `toY`, take her less deep into what holds her** ({@link bodyDepth})?
+ * The holds' "any way out is hers": a hold that puts her back deeper into a
+ * body than the move took her is no hold. Asked by the body, never by the
+ * wedge's step-exempt measure — on seed 3 she stood 0.67 m inside a paddling
+ * pool's rim, its top just within a step of her feet where she stood and
+ * just past one a hand's breadth on, and the hold put her back on every frame
+ * her way out took her the hand's breadth.
+ */
+export function getsOut(collision: CollisionWorld, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number): boolean {
+  const before = bodyDepth(collision, outFrom.set(fromX, fromY, fromZ), fromY);
+  if (before <= CLEAR_EPSILON) return false;
+  return bodyDepth(collision, outTo.set(toX, toY, toZ), toY) < before - GETTING_OUT;
+}
+
+/** How much less deep a move must leave her to be a way out, metres: float noise. */
+const GETTING_OUT = 1e-4;
+
 /** Scratch body for {@link dropWedges}. */
 const dropProbe = new Vector3Impl();
 
@@ -197,23 +220,24 @@ const STAND_REACH = PLAYER_RADIUS + 0.05;
  * **A stand on a top at `top` that she has come down on** — the nearest
  * place her centre is over a top that high, clear there of everything that
  * holds her ({@link bodyDepth}'s rule), got to by a way that touches nothing
- * (`CollisionWorld.nearestClear`'s `onTop`). Moves `position` there and says
- * so; leaves her be, and says not, where there is none within
- * {@link STAND_REACH}.
+ * (`CollisionWorld.nearestClear`'s `onTop`). Moves `position` there and
+ * returns the top's height *there* (a garden top follows the planet's curve,
+ * so it is not quite `top`); leaves her be, and returns `null`, where there is
+ * none within {@link STAND_REACH}.
  *
  * A perch held up by nothing but her body's edge is no stand: every step off
  * it is a drop into the crack beside it, which the step-down hold refuses, and
  * she stood frozen on the railway fence's top beside a stopped carriage, 8 of
  * 8 ways, with nothing to rescue her because nothing held her (#849).
  */
-function standOn(collision: CollisionWorld, position: Vector3, top: number): boolean {
+function standOn(collision: CollisionWorld, position: Vector3, top: number): number | null {
   standProbe.set(position.x, top, position.z);
   const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, top);
   const away = collision.nearestClear(standProbe, PLAYER_RADIUS, STAND_REACH, fitTarget, 0, undefined, KID_HEIGHT, top, false, top, top, undefined, lean);
-  if (!Number.isFinite(away)) return false;
+  if (!Number.isFinite(away)) return null;
   position.x = fitTarget.x;
   position.z = fitTarget.z;
-  return true;
+  return collision.standTop;
 }
 
 /** Scratch body for {@link liftOutOfSqueeze}. */
@@ -236,9 +260,10 @@ export function liftOutOfSqueeze(collision: CollisionWorld, position: Vector3, h
     // Only what this flight came down past: never up onto a pylon she was
     // never over (seed 5: a ring of bushes round the Sky Cruiser's pylon).
     if (top > highest + JUMP_CLEARANCE_GRACE) break;
-    if (!standOn(collision, position, top)) continue;
-    position.y = top;
-    return top;
+    const stood = standOn(collision, position, top);
+    if (stood === null) continue;
+    position.y = stood;
+    return stood;
   }
   return null;
 }
@@ -274,21 +299,70 @@ const crackProbe = new Vector3Impl();
  */
 export function crackFloor(collision: CollisionWorld, position: Vector3, fromY: number, toY: number, groundY: number): number | null {
   // The tops she has just come down past — clear of her feet at the frame's
-  // start (within the clearance grace), holding her now. Only as she passes
-  // one is there a choice to make: once she is below, it is the drop's.
+  // start (within the clearance grace), holding her now. As she passes one
+  // there is a choice to make: stand on it, or come down past it.
   const ceiling = fromY + JUMP_CLEARANCE_GRACE;
   const highest = collision.highestTopReached(position.x, position.z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, ceiling);
-  if (!Number.isFinite(highest) || highest <= groundY) return null;
-  // Would she fit where this fall ends?
-  crackProbe.set(position.x, toY, position.z);
-  if (fitsAt(collision, crackProbe, toY) && !dropWedges(collision, position.x, position.z, groundY, toY)) return null;
-  const tops = collision.topsReached(position.x, position.z, PLAYER_RADIUS, Math.max(toY + JUMP_CLEARANCE_GRACE, groundY));
-  for (let i = tops.length - 1; i >= 0; i -= 1) {
-    const top = tops[i] as number;
-    if (top > ceiling) continue;
-    if (standOn(collision, position, top)) return top;
+  if (Number.isFinite(highest) && highest > groundY) {
+    // Would she fit where this fall ends?
+    crackProbe.set(position.x, toY, position.z);
+    if (fitsAt(collision, crackProbe, toY) && !dropWedges(collision, position.x, position.z, groundY, toY)) return null;
+    const tops = collision.topsReached(position.x, position.z, PLAYER_RADIUS, Math.max(toY + JUMP_CLEARANCE_GRACE, groundY));
+    for (let i = tops.length - 1; i >= 0; i -= 1) {
+      const top = tops[i] as number;
+      if (top > ceiling) continue;
+      const stood = standOn(collision, position, top);
+      if (stood !== null) return stood;
+    }
+  } else {
+    // Nothing she could stand on passed — a fence's narrow rail, a pool's rim
+    // — and still a crack is a crack: clear where this frame began and over
+    // one now, she slides off it below.
+    if (toY <= groundY) return null;
+    if (bodyDepth(collision, crackProbe.set(position.x, fromY, position.z), fromY) > CLEAR_EPSILON) return null;
+    if (!dropWedges(collision, position.x, position.z, groundY, toY)) return null;
   }
+  slideOff(collision, position, fromY, toY, groundY);
   return null;
+}
+
+/** Scratch body for {@link slideOff}. */
+const slideProbe = new Vector3Impl();
+
+/**
+ * **Off a crack she is coming down into, with no top to come down on**: the
+ * nearest place at `toY` she is clear of everything all the way down to
+ * `groundY`, got to by a way clear where she came from (`fromY`) — over what
+ * holds her only below it, as a body coming down past a hedge's crown slides
+ * off it. Moves `position` there and says so; leaves her be, and says not,
+ * where there is none within {@link FIT_REACH}.
+ *
+ * Without it a hop over the railway fence came down into the slot between it
+ * and a bridge's arch, the fence's rail too narrow to stand on and the arch
+ * at her head, and stood there 0.38 m inside the fence (seed 5, and most
+ * bridges on most seeds); and a jump past a lamp post came down into a ring
+ * of bush, wall and post 3 mm too small for her.
+ */
+function slideOff(collision: CollisionWorld, position: Vector3, fromY: number, toY: number, groundY: number): boolean {
+  slideProbe.set(position.x, toY, position.z);
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, toY);
+  const clearDown = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, groundY);
+  const away = collision.nearestClear(slideProbe, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
+  if (!Number.isFinite(away) || away <= 0) return false;
+  position.x = fitTarget.x;
+  position.z = fitTarget.z;
+  return true;
+}
+
+/** Scratch body for {@link clearAllTheWayDown}. */
+const downProbe = new Vector3Impl();
+
+/** Is a body at `(x, z)` clear of everything ({@link bodyDepth}) at every height from `fromY` down to `groundY`, a {@link DROP_STAGE} at a time? */
+function clearAllTheWayDown(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
+  for (let y = fromY; ; y = Math.max(groundY, y - DROP_STAGE)) {
+    if (bodyDepth(collision, downProbe.set(x, y, z), y) > CLEAR_EPSILON) return false;
+    if (y <= groundY) return true;
+  }
 }
 
 /**

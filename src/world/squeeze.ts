@@ -370,6 +370,15 @@ export interface Squeeze {
   edgeZ: number;
   edgeNeed: number;
   accept: ((x: number, z: number) => boolean) | undefined;
+  /**
+   * What the way out must go through nothing of, where that is not
+   * {@link solids}: `pathCount` of `paths`, or — `pathCount` negative — the
+   * solids themselves. A body coming down has a way from above: clear at the
+   * height she came from, she may go over what holds her only below it
+   * (`standing.ts`'s `crackFloor`).
+   */
+  readonly paths: readonly Core[];
+  pathCount: number;
 }
 
 const depthAtStart: number[] = [];
@@ -384,8 +393,10 @@ const normalAtStartZ: number[] = [];
  */
 export function nearestClearPoint(px: number, pz: number, reach: number, squeeze: Readonly<Squeeze>, out: { x: number; z: number }): number {
   const { solids, solidCount, keepIns, keepInCount, edgeX, edgeZ, edgeNeed, accept } = squeeze;
-  for (let k = 0; k < solidCount; k += 1) {
-    const core = solids[k] as Core;
+  const pathCores = squeeze.pathCount < 0 ? solids : squeeze.paths;
+  const pathCount = squeeze.pathCount < 0 ? solidCount : squeeze.pathCount;
+  for (let k = 0; k < pathCount; k += 1) {
+    const core = pathCores[k] as Core;
     depthAtStart[k] = core.reach - coreDistance(core, px, pz);
     coreNormal(core, px, pz);
     normalAtStartX[k] = normalScratch.x;
@@ -410,8 +421,8 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
     const mz = qz - pz;
     if (edged && mx * edgeX + mz * edgeZ < edgeNeed - CLEAR_EPSILON) return false;
     const length = Math.hypot(mx, mz);
-    for (let k = 0; k < solidCount; k += 1) {
-      const core = solids[k] as Core;
+    for (let k = 0; k < pathCount; k += 1) {
+      const core = pathCores[k] as Core;
       if ((depthAtStart[k] as number) > CLEAR_EPSILON) {
         // In it already: the way out may not take her deeper.
         if (mx * (normalAtStartX[k] as number) + mz * (normalAtStartZ[k] as number) < -1e-9 * Math.max(length, 1)) return false;
