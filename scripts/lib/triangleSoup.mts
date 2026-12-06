@@ -13,11 +13,17 @@
  *
  * What counts as drawn is `drawnTops.mts`'s `drawnMeshName`, asked here, not
  * restated — plus one more rule of this soup's own: the terrain, which is the
- * ground every collider stands on, not part of any of them. A mesh drawn
- * other than by its raw geometry (skinned, batched, morphed, or drawing only a
- * part of its geometry) would be read wrongly by this soup and is refused
- * outright, so the first such mesh is loud rather than silently mismeasured
- * (#834 review: none is drawn in the park today).
+ * ground every collider stands on, not part of any of them.
+ *
+ * A **skinned or morphed** mesh is read as drawn: every vertex through
+ * `getVertexPosition`, which poses it by its bones (their world matrices,
+ * which `updateMatrixWorld` has just refreshed) and its morph influences —
+ * the same reader as `measuredTop.ts`'s `measureTop`. The first one in a park
+ * was the Keeb-Kerb pet (#801): the glb figure, skinned, stood on a corridor
+ * plinth and wandering the arcade. A mesh drawn other than by its geometry in
+ * any other way (batched, or drawing only part of its geometry) would be read
+ * wrongly and is refused outright, so the first such mesh is loud rather than
+ * silently mismeasured.
  *
  * Normals are each triangle's own, from its world-space winding, with a
  * mirrored instance's winding put back; "up-facing" therefore means the
@@ -27,20 +33,23 @@ import { type BufferGeometry, type InstancedMesh, Matrix4, type Mesh, type Objec
 import { drawnMeshName } from './drawnTops.mts';
 
 /**
- * Why `mesh` would be read wrongly as raw geometry, or `null`: what the soup
- * reads is each mesh's position attribute through its world matrix, and these
- * draw something else.
+ * Why `mesh` would be read wrongly, or `null`: what the soup reads is each
+ * mesh's vertices as drawn — posed, if it is skinned or morphed
+ * ({@link isPosed}) — through its world matrix, and these draw something else.
  */
 function notRawGeometry(mesh: Mesh): string | null {
-  const flags = mesh as unknown as { isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
-  if (flags.isSkinnedMesh) return 'a skinned mesh (drawn posed by its bones, read here at its bind pose)';
+  const flags = mesh as unknown as { isBatchedMesh?: boolean };
   if (flags.isBatchedMesh) return 'a batched mesh (drawn as its instances, read here as one geometry)';
   const geometry: BufferGeometry = mesh.geometry;
-  if ((geometry.morphAttributes['position']?.length ?? 0) > 0) return 'a morphed mesh (its morph targets are not read here)';
   const index = geometry.getIndex();
   const total = index ? index.count : (geometry.getAttribute('position')?.count ?? 0);
   if (geometry.drawRange.start > 0 || geometry.drawRange.count < total) return `a mesh drawing ${geometry.drawRange.count} of its ${total} vertices from ${geometry.drawRange.start} (read here whole)`;
   return null;
+}
+
+/** Is `mesh` drawn other than as its stored positions — posed by bones or bent by morph targets? */
+function isPosed(mesh: Mesh): boolean {
+  return (mesh as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh === true || (mesh.geometry.morphAttributes['position']?.length ?? 0) > 0;
 }
 
 const CELL = 1;
@@ -108,13 +117,18 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
     const id = names.length;
     names.push(name);
     const count = index ? index.count : position.count;
+    // As drawn: posed through `getVertexPosition` (bones, morphs) when it is,
+    // else straight off the attribute, which is the same answer, faster.
+    const read = isPosed(mesh)
+      ? (i: number, target: Vector3): Vector3 => mesh.getVertexPosition(i, target).applyMatrix4(matrix)
+      : (i: number, target: Vector3): Vector3 => target.fromBufferAttribute(position, i).applyMatrix4(matrix);
     for (let i = 0; i + 2 < count; i += 3) {
       const ia = index ? index.getX(i) : i;
       const ib = index ? index.getX(i + 1) : i + 1;
       const ic = index ? index.getX(i + 2) : i + 2;
-      a.fromBufferAttribute(position, ia).applyMatrix4(matrix);
-      b.fromBufferAttribute(position, flip ? ic : ib).applyMatrix4(matrix);
-      c.fromBufferAttribute(position, flip ? ib : ic).applyMatrix4(matrix);
+      read(ia, a);
+      read(flip ? ic : ib, b);
+      read(flip ? ib : ic, c);
       n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
       const area = n.length();
       if (!(area > 1e-10)) continue;

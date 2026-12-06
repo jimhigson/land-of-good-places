@@ -40,7 +40,13 @@ import { VERSION_FILE_PATH } from '../src/version-file';
  *   npm run check:live-version                  # expect the remote default branch head
  *   npm run check:live-version -- --expect=<sha>
  *   EXPECTED_VERSION=<sha> npm run check:live-version
+ *   EXPECTED_VERSION=<sha> ALSO_ACCEPT='<sha> <sha>' npm run check:live-version
  *   LIVE_VERSION_TIMEOUT_MS=30000 npm run check:live-version
+ *
+ * `ALSO_ACCEPT` names later commits on the default branch whose deploys may
+ * already have landed by the time this asks. `scripts/live-version-wait.mts`
+ * supplies both values in the workflow (#858). A site serving a later commit is
+ * ahead of the one expected, not behind it.
  */
 
 const NAME = 'check:live-version';
@@ -125,6 +131,15 @@ function expectedVersion(): { sha: string; source: string } {
   return { sha, source: 'git ls-remote origin HEAD' };
 }
 
+/**
+ * Later commits the site may serve instead of {@link expectedVersion}'s. Only
+ * read alongside a pinned expectation: an expectation re-read from the remote
+ * is already the newest commit.
+ */
+function alsoAccepted(): readonly string[] {
+  return (process.env.ALSO_ACCEPT ?? '').split(/[\s,]+/).filter((sha) => sha.length > 0);
+}
+
 const TIMEOUT_MS = Number(process.env.LIVE_VERSION_TIMEOUT_MS ?? 180_000);
 const INTERVAL_MS = Number(process.env.LIVE_VERSION_INTERVAL_MS ?? 10_000);
 
@@ -154,6 +169,9 @@ async function readLiveVersion(url: string): Promise<Reading> {
 const host = liveHost();
 const url = `https://${host}${VERSION_FILE_PATH}`;
 let expected = expectedVersion();
+const later = expected.source === REMOTE_HEAD ? [] : alsoAccepted();
+/** Is `version` a commit the site may rightly be serving? */
+const acceptable = (version: string | undefined): boolean => version !== undefined && (version === expected.sha || later.includes(version));
 
 const startedAt = Date.now();
 let attempts = 0;
@@ -165,14 +183,14 @@ let last: Reading = {};
 // window before calling it: a check that fails while the answer is still on its
 // way is a flaky check, and flaky is failing (CLAUDE.md).
 //
-// The much longer wait — a deploy still grinding through the 46-step build gate,
-// during which main is *correctly* ahead of live for tens of minutes — is not
-// handled here. `.github/workflows/live-version.yml` waits that out before it
-// ever starts this script.
+// The much longer wait, while CI on main is still on its way to the deploy job and
+// main is *correctly* ahead of live for tens of minutes, is not handled here.
+// `scripts/live-version-wait.mts` waits that out first, in
+// `.github/workflows/live-version.yml`, and pins the commit to expect.
 for (;;) {
   attempts++;
   last = await readLiveVersion(url);
-  if (last.version === expected.sha) break;
+  if (acceptable(last.version)) break;
   const elapsed = Date.now() - startedAt;
   if (elapsed + INTERVAL_MS > TIMEOUT_MS) break;
   process.stderr.write(
@@ -194,15 +212,21 @@ const elapsedS = (elapsedMs / 1000).toFixed(1);
 /** How long publishing takes once the build has passed (DEPLOY_NOTES.md: "about 40 seconds"). */
 const TYPICAL_PUBLISH_MS = 40_000;
 
-if (last.version === expected.sha) {
+if (acceptable(last.version) && last.version !== expected.sha) {
   console.log(
-    `${NAME}: ${host} is serving ${expected.sha} — the head of the default branch ` +
+    `${NAME}: ${host} is serving ${last.version}, a later commit on the default branch than the ` +
+      `${expected.sha} expected (via ${expected.source}), whose deploy landed first. Agreed after ${attempts} attempt(s), ${elapsedS} s.`,
+  );
+} else if (last.version === expected.sha) {
+  console.log(
+    `${NAME}: ${host} is serving ${expected.sha} — ${expected.source === REMOTE_HEAD ? 'the head of the default branch' : 'the commit expected'} ` +
       `(via ${expected.source}). Agreed after ${attempts} attempt(s), ${elapsedS} s.`,
   );
 } else {
   console.error(`${NAME}: FAILED — the live site is not serving the newest commit.`);
   console.error(`  live (${url}): ${last.version ?? `unreadable — ${last.problem}`}`);
   console.error(`  wanted:        ${expected.sha}  (from ${expected.source})`);
+  if (later.length > 0) console.error(`  or any later:  ${later.join(' ')}  (ALSO_ACCEPT)`);
   // Say honestly how long it actually waited. Quoting "well past the ~40 s
   // publishing takes" after a 25 s run — which a shortened
   // `LIVE_VERSION_TIMEOUT_MS` makes easy — would be a claim the run does not

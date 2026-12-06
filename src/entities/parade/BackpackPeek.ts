@@ -3,7 +3,7 @@ import { clamp01 } from '../../core/mathUtils';
 import { disposeTree } from '../../art/style/materials';
 import { visiblePoints } from '../../art/style/measure';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
-import { shopItem } from '../../world/building/shops/catalogue';
+import { modelReady, shopItem } from '../../world/building/shops/catalogue';
 
 /**
  * "They stick their heads out of the top from time to time." — GAME_DESIGN.md
@@ -187,6 +187,14 @@ export class BackpackPeek {
 
     const item = shopItem(id);
     if (!item) {
+      this.advance('waiting');
+      return;
+    }
+    // A body that is still a file on its way (Keeb-Kerb's) peeks out next
+    // time instead. Asking for it here is enough: the parade, which owns
+    // reporting a companion whose body will not load, says so if it fails.
+    if (!modelReady(item)) {
+      item.body?.load().catch(() => undefined);
       this.advance('waiting');
       return;
     }

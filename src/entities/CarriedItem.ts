@@ -2,7 +2,7 @@ import type { Group } from 'three';
 import { clamp01 } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
 import type { AssetHandle } from '../art/style/asset';
-import { shopItem } from '../world/building/shops/catalogue';
+import { modelReady, shopItem } from '../world/building/shops/catalogue';
 import { gameStore, type GameState } from '../state';
 
 /**
@@ -43,6 +43,7 @@ export class CarriedItem {
 
   private handle: AssetHandle | null = null;
   private currentUid: string | null = null;
+  private disposed = false;
   private scale = 1;
   private pop = 1;
   /** See {@link setVisible} — kept here so a swap mid-munch stays hidden too. */
@@ -97,6 +98,7 @@ export class CarriedItem {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.unsubscribe();
     this.clear();
   }
@@ -115,6 +117,20 @@ export class CarriedItem {
     if (owned.kind === 'balloon') return;
     const item = shopItem(owned.id);
     if (!item) return;
+    // Held before its body has loaded (Keeb-Kerb's is a lazy file): it is in
+    // her hand the moment it lands. The parade, which owns reporting a body
+    // that will not load, says so if it fails.
+    if (!modelReady(item)) {
+      const uid = owned.uid;
+      this.currentUid = null;
+      item.body?.load().then(
+        () => {
+          if (!this.disposed && gameStore.get().carriedUid === uid) this.sync(gameStore.get());
+        },
+        () => undefined,
+      );
+      return;
+    }
 
     const handle = item.model();
     handle.root.name = item.id;

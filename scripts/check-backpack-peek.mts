@@ -27,6 +27,8 @@
  * session to spot a giant hat on a six-year-old's back.
  */
 import '../scripts/headless-canvas.mjs';
+// Keeb-Kerb's pet body is a lazy file in the browser; Node provides it (#799).
+import './lib/keebKerbPetBody.mts';
 import { visiblePoints } from '../src/art/style/measure.ts';
 import { SHOP_ITEMS, EGG_PRIZES } from '../src/world/building/shops/catalogue.ts';
 import { PEEK_HEIGHT, footprint } from '../src/entities/parade/BackpackPeek.ts';

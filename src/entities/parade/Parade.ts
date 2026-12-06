@@ -9,7 +9,8 @@ import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../wor
 
 /** Scratch for {@link Parade.nearestRiderBody}, so a per-frame call allocates nothing. */
 const SLIDE_BODY_BOX = new Box3();
-import { shopItem } from '../../world/building/shops/catalogue';
+import { modelReady, shopItem, type ShopItem } from '../../world/building/shops/catalogue';
+import type { LazyPart } from '../../world/LazyPart';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
@@ -215,6 +216,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private readonly ndc = new Vector2();
 
   private readonly unsubscribe: () => void;
+  private disposed = false;
+
+  /** Lazy bodies {@link sync} is waiting on, each re-syncing once when it lands. */
+  private readonly awaitedBodies = new Set<LazyPart<unknown>>();
+  /** The last failure reported per body, so a retry window's repeats say it once. */
+  private readonly reportedFailures = new Map<LazyPart<unknown>, unknown>();
 
   /**
    * The map a bedtime walk is routed on — issue #602, and see `bedRoute.ts`.
@@ -759,9 +766,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   followStride(): void {
     const player = this.player;
-    if (this.trail.push(player.position.x, player.position.y, player.position.z)) {
-      this.catchUpAfterTeleport();
-    }
+    // The first crumb of a run is a start, not a teleport, as far as the trail
+    // is concerned. For her line it is the same thing: she was put here, not
+    // walked here, so there is nothing behind her yet for it to stand on.
+    const starting = this.trail.empty;
+    const moved = this.trail.push(player.position.x, player.position.y, player.position.z);
+    if (moved || starting) this.catchUpAfterTeleport();
   }
 
   update(context: FrameContext): void {
@@ -877,6 +887,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.unsubscribe();
     this.peek.dispose();
     for (const member of this.members) member.dispose();
@@ -1049,8 +1060,17 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * carried by the ride. Those are the same three exclusions `update` makes
    * when it decides what a member is aiming at, read from the same fields, so
    * there is no second opinion about who is in the parade.
+   *
+   * **And the line is formed up behind her, not on her** ({@link formUpBehind},
+   * the same run her line gets when she climbs off a ride). A teleport leaves
+   * the trail one crumb long, and a line sampling a one-crumb trail puts every
+   * companion on that crumb: inside her, where nobody can see them, until she
+   * has walked their whole spacing. Measured on `/spawn?pos=0,30&pet=keebKerb`
+   * (#801): Keeb-Kerb and RiPika both at her exact feet, 0.0 m from her, for
+   * the whole 25 s she stood there.
    */
   private catchUpAfterTeleport(): void {
+    this.formUpBehind();
     for (const member of this.members) {
       if (member.onSlide || member.onSeat || member.bedSpot || member.tablePlace) continue;
       this.routes.get(member.uid)?.clear();
@@ -1244,6 +1264,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       }
       const catalogue = shopItem(item.id);
       if (!catalogue) continue;
+      // A companion whose body is a lazy file (Keeb-Kerb's) joins once it has
+      // loaded, never as a stand-in: a member is measured once, as built.
+      if (!modelReady(catalogue)) {
+        this.joinOnceLoaded(catalogue);
+        continue;
+      }
       const member = new ParadeMember(item.uid, catalogue);
       this.group.add(member.root);
       ordered.push(member);
@@ -1253,6 +1279,38 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.members.push(...ordered);
     this.spaceOut();
     this.peek.setCandidates(stowedIds(state, visible));
+  }
+
+  /**
+   * **Waits for a companion's body, then lets it join** (#799). The boot
+   * fetches the body of everything she owns alongside the game (`main.ts`), so
+   * this is the rarer road: a park built behind the bus, or a fetch that had
+   * failed. The signature already counts the companion in, so it is forgotten
+   * once the body lands (or fails), and the next sync builds — or asks again.
+   */
+  private joinOnceLoaded(item: ShopItem): void {
+    const body = item.body;
+    if (!body || this.awaitedBodies.has(body)) return;
+    this.awaitedBodies.add(body);
+    body.load().then(
+      () => {
+        this.awaitedBodies.delete(body);
+        this.reportedFailures.delete(body);
+        if (this.disposed) return;
+        this.signature = '';
+        this.sync(gameStore.get());
+      },
+      (error: unknown) => {
+        this.awaitedBodies.delete(body);
+        this.signature = '';
+        if (this.reportedFailures.get(body) === error) return;
+        this.reportedFailures.set(body, error);
+        console.error(
+          `Land of Good Places: ${item.displayName} is waiting to join her line — ${body.name} did not load; it is asked for again on the next change`,
+          error,
+        );
+      },
+    );
   }
 
   /**

@@ -71,6 +71,7 @@ import { CASTLE_INTERIOR } from '../interiors';
 import type { WayOut } from '../wayOut';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { WildPets } from './WildPets';
+import { roofHabitat } from './roofWildlife';
 import { createRoofClouds, type RoofClouds } from './roofClouds';
 
 /**
@@ -917,7 +918,7 @@ export class Building implements GameSystem {
     // the roof's *space*, 600 m along +X from the mall, rather than what hid
     // them behind a cutaway. Their positions are floor-local and unchanged by
     // that: the offset belongs to the group.
-    this.wildPets = new WildPets(CASTLE_ROOF.index, camera);
+    this.wildPets = new WildPets(roofHabitat(CASTLE_ROOF.index), camera);
     // The clouds that say how high up the roof garden is (#455). Parented to
     // the same floor group for the same reason, and given the roof's own
     // half-extents from `floors.ts` rather than a second copy of them, so a
