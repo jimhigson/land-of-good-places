@@ -127,14 +127,56 @@ async function programs(page: Page): Promise<number> {
 
 /**
  * **The longest frame she may see from Play to home**: three of the game's
- * 8.3 ms frames (`FRAME_BUDGET_MS`, 120 fps), main-thread work as `?perf=1`
- * counts it (`cpu`: the tick and its render calls). Three, as
- * `check:nav-frame` allows its own budget three times over, so that a busy
- * CI runner — a software renderer, a neighbour on the VM, a collection — does
- * not fail a build for reasons that are not this machine. What it is for is
- * the close-up's first solve landing in one frame: 161 ms on an M4 Pro (612
- * under the phone stand-in's 4x throttle) when it cast every ray at the
- * machine's 25,000 baked triangles in one go.
+ * 8.3 ms frames (`FRAME_BUDGET_MS`, 120 fps), counted as the main thread's
+ * own work on it plus its waits on the GPU process. What it is for is a frame
+ * that stops dead: the close-up's first solve landing in one (161 ms on an M4
+ * Pro, 612 under the phone stand-in's 4x throttle, when it cast every ray at
+ * the machine's 25,000 baked triangles in one go), or a program linked on a
+ * frame she can see.
+ *
+ * **Not the wall clock.** A frame was once `?perf=1`'s `cpu`, the wall time
+ * of its tick and render calls, and a shared runner neither keeps the main
+ * thread on the CPU nor its software GL keeping up. On #801's a4bcabae (CI
+ * run 47563738642, shard 11) the phone's worst frame read 25.7 ms, over, and
+ * its p99 21.4 against 10.4 on 7801d68a for the same code, while the
+ * machine's own share of those frames read 3.3 ms against 2.7: the runner had
+ * doubled the frames' wall time with the game doing no more work. So a frame
+ * is now two numbers off the trace ({@link threadTimes}):
+ *
+ * - **its own work**: the thread clock (`tts`) across its tick, her put-down
+ *   (the engine's) taken off. A runner taking the CPU away does not move it,
+ *   and nor does the thread waiting between draws for a slow GPU to catch up.
+ * - **its waits on the GPU process**: its time off the CPU inside the context
+ *   calls that block until that process answers (`GL_WAITING_CALLS`, the
+ *   list `core/perfAttribution.ts` times): a program's first use, which waits
+ *   out its link, a status query, a read-back. Each such call's wall time
+ *   less its thread time, so its own work is not counted twice. They are rare
+ *   in a round (the first uses of two or three warmed programs: 58 calls on
+ *   the desktop run), so a stall that lands in one is rare too.
+ *
+ * The thread clock alone cannot see a link at all, so the waits are added,
+ * not dropped. Three frames still: the margin for what the thread clock does
+ * count that a runner can slow, its CPU, a collection, and at 4x the
+ * throttle's spin.
+ *
+ * Proved on the dev server, M4 Pro, seed 5, 6 Dec 2026, at a498e8c7:
+ * - **Noise**: the page's renderer SIGSTOPped for 6–14 ms about every 30 ms,
+ *   by a script that SIGCONTs it after (about 1,280 stops and 12.8 s taken a
+ *   run). Main's wall-clock guard went red in 2 of 12 runs (phone 25.1 and
+ *   25.3 ms; worst 14.3–25.3 across them), this one in 0 of 12 (4.0–6.5).
+ * - **A 30 ms busy-wait** in one frame's render, outside the machine's own
+ *   work: 31.1 ms desktop, 30.7 phone, 1 over each; the share guard green.
+ * - **A program linked on a frame she can see** (a heavy fragment shader on
+ *   a copy of one of the machine's meshes): 96.4 ms desktop (its own 3.6,
+ *   waiting 92.8 in 47 calls), 89.0 phone (3.6 and 85.4). With the waits
+ *   left out, green at 4.7 and 5.1 while that frame took 101.2 and 102.5 ms
+ *   by the wall clock: the thread clock alone is blind to a link.
+ * - **Her dissolve unwarmed** (the cover's warm pass and `ModelFade.prime`
+ *   both off): three programs on the frame the fade begins, 21.9 ms desktop
+ *   (its own 7.2, waiting 14.6) and 19.5 phone, under the limit with
+ *   `programs()` red; at `CHECK_CLAW_MACHINE_THROTTLE=4`, 45.2 and 43.2 ms,
+ *   1 over each (the wall clock 45.0 and 43.3).
+ * - Unperturbed: worst 5.7 ms desktop, 5.6 phone (its own 5.1, waiting 0.5).
  */
 const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
 
@@ -167,9 +209,8 @@ const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
  * thread time in the trace fails the check rather than counting as 0, and so
  * does a run whose press was not measured. Only the thread's own work is
  * counted: a wait on the GPU process (a shader link, a read-back) would not
- * be. Seeing that is the whole frame's job, and the whole frame is still
- * held by the wall clock ({@link FRAME_LIMIT_MS}), with its three frames of
- * margin for the runner.
+ * be. Seeing that is the whole frame's job ({@link FRAME_LIMIT_MS}), which
+ * adds a frame's waits on the GPU process to its thread time.
  *
  * Proved with a noisy neighbour on demand, on the dev server, M4 Pro, seed 5,
  * 5 Dec 2026: the page's renderer was SIGSTOPped for 6–14 ms, about every
