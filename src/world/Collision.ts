@@ -3201,6 +3201,17 @@ export class CollisionWorld {
    * and a hair over the ground, was leant on all the way down a hop beside a
    * bridge's arch, and the arch's push walked her 0.36 m into it (seed 3).
    * Her feet unless given.
+   *
+   * ### `standsAt` — where a way out may end
+   *
+   * A way out of a squeeze ({@link nearestClear}) is asked only of the bodies
+   * that hold her; where it ends she must still be able to stand, which only
+   * her sampler knows. Stood on a garden wall's coping with a bush's crown in
+   * her side, the nearest place clear of the bush was beside the coping, over
+   * the wall's bare footprint — and the hold that will not walk her off a top
+   * put her back every frame, 0.48 m in the bush (seed 14, at the park's edge,
+   * where the lean draws the coping a third of a metre out). Given, a way out
+   * ends only where this says yes.
    */
   resolveMovement(
     position: Vector3,
@@ -3215,6 +3226,7 @@ export class CollisionWorld {
     feetY?: number,
     deltaY = 0,
     leanFloorY?: number,
+    standsAt?: (x: number, z: number) => boolean,
   ): Readonly<MovementResult> {
     // Her feet's travel counts only where something leans for it to carry past her.
     const rising = this.maxShear > 0 ? deltaY : 0;
@@ -3263,7 +3275,7 @@ export class CollisionWorld {
           ? this.deepestSolidOverlap(this.squeezeFrom.set(fromX, position.y, fromZ), radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans)
           : 0;
       if (squeezed > PINCH_TOLERANCE) {
-        const away = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, Number.NaN, undefined, leans);
+        const away = this.squeezeAway(position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, standsAt, leans);
         if (Number.isFinite(away)) {
           this.squeezeOut(position, away, stepDt);
           corrected = corrected || away > 0;
@@ -3274,7 +3286,7 @@ export class CollisionWorld {
             // step is not taken, and the way out is asked from where she was.
             position.x = fromX;
             position.z = fromZ;
-            const back = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, Number.NaN, undefined, leans);
+            const back = this.squeezeAway(position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, standsAt, leans);
             if (Number.isFinite(back)) this.squeezeOut(position, back, stepDt);
           }
           depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
@@ -3318,6 +3330,31 @@ export class CollisionWorld {
     out.escorting = escorting;
     out.corrected = corrected;
     return out;
+  }
+
+  /**
+   * **{@link resolveMovement}'s way out of a squeeze**, into
+   * `squeezeTarget`: on the top she stands on, if she stands on one and it
+   * has room ({@link nearestClear}'s `onTop`) — its own drawn top, shifted or
+   * not, which a way out asked only of what holds her does not know — and
+   * otherwise wherever `standsAt` allows. Infinity where neither has room.
+   */
+  private squeezeAway(
+    position: Vector3,
+    radius: number,
+    clearance: number,
+    stepCeiling: StepCeiling | undefined,
+    moverHeight: number,
+    feet: number,
+    sectionY: number,
+    standsAt: ((x: number, z: number) => boolean) | undefined,
+    leans: StepCeiling,
+  ): number {
+    if (standsAt) {
+      const onTop = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, feet, standsAt, leans);
+      if (Number.isFinite(onTop)) return onTop;
+    }
+    return this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, Number.NaN, standsAt, leans);
   }
 
   /**

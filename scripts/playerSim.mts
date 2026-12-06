@@ -379,6 +379,8 @@ export class SimPlayer {
         0,
         // `Player`'s own: in the air, leaning is judged from the ground below.
         this.airborne ? this.groundHeight : undefined,
+        // …and on her feet a way out ends where she can stand.
+        following && this.crackRules ? (x: number, z: number): boolean => this.levelWith(x, z, groundY) : undefined,
       );
     } else {
       // The whole frame in one move and one `resolve`: one sub-step of

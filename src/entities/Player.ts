@@ -905,6 +905,7 @@ export class Player implements GameSystem {
   private readonly stepCeilingHere = (x: number, z: number): number =>
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
+  private readonly levelWithMove = (x: number, z: number): boolean => this.levelWith(x, z, this.moveGroundY);
 
   /**
    * Sets the dash multiplier for this frame. See {@link travelBoost}.
@@ -1393,6 +1394,9 @@ export class Player implements GameSystem {
       // In the air, what she leans on is judged from the ground she is coming
       // down on (`resolveMovement`'s `leanFloorY`).
       following ? undefined : this.groundHeight,
+      // On her feet, a way out of a squeeze ends where she can stand, level
+      // with where she is (`resolveMovement`'s `standsAt`).
+      following ? this.levelWithMove : undefined,
     );
     this.resolvedFeet = feetNow;
     return result;
