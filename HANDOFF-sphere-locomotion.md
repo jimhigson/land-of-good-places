@@ -411,3 +411,12 @@ fragilities, not new mechanisms:
   time, with D and without); with D she ends the 12 s somewhere the train stops
   watching her during the following second. Chaotic, not root-caused.
 - s6 riders: hop from the put-down spot ends 0.62 m from the rider. Not traced.
+
+CI on e73c8379: 49 pass, 2 fail. Shard 3 runs `check:solids` clause 4 on seed 5 with the
+census. The bridge run-and-jump wedge now lands at (23.0, -3.35, -31.6) instead of
+`KNOWN_FAILURES.bridgeWedge`'s (23.57, -3.44, -31.67), which only matches within 3 cm. So
+it reads as a new wedge plus "known failure did not happen". It is the same trap, moved
+0.57 m, most likely by fix A (not bisected). I have NOT edited `KNOWN_FAILURES`: it needs
+a ruling (owner #820). Table and this note were posted as PR comment 7466782218.
+Preview (loaded headless, 200, no errors): pr-842-e73c837…/spawn?pos=-63.9,57.5&facing=45&seed=5.
+Scratch is cleaned up: the zz scripts are deleted and sphere-cmp-main2 is removed.
