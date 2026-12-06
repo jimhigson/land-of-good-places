@@ -407,12 +407,33 @@ stands her on a top over her apex (within a step) if her middle flies over
 it; that no longer happens on the way down (the apex test reports 0 such).
 Watch check:solids' "jumping on it" (engine tops) for it.
 
-Still open at 7156526e: seed 2's railway fence + boundary wall (0.450 m,
-`/spawn?pos=30.68,-11.20,60.96&seed=2`): hopped the fence into the slot
-before the boundary wall; at frame 44 she is already 0.16 m into the
-boundary wall in the air — suspect the play-bounds clamp pushing her into
-the wall. Seed 2 also a bush + wooden wall 0.290 m (sprint). Full census
-running; then SOLIDS_SKIP_CENSUS park (train clauses), core, park.
+**Backed out (27ff920a)**: the descent change. Full census with it: 6
+findings on seeds 2, 3, 5, 6, 15, two of them pockets she could no longer
+jump out of. Census settle change kept.
+
+**Census at 27ff920a (strict crackFloor, grace on the way down)**: seeds 0,
+10 clean; seed 2 one (railway fence + boundary wall 0.450 m,
+`/spawn?pos=30.68,-11.20,60.96&seed=2`: grazes the wall within the grace in
+the air, then comes straight down into the fence/wall slot — nearestClear
+finds no way out once she is below the fence top); seed 7 (fence post +
+fairy light pole 0.59, lands then held), seed 8 (parapet + fence 0.084),
+seed 11 (parapet + fence 0.274). Others not re-run since 27ff — re-census
+all 16. All 16 seeds run in test:procgen, so every finding must go.
+
+**Train clause D fixed (5e789a26)**: dropped 0.54 m inside carriage 3's
+boxes, she now goes the nearest way she fits (past the tail), not sideways
+into the slot (main wedged her there). The clause's "beside" used the
+coarse route sample (0.02 m in front of the tail when the train's refined
+measure had her behind). The refinement moved from ParkTrain.nearLine to
+TrainRoute.distanceOnLine; train and clause both ask it. Mutation red
+("moved 8.12 m while she was beside it"). Clause C (standing on it) green
+since the walk-off fix. bridgeWedge entry + exemption deleted (did not
+happen in the full census run) — #820 also deletes it: whoever lands
+second resolves.
+
+Running: full check:solids park at 5e789a26 (A: parapet walk-off wedge at
+(22.69,-43.66); B: one landing 0.15 m off its drawn top — both at 97ef009b,
+before the walk-off fix). Then core.
 
 ## Status
 
