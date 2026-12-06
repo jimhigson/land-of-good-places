@@ -1182,16 +1182,54 @@ const PINCH_TOLERANCE = 1e-4;
 
 /** `-1`, `0` or `1`: `a` before, level with, or after `b` — with infinities in their places and `NaN` level with anything. */
 function order(a: number | string | boolean, b: number | string | boolean): number {
+  // NaN (no such height) after every number, and level with itself: a
+  // comparison that calls NaN equal to everything is no order at all, and a
+  // binary insertion by it lands wherever the list's contents happen to steer.
+  const aNaN = typeof a === 'number' && Number.isNaN(a);
+  const bNaN = typeof b === 'number' && Number.isNaN(b);
+  if (aNaN || bNaN) return aNaN === bNaN ? 0 : aNaN ? 1 : -1;
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Two colliders' heights and labels, for {@link canonicalOrder}'s tie-break. */
+/** A wall's top slope, for {@link heightsOrder}: absent before any. */
+function slopeOrder(a: TopSlope | undefined, b: TopSlope | undefined): number {
+  if (!a || !b) return a === b ? 0 : a ? 1 : -1;
+  return (
+    order(a.x1, b.x1) ||
+    order(a.z1, b.z1) ||
+    order(a.dx, b.dx) ||
+    order(a.dz, b.dz) ||
+    order(a.top1, b.top1) ||
+    order(a.top2, b.top2) ||
+    order(a.radial, b.radial)
+  );
+}
+
+/**
+ * Two colliders' heights, shapes in the air and labels, for
+ * {@link canonicalOrder}'s tie-break: every field that changes how one
+ * pushes, so two that tie are two that push alike, whichever goes first.
+ */
 function heightsOrder(a: Readonly<SolidHeights>, b: Readonly<SolidHeights>): number {
   return (
     order(a.topHeight, b.topHeight) ||
     order(a.baseHeight, b.baseHeight) ||
+    order(a.topRadius, b.topRadius) ||
+    order(a.baseRadius, b.baseRadius) ||
+    slopeOrder(a.topSlope, b.topSlope) ||
+    order(a.topHalf, b.topHalf) ||
+    order(a.shearX, b.shearX) ||
+    order(a.shearZ, b.shearZ) ||
+    order(a.slopeX, b.slopeX) ||
+    order(a.slopeZ, b.slopeZ) ||
+    order(a.axisX, b.axisX) ||
+    order(a.axisY, b.axisY) ||
+    order(a.axisZ, b.axisZ) ||
     order(a.autoHoppable, b.autoHoppable) ||
     order(a.topIsAbsolute, b.topIsAbsolute) ||
+    order(a.closure, b.closure) ||
+    order(a.moving, b.moving) ||
+    order(a.navStamped, b.navStamped) ||
     order(a.hopHeight, b.hopHeight) ||
     order(a.kind, b.kind) ||
     order(a.owner, b.owner)
@@ -1222,7 +1260,12 @@ const canonicalOrder = {
     order(a.topShiftX, b.topShiftX) ||
     order(a.topShiftZ, b.topShiftZ) ||
     heightsOrder(a, b),
+  // A body that moves goes after everything that stands still, and among the
+  // movers by where it was registered: where it stands now is no key, and a
+  // binary insertion through movers that have moved since would land
+  // anywhere (the train, placed after it is registered, seed 7).
   box: (a: Readonly<BoxCollider>, b: Readonly<BoxCollider>): number =>
+    order(a.moving, b.moving) ||
     order(a.cx, b.cx) ||
     order(a.cz, b.cz) ||
     order(a.halfX, b.halfX) ||
@@ -2779,7 +2822,10 @@ export class CollisionWorld {
    */
   addMovingBox(cx: number, cz: number, halfX: number, halfZ: number, yaw: number, top: number, base: number, rounding = 0): BoxCollider {
     const box = this.addBox(cx, cz, halfX, halfZ, yaw, rounding, top, false, true, base);
+    // Re-placed as a mover: among the movers, after all that stands still ({@link canonicalOrder}).
+    this.boxes.splice(this.boxes.indexOf(box), 1);
     box.moving = true;
+    insertInOrder(this.boxes, box, canonicalOrder.box);
     return box;
   }
 

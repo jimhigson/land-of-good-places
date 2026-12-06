@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -2004,7 +2004,7 @@ export class Player implements GameSystem {
       }
       const before = this.position.y;
       this.rise(dt);
-      groundY = this.comeDownOn(before, groundY);
+      groundY = this.comeDownOn(before, groundY, dt);
       if (this.position.y <= groundY) {
         this.position.y = groundY;
         this.verticalVelocity = 0;
@@ -2020,7 +2020,7 @@ export class Player implements GameSystem {
       this.verticalVelocity -= GRAVITY * dt;
       const before = this.position.y;
       this.rise(dt);
-      groundY = this.comeDownOn(before, groundY);
+      groundY = this.comeDownOn(before, groundY, dt);
       if (this.position.y <= groundY) {
         this.position.y = groundY;
         this.verticalVelocity = 0;
@@ -2336,10 +2336,10 @@ export class Player implements GameSystem {
    * fit, she comes down on what stands either side of it (`crackFloor`) —
    * the ground she lands on, as far as this frame is concerned.
    */
-  private comeDownOn(before: number, groundY: number): number {
+  private comeDownOn(before: number, groundY: number, dt: number): number {
     this.flightHighest = Math.max(this.flightHighest, before);
     if (this.verticalVelocity >= 0) return groundY;
-    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, this.groundUnder);
+    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, this.groundUnder, AIR_SLIDE_SPEED * dt);
     if (floor !== null && floor > groundY) return floor;
     // …and if a crack holds her anyway, out onto what holds her.
     const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);

@@ -4,7 +4,7 @@ import { CLEAR_EPSILON, PATH_GRAZE } from './squeeze';
 import type { GroundSampler } from '../entities/Player';
 import { STEP_MARGIN, carryFrom, riseBetween, stepCeilingAt } from './building/stepReach';
 export { STEP_MARGIN } from './building/stepReach';
-import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 
 /**
@@ -325,7 +325,10 @@ const crackProbe = new Vector3Impl();
  * rim by her body's edge (#849).
  *
  * `groundAt`, the floor under any other column (`Player.groundAt`), is where
- * a slide off the crack ({@link slideOff}) is asked to come down clear.
+ * a slide off the crack ({@link slideOff}) is asked to come down clear;
+ * `slideStep`, how far this frame's slide may carry her (`AIR_SLIDE_SPEED`
+ * times the frame) — given, the slide looks further and drifts, frame by
+ * frame, rather than leaping there in one.
  */
 export function crackFloor(
   collision: CollisionWorld,
@@ -334,6 +337,7 @@ export function crackFloor(
   toY: number,
   groundY: number,
   groundAt?: (x: number, z: number, y: number) => number,
+  slideStep = Number.POSITIVE_INFINITY,
 ): number | null {
   // The tops she has just come down past — clear of her feet at the frame's
   // start (within the clearance grace), holding her now. As she passes one
@@ -376,7 +380,7 @@ export function crackFloor(
     if (bodyDepth(collision, crackProbe.set(position.x, fromY, position.z), fromY) > CLEAR_EPSILON) return null;
     if (!dropWedges(collision, position.x, position.z, groundY, toY)) return null;
   }
-  slideOff(collision, position, fromY, toY, groundY, groundAt);
+  slideOff(collision, position, fromY, toY, groundY, groundAt, slideStep);
   return null;
 }
 
@@ -387,6 +391,24 @@ export function crackFloor(
  * enough (seed 3).
  */
 const SLIDE_REACH = FIT_REACH;
+
+/**
+ * How far a drifting slide ({@link slideOff} given a step) looks for ground
+ * with room for her, metres. A hop over a knee-high railway fence carries her
+ * a metre and a half into the pocket between it and a bridge's abutment, a
+ * metre wide all the way along (seed 11): the mouth is further than
+ * {@link SLIDE_REACH}, and only a slide that can reach it keeps her out.
+ */
+const AIR_SLIDE_REACH = 2.5;
+
+/**
+ * **How fast a slide off a crack carries her in the air, m/s** — her own top
+ * running speed: off the pocket she was coming down into she is carried back
+ * the way a run would take her, a drift over the frames of the fall, never a
+ * leap (at {@link AIR_SLIDE_REACH} in one frame, it popped her 2.4 m beside
+ * the engine). Multiply by the frame for `crackFloor`'s `slideStep`.
+ */
+export const AIR_SLIDE_SPEED = PLAYER_MAX_SPEED;
 
 /** Scratch body for {@link slideOff}. */
 const slideProbe = new Vector3Impl();
@@ -412,8 +434,10 @@ function slideOff(
   toY: number,
   groundY: number,
   groundAt?: (x: number, z: number, y: number) => number,
+  step = Number.POSITIVE_INFINITY,
 ): boolean {
   slideProbe.set(position.x, toY, position.z);
+  const drifting = Number.isFinite(step);
   // What she leans on is judged from the ground she is coming down on, as
   // `resolveMovement`'s `leanFloorY` judges it.
   const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, groundY);
@@ -423,10 +447,22 @@ function slideOff(
   // it, was a wall over the far ground she landed on — 0.19 m inside it, a
   // stopped train at her other side (seed 15's census).
   const clearDown = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, groundAt ? groundAt(x, z, toY) : groundY);
-  const away = collision.nearestClear(slideProbe, PLAYER_RADIUS, SLIDE_REACH, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
+  const reach = drifting ? AIR_SLIDE_REACH : SLIDE_REACH;
+  let away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
+  if (!(away > 0 && Number.isFinite(away))) {
+    // Clear where she is, over a pocket that holds her only below: the ways
+    // out are round what holds her at the bottom of the fall. Over the fence
+    // into the pocket by a bridge's abutment, nothing touched her body at her
+    // height at all, so there was nowhere to look from (seed 11).
+    slideProbe.y = groundY;
+    away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, groundY, false, groundY, Number.NaN, clearDown, lean, fromY);
+  }
   if (!Number.isFinite(away) || away <= 0) return false;
-  position.x = fitTarget.x;
-  position.z = fitTarget.z;
+  // This frame's part of the way: the way is clear at the height she came
+  // from, so any point along it is too.
+  const part = drifting && away > step ? step / away : 1;
+  position.x += (fitTarget.x - position.x) * part;
+  position.z += (fitTarget.z - position.z) * part;
   return true;
 }
 

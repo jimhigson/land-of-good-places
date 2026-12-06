@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -480,7 +480,7 @@ export class SimPlayer {
       this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
       // `Player`'s own: over a crack she does not fit, she comes down on what stands either side.
       if (this.verticalVelocity < 0 && this.crackRules) {
-        const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, (x, z, y) => this.sampleGround(x, z, y));
+        const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, (x, z, y) => this.sampleGround(x, z, y), AIR_SLIDE_SPEED * dt);
         if (floor !== null && floor > groundY) groundY = floor;
         else {
           const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);
