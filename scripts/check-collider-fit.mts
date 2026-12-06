@@ -41,8 +41,10 @@
  * `collider-fit-baseline.mts` records each over-tolerance key's worst as it
  * stands, and this fails on a key that is **new over its tolerance, or worse
  * than its baseline** by more than `RATCHET_SLACK`. A key that has got better
- * is printed `BASELINE LOOSE`, to be re-taken (`--print-baseline`) in the
- * commit that made it better — that is how a kind turning green stays green.
+ * by more than the slack **fails too**, as `BASELINE LOOSE`, until the
+ * baseline is re-taken (`--print-baseline`) in the commit that made it better
+ * — that is how a kind turning green stays green: an entry left at its old
+ * worst would let any one solid of the kind drift back up to it unseen.
  *
  * **Do not add or raise an entry to make this pass.** An entry says "this was
  * already wrong when the gate was written". Register the thing from its
@@ -164,7 +166,10 @@ for (const [key, was] of Object.entries(COLLIDER_FIT_BASELINE)) {
 if (verbose) {
   for (const [key, worst] of [...worsts].sort((a, b) => b[1].value - a[1].value)) console.log(`  ${worst.value.toFixed(3).padStart(7)}  ${key}  ${worst.where}`);
 }
-for (const line of loose) console.log(`BASELINE LOOSE: ${line} (scripts/collider-fit-baseline.mts)`);
+// A loose entry fails as a new one does: a kind that got better and kept its
+// old worst could drift all the way back up to it unseen (#834 review: the
+// placeOne entries' median is 0.52 m, their largest 4.66 m).
+for (const line of loose) (ratchetEnforced ? console.error : console.log)(`BASELINE LOOSE: ${line} (scripts/collider-fit-baseline.mts)`);
 
 // The coverage line, every run: what was measured, and what was not.
 {
@@ -196,12 +201,20 @@ for (const line of loose) console.log(`BASELINE LOOSE: ${line} (scripts/collider
 }
 
 const seconds = ((performance.now() - started) / 1000).toFixed(0);
+if (loose.length > 0 && ratchetEnforced && regressions.length === 0) {
+  console.error(
+    `\ncheck:collider-fit — ${loose.length} baseline entr${loose.length === 1 ? 'y is' : 'ies are'} looser than what is measured now (above). ` +
+      'Something got better: re-take the baseline in this commit (`pnpm run check:collider-fit -- --print-baseline > scripts/collider-fit-baseline.mts`), so it stays better.',
+  );
+  process.exit(1);
+}
 if (regressions.length > 0) {
   const say = ratchetEnforced ? console.error : console.log;
   say(`check:collider-fit — ${regressions.length} kind(s) or surface(s) newly or further off what is drawn${ratchetEnforced ? '' : ' (LGP_RATCHET=off: reported, not enforced)'}${mutate ? ` [MUTATE=${mutate}]` : ''}:`);
   for (const line of regressions) say(`  ${line}`);
   if (ratchetEnforced) {
     console.error('\nRegister it from its drawing (`CollisionWorld.addDrawn`, `DrawnPlate`) so it matches what is drawn. Do not silence this by editing scripts/collider-fit-baseline.mts.');
+    if (loose.length > 0) console.error(`(And ${loose.length} baseline entr${loose.length === 1 ? 'y is' : 'ies are'} loose, above: re-take once nothing is worse.)`);
     process.exit(1);
   }
 }

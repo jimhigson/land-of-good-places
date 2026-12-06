@@ -364,3 +364,9 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   meets them; it read 0 on seeds 0-4 and 3 rays on seed 5. Caught by asking why it found so little.)
 - Fix: PLINTH_INSET = COURSE_RECESS + 0.03 (one owner). Plinth collider uses the same `reach`, so it shrinks
   with it (9 cm of open slot at each mouth, far narrower than she is).
+- Merged main 3ea8d67f (as asked) -> dda2e465, clean; then main had moved to 4be0c05d (#840 #832 slice 2, #853)
+  and the PR showed CONFLICTING, so no workflows and no preview ran. Merged 4be0c05d too (rerere off):
+  parkFacts.ts imports -> union; check-solids KNOWN_FAILURES -> both sides had deleted their own entries
+  (#820 the bridge wedge, #832 slice 2 the station four), so the list is EMPTY: kept the machinery, typed
+  (`KnownFailure`, index signature) so an empty list is sound, helpers guarded. Script sets parsed: 18 = 18.
+  tsc and tsc -p tsconfig.test.json both exit 0. No local suite (Jim: look first).

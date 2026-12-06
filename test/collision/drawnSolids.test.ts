@@ -162,6 +162,91 @@ describe('addDrawn: a solid that leans is met where it is drawn', () => {
     const world = boundless();
     expect(() => world.addDrawn(middleOfCrate(), { ...crate, base: -0.5 })).toThrow(/below the foot/);
   });
+
+  it('names both fixes when it refuses: give the foot, or leave the base out of a sunk solid', () => {
+    const world = boundless();
+    // A leg drawn about its middle, sunk 0.15 m into its footing: its foot is right, its base below it.
+    const refusal = ((): string => {
+      try {
+        world.addDrawn(middleOfCrate(), { ...crate, foot: -0.35, base: -0.5 });
+      } catch (error) {
+        return String(error);
+      }
+      return 'no refusal';
+    })();
+    expect(refusal).toMatch(/give `foot`/);
+    expect(refusal).toMatch(/leave `base` out/);
+    // And the second fix is accepted: base left out, it stands on the ground and is planned round.
+    world.addDrawn(middleOfCrate(), { ...crate, foot: -0.35 });
+    expect(world.isClearCircle(0, 0, 0.05)).toBe(false);
+  });
+});
+
+describe('addMovingDrawn / moveDrawn: a body that moves, read off its drawing as it goes', () => {
+  // A train car's tub, in its own frame: 1.64 m across (local x), 2.6 m
+  // long (local z), its rim 1.06 m up, its base 0.5 m under its datum.
+  const tub = { shape: 'box', halfX: 0.82, halfZ: 1.3, top: 1.06, base: -0.5 } as const;
+
+  it('control: plumb, it is addMovingBox at the same place', () => {
+    const drawn = boundless();
+    const box = drawn.addMovingDrawn(new Matrix4().makeTranslation(5, 0, -3), tub);
+    const plain = boundless();
+    plain.addMovingBox(5, -3, 0.82, 1.3, 0, 1.06, -0.5);
+    for (const [x, z, feet] of [
+      [5.9, -3, 0],
+      [6.2, -3, 0.5],
+      [5, -1.6, 0],
+      [5.5, -2, 1.2],
+    ] as const) {
+      expect(depth(drawn, x, z, feet)).toBeCloseTo(depth(plain, x, z, feet), 12);
+    }
+    expect(solidTopAt(box, 5.4, -2.5)).toBeCloseTo(1.06, 12);
+  });
+
+  it('moved to a leaning drawing, has the drawn top under her and the drawn side at her feet', () => {
+    // Leant 26° towards +x, as a car is at seed 6's Bluebell Halt.
+    const world = boundless();
+    const box = world.addMovingDrawn(new Matrix4().makeTranslation(1e5, 0, 1e5), tub);
+    const drawing = leaningTowardsX(26, 2, 0.3, 0);
+    world.moveDrawn(box, drawing, tub);
+    for (const [lx, lz] of [
+      [0, 0],
+      [0.7, 1.1],
+      [-0.7, -1.1],
+    ] as const) {
+      const p = new Vector3(lx, 1.06, lz).applyMatrix4(drawing);
+      expect(world.highestTopAt(p.x, p.z, Infinity)).toBeCloseTo(p.y, 9);
+    }
+    // At the drawn rim's own height the section's +x side is where the
+    // drawn side is there: a body just inside it is in, just outside it out.
+    const rim = new Vector3(0.82, 0.8, 0).applyMatrix4(drawing);
+    expect(depth(world, rim.x - 0.31, rim.z, rim.y)).toBeGreaterThan(0);
+    expect(depth(world, rim.x + 0.35, rim.z, rim.y)).toBe(0);
+    // The plumb box it used to be — level top through the middle — is not it.
+    const middle = new Vector3(0, 1.06, 0).applyMatrix4(drawing);
+    const edge = new Vector3(0.7, 1.06, 0).applyMatrix4(drawing);
+    expect(Math.abs(world.highestTopAt(edge.x, edge.z, Infinity) - middle.y)).toBeGreaterThan(0.3);
+  });
+
+  it('is passed by the planner, as any moving body is', () => {
+    const world = boundless();
+    world.addMovingDrawn(leaningTowardsX(10), tub);
+    expect(world.isClearCircle(0, 0, 0.3)).toBe(true);
+  });
+
+  it('moves only what addMovingDrawn registered', () => {
+    const world = boundless();
+    const still = world.addDrawn(new Matrix4(), { shape: 'box', halfX: 1, halfZ: 1, top: 1 }) as Parameters<CollisionWorld['moveDrawn']>[0];
+    expect(() => world.moveDrawn(still, new Matrix4(), tub)).toThrow(/only a body/);
+  });
+
+  it('a drawing it cannot read is refused in the name of whichever was called (#840 review)', () => {
+    const world = boundless();
+    const upsideDown = new Matrix4().makeRotationZ(Math.PI);
+    expect(() => world.addMovingDrawn(upsideDown, tub)).toThrow(/CollisionWorld\.addMovingDrawn:/);
+    const box = world.addMovingDrawn(new Matrix4(), tub);
+    expect(() => world.moveDrawn(box, upsideDown, tub)).toThrow(/CollisionWorld\.moveDrawn:/);
+  });
 });
 
 describe('resolveMovement: her feet rising past a solid that leans over her', () => {

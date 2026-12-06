@@ -25,6 +25,7 @@ import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { BridgeCarryFacts } from './bridgeCarry.ts';
 import type { TrainUnderVaultFacts } from './trainUnderVault.ts';
+import type { StandingCarFacts } from './standingCars.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
@@ -751,6 +752,12 @@ export interface ParkFacts {
   readonly world: World;
   /** The harness's own handle on the park — what `check:park`'s measures take. */
   readonly headless: HeadlessPark;
+  /**
+   * The train stood at every station, and she dropped onto every car of it
+   * and walked about from wherever she came down — see `standingCars.ts`
+   * (#832, #826's QA, #837).
+   */
+  readonly standingCars: StandingCarFacts;
   /**
    * Every clause of `src/world/fountainHop.ts`'s measurement, asked of this
    * park. Measured here rather than by the invariant because that module
@@ -4321,7 +4328,11 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     return { samples, length: from - to, halfWidth };
   })();
 
+  const { measureStandingCars } = await import('./standingCars.ts');
+  const standingCars = await measureStandingCars(world, sample);
+
   return {
+    standingCars,
     roadCorridor,
     castleTurrets,
     railRaceSupports,
