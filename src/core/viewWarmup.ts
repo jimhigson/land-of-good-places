@@ -33,7 +33,8 @@ import { Frustum, Matrix4, Object3D, Sphere, type Camera, type Material, type Sc
  * those programs all at once ({@link ViewWarmup.add}), and then waits —
  * without blocking — until every one reports itself linked
  * (`KHR_parallel_shader_compile`), uploading the textures a few milliseconds a
- * frame meanwhile. Then it draws one real frame, still behind the cover (the
+ * frame meanwhile; then it gives each program its first use (see
+ * {@link ViewWarmup.step}). Then it draws one real frame, still behind the cover (the
  * geometry goes up, and anything the cull could not foresee — the shadow
  * pass's depth programs — is linked where nobody sees it), one more ordinary
  * frame, and only then lets the cover lift.
@@ -103,7 +104,18 @@ export interface HoldWork {
 
 /** What `WebGLRenderer.properties` keeps for a material — only the field read here. */
 interface MaterialState {
-  readonly currentProgram?: { isReady?: () => boolean };
+  readonly currentProgram?: WarmProgram;
+  /** Every program three has made for it — one per lighting and kind of object — by key. */
+  readonly programs?: Map<string, WarmProgram>;
+}
+
+/** `WebGLProgram` as three builds it: only the methods used here, which are real but untyped. */
+interface WarmProgram {
+  isReady?(): boolean;
+  getUniforms?(): unknown;
+  getAttributes?(): unknown;
+  /** The GL program; three clears it when the program is released. */
+  readonly program?: unknown;
 }
 
 /** What `WebGLRenderer.properties` keeps for a texture — only the field read here. */
@@ -288,7 +300,7 @@ export interface WarmReport {
 }
 
 /**
- * **Warms one view: its programs linked, its textures uploaded.**
+ * **Warms one view: its programs linked and used once, its textures uploaded.**
  *
  * {@link begin}, {@link add} each pass the frame will draw, then {@link step}
  * once a frame until it says the view is ready. Nothing here draws.
@@ -298,6 +310,9 @@ export class ViewWarmup {
   private materials: Material[] = [];
   private textures: Texture[] = [];
   private textureIndex = 0;
+  /** The programs of {@link materials}, gathered once they are all asked for; then how many have had their first use. */
+  private programs: WarmProgram[] | null = null;
+  private used = 0;
   private report: WarmReport = { objects: 0, materials: 0, programsCreated: 0, texturesUploaded: 0, compileMs: 0 };
 
   constructor(renderer: WebGLRenderer) {
@@ -309,6 +324,8 @@ export class ViewWarmup {
     this.materials = [];
     this.textures = [];
     this.textureIndex = 0;
+    this.programs = null;
+    this.used = 0;
     this.report = { objects: 0, materials: 0, programsCreated: 0, texturesUploaded: 0, compileMs: 0 };
   }
 
@@ -348,6 +365,9 @@ export class ViewWarmup {
     const materials = new Set(this.materials);
     for (const material of compiled) materials.add(material);
     this.materials = [...materials];
+    // New materials, so new programs to wait for and use.
+    this.programs = null;
+    this.used = 0;
     const textures = new Set(this.textures);
     for (const material of compiled) texturesOf(material, textures);
     this.textures = [...textures];
@@ -362,8 +382,23 @@ export class ViewWarmup {
 
   /**
    * One frame's work: uploads textures until `budgetMs` is spent, then asks
-   * whether every program is linked. True once the view can be drawn without
-   * linking or uploading anything.
+   * whether every program is linked, then gives each its first use within
+   * what is left of the budget. True once the view can be drawn without
+   * linking, uploading or asking the GPU process anything.
+   *
+   * **The first use is here, not in play** (#861). three reads a program's
+   * uniforms and attributes back the first time it draws with it
+   * (`WebGLProgram.getUniforms`), a synchronous round trip a uniform, and a
+   * round trip waits for everything the GPU process has queued before it. The
+   * cover's real frame drew only what was in view, so whatever the room keeps
+   * hidden or away from her until later — the tap marker, the highlight's
+   * rings, her name label, the claw machine's prize — had its first use in
+   * play: 0.4 ms on the M4 Pro, but 18.1 ms on a CI runner (#854, 59c0f6fc)
+   * and 111–189 ms under SwiftShader, where the queue is a frame or two of
+   * software drawing, and a GPU that is behind on a phone is the same. Used
+   * here, every program the view can draw costs play nothing. The park's own
+   * warm-up does the same for every program it makes
+   * (`boot/shaderWarmup.ts`'s `useOnce`).
    */
   step(budgetMs: number): boolean {
     const started = performance.now();
@@ -379,10 +414,35 @@ export class ViewWarmup {
     }
     if (uploaded > 0) this.report = { ...this.report, texturesUploaded: this.report.texturesUploaded + uploaded };
     if (this.textureIndex < this.textures.length) return false;
-    return this.materials.every((material) => {
-      const program = (this.renderer.properties.get(material) as MaterialState).currentProgram;
-      return !program?.isReady || program.isReady();
-    });
+    let programs = (this.programs ??= this.programsOfMaterials());
+    // A material disposed mid-hold takes its programs with it, and a released program never says it
+    // is ready: read the list again rather than hold the cover to its limit for one. Those already
+    // used cost nothing to ask again.
+    if (programs.some((program) => program.program === undefined)) {
+      programs = this.programs = this.programsOfMaterials();
+      this.used = 0;
+    }
+    // Linked first: a first use before that would wait for the link.
+    if (!programs.every((program) => !program.isReady || program.isReady())) return false;
+    while (this.used < programs.length) {
+      if (performance.now() - started >= budgetMs) return false;
+      const program = programs[this.used++];
+      program?.getUniforms?.();
+      program?.getAttributes?.();
+    }
+    return true;
+  }
+
+  /** Every live program of the view's materials: each one's, under every lighting it has been drawn or compiled in. */
+  private programsOfMaterials(): WarmProgram[] {
+    const out = new Set<WarmProgram>();
+    for (const material of this.materials) {
+      const state = this.renderer.properties.get(material) as MaterialState;
+      if (state.programs) for (const program of state.programs.values()) out.add(program);
+      else if (state.currentProgram) out.add(state.currentProgram);
+    }
+    // One released since (its material disposed) has nothing to ask, and would never say it is ready.
+    return [...out].filter((program) => program.program !== undefined);
   }
 
   /** What the view since the last {@link begin} needed, and what has been done about it. */
