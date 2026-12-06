@@ -141,7 +141,20 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // decision made in its own PR, not slack quietly spent. What the machine
   // costs a frame is held where it is spent: `check:claw-machine-browser`
   // holds every frame from Play to home to the 8.3 ms budget.
-  arcade: { path: '/arcade', space: 'arcade', draws: 95, tris: 103_620, triHeadroom: 1 },
+  //
+  // **And the wild Keeb-Kerb in it** (#799/#801), which lives in this room for
+  // a player who has not caught it — `/arcade` on a fresh profile always has
+  // it: the Artist's figure, +19 draws and +3,216 triangles (measured alone on
+  // the room before the machine: 93 / 62,980 -> 112 / 66,196). It is there from
+  // the first frame (`WildPets.nextEmergence`: a burrowless habitat's creature
+  // does not surface later), so a GPU and CI's software renderer sample the
+  // same room. Measured with both in the room on feat/keeb-kerb-pet-799 merged
+  // with main 5bbe78e5, seed 5, 1000×700: **114 / 106,836**, every one of 20
+  // frames, three runs on the Apple M4 Pro (Metal) and three under SwiftShader
+  // (one of them at CPU_THROTTLE=4) — exactly the machine's 95 / 103,620 plus
+  // the pet's 19 / 3,216. The triangles held to that count, no headroom, by the
+  // same ruling.
+  arcade: { path: '/arcade', space: 'arcade', draws: 114, tris: 106_836, triHeadroom: 1 },
   castle: { path: '/castle', space: 'castle.', draws: 332, tris: 185_674 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 272, tris: 154_488 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.

@@ -31,7 +31,7 @@ import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
 import { CharacterCreation, ContinueOrRestart, DevBadge, defaultCharacterChoice } from './ui';
 import { gameStore, walksInParade } from './state';
-import { ALL_CATALOGUE_ITEMS } from './world/building/shops/catalogue';
+import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
@@ -1433,9 +1433,16 @@ async function finishLaunch(
   // it here and furnishes it in its constructor (`world/interiors.ts`). Every
   // other room waits for its door. A room that will not load (offline on a
   // first visit) is not fatal: its building says so and fetches it again.
+  // So too the body of any companion she owns that is a lazy file (Keeb-Kerb's,
+  // #799), so her line is whole on the first frame; one that will not load
+  // joins her line when it does (`Parade.joinOnceLoaded`).
+  const preload = new Set([
+    ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
+    ...ownedLazyBodies(gameStore.get()),
+  ]);
   const [GameClass] = await Promise.all([
     loadGame(),
-    ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname).map((part) =>
+    ...[...preload].map((part) =>
       part.load().catch((error: unknown) => console.error(`Land of Good Places: ${part.name} failed to load`, error)),
     ),
   ]);

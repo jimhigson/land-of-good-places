@@ -1,5 +1,7 @@
 import type { LazyPart } from './LazyPart';
 import { chunkPart } from './lazyChunks';
+import { KEEB_KERB_PET_BODY } from '../art/models/pets';
+import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
 import type * as ReptileHallModule from './reptileHouse/hall';
 import type * as FerrisShowModule from './ferrisWheel/show';
@@ -70,5 +72,11 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   if (pathname === '/hotel' || pathname.startsWith('/hotel-')) parts.add(HOTEL_INTERIOR);
   // A save never restores inside the castle (`Game.ts`'s `resolveSpawn`), so only its link.
   if (pathname === '/castle') parts.add(CASTLE_INTERIOR);
+  // A room that builds a companion brings that companion's body when the body
+  // is a lazy file (Keeb-Kerb's, #799): the hotel builds every companion (its
+  // statues and its beds, `Hotel.furnish`), and the arcade is where a wild
+  // Keeb-Kerb lives (`arcade/wildKeebKerb.ts`).
+  if (parts.has(HOTEL_INTERIOR)) for (const body of LAZY_BODIES) parts.add(body);
+  if (parts.has(ARCADE_ROOM)) parts.add(KEEB_KERB_PET_BODY);
   return [...parts];
 }
