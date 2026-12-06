@@ -362,6 +362,14 @@ function stepBeyondRefusedDrop(
 
 /** Scratch body for {@link roomOnStep}. */
 const roomProbe = new Vector3Impl();
+/**
+ * {@link roomOnStep}'s walk along her line: how many strides, and each
+ * stride's length in metres. 1.5 m in all, at a gentle walk's 3 m/s against
+ * pushes at 60 fps: room a post's width along is found, and a child dead
+ * ahead never lets her on.
+ */
+const ROOM_STRIDES = 30;
+const ROOM_STRIDE = 0.05;
 
 /**
  * **How many times a step up has been a side because there was no room for
@@ -389,15 +397,46 @@ export const crowdedStepTally = { refused: 0 };
  * of it, so she was never stood on it and never bumped off it — 0.46 m inside
  * the carriage's side, for as long as she walked.
  *
- * Pushed, not only measured, so a top that has room a hand's breadth along is
- * a step still: a child sat beside where she gets up, rather than ahead of it,
- * pushes her along the rim, not off it.
+ * **Walked on, not only measured**, so a top that has room a little way
+ * along is a step still. Pushed out of what she is in ({@link settlesWedged}),
+ * she walks on along her line in {@link ROOM_STRIDES} strides of
+ * {@link ROOM_STRIDE}, pushed after each as `resolve` would push her. If at
+ * any stride her middle is over the same top and she is in nothing, there is
+ * room.
+ * - A child sat beside where she gets up, rather than ahead of it, pushes her
+ *   along the rim, not off it.
+ * - A post on a garden wall's top, a hand's breadth off her line, first pushes
+ *   her back off the wall. Walking on, it pushes her along its face, and she
+ *   gets up beside it (seed 10's wall at (-62.5, -45.7), seed 11's at
+ *   (-40.5, 29.2)).
+ * Asked with the push alone, that wall was a side wherever a post stood near
+ * her line. `check:solids` clause 9 then held her at it, and her frame's
+ * overshoot into the wall's face met the post first, which kicked her 2 cm
+ * along the face. On some frame clocks she slid to room and climbed: "every
+ * face got one answer on every frame clock", red on 15 of 16 seeds.
+ *
+ * A child dead ahead pushes her straight back at every stride, and she never
+ * gets on.
  */
-function roomOnStep(collision: CollisionWorld, x: number, z: number, top: number, stepUpAt: (x: number, z: number) => number): boolean {
+function roomOnStep(
+  collision: CollisionWorld,
+  x: number,
+  z: number,
+  dirX: number,
+  dirZ: number,
+  top: number,
+  stepUpAt: (x: number, z: number) => number,
+): boolean {
   roomProbe.set(x, top, z);
   if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH) return true;
   if (settlesWedged(collision, roomProbe, top)) return false;
-  return stepUpAt(roomProbe.x, roomProbe.z) >= top - STEP_DOWN_ASKED;
+  for (let k = 0; k < ROOM_STRIDES; k += 1) {
+    if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) >= top - STEP_DOWN_ASKED) return true;
+    roomProbe.x += dirX * ROOM_STRIDE;
+    roomProbe.z += dirZ * ROOM_STRIDE;
+    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, top);
+  }
+  return false;
 }
 
 /**
@@ -540,7 +579,7 @@ export function walkingOntoStep(
     const edgeX = x + dirX * (over + EDGE_IN);
     const edgeZ = z + dirZ * (over + EDGE_IN);
     const edgeTop = stepUpAt(edgeX, edgeZ);
-    if (edgeTop !== -Infinity && !roomOnStep(collision, edgeX, edgeZ, edgeTop, stepUpAt)) {
+    if (edgeTop !== -Infinity && !roomOnStep(collision, edgeX, edgeZ, dirX, dirZ, edgeTop, stepUpAt)) {
       crowdedStepTally.refused += 1;
       return false;
     }

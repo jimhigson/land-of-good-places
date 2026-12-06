@@ -162,6 +162,38 @@ describe('the room-on-step rule: a step with no room for her on it where she get
     expect(crowdedStepTally.refused - before).toBe(0);
   });
 
+  /**
+   * A post standing on the top, as a garden wall's posts stand on its top:
+   * r 0.21, 0.92 m tall, its middle {@link POST_IN} in from the face. Seed 10's
+   * wall at (-62.5, -45.7) and seed 11's at (-40.5, 29.2) are walked at
+   * 0.19 m off a post.
+   */
+  const POST_IN = 0.22;
+  function posted(z: number, inFromFace = POST_IN): ReturnType<typeof scene> {
+    const world = scene(GAP);
+    world.collision.addCircle(GAP + inFromFace, z, 0.21, RIM + 0.92, false, true, RIM);
+    return world;
+  }
+
+  it("a post on the top 0.19 m off her line: pushed back off the top where she gets up, walked on it pushes her along its face — still a step, as at seed 10's and seed 11's garden walls", () => {
+    const world = posted(0.19);
+    // The scene is what it says: where she gets up her body is deep in the
+    // post, and the push out of it alone takes her middle back off the top.
+    const atEdge = Math.hypot(POST_IN - 0.02, 0.19);
+    expect(PLAYER_RADIUS + 0.21 - atEdge).toBeGreaterThan(0.5);
+    const before = crowdedStepTally.refused;
+    expect(stepsOn(world)).toBe(true);
+    expect(crowdedStepTally.refused - before).toBe(0);
+  });
+
+  it('control: a post dead ahead on her line, its foot clear of the edge, pushes her straight back at every stride — no room, not a step', () => {
+    // Half a metre in, so its footprint leaves the edge where she gets up: a
+    // post over the edge itself is the headroom rule's, not this one's.
+    const before = crowdedStepTally.refused;
+    expect(stepsOn(posted(0, 0.5))).toBe(false);
+    expect(crowdedStepTally.refused - before).toBe(1);
+  });
+
   it('the same answer from wherever on her walk in it is asked: room is asked at the rim, not at whichever sample first fell over it', () => {
     // A child 2 cm nearer than her body would touch, stood at the rim's
     // edge: under a wedge deep there, so room — and, a few centimetres

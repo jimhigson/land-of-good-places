@@ -42,6 +42,31 @@ On main this face was "no room" on every clock, because she was let into the wal
 
 The all-seeds sweep with the fix is in scratchpad `walkin/fix2-all/`.
 
+## Round 3: the room rule walks on along her line (what landed)
+
+With the room rule's single push, clause 9's "every face got one answer on every frame clock" went red on 15 of 16 seeds, seed 5 (CI) included. The cause: a garden wall whose post stands 0.19 m off her line.
+- At the edge, the push out of the post takes her back off the wall, so it was "no room" and the wall became a side.
+- Her frame then overshoots 0.115 m into the face. `resolve` pushes the post first (circles before walls), which kicks her 2 cm along the face. Read back as 1.2 m/s, that makes her slide.
+- On some frame clocks she slid to room and climbed.
+
+Two resolve-side cures were tried and backed out (7a83a1ab):
+- `deepestPush`, ungated (9ea3c104), moved her 0.5 m into riders: riders-are-solid went red on six seeds.
+- `freeingPush`, gated (bcabae8b), moved the crowd and so the whole table: seed 2's Bluebell walk-in and seed 12's riders went red by crowd luck. It also left seeds 9 and 10 unsteady, where a wall top level with her feet is 'cleared' and so no freeing push fires.
+
+What landed is the room rule walking on. After the push, she walks 30 strides of 0.05 m along her line, pushed after each stride. If her middle is ever over the top with her in nothing, there is room. At those garden walls, the post pushes her along its face and she gets up beside it, which is main's answer. A child dead ahead pushes her straight back every stride.
+
+Unit tests in `refusedDrop.test.ts`:
+- post 0.19 m off her line: a step;
+- control, post dead ahead with its foot clear of the edge: refused.
+Proved red with `ROOM_STRIDES = 1`, which is the old one-check rule: exactly the post-beside test fails. A post whose footprint covers the edge is the headroom rule's case: the edge is found beyond the post.
+
+Probe seeds 5, 9, 10 and 11 with this: clause 9 counts identical to main. Seed 11's walk-in is green (room refusals 137 at Bluebell). Seed 11's riders is still red: that is #868, unchanged. Seed 10's slot drop and seed 5's census artefact are as on main.
+
+## Not this fix (filed)
+
+- #868: seed 11 riders-are-solid, an in-air shuttle beside the rider, 0.048 m in. Red on main too.
+- #741 comment: seed 1 crowd child, seed 10 slot drop, seed 14 hop-over. All red on main off CI.
+
 ## Still to do
 
 - Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`.
