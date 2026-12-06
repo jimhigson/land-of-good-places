@@ -243,6 +243,28 @@ function basisAt(up: Vector3, forward: Vector3, at: Vector3): Matrix4 {
 }
 
 /**
+ * **Where the ring's voussoirs sit on the arch**: each one's arc length from
+ * the crown on one side (the other side mirrors it), and the pitch between
+ * them. The keystone at the crown is not included. A keystone on the crown and
+ * voussoirs filling the rest at a pitch nudged so a whole number of them lands
+ * exactly on the springing.
+ *
+ * Exported because the shell's haunch strip (`bridges.ts`) places its own
+ * facets by it. A facet whose middle lands on a voussoir's middle lies parallel
+ * to that stone's flat inner face, a few millimetres from it, which
+ * `check:coplanar` caught on seed 8. One owner of the stone positions keeps the
+ * two from drifting apart.
+ */
+export function voussoirLayout(curve: ArchCurve): { readonly pitch: number; readonly arcs: readonly number[] } {
+  const available = curve.arcHalf - KEYSTONE_PITCH / 2;
+  const count = Math.max(1, Math.round(available / VOUSSOIR_PITCH));
+  const pitch = available / count;
+  const arcs: number[] = [];
+  for (let k = 0; k < count; k += 1) arcs.push(KEYSTONE_PITCH / 2 + pitch * (k + 0.5));
+  return { pitch, arcs };
+}
+
+/**
  * The modelled voussoir ring around one tunnel mouth.
  *
  * A keystone on the crown and voussoirs filling the rest at a pitch nudged so
@@ -277,13 +299,8 @@ export function buildVoussoirRing(
   curve: ArchCurve,
   placement: ArchPlacement,
 ): BufferGeometry {
-  const available = curve.arcHalf - KEYSTONE_PITCH / 2;
-  const count = Math.max(1, Math.round(available / VOUSSOIR_PITCH));
-  const pitch = available / count;
-
   const stones: { s: number; keystone: boolean }[] = [{ s: 0, keystone: true }];
-  for (let k = 0; k < count; k += 1) {
-    const s = KEYSTONE_PITCH / 2 + pitch * (k + 0.5);
+  for (const s of voussoirLayout(curve).arcs) {
     stones.push({ s, keystone: false });
     stones.push({ s: -s, keystone: false });
   }

@@ -71,6 +71,7 @@ import {
   buildCopingRun,
   buildVoussoirRing,
   haunchRadius,
+  voussoirLayout,
 } from './bridgeStonework';
 import { COPING_HEIGHT, COPING_SINK, VOUSSOIR_TAPER_RADIUS } from '../../art/models/bridgeStones';
 import type { MovingPlatform } from '../building/surfaces';
@@ -389,13 +390,6 @@ const GROUND_SAMPLE_STEP = 0.3;
 /** Along-axis sampling pitch of the built shell, metres. */
 const SHELL_STEP = 0.6;
 
-/**
- * Facet length of the haunch strip between an abutment face and the first
- * ring's soffit, in arc length along the arch, metres. See the haunch note in
- * `buildShellGeometry`. Measured along the curve, not along the bridge, because
- * the foot of a three-centred arch is close to vertical.
- */
-const HAUNCH_STEP = 0.15;
 
 /**
  * Height of one masonry course on the bridge's outer flank.
@@ -2467,10 +2461,18 @@ function buildShellGeometry(
         //
         // So the strip is drawn here, on the arch's own curve
         // (`ArchCurve.at`, by arc length, so the near-vertical foot gets as
-        // many facets as the rest). It shares the inner ring's soffit
+        // many facets as the rest of it). It shares the inner ring's soffit
         // vertices, and its face-top vertices sit exactly on this face's.
         // The rings are left alone, because the coping run, `parapetLine`,
         // the plinths and the colliders are all keyed to them.
+        //
+        // **Its facets break at the voussoirs' middles and joints, never at
+        // an even step.** Each stone's inner face is flat and touches the curve
+        // at its middle. A facet centred there would lie parallel to it, a few
+        // millimetres in front. Breaking at the middle and at each joint
+        // instead puts every facet's own middle a quarter-pitch away, about
+        // 3.4 degrees off the stone's face. An even 0.15 m step did land on
+        // one stone exactly: `check:coplanar`, seed 8, 0.039 m² at 3.5 mm.
         const inner = isTunnel ? ring : previous;
         const innerAlong = isTunnel ? along : previousAlong;
         if (inner.soffitA !== null && inner.soffitB !== null) {
@@ -2505,15 +2507,19 @@ function buildShellGeometry(
           // Inner ring outward, then put into the sweep's own (increasing
           // `along`) order, so every quad winds the way the soffit's do.
           const rungs: Rung[] = [{ a: inner.soffitA, b: inner.soffitB }];
-          const firstStep = Math.ceil((sInner + HAUNCH_STEP / 2) / HAUNCH_STEP) * HAUNCH_STEP;
-          for (let s = firstStep; s < arch.arcHalf - HAUNCH_STEP / 2; s += HAUNCH_STEP) {
+          const stones = voussoirLayout(arch);
+          const half = stones.pitch / 2;
+          const breaks = stones.arcs.flatMap((s) => [s - half, s]);
+          const sliver = stones.pitch / 8;
+          for (const s of breaks) {
+            if (s <= sInner + sliver || s >= arch.arcHalf - sliver) continue;
             const point = arch.at(s);
             rungs.push(rungAt(end * point.along, point.y, s - sInner));
           }
           const springToFace = Math.abs(faceAlong) - ARCH_SPAN_HALF;
           const toSpring = arch.arcHalf - sInner;
           // The springing itself, unless the face already stands on it.
-          if (springToFace > HAUNCH_STEP / 10) rungs.push(rungAt(end * ARCH_SPAN_HALF, springRise, toSpring));
+          if (springToFace > sliver / 4) rungs.push(rungAt(end * ARCH_SPAN_HALF, springRise, toSpring));
           rungs.push({
             a: vertex(ax, springA, az, u(toSpring + springToFace), 1),
             b: vertex(bx, springB, bz, u(toSpring + springToFace), 0),
