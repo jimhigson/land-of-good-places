@@ -78,6 +78,18 @@ Proofs:
 - Red on main's seed 11 (worktree main-probe-867, the invariant files copied in): exactly #867's two cases, "carriage 1, 0.0 m along it, a child in every seat: walked from (55.46, -23.89), she ends 0.46 m inside a piece 0.59 m over her feet, not up on it, at (56.49, -8.14, -22.63)", plus -0.5 m.
 - Green on the branch's seed 11: 122/122.
 
+## Carriage ends: sides measured from where she steps from
+
+The first full `test:procgen` failed the invariant on seeds 3, 4, 5 and 10, at Bluebell Halt carriage ends (±0.5–1.0 m along), empty and full alike. She ended 0.17–0.36 m inside a piece 0.53–0.63 m over her feet, not up on it. The trace (seed 5, carriage 2, +1.0 m):
+- a shelf a step up (0.55 m), too shallow for her, stands in front of the carriage end (0.80 m);
+- `stepping` is true every frame, and she shuttles, then settles 0.36 m in.
+
+The room rule measured sides from the top she gets onto, and from the shelf's top the end is only a second step, so it found room. The fix measures sides as the step up meets them: `solidStepCeiling` from `from` (the carried reference, `carry(edge)`), for the wedge test, the push and the walk alike.
+
+Unit tests: a shallow shelf in front of a block, refused; control, a deep shelf, a step. Red when sides are measured from the top: the shallow-shelf test, exactly.
+
+`test:procgen`: 64/64 files, 2372/2372 tests.
+
 ## Not this fix (filed)
 
 - #868: seed 11 riders-are-solid, an in-air shuttle beside the rider, 0.048 m in. Red on main too.

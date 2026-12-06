@@ -213,6 +213,30 @@ describe('the room-on-step rule: a step with no room for her on it where she get
     expect(crowdedStepTally.refused - before).toBe(0);
   });
 
+  it("a ledge a step up, too shallow for her, in front of a block more than a step over the deck (seed 5's carriage end at Bluebell Halt): no room, not a step", () => {
+    // From the ledge's top the block is a second step up, so measured from the
+    // ledge it is no side. Stepping up from the deck it is one: her middle
+    // never gets over the ledge, and on seed 5 she ended the walk 0.36 m inside
+    // the carriage's end, not up on it.
+    const collision = boundless();
+    collision.addBox(GAP + 0.15, 0, 0.15, 2, 0, 0, DECK + 0.45, false, true);
+    collision.addBox(GAP + 1.3, 0, 1, 2, 0, 0, DECK + 0.75, false, true);
+    const feet = feetSampler((x) => (x <= GAP ? DECK : 0), collision);
+    const before = crowdedStepTally.refused;
+    expect(stepsOn({ collision, feetAt: (x, z) => feet(x, z, DECK) })).toBe(false);
+    expect(crowdedStepTally.refused - before).toBe(1);
+  });
+
+  it('control: the same ledge deep enough to stand on is a step', () => {
+    const collision = boundless();
+    collision.addBox(GAP + 0.75, 0, 0.75, 2, 0, 0, DECK + 0.45, false, true);
+    collision.addBox(GAP + 2.5, 0, 1, 2, 0, 0, DECK + 0.75, false, true);
+    const feet = feetSampler((x) => (x <= GAP ? DECK : 0), collision);
+    const before = crowdedStepTally.refused;
+    expect(stepsOn({ collision, feetAt: (x, z) => feet(x, z, DECK) })).toBe(true);
+    expect(crowdedStepTally.refused - before).toBe(0);
+  });
+
   it('control: a post dead ahead on her line, its foot clear of the edge, pushes her straight back at every stride — no room, not a step', () => {
     // Half a metre in, so its footprint leaves the edge where she gets up: a
     // post over the edge itself is the headroom rule's, not this one's.

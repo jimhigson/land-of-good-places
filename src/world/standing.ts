@@ -423,6 +423,16 @@ export const crowdedStepTally = { refused: 0 };
  *
  * A child dead ahead pushes her straight back at every stride, and she never
  * gets on.
+ *
+ * **Sides are what the step up meets**: anything more than a step over where
+ * she steps from (`from`, as {@link walkingOntoStep} carries it), not over
+ * the top she is getting onto. At Bluebell Halt's carriage ends on seeds 3, 4,
+ * 5 and 10, a shelf a step up stands too shallow for her in front of the
+ * carriage's end, 0.8 m over the deck. From the shelf's top the end is only
+ * a second step, so measured from there it was no side, and the rule found
+ * room. Stepping up from the deck it is a side: her middle never got over
+ * the shelf, and she ended the walk up to 0.36 m inside the carriage, not up
+ * on it (`test/procgen`'s `everyStationWalkInEndsOutsideTheTrain`).
  */
 function roomOnStep(
   collision: CollisionWorld,
@@ -431,16 +441,25 @@ function roomOnStep(
   dirX: number,
   dirZ: number,
   top: number,
+  from: number,
   stepUpAt: (x: number, z: number) => number,
 ): boolean {
+  // Sides as the step up meets them: anything more than a step over where she
+  // steps from, not over the top she is getting onto.
+  const ceiling = (px: number, pz: number): number => solidStepCeiling(collision, px, pz, from);
+  const inSide = (): number => collision.deepestSolidOverlap(roomProbe, PLAYER_RADIUS, 0, ceiling, KID_HEIGHT, top, true);
   roomProbe.set(x, top, z);
-  if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH) return true;
-  if (settlesWedged(collision, roomProbe, top)) return false;
+  if (inSide() <= WEDGE_DEPTH) return true;
+  // Pushed out as `resolve` pushes her, a frame at a time ({@link settlesWedged}).
+  for (let k = 0; k < SETTLE_FRAMES && inSide() > WEDGE_DEPTH; k += 1) {
+    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, ceiling, KID_HEIGHT, top);
+  }
+  if (inSide() > WEDGE_DEPTH) return false;
   for (let k = 0; k < ROOM_STRIDES; k += 1) {
-    if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) !== -Infinity) return true;
+    if (inSide() <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) !== -Infinity) return true;
     roomProbe.x += dirX * ROOM_STRIDE;
     roomProbe.z += dirZ * ROOM_STRIDE;
-    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, (px, pz) => solidStepCeiling(collision, px, pz, top), KID_HEIGHT, top);
+    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, ceiling, KID_HEIGHT, top);
   }
   return false;
 }
@@ -585,7 +604,7 @@ export function walkingOntoStep(
     const edgeX = x + dirX * (over + EDGE_IN);
     const edgeZ = z + dirZ * (over + EDGE_IN);
     const edgeTop = stepUpAt(edgeX, edgeZ);
-    if (edgeTop !== -Infinity && !roomOnStep(collision, edgeX, edgeZ, dirX, dirZ, edgeTop, stepUpAt)) {
+    if (edgeTop !== -Infinity && !roomOnStep(collision, edgeX, edgeZ, dirX, dirZ, edgeTop, carry(edgeX, edgeZ), stepUpAt)) {
       crowdedStepTally.refused += 1;
       return false;
     }
