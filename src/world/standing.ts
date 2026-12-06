@@ -635,6 +635,9 @@ export function squeezeEndsOn(collision: CollisionWorld, x: number, z: number, g
 /** Scratch body for {@link clearAllTheWayDown}. */
 const downProbe = new Vector3Impl();
 
+/** The heights {@link clearAllTheWayDown} asks at, reused call to call. */
+const downHeights: number[] = [];
+
 /**
  * Is a body at `(x, z)` clear of everything ({@link bodyDepth}) at every
  * height from `fromY` down to `groundY`, a {@link DROP_STAGE} at a time? Where
@@ -642,12 +645,27 @@ const downProbe = new Vector3Impl();
  * a top curves away with the planet, so a bush she is over at one point is
  * under her feet a metre on, and a way out asked only at her height walked her
  * over a second bush's crown to fall into it (the unit test's garden site).
+ *
+ * **Asked from the bottom up.** Every height must be clear, so the order
+ * cannot change the answer — the heights are the same ones, made by the same
+ * subtraction from `fromY` — only how soon a column that is not clear says
+ * so. The way out asks this of every candidate nearer than the one it takes,
+ * and the ones it turns down are held low: the worst census frame (seed 7,
+ * in the air by a bridge with the train stopped beside it, 400 candidates
+ * turned down) found all but two blocked in the bottom three of six heights,
+ * never at the top — where the candidate is, the way out has already asked.
  */
 export function clearAllTheWayDown(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
+  downHeights.length = 0;
   for (let y = fromY; ; y = Math.max(groundY, y - DROP_STAGE)) {
-    if (bodyDepth(collision, downProbe.set(x, y, z), y) > CLEAR_EPSILON) return false;
-    if (y <= groundY) return true;
+    downHeights.push(y);
+    if (y <= groundY) break;
   }
+  for (let i = downHeights.length - 1; i >= 0; i -= 1) {
+    const y = downHeights[i] as number;
+    if (bodyDepth(collision, downProbe.set(x, y, z), y) > CLEAR_EPSILON) return false;
+  }
+  return true;
 }
 
 /**

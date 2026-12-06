@@ -4302,6 +4302,23 @@ export class CollisionWorld {
   private readonly nearBoxes: BoxCollider[] = [];
 
   /**
+   * **What the scratch lists hold now**: the grid they were gathered from and
+   * the cells they cover. What a gather holds is fixed by those two alone —
+   * every collider filed in those cells, the wide bucket (the movers, read
+   * wherever they are) and the grid's order — so a gather over the same cells
+   * of the same grid is the lists as they stand. The way out asks one column
+   * stage by stage all the way down (`clearAllTheWayDown`), every stage the
+   * same cells: by a bridge's stone with the train stopped beside it one
+   * frame gathered 640 times, 170 colliders sorted each time, and a census
+   * frame there took 26 ms of its 8.3 (seed 7).
+   */
+  private gatheredGrid: SolidGrid | null = null;
+  private gatheredI0 = 0;
+  private gatheredI1 = -1;
+  private gatheredJ0 = 0;
+  private gatheredJ1 = -1;
+
+  /**
    * **Every collider whose bound reaches into the square `reach` either side
    * of `(x, z)`, each once, in the order the full lists hold them** — into
    * {@link nearCircles}, {@link nearWalls} and {@link nearBoxes}. Anything
@@ -4322,6 +4339,7 @@ export class CollisionWorld {
     const j1 = Math.floor((z + reach) / SOLID_GRID);
     if (!((i1 - i0 + 1) * (j1 - j0 + 1) <= GATHER_MAX_CELLS)) return false;
     const grid = this.solidGrid();
+    if (grid === this.gatheredGrid && i0 === this.gatheredI0 && i1 === this.gatheredI1 && j0 === this.gatheredJ0 && j1 === this.gatheredJ1) return true;
     gatherStamp += 1;
     this.nearCircles.length = 0;
     this.nearWalls.length = 0;
@@ -4338,6 +4356,11 @@ export class CollisionWorld {
     if (this.nearCircles.length > 1) this.nearCircles.sort(byOrder);
     if (this.nearWalls.length > 1) this.nearWalls.sort(byOrder);
     if (this.nearBoxes.length > 1) this.nearBoxes.sort(byOrder);
+    this.gatheredGrid = grid;
+    this.gatheredI0 = i0;
+    this.gatheredI1 = i1;
+    this.gatheredJ0 = j0;
+    this.gatheredJ1 = j1;
     return true;
   }
 

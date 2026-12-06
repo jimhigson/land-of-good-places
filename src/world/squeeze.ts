@@ -404,6 +404,53 @@ const normalAtStartX: number[] = [];
 const normalAtStartZ: number[] = [];
 
 /**
+ * **How far past its reach a core's bound is widened**, metres: more than
+ * {@link CLEAR_EPSILON} and any float error in the bound, so a point outside
+ * the bound is never one a test against the core could have answered the
+ * other way.
+ */
+const BOUND_SLACK = CLEAR_EPSILON + 1e-6;
+
+/** Each core's plan bound widened by its reach and {@link BOUND_SLACK}: four numbers a core, min x, max x, min z, max z. */
+const solidBounds: number[] = [];
+const keepInBounds: number[] = [];
+const pathBounds: number[] = [];
+
+/** Writes `core`'s bound, widened by its reach, into `into` at `at * 4`. */
+function boundCore(core: Readonly<Core>, into: number[], at: number): void {
+  let minX: number;
+  let maxX: number;
+  let minZ: number;
+  let maxZ: number;
+  if (core.kind === CORE_POINT) {
+    minX = maxX = core.ax;
+    minZ = maxZ = core.az;
+  } else if (core.kind === CORE_SEGMENT) {
+    minX = Math.min(core.ax, core.bx);
+    maxX = Math.max(core.ax, core.bx);
+    minZ = Math.min(core.az, core.bz);
+    maxZ = Math.max(core.az, core.bz);
+  } else {
+    const ex = Math.abs(core.cos) * core.hx + Math.abs(core.sin) * core.hz;
+    const ez = Math.abs(core.sin) * core.hx + Math.abs(core.cos) * core.hz;
+    minX = core.ax - ex;
+    maxX = core.ax + ex;
+    minZ = core.az - ez;
+    maxZ = core.az + ez;
+  }
+  const widen = core.reach + BOUND_SLACK;
+  into[at * 4] = minX - widen;
+  into[at * 4 + 1] = maxX + widen;
+  into[at * 4 + 2] = minZ - widen;
+  into[at * 4 + 3] = maxZ + widen;
+}
+
+/** Is `(x, z)` outside bound `at` of `bounds`? Then it is further than its core's reach from the core. */
+function outsideBound(bounds: readonly number[], at: number, x: number, z: number): boolean {
+  return x < (bounds[at * 4] as number) || x > (bounds[at * 4 + 1] as number) || z < (bounds[at * 4 + 2] as number) || z > (bounds[at * 4 + 3] as number);
+}
+
+/**
  * **The nearest point to `(px, pz)`, no further than `reach`, where her
  * centre is clear of every solid in `squeeze` and inside one of its keep-ins
  * (if it has any), reached by a proper escape** — written into `out`, its
@@ -413,6 +460,16 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
   const { solids, solidCount, keepIns, keepInCount, edgeX, edgeZ, edgeNeed, accept } = squeeze;
   const pathCores = squeeze.pathCount < 0 ? solids : squeeze.paths;
   const pathCount = squeeze.pathCount < 0 ? solidCount : squeeze.pathCount;
+  // Bounds first: a candidate outside a core's bound is further than its
+  // reach from it, so clear of it, not inside it, and a way out whose own
+  // bound misses it never comes within its reach. Every test below skips
+  // what its bound already answers, and answers the rest exactly as before.
+  // A search for a top to stand on by a bridge's parapet, finding none,
+  // asked 177,681 keep-in tests over 5,043 candidates it turned down, every
+  // keep-in for every one (seed 7's census).
+  for (let k = 0; k < solidCount; k += 1) boundCore(solids[k] as Core, solidBounds, k);
+  for (let k = 0; k < keepInCount; k += 1) boundCore(keepIns[k] as Core, keepInBounds, k);
+  for (let k = 0; k < pathCount; k += 1) boundCore(pathCores[k] as Core, pathBounds, k);
   for (let k = 0; k < pathCount; k += 1) {
     const core = pathCores[k] as Core;
     depthAtStart[k] = core.reach - coreDistance(core, px, pz);
@@ -422,14 +479,31 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
   }
   const edged = !Number.isNaN(edgeNeed);
 
+  // The solid that turned the last candidate down is asked first: clear of
+  // every solid is all of them or none, so the order changes no answer, only
+  // how soon a candidate inside one hears it. Candidates come in runs along
+  // the same outlines and are mostly held by the same solid as the last;
+  // asked in list order, a search for a top to stand on by a bridge's
+  // parapet, which found none, asked 241,702 times over 12,149 candidates
+  // (seed 7's census, 7 ms of one frame, twice).
+  let blocker = -1;
   const valid = (qx: number, qz: number): boolean => {
-    for (let k = 0; k < solidCount; k += 1) {
-      const core = solids[k] as Core;
+    if (blocker >= 0 && !outsideBound(solidBounds, blocker, qx, qz)) {
+      const core = solids[blocker] as Core;
       if (coreDistance(core, qx, qz) < core.reach - CLEAR_EPSILON) return false;
+    }
+    for (let k = 0; k < solidCount; k += 1) {
+      if (k === blocker || outsideBound(solidBounds, k, qx, qz)) continue;
+      const core = solids[k] as Core;
+      if (coreDistance(core, qx, qz) < core.reach - CLEAR_EPSILON) {
+        blocker = k;
+        return false;
+      }
     }
     if (keepInCount > 0) {
       let inside = false;
       for (let k = 0; k < keepInCount && !inside; k += 1) {
+        if (outsideBound(keepInBounds, k, qx, qz)) continue;
         const core = keepIns[k] as Core;
         inside = coreDistance(core, qx, qz) <= core.reach + CLEAR_EPSILON;
       }
@@ -440,7 +514,12 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
     if (edged && mx * edgeX + mz * edgeZ < edgeNeed - CLEAR_EPSILON) return false;
     const length = Math.hypot(mx, mz);
     if (length > 0) {
+      const wayMinX = Math.min(px, qx);
+      const wayMaxX = Math.max(px, qx);
+      const wayMinZ = Math.min(pz, qz);
+      const wayMaxZ = Math.max(pz, qz);
       for (let k = 0; k < pathCount; k += 1) {
+        if (wayMaxX < (pathBounds[k * 4] as number) || wayMinX > (pathBounds[k * 4 + 1] as number) || wayMaxZ < (pathBounds[k * 4 + 2] as number) || wayMinZ > (pathBounds[k * 4 + 3] as number)) continue;
         const core = pathCores[k] as Core;
         // In it already, the way out may not take her deeper than she was;
         // not in it, it may not take her in: either by more than a brush.
