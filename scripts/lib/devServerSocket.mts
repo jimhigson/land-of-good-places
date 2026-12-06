@@ -2,9 +2,11 @@ import { appendFileSync } from 'node:fs';
 import type { Browser, BrowserContext, BrowserType, LaunchOptions, Page, WebSocketRoute } from 'playwright-core';
 
 /**
- * **A checked page keeps the dev server's socket, and nothing can take it away
- * (#852).** Every check served through `with-dev-server` launches its browser
- * here, and the harness refuses a run in which any page's socket was not held.
+ * **Vite cannot reload a checked page (#852).** Every check served through
+ * `with-dev-server` launches its browser here, and the harness refuses a run in
+ * which any page's socket was not held. A page that reloads *itself* (the
+ * game's own update adoption, a check's `page.reload()`) still does, as it
+ * should: only vite's reloads are taken away.
  *
  * Vite's client in the page reloads the page in two cases. One is when its HMR
  * socket closes: it pings the server, finds it up, and calls
@@ -83,7 +85,12 @@ function holdEveryPage(context: BrowserContext): void {
   // one socket. Counting the documents is what lets the harness insist on
   // exactly one each: none held means vite has moved its socket and the route
   // has silently stopped matching; two means a document reconnected.
-  context.on('request', (request) => {
+  //
+  // Counted once the client has *loaded*, not when it is asked for. A document
+  // left while its client was still on the way (a navigation or a close
+  // straight after the request) never runs it and opens no socket, and
+  // counting it blamed its missing socket on a moved one.
+  context.on('requestfinished', (request) => {
     let page: Page;
     try {
       if (new URL(request.url()).pathname !== '/@vite/client') return;
@@ -146,7 +153,8 @@ export function socketLedgerComplaints(ledger: string): { complaints: string[]; 
       complaints.push(
         `page ${id} (${page.url || 'no document'}): vite's client loaded in ${page.documents} document(s) but ${page.held} socket(s) were held, not one each` +
           (page.held < page.documents
-            ? ' — vite has moved its socket, or the page was not opened through context.newPage, so a closed socket or an edited file can reload it mid-check'
+            ? ' — vite has moved its socket, or the page was not opened through context.newPage, so a closed socket or an edited file can make vite reload it mid-check' +
+              ' (or, harmlessly, a document was left in the instant between its vite client loading and running)'
             : ' — a document opened a second socket'),
       );
     }

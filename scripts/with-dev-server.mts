@@ -30,7 +30,7 @@
  *   green run about the wrong game.
  * - **Stopped by PID**, never by a process-name match, in every exit path.
  *
- * - **Nothing can reload a checked page (#852).** Every check served here
+ * - **Vite cannot reload a checked page (#852).** Every check served here
  *   launches its browser through `launchServedBrowser`
  *   (`lib/devServerSocket.mts`), which holds vite's HMR socket in each page so
  *   that no lid, network blip, server restart or edited file can close it and
@@ -38,6 +38,8 @@
  *   command writes a ledger of the documents that loaded vite's client and the
  *   sockets held for them, and a command passes only if every page had exactly
  *   one held per document. A command that opened no page through it fails too.
+ *   A page that reloads *itself* (the game's own update adoption, a check's
+ *   `page.reload()`) still does, as intended: only vite's reloads are gone.
  *   And the server watches nothing (`SERVED_CHECKS_NO_WATCH`, read by
  *   `vite.config.ts`), so an edit in the worktree cannot restart it under a
  *   check: a restart's brief outage fails whatever lazy import is in flight.
@@ -221,7 +223,10 @@ for (const [index, command] of commands.entries()) {
     exitCode = 1;
     break;
   }
-  say(`vite's socket held in all ${sockets.pages} page(s), one for each of their ${sockets.documents} document(s): nothing could reload them`);
+  say(
+    `vite's socket held in all ${sockets.pages} page(s), one for each of their ${sockets.documents} document(s): ` +
+      'no closed socket or edited file could make vite reload them',
+  );
 }
 rmSync(ledgers, { recursive: true, force: true });
 
