@@ -378,8 +378,8 @@ export const crowdedStepTally = { refused: 0 };
  * feet on `top`?** — her body there not {@link WEDGE_DEPTH} deep in anything
  * that rises more than a step over that top ({@link wedgeDepth}), or, pushed
  * out of it as `resolve` would push her ({@link settlesWedged}), still over
- * the same top: asked of the top as {@link walkingOntoStep} found it
- * (`stepTop` under `ceiling`, met from `from`).
+ * the same top: asked of a step up as {@link walkingOntoStep} asks it along
+ * her line (`stepUpAt`).
  *
  * The lateral twin of the headroom rule ({@link solidStepCeiling}): a top
  * with no room over it for her head is a side she bumps, and so is a top with
@@ -390,22 +390,14 @@ export const crowdedStepTally = { refused: 0 };
  * the carriage's side, for as long as she walked.
  *
  * Pushed, not only measured, so a top that has room a hand's breadth along is
- * a step still: walked slantwise into a bench against a wall, the wall pushes
- * her along the seat, not off it.
+ * a step still: a child sat beside where she gets up, rather than ahead of it,
+ * pushes her along the rim, not off it.
  */
-function roomOnStep(
-  collision: CollisionWorld,
-  x: number,
-  z: number,
-  top: number,
-  stepTop: (x: number, z: number, ceiling: number, feetY: number) => number,
-  ceiling: number,
-  from: number,
-): boolean {
+function roomOnStep(collision: CollisionWorld, x: number, z: number, top: number, stepUpAt: (x: number, z: number) => number): boolean {
   roomProbe.set(x, top, z);
   if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH) return true;
   if (settlesWedged(collision, roomProbe, top)) return false;
-  return stepTop(roomProbe.x, roomProbe.z, ceiling, from) >= top - STEP_DOWN_ASKED;
+  return stepUpAt(roomProbe.x, roomProbe.z) >= top - STEP_DOWN_ASKED;
 }
 
 /**
@@ -488,53 +480,79 @@ export function walkingOntoStep(
   // narrow top (the foyer log, ±0.2 m) is never stepped between; and a single
   // sample (`check:solids`' `single-step` proof, the far end alone) stays one.
   const count = Math.max(samples, Math.round((samples * lookahead) / STEP_LOOKAHEAD));
+  // A top over the surface she stands on: a step *up*. The top she is already
+  // on — her own wall's, met by the near half of the stretch — is not one, or
+  // walking along a wall she would sink into a bench beside it. Asked within
+  // the step's reach first, as `standingHeight` does: headroom only lowers it,
+  // so where nothing stands over her floor within a step the underside over
+  // the point need not be asked.
+  //
+  // Asked of the body she is walking into (`stepTopAt`), not of where its top
+  // is drawn: a garden wall's top drawn out along the planet's lean starts
+  // beyond its face, and pressed against that face she was never over it (QA
+  // on PR #722, seed 5's stone wall at (−49.6, 61.6)).
+  //
+  // And a hair under the step's own reach (`STEP_MARGIN`): the step she starts
+  // here is finished by `resolve`, asked at her own column, and by her feet,
+  // asked from where she stands once over the top — a top at the very limit
+  // was a step here and a wall there, and she stood at its face with neither
+  // (seed 2's stone wall at (19.4, 18.6), 0.620 m: QA on PR #722, round two).
+  // Over the margin it is the auto-hop's (`hopsOver`).
+  //
+  // `-Infinity` where no top at `(px, pz)` is a step up.
+  const stepUpAt = (px: number, pz: number): number => {
+    const from = carry(px, pz);
+    const step = stepCeilingAt(px, pz, from) - STEP_MARGIN;
+    if (stepTop(px, pz, step, from) <= from + STEP_ABOVE) return -Infinity;
+    const top = stepTop(px, pz, solidStepCeiling(collision, px, pz, from, step + STEP_MARGIN) - STEP_MARGIN, from);
+    return top > from + STEP_ABOVE ? top : -Infinity;
+  };
+  let short = 0;
   for (let i = 1; i <= count; i += 1) {
     const along = (lookahead * i) / count;
-    const aheadX = x + dirX * along;
-    const aheadZ = z + dirZ * along;
-    const from = carry(aheadX, aheadZ);
-    // A top over the surface she stands on: a step *up*. The top she is
-    // already on — her own wall's, met by the near half of the stretch — is
-    // not one, or walking along a wall she would sink into a bench beside it.
-    // Asked within the step's reach first, as `standingHeight` does: headroom
-    // only lowers it, so where nothing stands over her floor within a step the
-    // underside over the point need not be asked.
-    //
-    // Asked of the body she is walking into (`stepTopAt`), not of where its
-    // top is drawn: a garden wall's top drawn out along the planet's lean
-    // starts beyond its face, and pressed against that face she was never
-    // over it (QA on PR #722, seed 5's stone wall at (−49.6, 61.6)).
-    //
-    // And a hair under the step's own reach (`STEP_MARGIN`): the step she
-    // starts here is finished by `resolve`, asked at her own column, and by
-    // her feet, asked from where she stands once over the top — a top at the
-    // very limit was a step here and a wall there, and she stood at its face
-    // with neither (seed 2's stone wall at (19.4, 18.6), 0.620 m: QA on PR
-    // #722, round two). Over the margin it is the auto-hop's (`hopsOver`).
-    const step = stepCeilingAt(aheadX, aheadZ, from) - STEP_MARGIN;
-    if (stepTop(aheadX, aheadZ, step, from) <= from + STEP_ABOVE) continue;
-    const ceiling = solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN;
-    const top = stepTop(aheadX, aheadZ, ceiling, from);
-    if (top > from + STEP_ABOVE) {
-      // **Not across a gap she will not step down into** (#805): a step she
-      // cannot get her middle to is a side she bumps. Asked where her feet
-      // can be asked (`feetAt`); the `feet-judged` proof's girl, judged from
-      // where she stands, asks nothing of the ground between.
-      if (feetAt && stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt)) {
-        refusedDropTally.refused += 1;
-        return false;
-      }
-      // **Nor onto a top with no room for her where she gets up** (#867): a
-      // child sat in a carriage just inside its rim.
-      if (!roomOnStep(collision, aheadX, aheadZ, top, stepTop, ceiling, from)) {
-        crowdedStepTally.refused += 1;
-        return false;
-      }
-      return true;
+    if (stepUpAt(x + dirX * along, z + dirZ * along) === -Infinity) {
+      short = along;
+      continue;
     }
+    // **Not across a gap she will not step down into** (#805): a step she
+    // cannot get her middle to is a side she bumps. Asked where her feet can
+    // be asked (`feetAt`); the `feet-judged` proof's girl, judged from where
+    // she stands, asks nothing of the ground between.
+    if (feetAt && stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt)) {
+      refusedDropTally.refused += 1;
+      return false;
+    }
+    // **Nor onto a top with no room for her where she gets up** (#867): a
+    // child sat in a carriage just inside its rim. Asked a hair inside the
+    // top's edge on her line, found to the millimetre between the last point
+    // short of it and the first over it — the same place on every frame of
+    // her walk in, so the answer is too. Asked at whichever sample first fell
+    // over the top, 0–9 cm in by where her frame happened to end, a bush just
+    // behind a garden wall left her no room on some frames and room on
+    // others, and each frame let in nudged her along the wall (check:solids
+    // clause 9, seed 11's wooden walls).
+    let over = along;
+    for (let k = 0; k < EDGE_BISECTIONS; k += 1) {
+      const mid = (short + over) / 2;
+      if (stepUpAt(x + dirX * mid, z + dirZ * mid) === -Infinity) short = mid;
+      else over = mid;
+    }
+    const edgeX = x + dirX * (over + EDGE_IN);
+    const edgeZ = z + dirZ * (over + EDGE_IN);
+    const edgeTop = stepUpAt(edgeX, edgeZ);
+    if (edgeTop !== -Infinity && !roomOnStep(collision, edgeX, edgeZ, edgeTop, stepUpAt)) {
+      crowdedStepTally.refused += 1;
+      return false;
+    }
+    return true;
   }
   return false;
 }
+
+/** How many halvings find a top's edge between two of {@link walkingOntoStep}'s samples: 9 cm to under 2 mm. */
+const EDGE_BISECTIONS = 6;
+/** How far inside a top's edge {@link roomOnStep} is asked, metres: a hair over it, where her middle first stands on it. */
+const EDGE_IN = 0.02;
 
 /**
  * **Where a teleport that gives no height stands her** (`Player.teleport`, a

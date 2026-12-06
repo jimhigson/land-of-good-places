@@ -155,10 +155,24 @@ describe('the room-on-step rule: a step with no room for her on it where she get
   });
 
   it('control: a child she would stand against beside her, not ahead, pushes her along the rim, not off it — still a step', () => {
-    // Where she gets up (her middle just over the rim) she is 0.1 m deep in
+    // Where she gets up (her middle just over the rim) she is 0.12 m deep in
     // the child, more than a wedge; pushed out, she is still on the rim.
     const before = crowdedStepTally.refused;
-    expect(stepsOn(crowded(GAP + 0.18, PLAYER_REACH - 0.12))).toBe(true);
+    expect(stepsOn(crowded(GAP + 0.05, PLAYER_REACH - 0.12))).toBe(true);
     expect(crowdedStepTally.refused - before).toBe(0);
+  });
+
+  it('the same answer from wherever on her walk in it is asked: room is asked at the rim, not at whichever sample first fell over it', () => {
+    // A child 2 cm nearer than her body would touch, stood at the rim's
+    // edge: under a wedge deep there, so room — and, a few centimetres
+    // further in, more than a wedge deep, and the push out of the child ends
+    // just short of the rim. Asked at the first of her samples over the rim,
+    // which lies 0–9 cm in by where she stands, the answer changed with where
+    // she stood.
+    const world = crowded(GAP + PLAYER_REACH - 0.02, 0);
+    const answers = [-0.44, -0.42, -0.4, -0.38, -0.36, -0.34, -0.32, -0.3].map((standX) =>
+      walkingOntoStep(world.collision, standX, 0, 1, 0, DECK, undefined, undefined, world.feetAt),
+    );
+    expect(answers).toEqual(answers.map(() => true));
   });
 });

@@ -26,6 +26,22 @@ Unit tests are in `test/collision/refusedDrop.test.ts`:
 - proved red with the rule off (2 fail);
 - the push control proved red without the push (1 fails).
 
+## Round 2: room asked at the top's edge (stability)
+
+The first version asked for room at whichever lookahead sample first fell over the top, 0–9 cm in depending on where her frame ended. On seed 11's wooden garden walls (a post on the wall top, 0.19 m off her line), that flickered between room and no room.
+
+The rule now bisects to the edge on her line and asks 2 cm in (`EDGE_BISECTIONS`, `EDGE_IN`). There is a unit test for "the same answer from wherever on her walk in it is asked", proved red with the old probe.
+
+Clause 9's "every face got one answer on every frame clock" still went red on 5 seed-11 faces ("no room / step"). The cause is not the rule:
+- On impact she overshoots 0.115 m into the wall.
+- `resolveAmong` pushes circles before walls, so the wall post (r 0.21, inside the wall's 0.22 half-width) kicks her +x by 0.02 m.
+- That push is read back as 1.2 m/s of sideways velocity, so she slides along the face.
+- At 30 fps on a sprint the slide reaches room, and she steps up 0.6 m along.
+
+On main this face was "no room" on every clock, because she was let into the wall and held by the post: the #867 disease.
+
+The all-seeds sweep with the fix is in scratchpad `walkin/fix2-all/`.
+
 ## Still to do
 
 - Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`.
