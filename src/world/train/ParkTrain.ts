@@ -616,15 +616,8 @@ export class ParkTrain implements GameSystem, TrainService {
 
   /** {@link lineAt}'s measure, before any reach is applied: `null` only above or below the line's level. */
   private nearLine(x: number, y: number, z: number): { at: number; lateral: number; onPlatform: boolean } | null {
-    // Where along the line she is, to the centimetre: the route's nearest
-    // sample, then onto the line itself along its tangent there — the samples
-    // alone put a pet 0.13 m nearer than it stood.
-    let at = this.route.distanceNear(x, z);
-    for (let k = 0; k < 2; k += 1) {
-      this.route.pointAt(at, this.point);
-      this.route.tangentAt(at, this.tangent);
-      at = this.route.wrap(at + (x - this.point.x) * this.tangent.x + (z - this.point.z) * this.tangent.z);
-    }
+    // Where along the line she is, to the centimetre (`TrainRoute.distanceOnLine`).
+    const at = this.route.distanceOnLine(x, z);
     this.route.pointAt(at, this.point);
     // Feet anywhere from the track bed up to the train's highest top — on
     // the line, beside it, or up on the train — and never a bridge's deck.

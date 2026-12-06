@@ -83,6 +83,8 @@ export class TrainRoute {
   private readonly sampleDistance: Float64Array;
   private readonly scratch = new Vector3();
   private readonly scratch2: Vec2 = { x: 0, z: 0 };
+  private readonly onLinePoint: Vec2 = { x: 0, z: 0 };
+  private readonly onLineTangent = new Vector3();
 
   /**
    * The searched loop this route was built from — what a prebuilt park
@@ -159,6 +161,26 @@ export class TrainRoute {
       }
     }
     return best;
+  }
+
+  /**
+   * **Distance along the loop of the point on the centre line nearest
+   * (x, z), to the centimetre** — {@link distanceNear}'s sample, then onto the
+   * line along its tangent there, twice. The samples alone are a fifth of a
+   * metre apart: they put a pet 0.13 m nearer than it stood, and a child
+   * already behind the train's tail 0.02 m in front of it (`check:solids`
+   * clause 13). The train asks where a body is with this
+   * (`ParkTrain.nearLine`); anything judging the train by the same rule asks
+   * it too.
+   */
+  distanceOnLine(x: number, z: number): number {
+    let at = this.distanceNear(x, z);
+    for (let k = 0; k < 2; k += 1) {
+      const point = this.flatPointAt(at, this.onLinePoint);
+      const tangent = this.tangentAt(at, this.onLineTangent);
+      at = this.wrap(at + (x - point.x) * tangent.x + (z - point.z) * tangent.z);
+    }
+    return at;
   }
 
   /** Folds any distance into [0, length). */
