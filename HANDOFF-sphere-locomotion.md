@@ -237,3 +237,39 @@ Only deck-fallthrough went red (ceiling 0.900 at x0 -60, 0.200 at x0 -157).
 - Every other round-1 row was re-run on the head (scratchpad mutate-old.py, logs in mut-old/).
   All still red with the quoted numbers.
 - Next: CI green on head, preview load, SubagentHandback.
+
+## Re-review 7462350634 (6 Dec): #840's station/jump clauses on all 16 seeds
+
+Run per seed: `LGP_SEED=N SOLIDS_SKIP_CENSUS=1 nice -n 15 node --no-warnings --import
+./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=park`
+(~45 s). The census clauses always fail under the skip; ignore them. Logs live in
+scratchpad dirs: `base-main/` (main 4be0c05d), `fix1/` (51551780), `gb2/` (3aba607c).
+Summarise a dir with scratchpad `summ.sh <dir>`.
+
+- 51551780: dropWedges follows a push off a ledge (seed 3's Bluebell walk-in).
+  test/collision/refusedDrop.test.ts covers it.
+- 3aba607c: flight give-back (`Player.flightRefused`, `returnRefused`, `keepRefused`;
+  SimPlayer mirrors them, with a `flightRefusal: 'lost'` control).
+  - Cause: a radial hop beside a plumb train piece or rider is refused going up and free
+    coming down, so each jump drifts her inward (seed 8's carriage 1: 0.3 m a jump).
+  - Fixes the jump clause on seeds 8 and 11, and on seed 7's carriages.
+  - Test: test/collision/plumbBesideRadialHop.test.ts.
+- NOT FIXED: the engine-top "she was NOT on it" on seeds 7, 10 and 15.
+  - The clause's spot is the sample nearest the car's middle. On the engine roof that
+    sample sits on the edge: 0.4 mm inside on seed 10.
+  - A 5 cm drop down her radial up moves her 2 cm sideways, off the roof. On main the
+    drop is vertical and she lands on the edge to the micrometre.
+  - Fixing it means changing the clause's placement. The auto-mode classifier refused
+    that as weakening oversight, so it waits for the coordinator's ruling.
+  - Leaning the pieces radially is the engine alternative. Leaning them by the car's
+    matrix was tried and reverted: walk-ins got worse on seed 8.
+- Seed 2 Bluebell walk-in. A 1.5 cm path difference (walk in chart metres) takes her
+  past the end bar's (#25) end, which stops her on main. Then:
+  1. She walks across the carriage floor and off its far side into the fence slot.
+  2. She is wedged there; the wedge rescue puts her back on the platform.
+  3. She walks into the corner of the floor and the bar, and ends 0.11 m inside the
+     floor piece, 0.60 m over her feet, not up on it.
+  - The end state is the class of seed 11's main failure (held while partly inside a
+    step-high piece). Seed 11 is held by the refused-drop rule; seed 2 by the bar.
+- Clause 9 step-or-hop on seeds 3 and 8 (stone walls at 0.59 m, the clause's threshold):
+  new against main; main fails seed 14 in the same way. Not analysed further.
