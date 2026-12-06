@@ -267,6 +267,19 @@ function standOn(collision: CollisionWorld, position: Vector3, top: number): num
   return collision.standTop;
 }
 
+/**
+ * **How far over her feet a top may be and the air still stand her on it**,
+ * metres: float noise, and no more. {@link crackFloor} and
+ * {@link liftOutOfSqueeze} put her middle on a top she comes down past
+ * ({@link standOn}); `JUMP_CLEARANCE_GRACE` is how far below a top her feet
+ * may be and her body still pass over it, and a stand allowed that far up
+ * made every top 0.15 m over her apex a pad. The reptile house's foyer pot,
+ * 2.4 m, is 1.36 m over the stall's counter, out of her 1.28 m jump; grazed
+ * on the way down, she was stood on it, and from it on every bed and into
+ * every enclosure (`check:solids`, seed 5: 281 tops where main reaches 4).
+ */
+const STOOD_ABOVE = 1e-6;
+
 /** Scratch body for {@link liftOutOfSqueeze}. */
 const liftProbe = new Vector3Impl();
 
@@ -286,7 +299,10 @@ export function liftOutOfSqueeze(collision: CollisionWorld, position: Vector3, h
   for (const top of collision.topsReached(position.x, position.z, PLAYER_RADIUS, position.y)) {
     // Only what this flight came down past: never up onto a pylon she was
     // never over (seed 5: a ring of bushes round the Sky Cruiser's pylon).
-    if (top > highest + JUMP_CLEARANCE_GRACE) break;
+    // Past it, not within the clearance grace of it: the grace lets her body
+    // graze a top on the way by, and a stand on it here moves her middle onto
+    // it — a top 0.15 m over her apex became a pad ({@link STOOD_ABOVE}).
+    if (top > highest + STOOD_ABOVE) break;
     const stood = standOn(collision, position, top);
     if (stood === null) continue;
     position.y = stood;
@@ -347,6 +363,9 @@ export function crackFloor(
   // there is a choice to make: stand on it, or come down past it.
   const ceiling = fromY + JUMP_CLEARANCE_GRACE;
   const highest = collision.highestTopReached(position.x, position.z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, ceiling);
+  // …but only a top her feet were over is one she may be stood on
+  // ({@link STOOD_ABOVE}); one she grazed within the grace, she slides off.
+  const standCeiling = fromY + STOOD_ABOVE;
   if (Number.isFinite(highest) && highest > groundY) {
     // Would she fit where this fall ends? And if only by a push out of what
     // she came down past, how far is that push?
@@ -359,7 +378,7 @@ export function crackFloor(
     const tops = collision.topsReached(position.x, position.z, PLAYER_RADIUS, Math.max(toY + JUMP_CLEARANCE_GRACE, groundY));
     for (let i = tops.length - 1; i >= 0; i -= 1) {
       const top = tops[i] as number;
-      if (top > ceiling) continue;
+      if (top > standCeiling) continue;
       const stood = standOn(collision, position, top);
       if (stood === null) continue;
       // Where she fits on down, the nearer of the two: on the top, or pushed

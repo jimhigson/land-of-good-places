@@ -608,6 +608,62 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     expect(findings).toEqual([]);
   });
 
+  it('a top her feet never got over is never stood on, however close a jump grazes it (check:solids, the reptile house foyer pot)', async () => {
+    // A jump's body passes over a top her feet are within the clearance grace
+    // of (0.15 m), and the stand that comes down on a crack must not take
+    // that as a top she came down past: stood on the foyer pot from 0.145 m
+    // under its rim, she walked the reptile house's beds into every enclosure.
+    // Sprinting at a post from the floor, jumping 1.5 to 2.7 m out (her middle
+    // from its), at every rate, with both movers: she ends higher than her
+    // feet ever got on no run. And the control, a post she can reach: she
+    // lands on it on some run, so this can see a stand at all.
+    const RADIUS = 0.6;
+    const findings: string[] = [];
+    const landed: Record<string, number> = {};
+    for (const [top, reachable] of [[1.33, false], [0.95, true]] as const) {
+      const world = boundless();
+      world.addCircle(OX, OZ, RADIUS, top, false, true);
+      const geometry = `a post of radius ${RADIUS} m, top ${top} m (absolute), at (${OX}, ${OZ}), floor 0`;
+      for (const make of [simMover, realMover]) {
+        for (const fps of RATES) {
+          const dt = 1 / fps;
+          for (const bearing of [0, 2.1, 4.2]) {
+            for (const jumpAt of [1.5, 1.8, 2.1, 2.4, 2.7]) {
+              const sx = OX + Math.sin(bearing) * 4.5;
+              const sz = OZ + Math.cos(bearing) * 4.5;
+              const mover = await make(LIBRARY, world, sx, 0, sz, false);
+              let jumped = false;
+              let peak = Number.NEGATIVE_INFINITY;
+              let down = -1;
+              for (let f = 0; f < 4.5 / dt; f += 1) {
+                const dx = OX - mover.position.x;
+                const dz = OZ - mover.position.z;
+                const d = Math.hypot(dx, dz);
+                const fire = !jumped && !mover.airborne() && d <= jumpAt;
+                if (fire) jumped = true;
+                const steer = down < 0 && d > 0.15;
+                const was = mover.airborne();
+                mover.step(dt, steer ? dx / d : 0, steer ? dz / d : 0, true, fire);
+                if (mover.airborne()) peak = Math.max(peak, mover.position.y);
+                if (jumped && was && !mover.airborne() && down < 0) down = f;
+                if (down >= 0 && f > down + 0.5 / dt) break;
+              }
+              const feet = mover.feet();
+              const p = mover.position;
+              const run = `${make === simMover ? 'SimPlayer' : 'Player'}, ${fps} fps, from (${sx.toFixed(2)}, ${sz.toFixed(2)}), jumping ${jumpAt} m out`;
+              if (!jumped || down < 0) findings.push(`${geometry}: ${run} never jumped and came down`);
+              else if (!reachable && feet > peak + 1e-6) findings.push(`${geometry}: ${run} stood at ${feet.toFixed(3)} m, her feet no higher than ${peak.toFixed(3)} m, at (${p.x.toFixed(3)}, ${p.z.toFixed(3)})`);
+              if (Math.hypot(p.x - OX, p.z - OZ) <= RADIUS && Math.abs(feet - top) < 0.01) landed[`${top}`] = (landed[`${top}`] ?? 0) + 1;
+            }
+          }
+        }
+      }
+    }
+    process.stderr.write(`squeeze traps: a post over her apex stood on ${landed['1.33'] ?? 0} time(s); the control, a post she reaches, ${landed['0.95'] ?? 0}\n`);
+    expect(landed['0.95'] ?? 0, 'the control: she lands on a post she can reach on some run').toBeGreaterThan(0);
+    expect(findings.slice(0, 8), `${findings.length} finding(s)`).toEqual([]);
+  });
+
   for (const build of SQUEEZES) {
     const squeeze = build();
     it(`${squeeze.name}: registered in any order, every run ends in the same place to the last bit (#864)`, async () => {
