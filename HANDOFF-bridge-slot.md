@@ -331,3 +331,36 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
 - Next after #820's sha: #852 (camera-framing iphone flake) in worktree .claude/worktrees/camframe-flake, branch
   fix/camera-framing-navigation off main c5fffc36. Finding so far: it threw in the "drag up" iteration (only
   "drag down" printed), not in reframe() as #852 says.
+
+## 6 Dec: approved at dde33bff; main merged twice; reviewer's two notes
+- Approved at dde33bff (comment 7447972002). Merged main 3b6179f6 (rerere off, script sets parsed identical
+  plus nothing lost) -> a2865662: Player.ts/playerSim.mts import conflicts resolved to the union. Merged main
+  068cb0d0 (#859, the claw whole-frame fix that was shard 11's red) -> d96bf0f1. #820 waits on Jim's yes.
+- Reviewer note 2 (head-in-stone control): re-measured on a2865662: seed 0 reads 30, seed 10 reads 29 (~0.1 m in;
+  2.023/2.014 m of room). In the PR body (scratch pr-body-849.md).
+- Reviewer note 1 (#837 count has no bridge-reach clause): depthAt is a 2D footprint, so "near" is true for 21/22.
+  Counterfactual diag (re-walk the same landing with every 'bridge *' wall and box removed): 16 stay 8/8 frozen
+  (the cars' alone), 1 is 7/8, 5 walk free (seed 0 bridge 0, train 266.8 m: bridge stone is part of those traps).
+  CAUTION: CollisionWorld.restoreWall appends, so remove/restore REORDERS the world, and the walks after it differ
+  (that diag run went red on seeds 0, 6, 14; the clean tree at d96bf0f1 passes them). The instrument's answer
+  depends on collider order. Diag v2 (scratch diag837cf2-apply.py) restores the order: 16 seeds green, every
+  landing re-walked 8/8 after the restore. v3 (full rebuild, order left appended) is red identically, so it is
+  order, not a stale cache. Filed #863 (the 5 bridge-completed traps, seed 0 bridge 0 stop 3; classify #837 by the
+  counterfactual) and #864 (order-dependence). PR body updated with the #837 note + the d96bf0f preview link.
+
+## 6 Dec (later): Jim's "new hole under the arch" on the d96bf0f preview
+- Not the shell: #820 changes no drawn bridge geometry except adding the plinth (shell hunks only record
+  `abutmentAlong`). Live (main 3ea8d67f) has no plinths. So whatever is new is the plinth.
+- Root cause: `PLINTH_INSET` (0.03) < `COURSE_RECESS` (0.06). The flank's alternate courses are recessed 6 cm
+  inward, so a plinth end 3 cm inside the flank's outer plane stands 3 cm PROUD of every recessed course its
+  height crosses. Its hidden part (behind the abutment face, inside the pier, ends undrawn) then shows through
+  the wall: a thin lit sliver of its top on the facade at the pier foot, and an open, undrawn end behind it.
+- Measured on the built park (scratch diag-tmp-plinth-see.mts + a temporary `__plinthDiag` stash in
+  buildPlinths and an env override of PLINTH_INSET, all removed): targets on each plinth's top and hidden back,
+  in the buried part, within 4 cm of each end; a fan of viewers outside the flank, 3 m off; FrontSide raycast.
+  Seed 5: control (ends 5 cm proud of the outer plane) 39225 of 69360 sightlines see buried plinth; current
+  0.03 inset 9938 (all four ends; worst plinth 0 tMin, 6806, at 26.34,-2.15,-26.18 by the /spawn spot); 0.09
+  inset 0. (A first probe of horizontal rays only was BLIND: the buried ends are undrawn, so a level ray never
+  meets them; it read 0 on seeds 0-4 and 3 rays on seed 5. Caught by asking why it found so little.)
+- Fix: PLINTH_INSET = COURSE_RECESS + 0.03 (one owner). Plinth collider uses the same `reach`, so it shrinks
+  with it (9 cm of open slot at each mouth, far narrower than she is).

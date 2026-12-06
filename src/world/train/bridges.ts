@@ -1425,12 +1425,25 @@ const PLINTH_CUT = 0.25;
 /** How far the plinth's top runs past the drawn abutment face into the masonry, metres, so that no hairline opens at the join. */
 const PLINTH_EMBED = 0.02;
 /**
- * How far a plinth's ends stop short of the bridge's outer faces, metres.
- * Flush with them, the ends would lie in the plane of the flank's lowest
- * course where it comes down to the ground at the mouth, and the two faces
- * would fight for the same pixels.
+ * How far a plinth's ends stop short of the bridge's outer faces, metres:
+ * three centimetres inside the flank's **deepest** course, not its outermost.
+ *
+ * The flank is coursed, and every other course is cut `COURSE_RECESS` into it
+ * (see the course levels in `buildShellGeometry`). This was once 3 cm measured
+ * from the outer plane alone, which left each end standing 3 cm proud of every
+ * recessed course its height crossed. Behind the abutment face, where the
+ * plinth is buried in the pier and its ends are not drawn, that showed through
+ * the wall: a lit sliver of its top along the facade at the pier's foot, open
+ * at the end. Jim, on #820's preview, 6 December 2026: *"there's a new hole in
+ * the mesh for the bridge under the arch that's visible at some rotations"*.
+ * Measured on seed 5's bridge, of 69,360 sightlines from outside the flank at
+ * the buried part near each end, 9,938 saw plinth at 3 cm; at this inset, none
+ * (and with the ends 5 cm proud of the outer plane, the control, 39,225).
+ *
+ * The margin past the recess is the same as before, and for the same reason:
+ * flush with a course, the two faces would fight for the same pixels.
  */
-const PLINTH_INSET = 0.03;
+const PLINTH_INSET = COURSE_RECESS + 0.03;
 /**
  * How far in front of a plinth the fence is taken out as well, metres: the
  * fence's own fattened width. The plinth's front stands at the fence's
@@ -1548,10 +1561,12 @@ interface Plinths {
  * `check:collider-fit` holds every collider against what is drawn, and with
  * nothing drawn behind the face it read the shell's far side, up to 1.92 m
  * off, as the plinth's (seed 6). Its ends behind the face are not drawn: the
- * bridge's flanks are drawn three centimetres outside them, and the
- * abutment's own solid face lies inside the hidden part, so drawn ends there
- * were taken for the abutment's sides (its median placement went from 0.11 m
- * to 0.49 m). Nobody sees any of it.
+ * bridge's flanks are drawn at least three centimetres outside them, on every
+ * course (`PLINTH_INSET`), and the abutment's own solid face lies inside the
+ * hidden part, so drawn ends there were taken for the abutment's sides (its
+ * median placement went from 0.11 m to 0.49 m). Nobody sees any of it — which
+ * holds only while the ends clear the recessed courses too: when they did not,
+ * the buried part showed through the wall (see `PLINTH_INSET`).
  *
  * Measured on the built geometry, not assumed: the fence's faces are found
  * from the rail's own centre line (`FENCE_OFFSET ± FENCE_HALF_THICKNESS`),
@@ -1704,8 +1719,8 @@ function buildPlinths(
     // Drawn: its whole top, on the same radius as the solid's, in strips so it
     // follows the planet; its front, the face the line looks at; its ends as
     // far as the abutment's face; and its back, hidden in the masonry. Behind
-    // the face its ends are not drawn: the bridge's flanks are, three
-    // centimetres outside them (see the note on `buildPlinths`).
+    // the face its ends are not drawn: the bridge's flanks are, at least
+    // three centimetres outside them on every course (see `PLINTH_INSET`).
     const top = (p: Vector3): number => yAtRadius(p.x, p.z, radius);
     const foot = (p: Vector3): number => yAtAltitude(p.x, p.z, -0.5);
     const strips = Math.max(1, Math.ceil((tMax - tMin) / PLINTH_CUT));
