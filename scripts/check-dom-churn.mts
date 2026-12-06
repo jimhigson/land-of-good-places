@@ -107,6 +107,7 @@
  * after 300.7 s on CI's own stack (`frames` ← `sample`).
  */
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_DOM_CHURN_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -419,7 +420,7 @@ let glRenderer = '(never reached)';
 // SWIFTSHADER=1 forces the software rasteriser CI's runners have, as
 // check:render-budget and check:static-freeze do, so a local run can see CI's frame.
 const args = ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
-const browser = await chromium.launch({ channel: 'chromium', headless: true, args });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
 try {
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 });
   const page = await context.newPage();

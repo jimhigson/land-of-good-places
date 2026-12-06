@@ -50,6 +50,7 @@
  * ```
  */
 import { chromium, type Page } from 'playwright-core';
+import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_RENDER_BUDGET_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -338,7 +339,7 @@ async function runScene(name: string, scene: Scene): Promise<{ result?: Measured
   // local run can show the counts are the same there (they are counts, not
   // timings — that is the point of this check).
   const args = ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
-  const browser = await chromium.launch({ channel: 'chromium', headless: true, args });
+  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
   const errors: string[] = [];
   const seeds: number[] = [];
   // Every document the tab loads, and what the dev server's client said: a
