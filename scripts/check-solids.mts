@@ -318,21 +318,14 @@ function costLine(cost: ReachCost): string {
  *
  * Any other failure in the same clause still fails. Every number below was
  * measured on main at 1b411321, seed 5. The station's four (bench march,
- * canopy, two bench step-ups) were deleted by #832 slice 2, which fixed them.
+ * canopy, two bench step-ups) were deleted by #832 slice 2, which fixed them,
+ * and the bridge wedge by the squeeze-traps fix (#843), which made it stop
+ * happening. None is exempt now; the mechanism stays for the next.
  */
 const KNOWN_FAILURE_SEED = 5;
 /** How far a failure may be from its known spot and still be that failure, metres. */
 const KNOWN_FAILURE_REACH = 0.03;
 const KNOWN_FAILURES = {
-  /** Clause 4: a run-and-jump off the bridge comes down wedged. */
-  bridgeWedge: {
-    part: 'park',
-    owner: '#820 (with #813)',
-    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.6,-3.44,-31.7',
-    x: 23.5661,
-    y: -3.4381,
-    z: -31.6747,
-  },
 } as const;
 type KnownFailureId = keyof typeof KNOWN_FAILURES;
 /** Does this run build the park the known failures were measured on? */
@@ -1043,17 +1036,19 @@ if (SKIP_CENSUS) {
     // Never wedged: a jump or a walk-off that leaves her inside something
     // that holds her is a place the game's own rescue would have to lift her
     // out of (`standing.ts`'s `wedgeDepth`).
-    const wedgedHere = wedgedLandings.filter((w) => {
-      const known = KNOWN_FAILURES.bridgeWedge;
-      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
-      if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
-      knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
-      return false;
-    });
+    // (The bridge's run-and-jump that came down wedged at
+    // /spawn?pos=23.6,-3.44,-31.7, `bridgeWedge`, was exempt here until the
+    // squeeze-trap fix, #843: she no longer comes down in a gap narrower than
+    // she is.)
+    const wedgedHere = wedgedLandings;
     say(
       wedgedHere.length === 0,
-      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
+      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
+    // A run-up she could not stand at is no run-up (#843: a start already
+    // 0.57 m wedged reported its own wedge as the jump's landing). Each one
+    // skipped is a jump this clause did not try, so it is said, every run.
+    if (result.runUpsNotStood > 0) note(`clause 4, ${run.name}: ${result.runUpsNotStood} run-up(s) skipped because she is in something there (bodyDepth over ${WEDGE_DEPTH} m) — jumps not tried`);
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
   note(
@@ -3373,7 +3368,11 @@ if (inPart('park')) {
           // Beside it — between its nose and its tail, on the line — it must stand.
           const moved = route.forwardGap(lastNose, train.noseDistance());
           lastNose = train.noseDistance();
-          const her = route.distanceNear(player.position.x, player.position.z);
+          // Where along the line she is as the train finds it
+          // (`TrainRoute.distanceOnLine`), not the route's nearest sample: put
+          // out of carriage 3 at its tail, the sample had her 0.02 m in front
+          // of it for two frames while she was already behind it.
+          const her = route.distanceOnLine(player.position.x, player.position.z);
           const beside = route.forwardGap(route.wrap(train.noseDistance() - span), her) <= span + PLAYER_RADIUS;
           // Beside it as the train itself counts her (#722's platform rule):
           // down on the track by it, or up on it — not on a platform touching

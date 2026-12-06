@@ -26,7 +26,7 @@ import type { NavGrid } from '../../src/world/NavGrid.ts';
 import { PLAYER_RADIUS, BUILDING_STEP_UP } from '../../src/core/constants.ts';
 import { SimPlayer, playerHopProbe, type SimOptions } from '../playerSim.mts';
 import { stepCeilingAt } from '../../src/world/building/stepReach.ts';
-import { WEDGE_DEPTH, solidStepCeiling, standingHeight, wedgeDepth } from '../../src/world/standing.ts';
+import { WEDGE_DEPTH, bodyDepth, solidStepCeiling, standingHeight, wedgeDepth } from '../../src/world/standing.ts';
 
 export type Sampler = (x: number, z: number, y: number) => number;
 
@@ -77,8 +77,8 @@ export interface ReachOptions {
    */
   readonly until?: (stand: Stand) => boolean;
   /**
-   * **Told of every landing that leaves her wedged** (`standing.ts`'s
-   * `wedgeDepth`, the game's own rescue's measure): where, and the jump or
+   * **Told of every landing that leaves her wedged** ({@link wedgedBy}:
+   * her body in anything she is not stood on): where, and the jump or
    * walk-off that put her there. A wedged landing is never a place she
    * reached — the search goes on without it — and it is never thrown away
    * either: `check:solids` fails on every one (QA on PR #722: the census
@@ -87,9 +87,11 @@ export interface ReachOptions {
    */
   readonly onWedged?: (at: Stand, how: string) => void;
   /**
-   * What counts her as wedged where a landing leaves her: the game's own
-   * rescue's measure (`standing.ts`'s `wedgeDepth`) unless a proof asks for
-   * another (`check:solids`' `narrow-wedges`).
+   * What counts her as wedged where a landing leaves her: her body in anything
+   * she is not stood on top of (`standing.ts`'s `bodyDepth`), unless a proof
+   * asks for another (`check:solids`' `narrow-wedges`). Not the rescue's own
+   * `wedgeDepth`, which exempts a top within a step of her feet: stood 0.44 m
+   * inside seed 5's knee-high wooden wall (#843), it read nothing.
    */
   readonly wedgedBy?: (collision: CollisionWorld, position: Vector3, feetY: number) => number;
   /** Her movement's options for every simulation the search runs — a proof's girl (`crackRules: false`), or `Player`'s own. */
@@ -107,6 +109,12 @@ export interface ReachResult {
   readonly jumps: number;
   /** True when `until` said yes and the search stopped there. */
   readonly stopped: boolean;
+  /**
+   * Run-ups not run from, because she cannot stand where they start
+   * ({@link startsClear}) — for the coverage line: each is a jump the search
+   * did not try.
+   */
+  readonly runUpsNotStood: number;
   /**
    * Tops she reached and never came down from by walking off an edge — every
    * walk-off stopped at a wall or kept her at the same height. Not stuck by
@@ -240,7 +248,7 @@ export function runAndJump(
   if (!jumped || landedAt < 0 || sim.airborne) return null;
   // Where she can be, not where a landing wedged her — and said, never
   // dropped (`onWedged`).
-  if ((options.wedgedBy ?? wedgeDepth)(options.collision, wedged.set(sim.position.x, sim.position.y, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
+  if ((options.wedgedBy ?? bodyDepth)(options.collision, wedged.set(sim.position.x, sim.groundHeight, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
     options.onWedged?.(
       { x: sim.position.x, z: sim.position.z, y: sim.groundHeight },
       `a run-and-jump from (${from.x.toFixed(2)}, ${from.y.toFixed(2)}, ${from.z.toFixed(2)}) at (${aimX.toFixed(2)}, ${aimZ.toFixed(2)}), jumping ${jumpAt.toFixed(2)} m out`,
@@ -307,7 +315,7 @@ function walkOff(options: Pick<ReachOptions, 'collision' | 'sample' | 'onWedged'
   if (source.depthAt(sim.position.x, sim.position.z) >= -0.05 && Math.abs(sim.groundHeight - here) < 0.05) return null;
   if (!(sim.groundHeight < Math.min(top, here) - 0.05)) return null;
   // Came down, and wedged where she came down: said, never dropped.
-  if ((options.wedgedBy ?? wedgeDepth)(options.collision, wedged.set(sim.position.x, sim.position.y, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
+  if ((options.wedgedBy ?? bodyDepth)(options.collision, wedged.set(sim.position.x, sim.groundHeight, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
     options.onWedged?.(
       { x: sim.position.x, z: sim.position.z, y: sim.groundHeight },
       `walking off ${source.kind || source.owner || 'a solid'} at (${o.x.toFixed(2)}, ${o.z.toFixed(2)})`,
@@ -379,6 +387,21 @@ const wedged = new Vector3();
 
 /** How far from a solid's face she runs up to a jump: room to run, less room, a standing hop. */
 const RUN_UPS = [2.4, 1.2, 0.4] as const;
+
+/** A scratch body for {@link startsClear}. */
+const startProbe = new Vector3();
+
+/**
+ * **Can she stand where a run-up starts?** Clear of every body she is not
+ * stood on top of (`standing.ts`'s `bodyDepth`), to the landings' own
+ * threshold. The lattice answers for a whole cell, never for the point
+ * (#843): a run-up 0.29 m into a bush reported the start's own wedge as the
+ * jump's landing, and main's `bridgeWedge` was found the same way, its run-up
+ * 0.57 m wedged before the jump began.
+ */
+function startsClear(collision: CollisionWorld, at: Stand): boolean {
+  return bodyDepth(collision, startProbe.set(at.x, at.y, at.z), at.y) <= WEDGE_DEPTH;
+}
 
 export function reachWithJumps(options: ReachOptions): ReachResult {
   const fps = options.fps ?? 60;
@@ -472,6 +495,7 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
 
   const reached = new Map<SolidView, ReachedTop>();
   let jumps = 0;
+  let runUpsNotStood = 0;
   const beyond = new Vector3();
   /** Tops a walk-off brought her down from. */
   const walkedOffFrom = new Set<SolidView>();
@@ -628,6 +652,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
           const key = `${sx.toFixed(2)},${sz.toFixed(2)},${sy.toFixed(2)}`;
           if (triedRunUps.has(key)) continue;
           triedRunUps.add(key);
+          if (!startsClear(collision, { x: sx, z: sz, y: sy })) {
+            runUpsNotStood += 1;
+            continue;
+          }
           for (const jumpAt of [PLAYER_RADIUS + 0.9, PLAYER_RADIUS + 1.6, PLAYER_RADIUS + 0.4]) {
             jumps += 1;
             cost.sims.jump += 1;
@@ -790,6 +818,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
           const key = `over ${sx.toFixed(2)},${sz.toFixed(2)},${sy.toFixed(2)}`;
           if (triedRunUps.has(key)) continue;
           triedRunUps.add(key);
+          if (!startsClear(collision, { x: sx, z: sz, y: sy })) {
+            runUpsNotStood += 1;
+            continue;
+          }
           for (const jumpAt of [PLAYER_RADIUS + 0.9, PLAYER_RADIUS + 1.6, PLAYER_RADIUS + 2.3]) {
             jumps += 1;
             cost.sims.over += 1;
@@ -851,6 +883,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
         const bz = best.z + (source.at.z - best.z) * 0.8;
         const start = { x: bx, z: bz, y: source.solid.topAt(bx, bz) };
         if (source.solid.depthAt(bx, bz) < 0) continue;
+        if (!startsClear(collision, start)) {
+          runUpsNotStood += 1;
+          continue;
+        }
         for (const jumpAt of [Math.max(0.3, bestD - 0.3), bestD + 0.6]) {
           jumps += 1;
           cost.sims.chain += 1;
@@ -931,6 +967,10 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
         const bz = best.z + (source.at.z - best.z) * 0.8;
         if (source.solid.depthAt(bx, bz) < 0) continue;
         const start = { x: bx, z: bz, y: source.solid.topAt(bx, bz) };
+        if (!startsClear(collision, start)) {
+          runUpsNotStood += 1;
+          continue;
+        }
         // Through it, along the line from her start, to a body's width beyond its far face.
         const dx = solid.centreX - start.x;
         const dz = solid.centreZ - start.z;
@@ -968,7 +1008,7 @@ export function reachWithJumps(options: ReachOptions): ReachResult {
   }
 
   const tops = [...reached.values()];
-  return { tops, regions, groundReached, jumps, stopped, cost, hemmedIn: stopped ? [] : tops.filter((top) => !walkedOffFrom.has(top.solid)) };
+  return { tops, regions, groundReached, jumps, stopped, runUpsNotStood, cost, hemmedIn: stopped ? [] : tops.filter((top) => !walkedOffFrom.has(top.solid)) };
 }
 
 /** Within one step of `fromY` at (x, z) — the reach her walking spends. */
