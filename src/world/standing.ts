@@ -332,7 +332,7 @@ export function crackFloor(collision: CollisionWorld, position: Vector3, fromY: 
  * railway fence and a bridge's arch is two metres long and nowhere in it wide
  * enough (seed 3).
  */
-const SLIDE_REACH = 3;
+const SLIDE_REACH = FIT_REACH;
 
 /** Scratch body for {@link slideOff}. */
 const slideProbe = new Vector3Impl();
@@ -367,8 +367,15 @@ function slideOff(collision: CollisionWorld, position: Vector3, fromY: number, t
 /** Scratch body for {@link clearAllTheWayDown}. */
 const downProbe = new Vector3Impl();
 
-/** Is a body at `(x, z)` clear of everything ({@link bodyDepth}) at every height from `fromY` down to `groundY`, a {@link DROP_STAGE} at a time? */
-function clearAllTheWayDown(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
+/**
+ * Is a body at `(x, z)` clear of everything ({@link bodyDepth}) at every
+ * height from `fromY` down to `groundY`, a {@link DROP_STAGE} at a time? Where
+ * a way out in the air may end (`Player`'s `standsAt` for `resolveMovement`):
+ * a top curves away with the planet, so a bush she is over at one point is
+ * under her feet a metre on, and a way out asked only at her height walked her
+ * over a second bush's crown to fall into it (the unit test's garden site).
+ */
+export function clearAllTheWayDown(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
   for (let y = fromY; ; y = Math.max(groundY, y - DROP_STAGE)) {
     if (bodyDepth(collision, downProbe.set(x, y, z), y) > CLEAR_EPSILON) return false;
     if (y <= groundY) return true;

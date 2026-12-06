@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -906,6 +906,7 @@ export class Player implements GameSystem {
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
   private readonly levelWithMove = (x: number, z: number): boolean => this.levelWith(x, z, this.moveGroundY);
+  private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.groundAt(x, z, this.position.y));
 
   /**
    * Sets the dash multiplier for this frame. See {@link travelBoost}.
@@ -1394,9 +1395,10 @@ export class Player implements GameSystem {
       // In the air, what she leans on is judged from the ground she is coming
       // down on (`resolveMovement`'s `leanFloorY`).
       following ? undefined : this.groundHeight,
-      // On her feet, a way out of a squeeze ends where she can stand, level
-      // with where she is (`resolveMovement`'s `standsAt`).
-      following ? this.levelWithMove : undefined,
+      // A way out of a squeeze ends where she can stand (`resolveMovement`'s
+      // `standsAt`): on her feet, level with where she is; in the air, clear
+      // all the way down to the ground there.
+      following ? this.levelWithMove : this.clearBelow,
     );
     this.resolvedFeet = feetNow;
     return result;

@@ -27,13 +27,18 @@
  * A place is only hers if she can get there, and two rules make a **proper
  * escape**:
  *
- * - no solid she is already in gets deeper along the way: depth inside a
- *   convex shape is concave along any line, so a move that does not deepen it
- *   at the start never deepens it past where it started;
- * - and the straight line never touches a solid she is not in.
+ * - no solid she is already in gets deeper along the way than it was, and
+ * - no solid she is not in is entered,
+ *
+ * each by more than {@link PATH_GRAZE}, a brush, never a passage: depth
+ * inside a convex shape is concave along a line, so its deepest along the way
+ * is the segment's nearest approach to the shape's core, found exactly.
  *
  * Without them the nearest free spot in a slot is often on the far side of
- * the bush that closes it.
+ * the bush that closes it. Without the brush, a straight way out along a
+ * crown she is touching cuts the chord of its circle: from a slot between a
+ * bush and a wall's end to the mouth 0.44 m away the chord dips 17 mm into a
+ * bush she touched by 1 mm, and she was refused the way out (seed 1).
  *
  * ## Ties
  *
@@ -355,6 +360,14 @@ const TIE = 1e-9;
 export const CLEAR_EPSILON = 1e-6;
 
 /**
+ * **How far a way out may brush a body on its way past**, metres: no deeper
+ * than counts as wedged (`standing.ts`'s `WEDGE_DEPTH`). A brush, never a
+ * passage: through a slot she would have to go a fifth of a metre into each
+ * side of, and through a wall the whole of its thickness.
+ */
+export const PATH_GRAZE = 0.05;
+
+/**
  * The squeeze the solver is asked about: the solids she must end clear of,
  * the places she must end inside (a top she is to stand on — none, for
  * anywhere), the soft park edge as a half-plane where it is pushing, and a
@@ -421,14 +434,17 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
     const mz = qz - pz;
     if (edged && mx * edgeX + mz * edgeZ < edgeNeed - CLEAR_EPSILON) return false;
     const length = Math.hypot(mx, mz);
-    for (let k = 0; k < pathCount; k += 1) {
-      const core = pathCores[k] as Core;
-      if ((depthAtStart[k] as number) > CLEAR_EPSILON) {
-        // In it already: the way out may not take her deeper.
-        if (mx * (normalAtStartX[k] as number) + mz * (normalAtStartZ[k] as number) < -1e-9 * Math.max(length, 1)) return false;
-      } else if (length > 0 && segmentCoreDistance(core, px, pz, qx, qz) < core.reach - CLEAR_EPSILON) {
-        // Not in it: the way out may not pass through it.
-        return false;
+    if (length > 0) {
+      for (let k = 0; k < pathCount; k += 1) {
+        const core = pathCores[k] as Core;
+        // In it already, the way out may not take her deeper than she was;
+        // not in it, it may not take her in: either by more than a brush.
+        const depth = depthAtStart[k] as number;
+        if (core.reach - segmentCoreDistance(core, px, pz, qx, qz) > Math.max(depth, 0) + PATH_GRAZE) return false;
+        // Started inside the core itself (a box's, the one core with an
+        // inside), the nearest approach reads 0 all the way: deeper is asked
+        // of the start's own direction, as concavity allows.
+        if (depth > core.reach && mx * (normalAtStartX[k] as number) + mz * (normalAtStartZ[k] as number) < -1e-9 * Math.max(length, 1)) return false;
       }
     }
     return accept ? accept(qx, qz) : true;

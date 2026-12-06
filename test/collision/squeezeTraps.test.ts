@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { CollisionWorld } from '../../src/world/Collision.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
-import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { yAtRadius } from '../../src/world/terrain.ts';
 import { bodyDepth, wedgeDepth } from '../../src/world/standing.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 
@@ -43,8 +44,13 @@ import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
  * `Player` too, with its wedge rescue counted (a rescue is a trap that was
  * entered).
  *
- * The world stands at the library's origin: indoors, so up is +Y and a height
- * is a height, with a flat floor at 0.
+ * Every squeeze is built twice: at the library's origin, indoors, where up is
+ * +Y and a height is a height over a flat floor at 0; and **in the garden**,
+ * 50 m from the pole of the 220 m sphere the park stands on, where the ground
+ * slopes at 0.23 and every top holds one radius from the planet's centre, so
+ * its height follows the curve. The first version of this fix passed every
+ * flat squeeze and stood her on no garden top at all: a top's height read at
+ * her centre matched no top anywhere else (seed 5, a ring of bushes).
  */
 
 /** Through a name, not a literal: the canvas shim is plain JavaScript with no types for the test project to resolve. */
@@ -52,6 +58,17 @@ const HEADLESS_CANVAS = '../../scripts/headless-canvas.mjs';
 
 const OX = LIBRARY_ORIGIN_X;
 const OZ = LIBRARY_ORIGIN_Z;
+
+/** Where a squeeze is built: its origin, and the ground there as her sampler reads it. */
+interface Site {
+  readonly name: string;
+  readonly ox: number;
+  readonly oz: number;
+  readonly ground: (x: number, z: number) => number;
+}
+const LIBRARY: Site = { name: 'library', ox: OX, oz: OZ, ground: () => 0 };
+/** The garden, 50 m from the pole: the ground is the sphere itself. */
+const GARDEN: Site = { name: 'garden', ox: 40, oz: -30, ground: (x, z) => yAtRadius(x, z, GROUND_SPHERE_RADIUS) };
 /** Overlap with anything she is not stood on, metres, that still counts as standing clear: float noise and a frame's step-up face. */
 const TOLERANCE = 0.01;
 /** The frame rates: 120, 60, 30 and `MAX_FRAME_DELTA`'s 12. */
@@ -77,6 +94,7 @@ function boundless(): CollisionWorld {
 /** One squeeze, built, with the points in its gap to aim at and drop onto, and the tops beside it to walk off. */
 interface Squeeze {
   readonly name: string;
+  readonly site: Site;
   readonly world: CollisionWorld;
   /** Points in the gap, world plan. */
   readonly inGap: readonly (readonly [number, number])[];
@@ -87,29 +105,34 @@ interface Squeeze {
 }
 
 /** #843: a garden wall along x, its face 0.22 off its line, and two bushes 0.2 m off that face, 0.8 m apart. */
-function wallAndBushes(wallTop: number): Squeeze {
+function wallAndBushes(site: Site, wallTop: number): Squeeze {
   const world = boundless();
+  const { ox, oz } = site;
+  /** A top `height` over the ground at `(x, z)`, world y. */
+  const over = (x: number, z: number, height: number): number => site.ground(x, z) + height;
   const half = 0.22;
   const reach = 0.85;
   const gap = 0.2;
   const bushZ = half + gap + reach;
   const bushX = 1.245;
-  world.addWall(OX - 4, OZ, OX + 4, OZ, half, wallTop, true, true, -Infinity, false, wallTop);
-  world.addCircle(OX - bushX, OZ + bushZ, reach, 1.0, false, true);
-  world.addCircle(OX + bushX, OZ + bushZ, reach, 1.0, false, true);
+  const top = over(ox, oz, wallTop);
+  world.addWall(ox - 4, oz, ox + 4, oz, half, top, true, true, -Infinity, false, wallTop);
+  world.addCircle(ox - bushX, oz + bushZ, reach, over(ox - bushX, oz + bushZ, 1.0), false, true);
+  world.addCircle(ox + bushX, oz + bushZ, reach, over(ox + bushX, oz + bushZ, 1.0), false, true);
   const inGap: [number, number][] = [];
-  for (const x of [-1.6, -1.0, -0.5, 0, 0.5, 1.0, 1.6]) inGap.push([OX + x, OZ + half + gap / 2]);
+  for (const x of [-1.6, -1.0, -0.5, 0, 0.5, 1.0, 1.6]) inGap.push([ox + x, oz + half + gap / 2]);
   // Along the wall's top where she is clear of the bushes: between them, and
   // past each, where the slot opens towards its ends.
-  const offTops = [-2.1, -0.3, 0, 0.3, 2.1].map((x) => ({ x: OX + x, z: OZ, dx: 0, dz: 1 }));
+  const offTops = [-2.1, -0.3, 0, 0.3, 2.1].map((x) => ({ x: ox + x, z: oz, dx: 0, dz: 1 }));
   return {
-    name: `wall ${wallTop} m and bushes`,
+    name: `wall ${wallTop} m and bushes, ${site.name}`,
+    site,
     world,
     inGap,
     offTops,
     geometry:
-      `wall (${OX - 4}, ${OZ})-(${OX + 4}, ${OZ}) half ${half} top ${wallTop} (hoppable); ` +
-      `bushes r ${reach} top 1.0 at (${OX - bushX}, ${OZ + bushZ}) and (${OX + bushX}, ${OZ + bushZ}); ` +
+      `${site.name}: wall (${ox - 4}, ${oz})-(${ox + 4}, ${oz}) half ${half} top ${wallTop} over the ground (hoppable); ` +
+      `bushes r ${reach} top 1.0 over the ground at (${ox - bushX}, ${oz + bushZ}) and (${ox + bushX}, ${oz + bushZ}); ` +
       `wall face to crown ${gap} m, bush to bush ${(2 * bushX - 2 * reach).toFixed(2)} m, she is ${2 * PLAYER_RADIUS} m`,
   };
 }
@@ -120,8 +143,10 @@ function wallAndBushes(wallTop: number): Squeeze {
  * or a carriage (0.82 m, 1.06 m), and the railway fence's inner face 1.82 m
  * from the rail.
  */
-function carAndFence(car: 'engine' | 'carriage'): Squeeze {
+function carAndFence(site: Site, car: 'engine' | 'carriage'): Squeeze {
   const world = boundless();
+  const { ox: OX, oz: OZ } = site;
+  const ground = site.ground(OX, OZ);
   const pieces =
     car === 'engine'
       ? [
@@ -132,10 +157,10 @@ function carAndFence(car: 'engine' | 'carriage'): Squeeze {
           { halfX: 0.92, halfZ: 0.75, z: -1.05, top: 1.85 },
         ]
       : [{ halfX: 0.82, halfZ: 1.3, z: 0, top: 1.06 }];
-  for (const p of pieces) world.addMovingBox(OX, OZ + p.z, p.halfX, p.halfZ, 0, p.top, -1);
+  for (const p of pieces) world.addMovingBox(OX, OZ + p.z, p.halfX, p.halfZ, 0, ground + p.top, ground - 1);
   const fenceX = 2.0;
   const fenceHalf = 0.18;
-  world.addWall(OX + fenceX, OZ - 6, OX + fenceX, OZ + 6, fenceHalf, 0.72, true, true, -Infinity, false, 0.72);
+  world.addWall(OX + fenceX, OZ - 6, OX + fenceX, OZ + 6, fenceHalf, site.ground(OX + fenceX, OZ) + 0.72, true, true, -Infinity, false, 0.72);
   const face = car === 'engine' ? 0.8 : 0.82;
   const inner = fenceX - fenceHalf;
   const inGap: [number, number][] = [];
@@ -146,11 +171,12 @@ function carAndFence(car: 'engine' | 'carriage'): Squeeze {
   // the engine there, which is #843's census bug in this file's own data).
   const offTops = car === 'engine' ? [] : [-1, 0, 1].map((z) => ({ x: OX + face - 0.1, z: OZ + z, dx: 1, dz: 0 }));
   return {
-    name: `${car} and fence`,
+    name: `${car} and fence, ${site.name}`,
+    site,
     world,
     inGap,
     offTops,
-    geometry: `${car}: ${pieces.map((p) => `box ±${p.halfX}×±${p.halfZ} at z ${p.z} top ${p.top}`).join(', ')}; fence x ${fenceX} half ${fenceHalf} top 0.72 (hoppable); gap ${(inner - face).toFixed(2)} m, she is ${2 * PLAYER_RADIUS} m`,
+    geometry: `${site.name}, heights over the ground at (${OX}, ${OZ}): ${car}: ${pieces.map((p) => `box ±${p.halfX}×±${p.halfZ} at z ${p.z} top ${p.top}`).join(', ')}; fence x ${fenceX} half ${fenceHalf} top 0.72 (hoppable); gap ${(inner - face).toFixed(2)} m, she is ${2 * PLAYER_RADIUS} m`,
   };
 }
 
@@ -169,7 +195,6 @@ interface Finding {
   readonly depth: number;
 }
 
-const flat = (): number => 0;
 
 /** The movers this file drives: `SimPlayer` and the real `Player`, behind one face. */
 interface Mover {
@@ -183,11 +208,11 @@ interface Mover {
   readonly player?: { nudge(dx: number, dz: number): void };
 }
 
-type MakeMover = (world: CollisionWorld, x: number, y: number, z: number, airborne: boolean) => Promise<Mover>;
+type MakeMover = (site: Site, world: CollisionWorld, x: number, y: number, z: number, airborne: boolean) => Promise<Mover>;
 
-async function simMover(world: CollisionWorld, x: number, y: number, z: number, airborne: boolean): Promise<Mover> {
+async function simMover(site: Site, world: CollisionWorld, x: number, y: number, z: number, airborne: boolean): Promise<Mover> {
   const { SimPlayer, playerHopProbe, JUMP_SPEED } = await import('../../scripts/playerSim.mts');
-  const sim = new SimPlayer(world, { ground: flat, hopProbe: playerHopProbe(world) });
+  const sim = new SimPlayer(world, { ground: (gx: number, gz: number) => site.ground(gx, gz), hopProbe: playerHopProbe(world) });
   sim.placeOnGround(x, z);
   if (airborne) {
     sim.position.y = y;
@@ -209,13 +234,13 @@ async function simMover(world: CollisionWorld, x: number, y: number, z: number, 
   };
 }
 
-async function realMover(world: CollisionWorld, x: number, y: number, z: number, airborne: boolean): Promise<Mover> {
+async function realMover(site: Site, world: CollisionWorld, x: number, y: number, z: number, airborne: boolean): Promise<Mover> {
   await import(HEADLESS_CANVAS);
   const { Player } = await import('../../src/entities/Player.ts');
   const { IsoCamera } = await import('../../src/core/IsoCamera.ts');
   const camera = new IsoCamera();
   const player = new Player(world, camera, new Vector3(x, 0, z));
-  player.groundSampler = flat;
+  player.groundSampler = (gx: number, gz: number) => site.ground(gx, gz);
   if (player.riding) player.letGo();
   player.teleport(x, z);
   const insides = player as unknown as { airborne: boolean; groundHeight: number; verticalVelocity: number; wedgeRescues: number; previousPosition: Vector3 };
@@ -289,12 +314,13 @@ function settle(mover: Mover, dt: number): void {
  * directions sprinted for a second from there by a fresh mover of the same
  * kind, put down where she stood.
  */
-async function walkOut(make: MakeMover, world: CollisionWorld, at: Readonly<Vector3>, dt: number): Promise<{ furthest: number; worst: number }> {
+async function walkOut(make: MakeMover, squeeze: Squeeze, at: Readonly<Vector3>, dt: number): Promise<{ furthest: number; worst: number }> {
+  const { site, world } = squeeze;
   let furthest = 0;
   let worst = 0;
   for (let k = 0; k < 8; k += 1) {
     const a = (k * Math.PI) / 4;
-    const mover = await make(world, at.x, at.y, at.z, at.y > 1e-6);
+    const mover = await make(site, world, at.x, at.y, at.z, at.y > site.ground(at.x, at.z) + 1e-6);
     settle(mover, dt);
     const from = mover.position.clone();
     for (let t = 0; t < 1; t += dt) mover.step(dt, Math.sin(a), Math.cos(a), true, false);
@@ -335,13 +361,14 @@ async function runAt(squeeze: Squeeze, make: MakeMover, fps: number, full: boole
         const sz = tz + Math.sin(a) * runUp;
         // A start inside something is no start: the run-up must be standable
         // (#843's census bug, which reported the start's own wedge as the landing).
-        if (overlap(squeeze.world, new Vector3(sx, 0, sz), 0) > 0) {
+        const sy = squeeze.site.ground(sx, sz);
+        if (overlap(squeeze.world, new Vector3(sx, sy, sz), sy) > 0) {
           insideStarts += 1;
           continue;
         }
         for (const sprint of [false, true]) {
           for (const hop of full ? [false, true] : [false]) {
-            const mover = await make(squeeze.world, sx, 0, sz, false);
+            const mover = await make(squeeze.site, squeeze.world, sx, sy, sz, false);
             let hopped = false;
             for (let t = 0; t < 2.5; t += dt) {
               const dx = tx - mover.position.x;
@@ -359,7 +386,7 @@ async function runAt(squeeze: Squeeze, make: MakeMover, fps: number, full: boole
     }
     // Dropped in from above, and dropped in pushing towards the gap's middle.
     for (const height of [1.6, 2.4]) {
-      const mover = await make(squeeze.world, tx, height, tz, true);
+      const mover = await make(squeeze.site, squeeze.world, tx, squeeze.site.ground(tx, tz) + height, tz, true);
       for (let t = 0; t < 1.5; t += dt) mover.step(dt, 0, 0, false, false);
       await judge(`dropped from (${tx.toFixed(2)}, ${height}, ${tz.toFixed(2)}), ${fps} fps`, mover);
     }
@@ -367,7 +394,7 @@ async function runAt(squeeze: Squeeze, make: MakeMover, fps: number, full: boole
   // Walked off the top beside the gap, into it.
   for (const off of squeeze.offTops) {
     for (const sprint of [false, true]) {
-      const mover = await make(squeeze.world, off.x, 0, off.z, false);
+      const mover = await make(squeeze.site, squeeze.world, off.x, squeeze.site.ground(off.x, off.z), off.z, false);
       const start = overlap(squeeze.world, mover.position, mover.feet());
       if (start > TOLERANCE) {
         findings.push({ what: `the test's own start on the top at (${off.x.toFixed(2)}, ${off.z.toFixed(2)}) is ${start.toFixed(3)} m inside something: no start`, depth: start });
@@ -379,7 +406,7 @@ async function runAt(squeeze: Squeeze, make: MakeMover, fps: number, full: boole
   }
   // Every distinct place she came to rest: never frozen, never walked into anything.
   for (const at of ends.values()) {
-    const out = await walkOut(make, squeeze.world, at, dt);
+    const out = await walkOut(make, squeeze, at, dt);
     const where = `(${at.x.toFixed(3)}, ${at.y.toFixed(3)}, ${at.z.toFixed(3)})`;
     if (out.furthest < WALKS_OUT) findings.push({ what: `frozen at ${where}: the furthest a second's sprint in any of eight directions took her was ${out.furthest.toFixed(3)} m, ${fps} fps`, depth: 0 });
     if (out.worst > TOLERANCE) findings.push({ what: `walking out of ${where} left her ${out.worst.toFixed(3)} m in something, ${fps} fps`, depth: out.worst });
@@ -388,14 +415,19 @@ async function runAt(squeeze: Squeeze, make: MakeMover, fps: number, full: boole
   return { runs, findings, worst };
 }
 
-const SQUEEZES = [(): Squeeze => wallAndBushes(0.7), (): Squeeze => wallAndBushes(0.5), (): Squeeze => carAndFence('engine'), (): Squeeze => carAndFence('carriage')];
+const SQUEEZES = [LIBRARY, GARDEN].flatMap((site) => [
+  (): Squeeze => wallAndBushes(site, 0.7),
+  (): Squeeze => wallAndBushes(site, 0.5),
+  (): Squeeze => carAndFence(site, 'engine'),
+  (): Squeeze => carAndFence(site, 'carriage'),
+]);
 
 describe('squeeze traps: never left in a gap narrower than she is, always able to walk out', () => {
   it('the instrument sees a squeeze: a body put down between the bushes is in them, and one in the open is not', () => {
     // The control: the measure must read a body wedged between two bushes as
     // wedged, and the same body in the open as clear — or every green below
     // means nothing.
-    const squeeze = wallAndBushes(0.7);
+    const squeeze = wallAndBushes(LIBRARY, 0.7);
     expect(overlap(squeeze.world, new Vector3(OX, 0, OZ + 0.32), 0)).toBeGreaterThan(0.3);
     expect(overlap(squeeze.world, new Vector3(OX, 0, OZ - 2), 0)).toBe(0);
     // Stood on the wall's top, she is on it, not in it.
@@ -404,7 +436,7 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     // 0.44 m inside seed 5's knee-high wall). The wedge rescue's own measure
     // reads it as nothing, because the wall's top is within a step — the lie
     // this measure exists to not tell.
-    const low = wallAndBushes(0.5);
+    const low = wallAndBushes(LIBRARY, 0.5);
     const inside = new Vector3(OX, 0, OZ + 0.4);
     expect(overlap(low.world, inside, 0)).toBeCloseTo(0.44, 6);
     expect(wedgeDepth(low.world, inside, 0)).toBe(0);
@@ -428,7 +460,7 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     if (!seat) throw new Error('an armchair has parts');
     for (const fps of RATES) {
       for (const make of [simMover, realMover]) {
-        const mover = await make(world, seatX, 1.5, seatZ, true);
+        const mover = await make(LIBRARY, world, seatX, 1.5, seatZ, true);
         for (let t = 0; t < 1.5; t += 1 / fps) mover.step(1 / fps, 0, 0, false, false);
         expect(mover.position.y, `${make.name} at ${fps} fps lands on the seat`).toBeCloseTo(chair.seat, 3);
         const onSeat = Math.abs(mover.position.x - (OX + seat.centreX)) <= seat.halfX && Math.abs(mover.position.z - (OZ + seat.centreZ)) <= seat.halfZ;
@@ -482,8 +514,8 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     const findings: string[] = [];
     for (const fps of RATES) {
       for (const shove of [0.1, 0.2, 0.3, 0.45, 0.6]) {
-        const squeeze = wallAndBushes(0.5);
-        const mover = await realMover(squeeze.world, OX, 0, OZ, false);
+        const squeeze = wallAndBushes(LIBRARY, 0.5);
+        const mover = await realMover(LIBRARY, squeeze.world, OX, 0, OZ, false);
         settle(mover, 1 / fps);
         if (!mover.player) throw new Error('realMover has a Player');
         mover.player.nudge(0, shove);
@@ -491,7 +523,7 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
         const p = mover.position.clone();
         const depth = overlap(squeeze.world, p, mover.feet());
         if (depth > TOLERANCE) findings.push(`shoved ${shove} m at ${fps} fps: ${depth.toFixed(3)} m in something at (${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)})`);
-        const out = await walkOut(realMover, squeeze.world, p, 1 / fps);
+        const out = await walkOut(realMover, squeeze, p, 1 / fps);
         if (out.furthest < WALKS_OUT) findings.push(`shoved ${shove} m at ${fps} fps: frozen at (${p.x.toFixed(3)}, ${p.y.toFixed(3)}, ${p.z.toFixed(3)})`);
       }
     }

@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -379,8 +379,15 @@ export class SimPlayer {
         0,
         // `Player`'s own: in the air, leaning is judged from the ground below.
         this.airborne ? this.groundHeight : undefined,
-        // …and on her feet a way out ends where she can stand.
-        following && this.crackRules ? (x: number, z: number): boolean => this.levelWith(x, z, groundY) : undefined,
+        // …and a way out ends where she can stand: level with her on her
+        // feet, clear all the way down in the air.
+        !this.crackRules
+          ? undefined
+          : following
+            ? (x: number, z: number): boolean => this.levelWith(x, z, groundY)
+            : this.airborne
+              ? (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.sampleGround(x, z, this.position.y))
+              : undefined,
       );
     } else {
       // The whole frame in one move and one `resolve`: one sub-step of
