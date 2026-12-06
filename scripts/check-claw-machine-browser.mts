@@ -206,6 +206,26 @@ const FRAME_LIMIT_MS = 3 * FRAME_BUDGET_MS;
  *   prize), 0.4–0.5 ms a frame on Metal, under the frame limit there. Under
  *   SwiftShader the same calls waited 189.0 ms desktop and 303.1 phone, and
  *   the frame guard went red at 198.5 and 313.9 ms.
+ *
+ * **A 0 is only believed once the instrument has been seen to count** (review
+ * on #869: with the wrap list emptied, this passed a broken tree with the
+ * very line a real pass prints). So, once the round is home and in no frame,
+ * the page links a program of its own through three and gives it its first
+ * use, each in a share of its own, then releases it (`__clawControl`); both
+ * must be seen to wait, and every name in `GL_WAITING_CALLS` must be on the
+ * context to be wrapped. Through three's own path, so a bound reference or a
+ * changed way to the context fails it too. If not, its own line fails, and
+ * this and the frame guard fail with it, saying the instrument is not live.
+ * Proved at b0d39ecf, same machine:
+ * - Unperturbed: the control's link 3 calls, its first use 30, both halves;
+ *   the round 0 and 0.
+ * - First uses left to play and the wrap list emptied (the review's broken
+ *   tree): red, the control 0 and 0, and all three lines fail, both halves.
+ * - The wrapper's `gl b`/`gl e` marks removed: red, the control 0 and 0.
+ * - One entry renamed (`getActiveUnifrom`): red, "the context has no
+ *   getActiveUnifrom to wrap" (the control's first use still 21).
+ * - First uses left to play, the instrument intact: the control seen, and
+ *   this red at 58 and 90 as above.
  */
 const GPU_WAITS_IN_PLAY = 0;
 
