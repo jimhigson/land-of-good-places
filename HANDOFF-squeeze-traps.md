@@ -551,6 +551,31 @@ the suite. CI showed two more:
   pr-854-body.md; CI; preview URL + /spawn?pos=-23.89,59.81&facing=-60&seed=5
   loaded headless; remove squeeze-main/squeeze-red worktrees; handback.
 
+## Frame cost, corrected (af71ccf8 -> f89ff466, c034246c)
+
+"max is noise" above was WRONG for every seed with a stopped train by a
+bridge: scratch/censuscpu.mts (CPU per census step, with a sha256 over every
+step's end position and airborne flag) found real steps of 25-450 ms at
+af71ccf8 on seeds 0, 3, 6, 7, 10, present before #840 too. Main itself has
+0 such steps but leaves her stuck (1195/1311 census findings on seeds 10/7).
+scratch/framereplay.mts captures the worst step's SimPlayer and replays it
+(PROFILE=path for an inspector profile; prof/summarise.mjs reads it).
+
+Exact speedups, every one an all-or-nothing test reordered or a memo, proved
+by an unchanged trajectory hash (seeds 0, 3, 6, 7, 10 vs af71ccf8):
+- f89ff466: gatherNear one-entry cache (grid + cells); clearAllTheWayDown
+  bottom up; nearestClearPoint bound prefilters + last-blocker first.
+- c034246c: clearAllTheWayDownTo asks her own height before the ground's
+  sample (Player.clearBelow, slideOff clearDown, sim's air callers).
+
+CPU per census step, af71ccf8 -> f89ff466 (max ms / steps over 8.3 ms):
+seed 0 115/63 -> 15/10; 3 450/110 -> 26/28; 6 307/69 -> 30/26;
+7 25.6/60 -> 9.2/3; 10 318/84 -> 40/24 (c034246c: ~34/17). What is left is
+nearestClearPoint's accept on ~1,700 candidates nearer than the one taken
+(bodyDepth -> deepestSolidOverlap), and crackFloor's slideOff. Census is
+adversarial (every hop at every phase into every gap); real play reaches
+these steps only in the traps main leaves her stuck in.
+
 ## Status
 
 - [x] root cause measured, Overseer told
@@ -568,7 +593,7 @@ the suite. CI showed two more:
 - [x] reachability with a control
 - [ ] perch/step-up checks named (from check-solids output)
 - [x] real repros re-measured
-- [ ] census at 565de2fa; check:solids core+park; check / test:procgen / build; re-measure bench + reach; PR body (draft in scratchpad pr-854-body.md); CI; preview
+- [ ] census16 at c034246c (scratchpad census16.txt); check:solids core+park; check / test:procgen / build; reach; PR body (draft in scratchpad pr-854-body.md); CI; preview
 - [ ] suite decision (above) is the Overseer's
 
 Red-proof worktree: `.claude/worktrees/squeeze-red` at c5fffc36 with the
