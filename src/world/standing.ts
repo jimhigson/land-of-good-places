@@ -1,7 +1,7 @@
 import { Vector3 as Vector3Impl, type Vector3 } from 'three';
 import { JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, type CollisionWorld } from './Collision';
 import type { GroundSampler } from '../entities/Player';
-import { STEP_MARGIN, carryFrom, riseBetween, stepCeilingAt } from './building/stepReach';
+import { STEP_MARGIN, carryFrom, carryReference, riseBetween, stepCeilingAt } from './building/stepReach';
 export { STEP_MARGIN } from './building/stepReach';
 import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
@@ -118,13 +118,30 @@ const SETTLE_FRAMES = 30;
  * held her 0.66 m deep through sixty frames, where one second-long push put
  * her 0.74 m out — so a squeeze judged by that push was no squeeze, and
  * nothing got her out of it.
+ *
+ * **Her height goes where the pushes put her** (#842): her feet, and the
+ * probe's own `y`, stay at the distance from the planet's centre they were
+ * asked at (`carryReference`), as every outdoor top does. Kept as the `y`
+ * asked where she began, a push of `s` towards the rim left her feet
+ * `s · tan θ` over the ground she was pushed onto, and every top round her
+ * that much lower over them. Seed 2's Bluebell Halt: off a carriage's far
+ * side and pushed 0.58 m out by its floor, 68 m out, the line's fence read
+ * 0.56 m over feet that were 0.15 m above the ground there — a step, so the
+ * slot was let her, and she stood in it wedged 0.26 m into a fence 0.70 m
+ * over her real feet until the wedge rescue moved her.
  */
 function settlesWedged(collision: CollisionWorld, probe: Vector3, feetY: number): boolean {
+  let feet = feetY;
   for (let k = 0; k < SETTLE_FRAMES; k += 1) {
-    if (wedgeDepth(collision, probe, feetY) <= WEDGE_DEPTH) return false;
-    collision.resolve(probe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, feetY);
+    if (wedgeDepth(collision, probe, feet) <= WEDGE_DEPTH) return false;
+    const fromX = probe.x;
+    const fromZ = probe.z;
+    collision.resolve(probe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, feet);
+    if (probe.x === fromX && probe.z === fromZ) continue;
+    probe.y = carryReference(fromX, fromZ, probe.y, probe.x, probe.z);
+    feet = carryReference(fromX, fromZ, feet, probe.x, probe.z);
   }
-  return wedgeDepth(collision, probe, feetY) > WEDGE_DEPTH;
+  return wedgeDepth(collision, probe, feet) > WEDGE_DEPTH;
 }
 
 /** Scratch body for {@link dropWedges}. */
@@ -163,11 +180,14 @@ export function dropWedges(
   // clear of itself, into whatever is next to it. Squeezed at any height on
   // the way down is a crack: where the pushes end, frame after frame
   // (`settlesWedged`).
+  // Each stage's height is asked in her column and carried to wherever the
+  // pushes of the stages above have put her (as `settlesWedged` carries it).
   const start = Math.max(groundY, fromY - JUMP_CLEARANCE_GRACE - 0.02);
   dropProbe.set(x, start, z);
   for (let y = start; ; y = Math.max(groundY, y - DROP_STAGE)) {
-    dropProbe.y = y;
-    if (settlesWedged(collision, dropProbe, y)) return true;
+    const here = carryReference(x, z, y, dropProbe.x, dropProbe.z);
+    dropProbe.y = here;
+    if (settlesWedged(collision, dropProbe, here)) return true;
     if (y <= groundY) break;
   }
   if (!feet || follows <= 0) return false;
@@ -185,17 +205,18 @@ export function dropWedges(
   // over the drop and the refusal put her back, 0.56 m inside the carriage,
   // for as long as she walked. Followed, the ballast is no ledge: she stays
   // up on the carriage, at its edge.
+  // Her height carried into each column she is pushed to, and the ground there.
+  const carried = carryFrom(x, z, groundY);
   ledgeProbe.copy(dropProbe);
   for (let k = 0; k < SETTLE_FRAMES; k += 1) {
     const beforeX = ledgeProbe.x;
     const beforeZ = ledgeProbe.z;
-    collision.resolve(ledgeProbe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, groundY);
+    collision.resolve(ledgeProbe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, carried(beforeX, beforeZ));
     if (Math.hypot(ledgeProbe.x - beforeX, ledgeProbe.z - beforeZ) < 1e-4) break;
   }
   const pushedX = ledgeProbe.x;
   const pushedZ = ledgeProbe.z;
-  // Her height carried into the column she is pushed to, and the ground there.
-  const height = carryFrom(x, z, groundY)(pushedX, pushedZ);
+  const height = carried(pushedX, pushedZ);
   const there = feet(pushedX, pushedZ, height);
   if (!Number.isFinite(there) || riseBetween(x, groundY, z, pushedX, there, pushedZ) >= -STEP_DOWN_ASKED) return false;
   return dropWedges(collision, pushedX, pushedZ, there, height, feet, follows - 1);
@@ -234,8 +255,9 @@ export function liftOutOfSqueeze(collision: CollisionWorld, position: Vector3, h
     if (top > highest + JUMP_CLEARANCE_GRACE) break;
     liftProbe.set(position.x, top, position.z);
     if (settlesWedged(collision, liftProbe, top)) continue;
-    position.set(liftProbe.x, top, liftProbe.z);
-    return top;
+    // The top as it stands where the push leaves her (`settlesWedged` carries it).
+    position.copy(liftProbe);
+    return liftProbe.y;
   }
   return null;
 }
@@ -308,14 +330,20 @@ export function nearestFit(
   // her, and is left to push her off itself as it always has.
   fitProbe.copy(position);
   if (!settlesWedged(collision, fitProbe, feetY)) return false;
+  // Each spot asked at her height carried there (#842): a metre towards the
+  // rim is `tan θ` of a metre lower on the planet, and a top that holds her
+  // where she stands holds her there too.
+  const bodyAt = carryFrom(position.x, position.z, position.y);
+  const feetAt = carryFrom(position.x, position.z, feetY);
   for (const ring of FIT_RINGS) {
     for (let b = 0; b < FIT_BEARINGS; b += 1) {
       const a = (b / FIT_BEARINGS) * Math.PI * 2;
-      fitProbe.set(position.x + Math.cos(a) * ring, position.y, position.z + Math.sin(a) * ring);
-      if (wedgeDepth(collision, fitProbe, feetY) > WEDGE_DEPTH) continue;
-      if (!fits(fitProbe.x, fitProbe.z)) continue;
-      position.x = fitProbe.x;
-      position.z = fitProbe.z;
+      const fx = position.x + Math.cos(a) * ring;
+      const fz = position.z + Math.sin(a) * ring;
+      fitProbe.set(fx, bodyAt(fx, fz), fz);
+      if (wedgeDepth(collision, fitProbe, feetAt(fx, fz)) > WEDGE_DEPTH) continue;
+      if (!fits(fx, fz)) continue;
+      position.copy(fitProbe);
       return true;
     }
   }

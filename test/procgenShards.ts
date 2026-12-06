@@ -106,6 +106,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/collision/plumbBesideRadialHop.test.ts',
     // A step's reach carried where a push moves her (#842): one CollisionWorld, milliseconds.
     'test/collision/stepReachCarried.test.ts',
+    // A drop's squeeze judged at her height where the push puts her (#842): one CollisionWorld, milliseconds.
+    'test/collision/dropCarried.test.ts',
     // A hop walking down a ramp comes down (the fall stop's other half): milliseconds.
     'test/collision/hopDownhill.test.ts',
     // The refused-drop rule's guard (#840's review): one CollisionWorld, milliseconds.
