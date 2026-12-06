@@ -64,3 +64,14 @@ Rule: root-cause and remove, no retry (flake = failure).
   import in flight ("a room failed to load ... Failed to fetch dynamically imported module castleInterior.ts"),
   then a 180 s timeout. Next: serve without watching under the harness (server.watch null), so no edit can restart
   the server or swap modules mid-check. Red worktree for proofs: .claude/worktrees/camframe-red at main 068cb0d0.
+- 5e93e0e8 pushed (hold + guard). Proofs, touch vite.config.ts mid-run (scratch served-touch.sh; logs served-touch-*.log):
+  * keeb-kerb, after "level 1: finished by keyboard": main 068cb0d0 rc 1 "Execution context was destroyed";
+    5e93e0e8 rc 0, server restarted, 6 pages / 6 documents held.
+  * claw-machine, after its first "ok": main rc 1 "no game.world.arcade.clawMachine" (fresh boot after reload);
+    5e93e0e8 rc 0, 2 pages / 4 documents held.
+  * walking could not show red: main passed the same touch (it survives a reload at that moment).
+  * Guard red on menu-reach: matcher '/moved' -> 4 pages "1 document(s) but 0 socket(s) were held"; menu-reach
+    launching with chromium.launch -> "no page of the dev server was opened through launchServedBrowser".
+- No-watch: with-dev-server spawns vite with SERVED_CHECKS_NO_WATCH=1; vite.config.ts sets server.watch null then.
+  map-indoors touched at room load: 5e93e0e8 rc 1 (restart window, "a room failed to load", 180 s timeout);
+  with no-watch rc 0, no restart at all.

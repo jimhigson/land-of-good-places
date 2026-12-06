@@ -38,6 +38,9 @@
  *   command writes a ledger of the documents that loaded vite's client and the
  *   sockets held for them, and a command passes only if every page had exactly
  *   one held per document. A command that opened no page through it fails too.
+ *   And the server watches nothing (`SERVED_CHECKS_NO_WATCH`, read by
+ *   `vite.config.ts`), so an edit in the worktree cannot restart it under a
+ *   check: a restart's brief outage fails whatever lazy import is in flight.
  *
  * Commands are separated by `--`. Each runs in turn with the URL in the
  * environment variables those checks read; the first failure stops the rest
@@ -95,7 +98,8 @@ const say = (line: string): void => {
 let server: ChildProcess | null = spawn(
   'pnpm',
   ['exec', 'vite', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'],
-  { cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'], detached: true },
+  // Unwatched (vite.config.ts reads this): no edit can restart it, or swap modules, under a running check (#852).
+  { cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'], detached: true, env: { ...process.env, SERVED_CHECKS_NO_WATCH: '1' } },
 );
 say(`vite dev server pid ${server.pid} on ${BASE}`);
 
