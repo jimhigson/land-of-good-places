@@ -37,6 +37,8 @@ creature's x. The Spit clauses no longer say ok when Inhale never filled her.
   exact CI line, Mumble -1.51 / -1.35 / -0.96 m "in front" at the press. Control (no pin, 1.29 s)
   and 10.3 green; 11.0 green by luck (she never turned, the Mumble happened to be on her left).
 - Green after, same pins: 6 of 6, she turns and faces it (0.87-1.32 m in front, facing left).
+- A/B on 15f03c54 (with the stop), 12 pins 10.5-11.6 s: old 8 of 12 fail, new 0 of 12.
+- Full served check on 15f03c54: exit 0, 43 ok.
 - Sim model (`scratchpad/kk-inhale/simsweep.mts`, MODE=old/new): old 719 of 16020 fail; new 0 of
   19224 (frames 1/120-1/10 s, 0-3 frames latency).
 
