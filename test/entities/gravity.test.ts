@@ -230,6 +230,38 @@ describe('chartStep and realStep: a real-ground step and its chart metres', () =
     expect(arc).toBeCloseTo(0.01, 6);
   });
 
+  // The arc between two points on the cap, from their ups: `2 asin(chord / 2)`, which
+  // keeps its precision for a centimetre where `acos` of a dot product near 1 does not.
+  const arcBetween = (p: Vector3, q: Vector3): number => 2 * R * Math.asin(upAt(p.x, p.y, p.z).distanceTo(upAt(q.x, q.y, q.z)) / 2);
+
+  it('keeps the bearing she was told, and covers the real arc asked, on every bearing', () => {
+    // The stick's direction is a plan direction in the camera's own ground
+    // axes (GAME_DESIGN.md's CONTROL RULE): only the step's length is hers to
+    // change. Squeezing the radial part alone turned a diagonal towards the
+    // tangent, which took her off the straight line a face is judged along
+    // (check:solids clause 9, seeds 3 and 8: 6 mm aside at a 0.59 m wall).
+    const p = onSphere(157);
+    const ask = 0.01;
+    for (const a of [0.3, Math.PI / 4, 1.2, 2.5, 4.0, 5.6]) {
+      const chart = chartStep(p.x, p.y, p.z, Math.cos(a) * ask, Math.sin(a) * ask, new Vector3());
+      const turned = Math.atan2(Math.cos(a) * chart.z - Math.sin(a) * chart.x, Math.cos(a) * chart.x + Math.sin(a) * chart.z);
+      expect(Math.abs(turned), `bearing ${a.toFixed(2)}: turned`).toBeLessThan(1e-12);
+      const qx = p.x + chart.x;
+      const qz = p.z + chart.z;
+      expect(arcBetween(p, new Vector3(qx, yAtRadius(qx, qz, R), qz)), `bearing ${a.toFixed(2)}: arc`).toBeCloseTo(ask, 6);
+    }
+  });
+
+  it('control: the step as asked, unconverted, covers more than it was asked to out there', () => {
+    // The arc measurement above can fail: 157 m out, a step mostly outward
+    // taken as chart metres covers well over the centimetre asked.
+    const p = onSphere(157);
+    const ask = 0.01;
+    const qx = p.x + Math.cos(0.3) * ask;
+    const qz = p.z + Math.sin(0.3) * ask;
+    expect(arcBetween(p, new Vector3(qx, yAtRadius(qx, qz, R), qz))).toBeGreaterThan(ask * 1.2);
+  });
+
   it('realStep is its exact inverse, in every direction', () => {
     const p = onSphere(120);
     for (const a of [0, 0.7, 1.9, 3.3, 5.1]) {

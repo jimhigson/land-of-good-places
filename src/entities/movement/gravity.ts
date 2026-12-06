@@ -289,12 +289,26 @@ export function radialTravel(x: number, yBefore: number, z: number, yAfter: numb
  * converted between them, so a child walked outward near the rim about 1.5x
  * the speed she walked sideways.
  *
- * > **chart delta = real arc × cos θ**, on the radial component only.
+ * > **chart delta = real arc × cos θ**, radially; tangentially, the same.
  *
  * On the cap a surface point's chart coordinate is `R sin θ` and its arc from
  * the pole `R θ`, so `d(chart)/d(arc) = cos θ`. Tangentially the chart is
  * undistorted. The radial direction is the horizontal part of the local up, so
  * indoors (plain `+Y`) the step comes back unchanged.
+ *
+ * **The step keeps the bearing she was told, and only its length changes.**
+ * A plan direction `u` (radial part `a`, tangential `b`, `a² + b² = 1`) covers
+ * `√(b² + (a / cos θ)²)` metres of real ground per chart metre, so the chart
+ * step is the real step over that. The direction is the stick's, in the
+ * camera's own ground axes (GAME_DESIGN.md's CONTROL RULE: press a way, go that
+ * way). Squeezing the radial component alone gave the same length but turned
+ * the step towards the tangent: by `0.4°` at 39 m out, and by up to about 4°
+ * at the rim on a diagonal. That turn also took her off the straight line
+ * every face is judged along (`CollisionWorld.faceMeetAhead`, `hopsOver`). A
+ * child pressing straight at a garden wall 0.59 m high met it 6 mm to one
+ * side, where it stood 0.1 mm higher, and was hopped over a step
+ * (`check:solids`' clause 9, seeds 3 and 8). Purely radial and purely
+ * tangential steps come out the same either way.
  *
  * **For a step along the ground only.** A hop's sideways half is a
  * displacement, not an arc, and must not go through this.
@@ -332,13 +346,17 @@ function scaleRadial(
 ): Vector3 {
   up(x, y, z, _up);
   const horizontal = Math.hypot(_up.x, _up.z);
+  const length = Math.hypot(dx, dz);
   // No lean — the exact origin, indoors, the flat world: the chart is the
   // ground. Returning early rather than dividing by a vanishing `horizontal`
-  // is the difference between "no correction" and every component NaN.
-  if (horizontal < 1e-9 || _up.y <= 1e-6) return target.set(dx, 0, dz); // flat-ok: a component of the local up (its horizon guard), not a height
-  const radialX = _up.x / horizontal;
-  const radialZ = _up.z / horizontal;
-  const along = dx * radialX + dz * radialZ;
-  const change = (compress ? along * _up.y : along / _up.y) - along;
-  return target.set(dx + change * radialX, 0, dz + change * radialZ);
+  // is the difference between "no correction" and every component NaN; and a
+  // step of no length has no bearing to keep.
+  if (horizontal < 1e-9 || _up.y <= 1e-6 || length < 1e-12) return target.set(dx, 0, dz); // flat-ok: a component of the local up (its horizon guard), not a height
+  // The bearing's radial and tangential parts, as fractions of the step.
+  const out = (dx * _up.x + dz * _up.z) / (horizontal * length);
+  const across = (dx * _up.z - dz * _up.x) / (horizontal * length);
+  // Real metres per chart metre along this bearing: `cos θ` is `_up.y`.
+  const stretch = Math.sqrt(across * across + (out * out) / (_up.y * _up.y)); // flat-ok: a component of the local up (cos θ), not a height
+  const scale = compress ? 1 / stretch : stretch;
+  return target.set(dx * scale, 0, dz * scale);
 }
