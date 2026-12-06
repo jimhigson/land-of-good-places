@@ -1,4 +1,4 @@
-import type { BoxGeometry, CylinderGeometry, Group, Mesh, Object3D } from 'three';
+import { Matrix4, Vector3, type BoxGeometry, type CylinderGeometry, type Group, type Mesh, type Object3D } from 'three';
 import type { CollisionWorld, DrawnSolid } from '../Collision';
 import type { MovingPlatform } from '../building/surfaces';
 import { PLAYER_RADIUS } from '../../core/constants';
@@ -293,7 +293,7 @@ export interface PropPlan {
  * stands inside the table's own footprint, so the column under it changes
  * nothing she meets.
  */
-export function meshSolid(mesh: Mesh): DrawnSolid {
+export function meshSolid(mesh: Mesh): DrawnSolid & ({ readonly shape: 'box'; readonly halfX: number; readonly halfZ: number } | { readonly shape: 'circle'; readonly radius: number }) {
   const geometry = mesh.geometry;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const box = geometry.boundingBox;
@@ -311,6 +311,67 @@ export function meshSolid(mesh: Mesh): DrawnSolid {
       ? Math.max(cylinder.parameters.radiusTop, cylinder.parameters.radiusBottom)
       : Math.max(box.max.x - x, box.max.z - z);
   return { shape: 'circle', x, z, radius, top, foot };
+}
+
+/**
+ * A top width under `FOOT_HALF_WIDTH`, so `CollisionWorld.toppedNarrow`
+ * makes the top no floor: never stepped onto, never landed on. What a
+ * {@link PropPlan.drawn} solid's top gets when it has no room for her
+ * ({@link roomOnTop}).
+ */
+const NO_FLOOR = 0;
+/** How far apart {@link roomOnTop} tries her feet over a top, in its own frame. */
+const ROOM_PROBE_STEP = 0.02;
+
+type DrawnPart = { readonly mesh: Mesh; readonly solid: ReturnType<typeof meshSolid> };
+
+/** A drawn part's top in world `y`: its geometry's top, through the matrix it is drawn with. */
+function topOf(part: DrawnPart): number {
+  return part.mesh.localToWorld(new Vector3(part.solid.x ?? 0, part.solid.top, part.solid.z ?? 0)).y;
+}
+
+/** How far world `(x, z)` is outside a drawn part's footprint, in metres (negative inside), at that part's own top. */
+function outsideOf(part: DrawnPart, x: number, z: number, inverse: Matrix4): number {
+  const local = new Vector3(x, topOf(part), z).applyMatrix4(inverse);
+  const scale = new Vector3().setFromMatrixColumn(part.mesh.matrixWorld, 0).length();
+  const dx = local.x - (part.solid.x ?? 0);
+  const dz = local.z - (part.solid.z ?? 0);
+  if (part.solid.shape === 'circle') return (Math.hypot(dx, dz) - part.solid.radius) * scale;
+  const ox = Math.abs(dx) - part.solid.halfX;
+  const oz = Math.abs(dz) - part.solid.halfZ;
+  return (ox > 0 || oz > 0 ? Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) : Math.max(ox, oz)) * scale;
+}
+
+/**
+ * **Is there anywhere on this part's top she fits?** — her feet on it and
+ * her body, {@link PLAYER_RADIUS} round them, clear of every part of the same
+ * prop that stands higher. A bedside table has none: its lamp stands in the
+ * middle of a top 0.56 m across, and she is 1.24 m wide.
+ *
+ * A top with no room is registered as no floor ({@link NO_FLOOR}). As a step
+ * it would be worse than a wall: the engine lets her body into the footprint
+ * of a top she is stepping onto (`contactWith`'s `'stepped'`), and the step,
+ * asked whether she fits over it, never comes — so she stood 0.18 m inside
+ * the table, held by the lamp, and behind the suite's third table, sliding
+ * round the lamp, was thrown out and walked back in eight times a second
+ * (`check:solids` clause 11).
+ */
+function roomOnTop(part: DrawnPart, above: readonly DrawnPart[]): boolean {
+  if (!above.length) return true;
+  const inverses = above.map((other) => new Matrix4().copy(other.mesh.matrixWorld).invert());
+  const reach = part.solid.shape === 'box' ? Math.max(part.solid.halfX, part.solid.halfZ) : part.solid.radius;
+  const feet = new Vector3();
+  for (let lx = -reach; lx <= reach + 1e-9; lx += ROOM_PROBE_STEP) {
+    for (let lz = -reach; lz <= reach + 1e-9; lz += ROOM_PROBE_STEP) {
+      const x = (part.solid.x ?? 0) + lx;
+      const z = (part.solid.z ?? 0) + lz;
+      const onIt = part.solid.shape === 'box' ? Math.abs(lx) <= part.solid.halfX && Math.abs(lz) <= part.solid.halfZ : Math.hypot(lx, lz) <= part.solid.radius;
+      if (!onIt) continue;
+      part.mesh.localToWorld(feet.set(x, part.solid.top, z));
+      if (above.every((other, i) => outsideOf(other, feet.x, feet.z, inverses[i]!) >= PLAYER_RADIUS)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -396,13 +457,17 @@ export class HotelProps {
    */
   private registerDrawn(room: HotelRoom, prop: Object3D, plan: PropPlan, meshes: readonly Mesh[]): void {
     prop.updateWorldMatrix(true, true);
-    let highest = -Infinity;
-    for (const mesh of meshes) {
+    const parts = meshes.map((mesh) => {
       let inside = false;
       for (let at: Object3D | null = mesh; at && !inside; at = at.parent) inside = at === prop;
       if (!inside) throw new Error(`HotelProps: a drawn solid of the prop at ${room.space} (${plan.x}, ${plan.z}) is not part of it`);
-      const solid = meshSolid(mesh);
-      const collider = this.collision.toppedNarrow(measureTop(mesh).topHalf, () => this.collision.addDrawn(mesh.matrixWorld, solid));
+      return { mesh, solid: meshSolid(mesh) };
+    });
+    let highest = -Infinity;
+    for (const part of parts) {
+      const above = parts.filter((other) => other !== part && topOf(other) > topOf(part) + 1e-6);
+      const half = roomOnTop(part, above) ? measureTop(part.mesh).topHalf : NO_FLOOR;
+      const collider = this.collision.toppedNarrow(half, () => this.collision.addDrawn(part.mesh.matrixWorld, part.solid));
       highest = Math.max(highest, collider.topHeight);
     }
     const said = (plan.base ?? 0) + plan.top;
