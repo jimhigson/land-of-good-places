@@ -400,7 +400,7 @@ export function crackFloor(
     // Would she fit where this fall ends? And if only by a push out of what
     // she came down past, how far is that push?
     crackProbe.set(position.x, toY, position.z);
-    const fits = fitsAt(collision, crackProbe, toY) && !dropWedges(collision, position.x, position.z, groundY, toY, groundAt);
+    const fits = fitsAt(collision, crackProbe, toY) && !dropWedges(collision, position.x, position.z, groundY, toY);
     const pushOut = bodyDepth(collision, crackProbe, toY);
     if (fits && pushOut <= CLEAR_EPSILON) return null;
     const fromX = position.x;
@@ -441,7 +441,7 @@ export function crackFloor(
     // had been held over (check:solids, the hotel lobby, seed 5).
     if (from && (from.x !== position.x || from.z !== position.z) && groundAt) {
       const fromGround = groundAt(from.x, from.z, fromY);
-      if (fromY >= fromGround && !dropWedges(collision, from.x, from.z, fromGround, Math.max(toY, fromGround), groundAt)) {
+      if (fromY >= fromGround && !dropWedges(collision, from.x, from.z, fromGround, Math.max(toY, fromGround))) {
         position.x = from.x;
         position.z = from.z;
         return toY <= fromGround ? fromGround : null;

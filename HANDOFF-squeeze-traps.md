@@ -364,6 +364,37 @@ Scratch: `scratch/jumpreplay.mts` replays one census jump frame by frame;
 `squeeze-main` worktree (detached at 1d7aaee5) is for comparisons; remove it
 when done.
 
+## The full check:solids park run at 97ef009b failed (and CI's procgen, seeds 10 and 14)
+
+Park, 5 clauses red: wedged off a bridge parapet (seed 5, (22.69, -43.66));
+clause 2 a wooden wall post 0.15 m over; the carriage step-off at Sunny
+Side ("could NOT step off"); a train drop (it moved 0.01 m while she was
+beside it); and bridgeWedge's known failure no longer happens (delete it).
+The two train clauses fail at 06299a41 too: they come with main's new train
+geometry (merge), not the two fixes. `SOLIDS_SKIP_CENSUS=1 ... --part=park`
+runs the train clauses alone in 35 s.
+
+**Root cause of the step-off, and a much bigger regression:** dropWedges'
+"a step down is never into a body" (d75a6307) held her on the edge of every
+top a step or more high — her middle a stride past the edge lands inside the
+solid she just left. Seed 5 park: 552 of 775 tops "with no edge to walk off"
+(main 33). `scratch/walkoff.mts`: on 97ef009b she can never walk off a 0.45 m
+box; main walks off. Fixed in 34926987: dropWedges takes `groundAt`; the
+landing may be one push onto a floor level with it (`landsBeside`,
+`squeezeEndsOn`). Passed by the walk-off holds (Player, playerSim) and by
+crackFloor's crack test (line ~433). NOT by crackFloor's first branch nor its
+air hold at `from`: with those two relaxed the census found new traps (held
+at `from` she lands there 0.74 into a parapet; the first branch let her fall
+past rims). Unit test "she walks off a knee-high top": red on 97ef009b 192/192.
+
+The apex unit test was reworked: main itself stands her on a top over her
+apex if her middle flies over it within a step (standingHeight), so the
+finding is now a *pull* sideways onto it (30 with the grace stand, 0 now).
+
+Census after 34926987 (+ the two strict crackFloor checks, uncommitted at
+the time of writing): seed 14 clean; seed 10 one 0.051 m finding measured
+mid-air (she is still bouncing off auto-hops at the end of the settle).
+
 ## Status
 
 - [x] root cause measured, Overseer told
