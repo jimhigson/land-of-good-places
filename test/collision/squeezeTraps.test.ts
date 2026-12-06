@@ -732,56 +732,6 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     expect(findings.slice(0, 8), `${findings.length} of ${runs} finding(s)`).toEqual([]);
   });
 
-  it('she walks across a crack narrower than her, from one top onto the next, as on main (crossesCrack)', async () => {
-    // Two tops with a crack between them narrower than she is: two benches
-    // pushed together. The crack is no place for her — she does not fit in
-    // it — but her body spans it, and the top across it is one she may end
-    // on. Held at the first top's edge, she could never walk on: every crack
-    // was the end of her walk (and in the hotel suite, landed on a 2.2 m
-    // partition, she could never step off it). Walked from the middle of the
-    // first top at the second, at every rate, with both movers: she ends on
-    // the second top, in nothing.
-    const findings: string[] = [];
-    const pairs: readonly { from: number; onto: number; gap: number }[] = [
-      { from: 0.5, onto: 0.5, gap: 0.11 },
-      { from: 0.5, onto: 0.5, gap: 0.3 },
-      { from: 0.5, onto: 0.5, gap: 0.6 },
-      { from: 0.5, onto: 0.5, gap: 1.0 },
-      { from: 0.7, onto: 0.5, gap: 0.2 },
-      { from: 0.7, onto: 0.45, gap: 0.6 },
-    ];
-    // Not up onto a higher top across a crack: that is the step up's, and
-    // she stays at its mouth (`crossesCrack`'s note: the carriage and fence).
-    let runs = 0;
-    for (const { from, onto, gap } of pairs) {
-      // The first top's far face at OX; the second's near face `gap` beyond it.
-      const world = boundless();
-      world.addBox(OX - 1, OZ, 1, 1.5, 0, 0, from, false, true);
-      world.addBox(OX + gap + 1, OZ, 1, 1.5, 0, 0, onto, false, true);
-      const geometry = `a 2 x 3 m box, top ${from} m, its +x face at x ${OX}; another, top ${onto} m, its -x face at x ${OX + gap} (a ${gap} m crack); floor 0`;
-      for (const make of [simMover, realMover]) {
-        for (const fps of RATES) {
-          const dt = 1 / fps;
-          const mover = await make(LIBRARY, world, OX - 1, from + 0.01, OZ, true);
-          settle(mover, dt);
-          const on = mover.feet();
-          for (let t = 0; t < 3 && mover.position.x < OX + gap + 0.8; t += dt) mover.step(dt, 1, 0, false, false);
-          settle(mover, dt);
-          runs += 1;
-          const p = mover.position;
-          const run = `${make === simMover ? 'SimPlayer' : 'Player'}, ${fps} fps`;
-          const depth = overlap(world, p, mover.feet());
-          if (Math.abs(on - from) > 0.01) findings.push(`${geometry}: ${run} was never stood on the first (feet ${on.toFixed(3)})`);
-          else if (Math.abs(mover.feet() - onto) > 0.02 || p.x < OX + gap || p.x > OX + gap + 2 || depth > TOLERANCE) {
-            findings.push(`${geometry}: ${run} ended at (${p.x.toFixed(3)}, ${p.z.toFixed(3)}), feet ${mover.feet().toFixed(3)}, ${depth.toFixed(3)} m in something`);
-          }
-        }
-      }
-    }
-    process.stderr.write(`squeeze traps: ${runs} walks across a crack onto the next top, ${findings.length} that never got there\n`);
-    expect(findings.slice(0, 8), `${findings.length} of ${runs} finding(s)`).toEqual([]);
-  });
-
   for (const build of SQUEEZES) {
     const squeeze = build();
     it(`${squeeze.name}: registered in any order, every run ends in the same place to the last bit (#864)`, async () => {

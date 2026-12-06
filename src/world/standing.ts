@@ -560,64 +560,6 @@ export function squeezeEndsOn(collision: CollisionWorld, x: number, z: number, g
   return there >= groundY - BUILDING_STEP_UP && clearAllTheWayDown(collision, x, z, groundY, there);
 }
 
-/** How far on along her way {@link crossesCrack} looks for ground across a crack, metres: her own width, every crack she spans. */
-const CROSS_REACH = 2 * PLAYER_RADIUS;
-
-/** The stride of that look, metres. */
-const CROSS_STRIDE = 0.05;
-
-/** Scratch body for {@link crossesCrack}. */
-const crossProbe = new Vector3Impl();
-
-/**
- * **Is the crack she has walked out over one she spans, with ground she may
- * end on across it?** Walking from `(fromX, fromZ)`, on a floor at `feetY`,
- * to `(x, z)`, over a crack she does not fit ({@link dropWedges}): looking on
- * along her way, no further than her own width ({@link CROSS_REACH}), is there
- * ground she may end on from the floor she is leaving ({@link squeezeEndsOn}),
- * no higher than it ({@link STEP_DOWN_ASKED}: level, or a step down she is
- * clear all the way down to), and clear there ({@link bodyDepth})? And is she
- * in nothing where she is, at that floor's height ({@link bodyDepth} again)?
- * Then her body spans the crack, and the step-down hold lets her walk over it
- * at the floor she is leaving, onto the ground across it.
- *
- * Without it every crack narrower than her between two tops was the end of
- * her walk: two knee-high benches 0.11 m apart, and she stood at the first
- * one's edge for good, pushing at the second (main walks across). In the
- * hotel suite, landed on a 2.2 m partition, she could never step off it onto
- * the 1.86 m wardrobe 0.11 m beside it, nor coast off with her momentum as on
- * main — so the census found her up there for good and chained on from it to
- * a bathroom nook's roof (`check:solids`, seed 5).
- *
- * A crack with no ground across it within her width — a slot along a wall
- * she would have to come down into, a fence top beside a drop — is still a
- * crack: she stays at its mouth (#843, #849). So is one up to a higher top:
- * stepping up onto it is `walkingOntoStep`'s, and that lifts her only once
- * her middle is over it. Allowed a step up, she was carried off a railway
- * fence's top over the slot towards a stopped carriage's roof 0.55 m above,
- * and hovered there 0.27 m inside the carriage (the unit test's carriage and
- * fence) — what is round her where she walks out over the crack is judged by
- * the strict measure for the same reason: by the step-exempt one, the
- * carriage within a step of her feet held nobody.
- */
-export function crossesCrack(collision: CollisionWorld, fromX: number, fromZ: number, x: number, z: number, feetY: number, groundAt: GroundSampler): boolean {
-  const dx = x - fromX;
-  const dz = z - fromZ;
-  const length = Math.hypot(dx, dz);
-  if (!(length > 1e-9)) return false;
-  if (bodyDepth(collision, crossProbe.set(x, feetY, z), feetY) > CLEAR_EPSILON) return false;
-  const ux = dx / length;
-  const uz = dz / length;
-  for (let along = CROSS_STRIDE; along <= CROSS_REACH + 1e-9; along += CROSS_STRIDE) {
-    const px = x + ux * along;
-    const pz = z + uz * along;
-    const there = groundAt(px, pz, feetY);
-    if (there > feetY + STEP_DOWN_ASKED || !squeezeEndsOn(collision, px, pz, feetY, there)) continue;
-    if (bodyDepth(collision, crossProbe.set(px, there, pz), there) <= CLEAR_EPSILON) return true;
-  }
-  return false;
-}
-
 /** Scratch body for {@link clearAllTheWayDown}. */
 const downProbe = new Vector3Impl();
 
