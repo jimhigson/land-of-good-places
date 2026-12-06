@@ -480,7 +480,7 @@ export class SimPlayer {
       this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
       // `Player`'s own: over a crack she does not fit, she comes down on what stands either side.
       if (this.verticalVelocity < 0 && this.crackRules) {
-        const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY);
+        const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, (x, z, y) => this.sampleGround(x, z, y));
         if (floor !== null && floor > groundY) groundY = floor;
         else {
           const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);
@@ -501,7 +501,7 @@ export class SimPlayer {
     // `Player`'s own: squeezed after all of that, at the nearest place she fits.
     if (!this.crackRules) {
       // (the proof's girl: nothing keeps her out of a crack)
-    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
+    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y, (x, z) => clearAllTheWayDown(this.collision, x, z, this.position.y, this.sampleGround(x, z, this.position.y)));
     else if (nearestFit(this.collision, this.position, groundY, (x, z) => this.levelWith(x, z, groundY))) groundY = this.sampleGround(this.position.x, this.position.z, groundY);
     this.hopClearance = hopHeight;
     this.groundHeight = groundY;

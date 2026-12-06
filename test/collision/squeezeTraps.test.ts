@@ -415,6 +415,84 @@ async function runAt(squeeze: Squeeze, make: MakeMover, fps: number, full: boole
   return { runs, findings, worst };
 }
 
+/** The orders {@link reregistered} replays a squeeze's solids in, besides the order its builder used. */
+const ORDERS: readonly { readonly name: string; readonly permute: <T>(calls: readonly T[]) => T[] }[] = [
+  { name: 'reversed', permute: (calls) => [...calls].reverse() },
+  ...[1, 2, 3].map((seed) => ({
+    name: `shuffled (${seed})`,
+    permute: <T>(calls: readonly T[]): T[] => {
+      // A seeded Fisher-Yates: the same order on every run.
+      let state = seed * 2654435761;
+      const next = (): number => ((state = (state * 1103515245 + 12345) % 2147483648) / 2147483648);
+      const out = [...calls];
+      for (let i = out.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(next() * (i + 1));
+        [out[i], out[j]] = [out[j] as T, out[i] as T];
+      }
+      return out;
+    },
+  })),
+];
+
+/**
+ * **The same squeeze with its solids registered in another order** (#864):
+ * its builder's `add*` calls recorded, then made again into a fresh world in
+ * the order `permute` gives.
+ */
+function reregistered(build: () => Squeeze, permute: <T>(calls: readonly T[]) => T[]): Squeeze {
+  type Adder = (this: CollisionWorld, ...args: unknown[]) => unknown;
+  const proto = CollisionWorld.prototype as unknown as Record<string, Adder>;
+  const names = ['addCircle', 'addWall', 'addMovingBox'] as const;
+  const saved = names.map((name) => proto[name] as Adder);
+  const calls: { readonly name: (typeof names)[number]; readonly args: unknown[] }[] = [];
+  for (const name of names) {
+    proto[name] = function (...args: unknown[]): unknown {
+      calls.push({ name, args });
+      return 0;
+    };
+  }
+  let squeeze: Squeeze;
+  try {
+    squeeze = build();
+  } finally {
+    names.forEach((name, i) => {
+      proto[name] = saved[i] as Adder;
+    });
+  }
+  const world = boundless();
+  for (const call of permute(calls)) (proto[call.name] as Adder).apply(world, call.args);
+  return { ...squeeze, world };
+}
+
+/** Where every run of {@link runAt}'s run-ups (eight bearings, walking and sprinting) ends, to the last bit. */
+async function endsOf(squeeze: Squeeze, fps: number): Promise<string[]> {
+  const dt = 1 / fps;
+  const ends: string[] = [];
+  for (const [tx, tz] of squeeze.inGap) {
+    for (let b = 0; b < 8; b += 1) {
+      const a = (b / 8) * Math.PI * 2;
+      const sx = tx + Math.cos(a) * 2.5;
+      const sz = tz + Math.sin(a) * 2.5;
+      const sy = squeeze.site.ground(sx, sz);
+      if (overlap(squeeze.world, new Vector3(sx, sy, sz), sy) > 0) continue;
+      for (const sprint of [false, true]) {
+        const mover = await simMover(squeeze.site, squeeze.world, sx, sy, sz, false);
+        for (let t = 0; t < 2.5; t += dt) {
+          const dx = tx - mover.position.x;
+          const dz = tz - mover.position.z;
+          const l = Math.hypot(dx, dz);
+          if (l > 0.05) mover.step(dt, dx / l, dz / l, sprint, false);
+          else mover.step(dt, 0, 0, sprint, false);
+        }
+        settle(mover, dt);
+        const p = mover.position;
+        ends.push(`${sprint ? 'sprint' : 'walk'} at (${tx.toFixed(2)}, ${tz.toFixed(2)}) from (${sx.toFixed(2)}, ${sz.toFixed(2)}): (${p.x}, ${p.y}, ${p.z})`);
+      }
+    }
+  }
+  return ends;
+}
+
 const SQUEEZES = [LIBRARY, GARDEN].flatMap((site) => [
   (): Squeeze => wallAndBushes(site, 0.7),
   (): Squeeze => wallAndBushes(site, 0.5),
@@ -529,6 +607,22 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     }
     expect(findings).toEqual([]);
   });
+
+  for (const build of SQUEEZES) {
+    const squeeze = build();
+    it(`${squeeze.name}: registered in any order, every run ends in the same place to the last bit (#864)`, async () => {
+      // The colliders' order is the build's, never the geometry's: on main
+      // removing a bridge's stone and putting it back (which appended it) froze
+      // her on seeds 0, 6 and 14 where the build order did not.
+      const asBuilt = await endsOf(build(), 30);
+      expect(asBuilt.length).toBeGreaterThan(0);
+      for (const order of ORDERS) {
+        const ends = await endsOf(reregistered(build, order.permute), 30);
+        const moved = ends.filter((end, i) => end !== asBuilt[i]).map((end) => `${order.name}: ${end}, as built ${asBuilt[ends.indexOf(end)]}`);
+        expect(moved.slice(0, 6), `${squeeze.geometry}\n${moved.length} of ${ends.length} run(s) ended elsewhere, ${order.name}`).toEqual([]);
+      }
+    });
+  }
 
   for (const build of SQUEEZES) {
     const squeeze = build();

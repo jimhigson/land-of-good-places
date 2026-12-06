@@ -907,6 +907,8 @@ export class Player implements GameSystem {
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
   private readonly levelWithMove = (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, this.moveGroundY, this.groundAt(x, z, this.moveGroundY));
   private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.groundAt(x, z, this.position.y));
+  /** {@link groundAt}, bound: for `crackFloor`'s slide off a crack. */
+  private readonly groundUnder = (x: number, z: number, y: number): number => this.groundAt(x, z, y);
 
   /**
    * Sets the dash multiplier for this frame. See {@link travelBoost}.
@@ -2037,8 +2039,11 @@ export class Player implements GameSystem {
     }
     // Squeezed after all of that — between two lamp posts and a wall's end —
     // she is at the nearest place she fits (`nearestFit`): on her feet, on
-    // her own floor's level, never over a drop or up onto a top.
-    if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
+    // her own floor's level, never over a drop or up onto a top. In the air,
+    // only where she comes down clear: a knee-high train beside a railway
+    // fence she hopped short is a step to her in flight, and was where the
+    // way off the fence put her, to land 0.19 m inside it (seed 15's census).
+    if (this.airborne) nearestFit(this.collision, this.position, this.position.y, this.clearBelow);
     else {
       this.levelGroundY = groundY;
       if (nearestFit(this.collision, this.position, groundY, this.levelWithGround)) groundY = this.groundAt(this.position.x, this.position.z, groundY);
@@ -2334,7 +2339,7 @@ export class Player implements GameSystem {
   private comeDownOn(before: number, groundY: number): number {
     this.flightHighest = Math.max(this.flightHighest, before);
     if (this.verticalVelocity >= 0) return groundY;
-    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY);
+    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, this.groundUnder);
     if (floor !== null && floor > groundY) return floor;
     // …and if a crack holds her anyway, out onto what holds her.
     const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);

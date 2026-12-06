@@ -1180,6 +1180,140 @@ export type StepCeiling = (x: number, z: number) => number;
  */
 const PINCH_TOLERANCE = 1e-4;
 
+/** `-1`, `0` or `1`: `a` before, level with, or after `b` — with infinities in their places and `NaN` level with anything. */
+function order(a: number | string | boolean, b: number | string | boolean): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Two colliders' heights and labels, for {@link canonicalOrder}'s tie-break. */
+function heightsOrder(a: Readonly<SolidHeights>, b: Readonly<SolidHeights>): number {
+  return (
+    order(a.topHeight, b.topHeight) ||
+    order(a.baseHeight, b.baseHeight) ||
+    order(a.autoHoppable, b.autoHoppable) ||
+    order(a.topIsAbsolute, b.topIsAbsolute) ||
+    order(a.hopHeight, b.hopHeight) ||
+    order(a.kind, b.kind) ||
+    order(a.owner, b.owner)
+  );
+}
+
+/**
+ * **Where a collider goes among its kind: by where it stands and what it is,
+ * never by when it was registered** (#864). The pushes that settle her take
+ * colliders one after another, and between two closer together than she is
+ * wide the order decides where she settles — so a world built in a different
+ * order put her somewhere else. Removing a bridge's walls and boxes and
+ * putting them back (`restoreWall` and `restoreBox` once appended) left the
+ * same stone in a new order, and seeds 0, 6 and 14 froze her where the build
+ * order did not. Every list of colliders is kept in this order, so nothing
+ * that walks one can tell the order they were added in.
+ */
+const canonicalOrder = {
+  circle: (a: Readonly<CircleCollider>, b: Readonly<CircleCollider>): number =>
+    order(a.x, b.x) || order(a.z, b.z) || order(a.radius, b.radius) || heightsOrder(a, b),
+  wall: (a: Readonly<WallCollider>, b: Readonly<WallCollider>): number =>
+    order(a.x1, b.x1) ||
+    order(a.z1, b.z1) ||
+    order(a.x2, b.x2) ||
+    order(a.z2, b.z2) ||
+    order(a.halfThickness, b.halfThickness) ||
+    order(a.topEnds, b.topEnds) ||
+    order(a.topShiftX, b.topShiftX) ||
+    order(a.topShiftZ, b.topShiftZ) ||
+    heightsOrder(a, b),
+  box: (a: Readonly<BoxCollider>, b: Readonly<BoxCollider>): number =>
+    order(a.cx, b.cx) ||
+    order(a.cz, b.cz) ||
+    order(a.halfX, b.halfX) ||
+    order(a.halfZ, b.halfZ) ||
+    order(a.cos, b.cos) ||
+    order(a.sin, b.sin) ||
+    order(a.rounding, b.rounding) ||
+    heightsOrder(a, b),
+};
+
+/** Puts `item` into `list` at its place by `compare`, after any it ties with. */
+function insertInOrder<T>(list: T[], item: T, compare: (a: T, b: T) => number): void {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (compare(list[mid] as T, item) <= 0) lo = mid + 1;
+    else hi = mid;
+  }
+  list.splice(lo, 0, item);
+}
+
+/** A collider of any of the three shapes. */
+type AnyCollider = CircleCollider | WallCollider | BoxCollider;
+
+/** Its footprint's signed depth at `(x, z)`, its section at `sectionY`: positive inside, metres. */
+function footprintDepth(solid: Readonly<AnyCollider>, x: number, z: number, sectionY: number): number {
+  if ('radius' in solid) return solid.radius - Math.hypot(sectionX(solid, x, sectionY) - solid.x, sectionZ(solid, z, sectionY) - solid.z);
+  if ('x1' in solid) return wallFootprintDepth(solid, sectionX(solid, x, sectionY), sectionZ(solid, z, sectionY));
+  return boxDepth(solid as BoxCollider, sectionX(solid, x, sectionY), sectionZ(solid, z, sectionY), 0);
+}
+
+/** How near two footprints must come to be one stepped surface ({@link stairStep}), metres. */
+const STAIR_JOIN = 0.01;
+
+/**
+ * **The solid tops she stands on at `(x, z)`**, feet at `feetY` — standable,
+ * level with her feet ({@link ONE_WALK}), her middle over them — into
+ * `floors`. Empty on the ground, or in the air.
+ */
+function floorsUnder(
+  floors: AnyCollider[],
+  x: number,
+  z: number,
+  feetY: number,
+  sectionY: number,
+  circles: readonly CircleCollider[],
+  walls: readonly WallCollider[],
+  boxes: readonly BoxCollider[],
+): void {
+  floors.length = 0;
+  const take = (solid: AnyCollider): void => {
+    if (!standableTop(solid) || !(Math.abs(solidTopAt(solid, x, z) - feetY) <= ONE_WALK)) return;
+    if (footprintDepth(solid, x, z, sectionY) >= 0) floors.push(solid);
+  };
+  for (const circle of circles) take(circle);
+  for (const wall of walls) take(wall);
+  for (const box of boxes) take(box);
+}
+
+/**
+ * **The next step of the stepped top she stands on** — a standable top no
+ * more than a step over her feet, its footprint touching that of a top she
+ * stands on ({@link floorsUnder}), her middle outside it. A bridge's parapet
+ * is a run of capsules whose tops climb 0.2 m from one to the next, each
+ * shorter than her radius: stood on one, her body is always in the next, so
+ * every rest on a parapet read as in something, and the push off the next
+ * one up walked her down the run (the park census, seeds 0, 1, 11 and 15).
+ * It is a stair: the next step is somewhere she steps, never a wall, as
+ * every step-high top is when she walks onto it. A knee-high wall she stands
+ * beside on the ground is no such thing — the ground is no solid's top — and
+ * still holds her (#843: 0.44 m inside it).
+ */
+function stairStep(floors: readonly AnyCollider[], solid: Readonly<AnyCollider>, x: number, z: number, feetY: number, sectionY: number): boolean {
+  if (floors.length === 0 || !standableTop(solid)) return false;
+  const top = solidTopAt(solid, x, z);
+  if (!(top > feetY && top <= feetY + BUILDING_STEP_UP)) return false;
+  const depth = footprintDepth(solid, x, z, sectionY);
+  if (depth >= 0) return false;
+  const e = 1e-3;
+  const gx = footprintDepth(solid, x + e, z, sectionY) - footprintDepth(solid, x - e, z, sectionY);
+  const gz = footprintDepth(solid, x, z + e, sectionY) - footprintDepth(solid, x, z - e, sectionY);
+  const g = Math.hypot(gx, gz);
+  if (!(g > 1e-12)) return false;
+  // The nearest point of its outline: where her body meets it.
+  const qx = x - (gx / g) * depth;
+  const qz = z - (gz / g) * depth;
+  for (const floor of floors) if (floor !== solid && footprintDepth(floor, qx, qz, sectionY) >= -STAIR_JOIN) return true;
+  return false;
+}
+
 /**
  * **Two tops this close in height are the same top**, metres — the
  * standing question {@link CollisionWorld.nearestClear} asks with `onTop`:
@@ -2371,13 +2505,17 @@ export class CollisionWorld {
   ): number {
     const id = this.nextCircleId;
     this.nextCircleId += 1;
-    this.circles.push({
-      id,
-      x,
-      z,
-      radius,
-      ...this.heights(x, z, topHeight, autoHoppable, topIsAbsolute, baseHeight, navStamped, hopHeight),
-    });
+    insertInOrder(
+      this.circles,
+      {
+        id,
+        x,
+        z,
+        radius,
+        ...this.heights(x, z, topHeight, autoHoppable, topIsAbsolute, baseHeight, navStamped, hopHeight),
+      },
+      canonicalOrder.circle,
+    );
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, radius);
     this.changed(x - radius, z - radius, x + radius, z + radius);
     return id;
@@ -2461,8 +2599,8 @@ export class CollisionWorld {
         radial,
       };
     }
-    this.walls.push(wall);
-    if (!unshifted(wall)) this.shiftedTops.push(wall);
+    insertInOrder(this.walls, wall, canonicalOrder.wall);
+    if (!unshifted(wall)) insertInOrder(this.shiftedTops, wall, canonicalOrder.wall);
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, halfThickness);
     this.changedWall(wall);
     return wall;
@@ -2556,8 +2694,8 @@ export class CollisionWorld {
    */
   restoreWall(wall: WallCollider): void {
     if (this.walls.includes(wall)) return;
-    this.walls.push(wall);
-    if (!unshifted(wall) && !this.shiftedTops.includes(wall)) this.shiftedTops.push(wall);
+    insertInOrder(this.walls, wall, canonicalOrder.wall);
+    if (!unshifted(wall) && !this.shiftedTops.includes(wall)) insertInOrder(this.shiftedTops, wall, canonicalOrder.wall);
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, wall.halfThickness);
     this.maxShear = Math.max(this.maxShear, Math.hypot(wall.shearX, wall.shearZ));
     this.changedWall(wall);
@@ -2614,7 +2752,7 @@ export class CollisionWorld {
       rounding,
       ...this.heights(cx, cz, topHeight, autoHoppable, topIsAbsolute, baseHeight, navStamped, hopHeight),
     };
-    this.boxes.push(box);
+    insertInOrder(this.boxes, box, canonicalOrder.box);
     // The narrowest band a mover could hope to skip in one frame: its thin
     // axis, rounding and all.
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + rounding);
@@ -2785,7 +2923,7 @@ export class CollisionWorld {
         rounding: (solid.rounding ?? 0) * sectionStretch(a),
         ...heights(),
       };
-      this.boxes.push(box);
+      insertInOrder(this.boxes, box, canonicalOrder.box);
       this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
       this.maxShear = Math.max(this.maxShear, lean);
       this.changedBox(box);
@@ -2837,7 +2975,7 @@ export class CollisionWorld {
       topShiftX: 0,
       topShiftZ: 0,
     };
-    this.walls.push(wall);
+    insertInOrder(this.walls, wall, canonicalOrder.wall);
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, halfThickness);
     this.maxShear = Math.max(this.maxShear, lean);
     this.changedWall(wall);
@@ -2856,7 +2994,7 @@ export class CollisionWorld {
    */
   restoreBox(box: BoxCollider): void {
     if (this.boxes.includes(box)) return;
-    this.boxes.push(box);
+    insertInOrder(this.boxes, box, canonicalOrder.box);
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
     this.maxShear = Math.max(this.maxShear, Math.hypot(box.shearX, box.shearZ));
     this.changedBox(box);
@@ -3499,12 +3637,15 @@ export class CollisionWorld {
     const circles = gathered ? this.nearCircles : this.circles;
     const walls = gathered ? this.nearWalls : this.walls;
     const boxes = gathered ? this.nearBoxes : this.boxes;
+    const stairs = this.stairFloorsDepth;
+    floorsUnder(stairs, position.x, position.z, feetY, sectionY, circles, walls, boxes);
     for (const circle of circles) {
       const minimum = circle.radius + radius;
       const depth = minimum - Math.hypot(sectionX(circle, position.x, sectionY) - circle.x, sectionZ(circle, position.z, sectionY) - circle.z);
       if (depth <= deepest) continue;
       if (contactWith(circle, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
       if (leansOn(circle, position.x, position.z, leanHere)) continue;
+      if (stairStep(stairs, circle, position.x, position.z, feetY, sectionY)) continue;
       deepest = depth;
     }
     for (const wall of walls) {
@@ -3522,6 +3663,7 @@ export class CollisionWorld {
       if (depth <= deepest) continue;
       if (contactWith(wall, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
       if (leansOn(wall, position.x, position.z, leanHere)) continue;
+      if (stairStep(stairs, wall, position.x, position.z, feetY, sectionY)) continue;
       deepest = depth;
     }
     for (const box of boxes) {
@@ -3529,6 +3671,7 @@ export class CollisionWorld {
       if (depth <= deepest) continue;
       if (contactWith(box, position, clearance, stepHere, moverHeight, feetY, anyWidth) !== 'solid') continue;
       if (leansOn(box, position.x, position.z, leanHere)) continue;
+      if (stairStep(stairs, box, position.x, position.z, feetY, sectionY)) continue;
       deepest = depth;
     }
     return deepest;
@@ -3583,8 +3726,11 @@ export class CollisionWorld {
     const px = position.x;
     const pz = position.z;
     const leanHere = leanCeiling ? leanCeiling(px, pz) : -Infinity;
+    const clearStairs = this.stairFloorsClear;
     const holds = (solid: Readonly<SolidHeights>): boolean =>
-      contactWith(solid, position, clearance, stepHere, moverHeight, feetY, anyWidth) === 'solid' && !leansOn(solid, px, pz, leanHere);
+      contactWith(solid, position, clearance, stepHere, moverHeight, feetY, anyWidth) === 'solid' &&
+      !leansOn(solid, px, pz, leanHere) &&
+      !stairStep(clearStairs, solid as AnyCollider, px, pz, feetY, sectionY);
     // From above: the way out is asked of what held her where she came from.
     const fromAbove = Number.isFinite(pathFeetY);
     const pathProbe = this.squeezePathProbe.set(px, pathFeetY, pz);
@@ -3598,6 +3744,7 @@ export class CollisionWorld {
     const circles = gathered ? this.nearCircles : this.circles;
     const walls = gathered ? this.nearWalls : this.walls;
     const boxes = gathered ? this.nearBoxes : this.boxes;
+    floorsUnder(clearStairs, px, pz, feetY, sectionY, circles, walls, boxes);
     const solids = this.squeezeSolids;
     const keepIns = this.squeezeKeepIns;
     let n = 0;
@@ -3717,6 +3864,10 @@ export class CollisionWorld {
   private readonly squeezeFrom = new Vector3();
   /** Where {@link squeezeAway} asks the floor under her, in the air. */
   private readonly squeezeFloorProbe = new Vector3();
+  /** The stepped tops she stands on ({@link floorsUnder}), one list per asker so none overwrites another's mid-question. */
+  private readonly stairFloorsDepth: AnyCollider[] = [];
+  private readonly stairFloorsClear: AnyCollider[] = [];
+  private readonly stairFloorsResolve: AnyCollider[] = [];
 
   /**
    * Along the way out to {@link squeezeTarget}, `away` metres off: all of it
@@ -3908,6 +4059,9 @@ export class CollisionWorld {
     // MAX_DEPENETRATION_SPEED overall, rather than that much again per
     // collider that happens to touch them.
     let depenetrationBudget = MAX_DEPENETRATION_SPEED * dt;
+    // The stepped top she stands on, if a solid's: its next step is no wall ({@link stairStep}).
+    const stairs = this.stairFloorsResolve;
+    floorsUnder(stairs, position.x, position.z, feetY, sectionY, circles, walls, boxes);
 
     const applyCorrection = (correctionX: number, correctionZ: number): void => {
       const magnitude = Math.hypot(correctionX, correctionZ);
@@ -3945,6 +4099,7 @@ export class CollisionWorld {
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
         const contact = contactWith(circle, position, clearance, stepHere, moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
+        if (contact === 'solid' && stairStep(stairs, circle, position.x, position.z, feetY, sectionY)) continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
           continue;
@@ -3982,6 +4137,7 @@ export class CollisionWorld {
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
         const contact = contactWith(wall, position, clearance, stepHere, moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
+        if (contact === 'solid' && stairStep(stairs, wall, position.x, position.z, feetY, sectionY)) continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
           continue;
@@ -4014,6 +4170,7 @@ export class CollisionWorld {
         if (depth <= 0) continue; // not overlapping at all
         const contact = contactWith(box, position, clearance, stepHere, moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
+        if (contact === 'solid' && stairStep(stairs, box, position.x, position.z, feetY, sectionY)) continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
           continue;

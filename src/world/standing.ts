@@ -323,8 +323,18 @@ const crackProbe = new Vector3Impl();
  * landings once it stopped discarding them). She comes down on the bush, or
  * the wall, instead: on what is there, never in it — and on it, never on its
  * rim by her body's edge (#849).
+ *
+ * `groundAt`, the floor under any other column (`Player.groundAt`), is where
+ * a slide off the crack ({@link slideOff}) is asked to come down clear.
  */
-export function crackFloor(collision: CollisionWorld, position: Vector3, fromY: number, toY: number, groundY: number): number | null {
+export function crackFloor(
+  collision: CollisionWorld,
+  position: Vector3,
+  fromY: number,
+  toY: number,
+  groundY: number,
+  groundAt?: (x: number, z: number, y: number) => number,
+): number | null {
   // The tops she has just come down past — clear of her feet at the frame's
   // start (within the clearance grace), holding her now. As she passes one
   // there is a choice to make: stand on it, or come down past it.
@@ -366,7 +376,7 @@ export function crackFloor(collision: CollisionWorld, position: Vector3, fromY: 
     if (bodyDepth(collision, crackProbe.set(position.x, fromY, position.z), fromY) > CLEAR_EPSILON) return null;
     if (!dropWedges(collision, position.x, position.z, groundY, toY)) return null;
   }
-  slideOff(collision, position, fromY, toY, groundY);
+  slideOff(collision, position, fromY, toY, groundY, groundAt);
   return null;
 }
 
@@ -395,12 +405,24 @@ const slideProbe = new Vector3Impl();
  * bridges on most seeds); and a jump past a lamp post came down into a ring
  * of bush, wall and post 3 mm too small for her.
  */
-function slideOff(collision: CollisionWorld, position: Vector3, fromY: number, toY: number, groundY: number): boolean {
+function slideOff(
+  collision: CollisionWorld,
+  position: Vector3,
+  fromY: number,
+  toY: number,
+  groundY: number,
+  groundAt?: (x: number, z: number, y: number) => number,
+): boolean {
   slideProbe.set(position.x, toY, position.z);
   // What she leans on is judged from the ground she is coming down on, as
   // `resolveMovement`'s `leanFloorY` judges it.
   const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, groundY);
-  const clearDown = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, groundY);
+  // Clear down to the ground under the place she slides to, not under the
+  // place she left: off a railway fence the ground falls 0.08 m to the track,
+  // and a fence top a step over the near ground, leant on all the way down to
+  // it, was a wall over the far ground she landed on — 0.19 m inside it, a
+  // stopped train at her other side (seed 15's census).
+  const clearDown = (x: number, z: number): boolean => clearAllTheWayDown(collision, x, z, toY, groundAt ? groundAt(x, z, toY) : groundY);
   const away = collision.nearestClear(slideProbe, PLAYER_RADIUS, SLIDE_REACH, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
   if (!Number.isFinite(away) || away <= 0) return false;
   position.x = fitTarget.x;
@@ -465,8 +487,13 @@ export function nearestFit(
 ): boolean {
   const deepest = wedgeDepth(collision, position, feetY);
   if (deepest <= WEDGE_DEPTH) return false;
-  const ceiling = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
-  const away = collision.nearestClear(position, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, ceiling, KID_HEIGHT, position.y, true, position.y, Number.NaN, fits);
+  // Out to where she is in nothing at all ({@link bodyDepth}'s rule): a
+  // step-high body is a step only for a middle over its top. Asked by the
+  // wedge rule's step exemption, the way off a railway fence she hopped short
+  // put her 0.19 m inside a knee-high train beside it, a step to that rule
+  // and a wall to her (seed 15's census).
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
+  const away = collision.nearestClear(position, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, fits, lean);
   if (!Number.isFinite(away) || away <= deepest + 1e-6) return false;
   position.x = fitTarget.x;
   position.z = fitTarget.z;
