@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, crossesCrack, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -890,7 +890,16 @@ export class Player implements GameSystem {
     // her (`getsOut`): any way out is hers.
     const ground = this.moveGroundY;
     this.moveProbe.set(at.x, ground, at.z);
-    const held = ground < backGround - STEP_DOWN_ASKED ? dropWedges(this.collision, at.x, at.z, ground, backGround, this.groundUnder) : !fitsAt(this.collision, this.moveProbe, ground);
+    const down = ground < backGround - STEP_DOWN_ASKED;
+    const held = down ? dropWedges(this.collision, at.x, at.z, ground, backGround, this.groundUnder) : !fitsAt(this.collision, this.moveProbe, ground);
+    // And a crack she spans, with ground she may end on across it, she walks
+    // over at the floor she is leaving (`crossesCrack`): two benches pushed
+    // together are one walk, not the end of one.
+    if (held && down && crossesCrack(this.collision, backX, backZ, at.x, at.z, backGround, this.groundUnder)) {
+      this.moveGroundY = backGround;
+      this.moveReference = backGround;
+      return true;
+    }
     if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, ground, at.z)) {
       at.x = backX;
       at.z = backZ;
