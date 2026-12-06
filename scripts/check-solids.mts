@@ -104,7 +104,7 @@ import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/worl
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
-import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
+import { altitudeAt, planetRadiusAt, terrainHeight } from '../src/world/terrain.ts';
 import { carryReference, riseBetween } from '../src/world/building/stepReach.ts';
 import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, refusedDropTally, solidStepCeiling, standingHeight, teleportHeight, wedgeDepth } from '../src/world/standing.ts';
 
@@ -1975,14 +1975,22 @@ if (inPart('park')) {
           sim.verticalVelocity = JUMP_SPEED;
           sim.airborne = true;
           let top = ground;
+          // How high the hop took her is radial, as `apex` is (`sampledApex`):
+          // the hop goes along the planet's up (`entities/movement/gravity.ts`),
+          // so out here its `y` gain is `apex · cos θ`, and a `y` difference
+          // read 1.21 m against 1.2267 at (25.3, -30.5), 10 degrees out, and
+          // called the clear air over her capped. Measured from the radius she
+          // took off at, not her column's: she lands `apex · sin θ` across.
+          const takeOff = planetRadiusAt(sim.position.x, sim.position.y, sim.position.z);
+          let rose = 0;
           let headOver = -Infinity;
           for (let f = 0; f < 120 && (f === 0 || sim.airborne); f += 1) {
             sim.step(1 / 60, 0, 0, false);
             top = Math.max(top, sim.position.y);
+            rose = Math.max(rose, planetRadiusAt(sim.position.x, sim.position.y, sim.position.z) - takeOff);
             const soffit = bridges.map((bridge) => bridge.soffitYAt(sim.position.x, sim.position.z)).find((y) => y !== null) ?? null;
             if (soffit !== null) headOver = Math.max(headOver, sim.position.y + KID_HEIGHT - soffit); // flat-ok: her head and the drawn soffit in one column, in the same frame
           }
-          const rose = top - ground; // flat-ok: her head and the drawn soffit in one column, in the same frame
           const link = `/spawn?pos=${x.toFixed(1)},${z.toFixed(1)}&seed=${PARK_SEED_ASKED}`;
           nearest = Math.min(nearest, soffitHere - (ground + apex + KID_HEIGHT)); // flat-ok: her head and the drawn soffit in one column, in the same frame
           if (headOver > 0.02) bad.push(`at ${link}: her head ${headOver.toFixed(2)} m through the soffit`);

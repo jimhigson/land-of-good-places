@@ -98,6 +98,12 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/spookyJumpscare.test.ts',
     'test/pickBox.test.ts',
     'test/collision/drawnSolids.test.ts',
+    // The one owner of flight on the sphere, against plain geometry: milliseconds.
+    'test/entities/gravity.test.ts',
+    // A hop beside a box leaning with the planet, a few SimPlayer hops: milliseconds.
+    'test/collision/radialFallBesideLean.test.ts',
+    // A hop walking down a ramp comes down (the fall stop's other half): milliseconds.
+    'test/collision/hopDownhill.test.ts',
     // The refused-drop rule's guard (#840's review): one CollisionWorld, milliseconds.
     'test/collision/refusedDrop.test.ts',
     'test/store/library-card.test.ts',

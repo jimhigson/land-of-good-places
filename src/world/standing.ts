@@ -501,8 +501,14 @@ const meetScratch = { x: 0, z: 0 };
 
 /**
  * **One frame of vertical motion in the air, and a head that stops at an
- * underside** — moves `position.y` by `velocity·dt` and returns the vertical
+ * underside** — moves `position.y` by `rise` and returns the vertical
  * velocity she keeps.
+ *
+ * `rise` is the frame's change of `y`, not `velocity·dt`: out in the park a
+ * hop runs along the planet's up, and the `y` that carries her that far from
+ * the centre in her own column is the mover's own question
+ * (`entities/movement/gravity.ts`'s `riseInColumn`). Indoors the two are the
+ * same number.
  *
  * A solid that begins above the ground (a canopy, a deck's rail) is a ceiling
  * to a body moving up into it: rising, the top of her head (`bodyHeight` above
@@ -513,12 +519,17 @@ const meetScratch = { x: 0, z: 0 };
  * this is the one direction that rule cannot see. `Player` and
  * `scripts/playerSim.mts` both rise through here.
  */
-export function riseUnder(collision: CollisionWorld, position: Vector3, velocity: number, dt: number, bodyHeight: number): number {
-  const head = position.y + bodyHeight;
-  position.y += velocity * dt;
+export function riseUnder(collision: CollisionWorld, position: Vector3, velocity: number, rise: number, bodyHeight: number): number {
+  const feet = position.y;
+  const head = feet + bodyHeight;
+  position.y += rise;
   if (velocity <= 0) return velocity;
-  // Asked from her feet's section too: an underside that leans meets her where her drawn head goes.
-  const ceiling = collision.ceilingAt(position.x, position.z, head - 1e-6, position.y);
+  // Asked from her feet's section too: an underside that leans meets her where
+  // her drawn head goes. The section is read at the feet she rose *from*: the
+  // rise is along her column and its sideways half has not been carried yet,
+  // and for a solid leaning with the planet the section at the old height in
+  // the old column is exactly where she is on the radial line (#832).
+  const ceiling = collision.ceilingAt(position.x, position.z, head - 1e-6, feet);
   if (position.y + bodyHeight <= ceiling) return velocity;
   position.y = ceiling - bodyHeight;
   return 0;
