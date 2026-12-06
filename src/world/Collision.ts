@@ -3605,8 +3605,8 @@ export class CollisionWorld {
     feetY = position.y,
     sectionY = feetY,
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } {
-    // Asked once, where she is as this call begins: a push moves her by her
-    // overlap at most, over which a step's reach does not change.
+    // Asked once, where she is as this call begins, and carried with her
+    // wherever a push moves her (`resolveAmong`'s `stepAt`).
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
     // Over the colliders that can reach her while she stays within
     // `RESOLVE_REACH` of here, in the full lists' order (`gatherNear`) — and,
@@ -3648,6 +3648,23 @@ export class CollisionWorld {
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } | null {
     const originX = position.x;
     const originZ = position.z;
+    // **The step's reach, in the column she is in now** (#842). `stepHere` was
+    // asked where this call began, and a push moves her. On a flat park the
+    // reach is the same `y` a push away. On the sphere it is a distance from
+    // the planet's centre, and a push of `s` towards the middle stands that
+    // radius `s · tan θ` higher in `y` (`carryReference`). A top is a radius
+    // too, so comparing the two `y`s across columns is wrong by the planet's
+    // fall between them. Seed 14's wooden wall at (-55.1, -8.9), 0.587 m over
+    // where she meets it: at 30 fps, sprinting, the reach was asked where her
+    // stride took her, and the L's taller arm then pushed her 0.22 m back
+    // towards the middle. Read there, the reach's `y` stood 2 mm under the top,
+    // which went solid with her inside it. She was pushed out along the face
+    // to where it stands 0.5905 m, and hopped (check:solids clause 9). Carried
+    // there, the same reach clears that top by 0.034 m
+    // (test/collision/stepReachCarried.test.ts). Unmoved, or with no reach at
+    // all, it is `stepHere` itself.
+    const stepAt = (): number =>
+      stepHere === -Infinity || (position.x === originX && position.z === originZ) ? stepHere : carryReference(originX, originZ, stepHere, position.x, position.z);
     let strayed = false;
     let clearedAny = false;
     let escorting = false;
@@ -3692,7 +3709,7 @@ export class CollisionWorld {
         const minimum = circle.radius + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
-        const contact = contactWith(circle, position, clearance, stepHere, moverHeight, feetY);
+        const contact = contactWith(circle, position, clearance, stepAt(), moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
@@ -3729,7 +3746,7 @@ export class CollisionWorld {
         const minimum = wall.halfThickness + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
-        const contact = contactWith(wall, position, clearance, stepHere, moverHeight, feetY);
+        const contact = contactWith(wall, position, clearance, stepAt(), moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
@@ -3761,7 +3778,7 @@ export class CollisionWorld {
         const reading = readBox(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY));
         const depth = box.rounding + radius - reading.distance + reading.inside;
         if (depth <= 0) continue; // not overlapping at all
-        const contact = contactWith(box, position, clearance, stepHere, moverHeight, feetY);
+        const contact = contactWith(box, position, clearance, stepAt(), moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it

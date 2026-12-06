@@ -104,6 +104,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/collision/radialFallBesideLean.test.ts',
     // A hop beside a plumb box is set down where it took off (#842): a few SimPlayer hops, milliseconds.
     'test/collision/plumbBesideRadialHop.test.ts',
+    // A step's reach carried where a push moves her (#842): one CollisionWorld, milliseconds.
+    'test/collision/stepReachCarried.test.ts',
     // A hop walking down a ramp comes down (the fall stop's other half): milliseconds.
     'test/collision/hopDownhill.test.ts',
     // The refused-drop rule's guard (#840's review): one CollisionWorld, milliseconds.
