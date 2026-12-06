@@ -466,7 +466,7 @@ export class WildPets {
   interactZones(): InteractZone[] {
     const zones: InteractZone[] = [];
     for (const one of this.live) {
-      if (one.phase === 'emerging' || one.phase === 'diving') continue;
+      if (!this.catchable(one)) continue;
       zones.push(
         pressZone(
           {
@@ -827,8 +827,18 @@ export class WildPets {
    * which is exactly what `collectFlower` already does for a picked flower.
    * It arrives **unstowed**, so it falls straight in behind her and she can see
    * what she just did — the whole reward is the animal now following her.
+   *
+   * **Only one that is still out.** A "Catch it!" pressed in the frame after a
+   * catch reaches this again for the same creature: when the catch runs as she
+   * arrives (`Selection.advancePending`), the selection still holds the
+   * creature's zone, and its chip is still drawn, until the next frame looks
+   * again. On a slow frame a second press lands there, and it saved two
+   * Keeb-Kerbs from one catch (#871). So the guard sits on the one function that
+   * does the catching, as `Flowers.tryInteract`'s does on the picking, rather
+   * than only on the ways in.
    */
   private catchOne(one: WildOne): void {
+    if (!this.catchable(one)) return;
     const spec = shopItem(CATALOGUE_FOR_KIND[one.kind]);
     if (spec) gameStore.catchWildPet(spec);
 
@@ -840,6 +850,15 @@ export class WildPets {
       this.nextEmergence,
       this.rng.range(RESPAWN_DELAY[0], RESPAWN_DELAY[1]),
     );
+  }
+
+  /**
+   * Out, and not half in the ground: the one answer to what a "Catch it!" is
+   * offered on ({@link interactZones}) and what a press on it may catch
+   * ({@link catchOne}).
+   */
+  private catchable(one: WildOne): boolean {
+    return one.phase !== 'emerging' && one.phase !== 'diving' && this.live.includes(one);
   }
 
   private remove(index: number): void {
