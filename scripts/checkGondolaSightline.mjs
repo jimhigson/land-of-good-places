@@ -19,9 +19,13 @@
  * The passenger sizes are **measured**, not declared: each was read off a
  * `Box3` around the built model in a headless three.js scene. That matters —
  * the same exercise is what turned up `sizeToStandard` ignoring pets' ears and
- * rendering a 2.12 m bunny.
+ * rendering a 2.12 m bunny. Keeb-Kerb's row is measured on every run instead
+ * ({@link measuredPet}), because its size is a rule rather than the one
+ * standard height, and a copy of a rule's answer passes after the rule is gone.
+ * That one row needs the TypeScript resolver, hence the `--import` in its
+ * `package.json` script.
  *
- * Run with: node scripts/checkGondolaSightline.mjs
+ * Run with: pnpm run check:gondola-sightline
  */
 
 // ---- copied from src/minigames/ferrisWheel/gondola.ts ---------------------
@@ -39,6 +43,34 @@ const WINDOW_TOP = 2.46;
 const HALF_WIDTH = CAR_WIDTH / 2;
 const HALF_DEPTH = CAR_DEPTH / 2;
 
+/**
+ * One pet's row, measured off the pet as `createPet` builds it: its visible
+ * points (skin and morphs applied, ink outlines included as drawn), `top` above
+ * its own origin, `width` across (X) and `depth` front to back (Z).
+ */
+async function measuredPet(kind) {
+  await import('./headless-canvas.mjs');
+  await import('./lib/keebKerbPetBody.mts');
+  const { createPet } = await import('../src/art/models/pets.ts');
+  const { visiblePoints } = await import('../src/art/style/measure.ts');
+  const pet = createPet(kind);
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  visiblePoints(pet.root, (point) => {
+    for (const axis of ['x', 'y', 'z']) {
+      min[axis] = Math.min(min[axis], point[axis]);
+      max[axis] = Math.max(max[axis], point[axis]);
+    }
+  });
+  pet.dispose?.();
+  const row = { id: `pet.${kind}`, top: max.y, width: max.x - min.x, depth: max.z - min.z };
+  if (![row.top, row.width, row.depth].every(Number.isFinite) || row.width <= 0) {
+    throw new Error(`check:gondola-sightline: measuring pet.${kind} gave ${JSON.stringify(row)} — nothing was measured`);
+  }
+  console.log(`pet.${kind} measured as built: top ${row.top.toFixed(3)}, width ${row.width.toFixed(3)}, depth ${row.depth.toFixed(3)}`);
+  return row;
+}
+
 // ---- measured from the built models (headless three.js Box3) --------------
 // `top` is metres above the model's own origin, which the asset contract puts
 // at the base. Outline hulls included, so these are the true silhouettes.
@@ -48,6 +80,13 @@ const RIDERS = [
   { id: 'pet.mouse', top: 1.46, width: 0.866, depth: 1.01 },
   { id: 'pet.puff', top: 1.46, width: 1.201, depth: 1.264 },
   { id: 'pet.ripika', top: 1.48, width: 1.206, depth: 0.86 },
+  // Keeb-Kerb (#799) is measured off the built pet, below, not copied: its
+  // size is a rule (as tall as every pet unless that makes it wider than the
+  // widest other companion — `sizeKeebKerb`, `WIDTH_CAPPED_PETS`), so a copied
+  // row would go on passing after the rule had gone. The first pet, at the
+  // game's own ear spread, measured 1.606 m wide, and an outer chair put its
+  // ear 1.853 m out against the 1.8 m glass — this row is what said so.
+  await measuredPet('keebKerb'),
   { id: 'toy.biscuit', top: 1.16, width: 0.984, depth: 0.892 },
   { id: 'toy.star', top: 0.37, width: 0.378, depth: 0.312 },
   // A balloon's origin is the bottom of its string, so it is tied to the

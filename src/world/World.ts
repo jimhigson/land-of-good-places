@@ -30,6 +30,9 @@ import { Hotel } from './hotel/Hotel';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
 import { Arcade } from './arcade/Arcade';
+import { arcadeHabitat, askForWildKeebKerb } from './arcade/wildKeebKerb';
+import { ARCADE_ROOM } from './interiors';
+import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
 import { MiniGameStalls } from '../minigames';
 import { dressWaterFightPlot } from '../minigames/waterFight/plot';
@@ -134,6 +137,13 @@ export class World implements GameSystem {
   readonly library: Library;
   /** The video game arcade (#791): a giant walk-in arcade cabinet whose door leads to a room of cabinets. */
   readonly arcade: Arcade;
+  /**
+   * **The wild Keeb-Kerb wandering the arcade's room** (#799): the roof
+   * garden's `WildPets`, in the arcade's habitat (`arcade/wildKeebKerb.ts`).
+   * Hung off the room's root in room-local metres; lives while she is in the
+   * room and banks the time while she is not, as the roof's do.
+   */
+  readonly arcadeWildlife: WildPets;
 
   /**
    * **Every interior's way out to the park**: its doorway frame and its
@@ -292,6 +302,9 @@ export class World implements GameSystem {
       camera,
     }));
     tapZones.push(...this.arcade.interactZones());
+    // No collider: a creature she catches is not furniture, on the roof or here.
+    this.arcadeWildlife = new WildPets(arcadeHabitat(this.collision), camera);
+    this.arcade.roomRoot.add(this.arcadeWildlife.root);
     // The water-fight garden's shop window: takes the "coming soon" sign off the
     // `waterFight` plot and lays it out as a water-fight corner — pools, hedges,
     // a sprinkler and a rack of very big water guns. The fight itself is a
@@ -566,6 +579,7 @@ export class World implements GameSystem {
       ...this.reptileHouse.screenLabels,
       ...this.library.screenLabels,
       ...this.building.screenLabels,
+      ...this.arcadeWildlife.screenLabels,
     ]) {
       this.labels.add(label);
     }
@@ -885,6 +899,12 @@ export class World implements GameSystem {
     this.reptileHouse.update(context);
     this.library.update(context);
     this.arcade.update(context);
+    // The wild Keeb-Kerb's body is a lazy file: asked for once the arcade's
+    // room has been (she came within its prefetch radius), so it is usually
+    // here before the iris opens.
+    if (ARCADE_ROOM.loaded) askForWildKeebKerb();
+    if (this.arcade.playerIsInside) this.arcadeWildlife.update(context);
+    else this.arcadeWildlife.passUnseen(context.dt);
 
     // The train runs before the children, and it has to: it carries the ones
     // who are aboard by writing their position, and their own movement code —
@@ -1098,6 +1118,7 @@ export class World implements GameSystem {
       ...this.reptileHouse.interactZones(),
       ...this.library.interactZones(),
       ...this.arcade.interactZones(),
+      ...(this.arcade.playerIsInside ? this.arcadeWildlife.interactZones() : []),
       ...this.stalls.interactZones(),
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
@@ -1197,6 +1218,7 @@ export class World implements GameSystem {
     this.reptileHouse.dispose();
     this.library.dispose();
     this.arcade.dispose();
+    this.arcadeWildlife.dispose();
     this.fountain.dispose();
     this.fairyLights.dispose();
     this.lampPosts.dispose();

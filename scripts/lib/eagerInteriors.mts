@@ -14,7 +14,12 @@
  * a line here fails every headless check at once rather than leaving them
  * measuring an empty shell.
  */
+// Keeb-Kerb's body first (#799): the hotel's statues and beds build every
+// companion, and the arcade's wild one is a Keeb-Kerb, so a room furnished
+// here before that body is provided would throw.
+import './keebKerbPetBody.mts';
 import { ARCADE_ROOM, CASTLE_INTERIOR, FERRIS_SHOW, HOTEL_INTERIOR, LAZY_INTERIORS, LIBRARY_ROOM, REPTILE_HALL } from '../../src/world/interiors.ts';
+import { LAZY_BODIES } from '../../src/world/building/shops/catalogue.ts';
 import * as reptileHall from '../../src/world/reptileHouse/hall.ts';
 import * as ferrisShow from '../../src/world/ferrisWheel/show.ts';
 import * as libraryRoom from '../../src/world/library/room.ts';
@@ -29,7 +34,7 @@ ARCADE_ROOM.provide(arcadeRoom);
 HOTEL_INTERIOR.provide(hotelInterior);
 CASTLE_INTERIOR.provide(castleInterior);
 
-const missing = LAZY_INTERIORS.filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }
