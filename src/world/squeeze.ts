@@ -28,9 +28,8 @@
  * escape**:
  *
  * - no solid she is already in gets deeper along the way than it was, and
- * - no solid she is not in is entered,
- *
- * each by more than {@link PATH_GRAZE}, a brush, never a passage: depth
+ * - no solid she is not in is entered, nor one she only touches entered by
+ *   more than {@link PATH_GRAZE}, a brush, never a passage: depth
  * inside a convex shape is concave along a line, so its deepest along the way
  * is the segment's nearest approach to the shape's core, found exactly.
  *
@@ -364,6 +363,12 @@ export const CLEAR_EPSILON = 1e-6;
  * than counts as wedged (`standing.ts`'s `WEDGE_DEPTH`). A brush, never a
  * passage: through a slot she would have to go a fifth of a metre into each
  * side of, and through a wall the whole of its thickness.
+ *
+ * Only for a body she is in by less than the graze. One she is properly in may
+ * not get any deeper on the way out: the step hold asks every piece of the way
+ * whether it takes her out (`standing.ts`'s `getsOut`), and a way that first
+ * went 0.05 m deeper round a stone wall's end was refused piece by piece,
+ * every frame, with her 0.54 m in it (seed 4).
  */
 export const PATH_GRAZE = 0.05;
 
@@ -440,7 +445,7 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
         // In it already, the way out may not take her deeper than she was;
         // not in it, it may not take her in: either by more than a brush.
         const depth = depthAtStart[k] as number;
-        if (core.reach - segmentCoreDistance(core, px, pz, qx, qz) > Math.max(depth, 0) + PATH_GRAZE) return false;
+        if (core.reach - segmentCoreDistance(core, px, pz, qx, qz) > Math.max(depth, PATH_GRAZE) + CLEAR_EPSILON) return false;
         // Started inside the core itself (a box's, the one core with an
         // inside), the nearest approach reads 0 all the way: deeper is asked
         // of the start's own direction, as concavity allows.

@@ -1188,6 +1188,20 @@ const PINCH_TOLERANCE = 1e-4;
 const TOP_MATCH = 1e-3;
 
 /**
+ * **Tops this close in height, where she stands, are one walk**, metres — the
+ * keep-ins {@link CollisionWorld.nearestClear}'s `onTop` may stand her on
+ * (and, with its `stepsDown`, tops lower than that).
+ * Not only the top under her: a bridge's parapet is a run of capsules whose
+ * tops climb a centimetre or two from one to the next, and stood on one at a
+ * joint, 0.25 m into the next one up, the only stand asked for was on the
+ * capsule under her, which had none clear of its neighbour — so the way out
+ * went off the parapet altogether, over a drop the end-of-frame hold refused,
+ * every frame (seed 1). As much as a step down may be before it is asked
+ * about (`standing.ts`'s `STEP_DOWN_ASKED`).
+ */
+const ONE_WALK = 0.1;
+
+/**
  * **How far inside a top's edge a stand on it is sought**, metres — so the
  * place {@link CollisionWorld.nearestClear} finds is on the top by
  * {@link CollisionWorld.highestTopAt}'s own rule, not on its rim by a
@@ -3358,7 +3372,7 @@ export class CollisionWorld {
     floorY: number | undefined,
   ): number {
     if (standsAt) {
-      const onTop = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, feet, standsAt, leans);
+      const onTop = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, feet, standsAt, leans, Number.NaN, BUILDING_STEP_UP);
       if (Number.isFinite(onTop)) return onTop;
     }
     const here = this.nearestClear(position, radius, SQUEEZE_REACH, this.squeezeTarget, clearance, stepCeiling, moverHeight, feet, false, sectionY, Number.NaN, standsAt, leans);
@@ -3537,7 +3551,10 @@ export class CollisionWorld {
    * put her centre over a top of that height, as {@link highestTopAt} counts
    * one — a perch held up by nothing but her body's edge is not a stand
    * (#849: lifted onto a carriage's roof by its edge, every step a drop into
-   * the crack). `accept` has the last word on any place, for a caller with a
+   * the crack). Tops within {@link ONE_WALK} of `onTop` where she is count as
+   * that top, and with `stepsDown`, tops as much lower as that too: a stand a
+   * step down, for a caller whose `accept` asks that she is clear all the way
+   * down to it. `accept` has the last word on any place, for a caller with a
    * rule of its own (`nearestFit`: on her own floor's level). `leanCeiling`
    * sets aside what she leans on rather than stands in ({@link leansOn}), here
    * and in {@link deepestSolidOverlap} alike.
@@ -3560,6 +3577,7 @@ export class CollisionWorld {
     accept?: (x: number, z: number) => boolean,
     leanCeiling?: StepCeiling,
     pathFeetY = Number.NaN,
+    stepsDown = 0,
   ): number {
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
     const px = position.x;
@@ -3593,7 +3611,8 @@ export class CollisionWorld {
     const standing = !Number.isNaN(onTop);
     const topHere = (solid: Readonly<SolidHeights>): boolean => {
       if (!standing || !solid.topIsAbsolute || !standableTop(solid)) return false;
-      return Math.abs(solidTopAt(solid, px, pz) - onTop) <= TOP_MATCH;
+      const top = solidTopAt(solid, px, pz);
+      return top <= onTop + ONE_WALK && top >= onTop - Math.max(ONE_WALK, stepsDown);
     };
     for (const circle of circles) {
       const cx = circle.x + sectionShiftX(circle, sectionY);

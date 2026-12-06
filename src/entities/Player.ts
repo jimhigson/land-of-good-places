@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -905,7 +905,7 @@ export class Player implements GameSystem {
   private readonly stepCeilingHere = (x: number, z: number): number =>
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
-  private readonly levelWithMove = (x: number, z: number): boolean => this.levelWith(x, z, this.moveGroundY);
+  private readonly levelWithMove = (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, this.moveGroundY, this.groundAt(x, z, this.moveGroundY));
   private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.groundAt(x, z, this.position.y));
 
   /**

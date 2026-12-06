@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDown, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { damp } from '../src/core/mathUtils.ts';
 import {
@@ -384,7 +384,7 @@ export class SimPlayer {
         !this.crackRules
           ? undefined
           : following
-            ? (x: number, z: number): boolean => this.levelWith(x, z, groundY)
+            ? (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, groundY, this.sampleGround(x, z, groundY))
             : this.airborne
               ? (x: number, z: number): boolean => clearAllTheWayDown(this.collision, x, z, this.position.y, this.sampleGround(x, z, this.position.y))
               : undefined,
