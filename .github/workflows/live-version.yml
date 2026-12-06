@@ -38,7 +38,7 @@ on:
 # NOT `deploy-main`. Sharing that group would make GitHub cancel a *pending*
 # deploy the moment one of these queued behind it — a check quietly killing the
 # publish it exists to watch. This gets its own group, and waits for the deploy
-# politely instead (see the first step).
+# politely instead (see the wait step).
 concurrency:
   group: live-version
   cancel-in-progress: false
@@ -56,62 +56,12 @@ jobs:
     name: Live site is serving the newest commit
     runs-on: ubuntu-latest
     # Generous: most of this is waiting out a deploy that is legitimately
-    # mid-build, behind its Parks validation (see the step below).
-    timeout-minutes: 75
+    # mid-build, behind its Parks validation. Above the wait's own 75-minute
+    # limit, so the wait fails with the runs named. A job that hits
+    # `timeout-minutes` reads as cancelled, and a grey tick is the failure this
+    # workflow exists to catch.
+    timeout-minutes: 90
     steps:
-      # A deploy runs the whole `npm run build` gate before it publishes, so
-      # "main is ahead of live" is the *normal, correct* state for tens of
-      # minutes after a merge. Failing during that window would be a flaky
-      # check, and flaky is failing (CLAUDE.md). So wait the deploy out first,
-      # and only then ask the question.
-      - name: Wait for any deploy already in flight
-        uses: actions/github-script@v8
-        with:
-          # The deploy is a job inside `ci.yml`'s run on main, behind its Parks
-          # validation, so a CI run on main still in flight is a deploy that may yet
-          # land. A rate-limited or failed API call is retried, never read as
-          # "no deploy in flight".
-          script: |
-            const started = Date.now();
-            const LIMIT_MS = 60 * 60 * 1000;
-            const runsWithStatus = async (status) => {
-              for (let attempt = 1; ; attempt++) {
-                try {
-                  const { data } = await github.rest.actions.listWorkflowRuns({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    workflow_id: 'ci.yml',
-                    branch: 'main',
-                    event: 'push',
-                    status,
-                  });
-                  return data.workflow_runs;
-                } catch (error) {
-                  if (attempt >= 6) throw error;
-                  core.info(`listing CI runs failed (${error.status ?? error.message}), retrying`);
-                  await new Promise((resolve) => setTimeout(resolve, attempt * 30_000));
-                }
-              }
-            };
-            for (;;) {
-              const busy = [];
-              for (const status of ['queued', 'in_progress', 'waiting', 'pending']) {
-                busy.push(...(await runsWithStatus(status)).map((run) => `${run.id} (${status})`));
-              }
-              if (busy.length === 0) {
-                core.info(`No CI run on main in flight after ${Math.round((Date.now() - started) / 1000)}s.`);
-                return;
-              }
-              if (Date.now() - started > LIMIT_MS) {
-                // Deliberately not a failure of *this* check: a run stuck for an
-                // hour is its own problem, with its own red run.
-                core.warning(`CI on main still in flight after 60 min: ${busy.join(', ')}. Checking anyway.`);
-                return;
-              }
-              core.info(`CI on main in flight (its deploy may yet land): ${busy.join(', ')} — waiting.`);
-              await new Promise((resolve) => setTimeout(resolve, 60_000));
-            }
-
       - name: Checkout
         # Depth 1 is enough: the commit to expect is read live from the remote
         # with `git ls-remote origin HEAD`, not from local history.
@@ -133,12 +83,35 @@ jobs:
           # the seven workflows (#506).
           node-version-file: .node-version
 
+      # The deploy is a job in `ci.yml`'s run on main, behind its Parks validation,
+      # so "main is ahead of live" is the normal, correct state for tens of minutes
+      # after a merge. Failing in that window would be a flaky check, and flaky is
+      # failing (CLAUDE.md). So this waits until the head of main, as it stood when
+      # the wait began, has had its deploy, and then pins it for the check.
+      #
+      # It was an inline script here until #858. That version asked for runs by
+      # status, one status at a time, and on 5 December 2026 it was told nothing
+      # was in flight while the run deploying 3b6179f6 still was. The check then
+      # failed on a site that was 5 minutes from being published. The why of the
+      # replacement is in `scripts/lib/liveVersionWait.mts`. No dependency
+      # install, like the check: it uses node builtins and `fetch`.
+      - name: Wait until main's head has had its deploy
+        id: wait
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/live-version-wait.mts
+
       # No dependency install. The check imports node builtins,
       # `src/version-file.ts` and the repo's own extension resolver — nothing
       # from node_modules — so the whole job is a few seconds plus whatever it
       # spends waiting.
       - name: Is the live site serving the head of main?
         id: check
+        env:
+          # Pinned by the wait: main's head as it stood when the wait began, and
+          # the later commits whose deploys may have landed first.
+          EXPECTED_VERSION: ${{ steps.wait.outputs.expect }}
+          ALSO_ACCEPT: ${{ steps.wait.outputs.also_accept }}
         run: pnpm run check:live-version
 
       - name: Say so, loudly, where a person will see it
