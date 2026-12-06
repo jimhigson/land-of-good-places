@@ -19,11 +19,13 @@ scheduled run passes for real. It is invisible, so it merges on review plus gree
 - `check:live-version` reads `ALSO_ACCEPT`. The workflow runs the script after checkout and Node setup; timeout 75 -> 90.
 - `check:live-version-wait` (shard 1) replays the night offline. All 4 mutations go red.
 
-## Live confirmation (in progress)
-- Scratch: `scratchpad/live-858/poll.sh` and `proof-loop.sh`. They run the old step verbatim from main's YAML and the
-  new `--once` every 30 s against the API while run 47585520283 moves out of `queued`.
-- Logs: `scratchpad/live-858/poll-47585520283.log` and `proof-47585520283.log`.
+## Live confirmation: DONE (in a PR #862 comment, and in 1648e6b6)
+- 00:43:41, 6 Dec: run 47585520283 was in flight with its deploy job just picked up. All five filters returned 0,
+  its own address said queued, and the unfiltered list said in_progress. The old step, verbatim at 00:43:43, returned
+  "nothing in flight", 33 s before the deploy finished. The new wait held.
+- 1648e6b6: the head's runs must also be completed at their own address (`laggingRuns`). At 00:44:16 the list said
+  completed a second before the run did.
 
 ## Still to do
-- Capture the moment the old step says "No CI run" while the truth shows the run in flight, and paste it into the PR.
-- Get PR CI green and send the sha. After the merge, watch a scheduled Live version run pass, then close #858.
+- Local gate (check, procgen) was running on 159ea28d+. Get PR CI green and send the sha. After the merge, watch a
+  scheduled Live version run pass, then close #858 (the workflow's own success step closes it).
