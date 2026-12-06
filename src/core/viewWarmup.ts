@@ -414,7 +414,14 @@ export class ViewWarmup {
     }
     if (uploaded > 0) this.report = { ...this.report, texturesUploaded: this.report.texturesUploaded + uploaded };
     if (this.textureIndex < this.textures.length) return false;
-    const programs = (this.programs ??= this.programsOfMaterials());
+    let programs = (this.programs ??= this.programsOfMaterials());
+    // A material disposed mid-hold takes its programs with it, and a released program never says it
+    // is ready: read the list again rather than hold the cover to its limit for one. Those already
+    // used cost nothing to ask again.
+    if (programs.some((program) => program.program === undefined)) {
+      programs = this.programs = this.programsOfMaterials();
+      this.used = 0;
+    }
     // Linked first: a first use before that would wait for the link.
     if (!programs.every((program) => !program.isReady || program.isReady())) return false;
     while (this.used < programs.length) {
