@@ -27,7 +27,31 @@ used by `interactZones` and as a guard at the top of `catchOne`, the way `Flower
 guards picking. Test: `test/arcade/wildKeebKerb.test.ts` "one catch is one Keeb-Kerb" — red on
 main (expected 2 to be 1), green with the fix.
 
-## Not fixed here (to file)
+## Not fixed here (filed as #874)
 
 Selection serving a stale zone for one frame after an arrival action (the zone cache filled before
 the action ran). Owners that guard their own action (Flowers, now WildPets) are safe.
+
+## State: PAUSED by the coordinator (fewer agents running)
+
+- PR #873 is open at 1ce9373d, rebased on main 4be0c05d. Issue #874 is filed for the stale-selection frame.
+- Local results:
+  - typecheck exit 0; typecheck:test exit 0.
+  - The new vitest test fails on main (expected 2 to be 1) and passes with the fix.
+  - check:served-keeb-kerb-pet exit 0.
+  - test:procgen exit 0 (64 files, 2346 tests).
+  - Full `pnpm run check` was stopped part way by the pause (about 42 of its steps had run with no FAIL). Re-run it.
+- Forced runs, using the script at `<scratchpad>/kk-pet/force.mts`:
+  - Before the fix: arrival window 3 of 3 saved two; double press 3 of 3; control (2 frames late) 0 of 3.
+  - After the fix: 0 of 5 for each.
+- Natural CI rate: in shard 12 jobs since 4 Dec, 1 double save in about 83 finished runs. The other 3 shard 12 failures were the old chase timeouts.
+- CI at pause: 48 pass, 1 skipping (Deploy, normal for a PR). Shards 9 and 12 were still pending.
+- The preview comment names https://pr-873-1ce9373-land-of-good-places.blockstack.workers.dev, and `/arcade` returns 200.
+- No dev server or browser of mine is running. Port 5863 is free.
+
+## To resume
+
+1. Check that shards 9 and 12 went green. Re-run `pnpm run check` locally (`nice -n 15`, Node 26).
+2. If main has moved, rebase. Then re-pull the preview URL from the newest comment.
+3. Report to the coordinator: PR #873, the sha, the rates above, and the preview `/arcade` with the "you will see" sentence from the PR body.
+4. Remove the worktree.
