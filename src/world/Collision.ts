@@ -872,6 +872,17 @@ function readBox(box: BoxCollider, x: number, z: number): BoxReading {
  * stop overlapping `box`**, or a value ≤ 0 when it does not overlap — the box's
  * depth, the number every other collider kind gets from `minimum − distance`.
  */
+/** How far a body of `radius` at `(x, z)` reaches into `wall` (negative: clear of it), as {@link CollisionWorld.deepestSolidOverlap} measures it. */
+function wallDepthAt(wall: WallCollider, x: number, z: number, radius: number): number {
+  const ax = wall.x2 - wall.x1;
+  const az = wall.z2 - wall.z1;
+  const lengthSquared = ax * ax + az * az;
+  // A zero-length wall is a disc: its nearest point is its one end (see WallCollider).
+  let t = lengthSquared < 1e-8 ? 0 : ((x - wall.x1) * ax + (z - wall.z1) * az) / lengthSquared;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return wall.halfThickness + radius - Math.hypot(x - (wall.x1 + ax * t), z - (wall.z1 + az * t));
+}
+
 function boxDepth(box: BoxCollider, x: number, z: number, radius: number): number {
   const reading = readBox(box, x, z);
   return box.rounding + radius - reading.distance + reading.inside;
@@ -3479,9 +3490,11 @@ export class CollisionWorld {
           corrected = corrected || away > 0;
           escorting = escorting || away > SHALLOW_OVERLAP;
           const after = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans);
-          if (after > squeezed + PINCH_TOLERANCE) {
-            // The step took her deeper than the way out could undo: the
-            // step is not taken, and the way out is asked from where she was.
+          if (after > squeezed + PINCH_TOLERANCE || this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans)) {
+            // The step took her deeper than the way out could undo — into
+            // the body she is deepest in, or into any other (`deepensAny`):
+            // the step is not taken, and the way out is asked from where she
+            // was.
             position.x = fromX;
             position.z = fromZ;
             const back = this.squeezeAway(position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, standsAt, leans, leanFloorY);
@@ -3721,6 +3734,62 @@ export class CollisionWorld {
       deepest = depth;
     }
     return deepest;
+  }
+
+  /**
+   * **Does going from `(fromX, fromZ)` to `position` take her deeper into
+   * anything solid to her** — by {@link deepestSolidOverlap}'s rule, asked
+   * body by body: deeper into one she was in, or into one she was not in, by
+   * more than {@link PINCH_TOLERANCE}. The deepest overlap alone cannot see a
+   * step that leaves it where it was and drives her into a second body: in
+   * the air over a railway fence, 0.5 m into a post whose top was a hand over
+   * her feet, the way out was back over the fence at the escort's pace, and
+   * her sprint carried her on twice as fast into a fairy light pole beside it
+   * — "escorted" all the way down into the pocket between them, 0.59 m into
+   * the pole (seed 7's census).
+   */
+  private deepensAny(
+    fromX: number,
+    fromZ: number,
+    position: Vector3,
+    radius: number,
+    clearance: number,
+    stepCeiling: StepCeiling | undefined,
+    moverHeight: number,
+    feetY: number,
+    sectionY: number,
+    leanCeiling: StepCeiling,
+  ): boolean {
+    const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
+    const leanHere = leanCeiling(position.x, position.z);
+    const gathered = this.gatherNear(position.x, position.z, radius);
+    const circles = gathered ? this.nearCircles : this.circles;
+    const walls = gathered ? this.nearWalls : this.walls;
+    const boxes = gathered ? this.nearBoxes : this.boxes;
+    const stairs = this.stairFloorsDepth;
+    floorsUnder(stairs, position.x, position.z, feetY, sectionY, circles, walls, boxes);
+    const solidHere = (solid: AnyCollider): boolean =>
+      contactWith(solid, position, clearance, stepHere, moverHeight, feetY, false) === 'solid' &&
+      !leansOn(solid, position.x, position.z, leanHere) &&
+      !stairStep(stairs, solid, position.x, position.z, feetY, sectionY);
+    const deeper = (now: number, was: number): boolean => now > PINCH_TOLERANCE && now > Math.max(was, 0) + PINCH_TOLERANCE;
+    for (const circle of circles) {
+      const minimum = circle.radius + radius;
+      const now = minimum - Math.hypot(sectionX(circle, position.x, sectionY) - circle.x, sectionZ(circle, position.z, sectionY) - circle.z);
+      const was = minimum - Math.hypot(sectionX(circle, fromX, sectionY) - circle.x, sectionZ(circle, fromZ, sectionY) - circle.z);
+      if (deeper(now, was) && solidHere(circle)) return true;
+    }
+    for (const wall of walls) {
+      const now = wallDepthAt(wall, sectionX(wall, position.x, sectionY), sectionZ(wall, position.z, sectionY), radius);
+      const was = wallDepthAt(wall, sectionX(wall, fromX, sectionY), sectionZ(wall, fromZ, sectionY), radius);
+      if (deeper(now, was) && solidHere(wall)) return true;
+    }
+    for (const box of boxes) {
+      const now = boxDepth(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY), radius);
+      const was = boxDepth(box, sectionX(box, fromX, sectionY), sectionZ(box, fromZ, sectionY), radius);
+      if (deeper(now, was) && solidHere(box)) return true;
+    }
+    return false;
   }
 
   /**
