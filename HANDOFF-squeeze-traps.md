@@ -391,9 +391,28 @@ The apex unit test was reworked: main itself stands her on a top over her
 apex if her middle flies over it within a step (standingHeight), so the
 finding is now a *pull* sideways onto it (30 with the grace stand, 0 now).
 
-Census after 34926987 (+ the two strict crackFloor checks, uncommitted at
-the time of writing): seed 14 clean; seed 10 one 0.051 m finding measured
-mid-air (she is still bouncing off auto-hops at the end of the settle).
+Census after 34926987 (+ the two strict crackFloor checks, f170c441): seed
+14 clean; 12 findings over seeds 0, 2, 7, 8, 10, 11.
+
+**The census had a blind spot**: "where she rests" was half a second after
+the run, and some ends were mid-hop (bouncing off the walls either side of a
+gap). 7156526e: it waits for half a second on her feet (up to 3.5 s); never
+getting that is a finding ("never came down"), so a hover is now visible.
+
+**No clearance grace on the way down** (7156526e): descending, the resolve's
+feet are her feet less JUMP_CLEARANCE_GRACE (Player and SimPlayer). The grace
+let her slide in over a rim she was already below (seed 7, fence post +
+fairy light pole, 0.59 m). Census seeds 7, 8, 11 clean with it. Cost: main
+stands her on a top over her apex (within a step) if her middle flies over
+it; that no longer happens on the way down (the apex test reports 0 such).
+Watch check:solids' "jumping on it" (engine tops) for it.
+
+Still open at 7156526e: seed 2's railway fence + boundary wall (0.450 m,
+`/spawn?pos=30.68,-11.20,60.96&seed=2`): hopped the fence into the slot
+before the boundary wall; at frame 44 she is already 0.16 m into the
+boundary wall in the air — suspect the play-bounds clamp pushing her into
+the wall. Seed 2 also a bush + wooden wall 0.290 m (sprint). Full census
+running; then SOLIDS_SKIP_CENSUS park (train clauses), core, park.
 
 ## Status
 
