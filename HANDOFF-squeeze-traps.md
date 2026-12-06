@@ -576,6 +576,20 @@ nearestClearPoint's accept on ~1,700 candidates nearer than the one taken
 adversarial (every hop at every phase into every gap); real play reaches
 these steps only in the traps main leaves her stuck in.
 
+## Repros re-measured at c034246c vs main 4be0c05d (train3.mts)
+
+The 5350564c table is stale since the 2d5060c6 merge moved the geometry
+(bisected: 5350564c 0, 2d5060c6 0.245 on #863 case 1). Now, body at rest:
+seed 7 10.9 main 0.080/0.080 -> 0/0; seed 14 main 0.332 -> 0; seed 0 272.8
+main 0/0.299 -> 0/0; #863 266.8 main 0.050 0.037 0.042 0.038 0.044 ->
+0.245 0 0 0 0.192; seed 6 217/219 main 0/0.267 -> 0.243/0.215. REORDER=1
+identical. The three worse-than-main points all START partly inside a
+stopped carriage's plan or the fence (scratch/startdepth.mts) and come down
+into the ~1.0 m fence-carriage slot: no proper escape at her height within
+5 m (scratch/case1.mts probes nearestClear at reach 1-5: Infinity), the gate
+refuses main's pushes (they deepen the carriage). Not frozen (hops out
+8.8-9.3 m). Open: a hop out over the fence, or a min-max push; reported.
+
 ## Status
 
 - [x] root cause measured, Overseer told
