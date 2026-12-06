@@ -63,18 +63,29 @@ function boundless(): CollisionWorld {
  * `deckTo` 0 leaves the gap open; `deckTo` {@link GAP} fills it to the
  * carriage's side; `ballast` is how far down the gap goes.
  */
-function scene(deckTo: number, ballast = 0): { collision: CollisionWorld; feetAt: (x: number, z: number) => number } {
+function scene(deckTo: number, ballast = 0, gap = GAP): { collision: CollisionWorld; feetAt: (x: number, z: number) => number } {
   const collision = boundless();
-  collision.addBox(GAP + 1, 0, 1, 2, 0, 0, RIM, false, true);
+  collision.addBox(gap + 1, 0, 1, 2, 0, 0, RIM, false, true);
   const ground: GroundSampler = (x) => (x <= deckTo ? DECK : ballast);
   const feet = feetSampler(ground, collision);
   return { collision, feetAt: (x, z) => feet(x, z, DECK) };
 }
 
-/** Is walking at the carriage from {@link STAND_X} a step up onto it? */
-function stepsOn(world: ReturnType<typeof scene>, judgedFromFeet = true): boolean {
-  return walkingOntoStep(world.collision, STAND_X, 0, 1, 0, DECK, undefined, undefined, judgedFromFeet ? world.feetAt : undefined);
+/** Is walking at the carriage from `standX` a step up onto it? */
+function stepsOn(world: ReturnType<typeof scene>, judgedFromFeet = true, standX = STAND_X): boolean {
+  return walkingOntoStep(world.collision, standX, 0, 1, 0, DECK, undefined, undefined, judgedFromFeet ? world.feetAt : undefined);
 }
+
+/**
+ * A gap she would step down into, {@link WIDE_GAP} m: just over the deck's
+ * edge the carriage is not yet in her. Narrower than her radius, so where her
+ * body meets the carriage her middle is still on the deck, and the face is
+ * judged from there (`walkingOntoStep`'s meet point): the case the meet point
+ * cannot see. Walked at from {@link WIDE_STAND_X}, her front edge and a hand's
+ * breadth reach past the carriage's side.
+ */
+const WIDE_GAP = 0.6;
+const WIDE_STAND_X = -0.1;
 
 describe('the refused-drop rule: a step beyond a gap she will not step down into is not a step', () => {
   it('the scene is what it says: the rim is a step up from the deck, and stood in the gap she is wedged', () => {
@@ -103,6 +114,21 @@ describe('the refused-drop rule: a step beyond a gap she will not step down into
 
   it('control: a dip shallower than a step down is no gap, and the rim is still a step', () => {
     expect(stepsOn(scene(0, DECK - STEP_DOWN_ASKED / 2))).toBe(true);
+  });
+
+  it('a gap she would step down into: her middle goes down first, so the rim beyond is no step from the deck — and nothing is counted (#842, seed 5)', () => {
+    const world = scene(0, 0, WIDE_GAP);
+    // The scene is what it says: just over the deck's edge she would step down, and the rim is within her look ahead.
+    expect(refusesStepDown(world.collision, 0.02, 0, 0, DECK)).toBe(false);
+    expect(WIDE_GAP - PLAYER_RADIUS).toBeLessThan(0);
+    expect(WIDE_STAND_X + PLAYER_RADIUS + 0.1).toBeGreaterThan(WIDE_GAP);
+    const before = refusedDropTally.refused;
+    expect(stepsOn(world, true, WIDE_STAND_X)).toBe(false);
+    expect(refusedDropTally.refused - before).toBe(0);
+  });
+
+  it('control: that gap filled to the carriage, the same walk is a step up onto it', () => {
+    expect(stepsOn(scene(WIDE_GAP, 0, WIDE_GAP), true, WIDE_STAND_X)).toBe(true);
   });
 
   it('judged from where she stands (no feet to ask, as check:solids\' feet-judged proof asks), the ground between asks nothing', () => {

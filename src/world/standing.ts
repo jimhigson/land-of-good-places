@@ -395,11 +395,21 @@ export function refusesStepDown(collision: CollisionWorld, x: number, z: number,
 }
 
 /**
- * **Is the step `along` metres ahead of her on the far side of a drop she
- * will not take?** — the ground walked from her middle towards it,
- * {@link CRACK_SCAN} at a time, until it rises to the step: any sudden drop on
- * the way that {@link refusesStepDown} refuses is a gap she does not cross, so
- * the step beyond it is out of her reach.
+ * **Is the step `along` metres ahead of her on the far side of a drop?** —
+ * the ground walked from her middle towards it, {@link CRACK_SCAN} at a time,
+ * until it rises to the step (`'clear'`): a sudden drop on the way first is a
+ * gap between her and it. One that {@link refusesStepDown} refuses
+ * (`'refused'`) she does not cross, so the step beyond it is out of her reach.
+ *
+ * And one she would take (`'drop'`) puts her middle down in it before it gets
+ * to the step, so from where she stands the step is no step either: from down
+ * there the top is that much higher, a side or a step of its own, asked again
+ * once she is down. Seed 5's Bluebell Halt on #842: called a step from the
+ * platform, `resolve` let her body into a carriage across a gap she then
+ * stepped down into, and the frame her middle went over the platform's edge
+ * she was 0.046 m into a floor 0.60 m over her (check:solids clause 13, on the
+ * seed CI builds). Which of the two a gap is can turn on a centimetre of her
+ * path; neither lets her into what is beyond it.
  *
  * A station's deck and a carriage standing at it (#805): the carriage's rim
  * within a step of the deck, and between them a gap of 0.07–0.48 m down to the
@@ -417,10 +427,10 @@ function stepBeyondRefusedDrop(
   along: number,
   reference: number,
   feetAt: (x: number, z: number) => number,
-): boolean {
+): 'clear' | 'refused' | 'drop' {
   refuseProbe.set(x, reference, z);
   // Wedged where she stands already: any way out is hers (`walksIntoWedge`).
-  if (wedgeDepth(collision, refuseProbe, reference) > WEDGE_DEPTH) return false;
+  if (wedgeDepth(collision, refuseProbe, reference) > WEDGE_DEPTH) return 'clear';
   let lastX = x;
   let lastZ = z;
   let last = reference;
@@ -428,16 +438,16 @@ function stepBeyondRefusedDrop(
     const cx = x + dirX * gone;
     const cz = z + dirZ * gone;
     const feet = feetAt(cx, cz);
-    if (!Number.isFinite(feet)) return false;
+    if (!Number.isFinite(feet)) return 'clear';
     const rise = riseBetween(lastX, last, lastZ, cx, feet, cz);
     // Up to the step: nothing on the way held her.
-    if (rise > STEP_DOWN_ASKED) return false;
-    if (rise < -STEP_DOWN_ASKED && refusesStepDown(collision, cx, cz, feet, last)) return true;
+    if (rise > STEP_DOWN_ASKED) return 'clear';
+    if (rise < -STEP_DOWN_ASKED) return refusesStepDown(collision, cx, cz, feet, last) ? 'refused' : 'drop';
     lastX = cx;
     lastZ = cz;
     last = feet;
   }
-  return false;
+  return 'clear';
 }
 
 /**
@@ -546,12 +556,14 @@ export function walkingOntoStep(
     const step = stepCeilingAt(aheadX, aheadZ, from) - STEP_MARGIN;
     if (stepTop(aheadX, aheadZ, step, from) <= from + STEP_ABOVE) continue;
     if (stepTop(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN, from) > from + STEP_ABOVE) {
-      // **Not across a gap she will not step down into** (#805): a step she
-      // cannot get her middle to is a side she bumps. Asked where her feet
-      // can be asked (`feetAt`); the `feet-judged` proof's girl, judged from
-      // where she stands, asks nothing of the ground between.
-      if (!feetAt || !stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt)) return true;
-      refusedDropTally.refused += 1;
+      // **Not across a gap** (#805, #842): a step she cannot get her middle
+      // to is a side she bumps, and over a gap she would step down into her
+      // middle goes down first. Asked where her feet can be asked (`feetAt`);
+      // the `feet-judged` proof's girl, judged from where she stands, asks
+      // nothing of the ground between.
+      const between = feetAt ? stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt) : 'clear';
+      if (between === 'clear') return true;
+      if (between === 'refused') refusedDropTally.refused += 1;
       return false;
     }
   }
