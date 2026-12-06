@@ -612,9 +612,142 @@ refuses main's pushes (they deepen the carriage). Not frozen (hops out
 - [x] CI on 632cea2a: all green but shard 3 (suite) + its aggregator; preview https://pr-854-632cea2-land-of-good-places.blockstack.workers.dev loaded headless (/spawn seed 5 lands by the wall and bushes)
 - [x] reach at 632cea2a vs main 4be0c05d: same verdict on all 69 zones, seeds 5 and 0; control 0/69
 - [x] PR body updated from scratchpad pr-854-body.md
-- [ ] suite decision (above) is the Overseer's / Jim's; #832 has the bedside instance
-- [ ] residual: fence-carriage slot from synthetic starts (#863 1 and 5, seed 6) worse than main; options in the repro section
+- [x] suite decision: coordinator chose (c), the bedside table's collider from its drawn mesh in its own PR off main -> #870 (below)
+- [ ] residual: fence-carriage slot; issue drafted (appendix A), NOT filed yet
+- [ ] in-trap hitches; issue drafted (appendix B), NOT filed yet
+- [x] instruments committed: scripts/squeeze-train-stops.mts, squeeze-step-cost.mts, squeeze-step-replay.mts (5541d5a9); step-cost hashes identical to the PR's on seeds 0 3 6 7 10
+- [ ] crack crossing: WAIT for Jim's answer (coordinator); do not change it
+- [ ] claw flake on 59c0f6fc: the claw engineer's, not ours
+- [ ] drop this HANDOFF file from #854 just before merge (coordinator), not before
 
-squeeze-red and squeeze-main comparison worktrees removed. This worktree's
-untracked scratch/ holds the instruments (censuscpu.mts with the trajectory
-hash, framereplay.mts, train3.mts, startdepth.mts, case1.mts, reach.mts).
+## PAUSED 6 Dec (coordinator: fewer agents while Jim's questions are open)
+
+Resume when Jim answers the crack question. Nothing of mine is running.
+
+**#870, fix/bedside-collider (head 327f106e), worktree .claude/worktrees/bedside-collider.**
+Bedside table solid as its table box + lamp stem via `CollisionWorld.addDrawn`
+(`PropPlan.drawn`, `HotelProps.registerDrawn`, `meshSolid`); crystal is a glow,
+not solid (as a solid, fit `top` 0.11 > 0.1). A part's top with no room for her
+(every point within PLAYER_RADIUS of a higher part) is no floor (`roomOnTop`,
+`NO_FLOOR`): as a step she stood 0.18 m in the table and shuttled behind suite
+table 3 (clause 11 red on 32cb074a/2b906f9e). Proofs in the PR body:
+check:solids core red on 2d2e0bd5 (nook roof + drawn tops), green on a local
+merge of #854 + #870 (11276707) and on cd285f3b; main green; check:hotel and
+collider-fit OK, printed baseline byte-identical; reach control 0/69, main vs
+branch identical; suite cells 1054 (main 1052).
+- CI on 7d557bc7 went red in shard 1: check:flat-primitives flagged
+  `box.min.y`/`box.max.y` in `meshSolid`. Fixed in 327f106e (flat-ok:
+  object-local bounds), `check:flat-primitives` passes locally. That run was
+  cancelled. 327f106e is pushed and its CI starts on the push.
+- **The full local `pnpm run check` on 327f106e was stopped part-way by the
+  pause.** It had no failure before the stop (log ends in check:book-reader,
+  killed by my SIGTERM). `test:procgen` and `build` were not run. Before you
+  report it green, run all three, then wait for CI.
+- Then send the coordinator #870's number and sha with CI green. It lands
+  first; after that, merge main into #854, re-run check, test:procgen and
+  build, and push.
+- Comparison worktrees still on disk (local only): .claude/worktrees/bedside-main
+  (detached origin/main 4be0c05d) and .claude/worktrees/bedside-combo (#854 +
+  #870 merged, local merge commits only, never pushed). Remove both when done.
+
+## Appendix A — issue draft: fence/carriage slot (file under its own title)
+
+Title: Squeeze engine (#854): set down inside a stopped carriage, she rests 0.19-0.25 m in the railway fence, deeper than main at two synthetic points
+
+Before filing, run `CLEAR=1` on cases 1 and 5 with the committed instrument,
+and quote its output in place of the `scratch/case1.mts` reference.
+
+Raised from #854, the squeeze engine. At two synthetic points beside a stopped train, #854 leaves her deeper in the railway fence than main does. This does not block #854: main leaves her stuck 1000+ times a seed in the census, and #854 leaves her stuck none.
+
+**What.** She is set down beside a stopped train and left alone for 4 s at 60 fps. The table gives how deep her body is in something where she comes to rest (0 is clear), how many of 8 bearings neither a walk nor a jump carries her 0.5 m, and the furthest any of them got. Measured today with the committed instrument, on #854's head 2d2e0bd5 and on main 4be0c05d:
+
+| case (train stopped at) | start | main: rest depth, frozen, furthest | #854: rest depth, frozen, furthest |
+|---|---|---|---|
+| seed 0, 266.8, #863 case 1 (-72.98, -11.89, -13.84) | 0.50 m inside a carriage's plan | 0.050, 0/8, 13.94 m | **0.245**, 0/8, 9.27 m |
+| seed 0, 266.8, #863 case 2 (-73.18, -11.95, -13.62) | 0.50 inside a carriage | 0.037, 0/8, 10.64 m | 0, 3/8, 2.83 m |
+| seed 0, 266.8, #863 case 3 (-73.39, -12.01, -13.40) | 0.50 inside a carriage | 0.042, 0/8, 11.50 m | 0, 3/8, 2.84 m |
+| seed 0, 266.8, #863 case 4 (-73.59, -12.07, -13.18) | inside two carriages (0.50, 1.00) | 0.038, 0/8, 11.50 m | 0, 4/8, 2.85 m |
+| seed 0, 266.8, #863 case 5 (-73.80, -12.13, -12.97) | inside two carriages (0.49, 0.83) | 0.044, 0/8, 11.49 m | **0.192**, 0/8, 8.80 m |
+| seed 6, 217 (60.61, -12.88, 42.74) | 0.21 m inside the fence | 0.290, 0/8, 8.88 m | 0.243, 0/8, 9.07 m |
+| seed 6, 219 (same point) | 0.21 inside the fence | 0.267, 0/8, 8.66 m | 0.215, 0/8, 9.18 m |
+
+- **Worse than main: cases 1 and 5** (0.245 against 0.050, 0.192 against 0.044).
+- On seed 6 #854 is better than main, but she still rests 0.22-0.24 m in the fence.
+  - An earlier note on #854 had seed 6 at train 217 as 0 on main. Today's instrument reads 0.290 there. The two used different stand-ins for `bodyDepth` on main, which has none (see below).
+- Cases 2-4 come to rest clear on #854. There she is held on 3-4 of 8 bearings, because she rests in the slot, against the carriage on one side and the fence on the other. She still gets 2.8 m out.
+
+**Why.** Every one of these starts has her partly inside a stopped carriage's plan or the fence, which is not somewhere a walk or a jump can put her. The points came from #820's geometry. From there she comes down into the slot, about 1.0 m wide, between the railway fence and the carriage. At her height there is no clear place within 5 m: `nearestClear` at reach 1-5 m returns `Infinity` (`scratch/case1.mts` on #854's branch). And #854's gate refuses main's pushes, because each one deepens her in the carriage. **She is never frozen.** From every rest she walks or hops out, 8.8-9.3 m at the worst three.
+
+**Options.**
+1. A hop out over the fence. It is knee-high under the engine-solids ruling, so a hop clears it.
+2. A min-max push where no clear place exists: take the place that leaves her least deep, rather than none.
+
+Either one must keep `test/procgen/squeeze.test.ts` and #854's census at zero.
+
+**Instrument:** `scripts/squeeze-train-stops.mts`, on #854's branch (`fix/squeeze-traps`). It runs on main too: where `standing.ts` has no `bodyDepth`, it asks `deepestSolidOverlap` as `resolve` did there.
+
+```
+LGP_SEED=0 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/squeeze-train-stops.mts \
+  '266.8,-72.98,-11.89,-13.84;266.8,-73.18,-11.95,-13.62;266.8,-73.39,-12.01,-13.40;266.8,-73.59,-12.07,-13.18;266.8,-73.80,-12.13,-12.97'
+LGP_SEED=6 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/squeeze-train-stops.mts '217,60.61,-12.88,42.74;219,60.61,-12.88,42.74'
+```
+
+`NEAR=1` lists what her body overlaps at rest, `TRACE=1` prints the fall, and `REORDER=1` re-registers the bridge stones in reverse (#864). The answers must not change, and on #854 they do not.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01HcEkTuGRC1PQmtsvevomDT
+
+## Appendix B — issue draft: in-trap frame hitches
+
+Title: Squeeze engine (#854): getting her out of a trap can cost one step 9-45 ms (over the 8.3 ms frame)
+
+Raised from #854, the squeeze engine. That PR gets her out of the traps main leaves her stuck in. Getting her out can still cost one step of hers more than a frame. This does not block #854: on the same seeds, main leaves her stuck 1311 and 1195 times.
+
+**What.** Over a whole squeeze census, some of her steps go over the 8.3 ms frame budget (120 fps). The census tries every hop, at every phase, into every gap: 845,000 to 965,000 of her steps a seed. Measured at c034246c, which is #854's head code (2d2e0bd5 adds only a handoff file):
+
+| CPU per census step | before the speed-ups (af71ccf8) | c034246c |
+|---|---|---|
+| seed 0: max, steps over 8.3 ms | 115 ms, 63 | 15 ms, 9 |
+| seed 3 | 450 ms, 110 | 33 ms, 32 |
+| seed 6 | 307 ms, 69 | 45 ms, 37 |
+| seed 7 | 26 ms, 60 | 11 ms, 12 |
+| seed 10 | 318 ms, 84 | 38 ms, 23 |
+| all 16 seeds | | p99.99 2.9-5.2 ms; max 8.4-45 ms; 1-37 steps a seed over 8.3 ms |
+
+Re-run today with the committed instrument, on a shared machine under load (CPU time inflates with contention, so these read higher). The trajectory hash is identical to #854's on every seed, so it is the same run, step for step:
+
+| seed | p99.99 | max (where) | steps over 8.3 ms | trajectory hash |
+|---|---|---|---|---|
+| 0 | 4.24 ms | 16.2 ms (-74.49, -15.03) | 15 | de8adac8f31dbc8f |
+| 3 | 8.67 ms | 77.2 ms (-36.41, -51.71) | 96 | 7527e07b51c0544f |
+| 6 | 6.18 ms | 40.6 ms (64.26, 42.17) | 39 | 29d7fdd058797bfd |
+| 7 | 5.34 ms | 17.0 ms (44.13, -13.37) | 32 | 94def4fafa08b41f |
+| 10 | 7.79 ms | 73.8 ms (-60.56, -6.30) | 83 | b70860df1ea34e59 |
+
+Seed 10's costliest step today cost 38.66 ms in the census. It starts in the air at (-60.559, -4.858, -6.300). Replayed 100 times, it took a median of 39.38 ms and at least 38.55 ms, and the replay ends where the census step did.
+
+- Main's census has no such steps (seeds 7 and 10: max 8.3 and 7.6 ms), because main never tries to get her out. It leaves her stuck instead.
+- The speed-ups in #854 change no answer. A sha256 over every census step's position and airborne flag is identical before and after, on all 16 seeds.
+- These steps happen only inside a trap, so in play each is a hitch of one frame as she is got out. Ordinary play is not slower (#854's body: her movement p99 0.09-0.11 ms on the branch against 0.19-0.20 ms on main).
+
+**Where the time goes.** The costliest steps are hers in the air beside a bridge with the train stopped by it. The way out (`nearestClearPoint` in `src/world/squeeze.ts`) tests each candidate nearer than the one it takes and turns it down. Seed 10's worst step turns down about 1,700 candidates on tops above her feet. It replayed at 21 ms when #854 was measured, and at 39 ms today under load. That test sits under `bodyDepth`, through `deepestSolidOverlap`. The rest is `crackFloor`'s `slideOff`.
+
+**Instruments**, on #854's branch (`fix/squeeze-traps`):
+- `scripts/squeeze-step-cost.mts`: the census on one seed with every step timed. It prints the quantiles, every step over budget, and the trajectory hash. An exact speed-up must leave the hash unchanged.
+- `scripts/squeeze-step-replay.mts`: catches the census's costliest step and replays it `REPS` times, checking the replay ends where the census step did. `PROFILE=<path>` writes an inspector profile.
+
+```
+LGP_SEED=10 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/squeeze-step-cost.mts
+LGP_SEED=10 PROFILE=/tmp/step.cpuprofile node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/squeeze-step-replay.mts
+```
+
+**Options.** One is a cheaper rejection for a candidate on a top above her feet. Another is a bound on how many candidates one step may turn down, as long as the step can still return the same answer, or one no worse. Either has to keep the trajectory hash, or show on every seed what it changes.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01HcEkTuGRC1PQmtsvevomDT
+
+squeeze-red and squeeze-main comparison worktrees removed. The instruments
+the issues need are committed under scripts/ (5541d5a9). This worktree's
+untracked scratch/ keeps the rest (reach.mts, case1.mts, bench2.mts).
