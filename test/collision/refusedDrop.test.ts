@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { CollisionWorld } from '../../src/world/Collision.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
 import type { GroundSampler } from '../../src/entities/Player.ts';
-import { feetSampler, refusedDropTally, refusesStepDown, STEP_DOWN_ASKED, walkingOntoStep } from '../../src/world/standing.ts';
+import { crowdedStepTally, feetSampler, refusedDropTally, refusesStepDown, STEP_DOWN_ASKED, walkingOntoStep } from '../../src/world/standing.ts';
+import { NPC_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 
 /**
  * **The refused-drop rule** (#805, #807; `standing.ts`'s
@@ -34,6 +36,8 @@ const RIM = 0.8;
 const GAP = 0.2;
 /** Where she stands on the deck, walking at the carriage (+x): her front edge short of its side. */
 const STAND_X = -0.44;
+/** The two radii, hers and a riding child's: where a push between them ends. */
+const PLAYER_REACH = PLAYER_RADIUS + NPC_RADIUS;
 
 /**
  * A world with no park edge to lean on: the default play bounds are the
@@ -104,5 +108,57 @@ describe('the refused-drop rule: a step beyond a gap she will not step down into
 
   it('judged from where she stands (no feet to ask, as check:solids\' feet-judged proof asks), the ground between asks nothing', () => {
     expect(stepsOn(scene(0), false)).toBe(true);
+  });
+});
+
+/**
+ * **The room-on-step rule** (#867; `standing.ts`'s `roomOnStep`, asked by
+ * `walkingOntoStep`): the same deck and carriage with the gap filled, so the
+ * rim is a step — and a child riding inside it, a body {@link NPC_RADIUS}
+ * round standing a child's height over the rim, as `ParkTrain`'s rider bodies
+ * do.
+ *
+ * Sat just inside the rim, the child leaves her no room on it where she would
+ * get up: called a step anyway, `resolve` let her body into the rim while the
+ * child held her middle short of it. Seed 11's Bluebell Halt, carriage 1: she
+ * ended the walk 0.46 m inside the carriage's side, 1.120 m from the child —
+ * the two radii — with her middle 0.16 m short of the rim. Seed 5, the only
+ * seed `check:solids-park` builds in CI, has no child sat there.
+ */
+describe('the room-on-step rule: a step with no room for her on it where she gets up is not a step', () => {
+  /** The scene with the gap filled and a child riding at `(x, z)`. */
+  function crowded(x: number, z: number): ReturnType<typeof scene> {
+    const world = scene(GAP);
+    world.collision.addCircle(x, z, NPC_RADIUS, RIM + KID_HEIGHT, false, true, 0);
+    return world;
+  }
+  /** How far in from the carriage's side the child sat at Bluebell Halt: her middle 0.16 m short of the side, 1.12 m from the child. */
+  const NEAR = PLAYER_REACH - 0.16;
+
+  it('a child riding just inside the rim: walking at it is not a step up onto it — and the refusal is counted', () => {
+    const before = crowdedStepTally.refused;
+    const drops = refusedDropTally.refused;
+    expect(stepsOn(crowded(GAP + NEAR, 0))).toBe(false);
+    expect(crowdedStepTally.refused - before).toBe(1);
+    // It is this rule, not the gap's: there is no gap.
+    expect(refusedDropTally.refused - drops).toBe(0);
+  });
+
+  it('the rule asks no feet: judged from where she stands, the child still leaves her no room', () => {
+    expect(stepsOn(crowded(GAP + NEAR, 0), false)).toBe(false);
+  });
+
+  it('control: the child sat further in, with room for her on the rim, the same walk is a step and nothing is counted', () => {
+    const before = crowdedStepTally.refused;
+    expect(stepsOn(crowded(GAP + 1.6, 0))).toBe(true);
+    expect(crowdedStepTally.refused - before).toBe(0);
+  });
+
+  it('control: a child she would stand against beside her, not ahead, pushes her along the rim, not off it — still a step', () => {
+    // Where she gets up (her middle just over the rim) she is 0.1 m deep in
+    // the child, more than a wedge; pushed out, she is still on the rim.
+    const before = crowdedStepTally.refused;
+    expect(stepsOn(crowded(GAP + 0.18, PLAYER_REACH - 0.12))).toBe(true);
+    expect(crowdedStepTally.refused - before).toBe(0);
   });
 });

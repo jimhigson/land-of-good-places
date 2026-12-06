@@ -106,7 +106,7 @@ import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { carryReference, riseBetween } from '../src/world/building/stepReach.ts';
-import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, refusedDropTally, solidStepCeiling, standingHeight, teleportHeight, wedgeDepth } from '../src/world/standing.ts';
+import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, crowdedStepTally, refusedDropTally, solidStepCeiling, standingHeight, teleportHeight, wedgeDepth } from '../src/world/standing.ts';
 
 /**
  * **The red proofs.** Each breaks one thing and must turn its clause red, in
@@ -2708,6 +2708,9 @@ if (inPart('park')) {
       // the refused-drop rule exists for (#805). On a park where none does,
       // this clause is green whatever the rule does (#840's review).
       const refusedBefore = refusedDropTally.refused;
+      // …and any met a top with no room for her on it (#867): a child riding
+      // just inside the rim. Seed 11's Bluebell Halt has one; seed 5 none.
+      const crowdedBefore = crowdedStepTally.refused;
       for (const centre of carsNow().slice(1)) {
         // Square off the line at the carriage's middle, on the platform's side:
         // straight at its side. Aimed at the line from the chip's stand spot,
@@ -2774,8 +2777,10 @@ if (inPart('park')) {
         if (through || deepest > 0.03 || endInside > 0.03) bumped.push(`at the carriage ${route.wrap(centre).toFixed(1)} m round: ${through ? `through to its far side at ${throughAt}, ` : ''}${deepest.toFixed(2)} m inside it${endNote} (from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}), the train moved ${route.forwardGap(noseBefore, train.noseDistance()).toFixed(2)} m${deepestAt ? `; deepest ${deepestAt}` : ''})`);
       }
       const refusals = refusedDropTally.refused - refusedBefore;
+      const crowded = crowdedStepTally.refused - crowdedBefore;
       if (refusals === 0) note(`clause 13: walking into it standing at ${station.name}, no walk met a gap between the platform and a carriage that she will not step down into, so the refused-drop rule (standing.ts, stepBeyondRefusedDrop) was not asked here — its guard is test/collision/refusedDrop.test.ts`);
-      say(asked > 0 && bumped.length === 0, `walking into it standing at ${station.name}, from the platform at ${asked} carriage(s): she bumps its side, or steps up onto it where the platform is a step below its rim — never inside it, never through it (a gap she will not step down into met ${refusals} time(s)${refusals === 0 ? ', so the refused-drop rule was not asked' : ''})${bumped.length ? ` — ${bumped.join('; ')}` : ''}`);
+      if (crowded === 0) note(`clause 13: walking into it standing at ${station.name}, no walk met a rim with no room for her on it (a child riding just inside it), so the room-on-step rule (standing.ts, roomOnStep) was not asked here — its guard is test/collision/refusedDrop.test.ts`);
+      say(asked > 0 && bumped.length === 0, `walking into it standing at ${station.name}, from the platform at ${asked} carriage(s): she bumps its side, or steps up onto it where the platform is a step below its rim — never inside it, never through it (a gap she will not step down into met ${refusals} time(s)${refusals === 0 ? ', so the refused-drop rule was not asked' : ''}; a rim with no room for her on it ${crowded} time(s)${crowded === 0 ? ', so the room-on-step rule was not asked' : ''})${bumped.length ? ` — ${bumped.join('; ')}` : ''}`);
       };
       walkInAt(station);
       // --- and along the line at its nose and its tail ---

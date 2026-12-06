@@ -360,6 +360,54 @@ function stepBeyondRefusedDrop(
   return false;
 }
 
+/** Scratch body for {@link roomOnStep}. */
+const roomProbe = new Vector3Impl();
+
+/**
+ * **How many times a step up has been a side because there was no room for
+ * her on it** — {@link walkingOntoStep} found a top within a step and
+ * {@link roomOnStep} found her no room on it where she would get up. Counted,
+ * not acted on, for `check:solids`' walk-in to say whether its walks ever met
+ * one, as {@link refusedDropTally} is; its guard is
+ * `test/collision/refusedDrop.test.ts`.
+ */
+export const crowdedStepTally = { refused: 0 };
+
+/**
+ * **Is there room for her stood on the top she steps up onto at `(x, z)`, her
+ * feet on `top`?** — her body there not {@link WEDGE_DEPTH} deep in anything
+ * that rises more than a step over that top ({@link wedgeDepth}), or, pushed
+ * out of it as `resolve` would push her ({@link settlesWedged}), still over
+ * the same top: asked of the top as {@link walkingOntoStep} found it
+ * (`stepTop` under `ceiling`, met from `from`).
+ *
+ * The lateral twin of the headroom rule ({@link solidStepCeiling}): a top
+ * with no room over it for her head is a side she bumps, and so is a top with
+ * no room on it for her body. Seed 11's Bluebell Halt (#867): a carriage's rim
+ * a step over the platform, and a child riding just inside it. Called a step,
+ * `resolve` let her body into the rim; the child held her middle 0.16 m short
+ * of it, so she was never stood on it and never bumped off it — 0.46 m inside
+ * the carriage's side, for as long as she walked.
+ *
+ * Pushed, not only measured, so a top that has room a hand's breadth along is
+ * a step still: walked slantwise into a bench against a wall, the wall pushes
+ * her along the seat, not off it.
+ */
+function roomOnStep(
+  collision: CollisionWorld,
+  x: number,
+  z: number,
+  top: number,
+  stepTop: (x: number, z: number, ceiling: number, feetY: number) => number,
+  ceiling: number,
+  from: number,
+): boolean {
+  roomProbe.set(x, top, z);
+  if (wedgeDepth(collision, roomProbe, top) <= WEDGE_DEPTH) return true;
+  if (settlesWedged(collision, roomProbe, top)) return false;
+  return stepTop(roomProbe.x, roomProbe.z, ceiling, from) >= top - STEP_DOWN_ASKED;
+}
+
 /**
  * **How far ahead a stride of `stride` metres looks for a step up**:
  * {@link STEP_LOOKAHEAD}, or her front edge plus the stride itself, whichever
@@ -465,14 +513,24 @@ export function walkingOntoStep(
     // #722, round two). Over the margin it is the auto-hop's (`hopsOver`).
     const step = stepCeilingAt(aheadX, aheadZ, from) - STEP_MARGIN;
     if (stepTop(aheadX, aheadZ, step, from) <= from + STEP_ABOVE) continue;
-    if (stepTop(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN, from) > from + STEP_ABOVE) {
+    const ceiling = solidStepCeiling(collision, aheadX, aheadZ, from, step + STEP_MARGIN) - STEP_MARGIN;
+    const top = stepTop(aheadX, aheadZ, ceiling, from);
+    if (top > from + STEP_ABOVE) {
       // **Not across a gap she will not step down into** (#805): a step she
       // cannot get her middle to is a side she bumps. Asked where her feet
       // can be asked (`feetAt`); the `feet-judged` proof's girl, judged from
       // where she stands, asks nothing of the ground between.
-      if (!feetAt || !stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt)) return true;
-      refusedDropTally.refused += 1;
-      return false;
+      if (feetAt && stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt)) {
+        refusedDropTally.refused += 1;
+        return false;
+      }
+      // **Nor onto a top with no room for her where she gets up** (#867): a
+      // child sat in a carriage just inside its rim.
+      if (!roomOnStep(collision, aheadX, aheadZ, top, stepTop, ceiling, from)) {
+        crowdedStepTally.refused += 1;
+        return false;
+      }
+      return true;
     }
   }
   return false;
