@@ -1549,7 +1549,11 @@ export function seaweed(seed: number, scale = 1): Group {
  * girdle stands 0.11 m over its drawn faces (`check:collider-fit`'s `top`,
  * over its 0.1 m).
  *
- * The collider used to be one disc 0.36 m across standing to the crystal's
+ * The table's top is no floor for her: the lamp stands in its middle, and
+ * nowhere on it is she clear of the lamp (`roomOnTop` in `place.ts`), so she
+ * is held at the table's face.
+ *
+ * The collider used to be one disc 0.72 m across standing to the crystal's
  * tip, 1.0 m, over a table drawn 0.5 m tall: its rim was a floor half a metre
  * over the table, and from it, in the suite, a jump cleared the 2.2 m
  * partition onto the bathroom nook's roof (#832, found on #854).
