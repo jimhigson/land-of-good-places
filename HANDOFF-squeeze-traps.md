@@ -520,9 +520,15 @@ the suite. CI showed two more:
   cushion 5 flies over the story chair's seat (arms 0.86 m apart, top
   0.717, seat 0.36, back 1.16) and comes down against its back; the slide
   took the floor beside the chair (0.70 m) over the seat's front (0.78 m).
-  FIXED 565de2fa: slideOff asks first for a top below her she can come
-  down on clear, and leans are judged from the ground under the candidate.
-- Census of 16 seeds re-running at 565de2fa (scratchpad census-slide.txt).
+  565de2fa's "top first" slide was WRONG (census: post-top perch, seeds 4,
+  11). FIXED 1950a4fd instead: `pushesSettle` — where resolve at every 5 cm
+  of a straight fall brings her down clear onto a top over the ground under
+  her (the back's push onto the seat), slideOff leaves her to the pushes.
+  Only onto a top: onto the ground the slide stays (seed 3, 0.13 m without).
+- Gate tightened 1950a4fd: a push that clears her is kept only where
+  standsAt holds (seed 15: pushed clear over a crack in the air, came down
+  0.18 m in); one still on its way out keeps its way in the air (identity).
+- Census of 16 seeds at 1950a4fd running (scratchpad census-1950.txt).
 
 ## Status
 
