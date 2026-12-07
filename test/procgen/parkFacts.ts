@@ -2631,7 +2631,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const { Raycaster: RaycasterClass } = await import('three');
   // Dynamic, like everything else seed-dependent here: a static import would
   // pull in a second copy of the park at the default seed.
-  const { terrainHeight } = await import('../../src/world/terrain.ts');
+  const { altitudeAt, terrainHeight } = await import('../../src/world/terrain.ts');
 
   // --- every bridge's drawn parapet, ring by ring (issue #489) --------------
   // Carried by each bridge's own bend (`bridgeDeform.ts`) from the canonical
@@ -2665,7 +2665,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         for (const side of [1, -1] as const) {
           const outer = plan(along0, side * CANONICAL_HALF_ACROSS);
           const top = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_HALF_ACROSS, carried).y;
-          const hump = top - terrainHeight(outer[0], outer[1]);
+          // The hump as the game reads it (`bridgeShape.ts`'s `humpAbove`): an altitude, so it leans with the planet.
+          const hump = altitudeAt(outer[0], top, outer[1]);
           bridgeParapetRings.push({
             bridge: name,
             outer,

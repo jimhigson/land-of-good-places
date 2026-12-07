@@ -1,6 +1,6 @@
 """The one-shell railway bridge's own numbers — the single owner of them.
 
-``bridge_shell_build.py`` and ``bridge_shell_render.py`` both import from here;
+``bridge_shell_build.py`` and ``bridge_shell_export.py`` both import from here;
 neither types a dimension of its own (CLAUDE.md: never hand-copy a constant
 between scripts — the bridge stone kit's render script once drifted from its
 build script exactly that way).

@@ -6855,20 +6855,12 @@ const railwayClearanceCoversTheTrainAndItsRiders: Invariant = (facts) => {
  * **The masonry a bridge really builds leaves the train its air — measured by
  * firing rays up at it from the rail, not by reading a marker.**
  *
- * The sibling invariant above measures the invisible box named `deck`. That box
- * is a *claim*: `bridges.ts` positions it at what it believes the tightest point
- * of its own arch is. Until 2026-08-29 the two were trivially the same thing,
- * because the soffit over the train was flat. It is now a genuine three-centred
- * arch (`bridgeStonework.ts`), so the soffit *varies* across the span the train
- * uses, the marker sits at one particular height on that curve, and "is the
- * marker in the right place on the curve" became a real question that a marker
- * cannot answer about itself.
- *
- * Worse, the bridge has since grown modelled stone — a voussoir ring round each
- * mouth, imposts at the springings, coping on the parapets, courses on the
- * flank. Every one of those is placed by a formula, every one is new, and not
- * one of them is described by the `deck` box at all. A stone hung a little too
- * far into the opening would be invisible to every check in this file.
+ * The sibling invariant above asks `Bridge.soffitYAt` — the arch the game
+ * *means* to build. That is a claim about the drawn masonry, not a reading of
+ * it: the bridge is one model authored in Blender and bent onto the crossing
+ * (`bridgeDeform.ts`), its voussoir ring, coping and coursing cut into its one
+ * surface, and a stone that came out of the bend hanging a little too far into
+ * the opening would be invisible to a check that reads the arch's formula.
  *
  * So this asks the geometry instead. From under the rail, at points across the
  * train's own swept width, it fires a ray **straight up** and looks at what it

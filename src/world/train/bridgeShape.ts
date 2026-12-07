@@ -62,6 +62,7 @@ export const FLAT_GROUND: BridgeGround = {
   altitudeOf: (_x, y) => y,
   groundFrame: (x, z, origin, up) => {
     origin.set(x, 0, z);
+    // flat-ok: the canonical bridge is authored on a level plane, and this is that plane's own up
     up.set(0, 1, 0);
   },
 };

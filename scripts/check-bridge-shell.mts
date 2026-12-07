@@ -26,9 +26,11 @@
  *    is reported as proving nothing.
  *
  * The old bridge — a swept shell, a coping strip and a kit of stones, before
- * 7 Dec 2026 — read 6 pieces, 453 open edges and 171 edges shared by more than
- * two faces on seed 5 (`art/blend/bridge_shell_check.py` on main 0ef33c53's
- * export; `HANDOFF-bridge-blender.md`).
+ * 7 Dec 2026 — read 4 meshes, 148 pieces, 453 open edges and 171 edges shared
+ * by more than two faces on seed 5, by an independent instrument
+ * (`art/blend/bridge_shell_check.py` on `scripts/export-bridge-obj.mts`'s
+ * export of main 676cba47); the bent bridge reads 1 piece, 0 open, 0 crowded
+ * by the same instrument.
  */
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

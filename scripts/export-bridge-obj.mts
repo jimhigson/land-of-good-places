@@ -1,7 +1,11 @@
 /**
- * **Today's railway bridges as the game draws them, to OBJ** — the control for
- * `art/blend/bridge_shell_check.py`, and the "before" in the comparison renders
- * (`art/blend/bridge_shell_render.py`).
+ * **The railway bridges as the game draws them, to OBJ** — for
+ * `art/blend/bridge_shell_check.py`, an instrument independent of
+ * `check:bridge-shell`'s own: Blender's mesh, not this repo's edge census.
+ * On seed 5 it reads the bent bridge as 1 piece, 0 open edges; on main
+ * 676cba47's bridge (the swept shell, coping strip and stone kit) it read 4
+ * meshes, 148 pieces, 453 open edges and 171 edges shared by more than two
+ * faces — its control.
  *
  *   LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs \
  *     scripts/export-bridge-obj.mts <out-dir>

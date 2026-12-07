@@ -303,8 +303,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "procgen/world/slide/solve.ts::Y_DIFFERENCE::b.y - a.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "procgen/world/slide/solve.ts::Y_DIFFERENCE::near.y - point.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "procgen/world/slide/legs.ts::Y_OVER_GROUND::point.y - ground": { count: 1, rule: 'Y_OVER_GROUND' },
-  "src/world/train/bridgeStonework.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
-  "src/world/train/bridges.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "procgen/world/train/stations.ts::Y_OVER_GROUND::probe.y - terrainHeight(probe.x, probe.z)": { count: 1, rule: 'Y_OVER_GROUND' },
   "procgen/world/train/route.ts::Y_OVER_GROUND::probe.y - terrainHeight(probe.x, probe.z)": { count: 1, rule: 'Y_OVER_GROUND' },
   "src/world/train/trainModel.ts::FLAT_DISC::band.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
