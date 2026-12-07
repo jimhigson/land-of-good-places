@@ -127,6 +127,17 @@ export class KinematicWorld {
       if (raw.shape === 'box' && raw.solid.moving) this.movers.set(raw.solid as BoxCollider, { colliders: built, key: moverKey(raw.solid as BoxCollider) });
     });
 
+    // Each room's floor reaches its leash, wherever its solids stand.
+    for (const room of options.rooms ?? []) {
+      const e = room.extent;
+      const cx = (e.minX + e.maxX) / 2;
+      const cz = (e.minZ + e.maxZ) / 2;
+      const space = spaceAt(cx, cz);
+      if (space === SPACE_GARDEN) continue;
+      grow(space, e.minX, e.minZ);
+      grow(space, e.maxX, e.maxZ);
+    }
+
     // --- the park's ground
     if (options.flatGroundY !== undefined) {
       const ground = R.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, options.flatGroundY - 0.5, 0);

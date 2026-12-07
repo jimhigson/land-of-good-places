@@ -16,7 +16,7 @@
  * Control (`--control`): the same marches on Rapier with the marched solid's
  * colliders switched off — a ghost. Every march must then read "into".
  */
-import { setup, RAPIER, rng } from './setup.mts';
+import { setup, RAPIER, rng, leash } from './setup.mts';
 import { TodayBody, RapierBody, oneAtATime, clearStart, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
 import type { RawSolid, SolidView } from '../../src/world/Collision.ts';
 import { spaceAt } from '../../src/world/spaces.ts';
@@ -81,6 +81,8 @@ for (const [name, make] of Object.entries(makers)) {
     if (control) kw.world.step();
     const cx = view.centreX;
     const cz = view.centreZ;
+    // Today's engine held by the same leash the game binds her to there.
+    collision.setPlayBounds(leash.get(spaceAt(cx, cz)) ?? GARDEN_PLAY_BOUNDARY);
     const near = collision.near(cx, cz, view.reach + 5);
     for (let b = 0; b < 16; b += 1) {
       const a = (b / 16) * Math.PI * 2;

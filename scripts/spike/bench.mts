@@ -15,7 +15,7 @@ import { setup, RAPIER, rng } from './setup.mts';
 import { TodayBody, RapierBody, oneAtATime, type Body } from './bodies.mts';
 import { KinematicWorld } from '../../src/physics/kinematicWorld.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
-import { Vector3 } from 'three';
+import { Vector3, type Mesh } from 'three';
 import type { FrameContext } from '../../src/core/types.ts';
 
 const before = process.memoryUsage().rss;
@@ -27,7 +27,7 @@ const floorAt = (x: number, z: number): number => sample(x, z, sample(x, z, 1e6)
 // A second world, built afresh, for the cross-build comparison and the memory read.
 const rssBefore = process.memoryUsage().rss;
 const t0 = performance.now();
-const kw2 = new KinematicWorld(RAPIER, collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY });
+const kw2 = new KinematicWorld(RAPIER, collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY, groundMesh: park.scene.getObjectByName('terrain') as Mesh });
 const buildMs = performance.now() - t0;
 const rssAfter = process.memoryUsage().rss;
 

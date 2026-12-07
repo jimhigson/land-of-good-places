@@ -118,3 +118,16 @@ definitions of "solid"/"step".
 - NPC_COUNT = 24 (+ parade). Each resolves against CollisionWorld every frame — a full KCC each
   would cost ~24 x 0.2-0.3 ms on desktop: NPCs need a cheaper path (lattice + overlap queries).
 - Rapier 0.21 variants on npm: compat, simd-compat, deterministic-compat (each ~1.2 MB br).
+
+### Ground and cost (the big one)
+- The ground as a 0.5 m height field sampled from `walkableGroundAt` was ~90% of a Rapier step
+  (controller alone on a box floor: 2-4 us). The **drawn terrain mesh** (72 rings x 128 segments,
+  18k triangles) as a trimesh: Rapier step mean 27 us / median 21 / p99 129, against today's
+  33 / 27 / 175 (same 8 walks, Node, this Mac). Drawn mesh vs analytic ground: 2432/2442 points
+  within 3 cm. So "colliders from drawn meshes" is also the fast design. setup.mts defaults to it.
+- **Autostep 0.62 is harmful** in Rapier's controller: squeeze 9 inside / 4 jitter / 40 sliding,
+  train gap 3 inside / 29 jitter / 22 sliding (autostep off: 0 / 0 / small slides). Keep autostep
+  off (or tiny), and keep today's auto-hop as the game rule for knee-high things.
+- Ghost control on marches goes red as it must: 3089/5200 into, 2034 centre inside.
+- All experiments now leash every room as walls (setup.mts `leash`), and today's engine gets the
+  same `setPlayBounds`.

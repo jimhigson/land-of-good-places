@@ -30,7 +30,8 @@ async function run(): Promise<Record<string, unknown>> {
   await RAPIER.init();
   result.rapierInitMs = performance.now() - t;
   t = performance.now();
-  const kw = new KinematicWorld(RAPIER, park.world.collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY });
+  const terrain = park.scene.getObjectByName('terrain') as import('three').Mesh;
+  const kw = new KinematicWorld(RAPIER, park.world.collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY, groundMesh: terrain });
   result.rapierWorldMs = performance.now() - t;
   result.rapierStats = kw.stats;
   say(`rapier init ${(result.rapierInitMs as number).toFixed(0)} ms, world ${(result.rapierWorldMs as number).toFixed(0)} ms`);
