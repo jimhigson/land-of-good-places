@@ -93,12 +93,34 @@ Findings so far:
   Crowd children also shove her (`NpcSystem.separateFromPlayer` ->
   `Player.nudge`), which moves her position but never her velocity.
 
-Plan: cold padded to ARRIVAL_CONTROL_AT/DT = 1116 frames; every tap from a
-fixed spot, at rest, after fixed settle frames, with a fixed walk window (no
-early break); set-off measured on her own speed (`Player.velocity`, derived
-from her own step); a deterministic companion flood asked a frame before one
-park tap so her tap pre-empts it (restart >= 1, compared); `wait` mutation
-committed; NOT covered lines on stderr.
+Done in round 2 (commits 75cb3229, f4d285e7, 20f6762c):
+- Cold padded to ARRIVAL_CONTROL_AT/DT = 1116 frames; fails if her lattice is
+  not laid by then (laid in 166-208 here).
+- `tapFrom(what, spot, x, z, options)`: teleportTo a fixed spot, 30 settle
+  frames, tap between frames, fixed walk window (no early break). Spots: park
+  (2, 6); mall = where the front door put her; 4 m short of the way out; the
+  way out's put-down. Tap frames now @1147, 1477, ... 12337 in every run.
+- Set-off = her own speed * dt > 1 mm (`Player.velocity`, derived from her own
+  resolved step; `Player.nudge` never touches it). From rest it is 3.19 mm on
+  frame 1. New clause: every tap from a standstill, clear of solids by more
+  than 2 first steps.
+- Companion flood (`RouteRequest(ROUTE_PRIORITY.companion)`, her grid, goal
+  in the castle's back wall) asked one frame before "near, 5 m"; asserted begun
+  again and compared. Not asked under `sync`.
+- Restarts classified in the advanceRequest wrapper: pre-empted vs relaid.
+  stderr: restart counts + NOT covered (relaid restarts; the bus arrival).
+- `NAV_FRAME_MUTATE=wait` committed. Proved red: 5 late taps (4 floods).
+  sync: 3 failures as before. deadline: 2 (frame limit + restart clause).
+- Controls (temp copies) red: companion at player priority; no teleport and
+  1 settle frame; cold 100; markArrived removed (throws).
+- The crowd child's mall plan is asked from her entry frame (`during` in the
+  door walk), so it still lays the mall lattice (asked on ~111 frames).
+
+Evidence sweeps (scratchpad, not committed):
+- PR head 56a1f089 with diag prints, cold padded 800-1400 step 5, 121 runs:
+  set-off 1 on all 2178 taps, but the doorway tap's frame-1 displacement got
+  to 1.10 mm (v0 0.305 m/s). 388 of 2178 taps were from rest. 5 reds, none
+  set-off: 3 CONTROL (#884, "sees 0.0 ms"), 2 nothing-left-waiting (#888).
 
 ## State (round 1)
 
