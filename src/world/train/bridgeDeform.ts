@@ -108,12 +108,9 @@ export interface BridgeBend {
   /** The real `(along, across)` a canonical `(along, across)` is carried to. */
   planOf(along0: number, across0: number): { along: number; across: number };
   /**
-   * **The parapet's drawn top on `side`, `along` the spine**: the parapet line,
-   * and the coping's top where the line carries one (`parapetLineOf`) — the
-   * top its colliders stand to. On a ring where a coping starts or stops, the
-   * lower of the two: the model has no step there to draw, so its top rises
-   * to the coping's over the stretch past the ring, and never stands over the
-   * collider.
+   * **The parapet's drawn top on `side`, `along` the spine**: the parapet line
+   * its colliders stand to (`parapetLineOf`), and the model's coping on it
+   * where the model has one.
    */
   topAt(along: number, side: 1 | -1): number;
   /** Carries one canonical point (`x` along, `y` height, `z` across) into the world. */
@@ -140,17 +137,22 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
     return Math.sign(a0) * (RAMP_FROM + ((u - RAMP_FROM) * (length - RAMP_FROM)) / (CANONICAL_LENGTH - RAMP_FROM));
   };
 
-  /** The coping's lift on `side` at `along`: the lower of the two stretches' on a ring between them. */
-  const liftAt = (along: number, side: 1 | -1): number => {
-    const i = line.stretchAt(along);
-    let coped = line.coped(i, side);
-    const ring = line.rings[i] as (typeof line.rings)[number];
-    const next = line.rings[i + 1];
-    if (i > 0 && Math.abs(along - ring.along) < ON_RING) coped &&= line.coped(i - 1, side);
-    if (next && i + 2 < line.rings.length && Math.abs(along - next.along) < ON_RING) coped &&= line.coped(i + 1, side);
-    return coped ? COPING_LIFT : 0;
+  /** The canonical `along` that comes to `along` — the inverse of {@link alongOf}. */
+  const canonicalAlongOf = (along: number): number => {
+    const v = Math.abs(along);
+    if (v <= RAMP_FROM) return along;
+    const length = along >= 0 ? lengthPos : lengthNeg;
+    return Math.sign(along) * (RAMP_FROM + ((v - RAMP_FROM) * (CANONICAL_LENGTH - RAMP_FROM)) / (length - RAMP_FROM));
   };
-  const topAt = (along: number, side: 1 | -1): number => line.lineTop(along, side) + liftAt(along, side);
+  /**
+   * The parapet's drawn top: the parapet line, and the model's own coping on
+   * it where the model has one. The coping is laid where the canonical
+   * parapet is a block tall, and the real parapet line is not the canonical
+   * one, so the two need not agree on where a coping belongs — and the
+   * parapet's collider steps where the real line says (`parapetLineOf`).
+   */
+  const topAt = (along: number, side: 1 | -1): number =>
+    line.lineTop(along, side) + (canonicalCopedAt(canonicalAlongOf(along), side, ON_RING) ? COPING_LIFT : 0);
   /**
    * The real parapet top over `(along, across)` — and never below the road's
    * own surface at that point. Where the parapet has gone (a ramp's foot) the
