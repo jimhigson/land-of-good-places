@@ -616,9 +616,30 @@ refuses main's pushes (they deepen the carriage). Not frozen (hops out
 - [ ] residual: fence-carriage slot; issue drafted (appendix A), NOT filed yet
 - [ ] in-trap hitches; issue drafted (appendix B), NOT filed yet
 - [x] instruments committed: scripts/squeeze-train-stops.mts, squeeze-step-cost.mts, squeeze-step-replay.mts (5541d5a9); step-cost hashes identical to the PR's on seeds 0 3 6 7 10
-- [ ] crack crossing: WAIT for Jim's answer (coordinator); do not change it
+- [x] crack crossing: Jim ruled 'she walks straight across a thin gap'. crossesCrack, atomic, frame's walk ends across (3a9a61b2); unit test red x2 by mutation
 - [ ] claw flake on 59c0f6fc: the claw engineer's, not ours
 - [ ] drop this HANDOFF file from #854 just before merge (coordinator), not before
+
+## RESUMED 7 Dec (main 0ef33c53 has #842, #873)
+
+Coordinator's list: merge main (rerere off); crack ruling; 16-seed sweep must
+clear #876 (seed 6 riders), #877 (seed 8 carriage-3 jumps), #878 (seed 15
+Sunny Side walk-in); land #870; file the two issues; drop this file; then
+sha + fresh preview /spawn + one sentence + before/after 16-seed table.
+
+- Merge 855e4868. Decisions: resolveMovement params `..., deltaY, carry,
+  leanFloorY?, standsAt?`; carry applied on every squeeze path; Player/sim use
+  main's flight + our piece hold; one sampler `feetAt` (groundUnder gone).
+  standing.ts keeps our nearestClear oracles (not settlesWedged) plus:
+  landsBeside follows a push over a further drop (LEDGE_FOLLOWS 3) and
+  refuses a push back up to where she came from (when fromY is a real drop);
+  refusesStepDown takes her feet (stepBeyondRefusedDrop passes feetAt).
+  Two #842 tests restated (no-feet blind spot; wide gap now 'refused').
+  Both rules proved red by mutation on refusedDrop.test.ts.
+- Crack: 3a9a61b2. 160/160 collision+gravity unit tests.
+- Sweep: $S/sweep.sh <worktree> <label> <conc>; main in worktree
+  bedside-main (detached 0ef33c53) -> $S/sweep-main; branch -> $S/sweep-branch.
+  Uses check-solids --part=park with SOLIDS_SKIP_CENSUS=1 (the issues' repro).
 
 ## PAUSED 6 Dec (coordinator: fewer agents while Jim's questions are open)
 
