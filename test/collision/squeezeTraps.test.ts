@@ -806,6 +806,59 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     expect(findings.slice(0, 8), `${findings.length} finding(s)`).toEqual([]);
   });
 
+  it('pinched between a knee-high wall\'s end and a bush\'s rim, stood still, she gets out round the rim (seed 3\'s census)', async () => {
+    // Seed 3's census: off the end of a stone garden wall into the gap before
+    // a bush, she stood 0.61 m inside the wall and touching the bush. Every
+    // straight way out clipped the bush's rim by its sagitta, 0.07 m, past
+    // the brush a way may go, and the way round the rim runs a centimetre
+    // nearer the wall's end than where she stood: no way out at all, and
+    // there she stayed. The geometry is the census's, measured off seed 3
+    // relative to where she stood: the wall's core ends 0.351 m north of her
+    // middle, one bush she is touching is to the south-west, another she is
+    // touching is to the east, and a third is beyond that one.
+    const half = 0.34;
+    const bushReach = 0.85;
+    const wallEndX = OX - 0.007;
+    const wallEndZ = OZ + 0.351;
+    const bushes = [
+      [OX - 0.374, OZ - 1.419],
+      [OX + 1.465, OZ - 0.12],
+      [OX + 1.837, OZ + 0.065],
+    ] as const;
+    const geometry =
+      `wall (${wallEndX.toFixed(3)}, ${wallEndZ.toFixed(3)})-(${wallEndX.toFixed(3)}, ${(wallEndZ + 4.9).toFixed(3)}) half ${half} top 0.43 (hoppable); ` +
+      `bushes r ${bushReach} top 1.2 at ${bushes.map(([x, z]) => `(${x.toFixed(3)}, ${z.toFixed(3)})`).join(', ')}; she starts at (${OX}, ${OZ}), floor 0`;
+    const findings: string[] = [];
+    let runs = 0;
+    for (const make of [simMover, realMover]) {
+      for (const fps of RATES) {
+        const dt = 1 / fps;
+        const world = boundless();
+        world.addWall(wallEndX, wallEndZ, wallEndX, wallEndZ + 4.9, half, 0.43, true, true, -Infinity, false, 0.43);
+        for (const [x, z] of bushes) world.addCircle(x, z, bushReach, 1.2, false, true);
+        const mover = await make(LIBRARY, world, OX, 0, OZ, false);
+        // Exactly in the pinch: the real `Player`'s `teleport` puts her down
+        // by the put-down rule, which would rather not put her in a wall.
+        const insides = (mover as unknown as { player?: { position: Vector3; previousPosition: Vector3; groundHeight: number } }).player;
+        if (insides) {
+          insides.position.set(OX, 0, OZ);
+          insides.previousPosition.copy(insides.position);
+          insides.groundHeight = 0;
+        }
+        const start = overlap(world, mover.position, mover.feet());
+        for (let t = 0; t < 2; t += dt) mover.step(dt, 0, 0, false, false);
+        runs += 1;
+        const p = mover.position;
+        const left = overlap(world, p, mover.feet());
+        const run = `${make === simMover ? 'SimPlayer' : 'Player'}, ${fps} fps`;
+        if (start < 0.5) findings.push(`${geometry}: ${run} did not start pinched (${start.toFixed(3)} m in): the instrument is not measuring the trap`);
+        else if (left > TOLERANCE) findings.push(`${geometry}: ${run} still ${left.toFixed(3)} m in something after 2 s at (${p.x.toFixed(3)}, ${p.z.toFixed(3)})`);
+      }
+    }
+    process.stderr.write(`squeeze traps: ${runs} stands in the wall-end and bush pinch, ${findings.length} left in it\n`);
+    expect(findings, `${findings.length} of ${runs} finding(s)`).toEqual([]);
+  });
+
   it('control: a crack up to a higher top is no crossing — she stays at its mouth, on the floor she is on', async () => {
     // Up across a crack is a step up, `walkingOntoStep`'s, and that lifts her
     // only once her middle is over the top: the crossing never carries her up.

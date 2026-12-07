@@ -527,27 +527,73 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
     const mx = qx - px;
     const mz = qz - pz;
     if (edged && mx * edgeX + mz * edgeZ < edgeNeed - CLEAR_EPSILON) return false;
-    const length = Math.hypot(mx, mz);
-    if (length > 0) {
-      const wayMinX = Math.min(px, qx);
-      const wayMaxX = Math.max(px, qx);
-      const wayMinZ = Math.min(pz, qz);
-      const wayMaxZ = Math.max(pz, qz);
-      for (let k = 0; k < pathCount; k += 1) {
-        if (wayMaxX < (pathBounds[k * 4] as number) || wayMinX > (pathBounds[k * 4 + 1] as number) || wayMaxZ < (pathBounds[k * 4 + 2] as number) || wayMinZ > (pathBounds[k * 4 + 3] as number)) continue;
-        const core = pathCores[k] as Core;
-        // In it already, the way out may not take her deeper than she was;
-        // not in it, it may not take her in: either by more than a brush.
-        const depth = depthAtStart[k] as number;
-        const allowed = brushOnDepth ? Math.max(depth, 0) + PATH_GRAZE : Math.max(depth, PATH_GRAZE);
-        if (core.reach - segmentCoreDistance(core, px, pz, qx, qz) > allowed + CLEAR_EPSILON) return false;
-        // Started inside the core itself (a box's, the one core with an
-        // inside), the nearest approach reads 0 all the way: deeper is asked
-        // of the start's own direction, as concavity allows.
-        if (depth > core.reach && mx * (normalAtStartX[k] as number) + mz * (normalAtStartZ[k] as number) < -1e-9 * Math.max(length, 1)) return false;
-      }
-    }
+    const refuser = wayRefuser(px, pz, qx, qz, true, brushOnDepth);
+    if (refuser >= 0 && !roundTheRim(refuser, qx, qz)) return false;
     return accept ? accept(qx, qz) : true;
+  };
+  /**
+   * The first path core that refuses the straight way `a`–`b`, or -1. In it
+   * already at `p`, the way out may not take her deeper than she was; not in
+   * it, it may not take her in: either by more than a brush. `fromStart`: the
+   * way begins at `p`, where a box's own inside asks its start's direction.
+   * `brushed`: a brush deeper than she was, as `Squeeze`'s `brushOnDepth`.
+   */
+  const wayRefuser = (ax: number, az: number, bx: number, bz: number, fromStart: boolean, brushed: boolean): number => {
+    const mx = bx - ax;
+    const mz = bz - az;
+    const length = Math.hypot(mx, mz);
+    if (!(length > 0)) return -1;
+    const wayMinX = Math.min(ax, bx);
+    const wayMaxX = Math.max(ax, bx);
+    const wayMinZ = Math.min(az, bz);
+    const wayMaxZ = Math.max(az, bz);
+    for (let k = 0; k < pathCount; k += 1) {
+      if (wayMaxX < (pathBounds[k * 4] as number) || wayMinX > (pathBounds[k * 4 + 1] as number) || wayMaxZ < (pathBounds[k * 4 + 2] as number) || wayMinZ > (pathBounds[k * 4 + 3] as number)) continue;
+      const core = pathCores[k] as Core;
+      const depth = depthAtStart[k] as number;
+      const allowed = brushed ? Math.max(depth, 0) + PATH_GRAZE : Math.max(depth, PATH_GRAZE);
+      if (core.reach - segmentCoreDistance(core, ax, az, bx, bz) > allowed + CLEAR_EPSILON) return k;
+      // Started inside the core itself (a box's, the one core with an
+      // inside), the nearest approach reads 0 all the way: deeper is asked
+      // of the start's own direction, as concavity allows.
+      if (fromStart && depth > core.reach && mx * (normalAtStartX[k] as number) + mz * (normalAtStartZ[k] as number) < -1e-9 * Math.max(length, 1)) return k;
+    }
+    return -1;
+  };
+  /**
+   * **The way round a round body's rim**, where the straight way clips it:
+   * two straight ways, through the point on its outline (her body touching
+   * it) nearest where the straight way came closest to its middle. The way
+   * round a bush follows its outline; the straight way to the place beyond is
+   * a chord, which dips in by its sagitta, a few centimetres for a short way
+   * past a big bush. Off the end of a knee-high stone wall into the gap
+   * before a bush (seed 3's census), every straight way out clipped the
+   * bush's rim by 0.07 m, past the brush a way may go, and she stayed 0.61 m
+   * inside the wall for good.
+   *
+   * Each leg is asked as the straight way is, against the depths at `p`, and
+   * each may go a brush deeper than she was into what she is already in
+   * (`brushOnDepth`'s rule): the rim there runs past the wall's end, a
+   * centimetre nearer it than where she stood, and no way out of that pinch
+   * goes deeper into neither. Only the bend is asked this way. The straight
+   * way she is then moved along goes no deeper into anything she is in than
+   * she was, and into the rim it rounds no further than its sagitta.
+   */
+  const roundTheRim = (k: number, qx: number, qz: number): boolean => {
+    const core = pathCores[k] as Core;
+    if (core.kind !== CORE_POINT) return false;
+    const dx = qx - px;
+    const dz = qz - pz;
+    const lengthSquared = dx * dx + dz * dz;
+    const t = Math.min(Math.max(((core.ax - px) * dx + (core.az - pz) * dz) / lengthSquared, 0), 1);
+    const ox = px + dx * t - core.ax;
+    const oz = pz + dz * t - core.az;
+    const off = Math.hypot(ox, oz);
+    // Through its middle, there is no rim to go round.
+    if (!(off > 1e-9)) return false;
+    const wx = core.ax + (ox / off) * core.reach;
+    const wz = core.az + (oz / off) * core.reach;
+    return wayRefuser(px, pz, wx, wz, true, true) < 0 && wayRefuser(wx, wz, qx, qz, false, true) < 0;
   };
 
   let best = Infinity;

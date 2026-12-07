@@ -836,3 +836,49 @@ untracked scratch/ keeps the rest (reach.mts, case1.mts, bench2.mts).
   "either by more than a brush"). Collision tests 135/135. All-seed census running.
 - #870 in progress meanwhile: crystal tiers, keep-out from layout's BEDSIDE_TABLE_HALF_X/Z +
   assert, probe 27 by kind. Pushed b00c9941; gates running ($S/g870b.status).
+
+## 7 Dec, STOPPED (coordinator: Jim wants few rules; a physics-library controller e.g. Rapier is being evaluated)
+Branch and draft PR #854 stay open. Do not merge. Where it stopped:
+
+**Branch state.** Pushed: f6432493 (nearestFit brush), ae0ddbcb (air push rule), 998b59f1 (merge of
+main f1732f3e = #870, `-c rerere.enabled=false`, clean; check step sets identical to main, 117/117).
+Last commit: WIP, the way round a round body's rim + its unit test (see below).
+
+**What CI was red on at 59b5370c** (run 47843918531): Checks shard 3 = hotel suite clauses (fixed by
+#870, now merged in), Checks shard 5 = check:wall-tunnelling, Parks 0 and 3 + procgen shards 5/6 =
+census on seeds 0 and 3. CI has NOT run on any commit since.
+
+1. **Seed 0 census** (0.058 m, bush+bush V pocket; red since the #842 merge 855e4868). Fix f6432493:
+   `Squeeze.brushOnDepth`, on for nearestFit only. Proven: seed 0 replay ends clear (47.442, 21.057);
+   all-16-seed census with it: seed 0 green, only seed 3 red (separate). Collision tests 135/135.
+   Brush on *every* squeeze question was tried and rejected: seeds 8, 10, 12 went red.
+2. **check:wall-tunnelling identity** (20/24/30 fps walk diverged 0.32-0.39 m; red since the #842 merge,
+   unseen locally because the check chain stops at its first failure). Cause: #842 makes a flight frame
+   fall before its step, so a hop onto a hoppable fence chain starts the frame 0.94 m into a panel; the
+   hoppable gate turned the pushes down (pushAgrees / deepensAny) and walked her out another way. Fix
+   ae0ddbcb: in the air, a push that leaves her shallower is kept. Proven: check:wall-tunnelling exit 0
+   at ae0ddbcb (pre-merge with #870; #870 touches no movement code). Bisect: red at 855e4868,
+   3a9a61b2, 0ec3d880, 0d1daf6a, 59b5370c; green on main 676cba47 and (CI) c7878fbc.
+3. **Seed 3 census** (0.609 m in a stone garden wall). It came back when e18377df reverted 390751c0
+   (that commit only moved her path at f53; it never fixed this hole). The hole: off the end of a 0.43 m
+   wall into a pinch between the wall's end (N), a bush she touches (SW) and a bush she touches (E).
+   Every straight way out clips the SW bush's rim by its sagitta 0.069 m (> PATH_GRAZE), and the way
+   round the rim passes ~1 cm nearer the wall's end, so no way exists under the rules. wedgeDepth reads
+   0.003 there (the wall is step-high to it), so nearestFit never fires either.
+   WIP fix (last commit, squeeze.ts): `roundTheRim`. When a straight way is refused by a round core,
+   try two legs through the point on its outline nearest the chord's closest approach. Each leg may go
+   a brush deeper than she was into what she is in. Proven: new unit test "pinched between a knee-high
+   wall's end and a bush's rim" (geometry measured off seed 3): fix 8/8 out; control (bend disabled)
+   8/8 stay 0.594-0.609 m in. Standing still in the real seed 3 park at (-10.203, 41.089) she gets out
+   to (-11.086, 41.050) (59b5370c: stays 0.609 for good). Seed 3 and seed 0 census replays end clear.
+   tsc 0. NOT proven: the collision test run was killed by the stop; no all-seed census, no check,
+   test:procgen, build, check:wall-tunnelling or CI with the rim bend in. It may change other seeds'
+   trajectories (it moved seed 3's at f53), and perf in traps (#881) is unmeasured.
+
+**Next, if this resumes:** run the collision tests, the all-seed census and full gates (check,
+test:procgen, build) on the WIP head, then CI. Then the PR body ($S/pr-854-body.new.md is stale),
+the preview + `/spawn?pos=-23.89,59.81&facing=-60&seed=5`, screenshots (headless Playwright), and drop
+this handoff before merge.
+Scratch (untracked, never commit): scratch/ (census0, restat, near3, pocket*, chord, drop3),
+scratch-zz/wtdiv.mts. Spare worktrees: bisect-855e4868 (9e75b8ee), bisect-0ec3d880 (0d1daf6a),
+bisect-3a9a61b2 (59b5370c), bedside-combo, bedside-main (676cba47), bedside-collider (#870, merged).
