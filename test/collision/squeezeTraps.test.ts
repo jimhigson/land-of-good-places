@@ -4,7 +4,7 @@ import { CollisionWorld } from '../../src/world/Collision.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
 import { GROUND_SPHERE_RADIUS, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { yAtRadius } from '../../src/world/terrain.ts';
-import { bodyDepth, wedgeDepth } from '../../src/world/standing.ts';
+import { bodyDepth, standingHeight, wedgeDepth } from '../../src/world/standing.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 
 /**
@@ -730,6 +730,106 @@ describe('squeeze traps: never left in a gap narrower than she is, always able t
     }
     process.stderr.write(`squeeze traps: ${runs} walks off a knee-high top, ${findings.length} held on it\n`);
     expect(findings.slice(0, 8), `${findings.length} of ${runs} finding(s)`).toEqual([]);
+  });
+
+  it('she walks straight across a crack narrower than her, onto the top beyond it — and never rests over it (Jim\'s ruling, crossesCrack)', async () => {
+    // Two tops with a crack between them narrower than she is: two benches
+    // pushed together, a partition beside a wardrobe. She does not fit in the
+    // crack, but her body spans it, and the top across it is one she may end
+    // on. Held at the first top's edge, every such crack was the end of her
+    // walk. Walked from the middle of the first top at the second, at every
+    // rate, with both movers: she ends on the second top, in nothing; and at
+    // the end of every frame on the way, and wherever she lets go of the
+    // stick, her middle is over a floor her feet are on — never over the
+    // crack, held up by her body's edge (seed 15's garden wall, #849).
+    const findings: string[] = [];
+    const pairs: readonly { from: number; onto: number; gap: number }[] = [
+      { from: 0.5, onto: 0.5, gap: 0.11 },
+      { from: 0.5, onto: 0.5, gap: 0.3 },
+      { from: 0.5, onto: 0.5, gap: 0.6 },
+      { from: 0.5, onto: 0.5, gap: 1.0 },
+      { from: 0.7, onto: 0.5, gap: 0.2 },
+      { from: 0.7, onto: 0.45, gap: 0.6 },
+    ];
+    let runs = 0;
+    let frames = 0;
+    let stops = 0;
+    for (const { from, onto, gap } of pairs) {
+      // The first top's far face at OX; the second's near face `gap` beyond it.
+      const world = boundless();
+      world.addBox(OX - 1, OZ, 1, 1.5, 0, 0, from, false, true);
+      world.addBox(OX + gap + 1, OZ, 1, 1.5, 0, 0, onto, false, true);
+      const geometry = `a 2 x 3 m box, top ${from} m, its +x face at x ${OX}; another, top ${onto} m, its -x face at x ${OX + gap} (a ${gap} m crack); floor 0`;
+      /** Is her middle over the floor her feet are on? */
+      const overHerFloor = (mover: Mover): boolean => mover.airborne() || Math.abs(standingHeight(LIBRARY.ground(0, 0), world, mover.position.x, mover.position.z, mover.feet()) - mover.feet()) <= 0.02;
+      for (const make of [simMover, realMover]) {
+        for (const fps of RATES) {
+          const dt = 1 / fps;
+          const run = `${make === simMover ? 'SimPlayer' : 'Player'}, ${fps} fps`;
+          // Walked across, every frame watched.
+          const mover = await make(LIBRARY, world, OX - 1, from + 0.01, OZ, true);
+          settle(mover, dt);
+          const on = mover.feet();
+          let frame = 0;
+          const walked: number[] = [];
+          for (let t = 0; t < 3 && mover.position.x < OX + gap + 0.8; t += dt) {
+            mover.step(dt, 1, 0, false, false);
+            frame += 1;
+            frames += 1;
+            walked.push(frame);
+            if (!overHerFloor(mover)) findings.push(`${geometry}: ${run}, frame ${frame}: over the crack at (${mover.position.x.toFixed(3)}, ${mover.position.z.toFixed(3)}), feet ${mover.feet().toFixed(3)}`);
+          }
+          settle(mover, dt);
+          runs += 1;
+          const p = mover.position;
+          const depth = overlap(world, p, mover.feet());
+          if (Math.abs(on - from) > 0.01) findings.push(`${geometry}: ${run} was never stood on the first (feet ${on.toFixed(3)})`);
+          else if (Math.abs(mover.feet() - onto) > 0.02 || p.x < OX + gap || p.x > OX + gap + 2 || depth > TOLERANCE) {
+            findings.push(`${geometry}: ${run} ended at (${p.x.toFixed(3)}, ${p.z.toFixed(3)}), feet ${mover.feet().toFixed(3)}, ${depth.toFixed(3)} m in something`);
+          }
+          // Let go of the stick on each frame of that walk in turn: wherever
+          // she comes to rest, her middle is over the floor her feet are on.
+          for (const stopAt of walked) {
+            const stopper = await make(LIBRARY, world, OX - 1, from + 0.01, OZ, true);
+            settle(stopper, dt);
+            for (let k = 0; k < stopAt; k += 1) stopper.step(dt, 1, 0, false, false);
+            settle(stopper, dt);
+            stops += 1;
+            const at = stopper.position;
+            const inIt = overlap(world, at, stopper.feet());
+            if (!overHerFloor(stopper) || inIt > TOLERANCE) findings.push(`${geometry}: ${run}, let go after frame ${stopAt}: rests at (${at.x.toFixed(3)}, ${at.z.toFixed(3)}), feet ${stopper.feet().toFixed(3)}, ${inIt.toFixed(3)} m in something`);
+          }
+        }
+      }
+    }
+    process.stderr.write(`squeeze traps: ${runs} walks across a crack onto the next top (${frames} frames watched, ${stops} stops), ${findings.length} finding(s)\n`);
+    expect(findings.slice(0, 8), `${findings.length} finding(s)`).toEqual([]);
+  });
+
+  it('control: a crack up to a higher top is no crossing — she stays at its mouth, on the floor she is on', async () => {
+    // Up across a crack is a step up, `walkingOntoStep`'s, and that lifts her
+    // only once her middle is over the top: the crossing never carries her up.
+    // A crack wider than her radius, so her middle is out over it before her
+    // body meets the top beyond and the crossing is asked at all (at 0.2 m it
+    // never is: the top's face stops her on the first one). Proved red with
+    // both of `crossesCrack`'s refusals of it taken out — the way over at the
+    // floor's height going through the top, and the ground across rising.
+    const world = boundless();
+    world.addBox(OX - 1, OZ, 1, 1.5, 0, 0, 0.3, false, true);
+    world.addBox(OX + 0.8 + 1, OZ, 1, 1.5, 0, 0, 0.7, false, true);
+    const findings: string[] = [];
+    for (const make of [simMover, realMover]) {
+      for (const fps of RATES) {
+        const dt = 1 / fps;
+        const mover = await make(LIBRARY, world, OX - 1, 0.31, OZ, true);
+        settle(mover, dt);
+        for (let t = 0; t < 2; t += dt) mover.step(dt, 1, 0, false, false);
+        settle(mover, dt);
+        const p = mover.position;
+        if (Math.abs(mover.feet() - 0.3) > 0.02 || p.x > OX) findings.push(`${make === simMover ? 'SimPlayer' : 'Player'}, ${fps} fps: ended at (${p.x.toFixed(3)}, ${p.z.toFixed(3)}), feet ${mover.feet().toFixed(3)}`);
+      }
+    }
+    expect(findings).toEqual([]);
   });
 
   for (const build of SQUEEZES) {

@@ -669,6 +669,78 @@ export function squeezeEndsOn(collision: CollisionWorld, x: number, z: number, g
   return there >= groundY - BUILDING_STEP_UP && clearAllTheWayDown(collision, x, z, groundY, there);
 }
 
+/** How far on along her way {@link crossesCrack} looks for ground across a crack, metres: her own width, every crack she spans. */
+const CROSS_REACH = 2 * PLAYER_RADIUS;
+
+/** The stride of that look, metres. */
+const CROSS_STRIDE = 0.02;
+
+/** Scratch body for {@link crossesCrack}. */
+const crossProbe = new Vector3Impl();
+
+/**
+ * **Across a crack she spans, where does she step onto the ground beyond?**
+ * Walking from `(fromX, fromZ)` to `(x, z)` on a floor at `feetY` (her feet
+ * carried to `(x, z)`), with her middle now over a crack she does not fit
+ * ({@link dropWedges}): on along her way, no further than her own width
+ * ({@link CROSS_REACH}), the first place her middle is over ground she may
+ * end on from that floor ({@link squeezeEndsOn}: level with it, or a step
+ * down she is clear all the way down to) and clear there ({@link bodyDepth}).
+ * Writes it to `out` and returns her feet there; `NaN` where there is none,
+ * where the way to it at the floor's height goes through anything, where she
+ * is in something already, or where the ground across rises — a higher top
+ * across a crack is a step up, `walkingOntoStep`'s, which lifts her only once
+ * her middle is over it.
+ *
+ * **Jim's ruling (#854): she walks straight across a thin gap.** Two benches
+ * pushed together, a hotel partition beside a wardrobe 0.11 m away: held at
+ * the crack's mouth (#843's rule for a slot too narrow for her), every such
+ * crack was the end of her walk, pushing at the top beyond it.
+ *
+ * **And never rests over one**, which is why the crossing is a single move
+ * and the callers end the frame's walk there. A crossing that walked her
+ * over the crack at the floor's height, frame by frame, left her standing
+ * over it whenever she stopped — held up by nothing but her body's edge, the
+ * perch #849 forbids — and anything that put her back from her position
+ * alone (a reload, a rescue, the census's walk-out) put her on the crack's
+ * floor inside the slot: seed 15, a sprint along a wooden garden wall's top
+ * at the gap before a bush, stood 0.47 m in the bush and the wall.
+ */
+export function crossesCrack(
+  collision: CollisionWorld,
+  fromX: number,
+  fromZ: number,
+  x: number,
+  z: number,
+  feetY: number,
+  groundAt: GroundSampler,
+  out: { x: number; z: number },
+): number {
+  const dx = x - fromX;
+  const dz = z - fromZ;
+  const length = Math.hypot(dx, dz);
+  if (!(length > 1e-9)) return Number.NaN;
+  if (bodyDepth(collision, crossProbe.set(x, feetY, z), feetY) > CLEAR_EPSILON) return Number.NaN;
+  const ux = dx / length;
+  const uz = dz / length;
+  const floorAt = carryFrom(x, z, feetY);
+  for (let along = CROSS_STRIDE; along <= CROSS_REACH + 1e-9; along += CROSS_STRIDE) {
+    const px = x + ux * along;
+    const pz = z + uz * along;
+    const floor = floorAt(px, pz);
+    // On her way over, at the floor she is leaving, she goes through nothing.
+    if (bodyDepth(collision, crossProbe.set(px, floor, pz), floor) > CLEAR_EPSILON) return Number.NaN;
+    const there = groundAt(px, pz, floor);
+    if (!Number.isFinite(there) || there > floor + STEP_DOWN_ASKED) return Number.NaN;
+    if (!squeezeEndsOn(collision, px, pz, floor, there)) continue;
+    if (bodyDepth(collision, crossProbe.set(px, there, pz), there) > CLEAR_EPSILON) continue;
+    out.x = px;
+    out.z = pz;
+    return there;
+  }
+  return Number.NaN;
+}
+
 /** Scratch body for {@link clearAllTheWayDown}. */
 const downProbe = new Vector3Impl();
 

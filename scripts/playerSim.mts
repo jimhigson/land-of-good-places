@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth, stepsUpInto } from '../src/world/standing.ts';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, crossesCrack, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth, stepsUpInto } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { FLAT_UP, aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
 import { upFor } from '../src/world/up.ts';
@@ -303,6 +303,8 @@ export class SimPlayer {
   private readonly feet = new Vector3();
   /** `Player.moveProbe`: where the piece hold asks whether she fits. */
   private readonly moveProbe = new Vector3();
+  /** `Player.crossTarget`: where `crossesCrack` puts her across a crack. */
+  private readonly crossTarget = { x: 0, z: 0 };
   /** `Player`'s own: her feet at a plan point, reached on foot from {@link feet} — where the auto-hop judges a face from. */
   private readonly feetFromHop = (x: number, z: number): number =>
     this.sampleGround(x, z, carryReference(this.feet.x, this.feet.z, this.feet.y, x, z));
@@ -429,6 +431,21 @@ export class SimPlayer {
         groundY < backGround - STEP_DOWN_ASKED
           ? dropWedges(this.collision, at.x, at.z, groundY, backGround, this.feetAt)
           : !fitsAt(this.collision, this.moveProbe, groundY) || stepsUpInto(this.collision, backX, backGround, backZ, at.x, groundY, at.z);
+      // `Player.followSample`'s own: over a crack she spans, straight across
+      // it in one move, and the frame's walk ends there (`crossesCrack`).
+      if (held && groundY < backGround - STEP_DOWN_ASKED) {
+        const feet = carryReference(backX, backZ, backGround, at.x, at.z);
+        const across = crossesCrack(this.collision, backX, backZ, at.x, at.z, feet, this.feetAt, this.crossTarget);
+        if (Number.isFinite(across)) {
+          at.x = this.crossTarget.x;
+          at.z = this.crossTarget.z;
+          fromX = at.x;
+          fromZ = at.z;
+          groundY = across;
+          reference = across;
+          return false;
+        }
+      }
       if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, groundY, at.z)) {
         at.x = backX;
         at.z = backZ;

@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, stepsUpInto, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, crossesCrack, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, stepsUpInto, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
@@ -935,6 +935,22 @@ export class Player implements GameSystem {
       ground < backGround - STEP_DOWN_ASKED
         ? dropWedges(this.collision, at.x, at.z, ground, backGround, this.feetAt)
         : !fitsAt(this.collision, this.moveProbe, ground) || stepsUpInto(this.collision, backX, backGround, backZ, at.x, ground, at.z);
+    // **Over a crack she spans, she walks straight across it** (Jim's ruling,
+    // `crossesCrack`): onto the ground beyond in one move, and the frame's
+    // walk ends there, so she never rests over the crack.
+    if (held && ground < backGround - STEP_DOWN_ASKED) {
+      const feet = carryReference(backX, backZ, backGround, at.x, at.z);
+      const across = crossesCrack(this.collision, backX, backZ, at.x, at.z, feet, this.feetAt, this.crossTarget);
+      if (Number.isFinite(across)) {
+        at.x = this.crossTarget.x;
+        at.z = this.crossTarget.z;
+        this.moveFromX = at.x;
+        this.moveFromZ = at.z;
+        this.moveGroundY = across;
+        this.moveReference = across;
+        return false;
+      }
+    }
     if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, ground, at.z)) {
       at.x = backX;
       at.z = backZ;
@@ -946,6 +962,8 @@ export class Player implements GameSystem {
     }
     return true;
   };
+  /** Where {@link crossesCrack} puts her across a crack. */
+  private readonly crossTarget = { x: 0, z: 0 };
   private readonly stepCeilingHere = (x: number, z: number): number =>
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
