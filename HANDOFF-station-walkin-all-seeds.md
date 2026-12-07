@@ -100,6 +100,21 @@ Fix (e7b9a668): `from` is the `carry` sampler itself, so the ceiling is `solidSt
 
 Unit test: the posted scene moved to z = 77, laid on the planet, a 0.5 m wall, the push towards the middle. A step. Red when the reference is not carried: `1 failed | 16 passed`. Carrying the feet alone is not exercised by it (green either way); it is kept for faithfulness to `Player`.
 
+## Round 5: walked clear counts as room (seed 5, CI)
+
+`pnpm run check` on e7b9a668 (rebased 4b79a537) went red on CI's seed 5, clause 11: "1 shuttled her — bridge parapet in the park from (21.3, -44.2): 8 swings in her last 0.75 s". Clause 11 lives in the census, so the `SOLIDS_SKIP_CENSUS` sweeps never ran it. d641b69b's check was green.
+
+Trace (scratch probe `scripts/zz-push-probe.mts` in the `walkin-proof` worktree, never committed):
+- The parapet's top falls away along its face (-z). The push at the edge took her along it to where the top is below her carried feet, so `stepUpAt` = -Infinity at every stride, and she walked round its low end. NOROOM.
+- She was held at the face and drifted +z. At z -44.03 the push found room over a kerb 0.2 m lower, so stepping started. 5 frames later the refused-drop rule fired, the step became a side again, and resolve threw her 0.3 m back out. Repeat.
+- On main, and uncarried, room was found at f8: she stepped, slid -z along the face and round the end, then walked off across the bridge.
+
+Fix (aa9f8f64): at any stride, room also counts if she is `clear()`, that is nothing over `from` holds her body, the step included (`deepestSolidOverlap` with no step ceiling, feet at `from`). The push now matches main frame for frame.
+
+Unit test: the falling top with a post. Red without `clear()` (`1 failed | 17 passed`).
+
+Note: with `clear()`, the planet test passes uncarried too (pushed to the wall's face is clear). The carry stays because it is how Player measures, and the standing.ts doc says no test tells the two apart.
+
 ## Not this fix (filed)
 
 - #868: seed 11 riders-are-solid, an in-air shuttle beside the rider, 0.048 m in. Red on main too.
@@ -107,6 +122,6 @@ Unit test: the posted scene moved to z = 77, laid on the planet, a 0.5 m wall, t
 
 ## Still to do
 
-- Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`; the e7b9a668 sweep goes to `walkin/fix9-all/` (seed 8 there is already clean bar the two emptied census clauses).
+- Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`; the e7b9a668 sweep is `walkin/fix9-all/` (clause 9 identical to main); the aa9f8f64 sweep goes to `walkin/fix10-all/`.
 - CI gap: an all-seeds walk-in, either an invariant or check:solids on every seed. Prove it red on main's seed 11.
 - Riders-are-solid on seed 11 also fails on main ("hopping at the child from where the put-down left her: 1.072 m"). Check whether the fix cures it.
