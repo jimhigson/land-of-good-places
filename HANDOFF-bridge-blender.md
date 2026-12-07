@@ -2,6 +2,20 @@
 
 Branch `art/bridge-one-shell`, worktree `.claude/worktrees/bridge-blender`.
 
+## RULING (Jim via coordinator, 7 Dec 2026, latest — supersedes the question below)
+
+*"just fix the rendering and the rest will come when we get a real physics
+engine, no need to model that crap"*. A collision mesh in Blender was asked
+for and then dropped before any of it was written. So:
+- **Option A stays** (the model's own coping on today's parapet line);
+  colliders and walk surfaces byte-identical to main (census-proven, 277ae090).
+- `check:collider-fit`: widen ONLY `top|bridge parapet` to the measured worst,
+  comment quoting Jim + date + "goes away when colliders come from meshes
+  under Rapier"; tighten the loose bridge keys; parse old vs new baseline and
+  confirm no other key went up.
+- Then milestone 1: merge main, check + test:procgen + build, draft PR, CI
+  green, preview loaded, `/spawn` + `/view` onto seed 5's bridge, screenshots.
+
 ## SCOPE CHANGE (coordinator, 7 Dec 2026 — supersedes the phase-2 brief below)
 
 Jim stopped all physics work (a third-party engine is being investigated).
