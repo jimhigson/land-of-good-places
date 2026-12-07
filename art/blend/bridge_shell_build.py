@@ -20,14 +20,14 @@ each crossing (``src/world/train/bridgeDeform.ts``); nothing here knows a park.
    soffit, outer face, coping band, coping top, inner face, road bed, and the
    same mirrored — is swept along the crossing's own spine through every ring
    the skeleton carries. Inside the tunnel the section's floor *is* the soffit;
-   at each tunnel wall — on the railway fence's line (#813), where the arch
-   springs from the wall's top — the floor steps down to the foundation on a
+   at each tunnel wall — square across the path at ``archSpanHalf``, where
+   the arch springs from the wall's top — the floor steps down to the foundation on a
    vertical face, and the two flank faces there are pentagons carrying the
    springing vertex, so no edge is ever shared by more or fewer than two faces.
    The result is closed and of genus one: a block with a tunnel through it.
    Every height in it is the game's — the road bed is ``heightAt`` less the bed
-   drop, the parapet top is the drawn wall top the colliders are cut from plus
-   the coping where the game lays one, the soffit is ``soffitYAt``.
+   drop, the parapet top is the parapet line plus the coping where the
+   canonical parapet is a block tall, the soffit is ``soffitYAt``.
 2. **The stonework, cut into that one surface.** Plane cuts lay out the
    courses (level in the crossing's own tangent frame, so a joint lands exactly
    on the springing on both faces), the voussoir ring and keystone, the

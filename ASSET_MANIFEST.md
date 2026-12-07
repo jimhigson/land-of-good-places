@@ -172,7 +172,7 @@ question asked is whether the bytes still match.
 | `cart.glb` | `npm run blend:cart` | — | the rail-race cart |
 | `duckbar.glb` | `npm run blend:duckbar` | — | the duck bar |
 | `hotel.glb` | `npm run blend:hotel` | 640 KB | the hotel's 19 interior factories |
-| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 1112 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 1 node, 21 352 triangles, a 512² grain and normal map (#48) |
+| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 1293 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 1 node, 25 590 triangles, a 512² grain and normal map (#48) |
 | `castle.glb` | `npm run blend:castle` | 128 KB | the castle interior, batch 1 — 23 nodes, 4 342 triangles |
 | `gateArch.glb` | `pnpm run blend:gate-arch` | 63 KB | the park's entrance arch — 5 nodes, 2 492 triangles |
 | `reptileHouse.glb` | `pnpm run blend:reptile-house` | 250 KB | the Reptile House's exterior, "Sunny" — 13 nodes, 10 680 triangles |
@@ -987,15 +987,20 @@ regenerated.
 - `src/world/train/bridgeDeform.ts` bends it: plan through the crossing's own
   spine frame, height piecewise-linear between levels the game owns
   (foundation, soffit, road bed, parapet top). The colliders and the walk
-  surface are cut from the same shape and the same bend.
+  surface are the ones the bridge has always had, on the same shape
+  (`bridgeShape.ts`); the parapet's top is carried onto the parapet line its
+  colliders stand to (`parapetLineOf`). The model's coping is laid where the
+  canonical parapet is a block tall, which is not everywhere a real
+  parapet's coping is: there the drawn top stands 0.2 m off the collider
+  (an open question to the coordinator, 7 Dec 2026).
 - `bridge_shell_constants.py` owns only what the art owns (joint depth,
   recesses, stone proportions, texture scale); every number a child stands on
   or bumps into is read from the game.
 
 Measured (`pnpm run check:bridge-shell`, in the check chain): every bridge of
 all 16 shipped parks is **1 piece, 0 open edges, 0 edges shared by more than
-two faces, 0 faces turned over against the bend**, least face cosine 0.352,
-21 352 triangles in 1 draw call each; the instrument's fold and hole controls
+two faces, 0 faces turned over against the bend**, least face cosine 0.250,
+25 590 triangles in 1 draw call each; the instrument's fold and hole controls
 fire on every park; a model built from a stale skeleton is refused.
 Independently, `art/blend/bridge_shell_check.py` on the game's own exported
 seed-5 bridge reads 1 piece, 0 boundary, 0 multi-face, 0 inconsistently wound
