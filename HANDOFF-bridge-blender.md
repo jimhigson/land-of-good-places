@@ -39,6 +39,11 @@ for and then dropped before any of it was written. So:
   KHR_texture_transform), drops NORMAL (each copy's smoothing fan id rides in
   COLOR_0's alpha; `bendGeometry` groups by (point, fan)), images WebP.
   Estimated 1293 KB → ~760 KB binary → boot ≈ 4970 KB.
+  **DONE (20a28acc, 141c95c9):** 707 KB; boot set 4909 KB; check:bridge-shell
+  16/16 closed 0 folded (least cos 0.250), coplanar OK, collider-fit OK (0
+  loose), flat-primitives OK. Local screenshots v3 identical to v2.
+  Local test:procgen: 7 failures, all the same 240 s *timeout*, on a machine at
+  load 26–45 (other agents) — not assertions; CI decides.
 - Local `check:deep-links` timed out twice (120 s) while I was running heavy
   measurements alongside: rerun alone before believing it.
 - **Local runs must use Node 26**: `fnm exec --using=26.14.0 pnpm run …`
