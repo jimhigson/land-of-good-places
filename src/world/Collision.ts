@@ -1,6 +1,6 @@
 import { Vector3, type Matrix4 } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
-import { STEP_MARGIN, riseBetween } from './building/stepReach';
+import { STEP_MARGIN, carryReference, riseBetween } from './building/stepReach';
 import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS } from '../core/constants';
 import { planetRadiusAt, yAtRadius } from './terrain';
 import { SPACE_GARDEN, spaceAt } from './spaces';
@@ -3255,6 +3255,28 @@ export class CollisionWorld {
    * step, the band) is asked of `feetY` as it always was — and with nothing
    * leaning (`maxShear` 0) it adds no piece and moves no section, so nothing
    * that stands plumb is met any differently.
+   *
+   * ### `carry` — her height, in the column each piece is asked in (#842)
+   *
+   * On the sphere a height is only a place in one column: the same distance
+   * from the planet's centre stands `s · tan θ` higher in `y` one step of `s`
+   * nearer the middle of the park. A piece asked at the height she had in the
+   * column before met a solid's real top (`topRadius`) as if she stood that
+   * much lower against it. Past {@link JUMP_CLEARANCE_GRACE} the top went solid
+   * with her inside it, and the pinch guard refused the whole step: landing on
+   * a box top while running inward stopped her dead at 30 fps and below (26°
+   * out, 11.09 m/s to 0.94), and at 12 fps she could not walk inward off a top
+   * 28.5° out at all.
+   *
+   * With `carry`, each piece carries her height into its own column before
+   * `resolve` is asked there (`carryReference`, the same distance from the
+   * planet's centre). That is `position.y` when no `feetY` is given (in the
+   * air) and `feetY` when one is (on foot). It is carried again from where
+   * `resolve` was asked to wherever it left her, and put back if the pinch
+   * guard refuses the piece. Indoors `carryReference` is the identity, so
+   * nothing indoors changes. A caller that carried `position.y` in its own
+   * `onStep` must stop doing so when it passes `carry`, or the height is
+   * carried twice.
    */
   resolveMovement(
     position: Vector3,
@@ -3268,6 +3290,7 @@ export class CollisionWorld {
     moverHeight = 0,
     feetY?: number,
     deltaY = 0,
+    carry = false,
   ): Readonly<MovementResult> {
     // Her feet's travel counts only where something leans for it to carry past her.
     const rising = this.maxShear > 0 ? deltaY : 0;
@@ -3290,11 +3313,17 @@ export class CollisionWorld {
     for (let step = 0; step < steps; step += 1) {
       const fromX = position.x;
       const fromZ = position.z;
+      const fromY = position.y;
+      const fromFeet = feet;
       position.x += stepX;
       position.z += stepZ;
-      feet = feetY ?? position.y;
+      if (carry) feet = this.carryHeight(position, feetY === undefined, feet, fromX, fromZ);
+      else feet = feetY ?? position.y;
       const sectionY = rising === 0 ? feet : feet - rising * (1 - (step + 1) / steps);
+      let askedX = position.x;
+      let askedZ = position.z;
       let result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+      if (carry) feet = this.carryHeight(position, feetY === undefined, feet, askedX, askedZ);
       // **The pinch guard: a step may not leave her deeper in stone than it
       // found her.** `resolve` pushes out of each collider in turn, twice.
       // Between two colliders closer together than she is wide — a lamp post
@@ -3311,7 +3340,14 @@ export class CollisionWorld {
       if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE) {
         position.x = fromX;
         position.z = fromZ;
+        if (carry) {
+          position.y = fromY;
+          feet = fromFeet;
+        }
+        askedX = position.x;
+        askedZ = position.z;
         result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+        if (carry) feet = this.carryHeight(position, feetY === undefined, feet, askedX, askedZ);
         depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
       } else {
         depthBefore = depthAfter;
@@ -3329,6 +3365,22 @@ export class CollisionWorld {
     out.escorting = escorting;
     out.corrected = corrected;
     return out;
+  }
+
+  /**
+   * {@link resolveMovement}'s `carry`: her height from column `(fromX, fromZ)`
+   * into the one `position` is in now, at the same distance from the planet's
+   * centre. In the air (`ownY`) that height is `position.y` itself, written
+   * back, and is also her feet; on foot it is `feet`, and `position.y` is left
+   * alone. Returns her feet.
+   */
+  private carryHeight(position: Vector3, ownY: boolean, feet: number, fromX: number, fromZ: number): number {
+    if (position.x === fromX && position.z === fromZ) return ownY ? position.y : feet;
+    if (ownY) {
+      position.y = carryReference(fromX, fromZ, position.y, position.x, position.z);
+      return position.y;
+    }
+    return carryReference(fromX, fromZ, feet, position.x, position.z);
   }
 
   /**
@@ -3553,8 +3605,8 @@ export class CollisionWorld {
     feetY = position.y,
     sectionY = feetY,
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } {
-    // Asked once, where she is as this call begins: a push moves her by her
-    // overlap at most, over which a step's reach does not change.
+    // Asked once, where she is as this call begins, and carried with her
+    // wherever a push moves her (`resolveAmong`'s `stepAt`).
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
     // Over the colliders that can reach her while she stays within
     // `RESOLVE_REACH` of here, in the full lists' order (`gatherNear`) — and,
@@ -3596,6 +3648,23 @@ export class CollisionWorld {
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } | null {
     const originX = position.x;
     const originZ = position.z;
+    // **The step's reach, in the column she is in now** (#842). `stepHere` was
+    // asked where this call began, and a push moves her. On a flat park the
+    // reach is the same `y` a push away. On the sphere it is a distance from
+    // the planet's centre, and a push of `s` towards the middle stands that
+    // radius `s · tan θ` higher in `y` (`carryReference`). A top is a radius
+    // too, so comparing the two `y`s across columns is wrong by the planet's
+    // fall between them. Seed 14's wooden wall at (-55.1, -8.9), 0.587 m over
+    // where she meets it: at 30 fps, sprinting, the reach was asked where her
+    // stride took her, and the L's taller arm then pushed her 0.22 m back
+    // towards the middle. Read there, the reach's `y` stood 2 mm under the top,
+    // which went solid with her inside it. She was pushed out along the face
+    // to where it stands 0.5905 m, and hopped (check:solids clause 9). Carried
+    // there, the same reach clears that top by 0.034 m
+    // (test/collision/stepReachCarried.test.ts). Unmoved, or with no reach at
+    // all, it is `stepHere` itself.
+    const stepAt = (): number =>
+      stepHere === -Infinity || (position.x === originX && position.z === originZ) ? stepHere : carryReference(originX, originZ, stepHere, position.x, position.z);
     let strayed = false;
     let clearedAny = false;
     let escorting = false;
@@ -3640,7 +3709,7 @@ export class CollisionWorld {
         const minimum = circle.radius + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
-        const contact = contactWith(circle, position, clearance, stepHere, moverHeight, feetY);
+        const contact = contactWith(circle, position, clearance, stepAt(), moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
@@ -3677,7 +3746,7 @@ export class CollisionWorld {
         const minimum = wall.halfThickness + radius;
         const distanceSquared = dx * dx + dz * dz;
         if (distanceSquared >= minimum * minimum) continue; // not overlapping at all
-        const contact = contactWith(wall, position, clearance, stepHere, moverHeight, feetY);
+        const contact = contactWith(wall, position, clearance, stepAt(), moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
@@ -3709,7 +3778,7 @@ export class CollisionWorld {
         const reading = readBox(box, sectionX(box, position.x, sectionY), sectionZ(box, position.z, sectionY));
         const depth = box.rounding + radius - reading.distance + reading.inside;
         if (depth <= 0) continue; // not overlapping at all
-        const contact = contactWith(box, position, clearance, stepHere, moverHeight, feetY);
+        const contact = contactWith(box, position, clearance, stepAt(), moverHeight, feetY);
         if (contact === 'absent' || contact === 'stepped') continue;
         if (contact === 'cleared') {
           clearedAny = true; // over its footprint, but jumped clear above it
