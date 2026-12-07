@@ -5,6 +5,7 @@
  * that the two engines meet the same shapes. Then a smoke walk.
  */
 import '../headless-canvas.mjs';
+import './rapier-node.mts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { buildHeadlessPark } from '../park-harness.mts';
@@ -61,11 +62,12 @@ park.world.collision.forEachRawSolid((raw) => {
   const hit = down(x, z, top + 0.05);
   if (hit === null) return;
   topN += 1;
-  const err = Math.abs(hit - top);
+  // A hit above the top is another solid overlapping this one; a hit below is a missing top.
+  const err = Math.max(0, top - hit);
   if (err > 0.03) { topBad += 1; if (worst.length < 6) worst.push(`${raw.shape} ${s.kind || '?'} at (${x.toFixed(1)}, ${z.toFixed(1)}): top ${top.toFixed(3)}, hit ${hit.toFixed(3)}`); }
   topWorst = Math.max(topWorst, err);
 });
-console.log(`solid tops: ${topN} checked, ${topBad} off by >3 cm, worst ${topWorst.toFixed(4)} m`);
+console.log(`solid tops: ${topN} checked, ${topBad} lower than drawn by >3 cm, worst ${topWorst.toFixed(4)} m`);
 for (const w of worst) console.log('  ', w);
 
 // 2b. walk layers everywhere (decks, platforms, interiors): around random solids

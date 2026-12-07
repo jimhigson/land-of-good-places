@@ -64,3 +64,17 @@ Survivors of a migration: Collision.ts registration/grid/planner queries
 resolve + 9 gravity.ts functions), NavGrid lattice, dismount put-down rule.
 Risk: player on Rapier while NPCs/lattice/put-down keep the old model = two
 definitions of "solid"/"step".
+
+### Prototype build notes
+- Rapier in the headless park: `headless-canvas.mjs` stubs a `window` with no
+  `performance`, and Rapier's WASM reads the clock through
+  `window.performance.now()` — every `World.step` hit `unreachable`. Fixed in
+  `scripts/spike/rapier-node.mts`.
+- Train riders are parked at 1e5 m (`RIDER_AWAY`): extents must skip movers,
+  or the layer grid tries to allocate 12 GB.
+- World build (seed 5, all spaces): 3804 solids -> 5551 convex pieces, 144k
+  ground cells, ~0.7M layer triangles, 512 edge pieces; 3.8 s with 0.2 m layer
+  pitch everywhere, 20 s with 5 cm indoors (for the lobby's 0.1-0.16 m arc
+  treads). verify-world: ground 3/2448 bare points >3 cm off; solid tops 0/2937
+  lower than drawn; walk layers 13/2808 off (lobby arc treads: Rapier `castRay`
+  misses a tread that `intersectionsWithRay` reports — unexplained, noted).

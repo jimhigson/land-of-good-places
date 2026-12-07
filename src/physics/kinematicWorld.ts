@@ -58,6 +58,8 @@ export interface KinematicWorldStats {
   layerTriangles: number;
   groundCells: number;
   edgePieces: number;
+  /** Hull points that came out non-finite (a solid with no readable top or base there). */
+  unbuildable: number;
   buildMs: number;
 }
 
@@ -92,7 +94,7 @@ export class KinematicWorld {
     this.collision = collision;
     this.surfaces = surfaces;
     this.world = new R.World({ x: 0, y: 0, z: 0 });
-    this.stats = { solids: 0, pieces: 0, layerTriangles: 0, groundCells: 0, edgePieces: 0, buildMs: 0 };
+    this.stats = { solids: 0, pieces: 0, layerTriangles: 0, groundCells: 0, edgePieces: 0, unbuildable: 0, buildMs: 0 };
 
     // --- solids, and the extent of each space they stand in
     const extents = new Map<string, { minX: number; maxX: number; minZ: number; maxZ: number }>();
@@ -202,6 +204,10 @@ export class KinematicWorld {
         bz = pz + s.shearZ * (base - s.axisY);
       }
       if (top <= base + 1e-3) return;
+      if (![bx, base, bz, tx, top, tz].every(Number.isFinite)) {
+        this.stats.unbuildable += 1;
+        return;
+      }
       any = true;
       pts.push(bx, base, bz, tx, top, tz);
     };
@@ -251,8 +257,11 @@ export class KinematicWorld {
   private buildLayers(space: string, minX: number, maxX: number, minZ: number, maxZ: number): void {
     // Where each layer is, coarsely: its extent, so the fine pass asks only there.
     const found = new Map<number, { minX: number; maxX: number; minZ: number; maxZ: number }>();
-    for (let x = minX; x <= maxX; x += LAYER_COARSE) {
-      for (let z = minZ; z <= maxZ; z += LAYER_COARSE) {
+    // Indoors a stair's tread (the lobby's arc treads) is narrower than the park's pitch.
+    const pitch = space === SPACE_GARDEN ? LAYER_PITCH : LAYER_PITCH / 4;
+    const coarse = space === SPACE_GARDEN ? LAYER_COARSE : pitch;
+    for (let x = minX; x <= maxX; x += coarse) {
+      for (let z = minZ; z <= maxZ; z += coarse) {
         if (spaceAt(x, z) !== space) continue;
         this.surfaces.forEachLayerAt(x, z, (source) => {
           const e = found.get(source) ?? { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
@@ -265,15 +274,15 @@ export class KinematicWorld {
       }
     }
     for (const [source, e] of found) {
-      const x0 = Math.max(minX, e.minX - LAYER_COARSE);
-      const z0 = Math.max(minZ, e.minZ - LAYER_COARSE);
-      const nx = Math.ceil((Math.min(maxX, e.maxX + LAYER_COARSE) - x0) / LAYER_PITCH) + 1;
-      const nz = Math.ceil((Math.min(maxZ, e.maxZ + LAYER_COARSE) - z0) / LAYER_PITCH) + 1;
+      const x0 = Math.max(minX, e.minX - coarse);
+      const z0 = Math.max(minZ, e.minZ - coarse);
+      const nx = Math.ceil((Math.min(maxX, e.maxX + coarse) - x0) / pitch) + 1;
+      const nz = Math.ceil((Math.min(maxZ, e.maxZ + coarse) - z0) / pitch) + 1;
       const grid = new Float32Array(nx * nz).fill(Number.NaN);
       for (let i = 0; i < nx; i += 1) {
-        const x = x0 + i * LAYER_PITCH;
+        const x = x0 + i * pitch;
         for (let k = 0; k < nz; k += 1) {
-          const z = z0 + k * LAYER_PITCH;
+          const z = z0 + k * pitch;
           if (spaceAt(x, z) !== space) continue;
           this.surfaces.forEachLayerAt(
             x,
@@ -281,7 +290,7 @@ export class KinematicWorld {
             (_source, height) => {
               const at = i * nz + k;
               const was = grid[at] as number;
-              if (Number.isNaN(was) || height > was) grid[at] = height;
+              if (Number.isFinite(height) && (Number.isNaN(was) || height > was)) grid[at] = height;
             },
             source,
           );
@@ -295,20 +304,20 @@ export class KinematicWorld {
         let v = index[at] as number;
         if (v < 0) {
           v = vertices.length / 3;
-          vertices.push(x0 + i * LAYER_PITCH, grid[at] as number, z0 + k * LAYER_PITCH);
+          vertices.push(x0 + i * pitch, grid[at] as number, z0 + k * pitch);
           index[at] = v;
         }
         return v;
       };
+      const has = (i: number, k: number): boolean => !Number.isNaN(grid[i * nz + k] as number);
+      // Each cell's two triangles, each wherever its own three corners are on
+      // the layer — so a diagonal edge keeps half its cells.
       for (let i = 0; i + 1 < nx; i += 1) {
         for (let k = 0; k + 1 < nz; k += 1) {
-          if (Number.isNaN(grid[i * nz + k] as number) || Number.isNaN(grid[(i + 1) * nz + k] as number)) continue;
-          if (Number.isNaN(grid[i * nz + k + 1] as number) || Number.isNaN(grid[(i + 1) * nz + k + 1] as number)) continue;
-          const a = vertex(i, k);
-          const b = vertex(i + 1, k);
-          const c = vertex(i + 1, k + 1);
-          const d = vertex(i, k + 1);
-          indices.push(a, c, b, a, d, c);
+          if (has(i, k) && has(i + 1, k + 1) && has(i + 1, k)) indices.push(vertex(i, k), vertex(i + 1, k + 1), vertex(i + 1, k));
+          if (has(i, k) && has(i, k + 1) && has(i + 1, k + 1)) indices.push(vertex(i, k), vertex(i, k + 1), vertex(i + 1, k + 1));
+          if (!has(i, k) && has(i + 1, k) && has(i, k + 1) && has(i + 1, k + 1)) indices.push(vertex(i + 1, k), vertex(i, k + 1), vertex(i + 1, k + 1));
+          if (!has(i + 1, k + 1) && has(i, k) && has(i + 1, k) && has(i, k + 1)) indices.push(vertex(i, k), vertex(i, k + 1), vertex(i + 1, k));
         }
       }
       if (indices.length === 0) continue;

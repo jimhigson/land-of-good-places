@@ -2,6 +2,7 @@
  * SPIKE: seed 5's park in Node, and the same park as a Rapier world.
  */
 import '../headless-canvas.mjs';
+import './rapier-node.mts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildHeadlessPark, type HeadlessPark } from '../park-harness.mts';
 import { KinematicWorld, type KinematicWorldOptions } from '../../src/physics/kinematicWorld.ts';
