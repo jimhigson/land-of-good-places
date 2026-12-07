@@ -188,7 +188,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/minigames/dodgems/arena.ts::FLAT_DISC::wire.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/dodgems/car.ts::FLAT_DISC::bumper.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/dodgems/plot.ts::FLAT_DISC::fleck.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
-  "src/minigames/dodgems/plot.ts::FLAT_DISC::floor.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/dodgems/plot.ts::FLAT_DISC::railRing.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/dodgems/plot.ts::FLAT_DISC::ring.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/dodgems/plot.ts::FLAT_DISC::wire.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },

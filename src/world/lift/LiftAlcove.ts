@@ -4,6 +4,7 @@ import {
   createLiftDial,
   createLiftDoors,
   createLiftFrame,
+  liftCarFloorOutline,
   type LiftDialHandle,
   type SlidingDoorsHandle,
 } from '../../art/models/hotelAssets';
@@ -57,6 +58,28 @@ export const CAR_DEPTH = 1.72;
 
 /** How far the dial stands proud of the architrave. */
 export const DIAL_STANDOFF = 0.3;
+
+/** Where the car stands and which way it faces, in the parent's metres. */
+function carPlacement(wallX: number, wallZ: number, yaw: number): { x: number; z: number; yaw: number } {
+  return { x: wallX - Math.sin(yaw) * CAR_DEPTH, z: wallZ - Math.cos(yaw) * CAR_DEPTH, yaw };
+}
+
+/**
+ * **Where the car's floor plate lies, in the parent's plan**: its outline as
+ * `[x, z]` corners, for a floor the alcove hangs in to leave a hole the plate
+ * fills exactly. The plate's top and the floor's top are both at y 0, so a
+ * floor that runs on under it shares its plane and flickers.
+ */
+export function liftCarFloorFootprint(
+  options: Pick<LiftAlcoveOptions, 'wallX' | 'wallZ' | 'yaw'>,
+): (readonly [number, number])[] {
+  const car = carPlacement(options.wallX, options.wallZ, options.yaw);
+  const cos = Math.cos(car.yaw);
+  const sin = Math.sin(car.yaw);
+  // `rotation.y = yaw`, as the constructor sets it: x' = x cos + z sin,
+  // z' = −x sin + z cos.
+  return liftCarFloorOutline().map(([x, z]) => [car.x + x * cos + z * sin, car.z - x * sin + z * cos] as const);
+}
 
 /**
  * The dial's pivot height. Over the doors and under the ceiling: the frame is
@@ -114,8 +137,9 @@ export class LiftAlcove {
 
     // The car, at the back of the alcove, open side facing the room.
     const car = createLiftCar();
-    car.root.position.set(wallX - outX * CAR_DEPTH, 0, wallZ - outZ * CAR_DEPTH);
-    car.root.rotation.y = yaw;
+    const placement = carPlacement(wallX, wallZ, yaw);
+    car.root.position.set(placement.x, 0, placement.z);
+    car.root.rotation.y = placement.yaw;
     this.root.add(car.root);
 
     // The architrave, plugging the wall gap.

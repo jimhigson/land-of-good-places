@@ -175,7 +175,7 @@ question asked is whether the bytes still match.
 | `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 707 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 1 node, 25 590 triangles, a 512² grain and normal map (#48) |
 | `castle.glb` | `npm run blend:castle` | 128 KB | the castle interior, batch 1 — 23 nodes, 4 342 triangles |
 | `gateArch.glb` | `pnpm run blend:gate-arch` | 63 KB | the park's entrance arch — 5 nodes, 2 492 triangles |
-| `reptileHouse.glb` | `pnpm run blend:reptile-house` | 250 KB | the Reptile House's exterior, "Sunny" — 13 nodes, 10 680 triangles |
+| `reptileHouse.glb` | `pnpm run blend:reptile-house` | 260 KB | the Reptile House's exterior, "Sunny" — 12 nodes, 10 424 triangles |
 | `reptileCases.glb` | `pnpm run blend:reptile-cases` | 154 KB | the Reptile House's enclosure masonry — 16 nodes, 5 674 triangles |
 | `reptilePlants.glb` | `pnpm run blend:reptile-plants` | 171 KB | the Reptile House's plant kit — 23 nodes, 5 518 triangles |
 | `reptileCreatures.glb` | `pnpm run blend:reptile-creatures` | 124 KB | the Reptile House's creature parts — 13 nodes, 4 452 triangles |
@@ -343,7 +343,14 @@ building should be snake-themed too."*
 `reptile_house_export.py` → `src/art/assets/reptileHouse.glb` →
 `reptileHouseGlb.ts`, by `pnpm run blend:reptile-house`. Renders:
 `art/renders/reptile-house/{iso,door,head,back}.png`, by
-`pnpm run render:reptile-house`. 12 nodes, 10 102 triangles, 255 408 bytes.
+`pnpm run render:reptile-house`. 12 nodes, 10 424 triangles, 260 464 bytes.
+
+**The porthole panes are closed discs**, 0.03 m thick (`PORTHOLE_PANE_THICKNESS`),
+their outer face where the old single-faced pane was (December 2026). The pane
+used to be one polygon listed twice, once each way round; `Part.emit`'s
+`mesh.validate()` dropped the second as a duplicate and `recalc_face_normals`
+faced each lone disc whichever way it chose, so from most bearings a few
+portholes showed an empty ring. +336 triangles.
 
 Origin on the ground at the building's centre, facing **+Z** (the door and
 the head face +Z; the plot is `cameraFacing`). Measured on the built mesh,

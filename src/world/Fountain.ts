@@ -14,6 +14,7 @@ import { FOUNTAIN_RIM_COLLIDER_HALF } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { pinkStoneTexture } from '../core/textures';
 import { toonMaterial } from '../art/style/materials';
+import { revolvedSolid } from '../art/style/shapes';
 import { createRipikaStatue, type RipikaStatueHandle } from '../art/models/ripikaStatue';
 import type { SightlineOccluder } from './FoliageFade';
 import {
@@ -101,6 +102,10 @@ const RIM_TUBE = 0.22;
 const RIM_CREST_CENTRE = 1.05;
 /** …so its top, where a child lands on the rim, is here. One owner for the mesh and the solid. */
 const RIM_CREST = RIM_CREST_CENTRE + RIM_TUBE;
+/** The basin wall rises to the crest's centre line, inside the torus. */
+const BASIN_WALL_TOP = RIM_CREST_CENTRE;
+/** The basin floor, under the water. */
+const BASIN_FLOOR_TOP = 0.16;
 
 /** The central column's foot, the widest it gets. */
 const COLUMN_FOOT_RADIUS = 0.62;
@@ -150,6 +155,8 @@ export class Fountain implements GameSystem {
   /** Centre of the fountain in world space. */
   readonly centre: Vector3;
   readonly rimRadius = FOUNTAIN_RIM_RADIUS;
+  /** The basin's inner wall, which is also where the water ends. */
+  private readonly basinInnerRadius = FOUNTAIN_RIM_RADIUS - 0.08;
   /** World Y of the water surface **at the fountain's centre** — see {@link waterSurfaceY}. */
   readonly waterLevel: number;
 
@@ -246,14 +253,36 @@ export class Fountain implements GameSystem {
     const trimMaterial = toonMaterial(PALETTE.stonePinkLight);
 
     // --- basin -----------------------------------------------------------
-    const basinWall = new Mesh(
-      new CylinderGeometry(this.rimRadius, this.rimRadius + 0.22, 1.05, 40, 1, true),
-      stoneMaterial,
+    // One closed solid: the sloping outer wall, the top (under the rim), the
+    // inner wall, and the floor. It used to be an open-ended cylinder plus a
+    // separate floor disc, which had no inner wall at all — looking over the
+    // near rim, the far wall was seen from behind and culled, and the grass
+    // showed through the water by the far side. The inner wall stands where
+    // the water ends, so the two meet at an edge rather than overlapping.
+    const basin = new Mesh(
+      revolvedSolid(
+        [
+          [0, 0],
+          [this.rimRadius + 0.22, 0],
+          [this.rimRadius, BASIN_WALL_TOP],
+          [this.basinInnerRadius, BASIN_WALL_TOP],
+          [this.basinInnerRadius, BASIN_FLOOR_TOP],
+          [0, BASIN_FLOOR_TOP],
+        ],
+        40,
+        {
+          // The stone's courses run at the same heights inside and out.
+          vAt: (_radius, y) => y / BASIN_WALL_TOP,
+          // Edge 4 runs across the floor, which is painted, not coursed.
+          materialOf: (edge) => (edge === 4 ? 1 : 0),
+        },
+      ),
+      [stoneMaterial, toonMaterial(PALETTE.stonePinkDark)],
     );
-    basinWall.position.y = 0.52;
-    basinWall.castShadow = true;
-    basinWall.receiveShadow = true;
-    this.group.add(basinWall);
+    basin.name = 'fountain-basin';
+    basin.castShadow = true;
+    basin.receiveShadow = true;
+    this.group.add(basin);
 
     const rim = new Mesh(new TorusGeometry(this.rimRadius + 0.06, RIM_TUBE, 10, 44), trimMaterial);
     rim.rotation.x = Math.PI / 2;
@@ -262,16 +291,8 @@ export class Fountain implements GameSystem {
     rim.receiveShadow = true;
     this.group.add(rim);
 
-    const floor = new Mesh(
-      new CylinderGeometry(this.rimRadius, this.rimRadius, 0.16, 40),
-      toonMaterial(PALETTE.stonePinkDark),
-    );
-    floor.position.y = 0.08;
-    floor.receiveShadow = true;
-    this.group.add(floor);
-
     // --- water -----------------------------------------------------------
-    this.waterGeometry = new RingGeometry(0.42, this.rimRadius - 0.08, 44, 7);
+    this.waterGeometry = new RingGeometry(0.42, this.basinInnerRadius, 44, 7);
     this.waterGeometry.rotateX(-Math.PI / 2);
     const positions = this.waterGeometry.getAttribute('position') as BufferAttribute;
     this.waterBase = Float32Array.from(positions.array);

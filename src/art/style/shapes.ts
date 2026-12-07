@@ -1,4 +1,5 @@
-import { ExtrudeGeometry, Shape, type BufferGeometry } from 'three';
+import { ExtrudeGeometry, LatheGeometry, Shape, Vector2, type BufferGeometry } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * Shared silhouettes. Anything that needs a real outline rather than a lump of
@@ -120,4 +121,68 @@ function normalizeTo(
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
   return { x: from.x + (dx / length) * distance, y: from.y + (dy / length) * distance };
+}
+
+/**
+ * A **closed** solid of revolution about +Y: a ring wall, a basin, a rink's
+ * skirt — anything round that a child can see from the inside as well as the
+ * outside.
+ *
+ * `profile` is the solid's cross-section in `(radius, y)`, listed
+ * **anticlockwise** (radius to the right, y up: up the outside, in across the
+ * top, down the inside, out along the bottom) and closed implicitly from the
+ * last point back to the first. Each edge becomes its own band of faces, so
+ * every corner of the profile stays a sharp crease rather than being smoothed
+ * into its neighbours, and every face's front is on the outside of the solid.
+ *
+ * Why this exists: an open `CylinderGeometry` has only its outer face, and a
+ * camera that looks *into* the thing over its near rim meets the far wall from
+ * behind, where it is culled — the fountain basin and the dodgems rink both
+ * showed the ground through their own far walls that way. A closed profile
+ * cannot: the inner wall is a face of its own.
+ *
+ * `vAt(radius, y)` sets the texture's `v` at a profile point (`u` runs once
+ * round, as on a cylinder, starting at +Z), so a coursed texture can run at the
+ * same heights inside and out. `materialOf(edge)` puts edge `i` (from point `i`
+ * to point `i + 1`) in a material group, for a solid whose floor and wall are
+ * painted differently; without it the whole solid is group 0.
+ */
+export function revolvedSolid(
+  profile: readonly (readonly [number, number])[],
+  segments: number,
+  options: {
+    readonly vAt?: (radius: number, y: number) => number;
+    readonly materialOf?: (edge: number) => number;
+  } = {},
+): BufferGeometry {
+  const byMaterial = new Map<number, BufferGeometry[]>();
+  for (let i = 0; i < profile.length; i += 1) {
+    const [r0, y0] = profile[i]!;
+    const [r1, y1] = profile[(i + 1) % profile.length]!;
+    // An edge lying on the axis sweeps no area at all.
+    if (r0 === 0 && r1 === 0) continue;
+    const band = new LatheGeometry([new Vector2(r0, y0), new Vector2(r1, y1)], segments);
+    if (options.vAt) {
+      const uv = band.getAttribute('uv');
+      const position = band.getAttribute('position');
+      for (let k = 0; k < uv.count; k += 1) {
+        const x = position.getX(k);
+        const z = position.getZ(k);
+        uv.setY(k, options.vAt(Math.hypot(x, z), position.getY(k)));
+      }
+    }
+    const material = options.materialOf?.(i) ?? 0;
+    const list = byMaterial.get(material) ?? [];
+    list.push(band);
+    byMaterial.set(material, list);
+  }
+  const materials = [...byMaterial.keys()].sort((a, b) => a - b);
+  const merged = materials.map((m) => mergeGeometries(byMaterial.get(m)!, false));
+  const solid = mergeGeometries(merged, true);
+  // `mergeGeometries` numbers the groups 0, 1, 2… in input order; give each
+  // one back the material it was asked for.
+  solid.groups.forEach((group, index) => {
+    group.materialIndex = materials[index]!;
+  });
+  return solid;
 }
