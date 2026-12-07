@@ -199,6 +199,8 @@ PORTHOLE_DEPTH = 0.26
 #: How far the frame's outer face stands proud of the wall.
 PORTHOLE_PROUD = 0.22
 PORTHOLE_SEGMENTS = 10
+#: A pane is a thin closed disc, not a single face: see `build_house`.
+PORTHOLE_PANE_THICKNESS = 0.03
 
 # -------------------------------------------------------------------- head
 
@@ -464,13 +466,17 @@ def build_house(coll):
         (PORTHOLE_R_IN, PORTHOLE_DEPTH * 0.5),
     ]
     rv, rf = revolve(ring_profile, PORTHOLE_SEGMENTS)
-    # A pane: a disc just inside the ring, set back from its outer face.
+    # A pane: a thin closed disc just inside the ring, set back from its outer
+    # face, its outer face where the single-faced pane used to be.
+    #
+    # It was one polygon listed twice, once each way round, meant as a
+    # two-sided pane. `Part.emit`'s `mesh.validate()` drops the second as a
+    # duplicate, and `recalc_face_normals` then faces each lone disc whichever
+    # way it likes — so some portholes showed their pane and some showed an
+    # empty ring, depending on the bearing. A closed disc has an outside on
+    # both faces, so it is seen from every side.
     pane_r = PORTHOLE_R_IN + 0.04
-    pv = [
-        (pane_r * math.cos(s * TAU / PORTHOLE_SEGMENTS), pane_r * math.sin(s * TAU / PORTHOLE_SEGMENTS), 0.0)
-        for s in range(PORTHOLE_SEGMENTS)
-    ]
-    pf = [tuple(range(PORTHOLE_SEGMENTS)), tuple(range(PORTHOLE_SEGMENTS - 1, -1, -1))]
+    pv, pf = tube(pane_r, PORTHOLE_PANE_THICKNESS, PORTHOLE_SEGMENTS, z0=-PORTHOLE_PANE_THICKNESS)
     frames = []
     for t in PORTHOLE_TURNS:
         p, _, angle = helix_at(t)

@@ -8,6 +8,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  Path,
   Quaternion,
   Shape,
   SphereGeometry,
@@ -67,6 +68,7 @@ import {
   INTERIOR_DOOR_MIN_X,
   LIFT_DOOR_MAX_Z,
   LIFT_DOOR_MIN_Z,
+  CASTLE_LIFT_ALCOVE,
   LIFT_SHAFT,
   ROOF_PAVILION_HALF_X,
   ROOF_PAVILION_HALF_Z,
@@ -82,6 +84,7 @@ import {
   TOWER_HEIGHT,
 } from './layout';
 import { SLIDE_PLAN } from '../slide/plan';
+import { liftCarFloorFootprint } from '../lift/LiftAlcove';
 import { CHUTE_ENVELOPE, SlideRide } from './SlideRide';
 
 /** Decoration that takes light but is not worth a slot in the shadow pass. */
@@ -252,6 +255,20 @@ function outerZ(plan: ShellPlan): number {
   return plan.halfZ + HALF_WALL;
 }
 
+/** The lift alcove's floor, out to the wall's outer face, less the car's floor plate. */
+function liftAlcoveFloor(wallOuterX: number): Shape {
+  const floor = planRect(LIFT_SHAFT.minX, wallOuterX, LIFT_SHAFT.minZ, LIFT_SHAFT.maxZ);
+  const footprint = liftCarFloorFootprint(CASTLE_LIFT_ALCOVE);
+  const hole = new Path();
+  footprint.forEach(([x, z], index) => {
+    if (index === 0) hole.moveTo(x, -z);
+    else hole.lineTo(x, -z);
+  });
+  hole.closePath();
+  floor.holes.push(hole);
+  return floor;
+}
+
 function buildDeck(plan: ShellPlan, deck: number): Mesh {
   const ox = outerX(plan);
   const oz = outerZ(plan);
@@ -274,11 +291,15 @@ function buildDeck(plan: ShellPlan, deck: number): Mesh {
   //
   // **The roof deck is cut back to where its curtain wall begins** (#467) —
   // see {@link roofDeckShapes}. Everything else is the plain slab.
+  //
+  // **And it stops where the car's own floor plate begins.** The plate's top
+  // is at y 0 like the deck's, so with the alcove floor running on under it
+  // the two shared a plane over 5.3 m² on every storey and flickered — the
+  // car's wood floor came and went in flagstone specks. The plate's outline,
+  // read off the asset, is cut out of the alcove floor, so the two butt.
   const isRoof = plan.holes && deck === TOP_DECK;
   const plate = isRoof ? roofDeckShapes(plan) : [slab];
-  const shapes = plan.holes
-    ? [...plate, planRect(LIFT_SHAFT.minX, -ox, LIFT_SHAFT.minZ, LIFT_SHAFT.maxZ)]
-    : plate;
+  const shapes = plan.holes ? [...plate, liftAlcoveFloor(-ox)] : plate;
 
   // `plan.holes` is true only for the interior — the facade out in the garden
   // is a solid block and takes none of this. The roof terrace is genuinely
@@ -1152,11 +1173,24 @@ const DOOR_CENTRE_X = (ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2;
 const DOOR_ARCH_RADIUS = (ENTRANCE_MAX_X - ENTRANCE_MIN_X) / 2 + 0.4;
 const DOOR_ARCH_TUBE = 0.42;
 
-/** Width of the stone band framing a cruiser window, and how deep it stands. */
+/** Width of the stone band framing a cruiser window. */
 const SURROUND_BAND = 0.55;
-const SURROUND_DEPTH = 0.3;
-/** How far a surround block bites into the wall, so it never floats off it. */
-const SURROUND_BITE = 0.08;
+/**
+ * How far the surround stands proud of the wall face: the lintel and every
+ * other quoin up a jamb, the shallow quoins between them, and the deeper sill.
+ *
+ * **Every block starts on the wall face; none bites into it.** They used to be
+ * 8 cm deeper and sunk 8 cm into the wall "so it never floats off it" — which
+ * put each jamb's side on the window opening's own side for those 8 cm, and
+ * the sill's top on the opening's floor, and the lintel's underside on its
+ * ceiling: the same plane, both facing out, and the stone flickered in stripes
+ * right where a Sky Cruiser rider passes through. A block whose back face is
+ * the wall face cannot float off it either. The outer faces are where they
+ * always were, so the cruiser's clearance does not move.
+ */
+const SURROUND_PROUD = 0.22;
+const SURROUND_PROUD_SHALLOW = 0.136;
+const SURROUND_SILL_PROUD = 0.31;
 /** Nominal height of one quoin up a jamb. */
 const SURROUND_COURSE = 0.62;
 
@@ -1316,7 +1350,8 @@ function buildCruiserWindows(plan: ShellPlan): Group {
       [side * innerX, -side], // inner face, standing into the courtyard
     ];
     for (const [faceX, out] of faces) {
-      const x = faceX + out * (SURROUND_DEPTH / 2 - SURROUND_BITE);
+      // A block standing `proud` off this face: back on the face, front out.
+      const standing = (proud: number) => ({ x: faceX + (out * proud) / 2, sx: proud });
       const minZ = window.minZ - SURROUND_BAND;
       const maxZ = window.maxZ + SURROUND_BAND;
       const minY = WINDOW_SILL_Y - SURROUND_BAND;
@@ -1329,14 +1364,13 @@ function buildCruiserWindows(plan: ShellPlan): Group {
       const courses = Math.max(2, Math.round(runY / SURROUND_COURSE));
       const course = runY / courses;
       for (let i = 0; i < courses; i += 1) {
-        const proud = i % 2 === 0 ? SURROUND_DEPTH : SURROUND_DEPTH * 0.72;
+        const proud = i % 2 === 0 ? SURROUND_PROUD : SURROUND_PROUD_SHALLOW;
         const y = minY + course * (i + 0.5);
         for (const z of [minZ + SURROUND_BAND / 2, maxZ - SURROUND_BAND / 2]) {
           blocks.push({
-            x: faceX + out * (proud / 2 - SURROUND_BITE),
+            ...standing(proud),
             y,
             z,
-            sx: proud,
             sy: course * 0.92,
             sz: SURROUND_BAND,
           });
@@ -1345,18 +1379,16 @@ function buildCruiserWindows(plan: ShellPlan): Group {
 
       // Lintel over the top and a deeper sill under the bottom.
       blocks.push({
-        x,
+        ...standing(SURROUND_PROUD),
         y: maxY - SURROUND_BAND / 2,
         z: (minZ + maxZ) / 2,
-        sx: SURROUND_DEPTH,
         sy: SURROUND_BAND,
         sz: maxZ - minZ,
       });
       blocks.push({
-        x: faceX + out * (SURROUND_DEPTH * 1.3 / 2 - SURROUND_BITE),
+        ...standing(SURROUND_SILL_PROUD),
         y: minY + SURROUND_BAND / 2,
         z: (minZ + maxZ) / 2,
-        sx: SURROUND_DEPTH * 1.3,
         sy: SURROUND_BAND,
         sz: maxZ - minZ + SURROUND_BAND,
       });
@@ -1766,10 +1798,18 @@ function buildInteriorPorch(plan: ShellPlan, parent: Group): void {
   porch.position.set(0, 0, plan.halfZ + 1.4);
   parent.add(porch);
 
+  // **The mat butts the deck; it does not lie on it.** It used to be 4.2 m
+  // deep, centred here, which ran it 0.7 m back through the doorway and over
+  // the deck slab: two top faces at y 0 on the same 8.3 m², which flickered in
+  // stripes across the threshold. It now starts at the slab's outer edge and
+  // keeps the old outer edge.
+  const matFrom = outerZ(plan) - porch.position.z;
+  const matTo = 2.1;
   const mat = castAndReceive(
-    new Mesh(new BoxGeometry(9, 0.12, 4.2), softMaterial(PALETTE.stonePinkLight, 0.86)),
+    new Mesh(new BoxGeometry(9, 0.12, matTo - matFrom), softMaterial(PALETTE.stonePinkLight, 0.86)),
   );
-  mat.position.y = -0.06;
+  mat.name = 'interior-porch-mat';
+  mat.position.set(0, -0.06, (matFrom + matTo) / 2);
   porch.add(mat);
 
   // **See-through** (QA on #743): from the game's camera this roof stands
