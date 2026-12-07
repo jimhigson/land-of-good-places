@@ -105,7 +105,8 @@
  * ```
  *
  * A near 3 m tap on every frame from 2 to 1300 (one tap per run of six
- * frames, six runs offset by a frame), seed 5 restart 20, this Mac, 7 Dec 2026.
+ * frames, six runs offset by a frame), seed 5 restart 20, this Mac, Node 26.14
+ * and 25.6 alike, 7 Dec 2026.
  * On the old setup, 13 of the 1299 were late: frames 334 to 346, all in
  * `rolling-in`, and frame 337 set off on frame 3 exactly as CI's did. The other
  * 1286 were on time. With no bus, 0 of the 1299 were late.
