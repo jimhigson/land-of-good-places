@@ -2886,7 +2886,13 @@ if (inPart('park')) {
             if (!inFromEdge) continue;
             // Beside the platform: straight off it there, she is on it.
             if (stop && !stop.covers(x + acrossX * 2.2, z + acrossZ * 2.2)) continue;
-            if (collision.deepestSolidOverlap(new Vector3(x, top, z), PLAYER_RADIUS, 0, undefined, KID_HEIGHT, top) > 0.01) continue;
+            // Clear as she comes down onto it: she is put there 5 cm up, in
+            // the air, where the next step of a stepped top is a body to her
+            // (`Collision.ts`'s `stairStep`, on her feet only). Asked on her
+            // feet, a place on seed 10's engine 0.58 m into the cab beside it
+            // read as clear, and the cab put her off the engine before she
+            // landed. In the air it is the same question `main` asks.
+            if (collision.deepestSolidOverlap(new Vector3(x, top, z), PLAYER_RADIUS, 0, undefined, KID_HEIGHT, top, false, top, undefined, false) > 0.01) continue;
             // And room over her all the way off it to the platform (under a
             // canopy, a jump is capped: it asks less, and says so below).
             let headroom = true;
