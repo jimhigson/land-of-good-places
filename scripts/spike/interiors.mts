@@ -13,9 +13,24 @@
  */
 import { setup, RAPIER, rng } from './setup.mts';
 import { TodayBody, RapierBody, oneAtATime, clearStart, bodyDepth, IN_SOMETHING, Restless, type Body } from './bodies.mts';
-import { spaceAt } from '../../src/world/spaces.ts';
+import { spaceAt, HOTEL_ROOM_Z } from '../../src/world/spaces.ts';
+import { circleBoundary, type ParkBoundary } from '../../src/world/boundary.ts';
+import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
+import { castleFloorBounds } from '../../src/world/building/floorBounds.ts';
+import { HOTEL_ORIGIN_X, HOTEL_PLAY_RADIUS } from '../../src/core/constants.ts';
+import { ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_PLAY_RADIUS } from '../../src/world/arcade/layout.ts';
+import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_PLAY_RADIUS } from '../../src/world/library/layout.ts';
+import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_HOUSE_PLAY_RADIUS } from '../../src/world/reptileHouse/layout.ts';
 
-const { park, kw } = await setup();
+// The rooms' leashes — what `setPlayBounds` binds her to in each — so both
+// engines are held in the room the way the game holds her.
+const leash = new Map<string, ParkBoundary>();
+for (const floor of CASTLE_FLOORS) leash.set(floor.space, castleFloorBounds(floor));
+for (const [space, roomZ] of HOTEL_ROOM_Z) leash.set(space, circleBoundary(HOTEL_PLAY_RADIUS, HOTEL_ORIGIN_X, roomZ));
+leash.set('arcade', circleBoundary(ARCADE_PLAY_RADIUS, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z));
+leash.set('library', circleBoundary(LIBRARY_PLAY_RADIUS, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z));
+leash.set('reptileHouse', circleBoundary(REPTILE_HOUSE_PLAY_RADIUS, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z));
+const { park, kw } = await setup({ rooms: [...leash.values()] });
 const collision = park.world.collision;
 const sample = park.sample;
 const floorAt = (x: number, z: number): number => sample(x, z, sample(x, z, 1e6) + 0.1);
@@ -40,8 +55,11 @@ for (const [space, list] of [...anchors.entries()].sort(([a], [b]) => a.localeCo
   for (let tries = 0; tries < 400 && found < 12; tries += 1) {
     const [x, z] = list[Math.floor(pick() * list.length)] as [number, number];
     if (spaceAt(x, z) !== space) continue;
+    if (!leash.get(space)?.contains(x, z)) continue;
     const y = floorAt(x, z);
-    if (!Number.isFinite(y)) continue;
+    // A real floor: off the edge of a room the sampler answers the planet's
+    // middle (-220), which the game's play bounds keep her from reaching.
+    if (!Number.isFinite(y) || y < -100) continue;
     const near = collision.near(x, z, 3);
     if (!clearStart(near, x, z, y)) continue;
     starts.push({ space, x, z, y, seed: 1000 + starts.length });
@@ -62,6 +80,7 @@ for (const [name, make] of Object.entries(makers)) {
   for (const st of starts) {
     for (const fps of [60, 12]) {
       const dt = 1 / fps;
+      collision.setPlayBounds(leash.get(st.space) as ParkBoundary);
       const script = rng(st.seed);
       const body = make();
       body.place(st.x, st.y, st.z);

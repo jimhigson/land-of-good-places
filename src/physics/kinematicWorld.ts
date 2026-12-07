@@ -68,6 +68,8 @@ export interface KinematicWorldStats {
 export interface KinematicWorldOptions {
   /** The park's own edge; omitted, no edge walls. */
   readonly boundary?: ParkBoundary;
+  /** Each room's leash, as walls (`setPlayBounds`' circles, built as geometry). */
+  readonly rooms?: readonly ParkBoundary[];
   /** Leave out the walk layers (a flat test world). */
   readonly noLayers?: boolean;
   /** Leave out the ground height field (a flat test world: give `flatGroundY`). */
@@ -142,6 +144,7 @@ export class KinematicWorld {
 
     // --- the park's edge
     if (options.boundary) this.buildEdge(options.boundary);
+    for (const room of options.rooms ?? []) this.buildEdge(room, true);
 
     // The broad phase learns every collider on the first step.
     this.world.step();
@@ -368,7 +371,7 @@ export class KinematicWorld {
 
   // ------------------------------------------------------------------ the park's edge
 
-  private buildEdge(boundary: ParkBoundary): void {
+  private buildEdge(boundary: ParkBoundary, room = false): void {
     const outline = boundary.outline();
     for (let i = 0; i < outline.length; i += 1) {
       const [x1, z1] = outline[i] as readonly [number, number];
@@ -389,9 +392,11 @@ export class KinematicWorld {
         [x1 - (x2 - x1) * 0.02, z1 - (z2 - z1) * 0.02],
         [x2 + (x2 - x1) * 0.02, z2 + (z2 - z1) * 0.02],
       ] as const) {
-        const g = walkableGroundAt(x, z);
+        // A room's wall stands through every floor it has (interiors sit between -60 and +60).
+        const lo = room ? -60 : walkableGroundAt(x, z) - 5;
+        const hi = room ? 60 : walkableGroundAt(x, z) + EDGE_HEIGHT;
         for (const depth of [0, 1]) {
-          pts.push(x + ox * depth, g - 5, z + oz * depth, x + ox * depth, g + EDGE_HEIGHT, z + oz * depth);
+          pts.push(x + ox * depth, lo, z + oz * depth, x + ox * depth, hi, z + oz * depth);
         }
       }
       const desc = this.R.ColliderDesc.convexHull(new Float32Array(pts));

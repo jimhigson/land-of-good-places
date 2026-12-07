@@ -72,6 +72,7 @@ for (const [name, make] of Object.entries(makers)) {
   const examples: string[] = [];
   const exampleKinds = new Set<string>();
   const intoBy = new Map<string, number>();
+  const fellBy = new Map<string, number>();
   const started = performance.now();
   let steps = 0;
   for (const { view, raw, kind } of chosen) {
@@ -107,7 +108,11 @@ for (const [name, make] of Object.entries(makers)) {
           if (d.depth > worst) { worst = d.depth; worstWhat = d.what; }
           if (view.depthAt(body.x, body.z, body.feet + 0.5) > 0 && body.feet < view.topAt(body.x, body.z) - 0.05) centreIn = true;
         }
-        if (fellOff) { fell += 1; continue; }
+        if (fellOff) {
+          fell += 1;
+          fellBy.set(kind, (fellBy.get(kind) ?? 0) + 1);
+          continue;
+        }
         marches += 1;
         if (worst > IN_SOMETHING) {
           into += 1;
@@ -127,5 +132,6 @@ for (const [name, make] of Object.entries(makers)) {
   const ms = performance.now() - started;
   console.log(`${name}: ${marches} marches (${skipped} bearings skipped: no clear start; ${fell} fell off a floor, not read), ${into} went >5 cm into a solid (deepest ${deepest.toFixed(3)} m), ${through} had her centre inside the marched solid; ${steps} steps in ${ms.toFixed(0)} ms`);
   console.log(`   into, by what: ${[...intoBy.entries()].sort((p, q) => q[1] - p[1]).slice(0, 12).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+  console.log(`   fell off a floor, marching at: ${[...fellBy.entries()].sort((p, q) => q[1] - p[1]).slice(0, 12).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   for (const e of examples) console.log('   ', e);
 }

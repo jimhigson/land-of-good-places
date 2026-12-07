@@ -41,6 +41,7 @@ export interface Body {
 }
 
 const UPRIGHT = { x: 0, y: 1, z: 0 } as const;
+const AUTOSTEP_FROM_ENV = typeof process === 'undefined' ? 0 : Number(process.env.SPIKE_AUTOSTEP ?? 0);
 
 export class TodayBody implements Body {
   readonly name = 'today';
@@ -149,6 +150,8 @@ export class RapierBody implements Body {
       height: KID_HEIGHT,
       gravity: GRAVITY,
       jumpSpeed: JUMP_SPEED,
+      // `SPIKE_AUTOSTEP=0.62`: step up onto anything as high as today's step-up, without a jump.
+      ...(AUTOSTEP_FROM_ENV ? { autostep: AUTOSTEP_FROM_ENV } : {}),
       ...options,
     });
     const r = PLAYER_RADIUS;
