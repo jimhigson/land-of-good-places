@@ -30,6 +30,7 @@ import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import type { BridgeShape } from './bridgeShape';
 import { ARCH_SPAN_HALF, BRIDGE_FOUNDATION, COPING_LIFT, parapetLineOf } from './bridgeShape';
 import { BRIDGE_ROAD_BED_DROP } from './clearance';
+import { scratchGeo } from '../geo';
 import {
   CANONICAL_HALF_ACROSS,
   CANONICAL_LENGTH,
@@ -350,8 +351,9 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
   for (let i = 0; i < count; i += 1) {
     const g = (group[i] as number) * 3;
     a.set(sums[g] as number, sums[g + 1] as number, sums[g + 2] as number);
-    // A fan with no area at all (never, in a closed model): up, not NaN.
-    if (a.lengthSq() < 1e-20) a.set(0, 1, 0);
+    // A fan with no area at all (never, in a closed model): the ground's up
+    // there, not NaN.
+    if (a.lengthSq() < 1e-20) scratchGeo().setFromWorld(out[i * 3] as number, out[i * 3 + 1] as number, out[i * 3 + 2] as number).up(a);
     a.normalize();
     normals[i * 3] = a.x;
     normals[i * 3 + 1] = a.y;
