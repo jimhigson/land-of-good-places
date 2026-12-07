@@ -169,7 +169,7 @@ import v8 from 'node:v8';
 import { Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NAV_WARM_BUDGET_MS, NavGrid, TOP_REFERENCE } from '../src/world/NavGrid.ts';
-import { RouteScheduler, type RouteRequest } from '../src/world/routeScheduler.ts';
+import { ROUTE_PRIORITY, RouteRequest, RouteScheduler } from '../src/world/routeScheduler.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { Player } from '../src/entities/Player.ts';
 import { TapNavigator } from '../src/entities/TapNavigator.ts';
@@ -178,7 +178,8 @@ import { Parade } from '../src/entities/parade/Parade.ts';
 import { doorwayTapTarget } from '../src/entities/doorwayTap.ts';
 import { castleEntranceBand } from '../src/world/building/Building.ts';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../src/world/building/layout.ts';
-import { BUILDING_HALF_Z } from '../src/core/constants.ts';
+import { BUILDING_HALF_Z, PLAYER_ACCELERATION, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { ARRIVAL_CONTROL_AT, ARRIVAL_KID_COUNT } from '../src/world/entrance/ArrivalSequence.ts';
 import { CASTLE_MALL } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
 import { SPACE_GARDEN, spaceAt } from '../src/world/spaces.ts';
@@ -191,8 +192,8 @@ import type { FrameContext } from '../src/core/types.ts';
 import type { TapPoint } from '../src/core/input/PointerControls.ts';
 
 const MUTATE = process.env['NAV_FRAME_MUTATE'] ?? '';
-if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline') {
-  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync' and 'deadline'`);
+if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline' && MUTATE !== 'wait') {
+  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync', 'deadline' and 'wait'`);
 }
 
 /** The most CPU one frame may spend finding its way: see the header. */
@@ -313,18 +314,39 @@ interface Answer {
   readonly reachedGoal: boolean;
   readonly endY: number;
   readonly out: Float32Array;
+  /** Searches begun for it: more than one means it was begun again (see the wrapper below). */
+  readonly begins: number;
 }
 const answers: Answer[] = [];
 let compared = 0;
 let uncomparable = 0;
+/** Answers compared whose search had been begun again, the restarted path through `advanceRequest`. */
+let comparedRestarted = 0;
+/**
+ * Searches begun again, by why: another request took the grid's one search
+ * (`queuedFor` was not this request when it resumed: her tap pre-empting a
+ * companion), or the lattice changed under it (a patch or a relay bumped
+ * `generation`). `RouteScheduler.stats.restarts` is their sum.
+ */
+let restartedPreempted = 0;
+let restartedRelaid = 0;
 const mismatches: string[] = [];
 const scratch = new Float32Array(256 * 2);
-type GridInsides = { generation: number; latticeReady(): boolean };
+type GridInsides = { generation: number; latticeReady(): boolean; queuedFor: RouteRequest | null };
 const timedAdvance = navProto['advanceRequest'] as (...args: unknown[]) => unknown;
 navProto['advanceRequest'] = function (this: NavGrid, ...args: unknown[]): unknown {
   const request = args[0] as RouteRequest;
   const deadline = MUTATE === 'deadline' ? Infinity : (args[1] as number);
+  const begunBefore = request.begins;
+  const heldBy = (this as unknown as GridInsides).queuedFor;
   const answered = timedAdvance.call(this, request, deadline) as boolean;
+  // Begun again: it had a search before this call, and now has another. Not a
+  // new question (asking resets `begins` to 0), so either another request took
+  // the grid's search in between, or the lattice changed under it.
+  if (begunBefore > 0 && request.begins > begunBefore) {
+    if (heldBy !== request) restartedPreempted += 1;
+    else restartedRelaid += 1;
+  }
   if (answered && request.sample) {
     answers.push({
       grid: this,
@@ -336,6 +358,7 @@ navProto['advanceRequest'] = function (this: NavGrid, ...args: unknown[]): unkno
       reachedGoal: request.reachedGoal,
       endY: request.endY,
       out: request.out.slice(0, request.count * 2),
+      begins: request.begins,
     });
   }
   return answered;
@@ -355,6 +378,7 @@ const verifyAnswers = (): void => {
       const [gx, gz, gy] = answer.goal;
       const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, answer.sample, scratch);
       compared += 1;
+      if (answer.begins > 1) comparedRestarted += 1;
       let same = count === answer.count && answer.grid.lastRouteReachedGoal === answer.reachedGoal && Object.is(answer.grid.lastRouteEndY, answer.endY);
       for (let i = 0; same && i < count * 2; i += 1) same = Object.is(scratch[i], answer.out[i]);
       if (!same && mismatches.length < 5) {
@@ -385,6 +409,8 @@ if (world.entrance.arrival !== null || player.riding) {
   );
 }
 quietly(() => player.teleport(2, 6));
+/** Where every park tap is made from (see "Every tap from a standstill" above). */
+const parkSpot = player.position.clone();
 
 const herGrid = playerNavGrid(world);
 const routes = new RouteScheduler(NAV_WARM_BUDGET_MS);
@@ -416,6 +442,19 @@ const input = {
     return false;
   },
 };
+if (MUTATE === 'wait') {
+  // The bug the set-off clause exists for: the navigator stands her still
+  // until her route has landed, instead of walking her straight at the tap.
+  const proto = TapNavigator.prototype as unknown as { update(context: FrameContext): void };
+  const update = proto.update;
+  proto.update = function (this: TapNavigator, context: FrameContext): void {
+    if (this.routePending) {
+      (this as unknown as { input: typeof input }).input.setNavigationMove(0, 0);
+      return;
+    }
+    update.call(this, context);
+  };
+}
 const navigator = quietly(() => new TapNavigator(player, camera, input as never, herGrid, () => Infinity, sliced ? routes : null));
 navigator.throughDoorway = (x, y, z) => doorwayTapTarget(world.doorwayExits, x, y, z);
 const strides = new FrameStrides();
@@ -496,66 +535,142 @@ const frame = (between?: () => void, during?: () => void): void => {
 interface TapTrace {
   readonly what: string;
   readonly metres: number;
+  /** The world frame the tap landed between (it counts towards this one). */
+  readonly onFrame: number;
+  /** Standing still when tapped (`Player.isStandingStill`), clear of every solid by more than her first step. */
+  readonly fromRest: boolean;
+  readonly clear: boolean;
   setOff: number;
   routed: number;
 }
 const taps: TapTrace[] = [];
 
+/** Where she is put to stand before a tap: a fixed point, or a place the session put her once and recorded. */
+interface Spot {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/** Frames she stands at a tap's spot before it is made. Momentum is gone on the first (`teleportTo` clears it). */
+const SETTLE_FRAMES = 30;
 /**
- * A tap at a world point, between frames, and the frames after it until she
- * stops or `seconds` pass — recording when she set off and when her route
- * landed.
+ * Her own step on a tap's first frame, from a standstill: the walk accelerates
+ * at `PLAYER_ACCELERATION` and moves her at the speed it has reached,
+ * `PLAYER_ACCELERATION · dt²` — 3.19 mm at 120 Hz. A spot must be clear of
+ * every solid by more than this, so no wall can take the step away.
  */
-const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: number, y: number, z: number) => void = (tx, ty, tz) => navigator.navigateTo(tx, ty, tz)): TapTrace => {
-  const fromX = player.position.x;
-  const fromZ = player.position.z;
-  const trace: TapTrace = { what, metres: Math.hypot(x - fromX, z - fromZ), setOff: -1, routed: -1 };
+const FIRST_STEP = PLAYER_ACCELERATION * DT * DT;
+
+/**
+ * **A tap from a standstill, on a frame set by this script alone.** She is put
+ * at `spot` (her momentum cleared, the camera on her), stands
+ * {@link SETTLE_FRAMES} frames, is tapped *between* frames, and then walks for
+ * exactly `seconds`: never cut short by arriving, so the next tap's frame does
+ * not depend on when this one's route landed. Records when she set off (her own
+ * speed, see the header) and when her route landed.
+ *
+ * `how` makes the tap (`navigateTo` unless given); `beforeTap` runs between
+ * the last two frames of standing (a companion's question asked a frame before
+ * the tap); `during` runs in every frame of the walk, where a crowd child's
+ * update does.
+ */
+interface TapOptions {
+  readonly seconds?: number;
+  readonly how?: (x: number, y: number, z: number) => void;
+  readonly beforeTap?: () => void;
+  readonly during?: () => void;
+}
+const tapFrom = (what: string, spot: Spot | null, x: number, z: number, options: TapOptions = {}): TapTrace => {
+  const { seconds = 2.5, how = (tx: number, ty: number, tz: number) => navigator.navigateTo(tx, ty, tz), beforeTap, during } = options;
+  navigator.cancel();
+  if (spot) quietly(() => player.teleportTo(spot.x, spot.y, spot.z));
+  camera.snapTo(player.position);
+  for (let i = 1; i <= SETTLE_FRAMES; i += 1) frame(i === SETTLE_FRAMES ? beforeTap : undefined);
+  const trace: TapTrace = {
+    what,
+    metres: Math.hypot(x - player.position.x, z - player.position.z),
+    onFrame: frames.length + 1,
+    fromRest: player.isStandingStill,
+    clear: collision.isClearCircle(player.position.x, player.position.z, PLAYER_RADIUS + 2 * FIRST_STEP),
+    setOff: -1,
+    routed: -1,
+  };
   taps.push(trace);
-  frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z));
-  for (let i = 1; i <= Math.ceil(seconds / DT); i += 1) {
-    if (trace.setOff < 0 && Math.hypot(player.position.x - fromX, player.position.z - fromZ) > 1e-3) trace.setOff = i;
+  frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z), during);
+  const walk = Math.ceil(seconds / DT);
+  for (let i = 1; i <= walk; i += 1) {
+    if (trace.setOff < 0 && Math.hypot(player.velocity.x, player.velocity.z) * DT > 1e-3) trace.setOff = i;
     if (trace.routed < 0 && !navigator.routePending) trace.routed = i;
-    if (!navigator.isNavigating && i > 1) break;
-    frame();
+    if (i < walk) frame(undefined, during);
   }
   return trace;
 };
 
-const relativeTap = (what: string, dx: number, dz: number, seconds?: number): TapTrace =>
-  tapAndWalk(what, player.position.x + dx, player.position.z + dz, seconds);
+/** A park tap, from the park spot, `dx, dz` from it. */
+const parkTap = (what: string, dx: number, dz: number): TapTrace => tapFrom(what, parkSpot, parkSpot.x + dx, parkSpot.z + dz);
 
-// 1. Her lattice from cold — the cat-bus ride's work.
-for (let i = 0; i < 4000 && !routes.isWarm(herGrid); i += 1) frame();
-say(routes.isWarm(herGrid), `her park lattice was laid by the scheduler (${frames.length} frames)`);
-const buildsBefore = {
+// 1. Her lattice from cold (in the game, laid behind the cat-bus ride), and
+// then the rest of the ride: the first tap is on the frame the bus would have
+// handed her the controls, whatever the wall clock did to the slices.
+const COLD_FRAMES = Math.round(ARRIVAL_CONTROL_AT / DT);
+const buildsAt = (): { full: number; sliced: number; forced: number; patched: number; patchedCells: number } => ({
   full: NAV_GRID_BUILDS.full,
   sliced: NAV_GRID_BUILDS.sliced,
   forced: NAV_GRID_BUILDS.forced,
   patched: NAV_GRID_BUILDS.patched,
   patchedCells: NAV_GRID_BUILDS.patchedCells,
-};
-NAV_GRID_BUILDS.worstPatchMs = 0;
+});
+let laidIn = -1;
+let buildsBefore = buildsAt();
+for (let i = 0; i < COLD_FRAMES; i += 1) {
+  frame();
+  if (laidIn < 0 && routes.isWarm(herGrid)) {
+    laidIn = frames.length;
+    phase = 'until the hand-over';
+    buildsBefore = buildsAt();
+    NAV_GRID_BUILDS.worstPatchMs = 0;
+  }
+}
+say(
+  laidIn > 0,
+  `her park lattice was laid by the scheduler before the cat bus would have handed her the controls (${laidIn > 0 ? laidIn : 'not laid in'} of ${COLD_FRAMES} frames, ${ARRIVAL_CONTROL_AT} s)`,
+);
 
-// 2. Taps in the park.
+// 2. Taps in the park, every one from the park spot.
 phase = 'park taps';
-relativeTap('near, 3 m', 3, 0);
-relativeTap('near, 5 m', 0, -5);
-relativeTap('middling, 18 m', 15, 10);
-relativeTap('middling, 21 m', -20, 5);
-relativeTap('far, 67 m', 60, -30);
-relativeTap('far, 80 m', -70, 40);
+parkTap('near, 3 m', 3, 0);
+// Her tap takes her lattice from a companion's search: a pet sent right
+// across the park, asked of her lattice a frame before she taps. It floods
+// (its goal is inside the castle's back wall, see below), ~35 ms of search
+// against a 2 ms budget, so it is still being searched when her tap — best
+// priority — takes the grid's one search; it must be begun again, and its
+// answer is compared with a whole search like every other.
+const door = castleEntranceBand();
+const wallX = BUILDING_CENTRE_X;
+const wallZ = BUILDING_CENTRE_Z - BUILDING_HALF_Z + 1.5;
+const companion = new RouteRequest(ROUTE_PRIORITY.companion);
+tapFrom("near, 5 m, over a companion's search", parkSpot, parkSpot.x, parkSpot.z - 5, {
+  beforeTap: () => {
+    const sample = player.groundSampler;
+    if (!sample) throw new Error("check:nav-frame: no ground sampler to ask a companion's route with");
+    routes.ask(companion, herGrid, sample, parkSpot.x, parkSpot.z, parkSpot.y, wallX, wallZ, park.sample(wallX, wallZ, TOP_REFERENCE));
+  },
+});
+parkTap('middling, 18 m', 15, 10);
+parkTap('middling, 21 m', -20, 5);
+parkTap('far, 67 m', 60, -30);
+parkTap('far, 80 m', -70, 40);
 // Onto a solid: just inside the castle's back wall — a goal no route can
 // stand on, so the search floods everything it can reach, the most expensive
 // question there is. The back wall, not the front: the closest she can get to
 // a point by the front door is the door, and that walks her in.
-const door = castleEntranceBand();
-const wallX = BUILDING_CENTRE_X;
-const wallZ = BUILDING_CENTRE_Z - BUILDING_HALF_Z + 1.5;
-tapAndWalk('onto the castle wall', wallX, wallZ);
-relativeTap('far, 82 m', 50, 65);
+tapFrom('onto the castle wall', parkSpot, wallX, wallZ);
+parkTap('far, 82 m', 50, 65);
 
 // 3. The whole crowd chooses somewhere new in the same frame.
 phase = 'crowd';
+navigator.cancel();
 const characters = (world.npcs as unknown as { characters: { driver: { finishedIndoors?: () => void } }[] }).characters;
 let told = 0;
 for (const character of characters) {
@@ -569,79 +684,97 @@ for (let i = 0; i < 600; i += 1) frame();
 
 // 4. In through the castle's front door, a child's first plan on the mall, taps inside.
 phase = 'castle';
-tapAndWalk('to the castle door', door.centreX, door.centreZ, 25);
-for (let i = 0; i < 1200 && spaceAt(player.position.x, player.position.z) === SPACE_GARDEN; i += 1) frame();
-const inCastle = spaceAt(player.position.x, player.position.z) === CASTLE_MALL.space;
-say(inCastle, `she walked into the castle mall (${spaceAt(player.position.x, player.position.z)})`);
 const planner = (world.npcs as unknown as { planner: { beginFrame: () => void; plan: (...args: unknown[]) => number } }).planner;
 const childRoute = new Float32Array(256);
 let childPlanned = -1;
 let childFrames = 0;
 const [cax, caz, cbx, cbz] = [CASTLE_MALL.originX - 9, CASTLE_MALL.originZ - 6, CASTLE_MALL.originX + 10, CASTLE_MALL.originZ + 8];
-for (let i = 0; i < 3000 && childPlanned < 0; i += 1) {
-  frame(undefined, () => {
-    // Asked as a child asks it, every frame until answered — with the
-    // frame's plan slots handed out first, as `NpcSystem` hands them out.
-    planner.beginFrame();
-    childPlanned = planner.plan(CASTLE_MALL.space, cax, caz, park.sample(cax, caz, TOP_REFERENCE), cbx, cbz, park.sample(cbx, cbz, TOP_REFERENCE), childRoute);
-  });
+// A crowd child's first plan on the mall, asked from the frame she is through
+// the front door, as a child asks it: every frame until answered, with the
+// frame's plan slots handed out first, as `NpcSystem` hands them out.
+const childPlans = (): void => {
+  if (childPlanned >= 0 || spaceAt(player.position.x, player.position.z) !== CASTLE_MALL.space) return;
+  planner.beginFrame();
+  childPlanned = planner.plan(CASTLE_MALL.space, cax, caz, park.sample(cax, caz, TOP_REFERENCE), cbx, cbz, park.sample(cbx, cbz, TOP_REFERENCE), childRoute);
   childFrames += 1;
-}
-say(childPlanned > 0, `a crowd child's first plan on the mall was answered (${childPlanned} waypoints, ${childFrames} frame(s))`);
+};
+// The walk is long enough to reach the door and be taken through it; at the
+// change of space the walk is dropped (`frame`), and she stands where the
+// door put her for the rest of it, while the child plans.
+tapFrom('to the castle door', parkSpot, door.centreX, door.centreZ, { seconds: 25, during: childPlans });
+const inCastle = spaceAt(player.position.x, player.position.z) === CASTLE_MALL.space;
+say(inCastle, `she walked into the castle mall (${spaceAt(player.position.x, player.position.z)})`);
+/** Where the front door put her: every mall tap is made from here. */
+const mallSpot = player.position.clone();
+// Then a window of fixed length for whatever is left of the child's plan, so
+// the taps after it land on fixed frames.
+const CHILD_PLAN_FRAMES = 1200;
+for (let i = 0; i < CHILD_PLAN_FRAMES; i += 1) frame(undefined, childPlans);
+say(childPlanned > 0, `a crowd child's first plan on the mall was answered (${childPlanned} waypoints, asked on ${childFrames} frame(s))`);
 if (inCastle) {
-  relativeTap('mall, 4 m', 4, 0);
-  relativeTap('mall, 12 m', -10, 6);
-  relativeTap('mall, 15 m', 12, -9);
-  relativeTap('mall, 19 m', -15, -12);
+  tapFrom('mall, 4 m', mallSpot, mallSpot.x + 4, mallSpot.z);
+  tapFrom('mall, 12 m', mallSpot, mallSpot.x - 10, mallSpot.z + 6);
+  tapFrom('mall, 15 m', mallSpot, mallSpot.x + 12, mallSpot.z - 9);
+  tapFrom('mall, 19 m', mallSpot, mallSpot.x - 15, mallSpot.z - 12);
 }
 
 // 5. A tap on the mall's way out, through the real tap path.
 phase = 'doorway';
 const exit = world.doorwayExits.find((candidate) => candidate.band.what.includes('castle'));
 let walkedOut = false;
+const unshelvedBefore = NAV_GRID_BUILDS.unshelved;
 if (inCastle && exit) {
   const o = exit.placed.frame.opening;
   const x = exit.placed.originX + (o.minX + o.maxX) / 2;
   const z = exit.placed.originZ + o.z;
   const y = exit.placed.originY + o.floorY;
-  // Walk to within a few metres first, so the opening is on screen.
-  tapAndWalk('towards the way out', x, z - Math.sign(o.z || 1) * 4, 6);
-  camera.snapTo(player.position);
-  camera.update(context, player.position, player.velocity);
-  camera.camera.updateMatrixWorld();
-  const onScreen = new Vector3(x, y, z).project(camera.camera);
-  const point: TapPoint = { ndcX: onScreen.x, ndcY: onScreen.y, doubleTap: false };
+  const back = Math.sign(o.z || 1) * 4;
+  tapFrom('towards the way out', mallSpot, x, z - back, { seconds: 6 });
+  // Four metres short of the opening, so it is on screen.
   let found = false;
-  tapAndWalk('the way out, by its own tap path', x, z, 8, () => {
-    found = navigator.handleTap(point);
+  let ndc = '';
+  tapFrom('the way out, by its own tap path', { x, y, z: z - back }, x, z, {
+    seconds: 8,
+    how: () => {
+      camera.snapTo(player.position);
+      camera.update(context, player.position, player.velocity);
+      camera.camera.updateMatrixWorld();
+      const onScreen = new Vector3(x, y, z).project(camera.camera);
+      ndc = `${onScreen.x.toFixed(2)}, ${onScreen.y.toFixed(2)}`;
+      const point: TapPoint = { ndcX: onScreen.x, ndcY: onScreen.y, doubleTap: false };
+      found = navigator.handleTap(point);
+    },
   });
-  say(found, `the tap on the way out found somewhere to walk (ndc ${onScreen.x.toFixed(2)}, ${onScreen.y.toFixed(2)})`);
-  for (let i = 0; i < 1500 && spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN; i += 1) frame();
+  say(found, `the tap on the way out found somewhere to walk (ndc ${ndc})`);
   walkedOut = spaceAt(player.position.x, player.position.z) === SPACE_GARDEN;
 }
 say(walkedOut, `the doorway tap walked her out of the castle (${exit ? exit.band.what : 'no castle exit found'})`);
 
-// 6. Taps in the park the moment she is back: her park lattice comes off the
-// shelf it was put on at the door, patched, rather than laid again.
+// 6. Taps in the park once she is back, from where the way out put her down.
+// Her park lattice came off the shelf it was put on at the front door, when
+// she crossed, rather than being laid again.
 phase = 'back in the park';
-const unshelvedBefore = NAV_GRID_BUILDS.unshelved;
-relativeTap('just out, 6 m', 0, 6);
+/** Where the way out put her down: every tap back in the park is made from here. */
+const outSpot = player.position.clone();
+tapFrom('just out, 6 m', outSpot, outSpot.x, outSpot.z + 6);
 const cameDown = NAV_GRID_BUILDS.unshelved - unshelvedBefore;
 say(!walkedOut || cameDown === 1, `back in the park, her park lattice came off the shelf (${cameDown} time(s)) rather than being laid again`);
-relativeTap('just out, 40 m', -30, 26);
-tapAndWalk('just out, onto the castle wall', wallX, wallZ);
+tapFrom('just out, 40 m', outSpot, outSpot.x - 30, outSpot.z + 26);
+tapFrom('just out, onto the castle wall', outSpot, wallX, wallZ);
 
 // 7. Until nothing is left to answer.
 phase = 'drain';
+navigator.cancel();
 let drained = 0;
 for (; drained < 2400 && routes.pendingCount > 0; drained += 1) frame();
 for (let i = 0; i < 120; i += 1) frame();
 
 // ------------------------------------------------------------------- verdicts
 
-// Her first lattice from cold is the cat-bus ride's work, laid behind the bus
+// Her first lattice from cold is, in the game, laid behind the cat-bus ride,
 // by code running for the first time in the process — the JIT's first pass,
-// which no frame of play repeats. Reported, not held to the limit.
+// which no frame of play repeats. Reported, not held to the limit. The rest of
+// the ride, once it is laid, is play like any other.
 const played = frames.filter((f) => f.phase !== 'cold');
 const coldWorst = Math.max(0, ...frames.filter((f) => f.phase === 'cold').map((f) => f.cpuMs));
 const worst = played.reduce((a, b) => (b.cpuMs > a.cpuMs ? b : a), played[0] ?? { cpuMs: 0, wallMs: 0, phase: 'none', parts: [] });
@@ -656,7 +789,7 @@ say(
     `${over.length} over the limit, ${overBudget} over the ${NAV_WARM_BUDGET_MS} ms budget, of ${played.length} frames`,
 );
 note(
-  `NOT asserted: her first lattice from cold (the bus ride's work, first-run JIT) — worst frame ${coldWorst.toFixed(2)} ms CPU over ${frames.length - played.length} frames; ` +
+  `NOT asserted: her first lattice from cold (in the game, laid behind the cat-bus ride; here first-run JIT) — worst frame ${coldWorst.toFixed(2)} ms CPU over ${frames.length - played.length} frames; ` +
     `garbage collections inside route-finding calls, taken off them: ${(gcInNavUs / 1000).toFixed(1)} ms in all, worst ${worstGcInNavMs.toFixed(2)} ms in one call`,
 );
 note(`wall clock (reported, not asserted): worst frame ${worstWall.toFixed(2)} ms of route-finding; scheduler: ${JSON.stringify(routes.stats)}`);
@@ -670,6 +803,20 @@ say(
   `every answer is the whole search's route, float for float (${compared} compared, ${uncomparable} whose lattice had moved on before they could be)${mismatches.length ? `: ${mismatches.join(' | ')}` : ''}`,
 );
 if (!sliced) note('no route went through the scheduler (sync), so the comparison above compared nothing');
+say(
+  !sliced || (companion.status === 'done' && companion.begins > 1 && comparedRestarted > 0),
+  `her tap took her lattice from a companion's search, which was begun again and answered as a whole search answers it ` +
+    `(the companion's: ${companion.status}, begun ${companion.begins} time(s); ${comparedRestarted} restarted answer(s) compared)`,
+);
+note(
+  `searches begun again (scheduler restarts ${routes.stats.restarts}): ${restartedPreempted} taken from a companion by her tap, ${comparedRestarted} compared float for float; ` +
+    `NOT covered: a search begun again because its lattice was patched or laid again under it — ${restartedRelaid} this session` +
+    (restartedRelaid === 0 ? ', so the comparison compared none (only a collider coming or going mid-search does it, and none does here)' : ''),
+);
+note(
+  `NOT covered: the cat-bus arrival. The session boots with no bus (#883): her lattice is laid from cold in the scheduler's slices with no bus running, ` +
+    `and the bus's ${ARRIVAL_KID_COUNT} children do not plan their way in during her taps. Children plan in the park in step 3's crowd storm instead.`,
+);
 
 say(routes.pendingCount === 0, `nothing was left waiting (${routes.pendingCount} pending after ${drained} drain frames)`);
 
@@ -690,9 +837,15 @@ note(
     `worst ${worstWindowMs.toFixed(2)} ms in one call; each is laid whole when she is set down (a door, a wedge rescue). Not route search; not this check's.`,
 );
 
+const unsettled = taps.filter((t) => !t.fromRest || !t.clear);
+say(
+  unsettled.length === 0,
+  `every tap was made from a standstill, clear of every solid by more than her first step (${taps.length} taps)` +
+    (unsettled.length ? `; not: ${unsettled.map((t) => `${t.what} (${t.fromRest ? '' : 'moving'}${t.fromRest || t.clear ? '' : ', '}${t.clear ? '' : 'against a solid'})`).join(', ')}` : ''),
+);
 const late = taps.filter((t) => t.setOff < 0 || t.setOff > SET_OFF_FRAMES);
-say(late.length === 0, `she set off within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff}`).join(', ')}` : ''}`);
-note(`taps — frames until she moved / until her route landed: ${taps.map((t) => `${t.what} (${t.metres.toFixed(0)} m) ${t.setOff}/${t.routed}`).join('; ')}`);
+say(late.length === 0, `she set off, on her own feet, within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff}`).join(', ')}` : ''}`);
+note(`taps — frame tapped: frames until she moved / until her route landed: ${taps.map((t) => `${t.what} (${t.metres.toFixed(0)} m) @${t.onFrame}: ${t.setOff}/${t.routed}`).join('; ')}`);
 
 // ------------------------------------------------------------------ the shelf
 
