@@ -105,6 +105,7 @@ import { LiftAlcove } from '../lift/LiftAlcove';
 import {
   BALL_PIT_RADIUS,
   LIFT_CAR_X,
+  CASTLE_LIFT_ALCOVE,
   LIFT_DOOR_Z,
   BALL_PIT_X,
   BALL_PIT_Z,
@@ -124,7 +125,6 @@ import {
   LIFT_DOOR_MIN_Z,
   LIFT_OUT_YAW,
   LIFT_STAND_X,
-  LIFT_WALL_X,
   ROOF_PAVILION_HALF_X,
   ROOF_PAVILION_HALF_Z,
   ROOF_PAVILION_ROOF_HEIGHT,
@@ -880,10 +880,8 @@ export class Building implements GameSystem {
     // the cutaway.
     this.shell.floorGroups.forEach((group, index) => {
       const alcove = new LiftAlcove({
-        wallX: LIFT_WALL_X,
-        wallZ: LIFT_DOOR_Z,
         // Out of the west wall — the same quarter turn the hotel's takes.
-        yaw: LIFT_OUT_YAW,
+        ...CASTLE_LIFT_ALCOVE,
         topOfScale: CASTLE_FLOORS.length - 1,
         // Three floors, so every one of them is labelled — and with the glyph
         // off its own button, so the dial and the button she just pressed

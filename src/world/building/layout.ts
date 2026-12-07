@@ -875,6 +875,13 @@ export const LIFT_PICK_X = LIFT_WALL_X - LIFT_OUT_X * 0.6;
 /** The point every boarding and alighting glide is bent through — the doorway. */
 export const LIFT_VIA_X = LIFT_WALL_X - LIFT_OUT_X * 0.3;
 export const LIFT_DOOR_Z = 5;
+
+/**
+ * The castle's lift alcove as `LiftAlcove` takes it: the doorway's middle on
+ * the west wall, and out along +X. One owner for the alcove `Building` hangs on
+ * every floor and for the hole each deck leaves under its car's floor plate.
+ */
+export const CASTLE_LIFT_ALCOVE = { wallX: LIFT_WALL_X, wallZ: LIFT_DOOR_Z, yaw: LIFT_OUT_YAW } as const;
 /** How far back from the doors the call panel still appears. */
 export const LIFT_LOBBY_REACH = 4;
 

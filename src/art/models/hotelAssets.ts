@@ -1,4 +1,4 @@
-import { BufferAttribute, Group, Mesh } from 'three';
+import { BufferAttribute, Group, Mesh, Vector3 } from 'three';
 import { HOTEL_GLB_BASE64 } from '../assets/hotelGlb';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
@@ -887,6 +887,49 @@ export function createLiftFrame(): LiftFrameHandle {
 export function createLiftCar(): AssetHandle {
   const { root } = assemble('hotel.liftCar', ['lift-car-floor', 'lift-car', 'lift-car-rail']);
   return { root, height: measuredHeight(root), dispose: () => disposeTree(root) };
+}
+
+/**
+ * **The car's floor plate in plan**: the convex outline of `lift-car-floor`'s
+ * vertices on the car's own `x`/`z`, in order round it, read off the mesh
+ * rather than written down.
+ *
+ * The plate's top is at y 0, which is where any floor the car stands in has its
+ * top too; a floor that runs on under the plate shares its plane and the two
+ * flicker (the castle's decks did, 5.3 m² on every storey). So a floor the car
+ * stands in asks this for the hole to leave, and the plate's chamfered corners
+ * come with it — a rectangle written by hand would leave four slivers of air.
+ */
+export function liftCarFloorOutline(): readonly (readonly [number, number])[] {
+  const part = hotelPart('lift-car-floor');
+  const position = part.geometry.getAttribute('position');
+  const point = new Vector3();
+  const seen = new Map<string, readonly [number, number]>();
+  for (let i = 0; i < position.count; i += 1) {
+    point.fromBufferAttribute(position, i);
+    point.multiply(part.scale).applyQuaternion(part.quaternion).add(part.position);
+    const x = Math.round(point.x * 1e5) / 1e5;
+    const z = Math.round(point.z * 1e5) / 1e5;
+    seen.set(`${x},${z}`, [x, z]);
+  }
+  return convexHull([...seen.values()]);
+}
+
+/** Andrew's monotone chain: the hull's corners in order, collinear points dropped. */
+function convexHull(points: (readonly [number, number])[]): (readonly [number, number])[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: readonly [number, number], a: readonly [number, number], b: readonly [number, number]): number =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: (readonly [number, number])[]): (readonly [number, number])[] => {
+    const out: (readonly [number, number])[] = [];
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2]!, out[out.length - 1]!, p) >= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
 }
 
 export interface LiftDialHandle extends AssetHandle {
