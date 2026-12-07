@@ -18,7 +18,11 @@ Branch `art/bridge-one-shell`, worktree `.claude/worktrees/bridge-blender`.
   `Game.noteView`; `shownAlone` on both meshes; check:bridge-shell measures
   both. Far: 1316 tris, 149 KB. Seed 5 at 118 m: tris 1 711 960 → 1 698 426,
   frame 8.3 ms both (vsync-capped), CPU p50 6.5 both.
-- Remaining: part-2 preview shots (three links + switch pair), report.
+- fdd917f3: CI green, preview `pr-892-fdd917f`, local test:procgen 2418/2418.
+  Shots uploaded: `892-bridge-one-shell/part2-{iso,mouth,foot,switch-near,
+  switch-far,switch-compare}.png`. Near views identical to part 1 (0.13 % /
+  0 % px > 8/255); at the switch, near vs far differ only along mortar lines
+  (mean 2/255 over the bridge's box). Reported to coordinator.
 
 ## RULING (Jim via coordinator, 7 Dec 2026, latest — supersedes the question below)
 
