@@ -25,6 +25,12 @@ for and then dropped before any of it was written. So:
   beside the road lay on the grass. Fix 4644a179: `bridgeDeform.ts` `realTop`
   sinks the top by `TOE_SINK` (drop − 1 cm = 5 cm) × (1 − smoothstep(hump /
   10 cm)), so the toe crosses the ground at an angle. Seed 13 sweep clean.
+- The sink moved `check:collider-fit` `placeOne|bridge parapet` to 0.678
+  (seed 0 (-60.9, -23.8), the first 0.39 m wall at a toe, 22/32 probes miss;
+  0.374 on the same solid with TOE_SINK=0). Baseline set to 0.68 (d7310fff);
+  vs main 1.13 it is still lower. Parsed compare: only `top|bridge parapet`
+  raised.
+- Merged origin/main #889 (ab626543); chain step sets = main + check:bridge-shell.
 - **Local runs must use Node 26**: `fnm exec --using=26.14.0 pnpm run …`
   (default node is 25 and `check:node` fails the chain at once).
 
