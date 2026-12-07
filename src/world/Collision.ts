@@ -3776,8 +3776,26 @@ export class CollisionWorld {
       // who cannot squeeze through would — and `resolve` is asked there with
       // no movement, so an escort already under way still progresses.
       // `check:castle-towers` marches 48 bearings at every turret.
+      //
+      // **Nor may a push out of what she leans on put her in a body.** The
+      // deepest overlap counts a crown she leans on ({@link leansOn}) as it
+      // counts the child beside it, so a push out of one that leaves her as
+      // deep in the other reads as no deeper. Coming down beside a carriage's
+      // rim with a child riding just inside it, 0.49 m into the rim's narrow
+      // top, the rim's push put her 0.50 m into the child, and she stood half
+      // inside a riding child (#876, seed 6). Measured as the squeeze measures
+      // (`squeezed`, what she leans on set aside), that step takes her deeper,
+      // and it is refused. Where she was in nothing but what she leans on and
+      // a push from where the step began does the same, that push is not made
+      // either: she stays, leaning on the rim and touching the child. (In a
+      // body already, the push from there is the escort out of it, as ever.)
+      // Where nothing she leans on is near, the two measures are one, and
+      // nothing changes.
+      const intoABody = (): boolean =>
+        depthBefore > PINCH_TOLERANCE &&
+        this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans) > Math.max(squeezed, 0) + PINCH_TOLERANCE;
       const depthAfter = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, undefined, onFoot);
-      if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE) {
+      if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE || intoABody()) {
         position.x = fromX;
         position.z = fromZ;
         if (carry) {
@@ -3788,6 +3806,15 @@ export class CollisionWorld {
         askedZ = position.z;
         result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY, onFoot);
         if (carry) feet = this.carryHeight(position, feetY === undefined, feet, askedX, askedZ);
+        if (squeezed <= PINCH_TOLERANCE && intoABody()) {
+          position.x = fromX;
+          position.z = fromZ;
+          if (carry) {
+            position.y = fromY;
+            feet = fromFeet;
+          }
+          result = { clearedWall: result.clearedWall, escorting: false, corrected: false };
+        }
         depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, undefined, onFoot);
       } else {
         depthBefore = depthAfter;
