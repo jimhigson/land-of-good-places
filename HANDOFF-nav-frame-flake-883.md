@@ -42,13 +42,22 @@ It must go red on the set-off clause, which neither existing mutation exercised.
   is still moving count as set off on momentum, so only standstill taps have
   teeth. Not committed; worth filing as a coverage gap.
 
-## Other flakes seen under heavy local contention (16 burners + 8 runs, 14 cores)
+## CI evidence
 
-- CONTROL clause: first control tap counted 0.00 or 4.18 ms instead of ~32 ms.
-  Suspect: the instrument subtracts `GCProfiler` cost (wall clock) from thread
-  CPU time, and under contention a GC's wall cost swamps the call. Is it worse
-  with the fix? Batch `scratchpad/ab16` compares old and new under the same load.
-- Old setup once failed "came off the shelf (0 time(s))". Not yet seen on new.
+52 recent shard-6 CI jobs: cold phase 188-433 frames. The only red is cold=336
+(`near, 3 m 3/1`). The single cold=337 run set off on frame 2, one frame inside
+the limit. Every other run was 1/1.
+
+## Filed, not fixed (out of scope)
+
+- #884: the instrument subtracts GCProfiler's wall-clock pause from thread CPU.
+  Under heavy load the CONTROL goes red (44.46 ms CPU, 41.90 subtracted, counted
+  2.56). Happens with and without this fix.
+- #885: the set-off clause can't see a waiting navigator on taps made while she
+  is still moving, which is 14 of 18. Only "to the castle door" catches it.
+- Old setup once failed "came off the shelf (0 time(s))" (1 of 18 old runs under
+  load). Instrumented 8 runs: unshelve always on the tap frame. Not seen on new.
+  Not filed unless it recurs on the new setup.
 
 ## State
 
