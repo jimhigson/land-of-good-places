@@ -1470,6 +1470,15 @@ function floorsUnder(
  * every step-high top is when she walks onto it. A knee-high wall she stands
  * beside on the ground is no such thing — the ground is no solid's top — and
  * still holds her (#843: 0.44 m inside it).
+ *
+ * Only on her feet (`resolveMovement`'s `onFoot`). In the air she stands on
+ * nothing, and a step-high top is a wall to her there, as it is to any jump.
+ * Coming down on a train engine's boiler beside its chimney, a hop along the
+ * planet's up (#842) landed her 0.45 m into the chimney's side with the cab
+ * at her back. The chimney's push put her 0.33 m into the cab, and the cab,
+ * read as the boiler's next step, did not push back: she was walked off the
+ * engine's top (seed 0, check:solids clause 13's jumps). Met as a body in the
+ * air, the cab gives her back, as on `main`.
  */
 function stairStep(floors: readonly AnyCollider[], solid: Readonly<AnyCollider>, x: number, z: number, feetY: number, sectionY: number): boolean {
   if (floors.length === 0 || !standableTop(solid)) return false;
@@ -3627,7 +3636,11 @@ export class CollisionWorld {
     // the way up from where her feet were (`rising` behind them, all of it at
     // the start).
     let feet = feetY ?? position.y;
-    let depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, feet - rising);
+    // On her feet when they are given, as `carry` reads it below: only then
+    // is the next step of a stepped top no wall ({@link stairStep}). In the
+    // air the plain push and its guard meet it as a body, as they always did.
+    const onFoot = feetY !== undefined;
+    let depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, feet - rising, undefined, onFoot);
     for (let step = 0; step < steps; step += 1) {
       const fromX = position.x;
       const fromZ = position.z;
@@ -3737,7 +3750,7 @@ export class CollisionWorld {
               if (carry) feet = this.carryHeight(position, feetY === undefined, feet, fromX, fromZ);
             }
           }
-          depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
+          depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, undefined, onFoot);
           if (onStep?.(position) === false) break;
           continue;
         }
@@ -3748,7 +3761,7 @@ export class CollisionWorld {
       let askedZ = position.z;
       let result = pushedClear;
       if (result === null) {
-        result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+        result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY, onFoot);
         if (carry) feet = this.carryHeight(position, feetY === undefined, feet, askedX, askedZ);
       }
       // **The pinch guard: a step may not leave her deeper in stone than it
@@ -3763,7 +3776,7 @@ export class CollisionWorld {
       // who cannot squeeze through would — and `resolve` is asked there with
       // no movement, so an escort already under way still progresses.
       // `check:castle-towers` marches 48 bearings at every turret.
-      const depthAfter = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
+      const depthAfter = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, undefined, onFoot);
       if (depthAfter > Math.max(depthBefore, 0) + PINCH_TOLERANCE) {
         position.x = fromX;
         position.z = fromZ;
@@ -3773,9 +3786,9 @@ export class CollisionWorld {
         }
         askedX = position.x;
         askedZ = position.z;
-        result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY);
+        result = this.resolve(position, radius, clearance, stepDt, stepCeiling, moverHeight, feet, sectionY, onFoot);
         if (carry) feet = this.carryHeight(position, feetY === undefined, feet, askedX, askedZ);
-        depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY);
+        depthBefore = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, undefined, onFoot);
       } else {
         depthBefore = depthAfter;
       }
@@ -3954,6 +3967,7 @@ export class CollisionWorld {
     anyWidth = false,
     sectionY = feetY,
     leanCeiling?: StepCeiling,
+    onFoot = true,
   ): number {
     let deepest = 0;
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
@@ -3965,7 +3979,8 @@ export class CollisionWorld {
     const walls = gathered ? this.nearWalls : this.walls;
     const boxes = gathered ? this.nearBoxes : this.boxes;
     const stairs = this.stairFloorsDepth;
-    floorsUnder(stairs, position.x, position.z, feetY, sectionY, circles, walls, boxes);
+    if (onFoot) floorsUnder(stairs, position.x, position.z, feetY, sectionY, circles, walls, boxes);
+    else stairs.length = 0;
     for (const circle of circles) {
       const minimum = circle.radius + radius;
       const depth = minimum - Math.hypot(sectionX(circle, position.x, sectionY) - circle.x, sectionZ(circle, position.z, sectionY) - circle.z);
@@ -4464,6 +4479,7 @@ export class CollisionWorld {
     moverHeight = 0,
     feetY = position.y,
     sectionY = feetY,
+    onFoot = true,
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } {
     // Asked once, where she is as this call begins, and carried with her
     // wherever a push moves her (`resolveAmong`'s `stepAt`).
@@ -4475,12 +4491,12 @@ export class CollisionWorld {
     const originX = position.x;
     const originZ = position.z;
     if (this.gatherNear(originX, originZ, radius + RESOLVE_REACH)) {
-      const near = this.resolveAmong(this.nearCircles, this.nearWalls, this.nearBoxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, true, sectionY);
+      const near = this.resolveAmong(this.nearCircles, this.nearWalls, this.nearBoxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, true, sectionY, onFoot);
       if (near) return near;
       position.x = originX;
       position.z = originZ;
     }
-    return this.resolveAmong(this.circles, this.walls, this.boxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, false, sectionY) as {
+    return this.resolveAmong(this.circles, this.walls, this.boxes, position, radius, clearance, dt, stepHere, moverHeight, feetY, false, sectionY, onFoot) as {
       clearedWall: boolean;
       escorting: boolean;
       corrected: boolean;
@@ -4505,6 +4521,7 @@ export class CollisionWorld {
     feetY: number,
     guarded: boolean,
     sectionY: number,
+    onFoot: boolean,
   ): { clearedWall: boolean; escorting: boolean; corrected: boolean } | null {
     const originX = position.x;
     const originZ = position.z;
@@ -4534,9 +4551,12 @@ export class CollisionWorld {
     // MAX_DEPENETRATION_SPEED overall, rather than that much again per
     // collider that happens to touch them.
     let depenetrationBudget = MAX_DEPENETRATION_SPEED * dt;
-    // The stepped top she stands on, if a solid's: its next step is no wall ({@link stairStep}).
+    // The stepped top she stands on, if a solid's: its next step is no wall
+    // ({@link stairStep}) — to a mover on her feet. In the air she stands on
+    // nothing, and a step-high top is a wall, as it always is to her there.
     const stairs = this.stairFloorsResolve;
-    floorsUnder(stairs, position.x, position.z, feetY, sectionY, circles, walls, boxes);
+    if (onFoot) floorsUnder(stairs, position.x, position.z, feetY, sectionY, circles, walls, boxes);
+    else stairs.length = 0;
 
     const applyCorrection = (correctionX: number, correctionZ: number): void => {
       const magnitude = Math.hypot(correctionX, correctionZ);
