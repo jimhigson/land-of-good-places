@@ -104,7 +104,7 @@ import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/worl
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
-import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
+import { altitudeAt, planetRadiusAt, terrainHeight } from '../src/world/terrain.ts';
 import { carryReference, riseBetween } from '../src/world/building/stepReach.ts';
 import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, refusedDropTally, solidStepCeiling, standingHeight, teleportHeight, wedgeDepth } from '../src/world/standing.ts';
 
@@ -317,21 +317,32 @@ function costLine(cost: ReachCost): string {
  *   delete its entry here, or this check goes red on that PR.
  *
  * Any other failure in the same clause still fails. Every number below was
- * measured on main at 1b411321, seed 5. The station's four (bench march,
- * canopy, two bench step-ups) were deleted by #832 slice 2, which fixed them.
+ * measured on seed 5, on main at 1b411321 unless its entry says otherwise. The
+ * station's four (bench march, canopy, two bench step-ups) were deleted by
+ * #832 slice 2, which fixed them.
  */
 const KNOWN_FAILURE_SEED = 5;
 /** How far a failure may be from its known spot and still be that failure, metres. */
 const KNOWN_FAILURE_REACH = 0.03;
 const KNOWN_FAILURES = {
-  /** Clause 4: a run-and-jump off the bridge comes down wedged. */
+  /**
+   * Clause 4: a run-and-jump off the bridge comes down wedged.
+   *
+   * **The same trap, moved 0.60 m by #842's fix D** (830fa77d: a squeeze
+   * probe's height goes where the push puts her). It is the same run-and-jump,
+   * from (22.18, -3.34, -31.97) and 2.22 m out. Main lands it at
+   * (23.5661, -3.4381, -31.6747), measured at 1b411321. This branch lands it at
+   * the spot below, measured at 30e3ea0a. A seed 5 census at 71a60367, the
+   * commit before fix D, still lands on main's spot, and so does one at fix A
+   * (1e26d33c). Whichever of #820 and #842 lands second resolves the overlap.
+   */
   bridgeWedge: {
     part: 'park',
     owner: '#820 (with #813)',
-    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.6,-3.44,-31.7',
-    x: 23.5661,
-    y: -3.4381,
-    z: -31.6747,
+    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.0,-3.35,-31.6',
+    x: 22.9786,
+    y: -3.3528,
+    z: -31.5544,
   },
 } as const;
 type KnownFailureId = keyof typeof KNOWN_FAILURES;
@@ -1975,14 +1986,22 @@ if (inPart('park')) {
           sim.verticalVelocity = JUMP_SPEED;
           sim.airborne = true;
           let top = ground;
+          // How high the hop took her is radial, as `apex` is (`sampledApex`):
+          // the hop goes along the planet's up (`entities/movement/gravity.ts`),
+          // so out here its `y` gain is `apex · cos θ`, and a `y` difference
+          // read 1.21 m against 1.2267 at (25.3, -30.5), 10 degrees out, and
+          // called the clear air over her capped. Measured from the radius she
+          // took off at, not her column's: she lands `apex · sin θ` across.
+          const takeOff = planetRadiusAt(sim.position.x, sim.position.y, sim.position.z);
+          let rose = 0;
           let headOver = -Infinity;
           for (let f = 0; f < 120 && (f === 0 || sim.airborne); f += 1) {
             sim.step(1 / 60, 0, 0, false);
             top = Math.max(top, sim.position.y);
+            rose = Math.max(rose, planetRadiusAt(sim.position.x, sim.position.y, sim.position.z) - takeOff);
             const soffit = bridges.map((bridge) => bridge.soffitYAt(sim.position.x, sim.position.z)).find((y) => y !== null) ?? null;
             if (soffit !== null) headOver = Math.max(headOver, sim.position.y + KID_HEIGHT - soffit); // flat-ok: her head and the drawn soffit in one column, in the same frame
           }
-          const rose = top - ground; // flat-ok: her head and the drawn soffit in one column, in the same frame
           const link = `/spawn?pos=${x.toFixed(1)},${z.toFixed(1)}&seed=${PARK_SEED_ASKED}`;
           nearest = Math.min(nearest, soffitHere - (ground + apex + KID_HEIGHT)); // flat-ok: her head and the drawn soffit in one column, in the same frame
           if (headOver > 0.02) bad.push(`at ${link}: her head ${headOver.toFixed(2)} m through the soffit`);
@@ -2833,8 +2852,12 @@ if (inPart('park')) {
       type Stop = NonNullable<typeof station>;
       interface Spot { readonly what: string; readonly car: number; readonly x: number; readonly z: number; readonly top: number }
       const carNames = ['the engine', 'carriage 1', 'carriage 2', 'carriage 3'];
-      /** Places on the train she fits standing — beside `stop`'s platform, or anywhere when it is `null` — with `room` over her. */
-      const spotsAt = (stop: Stop | null, room: number): Spot[] => {
+      /**
+       * Places on the train she fits standing — beside `stop`'s platform, or
+       * anywhere when it is `null` — with `room` over her, and at least
+       * `inset` metres in from the edge of the top she stands on, all round.
+       */
+      const spotsAt = (stop: Stop | null, room: number, inset = 0): Spot[] => {
         route.pointAt(stop?.distance ?? 0, at);
         const acrossX0 = (stop?.standX ?? at.x) - at.x;
         const acrossZ0 = (stop?.standZ ?? at.z) - at.z;
@@ -2869,6 +2892,14 @@ if (inPart('park')) {
               under = piece;
             }
             if (!under || asked.has(under)) continue;
+            // In from its edge by `inset`, all round: the same top under her a
+            // little way off in every direction.
+            let inFromEdge = true;
+            for (let b = 0; inFromEdge && inset > 0 && b < 8; b += 1) {
+              const bearing = (b / 8) * Math.PI * 2;
+              if (!under.standsAt(x + Math.cos(bearing) * inset, z + Math.sin(bearing) * inset)) inFromEdge = false;
+            }
+            if (!inFromEdge) continue;
             // Beside the platform: straight off it there, she is on it.
             if (stop && !stop.covers(x + acrossX * 2.2, z + acrossZ * 2.2)) continue;
             if (collision.deepestSolidOverlap(new Vector3(x, top, z), PLAYER_RADIUS, 0, undefined, KID_HEIGHT, top) > 0.01) continue;
@@ -3182,7 +3213,17 @@ if (inPart('park')) {
         else {
           hold(true);
           play(4, STILL_INPUT, 1 / 30);
-          for (const spot of spotsAt(null, KID_HEIGHT + JUMP_APEX_HEIGHT + 0.1)) {
+          // Each top asked at least `JUMP_TOP_INSET` in from its edge: Jim's
+          // ruling of 6 Dec 2026 on #842 (relayed by its coordinator) — this
+          // asks whether she can land on a top, not on its exact edge. Taken
+          // at the sample nearest the car's middle, the engine's cab roof was
+          // asked 0.4 mm in from its edge on seed 10 (and on seeds 7 and 15
+          // the same way). On the sphere she comes down along her own radial
+          // up, which carries her a couple of centimetres sideways over the
+          // 5 cm put-down: off a top she was stood on the very edge of. On
+          // main the drop is vertical and lands on the edge to the micrometre.
+          const JUMP_TOP_INSET = 0.05;
+          for (const spot of spotsAt(null, KID_HEIGHT + JUMP_APEX_HEIGHT + 0.1, JUMP_TOP_INSET)) {
             hold(true);
             play(0.5, STILL_INPUT, 1 / 30);
             player.position.set(spot.x, spot.top + 0.05, spot.z);
