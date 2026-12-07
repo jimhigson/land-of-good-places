@@ -141,10 +141,20 @@ MORTAR_SHADE = 0.86  # × STONE_PINK_DARK
 
 #: The tiling grain: albedo is near-white (the vertex colour carries the hue)
 #: and varies only this much, in soft blotches; the normal map's steepest
-#: slope, at its 99th percentile. Both soft and chunky — ART_DIRECTION asks
-#: for no surface micro-detail, and these are the least a normal map can be.
+#: slope, at its 99th percentile, and the band of wavelengths its height field
+#: is made of, in metres. Both soft and chunky — ART_DIRECTION asks for no
+#: surface micro-detail.
+#:
+#: The normal map is drawn through the game's **hard four-band toon ramp**,
+#: which turns any normal detail into a hard-edged band boundary wherever a
+#: face's N·L sits near a band edge — and the sun moves, so every face sits on
+#: one at some hour. Fine, steep detail (the first cut: 4–40 cm, 18°) broke up
+#: into camouflage blotches there. So the detail is a few broad, gentle swells
+#: per stone, and a band edge crossing a stone becomes one soft wavy line: a
+#: dressed stone face catching the light, not speckle.
 GRAIN_ALBEDO_SPREAD = 0.07
-GRAIN_NORMAL_SLOPE = 0.32
+GRAIN_NORMAL_SLOPE = 0.12
+GRAIN_NORMAL_WAVELENGTH = (0.4, 1.3)
 
 #: Seed for every random choice (per-stone tone, texture noise). Fixed: the
 #: bridge must be identical on every build (ART_DIRECTION §7, Randomness).

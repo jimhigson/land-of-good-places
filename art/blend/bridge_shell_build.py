@@ -398,6 +398,55 @@ KINDS = ["flank", "band_o", "top", "band_i", "inner", "bed", "soffit", "foundati
 KIND_ID = {k: i for i, k in enumerate(KINDS)}
 
 
+def canonical(bm):
+    """The same mesh, rebuilt in an order fixed by geometry alone.
+
+    BMesh operators break ties by element order — ``dissolve_limit``'s heap of
+    exactly-coplanar edges, triangulation, which face seeds a cluster — and
+    after ``bisect_plane`` the order elements were created in differs from one
+    run to the next (memory addresses leak into it), although the geometry is
+    identical. Two builds of one skeleton then came out with different
+    triangle counts. So the cut mesh is rebuilt from scratch: vertices sorted
+    by position, each face started at its lowest vertex and the faces sorted,
+    edges created by the faces in that order; face layers and seams carried
+    across. Everything after it sees one mesh in one order."""
+    pos = lambda co: (round(co.x, 6), round(co.y, 6), round(co.z, 6))  # noqa: E731
+    old_verts = sorted(bm.verts, key=lambda v: pos(v.co))
+    index = {v: i for i, v in enumerate(old_verts)}
+    rows = []
+    for f in bm.faces:
+        ids = [index[v] for v in f.verts]
+        k = ids.index(min(ids))
+        rows.append((tuple(ids[k:] + ids[:k]), f))
+    rows.sort(key=lambda r: r[0])
+    out = bmesh.new()
+    layers = [(name, bm.faces.layers.int[name], out.faces.layers.int.new(name)) for name in bm.faces.layers.int.keys()]
+    nv = [out.verts.new(v.co) for v in old_verts]
+    for ids, f in rows:
+        g = out.faces.new([nv[i] for i in ids])
+        for _, src, dst in layers:
+            g[dst] = f[src]
+        g.material_index = f.material_index
+        g.smooth = f.smooth
+    for e in bm.edges:
+        if e.seam:
+            out.edges.get([nv[index[v]] for v in e.verts]).seam = True
+    out.verts.ensure_lookup_table()
+    out.faces.ensure_lookup_table()
+    out.normal_update()
+    bm.free()
+    return out
+
+
+def geometry_sha(bm):
+    """A hash of the finished geometry — every vertex to 0.01 mm and every
+    face's vertex positions — independent of element order, so two builds of
+    one skeleton can be compared exactly (the build must be deterministic)."""
+    q = lambda co: (round(co.x, 5), round(co.y, 5), round(co.z, 5))  # noqa: E731
+    faces = sorted(tuple(sorted(q(v.co) for v in f.verts)) for f in bm.faces)
+    return hashlib.sha256(repr(faces).encode()).hexdigest()
+
+
 def shell_report(bm):
     bm.verts.index_update()
     boundary = sum(1 for e in bm.edges if len(e.link_faces) == 1)
@@ -415,6 +464,7 @@ def shell_report(bm):
     return {
         "verts": len(bm.verts), "faces": len(bm.faces), "boundary": boundary, "multi": multi,
         "volume": round(vol, 3), "shortest_edge_mm": round(shortest * 1000, 3), "weld_pairs": near,
+        "sha": geometry_sha(bm)[:10],
     }
 
 
@@ -747,8 +797,12 @@ def cut(bm, faces, co, no):
     can never dissolve a joint or a groove's shoulder."""
     if not faces:
         return faces
-    edges = {e for f in faces for e in f.edges}
-    verts = {v for f in faces for v in f.verts}
+    # Ordered, never a set: a set of BMesh elements iterates in memory-address
+    # order, which differs run to run, and the order new vertices are made in
+    # decides which one survives the weld after the cuts — the build then
+    # differs by up to a millimetre between two runs of one skeleton.
+    edges = list(dict.fromkeys(e for f in faces for e in f.edges))
+    verts = list(dict.fromkeys(v for f in faces for v in f.verts))
     res = bmesh.ops.bisect_plane(bm, geom=list(faces) + list(edges) + list(verts), dist=SNAP, plane_co=co, plane_no=no)
     for g in res["geom_cut"]:
         if isinstance(g, bmesh.types.BMEdge):
@@ -878,7 +932,7 @@ def bevel_arrises(bm, fr, steps):
             continue
         if f0.normal.angle(f1.normal) > math.radians(40):
             edges.append(e)
-    verts = {v for e in edges for v in e.verts}
+    verts = list(dict.fromkeys(v for e in edges for v in e.verts))  # ordered: see ``cut``
     bmesh.ops.bevel(
         bm, geom=list(edges) + list(verts), offset=C.ARRIS_CHAMFER, offset_type="OFFSET", segments=1,
         profile=0.5, affect="EDGES", clamp_overlap=False,
@@ -1138,7 +1192,11 @@ def inward(v, depth):
     one of them: exact for two or three planes, and plain ``−depth · n`` for
     one."""
     clusters = []
-    for f in v.link_faces:
+    # In an order of their own, not ``link_faces``' — that follows element
+    # order, which differs between two runs of one build, and the first face
+    # seeds each cluster: the offset, and so the bridge, came out a hair
+    # different every time.
+    for f in sorted(v.link_faces, key=lambda g: tuple(round(c, 6) for c in g.calc_center_median())):
         a = f.calc_area()
         if a < 1e-9:
             continue
@@ -1546,9 +1604,9 @@ def grain_textures():
     rng = np.random.default_rng(C.SEED)
     f = np.sqrt(np.fft.fftfreq(N)[:, None] ** 2 + np.fft.fftfreq(N)[None, :] ** 2) * N  # cycles per tile
 
-    def band(lo, hi):
+    def band(lo, hi, steep=1):
         spec = np.fft.fft2(rng.standard_normal((N, N)))
-        filt = np.exp(-((f / hi) ** 2)) * (1.0 - np.exp(-((f / lo) ** 2)))
+        filt = np.exp(-((f / hi) ** (2 * steep))) * (1.0 - np.exp(-((f / lo) ** 2)))
         out = np.real(np.fft.ifft2(spec * filt))
         return (out - out.mean()) / out.std()
 
@@ -1557,7 +1615,11 @@ def grain_textures():
     albedo = 1.0 - C.GRAIN_ALBEDO_SPREAD * (0.5 + 0.5 * np.tanh(0.8 * blotch + 0.25 * grain))
     albedo = np.repeat(albedo[..., None], 3, axis=2)
 
-    height = band(5.0, 14.0) + 0.35 * band(20.0, 45.0)
+    short, long = C.GRAIN_NORMAL_WAVELENGTH
+    # A steep (super-Gaussian) cut-off: a slope field weights each frequency
+    # by the frequency itself, so a Gaussian's tail still frays the edge of
+    # every toon band crossing the stone. Cut hard, the swells are smooth.
+    height = band(C.TEXTURE_METRES / long, C.TEXTURE_METRES / short, steep=3)
     gx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
     gy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5
     slope = np.sqrt(gx * gx + gy * gy)
@@ -1807,6 +1869,7 @@ def main():
             # them, so nothing downstream — the check's weld, a loader's — can
             # collapse one later and tear the shell.
             bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=SNAP)
+            bm = canonical(bm)
             print("WELDED", json.dumps(shell_report(bm)))
             print("FLIP-CONTROL faces flipped before any relief:", count_flipped(bm, sk, lay, show=FLIP_SHOW))
             names, merged, by_kind = carve(bm, sk, lay, steps)
@@ -1842,6 +1905,17 @@ def main():
                         print("MULTI", round(a, 3), round(c, 3), round(sk.y_to_rise(x, y, z), 3), round(e.calc_length() * 1000, 2), "mm",
                               [KINDS[f[bm.faces.layers.int["kind"]]] for f in e.link_faces])
         tris = sum(len(f.verts) - 2 for f in bm.faces)
+        geometry = geometry_sha(bm)
+        # Elements in an order of their own too, by position, so the exported
+        # buffers are byte-identical from one build of a skeleton to the next.
+        pos = lambda co: (round(co.x, 6), round(co.y, 6), round(co.z, 6))  # noqa: E731
+        for seq, where in (
+            (bm.verts, lambda v: pos(v.co)),
+            (bm.edges, lambda e: sorted(pos(v.co) for v in e.verts)),
+            (bm.faces, lambda f: sorted(pos(v.co) for v in f.verts)),
+        ):
+            rank = {el: i for i, el in enumerate(sorted(seq, key=where))}  # ``sort`` wants a number
+            seq.sort(key=lambda el, rank=rank: rank[el])
         mesh = bpy.data.meshes.new(sk.name)
         bm.to_mesh(mesh)
         bm.free()
@@ -1856,7 +1930,8 @@ def main():
             ca = mesh.color_attributes
             ca.active_color = ca["Color"]
             ca.render_color_index = ca.active_color_index
-        print("BRIDGE", sk.name, "triangles", tris, "skeleton", obj["skeletonSha256"][:12])
+        obj["geometrySha256"] = geometry
+        print("BRIDGE", sk.name, "triangles", tris, "skeleton", obj["skeletonSha256"][:12], "geometry", geometry[:12])
     out = os.path.join(C.OUT_DIR, f"seed-{park['seed']}.blend")
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print("SAVED", out)

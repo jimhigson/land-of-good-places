@@ -16,9 +16,38 @@ and `KNOWN_FAILURES.bridgeWedge` (design below, implemented in phase 2).
 - [x] design note (below)
 - [x] skeleton exporter `scripts/export-bridge-skeleton.mts` (TS → JSON)
 - [x] control exporter `scripts/export-bridge-obj.mts` + checker `art/blend/bridge_shell_check.py`
-- [ ] Blender build script for seed 5 (`art/blend/bridge_shell_build.py`)
-- [ ] manifold proof on the new bridge
-- [ ] comparison renders
+- [x] Blender build script for seed 5 (`art/blend/bridge_shell_build.py`),
+      export (`bridge_shell_export.py`), renders (`bridge_shell_render.py`),
+      old textures painted by the game's own code
+      (`scripts/export-bridge-old-textures.mts`)
+- [x] manifold proof on the new bridge (the exported `.glb`) + control
+- [x] comparison renders (`art/renders/bridge-shell/`)
+- [ ] report to the Overseer (SubagentHandback) — phase 1 then STOPS
+
+## Findings worth keeping (phase 1)
+
+- **Relief without folds**: joints are three bisect planes (joint ± JOINT_HALF),
+  never an inset; depth is a function of distance to the stone's edge; fold
+  vertices move by the least-squares offset over the planes they lie on;
+  triangulate *before* displacing; relax depth where a face turns over (judged
+  against its pre-relief normal and against `kind_normal`). 589 flipped faces
+  → 0 (12 caught and relaxed on the way, printed every build).
+- **outside_halfAcross 0.63 mm is the envelope's own chord**: the bare envelope's
+  edge midpoints stand 0.66 mm past the analytic `halfAcross` (straight chords
+  of a curved plan). Measured against the envelope's *surface*, nothing stands
+  out more than 0.14 mm.
+- **Determinism**: element order after `bisect_plane` varies run to run (memory
+  addresses), and BMesh ops break ties by it (dissolve_limit, triangulate,
+  link_faces order) → triangle counts differed between runs. Fixed by
+  `canonical()` (rebuild the mesh sorted by position after the weld) and an
+  order-free cluster sort in `inward()`; geometry hash now identical run to run.
+  MikkTSpace tangents were the last non-reproducible bytes (1 float in 130,776),
+  so the GLB carries no tangents (three derives them from derivatives).
+- **Toon ramp × normal map**: the game's hard 4-band ramp turns any normal map
+  into hard-edged patches wherever N·L sits near a band edge (and the sun moves,
+  so every face does at some hour). Fine detail (4–40 cm, 18°) read as
+  camouflage; now one broad band (0.4–1.3 m, 7°, super-Gaussian cut-off) so a
+  band edge is a soft wavy line per stone. **Open art question for Jim.**
 
 ## Commands
 
