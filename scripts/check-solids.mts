@@ -319,31 +319,15 @@ function costLine(cost: ReachCost): string {
  * Any other failure in the same clause still fails. Every number below was
  * measured on seed 5, on main at 1b411321 unless its entry says otherwise. The
  * station's four (bench march, canopy, two bench step-ups) were deleted by
- * #832 slice 2, which fixed them.
+ * #832 slice 2, which fixed them, and the bridge wedge by the one-shell bridge
+ * (#820, with #813), whose tunnel walls stand on the fence line and leave no
+ * slot between the two to come down in. None is exempt now; the mechanism
+ * stays for the next.
  */
 const KNOWN_FAILURE_SEED = 5;
 /** How far a failure may be from its known spot and still be that failure, metres. */
 const KNOWN_FAILURE_REACH = 0.03;
 const KNOWN_FAILURES = {
-  /**
-   * Clause 4: a run-and-jump off the bridge comes down wedged.
-   *
-   * **The same trap, moved 0.60 m by #842's fix D** (830fa77d: a squeeze
-   * probe's height goes where the push puts her). It is the same run-and-jump,
-   * from (22.18, -3.34, -31.97) and 2.22 m out. Main lands it at
-   * (23.5661, -3.4381, -31.6747), measured at 1b411321. This branch lands it at
-   * the spot below, measured at 30e3ea0a. A seed 5 census at 71a60367, the
-   * commit before fix D, still lands on main's spot, and so does one at fix A
-   * (1e26d33c). Whichever of #820 and #842 lands second resolves the overlap.
-   */
-  bridgeWedge: {
-    part: 'park',
-    owner: '#820 (with #813)',
-    what: 'clause 4, the run-and-jump that comes down wedged at /spawn?pos=23.0,-3.35,-31.6',
-    x: 22.9786,
-    y: -3.3528,
-    z: -31.5544,
-  },
 } as const;
 type KnownFailureId = keyof typeof KNOWN_FAILURES;
 /** Does this run build the park the known failures were measured on? */
@@ -1054,16 +1038,14 @@ if (SKIP_CENSUS) {
     // Never wedged: a jump or a walk-off that leaves her inside something
     // that holds her is a place the game's own rescue would have to lift her
     // out of (`standing.ts`'s `wedgeDepth`).
-    const wedgedHere = wedgedLandings.filter((w) => {
-      const known = KNOWN_FAILURES.bridgeWedge;
-      // flat-ok: her landing and the known landing in one column (3 cm apart at most), compared as heights
-      if (id !== SPACE_GARDEN || !atKnownSpot('bridgeWedge', w.at.x, w.at.z) || Math.abs(w.at.y - known.y) > KNOWN_FAILURE_REACH) return true;
-      knownFailure('bridgeWedge', `${w.how}, came down at ${run.link(w.at)}`);
-      return false;
-    });
+    // (The bridge's run-and-jump that came down wedged at
+    // /spawn?pos=23.0,-3.35,-31.6, `bridgeWedge`, was exempt here until the
+    // one-shell bridge, #820 with #813: the tunnel walls stand on the fence
+    // line, so there is no slot between them for her to come down in.)
+    const wedgedHere = wedgedLandings;
     say(
       wedgedHere.length === 0,
-      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${id === SPACE_GARDEN ? exemptedHere(['bridgeWedge']) : ''}${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
+      `${run.name}: no jump or walk-off of ${result.jumps} leaves her wedged${wedgedHere.length ? ` — ${wedgedHere.length}: ${wedgedHere.slice(0, 6).map((w) => `${w.how}, came down at ${run.link(w.at)}`).join('; ')}` : ''}`,
     );
   }
   collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
