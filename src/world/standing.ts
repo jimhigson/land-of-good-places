@@ -433,6 +433,17 @@ export const crowdedStepTally = { refused: 0 };
  * room. Stepping up from the deck it is a side: her middle never got over
  * the shelf, and she ended the walk up to 0.36 m inside the carriage, not up
  * on it (`test/procgen`'s `everyStationWalkInEndsOutsideTheTrain`).
+ *
+ * **Carried with her**: `from` is a sampler, and her reference and her feet
+ * are carried to each column the walk takes her to (`carryFrom`), as `Player`
+ * carries hers between sub-steps. The garden leans: 77 m out its level
+ * surface rises 0.37 m for every metre towards the middle. Seed 8's wooden
+ * wall at (48.8, -59.9) has a post 0.23 m off her line, and it pushed her
+ * 0.64 m back and 0.4 m along, 0.6 m towards the middle. With one height
+ * asked in every column, the wall's top there was more than a step over where
+ * she stood, and the walk held her off it at every stride. Of the 12 walks
+ * at that wall over six frame clocks, 10 got her up and 2 never did
+ * (check:solids clause 9, red on seed 8 only).
  */
 function roomOnStep(
   collision: CollisionWorld,
@@ -441,25 +452,31 @@ function roomOnStep(
   dirX: number,
   dirZ: number,
   top: number,
-  from: number,
+  from: (x: number, z: number) => number,
   stepUpAt: (x: number, z: number) => number,
 ): boolean {
   // Sides as the step up meets them: anything more than a step over where she
-  // steps from, not over the top she is getting onto.
-  const ceiling = (px: number, pz: number): number => solidStepCeiling(collision, px, pz, from);
-  const inSide = (): number => collision.deepestSolidOverlap(roomProbe, PLAYER_RADIUS, 0, ceiling, KID_HEIGHT, top, true);
+  // steps from, not over the top she is getting onto. Her reference and her
+  // feet carried with her as she is pushed and walks, as `Player` carries
+  // them between sub-steps (`carryReference`).
+  const ceiling = (px: number, pz: number): number => solidStepCeiling(collision, px, pz, from(px, pz));
+  const feet = carryFrom(x, z, top);
+  const inSide = (): number => collision.deepestSolidOverlap(roomProbe, PLAYER_RADIUS, 0, ceiling, KID_HEIGHT, roomProbe.y, true);
+  const push = (): void => {
+    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, ceiling, KID_HEIGHT, roomProbe.y);
+    roomProbe.y = feet(roomProbe.x, roomProbe.z);
+  };
   roomProbe.set(x, top, z);
   if (inSide() <= WEDGE_DEPTH) return true;
   // Pushed out as `resolve` pushes her, a frame at a time ({@link settlesWedged}).
-  for (let k = 0; k < SETTLE_FRAMES && inSide() > WEDGE_DEPTH; k += 1) {
-    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, ceiling, KID_HEIGHT, top);
-  }
+  for (let k = 0; k < SETTLE_FRAMES && inSide() > WEDGE_DEPTH; k += 1) push();
   if (inSide() > WEDGE_DEPTH) return false;
   for (let k = 0; k < ROOM_STRIDES; k += 1) {
     if (inSide() <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) !== -Infinity) return true;
     roomProbe.x += dirX * ROOM_STRIDE;
     roomProbe.z += dirZ * ROOM_STRIDE;
-    collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, ceiling, KID_HEIGHT, top);
+    roomProbe.y = feet(roomProbe.x, roomProbe.z);
+    push();
   }
   return false;
 }
@@ -604,7 +621,7 @@ export function walkingOntoStep(
     const edgeX = x + dirX * (over + EDGE_IN);
     const edgeZ = z + dirZ * (over + EDGE_IN);
     const edgeTop = stepUpAt(edgeX, edgeZ);
-    if (edgeTop !== -Infinity && !roomOnStep(collision, edgeX, edgeZ, dirX, dirZ, edgeTop, carry(edgeX, edgeZ), stepUpAt)) {
+    if (edgeTop !== -Infinity && !roomOnStep(collision, edgeX, edgeZ, dirX, dirZ, edgeTop, carry, stepUpAt)) {
       crowdedStepTally.refused += 1;
       return false;
     }
