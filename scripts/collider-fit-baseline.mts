@@ -503,7 +503,14 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   // and the rest will come when we get a real physics engine, no need to model
   // that crap". This entry goes back down when the colliders come from the
   // meshes under Rapier.
-  "top|bridge parapet": 0.28, // seed 5 (18.7, -44.0)
+  //
+  // 0.28 → 0.30 with the model thinned (25,590 → 14,850 triangles), and not by
+  // any move of the coping: the parapet's end post at seed 4 (-66.2, -7.7), a
+  // capsule at the ramp's toe that the old model left unpaired (unmeasured),
+  // now pairs with the coping's 45° chamfer (lean 80°, 3 of its 9 points)
+  // and reads 0.302 m. Every top already paired reads within 0.3 mm of before
+  // (seed 4's next worst 0.2245 → 0.2242).
+  "top|bridge parapet": 0.30, // seed 4 (-66.2, -7.7)
   "top|bus shelter canopy": 0.17, // seed 14 (-9.5, 74.5)
   "top|castle curtain wall": 0.16, // seed 8 (-33.9, -34.5)
   "top|castle roof deck": 0.23, // seed 8 (-28.3, -35.1)

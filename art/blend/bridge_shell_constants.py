@@ -57,6 +57,11 @@ COPING_BAND = ts_const(SHAPE, "COPING_LIFT")
 #: How far the masonry's foundation runs below the ground. Never seen; it only
 #: has to be under the grass everywhere — and the game bends it there.
 FOUNDATION = ts_const(SHAPE, "BRIDGE_FOUNDATION")
+#: The longest stretch the game draws the parapet line straight across (its
+#: colliders are pieces at most this long). The model's sections are never
+#: further apart than this, so the drawn top is never coarser than the
+#: collider it meets.
+PARAPET_RING_STEP = ts_const(SHAPE, "PARAPET_RING_STEP")
 
 # --- this art's own -----------------------------------------------------------
 #: Height of one masonry course.
@@ -111,6 +116,13 @@ RECESS = {
 #: mouth's edge. A chamfer, not a fillet — one segment — to keep the silhouette
 #: square and toy-like.
 ARRIS_CHAMFER = 0.045
+
+#: How far a straight run of the sweep may stand off the curve it replaces.
+#: The skeleton carries a ring every 5 cm of the arch and every 30 cm of the
+#: ramps; the build keeps only the rings it needs for every point of the
+#: section to stay within this of the skeleton's own — under two steps of the
+#: packed position (0.56 mm), so nothing a quantised vertex could show is lost.
+CHORD_TOLERANCE = 0.001
 
 #: The tiling texture: one repeat per this many metres, at this many pixels.
 #: 512² is ART_DIRECTION §7's budget for a tiling map.

@@ -18,8 +18,9 @@ each crossing (``src/world/train/bridgeDeform.ts``); nothing here knows a park.
 
 1. **The envelope, as one closed solid.** A cross-section — foundation or
    soffit, outer face, coping band, coping top, inner face, road bed, and the
-   same mirrored — is swept along the crossing's own spine through every ring
-   the skeleton carries. Inside the tunnel the section's floor *is* the soffit;
+   same mirrored — is swept along the crossing's own spine through the rings
+   of the skeleton it needs to stay within ``CHORD_TOLERANCE`` of it (the
+   soffit's own, closer, through the arch). Inside the tunnel the section's floor *is* the soffit;
    at each tunnel wall — square across the path at ``archSpanHalf``, where
    the arch springs from the wall's top — the floor steps down to the foundation on a
    vertical face, and the two flank faces there are pentagons carrying the
@@ -35,8 +36,9 @@ each crossing (``src/world/train/bridgeDeform.ts``); nothing here knows a park.
    the closed mesh, so every cut splits the faces on both sides of an edge and
    the shell stays closed. Every face is then assigned to one stone.
 3. **Relief.** Each stone is inset, and its joint line pushed into the
-   masonry, so every joint is a V-groove; each kind of stone is set back from
-   the envelope by its own ``RECESS``. Relief only ever goes inward, so the
+   masonry, so every joint is a V-groove — and where two grooves meet, a
+   mitre; each kind of stone is set back from the envelope by its own
+   ``RECESS``. Relief only ever goes inward, so the
    envelope — what the colliders and the train's clearance were measured
    against — is never exceeded.
 4. **Surface.** Metric UVs that run continuously along the bridge (the coping
@@ -270,22 +272,98 @@ STRIP_KIND = {
 STEP_SPLIT = 0.002  # either side of a ring where the coping starts or stops
 
 
+def point_off_segment(p, a, b):
+    """How far point ``p`` stands from the segment ``a`` → ``b`` (3-vectors)."""
+    ab = [b[i] - a[i] for i in range(3)]
+    ap = [p[i] - a[i] for i in range(3)]
+    L2 = sum(c * c for c in ab)
+    t = 0.0 if L2 <= 0 else max(0.0, min(1.0, sum(ab[i] * ap[i] for i in range(3)) / L2))
+    return math.sqrt(sum((ap[i] - ab[i] * t) ** 2 for i in range(3)))
+
+
+def thin_rings(sk, steps, span_slots):
+    """The skeleton's rings the sweep actually needs, for the section points
+    ``span_slots`` inside the span (all twelve outside it).
+
+    The skeleton samples the arch every 5 cm of arc — 190 rings across the
+    span, under a millimetre apart where the arch stands vertical at the
+    springing. A ring is dropped wherever every point asked about, carried
+    straight between the rings either side that are kept, stays within
+    ``CHORD_TOLERANCE`` of where the skeleton puts it; and no two kept rings
+    are further apart than the game's own parapet pieces
+    (``PARAPET_RING_STEP``).
+
+    Always kept: the ends, the tunnel walls (the bend's seams), every coping
+    step, and the crown — and the rest is chosen outward from the crown on
+    each side, so a symmetric skeleton gives a symmetric bridge."""
+    span = sk.span
+    alongs = sk.alongs
+    must = {0, len(alongs) - 1}
+    for i, a in enumerate(alongs):
+        if abs(abs(a) - span) < 1e-6 or round(a, 6) in steps or abs(a) < 1e-9:
+            must.add(i)
+        if any(abs(abs(a) - s) < 1e-6 for s in sk.bend_seams["along"]):
+            must.add(i)
+    crown = min(range(len(alongs)), key=lambda i: abs(alongs[i]))
+    must.add(crown)
+
+    def sec(i, mid):
+        return section(sk, alongs[i], "in" if abs(mid) < span else "out")
+
+    def fits(i, j):
+        if abs(alongs[j] - alongs[i]) > C.PARAPET_RING_STEP + 1e-9:
+            return False
+        lo, hi = min(i, j), max(i, j)
+        mid = 0.5 * (alongs[lo] + alongs[hi])
+        a, b = sec(lo, mid), sec(hi, mid)
+        slots = span_slots if abs(mid) < span else range(SLOTS)
+        for k in range(lo + 1, hi):
+            p = sec(k, mid)
+            if any(point_off_segment(p[s], a[s], b[s]) > C.CHORD_TOLERANCE for s in slots):
+                return False
+        return True
+
+    keep = {crown}
+    for step in (1, -1):
+        i = crown
+        while 0 <= i + step < len(alongs):
+            j = i + step
+            while j not in must and 0 <= j + step < len(alongs) and fits(i, j + step):
+                j += step
+            keep.add(j)
+            i = j
+    return [alongs[i] for i in sorted(keep)]
+
+
 def mesh_alongs(sk):
-    """Every ring the sweep is built through: the skeleton's, with a ring where
-    the coping starts or stops split in two either side of it, so the coping's
-    end is a face of its own and not a crease."""
+    """Every ring the sweep is built through, and which of them are only the
+    soffit's.
+
+    The arch is the one curve in the bridge that needs its rings close — and
+    only the soffit follows it. The coping, the inner face and the road bed
+    over the span are a gentle hump that needs a fraction of them, so the two
+    are thinned apart (``thin_rings``): a ring the soffit needs and the rest
+    of the section does not carries only the soffit's two points, and the
+    flank above it is one face along the arch (``build_envelope``).
+
+    A ring where the coping starts or stops is split in two either side of
+    it, so the coping's end is a face of its own and not a crease."""
     steps = set()
     for k in range(1, len(sk.pline) - 1):
         for side in (0, 1):
             if sk.coped[side][k - 1] != sk.coped[side][k]:
                 steps.add(round(sk.pline[k]["along"], 6))
+    full = thin_rings(sk, steps, range(P_BAND_O_P, P_FOOT_M))
+    arch = thin_rings(sk, steps, (P_FOOT_P, P_FOOT_M))
     out = []
-    for a in sk.alongs:
+    for a in full:
         if round(a, 6) in steps:
             out.extend([a - STEP_SPLIT, a + STEP_SPLIT])
         else:
             out.append(a)
-    return sorted(out), steps
+    keyed = {round(a, 9) for a in out}
+    soffit_only = sorted(a for a in arch if round(a, 9) not in keyed and abs(a) < sk.span - 1e-6)
+    return sorted(out + soffit_only), steps, {round(a, 9) for a in soffit_only}
 
 
 def section(sk, a, variant):
@@ -323,7 +401,7 @@ def section(sk, a, variant):
 
 
 def build_envelope(sk):
-    alongs, steps = mesh_alongs(sk)
+    alongs, steps, soffit_only = mesh_alongs(sk)
     span = sk.span
     verts = []
     kinds = []  # per face: (kind, side)
@@ -333,9 +411,15 @@ def build_envelope(sk):
         return len(verts) - 1
 
     rings = []
+    arch_feet = []  # per full ring: the soffit-only rings after it, up to the next
     for a in alongs:
         abut = abs(abs(a) - span) < 1e-6
         inside = abs(a) < span - 1e-6
+        if round(a, 9) in soffit_only:
+            sec_in = section(sk, a, "in")
+            arch_feet[-1].append((add(sec_in[P_FOOT_P]), add(sec_in[P_FOOT_M])))
+            continue
+        arch_feet.append([])
         if abut:
             outer = section(sk, a, "out")
             inner = section(sk, a, "in")
@@ -354,9 +438,23 @@ def build_envelope(sk):
         mid = 0.5 * (r0["a"] + r1["a"])
         variant = "in" if abs(mid) < span else "out"
         v0, v1 = r0[variant], r1[variant]
+        feet = arch_feet[j]
         for k in range(SLOTS):
             k1 = (k + 1) % SLOTS
             face = [v0[k], v1[k], v1[k1], v0[k1]]
+            if feet and k == P_FOOT_P:
+                # The flank over the arch: one face, its foot along every
+                # soffit-only ring between the two full ones.
+                face = [v0[k]] + [p for p, m in feet] + [v1[k], v1[k1], v0[k1]]
+            if feet and k == P_BAND_O_M:
+                face = [v0[k], v1[k], v1[k1]] + [m for p, m in reversed(feet)] + [v0[k1]]
+            if feet and k == P_FOOT_M:
+                # The soffit: a strip between every pair of neighbouring rings.
+                chain = [(v0[P_FOOT_P], v0[P_FOOT_M])] + feet + [(v1[P_FOOT_P], v1[P_FOOT_M])]
+                for (p0, m0), (p1, m1) in zip(chain[:-1], chain[1:]):
+                    faces.append([m0, m1, p1, p0])
+                    kinds.append(("soffit", None))
+                continue
             # An outside strip beside an abutment: the flank face's edge on the
             # abutment ring runs foundation → band, and the springing vertex
             # sits on it. Carry it, or the edge would be shared by three faces.
@@ -383,7 +481,7 @@ def build_envelope(sk):
     kinds.append(("cap", None))
     faces.append(list(rings[-1]["out"]))
     kinds.append(("cap", None))
-    return verts, faces, kinds, alongs, steps
+    return verts, faces, kinds, [r["a"] for r in rings], steps
 
 
 def make_bmesh(verts, faces, kinds):
@@ -495,6 +593,10 @@ MIN_PIECE = 0.3
 SNAP = 0.001
 #: Neighbouring faces of one stone within this many degrees are merged.
 DISSOLVE_ANGLE = 0.5
+#: The coping's top merges only faces this nearly flat: its straight runs,
+#: never a chord across the hump (a 0.86 m block at this angle stands off its
+#: curve by a fifth of ``CHORD_TOLERANCE``).
+TOP_DISSOLVE_ANGLE = 0.05
 #: Faces meeting at more than this many degrees are shaded as a sharp edge.
 SHARP_ANGLE = 30.0
 #: Two faces round a vertex more than this many degrees apart are two planes
@@ -1224,6 +1326,89 @@ def inward(v, depth):
     return out
 
 
+def clear_passing_seams(bm, stone, kind_l):
+    """Un-mark every cut edge inside one stone that is not a groove's shoulder.
+
+    ``bisect_plane`` cuts right across the faces it is handed, so a cut runs
+    on past the stone it bounds: a course line straight through every
+    voussoir and quoin it crosses, a ring joint on into the field above, and
+    every shoulder on across the groove of each joint it meets. Only a
+    stone's own edge and its groove's shoulders — ``JOINT_HALF`` in from that
+    edge — shape anything; every other cut edge inside one stone carries
+    nothing, and as a seam it stops the thinning merging the faces round it.
+    A cut edge between two faces of one plain surface (the road bed, the
+    buried foundation) carries nothing either. Returns how many."""
+    def owner(f):
+        return f[stone] if f[stone] >= 0 else -1 - f[kind_l] - 1
+
+    # Every stone's edge; and, apart, its edge against other stones — where
+    # there is a groove, with shoulders of its own. Against a plain face (the
+    # ground line, the road bed) a joint has no groove, only a taper.
+    bounds = defaultdict(list)
+    grooved = defaultdict(list)
+    for e in bm.edges:
+        if len(e.link_faces) != 2:
+            continue
+        a, b = (owner(f) for f in e.link_faces)
+        if a != b:
+            ends = (e.verts[0].co.copy(), e.verts[1].co.copy())
+            for o in (a, b):
+                bounds[o].append(ends)
+            if a >= 0 and b >= 0:
+                grooved[a].append(ends)
+                grooved[b].append(ends)
+
+    def segments(found):
+        out = {}
+        for o, segs in found.items():
+            A0 = np.array([g[0][:] for g in segs])
+            A1 = np.array([g[1][:] for g in segs])
+            out[o] = (A0, A1 - A0, np.maximum(((A1 - A0) ** 2).sum(axis=1), 1e-18))
+        return out
+
+    seg = segments(bounds)
+    seg_grooved = segments(grooved)
+    reach = C.JOINT_HALF + 2 * SNAP
+
+    def off(o, co, table=seg):
+        if o not in table:
+            return math.inf
+        A0, D, L2 = table[o]
+        m = np.array(co[:])
+        t = np.clip(((m - A0) * D).sum(axis=1) / L2, 0.0, 1.0)
+        return float(np.sqrt(((m - (A0 + t[:, None] * D)) ** 2).sum(axis=1)).min())
+
+    cleared = 0
+    for e in bm.edges:
+        if not e.seam or len(e.link_faces) != 2:
+            continue
+        a, b = (owner(f) for f in e.link_faces)
+        if a != b:
+            continue
+        if a >= 0 and a in seg:
+            # A shoulder runs beside its joint, so neither of its ends is on the
+            # stone's edge and its middle is within a groove's width of it. A
+            # shoulder's stub across a groove that meets it (one end on the
+            # stone's edge) is not one: cleared, the two grooves meet in a
+            # mitre — the same V, without the square of faces where they cross.
+            ends = min(off(a, e.verts[0].co, seg_grooved), off(a, e.verts[1].co, seg_grooved))
+            if ends > 2 * SNAP and off(a, (e.verts[0].co + e.verts[1].co) * 0.5) <= reach:
+                continue
+        e.seam = False
+        cleared += 1
+    # Which faces of each stone are its groove (between its edge and its
+    # shoulders) rather than its face: the thinning keeps the two apart by
+    # material, because a seam alone did not hold them — on a stone at the
+    # ramp's toe ``bmesh.ops.dissolve_limit`` took every shoulder it had been
+    # told to keep by seam, and the whole stone sank to the joint's depth.
+    groove = set()
+    for f in bm.faces:
+        o = owner(f)
+        if o >= 0 and off(o, f.calc_center_median(), seg_grooved) <= reach:
+            groove.add(f)
+    return cleared, groove
+
+
 def carve(bm, sk, lay, steps):
     fr = Frames(bm, sk, lay)
     stone = bm.faces.layers.int.new("stone")
@@ -1302,16 +1487,29 @@ def carve(bm, sk, lay, steps):
     # is inset — its groove then has corners only where the stone does, and
     # triangulating it can never lay a diagonal over an existing edge.
     kind_l = bm.faces.layers.int["kind"]
-    for f in bm.faces:
-        f.material_index = f[stone] if f[stone] >= 0 else 32000 + f[kind_l]
     before = sum(len(f.verts) - 2 for f in bm.faces)
-    # Not the coping's top: it is the face her feet are stopped at, and a chord
-    # across the hump would sag a few millimetres below the collider.
+    cleared, groove = clear_passing_seams(bm, stone, kind_l)
+    print("PASSING SEAMS cleared", cleared, "groove faces", len(groove))
+    assert 2 * max(f[stone] for f in bm.faces) + 1 < 32000, "too many stones for the thinning's materials"
+    for f in bm.faces:
+        f.material_index = 2 * f[stone] + (f in groove) if f[stone] >= 0 else 32000 + f[kind_l]
+    # The coping's top only where it is flat: it is the face her feet are
+    # stopped at, and a chord across the hump would sag below the collider.
+    # So its faces merge only at ``TOP_DISSOLVE_ANGLE`` — the ramps' straight
+    # runs, block by block — and everything else at ``DISSOLVE_ANGLE``.
     keep = {KIND_ID["top"]}
     bmesh.ops.dissolve_limit(
         bm, angle_limit=math.radians(DISSOLVE_ANGLE), use_dissolve_boundaries=False,
         verts=[v for v in bm.verts if not any(f[kind_l] in keep for f in v.link_faces)],
         edges=[e for e in bm.edges if not any(f[kind_l] in keep for f in e.link_faces)],
+        delimit={"MATERIAL", "SEAM"},
+    )
+    # Only the top's own edges and points, so this pass can touch nothing the
+    # first one kept.
+    bmesh.ops.dissolve_limit(
+        bm, angle_limit=math.radians(TOP_DISSOLVE_ANGLE), use_dissolve_boundaries=False,
+        verts=[v for v in bm.verts if all(f[kind_l] in keep for f in v.link_faces)],
+        edges=[e for e in bm.edges if all(f[kind_l] in keep for f in e.link_faces)],
         delimit={"MATERIAL", "SEAM"},
     )
     for f in bm.faces:
@@ -1847,6 +2045,60 @@ def verify(bm, sk, lay, envelope_bvh):
         "flipped_faces": flipped,
     }
 
+#: What the triangles are spent on, named as the stonework is described to
+#: people: the feature a stone belongs to, or the plain surface a face is.
+FEATURE = {
+    "field": "coursed flanks",
+    "quoin": "quoins",
+    "coping": "coping blocks",
+    "inner": "inner face",
+    "barrel": "barrel courses",
+    "abutment": "abutment faces",
+}
+
+
+def feature_report(mesh, lay, names):
+    """Triangles and shipped bytes by feature, off the finished mesh.
+
+    Shipped bytes are counted the way ``bridge_shell_export.py`` packs them:
+    6 bytes a triangle (three 16-bit indices) and 16 a vertex (position 8,
+    texcoord 4, colour 4) — where a vertex is one distinct corner, a point
+    with its own texcoord, colour and normal, which is what the exporter
+    splits a point into. A corner two features share is split between them."""
+    stone = mesh.attributes["stone"].data
+    kind = mesh.attributes["kind"].data
+    uv = mesh.uv_layers["UVMap"].data
+    col = mesh.color_attributes["Color"].data
+    cn = mesh.corner_normals
+    tris = defaultdict(int)
+    owners = defaultdict(set)
+    for p in mesh.polygons:
+        sid = stone[p.index].value
+        if sid < 0:
+            feat = "plain " + KINDS[kind[p.index].value]
+        else:
+            name = names[sid]
+            feat = lay.ring_stones[name[1]][3] + "s" if name[0] == "ring" else FEATURE[name[0]]
+        tris[feat] += p.loop_total - 2
+        for li in p.loop_indices:
+            key = (
+                mesh.loops[li].vertex_index,
+                tuple(round(x, 5) for x in uv[li].uv),
+                tuple(round(x, 4) for x in col[li].color),
+                tuple(round(x, 3) for x in cn[li].vector),
+            )
+            owners[key].add(feat)
+    verts = defaultdict(float)
+    for key, feats in owners.items():
+        for feat in feats:
+            verts[feat] += 1.0 / len(feats)
+    out = {}
+    for feat in sorted(tris, key=lambda f: -tris[f]):
+        out[feat] = {"tris": tris[feat], "kb": round((tris[feat] * 6 + verts[feat] * 16) / 1024, 1)}
+    out["TOTAL"] = {"tris": sum(tris.values()), "verts": len(owners), "kb": round((sum(tris.values()) * 6 + len(owners) * 16) / 1024, 1)}
+    return out
+
+
 # =============================================================================
 # Main
 # =============================================================================
@@ -1950,6 +2202,8 @@ def main():
             ca.active_color = ca["Color"]
             ca.render_color_index = ca.active_color_index
         obj["geometrySha256"] = geometry
+        if STAGE == "all":
+            print("FEATURES", json.dumps(feature_report(mesh, lay, names)))
         print("BRIDGE", sk.name, "triangles", tris, "skeleton", obj["skeletonSha256"][:12], "geometry", geometry[:12])
     out = os.path.join(C.OUT_DIR, "bridge.blend")
     bpy.ops.wm.save_as_mainfile(filepath=out)
