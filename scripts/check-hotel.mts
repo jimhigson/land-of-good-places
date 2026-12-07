@@ -97,7 +97,7 @@ import {
   SUITE,
   SUITE_BEDSIDE_X,
   SUITE_BEDSIDE_Z,
-  SUITE_BEDSIDE_RADIUS,
+  BEDSIDE_TABLE_RADIUS,
   SUITE_CRYSTAL_SPOTS,
   SUITE_BED_SPOTS,
   SUITE_BED_HALF_X,
@@ -687,7 +687,7 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
         );
       }
       // Clear of the human bed ({@link SUITE_BED_HALF_X}/{@link SUITE_BED_HALF_Z}
-      // half-extents) and its bedside table ({@link SUITE_BEDSIDE_RADIUS}),
+      // half-extents) and its bedside table ({@link BEDSIDE_TABLE_RADIUS}),
       // both at z ≈ SUITE_BEDSIDE_Z — the same three numbers `dressSuite`
       // itself places them with, not a fresh copy (review on #279 found this
       // probe's first draft hardcoding its own 0.7/1/0.36).
@@ -699,7 +699,7 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
             `the human bed`,
         );
       }
-      if (Math.hypot(x - bedsideX, z - SUITE_BEDSIDE_Z) < PET_BED_FOOTPRINT_RADIUS + SUITE_BEDSIDE_RADIUS) {
+      if (Math.hypot(x - bedsideX, z - SUITE_BEDSIDE_Z) < PET_BED_FOOTPRINT_RADIUS + BEDSIDE_TABLE_RADIUS) {
         problems.push(
           `petBedSlots(${count})[${index}] at local (${x.toFixed(2)}, ${z.toFixed(2)}) overlaps ` +
             `its bedside table`,

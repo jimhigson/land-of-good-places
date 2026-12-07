@@ -24,6 +24,7 @@ import { ART } from '../../art/style/artPalette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { BED_MATTRESS_TOP } from '../../art/models/hotelAssets';
+import { BEDSIDE_TABLE_HALF_X, BEDSIDE_TABLE_HALF_Z } from './layout';
 
 
 /**
@@ -1540,14 +1541,15 @@ export function seaweed(seed: number, scale = 1): Group {
 
 /**
  * **A bedside table with a crystal lamp on it**, and the meshes it is solid
- * as (`PropPlan.drawn`): the table and the lamp's stem, the two parts drawn
- * solid. Front on +Z.
+ * as (`PropPlan.drawn`): the table, the lamp's stem and the crystal. Front on
+ * +Z, {@link BEDSIDE_TABLE_HALF_X} by {@link BEDSIDE_TABLE_HALF_Z} either
+ * side of its middle.
  *
- * The crystal is a glow (`glowCrystal`, a decal: lit, catching nothing) and
- * stands inside the table's footprint, so nothing walks into it. As a solid
- * it does not fit: a flat top cannot follow a point, and the circle round its
- * girdle stands 0.11 m over its drawn faces (`check:collider-fit`'s `top`,
- * over its 0.1 m).
+ * The crystal is drawn as a glow (`glowCrystal`, a decal: it casts no
+ * shadow) but she can see it, so it is solid too: as a stack of turned
+ * squares that holds it and follows its point (`crystalTiers` in `place.ts`).
+ * Without it a jump carried her legs through the lamp (#870's review: 52 of
+ * 180 run-ups).
  *
  * The table's top is no floor for her: the lamp stands in its middle, and
  * nowhere on it is she clear of the lamp (`roomOnTop` in `place.ts`), so she
@@ -1562,7 +1564,7 @@ export function bedsideTable(): { readonly model: Group; readonly solids: readon
   const group = new Group();
   group.name = 'hotel.bedside';
 
-  const box = solid(new Mesh(new BoxGeometry(0.56, 0.5, 0.5), toonMaterial(PALETTE.woodLight)));
+  const box = solid(new Mesh(new BoxGeometry(BEDSIDE_TABLE_HALF_X * 2, 0.5, BEDSIDE_TABLE_HALF_Z * 2), toonMaterial(PALETTE.woodLight)));
   box.name = 'hotel.bedside.table';
   box.position.y = 0.25;
   addOutline(box, 0.018);
@@ -1585,5 +1587,5 @@ export function bedsideTable(): { readonly model: Group; readonly solids: readon
   lamp.name = 'hotel.bedside.lamp';
   lamp.position.y = 0.82;
   group.add(lamp);
-  return { model: group, solids: [box, stem] };
+  return { model: group, solids: [box, stem, lamp] };
 }

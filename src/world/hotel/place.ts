@@ -1,9 +1,10 @@
-import { Matrix4, Vector3, type BoxGeometry, type CylinderGeometry, type Group, type Mesh, type Object3D } from 'three';
+import { Matrix4, Vector3, type BoxGeometry, type CylinderGeometry, type Group, type Mesh, type Object3D, type OctahedronGeometry } from 'three';
 import type { CollisionWorld, DrawnSolid } from '../Collision';
 import type { MovingPlatform } from '../building/surfaces';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { doorwayClearanceZones, type DoorwayZone, type HotelRoom } from './layout';
 import { measureTop, type PropPart } from '../measuredTop';
+import { STEP_DOWN_ASKED } from '../standing';
 
 /**
  * **Putting a thing in a hotel room is one call, and that call decides
@@ -283,17 +284,21 @@ export interface PropPlan {
   readonly drawn?: readonly Mesh[];
 }
 
+/** A {@link PropPlan.drawn} mesh's solid, in its own frame: what {@link meshSolids} gives and `CollisionWorld.addDrawn` takes. */
+export type MeshSolid = DrawnSolid & ({ readonly shape: 'box'; readonly halfX: number; readonly halfZ: number; readonly yaw?: number } | { readonly shape: 'circle'; readonly radius: number });
+
 /**
- * **A mesh's own solid, in its own frame** — what {@link HotelProps.place}
+ * **A mesh's own solids, in its own frame** — what {@link HotelProps.place}
  * hands `CollisionWorld.addDrawn` for a {@link PropPlan.drawn} mesh. A box
- * geometry is its box; anything else is the circle round its plan, centred
- * where its plan is: a cylinder its wider end, a crystal its girdle. The
- * geometry's foot is its drawing's foot, so the solid stands on the ground
- * under it (`addDrawn`'s rule for a base at the foot) — a part on a table
- * stands inside the table's own footprint, so the column under it changes
- * nothing she meets.
+ * geometry is its box. A crystal (an octahedron, `glowCrystal`) is a stack of
+ * {@link crystalTiers}. Anything else is the circle round its plan, centred
+ * where its plan is: a cylinder its wider end, any other shape its furthest
+ * vertex. The geometry's foot is its drawing's foot, so each solid stands on
+ * the ground under it (`addDrawn`'s rule for a base at the foot) — a part on
+ * a table stands inside the table's own footprint, so the column under it
+ * changes nothing she meets.
  */
-export function meshSolid(mesh: Mesh): DrawnSolid & ({ readonly shape: 'box'; readonly halfX: number; readonly halfZ: number } | { readonly shape: 'circle'; readonly radius: number }) {
+export function meshSolids(mesh: Mesh): readonly MeshSolid[] {
   const geometry = mesh.geometry;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const box = geometry.boundingBox;
@@ -303,14 +308,58 @@ export function meshSolid(mesh: Mesh): DrawnSolid & ({ readonly shape: 'box'; re
   const foot = box.min.y; // flat-ok: the mesh's own geometry bound, in its own frame (y is its up); addDrawn carries it through the mesh's matrix, lean and all
   const top = box.max.y; // flat-ok: the same object-local bound, the mesh's own frame
   if ((geometry as BoxGeometry).type === 'BoxGeometry') {
-    return { shape: 'box', x, z, halfX: (box.max.x - box.min.x) / 2, halfZ: (box.max.z - box.min.z) / 2, top, foot };
+    return [{ shape: 'box', x, z, halfX: (box.max.x - box.min.x) / 2, halfZ: (box.max.z - box.min.z) / 2, top, foot }];
+  }
+  const octahedron = geometry as OctahedronGeometry;
+  if (octahedron.type === 'OctahedronGeometry' && octahedron.parameters.detail === 0) {
+    return crystalTiers(x, (box.min.y + box.max.y) / 2, z, octahedron.parameters.radius, foot); // flat-ok: the same object-local bound, the mesh's own frame
   }
   const cylinder = geometry as CylinderGeometry;
   const radius =
     cylinder.type === 'CylinderGeometry'
       ? Math.max(cylinder.parameters.radiusTop, cylinder.parameters.radiusBottom)
-      : Math.max(box.max.x - x, box.max.z - z);
-  return { shape: 'circle', x, z, radius, top, foot };
+      : planReach(geometry, x, z);
+  return [{ shape: 'circle', x, z, radius, top, foot }];
+}
+
+/**
+ * **A crystal's solids: a stack of turned squares, each as wide as the
+ * crystal is where the one under it stops**, so the stack holds the whole of
+ * the crystal and every top stands within {@link STEP_DOWN_ASKED} of the faces
+ * at its own edge — `check:collider-fit`'s `top`, the drop she is still stood
+ * on.
+ *
+ * An octahedron of `radius` about `(x, middle, z)` is, in plan, a square
+ * turned an eighth with its corners on the axes `radius` out; over its girdle
+ * it narrows by as much as it rises. One flat top cannot follow that: at the
+ * crystal's tip it leaves the girdle's corners a whole `radius` under it
+ * (0.19 m for the bedside lamp), and anywhere lower the tip stands out of it —
+ * which is how she jumped through the lamp (#870's review: 52 of 180 run-ups
+ * put her legs in it). So `n` tiers, `n` the fewest that keep `radius / n`
+ * under the tolerance: the `k`-th tier's top `k · radius / n` over the
+ * girdle, its corners where the crystal is at the tier below's top. Each top
+ * is `radius / n` over the faces at its corners; over its middle the faces
+ * belong to the tiers above.
+ *
+ * Under the girdle the crystal narrows again to its point, and every tier
+ * stands on the ground under it (`foot`) — inside whatever it is drawn on, as
+ * the lamp is inside its table.
+ */
+function crystalTiers(x: number, middle: number, z: number, radius: number, foot: number): MeshSolid[] {
+  const n = Math.max(1, Math.ceil(radius / STEP_DOWN_ASKED - 1e-9));
+  return Array.from({ length: n }, (_, i) => {
+    const reach = (radius * (n - i)) / n; // the crystal's reach at the tier below's top
+    const half = reach / Math.SQRT2;
+    return { shape: 'box', x, z, halfX: half, halfZ: half, yaw: Math.PI / 4, top: middle + (radius * (i + 1)) / n, foot };
+  });
+}
+
+/** The furthest any vertex of `geometry` stands from `(x, z)` in plan, its own frame: the circle round its plan. */
+function planReach(geometry: Mesh['geometry'], x: number, z: number): number {
+  const position = geometry.getAttribute('position');
+  let reach = 0;
+  for (let i = 0; i < position.count; i += 1) reach = Math.max(reach, Math.hypot(position.getX(i) - x, position.getZ(i) - z));
+  return reach;
 }
 
 /**
@@ -323,7 +372,20 @@ const NO_FLOOR = 0;
 /** How far apart {@link roomOnTop} tries her feet over a top, in its own frame. */
 const ROOM_PROBE_STEP = 0.02;
 
-type DrawnPart = { readonly mesh: Mesh; readonly solid: ReturnType<typeof meshSolid> };
+type DrawnPart = { readonly mesh: Mesh; readonly solid: MeshSolid };
+
+/**
+ * A plan offset from a drawn box's middle, in the box's own axes: its `yaw`
+ * takes its local +X onto `(cos, sin)` of the drawing's plan
+ * (`CollisionWorld.addBox`'s convention), so this turns the offset back.
+ */
+function unturned(solid: { readonly yaw?: number }, x: number, z: number): [number, number] {
+  const yaw = solid.yaw ?? 0;
+  if (yaw === 0) return [x, z];
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return [c * x + s * z, -s * x + c * z];
+}
 
 /** A drawn part's top in world `y`: its geometry's top, through the matrix it is drawn with. */
 function topOf(part: DrawnPart): number {
@@ -334,12 +396,56 @@ function topOf(part: DrawnPart): number {
 function outsideOf(part: DrawnPart, x: number, z: number, inverse: Matrix4): number {
   const local = new Vector3(x, topOf(part), z).applyMatrix4(inverse);
   const scale = new Vector3().setFromMatrixColumn(part.mesh.matrixWorld, 0).length();
-  const dx = local.x - (part.solid.x ?? 0);
-  const dz = local.z - (part.solid.z ?? 0);
-  if (part.solid.shape === 'circle') return (Math.hypot(dx, dz) - part.solid.radius) * scale;
+  const ex = local.x - (part.solid.x ?? 0);
+  const ez = local.z - (part.solid.z ?? 0);
+  if (part.solid.shape === 'circle') return (Math.hypot(ex, ez) - part.solid.radius) * scale;
+  const [dx, dz] = unturned(part.solid, ex, ez);
   const ox = Math.abs(dx) - part.solid.halfX;
   const oz = Math.abs(dz) - part.solid.halfZ;
   return (ox > 0 || oz > 0 ? Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) : Math.max(ox, oz)) * scale;
+}
+
+/** How many points round a drawn circle {@link outlineOf} takes: inscribed, so it reads its reach 0.5 % short. */
+const OUTLINE_SAMPLES = 32;
+
+/**
+ * **A drawn part's outline in the world's plan**, at its foot and at its
+ * top (a leaning part's top stands somewhere else): its box's corners, or
+ * {@link OUTLINE_SAMPLES} points round its circle.
+ */
+function outlineOf(part: DrawnPart): Vector3[] {
+  const solid = part.solid;
+  const cx = solid.x ?? 0;
+  const cz = solid.z ?? 0;
+  const plan: [number, number][] = [];
+  if (solid.shape === 'box') {
+    const c = Math.cos(solid.yaw ?? 0);
+    const s = Math.sin(solid.yaw ?? 0);
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+      const bx = sx * solid.halfX;
+      const bz = sz * solid.halfZ;
+      plan.push([cx + c * bx - s * bz, cz + s * bx + c * bz]);
+    }
+  } else {
+    for (let i = 0; i < OUTLINE_SAMPLES; i += 1) {
+      const a = (i / OUTLINE_SAMPLES) * Math.PI * 2;
+      plan.push([cx + solid.radius * Math.cos(a), cz + solid.radius * Math.sin(a)]);
+    }
+  }
+  return [solid.foot ?? 0, solid.top].flatMap((y) => plan.map(([x, z]) => part.mesh.localToWorld(new Vector3(x, y, z))));
+}
+
+/**
+ * How far world `(x, z)` is outside a prop's keep-out, in metres (negative
+ * inside): its `radius` round it, or the box {@link HotelProps}' `register`
+ * keeps guests out of (`effectiveHalfExtents`, the turned box swept square).
+ */
+function outsideKeepOut(room: HotelRoom, plan: PropPlan, x: number, z: number): number {
+  const dx = x - (room.originX + plan.x);
+  const dz = z - (room.originZ + plan.z);
+  if (plan.radius !== undefined) return Math.hypot(dx, dz) - plan.radius;
+  const { halfX, halfZ } = effectiveHalfExtents(plan.halfX ?? 0.5, plan.halfZ ?? 0.5, plan.spin);
+  return Math.max(Math.abs(dx) - halfX, Math.abs(dz) - halfZ);
 }
 
 /**
@@ -359,13 +465,14 @@ function outsideOf(part: DrawnPart, x: number, z: number, inverse: Matrix4): num
 function roomOnTop(part: DrawnPart, above: readonly DrawnPart[]): boolean {
   if (!above.length) return true;
   const inverses = above.map((other) => new Matrix4().copy(other.mesh.matrixWorld).invert());
-  const reach = part.solid.shape === 'box' ? Math.max(part.solid.halfX, part.solid.halfZ) : part.solid.radius;
+  const reach = part.solid.shape === 'box' ? Math.hypot(part.solid.halfX, part.solid.halfZ) : part.solid.radius;
   const feet = new Vector3();
   for (let lx = -reach; lx <= reach + 1e-9; lx += ROOM_PROBE_STEP) {
     for (let lz = -reach; lz <= reach + 1e-9; lz += ROOM_PROBE_STEP) {
       const x = (part.solid.x ?? 0) + lx;
       const z = (part.solid.z ?? 0) + lz;
-      const onIt = part.solid.shape === 'box' ? Math.abs(lx) <= part.solid.halfX && Math.abs(lz) <= part.solid.halfZ : Math.hypot(lx, lz) <= part.solid.radius;
+      const [ux, uz] = part.solid.shape === 'box' ? unturned(part.solid, lx, lz) : [lx, lz];
+      const onIt = part.solid.shape === 'box' ? Math.abs(ux) <= part.solid.halfX && Math.abs(uz) <= part.solid.halfZ : Math.hypot(lx, lz) <= part.solid.radius;
       if (!onIt) continue;
       part.mesh.localToWorld(feet.set(x, part.solid.top, z));
       if (above.every((other, i) => outsideOf(other, feet.x, feet.z, inverses[i]!) >= PLAYER_RADIUS)) return true;
@@ -457,12 +564,12 @@ export class HotelProps {
    */
   private registerDrawn(room: HotelRoom, prop: Object3D, plan: PropPlan, meshes: readonly Mesh[]): void {
     prop.updateWorldMatrix(true, true);
-    const parts = meshes.map((mesh) => {
+    const parts = meshes.map((mesh): DrawnPart[] => {
       let inside = false;
       for (let at: Object3D | null = mesh; at && !inside; at = at.parent) inside = at === prop;
       if (!inside) throw new Error(`HotelProps: a drawn solid of the prop at ${room.space} (${plan.x}, ${plan.z}) is not part of it`);
-      return { mesh, solid: meshSolid(mesh) };
-    });
+      return meshSolids(mesh).map((solid) => ({ mesh, solid }));
+    }).flat();
     let highest = -Infinity;
     for (const part of parts) {
       const above = parts.filter((other) => other !== part && topOf(other) > topOf(part) + 1e-6);
@@ -473,6 +580,13 @@ export class HotelProps {
     const said = (plan.base ?? 0) + plan.top;
     if (highest > said + 1e-6) {
       throw new Error(`HotelProps: a prop at ${room.space} (${plan.x}, ${plan.z}) says its top is ${said} m but its drawn solids reach ${highest} m`);
+    }
+    // Its keep-out is what its doorway check and a guest's keep-out measure,
+    // so it must hold every solid it is drawn as — the same promise as the
+    // top above, for the plan.
+    const reach = Math.max(...parts.flatMap((part) => outlineOf(part).map((point) => outsideKeepOut(room, plan, point.x, point.z))));
+    if (reach > 1e-6) {
+      throw new Error(`HotelProps: a prop at ${room.space} (${plan.x}, ${plan.z}) has a drawn solid ${reach.toFixed(3)} m past its keep-out (${plan.radius !== undefined ? `radius ${plan.radius}` : `${plan.halfX ?? 0.5}×${plan.halfZ ?? 0.5} either side`}): its doorway check would not hold it`);
     }
   }
 
