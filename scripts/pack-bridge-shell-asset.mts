@@ -22,10 +22,13 @@ packGlbAsset({
   modulePath: resolve(here, '../src/art/assets/bridgeShellGlb.ts'),
   constantName: 'BRIDGE_SHELL_GLB_BASE64',
   label: 'pack:bridge-shell',
-  // One bridge of twenty thousand triangles, every stone cut into its one
-  // surface, and its two tiling maps: one model serves every crossing of
-  // every park, so it is the bridge's whole cost.
-  budgetBytes: 1500 * 1024,
+  // One bridge of twenty-five thousand triangles, every stone cut into its
+  // one surface, and its two tiling maps: one model serves every crossing of
+  // every park, so it is the bridge's whole cost. And it ships in the boot,
+  // where `check:boot-chunk` holds everything to 5 MiB and main left about
+  // 1.1 MB: 800 KB here is about 1.07 MB of base64. Packed
+  // (`bridge_shell_export.py`), it is 707 KB.
+  budgetBytes: 800 * 1024,
   docLines: [
     'The railway bridge: one closed masonry shell, the canonical bridge every',
     'crossing bends (`src/world/train/bridgeDeform.ts`), with its stone grain',

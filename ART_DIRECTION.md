@@ -424,8 +424,8 @@ What the exception does **not** relax:
   broad, gentle swells per stone (slope 0.12), because under the four-band ramp
   any finer detail breaks into hard-edged blotches as the sun crosses a band
   edge.
-- **The budget.** Both maps are 512², the tiling-map size, and the bridge is
-  one draw call per crossing.
+- **The budget.** Both maps are 512², the tiling-map size, shipped as lossy
+  WebP (10 KB the pair), and the bridge is one draw call per crossing.
 
 A second asset wanting the same exception needs its own ruling from Jim; this
 is not a precedent for baking textures generally.

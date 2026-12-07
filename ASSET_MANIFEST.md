@@ -172,7 +172,7 @@ question asked is whether the bytes still match.
 | `cart.glb` | `npm run blend:cart` | — | the rail-race cart |
 | `duckbar.glb` | `npm run blend:duckbar` | — | the duck bar |
 | `hotel.glb` | `npm run blend:hotel` | 640 KB | the hotel's 19 interior factories |
-| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 1293 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 1 node, 25 590 triangles, a 512² grain and normal map (#48) |
+| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 707 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 1 node, 25 590 triangles, a 512² grain and normal map (#48) |
 | `castle.glb` | `npm run blend:castle` | 128 KB | the castle interior, batch 1 — 23 nodes, 4 342 triangles |
 | `gateArch.glb` | `pnpm run blend:gate-arch` | 63 KB | the park's entrance arch — 5 nodes, 2 492 triangles |
 | `reptileHouse.glb` | `pnpm run blend:reptile-house` | 250 KB | the Reptile House's exterior, "Sunny" — 13 nodes, 10 680 triangles |
@@ -980,10 +980,14 @@ regenerated.
   envelope the colliders stop at, with one continuous metric UV layout. It
   prints its own closure, relief and fold readings on every run.
 - `art/blend/bridge_shell_export.py` writes `src/art/assets/bridgeShell.glb`:
-  one node, `COLOR_0` per-stone tone, a 512² grain and a 512² normal map,
-  normals and colours quantized (`KHR_mesh_quantization`), and in its extras
-  the `skeletonSha256` it was built from. `pnpm run pack:bridge-shell` embeds
-  it, under a 1.5 MB budget. `pnpm run blend:bridge-shell` runs all four.
+  one node, `COLOR_0` per-stone tone, a 512² grain and a 512² normal map
+  (WebP), and in its extras the `skeletonSha256` it was built from. It ships
+  in the boot set (`check:boot-chunk`, 5 MiB), so it is packed tight
+  (`KHR_mesh_quantization`): 16-bit positions and texture coordinates, byte
+  colours, no normals (each copy's smoothing fan rides in the colour's alpha,
+  which is all the game read normals for) — 1293 KB as Blender writes it,
+  707 KB shipped. `pnpm run pack:bridge-shell` embeds it, under an 800 KB
+  budget. `pnpm run blend:bridge-shell` runs all four.
 - `src/world/train/bridgeDeform.ts` bends it: plan through the crossing's own
   spine frame, height piecewise-linear between levels the game owns
   (foundation, soffit, road bed, parapet top). The colliders and the walk
@@ -991,8 +995,11 @@ regenerated.
   (`bridgeShape.ts`); the parapet's top is carried onto the parapet line its
   colliders stand to (`parapetLineOf`). The model's coping is laid where the
   canonical parapet is a block tall, which is not everywhere a real
-  parapet's coping is: there the drawn top stands 0.2 m off the collider
-  (an open question to the coordinator, 7 Dec 2026).
+  parapet's coping is: there the drawn top stands up to 0.2 m off the
+  collider. Jim accepted that on 7 Dec 2026 until colliders come from
+  meshes under Rapier (`check:collider-fit`'s `top|bridge parapet`).
+  At each ramp's toe the top dives up to 5 cm under the road, so the
+  masonry crosses the grass at an angle instead of lying on it.
 - `bridge_shell_constants.py` owns only what the art owns (joint depth,
   recesses, stone proportions, texture scale); every number a child stands on
   or bumps into is read from the game.
