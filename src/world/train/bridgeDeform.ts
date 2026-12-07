@@ -74,8 +74,10 @@ const TOE_SINK = BRIDGE_ROAD_BED_DROP - 0.01;
 /**
  * The hump at which the toe's dive has faded out. Twice {@link TOE_SINK}: the
  * top then crosses the ground with the hump about a third of the way into
- * this window, where the ground is already falling away from the road at
- * better than a degree on every crossing the parks build.
+ * this window, where the ground is already falling away from the road. Every
+ * face of the shell within a centimetre of the ground meets it at 3.7° or
+ * more on all sixteen parks (measured 7 Dec 2026, seed 15), against
+ * `check:coplanar`'s half a degree.
  */
 const TOE_SINK_HUMP = 2 * TOE_SINK;
 
