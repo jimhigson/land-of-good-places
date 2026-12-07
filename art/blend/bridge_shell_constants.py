@@ -24,6 +24,7 @@ Everything is metres.
 """
 
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,6 +32,22 @@ from blendkit import REPO, ts_const  # noqa: E402
 
 STONES = "src/art/models/bridgeStones.ts"
 BRIDGES = "src/world/train/bridges.ts"
+PALETTE = "src/core/palette.ts"
+
+
+def palette_rgb(name):
+    """``PALETTE.<name>`` out of ``src/core/palette.ts``, as sRGB floats.
+
+    Read, never typed: the park's masonry pink is the game's to change, and a
+    bridge baked with a copied hex would be the one pink thing in the park that
+    did not follow."""
+    with open(os.path.join(REPO, PALETTE), encoding="utf-8") as handle:
+        found = re.findall(rf"^\s*{name}: 0x([0-9a-fA-F]{{6}}),", handle.read(), flags=re.MULTILINE)
+    if len(found) != 1:
+        raise RuntimeError(f"palette_rgb: expected one PALETTE.{name} in {PALETTE}, found {len(found)}")
+    h = int(found[0], 16)
+    return ((h >> 16) & 255) / 255.0, ((h >> 8) & 255) / 255.0, (h & 255) / 255.0
+
 
 # --- read from the game -------------------------------------------------------
 #: Height of one masonry course. Today's flank coursing, kept.
@@ -102,6 +119,32 @@ FOUNDATION = 0.6
 #: 512² is ART_DIRECTION §7's budget for a tiling map.
 TEXTURE_METRES = 2.0
 TEXTURE_SIZE = 512
+
+#: The masonry's colours: the park's own stone pinks. Each stone takes a tone
+#: between ``STONE_PINK`` and the light or the dark one — per kind, a bias
+#: (+ toward light, − toward dark) and a random spread either side of it — and
+#: the joints are mortar, a step darker than the darkest stone.
+STONE_PINK = palette_rgb("stonePink")
+STONE_PINK_DARK = palette_rgb("stonePinkDark")
+STONE_PINK_LIGHT = palette_rgb("stonePinkLight")
+TONE = {
+    "keystone": (0.55, 0.1),
+    "voussoir": (0.3, 0.25),
+    "coping": (0.45, 0.15),
+    "quoin": (0.2, 0.2),
+    "field": (0.0, 0.65),
+    "inner": (0.1, 0.45),
+    "barrel": (-0.3, 0.35),
+    "abutment": (-0.15, 0.35),
+}
+MORTAR_SHADE = 0.86  # × STONE_PINK_DARK
+
+#: The tiling grain: albedo is near-white (the vertex colour carries the hue)
+#: and varies only this much, in soft blotches; the normal map's steepest
+#: slope, at its 99th percentile. Both soft and chunky — ART_DIRECTION asks
+#: for no surface micro-detail, and these are the least a normal map can be.
+GRAIN_ALBEDO_SPREAD = 0.07
+GRAIN_NORMAL_SLOPE = 0.32
 
 #: Seed for every random choice (per-stone tone, texture noise). Fixed: the
 #: bridge must be identical on every build (ART_DIRECTION §7, Randomness).
