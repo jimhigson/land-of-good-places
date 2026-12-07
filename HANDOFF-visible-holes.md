@@ -16,7 +16,8 @@ Audit data/scripts (never commit): `/private/tmp/claude-501/-Users-jim-dev-landO
 - [x] 5 hotel suite TV see-through: not visible, left alone
 - [x] 6 hotel room wall corners coplanar: not visible, left alone
 - [x] 7 castle porch butts deck; deck alcove floor has a hole = car floor outline (read off mesh); stones no bite. a31723e3
-- [ ] before/after screenshots (after/ taken for all; cmp-*.png montages in vh/), measurements, control
+- [x] before/after screenshots (vh/before, vh/after, vh/cmp-*.png), measurements, controls
+- [x] rebased on 676cba47 (CLAUDE.md only)
 - [ ] check, test:procgen, build; PR; CI green; report to Overseer
 
 ## Findings
@@ -39,3 +40,17 @@ Eye check (before shots in scratchpad `vh/before/`, custom-camera renders in `vh
 
 Tools: `vh/shoot.mjs` (deep-link screenshots, `keys` support), `vh/rendercam.mjs` (render live scene from a
 custom camera aimed at a named mesh; `gameDir` = along the game camera).
+
+## Measurements (seed 5; audit export + see.py, before = audit-shells/s5 from 0ef33c53, after = vh/s5_after)
+See-through (iso m2 / worst m2 / dirs):
+- fountain 2.31 / 4.43 / 25 of 25 -> 0 / 0 / 0
+- dodgems:ride 0.72 / 3.36 / 25 -> 0 / 0 / 0
+- reptile-house-outside 0.13 / 1.20 / 22 -> 0 / 0 / 0
+- castle-banner-0 0.55 / 1.65 / 8 of 9 -> 0; castle-banner-1 1.94 / 3.77 / 7 of 9 -> 0
+- hotel.tv 0.66 / 0.76 unchanged (not fixed, closed inside-out prism, not visible); lift-alcove 0.15 (lift-dial-face, same kind)
+Coplanar (diag-tmp-vh-coplanar, seed 5): 411 pairs -> 405. Gone: porch x deck-0 8.325, car floor x deck-0/1/2 5.288 each,
+stones x wall-upper 1.577, stones x wall-window 1.079. Banner at 3 cm made 2 new 'near' pairs with paintings (5 mm) -> 2 cm.
+check:coplanar: 6 BASELINE LOOSE, deleted; then clean, 180 seams none new.
+Controls: porch mutation (matFrom = -2.1) -> check:coplanar exit 1 "NEW ... interior-porch-mat 8.325 m2 fighting at 1.3e-8 m".
+Banner back to PlaneGeometry -> see.py 0.55/1.65 and 1.94/3.77 again. Both reverted.
+Side note: CLAUDE.md now says side-found bugs get an issue, not a fix. Dodgems pad gap = candidate issue.
