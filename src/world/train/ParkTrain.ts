@@ -21,7 +21,6 @@ import { rideFrame } from '../rail/sweptRail';
 import { computeCrossings, type LevelCrossing } from './crossings';
 import { buildRailFence } from './fence';
 import { buildBridges, type Bridge } from './bridges';
-import { BRIDGE_WALL_THICKNESS } from './bridgeFootprint';
 import { SmokePuffs } from './puffs';
 import {
   createCarriage,
@@ -447,18 +446,17 @@ export class ParkTrain implements GameSystem, TrainService {
     this.bridges = built.bridges;
     this.bridgePlatforms = built.platforms;
     this.group.add(built.group);
-    for (const rail of built.guardRails) {
-      // A masonry parapet/spandrel wall: solid from the ground (blocks a
-      // walker beside the bridge) — or, over the tunnel's opening, from the
-      // arch's face — with an ABSOLUTE top at the drawn coping, from one end
-      // of each piece to the other (`TopSlope`) — see `bridges.ts`'s
-      // `BridgeWall`.
-      collision.kinded('bridge parapet', () =>
-        collision.addWall(rail.x1, rail.z1, rail.x2, rail.z2, BRIDGE_WALL_THICKNESS / 2, rail.topHeight, false, true, rail.base, false, Number.NaN, rail.topHeightEnd),
+    for (const wall of built.guardRails) {
+      // A wall of the bridge's masonry — a parapet, solid from the ground (or,
+      // over the tunnel's opening, from the arch's face) to its drawn top, or
+      // a tunnel wall on the fence's line, from the ground to the road bed —
+      // with an ABSOLUTE top from one end of each piece to the other
+      // (`TopSlope`). See `bridges.ts`'s `BridgeWall`.
+      collision.kinded(wall.kind, () =>
+        collision.addWall(wall.x1, wall.z1, wall.x2, wall.z2, wall.halfThickness, wall.topHeight, false, true, wall.base, false, Number.NaN, wall.topHeightEnd),
       );
     }
-    // The tunnel's masonry: the vault over the opening, from the soffit up,
-    // and each abutment's inner face, from the ground (`bridges.ts`'s
+    // The vault over the tunnel, from the soffit up (`bridges.ts`'s
     // `BridgeVault`). The line runs on under the bridge, for her as for the
     // train.
     for (const vault of built.vaults) {
