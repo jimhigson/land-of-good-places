@@ -24,7 +24,9 @@
  *
  * ## The session
  *
- * The real park (`park-harness.mts`), the real `Player`, `TapNavigator`,
+ * The real park (`park-harness.mts`) booted as a returning child's is — no
+ * cat bus (`saveFlags.markArrived`, as `/spawn` boots it; see "Nothing holds
+ * her" below) — the real `Player`, `TapNavigator`,
  * `Parade` (two pets) and crowd (`world.update`), all sharing one
  * `RouteScheduler` at the game's budget and wired exactly as `Game` wires them,
  * stepped a 120 Hz frame at a time in `Game.tick`'s order: a tap, if any,
@@ -32,7 +34,7 @@
  * (`Game.warmNavigation`), the world (the crowd plans), her strides and her
  * parade, then `endFrame`. Through it:
  *
- * 1. her lattice laid from cold (the cat-bus ride's work);
+ * 1. her lattice laid from cold (in the game, the cat-bus ride's work);
  * 2. taps in the park: near, middling, far, and onto a solid (the flood case);
  * 3. the whole crowd choosing somewhere new in the same frame;
  * 4. a routed walk in through the castle's front door, a crowd child's first
@@ -82,6 +84,38 @@
  *   least one was laid in slices — or the session never asked for one.
  * - **She sets off within two frames of every tap**, routed or not.
  * - **The doorway tap takes her out** of the castle.
+ *
+ * ## Nothing holds her (#883)
+ *
+ * This check used to leave the cat bus running. `world.attachPlayer` seats her
+ * in it, and the session took her out with `player.endRide`, which clears her
+ * riding flag but never tells the bus. `ArrivalSequence` went on posing her in
+ * her seat at the end of every `World.update` until its 9.3 s hand-over, so the
+ * first taps of the session were walks from a seat that moved under her.
+ *
+ * Which part of the ride the first tap met was set by the wall clock. Her
+ * lattice is laid in 2 ms slices of it, so the cold phase took 169 frames on an
+ * idle Mac, 336 on a CI runner and 389–509 on a loaded Mac. A near tap on
+ * frames 334–346, the last tenth of a second of the bus braking to its stop,
+ * set off late. A tap on any other frame was on time. CI's tap landed on frame
+ * 337 (run 47819625517, PR #870 at 69a4dc24, seed 5 restart 20):
+ *
+ * ```
+ * ✗ she set off within 2 frames of every tap (18 taps); late: near, 3 m 3
+ * ```
+ *
+ * A near 3 m tap on every frame from 2 to 1300 (one tap per run of six
+ * frames, six runs offset by a frame), seed 5 restart 20, this Mac, 7 Dec 2026.
+ * On the old setup, 13 of the 1299 were late: frames 334 to 346, all in
+ * `rolling-in`, and frame 337 set off on frame 3 exactly as CI's did. The other
+ * 1286 were on time. With no bus, 0 of the 1299 were late.
+ *
+ * The whole check, with its cold phase padded to CI's 336 frames so the first
+ * tap lands on frame 337, same day and machine. The old setup failed with CI's
+ * line and CI's trace, `near, 3 m (3 m) 3/1`. The new setup passed.
+ *
+ * So she boots with no bus, and the session refuses to start if anything holds
+ * her.
  *
  * And the **control**, every run: the same instrument round today's code — a
  * navigator with no scheduler, planning whole — given one far tap and one tap
@@ -148,6 +182,7 @@ import { CASTLE_MALL } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
 import { SPACE_GARDEN, spaceAt } from '../src/world/spaces.ts';
 import { gameStore } from '../src/state/index.ts';
+import { saveFlags } from '../src/state/flags.ts';
 import { SAVE_VERSION } from '../src/state/save.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { PARK_SEED_ASKED, PARK_RESTART } from '../src/world/parkManifest.ts';
@@ -175,6 +210,8 @@ const note = (line: string): void => {
   process.stderr.write(`check:nav-frame: ${line}\n`);
 };
 
+// A returning child's boot: no cat bus at the kerb. See "Nothing holds her" above.
+saveFlags.markArrived();
 const park = quietly(() => buildHeadlessPark());
 const world = park.world;
 const collision = world.collision;
@@ -337,8 +374,15 @@ const verifyAnswers = (): void => {
 const player = quietly(() => new Player(collision, camera, new Vector3(0, 0, 0)));
 park.scene.add(player.group);
 quietly(() => world.attachPlayer(player));
-if (player.riding) quietly(() => player.endRide({ x: 2, y: park.sample(2, 6, TOP_REFERENCE), z: 6 } as never));
-if (player.riding) throw new Error('check:nav-frame: the player is still riding after endRide — nothing below could move her');
+// Nothing may hold her when the session starts. A holder taken away by
+// `endRide` behind its back goes on posing her, and the taps are then measured
+// from wherever it puts her, at a moment the wall clock picks (#883).
+if (world.entrance.arrival !== null || player.riding) {
+  throw new Error(
+    `check:nav-frame: something holds her before the first frame (cat-bus arrival ${world.entrance.arrival !== null ? 'built' : 'none'}, ` +
+      `riding ${player.rideHolder?.holding ?? 'nothing'}): every tap below would be walked from wherever it puts her`,
+  );
+}
 quietly(() => player.teleport(2, 6));
 
 const herGrid = playerNavGrid(world);
