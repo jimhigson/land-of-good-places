@@ -8,14 +8,15 @@ Audit data/scripts (never commit): `/private/tmp/claude-501/-Users-jim-dev-landO
 (`see.py`, `see_verify.py`, `scripts-copy/diag-tmp-audit-export.mts` + `diag-tmp-audit-glbhook.mjs`).
 
 ## Status
-- [ ] 1 fountain basin inner wall (`src/world/Fountain.ts`)
-- [ ] 2 dodgems rink rim inner band (`src/minigames/dodgems/plot.ts`)
-- [ ] 3 reptile house window quads (`reptileHouse.glb`, Blender script)
-- [ ] 4 castle banners single-sided
+- [x] 1 fountain basin: closed solid via `revolvedSolid` (shapes.ts), d29ee90c
+- [x] 2 dodgems kerb: closed ring, d29ee90c. NOTE: grass still visible under the bumper pads: real 15 cm gap,
+  pads float at deck+0.025 outside the kerb. Not a hole; report for Jim's call.
+- [x] 3 reptile panes: closed 3 cm discs, rebuilt headless, manifest + renders, daa8bd21
+- [x] 4 castle banners: 3 cm closed slab, 2cfcc3cd
 - [x] 5 hotel suite TV see-through: not visible, left alone
 - [x] 6 hotel room wall corners coplanar: not visible, left alone
-- [ ] 7 castle deck x porch, deck x lift-car floor, window stones flush (`Shell.ts`, `castleFabric.ts`)
-- [ ] before/after screenshots, measurements, control
+- [x] 7 castle porch butts deck; deck alcove floor has a hole = car floor outline (read off mesh); stones no bite. a31723e3
+- [ ] before/after screenshots (after/ taken for all; cmp-*.png montages in vh/), measurements, control
 - [ ] check, test:procgen, build; PR; CI green; report to Overseer
 
 ## Findings
