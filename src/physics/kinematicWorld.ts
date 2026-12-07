@@ -43,6 +43,8 @@ const CIRCLE_SIDES = 16;
 const END_SIDES = 8;
 /** Walk-layer sampling pitch, metres. */
 const LAYER_PITCH = 0.2;
+/** A stair tread's slab, metres. */
+const TREAD_THICKNESS = 0.1;
 /** The coarse pass that finds where each walk layer is, metres. */
 const LAYER_COARSE = 0.4;
 /** Ground height-field pitch, metres. */
@@ -72,6 +74,8 @@ export interface KinematicWorldOptions {
   readonly flatGroundY?: number;
   /** Only solids passing this are built (a control: take one away). */
   readonly keepSolid?: (raw: RawSolid) => boolean;
+  /** The floor a solid with no base stands on (a flat test world); omitted, the park's ground or the lowest layer. */
+  readonly floorAt?: (x: number, z: number) => number;
 }
 
 /** A footprint polygon in plan, counter-clockwise or not (a hull does not care). */
@@ -84,6 +88,7 @@ export class KinematicWorld {
   private readonly collision: CollisionWorld;
   private readonly surfaces: WalkSurfaces;
   /** Each moving body's colliders, and the plan it was built at. */
+  private readonly floorAt: ((x: number, z: number) => number) | undefined;
   private readonly movers = new Map<BoxCollider, { colliders: Collider[]; key: string }>();
   /** Every collider built from a solid, back to its solid's record. */
   readonly solidOf = new Map<number, RawSolid>();
@@ -93,6 +98,7 @@ export class KinematicWorld {
     this.R = R;
     this.collision = collision;
     this.surfaces = surfaces;
+    this.floorAt = options.floorAt;
     this.world = new R.World({ x: 0, y: 0, z: 0 });
     this.stats = { solids: 0, pieces: 0, layerTriangles: 0, groundCells: 0, edgePieces: 0, unbuildable: 0, buildMs: 0 };
 
@@ -127,6 +133,7 @@ export class KinematicWorld {
 
     // --- walk layers, space by space
     if (!options.noLayers) {
+      this.buildArcTreads();
       for (const [space, e] of extents) {
         const b = space === SPACE_GARDEN && options.boundary ? options.boundary.extent : e;
         this.buildLayers(space, b.minX - 4, b.maxX + 4, b.minZ - 4, b.maxZ + 4);
@@ -219,6 +226,7 @@ export class KinematicWorld {
 
   /** The floor a solid that stands on the ground stands on at `(x, z)`: the park's ground, or the lowest walk layer indoors. */
   private floorUnder(x: number, z: number, top: number): number {
+    if (this.floorAt) return this.floorAt(x, z);
     if (spaceAt(x, z) === SPACE_GARDEN) return walkableGroundAt(x, z);
     let lowest = Infinity;
     this.surfaces.forEachLayerAt(x, z, (_source, height) => {
@@ -254,16 +262,47 @@ export class KinematicWorld {
 
   // ------------------------------------------------------------------ walk layers
 
+  /** Walk-layer sources that are stair treads, built as slabs of their own shape. */
+  private readonly arcTreads = new Set<number>();
+
+  /**
+   * The lobby's spiral stair: each tread a thin annular sector 0.1-0.16 m
+   * wide, under any sampling pitch worth paying for. Built as what it is — a
+   * slab of its own shape — the way the target design builds every collider.
+   * (Spike: reads the tread's private fields.)
+   */
+  private buildArcTreads(): void {
+    const platforms = (this.surfaces as unknown as { platforms: object[] }).platforms;
+    platforms.forEach((p, j) => {
+      if (p.constructor.name !== 'ArcTread') return;
+      const t = p as unknown as { surfaceY: number; centreX: number; centreZ: number; innerRadius: number; outerRadius: number; fromAngle: number; toAngle: number };
+      const points: number[] = [];
+      for (const r of [t.innerRadius, t.outerRadius]) {
+        for (const a of [t.fromAngle, (t.fromAngle + t.toAngle) / 2, t.toAngle]) {
+          // The game's yaw: angle = atan2(-dx, dz).
+          const x = t.centreX - Math.sin(a) * r;
+          const z = t.centreZ + Math.cos(a) * r;
+          points.push(x, t.surfaceY, z, x, t.surfaceY - TREAD_THICKNESS, z);
+        }
+      }
+      const desc = this.R.ColliderDesc.convexHull(new Float32Array(points));
+      if (!desc) return;
+      this.world.createCollider(desc);
+      this.arcTreads.add(1000 + j);
+      this.stats.pieces += 1;
+    });
+  }
+
   private buildLayers(space: string, minX: number, maxX: number, minZ: number, maxZ: number): void {
     // Where each layer is, coarsely: its extent, so the fine pass asks only there.
     const found = new Map<number, { minX: number; maxX: number; minZ: number; maxZ: number }>();
-    // Indoors a stair's tread (the lobby's arc treads) is narrower than the park's pitch.
-    const pitch = space === SPACE_GARDEN ? LAYER_PITCH : LAYER_PITCH / 4;
+    const pitch = LAYER_PITCH;
     const coarse = space === SPACE_GARDEN ? LAYER_COARSE : pitch;
     for (let x = minX; x <= maxX; x += coarse) {
       for (let z = minZ; z <= maxZ; z += coarse) {
         if (spaceAt(x, z) !== space) continue;
         this.surfaces.forEachLayerAt(x, z, (source) => {
+          if (this.arcTreads.has(source)) return;
           const e = found.get(source) ?? { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
           e.minX = Math.min(e.minX, x);
           e.maxX = Math.max(e.maxX, x);

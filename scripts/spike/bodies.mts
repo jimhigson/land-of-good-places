@@ -32,8 +32,14 @@ export interface Body {
   readonly z: number;
   /** Her feet's height (the surface she stands on, or her height in the air). */
   readonly feet: number;
+  /** Where she is drawn: today's damps onto the surface; Rapier's is her feet. */
+  readonly drawn: number;
   readonly airborne: boolean;
+  /** Her body's axis, feet to head. Today's is upright in the footprint chart; Rapier's leans with the planet. */
+  readonly axis: { readonly x: number; readonly y: number; readonly z: number };
 }
+
+const UPRIGHT = { x: 0, y: 1, z: 0 } as const;
 
 export class TodayBody implements Body {
   readonly name = 'today';
@@ -42,11 +48,12 @@ export class TodayBody implements Body {
   private fire = false;
   private readonly sample: GroundSampler;
 
-  constructor(collision: CollisionWorld, sample: GroundSampler, options: { autoHop?: boolean } = {}) {
-    this.sample = sample;
+  /** `sample` omitted: the flat world at y = 0, plain +Y up (SimPlayer's own). */
+  constructor(collision: CollisionWorld, sample: GroundSampler | null, options: { autoHop?: boolean } = {}) {
+    this.sample = sample ?? (() => 0);
     const auto = options.autoHop === false ? () => false : playerHopProbe(collision);
     this.sim = new SimPlayer(collision, {
-      ground: sample,
+      ...(sample ? { ground: sample } : {}),
       hopProbe: (probe, feet, feetAt) => {
         if (this.fire) {
           this.fire = false;
@@ -93,8 +100,14 @@ export class TodayBody implements Body {
   get feet(): number {
     return this.sim.airborne ? this.sim.position.y : this.sim.groundHeight;
   }
+  get drawn(): number {
+    return this.sim.position.y;
+  }
   get airborne(): boolean {
     return this.sim.airborne;
+  }
+  get axis(): typeof UPRIGHT {
+    return UPRIGHT;
   }
 }
 
@@ -171,9 +184,35 @@ export class RapierBody implements Body {
   get feet(): number {
     return this.mover.feet.y;
   }
+  get drawn(): number {
+    return this.mover.feet.y;
+  }
   get airborne(): boolean {
     return !this.mover.grounded;
   }
+  get axis(): Vector3 {
+    return this.mover.up;
+  }
+  private gone = false;
+  dispose(): void {
+    if (this.gone) return;
+    this.gone = true;
+    this.mover.dispose();
+  }
+}
+
+/**
+ * A maker that takes the last body it made out of the world first. A Rapier
+ * body is a collider in the world, so a body left behind is an obstacle for
+ * the next run — a second child standing where the first one stopped.
+ */
+export function oneAtATime(make: () => RapierBody): () => RapierBody {
+  let last: RapierBody | undefined;
+  return () => {
+    last?.dispose();
+    last = make();
+    return last;
+  };
 }
 
 export interface Depth {
@@ -190,26 +229,31 @@ export interface Depth {
  * view round where she is (made once per run: a fresh one per frame scans the
  * whole park). `only`: count solids of this kind alone.
  */
-export function bodyDepth(view: CollisionWorld, body: Pick<Body, 'x' | 'z' | 'feet' | 'profile'>, only?: SolidView['kind']): Depth {
+export function bodyDepth(view: CollisionWorld, body: Pick<Body, 'x' | 'z' | 'feet' | 'profile'> & { readonly axis?: Body['axis'] }, only?: SolidView['kind']): Depth {
   const near = view;
+  const axis = body.axis ?? UPRIGHT;
   let best: Depth = { depth: -Infinity, what: '' };
   near.forEachSolid((s) => {
     if (only !== undefined && s.kind !== only) return;
-    const d0 = s.depthAt(body.x, body.z);
-    if (d0 + 0.7 < 0) return;
-    const top = s.topAt(body.x, body.z);
-    const base = s.baseAt(body.x, body.z);
-    const lo = Math.max(body.feet, base);
-    const hi = Math.min(body.feet + KID_HEIGHT, top);
-    if (hi - lo <= 0.02) return;
-    // Her widest over the overlapping heights.
-    let r = 0;
-    for (let k = 0; k <= 8; k += 1) r = Math.max(r, body.profile(lo - body.feet + ((hi - lo) * k) / 8));
-    const depth = d0 + r;
-    if (depth > best.depth) best = { depth, what: `${s.kind || s.shape} top ${top.toFixed(2)} (feet ${body.feet.toFixed(2)})` };
+    if (s.depthAt(body.x, body.z) + 0.7 + KID_HEIGHT * Math.hypot(axis.x, axis.z) < 0) return;
+    // Her body as slices along its axis, each a disc of her half-width there;
+    // a slice counts where it is between the solid's base and top.
+    for (let k = 0; k <= SLICES; k += 1) {
+      const t = (KID_HEIGHT * k) / SLICES;
+      const px = body.x + axis.x * t;
+      const py = body.feet + axis.y * t;
+      const pz = body.z + axis.z * t;
+      const top = s.topAt(px, pz);
+      const base = s.baseAt(px, pz);
+      if (py <= base + 0.02 || py >= top - 0.02) continue;
+      const depth = s.depthAt(px, pz) + body.profile(t);
+      if (depth > best.depth) best = { depth, what: `${s.kind || s.shape} top ${top.toFixed(2)} (feet ${body.feet.toFixed(2)})` };
+    }
   });
   return best;
 }
+
+const SLICES = 16;
 
 /** Wedged is deeper than this, metres (`standing.ts`'s `WEDGE_DEPTH`). */
 export const IN_SOMETHING = 0.05;

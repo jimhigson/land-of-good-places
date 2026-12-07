@@ -19,7 +19,7 @@
  */
 import { Vector3 } from 'three';
 import { setup, RAPIER } from './setup.mts';
-import { TodayBody, RapierBody, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
+import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
 import type { FrameContext } from '../../src/core/types.ts';
 import type { BoxCollider } from '../../src/world/Collision.ts';
 
@@ -50,7 +50,7 @@ function engineCentre(): { x: number; z: number } {
 
 const makers: Record<string, () => Body> = {
   today: () => new TodayBody(collision, sample),
-  rapier: () => new RapierBody(RAPIER, kw.world),
+  rapier: oneAtATime(() => new RapierBody(RAPIER, kw.world)),
 };
 
 interface Drop { x: number; y: number; z: number }

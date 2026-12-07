@@ -64,7 +64,8 @@ export class KinematicMover {
   private readonly controller: RAPIER_NS.KinematicCharacterController;
   private readonly world: RAPIER_NS.World;
   private readonly o: Required<Omit<MoverOptions, 'up'>> & { up: UpField };
-  private readonly up = new Vector3();
+  /** Her up, as of the last step. */
+  readonly up = new Vector3(0, 1, 0);
   private readonly q = new Quaternion();
   private readonly centre = new Vector3();
   private readonly ask = new Vector3();

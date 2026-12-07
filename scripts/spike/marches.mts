@@ -15,7 +15,7 @@
  * colliders switched off — a ghost. Every march must then read "into".
  */
 import { setup, RAPIER, rng } from './setup.mts';
-import { TodayBody, RapierBody, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
+import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
 import type { RawSolid, SolidView } from '../../src/world/Collision.ts';
 import { spaceAt } from '../../src/world/spaces.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
@@ -57,8 +57,8 @@ for (const [kind, list] of [...byKind.entries()].sort(([a], [b]) => a.localeComp
 process.stderr.write(`${chosen.length} solids of ${byKind.size} kinds\n`);
 
 const makers: Record<string, () => Body> = control
-  ? { 'rapier (ghost)': () => new RapierBody(RAPIER, kw.world) }
-  : { today: () => new TodayBody(collision, sample, { autoHop: false }), rapier: () => new RapierBody(RAPIER, kw.world) };
+  ? { 'rapier (ghost)': oneAtATime(() => new RapierBody(RAPIER, kw.world)) }
+  : { today: () => new TodayBody(collision, sample, { autoHop: false }), rapier: oneAtATime(() => new RapierBody(RAPIER, kw.world)) };
 
 const strides = [
   { name: 'walk 60fps', dt: 1 / 60, sprint: false },
@@ -106,7 +106,6 @@ for (const [name, make] of Object.entries(makers)) {
         if (went) through += 1;
         deepest = Math.max(deepest, worst);
         if ((worst > IN_SOMETHING || went) && examples.length < 6) examples.push(`${kind} at (${cx.toFixed(1)}, ${cz.toFixed(1)}), bearing ${b}, ${stride.name}: ${worst.toFixed(3)} m into ${worstWhat}${went ? ', THROUGH' : ''}`);
-        if ('mover' in body) (body as RapierBody).mover.dispose();
       }
     }
     for (const c of ghost) c.setEnabled(true);

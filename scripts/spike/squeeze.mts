@@ -17,7 +17,7 @@
  * if it does not, the instrument is not measuring the slot.
  */
 import { setup, RAPIER } from './setup.mts';
-import { TodayBody, RapierBody, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
+import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
 
 const { park, kw } = await setup();
 const collision = park.world.collision;
@@ -27,7 +27,7 @@ const sample = park.sample;
 
 const makers: Record<string, () => Body> = {
   today: () => new TodayBody(collision, sample),
-  rapier: () => new RapierBody(RAPIER, kw.world),
+  rapier: oneAtATime(() => new RapierBody(RAPIER, kw.world)),
 };
 
 interface Run {
