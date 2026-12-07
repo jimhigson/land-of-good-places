@@ -43,6 +43,8 @@ const CIRCLE_SIDES = 16;
 const END_SIDES = 8;
 /** Walk-layer sampling pitch, metres. */
 const LAYER_PITCH = 0.2;
+/** The coarse pass that finds where each walk layer is, metres. */
+const LAYER_COARSE = 0.4;
 /** Ground height-field pitch, metres. */
 const GROUND_PITCH = 0.5;
 /** How far a solid that stands on the ground is sunk into it, metres. */
@@ -104,7 +106,8 @@ export class KinematicWorld {
     };
     collision.forEachRawSolid((raw) => {
       const [cx, cz] = centreOf(raw);
-      grow(spaceAt(cx, cz), cx, cz);
+      // A moving body may be parked anywhere (the train's riders wait 100 km off).
+      if (!raw.solid.moving) grow(spaceAt(cx, cz), cx, cz);
       if (options.keepSolid && !options.keepSolid(raw)) return;
       this.stats.solids += 1;
       const built = this.buildSolid(raw);
@@ -123,7 +126,8 @@ export class KinematicWorld {
     // --- walk layers, space by space
     if (!options.noLayers) {
       for (const [space, e] of extents) {
-        this.buildLayers(space, e.minX - 4, e.maxX + 4, e.minZ - 4, e.maxZ + 4);
+        const b = space === SPACE_GARDEN && options.boundary ? options.boundary.extent : e;
+        this.buildLayers(space, b.minX - 4, b.maxX + 4, b.minZ - 4, b.maxZ + 4);
       }
     }
 
@@ -245,28 +249,44 @@ export class KinematicWorld {
   // ------------------------------------------------------------------ walk layers
 
   private buildLayers(space: string, minX: number, maxX: number, minZ: number, maxZ: number): void {
-    const nx = Math.ceil((maxX - minX) / LAYER_PITCH) + 1;
-    const nz = Math.ceil((maxZ - minZ) / LAYER_PITCH) + 1;
-    // source → heights per node (NaN where absent)
-    const grids = new Map<number, Float32Array>();
-    for (let i = 0; i < nx; i += 1) {
-      const x = minX + i * LAYER_PITCH;
-      for (let k = 0; k < nz; k += 1) {
-        const z = minZ + k * LAYER_PITCH;
+    // Where each layer is, coarsely: its extent, so the fine pass asks only there.
+    const found = new Map<number, { minX: number; maxX: number; minZ: number; maxZ: number }>();
+    for (let x = minX; x <= maxX; x += LAYER_COARSE) {
+      for (let z = minZ; z <= maxZ; z += LAYER_COARSE) {
         if (spaceAt(x, z) !== space) continue;
-        this.surfaces.forEachLayerAt(x, z, (source, height) => {
-          let grid = grids.get(source);
-          if (!grid) {
-            grid = new Float32Array(nx * nz).fill(Number.NaN);
-            grids.set(source, grid);
-          }
-          const at = i * nz + k;
-          const was = grid[at] as number;
-          if (Number.isNaN(was) || height > was) grid[at] = height;
+        this.surfaces.forEachLayerAt(x, z, (source) => {
+          const e = found.get(source) ?? { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+          e.minX = Math.min(e.minX, x);
+          e.maxX = Math.max(e.maxX, x);
+          e.minZ = Math.min(e.minZ, z);
+          e.maxZ = Math.max(e.maxZ, z);
+          found.set(source, e);
         });
       }
     }
-    for (const grid of grids.values()) {
+    for (const [source, e] of found) {
+      const x0 = Math.max(minX, e.minX - LAYER_COARSE);
+      const z0 = Math.max(minZ, e.minZ - LAYER_COARSE);
+      const nx = Math.ceil((Math.min(maxX, e.maxX + LAYER_COARSE) - x0) / LAYER_PITCH) + 1;
+      const nz = Math.ceil((Math.min(maxZ, e.maxZ + LAYER_COARSE) - z0) / LAYER_PITCH) + 1;
+      const grid = new Float32Array(nx * nz).fill(Number.NaN);
+      for (let i = 0; i < nx; i += 1) {
+        const x = x0 + i * LAYER_PITCH;
+        for (let k = 0; k < nz; k += 1) {
+          const z = z0 + k * LAYER_PITCH;
+          if (spaceAt(x, z) !== space) continue;
+          this.surfaces.forEachLayerAt(
+            x,
+            z,
+            (_source, height) => {
+              const at = i * nz + k;
+              const was = grid[at] as number;
+              if (Number.isNaN(was) || height > was) grid[at] = height;
+            },
+            source,
+          );
+        }
+      }
       const vertices: number[] = [];
       const indices: number[] = [];
       const index = new Int32Array(nx * nz).fill(-1);
@@ -275,7 +295,7 @@ export class KinematicWorld {
         let v = index[at] as number;
         if (v < 0) {
           v = vertices.length / 3;
-          vertices.push(minX + i * LAYER_PITCH, grid[at] as number, minZ + k * LAYER_PITCH);
+          vertices.push(x0 + i * LAYER_PITCH, grid[at] as number, z0 + k * LAYER_PITCH);
           index[at] = v;
         }
         return v;

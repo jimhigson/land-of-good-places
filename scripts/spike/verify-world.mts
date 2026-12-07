@@ -6,6 +6,7 @@
  */
 import '../headless-canvas.mjs';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { Vector3 } from 'three';
 import { buildHeadlessPark } from '../park-harness.mts';
 import { KinematicWorld } from '../../src/physics/kinematicWorld.ts';
 import { KinematicMover } from '../../src/physics/kinematicMover.ts';
@@ -67,9 +68,37 @@ park.world.collision.forEachRawSolid((raw) => {
 console.log(`solid tops: ${topN} checked, ${topBad} off by >3 cm, worst ${topWorst.toFixed(4)} m`);
 for (const w of worst) console.log('  ', w);
 
+// 2b. walk layers everywhere (decks, platforms, interiors): around random solids
+let layerN = 0, layerBad = 0, layerWorst = 0;
+const layerWorstAt: string[] = [];
+const anchors: [number, number][] = [];
+park.world.collision.forEachRawSolid((raw) => {
+  if (raw.solid.moving) return;
+  const s = raw.solid as any;
+  anchors.push(raw.shape === 'circle' ? [s.x, s.z] : raw.shape === 'wall' ? [s.x1, s.z1] : [s.cx, s.cz]);
+});
+for (let k = 0; k < 6000; k += 1) {
+  const [ax, az] = anchors[Math.floor(rand() * anchors.length)] as [number, number];
+  const x = ax + (rand() - 0.5) * 10;
+  const z = az + (rand() - 0.5) * 10;
+  if (spaceAt(x, z) === 'garden' && !GARDEN_PLAY_BOUNDARY.contains(x, z)) continue;
+  const top = park.sample(x, z, 1e6);
+  if (!Number.isFinite(top) || top < -150) continue;
+  if (park.world.collision.solidDepthAt(x, z).depth > -0.3) continue;
+  const hit = down(x, z, top + 0.05);
+  if (hit === null) continue;
+  layerN += 1;
+  const err = Math.abs(hit - top);
+  if (err > 0.03) { layerBad += 1; if (layerWorstAt.length < 6) layerWorstAt.push(`${spaceAt(x, z)} (${x.toFixed(2)}, ${z.toFixed(2)}): sampler ${top.toFixed(3)}, hit ${hit.toFixed(3)}`); }
+  layerWorst = Math.max(layerWorst, err);
+}
+console.log(`walk layers (all spaces): ${layerN} points, ${layerBad} off by >3 cm, worst ${layerWorst.toFixed(4)} m`);
+for (const w of layerWorstAt) console.log('  ', w);
+
 // 3. smoke walk: from the entrance area, walk +x for 3 s
 const m = new KinematicMover(RAPIER, kw.world, { radius: PLAYER_RADIUS, height: KID_HEIGHT, gravity: GRAVITY, jumpSpeed: JUMP_SPEED });
 const sx = 0, sz = -20;
 m.place(sx, park.sample(sx, sz, 1e6), sz);
-for (let f = 0; f < 180; f += 1) m.step(1 / 60, 0, -7.4, f === 60);
+const v = new Vector3();
+for (let f = 0; f < 180; f += 1) { m.layOnGround(0, -1, 7.4, v); m.step(1 / 60, v, f === 60); }
 console.log('smoke walk ended at', m.feet.toArray().map((v) => v.toFixed(2)).join(', '), 'grounded', m.grounded, 'ground there', park.sample(m.feet.x, m.feet.z, m.feet.y + 0.5).toFixed(2));

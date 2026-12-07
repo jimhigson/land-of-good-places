@@ -204,13 +204,14 @@ export class WalkSurfaces {
    * `i`th ramp, `1000 + j` the `j`th platform. The park's natural ground is
    * not visited (the prototype takes the terrain as a height field).
    */
-  forEachLayerAt(x: number, z: number, visit: (source: number, height: number) => void): void {
+  forEachLayerAt(x: number, z: number, visit: (source: number, height: number) => void, only?: number): void {
     const floor = castleFloorAt(x, z);
     const localX = x - (floor ? floor.originX : BUILDING_CENTRE_X);
     const localZ = z - (floor ? floor.originZ : BUILDING_CENTRE_Z);
-    if (floor) visit(-1, insideInterior(localX, localZ) ? BUILDING_BASE_Y : INTERIOR_GROUND_Y);
+    if (floor && (only === undefined || only === -1)) visit(-1, insideInterior(localX, localZ) ? BUILDING_BASE_Y : INTERIOR_GROUND_Y);
     const space = floor ? 'interior' : 'garden';
     for (let i = 0; i < this.ramps.length; i += 1) {
+      if (only !== undefined && only !== i) continue;
       const ramp = this.ramps[i] as RampDefinition;
       if (ramp.space !== space) continue;
       if (ramp.onlyFloor !== undefined && ramp.onlyFloor !== floor?.index) continue;
@@ -231,6 +232,7 @@ export class WalkSurfaces {
       visit(i, height);
     }
     for (let j = 0; j < this.platforms.length; j += 1) {
+      if (only !== undefined && only !== 1000 + j) continue;
       const platform = this.platforms[j] as MovingPlatform;
       if (!platform.covers(x, z)) continue;
       visit(1000 + j, platform.surfaceYAt ? platform.surfaceYAt(x, z) : platform.surfaceY);

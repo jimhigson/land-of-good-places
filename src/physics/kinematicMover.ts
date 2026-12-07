@@ -57,8 +57,6 @@ const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 export class KinematicMover {
   /** Her feet: the bottom of the capsule. */
   readonly feet = new Vector3();
-  /** Her velocity along the ground, world m/s (tangent to the planet). */
-  readonly velocity = new Vector3();
   /** Her speed along up, m/s. */
   vUp = 0;
   grounded = false;
@@ -97,30 +95,35 @@ export class KinematicMover {
   /** Stand her with her feet at `(x, y, z)`, at rest. */
   place(x: number, y: number, z: number): void {
     this.feet.set(x, y + OFFSET, z);
-    this.velocity.set(0, 0, 0);
     this.vUp = 0;
     this.grounded = false;
     this.pose();
   }
 
   /**
-   * One frame: `vx`/`vz` is the walk asked, world m/s along the stick's plan
-   * bearing (camera-relative, as `Player` builds it); `jump` the button's press.
+   * RULE 3 — WALK ON THE GROUND: the stick's plan bearing `(planX, planZ)`
+   * laid onto the ground's tangent plane at her feet, `speed` long, into
+   * `target`. A real 3-D move, so a metre asked is a metre walked.
    */
-  step(dt: number, vx: number, vz: number, jump: boolean): void {
+  layOnGround(planX: number, planZ: number, speed: number, target: Vector3): Vector3 {
+    this.o.up(this.feet.x, this.feet.y, this.feet.z, this.up);
+    target.set(planX, 0, planZ);
+    target.addScaledVector(this.up, -target.dot(this.up));
+    const l = target.length();
+    return l > 1e-9 ? target.multiplyScalar(speed / l) : target.set(0, 0, 0);
+  }
+
+  /**
+   * One frame. `velocity` is her walk, world m/s along the ground (its part
+   * along up is ignored); it is written back with what she actually moved
+   * (RULE 4). `jump` is the button's press.
+   */
+  step(dt: number, velocity: Vector3, jump: boolean): void {
     // RULE 1 — UP.
     this.o.up(this.feet.x, this.feet.y, this.feet.z, this.up);
     this.controller.setUp({ x: this.up.x, y: this.up.y, z: this.up.z });
     this.pose();
-
-    // RULE 3 — WALK ON THE GROUND: the plan bearing laid on the tangent plane.
-    const speed = Math.hypot(vx, vz);
-    this.tangent.set(vx, 0, vz);
-    if (speed > 1e-9) {
-      this.tangent.addScaledVector(this.up, -this.tangent.dot(this.up));
-      const l = this.tangent.length();
-      if (l > 1e-9) this.tangent.multiplyScalar(speed / l);
-    }
+    this.tangent.copy(velocity).addScaledVector(this.up, -velocity.dot(this.up));
 
     // RULE 2 — GRAVITY AND JUMP.
     if (jump && this.grounded) this.vUp = this.o.jumpSpeed;
@@ -141,7 +144,7 @@ export class KinematicMover {
 
     // RULE 4 — KEEP WHAT YOU MOVED (along the ground).
     if (dt > 0) {
-      this.velocity.set(moved.x - this.up.x * along, moved.y - this.up.y * along, moved.z - this.up.z * along).multiplyScalar(1 / dt);
+      velocity.set(moved.x - this.up.x * along, moved.y - this.up.y * along, moved.z - this.up.z * along).multiplyScalar(1 / dt);
     }
     this.pose();
   }

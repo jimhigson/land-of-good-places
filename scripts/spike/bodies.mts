@@ -1,0 +1,215 @@
+/**
+ * SPIKE: the two engines behind one face, and one instrument that measures both.
+ *
+ * - `TodayBody` is `SimPlayer` (`playerSim.mts`), the checks' own copy of
+ *   `Player`'s movement, on the real `CollisionWorld` and the real walk
+ *   sampler, with her auto-hop.
+ * - `RapierBody` is `KinematicMover` on a `KinematicWorld` built from the same
+ *   solids and walk layers.
+ *
+ * Both get the same stick, the same acceleration (`Player`'s `approach`, a game
+ * rule) and the same jump. The instrument, `bodyDepth`, asks the solids as
+ * `CollisionWorld` holds them — never the engine under test — how far her body
+ * is inside one below its top, with each engine's own body shape (today's is
+ * an upright cylinder; Rapier's a capsule, round at both ends).
+ */
+import { Vector3 } from 'three';
+import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import { SimPlayer, playerHopProbe, type GroundSampler } from '../playerSim.mts';
+import type { CollisionWorld, SolidView } from '../../src/world/Collision.ts';
+import { KinematicMover } from '../../src/physics/kinematicMover.ts';
+import type { UpField } from '../../src/entities/movement/gravity.ts';
+import { GRAVITY, JUMP_SPEED, PLAYER_ACCELERATION, PLAYER_DECELERATION, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../src/core/constants.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
+
+export interface Body {
+  readonly name: string;
+  /** Her body's half-width at `h` metres over her feet. */
+  readonly profile: (h: number) => number;
+  place(x: number, y: number, z: number, airborne?: boolean): void;
+  step(dt: number, dirX: number, dirZ: number, sprint: boolean, jump: boolean): void;
+  readonly x: number;
+  readonly z: number;
+  /** Her feet's height (the surface she stands on, or her height in the air). */
+  readonly feet: number;
+  readonly airborne: boolean;
+}
+
+export class TodayBody implements Body {
+  readonly name = 'today';
+  readonly profile = (): number => PLAYER_RADIUS;
+  readonly sim: SimPlayer;
+  private fire = false;
+  private readonly sample: GroundSampler;
+
+  constructor(collision: CollisionWorld, sample: GroundSampler, options: { autoHop?: boolean } = {}) {
+    this.sample = sample;
+    const auto = options.autoHop === false ? () => false : playerHopProbe(collision);
+    this.sim = new SimPlayer(collision, {
+      ground: sample,
+      hopProbe: (probe, feet, feetAt) => {
+        if (this.fire) {
+          this.fire = false;
+          return true;
+        }
+        return auto(probe, feet, feetAt);
+      },
+    });
+  }
+
+  place(x: number, y: number, z: number, airborne = false): void {
+    const s = this.sim;
+    s.position.set(x, y, z);
+    s.previousPosition.copy(s.position);
+    s.velocity.set(0, 0, 0);
+    s.verticalVelocity = 0;
+    s.hopClearance = 0;
+    if (airborne) {
+      const g = this.sample(x, z, y);
+      s.groundHeight = g;
+      s.groundY = g;
+      s.airborne = true;
+      s.hopClearance = Math.max(0, y - g);
+    } else {
+      s.groundHeight = y;
+      s.groundY = y;
+      s.airborne = false;
+    }
+  }
+
+  step(dt: number, dirX: number, dirZ: number, sprint: boolean, jump: boolean): void {
+    // SimPlayer's hop fires through the hop probe, asked only while she moves.
+    this.fire = jump;
+    this.sim.step(dt, dirX, dirZ, sprint);
+    this.fire = false;
+  }
+
+  get x(): number {
+    return this.sim.position.x;
+  }
+  get z(): number {
+    return this.sim.position.z;
+  }
+  get feet(): number {
+    return this.sim.airborne ? this.sim.position.y : this.sim.groundHeight;
+  }
+  get airborne(): boolean {
+    return this.sim.airborne;
+  }
+}
+
+/** `Player.ts`'s `approach`, in 3-D. */
+function approach(current: Vector3, target: Vector3, maxDelta: number): void {
+  const dx = target.x - current.x;
+  const dy = target.y - current.y;
+  const dz = target.z - current.z;
+  const distance = Math.hypot(dx, dy, dz);
+  if (distance <= maxDelta || distance < 1e-6) {
+    current.copy(target);
+    return;
+  }
+  const scale = maxDelta / distance;
+  current.x += dx * scale;
+  current.y += dy * scale;
+  current.z += dz * scale;
+}
+
+export interface RapierBodyOptions {
+  readonly autostep?: number;
+  readonly snap?: number;
+  readonly maxClimbDeg?: number;
+  readonly up?: UpField;
+}
+
+export class RapierBody implements Body {
+  readonly name: string;
+  readonly mover: KinematicMover;
+  private readonly velocity = new Vector3();
+  private readonly desired = new Vector3();
+  readonly profile: (h: number) => number;
+
+  constructor(R: typeof RAPIER_NS, world: RAPIER_NS.World, options: RapierBodyOptions = {}, name = 'rapier') {
+    this.name = name;
+    this.mover = new KinematicMover(R, world, {
+      radius: PLAYER_RADIUS,
+      height: KID_HEIGHT,
+      gravity: GRAVITY,
+      jumpSpeed: JUMP_SPEED,
+      ...options,
+    });
+    const r = PLAYER_RADIUS;
+    const H = KID_HEIGHT;
+    this.profile = (h) => {
+      const fromEnd = Math.min(h, H - h);
+      if (fromEnd >= r) return r;
+      if (fromEnd <= 0) return 0;
+      const dy = r - fromEnd;
+      return Math.sqrt(r * r - dy * dy);
+    };
+  }
+
+  place(x: number, y: number, z: number): void {
+    this.mover.place(x, y, z);
+    this.velocity.set(0, 0, 0);
+  }
+
+  step(dt: number, dirX: number, dirZ: number, sprint: boolean, jump: boolean): void {
+    const input = Math.hypot(dirX, dirZ);
+    const speed = PLAYER_MAX_SPEED * (sprint ? PLAYER_SPRINT_MULTIPLIER : 1);
+    if (input > 1e-4) this.mover.layOnGround(dirX, dirZ, speed * Math.min(1, input), this.desired);
+    else this.desired.set(0, 0, 0);
+    approach(this.velocity, this.desired, (input > 1e-4 ? PLAYER_ACCELERATION : PLAYER_DECELERATION) * dt);
+    this.mover.step(dt, this.velocity, jump);
+  }
+
+  get x(): number {
+    return this.mover.feet.x;
+  }
+  get z(): number {
+    return this.mover.feet.z;
+  }
+  get feet(): number {
+    return this.mover.feet.y;
+  }
+  get airborne(): boolean {
+    return !this.mover.grounded;
+  }
+}
+
+export interface Depth {
+  depth: number;
+  what: string;
+}
+
+/**
+ * **How deep her body is inside any solid, below its top** — the engine-
+ * neutral instrument. Every solid near her, as `CollisionWorld` holds it: its
+ * footprint's depth at her middle plus her body's half-width at the heights
+ * where the two overlap. Standing on a top is no overlap (the top is at or
+ * under her feet). `view` is the solids to ask — a `CollisionWorld.near`
+ * view round where she is (made once per run: a fresh one per frame scans the
+ * whole park). `only`: count solids of this kind alone.
+ */
+export function bodyDepth(view: CollisionWorld, body: Pick<Body, 'x' | 'z' | 'feet' | 'profile'>, only?: SolidView['kind']): Depth {
+  const near = view;
+  let best: Depth = { depth: -Infinity, what: '' };
+  near.forEachSolid((s) => {
+    if (only !== undefined && s.kind !== only) return;
+    const d0 = s.depthAt(body.x, body.z);
+    if (d0 + 0.7 < 0) return;
+    const top = s.topAt(body.x, body.z);
+    const base = s.baseAt(body.x, body.z);
+    const lo = Math.max(body.feet, base);
+    const hi = Math.min(body.feet + KID_HEIGHT, top);
+    if (hi - lo <= 0.02) return;
+    // Her widest over the overlapping heights.
+    let r = 0;
+    for (let k = 0; k <= 8; k += 1) r = Math.max(r, body.profile(lo - body.feet + ((hi - lo) * k) / 8));
+    const depth = d0 + r;
+    if (depth > best.depth) best = { depth, what: `${s.kind || s.shape} top ${top.toFixed(2)} (feet ${body.feet.toFixed(2)})` };
+  });
+  return best;
+}
+
+/** Wedged is deeper than this, metres (`standing.ts`'s `WEDGE_DEPTH`). */
+export const IN_SOMETHING = 0.05;
