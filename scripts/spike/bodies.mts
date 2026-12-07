@@ -257,3 +257,44 @@ const SLICES = 16;
 
 /** Wedged is deeper than this, metres (`standing.ts`'s `WEDGE_DEPTH`). */
 export const IN_SOMETHING = 0.05;
+
+/**
+ * **Is she at rest?** Fed her position every frame of a hands-off window, it
+ * tells a back-and-forth (jitter: far more path than progress) from a slow
+ * slide that is still going somewhere (path and progress alike).
+ */
+export class Restless {
+  private n = 0;
+  private sx = 0;
+  private sy = 0;
+  private sz = 0;
+  private px = 0;
+  private py = 0;
+  private pz = 0;
+  path = 0;
+  see(body: Pick<Body, 'x' | 'z' | 'feet'>): void {
+    if (this.n === 0) {
+      this.sx = body.x;
+      this.sy = body.feet;
+      this.sz = body.z;
+    } else this.path += Math.hypot(body.x - this.px, body.feet - this.py, body.z - this.pz);
+    this.px = body.x;
+    this.py = body.feet;
+    this.pz = body.z;
+    this.n += 1;
+  }
+  get net(): number {
+    return Math.hypot(this.px - this.sx, this.py - this.sy, this.pz - this.sz);
+  }
+  /** Moving back and forth: over 2 cm of path, more than twice the progress. */
+  get jitter(): boolean {
+    return this.path > 0.02 && this.path > 2 * this.net;
+  }
+  /** Still going somewhere: over 2 cm of progress. */
+  get sliding(): boolean {
+    return !this.jitter && this.net > 0.02;
+  }
+  toString(): string {
+    return `path ${this.path.toFixed(3)} m, net ${this.net.toFixed(3)} m`;
+  }
+}

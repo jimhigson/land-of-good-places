@@ -15,13 +15,16 @@
  *    indoors (`upFor`, the game's one owner). The controller, the capsule's
  *    lean and gravity all take it, fresh every frame.
  * 2. **GRAVITY AND JUMP** — her speed along up falls at `GRAVITY`; a jump
- *    pressed while grounded sets it to `JUMP_SPEED`. Landing (grounded while
- *    falling) and a head meeting an underside (rose less than asked) zero it.
+ *    pressed while anything holds her up sets it to `JUMP_SPEED`. "Anything"
+ *    is deliberate: held up by the edge of a fence and the side of a train,
+ *    she is on nothing she could stand on, and she can still jump out.
  * 3. **WALK ON THE GROUND** — the stick's bearing, laid onto the ground's
  *    tangent plane at her feet, at the speed asked. No chart metres: the
  *    capsule moves in real 3-D, so a metre asked is a metre walked.
  * 4. **KEEP WHAT YOU MOVED** — her velocity afterwards is what the move
- *    actually carried her, so walking into a wall stops her.
+ *    actually carried her, every way: walking into a wall stops her walk,
+ *    landing stops her fall, a ceiling stops her rise, and a slope too steep
+ *    to stand on lets her fall only as fast as it slides her.
  *
  * And four library settings (not code): the skin (`OFFSET`), the steepest
  * slope she walks up (`MAX_CLIMB`), snap-to-ground (`SNAP`), and autostep
@@ -53,6 +56,8 @@ export interface MoverOptions {
 }
 
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
+/** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
+const HELD_UP = 0.2;
 
 export class KinematicMover {
   /** Her feet: the bottom of the capsule. */
@@ -60,6 +65,8 @@ export class KinematicMover {
   /** Her speed along up, m/s. */
   vUp = 0;
   grounded = false;
+  /** Held up by anything at all (RULE 2's jump). */
+  held = false;
   readonly collider: RAPIER_NS.Collider;
   private readonly controller: RAPIER_NS.KinematicCharacterController;
   private readonly world: RAPIER_NS.World;
@@ -70,6 +77,7 @@ export class KinematicMover {
   private readonly centre = new Vector3();
   private readonly ask = new Vector3();
   private readonly tangent = new Vector3();
+  private hit: RAPIER_NS.CharacterCollision | undefined;
 
   constructor(R: Rapier, world: RAPIER_NS.World, options: MoverOptions) {
     this.world = world;
@@ -98,6 +106,7 @@ export class KinematicMover {
     this.feet.set(x, y + OFFSET, z);
     this.vUp = 0;
     this.grounded = false;
+    this.held = false;
     this.pose();
   }
 
@@ -127,7 +136,7 @@ export class KinematicMover {
     this.tangent.copy(velocity).addScaledVector(this.up, -velocity.dot(this.up));
 
     // RULE 2 — GRAVITY AND JUMP.
-    if (jump && this.grounded) this.vUp = this.o.jumpSpeed;
+    if (jump && this.held) this.vUp = this.o.jumpSpeed;
     else this.vUp -= this.o.gravity * dt;
 
     this.ask.copy(this.tangent).multiplyScalar(dt).addScaledVector(this.up, this.vUp * dt);
@@ -138,16 +147,28 @@ export class KinematicMover {
     this.centre.z += moved.z;
     this.feet.copy(this.centre).addScaledVector(this.up, -this.o.height / 2);
     this.grounded = this.controller.computedGrounded();
+    this.held = this.grounded || this.touchedFromBelow();
 
+    // RULE 4 — KEEP WHAT YOU MOVED, every way.
     const along = moved.x * this.up.x + moved.y * this.up.y + moved.z * this.up.z;
-    if (this.grounded && this.vUp <= 0) this.vUp = 0;
-    else if (this.vUp > 0 && along < this.vUp * dt - 1e-4) this.vUp = 0;
-
-    // RULE 4 — KEEP WHAT YOU MOVED (along the ground).
     if (dt > 0) {
+      // Up: no faster than she went (a snap down to the ground is not a fall).
+      if (this.vUp > 0) this.vUp = Math.max(0, Math.min(this.vUp, along / dt));
+      else if (along / dt > this.vUp) this.vUp = Math.min(0, along / dt);
       velocity.set(moved.x - this.up.x * along, moved.y - this.up.y * along, moved.z - this.up.z * along).multiplyScalar(1 / dt);
     }
     this.pose();
+  }
+
+  /** Did this step press her against anything from below, however steep? */
+  private touchedFromBelow(): boolean {
+    const n = this.controller.numComputedCollisions();
+    for (let i = 0; i < n; i += 1) {
+      const c = this.controller.computedCollision(i, this.hit);
+      if (!c) continue;
+      if (c.normal1.x * this.up.x + c.normal1.y * this.up.y + c.normal1.z * this.up.z > HELD_UP) return true;
+    }
+    return false;
   }
 
   /** The capsule stood along up, feet at {@link feet}. */

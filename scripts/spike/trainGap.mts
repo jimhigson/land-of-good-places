@@ -19,7 +19,7 @@
  */
 import { Vector3 } from 'three';
 import { setup, RAPIER } from './setup.mts';
-import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
+import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, Restless, type Body } from './bodies.mts';
 import type { FrameContext } from '../../src/core/types.ts';
 import type { BoxCollider } from '../../src/world/Collision.ts';
 
@@ -55,15 +55,15 @@ const makers: Record<string, () => Body> = {
 
 interface Drop { x: number; y: number; z: number }
 
-function settle(body: Body, drop: Drop, dt: number, escape?: { dirX: number; dirZ: number; hop: boolean }): { far: number; jitter: number } {
+function settle(body: Body, drop: Drop, dt: number, escape?: { dirX: number; dirZ: number; hop: boolean }): { far: number; rest: Restless } {
   body.place(drop.x, drop.y, drop.z, true);
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (let t = 0; t < 2.5; t += dt) {
+  // Hands off for 4 s; the last 0.5 s is read for rest.
+  const rest = new Restless();
+  for (let t = 0; t < 4; t += dt) {
     body.step(dt, 0, 0, false, false);
-    if (t >= 2) { minX = Math.min(minX, body.x); maxX = Math.max(maxX, body.x); minZ = Math.min(minZ, body.z); maxZ = Math.max(maxZ, body.z); }
+    if (t >= 3.5) rest.see(body);
   }
-  const jitter = Math.hypot(maxX - minX, maxZ - minZ);
-  if (!escape) return { far: 0, jitter };
+  if (!escape) return { far: 0, rest };
   const rx = body.x, rz = body.z;
   let far = 0;
   for (let t = 0; t < 1.2; t += dt) {
@@ -71,11 +71,11 @@ function settle(body: Body, drop: Drop, dt: number, escape?: { dirX: number; dir
     body.step(dt, escape.dirX, escape.dirZ, false, escape.hop && t % 0.4 < dt);
     far = Math.max(far, Math.hypot(body.x - rx, body.z - rz));
   }
-  return { far, jitter };
+  return { far, rest };
 }
 
-const results: Record<string, { drops: number; wedged: number; frozen: number; jitter: number; deepest: number; examples: string[] }> = {};
-for (const name of Object.keys(makers)) results[name] = { drops: 0, wedged: 0, frozen: 0, jitter: 0, deepest: 0, examples: [] };
+const results: Record<string, { drops: number; wedged: number; frozen: number; jitter: number; sliding: number; deepest: number; examples: string[]; jitterNotes: string[] }> = {};
+for (const name of Object.keys(makers)) results[name] = { drops: 0, wedged: 0, frozen: 0, jitter: 0, sliding: 0, deepest: 0, examples: [], jitterNotes: [] };
 let skipped = 0;
 const tangent = new Vector3();
 for (let stop = 0; stop < 10; stop += 1) {
@@ -102,10 +102,29 @@ for (let stop = 0; stop < 10; stop += 1) {
         const make = makers[name] as () => Body;
         const r = results[name] as (typeof results)[string];
         const body = make();
+        if (process.env.SPIKE_TRACE === `${stop},${side},${along}` && body instanceof RapierBody) {
+          body.place(drop.x, drop.y, drop.z);
+          const m = body.mover;
+          for (let f = 0; f < 150; f += 1) {
+            body.step(1 / 60, 0, 0, false, false);
+            const hits: string[] = [];
+            const c = (m as any).controller;
+            for (let i = 0; i < c.numComputedCollisions(); i += 1) {
+              const h = c.computedCollision(i);
+              const raw = h.collider ? kw.solidOf.get(h.collider.handle) : undefined;
+              const nUp = h.normal1.x * m.up.x + h.normal1.y * m.up.y + h.normal1.z * m.up.z;
+              hits.push(`${raw ? raw.solid.kind || raw.shape : h.collider ? 'ground/layer/edge' : '?'} n.up ${nUp.toFixed(2)}`);
+            }
+            if (f % 5 === 0 || f > 120) console.log(`f${f} feet (${m.feet.x.toFixed(3)}, ${m.feet.y.toFixed(3)}, ${m.feet.z.toFixed(3)}) vUp ${m.vUp.toFixed(2)} grounded ${m.grounded} held ${m.held} hits: ${hits.join('; ')}`);
+          }
+          process.exit(0);
+        }
         const s = settle(body, drop, 1 / 60);
         const depth = bodyDepth(view, body);
         r.drops += 1;
-        if (s.jitter > 0.02) r.jitter += 1;
+        if (s.rest.jitter) r.jitter += 1;
+        if (s.rest.sliding) r.sliding += 1;
+        if ((s.rest.jitter || s.rest.sliding) && r.jitterNotes.length < 6) r.jitterNotes.push(`stop ${stop}, side ${side}, along ${along} at /spawn?pos=${body.x.toFixed(2)},${body.feet.toFixed(2)},${body.z.toFixed(2)}: ${s.rest.jitter ? 'JITTER' : 'sliding'} ${s.rest}`);
         // Frozen: no way out, every one of eight directions walked and hopped.
         let out = false;
         for (let k = 0; k < 8 && !out; k += 1) {
@@ -125,6 +144,7 @@ for (let stop = 0; stop < 10; stop += 1) {
 }
 process.stderr.write(`${skipped} drop points skipped (no clear height within 2.6 m)\n`);
 for (const [name, r] of Object.entries(results)) {
-  console.log(`${name}: ${r.drops} drops, ${r.wedged} rest in something (deepest ${r.deepest.toFixed(3)} m), ${r.frozen} frozen all 8 ways, ${r.jitter} still jittering`);
+  console.log(`${name}: ${r.drops} drops, ${r.wedged} rest in something (deepest ${r.deepest.toFixed(3)} m), ${r.frozen} frozen all 8 ways, at rest ${r.jitter} jittering and ${r.sliding} still sliding`);
   for (const e of r.examples) console.log('   ', e);
+  for (const e of r.jitterNotes) console.log('    rest:', e);
 }

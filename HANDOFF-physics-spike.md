@@ -78,3 +78,23 @@ definitions of "solid"/"step".
   treads). verify-world: ground 3/2448 bare points >3 cm off; solid tops 0/2937
   lower than drawn; walk layers 13/2808 off (lobby arc treads: Rapier `castRay`
   misses a tread that `intersectionsWithRay` reports — unexplained, noted).
+
+### Results so far (seed 5, Node, same colliders for both engines)
+- **E1 squeeze #843** (169 approaches: 24 bearings x 3 distances x walk/sprint x hop x 60/12 fps):
+  today 98 end inside a solid (deepest 0.49 m, the wooden garden wall), 8 jitter at rest, 0 frozen;
+  Rapier 0 inside, 0 jitter, 0 sliding, 0 frozen.
+- **E2 train/fence gap #849** (94 drops beside the stopped train at 10 stops):
+  today 59 rest inside (deepest 0.76 m, fence and engine), 0 jitter, 1 sliding, 0 frozen;
+  Rapier 0 inside, 0 jitter, 4 still sliding slowly at 4 s, 0 frozen.
+- **E4 crack** (two 0.44 m blocks, gap 2 cm..1.5 m, walk/sprint, 60/30/12 fps): today's feet drop to
+  the floor in the crack at every gap from 5 cm up (drawn dip 0.1-0.24 m); Rapier straight across up
+  to 0.5 m (dip <= 1 cm), 0.8 m dips 0-10 cm. Control: 1.5 m gap — Rapier falls in (0.44 m) and with
+  autostep off cannot walk out (needs a jump), today climbs out (step-up 0.62).
+- Mover rule fixes found by the experiments: RULE 4 keeps vertical velocity too (was: creep down
+  steep edges / unbounded fall when wedged); jump allowed when held up by anything (a V between
+  train side and fence top is not "grounded" but she must be able to jump out).
+- Instrument fix: bodies lean with the planet (Rapier's capsule tilts up to 16 deg); the depth probe
+  slices along each body's own axis — the first run counted a leaning capsule as 0.15 m into a bush.
+- Bodies must be disposed between runs (a left-behind capsule is an obstacle for the next run).
+- Bundle: Rapier compat (wasm inlined) +4.34 MB raw / 1.65 MB gz / 1.20 MB br; plain wasm build
+  3.08 MB raw / 1.17 MB gz / 0.85 MB br + JS glue. Today's whole JS: 9.88 MB raw / 3.34 MB gz / 2.57 MB br (83 files).
