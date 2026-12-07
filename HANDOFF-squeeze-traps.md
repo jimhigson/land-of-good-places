@@ -799,3 +799,16 @@ https://claude.ai/code/session_01HcEkTuGRC1PQmtsvevomDT
 squeeze-red and squeeze-main comparison worktrees removed. The instruments
 the issues need are committed under scripts/ (5541d5a9). This worktree's
 untracked scratch/ keeps the rest (reach.mts, case1.mts, bench2.mts).
+
+## 7 Dec, scope change (coordinator, CLAUDE.md 676cba47 "only fix bugs Jim knows about")
+- #854 = squeeze traps (#843 #849 #741 #838) + crack ruling + bedside #870. #876 #877 #878 #882
+  dropped: filed, unworked. a3f10f02 (#876 intoABody) reverted in 8c15ca97.
+- Kept: 0ec3d880 on-foot stair rule, 390751c0 slide brush (seed 1/2 riders were branch
+  regressions), 6a142350 check:solids clause 13 chooser asks the air measure (seed 10 was a
+  branch regression: on-foot measure picked a spot 0.58 m in the cab).
+- Seeds 0/1 "jumping on it" red on branch, green on main: #877's drift (seed 0 main trace drifts
+  off the engine top at jump 5 identically; main passes because she lands where the train
+  waits). Comment on #877, report in one line. Not fixed.
+- #870: CI shard 6 check:nav-frame "she set off within 2 frames ... late: near, 3 m 3" on
+  69a4dc24 (passed locally). Rerun of failed jobs requested to classify.
+- Next: sweep 16 seeds at the new head, full gates, push, PR body, preview link.
