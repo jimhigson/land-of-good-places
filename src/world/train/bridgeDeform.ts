@@ -58,6 +58,20 @@ const RAMP_FROM = ARCH_SPAN_HALF;
  */
 const BLEND_FROM = ARCH_SPAN_HALF + 0.2;
 const BLEND_TO = ARCH_SPAN_HALF + 1.8;
+/**
+ * **Where the model must carry an edge loop straight across**: every `|along|`
+ * at which the bend has a crease — the tunnel wall, and the start of the ramp
+ * (where the along map changes scale and the arch's soffit stops). The
+ * bend carries points, and a flat face spanning a crease is carried as the
+ * chord between its corners, which can turn it over: on seed 5 a 5 cm chamfer
+ * strip spanning the ramp's start came out 96° from the bend's own surface.
+ * With a loop on every seam no face spans one, and every face is bent within
+ * one smooth piece. `art/blend/bridge_shell_build.py` cuts the model on these
+ * (they travel in the canonical skeleton); the invariants measure the result.
+ */
+export function bendSeams(): readonly number[] {
+  return [TUNNEL_WALL_OFFSET, RAMP_FROM];
+}
 
 /**
  * **The line each tunnel wall stands on, in the bridge's own frame**: the
@@ -364,11 +378,13 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
   const bent = new BufferGeometry();
   bent.setAttribute('position', new BufferAttribute(out, 3));
   bent.setAttribute('normal', new BufferAttribute(normals, 3));
+  // Copies, not the model's own: a geometry's buffers are freed with it, and
+  // the model's outlive every park.
   for (const name of ['uv', 'color']) {
     const attribute = model.getAttribute(name);
-    if (attribute) bent.setAttribute(name, attribute);
+    if (attribute) bent.setAttribute(name, attribute.clone());
   }
-  bent.setIndex(index);
+  bent.setIndex(index.clone());
   bent.computeBoundingSphere();
   bent.computeBoundingBox();
   return bent;

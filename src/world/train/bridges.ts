@@ -179,6 +179,13 @@ export interface BridgeVault {
 export interface Bridge {
   /** World height of the hump's crown — the highest point of the road. */
   readonly deckY: number;
+  /**
+   * **How the one bridge model is bent onto this crossing** — the function
+   * every drawn point and every collider level came from. Read by the checks
+   * that prove the bent model closed and unfolded (`check:bridge-shell`,
+   * `test/procgen/invariants.ts`).
+   */
+  readonly bend: BridgeBend;
   /** True over the whole hump — everything this bridge makes walkable. */
   covers(x: number, z: number): boolean;
   /**
@@ -544,6 +551,7 @@ function buildOneBridge(route: TrainRoute, crossing: LevelCrossing, footprint: B
 
   const bridge: Bridge = {
     deckY: shape.crownY,
+    bend,
     covers: (x: number, z: number): boolean => footprint.covers(x, z),
     deckCovers: (x: number, z: number, margin = 0): boolean => {
       const projected = frame.project(x, z, shift);

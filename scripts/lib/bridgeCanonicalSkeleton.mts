@@ -20,6 +20,7 @@ import {
   canonicalWallArc,
 } from '../../src/world/train/bridgeCanonical.ts';
 import { ARCH_CLEAR_HALF, BRIDGE_FOUNDATION } from '../../src/world/train/bridgeShape.ts';
+import { bendSeams } from '../../src/world/train/bridgeDeform.ts';
 import { BRIDGE_ROAD_BED_DROP } from '../../src/world/train/clearance.ts';
 
 const r6 = (v: number): number => Math.round(v * 1e6) / 1e6;
@@ -74,6 +75,8 @@ export function canonicalSkeleton(): Record<string, unknown> & { rings: unknown[
     roadBedDrop: BRIDGE_ROAD_BED_DROP,
     foundation: BRIDGE_FOUNDATION,
     copingLift: COPING_LIFT,
+    /** `|along|`s the model carries an edge loop straight across on (`bridgeDeform.ts`'s `bendSeams`). */
+    bendSeams: bendSeams().map(r6),
     crownY: r6(shape.crownY),
     tangent: { origin: [0, 0, 0], up: [0, 1, 0] },
     arch: {

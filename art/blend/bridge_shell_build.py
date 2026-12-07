@@ -103,6 +103,7 @@ class Skeleton:
         self.span = data["archSpanHalf"]
         self.bed_drop = data["roadBedDrop"]
         self.lift = data["copingLift"]
+        self.bend_seams = data.get("bendSeams", [])
         self.across = data["across"]  # [-H, -R, 0, R, H]
         self.rings = data["rings"]
         self.alongs = [r["along"] for r in self.rings]
@@ -1881,6 +1882,16 @@ def main():
             names, merged, by_kind = carve(bm, sk, lay, steps)
             print("CARVED", json.dumps(by_kind), "slivers merged", merged, json.dumps(shell_report(bm)))
             if STAGE == "all":
+                # The bend's seams (``bridgeDeform.ts``'s ``bendSeams``): an
+                # edge loop straight across the whole shell at each, so the
+                # game never bends a face across a crease in its bend. A
+                # bisect never moves a vertex, so the shape is untouched and
+                # the shell stays closed.
+                for a in sk.bend_seams:
+                    for along in (a, -a):
+                        cut(bm, list(bm.faces), g2b((along, 0.0, 0.0)), (1.0, 0.0, 0.0))
+                bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=SNAP)
+                print("SEAMED", len(sk.bend_seams), "seams", json.dumps(shell_report(bm)))
                 bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
                 bm.normal_update()
                 print("SHARP", smooth_by_angle(bm, math.radians(SHARP_ANGLE)))

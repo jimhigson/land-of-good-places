@@ -155,7 +155,7 @@ import { cellCentre, cellOf, distanceToCell, floodPaving, isPaved, rasterisePavi
 // geometry over what it is handed — nothing seed-dependent is imported here.
 import { collectRoadRibbons, measureRoadRibbons } from '../../scripts/road-ribbon-measure.mts';
 import { visibleTop } from '../../src/art/style/measure.ts';
-import { COPING_SINK, bridgeStoneGeometry } from '../../src/art/models/bridgeStones.ts';
+import { bridgeShellModel } from '../../src/art/models/bridgeShell.ts';
 import {
   CHILD_FOOTPRINT,
   createKid,
@@ -7098,233 +7098,244 @@ const fairyStringsNeverDoubleBack: Invariant = (facts) => {
   return complaints;
 };
 
+/** What {@link measureBentShell} reads off one bent bridge. */
+interface ShellReading {
+  readonly pieces: number;
+  readonly open: number;
+  readonly crowded: number;
+  readonly folded: number;
+  /** The least cosine between a face and the bend's own surface there (1: exactly along it). */
+  readonly worstCos: number;
+  readonly firstFold: string;
+}
+
 /**
- * **Every modelled coping stone sits on the wall it caps — no stone floating
- * over a gap, none sunk into the parapet, none hanging off the end of it.**
- *
- * The coping is authored geometry repeated along a line by a formula
- * (`bridgeStonework.ts`'s `buildCopingRun`), and the formula samples the
- * parapet's height at each block's *centre* while the block itself is 0.86 m
- * long. On a ramp at peak grade that is a real hazard: the ends can lift off
- * what the centre was measured against. It also has to stop cleanly where the
- * parapet tapers out at a ramp foot, and "stop cleanly" is precisely the sort
- * of edge that is one `<=` away from leaving a stone in mid-air.
- *
- * **Measured by plan projection, not by a ray, and that is the point.** A
- * downward ray only reports a surface whose normals face the ray, so against a
- * single-sided shell it can come back empty on perfectly good geometry and
- * `!hit` reads identically to "nothing there" — a check that cannot fail is
- * this file's oldest recorded disease, and peer review of PR #360 correctly
- * called an earlier raycast on this exact question *inconclusive* rather than
- * passing. So this drops each coping vertex onto the `wallTop` mesh's own
- * triangles in plan and reads the height off barycentrically: no normals
- * involved, no material side, and a vertex over no triangle at all is a
- * complaint rather than a silent skip.
- *
- * Jim's acceptance test for the redesign was *"there should be just a bridge
- * with nothing clipping inside it"*. `nothingHangsIntoTheTunnel` is the half of
- * that pointing at the tunnel; this is the half pointing at the parapet.
+ * Welds a bent bridge at half a millimetre (glTF splits a point at every
+ * crease and seam), counts its pieces and its edges by how many faces share
+ * them, and asks of every face whether the bend turned it over: the bend's
+ * Jacobian at the face's centre, by central differences, carries the model
+ * face's normal to the normal the bent surface has there (its cofactor), and
+ * the drawn face must point the same way.
  */
-const everyCopingStoneSitsOnItsWall: Invariant = (facts) => {
+function measureBentShell(
+  position: { readonly count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number },
+  index: readonly number[] | ArrayLike<number>,
+  model: { getX(i: number): number; getY(i: number): number; getZ(i: number): number },
+  bend: { point(x: number, y: number, z: number, out: Vector3): Vector3 },
+): ShellReading {
+  const weld = new Int32Array(position.count);
+  const ids = new Map<string, number>();
+  for (let i = 0; i < position.count; i += 1) {
+    const key = `${Math.round(position.getX(i) * 2000)},${Math.round(position.getY(i) * 2000)},${Math.round(position.getZ(i) * 2000)}`;
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(key, id);
+    }
+    weld[i] = id;
+  }
+  const tris = Math.floor(index.length / 3);
+  const edges = new Map<string, number[]>();
+  for (let t = 0; t < tris; t += 1) {
+    for (let e = 0; e < 3; e += 1) {
+      const p = weld[index[t * 3 + e] as number] as number;
+      const q = weld[index[t * 3 + ((e + 1) % 3)] as number] as number;
+      const key = p < q ? `${p},${q}` : `${q},${p}`;
+      const list = edges.get(key);
+      if (list) list.push(t);
+      else edges.set(key, [t]);
+    }
+  }
+  let open = 0;
+  let crowded = 0;
+  const parent = new Int32Array(tris).map((_, i) => i);
+  const root = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i] as number] as number;
+      i = parent[i] as number;
+    }
+    return i;
+  };
+  for (const list of edges.values()) {
+    if (list.length === 1) open += 1;
+    else if (list.length > 2) crowded += 1;
+    for (let j = 1; j < list.length; j += 1) parent[root(list[j] as number)] = root(list[0] as number);
+  }
+  const pieces = new Set<number>();
+  for (let t = 0; t < tris; t += 1) pieces.add(root(t));
+
+  const H = 1e-3;
+  const at = (i: number, v: Vector3, from: typeof model): Vector3 => v.set(from.getX(i), from.getY(i), from.getZ(i));
+  const p0 = new Vector3();
+  const p1 = new Vector3();
+  const p2 = new Vector3();
+  const n0 = new Vector3();
+  const c = new Vector3();
+  const jx = new Vector3();
+  const jy = new Vector3();
+  const jz = new Vector3();
+  const lo = new Vector3();
+  const hi = new Vector3();
+  const m = new Vector3();
+  const tmp = new Vector3();
+  const drawn = new Vector3();
+  const e2 = new Vector3();
+  const column = (out: Vector3, dx: number, dy: number, dz: number): Vector3 => {
+    bend.point(c.x + dx, c.y + dy, c.z + dz, hi);
+    bend.point(c.x - dx, c.y - dy, c.z - dz, lo);
+    return out.subVectors(hi, lo).multiplyScalar(1 / (2 * H));
+  };
+  let folded = 0;
+  let worstCos = 1;
+  let firstFold = '';
+  for (let t = 0; t < tris; t += 1) {
+    const i0 = index[t * 3] as number;
+    const i1 = index[t * 3 + 1] as number;
+    const i2 = index[t * 3 + 2] as number;
+    at(i0, p0, model);
+    at(i1, p1, model).sub(p0);
+    at(i2, p2, model).sub(p0);
+    n0.crossVectors(p1, p2);
+    if (n0.length() < 1e-9) continue; // a sliver in the model itself: no orientation to keep
+    n0.normalize();
+    c.copy(p0).addScaledVector(p1, 1 / 3).addScaledVector(p2, 1 / 3);
+    column(jx, H, 0, 0);
+    column(jy, 0, H, 0);
+    column(jz, 0, 0, H);
+    const det = jx.dot(tmp.crossVectors(jy, jz));
+    m.crossVectors(jy, jz).multiplyScalar(n0.x);
+    m.addScaledVector(tmp.crossVectors(jz, jx), n0.y);
+    m.addScaledVector(tmp.crossVectors(jx, jy), n0.z);
+    at(i0, lo, position);
+    at(i1, drawn, position).sub(lo);
+    at(i2, e2, position).sub(lo);
+    drawn.cross(e2);
+    if (drawn.lengthSq() < 1e-24 || m.lengthSq() < 1e-24) continue; // collapsed to nothing: no face to turn over
+    const cos = drawn.normalize().dot(m.normalize());
+    if (cos < worstCos) worstCos = cos;
+    if (cos <= 0 || det < 0) {
+      folded += 1;
+      if (!firstFold) firstFold = `(${fmt([lo.x, lo.z])}, y ${lo.y.toFixed(2)})`;
+    }
+  }
+  return { pieces: pieces.size, open, crowded, folded, worstCos, firstFold };
+}
+
+/**
+ * **Every bridge is one closed piece of masonry, bent without a fold.**
+ *
+ * Jim, 7 Dec 2026: one bridge model, authored once (`src/art/models/bridgeShell.ts`)
+ * and bent by the game onto every crossing (`bridgeDeform.ts`) — and the old
+ * bridge's fault was *"a mess of intersecting solids that only renders
+ * correctly due to z-buffer"*. So, of the bridge actually built here:
+ *
+ * - **one piece** — every triangle reachable from every other across a shared
+ *   edge, so nothing of it is a second solid overlapping the first;
+ * - **closed** — every edge, welded at half a millimetre, shared by exactly
+ *   two triangles: no hole to see daylight or the inside through, and no edge
+ *   three faces meet at;
+ * - **unfolded** — no drawn face turned over against the bend's own surface
+ *   there ({@link measureBentShell}). A fold turns a face inside out, which
+ *   the toon material culls; it is how a continuous bend of a closed model can
+ *   still go wrong — a flat face spanning a crease in the bend is carried as a
+ *   chord, which is why the model carries an edge loop on every crease
+ *   (`bendSeams`). Before it did, this read one fold on seed 5: a 5 cm
+ *   chamfer strip spanning the ramp's start, 96° off the bend's surface.
+ *
+ * **The instrument is controlled on every run**: the same measurement of a
+ * copy of the first bridge with one face turned over must read one fold, and
+ * of a copy with one face taken away must read three open edges — or this
+ * says so, because a reading of zero from an instrument that cannot see is
+ * the oldest failure in this file.
+ */
+const everyBridgeIsOneClosedShell: Invariant = (facts) => {
   const complaints: string[] = [];
-  let bridgesTested = 0;
-
-  for (const crossing of facts.world.train.crossings) {
-    const group = facts.world.train.group.getObjectByName(
-      `bridge-${crossing.railDistance.toFixed(1)}`,
-    );
-    if (!group) continue;
-    const coping = group.getObjectByName('coping');
-    const wallTop = group.getObjectByName('wallTop');
-    if (!(coping instanceof Mesh) || !(wallTop instanceof Mesh)) {
-      complaints.push(
-        `bridge-${crossing.railDistance.toFixed(1)} is missing its 'coping' or ` +
-          "'wallTop' mesh — the names bridges.ts builds them under have changed " +
-          'and this invariant is measuring nothing',
-      );
+  const { crossings, bridges } = facts.world.train;
+  const modelPosition = bridgeShellModel().getAttribute('position');
+  let measured = 0;
+  let triangles = 0;
+  let worstCos = 1;
+  for (let k = 0; k < crossings.length; k += 1) {
+    const crossing = crossings[k] as (typeof crossings)[number];
+    const bridge = bridges[k];
+    const name = `bridge-${crossing.railDistance.toFixed(1)}`;
+    const shell = facts.world.train.group.getObjectByName(name)?.getObjectByName('shell');
+    if (!(shell instanceof Mesh) || !bridge) {
+      complaints.push(`${name}: no drawn 'shell' mesh or no bridge built — this measured nothing there`);
       continue;
     }
-    bridgesTested += 1;
-
-    // The parapet's own top face, as plan triangles with their heights.
-    const top = wallTop.geometry;
-    const topPos = top.getAttribute('position');
-    const topIndex = top.getIndex();
-    if (!topPos || !topIndex) continue;
-
-    /**
-     * The plane of the parapet-top triangle over `(x, z)`, as a function
-     * giving its height anywhere — or null if `(x, z)` is over no triangle.
-     * One triangle, found at one point, then extended: so every vertex of a
-     * block's end can be judged against the cap *that end sits on* without
-     * any of them straddling onto a neighbouring quad.
-     */
-    const wallTopPlaneAt = (x: number, z: number): ((px: number, pz: number) => number) | null => {
-      for (let t = 0; t < topIndex.count; t += 3) {
-        const ia = topIndex.getX(t);
-        const ib = topIndex.getX(t + 1);
-        const ic = topIndex.getX(t + 2);
-        const ax = topPos.getX(ia);
-        const az = topPos.getZ(ia);
-        const bx = topPos.getX(ib);
-        const bz = topPos.getZ(ib);
-        const cx = topPos.getX(ic);
-        const cz = topPos.getZ(ic);
-        const area = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-        if (Math.abs(area) < 1e-12) continue;
-        const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / area;
-        const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / area;
-        const w = 1 - u - v;
-        if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
-        const ya = topPos.getY(ia);
-        const yb = topPos.getY(ib);
-        const yc = topPos.getY(ic);
-        return (px, pz) => {
-          const pu = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / area;
-          const pv = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / area;
-          return pu * ya + pv * yb + (1 - pu - pv) * yc;
-        };
-      }
-      return null;
-    };
-
-    const copingPos = coping.geometry.getAttribute('position');
-    if (!copingPos) continue;
-
-    // **Measure each block's base face, found by what it is, not by where it
-    // happens to be lowest.** A coping block is tilted onto the local grade,
-    // and near a ramp foot the parapet's own top line is very steep indeed —
-    // the wall is collapsing through its taper while the road merely
-    // descends. Comparing a *tilted block's top face* against the wall
-    // vertically beneath it therefore reads high by up to 0.12 m on perfectly
-    // seated stone: that is trigonometry, not daylight. The base is the honest
-    // question, and it is exact: a seated block's base face sits
-    // `COPING_SINK` below the drawn top, to the millimetre.
-    //
-    // **The base is the authored stone's own bottom face (its lowest authored
-    // `y`), picked by vertex index — never "whichever baked vertices are
-    // lowest in the world".** Those were the same thing only while a block
-    // was shallower than about 48°. The stone has a 2 cm chamfer round its
-    // foot, so the bottom of its *end* face sits 0.02 up and 0.016 out from
-    // the base corner; tilt the block past `atan(0.02 / 0.016·scale)` and that
-    // end-face edge drops below the base. The first block of each run, laid
-    // up the steepest part of a ramp-foot taper, is tilted ~50°, so the old
-    // lowest-vertex rule measured the chamfer and reported a perfectly seated
-    // stone as 0.031 m afloat — seeds 11 and 131, three bridges, for weeks.
-    // Measured by recovering each block's placement from its own vertices:
-    // its true base sat within 0.1 mm of `top - COPING_SINK` at both ends.
-    //
-    // Each end of the base is judged, not just its middle: a block that
-    // lifted off at one end and dug in at the other would average to
-    // "seated" at its centre. Each end's midpoint is on the wall line and a
-    // joint's half-width inside its own segment, so it belongs to that
-    // segment's cap and there is nothing to straddle (see seed 5's note in
-    // the history of this invariant: a corner *can* straddle, a mid-edge
-    // point on the wall line cannot).
-    const authored = bridgeStoneGeometry('coping').getAttribute('position');
-    const perBlock = authored?.count ?? 0;
-    if (!authored || perBlock === 0 || copingPos.count % perBlock !== 0) {
-      complaints.push(
-        `bridge-${crossing.railDistance.toFixed(1)}: its coping mesh has ` +
-          `${copingPos.count} vertices, not a whole number of ${perBlock}-vertex ` +
-          'authored blocks — the bake has changed shape and this is measuring nothing',
-      );
+    const position = shell.geometry.getAttribute('position');
+    const index = shell.geometry.getIndex();
+    if (!position || !index || !modelPosition || position.count !== modelPosition.count) {
+      complaints.push(`${name}: its shell is not the bridge model bent (${position?.count ?? 0} points against the model's ${modelPosition?.count ?? 0})`);
       continue;
     }
-    let authoredFloor = Infinity;
-    for (let k = 0; k < perBlock; k += 1) authoredFloor = Math.min(authoredFloor, authored.getY(k));
-    /** Authored base-face vertex indices, split by which end of the stone. */
-    const baseEnds: [number[], number[]] = [[], []];
-    for (let k = 0; k < perBlock; k += 1) {
-      if (authored.getY(k) - authoredFloor > 1e-4) continue;
-      baseEnds[authored.getZ(k) < 0 ? 0 : 1].push(k);
-    }
-    if (baseEnds[0].length === 0 || baseEnds[1].length === 0) {
+    measured += 1;
+    const indices = Array.from(index.array as ArrayLike<number>);
+    triangles += indices.length / 3;
+    const reading = measureBentShell(position, indices, modelPosition, bridge.bend);
+    worstCos = Math.min(worstCos, reading.worstCos);
+    if (reading.pieces !== 1 || reading.open > 0 || reading.crowded > 0 || reading.folded > 0) {
       complaints.push(
-        'the authored coping stone has no flat base face with two ends — the asset ' +
-          'has changed shape and this invariant is measuring nothing',
+        `${name}: ${reading.pieces} piece(s), ${reading.open} open edge(s), ${reading.crowded} edge(s) shared by more than two faces, ` +
+          `${reading.folded} folded face(s)${reading.firstFold ? ` (first at ${reading.firstFold})` : ''} — of ${indices.length / 3} triangles. ` +
+          'The bent bridge must be one closed, unfolded shell.',
       );
-      return complaints;
     }
 
-    const tolerance = 0.02;
-    let worstFloat = 0;
-    let worstAt = '';
-    let floating = 0;
-    let offWall = 0;
-    const blocks = copingPos.count / perBlock;
-    for (let block = 0; block < blocks; block += 1) {
-      let blockOff = false;
-      let blockWorst = 0;
-      let blockAt = '';
-      for (const end of baseEnds) {
-        let x = 0;
-        let z = 0;
-        for (const k of end) {
-          const i = block * perBlock + k;
-          x += copingPos.getX(i);
-          z += copingPos.getZ(i);
-        }
-        x /= end.length;
-        z /= end.length;
-        const plane = wallTopPlaneAt(x, z);
-        if (plane === null) {
-          blockOff = true;
-          continue;
-        }
-        // Seated means exactly `COPING_SINK` below the drawn top — at **every**
-        // base-face vertex of this end, not just its midpoint. The midpoint
-        // alone lies on the stone's centreline, so a block rolled about its
-        // long axis (one side edge lifted, the other sunk — 0.023 m each at
-        // 10°) moved neither end midpoint and passed; a reviewer planted
-        // exactly that. Each vertex is judged against the plane of the cap
-        // triangle under this end's midpoint (see {@link wallTopPlaneAt}), so
-        // the side edges are measured without straddling a neighbouring quad.
-        // Above is a floating stone; below is a stone buried in its wall.
-        for (const k of end) {
-          const i = block * perBlock + k;
-          const vx = copingPos.getX(i);
-          const vz = copingPos.getZ(i);
-          const gap = copingPos.getY(i) - (plane(vx, vz) - COPING_SINK);
-          if (Math.abs(gap) > Math.abs(blockWorst)) {
-            blockWorst = gap;
-            blockAt = `(${fmt([vx, vz])})`;
-          }
-        }
+    if (measured === 1) {
+      // The controls: the instrument, shown one fold and one hole. The fold is
+      // made in the data, not the instrument: one point of a face (every copy
+      // of it, so the weld still closes) pushed half a metre in through the
+      // drawn surface, which turns the faces round it over.
+      let face = -1;
+      for (let t = 0; t < indices.length / 3 && face < 0; t += 1) {
+        const [a, b, c] = [indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]] as [number, number, number];
+        const u = new Vector3(position.getX(b) - position.getX(a), position.getY(b) - position.getY(a), position.getZ(b) - position.getZ(a));
+        const v = new Vector3(position.getX(c) - position.getX(a), position.getY(c) - position.getY(a), position.getZ(c) - position.getZ(a));
+        if (u.cross(v).length() > 1e-3) face = t;
       }
-      if (blockOff) offWall += 1;
-      if (Math.abs(blockWorst) > tolerance) {
-        floating += 1;
-        if (Math.abs(blockWorst) > Math.abs(worstFloat)) {
-          worstFloat = blockWorst;
-          worstAt = blockAt;
+      const moved = Float32Array.from(position.array as ArrayLike<number>);
+      let flipped: ShellReading | null = null;
+      let hole: ShellReading | null = null;
+      if (face >= 0) {
+        const [a, b, c] = [indices[face * 3], indices[face * 3 + 1], indices[face * 3 + 2]] as [number, number, number];
+        const pa = new Vector3(position.getX(a), position.getY(a), position.getZ(a));
+        const inward = new Vector3(position.getX(b), position.getY(b), position.getZ(b))
+          .sub(pa)
+          .cross(new Vector3(position.getX(c), position.getY(c), position.getZ(c)).sub(pa))
+          .normalize()
+          .multiplyScalar(-0.5);
+        for (let i = 0; i < position.count; i += 1) {
+          if (Math.abs(position.getX(i) - pa.x) + Math.abs(position.getY(i) - pa.y) + Math.abs(position.getZ(i) - pa.z) > 1e-6) continue;
+          moved[i * 3] = pa.x + inward.x;
+          moved[i * 3 + 1] = pa.y + inward.y;
+          moved[i * 3 + 2] = pa.z + inward.z;
         }
+        flipped = measureBentShell(
+          { count: position.count, getX: (i) => moved[i * 3] as number, getY: (i) => moved[i * 3 + 1] as number, getZ: (i) => moved[i * 3 + 2] as number },
+          indices,
+          modelPosition,
+          bridge.bend,
+        );
+        hole = measureBentShell(position, indices.slice(0, face * 3).concat(indices.slice(face * 3 + 3)), modelPosition, bridge.bend);
       }
-    }
-
-    if (floating > 0) {
-      complaints.push(
-        `bridge-${crossing.railDistance.toFixed(1)}: ${floating} of its ${blocks} coping ` +
-          `blocks are not seated on their own parapet — worst is ${worstFloat.toFixed(3)} m ` +
-          `${worstFloat > 0 ? 'above' : 'below'} where it should sit, at ${worstAt}. ` +
-          'A coping block should rest exactly COPING_SINK below the drawn wall top.',
-      );
-    }
-    if (offWall > 0) {
-      complaints.push(
-        `bridge-${crossing.railDistance.toFixed(1)}: ${offWall} of its ${blocks} coping ` +
-          'blocks sit over no parapet top at all — the run has walked off the wall it caps',
-      );
+      if (!flipped || !hole || flipped.folded < 1 || flipped.open !== 0 || hole.open !== 3) {
+        complaints.push(
+          `${name}: the shell instrument failed its controls — a point pushed through the surface read ${flipped?.folded ?? 'nothing'} fold(s) ` +
+            `and ${flipped?.open ?? 'nothing'} open edge(s) (want ≥ 1 and 0), one face taken away read ${hole?.open ?? 'nothing'} open edge(s) (want 3). ` +
+            'Its readings prove nothing.',
+        );
+      }
+      process.stderr.write(`[bridge shell] controls on ${name}: a point pushed through → ${flipped?.folded ?? '-'} fold(s); one face removed → ${hole?.open ?? '-'} open edge(s)\n`);
     }
   }
-
-  if (bridgesTested === 0) {
-    complaints.push(
-      'no bridge coping was tested — every crossing on this seed fell back to a ' +
-        'level crossing, or the built mesh names have changed, so this proved nothing',
-    );
+  if (crossings.length > 0 && measured === 0) {
+    complaints.push(`${crossings.length} crossing(s) and not one bent bridge measured — this proved nothing`);
   }
-
+  process.stderr.write(
+    `[bridge shell] ${measured} of ${crossings.length} bridge(s) measured, ${triangles} triangles; least cosine of a face to the bend's surface ${worstCos.toFixed(3)}\n`,
+  );
   return complaints;
 };
 
@@ -14449,10 +14460,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'nothing a bridge builds hangs into its own tunnel, measured by ray from the rail',
     nothingHangsIntoTheTunnel,
   ],
-  [
-    'every modelled coping stone sits on the wall it caps',
-    everyCopingStoneSitsOnItsWall,
-  ],
+  ['every bridge is one closed piece of masonry, bent without a fold', everyBridgeIsOneClosedShell],
   ['a child can walk between any two fairy poles, and none stands on a bridge', fairyPolesStandWalkablyApart],
   ['no fairy-light string doubles back through its neighbour', fairyStringsNeverDoubleBack],
   [
