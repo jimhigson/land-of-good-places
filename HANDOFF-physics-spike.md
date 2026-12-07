@@ -20,6 +20,14 @@ hand-made player collision (`Collision.ts`, `standing.ts`, `Player.ts`,
    frame time (desktop + throttle), bundle size, determinism.
 4. Migration cost estimate.
 
+## Framing (Overseer, later on 7 Dec)
+
+Jim stopped all other physics work (#854 squeeze traps and
+`feat/walk-on-boards-train` paused; bridge rebuild is rendering-only). The
+final report is a **refactor plan**: target design, its few rules, what gets
+deleted, the order of steps, and what each step proves — backed by the
+prototype measurements, plain for Jim.
+
 ## State
 
 - [x] 1 inventory (subagent, read-only; summary below)
