@@ -1,13 +1,18 @@
-"""Builds one park's railway bridges as single closed masonry shells.
+"""Builds the railway bridge — the one canonical model the game bends onto
+every crossing — as a single closed masonry shell.
 
+    pnpm run export:bridge-canonical
     blender --background --factory-startup --python-exit-code 1 \\
       --python art/blend/bridge_shell_build.py -- [skeleton.json] [--stage base]
 
-Reads the crossing skeleton ``scripts/export-bridge-skeleton.mts`` wrote for a
-park (default: seed 5's) and writes ``art/blend/bridge_shell/seed-<n>.blend``
-holding one object per bridge, named as the game names its group
-(``bridge-146.0``). ``bridge_shell_export.py`` writes the ``.glb``;
-``bridge_shell_check.py`` proves each is one closed shell.
+Reads the canonical skeleton ``scripts/export-bridge-canonical.mts`` writes
+(default ``art/blend/bridge_shell/canonical.skeleton.json``): a straight bridge
+on level ground, along game ``+X``, with every height the game's own
+(``src/world/train/bridgeCanonical.ts``). Writes
+``art/blend/bridge_shell/bridge.blend`` holding one object, ``bridge``;
+``bridge_shell_export.py`` writes the ``.glb`` the game loads, and
+``bridge_shell_check.py`` proves it is one closed shell. The game bends it onto
+each crossing (``src/world/train/bridgeDeform.ts``); nothing here knows a park.
 
 ## What it builds, in order
 
@@ -15,8 +20,9 @@ holding one object per bridge, named as the game names its group
    soffit, outer face, coping band, coping top, inner face, road bed, and the
    same mirrored — is swept along the crossing's own spine through every ring
    the skeleton carries. Inside the tunnel the section's floor *is* the soffit;
-   at each abutment the floor steps from the springing down to the foundation
-   on a vertical face, and the two flank faces there are pentagons carrying the
+   at each tunnel wall — on the railway fence's line (#813), where the arch
+   springs from the wall's top — the floor steps down to the foundation on a
+   vertical face, and the two flank faces there are pentagons carrying the
    springing vertex, so no edge is ever shared by more or fewer than two faces.
    The result is closed and of genus one: a block with a tunnel through it.
    Every height in it is the game's — the road bed is ``heightAt`` less the bed
@@ -60,7 +66,7 @@ STAGE = "all"
 if "--stage" in argv:
     STAGE = argv[argv.index("--stage") + 1]
     del argv[argv.index("--stage") : argv.index("--stage") + 2]
-SKELETON = argv[0] if argv else os.path.join(C.OUT_DIR, "seed-5.skeleton.json")
+SKELETON = argv[0] if argv else os.path.join(C.OUT_DIR, "canonical.skeleton.json")
 
 
 # =============================================================================
@@ -1921,10 +1927,11 @@ def main():
         bm.free()
         obj = bpy.data.objects.new(sk.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
-        # Which crossing this was built from: phase 2's stale check recomputes
-        # the skeleton from the park and compares (exported as glTF extras).
-        obj["skeletonSha256"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-        obj["seed"] = park["seed"]
+        # Which skeleton this was built from, as the game hashes it:
+        # ``check:bridge-shell`` recomputes it from the game's own canonical
+        # bridge and refuses a model built from one the game no longer has
+        # (exported as glTF extras).
+        obj["skeletonSha256"] = data["sha256"]
         if mat is not None:
             mesh.materials.append(mat)
             ca = mesh.color_attributes
@@ -1932,7 +1939,7 @@ def main():
             ca.render_color_index = ca.active_color_index
         obj["geometrySha256"] = geometry
         print("BRIDGE", sk.name, "triangles", tris, "skeleton", obj["skeletonSha256"][:12], "geometry", geometry[:12])
-    out = os.path.join(C.OUT_DIR, f"seed-{park['seed']}.blend")
+    out = os.path.join(C.OUT_DIR, "bridge.blend")
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print("SAVED", out)
 

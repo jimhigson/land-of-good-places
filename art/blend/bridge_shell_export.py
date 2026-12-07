@@ -1,14 +1,16 @@
-"""Export a park's one-shell railway bridges to glTF.
+"""Export the canonical railway bridge to glTF.
 
     blender --background --factory-startup --python-exit-code 1 \\
-      --python art/blend/bridge_shell_export.py -- [seed]
+      --python art/blend/bridge_shell_export.py
 
-Reads ``art/blend/bridge_shell/seed-<seed>.blend`` (built by
-``bridge_shell_build.py``) and writes ``seed-<seed>.glb`` beside it: one mesh
-per bridge, its stone material with the shared grain albedo and normal map,
-per-stone tone as ``COLOR_0``, smooth normals split only at the creases, and
-each bridge's ``skeletonSha256`` and ``geometrySha256`` in its node's extras
-(the hooks phase 2's stale check reads).
+Reads ``art/blend/bridge_shell/bridge.blend`` (built by
+``bridge_shell_build.py``) and writes ``src/art/assets/bridgeShell.glb``, the
+file the game packs (``pnpm run pack:bridge-shell``) and bends onto every
+crossing: one mesh, ``bridge``, its stone material with the grain albedo and
+normal map (the game reads both images out of this file), per-stone tone as
+``COLOR_0``, smooth normals split only at the creases, and the
+``skeletonSha256`` and ``geometrySha256`` in its node's extras
+(``check:bridge-shell`` reads the first).
 
 **No tangents.** Blender's MikkTSpace tangents are not bit-reproducible — two
 exports of one identical mesh differed in one float of 130,776, by 1e-4 — and
@@ -18,8 +20,8 @@ park never churns a committed asset. three.js needs none: a material with a
 screen-space derivatives, which is ample for a gentle tiling map, and the file
 is a quarter smaller without them.
 
-The file the game would load is the file the manifold check and the renders
-are run on, so what is proved closed is what would be drawn.
+The file the game loads is the file the manifold check and the renders
+are run on, so what is proved closed is what is drawn.
 """
 
 import os
@@ -30,10 +32,10 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bridge_shell_constants as C  # noqa: E402
 
-argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-seed = argv[0] if argv else "5"
-src = os.path.join(C.OUT_DIR, f"seed-{seed}.blend")
-out = os.path.join(C.OUT_DIR, f"seed-{seed}.glb")
+from blendkit import REPO  # noqa: E402
+
+src = os.path.join(C.OUT_DIR, "bridge.blend")
+out = os.path.join(REPO, "src", "art", "assets", "bridgeShell.glb")
 
 bpy.ops.wm.open_mainfile(filepath=src)
 bpy.ops.export_scene.gltf(

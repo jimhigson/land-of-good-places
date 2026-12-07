@@ -214,6 +214,21 @@ export interface ToonOptions {
   depthWrite?: boolean;
   opacity?: number;
   side?: typeof BackSide | 0 | 2;
+  /**
+   * A tangent-space normal map — **only** with an ART_DIRECTION §7 exception:
+   * the railway bridge's soft stone swells (`src/art/models/bridgeShell.ts`)
+   * are the one today. The ramp is hard, so any normal detail becomes a band
+   * edge; keep it broad and gentle.
+   */
+  normalMap?: Texture;
+  /**
+   * The normal map's strength, `x` and `y`. A mesh with no `tangent` attribute
+   * has its tangent frame derived in the shader, and a glTF's UVs run `v` down,
+   * so a map authored for one wants `y` negated (`GLTFLoader` does the same).
+   */
+  normalScale?: readonly [number, number];
+  /** Multiply the colour by the mesh's own `color` attribute (per-stone tone, say). */
+  vertexColors?: boolean;
 }
 
 /**
@@ -228,6 +243,11 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
     gradientMap: toonRamp(),
   });
   if (options.map) material.map = options.map;
+  if (options.normalMap) {
+    material.normalMap = options.normalMap;
+    if (options.normalScale) material.normalScale.set(options.normalScale[0], options.normalScale[1]);
+  }
+  if (options.vertexColors) material.vertexColors = true;
   if (options.transparent) {
     material.transparent = true;
     material.depthWrite = options.depthWrite ?? false;

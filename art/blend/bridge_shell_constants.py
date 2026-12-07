@@ -8,17 +8,19 @@ build script exactly that way).
 Two kinds of number live in this file, and only two:
 
 * **Numbers the game owns**, read out of the TypeScript that owns them with
-  ``blendkit.ts_const``: the course height, the voussoir and keystone
-  proportions, the coping block. The new shell keeps the stone proportions Jim
-  already approved on 29 August; it changes how they are built, not what they
-  look like from across the park.
-* **Numbers only this art owns**: how deep a joint is cut, how far the field is
-  set back behind the ring and the coping, the tiling texture's scale. None of
-  them can move anything a child stands on or bumps into, because **every bit
-  of relief is cut inward** of the envelope the game's colliders already stop
-  at (the parapet tops, the outer faces at ``halfAcross``, the soffit the
-  train clears). Phase 2 moves any of these the game needs to read into a
-  ``src/art/models/bridgeShell.ts`` owner, as ``bridgeStones.ts`` is today.
+  ``blendkit.ts_const``: the coping band (``bridgeCanonical.ts``, because the
+  parapet's collider stands on the coping's top) and the foundation's depth
+  (``bridgeShape.ts``). Every other number the game owns reaches this script
+  through the canonical skeleton (``pnpm run export:bridge-canonical``).
+* **Numbers only this art owns**: the stones' proportions, how deep a joint is
+  cut, how far the field is set back behind the ring and the coping, the
+  tiling texture's scale. None of them can move anything a child stands on or
+  bumps into, because **every bit of relief is cut inward** of the envelope
+  the game's colliders stop at (the parapet tops, the outer faces at
+  ``halfAcross``, the soffit the train clears). They used to be the game's,
+  in the stone kit (``bridgeStones.ts``) the game assembled the bridge from;
+  that kit is gone, and the proportions Jim approved on 29 August are kept
+  here, where the only stones now are.
 
 Everything is metres.
 """
@@ -30,8 +32,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from blendkit import REPO, ts_const  # noqa: E402
 
-STONES = "src/art/models/bridgeStones.ts"
-BRIDGES = "src/world/train/bridges.ts"
+CANONICAL = "src/world/train/bridgeCanonical.ts"
+SHAPE = "src/world/train/bridgeShape.ts"
 PALETTE = "src/core/palette.ts"
 
 
@@ -50,24 +52,25 @@ def palette_rgb(name):
 
 
 # --- read from the game -------------------------------------------------------
-#: Height of one masonry course. Today's flank coursing, kept.
-COURSE_HEIGHT = ts_const(BRIDGES, "COURSE_HEIGHT")
-#: Radial depth of a ring stone, and its pitch round the intrados.
-VOUSSOIR_DEPTH = ts_const(STONES, "VOUSSOIR_DEPTH")
-VOUSSOIR_PITCH = ts_const(STONES, "VOUSSOIR_PITCH")
-#: The keystone: wider and deeper than the rest of the ring.
-KEYSTONE_PITCH = ts_const(STONES, "KEYSTONE_PITCH")
-KEYSTONE_DEPTH = ts_const(STONES, "KEYSTONE_DEPTH")
-#: One coping block's length along the wall, and its thickness.
-COPING_LENGTH = ts_const(STONES, "COPING_LENGTH")
-COPING_HEIGHT = ts_const(STONES, "COPING_HEIGHT")
-COPING_SINK = ts_const(STONES, "COPING_SINK")
+#: How tall the coping band is on each face of the parapet, and how far the
+#: coping's top stands over the parapet line where there is one: the game's
+#: own ``COPING_LIFT``, because the parapet's collider stands there.
+COPING_BAND = ts_const(CANONICAL, "COPING_LIFT")
+#: How far the masonry's foundation runs below the ground. Never seen; it only
+#: has to be under the grass everywhere — and the game bends it there.
+FOUNDATION = ts_const(SHAPE, "BRIDGE_FOUNDATION")
 
 # --- this art's own -----------------------------------------------------------
-#: How tall the coping band is on each face of the parapet: the visible
-#: thickness of today's coping block (its height less what it sinks into the
-#: wall), so the cap reads the same weight it does now.
-COPING_BAND = COPING_HEIGHT - COPING_SINK
+#: Height of one masonry course.
+COURSE_HEIGHT = 0.7
+#: Radial depth of a ring stone, and its pitch round the intrados.
+VOUSSOIR_DEPTH = 0.45
+VOUSSOIR_PITCH = 0.42
+#: The keystone: wider and deeper than the rest of the ring.
+KEYSTONE_PITCH = 0.8
+KEYSTONE_DEPTH = 0.95
+#: One coping block's length along the wall.
+COPING_LENGTH = 0.86
 
 #: Length of an ordinary course stone along the wall: 1.7× the course height,
 #: the proportion ``pinkStoneTexture`` paints its cobbles at. Chunky on purpose
@@ -110,10 +113,6 @@ RECESS = {
 #: mouth's edge. A chamfer, not a fillet — one segment — to keep the silhouette
 #: square and toy-like.
 ARRIS_CHAMFER = 0.045
-
-#: How far the shell's foundation runs below the lowest ground under each
-#: cross-section. Never seen; it only has to be under the grass everywhere.
-FOUNDATION = 0.6
 
 #: The tiling texture: one repeat per this many metres, at this many pixels.
 #: 512² is ART_DIRECTION §7's budget for a tiling map.
@@ -160,5 +159,5 @@ GRAIN_NORMAL_WAVELENGTH = (0.4, 1.3)
 #: bridge must be identical on every build (ART_DIRECTION §7, Randomness).
 SEED = 0xB1D6E5
 
-#: Where the build writes, per park.
+#: Where the build writes: the one canonical bridge.
 OUT_DIR = os.path.join(REPO, "art", "blend", "bridge_shell")

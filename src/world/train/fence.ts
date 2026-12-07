@@ -279,10 +279,7 @@ export function buildRailFence(
   const rails: Rail[] = [];
 
   const sideAt = (distance: number, side: number): Post => {
-    route.pointAt(distance + seam, point);
-    route.tangentAt(distance + seam, tangent);
-    const x = point.x + tangent.z * side * FENCE_OFFSET;
-    const z = point.z - tangent.x * side * FENCE_OFFSET;
+    const { x, z } = route.offsetPointAt(distance + seam, side * FENCE_OFFSET);
     return { x, z, y: terrainHeight(x, z) };
   };
   /**
