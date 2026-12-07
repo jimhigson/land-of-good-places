@@ -29,8 +29,9 @@ the returning-player boot, as `/spawn` and `check:library` and
 `check:undrawn-still` do it. The endRide bypass becomes a hard precondition: throw
 if anything holds her, or if an arrival exists.
 
-Plus `NAV_FRAME_MUTATE=wait` (the navigator waits for its route before moving).
-It must go red on the set-off clause, which neither existing mutation exercised.
+(An earlier draft of this file said the fix added `NAV_FRAME_MUTATE=wait`. It did
+not: that mutation was tried by hand and left out, see below. Round 2 adds it
+properly.)
 
 ## Proofs so far
 
@@ -67,7 +68,39 @@ the limit. Every other run was 1/1.
   new worst 5.32.
 - Scratch scripts were moved to scratchpad/scratch-scripts before running the gates.
 
-## State
+## Round 2: review on #889 (changes requested, 7 Dec)
+
+Review: https://github.com/jimhigson/land-of-good-places/pull/889#issuecomment-7487680902
+Head before round 2: 56a1f089 (coordinator merged main server-side).
+
+Asked: (1) announce lost cover on stderr (bus arrival, restarts), better restore
+restarts; (2) pad the cold phase to a fixed count and make tap frames
+deterministic, say what stays wall-clock and why it cannot flip set-off;
+(3) handoff `wait` nit, proved-red transcript for set-off in the header.
+
+Findings so far:
+- The lost restarts were ALL one kind: a companion's (pet's) search on HER
+  lattice, pre-empted by her first park tap (priority 0 takes the grid's one
+  search) and begun again. Old check instrumented, 9 runs in parallel: 9 of 9
+  had exactly 1 restart, priority 1, her grid, frame 193-210, phase park taps.
+  The pets were following her bus seat, far away, so their search was long.
+  Crowd children plan on their own lattices (`journey.ts` gridFor), so a child
+  can never take her lattice's search; crowd restarts only happen when a patch
+  changes the lattice mid-search, and no collider changes in this session.
+- The doorway `2/1` near-miss: she was still decelerating from the previous
+  walk when tapped (v0 0.219 m/s, own step on frame 1 only 1.54 mm against the
+  1 mm threshold). From rest, frame 1 is always 3.19 mm (46 m/s^2 * dt^2).
+  Crowd children also shove her (`NpcSystem.separateFromPlayer` ->
+  `Player.nudge`), which moves her position but never her velocity.
+
+Plan: cold padded to ARRIVAL_CONTROL_AT/DT = 1116 frames; every tap from a
+fixed spot, at rest, after fixed settle frames, with a fixed walk window (no
+early break); set-off measured on her own speed (`Player.velocity`, derived
+from her own step); a deterministic companion flood asked a frame before one
+park tap so her tap pre-empts it (restart >= 1, compared); `wait` mutation
+committed; NOT covered lines on stderr.
+
+## State (round 1)
 
 Done. PR #889 (closes #883). Local gates on Node 26.14: `check` exit 0,
 `test:procgen` exit 0 (71 files, 2418 tests), `build` exit 0. CI was green on
