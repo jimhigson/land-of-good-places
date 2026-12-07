@@ -29,6 +29,7 @@
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import type { BridgeShape } from './bridgeShape';
 import { ARCH_SPAN_HALF, BRIDGE_FOUNDATION, COPING_LIFT, parapetLineOf } from './bridgeShape';
+import { BRIDGE_ROAD_BED_DROP } from './clearance';
 import {
   CANONICAL_HALF_ACROSS,
   CANONICAL_LENGTH,
@@ -58,6 +59,25 @@ const SOFFIT_EASE_TO = ARCH_SPAN_HALF + 1.8;
  * step of about half a millimetre over its length).
  */
 const ON_RING = 2e-3;
+/**
+ * **How far under the road a ramp's toe runs the masonry's top**, at the very
+ * foot. The road comes down to the ground with zero slope (`profileDrop`), and
+ * where the parapet has gone the model's top is the road's own surface — so
+ * left alone the last metre of each strip either side of the road lay *on*
+ * the grass, parallel to it and a few millimetres off it: a maintained
+ * stand-off (`check:coplanar`, 0.05–0.12 m² a bridge on eight parks). The toe
+ * instead dives under the ground, crossing it at an angle rather than
+ * running along it. A centimetre less than `BRIDGE_ROAD_BED_DROP`, so the
+ * masonry's top never meets the road bed it stands beside.
+ */
+const TOE_SINK = BRIDGE_ROAD_BED_DROP - 0.01;
+/**
+ * The hump at which the toe's dive has faded out. Twice {@link TOE_SINK}: the
+ * top then crosses the ground with the hump about a third of the way into
+ * this window, where the ground is already falling away from the road at
+ * better than a degree on every crossing the parks build.
+ */
+const TOE_SINK_HUMP = 2 * TOE_SINK;
 
 /**
  * **Where the model must carry extra edges for the bend**: an edge loop
@@ -162,7 +182,13 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
    * squashed flat and turned over (11 of the 16 parks). Everywhere the
    * parapet stands, it is far above the road and this changes nothing.
    */
-  const realTop = (a: number, side: 1 | -1, x: number, z: number): number => Math.max(topAt(a, side), shape.surfaceY(x, z, a));
+  const realTop = (a: number, side: 1 | -1, x: number, z: number): number => {
+    const surface = shape.surfaceY(x, z, a);
+    const top = Math.max(topAt(a, side), surface);
+    // At a ramp's toe, under the ground rather than along it (`TOE_SINK`).
+    const hump = shape.humpAbove(x, z, surface);
+    return top - TOE_SINK * (1 - smoothstep(hump / TOE_SINK_HUMP));
+  };
 
   // The soffit is a level only over the opening: there it is the real arch,
   // at the real along. Past the tunnel wall the masonry is solid, and the
