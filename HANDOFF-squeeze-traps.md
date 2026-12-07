@@ -812,3 +812,11 @@ untracked scratch/ keeps the rest (reach.mts, case1.mts, bench2.mts).
 - #870: CI shard 6 check:nav-frame "she set off within 2 frames ... late: near, 3 m 3" on
   69a4dc24 (passed locally). Rerun of failed jobs requested to classify.
 - Next: sweep 16 seeds at the new head, full gates, push, PR body, preview link.
+- Scoped sweep at f512faee ($S/sweep-scoped): reds 0,1 jump (#877 drift), 6 riders (#876, as main),
+  11 riders (main also red), 14 (as main). Evidence posted on #877.
+- #870 green on 69a4dc24 after re-running shard 6; nav-frame flake filed #883. Told coordinator
+  (SendMessage to main) #870 is ready to land.
+- Gates running on bedside-combo b7a624e7 = f512faee + #870 ($S/gates.sh, status $S/gcombo.status).
+- PR body draft: $S/pr-854-body.new.md (gates section still the old 632cea2a one; replace).
+- After #870 lands: merge main into the branch, `git diff b7a624e7 HEAD` must show only the handoff;
+  drop the handoff, push, update PR body, wait CI, preview URL + /spawn?pos=-23.89,59.81&facing=-60&seed=5.
