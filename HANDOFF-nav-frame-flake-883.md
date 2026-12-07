@@ -69,8 +69,8 @@ the limit. Every other run was 1/1.
 
 ## State
 
-- [x] fix committed (b6ea1e06)
-- [x] before/after rates
-- [x] mutation red (temporary, not committed)
-- [ ] check / test:procgen / build
-- [ ] PR
+Done. PR #889 (closes #883). Local gates on Node 26.14: `check` exit 0,
+`test:procgen` exit 0 (71 files, 2418 tests), `build` exit 0. CI was green on
+f8fde1f9, and that run's shard 6 put the first tap on frame 339, inside the old
+window: `near, 3 m (3 m) 1/1`. The scratch scripts for the sweeps live outside
+the repo; they are copies of the check with a pad or a per-frame tap loop added.
