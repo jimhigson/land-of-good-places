@@ -1260,6 +1260,18 @@ export class Player implements GameSystem {
   }
 
   /**
+   * **Where her own controls ask her to go this frame**, in world metres per
+   * second. That is the stick, the keys or a tap route; it is zero when nothing
+   * asks. It is what she meant, before anything solid took any of it away.
+   * {@link velocity} is what she got. Asked by the train: walking into a
+   * standing carriage boards her (`ParkTrain.walkedOn`), but brushing past
+   * one does not.
+   */
+  get walkIntent(): Readonly<Vector3> {
+    return this.desiredVelocity;
+  }
+
+  /**
    * **Standing still, on her own feet**: nothing asks her to move — no stick,
    * no tap route, no script walking her — and she has come to rest. Not
    * riding (a ride is placing her) and not in the air.

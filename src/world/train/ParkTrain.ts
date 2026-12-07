@@ -46,7 +46,7 @@ import { setTrainService, type TrainPassenger, type TrainService, type TrainStop
  * A little engine and three open carriages going round and round the edge of
  * the park all day, calling at two stations. Children get on by themselves.
  *
- * **You** get on and off by pressing a chip, and only by pressing a chip
+ * **You** get on and off by pressing a chip, never by standing somewhere
  * (GAME_DESIGN.md's SELECTION RULE, 28 July 2026). Standing on a platform used
  * to board you outright and any attempt to walk used to put you off again,
  * which is exactly the "doing things by mistake" the family had had enough of:
@@ -54,6 +54,13 @@ import { setTrainService, type TrainPassenger, type TrainService, type TrainStop
  * round from her seat found herself back on the platform. Now the station
  * offers **"Get on"** while the train is standing there, and **"Get off"**
  * while she is aboard and it is stopped, and nothing at all in between.
+ *
+ * **And walking into a standing carriage gets her on** (Jim, 7 Dec 2026: *"I'd
+ * say walking onto the stopped train should board it"*), as do jumping at one
+ * or landing on one. Standing next to one still does nothing: she has to walk
+ * *into* it, or come down on it ({@link ParkTrain.walkedOn}). It is the same {@link ParkTrain.requestBoard}
+ * the chip calls, so where that refuses (boarding locked just after she got
+ * off, riding something else) the carriage is simply solid and she bumps it.
  *
  * ### Riding is a seat-lock, not a moving floor
  *
@@ -172,6 +179,24 @@ const PLAYER_SEAT = 0;
  */
 const COMPANION_SEAT = 2;
 const MAX_NPC_RIDERS = 4;
+
+/**
+ * **Walking into a standing carriage boards her** (Jim, 7 Dec 2026: *"I'd say
+ * walking onto the stopped train should board it"*). See {@link
+ * ParkTrain.walkedOn}. These numbers say what "into" means.
+ *
+ * Against a carriage: her body within this many metres of one of its pieces.
+ * The mover leaves her touching a side she walks into (0), and this is a hair
+ * of slack for the resolve.
+ */
+const AGAINST_CARRIAGE = 0.03;
+/**
+ * Into it: at least this share of her walk must point into the piece. 0.5 is
+ * within 60° of square on. Brushing along its side is not walking into it.
+ */
+const INTO_CARRIAGE = 0.5;
+/** On it: her middle over one of its pieces, and her feet within this many metres of its top. She has landed on it, or is standing in its tub. */
+const ON_CARRIAGE = 0.1;
 
 /** How long after boarding before a movement key means "let me off". */
 const BOARDING_GRACE = 1.2;
@@ -359,6 +384,8 @@ export class ParkTrain implements GameSystem, TrainService {
   private getOffAction: readonly ZoneAction[] | null = null;
   /** Set on alighting; cleared when the train pulls out, so you get a moment. */
   private boardingLocked = false;
+  /** Standing at a station until she gets on: `/spawn?…&train=held` ({@link holdForHer}). Developer-only. */
+  private heldForHer = false;
 
   /** How far behind the locomotive's centre each car rides. */
   private readonly carOffsets: number[] = [];
@@ -761,12 +788,19 @@ export class ParkTrain implements GameSystem, TrainService {
   }
 
   /**
-   * "Get on, please."
+   * "Get on, please." Pressed as the chip, or asked by walking into a
+   * carriage of the standing train ({@link updateRider}, {@link walkedOn}).
    *
    * The chip's own commit walks her onto the platform first when she pressed it
    * from across the park, so by the time this runs she is standing on it — but
    * the train may have pulled out while she walked, which is why every gate is
    * re-checked here rather than trusted from when the chip was drawn.
+   *
+   * **She is at this station** when she is on its platform, or against or on
+   * a carriage standing at it. That includes the track side, away from the
+   * platform: a child who walks into a standing train expects to get on. It
+   * is safe because getting off always puts her on the platform
+   * ({@link alight}), whichever side she got on from.
    */
   requestBoard(): void {
     const player = this.player;
@@ -776,19 +810,87 @@ export class ParkTrain implements GameSystem, TrainService {
     if (player.riding) return; // already on a slide, or in the lift
 
     const station = this.stations[this.stoppedStop];
-    if (!station || !station.covers(player.position.x, player.position.z)) return;
+    if (!station) return;
+    if (!station.covers(player.position.x, player.position.z) && !this.walkedOn(player)) return;
 
     seat.taken = 'player';
     this.playerRiding = true;
     this.playerBoardedAt = this.boardedAtElapsed;
+    // A train held for her (`/spawn?…&train=held`) waits no longer than this:
+    // from here it is the ordinary ride, its ordinary wait and away.
+    this.heldForHer = false;
     player.beginRide(this.holder);
     playStationBell();
-    // Still inside the "Get on" press, which is the point: this is where the
-    // phone-tilt look takes "straight ahead" from where she is actually facing,
-    // and where iOS is asked for the sensors — a prompt it will only show from
-    // inside a gesture. Does nothing on desktop.
+    // The phone-tilt look takes "straight ahead" from where she is facing as
+    // she gets on. It asks for no permission (`RideCamera.board`), so this
+    // works from the frame loop as well as from the chip's press. Does nothing
+    // on desktop.
     this.rideView?.board();
     this.onRideChange?.(true);
+  }
+
+  /**
+   * **Has she walked into a carriage, or landed on one?** Asked while the
+   * train stands at a station (Jim, 7 Dec 2026: *"I'd say walking onto the
+   * stopped train should board it"*). It is asked of the carriages' own
+   * solid pieces, the ones she bumps ({@link bodies}), never the engine's:
+   *
+   * - **Into it:** her body is against a piece ({@link AGAINST_CARRIAGE}),
+   *   level with it, and her walk points into it ({@link INTO_CARRIAGE},
+   *   `Player.walkIntent`). This also covers a jump at its side. Standing
+   *   against it, or walking along it, is not walking into it.
+   * - **On it:** her middle is over a piece, with her feet at its top
+   *   ({@link ON_CARRIAGE}). She has landed on it, or is standing in its tub.
+   *
+   * Only a question; {@link requestBoard} decides.
+   */
+  private walkedOn(player: Player): boolean {
+    const { x, y, z } = player.position;
+    const wish = player.walkIntent;
+    const wishing = Math.hypot(wish.x, wish.z);
+    for (const body of this.bodies) {
+      if (body.car === this.locomotive) continue;
+      for (const box of body.boxes) {
+        const contact = this.collision.boxContact(box, x, z, PLAYER_RADIUS);
+        if (contact.depth < -AGAINST_CARRIAGE) continue;
+        if (contact.over && Math.abs(y - contact.top) <= ON_CARRIAGE) return true;
+        if (y >= contact.top || y + KID_HEIGHT <= contact.base) continue;
+        if (wishing > 0 && -(wish.x * contact.outX + wish.z * contact.outZ) >= INTO_CARRIAGE * wishing) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * **Developer-only: the train standing at the station nearest `(x, z)`,
+   * waiting there until she gets on.** For `/spawn?…&train=held` (`main.ts`,
+   * `Game.enterDebugSpawn`), a link that shows boarding with nothing to time:
+   * without it the train stands for {@link DWELL_SECONDS} and is gone.
+   *
+   * It is put there as it would pull in: stopped at that stop, its wait
+   * ahead of it, boarding open. Once she is aboard ({@link requestBoard})
+   * the hold is over and it is the ordinary ride.
+   */
+  holdForHer(x: number, z: number): void {
+    let index = -1;
+    let nearest = Infinity;
+    for (const [i, station] of this.stations.entries()) {
+      const gap = Math.hypot(station.standX - x, station.standZ - z);
+      if (gap < nearest) {
+        nearest = gap;
+        index = i;
+      }
+    }
+    const station = this.stations[index];
+    if (!station) return;
+    this.distance = this.route.wrap(station.distance + this.stopOffset);
+    this.speed = 0;
+    this.stoppedStop = index;
+    this.nextStop = (index + 1) % this.stations.length;
+    this.dwellRemaining = DWELL_SECONDS;
+    this.boardingLocked = false;
+    this.heldForHer = true;
+    this.placeCars();
   }
 
   /**
@@ -1037,6 +1139,7 @@ export class ParkTrain implements GameSystem, TrainService {
       if (this.clearFor >= TOOT_REARM_SECONDS) this.tooted = false;
     }
     this.sinceToot += dt;
+    if (this.heldForHer) return;
     if (this.dwellRemaining > 0) {
       this.dwellRemaining -= dt;
       if (this.dwellRemaining > 0) return;
@@ -1278,9 +1381,11 @@ export class ParkTrain implements GameSystem, TrainService {
       return;
     }
 
-    // Nothing else to do. Boarding is {@link requestBoard} and nothing but —
-    // there is deliberately no "she is standing on the platform, put her on the
-    // train" branch here any more.
+    // Boarding is {@link requestBoard} and nothing but. There is deliberately
+    // no "she is standing on the platform, put her on the train" branch here:
+    // standing somewhere never boards her. Walking into a standing carriage
+    // does ({@link walkedOn}), and it asks the same call the chip does.
+    if (this.stoppedStop !== null && !this.boardingLocked && this.walkedOn(player)) this.requestBoard();
   }
 
   /**
