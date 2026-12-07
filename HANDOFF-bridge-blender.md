@@ -2,6 +2,38 @@
 
 Branch `art/bridge-one-shell`, worktree `.claude/worktrees/bridge-blender`.
 
+## SCOPE CHANGE (coordinator, 7 Dec 2026 — supersedes the phase-2 brief below)
+
+Jim stopped all physics work (a third-party engine is being investigated).
+**Dropped: #813 (tunnel walls on the fence line), #814 (vault colliders),
+deleting `KNOWN_FAILURES.bridgeWedge`.** Keep: one canonical Blender model,
+bent per crossing, closed-shell proof, the rendering (normal map, material,
+ART_DIRECTION exception). **Today's colliders stay exactly as they are**;
+`check:collider-fit` must pass against them. If the bent drawn surface would
+sit away from today's colliders anywhere: STOP and tell the coordinator,
+never change a collider.
+
+Done since (pushed, e59cf323):
+- `check-solids.mts` is main's (bridgeWedge restored).
+- `bridges.ts` colliders/walk surfaces are main's construction on
+  `bridgeShape`; `parapetLineOf(shape)` (bridgeShape.ts) is the one owner of
+  the parapet line + coping rule (0.6 m rings, coped where ≥ 0.28 m at both
+  rings, lift 0.2). ParkTrain/fence/route are main's.
+- Census `scripts/tmp-bridge-census.mts` (scratch): raw walls/vaults, every
+  registered bridge solid on a 0.25 m grid, every Bridge/platform query.
+  Seed 5 identical to main (1e-10); a 0.1 mm coping mutation reads 1e-4.
+  All-16 run: see below.
+- Model: tunnel walls back at ARCH_SPAN_HALF (3.2), square across; footing
+  seams removed; the bend's parapet top = the collider top (`bend.topAt`).
+  Rebuilt: 25590 tris, 1293 KB, closed in Blender.
+
+**The open question (why this may need the coordinator):** the model's
+coping is one fixed extent (±14.75 m, canonical), today's coping extent is
+per bridge per side (±9.9 … full length). The bend carries the drawn top onto
+the collider top everywhere, but where a coping starts/stops in one and not
+the other the model has no step to draw: a ≤0.3 m stretch where the drawn top
+is up to 0.2 m BELOW the collider (never above). Measure, then report.
+
 ## PHASE 2 — CURRENT (Jim's ruling, 7 Dec 2026: ONE canonical model, bent by the game)
 
 Jim reversed phase 1's per-park bake: *"how can a bridge's RENDERING be so tied
