@@ -1350,16 +1350,42 @@ def carve(bm, sk, lay, steps):
     # has the depth at its vertices halved, and again, until none does. The
     # move is linear in depth, so each vertex's unit move is solved once, on
     # the undisplaced surface.
+    #
+    # "Turns over" is judged two ways, and either is enough: against the face's
+    # own normal before any relief (it rotated past 90°), and against the
+    # envelope's outward direction for its kind (``kind_normal``, the same
+    # instrument ``verify`` counts with) — a face on a band only a few
+    # centimetres tall can swing past the masonry's outward direction while
+    # turning less than 90° from where it started, when a corner vertex is
+    # carried down past the band's foot. The first pass's count is printed, so
+    # the instrument is seen catching something before it is seen reading 0.
+    # Triangulated first, on the flat surface: the faces judged below are then
+    # the very faces that ship. Displacing an n-gon and triangulating it
+    # afterwards splits it along a diagonal nobody checked, and that triangle
+    # can be the one that turns over.
+    bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
+    bm.normal_update()
     depth = {v: d for v, d in moves if d > 0}
     unit = {v: inward(v, 1.0) for v in depth}
     home = {v: v.co.copy() for v in depth}
     before_n = {f: f.normal.copy() for f in bm.faces}
+    outward = {f: kind_normal(sk, lay, KINDS[f[fr.kind]], f[fr.side], f) for f in bm.faces}
     for v, d in depth.items():
         v.co = home[v] + unit[v] * d
+
+    def turned(f):
+        if f.calc_area() < 1e-10:
+            return False
+        return f.normal.dot(before_n[f]) < 0.0 or Vector(b2g(f.normal)).dot(outward[f]) < -FLIP_TOLERANCE
+
     relaxed = set()
-    for _ in range(10):
+    first = None
+    bad = []
+    for _ in range(12):
         bm.normal_update()
-        bad = [f for f in bm.faces if f.calc_area() > 1e-10 and f.normal.dot(before_n[f]) < 0.0]
+        bad = [f for f in bm.faces if turned(f)]
+        if first is None:
+            first = len(bad)
         if not bad:
             break
         for f in bad:
@@ -1369,7 +1395,7 @@ def carve(bm, sk, lay, steps):
                     v.co = home[v] + unit[v] * depth[v]
                     relaxed.add(v)
     bm.normal_update()
-    print("RELAXED", len(relaxed), "vertices; still turned over:", len(bad) if bad else 0)
+    print("RELAXED turned over after displacement:", first, "-> relaxed", len(relaxed), "vertices -> still turned over:", len(bad))
 
     by_kind = defaultdict(int)
     for sid in groups:
@@ -1650,6 +1676,22 @@ def count_flipped(bm, sk, lay, show=0):
     return n
 
 
+def envelope_chords(bm, sk, lay):
+    """How far the bare envelope's own edge midpoints stand past the analytic
+    ``halfAcross`` and into the analytic opening: the faceting every vertex
+    laid on one of its edges inherits (see ``verify``)."""
+    out_h = into = 0.0
+    for e in bm.edges:
+        x, y, z = b2g((e.verts[0].co + e.verts[1].co) / 2)
+        a, c = sk.project(x, z)
+        if -sk.d["lengthNeg"] + 0.05 < a < sk.d["lengthPos"] - 0.05:
+            out_h = max(out_h, abs(c) - sk.H)
+        r = sk.y_to_rise(x, y, z)
+        if r > lay.spring + 0.01 and abs(c) < sk.H - 0.01:
+            into = max(into, -lay.arch_param(a, r)[1])
+    return {"chord_outside_halfAcross_mm": round(out_h * 1000, 2), "chord_into_opening_mm": round(into * 1000, 2)}
+
+
 def verify(bm, sk, lay, envelope_bvh):
     """Measure the finished mesh against the numbers the game's colliders and
     clearances are built from (the skeleton), in game coordinates. Every relief
@@ -1666,11 +1708,22 @@ def verify(bm, sk, lay, envelope_bvh):
       opening below the arch the train is cleared against (must be ~0);
     * ``bed_error_mm`` — the road bed against ``heightAt − roadBedDrop``;
     * ``off_envelope_mm`` — how far any vertex is from the envelope at all: the
-      deepest groove, and nothing else."""
+      deepest groove, and nothing else;
+    * ``outside_envelope_mm`` — how far any vertex stands *outside* the
+      envelope's own surface (signed along its outward normal): the direct
+      test that every relief went inward.
+
+    The first and fourth are against the analytic numbers, and so include the
+    envelope's own faceting: its walls are straight chords between swept
+    rings, and on the inside of a bend in plan (or under the arch's curve) a
+    chord's middle stands a fraction of a millimetre past the curve it spans.
+    A cut that lays a vertex on such a chord reports that sagitta without
+    having moved anything. ``envelope_chords`` measures it on the bare
+    envelope, so the two can be told apart."""
     kind_l = bm.faces.layers.int["kind"]
     side_l = bm.faces.layers.int["side"]
     H, R = sk.H, sk.R
-    out_h = above = into = bed_err = off = 0.0
+    out_h = above = into = bed_err = off = outward = 0.0
     for v in bm.verts:
         x, y, z = b2g(v.co)
         a, c = sk.project(x, z)
@@ -1690,6 +1743,7 @@ def verify(bm, sk, lay, envelope_bvh):
         hit = envelope_bvh.find_nearest(v.co)
         if hit[0] is not None:
             off = max(off, hit[3])
+            outward = max(outward, (v.co - hit[0]).dot(hit[1]))
     # The coping's top against the collider top, by casting straight down the
     # middle of each wall every ``step``: a vertex test cannot see a flat face
     # with no vertex in its middle, and would only measure the joints.
@@ -1720,6 +1774,7 @@ def verify(bm, sk, lay, envelope_bvh):
         "into_opening_mm": mm(max(0.0, into)),
         "bed_error_mm": mm(bed_err),
         "off_envelope_mm": mm(off),
+        "outside_envelope_mm": mm(max(0.0, outward)),
         "flipped_faces": flipped,
     }
 
@@ -1742,6 +1797,7 @@ def main():
         envelope_bvh = BVHTree.FromBMesh(bm)
         if STAGE != "base":
             lay = Layout(sk, steps)
+            print("ENVELOPE-CHORDS", json.dumps(envelope_chords(bm, sk, lay)))
             fr = Frames(bm, sk, lay)
             print("ARRISES", bevel_arrises(bm, fr, steps), json.dumps(shell_report(bm)))
             counts = cut_stonework(bm, sk, lay)
