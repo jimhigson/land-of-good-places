@@ -144,3 +144,9 @@ definitions of "solid"/"step".
 - World step: ~50 ns per collider whatever their parenting (10k: 0.55 ms); queries do NOT see a moved
   collider until the next step. So: one world per space, few merged static colliders, step only
   where something moved. Rebuilding the train's colliders each frame: 0.58 ms mean, 13 ms p99 (don't).
+- Headless Chromium (browserRun.mts; Chromium's timer is 0.1 ms grained, so means only), player step:
+  1x today 25 us / Rapier 22 us; 4x 100 / 90 us; 6x 150 / 134 us; p99 equal (0.1 / 0.8 / 1.3 ms).
+  Rapier init 28 / 107 / 167 ms. Translated world build 1.4 / 5.7 / 8.6 s (translation only; the
+  park's own build is 2.9 / 12 / 18 s). World step not measured in the browser.
+
+## State: DONE — report handed back. Plan is in the hand-back message.
