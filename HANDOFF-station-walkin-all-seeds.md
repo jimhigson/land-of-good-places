@@ -90,6 +90,16 @@ Unit tests: a shallow shelf in front of a block, refused; control, a deep shelf,
 
 `test:procgen`: 64/64 files, 2372/2372 tests.
 
+## Round 4: the reference carried with her (seed 8)
+
+The 16-seed sweep on d641b69b put one new failure on clause 9, seed 8 only: wooden garden wall at (48.8, -59.9), "step / no room" (10 of 12 walks got up, 2 never did). Clause 9 was identical to main before d641b69b.
+
+Cause: `roomOnStep` took `from` as one number, `carry(edge)`, and asked it in every column the push and walk moved her to. 77 m out the garden's level surface rises 0.37 m per metre towards the middle. The post (0.23 m off her line) pushed her 0.64 m back and 0.4 m along, 0.6 m towards the middle. There, an uncarried reference read the wall's top as more than a step up. The walk held her at (48.41, -59.09) on every stride: NOROOM on all 214 calls in the 120 fps walk.
+
+Fix (e7b9a668): `from` is the `carry` sampler itself, so the ceiling is `solidStepCeiling(collision, px, pz, from(px, pz))`. Her feet are carried too (`carryFrom(edge, top)`), set after every move.
+
+Unit test: the posted scene moved to z = 77, laid on the planet, a 0.5 m wall, the push towards the middle. A step. Red when the reference is not carried: `1 failed | 16 passed`. Carrying the feet alone is not exercised by it (green either way); it is kept for faithfulness to `Player`.
+
 ## Not this fix (filed)
 
 - #868: seed 11 riders-are-solid, an in-air shuttle beside the rider, 0.048 m in. Red on main too.
@@ -97,6 +107,6 @@ Unit tests: a shallow shelf in front of a block, refused; control, a deep shelf,
 
 ## Still to do
 
-- Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`.
+- Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`; the e7b9a668 sweep goes to `walkin/fix9-all/` (seed 8 there is already clean bar the two emptied census clauses).
 - CI gap: an all-seeds walk-in, either an invariant or check:solids on every seed. Prove it red on main's seed 11.
 - Riders-are-solid on seed 11 also fails on main ("hopping at the child from where the put-down left her: 1.072 m"). Check whether the fix cures it.

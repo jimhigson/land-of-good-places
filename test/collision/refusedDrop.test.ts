@@ -3,7 +3,7 @@ import { CollisionWorld } from '../../src/world/Collision.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
 import type { GroundSampler } from '../../src/entities/Player.ts';
 import { crowdedStepTally, feetSampler, refusedDropTally, refusesStepDown, STEP_DOWN_ASKED, walkingOntoStep } from '../../src/world/standing.ts';
-import { NPC_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, NPC_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 
 /**
@@ -210,6 +210,29 @@ describe('the room-on-step rule: a step with no room for her on it where she get
     const feet = feetSampler((x) => (x <= GAP ? DECK : 0), collision);
     const before = crowdedStepTally.refused;
     expect(stepsOn({ collision, feetAt: (x, z) => feet(x, z, DECK) })).toBe(true);
+    expect(crowdedStepTally.refused - before).toBe(0);
+  });
+
+  it("the same post 77 m out, where the garden leans 0.37 m a metre and its push takes her towards the middle (seed 8's wooden wall at (48.8, -59.9)): her reference carried with her, still a step", () => {
+    const collision = boundless();
+    // The scene moved out to z = OUT and laid on the planet: the ground, the
+    // wall's top and the post all follow the garden's level surface, so to her
+    // the wall is everywhere 0.5 m over the ground, as seed 8's is 0.51 m. The
+    // post's push is along -z, towards the planet's middle, where that level
+    // stands higher in world y by 0.37 m for every metre she is pushed.
+    const OUT = 77;
+    const level = (x: number, z: number): number => Math.sqrt(GROUND_SPHERE_RADIUS ** 2 - x * x - z * z) - GROUND_SPHERE_RADIUS;
+    const rise = 0.5;
+    const wallTop = (z: number): number => level(GAP + 0.22, z) + DECK + rise;
+    collision.addWall(GAP + 0.22, OUT + 0.5, GAP + 0.22, OUT - 2.5, 0.22, wallTop(OUT + 0.5), false, true, -Infinity, false, Number.NaN, wallTop(OUT - 2.5));
+    collision.addCircle(GAP + POST_IN, OUT + 0.19, 0.21, wallTop(OUT + 0.19) + 0.92, false, true, wallTop(OUT + 0.19));
+    const ground: GroundSampler = (x, z) => level(x, z) + DECK;
+    const feet = feetSampler(ground, collision);
+    // The scene is what it says: the level climbs a third of a metre and more
+    // over the metre of her push.
+    expect(level(0, OUT - 1) - level(0, OUT)).toBeGreaterThan(0.35);
+    const before = crowdedStepTally.refused;
+    expect(walkingOntoStep(collision, STAND_X, OUT, 1, 0, ground(STAND_X, OUT, 0), undefined, undefined, (x, z) => feet(x, z, ground(x, z, 0)))).toBe(true);
     expect(crowdedStepTally.refused - before).toBe(0);
   });
 
