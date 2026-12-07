@@ -43,7 +43,24 @@ While the train stands at a station, if she walks into a carriage, or jumps or l
   - the proof `walk-on-never-boards` is red on exactly those two lines;
   - on 794c373f, `check`, `test:procgen` (72/72 files, 2422 tests) and `build` all exit 0, and CI is green.
 - **Screenshots** (headless Chromium with `--use-angle=metal`; swiftshader ran at about 1 fps, so game time crawled) are on the `qa-screenshots` branch under `walk-on-boards-train/`. The script is scratchpad `walkon-shots.mjs`, not committed.
-- **PR #887 is open.** Still to do: CI on the head, load the preview's held-train link, report.
+- **PR #887 is open.** It was opened before the stop; it is not merged and not closed.
+
+## STOPPED, 7 Dec 2026
+
+Jim stopped all physics work while a third-party physics engine is investigated. Walk-on boarding is collision-driven, so on a new engine it would be done differently.
+
+Where it stopped:
+- Head 90c90c78; the only change after 794c373f is the handoff.
+- CI on 794c373f was all green (51 passed, 1 skipped).
+- CI on 90c90c78: 49 passed. "Checks parts / Checks build" was cancelled after 10 min, in the "Set up Node" step, so the "Checks" aggregate failed. That step runs before any of this branch's code, so this looks like CI infrastructure (setup-node hanging), not the change. It was not root-caused, and it was not re-run.
+- The preview for 90c90c7 deployed (https://pr-887-90c90c7-land-of-good-places.blockstack.workers.dev). I never loaded it: the `/spawn?pos=40.09,-42.75&facing=7&train=held&seed=5` check on the preview was not done.
+
+Proven (seed 5): the unit test and its three red proofs, clause 13 and its proof mode, all three local gates, and the screenshots. All are listed above.
+
+To resume:
+- re-run CI and root-cause the Set up Node cancel;
+- load the preview link headless (scratchpad `walkon-shots.mjs`, `KEYS=KeyS`, no `dev` argument);
+- report.
 
 ## Not in scope (file only)
 
