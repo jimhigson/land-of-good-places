@@ -159,7 +159,16 @@ function storeyHeraldry(deck: number): { field: number; device: CastleDevice } {
 }
 
 const BANNER_WIDTH = 1.7;
+/** How far the banner's room-side face stands off the wall. */
 const BANNER_STANDOFF = 0.07;
+/**
+ * A banner is a thin closed slab of cloth, not a single face. A lone plane is
+ * culled from behind, and the castle's near walls are low enough from the game
+ * camera that the banners on them are seen from behind over the top: they
+ * vanished, the floor showing through where the cloth hung, while the torches
+ * either side of them stayed. A slab has a back of its own.
+ */
+const BANNER_THICKNESS = 0.03;
 
 /**
  * How far a banner's **bottom** hangs above the floor.
@@ -211,8 +220,12 @@ function bannerRun(deck: number, anchors: readonly WallAnchor[]): InstancedMesh 
   if (spots.length === 0) return null;
 
   const { field, device } = storeyHeraldry(deck);
+  // The room-side face stays at the standoff, so the slab's thickness is
+  // taken from the gap behind it.
+  const cloth = new BoxGeometry(BANNER_WIDTH, BANNER_TOP - BANNER_BOTTOM, BANNER_THICKNESS);
+  cloth.translate(0, 0, -BANNER_THICKNESS / 2);
   const banners = new InstancedMesh(
-    new PlaneGeometry(BANNER_WIDTH, BANNER_TOP - BANNER_BOTTOM),
+    cloth,
     toonMaterial(PALETTE.blossomWhite, {
       map: castleBannerTexture(field, device),
       // The banner is cloth on a wall, not a light: it catches the room's
