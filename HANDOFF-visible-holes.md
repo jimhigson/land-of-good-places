@@ -20,7 +20,8 @@ Audit data/scripts (never commit): `/private/tmp/claude-501/-Users-jim-dev-landO
 - [x] rebased on 676cba47 (CLAUDE.md only)
 - [x] check EXIT 0 (Node 26.14.0, second run), test:procgen 2418/2418 passed, build EXIT 0 (on a5a411a6)
 - [x] rebased on f1732f3e (#870, hotel only, no shared files); tsc + typecheck:test 0
-- [ ] PR; CI green; report to Overseer
+- [x] PR #890 opened at b46028fe
+- [ ] CI green on head; preview URL; report to Overseer
 
 ## Findings
 
