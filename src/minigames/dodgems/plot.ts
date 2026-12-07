@@ -95,36 +95,38 @@ export function buildDodgemsPlot(
   // --- the floor ------------------------------------------------------------
   // Lifted a hand's width off the grass and given a kerb, which hides the fact
   // that the ground under a seventeen-metre disc is not actually flat.
+  //
+  // **One closed solid: the floor, the kerb's lip and the skirt.** It was a
+  // flat disc with an open-ended cylinder round it, and the cylinder had no
+  // inside face for the 8 cm its lip stands proud of the floor — so over the
+  // near side the far kerb was seen from behind, culled, and a band of grass
+  // showed between the floor and the barrier. Swept as one profile, the lip
+  // has an inside face of its own, standing on the floor's edge, and the
+  // rink is a body down to the skirt's foot rather than a disc over a hollow:
+  // nothing faces into the space under the floor.
   const deck = 0.16;
-  const floorMaterial = softMaterial(PALETTE.trampolinePad, 0.42);
-  const floor = new Mesh(new CircleGeometry(RINK_RADIUS, 56), floorMaterial);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = deck;
-  floor.receiveShadow = true;
-  root.add(floor);
-
-  // The kerb is a closed ring, not an open-ended cylinder: it stands 8 cm
-  // proud of the floor, and an open cylinder had no inside face for those 8 cm,
-  // so over the near side the far kerb was seen from behind, culled, and a band
-  // of grass showed between the floor and the barrier. The inside face is a
-  // face of its own now, standing on the floor's edge.
   const kerbTop = deck + 0.08;
   const kerbFoot = deck - 0.58;
-  const skirt = solid(
+  const floorMaterial = softMaterial(PALETTE.trampolinePad, 0.42);
+  const rink = solid(
     new Mesh(
       revolvedSolid(
         [
-          [RINK_RADIUS, kerbFoot],
+          [0, kerbFoot],
           [RINK_RADIUS + 0.25, kerbFoot],
           [RINK_RADIUS, kerbTop],
+          [RINK_RADIUS, deck],
+          [0, deck],
         ],
         56,
+        // Edge 3 runs across the floor; the rest is kerb.
+        { materialOf: (edge) => (edge === 3 ? 1 : 0) },
       ),
-      toonMaterial(PALETTE.buildingTrimDeep),
+      [toonMaterial(PALETTE.buildingTrimDeep), floorMaterial],
     ),
   );
-  skirt.name = 'dodgems-kerb';
-  root.add(skirt);
+  rink.name = 'dodgems-rink';
+  root.add(rink);
 
   const glitterMaterial = new MeshBasicMaterial({
     color: PALETTE.blossomWhite,

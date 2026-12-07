@@ -54,3 +54,11 @@ check:coplanar: 6 BASELINE LOOSE, deleted; then clean, 180 seams none new.
 Controls: porch mutation (matFrom = -2.1) -> check:coplanar exit 1 "NEW ... interior-porch-mat 8.325 m2 fighting at 1.3e-8 m".
 Banner back to PlaneGeometry -> see.py 0.55/1.65 and 1.94/3.77 again. Both reverted.
 Side note: CLAUDE.md now says side-found bugs get an issue, not a fix. Dodgems pad gap = candidate issue.
+
+## Full check, first run (Node 26): EXIT 1 at check:collider-fit
+- `WORSE place|dodgems barrier: median 0.414 m, baseline 0.25` — the closed kerb grew an inside face that the
+  instrument's side rays (inner perimeter of each barrier segment) now meet. Seed 8 detail: main median 0.261.
+- `BASELINE LOOSE side|fountain rim` (now 0: the basin's inner wall exists, fit reads a shape not a lean) and
+  `side|dodgems barrier 0.486 vs 0.51` — re-take with `--print-baseline` once nothing is worse.
+- Response: dodgems floor + kerb + skirt made ONE closed revolved solid `dodgems-rink` (floor disc gone, so the
+  flat-primitives entry `plot.ts::FLAT_DISC::floor...` deleted). Seed 8 median with it: 0.201. Full run pending.
