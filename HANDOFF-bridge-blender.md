@@ -18,7 +18,8 @@ fine, they are just stones"*.
   control on the old bridge.
 - Carry over: remove shell/wallTop/ring/coping/plinth meshes + stone kit; fix
   #814; DELETE `KNOWN_FAILURES.bridgeWedge`; #813 walls on the fence line
-  (impost ledge) — visible, separate screenshot+link for Jim; toonMaterial
+  (straight up to the arch, no ledge: `TUNNEL_WALL_OFFSET` 2.23 on the rail's
+  offset curve) — visible, separate screenshot+link for Jim; toonMaterial
   normalMap option; ART_DIRECTION exception (painted texture); frame time vs
   120 fps.
 - Milestone 1: seed 5 deformed in game, DRAFT PR, preview loaded myself,
@@ -46,6 +47,41 @@ via tangentY+archCurve, road bed = surfaceProfile − BED_DROP, road surface,
 parapet top = parapetTopFor). Soffit maps exactly onto the rigid arch.
 Topology is unchanged, so closure is by construction; the check proves it and
 also counts folded (flipped, non-degenerate) triangles.
+
+### Phase 2 state (keep this list current)
+
+Done and pushed:
+- `bridgeShape.ts` (levels, one owner), `bridgeCanonical.ts` (canonical
+  bridge), `bridgeDeform.ts` (`tunnelWallsAt`, `bridgeBend`, `bendGeometry`,
+  `bendSeams`), `src/art/models/bridgeShell.ts` (model + textures),
+  `TrainRoute.offsetPointAt` (fence and tunnel walls share it), toonMaterial
+  `normalMap`/`normalScale`/`vertexColors`, `glb.ts` `readGlbImages` /
+  `readGlbNodeExtras`.
+- `bridges.ts` rewritten: one bent `shell` mesh per crossing; colliders cut
+  from the same shape/bend (parapets, tunnel walls `'bridge abutment'` on the
+  fence line, vault slices); `Bridge.bend` exposed.
+- Pipeline: `pnpm run blend:bridge-shell` = export:bridge-canonical → Blender
+  build → export (quantized normals/colours, KHR_mesh_quantization) →
+  pack:bridge-shell. 21352 tris, 1112 KB.
+- `check:bridge-shell` (shard 18): all 16 parks 1 piece / 0 open / 0 crowded /
+  0 folded, least face cosine 0.352, controls on every park, stale-skeleton
+  refusal. Procgen invariant `everyBridgeIsOneClosedShell` shares
+  `scripts/lib/bridge-shell-measure.mts`.
+- Folds found and fixed IN THE BEND (not the check): parapet top ≥ road
+  surface; soffit knot past the wall = springing's share of the band, eased
+  into the ramp map by `SOFFIT_EASE_TO`; foundation straight across; along
+  seams at 2.23/3.2; buried wall footing cut every 0.5 m. Cutting every
+  across-standing face was tried and was WORSE (slivers on soffit strips).
+
+To do (milestone 1 then 2):
+- delete stone kit + bridgeStonework.ts + old scripts (export-bridge-skeleton,
+  dump-bridge-constants, pack-bridge-stones, bridge_stones_*.py) + package
+  scripts; fix CLAUDE.md line naming bridge_stones as the headless example.
+- check-solids: delete `KNOWN_FAILURES.bridgeWedge`; collider-fit baseline
+  re-take for bridge keys; measure-bridge-parapet / diag scripts that read
+  'wallTop'; coplanar baseline.
+- #813/#814 invariants; ART_DIRECTION exception; ASSET_MANIFEST #48/#32.
+- screenshots (playwright, own port), draft PR, preview links; frame time.
 
 ## PHASE 1 (done, reported; per-park parts now obsolete)
 
