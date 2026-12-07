@@ -62,3 +62,7 @@ Side note: CLAUDE.md now says side-found bugs get an issue, not a fix. Dodgems p
   `side|dodgems barrier 0.486 vs 0.51` — re-take with `--print-baseline` once nothing is worse.
 - Response: dodgems floor + kerb + skirt made ONE closed revolved solid `dodgems-rink` (floor disc gone, so the
   flat-primitives entry `plot.ts::FLAT_DISC::floor...` deleted). Seed 8 median with it: 0.201. Full run pending.
+- Full collider-fit with the rink solid: nothing WORSE; 3 LOOSE (placeOne|dodgems barrier 1.284 vs 1.51,
+  side|dodgems barrier 0.484 vs 0.51, side|fountain rim gone). Re-taken with `--print-baseline`: diff touches only
+  dodgems barrier (place 0.25->0.24, placeOne 1.51->1.29, side 0.51->0.49) and fountain rim (side entry deleted,
+  two example comments moved). Next: full `pnpm run check` again (steps after collider-fit never ran).
