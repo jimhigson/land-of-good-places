@@ -7,6 +7,7 @@
  * pnpm run check:nav-frame
  * NAV_FRAME_MUTATE=sync pnpm run check:nav-frame       # her navigator, companions and crowd plan whole, as before: must go red
  * NAV_FRAME_MUTATE=deadline pnpm run check:nav-frame   # the scheduler ignores its deadline: must go red
+ * NAV_FRAME_MUTATE=wait pnpm run check:nav-frame       # her navigator stands still until her route lands: must go red
  * ```
  *
  * **Where CI runs it:** behind `check:nav-spaces` (`check:shard-6`), as
@@ -34,16 +35,25 @@
  * (`Game.warmNavigation`), the world (the crowd plans), her strides and her
  * parade, then `endFrame`. Through it:
  *
- * 1. her lattice laid from cold (in the game, the cat-bus ride's work);
- * 2. taps in the park: near, middling, far, and onto a solid (the flood case);
+ * 1. her lattice laid from cold (in the game, laid behind the cat-bus ride),
+ *    then the rest of the ride: the first tap is on frame 1147, just after
+ *    the bus would have handed her the controls (`ARRIVAL_CONTROL_AT`);
+ * 2. taps in the park: near, middling, far, and onto a solid (the flood case),
+ *    one of them made while a companion's search is under way on her lattice,
+ *    so that hers takes it (see "Searches begun again");
  * 3. the whole crowd choosing somewhere new in the same frame;
  * 4. a routed walk in through the castle's front door, a crowd child's first
- *    plan on the mall (the floor's lattice laid inside it, on main), and taps
- *    across the mall;
+ *    plan on the mall (the floor's lattice laid inside it, on main) asked from
+ *    the frame she is through, and taps across the mall;
  * 5. a tap on the mall's way out, through `TapNavigator.handleTap` and
  *    `doorwayTapTarget` as `Game` installs it — she must walk out;
- * 6. taps in the park the moment she is back (her park lattice re-laid);
+ * 6. taps in the park once she is back (her park lattice off its shelf);
  * 7. frames until nothing is left to answer.
+ *
+ * Every tap is made the same way (see "Every tap from a standstill" below):
+ * she is put at a fixed spot, stands 30 frames, is tapped, and walks a fixed
+ * 2.5 s (longer where the walk must reach a door). The frame each tap lands on
+ * is set by this script, never by when a route landed.
  *
  * ## The instrument
  *
@@ -73,16 +83,24 @@
  *   one search chunk or lattice piece past its deadline, and a route's
  *   reconstruction, on a runner slower than this Mac; a whole far search
  *   (33+ ms here) or a lattice built in one task (55+ ms) is an order past it.
- *   "Of play" leaves out step 1 — her first lattice, laid from cold behind
- *   the cat bus by code the JIT is running for the first time — which is
- *   reported with its own worst frame instead.
+ *   "Of play" leaves out her first lattice from cold (in the game, laid
+ *   behind the cat bus) by code the JIT is running for the first time, which
+ *   is reported with its own worst frame instead. The rest of step 1, once it
+ *   is laid, is play.
+ * - **Her lattice is laid before the cat bus would hand her the controls**:
+ *   within `ARRIVAL_CONTROL_AT` (9.3 s, 1116 frames) of cold.
  * - **Every route answered is the route a whole search gives**: each answer is
  *   compared, float for float, with `findRoute` asked the same question of the
  *   same lattice the moment it lands (the comparison is not timed).
+ * - **A search begun again gives the whole search's route too**: her tap takes
+ *   her lattice's one search from a companion's, which must be begun again,
+ *   answered, and compared like every other answer.
  * - **Nothing waits for ever**: every question asked was answered by the end.
  * - **No whole lattice was built in one task** (`NAV_GRID_BUILDS`), and at
  *   least one was laid in slices — or the session never asked for one.
- * - **She sets off within two frames of every tap**, routed or not.
+ * - **Every tap is made from a standstill, clear of every solid by more than
+ *   her first step**, and **she sets off, on her own feet, within two frames of
+ *   every tap**, routed or not.
  * - **The doorway tap takes her out** of the castle.
  *
  * ## Nothing holds her (#883)
@@ -118,10 +136,138 @@
  * So she boots with no bus, and the session refuses to start if anything holds
  * her.
  *
+ * ## Every tap from a standstill, on a fixed frame (#889 review)
+ *
+ * With the bus gone, two things the wall clock chose were still in the set-off
+ * clause.
+ *
+ * - **The frame each tap landed on.** The cold phase ran until her lattice was
+ *   warm (162 to 509 frames, by machine and load), and each walk ended when she
+ *   arrived, which depends on when its route landed.
+ * - **What she was doing when tapped.** 14 of the 18 taps were made while she
+ *   still had way on from the walk before (#885), so "moved 1 mm" was her
+ *   momentum as often as the tap. The doorway tap was the sharp case. She was
+ *   tapped while still slowing from the walk before, moving away from the
+ *   door, and her first frame moved her 1.10 mm against the 1 mm she must
+ *   exceed (0.305 m/s when tapped; the PR head 56a1f089 with its cold phase
+ *   padded, 121 runs, 7 Dec). The reviewer's sweep of the same head found 3 of
+ *   142 runs where that tap set off on frame 2. A crowd child could also shove
+ *   her (`NpcSystem.separateFromPlayer` calls `Player.nudge`), and where the
+ *   crowd stands depends on when its routes land.
+ *
+ * So now:
+ *
+ * - The cold phase is padded to the cat bus's hand-over, `ARRIVAL_CONTROL_AT`
+ *   (1116 frames), and fails if her lattice is not laid by then.
+ * - Every tap is made from a fixed spot. That is the park spot (2, 6), where
+ *   the front door put her in the mall, four metres short of the way out, or
+ *   where the way out put her back in the park. Her momentum is cleared
+ *   (`teleportTo`), she stands 30 frames, and then she walks a fixed window,
+ *   never cut short by arriving.
+ * - "Set off" is read off her own speed, not her position. `Player.update`
+ *   derives `Player.velocity` from the step she resolved herself. A child's
+ *   shove (`Player.nudge`) moves her and leaves her speed alone, so it can
+ *   neither hold her back nor carry her off.
+ *
+ * **What is still set by the wall clock, and why it cannot move this clause.**
+ * The scheduler spends 2 ms of wall clock a frame (`RouteScheduler.run`), so
+ * the frame each route lands on is set by the wall clock. That is the game's
+ * design; #884 is about the instrument's clock, not this. Through it, so is
+ * where the crowd and her pets are at each tap. Neither reaches her own first
+ * step.
+ *
+ * While her route is pending she walks straight at the tap (`TapNavigator`),
+ * and once it lands she walks the route. Either way she starts from a
+ * standstill, so her walk accelerates at `PLAYER_ACCELERATION` and her first
+ * frame's own step is `PLAYER_ACCELERATION · dt²` = 3.19 mm, three times the
+ * 1 mm. That holds in any direction, because every spot is clear of every
+ * solid by more than two such steps (asserted per tap). The only way left to
+ * set off late is a navigator that does not ask her to move, which is the bug
+ * `NAV_FRAME_MUTATE=wait` plants (proved red below).
+ *
+ * Every run prints the frame of every tap and the smallest of the 18 first
+ * steps.
+ *
+ * ## Searches begun again
+ *
+ * A search that stops at its deadline is begun again if another request takes
+ * its lattice's one search (`NavGrid`'s `queuedFor`), or if the lattice changes
+ * under it. The bus used to drive the first kind by chance. Her pets followed
+ * her seat from far away, so they had a long search under way on her lattice
+ * when her first park tap took it. Instrumented, the old session did this in 9
+ * of 9 runs: priority 1 (companion), on her lattice, at frames 193 to 210. With
+ * no bus it never happened (the reviewer counted 0 of 142 runs).
+ *
+ * Now it happens on purpose. A companion's flood, about 35 ms of search against
+ * the 2 ms budget, is asked of her lattice a frame before the "near, 5 m" tap.
+ * Her tap takes the search, and the companion's is begun again. The clause
+ * asserts that it was, and its answer is compared like every other. A crowd
+ * child could not do this: the crowd plans on lattices of its own
+ * (`journey.ts`), so no child's question shares her lattice's search.
+ *
+ * **Not covered, and said on stderr every run:**
+ *
+ * - a search begun again because its lattice changed under it. Only a
+ *   collider coming or going mid-search does that, and none does in this
+ *   session;
+ * - the cat-bus arrival itself: her lattice laid behind a running bus, and the
+ *   bus's children planning their way in during her first taps.
+ *
  * And the **control**, every run: the same instrument round today's code — a
  * navigator with no scheduler, planning whole — given one far tap and one tap
  * onto a solid, must see a frame over {@link FRAME_LIMIT_MS}. Otherwise the
  * instrument could not see what this check exists to catch.
+ *
+ * ## Proved red: the set-off clause, seed 5 restart 20, commit f4d285e7 (7 Dec 2026, this Mac)
+ *
+ * This is the session above, on the checked-in park (`parks/5.json`), with
+ * Node 26.14 and a load average of about 9 to 14 (sweeps running beside it).
+ * Taps were made from the park spot (2.00, 6.00), the mall spot
+ * (598.32, 610.87), the way out's (-42.58, -21.39) and four metres short of the
+ * way out, on frames 1147, 1477, … 12337, the same in every run.
+ *
+ * `NAV_FRAME_MUTATE=wait`: the navigator stands her still while her route is
+ * pending (exit 1, 1 failure):
+ *
+ * ```
+ * ✗ she set off, on her own feet, within 2 frames of every tap (18 taps); late: middling, 21 m 19, far, 80 m 6, onto the castle wall 20, far, 82 m 20, just out, onto the castle wall 19
+ * taps — frame tapped: frames until she moved / until her route landed: near, 3 m (3 m) @1147: 1/1; near, 5 m, over a companion's search (5 m) @1477: 1/1;
+ *   middling, 18 m (18 m) @1807: 1/1; middling, 21 m (21 m) @2137: 19/19; far, 67 m (67 m) @2467: 2/2; far, 80 m (81 m) @2797: 6/6;
+ *   onto the castle wall (65 m) @3127: 20/20; far, 82 m (82 m) @3457: 20/20; to the castle door (54 m) @4387: 2/2; … ;
+ *   just out, onto the castle wall (19 m) @12337: 19/19
+ * her own first step, smallest of 18: 0.00 mm (middling, 21 m) against the 1 mm she must exceed
+ * ```
+ *
+ * A waiting navigator sets her off on the frame her route lands, so a tap
+ * catches it whenever its route takes more than two frames. Five taps here do.
+ * Four of them are floods: their goals cannot be stood on, so the search
+ * covers everything reachable, about 35 ms of search against the 2 ms budget,
+ * which lands on frame 19 or 20. A runner would have to be ten times this
+ * Mac's speed before those stopped catching it. Green on the same commit, same
+ * load: every tap 1/x, smallest first step 3.19 mm.
+ *
+ * The two mutations below were re-run on this session, same day:
+ *
+ * - `sync`: exit 1, the same 3 failures. Worst 95.91 ms (castle,
+ *   `findRoute@192²` 92.00, the mall's lattice laid whole inside a child's
+ *   plan), 0 compared, 1 laid whole in one task (192² in castle).
+ * - `deadline`: exit 1, 2 failures. One is the frame limit (worst 92.86 ms,
+ *   castle). The other is the restart clause (the companion's search "begun 1
+ *   time(s)"): with no deadline, the companion's flood is answered whole in the
+ *   frame it is asked, so her tap has nothing to take.
+ *
+ * Controls on the new clauses, each a temporary copy, each exit 1 on its own
+ * clause:
+ *
+ * - The companion asked at her priority, so her tap cannot take its search:
+ *   "begun 1 time(s); 0 restarted answer(s) compared".
+ * - Taps made without being put at the spot, after one frame standing:
+ *   "every tap was made from a standstill …; not: … far, 67 m (moving) …".
+ * - The cold phase cut to 100 frames: "her park lattice was laid … (not laid
+ *   of 100 frames)".
+ * - With `saveFlags.markArrived()` removed, the session throws: "something
+ *   holds her before the first frame (cat-bus arrival built, riding the cat
+ *   bus)".
  *
  * ## Proved red — seed 5, restart 1, on commit 85eeb4e7 (13 Nov 2026, this Mac)
  *
