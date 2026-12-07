@@ -156,6 +156,9 @@ import { cellCentre, cellOf, distanceToCell, floodPaving, isPaved, rasterisePavi
 import { collectRoadRibbons, measureRoadRibbons } from '../../scripts/road-ribbon-measure.mts';
 import { visibleTop } from '../../src/art/style/measure.ts';
 import { bridgeShellModel } from '../../src/art/models/bridgeShell.ts';
+// Pure geometry over what it is handed (three's `Vector3` only), shared with
+// `check:bridge-shell` so the two cannot measure a bent bridge differently.
+import { controlTheShellInstrument, measureBentShell } from '../../scripts/lib/bridge-shell-measure.mts';
 import {
   CHILD_FOOTPRINT,
   createKid,
@@ -7098,129 +7101,6 @@ const fairyStringsNeverDoubleBack: Invariant = (facts) => {
   return complaints;
 };
 
-/** What {@link measureBentShell} reads off one bent bridge. */
-interface ShellReading {
-  readonly pieces: number;
-  readonly open: number;
-  readonly crowded: number;
-  readonly folded: number;
-  /** The least cosine between a face and the bend's own surface there (1: exactly along it). */
-  readonly worstCos: number;
-  readonly firstFold: string;
-}
-
-/**
- * Welds a bent bridge at half a millimetre (glTF splits a point at every
- * crease and seam), counts its pieces and its edges by how many faces share
- * them, and asks of every face whether the bend turned it over: the bend's
- * Jacobian at the face's centre, by central differences, carries the model
- * face's normal to the normal the bent surface has there (its cofactor), and
- * the drawn face must point the same way.
- */
-function measureBentShell(
-  position: { readonly count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number },
-  index: readonly number[] | ArrayLike<number>,
-  model: { getX(i: number): number; getY(i: number): number; getZ(i: number): number },
-  bend: { point(x: number, y: number, z: number, out: Vector3): Vector3 },
-): ShellReading {
-  const weld = new Int32Array(position.count);
-  const ids = new Map<string, number>();
-  for (let i = 0; i < position.count; i += 1) {
-    const key = `${Math.round(position.getX(i) * 2000)},${Math.round(position.getY(i) * 2000)},${Math.round(position.getZ(i) * 2000)}`;
-    let id = ids.get(key);
-    if (id === undefined) {
-      id = ids.size;
-      ids.set(key, id);
-    }
-    weld[i] = id;
-  }
-  const tris = Math.floor(index.length / 3);
-  const edges = new Map<string, number[]>();
-  for (let t = 0; t < tris; t += 1) {
-    for (let e = 0; e < 3; e += 1) {
-      const p = weld[index[t * 3 + e] as number] as number;
-      const q = weld[index[t * 3 + ((e + 1) % 3)] as number] as number;
-      const key = p < q ? `${p},${q}` : `${q},${p}`;
-      const list = edges.get(key);
-      if (list) list.push(t);
-      else edges.set(key, [t]);
-    }
-  }
-  let open = 0;
-  let crowded = 0;
-  const parent = new Int32Array(tris).map((_, i) => i);
-  const root = (i: number): number => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i] as number] as number;
-      i = parent[i] as number;
-    }
-    return i;
-  };
-  for (const list of edges.values()) {
-    if (list.length === 1) open += 1;
-    else if (list.length > 2) crowded += 1;
-    for (let j = 1; j < list.length; j += 1) parent[root(list[j] as number)] = root(list[0] as number);
-  }
-  const pieces = new Set<number>();
-  for (let t = 0; t < tris; t += 1) pieces.add(root(t));
-
-  const H = 1e-3;
-  const at = (i: number, v: Vector3, from: typeof model): Vector3 => v.set(from.getX(i), from.getY(i), from.getZ(i));
-  const p0 = new Vector3();
-  const p1 = new Vector3();
-  const p2 = new Vector3();
-  const n0 = new Vector3();
-  const c = new Vector3();
-  const jx = new Vector3();
-  const jy = new Vector3();
-  const jz = new Vector3();
-  const lo = new Vector3();
-  const hi = new Vector3();
-  const m = new Vector3();
-  const tmp = new Vector3();
-  const drawn = new Vector3();
-  const e2 = new Vector3();
-  const column = (out: Vector3, dx: number, dy: number, dz: number): Vector3 => {
-    bend.point(c.x + dx, c.y + dy, c.z + dz, hi);
-    bend.point(c.x - dx, c.y - dy, c.z - dz, lo);
-    return out.subVectors(hi, lo).multiplyScalar(1 / (2 * H));
-  };
-  let folded = 0;
-  let worstCos = 1;
-  let firstFold = '';
-  for (let t = 0; t < tris; t += 1) {
-    const i0 = index[t * 3] as number;
-    const i1 = index[t * 3 + 1] as number;
-    const i2 = index[t * 3 + 2] as number;
-    at(i0, p0, model);
-    at(i1, p1, model).sub(p0);
-    at(i2, p2, model).sub(p0);
-    n0.crossVectors(p1, p2);
-    if (n0.length() < 1e-9) continue; // a sliver in the model itself: no orientation to keep
-    n0.normalize();
-    c.copy(p0).addScaledVector(p1, 1 / 3).addScaledVector(p2, 1 / 3);
-    column(jx, H, 0, 0);
-    column(jy, 0, H, 0);
-    column(jz, 0, 0, H);
-    const det = jx.dot(tmp.crossVectors(jy, jz));
-    m.crossVectors(jy, jz).multiplyScalar(n0.x);
-    m.addScaledVector(tmp.crossVectors(jz, jx), n0.y);
-    m.addScaledVector(tmp.crossVectors(jx, jy), n0.z);
-    at(i0, lo, position);
-    at(i1, drawn, position).sub(lo);
-    at(i2, e2, position).sub(lo);
-    drawn.cross(e2);
-    if (drawn.lengthSq() < 1e-24 || m.lengthSq() < 1e-24) continue; // collapsed to nothing: no face to turn over
-    const cos = drawn.normalize().dot(m.normalize());
-    if (cos < worstCos) worstCos = cos;
-    if (cos <= 0 || det < 0) {
-      folded += 1;
-      if (!firstFold) firstFold = `(${fmt([lo.x, lo.z])}, y ${lo.y.toFixed(2)})`;
-    }
-  }
-  return { pieces: pieces.size, open, crowded, folded, worstCos, firstFold };
-}
-
 /**
  * **Every bridge is one closed piece of masonry, bent without a fold.**
  *
@@ -7235,7 +7115,7 @@ function measureBentShell(
  *   two triangles: no hole to see daylight or the inside through, and no edge
  *   three faces meet at;
  * - **unfolded** — no drawn face turned over against the bend's own surface
- *   there ({@link measureBentShell}). A fold turns a face inside out, which
+ *   there (`measureBentShell`). A fold turns a face inside out, which
  *   the toon material culls; it is how a continuous bend of a closed model can
  *   still go wrong — a flat face spanning a crease in the bend is carried as a
  *   chord, which is why the model carries an edge loop on every crease
@@ -7284,50 +7164,9 @@ const everyBridgeIsOneClosedShell: Invariant = (facts) => {
     }
 
     if (measured === 1) {
-      // The controls: the instrument, shown one fold and one hole. The fold is
-      // made in the data, not the instrument: one point of a face (every copy
-      // of it, so the weld still closes) pushed half a metre in through the
-      // drawn surface, which turns the faces round it over.
-      let face = -1;
-      for (let t = 0; t < indices.length / 3 && face < 0; t += 1) {
-        const [a, b, c] = [indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]] as [number, number, number];
-        const u = new Vector3(position.getX(b) - position.getX(a), position.getY(b) - position.getY(a), position.getZ(b) - position.getZ(a));
-        const v = new Vector3(position.getX(c) - position.getX(a), position.getY(c) - position.getY(a), position.getZ(c) - position.getZ(a));
-        if (u.cross(v).length() > 1e-3) face = t;
-      }
-      const moved = Float32Array.from(position.array as ArrayLike<number>);
-      let flipped: ShellReading | null = null;
-      let hole: ShellReading | null = null;
-      if (face >= 0) {
-        const [a, b, c] = [indices[face * 3], indices[face * 3 + 1], indices[face * 3 + 2]] as [number, number, number];
-        const pa = new Vector3(position.getX(a), position.getY(a), position.getZ(a));
-        const inward = new Vector3(position.getX(b), position.getY(b), position.getZ(b))
-          .sub(pa)
-          .cross(new Vector3(position.getX(c), position.getY(c), position.getZ(c)).sub(pa))
-          .normalize()
-          .multiplyScalar(-0.5);
-        for (let i = 0; i < position.count; i += 1) {
-          if (Math.abs(position.getX(i) - pa.x) + Math.abs(position.getY(i) - pa.y) + Math.abs(position.getZ(i) - pa.z) > 1e-6) continue;
-          moved[i * 3] = pa.x + inward.x;
-          moved[i * 3 + 1] = pa.y + inward.y;
-          moved[i * 3 + 2] = pa.z + inward.z;
-        }
-        flipped = measureBentShell(
-          { count: position.count, getX: (i) => moved[i * 3] as number, getY: (i) => moved[i * 3 + 1] as number, getZ: (i) => moved[i * 3 + 2] as number },
-          indices,
-          modelPosition,
-          bridge.bend,
-        );
-        hole = measureBentShell(position, indices.slice(0, face * 3).concat(indices.slice(face * 3 + 3)), modelPosition, bridge.bend);
-      }
-      if (!flipped || !hole || flipped.folded < 1 || flipped.open !== 0 || hole.open !== 3) {
-        complaints.push(
-          `${name}: the shell instrument failed its controls — a point pushed through the surface read ${flipped?.folded ?? 'nothing'} fold(s) ` +
-            `and ${flipped?.open ?? 'nothing'} open edge(s) (want ≥ 1 and 0), one face taken away read ${hole?.open ?? 'nothing'} open edge(s) (want 3). ` +
-            'Its readings prove nothing.',
-        );
-      }
-      process.stderr.write(`[bridge shell] controls on ${name}: a point pushed through → ${flipped?.folded ?? '-'} fold(s); one face removed → ${hole?.open ?? '-'} open edge(s)\n`);
+      const control = controlTheShellInstrument(position, indices, modelPosition, bridge.bend);
+      if (!control.passed) complaints.push(`${name}: ${control.report} — the shell instrument failed its controls, and its readings prove nothing.`);
+      process.stderr.write(`[bridge shell] controls on ${name}: ${control.report}\n`);
     }
   }
   if (crossings.length > 0 && measured === 0) {

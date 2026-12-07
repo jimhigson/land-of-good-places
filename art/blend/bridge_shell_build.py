@@ -103,7 +103,7 @@ class Skeleton:
         self.span = data["archSpanHalf"]
         self.bed_drop = data["roadBedDrop"]
         self.lift = data["copingLift"]
-        self.bend_seams = data.get("bendSeams", [])
+        self.bend_seams = data["bendSeams"]
         self.across = data["across"]  # [-H, -R, 0, R, H]
         self.rings = data["rings"]
         self.alongs = [r["along"] for r in self.rings]
@@ -1887,11 +1887,23 @@ def main():
                 # game never bends a face across a crease in its bend. A
                 # bisect never moves a vertex, so the shape is untouched and
                 # the shell stays closed.
-                for a in sk.bend_seams:
-                    for along in (a, -a):
-                        cut(bm, list(bm.faces), g2b((along, 0.0, 0.0)), (1.0, 0.0, 0.0))
+                for a in sk.bend_seams["along"]:
+                    for along in sorted({a, -a}):
+                        cut(bm, list(bm.faces), g2b((along, 0.0, 0.0)), g2b((1.0, 0.0, 0.0)))
+
+                # The tunnel walls' buried footing: the faces in a wall's own
+                # plane, below the ground.
+                def footing(f):
+                    for v in f.verts:
+                        x, y, _ = b2g(v.co)
+                        if abs(abs(x) - sk.span) > 1e-4 or y > 1e-6:
+                            return False
+                    return True
+
+                for across in sk.bend_seams["footingAcross"]:
+                    cut(bm, [f for f in bm.faces if footing(f)], g2b((0.0, 0.0, across)), g2b((0.0, 0.0, 1.0)))
                 bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=SNAP)
-                print("SEAMED", len(sk.bend_seams), "seams", json.dumps(shell_report(bm)))
+                print("SEAMED", json.dumps(sk.bend_seams), json.dumps(shell_report(bm)))
                 bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
                 bm.normal_update()
                 print("SHARP", smooth_by_angle(bm, math.radians(SHARP_ANGLE)))

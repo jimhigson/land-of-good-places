@@ -75,8 +75,8 @@ export function canonicalSkeleton(): Record<string, unknown> & { rings: unknown[
     roadBedDrop: BRIDGE_ROAD_BED_DROP,
     foundation: BRIDGE_FOUNDATION,
     copingLift: COPING_LIFT,
-    /** `|along|`s the model carries an edge loop straight across on (`bridgeDeform.ts`'s `bendSeams`). */
-    bendSeams: bendSeams().map(r6),
+    /** Where the model carries extra edges for the bend (`bridgeDeform.ts`'s `bendSeams`). */
+    bendSeams: { along: bendSeams().along.map(r6), footingAcross: bendSeams().footingAcross.map(r6) },
     crownY: r6(shape.crownY),
     tangent: { origin: [0, 0, 0], up: [0, 1, 0] },
     arch: {

@@ -13,10 +13,23 @@
    "roadBedDrop": 0.06,
    "foundation": 0.6,
    "copingLift": 0.2,
-   "bendSeams": [
-    2.23,
-    3.2
-   ],
+   "bendSeams": {
+    "along": [
+     2.23,
+     3.2
+    ],
+    "footingAcross": [
+     -2,
+     -1.5,
+     -1,
+     -0.5,
+     0,
+     0.5,
+     1,
+     1.5,
+     2
+    ]
+   },
    "crownY": 4.356789,
    "tangent": {
     "origin": [
@@ -12479,7 +12492,7 @@
      "soffit": null
     }
    ],
-   "sha256": "aab626a5b07d48762f37b6d5d28e1d37264886272d8c04f0ff45093a0d9d5f81"
+   "sha256": "6275fc0fd23f4dcab087848eef489d71cdd4d8bc8d8d7a168610fc6f502d2ad5"
   }
  ]
 }

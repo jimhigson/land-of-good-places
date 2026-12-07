@@ -51,26 +51,45 @@ import type { TrainRoute } from './route';
  */
 const RAMP_FROM = ARCH_SPAN_HALF;
 /**
- * Over this stretch of the spine the height bands give way from the arch's
- * (foundation, soffit, road bed, top) to the ramp's (foundation, road bed,
- * top): the soffit's plane is rigid, the ramps bend with the planet, and the
- * further from the arch the more the two disagree.
+ * **How far past the tunnel wall the soffit's level eases out.** Over the
+ * opening the soffit is the real arch, rigid in the crossing's tangent plane;
+ * past the wall there is no soffit, only solid masonry, which bends with the
+ * planet like the ramp. Its knot eases from the one to the other over this
+ * stretch, gently enough that no course of stones beside the tunnel is bent
+ * more than its own chamfer can take.
  */
-const BLEND_FROM = ARCH_SPAN_HALF + 0.2;
-const BLEND_TO = ARCH_SPAN_HALF + 1.8;
+const SOFFIT_EASE_TO = ARCH_SPAN_HALF + 1.8;
+/** How wide a piece the tunnel wall's buried footing is cut into (see {@link bendSeams}). */
+const FOOTING_SEAM_STEP = 0.5;
+
 /**
- * **Where the model must carry an edge loop straight across**: every `|along|`
- * at which the bend has a crease — the tunnel wall, and the start of the ramp
- * (where the along map changes scale and the arch's soffit stops). The
- * bend carries points, and a flat face spanning a crease is carried as the
- * chord between its corners, which can turn it over: on seed 5 a 5 cm chamfer
- * strip spanning the ramp's start came out 96° from the bend's own surface.
- * With a loop on every seam no face spans one, and every face is bent within
- * one smooth piece. `art/blend/bridge_shell_build.py` cuts the model on these
- * (they travel in the canonical skeleton); the invariants measure the result.
+ * **Where the model must carry extra edges for the bend.**
+ *
+ * - `along`: an edge loop straight across the whole model at every `|along|`
+ *   at which the bend has a crease — the tunnel wall, and the start of the
+ *   ramp, where the along map changes scale.
+ * - `footingAcross`: the `across`es at which the tunnel walls' buried footing
+ *   — the one face of the model that runs the bridge's whole width unjointed —
+ *   is cut.
+ *
+ * The bend carries points, and a flat face is carried as the chord between its
+ * corners. One spanning a crease, or long against how thin it is, can be
+ * turned over: on seed 5 a 5 cm chamfer strip spanning the ramp's start came
+ * out 96° from the bend's own surface, and on seeds 6 and 11 a 3.5 cm strip of
+ * the footing, four metres long, came out a hair past 90° under the springing
+ * line's curve (the arch meets each wall where the fence puts it, so its
+ * springing dips where the fence swings out). Cutting every face that stands
+ * across the bridge was tried too, and was worse: the cuts left extra points
+ * on the long edges of the soffit's strips, and the slivers those strips were
+ * then triangulated into turned over. `art/blend/bridge_shell_build.py` cuts
+ * the model on these (they travel in the canonical skeleton);
+ * `check:bridge-shell` and the invariants measure the result.
  */
-export function bendSeams(): readonly number[] {
-  return [TUNNEL_WALL_OFFSET, RAMP_FROM];
+export function bendSeams(): { readonly along: readonly number[]; readonly footingAcross: readonly number[] } {
+  const footingAcross: number[] = [];
+  const n = Math.floor(CANONICAL_HALF_ACROSS / FOOTING_SEAM_STEP - 1e-9);
+  for (let k = -n; k <= n; k += 1) footingAcross.push(k * FOOTING_SEAM_STEP);
+  return { along: [TUNNEL_WALL_OFFSET, RAMP_FROM], footingAcross };
 }
 
 /**
@@ -232,32 +251,88 @@ export function bridgeBend(shape: BridgeShape, walls: TunnelWalls): BridgeBend {
   };
 
   const copedAt = (a: number, c: number, side: 1 | -1): boolean => canonicalCoped(canonicalAlongOf(a, c), side);
-  /** The real parapet top: the game's parapet line, with the coping the model has there. */
-  const topAt = (a: number, c: number, side: 1 | -1, coped = copedAt(a, c, side)): number =>
-    shape.parapetTop(a, side) + (coped ? COPING_LIFT : 0);
+  /**
+   * The real parapet top over `(along, across)`: the game's parapet line, with
+   * the coping the model has there — and never below the road's own surface at
+   * that point. Where the parapet has gone (a ramp's foot) the game's line is
+   * the road's surface at the bridge's *outer* edge, and on a bridge leaning
+   * across the road that is lower than the road at the parapet's inner face:
+   * left alone, the model's last stub of parapet there was squashed flat and
+   * turned over (11 of the 16 parks). Everywhere the parapet stands, it is far
+   * above the road and this changes nothing — so nothing she bumps moves.
+   */
+  const realTop = (a: number, c: number, side: 1 | -1, coped: boolean): number => {
+    const p = frame.worldAt(a, c, shift);
+    return Math.max(shape.parapetTop(a, side) + (coped ? COPING_LIFT : 0), shape.surfaceY(p.x, p.z, a));
+  };
+  const topAt = (a: number, c: number, side: 1 | -1, coped = copedAt(a, c, side)): number => realTop(a, c, side, coped);
 
+  // The soffit is a level only over the opening: there it is the real arch,
+  // at the real along. Past the tunnel wall the masonry is solid, and the
+  // model's knot keeps the springing's share of the stone under the road —
+  // rather than following the arch's curve on down through the stone. (It
+  // once did, and the real wall stands at its own fence line, not the
+  // model's, so that steep curve read at two different alongs bent every
+  // course beside the tunnel into a wave: a 9 cm dip on seed 7, chamfers
+  // turned over.) The real knot eases from the real springing to wherever the
+  // ramp's own straight map from foundation to road bed carries the model's
+  // (`SOFFIT_EASE_TO`), so from there on the map *is* the ramp's: no second
+  // map to blend into, and no band squeezed against its neighbour.
   const canonicalLevels = (a0: number, c0: number): Levels => {
     const side: 1 | -1 = c0 >= 0 ? 1 : -1;
-    return {
-      foundation: -BRIDGE_FOUNDATION,
-      soffit: canonical.arch.soffitAt(Math.min(Math.abs(a0), ARCH_SPAN_HALF)),
-      bed: canonical.roadBedY(a0, c0, a0),
-      top: canonicalTopAt(a0, side),
-    };
+    const foundation = -BRIDGE_FOUNDATION;
+    const bed = canonical.roadBedY(a0, c0, a0);
+    let soffit: number;
+    if (Math.abs(a0) <= wall0) soffit = canonical.arch.soffitAt(Math.abs(a0));
+    else {
+      // Past the wall: the springing's own share of the masonry under the
+      // road, kept. A knot at the springing's height would meet the road bed
+      // where the ramp comes down past it (seed 5, 1.4 m from the wall) and
+      // put a crease through every course there.
+      const wallSide = Math.sign(a0) * wall0;
+      const bedAtWall = canonical.roadBedY(wallSide, c0, wallSide);
+      soffit = foundation + ((canonical.arch.soffitAt(wall0) - foundation) * (bed - foundation)) / (bedAtWall - foundation);
+    }
+    return { foundation, soffit, bed, top: canonicalTopAt(a0, side) };
   };
-  const realLevels = (a: number, c: number, a0: number, x: number, z: number): Levels => {
+  /**
+   * The foundation under `(along, across)`: the ground's, less
+   * `BRIDGE_FOUNDATION`, at the bridge's two outer edges — and straight
+   * between them. Every course of the model below the road takes a share of
+   * it, and the ground beside the rail is not straight across the bridge;
+   * followed point by point, its curve bent the tunnel wall's long footing
+   * courses over (seeds 6 and 11). It is buried well under the ground, so
+   * nothing that is seen moves.
+   */
+  const foundationAt = (a: number, c: number): number => {
+    const plus = frame.worldAt(a, halfAcross, shift);
+    const minus = frame.worldAt(a, -halfAcross, shift);
+    const t = (c + halfAcross) / (2 * halfAcross);
+    return shape.foundationY(minus.x, minus.z) + (shape.foundationY(plus.x, plus.z) - shape.foundationY(minus.x, minus.z)) * t;
+  };
+  const realLevels = (a: number, c: number, a0: number, x: number, z: number, from: Levels): Levels => {
     const side: 1 | -1 = c >= 0 ? 1 : -1;
-    return {
-      foundation: shape.foundationY(x, z),
-      soffit: shape.tangentY(x, z, shape.arch.soffitAt(Math.min(Math.abs(a), ARCH_SPAN_HALF))),
-      bed: shape.roadBedY(x, z, a),
-      top: shape.parapetTop(a, side) + (canonicalCoped(a0, side) ? COPING_LIFT : 0),
-    };
+    const foundation = foundationAt(a, c);
+    const bed = shape.roadBedY(x, z, a);
+    const archAt = (along: number): number => shape.tangentY(x, z, shape.arch.soffitAt(Math.min(along, ARCH_SPAN_HALF)));
+    let soffit: number;
+    if (Math.abs(a0) <= wall0) soffit = archAt(Math.abs(a));
+    else {
+      const springing = archAt(Math.abs(walls.at(c, a >= 0 ? 1 : -1)));
+      const bed0 = Math.max(from.bed, from.foundation);
+      const knot0 = Math.min(Math.max(from.soffit, from.foundation), bed0);
+      const asRamp =
+        bed0 - from.foundation > 1e-9
+          ? foundation + ((knot0 - from.foundation) * (Math.max(bed, foundation) - foundation)) / (bed0 - from.foundation)
+          : foundation;
+      const t = smoothstep((Math.abs(a0) - wall0) / (SOFFIT_EASE_TO - wall0));
+      soffit = springing + (asRamp - springing) * t;
+    }
+    return { foundation, soffit, bed, top: realTop(a, c, side, canonicalCoped(a0, side)) };
   };
-  const knots = (l: Levels, withSoffit: boolean): number[] => {
+  const knots = (l: Levels): number[] => {
     const bed = Math.max(l.bed, l.foundation);
     const top = Math.max(l.top, bed);
-    if (!withSoffit) return [l.foundation, bed, top];
     return [l.foundation, Math.min(Math.max(l.soffit, l.foundation), bed), bed, top];
   };
 
@@ -284,12 +359,8 @@ export function bridgeBend(shape: BridgeShape, walls: TunnelWalls): BridgeBend {
       const a = alongOf(x0, c);
       const p = frame.worldAt(a, c, shift);
       const from = canonicalLevels(x0, z0);
-      const to = realLevels(a, c, x0, p.x, p.z);
-      const w = 1 - smoothstep((Math.abs(x0) - BLEND_FROM) / (BLEND_TO - BLEND_FROM));
-      let y: number;
-      if (w >= 1) y = throughKnots(y0, knots(from, true), knots(to, true));
-      else if (w <= 0) y = throughKnots(y0, knots(from, false), knots(to, false));
-      else y = w * throughKnots(y0, knots(from, true), knots(to, true)) + (1 - w) * throughKnots(y0, knots(from, false), knots(to, false));
+      const to = realLevels(a, c, x0, p.x, p.z, from);
+      const y = throughKnots(y0, knots(from), knots(to));
       return out.set(p.x, y, p.z);
     },
   };
