@@ -224,6 +224,10 @@ import { STEP_MARGIN, STEP_SAMPLES, WEDGE_DEPTH, refusedDropTally, solidStepCeil
  * - `put-down-ignores-train` (park): the put-down rule asked of the world
  *   without the train in it — clause 13 must find a put-down, or a rescue,
  *   leaving her inside it or wedged against it.
+ * - `walk-on-never-boards` (park): walking into a standing carriage never
+ *   boards her (`ParkTrain.walkedOn` always false), as before 7 Dec 2026 —
+ *   clause 13's walking into it standing, her seat free, must find her not on
+ *   the train.
  * - `spawn-highest` (park): a spawn asked from `Infinity`, as it was — clause 10.
  * - `single-step`, `drawn-feet` (core): the step-up's one point past her front
  *   edge, and her drawn height as her feet, as each was — clause 11.
@@ -236,7 +240,7 @@ const PROOFS = [
   'sealed-line', 'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'parapets-to-ground', 'drawn-step', 'no-crack-rules', 'narrow-wedges', 'feet-judged',
   'pets-count-aboard', 'pets-stay-out', 'ghost-train', 'frozen-train', 'train-ignores-on-top', 'put-down-ignores-train', 'riders-sit-on-her', 'riders-push-her', 'riders-ghosts', 'shove-walls-steps',
   'train-blind-mid-jump', 'train-band-two-metres', 'hover-any-air', 'child-left-on-line', 'low-vault', 'train-ignores-her-line',
-  'no-hold',
+  'no-hold', 'walk-on-never-boards',
 ];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`SOLIDS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 /** The frame rate the census simulates her at: 60 unless `SOLIDS_FPS` asks for another (never in the chain). */
@@ -2489,6 +2493,13 @@ if (inPart('park')) {
  * (`CollisionWorld.addMovingBox`, `ParkTrain.moveBodies`). With the same real
  * `Player` and wiring as clause 8:
  *
+ * - **Walking into it standing, her seat free, gets her on** (Jim, 7 Dec
+ *   2026: *"I'd say walking onto the stopped train should board it"*): from
+ *   its platform at every carriage, at both stations, she is riding it.
+ *   Everywhere else in this clause boarding by walking is held off
+ *   (`ParkTrain.walkedOn`), so every case below measures the train as it is
+ *   whenever she cannot board it (boarding locked just after she got off,
+ *   riding something else): solid.
  * - **Walking into it standing**: from its platform at every carriage, and
  *   along the line at its nose and its tail, she stops at its side — never
  *   nearer the line's middle than the drawn carriage's half-width and her own
@@ -2532,6 +2543,13 @@ if (inPart('park')) {
       };
     }
     if (PROVE === 'riders-sit-on-her') (train as unknown as { upOn(car: number): boolean }).upOn = () => false;
+    // **Walking on boards her only where this clause asks it to** (Jim, 7 Dec
+    // 2026). Every other case here asks what the train is when she does not
+    // board it: solid.
+    const walkingOn = { open: false };
+    const boarding = train as unknown as { walkedOn(her: Player): boolean; boardingLocked: boolean };
+    const walkedOn = PROVE === 'walk-on-never-boards' ? (): boolean => false : boarding.walkedOn.bind(train);
+    boarding.walkedOn = (her: Player): boolean => walkingOn.open && walkedOn(her);
     if (PROVE === 'riders-sit-on-her' || PROVE === 'riders-push-her') (world.npcs as unknown as { walledOff(character: unknown): boolean }).walledOff = () => false;
     if (PROVE === 'riders-ghosts') (train as unknown as { seatRiders(): void }).seatRiders = () => {};
     if (PROVE === 'shove-walls-steps') {
@@ -2726,6 +2744,8 @@ if (inPart('park')) {
       // whose other platform let her into a carriage stayed green.
       const walkInAt = (station: NonNullable<typeof stationFirst>): void => {
       const bumped: string[] = [];
+      const leftOff: string[] = [];
+      let boarded = 0;
       let asked = 0;
       // Whether any walk here met a gap she will not step down into — the case
       // the refused-drop rule exists for (#805). On a park where none does,
@@ -2747,6 +2767,27 @@ if (inPart('park')) {
         const fromZ = lineZ + outZ * 2.6;
         if (!station.covers(fromX, fromZ)) continue;
         asked += 1;
+        // **Her seat free, walking in gets her on.** Off again by "Get off",
+        // which locks boarding until the train pulls out; this train is held
+        // here, so the lock is lifted by hand for the next carriage.
+        boarding.boardingLocked = false;
+        walkingOn.open = true;
+        player.teleportTo(fromX, sample(fromX, fromZ, at.y + 2), fromZ);
+        play(0.3);
+        let boardedIn = -1;
+        let walked = 0;
+        play(2.5, walkAlong(camera, -outX, -outZ), 1 / 60, () => {
+          walked += 1 / 60;
+          if (!player.riding || player.rideHolder?.holding !== 'the train') return false;
+          boardedIn = walked;
+          return true;
+        });
+        walkingOn.open = false;
+        if (boardedIn >= 0) boarded += 1;
+        else leftOff.push(`at the carriage ${route.wrap(centre).toFixed(1)} m round: from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)}) she ended at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)})${player.riding ? `, riding ${player.rideHolder?.holding ?? 'something'}` : ', not riding'}`);
+        if (player.riding) train.requestAlight();
+        play(0.3);
+        // And with boarding held off, solid.
         player.teleportTo(fromX, sample(fromX, fromZ, at.y + 2), fromZ);
         play(0.3);
         let deepest = 0;
@@ -2798,7 +2839,8 @@ if (inPart('park')) {
       }
       const refusals = refusedDropTally.refused - refusedBefore;
       if (refusals === 0) note(`clause 13: walking into it standing at ${station.name}, no walk met a gap between the platform and a carriage that she will not step down into, so the refused-drop rule (standing.ts, stepBeyondRefusedDrop) was not asked here — its guard is test/collision/refusedDrop.test.ts`);
-      say(asked > 0 && bumped.length === 0, `walking into it standing at ${station.name}, from the platform at ${asked} carriage(s): she bumps its side, or steps up onto it where the platform is a step below its rim — never inside it, never through it (a gap she will not step down into met ${refusals} time(s)${refusals === 0 ? ', so the refused-drop rule was not asked' : ''})${bumped.length ? ` — ${bumped.join('; ')}` : ''}`);
+      say(asked > 0 && boarded === asked, `walking into it standing at ${station.name}, her seat free, from the platform at ${asked} carriage(s): she gets on at every one (Jim, 7 Dec 2026) — ${boarded} of ${asked}${leftOff.length ? ` — not on: ${leftOff.join('; ')}` : ''}`);
+      say(asked > 0 && bumped.length === 0, `walking into it standing at ${station.name}, not boarding it, from the platform at ${asked} carriage(s): she bumps its side, or steps up onto it where the platform is a step below its rim — never inside it, never through it (a gap she will not step down into met ${refusals} time(s)${refusals === 0 ? ', so the refused-drop rule was not asked' : ''})${bumped.length ? ` — ${bumped.join('; ')}` : ''}`);
       };
       walkInAt(station);
       // --- and along the line at its nose and its tail ---

@@ -959,7 +959,11 @@ function readBox(box: BoxCollider, x: number, z: number): BoxReading {
  * depth, the number every other collider kind gets from `minimum − distance`.
  */
 function boxDepth(box: BoxCollider, x: number, z: number, radius: number): number {
-  const reading = readBox(box, x, z);
+  return depthOfReading(box, readBox(box, x, z), radius);
+}
+
+/** {@link boxDepth} of a reading already taken. */
+function depthOfReading(box: BoxCollider, reading: Readonly<BoxReading>, radius: number): number {
   return box.rounding + radius - reading.distance + reading.inside;
 }
 
@@ -1407,6 +1411,18 @@ const RESOLVE_REACH = 1;
 
 /** More grid cells than this round a gather, and the query scans every collider instead. */
 const GATHER_MAX_CELLS = 64;
+
+/** {@link CollisionWorld.boxContact}'s reading: one body against one box. */
+export interface BoxContact {
+  depth: number;
+  outX: number;
+  outZ: number;
+  over: boolean;
+  top: number;
+  base: number;
+}
+
+const boxContactReading: BoxContact = { depth: 0, outX: 0, outZ: 0, over: false, top: 0, base: 0 };
 
 /** What {@link CollisionWorld.resolveMovement} reports about one movement. */
 export interface MovementResult {
@@ -2701,6 +2717,32 @@ export class CollisionWorld {
     box.rounding = shape.rounding;
     // A body that changes shape is sub-stepped against its thinnest, as one registered that thin would be.
     this.thinnestHalfWidth = Math.min(this.thinnestHalfWidth, Math.min(box.halfX, box.halfZ) + box.rounding);
+  }
+
+  /**
+   * **Where a body of `radius` at `(x, z)` stands against one box**: the
+   * reading the mover resolves her against, for an owner asking about its own
+   * box. The train asks it of its carriages, because walking into a standing
+   * carriage boards her (`ParkTrain.walkedOn`).
+   *
+   * - `depth`: how far into the box the body reaches. 0 is touching, and a
+   *   negative value is clear of it by that much.
+   * - `outX`, `outZ`: the world direction out of it, the way she is pushed.
+   * - `over`: true when her middle is over the box itself, not just her body
+   *   against its side.
+   * - `top`, `base`: the box's heights at that column.
+   *
+   * One reading object, reused: copy what you keep before asking again.
+   */
+  boxContact(box: BoxCollider, x: number, z: number, radius: number): Readonly<BoxContact> {
+    const reading = readBox(box, x, z);
+    boxContactReading.depth = depthOfReading(box, reading, radius);
+    boxContactReading.outX = reading.outX;
+    boxContactReading.outZ = reading.outZ;
+    boxContactReading.over = reading.distance <= box.rounding;
+    boxContactReading.top = solidTopAt(box, x, z);
+    boxContactReading.base = solidBaseAt(box, x, z);
+    return boxContactReading;
   }
 
   /**

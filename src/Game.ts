@@ -1924,8 +1924,13 @@ export class Game {
    * entrance (where the constructor put her) and glides across the park to
    * catch up — the exact opening-pan bug `world/entrance/arrivalSpawn.ts`
    * records, arrived at from the other direction.
+   *
+   * `holdTrain` (`train=held`) stands the train at the station nearest her
+   * until she gets on (`ParkTrain.holdForHer`). It is done before she is put
+   * down, so a coordinate inside a carriage is moved out of it.
    */
-  enterDebugSpawn(x: number, z: number, y?: number, facing?: number): void {
+  enterDebugSpawn(x: number, z: number, y?: number, facing?: number, holdTrain?: true): void {
+    if (holdTrain) this.world.train.holdForHer(x, z);
     // A `rotation.y` of `t` sends local +Z to world `(sin t, cos t)`, so
     // looking at the origin from `(x, z)` is the bearing of `(-x, -z)`. At the
     // origin itself that degenerates (`atan2(0, 0)` is 0, i.e. an arbitrary

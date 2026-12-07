@@ -102,6 +102,13 @@ Unless the grown-ups turn on **Mayhem mode**…
   The old one-word action pill, the "Read" pill and the press-E prompts in
   `Shopping` and `TreeClimbing` are all deleted: one system, not five. The
   train's auto-boarding and alighting-by-walking are gone.
+  **Walking into the standing train gets her on (Jim, 7 December 2026):**
+  *"I'd say walking onto the stopped train should board it."* Walking into
+  one of its carriages while it stands at a station does what "Get on" does,
+  from the platform or from the track side. So do jumping at one and landing
+  on one. Standing next to it still does nothing, and neither does walking
+  along its side. The chip stays. A moving train is unchanged: it is solid,
+  and it stops for her on the line. See `ParkTrain.walkedOn`.
   *Two consequences worth knowing:* things you use by **arriving** rather than
   by pressing — the trampoline, the slides, the front door — have
   no actions and so are no longer outlined at all; and a tap that lands on a
