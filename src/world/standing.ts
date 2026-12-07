@@ -648,8 +648,24 @@ function slideOff(
   const part = drifting && left > step ? step / left : 1;
   position.x += (fitTarget.x - position.x) * part;
   position.z += (fitTarget.z - position.z) * part;
+  // Part of the way, the frame ends on it: a place she rests this frame, not
+  // a way past. The way may brush a body ({@link PATH_GRAZE}), which only a
+  // way does, so out of the brush she goes, round it frame by frame. Slid off
+  // a carriage's rim in the air, the way's chord dipped 0.034 m into the
+  // child riding in it, a frame end she then rested on (seed 1's riders).
+  if (part < 1) {
+    slideProbe.set(position.x, toY, position.z);
+    const brushed = collision.nearestClear(slideProbe, PLAYER_RADIUS, PATH_GRAZE, slideRound, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, undefined, lean);
+    if (brushed > 0 && Number.isFinite(brushed)) {
+      position.x = slideRound.x;
+      position.z = slideRound.z;
+    }
+  }
   return true;
 }
+
+/** Where {@link slideOff}'s frame ends, out of a body its way brushed. */
+const slideRound = { x: 0, z: 0 };
 
 /**
  * **Where a way out of a squeeze on her feet may end**: on a floor `there`
