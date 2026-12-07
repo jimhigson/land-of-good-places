@@ -1686,8 +1686,22 @@ export const SUITE_BEDSIDE_Z = -5.2;
 export const SUITE_BED_HALF_X = 0.7;
 export const SUITE_BED_HALF_Z = 1;
 
-/** A bedside table's own footprint radius — same reasoning as {@link SUITE_BED_HALF_X}. */
-export const SUITE_BEDSIDE_RADIUS = 0.36;
+/**
+ * **A bedside table's half-extents** — the box `dressing.ts`'s `bedsideTable`
+ * draws, and so the box it is solid as (`HotelProps`' `drawn`). Front on +Z.
+ */
+export const BEDSIDE_TABLE_HALF_X = 0.28;
+export const BEDSIDE_TABLE_HALF_Z = 0.25;
+
+/**
+ * **A bedside table's keep-out radius**: the circle round its drawn box, out
+ * to the corners — what its doorway check, a guest's keep-out and the suite's
+ * pet beds keep clear of. Read off the same half-extents the table is drawn
+ * with, never typed beside them: a hand-written 0.36 stood 1.5 cm inside the
+ * box's corners, so the doorway check no longer bounded the collider (#870's
+ * review). `HotelProps.place` throws if a drawn solid reaches past it.
+ */
+export const BEDSIDE_TABLE_RADIUS = Math.hypot(BEDSIDE_TABLE_HALF_X, BEDSIDE_TABLE_HALF_Z);
 
 /**
  * The suite's three crystal props, in the suite's local metres: a cluster in
@@ -1806,8 +1820,8 @@ function humanFurnitureKeepOutX(bedIndex: number): { readonly minX: number; read
   const bedsideX = SUITE_BEDSIDE_X[bedIndex] ?? 0;
   const radius = petBedFootprintRadius();
   return {
-    minX: Math.min(bedX - SUITE_BED_HALF_X, bedsideX - SUITE_BEDSIDE_RADIUS) - radius,
-    maxX: Math.max(bedX + SUITE_BED_HALF_X, bedsideX + SUITE_BEDSIDE_RADIUS) + radius,
+    minX: Math.min(bedX - SUITE_BED_HALF_X, bedsideX - BEDSIDE_TABLE_RADIUS) - radius,
+    maxX: Math.max(bedX + SUITE_BED_HALF_X, bedsideX + BEDSIDE_TABLE_RADIUS) + radius,
   };
 }
 
