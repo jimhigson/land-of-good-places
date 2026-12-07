@@ -402,6 +402,711 @@ def shell_report(bm):
     return {"verts": len(bm.verts), "faces": len(bm.faces), "boundary": boundary, "multi": multi, "volume": round(vol, 3)}
 
 
+
+# =============================================================================
+# 2. The stonework: where every joint goes.
+# =============================================================================
+
+import numpy as np  # noqa: E402  (Blender ships numpy)
+
+
+#: The along/rise sample step for measuring the field a course really has, and
+#: the smallest piece of a course, as a fraction of a whole stone, that is left
+#: as a stone of its own rather than merged into its neighbour.
+FIELD_STEP = 0.035
+MIN_PIECE = 0.3
+#: A stone narrower than this on average (twice its area over its perimeter)
+#: is a sliver and joins a neighbour rather than being carved on its own.
+MIN_STONE_WIDTH = 0.06
+
+
+class Layout:
+    """Every joint on one bridge, in the crossing's own coordinates — the arch's
+    arc length ``s``, the spine's ``along``, the section's ``across`` and the
+    tangent frame's ``rise`` — so the cuts and the classification of faces into
+    stones ask the same numbers and cannot disagree about where a stone ends."""
+
+    def __init__(self, sk, steps):
+        self.sk = sk
+        smp = np.array(sk.arch_samples)
+        self.s_arr, self.a_arr, self.r_arr, self.na_arr, self.nr_arr = (smp[:, k] for k in range(5))
+        H = sk.H
+        # --- the ring: a keystone at the crown, voussoirs to each springing ----
+        kh = C.KEYSTONE_PITCH / 2
+        n = max(1, round((sk.arc_half - kh) / C.VOUSSOIR_PITCH))
+        pitch = (sk.arc_half - kh) / n
+        right = [kh + i * pitch for i in range(n + 1)]
+        self.ring_joints = sorted([-x for x in right] + right)
+        self.ring_stones = []  # (s0, s1, depth, kind)
+        for s0, s1 in zip(self.ring_joints[:-1], self.ring_joints[1:]):
+            key = abs(s0 + s1) < 1e-9
+            self.ring_stones.append((s0, s1, C.KEYSTONE_DEPTH if key else C.VOUSSOIR_DEPTH, "keystone" if key else "voussoir"))
+        self.max_depth = max(st[2] for st in self.ring_stones)
+        # --- courses: running bond, each flank on its own --------------------
+        self.spring = sk.spring_rise
+        self.course_joints = self.lay_courses()
+        L = C.STONE_LENGTH
+        reach = max(sk.d["lengthNeg"], sk.d["lengthPos"]) + L
+        # --- the inner face: one course, its own joints ------------------------
+        self.inner_joints = [(i + 0.5) * L for i in range(-int(reach / L) - 2, int(reach / L) + 2)]
+        # --- coping blocks: evenly spaced between the ends and the steps -------
+        self.coping_breaks = []
+        for side in (0, 1):
+            breaks = [-sk.d["lengthNeg"], sk.d["lengthPos"]]
+            for k in range(1, len(sk.pline) - 1):
+                if sk.coped[side][k - 1] != sk.coped[side][k]:
+                    breaks.append(sk.pline[k]["along"])
+            breaks.sort()
+            joints = []
+            for a0, a1 in zip(breaks[:-1], breaks[1:]):
+                m = max(1, round((a1 - a0) / C.COPING_LENGTH))
+                joints.extend(a0 + (a1 - a0) * i / m for i in range(1, m))
+            self.coping_breaks.append((breaks, sorted(joints)))
+        # --- the barrel: each ring stone's course runs through the tunnel -----
+        self.barrel = []
+        for i, (s0, s1, depth, kind) in enumerate(self.ring_stones):
+            mp = C.BARREL_MOUTH_LONG if i % 2 == 0 else C.BARREL_MOUTH_SHORT
+            mm = C.BARREL_MOUTH_SHORT if i % 2 == 0 else C.BARREL_MOUTH_LONG
+            lo, hi = -H + mm, H - mp
+            m = max(1, round((hi - lo) / L))
+            mids = [lo + (hi - lo) * j / m for j in range(1, m)]
+            self.barrel.append({"plus": hi, "minus": lo, "cuts": sorted([lo, hi] + mids)})
+        # --- the abutments' own faces --------------------------------------
+        self.abut = {}
+        for k in range(-12, 0):
+            r = C.QUOIN_SHORT if k % 2 == 0 else C.QUOIN_LONG
+            lo, hi = -H + r, H - r
+            m = max(1, round((hi - lo) / L))
+            self.abut[k] = {"r": r, "cuts": sorted([lo, hi] + [lo + (hi - lo) * j / m for j in range(1, m)])}
+
+    # --- the arch, as a curve in (along, rise) ---------------------------------
+    def arch_param(self, along, rise):
+        """(s, d): arc length of the nearest intrados point, and how far the
+        point stands outside the opening (into the masonry). Below the
+        springing the opening's edge is the abutment face, straight down."""
+        if rise <= self.spring:
+            side = 1.0 if along >= 0 else -1.0
+            return side * self.sk.arc_half, abs(along) - self.sk.span
+        da = self.a_arr - along
+        dr = self.r_arr - rise
+        i = int(np.argmin(da * da + dr * dr))
+        s = self.s_arr[i]
+        d = -(da[i] * self.na_arr[i] + dr[i] * self.nr_arr[i])
+        return float(s), float(d)
+
+    def ring_point(self, s, depth):
+        a, r, na, nr = self.sk.arch_at(s)
+        return a + na * depth, r + nr * depth
+
+    def in_ring(self, along, rise):
+        """Which ring stone (index) a point in the face plane belongs to, or None."""
+        if rise < self.spring - 1e-9:
+            return None
+        s, d = self.arch_param(along, rise)
+        if d < -C.ARRIS_CHAMFER - 0.02:
+            return None  # in the opening (a little slack: the mouth's chamfer)
+        for i, (s0, s1, depth, kind) in enumerate(self.ring_stones):
+            if s0 - 1e-9 <= s <= s1 + 1e-9:
+                e0 = self.ring_point(s0, depth)
+                e1 = self.ring_point(s1, depth)
+                # Inside the chord: on the intrados's side of the line e0 → e1.
+                ta, tr = e1[0] - e0[0], e1[1] - e0[1]
+                cross = ta * (rise - e0[1]) - tr * (along - e0[0])
+                ref_a, ref_r = self.sk.arch_at(0.5 * (s0 + s1))[:2]
+                ref = ta * (ref_r - e0[1]) - tr * (ref_a - e0[0])
+                return i if cross * ref >= 0 else None
+        return None
+
+    def course_of(self, rise):
+        return int(math.floor((rise - self.spring) / C.COURSE_HEIGHT + 1e-9))
+
+    def lay_courses(self):
+        """Head joints, per flank and per course: running bond (each course
+        offset half a stone from the last), then every piece the bond leaves too
+        small — a wedge where a level course runs into the sloping coping or the
+        ring's extrados, a sliver above the ground — merged into a neighbour.
+        Measured on the field the flank really has (between the ground and the
+        coping band, outside the opening and the ring), sampled every
+        ``FIELD_STEP``."""
+        sk = self.sk
+        L = C.STONE_LENGTH
+        a0, a1 = -sk.d["lengthNeg"], sk.d["lengthPos"]
+        A = np.arange(a0 + 0.5 * FIELD_STEP, a1, FIELD_STEP)
+        zone = sk.span + self.max_depth + 0.2
+        crown_top = max(self.ring_point(0.0, self.max_depth)[1], sk.crown_rise) + 0.2
+        rows = np.arange(self.spring + 0.5 * FIELD_STEP, crown_top, FIELD_STEP)
+        # Is (along, rise) masonry field, rather than opening or ring? Only the
+        # ring zone needs asking; below the springing it is the pier's edge.
+        zone_cols = np.where(np.abs(A) < zone)[0]
+        field = np.ones((len(zone_cols), len(rows)), dtype=bool)
+        for ci, c in enumerate(zone_cols):
+            for ri, r in enumerate(rows):
+                s_, d_ = self.arch_param(A[c], r)
+                field[ci, ri] = d_ >= 0 and self.in_ring(A[c], r) is None
+        col_of = {c: ci for ci, c in enumerate(zone_cols)}
+        out = {}
+        for side in (0, 1):
+            across = sk.H if side == 0 else -sk.H
+            g_rise = np.empty(len(A))
+            t_rise = np.empty(len(A))
+            for n, a in enumerate(A):
+                r = sk.ring_at(a)
+                x, z = sk.plan(r, across)
+                g_rise[n] = sk.y_to_rise(x, sk.across_value(r["ground"], across), z)
+                t_rise[n] = sk.y_to_rise(x, sk.top_at(a, side) - C.COPING_BAND, z)
+            k_lo = self.course_of(float(g_rise.min())) - 1
+            k_hi = self.course_of(float(t_rise.max())) + 1
+            for k in range(k_lo, k_hi + 1):
+                lo = self.spring + k * C.COURSE_HEIGHT
+                hi = lo + C.COURSE_HEIGHT
+                h = np.zeros(len(A))
+                for n in range(len(A)):
+                    b0, b1 = max(lo, g_rise[n]), min(hi, t_rise[n])
+                    if b1 <= b0:
+                        continue
+                    # Below the springing: masonry unless it is the opening.
+                    below = max(0.0, min(self.spring, b1) - b0) if abs(A[n]) >= sk.span else 0.0
+                    # Above it: the ring zone is sampled; beyond it all field.
+                    top0 = max(b0, self.spring)
+                    if b1 <= top0:
+                        above = 0.0
+                    elif n in col_of:
+                        sel = (rows >= top0) & (rows < b1)
+                        above = float(field[col_of[n], sel].sum()) * FIELD_STEP
+                    else:
+                        above = b1 - top0
+                    h[n] = below + above
+                if h.sum() * FIELD_STEP < 1e-3:
+                    continue
+                off = 0.5 * L * (k % 2)
+                joints = [j for j in (off + i * L for i in range(int(a0 / L) - 2, int(a1 / L) + 3)) if a0 < j < a1]
+                edges = [a0] + joints + [a1]
+                area = [float(h[(A >= p) & (A < q)].sum()) * FIELD_STEP for p, q in zip(edges[:-1], edges[1:])]
+                full = C.COURSE_HEIGHT * L
+                while True:
+                    small = [(ar, i) for i, ar in enumerate(area) if 1e-4 < ar < MIN_PIECE * full]
+                    if not small or len(area) < 2:
+                        break
+                    ar, i = min(small)
+                    # Merge into the neighbour it actually shares masonry with;
+                    # of two, the smaller, so no stone grows past two lengths.
+                    cands = [j for j in (i - 1, i + 1) if 0 <= j < len(area) and area[j] > 1e-4]
+                    if not cands:
+                        cands = [j for j in (i - 1, i + 1) if 0 <= j < len(area)]
+                    j = min(cands, key=lambda q: area[q])
+                    lo_i = min(i, j)
+                    area[lo_i] = area[i] + area[j]
+                    del area[lo_i + 1]
+                    del joints[lo_i]
+                out[(side, k)] = joints
+        return out
+
+
+# --- planes, built in game coordinates and handed to Blender ----------------
+
+
+def plane_points(p1, p2, p3):
+    a = Vector(p2) - Vector(p1)
+    b = Vector(p3) - Vector(p1)
+    n = a.cross(b)
+    n.normalize()
+    return g2b(p1), g2b(n)
+
+
+def plane_rise(sk, rise):
+    o, u = Vector(sk.o), Vector(sk.up)
+    return g2b(o + u * rise), g2b(u)
+
+
+def plane_along(sk, along):
+    r = sk.ring_at(along)
+    c, d = r["centre"], r["dir"]
+    return g2b((c[0], 0.0, c[1])), g2b((d[0], 0.0, d[1]))
+
+
+def plane_across(sk, across, at_along):
+    r = sk.ring_at(at_along)
+    x, z = sk.plan(r, across)
+    n = r["acrossDir"]
+    return g2b((x, 0.0, z)), g2b((n[0], 0.0, n[1]))
+
+
+# --- per-face frame coordinates -------------------------------------------------
+
+
+class Frames:
+    def __init__(self, bm, sk, layout):
+        self.bm, self.sk, self.lay = bm, sk, layout
+        self.kind = bm.faces.layers.int["kind"]
+        self.side = bm.faces.layers.int["side"]
+
+    def of(self, f):
+        x, y, z = b2g(f.calc_center_median())
+        along, across = self.sk.project(x, z)
+        rise = self.sk.y_to_rise(x, y, z)
+        return along, across, rise, y
+
+    def top_of(self, f):
+        return max(b2g(v.co)[1] for v in f.verts)
+
+    def ground_at(self, along, across):
+        return self.sk.across_value(self.sk.ring_at(along)["ground"], across)
+
+
+def cut(bm, faces, co, no):
+    """Bisect ``faces`` by a plane; return the faces that region now consists of."""
+    if not faces:
+        return faces
+    edges = {e for f in faces for e in f.edges}
+    verts = {v for f in faces for v in f.verts}
+    res = bmesh.ops.bisect_plane(bm, geom=list(faces) + list(edges) + list(verts), dist=1e-5, plane_co=co, plane_no=no)
+    return [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]
+
+
+def faces_of(bm, fr, kinds, pred=None):
+    out = []
+    want = {KIND_ID[k] for k in kinds}
+    for f in bm.faces:
+        if f[fr.kind] in want and (pred is None or pred(f)):
+            out.append(f)
+    return out
+
+
+def above_ground(fr, f):
+    along, across, rise, y = fr.of(f)
+    return fr.top_of(f) > fr.ground_at(along, across) - 0.03
+
+
+def bevel_arrises(bm, fr, steps):
+    """Chamfers the coping's top edges and the tunnel mouth's edge.
+
+    Not across a coping step: the step face is ``2 · STEP_SPLIT`` wide, far
+    narrower than the chamfer, so its edges stay sharp — the end of a coping
+    run is a square stone end anyway. Unclamped, because Blender's overlap
+    clamp is global and those 4 mm faces would shrink every chamfer on the
+    bridge to nothing."""
+    relief = {KIND_ID[k] for k in ("flank", "band_o", "top", "band_i", "inner", "soffit", "abutment")}
+    step_alongs = list(steps)
+
+    def near_step(v):
+        x, y, z = b2g(v.co)
+        along, across = fr.sk.project(x, z)
+        return any(abs(along - a) < 4 * STEP_SPLIT for a in step_alongs)
+
+    edges = []
+    for e in bm.edges:
+        if len(e.link_faces) != 2:
+            continue
+        if near_step(e.verts[0]) or near_step(e.verts[1]):
+            continue
+        f0, f1 = e.link_faces
+        if f0[fr.kind] not in relief or f1[fr.kind] not in relief:
+            continue
+        if f0.normal.angle(f1.normal) > math.radians(40):
+            edges.append(e)
+    verts = {v for e in edges for v in e.verts}
+    bmesh.ops.bevel(
+        bm, geom=list(edges) + list(verts), offset=C.ARRIS_CHAMFER, offset_type="OFFSET", segments=1,
+        profile=0.5, affect="EDGES", clamp_overlap=False,
+    )
+    return len(edges)
+
+
+def cut_stonework(bm, sk, lay):
+    fr = Frames(bm, sk, lay)
+    H = sk.H
+    counts = {}
+
+    # 1. Course lines, level in the tangent frame, over both flanks and the
+    #    abutments' faces. One joint lands exactly on the springing.
+    family = faces_of(bm, fr, ("flank", "abutment"), lambda f: above_ground(fr, f))
+    rises = [fr.of(f)[2] for f in family]
+    k_lo, k_hi = lay.course_of(min(rises)) - 1, lay.course_of(max(rises)) + 1
+    for k in range(k_lo, k_hi + 1):
+        co, no = plane_rise(sk, lay.spring + k * C.COURSE_HEIGHT)
+        family = cut(bm, family, co, no)
+    counts["courses"] = k_hi - k_lo + 1
+
+    # 2. The ring. ``bisect_plane`` cuts a face right across, so a joint can
+    #    only be as short as the faces it is given; the rule that keeps the
+    #    stones honest is therefore *every face that straddles a joint's plane
+    #    inside the ring zone is cut by it*, so afterwards every face lies wholly
+    #    on one side of every joint and is classified by its centroid exactly.
+    #    The ring zone is a box ``RING_MARGIN`` past the deepest stone: after the
+    #    course lines no face is taller than a course, so any face that overlaps
+    #    the ring at all has every vertex inside that box. A joint runs on past
+    #    its stone into the margin — those extra edges lie inside one field stone
+    #    and so cut no groove.
+    RING_MARGIN = C.COURSE_HEIGHT + 0.1
+
+    def vertex_sd(v):
+        x, y, z = b2g(v.co)
+        along, across = sk.project(x, z)
+        return lay.arch_param(along, sk.y_to_rise(x, y, z))
+
+    def straddles(f, co, no):
+        side = [(v.co - co).dot(no) for v in f.verts]
+        return min(side) < -1e-5 and max(side) > 1e-5
+
+    def in_zone(f, s_mid, s_reach, d_hi):
+        along, across, rise, y = fr.of(f)
+        if abs(along) > sk.span + d_hi + 1.0:
+            return False
+        for v in f.verts:
+            sv, dv = vertex_sd(v)
+            if -0.05 < dv < d_hi and abs(sv - s_mid) < s_reach:
+                return True
+        return False
+
+    zone = lay.max_depth + RING_MARGIN
+    for s in lay.ring_joints:
+        if abs(abs(s) - sk.arc_half) < 1e-6:
+            continue  # the springing: the course line already put a joint there
+        a, r, na, nr = sk.arch_at(s)
+        p1 = sk.world_at(a, H, r)
+        p2 = sk.world_at(a + na, H, r + nr)
+        p3 = sk.world_at(a, -H, r)
+        co, no = plane_points(p1, p2, p3)
+        co, no = Vector(co), Vector(no)
+        fam = faces_of(bm, fr, ("flank", "soffit"), lambda f: straddles(f, co, no) and in_zone(f, s, zone + 0.5, zone))
+        cut(bm, fam, co, no)
+    for s0, s1, depth, kind in lay.ring_stones:
+        e0, e1 = lay.ring_point(s0, depth), lay.ring_point(s1, depth)
+        p1 = sk.world_at(e0[0], H, e0[1])
+        p2 = sk.world_at(e1[0], H, e1[1])
+        p3 = sk.world_at(e0[0], -H, e0[1])
+        co, no = plane_points(p1, p2, p3)
+        co, no = Vector(co), Vector(no)
+
+        def in_wedge(f, s0=s0, s1=s1, depth=depth, co=co, no=no):
+            if not straddles(f, co, no):
+                return False
+            along, across, rise, y = fr.of(f)
+            if rise < lay.spring - 1e-6:
+                return False
+            sc, dc = lay.arch_param(along, rise)
+            return s0 <= sc <= s1 and -0.05 < dc < depth + RING_MARGIN
+
+        cut(bm, faces_of(bm, fr, ("flank",), in_wedge), co, no)
+    counts["ring_stones"] = len(lay.ring_stones)
+
+    # 3. Head joints: the flanks' field, course by course.
+    for side in (0, 1):
+        sign = 1 if side == 0 else -1
+        for (jside, k), joints in lay.course_joints.items():
+            if jside != side:
+                continue
+            lo = lay.spring + k * C.COURSE_HEIGHT
+
+            def in_course(f, lo=lo, sign=sign):
+                along, across, rise, y = fr.of(f)
+                return across * sign > 0 and lo < rise < lo + C.COURSE_HEIGHT and lay.in_ring(along, rise) is None and above_ground(fr, f)
+
+            fam = faces_of(bm, fr, ("flank",), in_course)
+            if not fam:
+                continue
+            a_lo = min(fr.of(f)[0] for f in fam) - 0.1
+            a_hi = max(fr.of(f)[0] for f in fam) + 0.1
+            for j in joints:
+                if a_lo < j < a_hi:
+                    co, no = plane_along(sk, j)
+                    fam = cut(bm, fam, co, no)
+
+    # 4. The inner faces: one course, its own joints.
+    for side in (0, 1):
+        fam = faces_of(bm, fr, ("inner",), lambda f, side=side: f[fr.side] == side)
+        for j in lay.inner_joints:
+            if -sk.d["lengthNeg"] < j < sk.d["lengthPos"]:
+                co, no = plane_along(sk, j)
+                fam = cut(bm, fam, co, no)
+
+    # 5. The coping blocks: across the band, over the top, down the inner band.
+    for side in (0, 1):
+        fam = faces_of(bm, fr, ("band_o", "top", "band_i"), lambda f, side=side: f[fr.side] == side)
+        for j in lay.coping_breaks[side][1]:
+            co, no = plane_along(sk, j)
+            fam = cut(bm, fam, co, no)
+
+    # 6. The barrel: each ring course's stones, across the tunnel.
+    for i, (s0, s1, depth, kind) in enumerate(lay.ring_stones):
+
+        def in_barrel(f, s0=s0, s1=s1):
+            along, across, rise, y = fr.of(f)
+            s, d = lay.arch_param(along, rise)
+            return s0 <= s <= s1
+
+        fam = faces_of(bm, fr, ("soffit",), in_barrel)
+        for c in lay.barrel[i]["cuts"]:
+            co, no = plane_across(sk, c, 0.0)
+            fam = cut(bm, fam, co, no)
+
+    # 7. The abutments' faces, course by course.
+    for end in (1, -1):
+        for k, spec in lay.abut.items():
+            lo = lay.spring + k * C.COURSE_HEIGHT
+
+            def in_abut(f, lo=lo, end=end):
+                along, across, rise, y = fr.of(f)
+                return along * end > 0 and lo < rise < lo + C.COURSE_HEIGHT and above_ground(fr, f)
+
+            fam = faces_of(bm, fr, ("abutment",), in_abut)
+            for c in spec["cuts"]:
+                co, no = plane_across(sk, c, end * sk.span)
+                fam = cut(bm, fam, co, no)
+    return counts
+
+
+# =============================================================================
+# 3. Relief: every face to a stone, every stone inset, every joint a groove.
+# =============================================================================
+
+from bisect import bisect_left  # noqa: E402
+from collections import defaultdict  # noqa: E402
+
+
+def classify(fr, lay, steps, f):
+    """The stone a face belongs to, as a tuple, or None for a face with no
+    relief (the road bed under the paving, the foundation, the ramp-end caps,
+    anything wholly underground)."""
+    sk = fr.sk
+    kind = KINDS[f[fr.kind]]
+    side = f[fr.side]
+    if kind in ("bed", "foundation", "cap"):
+        return None
+    along, across, rise, y = fr.of(f)
+    if kind in ("band_o", "top", "band_i"):
+        breaks, joints = lay.coping_breaks[side]
+        cuts = sorted(breaks + joints)
+        for b in steps:
+            if abs(along - b) < 3 * STEP_SPLIT:
+                # A coping step's own face belongs to the end of the lifted run.
+                i = bisect_left([p["along"] for p in sk.pline], b - 1e-6) - 1
+                along = b - 2 * STEP_SPLIT if sk.coped[side][max(i, 0)] else b + 2 * STEP_SPLIT
+        return ("coping", side, bisect_left(cuts, along))
+    if kind == "inner":
+        return ("inner", side, bisect_left(lay.inner_joints, along))
+    if kind in ("flank", "abutment") and not above_ground(fr, f):
+        return None
+    k = lay.course_of(rise)
+    if kind == "flank":
+        ring = lay.in_ring(along, rise)
+        if ring is not None:
+            return ("ring", ring, side)
+        joints = lay.course_joints.get((side, k), [])
+        piece = bisect_left(joints, along)
+        if k < 0:
+            # The piece that meets the pier's corner is the same stone as the
+            # corner piece of the abutment's own face: one quoin, round the arris.
+            end = 1 if along > 0 else -1
+            if piece == bisect_left(joints, end * (sk.span + 0.01)):
+                return ("quoin", end, side, k)
+        return ("field", side, k, piece)
+    if kind == "soffit":
+        s, d = lay.arch_param(along, rise)
+        for i, (s0, s1, depth, rkind) in enumerate(lay.ring_stones):
+            if s0 - 1e-6 <= s <= s1 + 1e-6:
+                b = lay.barrel[i]
+                if across > b["plus"]:
+                    return ("ring", i, 0)
+                if across < b["minus"]:
+                    return ("ring", i, 1)
+                return ("barrel", i, bisect_left(b["cuts"], across))
+        return None
+    if kind == "abutment":
+        end = 1 if along > 0 else -1
+        spec = lay.abut.get(k)
+        if spec is None:
+            return ("abutment", end, k, 0)
+        if across > sk.H - spec["r"]:
+            return ("quoin", end, 0, k)
+        if across < -sk.H + spec["r"]:
+            return ("quoin", end, 1, k)
+        return ("abutment", end, k, bisect_left(spec["cuts"], across))
+    return None
+
+
+def recess_of(lay, sid):
+    if sid[0] == "ring":
+        return C.RECESS[lay.ring_stones[sid[1]][3]]
+    return C.RECESS[sid[0]]
+
+
+def area_normal(v):
+    """A vertex's normal weighted by the area of the faces round it. Blender's
+    own is angle-weighted, and a hair-thin face left where two cuts nearly
+    coincide has a corner of almost 180° and a normal that is all rounding
+    error — enough to push a vertex sideways into a spike."""
+    n = Vector((0.0, 0.0, 0.0))
+    for f in v.link_faces:
+        n += f.normal * f.calc_area()
+    if n.length < 1e-12:
+        return v.normal.copy()
+    return n.normalized()
+
+
+def carve(bm, sk, lay, steps):
+    fr = Frames(bm, sk, lay)
+    stone = bm.faces.layers.int.new("stone")
+    ids = {}
+    for f in bm.faces:
+        sid = classify(fr, lay, steps, f)
+        f[stone] = -1 if sid is None else ids.setdefault(sid, len(ids))
+    first = {v: k for k, v in ids.items()}
+    # One stone is one connected piece of surface: a layout cell the opening
+    # or the ring splits in two is two stones, each with its own tone.
+    names = {}
+    seen = set()
+    for f in bm.faces:
+        if f[stone] < 0 or f in seen:
+            continue
+        old_id = f[stone]
+        new_id = len(names)
+        names[new_id] = first[old_id] + (len([n for n in names.values() if n[:-1] == first[old_id]]),)
+        stack = [f]
+        seen.add(f)
+        members = []
+        while stack:
+            cur = stack.pop()
+            members.append(cur)
+            for e in cur.edges:
+                for g in e.link_faces:
+                    if g not in seen and g[stone] == old_id:
+                        seen.add(g)
+                        stack.append(g)
+        for g in members:
+            g[stone] = -2 - new_id  # parked negative until every face is renamed
+    for f in bm.faces:
+        if f[stone] <= -2:
+            f[stone] = -2 - f[stone]
+    groups = defaultdict(list)
+    for f in bm.faces:
+        if f[stone] >= 0:
+            groups[f[stone]].append(f)
+
+    # A stone too thin to carve (a sliver where a level course meets a sloping
+    # edge at a shallow angle) joins the neighbour it shares most edge with.
+    def width_of(fs):
+        fset = set(fs)
+        area = sum(f.calc_area() for f in fs)
+        perim = sum(e.calc_length() for f in fs for e in f.edges if sum(1 for g in e.link_faces if g in fset) == 1)
+        return 2 * area / perim if perim > 0 else 0.0
+
+    merged = 0
+    for sid in sorted(groups, key=lambda k: width_of(groups[k])):
+        fs = groups.get(sid)
+        if not fs or width_of(fs) >= MIN_STONE_WIDTH:
+            continue
+        shared = defaultdict(float)
+        for f in fs:
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g[stone] >= 0 and g[stone] != sid:
+                        shared[g[stone]] += e.calc_length()
+        if not shared:
+            continue
+        into = max(shared, key=shared.get)
+        for f in fs:
+            f[stone] = into
+        groups[into].extend(fs)
+        del groups[sid]
+        merged += 1
+
+    if STAGE == "classify":
+        col = bm.loops.layers.float_color.new("stone_dbg")
+        rnd = random.Random(1)
+        palette = {sid: (rnd.random(), rnd.random(), rnd.random(), 1.0) for sid in names}
+        for f in bm.faces:
+            c = palette.get(f[stone], (0.2, 0.2, 0.2, 1.0))
+            for loop in f.loops:
+                loop[col] = c
+        return names, merged, {}
+
+    # An inset ring round every stone, so there are vertices one joint's
+    # half-width in from each edge for the groove's shoulder to sit on. Where
+    # those vertices land is not critical: each vertex's depth below is taken
+    # from its true distance to its stone's edge, not from which ring it is on.
+    shoulder = set()
+    for sid, fs in groups.items():
+        res = bmesh.ops.inset_region(
+            bm, faces=fs, thickness=min(C.JOINT_HALF, 0.3 * width_of(fs)), depth=0.0,
+            use_even_offset=True, use_interpolate=True, use_boundary=True,
+        )
+        for nf in res["faces"]:
+            nf[stone] = sid
+        # The ring's inner vertices are the groove's shoulder: the stone's own
+        # face starts there, wherever the inset happened to put them.
+        for nf in res["faces"]:
+            for v in nf.verts:
+                if all(g[stone] == sid for g in v.link_faces):
+                    shoulder.add(v)
+    bm.normal_update()
+
+    # Every stone's edge, as segments, with the stone across each one.
+    edges_of = defaultdict(list)
+    for e in bm.edges:
+        owners = {f[stone] for f in e.link_faces}
+        if len(owners) < 2:
+            continue
+        p0, p1 = e.verts[0].co, e.verts[1].co
+        for o in owners:
+            if o >= 0:
+                other = max(owners - {o}) if (owners - {o}) - {-1} else -1
+                edges_of[o].append((p0[:], p1[:], other))
+
+    def recess(sid):
+        return recess_of(lay, names[sid])
+
+    # Push every vertex into the masonry. On a joint: the deeper of its stones'
+    # recesses plus the joint's depth. Within ``JOINT_HALF`` of its stone's
+    # edge: straight up the V to the stone's own recess. Next to a face with no
+    # relief (the road bed, the ground line, a ramp-end cap) the joint becomes a
+    # plain slope down to the stone, and the edge itself stays on the envelope.
+    h = C.JOINT_HALF
+    moves = []
+    per_stone = defaultdict(list)
+    for v in bm.verts:
+        sids = {f[stone] for f in v.link_faces}
+        if -1 in sids or not sids:
+            continue
+        if len(sids) > 1:
+            depth = max(recess(x) for x in sids) + C.JOINT_DEPTH
+            moves.append((v, depth))
+        else:
+            per_stone[next(iter(sids))].append(v)
+    for sid, vs in per_stone.items():
+        segs = edges_of.get(sid)
+        r_a = recess(sid)
+        if not segs:
+            moves.extend((v, r_a) for v in vs)
+            continue
+        P = np.array([v.co[:] for v in vs])
+        A0 = np.array([g[0] for g in segs])
+        A1 = np.array([g[1] for g in segs])
+        D = A1 - A0
+        L2 = np.maximum((D * D).sum(axis=1), 1e-18)
+        t = np.clip(((P[:, None, :] - A0[None]) * D[None]).sum(axis=2) / L2[None], 0.0, 1.0)
+        Q = A0[None] + t[..., None] * D[None]
+        dist = np.sqrt(((P[:, None, :] - Q) ** 2).sum(axis=2))
+        near = dist.argmin(axis=1)
+        dmin = dist[np.arange(len(vs)), near]
+        for v, dv, k in zip(vs, dmin, near):
+            u = 1.0 if v in shoulder else min(1.0, float(dv) / h)
+            other = segs[k][2]
+            if other < 0:
+                depth = r_a * u
+            else:
+                top = max(r_a, recess(other)) + C.JOINT_DEPTH
+                depth = top + (r_a - top) * u
+            moves.append((v, depth))
+    shifts = [(v, area_normal(v) * -d) for v, d in moves if d > 0]
+    for v, delta in shifts:
+        v.co += delta
+    bm.normal_update()
+    by_kind = defaultdict(int)
+    for sid in groups:
+        by_kind[names[sid][0]] += 1
+    return names, merged, dict(by_kind)
+
 # =============================================================================
 # Main
 # =============================================================================
@@ -417,6 +1122,14 @@ def main():
         verts, faces, kinds, alongs, steps = build_envelope(sk)
         bm = make_bmesh(verts, faces, kinds)
         print("ENVELOPE", sk.name, json.dumps(shell_report(bm)), "rings", len(alongs), "coping steps", sorted(steps))
+        if STAGE != "base":
+            lay = Layout(sk, steps)
+            fr = Frames(bm, sk, lay)
+            print("ARRISES", bevel_arrises(bm, fr, steps), json.dumps(shell_report(bm)))
+            counts = cut_stonework(bm, sk, lay)
+            print("CUT", json.dumps(counts), json.dumps(shell_report(bm)))
+            names, merged, by_kind = carve(bm, sk, lay, steps)
+            print("CARVED", json.dumps(by_kind), "slivers merged", merged, json.dumps(shell_report(bm)))
         mesh = bpy.data.meshes.new(sk.name)
         bm.to_mesh(mesh)
         bm.free()
