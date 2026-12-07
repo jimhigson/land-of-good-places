@@ -14,6 +14,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { revolvedSolid } from '../../art/style/shapes';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import type { AnchorPlots } from '../../world/AnchorPlots';
 import { solidInFrame } from '../../world/terrain';
@@ -102,10 +103,27 @@ export function buildDodgemsPlot(
   floor.receiveShadow = true;
   root.add(floor);
 
+  // The kerb is a closed ring, not an open-ended cylinder: it stands 8 cm
+  // proud of the floor, and an open cylinder had no inside face for those 8 cm,
+  // so over the near side the far kerb was seen from behind, culled, and a band
+  // of grass showed between the floor and the barrier. The inside face is a
+  // face of its own now, standing on the floor's edge.
+  const kerbTop = deck + 0.08;
+  const kerbFoot = deck - 0.58;
   const skirt = solid(
-    new Mesh(new CylinderGeometry(RINK_RADIUS, RINK_RADIUS + 0.25, deck + 0.5, 56, 1, true), toonMaterial(PALETTE.buildingTrimDeep)),
+    new Mesh(
+      revolvedSolid(
+        [
+          [RINK_RADIUS, kerbFoot],
+          [RINK_RADIUS + 0.25, kerbFoot],
+          [RINK_RADIUS, kerbTop],
+        ],
+        56,
+      ),
+      toonMaterial(PALETTE.buildingTrimDeep),
+    ),
   );
-  skirt.position.y = deck - 0.25;
+  skirt.name = 'dodgems-kerb';
   root.add(skirt);
 
   const glitterMaterial = new MeshBasicMaterial({
