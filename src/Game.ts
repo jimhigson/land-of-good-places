@@ -91,6 +91,7 @@ import { StoryCamera } from './world/library/storyCamera';
 import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
+import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 
 /**
@@ -2720,12 +2721,14 @@ export class Game {
    * `core/instancedLod.ts`) — and the children it
    * cannot see are simulated in fewer, longer steps (step 11;
    * `entities/npc/simLod.ts`, `check:npc-sim-lod`) — same camera, after the
-   * cull has brought its world matrix up to date. Its own method so a
-   * `?clock=` step, which draws nothing, tells it too.
+   * cull has brought its world matrix up to date. Each railway bridge's level
+   * of detail is chosen the same way (`world/train/bridgeLod.ts`). Its own
+   * method so a `?clock=` step, which draws nothing, tells it too.
    */
   private noteView(): PerspectiveCamera {
     const camera = this.cameraOverride ?? this.camera.camera;
     cullCrowdsFor(this.engine.scene, camera);
+    chooseBridgeLevels(this.engine.scene, camera);
     noteNpcViewCamera(camera);
     return camera;
   }

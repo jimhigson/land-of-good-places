@@ -9,7 +9,9 @@ file the game packs (``pnpm run pack:bridge-shell``) and bends onto every
 crossing: one mesh, ``bridge``, its stone material with the grain albedo and
 normal map (the game reads both images out of this file), per-stone tone in
 ``COLOR_0``, and the ``skeletonSha256`` and ``geometrySha256`` in its node's
-extras (``check:bridge-shell`` reads the first).
+extras (``check:bridge-shell`` reads the first). And its far level,
+``bridge-far``, with its own baked colour and normal atlas, packed the same way
+(``src/world/train/bridgeLod.ts`` chooses between them).
 
 **No tangents.** Blender's MikkTSpace tangents are not bit-reproducible — two
 exports of one identical mesh differed in one float of 130,776, by 1e-4 — and
@@ -117,60 +119,19 @@ def read_accessor(gltf, blob, index):
     return [struct.unpack_from(f"<{width}{fmt}", blob, base + i * stride) for i in range(acc["count"])]
 
 
+#: Each mesh's texture coordinates, in 16-bit steps of what: the model up
+#: close tiles its maps, so a step is a share of one repeat; the far level's
+#: span one atlas, so its steps can be finer.
+TEXCOORD_STEPS = {"bridge": C.TEXCOORD_STEPS, "bridge-far": C.FAR_TEXCOORD_STEPS}
+
+
 def pack(path):
     """Rewrite the exported file tight — see the module's docstring. In place,
-    and by rounding, so the same mesh always comes out the same bytes."""
+    and by rounding, so the same mesh always comes out the same bytes. Every
+    mesh in the file the same way: the model up close and the far level."""
     gltf, blob = read_glb(path)
-    (mesh,) = gltf["meshes"]
-    (prim,) = mesh["primitives"]
-    attrs = prim["attributes"]
-    (node,) = [n for n in gltf["nodes"] if "mesh" in n]
-    assert "rotation" not in node and "translation" not in node and "scale" not in node, "the model is authored in place"
-
-    positions = read_accessor(gltf, blob, attrs["POSITION"])
-    normals = read_accessor(gltf, blob, attrs["NORMAL"])
-    texcoords = read_accessor(gltf, blob, attrs["TEXCOORD_0"])
-    colour_acc = gltf["accessors"][attrs["COLOR_0"]]
-    colours = read_accessor(gltf, blob, attrs["COLOR_0"])
-    assert colour_acc["componentType"] == UNSIGNED_SHORT and colour_acc.get("normalized")
-    indices = [i for (i,) in read_accessor(gltf, blob, prim["indices"])]
-    count = len(positions)
-
-    # --- POSITION: 16-bit, dequantized by the node's translation and scale.
-    lo = [min(p[k] for p in positions) for k in range(3)]
-    hi = [max(p[k] for p in positions) for k in range(3)]
-    centre = [(lo[k] + hi[k]) / 2 for k in range(3)]
-    step = [max(hi[k] - lo[k], 1e-6) / 65534 for k in range(3)]
-    quantized = [tuple(round((p[k] - centre[k]) / step[k]) for k in range(3)) for p in positions]
-    for q in quantized:
-        assert all(-32767 <= v <= 32767 for v in q)
-    node["translation"] = centre
-    node["scale"] = step
-
-    # --- TEXCOORD_0: 16-bit steps of a repeat.
-    steps = C.TEXCOORD_STEPS
-    uvs = [tuple(round(t[k] * steps) for k in range(2)) for t in texcoords]
-    for q in uvs:
-        assert all(-32767 <= v <= 32767 for v in q), "a texcoord is beyond what 16 bits of steps can hold"
-    node.setdefault("extras", {})["texcoordSteps"] = steps
-
-    # --- COLOR_0: bytes, its alpha the copy's smoothing fan at its point. The
-    # copies of one point that shared a normal share a fan; the normal is
-    # compared as the byte it was always shipped as, which is what the game
-    # grouped by before.
-    fans_at = {}
-    fan = []
-    for i in range(count):
-        n = tuple(max(-127, min(127, round(v * 127))) for v in normals[i])
-        seen = fans_at.setdefault(quantized[i], [])
-        if n not in seen:
-            seen.append(n)
-        fan.append(seen.index(n))
-    assert max(fan) < 256
-    rgba = [tuple(round(c[k] * 255 / 65535) for k in range(3)) + (fan[i],) for i, c in enumerate(colours)]
-
-    # --- the file, from scratch: four vertex/index views and the images.
     views, accessors, chunks = [], [], []
+    sizes = {}
 
     def add_view(data, stride=None, target=None):
         view = {"buffer": 0, "byteLength": len(data)}
@@ -182,7 +143,7 @@ def pack(path):
         chunks.append(data)
         return len(views) - 1
 
-    def add_accessor(view, component, kind, normalized=False, extra=None):
+    def add_accessor(view, component, kind, count, normalized=False, extra=None):
         acc = {"bufferView": view, "componentType": component, "count": count, "type": kind}
         if normalized:
             acc["normalized"] = True
@@ -190,28 +151,91 @@ def pack(path):
         accessors.append(acc)
         return len(accessors) - 1
 
-    position_bytes = b"".join(struct.pack("<hhhh", *q, 0) for q in quantized)
-    position_acc = add_accessor(
-        add_view(position_bytes, 8, ARRAY_BUFFER),
-        SHORT,
-        "VEC3",
-        extra={"min": [min(q[k] for q in quantized) for k in range(3)], "max": [max(q[k] for q in quantized) for k in range(3)]},
-    )
-    uv_acc = add_accessor(add_view(b"".join(struct.pack("<hh", *q) for q in uvs), 4, ARRAY_BUFFER), SHORT, "VEC2")
-    colour_out = add_accessor(add_view(b"".join(struct.pack("<BBBB", *c) for c in rgba), 4, ARRAY_BUFFER), UNSIGNED_BYTE, "VEC4", True)
-    index_type = UNSIGNED_SHORT if max(indices) < 65536 else UNSIGNED_INT
-    index_bytes = struct.pack(f"<{len(indices)}{FORMAT[index_type]}", *indices)
-    index_acc = len(accessors)
-    accessors.append({"bufferView": add_view(index_bytes, None, ELEMENT_ARRAY_BUFFER), "componentType": index_type, "count": len(indices), "type": "SCALAR"})
+    material_steps = {}
+    nodes = sorted((n for n in gltf["nodes"] if "mesh" in n), key=lambda n: n["name"])
+    assert sorted(n["name"] for n in nodes) == sorted(TEXCOORD_STEPS), f"the file's meshes: {[n['name'] for n in nodes]}"
+    for node in nodes:
+        mesh = gltf["meshes"][node["mesh"]]
+        (prim,) = mesh["primitives"]
+        attrs = prim["attributes"]
+        assert "rotation" not in node and "translation" not in node and "scale" not in node, "the model is authored in place"
 
+        positions = read_accessor(gltf, blob, attrs["POSITION"])
+        normals = read_accessor(gltf, blob, attrs["NORMAL"])
+        texcoords = read_accessor(gltf, blob, attrs["TEXCOORD_0"])
+        colour_acc = gltf["accessors"][attrs["COLOR_0"]]
+        colours = read_accessor(gltf, blob, attrs["COLOR_0"])
+        assert colour_acc["componentType"] == UNSIGNED_SHORT and colour_acc.get("normalized")
+        indices = [i for (i,) in read_accessor(gltf, blob, prim["indices"])]
+        count = len(positions)
+
+        # --- POSITION: 16-bit, dequantized by the node's translation and scale.
+        lo = [min(p[k] for p in positions) for k in range(3)]
+        hi = [max(p[k] for p in positions) for k in range(3)]
+        centre = [(lo[k] + hi[k]) / 2 for k in range(3)]
+        step = [max(hi[k] - lo[k], 1e-6) / 65534 for k in range(3)]
+        quantized = [tuple(round((p[k] - centre[k]) / step[k]) for k in range(3)) for p in positions]
+        for q in quantized:
+            assert all(-32767 <= v <= 32767 for v in q)
+        node["translation"] = centre
+        node["scale"] = step
+
+        # --- TEXCOORD_0: 16-bit steps (``TEXCOORD_STEPS``).
+        steps = TEXCOORD_STEPS[node["name"]]
+        uvs = [tuple(round(t[k] * steps) for k in range(2)) for t in texcoords]
+        for q in uvs:
+            assert all(-32767 <= v <= 32767 for v in q), "a texcoord is beyond what 16 bits of steps can hold"
+        node.setdefault("extras", {})["texcoordSteps"] = steps
+        material_steps[prim["material"]] = steps
+
+        # --- COLOR_0: bytes, its alpha the copy's smoothing fan at its point.
+        # The copies of one point that shared a normal share a fan; the normal
+        # is compared as the byte it was always shipped as, which is what the
+        # game grouped by before.
+        fans_at = {}
+        fan = []
+        for i in range(count):
+            n = tuple(max(-127, min(127, round(v * 127))) for v in normals[i])
+            seen = fans_at.setdefault(quantized[i], [])
+            if n not in seen:
+                seen.append(n)
+            fan.append(seen.index(n))
+        assert max(fan) < 256
+        rgba = [tuple(round(c[k] * 255 / 65535) for k in range(3)) + (fan[i],) for i, c in enumerate(colours)]
+
+        first = len(chunks)
+        position_bytes = b"".join(struct.pack("<hhhh", *q, 0) for q in quantized)
+        position_acc = add_accessor(
+            add_view(position_bytes, 8, ARRAY_BUFFER),
+            SHORT,
+            "VEC3",
+            count,
+            extra={"min": [min(q[k] for q in quantized) for k in range(3)], "max": [max(q[k] for q in quantized) for k in range(3)]},
+        )
+        uv_acc = add_accessor(add_view(b"".join(struct.pack("<hh", *q) for q in uvs), 4, ARRAY_BUFFER), SHORT, "VEC2", count)
+        colour_out = add_accessor(add_view(b"".join(struct.pack("<BBBB", *c) for c in rgba), 4, ARRAY_BUFFER), UNSIGNED_BYTE, "VEC4", count, True)
+        index_type = UNSIGNED_SHORT if max(indices) < 65536 else UNSIGNED_INT
+        index_bytes = struct.pack(f"<{len(indices)}{FORMAT[index_type]}", *indices)
+        index_acc = len(accessors)
+        accessors.append({"bufferView": add_view(index_bytes, None, ELEMENT_ARRAY_BUFFER), "componentType": index_type, "count": len(indices), "type": "SCALAR"})
+        prim["attributes"] = {"POSITION": position_acc, "TEXCOORD_0": uv_acc, "COLOR_0": colour_out}
+        prim["indices"] = index_acc
+        sizes[node["name"]] = {
+            "triangles": len(indices) // 3,
+            "vertices": count,
+            "bytes": sum(len(c) for c in chunks[first:]),
+            "fans per point at most": max(len(v) for v in fans_at.values()),
+        }
+
+    image_first = len(chunks)
     for image in gltf["images"]:
         old = gltf["bufferViews"][image["bufferView"]]
         at = old.get("byteOffset", 0)
         image["bufferView"] = add_view(blob[at : at + old["byteLength"]])
+        sizes[image["name"]] = old["byteLength"]
 
-    prim["attributes"] = {"POSITION": position_acc, "TEXCOORD_0": uv_acc, "COLOR_0": colour_out}
-    prim["indices"] = index_acc
-    for material in gltf["materials"]:
+    for index, material in enumerate(gltf["materials"]):
+        steps = material_steps[index]
         infos = [material.get("normalTexture"), material.get("pbrMetallicRoughness", {}).get("baseColorTexture")]
         for info in infos:
             if info is not None:
@@ -245,9 +269,8 @@ def pack(path):
         handle.write(text)
         handle.write(struct.pack("<II", len(new_blob), CHUNK_BIN))
         handle.write(bytes(new_blob))
-    sizes = {name: len(chunks[i]) for name, i in (("position", 0), ("texcoord", 1), ("colour", 2), ("index", 3))}
-    sizes["images"] = sum(len(c) for c in chunks[4:])
-    print("PACKED", sizes, "fans per point at most", max(len(v) for v in fans_at.values()))
+    assert image_first <= len(chunks)
+    print("PACKED", json.dumps(sizes))
 
 
 pack(out)

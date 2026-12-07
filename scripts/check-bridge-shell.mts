@@ -17,8 +17,9 @@
  *    built from a skeleton the game no longer has is refused — rebuild it with
  *    `pnpm run blend:bridge-shell`.
  * 2. **Every bridge of every park** ({@link SUPPORTED_PARK_SEEDS}, each in its
- *    own process): one piece, no open edge, no edge shared by more than two
- *    faces, no face turned over against the bend
+ *    own process), at both its levels — the model up close and its far level
+ *    (`src/world/train/bridgeLod.ts`): one piece, no open edge, no edge shared
+ *    by more than two faces, no face turned over against the bend
  *    (`scripts/lib/bridge-shell-measure.mts`, the same measurement the procgen
  *    invariant makes).
  * 3. **The instrument, controlled on every park**: a fold and a hole made in
@@ -95,7 +96,7 @@ for (const doc of docs) {
     worstCos = Math.min(worstCos, b.worstCos);
     const ok = b.pieces === 1 && b.open === 0 && b.crowded === 0 && b.folded === 0;
     console.log(
-      `  seed ${String(doc.seed).padStart(2)} ${b.name.padEnd(13)} ${ok ? 'ok  ' : 'FAIL'} ${b.triangles} triangles, ${b.pieces} piece, ${b.open} open, ` +
+      `  seed ${String(doc.seed).padStart(2)} ${b.name.padEnd(17)} ${ok ? 'ok  ' : 'FAIL'} ${b.triangles} triangles, ${b.pieces} piece, ${b.open} open, ` +
         `${b.crowded} crowded, ${b.folded} folded, least face cosine ${b.worstCos.toFixed(3)}`,
     );
     if (!ok) {

@@ -4,15 +4,16 @@
  * import, so a park is only that park in a fresh process). Writes a JSON
  * document to `OUT`.
  *
- * Measures the park that was built: each crossing's drawn `shell` mesh, by the
- * one owner of the measurement (`scripts/lib/bridge-shell-measure.mts`), with
- * that measurement's controls run on the park's first bridge.
+ * Measures the park that was built: each crossing's drawn `shell` mesh, and
+ * its far level `shell-far` (`src/world/train/bridgeLod.ts`), by the one owner
+ * of the measurement (`scripts/lib/bridge-shell-measure.mts`), with that
+ * measurement's controls run on the park's first bridge.
  */
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
 import { Mesh } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
-import { bridgeShellModel } from '../src/art/models/bridgeShell.ts';
+import { bridgeShellFarModel, bridgeShellModel } from '../src/art/models/bridgeShell.ts';
 import { controlTheShellInstrument, measureBentShell, type ShellReading } from './lib/bridge-shell-measure.mts';
 
 export interface BridgeShellDocument {
@@ -26,23 +27,30 @@ const OUT = process.env['OUT'];
 if (!OUT) throw new Error('measure-bridge-shell: set OUT to the file to write');
 const park = buildHeadlessPark();
 const train = park.world.train;
-const modelPosition = bridgeShellModel().getAttribute('position');
+const levels = [
+  { mesh: 'shell', suffix: '', model: bridgeShellModel().getAttribute('position') },
+  { mesh: 'shell-far', suffix: ' far', model: bridgeShellFarModel().getAttribute('position') },
+] as const;
 const bridges: BridgeShellDocument['bridges'][number][] = [];
 const missing: string[] = [];
 let control: BridgeShellDocument['control'] = null;
 train.crossings.forEach((crossing, k) => {
-  const name = `bridge-${crossing.railDistance.toFixed(1)}`;
+  const group = `bridge-${crossing.railDistance.toFixed(1)}`;
   const bridge = train.bridges[k];
-  const shell = train.group.getObjectByName(name)?.getObjectByName('shell');
-  const position = shell instanceof Mesh ? shell.geometry.getAttribute('position') : undefined;
-  const index = shell instanceof Mesh ? shell.geometry.getIndex() : null;
-  if (!bridge || !position || !index || !modelPosition || position.count !== modelPosition.count) {
-    missing.push(name);
-    return;
+  for (const level of levels) {
+    const name = group + level.suffix;
+    const shell = train.group.getObjectByName(group)?.getObjectByName(level.mesh);
+    const position = shell instanceof Mesh ? shell.geometry.getAttribute('position') : undefined;
+    const index = shell instanceof Mesh ? shell.geometry.getIndex() : null;
+    const modelPosition = level.model;
+    if (!bridge || !position || !index || !modelPosition || position.count !== modelPosition.count) {
+      missing.push(name);
+      continue;
+    }
+    const indices = Array.from(index.array as ArrayLike<number>);
+    bridges.push({ name, triangles: indices.length / 3, ...measureBentShell(position, indices, modelPosition, bridge.bend) });
+    if (level.mesh === 'shell') control ??= controlTheShellInstrument(position, indices, modelPosition, bridge.bend);
   }
-  const indices = Array.from(index.array as ArrayLike<number>);
-  bridges.push({ name, triangles: indices.length / 3, ...measureBentShell(position, indices, modelPosition, bridge.bend) });
-  control ??= controlTheShellInstrument(position, indices, modelPosition, bridge.bend);
 });
 const document: BridgeShellDocument = { seed: Number(process.env['LGP_SEED'] ?? 'NaN'), bridges, missing, control };
 writeFileSync(OUT, JSON.stringify(document));

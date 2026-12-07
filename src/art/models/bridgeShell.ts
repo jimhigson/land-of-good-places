@@ -12,10 +12,17 @@
  * bridge: masonry whose stones are geometry, and whose faces read as dressed
  * stone rather than flat paint. The per-stone tone is the mesh's own vertex
  * colour.
+ *
+ * **And its far level** (`bridge-far` in the same file): the envelope of the
+ * same masonry, flat, with the stones baked into a colour map and a normal map
+ * from the model up close by the same build script, laid out so they land
+ * where the near model's stones are. `src/world/train/bridgeLod.ts` chooses
+ * between the two by how much of the picture a bridge fills.
  */
 import {
   BufferAttribute,
   BufferGeometry,
+  ClampToEdgeWrapping,
   RepeatWrapping,
   SRGBColorSpace,
   Texture,
@@ -28,6 +35,8 @@ import { markShared, toonMaterial } from '../style/materials';
 
 /** The node the bridge is named in the `.glb`. */
 const NODE = 'bridge';
+/** The node its far level is named in. */
+const FAR_NODE = 'bridge-far';
 
 let bytesCache: ArrayBuffer | null = null;
 const bytes = (): ArrayBuffer => (bytesCache ??= base64ToArrayBuffer(BRIDGE_SHELL_GLB_BASE64));
@@ -47,12 +56,25 @@ let modelCache: BufferGeometry | null = null;
  * colour keeps its three channels of tone.
  */
 export function bridgeShellModel(): BufferGeometry {
-  if (modelCache) return modelCache;
-  const part = readGlbParts(bytes()).get(NODE);
-  if (!part) throw new Error(`bridgeShell: the bridge .glb has no '${NODE}' node.`);
-  if (part.quaternion.w !== 1) throw new Error(`bridgeShell: the '${NODE}' node is rotated; the model must be authored in place.`);
-  const steps = readGlbNodeExtras(bytes(), NODE)['texcoordSteps'];
-  if (typeof steps !== 'number' || !(steps > 0)) throw new Error(`bridgeShell: the '${NODE}' node has no texcoordSteps.`);
+  return (modelCache ??= readModel(NODE));
+}
+
+let farModelCache: BufferGeometry | null = null;
+/**
+ * **The far level's geometry**, in the same frame as {@link bridgeShellModel}
+ * and packed the same way, its texture coordinates into its own atlas. Its
+ * colour channels are white: the stones' tone is in the atlas.
+ */
+export function bridgeShellFarModel(): BufferGeometry {
+  return (farModelCache ??= readModel(FAR_NODE));
+}
+
+function readModel(name: string): BufferGeometry {
+  const part = readGlbParts(bytes()).get(name);
+  if (!part) throw new Error(`bridgeShell: the bridge .glb has no '${name}' node.`);
+  if (part.quaternion.w !== 1) throw new Error(`bridgeShell: the '${name}' node is rotated; the model must be authored in place.`);
+  const steps = readGlbNodeExtras(bytes(), name)['texcoordSteps'];
+  if (typeof steps !== 'number' || !(steps > 0)) throw new Error(`bridgeShell: the '${name}' node has no texcoordSteps.`);
   const packed = part.geometry;
   const position = packed.getAttribute('position');
   const uv = packed.getAttribute('uv');
@@ -88,8 +110,7 @@ export function bridgeShellModel(): BufferGeometry {
   model.setAttribute('fan', new BufferAttribute(fan, 1));
   model.setIndex(index);
   model.computeBoundingSphere();
-  modelCache = markShared(model);
-  return modelCache;
+  return markShared(model);
 }
 
 /** The skeleton hash the model was built from (`check:bridge-shell` compares it with the game's). */
@@ -105,14 +126,14 @@ export function bridgeShellSkeletonSha(): string {
  * (the Node checks) there is nothing to decode with, and the bridge is drawn
  * untextured, which nothing there looks at.
  */
-function imageTexture(name: string, colour: boolean): Texture | null {
+function imageTexture(name: string, colour: boolean, tiles = true): Texture | null {
   const image = readGlbImages(bytes()).get(name);
   if (!image) throw new Error(`bridgeShell: the bridge .glb has no '${name}' image.`);
   if (typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
   const url = URL.createObjectURL(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }));
   const texture = new TextureLoader().load(url, () => URL.revokeObjectURL(url));
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
+  texture.wrapS = tiles ? RepeatWrapping : ClampToEdgeWrapping;
+  texture.wrapT = tiles ? RepeatWrapping : ClampToEdgeWrapping;
   // glTF's UVs run `v` down from the image's top row: no flip.
   texture.flipY = false;
   if (colour) texture.colorSpace = SRGBColorSpace;
@@ -133,4 +154,19 @@ export function bridgeShellMaterial(): Material {
     }),
   );
   return materialCache;
+}
+
+let farMaterialCache: Material | null = null;
+/** The far level's stone: its baked colour and normal maps, nothing per vertex. */
+export function bridgeShellFarMaterial(): Material {
+  if (farMaterialCache) return farMaterialCache;
+  const colour = imageTexture('bridge-far-colour', true, false);
+  const normal = imageTexture('bridge-far-normal', false, false);
+  farMaterialCache = markShared(
+    toonMaterial(0xffffff, {
+      ...(colour ? { map: colour } : {}),
+      ...(normal ? { normalMap: normal, normalScale: [1, -1] as const } : {}),
+    }),
+  );
+  return farMaterialCache;
 }

@@ -27,7 +27,8 @@ import {
   type BridgeShape,
 } from './bridgeShape';
 import { bendGeometry, bridgeBend, type BridgeBend } from './bridgeDeform';
-import { bridgeShellMaterial, bridgeShellModel } from '../../art/models/bridgeShell';
+import { bridgeShellFarMaterial, bridgeShellFarModel, bridgeShellMaterial, bridgeShellModel } from '../../art/models/bridgeShell';
+import { addBridgeLevels } from './bridgeLod';
 import type { MovingPlatform } from '../building/surfaces';
 
 export {
@@ -278,6 +279,8 @@ export interface BuiltBridges {
   readonly guardRails: readonly BridgeWall[];
   /** Every bridge's tunnel masonry — vault slices and abutment faces — ready for `collision.addBox`. */
   readonly vaults: readonly BridgeVault[];
+  /** Takes every bridge out of the level-of-detail choice (`bridgeLod.ts`) — for the train's `dispose`. */
+  readonly forgetLevels: () => void;
 }
 
 /**
@@ -337,6 +340,7 @@ export function buildBridges(
   const platforms: MovingPlatform[] = [];
   const guardRails: BridgeWall[] = [];
   const vaults: BridgeVault[] = [];
+  const forget: (() => void)[] = [];
 
   // One footprint per crossing, same order — the single owner of every
   // ground-plane number below. A `null` entry is a crossing the real,
@@ -362,10 +366,14 @@ export function buildBridges(
     platforms.push(built.platform);
     guardRails.push(...built.walls);
     vaults.push(...built.vaults);
+    forget.push(built.forgetLevels);
     group.add(built.group);
   }
 
-  return { group, bridges, platforms, guardRails, vaults };
+  const forgetLevels = (): void => {
+    for (const f of forget.splice(0)) f();
+  };
+  return { group, bridges, platforms, guardRails, vaults, forgetLevels };
 }
 
 /** Length of one parapet collision wall segment, metres. */
@@ -381,6 +389,7 @@ interface OneBridge {
   readonly walls: BridgeWall[];
   readonly vaults: BridgeVault[];
   readonly group: Group;
+  readonly forgetLevels: () => void;
 }
 
 /** One crossing's bend: its shape on the planet. */
@@ -418,6 +427,18 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
   shell.castShadow = true;
   shell.receiveShadow = true;
   bridgeGroup.add(shell);
+  // And its far level, bent the same way: drawn instead of the model up close
+  // once the bridge is small in the picture (`bridgeLod.ts`), hidden until a
+  // frame chooses it. Never both at once, which the coplanar sweep — blind to
+  // `visible` — is told (`shownAlone`).
+  const far = new Mesh(bendGeometry(bridgeShellFarModel(), bend), bridgeShellFarMaterial());
+  far.name = 'shell-far';
+  far.castShadow = true;
+  far.receiveShadow = true;
+  bridgeGroup.add(far);
+  shell.userData['shownAlone'] = { set: bridgeGroup.name, member: 'near' };
+  far.userData['shownAlone'] = { set: bridgeGroup.name, member: 'far' };
+  const forgetLevels = addBridgeLevels(shell, far);
 
   // --- collision: the parapet/spandrel walls -------------------------------
   // Only where the hump stands more than a step above the ground beside it
@@ -627,5 +648,5 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
     },
   };
 
-  return { bridge, platform, walls, vaults, group: bridgeGroup };
+  return { bridge, platform, walls, vaults, group: bridgeGroup, forgetLevels };
 }

@@ -271,6 +271,8 @@ export class ParkTrain implements GameSystem, TrainService {
   readonly bridges: readonly Bridge[] = [];
   /** Every bridge's own deck and ramp treads — folded into {@link platforms}. */
   private readonly bridgePlatforms: readonly MovingPlatform[] = [];
+  /** Takes the bridges out of the level-of-detail choice (`bridgeLod.ts`). */
+  private readonly forgetBridgeLevels: () => void = () => {};
 
   /**
    * The first-person view from the player's seat (Decision 4 C2), built on
@@ -446,6 +448,7 @@ export class ParkTrain implements GameSystem, TrainService {
     });
     this.bridges = built.bridges;
     this.bridgePlatforms = built.platforms;
+    this.forgetBridgeLevels = built.forgetLevels;
     this.group.add(built.group);
     for (const rail of built.guardRails) {
       // A masonry parapet/spandrel wall: solid from the ground (blocks a
@@ -913,6 +916,7 @@ export class ParkTrain implements GameSystem, TrainService {
 
   dispose(): void {
     setTrainService(null);
+    this.forgetBridgeLevels();
     this.track.dispose();
     this.puffs.dispose();
   }

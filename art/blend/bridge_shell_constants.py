@@ -129,6 +129,43 @@ CHORD_TOLERANCE = 0.001
 TEXTURE_METRES = 2.0
 TEXTURE_SIZE = 512
 
+# --- the far level -------------------------------------------------------------
+#: The bridge seen small — from a ride, or the camera pulled right out — is
+#: drawn as its envelope: flat faces, the same stones baked into a colour map
+#: and a normal map from the model up close (``bridge_shell_build.py``, part 6),
+#: so the stones line up exactly at the switch. Its silhouette is still
+#: geometry: the arch, the coping line and the ramps, each within this of the
+#: skeleton's own (a quarter of a pixel where the game switches to it,
+#: ``bridgeLod.ts``)...
+FAR_CHORD_TOLERANCE = 0.01
+#: ...and no straight run of it longer than the model up close has (a course
+#: stone), so the game bends it onto a curving crossing at least as finely.
+FAR_RING_STEP = STONE_LENGTH
+#: Its atlas: width × height in texels, and the gap kept between islands (the
+#: bake fills half of it outward, so a mip level or two never bleeds).
+FAR_TEXTURE_SIZE = (1024, 512)
+FAR_PAD_TEXELS = 8
+#: Surfaces nobody sees get a sliver of the atlas: the masonry below the
+#: ground (more than ``FAR_BURIED_MARGIN`` under it) squashed to this share of
+#: its height; the road bed under the paving and the buried foundation to this
+#: share of their size; the ramp ends' caps to this.
+FAR_BURIED_MARGIN = 0.05
+FAR_BURIED_SCALE = 0.1
+FAR_HIDDEN_SCALE = 0.05
+FAR_CAP_SCALE = 0.5
+#: The bake: rays start this far outside the flat surface and look this far in
+#: — past the deepest groove (8 cm, ``off_envelope_mm``), never as far as the
+#: other face of the thinnest wall — at this many samples a texel. Each island
+#: is extended outward by ``FAR_BAKE_MARGIN`` texels, well past the gap between
+#: islands, so the smaller mip levels a far bridge is drawn with never fetch
+#: the empty atlas.
+FAR_BAKE_OUT = 0.02
+FAR_BAKE_REACH = 0.15
+FAR_BAKE_SAMPLES = 4
+FAR_BAKE_MARGIN = 64
+#: Its texture coordinates span one atlas, so its 16-bit steps can be finer.
+FAR_TEXCOORD_STEPS = 16384
+
 # --- how the .glb is packed (bridge_shell_export.py) ---------------------------
 #: The model ships inside the game's boot set (``check:boot-chunk``, 5 MiB for
 #: everything before she can play), so the file is packed tight:

@@ -118,14 +118,15 @@ export type LodMode = 'auto' | 'off' | 'low';
  * `?crowdLod=off` (or `low`, or `auto`) on any URL sets the mode at boot: the
  * same build, the same seed, the same spot, with the far level never or
  * always chosen. A URL a developer types, in the spirit of `?perf=1`; a
- * headless check has no `location` and is always `auto`.
+ * headless check has no `location` and is always `auto`. `param` names another
+ * key for another thing's levels (`?bridgeLod=`, `world/train/bridgeLod.ts`).
  */
-function modeFromUrl(): LodMode {
+export function lodModeFromUrl(param = 'crowdLod'): LodMode {
   if (typeof location === 'undefined') return 'auto';
-  const asked = new URLSearchParams(location.search).get('crowdLod');
+  const asked = new URLSearchParams(location.search).get(param);
   return asked === 'off' || asked === 'low' ? asked : 'auto';
 }
-let lodMode: LodMode = modeFromUrl();
+let lodMode: LodMode = lodModeFromUrl();
 
 /**
  * The mode in force. `off` is the engine as it was before levels of detail:
@@ -149,9 +150,19 @@ export function setLodMode(mode: LodMode): void {
  * {@link projectedShare}) should use, given the one it has.
  */
 export function nextLodLevel(current: number, share: number): number {
-  if (lodMode !== 'auto') return lodMode === 'off' ? LOD_FULL : LOD_LOW;
-  if (share > LOD_FULL_ABOVE_SHARE) return LOD_FULL;
-  if (share < LOD_LOW_BELOW_SHARE) return LOD_LOW;
+  return lodLevelBetween(current, share, LOD_FULL_ABOVE_SHARE, LOD_LOW_BELOW_SHARE, lodMode);
+}
+
+/**
+ * The same choice with the thresholds and the mode given — for a thing whose
+ * far level is not the crowd's (the railway bridge, `world/train/bridgeLod.ts`).
+ * Full detail above `fullAbove`, the far level below `lowBelow`, and between
+ * the two whatever it had.
+ */
+export function lodLevelBetween(current: number, share: number, fullAbove: number, lowBelow: number, mode: LodMode): number {
+  if (mode !== 'auto') return mode === 'off' ? LOD_FULL : LOD_LOW;
+  if (share > fullAbove) return LOD_FULL;
+  if (share < lowBelow) return LOD_LOW;
   return current;
 }
 

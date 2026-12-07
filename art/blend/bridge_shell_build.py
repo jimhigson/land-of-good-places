@@ -44,6 +44,14 @@ each crossing (``src/world/train/bridgeDeform.ts``); nothing here knows a park.
 4. **Surface.** Metric UVs that run continuously along the bridge (the coping
    unrolls over its top so the grain wraps it), a per-stone tone in vertex
    colour, a tiling grain texture and a tiling normal map over everything.
+5. **Its far level** (``bridge-far``, section 6). The same envelope, thinned to
+   ``FAR_CHORD_TOLERANCE``, with the bend's seams and the coping's steps where
+   the model up close has them, so it keeps the silhouette — the arch ring,
+   the coping line, the ramps — as geometry and is one closed piece. Its
+   surface is the same unrolling (``Unroll``) packed into one atlas, and the
+   model up close is baked onto it in Cycles: the stones' colour, and their
+   relief as a normal map. Built in this one run from the model it was baked
+   from, so the two can never drift.
 """
 
 import hashlib
@@ -281,7 +289,7 @@ def point_off_segment(p, a, b):
     return math.sqrt(sum((ap[i] - ab[i] * t) ** 2 for i in range(3)))
 
 
-def thin_rings(sk, steps, span_slots):
+def thin_rings(sk, steps, span_slots, tolerance, longest):
     """The skeleton's rings the sweep actually needs, for the section points
     ``span_slots`` inside the span (all twelve outside it).
 
@@ -289,9 +297,9 @@ def thin_rings(sk, steps, span_slots):
     span, under a millimetre apart where the arch stands vertical at the
     springing. A ring is dropped wherever every point asked about, carried
     straight between the rings either side that are kept, stays within
-    ``CHORD_TOLERANCE`` of where the skeleton puts it; and no two kept rings
-    are further apart than the game's own parapet pieces
-    (``PARAPET_RING_STEP``).
+    ``tolerance`` of where the skeleton puts it; and no two kept rings are
+    further apart than ``longest`` — for the model up close, the game's own
+    parapet pieces (``PARAPET_RING_STEP``).
 
     Always kept: the ends, the tunnel walls (the bend's seams), every coping
     step, and the crown — and the rest is chosen outward from the crown on
@@ -311,7 +319,7 @@ def thin_rings(sk, steps, span_slots):
         return section(sk, alongs[i], "in" if abs(mid) < span else "out")
 
     def fits(i, j):
-        if abs(alongs[j] - alongs[i]) > C.PARAPET_RING_STEP + 1e-9:
+        if abs(alongs[j] - alongs[i]) > longest + 1e-9:
             return False
         lo, hi = min(i, j), max(i, j)
         mid = 0.5 * (alongs[lo] + alongs[hi])
@@ -319,7 +327,7 @@ def thin_rings(sk, steps, span_slots):
         slots = span_slots if abs(mid) < span else range(SLOTS)
         for k in range(lo + 1, hi):
             p = sec(k, mid)
-            if any(point_off_segment(p[s], a[s], b[s]) > C.CHORD_TOLERANCE for s in slots):
+            if any(point_off_segment(p[s], a[s], b[s]) > tolerance for s in slots):
                 return False
         return True
 
@@ -335,7 +343,7 @@ def thin_rings(sk, steps, span_slots):
     return [alongs[i] for i in sorted(keep)]
 
 
-def mesh_alongs(sk):
+def mesh_alongs(sk, tolerance=C.CHORD_TOLERANCE, longest=C.PARAPET_RING_STEP):
     """Every ring the sweep is built through, and which of them are only the
     soffit's.
 
@@ -353,8 +361,8 @@ def mesh_alongs(sk):
         for side in (0, 1):
             if sk.coped[side][k - 1] != sk.coped[side][k]:
                 steps.add(round(sk.pline[k]["along"], 6))
-    full = thin_rings(sk, steps, range(P_BAND_O_P, P_FOOT_M))
-    arch = thin_rings(sk, steps, (P_FOOT_P, P_FOOT_M))
+    full = thin_rings(sk, steps, range(P_BAND_O_P, P_FOOT_M), tolerance, longest)
+    arch = thin_rings(sk, steps, (P_FOOT_P, P_FOOT_M), tolerance, longest)
     out = []
     for a in full:
         if round(a, 6) in steps:
@@ -400,8 +408,8 @@ def section(sk, a, variant):
     return out
 
 
-def build_envelope(sk):
-    alongs, steps, soffit_only = mesh_alongs(sk)
+def build_envelope(sk, tolerance=C.CHORD_TOLERANCE, longest=C.PARAPET_RING_STEP):
+    alongs, steps, soffit_only = mesh_alongs(sk, tolerance, longest)
     span = sk.span
     verts = []
     kinds = []  # per face: (kind, side)
@@ -1692,6 +1700,69 @@ OUTER_CHAIN = {"flank", "band_o", "top", "band_i", "inner"}
 INTRADOS_CHAIN = {"soffit", "abutment"}
 
 
+class Unroll:
+    """The bridge's surface laid out flat, in metres — the one owner of it,
+    for the near model's tiling texture (``paint``) and the far level's atlas
+    (``far_atlas``) alike.
+
+    * **Outer run, per side**: up the flank, over the coping, down the inside
+      face to the road. ``v`` is distance along that profile (the flank's own
+      rise, then across the top, then down), ``u`` is along the bridge.
+    * **Intrados run**: up one pier inside the tunnel, over the barrel by arc
+      length, down the other pier. ``u`` is across the tunnel."""
+
+    def __init__(self, sk, lay):
+        self.sk, self.lay = sk, lay
+        self.frame = {}
+        self.tops = {}
+
+    def at(self, v):
+        """(along, across, rise) of a vertex, cached."""
+        got = self.frame.get(v)
+        if got is None:
+            x, y, z = b2g(v.co)
+            a, c = self.sk.project(x, z)
+            got = self.frame[v] = (a, c, self.sk.y_to_rise(x, y, z))
+        return got
+
+    def top_rises(self, a, side):
+        key = (round(a, 5), side)
+        got = self.tops.get(key)
+        if got is None:
+            sk = self.sk
+            sig = 1.0 if side == 0 else -1.0
+            ring = sk.ring_at(a)
+            top = sk.top_at(a, side)
+            xo, zo = sk.plan(ring, sig * sk.H)
+            xi, zi = sk.plan(ring, sig * sk.R)
+            got = self.tops[key] = (sk.y_to_rise(xo, top, zo), sk.y_to_rise(xi, top, zi))
+        return got
+
+    def outer(self, a, c, r, side):
+        H, R = self.sk.H, self.sk.R
+        sig = 1.0 if side == 0 else -1.0
+        r_out, r_in = self.top_rises(a, side)
+        w = sig * c
+        r_top = lerp(r_out, r_in, (H - w) / (H - R))
+        d_outer, d_inner, d_top = abs(w - H), abs(w - R), abs(r - r_top)
+        if d_outer <= min(d_top, d_inner):
+            v = r
+        elif d_top <= d_inner:
+            v = r_out + (H - w)
+        else:
+            v = r_out + (H - R) + (r_in - r)
+        return sig * a, v
+
+    def intrados(self, a, c, r):
+        lay, sk = self.lay, self.sk
+        if r > lay.spring:
+            s, d = lay.arch_param(a, r)
+            return c, lay.spring + sk.arc_half - s
+        if a >= 0:
+            return c, r
+        return c, 2 * lay.spring + 2 * sk.arc_half - r
+
+
 def paint(bm, sk, lay, names, stone, joint_verts):
     """UVs and colours, read off the envelope — called before the relief is
     pushed in, so the grooves carry the texture of the face they were cut in
@@ -1715,51 +1786,8 @@ def paint(bm, sk, lay, names, stone, joint_verts):
     kind_l = bm.faces.layers.int["kind"]
     side_l = bm.faces.layers.int["side"]
     M = C.TEXTURE_METRES
-    H, R = sk.H, sk.R
-    frame = {}
-    tops = {}
-
-    def at(v):
-        got = frame.get(v)
-        if got is None:
-            x, y, z = b2g(v.co)
-            a, c = sk.project(x, z)
-            got = frame[v] = (a, c, sk.y_to_rise(x, y, z))
-        return got
-
-    def top_rises(a, side):
-        key = (round(a, 5), side)
-        got = tops.get(key)
-        if got is None:
-            sig = 1.0 if side == 0 else -1.0
-            ring = sk.ring_at(a)
-            top = sk.top_at(a, side)
-            xo, zo = sk.plan(ring, sig * H)
-            xi, zi = sk.plan(ring, sig * R)
-            got = tops[key] = (sk.y_to_rise(xo, top, zo), sk.y_to_rise(xi, top, zi))
-        return got
-
-    def outer_uv(a, c, r, side):
-        sig = 1.0 if side == 0 else -1.0
-        r_out, r_in = top_rises(a, side)
-        w = sig * c
-        r_top = lerp(r_out, r_in, (H - w) / (H - R))
-        d_outer, d_inner, d_top = abs(w - H), abs(w - R), abs(r - r_top)
-        if d_outer <= min(d_top, d_inner):
-            v = r
-        elif d_top <= d_inner:
-            v = r_out + (H - w)
-        else:
-            v = r_out + (H - R) + (r_in - r)
-        return sig * a, v
-
-    def intrados_uv(a, c, r):
-        if r > lay.spring:
-            s, d = lay.arch_param(a, r)
-            return c, lay.spring + sk.arc_half - s
-        if a >= 0:
-            return c, r
-        return c, 2 * lay.spring + 2 * sk.arc_half - r
+    un = Unroll(sk, lay)
+    at, outer_uv, intrados_uv = un.at, un.outer, un.intrados
 
     tones = {sid: tone_of(lay, name) for sid, name in names.items()}
     mortar = srgb_to_linear(tuple(C.MORTAR_SHADE * x for x in C.STONE_PINK_DARK)) + (1.0,)
@@ -2045,6 +2073,185 @@ def verify(bm, sk, lay, envelope_bvh):
         "flipped_faces": flipped,
     }
 
+# =============================================================================
+# 6. The far level: the envelope, flat, the same stones baked into its maps.
+# =============================================================================
+
+
+def far_atlas(bm, sk, lay):
+    """UVs for the far level: every face its own place in one atlas, laid out
+    by the same unrolling the model up close is textured by (``Unroll``) — the
+    two outer runs one above the other, the intrados turned on its side under
+    them, and the faces nobody sees (``FAR_HIDDEN_SCALE``) beside it."""
+    uv = bm.loops.layers.uv.new("UVMap")
+    kind_l = bm.faces.layers.int["kind"]
+    side_l = bm.faces.layers.int["side"]
+    un = Unroll(sk, lay)
+    ground = min(min(r["ground"]) for r in sk.rings) - C.FAR_BURIED_MARGIN
+
+    def bury(r):
+        return r if r >= ground else ground + (r - ground) * C.FAR_BURIED_SCALE
+
+    placed = {}
+    for f in bm.faces:
+        kind = KINDS[f[kind_l]]
+        side = f[side_l]
+        for loop in f.loops:
+            a, c, r = un.at(loop.vert)
+            rb = bury(r)
+            if kind in OUTER_CHAIN:
+                island, (u, v) = ("outer", side), un.outer(a, c, rb, side)
+            elif kind in INTRADOS_CHAIN:
+                iu, iv = un.intrados(a, c, rb)
+                island, (u, v) = ("intrados",), (iv, -iu)  # on its side
+            elif kind == "cap":
+                island, (u, v) = ("cap", 1 if a > 0 else 0), (c * C.FAR_CAP_SCALE, rb * C.FAR_CAP_SCALE)
+            else:  # the road bed, the foundation
+                island, (u, v) = (kind,), (a * C.FAR_HIDDEN_SCALE, c * C.FAR_HIDDEN_SCALE)
+            placed[loop] = (island, u, v)
+    box = {}
+    for island, u, v in placed.values():
+        b = box.setdefault(island, [u, u, v, v])
+        b[0], b[1], b[2], b[3] = min(b[0], u), max(b[1], u), min(b[2], v), max(b[3], v)
+    rows = [[("outer", 0)], [("outer", 1)], [("intrados",), ("bed",), ("foundation",), ("cap", 0), ("cap", 1)]]
+    rows = [[i for i in row if i in box] for row in rows]
+    rows = [row for row in rows if row]
+    if set(box) != {i for row in rows for i in row}:
+        raise RuntimeError(f"far_atlas: an island with no place: {sorted(set(box) - {i for row in rows for i in row})}")
+    TW, TH = C.FAR_TEXTURE_SIZE
+    P = C.FAR_PAD_TEXELS
+    width = lambda i: box[i][1] - box[i][0]  # noqa: E731
+    height = lambda i: box[i][3] - box[i][2]  # noqa: E731
+    scale = min(
+        min((TW - (len(row) + 1) * P) / sum(width(i) for i in row) for row in rows),
+        (TH - (len(rows) + 1) * P) / sum(max(height(i) for i in row) for row in rows),
+    )
+    origin = {}
+    y = TH - P
+    for row in rows:
+        y -= max(height(i) for i in row) * scale
+        x = P
+        for i in row:
+            origin[i] = (x, y)
+            x += width(i) * scale + P
+        y -= P
+    for loop, (island, u, v) in placed.items():
+        x0, y0 = origin[island]
+        loop[uv].uv = ((x0 + (u - box[island][0]) * scale) / TW, (y0 + (v - box[island][2]) * scale) / TH)
+    return scale
+
+
+def far_level(sk, lay, near_obj, mat_near):
+    """The far level, built, unwrapped and baked from the model up close
+    (``near_obj``), as the object ``bridge-far``: one closed piece, the bend's
+    seams and the coping's steps where the model up close has them."""
+    verts, faces, kinds, alongs, steps = build_envelope(sk, C.FAR_CHORD_TOLERANCE, C.FAR_RING_STEP)
+    bm = make_bmesh(verts, faces, kinds)
+    for a in sk.bend_seams["along"]:
+        for along in sorted({a, -a}):
+            cut(bm, list(bm.faces), g2b((along, 0.0, 0.0)), g2b((1.0, 0.0, 0.0)))
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=SNAP)
+    bm = canonical(bm)
+    texels = far_atlas(bm, sk, lay)
+    col = bm.loops.layers.float_color.new("Color")
+    for f in bm.faces:
+        for loop in f.loops:
+            loop[col] = (1.0, 1.0, 1.0, 1.0)
+    bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
+    bm.normal_update()
+    smooth_by_angle(bm, math.radians(SHARP_ANGLE))
+    report = shell_report(bm)
+    print("FAR", json.dumps(report), "rings", len(alongs), "texels per metre", round(texels, 1))
+    if report["boundary"] or report["multi"]:
+        raise RuntimeError(f"far level: not one closed shell: {report}")
+    pos = lambda co: (round(co.x, 6), round(co.y, 6), round(co.z, 6))  # noqa: E731
+    for seq, where in (
+        (bm.verts, lambda v: pos(v.co)),
+        (bm.edges, lambda e: sorted(pos(v.co) for v in e.verts)),
+        (bm.faces, lambda f: sorted(pos(v.co) for v in f.verts)),
+    ):
+        rank = {el: i for i, el in enumerate(sorted(seq, key=where))}
+        seq.sort(key=lambda el, rank=rank: rank[el])
+    geometry = geometry_sha(bm)
+    tris = sum(len(f.verts) - 2 for f in bm.faces)
+    mesh = bpy.data.meshes.new("bridge-far")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("bridge-far", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj["skeletonSha256"] = near_obj["skeletonSha256"]
+    obj["geometrySha256"] = geometry
+    ca = mesh.color_attributes
+    ca.active_color = ca["Color"]
+    ca.render_color_index = ca.active_color_index
+    mat, colour, normal = far_material()
+    mesh.materials.append(mat)
+    bake_far(near_obj, obj, mat, colour, normal)
+    print("BRIDGE-FAR triangles", tris, "geometry", geometry[:12])
+    return obj
+
+
+def far_material():
+    """The far level's material: its own baked colour and normal map."""
+    TW, TH = C.FAR_TEXTURE_SIZE
+    colour = bpy.data.images.new("bridge-far-colour", TW, TH, alpha=False)
+    normal = bpy.data.images.new("bridge-far-normal", TW, TH, alpha=False)
+    normal.colorspace_settings.name = "Non-Color"
+    mat = bpy.data.materials.new("bridge-far")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Roughness"].default_value = 1.0
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = colour
+    tex.name = "far-colour"
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    ntex = nt.nodes.new("ShaderNodeTexImage")
+    ntex.image = normal
+    ntex.name = "far-normal"
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.uv_map = "UVMap"
+    nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat, colour, normal
+
+
+def bake_far(near_obj, far_obj, mat, colour, normal):
+    """Bake the model up close onto the far level: the stones' colour (tone,
+    mortar and grain) and their relief as a tangent-space normal map, rays cast
+    in from just outside the flat surface (``FAR_BAKE_OUT``, ``FAR_BAKE_REACH``)."""
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = C.FAR_BAKE_SAMPLES
+    scene.cycles.use_denoising = False
+    scene.cycles.seed = 0
+    bake = scene.render.bake
+    bake.use_selected_to_active = True
+    bake.cage_extrusion = C.FAR_BAKE_OUT
+    bake.max_ray_distance = C.FAR_BAKE_REACH
+    bake.margin = C.FAR_BAKE_MARGIN
+    bake.margin_type = "EXTEND"
+    bake.target = "IMAGE_TEXTURES"
+    bake.use_clear = True
+    for o in scene.objects:
+        o.select_set(False)
+    near_obj.select_set(True)
+    far_obj.select_set(True)
+    bpy.context.view_layer.objects.active = far_obj
+    nodes = mat.node_tree.nodes
+    nodes.active = nodes["far-colour"]
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"})
+    nodes.active = nodes["far-normal"]
+    bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT")
+    for img in (colour, normal):
+        path = os.path.join(C.OUT_DIR, f"{img.name}.png")
+        img.filepath_raw = path
+        img.file_format = "PNG"
+        img.save()
+        img.filepath = path
+
+
 #: What the triangles are spent on, named as the stonework is described to
 #: people: the feature a stone belongs to, or the plain surface a face is.
 FEATURE = {
@@ -2205,6 +2412,8 @@ def main():
         if STAGE == "all":
             print("FEATURES", json.dumps(feature_report(mesh, lay, names)))
         print("BRIDGE", sk.name, "triangles", tris, "skeleton", obj["skeletonSha256"][:12], "geometry", geometry[:12])
+        if STAGE == "all":
+            far_level(sk, lay, obj, mat)
     out = os.path.join(C.OUT_DIR, "bridge.blend")
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print("SAVED", out)
