@@ -52,7 +52,17 @@ carry per-bridge coping ends. Scratch instrument `scripts/tmp-parapet-fit.mts`
   the lift from the model's coping (0.2 m up/down on the stretches above);
   drawn == collider; was the branch's earlier state; 0 folds.
 
+check:collider-fit on option A: **FAILS** — `WORSE top|bridge parapet: 0.280 m,
+baseline 0.23 m — seed 5 (18.7, -44.0)` (along −15.6, side +1: today's
+collider is coped there, the model's coping ends at −14.75, so the drawn top
+is ~0.2 m under the collider). Four bridge keys got better (BASELINE LOOSE:
+place/placeOne abutment within tolerance, placeOne parapet 0.412 vs 1.13,
+side parapet 0.162 vs 0.25) — re-take once nothing is worse. STOPPED here per
+the coordinator's instruction; no collider changed.
+
 Not yet run: test:procgen, full check, build; draft PR; preview; frame time.
+Dev server :5867 killed; ../bridge-control removed (recreate with
+`git worktree add --detach ../bridge-control origin/main` + pnpm install).
 Scratch (untracked, never commit): `scripts/tmp-{bridge-census,parapet-fit,
 tri-probe,shots,...}.mts`; main control worktree `../bridge-control`.
 
