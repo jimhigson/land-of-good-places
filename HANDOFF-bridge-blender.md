@@ -31,6 +31,16 @@ for and then dropped before any of it was written. So:
   vs main 1.13 it is still lower. Parsed compare: only `top|bridge parapet`
   raised.
 - Merged origin/main #889 (ab626543); chain step sets = main + check:bridge-shell.
+- **CI shard 6 red: `check:boot-chunk` boot set 5671 KB > 5120 KB budget.**
+  Main is 4017 KB; `bridgeShellGlb.ts` (base64) is 1684 KB of the boot set.
+  The model must come down to ≲ 1000 KB base64 (≈ 750 KB binary) to fit
+  with headroom. Plan (in progress): export post-process writes POSITION
+  int16 (node translation/scale), TEXCOORD_0 int16 (quantum in node extras +
+  KHR_texture_transform), drops NORMAL (each copy's smoothing fan id rides in
+  COLOR_0's alpha; `bendGeometry` groups by (point, fan)), images WebP.
+  Estimated 1293 KB → ~760 KB binary → boot ≈ 4970 KB.
+- Local `check:deep-links` timed out twice (120 s) while I was running heavy
+  measurements alongside: rerun alone before believing it.
 - **Local runs must use Node 26**: `fnm exec --using=26.14.0 pnpm run …`
   (default node is 25 and `check:node` fails the chain at once).
 
