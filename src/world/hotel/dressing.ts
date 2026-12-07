@@ -24,6 +24,7 @@ import { ART } from '../../art/style/artPalette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { BED_MATTRESS_TOP } from '../../art/models/hotelAssets';
+import { BEDSIDE_TABLE_HALF_X, BEDSIDE_TABLE_HALF_Z } from './layout';
 
 
 /**
@@ -1538,12 +1539,33 @@ export function seaweed(seed: number, scale = 1): Group {
   return group;
 }
 
-/** A bedside table with a crystal lamp on it. Front on +Z. */
-export function bedsideTable(): Group {
+/**
+ * **A bedside table with a crystal lamp on it**, and the meshes it is solid
+ * as (`PropPlan.drawn`): the table, the lamp's stem and the crystal. Front on
+ * +Z, {@link BEDSIDE_TABLE_HALF_X} by {@link BEDSIDE_TABLE_HALF_Z} either
+ * side of its middle.
+ *
+ * The crystal is drawn as a glow (`glowCrystal`, a decal: it casts no
+ * shadow) but she can see it, so it is solid too: as a stack of turned
+ * squares that holds it and follows its point (`crystalTiers` in `place.ts`).
+ * Without it a jump carried her legs through the lamp (#870's review: 52 of
+ * 180 run-ups).
+ *
+ * The table's top is no floor for her: the lamp stands in its middle, and
+ * nowhere on it is she clear of the lamp (`roomOnTop` in `place.ts`), so she
+ * is held at the table's face.
+ *
+ * The collider used to be one disc 0.72 m across standing to the crystal's
+ * tip, 1.0 m, over a table drawn 0.5 m tall: its rim was a floor half a metre
+ * over the table, and from it, in the suite, a jump cleared the 2.2 m
+ * partition onto the bathroom nook's roof (#832, found on #854).
+ */
+export function bedsideTable(): { readonly model: Group; readonly solids: readonly Mesh[] } {
   const group = new Group();
   group.name = 'hotel.bedside';
 
-  const box = solid(new Mesh(new BoxGeometry(0.56, 0.5, 0.5), toonMaterial(PALETTE.woodLight)));
+  const box = solid(new Mesh(new BoxGeometry(BEDSIDE_TABLE_HALF_X * 2, 0.5, BEDSIDE_TABLE_HALF_Z * 2), toonMaterial(PALETTE.woodLight)));
+  box.name = 'hotel.bedside.table';
   box.position.y = 0.25;
   addOutline(box, 0.018);
   group.add(box);
@@ -1557,11 +1579,13 @@ export function bedsideTable(): Group {
   const stem = solid(
     new Mesh(new CylinderGeometry(0.05, 0.07, 0.18, 8), toonMaterial(PALETTE.liftFrame)),
   );
+  stem.name = 'hotel.bedside.stem';
   stem.position.y = 0.59;
   group.add(stem);
 
   const lamp = glowCrystal(PALETTE.markerLemon, 0.19);
+  lamp.name = 'hotel.bedside.lamp';
   lamp.position.y = 0.82;
   group.add(lamp);
-  return group;
+  return { model: group, solids: [box, stem, lamp] };
 }
