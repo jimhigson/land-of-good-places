@@ -377,7 +377,12 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "placeOne|bed 'westSouth' edge 3": 0.57, // seed 0 (576.5, -590.3)
   "placeOne|boundary pillar": 0.36, // seed 9 (-52.3, 86.0)
   "placeOne|boundary wall": 1.42, // seed 10 (60.4, -52.1)
-  "placeOne|bridge parapet": 0.42, // seed 9 (48.5, 36.8)
+  // Down from main's 1.13. Measured with the bridge's ramp toes sunk under
+  // the ground (#892): the worst is now the first, 0.39 m wall at a ramp's
+  // foot, where 22 of its 32 probes miss and the rest reach past the
+  // collider's end to the toe; the same solid reads 0.37 with the toe left
+  // lying on the grass, which check:coplanar refuses. Colliders unchanged.
+  "placeOne|bridge parapet": 0.68, // seed 0 (-60.9, -23.8)
   "placeOne|bus shelter post": 0.14, // seed 14 (-9.0, 74.4)
   "placeOne|bush": 1.24, // seed 10 (-37.3, -22.7)
   "placeOne|castle curtain wall": 0.74, // seed 5 (-50.6, -23.8)
