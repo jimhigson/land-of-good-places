@@ -28,6 +28,16 @@ final report is a **refactor plan**: target design, its few rules, what gets
 deleted, the order of steps, and what each step proves — backed by the
 prototype measurements, plain for Jim.
 
+Second requirement (Jim, 7 Dec): *"the physics engine port should include
+awareness that we want to look as if we used the new engine for the beginning,
+not bolted on as an after-thought"*. So the plan must have: no adapter keeping
+`CollisionWorld`'s API alive; old engine deleted (no flag, no legacy path at
+the end); colliders created where objects are built, from drawn meshes (not
+translated from circles/walls/boxes — the prototype's translation is only a
+measuring device); checks + headless sim on the same library through its API;
+names/docs/ARCHITECTURE.md written as if it was always so. Say which concepts
+disappear entirely and which survive as game rules.
+
 ## State
 
 - [x] 1 inventory (subagent, read-only; summary below)
