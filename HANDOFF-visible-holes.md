@@ -18,7 +18,9 @@ Audit data/scripts (never commit): `/private/tmp/claude-501/-Users-jim-dev-landO
 - [x] 7 castle porch butts deck; deck alcove floor has a hole = car floor outline (read off mesh); stones no bite. a31723e3
 - [x] before/after screenshots (vh/before, vh/after, vh/cmp-*.png), measurements, controls
 - [x] rebased on 676cba47 (CLAUDE.md only)
-- [ ] check, test:procgen, build; PR; CI green; report to Overseer
+- [x] check EXIT 0 (Node 26.14.0, second run), test:procgen 2418/2418 passed, build EXIT 0 (on a5a411a6)
+- [x] rebased on f1732f3e (#870, hotel only, no shared files); tsc + typecheck:test 0
+- [ ] PR; CI green; report to Overseer
 
 ## Findings
 
@@ -66,3 +68,5 @@ Side note: CLAUDE.md now says side-found bugs get an issue, not a fix. Dodgems p
   side|dodgems barrier 0.484 vs 0.51, side|fountain rim gone). Re-taken with `--print-baseline`: diff touches only
   dodgems barrier (place 0.25->0.24, placeOne 1.51->1.29, side 0.51->0.49) and fountain rim (side entry deleted,
   two example comments moved). Next: full `pnpm run check` again (steps after collider-fit never ran).
+- Final geometry re-measured (vh/s5_final, see-final.log): same see-through numbers as above, coplanar 405.
+  Dodgems re-shot in vh/after-final/: view-iso 361 px from the earlier after (identical), spawn live-animated.
