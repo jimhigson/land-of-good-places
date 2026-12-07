@@ -652,6 +652,21 @@ sha + fresh preview /spawn + one sentence + before/after 16-seed table.
   pinch guard. Landing now matches main to the mm. Both main and branch then
   fall off the engine on the 5th (higher) jump; main passes only because she
   stays in the train's path. Sweep of 0ec3d880 -> $S/sweep-onfoot.
+- 390751c0: a drifting slide (slideOff) ends each frame out of what its way
+  brushed (PATH_GRAZE): seed 1/2 riders (0.034/0.001 m into a child).
+- a3f10f02: pinch guard also refuses a push out of a lean-on into a body
+  (squeeze measure vs `squeezed`); at-from push refused only when she was in
+  nothing real. Clears #876 (seed 6 riders). 135/135 collision tests.
+- Sweep a3f10f02 ($S/sweep-riders): #876 #877 #878 all clear. Branch-only red:
+  "jumping on it" seeds 0, 1, 10 (falls off the engine; train then leaves).
+  Seed 10: the stair rule makes a spot beside the cab "clear" on foot; the
+  check puts her 5 cm up (in the air, no stair) and the cab shoves her off.
+  Tried "floors never above her feet" (no onFoot): still red, reverted.
+  Running: JUMP_TOP_INSET perturbation sweeps (0.07, 0.10) main vs branch
+  ($S/sweep-{m07,b07,m10,b10}, scripts/zz-ci.mts in both worktrees) to show
+  whether main's green is luck.
+- #870: local gates on 69a4dc24 all exit 0 (check 4014 s, procgen, build);
+  pushed 69a4dc24; CI pending.
 
 ## PAUSED 6 Dec (coordinator: fewer agents while Jim's questions are open)
 
