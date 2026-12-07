@@ -412,3 +412,9 @@ Root cause (measured, scratch roof-trap.mts / roof-hop.mts):
   (face outline + the strip's mouth edges, in the flank plane); every other loop identical. Before/after sheets
   (local build of f2763ee8): scratch haunch-before-after-inside.png, haunch-before-after-mouths.png. Cameras in
   scratch haunch-cams.json; best one: /view?camPos=24.60,-2.30,-27.00&camDir=-0.268,0.358,-0.894&seed=5
+
+## 7 Dec: DROPPED
+
+#820 was closed by Jim: "the current hole fix looks bad, just drop that effort altogether, it is a halfway kludge".
+Another agent is rebuilding the bridge in Blender as one closed shell. All work here has stopped, including the
+collider-fit (shard 18) fix. The branch is kept for reference; do not resume it.
