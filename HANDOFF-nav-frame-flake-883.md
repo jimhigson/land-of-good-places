@@ -32,9 +32,27 @@ if anything holds her, or if an arrival exists.
 Plus `NAV_FRAME_MUTATE=wait` (the navigator waits for its route before moving).
 It must go red on the set-off clause, which neither existing mutation exercised.
 
+## Proofs so far
+
+- Old check with cold phase padded to 336 frames (first tap on 337): CI's exact
+  line and trace `near, 3 m (3 m) 3/1`. New check, same padding: green.
+- Removing `markArrived` from the new check: the precondition throws.
+- A temporary `wait` mutation (navigator stands still while its route is
+  pending) went red, but only on `to the castle door 5/5`. Taps made while she
+  is still moving count as set off on momentum, so only standstill taps have
+  teeth. Not committed; worth filing as a coverage gap.
+
+## Other flakes seen under heavy local contention (16 burners + 8 runs, 14 cores)
+
+- CONTROL clause: first control tap counted 0.00 or 4.18 ms instead of ~32 ms.
+  Suspect: the instrument subtracts `GCProfiler` cost (wall clock) from thread
+  CPU time, and under contention a GC's wall cost swamps the call. Is it worse
+  with the fix? Batch `scratchpad/ab16` compares old and new under the same load.
+- Old setup once failed "came off the shelf (0 time(s))". Not yet seen on new.
+
 ## State
 
-- [ ] fix committed
+- [x] fix committed (b6ea1e06)
 - [ ] before/after rates
 - [ ] mutation red
 - [ ] check / test:procgen / build
