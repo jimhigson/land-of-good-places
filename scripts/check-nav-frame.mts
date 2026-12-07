@@ -542,6 +542,8 @@ interface TapTrace {
   readonly clear: boolean;
   setOff: number;
   routed: number;
+  /** Her own step on the tap's first frame, metres: her speed after it × dt. */
+  firstStep: number;
 }
 const taps: TapTrace[] = [];
 
@@ -595,12 +597,15 @@ const tapFrom = (what: string, spot: Spot | null, x: number, z: number, options:
     clear: collision.isClearCircle(player.position.x, player.position.z, PLAYER_RADIUS + 2 * FIRST_STEP),
     setOff: -1,
     routed: -1,
+    firstStep: Number.NaN,
   };
   taps.push(trace);
   frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z), during);
   const walk = Math.ceil(seconds / DT);
   for (let i = 1; i <= walk; i += 1) {
-    if (trace.setOff < 0 && Math.hypot(player.velocity.x, player.velocity.z) * DT > 1e-3) trace.setOff = i;
+    const ownStep = Math.hypot(player.velocity.x, player.velocity.z) * DT;
+    if (i === 1) trace.firstStep = ownStep;
+    if (trace.setOff < 0 && ownStep > 1e-3) trace.setOff = i;
     if (trace.routed < 0 && !navigator.routePending) trace.routed = i;
     if (i < walk) frame(undefined, during);
   }
@@ -634,7 +639,7 @@ for (let i = 0; i < COLD_FRAMES; i += 1) {
 }
 say(
   laidIn > 0,
-  `her park lattice was laid by the scheduler before the cat bus would have handed her the controls (${laidIn > 0 ? laidIn : 'not laid in'} of ${COLD_FRAMES} frames, ${ARRIVAL_CONTROL_AT} s)`,
+  `her park lattice was laid by the scheduler before the cat bus would have handed her the controls (${laidIn > 0 ? `laid in ${laidIn}` : 'not laid'} of ${COLD_FRAMES} frames)`,
 );
 
 // 2. Taps in the park, every one from the park spot.
@@ -652,6 +657,8 @@ const wallZ = BUILDING_CENTRE_Z - BUILDING_HALF_Z + 1.5;
 const companion = new RouteRequest(ROUTE_PRIORITY.companion);
 tapFrom("near, 5 m, over a companion's search", parkSpot, parkSpot.x, parkSpot.z - 5, {
   beforeTap: () => {
+    // With no scheduler (`sync`) her companions plan whole, so nothing asks one.
+    if (!sliced) return;
     const sample = player.groundSampler;
     if (!sample) throw new Error("check:nav-frame: no ground sampler to ask a companion's route with");
     routes.ask(companion, herGrid, sample, parkSpot.x, parkSpot.z, parkSpot.y, wallX, wallZ, park.sample(wallX, wallZ, TOP_REFERENCE));
@@ -846,6 +853,11 @@ say(
 const late = taps.filter((t) => t.setOff < 0 || t.setOff > SET_OFF_FRAMES);
 say(late.length === 0, `she set off, on her own feet, within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff}`).join(', ')}` : ''}`);
 note(`taps — frame tapped: frames until she moved / until her route landed: ${taps.map((t) => `${t.what} (${t.metres.toFixed(0)} m) @${t.onFrame}: ${t.setOff}/${t.routed}`).join('; ')}`);
+const smallestFirst = taps.reduce((a, b) => (b.firstStep < a.firstStep ? b : a), taps[0] ?? { firstStep: Number.NaN, what: 'no tap' });
+note(
+  `taps made from: the park spot (${parkSpot.x.toFixed(2)}, ${parkSpot.z.toFixed(2)}), the mall spot (${mallSpot.x.toFixed(2)}, ${mallSpot.z.toFixed(2)}), ` +
+    `the way out's (${outSpot.x.toFixed(2)}, ${outSpot.z.toFixed(2)}); her own first step, smallest of ${taps.length}: ${(smallestFirst.firstStep * 1000).toFixed(2)} mm (${smallestFirst.what}) against the 1 mm she must exceed`,
+);
 
 // ------------------------------------------------------------------ the shelf
 
