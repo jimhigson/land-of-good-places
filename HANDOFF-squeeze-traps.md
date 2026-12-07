@@ -820,3 +820,19 @@ untracked scratch/ keeps the rest (reach.mts, case1.mts, bench2.mts).
 - PR body draft: $S/pr-854-body.new.md (gates section still the old 632cea2a one; replace).
 - After #870 lands: merge main into the branch, `git diff b7a624e7 HEAD` must show only the handoff;
   drop the handoff, push, update PR body, wait CI, preview URL + /spawn?pos=-23.89,59.81&facing=-60&seed=5.
+
+## 7 Dec, after the combo gates (census reds on seeds 0 and 2)
+- 9e75b8ee (drop hold: a step down she is let go over is taken) fixed check:solids-park seed 5
+  clause 4 (the post on the garden wall). Pushed.
+- Seed 2 census red (bush + fairy light pole, 0.351 m) began at 390751c0 (slide brush), which was
+  for the riders (#876 family, out of scope). Reverted in e18377df; seed 2 census green.
+- Seed 0 census red (bush + bush gap (47.35, 23.15), 0.058 m) began at the #842 merge 855e4868.
+  Trace (scratch/census0.mts): the hop crosses the crack within the grace, comes down into a
+  V-pocket of three bushes taller than her apex; resolve's push out of one lands her 0.058 m into
+  another at the V's tip. A way out exists (minimax search, scratch/pocket0c.mts: clear 0.754 m
+  away, never deeper than 0.058), but every straight way is a chord that dips ~0.05 m deeper into
+  the bush she is in, and `nearestClearPoint` allowed max(depth, PATH_GRAZE), so no brush on top
+  of a depth. Fix being verified: `Math.max(depth, 0) + PATH_GRAZE` (the comment's own words:
+  "either by more than a brush"). Collision tests 135/135. All-seed census running.
+- #870 in progress meanwhile: crystal tiers, keep-out from layout's BEDSIDE_TABLE_HALF_X/Z +
+  assert, probe 27 by kind. Pushed b00c9941; gates running ($S/g870b.status).
