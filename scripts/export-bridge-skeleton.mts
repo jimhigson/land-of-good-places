@@ -216,6 +216,35 @@ const bridges = train.crossings.map((crossing, index) => {
     copingLift: COPING_HEIGHT - COPING_SINK,
     deckY: r6(bridge.deckY),
     springY: r6(tangentY(crownCentre.x, crownCentre.z, tunnelArch.springY)),
+    /**
+     * The crossing's tangent plane the rigid arch is built in (`bridges.ts`,
+     * `tangentY`): world `y` at a plan point and a rise above the plane is
+     * `origin.y − ((x − origin.x)·up.x + (z − origin.z)·up.z) / up.y + rise / up.y`.
+     */
+    tangent: {
+      origin: [r6(crownOrigin.x), r6(crownOrigin.y), r6(crownOrigin.z)],
+      up: [r6(crownUp.x), r6(crownUp.y), r6(crownUp.z)],
+    },
+    /**
+     * The arch in that plane — `archCurve`'s own `at(s)`, sampled finely, so the
+     * Blender side lays voussoir joints on the curve the tunnel is cut to
+     * without restating the curve. `rise` is above the tangent plane.
+     */
+    arch: {
+      crownRise: r6(crownAlt - BRIDGE_DECK_DEPTH),
+      springRise: r6(tunnelArch.springY),
+      arcHalf: r6(tunnelArch.arcHalf),
+      samples: (() => {
+        const out: number[][] = [];
+        const n = Math.ceil((2 * tunnelArch.arcHalf) / 0.01);
+        for (let i = 0; i <= n; i += 1) {
+          const s = -tunnelArch.arcHalf + (2 * tunnelArch.arcHalf * i) / n;
+          const q = tunnelArch.at(s);
+          out.push([r6(s), r6(q.along), r6(q.y), r6(q.normalAlong), r6(q.normalY)]);
+        }
+        return out;
+      })(),
+    },
     /** Worst disagreement between the soffit exported and `Bridge.soffitYAt`. */
     soffitCheck: r6(soffitWorst),
     across: ACROSS.map(r6),

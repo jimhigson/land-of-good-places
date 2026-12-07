@@ -1,0 +1,111 @@
+"""The one-shell railway bridge's own numbers — the single owner of them.
+
+``bridge_shell_build.py`` and ``bridge_shell_render.py`` both import from here;
+neither types a dimension of its own (CLAUDE.md: never hand-copy a constant
+between scripts — the bridge stone kit's render script once drifted from its
+build script exactly that way).
+
+Two kinds of number live in this file, and only two:
+
+* **Numbers the game owns**, read out of the TypeScript that owns them with
+  ``blendkit.ts_const``: the course height, the voussoir and keystone
+  proportions, the coping block. The new shell keeps the stone proportions Jim
+  already approved on 29 August; it changes how they are built, not what they
+  look like from across the park.
+* **Numbers only this art owns**: how deep a joint is cut, how far the field is
+  set back behind the ring and the coping, the tiling texture's scale. None of
+  them can move anything a child stands on or bumps into, because **every bit
+  of relief is cut inward** of the envelope the game's colliders already stop
+  at (the parapet tops, the outer faces at ``halfAcross``, the soffit the
+  train clears). Phase 2 moves any of these the game needs to read into a
+  ``src/art/models/bridgeShell.ts`` owner, as ``bridgeStones.ts`` is today.
+
+Everything is metres.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from blendkit import REPO, ts_const  # noqa: E402
+
+STONES = "src/art/models/bridgeStones.ts"
+BRIDGES = "src/world/train/bridges.ts"
+
+# --- read from the game -------------------------------------------------------
+#: Height of one masonry course. Today's flank coursing, kept.
+COURSE_HEIGHT = ts_const(BRIDGES, "COURSE_HEIGHT")
+#: Radial depth of a ring stone, and its pitch round the intrados.
+VOUSSOIR_DEPTH = ts_const(STONES, "VOUSSOIR_DEPTH")
+VOUSSOIR_PITCH = ts_const(STONES, "VOUSSOIR_PITCH")
+#: The keystone: wider and deeper than the rest of the ring.
+KEYSTONE_PITCH = ts_const(STONES, "KEYSTONE_PITCH")
+KEYSTONE_DEPTH = ts_const(STONES, "KEYSTONE_DEPTH")
+#: One coping block's length along the wall, and its thickness.
+COPING_LENGTH = ts_const(STONES, "COPING_LENGTH")
+COPING_HEIGHT = ts_const(STONES, "COPING_HEIGHT")
+COPING_SINK = ts_const(STONES, "COPING_SINK")
+
+# --- this art's own -----------------------------------------------------------
+#: How tall the coping band is on each face of the parapet: the visible
+#: thickness of today's coping block (its height less what it sinks into the
+#: wall), so the cap reads the same weight it does now.
+COPING_BAND = COPING_HEIGHT - COPING_SINK
+
+#: Length of an ordinary course stone along the wall: 1.7× the course height,
+#: the proportion ``pinkStoneTexture`` paints its cobbles at. Chunky on purpose
+#: (ART_DIRECTION §1: a painted wooden toy, not a survey drawing).
+STONE_LENGTH = 1.7 * COURSE_HEIGHT
+
+#: Where a course meets the tunnel's edge it ends in a quoin, alternately long
+#: and short course by course, the way a real pier's corner is bonded.
+QUOIN_LONG = 0.95
+QUOIN_SHORT = 0.55
+
+#: How far a barrel stone at the tunnel mouth reaches into the vault, long and
+#: short alternately, like the quoins.
+BARREL_MOUTH_LONG = 0.85
+BARREL_MOUTH_SHORT = 0.5
+
+#: The joint: a V-groove this deep below the deeper of the two stones it
+#: separates, and this wide either side of the joint line. 7 cm across is
+#: chunky enough to read from the game's camera at 30 m.
+JOINT_DEPTH = 0.035
+JOINT_HALF = 0.035
+
+#: How far each kind of stone stands back from the envelope (the outer faces at
+#: ``halfAcross``, the coping top, the soffit). Positive is *into* the masonry.
+#: The ring and the coping are flush with the envelope; the field is set back
+#: so they stand proud of it — relief without ever going outside the footprint
+#: the bridge search proved clear (``bridgeFootprint.ts``).
+RECESS = {
+    "keystone": 0.0,
+    "voussoir": 0.0,
+    "coping": 0.0,
+    "quoin": 0.015,
+    "field": 0.045,
+    "inner": 0.03,
+    "barrel": 0.0,
+    "abutment": 0.03,
+}
+
+#: The arrises that are rounded off: the coping's two top edges and the tunnel
+#: mouth's edge. A chamfer, not a fillet — one segment — to keep the silhouette
+#: square and toy-like.
+ARRIS_CHAMFER = 0.045
+
+#: How far the shell's foundation runs below the lowest ground under each
+#: cross-section. Never seen; it only has to be under the grass everywhere.
+FOUNDATION = 0.6
+
+#: The tiling texture: one repeat per this many metres, at this many pixels.
+#: 512² is ART_DIRECTION §7's budget for a tiling map.
+TEXTURE_METRES = 2.0
+TEXTURE_SIZE = 512
+
+#: Seed for every random choice (per-stone tone, texture noise). Fixed: the
+#: bridge must be identical on every build (ART_DIRECTION §7, Randomness).
+SEED = 0xB1D6E5
+
+#: Where the build writes, per park.
+OUT_DIR = os.path.join(REPO, "art", "blend", "bridge_shell")
