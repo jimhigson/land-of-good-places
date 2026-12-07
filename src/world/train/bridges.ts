@@ -16,9 +16,17 @@ import { offeredParkFile, parkFileMissingReason } from '../prebuilt/parkFileStor
 import { ParkUnavailable } from '../prebuilt/parkUnavailable';
 import { parkSolver } from '../prebuilt/solverPort';
 import { readBridges } from '../prebuilt/parkFile';
-import { BUILDING_STEP_UP, PATH_CARRIER_SLACK, PATH_KERB_OVERHANG } from '../../core/constants';
-import { PLANET_GROUND, bridgeShape, type BridgeShape } from './bridgeShape';
-import { bendGeometry, bridgeBend, tunnelWallsAt, type BridgeBend } from './bridgeDeform';
+import { PATH_CARRIER_SLACK, PATH_KERB_OVERHANG } from '../../core/constants';
+import {
+  ARCH_SPAN_HALF,
+  COPING_LIFT,
+  PARAPET_MIN_HUMP,
+  PLANET_GROUND,
+  bridgeShape,
+  parapetLineOf,
+  type BridgeShape,
+} from './bridgeShape';
+import { bendGeometry, bridgeBend, type BridgeBend } from './bridgeDeform';
 import { bridgeShellMaterial, bridgeShellModel } from '../../art/models/bridgeShell';
 import type { MovingPlatform } from '../building/surfaces';
 
@@ -108,62 +116,65 @@ export const BRIDGE_GROUP_NAME_RE = /\/bridge-\d+(?:\.\d+)?\//g;
  *   bends with the planet.
  * - **Exactly as wide as the path it carries**, with the parapets outside it.
  * - **A real arched tunnel underneath** — a three-centred arch, rigid in the
- *   crossing's own tangent plane, clearing the train by `TRAIN_CLEARANCE_Y`.
- *   Its side walls stand on the railway fence's own line (#813), so there is
- *   no slot between the fence and the masonry for a child to come down in.
+ *   crossing's own tangent plane, clearing the train by `TRAIN_CLEARANCE_Y`,
+ *   its side walls square across the path at `ARCH_SPAN_HALF` either side of
+ *   the crown.
  * - **The road a child sees is the park's own path**: `pathGraph.ts` drapes
  *   its one ribbon over {@link Bridge.pavingHeightAt}, and the masonry keeps a
  *   road bed `BRIDGE_ROAD_BED_DROP` below it.
  * - **One height-varying platform** per bridge answers the hump for
  *   `WalkSurfaces`.
- * - **The fence runs on through the tunnel**, at its own knee height, the
- *   tunnel's walls just outside it.
+ * - **The fence runs on through the tunnel**, at its own knee height.
  *
  * ## Solid as drawn
  *
- * Every collider is cut from the same levels the mesh is bent between — the
- * road bed, the parapet's top, the soffit, the tunnel walls' line — so what
- * she bumps and stands on is what is drawn (`check:collider-fit`). Each
- * parapet is a wall from the ground (over the opening, from the soffit) to
- * its drawn top; each tunnel wall is solid from the ground to the road bed;
- * the vault over the opening is solid from the soffit up, slice by slice
- * along the arch. With the walls on the fence line, nowhere she can stand
- * under a bridge brings her head to the vault, even at the top of a jump
- * (#814; `test/procgen/invariants.ts` measures the margin on every park).
+ * The colliders are the ones this bridge has always had, built from the same
+ * levels the mesh is bent between — the parapet line and its coping
+ * (`parapetLineOf`), the road bed, the soffit — so what she bumps and stands
+ * on is what is drawn (`check:collider-fit`). Each parapet is a wall from the
+ * ground (over the opening, from the soffit) to the line's top, or the
+ * coping's; the vault over the opening is solid from the soffit up, slice by
+ * slice along the arch; each abutment is solid at its inner face, from the
+ * ground up.
  */
 
-/**
- * **A wall of a bridge's masonry**, deferred so the caller (`ParkTrain`)
- * decides when colliders are added: a parapet (`kind` `'bridge parapet'`) or a
- * tunnel wall (`'bridge abutment'`). Solid from its `base` to an ABSOLUTE top
- * running from `topHeight` over `(x1, z1)` to `topHeightEnd` over `(x2, z2)`
- * (`TopSlope`).
- */
+/** A wall this module wants registered with `CollisionWorld`, deferred so
+ * the caller (`ParkTrain`) controls exactly when colliders are added.
+ * Solid from the ground with an ABSOLUTE top: the masonry blocks anyone
+ * beside the bridge at ground level, and its top — local road surface plus
+ * parapet — stops anyone on the hump stepping over the side. */
 export interface BridgeWall {
-  readonly kind: 'bridge parapet' | 'bridge abutment';
   readonly x1: number;
   readonly z1: number;
   readonly x2: number;
   readonly z2: number;
-  readonly halfThickness: number;
+  /**
+   * Absolute world height of the parapet's top over `(x1, z1)`, and over
+   * `(x2, z2)`: the drawn top runs from one to the other (`TopSlope`). One
+   * height for the whole 2 m segment was the higher end's, and on a ramp's
+   * taper that stood the solid's top 0.57 m over the coping at the segment's
+   * middle — the census stood her there, on air.
+   */
   readonly topHeight: number;
   readonly topHeightEnd: number;
   /**
    * World height of the wall's foot: `-Infinity`, standing on the ground —
-   * except over the tunnel's opening, where a parapet is the arch's own face
-   * and stands on the soffit (the lowest of it over the piece), so the line
-   * runs on under the bridge as the train does (Jim, 19 Oct 2026: *"they
-   * should have a modelled tunnel"*).
+   * except over the tunnel's opening, where it is the arch's own face and
+   * stands on the soffit (the lowest of it over the piece), so the line runs
+   * on under the bridge as the train does (Jim, 19 Oct 2026: *"they should
+   * have a modelled tunnel"*).
    */
   readonly base: number;
 }
 
 /**
- * **A slice of the vault over the tunnel**, from the soffit up to the road
- * bed, ready for `collision.addBox`.
+ * **A filled box of the bridge's masonry, round the tunnel** — a slice of the
+ * vault over the opening, from the soffit up to the road bed, or an
+ * abutment's inner face, from the ground up — ready for `collision.addBox`.
  */
 export interface BridgeVault {
-  readonly kind: 'bridge arch';
+  /** What it is, for the solid's kind: the vault over the opening, or an abutment's face. */
+  readonly kind: 'bridge arch' | 'bridge abutment';
   readonly cx: number;
   readonly cz: number;
   /** Half its extent across the bridge (along the line through the tunnel), and along it. */
@@ -171,7 +182,7 @@ export interface BridgeVault {
   readonly halfZ: number;
   /** The yaw that turns its local X onto the across direction. */
   readonly yaw: number;
-  /** World heights of its top (the road bed) and its foot (the soffit). */
+  /** World heights of its top (the road bed) and its foot (the soffit, or `-Infinity`: the ground). */
   readonly top: number;
   readonly base: number;
 }
@@ -263,9 +274,9 @@ export interface BuiltBridges {
   readonly bridges: readonly Bridge[];
   /** One height-varying platform per bridge, for `WalkSurfaces.addPlatform`. */
   readonly platforms: readonly MovingPlatform[];
-  /** Every parapet and tunnel wall, ready for `collision.addWall`. */
+  /** Every parapet/spandrel wall, ready for `collision.addWall`. */
   readonly guardRails: readonly BridgeWall[];
-  /** Every bridge's vault over its tunnel, ready for `collision.addBox`. */
+  /** Every bridge's tunnel masonry — vault slices and abutment faces — ready for `collision.addBox`. */
   readonly vaults: readonly BridgeVault[];
 }
 
@@ -316,7 +327,7 @@ export function bridgePavingHeightAt(
  * world — see `bridgeFootprint.ts`'s header (issues #317, #319).
  */
 export function buildBridges(
-  route: TrainRoute,
+  _route: TrainRoute,
   crossings: readonly LevelCrossing[],
   real: RealWorldQuery,
 ): BuiltBridges {
@@ -346,7 +357,7 @@ export function buildBridges(
           'the real search refused it — find the drift between them (issue #414).',
       );
     }
-    const built = buildOneBridge(route, crossing, footprint);
+    const built = buildOneBridge(crossing, footprint);
     bridges.push(built.bridge);
     platforms.push(built.platform);
     guardRails.push(...built.walls);
@@ -357,14 +368,12 @@ export function buildBridges(
   return { group, bridges, platforms, guardRails, vaults };
 }
 
-/** How long a piece of parapet collider is at most: its top runs straight along it. */
-const PARAPET_PIECE = 1.0;
+/** Length of one parapet collision wall segment, metres. */
+const WALL_SEGMENT = 2.0;
 /** How long a slice of the vault is along the arch, and a parapet piece over the opening. */
 const TUNNEL_CUT = 0.2;
-/** How many pieces a tunnel wall's collider is cut into across the bridge, to follow the fence's line. */
-const TUNNEL_WALL_PIECES = 8;
-/** The parapet must stand over a hump this tall for a collider (below it the road is a step off the ground). */
-const PARAPET_MIN_HUMP = BUILDING_STEP_UP;
+/** How deep, along the spine, an abutment's solid inner face is. */
+const ABUTMENT_FACE = 0.3;
 
 interface OneBridge {
   readonly bridge: Bridge;
@@ -374,8 +383,8 @@ interface OneBridge {
   readonly group: Group;
 }
 
-/** One crossing's bend: its shape on the planet, and its tunnel walls on the fence's line. */
-export function bendForCrossing(route: TrainRoute, crossing: LevelCrossing, footprint: BridgeFootprint): BridgeBend {
+/** One crossing's bend: its shape on the planet. */
+export function bendForCrossing(footprint: BridgeFootprint): BridgeBend {
   const { frame, shift, halfAcross, roadHalf, rampRunPos, rampRunNeg } = footprint;
   const shape = bridgeShape(
     {
@@ -390,15 +399,15 @@ export function bendForCrossing(route: TrainRoute, crossing: LevelCrossing, foot
     },
     PLANET_GROUND,
   );
-  const walls = tunnelWallsAt(route, crossing.railDistance, shape, (r, d, o) => r.offsetPointAt(d, o));
-  return bridgeBend(shape, walls);
+  return bridgeBend(shape);
 }
 
-function buildOneBridge(route: TrainRoute, crossing: LevelCrossing, footprint: BridgeFootprint): OneBridge {
-  const bend = bendForCrossing(route, crossing, footprint);
+function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): OneBridge {
+  const bend = bendForCrossing(footprint);
   const shape: BridgeShape = bend.shape;
   const { frame, shift, halfAcross, roadHalf, lengthNeg, lengthPos } = shape;
   const { walkHalf } = footprint;
+  const soffitRiseAt = (alongAbs: number): number => shape.arch.soffitAt(alongAbs);
 
   // --- the mesh: the one model, bent -----------------------------------------
   const bridgeGroup = new Group();
@@ -410,122 +419,158 @@ function buildOneBridge(route: TrainRoute, crossing: LevelCrossing, footprint: B
   shell.receiveShadow = true;
   bridgeGroup.add(shell);
 
-  /** The tunnel wall's face on `side`, as a distance along from the crown, at `across`. */
-  const wallAt = (across: number, side: 1 | -1): number => Math.abs(bend.walls.at(across, side));
-  const inOpening = (along: number, across: number): boolean => Math.abs(along) < wallAt(across, along >= 0 ? 1 : -1);
-
-  // --- the parapets ------------------------------------------------------------
+  // --- collision: the parapet/spandrel walls -------------------------------
+  // Only where the hump stands more than a step above the ground beside it
+  // — see {@link PARAPET_MIN_HUMP}. Below that the edge is an ordinary
+  // kerb, and a wall there severs the path junctions the ramp feet land in.
   const walls: BridgeWall[] = [];
+  const line = parapetLineOf(shape);
   const wallLine = roadHalf + BRIDGE_WALL_THICKNESS / 2;
   for (const side of [1, -1] as const) {
-    const across = wallLine * side;
-    const cuts = new Set<number>();
-    const pieces = Math.ceil((lengthNeg + lengthPos) / PARAPET_PIECE);
-    for (let i = 0; i <= pieces; i += 1) cuts.add(-lengthNeg + ((lengthNeg + lengthPos) * i) / pieces);
-    const wallPos = wallAt(across, 1);
-    const wallNeg = wallAt(across, -1);
-    cuts.add(wallPos);
-    cuts.add(-wallNeg);
-    for (let u = -wallNeg; u < wallPos; u += TUNNEL_CUT) cuts.add(u);
-    // Where the model's coping starts and stops: the top steps there.
-    for (const step of bend.copingSteps(side)) cuts.add(bend.planOf(step, across).along);
-    const sorted = [...cuts].filter((u) => u >= -lengthNeg - 1e-9 && u <= lengthPos + 1e-9).sort((p, q) => p - q);
-    for (let k = 0; k + 1 < sorted.length; k += 1) {
-      const u0 = sorted[k] as number;
-      const u1 = sorted[k + 1] as number;
-      if (u1 - u0 < 1e-4) continue;
-      const p1 = frame.worldAt(u0, across, shift);
-      const p2 = frame.worldAt(u1, across, shift);
-      const hump = Math.max(
-        shape.humpAbove(p1.x, p1.z, shape.surfaceY(p1.x, p1.z, u0)),
-        shape.humpAbove(p2.x, p2.z, shape.surfaceY(p2.x, p2.z, u1)),
-      );
-      if (hump <= PARAPET_MIN_HUMP) continue;
-      const mid = (u0 + u1) / 2;
-      const coped = bend.copedAt(mid, across, side);
-      let base = -Infinity;
-      if (inOpening(mid, across)) {
-        base = Infinity;
-        for (const f of [0, 0.5, 1]) {
-          const u = u0 + (u1 - u0) * f;
-          const p = frame.worldAt(u, across, shift);
-          base = Math.min(base, shape.soffitY(p.x, p.z, u));
+    let previous = frame.worldAt(-lengthNeg, wallLine * side, shift);
+    let previousAlong = -lengthNeg;
+    for (let along = -lengthNeg + WALL_SEGMENT; along <= lengthPos + WALL_SEGMENT - 1e-6; along += WALL_SEGMENT) {
+      const clamped = Math.min(along, lengthPos);
+      const point = frame.worldAt(clamped, wallLine * side, shift);
+      const topA = shape.surfaceY(previous.x, previous.z, previousAlong);
+      const topB = shape.surfaceY(point.x, point.z, clamped);
+      const humpA = shape.humpAbove(previous.x, previous.z, topA);
+      const humpB = shape.humpAbove(point.x, point.z, topB);
+      if (Math.max(humpA, humpB) > PARAPET_MIN_HUMP) {
+        // The parapet line's own top (`parapetLineOf`, one owner: the bent
+        // model's parapet is carried onto it too), in pieces cut at every ring
+        // of it, each its own top at each end (`TopSlope`), so its top bends
+        // exactly where the line does; the pieces lie end to end on the
+        // segment's own chord at its own width, so the solid they make is the
+        // segment's. And to the coping's top where the line carries one,
+        // stretch by stretch: asked at each point instead, a piece over the
+        // stretch where the coping stops stood its top a coping's height over
+        // the bare wall (seeds 0 and 1, `check:solids`' drawn tops: 0.17 m).
+        //
+        // Over the tunnel's opening, cut finer still, at the opening's own
+        // edges and every `TUNNEL_CUT` between: there the wall is the arch's
+        // face and stands on the soffit, which curves.
+        const cuts = [previousAlong];
+        for (const ring of line.rings) if (ring.along > previousAlong + 1e-6 && ring.along < clamped - 1e-6) cuts.push(ring.along);
+        for (let u = -ARCH_SPAN_HALF; u <= ARCH_SPAN_HALF + 1e-9; u += TUNNEL_CUT) {
+          if (u > previousAlong + 1e-6 && u < clamped - 1e-6) cuts.push(u);
+        }
+        cuts.push(clamped);
+        cuts.sort((p, q) => p - q);
+        const span = clamped - previousAlong;
+        for (let k = 0; k + 1 < cuts.length; k += 1) {
+          const u0 = cuts[k] as number;
+          const u1 = cuts[k + 1] as number;
+          if (u1 - u0 < 1e-6) continue;
+          const lift = line.coped(line.stretchAt((u0 + u1) / 2), side) ? COPING_LIFT : 0;
+          const t0 = span > 1e-9 ? (u0 - previousAlong) / span : 0;
+          const t1 = span > 1e-9 ? (u1 - previousAlong) / span : 1;
+          const x1 = previous.x + (point.x - previous.x) * t0;
+          const z1 = previous.z + (point.z - previous.z) * t0;
+          const x2 = previous.x + (point.x - previous.x) * t1;
+          const z2 = previous.z + (point.z - previous.z) * t1;
+          // Over the opening, the arch's face: standing on the soffit — the
+          // lowest of it over the piece, so no drawn stone is left open below
+          // it — and not on the ground across the line.
+          let base = -Infinity;
+          if (u0 >= -ARCH_SPAN_HALF - 1e-6 && u1 <= ARCH_SPAN_HALF + 1e-6) {
+            base = Infinity;
+            for (const f of [0, 0.5, 1]) {
+              const u = u0 + (u1 - u0) * f;
+              base = Math.min(base, shape.tangentY(x1 + (x2 - x1) * f, z1 + (z2 - z1) * f, soffitRiseAt(Math.abs(u))));
+            }
+          }
+          walls.push({ x1, z1, x2, z2, topHeight: line.lineTop(u0, side) + lift, topHeightEnd: line.lineTop(u1, side) + lift, base });
         }
       }
-      walls.push({
-        kind: 'bridge parapet',
-        x1: p1.x,
-        z1: p1.z,
-        x2: p2.x,
-        z2: p2.z,
-        halfThickness: BRIDGE_WALL_THICKNESS / 2,
-        topHeight: bend.topAt(u0, across, side, coped),
-        topHeightEnd: bend.topAt(u1, across, side, coped),
-        base,
-      });
+      previous = point;
+      previousAlong = clamped;
+      if (clamped >= lengthPos) break;
     }
   }
 
-  // --- the tunnel walls, on the fence's line (#813) ----------------------------
-  // Solid from the ground to the road bed, the face exactly where the model's
-  // is; between the parapets (a parapet's own collider covers the masonry
-  // under it).
-  const tunnelHalf = BRIDGE_WALL_THICKNESS / 2;
-  for (const side of [1, -1] as const) {
-    for (let k = 0; k < TUNNEL_WALL_PIECES; k += 1) {
-      const c0 = -roadHalf + (2 * roadHalf * k) / TUNNEL_WALL_PIECES;
-      const c1 = -roadHalf + (2 * roadHalf * (k + 1)) / TUNNEL_WALL_PIECES;
-      const a0 = side * (wallAt(c0, side) + tunnelHalf);
-      const a1 = side * (wallAt(c1, side) + tunnelHalf);
-      const p1 = frame.worldAt(a0, c0, shift);
-      const p2 = frame.worldAt(a1, c1, shift);
-      let top = Infinity;
-      for (const [a, c] of [
-        [a0 - side * tunnelHalf, c0],
-        [a1 - side * tunnelHalf, c1],
-        [a0 + side * tunnelHalf, c0],
-        [a1 + side * tunnelHalf, c1],
-      ] as const) {
-        const p = frame.worldAt(a, c, shift);
-        top = Math.min(top, shape.roadBedY(p.x, p.z, a));
-      }
-      walls.push({ kind: 'bridge abutment', x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z, halfThickness: tunnelHalf, topHeight: top, topHeightEnd: top, base: -Infinity });
-    }
-  }
-
-  // --- the vault over the opening ----------------------------------------------
+  // --- collision: the tunnel ----------------------------------------------
+  // **A modelled tunnel** (Jim, 19 Oct 2026: *"they should have a modelled
+  // tunnel"*). The line is open to her (she may hop its fence, and the train
+  // stops for her), so the masonry round the opening is solid as it is drawn
+  // and the opening itself is clear: she walks the line under the bridge as
+  // the train runs it. The side walls stand on the arch's face over the
+  // opening (above); the vault over it, here, is solid from the soffit up to
+  // the road bed, in slices along the span that follow the arch's curve, the
+  // lowest of the soffit over each slice its foot — so where the haunch comes
+  // lower than her head it bumps her, as stone does, and she never rises
+  // into it; and each abutment is solid at its inner face, from the ground
+  // up, so nothing gets into the masonry from the tunnel.
   const vaults: BridgeVault[] = [];
-  let openNeg = 0;
-  let openPos = 0;
-  for (let k = 0; k <= 8; k += 1) {
-    const c = -halfAcross + (2 * halfAcross * k) / 8;
-    openNeg = Math.max(openNeg, wallAt(c, -1));
-    openPos = Math.max(openPos, wallAt(c, 1));
-  }
-  for (let a0 = -openNeg; a0 < openPos - 1e-6; a0 += TUNNEL_CUT) {
-    const a1 = Math.min(openPos, a0 + TUNNEL_CUT);
-    const c = frame.worldAt((a0 + a1) / 2, 0, shift);
-    const e = frame.worldAt((a0 + a1) / 2, 1, shift);
-    let base = Infinity;
-    let top = Infinity;
+  const acrossAt = (along: number): { cx: number; cz: number; yaw: number } => {
+    const c = frame.worldAt(along, 0, shift);
+    const a = frame.worldAt(along, 1, shift);
+    return { cx: c.x, cz: c.z, yaw: Math.atan2(a.z - c.z, a.x - c.x) };
+  };
+  /** The lowest of `height` over a slice's footprint: its two ends and middle, at the axis and both faces. */
+  const lowestOver = (a0: number, a1: number, height: (x: number, z: number, along: number) => number): number => {
+    let low = Infinity;
     for (const u of [a0, (a0 + a1) / 2, a1]) {
       for (const across of [-halfAcross, 0, halfAcross]) {
         const p = frame.worldAt(u, across, shift);
-        base = Math.min(base, shape.soffitY(p.x, p.z, u));
-        top = Math.min(top, shape.roadBedY(p.x, p.z, u));
+        low = Math.min(low, height(p.x, p.z, u));
       }
     }
+    return low;
+  };
+  for (let a0 = -ARCH_SPAN_HALF; a0 < ARCH_SPAN_HALF - 1e-6; a0 += TUNNEL_CUT) {
+    const a1 = Math.min(ARCH_SPAN_HALF, a0 + TUNNEL_CUT);
+    const at = acrossAt((a0 + a1) / 2);
+    const base = lowestOver(a0, a1, (x, z, u) => shape.tangentY(x, z, soffitRiseAt(Math.abs(u))));
+    const top = lowestOver(a0, a1, shape.roadBedY);
     if (!(top > base)) continue;
-    vaults.push({ kind: 'bridge arch', cx: c.x, cz: c.z, halfX: halfAcross, halfZ: (a1 - a0) / 2, yaw: Math.atan2(e.z - c.z, e.x - c.x), top, base });
+    vaults.push({ kind: 'bridge arch', cx: at.cx, cz: at.cz, halfX: halfAcross, halfZ: (a1 - a0) / 2, yaw: at.yaw, top, base });
+  }
+  for (const side of [1, -1] as const) {
+    const a0 = side * ARCH_SPAN_HALF;
+    const a1 = side * (ARCH_SPAN_HALF + ABUTMENT_FACE);
+    const at = acrossAt((a0 + a1) / 2);
+    vaults.push({
+      kind: 'bridge abutment',
+      cx: at.cx,
+      cz: at.cz,
+      halfX: halfAcross,
+      halfZ: ABUTMENT_FACE / 2,
+      yaw: at.yaw,
+      top: lowestOver(Math.min(a0, a1), Math.max(a0, a1), shape.roadBedY),
+      base: -Infinity,
+    });
   }
 
-  // --- the drawn outline, in plan ------------------------------------------------
-  // The masonry's outer faces as the bend draws them, so the paving is lifted
-  // exactly where there is stone under it.
+  // --- the walkable surface -------------------------------------------------
+  // One height-varying platform for the whole hump. Its own footprint is
+  // the paved road (parapet inner faces), a little wider than the
+  // *standable* extent `covers()` reports — a walker pressed against the
+  // parapet still has floor under her feet.
+  // Bounding circle for `pavingHeightAt`'s cheap reject, about the crossing
+  // point: the longer ramp, the road's own half-width and the kerb's
+  // overhang, plus the spine's own deviation cap (`bridgeSpine.ts`) since a
+  // curved frame's far foot is not on the straight axis. Generous on
+  // purpose — it only ever has to *contain* the footprint, and `covers`
+  // below is what actually decides.
+  const pavingReachSq = (Math.max(lengthPos, lengthNeg) + roadHalf + PATH_KERB_OVERHANG + PATH_CARRIER_SLACK + 4) ** 2;
+  const origin0 = frame.worldAt(0, 0, shift);
+  // **The masonry's outer faces in plan**, a point each side at every ring of
+  // the parapet line, straight between: the stone the paving is lifted over.
+  // Asking the analytic frame (`footprint.covers`, an `across` measured on a
+  // curved spine) instead left the paving hanging past the stone on the
+  // outside of a curve — 0.371 m on a 22 m bridge, 0.513 m on a 36.7 m one.
+  // Even-odd ray crossing over the ring points down one side and back up the
+  // other.
   const outline: [number, number][] = [];
-  const edge = bend.outline();
-  for (const p of edge.plus) outline.push([p.x, p.z]);
-  for (let i = edge.minus.length - 1; i >= 0; i -= 1) outline.push([(edge.minus[i] as { x: number }).x, (edge.minus[i] as { z: number }).z]);
+  for (const ring of line.rings) {
+    const p = frame.worldAt(ring.along, halfAcross, shift);
+    outline.push([p.x, p.z]);
+  }
+  for (let i = line.rings.length - 1; i >= 0; i -= 1) {
+    const p = frame.worldAt((line.rings[i] as (typeof line.rings)[number]).along, -halfAcross, shift);
+    outline.push([p.x, p.z]);
+  }
   const insideDrawnStone = (x: number, z: number): boolean => {
     let inside = false;
     for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
@@ -535,8 +580,6 @@ function buildOneBridge(route: TrainRoute, crossing: LevelCrossing, footprint: B
     }
     return inside;
   };
-  const origin0 = frame.worldAt(0, 0, shift);
-  const pavingReachSq = (Math.max(lengthPos, lengthNeg) + roadHalf + PATH_KERB_OVERHANG + PATH_CARRIER_SLACK + 4) ** 2;
 
   const platform: MovingPlatform = {
     surfaceY: shape.crownY,
@@ -557,18 +600,30 @@ function buildOneBridge(route: TrainRoute, crossing: LevelCrossing, footprint: B
       const projected = frame.project(x, z, shift);
       return Math.abs(projected.along) <= DECK_HALF_LENGTH + margin && Math.abs(projected.across) <= walkHalf + margin;
     },
+    // Pads from the real masonry edge, not the standable extent `covers`
+    // reports — the difference is the parapet's own width plus the body
+    // margin `walkHalf` already subtracted.
     footprintNear: (x: number, z: number, margin: number): boolean => footprint.covers(x, z, margin + (halfAcross - walkHalf)),
     heightAt: shape.heightAt,
     pavingHeightAt: (x: number, z: number): number | null => {
+      // Cheap circle reject first: `SpineFrame.project` walks the whole
+      // resampled spine, and this is asked once per vertex of the park's
+      // entire path mesh at boot.
       if ((x - origin0.x) ** 2 + (z - origin0.z) ** 2 > pavingReachSq) return null;
       if (!insideDrawnStone(x, z)) return null;
       return shape.heightAt(x, z);
     },
     soffitYAt: (x: number, z: number): number | null => {
       const projected = frame.project(x, z, shift);
+      // Past the arch mouth along the spine, or outside the masonry across
+      // it, there is no tunnel here — solid abutment, or open park.
+      if (Math.abs(projected.along) >= ARCH_SPAN_HALF) return null;
       if (Math.abs(projected.across) > halfAcross) return null;
-      if (!inOpening(projected.along, projected.across)) return null;
-      return shape.soffitY(x, z, projected.along);
+      // `tangentY`, not `worldYAtAltitude`: the arch is the rigid part of a
+      // bridge, flat in the crossing's own tangent frame and tilted in world
+      // `y`, and this must convert it back exactly the way the bend that drew
+      // it did.
+      return shape.tangentY(x, z, soffitRiseAt(Math.abs(projected.along)));
     },
   };
 

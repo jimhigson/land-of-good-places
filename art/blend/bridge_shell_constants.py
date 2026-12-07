@@ -8,9 +8,8 @@ build script exactly that way).
 Two kinds of number live in this file, and only two:
 
 * **Numbers the game owns**, read out of the TypeScript that owns them with
-  ``blendkit.ts_const``: the coping band (``bridgeCanonical.ts``, because the
-  parapet's collider stands on the coping's top) and the foundation's depth
-  (``bridgeShape.ts``). Every other number the game owns reaches this script
+  ``blendkit.ts_const``: the coping band and the foundation's depth
+  (``bridgeShape.ts``; the parapet's collider stands on the coping's top). Every other number the game owns reaches this script
   through the canonical skeleton (``pnpm run export:bridge-canonical``).
 * **Numbers only this art owns**: the stones' proportions, how deep a joint is
   cut, how far the field is set back behind the ring and the coping, the
@@ -32,7 +31,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from blendkit import REPO, ts_const  # noqa: E402
 
-CANONICAL = "src/world/train/bridgeCanonical.ts"
 SHAPE = "src/world/train/bridgeShape.ts"
 PALETTE = "src/core/palette.ts"
 
@@ -55,7 +53,7 @@ def palette_rgb(name):
 #: How tall the coping band is on each face of the parapet, and how far the
 #: coping's top stands over the parapet line where there is one: the game's
 #: own ``COPING_LIFT``, because the parapet's collider stands there.
-COPING_BAND = ts_const(CANONICAL, "COPING_LIFT")
+COPING_BAND = ts_const(SHAPE, "COPING_LIFT")
 #: How far the masonry's foundation runs below the ground. Never seen; it only
 #: has to be under the grass everywhere — and the game bends it there.
 FOUNDATION = ts_const(SHAPE, "BRIDGE_FOUNDATION")

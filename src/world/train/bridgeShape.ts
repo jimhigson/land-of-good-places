@@ -77,8 +77,13 @@ export const FLAT_GROUND: BridgeGround = {
  * over it.
  */
 export const PARAPET_HEIGHT = 0.72;
-/** The hump height at which the parapet reaches its full {@link PARAPET_HEIGHT}. */
-const PARAPET_MIN_HUMP = BUILDING_STEP_UP;
+/**
+ * The hump height at which the parapet reaches its full {@link PARAPET_HEIGHT}
+ * — and the one over which a parapet is solid at all: below it the road's edge
+ * is a kerb, and a wall there would sever the path junctions a ramp's foot
+ * lands in (`bridges.ts`).
+ */
+export const PARAPET_MIN_HUMP = BUILDING_STEP_UP;
 /**
  * The hump height below which there is no parapet at all: the ramp's foot,
  * where the road is near enough the ground to step off it anywhere.
@@ -384,4 +389,87 @@ export function bridgeShape(plan: BridgePlan, ground: BridgeGround): BridgeShape
     },
     humpAbove,
   };
+}
+
+// ---------------------------------------------------------------------------
+// The parapet line, and the coping on it.
+// ---------------------------------------------------------------------------
+
+/** How far apart the rings a bridge's parapet line is drawn straight between are, at most. */
+export const PARAPET_RING_STEP = 0.6;
+/**
+ * A stretch of parapet between two rings carries a coping where the wall
+ * stands at least this far over the road at both of them.
+ */
+export const COPING_MIN_PARAPET = 0.28;
+/** How far the coping's top stands over the parapet's line, where one is laid. */
+export const COPING_LIFT = 0.2;
+
+/**
+ * **A bridge's parapet line**: the parapet's top on each side, drawn straight
+ * between rings at most {@link PARAPET_RING_STEP} apart, and the stretches of
+ * it that carry a coping. The parapet's colliders stand to it (`bridges.ts`),
+ * and the bent model's parapet top is carried onto it (`bridgeDeform.ts`).
+ */
+export interface ParapetLine {
+  readonly rings: readonly {
+    readonly along: number;
+    /** The parapet's top, world height, `[side +1, side −1]`. */
+    readonly top: readonly [number, number];
+    /** The road's surface on the spine at that ring. */
+    readonly surface: number;
+  }[];
+  /** The stretch over `along`: the index of the ring that starts it. */
+  stretchAt(along: number): number;
+  /** Whether stretch `i` on `side` carries a coping. */
+  coped(i: number, side: 1 | -1): boolean;
+  /** The line's top on `side` at `along`, straight between the rings round it (no coping). */
+  lineTop(along: number, side: 1 | -1): number;
+}
+
+const parapetLines = new WeakMap<BridgeShape, ParapetLine>();
+/** `shape`'s parapet line. */
+export function parapetLineOf(shape: BridgeShape): ParapetLine {
+  const cached = parapetLines.get(shape);
+  if (cached) return cached;
+  const { frame, shift, lengthNeg, lengthPos } = shape;
+  const span = lengthPos + lengthNeg;
+  const steps = Math.max(1, Math.round(span / PARAPET_RING_STEP));
+  const rings: { along: number; top: [number, number]; surface: number }[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const along = -lengthNeg + (span * i) / steps;
+    const centre = frame.worldAt(along, 0, shift);
+    rings.push({
+      along,
+      top: [shape.parapetTop(along, 1), shape.parapetTop(along, -1)],
+      surface: shape.surfaceY(centre.x, centre.z, along),
+    });
+  }
+  const stretchAt = (along: number): number => {
+    let lo = 0;
+    let hi = rings.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((rings[mid] as (typeof rings)[number]).along <= along) lo = mid;
+      else hi = mid - 1;
+    }
+    return Math.max(0, lo);
+  };
+  const coped = (i: number, side: 1 | -1): boolean => {
+    const k = side === 1 ? 0 : 1;
+    const a = rings[i] as (typeof rings)[number];
+    const b = (rings[i + 1] ?? a) as (typeof rings)[number];
+    return Math.min(a.top[k] - a.surface, b.top[k] - b.surface) >= COPING_MIN_PARAPET;
+  };
+  const lineTop = (along: number, side: 1 | -1): number => {
+    const k = side === 1 ? 0 : 1;
+    const i = stretchAt(along);
+    const a = rings[i] as (typeof rings)[number];
+    const b = (rings[i + 1] ?? a) as (typeof rings)[number];
+    const f = b.along - a.along > 1e-9 ? Math.min(1, Math.max(0, (along - a.along) / (b.along - a.along))) : 0;
+    return a.top[k] + (b.top[k] - a.top[k]) * f;
+  };
+  const line: ParapetLine = { rings, stretchAt, coped, lineTop };
+  parapetLines.set(shape, line);
+  return line;
 }

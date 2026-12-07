@@ -83,7 +83,6 @@ export class TrainRoute {
   private readonly sampleDistance: Float64Array;
   private readonly scratch = new Vector3();
   private readonly scratch2: Vec2 = { x: 0, z: 0 };
-  private readonly scratchTangent = new Vector3();
 
   /**
    * The searched loop this route was built from — what a prebuilt park
@@ -144,20 +143,6 @@ export class TrainRoute {
   tangentAt(distance: number, target = new Vector3()): Vector3 {
     const t = this.solved.tangentAt(this.wrap(distance), this.scratch2);
     return target.set(t.x, 0, t.z).normalize();
-  }
-
-  /**
-   * **The point `offset` metres to one side of the centre line**, `distance`
-   * metres along — positive to the right of the way the train travels
-   * (`(tangent.z, −tangent.x)`). The one owner of "beside the rail": the
-   * fence stands on it at `±FENCE_OFFSET`, and a bridge's tunnel walls stand on
-   * it just outside the fence (`bridgeDeform.ts`), so the two cannot drift
-   * apart.
-   */
-  offsetPointAt(distance: number, offset: number): { x: number; z: number } {
-    const p = this.flatPointAt(distance, { x: 0, z: 0 });
-    const t = this.tangentAt(distance, this.scratchTangent);
-    return { x: p.x + t.z * offset, z: p.z - t.x * offset };
   }
 
   /** Distance along the loop of the point nearest (x, z). */
