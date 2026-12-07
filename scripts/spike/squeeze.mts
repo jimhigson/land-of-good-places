@@ -17,7 +17,7 @@
  * if it does not, the instrument is not measuring the slot.
  */
 import { setup, RAPIER } from './setup.mts';
-import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, Restless, type Body } from './bodies.mts';
+import { TodayBody, RapierBody, oneAtATime, clearStart, bodyDepth, IN_SOMETHING, Restless, type Body } from './bodies.mts';
 
 const { park, kw } = await setup();
 const collision = park.world.collision;
@@ -85,7 +85,7 @@ for (let b = 0; b < 24; b += 1) {
     const sx = T.x + Math.cos(a) * d;
     const sz = T.z + Math.sin(a) * d;
     // A start she can stand at: her body clear of everything.
-    const clear = bodyDepth(view, { x: sx, z: sz, feet: groundAt(sx, sz), profile: () => 0.62 }).depth <= 0;
+    const clear = clearStart(view, sx, sz, groundAt(sx, sz));
     if (!clear) {
       skipped += 1;
       continue;

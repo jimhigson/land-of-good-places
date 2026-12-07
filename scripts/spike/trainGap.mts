@@ -19,7 +19,7 @@
  */
 import { Vector3 } from 'three';
 import { setup, RAPIER } from './setup.mts';
-import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, Restless, type Body } from './bodies.mts';
+import { TodayBody, RapierBody, oneAtATime, clearStart, bodyDepth, IN_SOMETHING, Restless, type Body } from './bodies.mts';
 import type { FrameContext } from '../../src/core/types.ts';
 import type { BoxCollider } from '../../src/world/Collision.ts';
 
@@ -95,7 +95,7 @@ for (let stop = 0; stop < 10; stop += 1) {
       const z = railPoint.z + tz * along + nz * side * 1.32;
       const g = sample(x, z, sample(x, z, 1e6) + 0.1);
       let y = g + 1;
-      while (y < g + 2.6 && bodyDepth(view, { x, z, feet: y, profile: () => 0.62 }).depth > 0) y += 0.1;
+      while (y < g + 2.6 && !clearStart(view, x, z, y)) y += 0.1;
       if (y >= g + 2.6) { skipped += 1; continue; }
       const drop = { x, y, z };
       for (const name of Object.keys(makers)) {

@@ -8,14 +8,16 @@
  * walks at the solid's middle for long enough to cross it twice.
  *
  * Read by the solids, not the engine: the deepest her body goes into anything
- * below its top on the way (`bodyDepth`), and whether she comes out on the far
- * side below its top ("through").
+ * below its top on the way (`bodyDepth`), and whether her centre was ever
+ * inside the marched solid's footprint below its top ("through"). A march that
+ * falls (feet 1.5 m under where she started: off the edge of a room) is
+ * counted apart and not read.
  *
  * Control (`--control`): the same marches on Rapier with the marched solid's
  * colliders switched off — a ghost. Every march must then read "into".
  */
 import { setup, RAPIER, rng } from './setup.mts';
-import { TodayBody, RapierBody, oneAtATime, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
+import { TodayBody, RapierBody, oneAtATime, clearStart, bodyDepth, IN_SOMETHING, type Body } from './bodies.mts';
 import type { RawSolid, SolidView } from '../../src/world/Collision.ts';
 import { spaceAt } from '../../src/world/spaces.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
@@ -66,8 +68,10 @@ const strides = [
 ];
 
 for (const [name, make] of Object.entries(makers)) {
-  let marches = 0, into = 0, through = 0, skipped = 0, deepest = 0;
+  let marches = 0, into = 0, through = 0, skipped = 0, fell = 0, deepest = 0;
   const examples: string[] = [];
+  const exampleKinds = new Set<string>();
+  const intoBy = new Map<string, number>();
   const started = performance.now();
   let steps = 0;
   for (const { view, raw, kind } of chosen) {
@@ -85,33 +89,43 @@ for (const [name, make] of Object.entries(makers)) {
       const sz = cz + uz * (view.reach + 0.62 + 1.2);
       if (spaceAt(sx, sz) === 'garden' && !GARDEN_PLAY_BOUNDARY.contains(sx, sz)) { skipped += 1; continue; }
       const g = floorAt(sx, sz);
-      if (!Number.isFinite(g) || bodyDepth(near, { x: sx, z: sz, feet: g, profile: () => 0.62 }).depth > 0) { skipped += 1; continue; }
+      // A start on the solid's own floor (not off the edge of a room), her body clear.
+      if (!Number.isFinite(g) || Math.abs(g - floorAt(cx, cz)) > 1 || !clearStart(near, sx, sz, g)) { skipped += 1; continue; }
       for (const stride of strides) {
         const body = make();
         body.place(sx, g, sz);
         let worst = -Infinity;
         let worstWhat = '';
+        let fellOff = false;
+        let centreIn = false;
         const seconds = (2 * view.reach + 4) / (stride.sprint ? 11.1 : 7.4) + 0.4;
         for (let t = 0; t < seconds; t += stride.dt) {
           body.step(stride.dt, -ux, -uz, stride.sprint, false);
           steps += 1;
+          if (body.feet < g - 1.5) { fellOff = true; break; }
           const d = bodyDepth(near, body);
           if (d.depth > worst) { worst = d.depth; worstWhat = d.what; }
+          if (view.depthAt(body.x, body.z, body.feet + 0.5) > 0 && body.feet < view.topAt(body.x, body.z) - 0.05) centreIn = true;
         }
-        // Through: out past the far side, below its top.
-        const past = (body.x - cx) * -ux + (body.z - cz) * -uz;
-        const went = past > view.reach && body.feet < view.topAt(cx, cz) - 0.15;
+        if (fellOff) { fell += 1; continue; }
         marches += 1;
-        if (worst > IN_SOMETHING) into += 1;
-        if (went) through += 1;
+        if (worst > IN_SOMETHING) {
+          into += 1;
+          intoBy.set(worstWhat.split(' top ')[0] as string, (intoBy.get(worstWhat.split(' top ')[0] as string) ?? 0) + 1);
+        }
+        if (centreIn) through += 1;
         deepest = Math.max(deepest, worst);
-        if ((worst > IN_SOMETHING || went) && examples.length < 6) examples.push(`${kind} at (${cx.toFixed(1)}, ${cz.toFixed(1)}), bearing ${b}, ${stride.name}: ${worst.toFixed(3)} m into ${worstWhat}${went ? ', THROUGH' : ''}`);
+        if ((worst > IN_SOMETHING || centreIn) && examples.length < 8 && !exampleKinds.has(kind)) {
+          exampleKinds.add(kind);
+          examples.push(`${kind} at (${cx.toFixed(1)}, ${cz.toFixed(1)}) from /spawn?pos=${sx.toFixed(2)},${sz.toFixed(2)}, ${stride.name}: ${worst.toFixed(3)} m into ${worstWhat}${centreIn ? ', THROUGH' : ''}`);
+        }
       }
     }
     for (const c of ghost) c.setEnabled(true);
     if (control) kw.world.step();
   }
   const ms = performance.now() - started;
-  console.log(`${name}: ${marches} marches (${skipped} bearings skipped: no clear start), ${into} went >5 cm into a solid (deepest ${deepest.toFixed(3)} m), ${through} came out the far side; ${steps} steps in ${ms.toFixed(0)} ms`);
+  console.log(`${name}: ${marches} marches (${skipped} bearings skipped: no clear start; ${fell} fell off a floor, not read), ${into} went >5 cm into a solid (deepest ${deepest.toFixed(3)} m), ${through} had her centre inside the marched solid; ${steps} steps in ${ms.toFixed(0)} ms`);
+  console.log(`   into, by what: ${[...intoBy.entries()].sort((p, q) => q[1] - p[1]).slice(0, 12).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   for (const e of examples) console.log('   ', e);
 }

@@ -19,6 +19,7 @@ import { SimPlayer, playerHopProbe, type GroundSampler } from '../playerSim.mts'
 import type { CollisionWorld, SolidView } from '../../src/world/Collision.ts';
 import { KinematicMover } from '../../src/physics/kinematicMover.ts';
 import type { UpField } from '../../src/entities/movement/gravity.ts';
+import { upFor } from '../../src/world/up.ts';
 import { GRAVITY, JUMP_SPEED, PLAYER_ACCELERATION, PLAYER_DECELERATION, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 
@@ -246,7 +247,7 @@ export function bodyDepth(view: CollisionWorld, body: Pick<Body, 'x' | 'z' | 'fe
       const top = s.topAt(px, pz);
       const base = s.baseAt(px, pz);
       if (py <= base + 0.02 || py >= top - 0.02) continue;
-      const depth = s.depthAt(px, pz) + body.profile(t);
+      const depth = s.depthAt(px, pz, py) + body.profile(t);
       if (depth > best.depth) best = { depth, what: `${s.kind || s.shape} top ${top.toFixed(2)} (feet ${body.feet.toFixed(2)})` };
     }
   });
@@ -297,4 +298,26 @@ export class Restless {
   toString(): string {
     return `path ${this.path.toFixed(3)} m, net ${this.net.toFixed(3)} m`;
   }
+}
+
+const CAPSULE_PROFILE = (h: number): number => {
+  const r = PLAYER_RADIUS;
+  const fromEnd = Math.min(h, KID_HEIGHT - h);
+  if (fromEnd >= r) return r;
+  if (fromEnd <= 0) return 0;
+  const dy = r - fromEnd;
+  return Math.sqrt(r * r - dy * dy);
+};
+
+/**
+ * **A start both bodies can stand at** — clear for today's upright cylinder
+ * and for Rapier's capsule leaning with the planet. Neither engine pushes a
+ * body out of a solid it was put inside (Rapier's controller does not try), so
+ * a start inside either shape measures the start, not the engine.
+ */
+export function clearStart(view: CollisionWorld, x: number, z: number, feet: number): boolean {
+  const up = new Vector3();
+  upFor(x, feet, z, up);
+  if (bodyDepth(view, { x, z, feet, profile: () => PLAYER_RADIUS }).depth > 0) return false;
+  return bodyDepth(view, { x, z, feet, profile: CAPSULE_PROFILE, axis: up }).depth <= 0;
 }

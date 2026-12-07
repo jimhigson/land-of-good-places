@@ -85,7 +85,7 @@ export class KinematicWorld {
   readonly world: World;
   readonly stats: KinematicWorldStats;
   private readonly R: Rapier;
-  private readonly collision: CollisionWorld;
+  readonly collision: CollisionWorld;
   private readonly surfaces: WalkSurfaces;
   /** Each moving body's colliders, and the plan it was built at. */
   private readonly floorAt: ((x: number, z: number) => number) | undefined;
