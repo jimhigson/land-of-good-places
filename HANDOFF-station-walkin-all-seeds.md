@@ -132,8 +132,20 @@ Unit test: a 4 cm lip in front of a block, asked at 64 samples so the lip is see
 - #868: seed 11 riders-are-solid, an in-air shuttle beside the rider, 0.048 m in. Red on main too.
 - #741 comment: seed 1 crowd child, seed 10 slot drop, seed 14 hop-over. All red on main off CI.
 
+## Merged with #842 (main 0ef33c53)
+
+PR #879 is open. #842 landed first. The merge (f42c5b09, `-c rerere.enabled=false`) resolved `standing.ts` by hand:
+- main's three-way `stepBeyondRefusedDrop` ('clear' | 'refused' | 'drop'), `LEDGE_FOLLOWS`, the carried `probe.y` and `bodyAt = carryFrom` are all kept;
+- the only lines of main's that went are its inline step-up loop body, which `stepUpAt` replaces;
+- `roomOnStep` itself was not touched by the resolution;
+- `refusedDrop.test.ts` keeps both describe blocks.
+
+#842's filed seeds, check:solids `--part=park` with `SOLIDS_SKIP_CENSUS`, merged branch against main 0ef33c53 (scratchpad `walkin/fix12-all/` and `walkin/main2-all/`):
+- #878 (seed 15, Sunny Side walk-in, 0.59 m inside): red on main, green on the branch. `roomOnStep` cures it ("a rim with no room for her on it 137 time(s)"). It is the only pattern difference on seed 15.
+- #876 (seed 6, riders): identical on both, so not changed.
+- #877 (seed 8, carriage 3): identical on both, so not changed.
+- Seed 15 riders-are-solid (Rumi at Bluebell Halt, put down "out after 0.45 s (the least way out takes 0.25 s)") is red on both, and not among the filed issues.
+
 ## Still to do
 
-- Per-seed table, all 16 seeds, before and after. Main's logs are in scratchpad `walkin/main-all/`; the e7b9a668 sweep is `walkin/fix9-all/` (clause 9 identical to main); the aa9f8f64 sweep goes to `walkin/fix10-all/`.
-- CI gap: an all-seeds walk-in, either an invariant or check:solids on every seed. Prove it red on main's seed 11.
-- Riders-are-solid on seed 11 also fails on main ("hopping at the child from where the put-down left her: 1.072 m"). Check whether the fix cures it.
+- CI green on the merge, then hand the sha and preview link to the coordinator.
