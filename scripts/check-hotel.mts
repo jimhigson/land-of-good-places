@@ -65,7 +65,7 @@ import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
 import { visibleBounds, visibleReachXZ } from '../src/art/style/measure.ts';
 import { PET_KINDS } from '../src/art/models/pets.ts';
-import { JUMP_CLEARANCE_GRACE } from '../src/world/Collision.ts';
+import { JUMP_CLEARANCE_GRACE, type SolidView } from '../src/world/Collision.ts';
 import { BED_MATTRESS_TOP, STAIR_RAIL_RADIUS } from '../src/art/models/hotelAssets.ts';
 import {
   CAMERA_DISTANCE,
@@ -129,7 +129,7 @@ import { walkableGroundAt } from '../src/world/building/surfaces.ts';
 import { placedEntry } from '../src/world/parkLayout.ts';
 import { HOTEL_LOBBY_Z, HOTEL_ORIGIN_X } from '../src/core/constants.ts';
 import { TOWER_DOOR_HALF, TOWER_FACADE_ALONG } from '../src/world/hotel/Hotel.ts';
-import { CAFE_TABLE_A, CAFE_TABLE_B, TABLE_TOP, RECEPTION_X, RECEPTION_Z } from '../src/world/hotel/interior.ts';
+import { BEDSIDE_KIND, CAFE_TABLE_A, CAFE_TABLE_B, TABLE_TOP, RECEPTION_X, RECEPTION_Z } from '../src/world/hotel/interior.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { gameStore, walksInParade } from '../src/state/index.ts';
 import { shopItem, ALL_CATALOGUE_ITEMS } from '../src/world/building/shops/catalogue.ts';
@@ -4565,72 +4565,111 @@ if (crossingFailures.length > 0) {
 // (west wall at local x=8.6, z 5.8–11.3) and this probe reports the breakfast
 // room's chair with its centre 0.024 m inside the wall's own band — the exact
 // number the review measured by hand.
+//
+// **Furniture solid as drawn is furniture too, whatever its shape** (#832,
+// PR #870's review). A prop registered from its meshes (`HotelProps`'
+// `drawn`, `CollisionWorld.addDrawn`) is a box, a stack of turned boxes, or
+// a circle that `addDrawn` files as a capsule of no length — so read as
+// circles and walls, the bedside tables dropped out of the furniture
+// (3018 pairs → 2846 on seed 5) and their lamp stems became walls, with no
+// word said. So the probe reads every solid by kind ({@link HOTEL_SOLID_KINDS}):
+// a drawn furniture kind is measured at every shape, its capsules are never
+// walls, and **a kind near the rooms that is in none of the lists fails the
+// probe**, so the next kind moved onto its drawing is classified rather than
+// lost. A drawn solid's edge overlap is the deepest any point of its
+// footprint (sampled every {@link DRAWN_EDGE_STEP}) goes into the wall's band;
+// a circle keeps the exact arithmetic above. Proven red by moving the suite's
+// first bedside table 1.2 m east, onto the partition beside it (local
+// x = -8.0): its box, its stem and both its crystal's tiers report their
+// centre inside the partition's band, and nothing else does.
 
 /** How far inside a wall's own half-thickness a furniture disc's *centre* may sit before this probe calls it embedded. */
 const FURNITURE_CENTRE_TOLERANCE = 0.005;
 /** How far a furniture disc's *edge* may overlap a wall (centre still clear) before it is even worth a warning. */
 const FURNITURE_EDGE_TOLERANCE = 0.02;
 
-/** The point on segment `(x1,z1)`–`(x2,z2)` nearest `(px,pz)` — `CollisionWorld.resolve`'s own clamp, read back. */
-function closestPointOnWall(
-  px: number,
-  pz: number,
-  x1: number,
-  z1: number,
-  x2: number,
-  z2: number,
-): { x: number; z: number } {
-  const ax = x2 - x1;
-  const az = z2 - z1;
-  const lengthSquared = ax * ax + az * az;
-  if (lengthSquared < 1e-8) return { x: x1, z: z1 };
-  let t = ((px - x1) * ax + (pz - z1) * az) / lengthSquared;
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return { x: x1 + ax * t, z: z1 + az * t };
-}
+/**
+ * **Every kind of solid near the hotel's rooms, and what probe 27 makes of
+ * it.** Unkinded solids keep the probe's first rule: a circle is furniture, a
+ * capsule a wall, a box a rectangle (out of scope, above).
+ */
+const HOTEL_SOLID_KINDS = {
+  /** Walls: every capsule of these is measured against. */
+  walls: ['hotel wall', 'hotel partition', 'hotel stair flank', 'hotel balustrade', 'suite door (locked)'],
+  /** Furniture solid as drawn (`HotelProps`' `drawn`): every solid of these, any shape, is measured. */
+  furniture: [BEDSIDE_KIND],
+  /** Neither, and why. */
+  neither: {
+    'door frame': "a doorway's jambs: part of the wall the doorway is cut in, not a thing stood against it",
+    'toilet privacy roof': "a cubicle's roof, stood on the cubicle's own walls over a guest's head, not on the floor",
+  } as Readonly<Record<string, string>>,
+} as const;
+/** How finely a drawn furniture solid's footprint is sampled for its edge overlap, metres. */
+const DRAWN_EDGE_STEP = 0.01;
 
-interface HotelWallSegment {
-  readonly x1: number;
-  readonly z1: number;
-  readonly x2: number;
-  readonly z2: number;
-  readonly halfThickness: number;
-}
-interface HotelFurnitureCircle {
-  readonly x: number;
-  readonly z: number;
-  readonly radius: number;
+/** The deepest any point of `furniture`'s footprint goes into `wall`'s band — `wall.depthAt` there, for a circle exactly as above. */
+function edgeOverlapOf(furniture: SolidView, wall: SolidView): number {
+  if (furniture.shape === 'circle' || furniture.reach - furniture.halfWidth < 1e-9) {
+    return wall.depthAt(furniture.centreX, furniture.centreZ) + furniture.halfWidth;
+  }
+  let deepest = -Infinity;
+  for (let x = furniture.centreX - furniture.reach; x <= furniture.centreX + furniture.reach; x += DRAWN_EDGE_STEP) {
+    for (let z = furniture.centreZ - furniture.reach; z <= furniture.centreZ + furniture.reach; z += DRAWN_EDGE_STEP) {
+      if (furniture.depthAt(x, z) >= 0) deepest = Math.max(deepest, wall.depthAt(x, z));
+    }
+  }
+  return deepest;
 }
 
 let furnitureWallPairsChecked = 0;
 const furnitureWallEmbeds: string[] = [];
 const furnitureWallGrazes: string[] = [];
+const unclassifiedHotelKinds = new Set<string>();
+const furnitureCounted = { circles: 0, drawn: 0, rectangles: 0, neither: new Map<string, number>() };
 for (const room of ROOMS) {
-  const nearRoom = (x: number, z: number): boolean =>
-    Math.hypot(x - room.originX, z - room.originZ) < HOTEL_PLAY_RADIUS;
+  const nearRoom = (x: number, z: number, reach = 0): boolean =>
+    Math.hypot(x - room.originX, z - room.originZ) - reach < HOTEL_PLAY_RADIUS;
 
-  const walls: HotelWallSegment[] = [];
-  collision.forEachWall((x1, z1, x2, z2, halfThickness) => {
-    if (nearRoom(x1, z1) || nearRoom(x2, z2)) walls.push({ x1, z1, x2, z2, halfThickness });
+  const walls: SolidView[] = [];
+  const furniture: SolidView[] = [];
+  collision.forEachSolid((solid) => {
+    const kind = solid.kind;
+    const drawn = (HOTEL_SOLID_KINDS.furniture as readonly string[]).includes(kind);
+    if (solid.shape === 'capsule') {
+      // A wall is near if any of it is: its middle less its half-length.
+      if (!nearRoom(solid.centreX, solid.centreZ, solid.reach - solid.halfWidth)) return;
+    } else if (!nearRoom(solid.centreX, solid.centreZ)) return;
+    if (drawn) {
+      furniture.push(solid);
+      furnitureCounted.drawn += 1;
+      return;
+    }
+    if (kind in HOTEL_SOLID_KINDS.neither) {
+      furnitureCounted.neither.set(kind, (furnitureCounted.neither.get(kind) ?? 0) + 1);
+      return;
+    }
+    if (kind !== '' && !(HOTEL_SOLID_KINDS.walls as readonly string[]).includes(kind)) {
+      unclassifiedHotelKinds.add(`${kind} (${solid.shape})`);
+      return;
+    }
+    if (solid.shape === 'capsule') walls.push(solid);
+    else if (solid.shape === 'circle' && solid.halfWidth > 0) {
+      furniture.push(solid);
+      furnitureCounted.circles += 1;
+    } else if (solid.shape === 'box') furnitureCounted.rectangles += 1;
   });
 
-  const circles: HotelFurnitureCircle[] = [];
-  collision.forEachCircle((x, z, radius) => {
-    if (radius > 0 && nearRoom(x, z)) circles.push({ x, z, radius });
-  });
-
-  for (const circle of circles) {
+  for (const piece of furniture) {
     for (const wall of walls) {
       furnitureWallPairsChecked += 1;
-      const closest = closestPointOnWall(circle.x, circle.z, wall.x1, wall.z1, wall.x2, wall.z2);
-      const distance = Math.hypot(circle.x - closest.x, circle.z - closest.z);
-      const centreEmbed = wall.halfThickness - distance;
-      const edgeOverlap = wall.halfThickness + circle.radius - distance;
+      const centreEmbed = wall.depthAt(piece.centreX, piece.centreZ);
+      // Far from the wall's band by more than the piece's whole reach: it cannot overlap.
+      if (centreEmbed + piece.reach <= FURNITURE_EDGE_TOLERANCE) continue;
+      const edgeOverlap = edgeOverlapOf(piece, wall);
       const where =
-        `${room.space}: furniture at local (${(circle.x - room.originX).toFixed(2)}, ` +
-        `${(circle.z - room.originZ).toFixed(2)}) r=${circle.radius.toFixed(2)} vs the wall local ` +
-        `(${(wall.x1 - room.originX).toFixed(2)}, ${(wall.z1 - room.originZ).toFixed(2)})–` +
-        `(${(wall.x2 - room.originX).toFixed(2)}, ${(wall.z2 - room.originZ).toFixed(2)})`;
+        `${room.space}: ${piece.kind || 'furniture'} (${piece.shape}) at local (${(piece.centreX - room.originX).toFixed(2)}, ` +
+        `${(piece.centreZ - room.originZ).toFixed(2)}) reach ${piece.reach.toFixed(2)} vs the ${wall.kind || 'wall'} centred at local ` +
+        `(${(wall.centreX - room.originX).toFixed(2)}, ${(wall.centreZ - room.originZ).toFixed(2)})`;
       if (centreEmbed > FURNITURE_CENTRE_TOLERANCE) {
         furnitureWallEmbeds.push(`${where}: centre is ${centreEmbed.toFixed(3)} m inside the wall's own band`);
       } else if (edgeOverlap > FURNITURE_EDGE_TOLERANCE) {
@@ -4648,6 +4687,17 @@ if (furnitureWallEmbeds.length > 0) {
       `furniture centre embedded inside the wall's own band: ${furnitureWallEmbeds.join('; ')}`,
   );
 }
+if (unclassifiedHotelKinds.size > 0) {
+  problems.push(
+    `probe 27 met ${unclassifiedHotelKinds.size} kind(s) of solid near the hotel's rooms it does not know: ${[...unclassifiedHotelKinds].join(', ')} — ` +
+      `say in HOTEL_SOLID_KINDS whether each is a wall, furniture solid as drawn, or neither and why, or it is measured as nothing`,
+  );
+}
+process.stderr.write(
+  `check:hotel probe 27 measured ${furnitureWallPairsChecked} furniture-vs-wall pairs: ${furnitureCounted.circles} furniture circles and ${furnitureCounted.drawn} furniture solids as drawn ` +
+    `(${HOTEL_SOLID_KINDS.furniture.join(', ')}) against every wall; it does not measure ${furnitureCounted.rectangles} unkinded boxes ` +
+    `(rectangles: counters, sofas) or ${[...furnitureCounted.neither].map(([kind, n]) => `${n} ${kind}`).join(', ') || 'nothing else'}\n`,
+);
 for (const graze of furnitureWallGrazes) console.log(`  ~ ${graze}`);
 
 // -------------- 28. the disco ball's beam reaches the lobby's real walls

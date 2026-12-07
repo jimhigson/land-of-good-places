@@ -100,6 +100,7 @@ import { CASTLE_FLOORS, floorX, floorZ } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
 import { LIFT_DOOR_MAX_Z, LIFT_DOOR_MIN_Z, LIFT_STAND_X } from '../src/world/building/layout.ts';
 import { LOBBY, ROOMS } from '../src/world/hotel/layout.ts';
+import { BEDSIDE_KIND } from '../src/world/hotel/interior.ts';
 import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
@@ -1171,6 +1172,9 @@ console.log('\n5. MARCHES — walked at from sixteen bearings, at 5 cm and at a 
     'armour on its plinth',
     'treasure chest',
     'fireside bench',
+    // Solid as drawn since #870: the table, its lamp's stem, and the crystal,
+    // which had no collider before it.
+    BEDSIDE_KIND,
   ];
   // Every solid that stands still: the train's pieces are clause 13's.
   const all: SolidView[] = [...solids];

@@ -131,7 +131,6 @@ import {
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
-
 import { HotelProps, Plate, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
@@ -197,7 +196,7 @@ import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 
 /** What a bedside table's colliders are filed as (`CollisionWorld.kinded`), so a measure reports the kind by name. */
-const BEDSIDE_KIND = 'hotel bedside table';
+export const BEDSIDE_KIND = 'hotel bedside table';
 
 /**
  * How long the room's light and the sleep glyphs take to fade in or out at
