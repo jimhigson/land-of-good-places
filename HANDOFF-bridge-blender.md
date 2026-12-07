@@ -7,19 +7,107 @@ stonework in the surface, continuous textures, normal/bump maps.
 
 **Phase 1 only** (design note, seed 5's bridge, manifold proof + control,
 comparison renders). Stop and report to the Overseer. No game integration, no
-PR. Do not touch PR #820's branch (`fix/bridge-abutment-slot`, it adds the
-tunnel-mouth plinths) — main has no plinths yet.
+PR. PR #820 (`fix/bridge-abutment-slot`) is **dropped** by Jim as "a halfway
+kludge" — reference only, do not build on it. This rebuild now owns #813, #814
+and `KNOWN_FAILURES.bridgeWedge` (design below, implemented in phase 2).
 
 ## State
 
-- [ ] design note (below)
-- [ ] skeleton exporter (TS → JSON)
-- [ ] Blender build script for seed 5
-- [ ] manifold proof + control on today's bridge
+- [x] design note (below)
+- [x] skeleton exporter `scripts/export-bridge-skeleton.mts` (TS → JSON)
+- [x] control exporter `scripts/export-bridge-obj.mts` + checker `art/blend/bridge_shell_check.py`
+- [ ] Blender build script for seed 5 (`art/blend/bridge_shell_build.py`)
+- [ ] manifold proof on the new bridge
 - [ ] comparison renders
 
-## Findings so far
+## Commands
 
-- Today's bridge (main 0ef33c53): `shell` (2 material groups), `wallTop`,
-  `archRing`, `coping`, hidden `deck` marker. Exported for the control with the
-  last engineer's `diag-tmp-export-arch.mts` (3.6 s on seed 5).
+```
+LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs \
+  scripts/export-bridge-skeleton.mts art/blend/bridge_shell/seed-5.skeleton.json
+LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs \
+  scripts/export-bridge-obj.mts <scratch>/old
+blender --background --factory-startup --python-exit-code 1 \
+  --python art/blend/bridge_shell_check.py -- <scratch>/old/bridge-0.obj
+```
+
+## Control (today's seed-5 bridge, main 0ef33c53) — RED, as it must be
+
+`bridge_shell_check.py` on `bridge-0.obj` (all drawn meshes joined, welded at
+0.5 mm): **FAIL** — 4 parts (`shell`, `wallTop`, `archRing`, `coping`), **148
+pieces**, **453 boundary edges in 32 loops**, **171 edges with >2 faces**, 96
+wire edges, 94 inconsistently wound edges, no volume (open). 9469 triangles.
+
+## Design note: how one Blender-authored bridge serves 16 parks
+
+**Choice: Blender builds every park's bridges from exported crossing data, and
+the results are committed** (one `.glb` per park, ~1–3 bridges each; the 16
+parks are solved at build time and checked in, so the set is finite and known).
+Not a canonical model deformed along the spine in TS.
+
+Why not deform a canonical model: every bridge has its own ramp lengths
+(14–22 m), hump, lean (the planet tilts world `y` across the bridge — seed 5
+leans 0.53 m across its 4 m width) and parapet taper. Masonry has level courses
+cut against a sloping coping and a ring of voussoirs whose count is fixed by
+the arch; a deformed mesh would stretch stones up to ~1.5× along and bend the
+courses with the hump. Getting that right means assembling a kit of pieces at
+runtime — which is exactly today's intersecting-solids bridge.
+
+- **Continuous UVs**: authored on the bridge's real geometry, metric (one UV
+  unit = a fixed number of metres everywhere), so density never varies and no
+  deformation stretches them. Seams go where stone has a joint or an arris
+  anyway (a stone's grain does not cross its own joint), and wrap continuously
+  over the coping (outer face → top → inner face share one unrolled `v`).
+- **Colliders stay one-owner**: the game keeps every number a child stands on
+  or bumps into. The exporter asks the *built* bridge (`heightAt`,
+  `soffitYAt`, the drawn parapet line, the colliders themselves); Blender only
+  consumes those numbers and carves relief **inward** of that envelope, so the
+  colliders (which already stop at the envelope) still match the drawn mesh.
+  The exported skeleton's hash is stamped into the `.glb`; a cheap check in
+  `pnpm run check` recomputes the skeleton from the park and goes red if a
+  committed bridge is stale (CI cannot run Blender, but it can refuse a stale
+  asset). Phase 2 moves the skeleton itself into `bridges.ts` (one function the
+  game and the exporter both call) instead of the exporter re-asking the built
+  park.
+- **Cost**: Blender in the loop only when a park is re-solved or a bridge rule
+  changes (parks are checked in and validated, not re-solved — 13 Nov ruling).
+  A full rebuild is a scripted headless run. Runtime: **one draw call per
+  bridge** (today: 5), one shared tiling texture pair (albedo grain + normal,
+  512² — ART_DIRECTION's tiling-map budget) for all bridges; per-stone tone in
+  vertex colours. Each park loads only its own bridges' `.glb`.
+
+## Design note: #813, #814, `KNOWN_FAILURES.bridgeWedge` (phase 2)
+
+Numbers measured on seed 5's bridge (`bridge-146.0`): the springing is
+**2.32–2.53 m** over the ground at the abutment face (`KID_HEIGHT` 2.12);
+the soffit is **3.94–4.09 m** over the ground at the fence line (|along|
+2.19); her jump apex is `JUMP_SPEED²/2g` = **1.28 m**; the fence is ~0.67 m
+tall, its outer face at `FENCE_OFFSET + FENCE_HALF_THICKNESS` = 2.18 m.
+
+- **#813 (wedge slot)**: the slot is the 1.0 m between the fence's outer face
+  (2.18) and the abutment face (`ARCH_SPAN_HALF` 3.2), under a 3.2 m arch that
+  cannot narrow without a flatter arch (rejected 29 Aug) or a higher deck (no
+  slope budget). So the **tunnel walls come in to the fence line, as part of
+  the one shell**: from the ground to the springing the tunnel's side wall
+  stands on the fence line (parallel to the *rail*, not square to the path, so
+  oblique crossings close too — their slot is a 0.73–1.23 m wedge today); at
+  the springing it steps back on an impost ledge to the arch's own springing
+  at 3.2. The ledge is 2.3 m up, beyond any jump (1.28 m), so it is
+  unreachable; there is no slot to wedge in. The fence ends at the bridge's
+  flanks instead of running through (no fence posts against masonry); the
+  wall is the fence under the bridge. **A visible change and a blocker under
+  the bridge — Jim's call (engine-solids ruling: ask before any blocker).**
+- **#814 (5 m push through the vault slices)**: with the walls on the fence
+  line her disc can never be beyond |along| 2.18 − 0.62 = 1.56 under the
+  bridge, where the soffit over her whole disc is ≥ 3.94 m up against a jumping
+  head of 2.12 + 1.28 = 3.40 m. She can never touch the vault, so the slice
+  chain cannot start. That is a *geometric* guarantee and gets an invariant in
+  `test/procgen/invariants.ts` across all 16 parks: min over every bridge of
+  (soffit over any reachable disc) − (floor + `KID_HEIGHT` +
+  `JUMP_APEX_HEIGHT`) > 0, with the margin printed. The vault slices become one
+  box per abutment mass plus the soffit as a ceiling, rather than a staircase
+  of 0.2 m boxes whose descending bases hand her from one to the next.
+- **`KNOWN_FAILURES.bridgeWedge`** (`scripts/check-solids.mts`, seed 5,
+  (23.0, −3.35, −31.6) — this very bridge, 2.5 m along from its crown, in the
+  slot): phase 2 **deletes** the entry and runs clause 4 on seed 5; it must
+  come back clean with no exemption. Not moved, not re-owned.
