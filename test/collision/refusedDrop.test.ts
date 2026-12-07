@@ -236,6 +236,21 @@ describe('the room-on-step rule: a step with no room for her on it where she get
     expect(crowdedStepTally.refused - before).toBe(0);
   });
 
+  it("a wall whose top falls away along its face, below her feet where the post pushes her (seed 5's bridge parapet at (22.5, -44.2)): she walks on round its low end, clear of it — still a step", () => {
+    const collision = boundless();
+    // Its face to her at x = GAP, its top 0.3 m over the deck where she meets
+    // it and falling a metre a metre the way the post pushes her (-z): under
+    // the deck from z = -0.3 on, so where she is pushed to it is no step up,
+    // and walking on she goes over its buried end, clear of all of it.
+    const top = (z: number): number => DECK + 0.3 + z;
+    collision.addWall(GAP + 0.22, 0.5, GAP + 0.22, -1, 0.22, top(0.5), false, true, -Infinity, false, Number.NaN, top(-1));
+    collision.addCircle(GAP + POST_IN, 0.19, 0.21, top(0.19) + 0.92, false, true, top(0.19));
+    const feet = feetSampler(() => DECK, collision);
+    const before = crowdedStepTally.refused;
+    expect(stepsOn({ collision, feetAt: (x, z) => feet(x, z, DECK) })).toBe(true);
+    expect(crowdedStepTally.refused - before).toBe(0);
+  });
+
   it("a ledge a step up, too shallow for her, in front of a block more than a step over the deck (seed 5's carriage end at Bluebell Halt): no room, not a step", () => {
     // From the ledge's top the block is a second step up, so measured from the
     // ledge it is no side. Stepping up from the deck it is one: her middle

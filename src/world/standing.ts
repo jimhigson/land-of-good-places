@@ -424,6 +424,20 @@ export const crowdedStepTally = { refused: 0 };
  * A child dead ahead pushes her straight back at every stride, and she never
  * gets on.
  *
+ * **Or walked clear of it**: if at any stride she is in nothing at all over
+ * where she steps from, the step itself included, there is room too. She
+ * has gone round it or past it, and nothing is left to let her body into.
+ * Seed 5's bridge parapet at (22.5, -44.2): its top falls away along its
+ * face, and the push at the edge took her along it to where its top is below
+ * her feet, so no step up. Walking on, she went round its low end. Asked only
+ * for a top she steps up onto, that was no room. She was held at the face
+ * while she drifted along it, and then found room at a kerb 0.2 m lower. On
+ * the next frames the refused-drop rule turned the step back into a side,
+ * and she was thrown up to 0.3 m in and out of the parapet's face, 8 swings
+ * in 0.75 s (`check:solids` clause 11, on CI's own seed). Walking clear of it
+ * now counts as room. She steps and slides round its end, exactly as on
+ * main.
+ *
  * **Sides are what the step up meets**: anything more than a step over where
  * she steps from (`from`, as {@link walkingOntoStep} carries it), not over
  * the top she is getting onto. At Bluebell Halt's carriage ends on seeds 3, 4,
@@ -443,7 +457,9 @@ export const crowdedStepTally = { refused: 0 };
  * asked in every column, the wall's top there was more than a step over where
  * she stood, and the walk held her off it at every stride. Of the 12 walks
  * at that wall over six frame clocks, 10 got her up and 2 never did
- * (check:solids clause 9, red on seed 8 only).
+ * (check:solids clause 9, red on seed 8 only). Walking clear of the wall
+ * (above) finds that room too, at the wall's face, so no test now tells the
+ * carry from the one height; it stays because it is how `Player` measures.
  */
 function roomOnStep(
   collision: CollisionWorld,
@@ -466,13 +482,16 @@ function roomOnStep(
     collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, ceiling, KID_HEIGHT, roomProbe.y);
     roomProbe.y = feet(roomProbe.x, roomProbe.z);
   };
+  // Clear of the step altogether: nothing over where she steps from, the step
+  // itself included, holds her body, so nothing is left to be let into.
+  const clear = (): boolean => collision.deepestSolidOverlap(roomProbe, PLAYER_RADIUS, 0, undefined, KID_HEIGHT, from(roomProbe.x, roomProbe.z), true) <= WEDGE_DEPTH;
   roomProbe.set(x, top, z);
   if (inSide() <= WEDGE_DEPTH) return true;
   // Pushed out as `resolve` pushes her, a frame at a time ({@link settlesWedged}).
   for (let k = 0; k < SETTLE_FRAMES && inSide() > WEDGE_DEPTH; k += 1) push();
   if (inSide() > WEDGE_DEPTH) return false;
   for (let k = 0; k < ROOM_STRIDES; k += 1) {
-    if (inSide() <= WEDGE_DEPTH && stepUpAt(roomProbe.x, roomProbe.z) !== -Infinity) return true;
+    if (inSide() <= WEDGE_DEPTH && (stepUpAt(roomProbe.x, roomProbe.z) !== -Infinity || clear())) return true;
     roomProbe.x += dirX * ROOM_STRIDE;
     roomProbe.z += dirZ * ROOM_STRIDE;
     roomProbe.y = feet(roomProbe.x, roomProbe.z);
