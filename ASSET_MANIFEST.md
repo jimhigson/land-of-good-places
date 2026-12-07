@@ -969,3 +969,68 @@ drive them are in `art/blend/CLAW_MACHINE_CONTRACT.md`.
   far the lid opens are measured and asserted.
 - **The pile** is 36 capsules dropped by simulation (seed 825). They are
   exact spheres, so no capsule overlaps another, the glass or the chute.
+
+### 48 — The railway bridge as one closed shell (phase 1; branch `art/bridge-one-shell`)
+
+Jim, 7 Dec 2026: today's bridge is "a mess of intersecting solids that only
+renders correctly due to z-buffer". This is seed 5's bridge rebuilt in Blender
+as **one closed, manifold shell**. Coursed flanks, a voussoir ring with a
+keystone, quoins, coping blocks and barrel courses are all carved as relief
+*into* that one surface, with one continuous metric UV layout and one tiling
+albedo and normal pair. **Not yet in the game.** Phase 2 integrates it; the
+design and the plan are in `HANDOFF-bridge-blender.md` on the branch.
+
+The pipeline is a per-park bake, not a model deformed in TS (the handoff gives
+the reasons):
+
+- `scripts/export-bridge-skeleton.mts` asks the *built* park for every number a
+  child stands on or bumps into, and writes `art/blend/bridge_shell/seed-<n>.skeleton.json`.
+- `art/blend/bridge_shell_build.py` builds the shell from that file and
+  writes `seed-<n>.blend`. It builds the envelope, bevels the coping arrises,
+  cuts every joint as three planes, carves relief inward by distance, then
+  paints and unrolls it.
+- `art/blend/bridge_shell_export.py` writes `seed-<n>.glb`: one mesh per
+  bridge, one material, `COLOR_0` per-stone tone, and in its extras
+  `skeletonSha256` and `geometrySha256`.
+- `art/blend/bridge_shell_check.py` takes any OBJ or GLB and reports whether it
+  is a closed shell, exiting 1 if not.
+- `art/blend/bridge_shell_render.py` renders the new bridge against today's
+  from the same cameras. The old bridge comes from `scripts/export-bridge-obj.mts`,
+  and its textures from `scripts/export-bridge-old-textures.mts`, which runs
+  the game's own painters.
+- Every number is read from one owner. The game owns course height, ring
+  stones, coping, palette and `TOON_RAMP`, read with `ts_const` or a regex.
+  `bridge_shell_constants.py` owns joint depth, recesses and texture scale.
+
+Seed 5 (`bridge-146.0`):
+
+- **Size and cost:** 23,770 triangles in 1 draw call, against 9,469 in 5
+  today. The GLB is 1.6 MB: 32,679 split vertices with no tangents, plus a
+  512² grain and a 512² normal map.
+- **Closed shell:** 1 piece, 0 boundary edges, 0 multi-face edges, 0 wire
+  edges, 0 inconsistently wound edges, volume 350.6 m³.
+- **Control:** today's bridge fails the same check with 4 parts, 148 pieces,
+  453 boundary edges, 171 multi-face edges and 94 inconsistently wound edges.
+- **Every relief goes inward:**
+  - 0.14 mm at most outside the envelope surface;
+  - 0.63 mm past the analytic `halfAcross`, which is the envelope's own chord
+    sagitta of 0.66 mm;
+  - 0.03 mm above the parapet;
+  - 0.18 mm into the opening;
+  - coping top within 1 mm of the collider on 92.6 % of samples (the rest are
+    the block joints' grooves).
+- **No face turned over:** 0 flipped faces. 12 were caught and relaxed during
+  the build, which prints that count every time.
+- **Deterministic:** consecutive builds give the same geometry hash and a
+  byte-identical GLB.
+
+Renders: `art/renders/bridge-shell/{new,old}-{arch,flank,iso,close,deck}.png`,
+plus `{new,old}-uv-{iso,close,deck}.png`, a 25 cm checker scaled by each mesh's
+own UV metres. The shading is an emulation of the game's toon ramp, not the
+game's renderer.
+
+**Open art question:** under the game's hard four-band toon ramp, any normal
+map draws hard-edged patches wherever N·L sits near a band edge, and the sun
+moves through every band edge during the day. This one is tuned to a few broad,
+gentle swells per stone. Jim's call whether that reads as dressed stone or as
+blotches.

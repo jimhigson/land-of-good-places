@@ -22,7 +22,7 @@ and `KNOWN_FAILURES.bridgeWedge` (design below, implemented in phase 2).
       (`scripts/export-bridge-old-textures.mts`)
 - [x] manifold proof on the new bridge (the exported `.glb`) + control
 - [x] comparison renders (`art/renders/bridge-shell/`)
-- [ ] report to the Overseer (SubagentHandback) — phase 1 then STOPS
+- [x] report to the Overseer (SubagentHandback) — phase 1 STOPS here; phase 2 awaits the Overseer
 
 ## Findings worth keeping (phase 1)
 
@@ -58,7 +58,32 @@ LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.
   scripts/export-bridge-obj.mts <scratch>/old
 blender --background --factory-startup --python-exit-code 1 \
   --python art/blend/bridge_shell_check.py -- <scratch>/old/bridge-0.obj
+node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs \
+  scripts/export-bridge-old-textures.mts <scratch>/old
+
+nice -n 15 blender --background --factory-startup --python-exit-code 1 \
+  --python art/blend/bridge_shell_build.py          # → seed-5.blend (~70 s)
+nice -n 15 blender ... --python art/blend/bridge_shell_export.py -- 5   # → seed-5.glb
+blender ... --python art/blend/bridge_shell_check.py -- art/blend/bridge_shell/seed-5.glb
+nice -n 15 blender ... --python art/blend/bridge_shell_render.py -- <scratch>/old 5
 ```
+
+## Result (seed 5, `bridge-146.0`, build 6845377e78, GLB sha256 5261c20e…)
+
+- `bridge_shell_check.py` on **the exported GLB**: **PASS** (exit 0) — 1 piece,
+  0 boundary, 0 multi-face, 0 wire, 0 inconsistent winding, volume 350.56 m³,
+  23,770 triangles. The 0.5 mm weld only rejoins glTF's seam splits (32,679 →
+  11,887); the build itself has 0 vertex pairs within 0.5 mm.
+- Controls: today's bridge **FAIL** (exit 1, numbers below); the new GLB with
+  one triangle deleted **FAIL** (exit 1, exactly 3 boundary edges, 1 loop).
+- `verify` (in the build): outside envelope surface 0.14 mm; past analytic
+  halfAcross 0.63 mm (= envelope's own chord, 0.66 mm); above parapet 0.03 mm;
+  into opening 0.18 mm; road bed 0.0 mm; coping top within 1 mm of the
+  collider on 92.6 % of 3,659 samples (the rest are block-joint grooves);
+  flipped faces 0 (12 relaxed during the build).
+- 1 draw call (today 5). GLB 1.64 MB (no tangents).
+- Renders: `art/renders/bridge-shell/{new,old}-{arch,flank,iso,close,deck}.png`
+  and `{new,old}-uv-{iso,close,deck}.png`.
 
 ## Control (today's seed-5 bridge, main 0ef33c53) — RED, as it must be
 
