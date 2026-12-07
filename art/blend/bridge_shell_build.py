@@ -38,6 +38,7 @@ holding one object per bridge, named as the game names its group
    colour, a tiling grain texture and a tiling normal map over everything.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -47,6 +48,8 @@ import sys
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bridge_shell_constants as C  # noqa: E402
@@ -396,10 +399,23 @@ KIND_ID = {k: i for i, k in enumerate(KINDS)}
 
 
 def shell_report(bm):
+    bm.verts.index_update()
     boundary = sum(1 for e in bm.edges if len(e.link_faces) == 1)
     multi = sum(1 for e in bm.edges if len(e.link_faces) > 2)
     vol = bm.calc_volume(signed=True)
-    return {"verts": len(bm.verts), "faces": len(bm.faces), "boundary": boundary, "multi": multi, "volume": round(vol, 3)}
+    shortest = min((e.calc_length() for e in bm.edges), default=0.0)
+    # Vertex pairs a half-millimetre weld would merge (``bridge_shell_check.py``
+    # welds at that, as a loader might): must be none, or the weld changes the
+    # topology the build proved.
+    kd = KDTree(len(bm.verts))
+    for i, v in enumerate(bm.verts):
+        kd.insert(v.co, i)
+    kd.balance()
+    near = sum(1 for v in bm.verts for (_, j, _) in kd.find_range(v.co, 0.0005) if j != v.index) // 2
+    return {
+        "verts": len(bm.verts), "faces": len(bm.faces), "boundary": boundary, "multi": multi,
+        "volume": round(vol, 3), "shortest_edge_mm": round(shortest * 1000, 3), "weld_pairs": near,
+    }
 
 
 
@@ -415,6 +431,25 @@ import numpy as np  # noqa: E402  (Blender ships numpy)
 #: as a stone of its own rather than merged into its neighbour.
 FIELD_STEP = 0.035
 MIN_PIECE = 0.3
+#: A vertex this close to a cutting plane is taken as on it, rather than given
+#: a hair-thin edge to the new one. Comfortably over the half-millimetre weld
+#: ``bridge_shell_check.py`` (and any loader) applies, which would otherwise
+#: collapse such an edge and tear the shell open.
+SNAP = 0.001
+#: Neighbouring faces of one stone within this many degrees are merged.
+DISSOLVE_ANGLE = 0.5
+#: Faces meeting at more than this many degrees are shaded as a sharp edge.
+SHARP_ANGLE = 30.0
+#: Two faces round a vertex more than this many degrees apart are two planes
+#: (a fold) rather than one gently curving surface.
+FOLD_ANGLE = 20.0
+#: How steeply a groove may fade out towards a face with no relief: depth per
+#: metre of distance from it (1 = 45°).
+TAPER = 1.0
+#: Where the parapet stands less than this over the road bed it is a kerb, not
+#: a wall: its inside face is part of the coping stone, with no joint of its
+#: own — a groove deeper than the face is tall would turn the face over.
+LOW_PARAPET = 0.35
 #: A stone narrower than this on average (twice its area over its perimeter)
 #: is a sliver and joins a neighbour rather than being carved on its own.
 MIN_STONE_WIDTH = 0.06
@@ -450,6 +485,10 @@ class Layout:
         # --- the inner face: one course, its own joints ------------------------
         self.inner_joints = [(i + 0.5) * L for i in range(-int(reach / L) - 2, int(reach / L) + 2)]
         # --- coping blocks: evenly spaced between the ends and the steps -------
+        self.side_steps = [
+            [sk.pline[k]["along"] for k in range(1, len(sk.pline) - 1) if sk.coped[side][k - 1] != sk.coped[side][k]]
+            for side in (0, 1)
+        ]
         self.coping_breaks = []
         for side in (0, 1):
             breaks = [-sk.d["lengthNeg"], sk.d["lengthPos"]]
@@ -462,6 +501,7 @@ class Layout:
                 m = max(1, round((a1 - a0) / C.COPING_LENGTH))
                 joints.extend(a0 + (a1 - a0) * i / m for i in range(1, m))
             self.coping_breaks.append((breaks, sorted(joints)))
+        self.kerb_blocks = self.lay_kerbs()
         # --- the barrel: each ring stone's course runs through the tunnel -----
         self.barrel = []
         for i, (s0, s1, depth, kind) in enumerate(self.ring_stones):
@@ -490,8 +530,27 @@ class Layout:
         da = self.a_arr - along
         dr = self.r_arr - rise
         i = int(np.argmin(da * da + dr * dr))
-        s = self.s_arr[i]
-        d = -(da[i] * self.na_arr[i] + dr[i] * self.nr_arr[i])
+        # Refine between samples: project onto the polyline either side of the
+        # nearest sample, so ``s`` is continuous (UVs are read off it).
+        best = (float(da[i] * da[i] + dr[i] * dr[i]), float(self.s_arr[i]), i, 0.0)
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(self.s_arr):
+                ea, er = self.a_arr[j] - self.a_arr[i], self.r_arr[j] - self.r_arr[i]
+                L2 = ea * ea + er * er
+                if L2 <= 0:
+                    continue
+                t = min(1.0, max(0.0, ((along - self.a_arr[i]) * ea + (rise - self.r_arr[i]) * er) / L2))
+                pa, pr = self.a_arr[i] + ea * t, self.r_arr[i] + er * t
+                dd = (along - pa) ** 2 + (rise - pr) ** 2
+                if dd < best[0]:
+                    best = (float(dd), float(self.s_arr[i] + (self.s_arr[j] - self.s_arr[i]) * t), j, t)
+        s = best[1]
+        k = best[2]
+        na = self.na_arr[i] + (self.na_arr[k] - self.na_arr[i]) * best[3]
+        nr = self.nr_arr[i] + (self.nr_arr[k] - self.nr_arr[i]) * best[3]
+        pa = self.a_arr[i] + (self.a_arr[k] - self.a_arr[i]) * best[3]
+        pr = self.r_arr[i] + (self.r_arr[k] - self.r_arr[i]) * best[3]
+        d = (along - pa) * na + (rise - pr) * nr
         return float(s), float(d)
 
     def ring_point(self, s, depth):
@@ -516,6 +575,35 @@ class Layout:
                 ref = ta * (ref_r - e0[1]) - tr * (ref_a - e0[0])
                 return i if cross * ref >= 0 else None
         return None
+
+    def block_of(self, along, side):
+        breaks, joints = self.coping_breaks[side]
+        return bisect_left(sorted(breaks + joints), along)
+
+    def low_parapet(self, along, side):
+        """Is ``along`` in a coping block that is a kerb — one whose parapet
+        stands less than ``LOW_PARAPET`` over the road bed anywhere along it?
+        Decided per block, so the change from wall to kerb always falls on a
+        block joint, where there is a groove to end the inner face's own."""
+        return self.block_of(along, side) in self.kerb_blocks[side]
+
+    def lay_kerbs(self):
+        sk = self.sk
+        out = []
+        for side in (0, 1):
+            across = sk.R if side == 0 else -sk.R
+            breaks, joints = self.coping_breaks[side]
+            edges = sorted(breaks + joints)
+            kerb = set()
+            for i in range(len(edges) - 1):
+                a0, a1 = edges[i], edges[i + 1]
+                for t in np.linspace(0.0, 1.0, 9):
+                    a = a0 + (a1 - a0) * t
+                    if sk.top_at(a, side) - (sk.surface_at(a, across) - sk.bed_drop) < LOW_PARAPET:
+                        kerb.add(i + 1)
+                        break
+            out.append(kerb)
+        return out
 
     def course_of(self, rise):
         return int(math.floor((rise - self.spring) / C.COURSE_HEIGHT + 1e-9))
@@ -654,13 +742,72 @@ class Frames:
 
 
 def cut(bm, faces, co, no):
-    """Bisect ``faces`` by a plane; return the faces that region now consists of."""
+    """Bisect ``faces`` by a plane; return the faces that region now consists
+    of. Every edge the cut lays is marked as a seam, so thinning the mesh later
+    can never dissolve a joint or a groove's shoulder."""
     if not faces:
         return faces
     edges = {e for f in faces for e in f.edges}
     verts = {v for f in faces for v in f.verts}
-    res = bmesh.ops.bisect_plane(bm, geom=list(faces) + list(edges) + list(verts), dist=1e-5, plane_co=co, plane_no=no)
+    res = bmesh.ops.bisect_plane(bm, geom=list(faces) + list(edges) + list(verts), dist=SNAP, plane_co=co, plane_no=no)
+    for g in res["geom_cut"]:
+        if isinstance(g, bmesh.types.BMEdge):
+            g.seam = True
     return [g for g in res["geom"] if isinstance(g, bmesh.types.BMFace)]
+
+
+def cut3(bm, faces, co, no):
+    """A joint: its own plane, and a plane ``JOINT_HALF`` either side of it —
+    the groove's two shoulders. ``bisect_plane`` never moves a vertex, so the
+    shoulders lie exactly on the surface, at exactly the joint's half-width,
+    whatever the faces they cross; the relief is then a function of distance
+    alone (``carve``) and cannot fold."""
+    no = Vector(no).normalized()
+    co = Vector(co)
+    for off in (-C.JOINT_HALF, 0.0, C.JOINT_HALF):
+        faces = cut(bm, faces, co + no * off, no)
+    return faces
+
+
+def profile_grooves(bm, fr):
+    """The shoulders of the joints that are not planes but swept edges of the
+    section — the coping band's foot on the outer face, the inner band's foot,
+    and the road bed's edge on the inner face. Each sweep strip is cut on its
+    own, by a plane through its own stretch of that edge lifted (or dropped)
+    ``JOINT_HALF``, so the shoulder follows the hump ring by ring."""
+    up = Vector((0.0, 0.0, 1.0))  # game +y
+    pairs = {
+        ("flank", "band_o"): -1.0,
+        ("band_o", "flank"): 1.0,
+        ("band_i", "inner"): 1.0,
+        ("inner", "band_i"): -1.0,
+        ("inner", "bed"): 1.0,
+    }
+    jobs = []
+    for f in bm.faces:
+        kind = KINDS[f[fr.kind]]
+        for e in f.edges:
+            for g in e.link_faces:
+                if g is f:
+                    continue
+                sign = pairs.get((kind, KINDS[g[fr.kind]]))
+                if sign is not None:
+                    jobs.append((f, e, sign))
+    done = 0
+    for f, e, sign in jobs:
+        if not f.is_valid or not e.is_valid:
+            continue
+        off = min(C.JOINT_HALF, 0.3 * face_width(f, e))
+        if off < 0.01:
+            continue
+        p0 = e.verts[0].co + up * (sign * off)
+        p1 = e.verts[1].co + up * (sign * off)
+        no = (p1 - p0).cross(f.normal)
+        if no.length < 1e-9:
+            continue
+        cut(bm, [f], p0, no.normalized())
+        done += 1
+    return done
 
 
 def faces_of(bm, fr, kinds, pred=None):
@@ -677,15 +824,37 @@ def above_ground(fr, f):
     return fr.top_of(f) > fr.ground_at(along, across) - 0.03
 
 
+def face_width(f, e):
+    """How far a face reaches from edge ``e``: its furthest vertex from the
+    edge's line."""
+    p0, p1 = e.verts[0].co, e.verts[1].co
+    d = p1 - p0
+    L2 = d.length_squared
+    best = 0.0
+    for v in f.verts:
+        if v in e.verts:
+            continue
+        t = (v.co - p0).dot(d) / L2 if L2 > 0 else 0.0
+        best = max(best, (v.co - (p0 + d * t)).length)
+    return best
+
+
 def bevel_arrises(bm, fr, steps):
-    """Chamfers the coping's top edges and the tunnel mouth's edge.
+    """Chamfers the coping's two top edges — and only those.
+
+    Not the tunnel mouth's edge, nor the piers' corners: near the springing
+    the arch's arris runs all but vertically beside sweep strips a few
+    millimetres wide (the rings are spaced by arc length there), a chamfer
+    cannot be offset across them, and the bevel folded the flank back over
+    itself — a face turned inside out at the very edge a child looks through.
+    Those arrises stay square, which is also the more toy-like of the two.
 
     Not across a coping step: the step face is ``2 · STEP_SPLIT`` wide, far
     narrower than the chamfer, so its edges stay sharp — the end of a coping
     run is a square stone end anyway. Unclamped, because Blender's overlap
     clamp is global and those 4 mm faces would shrink every chamfer on the
     bridge to nothing."""
-    relief = {KIND_ID[k] for k in ("flank", "band_o", "top", "band_i", "inner", "soffit", "abutment")}
+    relief = {KIND_ID[k] for k in ("band_o", "top", "band_i")}
     step_alongs = list(steps)
 
     def near_step(v):
@@ -698,6 +867,11 @@ def bevel_arrises(bm, fr, steps):
         if len(e.link_faces) != 2:
             continue
         if near_step(e.verts[0]) or near_step(e.verts[1]):
+            continue
+        if min(face_width(f, e) for f in e.link_faces) < 2.2 * C.ARRIS_CHAMFER:
+            # The parapet tapers to nothing at the ramp ends: a chamfer wider
+            # than the face beside it runs past that face's far edge and turns
+            # it inside out. The arris stays square there.
             continue
         f0, f1 = e.link_faces
         if f0[fr.kind] not in relief or f1[fr.kind] not in relief:
@@ -715,16 +889,19 @@ def bevel_arrises(bm, fr, steps):
 def cut_stonework(bm, sk, lay):
     fr = Frames(bm, sk, lay)
     H = sk.H
-    counts = {}
+    counts = {"profile_shoulders": profile_grooves(bm, fr)}
 
     # 1. Course lines, level in the tangent frame, over both flanks and the
     #    abutments' faces. One joint lands exactly on the springing.
-    family = faces_of(bm, fr, ("flank", "abutment"), lambda f: above_ground(fr, f))
+    # The barrel's foot is in the family too: the springing's joint between the
+    # abutment's face and the barrel needs its upper shoulder on the barrel.
+    family = faces_of(bm, fr, ("flank", "abutment"), lambda f: above_ground(fr, f)) + faces_of(
+        bm, fr, ("soffit",), lambda f: fr.of(f)[2] < lay.spring + 0.3)
     rises = [fr.of(f)[2] for f in family]
     k_lo, k_hi = lay.course_of(min(rises)) - 1, lay.course_of(max(rises)) + 1
     for k in range(k_lo, k_hi + 1):
         co, no = plane_rise(sk, lay.spring + k * C.COURSE_HEIGHT)
-        family = cut(bm, family, co, no)
+        family = cut3(bm, family, co, no)
     counts["courses"] = k_hi - k_lo + 1
 
     # 2. The ring. ``bisect_plane`` cuts a face right across, so a joint can
@@ -768,8 +945,8 @@ def cut_stonework(bm, sk, lay):
         p3 = sk.world_at(a, -H, r)
         co, no = plane_points(p1, p2, p3)
         co, no = Vector(co), Vector(no)
-        fam = faces_of(bm, fr, ("flank", "soffit"), lambda f: straddles(f, co, no) and in_zone(f, s, zone + 0.5, zone))
-        cut(bm, fam, co, no)
+        fam = faces_of(bm, fr, ("flank", "soffit"), lambda f: in_zone(f, s, zone + 0.5, zone))
+        cut3(bm, fam, co, no)
     for s0, s1, depth, kind in lay.ring_stones:
         e0, e1 = lay.ring_point(s0, depth), lay.ring_point(s1, depth)
         p1 = sk.world_at(e0[0], H, e0[1])
@@ -778,16 +955,14 @@ def cut_stonework(bm, sk, lay):
         co, no = plane_points(p1, p2, p3)
         co, no = Vector(co), Vector(no)
 
-        def in_wedge(f, s0=s0, s1=s1, depth=depth, co=co, no=no):
-            if not straddles(f, co, no):
-                return False
+        def in_wedge(f, s0=s0, s1=s1, depth=depth):
             along, across, rise, y = fr.of(f)
             if rise < lay.spring - 1e-6:
                 return False
             sc, dc = lay.arch_param(along, rise)
             return s0 <= sc <= s1 and -0.05 < dc < depth + RING_MARGIN
 
-        cut(bm, faces_of(bm, fr, ("flank",), in_wedge), co, no)
+        cut3(bm, faces_of(bm, fr, ("flank",), in_wedge), co, no)
     counts["ring_stones"] = len(lay.ring_stones)
 
     # 3. Head joints: the flanks' field, course by course.
@@ -810,22 +985,25 @@ def cut_stonework(bm, sk, lay):
             for j in joints:
                 if a_lo < j < a_hi:
                     co, no = plane_along(sk, j)
-                    fam = cut(bm, fam, co, no)
+                    fam = cut3(bm, fam, co, no)
 
     # 4. The inner faces: one course, its own joints.
     for side in (0, 1):
-        fam = faces_of(bm, fr, ("inner",), lambda f, side=side: f[fr.side] == side)
+        fam = faces_of(bm, fr, ("inner",), lambda f, side=side: f[fr.side] == side and not lay.low_parapet(fr.of(f)[0], side))
         for j in lay.inner_joints:
             if -sk.d["lengthNeg"] < j < sk.d["lengthPos"]:
                 co, no = plane_along(sk, j)
-                fam = cut(bm, fam, co, no)
+                fam = cut3(bm, fam, co, no)
 
     # 5. The coping blocks: across the band, over the top, down the inner band.
     for side in (0, 1):
-        fam = faces_of(bm, fr, ("band_o", "top", "band_i"), lambda f, side=side: f[fr.side] == side)
+        # The inner face too, all of it: where a block is a kerb its joint runs
+        # on down to the road, and where the wall becomes a kerb the inner
+        # face's stones must end exactly on a block joint.
+        fam = faces_of(bm, fr, ("band_o", "top", "band_i", "inner"), lambda f, side=side: f[fr.side] == side)
         for j in lay.coping_breaks[side][1]:
             co, no = plane_along(sk, j)
-            fam = cut(bm, fam, co, no)
+            fam = cut3(bm, fam, co, no)
 
     # 6. The barrel: each ring course's stones, across the tunnel.
     for i, (s0, s1, depth, kind) in enumerate(lay.ring_stones):
@@ -838,7 +1016,7 @@ def cut_stonework(bm, sk, lay):
         fam = faces_of(bm, fr, ("soffit",), in_barrel)
         for c in lay.barrel[i]["cuts"]:
             co, no = plane_across(sk, c, 0.0)
-            fam = cut(bm, fam, co, no)
+            fam = cut3(bm, fam, co, no)
 
     # 7. The abutments' faces, course by course.
     for end in (1, -1):
@@ -852,12 +1030,12 @@ def cut_stonework(bm, sk, lay):
             fam = faces_of(bm, fr, ("abutment",), in_abut)
             for c in spec["cuts"]:
                 co, no = plane_across(sk, c, end * sk.span)
-                fam = cut(bm, fam, co, no)
+                fam = cut3(bm, fam, co, no)
     return counts
 
 
 # =============================================================================
-# 3. Relief: every face to a stone, every stone inset, every joint a groove.
+# 3. Relief: every face to a stone, every joint a groove.
 # =============================================================================
 
 from bisect import bisect_left  # noqa: E402
@@ -876,14 +1054,16 @@ def classify(fr, lay, steps, f):
     along, across, rise, y = fr.of(f)
     if kind in ("band_o", "top", "band_i"):
         breaks, joints = lay.coping_breaks[side]
-        cuts = sorted(breaks + joints)
-        for b in steps:
-            if abs(along - b) < 3 * STEP_SPLIT:
-                # A coping step's own face belongs to the end of the lifted run.
-                i = bisect_left([p["along"] for p in sk.pline], b - 1e-6) - 1
-                along = b - 2 * STEP_SPLIT if sk.coped[side][max(i, 0)] else b + 2 * STEP_SPLIT
-        return ("coping", side, bisect_left(cuts, along))
+        if any(abs(along - b) < 3 * STEP_SPLIT for b in lay.side_steps[side]):
+            # A coping step on this side: the 4 mm strip the step is swept
+            # through is the lifted run's square end, left flush and uncarved.
+            # Carved, an inset would have to wrap its near-degenerate shear.
+            return None
+        return ("coping", side, bisect_left(sorted(breaks + joints), along))
     if kind == "inner":
+        if lay.low_parapet(along, side):
+            breaks, joints = lay.coping_breaks[side]
+            return ("coping", side, bisect_left(sorted(breaks + joints), along))
         return ("inner", side, bisect_left(lay.inner_joints, along))
     if kind in ("flank", "abutment") and not above_ground(fr, f):
         return None
@@ -942,6 +1122,41 @@ def area_normal(v):
     if n.length < 1e-12:
         return v.normal.copy()
     return n.normalized()
+
+
+def inward(v, depth):
+    """The move that puts a vertex ``depth`` behind every plane it lies on.
+
+    On a flat stone face that is just ``depth`` along the face's normal. At a
+    fold — the tunnel mouth's arris, the coping's corners, a pier's corner —
+    the vertex lies on two or three planes at once, and moving it along any
+    one averaged normal leaves it at the wrong depth behind each; on a bridge
+    that leans, the larger face's normal also carries a sideways component, and
+    that pushed vertices out past ``halfAcross``. So the face normals round
+    the vertex are clustered into the distinct planes it sits on, and the
+    offset is the least-squares solution of ``n_i · δ = −depth`` for every
+    one of them: exact for two or three planes, and plain ``−depth · n`` for
+    one."""
+    clusters = []
+    for f in v.link_faces:
+        a = f.calc_area()
+        if a < 1e-9:
+            continue
+        n = f.normal
+        for c in clusters:
+            if c[0].normalized().angle(n) < math.radians(FOLD_ANGLE):
+                c[0] += n * a
+                break
+        else:
+            clusters.append([n * a])
+    if not clusters:
+        return v.normal * -depth
+    N = np.array([list(c[0].normalized()) for c in clusters])
+    delta, *_ = np.linalg.lstsq(N, -depth * np.ones(len(clusters)), rcond=None)
+    out = Vector(delta.tolist())
+    if out.length > 3.0 * depth:  # near-parallel planes: fall back to the mean
+        out = -depth * sum((Vector(c[0]) for c in clusters), Vector()).normalized()
+    return out
 
 
 def carve(bm, sk, lay, steps):
@@ -1004,12 +1219,44 @@ def carve(bm, sk, lay, steps):
                         shared[g[stone]] += e.calc_length()
         if not shared:
             continue
-        into = max(shared, key=shared.get)
+        # Prefer a neighbour of its own kind: a sliver of inner face folded
+        # into a coping stone gives that stone a neck too thin to inset.
+        same = {k: L for k, L in shared.items() if names[k][0] == names[sid][0]}
+        into = max(same or shared, key=(same or shared).get)
         for f in fs:
             f[stone] = into
         groups[into].extend(fs)
         del groups[sid]
         merged += 1
+
+    # Thin the mesh while it is still the envelope: the sweep's rings are ~5 cm
+    # apart through the arch zone (the arch needs them) and run as strips
+    # straight up every flat stone face above it. Dissolve every edge between
+    # two near-coplanar faces of one stone (or of one plain surface) and every
+    # vertex left in a straight line, so a flat stone is one polygon before it
+    # is inset — its groove then has corners only where the stone does, and
+    # triangulating it can never lay a diagonal over an existing edge.
+    kind_l = bm.faces.layers.int["kind"]
+    for f in bm.faces:
+        f.material_index = f[stone] if f[stone] >= 0 else 32000 + f[kind_l]
+    before = sum(len(f.verts) - 2 for f in bm.faces)
+    # Not the coping's top: it is the face her feet are stopped at, and a chord
+    # across the hump would sag a few millimetres below the collider.
+    keep = {KIND_ID["top"]}
+    bmesh.ops.dissolve_limit(
+        bm, angle_limit=math.radians(DISSOLVE_ANGLE), use_dissolve_boundaries=False,
+        verts=[v for v in bm.verts if not any(f[kind_l] in keep for f in v.link_faces)],
+        edges=[e for e in bm.edges if not any(f[kind_l] in keep for f in e.link_faces)],
+        delimit={"MATERIAL", "SEAM"},
+    )
+    for f in bm.faces:
+        f.material_index = 0
+    bm.normal_update()
+    groups = defaultdict(list)
+    for f in bm.faces:
+        if f[stone] >= 0:
+            groups[f[stone]].append(f)
+    print("THINNED", before, "->", sum(len(f.verts) - 2 for f in bm.faces), json.dumps(shell_report(bm)))
 
     if STAGE == "classify":
         col = bm.loops.layers.float_color.new("stone_dbg")
@@ -1020,26 +1267,6 @@ def carve(bm, sk, lay, steps):
             for loop in f.loops:
                 loop[col] = c
         return names, merged, {}
-
-    # An inset ring round every stone, so there are vertices one joint's
-    # half-width in from each edge for the groove's shoulder to sit on. Where
-    # those vertices land is not critical: each vertex's depth below is taken
-    # from its true distance to its stone's edge, not from which ring it is on.
-    shoulder = set()
-    for sid, fs in groups.items():
-        res = bmesh.ops.inset_region(
-            bm, faces=fs, thickness=min(C.JOINT_HALF, 0.3 * width_of(fs)), depth=0.0,
-            use_even_offset=True, use_interpolate=True, use_boundary=True,
-        )
-        for nf in res["faces"]:
-            nf[stone] = sid
-        # The ring's inner vertices are the groove's shoulder: the stone's own
-        # face starts there, wherever the inset happened to put them.
-        for nf in res["faces"]:
-            for v in nf.verts:
-                if all(g[stone] == sid for g in v.link_faces):
-                    shoulder.add(v)
-    bm.normal_update()
 
     # Every stone's edge, as segments, with the stone across each one.
     edges_of = defaultdict(list)
@@ -1058,7 +1285,8 @@ def carve(bm, sk, lay, steps):
 
     # Push every vertex into the masonry. On a joint: the deeper of its stones'
     # recesses plus the joint's depth. Within ``JOINT_HALF`` of its stone's
-    # edge: straight up the V to the stone's own recess. Next to a face with no
+    # edge: straight up the V to the stone's own recess — the shoulders the
+    # cuts laid are exactly that far in, so the V is exact. Next to a face with no
     # relief (the road bed, the ground line, a ramp-end cap) the joint becomes a
     # plain slope down to the stone, and the edge itself stays on the envelope.
     h = C.JOINT_HALF
@@ -1090,7 +1318,7 @@ def carve(bm, sk, lay, steps):
         near = dist.argmin(axis=1)
         dmin = dist[np.arange(len(vs)), near]
         for v, dv, k in zip(vs, dmin, near):
-            u = 1.0 if v in shoulder else min(1.0, float(dv) / h)
+            u = min(1.0, float(dv) / h)
             other = segs[k][2]
             if other < 0:
                 depth = r_a * u
@@ -1098,14 +1326,402 @@ def carve(bm, sk, lay, steps):
                 top = max(r_a, recess(other)) + C.JOINT_DEPTH
                 depth = top + (r_a - top) * u
             moves.append((v, depth))
-    shifts = [(v, area_normal(v) * -d) for v, d in moves if d > 0]
-    for v, delta in shifts:
-        v.co += delta
+    joint_verts = {v for v in bm.verts if len({f[stone] for f in v.link_faces} - {-1}) > 1}
+    paint(bm, sk, lay, names, stone, joint_verts)
+    # Fade every groove out as it reaches a face with no relief (the road bed,
+    # the ground line, a coping step's end): no vertex may be deeper than it is
+    # far from such a face, so a joint running down a kerb into the road eases
+    # out at 45° rather than dropping 3.5 cm in a centimetre and folding.
+    plain = KDTree(1 << 20)
+    count = 0
+    for e in bm.edges:
+        if len(e.link_faces) == 2 and (e.link_faces[0][stone] < 0) != (e.link_faces[1][stone] < 0):
+            a, b = e.verts[0].co, e.verts[1].co
+            n = max(1, int((b - a).length / 0.005))
+            for i in range(n + 1):
+                plain.insert(a.lerp(b, i / n), count)
+                count += 1
+    plain.balance()
+    if count:
+        moves = [(v, min(d, TAPER * plain.find(v.co)[2])) for v, d in moves]
+    # Displace, then relax: a groove at a corner can still be deeper than a
+    # face beside it is wide (a kerb's inner band is ~4 cm tall, and a joint
+    # vertex on its top corner moves 3.5 cm down it). Any face that turns over
+    # has the depth at its vertices halved, and again, until none does. The
+    # move is linear in depth, so each vertex's unit move is solved once, on
+    # the undisplaced surface.
+    depth = {v: d for v, d in moves if d > 0}
+    unit = {v: inward(v, 1.0) for v in depth}
+    home = {v: v.co.copy() for v in depth}
+    before_n = {f: f.normal.copy() for f in bm.faces}
+    for v, d in depth.items():
+        v.co = home[v] + unit[v] * d
+    relaxed = set()
+    for _ in range(10):
+        bm.normal_update()
+        bad = [f for f in bm.faces if f.calc_area() > 1e-10 and f.normal.dot(before_n[f]) < 0.0]
+        if not bad:
+            break
+        for f in bad:
+            for v in f.verts:
+                if v in depth:
+                    depth[v] *= 0.5
+                    v.co = home[v] + unit[v] * depth[v]
+                    relaxed.add(v)
     bm.normal_update()
+    print("RELAXED", len(relaxed), "vertices; still turned over:", len(bad) if bad else 0)
+
     by_kind = defaultdict(int)
     for sid in groups:
         by_kind[names[sid][0]] += 1
     return names, merged, dict(by_kind)
+
+
+# =============================================================================
+# 4. The surface: UVs that run on unbroken, a tone per stone, the grain.
+# =============================================================================
+
+
+def srgb_to_linear(c):
+    return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
+
+
+def tone_of(lay, name):
+    """A stone's colour, linear: its kind's bias toward the light or dark pink
+    plus a spread, from a generator seeded by the stone's own name, so a stone
+    keeps its colour when an unrelated stone is added."""
+    kind = lay.ring_stones[name[1]][3] if name[0] == "ring" else name[0]
+    bias, spread = C.TONE[kind]
+    rnd = random.Random(f"{C.SEED}:{name}")
+    t = max(-1.0, min(1.0, bias + spread * (2.0 * rnd.random() - 1.0)))
+    toward = C.STONE_PINK_LIGHT if t > 0 else C.STONE_PINK_DARK
+    rgb = tuple(lerp(a, b, abs(t)) for a, b in zip(C.STONE_PINK, toward))
+    return srgb_to_linear(rgb) + (1.0,)
+
+
+OUTER_CHAIN = {"flank", "band_o", "top", "band_i", "inner"}
+INTRADOS_CHAIN = {"soffit", "abutment"}
+
+
+def paint(bm, sk, lay, names, stone, joint_verts):
+    """UVs and colours, read off the envelope — called before the relief is
+    pushed in, so the grooves carry the texture of the face they were cut in
+    rather than stretching it.
+
+    The UVs are metric (one unit = ``TEXTURE_METRES``) and *unrolled*: each run
+    of surface is laid out flat as one continuous strip, so the grain neither
+    jumps nor changes scale anywhere on it.
+
+    * **Outer run, per side**: up the flank, over the coping, down the inside
+      face to the road. ``v`` is distance along that profile (the flank's own
+      rise, then across the top, then down), ``u`` is along the bridge.
+    * **Intrados run**: up one pier inside the tunnel, over the barrel by arc
+      length, down the other pier. ``u`` is across the tunnel.
+
+    The only seams are where those runs meet — the tunnel mouth's arris and the
+    ramp ends — which are corners of the solid, under a chamfer, where a stone
+    turns a corner and its grain would change anyway."""
+    uv = bm.loops.layers.uv.new("UVMap")
+    col = bm.loops.layers.float_color.new("Color")
+    kind_l = bm.faces.layers.int["kind"]
+    side_l = bm.faces.layers.int["side"]
+    M = C.TEXTURE_METRES
+    H, R = sk.H, sk.R
+    frame = {}
+    tops = {}
+
+    def at(v):
+        got = frame.get(v)
+        if got is None:
+            x, y, z = b2g(v.co)
+            a, c = sk.project(x, z)
+            got = frame[v] = (a, c, sk.y_to_rise(x, y, z))
+        return got
+
+    def top_rises(a, side):
+        key = (round(a, 5), side)
+        got = tops.get(key)
+        if got is None:
+            sig = 1.0 if side == 0 else -1.0
+            ring = sk.ring_at(a)
+            top = sk.top_at(a, side)
+            xo, zo = sk.plan(ring, sig * H)
+            xi, zi = sk.plan(ring, sig * R)
+            got = tops[key] = (sk.y_to_rise(xo, top, zo), sk.y_to_rise(xi, top, zi))
+        return got
+
+    def outer_uv(a, c, r, side):
+        sig = 1.0 if side == 0 else -1.0
+        r_out, r_in = top_rises(a, side)
+        w = sig * c
+        r_top = lerp(r_out, r_in, (H - w) / (H - R))
+        d_outer, d_inner, d_top = abs(w - H), abs(w - R), abs(r - r_top)
+        if d_outer <= min(d_top, d_inner):
+            v = r
+        elif d_top <= d_inner:
+            v = r_out + (H - w)
+        else:
+            v = r_out + (H - R) + (r_in - r)
+        return sig * a, v
+
+    def intrados_uv(a, c, r):
+        if r > lay.spring:
+            s, d = lay.arch_param(a, r)
+            return c, lay.spring + sk.arc_half - s
+        if a >= 0:
+            return c, r
+        return c, 2 * lay.spring + 2 * sk.arc_half - r
+
+    tones = {sid: tone_of(lay, name) for sid, name in names.items()}
+    mortar = srgb_to_linear(tuple(C.MORTAR_SHADE * x for x in C.STONE_PINK_DARK)) + (1.0,)
+    buried = srgb_to_linear(C.STONE_PINK_DARK) + (1.0,)
+    for f in bm.faces:
+        kind = KINDS[f[kind_l]]
+        side = f[side_l]
+        for loop in f.loops:
+            a, c, r = at(loop.vert)
+            if kind in OUTER_CHAIN:
+                u, v = outer_uv(a, c, r, side)
+            elif kind in INTRADOS_CHAIN:
+                u, v = intrados_uv(a, c, r)
+            elif kind == "bed":
+                u, v = a, c
+            else:
+                u, v = a, r
+            loop[uv].uv = (u / M, v / M)
+            if loop.vert in joint_verts:
+                loop[col] = mortar
+            elif f[stone] >= 0:
+                loop[col] = tones[f[stone]]
+            else:
+                loop[col] = buried
+
+
+def smooth_by_angle(bm, angle):
+    """Smooth shading everywhere, sharp wherever two faces meet at more than
+    ``angle``: the stones' faces stay smooth across the dense rings the sweep
+    is built from, and every arris and groove stays crisp."""
+    for f in bm.faces:
+        f.smooth = True
+    sharp = 0
+    for e in bm.edges:
+        if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > angle:
+            e.smooth = False
+            sharp += 1
+    return sharp
+
+
+def grain_textures():
+    """The tiling albedo grain and normal map, as numpy RGB arrays (rows from
+    the bottom, as Blender stores pixels). Band-limited noise built in the
+    frequency domain, so it tiles exactly; one generator, fixed seed, so the
+    images are byte-identical on every build."""
+    N = C.TEXTURE_SIZE
+    rng = np.random.default_rng(C.SEED)
+    f = np.sqrt(np.fft.fftfreq(N)[:, None] ** 2 + np.fft.fftfreq(N)[None, :] ** 2) * N  # cycles per tile
+
+    def band(lo, hi):
+        spec = np.fft.fft2(rng.standard_normal((N, N)))
+        filt = np.exp(-((f / hi) ** 2)) * (1.0 - np.exp(-((f / lo) ** 2)))
+        out = np.real(np.fft.ifft2(spec * filt))
+        return (out - out.mean()) / out.std()
+
+    blotch = band(2.0, 6.0)
+    grain = band(18.0, 40.0)
+    albedo = 1.0 - C.GRAIN_ALBEDO_SPREAD * (0.5 + 0.5 * np.tanh(0.8 * blotch + 0.25 * grain))
+    albedo = np.repeat(albedo[..., None], 3, axis=2)
+
+    height = band(5.0, 14.0) + 0.35 * band(20.0, 45.0)
+    gx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
+    gy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5
+    slope = np.sqrt(gx * gx + gy * gy)
+    k = C.GRAIN_NORMAL_SLOPE / np.percentile(slope, 99)
+    n = np.stack([-gx * k, -gy * k, np.ones_like(gx)], axis=2)
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return albedo, n * 0.5 + 0.5
+
+
+def save_image(name, rgb, non_color):
+    N = rgb.shape[0]
+    img = bpy.data.images.new(name, N, N, alpha=False)
+    if non_color:
+        img.colorspace_settings.name = "Non-Color"
+    rgba = np.concatenate([rgb, np.ones((N, N, 1))], axis=2).astype(np.float32)
+    img.pixels.foreach_set(rgba.ravel())
+    path = os.path.join(C.OUT_DIR, f"{name}.png")
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
+    img.filepath = path
+    return img
+
+
+def stone_material():
+    albedo, normal = grain_textures()
+    a_img = save_image("bridge-stone-grain", albedo, non_color=False)
+    n_img = save_image("bridge-stone-normal", normal, non_color=True)
+    mat = bpy.data.materials.new("bridge-stone")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = a_img
+    vc = nt.nodes.new("ShaderNodeVertexColor")
+    vc.layer_name = "Color"
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs[0].default_value = 1.0
+    a_in = next(x for x in mix.inputs if x.name == "A" and x.type == "RGBA")
+    b_in = next(x for x in mix.inputs if x.name == "B" and x.type == "RGBA")
+    out = next(x for x in mix.outputs if x.type == "RGBA")
+    nt.links.new(tex.outputs["Color"], a_in)
+    nt.links.new(vc.outputs["Color"], b_in)
+    nt.links.new(out, bsdf.inputs["Base Color"])
+    ntex = nt.nodes.new("ShaderNodeTexImage")
+    ntex.image = n_img
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.uv_map = "UVMap"
+    nt.links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    bsdf.inputs["Roughness"].default_value = 1.0
+    return mat
+
+
+# =============================================================================
+# 5. Proof that it is the same bridge: the envelope the game owns, sampled.
+# =============================================================================
+
+
+def kind_normal(sk, lay, kind, side, f):
+    """The outward normal the envelope has at a face of this kind, in game
+    coordinates, from the skeleton — never from the mesh being judged."""
+    x, y, z = b2g(f.calc_center_median())
+    a, c = sk.project(x, z)
+    r = sk.ring_at(a)
+    ax, az = r["acrossDir"]
+    dx, dz = r["dir"]
+    up = Vector(sk.up)
+    sig = 1.0 if side == 0 else -1.0
+    if kind in ("flank", "band_o"):
+        return Vector((ax * sig, 0.0, az * sig))
+    if kind in ("band_i", "inner"):
+        return Vector((-ax * sig, 0.0, -az * sig))
+    if kind in ("top", "bed"):
+        return up
+    if kind == "soffit":
+        s_, d_ = lay.arch_param(a, sk.y_to_rise(x, y, z))
+        _, _, na, nr = sk.arch_at(s_)
+        return -(Vector((dx, 0.0, dz)) * na + up * nr)
+    if kind == "abutment":
+        return Vector((dx, 0.0, dz)) * (-1.0 if a > 0 else 1.0)
+    if kind == "cap":
+        return Vector((dx, 0.0, dz)) * (1.0 if a > 0 else -1.0)
+    return -up  # foundation
+
+
+#: A coping step's square end is a face of kind ``top`` that stands vertical,
+#: so its normal is square to the one the test expects (dot ≈ −0.09 on seed 5
+#: from the lean). Past this, a face really has turned over.
+FLIP_TOLERANCE = 0.15
+FLIP_SHOW = int(os.environ.get("BRIDGE_FLIP_SHOW", "0"))
+
+
+def count_flipped(bm, sk, lay, show=0):
+    """Faces turned over: a face whose normal opposes the envelope's own normal
+    for its kind has been folded through itself. A groove's side leans at most
+    ~66° off the envelope, a chamfer 45°, so anything past 90° is a fold."""
+    kind_l = bm.faces.layers.int["kind"]
+    side_l = bm.faces.layers.int["side"]
+    bm.normal_update()
+    n = 0
+    for f in bm.faces:
+        if f.calc_area() < 1e-8:
+            continue
+        want = kind_normal(sk, lay, KINDS[f[kind_l]], f[side_l], f)
+        got = Vector(b2g(f.normal))
+        if got.dot(want) < -FLIP_TOLERANCE:
+            n += 1
+            if n <= show:
+                x, y, z = b2g(f.calc_center_median())
+                a, c = sk.project(x, z)
+                print("  FLIP", KINDS[f[kind_l]], f[side_l], round(a, 3), round(c, 3), round(sk.y_to_rise(x, y, z), 3),
+                      "area", round(f.calc_area(), 5), "dot", round(got.dot(want), 3))
+    return n
+
+
+def verify(bm, sk, lay, envelope_bvh):
+    """Measure the finished mesh against the numbers the game's colliders and
+    clearances are built from (the skeleton), in game coordinates. Every relief
+    is meant to go *inward*; this is where that is checked rather than assumed.
+
+    * ``outside_halfAcross_mm`` — the furthest any vertex stands outside the
+      footprint the bridge search proved clear (must be ~0);
+    * ``above_parapet_mm`` — the furthest any vertex stands above the wall top
+      the guard-rail colliders stop at (must be ~0), and
+      ``coping_short_of_parapet_mm`` — how far the coping's top falls short of
+      it (the drawn top must *reach* the collider, or she bumps an invisible
+      lid);
+    * ``into_opening_mm`` — the furthest any vertex hangs into the tunnel's
+      opening below the arch the train is cleared against (must be ~0);
+    * ``bed_error_mm`` — the road bed against ``heightAt − roadBedDrop``;
+    * ``off_envelope_mm`` — how far any vertex is from the envelope at all: the
+      deepest groove, and nothing else."""
+    kind_l = bm.faces.layers.int["kind"]
+    side_l = bm.faces.layers.int["side"]
+    H, R = sk.H, sk.R
+    out_h = above = into = bed_err = off = 0.0
+    for v in bm.verts:
+        x, y, z = b2g(v.co)
+        a, c = sk.project(x, z)
+        if -sk.d["lengthNeg"] + 0.05 < a < sk.d["lengthPos"] - 0.05:
+            out_h = max(out_h, abs(c) - H)
+        kinds = {KINDS[f[kind_l]] for f in v.link_faces}
+        if abs(c) >= R - 1e-3:
+            side = 0 if c > 0 else 1
+            top = sk.top_at(a, side)
+            above = max(above, y - top)
+        r = sk.y_to_rise(x, y, z)
+        if r > lay.spring + 0.01 and abs(c) < H - 0.01:
+            s_, d_ = lay.arch_param(a, r)
+            into = max(into, -d_)
+        if kinds == {"bed"}:
+            bed_err = max(bed_err, abs(y - (sk.surface_at(a, c) - sk.bed_drop)))
+        hit = envelope_bvh.find_nearest(v.co)
+        if hit[0] is not None:
+            off = max(off, hit[3])
+    # The coping's top against the collider top, by casting straight down the
+    # middle of each wall every ``step``: a vertex test cannot see a flat face
+    # with no vertex in its middle, and would only measure the joints.
+    final_bvh = BVHTree.FromBMesh(bm)
+    step = 0.02
+    gaps = []
+    a = -sk.d["lengthNeg"] + 0.05
+    while a < sk.d["lengthPos"] - 0.05:
+        for side, sig in ((0, 1.0), (1, -1.0)):
+            if any(abs(a - b) < 0.01 for b in lay.side_steps[side]):
+                continue
+            top = sk.top_at(a, side)
+            x, z = sk.plan(sk.ring_at(a), sig * 0.5 * (H + R))
+            hit = final_bvh.ray_cast(g2b((x, top + 1.0, z)), Vector((0.0, 0.0, -1.0)), 2.0)
+            if hit[0] is not None:
+                gaps.append(b2g(hit[0])[1] - top)
+        a += step
+    gaps = np.array(gaps)
+    flipped = count_flipped(bm, sk, lay, show=FLIP_SHOW)
+    mm = lambda q: round(float(q) * 1000, 2)  # noqa: E731
+    print("COPING-GAP percentiles mm (5/25/50/75/95):", [mm(q) for q in np.percentile(gaps, [5, 25, 50, 75, 95])])
+    return {
+        "outside_halfAcross_mm": mm(max(0.0, out_h)),
+        "above_parapet_mm": mm(max(0.0, above)),
+        "coping_top_samples": int(len(gaps)),
+        "coping_top_within_1mm_of_collider": round(float((np.abs(gaps) < 0.001).mean()), 3),
+        "coping_top_highest_mm": mm(gaps.max()),
+        "into_opening_mm": mm(max(0.0, into)),
+        "bed_error_mm": mm(bed_err),
+        "off_envelope_mm": mm(off),
+        "flipped_faces": flipped,
+    }
 
 # =============================================================================
 # Main
@@ -1117,24 +1733,74 @@ def main():
         park = json.load(handle)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
+    mat = stone_material() if STAGE == "all" else None
     for data in park["bridges"]:
         sk = Skeleton(data)
         verts, faces, kinds, alongs, steps = build_envelope(sk)
         bm = make_bmesh(verts, faces, kinds)
         print("ENVELOPE", sk.name, json.dumps(shell_report(bm)), "rings", len(alongs), "coping steps", sorted(steps))
+        envelope_bvh = BVHTree.FromBMesh(bm)
         if STAGE != "base":
             lay = Layout(sk, steps)
             fr = Frames(bm, sk, lay)
             print("ARRISES", bevel_arrises(bm, fr, steps), json.dumps(shell_report(bm)))
             counts = cut_stonework(bm, sk, lay)
             print("CUT", json.dumps(counts), json.dumps(shell_report(bm)))
+            # Two cuts landing within a millimetre of each other (or of a ring)
+            # leave hair-thin edges; weld them now, before anything is built on
+            # them, so nothing downstream — the check's weld, a loader's — can
+            # collapse one later and tear the shell.
+            bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=SNAP)
+            print("WELDED", json.dumps(shell_report(bm)))
+            print("FLIP-CONTROL faces flipped before any relief:", count_flipped(bm, sk, lay, show=FLIP_SHOW))
             names, merged, by_kind = carve(bm, sk, lay, steps)
             print("CARVED", json.dumps(by_kind), "slivers merged", merged, json.dumps(shell_report(bm)))
+            if STAGE == "all":
+                bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
+                bm.normal_update()
+                print("SHARP", smooth_by_angle(bm, math.radians(SHARP_ANGLE)))
+                print("FINAL", json.dumps(shell_report(bm)))
+                print("VERIFY", json.dumps(verify(bm, sk, lay, envelope_bvh)))
+                kd = KDTree(len(bm.verts))
+                bm.verts.index_update()
+                for v in bm.verts:
+                    kd.insert(v.co, v.index)
+                kd.balance()
+                bm.verts.ensure_lookup_table()
+                for v in bm.verts:
+                    for (co, j, dd) in kd.find_range(v.co, 0.0005):
+                        if j > v.index:
+                            x, y, z = b2g(v.co)
+                            a, c = sk.project(x, z)
+                            w = bm.verts[j]
+                            kl = bm.faces.layers.int["kind"]
+                            print("WELDPAIR", round(a, 3), round(c, 3), round(sk.y_to_rise(x, y, z), 3), round(dd * 1000, 3), "mm",
+                                  "adjacent" if any(e.other_vert(v).index == j for e in v.link_edges) else "apart",
+                                  sorted({KINDS[f[kl]] for f in v.link_faces}), sorted({KINDS[f[kl]] for f in w.link_faces}),
+                                  len(v.link_edges), len(w.link_edges))
+                for e in bm.edges:
+                    if len(e.link_faces) > 2:
+                        m = (e.verts[0].co + e.verts[1].co) / 2
+                        x, y, z = b2g(m)
+                        a, c = sk.project(x, z)
+                        print("MULTI", round(a, 3), round(c, 3), round(sk.y_to_rise(x, y, z), 3), round(e.calc_length() * 1000, 2), "mm",
+                              [KINDS[f[bm.faces.layers.int["kind"]]] for f in e.link_faces])
+        tris = sum(len(f.verts) - 2 for f in bm.faces)
         mesh = bpy.data.meshes.new(sk.name)
         bm.to_mesh(mesh)
         bm.free()
         obj = bpy.data.objects.new(sk.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
+        # Which crossing this was built from: phase 2's stale check recomputes
+        # the skeleton from the park and compares (exported as glTF extras).
+        obj["skeletonSha256"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        obj["seed"] = park["seed"]
+        if mat is not None:
+            mesh.materials.append(mat)
+            ca = mesh.color_attributes
+            ca.active_color = ca["Color"]
+            ca.render_color_index = ca.active_color_index
+        print("BRIDGE", sk.name, "triangles", tris, "skeleton", obj["skeletonSha256"][:12])
     out = os.path.join(C.OUT_DIR, f"seed-{park['seed']}.blend")
     bpy.ops.wm.save_as_mainfile(filepath=out)
     print("SAVED", out)
