@@ -55,14 +55,22 @@ the limit. Every other run was 1/1.
   2.56). Happens with and without this fix.
 - #885: the set-off clause can't see a waiting navigator on taps made while she
   is still moving, which is 14 of 18. Only "to the castle door" catches it.
-- Old setup once failed "came off the shelf (0 time(s))" (1 of 18 old runs under
-  load). Instrumented 8 runs: unshelve always on the tap frame. Not seen on new.
-  Not filed unless it recurs on the new setup.
+- #888: the shelf clause (old 2/62, new 1/104) and nothing-left-waiting (old
+  1/62) depend on which frame a crowd or pet ask lands on.
+
+## Rates
+
+- Whole check, cold padded 326-353: old set-off red 6/28 (cold 336-341), new 0/28.
+- Natural local runs, new setup: 104 runs, set-off red 0. Old: 62 runs, set-off
+  red 0 locally, because the local cold phase (~170-240) never lands in the window.
+- No sign that the fix raises frame costs: interleaved ab0 batch, old worst 5.28,
+  new worst 5.32.
+- Scratch scripts were moved to scratchpad/scratch-scripts before running the gates.
 
 ## State
 
 - [x] fix committed (b6ea1e06)
-- [ ] before/after rates
-- [ ] mutation red
+- [x] before/after rates
+- [x] mutation red (temporary, not committed)
 - [ ] check / test:procgen / build
 - [ ] PR
