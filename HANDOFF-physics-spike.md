@@ -131,3 +131,16 @@ definitions of "solid"/"step".
 - Ghost control on marches goes red as it must: 3089/5200 into, 2034 centre inside.
 - All experiments now leash every room as walls (setup.mts `leash`), and today's engine gets the
   same `setPlayBounds`.
+
+### Final numbers (drawn ground, autostep off, rooms leashed) — 7 Dec evening
+- Squeeze #843 (153 runs): today 86 inside (0.49 m), 6 jitter, 0 frozen | Rapier 0 inside, 0 jitter, 6 slow slides (2 cm/0.5 s), 0 frozen.
+- Train gap #849 (94 drops): today 59 inside (0.76 m), 0 frozen | Rapier 0 inside, 0 jitter, 4 slow slides, 0 frozen.
+- Marches (5500): today 159 into (0.62, step-up overlap) | Rapier 0 (0.037). Ghost control 3089/5200 red.
+- Interiors (12 spaces, 288 runs): today 105 into (0.62) | Rapier 0 into on a floor; 8 walked out of open
+  doorways into nothing (harness has no door triggers; today's engine refuses to walk off a floor edge).
+- Determinism: both 8/8 bitwise, same world and identically rebuilt world (a differently built
+  world diverged after 180-580 frames: build order matters).
+- Player step, Node (8 walks x 600 frames): today mean 68 / median 26 / p99 238 us; Rapier 47 / 22 / 228.
+- World step: ~50 ns per collider whatever their parenting (10k: 0.55 ms); queries do NOT see a moved
+  collider until the next step. So: one world per space, few merged static colliders, step only
+  where something moved. Rebuilding the train's colliders each frame: 0.58 ms mean, 13 ms p99 (don't).

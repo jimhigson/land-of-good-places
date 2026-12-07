@@ -4,6 +4,8 @@
  * class). Served by Vite at `/spike-physics.html?seed=5`. Results land on
  * `window.__bench`.
  */
+// First, as the game's main.ts does: the park's own deterministic Math.
+import '../../src/core/installDeterministicMath.ts';
 import { loadPrebuiltPark } from '../../src/boot/prebuiltPark.ts';
 
 const out = document.getElementById('out') as HTMLElement;
