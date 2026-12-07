@@ -656,6 +656,8 @@ interface DebugSpawnParams {
   readonly y?: number;
   /** Radians, already converted from the URL's degrees. Omitted faces the park's middle. */
   readonly facing?: number;
+  /** `train=held`: the train stands at the station nearest her until she gets on — `ParkTrain.holdForHer`. */
+  readonly holdTrain?: true;
 }
 
 /**
@@ -680,6 +682,10 @@ interface DebugSpawnParams {
  *   along +Z, `90` along +X, and so on round. Optional; omitted turns her to
  *   look at the middle of the park, so a URL with no bearing in it still opens
  *   on something.
+ * - **`train=held`** stands the train at the station nearest `pos` and keeps
+ *   it there until she gets on (`ParkTrain.holdForHer`). Then it is the
+ *   ordinary ride. With nothing to time, it shows walking into a carriage to
+ *   board it (Jim, 7 Dec 2026). Any other value is warned about and ignored.
  *
  * **Nothing here throws on a hand-typed URL** — the same promise
  * {@link parseVector3} makes, and for the same reason: these are typed by
@@ -715,6 +721,9 @@ function parseDebugSpawn(search: string): DebugSpawnParams | null {
   };
   if (point.y !== undefined) spawn.y = point.y;
   if (facing !== undefined) spawn.facing = facing;
+  const train = params.get('train');
+  if (train === 'held') return { ...spawn, holdTrain: true };
+  if (train !== null) console.warn(`Land of Good Places: /spawn does not know train=${train} — "held" is the only value. Leaving the train to run.`);
   return spawn;
 }
 
@@ -1544,6 +1553,7 @@ async function finishLaunch(
             deepLink.spawn.z,
             deepLink.spawn.y,
             deepLink.spawn.facing,
+            deepLink.spawn.holdTrain,
           );
         }
         break;
