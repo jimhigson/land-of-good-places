@@ -6,6 +6,7 @@ import { setup, RAPIER, rng } from './setup.mts';
 import { RapierBody, TodayBody, oneAtATime, type Body } from './bodies.mts';
 import { KinematicWorld, type KinematicWorldOptions } from '../../src/physics/kinematicWorld.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
+import type { Mesh } from 'three';
 
 const { park } = await setup({ noLayers: true, keepSolid: () => false });
 const collision = park.world.collision;
@@ -49,8 +50,11 @@ function time(make: () => Body): string {
 }
 
 console.log(`today: ${time(() => new TodayBody(collision, sample))}`);
+const terrain = park.scene.getObjectByName('terrain') as Mesh;
 const variants: [string, KinematicWorldOptions, Record<string, number>][] = [
   ['everything', {}, {}],
+  ['everything, ground = drawn terrain mesh', { groundMesh: terrain }, {}],
+  ['drawn terrain mesh, no walk layers, no solids', { groundMesh: terrain, noLayers: true, keepSolid: () => false }, {}],
   ['no walk layers', { noLayers: true }, {}],
   ['ground and edge only', { noLayers: true, keepSolid: () => false }, {}],
   ['everything, snap off', {}, { snap: 0 }],

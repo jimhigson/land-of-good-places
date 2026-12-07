@@ -7,6 +7,7 @@ import RAPIER_COMPAT from '@dimforge/rapier3d-compat';
 import { buildHeadlessPark, type HeadlessPark } from '../park-harness.mts';
 import { KinematicWorld, type KinematicWorldOptions } from '../../src/physics/kinematicWorld.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
+import type { Mesh } from 'three';
 
 /**
  * The Rapier build: the plain compat one, or (`SPIKE_RAPIER=simd` or
@@ -28,7 +29,13 @@ export interface Setup {
 export async function setup(options: KinematicWorldOptions = {}): Promise<Setup> {
   await RAPIER.init();
   const park = buildHeadlessPark();
-  const kw = new KinematicWorld(RAPIER, park.world.collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY, ...options });
+  // The ground is the drawn terrain mesh (what she sees), unless asked otherwise.
+  const terrain = park.scene.getObjectByName('terrain') as Mesh | undefined;
+  const kw = new KinematicWorld(RAPIER, park.world.collision, park.world.building.surfaces, {
+    boundary: GARDEN_PLAY_BOUNDARY,
+    ...(terrain && process.env.SPIKE_GROUND !== 'heightfield' ? { groundMesh: terrain } : {}),
+    ...options,
+  });
   process.stderr.write(`park built in ${park.buildMs.toFixed(0)} ms; rapier world ${JSON.stringify(kw.stats)}\n`);
   return { park, kw };
 }

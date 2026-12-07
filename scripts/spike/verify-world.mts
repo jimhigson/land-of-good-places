@@ -7,7 +7,7 @@
 import '../headless-canvas.mjs';
 import './rapier-node.mts';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Vector3 } from 'three';
+import { Vector3, type Mesh } from 'three';
 import { buildHeadlessPark } from '../park-harness.mts';
 import { KinematicWorld } from '../../src/physics/kinematicWorld.ts';
 import { KinematicMover } from '../../src/physics/kinematicMover.ts';
@@ -20,7 +20,8 @@ import { spaceAt } from '../../src/world/spaces.ts';
 
 await RAPIER.init();
 const park = buildHeadlessPark();
-const kw = new KinematicWorld(RAPIER, park.world.collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY });
+const terrain = park.scene.getObjectByName('terrain') as Mesh;
+const kw = new KinematicWorld(RAPIER, park.world.collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY, ...(process.env.SPIKE_GROUND === 'heightfield' ? {} : { groundMesh: terrain }) });
 console.log('built', kw.stats);
 
 let rng = 12345;

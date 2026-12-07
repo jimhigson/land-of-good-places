@@ -29,6 +29,7 @@ import { solidBaseAt, solidTopAt } from '../world/Collision';
 import type { WalkSurfaces } from '../world/building/surfaces';
 import { walkableGroundAt } from '../world/building/surfaces';
 import type { ParkBoundary } from '../world/boundary';
+import { Vector3, type Mesh } from 'three';
 import { SPACE_GARDEN, spaceAt } from '../world/spaces';
 
 type Rapier = typeof RAPIER_NS;
@@ -72,6 +73,8 @@ export interface KinematicWorldOptions {
   readonly rooms?: readonly ParkBoundary[];
   /** Leave out the walk layers (a flat test world). */
   readonly noLayers?: boolean;
+  /** The ground as the drawn terrain mesh (a triangle mesh), not a height field sampled from `walkableGroundAt`. */
+  readonly groundMesh?: Mesh;
   /** Leave out the ground height field (a flat test world: give `flatGroundY`). */
   readonly flatGroundY?: number;
   /** Only solids passing this are built (a control: take one away). */
@@ -128,6 +131,23 @@ export class KinematicWorld {
     if (options.flatGroundY !== undefined) {
       const ground = R.ColliderDesc.cuboid(500, 0.5, 500).setTranslation(0, options.flatGroundY - 0.5, 0);
       this.world.createCollider(ground);
+    } else if (options.groundMesh) {
+      // The ground she sees: the drawn terrain mesh itself, as a triangle mesh.
+      const mesh = options.groundMesh;
+      mesh.updateWorldMatrix(true, false);
+      const position = mesh.geometry.getAttribute('position');
+      const vertices = new Float32Array(position.count * 3);
+      const v = new Vector3();
+      for (let i = 0; i < position.count; i += 1) {
+        v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        vertices[i * 3] = v.x;
+        vertices[i * 3 + 1] = v.y;
+        vertices[i * 3 + 2] = v.z;
+      }
+      const index = mesh.geometry.getIndex();
+      const indices = index ? new Uint32Array(index.array) : Uint32Array.from({ length: position.count }, (_, i) => i);
+      this.world.createCollider(R.ColliderDesc.trimesh(vertices, indices, R.TriMeshFlags.FIX_INTERNAL_EDGES));
+      this.stats.groundCells = indices.length / 3;
     } else {
       const e = options.boundary?.extent ?? extents.get(SPACE_GARDEN);
       if (e) this.buildGround(e.minX - 6, e.maxX + 6, e.minZ - 6, e.maxZ + 6);
