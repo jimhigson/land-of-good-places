@@ -835,7 +835,9 @@ export function nearestFit(
   // put her 0.19 m inside a knee-high train beside it, a step to that rule
   // and a wall to her (seed 15's census).
   const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
-  const away = collision.nearestClear(position, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, fits, lean);
+  // Its ways a brush deeper into what holds her than she is (`Squeeze`'s
+  // `brushOnDepth`): out of a pocket between bushes, round the one she is in.
+  const away = collision.nearestClear(position, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, fits, lean, Number.NaN, 0, true);
   if (!Number.isFinite(away) || away <= deepest + 1e-6) return false;
   position.x = fitTarget.x;
   position.z = fitTarget.z;

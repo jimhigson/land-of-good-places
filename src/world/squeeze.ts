@@ -397,6 +397,20 @@ export interface Squeeze {
    */
   readonly paths: readonly Core[];
   pathCount: number;
+  /**
+   * May the way out go deeper into what she is already in, by a brush
+   * ({@link PATH_GRAZE}) on top of how deep she was? Off, she may go no
+   * deeper than she was, or than a brush, whichever is more. The way round a
+   * round body runs along its outline, and the straight way to the place
+   * round it is a chord, which dips in by its sagitta: a hop over a crack
+   * between bushes on seed 0 came down 0.058 m into one of three round a
+   * pocket, where every straight way out was 0.05 m deeper than she stood,
+   * and there she stayed (#854's census). On for the last word only
+   * (`standing.ts`'s `nearestFit`), which takes her the whole way in one:
+   * on for every question, the holds let her into places they had kept her
+   * out of, and the census found her left in something on three other seeds.
+   */
+  brushOnDepth?: boolean;
 }
 
 const depthAtStart: number[] = [];
@@ -458,6 +472,7 @@ function outsideBound(bounds: readonly number[], at: number, x: number, z: numbe
  */
 export function nearestClearPoint(px: number, pz: number, reach: number, squeeze: Readonly<Squeeze>, out: { x: number; z: number }): number {
   const { solids, solidCount, keepIns, keepInCount, edgeX, edgeZ, edgeNeed, accept } = squeeze;
+  const brushOnDepth = squeeze.brushOnDepth ?? false;
   const pathCores = squeeze.pathCount < 0 ? solids : squeeze.paths;
   const pathCount = squeeze.pathCount < 0 ? solidCount : squeeze.pathCount;
   // Bounds first: a candidate outside a core's bound is further than its
@@ -524,7 +539,8 @@ export function nearestClearPoint(px: number, pz: number, reach: number, squeeze
         // In it already, the way out may not take her deeper than she was;
         // not in it, it may not take her in: either by more than a brush.
         const depth = depthAtStart[k] as number;
-        if (core.reach - segmentCoreDistance(core, px, pz, qx, qz) > Math.max(depth, PATH_GRAZE) + CLEAR_EPSILON) return false;
+        const allowed = brushOnDepth ? Math.max(depth, 0) + PATH_GRAZE : Math.max(depth, PATH_GRAZE);
+        if (core.reach - segmentCoreDistance(core, px, pz, qx, qz) > allowed + CLEAR_EPSILON) return false;
         // Started inside the core itself (a box's, the one core with an
         // inside), the nearest approach reads 0 all the way: deeper is asked
         // of the start's own direction, as concavity allows.

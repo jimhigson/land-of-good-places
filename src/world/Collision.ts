@@ -4150,7 +4150,9 @@ export class CollisionWorld {
    * down to it. `accept` has the last word on any place, for a caller with a
    * rule of its own (`nearestFit`: on her own floor's level). `leanCeiling`
    * sets aside what she leans on rather than stands in ({@link leansOn}), here
-   * and in {@link deepestSolidOverlap} alike.
+   * and in {@link deepestSolidOverlap} alike. `brushOnDepth` lets the way
+   * out go a brush deeper into what she is already in (`Squeeze`'s
+   * `brushOnDepth`): the last word's ways, `standing.ts`'s `nearestFit`.
    *
    * The soft park edge counts as a wall where it is pushing her, and as a
    * place she may not be put anywhere else.
@@ -4171,6 +4173,7 @@ export class CollisionWorld {
     leanCeiling?: StepCeiling,
     pathFeetY = Number.NaN,
     stepsDown = 0,
+    brushOnDepth = false,
   ): number {
     const stepHere = stepCeiling ? stepCeiling(position.x, position.z) : -Infinity;
     const px = position.x;
@@ -4283,6 +4286,7 @@ export class CollisionWorld {
     squeeze.solidCount = n;
     squeeze.keepInCount = k;
     squeeze.pathCount = fromAbove ? m : -1;
+    squeeze.brushOnDepth = brushOnDepth;
     // The park edge, where it pushes: the half-plane its gradient says is in
     // (`resolveAmong`'s own reading of it).
     const edgeGap = this.boundaryShortfall(px, pz, radius);
@@ -4381,6 +4385,7 @@ export class CollisionWorld {
     accept: undefined,
     paths: this.squeezePaths,
     pathCount: -1,
+    brushOnDepth: false,
   };
 
   /** Scratch {@link gatherNear} fills: reused by every call, never handed out past the query that filled it. */
