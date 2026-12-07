@@ -157,8 +157,16 @@ const RAMP_X0 = 0;
  * x0 = 0 still reads 1.670. At -60 the ramp climbs towards the park, at +60
  * away from it, so a reach or a carry that counts the planet moves the ceiling
  * off the prediction in one direction or the other.
+ *
+ * **And at the rim, 45 degrees out** (the sphere re-port, #832). ±60 m is a
+ * lean of 15.8°, and the planet's effects grow with it: at -157 the ramp
+ * climbs inward from 45.5°, at +127 outward to it. Off the origin the walk is
+ * converted to chart metres (`chartStep`), so the same sprint is a shorter
+ * chart step there; each location's prediction is therefore made from the
+ * steps she actually took on its ramp ({@link Outcome.worstSubstep}), never
+ * from the origin's.
  */
-const SHIPPING_ALSO_AT = [-60, 60];
+const SHIPPING_ALSO_AT = [-60, 60, -157, 127];
 
 /** The ramp origin every function below reads; {@link RAMP_X0} except while measuring elsewhere. */
 let rampX0 = RAMP_X0;
@@ -198,6 +206,19 @@ function buildCollision(): CollisionWorld {
   // not the one that ships.
   collision.addWall(2000, -50, 2000, 50, PARK_THINNEST_HALF_WIDTH, 1, false);
   return collision;
+}
+
+/** `resolveMovement`'s longest piece, asked of the real collider world. */
+const SUBSTEP_LIMIT = buildCollision().maxSafeStep(PLAYER_RADIUS);
+
+/**
+ * The piece a step of `distance` chart metres is walked in: `resolveMovement`'s
+ * own decomposition — whole steps, each at most {@link SUBSTEP_LIMIT}, capped at
+ * {@link MAX_SUBSTEPS}. See {@link substepLengthAt} for why it is not the longest frame.
+ */
+function substepOf(distance: number): number {
+  const steps = distance > SUBSTEP_LIMIT ? Math.min(Math.ceil(distance / SUBSTEP_LIMIT), MAX_SUBSTEPS) : 1;
+  return distance / steps;
 }
 
 /**
@@ -275,6 +296,15 @@ interface Outcome {
   worstGap: number;
   /** The first failure's own words, for the red-run transcript. */
   firstMessage: string | null;
+  /**
+   * The longest piece a frame **walking up the ramp from its surface** was
+   * walked in, from the chart step she actually took (nothing touches her
+   * here, so the step taken is the step asked). Those are the frames the
+   * reach is spent on; a frame down the ramp, or one begun in the air, asks
+   * nothing of it. The prediction off the origin, where `chartStep` shortens a
+   * sprint and an accelerating step can land just under a whole sub-step.
+   */
+  worstSubstep: number;
 }
 
 /**
@@ -341,12 +371,16 @@ function run(config: Config, outcome: Outcome): void {
 
   outcome.runs += 1;
   for (let frame = 0; frame < frames; frame += 1) {
+    const fromX = player.position.x;
+    const fromZ = player.position.z;
+    const climbing = uphill && !player.airborne;
     player.step(delta, dirX, 0, sprint);
     const { x, z } = player.position;
     // Walked off the end of the deck. Over a hole she is still "on" the deck
     // as far as this loop is concerned, which is the point: the question is
     // whether the surface is found again on the far side.
     if (x < rampX0 || x > rampX0 + RAMP_LENGTH) break;
+    if (climbing) outcome.worstSubstep = Math.max(outcome.worstSubstep, substepOf(Math.hypot(x - fromX, z - fromZ)));
     if (!covers(x, z)) continue;
 
     const deck = deckSurfaceAt(base, gradient, x);
@@ -371,7 +405,7 @@ function measure(variant: Variant, holeWidth = 0): Map<number, Outcome> {
   const { groundSubstepping, groundReference } = variant;
   const byGradient = new Map<number, Outcome>();
   for (const gradient of GRADIENTS) {
-    const outcome: Outcome = { lost: 0, runs: 0, worstGap: 0, firstMessage: null };
+    const outcome: Outcome = { lost: 0, runs: 0, worstGap: 0, firstMessage: null, worstSubstep: 0 };
     for (const delta of DELTAS)
       for (const phase of PHASES)
         for (const sprint of [true, false])
@@ -402,7 +436,7 @@ function measure(variant: Variant, holeWidth = 0): Map<number, Outcome> {
 const HOLE_GRADIENT = 0.3;
 
 function measureHole(variant: Variant, holeWidth: number): Outcome {
-  const outcome: Outcome = { lost: 0, runs: 0, worstGap: 0, firstMessage: null };
+  const outcome: Outcome = { lost: 0, runs: 0, worstGap: 0, firstMessage: null, worstSubstep: 0 };
   const { groundSubstepping, groundReference } = variant;
   for (const delta of DELTAS)
     for (const phase of PHASES)
@@ -461,10 +495,30 @@ const after = results[3]!.byGradient;
  * the sub-steps.
  */
 function substepLengthAt(delta: number): number {
-  const distance = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * delta;
-  const limit = buildCollision().maxSafeStep(PLAYER_RADIUS);
-  const steps = distance > limit ? Math.min(Math.ceil(distance / limit), MAX_SUBSTEPS) : 1;
-  return distance / steps;
+  return substepOf(PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * delta);
+}
+
+/** The longest piece walked anywhere in a location's sweep. */
+function worstSubstepIn(byGradient: Map<number, Outcome>): number {
+  let worst = 0;
+  for (const outcome of byGradient.values()) worst = Math.max(worst, outcome.worstSubstep);
+  return worst;
+}
+
+/**
+ * **The steepest gradient the pieces she walked say she keeps**, gradient by
+ * gradient: a deck rising `g` per metre is lost by a piece longer than
+ * `BUILDING_STEP_UP / g`. Per gradient, because off the origin the pieces
+ * depend on it — a steeper deck's surface stands further from the planet's
+ * centre, leans less, and her chart step there is longer.
+ */
+function predictedCeiling(byGradient: Map<number, Outcome>): number {
+  let best = 0;
+  for (const gradient of GRADIENTS) {
+    if (gradient * byGradient.get(gradient)!.worstSubstep > BUILDING_STEP_UP) break;
+    best = gradient;
+  }
+  return best;
 }
 
 const substepLengths = DELTAS.map(substepLengthAt);
@@ -602,20 +656,49 @@ if (!(afterCeiling <= predicted && predicted < nextAbove)) {
   );
 }
 
-// 2b. The same bracket with the ramp off the origin, both ways — the only
-//     rows that can see the reference carry and the radial reach (#643).
+// 2a. The steps the origin's sweep took must be the ones its prediction
+//     assumed: the rig's own measure of the pieces, checked against the
+//     arithmetic, before either is trusted off the origin.
+{
+  const walked = worstSubstepIn(after);
+  if (Math.abs(walked - worstSubstep) > 1e-3) {
+    failed = true;
+    console.error(
+      `FAIL: at the origin the longest piece she was walked in is ${walked.toFixed(4)} m, but the ` +
+        `prediction assumes ${worstSubstep.toFixed(4)} m — the rig's step measure and the arithmetic disagree.`,
+    );
+  }
+}
+
+// 2b. The same bracket with the ramp off the origin, both ways and out to the
+//     rim — the only rows that can see the reference carry, the radial reach
+//     (#643) and the walk's chart metric. Each from its own steps.
 for (const { x0, byGradient } of shippingElsewhere) {
   const measured = ceiling(byGradient);
-  const next = GRADIENTS.find((g) => g > measured) ?? Infinity;
-  console.log(`  shipping configuration with the ramp at x0 = ${x0}: ceiling ${measured.toFixed(3)}`);
-  if (!(measured <= predicted && predicted < next)) {
+  const here = predictedCeiling(byGradient);
+  const next = GRADIENTS.find((g) => g > here);
+  const lean = (Math.asin(Math.abs(x0) / GROUND_SPHERE_RADIUS) * 180) / Math.PI;
+  const pieceAt = (g: number | undefined): string => (g === undefined ? 'none' : `${byGradient.get(g)!.worstSubstep.toFixed(3)} m at ${g.toFixed(3)}`);
+  console.log(
+    `  shipping configuration with the ramp at x0 = ${x0} (${lean.toFixed(1)} deg): ceiling ${measured.toFixed(3)}, ` +
+      `predicted ${here.toFixed(3)} from the longest piece walked (${pieceAt(here)}; ${pieceAt(next)})`,
+  );
+  const first = GRADIENTS.map((g) => byGradient.get(g)!.firstMessage).find((m) => m !== null);
+  if (measured !== here) {
     failed = true;
-    const first = GRADIENTS.map((g) => byGradient.get(g)!.firstMessage).find((m) => m !== null);
     console.error(
-      `FAIL: with the ramp at x0 = ${x0} the measured ceiling ${measured.toFixed(3)} does not bracket ` +
-        `the predicted ${predicted.toFixed(3)} (next gradient tried: ${next.toFixed(3)}). Off the ` +
-        `origin the planet is in play, so the reach or the reference carry is counting it.` +
+      `FAIL: with the ramp at x0 = ${x0} the measured ceiling ${measured.toFixed(3)} is not the ` +
+        `${here.toFixed(3)} the pieces she walked predict (BUILDING_STEP_UP over each gradient's longest ` +
+        `piece). Off the origin the planet is in play, so the reach or the reference carry is counting it.` +
         (first ? `\n      ${first}` : ''),
+    );
+  }
+  // The floor protects real geometry wherever it stands, the rim included.
+  if (measured < floor) {
+    failed = true;
+    console.error(
+      `FAIL: with the ramp at x0 = ${x0} a gradient within the guaranteed floor ${floor.toFixed(3)} ` +
+        `lost the surface (ceiling ${measured.toFixed(3)}).` + (first ? `\n      ${first}` : ''),
     );
   }
 }

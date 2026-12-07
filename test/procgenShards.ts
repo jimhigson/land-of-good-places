@@ -101,6 +101,18 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Four squeezes at two sites (the library, the garden) at four frame
     // rates, SimPlayer and the real Player: ~90 s.
     'test/collision/squeezeTraps.test.ts',
+    // The one owner of flight on the sphere, against plain geometry: milliseconds.
+    'test/entities/gravity.test.ts',
+    // A hop beside a box leaning with the planet, a few SimPlayer hops: milliseconds.
+    'test/collision/radialFallBesideLean.test.ts',
+    // A hop beside a plumb box is set down where it took off (#842): a few SimPlayer hops, milliseconds.
+    'test/collision/plumbBesideRadialHop.test.ts',
+    // A step's reach carried where a push moves her (#842): one CollisionWorld, milliseconds.
+    'test/collision/stepReachCarried.test.ts',
+    // A drop's squeeze judged at her height where the push puts her (#842): one CollisionWorld, milliseconds.
+    'test/collision/dropCarried.test.ts',
+    // A hop walking down a ramp comes down (the fall stop's other half): milliseconds.
+    'test/collision/hopDownhill.test.ts',
     // The refused-drop rule's guard (#840's review): one CollisionWorld, milliseconds.
     'test/collision/refusedDrop.test.ts',
     'test/store/library-card.test.ts',
@@ -109,6 +121,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/arcade/wildKeebKerb.test.ts',
     // The claw machine's own game, pure state: milliseconds.
     'test/arcade/clawGame.test.ts',
+    'test/viewWarmup.test.ts',
     // Keeb-Kerb's card moments on browser-shaped frames (#855): milliseconds.
     'test/arcade/keebKerbCards.test.ts',
     'test/store/live-look.test.ts',

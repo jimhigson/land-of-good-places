@@ -28,6 +28,7 @@ import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
 import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, stepsUpInto, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
+import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
 import { KID_HEIGHT } from '../art/models/kidHeight';
@@ -645,6 +646,8 @@ export class Player implements GameSystem {
   private readonly stepFeet = new Vector3();
   private readonly feetFromStep = (x: number, z: number): number =>
     this.groundAt(x, z, carryReference(this.stepFeet.x, this.stepFeet.z, this.stepFeet.y, x, z));
+  /** {@link groundAt}, as the sampler the edge rule follows a push off a ledge with (`dropWedges`). */
+  private readonly feetAt: GroundSampler = (x, z, y) => this.groundAt(x, z, y);
 
   /** Start facing the camera, so the first thing you see is her face. */
   private facingAngle = CAMERA_YAW_DEGREES * DEG;
@@ -685,6 +688,43 @@ export class Player implements GameSystem {
    * collision pass), which is well inside `JUMP_CLEARANCE_GRACE`.
    */
   private hopClearance = 0;
+
+  // --- flight and the walk on the sphere (`entities/movement/gravity.ts`) -----
+  /**
+   * The sideways half of flight waiting for the next collision step: the frame
+   * she left the ground on (which rises after its step, as it always did) and
+   * a landing's give-back. A few centimetres at most; zero indoors and at the
+   * park's origin. Cleared wherever she is put somewhere rather than moved.
+   */
+  private readonly heldSideways = new Vector3();
+  /** This frame's flight sideways half, carried by this frame's step. */
+  private readonly flightStep = new Vector3();
+  /** What of {@link heldSideways} and {@link flightStep} this frame's step carried: taken back out of the walk's read-back. */
+  private readonly carriedSideways = new Vector3();
+  /**
+   * **What of this flight's sideways half a solid refused her** — handed back
+   * against its return, so the way down takes back no more than the way up
+   * took (`returnRefused`, `keepRefused`). Up her own up, a solid standing
+   * plumb leans across her: at seed 8's carriage 1 a child sat in it, 100 m
+   * out, leant 24° over her, and every jump beside it pressed her into it on
+   * the way up and fell her freely away on the way down — a third of a metre
+   * off the carriage a jump, until she came down beside it. Cleared when a
+   * flight begins, and wherever {@link heldSideways} is.
+   */
+  private readonly flightRefused = new Vector3();
+  /** This frame's walk, in the chart metres `resolveMovement` takes. */
+  private readonly walkStep = new Vector3();
+  /** Scratch for {@link groundAhead}: the walk, and where the step is taking her. */
+  private readonly aheadWalk = new Vector3();
+  private readonly ahead = new Vector3();
+  /** The resolved walk, back in real ground metres for the velocity read-back. */
+  private readonly walkBack = new Vector3();
+  /** Scratch: a landing's give-back. */
+  private readonly giveBack = new Vector3();
+  /** How far along the up this frame's rise carried her, signed — what a landing may give back the sideways half of. */
+  private risen = 0;
+  /** What of this frame's fall `fallStoppedAt` held back, metres along the up (`landsOn`). */
+  private unspentFall = 0;
 
   /**
    * How she holds herself while a ride owns her.
@@ -867,13 +907,13 @@ export class Player implements GameSystem {
     const backZ = this.moveFromZ;
     const backGround = this.moveGroundY;
     const backReference = this.moveReference;
-    if (this.moveFollowing) this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
-    else {
-      // In the air her own height travels with her: see "a jump is a
-      // jump everywhere" in `update`.
-      at.y = carryReference(this.moveFromX, this.moveFromZ, at.y, at.x, at.z);
-      this.moveReference = at.y;
-    }
+    // In the air her own height travels with her — see "a jump is a jump
+    // everywhere" in `update` — and `resolveMovement` has already carried it
+    // into this piece's column (`carry`), before the piece was resolved there.
+    // The sampler is asked from where her feet began the frame, carried the
+    // same way: in flight the rise has already happened, and a surface she
+    // fell past this frame is one she lands on (#358's deck, walked down at a run).
+    this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
     this.moveFromX = at.x;
     this.moveFromZ = at.z;
     this.moveGroundY = this.groundAt(at.x, at.z, this.moveReference);
@@ -893,7 +933,7 @@ export class Player implements GameSystem {
     // And a step up never into what stands beside the top (`stepsUpInto`).
     const held =
       ground < backGround - STEP_DOWN_ASKED
-        ? dropWedges(this.collision, at.x, at.z, ground, backGround, this.groundUnder)
+        ? dropWedges(this.collision, at.x, at.z, ground, backGround, this.feetAt)
         : !fitsAt(this.collision, this.moveProbe, ground) || stepsUpInto(this.collision, backX, backGround, backZ, at.x, ground, at.z);
     if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, ground, at.z)) {
       at.x = backX;
@@ -910,9 +950,7 @@ export class Player implements GameSystem {
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
   private readonly levelWithMove = (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, this.moveGroundY, this.groundAt(x, z, this.moveGroundY));
-  /** {@link groundAt}, bound: for `crackFloor`'s slide off a crack, and the column under a way out in the air. */
-  private readonly groundUnder = (x: number, z: number, y: number): number => this.groundAt(x, z, y);
-  private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDownTo(this.collision, x, z, this.position.y, this.groundUnder);
+  private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDownTo(this.collision, x, z, this.position.y, this.feetAt);
 
   /**
    * Sets the dash multiplier for this frame. See {@link travelBoost}.
@@ -1031,6 +1069,8 @@ export class Player implements GameSystem {
     this.groundHeight = this.position.y;
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
+    this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     this.group.position.copy(this.position);
   }
 
@@ -1139,6 +1179,8 @@ export class Player implements GameSystem {
     this.position.set(x, y, z);
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
+    this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     // Collapsed onto the destination for exactly the reason `previousPosition`
     // is: a sampling reference carried across a 848 m change of space is a
     // reference to a surface in the world she just left.
@@ -1372,16 +1414,25 @@ export class Player implements GameSystem {
    *   along the way (`resolveMovement`'s `deltaY`).
    *
    * What differs is the caller's: `dt` (her frame's, for the walk; none for a
-   * shove) and `onStep`, the walk's ground following.
+   * shove), `onStep`, the walk's ground following, and `from`, the height
+   * that following starts from — {@link moveStart}, except that a frame in
+   * flight asks from where her feet began it, its rise already done.
    *
    * The sub-steps' shared state lives in fields, read by callbacks bound once
    * at construction (`followSample`, `stepCeilingHere`): a closure per call
    * was garbage once a stride, several strides a frame during a dash (#745).
    */
-  private resolveMove(dx: number, dz: number, dt: number, stepping: boolean, onStep?: (at: Vector3) => boolean): ReturnType<CollisionWorld['resolveMovement']> {
+  private resolveMove(
+    dx: number,
+    dz: number,
+    dt: number,
+    stepping: boolean,
+    onStep?: (at: Vector3) => boolean,
+    from = this.moveStart(),
+  ): ReturnType<CollisionWorld['resolveMovement']> {
     const following = !this.airborne;
     this.moveFollowing = following;
-    this.moveReference = this.moveStart();
+    this.moveReference = from;
     this.moveGroundY = this.moveReference;
     this.moveFromX = this.position.x;
     this.moveFromZ = this.position.z;
@@ -1398,6 +1449,12 @@ export class Player implements GameSystem {
       KID_HEIGHT,
       following ? Math.max(this.position.y, this.groundHeight) : undefined,
       Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
+      // Her height carried into each piece's column before it is resolved
+      // there: her own `y` in the air, her feet on foot. Asked at the height
+      // of the column before, a real top one piece nearer the middle read
+      // `s · tan θ` higher and went solid with her inside it — a landing on
+      // a box running inward stopped her dead at 30 fps (#842's review).
+      true,
       // In the air, what she leans on is judged from the ground she is coming
       // down on (`resolveMovement`'s `leanFloorY`).
       following ? undefined : this.groundHeight,
@@ -1406,7 +1463,11 @@ export class Player implements GameSystem {
       // all the way down to the ground there.
       following ? this.levelWithMove : this.clearBelow,
     );
-    this.resolvedFeet = feetNow;
+    // Where her feet ended the step, not where they began it: in the air the
+    // step carries her height at her distance from the planet's centre, and
+    // the section has already been swept to it; counting it again next frame
+    // would sweep it twice. Standing, her feet were the surface throughout.
+    this.resolvedFeet = following ? feetNow : this.position.y;
     return result;
   }
 
@@ -1472,6 +1533,8 @@ export class Player implements GameSystem {
     this.position.set(x, y, z);
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
+    this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     this.groundHeight = y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1497,6 +1560,8 @@ export class Player implements GameSystem {
     this.position.copy(position);
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
+    this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     this.groundHeight = position.y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1643,6 +1708,8 @@ export class Player implements GameSystem {
     this.position.set(spot.x, spot.y, spot.z);
     this.previousPosition.copy(this.position);
     this.resolvedFeet = Number.NaN;
+    this.heldSideways.set(0, 0, 0);
+    this.flightRefused.set(0, 0, 0);
     // The surface under her, not the height she is let go at: the slide's
     // little drop is gravity's to close, from the floor's own reference.
     this.groundHeight = spot.floor;
@@ -1808,6 +1875,57 @@ export class Player implements GameSystem {
     // direction; what spread is left is the damped height's lag over the
     // ground on a run downhill (see the take-off below), inside every guard's
     // margin.
+    // --- a frame already in the air: its vertical work, before the step -----
+    // **A hop on a ball runs along the planet's up, not along world `y`**
+    // (`entities/movement/gravity.ts` owns the whole of it). Along `y` at the
+    // park's rim it reached `cos θ` of its height, 30 % short, and leaned
+    // `apex · sin θ` towards the middle of the park in her own frame — and a
+    // solid drawn leaning with the planet (#832) met her side as she fell
+    // straight down past it.
+    //
+    // So in flight the frame's vertical work comes first: thrust or gravity,
+    // then the rise in her own column (`riseInColumn`, the head stopped at an
+    // underside as ever), and its sideways half (`flightSideways`) goes into
+    // the one collision step below with the walk, which is handed the rise as
+    // `deltaY` so a leaning solid's section sweeps past her in the same pieces
+    // she moves sideways in. Everything this frame asks after the step — a
+    // crack floor, the landing, the fall test — then sees her on the radial
+    // line. Semi-implicit Euler, gravity before the move, as always.
+    //
+    // The frame she leaves the ground on is the exception: it rises after its
+    // step, in the airborne block below, exactly as it always did, so a jump
+    // takes off on the frame it is pressed; its sideways half waits for the
+    // next step in `heldSideways`.
+    const inFlight = this.airborne;
+    // **The one owner of "is the pack pushing her up this frame".** Held:
+    // climb. Released: gravity, exactly as if there were no pack at all — that
+    // absence *is* "come down", there is nothing else to press.
+    const thrusting = inFlight && this.flying && this.canFlyHere && input.isDown('jump');
+    this.flightStep.set(0, 0, 0);
+    if (inFlight) {
+      // Her real height above her own ground, so the pack's ceiling is the
+      // same height everywhere in the park; one frame stale, as `hopClearance`
+      // always is, and imperceptible against a ceiling ease.
+      this.fall(dt, thrusting, this.hopClearance);
+      // Stopped at the surface she is falling to (`fallStoppedAt`): never
+      // past it and back up her column, inside a leaning solid's face.
+      this.rise(dt, this.groundHeight, this.groundAhead(dt));
+      // The clearance the step is asked at is this frame's: her `y` has
+      // already risen, and a wall judged from last frame's height would go
+      // solid a frame early on the way down.
+      this.hopClearance = Math.max(0, this.hopClearance + this.risen);
+    }
+    // The walk, from the real ground she covers to the chart metres the step
+    // takes (`chartStep`): walking outward near the rim she covered about 1.5x
+    // the ground she was asked to. The flight's sideways half is a
+    // displacement, not an arc, and is added after the conversion.
+    chartStep(this.position.x, this.position.y, this.position.z, this.velocity.x * dt, this.velocity.z * dt, this.walkStep);
+    this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
+    this.heldSideways.set(0, 0, 0);
+    if (inFlight) this.returnRefused(this.carriedSideways);
+    else this.flightRefused.set(0, 0, 0);
+    const stepFromX = this.position.x;
+    const stepFromZ = this.position.z;
     const following = !this.airborne;
     const reference = this.moveStart();
     // --- stepping up onto a solid --------------------------------------------
@@ -1839,9 +1957,20 @@ export class Player implements GameSystem {
         stepLookahead(Math.hypot(this.velocity.x, this.velocity.z) * dt),
       );
     this.walkStepping = stepping;
-    const { clearedWall, escorting, corrected } = this.resolveMove(this.velocity.x * dt, this.velocity.z * dt, dt, stepping, this.followSample);
+    // The walk in chart metres, and whatever sideways half of flight this
+    // frame carries; in the air the ground is asked from where her feet began
+    // the frame (`followSample`), the rise having already happened.
+    const { clearedWall, escorting, corrected } = this.resolveMove(
+      this.walkStep.x + this.carriedSideways.x,
+      this.walkStep.z + this.carriedSideways.z,
+      dt,
+      stepping,
+      this.followSample,
+      this.airborne ? this.previousPosition.y : this.groundHeight,
+    );
 
     let groundY = this.moveGroundY;
+    if (inFlight) this.keepRefused(this.position.x - stepFromX - this.walkStep.x, this.position.z - stepFromZ - this.walkStep.z);
 
     // An escort runs until the pushing stops, not until it goes quiet.
     //
@@ -1871,8 +2000,21 @@ export class Player implements GameSystem {
     this.blockedValue = false;
     if (dt > 0 && !this.escorting) {
       const previousSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      const derivedX = (this.position.x - this.previousPosition.x) / dt;
-      const derivedZ = (this.position.z - this.previousPosition.z) / dt;
+      // Her walk only, and in real ground metres: the flight's sideways half
+      // comes back out (banked as walking speed, the input smoothing would
+      // fight it on the way up and again on the way down), and the chart step
+      // goes back through `realStep` — read a chart delta back as a real speed
+      // and `chartStep` compresses it again next frame, a decay to a crawl.
+      realStep(
+        this.position.x,
+        this.position.y,
+        this.position.z,
+        this.position.x - this.previousPosition.x - this.carriedSideways.x,
+        this.position.z - this.previousPosition.z - this.carriedSideways.z,
+        this.walkBack,
+      );
+      const derivedX = this.walkBack.x / dt;
+      const derivedZ = this.walkBack.z / dt;
       // Something solid took most of this step away. Read by a dash
       // (`TapNavigator`), which then walks until it is past whatever it met.
       this.blockedValue = previousSpeed > 1 && Math.hypot(derivedX, derivedZ) < previousSpeed * 0.5;
@@ -1892,7 +2034,8 @@ export class Player implements GameSystem {
     // A step down off anything — a wall's top, a bush, the edge of a deck —
     // into a crack she does not fit is not taken (`dropWedges`): the edge
     // holds her on what she was standing on, as a ledge over a gap too narrow
-    // to step into would.
+    // to step into would. Nor onto a ledge she would be pushed off, into such
+    // a crack (`dropWedges` follows the push, with her own feet's sampler).
     // And on the level: a walk that ends wedged — pressed into a slot between
     // a wall's end and a lamp post — is not taken either, unless she was
     // wedged already (then any way out is hers).
@@ -1924,7 +2067,7 @@ export class Player implements GameSystem {
     // post (check:solids clause 4, seed 5).
     const intoWedge =
       groundY < this.groundHeight - STEP_DOWN_ASKED
-        ? dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.groundUnder)
+        ? dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)
         : this.walksIntoWedge(groundY);
     if (!this.airborne && (intoWedge || coastingOff)) {
       const gotOut = !coastingOff && getsOut(this.collision, this.previousPosition.x, this.groundHeight, this.previousPosition.z, this.position.x, groundY, this.position.z);
@@ -1938,7 +2081,10 @@ export class Player implements GameSystem {
     }
     // Walk off the edge of a deck — or over one of the shafts inside the big
     // building — and the surface under your feet drops away. Start falling.
-    if (!this.airborne && this.position.y - groundY > FALL_THRESHOLD) {
+    // Her height over it is radial (`altitudeAbove`): a `y` difference
+    // over-reads by `1 / cos θ` near the rim, 1.4x, and spent
+    // `FALL_THRESHOLD`'s forgiveness on the planet's lean.
+    if (!this.airborne && altitudeAbove(this.position.x, this.position.y, this.position.z, groundY) > FALL_THRESHOLD) {
       this.airborne = true;
       this.verticalVelocity = 0;
     }
@@ -2000,48 +2146,46 @@ export class Player implements GameSystem {
     }
 
     let hopHeight = 0;
-    if (this.flying) {
-      // Held: climb. Released: gravity, exactly as if there were no pack at
-      // all — the same formula the plain fall below uses. That absence *is*
-      // "come down"; there is nothing else to press.
-      const thrusting = canFly && input.isDown('jump');
-      if (thrusting) {
-        const height = this.position.y - groundY;
-        // Ease off into the ceiling instead of stopping dead against it.
-        const headroom = clamp01((this.flyCeiling - height) / FLY_CEILING_EASE);
-        this.verticalVelocity = approachScalar(
-          this.verticalVelocity,
-          FLY_RISE_SPEED * headroom,
-          FLY_VERTICAL_ACCELERATION * dt,
-        );
+    if (this.airborne) {
+      // Where her feet were before this frame's rise, in the column she is in
+      // now — what a crack floor asks she came down past. In flight the rise
+      // came before the step and the step carried her across at her own
+      // distance from the planet's centre, so her pre-rise height is carried
+      // the same way (`carryReference`).
+      let before: number;
+      if (inFlight) {
+        before = carryReference(this.previousPosition.x, this.previousPosition.z, this.previousPosition.y, this.position.x, this.position.z);
       } else {
-        this.verticalVelocity -= GRAVITY * dt;
+        // The frame she left the ground on — a hop pressed, or a walk off an
+        // edge: its vertical work here, after the step, as it always was, and
+        // its sideways half held for the next step.
+        before = this.position.y;
+        this.fall(dt, false, 0);
+        this.rise(dt, groundY, groundY);
+        this.heldSideways.add(this.flightStep);
       }
-      const before = this.position.y;
-      this.rise(dt);
       groundY = this.comeDownOn(before, groundY, dt);
-      if (this.position.y <= groundY) {
+      if (landsOn(this.position.x, this.position.y, this.position.z, groundY, this.unspentFall)) {
+        // The landing: onto the surface in her column — back up onto one she
+        // overshot (a top the step brought her over), or down by no more than
+        // the fall this frame held back (`landsOn`). An overshoot was along the
+        // up, so its sideways half has been carried already (or is held); the
+        // give-back returns it on the next step — without it every hop at the
+        // rim drifted outward (#621: 0.0319 m). Down onto it gives back nothing.
+        this.heldSideways.add(
+          flightSideways(this.position.x, this.position.y, this.position.z, groundY, -this.risen, this.giveBack),
+        );
         this.position.y = groundY;
         this.verticalVelocity = 0;
         this.airborne = false;
-        this.flying = false;
-        // And a rainbow on the way back in, so landing is an event too.
-        this.spawnHopRing(groundY);
+        if (this.flying) {
+          this.flying = false;
+          // And a rainbow on the way back in, so landing is an event too.
+          this.spawnHopRing(groundY);
+        }
       }
-      hopHeight = this.position.y - groundY;
-      this.wornJetpack?.setThrust(thrusting ? 1 : FLY_IDLE_THRUST);
-    } else if (this.airborne) {
-      this.wornJetpack?.setThrust(0);
-      this.verticalVelocity -= GRAVITY * dt;
-      const before = this.position.y;
-      this.rise(dt);
-      groundY = this.comeDownOn(before, groundY, dt);
-      if (this.position.y <= groundY) {
-        this.position.y = groundY;
-        this.verticalVelocity = 0;
-        this.airborne = false;
-      }
-      hopHeight = this.position.y - groundY;
+      hopHeight = Math.max(0, altitudeAbove(this.position.x, this.position.y, this.position.z, groundY));
+      this.wornJetpack?.setThrust(this.flying ? (thrusting ? 1 : FLY_IDLE_THRUST) : 0);
     } else {
       this.wornJetpack?.setThrust(0);
       this.flightHighest = this.position.y;
@@ -2301,9 +2445,52 @@ export class Player implements GameSystem {
     this.hopRings.burst(this.position.x, this.position.y - 0.05, this.position.z, 0.4);
   }
 
-  /** One frame of vertical motion in the air; her head stops at an underside — `riseUnder`, its one owner. */
-  private rise(dt: number): void {
-    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, dt, KID_HEIGHT);
+  /** One frame's change of her speed along the up in the air: the pack's climb while it is held, gravity otherwise. */
+  private fall(dt: number, thrusting: boolean, altitude: number): void {
+    if (!thrusting) {
+      this.verticalVelocity -= GRAVITY * dt;
+      return;
+    }
+    // Ease off into the ceiling instead of stopping dead against it.
+    const headroom = clamp01((this.flyCeiling - altitude) / FLY_CEILING_EASE);
+    this.verticalVelocity = approachScalar(this.verticalVelocity, FLY_RISE_SPEED * headroom, FLY_VERTICAL_ACCELERATION * dt);
+  }
+
+  /**
+   * One frame of vertical motion in the air, along the planet's up: the rise
+   * in her own column (`riseInColumn`), her head stopped at an underside
+   * (`riseUnder`, its one owner) and her feet at the surface she is falling
+   * to (`fallStoppedAt`: the lower of `groundHere` and `groundAhead`), and the
+   * sideways half of what that actually travelled into {@link flightStep} for
+   * a step to carry. See `entities/movement/gravity.ts`.
+   */
+  private rise(dt: number, groundHere: number, groundAhead: number): void {
+    const { x, y: before, z } = this.position;
+    const asked = this.verticalVelocity * dt;
+    const intended = fallStoppedAt(x, before, z, asked, groundHere, groundAhead);
+    this.unspentFall = intended - asked;
+    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended), KID_HEIGHT);
+    this.risen = radialTravel(x, before, z, this.position.y, intended);
+    flightSideways(x, before, z, this.position.y, intended, this.flightStep);
+  }
+
+  /**
+   * The surface under where this frame's step is taking her (`aheadOf`),
+   * asked from her feet carried there as the step's own sampler asks it: half
+   * of what her fall stops at (`fallStoppedAt`). **Handed back in her own
+   * column**, at the same distance from the planet's centre
+   * (`carryReference`), because `fallStoppedAt` compares it with the ground
+   * under her: read in its own column, the same radial ground one step further
+   * out stands `s · tan θ` lower in `y`, and a hop landing while she ran
+   * outward was not stopped at it (#842's review: 0.1075 m inside her radial
+   * line at 12 fps, sprinting, 26° out).
+   */
+  private groundAhead(dt: number): number {
+    const { x, y, z } = this.position;
+    chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk);
+    aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead);
+    const ground = this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
+    return carryReference(this.ahead.x, this.ahead.z, ground, x, z);
   }
 
   /**
@@ -2340,6 +2527,46 @@ export class Player implements GameSystem {
   }
 
   /** Has this frame's walk left her wedged, where the frame began she was not? */
+  /**
+   * **The way down gives back no more than the way up took** — this frame's
+   * carried sideways half (`carried`, changed in place) less whatever of it
+   * runs back against what a solid refused her on the way up
+   * ({@link flightRefused}), and that much of the refusal spent. The flight
+   * is radial, its sideways half the planet's lean, never a push of hers:
+   * what a wall took from it going up is not taken again coming down.
+   */
+  private returnRefused(carried: Vector3): void {
+    const owed = Math.hypot(this.flightRefused.x, this.flightRefused.z);
+    if (owed < 1e-9) return;
+    const ux = this.flightRefused.x / owed;
+    const uz = this.flightRefused.z / owed;
+    const along = carried.x * ux + carried.z * uz;
+    if (along >= 0) return;
+    const back = Math.min(-along, owed);
+    carried.x += ux * back;
+    carried.z += uz * back;
+    this.flightRefused.x -= ux * back;
+    this.flightRefused.z -= uz * back;
+  }
+
+  /**
+   * What of this frame's carried sideways half the step refused — the step's
+   * travel, less the walk (`travelledX`/`travelledZ`), short of the half it
+   * carried, along it, and never more than it — kept in
+   * {@link flightRefused} for the way back.
+   */
+  private keepRefused(travelledX: number, travelledZ: number): void {
+    const cx = this.carriedSideways.x;
+    const cz = this.carriedSideways.z;
+    const carried = Math.hypot(cx, cz);
+    if (carried < 1e-9) return;
+    const short = ((cx - travelledX) * cx + (cz - travelledZ) * cz) / carried;
+    if (short <= 0) return;
+    const kept = Math.min(short, carried) / carried;
+    this.flightRefused.x += cx * kept;
+    this.flightRefused.z += cz * kept;
+  }
+
   private walksIntoWedge(groundY: number): boolean {
     if (this.position.x === this.previousPosition.x && this.position.z === this.previousPosition.z) return false;
     if (wedgeDepth(this.collision, this.position, groundY) <= WEDGE_DEPTH) return false;
@@ -2356,7 +2583,7 @@ export class Player implements GameSystem {
     if (this.verticalVelocity >= 0) return groundY;
     const askedX = this.position.x;
     const askedZ = this.position.z;
-    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, this.groundUnder, AIR_SLIDE_SPEED * dt, this.previousPosition);
+    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, this.feetAt, AIR_SLIDE_SPEED * dt, this.previousPosition);
     if (floor !== null && floor > groundY) return floor;
     // Kept to the mouth, or slid off the crack: the ground is the ground
     // where she is now, asked from where her feet began the frame, as the

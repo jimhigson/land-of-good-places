@@ -54,7 +54,8 @@
  * the far side and any crossing at all is a tunnel — the unambiguous test.
  * **Hoppable** registers the 0.7 m walls the way `Scenery.ts` does, so the
  * auto-hop fires and the flight is part of the run; there a crossing *in the
- * air* is the feature working and a crossing *on foot* is the bug.
+ * air* is the feature working and a crossing *on foot* is the bug. Its
+ * control meets every wall on foot, the hop withheld; see `suites` for why.
  */
 import { circleBoundary } from '../src/world/boundary.ts';
 import { Vector3 } from 'three';
@@ -252,14 +253,15 @@ interface Run {
   peakSpeed: number;
 }
 
-function run(testCase: Case, dt: number, sprint: boolean, phase: number, substepping: boolean): Run {
+function run(testCase: Case, dt: number, sprint: boolean, phase: number, substepping: boolean, hops: boolean): Run {
   const collision = new CollisionWorld();
   collision.setPlayBounds(circleBoundary(100000));
   testCase.build(collision);
 
   const player = new SimPlayer(collision, {
     substepping,
-    hopProbe: (probe) => collision.wouldAutoHopClear(probe, PLAYER_RADIUS, JUMP_APEX_HEIGHT),
+    // Withheld, she meets every wall on foot: the hoppable suite's control.
+    hopProbe: hops ? (probe) => collision.wouldAutoHopClear(probe, PLAYER_RADIUS, JUMP_APEX_HEIGHT) : () => false,
   });
   player.position.set(testCase.startX, 0, testCase.startZ);
 
@@ -320,7 +322,7 @@ interface Summary {
   zeroLength: Record<Verdict, number>;
 }
 
-function sweep(cases: readonly Case[], substepping: boolean): Summary {
+function sweep(cases: readonly Case[], substepping: boolean, hops: boolean): Summary {
   const summary: Summary = {
     counts: { held: 0, flew: 0, tunnelled: 0, left: 0 },
     runs: 0,
@@ -333,7 +335,7 @@ function sweep(cases: readonly Case[], substepping: boolean): Summary {
     for (const dt of DELTAS) {
       for (const sprint of [false, true]) {
         for (const phase of PHASES) {
-          const result = run(testCase, dt, sprint, phase, substepping);
+          const result = run(testCase, dt, sprint, phase, substepping, hops);
           summary.runs += 1;
           summary.counts[result.verdict] += 1;
           if (testCase.name.startsWith(ZERO_LENGTH)) summary.zeroLength[result.verdict] += 1;
@@ -417,7 +419,21 @@ console.log(
     `${Math.ceil(sprintStep / limit)} sub-steps for that worst frame, 1 for every ordinary one.`,
 );
 
-const suites: readonly { readonly label: string; readonly cases: Case[] }[] = [
+/**
+ * One way of running a suite's sweep. `control` marks the variant whose
+ * tunnels prove the sweep can see one at all: it must find some, or every
+ * zero beside it is a zero about nothing.
+ */
+interface Variant {
+  readonly label: string;
+  readonly substepping: boolean;
+  readonly hops: boolean;
+  readonly control: boolean;
+}
+
+const SHIPPED: Variant = { label: 'WITH sub-stepping (what ships)', substepping: true, hops: true, control: false };
+
+const suites: readonly { readonly label: string; readonly cases: Case[]; readonly variants: readonly Variant[] }[] = [
   {
     label: 'SOLID walls (nothing may ever cross — every crossing is a tunnel)',
     cases: [
@@ -431,10 +447,28 @@ const suites: readonly { readonly label: string; readonly cases: Case[] }[] = [
         autoHoppable: false,
       })),
     ],
+    variants: [{ label: 'WITHOUT (the old code)', substepping: false, hops: true, control: true }, SHIPPED],
   },
   {
     label: 'HOPPABLE 0.7 m walls (crossing in the air is the feature; on foot is the bug)',
     cases: buildCases((halfThickness) => ({ halfThickness, topHeight: 0.7, autoHoppable: true })),
+    // **Why this suite's control withholds the hop.** Until the sphere
+    // re-port the old integration tunnelled here with the hop allowed (344 of
+    // 99840 on b4b8b4be, every one a sprint at the frame clamp): a frame in
+    // the air ran its collision step at the height she began it at and only
+    // then rose, so a child mid-hop with her feet under the top was pushed out
+    // the wall's far side. A frame in flight now rises *before* its step
+    // (`entities/movement/gravity.ts`), the old integration shares that order,
+    // and it reads 0 — a real zero, which is why it is printed and not
+    // asserted. The control is the bug this suite names instead: every wall
+    // met **on foot**, the hop withheld. Without sub-stepping that tunnels at
+    // the frame clamp; with it, nothing may.
+    variants: [
+      { label: 'WITHOUT (the old code)', substepping: false, hops: true, control: false },
+      SHIPPED,
+      { label: 'WITHOUT, the hop withheld (every wall met on foot)', substepping: false, hops: false, control: true },
+      { label: 'WITH sub-stepping, the hop withheld', substepping: true, hops: false, control: false },
+    ],
   },
 ];
 
@@ -461,10 +495,9 @@ for (const suite of suites) {
     `\n=== ${suite.label}\n    ${suite.cases.length} shapes × ${DELTAS.length} frame rates × ` +
       `2 gaits × ${PHASES.length} phases`,
   );
-  for (const substepping of [false, true]) {
-    const label = substepping ? 'WITH sub-stepping (what ships)' : 'WITHOUT (the old code)';
+  for (const { label, substepping, hops, control } of suite.variants) {
     const started = Date.now();
-    const summary = sweep(suite.cases, substepping);
+    const summary = sweep(suite.cases, substepping, hops);
     console.log(
       `  ${label}\n` +
         `    runs                  ${summary.runs}\n` +
@@ -500,9 +533,9 @@ for (const suite of suites) {
           `sub-stepping on — e.g. ${summary.examples.join('; ')}`,
       );
     }
-    if (!substepping && summary.counts.tunnelled === 0) {
+    if (control && summary.counts.tunnelled === 0) {
       failures.push(
-        `instrument: ${suite.label}: the old integration (sub-stepping off) tunnelled 0 of ${summary.runs} ` +
+        `instrument: ${suite.label}: ${label} tunnelled 0 of ${summary.runs} ` +
           'times — it is known to tunnel at the frame clamp, so this sweep can no longer see a tunnel, and ' +
           "the with-sub-stepping zero above means nothing",
       );
@@ -553,4 +586,4 @@ if (failures.length > 0) {
   for (const failure of failures) console.error(`  - ${failure}`);
   process.exit(1);
 }
-console.log('\ncheck:wall-tunnelling ok — no tunnel with sub-stepping, the old code still tunnels (control), ordinary walking identical');
+console.log('\ncheck:wall-tunnelling ok — no tunnel with sub-stepping, each suite\'s control still tunnels, ordinary walking identical');
