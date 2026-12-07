@@ -27,12 +27,34 @@ Done since (pushed, e59cf323):
   seams removed; the bend's parapet top = the collider top (`bend.topAt`).
   Rebuilt: 25590 tris, 1293 KB, closed in Blender.
 
-**The open question (why this may need the coordinator):** the model's
-coping is one fixed extent (±14.75 m, canonical), today's coping extent is
-per bridge per side (±9.9 … full length). The bend carries the drawn top onto
-the collider top everywhere, but where a coping starts/stops in one and not
-the other the model has no step to draw: a ≤0.3 m stretch where the drawn top
-is up to 0.2 m BELOW the collider (never above). Measure, then report.
+Measured since (pushed, b4891df1; main #870 merged in, 94f7b388):
+- Census, all 16 parks: walls, vaults, registered solids, Bridge/platform
+  queries identical to main (1e-10). Seed 5 mutation control red.
+- check:bridge-shell: 16/16 closed, 0 folded, least cosine 0.250.
+- Seed 5 screenshots (own server :5867): scratchpad `shots/v2-s5-*.png`.
+
+**THE OPEN QUESTION — handed to the coordinator, waiting for a ruling.**
+The model's coping is one fixed extent (±14.75 m, laid where the canonical
+parapet is ≥ 0.28 m tall); today's colliders take the coping lift (+0.2 m)
+from a per-bridge, per-side rule (±9.9 m … full length). One model cannot
+carry per-bridge coping ends. Scratch instrument `scripts/tmp-parapet-fit.mts`
+(drawn top under the wall line vs the parapet collider's top, every cm), all
+16 parks, 32 sides:
+- main today: drawn ABOVE collider by > 10 cm over 12.8 m (worst +0.33),
+  BELOW by > 10 cm over 135.1 m (worst −0.34) (coping-block gaps).
+- branch now (option A, model's coping on today's line): ABOVE over 38.1 m
+  (worst +0.205: the model's coping where today's rule has none, 15 parks),
+  BELOW over 27.1 m (worst −0.35).
+- Option B tried (drawn top ramped onto the collider's at today's coping
+  ends, patch in scratchpad `optionB-ramp.patch`): 6/16 parks fold (faces cut
+  through by the ramp), and the model's own coping ends notch the top.
+- Option C (needs the coordinator: a collider change): parapet colliders take
+  the lift from the model's coping (0.2 m up/down on the stretches above);
+  drawn == collider; was the branch's earlier state; 0 folds.
+
+Not yet run: test:procgen, full check, build; draft PR; preview; frame time.
+Scratch (untracked, never commit): `scripts/tmp-{bridge-census,parapet-fit,
+tri-probe,shots,...}.mts`; main control worktree `../bridge-control`.
 
 ## PHASE 2 — CURRENT (Jim's ruling, 7 Dec 2026: ONE canonical model, bent by the game)
 
