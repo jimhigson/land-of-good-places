@@ -1418,10 +1418,29 @@ export interface MovementResult {
 /** A world with no more colliders than this is scanned whole: gathering costs more than it saves there. */
 const GATHER_MIN_SOLIDS = 48;
 
+/** SPIKE (physics engine evaluation): a raw collider record, as {@link CollisionWorld.forEachRawSolid} hands it out. */
+export type RawSolid =
+  | { readonly shape: 'circle'; readonly solid: Readonly<CircleCollider> }
+  | { readonly shape: 'wall'; readonly solid: Readonly<WallCollider> }
+  | { readonly shape: 'box'; readonly solid: Readonly<BoxCollider> };
+
 export class CollisionWorld {
   private readonly circles: CircleCollider[] = [];
   private readonly walls: WallCollider[] = [];
   private readonly boxes: BoxCollider[] = [];
+
+  /**
+   * SPIKE (physics engine evaluation, `spike/physics-engine`): every body she
+   * can meet, as its raw record — closures (route-lattice-only shapes) left
+   * out. The physics prototype builds its 3-D colliders from these, so both
+   * engines meet exactly the same solids. The records are the live objects (a
+   * moving box changes under the caller); read, never write.
+   */
+  forEachRawSolid(visit: (raw: RawSolid) => void): void {
+    for (const solid of this.circles) if (!solid.closure) visit({ shape: 'circle', solid });
+    for (const solid of this.walls) if (!solid.closure) visit({ shape: 'wall', solid });
+    for (const solid of this.boxes) if (!solid.closure) visit({ shape: 'box', solid });
+  }
   /** Source of {@link CircleCollider.id} — see {@link addCircle}. */
   private nextCircleId = 0;
 

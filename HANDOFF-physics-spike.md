@@ -22,10 +22,27 @@ hand-made player collision (`Collision.ts`, `standing.ts`, `Player.ts`,
 
 ## State
 
-- [ ] 1 inventory
+- [x] 1 inventory (subagent, read-only; summary below)
 - [ ] 2 prototype
 - [ ] 3 measurements
 - [ ] 4 cost
 
 ## Findings (record as found)
 
+
+### Inventory (step 1) — 91 rules: A 62 / B 17 / C 12
+A = a real 3-D character controller makes it unnecessary; B = game rule that
+stays; C = design decision (mostly "step up onto knee-high things or not").
+~30 of the A rules exist only because colliders are 2-D footprints with
+heights on a sphere (carryReference, chartStep/realStep, radial hop split,
+topRadius/topSlope/shear sections, fallStoppedAt, landsOn, flightRefused...).
+The squeeze family (dropWedges, ledge following, crackFloor, liftOutOfSqueeze,
+nearestFit, settlesWedged, walksIntoWedge, pinch guard, escort latch, wedge &
+hover rescue) exists because the resolver pushes per solid and can end inside.
+Rule-code lines: Player ~560 code lines, standing.ts ~610 lines (all),
+gravity.ts 362 (all), Collision.ts ~1100 code lines of rules (of ~2400).
+Survivors of a migration: Collision.ts registration/grid/planner queries
+(isClearCircle, solidDepthAt, forEach*), NPC resolve (NpcCharacter uses
+resolve + 9 gravity.ts functions), NavGrid lattice, dismount put-down rule.
+Risk: player on Rapier while NPCs/lattice/put-down keep the old model = two
+definitions of "solid"/"step".

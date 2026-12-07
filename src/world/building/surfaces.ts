@@ -197,6 +197,47 @@ export class WalkSurfaces {
   }
 
   /**
+   * SPIKE (physics engine evaluation, `spike/physics-engine`): **every walk
+   * layer at `(x, z)`, with no step reach** — what {@link sample} chooses
+   * among. `source` names the layer so a mesh can be built per layer: `-1` a
+   * castle floor's own base (its interior slab or the plaza round it), `i` the
+   * `i`th ramp, `1000 + j` the `j`th platform. The park's natural ground is
+   * not visited (the prototype takes the terrain as a height field).
+   */
+  forEachLayerAt(x: number, z: number, visit: (source: number, height: number) => void): void {
+    const floor = castleFloorAt(x, z);
+    const localX = x - (floor ? floor.originX : BUILDING_CENTRE_X);
+    const localZ = z - (floor ? floor.originZ : BUILDING_CENTRE_Z);
+    if (floor) visit(-1, insideInterior(localX, localZ) ? BUILDING_BASE_Y : INTERIOR_GROUND_Y);
+    const space = floor ? 'interior' : 'garden';
+    for (let i = 0; i < this.ramps.length; i += 1) {
+      const ramp = this.ramps[i] as RampDefinition;
+      if (ramp.space !== space) continue;
+      if (ramp.onlyFloor !== undefined && ramp.onlyFloor !== floor?.index) continue;
+      let height: number | null;
+      if (floor) {
+        if (!regionContains(ramp.footprint, localX, localZ)) continue;
+        height = BUILDING_BASE_Y + rampHeight(ramp, localX, localZ);
+      } else {
+        if (!regionContains(ramp.footprint, localX, localZ, GARDEN_RAMP_SLACK)) continue;
+        height = castleSurfaceY(
+          x,
+          z,
+          (lx, lz) => rampHeight(ramp, lx, lz),
+          (lx, lz) => regionContains(ramp.footprint, lx, lz),
+        );
+        if (height === null) continue;
+      }
+      visit(i, height);
+    }
+    for (let j = 0; j < this.platforms.length; j += 1) {
+      const platform = this.platforms[j] as MovingPlatform;
+      if (!platform.covers(x, z)) continue;
+      visit(1000 + j, platform.surfaceYAt ? platform.surfaceYAt(x, z) : platform.surfaceY);
+    }
+  }
+
+  /**
    * **Which castle floor a walker is on**, or `null` out in the park.
    *
    * This was `deckAt(x, z, y)`, and the `y` is what has gone: it had to round
