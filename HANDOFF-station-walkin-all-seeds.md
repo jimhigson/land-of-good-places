@@ -115,6 +115,18 @@ Unit test: the falling top with a post. Red without `clear()` (`1 failed | 17 pa
 
 Note: with `clear()`, the planet test passes uncarried too (pushed to the wall's face is clear). The carry stays because it is how Player measures, and the standing.ts doc says no test tells the two apart.
 
+## Round 6: clear is asked a stride ahead (seed 3)
+
+On aa9f8f64, `pnpm run check` and build were green, but `test:procgen` failed the walk-in invariant on seed 3. At Bluebell Halt carriage 2 and carriage 3, 1.0 m along, empty and full, she ended 0.17–0.22 m inside the carriage.
+
+Trace (TRACE_CLEAR in the walkin-proof worktree): `clear()` returned true at stride 0, right after the settle. The settle pushed her 0.64 m straight back along her line, which left her touching the shelf's face and in nothing, so it counted as clear.
+
+Fix (0a0d2818): `clear()` probes one `ROOM_STRIDE` further along her line, with a threshold of `CLEAR_TOUCH` = 0.01 m.
+- Seed 5's parapet push still matches main frame for frame.
+- The walk-in invariant passes on all 16 seeds (16 passed).
+
+Unit test: a 4 cm lip in front of a block, asked at 64 samples so the lip is seen. It goes red when clear is asked where she stands ("expected true to be false"). Without `clear()` at all, the falling-top test is still red (`1 failed | 18 passed`).
+
 ## Not this fix (filed)
 
 - #868: seed 11 riders-are-solid, an in-air shuttle beside the rider, 0.048 m in. Red on main too.
