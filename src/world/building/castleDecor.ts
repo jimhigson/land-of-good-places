@@ -168,7 +168,11 @@ const BANNER_STANDOFF = 0.07;
  * vanished, the floor showing through where the cloth hung, while the torches
  * either side of them stayed. A slab has a back of its own.
  */
-const BANNER_THICKNESS = 0.03;
+const BANNER_THICKNESS = 0.02;
+// Not 3 cm: every third banner bay also holds a painting (`paintings` hangs on
+// the same midpoints), whose backing's wall-side face is 0.035 m off the wall.
+// A 3 cm slab put the banner's own back 5 mm from it, facing the same way, and
+// `check:coplanar` reported the pair. At 2 cm the two are 15 mm apart.
 
 /**
  * How far a banner's **bottom** hangs above the floor.
