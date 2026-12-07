@@ -1,15 +1,53 @@
-# HANDOFF — railway bridge as one Blender shell (3D Artist, phase 1)
+# HANDOFF — railway bridge as one Blender shell (3D Artist)
 
 Branch `art/bridge-one-shell`, worktree `.claude/worktrees/bridge-blender`.
-Jim, 7 Dec 2026: the railway bridge is "a mess of intersecting solids that only
-renders correctly due to z-buffer"; build it in Blender as one coherent shell,
-stonework in the surface, continuous textures, normal/bump maps.
 
-**Phase 1 only** (design note, seed 5's bridge, manifold proof + control,
-comparison renders). Stop and report to the Overseer. No game integration, no
-PR. PR #820 (`fix/bridge-abutment-slot`) is **dropped** by Jim as "a halfway
-kludge" — reference only, do not build on it. This rebuild now owns #813, #814
-and `KNOWN_FAILURES.bridgeWedge` (design below, implemented in phase 2).
+## PHASE 2 — CURRENT (Jim's ruling, 7 Dec 2026: ONE canonical model, bent by the game)
+
+Jim reversed phase 1's per-park bake: *"how can a bridge's RENDERING be so tied
+into the park's DATA?"* / *"so we need a deformable mesh, right? ie, can bend
+around corners, have a slight twist, whatever?"* / *"stretching the stones is
+fine, they are just stones"*.
+
+- ONE canonical bridge, authored once in Blender: closed shell, stonework in the
+  surface, continuous UVs, the soft normal-map swells (keep them).
+- The GAME bends it along each crossing's spine (curve, twist/lean, length,
+  hump). No per-park GLBs; parks NOT regenerated.
+- Colliders + walk surfaces from the SAME deformation (`check:collider-fit`).
+- Prove closure on every bridge in all 16 parks (1 piece, 0 open edges) +
+  control on the old bridge.
+- Carry over: remove shell/wallTop/ring/coping/plinth meshes + stone kit; fix
+  #814; DELETE `KNOWN_FAILURES.bridgeWedge`; #813 walls on the fence line
+  (impost ledge) — visible, separate screenshot+link for Jim; toonMaterial
+  normalMap option; ART_DIRECTION exception (painted texture); frame time vs
+  120 fps.
+- Milestone 1: seed 5 deformed in game, DRAFT PR, preview loaded myself,
+  `/spawn` + `/view` links + playwright screenshots (own port, --strictPort,
+  kill by PID) → coordinator. Milestone 2: all 16, check + test:procgen +
+  build exit codes, CI green, same report.
+- Scope: bridge only; file anything else and tell the coordinator in one line.
+
+### Census of the 16 parks (scratch `scripts/tmp-bridge-census.mts`, never committed)
+
+Exactly 1 bridge per park. ALL: square to the rail (90.0°), halfAcross 2.025,
+roadHalf 1.725, shift 0, ramp length 18.36 each way. They differ only in:
+plan bend (turn 0–14.5°, max deviation from straight 0.01–0.25 m), lean
+across (−1.08..+1.00 m over the width), crown 4.42–4.65 m and springing
+2.51–2.77 m over the ground, deckY −8.3..+1.8. So: no skew, along/across
+scale = identity today (keep the mapping general), heights from the game's
+own height functions.
+
+### Deformation design
+
+Canonical model coordinates (a = along, c = across, h = layered height).
+Plan: `frame.worldAt(a, c, shift)`. Height: piecewise-linear between
+reference levels the game already owns (ground−foundation, springing/soffit
+via tangentY+archCurve, road bed = surfaceProfile − BED_DROP, road surface,
+parapet top = parapetTopFor). Soffit maps exactly onto the rigid arch.
+Topology is unchanged, so closure is by construction; the check proves it and
+also counts folded (flipped, non-degenerate) triangles.
+
+## PHASE 1 (done, reported; per-park parts now obsolete)
 
 ## State
 
