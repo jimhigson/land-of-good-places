@@ -98,3 +98,23 @@ definitions of "solid"/"step".
 - Bodies must be disposed between runs (a left-behind capsule is an obstacle for the next run).
 - Bundle: Rapier compat (wasm inlined) +4.34 MB raw / 1.65 MB gz / 1.20 MB br; plain wasm build
   3.08 MB raw / 1.17 MB gz / 0.85 MB br + JS glue. Today's whole JS: 9.88 MB raw / 3.34 MB gz / 2.57 MB br (83 files).
+
+### More results
+- **E3 marches** (513 solids >0.7 m tall of 372 kinds, every space, 16 bearings, walk@60 + sprint@12;
+  starts clear for both bodies; falls off a floor counted apart): today 159/5514 marches went >5 cm
+  into a solid (deepest 0.62 m — her body over knee-high daises/benches before the step-up, by design);
+  Rapier 0/5456 (deepest 0.037 m). Neither had her centre inside the marched solid.
+  Per step incl. the instrument: today ~45 us, Rapier ~320 us (profile pending).
+- Lesson: Rapier's controller never pushes a body out of a solid it starts inside — starts must be
+  clear for each body's own shape (the leaning capsule), and in the game anything that appears on
+  top of her (owl landing, train arriving) needs one push-out rule.
+- Interiors need the rooms' leashes (setPlayBounds circles) as walls in the Rapier world, or she
+  walks out through doorways into nothing. Both engines leashed in interiors.mts now.
+
+### Plan inputs gathered
+- Today's engine: Collision.ts 4224, standing.ts 628, gravity.ts 362, playerSim.mts 750 (hand copy),
+  surfaces.ts 297, Player.ts ~560 rule lines of 2877. `collision.` used 319x in 63 src files and
+  57 script/test files; 101 collider registration calls in 33 files; 18 check scripts drive SimPlayer.
+- NPC_COUNT = 24 (+ parade). Each resolves against CollisionWorld every frame — a full KCC each
+  would cost ~24 x 0.2-0.3 ms on desktop: NPCs need a cheaper path (lattice + overlap queries).
+- Rapier 0.21 variants on npm: compat, simd-compat, deterministic-compat (each ~1.2 MB br).
