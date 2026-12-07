@@ -38,11 +38,12 @@ While the train stands at a station, if she walks into a carriage, or jumps or l
 - **check:solids clause 13** walks the real player into the standing train, so it boarded her and every case after it cascaded red (seed 5: 11 ✗). The fix:
   - walk-on is held off in clause 13 (a `walkedOn` override) except for a new line, "walking into it standing at X, her seat free: she gets on at every carriage";
   - proof mode `walk-on-never-boards`.
-- **Still to do:**
-  - seed 5 green and the proof run;
-  - full `check`, `test:procgen` and `build`;
-  - screenshots (scratchpad `walkon-shots.mjs`, a dev server on its own port);
-  - PR, CI, preview.
+- **Proofs and gates:**
+  - seed 5's clause 13 is green: 3 of 3 boardings at each station;
+  - the proof `walk-on-never-boards` is red on exactly those two lines;
+  - on 794c373f, `check`, `test:procgen` (72/72 files, 2422 tests) and `build` all exit 0, and CI is green.
+- **Screenshots** (headless Chromium with `--use-angle=metal`; swiftshader ran at about 1 fps, so game time crawled) are on the `qa-screenshots` branch under `walk-on-boards-train/`. The script is scratchpad `walkon-shots.mjs`, not committed.
+- **PR #887 is open.** Still to do: CI on the head, load the preview's held-train link, report.
 
 ## Not in scope (file only)
 
