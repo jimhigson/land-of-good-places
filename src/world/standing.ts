@@ -360,8 +360,16 @@ function stepBeyondRefusedDrop(
   return false;
 }
 
-/** Scratch body for {@link roomOnStep}. */
+/** Scratch bodies for {@link roomOnStep}: her body on its walk, and a stride ahead of it. */
 const roomProbe = new Vector3Impl();
+const clearProbe = new Vector3Impl();
+/**
+ * How far into something a body a stride ahead may reach and still be clear
+ * of it, metres ({@link roomOnStep}): rounding on a contact, far under the
+ * stride itself, which is how deep the next stride goes into a face she was
+ * pushed back to.
+ */
+const CLEAR_TOUCH = 0.01;
 /**
  * {@link roomOnStep}'s walk along her line: how many strides, and each
  * stride's length in metres. 1.5 m in all, at a gentle walk's 3 m/s against
@@ -424,9 +432,15 @@ export const crowdedStepTally = { refused: 0 };
  * A child dead ahead pushes her straight back at every stride, and she never
  * gets on.
  *
- * **Or walked clear of it**: if at any stride she is in nothing at all over
- * where she steps from, the step itself included, there is room too. She
- * has gone round it or past it, and nothing is left to let her body into.
+ * **Or walked clear of it**: if at any stride, a stride further along her
+ * line, nothing over where she steps from so much as touches her body, the
+ * step itself included, there is room too. She has gone round it or past it,
+ * and nothing is left ahead of her to let her body into. Asked where she
+ * stands rather than a stride on, this let in seed 3's carriage ends at
+ * Bluebell Halt. The end's body pushed her straight back to touching the
+ * shelf in front of it, in nothing, and that counted as clear. She ended her
+ * walk 0.17-0.22 m inside the carriage, not up on it
+ * (`everyStationWalkInEndsOutsideTheTrain`).
  * Seed 5's bridge parapet at (22.5, -44.2): its top falls away along its
  * face, and the push at the edge took her along it to where its top is below
  * her feet, so no step up. Walking on, she went round its low end. Asked only
@@ -482,9 +496,14 @@ function roomOnStep(
     collision.resolve(roomProbe, PLAYER_RADIUS, 0, 1 / 60, ceiling, KID_HEIGHT, roomProbe.y);
     roomProbe.y = feet(roomProbe.x, roomProbe.z);
   };
-  // Clear of the step altogether: nothing over where she steps from, the step
-  // itself included, holds her body, so nothing is left to be let into.
-  const clear = (): boolean => collision.deepestSolidOverlap(roomProbe, PLAYER_RADIUS, 0, undefined, KID_HEIGHT, from(roomProbe.x, roomProbe.z), true) <= WEDGE_DEPTH;
+  // Clear of the step altogether: a stride further along her line, nothing
+  // over where she steps from, the step itself included, so much as touches
+  // her body. Nothing is left ahead of her to be let into. Pushed straight
+  // back to touching the step's face is not clear: the next stride is into it.
+  const clear = (): boolean => {
+    clearProbe.set(roomProbe.x + dirX * ROOM_STRIDE, 0, roomProbe.z + dirZ * ROOM_STRIDE);
+    return collision.deepestSolidOverlap(clearProbe, PLAYER_RADIUS, 0, undefined, KID_HEIGHT, from(clearProbe.x, clearProbe.z), true) <= CLEAR_TOUCH;
+  };
   roomProbe.set(x, top, z);
   if (inSide() <= WEDGE_DEPTH) return true;
   // Pushed out as `resolve` pushes her, a frame at a time ({@link settlesWedged}).

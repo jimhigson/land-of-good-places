@@ -265,6 +265,22 @@ describe('the room-on-step rule: a step with no room for her on it where she get
     expect(crowdedStepTally.refused - before).toBe(1);
   });
 
+  it("a lip a step up, 4 cm deep, in front of a block more than a step over the deck (seed 3's carriage ends at Bluebell Halt): pushed back to all but touching the lip, the next stride is into it — no room, not a step", () => {
+    // Pushed out of the block where she gets up, her body ends 4 cm into the
+    // lip, a hair from touching it. That is not clear: walking on, her next
+    // stride is into the lip. On seed 3, counted clear, she ended her walk
+    // 0.17-0.22 m inside the carriage's end, not up on it. Asked at 64
+    // samples, so the lip, narrower than her walk's own sample spacing, is
+    // seen and this asks the room rule rather than missing the step.
+    const collision = boundless();
+    collision.addBox(GAP + 0.02, 0, 0.02, 2, 0, 0, DECK + 0.45, false, true);
+    collision.addBox(GAP + 1.04, 0, 1, 2, 0, 0, DECK + 0.75, false, true);
+    const feet = feetSampler((x) => (x <= GAP ? DECK : 0), collision);
+    const before = crowdedStepTally.refused;
+    expect(walkingOntoStep(collision, STAND_X, 0, 1, 0, DECK, 64, undefined, (x, z) => feet(x, z, DECK))).toBe(false);
+    expect(crowdedStepTally.refused - before).toBe(1);
+  });
+
   it('control: the same ledge deep enough to stand on is a step', () => {
     const collision = boundless();
     collision.addBox(GAP + 0.75, 0, 0.75, 2, 0, 0, DECK + 0.45, false, true);
