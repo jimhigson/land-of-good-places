@@ -3682,6 +3682,17 @@ export class CollisionWorld {
       // train (seed 0's census), and on her feet into a bush and garden wall
       // gap (seed 2). Only all-hoppable holds — in the air, and on her feet
       // where a deep landing on a thick one is still being escorted out.
+      //
+      // **In the air, a push that leaves her shallower is on its way**,
+      // wherever it leads. Since #842 a frame in flight falls before its
+      // step, so a hop coming down onto a hoppable fence chain at 20-30 fps
+      // starts its frame 0.94 m into a panel, and the pushes take her into
+      // the next panel at the join, less deep than she was. Asked to deepen
+      // nothing and to lead where the way out goes, as on her feet, those
+      // pushes were turned down and she was walked out another way, 0.34 m
+      // from the hop it has always been (check:wall-tunnelling's "ordinary
+      // movement is untouched", red at the #842 merge 855e4868). On her feet
+      // the pushes still must deepen nothing and lead where the way out goes.
       const leanFloor = leanFloorY ?? feet;
       const leans = (x: number, z: number): number => stepCeilingAt(x, z, leanFloor);
       const squeezed =
@@ -3699,8 +3710,8 @@ export class CollisionWorld {
         const left = this.deepestSolidOverlap(position, radius, clearance, stepCeiling, moverHeight, feet, false, sectionY, leans);
         const endsWell = !standsAt || standsAt(position.x, position.z);
         const getsOut = left <= PINCH_TOLERANCE;
-        let onTheWay = !getsOut && left < squeezed - PINCH_TOLERANCE && !this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans);
-        if (onTheWay) {
+        let onTheWay = !getsOut && left < squeezed - PINCH_TOLERANCE && (!onFoot || !this.deepensAny(fromX, fromZ, position, radius, clearance, stepCeiling, moverHeight, feet, sectionY, leans));
+        if (onTheWay && onFoot) {
           // …and on the way the way out goes: a sprint into a stone garden
           // wall beside a bush was pushed back a few millimetres a frame
           // while her run carried her in, "progress" all the way to 0.61 m
