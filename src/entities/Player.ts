@@ -2094,8 +2094,15 @@ export class Player implements GameSystem {
         this.position.z = this.previousPosition.z;
         this.velocity.x = 0;
         this.velocity.z = 0;
-      }
-      groundY = this.groundHeight;
+        groundY = this.groundHeight;
+      } else if (!(groundY < this.groundHeight - STEP_DOWN_ASKED)) groundY = this.groundHeight;
+      // Otherwise she is not held: the frame's move stands, over a step down,
+      // so the step down is taken and the fall below starts. Kept on the
+      // top's height there, she stood in the air beside it. Walked off a
+      // wooden wall post onto the 1.4 m garden wall under it (seed 5), a
+      // push out of the post took her over the wall's edge, and she stood
+      // there at the wall's height, 0.37 m inside the post, for good
+      // (check:solids clause 4). On main she falls off the wall.
     }
     // Walk off the edge of a deck — or over one of the shafts inside the big
     // building — and the surface under your feet drops away. Start falling.

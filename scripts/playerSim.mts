@@ -708,8 +708,10 @@ export class SimPlayer {
         this.position.z = this.previousPosition.z;
         this.velocity.x = 0;
         this.velocity.z = 0;
+        return this.groundHeight;
       }
-      return this.groundHeight;
+      // Not held, so the step down is taken and the fall below starts (`Player`'s own).
+      if (!(groundY < this.groundHeight - STEP_DOWN_ASKED)) return this.groundHeight;
     }
     // `Player`'s own: her height over the surface, radially.
     if (!this.airborne && altitudeAbove(this.position.x, this.position.y, this.position.z, groundY, this.up) > FALL_THRESHOLD) {
