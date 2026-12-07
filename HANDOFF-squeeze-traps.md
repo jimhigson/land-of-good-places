@@ -640,6 +640,18 @@ sha + fresh preview /spawn + one sentence + before/after 16-seed table.
 - Sweep: $S/sweep.sh <worktree> <label> <conc>; main in worktree
   bedside-main (detached 0ef33c53) -> $S/sweep-main; branch -> $S/sweep-branch.
   Uses check-solids --part=park with SOLIDS_SKIP_CENSUS=1 (the issues' repro).
+- First branch sweep (fc7210ce) vs main: #877 and #878 clear; #876 not; NEW
+  "jumping on it" red on seeds 0, 1, 9, 10 and riders red on 1, 2, 11.
+- Seed 0 jumps traced: from the engine's dome the radial hop (#842) drifts her
+  0.3 m out at the apex; the train's pieces are PLUMB (shear 0, ParkTrain
+  moveBodies: "the pieces lean once her falls follow the planet's local up" —
+  #842 made that true, nobody has leant them yet; #832's class). Landing frame:
+  chimney pushes her 0.45 m out, into the cab; main's cab pushes her back,
+  ours did not (stairStep read the cab as the boiler's next step). Fix
+  0ec3d880: stairStep only on foot (`onFoot` = feetY given) in resolve and the
+  pinch guard. Landing now matches main to the mm. Both main and branch then
+  fall off the engine on the 5th (higher) jump; main passes only because she
+  stays in the train's path. Sweep of 0ec3d880 -> $S/sweep-onfoot.
 
 ## PAUSED 6 Dec (coordinator: fewer agents while Jim's questions are open)
 
