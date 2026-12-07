@@ -116,15 +116,21 @@ describe('the refused-drop rule: a step beyond a gap she will not step down into
     expect(stepsOn(scene(0, DECK - STEP_DOWN_ASKED / 2))).toBe(true);
   });
 
-  it('a gap she would step down into: her middle goes down first, so the rim beyond is no step from the deck — and nothing is counted (#842, seed 5)', () => {
+  it('a wider gap, the carriage a hand inside her reach just over the deck\'s edge: the rim beyond is no step from the deck either (#842, seed 5)', () => {
     const world = scene(0, 0, WIDE_GAP);
-    // The scene is what it says: just over the deck's edge she would step down, and the rim is within her look ahead.
-    expect(refusesStepDown(world.collision, 0.02, 0, 0, DECK)).toBe(false);
+    // The scene is what it says: the rim is within her look ahead, and 0.6 m
+    // is no gap she fits. Just over the deck's edge the carriage is 0.04 m
+    // into her, and the only push out of it is back up onto the deck she is
+    // leaving — which undoes the drop rather than landing it (`landsBeside`),
+    // so the drop is refused there too, and counted. On #842 a push that small
+    // settled her and the drop was taken instead; either way the rim beyond
+    // it is out of her reach, which is what this asks.
+    expect(refusesStepDown(world.collision, 0.02, 0, 0, DECK, world.feetAt)).toBe(true);
     expect(WIDE_GAP - PLAYER_RADIUS).toBeLessThan(0);
     expect(WIDE_STAND_X + PLAYER_RADIUS + 0.1).toBeGreaterThan(WIDE_GAP);
     const before = refusedDropTally.refused;
     expect(stepsOn(world, true, WIDE_STAND_X)).toBe(false);
-    expect(refusedDropTally.refused - before).toBe(0);
+    expect(refusedDropTally.refused - before).toBe(1);
   });
 
   it('control: that gap filled to the carriage, the same walk is a step up onto it', () => {
@@ -191,9 +197,13 @@ describe('a ledge she is pushed off, over a drop she will not take, is not somew
     expect(dropWedges(collision, LEDGE / 2, 0, 0, FLOOR, feet)).toBe(true);
   });
 
-  it('control: the column alone (no feet to follow her with) lets her onto the ledge — the blind spot', () => {
-    const { collision } = ledgeScene(0.9);
-    expect(dropWedges(collision, LEDGE / 2, 0, 0, FLOOR)).toBe(false);
+  it('control: the column alone (no feet to follow her with) cannot tell the two gaps apart, and refuses both — the feet are what let her down', () => {
+    // A step down is never into a body unless a push out of it can be seen
+    // to end somewhere she stands (`landsBeside`), and only her feet can say
+    // where that is. Without them the roomy gap is refused too, so the
+    // controls below are the feet's doing, not the column's.
+    expect(dropWedges(ledgeScene(0.9).collision, LEDGE / 2, 0, 0, FLOOR)).toBe(true);
+    expect(dropWedges(ledgeScene(2).collision, LEDGE / 2, 0, 0, FLOOR)).toBe(true);
   });
 
   it('control: with room in the gap to stand, the same step down is hers', () => {

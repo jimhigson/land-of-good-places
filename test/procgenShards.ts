@@ -98,6 +98,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/spookyJumpscare.test.ts',
     'test/pickBox.test.ts',
     'test/collision/drawnSolids.test.ts',
+    // Four squeezes at two sites (the library, the garden) at four frame
+    // rates, SimPlayer and the real Player: ~90 s.
+    'test/collision/squeezeTraps.test.ts',
     // The one owner of flight on the sphere, against plain geometry: milliseconds.
     'test/entities/gravity.test.ts',
     // A hop beside a box leaning with the planet, a few SimPlayer hops: milliseconds.

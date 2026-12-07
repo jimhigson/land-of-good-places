@@ -1,9 +1,10 @@
 import { Vector3 as Vector3Impl, type Vector3 } from 'three';
 import { JUMP_CLEARANCE_GRACE, MAX_AUTO_HOP_HEIGHT, type CollisionWorld } from './Collision';
+import { CLEAR_EPSILON, PATH_GRAZE } from './squeeze';
 import type { GroundSampler } from '../entities/Player';
 import { STEP_MARGIN, carryFrom, carryReference, riseBetween, stepCeilingAt } from './building/stepReach';
 export { STEP_MARGIN } from './building/stepReach';
-import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 
 /**
@@ -105,52 +106,111 @@ export function wedgeDepth(collision: CollisionWorld, position: Vector3, feetY: 
   return collision.deepestSolidOverlap(position, PLAYER_RADIUS, 0, (x, z) => solidStepCeiling(collision, x, z, feetY), KID_HEIGHT, position.y, true);
 }
 
-/** Frames of pushes {@link settlesWedged} asks for: half a second at 60 fps. */
-const SETTLE_FRAMES = 30;
+/**
+ * **How deep she stands in any body she is not stood on top of, her feet on
+ * `feetY`** — however low it is. The question {@link wedgeDepth} does not
+ * ask: a step-high body she could stand on is one she is on or beside, never
+ * half inside — standing 0.44 m inside seed 5's knee-high wall at ground level
+ * read as no wedge at all, because its top was within a step (#843). What she
+ * leans on rather than stands in is the one thing set aside: a crown within a
+ * step and too narrow for her feet, a chair's rolled arm (`Collision.ts`'s
+ * `leansOn`; the armchairs, QA on PR #722 round two).
+ *
+ * The measure of whether a squeeze has left her in something — the squeeze
+ * invariant's and `check:solids`' — and the rule {@link fitsAt} judges by.
+ */
+export function bodyDepth(collision: CollisionWorld, position: Vector3, feetY: number): number {
+  return collision.deepestSolidOverlap(position, PLAYER_RADIUS, 0, undefined, KID_HEIGHT, feetY, false, feetY, (x, z) => solidStepCeiling(collision, x, z, feetY));
+}
 
 /**
- * **Still wedged once the pushes of the frames to come have had their way?**
- * — `resolve` at an everyday frame clock, frame after frame, as she would be
- * pushed standing there, until she is clear or half a second has passed;
- * `probe` is left where the pushes leave her. Not one push with a whole
- * second's escort: between bodies closer than she is wide, each push of a
- * frame undoes the last and she does not move at all — seed 8's three bushes
- * held her 0.66 m deep through sixty frames, where one second-long push put
- * her 0.74 m out — so a squeeze judged by that push was no squeeze, and
- * nothing got her out of it.
- *
- * **Her height goes where the pushes put her** (#842): her feet, and the
- * probe's own `y`, stay at the distance from the planet's centre they were
- * asked at (`carryReference`), as every outdoor top does. Kept as the `y`
- * asked where she began, a push of `s` towards the rim left her feet
- * `s · tan θ` over the ground she was pushed onto, and every top round her
- * that much lower over them. Seed 2's Bluebell Halt: off a carriage's far
- * side and pushed 0.58 m out by its floor, 68 m out, the line's fence read
- * 0.56 m over feet that were 0.15 m above the ground there — a step, so the
- * slot was let her, and she stood in it wedged 0.26 m into a fence 0.70 m
- * over her real feet until the wedge rescue moved her.
+ * **How far the push that settles her may carry her, and the place still be
+ * one she fits**, metres. Off a top's edge her body still reaches its full
+ * radius into the body she has stepped off, and a garden wall's top is drawn
+ * up to a third of a metre out from its footprint at the park's edge: a metre
+ * holds both, and nothing a slot can offer.
  */
-function settlesWedged(collision: CollisionWorld, probe: Vector3, feetY: number): boolean {
-  let feet = feetY;
-  for (let k = 0; k < SETTLE_FRAMES; k += 1) {
-    if (wedgeDepth(collision, probe, feet) <= WEDGE_DEPTH) return false;
-    const fromX = probe.x;
-    const fromZ = probe.z;
-    collision.resolve(probe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, feet);
-    if (probe.x === fromX && probe.z === fromZ) continue;
-    probe.y = carryReference(fromX, fromZ, probe.y, probe.x, probe.z);
-    feet = carryReference(fromX, fromZ, feet, probe.x, probe.z);
-  }
-  return wedgeDepth(collision, probe, feet) > WEDGE_DEPTH;
+export const FIT_REACH = 1;
+
+/** Where {@link fitsAt}, {@link standOn} and {@link nearestFit} found her room, reused call to call. */
+const fitTarget = { x: 0, z: 0 };
+
+/**
+ * **Does she fit at `probe`, her feet on `feetY`?** — clear of every body
+ * that holds her there by {@link bodyDepth}'s rule, or a way clear of them
+ * within {@link FIT_REACH} that deepens nothing she is in and touches nothing
+ * she is not (`CollisionWorld.nearestClear`: exact, where the pushes it
+ * replaces were not). Between a wall's face and a bush's crown 0.2 m apart,
+ * the pushes drifted her out along the face and said she fitted; there is no
+ * way out of that slot short of 2.65 m along it, and this says so (#843).
+ */
+export function fitsAt(collision: CollisionWorld, probe: Vector3, feetY: number): boolean {
+  if (bodyDepth(collision, probe, feetY) <= CLEAR_EPSILON) return true;
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
+  return Number.isFinite(collision.nearestClear(probe, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, undefined, lean));
+}
+
+/** Scratch bodies for {@link getsOut}. */
+const outFrom = new Vector3Impl();
+const outTo = new Vector3Impl();
+
+/**
+ * **Does going from `(fromX, fromZ)`, feet at `fromY`, to `(toX, toZ)`, feet
+ * at `toY`, take her less deep into what holds her** ({@link bodyDepth})?
+ * The holds' "any way out is hers": a hold that puts her back deeper into a
+ * body than the move took her is no hold. Asked by the body, never by the
+ * wedge's step-exempt measure — on seed 3 she stood 0.67 m inside a paddling
+ * pool's rim, its top just within a step of her feet where she stood and
+ * just past one a hand's breadth on, and the hold put her back on every frame
+ * her way out took her the hand's breadth.
+ */
+export function getsOut(collision: CollisionWorld, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number): boolean {
+  const before = bodyDepth(collision, outFrom.set(fromX, fromY, fromZ), fromY);
+  if (before <= CLEAR_EPSILON) return false;
+  return bodyDepth(collision, outTo.set(toX, toY, toZ), toY) < before - GETTING_OUT;
+}
+
+/** How much less deep a move must leave her to be a way out, metres: float noise. */
+const GETTING_OUT = 1e-4;
+
+/**
+ * **Does a step up from `(fromX, fromZ)`, feet at `fromY`, onto `toY` at
+ * `(toX, toZ)` take her deeper into something** ({@link bodyDepth}) than it
+ * found her? A step is onto a top, not into what stands beside it: a sprint
+ * along a garden wall stepped up onto a wall post's top, a step's height
+ * over her feet, with a bush a hand from the post — on the post her body was
+ * 0.26 m into the bush, and there she stayed (seed 2's census). `fitsAt` let
+ * it, because a clear place lay within a metre; the pinch guard's rule, that
+ * a step may not leave her deeper than it found her, does not.
+ */
+export function stepsUpInto(collision: CollisionWorld, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number): boolean {
+  if (!(toY > fromY + STEP_DOWN_ASKED)) return false;
+  const after = bodyDepth(collision, outTo.set(toX, toY, toZ), toY);
+  if (after <= CLEAR_EPSILON) return false;
+  return after > Math.max(bodyDepth(collision, outFrom.set(fromX, fromY, fromZ), fromY), 0) + GETTING_OUT;
 }
 
 /** Scratch body for {@link dropWedges}. */
 const dropProbe = new Vector3Impl();
 
 /**
+ * **Is she clear here, or one push from clear?** — her body in nothing
+ * ({@link bodyDepth}), or the nearest place she is clear no further than her
+ * deepest overlap (and a graze): out of one body by the way straight out of
+ * it, not round a second one beside it. Where the nearest clear place is
+ * further than that, what holds her is two things at once — a squeeze.
+ */
+function pushesClear(collision: CollisionWorld, probe: Vector3, feetY: number): boolean {
+  const depth = bodyDepth(collision, probe, feetY);
+  if (depth <= CLEAR_EPSILON) return true;
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
+  return collision.nearestClear(probe, PLAYER_RADIUS, depth + PATH_GRAZE, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, undefined, lean) <= depth + PATH_GRAZE;
+}
+
+/**
  * **Would walking off here drop her somewhere she does not fit?** — her body
- * stood on the ground below at `(x, z)`, pushed out of whatever it is in as
- * `resolve` would push it, and still {@link wedgeDepth} deep in something.
+ * stood at `(x, z)` at each height on the way down to the ground below, and
+ * at some height in two things at once ({@link pushesClear}).
  *
  * Walking off a top into a crack narrower than she is — off a low wall into
  * the slot before the bush behind it, off a bush between two more — is a
@@ -159,6 +219,32 @@ const dropProbe = new Vector3Impl();
  * and bush at (−35.9, −9.2), five times in four seconds (QA on PR #722). A
  * body 1.24 m across does not fall into a 0.8 m slot: she stays on the top,
  * at its edge, as she would on a ledge over a gap too narrow to step into.
+ *
+ * The top she steps off is a wall to her below it, however low: stepped off
+ * a knee-high wall into the 0.2 m before a bush, the wall she had just left
+ * read as a step, and the slot as somewhere to stand (#843).
+ *
+ * Asked by one push, not by a way out within a metre ({@link fitsAt}): off a
+ * plinth beside a stone wall's round end and a Sky Cruiser pylon, the landing
+ * was 0.78 m into the wall with the way out 0.89 m round the pylon — "fits",
+ * by a metre's reach — and the stick, held on into the corner, beat the escort
+ * and drove her where there was no way out at all (seed 4).
+ *
+ * And where it ends, clear outright: a step down is never into a body. Off
+ * the edge of an engine's boiler onto its cab front 0.12 m below, she came
+ * down 0.53 m into the boiler — one push from clear, but that push was over
+ * the slot beside the engine, so it never came, and she stood in the boiler
+ * for good (the unit test's engine). A step down she was already in deeper
+ * is the holds' `getsOut`, not this.
+ *
+ * Unless one push out of what she came down in puts her on a floor level
+ * with it ({@link landsBeside}) — which needs her ground, `groundAt`, so a
+ * hold that has it gives it. Stepped off a knee-high box, her middle a stride
+ * past its edge, she comes down 0.53 m inside it: the box she has just left,
+ * and a push from open ground beside it. Asked "clear outright", every edge
+ * of every top a step or more high held her for good, and she could only
+ * ever jump down (552 of 775 tops on seed 5 with no edge to walk off; main,
+ * 33). The boiler's push was over the slot, which no floor is level with.
  */
 export function dropWedges(
   collision: CollisionWorld,
@@ -166,71 +252,117 @@ export function dropWedges(
   z: number,
   groundY: number,
   fromY = groundY,
-  /**
-   * Her feet's sampler ({@link feetSampler}, `Player.groundAt`): given, a
-   * ledge she lands on but is pushed off is followed down to where the push
-   * puts her (see below). Without it only the column she lands in is asked.
-   */
-  feet?: GroundSampler,
+  groundAt?: GroundSampler,
+  /** How many further drops in a row a push off a ledge is followed down ({@link landsBeside}). */
   follows = LEDGE_FOLLOWS,
 ): boolean {
   // Down from just under where things begin to hold her to the ground, a
-  // quarter-metre at a time, pushed at each height by what holds her there —
-  // as the drop itself pushes her: a bush she comes down beside shoves her
-  // clear of itself, into whatever is next to it. Squeezed at any height on
-  // the way down is a crack: where the pushes end, frame after frame
-  // (`settlesWedged`).
-  // Each stage's height is asked in her column and carried to wherever the
-  // pushes of the stages above have put her (as `settlesWedged` carries it).
+  // quarter-metre at a time: squeezed at any height on the way down is a
+  // crack.
   const start = Math.max(groundY, fromY - JUMP_CLEARANCE_GRACE - 0.02);
   dropProbe.set(x, start, z);
   for (let y = start; ; y = Math.max(groundY, y - DROP_STAGE)) {
-    const here = carryReference(x, z, y, dropProbe.x, dropProbe.z);
-    dropProbe.y = here;
-    if (settlesWedged(collision, dropProbe, here)) return true;
-    if (y <= groundY) break;
+    dropProbe.y = y;
+    if (y <= groundY) {
+      const depth = bodyDepth(collision, dropProbe, y);
+      return depth > CLEAR_EPSILON && !(groundAt && landsBeside(collision, dropProbe, y, depth, fromY, groundAt, follows));
+    }
+    if (!pushesClear(collision, dropProbe, y)) return true;
   }
-  if (!feet || follows <= 0) return false;
-  // **A ledge she is pushed off is not somewhere she fits.** Down there her
-  // body can still be in what she stepped off: a carriage's floor at her
-  // knee, the seat of a bench. A top within a step holds nobody, so none of
-  // that is a wedge — she could step back up onto it — but walking on, away
-  // from it, she is not climbing it, and `resolve` pushes her out of it. Where
-  // that push puts her is where she is, and if the ground there is a drop
-  // further down, that drop is hers too. Seed 3's Bluebell Halt (#842): across
-  // a carriage and off its far side, 0.40 m down onto ballast 0.1 m wide, the
-  // carriage's floor 0.35 m over her feet and in her by 0.59 m; beyond, a
-  // drop into the gap before the line's fence that she does not fit. The
-  // ballast was let her and the drop refused, so each frame the push put her
-  // over the drop and the refusal put her back, 0.56 m inside the carriage,
-  // for as long as she walked. Followed, the ballast is no ledge: she stays
-  // up on the carriage, at its edge.
-  // Her height carried into each column she is pushed to, and the ground there.
-  const carried = carryFrom(x, z, groundY);
-  ledgeProbe.copy(dropProbe);
-  for (let k = 0; k < SETTLE_FRAMES; k += 1) {
-    const beforeX = ledgeProbe.x;
-    const beforeZ = ledgeProbe.z;
-    collision.resolve(ledgeProbe, PLAYER_RADIUS, 0, 1 / 60, undefined, KID_HEIGHT, carried(beforeX, beforeZ));
-    if (Math.hypot(ledgeProbe.x - beforeX, ledgeProbe.z - beforeZ) < 1e-4) break;
-  }
-  const pushedX = ledgeProbe.x;
-  const pushedZ = ledgeProbe.z;
-  const height = carried(pushedX, pushedZ);
-  const there = feet(pushedX, pushedZ, height);
-  if (!Number.isFinite(there) || riseBetween(x, groundY, z, pushedX, there, pushedZ) >= -STEP_DOWN_ASKED) return false;
-  return dropWedges(collision, pushedX, pushedZ, there, height, feet, follows - 1);
 }
 
-/** Scratch body for {@link dropWedges}'s push off a ledge. */
-const ledgeProbe = new Vector3Impl();
+/** Where {@link landsBeside}'s push ends. */
+const besideTarget = { x: 0, z: 0 };
 
 /**
- * How many ledges in a row {@link dropWedges} follows a push off: a step down
+ * **Come down `depth` into something at `probe`, does one push out of it put
+ * her on a floor level with where she came down?** — the push
+ * {@link pushesClear} asks for, ending where a way out on her feet may end
+ * ({@link squeezeEndsOn}): no more than a step up, and no further down than
+ * the step-down hold lets her go clear all the way. A push over a slot ends on
+ * the slot's floor, far below, and is no way down.
+ *
+ * **Or over a drop she takes** (#842's ledge, followed): where the push ends
+ * over ground further down, that drop is hers too, and asked the same way
+ * ({@link dropWedges}, `follows` deep). Seed 3's Bluebell Halt: off a
+ * carriage's far side onto ballast 0.1 m wide, its floor in her by 0.59 m,
+ * and beyond the ballast a drop into the gap before the line's fence — a gap
+ * she does not fit, so the push is no way down. With room in that gap it is:
+ * asked only as a floor level with the ballast, she could never walk off the
+ * carriage there, only jump (`refusedDrop.test.ts`, the ledge's controls).
+ *
+ * **Never back up where she came down from** (`fromY`): a push that ends
+ * there undoes the drop, and the drop was into somewhere she does not fit.
+ * Down off a station's deck into the 0.2 m before a carriage, the push out of
+ * the carriage is back onto the deck: the gap is refused, as it always was
+ * (`refusedDrop.test.ts`), not taken and undone.
+ */
+function landsBeside(collision: CollisionWorld, probe: Vector3, feetY: number, depth: number, fromY: number, groundAt: GroundSampler, follows: number): boolean {
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
+  const away = collision.nearestClear(probe, PLAYER_RADIUS, depth + PATH_GRAZE, besideTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, undefined, lean);
+  if (!(away <= depth + PATH_GRAZE)) return false;
+  const toX = besideTarget.x;
+  const toZ = besideTarget.z;
+  const there = groundAt(toX, toZ, feetY);
+  if (fromY > feetY + STEP_DOWN_ASKED && !(riseBetween(probe.x, fromY, probe.z, toX, there, toZ) < -STEP_DOWN_ASKED)) return false;
+  if (squeezeEndsOn(collision, toX, toZ, feetY, there)) return true;
+  if (follows <= 0 || !Number.isFinite(there) || riseBetween(probe.x, feetY, probe.z, toX, there, toZ) >= -STEP_DOWN_ASKED) return false;
+  return !dropWedges(collision, toX, toZ, there, carryReference(probe.x, probe.z, feetY, toX, toZ), groundAt, follows - 1);
+}
+
+/**
+ * How many ledges in a row {@link landsBeside} follows a push off: a step down
  * a flight of stairs is pushed off each tread onto the next, and a few treads
  * on she is clear of the one she left.
  */
 const LEDGE_FOLLOWS = 3;
+
+/** Scratch body for {@link standOn}. */
+const standProbe = new Vector3Impl();
+
+/**
+ * **How far she may be moved to stand on a top she has come down on**,
+ * metres: the top was under her body's edge, so its rim is within her radius
+ * of her centre; and a little, for the stand to be inside the rim.
+ */
+const STAND_REACH = PLAYER_RADIUS + 0.05;
+
+/**
+ * **A stand on a top at `top` that she has come down on** — the nearest
+ * place her centre is over a top that high, clear there of everything that
+ * holds her ({@link bodyDepth}'s rule), got to by a way that touches nothing
+ * (`CollisionWorld.nearestClear`'s `onTop`). Moves `position` there and
+ * returns the top's height *there* (a garden top follows the planet's curve,
+ * so it is not quite `top`); leaves her be, and returns `null`, where there is
+ * none within {@link STAND_REACH}.
+ *
+ * A perch held up by nothing but her body's edge is no stand: every step off
+ * it is a drop into the crack beside it, which the step-down hold refuses, and
+ * she stood frozen on the railway fence's top beside a stopped carriage, 8 of
+ * 8 ways, with nothing to rescue her because nothing held her (#849).
+ */
+function standOn(collision: CollisionWorld, position: Vector3, top: number): number | null {
+  standProbe.set(position.x, top, position.z);
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, top);
+  const away = collision.nearestClear(standProbe, PLAYER_RADIUS, STAND_REACH, fitTarget, 0, undefined, KID_HEIGHT, top, false, top, top, undefined, lean);
+  if (!Number.isFinite(away)) return null;
+  position.x = fitTarget.x;
+  position.z = fitTarget.z;
+  return collision.standTop;
+}
+
+/**
+ * **How far over her feet a top may be and the air still stand her on it**,
+ * metres: float noise, and no more. {@link crackFloor} and
+ * {@link liftOutOfSqueeze} put her middle on a top she comes down past
+ * ({@link standOn}); `JUMP_CLEARANCE_GRACE` is how far below a top her feet
+ * may be and her body still pass over it, and a stand allowed that far up
+ * made every top 0.15 m over her apex a pad. The reptile house's foyer pot,
+ * 2.4 m, is 1.36 m over the stall's counter, out of her 1.28 m jump; grazed
+ * on the way down, she was stood on it, and from it on every bed and into
+ * every enclosure (`check:solids`, seed 5: 281 tops where main reaches 4).
+ */
+const STOOD_ABOVE = 1e-6;
 
 /** Scratch body for {@link liftOutOfSqueeze}. */
 const liftProbe = new Vector3Impl();
@@ -238,26 +370,27 @@ const liftProbe = new Vector3Impl();
 /**
  * **Lifts her out of a squeeze in the air** — the backstop to
  * {@link crackFloor}, for a descent that pushes her into a crack the
- * prediction did not see (a run that keeps her moving as she falls). Squeezed
- * where she is now — pushed as `resolve` pushes her and still wedged — she is
- * put on the lowest top of what squeezes her at which she fits, where the
- * push there leaves her; that height is returned, for her to land at — never
- * higher than `highest`, the highest her feet have been this flight. `null`
- * when she is not squeezed, or fits nowhere over it (the wedge rescue's).
+ * prediction did not see (a run that keeps her moving as she falls). Where she
+ * does not fit now ({@link fitsAt}), she is stood on the lowest top of what
+ * squeezes her that has room for her ({@link standOn}); that height is
+ * returned, for her to land at — never higher than `highest`, the highest her
+ * feet have been this flight. `null` when she fits, or there is no stand over
+ * it (the wedge rescue's).
  */
 export function liftOutOfSqueeze(collision: CollisionWorld, position: Vector3, highest: number): number | null {
-  if (wedgeDepth(collision, position, position.y) <= WEDGE_DEPTH) return null;
   liftProbe.copy(position);
-  if (!settlesWedged(collision, liftProbe, liftProbe.y)) return null;
+  if (fitsAt(collision, liftProbe, position.y)) return null;
   for (const top of collision.topsReached(position.x, position.z, PLAYER_RADIUS, position.y)) {
     // Only what this flight came down past: never up onto a pylon she was
     // never over (seed 5: a ring of bushes round the Sky Cruiser's pylon).
-    if (top > highest + JUMP_CLEARANCE_GRACE) break;
-    liftProbe.set(position.x, top, position.z);
-    if (settlesWedged(collision, liftProbe, top)) continue;
-    // The top as it stands where the push leaves her (`settlesWedged` carries it).
-    position.copy(liftProbe);
-    return liftProbe.y;
+    // Past it, not within the clearance grace of it: the grace lets her body
+    // graze a top on the way by, and a stand on it here moves her middle onto
+    // it — a top 0.15 m over her apex became a pad ({@link STOOD_ABOVE}).
+    if (top > highest + STOOD_ABOVE) break;
+    const stood = standOn(collision, position, top);
+    if (stood === null) continue;
+    position.y = stood;
+    return stood;
   }
   return null;
 }
@@ -277,77 +410,438 @@ export const STEP_DOWN_ASKED = 0.1;
 const crackProbe = new Vector3Impl();
 
 /**
- * **Where a descent from `fromY` to `toY` at `(x, z)`, down to `groundY`,
- * stops, because below is a crack she does not fit** — the highest top of
- * what her body reaches into there, no higher than she was (and the clearance
- * grace) — or `null`, where she fits on down or nothing stands to stop her.
+ * **Where a descent from `fromY` to `toY` at `position`, down to `groundY`,
+ * stops, because below is a crack she does not fit** — a top of what her body
+ * reaches into there, no higher than she was (and the clearance grace), the
+ * highest with a stand on it for her ({@link standOn}, which moves her onto
+ * it) — or `null`, where she fits on down or nothing stands to stop her.
  *
  * The hop's half of {@link dropWedges}: a hop over a low wall into the slot
  * before a bush, a jump into the crack between two bushes, came down a
  * body's width into whatever stood either side and waited there for the
  * wedge rescue (QA on PR #722: seed 5's wall and bush, and the census's own
  * landings once it stopped discarding them). She comes down on the bush, or
- * the wall, instead: on what is there, never in it.
+ * the wall, instead: on what is there, never in it — and on it, never on its
+ * rim by her body's edge (#849).
+ *
+ * `groundAt`, the floor under any other column (`Player.groundAt`), is where
+ * a slide off the crack ({@link slideOff}) is asked to come down clear;
+ * `slideStep`, how far this frame's slide may carry her (`AIR_SLIDE_SPEED`
+ * times the frame) — given, the slide looks further and drifts, frame by
+ * frame, rather than leaping there in one; `from`, where this frame's move
+ * began — over a crack from ground with room, she is kept to it (the mouth),
+ * never carried on in.
  */
-export function crackFloor(collision: CollisionWorld, x: number, z: number, fromY: number, toY: number, groundY: number): number | null {
+export function crackFloor(
+  collision: CollisionWorld,
+  position: Vector3,
+  fromY: number,
+  toY: number,
+  groundY: number,
+  groundAt?: GroundSampler,
+  slideStep = Number.POSITIVE_INFINITY,
+  from?: { readonly x: number; readonly z: number },
+): number | null {
   // The tops she has just come down past — clear of her feet at the frame's
-  // start (within the clearance grace), holding her now. Only as she passes
-  // one is there a choice to make: once she is below, it is the drop's.
-  const top = collision.highestTopReached(x, z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, fromY + JUMP_CLEARANCE_GRACE);
-  if (!Number.isFinite(top) || top <= groundY) return null;
-  crackProbe.set(x, toY, z);
-  if (wedgeDepth(collision, crackProbe, toY) <= WEDGE_DEPTH) return null;
-  // Would she fit where this fall ends, pushed as the fall would push her?
-  return dropWedges(collision, x, z, groundY, toY) ? top : null;
+  // start (within the clearance grace), holding her now. As she passes one
+  // there is a choice to make: stand on it, or come down past it.
+  const ceiling = fromY + JUMP_CLEARANCE_GRACE;
+  const highest = collision.highestTopReached(position.x, position.z, PLAYER_RADIUS, toY + JUMP_CLEARANCE_GRACE, ceiling);
+  // …but only a top her feet were over is one she may be stood on
+  // ({@link STOOD_ABOVE}); one she grazed within the grace, she slides off.
+  const standCeiling = fromY + STOOD_ABOVE;
+  if (Number.isFinite(highest) && highest > groundY) {
+    // Would she fit where this fall ends? And if only by a push out of what
+    // she came down past, how far is that push?
+    crackProbe.set(position.x, toY, position.z);
+    const fits = fitsAt(collision, crackProbe, toY) && !dropWedges(collision, position.x, position.z, groundY, toY);
+    const pushOut = bodyDepth(collision, crackProbe, toY);
+    if (fits && pushOut <= CLEAR_EPSILON) return null;
+    const fromX = position.x;
+    const fromZ = position.z;
+    const tops = collision.topsReached(position.x, position.z, PLAYER_RADIUS, Math.max(toY + JUMP_CLEARANCE_GRACE, groundY));
+    for (let i = tops.length - 1; i >= 0; i -= 1) {
+      const top = tops[i] as number;
+      if (top > standCeiling) continue;
+      const stood = standOn(collision, position, top);
+      if (stood === null) continue;
+      // Where she fits on down, the nearer of the two: on the top, or pushed
+      // out of it as she falls past. A sprint into the slot between a bush
+      // and a stone wall hopped her up beside the crown, and she came down
+      // past its top with her body 0.49 m into it and her middle 0.17 m off
+      // it: falling on, she sank into the bush, and the push out of it, deep
+      // and late, came after she had landed beside it (seed 1). Brushing a
+      // crown on the way past, the push is the nearer and she falls on.
+      if (!fits || Math.hypot(position.x - fromX, position.z - fromZ) <= pushOut) return stood;
+      position.x = fromX;
+      position.z = fromZ;
+      return null;
+    }
+    if (fits) return null;
+  } else {
+    // Nothing she could stand on passed — a fence's narrow rail, a pool's rim
+    // — and still a crack is a crack: clear where this frame began and over
+    // one now, she slides off it below.
+    if (toY <= groundY) return null;
+    if (bodyDepth(collision, crackProbe.set(position.x, fromY, position.z), fromY) > CLEAR_EPSILON) return null;
+    if (!dropWedges(collision, position.x, position.z, groundY, toY, groundAt)) return null;
+    // Carried over the crack this frame from where she would have come down
+    // clear: she stops at the mouth, as she does on her feet. A slide back
+    // out at her run speed is no match for her sprinting on in, and the two
+    // held her hovering over a parapet's slot until she landed in it (seed 10).
+    // And held there all the way down: the frame her feet pass the ground at
+    // the mouth, she lands on it. Let go of once she was below it, she was
+    // carried into the crack and came down 0.09 m into the 0.74 m table she
+    // had been held over (check:solids, the hotel lobby, seed 5).
+    if (from && (from.x !== position.x || from.z !== position.z) && groundAt) {
+      const fromGround = groundAt(from.x, from.z, fromY);
+      if (fromY >= fromGround && !dropWedges(collision, from.x, from.z, fromGround, Math.max(toY, fromGround))) {
+        position.x = from.x;
+        position.z = from.z;
+        return toY <= fromGround ? fromGround : null;
+      }
+    }
+  }
+  slideOff(collision, position, fromY, toY, groundY, groundAt, slideStep, from);
+  return null;
 }
 
-/** Scratch body for {@link nearestFit}. */
-const fitProbe = new Vector3Impl();
-/** The rings {@link nearestFit} searches, metres out from where she is. */
-const FIT_RINGS = [0.05, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1] as const;
-const FIT_BEARINGS = 16;
+/**
+ * How far {@link slideOff} may carry her, metres: back over the fence she
+ * hopped, if that is the nearest ground with room for her — a slot between a
+ * railway fence and a bridge's arch is two metres long and nowhere in it wide
+ * enough (seed 3).
+ */
+const SLIDE_REACH = FIT_REACH;
+
+/**
+ * How far a drifting slide ({@link slideOff} given a step) looks for ground
+ * with room for her, metres. A hop over a knee-high railway fence carries her
+ * a metre and a half into the pocket between it and a bridge's abutment, a
+ * metre wide all the way along (seed 11): the mouth is further than
+ * {@link SLIDE_REACH}, and only a slide that can reach it keeps her out.
+ */
+const AIR_SLIDE_REACH = 2.5;
+
+/**
+ * **How fast a slide off a crack carries her in the air, m/s** — her own top
+ * running speed: off the pocket she was coming down into she is carried back
+ * the way a run would take her, a drift over the frames of the fall, never a
+ * leap (at {@link AIR_SLIDE_REACH} in one frame, it popped her 2.4 m beside
+ * the engine). Multiply by the frame for `crackFloor`'s `slideStep`.
+ */
+export const AIR_SLIDE_SPEED = PLAYER_MAX_SPEED;
+
+/** Scratch body for {@link slideOff}. */
+const slideProbe = new Vector3Impl();
+
+/** How far apart {@link pushesSettle} pushes on the way down, metres. */
+const PUSH_STAGE = 0.05;
+
+/**
+ * **The longest fall {@link pushesSettle} asks about**, metres: a seat or a
+ * crown she comes down on is within her own jump of where she is (1.23 m at
+ * the apex, and a step). Over a bridge's valley the ground is metres down,
+ * and pushing her the whole way in 5 cm stages, on every frame of the slide,
+ * took one seed's census from 35 s to half an hour.
+ */
+const PUSH_FALL = 2;
+
+/** Scratch body for {@link pushesSettle}. */
+const pushProbe = new Vector3Impl();
+
+/**
+ * **Would the pushes alone bring her down clear onto something** from
+ * `(x, z)` — `resolve` at every {@link PUSH_STAGE} of a fall from `toY`
+ * straight down, with the clearance a hop has, ending within
+ * {@link FIT_REACH} of there on a top over the ground under her, clear all
+ * the way down to it from `toY`? Then what she is coming down over is no
+ * crack, and {@link slideOff} leaves her to the pushes, as
+ * `resolveMovement` asks them first. A hop at a story chair from the cushion
+ * beside it flies over the seat and comes down against its back: the back's
+ * push sits her on the seat, as it always has on main, where the slide took
+ * the floor beside the chair (0.70 m off, the seat's front 0.78 m) and
+ * carried her off the chair she had jumped onto (check:library).
+ *
+ * Only onto something: where the pushes would bring her to the ground, the
+ * slide is the answer it always was, because it takes back what her run
+ * carries her on in and the pushes do not — a sprint into the gap between a
+ * wall post and two bushes, pushed clear from where she was, ran on in and
+ * came to rest 0.13 m inside (seed 3). Nor does the slide itself prefer a
+ * top: one that did stood her on a 0.21 m wall post, whose top the ground
+ * under her keeps narrower than its collider, and one sprint step on she was
+ * 0.65 m inside it (seed 11).
+ */
+function pushesSettle(collision: CollisionWorld, x: number, z: number, toY: number, groundAt?: GroundSampler): boolean {
+  if (!groundAt) return false;
+  pushProbe.set(x, toY, z);
+  let ground = groundAt(pushProbe.x, pushProbe.z, toY);
+  if (!(ground >= toY - PUSH_FALL)) return false;
+  for (let y = toY; y > ground; ) {
+    y = Math.max(ground, y - PUSH_STAGE);
+    pushProbe.y = y;
+    collision.resolve(pushProbe, PLAYER_RADIUS, JUMP_CLEARANCE_GRACE, Number.POSITIVE_INFINITY, undefined, KID_HEIGHT, y, y);
+    ground = groundAt(pushProbe.x, pushProbe.z, y);
+  }
+  if (Math.hypot(pushProbe.x - x, pushProbe.z - z) > FIT_REACH) return false;
+  const onto = groundAt(pushProbe.x, pushProbe.z, toY);
+  if (!(onto > groundAt(x, z, toY) + STEP_DOWN_ASKED)) return false;
+  return clearAllTheWayDown(collision, pushProbe.x, pushProbe.z, toY, onto);
+}
+
+/**
+ * **Off a crack she is coming down into, with no top to come down on**: the
+ * nearest place at `toY` she is clear of everything all the way down to
+ * `groundY`, got to by a way clear where she came from (`fromY`) — over what
+ * holds her only below it, as a body coming down past a hedge's crown slides
+ * off it. Moves `position` there and says so; leaves her be, and says not,
+ * where there is none within {@link FIT_REACH}.
+ *
+ * Without it a hop over the railway fence came down into the slot between it
+ * and a bridge's arch, the fence's rail too narrow to stand on and the arch
+ * at her head, and stood there 0.38 m inside the fence (seed 5, and most
+ * bridges on most seeds); and a jump past a lamp post came down into a ring
+ * of bush, wall and post 3 mm too small for her.
+ */
+function slideOff(
+  collision: CollisionWorld,
+  position: Vector3,
+  fromY: number,
+  toY: number,
+  groundY: number,
+  groundAt?: (x: number, z: number, y: number) => number,
+  step = Number.POSITIVE_INFINITY,
+  from?: { readonly x: number; readonly z: number },
+): boolean {
+  if (pushesSettle(collision, position.x, position.z, toY, groundAt)) return false;
+  slideProbe.set(position.x, toY, position.z);
+  const drifting = Number.isFinite(step);
+  // What she leans on is judged from the ground she is coming down on, as
+  // `resolveMovement`'s `leanFloorY` judges it.
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, groundY);
+  // Clear down to the ground under the place she slides to, not under the
+  // place she left: off a railway fence the ground falls 0.08 m to the track,
+  // and a fence top a step over the near ground, leant on all the way down to
+  // it, was a wall over the far ground she landed on — 0.19 m inside it, a
+  // stopped train at her other side (seed 15's census).
+  const clearDown = (x: number, z: number): boolean => (groundAt ? clearAllTheWayDownTo(collision, x, z, toY, groundAt) : clearAllTheWayDown(collision, x, z, toY, groundY));
+  const reach = drifting ? AIR_SLIDE_REACH : SLIDE_REACH;
+  let away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, toY, false, toY, Number.NaN, clearDown, lean, fromY);
+  if (!(away > 0 && Number.isFinite(away))) {
+    // Clear where she is, over a pocket that holds her only below: the ways
+    // out are round what holds her at the bottom of the fall. Over the fence
+    // into the pocket by a bridge's abutment, nothing touched her body at her
+    // height at all, so there was nowhere to look from (seed 11).
+    slideProbe.y = groundY;
+    away = collision.nearestClear(slideProbe, PLAYER_RADIUS, reach, fitTarget, 0, undefined, KID_HEIGHT, groundY, false, groundY, Number.NaN, clearDown, lean, fromY);
+  }
+  if (!Number.isFinite(away) || away <= 0) return false;
+  // This frame's part of the way, from wherever of her frame's start and its
+  // end is nearer: what the frame's run carried her further in, the slide
+  // takes back first — or her sprinting on in outruns it, and the two held
+  // her hovering over a parapet's slot until she landed in it (seed 10).
+  if (drifting && from && Math.hypot(fitTarget.x - from.x, fitTarget.z - from.z) < away) {
+    position.x = from.x;
+    position.z = from.z;
+  }
+  const left = Math.hypot(fitTarget.x - position.x, fitTarget.z - position.z);
+  const part = drifting && left > step ? step / left : 1;
+  position.x += (fitTarget.x - position.x) * part;
+  position.z += (fitTarget.z - position.z) * part;
+  return true;
+}
+
+/**
+ * **Where a way out of a squeeze on her feet may end**: on a floor `there`
+ * (reached from `groundY`) level with hers — no more than a step up, no more
+ * than {@link STEP_DOWN_ASKED} down — or a step down onto ground she is clear
+ * of all the way down to ({@link clearAllTheWayDown}), the drop the step-down
+ * hold then lets her take. Stood on a bridge parapet's capsule at a joint,
+ * 0.25 m into the next capsule up, the nearest place clear of it was on the
+ * next capsule down, 0.21 m lower: asked only for level floors, the way out
+ * went off the parapet altogether, over a drop the end-of-frame hold refused,
+ * every frame (seed 1). Safe inside {@link CollisionWorld.nearestClear}'s
+ * `standsAt`: it asks bodies, never the solver.
+ */
+export function squeezeEndsOn(collision: CollisionWorld, x: number, z: number, groundY: number, there: number): boolean {
+  if (!(there <= groundY + BUILDING_STEP_UP)) return false;
+  if (there >= groundY - STEP_DOWN_ASKED) return true;
+  return there >= groundY - BUILDING_STEP_UP && clearAllTheWayDown(collision, x, z, groundY, there);
+}
+
+/** How far on along her way {@link crossesCrack} looks for ground across a crack, metres: her own width, every crack she spans. */
+const CROSS_REACH = 2 * PLAYER_RADIUS;
+
+/** The stride of that look, metres. */
+const CROSS_STRIDE = 0.02;
+
+/** Scratch body for {@link crossesCrack}. */
+const crossProbe = new Vector3Impl();
+
+/**
+ * **Across a crack she spans, where does she step onto the ground beyond?**
+ * Walking from `(fromX, fromZ)` to `(x, z)` on a floor at `feetY` (her feet
+ * carried to `(x, z)`), with her middle now over a crack she does not fit
+ * ({@link dropWedges}): on along her way, no further than her own width
+ * ({@link CROSS_REACH}), the first place her middle is over ground she may
+ * end on from that floor ({@link squeezeEndsOn}: level with it, or a step
+ * down she is clear all the way down to) and clear there ({@link bodyDepth}).
+ * Writes it to `out` and returns her feet there; `NaN` where there is none,
+ * where the way to it at the floor's height goes through anything, where she
+ * is in something already, or where the ground across rises — a higher top
+ * across a crack is a step up, `walkingOntoStep`'s, which lifts her only once
+ * her middle is over it.
+ *
+ * **Jim's ruling (#854): she walks straight across a thin gap.** Two benches
+ * pushed together, a hotel partition beside a wardrobe 0.11 m away: held at
+ * the crack's mouth (#843's rule for a slot too narrow for her), every such
+ * crack was the end of her walk, pushing at the top beyond it.
+ *
+ * **And never rests over one**, which is why the crossing is a single move
+ * and the callers end the frame's walk there. A crossing that walked her
+ * over the crack at the floor's height, frame by frame, left her standing
+ * over it whenever she stopped — held up by nothing but her body's edge, the
+ * perch #849 forbids — and anything that put her back from her position
+ * alone (a reload, a rescue, the census's walk-out) put her on the crack's
+ * floor inside the slot: seed 15, a sprint along a wooden garden wall's top
+ * at the gap before a bush, stood 0.47 m in the bush and the wall.
+ */
+export function crossesCrack(
+  collision: CollisionWorld,
+  fromX: number,
+  fromZ: number,
+  x: number,
+  z: number,
+  feetY: number,
+  groundAt: GroundSampler,
+  out: { x: number; z: number },
+): number {
+  const dx = x - fromX;
+  const dz = z - fromZ;
+  const length = Math.hypot(dx, dz);
+  if (!(length > 1e-9)) return Number.NaN;
+  if (bodyDepth(collision, crossProbe.set(x, feetY, z), feetY) > CLEAR_EPSILON) return Number.NaN;
+  const ux = dx / length;
+  const uz = dz / length;
+  const floorAt = carryFrom(x, z, feetY);
+  for (let along = CROSS_STRIDE; along <= CROSS_REACH + 1e-9; along += CROSS_STRIDE) {
+    const px = x + ux * along;
+    const pz = z + uz * along;
+    const floor = floorAt(px, pz);
+    // On her way over, at the floor she is leaving, she goes through nothing.
+    if (bodyDepth(collision, crossProbe.set(px, floor, pz), floor) > CLEAR_EPSILON) return Number.NaN;
+    const there = groundAt(px, pz, floor);
+    if (!Number.isFinite(there) || there > floor + STEP_DOWN_ASKED) return Number.NaN;
+    if (!squeezeEndsOn(collision, px, pz, floor, there)) continue;
+    if (bodyDepth(collision, crossProbe.set(px, there, pz), there) > CLEAR_EPSILON) continue;
+    out.x = px;
+    out.z = pz;
+    return there;
+  }
+  return Number.NaN;
+}
+
+/** Scratch body for {@link clearAllTheWayDown}. */
+const downProbe = new Vector3Impl();
+
+/** The heights {@link clearAllTheWayDown} asks at, reused call to call. */
+const downHeights: number[] = [];
+
+/** Is a body at `(x, z)` clear of everything ({@link bodyDepth}) with its feet at `y`? */
+function clearAt(collision: CollisionWorld, x: number, z: number, y: number): boolean {
+  return !(bodyDepth(collision, downProbe.set(x, y, z), y) > CLEAR_EPSILON);
+}
+
+/**
+ * {@link clearAllTheWayDown}'s heights below `fromY`, from the bottom up: the
+ * same heights, made by the same subtraction from `fromY`, every time.
+ */
+function clearBelowTop(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
+  downHeights.length = 0;
+  for (let y = fromY; ; y = Math.max(groundY, y - DROP_STAGE)) {
+    downHeights.push(y);
+    if (y <= groundY) break;
+  }
+  for (let i = downHeights.length - 1; i >= 1; i -= 1) {
+    if (!clearAt(collision, x, z, downHeights[i] as number)) return false;
+  }
+  return true;
+}
+
+/**
+ * Is a body at `(x, z)` clear of everything ({@link bodyDepth}) at every
+ * height from `fromY` down to `groundY`, a {@link DROP_STAGE} at a time? Where
+ * a way out in the air may end (`Player`'s `standsAt` for `resolveMovement`):
+ * a top curves away with the planet, so a bush she is over at one point is
+ * under her feet a metre on, and a way out asked only at her height walked her
+ * over a second bush's crown to fall into it (the unit test's garden site).
+ *
+ * **Asked from the bottom up.** Every height must be clear, so the order
+ * cannot change the answer — the heights are the same ones, made by the same
+ * subtraction from `fromY` — only how soon a column that is not clear says
+ * so. The way out asks this of every candidate nearer than the one it takes,
+ * and the ones it turns down are mostly held low: the worst census frame
+ * (seed 7, in the air by a bridge with the train stopped beside it, 400
+ * candidates turned down) found all but two blocked in the bottom three of
+ * six heights.
+ */
+export function clearAllTheWayDown(collision: CollisionWorld, x: number, z: number, fromY: number, groundY: number): boolean {
+  return clearBelowTop(collision, x, z, fromY, groundY) && clearAt(collision, x, z, fromY);
+}
+
+/**
+ * {@link clearAllTheWayDown} down to the ground `groundAt` finds under
+ * `(x, z)` from `fromY` — asked only once her own height there is clear.
+ * That height is in every column, so asking it first changes no answer; it
+ * saves the ground's sample where it is not, which is most of the cost when a
+ * way out onto a top above her feet is turned down: seed 10's costliest
+ * census frame, in the air under a bridge's deck, turned down about 1,700
+ * such candidates, each a ground sample and one height.
+ */
+export function clearAllTheWayDownTo(
+  collision: CollisionWorld,
+  x: number,
+  z: number,
+  fromY: number,
+  groundAt: (x: number, z: number, y: number) => number,
+): boolean {
+  return clearAt(collision, x, z, fromY) && clearBelowTop(collision, x, z, fromY, groundAt(x, z, fromY));
+}
 
 /**
  * **The nearest place, at her height and within a metre, where she is not
  * wedged** — the last word on a squeeze that nothing before it settled: two
  * lamp posts and a wall's end on seed 5, between which a hop off a bush came
- * straight down. `resolve` pushes her out of one body at a time, and between
- * two closer than she is wide each push is undone by the other; this asks for
- * where she fits, all of them at once. Moves `position` there and says so;
- * leaves her be, and says not, where she fits already or fits nowhere near
- * (the wedge rescue's). `fits`, if given, says whether a spot is somewhere
- * she may be put — on her own floor, not over a drop.
+ * straight down. Exact (`CollisionWorld.nearestClear`, by {@link wedgeDepth}'s
+ * rule, the rescue's), and got to by a way that touches nothing. Moves
+ * `position` there and says so; leaves her be, and says not, where she fits
+ * already, fits nowhere near (the wedge rescue's), or one push out of what
+ * holds her deepest clears her — that is `resolve`'s, next frame, the way it
+ * always was: a wall she hops comes down solid round her, and is left to push
+ * her off itself. `fits`, if given, says whether a spot is somewhere she may
+ * be put — on her own floor, not over a drop.
  */
 export function nearestFit(
   collision: CollisionWorld,
   position: Vector3,
   feetY: number,
-  fits: (x: number, z: number) => boolean = () => true,
+  fits?: (x: number, z: number) => boolean,
 ): boolean {
-  if (wedgeDepth(collision, position, feetY) <= WEDGE_DEPTH) return false;
-  // Only a squeeze: overlap one push gets her out of is `resolve`'s, next
-  // frame, the way it always was — a wall she hops comes down solid round
-  // her, and is left to push her off itself as it always has.
-  fitProbe.copy(position);
-  if (!settlesWedged(collision, fitProbe, feetY)) return false;
-  // Each spot asked at her height carried there (#842): a metre towards the
-  // rim is `tan θ` of a metre lower on the planet, and a top that holds her
-  // where she stands holds her there too.
-  const bodyAt = carryFrom(position.x, position.z, position.y);
-  const feetAt = carryFrom(position.x, position.z, feetY);
-  for (const ring of FIT_RINGS) {
-    for (let b = 0; b < FIT_BEARINGS; b += 1) {
-      const a = (b / FIT_BEARINGS) * Math.PI * 2;
-      const fx = position.x + Math.cos(a) * ring;
-      const fz = position.z + Math.sin(a) * ring;
-      fitProbe.set(fx, bodyAt(fx, fz), fz);
-      if (wedgeDepth(collision, fitProbe, feetAt(fx, fz)) > WEDGE_DEPTH) continue;
-      if (!fits(fx, fz)) continue;
-      position.copy(fitProbe);
-      return true;
-    }
-  }
-  return false;
+  const deepest = wedgeDepth(collision, position, feetY);
+  if (deepest <= WEDGE_DEPTH) return false;
+  // Out to where she is in nothing at all ({@link bodyDepth}'s rule): a
+  // step-high body is a step only for a middle over its top. Asked by the
+  // wedge rule's step exemption, the way off a railway fence she hopped short
+  // put her 0.19 m inside a knee-high train beside it, a step to that rule
+  // and a wall to her (seed 15's census).
+  const lean = (x: number, z: number): number => solidStepCeiling(collision, x, z, feetY);
+  // Its ways a brush deeper into what holds her than she is (`Squeeze`'s
+  // `brushOnDepth`): out of a pocket between bushes, round the one she is in.
+  const away = collision.nearestClear(position, PLAYER_RADIUS, FIT_REACH, fitTarget, 0, undefined, KID_HEIGHT, feetY, false, feetY, Number.NaN, fits, lean, Number.NaN, 0, true);
+  if (!Number.isFinite(away) || away <= deepest + 1e-6) return false;
+  position.x = fitTarget.x;
+  position.z = fitTarget.z;
+  return true;
 }
 
 /**
@@ -382,16 +876,19 @@ export const refusedDropTally = { refused: 0 };
 
 /**
  * **Would she refuse to walk her middle into column `(x, z)`**, the ground
- * there `groundY` and her feet on `fromY`? — down more than
- * {@link STEP_DOWN_ASKED} into a crack she does not fit ({@link dropWedges}),
- * or anywhere she would then stand wedged in what is beside her
- * ({@link wedgeDepth}): the two refusals `Player` makes of a walk (its edge
- * rule, and `walksIntoWedge`), asked of a column before she is in it.
+ * there `groundY` and her feet on `fromY`? — the refusals `Player`'s walk-off
+ * hold makes of a walk, asked of a column before she is in it, and asked the
+ * way it asks them: down more than {@link STEP_DOWN_ASKED}, the drop's
+ * question alone ({@link dropWedges}: into a crack she does not fit); any
+ * other walk, whether she would then stand wedged in what is beside her
+ * ({@link wedgeDepth}, `walksIntoWedge`). Asked as a wedge with her feet at
+ * the bottom of a drop, the top she is leaving is a wall round her (the
+ * walk-off hold's own lesson, seed 5's 1.9 m wooden garden wall).
  */
-export function refusesStepDown(collision: CollisionWorld, x: number, z: number, groundY: number, fromY: number): boolean {
+export function refusesStepDown(collision: CollisionWorld, x: number, z: number, groundY: number, fromY: number, groundAt?: GroundSampler): boolean {
+  if (groundY < fromY - STEP_DOWN_ASKED) return dropWedges(collision, x, z, groundY, fromY, groundAt);
   refuseProbe.set(x, groundY, z);
-  if (wedgeDepth(collision, refuseProbe, groundY) > WEDGE_DEPTH) return true;
-  return groundY < fromY - STEP_DOWN_ASKED && dropWedges(collision, x, z, groundY, fromY);
+  return wedgeDepth(collision, refuseProbe, groundY) > WEDGE_DEPTH;
 }
 
 /**
@@ -442,7 +939,11 @@ function stepBeyondRefusedDrop(
     const rise = riseBetween(lastX, last, lastZ, cx, feet, cz);
     // Up to the step: nothing on the way held her.
     if (rise > STEP_DOWN_ASKED) return 'clear';
-    if (rise < -STEP_DOWN_ASKED) return refusesStepDown(collision, cx, cz, feet, last) ? 'refused' : 'drop';
+    // Her feet's sampler for where a push off what she comes down in ends
+    // (`dropWedges`' `groundAt`): without it, a step down that is anywhere
+    // into a body is refused, and a gap she would step down into, the
+    // carriage a hand inside her reach, was counted as one she will not.
+    if (rise < -STEP_DOWN_ASKED) return refusesStepDown(collision, cx, cz, feet, last, feetAt) ? 'refused' : 'drop';
     lastX = cx;
     lastZ = cz;
     last = feet;
@@ -492,6 +993,10 @@ export function stepLookahead(stride: number): number {
  * over the log, shoved back out the moment it had passed beyond it, and let
  * in again, eight times a second, never climbing. Under any point of her
  * front half, it is a step for the whole of the way in, and she stands on it.
+ *
+ * **And only a step she can finish** ({@link toppedAhead}): the body is what
+ * she meets, but the top is what she stands on, and a body with no top ahead
+ * of her on the way she walks is a side, not a step.
  */
 export function walkingOntoStep(
   collision: CollisionWorld,
@@ -562,10 +1067,36 @@ export function walkingOntoStep(
       // the `feet-judged` proof's girl, judged from where she stands, asks
       // nothing of the ground between.
       const between = feetAt ? stepBeyondRefusedDrop(collision, x, z, dirX, dirZ, along, reference, feetAt) : 'clear';
-      if (between === 'clear') return true;
       if (between === 'refused') refusedDropTally.refused += 1;
-      return false;
+      if (between !== 'clear') return false;
+      return toppedAhead(collision, x, z, dirX, dirZ, carry);
     }
+  }
+  return false;
+}
+
+/** How far apart {@link toppedAhead} asks along her way, metres. */
+const TOPPED_AHEAD_STRIDE = 0.05;
+
+/**
+ * **Does the way she walks take her middle under a drawn top within a step**,
+ * before she has gone {@link STEP_LOOKAHEAD} past her front edge? A body she
+ * steps into is met before its top is (`stepTopAt`), and she sinks into it
+ * until her middle is over the top and the sampler stands her there — which
+ * only ever happens if the top is ahead of her. Past a garden wall's square
+ * coping its capsule's round end goes on 0.34 m with nothing drawn over it:
+ * sliding round that end she was stepping into it the whole way, never
+ * reached the coping, and stood 0.61 m inside the stone (seed 3, wedged there
+ * against two bushes). Walked into end on, the coping is ahead; slid past, it
+ * is not, and the end is a side she slides round.
+ */
+function toppedAhead(collision: CollisionWorld, x: number, z: number, dirX: number, dirZ: number, carry: (x: number, z: number) => number): boolean {
+  const furthest = STEP_LOOKAHEAD + PLAYER_RADIUS;
+  for (let along = 0; along <= furthest + 1e-9; along += TOPPED_AHEAD_STRIDE) {
+    const aheadX = x + dirX * along;
+    const aheadZ = z + dirZ * along;
+    const from = carry(aheadX, aheadZ);
+    if (collision.highestTopAt(aheadX, aheadZ, solidStepCeiling(collision, aheadX, aheadZ, from) - STEP_MARGIN) > from + STEP_ABOVE) return true;
   }
   return false;
 }

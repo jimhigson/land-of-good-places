@@ -35,7 +35,7 @@
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { carryReference } from '../src/world/building/surfaces.ts';
-import { STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth } from '../src/world/standing.ts';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, STEP_SAMPLES, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, crossesCrack, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, walkingOntoStep, wedgeDepth, stepsUpInto } from '../src/world/standing.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { FLAT_UP, aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn, type UpField } from '../src/entities/movement/gravity.ts';
 import { upFor } from '../src/world/up.ts';
@@ -301,6 +301,10 @@ export class SimPlayer {
   private readonly desired = new Vector3();
   private readonly probe = new Vector3();
   private readonly feet = new Vector3();
+  /** `Player.moveProbe`: where the piece hold asks whether she fits. */
+  private readonly moveProbe = new Vector3();
+  /** `Player.crossTarget`: where `crossesCrack` puts her across a crack. */
+  private readonly crossTarget = { x: 0, z: 0 };
   /** `Player`'s own: her feet at a plan point, reached on foot from {@link feet} — where the auto-hop judges a face from. */
   private readonly feetFromHop = (x: number, z: number): number =>
     this.sampleGround(x, z, carryReference(this.feet.x, this.feet.z, this.feet.y, x, z));
@@ -404,7 +408,11 @@ export class SimPlayer {
     let groundY = reference;
     let fromX = this.position.x;
     let fromZ = this.position.z;
-    const onStep = (at: Vector3): void => {
+    const onStep = (at: Vector3): boolean => {
+      const backX = fromX;
+      const backZ = fromZ;
+      const backGround = groundY;
+      const backReference = reference;
       // The damped control carries its reference too: it models the damp's
       // lag, not a world-y reach, and must not start counting the planet.
       // `Player.update`'s flight, name for name: her own height travels with
@@ -416,12 +424,45 @@ export class SimPlayer {
       fromZ = at.z;
       groundY = this.sampleGround(at.x, at.z, reference);
       if (following) reference = groundY;
+      if (!following || !this.crackRules) return true;
+      // `Player.followSample`'s step-down hold, piece by piece (#843).
+      this.moveProbe.set(at.x, groundY, at.z);
+      const held =
+        groundY < backGround - STEP_DOWN_ASKED
+          ? dropWedges(this.collision, at.x, at.z, groundY, backGround, this.feetAt)
+          : !fitsAt(this.collision, this.moveProbe, groundY) || stepsUpInto(this.collision, backX, backGround, backZ, at.x, groundY, at.z);
+      // `Player.followSample`'s own: over a crack she spans, straight across
+      // it in one move, and the frame's walk ends there (`crossesCrack`).
+      if (held && groundY < backGround - STEP_DOWN_ASKED) {
+        const feet = carryReference(backX, backZ, backGround, at.x, at.z);
+        const across = crossesCrack(this.collision, backX, backZ, at.x, at.z, feet, this.feetAt, this.crossTarget);
+        if (Number.isFinite(across)) {
+          at.x = this.crossTarget.x;
+          at.z = this.crossTarget.z;
+          fromX = at.x;
+          fromZ = at.z;
+          groundY = across;
+          reference = across;
+          return false;
+        }
+      }
+      if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, groundY, at.z)) {
+        at.x = backX;
+        at.z = backZ;
+        fromX = backX;
+        fromZ = backZ;
+        groundY = backGround;
+        reference = backReference;
+        return false;
+      }
+      return true;
     };
     // The pre-#358 control (one ground sample a frame) samples nothing per
     // piece; the flight's carry, being motion, is `resolveMovement`'s for it too.
-    const carryOnly = (at: Vector3): void => {
+    const carryOnly = (at: Vector3): boolean => {
       fromX = at.x;
       fromZ = at.z;
+      return true;
     };
 
     // `Player.update`'s step up onto a solid, name for name: only walking
@@ -460,6 +501,17 @@ export class SimPlayer {
         // flat world, no `ground`, carries nothing), and not her `y` on foot
         // when no feet are given: there it is the drawn height, not a place.
         this.ground !== null && (this.airborne || feetGiven),
+        // `Player`'s own: in the air, leaning is judged from the ground below.
+        this.airborne ? this.groundHeight : undefined,
+        // …and a way out ends where she can stand: level with her on her
+        // feet, clear all the way down in the air.
+        !this.crackRules
+          ? undefined
+          : following
+            ? (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, groundY, this.sampleGround(x, z, groundY))
+            : this.airborne
+              ? (x: number, z: number): boolean => clearAllTheWayDownTo(this.collision, x, z, this.position.y, (gx, gz, gy) => this.sampleGround(gx, gz, gy))
+              : undefined,
       );
     } else {
       // The whole frame in one move and one `resolve`: one sub-step of
@@ -583,9 +635,13 @@ export class SimPlayer {
       this.flightHighest = Math.max(this.flightHighest, before);
       // `Player`'s own: over a crack she does not fit, she comes down on what stands either side.
       if (this.verticalVelocity < 0 && this.crackRules) {
-        const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
+        const askedX = this.position.x;
+        const askedZ = this.position.z;
+        const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, (x, z, y) => this.sampleGround(x, z, y), AIR_SLIDE_SPEED * dt, this.previousPosition);
         if (floor !== null && floor > groundY) groundY = floor;
         else {
+          // `Player.comeDownOn`'s own: moved off the crack, the ground where she is now.
+          if (this.position.x !== askedX || this.position.z !== askedZ) groundY = this.sampleGround(this.position.x, this.position.z, before);
           const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);
           if (lifted !== null && lifted > groundY) groundY = lifted;
         }
@@ -606,7 +662,7 @@ export class SimPlayer {
     // `Player`'s own: squeezed after all of that, at the nearest place she fits.
     if (!this.crackRules) {
       // (the proof's girl: nothing keeps her out of a crack)
-    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
+    } else if (this.airborne) nearestFit(this.collision, this.position, this.position.y, (x, z) => clearAllTheWayDownTo(this.collision, x, z, this.position.y, (gx, gz, gy) => this.sampleGround(gx, gz, gy)));
     else if (nearestFit(this.collision, this.position, groundY, (x, z) => this.levelWith(x, z, groundY))) groundY = this.sampleGround(this.position.x, this.position.z, groundY);
     this.hopClearance = hopHeight;
     this.groundHeight = groundY;
@@ -639,17 +695,23 @@ export class SimPlayer {
     if (
       !this.airborne &&
       this.crackRules &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)) ||
-        this.walksIntoWedge(groundY))
+      // A step down is the drop's question alone (`Player`'s own).
+      (groundY < this.groundHeight - STEP_DOWN_ASKED
+        ? dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)
+        : this.walksIntoWedge(groundY))
     ) {
-      // …held where the frame began, unless she was wedged there already.
-      if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
+      // …held where the frame began, unless she was wedged there already, or
+      // the frame took her less deep into a body than it found her.
+      const gotOut = getsOut(this.collision, this.previousPosition.x, this.groundHeight, this.previousPosition.z, this.position.x, groundY, this.position.z);
+      if (!gotOut && wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;
         this.position.z = this.previousPosition.z;
         this.velocity.x = 0;
         this.velocity.z = 0;
+        return this.groundHeight;
       }
-      return this.groundHeight;
+      // Not held, so the step down is taken and the fall below starts (`Player`'s own).
+      if (!(groundY < this.groundHeight - STEP_DOWN_ASKED)) return this.groundHeight;
     }
     // `Player`'s own: her height over the surface, radially.
     if (!this.airborne && altitudeAbove(this.position.x, this.position.y, this.position.z, groundY, this.up) > FALL_THRESHOLD) {

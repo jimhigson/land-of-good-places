@@ -26,7 +26,7 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
+import { AIR_SLIDE_SPEED, STEP_DOWN_ASKED, WEDGE_DEPTH, clearAllTheWayDownTo, squeezeEndsOn, crackFloor, crossesCrack, dropWedges, fitsAt, getsOut, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, stepsUpInto, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
 import { faceOnGround } from '../world/up';
 import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
@@ -901,7 +901,12 @@ export class Player implements GameSystem {
   private moveFromX = 0;
   private moveFromZ = 0;
   private levelGroundY = 0;
-  private readonly followSample = (at: Vector3): void => {
+  private readonly moveProbe = new Vector3();
+  private readonly followSample = (at: Vector3): boolean => {
+    const backX = this.moveFromX;
+    const backZ = this.moveFromZ;
+    const backGround = this.moveGroundY;
+    const backReference = this.moveReference;
     // In the air her own height travels with her — see "a jump is a jump
     // everywhere" in `update` — and `resolveMovement` has already carried it
     // into this piece's column (`carry`), before the piece was resolved there.
@@ -913,10 +918,57 @@ export class Player implements GameSystem {
     this.moveFromZ = at.z;
     this.moveGroundY = this.groundAt(at.x, at.z, this.moveReference);
     if (this.moveFollowing) this.moveReference = this.moveGroundY;
+    if (!this.moveFollowing) return true;
+    // **The step-down hold, piece by piece** (#843). A piece that steps down
+    // into a crack she does not fit (`dropWedges`), or ends anywhere she does
+    // not fit (`fitsAt`), is not taken: she is put
+    // back where it began, and the rest of the frame's movement with it. The
+    // hold at the end of `update` asks the frame's two ends, and at 12 fps a
+    // sprint is 0.93 m a frame: up onto a knee-high wall and off its far side
+    // into the 0.2 m before a bush, all between them.
+    // Unless the piece takes her less deep into what holds her than it found
+    // her (`getsOut`): any way out is hers.
+    const ground = this.moveGroundY;
+    this.moveProbe.set(at.x, ground, at.z);
+    // And a step up never into what stands beside the top (`stepsUpInto`).
+    const held =
+      ground < backGround - STEP_DOWN_ASKED
+        ? dropWedges(this.collision, at.x, at.z, ground, backGround, this.feetAt)
+        : !fitsAt(this.collision, this.moveProbe, ground) || stepsUpInto(this.collision, backX, backGround, backZ, at.x, ground, at.z);
+    // **Over a crack she spans, she walks straight across it** (Jim's ruling,
+    // `crossesCrack`): onto the ground beyond in one move, and the frame's
+    // walk ends there, so she never rests over the crack.
+    if (held && ground < backGround - STEP_DOWN_ASKED) {
+      const feet = carryReference(backX, backZ, backGround, at.x, at.z);
+      const across = crossesCrack(this.collision, backX, backZ, at.x, at.z, feet, this.feetAt, this.crossTarget);
+      if (Number.isFinite(across)) {
+        at.x = this.crossTarget.x;
+        at.z = this.crossTarget.z;
+        this.moveFromX = at.x;
+        this.moveFromZ = at.z;
+        this.moveGroundY = across;
+        this.moveReference = across;
+        return false;
+      }
+    }
+    if (held && !getsOut(this.collision, backX, backGround, backZ, at.x, ground, at.z)) {
+      at.x = backX;
+      at.z = backZ;
+      this.moveFromX = backX;
+      this.moveFromZ = backZ;
+      this.moveGroundY = backGround;
+      this.moveReference = backReference;
+      return false;
+    }
+    return true;
   };
+  /** Where {@link crossesCrack} puts her across a crack. */
+  private readonly crossTarget = { x: 0, z: 0 };
   private readonly stepCeilingHere = (x: number, z: number): number =>
     solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
   private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
+  private readonly levelWithMove = (x: number, z: number): boolean => squeezeEndsOn(this.collision, x, z, this.moveGroundY, this.groundAt(x, z, this.moveGroundY));
+  private readonly clearBelow = (x: number, z: number): boolean => clearAllTheWayDownTo(this.collision, x, z, this.position.y, this.feetAt);
 
   /**
    * Sets the dash multiplier for this frame. See {@link travelBoost}.
@@ -1393,7 +1445,7 @@ export class Player implements GameSystem {
     dz: number,
     dt: number,
     stepping: boolean,
-    onStep?: (at: Vector3) => void,
+    onStep?: (at: Vector3) => boolean,
     from = this.moveStart(),
   ): ReturnType<CollisionWorld['resolveMovement']> {
     const following = !this.airborne;
@@ -1421,6 +1473,13 @@ export class Player implements GameSystem {
       // `s · tan θ` higher and went solid with her inside it — a landing on
       // a box running inward stopped her dead at 30 fps (#842's review).
       true,
+      // In the air, what she leans on is judged from the ground she is coming
+      // down on (`resolveMovement`'s `leanFloorY`).
+      following ? undefined : this.groundHeight,
+      // A way out of a squeeze ends where she can stand (`resolveMovement`'s
+      // `standsAt`): on her feet, level with where she is; in the air, clear
+      // all the way down to the ground there.
+      following ? this.levelWithMove : this.clearBelow,
     );
     // Where her feet ended the step, not where they began it: in the air the
     // step carries her height at her distance from the planet's centre, and
@@ -2010,20 +2069,40 @@ export class Player implements GameSystem {
     // carried on over its back and down (QA on PR #742) — its seat is half a
     // metre deep, under her stopping distance; a child who lets go has
     // stopped, and walking on off it is hers to ask for.
+    //
+    // And a hold that puts her back deeper into a body than the frame took
+    // her (`getsOut`) is no hold either: the wedge's measure is blind to a
+    // body whose top is within a step, and on seed 3 it read her as clear
+    // 0.67 m inside a paddling pool's rim and put her back there every frame.
     const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
-    if (
-      !this.airborne &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)) ||
-        coastingOff ||
-        this.walksIntoWedge(groundY))
-    ) {
-      if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
+    //
+    // A step down is the drop's question alone (`dropWedges`: her body at
+    // every height on the way down, and where it lands), as it is to the
+    // sub-step hold. Asked as a walk into a wedge too, with her feet already
+    // at the bottom, the top she was standing on was a wall round her:
+    // escorted out of a post on a 1.9 m wooden garden wall's top, the way out
+    // crossed the top's edge and was put back every frame, 0.34 m inside the
+    // post (check:solids clause 4, seed 5).
+    const intoWedge =
+      groundY < this.groundHeight - STEP_DOWN_ASKED
+        ? dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)
+        : this.walksIntoWedge(groundY);
+    if (!this.airborne && (intoWedge || coastingOff)) {
+      const gotOut = !coastingOff && getsOut(this.collision, this.previousPosition.x, this.groundHeight, this.previousPosition.z, this.position.x, groundY, this.position.z);
+      if (!gotOut && wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
         this.position.x = this.previousPosition.x;
         this.position.z = this.previousPosition.z;
         this.velocity.x = 0;
         this.velocity.z = 0;
-      }
-      groundY = this.groundHeight;
+        groundY = this.groundHeight;
+      } else if (!(groundY < this.groundHeight - STEP_DOWN_ASKED)) groundY = this.groundHeight;
+      // Otherwise she is not held: the frame's move stands, over a step down,
+      // so the step down is taken and the fall below starts. Kept on the
+      // top's height there, she stood in the air beside it. Walked off a
+      // wooden wall post onto the 1.4 m garden wall under it (seed 5), a
+      // push out of the post took her over the wall's edge, and she stood
+      // there at the wall's height, 0.37 m inside the post, for good
+      // (check:solids clause 4). On main she falls off the wall.
     }
     // Walk off the edge of a deck — or over one of the shafts inside the big
     // building — and the surface under your feet drops away. Start falling.
@@ -2110,7 +2189,7 @@ export class Player implements GameSystem {
         this.rise(dt, groundY, groundY);
         this.heldSideways.add(this.flightStep);
       }
-      groundY = this.comeDownOn(before, groundY);
+      groundY = this.comeDownOn(before, groundY, dt);
       if (landsOn(this.position.x, this.position.y, this.position.z, groundY, this.unspentFall)) {
         // The landing: onto the surface in her column — back up onto one she
         // overshot (a top the step brought her over), or down by no more than
@@ -2144,8 +2223,11 @@ export class Player implements GameSystem {
     }
     // Squeezed after all of that — between two lamp posts and a wall's end —
     // she is at the nearest place she fits (`nearestFit`): on her feet, on
-    // her own floor's level, never over a drop or up onto a top.
-    if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
+    // her own floor's level, never over a drop or up onto a top. In the air,
+    // only where she comes down clear: a knee-high train beside a railway
+    // fence she hopped short is a step to her in flight, and was where the
+    // way off the fence put her, to land 0.19 m inside it (seed 15's census).
+    if (this.airborne) nearestFit(this.collision, this.position, this.position.y, this.clearBelow);
     else {
       this.levelGroundY = groundY;
       if (nearestFit(this.collision, this.position, groundY, this.levelWithGround)) groundY = this.groundAt(this.position.x, this.position.z, groundY);
@@ -2521,11 +2603,19 @@ export class Player implements GameSystem {
    * fit, she comes down on what stands either side of it (`crackFloor`) —
    * the ground she lands on, as far as this frame is concerned.
    */
-  private comeDownOn(before: number, groundY: number): number {
+  private comeDownOn(before: number, groundY: number, dt: number): number {
     this.flightHighest = Math.max(this.flightHighest, before);
     if (this.verticalVelocity >= 0) return groundY;
-    const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
+    const askedX = this.position.x;
+    const askedZ = this.position.z;
+    const floor = crackFloor(this.collision, this.position, before, this.position.y, groundY, this.feetAt, AIR_SLIDE_SPEED * dt, this.previousPosition);
     if (floor !== null && floor > groundY) return floor;
+    // Kept to the mouth, or slid off the crack: the ground is the ground
+    // where she is now, asked from where her feet began the frame, as the
+    // frame asked it. The ground over the crack, kept, let her fall past the
+    // 0.74 m table she was held over and come down beside it 0.09 m in it
+    // (check:solids, the hotel lobby, seed 5).
+    if (this.position.x !== askedX || this.position.z !== askedZ) groundY = this.groundAt(this.position.x, this.position.z, before);
     // …and if a crack holds her anyway, out onto what holds her.
     const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);
     return lifted !== null && lifted > groundY ? lifted : groundY;

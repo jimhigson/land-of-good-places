@@ -4,7 +4,7 @@ import type { ParkBoundary } from '../../src/world/boundary.ts';
 import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { yAtRadius } from '../../src/world/terrain.ts';
 import { stepCeilingAt } from '../../src/world/building/stepReach.ts';
-import { dropWedges } from '../../src/world/standing.ts';
+import { dropWedges, feetSampler } from '../../src/world/standing.ts';
 
 /**
  * **A drop she does not fit is judged at her height where the push puts her**
@@ -65,7 +65,10 @@ function wedges(slot: number, fence: number): boolean {
   // is the last to push her, as at the halt.
   const fenceX = face + slot + FENCE_HALF;
   world.addWall(fenceX, -5, fenceX, 5, FENCE_HALF, yAtRadius(fenceX, 0, R + fence), true, true);
-  return dropWedges(world, X0, 0, yAtRadius(X0, 0, R));
+  // Her feet, as `Player` hands them: where a push out of the carriage ends
+  // is asked of them (`landsBeside`).
+  const feet = feetSampler((x, z) => yAtRadius(x, z, R), world);
+  return dropWedges(world, X0, 0, yAtRadius(X0, 0, R), yAtRadius(X0, 0, R), feet);
 }
 
 describe('a drop judged at her height where the push puts her', () => {
