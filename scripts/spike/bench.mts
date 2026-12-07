@@ -11,7 +11,7 @@
  * memory it holds, plus what keeping the train's colliders where the train
  * is costs a frame.
  */
-import { setup, RAPIER, rng } from './setup.mts';
+import { setup, RAPIER, rng, leash } from './setup.mts';
 import { TodayBody, RapierBody, oneAtATime, type Body } from './bodies.mts';
 import { KinematicWorld } from '../../src/physics/kinematicWorld.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
@@ -27,7 +27,7 @@ const floorAt = (x: number, z: number): number => sample(x, z, sample(x, z, 1e6)
 // A second world, built afresh, for the cross-build comparison and the memory read.
 const rssBefore = process.memoryUsage().rss;
 const t0 = performance.now();
-const kw2 = new KinematicWorld(RAPIER, collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY, groundMesh: park.scene.getObjectByName('terrain') as Mesh });
+const kw2 = new KinematicWorld(RAPIER, collision, park.world.building.surfaces, { boundary: GARDEN_PLAY_BOUNDARY, rooms: [...leash.values()], groundMesh: park.scene.getObjectByName('terrain') as Mesh });
 const buildMs = performance.now() - t0;
 const rssAfter = process.memoryUsage().rss;
 
@@ -118,3 +118,35 @@ for (let f = 0; f < 600; f += 1) {
 }
 sync.sort((p, q) => p - q);
 console.log(`train colliders follow the train: mean ${((sync.reduce((p, q) => p + q, 0) / sync.length) * 1000).toFixed(0)} us a frame, p99 ${((sync[Math.floor(0.99 * sync.length)] as number) * 1000).toFixed(0)} us (rebuilt each frame here; the target design moves kinematic bodies instead)`);
+
+// The target design's way: a moving body's colliders are posed each frame
+// (here: the same number of colliders as the train has, moved a little),
+// then one world step refreshes the broad phase. What a frame of that costs.
+{
+  let n = 0;
+  const moved: ReturnType<typeof kw.world.getCollider>[] = [];
+  kw.world.forEachCollider((c) => {
+    if (n < 40 && kw.solidOf.get(c.handle)?.solid.moving) {
+      moved.push(c);
+      n += 1;
+    }
+  });
+  const pose: number[] = [];
+  const step: number[] = [];
+  for (let f = 0; f < 600; f += 1) {
+    let s = performance.now();
+    for (const c of moved) {
+      const t = c.translation();
+      c.setTranslation({ x: t.x + 0.01, y: t.y, z: t.z });
+    }
+    pose.push(performance.now() - s);
+    s = performance.now();
+    kw.world.step();
+    step.push(performance.now() - s);
+  }
+  const stat = (a: number[]): string => {
+    a.sort((p, q) => p - q);
+    return `mean ${((a.reduce((p, q) => p + q, 0) / a.length) * 1000).toFixed(0)} us, p99 ${((a[Math.floor(0.99 * a.length)] as number) * 1000).toFixed(0)} us`;
+  };
+  console.log(`moving ${moved.length} colliders by pose: ${stat(pose)}; the world step that follows: ${stat(step)}`);
+}
