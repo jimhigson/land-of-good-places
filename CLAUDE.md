@@ -376,6 +376,25 @@ So when a rebase touches the `build` chain, **rebuild the resolution
 deterministically from `main`'s step list and insert your own step into it**,
 rather than accepting what git hands back. Then parse and compare.
 
+## Only fix bugs Jim knows about
+
+Jim, 7 December 2026: *"no more bug fixes for bugs that I don't know about,
+you are just inventing work nobody cares about."*
+
+The work is what Jim has asked for: his tickets and what he says in
+conversation. Nothing else. A check run on more seeds than CI runs, an audit,
+a sweep or a reviewer's aside will always turn up more bugs, and each one looks
+urgent. On 6 December one of them (a seed CI never runs, a walk into a stopped
+carriage) got an engineer, a PR and two requests for his approval before he had
+heard of it. He had never asked for any of it.
+
+- **A bug found along the way gets a GitHub issue and one plain line to Jim**
+  saying what a child would see and where. Nobody works on it until he says so.
+- **Don't widen a ticket** to clear other bugs a check turns up, and don't fold
+  them into someone else's PR.
+- **The one exception is a red CI check** on `main` or on a PR you own (below).
+  Fix that, and tell Jim in one line what broke.
+
 ## Zero tolerance for CI failure
 
 **ZERO failures in CI are acceptable.** A failure in CI is just as serious
@@ -394,6 +413,10 @@ Live this from here on: a red check anywhere, on any branch, gets root-caused
 and fixed before anything else proceeds — never disclosed-and-left, never
 "someone else's problem," never deferred because a PR's own diff didn't
 cause it. If a check is red when you find it, fixing it is the work now.
+
+"Check" here means a **CI** check. A check that fails only on seeds or sweeps
+CI doesn't run is a bug Jim doesn't know about yet; see "Only fix bugs Jim
+knows about" above.
 
 ## Building
 
