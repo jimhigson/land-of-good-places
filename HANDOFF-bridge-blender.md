@@ -2,6 +2,24 @@
 
 Branch `art/bridge-one-shell`, worktree `.claude/worktrees/bridge-blender`.
 
+## CURRENT (7 Dec 2026, late) — triangle cut + LOD brief
+
+- **Part 1 done** (c4510281, merged e710e6f6, CI green, preview
+  `pr-892-e710e6f`): 25 590 → 14 850 tris, GLB 707 → 430 KB, every stone kept.
+  Ring thinning to `CHORD_TOLERANCE` 1 mm, passing seams cleared, grooves
+  mitre. `top|bridge parapet` baseline 0.30 (end-post capsule now anchors on
+  the coping chamfer). Shots uploaded: qa-screenshots
+  `892-bridge-one-shell/part1-{before,after,compare}-{iso,mouth,foot}.png`.
+- **Part 2 pushed** (the commit after e710e6f6): far level `bridge-far` built
+  and baked in `bridge_shell_build.py` section 6 (`far_level`, `far_atlas`,
+  `bake_far`; `Unroll` shared with `paint`); export packs every mesh;
+  `bridgeShell.ts` `bridgeShellFarModel/Material`; `bridgeLod.ts` chooses by
+  `projectedShare` with `lodLevelBetween` (0.52 / 0.62), hooked in
+  `Game.noteView`; `shownAlone` on both meshes; check:bridge-shell measures
+  both. Far: 1316 tris, 149 KB. Seed 5 at 118 m: tris 1 711 960 → 1 698 426,
+  frame 8.3 ms both (vsync-capped), CPU p50 6.5 both.
+- Remaining: part-2 preview shots (three links + switch pair), report.
+
 ## RULING (Jim via coordinator, 7 Dec 2026, latest — supersedes the question below)
 
 *"just fix the rendering and the rest will come when we get a real physics

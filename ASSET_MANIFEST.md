@@ -172,7 +172,7 @@ question asked is whether the bytes still match.
 | `cart.glb` | `npm run blend:cart` | — | the rail-race cart |
 | `duckbar.glb` | `npm run blend:duckbar` | — | the duck bar |
 | `hotel.glb` | `npm run blend:hotel` | 640 KB | the hotel's 19 interior factories |
-| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 707 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 1 node, 25 590 triangles, a 512² grain and normal map (#48) |
+| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 567 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 14 850 triangles under a 512² grain and normal map, and its far level, 1 316 triangles under a baked 1024×512 colour and normal atlas (#48) |
 | `castle.glb` | `npm run blend:castle` | 128 KB | the castle interior, batch 1 — 23 nodes, 4 342 triangles |
 | `gateArch.glb` | `pnpm run blend:gate-arch` | 63 KB | the park's entrance arch — 5 nodes, 2 492 triangles |
 | `reptileHouse.glb` | `pnpm run blend:reptile-house` | 260 KB | the Reptile House's exterior, "Sunny" — 12 nodes, 10 424 triangles |
@@ -992,9 +992,26 @@ regenerated.
   in the boot set (`check:boot-chunk`, 5 MiB), so it is packed tight
   (`KHR_mesh_quantization`): 16-bit positions and texture coordinates, byte
   colours, no normals (each copy's smoothing fan rides in the colour's alpha,
-  which is all the game read normals for) — 1293 KB as Blender writes it,
-  707 KB shipped. `pnpm run pack:bridge-shell` embeds it, under an 800 KB
-  budget. `pnpm run blend:bridge-shell` runs all four.
+  which is all the game read normals for) — 1099 KB as Blender writes it,
+  567 KB shipped (417 KB the model up close, 149 KB the far level).
+  `pnpm run pack:bridge-shell` embeds it, under an 800 KB budget.
+  `pnpm run blend:bridge-shell` runs all four.
+- **Triangles, cut without losing a stone** (7 Dec 2026, 25 590 → 14 850):
+  rings are kept only where a section point would otherwise leave the
+  skeleton by more than 1 mm (`CHORD_TOLERANCE`), the arch's own rings
+  separately from the rest; cut lines no longer run on through a stone as
+  seams; where two grooves meet they mitre instead of squaring off. The
+  build prints the spend by feature (`FEATURES`): coping 4676, coursed flanks
+  4225, inner face 1695, voussoirs 1622, barrel 1375, quoins 292, keystones 83.
+- **Its far level**, `bridge-far`, built in the same run: the same envelope
+  thinned to 1 cm (`FAR_CHORD_TOLERANCE`) — the arch ring, the coping line and
+  the ramps stay geometry, one closed piece — unrolled into one atlas by the
+  same unrolling the model up close is textured by, and the model up close
+  baked onto it in Cycles (colour, and a tangent normal map of the grooves).
+  25 texels a metre. `src/world/train/bridgeLod.ts` draws it once the
+  bridge's sphere is under 0.52 of the picture's height (back above 0.62),
+  where a texel is one device pixel on a 900-px window at DPR 2 — about 77 m
+  from the camera. `?bridgeLod=off|low` draws one level everywhere.
 - `src/world/train/bridgeDeform.ts` bends it: plan through the crossing's own
   spine frame, height piecewise-linear between levels the game owns
   (foundation, soffit, road bed, parapet top). The colliders and the walk
@@ -1014,7 +1031,8 @@ regenerated.
 Measured (`pnpm run check:bridge-shell`, in the check chain): every bridge of
 all 16 shipped parks is **1 piece, 0 open edges, 0 edges shared by more than
 two faces, 0 faces turned over against the bend**, least face cosine 0.250,
-25 590 triangles in 1 draw call each; the instrument's fold and hole controls
+14 850 triangles in 1 draw call each, and so is its far level (least cosine
+0.968); the instrument's fold and hole controls
 fire on every park; a model built from a stale skeleton is refused.
 Independently, `art/blend/bridge_shell_check.py` on the game's own exported
 seed-5 bridge reads 1 piece, 0 boundary, 0 multi-face, 0 inconsistently wound
