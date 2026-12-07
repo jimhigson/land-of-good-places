@@ -613,8 +613,8 @@ refuses main's pushes (they deepen the carriage). Not frozen (hops out
 - [x] reach at 632cea2a vs main 4be0c05d: same verdict on all 69 zones, seeds 5 and 0; control 0/69
 - [x] PR body updated from scratchpad pr-854-body.md
 - [x] suite decision: coordinator chose (c), the bedside table's collider from its drawn mesh in its own PR off main -> #870 (below)
-- [ ] residual: fence-carriage slot; issue drafted (appendix A), NOT filed yet
-- [ ] in-trap hitches; issue drafted (appendix B), NOT filed yet
+- [x] residual: fence-carriage slot filed as #880 (re-measured 7 Dec on b7652edc vs main 0ef33c53)
+- [x] in-trap hitches filed as #881 (numbers pre-merge, c034246c)
 - [x] instruments committed: scripts/squeeze-train-stops.mts, squeeze-step-cost.mts, squeeze-step-replay.mts (5541d5a9); step-cost hashes identical to the PR's on seeds 0 3 6 7 10
 - [x] crack crossing: Jim ruled 'she walks straight across a thin gap'. crossesCrack, atomic, frame's walk ends across (3a9a61b2); unit test red x2 by mutation
 - [ ] claw flake on 59c0f6fc: the claw engineer's, not ours
