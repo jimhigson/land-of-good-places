@@ -16,6 +16,18 @@ for and then dropped before any of it was written. So:
 - Then milestone 1: merge main, check + test:procgen + build, draft PR, CI
   green, preview loaded, `/spawn` + `/view` onto seed 5's bridge, screenshots.
 
+## Milestone 1 state (draft PR #892)
+
+- First CI run (3e1277bf): `Park N still accepted` red on 8+ seeds, all
+  `check:coplanar` NEW `garden|garden/terrain|park-train/railway-bridges/bridge/shell`
+  (0.05–0.12 m², stand-off 5–9 mm). Cause: at a ramp toe the parapet has gone,
+  the model's top = road surface → ground, zero slope, so the 0.25 m strips
+  beside the road lay on the grass. Fix 4644a179: `bridgeDeform.ts` `realTop`
+  sinks the top by `TOE_SINK` (drop − 1 cm = 5 cm) × (1 − smoothstep(hump /
+  10 cm)), so the toe crosses the ground at an angle. Seed 13 sweep clean.
+- **Local runs must use Node 26**: `fnm exec --using=26.14.0 pnpm run …`
+  (default node is 25 and `check:node` fails the chain at once).
+
 ## SCOPE CHANGE (coordinator, 7 Dec 2026 — supersedes the phase-2 brief below)
 
 Jim stopped all physics work (a third-party engine is being investigated).
