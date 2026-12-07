@@ -281,14 +281,15 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
  * model's own untouched. Each distinct point of the model is carried once
  * (`glTF` splits a point into copies at a crease or a seam; the copies go
  * together, so a closed model stays closed), and the normals are worked out
- * afresh from the bent faces, smooth exactly where the model was: copies that
- * shared a normal in the model share one here.
+ * afresh from the bent faces, smooth exactly where the model was: copies of a
+ * point in one smoothing fan of the model (its `fan` attribute,
+ * `bridgeShellModel`) share one here.
  */
 export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeometry {
   const position = model.getAttribute('position');
-  const normal = model.getAttribute('normal');
+  const fan = model.getAttribute('fan');
   const index = model.getIndex();
-  if (!position || !normal || !index) throw new Error('bridgeDeform: the bridge model has no positions, normals or index.');
+  if (!position || !fan || !index) throw new Error('bridgeDeform: the bridge model has no positions, smoothing fans or index.');
   const count = position.count;
   const out = new Float32Array(count * 3);
   const keyOf = (x: number, y: number, z: number): string => `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
@@ -313,11 +314,11 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
     done.set(key, i);
   }
 
-  // Smoothing groups: copies of one point with one normal in the model.
+  // Smoothing groups: copies of one point in one fan of the model.
   const group = new Int32Array(count);
   const groups = new Map<string, number>();
   for (let i = 0; i < count; i += 1) {
-    const key = `${keyOf(position.getX(i), position.getY(i), position.getZ(i))}|${Math.round(normal.getX(i) * 1e3)},${Math.round(normal.getY(i) * 1e3)},${Math.round(normal.getZ(i) * 1e3)}`;
+    const key = `${keyOf(position.getX(i), position.getY(i), position.getZ(i))}|${fan.getX(i)}`;
     let g = groups.get(key);
     if (g === undefined) {
       g = groups.size;
@@ -349,7 +350,8 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
   for (let i = 0; i < count; i += 1) {
     const g = (group[i] as number) * 3;
     a.set(sums[g] as number, sums[g + 1] as number, sums[g + 2] as number);
-    if (a.lengthSq() < 1e-20) a.set(normal.getX(i), normal.getY(i), normal.getZ(i));
+    // A fan with no area at all (never, in a closed model): up, not NaN.
+    if (a.lengthSq() < 1e-20) a.set(0, 1, 0);
     a.normalize();
     normals[i * 3] = a.x;
     normals[i * 3 + 1] = a.y;

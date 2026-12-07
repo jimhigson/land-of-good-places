@@ -14,11 +14,12 @@
  * colour.
  */
 import {
+  BufferAttribute,
+  BufferGeometry,
   RepeatWrapping,
   SRGBColorSpace,
   Texture,
   TextureLoader,
-  type BufferGeometry,
   type Material,
 } from 'three';
 import { BRIDGE_SHELL_GLB_BASE64 } from '../assets/bridgeShellGlb';
@@ -35,15 +36,59 @@ let modelCache: BufferGeometry | null = null;
 /**
  * **The canonical bridge's geometry** — `x` along the spine, `z` across it,
  * `y` up, on level ground at `y = 0`. Shared: never mutate it; bend a copy.
+ *
+ * The file is packed tight because it ships in the boot
+ * (`art/blend/bridge_shell_export.py`): its positions are 16-bit integers that
+ * the node's translation and scale carry back to metres, its texture
+ * coordinates 16-bit steps of a repeat (`texcoordSteps` in the node's extras),
+ * and it has no normals. Each copy of a point says instead which of that
+ * point's smoothing fans it is in, in its colour's alpha — handed on here as
+ * the `fan` attribute, which is all `bendGeometry` needs a normal for. The
+ * colour keeps its three channels of tone.
  */
 export function bridgeShellModel(): BufferGeometry {
   if (modelCache) return modelCache;
   const part = readGlbParts(bytes()).get(NODE);
   if (!part) throw new Error(`bridgeShell: the bridge .glb has no '${NODE}' node.`);
-  if (part.position.lengthSq() > 0 || part.scale.x !== 1 || part.quaternion.w !== 1) {
-    throw new Error(`bridgeShell: the '${NODE}' node carries a transform; the model must be authored in place.`);
+  if (part.quaternion.w !== 1) throw new Error(`bridgeShell: the '${NODE}' node is rotated; the model must be authored in place.`);
+  const steps = readGlbNodeExtras(bytes(), NODE)['texcoordSteps'];
+  if (typeof steps !== 'number' || !(steps > 0)) throw new Error(`bridgeShell: the '${NODE}' node has no texcoordSteps.`);
+  const packed = part.geometry;
+  const position = packed.getAttribute('position');
+  const uv = packed.getAttribute('uv');
+  const colour = packed.getAttribute('color');
+  const index = packed.getIndex();
+  if (!position || !uv || !colour || colour.itemSize !== 4 || !index) {
+    throw new Error('bridgeShell: the bridge .glb wants positions, texture coordinates, a four-channel colour and an index.');
   }
-  modelCache = markShared(part.geometry);
+  const count = position.count;
+  const { position: t, scale: s } = part;
+  const metres = new Float32Array(count * 3);
+  const repeats = new Float32Array(count * 2);
+  const tone = new Uint8Array(count * 3);
+  const fan = new Uint8Array(count);
+  const rawPosition = position.array;
+  const rawUv = uv.array;
+  const rawColour = colour.array;
+  for (let i = 0; i < count; i += 1) {
+    metres[i * 3] = (rawPosition[i * 3] as number) * s.x + t.x;
+    metres[i * 3 + 1] = (rawPosition[i * 3 + 1] as number) * s.y + t.y;
+    metres[i * 3 + 2] = (rawPosition[i * 3 + 2] as number) * s.z + t.z;
+    repeats[i * 2] = (rawUv[i * 2] as number) / steps;
+    repeats[i * 2 + 1] = (rawUv[i * 2 + 1] as number) / steps;
+    tone[i * 3] = rawColour[i * 4] as number;
+    tone[i * 3 + 1] = rawColour[i * 4 + 1] as number;
+    tone[i * 3 + 2] = rawColour[i * 4 + 2] as number;
+    fan[i] = rawColour[i * 4 + 3] as number;
+  }
+  const model = new BufferGeometry();
+  model.setAttribute('position', new BufferAttribute(metres, 3));
+  model.setAttribute('uv', new BufferAttribute(repeats, 2));
+  model.setAttribute('color', new BufferAttribute(tone, 3, true));
+  model.setAttribute('fan', new BufferAttribute(fan, 1));
+  model.setIndex(index);
+  model.computeBoundingSphere();
+  modelCache = markShared(model);
   return modelCache;
 }
 

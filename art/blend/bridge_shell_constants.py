@@ -117,6 +117,17 @@ ARRIS_CHAMFER = 0.045
 TEXTURE_METRES = 2.0
 TEXTURE_SIZE = 512
 
+# --- how the .glb is packed (bridge_shell_export.py) ---------------------------
+#: The model ships inside the game's boot set (``check:boot-chunk``, 5 MiB for
+#: everything before she can play), so the file is packed tight:
+#: ``TEXCOORD_0`` is stored as 16-bit integers of ``1 / TEXCOORD_STEPS`` of a
+#: texture repeat each — a quarter of a texel at 512², and room for ±16
+#: repeats either way where the model uses ±9.2.
+TEXCOORD_STEPS = 2048
+#: The two maps are lossy WebP at this quality: a soft grain and soft swells,
+#: with nothing sharp in either for the compression to smear.
+IMAGE_QUALITY = 90
+
 #: The masonry's colours: the park's own stone pinks. Each stone takes a tone
 #: between ``STONE_PINK`` and the light or the dark one — per kind, a bias
 #: (+ toward light, − toward dark) and a random spread either side of it — and
