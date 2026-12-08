@@ -66,6 +66,15 @@ import { isOutdoors } from '../src/world/up.ts';
 import { NavGrid, NAV_CELL as navCellSize } from '../src/world/NavGrid.ts';
 import { JUMP_APEX_HEIGHT } from '../src/entities/Player.ts';
 
+/**
+ * `WALK_REACH_PROVE=<name>` breaks one thing on purpose so a clause can be seen
+ * going red (CLAUDE.md: a check that was never broken has not been checked).
+ * Never set in CI. `short-march`: every march starts 0.01 m from its site, so
+ * no climb is ever met. `nothing-held`: pretend the sampler holds none of the
+ * sites. `long-piece`: the walker asks the sampler every 4x as far.
+ */
+const PROVE = process.env['WALK_REACH_PROVE'] ?? '';
+
 const R = GROUND_SPHERE_RADIUS;
 const radiusOf = (x: number, y: number, z: number): number => Math.hypot(x, y + R, z);
 
@@ -237,7 +246,7 @@ class SamplerWalker {
   /** Last frame's sampled ground under its feet (same number; kept for the synthetic ramp's reading). */
   groundY = 0;
   private speed = 0;
-  private readonly piece = collisionWorld().maxSafeStep(PLAYER_RADIUS);
+  private readonly piece = collisionWorld().maxSafeStep(PLAYER_RADIUS) * (PROVE === 'long-piece' ? 4 : 1);
   private readonly ground: (x: number, z: number, y: number) => number;
 
   constructor(ground: (x: number, z: number, y: number) => number) {
@@ -297,8 +306,36 @@ interface Tally {
 
 const report: { site: Site; lean: number; tally: Tally }[] = [];
 
+/**
+ * Does the sampler hold anything built within a march of this site? Since #891
+ * the railway's bridge decks, station platforms and carriage floors are not
+ * registered with `WalkSurfaces` any more (c555bb5b: each is solid as drawn in
+ * the physics world, and her body stands on that), so a march over them meets
+ * bare ground and has no climb to judge. That is not a defect in the sampler's
+ * rule, and failing VOID on it would only say what the commit already says; but
+ * it is a loss of cover, so it is announced on every run, below.
+ */
+function samplerHolds(site: Site): boolean {
+  if (PROVE === 'nothing-held') return false;
+  const reach = site.halfRun;
+  for (let ox = -reach; ox <= reach; ox += 0.5) {
+    for (let oz = -reach; oz <= reach; oz += 0.5) {
+      const x = site.x + ox;
+      const z = site.z + oz;
+      if (surfaces.sample(x, z, 1e6) > surfaces.sample(x, z, -1e6) + 1e-6) return true;
+    }
+  }
+  return false;
+}
+
+const unheld: Site[] = [];
 for (const site of sites) {
   if (!isOutdoors(site.x, site.z)) continue;
+  if (!samplerHolds(site)) {
+    unheld.push(site);
+    continue;
+  }
+  const halfRun = PROVE === 'short-march' ? 0.01 : site.halfRun;
   const tally: Tally = {
     ramps: 0,
     worstRampWorld: -Infinity,
@@ -379,9 +416,9 @@ for (const site of sites) {
         };
         const player = new SamplerWalker(ground);
         const offset = phase * 0.925;
-        player.placeOnGround(site.x - dx * (site.halfRun + offset), site.z - dz * (site.halfRun + offset));
+        player.placeOnGround(site.x - dx * (halfRun + offset), site.z - dz * (halfRun + offset));
         last = null;
-        const frames = Math.ceil((2 * site.halfRun) / (5.5 * delta));
+        const frames = Math.ceil((2 * halfRun) / (5.5 * delta));
         for (let f = 0; f < frames; f += 1) {
           player.step(delta, dx, dz);
           last = { x: player.position.x, z: player.position.z, y: player.groundHeight };
@@ -394,6 +431,14 @@ for (const site of sites) {
 }
 
 console.log('\nWalk reach, world-y against radial, on the real park (#643)\n');
+// Cover announced on every run, to stderr so a passing run still shows it.
+process.stderr.write(
+  `walk-reach: ${report.length} of ${report.length + unheld.length} sites measured` +
+    (unheld.length > 0
+      ? `; NOT MEASURED, because the sampler no longer holds them (#891: solid as drawn in the physics world — ` +
+        `check:solids and check:exits walk them with her real body): ${unheld.map((u) => u.label).join('; ')}\n`
+      : '\n'),
+);
 console.log('  site                                   r(m)  lean   ramp steps  worst ramp world/radial   climbs  worst world  worst radial  refused  admitted');
 let refusals = 0;
 let admissions = 0;
@@ -537,6 +582,7 @@ for (const { site, tally } of report) {
     );
   }
 }
+if (report.length === 0) failures.push('VOID: the sampler holds none of the sites, so no march measured a single climb');
 if (navPairs === 0) failures.push('VOID: the nav lattice had no neighbour pairs to compare');
 if (worldDisagree === 0) failures.push('VOID: control — a world-y step rule agrees with the radial one on every pair, so this park cannot tell them apart');
 if (navDisagree > 0) failures.push(`${navDisagree} nav lattice pair(s) disagree with the physics about a step (${navUpRefused} route her up a rise her feet refuse)`);
