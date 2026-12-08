@@ -39,11 +39,22 @@ movers 0 failing; rooms-marches reptile/library/arcade exit 0.
 - [x] spaceBounds + arcade (a0b3507e, eb350557); arcade tests 6/6 + 6/6,
       red run: cabinets unsolid -> 2 fail
 - [x] reptile house src (old ring/roof/plinth/plates/walls/props/bay gone)
-- [~] check:reptile-house ported; RED on 4 real findings (below)
-- [ ] library
-- [ ] hotel
-- [ ] castle
-- [ ] other checks/tests
+- [~] check:reptile-house ported; RED on 4 real findings (below). Header
+      carries the #891 red runs (lagoon 17 red, open shell, beds 20 red).
+- [x] check:doorframes ported (c163ab98, 2c77c7f7): her body through every
+      exit, 4 gaits incl. 60 fps; red only on the castle's edge lanes until
+      the castle fork's wall beside the door is solid. Red runs: tortoise at
+      9.8 -> 6 lanes; narrowed frame control every run.
+- [x] tortoise parked keep-out measured off its drawing; bay 9.4 -> 10.1
+- [x] rooms-doorways off the sampler; test/arcade + test/lazy 35/35
+- [~] scripts/physics/rooms-leash.mts written (walk+jump flood vs old bound,
+      --control takes walls out); running per space
+- [ ] rooms-marches.mts: delete once forks merge (old forEachSolid; vacuous
+      now — no old solids in my owners)
+- Forks (own worktrees, branch feat/physics-891-rooms-<b>, report to me):
+  library a4a902c84a3a2aaab, castle a2c81b9fe578dd482 (both resumed 18:52
+  after the rate limit); hotel a8dc24468bb5c1b3a resumed by the coordinator.
+  Merge each into this branch when it reports.
 
 ## Findings for the coordinator (not fixable in my files)
 1. **Jumps climb walls ~2 m tall** (`src/physics/CharacterBody.ts`): jumping
@@ -60,7 +71,14 @@ movers 0 failing; rooms-marches reptile/library/arcade exit 0.
 4. **Log walk drawn 2.84 m wide** at node (-13, 0) against the 3 m path rule
    (old capsules were wider apart than the drawing).
 
+5. **check:doorframes castle edge lanes**: no castle interior wall in physics
+   beside the exit on this branch (castle fork's) — 33/995 lanes.
+
 ## Player-noticeable changes
+- **The tortoise ride parks 0.7 m further east** (bay x 9.4 -> 10.1): its
+  drawn head poked 0.19 m into the doorway's keep-out, and solid as drawn it
+  pinned her against the door's right post, 0.2 m short of the exit band, on
+  up to 32 of 162 straight walks out.
 - Reptile beds are their drawn 0.16 m kerb+soil: she steps onto planting beds
   and walks through the foliage (old engine: walls to 3.1 m).
 - Forecourt (no-plot parks only): an undrawn ring at the lawn's edge holds her
