@@ -9,6 +9,9 @@
  *
  * - **under**: her head was below the old solid's underside — a banded solid
  *   (a roof crust, a lintel) she walked beneath, as she always could;
+ * - **on the drawing**: standing on a solid of the same owner's, inside the
+ *   old footprint and below its old top — the drawing is lower than the old
+ *   solid was (a bed drawn 0.16 m tall, walled to 3.1 m), and she is on it;
  * - **against the drawing**: her capsule, grown by `TOUCH`, meets a solid of
  *   the same owner — the drawn thing stopped her, inside the old footprint,
  *   because the drawing is smaller than the footprint was (a disc a little
@@ -24,8 +27,13 @@
  *   These are the ones that matter.
  *
  * `--control` takes every solid of the owner's out of the physics world
- * first (floors kept: any solid whose name has 'floor' or 'lawn' in it, and the
+ * first (floors kept: any solid whose name ends in 'floor' or 'lawn', and the
  * park's ground), so every walk with a floor must come out `clear`.
+ *
+ * A start is found by looking down from a little over the old solid's top
+ * when it has no base, as `marches.mts` does — so a walk at a short solid
+ * beside a tall one can start on the tall one's top (a pier post between
+ * two glass cases starts on a case, 2.9 m up). Read 'feet … m up' against that.
  *
  * Options as `marches.mts`: `--owner=`, `--kind=`, `--per-kind=` (default 1000),
  * `--bearings=`, `--list` (every walk that is not stopped, onto or under).
@@ -58,7 +66,8 @@ const TOUCH = 0.06;
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
-const isFloor = (what: string): boolean => what === 'ground' || what.includes('floor') || what.includes('lawn');
+/** A floor is named so: 'ground', or ending in 'floor' or 'lawn' ('floor rock' is a rock). */
+const isFloor = (what: string): boolean => what === 'ground' || /(floor|lawn)$/.test(what);
 if (CONTROL) {
   physics.world.forEachCollider((c) => {
     const info = physics.infoOf(c);
@@ -121,6 +130,13 @@ function overhead(owner: string, reach = 6): boolean {
   return met;
 }
 
+/** What she stands on, if it is a solid of `owner`'s that is not a floor. */
+function standingOn(owner: string): string | null {
+  const ground = body.grounded ? body.ground : null;
+  const info = ground ? physics.infoOf(ground) : null;
+  return info && info.owner === owner && !isFloor(info.what) ? info.what : null;
+}
+
 /** How far her capsule would have to grow to meet a solid of `owner`'s (not a floor), metres; Infinity past 3 m. */
 function gapTo(owner: string): number {
   const meets = (grow: number): boolean => {
@@ -161,10 +177,10 @@ function touching(owner: string): string | null {
   return met;
 }
 
-type Outcome = 'stopped' | 'onto' | 'under' | 'against' | 'overhead' | 'airborne' | 'clear' | 'no floor' | 'no clear start';
-const OUTCOMES: Outcome[] = ['stopped', 'onto', 'under', 'against', 'overhead', 'airborne', 'clear', 'no floor', 'no clear start'];
+type Outcome = 'stopped' | 'onto' | 'under' | 'on drawing' | 'against' | 'overhead' | 'airborne' | 'clear' | 'no floor' | 'no clear start';
+const OUTCOMES: Outcome[] = ['stopped', 'onto', 'under', 'on drawing', 'against', 'overhead', 'airborne', 'clear', 'no floor', 'no clear start'];
 /** How bad a walk's moment is: the worst moment of a walk is the walk's outcome. */
-const RANK: Outcome[] = ['stopped', 'onto', 'under', 'against', 'overhead', 'airborne', 'clear'];
+const RANK: Outcome[] = ['stopped', 'onto', 'under', 'on drawing', 'against', 'overhead', 'airborne', 'clear'];
 const totals = new Map<string, Record<Outcome, number>>();
 const lines: string[] = [];
 const started = performance.now();
@@ -213,6 +229,7 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
             let here: Outcome;
             if (body.feet.y >= solidTop - 0.1) here = 'onto';
             else if (body.feet.y + KID_HEIGHT <= solidBase + 0.05) here = 'under';
+            else if (standingOn(s.owner)) here = 'on drawing';
             else if (touching(s.owner)) here = 'against';
             else if (overhead(s.owner)) here = 'overhead';
             else if (!body.grounded) here = 'airborne';
@@ -221,11 +238,11 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
             if (rank(here) > rank(deepestOutcome) || (here === deepestOutcome && depth > deepest)) {
               deepestOutcome = here;
               deepest = depth;
-              const met = here === 'against' ? touching(s.owner) : null;
+              const met = here === 'against' ? touching(s.owner) : here === 'on drawing' ? standingOn(s.owner) : null;
               const gap = here === 'clear' || here === 'airborne' ? gapTo(s.owner) : Number.NaN;
               deepestNote =
                 `${depth.toFixed(2)} m into the old footprint (reach ${s.reach.toFixed(2)}), feet ${(body.feet.y - (Number.isFinite(base) ? base : floor)).toFixed(2)} m up, old top ${(solidTop - (Number.isFinite(base) ? base : floor)).toFixed(2)} m` +
-                (met ? `, against '${met}'` : '') +
+                (met ? `, ${here === 'on drawing' ? 'on' : 'against'} '${met}'` : '') +
                 (Number.isNaN(gap) ? '' : `, nearest drawn solid ${Number.isFinite(gap) ? `${gap.toFixed(2)} m` : 'over 3 m'} off her capsule`);
             }
           }

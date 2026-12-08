@@ -714,9 +714,11 @@ export class Exhibits {
     const wall = reptileCaseMesh(node);
     group.add(wall);
     this.registerShape(placement.id, placement.shape, REPTILE_ENCLOSURE_WALL_HEIGHT);
-    // Solid as drawn (#891): the wall itself, open at the top — the animals'
-    // ground inside is theirs, out of a jump's reach behind it.
-    this.ctx.props.drawn(`${placement.id}'s enclosure`, wall, 'mesh');
+    // Solid as drawn (#891): the wall, shrink-wrapped, so the ground inside
+    // is filled to the wall's top. Deliberately 'hull' and not 'mesh': the
+    // animals' ground is theirs, and an open ring 1.45 m tall is a pit she
+    // could not jump out of (her jump is 1.28 m) if she ever dropped in.
+    this.ctx.props.drawn(`${placement.id}'s enclosure`, wall, 'hull');
     return group;
   }
 
@@ -1036,8 +1038,8 @@ export class Exhibits {
     ] as const;
     this.registerShape(placement.id, shape, REPTILE_NURSERY_GLASS_TOP);
     // Solid as drawn (#891): the kerb, the rail and the glass guard round the
-    // babies, open at the top like the other enclosures.
-    this.ctx.props.drawn(`${placement.id}'s enclosure`, [kerb, rail, glass], 'mesh');
+    // babies, shrink-wrapped like the other enclosures — filled, never a pit.
+    this.ctx.props.drawn(`${placement.id}'s enclosure`, [kerb, rail, glass], 'hull');
     for (let i = 0; i < 12; i += 1) {
       const [length, radius] = sizes[i % 3]!;
       const angle = (i / 12) * Math.PI * 2 + 0.4;
