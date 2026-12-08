@@ -290,6 +290,26 @@ const { collision, npcs, hotel } = world;
 const physics = world.physics;
 physics.flush();
 
+// **Red-run hook** (CLAUDE.md: break every check you change and watch it go
+// red): `CHECK_HOTEL_REMOVE='hotel balustrade,hotel.bed'` switches off every
+// collider whose name contains one of the comma-separated parts, so a clause
+// can be shown to fail on a world that lacks what it guards. Unset in CI.
+{
+  const parts = (process.env['CHECK_HOTEL_REMOVE'] ?? '').split(',').map((part) => part.trim()).filter((part) => part !== '');
+  if (parts.length > 0) {
+    let off = 0;
+    physics.world.forEachCollider((c) => {
+      const what = physics.infoOf(c)?.what ?? '';
+      if (parts.some((part) => what.includes(part))) {
+        c.setEnabled(false);
+        off += 1;
+      }
+    });
+    physics.stepWorld();
+    process.stderr.write(`[CHECK_HOTEL_REMOVE] ${off} collider(s) switched off for ${parts.join(' | ')}\n`);
+  }
+}
+
 /**
  * **The surface she would stand on at `(x, z)`, from `y`**: the first solid
  * straight down from one step over it — what she could step up onto from
