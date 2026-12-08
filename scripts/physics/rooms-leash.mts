@@ -158,7 +158,7 @@ for (const space of spaces) {
     console.log(`  CONTROL: ${removed} wall solid(s) taken out`);
   }
 
-  type Node = { x: number; y: number; z: number };
+  type Node = { x: number; y: number; z: number; on?: string };
   const key = (x: number, y: number, z: number): string => `${Math.round(x / CELL)},${Math.round(z / CELL)},${Math.round(y / 0.4)}`;
   let worstEdge = Infinity;
   let worstAt = '';
@@ -215,7 +215,8 @@ for (const space of spaces) {
       if (!body.grounded || body.feet.y < floorY - FALL) return; // flat-ok: an indoor plate
       const k = key(body.feet.x, body.feet.y, body.feet.z);
       if (seen.has(k)) return;
-      const reached: Node = { x: body.feet.x, y: body.feet.y, z: body.feet.z };
+      const on = body.ground ? physics.infoOf(body.ground)?.what : undefined;
+      const reached: Node = on === undefined ? { x: body.feet.x, y: body.feet.y, z: body.feet.z } : { x: body.feet.x, y: body.feet.y, z: body.feet.z, on };
       seen.set(k, reached);
       queue.push(reached);
     };
@@ -240,7 +241,12 @@ for (const space of spaces) {
     }
   }
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
-  const highest = Math.max(...[...seen.values()].map((n) => n.y - floorY));
+  const nodes = [...seen.values()];
+  const highest = Math.max(...nodes.map((n) => n.y - floorY));
+  // What she stood on highest, by name: the tops a jump got her onto.
+  const tops = new Map<string, number>();
+  for (const n of nodes) if (n.on && n.y - floorY > 0.7) tops.set(n.on, Math.max(tops.get(n.on) ?? 0, n.y - floorY)); // flat-ok: an indoor plate
+  if (tops.size > 0) console.log(`  stood over 0.7 m up on: ${[...tops].sort((a, b) => b[1] - a[1]).map(([what, h]) => `${what} ${h.toFixed(2)} m`).join('; ')}`);
   console.log(
     `  (${id}: ${seen.size} cells from (${start.x.toFixed(1)}, ${start.z.toFixed(1)}), ${walks} walks and ${jumps} jumps in ${seconds} s; ` +
       `highest stood ${highest.toFixed(2)} m over the floor; closest to the old bound ${worstEdge.toFixed(2)} m at ${worstAt})`,
