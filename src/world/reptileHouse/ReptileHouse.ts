@@ -321,7 +321,7 @@ export class ReptileHouse implements GameSystem {
       deps.anchorPlots.setPlaceholderVisible('reptileHouse', false);
     } else {
       this.frame = { x: REPTILE_FORECOURT_ORIGIN_X, z: REPTILE_FORECOURT_ORIGIN_Z, yaw: 0 };
-      buildForecourt(this.forecourtRoot, surfaces, REPTILE_FORECOURT_ORIGIN_X, REPTILE_FORECOURT_ORIGIN_Z, this.frame);
+      buildForecourt(this.forecourtRoot, collision, surfaces, REPTILE_FORECOURT_ORIGIN_X, REPTILE_FORECOURT_ORIGIN_Z, this.frame);
       this.forecourtRoot.add(this.exterior.root);
     }
     // `REPTILE_LIPS_REACH` is what the park's doormat is placed from, so hold
@@ -339,6 +339,16 @@ export class ReptileHouse implements GameSystem {
       throw new Error(`ReptileHouse: the mouth reaches ${mouthReach.toFixed(2)} m, past REPTILE_LIPS_REACH ${REPTILE_LIPS_REACH} — raise it in layout.ts`);
     }
     this.shellSolids = registerReptileShellCollision(collision, this.frame, lowDiscs, lipsReach);
+    // **The building is solid as drawn** (#891): the plinth, the greenhouse
+    // and its windows, the coil, Sunny's head with the mouth's bore through
+    // it (the door), her tail and bell, and the sign — her own triangles, so
+    // the bore stays open and the coil is somewhere a flier can land. All but
+    // the tongue: it is the doormat, lying on the paving, and it wags.
+    collision.physics.solid(
+      this.exterior.root.children.filter((part) => part !== this.exterior.tongue),
+      'mesh',
+      'reptile house',
+    );
     registerReptileRoofCollision(collision, this.frame);
     registerPlinthStep(surfaces, this.frame, reptileHousePlinthTop());
     atlas.applyTo(this.exterior.sign);

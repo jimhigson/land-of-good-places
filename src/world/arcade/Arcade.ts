@@ -142,6 +142,16 @@ export class Arcade implements GameSystem {
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('arcade', false);
     this.shellSolids = registerArcadeShellCollision(collision, this.frame);
+    // Solid as drawn (#891): the building — walls, vestibule, roof, control
+    // deck, screen — and the door frame round the way in, as their own
+    // triangles, leant to the sphere with the plot. Its glows and the chaser
+    // bulbs are light.
+    const building: Object3D[] = [];
+    exterior.root.traverse((part) => {
+      if (part.name === 'arcade-exterior-body' || part.name === 'ext-door-frame') building.push(part);
+    });
+    if (building.length !== 2) throw new Error(`Arcade: expected the exterior's body and door frame, found ${building.length}`);
+    collision.physics.solid(building, 'mesh', 'arcade');
 
     this.nameLabel = new NameLabel({ id: 'arcade-name', item: ARCADE_ENTRANCE_ZONE, kind: 'name' }, ANCHORS_BY_ID.arcade.signTitle, ANCHORS_BY_ID.arcade.accent);
     this.nameLabel.sprite.position.set(0, ARCADE_TOP_Y + 0.8, ARCADE_FRONT_Z);

@@ -120,6 +120,7 @@ export function buildReadingRoomShell(root: Group, collision: CollisionWorld, su
   floor.position.set(0, -FLOOR_THICKNESS / 2, 0);
   floor.name = 'library.floor';
   root.add(floor);
+  collision.physics.solid(floor, 'mesh', 'library floor');
   surfaces.addPlatform(
     new Plate(
       LIBRARY_FLOOR_Y,
@@ -181,6 +182,9 @@ export function buildReadingRoomShell(root: Group, collision: CollisionWorld, su
       // Hidden, not shortened: the collider below is the same either way.
       if (hidden) box.visible = false;
       (west ? westWall : root).add(box);
+      // Solid as drawn (#891), hidden or not; the doorway's posts are the
+      // frame's (`doorFrames.ts`), drawn where the south wall's ends were.
+      collision.physics.solid(box, 'box', 'library room wall');
       walls.push(
         collision.kinded('library room wall', () =>
           collision.addWall(
@@ -459,6 +463,16 @@ export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, collis
       ),
     );
   });
+  // Solid as drawn (#891): the den's floor, its three walls (the niches cut
+  // in them filled — bookshelves, not somewhere to stand), the lintel over the
+  // doorway and the two lanterns. The niches' boards, books, stars and moon
+  // are inside a wall or a relief on one.
+  collision.physics.solid(model.floor, 'mesh', 'library den floor');
+  collision.physics.solid(model.walls.west, 'box', 'den wall (west)');
+  collision.physics.solid(model.walls.north, 'box', 'den wall (north)');
+  collision.physics.solid(model.walls.south, 'box', 'den wall (south)');
+  collision.physics.solid(model.lintel, 'box', 'library lintel');
+  for (const lantern of lanterns) collision.physics.solid(lantern, 'box', 'library den lantern');
   return { model, walls: [west, north, south], lintel, books, lanterns, lanternBodies };
 }
 

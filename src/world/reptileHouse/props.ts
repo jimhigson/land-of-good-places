@@ -1,4 +1,6 @@
+import type { Object3D } from 'three';
 import type { CollisionWorld, WallCollider } from '../Collision';
+import type { SolidShape } from '../../physics/Physics';
 import {
   EXHIBIT_PLACEMENTS,
   HIDDEN_BABY_SPOTS,
@@ -130,6 +132,18 @@ export class ReptileProps {
       this.collision.toppedNarrow(topHalf, () => this.collision.addWall(ax, az, bx, bz, half, top, false, true)),
     );
     this.solids.push({ what, shape: 'wall', top, points: [a, b], radius: half, handle });
+  }
+
+  /**
+   * **What is drawn, solid as it is drawn** (#891): the physics world's solid
+   * for a prop, made from its drawing (`physics/solids.ts`) — `'hull'` for a
+   * glass case, a pot, a post, a rock; `'mesh'` for anything with an inside
+   * she walks into, under or through, or that is open at the top (an
+   * enclosure's wall, the hollow log, a bed, the grotto's rock face). Beside
+   * {@link disc} and {@link wall}, which the old engine still runs on.
+   */
+  drawn(what: string, drawing: Object3D | readonly Object3D[], shape: SolidShape): void {
+    this.collision.physics.solid(drawing, shape, what);
   }
 
   /** Throws with every solid found inside a keep-out — call once, after everything is placed. */

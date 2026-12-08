@@ -454,12 +454,18 @@ export class Library implements GameSystem {
     // The skirt runs down to the lowest ground round the plinth, and a little
     // past it, so a gap never opens under a corner the planet falls away from.
     this.skirtDepth = librarySkirtDepth(this.frame, this.plan);
-    this.parkRoot.add(createLibrarySkirt(this.skirtDepth));
+    const skirt = createLibrarySkirt(this.skirtDepth);
+    this.parkRoot.add(skirt);
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('library', false);
     this.shellSolids = registerLibraryShellCollision(collision, this.frame, this.plan);
     registerLibraryRoofCollision(collision, this.frame, this.plan);
     registerLibrarySteps(surfaces, this.frame, this.plan);
+    // Solid as drawn (#891): the whole building — plinth, steps, walls,
+    // columns, the door in its recess, entablature, pediment and roof — and
+    // the skirt under it, as they are drawn, leant to the sphere with the plot.
+    collision.physics.solid(this.exterior.root, 'mesh', 'library');
+    collision.physics.solid(skirt, 'mesh', 'library skirt');
 
     // "The Library", over the middle of the entablature, just proud of it.
     const entablature = kitBounds(['shell-entablature']);

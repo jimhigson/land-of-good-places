@@ -183,6 +183,11 @@ export class LibraryCat {
     // Two bodies, each in its own shape (see the class doc).
     this.pileCollider = props.box(CAT_PILE_SOLID, this.pileFootprint, this.pileTop, pileTop.topHalf);
     this.catCollider = props.box(CAT_SOLID, this.catFootprint, this.catTop, this.catTopHalf);
+    // Solid as drawn (#891): the pile, and the cat in her rest pose. She stays
+    // where she is; only her ears, head, tail and breath move, a few
+    // centimetres, so she is solid where she lies rather than a mover.
+    props.drawn(CAT_PILE_SOLID, this.pile.root, 'hull');
+    props.drawn(CAT_SOLID, this.cat.root, 'hull');
 
     this.hearts = new SpritePuffs(roomRoot, CAT_HEART_POOL, undefined, CAT_HEART_SCALE);
   }

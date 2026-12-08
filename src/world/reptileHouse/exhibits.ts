@@ -399,8 +399,12 @@ export class Exhibits {
     // so local +Z becomes +X.
     group.rotation.y = alongX ? 0 : Math.PI / 2;
     this.ctx.root.add(group);
+    // The case itself, not what lives in it: what the physics world's solid is made of.
+    const shell: Mesh[] = [];
     for (const name of ['rc-case-plinth', 'rc-case-rim', 'rc-case-backboard', 'rc-case-backboard-relief']) {
-      group.add(reptileCaseMesh(name));
+      const part = reptileCaseMesh(name);
+      group.add(part);
+      shell.push(part);
     }
     const half = REPTILE_CASE_HALF_DEPTH;
     const length = REPTILE_CASE_SEGMENT + 2 * half;
@@ -411,18 +415,23 @@ export class Exhibits {
     front.position.set(0, glassY, half - recess);
     front.castShadow = false;
     group.add(front);
+    shell.push(front);
     for (const side of [-1, 1] as const) {
       const end = new Mesh(new PlaneGeometry(half + 0.95 - recess, glassHeight), GLASS);
       end.position.set(side * (length / 2 - recess), glassY, (half - 0.95) / 2);
       end.rotation.y = (side * Math.PI) / 2;
       end.castShadow = false;
       group.add(end);
+      shell.push(end);
     }
     const lamp = new Sprite(new SpriteMaterial({ map: glowTexture(PALETTE.fairyWarm), transparent: true, depthWrite: false }));
     lamp.scale.setScalar(0.9);
     lamp.position.set(0, REPTILE_GLASS_TOP + 0.25, half - 0.3);
     group.add(lamp);
     this.registerShape(placement.id, shape, REPTILE_GLASS_TOP);
+    // Solid as drawn (#891): the plinth, the glass and the rim, shrink-wrapped,
+    // so the case is one closed block she leans on and nobody gets inside.
+    this.ctx.props.drawn(`${placement.id}'s enclosure`, shell, 'hull');
     return group;
   }
 
@@ -702,8 +711,14 @@ export class Exhibits {
     group.name = `enclosure:${placement.id}`;
     group.position.set(centre.x, 0, centre.z);
     this.ctx.root.add(group);
-    group.add(reptileCaseMesh(node));
+    const wall = reptileCaseMesh(node);
+    group.add(wall);
     this.registerShape(placement.id, placement.shape, REPTILE_ENCLOSURE_WALL_HEIGHT);
+    // Solid as drawn (#891): the wall, shrink-wrapped, so the ground inside
+    // is filled to the wall's top. Deliberately 'hull' and not 'mesh': the
+    // animals' ground is theirs, and an open ring 1.45 m tall is a pit she
+    // could not jump out of (her jump is 1.28 m) if she ever dropped in.
+    this.ctx.props.drawn(`${placement.id}'s enclosure`, wall, 'hull');
     return group;
   }
 
@@ -984,7 +999,9 @@ export class Exhibits {
     group.name = 'enclosure:nursery';
     group.position.set(centre.x, 0, centre.z);
     this.ctx.root.add(group);
-    group.add(reptileCaseMesh('rc-nursery-kerb'), reptileCaseMesh('rc-nursery-rail'));
+    const kerb = reptileCaseMesh('rc-nursery-kerb');
+    const rail = reptileCaseMesh('rc-nursery-rail');
+    group.add(kerb, rail);
     const glassRadius = REPTILE_NURSERY_GLASS_RADIUS;
     // Inside the rail's posts and ring by a clear margin, so no pane face
     // lies in a plane with the rail's. It rises past the rail to the guard's
@@ -1020,6 +1037,9 @@ export class Exhibits {
       [0.8, 0.09],
     ] as const;
     this.registerShape(placement.id, shape, REPTILE_NURSERY_GLASS_TOP);
+    // Solid as drawn (#891): the kerb, the rail and the glass guard round the
+    // babies, shrink-wrapped like the other enclosures — filled, never a pit.
+    this.ctx.props.drawn(`${placement.id}'s enclosure`, [kerb, rail, glass], 'hull');
     for (let i = 0; i < 12; i += 1) {
       const [length, radius] = sizes[i % 3]!;
       const angle = (i / 12) * Math.PI * 2 + 0.4;
@@ -1081,7 +1101,9 @@ export class Exhibits {
     group.name = 'enclosure:frogJar';
     group.position.set(centre.x, 0, centre.z);
     this.ctx.root.add(group);
-    group.add(reptileCaseMesh('rc-jar-base'), reptileCaseMesh('rc-jar-rim'));
+    const jarBase = reptileCaseMesh('rc-jar-base');
+    const jarRim = reptileCaseMesh('rc-jar-rim');
+    group.add(jarBase, jarRim);
     const glass = new Mesh(new CylinderGeometry(REPTILE_JAR_RADIUS, REPTILE_JAR_RADIUS, REPTILE_GLASS_TOP - REPTILE_JAR_BASE_HEIGHT, 32, 1, true), GLASS);
     glass.position.y = (REPTILE_GLASS_TOP + REPTILE_JAR_BASE_HEIGHT) / 2;
     glass.castShadow = false;
@@ -1119,6 +1141,9 @@ export class Exhibits {
     const hidden: HiddenBaby = { index: 4, snake: baby, at: { x: centre.x + hatSpot.x, z: centre.z + hatSpot.z }, restY: floor + 0.08, item: `reptile:${placement.id}`, found: false };
     this.babies.push(hidden);
     this.registerShape(placement.id, shape, REPTILE_GLASS_TOP);
+    // Solid as drawn (#891): the base, the glass and the rim, shrink-wrapped —
+    // a glass case like the wall cases.
+    this.ctx.props.drawn(`${placement.id}'s enclosure`, [jarBase, glass, jarRim], 'hull');
     let chorus = 0;
     return {
       id: placement.id,
@@ -1159,7 +1184,8 @@ export class Exhibits {
     if (shape.kind !== 'disc') throw new Error("Noodle's rock is a disc");
     const rock = createNoodleRock();
     this.ctx.root.add(rock.root);
-    this.ctx.root.add(reptileCaseMesh('rc-island-kerb'));
+    const kerb = reptileCaseMesh('rc-island-kerb');
+    this.ctx.root.add(kerb);
     this.noodle = rock;
     // A ring of big leaves round the kerb, the visible solid a jump cannot clear.
     const leaves = [...Array(14)].map((_, i) => {
@@ -1169,6 +1195,11 @@ export class Exhibits {
     }).filter((leaf) => !(leaf.x > 1.4 && leaf.z > 1.4));
     this.ctx.root.add(...instancedPlant('rp-monstera-leaf', leaves), ...instancedPlant('rp-monstera-stalk', leaves));
     this.registerShape(placement.id, shape, 2.4);
+    // Solid as drawn (#891): the island's kerb, the mound and burrow, and
+    // Noodle's coil — it breathes, a hair of scale, so it is solid where it
+    // rests. Her head lifts and turns to look at a child: a moving thing,
+    // left for the movers (#891 step 5), with the snout's disc below.
+    this.ctx.props.drawn(`${placement.id}'s enclosure`, [kerb, ...rock.root.children.filter((part) => part !== rock.head)], 'mesh');
     // Her snout reaches past the kerb's collider: one small disc under it,
     // from the measured reach rather than a typed number.
     const over = rock.snoutReach - REPTILE_ISLAND_COLLIDER_RADIUS;
@@ -1232,6 +1263,7 @@ export class Exhibits {
       group.rotation.y = index * 1.3;
       group.add(reptileCaseMesh('rc-pier-post'), reptileCaseMesh('rc-pier-vine'));
       this.ctx.root.add(group);
+      this.ctx.props.drawn(`pier post ${index}`, group, 'hull');
       // To the top of the post and the vine round it, measured off the kit.
       this.ctx.props.disc(`pier post ${index}`, post.x, post.z, REPTILE_PIER_POST_RADIUS, Math.max(reptileCaseTop('rc-pier-post'), reptileCaseTop('rc-pier-vine')));
     }
@@ -1241,8 +1273,12 @@ export class Exhibits {
   private buildHollowLog(): void {
     const log = new Group();
     log.position.set(REPTILE_LOG_CENTRE_X, 0, 0);
-    log.add(reptilePlantMesh('rp-log-hollow'), reptilePlantMesh('rp-log-knothole'));
+    const hollow = reptilePlantMesh('rp-log-hollow');
+    const knot = reptilePlantMesh('rp-log-knothole');
+    log.add(hollow, knot);
     this.ctx.root.add(log);
+    // Solid as drawn (#891): its own triangles, so she walks through the bore.
+    this.ctx.props.drawn('the hollow log', [hollow, knot], 'mesh');
     const half = REPTILE_LOG_LENGTH / 2;
     const wallZ = REPTILE_LOG_INNER_RADIUS + 0.3;
     for (const side of [-1, 1] as const) {
@@ -1277,8 +1313,13 @@ export class Exhibits {
     const group = new Group();
     group.position.set(GROTTO_ROCK.x, 0, GROTTO_ROCK.z);
     group.rotation.y = (GROTTO_ROCK_YAW * Math.PI) / 180;
-    group.add(reptileCaseMesh('rc-grotto-rock'), reptileCaseMesh('rc-grotto-moss'));
+    const rock = reptileCaseMesh('rc-grotto-rock');
+    const moss = reptileCaseMesh('rc-grotto-moss');
+    group.add(rock, moss);
     this.ctx.root.add(group);
+    // Solid as drawn (#891): the rock face and its moss, basin and all — the
+    // old engine had no solid of its own here, the bed it stands in stood for it.
+    this.ctx.props.drawn('the grotto rock', [rock, moss], 'mesh');
     // The pool basin and the waterfall lip, where the kit puts them (local).
     const basinX = GROTTO_BASIN.x;
     const basinZ = GROTTO_BASIN.z;
@@ -1308,6 +1349,8 @@ export class Exhibits {
     group.add(soil);
     group.add(...instancedPlant('rp-banana-leaf', [0, 1, 2].map((i) => ({ x: 0, y: 0.88, z: 0, yaw: i * 2.1 + 0.5, scale: 1.2 }))));
     this.ctx.props.disc('the foyer pot', FOYER_POT.x, FOYER_POT.z, FOYER_POT_RADIUS, 2.4);
+    // Solid as drawn (#891): the pot, not the leaves over it.
+    this.ctx.props.drawn('the foyer pot', pot, 'hull');
     const baby = createSnake({ length: 0.3, radius: 0.05, colourway: 'rainbow', seed: 1700, pool: this.ctx.babies });
     baby.root.position.set(0.1, 0.75, 0.25);
     baby.root.rotation.y = 0.3;

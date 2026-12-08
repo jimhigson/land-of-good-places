@@ -105,6 +105,11 @@ export function placeClawMachine(roomRoot: Group, collision: CollisionWorld): Cl
       true,
     ),
   );
+  // Solid as drawn (#891): the cabinet, glass box and all, as one box in its
+  // own frame. The claw, its rail, carriage and cable, the stick, the button
+  // and the chute's flap move, and are left for the movers (step 5); every
+  // one of them is inside this box.
+  collision.physics.solid(model.body, 'box', 'arcade claw machine');
   return { model, placed, collider };
 }
 

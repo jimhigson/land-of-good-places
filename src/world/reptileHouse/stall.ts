@@ -141,6 +141,18 @@ export class ReptileStall {
     // an edge and not a ledge — it was the stair from the counter onto the
     // planting beds (`check:solids`, 17 Oct 2026).
     ctx.props.wall('the stall back panel', local(-COUNTER_HALF_WIDTH, BACK_PANEL_Z), local(COUNTER_HALF_WIDTH, BACK_PANEL_Z), 0.3, BACK_PANEL_HEIGHT, BACK_PANEL_THICKNESS / 2);
+    // Solid as drawn (#891): the counter with its plank, the back panel and
+    // the shelf, each a box; the awning and its posts as drawn, over her head
+    // when she jumps onto the counter. The keeper, the stock and the snake on
+    // the awning are not.
+    ctx.props.drawn('the stall counter', [counter, top], 'box');
+    ctx.props.drawn('the stall back panel', back, 'box');
+    ctx.props.drawn('the stall shelf', shelf, 'box');
+    ctx.props.drawn(
+      'the stall awning',
+      dressing.root.children.filter((part) => part.name === 'rs-awning' || part.name === 'rs-awning-posts'),
+      'mesh',
+    );
 
     // The Noodle-o-meter.
     const meter = createNoodleMeter();
@@ -153,6 +165,7 @@ export class ReptileStall {
     this.meterGroup = meterGroup;
     ctx.atlas.applyTo(meter.board);
     ctx.props.disc('the Noodle-o-meter', METER_POSITION.x, METER_POSITION.z, meter.baseRadius, meter.height);
+    ctx.props.drawn('the Noodle-o-meter', meter.root, 'hull');
 
     const nursery = EXHIBIT_PLACEMENTS.find((exhibit) => exhibit.id === 'nursery');
     if (!nursery) throw new Error('Reptile House: no nursery placement for the adoption stand');

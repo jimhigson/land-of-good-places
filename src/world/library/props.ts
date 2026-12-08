@@ -1,5 +1,6 @@
-import type { Object3D } from 'three';
+import type { InstancedMesh, Object3D } from 'three';
 import type { BoxCollider, CollisionWorld, WallCollider } from '../Collision';
+import type { SolidShape } from '../../physics/Physics';
 import { FOOT_HALF_WIDTH } from '../measuredTop';
 import { BUILDING_STEP_UP } from '../../core/constants';
 import { visiblePoints } from '../../art/style/measure';
@@ -235,6 +236,22 @@ export class LibraryProps {
     if (Number.isNaN(topHalf) || topHalf >= FOOT_HALF_WIDTH) this.standables.push({ what, top, footprint, handle });
     this.solids.push({ what, shape: 'box', top, points: corners, radius: 0, handle });
     return [handle];
+  }
+
+  /**
+   * **What is drawn, solid as it is drawn** (#891): the physics world's solid
+   * for a piece, made from its drawing (`physics/solids.ts`) — `'box'` for a
+   * bookcase, the desk, a wall; `'hull'` for a lamp, a table, a cushion, the
+   * cat; `'mesh'` for a floor or a chair she sits in. Beside {@link disc},
+   * {@link wall} and {@link box}, which the old engine still runs on.
+   */
+  drawn(what: string, drawing: Object3D | readonly Object3D[], shape: SolidShape): void {
+    this.collision.physics.solid(drawing, shape, what);
+  }
+
+  /** {@link drawn} for one instance of an instanced drawing (a wall bookcase among twelve). */
+  drawnInstance(what: string, drawing: InstancedMesh, index: number, shape: SolidShape): void {
+    this.collision.physics.solidInstances(drawing, shape, what, [index]);
   }
 
   /**
