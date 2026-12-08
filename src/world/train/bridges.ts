@@ -275,6 +275,8 @@ export interface BuiltBridges {
   readonly bridges: readonly Bridge[];
   /** One height-varying platform per bridge, for `WalkSurfaces.addPlatform`. */
   readonly platforms: readonly MovingPlatform[];
+  /** Every bridge's drawn model, bent onto its crossing: deck, ramps, parapets, arch and abutments in one mesh. */
+  readonly shells: readonly Mesh[];
   /** Every parapet/spandrel wall, ready for `collision.addWall`. */
   readonly guardRails: readonly BridgeWall[];
   /** Every bridge's tunnel masonry — vault slices and abutment faces — ready for `collision.addBox`. */
@@ -338,6 +340,7 @@ export function buildBridges(
   group.name = 'railway-bridges';
   const bridges: Bridge[] = [];
   const platforms: MovingPlatform[] = [];
+  const shells: Mesh[] = [];
   const guardRails: BridgeWall[] = [];
   const vaults: BridgeVault[] = [];
   const forget: (() => void)[] = [];
@@ -364,6 +367,7 @@ export function buildBridges(
     const built = buildOneBridge(crossing, footprint);
     bridges.push(built.bridge);
     platforms.push(built.platform);
+    shells.push(built.shell);
     guardRails.push(...built.walls);
     vaults.push(...built.vaults);
     forget.push(built.forgetLevels);
@@ -373,7 +377,7 @@ export function buildBridges(
   const forgetLevels = (): void => {
     for (const f of forget.splice(0)) f();
   };
-  return { group, bridges, platforms, guardRails, vaults, forgetLevels };
+  return { group, bridges, platforms, shells, guardRails, vaults, forgetLevels };
 }
 
 /** Length of one parapet collision wall segment, metres. */
@@ -386,6 +390,7 @@ const ABUTMENT_FACE = 0.3;
 interface OneBridge {
   readonly bridge: Bridge;
   readonly platform: MovingPlatform;
+  readonly shell: Mesh;
   readonly walls: BridgeWall[];
   readonly vaults: BridgeVault[];
   readonly group: Group;
@@ -648,5 +653,5 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
     },
   };
 
-  return { bridge, platform, walls, vaults, group: bridgeGroup, forgetLevels };
+  return { bridge, platform, shell, walls, vaults, group: bridgeGroup, forgetLevels };
 }
