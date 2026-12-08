@@ -533,32 +533,48 @@ if (!blockedAt(chairX, chairZ)) {
 // 76 infinite pillars.
 //
 // **Since #891, asked of the physics world**, where a solid's top and its
-// sides are one shape and cannot fight: "standable" is her body fitting,
-// stood on its top, within {@link ON_TOP_REACH} of its middle
-// (`Physics.standingSpot` — how most games find a spot to put a character
-// down); and the pillar sweep reads every prop solid's real top, straight
-// down from over its room's walls.
+// sides are one shape and cannot fight: "standable" is her body, dropped onto
+// the prop anywhere within {@link ON_TOP_REACH} of its middle (`Physics.floorBelow`
+// — how most games put a character down), coming to rest on that prop's own
+// solid at its top, clear of everything; and the pillar sweep reads every
+// prop solid's real top off its own shape. The first spot a ring search finds
+// is not enough: at a sofa's middle her body rests on its back's edge.
 
 /** How far from a prop's middle a spot on its top is looked for: a sofa's seat is in front of its back. */
 const ON_TOP_REACH = 0.8;
 
-/** Where her body fits standing on the top at `top`, near `(x, z)` — or `null`. */
-function spotOnTop(x: number, top: number, z: number): { x: number; y: number; z: number } | null {
-  const spot = physics.standingSpot(HER, x, top, z, ON_TOP_REACH, { people: false }, 0.1);
-  return spot && Math.abs(spot.y - top) <= 0.1 ? spot : null;
+/**
+ * Where her body, dropped from over it, comes to rest standing on the solid
+ * `kind` near `(x, z)` with her feet from `top` to `top + over` — or `null`.
+ * Asked every 0.1 m out to {@link ON_TOP_REACH}, nearest first.
+ */
+function spotOnTop(x: number, top: number, z: number, kind: string, over = 0.1): { x: number; y: number; z: number } | null {
+  for (let ring = 0; ring <= ON_TOP_REACH + 1e-9; ring += 0.1) {
+    const samples = ring === 0 ? 1 : Math.max(8, Math.round((ring * Math.PI * 2) / 0.1));
+    for (let i = 0; i < samples; i += 1) {
+      const angle = (i / samples) * Math.PI * 2;
+      const ax = x + Math.cos(angle) * ring;
+      const az = z + Math.sin(angle) * ring;
+      const landed = physics.floorBelow(HER, ax, top + over + 0.5, az, over + 0.6, { people: false });
+      if (!landed || landed.y < top - 0.05 || landed.y > top + over) continue;
+      const under = physics.groundBelow(ax, landed.y + 0.05, az, 0.3, { people: false });
+      if (under && physics.infoOf(under.collider)?.what === kind) return landed;
+    }
+  }
+  return null;
 }
 
-const mustBeMountable: readonly [string, number, number, number][] = [
-  ['a lobby sofa', LOBBY.originX + 5.9, LOBBY.originZ + 4.8 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT, SOFA_SEAT_TOP],
-  ['the buffet counter', BREAKFAST.originX + 1.5, BREAKFAST.originZ - 7.4, BUFFET_TOP],
-  ['a breakfast table', BREAKFAST.originX - 6.4, BREAKFAST.originZ + 6.2, 0.74],
+const mustBeMountable: readonly [string, number, number, number, string][] = [
+  ['a lobby sofa', LOBBY.originX + 5.9, LOBBY.originZ + 4.8 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT, SOFA_SEAT_TOP, 'hotel.sofa'],
+  ['the buffet counter', BREAKFAST.originX + 1.5, BREAKFAST.originZ - 7.4, BUFFET_TOP, 'hotel.buffet'],
+  ['a breakfast table', BREAKFAST.originX - 6.4, BREAKFAST.originZ + 6.2, 0.74, 'hotel.breakfastTable'],
   // Not a Floor 50 pet plinth, any more: a pet stands on its middle, and no
   // child fits beside one (her radius and the slimmest pet's reach, the
   // bunny's 0.46 m, are more than the plinth's 0.95), so its top was only ever
   // reached by standing inside the pet (review of #801). Probe 34 walks and
   // hops at every statue and holds her out of it.
 ];
-for (const [what, x, z, top] of mustBeMountable) {
+for (const [what, x, z, top, kind] of mustBeMountable) {
   const surface = floorAt(x, z, top);
   if (Math.abs(surface - top) > 0.05) {
     problems.push(
@@ -566,7 +582,7 @@ for (const [what, x, z, top] of mustBeMountable) {
         `she would land on air, or sink into it`,
     );
   }
-  if (!spotOnTop(x, top, z)) {
+  if (!spotOnTop(x, top, z, kind)) {
     problems.push(
       `${what} has nowhere on its ${top.toFixed(2)} m top her body fits standing, within ` +
         `${ON_TOP_REACH} m of its middle — she can jump over it but never onto it`,
@@ -617,15 +633,37 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
   if (!blockedAt(x, z)) {
     problems.push(`${what} is not solid — a child on the floor walks straight through it (see world/hotel/place.ts)`);
   }
-  if (!spotOnTop(x, BED_MATTRESS_TOP, z)) {
-    problems.push(`${what} has nowhere on its mattress her body fits standing — she can never be on it`);
+  // **On the bed is on its drawn top** (#891): the bed's solid is its
+  // drawing, bedding and all — the duvet and pillows stand over the
+  // mattress's `BED_MATTRESS_TOP` — so she is on the bed with her feet
+  // anywhere from the mattress up to the bed solid's own top.
+  const bedSolid = hotel.propSolids
+    .filter((prop) => prop.what === 'hotel.bed' && prop.solid.collider)
+    .map((prop) => colliderBounds(prop.solid.collider!))
+    .find((bounds) => bounds !== null && x >= bounds.min.x && x <= bounds.max.x && z >= bounds.min.z && z <= bounds.max.z);
+  if (!bedSolid) {
+    problems.push(`${what} has no 'hotel.bed' solid over its spot at (${spot[0]}, ${spot[1]}) — the bed is not solid as drawn`);
+  } else if (!spotOnTop(x, BED_MATTRESS_TOP, z, 'hotel.bed', bedSolid.max.y - BED_MATTRESS_TOP + 0.02)) {
+    problems.push(
+      `${what} has nowhere on it her body fits standing, feet from its ${BED_MATTRESS_TOP} m mattress to its ` +
+        `${bedSolid.max.y.toFixed(2)} m drawn top — she can never be on it`,
+    );
   }
   // Walked up onto from the floor at its foot, as she walks up onto it: her
   // own body, a stride a frame, from a body's length past its foot to its middle.
   const fromZ = z + SUITE_BED_HALF_Z + PLAYER_RADIUS + 0.6;
   const onIt = walker.march({ x, y: 0, z: fromZ }, { x, z }, 0.1, fromZ - z);
   const top = onIt.y;
-  if (top < BED_MATTRESS_TOP - 0.05) problems.push(`${what} has no top she can step up onto from the floor — walked at it from its foot, her feet come to rest at ${top.toFixed(2)} m`);
+  if (top < BED_MATTRESS_TOP - 0.05) {
+    // What stops her, in numbers: the drawn bed's top along her way in, and whether a hop does what the walk cannot.
+    const rises = [0.9, 0.6, 0.3, 0].map((dz) => floorAt(x, z + dz, 1).toFixed(2));
+    const hopped = walker.march({ x, y: 0, z: fromZ }, { x, z }, 0.1, fromZ - z, { jump: true });
+    problems.push(
+      `${what} has no top she can step up onto from the floor — walked at it from its foot, her feet come to rest at ${top.toFixed(2)} m; ` +
+        `the bed's solid stands ${rises.join(', ')} m at 0.9, 0.6, 0.3 and 0 m in from its foot's middle, against her ` +
+        `${BUILDING_STEP_UP} m step (a hop at it ${hopped.y >= BED_MATTRESS_TOP - 0.05 ? `lands her on it at ${hopped.y.toFixed(2)} m` : `ends at ${hopped.y.toFixed(2)} m`})`,
+    );
+  }
   if (BED_MATTRESS_TOP > BUILDING_STEP_UP) {
     problems.push(`${what}'s mattress is ${BED_MATTRESS_TOP.toFixed(2)} m, past one ${BUILDING_STEP_UP} m step — she can no longer walk up onto it`);
   }
@@ -971,11 +1009,15 @@ if (!mezzanine) {
   // still holds off-axis.
   {
     const AXIS_X = LOBBY.originX + LOBBY_HALL_DOOR_X;
+    // Her body is asked for 2 m more than the walk: a body steps and settles
+    // on its way and comes up a few centimetres short of a distance asked to
+    // the centimetre (measured: 0.87 m short over 26.2 m with nothing in the
+    // way, touching only the floor). The north wall ends the walk anyway.
     const probe = walker.march(
       { x: AXIS_X, y: 0, z: LOBBY.originZ + 2 },
       { x: AXIS_X, z: LOBBY.originZ - LOBBY.halfZ + 1.2 },
       0.05,
-      2 - (-LOBBY.halfZ + 1.2),
+      2 - (-LOBBY.halfZ + 1.2) + 2,
     );
     const reachedZ = probe.z - LOBBY.originZ;
     if (reachedZ > -LOBBY.halfZ + 2.0) {
