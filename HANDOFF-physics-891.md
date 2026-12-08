@@ -127,7 +127,7 @@ slice (her walking on Rapier), and its preview grows at each milestone.
   sliding (`slide/SlideBody.ts`): gravity, rub μ 0.05, air 0.015/m, and she
   pushes herself along below 4 m/s (Jim: "self-propelled under a certain
   speed"; no remodel; bank only if she comes off on any park). Measured on
-  all 16 parks (`scripts/physics/slide-lab.mts`, `LGP_SEED=n`): never comes
+  all 16 parks (`scripts/physics/slide-ride.mts`, `LGP_SEED=n`): never comes
   off; top speeds 6.9-8.8 m/s; 10.8-19.6 s a ride. The chute is solid
   (`'smooth'` trimesh). Lamps/fairy poles stood through the chute on parks
   0 4 10 11 12 13 15: they now ask `slide/chuteClear.ts`; procgen invariant
