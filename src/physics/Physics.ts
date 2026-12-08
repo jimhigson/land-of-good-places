@@ -558,14 +558,22 @@ export class Physics {
    * there**: the floor straight down from `climb` over `y`, no further than
    * `climb` under it, no steeper than `steepest` degrees — and the body stood
    * on it, its rounded bottom resting on the floor's slope a skin clear (as a
-   * character controller leaves it), clear of everything else. Its feet and
-   * the floor, or `null` when there is no such floor or the body does not fit.
+   * character controller leaves it), touching nothing. Its feet and the
+   * floor, or `null` when there is no such floor or the body does not fit.
+   *
+   * **Touching nothing, not clear by a skin** ({@link standsClear}): a floor
+   * is not flat under a whole body — terrain rises a millimetre or two across
+   * a child's width — and a body a skin over the floor under its middle was
+   * within most of a skin of it on one point in forty of the park's open
+   * ground for her width (`scripts/physics/park-map-reach.mts`, 8 Dec 2026).
+   * A body let down instead (a shape cast) is exact, and costs twice the ray
+   * (11 µs against 6: ~160 µs a frame for the crowd).
    *
    * The question a body walking open ground asks instead of a sweep: a ray
-   * and one "is it clear?" (`scripts/physics/crowd-lab3.mts`: about 7 µs on
-   * the park's ground, against ~90 for a controller's move). Anything it
-   * cannot answer yes to — a kerb, a wall, somebody in the way, a drop — is
-   * the controller's.
+   * and one "does it touch anything?" (`scripts/physics/crowd-lab3.mts`:
+   * about 7 µs on the park's ground, against ~90 for a controller's move).
+   * Anything it cannot answer yes to — a kerb, a wall, somebody in the way, a
+   * drop — is the controller's.
    */
   restsAt(
     shape: BodyShape,
@@ -599,8 +607,21 @@ export class Physics {
     const fx = x + up.x * along;
     const fy = y + up.y * along;
     const fz = z + up.z * along;
-    if (!this.standsClear(shape, fx, fy, fz, asking)) return null;
-    return { x: fx, y: fy, z: fz, floor: hit.collider };
+    this.standAt(shape, fx, fy, fz);
+    let touches = false;
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      this.bodyOf(shape).capsule,
+      () => {
+        touches = true;
+        return false;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    return touches ? null : { x: fx, y: fy, z: fz, floor: hit.collider };
   }
 
   /** Frees the engine's memory. The world cannot be used afterwards. */

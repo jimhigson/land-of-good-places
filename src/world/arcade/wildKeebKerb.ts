@@ -1,4 +1,3 @@
-import { Vector3 } from 'three';
 import type { CollisionWorld } from '../Collision';
 import type { WildHabitat } from '../building/WildPets';
 import { ownsKeebKerb } from '../building/shops/keebKerbPet';
@@ -21,9 +20,9 @@ import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, 
  * - **It keeps off everything solid and everywhere she must stand**: every run
  *   it considers is asked of the room's plan ({@link arcadeFloorClear}: the
  *   cabinets, the claw machine, the doorway, every spot in `arcadeStandSpots`,
- *   the claw machine's own among them) and of the live
- *   `CollisionWorld`, so a solid added to the room later is kept off without
- *   anybody remembering to say so here.
+ *   the claw machine's own among them) and of the live physics world, so a
+ *   solid added to the room later is kept off without anybody remembering to
+ *   say so here.
  */
 
 /** The floor's lattice the creature chooses destinations from, metres apart. */
@@ -38,12 +37,20 @@ const RUN_STEP = 0.2;
  */
 const RUN_MARGIN = 0.02;
 /**
- * How tall a body the collision world is asked about, metres. Keeb-Kerb stands
+ * How tall a body the physics world is asked about, metres. Keeb-Kerb stands
  * 1.033 m (`sizeKeebKerb`: the width cap makes it shorter than the standard
  * 1.46 m); asking to 1.5 m, over every pet's standard height, keeps it off a
  * low shelf it would fit under too, so the room never relies on its cap.
  */
 const CREATURE_HEIGHT = 1.5;
+/**
+ * **How far over the floor its body is asked about from**, metres. The room's
+ * floor carries its confetti 2 cm proud, in the same bake as the floor (the
+ * shell, `arcadeRoomAssets.ts`): underfoot that is paint, not something in its
+ * way, and a body asked about from the floor itself is in it. Nothing else
+ * stands lower than the cabinets' plinths.
+ */
+const OVER_THE_CONFETTI = 0.04;
 
 /** Every lattice point on the room's floor that a body of no size could stand on: the cells a run may end at. */
 function floorCells(): { x: number; z: number }[] {
@@ -56,10 +63,6 @@ function floorCells(): { x: number; z: number }[] {
   return cells;
 }
 
-/**
- * The arcade room as a habitat, asking `collision` — the park's one collision
- * world, which holds the room's walls and cabinets once it is furnished.
- */
 /** The last failure {@link askForWildKeebKerb} reported, so a retry window's repeats say it once. */
 let reportedFailure: unknown = null;
 
@@ -79,12 +82,16 @@ export function askForWildKeebKerb(): void {
   });
 }
 
+/**
+ * The arcade room as a habitat, asking the physics world — which holds the
+ * room's walls and cabinets once it is furnished — whether a creature's body
+ * stands clear on its floor (people aside: they move).
+ */
 export function arcadeHabitat(collision: CollisionWorld): WildHabitat {
-  const probe = new Vector3();
+  const physics = collision.physics;
   const clearAt = (x: number, z: number, radius: number): boolean => {
     if (!arcadeFloorClear(x, z, radius)) return false;
-    probe.set(ARCADE_ORIGIN_X + x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + z);
-    return collision.deepestSolidOverlap(probe, radius, 0, undefined, CREATURE_HEIGHT) === 0;
+    return physics.standsClear({ radius, height: CREATURE_HEIGHT }, ARCADE_ORIGIN_X + x, ARCADE_FLOOR_Y + OVER_THE_CONFETTI, ARCADE_ORIGIN_Z + z, { people: false });
   };
   return {
     name: 'arcade',
