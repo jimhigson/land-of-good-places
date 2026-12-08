@@ -19,7 +19,12 @@ import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
 
 /**
  * `entities/movement/gravity.ts` — the one owner of how a mover leaves the
- * ground and comes back to it on the sphere, and of the walk's chart metric.
+ * ground and comes back to it on the sphere, and of the walk's chart metric,
+ * **for the crowd** (`NpcCharacter`). Not the player's any more (#891): she
+ * stands on her body (`physics/CharacterBody`) and nothing here moves her, so
+ * where a case below says "she" or "her", read the mover — an NPC — it now
+ * serves. Her own hop and walk on the planet are measured on her body by
+ * `check:radial-hop`, `check:walk-metric` and `test/collision/hopDownhill`.
  *
  * Every case runs against plain geometry: the bare sphere (no waves), where the
  * right answer is worked out from the planet's centre, with the park's origin

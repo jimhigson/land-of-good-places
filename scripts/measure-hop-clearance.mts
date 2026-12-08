@@ -1,312 +1,332 @@
 /**
- * **How tall a wall does the jump actually carry the player over?**
- *
- * This is where `Collision.ts`'s `MAX_AUTO_HOP_HEIGHT` and
- * `measuredHopCeiling()` come from. They are measurements, not algebra: run
- * this again if `JUMP_SPEED`, `GRAVITY`, `PLAYER_RADIUS`, `PLAYER_MAX_SPEED`,
- * `PLAYER_ACCELERATION`, `AUTO_HOP_LOOKAHEAD` or `JUMP_CLEARANCE_GRACE` moves —
- * `CollisionWorld.checkHoppableColliders` shouts at boot if the apex has moved
- * and nobody did.
+ * **What does she walk up, and what does her jump carry her over?** Measured
+ * on the real `Player`, on her body, with nothing done for her.
  *
  * ```
- * node \
- *      --import ./scripts/ts-extension-resolver-register.mjs \
- *      scripts/measure-hop-clearance.mts
+ * pnpm run check:hop-clearance
  * ```
  *
- * It drives the **real** `CollisionWorld` — not a model of one — through
- * `scripts/playerSim.mts`, the single shared copy of `Player.update`'s
- * movement integration. (That copy used to live here; it moved out when
- * `measure-wall-tunnelling.mts` needed the same walking girl, because two
- * copies of an integration are two copies to keep faithful.)
+ * Since #891 there is no auto-hop: a child walking at a wall is stopped by it
+ * unless it is no taller than her step (`BUILDING_STEP_UP`, the controller's
+ * own `stepHeight`), and anything taller is a jump, pressed. Each measurement
+ * drives the real `Player` (`scripts/realPlayer.mts`: her own `update`, her
+ * `CharacterBody`, the world stepped every frame as `Game.tick` steps it) on
+ * the planet's ground at the park's middle, at a wall stood on the planet's
+ * up (`lib/plantedBox.mts`) whose top is measured from the floor she walks on
+ * at its face. Over means her middle past the far face, within the wall's
+ * length — over the top, or onto it and off the far side; slid round its end
+ * is not over. There is no "popped" any more: her body is never inside a wall
+ * to be pushed out of one.
  *
- * Three outcomes are distinguished, and the distinction is the whole point:
- * **clean** (flew the footprint untouched), **popped** (fell back inside the
- * footprint, the wall went solid under her and ejected her out the far side —
- * she gets across, but by glitch, and a route must never plan on one) and
- * **stuck** (never released at all: pinned against the face, landing and
- * auto-hopping forever). `MAX_AUTO_HOP_HEIGHT` is set from the *clean* column.
+ * 1. **The apex.** A standing hop at 12–144 fps. Her body integrates gravity
+ *    exactly, so the peak — her height on any rising frame plus the rise her
+ *    speed still holds — must be `MEASURED_HOP_APEX`, the number
+ *    `Collision.ts`'s hop ceilings were measured against, to within its own
+ *    `HOP_APEX_TOLERANCE`, at every frame rate.
+ * 2. **The step.** Walking at a wall, no jump, the stick held for 4 s, at 12,
+ *    30 and 60 fps, walking and sprinting, square on and at 40°: every wall
+ *    up to her step must be climbed and gone over, and none from her step and
+ *    2 cm to 1.2 m. Scanned, not bisected: nothing promises the answer is
+ *    monotone, and on 8 Dec 2026 it was not.
+ * 3. **The jump.** For each wall thickness the park builds a hoppable wall at
+ *    (`HOPPABLE_WALL_HALF_THICKNESSES`) and one either side, at the same frame
+ *    rates, gaits and angles: every wall from her step to what the router
+ *    promises — `NavGrid` plans a hop over anything up to the taller of
+ *    `MAX_AUTO_HOP_HEIGHT` and `measuredHopCeiling` for the crossing — must
+ *    be got over by a well-timed jump (pressed at seven distances around the
+ *    one that puts her apex over the wall's middle; the best taken, as a
+ *    child who times it). And, measured but not asserted, the tallest wall a
+ *    jump gets her onto: her body steps up mid-air too, so it is her apex and
+ *    a step, not her apex.
+ *
+ * ## Proved red (8 Dec 2026)
+ *
+ * With `JUMP_SPEED` 3.0 (apex 0.2647 m): the apex fails at every frame rate
+ * and 24 of the 60 jump rows refuse walls under the router's promise; exit 1.
+ * Unmutated, the step clause is red on `CharacterBody` itself — see
+ * `HANDOFF-physics-891-player.md` / the #891 hops report: on the planet's up
+ * she walks onto walls of 0.645–0.805 m without jumping (pressed against the
+ * face, her footing is taken from the wall and the step is measured from
+ * there), and at 40° refuses one of exactly 0.62 m.
  */
-import { circleBoundary } from '../src/world/boundary.ts';
+import { CollisionWorld, HOP_APEX_TOLERANCE, MAX_AUTO_HOP_HEIGHT, MEASURED_HOP_APEX, measuredHopCeiling } from '../src/world/Collision.ts';
 import {
-  CollisionWorld,
-  HOP_APEX_TOLERANCE,
-  MAX_AUTO_HOP_HEIGHT,
-  MEASURED_HOP_APEX,
-  measuredHopCeiling,
-} from '../src/world/Collision.ts';
-import { HOPPABLE_WALL_HALF_THICKNESSES, PLAYER_RADIUS } from '../src/core/constants.ts';
-import { GRAVITY, JUMP_APEX_HEIGHT, JUMP_SPEED, SimPlayer } from './playerSim.mts';
+  BUILDING_STEP_UP,
+  GRAVITY,
+  HOPPABLE_WALL_HALF_THICKNESSES,
+  JUMP_SPEED,
+  PLAYER_MAX_SPEED,
+  PLAYER_RADIUS,
+  PLAYER_SPRINT_MULTIPLIER,
+} from '../src/core/constants.ts';
+import { JUMP_APEX_HEIGHT } from '../src/entities/Player.ts';
+import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
+import type { Collider } from '../src/physics/Physics.ts';
+import { planetRadiusAt, terrainHeight } from '../src/world/terrain.ts';
+import { RealPlayer, layTerrainGround } from './realPlayer.mts';
+import { inBoxFrame, plantBox } from './lib/plantedBox.mts';
 
-interface Options {
-  topHeight: number;
-  halfThickness: number;
-  dt: number;
-  sprint: boolean;
-  phase: number;
-  approachAngle: number;
-}
+const note = (line: string): void => process.stderr.write(`${line}\n`);
+const problems: string[] = [];
 
-type Outcome = 'clean' | 'popped' | 'stuck';
+/** How far either side of the wall's middle the laid ground goes, metres. */
+const GROUND_REACH = 12;
+/** How far along her path from the wall's middle she starts, metres: room to reach a sprint and take off early. */
+const RUN_UP = 8;
+/** The wall's length: long enough for a 40° approach, short enough that the planet does not drop from under its ends. */
+const WALL_HALF_LENGTH = 7;
 
-/** Walks a simulated player at one long wall lying along x at z = 0. */
-function attempt(o: Options): Outcome {
-  const collision = new CollisionWorld();
-  collision.setPlayBounds(circleBoundary(100000));
-  collision.addWall(-5000, 0, 5000, 0, o.halfThickness, o.topHeight, true);
+/** One world per measurement row: the ground, and a wall swapped in per attempt. */
+class Rig {
+  readonly collision = new CollisionWorld();
+  readonly her: RealPlayer;
+  private wall: Collider | null = null;
+  halfThickness = 0;
 
-  const face = o.halfThickness + PLAYER_RADIUS;
-
-  // `CollisionWorld.wouldAutoHopClear` deliberately is *not* used here. It
-  // consults `autoHopClears`, i.e. the very ceiling this script exists to
-  // measure, so asking it would only confirm the policy back to us. The probe
-  // below is the same lookahead geometry with the policy removed: fire at the
-  // wall whatever its height, and find out where the flight fails.
-  const player = new SimPlayer(collision, { hopProbe: (probe) => Math.abs(probe.z) < face });
-  player.position.set(0, 0, -6);
-
-  const angle = (o.approachAngle * Math.PI) / 180;
-  const dirX = Math.sin(angle);
-  const dirZ = Math.cos(angle);
-
-  /** Set if the wall ever pushed her while she was inside its footprint. */
-  let shoved = false;
-
-  let time = 0;
-  let first = true;
-  while (time < 20) {
-    const dt = first ? o.dt * (1 - o.phase) : o.dt;
-    first = false;
-    time += dt;
-
-    player.step(dt, dirX, dirZ, o.sprint);
-
-    // Inside the footprint (not merely resting against the near face) and
-    // still being pushed: the wall went solid under her mid-flight.
-    if (player.corrected && player.position.z > -face + 1e-6) shoved = true;
-
-    if (player.position.z > face + 0.05) return shoved ? 'popped' : 'clean';
+  constructor() {
+    layTerrainGround(this.collision, -GROUND_REACH, GROUND_REACH, -GROUND_REACH, GROUND_REACH, 0.25);
+    this.her = new RealPlayer(this.collision, 0, -RUN_UP);
   }
-  return 'stuck';
-}
 
-/**
- * How finely {@link highest} resolves a threshold. It returns `lo`, the tallest
- * wall it *proved* flyable, so a measurement is a lower bound on the truth
- * understated by up to this much — which is why the assertions below compare
- * against it. Anything finer is quantisation, not the game: at half=0.15 the
- * fitted `measuredHopCeiling()` line sits 0.4 mm *above* the measurement —
- * both read 1.112 m to 3 dp — which is less than one bisection step, so a
- * strict `>` comparison there would fail on the grid the measurement is
- * quantised to rather than on anything about the jump.
- */
-const BISECTION_RESOLUTION = 0.001;
-
-/** Highest wall (to 1 mm) cleanly flown over under every timing phase swept. */
-function highest(base: Omit<Options, 'topHeight' | 'phase'>, accept: Outcome[]): number {
-  const phases = [0, 0.13, 0.29, 0.41, 0.57, 0.71, 0.89];
-  const ok = (h: number): boolean =>
-    phases.every((phase) => accept.includes(attempt({ ...base, topHeight: h, phase })));
-  let lo = 0.05;
-  let hi = 2.0;
-  if (!ok(lo)) return NaN;
-  if (ok(hi)) return hi;
-  while (hi - lo > BISECTION_RESOLUTION) {
-    const mid = (lo + hi) / 2;
-    if (ok(mid)) lo = mid;
-    else hi = mid;
+  /**
+   * A wall along x through the park's middle, `halfThickness` either side of
+   * z = 0, its top `height` over **the floor she stands on at its face** —
+   * the ground there is a couple of millimetres under the ground at the
+   * wall's middle (the planet curves away), and her step is measured from
+   * where she walks, so the wall is too.
+   */
+  setWall(height: number, halfThickness: number): void {
+    if (this.wall) this.collision.physics.remove(this.wall);
+    this.halfThickness = halfThickness;
+    const face = halfThickness + PLAYER_RADIUS;
+    const drop = terrainHeight(0, 0) - terrainHeight(0, -face);
+    this.wall = plantBox(this.collision, 0, 0, { halfX: WALL_HALF_LENGTH, halfZ: halfThickness, height: height - drop }, 'wall');
   }
-  return lo;
-}
 
-console.log(`JUMP_APEX_HEIGHT (algebraic) = ${JUMP_APEX_HEIGHT.toFixed(4)} m`);
-console.log(`Collision.ts believes it was measured at ${MEASURED_HOP_APEX.toFixed(4)} m`);
-console.log(`Collision.ts currently permits topHeight <= ${MAX_AUTO_HOP_HEIGHT.toFixed(2)} m`);
-console.log('The "clean" column below is what that number must stay under.');
-
-for (const dt of [1 / 30, 1 / 60, 1 / 90, 1 / 120, 1 / 144]) {
-  let v = JUMP_SPEED;
-  let y = 0;
-  let peak = 0;
-  for (let i = 0; i < 400; i += 1) {
-    v -= GRAVITY * dt;
-    y += v * dt;
-    peak = Math.max(peak, y);
-    if (y <= 0) break;
+  /** Where she is across the wall: its own z, so 0 is its middle and `halfThickness` its far face. */
+  across(): number {
+    const p = this.her.position;
+    return inBoxFrame(this.wall!, p.x, p.y, p.z).z;
   }
-  console.log(`  discrete apex at ${Math.round(1 / dt)} fps: ${peak.toFixed(4)} m`);
+
+  /**
+   * Runs her at the wall from {@link RUN_UP} m out along a path `angle`
+   * degrees off square, at `fps`, jumping (if `jumpAt` is a number) the frame
+   * her middle comes within `jumpAt` metres of the wall's middle along z.
+   * True if her middle gets past the far face.
+   */
+  attempt(angleDeg: number, sprint: boolean, fps: number, jumpAt: number | null): boolean {
+    const a = (angleDeg * Math.PI) / 180;
+    const dirX = Math.sin(a);
+    const dirZ = Math.cos(a);
+    const her = this.her;
+    her.teleportTo(-dirX * RUN_UP, terrainHeight(-dirX * RUN_UP, -dirZ * RUN_UP), -dirZ * RUN_UP, a);
+    for (let f = 0; f < 3; f += 1) her.step(1 / fps, 0, 0, false);
+    const past = this.halfThickness + PLAYER_RADIUS + 0.05;
+    let pressed = false;
+    let jumpedFrame = -1;
+    // Four seconds: a child holding the stick into a wall holds it.
+    const frames = Math.ceil(fps * 4);
+    for (let frame = 0; frame < frames; frame += 1) {
+      const z = this.across();
+      const jump = jumpAt !== null && !pressed && z >= -jumpAt;
+      if (jump) pressed = true;
+      her.step(1 / fps, dirX, dirZ, sprint, jump);
+      if (jump && her.insides.body.vUp > 0) jumpedFrame = frame;
+      const local = inBoxFrame(this.wall!, her.position.x, her.position.y, her.position.z);
+      // Round the end is not over: slid along the face to the end, she has
+      // gone round it.
+      if (Math.abs(local.x) > WALL_HALF_LENGTH - PLAYER_RADIUS) return false;
+      if (local.z > past) return true;
+      // Back on the near side's ground after the jump, short of the wall: over.
+      if (jumpedFrame >= 0 && frame > jumpedFrame + 2 && !her.insides.airborne && this.across() < -this.halfThickness) {
+        const standingOnWall = her.insides.body.ground?.handle === this.wall?.handle;
+        if (!standingOnWall) return false;
+      }
+    }
+    return false;
+  }
 }
 
-/**
- * The half-thicknesses the park actually gives a hoppable wall, straight from
- * their single owner. The headline "worst clean crossing" is the minimum over
- * exactly these.
- *
- * This used to be the literal window `halfThickness >= 0.2 && <= 0.4` applied
- * to the illustrative sweep below, which was wrong in two ways at once: it
- * never sampled 0.32 (the fountain rim) at all, so the headline *interpolated*
- * over one of the three real walls; and widening a hoppable wall past 0.4
- * would have dropped it silently out of the headline with nothing going red.
- */
-const PARK_HALF_THICKNESSES: readonly number[] = HOPPABLE_WALL_HALF_THICKNESSES;
 
-/**
- * Every thickness measured: the park's own, plus thinner and fatter ones that
- * bracket them, so the shape of the curve `measuredHopCeiling()` is fitted to
- * stays visible (and asserted against) either side of the walls we build.
- */
-const SWEPT_HALF_THICKNESSES = [
-  ...new Set([...[0.15, 0.22, 0.28, 0.34, 0.45, 0.6], ...PARK_HALF_THICKNESSES]),
-].sort((a, b) => a - b);
+// ---------------------------------------------------------------- 1. the apex
 
-console.log(
-  `Park's hoppable wall half-thicknesses: ${PARK_HALF_THICKNESSES.map((h) => h.toFixed(2)).join(', ')} m`,
+note('check:hop-clearance — what she walks up and what her jump carries her over (the real Player, on her body)');
+note('');
+note(`JUMP_APEX_HEIGHT (algebraic) ${JUMP_APEX_HEIGHT.toFixed(4)} m; Collision.ts measured its ceilings at ${MEASURED_HOP_APEX.toFixed(4)} m (tolerance ${HOP_APEX_TOLERANCE} m)`);
+{
+  const rig = new Rig();
+  rig.setWall(0.05, 0.05);
+  for (const fps of [12, 20, 30, 60, 90, 120, 144]) {
+    const her = rig.her;
+    her.teleportTo(0, terrainHeight(0, -6), -6);
+    // Settled to her skin first (a body stood on the floor rises to it over a
+    // couple of seconds), so the take-off height is the one she jumps from.
+    for (let f = 0; f < fps * 3; f += 1) her.step(1 / fps, 0, 0, false);
+    const start = planetRadiusAt(her.position.x, her.position.y, her.position.z);
+    let sampled = 0;
+    let apex = 0;
+    let airborne = 0;
+    for (let frame = 0; frame < fps * 2; frame += 1) {
+      her.step(1 / fps, 0, 0, false, frame === 0);
+      if (her.insides.airborne) airborne += 1;
+      const height = planetRadiusAt(her.position.x, her.position.y, her.position.z) - start;
+      sampled = Math.max(sampled, height);
+      // Integrated exactly, so on any frame still rising the speed in hand
+      // finishes the rise: the true peak, wherever it falls between frames.
+      const vUp = her.insides.body.vUp;
+      if (her.insides.airborne && vUp >= 0) apex = Math.max(apex, height + (vUp * vUp) / (2 * GRAVITY));
+    }
+    const off = Math.abs(apex - MEASURED_HOP_APEX);
+    const bad = !(airborne > 3) || !(off <= HOP_APEX_TOLERANCE);
+    if (bad) problems.push(`the apex at ${fps} fps is ${apex.toFixed(4)} m (${airborne} frames in the air), ${off.toFixed(4)} m from MEASURED_HOP_APEX ${MEASURED_HOP_APEX}`);
+    note(`  ${String(fps).padStart(3)} fps: apex ${apex.toFixed(4)} m (highest frame ${sampled.toFixed(4)} m), ${airborne} frames in the air${bad ? '   <-- FAILED' : ''}`);
+  }
+}
+
+// ---------------------------------------------------------------- 2. the step
+
+const FRAME_RATES = [12, 30, 60] as const;
+const GAITS = [false, true] as const;
+const ANGLES = [0, 40] as const;
+/** How far over her step a wall she walks onto may be: an edge of exactly the step must not be a coin toss, and no more than that. */
+const STEP_ALLOWANCE = 0.02;
+/** The walls walked at: up to her step, every one must be climbed; over it and the allowance, none. Scanned, not bisected — nothing promises the answer is monotone. */
+const STEP_SCAN = [
+  ...[0.3, 0.45, 0.55, 0.6, BUILDING_STEP_UP],
+  ...Array.from({ length: Math.round((1.2 - (BUILDING_STEP_UP + STEP_ALLOWANCE)) / 0.02) + 1 }, (_, i) => BUILDING_STEP_UP + STEP_ALLOWANCE + 0.005 + i * 0.02),
+];
+
+note('');
+note(
+  `The step — walking at a wall, no jump, 4 s of stick (her step ${DEFAULT_RULES.stepHeight} m): every wall up to ` +
+    `${BUILDING_STEP_UP} m climbed and gone over, none from ${(BUILDING_STEP_UP + STEP_ALLOWANCE).toFixed(2)} m to 1.2 m:`,
 );
-console.log('\nhalf   fps  gait    angle   clean   clean-or-pop');
+let stepRows = 0;
+let stepBad = 0;
+for (const fps of FRAME_RATES) {
+  for (const sprint of GAITS) {
+    for (const angle of ANGLES) {
+      const rig = new Rig();
+      const refused: string[] = [];
+      const climbed: string[] = [];
+      for (const h of STEP_SCAN) {
+        rig.setWall(h, 0.3);
+        const over = rig.attempt(angle, sprint, fps, null);
+        if (h <= BUILDING_STEP_UP && !over) refused.push(h.toFixed(3));
+        if (h > BUILDING_STEP_UP + STEP_ALLOWANCE && over) climbed.push(h.toFixed(3));
+      }
+      stepRows += 1;
+      const bad = refused.length > 0 || climbed.length > 0;
+      if (bad) {
+        stepBad += 1;
+        if (refused.length > 0) problems.push(`${fps} fps ${sprint ? 'sprinting' : 'walking'} at ${angle} deg she does not walk onto a wall of ${refused.join(', ')} m — within her ${BUILDING_STEP_UP} m step`);
+        if (climbed.length > 0) problems.push(`${fps} fps ${sprint ? 'sprinting' : 'walking'} at ${angle} deg she walks onto a wall of ${climbed.join(', ')} m without jumping — over her step`);
+      }
+      note(
+        `  ${String(fps).padStart(3)} fps ${sprint ? 'sprint' : 'walk  '} ${String(angle).padStart(2)} deg: ` +
+          `${refused.length > 0 ? `REFUSED ${refused.join(' ')}` : 'every step climbed'}; ` +
+          `${climbed.length > 0 ? `CLIMBED WITHOUT A JUMP ${climbed.join(' ')}` : 'nothing taller'}${bad ? '   <-- FAILED' : ''}`,
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 3. the jump
+
+const PARK_HALF_THICKNESSES: readonly number[] = HOPPABLE_WALL_HALF_THICKNESSES;
+const SWEPT_HALF_THICKNESSES = [...new Set([0.15, ...PARK_HALF_THICKNESSES, 0.6])].sort((a, b) => a - b);
+/** Take-off offsets either side of the one that puts her apex over the wall's middle, metres. */
+const TIMINGS = [0, -0.2, 0.2, -0.4, 0.4, -0.6, 0.6] as const;
+/** The walls jumped at, from her step up to the router's promise (scanned: nothing promises monotone). */
+const JUMP_SCAN_STEP = 0.02;
 
 interface Row {
   halfThickness: number;
-  dt: number;
+  fps: number;
   sprint: boolean;
-  approachAngle: number;
-  clean: number;
-  either: number;
+  angle: number;
+  /** The router's promise for this thickness: the taller of its flat ceiling and its line. */
+  promised: number;
+  /** Walls up to the promise she could not get over. */
+  refused: number[];
 }
-
 const rows: Row[] = [];
-let worstClean = Infinity;
+note('');
+note(
+  `The jump — every wall from her step to what the router promises (the taller of MAX_AUTO_HOP_HEIGHT ` +
+    `${MAX_AUTO_HOP_HEIGHT} m and measuredHopCeiling for the crossing), at ${JUMP_SCAN_STEP * 100} cm, must be jumped:`,
+);
 for (const halfThickness of SWEPT_HALF_THICKNESSES) {
-  for (const dt of [1 / 20, 1 / 30, 1 / 60, 1 / 90, 1 / 120]) {
-    for (const sprint of [false, true]) {
-      for (const approachAngle of [0, 20, 40]) {
-        const base = { halfThickness, dt, sprint, approachAngle };
-        const clean = highest(base, ['clean']);
-        const either = highest(base, ['clean', 'popped']);
-        rows.push({ halfThickness, dt, sprint, approachAngle, clean, either });
-        if (PARK_HALF_THICKNESSES.some((h) => Math.abs(h - halfThickness) < 1e-9)) {
-          worstClean = Math.min(worstClean, clean);
+  for (const fps of FRAME_RATES) {
+    for (const sprint of GAITS) {
+      for (const angle of ANGLES) {
+        const rig = new Rig();
+        const speed = PLAYER_MAX_SPEED * (sprint ? PLAYER_SPRINT_MULTIPLIER : 1);
+        // Her apex over the wall's middle: up for JUMP_SPEED / GRAVITY seconds,
+        // across at her speed's square-on part.
+        const ideal = speed * Math.cos((angle * Math.PI) / 180) * (JUMP_SPEED / GRAVITY);
+        const promised = Math.max(MAX_AUTO_HOP_HEIGHT, measuredHopCeiling(2 * (halfThickness + PLAYER_RADIUS)));
+        const refused: number[] = [];
+        for (let h = BUILDING_STEP_UP + JUMP_SCAN_STEP; h <= promised + 1e-9; h += JUMP_SCAN_STEP) {
+          rig.setWall(h, halfThickness);
+          if (!TIMINGS.some((t) => rig.attempt(angle, sprint, fps, ideal + t))) refused.push(h);
         }
-        console.log(
-          `${halfThickness.toFixed(2)}  ${String(Math.round(1 / dt)).padStart(3)}  ` +
-            `${sprint ? 'sprint' : 'walk  '}  ${String(approachAngle).padStart(3)}     ` +
-            `${clean.toFixed(3)}   ${either.toFixed(3)}`,
+        // And the promise itself, exactly.
+        rig.setWall(promised, halfThickness);
+        if (!TIMINGS.some((t) => rig.attempt(angle, sprint, fps, ideal + t))) refused.push(promised);
+        rows.push({ halfThickness, fps, sprint, angle, promised, refused });
+        note(
+          `  half ${halfThickness.toFixed(2)} ${String(fps).padStart(3)} fps ${sprint ? 'sprint' : 'walk  '} ${String(angle).padStart(2)} deg: ` +
+            `up to ${promised.toFixed(3)} m ${refused.length === 0 ? 'all jumped' : `REFUSED ${refused.map((h) => h.toFixed(2)).join(' ')}   <-- FAILED`}`,
         );
       }
     }
   }
 }
-console.log(`\nWorst clean crossing over the park's own wall thicknesses: ${worstClean.toFixed(3)} m`);
 
-/**
- * Everything above is a measurement; everything below is the part that can
- * fail. Until #539 this script printed the numbers and exited 0 whatever they
- * said, which made it a 1-second no-op sitting in the *required* chain: retune
- * `JUMP_SPEED`, thicken a wall, or refit the ceiling line, and the numbers
- * `Collision.ts` hard-codes would quietly become fiction while this printed a
- * fresh table and went green.
- *
- * Every threshold below is taken from the game, never from what this sweep
- * happens to produce today.
- */
-const problems: string[] = [];
-const describe = (r: Row): string =>
-  `half=${r.halfThickness.toFixed(2)} ${Math.round(1 / r.dt)}fps ` +
-  `${r.sprint ? 'sprint' : 'walk'} angle=${r.approachAngle}`;
-
-// 1. A cell that failed to measure. `highest()` returns NaN when even a 0.05 m
-//    kerb is not cleanly flown, and `Math.min(worstClean, NaN)` is NaN — so a
-//    wholly broken sim used to reach the summary line as a quiet `NaN` rather
-//    than as a failure.
-for (const r of rows) {
-  if (!Number.isFinite(r.clean)) problems.push(`${describe(r)}: clean is ${r.clean}, not a number`);
-  if (!Number.isFinite(r.either))
-    problems.push(`${describe(r)}: clean-or-pop is ${r.either}, not a number`);
-}
-if (!Number.isFinite(worstClean)) {
-  problems.push(`the worst clean crossing came out ${worstClean}, so nothing below was measured`);
-}
-
-// 2. The measurement `Collision.ts` believes it was given must still be the one
-//    this jump produces. The tolerance is imported, not restated: the boot
-//    check `checkHoppableColliders` enforces the same drift with the same
-//    number, and until #539 this script kept its own copy under a comment
-//    promising the two agreed.
-if (Math.abs(JUMP_APEX_HEIGHT - MEASURED_HOP_APEX) > HOP_APEX_TOLERANCE) {
-  problems.push(
-    `the jump apex is now ${JUMP_APEX_HEIGHT.toFixed(4)} m but Collision.ts's ` +
-      `MEASURED_HOP_APEX says ${MEASURED_HOP_APEX.toFixed(4)} m ` +
-      `(difference ${Math.abs(JUMP_APEX_HEIGHT - MEASURED_HOP_APEX).toFixed(4)} m > ` +
-      `${HOP_APEX_TOLERANCE} m) — MAX_AUTO_HOP_HEIGHT and measuredHopCeiling() are stale`,
-  );
-}
-
-// 3. `measuredHopCeiling()` documents itself as "a straight line fitted
-//    *underneath* every measured point ... a lower bound on the truth
-//    everywhere, not a best fit through it". That was a comment, and it is the
-//    correctness precondition of the boot check: `checkHoppableColliders` uses
-//    the line to demote a collider too fat for the flat ceiling, so if the line
-//    ever rises *above* the truth it waves through a wall that stranded her.
-//    Compared at BISECTION_RESOLUTION, and the honest claim is therefore "a
-//    lower bound to within the 1 mm measurement resolution", not "a lower
-//    bound everywhere". At half=0.15 the line in fact sits 0.4 mm *above* the
-//    measurement. The two printing as 1.112 vs 1.112 is a 3-dp artefact — and
-//    believing that identity is what produced the original misdiagnosis of
-//    this as float noise, so it is spelled out here rather than rounded away.
-//    Anything under one bisection step is the instrument's grid, not the jump.
-//    A safety margin on top would be a number invented to look prudent.
-for (const r of rows) {
-  if (!Number.isFinite(r.clean)) continue;
-  const crossing = 2 * (r.halfThickness + PLAYER_RADIUS);
-  const ceiling = measuredHopCeiling(crossing);
-  if (ceiling - r.clean > BISECTION_RESOLUTION) {
-    problems.push(
-      `${describe(r)}: measuredHopCeiling(${crossing.toFixed(2)} m) promises ` +
-        `${ceiling.toFixed(3)} m but the flight only cleanly carried her over ` +
-        `${r.clean.toFixed(3)} m — the fitted line is above the measurement by ` +
-        `${(ceiling - r.clean).toFixed(3)} m, so it is no longer a lower bound`,
-    );
+// How tall a wall a jump gets her onto: measured, not asserted. Her body steps
+// up as well as jumps, so a jump that brings her feet within a step of a top,
+// pressed against its face, stands her on it (`CharacterBody`: the step's
+// check holds only from a floor she walked from, and a jump leaves that
+// behind). Said every run so the number is in front of whoever reads this.
+note('');
+for (const sprint of GAITS) {
+  const rig = new Rig();
+  let tallestOver = 0;
+  for (let h = 1.0; h <= 3.0 + 1e-9; h += 0.1) {
+    rig.setWall(h, 0.3);
+    const speed = PLAYER_MAX_SPEED * (sprint ? PLAYER_SPRINT_MULTIPLIER : 1);
+    if (TIMINGS.some((t) => rig.attempt(0, sprint, 60, speed * (JUMP_SPEED / GRAVITY) + t))) tallestOver = h;
   }
+  note(`  (not asserted) the tallest wall 0.6 m thick a ${sprint ? 'sprinting' : 'walking'} jump gets her over, square on at 60 fps: ${tallestOver.toFixed(1)} m (to 0.1 m, up to 3 m)`);
 }
 
-// 4. The flat ceiling the router plans on must sit under the worst wall the
-//    flight actually clears cleanly, across the thicknesses the park builds.
-//    "Cleanly" is the whole point: a *popped* crossing gets her over by the
-//    wall going solid underneath her and ejecting her out the far side, and a
-//    route must never plan on a glitch.
-if (Number.isFinite(worstClean) && MAX_AUTO_HOP_HEIGHT > worstClean) {
+// ---------------------------------------------------------------- what can fail, from the jump
+
+for (const r of rows) {
+  if (r.refused.length === 0) continue;
   problems.push(
-    `MAX_AUTO_HOP_HEIGHT is ${MAX_AUTO_HOP_HEIGHT.toFixed(3)} m but the worst clean crossing ` +
-      `over the park's wall thicknesses is ${worstClean.toFixed(3)} m — the router plans hops ` +
-      `by ${(MAX_AUTO_HOP_HEIGHT - worstClean).toFixed(3)} m more than the jump delivers, ` +
-      `so a child is stranded against a wall it calls hoppable`,
+    `half=${r.halfThickness.toFixed(2)} ${r.fps}fps ${r.sprint ? 'sprint' : 'walk'} angle=${r.angle}: the router promises a hop ` +
+      `over ${r.promised.toFixed(3)} m but no well-timed jump got her over ${r.refused.map((h) => h.toFixed(2)).join(', ')} m`,
   );
 }
 
 if (problems.length > 0) {
-  console.error(`\n${problems.length} problem(s) with the auto-hop ceiling:\n`);
-  for (const p of problems) console.error(`  - ${p}`);
-  console.error(
-    '\nThese numbers are load-bearing: MAX_AUTO_HOP_HEIGHT and measuredHopCeiling() in ' +
-      'src/world/Collision.ts are measurements taken from this script, and NavGrid routes ' +
-      'children over walls on their word.',
-  );
+  note('');
+  note(`${problems.length} problem(s):`);
+  for (const p of problems) note(`  - ${p}`);
+  note('');
+  note('check:hop-clearance FAILED');
   process.exitCode = 1;
 } else {
-  const tightest = Math.min(
-    ...rows.map((r) => r.clean - measuredHopCeiling(2 * (r.halfThickness + PLAYER_RADIUS))),
-  );
-  console.log(
-    `\nOK, and what that covers:\n` +
-      `  - all ${rows.length} points measured a real number (none NaN)\n` +
-      `  - the jump apex ${JUMP_APEX_HEIGHT.toFixed(4)} m still matches MEASURED_HOP_APEX ` +
-      `to within ${HOP_APEX_TOLERANCE} m\n` +
-      `  - measuredHopCeiling() is a lower bound to within the ` +
-      `${BISECTION_RESOLUTION * 1000} mm measurement resolution at all ${rows.length} points; ` +
-      `tightest margin ${(tightest * 1000).toFixed(1)} mm` +
-      `${tightest < 0 ? ' (i.e. the line sits above the measurement there, by less than one bisection step)' : ''}\n` +
-      `  - MAX_AUTO_HOP_HEIGHT ${MAX_AUTO_HOP_HEIGHT.toFixed(2)} m sits under the worst clean ` +
-      `crossing ${worstClean.toFixed(3)} m by ${((worstClean - MAX_AUTO_HOP_HEIGHT) * 1000).toFixed(1)} mm\n` +
-      `  - NOT covered: whether the park's actual colliders obey these numbers — that is ` +
-      `check:park, via CollisionWorld.checkHoppableColliders`,
+  note('');
+  note(
+    `OK, and what that covers:\n` +
+      `  - her apex is MEASURED_HOP_APEX ${MEASURED_HOP_APEX} m to within ${HOP_APEX_TOLERANCE} m at 12-144 fps\n` +
+      `  - over ${stepRows} walks (12-60 fps, walking and sprinting, square on and at 40 deg) she climbs every wall up to her ` +
+      `${BUILDING_STEP_UP} m step and none from ${(BUILDING_STEP_UP + STEP_ALLOWANCE).toFixed(2)} m to 1.2 m: no auto-hop\n` +
+      `  - over ${rows.length} rows a well-timed jump gets her over every wall up to what the router promises\n` +
+      `  - NOT covered: the park's own walls and what a child can reach in the park — check:solids and the procgen invariants`,
   );
 }

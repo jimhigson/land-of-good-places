@@ -1,64 +1,59 @@
 /**
  * **A child covers the ground she is told she covers, in every direction.**
  *
- * `PLAYER_MAX_SPEED` is metres per second of *real ground*. The step handed to
- * `CollisionWorld.resolveMovement` is in **chart** metres — deliberately, and
- * agreed with the collision engineer, because that solver is chart-space end to
- * end and its anti-tunnelling guarantee is a statement about chart distance
- * against chart-registered bands. The two are not the same number once the
- * ground leans, and nothing was converting between them.
+ * `PLAYER_MAX_SPEED` is metres per second of *real ground*. On the planet the
+ * ground leans: 45.5 deg at 157 m from the park's origin. Her body
+ * (`CharacterBody.move`) lays her walk onto the ground at its own speed — a
+ * walk is metres over the ground, whichever way up leans — and this is the
+ * check that it does, measured on the real `Player` walking on her body over
+ * the planet's ground (`scripts/realPlayer.mts`), stepping the world each
+ * frame as `Game.tick` does.
  *
- * ## The conversion, and the direction it goes
+ * ## What would be wrong, and the direction it would go
  *
- * On the cap the chart coordinate of a surface point is `R sin θ` and its arc
- * from the pole is `R θ`, so `d(chart)/d(arc) = cos θ`:
+ * On the cap the plan (x, z) coordinate of a surface point is `R sin θ` and its
+ * arc from the pole is `R θ`, so `d(plan)/d(arc) = cos θ`. A walk asked for in
+ * plan metres where ground metres were meant covers `1 / cos θ` too much ground
+ * walking outward — **1.43x at the rim** — and exactly the right amount walking
+ * sideways, where plan and ground agree. A walk laid flat and not rescaled
+ * (only its part along the ground kept) covers `cos θ` too little outward. Either
+ * shows up radially and not tangentially, which is what makes this measurable
+ * rather than a uniform fudge.
  *
- * > **chart delta = real arc x cos θ. A multiply.**
- *
- * Measured on a bare cap at the park's reach: stepping one real metre of arc
- * outward moves the chart coordinate 0.698892 m against `cos θ = 0.700516`.
- *
- * So feeding `speed · dt` straight in as the chart delta asks for a chart
- * distance where a real one was meant, and she covers `1 / cos θ` too much
- * ground — **1.43x at the rim**. Tangentially there is no distortion at all,
- * which is what makes this measurable rather than a uniform fudge: the same
- * child at the same spot is too fast walking outward and exactly right walking
- * sideways.
- *
- * ## Three controls, and why each is here
+ * ## Two controls, and why each is here
  *
  * 1. **The park's origin.** No lean, so every bearing must read 1.000. If it
  *    does not, the arc measurement is wrong and nothing below means anything.
- * 2. **Tangential at every radius.** The chart does not compress tangentially,
+ * 2. **Tangential at every radius.** The plan does not compress tangentially,
  *    so this must read 1.000 out at the rim too. Without it, an arc measurement
  *    that were simply inflated everywhere — by the wave field, say — would look
  *    exactly like the radial bug.
- * 3. **Distance to the play boundary.** `eng/radial-collide` lost a whole
- *    measurement to this: the soft boundary leash shoves a mover up to 16 m
- *    where a probe falls outside the play bounds, and it reads as the thing you
- *    were trying to measure. The planet's rows run on a world with no park
- *    edge (the canonical park's edge is 60–105 m out today, and the sphere
- *    goes on to 157 m, 45.5°, where a fault is easiest to see); the park's own
- *    rows run with its real bounds and are gated on her staying well inside,
- *    and the gate is asserted rather than assumed.
+ *
+ * A bare world holds no ground of its own, so each walk lays the planet's
+ * (`layTerrainGround`) over the strip she walks. Its rows at the canonical
+ * park's rim keep the old gate on her distance to the play boundary: the
+ * boundary is a built wall now, absent from a bare world, but a row that comes
+ * within the margin is still reported rather than asserted.
  *
  * ## Proved red
  *
- * On main b4b8b4be, nothing converted, outward at 157 m read **1.5824**, and
- * outward from 20 m inside the canonical park's edge **1.07–1.09**; see
- * `HANDOFF-sphere-locomotion.md` for the transcripts and the mutation table.
+ * On main b4b8b4be (the old engine), nothing converted, outward at 157 m read
+ * **1.5824**; see `HANDOFF-sphere-locomotion.md`. On her body (#891, 8 Dec
+ * 2026), with `CharacterBody.move`'s rescale taken out (the walk laid onto the
+ * ground and kept at its laid length): outward at 157 m **0.2357**, inward
+ * 0.2514, outward at 80 m 0.9146, outward 20 m inside the canonical park's
+ * edge 0.92–0.94 — and the controls held, origin 0.998–0.999 and tangential
+ * 0.9988 at 157 m. Worst radial error 0.7643 against 0.02; exit 1.
  *
  * Run: `pnpm run check:walk-metric`
  */
 import { Vector3 } from 'three';
 import { CollisionWorld } from '../src/world/Collision.ts';
 import { GARDEN_PLAY_BOUNDARY, edgeRadiusAt, type ParkBoundary } from '../src/world/boundary.ts';
-import { terrainHeight } from '../src/world/terrain.ts';
 import { Geo } from '../src/world/geo/Geo.ts';
 import { dropToGround } from '../src/world/geo/ground.ts';
 import { PLAYER_MAX_SPEED } from '../src/core/constants.ts';
-import { SimPlayer } from './playerSim.mts';
-import { RealPlayer } from './realPlayer.mts';
+import { RealPlayer, layTerrainGround } from './realPlayer.mts';
 
 const DT = 1 / 60;
 /** Long enough to be well past `approach`'s ramp, short enough not to wander far. */
@@ -89,23 +84,20 @@ const _b = new Geo();
  * surface between successive ground points, not the chart distance and not the
  * straight line through the air.
  */
-function walkRun(startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary, who: 'copy' | 'real' = 'copy'): {
+function walkRun(startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary): {
   real: number;
   intended: number;
   minEdge: number;
 } {
   const collision = new CollisionWorld();
   collision.setPlayBounds(bounds);
-  // The copy (`SimPlayer`) or the child's own `Player.update` (#842's review:
-  // with `Player.ts` alone reading her walk back without `realStep`, she
-  // walked outward at 0.58x at 120 m and every row driving the copy stayed green).
-  let player: { position: Vector3; step(dt: number, dirX: number, dirZ: number, sprint: boolean): void };
-  if (who === 'real') player = new RealPlayer(collision, startX, startZ);
-  else {
-    const copy = new SimPlayer(collision, { ground: (x, z) => terrainHeight(x, z) });
-    copy.placeOnGround(startX, startZ);
-    player = copy;
-  }
+  // The strip she walks, and a margin: the settle and the measure together are
+  // under 15 m at walking speed.
+  const reach = 25;
+  const endX = startX + dirX * reach;
+  const endZ = startZ + dirZ * reach;
+  layTerrainGround(collision, Math.min(startX, endX) - 3, Math.max(startX, endX) + 3, Math.min(startZ, endZ) - 3, Math.max(startZ, endZ) + 3, 0.25);
+  const player = new RealPlayer(collision, startX, startZ);
 
   for (let f = 0; f < SETTLE_FRAMES; f += 1) player.step(DT, dirX, dirZ, false);
 
@@ -142,9 +134,9 @@ let worstRadial = 0;
 let worstTangential = 0;
 let leashed = false;
 
-function row(label: string, startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary, tangential: boolean, who: 'copy' | 'real' = 'copy'): void {
+function row(label: string, startX: number, startZ: number, dirX: number, dirZ: number, bounds: ParkBoundary, tangential: boolean): void {
   const d = Math.hypot(startX, startZ);
-  const { real, intended, minEdge } = walkRun(startX, startZ, dirX, dirZ, bounds, who);
+  const { real, intended, minEdge } = walkRun(startX, startZ, dirX, dirZ, bounds);
   const ratio = real / intended;
   const error = Math.abs(ratio - 1);
   if (minEdge < EDGE_MARGIN) {
@@ -163,20 +155,17 @@ function row(label: string, startX: number, startZ: number, dirX: number, dirZ: 
   );
 }
 
-note('The planet, no park edge (outward is +x from (d, 0), tangential +z):');
+note('The real Player on her body, on the planet with no park edge (outward is +x from (d, 0), tangential +z):');
 for (const d of RADII) {
   row('outward   ', d, 0, 1, 0, BOUNDLESS, false);
-  if (d === 0) continue;
+  if (d === 0) {
+    // The control's other bearings: no lean, so every way must read 1.000.
+    row('origin +z ', 0, 0, 0, 1, BOUNDLESS, true);
+    row('origin -x ', 0, 0, -1, 0, BOUNDLESS, true);
+    continue;
+  }
   row('inward    ', d, 0, -1, 0, BOUNDLESS, false);
   row('tangential', d, 0, 0, 1, BOUNDLESS, true);
-}
-note('');
-note('The real Player (`Player.update`, not the copy), on the planet with no park edge:');
-for (const d of RADII) {
-  row('real outward   ', d, 0, 1, 0, BOUNDLESS, false, 'real');
-  if (d === 0) continue;
-  row('real inward    ', d, 0, -1, 0, BOUNDLESS, false, 'real');
-  row('real tangential', d, 0, 0, 1, BOUNDLESS, true, 'real');
 }
 note('');
 note(`The canonical park, from ${RIM_INSET} m inside its edge, with its real bounds:`);
