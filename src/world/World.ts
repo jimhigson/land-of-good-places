@@ -8,6 +8,7 @@ import { castleExitBand } from './building/Building';
 import type { Parade } from '../entities/parade/Parade';
 import { LabelManager } from '../ui/LabelManager';
 import { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import { Garden } from './Garden';
 import { Scenery } from './Scenery';
 import { Flowers } from './Flowers';
@@ -97,6 +98,13 @@ export class World implements GameSystem {
   readonly name = 'world';
 
   readonly collision = new CollisionWorld();
+
+  /**
+   * **The park's physics** (`physics/Physics.ts`): every solid, every moving
+   * body and every character's capsule. Stepped once a frame by `Game`,
+   * after everything has moved.
+   */
+  readonly physics: Physics = this.collision.physics;
 
   /**
    * **The ground every placer claims against** — the registry side of

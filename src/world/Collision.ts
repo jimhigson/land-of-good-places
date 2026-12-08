@@ -1,4 +1,5 @@
 import { Vector3, type Matrix4 } from 'three';
+import { Physics } from '../physics/Physics';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { STEP_MARGIN, carryReference, riseBetween } from './building/stepReach';
 import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS } from '../core/constants';
@@ -1419,6 +1420,16 @@ export interface MovementResult {
 const GATHER_MIN_SOLIDS = 48;
 
 export class CollisionWorld {
+  /**
+   * The Rapier world the park is moving to (#891): every builder registers
+   * its drawn solids there as well, until this class is deleted. Made on
+   * first use, so Rapier must be loaded (`physics/rapier.ts`) by then.
+   */
+  private attachedPhysics: Physics | null = null;
+  get physics(): Physics {
+    this.attachedPhysics ??= new Physics();
+    return this.attachedPhysics;
+  }
   private readonly circles: CircleCollider[] = [];
   private readonly walls: WallCollider[] = [];
   private readonly boxes: BoxCollider[] = [];
@@ -1488,7 +1499,7 @@ export class CollisionWorld {
     const outer = this.currentOwner;
     this.currentOwner = owner;
     try {
-      return build();
+      return this.attachedPhysics ? this.attachedPhysics.ownedBy(owner, build) : build();
     } finally {
       this.currentOwner = outer;
     }

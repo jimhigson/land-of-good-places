@@ -2624,6 +2624,9 @@ export class Game {
     // nothing to hide and no second system with an opinion about whether a
     // pet is drawn. See `entities/parade/ParadeMember.ts`.
     for (const system of this.systems) system.update(this.frameContext);
+    // Everything has moved: the physics world catches up, carrying riders and
+    // moving anybody something walked into (`physics/Physics.ts`).
+    this.world.physics.step();
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides

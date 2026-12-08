@@ -84,3 +84,9 @@ export function installHeadlessCanvas() {
 }
 
 installHeadlessCanvas();
+
+// Rapier, loaded before any headless world is built: the park's solids are
+// made as it is built (`src/physics/`), exactly as in the browser, where
+// `main.ts` loads it alongside the game.
+const { loadPhysics } = await import('../src/physics/rapier.ts');
+await loadPhysics();

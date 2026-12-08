@@ -70,7 +70,10 @@ export class Garden {
   constructor(collision: CollisionWorld) {
     this.group.name = 'garden';
 
-    this.group.add(buildTerrain());
+    const terrain = buildTerrain();
+    this.group.add(terrain);
+    // The ground she walks on is the ground she sees: the drawn terrain.
+    collision.physics.solid(terrain, 'mesh', 'ground');
     for (const mesh of buildPaths()) this.group.add(mesh);
     this.group.add(buildBoundaryWall(collision));
   }
@@ -313,6 +316,12 @@ function buildBoundaryWall(collision: CollisionWorld): Group {
   pillars.instanceMatrix.needsUpdate = true;
   caps.instanceMatrix.needsUpdate = true;
   group.add(pillars, caps);
+  // Every block, pillar and cap is solid as drawn.
+  collision.physics.ownedBy('boundary wall', () => {
+    collision.physics.solidInstances(blocks, 'box', 'boundary wall');
+    collision.physics.solidInstances(pillars, 'box', 'boundary pillar');
+    collision.physics.solidInstances(caps, 'hull', 'boundary pillar cap');
+  });
 
   // The wall is solid **except through the arch**. The collision polygon walks
   // the same outline the blocks do, at a coarser step — one segment per ~2 m

@@ -30,9 +30,12 @@
  * (`scripts/physics/stepbench3.mts`).
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
+import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 'three';
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
+import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
+
+export type { SolidShape } from './solids';
 
 export type Collider = RAPIER_NS.Collider;
 export type ColliderDesc = RAPIER_NS.ColliderDesc;
@@ -44,6 +47,27 @@ export interface SolidInfo {
   readonly owner: string;
   /** What it is: `'bench'`, `'tree'`, `'train carriage'`. */
   readonly what: string;
+}
+
+/**
+ * A solid made from a drawing. Its collider is built when the world is next
+ * stepped or asked anything (so a builder may register a part before it has
+ * finished placing the group it sits in), and it can be taken away again.
+ */
+export class Solid {
+  readonly what: string;
+  /** Its collider, once built; `null` before, and for a drawing with no volume. */
+  collider: Collider | null = null;
+  constructor(what: string) {
+    this.what = what;
+  }
+}
+
+interface PendingSolid {
+  readonly solid: Solid;
+  readonly owner: string;
+  readonly pieces: () => readonly DrawnPiece[];
+  readonly shape: SolidShape;
 }
 
 /** A kinematic body that follows a drawn object. */
@@ -68,6 +92,9 @@ export class Physics {
   private readonly moverOfCollider = new Map<number, Mover>();
   private readonly characters = new Set<CharacterBody>();
   private ownerNow = 'park';
+  private pending: PendingSolid[] = [];
+  /** Solids whose drawing had no volume to build a collider from. */
+  readonly unbuildable: string[] = [];
 
   constructor() {
     this.R = rapier();
@@ -91,7 +118,68 @@ export class Physics {
     }
   }
 
-  /** A solid that never moves. */
+  /**
+   * **A solid from a drawing**: `drawn` (a mesh, or a group and everything
+   * in it) is solid in the shape `shape` (see `solids.ts`). It never moves.
+   */
+  solid(drawn: Object3D | readonly Object3D[], shape: SolidShape, what: string): Solid {
+    const solid = new Solid(what);
+    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape });
+    return solid;
+  }
+
+  /** One solid per instance of an instanced mesh (`indices`, or all of them). */
+  solidInstances(mesh: InstancedMesh, shape: SolidShape, what: string, indices?: readonly number[]): Solid[] {
+    const which = indices ?? Array.from({ length: mesh.count }, (_, i) => i);
+    return which.map((index) => {
+      const solid = new Solid(what);
+      this.pending.push({ solid, owner: this.ownerNow, pieces: () => [instancePiece(mesh, index)], shape });
+      return solid;
+    });
+  }
+
+  /** Takes a solid away (a tree felled to make room). */
+  removeSolid(solid: Solid): void {
+    const waiting = this.pending.findIndex((p) => p.solid === solid);
+    if (waiting !== -1) this.pending.splice(waiting, 1);
+    if (solid.collider) this.remove(solid.collider);
+    solid.collider = null;
+  }
+
+  /**
+   * **A moving solid**: `parts` (default: the object itself and all it holds)
+   * shaped `shape`, riding on a body that follows `object`'s drawn pose at
+   * every step.
+   */
+  movingSolid(object: Object3D, shape: SolidShape, what: string, parts: Object3D | readonly Object3D[] = object): Mover {
+    object.updateWorldMatrix(true, false);
+    const pose = object.matrixWorld.clone();
+    pose.decompose(_position, _rotation, _scale);
+    const toBody = new Matrix4().compose(_position, _rotation, new Vector3(1, 1, 1)).invert();
+    const desc = colliderFor(this.R, drawnPieces(parts), shape, toBody);
+    if (!desc) throw new Error(`physics: the moving solid '${what}' has no volume to build a collider from`);
+    return this.addMover(object, [desc], what);
+  }
+
+  /** Builds every solid registered since the last build, and steps so queries see them. */
+  flush(): void {
+    if (this.pending.length === 0) return;
+    const pending = this.pending;
+    this.pending = [];
+    for (const { solid, owner, pieces, shape } of pending) {
+      const desc = colliderFor(this.R, pieces(), shape);
+      if (!desc) {
+        this.unbuildable.push(`${owner}: ${solid.what}`);
+        continue;
+      }
+      const collider = this.world.createCollider(desc);
+      this.info.set(collider.handle, { owner, what: solid.what });
+      solid.collider = collider;
+    }
+    this.stepWorld();
+  }
+
+  /** A solid that never moves, from a shape described directly (an invisible blocker, a test). */
   addStatic(desc: ColliderDesc, what: string): Collider {
     const collider = this.world.createCollider(desc);
     this.info.set(collider.handle, { owner: this.ownerNow, what });
@@ -176,6 +264,7 @@ export class Physics {
    * Run once per frame, after everything has moved.
    */
   step(): void {
+    this.flush();
     for (const mover of this.movers.values()) {
       mover.was.copy(mover.now);
       mover.object.updateWorldMatrix(true, false);
@@ -213,6 +302,7 @@ export class Physics {
 
   /** Frees the engine's memory. The world cannot be used afterwards. */
   dispose(): void {
+    this.pending = [];
     this.characters.clear();
     this.movers.clear();
     this.moverOfCollider.clear();
