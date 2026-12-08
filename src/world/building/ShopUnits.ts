@@ -1,21 +1,16 @@
 import { BoxGeometry, Group, Mesh, type Material } from 'three';
 import { interiorMaterial } from './parts';
 import {
-  BUILDING_BASE_Y,
   SHOP_RECESS_DEPTH,
   SHOP_SCALE_XZ,
   SHOP_UNITS,
   shopForecourtRegion,
   shopGroupName,
   shopHasForecourt,
-  shopLocalToBuilding,
   shopScaleY,
-  worldX,
-  worldZ,
   type ShopUnitDefinition,
 } from './layout';
-import type { CollisionWorld } from '../Collision';
-import { COUNTER_BOARD_THICKNESS, COUNTER_BOARD_Y, COUNTER_HALF_WIDTH } from './shops/stallShape';
+import { COUNTER_HALF_WIDTH } from './shops/stallShape';
 
 /**
  * The seven empty shop units.
@@ -51,7 +46,7 @@ export class ShopUnits {
   private readonly placeholders = new Map<string, Group>();
 
   /** Builds every unit straight into the floor group it belongs to. */
-  constructor(floorGroups: readonly Group[], collision: CollisionWorld) {
+  constructor(floorGroups: readonly Group[]) {
     for (const unit of SHOP_UNITS) {
       const floor = floorGroups[unit.deck];
       if (!floor) continue;
@@ -89,8 +84,6 @@ export class ShopUnits {
       const placeholder = buildUnit(unit);
       stage.add(placeholder);
       this.placeholders.set(unit.id, placeholder);
-
-      registerCounter(unit, collision);
     }
   }
 
@@ -191,44 +184,6 @@ function buildUnit(unit: ShopUnitDefinition): Group {
   // ruling, 28 July 2026). Every one of these units has a real shop in it by
   // the time a child sees it, and the shop names itself on its sign card.
   return group;
-}
-
-/**
- * The counter is solid; the alcove behind it is not, so you can lean over and
- * peer in.
- *
- * This used to add *"collision is height-blind, so this holds on every deck at
- * once — which is exactly why no two units are stacked on top of each other."*
- * Half of that is dead: since #377/#380 the floors are disjoint spaces 300 m
- * apart, so a counter reaches no other storey at all
- * (`scripts/probe-height-blind.mts`). The stacking rule outlived its reason
- * anyway — all seven stalls are on the mall now, in one frame, by Jim's own
- * choice (see `layout.ts`).
- *
- * Scaled by `SHOP_SCALE_XZ` to match the now-bigger counter built into the
- * stage — the counter mesh itself lives inside the scaled stage, but this wall
- * is computed independently in world space (collision does not know about a
- * `THREE.Group`'s scale), so it has to be scaled by hand to still land on the
- * counter's real edges instead of on thin air a metre short of it.
- */
-function registerCounter(unit: ShopUnitDefinition, collision: CollisionWorld): void {
-  // `COUNTER_HALF_WIDTH` rather than a copy of it: the mesh and the wall that
-  // has to land on its ends now read the same number, so a stall whose counter
-  // narrows can never leave a strip of solid air where its end used to be.
-  const [ax, az] = shopLocalToBuilding(unit, -COUNTER_HALF_WIDTH * SHOP_SCALE_XZ, 1.15 * SHOP_SCALE_XZ);
-  const [bx, bz] = shopLocalToBuilding(unit, COUNTER_HALF_WIDTH * SHOP_SCALE_XZ, 1.15 * SHOP_SCALE_XZ);
-  // Half the counter's real depth (0.7 m), not more — `hotel/place.ts`'s
-  // generous-light rule. It no longer costs another storey its floor (the
-  // floors are disjoint since #377/#380), but a counter fatter than the wood a
-  // child can see is still a child brushing an invisible wall.
-  //
-  // Its top is the counter's own: the plank across it, in the stage's scaled
-  // units, on the stage's own floor (sunk where the unit has a forecourt).
-  const stageY = shopHasForecourt(unit) ? -SHOP_RECESS_DEPTH : 0;
-  const top = BUILDING_BASE_Y + stageY + shopScaleY(unit) * (COUNTER_BOARD_Y + COUNTER_BOARD_THICKNESS / 2);
-  collision.kinded('shop counter', () =>
-    collision.addWall(worldX(ax), worldZ(az), worldX(bx), worldZ(bz), 0.35 * SHOP_SCALE_XZ, top, false, true),
-  );
 }
 
 /**

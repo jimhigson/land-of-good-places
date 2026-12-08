@@ -1,11 +1,9 @@
-import { GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { doorFrameSolid, type PlacedDoorFrame } from '../../art/models/doorFrames';
-import { castleFloorBounds } from './floorBounds';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
 import { CylinderGeometry, Group, Mesh, Object3D, Quaternion, Vector3, type PerspectiveCamera } from 'three';
-import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_SLAB, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
+import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, distanceToBand, type PortalBand } from '../tapSpacing';
 import { SpaceManager } from '../SpaceManager';
@@ -45,9 +43,7 @@ import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
 import { LiftRide, type LiftPanelSource } from './liftRide';
 import { GrownUp } from './GrownUp';
 import { InteriorLighting } from './InteriorLighting';
-import { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_SLIDE_GAPS, ROOF_TURRET_TOP } from './Shell';
-import { CASTLE_TURRET_FOOTPRINT_RADIUS } from './castleMasonry';
-import { ROOF_EDGE_Z, ROOF_PARAPET_THICKNESS, roofTurretSpots } from './layout';
+import { BuildingShell } from './Shell';
 import { ShopUnits } from './ShopUnits';
 import { Shops } from './shops/Shops';
 import { CHUTE_ENVELOPE, SlideFrame, SlideRide, troughBankAt, troughFloorAt } from './SlideRide';
@@ -55,15 +51,11 @@ import { SlideBody, SLIDE_RIDER_RADIUS } from '../slide/SlideBody';
 import { Toilets } from './Toilets';
 import { Trampoline } from './Trampoline';
 import { WalkSurfaces } from './surfaces';
+import { groundUnder } from './ground';
+import { terrainHeight } from '../terrain';
+import type { Solid } from '../../physics/Physics';
 import { buildingInteractZones } from './interactZones';
-import {
-  benchFootprints,
-  dressDeck,
-  PLANTER_RADIUS,
-  PLANTER_TOP,
-  keepOutsFor,
-  planterRing,
-} from './dressing';
+import { dressDeck, keepOutsFor } from './dressing';
 import type { PetTableLink } from './greatHallBanquet';
 import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
@@ -94,6 +86,15 @@ const FEAST_DISH_REACH = 0.5;
  */
 const CASTLE_PREFETCH_RADIUS = 18;
 
+/**
+ * **The column a slide leg is asked to stand in**, metres: from a hand over the
+ * ground, this tall (or its own width, if wider). Low on purpose — a leg's foot
+ * must be clear of the walls, posts and trunks round it, and the chute it holds
+ * up is left out of the question; a canopy overhead is not the leg's business.
+ */
+const SLIDE_LEG_CLEAR_LIFT = 0.1;
+const SLIDE_LEG_CLEAR_HEIGHT = 1;
+
 /** What the door says when the interior could not be fetched (offline before it was ever cached). */
 const DOOR_REFUSED_LINE = 'The knights are still laying the tables — try again in a moment!';
 
@@ -123,22 +124,8 @@ import {
   CASTLE_DOOR_ARRIVAL_X,
   INTERIOR_DOOR_MAX_X,
   INTERIOR_DOOR_MIN_X,
-  LIFT_DOOR_MAX_Z,
-  LIFT_DOOR_MIN_Z,
   LIFT_OUT_YAW,
   LIFT_STAND_X,
-  ROOF_PAVILION_HALF_X,
-  ROOF_PAVILION_HALF_Z,
-  ROOF_PAVILION_ROOF_HEIGHT,
-  ROOF_PAVILION_ROOF_Y,
-  ROOF_PAVILION_X,
-  ROOF_PAVILION_Z,
-  CASTLE_MERLON_HEIGHT,
-  CASTLE_TOWERS,
-  CASTLE_WALL_HEIGHT,
-  castleTopY,
-  TOWER_HEIGHT,
-  TOWER_ROOF_HEIGHT,
   TOILET_DECK,
   TOILET_ROOM,
   TOP_DECK,
@@ -370,9 +357,9 @@ export interface InteriorControls {
  * one collision world, one sampler. A second scene graph would have meant a
  * second of each and a seam through every system in the game, for a trick the
  * player is never supposed to notice. Only two things had to learn about it: the
- * soft play boundary (`CollisionWorld.setPlayBounds`) and the camera, which is
- * snapped rather than followed across the join — both behind a closed iris, so
- * neither is ever seen doing it.
+ * soft play boundary (`spaceBounds.ts`'s `playBoundsAt`, which answers from
+ * where she stands) and the camera, which is snapped rather than followed
+ * across the join — behind a closed iris, so it is never seen doing it.
  *
  * ## The rest of it
  *
@@ -572,6 +559,11 @@ export class Building implements GameSystem {
    * along when she is slow. The ride reads where she has got to.
    */
   private readonly slideBody: SlideBody;
+  /**
+   * The chute's own solid, so a question about the ground under it — where a
+   * leg may stand, where she lands in the balls — can look past it.
+   */
+  private readonly slideSolid: Solid;
   /** Seconds she has been going nowhere on the slide: see {@link SLIDE_GIVE_UP}. */
   private slideStill = 0;
   /**
@@ -877,7 +869,7 @@ export class Building implements GameSystem {
     // frustum test per object.
     this.interiorRoot.visible = false;
 
-    this.units = new ShopUnits(this.shell.floorGroups, collision);
+    this.units = new ShopUnits(this.shell.floorGroups);
     // Fitted out straight away, and before the floor fader claims materials —
     // anything added to a floor group after that is not part of the cutaway.
     this.shops = new Shops(this.units);
@@ -968,16 +960,14 @@ export class Building implements GameSystem {
     this.interiorRoot.add(this.grownUp.root);
     this.placeGrownUp();
 
-    // The trampoline pad still rises and falls under her feet, so it is still a
-    // moving platform. The lift is no longer one: there is no car.
-    this.surfaces.addPlatform(this.trampoline);
+    // **Every solid in here is its drawing** (#891): the shell's walls and
+    // battlements, the benches, the planters, the pavilion, the roof's turrets
+    // and the trampoline were each marked solid where they were drawn
+    // (`solidMarks.ts`) and are made into physics solids below, once every
+    // group is in its place. Each floor is its own space 279 m from the next,
+    // so a solid on one blocks nothing on another. The trampoline's pad is a
+    // moving solid, posed by its own squash every step (`Trampoline.ts`).
 
-    // **Every floor gets its own walls.** Collision is height-blind, which used
-    // to mean one registration guarded all five storeys at once; now each floor
-    // is somewhere else entirely, so each needs its own. That is the split
-    // paying for itself — a wall on the mall can no longer be a wall in the
-    // great hall.
-    for (const floor of CASTLE_FLOORS) registerInteriorCollision(collision, floor);
     // The ground floor's doorway frame (`doorFrames.ts`), solid beside the walls.
     const exitFrame = this.shell.exitFrame;
     if (!exitFrame) throw new Error('Building: the interior shell built no doorway frame');
@@ -992,32 +982,11 @@ export class Building implements GameSystem {
     // The banquet's runs (#453) and everything the dressing stands on the
     // floor (17 Oct 2026) are solid too — registered by `castleInterior.ts` in
     // the same call that builds them, when the interior is furnished. Her feet
-    // land on the wood because the wood is solid: a run is one filled box at
-    // the tables' height, and a solid's top is where a jump over it comes down
-    // (`world/standing.ts`).
-
-    // **And the benches are solid** (#459). Jim, on the roof garden: *"benches
-    // need to be solid (can't walk through them) on the roof garden and
-    // everywhere else."* Registered through the same per-floor loop as the
-    // shell, which is what carries them wherever a floor moves to. See
-    // `dressing.ts`'s `keepOutsFor` for why a castle prop may have a collider
-    // at all now, and `registerBenchCollision` for the two details that decide
-    // whether she stops at one or gets stuck inside it.
-    for (const floor of CASTLE_FLOORS) registerBenchCollision(collision, floor);
-    // Her feet land on the seat because the seat is solid: a bench is 0.44 m,
-    // well inside a jump, and a solid's top is where a jump over it comes
-    // down (`world/standing.ts`) — Jim's rule that anything solid and not too
-    // high is something she can get on top of, with no plate to say so.
-
-    // **And the planters, and the pavilion** (#459). Jim: *"the general rule
-    // should be that nothing can be run through — the player is not a ghost."*
-    // Same per-floor loop for the same reason, and each registration returns
-    // nothing on a storey that does not have the thing — so a floor that ever
-    // gains a roundel or loses a pavilion brings its own collision with it
-    // rather than needing a line added here.
-    for (const floor of CASTLE_FLOORS) registerPlanterCollision(collision, floor);
-    for (const floor of CASTLE_FLOORS) registerPavilionCollision(collision, floor);
-    for (const floor of CASTLE_FLOORS) registerRoofTurretCollision(collision, floor);
+    // land on the wood because the wood is solid, and a bench's seat, at
+    // 0.44 m, is well inside a step: anything solid and not too high is
+    // something she can get on top of, with no plate to say so. See
+    // `dressing.ts`'s `keepOutsFor` for why solidity never costs her a place
+    // she has to be able to stand.
 
     // The interior's furnishings, if their chunk is already here: Node's checks
     // provide it up front (`scripts/lib/eagerInteriors.mts`), and `main.ts`
@@ -1056,7 +1025,7 @@ export class Building implements GameSystem {
     // physics moves (`slide/SlideBody.ts`), and anyone walking under its low
     // end bumps their head on it. Its seams smoothed, so a sliding body runs
     // over them rather than catching on every one.
-    collision.physics.solid(this.ginormousSlide.solidParts, 'smooth', 'the ginormous slide');
+    this.slideSolid = collision.physics.solid(this.ginormousSlide.solidParts, 'smooth', 'the ginormous slide');
     this.slideBody = new SlideBody(collision.physics, this.ginormousSlide);
 
     // The trackside cameras, stood beside the chute that was just built — so
@@ -1085,8 +1054,26 @@ export class Building implements GameSystem {
     // `slide/supports.ts` for why the legs are sparse rather than regular.
     // Read from the park file; searched only in build tooling
     // (`procgen/world/slide/legs.ts`, `docs/design/PREBUILT-PARKS.md`).
+    //
+    // **Clear of what is solid there**, asked of the physics world as it stands
+    // now — the garden and every plot built before the castle, and the chute
+    // itself left out, since a leg stands under it by design. Asked only when a
+    // park is solved (build tooling), never in the game, which reads the legs
+    // from the park file: by then everything pending in the world was built
+    // already in its place (the garden, the plots, the chute, the door frame),
+    // so the early build this question forces builds nothing out of place.
     this.slideLegs = decideBuilt('slideLegs', (solver) =>
-      solver.slideLegs(SLIDE_PLAN.points, (x, z, radius) => collision.isClearCircle(x, z, radius)),
+      solver.slideLegs(SLIDE_PLAN.points, (x, z, radius) => {
+        const physics = collision.physics;
+        physics.flush();
+        return physics.standsClear(
+          { radius, height: Math.max(2 * radius, SLIDE_LEG_CLEAR_HEIGHT) },
+          x,
+          terrainHeight(x, z) + SLIDE_LEG_CLEAR_LIFT,
+          z,
+          { people: false, exclude: this.slideSolid.collider },
+        );
+      }),
     );
     // At park level, not under the castle's plot — the ride spans two plots and
     // its legs stand in the park between them. See `buildSlideSupports`.
@@ -1104,9 +1091,6 @@ export class Building implements GameSystem {
     this.rideMount.add(this.eyeMount);
     this.parkRoot.add(this.rideMount);
 
-    registerFacadeCollision(collision);
-    registerFacadeRoofCollision(collision);
-    registerCastleTowerCollision(collision);
 
     const plot = anchorPlots.getGroup('building');
     plot.add(this.gardenRoot);
@@ -1129,7 +1113,8 @@ export class Building implements GameSystem {
     // builder marked its drawn parts as it made them (`solidMarks.ts`), and
     // they are made into solids here, from the drawings, now that every group
     // is in its place. The interior's furnishings follow when it is furnished
-    // (`castleInterior.ts`). The old registrations above stay until step 7.
+    // (`castleInterior.ts`). They are the castle's only solids: nothing is
+    // registered with the old engine any more.
     registerMarkedSolids(collision.physics, this.interiorRoot);
     registerMarkedSolids(collision.physics, this.gardenRoot);
     registerMarkedSolids(collision.physics, this.ballPit.group);
@@ -1212,7 +1197,7 @@ export class Building implements GameSystem {
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the
       // plumb deck height, which can be further from them than a step.
-      doorstepY: this.surfaces.sample(
+      doorstepY: this.groundNear(
         facadeX(1.5),
         facadeZ(BUILDING_HALF_Z + 1.4),
         castleWorldY(1.5, 1, BUILDING_HALF_Z + 1.4),
@@ -1378,7 +1363,10 @@ export class Building implements GameSystem {
   /** Hands the building the player, so it can carry, bounce and ride them. */
   attachPlayer(player: Player): void {
     this.player = player;
-    player.groundSampler = (x, z, y) => this.surfaces.sample(x, z, y);
+    // **Her ground is the physics world's** (#891): the highest solid under
+    // her no more than a step over her feet — the castle's floors, the steps,
+    // the bridges, the terrain — read from the same solids her body stands on.
+    player.groundSampler = (x, z, y) => this.groundNear(x, z, y);
     this.ballPit.attachPlayer(player);
     // **Chase, not first person** (Jim, 5 August 2026). Same shared camera,
     // mounted behind and above the seat, looking along the chute with only a
@@ -1621,7 +1609,6 @@ export class Building implements GameSystem {
     this.inside = true;
     this.interiorRoot.visible = true;
     this.showOnly(floor);
-    this.boundTo(floor);
     player.teleportTo(floorX(floor, localX), BUILDING_BASE_Y, floorZ(floor, localZ), facing);
   }
 
@@ -1653,7 +1640,6 @@ export class Building implements GameSystem {
         );
       }
       this.showOnly(floor);
-      this.boundTo(floor);
       // …and only now does she step out, on this side of the iris.
       arrived();
     });
@@ -1664,7 +1650,7 @@ export class Building implements GameSystem {
    *
    * Nothing is *told* when she changes floor: `castleFloorAt` answers from
    * position, which is Decision 3's load-bearing choice and the reason no mode
-   * flag threads through `CollisionWorld` or `WalkSurfaces`.
+   * flag threads through the physics world or the play bounds.
    */
   private currentFloor(): CastleFloor | null {
     const player = this.player;
@@ -1672,9 +1658,19 @@ export class Building implements GameSystem {
     return castleFloorAt(player.position.x, player.position.z);
   }
 
-  /** The soft play boundary, bound to one floor's own plate. */
-  private boundTo(floor: CastleFloor): void {
-    this.collision.setPlayBounds(castleFloorBounds(floor));
+  /**
+   * **The ground under (x, z), for a walker whose feet are at `y`**: the highest
+   * solid there no more than a step ({@link BUILDING_STEP_UP}) over them, from
+   * the physics world — the castle's floors and steps, the ball pit's scooped
+   * floor, the park's ground. What `WalkSurfaces.sample` answered from its own
+   * list of heights, asked now of the solids her body actually stands on.
+   * `pastSolid` is left out of the question (the chute, over the balls).
+   * Never asked while the park is being built: it builds the world's pending
+   * solids, which must wait until every drawing is in its place.
+   */
+  private groundNear(x: number, z: number, y: number, pastSolid?: Solid): number {
+    const past = pastSolid?.collider;
+    return groundUnder(this.collision.physics, x, z, y + BUILDING_STEP_UP, past ? { exclude: past } : {});
   }
 
   /**
@@ -1805,7 +1801,8 @@ export class Building implements GameSystem {
   private furnishIfLoaded(): void {
     const module = CASTLE_INTERIOR.loaded;
     if (this.castle || !module) return;
-    this.castle = this.collision.ownedBy('castle', () => module.furnishCastle(this.collision, this.shell.floorGroups));
+    const physics = this.collision.physics;
+    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups));
   }
 
   /** Every place at the banquet — none until the interior is furnished, when she cannot be in the hall. */
@@ -1863,7 +1860,7 @@ export class Building implements GameSystem {
     // Over the doorway she is standing in: the door's own band, not a second
     // idea of where the door is.
     const band = castleEntranceBand();
-    const y = this.surfaces.sample(band.centreX, band.centreZ, band.y + 1);
+    const y = this.groundNear(band.centreX, band.centreZ, band.y + 1);
     if (this.doorBubble.sprite.parent !== this.parkRoot) this.parkRoot.add(this.doorBubble.sprite);
     this.doorBubble.anchorAt(band.centreX, y + DOOR_LINE_HEIGHT, band.centreZ);
     this.doorBubble.setText(DOOR_REFUSED_LINE);
@@ -1888,7 +1885,7 @@ export class Building implements GameSystem {
   wayOut(): WayOut {
     const x = facadeX(1.5);
     const z = facadeZ(BUILDING_HALF_Z + 2.4);
-    return { x, y: this.surfaces.sample(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, facing: 0 };
+    return { x, y: this.groundNear(x, z, castleWorldY(1.5, 1, BUILDING_HALF_Z + 2.4)), z, facing: 0 };
   }
 
   /**
@@ -1916,7 +1913,6 @@ export class Building implements GameSystem {
   private exitToGarden(): void {
     this.inside = false;
     this.interiorRoot.visible = false;
-    this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
   }
 
   /**
@@ -1966,7 +1962,7 @@ export class Building implements GameSystem {
       return;
     }
 
-    this.floor = this.surfaces.floorAt(player.position.x, player.position.z);
+    this.floor = castleFloorAt(player.position.x, player.position.z);
     this.interiorLighting.setActive(this.playerInRoofedInterior);
 
     // The grown-up belongs to the roof garden. He has to stay visible during
@@ -2444,7 +2440,7 @@ export class Building implements GameSystem {
     if (!pending) return;
 
     pending.waited += dt;
-    const ballsY = this.surfaces.sample(pending.x, pending.z, player.position.y);
+    const ballsY = this.groundNear(pending.x, pending.z, player.position.y, this.slideSolid);
     const landed = !player.isAirborne || player.position.y <= ballsY + 0.05;
     if (!landed && pending.waited < SPLASH_PATIENCE) return;
 
@@ -2542,7 +2538,7 @@ export class Building implements GameSystem {
       // The scooped pit floor, from the same sampler her own feet use all the
       // rest of the time — not `terrainHeight`, which is a pure function of the
       // hills and does not know the pit has been dug out of them.
-      const ballsY = this.surfaces.sample(spot.x, spot.z, worldPosition.y);
+      const ballsY = this.groundNear(spot.x, spot.z, worldPosition.y, this.slideSolid);
       // Back to the default order (see `startGiantSlide`), and level: she
       // arrives feet first.
       player.group.rotation.order = 'XYZ';
@@ -2627,14 +2623,14 @@ export class Building implements GameSystem {
    * something a reload or an unexpected exit can leave stuck, and the one
    * thing the privacy roof must never do is shut her in. See `Toilets`.
    *
-   * `floorAt` returns `null` out in the park, so the world-space test and the
+   * `castleFloorAt` returns `null` out in the park, so the world-space test and the
    * floor-local one can never be confused for each other.
    */
   private toiletOccupied(): boolean {
     const player = this.player;
     if (!player) return false;
     const { x, z } = player.position;
-    const floor = this.surfaces.floorAt(x, z);
+    const floor = castleFloorAt(x, z);
     if (floor?.index !== TOILET_DECK) return false;
     return this.toilets.occupies(x - floor.originX, z - floor.originZ);
   }
@@ -2729,462 +2725,4 @@ function entrancePad(x: number, z: number, colour: number): Mesh {
   pad.receiveShadow = true;
   pad.position.set(x, 0.04, z);
   return pad;
-}
-
-// --------------------------------------------------------------- collision
-
-/**
- * The interior shell is solid apart from its two doorways.
- *
- * **Once per floor.** This used to say the walls "hold on every deck at once",
- * which was true of a stacked castle and is exactly what #377/#380 undid: three
- * floors, 300 m apart, each needing its own shell — see the loop that calls
- * this. That is the split paying for itself rather than costing.
- */
-export function registerInteriorCollision(collision: CollisionWorld, floor: CastleFloor): void {
-  // **The roof garden's edge is its parapet's, not its plate's** (#462).
-  //
-  // Every enclosed storey's wall is drawn from `halfX - HALF_WALL` outwards, so
-  // a wall centred on `halfX` stops a child's body 0.075 m *short* of the stone
-  // — generous-light, which is the right direction (`hotel/place.ts`).
-  //
-  // The roof has no wall; it has a parapet, and that parapet is a **0.6 m**
-  // band rather than a 0.45 m one, so it reaches 0.075 m further inboard than
-  // the storeys below. The same line therefore let a child's body 0.075 m
-  // *inside* the drawn rampart — generous-heavy, and on the one edge #462
-  // invites her to walk up and lean on. Measured by `check:benches`, which
-  // holds the two together from here on.
-  //
-  // So the roof's line is derived from the stone rather than from the plate.
-  const inset = floor.index === TOP_DECK ? ROOF_PARAPET_EDGE_INSET : 0;
-  const west = floorX(floor, -floor.halfX + inset);
-  const east = floorX(floor, floor.halfX - inset);
-  const north = floorZ(floor, -floor.halfZ + inset);
-  const south = floorZ(floor, floor.halfZ - inset);
-
-  // **Real heights** (Jim, 17 Oct 2026: no `Infinity` on a drawn thing). A
-  // storey's wall stands to its ceiling; the roof garden's battlement to its
-  // merlons' tops, which a crenel too narrow for her body never lets her below.
-  const top = BUILDING_BASE_Y + (floor.index === TOP_DECK ? ROOF_BATTLEMENT_TOP : BUILDING_FLOOR_HEIGHT);
-  const kind = floor.index === TOP_DECK ? 'castle roof battlement' : 'castle storey wall';
-  const wall = (ax: number, az: number, bx: number, bz: number): void => {
-    collision.kinded(kind, () => collision.addWall(ax, az, bx, bz, INTERIOR_WALL_HALF_THICKNESS, top, false, true));
-  };
-
-  wall(west, north, east, north);
-
-  // South face. The way out is only cut on the **mall** — it is the only floor
-  // with a front door, and a gap in the great hall's or the roof garden's south
-  // wall would be a hole a child could walk out of into three hundred metres of
-  // nothing.
-  if (floor.index === CASTLE_MALL.index) {
-    wall(west, south, floorX(floor, INTERIOR_DOOR_MIN_X), south);
-    wall(floorX(floor, INTERIOR_DOOR_MAX_X), south, east, south);
-  } else if (floor.index === TOP_DECK) {
-    // The roof's south battlement stops for the ginormous slide's mouth
-    // (`ROOF_SLIDE_GAPS`, the gaps the drawn parapet steps round), and so does
-    // its solid: across the gap there is nothing drawn to stand to. What holds
-    // her at the mouth is the roof's own edge (`castleFloorBounds`), the soft
-    // edge at the battlement's outer face that holds her everywhere else on
-    // the rampart too — the invisible wall that stood across the gap until 17
-    // Oct 2026 is gone with the reason it was there.
-    let from = west;
-    for (const [gapMin, gapMax] of ROOF_SLIDE_GAPS) {
-      wall(from, south, floorX(floor, gapMin), south);
-      from = floorX(floor, gapMax);
-    }
-    wall(from, south, east, south);
-  } else {
-    wall(west, south, east, south);
-  }
-
-  // East face: solid all the way since the lift moved off it (#450).
-  wall(east, north, east, south);
-
-  // West face, minus the way into the lift alcove. Every floor has one.
-  wall(west, north, west, floorZ(floor, LIFT_DOOR_MIN_Z));
-  wall(west, floorZ(floor, LIFT_DOOR_MAX_Z), west, south);
-
-  // The stairs' and the escalator's side walls were registered here — a wall
-  // down each side of every ramp, so a wobbly step sideways met a rail instead
-  // of open air, and the shared inner edge of the switchback walled twice over
-  // because stepping across it was stepping off a ledge. There are no ramps
-  // left inside the castle at all.
-}
-
-/**
- * How far the roof garden's perimeter collision sits inboard of the plate's own
- * half-extents, so that the surface a child's body meets is the inner face of
- * the drawn parapet.
- *
- * Derived from the two things that decide it and typed from neither: the
- * parapet's outer face is half a wall past the plate, its band is
- * {@link ROOF_PARAPET_THICKNESS} thick, and `addWall`'s own 0.3 m half-thickness
- * is what her body is held off the line by. Comes out at 0.075 m.
- */
-/** The half-thickness every run of `registerInteriorCollision`'s shell uses. */
-const INTERIOR_WALL_HALF_THICKNESS = 0.3;
-
-const ROOF_PARAPET_EDGE_INSET =
-  INTERIOR_HALF_Z -
-  (ROOF_EDGE_Z - ROOF_PARAPET_THICKNESS + INTERIOR_WALL_HALF_THICKNESS);
-
-/**
- * Half-thickness of the walls a solid bench footprint is built from.
- *
- * The same 0.2 m `hotel/place.ts` uses, and for its reason rather than for
- * symmetry: `CollisionWorld.maxSafeStep` divides the **thinnest** collider in
- * the whole world into sub-steps for every mover in it, so a hair-thin bench
- * edge would make the park's collision loop run more sub-steps per frame for
- * ever. 0.2 m is already the park's own thinnest (the entrance's rope posts),
- * so nothing here lowers it.
- */
-const BENCH_HALF_THICKNESS = 0.2;
-
-/**
- * **The deck benches are solid** (#459).
- *
- * `dressing.ts` owns where they are and how big they are; this owns only the
- * registration. Three details are load-bearing, and the third is the one that
- * nearly shipped a soft-lock on the banquet tables (#453):
- *
- * - **The half-extents are inset by the wall's own half-thickness**, so the
- *   face her body meets is the wood she can see rather than 0.2 m outside it.
- *   `hotel/place.ts`'s rule: generous-light, never generous-heavy.
- * - **`topIsAbsolute`, with the bench's real top.** Solid to feet on the
- *   floor, air to feet in a jump, and still there beneath the feet standing on
- *   it. The default `Infinity` would make a 0.44 m bench an invisible pillar to
- *   the ceiling — the bug the hotel's furniture already paid for once.
- * - **There is no hollow middle to get stuck in.** `addRectangle` registers
- *   one filled box (`Collision.ts`'s `BoxCollider`), and a body anywhere
- *   inside it is pushed out through the nearest face. `check:benches` still
- *   drops a body at the centre of every bench on every deck and watches it
- *   come out.
- * - **Its top is the seat**, and the seat is where a jump over the bench
- *   lands: `CollisionWorld.highestTopAt`, asked by `world/standing.ts`. No
- *   walkable plate is laid on it.
- */
-export function registerBenchCollision(collision: CollisionWorld, floor: CastleFloor): void {
-  for (const bench of benchFootprints(floor.index)) {
-    collision.addRectangle(
-      floorX(floor, bench.x),
-      floorZ(floor, bench.z),
-      bench.halfX - BENCH_HALF_THICKNESS,
-      bench.halfZ - BENCH_HALF_THICKNESS,
-      BENCH_HALF_THICKNESS,
-      BUILDING_BASE_Y + bench.top,
-      false,
-      true,
-    );
-  }
-}
-
-/**
- * **The planters are solid** (#459) — the pots, not the bushes.
- *
- * A circle each, at the pot's own rim radius, with an **absolute** top at the
- * pot's own height. `dressing.ts`'s {@link planterRing} says at length why the
- * shrub above it is deliberately left soft, and why ten pots in a ring do not
- * enclose the roundel; this owns only the registration.
- *
- * A circle rather than a rectangle, and not only because a pot is round: a
- * circle collider has no interior at all, so the hollow-middle soft-lock the
- * rectangles have to be argued out of cannot arise here in the first place.
- */
-export function registerPlanterCollision(collision: CollisionWorld, floor: CastleFloor): void {
-  // Which storeys have planters at all is `planterRing`'s own question, and it
-  // answers with an empty list rather than a flag — so a floor that gains or
-  // loses its roundel brings its colliders with it and there is nothing here
-  // to remember to update.
-  for (const planter of planterRing(floor.index)) {
-    collision.kinded('mall planter', () =>
-      collision.addCircle(
-        floorX(floor, planter.x),
-        floorZ(floor, planter.z),
-        PLANTER_RADIUS,
-        BUILDING_BASE_Y + PLANTER_TOP,
-        false,
-        true,
-      ),
-    );
-  }
-}
-
-/**
- * **The roof pavilion is solid** (#459).
- *
- * Jim: *"Why does the roof garden have a big shed-like building on it that you
- * can run through?"* Sized straight off the half-extents `Shell.ts` builds the
- * block from, so the shed she can see and the shed she is stopped by are the
- * same 10.8 × 9.2 m.
- *
- * **Its real top, the apex of its pyramid roof** (5.3 m over the deck). This
- * was the one prop left `Infinity`, on the argument that a finite top invites
- * the question whether she can get over it. Jim's ruling of 17 Oct 2026 asks
- * that question of everything and answers it with physics: no solid has a
- * flag for a top, and a 1.28 m jump apex cannot reach 2.9 m eaves, which the
- * solids census measures rather than this paragraph asserting.
- *
- * ## The hollow middle, at the one size where it matters
- *
- * CLAUDE.md's rule is that a rectangle's hollow interior is either genuinely
- * enterable **and leavable**, or unreachable. Eleven metres by nine is
- * emphatically a size a child could be stuck in, so which of the two this is
- * has to be a fact rather than an intention.
- *
- * It is **unreachable**, and by two independent margins: there is no doorway
- * in the drawn block at all, and the walls are 2.9 m against a jump apex of
- * 1.28 m, so nothing can carry her over them. `check:benches` asserts it,
- * flooding the roof from the lift lobby and requiring the middle of the
- * pavilion **not** to be in the reachable set — the same instrument that
- * requires every keep-out to *be* in it, so a single fill answers both and
- * neither answer can be true by accident.
- *
- * A version with a doorway was built and reverted. It worked — she walked in,
- * was stopped by the far wall, and walked out — and then she **vanished**,
- * because the pyramid roof is opaque from beneath and nothing fades it. See
- * `Shell.ts`.
- */
-export function registerPavilionCollision(collision: CollisionWorld, floor: CastleFloor): void {
-  if (floor.index !== TOP_DECK) return;
-  collision.kinded('roof pavilion', () =>
-    collision.addRectangle(
-      floorX(floor, ROOF_PAVILION_X),
-      floorZ(floor, ROOF_PAVILION_Z),
-      ROOF_PAVILION_HALF_X - PAVILION_HALF_THICKNESS,
-      ROOF_PAVILION_HALF_Z - PAVILION_HALF_THICKNESS,
-      PAVILION_HALF_THICKNESS,
-      BUILDING_BASE_Y + ROOF_PAVILION_ROOF_Y + ROOF_PAVILION_ROOF_HEIGHT / 2,
-      false,
-      true,
-    ),
-  );
-}
-
-/**
- * **The roof garden's corner turrets are solid** (#462).
- *
- * They stand on the plate's own corners, so half of each one overhangs the edge
- * and half stands on floor a child can walk on — she can get right up beside a
- * turret, and CLAUDE.md's first rule is that anything she can see stops her.
- *
- * **A disc, not a rectangle, and that is what makes it safe.** The pavilion
- * above is four walls round a hollow middle and needs a whole clause of
- * `check:benches` to prove she can never get inside one. A circular collider
- * has no inside to be trapped in: `CollisionWorld` pushes a mover out along the
- * radius from wherever it is, so even a body that somehow started at the centre
- * leaves. That is the reason to prefer one for a round solid, not merely that
- * the turret happens to be round.
- *
- * The radius is the turret's own — `CASTLE_TURRET_FOOTPRINT_RADIUS`, the wider
- * of the flared foot and the overhanging cone, since the cone is what a tall
- * child's hat meets. The spots come from `roofTurretSpots()`, the same list
- * `Shell.ts` draws from and `keepOutsFor` keeps benches off: one footprint,
- * three consumers, `hotel/place.ts`'s shape.
- *
- * Its top is the cone's apex (`ROOF_TURRET_TOP`): a real height, like every
- * solid since 17 Oct 2026, and far over anything she can jump to.
- */
-export function registerRoofTurretCollision(
-  collision: CollisionWorld,
-  floor: CastleFloor,
-): void {
-  if (floor.index !== TOP_DECK) return;
-  for (const spot of roofTurretSpots()) {
-    collision.kinded('roof turret', () =>
-      collision.addCircle(
-        floorX(floor, spot.x),
-        floorZ(floor, spot.z),
-        CASTLE_TURRET_FOOTPRINT_RADIUS,
-        BUILDING_BASE_Y + ROOF_TURRET_TOP,
-        false,
-        true,
-      ),
-    );
-  }
-}
-
-/** Half-thickness of the four walls the pavilion's footprint is built from —
- *  the same 0.2 m the benches and `hotel/place.ts` use, and for the same
- *  `maxSafeStep` reason. The half-extents are inset by it, so the face she
- *  meets is the face she sees. */
-const PAVILION_HALF_THICKNESS = 0.2;
-
-/**
- * The facade out in the garden is a solid block with a doorway in it.
- *
- * The doorway leads to a metre and a half of lobby and then a wall, because
- * there is nothing behind it: cross that threshold and the game takes you
- * somewhere else entirely. The back wall is what stops a child who keeps walking
- * during the quarter-second the iris takes to close from ending up inside a
- * solid tower.
- */
-function registerFacadeCollision(collision: CollisionWorld): void {
-  const west = facadeX(-BUILDING_HALF_X);
-  const east = facadeX(BUILDING_HALF_X);
-  const north = facadeZ(-BUILDING_HALF_Z);
-  const south = facadeZ(BUILDING_HALF_Z);
-
-  // Each to the top of the battlement it carries — a real height, in the
-  // leaning castle's own frame (`castleTopY`), far over anything she can reach.
-  const wall = (ax: number, az: number, bx: number, bz: number): void => {
-    const midX = (ax + bx) / 2;
-    const midZ = (az + bz) / 2;
-    const top = castleTopY(midX, midZ, midX - BUILDING_CENTRE_X, CASTLE_WALL_HEIGHT + CASTLE_MERLON_HEIGHT, midZ - BUILDING_CENTRE_Z);
-    collision.kinded('castle curtain wall', () => collision.addWall(ax, az, bx, bz, FACADE_WALL_COLLIDER_HALF, top, false, true));
-  };
-  wall(west, north, east, north);
-  wall(west, north, west, south);
-  wall(east, north, east, south);
-
-  wall(west, south, facadeX(ENTRANCE_MIN_X), south);
-  wall(facadeX(ENTRANCE_MAX_X), south, east, south);
-
-  // The back of the lobby.
-  const lobbyZ = facadeZ(BUILDING_HALF_Z - 1.8);
-  wall(facadeX(ENTRANCE_MIN_X), lobbyZ, facadeX(ENTRANCE_MAX_X), lobbyZ);
-}
-
-/** Half the curtain wall's collider thickness — {@link registerFacadeCollision}'s, which the roof meets. */
-const FACADE_WALL_COLLIDER_HALF = 0.3;
-/** The roof deck's tiles: about this square, so each one's top sits on the deck's leaning plane. */
-const FACADE_ROOF_TILE = 2;
-
-/**
- * **The roof garden the park sees is a floor.**
- *
- * The facade's courtyard is walled in all round to the battlement and roofed
- * by the roof garden's paving, drawn over the whole inside of the curtain wall
- * at `CASTLE_WALL_HEIGHT` (`Shell.ts`'s `buildCastleRoofGarden`). Its walls
- * stood to `Infinity` once, so nothing ever got above them; with real tops
- * (17 Oct 2026) the jet pack flies over them — 9.4 m against its 12 m — and the
- * paving had no solid at all: she fell through the deck she could see into a
- * courtyard walled in on every side, and with the pack off would have stayed
- * there.
- *
- * Tiles about 2 m square over the inside of {@link registerFacadeCollision}'s
- * walls, flush with their inner faces, each banded from the deck's underside to
- * its top at the tile's middle in the castle's own leaning frame
- * (`castleTopY`) — on the same plan as the walls, which is where the courtyard
- * is sealed. Banded, so no route lattice stamps them: nine metres up,
- * nobody walks.
- */
-function registerFacadeRoofCollision(collision: CollisionWorld): void {
-  const innerX = BUILDING_HALF_X - FACADE_WALL_COLLIDER_HALF;
-  const innerZ = BUILDING_HALF_Z - FACADE_WALL_COLLIDER_HALF;
-  const across = Math.max(1, Math.round((2 * innerX) / FACADE_ROOF_TILE));
-  const along = Math.max(1, Math.round((2 * innerZ) / FACADE_ROOF_TILE));
-  const halfX = innerX / across;
-  const halfZ = innerZ / along;
-  collision.kinded('castle roof deck', () => {
-    for (let i = 0; i < across; i += 1) {
-      for (let j = 0; j < along; j += 1) {
-        const localX = -innerX + (2 * i + 1) * halfX;
-        const localZ = -innerZ + (2 * j + 1) * halfZ;
-        const x = facadeX(localX);
-        const z = facadeZ(localZ);
-        const top = castleTopY(x, z, localX, CASTLE_WALL_HEIGHT, localZ);
-        const base = castleTopY(x, z, localX, CASTLE_WALL_HEIGHT - BUILDING_SLAB, localZ);
-        collision.addBox(x, z, halfX, halfZ, 0, 0, top, false, true, base);
-      }
-    }
-  });
-}
-
-/**
- * **The four corner turrets are solid** (issue #549).
- *
- * The facade above is a 24 x 18 m rectangle, and the towers stand *outside* it:
- * their axes sit half a wall thickness beyond each corner and their flared feet
- * bulge 2.21 m further out again. So there was about **2.1 m of drawn stone at
- * each of four corners with nothing behind it**, and a child walked into a
- * turret and came out the other side. Measured before the fix, on 48 bearings
- * at two strides: a player-sized body reached **0.60 m** from the axis of a
- * 2.214 m turret, on all four.
- *
- * Nobody saw it because nothing was missing from a list — `CASTLE_TOWERS`
- * existed and was correct, `slide/plan.ts` routed around it properly, and the
- * procgen invariant measured it. The collision world simply had never been told
- * the towers were there. That is CLAUDE.md's opening rule and its stated cause:
- * scenery built with no collider at all.
- *
- * **A disc, not a rectangle, and that is what makes it safe** — the same
- * argument {@link registerRoofTurretCollision} makes, and it is a property of
- * `CollisionWorld` rather than a preference. `addRectangle` is four walls round
- * a hollow middle and a mover inside one is never pushed out; a circle has no
- * inside to be trapped in, because `resolve()` pushes radially outward from
- * wherever the mover is and shoves it off dead centre rather than dividing by
- * zero. So there is no "is the interior enterable and leavable?" question to
- * answer here: it is leavable by construction.
- *
- * **The radius is the tower body's own flared foot, read off {@link CASTLE_TOWERS}**
- * — one owner for the mesh, the slide's routing and this collider, so a turret
- * that is moved or re-flared takes its collision with it.
- *
- * Deliberately **not** `CASTLE_TURRET_FOOTPRINT_RADIUS` (2.45), which
- * {@link registerRoofTurretCollision} uses, and the reason is measured off the
- * built meshes rather than argued:
- *
- * | mesh | height span | max radius |
- * | --- | --- | --- |
- * | `tower-bodies` | y 0.73 - 11.33 | **2.2140** |
- * | `tower-roofs`  | y 11.33 - 15.53 | 2.4500 |
- *
- * 2.45 is the *cone's* radius and the cone starts **10.6 m above the tower's
- * base** — ten metres over a child's head. At every height she can occupy the
- * drawn stone is 2.214 or less, so a 2.45 collider would hold her 0.236 m off
- * visible stone: an invisible wall, which is the same mesh-versus-collider
- * disagreement issue #562 is about, pointed the other way. Walking through
- * stone is the worse fault; standing away from it is still a fault.
- *
- * `CASTLE_TOWERS[i].radiusBottom` is not a recomputation of
- * `TOWER_RADIUS * TOWER_BASE_FLARE` — it is the field where that product is
- * published once, and the same data `Shell.ts` composes the instance matrices
- * from. Measured: the drawn `tower-bodies` mesh's max radius is 2.2140, equal
- * to `radiusBottom` exactly.
- *
- * **The shaft is a 16-segment cylinder, so the collider takes the
- * circumradius**, which is what keeps a circular collider from ever sitting
- * *inside* the drawn surface: the flats of a 16-gon lie at `cos(pi/16)` =
- * 0.98079 of the circumradius, so she is held at most 43 mm proud of a flat
- * face and never inside one. That is the general rule for a faceted solid of
- * revolution, and worth applying to the next one.
- *
- * ## One radius at every height, and why `topIsAbsolute` is not the answer here
- *
- * The obvious worry is that the stone she meets at head height is not the stone
- * at her feet, which is exactly what `topIsAbsolute` exists for. Measured off
- * the built `tower-bodies` mesh, the shaft has just two vertex rings:
- *
- * | ring | drawn radius |
- * | --- | --- |
- * | y 0.73 (its foot) | **2.2140** |
- * | y 11.33 (its top) | 2.0500 |
- *
- * So it is a plain linear taper that gets **narrower** with height, and the
- * widest stone at any height a child can occupy is the one at her feet. Her
- * head at ~1.6 m stands at y 2.33, where the shaft is 2.189 — so a single
- * collider at 2.214 never admits her inside drawn stone at any height, and
- * holds her at most **25 mm** proud of it at head height.
- *
- * `topIsAbsolute` answers the opposite shape — a prop solid to feet on the
- * floor and air to feet mid-jump, or a top she can stand on (`hotel/place.ts`).
- * There is no reachable height band here where the right answer differs, so a
- * banded collider would be machinery with nothing to do.
- *
- * Its top is the tip of the 4.2 m cone on the 10.6 m body, in the castle's own
- * leaning frame (`castleTopY`): a real height, like every solid since 17 Oct
- * 2026, and nothing a 1.28 m jump apex comes near.
- */
-function registerCastleTowerCollision(collision: CollisionWorld): void {
-  for (const tower of CASTLE_TOWERS) {
-    // The roof cones sit on top of the bodies and share their axis, so the body
-    // alone is the whole footprint a child can walk into.
-    if (!tower.name.startsWith('tower-body-')) continue;
-    // `radiusBottom` is `CASTLE_TURRET_BASE_RADIUS`, which the drawn shaft is
-    // also built from — one owner, so the two cannot drift. Its top is the tip
-    // of the cone on it, in the castle's own frame.
-    const top = castleTopY(tower.x, tower.z, tower.localX, TOWER_HEIGHT + TOWER_ROOF_HEIGHT, tower.localZ);
-    collision.kinded('castle tower', () => collision.addCircle(tower.x, tower.z, tower.radiusBottom, top, false, true));
-  }
 }
