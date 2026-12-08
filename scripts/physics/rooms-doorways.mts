@@ -49,6 +49,8 @@ const CELL = 0.5;
 const NEAR = 0.3;
 /** How far from the arrival the flood may spread, metres (each room is well inside). */
 const SPREAD = 40;
+/** A flood this big has got out of the room; it stops and says so. */
+const MAX_CELLS = 20000;
 
 const park = quietly(() => buildHeadlessPark());
 const w = park.world;
@@ -194,6 +196,10 @@ for (const b of buildings) {
   type Node = { x: number; y: number; z: number };
   const key = (x: number, y: number, z: number): string => `${Math.round(x / CELL)},${Math.round(z / CELL)},${Math.round(y / 0.4)}`;
   const startFloor = floorAt(b.arrival.x, b.arrival.z, b.arrival.y + 1);
+  if (!Number.isFinite(startFloor)) {
+    line(false, `no physics floor under the arrival (${b.arrival.x.toFixed(2)}, ${b.arrival.z.toFixed(2)}): the room cannot be flooded`);
+    continue;
+  }
   body.place(b.arrival.x, startFloor + 0.02, b.arrival.z);
   walkTo(b.arrival.x, b.arrival.z, 0.1);
   const start: Node = { x: body.feet.x, y: body.feet.y, z: body.feet.z };
@@ -201,7 +207,7 @@ for (const b of buildings) {
   const queue: Node[] = [start];
   const crossedBands = new Set<PortalBand>();
   const started = performance.now();
-  while (queue.length > 0) {
+  while (queue.length > 0 && seen.size < MAX_CELLS) {
     const node = queue.shift()!;
     const cx = Math.round(node.x / CELL) * CELL;
     const cz = Math.round(node.z / CELL) * CELL;
@@ -222,6 +228,7 @@ for (const b of buildings) {
       queue.push(reached);
     }
   }
+  if (seen.size >= MAX_CELLS) line(false, `the flood passed ${MAX_CELLS} cells: it has got out of the room`);
   console.log(`  (flood: ${seen.size} cells reached from the arrival in ${((performance.now() - started) / 1000).toFixed(1)} s)`);
   for (const band of inside) line(crossedBands.has(band), `${band.what}: ${crossedBands.has(band) ? 'crossed' : 'never crossed'} by the flood`);
 

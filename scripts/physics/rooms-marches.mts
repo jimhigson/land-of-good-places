@@ -30,10 +30,12 @@
  * first (floors kept: any solid whose name ends in 'floor' or 'lawn', and the
  * park's ground), so every walk with a floor must come out `clear`.
  *
- * A start is found by looking down from a little over the old solid's top
- * when it has no base, as `marches.mts` does — so a walk at a short solid
- * beside a tall one can start on the tall one's top (a pier post between
- * two glass cases starts on a case, 2.9 m up). Read 'feet … m up' against that.
+ * A start is found by looking down from 3 m over the old engine's own floor
+ * there (`WalkSurfaces.sample` under the old solid's top: the ground, a
+ * room's floor plate, a stair) when the old solid has no base — not from over
+ * its top, as `marches.mts` does, which starts a walk at a column on the
+ * roof above it and a walk at a pier post on the glass case beside it.
+ * 'feet … m up' is above the old solid's base, or that floor.
  *
  * Options as `marches.mts`: `--owner=`, `--kind=`, `--per-kind=` (default 1000),
  * `--bearings=`, `--list` (every walk that is not stopped, onto or under).
@@ -202,7 +204,7 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
       for (const off of [s.reach + 1.6, s.reach + 2.6, s.reach + 3.6]) {
         const sx = cx + Math.sin(a) * off;
         const sz = cz + Math.cos(a) * off;
-        const floor = floorAt(sx, sz, Number.isFinite(base) ? base : top);
+        const floor = floorAt(sx, sz, Number.isFinite(base) ? base : park.world.building.surfaces.sample(sx, sz, top));
         if (!Number.isFinite(floor)) continue;
         if (!clearAt(sx, floor, sz)) {
           outcome = 'no clear start';
