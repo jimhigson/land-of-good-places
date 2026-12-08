@@ -86,10 +86,20 @@ export function plumbBox(physics: Physics, x0: number, x1: number, z0: number, z
   return physics.solid(mesh, 'box', what);
 }
 
-/** One frame the way the game runs it: her move, then the world's step. */
+/** One frame the way the game runs it: her move, then the world's step. Her walk is whatever {@link CharacterBody.velocity} holds. */
 export function frame(physics: Physics, body: CharacterBody, dt: number): void {
   body.move(dt);
   physics.step(dt);
+}
+
+/**
+ * One frame with no input, as `Player` runs one: her walk is set to nothing
+ * first. The body writes back what it actually moved as its velocity, so a
+ * frame that was pushed would otherwise carry on walking the push.
+ */
+export function idleFrame(physics: Physics, body: CharacterBody, dt: number): void {
+  body.velocity.set(0, 0, 0);
+  frame(physics, body, dt);
 }
 
 /**
