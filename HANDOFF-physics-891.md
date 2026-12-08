@@ -238,6 +238,20 @@ for complex work that might go wrong** (memory `token-efficient-agents`).
 - Sonnet `feat/physics-891-herchecks` — removed-name grep in scripts,
   check:exits/nav-frame/tap-dash/solids.
 
+**Phase-2 sweep list (after the five agents report; one Sonnet agent, no
+one else editing):** `CollisionWorld` → `Physics` in every signature
+(`new Player(collision…)`, `Building(collision…)`, check-rail-race's three
+`new Player(new CollisionWorld(), …)` riders, check-exhibit-camera's and
+measure-walk-reach's host worlds); `measure-collider-fit.mts` +
+`lib/colliderFit.mts` still read old-engine registrations; then delete
+Collision.ts, surfaces.ts, stepReach, floors, standing.ts, gravity.ts if
+unused; `check:flat-primitives` exits 1 on 37 hits across agents' files.
+- measure-walk-reach's honest-climb clause is red (her body rides an edge up
+  over several frames, 0.075 m a frame): **kept strict on purpose** — it is
+  the body agent's step bug and must go green when that lands, not be
+  reworded.
+- Merged so far: probes (98490b78), checks (aab62ea2); leash fix b9a31055.
+
 **Then (mine)**: merge each as it reports; delete Collision.ts, surfaces.ts,
 stepReach, floors, standing.ts remnant, gravity.ts if unused; docs
 (ARCHITECTURE.md, CLAUDE.md collider rules, slide docs) — a Sonnet job once
