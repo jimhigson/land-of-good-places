@@ -24,6 +24,7 @@ import { lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { mosaicTexture } from '../../core/textures';
 import type { FrameContext } from '../../core/types';
 import type { CollisionWorld, WallCollider } from '../Collision';
+import type { Solid } from '../../physics/Physics';
 import { hasWalk, type CreatureHandle } from '../../art/style/asset';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint, RideExit } from '../dismount';
@@ -1291,6 +1292,14 @@ export class HotelInterior {
    * exists.
    */
   private suiteLock: WallCollider | null = null;
+  /**
+   * The same lock in the physics world (#891): the drawn "yours" door itself,
+   * solid until the key turns and then the doorway she steps through — it
+   * never swings, the portal takes her. Narrower than the gap by 0.37 m a
+   * side, under her 1.24 m, so it closes the doorway as the wall did, and its
+   * face stops her inside the refusal band (`suite-door`) as the wall did.
+   */
+  private suiteLockSolid: Solid | null = null;
   /** Every lift alcove, one per room the lift serves. See {@link fitLiftAlcove}. */
   private readonly alcoves: {
     readonly room: HotelRoom;
@@ -2146,6 +2155,10 @@ export class HotelInterior {
     if (this.suiteLock && saveFlags.hasHotelKey()) {
       this.collision.removeWall(this.suiteLock);
       this.suiteLock = null;
+    }
+    if (this.suiteLockSolid && saveFlags.hasHotelKey()) {
+      this.collision.physics.removeSolid(this.suiteLockSolid);
+      this.suiteLockSolid = null;
     }
     // **Nothing else while the hotel is not drawn** (120 fps plan, step 3):
     // she is in the park or another building, and every line of
@@ -4620,6 +4633,7 @@ export class HotelInterior {
     door.root.rotation.y = -Math.PI / 2;
     paintYours(door.plaque);
     shell.add(door.root);
+    if (!saveFlags.hasHotelKey()) this.suiteLockSolid = this.collision.physics.solid(door.root, 'box', 'suite door (locked)');
     this.yoursStar = door.star;
     // A returning child's star is already lit — the door has been hers since
     // the moment reception handed the key over.
