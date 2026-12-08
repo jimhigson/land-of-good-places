@@ -56,7 +56,7 @@
 import './headless-canvas.mjs';
 import { Box3, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
-import { GRAVITY, JUMP_SPEED, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { GRAVITY, JUMP_SPEED, MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 import type { Physics, Solid } from '../src/physics/Physics.ts';
 import { Walker } from './lib/bodyProbe.mts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
@@ -180,20 +180,38 @@ function toRect(x: number, z: number, r: { minX: number; maxX: number; minZ: num
   return Math.hypot(dx, dz);
 }
 
-/** Walks her body from (x, z0) to (x, z1) at `stride` a frame, stood first on the floor at `y`; true if it got there. */
-function walk(x: number, z0: number, z1: number, y: number, stride: number): boolean {
+/** A way of walking a lane: `stride` metres a frame of `dt` seconds. */
+interface Gait {
+  readonly stride: number;
+  readonly dt: number;
+  readonly name: string;
+}
+
+/** Walks her body from (x, z0) to (x, z1) in `gait`, stood first on the floor at `y`; true if it got there. */
+function walk(x: number, z0: number, z1: number, y: number, gait: Gait): boolean {
   her.stand(x, y, z0, 1);
   const direction = Math.sign(z1 - z0);
-  const steps = Math.ceil(Math.abs(z1 - z0) / stride) + 40;
+  const steps = Math.ceil(Math.abs(z1 - z0) / gait.stride) + 40;
   for (let i = 0; i < steps; i += 1) {
     const left = z1 - her.feet.z;
     if (left * direction <= 0) return true;
-    her.step(0, direction * Math.min(stride, Math.abs(left)));
+    her.step(0, direction * Math.min(gait.stride, Math.abs(left)), gait.dt);
   }
   return (z1 - her.feet.z) * direction <= 0.02;
 }
 
 const STRIDES = [0.05, PLAYER_LONGEST_STEP] as const;
+/**
+ * The lanes' gaits: 5 cm and her longest step at the longest frame, and a
+ * walk and her top speed at 60 frames a second — the frame most players
+ * have. A pocket by the door (the parked tortoise's head, 0.6 m in front of
+ * a post) held 9 of 162 straight walks out at 60 frames and none at 12.
+ */
+const GAITS: readonly Gait[] = [
+  ...STRIDES.map((stride) => ({ stride, dt: MAX_FRAME_DELTA, name: `@${stride.toFixed(2)}` })),
+  { stride: 3 / 60, dt: 1 / 60, name: '3 m/s @60' },
+  { stride: PLAYER_MAX_SPEED / 60, dt: 1 / 60, name: `${PLAYER_MAX_SPEED} m/s @60` },
+];
 const LANE_SPACING = 0.05;
 const WALK_DEPTH = 3;
 
@@ -265,9 +283,9 @@ function lanesThrough(room: Room): Set<string> {
   const outer = wallZ + out * reach.outside;
   const through = new Set<string>();
   for (let offset = -half; offset <= half + 1e-9; offset += LANE_SPACING) {
-    for (const stride of STRIDES) {
-      if (walk(centre + offset, inner, outer, y, stride)) through.add(`out ${offset.toFixed(2)} @${stride.toFixed(2)}`);
-      if (reach.fromOutside && walk(centre + offset, outer, inner, y, stride)) through.add(`in ${offset.toFixed(2)} @${stride.toFixed(2)}`);
+    for (const gait of GAITS) {
+      if (walk(centre + offset, inner, outer, y, gait)) through.add(`out ${offset.toFixed(2)} ${gait.name}`);
+      if (reach.fromOutside && walk(centre + offset, outer, inner, y, gait)) through.add(`in ${offset.toFixed(2)} ${gait.name}`);
     }
   }
   return through;
@@ -465,13 +483,13 @@ for (const room of rooms) {
   frameIn(placed);
   const withFrame = lanesThrough(room);
   const lost = [...without].filter((lane) => !withFrame.has(lane));
-  const centreLanes = [...without].filter((lane) => / -?0\.0[0-4] @/.test(lane) || / 0\.00 @/.test(lane));
+  const centreLanes = [...without].filter((lane) => /^(out|in) -?0\.0[0-4] /.test(lane));
   if (without.size === 0 || centreLanes.length === 0) fail(`${room.name}: no lane through the doorway's middle gets through even without the frame — the walk measures nothing`);
   if (lost.length > 0) fail(`${room.name}: the frame blocks ${lost.length} lane(s) that got through without it: ${lost.slice(0, 6).join(', ')}`);
   const kept = without.size - lost.length;
   say(
     `  ${kept} of ${without.size} lane-walks that get through without the frame get through with it, ${withFrame.size - kept} more besides ` +
-      `(lanes ${LANE_SPACING} m apart across the gap, both ways, at ${STRIDES.map((s) => s.toFixed(2)).join(' and ')} m)`,
+      `(lanes ${LANE_SPACING} m apart across the gap, ${reachOf(room).fromOutside ? 'both ways' : `out only — ${reachOf(room).floorPast.toFixed(2)} m of floor past the wall, none to come in from`}, gaits ${GAITS.map((g) => g.name).join(', ')})`,
   );
 
   // Control: a frame narrowed by 0.3 m a side in place of the real one.

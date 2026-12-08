@@ -1,4 +1,4 @@
-import { Box3, CatmullRomCurve3, Group, Raycaster, Vector3 } from 'three';
+import { Box3, CatmullRomCurve3, Group, Matrix4, Raycaster, Vector3 } from 'three';
 import type { InteriorControls } from '../building/Building';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { pressZone, type InteractZone } from '../interact';
@@ -11,8 +11,6 @@ import {
   REPTILE_HOUSE_ORIGIN_Z,
   TORTOISE_RIDE_LOOP,
   TORTOISE_RIDE_PARK,
-  TORTOISE_RIDE_PARK_HALF_LENGTH,
-  TORTOISE_RIDE_PARK_HALF_WIDTH,
   TORTOISE_RIDE_PICK_RADIUS,
   TORTOISE_RIDE_SCALE,
   TORTOISE_RIDE_SPEED,
@@ -51,20 +49,27 @@ import {
  * solid, posed by its own matrix at every step, so wherever it is drawn it is
  * solid and the parking spot is clear floor the moment it leaves. Her body is
  * out of the world while she rides (`Player.beginRide`). Its footprint at the
- * parking spot is held clear of the keep-outs like every other prop's. The lap itself (`TORTOISE_RIDE_LOOP`) runs the ring and
+ * parking spot — measured off the drawn tortoise standing there, never a
+ * figure for it — is held clear of the keep-outs like every other prop's: a
+ * figure missed its head, which poked 0.2 m into the doorway's keep-out and,
+ * once the tortoise was solid as drawn, pinned her against the door's right
+ * post 0.2 m short of the exit band (`check:doorframes`). The lap itself (`TORTOISE_RIDE_LOOP`) runs the ring and
  * the south opening, both wider than the tortoise by a stride; riding
  * bypasses collision, so a bed's kerb could not stop it anyway, which is why
  * the loop is proved against the layout's own path widths rather than trusted.
  */
-/** The parked capsule's two ends, hall-local: along the parking spot's facing, head end first. */
-function parkedCapsule(): [LocalPoint, LocalPoint] {
-  const yaw = (TORTOISE_RIDE_PARK.facing * Math.PI) / 180;
-  const dx = Math.sin(yaw) * TORTOISE_RIDE_PARK_HALF_LENGTH;
-  const dz = Math.cos(yaw) * TORTOISE_RIDE_PARK_HALF_LENGTH;
-  return [
-    { x: TORTOISE_RIDE_PARK.x + dx, z: TORTOISE_RIDE_PARK.z + dz },
-    { x: TORTOISE_RIDE_PARK.x - dx, z: TORTOISE_RIDE_PARK.z - dz },
-  ];
+/**
+ * **A plan footprint as a capsule** — two hall-local ends and a half-width —
+ * along the longer side of a box: the ends half the shorter side in from the
+ * box's ends, so the capsule's round ends reach the box's.
+ */
+function footprintCapsule(box: Box3): { readonly a: LocalPoint; readonly b: LocalPoint; readonly half: number } {
+  const cx = (box.min.x + box.max.x) / 2;
+  const cz = (box.min.z + box.max.z) / 2;
+  const hx = (box.max.x - box.min.x) / 2;
+  const hz = (box.max.z - box.min.z) / 2;
+  if (hx >= hz) return { a: { x: cx - (hx - hz), z: cz }, b: { x: cx + (hx - hz), z: cz }, half: hz };
+  return { a: { x: cx, z: cz - (hz - hx) }, b: { x: cx, z: cz + (hz - hx) }, half: hx };
 }
 
 /** What the ride reads of the frame's input: the two things that mean "off", wherever she is. */
@@ -116,11 +121,6 @@ export class TortoiseRide {
     this.tortoise = createTortoise(2024, TORTOISE_RIDE_SCALE);
     this.tortoise.root.name = 'reptile.tortoise-ride';
     root.add(this.tortoise.root);
-    // On the physics world (#891): the tortoise as drawn, posed by its own
-    // matrix at every step — parked or on its lap. Her body is out of the
-    // world while she rides it (`Player.beginRide`), so it never carries her
-    // by pushing.
-    props.moving('the tortoise ride', this.tortoise.root, 'hull');
     // The seat: on top of the shell, a little back of its middle, so she sits
     // on the dome of it rather than on the neck.
     const shell = new Box3().setFromObject(this.tortoise.shell);
@@ -142,9 +142,19 @@ export class TortoiseRide {
     );
     this.length = this.loop.getLength();
 
-    const [front, back] = parkedCapsule();
-    this.props.wall('the tortoise ride, parked', front, back, TORTOISE_RIDE_PARK_HALF_WIDTH);
     this.park();
+    // Its footprint parked, as drawn: the tortoise's own box in the hall's
+    // frame, standing in its bay.
+    root.updateMatrixWorld(true);
+    const parked = new Box3().setFromObject(this.tortoise.root).applyMatrix4(new Matrix4().copy(root.matrixWorld).invert());
+    const footprint = footprintCapsule(parked);
+    this.props.wall('the tortoise ride, parked', footprint.a, footprint.b, footprint.half);
+    // On the physics world (#891): the tortoise as drawn, posed by its own
+    // matrix at every step — parked or on its lap — and made here, parked,
+    // so it starts in its bay rather than wherever it was drawn before. Her
+    // body is out of the world while she rides it (`Player.beginRide`), so
+    // it never carries her by pushing.
+    props.moving('the tortoise ride', this.tortoise.root, 'hull');
   }
 
   attachPlayer(player: Player): void {
