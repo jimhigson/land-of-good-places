@@ -11,7 +11,6 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
-import { STONE_WALL_COLLIDER_HALF, WOOD_WALL_COLLIDER_HALF } from '../core/constants';
 import { edgeRadiusAt, PARK_BOUNDARY, TERRAIN_APRON } from './boundary';
 /** Where the screening woodland starts, beyond the edge. Was 71.5 against a 60 m wall. */
 const TREELINE_OUTSET_INNER = 11.5;
@@ -26,17 +25,17 @@ import { toonMaterial } from '../art/style/materials';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
-import { groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight, upAt, yAtAltitude, yAtRadius } from './terrain';
+import { groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight } from './terrain';
 import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
 import { CART_ENVELOPE } from './coaster/cart';
-import { roundTopHalf, type CollisionWorld } from './Collision';
+import type { CollisionWorld } from './Collision';
 import type { Collider, Physics, Solid } from '../physics/Physics';
 // **The trees are not this file's to define.** See `world/treeModel.ts`: the
 // lane the cat bus drives up plants the same trees from the same rolls, so
 // they live in a module neither scene owns and both ask.
-import { CANOPY_GREENS, FOLIAGE_GEOMETRY, fileTreeParts, foliageMaterial, makeInstanced, partTopY, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
+import { CANOPY_GREENS, FOLIAGE_GEOMETRY, fileTreeParts, foliageMaterial, makeInstanced, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
 import { type Claim } from '../boot/groundClaims';
 
 /**
@@ -71,11 +70,10 @@ export interface WallRun {
 /**
  * Half the thickness of a run, for clearance maths.
  *
- * Taken from what is actually built, not from the collider: the stone runs'
- * coping stone is the widest part of them at 0.72 m (`buildStoneWalls`), wider
- * than both the 0.55 m wall below it and the 0.34 m half-width the collider
- * gets. Measuring the collider would let two copings touch while the colliders
- * still read as clear.
+ * Taken from what is actually built: the stone runs' coping stone is the
+ * widest part of them at 0.72 m (`buildStoneWalls`), wider than the 0.55 m
+ * wall below it. Measuring the wall would let two copings touch while the
+ * walls still read as clear.
  */
 export const WALL_HALF_WIDTH: Record<WallKind, number> = { wood: 0.24, stone: 0.36 };
 
@@ -90,7 +88,7 @@ export interface ClimbableTreeSeed {
   readonly z: number;
   /** World-space height of the top of the canopy — where a head pops out. */
   readonly canopyTopY: number;
-  /** Trunk collider radius, so a caller can stand a character just outside it. */
+  /** The trunk's radius at its foot, so a caller can stand a character just outside it. */
   readonly trunkRadius: number;
 }
 
@@ -118,7 +116,7 @@ export interface FoliageOccluder {
   readonly z: number;
   /**
    * **The flat-frame column this tree stands in** — the very `(x, z)` its trunk
-   * collider was registered at, and the one {@link ClimbableTreeSeed} records.
+   * was rolled standing on, and the one {@link ClimbableTreeSeed} records.
    *
    * {@link x}/{@link z} are *not* that, and have not been since the trees
    * started leaning: they are the **drawn** centre of the widest canopy blob,
@@ -164,13 +162,11 @@ interface HideableInstance {
 }
 
 /**
- * One tree's own collision registration, indexed exactly as
- * {@link FoliageOccluder} — see {@link Scenery.clearTreesNear}.
+ * One tree's own solid, indexed exactly as {@link FoliageOccluder} — see
+ * {@link Scenery.clearTreesNear}.
  */
 interface TreeCollider {
-  /** The id `collision.addCircle` handed back, so it can be taken out again. */
-  readonly id: number;
-  /** The trunk collider's own radius — what "does this tree block that spot" asks against. */
+  /** The ground its trunk claims about its foot — what "does this tree block that spot" asks against. */
   readonly radius: number;
   /** Its trunk's solid in the physics world, made from the drawn trunk; taken away with it when felled. */
   readonly solids: Solid[];
@@ -184,8 +180,6 @@ interface TreeCollider {
  * one has to hide a contiguous run rather than one index.
  */
 interface BushCollider {
-  /** The id `collision.addCircle` handed back, so it can be taken out again. */
-  readonly id: number;
   /** Its solid in the physics world: its drawn blobs up to its dense heart's top ({@link bushHeart}). */
   readonly heart: Collider | null;
   /** First instance index in the shared `bushes` mesh this clump's blobs occupy. */
@@ -235,12 +229,12 @@ export interface PlacedWallRun {
  * all 108 clumps, and no check could have noticed.
  *
  * The clump, not its individual blobs: the blobs are a rendering detail, while
- * the clump is the thing that occupies ground and takes a collider.
+ * the clump is the thing that occupies ground.
  */
 export interface PlacedBush {
   readonly x: number;
   readonly z: number;
-  /** Radius of the collider the clump registers. */
+  /** Radius of the ground the clump occupies ({@link BUSH_COLLIDER}). */
   readonly radius: number;
 }
 
@@ -337,10 +331,9 @@ export class Scenery {
    * The mechanism a park already has for making a tree disappear
    * ({@link setTreeHidden}'s swap to {@link HIDDEN_MATRIX}) — a permanent
    * felling is the same swap, just never swapped back — plus taking the
-   * plant's own collision circle back out with
-   * {@link CollisionWorld.removeCircle}, so the ground it stood on genuinely
-   * reads as clear afterwards rather than looking clear while still refusing
-   * anything that asks. A bush clump gets the identical treatment: its blob
+   * plant's own solid out of the physics world, so the ground it stood on
+   * genuinely reads as clear afterwards rather than looking clear while still
+   * refusing anything that asks. A bush clump gets the identical treatment: its blob
    * instances are a contiguous run in the shared `bushes` mesh rather than a
    * `hideableInstances` entry, so they are hidden by index range instead, but
    * the swap and the collision removal are the same two moves.
@@ -397,7 +390,7 @@ export class Scenery {
       const tree = this.occludersMutable[i]!;
       const trunk = this.treeColliders[i]!;
       // The **foot**, not the canopy's drawn centre: `trunk.radius` is the
-      // radius of the collider standing at `(footX, footZ)`. See `footX`.
+      // trunk's own, standing at `(footX, footZ)`. See `footX`.
       if (Math.hypot(tree.footX - x, tree.footZ - z) < radius + trunk.radius) return true;
     }
     for (let i = 0; i < this.bushesMutable.length; i += 1) {
@@ -414,7 +407,6 @@ export class Scenery {
       const trunk = this.treeColliders[i]!;
       if (Math.hypot(tree.footX - x, tree.footZ - z) >= radius + trunk.radius) continue;
       this.setTreeHidden(i, true);
-      this.collision.removeCircle(trunk.id);
       for (const solid of trunk.solids) this.collision.physics.removeSolid(solid);
       const climbableIndex = this.climbableTreesMutable.findIndex(
         (seed) => seed.x === tree.footX && seed.z === tree.footZ,
@@ -433,7 +425,6 @@ export class Scenery {
         this.bushMesh.setMatrixAt(clump.instanceStart + b, HIDDEN_MATRIX);
       }
       this.bushMesh.commit();
-      this.collision.removeCircle(clump.id);
       if (clump.heart) this.collision.physics.remove(clump.heart);
       this.bushesMutable.splice(i, 1);
       this.bushColliders.splice(i, 1);
@@ -569,7 +560,7 @@ export interface SceneryDecisions {
 
 /** The ground a tree claims: its trunk, which is what a child walks into. */
 export const TREE_TRUNK_CLAIM = 0.6;
-/** Radius of the collider a clump registers, and so the ground it occupies. */
+/** Radius of the ground a bush clump occupies: about its drawn blobs, as planned. */
 export const BUSH_COLLIDER = 0.85;
 /**
  * The highest a bush's solid stands: within her jump from flat ground (1.23 m
@@ -583,7 +574,7 @@ export function treeClaim(x: number, z: number): Claim {
   return disc(x, z, TREE_TRUNK_CLAIM);
 }
 
-/** The ground a bush clump claims — its collider. One owner for the builder and a prebuilt park. */
+/** The ground a bush clump claims. One owner for the builder and a prebuilt park. */
 export function bushClaim(x: number, z: number): Claim {
   return disc(x, z, BUSH_COLLIDER);
 }
@@ -637,20 +628,12 @@ function buildFoliage(
       parts,
     });
     occluderRefs.push(refs);
-    const trunkRadius = 0.55 * lean;
-    // Solid to the top of its canopy — the drawn top over the trunk — a real
-    // height, measured up from the foot it was rolled standing on.
-    let treeTop = -Infinity;
-    for (const part of parts) treeTop = Math.max(treeTop, partTopY(part));
-    const colliderId = collision.kinded('tree', () =>
-      collision.addCircle(x, z, trunkRadius, yAtAltitude(x, z, treeTop - terrainHeight(x, z)), false, true),
-    );
-    treeColliders.push({ id: colliderId, radius: trunkRadius, solids: [] });
+    treeColliders.push({ radius: 0.55 * lean, solids: [] });
   }
 
   const bushClumps: PlacedBush[] = [];
   const bushColliders: BushCollider[] = [];
-  /** Each clump's solid top above its ground, as the old engine holds it. */
+  /** Each clump's solid top above its ground: its dense heart's top. */
   const bushHeartTops: number[] = [];
   for (const clump of decisions.bushes) {
     const instanceStart = bushes.length;
@@ -666,10 +649,7 @@ function buildFoliage(
     // place she walks out of across its tops.
     const crown = Math.min(BUSH_CORE_TOP, bushCrownY(clump.blobs, clump.x, clump.z) - terrainHeight(clump.x, clump.z));
     bushHeartTops.push(crown);
-    const bushColliderId = collision.kinded('bush', () =>
-      collision.addCircle(clump.x, clump.z, BUSH_COLLIDER, yAtAltitude(clump.x, clump.z, crown), false, true),
-    );
-    bushColliders.push({ id: bushColliderId, heart: null, instanceStart, instanceCount: clump.blobs.length });
+    bushColliders.push({ heart: null, instanceStart, instanceCount: clump.blobs.length });
     bushClumps.push({ x: clump.x, z: clump.z, radius: BUSH_COLLIDER });
   }
 
@@ -686,9 +666,9 @@ function buildFoliage(
   group.add(trunkMesh.group, canopyMesh.group, coneMesh.group, bushMesh.group);
 
   // **Solid as drawn.** A tree is its trunk (a hull of the drawn trunk): the
-  // canopy is leaves. A bush is its drawn blobs up to its dense heart's top,
-  // the same height the old engine held it to (`crown` above), so every bush
-  // stays something she can climb onto and out of a thicket by.
+  // canopy is leaves. A bush is its drawn blobs up to its dense heart's top
+  // (`crown` above), so every bush stays something she can climb onto and out
+  // of a thicket by.
   occluderRefs.forEach((refs, tree) => {
     for (const { kind, index } of refs) {
       if (kind !== 'trunk') continue;
@@ -1114,11 +1094,7 @@ export function clearOfCruiser(x: number, z: number, reach: number, topY: number
  * around and hide behind", so these are laid out as a loose, open maze rather
  * than a fence line.
  */
-/**
- * A wooden wall's corner post at its foot, and its ball cap — its radius, and
- * how squashed it is drawn. The post's solid stands on the foot's radius,
- * which is inside the run's own capsule end ({@link WOOD_WALL_COLLIDER_HALF}).
- */
+/** A wooden wall's corner post at its foot, and its ball cap — its radius, and how squashed it is drawn. */
 const POST_FOOT_RADIUS = 0.21;
 const CAP_RADIUS = 0.24;
 const CAP_SQUASH = 0.8;
@@ -1130,8 +1106,8 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
   // Generated, not authored (Decision 5): five L-shaped pieces of hiding
   // maze, seeded off PARK_SEED, each validated against the generated paths
   // and plots. Heights come from a palette that deliberately skips the
-  // 1.0-1.5 m band: `checkHoppableColliders` proved the jump clears 1.0 m
-  // and strands on anything up to ~1.43 m, so a wall is either honestly
+  // 1.0-1.5 m band: her jump clears 1.0 m and strands on anything up to
+  // ~1.43 m, so a wall is either honestly
   // hoppable or honestly solid, never in the trap between.
 
   const boardMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
@@ -1162,8 +1138,6 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
     z: number;
     base: number;
     top: number;
-    /** The lowest boards' top meeting here, as a radius from the planet's centre — where the post's own solid begins. */
-    boards: number;
   }
   const corners: Corner[] = [];
   /** Same corner, allowing for the endpoints being written twice over. */
@@ -1193,42 +1167,21 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
     boards.castShadow = true;
     boards.receiveShadow = true;
     group.add(boards);
+    // Solid as drawn, to its real top: a jump that clears the boards lands on
+    // them, and she can walk along them.
     collision.physics.solid(boards, 'box', 'wooden garden wall');
 
-    // The boards' top as the run's solid holds it: a radius, measured up from
-    // the midpoint the boards are leant at (`gardenWallTop`).
-    const boardsTop = groundRadiusAt(midX, midZ) + base + run.height - terrainHeight(midX, midZ);
     for (const [px, pz] of [run.from, run.to]) {
       const top = base + run.height + 0.32;
       const existing = cornerAt(px, pz);
       if (existing) {
         existing.base = Math.min(existing.base, base);
         existing.top = Math.max(existing.top, top);
-        existing.boards = Math.min(existing.boards, boardsTop);
       } else {
-        corners.push({ x: px, z: pz, base, top, boards: boardsTop });
+        corners.push({ x: px, z: pz, base, top });
       }
     }
 
-    // **Its real top, as drawn, as a place** — the boards' top edge, `base +
-    // run.height` in the flat frame the boards were authored in, re-measured
-    // along the local up exactly as `standOnSphere` leans them
-    // (`gardenWallTop`). A jump that clears it lands on it, and she can walk
-    // along it. The hop is still planned on the run's own height
-    // (`hopHeight`), which is what `autoHoppable` and `NavGrid`'s hop band have
-    // always asked: the route lattice cannot tell a wall it may hop from one it
-    // may not by where its top happens to be in the world.
-    //
-    // **And stood on where the boards' top is drawn** (`toppedShifted`): the
-    // boards stand at the midpoint and lean about their own middle
-    // (`standOnSphere`), so their top edge is drawn half their height out
-    // along the local up from the footprint she bumps.
-    const boardsUp = upAt(midX, base + run.height / 2, midZ, gardenWallUp);
-    collision.kinded('wooden garden wall', () =>
-      collision.toppedShifted(boardsUp.x * (run.height / 2), boardsUp.z * (run.height / 2), () =>
-        collision.addWall(x1, z1, x2, z2, WOOD_WALL_COLLIDER_HALF, gardenWallTop(midX, midZ, base + run.height), true, true, -Infinity, false, run.height),
-      ),
-    );
     built.push({ ...run, halfWidth: WALL_HALF_WIDTH[run.kind] });
   }
 
@@ -1248,40 +1201,10 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
     cap.scale.set(1, CAP_SQUASH, 1);
     cap.castShadow = true;
     group.add(cap);
-    // The post and the ball on it, as drawn, whether or not it stands over its boards.
+    // The post and the ball on it, as drawn: taller than the boards either
+    // side by a third of a metre and a cap, so a child walking along a wall's
+    // top meets the post (or steps up onto its cap).
     collision.physics.solid([post, cap], 'hull', 'wooden wall post');
-
-    // **The post is a solid of its own, to its cap's crown** — taller than the
-    // boards either side by a third of a metre and a cap, so a child walking
-    // along a wall's top meets the post (or steps up onto its cap) rather
-    // than standing inside it at the boards' height, which is where the run's
-    // own capsule end put her. The cap is a ball: she stands on its crown
-    // (`roundTopHalf`).
-    //
-    // **Banded, from the boards' top up** (a finite `baseHeight`). Below the
-    // boards the run's own capsule end is what anyone meets, and a banded
-    // solid is one the planner and the crowd's hop band never read, so the
-    // park is the one it was; only what stands over the boards is new.
-    // **Stamped into the route lattice** (`navStamped`), though: the crowd
-    // walks with her height now, and the post stands 0.1 m proud of the run's
-    // capsule, so a child routed along a wall's face was nudged at every post
-    // (PR #722's review, 22 posts on seed 5). Routed clear of it instead.
-    //
-    // Only where the post stands over its boards: a run up a steep bank is
-    // drawn from its lower end's ground, so at the upper end its boards and
-    // its post can be buried in the hill, and a band from the boards' top to
-    // a crown below it is no solid at all (seed 12: base 0.08 m, top -0.04 m
-    // over the ground — a ceiling over the wall's own top).
-    const crown = corner.top + CAP_RADIUS * CAP_SQUASH;
-    const postTop = yAtAltitude(corner.x, corner.z, crown - terrainHeight(corner.x, corner.z));
-    const postBase = yAtRadius(corner.x, corner.z, corner.boards);
-    if (postTop > postBase + CAP_RADIUS * CAP_SQUASH) {
-      collision.kinded('wooden wall post', () =>
-        collision.toppedNarrow(roundTopHalf(CAP_RADIUS), () =>
-          collision.addCircle(corner.x, corner.z, POST_FOOT_RADIUS, postTop, false, true, postBase, true),
-        ),
-      );
-    }
   }
 
   return group;
@@ -1330,19 +1253,8 @@ function withoutBoxTop(geometry: BoxGeometry): BoxGeometry {
   return geometry;
 }
 
-/**
- * **How far a stone wall's coping runs past each end of the wall** — and so
- * how far past each end its top is somewhere to stand
- * (`CollisionWorld.toppedSquare`). The wall's solid is a capsule, round-ended
- * so she slides round an end; its round end runs 0.34 m past the wall, and as
- * a top it was a ledge over nothing drawn: the census stood her 0.3 m past a
- * coping's end, 0.24 m over the flank of its finial (seed 5, 17 Oct 2026).
- */
+/** **How far a stone wall's coping runs past each end of the wall.** */
 const COPING_END_OVERHANG = 0.1;
-
-/** Scratch for a garden wall's up at its midpoint, and for a coping's end. */
-const gardenWallUp = new Vector3();
-const copingEnd = new Vector3();
 
 /** Low pink stone walls: garden-bed edging around the plaza and a few benches
  *  of stonework out on the lawn. */
@@ -1399,6 +1311,7 @@ function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs
     coping.castShadow = true;
     coping.receiveShadow = true;
     group.add(coping);
+    // Solid as drawn: the coping's top is a place she can land on and walk along.
     collision.physics.solid(wall, 'box', 'stone garden wall');
     collision.physics.solid(coping, 'box', 'stone garden wall coping');
 
@@ -1422,45 +1335,6 @@ function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs
       });
     }
 
-    // Its real top, as drawn: the coping's top, `copingTop`, a place she can
-    // land on and walk along — see the wooden walls above, including why the
-    // hop is still planned on the run's own height.
-    //
-    // **And stood on where the coping is drawn** (`toppedShifted`): the wall
-    // and its coping lean from their foot at the midpoint (`placeOnSphere`),
-    // so the coping's top is drawn its height out along the local up from the
-    // footprint she bumps — a third of a metre at the park's edge, where the
-    // census stood her on the wall's footprint with nothing drawn under her
-    // feet (seeds 10, 11 and 15, 64-76 m out).
-    const midGround = terrainHeight(midX, midZ);
-    const copingUp = upAt(midX, midGround, midZ, gardenWallUp);
-    const copingLift = copingTop - midGround;
-    const shiftX = copingUp.x * copingLift;
-    const shiftZ = copingUp.z * copingLift;
-    // **And its ends where the coping's top is drawn to.** A straight stone
-    // leant at its middle lies on the planet's tangent there, so wherever the
-    // wall runs downhill round the curve its ends come in — 0.13 m each at the
-    // park's edge on a 6 m wall — and a top squared off at the flat ends plus
-    // the overhang stood her past the drawn stone (seed 10, 65 m out). The
-    // coping's own top-end centres, from its own transform, measured along
-    // the wall from its shifted ends.
-    const axisX = (x2 - x1) / length;
-    const axisZ = (z2 - z1) / length;
-    let beyond = Infinity;
-    for (const [sign, ex, ez] of [
-      [1, x2, z2],
-      [-1, x1, z1],
-    ] as const) {
-      const end = copingEnd.set(sign * (length / 2 + COPING_END_OVERHANG), 0.08, 0).applyQuaternion(coping.quaternion).add(coping.position);
-      beyond = Math.min(beyond, sign * ((end.x - (ex + shiftX)) * axisX + (end.z - (ez + shiftZ)) * axisZ));
-    }
-    collision.kinded('stone garden wall', () =>
-      collision.toppedShifted(shiftX, shiftZ, () =>
-        collision.toppedSquare(Math.max(0, beyond), () =>
-          collision.addWall(x1, z1, x2, z2, STONE_WALL_COLLIDER_HALF, gardenWallTop(midX, midZ, copingTop), true, true, -Infinity, false, run.height),
-        ),
-      ),
-    );
     built.push({ ...run, halfWidth: WALL_HALF_WIDTH[run.kind] });
   }
 
@@ -1477,20 +1351,6 @@ function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs
 }
 
 // ----------------------------------------------------------------- helpers
-
-/**
- * **A garden wall's drawn top, as a world `y` over its midpoint** — `flatTop`
- * is the top as the wall was authored (its foot plus its height, plus the
- * coping on a stone one), and the wall is stood on the sphere at its midpoint
- * (`placeOnSphere`, `standOnSphere`), which keeps that height but measures it
- * along the local up. So the top is that far above the ground at the midpoint,
- * along the up — `yAtAltitude` — and `CollisionWorld` holds it as a radius from
- * there, so it is the leaned top the wall is drawn with at every point along
- * it rather than one number right only in its middle.
- */
-function gardenWallTop(midX: number, midZ: number, flatTop: number): number {
-  return yAtAltitude(midX, midZ, flatTop - terrainHeight(midX, midZ));
-}
 
 /** Multiplies a geometry's UVs so a tiling texture keeps a constant scale. *//** Multiplies a geometry's UVs so a tiling texture keeps a constant scale. */
 function scaleUvs(geometry: BufferGeometry, sx: number, sy: number): void {
