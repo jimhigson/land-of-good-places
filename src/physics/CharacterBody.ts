@@ -83,6 +83,9 @@ const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _p = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
+const _up = /* @__PURE__ */ new Vector3();
+const _from = /* @__PURE__ */ new Vector3();
+const _turn = /* @__PURE__ */ new Quaternion();
 
 export class CharacterBody {
   /** Her feet: the bottom of the capsule. */
@@ -255,6 +258,97 @@ export class CharacterBody {
       this.collider,
     );
     return hit ? hit.time_of_impact : Infinity;
+  }
+
+  /**
+   * **Where she could stand, nearest `(x, y, z)`**: the spot itself if there
+   * is a floor under it within a step of `y` and her body fits there, else
+   * the nearest such spot on rings `ringStep` apart out to `reach` metres.
+   * `null` if there is none. Asked when something puts her down — a ride's
+   * exit, a teleport — the way most games find a spot to respawn a
+   * character: drop her body onto the floor, and see whether it fits.
+   */
+  standingSpot(x: number, y: number, z: number, reach: number, ringStep = 0.25): { x: number; y: number; z: number } | null {
+    const was = this.enabled;
+    if (was) this.collider.setEnabled(false);
+    try {
+      const here = this.fitsAt(x, y, z);
+      if (here) return here;
+      for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
+        const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
+        for (let i = 0; i < samples; i += 1) {
+          const angle = (i / samples) * Math.PI * 2;
+          const spot = this.fitsAt(x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring);
+          if (spot) return spot;
+        }
+      }
+      return null;
+    } finally {
+      if (was) this.collider.setEnabled(true);
+    }
+  }
+
+  /** The floor under `(x, z)` within a step of `y`, if her body fits standing on it. */
+  private fitsAt(x: number, y: number, z: number): { x: number; y: number; z: number } | null {
+    const step = this.rules.stepHeight;
+    const up = this.upAt(x, y, z, _up);
+    const floor = this.dropOnto(x + up.x * step, y + up.y * step, z + up.z * step, step * 2);
+    if (floor === null || !this.clearAt(floor.x, floor.y, floor.z)) return null;
+    return floor;
+  }
+
+  /**
+   * **The floor her body would land on**, dropped along -up from feet at
+   * `(x, y, z)` no further than `distance`: the height her feet would stop
+   * at, or `null` with nothing there (or her body already inside something
+   * where it starts). She takes no part in it.
+   */
+  floorBelow(x: number, y: number, z: number, distance: number): { x: number; y: number; z: number } | null {
+    const was = this.enabled;
+    if (was) this.collider.setEnabled(false);
+    try {
+      return this.dropOnto(x, y, z, distance);
+    } finally {
+      if (was) this.collider.setEnabled(true);
+    }
+  }
+
+  private dropOnto(x: number, y: number, z: number, distance: number): { x: number; y: number; z: number } | null {
+    const up = this.upAt(x, y, z, _up);
+    _from.set(x, y, z).addScaledVector(up, this.shape.height / 2);
+    _turn.setFromUnitVectors(Y, up);
+    const hit = this.physics.world.castShape(
+      _from,
+      _turn,
+      { x: -up.x, y: -up.y, z: -up.z },
+      this.capsule,
+      0,
+      distance,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    );
+    if (!hit || hit.time_of_impact <= 0) return null;
+    const t = hit.time_of_impact;
+    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t };
+  }
+
+  /** Stood with her feet on `(x, y, z)`, a skin clear of it, does nothing overlap her? */
+  private clearAt(x: number, y: number, z: number): boolean {
+    const up = this.upAt(x, y, z, _up);
+    _from.set(x, y, z).addScaledVector(up, this.shape.height / 2 + this.rules.skin);
+    _turn.setFromUnitVectors(Y, up);
+    let clear = true;
+    this.physics.world.intersectionsWithShape(
+      _from,
+      _turn,
+      this.capsule,
+      () => {
+        clear = false;
+        return false;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    );
+    return clear;
   }
 
   /**

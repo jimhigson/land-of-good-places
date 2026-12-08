@@ -41,7 +41,7 @@ import { NameLabel } from '../ui/NameLabel';
 import { CharacterBody } from '../physics/CharacterBody';
 import { physicsPlayerRequested } from '../physics/flag';
 import { discoverSecret, gameStore, type PlayerState } from '../state';
-import { BARE_SPACE, putDownSpot, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
+import { BARE_SPACE, SEARCH_REACH, putDownSpot, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
 import type { WornHat } from './WornHat';
 import type { WornJetpack } from './WornJetpack';
 
@@ -338,6 +338,13 @@ const FLY_IDLE_THRUST = 0.3;
  * parade. Further down than that she is simply very high.
  */
 const LOOK_DOWN = 60;
+
+/**
+ * How far below the spot she is let go at a put-down looks for the floor,
+ * metres, beyond a step: a ride may let her go above it (the slide's
+ * delivery into the balls) and gravity closes the gap.
+ */
+const PUT_DOWN_DROP = 4;
 
 
 /**
@@ -2626,6 +2633,7 @@ export class Player implements GameSystem {
    * she stands on them), exactly as {@link groundAt} does.
    */
   private putDown(spot: RideExit): PutDown {
+    if (this.body) return this.putDownOnBody(spot, this.body);
     const result = putDownSpot(
       this.collision,
       (x, z, y) => this.walkSurfaceAt(x, z, y),
@@ -2645,6 +2653,28 @@ export class Player implements GameSystem {
    * crate or a garden wall is somewhere to land because it is solid; nothing
    * marks a floor on top of it.
    */
+  /**
+   * **Put down, on her body** (#891): onto the floor under the spot asked —
+   * found by dropping her body onto it — or, where her body does not fit
+   * there, the nearest spot within {@link SEARCH_REACH} where it does, on the
+   * same floor (within a step of it). Let go above the floor (the slide's
+   * delivery into the balls) she is put that far above wherever she lands,
+   * and gravity does the rest.
+   */
+  private putDownOnBody(exit: RideExit, body: CharacterBody): PutDown {
+    this.putDowns += 1;
+    const under = body.floorBelow(exit.x, exit.y + body.rules.stepHeight, exit.z, body.rules.stepHeight + PUT_DOWN_DROP);
+    const floorY = under ? under.y : exit.y;
+    const lift = Math.max(0, exit.y - floorY);
+    const spot = body.standingSpot(exit.x, floorY, exit.z, SEARCH_REACH);
+    const result: PutDown = spot
+      ? { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: Math.hypot(spot.x - exit.x, spot.z - exit.z), found: true, cells: 0 }
+      : { x: exit.x, z: exit.z, y: exit.y, floor: floorY, moved: 0, found: false, cells: 0 };
+    if (!spot) console.warn(`put-down: nowhere her body fits within ${SEARCH_REACH} m of (${exit.x.toFixed(2)}, ${exit.y.toFixed(2)}, ${exit.z.toFixed(2)})`);
+    this.lastPutDown = result;
+    return result;
+  }
+
   /** Is the floor at `(x, z)` the one she stands on at `groundY` — no drop off it, nothing more than a step up? */
   private levelWith(x: number, z: number, groundY: number): boolean {
     const there = this.groundAt(x, z, groundY);

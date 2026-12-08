@@ -12,7 +12,7 @@ import { buildHeadlessPark, quietly } from '../park-harness.mts';
 import { IsoCamera } from '../../src/core/IsoCamera.ts';
 import { Player } from '../../src/entities/Player.ts';
 import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
-import { altitudeAt } from '../../src/world/terrain.ts';
+import { altitudeAt, terrainHeight } from '../../src/world/terrain.ts';
 import { PLAYER_MAX_SPEED } from '../../src/core/constants.ts';
 import { PARK_BOUNDARY } from '../../src/world/boundary.ts';
 
@@ -109,3 +109,30 @@ for (let i = 0; i < 120; i += 1) {
 }
 report(`walked 2 s at ${k.name}`);
 console.log(`  closest her middle came to hers: ${closest.toFixed(2)} m (her radius + a child's: ${(0.62 + 0.5).toFixed(2)} m)`);
+
+// 5. Put down inside the boundary wall: she must come out where her body fits.
+player.teleport(w.x, w.z);
+// The deepest anything overlaps her body as it stands (her own collider, posed along her up).
+const body = (player as unknown as { body: { collider: import('@dimforge/rapier3d-compat').Collider } }).body;
+let deepest = 0;
+physics.world.forEachCollider((c) => {
+  if (c.handle === body.collider.handle || !c.isEnabled()) return;
+  const contact = body.collider.contactCollider(c, 0);
+  if (contact) deepest = Math.min(deepest, contact.distance);
+});
+const fits = deepest > -0.005;
+report('teleported onto the wall');
+console.log(`  moved ${Math.hypot(p.x - w.x, p.z - w.z).toFixed(2)} m from the wall's middle; deepest overlap ${(-deepest).toFixed(4)} m; her body clear there: ${fits}`);
+
+// 5b. Control: her body stood in the wall's middle on the terrain, no put-down: the measure must see it.
+{
+  const raw = (player as unknown as { body: { place(x: number, y: number, z: number): void; collider: import('@dimforge/rapier3d-compat').Collider } }).body;
+  raw.place(w.x, terrainHeight(w.x, w.z), w.z);
+  let worst = 0;
+  physics.world.forEachCollider((c) => {
+    if (c.handle === raw.collider.handle || !c.isEnabled()) return;
+    const contact = raw.collider.contactCollider(c, 0);
+    if (contact) worst = Math.min(worst, contact.distance);
+  });
+  console.log(`  control (body stood in the wall, no put-down): deepest overlap ${(-worst).toFixed(3)} m`);
+}
