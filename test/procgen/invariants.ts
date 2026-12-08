@@ -2287,15 +2287,17 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   for (const station of stations) {
     const where = `${station.name} at ${fmt([station.standX, station.standZ])}`;
     station.group.updateWorldMatrix(true, true);
-    const parts = new Map<string, Mesh>();
+    // A station has one stripe a side, so a part is a list: a stripe left out
+    // of what is drawn would have its solid read as carrying on past the boards.
+    const parts = new Map<string, Mesh[]>();
     station.group.traverse((object) => {
       const part = object.userData[STATION_PART];
-      if (object instanceof Mesh && typeof part === 'string') parts.set(part, object);
+      if (object instanceof Mesh && typeof part === 'string') parts.set(part, [...(parts.get(part) ?? []), object]);
     });
-    const deck = parts.get('deck');
-    const stripe = parts.get('stripe');
-    const seat = parts.get('bench seat');
-    if (!deck || !stripe || !seat) {
+    const deck = parts.get('deck')?.[0];
+    const stripes = parts.get('stripe') ?? [];
+    const seat = parts.get('bench seat')?.[0];
+    if (!deck || stripes.length === 0 || !seat) {
       complaints.push(`${where}: its drawn deck, edge stripe or bench seat is not in the built scene (found: ${[...parts.keys()].join(', ') || 'nothing'}) — nothing was measured there`);
       continue;
     }
@@ -2306,14 +2308,14 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     deck.geometry.computeBoundingBox();
     // flat-ok: the deck's own local box top, read back in the station group's own (leaned) frame
     const deckTopLocal = group.worldToLocal(deck.localToWorld(new Vector3(0, deck.geometry.boundingBox!.max.y, 0))).y;
-    const boards = [deck, stripe];
+    const boards = [deck, ...stripes];
 
     // --- on the deck ---
     let off = 0;
     let here = 0;
     let worstAt: readonly [number, number] = [0, 0];
     let asked = 0;
-    for (const p of [...topGrid(deck, 0.25, 0.3, 0.03), ...topGrid(stripe, 0.12, 0.3, 0.03)]) {
+    for (const p of [...topGrid(deck, 0.25, 0.3, 0.03), ...stripes.flatMap((stripe) => topGrid(stripe, 0.12, 0.3, 0.03))]) {
       const drawn = drawnTopAt(boards, p.x, p.z, p.y);
       if (drawn === null) continue;
       if (underTheTrain(p.x, drawn, p.z)) {
@@ -10250,11 +10252,11 @@ const theGateIsAHoleInTheWall: Invariant = (facts) => {
  *
  * So this marches a child-sized body over the ground round the gate, in the
  * gate's own frame, against the **built** physics world with the arch's
- * span plugged, and asks whether the outside can still reach the inside. Only
- * what a child cannot hop is a wall here (a body held at her hop's apex stands
- * clear of it or does not); the soft play boundary is left out on purpose,
- * because it holds a child in everywhere, gate included, and would answer
- * "shut" whatever the masonry did.
+ * span plugged, and asks whether the outside can still reach the inside. The
+ * walls are the masonry (the boundary wall's own solids and the piers, by what
+ * they are called); the soft play boundary is left out on purpose, because it
+ * holds a child in everywhere, gate included, and would answer "shut"
+ * whatever the masonry did.
  *
  * "Inside" is the park side of the gate line *and* clear of the park's edge by
  * more than the wall is thick — the slant puts ground in front of the arch
@@ -10301,44 +10303,45 @@ const theWallClosesOntoTheGate: Invariant = (facts) => {
 
   const [footA, footB] = parkGateFeet();
   const physics = facts.world.physics;
-  // **What is a wall to her** is asked of the physics world: a body her size,
-  // held at the height of her hop's top, stands clear of everything there or it
-  // does not — a thing with its top under her hop's apex is hopped, not a wall
-  // (the old engine's `hoppable`), and a thing taller stops her. The soft play
-  // boundary is left out on purpose, because it holds a child in everywhere,
-  // gate included, and would answer "shut" whatever the masonry did: it is
-  // switched off while the mask is read, and on again whatever happens.
-  const body = { radius: BODY, height: KID_HEIGHT };
-  const leash: Collider[] = [];
-  physics.world.forEachCollider((c) => {
-    if (c.isEnabled() && physics.infoOf(c)?.what === facts.parkEdgeSolid) leash.push(c);
-  });
-  if (leash.length === 0) return [`found none of the park's soft edge (${facts.parkEdgeSolid}) to leave out — the clause below would measure the leash, not the wall`];
+  physics.flush();
+  // **The wall is the masonry**, asked of the physics world by what it is: what
+  // a body her size standing on the ground there would meet, of the boundary
+  // wall's own solids (the blocks, the pillars and their caps — everything the
+  // park's wall builder files under its owner) and the gate's piers. Not a
+  // test of whether she could hop it: the wall is knee-high (0.65 m) and every
+  // solid is jumpable now, so what holds her in is the soft play boundary — and
+  // what this asks is whether the *masonry* is shut, not whether she can climb
+  // it. That soft boundary is the one thing of the wall's owner left out: it
+  // holds a child in everywhere, gate included, and would answer "shut"
+  // whatever the masonry did.
+  const isMasonry = (c: Collider): boolean => {
+    const info = physics.infoOf(c);
+    return info !== undefined && info.what !== facts.parkEdgeSolid && !c.isSensor() && (info.owner === 'boundary wall' || info.what === 'park gate pier');
+  };
   const nA = Math.round((2 * HALF_ACROSS) / STEP) + 1;
   const nL = Math.round((2 * HALF_ALONG) / STEP) + 1;
-  /** One for a cell a hop does not clear, over the whole lattice, read once; the plug is applied after, geometrically. */
+  /** One for a cell a body her size meets masonry in, over the whole lattice, read once; the plug is applied after, geometrically. */
   const mask = new Uint8Array(nA * nL);
-  const up = new Vector3();
   let walls = 0;
-  for (const c of leash) c.setEnabled(false);
-  physics.stepWorld();
-  try {
-    for (let i = 0; i < nA; i += 1) {
-      for (let j = 0; j < nL; j += 1) {
-        const [x, z] = world(-HALF_ACROSS + i * STEP, -HALF_ALONG + j * STEP);
-        const ground = groundHeightAt(facts, x, z);
-        upAt(x, ground, z, up);
-        const hop = facts.jumpApexHeight;
-        if (!physics.standsClear(body, x + up.x * hop, ground + up.y * hop, z + up.z * hop, { people: false })) {
-          mask[i * nL + j] = 1;
-          walls += 1;
-        }
+  let noGround = 0;
+  for (let i = 0; i < nA; i += 1) {
+    for (let j = 0; j < nL; j += 1) {
+      const [x, z] = world(-HALF_ACROSS + i * STEP, -HALF_ALONG + j * STEP);
+      const blockers = physics.groundBlockers(x, z, BODY, KID_HEIGHT);
+      if (blockers === null) {
+        noGround += 1;
+        continue;
+      }
+      if (blockers.some(isMasonry)) {
+        mask[i * nL + j] = 1;
+        walls += 1;
       }
     }
-  } finally {
-    for (const c of leash) c.setEnabled(true);
-    physics.stepWorld();
   }
+  if (walls === 0 || noGround > nA * nL * 0.5) {
+    return [`found ${walls} masonry cells and ${noGround} cells with no ground under them in the ${nA * nL}-cell lattice round the gate — nothing was measured`];
+  }
+
   const deepInside = (x: number, z: number, along: number): boolean =>
     along > 0 && bounds.distanceToEdge(x, z) > PLAYER_RADIUS + facts.masonryHalfWidth + 0.5;
 
@@ -10402,7 +10405,7 @@ const theWallClosesOntoTheGate: Invariant = (facts) => {
     fouls.push(
       `CONTROL: with the arch left open, a ${PLAYER_RADIUS} m body flooding in from six metres ` +
         `outside the gate never got into the park (${control.reached} cells reached, ` +
-        `${walls} of ${nA * nL} lattice cells a hop does not clear) — this probe cannot ` +
+        `${walls} of ${nA * nL} lattice cells meet the wall's masonry) — this probe cannot ` +
         'see a way in when there is one, so its answer about the wall proves nothing',
     );
     return fouls;
