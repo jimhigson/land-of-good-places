@@ -34,6 +34,8 @@ import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
 import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
+import { upFor } from '../world/up';
+import { BUILDING_STEP_UP } from '../core/constants';
 
 export type { SolidShape } from './solids';
 
@@ -98,6 +100,40 @@ const SLIDER = 0x0002;
 const ALL = 0xffff;
 export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
 export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
+/** A question that does not count people as in the way: it sees everything else. */
+const ASK_PAST_PEOPLE = ((ALL << 16) | (ALL & ~PEOPLE)) >>> 0;
+
+/** A standing body's size: a capsule `radius` round and `height` tall, feet to crown, stood along up. */
+export interface BodyShape {
+  readonly radius: number;
+  readonly height: number;
+}
+
+/** Who a question about a body leaves out. */
+export interface Asking {
+  /** The asker's own body, which is never in its own way. */
+  readonly exclude?: Collider | null;
+  /** Whether people (her, the crowd, the pets) count as in the way. Yes unless said. */
+  readonly people?: boolean;
+}
+
+/**
+ * **The gap a character keeps between itself and everything**, metres: the
+ * character controller's skin. A body put down is put a skin clear of the
+ * floor, where the controller itself would leave it.
+ */
+export const SKIN = 0.01;
+/**
+ * How much of the skin a body asked "is it clear here?" must be clear by all
+ * round: most of it, short of all — its feet are a skin over the floor there,
+ * and a body a whole skin fatter would touch it.
+ */
+const CLEAR_OF_SKIN = 0.9;
+// flat-ok: a capsule's own axis in its own frame — Rapier's capsules stand along local +Y, and are turned onto up.
+const _Y = /* @__PURE__ */ new Vector3(0, 1, 0);
+const _askUp = /* @__PURE__ */ new Vector3();
+const _askFrom = /* @__PURE__ */ new Vector3();
+const _askTurn = /* @__PURE__ */ new Quaternion();
 
 const _position = /* @__PURE__ */ new Vector3();
 const _rotation = /* @__PURE__ */ new Quaternion();
@@ -370,6 +406,119 @@ export class Physics {
       w.multibodyJoints,
       w.ccdSolver,
     );
+  }
+
+  // ---------------------------------------------------------------- questions
+
+  private readonly bodies = new Map<string, { readonly capsule: RAPIER_NS.Capsule; readonly clear: RAPIER_NS.Capsule }>();
+
+  /** The capsules a body of `shape` is asked about with: as it is, and a skin fatter. */
+  private bodyOf(shape: BodyShape): { readonly capsule: RAPIER_NS.Capsule; readonly clear: RAPIER_NS.Capsule } {
+    const key = `${shape.radius}:${shape.height}`;
+    let body = this.bodies.get(key);
+    if (!body) {
+      const half = Math.max(0, shape.height / 2 - shape.radius);
+      body = { capsule: new this.R.Capsule(half, shape.radius), clear: new this.R.Capsule(half, shape.radius + SKIN * CLEAR_OF_SKIN) };
+      this.bodies.set(key, body);
+    }
+    return body;
+  }
+
+  /** The body's middle and turn, stood along up with its feet at `(x, y, z)`. */
+  private standAt(shape: BodyShape, x: number, y: number, z: number): Vector3 {
+    upFor(x, y, z, _askUp);
+    _askFrom.set(x, y, z).addScaledVector(_askUp, shape.height / 2);
+    _askTurn.setFromUnitVectors(_Y, _askUp);
+    return _askUp;
+  }
+
+  /**
+   * **Is a body of `shape` clear of everything, standing with its feet at
+   * `(x, y, z)`?** Clear by most of a skin, as a character controller keeps
+   * itself. Sensors (triggers) are never in the way.
+   */
+  standsClear(shape: BodyShape, x: number, y: number, z: number, asking: Asking = {}): boolean {
+    this.flush();
+    this.standAt(shape, x, y, z);
+    let clear = true;
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      this.bodyOf(shape).clear,
+      () => {
+        clear = false;
+        return false;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    return clear;
+  }
+
+  /**
+   * **The floor a body of `shape` lands on**, dropped along -up from feet at
+   * `(x, y, z)` no further than `distance`: where its feet stop, a skin clear
+   * of the floor (where a character controller leaves them), or `null` with
+   * nothing there or the body already within a skin of something where it
+   * starts.
+   */
+  floorBelow(shape: BodyShape, x: number, y: number, z: number, distance: number, asking: Asking = {}): { x: number; y: number; z: number } | null {
+    this.flush();
+    const up = this.standAt(shape, x, y, z);
+    const hit = this.world.castShape(
+      _askFrom,
+      _askTurn,
+      { x: -up.x, y: -up.y, z: -up.z },
+      this.bodyOf(shape).capsule,
+      SKIN,
+      distance,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    if (!hit || hit.time_of_impact <= 0) return null;
+    const t = hit.time_of_impact;
+    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t };
+  }
+
+  /**
+   * **Where a body of `shape` could stand, nearest `(x, y, z)`**: the spot
+   * itself if there is a floor under it within a step of `y` and the body fits
+   * there, else the nearest such spot on rings `ringStep` apart out to `reach`
+   * metres; `null` if there is none. How most games find a spot to put a
+   * character down: drop its body onto the floor and see whether it fits.
+   */
+  standingSpot(
+    shape: BodyShape,
+    x: number,
+    y: number,
+    z: number,
+    reach: number,
+    asking: Asking = {},
+    ringStep = 0.25,
+  ): { x: number; y: number; z: number } | null {
+    const here = this.fitsAt(shape, x, y, z, asking);
+    if (here) return here;
+    for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
+      const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
+      for (let i = 0; i < samples; i += 1) {
+        const angle = (i / samples) * Math.PI * 2;
+        const spot = this.fitsAt(shape, x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring, asking);
+        if (spot) return spot;
+      }
+    }
+    return null;
+  }
+
+  /** The floor under `(x, z)` within a step of `y`, if a body of `shape` fits standing on it. */
+  private fitsAt(shape: BodyShape, x: number, y: number, z: number, asking: Asking): { x: number; y: number; z: number } | null {
+    const up = upFor(x, y, z, new Vector3());
+    const step = BUILDING_STEP_UP;
+    const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, asking);
+    if (floor === null || !this.standsClear(shape, floor.x, floor.y, floor.z, asking)) return null;
+    return floor;
   }
 
   /** Frees the engine's memory. The world cannot be used afterwards. */

@@ -521,6 +521,8 @@ function tick(seconds: number, input = still): void {
     // `Game`'s systems, in `Game`'s order: the parade, then the trees.
     parade.update(context as never);
     trees.update(context as never);
+    // And the physics catches up, as `Game.tick` ends every frame.
+    world.physics.step(dt);
     watchCompanions(dt);
   }
 }

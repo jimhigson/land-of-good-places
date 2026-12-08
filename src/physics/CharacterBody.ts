@@ -35,7 +35,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
-import type { Collider, Mover, Physics } from './Physics';
+import { SKIN, type Collider, type Mover, type Physics } from './Physics';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -62,7 +62,7 @@ export const DEFAULT_RULES: CharacterRules = {
   stepHeight: BUILDING_STEP_UP,
   maxClimbDeg: 50,
   snap: 0.62,
-  skin: 0.01,
+  skin: SKIN,
 };
 
 /** Up, as a field: which way up is at a point. */
@@ -90,12 +90,6 @@ const HELD_UP = 0.2;
  * the skin, so the side of whatever she is pressed against is out of reach.
  */
 const FOOTING_SLIMMER = 0.03;
-/**
- * How much of the skin a put-down spot must be clear by all round her: most
- * of it, short of all — her feet are a skin over the floor there, and a body
- * a whole skin fatter would touch it.
- */
-const CLEARANCE_OF_SKIN = 0.9;
 /** How far below her feet the ground is looked for after a move, metres. */
 const GROUND_PROBE = 0.05;
 /** Overlaps shallower than this are left to the controller's skin, metres. */
@@ -110,9 +104,6 @@ const _moved = /* @__PURE__ */ new Vector3();
 const _start = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
-const _up = /* @__PURE__ */ new Vector3();
-const _from = /* @__PURE__ */ new Vector3();
-const _turn = /* @__PURE__ */ new Quaternion();
 
 export class CharacterBody {
   /** Her feet: the bottom of the capsule. */
@@ -154,8 +145,6 @@ export class CharacterBody {
    * for it.
    */
   private readonly footing: RAPIER_NS.Capsule;
-  /** Her body a little fatter, for asking whether a spot keeps her a skin clear of everything. */
-  private readonly clearance: RAPIER_NS.Capsule;
   private readonly upAt: UpAt;
   private readonly centre = new Vector3();
   private readonly rotation = new Quaternion();
@@ -172,7 +161,6 @@ export class CharacterBody {
     const halfHeight = Math.max(0, shape.height / 2 - shape.radius);
     this.capsule = new this.R.Capsule(halfHeight, shape.radius);
     this.footing = new this.R.Capsule(halfHeight + FOOTING_SLIMMER, shape.radius - FOOTING_SLIMMER);
-    this.clearance = new this.R.Capsule(halfHeight, shape.radius + rules.skin * CLEARANCE_OF_SKIN);
     this.collider = physics.addCharacterCollider(this.R.ColliderDesc.capsule(halfHeight, shape.radius), what);
     const controller = physics.world.createCharacterController(rules.skin);
     controller.setMaxSlopeClimbAngle((rules.maxClimbDeg * Math.PI) / 180);
@@ -392,26 +380,7 @@ export class CharacterBody {
    * once found nowhere to stand exactly where she stood).
    */
   standingSpot(x: number, y: number, z: number, reach: number, ringStep = 0.25): { x: number; y: number; z: number } | null {
-    const here = this.fitsAt(x, y, z);
-    if (here) return here;
-    for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
-      const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
-      for (let i = 0; i < samples; i += 1) {
-        const angle = (i / samples) * Math.PI * 2;
-        const spot = this.fitsAt(x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring);
-        if (spot) return spot;
-      }
-    }
-    return null;
-  }
-
-  /** The floor under `(x, z)` within a step of `y`, if her body fits standing on it. */
-  private fitsAt(x: number, y: number, z: number): { x: number; y: number; z: number } | null {
-    const step = this.rules.stepHeight;
-    const up = this.upAt(x, y, z, _up);
-    const floor = this.dropOnto(x + up.x * step, y + up.y * step, z + up.z * step, step * 2);
-    if (floor === null || !this.clearAt(floor.x, floor.y, floor.z)) return null;
-    return floor;
+    return this.physics.standingSpot(this.shape, x, y, z, reach, { exclude: this.collider }, ringStep);
   }
 
   /**
@@ -427,53 +396,7 @@ export class CharacterBody {
    * not open one; put down a skin up, she is already where it would rest her.
    */
   floorBelow(x: number, y: number, z: number, distance: number): { x: number; y: number; z: number } | null {
-    return this.dropOnto(x, y, z, distance);
-  }
-
-  private dropOnto(x: number, y: number, z: number, distance: number): { x: number; y: number; z: number } | null {
-    const up = this.upAt(x, y, z, _up);
-    _from.set(x, y, z).addScaledVector(up, this.shape.height / 2);
-    _turn.setFromUnitVectors(Y, up);
-    const hit = this.physics.world.castShape(
-      _from,
-      _turn,
-      { x: -up.x, y: -up.y, z: -up.z },
-      this.capsule,
-      this.rules.skin,
-      distance,
-      true,
-      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
-      this.collider,
-    );
-    if (!hit || hit.time_of_impact <= 0) return null;
-    const t = hit.time_of_impact;
-    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t };
-  }
-
-  /**
-   * Stood with her feet at `(x, y, z)` — a skin over the floor, as
-   * {@link dropOnto} puts them — is she clear of everything by (most of) a
-   * skin, as the controller keeps her?
-   */
-  private clearAt(x: number, y: number, z: number): boolean {
-    const up = this.upAt(x, y, z, _up);
-    _from.set(x, y, z).addScaledVector(up, this.shape.height / 2);
-    _turn.setFromUnitVectors(Y, up);
-    let clear = true;
-    this.physics.world.intersectionsWithShape(
-      _from,
-      _turn,
-      this.clearance,
-      () => {
-        clear = false;
-        return false;
-      },
-      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
-      this.collider,
-    );
-    return clear;
+    return this.physics.floorBelow(this.shape, x, y, z, distance, { exclude: this.collider });
   }
 
   /**
