@@ -4,12 +4,14 @@
  *
  * ```
  * pnpm run check:reptile-house
- * REPTILE_CHECK_REMOVE=lagoon pnpm run check:reptile-house   # prove it red
+ * REPTILE_CHECK_REMOVE=lagoon pnpm run check:reptile-house   # prove it red: every solid whose name has 'lagoon' in it, out
+ * REPTILE_CHECK_OPEN_SHELL=1 pnpm run check:reptile-house   # the exterior's solid out
  * ```
  *
  * Built on the real `World` (`park-harness.mts`), so every number here is
- * measured off the colliders the game registers, never off a description of
- * them. In order, with a **control on every instrument before it is trusted**
+ * measured off the physics world the game walks her in (#891: every solid
+ * made from its drawing, her body a `CharacterBody`), never off a
+ * description of them. In order, with a **control on every instrument before it is trusted**
  * (CLAUDE.md: two agents got clean, decisive, entirely wrong answers from
  * flood fills that were measuring the wrong thing):
  *
@@ -25,65 +27,47 @@
  *  4. A player-sized body marched at every enclosure, case, planter, post
  *     and the stall from sixteen bearings at 5 cm and at `PLAYER_LONGEST_STEP`
  *     never gets inside it.
- *  5. The 1.4 m enclosure walls hold a body at jump height; a wall at 1.2 m
- *     would not (control).
+ *  5. The 1.45 m enclosure walls hold her jumping at them, at 60 frames and
+ *     at a sprint; a ring wall at 1.20 m would not (control).
  *  6. The exterior: the shell is solid from thirty-two bearings but the
  *     doorway's own cone (`check:hotel` probe 22).
  *  7. The doors work both ways at a sprint stride, through the real
  *     `ReptileHouse` on the real harness.
- *  8. Every drawn solid taller than 0.6 m under the hall root has a collider
+ *  8. Every drawn solid taller than 0.6 m under the hall root has a solid
  *     at its middle, bar a named walk-through list. The baked doorway frame is
  *     measured part by part (`doorFramePartBoxes`), with a control every run.
+ *     Every bed holds her feet on its soil's top, never in it.
  *  9. Every animal is inside its own enclosure.
  * 10. The Tortoise Ride, on a real `Player`: boards by the link, and mid-lap
  *     a jump, the stick or a tap each put her off the shell on clear floor
  *     with `Player.riding` false, and the tortoise parks itself.
  *
- * **Proven red before trusted green**, on 2 October 2026 with
- * `REPTILE_CHECK_REMOVE=lagoon` (the lagoon's one stadium collider removed
- * after the build), seed 5 restart 1, 8 clauses red:
+ * **Proven red before trusted green, on the physics world (#891, 8 December
+ * 2026)**, seed 5 restart 20, every reptile solid made from its drawing, the
+ * lagoon's walls a hull round `rc-lagoon-wall` on the stadium (13, −3)→(17, −3)
+ * half 3 at origin (600, −600), walls `REPTILE_ENCLOSURE_WALL_HEIGHT` 1.45.
+ * Green that day read 10 clauses red, all four of them findings written up in
+ * `HANDOFF-physics-891-rooms2.md` (a jump climbs a 1.45 m wall, Noodle's
+ * island climbable at a sprint, one pocket at (−23, −17), the Log Walk node
+ * 2.84 m clear). `REPTILE_CHECK_REMOVE=lagoon` put seven more red:
  *
  * ```
  *   ✗ lagoon's middle is NOT reachable
- *   ✗ lagoon — 22 of 32 marches got inside it
- *   ✗ 11 of 60 jump-height marches got over a 1.45 m wall (apex 1.28 m)
+ *   ✗ lagoon — 22 marches got inside it
+ *   ✗ 46 of 120 jumping runs at the open enclosures stood inside one   (38 green)
  *   ✗ enclosure:lagoon/rc-lagoon-wall/rc-lagoon-wall (1.50 m tall) has no collider at (15.00, -3.00)
  *   ✗ enclosure:lagoon/rp-rock-a/rp-rock-a (0.74 m tall) has no collider at (15.52, -3.83)
- *   ✗ enclosure:lagoon/reptile.croc//rr-croc-body/rr-croc-body (0.78 m tall) has no collider at (13.27, -2.26)
- *   ✗ enclosure:lagoon/reptile.croc//rr-croc-tail/rr-croc-tail (0.66 m tall) has no collider at (13.99, -3.21)
- *   ✗ 55 tall drawn solids checked, 4 with no collider
+ *   ✗ enclosure:lagoon/reptile.croc//rr-croc-body/rr-croc-body (0.77 m tall) has no collider at (15.43, -3.37)
+ *   ✗ enclosure:lagoon/reptile.croc//rr-croc-tail/rr-croc-tail (0.66 m tall) has no collider at (16.15, -4.32)
+ *   17 clause(s) FAILED.
  * ```
  *
- * The geometry that was proved against is `layout.ts`'s `EXHIBIT_PLACEMENTS`
- * lagoon stadium (13, −3)→(17, −3) half 3 at origin (600, −600), walls at
- * `REPTILE_ENCLOSURE_WALL_HEIGHT` 1.45. (Clause 9 stays green under that
- * mutation: animals are measured by position, not by collider.)
- *
- * **Clause 8 and the doorway frame, 13 November 2026.** Measured whole, the
- * baked frame read `doorframe-reptile (4.21 m tall) has no collider at (6.00,
- * 18.20)`: its box spans post to post, and (6.00, 18.20) is the open doorway,
- * nothing drawn there under the lintel's 3.50 m. Not a hole — marched in the
- * built park (seed 5 restart 1), 404 lane-walks 5 cm apart across the frame and
- * 128 marches at that point, at 5 cm and `PLAYER_LONGEST_STEP`, put her body
- * into drawn stone 0 times; with the posts' boxes removed, 234 and 55. Part by
- * part, proved red against that geometry — reptile posts at hall-local x
- * 4.10..4.70 and 7.30..7.90, z 17.59..18.41, moss to z 18.46, 0..3.50 m, the
- * gap 4.70..7.30, the south wall's collider (half 0.3) running under both
- * posts to the gap's edges — with no collider under the frame at all (its
- * solids registered elsewhere, the south wall's not registered):
- *
- * ```
- *   ✗ doorframe.reptile/doorframe-reptile/doorframe-reptile[doorframe-reptile-post#0] (3.50 m tall) has no collider at (4.40, 18.00)
- *   ✗ doorframe.reptile/doorframe-reptile/doorframe-reptile[doorframe-reptile-post-moss#0] (2.50 m tall) has no collider at (4.42, 18.07)
- *   ✗ doorframe.reptile/doorframe-reptile/doorframe-reptile[doorframe-reptile-post#1] (3.50 m tall) has no collider at (7.60, 18.00)
- *   ✗ doorframe.reptile/doorframe-reptile/doorframe-reptile[doorframe-reptile-post-moss#1] (2.50 m tall) has no collider at (7.62, 18.07)
- *   ✗ 72 tall drawn solids checked (495 plant instances among them), 4 with no collider
- * ```
- *
- * With only the frame's own boxes out it stays green, honestly: the wall's
- * collider is still at every part's middle. The 0.11–0.16 m of post and moss
- * standing proud of the wall is `check:doorframes` §3's to see (58 problems
- * under that mutation).
+ * `REPTILE_CHECK_OPEN_SHELL=1` (Sunny's solid out) opened the facade on every
+ * bearing off the doorway — "the shell is open 11° off the doorway: a body in
+ * 0.05 m steps got to 0.07 m from the centre, its drawn wall 9.22 m", and so
+ * round. `REPTILE_CHECK_REMOVE="bed '"` (the 17 bed solids out) put every bed
+ * red — "bed 'nwIsland' … the deepest her feet got under its soil's top while
+ * wholly over it: 0.16 m" — and 37 cells unreachable: 20 clauses red.
  *
  * Clause 10 proved red the same day with the one line in
  * `TortoiseRide.update` that reads the input commented out (the mouth-door
@@ -854,9 +838,9 @@ console.log('\nDRAWN ⇒ SOLID — every tall solid mesh under the hall root has
   // overhead and never met at all, so it is skipped before this list.
   const walkThrough: readonly [string, string][] = [
     ['shopkeeper', 'behind the counter, in the pocket the fill proved unreachable'],
-    ['reptile.wall', 'the walls are colliders themselves and the probe above marches at them'],
-    ['rp-log-hollow', "a walk-through: its middle is the Log Walk, its walls are the two capsules marched above"],
-    ['rs-awning-posts', "both posts stand inside the counter's capsule; the pair's middle is the sealed pocket"],
+    ['reptile.wall', "a ring of wall: its box's middle is the open floor inside it, and the marches and jumps above are at the wall itself"],
+    ['rp-log-hollow', 'a walk-through: its middle is the Log Walk, and the log is solid as drawn (its own triangles), walls and all'],
+    ['rs-awning-posts', "solid as drawn with the awning; the pair's box middle is the sealed pocket behind the counter"],
   ];
   // The plants kit is all `InstancedMesh` (`instancedPlant`), shadowless by
   // the interior rule — so castShadow cannot say which of those is solid.
