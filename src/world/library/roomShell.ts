@@ -1,6 +1,7 @@
 import { Box3, BoxGeometry, Group, Mesh, type InstancedMesh, type MeshToonMaterial } from 'three';
 import { JUMP_CLEARANCE_GRACE, type BoxCollider, type CollisionWorld, type WallCollider } from '../Collision';
 import type { WalkSurfaces } from '../building/surfaces';
+import type { Solid } from '../../physics/Physics';
 import { Plate } from '../hotel/place';
 import { segmentsMinusGaps, cornerClosedSpans } from '../wallRuns';
 import { PALETTE } from '../../core/palette';
@@ -8,7 +9,7 @@ import { solid, toonMaterial } from '../../art/style/materials';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { createLibraryDen, createLibraryDenLantern, type LibraryDenHandle } from '../../art/models/libraryDenAssets';
 import { LIBRARY_DEN_PLAN, type LibraryDenNiche, type LibraryDenPlan } from '../../art/models/libraryDenKit';
-import { buildDoorFrame, drawnClearOfFrame, registerDoorFrameSolids, type DoorFrame, type DoorFrameSolids } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrame } from '../../art/models/doorFrames';
 import { shelveDenNiches } from './furnish';
 import { LIBRARY_INTERIOR_LIFT } from './lighting';
 import type { LibraryProps } from './props';
@@ -77,7 +78,7 @@ export interface ReadingRoomShell {
   /** The doorway frame round the way out, in the room's own metres (`doorFrames.ts`). */
   readonly exitFrame: DoorFrame;
   /** Its colliders, world metres. */
-  readonly exitFrameSolids: DoorFrameSolids;
+  readonly exitFrameSolid: Solid;
   /** Every room wall's collider, in registration order, the west wall's two spans either side of the den's doorway among them. */
   readonly walls: readonly WallCollider[];
   /**
@@ -207,8 +208,8 @@ export function buildReadingRoomShell(root: Group, collision: CollisionWorld, su
   const [doorMin, doorMax] = libraryDoorGap();
   const exitFrame = buildDoorFrame('library', { minX: doorMin, maxX: doorMax, z: LIBRARY_HALF_Z, floorY: 0 });
   root.add(exitFrame.group);
-  const exitFrameSolids = registerDoorFrameSolids(collision, exitFrame, originX, originZ, LIBRARY_FLOOR_Y);
-  return { walls, westWall, westMaterial, exitFrame, exitFrameSolids, fabric: { floor: floorMaterial, wall: material } };
+  const exitFrameSolid = doorFrameSolid(collision.physics, exitFrame);
+  return { walls, westWall, westMaterial, exitFrame, exitFrameSolid, fabric: { floor: floorMaterial, wall: material } };
 }
 
 // ---------------------------------------------------------------------------

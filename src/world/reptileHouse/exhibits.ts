@@ -37,8 +37,8 @@ import {
   type ReptileHandle,
   type TortoiseHandle,
 } from '../../art/models/reptiles';
-import { reptileCaseMesh, reptileCaseTop, REPTILE_NURSERY_GLASS_RADIUS } from '../../art/models/reptileCasesAssets';
-import { instancedPlant, reptilePlantAnchor, reptilePlantBottom, reptilePlantMesh, reptilePlantTop } from '../../art/models/reptilePlantsAssets';
+import { reptileCaseMesh, REPTILE_NURSERY_GLASS_RADIUS } from '../../art/models/reptileCasesAssets';
+import { instancedPlant, reptilePlantAnchor, reptilePlantBottom, reptilePlantMesh } from '../../art/models/reptilePlantsAssets';
 import { createNoodleRock, createNoodleTailMound, type NoodleRock } from '../../art/models/reptileNoodleAssets';
 import type { HallContext } from './context';
 import { asCrowd } from './exhibitCamera';
@@ -373,9 +373,9 @@ export class Exhibits {
     return { x: (shape.a.x + shape.b.x) / 2, z: (shape.a.z + shape.b.z) / 2 };
   }
 
-  private registerShape(id: string, shape: ExhibitShape, top: number): void {
-    if (shape.kind === 'disc') this.ctx.props.disc(`${id}'s enclosure`, shape.centre.x, shape.centre.z, shape.radius, top);
-    else this.ctx.props.wall(`${id}'s enclosure`, shape.a, shape.b, shape.half, top);
+  private registerShape(id: string, shape: ExhibitShape): void {
+    if (shape.kind === 'disc') this.ctx.props.disc(`${id}'s enclosure`, shape.centre.x, shape.centre.z, shape.radius);
+    else this.ctx.props.wall(`${id}'s enclosure`, shape.a, shape.b, shape.half);
   }
 
   // ---------------------------------------------------------- glass cases
@@ -428,7 +428,7 @@ export class Exhibits {
     lamp.scale.setScalar(0.9);
     lamp.position.set(0, REPTILE_GLASS_TOP + 0.25, half - 0.3);
     group.add(lamp);
-    this.registerShape(placement.id, shape, REPTILE_GLASS_TOP);
+    this.registerShape(placement.id, shape);
     // Solid as drawn (#891): the plinth, the glass and the rim, shrink-wrapped,
     // so the case is one closed block she leans on and nobody gets inside.
     this.ctx.props.drawn(`${placement.id}'s enclosure`, shell, 'hull');
@@ -713,7 +713,7 @@ export class Exhibits {
     this.ctx.root.add(group);
     const wall = reptileCaseMesh(node);
     group.add(wall);
-    this.registerShape(placement.id, placement.shape, REPTILE_ENCLOSURE_WALL_HEIGHT);
+    this.registerShape(placement.id, placement.shape);
     // Solid as drawn (#891): the wall, shrink-wrapped, so the ground inside
     // is filled to the wall's top. Deliberately 'hull' and not 'mesh': the
     // animals' ground is theirs, and an open ring 1.45 m tall is a pit she
@@ -1036,7 +1036,7 @@ export class Exhibits {
       [0.5, 0.07],
       [0.8, 0.09],
     ] as const;
-    this.registerShape(placement.id, shape, REPTILE_NURSERY_GLASS_TOP);
+    this.registerShape(placement.id, shape);
     // Solid as drawn (#891): the kerb, the rail and the glass guard round the
     // babies, shrink-wrapped like the other enclosures — filled, never a pit.
     this.ctx.props.drawn(`${placement.id}'s enclosure`, [kerb, rail, glass], 'hull');
@@ -1140,7 +1140,7 @@ export class Exhibits {
     baby.head.add(...hat);
     const hidden: HiddenBaby = { index: 4, snake: baby, at: { x: centre.x + hatSpot.x, z: centre.z + hatSpot.z }, restY: floor + 0.08, item: `reptile:${placement.id}`, found: false };
     this.babies.push(hidden);
-    this.registerShape(placement.id, shape, REPTILE_GLASS_TOP);
+    this.registerShape(placement.id, shape);
     // Solid as drawn (#891): the base, the glass and the rim, shrink-wrapped —
     // a glass case like the wall cases.
     this.ctx.props.drawn(`${placement.id}'s enclosure`, [jarBase, glass, jarRim], 'hull');
@@ -1194,7 +1194,7 @@ export class Exhibits {
       return { x: Math.cos(angle) * 2.85, y: 0.1, z: Math.sin(angle) * 2.85, yaw: angle + Math.PI / 2, scale: 1.1 };
     }).filter((leaf) => !(leaf.x > 1.4 && leaf.z > 1.4));
     this.ctx.root.add(...instancedPlant('rp-monstera-leaf', leaves), ...instancedPlant('rp-monstera-stalk', leaves));
-    this.registerShape(placement.id, shape, 2.4);
+    this.registerShape(placement.id, shape);
     // Solid as drawn (#891): the island's kerb, the mound and burrow, and
     // Noodle's coil — it breathes, a hair of scale, so it is solid where it
     // rests. Her head lifts and turns to look at a child: a moving solid,
@@ -1206,7 +1206,7 @@ export class Exhibits {
     const over = rock.snoutReach - REPTILE_ISLAND_COLLIDER_RADIUS;
     if (over > 0) {
       const at = (REPTILE_ISLAND_COLLIDER_RADIUS + rock.snoutReach) / 2;
-      this.ctx.props.disc("Noodle's snout", Math.SQRT1_2 * at, Math.SQRT1_2 * at, over / 2 + 0.15, 1.3);
+      this.ctx.props.disc("Noodle's snout", Math.SQRT1_2 * at, Math.SQRT1_2 * at, over / 2 + 0.15);
     }
     const headAt: LocalPoint = { x: rock.head.position.x, z: rock.head.position.z };
     return {
@@ -1266,7 +1266,7 @@ export class Exhibits {
       this.ctx.root.add(group);
       this.ctx.props.drawn(`pier post ${index}`, group, 'hull');
       // To the top of the post and the vine round it, measured off the kit.
-      this.ctx.props.disc(`pier post ${index}`, post.x, post.z, REPTILE_PIER_POST_RADIUS, Math.max(reptileCaseTop('rc-pier-post'), reptileCaseTop('rc-pier-vine')));
+      this.ctx.props.disc(`pier post ${index}`, post.x, post.z, REPTILE_PIER_POST_RADIUS);
     }
   }
 
@@ -1288,9 +1288,6 @@ export class Exhibits {
         { x: REPTILE_LOG_CENTRE_X - half, z: side * wallZ },
         { x: REPTILE_LOG_CENTRE_X + half, z: side * wallZ },
         0.3,
-        // To the log's own crown, measured off the kit: she walks through it,
-        // not over it — the crown is out of reach.
-        reptilePlantTop('rp-log-hollow'),
       );
     }
     for (let i = 0; i < 20; i += 1) {
@@ -1349,7 +1346,7 @@ export class Exhibits {
     soil.position.y = 0.9;
     group.add(soil);
     group.add(...instancedPlant('rp-banana-leaf', [0, 1, 2].map((i) => ({ x: 0, y: 0.88, z: 0, yaw: i * 2.1 + 0.5, scale: 1.2 }))));
-    this.ctx.props.disc('the foyer pot', FOYER_POT.x, FOYER_POT.z, FOYER_POT_RADIUS, 2.4);
+    this.ctx.props.disc('the foyer pot', FOYER_POT.x, FOYER_POT.z, FOYER_POT_RADIUS);
     // Solid as drawn (#891): the pot, not the leaves over it.
     this.ctx.props.drawn('the foyer pot', pot, 'hull');
     const baby = createSnake({ length: 0.3, radius: 0.05, colourway: 'rainbow', seed: 1700, pool: this.ctx.babies });

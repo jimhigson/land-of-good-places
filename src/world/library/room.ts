@@ -176,7 +176,7 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
   return {
     props,
     roomWalls: shell.walls,
-    exitDoorFrame: { frame: shell.exitFrame, solids: shell.exitFrameSolids, originX: LIBRARY_ORIGIN_X, originZ: LIBRARY_ORIGIN_Z, originY: LIBRARY_FLOOR_Y },
+    exitDoorFrame: { frame: shell.exitFrame, solid: shell.exitFrameSolid, originX: LIBRARY_ORIGIN_X, originZ: LIBRARY_ORIGIN_Z, originY: LIBRARY_FLOOR_Y },
     westWall: shell.westWall,
     westMaterial: shell.westMaterial,
     denShell,
