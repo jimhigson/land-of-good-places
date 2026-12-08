@@ -1,0 +1,92 @@
+/**
+ * **Her, on the physics body, in the real park** (#891): the game's own
+ * `Player` with `onBody`, driven frame by frame through `Player.update` and
+ * the physics step, exactly as `Game.tick` runs them.
+ *
+ * Walks: across open ground (she must stay on it, at walking speed), a hop
+ * on the spot (apex), and at the boundary wall (she must stop at it).
+ */
+import '../headless-canvas.mjs';
+import { Vector3 } from 'three';
+import { buildHeadlessPark, quietly } from '../park-harness.mts';
+import { IsoCamera } from '../../src/core/IsoCamera.ts';
+import { Player } from '../../src/entities/Player.ts';
+import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { altitudeAt } from '../../src/world/terrain.ts';
+import { PLAYER_MAX_SPEED } from '../../src/core/constants.ts';
+import { PARK_BOUNDARY } from '../../src/world/boundary.ts';
+
+const park = quietly(() => buildHeadlessPark());
+const physics = park.world.physics;
+physics.flush();
+const camera = new IsoCamera();
+const input = {
+  moveX: 0, moveY: 0, manualMoveActive: false, sprint: false, jump: false, jumpPressed: false,
+  isDown(a: string) { return (a === 'sprint' && this.sprint) || (a === 'jump' && this.jump); },
+  justPressed(a: string) { return a === 'jump' && this.jumpPressed; },
+  setNavigationMove() {}, setNavigationSprint() {},
+};
+const player = quietly(() => new Player(park.world.collision, camera, new Vector3(0, 0, 0), true));
+let elapsed = 0;
+let frame = 0;
+function step(dt: number, dirX: number, dirZ: number, jump = false): void {
+  const length = Math.hypot(dirX, dirZ);
+  if (length > 1e-9) {
+    const r = camera.right, f = camera.forward;
+    const ux = dirX / length, uz = dirZ / length;
+    const det = r.x * f.z - f.x * r.z;
+    input.moveX = (ux * f.z - f.x * uz) / det;
+    input.moveY = (r.x * uz - ux * r.z) / det;
+  } else { input.moveX = 0; input.moveY = 0; }
+  input.jump = jump; input.jumpPressed = jump;
+  elapsed += dt; frame += 1;
+  player.update({ dt, elapsed, input, playerPosition: player.position, cameraForward: camera.forward, frame } as never);
+  physics.step();
+}
+const DT = 1 / 60;
+const p = player.position;
+const report = (label: string) => console.log(`${label.padEnd(28)} (${p.x.toFixed(2)}, ${p.y.toFixed(3)}, ${p.z.toFixed(2)}) altitude ${altitudeAt(p.x, p.y, p.z).toFixed(3)} airborne ${player.isAirborne}`);
+
+player.teleport(0, 0, 0);
+for (let i = 0; i < 30; i += 1) step(DT, 0, 0);
+report('stood at (0, 0)');
+
+// 1. Walk 3 s along +X over open ground.
+const x0 = p.x;
+let maxAlt = -Infinity, minAlt = Infinity;
+for (let i = 0; i < 180; i += 1) {
+  step(DT, 1, 0);
+  const a = altitudeAt(p.x, p.y, p.z);
+  if (i > 30) { maxAlt = Math.max(maxAlt, a); minAlt = Math.min(minAlt, a); }
+}
+report('walked 3 s along +x');
+console.log(`  distance ${(p.x - x0).toFixed(2)} m (walk speed ${PLAYER_MAX_SPEED} m/s → ~${(PLAYER_MAX_SPEED * 3).toFixed(1)} m); altitude over terrain while walking ${minAlt.toFixed(3)}..${maxAlt.toFixed(3)}`);
+
+// 2. A hop on the spot.
+for (let i = 0; i < 30; i += 1) step(DT, 0, 0);
+const base = altitudeAt(p.x, p.y, p.z);
+let apex = 0;
+step(DT, 0, 0, true);
+for (let i = 0; i < 90; i += 1) { step(DT, 0, 0); apex = Math.max(apex, altitudeAt(p.x, p.y, p.z) - base); }
+report('after a hop');
+console.log(`  apex ${apex.toFixed(3)} m (the game's jump: ${JUMP_APEX_HEIGHT.toFixed(3)} m)`);
+
+// 3. Walk at the boundary wall from inside the park, along the first pillar's bearing.
+let wall: { x: number; z: number } | null = null;
+park.world.collision.forEachSolid((s) => { if (!wall && s.kind === 'boundary wall') wall = { x: s.centreX, z: s.centreZ }; });
+const w = wall!;
+const d = Math.hypot(w.x, w.z);
+const ux = w.x / d, uz = w.z / d;
+player.teleport(w.x - ux * 6, w.z - uz * 6);
+for (let i = 0; i < 20; i += 1) step(DT, 0, 0);
+report('6 m inside the wall');
+let nearest = Infinity;
+for (let i = 0; i < 240; i += 1) {
+  step(DT, ux, uz);
+  nearest = Math.min(nearest, PARK_BOUNDARY.distanceToEdge(p.x, p.z));
+}
+report('walked 4 s at the wall');
+console.log(`  closest she came to the park's edge: ${nearest.toFixed(2)} m (negative = outside); now ${PARK_BOUNDARY.distanceToEdge(p.x, p.z).toFixed(2)} m, she started 6 m in`);
+// The put-down at (0, 0): where did the teleport put her, before any frame?
+player.teleport(0, 0, 0);
+report('teleport (0, 0), no frame');

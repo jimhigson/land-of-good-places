@@ -33,6 +33,7 @@
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
 import type { Collider, Mover, Physics } from './Physics';
 
@@ -57,7 +58,7 @@ export interface CharacterRules {
 }
 
 export const DEFAULT_RULES: CharacterRules = {
-  gravity: 17,
+  gravity: GRAVITY,
   stepHeight: 0.62,
   maxClimbDeg: 50,
   snap: 0.62,
@@ -103,6 +104,8 @@ export class CharacterBody {
   carriedYaw = 0;
   /** How far the last step pushed her out of the way of something that moved. */
   readonly pushed = new Vector3();
+  /** Told after every step, once she has been carried and pushed: where she is now is final for the frame. */
+  onSettled: (() => void) | null = null;
   readonly collider: Collider;
   readonly shape: CharacterShape;
   readonly rules: CharacterRules;
@@ -173,16 +176,21 @@ export class CharacterBody {
    * with gravity applied first), swept through the world by the controller.
    * Both are written back with what she actually moved.
    */
-  move(dt: number): void {
+  move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
     this.pose();
     const up = this.up;
     this.controller.setUp(up);
+    // Her walk laid onto the ground at its own speed: a walk is metres over
+    // the ground, whichever way up leans.
+    const speed = this.velocity.length();
     this.tangent.copy(this.velocity).addScaledVector(up, -this.velocity.dot(up));
+    const laid = this.tangent.length();
+    if (laid > 1e-9) this.tangent.multiplyScalar(speed / laid);
     // Gravity, integrated exactly: the rise is the frame's mean speed, so a
     // jump reaches the same height at any frame rate.
     const v0 = this.vUp;
-    const v1 = v0 - this.rules.gravity * dt;
+    const v1 = v0 - gravity * dt;
     const rise = ((v0 + v1) / 2) * dt;
     this.ask.copy(this.tangent).multiplyScalar(dt).addScaledVector(up, rise);
     this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
@@ -210,6 +218,46 @@ export class CharacterBody {
   }
 
   /**
+   * Moved `by` without walking: a shove, an escalator's step, a push from a
+   * crowd. Swept like a walk, so it is stopped by what is in the way, and
+   * it changes neither her walk nor her fall.
+   */
+  shove(by: { x: number; y: number; z: number }): void {
+    if (!this.enabled) return;
+    this.pose();
+    this.controller.setUp(this.up);
+    this.ask.set(by.x, by.y, by.z);
+    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
+    const moved = this.controller.computedMovement();
+    this.feet.x += moved.x;
+    this.feet.y += moved.y;
+    this.feet.z += moved.z;
+    this.pose();
+  }
+
+  /**
+   * How far below her feet the nearest thing she could land on is, along
+   * up, looking no further than `reach`: `Infinity` when there is nothing.
+   */
+  drop(reach: number): number {
+    if (!this.enabled) return Infinity;
+    const up = this.up;
+    const hit = this.physics.world.castShape(
+      this.centre,
+      this.rotation,
+      { x: -up.x, y: -up.y, z: -up.z },
+      this.capsule,
+      0,
+      reach,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      this.collider,
+    );
+    return hit ? hit.time_of_impact : Infinity;
+  }
+
+  /**
    * After the world's step: carried by what she stands on, then moved out of
    * the way of anything that moved into her. Called by `Physics.step`.
    */
@@ -221,6 +269,7 @@ export class CharacterBody {
     const mover = this.ground ? this.physics.moverOf(this.ground) : undefined;
     if (mover) this.carryOn(mover);
     this.pushOut();
+    this.onSettled?.();
   }
 
   /** Carried by a mover she stands on: her feet go where its motion takes them. */

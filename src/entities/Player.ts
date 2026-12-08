@@ -38,6 +38,8 @@ import { createRainbowRings, type RainbowRings } from '../art/effects/rainbowRin
 import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
 import { NameLabel } from '../ui/NameLabel';
+import { CharacterBody } from '../physics/CharacterBody';
+import { physicsPlayerRequested } from '../physics/flag';
 import { discoverSecret, gameStore, type PlayerState } from '../state';
 import { BARE_SPACE, putDownSpot, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
 import type { WornHat } from './WornHat';
@@ -329,6 +331,13 @@ const FLY_CEILING_EASE = 2.5;
 /** Thrust shown on the pack while falling with the button released — a pilot
  * light, not a climb. */
 const FLY_IDLE_THRUST = 0.3;
+
+/**
+ * How far below her feet her body looks for the ground while she is in the
+ * air, metres: her height over it, for the jet pack's ceiling and the
+ * parade. Further down than that she is simply very high.
+ */
+const LOOK_DOWN = 60;
 
 
 /**
@@ -1009,14 +1018,25 @@ export class Player implements GameSystem {
 
   private readonly collision: CollisionWorld;
   private readonly camera: IsoCamera;
+  /**
+   * **Her body in the physics world** (#891), when she walks on it
+   * (`?physics=rapier` for now): a capsule the size of her, moved by the
+   * character controller. `null` while the old engine still moves her.
+   */
+  private readonly body: CharacterBody | null;
+  /** Where the body last put her: anything else that moved her since is a teleport the body is told of. */
+  private readonly bodyAt = new Vector3(Number.NaN, 0, 0);
 
   constructor(
     collision: CollisionWorld,
     camera: IsoCamera,
     spawn: Vector3,
+    onBody: boolean = physicsPlayerRequested(),
   ) {
     this.collision = collision;
     this.camera = camera;
+    this.body = onBody ? new CharacterBody(collision.physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player') : null;
+    if (this.body) this.body.onSettled = () => this.settleOnBody();
     this.group.name = 'player';
 
     const playerState = gameStore.get().player;
@@ -1038,6 +1058,7 @@ export class Player implements GameSystem {
     this.heldSideways.set(0, 0, 0);
     this.flightRefused.set(0, 0, 0);
     this.group.position.copy(this.position);
+    this.placeBody();
   }
 
   /**
@@ -1165,6 +1186,28 @@ export class Player implements GameSystem {
     this.hopClearance = 0;
     this.framePath.count = 0;
     if (facing !== undefined) this.facingAngle = facing;
+    this.group.position.copy(this.position);
+    faceOnGround(this.group, this.facingAngle);
+    this.placeBody();
+  }
+
+  /** Stands her body where she is, at rest (a teleport, a put-down, a spawn). */
+  private placeBody(): void {
+    if (!this.body) return;
+    this.body.place(this.position.x, this.position.y, this.position.z);
+    this.bodyAt.copy(this.position);
+  }
+
+  /**
+   * After the physics step: where the body is now — carried by what she
+   * stands on, moved out of the way of what moved into her — is where she is.
+   */
+  private settleOnBody(): void {
+    const body = this.body;
+    if (!body || !body.isEnabled) return;
+    this.position.copy(body.feet);
+    this.bodyAt.copy(this.position);
+    this.facingAngle += body.carriedYaw;
     this.group.position.copy(this.position);
     faceOnGround(this.group, this.facingAngle);
   }
@@ -1324,6 +1367,7 @@ export class Player implements GameSystem {
   launch(speed: number): void {
     this.verticalVelocity = speed;
     this.airborne = true;
+    if (this.body) this.body.vUp = speed;
   }
 
   /**
@@ -1331,6 +1375,14 @@ export class Player implements GameSystem {
    * moving walkway that comes later. Collision still applies.
    */
   nudge(dx: number, dz: number, fromASeat = false): void {
+    if (this.body) {
+      this.syncBody();
+      this.body.shove({ x: dx, y: 0, z: dz });
+      this.position.copy(this.body.feet);
+      this.bodyAt.copy(this.position);
+      this.group.position.copy(this.position);
+      return;
+    }
     // Sub-stepped for the same reason her own movement is (see `update`),
     // though an escalator's per-frame shove is far too small to reach even one
     // extra sub-step: a moving walkway that ever carried her a wall's width in
@@ -1440,6 +1492,7 @@ export class Player implements GameSystem {
     const was = this.ridingFlag ? this.holder : null;
     this.ridingFlag = true;
     this.holder = holder;
+    this.body?.setEnabled(false);
     // Every ride is sat in until it says otherwise, so a ride that has never
     // heard of postures cannot inherit one from the ride before it.
     this.ridePosture = 'seated';
@@ -1680,11 +1733,159 @@ export class Player implements GameSystem {
     if (exit.facing !== undefined) this.facingAngle = exit.facing;
     this.group.position.copy(this.position);
     faceOnGround(this.group, this.facingAngle);
+    if (this.body) {
+      this.body.setEnabled(true);
+      this.placeBody();
+      this.body.vUp = this.verticalVelocity;
+    }
     // A ride hands back a fresh velocity of its own choosing; nothing about
     // the overlap she was in before it took over still applies.
     this.escorting = false;
     // Told last, standing where she was put down — see {@link watchRides}.
     for (const watcher of this.rideWatchers) watcher(null);
+  }
+
+  /**
+   * **What she is asked to do this frame**: the stick (or keys, or a tap's
+   * route) laid onto the camera's ground basis, so "up" is always
+   * up-screen, and her walk eased towards it. Returns how hard the stick is
+   * pushed; 0 is let go.
+   */
+  private steer(context: FrameContext): number {
+    const { dt, input } = context;
+    // --- intent -----------------------------------------------------------
+    // Map stick/keys onto the camera's ground basis so "up" is always up-screen.
+    this.moveDirection
+      .set(0, 0, 0)
+      .addScaledVector(this.camera.right, input.moveX)
+      .addScaledVector(this.camera.forward, input.moveY);
+
+    const inputLength = this.moveDirection.length();
+    // A dash (`tapDash.ts`) is a multiple of the walk, and never slower than
+    // the sprint she would otherwise have: a double-tapped "run there" keeps
+    // its sprint on a journey too short to dash.
+    const speedLimit =
+      PLAYER_MAX_SPEED *
+      Math.max(input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1, this.travelBoost) *
+      this.speedMultiplier;
+
+    if (inputLength > 1e-4) {
+      this.desiredVelocity.copy(this.moveDirection).multiplyScalar(speedLimit);
+    } else {
+      this.desiredVelocity.set(0, 0, 0);
+    }
+
+    // --- acceleration -------------------------------------------------------
+    // Scaled by the square of the dash, so a dash turns in the same *distance*
+    // a walk does: the arc a change of direction swings through is speed ×
+    // (speed / rate), and keeping it a walk's arc is what keeps her on the
+    // route round a corner instead of swinging wide into whatever the route
+    // went round. It also makes the run-up to a dash as quick as a walk's.
+    const rate = (inputLength > 1e-4 ? PLAYER_ACCELERATION : PLAYER_DECELERATION) * this.travelBoost * this.travelBoost;
+    approach(this.velocity, this.desiredVelocity, rate * dt);
+    return inputLength;
+  }
+
+  /**
+   * **A frame on her physics body** (#891). She asks; the body moves.
+   *
+   * Her walk ({@link steer}) and her hop or jet pack set what the body is
+   * asked for, the character controller sweeps it through the world —
+   * stopped by walls, stepped up onto anything knee-high, kept on the ground
+   * going down a slope or a stair — and what it actually moved is her walk
+   * from then on: walking into a wall stops her, landing stops her fall.
+   * Being carried by a carriage or a deck, or moved out of the way of
+   * something that moved into her, happens after everything has moved, in
+   * the physics step ({@link settleOnBody}).
+   */
+  private updateOnBody(context: FrameContext, body: CharacterBody): void {
+    const { dt, input } = context;
+    this.syncBody();
+    this.steer(context);
+    this.previousPosition.copy(this.position);
+    const speedBefore = Math.hypot(this.velocity.x, this.velocity.z);
+    const wasFlying = this.flying;
+
+    // --- hop, and — held past a beat — the jet pack --------------------------
+    // One button does both, as ever: a tap is a hop from anything holding her
+    // up, and still held after {@link JETPACK_HOLD_THRESHOLD} the hop becomes
+    // a take-off where there is room to fly.
+    const canFly = this.canFlyHere;
+    let hopped = false;
+    if (input.justPressed('jump') && body.supported && !this.flying) {
+      body.vUp = JUMP_SPEED;
+      this.jumpHeldFor = 0;
+      hopped = true;
+      this.spawnHopRing(this.position.y);
+    }
+    if ((hopped || !body.grounded) && !this.flying) {
+      this.jumpHeldFor = input.isDown('jump') ? this.jumpHeldFor + dt : 0;
+      if (canFly && this.jumpHeldFor >= JETPACK_HOLD_THRESHOLD) this.flying = true;
+    }
+    if (this.flying && !canFly) this.flying = false;
+    // The pack, held: climb, easing off into the ceiling over her own ground.
+    // Let go: gravity, exactly as if there were no pack at all.
+    const thrusting = this.flying && input.isDown('jump');
+    if (thrusting) {
+      const headroom = clamp01((this.flyCeiling - this.hopClearance) / FLY_CEILING_EASE);
+      body.vUp = approachScalar(body.vUp, FLY_RISE_SPEED * headroom, FLY_VERTICAL_ACCELERATION * dt);
+    }
+
+    // --- the move -------------------------------------------------------------
+    body.velocity.set(this.velocity.x, 0, this.velocity.z);
+    body.move(dt, thrusting ? 0 : GRAVITY);
+    this.position.copy(body.feet);
+    this.bodyAt.copy(this.position);
+    this.verticalVelocity = body.vUp;
+
+    // Keep what she moved: the body's walk, along the ground, at the speed it
+    // carried her and in the direction it went. A wall takes speed away and
+    // never adds it.
+    this.blockedValue = false;
+    if (dt > 0) {
+      const moved = body.velocity.length();
+      const across = Math.hypot(body.velocity.x, body.velocity.z);
+      this.blockedValue = speedBefore > 1 && moved < speedBefore * 0.5;
+      if (moved <= speedBefore + 1e-6) {
+        const scale = across > 1e-9 ? moved / across : 0;
+        this.velocity.set(body.velocity.x * scale, 0, body.velocity.z * scale);
+      }
+    }
+
+    // --- where she is: on the ground, or how high over it ---------------------
+    this.airborne = !body.grounded;
+    let hopHeight = 0;
+    if (this.airborne) {
+      const drop = body.drop(LOOK_DOWN);
+      hopHeight = Number.isFinite(drop) ? drop : LOOK_DOWN;
+      this.groundHeight = this.position.y - hopHeight * body.up.y;
+      this.airborneFor += dt;
+      this.wornJetpack?.setThrust(this.flying ? (thrusting ? 1 : FLY_IDLE_THRUST) : 0);
+    } else {
+      this.groundHeight = this.position.y;
+      this.sinceLanding = this.airborneFor > 0.1 ? 0 : this.sinceLanding + dt;
+      this.airborneFor = 0;
+      if (wasFlying) this.spawnHopRing(this.position.y);
+      this.flying = false;
+      this.jumpHeldFor = 0;
+      this.flightHighest = this.position.y;
+      this.wornJetpack?.setThrust(0);
+    }
+    this.hopClearance = hopHeight;
+    this.group.position.copy(this.position);
+    this.poseFrame(context, hopHeight);
+  }
+
+  /**
+   * Has something other than her body moved her since the body last put her
+   * somewhere — a ride's pose, a space change writing `position` straight?
+   * Then that is where she is: the body is stood there, at rest.
+   */
+  private syncBody(): void {
+    const body = this.body;
+    if (!body) return;
+    if (!body.isEnabled) body.setEnabled(true);
+    if (this.bodyAt.distanceToSquared(this.position) > 1e-10 || Number.isNaN(this.bodyAt.x)) this.placeBody();
   }
 
   update(context: FrameContext): void {
@@ -1734,36 +1935,12 @@ export class Player implements GameSystem {
       return;
     }
 
-    // --- intent -----------------------------------------------------------
-    // Map stick/keys onto the camera's ground basis so "up" is always up-screen.
-    this.moveDirection
-      .set(0, 0, 0)
-      .addScaledVector(this.camera.right, input.moveX)
-      .addScaledVector(this.camera.forward, input.moveY);
-
-    const inputLength = this.moveDirection.length();
-    // A dash (`tapDash.ts`) is a multiple of the walk, and never slower than
-    // the sprint she would otherwise have: a double-tapped "run there" keeps
-    // its sprint on a journey too short to dash.
-    const speedLimit =
-      PLAYER_MAX_SPEED *
-      Math.max(input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1, this.travelBoost) *
-      this.speedMultiplier;
-
-    if (inputLength > 1e-4) {
-      this.desiredVelocity.copy(this.moveDirection).multiplyScalar(speedLimit);
-    } else {
-      this.desiredVelocity.set(0, 0, 0);
+    if (this.body) {
+      this.updateOnBody(context, this.body);
+      return;
     }
 
-    // --- acceleration -------------------------------------------------------
-    // Scaled by the square of the dash, so a dash turns in the same *distance*
-    // a walk does: the arc a change of direction swings through is speed ×
-    // (speed / rate), and keeping it a walk's arc is what keeps her on the
-    // route round a corner instead of swinging wide into whatever the route
-    // went round. It also makes the run-up to a dash as quick as a walk's.
-    const rate = (inputLength > 1e-4 ? PLAYER_ACCELERATION : PLAYER_DECELERATION) * this.travelBoost * this.travelBoost;
-    approach(this.velocity, this.desiredVelocity, rate * dt);
+    const inputLength = this.steer(context);
 
     // --- horizontal movement + collision ------------------------------------
     this.previousPosition.copy(this.position);
@@ -2244,7 +2421,12 @@ export class Player implements GameSystem {
     this.wasClearingWall = clearedWall;
 
     this.group.position.copy(this.position);
+    this.poseFrame(context, hopHeight);
+  }
 
+  /** Her facing, her gait and her pose, from how she moved this frame — the same on either engine. */
+  private poseFrame(context: FrameContext, hopHeight: number): void {
+    const { dt } = context;
     // --- facing -------------------------------------------------------------
     const planarSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     if (planarSpeed > 0.35) {
