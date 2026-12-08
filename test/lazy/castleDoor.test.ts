@@ -150,13 +150,21 @@ describe("the castle's front door, with nothing provided up front", () => {
     expect(building.furnished, 'fetched is not built: the door builds').toBe(false);
 
     // 3. Back into the doorway: the iris is asked to close, and nothing is built in front of it.
+    // Counted in the physics world (#891), every solid registered so far built
+    // first: the castle's solids are its drawings, and a pending one is solid
+    // to the first thing that asks.
+    const physics = collision.physics;
+    const solidsNow = (): number => {
+      physics.flush();
+      return physics.colliderCount;
+    };
     standAt(band.centreX, band.centreZ);
-    const collidersBefore = collision.colliderCount;
+    const collidersBefore = solidsNow();
     frame(0.1);
     expect(wipes.length, 'the door fires again once she has stepped out and back').toBe(2);
     await afterTheDoorFrame();
     expect(building.furnished, 'built in the frame that asked the iris to close — in front of it').toBe(false);
-    expect(collision.colliderCount).toBe(collidersBefore);
+    expect(solidsNow()).toBe(collidersBefore);
     expect(wipes[1]?.ready, 'the chunk is here: the iris waits for nothing').toBeUndefined();
 
     // 4. The iris is shut: built, solid, and only then is she stood on the mall.
@@ -164,8 +172,8 @@ describe("the castle's front door, with nothing provided up front", () => {
     expect(building.furnished).toBe(true);
     expect(building.playerIsInside).toBe(true);
     expect(castleFloorAt(player.position.x, player.position.z)?.index, 'on the mall, the storey the door opens on').toBe(CASTLE_MALL.index);
-    const added = collision.colliderCount - collidersBefore;
-    process.stderr.write(`castle door: the interior registered ${added} colliders behind the shut iris\n`);
+    const added = solidsNow() - collidersBefore;
+    process.stderr.write(`castle door: the interior registered ${added} physics solids behind the shut iris\n`);
     expect(added, 'the banquet and the dressing are solid the moment she can stand among them').toBeGreaterThan(40);
   });
 });
