@@ -23,7 +23,7 @@ import { addOutline, decal, solid, toonMaterial } from '../../art/style/material
 import { ART } from '../../art/style/artPalette';
 import { duckBarAssetGeometry } from '../../art/models/duckBarAsset';
 import { duckBarPose } from './barReach';
-import { planetRadiusAt, terrainHeight, yAtRadius } from '../terrain';
+import { terrainHeight } from '../terrain';
 import { archFeet } from './arch';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import type { CollisionWorld } from '../Collision';
@@ -36,7 +36,7 @@ import {
   type RailSampler,
 } from '../rail/sweptRail';
 import { ALERT_RANGE, BARS_FROM_LEVEL, DUCK_CLEARANCE_AT_PARK_SCALE, RIDER_HEAD_TOP_AT_PARK_SCALE, trestleGridIndex, ZONES_FROM_LEVEL, type HazardLayout, type RaceLevel } from './hazards';
-import { BAR_HALF_SPAN_AT_PARK_SCALE, BEAM_DROP, forkPlan, POST_FOOT_RADIUS, POST_TOP_RADIUS, STRUT_RADII, RAIL_GAUGE_AT_PARK_SCALE, RAIL_RADIUS_AT_PARK_SCALE, SLEEPER_ALONG_TRACK, SLEEPER_OVERHANG, SLEEPER_SPACING, SLEEPER_THICKNESS } from './trestleGeometry';
+import { BAR_HALF_SPAN_AT_PARK_SCALE, BEAM_DROP, forkPlan, STRUT_RADII, RAIL_GAUGE_AT_PARK_SCALE, RAIL_RADIUS_AT_PARK_SCALE, SLEEPER_ALONG_TRACK, SLEEPER_OVERHANG, SLEEPER_SPACING, SLEEPER_THICKNESS } from './trestleGeometry';
 import { type Claim, type GroundClaims } from '../../boot/groundClaims';
 import { RAIL_RACE_FEATURE } from './feature';
 // Re-exported: these used to be defined here, and `cart.ts` and
@@ -1069,21 +1069,10 @@ export function buildRailRaceTrack(
 
   // A post is a thing a child can walk into — on the ring that is actually
   // there while she is on foot, and only once both rings have found their
-  // ground. See `RailRaceTrack.registerCollision`. Taken from the post's own
-  // foot radius: the collider and the thing you can see are the same claim
-  // about the same post.
-  //
-  // The collider is stamped along the post as DRAWN — `addPostCollider` walks
-  // the leant trunk in world `xz` up to a walker's height, which is where the
-  // child's plan-view body meets it — so it is handed the leant tree, the same
-  // form the draw loop stood up.
+  // ground. See `RailRaceTrack.registerCollision`. Each drawn leg is solid,
+  // leant as it is drawn, its whole length (the branches over it are far over
+  // any head and were never solid).
   const registerCollision = (): void => {
-    for (const spot of spots) {
-      const drawn = leanTrestleTree(route, spot.at, spot.tree, drawnTree);
-      addPostCollider(collision, drawn.trunkFoot, drawn.trunkTop, ringSizeVsRace);
-    }
-    // Each drawn leg, leant as it is drawn, its whole length (the branches
-    // over it are far over any head and were never solid).
     collision.physics.solidInstances(legs, 'hull', 'rail race trestle');
   };
 
@@ -1686,63 +1675,6 @@ function leanTrestleTree(
   route.lean(at, flat.trunkFoot, into.trunkFoot);
   into.ground = flat.ground;
   return into;
-}
-
-/**
- * **The collider for a trestle post, which leans.**
- *
- * A post runs from `trunkFoot` — the spot `trestleSpots` found clear ground at,
- * nudged radially if it had to be — up to `trunkTop`, which is derived from the
- * lane tops and is therefore *not* nudged. So a nudged post is not vertical, and
- * its plan-view footprint is a **segment**, not the point a single circle at the
- * foot describes.
- *
- * That only became true when the entrance-road corridor joined `groundIsClear`:
- * on `main` the nudges never fire, every post stands straight, and foot and
- * centre are the same place — measured, 0.00 m drift on all six seeds. With the
- * corridor in, 4–5 posts a seed on the walk-past ring lean, and the drawn post
- * at a child's chest stood **0.30–0.91 m from the centre of a 0.272 m
- * collider** — up to 3.3x its radius. Collision is plan-view, so she walked
- * through the upper half of a post she could see. This project's first rule.
- *
- * Two things this deliberately does *not* do:
- *
- * - **It does not follow the post to `trunkTop`.** The top is metres up under
- *   the rails, and a collider stamped along the whole lean would make ground
- *   solid that has nothing but sky over it — `keepOutsFor` owns where a child
- *   must be able to stand, and blocking her out of clear ground to guard a post
- *   she cannot reach trades one fault for another. It stops at
- *   {@link TALLEST_CHILD_HEIGHT}, which is the highest anything that walks can
- *   touch it.
- * - **It does not fatten the collider.** The circles carry the post's own
- *   radius, tapering with it, so the collider stays the same claim about the
- *   same post that the single circle was — just made along its length.
- */
-function addPostCollider(collision: CollisionWorld, foot: Vector3, top: Vector3, ringSizeVsRace: number): void {
-  const footRadius = POST_FOOT_RADIUS * ringSizeVsRace;
-  const topRadius = POST_TOP_RADIUS * ringSizeVsRace;
-  const rise = top.y - foot.y;
-  /** How far up the post, as a fraction of it, a child can still walk into. */
-  const reach = rise > 0 ? Math.min(1, TALLEST_CHILD_HEIGHT / rise) : 0;
-  const lean = Math.hypot(top.x - foot.x, top.z - foot.z) * reach;
-  // Spaced at half the thinnest radius the chain carries, so its waist between
-  // two circles is under a centimetre rather than a gap she could be pushed
-  // through — the same "a gap you cannot walk into at 5 cm a step you may still
-  // tunnel into" reasoning CLAUDE.md applies to walls.
-  const steps = Math.max(0, Math.ceil(lean / (Math.min(footRadius, topRadius) / 2)));
-  // Every circle in the chain is the same post, so each stands to the post's
-  // own top — where it meets the track — read in that circle's column.
-  const topRadiusFromCentre = planetRadiusAt(top.x, top.y, top.z);
-  for (let i = 0; i <= steps; i += 1) {
-    // `steps` is 0 for a post that does not lean, and `0 / 0` would be `NaN` —
-    // which would place a circle at `NaN, NaN` and silently register nothing.
-    const t = steps === 0 ? 0 : (i / steps) * reach;
-    const x = foot.x + (top.x - foot.x) * t;
-    const z = foot.z + (top.z - foot.z) * t;
-    collision.kinded('rail race trestle', () =>
-      collision.addCircle(x, z, footRadius + (topRadius - footRadius) * t, yAtRadius(x, z, topRadiusFromCentre), false, true),
-    );
-  }
 }
 
 /**
