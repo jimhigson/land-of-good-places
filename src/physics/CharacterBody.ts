@@ -4,8 +4,7 @@
  * This is how most games move a person. The capsule is not a free physics
  * body: each frame the game asks for a move, and Rapier's
  * `KinematicCharacterController` sweeps the capsule along it, stops it a skin's
- * width short of whatever it meets, slides the rest along the surface, steps
- * it up onto anything low enough, and keeps it on the ground going down. It
+ * width short of whatever it meets, and slides the rest along the surface. It
  * never ends a move inside anything.
  *
  * What this class decides for itself is short:
@@ -19,6 +18,15 @@
  * 4. **Keep what you moved**: afterwards, her velocity is what the move
  *    actually carried her. Walking into a wall stops her walk, landing stops
  *    her fall, a ceiling stops her rise.
+ * 5. **The step and the snap**, the way most games do them: held back on the
+ *    floor, she steps up onto anything no higher than her step
+ *    ({@link stepUp}: up, across, down); off the floor without a jump, she
+ *    goes down onto the ground within her snap ({@link snapDown}), and on an
+ *    edge with a floor under her within a step she is on her feet. The
+ *    library's own autostep and snap are both off: they stepped her up 0.8 m
+ *    walls at one frame rate and not 0.5 m ones at another
+ *    (`scripts/physics/step-walk.mts`), and jittered a body standing still
+ *    (`scripts/physics/stand-still.mts`).
  *
  * And the two things moving things do to anybody, run by `Physics.step`
  * after everything has moved ({@link afterStep}):
@@ -27,9 +35,10 @@
  *   lift, a deck.
  * - **Something that moves into her moves her out of its way**.
  *
- * Everything else is a setting of the library: the skin, the steepest slope
- * she walks up, how high she steps up without a hop, and how far down she
- * stays stuck to the ground going down a slope or a stair.
+ * Everything else is a setting ({@link CharacterRules}): the skin, the steepest
+ * slope she walks up, how high she steps up without a hop, and how far down
+ * she stays on the ground going down a slope or a stair
+ * (`scripts/physics/stairs-slopes.mts`).
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
@@ -258,14 +267,16 @@ export class CharacterBody {
     // a character does in most games; once she jumps she has left it, and a
     // step in the air would lift her by its height on top of her jump (one
     // frame went 0.38 → 0.95 m): her running jump landed her on 2.0 m tops
-    // against a 1.28 m apex (`scripts/physics/jump-reach.mts`). The same goes
-    // for her snap down onto the ground: it is for a body that was on it,
-    // going down a stair or a slope. Rapier snapped any move that ended within
-    // reach of anything leaning up by a thousandth — a wall stood on the
-    // planet's up does, to anybody beside it — and a hop beside a box ended
-    // 0.5 m early, snapped down mid-fall
-    // (`test/collision/radialFallBesideLean.test.ts`).
+    // against a 1.28 m apex (`scripts/physics/jump-reach.mts`).
     const onFloor = this.grounded && v0 <= 0;
+    // The same goes for her snap down onto the ground: it is for a body that
+    // was held up by something, going down a stair or a slope — riding a
+    // stair's noses down is held up, not stood on. Rapier snapped any move
+    // that ended within reach of anything leaning up by a thousandth — a wall
+    // stood on the planet's up does, to anybody beside it — and a hop beside a
+    // box ended 0.5 m early, snapped down mid-fall
+    // (`test/collision/radialFallBesideLean.test.ts`).
+    const wasHeld = this.supported && v0 <= 0;
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     // **A rise the controller refused is asked again.** Its sweep sometimes
@@ -334,13 +345,38 @@ export class CharacterBody {
     // at 30 fps hung 2 cm over the floor. So a body it calls grounded is put
     // down onto what is under it too, as far as that look-ahead — never
     // further, so a hop beside a wall it calls ground is not cut short.
-    if (!stepped && v0 <= 0 && this.rules.snap > 0 && (onFloor || controllerGrounded) && !this.settled(ground)) {
-      const landed = this.snapDown(up, onFloor ? this.rules.snap : GROUND_REACH);
-      if (landed) {
+    //
+    // Going down a stair her rounded bottom, wider than three treads, rides
+    // the noses, and the nose she is rolling over is often the first thing
+    // under her, leaning up to 60° — steeper than she stands on. Put down on
+    // it she is held up, which is what walking down a stair is for a body her
+    // shape; refused, she flew off a 0.3 m-riser stair at a walk. So off a
+    // floor she is put down on anything that holds her up; landing, only on
+    // ground she stands on.
+    //
+    // **On an edge with a floor under her within a step, she is on her
+    // feet** — the ordinary ledge rule of a game character's footing. Rolling
+    // over a nose she was "in the air", arms up, for a tenth of a second on
+    // every tread (`scripts/physics/stairs-slopes.mts`: 12-47 frames on six
+    // 0.3 m steps at a walk); the hotel's stairs are 0.32 m.
+    let snapped = false;
+    let onEdge = false;
+    if (!stepped && v0 <= 0 && this.rules.snap > 0 && (wasHeld || controllerGrounded) && !this.settled(ground)) {
+      const hit = wasHeld ? this.snapDown(up, this.rules.snap, HELD_UP) : this.snapDown(up, GROUND_REACH, Math.cos((this.rules.maxClimbDeg * Math.PI) / 180));
+      if (hit) {
+        snapped = true;
         moved = _moved.subVectors(this.feet, _start);
         along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
-        this.grounded = true;
-        ground = landed;
+        ground = this.groundHit();
+        const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
+        const leans = hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z;
+        this.grounded = leans >= cosClimb;
+        if (!this.grounded && wasHeld) {
+          if (this.floorUnderFeet(up, this.rules.stepHeight + GROUND_PROBE, cosClimb)) {
+            onEdge = true;
+            this.grounded = true;
+          }
+        }
       }
     }
     // **Grounded is something under her.** The controller calls any contact
@@ -349,8 +385,8 @@ export class CharacterBody {
     // with the planet): she was grounded against the park's edge every frame,
     // and jumped up its face. Her footing sweep never meets a wall's side.
     // And on it, not over it: within {@link GROUND_REACH}.
-    if (this.grounded && !this.touching(ground)) this.grounded = false;
-    this.supported = this.grounded || this.touchedFromBelow();
+    if (this.grounded && !onEdge && !this.touching(ground)) this.grounded = false;
+    this.supported = this.grounded || snapped || this.touchedFromBelow();
     // Keep what you moved, along up. Something under her that slowed a fall
     // (a steep side she slides down, the ground) sets her fall to what she
     // actually fell; a ceiling that stopped a rise ends it. A snap down onto
@@ -465,15 +501,15 @@ export class CharacterBody {
   /**
    * **Down onto the ground**, the way most games keep a character on a
    * slope or a stair going down: her body swept down along `up`, no further
-   * than `reach`, onto something she can stand on (no steeper than her
-   * steepest slope), and left a skin over it. Her feet stay where they were
-   * if there is no such ground. Returns what she stands on.
+   * than `reach`, onto something whose face where she meets it leans up by at
+   * least `minUp` (the cosine of its slope), and left a skin over it. Her
+   * feet stay where they were if there is no such thing. Returns what her
+   * body met.
    */
-  private snapDown(up: Vector3, reach: number): RAPIER_NS.ColliderShapeCastHit | null {
+  private snapDown(up: Vector3, reach: number, minUp: number): RAPIER_NS.ColliderShapeCastHit | null {
     const hit = this.castAlong(_down.copy(up).negate(), reach, true);
     if (!hit) return null;
-    const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
-    if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < cosClimb) return null;
+    if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < minUp) return null;
     _snapFrom.copy(this.feet);
     this.feet.addScaledVector(up, -hit.time_of_impact);
     this.pose();
@@ -482,7 +518,7 @@ export class CharacterBody {
       this.pose();
       return null;
     }
-    return this.groundHit();
+    return hit;
   }
 
   /**
@@ -713,7 +749,24 @@ export class CharacterBody {
     return this.footingCast(0) ?? this.footingCast(GROUND_RETRY_GAP);
   }
 
-  private footingCast(gap: number): RAPIER_NS.ColliderShapeCastHit | null {
+  /**
+   * Is there a floor (no steeper than she stands on) straight under her feet,
+   * within `reach`? A ray down her middle: on a stair's nose her body meets
+   * the nose first, and this asks what she would stand on past it.
+   */
+  private floorUnderFeet(up: Vector3, reach: number, cosClimb: number): boolean {
+    const hit = this.physics.world.castRayAndGetNormal(
+      new this.R.Ray(this.feet.clone().addScaledVector(up, this.rules.skin), { x: -up.x, y: -up.y, z: -up.z }),
+      reach + this.rules.skin,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      this.collider,
+    );
+    return hit !== null && hit.normal.x * up.x + hit.normal.y * up.y + hit.normal.z * up.z >= cosClimb;
+  }
+
+  private footingCast(gap: number, reach = GROUND_PROBE + this.rules.skin * 2): RAPIER_NS.ColliderShapeCastHit | null {
     const up = this.up;
     return this.physics.world.castShape(
       this.centre,
@@ -721,7 +774,7 @@ export class CharacterBody {
       { x: -up.x, y: -up.y, z: -up.z },
       this.footing,
       gap,
-      GROUND_PROBE + this.rules.skin * 2,
+      reach,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
       undefined,
