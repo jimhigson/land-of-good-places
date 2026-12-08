@@ -96,7 +96,7 @@ question added).
 Each has its own handoff on its branch (read it first):
 - `origin/feat/physics-891-rooms-library` — `HANDOFF-physics-891-rooms-library.md`
 - `origin/feat/physics-891-rooms-castle`  — `HANDOFF-physics-891-rooms-castle.md`
-- `origin/feat/physics-891-rooms-hotel`   — `HANDOFF-physics-891-rooms-hotel.md` (WIP: "reds under investigation")
+- `origin/feat/physics-891-rooms-hotel`   — `HANDOFF-physics-891-rooms-hotel.md` (stopped at 4dcdbf95: hotel src fully ported, tsc 0, physics/hotel.mts §2 green with its control red; check:hotel still exits 1 — its handoff lists which reds are the hotel's own and which are NPC/NavGrid/player ports; note beds are now too high to walk onto, only hop)
 Expected conflict: `scripts/physics/rooms-doorways.mts` (library changed the
 control boxes; this branch replaced `w.building.surfaces.sample` with
 `groundAt` = `physics.groundBelow`) — keep both. After each merge:
