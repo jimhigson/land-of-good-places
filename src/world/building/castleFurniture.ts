@@ -84,8 +84,7 @@ import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLigh
  * pillar on the floor above. That was true of a stacked castle and **it is not
  * true now**: since #377/#380 the hall's plate stands 279 m from the nearest
  * point of any other storey, so a collider here reaches nothing else at all.
- * The measurement, rather than the argument, is `scripts/probe-height-blind.mts`
- * and {@link greatHallSolids}, which is where the banquet's own solids are
+ * {@link greatHallSolids} is where the banquet's own solids are
  * derived. Jim, on #453: *"you can walk straight through the tables — they
  * should be solid."*
  *
@@ -936,15 +935,15 @@ export interface HallSolid {
  *   A. the collision world is 2-D, so a collider blocks at every height;
  *   B. two storeys share an (x, z), so A reaches across them.
  *
- * `scripts/probe-height-blind.mts` measures each on its own, and the answer is
- * that **A still holds and B is dead**. An `Infinity`-top collider in the
+ * Each was measured on its own, and the answer was that **A held and B is
+ * dead**. An `Infinity`-top collider in the
  * middle of this hall still blocks at y = 100 — nothing about `CollisionWorld`
  * changed — but since #377/#380 the hall's plate stands **279 m** from the
  * nearest point of any other storey, so height-blindness has nothing left to
  * reach: 0 of 21250 swept points on the mall and 0 of 21250 on the roof are
  * touched by it, and the park is untouched too. `floors.ts` predicted exactly
- * this ("what finally lets castle props have real colliders at all"); the probe
- * is what turns the prediction into a measurement.
+ * this ("what finally lets castle props have real colliders at all"); the
+ * measurement is what turned the prediction into a fact.
  *
  * ## Absolute tops, so a solid table is not an invisible pillar
  *
@@ -952,7 +951,7 @@ export interface HallSolid {
  * `Collision.ts`'s `topIsAbsolute`. Jim, 7 Aug 2026: *"I should be able to jump
  * onto any solid item that's not too high, here and elsewhere in the game."* A
  * 0.675 m table against a 1.28 m jump apex is squarely inside that rule, and
- * the same probe's second row is the measurement: at feet 0.5 m the table
+ * the same measurement's second row: at feet 0.5 m the table
  * blocks, at 1.0 m and above it does not. An `Infinity` top would have been the
  * "every prop is a pillar" bug the hotel already paid for.
  *
