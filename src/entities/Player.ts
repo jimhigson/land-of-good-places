@@ -5,11 +5,9 @@ import {
   PLAYER_BOB_CYCLES_PER_METRE,
   PLAYER_BOB_HEIGHT,
   BUILDING_STEP_UP,
-  FALL_THRESHOLD,
   GRAVITY,
   JUMP_SPEED,
   PLAYER_DECELERATION,
-  PLAYER_HEIGHT_DAMP_HALF_LIFE,
   PLAYER_MAX_SPEED,
   PLAYER_RADIUS,
   PLAYER_SPRINT_MULTIPLIER,
@@ -24,11 +22,8 @@ import { createFramePath, type FramePath } from './framePath';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
-import { altitudeAt, terrainHeight } from '../world/terrain';
-import { carryReference } from '../world/building/surfaces';
-import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
-import { faceOnGround, upFor } from '../world/up';
-import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from './movement/gravity';
+import { terrainHeight } from '../world/terrain';
+import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
 import { KID_HEIGHT } from '../art/models/kidHeight';
@@ -39,9 +34,8 @@ import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
 import { NameLabel } from '../ui/NameLabel';
 import { CharacterBody } from '../physics/CharacterBody';
-import { physicsPlayerRequested } from '../physics/flag';
 import { discoverSecret, gameStore, type PlayerState } from '../state';
-import { BARE_SPACE, SEARCH_REACH, putDownSpot, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
+import { BARE_SPACE, putDown, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
 import type { WornHat } from './WornHat';
 import type { WornJetpack } from './WornJetpack';
 
@@ -87,42 +81,26 @@ const DUST_TRAIL = 0.3;
 const DUST_STANCE = 0.14;
 
 /**
- * Tuned so the jump clears the low garden walls but not the tall ones (design
- * feedback #10 — "jump over walls").
+ * **The height a jump reaches**, in metres: `JUMP_SPEED² / (2·GRAVITY)`, about
+ * 1.28 m. Her body integrates gravity exactly (`CharacterBody.move`), so this
+ * is the apex at any frame rate, measured over the ground along her own up.
  *
- * `JUMP_SPEED` gives an algebraic apex of `JUMP_SPEED² / (2·GRAVITY)` ≈ 1.28 m.
- * **That is not how tall a wall it gets you over**, and the arithmetic that
- * used to be written here (apex + `JUMP_CLEARANCE_GRACE` = 1.43 m, "comfortably
- * over every wall ≤ 1.4 m") was wrong in three separate ways at once — see
- * `Collision.ts`'s `MAX_AUTO_HOP_HEIGHT`, which carries the measured answer
- * (1.00 m, against a measured limit of 1.07–1.10 m) and the reasons. Buildings
- * and tree trunks stay `Infinity` (unjumpable) — see `Collision.ts`.
- */
-
-/**
- * The height a jump actually reaches, in metres — the ≈1.28 m the doc above
- * derives `JUMP_SPEED` from. Shared with the auto-hop check below so "would
- * an automatic hop clear this?" asks the exact same question the manual jump
- * already answers, rather than a second, independently-tuned number that
- * could quietly drift out of step with it.
+ * Tuned so a jump gets her up onto the low garden walls and over the fountain's
+ * rim, and not onto anything taller (design feedback #10, "jump over walls").
+ * What a jump actually clears is her body against the drawn solid: she lands
+ * on a top she gets her feet above, and the solid's side stops her otherwise.
  *
- * Exported for the same reason, one consumer further out: `world/NavGrid.ts`
- * leaves a wall this clears out of the walkable map altogether, so that
- * tap-to-move hops a low garden wall instead of routing the long way round it.
- * All three questions are answered by `Collision.ts`'s `autoHopClears` from
- * this one number.
+ * Exported for the route lattice (`world/playerLattice.ts`), which plans a hop
+ * where she can make one.
  */
 export const JUMP_APEX_HEIGHT = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 
 /**
- * **Her body, as the put-down rule measures it** — `world/dismount.ts`'s
- * `putDownSpot`: her radius, the hop she makes without being asked, how tall
- * she is (a solid is in her way from its base to its top, as `resolve` asks
- * with `KID_HEIGHT`), and that she stands on solids — her lattice, and so the
- * rule's windows of it, takes a solid within a step for floor
- * (`playerLattice.ts`, which builds from these same numbers). One object, so
- * `endRide`, `teleportTo`, `check:exits` and the procgen invariants all ask the
- * rule about the same child.
+ * **Her body, as the route lattice and the put-down rule size it** — her
+ * radius, the apex of her jump, how tall she is (her capsule stands
+ * `KID_HEIGHT` tall), and that she stands on solids. One object, so `endRide`,
+ * `teleportTo`, `check:exits`, the procgen invariants and her lattice
+ * (`playerLattice.ts`) all ask about the same child.
  */
 export const PLAYER_PUT_DOWN = {
   radius: PLAYER_RADIUS,
@@ -153,72 +131,6 @@ export {
   type RidePoseTarget,
   type RidePosture,
 } from './ridePose';
-
-/**
- * How far ahead — in the direction actually being walked — the auto-hop
- * feature (design feedback #30e) looks for a wall it could jump. Small: this
- * only needs to fire a moment before contact, not give a long run-up, and a
- * bigger number would hop over things well before they were ever really in
- * the way.
- */
-const AUTO_HOP_LOOKAHEAD = 0.5;
-
-/**
- * **A wedge lets go of her.** How deep inside something solid she may stay,
- * metres, and for how long, seconds, before she is put down somewhere she
- * fits — see the wedge section of {@link Player.update}.
- *
- * `resolve` ends in exact contact, so overlap that is still this deep half a
- * second later is not ordinary contact. Mostly it is a wedge: a gap narrower
- * than she is, between things too tall to step over, that a hop dropped her
- * into — and no walk gets her out of one.
- *
- * It can also be the tail of a deep escort. An escort walks her out at
- * `Collision.ts`'s `MAX_DEPENETRATION_SPEED`, 3 m/s, so an overlap of more than
- * about 1.5 m takes longer than this — the tortoise's bay or the library owl's
- * capsule is added at runtime, and if she is standing where it lands, that is
- * the depth she starts at. Then the rescue cuts the escort short and puts her
- * down clear at once, which is where the escort was taking her anyway.
- */
-const WEDGE_SECONDS = 0.5;
-
-/**
- * **A hover is a wedge too** — airborne this long in all, never further than
- * {@link HOVER_SPAN} from where it began, and she is put down through the one
- * rule, as a wedge is. Dropped into the gap between two of the train's cars
- * (0.42 m, against her 1.24 m), the squeeze lift set her on one car's top and
- * the resolver pushed her back off it into the gap, for ever: 0.13 m up and
- * down and 0.45 m to and fro, airborne on eight frames in nine — so the wedge
- * rescue, which waits for her feet, never asked. A jump is airborne 0.78 s and
- * rises 1.28 m; a fall leaves the span at once; flying under the jet pack is
- * left alone.
- *
- * And only while something solid is pushing her about ({@link HOVER_PUSHED}):
- * jumping under a station's canopy, each jump capped at a few centimetres,
- * she is in the air most of every second and never leaves the span — and
- * each landing is shorter than {@link HOVER_LANDED_SECONDS} — so the rescue
- * fired on a child hopping on the spot, zeroed her jump and set her down
- * (PR #722's review). Between two cars the resolver corrects her on nearly
- * every frame of it; hopping under a roof, on none.
- */
-const HOVER_SECONDS = 1;
-/**
- * **A hover is one she is pushed about in**: the resolver corrected her on at
- * least this share of its airborne time (`resolveMovement`'s `corrected`).
- */
-const HOVER_PUSHED = 0.5;
-/** How far, metres, up, down or across, a hover may wander and still be one. */
-const HOVER_SPAN = 0.5;
-/** On her feet this long at a stretch, she has landed: the hover is over. */
-const HOVER_LANDED_SECONDS = 0.25;
-/**
- * **The longest a wedge waits before it tries again, seconds.** When the rule
- * finds nowhere within reach to put her, it says so and leaves her where she
- * is; asking again every half second would say so twice a second, each time
- * after a full search. So each failure doubles the wait, up to this, and
- * being free of the wedge resets it.
- */
-const WEDGE_RETRY_MAX_SECONDS = 8;
 
 /**
  * ---------------------------------------------------------------------------
@@ -256,20 +168,14 @@ const WEDGE_RETRY_MAX_SECONDS = 8;
  *
  * ### And nobody can get stuck (the EXIT RULE's spirit)
  *
- * - Letting go always falls her towards whatever is under her feet *right
- *   now*, sampled through the same {@link Player.groundAt} the walk uses — so
- *   she lands on the deck, the stair tread or the grass, whichever is really
- *   there.
- * - Collision keeps running while she flies, with `clearance` set to her height
- *   above the local ground. That is the existing wall-clearing machinery, not a
- *   new one: fly high and a low wall stops pushing back, fly low and it pushes
- *   exactly as it always did, and a tree trunk or a building (`topHeight:
- *   Infinity`) never stops pushing at any height. **So the spot she comes down
- *   on is always a spot she was allowed to be**, and she cannot land inside
- *   anything.
- * - The collision world's own circular soft boundary applies unchanged, so she
- *   cannot fly out of the park, and {@link Player.flyCeiling} stops her leaving
- *   the top of it.
+ * - Flying is her body moving like any other frame: the character controller
+ *   sweeps it, so whatever is solid stops her at any height, and letting go
+ *   falls her onto whatever is really under her — the deck, the stair tread
+ *   or the grass. **She cannot come down inside anything**, because her body
+ *   never ends a move inside anything.
+ * - The park's edge is solid all the way up past where she can fly, so she
+ *   cannot fly out of the park, and {@link Player.flyCeiling} stops her
+ *   leaving the top of it.
  * - Taking the pack off mid-air does not drop her: it takes the *thrust* away,
  *   and — same as letting go of the button — she finishes the descent under
  *   gravity instead.
@@ -302,11 +208,9 @@ export const PARK_FLY_CEILING = 12;
 /**
  * And how high indoors — which is also how "you cannot fly in here" is said.
  *
- * A castle floor is `BUILDING_FLOOR_HEIGHT` (3.6 m) below the one above it and
- * there is **no ceiling collider up there**: nothing would stop her going
- * through the slab, and a child inside the deck above has nothing to land on
- * that she chose. She is `KID_HEIGHT` (2.12 m) tall and `position` is her feet,
- * so this leaves the better part of a third of a metre of headroom.
+ * Indoors the ceiling is close over her head: a castle floor is
+ * `BUILDING_FLOOR_HEIGHT` (3.6 m) below the one above it and she is
+ * `KID_HEIGHT` (2.12 m) tall. A climb would only bump her head on the slab.
  *
  * It does two jobs, and that is deliberate rather than a coincidence worth
  * separating into two fields:
@@ -321,8 +225,6 @@ export const PARK_FLY_CEILING = 12;
  *
  * `world/building/Building.ts` is what writes it — see `Player.flyCeiling`.
  */
-
-
 export const INDOOR_FLY_CEILING = 1.2;
 
 /** Metres of soft approach to the ceiling, so it eases rather than clunks. */
@@ -338,17 +240,6 @@ const FLY_IDLE_THRUST = 0.3;
  * parade. Further down than that she is simply very high.
  */
 const LOOK_DOWN = 60;
-
-/**
- * How far below the spot she is let go at a put-down looks for the floor,
- * metres, beyond a step: a ride may let her go above it (the slide's
- * delivery into the balls) and gravity closes the gap.
- */
-const PUT_DOWN_DROP = 4;
-/** A put-down this close to the spot asked, across the ground, is that spot: rounding, metres. */
-const PUT_DOWN_SAME_SPOT = 0.001;
-const _putDownUp = /* @__PURE__ */ new Vector3();
-
 
 /**
  * The beats of the flower-picking flourish, in seconds from the pick — see
@@ -381,14 +272,10 @@ const PICK_SECONDS = 1.1;
 const PICK_WALK_AWAY = 0.38;
 
 /**
- * Answers "how high is the ground at this point?" for a character standing at
- * height `y`.
- *
- * The default is `terrainHeight`, but the building installs its own so that
- * decks, stairs, escalators and lifts all become walkable
- * without the player knowing anything about them. Passing the walker's current
- * height is what lets the same point mean "deck three" or "the grass" depending
- * on where they came from.
+ * **A space's walk surfaces, as its route lattice reads them**: the height of
+ * the floor at `(x, z)` for a walker reached from height `y` — the terrain, or
+ * the deck, stair or lift a building lays over it. Her own body never asks
+ * one: it stands on whatever is solid under it.
  */
 export type GroundSampler = (x: number, z: number, y: number) => number;
 
@@ -567,29 +454,17 @@ export class Player implements GameSystem {
   readonly velocity = new Vector3();
 
   /**
-   * **The height the ground sampler is asked from — the surface she is
-   * actually standing on, not the height she is drawn at.**
-   *
-   * `position.y` is *damped* towards the ground (see the damp at the end of
-   * `update`) so walking over the gentle hills is not jittery. That damping is
-   * presentation: it is a smoothed picture of where her feet are. It used to
-   * also be the height handed to `WalkSurfaces.sample`, and that conflation
-   * was half of #358 — climbing steadily the damp never catches up, so the
-   * "no more than one `BUILDING_STEP_UP` above you" rule was measured from a
-   * height that lagged 0.309x the climb behind her, and a third of her
-   * step-up allowance was spent on the lag before the slope got any.
-   *
-   * Keeping the physics query height separate costs one number and removes
-   * the lag from the budget entirely: the surface she stood on last frame is
-   * a fact, and it is the honest thing to ask "can she reach the next bit of
-   * ground from here?" about. The damp is untouched and still does its only
-   * real job, which is that she is *drawn* smoothly.
+   * **The height of what is under her feet**: where her feet are while she
+   * stands, and in the air the floor she will come down on — her body looks
+   * down for it (`CharacterBody.drop`). See {@link feetSurface}.
    */
   private groundHeight = 0;
 
   /**
-   * Where the ground is. Left `null` the character walks on the terrain; the
-   * building swaps in its own so the decks, stairs and lift are solid.
+   * The walk-surface sampler of the space she is in ({@link GroundSampler}),
+   * installed by whichever space owns the floors (the building's decks, the
+   * fountain's water). Read by her route lattice and her parade, which plan
+   * over it; never by her body, which stands on what is solid.
    */
   groundSampler: GroundSampler | null = null;
 
@@ -614,13 +489,12 @@ export class Player implements GameSystem {
    *
    * {@link speedMultiplier}'s sibling, and written by the same sort of caller:
    * whichever system currently owns the ground underfoot. `Building` drops it
-   * to a hover indoors, because a castle floor is 3.6 m from the one above it
-   * and there is no ceiling collider up there to stop her — a child who flew
-   * through a slab would be inside the deck above with nothing to land on that
-   * she chose. Out in the park it stays at {@link PARK_FLY_CEILING}.
+   * to {@link INDOOR_FLY_CEILING} indoors, where the floor above is close over
+   * her head and the jet pack is not for flying. Out in the park it stays at
+   * {@link PARK_FLY_CEILING}.
    *
-   * One frame stale by construction, the same tolerance `hopClearance` and
-   * `speedMultiplier` already document.
+   * One frame stale by construction, the same tolerance `speedMultiplier`
+   * documents.
    */
   flyCeiling = PARK_FLY_CEILING;
 
@@ -633,8 +507,8 @@ export class Player implements GameSystem {
    *
    * Public because a walk-through trigger needs the line rather than the
    * point: a doorway sampled once a frame is a doorway a long frame steps
-   * clean over (`tapSpacing.ts`'s `bandCrossed`, the same reasoning
-   * `CollisionWorld.resolveMovement` applies to walls). It is read after
+   * clean over (`tapSpacing.ts`'s `bandCrossed`, the same reasoning her body
+   * applies to walls: it is swept, never jumped). It is read after
    * `Game.ts` has run `player.update()` — step 2, before `world.update()` at
    * step 4 — so what a trigger sees is this frame's own resolved movement.
    *
@@ -645,29 +519,6 @@ export class Player implements GameSystem {
    * property is load-bearing — do not add a way of moving her that skips it.
    */
   readonly previousPosition = new Vector3();
-  /**
-   * **Where her feet were the last time she was resolved** — so the next
-   * resolve knows how far they have risen or fallen since, and a solid that
-   * leans with the planet is met along the way rather than jumped across
-   * (`CollisionWorld.resolveMovement`'s `deltaY`). `NaN` after a teleport,
-   * collapsed with {@link previousPosition}: feet that arrived from another
-   * place did not travel.
-   */
-  private resolvedFeet = Number.NaN;
-  /** Scratch point for the auto-hop lookahead — see `wouldAutoHopClear` below. */
-  private readonly hopProbe = new Vector3();
-  /** Her feet, where the auto-hop judges a wall's height from. */
-  private readonly hopFeet = new Vector3();
-  /** Her feet at a plan point, reached on foot from {@link hopFeet}: where the auto-hop judges a face from. */
-  private readonly feetFromHop = (x: number, z: number): number =>
-    this.groundAt(x, z, carryReference(this.hopFeet.x, this.hopFeet.z, this.hopFeet.y, x, z));
-  /** Her feet where the step-up asks, and at a plan point reached on foot from them: where it judges a face from. */
-  private readonly stepFeet = new Vector3();
-  private readonly feetFromStep = (x: number, z: number): number =>
-    this.groundAt(x, z, carryReference(this.stepFeet.x, this.stepFeet.z, this.stepFeet.y, x, z));
-  /** {@link groundAt}, as the sampler the edge rule follows a push off a ledge with (`dropWedges`). */
-  private readonly feetAt: GroundSampler = (x, z, y) => this.groundAt(x, z, y);
-
   /** Start facing the camera, so the first thing you see is her face. */
   private facingAngle = CAMERA_YAW_DEGREES * DEG;
   private walkPhase = 0;
@@ -700,50 +551,11 @@ export class Player implements GameSystem {
   /** 0..1, eased, so the flying pose fades on and off rather than snapping. */
   private flightPose = 0;
   /**
-   * How high the feet are above the local ground right now — 0 while
-   * walking, positive mid-jump. Fed into `collision.resolve` as `clearance`
-   * so a jump can sail over a low wall (see `Collision.ts`); one frame stale
-   * by construction (this frame's value is only known after this frame's
-   * collision pass), which is well inside `JUMP_CLEARANCE_GRACE`.
+   * How high her feet are above the ground under them right now — 0 on her
+   * feet, positive mid-jump or in flight: how far her body would drop to land
+   * (`CharacterBody.drop`). The jet pack's ceiling is measured from it.
    */
   private hopClearance = 0;
-
-  // --- flight and the walk on the sphere (`entities/movement/gravity.ts`) -----
-  /**
-   * The sideways half of flight waiting for the next collision step: the frame
-   * she left the ground on (which rises after its step, as it always did) and
-   * a landing's give-back. A few centimetres at most; zero indoors and at the
-   * park's origin. Cleared wherever she is put somewhere rather than moved.
-   */
-  private readonly heldSideways = new Vector3();
-  /** This frame's flight sideways half, carried by this frame's step. */
-  private readonly flightStep = new Vector3();
-  /** What of {@link heldSideways} and {@link flightStep} this frame's step carried: taken back out of the walk's read-back. */
-  private readonly carriedSideways = new Vector3();
-  /**
-   * **What of this flight's sideways half a solid refused her** — handed back
-   * against its return, so the way down takes back no more than the way up
-   * took (`returnRefused`, `keepRefused`). Up her own up, a solid standing
-   * plumb leans across her: at seed 8's carriage 1 a child sat in it, 100 m
-   * out, leant 24° over her, and every jump beside it pressed her into it on
-   * the way up and fell her freely away on the way down — a third of a metre
-   * off the carriage a jump, until she came down beside it. Cleared when a
-   * flight begins, and wherever {@link heldSideways} is.
-   */
-  private readonly flightRefused = new Vector3();
-  /** This frame's walk, in the chart metres `resolveMovement` takes. */
-  private readonly walkStep = new Vector3();
-  /** Scratch for {@link groundAhead}: the walk, and where the step is taking her. */
-  private readonly aheadWalk = new Vector3();
-  private readonly ahead = new Vector3();
-  /** The resolved walk, back in real ground metres for the velocity read-back. */
-  private readonly walkBack = new Vector3();
-  /** Scratch: a landing's give-back. */
-  private readonly giveBack = new Vector3();
-  /** How far along the up this frame's rise carried her, signed — what a landing may give back the sideways half of. */
-  private risen = 0;
-  /** What of this frame's fall `fallStoppedAt` held back, metres along the up (`landsOn`). */
-  private unspentFall = 0;
 
   /**
    * How she holds herself while a ride owns her.
@@ -765,61 +577,6 @@ export class Player implements GameSystem {
    * {@link setScriptedWalk}.
    */
   private scriptedWalkSpeed = 0;
-  /** Edge-detects "just cleared a wall" so the poof effect fires once, not every frame. */
-  private wasClearingWall = false;
-  /**
-   * True while an escort out of a deep overlap is still running — see the
-   * velocity read-back in `update`.
-   *
-   * Being walked back out of something is a *process*, several frames long,
-   * and only its first frames are deep enough for `resolve` to call them an
-   * escort. Latching it here, and holding it until the corrections stop
-   * altogether, is what stops the shallow tail of an escort being mistaken
-   * for ordinary contact and banked as speed.
-   */
-  private escorting = false;
-  /** The highest her feet have been since she last stood on something — what a squeeze in the air may lift her back to (`liftOutOfSqueeze`). */
-  private flightHighest = -Infinity;
-  /** How long she has been wedged inside something solid, seconds — see {@link WEDGE_SECONDS}. */
-  private wedgedFor = 0;
-  /** A hover's time in the air so far, where it began, and how long she has stood since — see {@link HOVER_SECONDS}. */
-  private hoverFor = 0;
-  /** Of {@link hoverFor}, how long something solid pushed her about — see {@link HOVER_PUSHED}. */
-  private hoverPushedFor = 0;
-  private readonly hoverAt = new Vector3();
-  private landedFor = 0;
-  /**
-   * How long the current wedge must last before it lets go of her, seconds:
-   * {@link WEDGE_SECONDS}, doubled after each time the rule found nowhere to
-   * put her, up to {@link WEDGE_RETRY_MAX_SECONDS}.
-   */
-  private wedgeWait = WEDGE_SECONDS;
-  /**
-   * How many times a wedge has let go of her — put her down because she had
-   * been stuck inside something solid too long. Read by `check:hotel`'s probe
-   * 33, which says how many of its walks out of a pocket needed this, and by
-   * `check:exits`, which fails if ordinary walking ever needs it.
-   */
-  wedgeRescues = 0;
-  /**
-   * Where the last wedge held her, how deep, and how long after she last came
-   * down from a hop or a drop it took hold (`Infinity` if she had not) — for a
-   * check that has to say where a rescue fired, and whether it was a wedge
-   * she landed in.
-   */
-  lastWedge: {
-    readonly x: number;
-    readonly y: number;
-    readonly z: number;
-    readonly depth: number;
-    readonly afterLanding: number;
-  } | null = null;
-  /** Seconds on her feet since she last came down from a real hop or drop — see {@link lastWedge}. */
-  private sinceLanding = Infinity;
-  /** How long the current time in the air has lasted, seconds. */
-  private airborneFor = 0;
-  /** {@link sinceLanding} at the moment the current wedge took hold. */
-  private wedgeTookHold = Infinity;
   /** Blinks, on the beat every face in the game shares. See `faceLife.ts`. */
   private readonly face: FaceLife;
   private ridingFlag = false;
@@ -836,10 +593,10 @@ export class Player implements GameSystem {
   /** How many put-downs she has had — `check:exits` counts them across a placement. */
   putDowns = 0;
   /**
-   * What the put-down rule asks of the space beyond her collision world and
-   * her floor — its open area, and the router's own stairs and bridges
-   * (`world/dismount.ts`'s `PutDownSpace`). `World` supplies its one object
-   * (`attachPlayer`); without a world, nothing beyond the collision world.
+   * The space's open area and the router's own stairs and bridges
+   * (`world/dismount.ts`'s `PutDownSpace`), which `World` hands her
+   * (`attachPlayer`). Transitional (#891): her put-down drops her body onto
+   * the floor and needs none of it; it goes when `World` stops writing it.
    */
   putDownSpace: PutDownSpace = BARE_SPACE;
   /** 0..1 of the tree-climb wave. See {@link setClimbWave}. */
@@ -858,8 +615,7 @@ export class Player implements GameSystem {
    * ~0.6 while the player's feet are in its water (see `Fountain.ts`), so
    * wading feels like wading without this class knowing anything about water.
    * Read once per frame here; written externally by whichever system
-   * currently owns the ground underfoot. One frame stale by construction,
-   * the same tolerance `hopClearance` already documents above.
+   * currently owns the ground underfoot. One frame stale by construction.
    */
   speedMultiplier = 1;
 
@@ -909,33 +665,6 @@ export class Player implements GameSystem {
    * one straight chord across a slow frame.
    */
   readonly framePath: FramePath = createFramePath();
-
-  // The movement sub-steps' shared state, and the callbacks that read it —
-  // bound once, here, so a stride allocates nothing. See `update`.
-  private moveFollowing = false;
-  /** Was her own walk, this frame, walking into a step (`walkingOntoStep`)? A shove meets the world as it did: {@link nudge}. */
-  private walkStepping = false;
-  private moveReference = 0;
-  private moveGroundY = 0;
-  private moveFromX = 0;
-  private moveFromZ = 0;
-  private levelGroundY = 0;
-  private readonly followSample = (at: Vector3): void => {
-    // In the air her own height travels with her — see "a jump is a jump
-    // everywhere" in `update` — and `resolveMovement` has already carried it
-    // into this piece's column (`carry`), before the piece was resolved there.
-    // The sampler is asked from where her feet began the frame, carried the
-    // same way: in flight the rise has already happened, and a surface she
-    // fell past this frame is one she lands on (#358's deck, walked down at a run).
-    this.moveReference = carryReference(this.moveFromX, this.moveFromZ, this.moveReference, at.x, at.z);
-    this.moveFromX = at.x;
-    this.moveFromZ = at.z;
-    this.moveGroundY = this.groundAt(at.x, at.z, this.moveReference);
-    if (this.moveFollowing) this.moveReference = this.moveGroundY;
-  };
-  private readonly stepCeilingHere = (x: number, z: number): number =>
-    solidStepCeiling(this.collision, x, z, carryReference(this.moveFromX, this.moveFromZ, this.moveReference, x, z));
-  private readonly levelWithGround = (x: number, z: number): boolean => this.levelWith(x, z, this.levelGroundY);
 
   /**
    * Sets the dash multiplier for this frame. See {@link travelBoost}.
@@ -1029,24 +758,21 @@ export class Player implements GameSystem {
   private readonly collision: CollisionWorld;
   private readonly camera: IsoCamera;
   /**
-   * **Her body in the physics world** (#891), when she walks on it
-   * (`?physics=rapier` for now): a capsule the size of her, moved by the
-   * character controller. `null` while the old engine still moves her.
+   * **Her body in the physics world**: a capsule the size of her, moved by
+   * the character controller (`physics/CharacterBody.ts`) — swept through the
+   * world, stopped by walls, stepped up onto anything knee-high, kept on the
+   * ground going down a slope or a stair, carried by whatever she stands on
+   * and moved out of the way of whatever moves into her.
    */
-  private readonly body: CharacterBody | null;
+  private readonly body: CharacterBody;
   /** Where the body last put her: anything else that moved her since is a teleport the body is told of. */
   private readonly bodyAt = new Vector3(Number.NaN, 0, 0);
 
-  constructor(
-    collision: CollisionWorld,
-    camera: IsoCamera,
-    spawn: Vector3,
-    onBody: boolean = physicsPlayerRequested(),
-  ) {
+  constructor(collision: CollisionWorld, camera: IsoCamera, spawn: Vector3) {
     this.collision = collision;
     this.camera = camera;
-    this.body = onBody ? new CharacterBody(collision.physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player') : null;
-    if (this.body) this.body.onSettled = () => this.settleOnBody();
+    this.body = new CharacterBody(collision.physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player');
+    this.body.onSettled = () => this.settleOnBody();
     this.group.name = 'player';
 
     const playerState = gameStore.get().player;
@@ -1064,9 +790,6 @@ export class Player implements GameSystem {
     this.position.y = terrainHeight(spawn.x, spawn.z);
     this.groundHeight = this.position.y;
     this.previousPosition.copy(this.position);
-    this.resolvedFeet = Number.NaN;
-    this.heldSideways.set(0, 0, 0);
-    this.flightRefused.set(0, 0, 0);
     this.group.position.copy(this.position);
     this.placeBody();
   }
@@ -1139,18 +862,17 @@ export class Player implements GameSystem {
    * `facing` is optional and means the same as {@link teleportTo}'s: omitted
    * leaves her looking whichever way she already was. It is here rather than
    * left to a follow-up `teleportTo` call so that "put her at x,z, facing
-   * that way" stays one operation with one owner of the ground question —
-   * {@link groundAt} is private, so a caller that wanted both had no way to
-   * ask for the height without a second teleport landing on top of the first.
+   * that way" stays one operation.
    *
-   * **Where a child standing there would be** (PR #722's QA): the floor at
-   * `(x, z)` — the walk surface, a deck or a bridge included — or the top of
-   * something she would step up onto from it, a bench or a bed. Never the
-   * highest top over the spot: asked from `Infinity`, her feet's rule found
-   * the station's awning over its bench, and the reptile house's roof 7 m up.
+   * **Where a child standing there would be** (PR #722's QA): the ground at
+   * `(x, z)`, or the top of something she would step up onto from it, a bench
+   * or a bed — the put-down drops her body onto the floor from a step above
+   * the ground. Never a roof or an awning over the spot. Somewhere the floor
+   * is not the ground (a deck, a bridge, the castle) is said with a height:
+   * {@link teleportTo}.
    */
   teleport(x: number, z: number, facing?: number): void {
-    this.teleportTo(x, teleportHeight((px, pz, py) => this.walkSurfaceAt(px, pz, py), this.collision, x, z), z, facing);
+    this.teleportTo(x, terrainHeight(x, z), z, facing);
   }
 
   /**
@@ -1175,12 +897,6 @@ export class Player implements GameSystem {
     }
     this.position.set(x, y, z);
     this.previousPosition.copy(this.position);
-    this.resolvedFeet = Number.NaN;
-    this.heldSideways.set(0, 0, 0);
-    this.flightRefused.set(0, 0, 0);
-    // Collapsed onto the destination for exactly the reason `previousPosition`
-    // is: a sampling reference carried across a 848 m change of space is a
-    // reference to a surface in the world she just left.
     this.groundHeight = y;
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
@@ -1190,9 +906,7 @@ export class Player implements GameSystem {
     // different ground entirely.
     this.flying = false;
     this.jumpHeldFor = 0;
-    // Whatever she was being walked out of, she is not in it any more.
-    this.escorting = false;
-    // …nor in the air over anything, nor partway through a frame's strides.
+    // Not in the air over anything, nor partway through a frame's strides.
     this.hopClearance = 0;
     this.framePath.count = 0;
     if (facing !== undefined) this.facingAngle = facing;
@@ -1203,7 +917,6 @@ export class Player implements GameSystem {
 
   /** Stands her body where she is, at rest (a teleport, a put-down, a spawn). */
   private placeBody(): void {
-    if (!this.body) return;
     this.body.place(this.position.x, this.position.y, this.position.z);
     this.bodyAt.copy(this.position);
   }
@@ -1214,7 +927,7 @@ export class Player implements GameSystem {
    */
   private settleOnBody(): void {
     const body = this.body;
-    if (!body || !body.isEnabled) return;
+    if (!body.isEnabled) return;
     this.position.copy(body.feet);
     this.bodyAt.copy(this.position);
     this.facingAngle += body.carriedYaw;
@@ -1283,11 +996,6 @@ export class Player implements GameSystem {
    */
   get feetSurface(): number {
     return this.groundHeight;
-  }
-
-  /** Is a stretch of `seconds` in the air within the span, `pushed` of it corrected by the resolver, a hover? See {@link HOVER_PUSHED}. */
-  private isHover(pushed: number, seconds: number): boolean {
-    return pushed >= HOVER_PUSHED * seconds;
   }
 
   /**
@@ -1363,11 +1071,10 @@ export class Player implements GameSystem {
 
   /**
    * How high her feet are above the ground under them, in metres — 0 walking,
-   * positive mid-hop or in flight.
+   * positive mid-hop or in flight: how far her body would drop to land.
    *
-   * This is the number `Collision.resolve` calls `clearance`, and the parade
-   * borrows it so the line is allowed over the same low walls she is rather
-   * than being shoved about by things it is currently ten metres above.
+   * The parade borrows it, so the line is up in the air with her rather than
+   * shoved about by things it is currently ten metres above.
    */
   get heightAboveGround(): number {
     return this.hopClearance;
@@ -1377,123 +1084,30 @@ export class Player implements GameSystem {
   launch(speed: number): void {
     this.verticalVelocity = speed;
     this.airborne = true;
-    if (this.body) this.body.vUp = speed;
+    this.body.vUp = speed;
   }
 
   /**
-   * Shoves the character sideways without them asking — escalators, and any
-   * moving walkway that comes later. Collision still applies.
+   * Shoves the character sideways without them asking — escalators, a moving
+   * walkway, a child brushing past. Her body is swept along the shove, so
+   * whatever is in the way stops it, and it changes neither her walk nor her
+   * fall (`CharacterBody.shove`).
+   *
+   * `_fromASeat` is the crowd's word for a shove from a child sat on a seat
+   * (`NpcSystem`); a seated child is solid like any other, so the seat she is
+   * on is taken whoever asks. Transitional (#891): it goes when the crowd
+   * stops passing it.
    */
-  nudge(dx: number, dz: number, fromASeat = false): void {
-    if (this.body) {
-      this.syncBody();
-      this.body.shove({ x: dx, y: 0, z: dz });
-      this.position.copy(this.body.feet);
-      this.bodyAt.copy(this.position);
-      this.group.position.copy(this.position);
-      return;
-    }
-    // Sub-stepped for the same reason her own movement is (see `update`),
-    // though an escalator's per-frame shove is far too small to reach even one
-    // extra sub-step: a moving walkway that ever carried her a wall's width in
-    // a frame should not be able to carry her through one.
-    //
-    // A shove meets the world as her own walk met it this frame — the same
-    // ask, {@link resolveMove}. On the default park a child of the crowd
-    // (Rumi) brushing past the Sunny Side bench threw her off the seat both
-    // ways when it did not (check:solids, up onto a station's bench): a shove
-    // asked without the step her walk was taking met the seat's face as a
-    // wall (0.04 m shoved, 0.6 m moved), and one asked at her drawn height
-    // met the seat she stood on as a wall (0.05 m shoved, 0.8 m moved).
-    //
-    // The step is her walk's own verdict (`walkStepping`), never a shove's:
-    // a shove is not her walking, and never climbs her onto what she was not
-    // already walking onto. And never from a child sat on a seat
-    // (`fromASeat`): what she sits on is taken, so it is a wall to the
-    // player, and the shove holds her off it as it always has (check:library,
-    // a seated child is furniture: nobody climbs onto an occupied cushion).
-    this.resolveMove(dx, dz, Infinity, this.walkStepping && !fromASeat);
+  nudge(dx: number, dz: number, _fromASeat = false): void {
+    this.syncBody();
+    this.body.shove({ x: dx, y: 0, z: dz });
+    this.position.copy(this.body.feet);
+    this.bodyAt.copy(this.position);
     this.group.position.copy(this.position);
   }
 
-  /** The height a move starts from: the surface she stands on, or her own height in the air. */
-  private moveStart(): number {
-    return this.airborne ? this.position.y : this.groundHeight;
-  }
-
   /**
-   * **How she meets the world moving `(dx, dz)` from where she is** — the one
-   * ask her walk ({@link update}) and a shove ({@link nudge}) both make, so the
-   * two cannot drift apart (#826 review: the shove was a hand copy of the
-   * walk's call, kept in step by a comment):
-   *
-   * - her radius, her hop, and her whole body, feet to the top of her head (a
-   *   solid that begins above her — a canopy, the underside of a rail's deck —
-   *   meets her only once her head is up there with it);
-   * - standing, her feet on the surface she stands on, not her drawn height
-   *   damping up to it behind them (`CollisionWorld.resolve`'s `feetY`: the
-   *   foyer log's shuttle);
-   * - a step's face let into her body only while `stepping` — the verdict of
-   *   her walk (`walkingOntoStep`), asked from the same carried reference this
-   *   sets up.
-   *
-   * - how far her feet have risen or fallen since she was last resolved, by
-   *   her walk or a shove ({@link resolvedFeet}), so a solid that leans is met
-   *   along the way (`resolveMovement`'s `deltaY`).
-   *
-   * What differs is the caller's: `dt` (her frame's, for the walk; none for a
-   * shove), `onStep`, the walk's ground following, and `from`, the height
-   * that following starts from — {@link moveStart}, except that a frame in
-   * flight asks from where her feet began it, its rise already done.
-   *
-   * The sub-steps' shared state lives in fields, read by callbacks bound once
-   * at construction (`followSample`, `stepCeilingHere`): a closure per call
-   * was garbage once a stride, several strides a frame during a dash (#745).
-   */
-  private resolveMove(
-    dx: number,
-    dz: number,
-    dt: number,
-    stepping: boolean,
-    onStep?: (at: Vector3) => void,
-    from = this.moveStart(),
-  ): ReturnType<CollisionWorld['resolveMovement']> {
-    const following = !this.airborne;
-    this.moveFollowing = following;
-    this.moveReference = from;
-    this.moveGroundY = this.moveReference;
-    this.moveFromX = this.position.x;
-    this.moveFromZ = this.position.z;
-    const feetNow = following ? Math.max(this.position.y, this.groundHeight) : this.position.y;
-    const result = this.collision.resolveMovement(
-      this.position,
-      dx,
-      dz,
-      PLAYER_RADIUS,
-      this.hopClearance,
-      dt,
-      onStep,
-      stepping ? this.stepCeilingHere : undefined,
-      KID_HEIGHT,
-      following ? Math.max(this.position.y, this.groundHeight) : undefined,
-      Number.isNaN(this.resolvedFeet) ? 0 : feetNow - this.resolvedFeet,
-      // Her height carried into each piece's column before it is resolved
-      // there: her own `y` in the air, her feet on foot. Asked at the height
-      // of the column before, a real top one piece nearer the middle read
-      // `s · tan θ` higher and went solid with her inside it — a landing on
-      // a box running inward stopped her dead at 30 fps (#842's review).
-      true,
-    );
-    // Where her feet ended the step, not where they began it: in the air the
-    // step carries her height at her distance from the planet's centre, and
-    // the section has already been swept to it; counting it again next frame
-    // would sweep it twice. Standing, her feet were the surface throughout.
-    this.resolvedFeet = following ? feetNow : this.position.y;
-    return result;
-  }
-
-  /**
-   * Hands the character to a ride: input, collision and gravity stop applying.
+   * Hands the character to a ride: input, her body and gravity stop applying.
    *
    * `holder` is required — see {@link RideHolder}: whatever takes her must be
    * able to give her back on request.
@@ -1502,7 +1116,8 @@ export class Player implements GameSystem {
     const was = this.ridingFlag ? this.holder : null;
     this.ridingFlag = true;
     this.holder = holder;
-    this.body?.setEnabled(false);
+    // The ride holds her: her body is out of the world until she is given back.
+    this.body.setEnabled(false);
     // Every ride is sat in until it says otherwise, so a ride that has never
     // heard of postures cannot inherit one from the ride before it.
     this.ridePosture = 'seated';
@@ -1554,9 +1169,6 @@ export class Player implements GameSystem {
   setRidePose(x: number, y: number, z: number, facing: number, pitch = 0): void {
     this.position.set(x, y, z);
     this.previousPosition.copy(this.position);
-    this.resolvedFeet = Number.NaN;
-    this.heldSideways.set(0, 0, 0);
-    this.flightRefused.set(0, 0, 0);
     this.groundHeight = y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1581,9 +1193,6 @@ export class Player implements GameSystem {
   setRideFrame(position: Vector3, orientation: Quaternion, facing: number): void {
     this.position.copy(position);
     this.previousPosition.copy(this.position);
-    this.resolvedFeet = Number.NaN;
-    this.heldSideways.set(0, 0, 0);
-    this.flightRefused.set(0, 0, 0);
     this.groundHeight = position.y;
     this.facingAngle = facing;
     this.group.position.copy(this.position);
@@ -1729,9 +1338,6 @@ export class Player implements GameSystem {
     this.verticalVelocity = velocity?.y ?? 0;
     this.position.set(spot.x, spot.y, spot.z);
     this.previousPosition.copy(this.position);
-    this.resolvedFeet = Number.NaN;
-    this.heldSideways.set(0, 0, 0);
-    this.flightRefused.set(0, 0, 0);
     // The surface under her, not the height she is let go at: the slide's
     // little drop is gravity's to close, from the floor's own reference.
     this.groundHeight = spot.floor;
@@ -1743,14 +1349,9 @@ export class Player implements GameSystem {
     if (exit.facing !== undefined) this.facingAngle = exit.facing;
     this.group.position.copy(this.position);
     faceOnGround(this.group, this.facingAngle);
-    if (this.body) {
-      this.body.setEnabled(true);
-      this.placeBody();
-      this.body.vUp = this.verticalVelocity;
-    }
-    // A ride hands back a fresh velocity of its own choosing; nothing about
-    // the overlap she was in before it took over still applies.
-    this.escorting = false;
+    this.body.setEnabled(true);
+    this.placeBody();
+    this.body.vUp = this.verticalVelocity;
     // Told last, standing where she was put down — see {@link watchRides}.
     for (const watcher of this.rideWatchers) watcher(null);
   }
@@ -1796,110 +1397,8 @@ export class Player implements GameSystem {
     return inputLength;
   }
 
-  /**
-   * **A frame on her physics body** (#891). She asks; the body moves.
-   *
-   * Her walk ({@link steer}) and her hop or jet pack set what the body is
-   * asked for, the character controller sweeps it through the world —
-   * stopped by walls, stepped up onto anything knee-high, kept on the ground
-   * going down a slope or a stair — and what it actually moved is her walk
-   * from then on: walking into a wall stops her, landing stops her fall.
-   * Being carried by a carriage or a deck, or moved out of the way of
-   * something that moved into her, happens after everything has moved, in
-   * the physics step ({@link settleOnBody}).
-   */
-  private updateOnBody(context: FrameContext, body: CharacterBody): void {
-    const { dt, input } = context;
-    this.syncBody();
-    this.steer(context);
-    this.previousPosition.copy(this.position);
-    const speedBefore = Math.hypot(this.velocity.x, this.velocity.z);
-    const wasFlying = this.flying;
-
-    // --- hop, and — held past a beat — the jet pack --------------------------
-    // One button does both, as ever: a tap is a hop from anything holding her
-    // up, and still held after {@link JETPACK_HOLD_THRESHOLD} the hop becomes
-    // a take-off where there is room to fly.
-    const canFly = this.canFlyHere;
-    let hopped = false;
-    if (input.justPressed('jump') && body.supported && !this.flying) {
-      body.vUp = JUMP_SPEED;
-      this.jumpHeldFor = 0;
-      hopped = true;
-      this.spawnHopRing(this.position.y);
-    }
-    if ((hopped || !body.grounded) && !this.flying) {
-      this.jumpHeldFor = input.isDown('jump') ? this.jumpHeldFor + dt : 0;
-      if (canFly && this.jumpHeldFor >= JETPACK_HOLD_THRESHOLD) this.flying = true;
-    }
-    if (this.flying && !canFly) this.flying = false;
-    // The pack, held: climb, easing off into the ceiling over her own ground.
-    // Let go: gravity, exactly as if there were no pack at all.
-    const thrusting = this.flying && input.isDown('jump');
-    if (thrusting) {
-      const headroom = clamp01((this.flyCeiling - this.hopClearance) / FLY_CEILING_EASE);
-      body.vUp = approachScalar(body.vUp, FLY_RISE_SPEED * headroom, FLY_VERTICAL_ACCELERATION * dt);
-    }
-
-    // --- the move -------------------------------------------------------------
-    body.velocity.set(this.velocity.x, 0, this.velocity.z);
-    body.move(dt, thrusting ? 0 : GRAVITY);
-    this.position.copy(body.feet);
-    this.bodyAt.copy(this.position);
-    this.verticalVelocity = body.vUp;
-
-    // Keep what she moved: the body's walk, along the ground, at the speed it
-    // carried her and in the direction it went. A wall takes speed away and
-    // never adds it.
-    this.blockedValue = false;
-    if (dt > 0) {
-      const moved = body.velocity.length();
-      const across = Math.hypot(body.velocity.x, body.velocity.z);
-      this.blockedValue = speedBefore > 1 && moved < speedBefore * 0.5;
-      if (moved <= speedBefore + 1e-6) {
-        const scale = across > 1e-9 ? moved / across : 0;
-        this.velocity.set(body.velocity.x * scale, 0, body.velocity.z * scale);
-      }
-    }
-
-    // --- where she is: on the ground, or how high over it ---------------------
-    this.airborne = !body.grounded;
-    let hopHeight = 0;
-    if (this.airborne) {
-      const drop = body.drop(LOOK_DOWN);
-      hopHeight = Number.isFinite(drop) ? drop : LOOK_DOWN;
-      this.groundHeight = this.position.y - hopHeight * body.up.y;
-      this.airborneFor += dt;
-      this.wornJetpack?.setThrust(this.flying ? (thrusting ? 1 : FLY_IDLE_THRUST) : 0);
-    } else {
-      this.groundHeight = this.position.y;
-      this.sinceLanding = this.airborneFor > 0.1 ? 0 : this.sinceLanding + dt;
-      this.airborneFor = 0;
-      if (wasFlying) this.spawnHopRing(this.position.y);
-      this.flying = false;
-      this.jumpHeldFor = 0;
-      this.flightHighest = this.position.y;
-      this.wornJetpack?.setThrust(0);
-    }
-    this.hopClearance = hopHeight;
-    this.group.position.copy(this.position);
-    this.poseFrame(context, hopHeight);
-  }
-
-  /**
-   * Has something other than her body moved her since the body last put her
-   * somewhere — a ride's pose, a space change writing `position` straight?
-   * Then that is where she is: the body is stood there, at rest.
-   */
-  private syncBody(): void {
-    const body = this.body;
-    if (!body) return;
-    if (!body.isEnabled) body.setEnabled(true);
-    if (this.bodyAt.distanceToSquared(this.position) > 1e-10 || Number.isNaN(this.bodyAt.x)) this.placeBody();
-  }
-
   update(context: FrameContext): void {
-    const { dt, input } = context;
+    const { dt } = context;
 
     // Before the ride check, so a rainbow started on the ground still finishes
     // if you hop straight onto something. Dust settles on the same terms — the
@@ -1907,7 +1406,6 @@ export class Player implements GameSystem {
     // stepped onto the escalator.
     this.hopRings.update(dt);
     this.dust.update(dt);
-    this.walkStepping = false;
 
     if (this.ridingFlag) {
       // The ride positions us; all we do is hold a suitably delighted pose.
@@ -1945,496 +1443,114 @@ export class Player implements GameSystem {
       return;
     }
 
-    if (this.body) {
-      this.updateOnBody(context, this.body);
-      return;
-    }
+    this.move(context);
+  }
 
-    const inputLength = this.steer(context);
-
-    // --- horizontal movement + collision ------------------------------------
+  /**
+   * **A frame on her own feet.** She asks; her body moves.
+   *
+   * Her walk ({@link steer}) and her hop or jet pack set what the body is
+   * asked for, the character controller sweeps it through the world —
+   * stopped by walls, stepped up onto anything knee-high, kept on the ground
+   * going down a slope or a stair — and what it actually moved is her walk
+   * from then on: walking into a wall stops her, landing stops her fall.
+   * Being carried by a carriage or a deck, or moved out of the way of
+   * something that moved into her, happens after everything has moved, in
+   * the physics step ({@link settleOnBody}).
+   */
+  private move(context: FrameContext): void {
+    const { dt, input } = context;
+    const body = this.body;
+    this.syncBody();
+    this.steer(context);
     this.previousPosition.copy(this.position);
-    // `resolveMovement`, not `resolve`: it walks the step in sub-steps short
-    // enough that nothing solid can be crossed without ever being overlapped.
-    // At `MAX_FRAME_DELTA` a sprint covers 0.93 m in one frame — wider than a
-    // garden wall's whole footprint — and the plain point test would let her
-    // land beyond the middle and then be pushed out the *far* side, through
-    // the wall, at any height. See `Collision.ts`'s `resolveMovement`. At any
-    // ordinary frame rate the step is short enough that this is the old single
-    // `resolve` call, unchanged, so the walk feels exactly as it did.
-    //
-    // `hopClearance` (this jumper's height above local ground, as of last
-    // frame) lets a wall the player has jumped above stop pushing back — see
-    // Collision.ts. Grounded, it's 0, so every wall blocks exactly as before.
-    // Passing `dt` is what lets a *deep* overlap (spawned or stepped inside
-    // something) resolve as a gentle, capped escort rather than a one-frame
-    // shove — see `Collision.ts`'s `MAX_DEPENETRATION_SPEED` (design feedback
-    // #17, "the fling"). Ordinary shallow contact against a wall is
-    // unaffected and stays exactly as crisp as before. `dt` is shared out
-    // among the sub-steps, so the escort still moves at the same metres per
-    // second and the latch below still sees the same escort it always did.
-    // --- the ground sample rides the same sub-steps (#358) -------------------
-    // The lateral sub-stepping above stops a long frame carrying her *through*
-    // a wall. Sampling the ground once, at the end of that whole movement, let
-    // a long frame carry her *through the deck she is walking up* — the same
-    // bug on the other axis, and the reason a steep ramp was unclimbable
-    // rather than merely steep.
-    //
-    // `WalkSurfaces.sample` will not hand back a surface more than
-    // `BUILDING_STEP_UP` above the height it is asked from. Asked once per
-    // frame, that ceiling has to cover the *whole* frame's climb — 0.925 m of
-    // travel at `MAX_FRAME_DELTA` on a sprint — so a slope steeper than about
-    // half simply stopped being found, and she got the terrain far below
-    // instead and fell. Asked once per sub-step, with each answer becoming the
-    // height the next one is asked from, the same rule applies to each short
-    // piece instead: she *follows* the surface up, the way she has always
-    // followed it laterally past walls.
-    //
-    // This is emphatically not a weakening of the step-up rule — it is applied
-    // more often, at a finer grain, and never relaxed. A genuine discontinuity
-    // (a deck edge, a wall top) is still a single sub-step's jump and is still
-    // rejected exactly as before, which is what keeps her from climbing things
-    // she should not.
-    //
-    // Airborne she is not following any surface, so the reference is her own
-    // height and the last sub-step's answer is the one used — identical to
-    // the single end-of-frame sample this replaced.
-    //
-    // **The reference travels with her at her own distance from the planet's
-    // centre** (#643). It is a height in the column she was standing in; asked
-    // unchanged in the next column it would be a point below or above her foot
-    // by the sub-step times the sine of the lean, and the step-up reach would
-    // spend that on the planet instead of the ramp. `carryReference` is the
-    // identity indoors, so the castle and the hotel are untouched.
-    //
-    // **And in the air her own height travels with her the same way — a jump
-    // is a jump everywhere.** Gravity pulls along world `y`, and a flight that
-    // kept its world `y` while she moved in plan rose off a ground falling
-    // away under her by the sine of the lean. Measured with `playerSim.mts` on
-    // the bare planet, a sprint-jump outwards reached 2.37 m over the ground
-    // at 44 m from the middle of the park, 2.84 m at 60 m and 3.1 m beyond
-    // 70 m, against 1.23 m in the middle, and inwards less every metre out.
-    // On screen the rig is turned to the local up (`eyeForFocus`), so that
-    // read as a jump that floats one way and not the other — and no guard can
-    // be taller than she can reach while her reach depends on where she
-    // stands. Carried, a sprint-jump reaches 1.10–1.41 m everywhere, in every
-    // direction; what spread is left is the damped height's lag over the
-    // ground on a run downhill (see the take-off below), inside every guard's
-    // margin.
-    // --- a frame already in the air: its vertical work, before the step -----
-    // **A hop on a ball runs along the planet's up, not along world `y`**
-    // (`entities/movement/gravity.ts` owns the whole of it). Along `y` at the
-    // park's rim it reached `cos θ` of its height, 30 % short, and leaned
-    // `apex · sin θ` towards the middle of the park in her own frame — and a
-    // solid drawn leaning with the planet (#832) met her side as she fell
-    // straight down past it.
-    //
-    // So in flight the frame's vertical work comes first: thrust or gravity,
-    // then the rise in her own column (`riseInColumn`, the head stopped at an
-    // underside as ever), and its sideways half (`flightSideways`) goes into
-    // the one collision step below with the walk, which is handed the rise as
-    // `deltaY` so a leaning solid's section sweeps past her in the same pieces
-    // she moves sideways in. Everything this frame asks after the step — a
-    // crack floor, the landing, the fall test — then sees her on the radial
-    // line. Semi-implicit Euler, gravity before the move, as always.
-    //
-    // The frame she leaves the ground on is the exception: it rises after its
-    // step, in the airborne block below, exactly as it always did, so a jump
-    // takes off on the frame it is pressed; its sideways half waits for the
-    // next step in `heldSideways`.
-    const inFlight = this.airborne;
-    // **The one owner of "is the pack pushing her up this frame".** Held:
-    // climb. Released: gravity, exactly as if there were no pack at all — that
-    // absence *is* "come down", there is nothing else to press.
-    const thrusting = inFlight && this.flying && this.canFlyHere && input.isDown('jump');
-    this.flightStep.set(0, 0, 0);
-    if (inFlight) {
-      // Her real height above her own ground, so the pack's ceiling is the
-      // same height everywhere in the park; one frame stale, as `hopClearance`
-      // always is, and imperceptible against a ceiling ease.
-      this.fall(dt, thrusting, this.hopClearance);
-      // Stopped at the surface she is falling to (`fallStoppedAt`): never
-      // past it and back up her column, inside a leaning solid's face.
-      this.rise(dt, this.groundHeight, this.groundAhead(dt));
-      // The clearance the step is asked at is this frame's: her `y` has
-      // already risen, and a wall judged from last frame's height would go
-      // solid a frame early on the way down.
-      this.hopClearance = Math.max(0, this.hopClearance + this.risen);
-    }
-    // The walk, from the real ground she covers to the chart metres the step
-    // takes (`chartStep`): walking outward near the rim she covered about 1.5x
-    // the ground she was asked to. The flight's sideways half is a
-    // displacement, not an arc, and is added after the conversion.
-    chartStep(this.position.x, this.position.y, this.position.z, this.velocity.x * dt, this.velocity.z * dt, this.walkStep);
-    this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
-    this.heldSideways.set(0, 0, 0);
-    if (inFlight) this.returnRefused(this.carriedSideways);
-    else this.flightRefused.set(0, 0, 0);
-    const stepFromX = this.position.x;
-    const stepFromZ = this.position.z;
-    const following = !this.airborne;
-    const reference = this.moveStart();
-    // --- stepping up onto a solid --------------------------------------------
-    // A solid's top within one step of the surface she stands on is climbed
-    // exactly as a deck of that height is — walking into a 0.44 m bench puts
-    // her on it, as walking into the castle's porch always did. Only while she
-    // is walking *into* one (`walkingOntoStep` looks just past her front edge),
-    // so walking past a bench she brushes its side instead of sinking into it.
-    // The reach is the sampler's own, asked from the same carried reference
-    // the sampler below is asked from, so every top the lateral rule lets her
-    // climb onto is a top she is then stood on.
-    // Judged from where her body meets the face, on the level she walks
-    // (`walkingOntoStep`'s `feetAt`): the point the auto-hop judges it from.
-    this.stepFeet.set(this.position.x, reference, this.position.z);
-    const stepping =
-      following &&
-      inputLength > 1e-4 &&
-      walkingOntoStep(
-        this.collision,
-        this.position.x,
-        this.position.z,
-        this.moveDirection.x / inputLength,
-        this.moveDirection.z / inputLength,
-        reference,
-        undefined,
-        undefined,
-        this.feetFromStep,
-        // As far as this stride will carry her: a dash stride is longer than the hand's breadth past her front edge.
-        stepLookahead(Math.hypot(this.velocity.x, this.velocity.z) * dt),
-      );
-    this.walkStepping = stepping;
-    // The walk in chart metres, and whatever sideways half of flight this
-    // frame carries; in the air the ground is asked from where her feet began
-    // the frame (`followSample`), the rise having already happened.
-    const { clearedWall, escorting, corrected } = this.resolveMove(
-      this.walkStep.x + this.carriedSideways.x,
-      this.walkStep.z + this.carriedSideways.z,
-      dt,
-      stepping,
-      this.followSample,
-      this.airborne ? this.previousPosition.y : this.groundHeight,
-    );
-
-    let groundY = this.moveGroundY;
-    if (inFlight) this.keepRefused(this.position.x - stepFromX - this.walkStep.x, this.position.z - stepFromZ - this.walkStep.z);
-
-    // An escort runs until the pushing stops, not until it goes quiet.
-    //
-    // `escorting` is true only while *this frame's* correction is deeper than
-    // ordinary contact, and the last frames of any escort are shallow by
-    // definition — the overlap is nearly gone, which is the point of it. So
-    // the flag drops while the mover is still being pushed, and the frame it
-    // drops on gets its correction banked as velocity after all.
-    //
-    // That is the wall fling ("jumping over walls the player sometimes gets a
-    // burst of extreme speed"): a wall the jump only just clears stops being
-    // solid at the apex, goes solid again under her on the way down while she
-    // is inside its footprint, and the resulting escort's tail is still ~0.4 m
-    // — a hair under `SHALLOW_OVERLAP`, so it is called ordinary contact and
-    // read back as ~25 m/s against a walking pace of 7.4. Same feedback loop
-    // as design feedback #17, entered through the door the #17 fix left open.
-    //
-    // Latching until `corrected` goes false closes it: the whole escort, deep
-    // frames and shallow tail alike, is treated as the external nudge it is.
-    this.escorting = corrected && (escorting || this.escorting);
-
-    // Trust the resolved position over the intended one, so walking into a wall
-    // actually kills the momentum instead of grinding against it — but never
-    // while an escort is running: that distance is an external nudge, not
-    // something achieved under her own power. Leaving velocity alone lets it
-    // simply decelerate normally, as if nothing solid were there at all.
-    this.blockedValue = false;
-    if (dt > 0 && !this.escorting) {
-      const previousSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      // Her walk only, and in real ground metres: the flight's sideways half
-      // comes back out (banked as walking speed, the input smoothing would
-      // fight it on the way up and again on the way down), and the chart step
-      // goes back through `realStep` — read a chart delta back as a real speed
-      // and `chartStep` compresses it again next frame, a decay to a crawl.
-      realStep(
-        this.position.x,
-        this.position.y,
-        this.position.z,
-        this.position.x - this.previousPosition.x - this.carriedSideways.x,
-        this.position.z - this.previousPosition.z - this.carriedSideways.z,
-        this.walkBack,
-      );
-      const derivedX = this.walkBack.x / dt;
-      const derivedZ = this.walkBack.z / dt;
-      // Something solid took most of this step away. Read by a dash
-      // (`TapNavigator`), which then walks until it is past whatever it met.
-      this.blockedValue = previousSpeed > 1 && Math.hypot(derivedX, derivedZ) < previousSpeed * 0.5;
-      // Second line of defence, and an invariant worth stating outright:
-      // being blocked is a *constraint*, so it can only ever take speed away.
-      // If a resolved position ever implies she came out of a collision going
-      // faster than she went in, that is not her walking into a wall, whatever
-      // produced it — so decline it rather than launch a six-year-old across
-      // the park. Never fires on ordinary contact, where the correction can
-      // only undo part of the step that caused it.
-      if (Math.hypot(derivedX, derivedZ) <= previousSpeed) {
-        this.velocity.x = derivedX;
-        this.velocity.z = derivedZ;
-      }
-    }
-
-    // A step down off anything — a wall's top, a bush, the edge of a deck —
-    // into a crack she does not fit is not taken (`dropWedges`): the edge
-    // holds her on what she was standing on, as a ledge over a gap too narrow
-    // to step into would. Nor onto a ledge she would be pushed off, into such
-    // a crack (`dropWedges` follows the push, with her own feet's sampler).
-    // And on the level: a walk that ends wedged — pressed into a slot between
-    // a wall's end and a lamp post — is not taken either, unless she was
-    // wedged already (then any way out is hers).
-    //
-    // Held where the frame began — unless she was wedged there already: a
-    // hold that puts her back into a wedge is no hold, and the push out of it
-    // `resolve` gave her is hers, at the height she stands (seed 6: come down
-    // on a bush's edge against a sky cruiser pylon, the hold put her back
-    // into the pylon every frame the push took her out of it).
-    // And no edge is gone over by coasting: with nothing asked of the stick
-    // she stops at a top's edge rather than sliding off it on her own
-    // momentum. Walked up onto the station bench at a run and let go, she
-    // carried on over its back and down (QA on PR #742) — its seat is half a
-    // metre deep, under her stopping distance; a child who lets go has
-    // stopped, and walking on off it is hers to ask for.
-    const coastingOff = inputLength <= 1e-4 && !this.escorting && groundY < this.groundHeight - STEP_DOWN_ASKED;
-    if (
-      !this.airborne &&
-      ((groundY < this.groundHeight - STEP_DOWN_ASKED && dropWedges(this.collision, this.position.x, this.position.z, groundY, this.groundHeight, this.feetAt)) ||
-        coastingOff ||
-        this.walksIntoWedge(groundY))
-    ) {
-      if (wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH) {
-        this.position.x = this.previousPosition.x;
-        this.position.z = this.previousPosition.z;
-        this.velocity.x = 0;
-        this.velocity.z = 0;
-      }
-      groundY = this.groundHeight;
-    }
-    // Walk off the edge of a deck — or over one of the shafts inside the big
-    // building — and the surface under your feet drops away. Start falling.
-    // Her height over it is radial (`altitudeAbove`): a `y` difference
-    // over-reads by `1 / cos θ` near the rim, 1.4x, and spent
-    // `FALL_THRESHOLD`'s forgiveness on the planet's lean.
-    if (!this.airborne && altitudeAbove(this.position.x, this.position.y, this.position.z, groundY) > FALL_THRESHOLD) {
-      this.airborne = true;
-      this.verticalVelocity = 0;
-    }
-
-    // --- auto-hop (design feedback #30e) -------------------------------------
-    // Walking into a jumpable wall — most naturally via tap-to-move, which
-    // steers exactly like a thumbstick held down (see `TapNavigator`) — used
-    // to just stop there. A short lookahead in the direction actually being
-    // walked asks `Collision.ts` the same question the button already
-    // answers: "would a jump from here clear what's in the way?" Only
-    // `autoHoppable` colliders count — the garden's wooden and stone walls,
-    // registered that way in `Scenery.ts` — so this can never fire for the
-    // fountain rim, a deck edge (which isn't a collider at all) or a wall
-    // too tall to clear; manual jump is completely untouched.
-    let autoHopWanted = false;
-    if (!this.airborne && inputLength > 1e-4) {
-      const inverse = 1 / inputLength;
-      this.hopProbe
-        .copy(this.position)
-        .addScaledVector(this.moveDirection, AUTO_HOP_LOOKAHEAD * inverse);
-      // Judged from her feet: a top within a step of them is a step, and the
-      // wall she stands on is no height at all (`CollisionWorld.hopsOver`).
-      this.hopFeet.set(this.position.x, groundY, this.position.z);
-      // …and from where she will meet the face, on the level she walks:
-      // the decision a face gets must not move with the frame clock.
-      autoHopWanted = this.collision.wouldAutoHopClear(this.hopProbe, PLAYER_RADIUS, JUMP_APEX_HEIGHT, this.hopFeet, this.feetFromHop);
-    }
+    const speedBefore = Math.hypot(this.velocity.x, this.velocity.z);
+    const wasFlying = this.flying;
 
     // --- hop, and — held past a beat — the jet pack --------------------------
-    // One button does both; see "THE JET PACK" above. A tap is the ordinary
-    // hop, unconditionally, pack or no pack: `canFlyHere` is never consulted
-    // here. Only whether it is *still* held once {@link JETPACK_HOLD_THRESHOLD}
-    // has passed decides whether that hop turns into a take-off.
+    // One button does both; see "THE JET PACK" above. A tap is a hop from
+    // anything holding her up, pack or no pack, and still held after
+    // {@link JETPACK_HOLD_THRESHOLD} the hop becomes a take-off where there is
+    // room to fly: the hop that never came back down.
     const canFly = this.canFlyHere;
-    if ((input.justPressed('jump') || autoHopWanted) && !this.airborne) {
-      // She leaves the ground from the ground. Her drawn height is damped and
-      // lags *below* the surface on a climb, and a jump started from there was
-      // still under it after its first frame and landed at once: sprinting up
-      // the planet's lean, a jump did nothing anywhere past about 38 m from
-      // the middle of the park (walking, past about 55 m). Running downhill
-      // the lag is *above* the surface, and that is left alone: snapping her
-      // down would dip her at the start of every such jump, for at most
-      // 0.18 m of reach (a sprint at the park's outer edge).
-      if (this.position.y < groundY) this.position.y = groundY;
-      this.verticalVelocity = JUMP_SPEED;
-      this.airborne = true;
+    let hopped = false;
+    if (input.justPressed('jump') && body.supported && !this.flying) {
+      body.vUp = JUMP_SPEED;
       this.jumpHeldFor = 0;
-      this.spawnHopRing(groundY);
+      hopped = true;
+      this.spawnHopRing(this.position.y);
     }
-    if (this.airborne && !this.flying) {
+    if ((hopped || !body.grounded) && !this.flying) {
       this.jumpHeldFor = input.isDown('jump') ? this.jumpHeldFor + dt : 0;
-      if (canFly && this.jumpHeldFor >= JETPACK_HOLD_THRESHOLD) {
-        // No snap to climbing speed: she is already moving, mid-hop, and
-        // `approachScalar` below eases the existing velocity towards the
-        // climb target exactly as it eases any other change of heart in the
-        // air. The take-off is the hop that never came back down.
-        this.flying = true;
+      if (canFly && this.jumpHeldFor >= JETPACK_HOLD_THRESHOLD) this.flying = true;
+    }
+    // Taking the pack off mid-air takes the thrust away, not the flight: she
+    // finishes the way down under gravity, as if she had let go.
+    if (this.flying && !canFly) this.flying = false;
+    // The pack, held: climb, easing off into the ceiling over her own ground.
+    // Let go: gravity, exactly as if there were no pack at all — that absence
+    // *is* "come down", there is nothing else to press.
+    const thrusting = this.flying && input.isDown('jump');
+    if (thrusting) {
+      const headroom = clamp01((this.flyCeiling - this.hopClearance) / FLY_CEILING_EASE);
+      body.vUp = approachScalar(body.vUp, FLY_RISE_SPEED * headroom, FLY_VERTICAL_ACCELERATION * dt);
+    }
+
+    // --- the move -------------------------------------------------------------
+    body.velocity.set(this.velocity.x, 0, this.velocity.z);
+    body.move(dt, thrusting ? 0 : GRAVITY);
+    this.position.copy(body.feet);
+    this.bodyAt.copy(this.position);
+    this.verticalVelocity = body.vUp;
+
+    // Keep what she moved: the body's walk, along the ground, at the speed it
+    // carried her and in the direction it went. A wall takes speed away and
+    // never adds it. Mostly taken away is {@link blocked}: a dash
+    // (`TapNavigator`) walks until it is past whatever she met.
+    this.blockedValue = false;
+    if (dt > 0) {
+      const moved = body.velocity.length();
+      const across = Math.hypot(body.velocity.x, body.velocity.z);
+      this.blockedValue = speedBefore > 1 && moved < speedBefore * 0.5;
+      if (moved <= speedBefore + 1e-6) {
+        const scale = across > 1e-9 ? moved / across : 0;
+        this.velocity.set(body.velocity.x * scale, 0, body.velocity.z * scale);
       }
     }
 
+    // --- where she is: on the ground, or how high over it ---------------------
+    this.airborne = !body.grounded;
     let hopHeight = 0;
     if (this.airborne) {
-      // Where her feet were before this frame's rise, in the column she is in
-      // now — what a crack floor asks she came down past. In flight the rise
-      // came before the step and the step carried her across at her own
-      // distance from the planet's centre, so her pre-rise height is carried
-      // the same way (`carryReference`).
-      let before: number;
-      if (inFlight) {
-        before = carryReference(this.previousPosition.x, this.previousPosition.z, this.previousPosition.y, this.position.x, this.position.z);
-      } else {
-        // The frame she left the ground on — a hop pressed, or a walk off an
-        // edge: its vertical work here, after the step, as it always was, and
-        // its sideways half held for the next step.
-        before = this.position.y;
-        this.fall(dt, false, 0);
-        this.rise(dt, groundY, groundY);
-        this.heldSideways.add(this.flightStep);
-      }
-      groundY = this.comeDownOn(before, groundY);
-      if (landsOn(this.position.x, this.position.y, this.position.z, groundY, this.unspentFall)) {
-        // The landing: onto the surface in her column — back up onto one she
-        // overshot (a top the step brought her over), or down by no more than
-        // the fall this frame held back (`landsOn`). An overshoot was along the
-        // up, so its sideways half has been carried already (or is held); the
-        // give-back returns it on the next step — without it every hop at the
-        // rim drifted outward (#621: 0.0319 m). Down onto it gives back nothing.
-        this.heldSideways.add(
-          flightSideways(this.position.x, this.position.y, this.position.z, groundY, -this.risen, this.giveBack),
-        );
-        this.position.y = groundY;
-        this.verticalVelocity = 0;
-        this.airborne = false;
-        if (this.flying) {
-          this.flying = false;
-          // And a rainbow on the way back in, so landing is an event too.
-          this.spawnHopRing(groundY);
-        }
-      }
-      hopHeight = Math.max(0, altitudeAbove(this.position.x, this.position.y, this.position.z, groundY));
+      const drop = body.drop(LOOK_DOWN);
+      hopHeight = Number.isFinite(drop) ? drop : LOOK_DOWN;
+      this.groundHeight = this.position.y - hopHeight * body.up.y;
       this.wornJetpack?.setThrust(this.flying ? (thrusting ? 1 : FLY_IDLE_THRUST) : 0);
     } else {
+      this.groundHeight = this.position.y;
+      // And a rainbow on the way back in, so landing from a flight is an event too.
+      if (wasFlying) this.spawnHopRing(this.position.y);
+      this.flying = false;
+      this.jumpHeldFor = 0;
       this.wornJetpack?.setThrust(0);
-      this.flightHighest = this.position.y;
-      // Damp onto the ground so walking over the gentle hills isn't jittery.
-      // The half-life is a shared constant, not a literal: it sets how far
-      // behind the ground this height lags on a climb, and so how steep a
-      // slope the park is allowed to build — see its own note, and the
-      // sprint-climb budget in `everyBridgeIsWalkableAndReachable`.
-      this.position.y = damp(this.position.y, groundY, PLAYER_HEIGHT_DAMP_HALF_LIFE, dt);
-    }
-    // Squeezed after all of that — between two lamp posts and a wall's end —
-    // she is at the nearest place she fits (`nearestFit`): on her feet, on
-    // her own floor's level, never over a drop or up onto a top.
-    if (this.airborne) nearestFit(this.collision, this.position, this.position.y);
-    else {
-      this.levelGroundY = groundY;
-      if (nearestFit(this.collision, this.position, groundY, this.levelWithGround)) groundY = this.groundAt(this.position.x, this.position.z, groundY);
     }
     this.hopClearance = hopHeight;
-    // Next frame's sampling reference: the surface she is on, not the damped
-    // height she is drawn at. See `groundHeight`.
-    this.groundHeight = groundY;
-
-    // --- a wedge lets go of her ---------------------------------------------
-    // Stood inside something solid, frame after frame, is a wedge (see
-    // `WEDGE_SECONDS`). QA on PR #721 hopped her into a pocket behind the
-    // lobby café's tables, and `check:hotel`'s probe 33, written to find every
-    // such place, found wedges in four of the hotel's six rooms: the gap
-    // behind a bathroom's pan and basin, behind a gallery sofa. Walking cannot
-    // get her out of one, and on a phone a hop cannot either — the button has
-    // no direction. So once it has held her for `WEDGE_SECONDS` she is put down
-    // through the one rule (`world/dismount.ts`): the nearest spot her body is
-    // clear and she can walk out of. On her feet only — mid-hop she may pass
-    // through a prop's footprint on her way over it.
-    // A landing is coming down from a real hop or drop — not the instant
-    // re-landing of a put-down (`launch(0)`), which is no time in the air.
-    if (this.airborne) {
-      this.airborneFor += dt;
-    } else {
-      this.sinceLanding = this.airborneFor > 0.1 ? 0 : this.sinceLanding + dt;
-      this.airborneFor = 0;
-    }
-    // Inside a body below its top — and above its base, her whole height asked,
-    // as `resolve` asks it: standing on a solid's top is standing, not a wedge.
-    // Nor is leaning on one within a step of where she stands: that is a step
-    // she walks up onto (`resolve`'s 'stepped'), not a gap she is caught in —
-    // pressed into the corner between the suite's wall and a pet bed (0.41 m),
-    // the two pushes leave her 0.11 m into the bed, and she walks out of it.
-    // (`standing.ts`'s `wedgeDepth`: the one owner, which the census asks too.)
-    const wedged = this.airborne ? 0 : wedgeDepth(this.collision, this.position, groundY);
-    if (wedged > WEDGE_DEPTH) {
-      if (this.wedgedFor === 0) this.wedgeTookHold = this.sinceLanding;
-      this.wedgedFor += dt;
-      if (this.wedgedFor >= this.wedgeWait) {
-        this.wedgedFor = 0;
-        this.wedgeRescues += 1;
-        this.lastWedge = {
-          x: this.position.x,
-          y: this.position.y,
-          z: this.position.z,
-          depth: wedged,
-          afterLanding: this.wedgeTookHold,
-        };
-        this.teleportTo(this.position.x, groundY, this.position.z);
-        // Nowhere within reach: the rule has said so and left her be. Wait
-        // longer before asking again — see `WEDGE_RETRY_MAX_SECONDS`.
-        this.wedgeWait = this.lastPutDown?.found === false ? Math.min(this.wedgeWait * 2, WEDGE_RETRY_MAX_SECONDS) : WEDGE_SECONDS;
-      }
-    } else {
-      this.wedgedFor = 0;
-      this.wedgeWait = WEDGE_SECONDS;
-    }
-    // --- a hover lets go of her too ({@link HOVER_SECONDS}) ------------------
-    if (this.airborne && !this.flying) {
-      this.landedFor = 0;
-      const p = this.position;
-      // Her height is her altitude over the ground in her own column, never a
-      // world-y difference between two columns (mostly planet, not height).
-      if (this.hoverFor === 0 || Math.hypot(p.x - this.hoverAt.x, p.z - this.hoverAt.z) > HOVER_SPAN || Math.abs(altitudeAt(p.x, p.y, p.z) - altitudeAt(this.hoverAt.x, this.hoverAt.y, this.hoverAt.z)) > HOVER_SPAN) {
-        this.hoverAt.copy(p);
-        this.hoverFor = dt;
-        this.hoverPushedFor = corrected ? dt : 0;
-      } else {
-        this.hoverFor += dt;
-        if (corrected) this.hoverPushedFor += dt;
-      }
-      if (this.hoverFor >= HOVER_SECONDS && this.isHover(this.hoverPushedFor, this.hoverFor)) {
-        this.hoverFor = 0;
-        this.hoverPushedFor = 0;
-        this.wedgeRescues += 1;
-        this.lastWedge = { x: p.x, y: p.y, z: p.z, depth: 0, afterLanding: this.sinceLanding };
-        this.teleportTo(p.x, groundY, p.z);
-      } else if (this.hoverFor >= HOVER_SECONDS) {
-        // A second in the air with nothing pushing her: no hover. Judged
-        // afresh from here, so hopping on the spot never dilutes a real one.
-        this.hoverFor = 0;
-        this.hoverPushedFor = 0;
-      }
-    } else {
-      this.landedFor += dt;
-      if (this.landedFor >= HOVER_LANDED_SECONDS || this.flying) {
-        this.hoverFor = 0;
-        this.hoverPushedFor = 0;
-      }
-    }
-
-    // A little sparkle the moment the jump actually carries her over a wall's
-    // footprint, rather than every frame she's above it.
-    if (clearedWall && !this.wasClearingWall) this.spawnClearPoof();
-    this.wasClearingWall = clearedWall;
-
     this.group.position.copy(this.position);
     this.poseFrame(context, hopHeight);
   }
 
-  /** Her facing, her gait and her pose, from how she moved this frame — the same on either engine. */
+  /**
+   * Has something other than her body moved her since the body last put her
+   * somewhere — a ride's pose, a space change writing `position` straight?
+   * Then that is where she is: the body is stood there, at rest.
+   */
+  private syncBody(): void {
+    const body = this.body;
+    if (!body.isEnabled) body.setEnabled(true);
+    if (this.bodyAt.distanceToSquared(this.position) > 1e-10 || Number.isNaN(this.bodyAt.x)) this.placeBody();
+  }
+
+  /** Her facing, her gait and her pose, from how she moved this frame. */
   private poseFrame(context: FrameContext, hopHeight: number): void {
     const { dt } = context;
     // --- facing -------------------------------------------------------------
@@ -2506,13 +1622,6 @@ export class Player implements GameSystem {
   }
 
   /**
-   * A dinky puff at wall-top height the instant a jump clears a wall.
-   *
-   * Reuses the hop rainbow's own pool at low strength rather than building a
-   * second effect — it is already a free-floating, ground-agnostic ring, so
-   * bursting it at the current (elevated, mid-air) position just works.
-   */
-  /**
    * One puff of dust per footfall, while she is running.
    *
    * Tied to `walkPhase` rather than to a timer, because `walkPhase` is what
@@ -2573,210 +1682,29 @@ export class Player implements GameSystem {
     discoverSecret('secret.dust');
   }
 
-  private spawnClearPoof(): void {
-    const world = this.group.parent;
-    if (!world) return;
-    if (this.hopRings.root.parent !== world) world.add(this.hopRings.root);
-    this.hopRings.burst(this.position.x, this.position.y - 0.05, this.position.z, 0.4);
-  }
-
-  /** One frame's change of her speed along the up in the air: the pack's climb while it is held, gravity otherwise. */
-  private fall(dt: number, thrusting: boolean, altitude: number): void {
-    if (!thrusting) {
-      this.verticalVelocity -= GRAVITY * dt;
-      return;
-    }
-    // Ease off into the ceiling instead of stopping dead against it.
-    const headroom = clamp01((this.flyCeiling - altitude) / FLY_CEILING_EASE);
-    this.verticalVelocity = approachScalar(this.verticalVelocity, FLY_RISE_SPEED * headroom, FLY_VERTICAL_ACCELERATION * dt);
-  }
-
   /**
-   * One frame of vertical motion in the air, along the planet's up: the rise
-   * in her own column (`riseInColumn`), her head stopped at an underside
-   * (`riseUnder`, its one owner) and her feet at the surface she is falling
-   * to (`fallStoppedAt`: the lower of `groundHere` and `groundAhead`), and the
-   * sideways half of what that actually travelled into {@link flightStep} for
-   * a step to carry. See `entities/movement/gravity.ts`.
-   */
-  private rise(dt: number, groundHere: number, groundAhead: number): void {
-    const { x, y: before, z } = this.position;
-    const asked = this.verticalVelocity * dt;
-    const intended = fallStoppedAt(x, before, z, asked, groundHere, groundAhead);
-    this.unspentFall = intended - asked;
-    this.verticalVelocity = riseUnder(this.collision, this.position, this.verticalVelocity, riseInColumn(x, before, z, intended), KID_HEIGHT);
-    this.risen = radialTravel(x, before, z, this.position.y, intended);
-    flightSideways(x, before, z, this.position.y, intended, this.flightStep);
-  }
-
-  /**
-   * The surface under where this frame's step is taking her (`aheadOf`),
-   * asked from her feet carried there as the step's own sampler asks it: half
-   * of what her fall stops at (`fallStoppedAt`). **Handed back in her own
-   * column**, at the same distance from the planet's centre
-   * (`carryReference`), because `fallStoppedAt` compares it with the ground
-   * under her: read in its own column, the same radial ground one step further
-   * out stands `s · tan θ` lower in `y`, and a hop landing while she ran
-   * outward was not stopped at it (#842's review: 0.1075 m inside her radial
-   * line at 12 fps, sprinting, 26° out).
-   */
-  private groundAhead(dt: number): number {
-    const { x, y, z } = this.position;
-    chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk);
-    aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead);
-    const ground = this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
-    return carryReference(this.ahead.x, this.ahead.z, ground, x, z);
-  }
-
-  /**
-   * **The one put-down** — `world/dismount.ts`'s rule, asked with her own
-   * collision world, her own walk surface, her own body and the space's own
-   * {@link putDownSpace}. `endRide` and `teleportTo` are its only callers. The
-   * rule stands her on solids by her feet's own rule (`PLAYER_PUT_DOWN` says
-   * she stands on them), exactly as {@link groundAt} does.
+   * **The one put-down** — `world/dismount.ts`'s rule, asked of her own body.
+   * `endRide` and `teleportTo` are its only callers.
    */
   private putDown(spot: RideExit): PutDown {
-    if (this.body) return this.putDownOnBody(spot, this.body);
-    const result = putDownSpot(
-      this.collision,
-      (x, z, y) => this.walkSurfaceAt(x, z, y),
-      spot,
-      PLAYER_PUT_DOWN,
-      this.putDownSpace,
-    );
+    const result = putDown(this.collision.physics, spot, PLAYER_PUT_DOWN, { exclude: this.body.collider });
     this.lastPutDown = result;
     this.putDowns += 1;
     return result;
   }
 
   /**
-   * Where her feet come to rest at `(x, z)`, reached from `y`: the ground
-   * there, or the top of a solid she is over, whichever is higher and within
-   * a step — {@link standingHeight}, the one owner of that rule. A bench, a
-   * crate or a garden wall is somewhere to land because it is solid; nothing
-   * marks a floor on top of it.
-   */
-  /**
-   * **Put down, on her body** (#891): onto the floor under the spot asked —
-   * found by dropping her body onto it — or, where her body does not fit
-   * there, the nearest spot within {@link SEARCH_REACH} where it does, on the
-   * same floor (within a step of it). Let go above the floor (the slide's
-   * delivery into the balls) she is put that far above wherever she lands,
-   * and gravity does the rest.
-   */
-  private putDownOnBody(exit: RideExit, body: CharacterBody): PutDown {
-    // How far the spot is from the one asked, across the ground: dropping her
-    // onto the floor along a leaning up is no move at all.
-    const acrossGround = (from: RideExit, to: { x: number; y: number; z: number }): number => {
-      upFor(to.x, to.y, to.z, _putDownUp);
-      const dx = to.x - from.x;
-      // flat-ok: one component of a 3-D offset, laid onto the ground plane below
-      const dy = to.y - from.y;
-      const dz = to.z - from.z;
-      const along = dx * _putDownUp.x + dy * _putDownUp.y + dz * _putDownUp.z;
-      const moved = Math.hypot(dx - along * _putDownUp.x, dy - along * _putDownUp.y, dz - along * _putDownUp.z);
-      return moved < PUT_DOWN_SAME_SPOT ? 0 : moved;
-    };
-    this.putDowns += 1;
-    const under = body.floorBelow(exit.x, exit.y + body.rules.stepHeight, exit.z, body.rules.stepHeight + PUT_DOWN_DROP);
-    const floorY = under ? under.y : exit.y;
-    const lift = Math.max(0, exit.y - floorY);
-    const spot = body.standingSpot(exit.x, floorY, exit.z, SEARCH_REACH);
-    const result: PutDown = spot
-      ? { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: acrossGround(exit, spot), found: true, cells: 0 }
-      : { x: exit.x, z: exit.z, y: exit.y, floor: floorY, moved: 0, found: false, cells: 0 };
-    if (!spot) console.warn(`put-down: nowhere her body fits within ${SEARCH_REACH} m of (${exit.x.toFixed(2)}, ${exit.y.toFixed(2)}, ${exit.z.toFixed(2)})`);
-    this.lastPutDown = result;
-    return result;
-  }
-
-  /** Is the floor at `(x, z)` the one she stands on at `groundY` — no drop off it, nothing more than a step up? */
-  private levelWith(x: number, z: number, groundY: number): boolean {
-    const there = this.groundAt(x, z, groundY);
-    return there >= groundY - STEP_DOWN_ASKED && there <= groundY + BUILDING_STEP_UP;
-  }
-
-  /** Has this frame's walk left her wedged, where the frame began she was not? */
-  /**
-   * **The way down gives back no more than the way up took** — this frame's
-   * carried sideways half (`carried`, changed in place) less whatever of it
-   * runs back against what a solid refused her on the way up
-   * ({@link flightRefused}), and that much of the refusal spent. The flight
-   * is radial, its sideways half the planet's lean, never a push of hers:
-   * what a wall took from it going up is not taken again coming down.
-   */
-  private returnRefused(carried: Vector3): void {
-    const owed = Math.hypot(this.flightRefused.x, this.flightRefused.z);
-    if (owed < 1e-9) return;
-    const ux = this.flightRefused.x / owed;
-    const uz = this.flightRefused.z / owed;
-    const along = carried.x * ux + carried.z * uz;
-    if (along >= 0) return;
-    const back = Math.min(-along, owed);
-    carried.x += ux * back;
-    carried.z += uz * back;
-    this.flightRefused.x -= ux * back;
-    this.flightRefused.z -= uz * back;
-  }
-
-  /**
-   * What of this frame's carried sideways half the step refused — the step's
-   * travel, less the walk (`travelledX`/`travelledZ`), short of the half it
-   * carried, along it, and never more than it — kept in
-   * {@link flightRefused} for the way back.
-   */
-  private keepRefused(travelledX: number, travelledZ: number): void {
-    const cx = this.carriedSideways.x;
-    const cz = this.carriedSideways.z;
-    const carried = Math.hypot(cx, cz);
-    if (carried < 1e-9) return;
-    const short = ((cx - travelledX) * cx + (cz - travelledZ) * cz) / carried;
-    if (short <= 0) return;
-    const kept = Math.min(short, carried) / carried;
-    this.flightRefused.x += cx * kept;
-    this.flightRefused.z += cz * kept;
-  }
-
-  private walksIntoWedge(groundY: number): boolean {
-    if (this.position.x === this.previousPosition.x && this.position.z === this.previousPosition.z) return false;
-    if (wedgeDepth(this.collision, this.position, groundY) <= WEDGE_DEPTH) return false;
-    return wedgeDepth(this.collision, this.previousPosition, this.groundHeight) <= WEDGE_DEPTH;
-  }
-
-  /**
-   * Coming down from `before` to where she is now: over a crack she does not
-   * fit, she comes down on what stands either side of it (`crackFloor`) —
-   * the ground she lands on, as far as this frame is concerned.
-   */
-  private comeDownOn(before: number, groundY: number): number {
-    this.flightHighest = Math.max(this.flightHighest, before);
-    if (this.verticalVelocity >= 0) return groundY;
-    const floor = crackFloor(this.collision, this.position.x, this.position.z, before, this.position.y, groundY);
-    if (floor !== null && floor > groundY) return floor;
-    // …and if a crack holds her anyway, out onto what holds her.
-    const lifted = liftOutOfSqueeze(this.collision, this.position, this.flightHighest);
-    return lifted !== null && lifted > groundY ? lifted : groundY;
-  }
-
-  private groundAt(x: number, z: number, y: number): number {
-    return standingHeight(this.walkSurfaceAt(x, z, y), this.collision, x, z, y);
-  }
-
-  /** The walk surface at `(x, z)` from `y` — the sampler's ground, no solid's top: what her lattice is built over. */
-  private walkSurfaceAt(x: number, z: number, y: number): number {
-    return this.groundSampler ? this.groundSampler(x, z, y) : terrainHeight(x, z);
-  }
-
-  /**
-   * **Where feet come to rest at `(x, z)`, reached from `y`, by her rule** —
-   * the ground there or the top of a solid, whichever is higher within a step
-   * ({@link groundAt}). Public for the one thing that walks where she walks
-   * and must stand where she stood: her parade, which retraces her steps
-   * (`Parade.groundAt`), so a companion following her up onto a bed is on the
-   * bed rather than inside it.
+   * **Where feet come to rest at `(x, z)`, reached from `y`**: the first solid
+   * straight down from a step above `y` — the ground there, or the top of
+   * something within a step of it. Public for the one thing that walks where
+   * she walks and must stand where she stood: her parade, which retraces her
+   * steps (`Parade.groundAt`), so a companion following her up onto a bed is
+   * on the bed rather than inside it. `y` itself when nothing is there.
    */
   standingAt(x: number, z: number, y: number): number {
-    return this.groundAt(x, z, y);
+    const step = BUILDING_STEP_UP;
+    const ground = this.collision.physics.groundBelow(x, y + step, z, step + LOOK_DOWN);
+    return ground ? ground.y : y;
   }
 
   /**
