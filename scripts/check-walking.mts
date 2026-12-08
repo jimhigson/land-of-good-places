@@ -386,7 +386,7 @@ async function walkOnce(page: Page, code: string): Promise<{ metres: number; det
  */
 function clearHome(page: Page, from: Place): Promise<Place | null> {
   return page.evaluate(
-    ({ from, clearance }) => {
+    ({ from, clearance, height }) => {
       const game = (window as unknown as {
         game?: { world: { physics: { groundClear(x: number, z: number, radius: number, height: number): boolean } } };
       }).game;
