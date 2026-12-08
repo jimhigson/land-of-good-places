@@ -145,6 +145,11 @@ export class TortoiseRide {
     this.tortoise = createTortoise(2024, TORTOISE_RIDE_SCALE);
     this.tortoise.root.name = 'reptile.tortoise-ride';
     root.add(this.tortoise.root);
+    // On the physics world (#891): the tortoise as drawn, posed by its own
+    // matrix at every step — parked or on its lap. Her body is out of the
+    // world while she rides it (`Player.beginRide`), so it never carries her
+    // by pushing.
+    props.moving('the tortoise ride', this.tortoise.root, 'hull');
     // The seat: on top of the shell, a little back of its middle, so she sits
     // on the dome of it rather than on the neck.
     const shell = new Box3().setFromObject(this.tortoise.shell);

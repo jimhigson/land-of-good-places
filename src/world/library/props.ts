@@ -249,6 +249,15 @@ export class LibraryProps {
     this.collision.physics.solid(drawing, shape, what);
   }
 
+  /**
+   * **What is drawn and moves, solid as it is drawn** (#891): one solid made
+   * from `drawing`, posed by its own matrix at every step — the secret
+   * shelf's leaf, turning on its hinge (`Physics.movingSolid`).
+   */
+  moving(what: string, drawing: Object3D, shape: SolidShape): void {
+    this.collision.physics.movingSolid(drawing, shape, what);
+  }
+
   /** {@link drawn} for one instance of an instanced drawing (a wall bookcase among twelve). */
   drawnInstance(what: string, drawing: InstancedMesh, index: number, shape: SolidShape): void {
     this.collision.physics.solidInstances(drawing, shape, what, [index]);

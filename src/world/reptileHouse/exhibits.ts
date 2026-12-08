@@ -1197,9 +1197,10 @@ export class Exhibits {
     this.registerShape(placement.id, shape, 2.4);
     // Solid as drawn (#891): the island's kerb, the mound and burrow, and
     // Noodle's coil — it breathes, a hair of scale, so it is solid where it
-    // rests. Her head lifts and turns to look at a child: a moving thing,
-    // left for the movers (#891 step 5), with the snout's disc below.
+    // rests. Her head lifts and turns to look at a child: a moving solid,
+    // posed by its own matrix at every step.
     this.ctx.props.drawn(`${placement.id}'s enclosure`, [kerb, ...rock.root.children.filter((part) => part !== rock.head)], 'mesh');
+    this.ctx.props.moving("Noodle's head", rock.head, 'hull');
     // Her snout reaches past the kerb's collider: one small disc under it,
     // from the measured reach rather than a typed number.
     const over = rock.snoutReach - REPTILE_ISLAND_COLLIDER_RADIUS;

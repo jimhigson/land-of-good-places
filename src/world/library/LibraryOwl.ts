@@ -656,6 +656,11 @@ export class LibraryOwl {
       this.flightRadius,
     );
     collision.removeBox(this.body);
+    // On the physics world (#891) she is a character like the children and
+    // the pets: a capsule her size, posed by her drawn root wherever she is —
+    // at her desk, on the wing, perched on the story chair
+    // (`Physics.movingCapsule`). One solid, never taken out.
+    collision.physics.movingCapsule(this.handle.root, this.radius, this.top, 'the owl');
 
     // Made by the Library, which loads with the park, so the label manager has
     // it from the start (`Library.ts`'s `createOwlBubble`); hung in the room here.

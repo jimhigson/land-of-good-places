@@ -213,6 +213,11 @@ export class SecretLeaf {
     this.shutColliders = props.box(`bookcase ${spec.id}`, this.shutFootprint, height);
     this.openColliders = props.box(SECRET_LEAF_OPEN, this.openFootprint, height);
     props.detach(this.openColliders);
+    // On the physics world (#891): the leaf itself, solid as drawn and turning
+    // with it on its hinge — shut, mid-swing and open alike, so it is never
+    // hollow and never somewhere it is not drawn. Nobody is in its sweep: it
+    // swings into the den, which is shut away behind it until it does.
+    props.moving('the secret shelf', this.leaf, 'box');
 
     const fading: Material[] = [...model.materials, bookMaterial, ...ownPaint];
     this.fader = new StackFader(

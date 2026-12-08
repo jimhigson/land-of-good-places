@@ -46,11 +46,15 @@ const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 const R = physics.R;
 physics.flush();
-// People are not what this measures: the crowd stands where the park put
-// it, and a child on a bridge's crown blocks a walk over it (Rosa, seed 5).
+// People and the train are not what this measures (`train.mts` is the
+// train's): the crowd stands where the park put it, and a child on a
+// bridge's crown blocks a walk over it (Rosa, seed 5); the train starts
+// standing at station 0, and the engine's cab eave, 1.71 m up over the
+// platform's edge, stops her 2.12 m head on the walk along it.
 physics.world.forEachCollider((c) => {
   const what = physics.infoOf(c)?.what ?? '';
   if (what.startsWith('child: ') || what.startsWith('companion: ')) c.setEnabled(false);
+  if (what === 'train engine' || what === 'train carriage') c.setEnabled(false);
 });
 physics.stepWorld();
 const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'walker');

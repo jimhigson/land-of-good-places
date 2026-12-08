@@ -146,6 +146,15 @@ export class ReptileProps {
     this.collision.physics.solid(drawing, shape, what);
   }
 
+  /**
+   * **What is drawn and moves, solid as it is drawn** (#891): one solid made
+   * from `drawing`, posed by its own matrix at every step — the tortoise on
+   * its lap, Noodle's head lifting to look (`Physics.movingSolid`).
+   */
+  moving(what: string, drawing: Object3D, shape: SolidShape): void {
+    this.collision.physics.movingSolid(drawing, shape, what);
+  }
+
   /** Throws with every solid found inside a keep-out — call once, after everything is placed. */
   assertClear(): void {
     if (this.violations.length === 0) return;

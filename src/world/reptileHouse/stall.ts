@@ -166,6 +166,9 @@ export class ReptileStall {
     ctx.atlas.applyTo(meter.board);
     ctx.props.disc('the Noodle-o-meter', METER_POSITION.x, METER_POSITION.z, meter.baseRadius, meter.height);
     ctx.props.drawn('the Noodle-o-meter', meter.root, 'hull');
+    // Everyone is solid (#891): the keeper behind her counter, as drawn at
+    // rest — she only sways where she stands, like the den's cat.
+    ctx.props.drawn('the keeper', this.keeper.root, 'hull');
 
     const nursery = EXHIBIT_PLACEMENTS.find((exhibit) => exhibit.id === 'nursery');
     if (!nursery) throw new Error('Reptile House: no nursery placement for the adoption stand');
