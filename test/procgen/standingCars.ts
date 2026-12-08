@@ -275,6 +275,11 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
         largestFrame = Math.max(largestFrame, Math.hypot(p.x - px, p.z - pz));
         backFrame = Math.max(backFrame, -((p.x - px) * dx + (p.z - pz) * dz));
         against = Math.max(against, -((p.x - from.x) * dx + (p.z - from.z) * dz));
+        // Off the car and down on whatever is under it: the walk has said
+        // what the train did with her, and the rest of it is a walk on the
+        // ground beside the train. Stopped here — her body is the costly
+        // part of this file (see `DT`).
+        if (carY(p) < fromY - CAME_DOWN && her.insides.body.grounded) break;
       }
       if (Math.hypot(p.x - from.x, p.z - from.z) < FROZEN) frozen += 1;
       const side = (p.x - from.x) * acrossX + (p.z - from.z) * acrossZ;
