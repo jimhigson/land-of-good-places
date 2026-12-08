@@ -62,6 +62,7 @@ export function buildSlideSupports(
     post.castShadow = true;
     post.receiveShadow = true;
     group.add(post);
+    collision.physics.solid(post, 'hull', 'slide leg');
 
     // Solid to its drawn top, under the slide it holds up.
     collision.kinded('slide leg', () =>
