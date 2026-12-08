@@ -386,6 +386,12 @@ export class CharacterBody {
     // and jumped up its face. Her footing sweep never meets a wall's side.
     // And on it, not over it: within {@link GROUND_REACH}.
     if (this.grounded && !onEdge && !this.touching(ground)) this.grounded = false;
+    // **And not on her way up.** Rising past a top's edge, her rounded bottom
+    // rides the corner and her footing is within reach of it: she was
+    // "landed" for three frames at 3.8 m/s upwards, and a run at a 1.0 m block
+    // stopped steering there and came down short of it (check:solids clause
+    // 3's control). A jump, a bounce or a jet pack's climb leaves the ground.
+    if (v1 > 0) this.grounded = false;
     this.supported = this.grounded || snapped || this.touchedFromBelow();
     // Keep what you moved, along up. Something under her that slowed a fall
     // (a steep side she slides down, the ground) sets her fall to what she
@@ -395,7 +401,11 @@ export class CharacterBody {
     let v = v1;
     if (v < 0 && along > rise + 1e-6) v = Math.min(0, along / dt);
     if (v > 0 && along < rise - 1e-6) v = Math.max(0, Math.min(v, along / dt));
-    if (this.grounded && v < 0) v = 0;
+    // On an edge she is on her feet, but nothing under her middle stops her
+    // fall: rolling over a nose she goes on down; pressed against the side of
+    // a block she walked off, she slides down it (zeroed, she hung on a 1.0 m
+    // block's corner 0.6 m up, sinking half a millimetre a frame).
+    if (this.grounded && !onEdge && v < 0) v = 0;
     this.vUp = v;
     // …and along the ground: walking into a wall stops her walk. A step
     // carries her onto the top's edge in one frame, further than she walked:
