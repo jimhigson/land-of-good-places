@@ -121,6 +121,39 @@ slice (her walking on Rapier), and its preview grows at each milestone.
 - Room leashes (`Collision.setPlayBounds`) do nothing on the body: walls
   hold her in a room. The camera still reads `playBounds` for its own leash.
 
+## 8 Dec evening: step 6 done, steps 4 and 7 split four ways
+
+- **Step 6 done** (1a17f09a on `feat/physics-891`): the slide is real
+  sliding (`slide/SlideBody.ts`): gravity, rub μ 0.05, air 0.015/m, and she
+  pushes herself along below 4 m/s (Jim: "self-propelled under a certain
+  speed"; no remodel; bank only if she comes off on any park). Measured on
+  all 16 parks (`scripts/physics/slide-lab.mts`, `LGP_SEED=n`): never comes
+  off; top speeds 6.9-8.8 m/s; 10.8-19.6 s a ride. The chute is solid
+  (`'smooth'` trimesh). Lamps/fairy poles stood through the chute on parks
+  0 4 10 11 12 13 15: they now ask `slide/chuteClear.ts`; procgen invariant
+  `nothingStandsInTheSlide`; `pnpm run build:parks` re-solving (bg, in the
+  `physics-891` worktree) — commit `parks/` from there when it ends.
+- **The grown-up is gone from the game** (Jim): his code is still in
+  `Building.ts` but he stands on no floor (611, 0.4, 610). Not ours to fix
+  unless Jim says.
+- **Physics questions for everyone** (`feat/physics-891-step4`, 73c6c82e):
+  `Physics.standsClear / floorBelow / standingSpot / groundBelow`, any body
+  size, people optional (collision groups `PEOPLE_GROUPS`).
+- **Four agents, one area each, phase 1 = every old-engine call gone from
+  their files** (registrations, queries, the `WalkSurfaces` sampler); the
+  builders may still reach `collision.physics` until phase 2:
+  - `feat/physics-891-player`: Player, movement, standing, put-down, tap
+    walk, the flag, Game, playerSim and every check that drives her.
+  - `feat/physics-891-crowd`: NPCs, pets, parade, the route lattice
+    (NavGrid), the park map; ≤10% of a frame for characters (Jim).
+  - `feat/physics-891-rooms`: castle, hotel, library, arcade, reptile house,
+    spaces, art models, the sampler's own files.
+  - `feat/physics-891-park`: the park's builders, train, coaster, rail race,
+    entrance, slide, minigames, procgen (no park re-solves: report).
+- **Phase 2 (coordinator)**: merge, `CollisionWorld` → `Physics` in every
+  signature, delete `Collision.ts`, `surfaces.ts`, `playerSim.mts`, the
+  flag; ARCHITECTURE.md + CLAUDE.md; parse the check chain; gates; preview.
+
 ## Target design
 
 ```
