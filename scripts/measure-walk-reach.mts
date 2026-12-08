@@ -289,7 +289,7 @@ for (const site of sites) {
             const built = top !== null && physics.infoOf(top.collider)?.what !== 'ground';
             if (top !== null && built) {
               const radialDemand = radiusOf(now.x, top.y, now.z) - radiusOf(last.x, last.y, last.z);
-              const worldDemand = top.y - last.y;
+              const worldDemand = top.y - last.y; // flat-ok: the world-y rise is the measured quantity — this check's question is that against the radial one
               if (radialDemand > 1e-6) {
                 const honest = radialDemand <= BUILDING_STEP_UP;
                 const on = Math.abs(radiusOf(now.x, now.y, now.z) - radiusOf(now.x, top.y, now.z)) < ON_IT;

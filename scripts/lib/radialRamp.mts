@@ -88,7 +88,7 @@ export class RadialRamp {
   /** Where `p` is against it: its angle, its height over the top (radially), and whether it is over the top or its hole. */
   measure(p: Vector3): { a: number; over: boolean; inHole: boolean; height: number } {
     const dx = p.x - PLANET_CENTRE.x;
-    const dy = p.y - PLANET_CENTRE.y;
+    const dy = p.y - PLANET_CENTRE.y; // flat-ok: the offset of a point from the planet's centre, the radial frame this ramp is made in — not a height
     const a = Math.atan2(dx, dy);
     const height = Math.hypot(dx, dy) - this.radiusAt(a);
     const lo = Math.min(this.a0, this.a1);

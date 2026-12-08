@@ -101,7 +101,7 @@ describe('a hop while walking down a ramp', () => {
       // How high her feet stand over the ramp when stood on it (her skin, and
       // her rounded bottom on a slope): the height her flight lands at.
       const standing = against(ramp, body.feet).height;
-      const takeOff = Math.hypot(body.feet.x - PLANET_CENTRE.x, body.feet.y - PLANET_CENTRE.y);
+      const takeOff = body.feet.distanceTo(PLANET_CENTRE);
       const fromA = against(ramp, body.feet).a;
       stride(physics, body, dt, 1, false, true);
       expect(body.vUp, `${fps} fps: the hop took`).toBeGreaterThan(0);

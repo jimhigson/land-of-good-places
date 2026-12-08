@@ -42,6 +42,8 @@ import { EYE_DIRECTION, type CoplanarPair } from './coplanar-sweep.mts';
 
 /** Her size, as `Player` makes her body: the child whose standing place is asked for. */
 const HER: BodyShape = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
+/** The spot she would stand on, as a point, to take its straight-line distance from the seam. */
+const _spot = new Vector3();
 /** How far down from a step over a ring point the floor she would stand on is looked for, metres. */
 const FLOOR_LOOK = 60;
 
@@ -167,7 +169,7 @@ function nearestStandingSpot(at: Vector3, world: RankInputs): number {
       if (floor === null) continue;
       const spot = world.physics.restsAt(HER, x, floor.y, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
       if (spot === null) continue;
-      const distance = Math.hypot(x - at.x, spot.y - at.y, z - at.z);
+      const distance = _spot.set(spot.x, spot.y, spot.z).distanceTo(at);
       if (distance < best) best = distance;
     }
     if (best < OUT_OF_REACH) return best;
