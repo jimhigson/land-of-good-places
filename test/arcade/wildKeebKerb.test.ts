@@ -9,15 +9,13 @@ import type { IsoCamera } from '../../src/core/IsoCamera';
 import type { FrameContext } from '../../src/core/types';
 import type { InputSystem } from '../../src/core/input/InputSystem';
 import { CollisionWorld } from '../../src/world/Collision';
-import { WalkSurfaces } from '../../src/world/building/surfaces';
-import { circleBoundary } from '../../src/world/boundary';
+import type { Physics } from '../../src/physics/Physics';
 import { furnishArcadeRoom } from '../../src/world/arcade/room';
 import {
   ARCADE_ARRIVAL,
   ARCADE_FLOOR_Y,
   ARCADE_ORIGIN_X,
   ARCADE_ORIGIN_Z,
-  ARCADE_PLAY_RADIUS,
   ARCADE_ROOM_INNER_X,
   ARCADE_ROOM_INNER_Z,
   arcadeFloorClear,
@@ -83,9 +81,22 @@ function frame(elapsed: number, dt: number, playerAt: Vector3): FrameContext {
 
 function furnishedRoom(): CollisionWorld {
   const collision = new CollisionWorld();
-  collision.setPlayBounds(circleBoundary(ARCADE_PLAY_RADIUS, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z));
-  furnishArcadeRoom({ roomRoot: new Group(), collision, surfaces: new WalkSurfaces() });
+  const roomRoot = new Group();
+  // Where `Arcade` stands the room: its own origin.
+  roomRoot.position.set(ARCADE_ORIGIN_X, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z);
+  furnishArcadeRoom({ roomRoot, physics: collision.physics });
+  roomRoot.updateMatrixWorld(true);
+  collision.physics.flush();
   return collision;
+}
+
+/** How far a body `radius` round and `height` tall, stood at `(x, z)` on the floor, is inside anything solid: 0 when it is clear. */
+function depthInSolids(physics: Physics, x: number, z: number, radius: number, height: number): number {
+  const clear = (r: number): boolean => physics.standsClear({ radius: r, height }, x, ARCADE_FLOOR_Y + 0.02, z, { people: false });
+  if (clear(radius)) return 0;
+  let clearAt = radius;
+  while (clearAt > 0.005 && !clear(clearAt)) clearAt -= 0.005;
+  return radius - Math.max(0, clearAt);
 }
 
 /** How fast she chases, m/s: a brisk walk, under her 7.4 top speed. */
@@ -106,7 +117,6 @@ interface Run {
 function live(wild: WildPets, collision: CollisionWorld): Run {
   const dt = 1 / 60;
   const her = new Vector3(ARCADE_ORIGIN_X + ARCADE_ARRIVAL.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_ARRIVAL.z);
-  const probe = new Vector3();
   let frames = 0;
   let framesOut = 0;
   let travelled = 0;
@@ -130,8 +140,7 @@ function live(wild: WildPets, collision: CollisionWorld): Run {
       while (clearAt > 0 && !arcadeFloorClear(localX, localZ, clearAt)) clearAt -= 0.005;
       inside = one.radius - Math.max(0, clearAt);
     }
-    probe.set(one.x, ARCADE_FLOOR_Y, one.z);
-    inside = Math.max(inside, collision.deepestSolidOverlap(probe, one.radius, 0, undefined, one.height));
+    inside = Math.max(inside, depthInSolids(collision.physics, one.x, one.z, one.radius, one.height));
     if (inside > worstInside) {
       worstInside = inside;
       worstAt = `room-local (${localX.toFixed(2)}, ${localZ.toFixed(2)}) at ${t.toFixed(2)} s, radius ${one.radius.toFixed(2)} m`;

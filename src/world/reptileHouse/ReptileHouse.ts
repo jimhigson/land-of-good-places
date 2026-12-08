@@ -293,7 +293,7 @@ export class ReptileHouse implements GameSystem {
     };
     // The snake pools are animals, every one of them — a body is never an
     // obstacle to seeing an animal.
-    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, collision, camera: deps.camera, seeThrough: [...adults.meshes, ...babies.meshes], room: REPTILE_HALL_ROOM });
+    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, physics: collision.physics, camera: deps.camera, seeThrough: [...adults.meshes, ...babies.meshes], room: REPTILE_HALL_ROOM });
     // The floor, now, if its chunk is already here — in the order it was
     // always built, before the outside; otherwise on the way in.
     this.furnishIfLoaded();
