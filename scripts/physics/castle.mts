@@ -10,12 +10,14 @@
  * 1. **Doorways, straight walks, both ways where there are two**: the mall's
  *    front door onto its porch, the lift's door on every floor into the car,
  *    and the facade's front door from the park up the steps into its band.
- *    Three lanes across each opening.
+ *    Three lanes across each opening. A lift's doors are walked open, as the
+ *    lift opens them to draw her in; shut, they must stop every lane.
  * 2. **A flood fill of every floor** from where the lift puts her down: each
  *    cell entered only by a real controller move from a neighbour (so a step
  *    up, a wall and a squeeze all count), and every `keepOutsFor` disc, every
- *    free seat at the banquet, the lift car, the porch and the slide's pad must
- *    have a reached cell in them.
+ *    free seat at the banquet, the porch and the slide's pad must have a
+ *    reached cell in them. The lift car must **not**: its doors are shut, and
+ *    she only ever goes into it drawn in by the lift with them open.
  * 3. **The march's control, with the castle's floors kept.** `marches.mts
  *    --control` turns off every solid but the ground, which takes the castle's
  *    floors with it and turns every walk indoors into "no floor". This turns
@@ -122,6 +124,8 @@ interface Doorway {
   readonly twoWay: boolean;
   /** A box that shuts the opening: centre and half extents in plan. */
   readonly shut: { readonly x: number; readonly y: number; readonly z: number; readonly hx: number; readonly hz: number };
+  /** A lift's door: the floor whose lift's doors are opened for the walks, and shut for a second control. */
+  readonly liftOn?: number;
 }
 
 const doorways: Doorway[] = [];
@@ -145,8 +149,17 @@ const doorways: Doorway[] = [];
     shut: { x: floorX(f, 0), y: BASE, z: floorZ(f, z0), hx: 4, hz: 0.15 },
   });
 }
+// Each floor's lift alcove: its doors are opened for the walks through them.
+const liftAlcoves = (park.world.building as unknown as { liftAlcoves: { setOpen(open01: number): void }[] }).liftAlcoves;
+const liftDoorsOpen = (floorIndex: number, open: boolean): void => {
+  const alcove = liftAlcoves[floorIndex];
+  if (!alcove) throw new Error(`no lift alcove on floor ${floorIndex}`);
+  alcove.setOpen(open ? 1 : 0);
+  physics.step();
+};
 for (const f of CASTLE_FLOORS) {
   doorways.push({
+    liftOn: f.index,
     name: `the lift's door on ${f.name}, into the car`,
     lanes: [-0.45, 0, 0.45].map((dz) => ({
       from: [floorX(f, layout.LIFT_WALL_X + 3), floorZ(f, layout.LIFT_DOOR_Z + dz)] as const,
@@ -186,6 +199,7 @@ say('1. doorways');
 for (const door of doorways) {
   let passed = 0;
   let walks = 0;
+  if (door.liftOn !== undefined) liftDoorsOpen(door.liftOn, true);
   for (const lane of door.lanes) {
     for (const back of door.twoWay ? [false, true] : [false]) {
       walks += 1;
@@ -201,7 +215,14 @@ for (const door of doorways) {
   physics.remove(shut);
   physics.stepWorld();
   if (stopped !== door.lanes.length) fail(`CONTROL: ${door.name} shut by a blocker still let ${door.lanes.length - stopped} of ${door.lanes.length} lanes through — the walk cannot see a shut door`);
-  say(`  ${door.name}: ${passed} of ${walks} walks through; control (shut): ${stopped} of ${door.lanes.length} stopped`);
+  // A lift's own doors, shut as they stand whenever she can walk up to them: every lane must stop.
+  let doorsStopped = 0;
+  if (door.liftOn !== undefined) {
+    liftDoorsOpen(door.liftOn, false);
+    for (const lane of door.lanes) if (walkLane(lane, door.over, false)) doorsStopped += 1;
+    if (doorsStopped !== door.lanes.length) fail(`${door.name}: with the lift's doors shut, ${door.lanes.length - doorsStopped} of ${door.lanes.length} lanes still got into the car`);
+  }
+  say(`  ${door.name}: ${passed} of ${walks} walks through${door.liftOn !== undefined ? ' with its doors open' : ''}; control (shut): ${stopped} of ${door.lanes.length} stopped${door.liftOn !== undefined ? `; its doors shut: ${doorsStopped} of ${door.lanes.length} stopped` : ''}`);
 }
 
 // ------------------------------------------------------------ 2. the flood
@@ -287,7 +308,8 @@ for (const floor of CASTLE_FLOORS) {
 
   const wanted: { what: string; x: number; z: number; radius: number }[] = [];
   for (const k of keepOutsFor(floor.index)) wanted.push({ what: `keep-out at (${k.x.toFixed(1)}, ${k.z.toFixed(1)}) r ${k.radius.toFixed(1)}`, ...k });
-  wanted.push({ what: 'the lift car', x: layout.LIFT_CAR_X, z: layout.LIFT_DOOR_Z, radius: 0.4 });
+  // The car, behind its shut doors: shut away from the flood.
+  if (reaches(cells, layout.LIFT_CAR_X, layout.LIFT_DOOR_Z, 0.4)) fail(`${floor.name}: the flood walked into the lift car through its shut doors`);
   if (floor === CASTLE_MALL) wanted.push({ what: 'the porch', x: 0, z: INTERIOR_HALF_Z + 2.4, radius: 0.4 });
   if (floor === CASTLE_ROOF) wanted.push({ what: "the slide's pad", x: SLIDE_PLAN.entryX, z: SLIDE_PLAN.entryZ, radius: 1.2 });
   if (floor === CASTLE_HALL) {

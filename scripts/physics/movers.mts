@@ -24,17 +24,24 @@
  *    kerb near the head, and the head lifts, hops and turns to watch her for
  *    three seconds: she must not end inside it, and must then walk a metre
  *    away on one of eight bearings — counted only where she could do that
- *    before the head moved. How many
+ *    before the head moved.
+ * 5. **The lifts' doors**, every alcove in the hotel and the castle: every
+ *    sliding leaf is a moving solid. Shut, she is walked from 2.5 m in front
+ *    of the doorway at the car's middle and must stop short of the doorway;
+ *    open, the same walk must take her into the car; half open, each leaf's
+ *    solid must be on its drawing. How many
  *    were shoved aside is reported.
  *
  * Controls, run first. Under a control a line passes when the instrument
  * failed as it must, so a control exits 0 only if every one did:
  * - `--control=sensor`: every solid probed is made a sensor — still there to
  *   be found, no longer solid. Section 1's rays must all miss, section 3's
- *   walks must get inside at least once for each that she reaches, and in
- *   section 4 she is stood in the head's middle, where she must stay inside.
- * - `--control=unposed`: section 2 steps the world without posing what
- *   moves, so every moved pose must be left behind.
+ *   walks must get inside at least once for each that she reaches, in
+ *   section 4 she is stood in the head's middle, where she must stay inside,
+ *   and in section 5 she must walk through every lift's shut doors.
+ * - `--control=unposed`: sections 2 and 5 step the world without posing what
+ *   moves, so every moved pose must be left behind, and no lift's doors,
+ *   drawn open, may let her into its car.
  * - `--control=shape`: section 1 measures each hull against the drawing's
  *   tightest box and each box against its hull, so every one must be off
  *   its shape.
@@ -217,8 +224,9 @@ const probed: Probed[] = [
 ];
 if (!keeperDrawing || keeper.length === 0) console.log("NOTE: the keeper has no drawing or no solid to probe");
 
-const probedColliders = new Set(probed.flatMap((p) => p.colliders.map((c) => c.handle)));
-if (CONTROL === 'sensor') for (const p of probed) for (const c of p.colliders) c.setSensor(true);
+const liftDoors = [...(byWhat.get('hotel lift door') ?? []), ...(byWhat.get('castle lift door') ?? [])];
+const probedColliders = new Set([...probed.flatMap((p) => p.colliders.map((c) => c.handle)), ...liftDoors.map((c) => c.handle)]);
+if (CONTROL === 'sensor') for (const c of [...probed.flatMap((p) => p.colliders), ...liftDoors]) c.setSensor(true);
 physics.step();
 
 let failures = 0;
@@ -473,6 +481,85 @@ else if (CONTROL !== 'sensor') {
     const moved = Math.hypot(her.feet.x - spot.x, her.feet.z - spot.z);
     line(moved < 0.02, `at Noodle's Say hi spot (${hi.standX.toFixed(2)}, ${hi.standZ.toFixed(2)}), ${Math.hypot(spot.x - middle.x, spot.z - middle.z).toFixed(2)} m from her head: moved ${moved.toFixed(3)} m while the head lifted, hopped and turned to her`);
   }
+}
+
+// ------------------------------------------------------------ 5. the lifts' doors
+console.log("\n5. the lifts' doors");
+interface Alcove {
+  readonly root: Object3D;
+  readonly leaves: readonly Object3D[];
+  setOpen(open01: number): void;
+}
+const hotelAlcoves = (park.world.hotel as unknown as { interior: { alcoves: { room: { floorLabel: string }; alcove: Alcove }[] } | null }).interior?.alcoves ?? [];
+const castleAlcoves = (park.world.building as unknown as { liftAlcoves: Alcove[] }).liftAlcoves;
+const alcoves = [
+  ...hotelAlcoves.map(({ room, alcove }) => ({ name: `the hotel's ${room.floorLabel} lift`, alcove })),
+  ...castleAlcoves.map((alcove, index) => ({ name: `the castle's floor ${index} lift`, alcove })),
+];
+const leafCount = alcoves.reduce((n, { alcove }) => n + alcove.leaves.length, 0);
+const moverLeaves = alcoves.reduce((n, { alcove }) => n + alcove.leaves.filter((leaf) => liftDoors.some((c) => physics.moverOf(c)?.object === leaf)).length, 0);
+line(alcoves.length > 0 && moverLeaves === leafCount, `${alcoves.length} lift alcoves (${hotelAlcoves.length} in the hotel, ${castleAlcoves.length} in the castle): ${moverLeaves} of ${leafCount} sliding leaves are moving solids`);
+const stepLift = (): void => (CONTROL === 'unposed' ? physics.stepWorld() : physics.step());
+const centre = new Vector3();
+for (const { name, alcove } of alcoves) {
+  const floor = alcove.root.getObjectByName('lift-car-floor');
+  if (!floor) {
+    line(false, `${name}: no car floor`);
+    continue;
+  }
+  alcove.root.updateWorldMatrix(true, true);
+  box.setFromObject(floor).getCenter(centre);
+  // The doorway: between the two leaves, shut. In: from there to the car's middle, in plan.
+  alcove.setOpen(0);
+  stepLift();
+  const doorway = new Vector3();
+  for (const leaf of alcove.leaves) doorway.add(leaf.getWorldPosition(new Vector3()).multiplyScalar(1 / alcove.leaves.length));
+  const inX = centre.x - doorway.x;
+  const inZ = centre.z - doorway.z;
+  const inLength = Math.hypot(inX, inZ) || 1;
+  /** Walked from 2.5 m out at the car's middle: how far past the doorway she got (negative: short of it). */
+  const walkIn = (): number | null => {
+    // flat-ok: the hotel's rooms and the castle's floors are flat spaces off the sphere, up is +Y
+    const spot = her.standingSpot(doorway.x - (inX / inLength) * 2.5, box.max.y + 0.3, doorway.z - (inZ / inLength) * 2.5, 0.6);
+    if (!spot) return null;
+    her.place(spot.x, spot.y, spot.z);
+    for (let t = 0; t < 3; t += DT) {
+      const dx = centre.x - her.feet.x;
+      const dz = centre.z - her.feet.z;
+      const d = Math.hypot(dx, dz) || 1;
+      her.velocity.set((dx / d) * 2.5, her.velocity.y, (dz / d) * 2.5);
+      her.move(DT);
+      stepLift();
+    }
+    return ((her.feet.x - doorway.x) * inX + (her.feet.z - doorway.z) * inZ) / inLength;
+  };
+  const shut = walkIn();
+  alcove.setOpen(1);
+  stepLift();
+  const open = walkIn();
+  alcove.setOpen(0.5);
+  stepLift();
+  let worst = 0;
+  for (const leaf of alcove.leaves) {
+    const mover = liftDoors.map((c) => physics.moverOf(c)).find((m) => m?.object === leaf);
+    if (!mover) continue;
+    leaf.updateWorldMatrix(true, false);
+    leaf.matrixWorld.decompose(drawnAt, drawnTurn, scale);
+    const t = mover.body.translation();
+    // flat-ok: a full 3-D distance between two points, no height in it
+    worst = Math.max(worst, Math.hypot(t.x - drawnAt.x, t.y - drawnAt.y, t.z - drawnAt.z));
+  }
+  alcove.setOpen(0);
+  stepLift();
+  if (shut === null || open === null) {
+    line(false, `${name}: nowhere to stand in front of the doors`);
+    continue;
+  }
+  const shutOk = shut < 0;
+  const openOk = open > 0.8;
+  const halfOk = worst < 0.001;
+  const ok = CONTROL === 'sensor' ? !shutOk : CONTROL === 'unposed' ? !openOk && !halfOk : shutOk && openOk && halfOk;
+  line(ok, `${name}: shut, she stopped ${shut < 0 ? `${(-shut).toFixed(2)} m short of` : `${shut.toFixed(2)} m past`} the doorway; open, ${open.toFixed(2)} m past it; half open, the leaves' solids ${(worst * 1000).toFixed(1)} mm from their drawings`);
 }
 
 console.log(`\n${CONTROL ? `CONTROL (${CONTROL}): ` : ''}${failures} failing`);

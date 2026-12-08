@@ -102,7 +102,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { InteractZone } from '../interact';
 import { softMaterial } from './parts';
 import { LiftAlcove } from '../lift/LiftAlcove';
-import { markSolid, registerMarkedSolids } from './solidMarks';
+import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
 import {
   BALL_PIT_RADIUS,
   LIFT_CAR_X,
@@ -894,10 +894,12 @@ export class Building implements GameSystem {
       // The car's floor plate is the floor of the lift (`LIFT_PIT`): the
       // storey's slab stops round it, so without it she would stand on air
       // (#891). The car does not travel — the lift is a portal — so it is a
-      // static solid; the doors slide and are left to step 5.
+      // static solid; the doors slide, each leaf a moving solid posed by its
+      // own drawing (the hotel's own reasoning, `fitLiftAlcove`).
       const carFloor = alcove.root.getObjectByName('lift-car-floor');
       if (!carFloor) throw new Error('Building: the lift car has no lift-car-floor');
       markSolid(carFloor, 'box', 'castle lift car floor');
+      for (const leaf of alcove.leaves) markMoving(leaf, 'box', 'castle lift door');
     });
 
     // Off until the player is actually indoors under a ceiling (see `update`);

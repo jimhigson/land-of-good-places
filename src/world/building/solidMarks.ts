@@ -1,5 +1,5 @@
 import type { InstancedMesh, Object3D } from 'three';
-import type { Physics, Solid, SolidShape } from '../../physics/Physics';
+import type { Mover, Physics, Solid, SolidShape } from '../../physics/Physics';
 
 /**
  * **Which of the castle's drawn parts are solid, said where each is drawn** (#891).
@@ -23,8 +23,11 @@ interface SolidMark {
   readonly what: string;
   /** For an instanced mesh: which instances, one solid each (all when absent). */
   readonly instances?: readonly number[] | 'all';
-  /** What it became, once registered. */
+  /** A part that moves (a lift's sliding leaf): one solid posed by its own drawing at every step. */
+  readonly moving?: true;
+  /** What it became, once registered (empty for a moving part, which became {@link mover}). */
   solids: Solid[] | null;
+  mover?: Mover;
 }
 
 const KEY = 'solidMark';
@@ -32,6 +35,17 @@ const KEY = 'solidMark';
 /** Marks `drawn` (a mesh, or a group and everything in it) solid as `shape`. Returns it. */
 export function markSolid<T extends Object3D>(drawn: T, shape: SolidShape, what: string): T {
   const mark: SolidMark = { shape, what, solids: null };
+  drawn.userData[KEY] = mark;
+  return drawn;
+}
+
+/**
+ * Marks `drawn`, a part that moves, solid as `shape` wherever it has moved
+ * to: registered as one moving solid, posed by its own matrix at every step
+ * (`Physics.movingSolid`) — a lift's sliding leaf. Returns it.
+ */
+export function markMoving<T extends Object3D>(drawn: T, shape: SolidShape, what: string): T {
+  const mark: SolidMark = { shape, what, moving: true, solids: null };
   drawn.userData[KEY] = mark;
   return drawn;
 }
@@ -54,7 +68,11 @@ export function registerMarkedSolids(physics: Physics, root: Object3D): number {
     const mark = object.userData[KEY] as SolidMark | undefined;
     if (mark) {
       if (mark.solids === null) {
-        if (mark.instances !== undefined) {
+        if (mark.moving) {
+          mark.mover = physics.movingSolid(object, mark.shape, mark.what);
+          mark.solids = [];
+          added += 1;
+        } else if (mark.instances !== undefined) {
           const mesh = object as InstancedMesh;
           mark.solids = physics.solidInstances(mesh, mark.shape, mark.what, mark.instances === 'all' ? undefined : mark.instances);
         } else {

@@ -26,9 +26,11 @@
  *    starts must come out `through`, `past old edge` or `under`.
  * 3. **Doorways** — every doorway, five offsets across it: partition doors
  *    both ways to `DOORWAY_THROUGH_DEPTH`; outer doors into the band that
- *    takes her on (the front door, the suite's doors, every lift car). The
- *    locked suite door stops her inside its refusal band, not its portal;
- *    with the lock gone she crosses the portal.
+ *    takes her on (the front door, the suite's doors, every lift car). A
+ *    lift's doors are walked open, as the lift opens them to draw her in;
+ *    shut, they must stop her short of the wall. The locked suite door stops
+ *    her inside its refusal band, not its portal; with the lock gone she
+ *    crosses the portal.
  * 4. **Where she is asked to stand** — every interact zone in every room: a
  *    flood over the physics world from the room's way in (floor to floor up
  *    steps she can take) comes within the zone's reach. Controls: with every
@@ -512,9 +514,28 @@ if (!CONTROL) {
     }
   }
 
-  /** Walks her through `c` towards `sign` at `offset` across: how far past the wall plane she got, and whether she was ever in its band. */
+  // A lift's doors: shut across the car whenever she can walk up to them,
+  // opened by the lift as it draws her in (`HotelLift`), so walked open.
+  const alcoves = (interior as unknown as { alcoves: { room: unknown; alcove: { setOpen(open01: number): void } }[] }).alcoves;
+  const liftDoorsOpen = (c: Crossing, open: boolean): void => {
+    if (c.band !== 'lift') return;
+    const alcove = alcoves.find((a) => a.room === c.room)?.alcove;
+    if (!alcove) throw new Error(`no lift alcove for ${c.what}`);
+    alcove.setOpen(open ? 1 : 0);
+    physics.step();
+  };
+
+  /** Walks her through `c` towards `sign` at `offset` across: how far past the wall plane she got, and whether she was ever in its band. A lift's doors are opened for it. */
   let lastBlocker = 'no floor';
-  function crossing(c: Crossing, sign: 1 | -1, offset: number): { reached: number; inBand: boolean } | null {
+  function crossing(c: Crossing, sign: 1 | -1, offset: number, liftShut = false): { reached: number; inBand: boolean } | null {
+    liftDoorsOpen(c, !liftShut);
+    try {
+      return crossingAsItStands(c, sign, offset);
+    } finally {
+      liftDoorsOpen(c, false);
+    }
+  }
+  function crossingAsItStands(c: Crossing, sign: 1 | -1, offset: number): { reached: number; inBand: boolean } | null {
     const along = c.along + offset;
     for (const approach of [1.6, 1.1, 2.2, 0.8, 2.8, 3.4]) {
       const sx = c.axis === 'x' ? c.wall - sign * approach : along;
@@ -577,6 +598,13 @@ if (!CONTROL) {
     if (middle.length) problems.push(`doorway: ${c.what} could not be walked even at its middle: ${middle.join('; ')}`);
   }
   for (const line of shut) problems.push(`doorway: ${line}`);
+
+  // The lifts' doors shut: every car's middle walk must stop short of the wall.
+  for (const c of crossings.filter((c) => c.band === 'lift')) {
+    const result = crossing(c, c.out === 0 ? 1 : c.out, 0, true);
+    say(`   ${c.what}, its doors shut: she ${result ? `stops ${(-result.reached).toFixed(2)} m short of the wall plane` : 'has nowhere to start'}`);
+    if (!result || result.reached >= 0) problems.push(`${c.what}: with its doors shut she still gets ${result?.reached.toFixed(2)} m past the wall — the doors do not close the car`);
+  }
 
   {
     const door = crossings.find((c) => c.band === 'suite-portal')!;

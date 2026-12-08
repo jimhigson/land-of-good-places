@@ -3502,8 +3502,11 @@ export class HotelInterior {
     // **The car is a room that never moves** (a portal lift: `HotelLift`), so
     // its floor — the alcove's only floor, the room's slab stops at the wall —
     // its walls and its rail are solid as drawn, and so are the architrave
-    // and its sill. The sliding leaves move, and are left to the movers
-    // (#891 step 5); the dial is trim on the wall over her head.
+    // and its sill. The sliding leaves are each a moving solid, posed by its
+    // own drawing at every step: shut, they close the car whenever she can
+    // walk up to it; they part only once she is being drawn in (her body is
+    // then out of the world), and close behind her as she is stepped out.
+    // The dial is trim on the wall over her head.
     const parts = (...names: string[]): Object3D[] =>
       names.map((name) => {
         const part = alcove.root.getObjectByName(name);
@@ -3512,6 +3515,7 @@ export class HotelInterior {
       });
     this.collision.physics.solid(parts('lift-car-floor', 'lift-car', 'lift-car-rail'), 'mesh', 'hotel lift car');
     this.collision.physics.solid(parts('lift-frame', 'lift-frame-sill'), 'mesh', 'hotel lift frame');
+    for (const leaf of alcove.leaves) this.collision.physics.movingSolid(leaf, 'box', 'hotel lift door');
   }
 
   /**
