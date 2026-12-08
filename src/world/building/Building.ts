@@ -3,7 +3,7 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
 import { CylinderGeometry, Group, Mesh, Object3D, Quaternion, Vector3, type PerspectiveCamera } from 'three';
-import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
+import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, distanceToBand, type PortalBand } from '../tapSpacing';
 import { SpaceManager } from '../SpaceManager';
@@ -53,7 +53,7 @@ import { Trampoline } from './Trampoline';
 import { WalkSurfaces } from './surfaces';
 import { groundUnder } from './ground';
 import { terrainHeight } from '../terrain';
-import type { Solid } from '../../physics/Physics';
+import type { Physics, Solid } from '../../physics/Physics';
 import { buildingInteractZones } from './interactZones';
 import { dressDeck, keepOutsFor } from './dressing';
 import type { PetTableLink } from './greatHallBanquet';
@@ -114,6 +114,8 @@ import {
   BALL_PIT_Z,
   BUILDING_BASE_Y,
   CASTLE_FRAME,
+  CASTLE_WALL_HEIGHT,
+  castleToWorld,
   castleWorldY,
   worldToCastle,
   ENTRANCE_MAX_X,
@@ -1118,6 +1120,7 @@ export class Building implements GameSystem {
     registerMarkedSolids(collision.physics, this.interiorRoot);
     registerMarkedSolids(collision.physics, this.gardenRoot);
     registerMarkedSolids(collision.physics, this.ballPit.group);
+    addLobbyBackWall(collision.physics);
 
     // **No teardown hook.** `SpaceManager`'s second argument existed for the
     // castle alone, to close the stair menu and stop the stair ride before the
@@ -2719,6 +2722,40 @@ function addRideEntrances(floorGroups: readonly Group[]): void {
     roof.add(entrancePad(SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ, PALETTE.slideChute));
   }
 }
+
+/**
+ * **The back of the facade's lobby — the castle's one solid nobody draws.**
+ *
+ * The facade's front door opens on a metre and a half of lobby and then the
+ * walled, roofed courtyard, which is scenery: cross the door's band and the
+ * game takes her somewhere else entirely. But the door does not always take
+ * her — while the interior is still being fetched (`refuseDoor`), or just after
+ * the slide, while the door holds off (`SpaceManager.holdOff`) — and then
+ * nothing drawn stops her walking on into a courtyard roofed over from the
+ * camera, where she cannot be seen. This wall stops her where the old engine's
+ * lobby wall always did, 1.8 m in, across the doorway's width, from the
+ * courtyard floor to the underside of the roof deck — in the castle's own
+ * leaning frame, so it stands as the facade does. Named `(not drawn)` so the
+ * physics census can tell it from a drawing.
+ */
+function addLobbyBackWall(physics: Physics): void {
+  const halfX = (ENTRANCE_MAX_X - ENTRANCE_MIN_X) / 2 + LOBBY_WALL_HALF;
+  const halfY = (CASTLE_WALL_HEIGHT - BUILDING_SLAB) / 2;
+  const centre = castleToWorld(
+    new Vector3((ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2, halfY, BUILDING_HALF_Z - 1.8),
+    new Vector3(),
+  );
+  const q = CASTLE_FRAME.q;
+  physics.addStatic(
+    physics.R.ColliderDesc.cuboid(halfX, halfY, LOBBY_WALL_HALF)
+      .setTranslation(centre.x, centre.y, centre.z)
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
+    'castle lobby back wall (not drawn)',
+  );
+}
+
+/** Half the lobby wall's thickness, metres: the old engine's facade walls' 0.3 m. */
+const LOBBY_WALL_HALF = 0.3;
 
 function entrancePad(x: number, z: number, colour: number): Mesh {
   const pad = new Mesh(new CylinderGeometry(1.2, 1.2, 0.08, 24), softMaterial(colour, 0.6));
