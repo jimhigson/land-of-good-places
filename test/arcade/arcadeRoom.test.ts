@@ -77,7 +77,7 @@ function buildFurnished(): Room {
 
 /** Stands her at room-local `(x, z)`, on the floor. */
 function stand(room: Room, x: number, z: number): void {
-  room.body.place(ARCADE_ORIGIN_X + x, ARCADE_FLOOR_Y + 0.02, ARCADE_ORIGIN_Z + z);
+  room.body.place(ARCADE_ORIGIN_X + x, ARCADE_FLOOR_Y + 0.06, ARCADE_ORIGIN_Z + z);
 }
 
 /** One frame of her walking by `(dx, dz)` metres over `dt`, the world stepped after it as `Game.tick` steps it. */
@@ -125,14 +125,25 @@ function flooded(reached: Set<string>, x: number, z: number): boolean {
   return reached.has(`${Math.round(x / CELL)},${Math.round(z / CELL)}`);
 }
 
-/** Marches her at room-local `(x, z)` from 2.5 m on sixteen bearings at both strides; `depth` is how deep a room-local point is inside the thing. */
-function march(room: Room, x: number, z: number, near: number, depth: (x: number, z: number) => number): { fouls: string[]; stopped: number } {
+/**
+ * Marches her at room-local `(x, z)` from 2.5 m on sixteen bearings at both
+ * strides; `depth` is how deep a room-local point is inside the thing. A
+ * bearing whose start is not on the room's floor (behind a wall, out over the
+ * void) is not walked.
+ */
+function march(room: Room, x: number, z: number, near: number, depth: (x: number, z: number) => number): { fouls: string[]; stopped: number; walked: number } {
   const fouls: string[] = [];
   let stopped = 0;
+  let walked = 0;
   for (const stride of [0.05, PLAYER_LONGEST_STEP]) {
     for (let b = 0; b < 16; b += 1) {
       const bearing = (b / 16) * Math.PI * 2;
-      stand(room, x + Math.sin(bearing) * 2.5, z + Math.cos(bearing) * 2.5);
+      const sx = x + Math.sin(bearing) * 2.5;
+      const sz = z + Math.cos(bearing) * 2.5;
+      const floor = room.physics.floorBelow(room.body.shape, ARCADE_ORIGIN_X + sx, ARCADE_FLOOR_Y + 0.3, ARCADE_ORIGIN_Z + sz, 0.5, { exclude: room.body.collider });
+      if (!floor) continue;
+      walked += 1;
+      stand(room, sx, sz);
       let deepest = 0;
       let nearest = Infinity;
       for (let step = 0; step * stride < 4; step += 1) {
@@ -146,7 +157,7 @@ function march(room: Room, x: number, z: number, near: number, depth: (x: number
       if (nearest < near) stopped += 1;
     }
   }
-  return { fouls, stopped };
+  return { fouls, stopped, walked };
 }
 
 /** How deep a room-local point is inside a cabinet's footprint (0 when outside it). */
@@ -224,12 +235,14 @@ describe("the arcade's room", () => {
     const room = buildFurnished();
     const fouls: string[] = [];
     let stopped = 0;
+    let walked = 0;
     for (const slot of ARCADE_CABINET_SLOTS) {
       const run = march(room, slot.x, slot.z, 2, (x, z) => depthInCabinet(slot, x, z));
       fouls.push(...run.fouls.map((foul) => `cabinet ${slot.id} ${foul}`));
       stopped += run.stopped;
+      walked += run.walked;
     }
-    process.stderr.write(`  arcade cabinets: ${stopped} of ${ARCADE_CABINET_SLOTS.length * 32} marches came within 2 m of a cabinet's middle\n`);
+    process.stderr.write(`  arcade cabinets: ${walked} of ${ARCADE_CABINET_SLOTS.length * 32} marches started on the floor; ${stopped} came within 2 m of a cabinet's middle\n`);
     expect(stopped, 'no march got near a cabinet — this asserts nothing').toBeGreaterThan(0);
     expect(fouls).toEqual([]);
   });

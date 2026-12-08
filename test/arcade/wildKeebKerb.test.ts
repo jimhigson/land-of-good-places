@@ -92,7 +92,10 @@ function furnishedRoom(): CollisionWorld {
 
 /** How far a body `radius` round and `height` tall, stood at `(x, z)` on the floor, is inside anything solid: 0 when it is clear. */
 function depthInSolids(physics: Physics, x: number, z: number, radius: number, height: number): number {
-  const clear = (r: number): boolean => physics.standsClear({ radius: r, height }, x, ARCADE_FLOOR_Y + 0.02, z, { people: false });
+  // Stood a hand off the floor (the drawn floor's top is 2 cm over the room's
+  // level), and never shorter than it is round: a body is a capsule stood on
+  // its feet, and one squatter than its own width would reach below them.
+  const clear = (r: number): boolean => physics.standsClear({ radius: r, height: Math.max(height, 2 * r) }, x, ARCADE_FLOOR_Y + 0.1, z, { people: false });
   if (clear(radius)) return 0;
   let clearAt = radius;
   while (clearAt > 0.005 && !clear(clearAt)) clearAt -= 0.005;

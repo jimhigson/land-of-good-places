@@ -1494,7 +1494,7 @@ export function* solveExhibitShotSteps(
             if (report) report.outside += 1;
             continue;
           }
-          floorClear ??= world.physics.standsClear(EYE_FLOOR_COLUMN, eye.x, room.floorY + 0.05, eye.z, { people: false });
+          floorClear ??= world.physics.standsClear(EYE_FLOOR_COLUMN, eye.x, room.floorY + 0.1, eye.z, { people: false });
           if (!floorClear) {
             if (report) report.overSolid += 1;
             continue;
