@@ -124,6 +124,14 @@ const SETTLE = 10;
 /** A stick pointing to a side by less than this (11°) did not send her that way. */
 const SQUARE = 0.2;
 
+/**
+ * How deep into a solid her settled body has to be to count as wedged, metres:
+ * the 5 cm the old put-down rule used, kept so this count stays comparable
+ * with the ones measured before #891 (the game itself no longer has a wedge
+ * rule: her body is simply pushed out of what it overlaps).
+ */
+const WEDGE_DEPTH = 0.05;
+
 type Train = {
   distance: number;
   speed: number;
@@ -137,7 +145,6 @@ type Train = {
 export async function measureStandingCars(world: World): Promise<StandingCarFacts> {
   const { Physics } = await import('../../src/physics/Physics.ts');
   const { CharacterBody } = await import('../../src/physics/CharacterBody.ts');
-  const { WEDGE_DEPTH } = await import('../../src/world/standing.ts');
   const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
   const { PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } = await import('../../src/core/constants.ts');
   type World3 = InstanceType<typeof Physics>;
