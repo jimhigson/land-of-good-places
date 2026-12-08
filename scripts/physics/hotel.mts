@@ -190,6 +190,7 @@ function holdsHer(x: number, z: number): boolean {
     body.move(DT);
     physics.step();
   }
+  // flat-ok: the hotel's rooms are indoor spaces: flat, up is +Y
   return body.feet.y > -0.5;
 }
 
@@ -312,6 +313,7 @@ if (!CONTROL) {
       }
       holdsHer(x, z);
       const where = `${room.space} local (${lx.toFixed(2)}, ${lz.toFixed(2)})`;
+      // flat-ok: the hotel's rooms are indoor spaces: flat, up is +Y
       if (body.feet.y < -0.5) holes.push(`${where}: she fell to ${body.feet.y.toFixed(2)}`);
       else narrow.push(`${where}: held at ${body.feet.y.toFixed(2)} on ${whatOf(body.ground)}`);
     }
@@ -531,6 +533,7 @@ if (!CONTROL) {
       walk((approach + 2.4) / WALK + 0.4, c.axis === 'x' ? { x: sign, z: 0 } : { x: 0, z: sign }, null, () => {
         reached = Math.max(reached, ((c.axis === 'x' ? body.feet.x : body.feet.z) - c.wall) * sign);
         inBand ||= bands.some((band) => bandContains(band, body.feet.x, body.feet.z));
+        // flat-ok: the hotel's rooms are indoor spaces: flat, up is +Y
         return body.feet.y < -1;
       });
       return { reached, inBand };
@@ -755,6 +758,7 @@ if (!CONTROL) {
       const off = Math.hypot(body.feet.x - LOBBY.originX - last.x, body.feet.z - LOBBY.originZ - last.z);
       const line = `flight ${index}, ${first.y.toFixed(2)} → ${last.y.toFixed(2)} m: she ends at ${body.feet.y.toFixed(2)} m, ${off.toFixed(2)} m from its top`;
       climbs.push(line);
+      // flat-ok: the hotel's stairs are indoors: flat, up is +Y
       if (Math.abs(body.feet.y - last.y) > 0.15 || off > 0.5) problems.push(`stairs: ${line}`);
     }
     say(`5. the staircase: ${climbs.join('; ')}`);
@@ -827,6 +831,7 @@ if (!CONTROL) {
     towerRoot.updateWorldMatrix(true, false);
     const O = towerRoot.getWorldPosition(new Vector3());
     const q = towerRoot.getWorldQuaternion(new Quaternion());
+    // flat-ok: the tower's own +Y, turned by its own quaternion
     const U = new Vector3(0, 1, 0).applyQuaternion(q);
     const F = new Vector3(0, 0, 1).applyQuaternion(q);
     const S = new Vector3(1, 0, 0).applyQuaternion(q);
@@ -919,6 +924,7 @@ if (!CONTROL) {
       let worst: { depth: number; place: { x: number; y: number; z: number } } | null = null;
       for (const place of places) {
         if (place.x < box.min.x - PLAYER_RADIUS || place.x > box.max.x + PLAYER_RADIUS || place.z < box.min.z - PLAYER_RADIUS || place.z > box.max.z + PLAYER_RADIUS) continue;
+        // flat-ok: a prop's box inside the hotel, an indoor space: flat, up is +Y
         if (place.y > box.max.y || place.y + H < box.min.y) continue;
         for (const h of [0.15, 0.3, 0.6, 1.0, 1.4, 1.8]) {
           const fromCap = h < PLAYER_RADIUS ? PLAYER_RADIUS - h : h > H - PLAYER_RADIUS ? h - (H - PLAYER_RADIUS) : 0;
@@ -966,6 +972,7 @@ if (!CONTROL) {
       if (old) group.old += 1;
       if (depth > group.deepest) {
         group.deepest = depth;
+        // flat-ok: a prop's box inside the hotel, an indoor space, printed for the report
         group.example = `${room.space}, drawn ${box.min.y.toFixed(2)}..${box.max.y.toFixed(2)} m at (${centre.x.toFixed(2)}, ${centre.z.toFixed(2)}), ${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}; ${depth.toFixed(2)} m into her body standing at (${place.x.toFixed(2)}, ${place.y.toFixed(2)}, ${place.z.toFixed(2)})`;
       }
       groups.set(name, group);

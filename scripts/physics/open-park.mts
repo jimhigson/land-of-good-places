@@ -169,6 +169,7 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
           for (let k = 1; k <= samples; k += 1) {
             const f = k / samples;
             const x = was.x + (body.feet.x - was.x) * f;
+            // flat-ok: a point part way along her 3-D step, not a height
             const y = was.y + (body.feet.y - was.y) * f;
             const z = was.z + (body.feet.z - was.z) * f;
             if (s.depthAt(x, z, y + KID_HEIGHT / 2) <= deep) continue;

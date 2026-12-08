@@ -459,7 +459,9 @@ for (const booth of booths) {
     local.copy(body.feet).applyMatrix4(_inv);
     return Math.abs(local.x) < booth.halfX && local.z > booth.back && local.z < booth.front;
   };
+  // flat-ok: booth-local: her feet in the booth's own frame
   const inside = (): boolean => over() && local.y < 0.8;
+  // flat-ok: booth-local: her feet in the booth's own frame
   const onRoof = (): boolean => over() && local.y > 1.6;
   const centre = toWorld(booth.frame, 0, (booth.back + booth.front) / 2);
   let gotIn = 0;

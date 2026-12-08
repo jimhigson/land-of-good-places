@@ -2670,6 +2670,7 @@ export class Player implements GameSystem {
     const acrossGround = (from: RideExit, to: { x: number; y: number; z: number }): number => {
       upFor(to.x, to.y, to.z, _putDownUp);
       const dx = to.x - from.x;
+      // flat-ok: one component of a 3-D offset, laid onto the ground plane below
       const dy = to.y - from.y;
       const dz = to.z - from.z;
       const along = dx * _putDownUp.x + dy * _putDownUp.y + dz * _putDownUp.z;

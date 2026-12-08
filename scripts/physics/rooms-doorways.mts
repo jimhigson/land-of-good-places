@@ -222,6 +222,7 @@ for (const b of buildings) {
         for (const band of inside) if (bandCrossed(band, fx, fz, body.feet.x, body.feet.z)) crossedBands.add(band);
       });
       if (!body.grounded || Math.hypot(tx - body.feet.x, tz - body.feet.z) > 0.15) continue;
+      // flat-ok: the rooms are indoor spaces: flat, up is +Y
       if (Math.abs(body.feet.y - b.arrival.y) > 6) continue;
       const k = key(body.feet.x, body.feet.y, body.feet.z);
       if (seen.has(k)) continue;

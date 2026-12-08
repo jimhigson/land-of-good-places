@@ -258,6 +258,12 @@ export class CharacterBody {
         ground = this.grounded ? this.groundHit() : null;
       }
     }
+    // **Grounded is something under her.** The controller calls any contact
+    // whose normal leans up by a thousandth "ground", and a wall stood on its
+    // own up leans that far towards anyone further in than it is (up turns
+    // with the planet): she was grounded against the park's edge every frame,
+    // and jumped up its face. Her footing sweep never meets a wall's side.
+    if (this.grounded && !ground) this.grounded = false;
     this.supported = this.grounded || this.touchedFromBelow();
     // Keep what you moved, along up. Something under her that slowed a fall
     // (a steep side she slides down, the ground) sets her fall to what she
@@ -293,6 +299,7 @@ export class CharacterBody {
     let top = -Infinity;
     if (ground) {
       const w = ground.witness1;
+      // flat-ok: a 3-D offset along her own up
       top = (w.x - s.x) * up.x + (w.y - s.y) * up.y + (w.z - s.z) * up.z;
     }
     const n = this.controller.numComputedCollisions();
@@ -301,6 +308,7 @@ export class CharacterBody {
       if (!c) continue;
       if (c.normal1.x * up.x + c.normal1.y * up.y + c.normal1.z * up.z <= LIFTS) continue;
       const w = c.witness1;
+      // flat-ok: a 3-D offset along her own up
       top = Math.max(top, (w.x - s.x) * up.x + (w.y - s.y) * up.y + (w.z - s.z) * up.z);
     }
     return top === -Infinity ? Infinity : top;

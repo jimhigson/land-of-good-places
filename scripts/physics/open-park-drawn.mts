@@ -215,6 +215,7 @@ for (const { kind, is } of KINDS) {
           const to = body.collider.translation();
           middle.set(to.x, to.y, to.z);
           const q = body.collider.rotation();
+          // flat-ok: her capsule's own axis, turned by her own rotation
           up.set(0, 1, 0).applyQuaternion({ x: q.x, y: q.y, z: q.z, w: q.w } as never);
           const g = gap(middle, post);
           if (g < worst) {

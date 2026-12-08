@@ -49,6 +49,7 @@ const { PLAYER_RADIUS, INTERIOR_HALF_X, INTERIOR_HALF_Z } = await import('../../
 const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
 const { upFor } = await import('../../src/world/up.ts');
 const { CASTLE_FLOORS, CASTLE_MALL, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } = await import('../../src/world/building/floors.ts');
+const { planterRing, PLANTER_RADIUS } = await import('../../src/world/building/dressing.ts');
 const layout = await import('../../src/world/building/layout.ts');
 const { keepOutsFor } = await import('../../src/world/building/dressing.ts');
 const { greatHallSeats } = await import('../../src/world/building/castleFurniture.ts');
@@ -127,9 +128,18 @@ const doorways: Doorway[] = [];
 {
   const f = CASTLE_MALL;
   const z0 = INTERIOR_HALF_Z;
+  // Each lane's inner end where she can stand: one of the roundel's planters
+  // stands on the middle lane's 3 m mark, solid to 0.7 m — over her step, as
+  // it always was — so an end comes doorward until her body clears them all.
+  const ring = planterRing(f.index);
+  const innerZ = (x: number): number => {
+    let z = z0 - 3;
+    while (ring.some((p) => Math.hypot(p.x - x, p.z - z) < PLANTER_RADIUS + PLAYER_RADIUS + 0.05)) z += 0.1;
+    return z;
+  };
   doorways.push({
     name: "the mall's front door, onto its porch",
-    lanes: [-2, 0, 2].map((x) => ({ from: [floorX(f, x), floorZ(f, z0 - 3)] as const, to: [floorX(f, x), floorZ(f, z0 + 2.4)] as const })),
+    lanes: [-2, 0, 2].map((x) => ({ from: [floorX(f, x), floorZ(f, innerZ(x))] as const, to: [floorX(f, x), floorZ(f, z0 + 2.4)] as const })),
     over: BASE,
     twoWay: true,
     shut: { x: floorX(f, 0), y: BASE, z: floorZ(f, z0), hx: 4, hz: 0.15 },
@@ -385,6 +395,7 @@ function listThrough(s: { kind: string; centreX: number; centreZ: number; reach:
   const mid = { x: body.feet.x, y: body.feet.y + KID_HEIGHT / 2, z: body.feet.z };
   const near = physics.world.projectPoint(mid, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
   const nearest = near
+    // flat-ok: a 3-D distance to the nearest solid, not a height
     ? `nearest drawn solid at her middle: ${physics.infoOf(near.collider)?.what ?? '(unlabelled)'}, ${Math.hypot(near.point.x - mid.x, near.point.y - mid.y, near.point.z - mid.z).toFixed(2)} m off at (${near.point.x.toFixed(2)}, ${near.point.y.toFixed(2)}, ${near.point.z.toFixed(2)})`
     : 'no drawn solid anywhere';
   const under = physics.world.castRay(new R.Ray({ x: body.feet.x, y: body.feet.y + 0.3, z: body.feet.z }, { x: 0, y: -1, z: 0 }), 1, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);

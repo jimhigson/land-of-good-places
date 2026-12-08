@@ -47,11 +47,45 @@ const DT = 1 / 60;
 const p = player.position;
 const report = (label: string) => console.log(`${label.padEnd(28)} (${p.x.toFixed(2)}, ${p.y.toFixed(3)}, ${p.z.toFixed(2)}) altitude ${altitudeAt(p.x, p.y, p.z).toFixed(3)} airborne ${player.isAirborne}`);
 
-player.teleport(0, 0, 0);
+// 1. Walk 3 s along +X over open ground: from the first spot on a ring round
+// the plaza where her body, swept 25 m along +X a step's height up, meets
+// nothing but the ground. (The park's middle is the fountain, solid since
+// #891, so a walk from (0, 0) measured the basin wall.)
+const R = physics.R;
+physics.stepWorld();
+let open: { x: number; z: number } | null = null;
+for (let i = 0; i < 72 && !open; i += 1) {
+  const a = (i / 72) * Math.PI * 2;
+  const x = Math.cos(a) * 25;
+  const z = Math.sin(a) * 25;
+  const y = terrainHeight(x, z) + 0.65 + 1.06;
+  const hit = physics.world.castShape(
+    { x, y, z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 1, y: 0, z: 0 }, new R.Capsule(0.44, 0.62), 0, 25, true,
+    R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined,
+    (c) => physics.infoOf(c)?.what !== 'ground' && !/^(child|companion): /.test(physics.infoOf(c)?.what ?? ''),
+  );
+  if (hit) continue;
+  // …and open sky over it, for the hop: her body swept 2 m straight up.
+  const overhead = physics.world.castShape(
+    { x, y, z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 1, z: 0 }, new R.Capsule(0.44, 0.62), 0, 2, true,
+    R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined,
+    (c) => physics.infoOf(c)?.what !== 'ground',
+  );
+  if (!overhead) open = { x, z };
+}
+if (!open) throw new Error('no clear 25 m run along +x, open overhead, from the ring round the plaza');
+player.teleport(open.x, open.z, Math.PI / 2);
 for (let i = 0; i < 30; i += 1) step(DT, 0, 0);
-report('stood at (0, 0)');
+report(`stood at (${open.x.toFixed(1)}, ${open.z.toFixed(1)})`);
 
-// 1. Walk 3 s along +X over open ground.
+// 2. A hop on the spot, there: open sky over her.
+const base = altitudeAt(p.x, p.y, p.z);
+let apex = 0;
+step(DT, 0, 0, true);
+for (let i = 0; i < 90; i += 1) { step(DT, 0, 0); apex = Math.max(apex, altitudeAt(p.x, p.y, p.z) - base); }
+report('after a hop');
+console.log(`  apex ${apex.toFixed(3)} m (the game's jump: ${JUMP_APEX_HEIGHT.toFixed(3)} m)`);
+
 const x0 = p.x;
 let maxAlt = -Infinity, minAlt = Infinity;
 for (let i = 0; i < 180; i += 1) {
@@ -62,14 +96,6 @@ for (let i = 0; i < 180; i += 1) {
 report('walked 3 s along +x');
 console.log(`  distance ${(p.x - x0).toFixed(2)} m (walk speed ${PLAYER_MAX_SPEED} m/s → ~${(PLAYER_MAX_SPEED * 3).toFixed(1)} m); altitude over terrain while walking ${minAlt.toFixed(3)}..${maxAlt.toFixed(3)}`);
 
-// 2. A hop on the spot.
-for (let i = 0; i < 30; i += 1) step(DT, 0, 0);
-const base = altitudeAt(p.x, p.y, p.z);
-let apex = 0;
-step(DT, 0, 0, true);
-for (let i = 0; i < 90; i += 1) { step(DT, 0, 0); apex = Math.max(apex, altitudeAt(p.x, p.y, p.z) - base); }
-report('after a hop');
-console.log(`  apex ${apex.toFixed(3)} m (the game's jump: ${JUMP_APEX_HEIGHT.toFixed(3)} m)`);
 
 // 3. Walk at the boundary wall from inside the park, along the first pillar's bearing.
 let wall: { x: number; z: number } | null = null;

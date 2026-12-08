@@ -46,6 +46,7 @@ physics.world.forEachCollider((c) => {
   const was = before.get(c.handle);
   if (!was) return;
   const t = c.translation();
+  // flat-ok: a 3-D distance a collider moved, not a height
   if (Math.hypot(t.x - was.x, t.y - was.y, t.z - was.z) > 1e-6) moved += 1;
 });
 for (const handle of before.keys()) if (!physics.world.getCollider(handle)) missing += 1;

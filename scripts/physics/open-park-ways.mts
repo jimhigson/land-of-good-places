@@ -42,6 +42,13 @@ const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 const R = physics.R;
 physics.flush();
+// People are not what this measures: the crowd stands where the park put
+// it, and a child on a bridge's crown blocks a walk over it (Rosa, seed 5).
+physics.world.forEachCollider((c) => {
+  const what = physics.infoOf(c)?.what ?? '';
+  if (what.startsWith('child: ') || what.startsWith('companion: ')) c.setEnabled(false);
+});
+physics.stepWorld();
 const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'walker');
 
 const train = park.world.train;

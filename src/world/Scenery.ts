@@ -744,6 +744,7 @@ function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedM
   const cross = (p: Vector3, q: Vector3, rp: number, rq: number): void => {
     if (rp <= top === rq <= top) return;
     const t = (top - rp) / (rq - rp);
+    // flat-ok: a point part way along a 3-D edge, cut at a planet radius
     points.push(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t);
   };
   for (const { mesh, row } of blobs) {

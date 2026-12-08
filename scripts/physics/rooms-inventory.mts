@@ -28,6 +28,7 @@ for (const [name, root] of roots) {
       const g = o.geometry;
       const tris = (g.index ? g.index.count : g.getAttribute('position').count) / 3;
       const box = new Box3().setFromObject(o);
+      // flat-ok: a mesh's box printed for an inventory; nothing is decided by it
       line += ` tris ${tris}${o instanceof InstancedMesh ? ` x${o.count}` : ''} box (${box.min.x.toFixed(1)},${box.min.y.toFixed(2)},${box.min.z.toFixed(1)})..(${box.max.x.toFixed(1)},${box.max.y.toFixed(2)},${box.max.z.toFixed(1)})`;
     }
     console.log(line);
