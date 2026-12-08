@@ -17,4 +17,16 @@ Fixed (all pushed):
 Left (not mine): pets nap/#602/#605/pet-bed probes (NavGrid/pets), probe 33 pen control (pen escape: body agent; also
 probes 31/33 read `world.building.surfaces.sample` and `playerNavGrid` — blind to the hotel's floors: NavGrid port).
 
-## Library / castle — see below (updated at checkpoints)
+## check:doorframes (98 s)
+Castle edge lanes: not a missing wall — the castle's posts are 0.62 m wide (= her radius) and the drawn wall is drawn
+back by that width, so "frame out" left nothing between the gap edge and the wall (lanes to the gap edge pass). The
+baseline now stands each post's drawn box where the wall's end was (all four rooms; 206/207/253/940 lanes kept, 0 lost;
+control narrower frame still loses 38/30/38/46). Remaining red: castle 6 of 156 jumps change (lane 0.4 only): framed
+apex is capped at 1.37 m = lintel 3.50 − KID_HEIGHT 2.12, frameless reaches 1.40–1.45 > the formula's 1.28 m: engine
+bug (1) residual (airborne step at the porch sill), NOT worked around.
+
+## Library: check:library runs to a throw at 48 s (not 59 min)
+The 59 min was the old-engine Player/kids; now 48 s to `settle` throwing (owl waits for a pet). 40 clauses red; triage in report.
+
+## castle.mts §3
+Retargeted on physics colliders (castlePieces/boundsOf), 32 bearings (turret teeth), coverage on stderr.

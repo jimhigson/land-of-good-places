@@ -41,7 +41,8 @@
  * `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/physics/castle.mts`
  */
 import '../headless-canvas.mjs';
-import { Vector3 } from 'three';
+import { Box3, Quaternion, Vector3 } from 'three';
+import type { Collider } from '@dimforge/rapier3d-compat';
 import { buildHeadlessPark, quietly } from '../park-harness.mts';
 
 const park = quietly(() => buildHeadlessPark());
@@ -409,11 +410,76 @@ function clearAt(x: number, y: number, z: number): boolean {
 const LIST = process.argv.includes('--list');
 
 /**
+ * **A castle solid, measured off the physics world** (#891): its collider's
+ * own bounds in the world — the old engine's `reach`, `topAt` and `baseAt`
+ * were figures a registration carried, and a registered figure is exactly
+ * what could disagree with the drawing. A hull or a mesh is built in world
+ * coordinates with its collider at the origin, so its place is its vertices'
+ * (`translation()` alone puts every one at (0, 0, 0)).
+ */
+interface Piece {
+  readonly collider: Collider;
+  readonly what: string;
+  readonly box: Box3;
+  readonly centre: Vector3;
+  /** Half the longer plan side: how far from its middle a walk starts. */
+  readonly reach: number;
+}
+
+function boundsOf(c: Collider): Box3 {
+  const at = c.translation();
+  const r = c.rotation();
+  const turn = new Quaternion(r.x, r.y, r.z, r.w);
+  const origin = new Vector3(at.x, at.y, at.z);
+  const box = new Box3();
+  const vertices = (c.shape as { vertices?: Float32Array }).vertices;
+  if (vertices && vertices.length >= 3) {
+    for (let i = 0; i < vertices.length; i += 3) box.expandByPoint(new Vector3(vertices[i], vertices[i + 1], vertices[i + 2]).applyQuaternion(turn).add(origin));
+    return box;
+  }
+  const half = (c.shape as { halfExtents?: { x: number; y: number; z: number } }).halfExtents;
+  if (half) {
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) box.expandByPoint(new Vector3(sx * half.x, sy * half.y, sz * half.z).applyQuaternion(turn).add(origin));
+    return box;
+  }
+  const radius = (c.shape as { radius?: number }).radius ?? 0;
+  const halfHeight = (c.shape as { halfHeight?: number }).halfHeight ?? radius;
+  return box.set(new Vector3(origin.x - radius, origin.y - halfHeight, origin.z - radius), new Vector3(origin.x + radius, origin.y + halfHeight, origin.z + radius));
+}
+
+/** A solid she is meant to walk **in** — through its middle, by design: the entrance arch is a passage. */
+const PASSAGES = new Set(['castle entrance arch']);
+/** A piece longer than this in plan is a wall or a roof, walked by the castle's other checks (benches, towers, hall, doorways), not "a thing in the way". */
+const COMPACT = 12;
+
+/** Every static castle solid a walk at its middle can be asked of, off the physics world; and what was left out, and why. */
+function castlePieces(): { pieces: Piece[]; skipped: Map<string, number> } {
+  const pieces: Piece[] = [];
+  const skipped = new Map<string, number>();
+  const skip = (why: string): void => void skipped.set(why, (skipped.get(why) ?? 0) + 1);
+  physics.world.forEachCollider((c) => {
+    const info = physics.infoOf(c);
+    if (!info || info.owner !== 'castle') return;
+    if (FLOOR_KINDS.has(info.what)) return;
+    if (info.what === 'slide leg') return skip("the slide's legs (the park's)");
+    if (info.what.includes('(not drawn)')) return skip('undrawn solids');
+    if (physics.moverOf(c)) return skip('movers (the lift doors, the trampoline pad)');
+    if (PASSAGES.has(info.what)) return skip('passages (the entrance arch)');
+    const box = boundsOf(c);
+    const size = box.getSize(new Vector3());
+    if (Math.max(size.x, size.z) > COMPACT) return skip(`over ${COMPACT} m long in plan (walls, roofs)`);
+    if (size.y < 0.2) return skip('under 0.2 m tall');
+    pieces.push({ collider: c, what: info.what, box, centre: box.getCenter(new Vector3()), reach: Math.max(size.x, size.z) / 2 });
+  });
+  return { pieces, skipped };
+}
+
+/**
  * For `--list`: one line per walk that went through, with where the nearest
  * drawn solid actually is at her middle — the question that separates "not
  * made yet" from "drawn somewhere else than the old footprint said".
  */
-function listThrough(s: { kind: string; centreX: number; centreZ: number; reach: number; shearX: number; shearZ: number; topAt(x: number, z: number): number; baseAt(x: number, z: number): number }, sx: number, sz: number, floor: number): void {
+function listThrough(s: Piece, sx: number, sz: number, floor: number): void {
   const mid = { x: body.feet.x, y: body.feet.y + KID_HEIGHT / 2, z: body.feet.z };
   const near = physics.world.projectPoint(mid, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
   const nearest = near
@@ -423,9 +489,8 @@ function listThrough(s: { kind: string; centreX: number; centreZ: number; reach:
   const under = physics.world.castRay(new R.Ray({ x: body.feet.x, y: body.feet.y + 0.3, z: body.feet.z }, { x: 0, y: -1, z: 0 }), 1, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
   const standing = under ? `standing on ${physics.infoOf(under.collider)?.what ?? '(unlabelled)'}` : 'standing on nothing';
   say(
-    `    through: ${standing}; ${s.kind} c (${s.centreX.toFixed(2)}, ${s.centreZ.toFixed(2)}) r ${s.reach.toFixed(2)} top ${s.topAt(s.centreX, s.centreZ).toFixed(2)} base ${s.baseAt(s.centreX, s.centreZ).toFixed(2)} shear (${s.shearX.toFixed(3)}, ${s.shearZ.toFixed(3)}); ` +
-      `from (${sx.toFixed(2)}, ${floor.toFixed(2)}, ${sz.toFixed(2)}) to feet (${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)}, ${body.feet.z.toFixed(2)}), ` +
-      `${(s.topAt(body.feet.x, body.feet.z) - body.feet.y).toFixed(2)} m under its top there; ${nearest}`,
+    `    through: ${standing}; ${s.what} c (${s.centre.x.toFixed(2)}, ${s.centre.z.toFixed(2)}) r ${s.reach.toFixed(2)} top ${s.box.max.y.toFixed(2)} base ${s.box.min.y.toFixed(2)}; ` +
+      `from (${sx.toFixed(2)}, ${floor.toFixed(2)}, ${sz.toFixed(2)}) to feet (${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)}, ${body.feet.z.toFixed(2)}); ${nearest}`,
   );
 }
 
@@ -458,18 +523,27 @@ function blockedBy(dx: number, dz: number): string {
  */
 const START_LIFT = 0.15;
 
-/** The march's walk (`marches.mts`), at every static castle solid the old engine knows. */
+/**
+ * **Bearings a piece is walked at.** A round thing like a turret hides a gap
+ * from a few bearings: `check:benches` proved its turret walk green with the
+ * turrets' solids dropped at 16 bearings, and a 32-bearing walk reached 0.02 m
+ * of a turret's middle. So every piece is walked on 32.
+ */
+const BEARINGS = 32;
+
+/** The march's walk (`marches.mts`), at every static castle solid the physics world holds. */
 function march(list = false): Walked {
   const out: Walked = { through: 0, stopped: 0, onto: 0, under: 0, noFloor: 0, noFloorAtAll: 0, noClearStart: 0, walks: 0, byKind: new Map(), stoppedBy: new Map() };
-  park.world.collision.forEachSolid((s) => {
-    // The slide's legs are the park's (`world/slide/`), registered while the castle was being built.
-    if (s.moving || s.owner !== 'castle' || s.kind === 'slide leg') return;
-    const cx = s.centreX;
-    const cz = s.centreZ;
-    const base = s.baseAt(cx, cz);
-    const top = s.topAt(cx, cz);
-    for (let b = 0; b < 8; b += 1) {
-      const a = (b / 8) * Math.PI * 2 + 0.1;
+  const { pieces } = castlePieces();
+  for (const s of pieces) {
+    const cx = s.centre.x;
+    const cz = s.centre.z;
+    const base = s.box.min.y;
+    const top = s.box.max.y;
+    const inside = (x: number, y: number, z: number): number =>
+      y < base - 0.05 || y > top ? -1 : Math.min(s.box.max.x - x, x - s.box.min.x, s.box.max.z - z, z - s.box.min.z);
+    for (let b = 0; b < BEARINGS; b += 1) {
+      const a = (b / BEARINGS) * Math.PI * 2 + 0.1;
       out.walks += 1;
       let walked = false;
       let anyFloorFarDown = false;
@@ -496,18 +570,17 @@ function march(list = false): Walked {
           body.velocity.set((dx / d) * WALK, 0, (dz / d) * WALK);
           body.move(DT);
           physics.step();
-          // Well into the footprint — or, for a footprint too thin to be 0.25 m
+          // Well into the piece's bounds — or, for one too thin to be 0.25 m
           // into anywhere (a throne's back, a shop's counter, a log pile seen
           // end on), at its very middle. Without the second, a thin solid can
           // never come out "through", and its "stopped" means nothing: the
           // control found 19 such walks reaching the middle of nothing.
-          const depth = s.depthAt(body.feet.x, body.feet.z, body.feet.y + KID_HEIGHT / 2);
+          const depth = inside(body.feet.x, body.feet.y + KID_HEIGHT / 2, body.feet.z);
           const atMiddle = depth > 0 && Math.hypot(body.feet.x - cx, body.feet.z - cz) < 0.2;
           if (depth > 0.25 || atMiddle) {
-            if (body.feet.y >= s.topAt(body.feet.x, body.feet.z) - 0.1) outcome = 'onto';
-            // A banded solid (a lintel, the roof deck seen from the steps under
-            // it) is only "through" if her body is in its band, not under it.
-            else if (!s.banded || body.feet.y + KID_HEIGHT > s.baseAt(body.feet.x, body.feet.z) + 0.05) outcome = 'through';
+            if (body.feet.y >= top - 0.1) outcome = 'onto';
+            // Over her head: only "through" if her body is in its band, not under it.
+            else if (body.feet.y + KID_HEIGHT > base + 0.05 || base - floor < 0.3) outcome = 'through';
             else outcome = 'under';
             if (outcome === 'through') {
               if (list) listThrough(s, sx, sz, floor);
@@ -516,9 +589,9 @@ function march(list = false): Walked {
           }
         }
         out[outcome] += 1;
-        const tally = out.byKind.get(s.kind) ?? [0, 0, 0, 0, 0];
+        const tally = out.byKind.get(s.what) ?? [0, 0, 0, 0, 0];
         tally[outcome === 'stopped' ? 0 : outcome === 'onto' ? 1 : outcome === 'through' ? 2 : 3] += 1;
-        out.byKind.set(s.kind, tally);
+        out.byKind.set(s.what, tally);
         if (outcome === 'stopped') {
           const by = blockedBy(cx - body.feet.x, cz - body.feet.z);
           out.stoppedBy.set(by, (out.stoppedBy.get(by) ?? 0) + 1);
@@ -527,19 +600,26 @@ function march(list = false): Walked {
         break;
       }
       if (!walked) {
-        const tally = out.byKind.get(s.kind) ?? [0, 0, 0, 0, 0];
+        const tally = out.byKind.get(s.what) ?? [0, 0, 0, 0, 0];
         tally[4] += 1;
-        out.byKind.set(s.kind, tally);
+        out.byKind.set(s.what, tally);
         if (blockedStart) out.noClearStart += 1;
         else if (anyFloorFarDown) out.noFloor += 1;
         else out.noFloorAtAll += 1;
       }
     }
-  });
+  }
   return out;
 }
 
 say('\n3. the march at the castle, and its control with the floors kept');
+const covered = castlePieces();
+// Said on every run, on stderr, so a measure that has stopped covering something says so (CLAUDE.md).
+process.stderr.write(
+  `  3. covers ${covered.pieces.length} castle solid(s) in ${new Set(covered.pieces.map((p) => p.what)).size} kind(s), ${BEARINGS} bearings each; ` +
+    `NOT covered: ${[...covered.skipped].map(([why, n]) => `${n} ${why}`).join('; ')}\n`,
+);
+if (covered.pieces.length < 50) fail(`ASSERTS NOTHING: only ${covered.pieces.length} castle solids to walk at`);
 const real = march(LIST);
 say(
   `  real: ${real.walks} walks — stopped ${real.stopped}, onto ${real.onto}, through ${real.through}, under a band ${real.under}; ` +
