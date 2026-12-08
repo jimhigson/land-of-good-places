@@ -146,6 +146,9 @@ const _scale = /* @__PURE__ */ new Vector3();
  */
 const MAX_STEP = 1 / 20;
 
+/** How high over the park {@link Physics.groundClear} looks down for the ground from: over everything built. */
+const GROUND_ASK_FROM = 1000;
+
 export class Physics {
   readonly R: Rapier;
   readonly world: RAPIER_NS.World;
@@ -549,6 +552,68 @@ export class Physics {
     if (!hit) return null;
     const t = hit.timeOfImpact;
     return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t, collider: hit.collider };
+  }
+
+  /** The columns {@link groundClear} asks with, by size. */
+  private readonly columns = new Map<string, RAPIER_NS.Cylinder>();
+
+  /**
+   * **Is the ground clear here?** Nothing but the ground itself in a column
+   * `radius` round, standing on the ground at `(x, z)` and `height` tall
+   * along up: what a placement asks before it builds something on the ground,
+   * or sends somebody to stand there. The ground is the park's drawn terrain
+   * (`'ground'`); any other floor on it (a deck, a platform, a bridge's ramp)
+   * is something built there, and is in the way. No ground under `(x, z)` is
+   * not clear. People are not in the way unless asked (`people: true`);
+   * triggers never are.
+   *
+   * A solid made of its own triangles (`'mesh'`) is in the way only where the
+   * column meets them: a column wholly inside a hollow shell reads clear, so a
+   * placement keeps out of buildings by their ground claims, as it always has.
+   */
+  groundClear(x: number, z: number, radius: number, height: number, asking: Asking = {}): boolean {
+    this.flush();
+    const R = this.R;
+    const isGround = (c: Collider): boolean => this.info.get(c.handle)?.what === 'ground';
+    // Plumb down onto the ground at (x, z): a ray along -up from far over it
+    // would land on a different (x, z), the up turning with the planet.
+    const ground = this.world.castRay(
+      new R.Ray({ x, y: GROUND_ASK_FROM, z }, { x: 0, y: -1, z: 0 }),
+      2 * GROUND_ASK_FROM,
+      true,
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      isGround,
+    );
+    if (!ground) return false;
+    const y = GROUND_ASK_FROM - ground.timeOfImpact;
+    const up = upFor(x, y, z, _askUp);
+    _askFrom.set(x, y, z).addScaledVector(up, height / 2);
+    _askTurn.setFromUnitVectors(_Y, up);
+    const key = `${radius}:${height}`;
+    let column = this.columns.get(key);
+    if (!column) {
+      column = new R.Cylinder(height / 2, radius);
+      this.columns.set(key, column);
+    }
+    let clear = true;
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      column,
+      () => {
+        clear = false;
+        return false;
+      },
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === true ? undefined : ASK_PAST_PEOPLE,
+      asking.exclude ?? undefined,
+      undefined,
+      (c) => !isGround(c),
+    );
+    return clear;
   }
 
   /** Frees the engine's memory. The world cannot be used afterwards. */
