@@ -27,7 +27,9 @@ import {
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/mathUtils';
 import { grassTexture, pinkStoneTexture } from '../core/textures';
-import { placeOnSphere, terrainHeight, yAtAltitude } from './terrain';
+import { placeOnSphere, terrainHeight, tiltToSphere, yAtAltitude } from './terrain';
+import { cutRoundHole, type GroundMesh } from './groundHole';
+import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
 import { buildPaths } from './pathGraph';
 import type { CollisionWorld } from './Collision';
 import { BOUNDARY_WALL_COLLISION_HALF } from './boundary';
@@ -95,36 +97,25 @@ export class Garden {
 function buildTerrain(): Mesh {
   const rings = TERRAIN_SEGMENTS;
   const segments = 128;
-  const vertexCount = (rings + 1) * (segments + 1);
 
-  const positions = new Float32Array(vertexCount * 3);
-  const uvs = new Float32Array(vertexCount * 2);
-  const colours = new Float32Array(vertexCount * 3);
-  const indices: number[] = [];
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colours: number[] = [];
 
   const tint = new Color();
   const grass = new Color(PALETTE.grass);
   const grassLight = new Color(PALETTE.grassLight);
   const grassDark = new Color(PALETTE.grassDark);
 
-  for (let ring = 0; ring <= rings; ring += 1) {
-    // Squared distribution puts more detail where the player actually walks.
-    const radius = Math.pow(ring / rings, 1.35) * terrainEdgeRadius();
-    for (let segment = 0; segment <= segments; segment += 1) {
-      const index = ring * (segments + 1) + segment;
-      const angle = (segment / segments) * Math.PI * 2;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      const height = terrainHeight(x, z);
-
-      positions[index * 3] = x;
-      positions[index * 3 + 1] = height;
-      positions[index * 3 + 2] = z;
+  const ground: GroundMesh = {
+    positions,
+    indices: [],
+    addVertex(x, height, z) {
+      positions.push(x, height, z);
 
       // UVs come from world position so the grass tiles at a constant scale
       // instead of smearing out towards the rim.
-      uvs[index * 2] = x / GRASS_TILE_METRES;
-      uvs[index * 2 + 1] = z / GRASS_TILE_METRES;
+      uvs.push(x / GRASS_TILE_METRES, z / GRASS_TILE_METRES);
 
       // High ground catches more light, hollows read cooler and darker.
       const t = height / (TERRAIN_HEIGHT_SCALE * 1.3);
@@ -133,9 +124,19 @@ function buildTerrain(): Mesh {
 
       // A slow wobble breaks up the regularity of the sine hills.
       const wobble = 0.94 + 0.12 * Math.sin(x * 0.31 + z * 0.27);
-      colours[index * 3] = tint.r * wobble;
-      colours[index * 3 + 1] = tint.g * wobble;
-      colours[index * 3 + 2] = tint.b * wobble;
+      colours.push(tint.r * wobble, tint.g * wobble, tint.b * wobble);
+      return positions.length / 3 - 1;
+    },
+  };
+
+  for (let ring = 0; ring <= rings; ring += 1) {
+    // Squared distribution puts more detail where the player actually walks.
+    const radius = Math.pow(ring / rings, 1.35) * terrainEdgeRadius();
+    for (let segment = 0; segment <= segments; segment += 1) {
+      const angle = (segment / segments) * Math.PI * 2;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      ground.addVertex(x, terrainHeight(x, z), z);
     }
   }
 
@@ -146,15 +147,23 @@ function buildTerrain(): Mesh {
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      indices.push(a, b, c, b, d, c);
+      ground.indices.push(a, b, c, b, d, c);
     }
   }
 
+  // The ball pit is sunk into the ground: the grass stops at its bowl's wall,
+  // so she wades down onto its floor rather than walking over grass drawn
+  // through the balls (her floor is the ground she sees, #891).
+  // Its frame is the plot's (`AnchorPlots`: stood on the sphere at its foot).
+  const pitFoot = new Vector3(BALL_PIT_X, terrainHeight(BALL_PIT_X, BALL_PIT_Z), BALL_PIT_Z);
+  const pitFrame = tiltToSphere(pitFoot.x, pitFoot.y, pitFoot.z);
+  cutRoundHole(ground, pitFoot, pitFrame, BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, terrainHeight);
+
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
-  geometry.setAttribute('color', new BufferAttribute(colours, 3));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setAttribute('color', new BufferAttribute(new Float32Array(colours), 3));
+  geometry.setIndex(ground.indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
 

@@ -1752,5 +1752,17 @@ export function shopForecourtRegion(unit: ShopUnitDefinition): RectRegion {
 export const BALL_PIT_RADIUS = 6;
 /** How far the pit floor sits below the surrounding grass. */
 export const BALL_PIT_DEPTH = 0.5;
+/**
+ * The bowl's wall: a cone round the pit, from its foot on the floor to its
+ * top over the grass, drawn as a polygon of this many sides. It widens to its
+ * foot, which is also the floor's edge and where the drawn grass stops
+ * (`Garden.ts`, `cutRoundHole`, corner for corner): the grass's edge is
+ * outside the wall wherever the ground stands over the floor, so from inside
+ * the bowl it is behind the wall, and from above the wall's own sloping face
+ * fills the sliver between them.
+ */
+export const BALL_PIT_WALL_FOOT_RADIUS = BALL_PIT_RADIUS + 0.45;
+export const BALL_PIT_WALL_TOP_RADIUS = BALL_PIT_RADIUS + 0.35;
+export const BALL_PIT_WALL_SIDES = 40;
 /** Live, like the pit's position: rebound by {@link bindCastlePlacement}. */
 export let BALL_PIT_FLOOR_Y = Number.NaN;
