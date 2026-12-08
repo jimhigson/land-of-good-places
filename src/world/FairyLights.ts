@@ -16,7 +16,7 @@ import {
 import { PALETTE } from '../core/palette';
 import { TiledInstances } from '../core/tiledInstances';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
-import { placeOnSphere, terrainHeight, tiltToSphere, upAt, yAtAltitude } from './terrain';
+import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { CollisionWorld } from './Collision';
 import { PARK_LIGHTS_ON_ABOVE, WALKABLE_GAP } from '../core/constants';
@@ -64,13 +64,12 @@ export const KNOB_RISE = 0.12;
 export const WIDEST_DRAWN_RADIUS = Math.max(POLE_DRAWN_BOTTOM_RADIUS, KNOB_RADIUS);
 
 /**
- * The collider a pole registers, and so the ground it claims.
+ * The ground a pole claims.
  *
  * Deliberately **not** the same number as {@link WIDEST_DRAWN_RADIUS}: this is
  * how much ground the pole owns, which is a little more than the wood, and it
- * is also what {@link POLE_PAVING_CLEARANCE} is built from. It was doing three
- * unrelated jobs — collider, guard inflation, paving clearance — and the guard
- * has been given its own owner above.
+ * is also what {@link POLE_PAVING_CLEARANCE} is built from. The guard has its
+ * own owner above; the pole's solid is its drawing.
  */
 export const POLE_RADIUS = 0.28;
 /** The same figure, for the invariant that measures pole spacing off the drawn park. */
@@ -91,14 +90,12 @@ export const FAIRY_POLE_RADIUS = POLE_RADIUS;
  */
 export const FAIRY_POLE_SPACING = POLE_RADIUS * 2 + WALKABLE_GAP;
 
-// **A pole must not be drawn wider than the ground it claims.** Anything a
-// child can see and lean on has a collider that covers it (CLAUDE.md), and a
-// knob fatter than the collider would be a visible thing she could walk
-// through the edge of. A constant comparison, so if it ever fires the code is
-// wrong before it ever runs.
+// **A pole must not be drawn wider than the ground it claims**, or a pole's
+// knob would stand over ground another feature was given. A constant
+// comparison, so if it ever fires the code is wrong before it ever runs.
 if (POLE_RADIUS < WIDEST_DRAWN_RADIUS) {
   throw new Error(
-    `fairy pole: collider radius ${POLE_RADIUS} is narrower than the widest drawn part ${WIDEST_DRAWN_RADIUS}`,
+    `fairy pole: claim radius ${POLE_RADIUS} is narrower than the widest drawn part ${WIDEST_DRAWN_RADIUS}`,
   );
 }
 
@@ -378,7 +375,8 @@ export class FairyLights implements GameSystem {
         placeOnSphere(flat, yaw + 0.7, knob.position, knob.quaternion);
         knob.castShadow = true;
         this.group.add(knob);
-        // The pole and the knob on it, as drawn.
+        // **A pole is solid as drawn**: the pole and the knob on it, up to the
+        // top of its knob, a real height (far over her reach).
         collision.physics.solid([pole, knob], 'hull', 'fairy light pole');
 
         // **Asked for, not re-derived.** `fairyAnchorAt` is the one owner of
@@ -386,12 +384,6 @@ export class FairyLights implements GameSystem {
         // the points it returns — so the drawing must come from the same call
         // or the guard is measuring a cable the park does not hang.
         anchors[i] = fairyAnchorAt(x, z, new Vector3());
-        // **A pole is solid, in the same place it is drawn** — and up to the top
-        // of its knob, a real height (far over her reach). Nothing derives a
-        // collider from a mesh here, so the two are only ever together on purpose.
-        collision.kinded('fairy light pole', () =>
-          collision.addCircle(x, z, POLE_RADIUS, yAtAltitude(x, z, POLE_HEIGHT + KNOB_RISE + KNOB_RADIUS), false, true),
-        );
         poleNumber += 1;
       }
 

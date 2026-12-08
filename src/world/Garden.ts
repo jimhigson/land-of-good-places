@@ -27,7 +27,7 @@ import {
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/mathUtils';
 import { grassTexture, pinkStoneTexture } from '../core/textures';
-import { placeOnSphere, terrainHeight, tiltToSphere, yAtAltitude } from './terrain';
+import { placeOnSphere, terrainHeight, tiltToSphere } from './terrain';
 import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
 import { buildPaths } from './pathGraph';
@@ -382,73 +382,17 @@ function buildBoundaryWall(collision: CollisionWorld): Group {
   pillars.instanceMatrix.needsUpdate = true;
   caps.instanceMatrix.needsUpdate = true;
   group.add(pillars, caps);
-  // Every block, pillar and cap is solid as drawn.
+  // Every block, pillar and cap is solid as drawn, so the wall is solid
+  // except through the arch: the hole you can see is the hole you can walk
+  // through, closed onto the piers by the returns either side of it.
+  // `theWallClosesOntoTheGate` (test/procgen/invariants.ts) sees a gap beside
+  // the arch.
   collision.physics.ownedBy('boundary wall', () => {
     collision.physics.solidInstances(blocks, 'box', 'boundary wall');
     collision.physics.solidInstances(pillars, 'box', 'boundary pillar');
     collision.physics.solidInstances(caps, 'hull', 'boundary pillar cap');
     parkEdgeLeash(collision);
   });
-
-  // The wall is solid **except through the arch**. The collision polygon walks
-  // the same outline the blocks do, at a coarser step — one segment per ~2 m
-  // of edge, so the chord never bows further from the drawn masonry than the
-  // masonry is thick — stops at exactly the two points the drawn wall stops
-  // at, and carries on from each of them to its pier, the same way the drawn
-  // returns do. So the hole you can see is the hole you can walk through, and
-  // it is the arch and nothing beside it.
-  //
-  // It used to skip every segment inside a strip squared to the gate. The
-  // boundary is pinned *through* the gate but not square to it — seed 0
-  // crosses at about 35 degrees — so the strip stopped the wall metres short
-  // of the piers: 3.16 m and 2.68 m of clear ground beside the arch on seed 0,
-  // a hole in the park wall wider than a child on six of the sixteen parks.
-  // `theWallClosesOntoTheGate` (test/procgen/invariants.ts) is what sees it.
-  const collisionStations = alongBoundary(PARK_BOUNDARY, 2)
-    .filter((st) => opening.clears(st, COLLISION_END_MIN))
-    .sort((a, b) => opening.fromToEnd(a.s) - opening.fromToEnd(b.s));
-  const chain: { x: number; z: number }[] = [
-    opening.ends[1],
-    ...collisionStations,
-    opening.ends[0],
-  ];
-  //
-  // Its top is the masonry's own: two courses of blocks, a real height she can
-  // jump to. That does not let her out — the soft play boundary holds at every
-  // height, and keeps her middle off the wall's footprint — and each pillar is
-  // solid to the top of its cap. A pillar's solid is the wall's own depth
-  // across it, not the pillar's: the park is laid out to keep its paths and
-  // exits off `BOUNDARY_WALL_COLLISION_HALF`, and a deeper solid there would
-  // reach a spur laid against that promise. (So the pillar's inner 0.3 m is
-  // still walked into, as it always was.)
-  const wallHeight = courses * courseHeight;
-  const wall = (ax: number, az: number, bx: number, bz: number): void => {
-    const top = yAtAltitude((ax + bx) / 2, (az + bz) / 2, wallHeight);
-    collision.ownedBy('boundary wall', () =>
-      collision.kinded('boundary wall', () =>
-        collision.addWall(ax, az, bx, bz, BOUNDARY_WALL_COLLISION_HALF, top, false, true),
-      ),
-    );
-  };
-  for (let i = 1; i < chain.length; i += 1) {
-    const a = chain[i - 1]!;
-    const b = chain[i]!;
-    wall(a.x, a.z, b.x, b.z);
-  }
-  for (let side = 0; side < 2; side += 1) {
-    const end = opening.ends[side]!;
-    const pier = opening.piers[side]!;
-    if (Math.hypot(pier.x - end.x, pier.z - end.z) < RETURN_MIN_LENGTH) continue;
-    wall(end.x, end.z, pier.x, pier.z);
-  }
-  for (const station of pillarStations) {
-    const top = yAtAltitude(station.x, station.z, PILLAR_CAP_Y + BOUNDARY_MASONRY_HALF_WIDTH * SQUASHED_CAP.y);
-    collision.ownedBy('boundary wall', () =>
-      collision.kinded('boundary pillar', () =>
-        collision.addBox(station.x, station.z, PILLAR_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF, -station.yaw, 0, top, false, true),
-      ),
-    );
-  }
 
   return group;
 }
@@ -508,8 +452,6 @@ interface GateOpening {
   readonly piers: readonly [{ x: number; z: number }, { x: number; z: number }];
   /** True if a piece `halfLength` either side of this station is clear of the opening. */
   clears(station: EdgeStation, halfLength: number): boolean;
-  /** Arc length from `ends[1]` forward round the ring to `s` — for ordering the wall. */
-  fromToEnd(s: number): number;
   /** Signed arc length from the gate crossing to `s`, in `[-P/2, P/2)`. */
   rel(s: number): number;
   /** Signed arc position of the two ends, `[0]` negative and `[1]` positive. */
@@ -586,7 +528,6 @@ function gateOpening(boundary: ParkBoundary): GateOpening {
       const r = rel(station.s);
       return r - halfLength >= to || r + halfLength <= from;
     },
-    fromToEnd: (s) => (((rel(s) - to) % perimeter) + perimeter) % perimeter,
     rel,
     span: [from, to],
     pointAt: (r) => {
@@ -607,12 +548,6 @@ interface ClosingPiece {
 
 /** Shorter than this, a trimmed block or a return is left out as a sliver. */
 const RETURN_MIN_LENGTH = 0.1;
-
-/**
- * A collision station this close to a wall end is dropped, so the chain does
- * not grow a sliver segment between the station and the end itself.
- */
-const COLLISION_END_MIN = 0.2;
 
 function piece(a: { x: number; z: number }, b: { x: number; z: number }): ClosingPiece {
   return {
