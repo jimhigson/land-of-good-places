@@ -3202,6 +3202,9 @@ export class HotelInterior {
     );
     floor.position.set((westEdge + eastEdge) / 2, -0.25, 0);
     shell.add(floor);
+    // The floor she stands on is the slab she sees (#891). Under the lift
+    // alcove it is the car's own floor plate (`fitLiftAlcove`).
+    this.collision.physics.solid(floor, 'mesh', 'hotel floor');
     this.surfaces.addPlatform(
       new Plate(
         0,
@@ -3281,6 +3284,8 @@ export class HotelInterior {
         // isometric rig is ever shown.
         if (hideThisWall) wall.visible = false;
         shell.add(wall);
+        // Solid as drawn, hidden or not — a hidden wall is still a wall.
+        this.collision.physics.solid(wall, 'box', 'hotel wall');
         const wx1 = room.originX + (along === 'x' ? a : x1);
         const wz1 = room.originZ + (along === 'x' ? z1 : a);
         const wx2 = room.originX + (along === 'x' ? b : x1);
@@ -3341,6 +3346,7 @@ export class HotelInterior {
         wall.name = 'hotel.wall';
         wall.position.set((x1 + x2) / 2, room.wallHeight / 2, (z1 + z2) / 2);
         shell.add(wall);
+        this.collision.physics.solid(wall, 'box', 'hotel wall');
       }
       this.surfaces.addPlatform(
         new Plate(
@@ -3408,6 +3414,7 @@ export class HotelInterior {
         panel.name = 'hotel.wall';
         panel.position.set(alongX ? mid : wall.at, height / 2, alongX ? wall.at : mid);
         shell.add(panel);
+        this.collision.physics.solid(panel, 'box', 'hotel partition');
         this.collision.kinded('hotel partition', () =>
           this.collision.addWall(
             room.originX + (alongX ? a : wall.at),
@@ -3471,6 +3478,19 @@ export class HotelInterior {
     });
     shell.add(alcove.root);
     this.alcoves.push({ room, alcove });
+    // **The car is a room that never moves** (a portal lift: `HotelLift`), so
+    // its floor — the alcove's only floor, the room's slab stops at the wall —
+    // its walls and its rail are solid as drawn, and so are the architrave
+    // and its sill. The sliding leaves move, and are left to the movers
+    // (#891 step 5); the dial is trim on the wall over her head.
+    const parts = (...names: string[]): Object3D[] =>
+      names.map((name) => {
+        const part = alcove.root.getObjectByName(name);
+        if (!part) throw new Error(`HotelInterior: the lift alcove has no '${name}'`);
+        return part;
+      });
+    this.collision.physics.solid(parts('lift-car-floor', 'lift-car', 'lift-car-rail'), 'mesh', 'hotel lift car');
+    this.collision.physics.solid(parts('lift-frame', 'lift-frame-sill'), 'mesh', 'hotel lift frame');
   }
 
   /**
