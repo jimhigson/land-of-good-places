@@ -15,9 +15,11 @@
  * her rules) at the rim on {@link BEARINGS} bearings — once just walking, once
  * jumping whenever she lands — and counts who ends up on the other side.
  *
- * The people standing about are taken out of the world while it measures and
- * put back after: they are not what is measured, and a child of the crowd on
- * the plaza would stop a walk for a reason that is not the fountain.
+ * The people standing about (everyone in `PEOPLE_GROUPS`: the crowd, her
+ * companions, her own body if she has one yet) are taken out of the world while
+ * it measures and put back after: they are not what is measured, and a child
+ * of the crowd on the plaza would stop a walk for a reason that is not the
+ * fountain.
  *
  * It returns every clause with its verdict, so a passing run can still say
  * what it measured (the numbers are in the text of each clause).
@@ -28,7 +30,7 @@ import { BOWL_RADIUS, type Fountain } from './Fountain';
 import { JUMP_SPEED, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { CharacterBody } from '../physics/CharacterBody';
-import type { Collider } from '../physics/Physics';
+import { PEOPLE_GROUPS, type Collider } from '../physics/Physics';
 import { terrainHeight } from './terrain';
 
 export interface FountainHopClause {
@@ -66,7 +68,7 @@ export function measureFountainHop(
   // The people, out of the way for the measurement and back afterwards.
   const people: Collider[] = [];
   physics.world.forEachCollider((c) => {
-    if (c.isEnabled() && /^(child|companion)\b/.test(physics.infoOf(c)?.what ?? '')) people.push(c);
+    if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
   });
   for (const c of people) c.setEnabled(false);
   physics.stepWorld();

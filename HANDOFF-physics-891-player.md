@@ -51,6 +51,32 @@ check:undrawn-still (player never walks in them, or rides).
   every interior (spaces sit 600 m off across the planet); now
   `floorOfSpaceAt` (spaceOrigins' floor plates).
 
+- **Her pets hold her up after a teleport.** The parade forms up behind her
+  1.13 m off her middle (old-engine MEMBER_RADIUS 0.22) while its capsules
+  are 0.53 m round: her 0.62 + 0.53 = 1.15 m, so the first companion starts
+  touching her, and her body cannot walk out of a touch it starts in (the
+  controller blocks even motion away). Library front-door sprint: 4.6 m in
+  4 s with the pets, straight in without them. Crowd's Parade + shared
+  CharacterBody — reported, not mine. check:library takes companions out for
+  that one door clause, and says so.
+- scripts/lib/standable.mts stays on the old engine: it is the rooms' fill
+  instruments' picture (their controls build old walls on a bare
+  CollisionWorld). Asked of physics, the controls measured nothing (0 cells).
+- check:hotel probe 33's control pen was 2.4 m: a hop clears it, so it trapped
+  her 0 times in 287 tries and "passed" on a trap elsewhere. Now 6 m, built in
+  physics too, and must trap her inside it: 36 of 168 did.
+
 ## Behaviour changes (game terms)
+
+- She walks on her own body everywhere: walls stop her, she steps up
+  anything knee-high, she is carried by what she stands on and pushed by what
+  walks into her. No auto-hop: a low wall is a jump, like any game.
+- Everyone is solid to her, pets too: they can get in her way.
+- She can stand on anything she can get up onto, creatures included (the
+  library cat's pile, 14 of 30 jumps; the old "nobody stands on the cat" rule
+  is gone with the old engine, per the 8 Dec ruling).
+- No more rescues: nothing lifts her out of a squeeze or a wedge, because her
+  body never gets into one; a put-down (getting off a ride) asks the physics
+  world where her body fits.
 
 ## Left for other areas / phase 2

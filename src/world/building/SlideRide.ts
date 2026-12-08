@@ -90,20 +90,6 @@ export function troughFloorAt(across: number): number {
   return floor;
 }
 
-/**
- * **How far a body `reach` wide lying at `across` is tipped by the trough under
- * it**, radians, positive when the floor rises to its right (along the frame's
- * `right`): the slope of {@link troughFloorAt} from one side of it to the other.
- * Up the curved side of the trough on a bend, a child lies banked on it.
- */
-export function troughBankAt(across: number, reach: number): number {
-  const wall = CHUTE_ENVELOPE.halfWidth;
-  const from = Math.max(-wall, across - reach);
-  const to = Math.min(wall, across + reach);
-  if (to - from < 1e-6) return 0;
-  return Math.atan2(troughFloorAt(to) - troughFloorAt(from), to - from);
-}
-
 const SEGMENTS_PER_METRE = 2.2;
 const UP = new Vector3(0, 1, 0);
 
@@ -472,19 +458,6 @@ export class SlideFrame {
   readonly right = new Vector3();
   readonly up = new Vector3();
 
-  /**
-   * Turns the frame about its tangent by `angle` radians, so a positive angle
-   * tips its `up` towards `-right`: lying banked on the right-hand side of the
-   * trough.
-   */
-  bank(angle: number): this {
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    _bankRight.copy(this.right);
-    this.right.multiplyScalar(c).addScaledVector(this.up, s);
-    this.up.multiplyScalar(c).addScaledVector(_bankRight, -s);
-    return this;
-  }
 
   /**
    * The turn that takes a model's own axes onto this frame's.
@@ -511,7 +484,6 @@ const _basis = /* @__PURE__ */ new Matrix4();
 const _restThere = /* @__PURE__ */ new SlideFrame();
 const _chordBack = /* @__PURE__ */ new Vector3();
 const _chordEntry = /* @__PURE__ */ new Vector3();
-const _bankRight = /* @__PURE__ */ new Vector3();
 const _restPoint = /* @__PURE__ */ new Vector3();
 const _restOffset = /* @__PURE__ */ new Vector3();
 const _basisX = /* @__PURE__ */ new Vector3();

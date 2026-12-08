@@ -4,8 +4,13 @@ import { upFor } from '../../world/up';
 
 /**
  * **How a mover leaves the ground and comes back to it, and how a step over the
- * real ground becomes a step on the chart — one owner, for the player, every
- * NPC, and `scripts/playerSim.mts`.**
+ * real ground becomes a step on the chart — for every NPC (`NpcCharacter`).**
+ *
+ * Not hers any more (#891): she stands on her body (`physics/CharacterBody`),
+ * whose controller lays her walk on the ground and integrates her jump along
+ * her own up, so nothing here moves her. It stays, whole, while the crowd
+ * walks on the old engine; it goes when they move onto bodies (phase 2), and
+ * where the text below says "she" or "her", read the NPC it now serves.
  *
  * Re-ported from #621 onto the park as it stands after #643, #826 and #834.
  *
@@ -77,8 +82,8 @@ import { upFor } from '../../world/up';
  *
  * Interiors are real coordinates hundreds of metres from the origin, where the
  * sphere's up leans 56 degrees. Every function here asks an {@link UpField},
- * by default `upFor`, which hands back plain `+Y` in any room; `playerSim.mts`'s
- * flat world (no ground sampler, no planet) passes {@link FLAT_UP}. With `+Y`
+ * by default `upFor`, which hands back plain `+Y` in any room; a flat world
+ * with no planet (the unit tests') passes {@link FLAT_UP}. With `+Y`
  * every function collapses to exactly the flat arithmetic it replaces, to the
  * last decimal, which is why an interior can never change an answer.
  */
@@ -86,7 +91,7 @@ import { upFor } from '../../world/up';
 /** Which way is up at a point, written into `target`. */
 export type UpField = (x: number, y: number, z: number, target: Vector3) => Vector3;
 
-/** Plain `+Y` everywhere: a world with no planet (`playerSim.mts` given no ground). */
+/** Plain `+Y` everywhere: a world with no planet (the unit tests'). */
 export const FLAT_UP: UpField = (_x, _y, _z, target) => target.set(0, 1, 0); // flat-ok: the flat world has no planet; this is its whole up
 
 const _up = /* @__PURE__ */ new Vector3();
