@@ -94,6 +94,18 @@ questions go at the end of the "questions" section of `Physics.ts`.
   covered 0.70 at 120 m.
 - npc-jitter: red for real before fixes: Hugo 13.25 m/s off a kerb (f586),
   Hugo 1.004 m own step off the train at Sunny Side (f7013).
+- After the restsAt change (8 Dec), all green: jitter (worst step 0.454 m,
+  speed 4.462 m/s), separation, hop, sim-lod, presence, dispersal, perch,
+  speech-bubbles, crowd-cull, trace-npc-driver. Red, one each:
+  sim-lod `--mutate=drop-banked` (212.5 cm off, 38.3 allowed); presence
+  `--mutate` (nobody marked); dispersal `--mutate` (all to one attraction);
+  perch `--mutate 0.5` (head 0.54 m over tree 5); speech-bubbles
+  `--mutate-anchor` (35.30 m adrift; `--mutate-text-gate` asserts nothing at
+  390x844 — needs the wide view); crowd-cull `--mutate=uncull` (18).
+- test/arcade/wildKeebKerb.test.ts: the new physics control went red with
+  the physics measure blinded (0.0 cm in the claw machine, needs > 25).
+- park-map-reach: `--mutate=blind` red (510 failures: 237 posts said yes,
+  bodies moved up to 3.83 m).
 
 ## Behaviour changes (game terms)
 - The map says "Can't walk there!" to a tap in a bush's leaves, a building's
