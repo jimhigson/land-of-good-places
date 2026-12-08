@@ -6,8 +6,10 @@
  * says whether she got to the end and how far her feet were from the height
  * she should be walking at:
  *
- * - **the park gate**: in through the gateway and out again, down its middle
- *   and 1.5 m either side;
+ * - **the park gate**, down its middle and 1.5 m either side: clear from
+ *   8 m in right up to the edge, and stopped there walking on — she can
+ *   never be outside the park, as always (`Garden.ts`' `parkEdgeLeash`; the
+ *   bus brings her in through it on a ride);
  * - **every railway bridge**: up one ramp, over the deck and down the other,
  *   along the road's middle and half way to each parapet, both ways, her feet
  *   asked against the road's own height (`BridgeShape.heightAt`) on the deck;
@@ -29,6 +31,8 @@ import { CharacterBody } from '../../src/physics/CharacterBody.ts';
 import { PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { ENTRANCE_ANGLE, ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from '../../src/world/entrance/layout.ts';
+import { PARK_BOUNDARY } from '../../src/world/boundary.ts';
+import { unplaceFromSphere } from '../../src/world/terrain.ts';
 
 const CONTROL = process.argv.includes('--control');
 const DT = 1 / 60;
@@ -62,11 +66,12 @@ if (CONTROL) {
   });
   // Queries see a collider's change only after a step.
   physics.stepWorld();
-  const block = (x: number, z: number): void => {
+  const block = (x: number, z: number, half = 1.5): void => {
     const y = floorAt(x, z, 20);
-    physics.addStatic(R.ColliderDesc.cuboid(1.5, 1.5, 1.5).setTranslation(x, y + 1.5, z), 'control block');
+    physics.addStatic(R.ColliderDesc.cuboid(half, 1.5, half).setTranslation(x, y + 1.5, z), 'control block');
   };
-  block(ENTRANCE_GATE_X, ENTRANCE_GATE_Z);
+  // Wide enough to shut the whole gateway: its lanes run 1.5 m either side.
+  block(ENTRANCE_GATE_X, ENTRANCE_GATE_Z, 3);
   for (const bridge of bridges) {
     const { frame, shift } = bridge.bend.shape;
     const crown = frame.worldAt(0, 0, shift);
@@ -89,6 +94,8 @@ interface Walk {
   readonly expect?: (x: number, z: number) => number | null;
   /** Where to look down from for the start's floor. */
   readonly startFrom: number;
+  /** She must be stopped, at the park's edge (within her radius and a little), not reach the end. */
+  readonly stopsAtEdge?: true;
 }
 
 interface Result {
@@ -135,8 +142,8 @@ const out = { x: Math.cos(ENTRANCE_ANGLE), z: Math.sin(ENTRANCE_ANGLE) };
 // 3 cm off the gate's own lines: a ray straight down a terrain grid line can slip between its triangles.
 for (const off of [-1.47, 0.03, 1.53]) {
   const at = (along: number) => ({ x: ENTRANCE_GATE_X + out.x * along - out.z * off, z: ENTRANCE_GATE_Z + out.z * along + out.x * off });
-  walks.push({ name: `park gate, in, ${off} m across`, points: [at(8), at(0), at(-8)], startFrom: 40 });
-  walks.push({ name: `park gate, out, ${off} m across`, points: [at(-8), at(0), at(8)], startFrom: 40 });
+  walks.push({ name: `park gate, to the edge, ${off} m across`, points: [at(-8), at(-(PLAYER_RADIUS + ARRIVED))], startFrom: 40 });
+  walks.push({ name: `park gate, on out, ${off} m across`, points: [at(-8), at(8)], startFrom: 40, stopsAtEdge: true });
 }
 
 bridges.forEach((bridge, b) => {
@@ -201,10 +208,18 @@ let failed = 0;
 for (const w of walks) {
   const r = walk(w);
   const off = r.worstOff > ON_IT;
-  const verdict = !r.arrived ? 'BLOCKED' : off ? 'OFF THE DECK' : 'ok';
+  let verdict = !r.arrived ? 'BLOCKED' : off ? 'OFF THE DECK' : 'ok';
+  if (w.stopsAtEdge) {
+    // Over the ground, the foot of her up-line: how far inside the edge she stopped.
+    const foot = r.stuckAt ? unplaceFromSphere(r.stuckAt, new Vector3()) : null;
+    const inside = foot ? PARK_BOUNDARY.distanceToEdge(foot.x, foot.z) : -Infinity;
+    verdict = r.arrived ? 'GOT OUT' : inside > PLAYER_RADIUS + 0.2 ? `SHORT ${inside.toFixed(2)}` : 'ok';
+  }
   if (verdict !== 'ok') failed += 1;
   console.log(
     `${w.name.padEnd(44)} ${verdict.padEnd(12)} feet off the deck by up to ${r.worstOff.toFixed(2)} m${r.worstAt && r.worstOff > ON_IT ? ` at (${r.worstAt.x.toFixed(2)}, ${r.worstAt.y.toFixed(2)}, ${r.worstAt.z.toFixed(2)})` : ''}${r.stuckAt ? `; stopped at (${r.stuckAt.x.toFixed(2)}, ${r.stuckAt.y.toFixed(2)}, ${r.stuckAt.z.toFixed(2)})` : ''}`,
   );
 }
 console.log(`\n${CONTROL ? 'CONTROL (blocked, bridges and platforms taken away): ' : ''}${walks.length} walks, ${walks.length - failed} ok, ${failed} not`);
+// Every walk must be ok; under the control, every walk must not be.
+if (CONTROL ? failed < walks.length : failed > 0) process.exitCode = 1;
