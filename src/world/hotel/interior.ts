@@ -1121,6 +1121,16 @@ export class HotelInterior {
   get propKeepOuts(): readonly RoomKeepOut[] {
     return this.props.roomKeepOuts;
   }
+
+  /** Every physics solid a prop here was made as, by what it says it is — so a check can take one away and watch its clause go red. */
+  get propSolids(): HotelProps['solids'] {
+    return this.props.solids;
+  }
+
+  /** The locked suite door's solid while it is locked; `null` once the key has turned. */
+  get suiteDoorSolid(): Solid | null {
+    return this.suiteLockSolid;
+  }
   /** The guests, handed to `NpcSystem` — see {@link residents}. */
   private readonly guests: readonly ResidentSpec[];
   private seatedAt: string | null = null;

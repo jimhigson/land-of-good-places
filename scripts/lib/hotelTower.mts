@@ -9,17 +9,20 @@
  *
  *
  * Jim, playing, 9 Aug 2026: *"The hotel building is not solid. I can walk
- * straight through it."* He was right, and the reason was in
- * `registerTowerCollision`: the octagon was built by trimming the *start* of
- * every sector by the door's arc, so six evenly-spaced 0.32 rad gaps stood
- * open round the tower and the "doorway" itself was a 1.43 rad hole, nearly
- * four times the door.
+ * straight through it."* He was right, and the reason was in the old
+ * engine's `registerTowerCollision`: an undrawn octagon built by trimming the
+ * *start* of every sector by the door's arc, so six evenly-spaced 0.32 rad
+ * gaps stood open round the tower and the "doorway" itself was a 1.43 rad
+ * hole, nearly four times the door. Since #891 the tower is solid as its
+ * crystals are drawn (`Hotel.ts`, `'hotel tower'`), and this measures that.
  *
  * So this walks up to the building the way a child does, from all round it:
- * a player-sized body marched at the centre from 16 m out, on 32 bearings,
- * **twice** — once creeping at 5 cm and once at `PLAYER_LONGEST_STEP`, the
- * longest stride the loop can hand out, because a gap you cannot walk into
- * you may still be able to tunnel into on a stuttering frame.
+ * her own body (`bodyProbe.mts`'s `Walker`, the `CharacterBody` the game
+ * walks her with) marched at the centre from 16 m out, on 32 bearings,
+ * **twice** — once creeping at 5 cm a frame and once at
+ * `PLAYER_LONGEST_STEP`, the longest stride the loop can hand out, because a
+ * gap you cannot walk into you may still be able to tunnel into on a
+ * stuttering frame.
  *
  * Every bearing but the doorway's own cone must be stopped outside the shell
  * unless it came in **through the doorway** — judged by where the march crossed
@@ -37,9 +40,10 @@
  * shell"), because a body that walks straight through a wall never stops
  * against it.
  */
-import { Vector3 } from 'three';
 import type { HeadlessPark } from '../park-harness.mts';
-import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { PLAYER_LONGEST_STEP } from '../../src/core/constants.ts';
+import { terrainHeight } from '../../src/world/terrain.ts';
+import { Walker } from './bodyProbe.mts';
 
 export interface HotelTowerFindings {
   /** The shell let a body in off the doorway — code. */
@@ -56,11 +60,9 @@ export async function hotelTowerFindings(park: Pick<HeadlessPark, 'world'>): Pro
   const decisions: string[] = [];
   const notes: string[] = [];
 
-  // The tower is out in the park and its own leash is nothing to do with
-  // this; lifted here and put back before returning.
-  const collision = park.world.collision;
-  const leash = collision.playBounds;
-  collision.setPlayBounds({ radius: 1e6, distanceToEdge: () => 1e6 });
+  const physics = park.world.physics;
+  physics.flush();
+  const walker = new Walker(physics, 'check:hotel tower march');
   try {
   const plot = placedEntry('hotel');
   const facadeYaw = Math.atan2(plot.entranceX - plot.x, plot.entranceZ - plot.z);
@@ -91,40 +93,38 @@ export async function hotelTowerFindings(park: Pick<HeadlessPark, 'world'>): Pro
     bearing: number,
     step: number,
   ): { closest: number; closestNotByDoor: number; byDoor: boolean } => {
-    // Her feet on the ground she walks over, step by step — a solid's real top
-    // is measured against them (`Collision.ts`'s `contactWith`).
-    const probe = new Vector3(
-      plot.x + Math.sin(bearing) * 16,
-      0,
-      plot.z + Math.cos(bearing) * 16,
-    );
-    probe.y = park.world.building.surfaces.sample(probe.x, probe.z, 0);
+    // Her own body, stood on whatever is under her start, walked a stride a
+    // frame with the world stepped after it — it steps up what she steps up
+    // and stops where she stops.
+    const startX = plot.x + Math.sin(bearing) * 16;
+    const startZ = plot.z + Math.cos(bearing) * 16;
     let closest = Infinity;
     let closestNotByDoor = Infinity;
     let byDoor = false;
-    for (let travelled = 0; travelled < 20; travelled += step) {
-      const fromAlong = alongOf(probe.x, probe.z);
-      const fromAcross = acrossOf(probe.x, probe.z);
-      collision.resolveMovement(
-        probe,
-        -Math.sin(bearing) * step,
-        -Math.cos(bearing) * step,
-        PLAYER_RADIUS,
-        0,
-        MAX_FRAME_DELTA,
-      );
-      probe.y = park.world.building.surfaces.sample(probe.x, probe.z, probe.y);
-      const toAlong = alongOf(probe.x, probe.z);
-      const toAcross = acrossOf(probe.x, probe.z);
-      if (!byDoor && fromAlong >= facade && toAlong < facade) {
-        const t = (fromAlong - facade) / (fromAlong - toAlong);
-        const crossedAt = fromAcross + t * (toAcross - fromAcross);
-        if (Math.abs(crossedAt) < TOWER_DOOR_HALF) byDoor = true;
-      }
-      const r = Math.hypot(probe.x - plot.x, probe.z - plot.z);
-      closest = Math.min(closest, r);
-      if (!byDoor) closestNotByDoor = Math.min(closestNotByDoor, r);
-    }
+    let fromAlong = alongOf(startX, startZ);
+    let fromAcross = acrossOf(startX, startZ);
+    walker.march(
+      { x: startX, y: terrainHeight(startX, startZ) + 1, z: startZ },
+      { x: plot.x, z: plot.z },
+      step,
+      20,
+      {
+        each: (feet) => {
+          const toAlong = alongOf(feet.x, feet.z);
+          const toAcross = acrossOf(feet.x, feet.z);
+          if (!byDoor && fromAlong >= facade && toAlong < facade) {
+            const t = (fromAlong - facade) / (fromAlong - toAlong);
+            const crossedAt = fromAcross + t * (toAcross - fromAcross);
+            if (Math.abs(crossedAt) < TOWER_DOOR_HALF) byDoor = true;
+          }
+          fromAlong = toAlong;
+          fromAcross = toAcross;
+          const r = Math.hypot(feet.x - plot.x, feet.z - plot.z);
+          closest = Math.min(closest, r);
+          if (!byDoor) closestNotByDoor = Math.min(closestNotByDoor, r);
+        },
+      },
+    );
     return { closest, closestNotByDoor, byDoor };
   };
 
@@ -150,7 +150,7 @@ export async function hotelTowerFindings(park: Pick<HeadlessPark, 'world'>): Pro
               `doorway: a player-sized body marched at it in ${step.toFixed(2)} m steps got to ` +
               `${closestNotByDoor.toFixed(2)} m from the centre, inside the ${facade.toFixed(2)} m shell, ` +
               `without coming through the doorway ` +
-              `(world/hotel/Hotel.ts registerTowerCollision)`,
+              `(world/hotel/Hotel.ts, the 'hotel tower' solid)`,
           );
         }
       } else if (closest < facade) {
@@ -177,7 +177,7 @@ export async function hotelTowerFindings(park: Pick<HeadlessPark, 'world'>): Pro
     );
   }
   } finally {
-    collision.setPlayBounds(leash);
+    walker.dispose();
   }
   return { code, decisions, notes };
 }

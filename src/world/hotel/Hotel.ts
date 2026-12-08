@@ -419,6 +419,16 @@ export class Hotel implements GameSystem {
     return this.interior?.propKeepOuts ?? [];
   }
 
+  /** See `HotelInterior.propSolids`. Empty until the interior is built. */
+  get propSolids(): HotelInterior['propSolids'] {
+    return this.interior?.propSolids ?? [];
+  }
+
+  /** See `HotelInterior.suiteDoorSolid`. */
+  get suiteDoorSolid(): HotelInterior['suiteDoorSolid'] {
+    return this.interior?.suiteDoorSolid ?? null;
+  }
+
   get bathroomRooms(): readonly HotelRoom[] {
     return this.interior?.bathroomRooms ?? [];
   }
