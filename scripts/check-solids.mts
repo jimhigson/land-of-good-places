@@ -141,9 +141,9 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   clause 1.
  * - `new-roof` (core): a step kinded `proof: a garage roof`, named like a roof
  *   and in neither list — clause 4a.
- * - `too-tall` (core): a block over the precedent castle bench, a metre over
- *   its seat — clause 3 cannot land on the bench.
- * - `trap` (core): in the castle's mall, a pit with 2.4 m walls she climbs to
+ * - `too-tall` (core): a block over the precedent castle bench, two metres
+ *   over its seat, past her reach — clause 3 cannot land on the bench.
+ * - `trap` (core): in the castle's mall, a pit with 2.8 m walls she climbs to
  *   by a staircase of blocks and drops into, its floor the mall's — clause 4's
  *   way back must find a place she cannot get back from.
  * - `soft-block` (core): in the mall, a 1 m block the census's questions see
@@ -157,7 +157,7 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   at a face — clause 11 must find her shuttled.
  * - `tall-top` (park): a block round a station bench half a metre over its
  *   drawn seat — clause 2 finds her standing on air.
- * - `stranded` (park): by the gate, a 0.8 m block filling a ring of 2.4 m
+ * - `stranded` (park): by the gate, a 0.4 m block filling a ring of 2.8 m
  *   walls she climbs to by a staircase of blocks — clause 4's way back must
  *   find her stranded on it.
  * - `low-roof`, `reptile-roof`, `low-exhibit` (park): a step by the gate
@@ -247,6 +247,13 @@ if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
 const CENSUS_FPS = Number(process.env['SOLIDS_FPS'] ?? 60);
 /** `SOLIDS_SKIP_CENSUS=1` skips clause 4 and everything measured over what it reached — for working on the other clauses; never in the chain. */
 const SKIP_CENSUS = process.env['SOLIDS_SKIP_CENSUS'] === '1';
+/**
+ * `SOLIDS_NO_AIR_STEP=1` — a question for whoever owns her body, never in the
+ * chain: her controller's step turned off while she is in the air (rising, or
+ * not on her feet), so the census says what she reaches when a jump can never
+ * be stepped up onto a top. Said on stderr whenever it is on.
+ */
+const NO_AIR_STEP = process.env['SOLIDS_NO_AIR_STEP'] === '1';
 /** And `SOLIDS_SPACES=park,library` runs the census over the spaces whose names hold one of those words (never in the chain). */
 const ONLY_SPACES = (process.env['SOLIDS_SPACES'] ?? '').split(',').map((word: string) => word.trim()).filter(Boolean);
 
@@ -293,6 +300,20 @@ if (PART_ASKED !== null) {
   note(`this is --part=${PART_ASKED}: the rest of the check is ${PARTS.filter((part) => part !== PART_ASKED).map((part) => `${STEP_OF[part]} (--part=${part})`).join(' and ')}, run as their own steps`);
 }
 
+if (NO_AIR_STEP) {
+  const move = CharacterBody.prototype.move;
+  CharacterBody.prototype.move = function (this: CharacterBody, dt: number, gravity?: number) {
+    const inside = this as unknown as { grounded: boolean; vUp: number; autostep: number; controller: { enableAutostep(h: number, w: number, d: boolean): void; disableAutostep(): void } };
+    const inTheAir = !inside.grounded || inside.vUp > 0;
+    if (inTheAir) inside.controller.disableAutostep();
+    try {
+      move.call(this, dt, gravity);
+    } finally {
+      if (inTheAir) inside.controller.enableAutostep(inside.autostep, 0.2, true);
+    }
+  };
+  note('SOLIDS_NO_AIR_STEP=1: her controller\'s step is OFF while she is in the air — this run is not the game; it says what she would reach if it were');
+}
 const park = buildHeadlessPark();
 const world = park.world;
 const collision = world.collision;
@@ -505,8 +526,20 @@ const yaw = (dx: number, dz: number): number => Math.round((Math.atan2(dx, dz) *
 const PAST_THE_EDGE = 4;
 function space(name: string, x: number, z: number, bounds: ParkBoundary, link: (s: Stand) => string, slack = 0): SpaceRun {
   const id = spaceAt(x, z);
-  const start = standOnFloor(physics, x, z, 3) ?? { x, y: floorOfSpace(x, z), z };
-  return { name, start, bounds, inSpace: (px, pz) => spaceAt(px, pz) === id && bounds.distanceToEdge(px, pz) > -slack && !throughADoor(px, pz), link };
+  const inSpace = (px: number, pz: number): boolean => spaceAt(px, pz) === id && bounds.distanceToEdge(px, pz) > -slack && !throughADoor(px, pz);
+  // Its way in, or — a way in standing in its own doorway — the nearest place her body stands clear of every door.
+  let start = standOnFloor(physics, x, z, 3) ?? { x, y: floorOfSpace(x, z), z };
+  for (let r = 0.5; !inSpace(start.x, start.z) && r <= 8; r += 0.5) {
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2;
+      const s = standOnFloor(physics, x + Math.cos(a) * r, z + Math.sin(a) * r, 0);
+      if (s && inSpace(s.x, s.z)) {
+        start = s;
+        break;
+      }
+    }
+  }
+  return { name, start, bounds, inSpace, link };
 }
 const spaceRuns: SpaceRun[] = [
   space('the park', ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, GARDEN_PLAY_BOUNDARY, (s) => `/spawn?pos=${s.x.toFixed(1)},${s.y.toFixed(2)},${s.z.toFixed(1)}&facing=${yaw(-s.x, -s.z)}&seed=${seed}`, PAST_THE_EDGE),
@@ -550,8 +583,8 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
   };
   /**
    * **A staircase to a pit**: a 1.0 m block she jumps onto, a 1.9 m one beside
-   * it, and a ring of 2.4 m walls beside that round a pit 2.5 m across — which
-   * `floored` fills with a 0.8 m block. From the ring she drops in; from in
+   * it, and a ring of 2.8 m walls beside that round a pit 2.5 m across — which
+   * `floored` fills with a 0.4 m block. From the ring she drops in; from in
    * there nothing she can do gets her out.
    */
   const pit = (run: SpaceRun, floored: boolean): void => {
@@ -563,9 +596,9 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     for (let i = 0; i < 12; i += 1) {
       const a = (i / 12) * Math.PI * 2;
       const b = ((i + 1) / 12) * Math.PI * 2;
-      addWall('proof: the ring round the pit', cx + Math.cos(a) * 1.6, cz + Math.sin(a) * 1.6, cx + Math.cos(b) * 1.6, cz + Math.sin(b) * 1.6, 0.35, -0.2, 2.4);
+      addWall('proof: the ring round the pit', cx + Math.cos(a) * 1.6, cz + Math.sin(a) * 1.6, cx + Math.cos(b) * 1.6, cz + Math.sin(b) * 1.6, 0.35, -0.2, 2.8);
     }
-    if (floored) addBlock("proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.8);
+    if (floored) addBlock("proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.4);
     note(`proof ${PROVE}: the pit in ${run.name} at (${cx.toFixed(1)}, ${cz.toFixed(1)})`);
   };
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
@@ -685,7 +718,7 @@ const heightOf = (collider: Collider): number => {
 };
 if (PROVE === 'too-tall') {
   const bench = ofKind('deck bench')[0];
-  if (bench) addHull('proof: the bench a metre taller', [...pointsOf(bench.collider!), ...raisedPoints(pointsOf(bench.collider!), 1)]);
+  if (bench) addHull('proof: the bench two metres taller', [...pointsOf(bench.collider!), ...raisedPoints(pointsOf(bench.collider!), 2)]);
 }
 if (inPart('core')) {
   console.log('\n3. PRECEDENTS — her own walk and jump bring her down on what was always landable:');
@@ -703,28 +736,37 @@ if (inPart('core')) {
     }
     const e = extentOf(solid.collider!);
     let landedOn: Stand | null = null;
+    let ranFrom: Stand | null = null;
     for (let i = 0; i < 8 && !landedOn; i += 1) {
       const a = (i / 8) * Math.PI * 2;
       const from = standsHere(e.x + Math.cos(a) * (e.reach + 3.2), e.z + Math.sin(a) * (e.reach + 3.2));
-      if (from) landedOn = landsOn(girl, solid.collider!, from);
+      if (from) {
+        ranFrom = from;
+        landedOn = landsOn(girl, solid.collider!, from);
+      }
     }
-    say(landedOn !== null, `${precedent.what} (top ${heightOf(solid.collider!).toFixed(2)} m): ${landedOn ? `her walk or a sprint and a hop stands her on it at y ${f2(landedOn.y)}` : 'no run at it from any side came down on it'}`);
+    const over = ranFrom ? altitudeAt(e.x, e.maxY, e.z) - altitudeAt(ranFrom.x, ranFrom.y, ranFrom.z) : Number.NaN;
+    say(landedOn !== null, `${precedent.what} (its top ${over.toFixed(2)} m over the floor she ran from): ${landedOn ? `her walk or a sprint and a hop stands her on it at y ${f2(landedOn.y)}` : 'no run at it from any side came down on it'}`);
   }
   // The instrument can say yes and can say no, on a world built for it.
   const test = new CollisionWorld();
   layTerrainGround(test, -10, 30, -8, 8, 0.5);
   const block = (x: number, height: number): Collider => {
     const floor = terrainHeight(x, 0);
-    return test.physics.addStatic(R.ColliderDesc.cuboid(0.6, height / 2 + 0.1, 0.6).setTranslation(x, floor + height / 2 - 0.1, 0), 'control block');
+    const up = upFor(x, floor, 0, new Vector3());
+    const q = new Quaternion().setFromUnitVectors(_Y, up);
+    const mid = new Vector3(x, floor, 0).addScaledVector(up, height / 2 - 0.1);
+    return test.physics.addStatic(R.ColliderDesc.cuboid(0.6, height / 2 + 0.1, 0.6).setTranslation(mid.x, mid.y, mid.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }), 'control block');
   };
   const low = block(0, 1.0);
-  const high = block(20, 1.6);
+  // Beyond her reach: her jump's apex and her step on top of it, mid-air (measured: a 2.0 m block she lands on, 2.2 m not).
+  const high = block(20, 2.4);
   test.physics.stepWorld();
   const testGirl = new Girl(test, -4, 0);
   const lowOn = landsOn(testGirl, low, { x: -4, y: terrainHeight(-4, 0), z: 0 });
   const highOn = landsOn(testGirl, high, { x: 16, y: terrainHeight(16, 0), z: 0 });
   say(lowOn !== null, `CONTROL: a 1.0 m block is landed on${lowOn ? ` (at y ${f2(lowOn.y)})` : ' — NOT, so this instrument cannot say yes'}`);
-  say(highOn === null, `CONTROL: a 1.6 m block is not${highOn ? ` — she stood on it at y ${f2(highOn.y)}, so this instrument cannot say no` : ''}`);
+  say(highOn === null, `CONTROL: a 2.4 m block is not${highOn ? ` — she stood on it at y ${f2(highOn.y)}, so this instrument cannot say no` : ''}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -821,7 +863,8 @@ if (SKIP_CENSUS) {
       say(out.length === 0, `the park: nowhere past its edge (her census looks ${PAST_THE_EDGE} m out)${out.length ? ` — ${out.length}: e.g. on ${out[0]!.on.what} ${(-GARDEN_PLAY_BOUNDARY.distanceToEdge(out[0]!.at.x, out[0]!.at.z)).toFixed(2)} m out at ${run.link(out[0]!.at)}` : ''}`);
     } else {
       // Off the edge of a space: a drop to well below where she started.
-      const below = result.stands.filter((s) => altitudeAt(s.at.x, s.at.y, s.at.z) < altitudeAt(run.start.x, run.start.y, run.start.z) - 1.5);
+      // Somewhere she walks to and back from is the space's own floor, however low (the castle's plaza round its deck).
+      const below = result.stands.filter((s) => altitudeAt(s.at.x, s.at.y, s.at.z) < altitudeAt(run.start.x, run.start.y, run.start.z) - 1.5 && !result.isHome(s.at.x, s.at.z, s.at.y));
       say(below.length === 0, `${run.name}: nowhere off its own floor${below.length ? ` — ${below.length}: e.g. on ${below[0]!.on.what} at y ${below[0]!.at.y.toFixed(1)}, ${run.link(below[0]!.at)}` : ''}`);
     }
     // **The line, open** (Jim, 19 Oct 2026: she may hop its fence onto the
@@ -861,7 +904,7 @@ if (SKIP_CENSUS) {
       const stuck = groups.filter((group) => !group.escaped);
       say(
         stuck.length === 0,
-        `${run.name}: every one of ${groups.length} ${label}, she gets back from by her own jumps${stuck.length ? ` — ${stuck.length} not: ${stuck.slice(0, 6).map((group) => `${group.nodes.length} place(s) on ${group.on.what} from ${run.link(group.entry)} (${group.tries} tries)`).join('; ')}` : ''}`,
+        `${run.name}: every one of ${groups.length} ${label}, she gets back from by her own jumps${stuck.length ? ` — ${stuck.length} not: ${stuck.slice(0, 6).map((group) => `${group.nodes.length} place(s) on ${group.on.what}, first come to at ${at3(group.entry)} (${run.link(group.entry)}), ${group.tries} tries at getting back`).join('; ')}` : ''}`,
       );
     }
     // Never inside anything: the character controller keeps her a skin clear

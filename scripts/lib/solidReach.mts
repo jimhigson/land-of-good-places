@@ -338,10 +338,15 @@ export function runAndJump(girl: Girl, from: Stand, aim: { x: number; z: number 
   const dt = 1 / fps;
   girl.place(from);
   let jumped = false;
+  let leftTheGround = false;
   let landedAt = -1;
+  let grounded = 0;
   const recent: number[] = [];
   const stall = Math.max(1, Math.round(0.12 / dt));
   const settle = Math.ceil(0.25 / dt);
+  // On her feet this long before it is a landing: her controller's step can
+  // put her on a top for a frame mid-jump and she rises on off it.
+  const landed = Math.max(1, Math.ceil(0.05 / dt));
   const frames = Math.ceil(3.5 / dt);
   trail?.push({ x: girl.feet.x, z: girl.feet.z });
   for (let frame = 0; frame < frames; frame += 1) {
@@ -353,11 +358,12 @@ export function runAndJump(girl: Girl, from: Stand, aim: { x: number; z: number 
     const stalled = recent.length > stall && (recent[recent.length - 1 - stall] ?? d) - d < 0.02;
     const press = !jumped && !girl.airborne && (d <= jumpAt || stalled);
     if (press) jumped = true;
-    const was = girl.airborne;
     const steer = landedAt < 0 && d > 0.2;
     girl.step(dt, { dx: steer ? dx / d : 0, dz: steer ? dz / d : 0, sprint: true, jump: press });
     trail?.push({ x: girl.feet.x, z: girl.feet.z });
-    if (jumped && was && !girl.airborne && landedAt < 0) landedAt = frame;
+    if (jumped && girl.airborne) leftTheGround = true;
+    grounded = girl.airborne ? 0 : grounded + 1;
+    if (leftTheGround && landedAt < 0 && grounded >= landed) landedAt = frame;
     if (landedAt >= 0 && frame >= landedAt + settle) break;
   }
   if (!jumped || landedAt < 0 || girl.airborne) return null;
