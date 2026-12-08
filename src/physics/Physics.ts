@@ -301,14 +301,24 @@ export class Physics {
   }
 
   /**
-   * **A free body**: one the engine moves, by the pushes it is given and what
-   * it runs into. The only one is a child sliding down the slide
-   * (`slide/SlideBody.ts`). It turns with nothing: she slides, she does not
-   * roll.
+   * **A free body**: one the engine moves, by the pushes it is given, what it
+   * runs into and the joints it hangs on. The only ones are the pieces of a
+   * child sliding down the slide (`slide/SlideBody.ts`). Posed at
+   * `(x, y, z)`, turned by `rotation`.
    */
-  addFreeBody(x: number, y: number, z: number, desc: ColliderDesc, what: string): { readonly body: RigidBody; readonly collider: Collider } {
+  addFreeBody(
+    x: number,
+    y: number,
+    z: number,
+    rotation: { readonly x: number; readonly y: number; readonly z: number; readonly w: number },
+    desc: ColliderDesc,
+    what: string,
+  ): { readonly body: RigidBody; readonly collider: Collider } {
     const body = this.world.createRigidBody(
-      this.R.RigidBodyDesc.dynamic().setTranslation(x, y, z).lockRotations().setCcdEnabled(true),
+      this.R.RigidBodyDesc.dynamic()
+        .setTranslation(x, y, z)
+        .setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w })
+        .setCcdEnabled(true),
     );
     const collider = this.world.createCollider(desc, body);
     this.info.set(collider.handle, { owner: this.ownerNow, what });

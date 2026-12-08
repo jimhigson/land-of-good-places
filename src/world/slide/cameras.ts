@@ -1,7 +1,7 @@
 import { Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
 import { RIDE_RECLINE } from '../../entities/ridePose';
-import type { SlideFrame } from '../building/SlideRide';
+import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
 
 /**
  * **The ginormous slide is cut like a real on-ride video**: trackside cameras
@@ -226,6 +226,17 @@ const ANCHOR_CANDIDATES = 8;
 const RIDER_RAY_BACKOFF = 0.2;
 
 /**
+ * **How far across the trough she can ride, either side of its middle**, in
+ * metres: the trough's half-width less half her own width (her shoulders, a
+ * fifth of a metre each side of her middle). She slides down it as a body the
+ * physics moves (`slide/SlideBody.ts`), so on a bend she rides up its outside,
+ * and the outside of a bend is the side the eyes stand on (they stand away
+ * from the castle). An eye that could only see the middle of the trough lost
+ * her under the near lip for 48 frames of park 5's ride, at 0.46 m across.
+ */
+const RIDES_ACROSS = CHUTE_ENVELOPE.halfWidth - 0.2;
+
+/**
  * How many placements may be probed against the built chute before the search
  * settles for the least blocked one it found.
  *
@@ -351,15 +362,32 @@ export interface SlideShot {
  * definitions of one thing" section is about. What she reads as in *pixels* is
  * `check:slide-rider`'s question, measured on the built ride; this is only the
  * ordering the placement search steers by.
+ *
+ * **Seen from behind her head, her head hides her.** Her head is as wide as
+ * the trough, so an eye looking down her length from beyond it sees head and
+ * little else: on park 5, sighted 0.90 of the way along her from the head end,
+ * she was 9.2% head and 0.3% body. From her feet end her body is in front of
+ * her head and shows. So the end-on view is counted twice over from the head
+ * end, by how far along her from that end it looks.
  */
 function apparentBodyExtent(eye: Vector3, at: Vector3, bodyAxis: Vector3): number {
   const toRider = at.clone().sub(eye);
   const distance = toRider.length();
   if (distance < 1e-4) return 0;
-  const cos = Math.abs(toRider.divideScalar(distance).dot(bodyAxis));
-  const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
-  return sin / distance;
+  const along = toRider.divideScalar(distance).dot(bodyAxis);
+  const sin = Math.sqrt(Math.max(0, 1 - along * along));
+  const behindHead = along < 0 ? 1 + along : 1;
+  return (sin * behindHead) / distance;
 }
+
+/**
+ * **How far she turns in the trough, either way, radians.** She slides down it
+ * as a body the physics moves (`slide/SlideBody.ts`), and on a bend she rides
+ * up its outside turned off the line of the slide: measured on park 5, up to
+ * 26° with her feet towards the outer wall. An eye is judged by the worst of
+ * her lying straight and turned this far either way.
+ */
+const TURNS_IN_TROUGH = (30 * Math.PI) / 180;
 
 /**
  * Which way a rider lies at `t`, feet to head, in world space.
@@ -516,13 +544,26 @@ function placeTracksideEye(
 ): PlacedEye {
   // Where she will be, and which way she will be lying, across the beat — one
   // sweep, reused by every candidate.
-  const riders: { at: Vector3; axis: Vector3 }[] = [];
+  //
+  // And everywhere across the trough she can be there, for the sight lines:
+  // its middle and as far up either side as she can ride, each as high off
+  // the floor as the middle is.
+  const riders: { at: Vector3; axes: Vector3[]; anywhere: Vector3[] }[] = [];
+  const middleFloor = troughFloorAt(0);
   for (let i = 0; i <= BEAT_SAMPLES; i += 1) {
     const t = from + ((to - from) * i) / BEAT_SAMPLES;
     const frame = curve.frameAt(t);
+    const at = frame.position.clone();
     riders.push({
-      at: frame.position.clone(),
-      axis: riderAxisAt(frame.tangent, frame.up, new Vector3()),
+      at,
+      axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
+        riderAxisAt(frame.tangent, frame.up, new Vector3()).applyAxisAngle(frame.up, turn),
+      ),
+      anywhere: [at, ...[-RIDES_ACROSS, RIDES_ACROSS].map((across) =>
+        at.clone()
+          .addScaledVector(frame.right, across)
+          .addScaledVector(frame.up, troughFloorAt(across) - middleFloor),
+      )],
     });
   }
   // How long she takes between two of those samples, in seconds — what turns
@@ -549,7 +590,7 @@ function placeTracksideEye(
     // chute passing exactly over the castle's centre still picks a side rather
     // than falling through to an undefined one.
     const outward = new Vector3(covers.x - awayFrom.x, 0, covers.z - awayFrom.z);
-    const side = outward.dot(right) >= 0 ? 1 : -1;
+    const outwardSide = outward.dot(right) >= 0 ? 1 : -1;
 
     // The beat's own downhill pitch is added to the floor, so the floor means
     // on this chute what it meant on the one it was measured against: a steeper
@@ -565,25 +606,29 @@ function placeTracksideEye(
     const pitch = Math.atan2(-tangent.y, Math.hypot(tangent.x, tangent.z));
     const floor = Math.min(Math.PI / 2, TRACKSIDE_ELEVATION_FLOOR + Math.max(0, pitch));
 
-    for (let elevation = floor; elevation <= Math.PI / 2 + 1e-9; elevation += ELEVATION_STEP) {
-      const cosE = Math.cos(elevation);
-      const sinE = Math.sin(elevation);
-      for (
-        let standoff = TRACKSIDE_STANDOFF_FLOOR;
-        standoff <= TRACKSIDE_STANDOFF_CEILING + 1e-9;
-        standoff += STANDOFF_STEP
-      ) {
-        const eye = covers
-          .clone()
-          .addScaledVector(right, side * standoff * cosE)
-          .addScaledVector(up, standoff * sinE);
-        let score = Infinity;
-        for (const rider of riders) {
-          const extent = apparentBodyExtent(eye, rider.at, rider.axis);
-          if (extent < score) score = extent;
+    for (const side of [outwardSide, -outwardSide]) {
+      for (let elevation = floor; elevation <= Math.PI / 2 + 1e-9; elevation += ELEVATION_STEP) {
+        const cosE = Math.cos(elevation);
+        const sinE = Math.sin(elevation);
+        for (
+          let standoff = TRACKSIDE_STANDOFF_FLOOR;
+          standoff <= TRACKSIDE_STANDOFF_CEILING + 1e-9;
+          standoff += STANDOFF_STEP
+        ) {
+          const eye = covers
+            .clone()
+            .addScaledVector(right, side * standoff * cosE)
+            .addScaledVector(up, standoff * sinE);
+          let score = Infinity;
+          for (const rider of riders) {
+            for (const axis of rider.axes) {
+              const extent = apparentBodyExtent(eye, rider.at, axis);
+              if (extent < score) score = extent;
+            }
+          }
+          const pan = panAxisFor(eye, riders, sampleSeconds);
+          candidates.push({ eye, covers, up: pan.up, roll: pan.worstRoll, score });
         }
-        const pan = panAxisFor(eye, riders, sampleSeconds);
-        candidates.push({ eye, covers, up: pan.up, roll: pan.worstRoll, score });
       }
     }
   }
@@ -604,7 +649,7 @@ function placeTracksideEye(
     const candidate = ranked[i]!;
     let blocked = 0;
     for (const rider of riders) {
-      if (chuteBlocksView(sight, candidate.eye, rider.at, chute)) blocked += 1;
+      if (rider.anywhere.some((at) => chuteBlocksView(sight, candidate.eye, at, chute))) blocked += 1;
     }
     const placed = { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
     if (blocked === 0) return placed;
