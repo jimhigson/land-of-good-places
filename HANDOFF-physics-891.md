@@ -39,6 +39,30 @@ slice (her walking on Rapier), and its preview grows at each milestone.
 - The spike (`spike/physics-engine` 063b3eef) found Rapier's autostep at
   0.62 m put her inside things. Jim wants step-up, so it gets built and
   measured properly here, with controls.
+- **Rapier's character controller adds the velocity of a kinematic body she
+  stands on by itself** (it lagged and drifted: a 6 m deck ride carried her
+  8.3 m). So movers are posed with `setTranslation`/`setRotation` (zero
+  velocity, measured) and she is carried exactly by the mover's matrix delta
+  `now · was⁻¹` in `CharacterBody.afterStep`: the deck ride is then 6.000 m.
+- **Gravity integrated exactly** (rise = mean speed × dt): hop apex 1.281 m at
+  any frame rate, the game's `JUMP_SPEED²/2g` (semi-implicit Euler gave 1.227).
+- **Solids are built at the next `flush()`**, not when registered, so a
+  builder may register before its group is placed. Seed 5: the ground and the
+  boundary wall (732 colliders) build in 43 ms.
+- **The march instrument works** (`scripts/physics/marches.mts`): on the
+  boundary wall 83 walks stop, 1 goes through (a pillar whose old footprint
+  is wider than its drawing: (65.18, 67.16)), and the control (solids taken
+  out) sends all 96 through. Solids standing on the ground have no base of
+  their own (`baseAt` is -Infinity): the instrument looks down from the top.
+- **She walks on the body** (`?physics=rapier`, `Player.updateOnBody`;
+  `scripts/physics/player-walk.mts`, seed 5): 21.63 m in 3 s from rest,
+  0.008-0.011 m over the terrain throughout (the skin), apex 1.280 m, and
+  the boundary wall holds her 0.94 m from the edge, sliding along it.
+- **Auto-hop is not on the body.** Most games do not hop walls for you; a
+  tap route across a wall stops at it. Step 4's nav lattice decides routes;
+  ask Jim only if it shows up as a problem.
+- Room leashes (`Collision.setPlayBounds`) do nothing on the body: walls
+  hold her in a room. The camera still reads `playBounds` for its own leash.
 
 ## Target design
 
@@ -87,7 +111,15 @@ src/physics/
 
 ## State
 
-- Step 1 in progress.
+- Step 1: done (marches + control; player-walk). More instruments come with
+  the checks in step 7.
+- Step 2: **five agents in parallel**, one area each, own worktree and
+  branch `feat/physics-891-{park,stalls,castle,hotel,rooms}` at
+  `.claude/worktrees/physics-891-<area>`, per the brief below. Merge each
+  into `feat/physics-891` when it reports; then run marches park-wide.
+- Step 3: the player is on the body behind `?physics=rapier` (77217e68).
+  Needs the solids from step 2 before it is worth a preview. Then open the
+  draft PR and send Jim `/spawn?pos=…&physics=rapier`.
 
 ## Brief: making every solid from its drawing (step 2)
 
