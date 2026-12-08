@@ -71,6 +71,14 @@ slice (her walking on Rapier), and its preview grows at each milestone.
   lattice) and each has a solid capsule posed where it is, which she bumps
   into and which moves her out of its way when it walks into her
   (`movingSolid`; ~1 µs a body).
+- **The park's edge has one hole: the entrance gate** (`scripts/physics/
+  edge-walks.mts`, 360 bearings, seed 5, ground + boundary wall only): 8
+  bearings, 86°-93° (+Z, ~8 m), get out, 16 m past the edge to the bus stop.
+  Control (wall taken out): 360 of 360 out. The old engine held her in
+  there with the play bounds (an invisible limit). Re-run once the park
+  agent's entrance solids are merged; if the gate is still open, the old
+  limit becomes an invisible wall across it (same behaviour as today) —
+  say so to Jim when the preview goes out.
 - Room leashes (`Collision.setPlayBounds`) do nothing on the body: walls
   hold her in a room. The camera still reads `playBounds` for its own leash.
 
