@@ -201,7 +201,8 @@ import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { CollisionWorld, JUMP_CLEARANCE_GRACE, type BoxCollider } from '../src/world/Collision.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
-import { WEDGE_DEPTH, wedgeDepth } from '../src/world/standing.ts';
+import { SKIN } from '../src/physics/Physics.ts';
+import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { DRAGON_BELLY_REST_GLOW } from '../src/art/models/libraryCreatures.ts';
 import {
   DRAGON_FRIEND_SECRET,
@@ -360,6 +361,11 @@ const RESOLVER_SLACK = 0.03;
 const CORNER_ALLOWANCE = END_HALF * (Math.SQRT2 - 1) + RESOLVER_SLACK;
 /** Feet on the stone means on its top, to float noise: the sampler returns the plate's own height. */
 const FEET_TOLERANCE = 1e-3;
+/**
+ * The same, for **her** feet on something: her body rests a skin over what
+ * holds it (`Physics.SKIN`, where a character controller leaves it, #891).
+ */
+const HER_FEET_TOLERANCE = SKIN + FEET_TOLERANCE;
 
 let bad = 0;
 const say = (ok: boolean, line: string): void => {
@@ -2341,6 +2347,8 @@ const child: RealChild = (() => {
       library.update(context);
       world.npcs.update(context);
       for (const system of extra) system.update(context);
+      // As `Game.tick` does: every mover has moved, so the world steps once.
+      world.physics.step(CHILD_DT);
     });
     frames += 1;
   };
@@ -2402,6 +2410,10 @@ console.log('\nWITH A REAL CHILD — a real Player, from the arrival, walks up t
   const blocker = mutating('block-walk')
     ? collision.addWall(OX + LIBRARY_ARRIVAL.x - 3, OZ + LIBRARY_ARRIVAL.z - 1, OX + LIBRARY_ARRIVAL.x + 3, OZ + LIBRARY_ARRIVAL.z - 1, 0.2)
     : null;
+  // And in the world her body lives in (#891), or it would not be in her way.
+  const blockerSolid = blocker
+    ? world.physics.addStatic(world.physics.R.ColliderDesc.cuboid(3, 1.5, 0.2).setTranslation(OX + LIBRARY_ARRIVAL.x, LIBRARY_FLOOR_Y + 1.5, OZ + LIBRARY_ARRIVAL.z - 1), 'block-walk')
+    : null;
   if (blocker) note(`BUILT a wall across the central aisle at z ${(LIBRARY_ARRIVAL.z - 1).toFixed(1)}, a metre ahead of the arrival, on purpose — this run must go red`);
   // Up the central aisle: the room's -Z, away from the door.
   const up = child.towards(0, -1);
@@ -2417,11 +2429,12 @@ console.log('\nWITH A REAL CHILD — a real Player, from the arrival, walks up t
   const end = child.room();
   const travelled = Math.hypot(end.x - start.x, end.z - start.z);
   say(
-    pushed === frames && travelled >= 1.5 && offFloor <= 0.02 && library.playerIsInside,
+    pushed === frames && travelled >= 1.5 && offFloor <= SKIN + 0.02 && library.playerIsInside,
     `steered up the central aisle for ${seconds} s (the stick pushed on ${pushed} of ${frames} frames), she travelled ${travelled.toFixed(2)} m (at least 1.5) ` +
-      `to (${end.x.toFixed(2)}, ${end.z.toFixed(2)}), her feet never more than ${offFloor.toFixed(3)} m off the floor (0.02 allowed), still inside: ${library.playerIsInside}`,
+      `to (${end.x.toFixed(2)}, ${end.z.toFixed(2)}), her feet never more than ${offFloor.toFixed(3)} m off the floor (${(SKIN + 0.02).toFixed(2)} allowed: 0.02 over the skin her body rests at), still inside: ${library.playerIsInside}`,
   );
   if (blocker) collision.removeWall(blocker);
+  if (blockerSolid) world.physics.remove(blockerSolid);
   note(`the real child: ${child.frames} frames stepped; camera forward (${camera.forward.x.toFixed(2)}, ${camera.forward.z.toFixed(2)}), right (${camera.right.x.toFixed(2)}, ${camera.right.z.toFixed(2)})`);
 }
 
@@ -3384,7 +3397,7 @@ console.log('\nSIT — the real child walks onto a story cushion, sits down to l
   child.stand(start.x, start.z, libraryFacingStoryChair(cushion.at));
   walkOnto(cushion.at.x, cushion.at.z);
   say(
-    startClear && offCentre() <= 0.3 && Math.abs(feet() - cushionTop) <= FEET_TOLERANCE,
+    startClear && offCentre() <= 0.3 && Math.abs(feet() - cushionTop) <= HER_FEET_TOLERANCE,
     `from (${start.x.toFixed(2)}, ${start.z.toFixed(2)}) (clear floor: ${startClear}) she walks onto ${seatId} and comes to rest ` +
       `${offCentre().toFixed(2)} m from its middle (0.3 allowed), her feet ${feet().toFixed(3)} m up on its top (${cushionTop.toFixed(3)}; the stick at ${lightTouch.toFixed(2)} for the last stretch)`,
   );
@@ -3493,20 +3506,26 @@ console.log('\nSIT — the real child walks onto a story cushion, sits down to l
   const upAt = child.room();
   const upOff = Math.hypot(upAt.x - cushion.at.x, upAt.z - cushion.at.z);
   const upFeet = feet();
-  const upOverlap = collision.deepestSolidOverlap(player.position, PLAYER_RADIUS, 0, undefined, KID_HEIGHT, player.position.y);
+  // Asked of the world her body lives in (#891), past her own capsule: 0 clear, 1 touching a solid.
+  const upOverlap = world.physics.standsClear({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, player.position.x, player.position.y, player.position.z, {
+    exclude: (player as unknown as { body: CharacterBody }).body.collider,
+    people: false,
+  })
+    ? 0
+    : 1;
   child.run(0.5);
   const restOff = Math.hypot(child.room().x - cushion.at.x, child.room().z - cushion.at.z);
   say(
-    upByChip && upOff <= 0.05 && Math.abs(upFeet - cushionTop) <= FEET_TOLERANCE && upOverlap <= 1e-3 && restOff <= 0.05 && Math.abs(feet() - cushionTop) <= FEET_TOLERANCE,
+    upByChip && upOff <= 0.05 && Math.abs(upFeet - cushionTop) <= HER_FEET_TOLERANCE && upOverlap <= 1e-3 && restOff <= 0.05 && Math.abs(feet() - cushionTop) <= HER_FEET_TOLERANCE,
     `'${LIBRARY_CHIPS.getUp}' stands her up (riding ${player.riding}, seated ${library.playerIsSeated}) where she sat: ${upOff.toFixed(3)} m from the cushion's middle ` +
-      `(0.05 allowed), her feet ${upFeet.toFixed(3)} m up on its top (${cushionTop.toFixed(3)}), her body there inside no solid (deepest overlap ${(upOverlap * 1000).toFixed(1)} mm); ` +
+      `(0.05 allowed), her feet ${upFeet.toFixed(3)} m up on its top (${cushionTop.toFixed(3)}), her body there inside no solid (${upOverlap === 0 ? 'clear' : 'TOUCHING ONE'}); ` +
       `half a second on she still stands there, at (${child.room().x.toFixed(2)}, ${child.room().z.toFixed(2)}), ${restOff.toFixed(3)} m off its middle, her feet ${feet().toFixed(3)} m up`,
   );
   const leaving = child.room();
   child.run(0.6, child.towards(Math.sin(away), Math.cos(away)));
   const walked = Math.hypot(child.room().x - leaving.x, child.room().z - leaving.z);
   say(
-    walked >= 1 && Math.abs(feet()) <= FEET_TOLERANCE && !player.riding,
+    walked >= 1 && Math.abs(feet()) <= HER_FEET_TOLERANCE && !player.riding,
     `and walks off it: ${walked.toFixed(2)} m in 0.6 s on the stick (at least 1), back on the floor (her feet ${feet().toFixed(3)} m up)`,
   );
 
@@ -3526,7 +3545,7 @@ console.log('\nSIT — the real child walks onto a story cushion, sits down to l
     highest = Math.max(highest, feet());
   }
   say(
-    satAgain && upByJump && highest <= cushionTop + FEET_TOLERANCE && !player.riding,
+    satAgain && upByJump && highest <= cushionTop + HER_FEET_TOLERANCE && !player.riding,
     `sat down again (${satAgain}), a press of jump and one frame stand her up (${upByJump}), with no hop: ` +
       `her feet at most ${highest.toFixed(3)} m up over the next 30 frames (the cushion's top ${cushionTop.toFixed(3)})`,
   );
@@ -5436,7 +5455,7 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   }
   child.run(0.3);
   const onSeatAt = child.room();
-  const rescuesOnSeat = child.player.wedgeRescues;
+  const putDownsOnSeat = child.player.putDowns;
   const firstOn = watching();
   owl.flyTo(false);
   run(firstOn, 'the owl coming to the chair with the child on its seat', 6);
@@ -5446,7 +5465,7 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   const perchedOnHer = owl.perched;
   const offAt = child.room();
   const stayedPut = Math.hypot(offAt.x - onSeatAt.x, offAt.z - onSeatAt.z);
-  const rescuesWaited = child.player.wedgeRescues - rescuesOnSeat;
+  const putDownsWaited = child.player.putDowns - putDownsOnSeat;
   // Down off the chair the way she came, and off with her pets along the north aisle, out of the owl's way.
   // Down off the chair the way she came, over cushion 5's top (a step, climbed walking into it: the floor
   // in front of the chair between cushions 4 and 5 is narrower than she is), and then she goes — stood at the
@@ -5464,8 +5483,8 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
       `(stepped down to room (${steppedTo.x.toFixed(2)}, ${steppedTo.z.toFixed(2)}), then off to the desk's front (${goneTo.x.toFixed(2)}, ${goneTo.z.toFixed(2)})); ${verdict(firstOn)}`,
   );
   say(
-    upOn && rescuesWaited === 0,
-    `nothing about where she stood changed with the owl waiting over her (${OWL_HEADROOM} m of headroom kept over a head, a step): ${rescuesWaited} wedge put-down(s) ` +
+    upOn && putDownsWaited === 0,
+    `nothing about where she stood changed with the owl waiting over her (${OWL_HEADROOM} m of headroom kept over a head, a step): ${putDownsWaited} put-down(s) ` +
       `while the owl waited (none wanted; an owl hovering a hand over her hair once made the chair's arm — a step she could climb — a wall, and put her down on a cushion 1.25 m off)`,
   );
 
@@ -6942,6 +6961,12 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
 
   // The mutations: once the leaf has landed, wall the doorway up, or take the open collider out.
   const sealing = mutating('seal-den') ? collision.addWall(OX - LIBRARY_HALF_X, OZ + gapNorth, OX - LIBRARY_HALF_X, OZ + gapSouth, LIBRARY_WALL_HALF) : null;
+  const sealingSolid = sealing
+    ? world.physics.addStatic(
+        world.physics.R.ColliderDesc.cuboid(LIBRARY_WALL_HALF, 2, Math.abs(gapSouth - gapNorth) / 2).setTranslation(OX - LIBRARY_HALF_X, LIBRARY_FLOOR_Y + 2, OZ + (gapNorth + gapSouth) / 2),
+        'seal-den',
+      )
+    : null;
   if (sealing) note(`WALLED the den's doorway up (x ${-LIBRARY_HALF_X}, z ${gapNorth}..${gapSouth}, half ${LIBRARY_WALL_HALF}) once the leaf landed, on purpose — this run must go red`);
   const openSolid = library.solids.find((solid) => solid.what === SECRET_LEAF_OPEN);
   const hollow = mutating('open-leaf-hollow') ? openSolid : undefined;
@@ -7080,6 +7105,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
 
   // The mutations' traces come out, so what follows measures the game.
   if (sealing) collision.removeWall(sealing);
+  if (sealingSolid) world.physics.remove(sealingSolid);
   if (hollow) putBack(hollow);
 
   // SWEEP: the leaf's rectangle, sampled through every angle of its swing, in the room's frame.
@@ -7729,17 +7755,22 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
           if (!player.isAirborne && Math.abs(feetNow - seatTop) < 0.02 && onSeat(at)) seat += 1;
         }
         const end = child.room();
-        const stuck = wedgeDepth(collision, player.position, player.position.y);
+        // Wedged: her body, where she ended, touching a solid (#891: asked of
+        // the physics world, past her own capsule and the people about).
+        const wedged = !world.physics.standsClear({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, player.position.x, player.position.y, player.position.z, {
+          exclude: (player as unknown as { body: CharacterBody }).body.collider,
+          people: false,
+        });
         if (onTop > 0) jumps.onTop += 1;
-        if (stuck > WEDGE_DEPTH) jumps.wedged += 1;
+        if (wedged) jumps.wedged += 1;
         if (player.isAirborne) jumps.aloft += 1;
         if (outsideBox(body, end.x, end.z) < 0) jumps.inside += 1;
         if (seat > 0) {
           jumps.seatTrials += 1;
           jumps.seatFrames += seat;
         }
-        if (!jumps.first && (onTop > 0 || stuck > WEDGE_DEPTH || player.isAirborne || outsideBox(body, end.x, end.z) < 0)) {
-          jumps.first = `${sprint ? 'a sprint' : 'a jump from beside it'} from (${sx.toFixed(2)}, ${sz.toFixed(2)}): ${onTop} frame(s) standing on its top, ended at (${end.x.toFixed(2)}, ${end.z.toFixed(2)}) wedged ${stuck.toFixed(3)} m, airborne ${player.isAirborne}`;
+        if (!jumps.first && (onTop > 0 || wedged || player.isAirborne || outsideBox(body, end.x, end.z) < 0)) {
+          jumps.first = `${sprint ? 'a sprint' : 'a jump from beside it'} from (${sx.toFixed(2)}, ${sz.toFixed(2)}): ${onTop} frame(s) standing on its top, ended at (${end.x.toFixed(2)}, ${end.z.toFixed(2)}) wedged ${wedged}, airborne ${player.isAirborne}`;
         }
         if (!library.playerIsInside) {
           jumps.leftRoom += 1;
