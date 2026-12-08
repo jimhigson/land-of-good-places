@@ -286,7 +286,7 @@ const CLOSURE_CLEARANCE = 0.05;
  * height: the cells round a prop mostly stand at one height, so its cut is
  * made once per this much and reused (`Lay`). Small against a body.
  */
-const CUT_BUCKET = 0.02;
+const CUT_BUCKET = 0.05;
 
 /** Rings of cells searched for somewhere to stand when the walker is inside something. */
 const START_SEARCH_RINGS = 8;
@@ -495,8 +495,13 @@ interface Lay {
 let _column = new Float64Array(64);
 /** A sheet cut to a band, as `(a, b)` points. */
 const _sheet = new Float64Array(16);
-/** A solid's last cut, kept for the cells round it at the same height. */
-let _cut = new Float64Array(64);
+/** How many of a solid's cuts are kept for the cells round it, at different heights. */
+const CUT_SLOTS = 4;
+/** A solid's last few cuts, kept for the cells round it: {@link CUT_SLOTS} of room for `_cutRoom` points each. */
+let _cutRoom = 64;
+let _cut = new Float64Array(CUT_SLOTS * 64 * 2);
+const _cutBucket = new Float64Array(CUT_SLOTS);
+const _cutCount = new Int32Array(CUT_SLOTS);
 
 export class NavGrid {
   private cells = 0;
@@ -1192,15 +1197,35 @@ export class NavGrid {
     const fromZ = Math.max(lay.fromZ, Math.ceil((((plan[f * 4 + 1] ?? 0) - this.originZ) * INVERSE_CELL) - 1e-9));
     const toX = Math.min(lay.fromX + lay.width - 1, Math.floor((((plan[f * 4 + 2] ?? 0) - this.originX) * INVERSE_CELL) + 1e-9));
     const toZ = Math.min(lay.fromZ + lay.depth - 1, Math.floor((((plan[f * 4 + 3] ?? 0) - this.originZ) * INVERSE_CELL) + 1e-9));
+    if (toX < fromX || toZ < fromZ) return;
+    // The plumb line's meeting with the face, solved once for the face:
+    // barycentric (s, t) and the height are each linear in (x, z).
     const d = shapes.floor.data;
     const o = f * 9;
+    const ax = d[o] ?? 0;
+    const ay = d[o + 1] ?? 0;
+    const az = d[o + 2] ?? 0;
+    const e1x = (d[o + 3] ?? 0) - ax;
+    const e1y = (d[o + 4] ?? 0) - ay;
+    const e1z = (d[o + 5] ?? 0) - az;
+    const e2x = (d[o + 6] ?? 0) - ax;
+    const e2y = (d[o + 7] ?? 0) - ay;
+    const e2z = (d[o + 8] ?? 0) - az;
+    const den = e1x * e2z - e2x * e1z;
+    if (Math.abs(den) < 1e-12) return;
+    const inv = 1 / den;
+    const head = lay.head;
     for (let cz = fromZ; cz <= toZ; cz += 1) {
-      const z = this.originZ + cz * CELL;
+      const pz = this.originZ + cz * CELL - az;
+      const row = (cz - lay.fromZ) * lay.width - lay.fromX;
       for (let cx = fromX; cx <= toX; cx += 1) {
-        const at = (cz - lay.fromZ) * lay.width + (cx - lay.fromX);
-        if (lay.head[at] === -2) continue;
-        const y = plumbHeight(d, o, this.originX + cx * CELL, z);
-        if (y === null) continue;
+        const at = row + cx;
+        if (head[at] === -2) continue;
+        const px = this.originX + cx * CELL - ax;
+        const fs = (px * e2z - e2x * pz) * inv;
+        const ft = (e1x * pz - px * e1z) * inv;
+        if (fs < -1e-9 || ft < -1e-9 || fs + ft > 1 + 1e-9) continue;
+        const y = ay + fs * e1y + ft * e2y;
         if (lay.raws >= lay.rawY.length) {
           const grownY = new Float64Array(lay.rawY.length * 2);
           grownY.set(lay.rawY);
@@ -1230,7 +1255,17 @@ export class NavGrid {
       n += 1;
     }
     if (n === 0) return;
-    const column = _column.subarray(0, n).sort().reverse();
+    // Highest first: an insertion sort, as a cell meets a handful of floors.
+    const column = _column;
+    for (let i = 1; i < n; i += 1) {
+      const y = column[i] ?? 0;
+      let k = i;
+      while (k > 0 && (column[k - 1] ?? 0) < y) {
+        column[k] = column[k - 1] ?? 0;
+        k -= 1;
+      }
+      column[k] = y;
+    }
     const x = this.originX + ((at % lay.width) + lay.fromX) * CELL;
     const z = this.originZ + (Math.floor(at / lay.width) + lay.fromZ) * CELL;
     if (lay.count + MAX_LEVELS_PER_CELL > lay.y.length) {
@@ -1293,44 +1328,74 @@ export class NavGrid {
     const sheet = kind === PIECE_SHEET;
     const low = closure ? CLOSURE_CLEARANCE : MAX_STEP;
     const span = this.body.height - low;
-    let cutBucket = NaN;
-    let cutCount = 0;
+    const hulls = shapes.hulls.data;
+    const hullFrom = shapes.hullFrom.data[p] ?? 0;
+    const hullCount = shapes.hullCount.data[p] ?? 0;
+    const upright = shapes.upright.data[p] === 1;
+    _cutBucket.fill(NaN);
+    let cutNext = 0;
+    const start = lay.start;
+    const shut = lay.shut;
+    const levelY = lay.y;
     for (let cz = fromZ; cz <= toZ; cz += 1) {
       const dz = this.originZ + cz * CELL - oz;
+      const hz = dz * uz + low;
+      const az0 = dz * az;
+      const bz0 = dz * bz;
+      const row = (cz - lay.fromZ) * lay.width - lay.fromX;
       for (let cx = fromX; cx <= toX; cx += 1) {
-        const at = (cz - lay.fromZ) * lay.width + (cx - lay.fromX);
-        const first = lay.start[at] ?? 0;
-        const end = lay.start[at + 1] ?? 0;
+        const at = row + cx;
+        const first = start[at] ?? 0;
+        const end = start[at + 1] ?? 0;
         if (first === end) continue;
         const dx = this.originX + cx * CELL - ox;
+        const hx = dx * ux + hz;
+        const ax0 = dx * ax + az0;
+        const bx0 = dx * bx + bz0;
         for (let level = first; level < end; level += 1) {
-          if (lay.shut[level] === 1) continue;
-          const dy = (lay.y[level] ?? 0) - oy;
-          const bottom = dx * ux + dy * uy + dz * uz + low;
+          if (shut[level] === 1) continue;
+          const dy = (levelY[level] ?? 0) - oy;
+          const bottom = dy * uy + hx;
           if (bottom > hMax || bottom + span < hMin) continue;
-          const pa = dx * ax + dy * ay + dz * az;
+          const pa = dy * ay + ax0;
           if (pa < aMin || pa > aMax) continue;
-          const pb = dx * bx + dy * by + dz * bz;
+          const pb = dy * by + bx0;
           if (pb < bMin || pb > bMax) continue;
           let distance: number;
           if (sheet) {
             const n = sheetCut(shapes, p, bottom, bottom + span);
             distance = n === 0 ? Infinity : distanceToPolygon(pa, pb, _sheet, n);
           } else {
-            // The cells round a solid mostly stand at one height: its cut is
-            // made once per {@link CUT_BUCKET} of height and reused, at the
-            // bucket's own height so the answer cannot depend on the order the
-            // cells are visited in.
-            const bucket = Math.round(bottom / CUT_BUCKET);
-            if (bucket !== cutBucket) {
-              cutBucket = bucket;
-              cutCount = shapes.bandOutline(p, bucket * CUT_BUCKET, bucket * CUT_BUCKET + span);
-              if (_cut.length < cutCount * 2) _cut = new Float64Array(cutCount * 4);
-              _cut.set(shapes.outline.subarray(0, cutCount * 2));
+            // Every cut lies inside the whole outline: far from that, far from
+            // any cut. And an upright prism's every cut *is* its whole outline.
+            distance = distanceToOutline(pa, pb, hulls, hullCount, hullFrom);
+            if (distance <= radius && !upright && (bottom > hMin || bottom + span < hMax)) {
+              // The cells round a solid mostly stand at about one height: its
+              // cut is made once per {@link CUT_BUCKET} of height and reused,
+              // at the bucket's own height so the answer cannot depend on the
+              // order the cells are visited in.
+              const bucket = Math.round(bottom / CUT_BUCKET);
+              let slot = -1;
+              for (let k = 0; k < CUT_SLOTS; k += 1) if (_cutBucket[k] === bucket) slot = k;
+              if (slot < 0) {
+                slot = cutNext;
+                cutNext = (cutNext + 1) % CUT_SLOTS;
+                _cutBucket[slot] = bucket;
+                const n = shapes.bandOutline(p, bucket * CUT_BUCKET, bucket * CUT_BUCKET + span);
+                _cutCount[slot] = n;
+                if (_cut.length < CUT_SLOTS * Math.max(n, _cutRoom) * 2) {
+                  _cutRoom = Math.max(n, _cutRoom) * 2;
+                  _cut = new Float64Array(CUT_SLOTS * _cutRoom * 2);
+                  _cutBucket.fill(NaN);
+                  _cutBucket[slot] = bucket;
+                }
+                _cut.set(shapes.outline.subarray(0, n * 2), slot * _cutRoom * 2);
+              }
+              const n = _cutCount[slot] ?? 0;
+              distance = n === 0 ? Infinity : distanceToOutline(pa, pb, _cut, n, slot * _cutRoom);
             }
-            distance = cutCount === 0 ? Infinity : distanceToOutline(pa, pb, _cut, cutCount);
           }
-          if (distance <= radius) lay.shut[level] = 1;
+          if (distance <= radius) shut[level] = 1;
         }
       }
     }

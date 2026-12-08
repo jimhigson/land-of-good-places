@@ -65,14 +65,27 @@ const ROUND_CONVEX = 16;
 /** Rapier's body kinds, by number (`RigidBodyType`): only a fixed body's colliders are still. */
 const FIXED_BODY = 1;
 
-/** The collision-group bit people are in (`Physics`'s `PEOPLE`): never part of the map. */
-const PEOPLE_BIT = 0x0001;
+/**
+ * The collision-group bits a body that walks or slides is a member of
+ * (`Physics`'s `PEOPLE` and `SLIDER`). A collider whose membership is only
+ * these is somebody, never part of the map; everything still is a member of
+ * every group.
+ */
+const SOMEBODY_BITS = 0x0003;
 
 /** Sides of the polygon a round shape (a ball, a cylinder, a capsule) is read as. */
 const ROUND_SIDES = 16;
 
-/** The steepest face a body stands on, as the cosine of its lean from up. */
-const FLOOR_COS = Math.cos((DEFAULT_RULES.maxClimbDeg * Math.PI) / 180);
+/**
+ * The cosine of the steepest floor, read on first use: `CharacterBody` imports
+ * `Physics`, which imports this file, so `DEFAULT_RULES` is not yet defined
+ * while this module is first evaluated.
+ */
+let floorCos = NaN;
+function steepestFloorCos(): number {
+  if (Number.isNaN(floorCos)) floorCos = Math.cos((DEFAULT_RULES.maxClimbDeg * Math.PI) / 180);
+  return floorCos;
+}
 
 const _q = /* @__PURE__ */ new Quaternion();
 const _v = /* @__PURE__ */ new Vector3();
@@ -82,7 +95,7 @@ const _up = /* @__PURE__ */ new Vector3();
 export function isStill(collider: Collider): boolean {
   const parent = collider.parent();
   if (parent && parent.bodyType() !== FIXED_BODY) return false;
-  return ((collider.collisionGroups() >>> 16) & PEOPLE_BIT) === 0;
+  return ((collider.collisionGroups() >>> 16) & 0xffff & ~SOMEBODY_BITS) !== 0;
 }
 
 /**
@@ -294,6 +307,17 @@ export class RouteShapes {
   readonly floor = new Grow(f64);
   readonly floorPlan = new Grow(f64);
   readonly floorLive = new Grow(u8);
+  /**
+   * Per piece: 1 when it is an **upright prism** in its own frame — every
+   * vertex at its lowest or highest height, the top over the bottom (a box or
+   * a cylinder stood along up) — so every cut of it is its whole outline
+   * seen from above, which is then never cut at all.
+   */
+  readonly upright = new Grow(u8);
+  /** Per solid piece: its whole outline seen from above, `(a, b)` points at `hulls[hullFrom[p] * 2 ..]`, `hullCount[p]` of them. */
+  readonly hullFrom = new Grow(i32);
+  readonly hullCount = new Grow(i32);
+  readonly hulls = new Grow(f64);
 
   private readonly blocks = new Map<number, Block>();
   private readonly pieceTiles = new Map<number, number[]>();
@@ -346,7 +370,7 @@ export class RouteShapes {
 
   private clear(): void {
     this.epoch += 1;
-    for (const grow of [this.kind, this.live, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive]) grow.clear();
+    for (const grow of [this.kind, this.live, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive, this.upright, this.hullFrom, this.hullCount, this.hulls]) grow.clear();
     this.blocks.clear();
     this.pieceTiles.clear();
     this.floorTiles.clear();
@@ -423,7 +447,7 @@ export class RouteShapes {
         }
         if (mesh) upFor(fx, fy, fz, _up);
         const lean = nx * _up.x + ny * _up.y + nz * _up.z;
-        if ((mesh ? Math.abs(lean) : lean) >= FLOOR_COS) this.addFloor(ax, ay, az, bx, by, bz, cx, cy, cz);
+        if ((mesh ? Math.abs(lean) : lean) >= steepestFloorCos()) this.addFloor(ax, ay, az, bx, by, bz, cx, cy, cz);
       }
     }
     if (!mesh && !ground) {
@@ -500,17 +524,74 @@ export class RouteShapes {
   private readonly planBox = new Float64Array(4);
 
   private resetBoxes(): void {
-    this.box.set([Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity]);
-    this.planBox.set([Infinity, Infinity, -Infinity, -Infinity]);
+    const box = this.box;
+    box[0] = Infinity;
+    box[1] = -Infinity;
+    box[2] = Infinity;
+    box[3] = -Infinity;
+    box[4] = Infinity;
+    box[5] = -Infinity;
+    const plan = this.planBox;
+    plan[0] = Infinity;
+    plan[1] = Infinity;
+    plan[2] = -Infinity;
+    plan[3] = -Infinity;
   }
 
   private endPiece(p: number, vertices: number, edgesFrom: number): void {
     this.vertCount.push(vertices);
+    this.readOutline(p, vertices);
     this.edgeFrom.push(edgesFrom);
     this.edgeCount.push(this.edges.length / 2 - edgesFrom);
     for (let i = 0; i < 6; i += 1) this.extent.push(this.box[i] ?? 0);
     for (let i = 0; i < 4; i += 1) this.plan.push(this.planBox[i] ?? 0);
     this.index(this.pieceTiles, p, this.planBox[0] ?? 0, this.planBox[1] ?? 0, this.planBox[2] ?? 0, this.planBox[3] ?? 0);
+  }
+
+  /** Piece `p`'s whole outline from above, and whether it is an upright prism ({@link upright}). */
+  private readOutline(p: number, count: number): void {
+    const from = (this.vertFrom.data[p] ?? 0) * 3;
+    const v = this.verts.data;
+    this.hullFrom.push(this.hulls.length / 2);
+    if (this.kind.data[p] === PIECE_SHEET) {
+      this.hullCount.push(0);
+      this.upright.push(0);
+      return;
+    }
+    if (_pts.length < count * 2) _pts = new Float64Array(count * 4);
+    for (let i = 0; i < count; i += 1) {
+      _pts[i * 2] = v[from + i * 3] ?? 0;
+      _pts[i * 2 + 1] = v[from + i * 3 + 1] ?? 0;
+    }
+    if (_hull.length < count * 4 + 4) _hull = new Float64Array(count * 4 + 8);
+    const n = convexHull(_pts, count, _hull);
+    this.hullCount.push(n);
+    for (let i = 0; i < n * 2; i += 1) this.hulls.push(_hull[i] ?? 0);
+    // Upright: each vertex at an end of the piece's height, with a vertex at
+    // the other end straight over or under it.
+    const low = this.box[4] ?? 0;
+    const high = this.box[5] ?? 0;
+    let upright = high - low > UPRIGHT_TOLERANCE;
+    for (let i = 0; i < count && upright; i += 1) {
+      const h = v[from + i * 3 + 2] ?? 0;
+      const atLow = Math.abs(h - low) <= UPRIGHT_TOLERANCE;
+      if (!atLow && Math.abs(h - high) > UPRIGHT_TOLERANCE) {
+        upright = false;
+        break;
+      }
+      const other = atLow ? high : low;
+      const a = v[from + i * 3] ?? 0;
+      const b = v[from + i * 3 + 1] ?? 0;
+      let paired = false;
+      for (let j = 0; j < count && !paired; j += 1) {
+        paired =
+          Math.abs((v[from + j * 3 + 2] ?? 0) - other) <= UPRIGHT_TOLERANCE &&
+          Math.abs((v[from + j * 3] ?? 0) - a) <= UPRIGHT_TOLERANCE &&
+          Math.abs((v[from + j * 3 + 1] ?? 0) - b) <= UPRIGHT_TOLERANCE;
+      }
+      upright = paired;
+    }
+    this.upright.push(upright ? 1 : 0);
   }
 
   private addSheet(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number): void {
@@ -691,7 +772,11 @@ export class RouteShapes {
 }
 
 let _pts = new Float64Array(256);
-const _order: number[] = [];
+let _hull = new Float64Array(256);
+let _order = new Int32Array(64);
+
+/** How far off an upright prism a piece may be and still be read as one, metres: a centimetre, against a half-metre lattice. */
+const UPRIGHT_TOLERANCE = 0.01;
 
 /**
  * The convex hull of `n` points `(x, y)` in `pts`, anticlockwise into `out`
@@ -700,43 +785,47 @@ const _order: number[] = [];
  */
 function convexHull(pts: Float64Array, n: number, out: Float64Array): number {
   if (n === 0) return 0;
-  _order.length = 0;
-  for (let i = 0; i < n; i += 1) _order.push(i);
-  _order.sort((i, j) => (pts[i * 2] ?? 0) - (pts[j * 2] ?? 0) || (pts[i * 2 + 1] ?? 0) - (pts[j * 2 + 1] ?? 0));
-  const cross = (o: number, a: number, b: number): number =>
-    ((out[a * 2] ?? 0) - (out[o * 2] ?? 0)) * ((out[b * 2 + 1] ?? 0) - (out[o * 2 + 1] ?? 0)) -
-    ((out[a * 2 + 1] ?? 0) - (out[o * 2 + 1] ?? 0)) * ((out[b * 2] ?? 0) - (out[o * 2] ?? 0));
-  // Out has room for 2n + 1 points; the hull is built in place.
-  let k = 0;
-  const place = (i: number): void => {
-    out[k * 2] = pts[i * 2] ?? 0;
-    out[k * 2 + 1] = pts[i * 2 + 1] ?? 0;
-  };
-  for (let s = 0; s < n; s += 1) {
-    const i = _order[s] ?? 0;
-    place(i);
-    while (k >= 2 && cross(k - 2, k - 1, k) <= 1e-12) {
-      out[(k - 1) * 2] = out[k * 2] ?? 0;
-      out[(k - 1) * 2 + 1] = out[k * 2 + 1] ?? 0;
+  if (_order.length < n) _order = new Int32Array(n * 2);
+  const order = _order;
+  // Sorted by x then y — an insertion sort, as a cut has a few dozen points.
+  for (let i = 0; i < n; i += 1) {
+    const x = pts[i * 2] ?? 0;
+    const y = pts[i * 2 + 1] ?? 0;
+    let k = i;
+    while (k > 0) {
+      const o = order[k - 1] ?? 0;
+      const ox = pts[o * 2] ?? 0;
+      if (ox < x || (ox === x && (pts[o * 2 + 1] ?? 0) <= y)) break;
+      order[k] = o;
       k -= 1;
     }
-    k += 1;
+    order[k] = i;
   }
-  const lower = k + 1;
-  for (let s = n - 2; s >= 0; s -= 1) {
-    const i = _order[s] ?? 0;
-    place(i);
-    while (k >= lower && cross(k - 2, k - 1, k) <= 1e-12) {
-      out[(k - 1) * 2] = out[k * 2] ?? 0;
-      out[(k - 1) * 2 + 1] = out[k * 2 + 1] ?? 0;
-      k -= 1;
+  // Out has room for 2n + 1 points; the hull is built in place (Andrew's
+  // monotone chain: the lower chain, then the upper).
+  let k = 0;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const floor = pass === 0 ? 2 : k + 1;
+    for (let s = pass === 0 ? 0 : n - 2; pass === 0 ? s < n : s >= 0; s += pass === 0 ? 1 : -1) {
+      const i = order[s] ?? 0;
+      const px = pts[i * 2] ?? 0;
+      const py = pts[i * 2 + 1] ?? 0;
+      while (k >= floor) {
+        const ax = out[(k - 2) * 2] ?? 0;
+        const ay = out[(k - 2) * 2 + 1] ?? 0;
+        const bx = out[(k - 1) * 2] ?? 0;
+        const by = out[(k - 1) * 2 + 1] ?? 0;
+        if ((bx - ax) * (py - ay) - (by - ay) * (px - ax) > 1e-12) break;
+        k -= 1;
+      }
+      out[k * 2] = px;
+      out[k * 2 + 1] = py;
+      k += 1;
     }
-    k += 1;
   }
   // The last point repeats the first.
   k -= 1;
   if (k < 1) k = 1;
-  // A hull of one point repeated: one point. Of two equal-x points sorted: may leave duplicates.
   if (k === 2 && Math.abs((out[0] ?? 0) - (out[2] ?? 0)) < 1e-12 && Math.abs((out[1] ?? 0) - (out[3] ?? 0)) < 1e-12) k = 1;
   return k;
 }
@@ -745,17 +834,18 @@ function convexHull(pts: Float64Array, n: number, out: Float64Array): number {
  * **How far the point `(x, y)` is from the convex polygon** of `n` points in
  * `poly` (anticlockwise; 1 is a point, 2 a segment): 0 inside it.
  */
-export function distanceToOutline(x: number, y: number, poly: Float64Array, n: number): number {
+export function distanceToOutline(x: number, y: number, poly: Float64Array, n: number, from = 0): number {
   if (n <= 0) return Infinity;
-  if (n === 1) return Math.hypot(x - (poly[0] ?? 0), y - (poly[1] ?? 0));
+  const o = from * 2;
+  if (n === 1) return Math.hypot(x - (poly[o] ?? 0), y - (poly[o + 1] ?? 0));
   let inside = n >= 3;
   let best = Infinity;
   for (let i = 0; i < n; i += 1) {
-    const ax = poly[i * 2] ?? 0;
-    const ay = poly[i * 2 + 1] ?? 0;
+    const ax = poly[o + i * 2] ?? 0;
+    const ay = poly[o + i * 2 + 1] ?? 0;
     const j = i + 1 === n ? 0 : i + 1;
-    const bx = poly[j * 2] ?? 0;
-    const by = poly[j * 2 + 1] ?? 0;
+    const bx = poly[o + j * 2] ?? 0;
+    const by = poly[o + j * 2 + 1] ?? 0;
     const ex = bx - ax;
     const ey = by - ay;
     const px = x - ax;
