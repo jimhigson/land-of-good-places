@@ -369,10 +369,9 @@ export const PLAYER_ACCELERATION = 46;
 
 /**
  * Her jump: the upward speed it gives her, metres/second, and the gravity
- * that brings her down, metres/second² — `Player`'s, and so every measure of
- * how high and how far she can jump (`playerSim`, `check:solids`). Out
- * here so nothing has to restate them (`playerSim` once did, beside a note
- * that `Player.ts` could not be imported).
+ * that brings her down, metres/second² — her body's (`physics/CharacterBody`),
+ * and so every measure of how high and how far she can jump
+ * (`check:solids`). Out here so nothing has to restate them.
  */
 export const JUMP_SPEED = 6.6;
 export const GRAVITY = 17;

@@ -82,8 +82,8 @@ import { upFor } from '../../world/up';
  *
  * Interiors are real coordinates hundreds of metres from the origin, where the
  * sphere's up leans 56 degrees. Every function here asks an {@link UpField},
- * by default `upFor`, which hands back plain `+Y` in any room; `playerSim.mts`'s
- * flat world (no ground sampler, no planet) passes {@link FLAT_UP}. With `+Y`
+ * by default `upFor`, which hands back plain `+Y` in any room; a flat world
+ * with no planet (the unit tests') passes {@link FLAT_UP}. With `+Y`
  * every function collapses to exactly the flat arithmetic it replaces, to the
  * last decimal, which is why an interior can never change an answer.
  */
@@ -91,7 +91,7 @@ import { upFor } from '../../world/up';
 /** Which way is up at a point, written into `target`. */
 export type UpField = (x: number, y: number, z: number, target: Vector3) => Vector3;
 
-/** Plain `+Y` everywhere: a world with no planet (`playerSim.mts` given no ground). */
+/** Plain `+Y` everywhere: a world with no planet (the unit tests'). */
 export const FLAT_UP: UpField = (_x, _y, _z, target) => target.set(0, 1, 0); // flat-ok: the flat world has no planet; this is its whole up
 
 const _up = /* @__PURE__ */ new Vector3();
