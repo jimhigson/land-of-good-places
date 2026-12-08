@@ -38,7 +38,6 @@ import { buildHeadlessPark, quietly } from '../park-harness.mts';
 import { CharacterBody } from '../../src/physics/CharacterBody.ts';
 import { PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
-import { upFor } from '../../src/world/up.ts';
 import type { SolidView } from '../../src/world/Collision.ts';
 
 const argOf = (name: string): string | undefined => {
@@ -87,14 +86,21 @@ for (const s of solids) {
 }
 
 const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'marcher');
-const up = new Vector3();
 const R = physics.R;
 
+/**
+ * The floor straight below `(x, z)`, looking down from 3 m over `guess`.
+ *
+ * Straight down, not along the local up as `marches.mts` looks: that ray
+ * starts over the solid's *top* and, where the planet leans a third of a
+ * radian, has drifted 2 m sideways by the time it reaches the ground — onto
+ * the top of a leaning trunk, say — while she is stood at `(x, z)` at the
+ * height it found, in mid-air.
+ */
 function floorAt(x: number, z: number, guess: number): number {
-  upFor(x, guess, z, up);
-  const from = { x: x + up.x * 3, y: guess + up.y * 3, z: z + up.z * 3 };
-  const hit = physics.world.castRay(new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }), 14, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
-  return hit ? from.y - up.y * hit.timeOfImpact : Number.NaN;
+  const from = { x, y: guess + 3, z };
+  const hit = physics.world.castRay(new R.Ray(from, { x: 0, y: -1, z: 0 }), 24, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+  return hit ? from.y - hit.timeOfImpact : Number.NaN;
 }
 
 function clearAt(x: number, y: number, z: number): boolean {
@@ -176,7 +182,7 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
               continue;
             }
             outcome = 'through';
-            where = `feet (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)})`;
+            where = `from (${sx.toFixed(2)}, ${floor.toFixed(2)}, ${sz.toFixed(2)}) to feet (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}), top there ${s.topAt(x, z).toFixed(2)}`;
             break walk;
           }
         }
