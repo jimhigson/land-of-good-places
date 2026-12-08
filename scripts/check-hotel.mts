@@ -5422,20 +5422,33 @@ const WALK_OUT_KEYS: readonly (readonly [number, number])[] = [
   [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1],
 ];
 const WALK_OUT_WAYS = WALK_OUT_KEYS.length;
-/** Can she walk out of `(x, y, z)` — the keys' eight ways, 3 s each, out as soon as she is on floor that walks out? */
+/** How often she presses jump on a hop out, seconds: down again as soon as she has landed from the last. */
+const HOP_OUT_EVERY = 0.5;
+/**
+ * Can she get out of `(x, y, z)` — the keys' eight ways, 3 s each, walking,
+ * then the same eight hopping all the way, out as soon as she is on floor
+ * that walks out? Returns the way (0-7 walks, 8-15 hops), or -1.
+ *
+ * **A hop is a way out** (#891). The old engine hopped her over anything
+ * knee-high on its own, so a walk was every way out a child had. Her body
+ * does not: a low wall is a jump, as in any game, and a pocket she can jump
+ * out of is somewhere she presses a button, not somewhere she is stuck.
+ */
 function walkOutOf(floor: WalkableFloor, x: number, y: number, z: number): number {
-  for (let w = 0; w < WALK_OUT_WAYS; w += 1) {
+  const isOut = (): boolean => floor.walksOut(trapBody.position.x, trapBody.position.y, trapBody.position.z);
+  for (let w = 0; w < 2 * WALK_OUT_WAYS; w += 1) {
     standBody(x, y, z);
     // Right and up on the keys, into the world along the camera's ground axes.
-    const [right, up] = WALK_OUT_KEYS[w]!;
+    const [right, up] = WALK_OUT_KEYS[w % WALK_OUT_WAYS]!;
     const dx = right * trapCamera.right.x + up * trapCamera.forward.x;
     const dz = right * trapCamera.right.z + up * trapCamera.forward.z;
     let out = false;
-    driveBody(WALK_OUT_SECONDS, dx, dz, false, () => {
-      out = floor.walksOut(trapBody.position.x, trapBody.position.y, trapBody.position.z);
-      return out;
-    });
-    if (out || floor.walksOut(trapBody.position.x, trapBody.position.y, trapBody.position.z)) return w;
+    if (w < WALK_OUT_WAYS) {
+      driveBody(WALK_OUT_SECONDS, dx, dz, false, () => (out = isOut()));
+    } else {
+      for (let t = 0; t < WALK_OUT_SECONDS && !out; t += HOP_OUT_EVERY) driveBody(HOP_OUT_EVERY, dx, dz, true, () => (out = isOut()));
+    }
+    if (out || isOut()) return w;
   }
   return -1;
 }
@@ -5633,7 +5646,7 @@ const peopleAway = (() => {
       endedCut += 1;
       if (walkOutOf(floor, end.x, end.y, end.z) >= 0) return;
       const clear = collision.physics.standsClear(HER_SHAPE, end.x, end.y, end.z, { exclude: trapCollider, people: false });
-      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (her body ${clear ? 'clear of' : 'touching'} every solid), and no walk of ${WALK_OUT_WAYS} ways gets her out`);
+      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (her body ${clear ? 'clear of' : 'touching'} every solid), and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
       trapEnds.push({ x: end.x, z: end.z });
     };
     for (const pocket of pockets) {
@@ -5700,7 +5713,7 @@ const peopleAway = (() => {
     return { pockets: pockets.length, cells: cut.length, tops: tops.length, edgeHops, tries, endedCut, traps, trapEnds };
   };
 
-  // CONTROL, before any room is read: a pen she hops into and cannot walk out of.
+  // CONTROL, before any room is read: a pen she hops into and cannot get out of.
   let controlled = false;
   const lobbyFloor = walkableFloor(LOBBY);
   if (typeof lobbyFloor === 'string') {
@@ -5713,10 +5726,16 @@ const peopleAway = (() => {
     // 287 tries, and the control "passed" on a trap elsewhere in the lobby).
     const PEN_HALF = 3;
     const PEN_WALL = 0.15;
-    // Over her step (she walks up onto anything within one) and under her hop.
-    const PEN_TOP = 0.8;
+    // Over all she can reach from the floor — her hop's apex and a step up
+    // onto whatever her feet meet there — so she cannot jump out, and under
+    // her reach from the block beside it, the one way in.
+    const PEN_TOP = JUMP_APEX_HEIGHT + BUILDING_STEP_UP + 0.1;
+    // The block: a step up from the floor, against the pen's -Z wall outside.
+    const BLOCK_TOP = 0.5; // a step, under BUILDING_STEP_UP: she walks up onto it
+    const BLOCK_HALF_X = 0.9;
+    const BLOCK_HALF_Z = 0.7;
     // Open floor for it: a spot whose every cell within the pen's reach and a metre walks out, at the way out's own floor.
-    const OPEN_CELLS = Math.ceil((PEN_HALF + PEN_WALL + 1) / NAV_CELL);
+    const OPEN_CELLS = Math.ceil((PEN_HALF + 2 * PEN_WALL + 2 * BLOCK_HALF_Z + 1) / NAV_CELL);
     // flat-ok: the lobby is its own flat space off the sphere; a cell's floor against the way out's, in it
     const atDoorFloor = (cell: FloorCell): boolean => Math.abs(cell.y - lobbyFloor.door.y) < 0.05;
     const open = new Set(lobbyFloor.out.filter(atDoorFloor).map((cell) => `${cell.x.toFixed(2)},${cell.z.toFixed(2)}`));
@@ -5752,24 +5771,29 @@ const peopleAway = (() => {
         R.ColliderDesc.cuboid(PEN_WALL, PEN_TOP / 2, penHalf).setTranslation(spot.x - c, penY, spot.z),
         R.ColliderDesc.cuboid(PEN_WALL, PEN_TOP / 2, penHalf).setTranslation(spot.x + c, penY, spot.z),
       ].map((desc) => collision.physics.addStatic(desc, 'probe 33 control pen'));
+      // The block, in both worlds: the router's top to walk up onto, her body's floor.
+      const blockZ = spot.z - c - PEN_WALL - BLOCK_HALF_Z;
+      const block = collision.addBox(spot.x, blockZ, BLOCK_HALF_X, BLOCK_HALF_Z, 0, 0, spot.y + BLOCK_TOP, false, true);
+      penSolids.push(collision.physics.addStatic(R.ColliderDesc.cuboid(BLOCK_HALF_X, BLOCK_TOP / 2, BLOCK_HALF_Z).setTranslation(spot.x, spot.y + BLOCK_TOP / 2, blockZ), 'probe 33 control block'));
       collision.physics.stepWorld();
       const penned = walkableFloor(LOBBY);
       const found = typeof penned === 'string' ? null : attack(penned, { x: spot.x, z: spot.z }, PEN_HALF + 1);
       // Only a trap inside the pen is the control's: one elsewhere in the lobby is the rooms' business, below.
       const inPen = found ? found.trapEnds.filter((end) => Math.abs(end.x - spot.x) < c && Math.abs(end.z - spot.z) < c).length : 0;
       for (const wall of pen) collision.removeWall(wall);
+      collision.removeBox(block);
       for (const solid of penSolids) collision.physics.remove(solid);
       collision.physics.stepWorld();
       if (!found || inPen === 0) {
         problems.push(
-          `probe 33 CONTROL FAILED: a pen of ${PEN_TOP} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)} ` +
+          `probe 33 CONTROL FAILED: a pen of ${PEN_TOP.toFixed(2)} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)}, a ${BLOCK_TOP} m block outside its -Z wall, ` +
             `came back with ${found ? `${found.pockets} pocket(s), ${found.tries} tries, ${found.endedCut} ending in it, no trap in the pen (${found.traps.length} elsewhere)` : 'no floor measured'} — ` +
             'the instrument cannot see a trap it was handed, so nothing it says about the rooms means anything',
         );
       } else {
         controlled = true;
         process.stderr.write(
-          `probe 33 control: a pen of ${PEN_TOP} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)} — ` +
+          `probe 33 control: a pen of ${PEN_TOP.toFixed(2)} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)}, a ${BLOCK_TOP} m block outside its -Z wall to hop in from — ` +
             `${found.pockets} pocket, ${found.tries} tries, ${inPen} trapped her in the pen (e.g. ${found.traps[0]})\n`,
         );
       }
@@ -5900,7 +5924,7 @@ const peopleAway = (() => {
       judged += 1;
       const { x, y, z } = trapBody.position.clone();
       if (corridorFloor.walksOut(x, y, z) || walkOutOf(corridorFloor, x, y, z) >= 0) return;
-      stranded.push(`${what} leaves her at /spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}, and no walk of ${WALK_OUT_WAYS} ways gets her out`);
+      stranded.push(`${what} leaves her at /spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}, and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
     };
     const bearings = [-30, -15, 0, 15, 30].map((degrees) => (degrees * Math.PI) / 180);
     const marches = [
