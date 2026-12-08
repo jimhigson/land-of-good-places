@@ -766,12 +766,12 @@ async function standAt(page: Page, spot: { x: number; z: number }): Promise<stri
 /**
  * A spot near the park's middle from which a body can walk `length` metres
  * along screen direction (sx, sy) without meeting anything, asked of the built
- * park's own collision. Null if there is none, which is a foul by the caller:
+ * park's own physics world (`Physics.groundClear`: a column of a child's height, 1.2 m round, standing on the ground). Null if there is none, which is a foul by the caller:
  * a direction never walked is a direction never measured.
  */
 function runway(page: Page, sx: number, sy: number, length: number): Promise<{ x: number; z: number } | null> {
   return page.evaluate(
-    ({ sx, sy, length }) => {
+    ({ sx, sy, length, height }) => {
       const g = (window as any).game;
       const f = g.camera.forward;
       const r = g.camera.right;
@@ -779,7 +779,7 @@ function runway(page: Page, sx: number, sy: number, length: number): Promise<{ x
       const dx = (r.x * sx + f.x * sy) / n;
       const dz = (r.z * sx + f.z * sy) / n;
       const clear = (x: number, z: number): boolean => {
-        for (let s = 0; s <= length; s += 0.5) if (!g.world.collision.isClearCircle(x + dx * s, z + dz * s, 1.2)) return false;
+        for (let s = 0; s <= length; s += 0.5) if (!g.world.physics.groundClear(x + dx * s, z + dz * s, 1.2, height)) return false;
         return true;
       };
       for (let ring = 0; ring <= 80; ring += 2) {
@@ -791,7 +791,7 @@ function runway(page: Page, sx: number, sy: number, length: number): Promise<{ x
       }
       return null;
     },
-    { sx, sy, length },
+    { sx, sy, length, height: KID_HEIGHT },
   );
 }
 

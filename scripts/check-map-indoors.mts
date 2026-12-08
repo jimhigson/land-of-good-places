@@ -58,15 +58,19 @@
  * 4. once the iris has opened, with the world still held at that moment:
  *    - she stands on **the spot that building's `wayOut()` names**
  *      (`LeavableBuilding.wayOut`, read from the page before the pick), facing
- *      its way, within 1 cm — and the collision world, asked about a body of her
- *      radius there, does not push her (she is not inside a collider). This pins
+ *      its way, within 1 cm — and the physics world, asked whether a body of her
+ *      size stands clear there, says yes (she is not inside a collider; the same
+ *      body half a metre under her floor must say no, or the question asserts
+ *      nothing). This pins
  *      her to `wayOut()`, **not to the door**: a `wayOut()` that drifted off its
  *      door would move her with it and stay green here. Whether each `wayOut()`
  *      is at its door — out of its walk-in trigger, in front of the doorway, at
  *      the foot of its steps, facing out — is the procgen invariant's, measured
  *      against the door's own trigger band and drawn front on every seed;
  *    - she is in the garden, the **play bounds are the park's own** (the very
- *      object the park had at boot), the save would record the garden;
+ *      object the park had at boot — `playBoundsAt`, which is positional now,
+ *      so a room's edge is a different object, checked as a control), the
+ *      save would record the garden;
  *    - every one of her companions out of her backpack is beside her, in the
  *      park;
  * 5. one held frame later (`World.update` runs on a drawn frame), **the
@@ -139,6 +143,8 @@ import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
 import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 
 const BASE = (process.env.CHECK_MAP_INDOORS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_MAP_INDOORS_SEED ?? CANONICAL_PARK_SEED);
@@ -382,6 +388,11 @@ async function openPark(first: boolean): Promise<Park> {
     const w = window as unknown as Any;
     w.__spaces = await import(/* @vite-ignore */ '/src/world/spaces.ts');
     w.__here = () => w.__spaces.spaceAt(w.game.player.position.x, w.game.player.position.z);
+    // **The edge of the space she is in** — `playBoundsAt`, the one owner of
+    // which edge a point is inside (purely positional: nothing swaps it on a
+    // change of space, so nothing can be left holding the last room's).
+    w.__bounds = await import(/* @vite-ignore */ '/src/world/spaceBounds.ts');
+    w.__playBoundsHere = () => w.__bounds.playBoundsAt(w.game.player.position.x, w.game.player.position.z);
     // **Points across a building's ground, as the map draws it** — read here
     // from the owners the map itself draws from (`anchors.ts`'s footprint, at
     // the plot; the castle's at its facade centre, `building/layout.ts`, as
@@ -588,9 +599,9 @@ async function openPark(first: boolean): Promise<Park> {
   // A few seconds of play first: her companions hop out and fall in behind her.
   await runWorld(page, 3);
   const boot = await page.evaluate(() => {
-    const w = window as unknown as { game: Any; __parkBounds: unknown };
+    const w = window as unknown as { game: Any; __parkBounds: unknown; __playBoundsHere(): unknown };
     const g = w.game;
-    w.__parkBounds = g.world.collision.playBounds;
+    w.__parkBounds = w.__playBoundsHere();
     const gate = g.world.openAreaAt(0, 0)[0];
     const seen = (id: string) => {
       const zone = g.currentZones().find((each: Any) => each.id === id);
@@ -1147,12 +1158,18 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   const programsLanded = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
   // The world is held at the moment the iris opened.
   const landed = await page.evaluate(
-    ({ radius }) => {
-      const w = window as unknown as { game: Any; __parkBounds: unknown };
+    ({ radius, height, libraryX, libraryZ }) => {
+      const w = window as unknown as { game: Any; __parkBounds: unknown; __bounds: Any; __playBoundsHere(): unknown };
       const g = w.game;
       const p = g.player.position;
-      const probe = p.clone();
-      g.world.collision.resolve(probe, radius);
+      // **Is she inside anything?** A body of her size at her feet, asked of
+      // the physics world, her companions and the people about not counted
+      // (`people: false`, which also leaves out her own body). With its
+      // control: the same body half a metre *under* her floor is in the floor,
+      // and must be refused, or "clear" here says nothing.
+      const shape = { radius, height };
+      const clearHere = g.world.physics.standsClear(shape, p.x, p.y, p.z, { people: false });
+      const clearBuried = g.world.physics.standsClear(shape, p.x, p.y - 0.5, p.z, { people: false });
       g.saveSystem.flush();
       const pets = g.parade.members
         .filter((member: Any) => member.root.visible)
@@ -1165,21 +1182,26 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
         y: p.y,
         z: p.z,
         facing: g.player.facing,
-        pushed: Math.hypot(probe.x - p.x, probe.z - p.z),
+        clearHere,
+        clearBuried,
+        // The control for the bounds: the library's edge is not the park's.
+        roomEdgeIsPark: w.__bounds.playBoundsAt(libraryX, libraryZ) === w.__parkBounds,
         space: (window as unknown as Any).__here(),
-        parkBounds: g.world.collision.playBounds === w.__parkBounds,
+        parkBounds: w.__playBoundsHere() === w.__parkBounds,
         saved: g.saveSystem.goodSpace,
         mapOpen: g.parkMap.isOpen,
         pets,
       };
     },
-    { radius: PLAYER_RADIUS },
+    { radius: PLAYER_RADIUS, height: KID_HEIGHT, libraryX: LIBRARY_ORIGIN_X, libraryZ: LIBRARY_ORIGIN_Z },
   );
   const offDoor = Math.hypot(landed.x - out.x, landed.z - out.z);
   const turned = Math.abs(Math.atan2(Math.sin(landed.facing - out.facing), Math.cos(landed.facing - out.facing)));
   if (offDoor > ON_THE_DOOR) fail(`${visit.name}: she landed ${offDoor.toFixed(3)} m from the door spot (${out.x.toFixed(2)}, ${out.z.toFixed(2)}), at (${landed.x.toFixed(2)}, ${landed.z.toFixed(2)})`);
   if (turned > 0.05) fail(`${visit.name}: she faces ${turned.toFixed(2)} rad off the door's way out`);
-  if (landed.pushed > 0.005) fail(`${visit.name}: the door spot is inside a collider — a body of her radius there is pushed ${landed.pushed.toFixed(3)} m`);
+  if (landed.clearBuried) fail(`${visit.name}: control — a body of her size half a metre under the door spot's floor reads clear, so "she is not inside a collider" asserts nothing`);
+  if (!landed.clearHere) fail(`${visit.name}: the door spot is inside a collider — a body of her size there (radius ${PLAYER_RADIUS}, height ${KID_HEIGHT}) is not clear of everything`);
+  if (landed.roomEdgeIsPark) fail(`${visit.name}: control — the library's edge is the park's own, so "the play bounds are the park's" asserts nothing`);
   if (landed.space !== 'garden') fail(`${visit.name}: out of the door she is in ${landed.space}, not the park`);
   if (!landed.parkBounds) fail(`${visit.name}: the play bounds are not the park's own — the space switch did not happen`);
   if (landed.saved !== 'garden') fail(`${visit.name}: the save would record ${String(landed.saved)}, not the park`);
