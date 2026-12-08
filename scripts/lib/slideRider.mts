@@ -577,7 +577,6 @@ export async function slideRider(
       cameraForward: new Vector3(0, 0, 1),
       frame: frames,
     } as never;
-    building.update(context);
     // **The player is updated too, and that is not incidental.** Her riding pose
     // is applied in `Player.update`, so a loop that only drove the building would
     // leave her in her default standing pose and the recline clauses below would
@@ -585,7 +584,14 @@ export async function slideRider(
     // with "sitting up for 686 of 686 frames" while the pose code was correct —
     // the harness was the thing that was wrong, which is the same class of bug as
     // the one it exists to catch.
+    //
+    // **And in the game's order: her, then the castle.** `Game.tick` updates her
+    // first (`FrameStrides`) and the world after, so the ride lays her where her
+    // body on the slide is, legs and head bent as its pieces are, after her own
+    // pose for the frame. Driven the other way round, her pose code wrote over
+    // the bend and put a foot 7 cm into the trough that the game never draws.
     player.update(context);
+    building.update(context);
     // And the physics step, as `Game.tick` ends every frame: she slides down the
     // ginormous slide as a body the physics moves.
     world.physics.step(dt);

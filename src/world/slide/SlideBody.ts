@@ -141,6 +141,7 @@ interface Bend {
 const _up = /* @__PURE__ */ new Vector3();
 const _here = /* @__PURE__ */ new Vector3();
 const _off = /* @__PURE__ */ new Vector3();
+const _seg = /* @__PURE__ */ new Vector3();
 const _q = /* @__PURE__ */ new Quaternion();
 const _qa = /* @__PURE__ */ new Quaternion();
 const _qb = /* @__PURE__ */ new Quaternion();
@@ -423,21 +424,42 @@ export class SlideBody {
     this.legs = null;
   }
 
-  /** The sample nearest `p`, searched a little behind and further ahead of `near`. */
+  /**
+   * **How far down the chute `p` is**, 0 to 1: the nearest sample, searched a
+   * little behind and further ahead of `near`, then onto the line between it
+   * and its nearer neighbour. Not the sample alone: that moved in 5 cm steps,
+   * and the chase camera, hung off it, jerked with them.
+   */
   private nearestT(p: Vector3, near: number): number {
-    const n = this.samples.length - 1;
+    const samples = this.samples;
+    const n = samples.length - 1;
     const from = Math.max(0, Math.floor(near * n) - 2 * SAMPLES_PER_METRE);
     const to = Math.min(n, Math.ceil(near * n) + 6 * SAMPLES_PER_METRE);
-    let best = near;
+    let best = Math.max(0, Math.min(n, Math.round(near * n)));
     let bestD = Infinity;
     for (let i = from; i <= to; i += 1) {
-      const d = this.samples[i]!.distanceToSquared(p);
+      const d = samples[i]!.distanceToSquared(p);
       if (d < bestD) {
         bestD = d;
-        best = i / n;
+        best = i;
       }
     }
-    return best;
+    let at = best;
+    for (const [a, b] of [
+      [best - 1, best],
+      [best, best + 1],
+    ] as const) {
+      if (a < 0 || b > n) continue;
+      _seg.subVectors(samples[b]!, samples[a]!);
+      const length2 = _seg.lengthSq();
+      if (length2 < 1e-12) continue;
+      const f = _off.subVectors(p, samples[a]!).dot(_seg) / length2;
+      if (f >= 0 && f <= 1) {
+        at = a + f;
+        break;
+      }
+    }
+    return at / n;
   }
 }
 

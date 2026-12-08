@@ -170,9 +170,9 @@ export async function petSlide(
    * The furthest a companion may move in one frame, in metres, after the boarding
    * teleport.
    *
-   * The chute is travelled at `GIANT_SLIDE_SPEED` (6.5 m/s), so a frame at 60 fps
-   * covers 0.108 m and nothing on this ride has any business going faster. 0.35 m
-   * is three times that: comfortably clear of the honest motion, and two orders
+   * She slides the chute at up to about 8.5 m/s (measured, parks 2, 5, 10), so a
+   * frame at 60 fps covers 0.14 m and nothing on this ride has any business going
+   * faster. 0.35 m is two and a half times that: clear of the honest motion, and two orders
    * of magnitude under the sort of hand-off failure it is here to catch — a pet
    * left at the top and snapped down, or dropped to the ground under the chute.
    */
@@ -895,9 +895,11 @@ export async function petSlide(
         cameraForward: new Vector3(0, 0, 1),
         frame: frames,
       } as never;
-      building.update(context);
+      // In the game's order: her and her parade (`FrameStrides`), then the
+      // castle, which lays her where her body on the slide is.
       player.update(context);
       parade.update(context);
+      building.update(context);
       // And the physics step, as `Game.tick` ends every frame: she slides down
       // the ginormous slide as a body the physics moves.
       world.physics.step(dt);
@@ -1476,7 +1478,7 @@ export async function petSlide(
     // is about 3.4x a frame", which would rot silently the moment the ride's
     // speed or frame step changed, the relationship is asserted.
     //
-    // At `GIANT_SLIDE_SPEED` a frame is ~0.12 m today, giving ~3.4x. If a frame
+    // At her top speed down the slide a frame is ~0.14 m, giving ~2.9x. If a frame
     // ever grew past `MAX_BODY_DRIFT / MIN_DRIFT_HEADROOM` the threshold would
     // start catching honest staleness as if it were a wrong point, and nothing
     // would announce it. This does.

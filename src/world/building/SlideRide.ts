@@ -103,7 +103,7 @@ const UP = new Vector3(0, 1, 0);
  * The period is in **metres of chute** rather than a count of sections, so a
  * ride that comes out longer on another seed gets more bands rather than longer
  * ones, and the rhythm a rider feels is the same on every seed. At
- * {@link GIANT_SLIDE_SPEED} (6.5 m/s) 12 m is about 0.9 s of each — fast enough
+ * her speed down it (about {@link GIANT_SLIDE_SPEED}, 6.5 m/s) 12 m is about 0.9 s of each — fast enough
  * to read as a pattern, slow enough not to strobe. Six metres was tried and
  * flickers; twenty-four reads as two different slides bolted together.
  */

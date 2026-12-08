@@ -32,7 +32,7 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  * **Hard cut. No blend, ever.** Three reasons, in order of how much they matter:
  *
  * 1. The jump is enormous. The chase eye is 4.35 m behind her and moving at
- *    {@link GIANT_SLIDE_SPEED}; the trackside eye is {@link TRACKSIDE_STANDOFF_FLOOR}–{@link TRACKSIDE_STANDOFF_CEILING}
+ *    about {@link GIANT_SLIDE_SPEED}; the trackside eye is {@link TRACKSIDE_STANDOFF_FLOOR}–{@link TRACKSIDE_STANDOFF_CEILING}
  *    metres away, well above the chute, and bolted to the ground. A blend across
  *    that is a camera **flying through the air**, which reads as a mistake
  *    rather than as an edit.

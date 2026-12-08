@@ -299,8 +299,8 @@ export const CHASE_EYE_FLOOR = CHASE_EYE;
  * Multiplies `BallPit.splash`'s own `SPLASH_OUT_STRENGTH`/`SPLASH_UP_STRENGTH`,
  * so it stays one number describing "harder than walking in" rather than a
  * second set of physics constants beside the pit's. Was 1.15, fired from the
- * chute's mouth before she got there; she arrives at `GIANT_SLIDE_SPEED` and
- * this is the shot the ride exists for.
+ * chute's mouth before she got there; she arrives at full slide and this is
+ * the shot the ride exists for.
  */
 const LANDING_SPLASH = 1.9;
 
@@ -2410,7 +2410,7 @@ export class Building implements GameSystem {
    * `updateMatrixWorld` first, because {@link Player.setRidePose} writes the
    * group's position and rotation and leaves the world matrices to the renderer.
    * Reading her head without this aims the camera at where she was last frame —
-   * 0.11 m at {@link GIANT_SLIDE_SPEED}, invisible in the game, but in a
+   * about 0.11 m at her speed down the slide, invisible in the game, but in a
    * headless check nothing renders at all and the aim would be at wherever she
    * stood before boarding. The same idiom as {@link rideSeatWorldPosition}:
    * measure the scene graph, having first made sure it is current.
@@ -2441,7 +2441,7 @@ export class Building implements GameSystem {
    *
    * The strength is above the walk-in splash the pit already does for a child
    * wading in (`BallPit.splash`'s default 1) because this is an arrival, not a
-   * step — she comes out of the chute at {@link GIANT_SLIDE_SPEED} and the shot
+   * step — she comes out of the chute at full slide and the shot
    * is the whole payoff for the ride. It is still one impulse into the existing
    * simulation, not a second effect bolted beside it: the pit already knows how
    * to be disturbed, and `ballPhysics.ts` settles it back down on its own.
