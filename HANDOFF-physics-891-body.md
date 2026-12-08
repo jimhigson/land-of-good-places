@@ -23,10 +23,24 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   `normal1` = its outward normal, world space.
 - Queries see a static only after `physics.step` (flush is not enough).
 
-## Plan for bug 1
+## Done (8 Dec)
 
-Autostep off. Own step in `CharacterBody.move`: only from the floor (grounded,
-not rising), only when a wall-like contact held her back; up by step+margin,
-across by the walk, down; accept only a walkable contact whose height over the
-floor she stood on is <= step; if the contact is the edge at too steep a lean,
-nudge across until it is standable, then re-check.
+- Bug 1 fixed (626e9fab): own stepUp, Rapier autostep off. step-walk.mts
+  20/342 wrong before, 0 after (mutant 108).
+- Merged origin/feat/physics-891 (fc575120); dc453871's up copy kept, its
+  gate on Rapier's snap replaced by an own snapDown (0dbfbb1d) because
+  Rapier's snap jittered a standing body 1.8 mm into the ground..+1 cm
+  (stand-still.mts). Rapier on the bench's planet ball also: footing cast
+  misses at exact poses (groundHit retries 1 mm short), controller refuses a
+  rise (retaken by own sweep), calls her grounded 7 cm up (grounded now =
+  footing within 2 skins + 3 cm; controller-grounded bodies are put down).
+- Stairs/slopes (31a5647c): stairs-slopes.mts 16/126 on fc575120 -> 6/126,
+  all on a 55deg 0.5 m-riser stair. Ledge rule: edge over a floor within a
+  step = grounded.
+- test/collision: 48 pass + plumbBesideRadialHop `it.fails` still fails.
+
+## Next
+
+check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
+sprint; parade spacing from real body radii, minimal Parade.ts edit); bug 3
+(check-hotel probe 33 control); the seed-5 check list; tsc + typecheck:test.
