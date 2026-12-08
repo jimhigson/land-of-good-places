@@ -54,4 +54,29 @@ rim, water gun rack, booth: stall *.
 
 - [x] Scenery  - [x] Fountain  - [x] LampPosts  - [x] FairyLights
 - [x] Entrance - [x] fence     - [x] station    - [x] ParkTrain statics (bridges)
-- [x] bridges  - [ ] rail race track - [ ] Coaster pylons - [ ] slide supports
+- [x] bridges  - [x] rail race track - [x] Coaster pylons - [x] slide supports
+- [x] swept for the rest: every open-park kind left without a twin is in
+  `src/minigames/` (dodgems, ferris, water fight, paddling pool, gun rack),
+  the castle's `Building.ts`/`ShopUnits.ts`, or the moving train.
+  `railway corridor` is a router closure, never solid for her.
+
+## Final numbers (seed 5)
+
+`open-park.mts --owner=`, 6 per kind, my kinds only (the minigames kinds
+are 264 through before and after):
+before stopped 19, onto 9, under 104, through 677, no floor 0, no clear start 23;
+after  stopped 554, onto 156, under 43, through 20, no floor 0, no clear start 59.
+Slide leg (owner castle): before 11 stopped / 34 through, after 45 / 0.
+
+The 20 throughs left, all against old footprints the drawing is not on:
+- rail race trestle 7, fence post 1, station canopy post 5: plumb old
+  footprints vs posts drawn along the local up. `open-park-drawn.mts`
+  (her real capsule vs the drawn cylinder each frame): trestle 400,
+  pylon 117, slide leg 82, fence post 908, canopy post 31 walks clear,
+  0 through, deepest 0.04 m; control 1459 through, up to 1.28 m.
+- bridge parapet 6: one 2 m segment at the ramp foot (18.64, -44.53);
+  the drawn masonry is a kerb to -5.39, the old wall stood to -5.10.
+- bus shelter post 1: she walks off the boundary wall's top onto the
+  canopy roof, over the post.
+
+`open-park-ways.mts`: 17/17 ok, control 0/17.
