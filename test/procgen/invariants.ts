@@ -90,7 +90,7 @@ import { frameFor } from '../../src/world/train/bridgeSpine.ts';
 // seeded (its route is a type-only import), so a static import cannot pin
 // every seed to the default park (checked: seed 13 runs as seed 13, no skips).
 import { STATION_PART } from '../../src/world/train/station.ts';
-import type { SolidView } from '../../src/world/Collision.ts';
+import type { SolidInfo } from '../../src/physics/Physics.ts';
 import type { StandingCarCase } from './standingCars.ts';
 import type { Collider } from '@dimforge/rapier3d-compat';
 // A constant, no imports: safe to import statically.
@@ -913,31 +913,21 @@ const GATE_FACING_TOLERANCE = 0.8;
  *
  * Derived from the reach a gate post has over a child — `PLAYER_RADIUS` (0.62)
  * + {@link GATE_POST_COLLIDER_RADIUS} (0.55) = 1.17 m. `solid` is **inside**
- * that reach, so a child there must be pushed out, which is what proves the
- * posts carry colliders at all and is the control on the probe.
+ * that reach, so a body there must meet the pier (`'park gate pier'`, asked of
+ * the physics world by name), which is what proves the posts carry colliders
+ * at all.
  *
  * It must not be pointed at the gate line itself: the park boundary keeps a
  * child *inside* the park, so a `PLAYER_RADIUS` body standing on the line
  * overlaps the outside and every probe along it comes back blocked — 33 of 33
  * across the gate on the canonical seed, whatever the gate is doing.
  *
- * `open` (1.5 m, outside the posts' reach and clear of the boundary) is what
- * the withheld walkability clause used, kept here for whoever lands it with
- * issue #481's fix.
+ * `open` (1.5 m, outside the posts' reach and clear of the boundary) is the
+ * control: a body there must meet no pier, or the clause cannot say no. It is
+ * also what the withheld walkability clause used, kept for whoever lands it
+ * with issue #481's fix.
  */
 const GATE_POST_PROBE_INSET = { solid: 1.0, open: 1.5 } as const;
-
-/**
- * How much further than its own reach a pier may hold a child before we
- * conclude something else is holding her.
- *
- * The pier resolves a child to exactly `PLAYER_RADIUS +
- * GATE_POST_COLLIDER_RADIUS` = 1.42 m from its centre. On the canonical seed
- * the *left* pier's probe comes to rest at 1.53 m — the boundary wall, whose
- * end sits alongside that pier and pushes the same way. 0.05 m is well inside
- * that 0.11 m gap and well outside float noise.
- */
-const GATE_MASK_TOLERANCE = 0.05;
 
 const theParkGateArchStandsOverItsGateway: Invariant = (facts) => {
   const arch = facts.parkGateArch;
@@ -1041,71 +1031,77 @@ const theParkGateArchStandsOverItsGateway: Invariant = (facts) => {
   // is the clause that fails if the gate loses its colliders, and it is also
   // this probe's control — it must be able to answer "no" before an answer of
   // "yes" anywhere else is worth anything.
+  //
+  // **Asked of the pier by name.** A body stood in front of a post would also
+  // be stopped by the boundary wall where the wall runs in alongside it
+  // (-4.30, 59.00 on the canonical seed: pushed to z 58.47 whatever the pier
+  // does), so "can she stand there?" cannot tell the pier from the wall — it
+  // stayed green with the left pier's collider deleted. The physics world can
+  // say *what* is in the way (`Physics.groundBlockers`, the column she would
+  // occupy), so the question is whether the solid called `'park gate pier'` is
+  // among them: decisive for each pier, with nothing left to mask.
   const toMiddle = Math.hypot(arch.centreX, arch.centreZ);
   const inward: readonly [number, number] =
     toMiddle > 1e-6 ? [-arch.centreX / toMiddle, -arch.centreZ / toMiddle] : [0, 0];
-  //
-  // **A probe is only worth reading where the pier is the only thing that
-  // could have blocked it**, and on the canonical seed one of the two is not.
-  // The boundary wall runs close in on the left of the gate: at (-4.30, 59.00)
-  // a child is pushed to z 58.47 by the wall whatever the pier does, so
-  // deleting the left pier's collider left this clause **green** — proved, by
-  // deleting it. Half a clause, silently, on the gate that is the whole point
-  // of the check.
-  //
-  // So each pier is first asked whether it *can* be measured: is the ground
-  // just outside its reach free? If not, the pier is masked, and this clause
-  // says so on stderr rather than reporting a solidity it never established.
-  let covered = 0;
-  const masked: string[] = [];
+  const physics = facts.world.physics;
+  physics.flush();
+  const piersIn = (x: number, z: number): number | null => {
+    const blockers = physics.groundBlockers(x, z, PLAYER_RADIUS, KID_HEIGHT);
+    if (blockers === null) return null;
+    return blockers.filter((c) => physics.infoOf(c)?.what === 'park gate pier').length;
+  };
   const pierReach = PLAYER_RADIUS + GATE_POST_COLLIDER_RADIUS;
+  let measured = 0;
+  let controls = 0;
   for (const post of arch.posts) {
-    // **Is this pier's probe decisive?** Put a child inside the pier's reach
-    // and see *where she is held*. A pier can only ever hold her at exactly
-    // its own reach; if she comes to rest further out than that, something
-    // else is doing the holding and deleting the pier would not move her — so
-    // the probe below cannot see the pier at all.
-    //
-    // Asking "was she pushed?" instead is what failed: the boundary wall and
-    // the left pier push in the *same direction* on the canonical seed, so the
-    // clause stayed green with that pier's collider deleted.
-    const at = facts.pushedTo(
-      post.x + inward[0] * GATE_POST_PROBE_INSET.solid,
-      post.z + inward[1] * GATE_POST_PROBE_INSET.solid,
-    );
-    const held = Math.hypot(at.x - post.x, at.z - post.z);
-    if (held > pierReach + GATE_MASK_TOLERANCE) {
-      masked.push(
-        `(${post.x.toFixed(2)}, ${post.z.toFixed(2)}) — a child probing it is held ${held.toFixed(2)} m out, ` +
-          `beyond the pier's own ${pierReach.toFixed(2)} m reach, so something that is not the gate owns ` +
-          'that ground and deleting this pier would change nothing here',
+    const x = post.x + inward[0] * GATE_POST_PROBE_INSET.solid;
+    const z = post.z + inward[1] * GATE_POST_PROBE_INSET.solid;
+    const piers = piersIn(x, z);
+    if (piers === null) {
+      fouls.push(
+        `no ground under (${x.toFixed(2)}, ${z.toFixed(2)}), ${GATE_POST_PROBE_INSET.solid} m in front of the gate pier ` +
+          `at (${post.x.toFixed(2)}, ${post.z.toFixed(2)}) — there is nothing for the solidity clause to stand a body on`,
       );
       continue;
     }
-    covered += 1;
-    const x = post.x + inward[0] * GATE_POST_PROBE_INSET.solid;
-    const z = post.z + inward[1] * GATE_POST_PROBE_INSET.solid;
-    if (facts.isStandable(x, z)) {
+    measured += 1;
+    if (piers === 0) {
       fouls.push(
         `a child can stand at (${x.toFixed(2)}, ${z.toFixed(2)}), ${GATE_POST_PROBE_INSET.solid} m in front of ` +
           `the gate pier at (${post.x.toFixed(2)}, ${post.z.toFixed(2)}) — inside the ` +
-          `${(PLAYER_RADIUS + GATE_POST_COLLIDER_RADIUS).toFixed(2)} m the pier is supposed to hold her ` +
-          'off, so the gate is not solid',
+          `${pierReach.toFixed(2)} m the pier is supposed to hold her off, and no solid called 'park gate pier' ` +
+          'is in her way there, so the gate is not solid',
+      );
+    }
+    // **The control: the same question, asked clear of the pier, must say no.**
+    // A column that finds a pier everywhere (a pier solid grown to swallow the
+    // gateway, a filter matching the whole world) would pass the clause above
+    // for no reason that is the gate. Out beyond the pier's reach, a body must
+    // touch no pier at all.
+    const openX = post.x + inward[0] * GATE_POST_PROBE_INSET.open;
+    const openZ = post.z + inward[1] * GATE_POST_PROBE_INSET.open;
+    const openPiers = piersIn(openX, openZ);
+    if (openPiers === null) continue;
+    controls += 1;
+    if (openPiers > 0) {
+      fouls.push(
+        `CONTROL: a body standing at (${openX.toFixed(2)}, ${openZ.toFixed(2)}), ${GATE_POST_PROBE_INSET.open} m in front of ` +
+          `the gate pier at (${post.x.toFixed(2)}, ${post.z.toFixed(2)}) — outside the pier's ${pierReach.toFixed(2)} m ` +
+          'reach — still meets the pier, so the solidity clause above cannot say no and proves nothing',
       );
     }
   }
-  if (masked.length > 0) {
-    process.stderr.write(
-      `the park gate's solidity clause could measure ${covered} of ${arch.posts.length} piers on this seed; ` +
-        `masked: ${masked.join('; ')}\n`,
-    );
-  }
+  process.stderr.write(
+    `the park gate's solidity clause measured ${measured} of ${arch.posts.length} piers by name ` +
+      `('park gate pier', ${GATE_POST_PROBE_INSET.solid} m in front), with ${controls} controls ` +
+      `(${GATE_POST_PROBE_INSET.open} m in front, which must meet none)\n`,
+  );
   // A clause that measured neither pier is not a passing clause.
-  if (covered === 0) {
+  if (measured === 0) {
     fouls.push(
-      'neither gate pier could be measured for solidity: the ground in front of both is blocked by ' +
-        'something that is not the gate, so this clause established nothing at all about whether the ' +
-        'gate is solid. It must not report success about something it is not describing.',
+      'neither gate pier could be measured for solidity: there is no ground in front of either, so this ' +
+        'clause established nothing at all about whether the gate is solid. It must not report success ' +
+        'about something it is not describing.',
     );
   }
 
@@ -1689,8 +1685,8 @@ const UNDER_A_SOLID_TOLERANCE = PAVING_CELL / 2;
 
 /**
  * The solids paving may not lie under: buildings, booths and the boundary wall
- * — every collider their builders file under these owners
- * (`CollisionWorld.ownedBy`). Garden walls stand flush along paths by design
+ * — every solid their builders file under these owners (`Physics.ownedBy`),
+ * less what a path runs under or over by design ({@link isABodyOver}). Garden walls stand flush along paths by design
  * (`wallsRunAlongsideAPath`), the fountain's rim stands on the plaza, and a
  * lamp may stand at a path's edge; those are counted on every run, not judged.
  */
@@ -1705,13 +1701,17 @@ const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile h
  * (seed 13). Every one of those is a ribbon a child can see and cannot walk.
  *
  * Measured off the drawn `path-surface` and `path-kerb`, rasterised in plan,
- * against the **colliders** — the one owner of every footprint
- * (`CollisionWorld.solidDepthAt`): a paved cell whose centre stands more than
- * {@link UNDER_A_SOLID_TOLERANCE} inside any ground-standing collider filed
- * under a building, a booth or the boundary wall ({@link BUILT_SOLIDS}). A
- * ribbon into a booth's hollow middle crosses its walls, so it is caught here
- * too. Paving shut in where nobody can reach, under none of these, is counted
- * on every run but not judged.
+ * against the **physics world** — the one owner of every footprint: a paved
+ * cell whose centre stands more than {@link UNDER_A_SOLID_TOLERANCE} inside a
+ * solid filed under a building, a booth or the boundary wall
+ * ({@link BUILT_SOLIDS}), found by a plumb ray from far above the cell
+ * ({@link solidOverhead}) and how far in by marching out to its edge
+ * ({@link depthInto}). A ray and not a column on the ground, because most of a
+ * building's solids are `'mesh'`: hollow shells of triangles, which a column
+ * inside the wall's thickness reads straight through. A ribbon into a booth's
+ * hollow middle crosses its walls, so it is caught here too. Paving shut in
+ * where nobody can reach, under none of these, is counted on every run but not
+ * judged.
  *
  * Two kinds of paving are let through, and counted on every run: what a
  * bridge carries (its kerb runs under its own parapets by design; the bridge
@@ -1800,6 +1800,114 @@ function inAllowance(allowance: DoorAllowance, x: number, z: number): boolean {
   return along >= 0 && along <= length && across <= allowance.halfReach;
 }
 
+/**
+ * **A body a path may not run under** — a solid of {@link BUILT_SOLIDS}'
+ * owners that is not one of the things a path runs under or over by design:
+ * the slide's chute (a ride, overhead for most of its run), a floor she walks
+ * on rather than a thing in her way (the ball pit's floor, the castle's plaza),
+ * a booth's awning or parasol (a stall's customers stand under them), and the
+ * undrawn leash at the park's edge (not masonry, and paving *outside* the park
+ * is {@link noDrawnPavingOutsideThePark}'s). A name is the whole of what the
+ * physics world says about what a solid is; each is a measured case, listed
+ * with its count on every run by the invariant that asks.
+ */
+function isABodyOver(facts: ParkFacts, info: SolidInfo): boolean {
+  if (!BUILT_SOLIDS.has(info.owner)) return false;
+  if (info.what === facts.parkEdgeSolid || info.what === 'the ginormous slide') return false;
+  return !/ floor$|^castle plaza$|^stall (awning|parasol)$/.test(info.what);
+}
+
+/**
+ * **The first solid straight down from `(x, fromY, z)`** — world-plumb, down
+ * the world's y — that `accept` takes: where it is and what it is, or `null`.
+ * Not a sensor (a closure is for routes) and not the crowd. World-plumb and
+ * not `Physics.groundBelow`'s ray along the local up: a measure that compares
+ * a column against a drawn mesh read down the same world column (a station's
+ * deck, a bench's seat) must ask the physics world in that column too, and on
+ * the sphere the two differ by 0.8 m over a 3 m ray 60 m out. The ray starts a
+ * few tenths of a millimetre off the axis: a raster's cell centres sit on a
+ * regular grid, and a ray straight down a triangle edge of a `'mesh'` solid
+ * misses both of its triangles (`Physics.groundClear` documents the same trap).
+ */
+function plumbDown(
+  facts: ParkFacts,
+  x: number,
+  fromY: number,
+  z: number,
+  accept: (collider: Collider, info: SolidInfo) => boolean,
+): { readonly y: number; readonly collider: Collider; readonly info: SolidInfo } | null {
+  const physics = facts.world.physics;
+  physics.flush();
+  const hit = physics.world.castRay(
+    new physics.R.Ray({ x: x + 3.7e-4, y: fromY, z: z + 1.9e-4 }, { x: 0, y: -1, z: 0 }),
+    fromY + 1000,
+    true,
+    physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    undefined,
+    undefined,
+    (c) => {
+      const info = physics.infoOf(c);
+      return info !== undefined && !isPerson(facts, c) && accept(c, info);
+    },
+  );
+  if (!hit) return null;
+  const info = physics.infoOf(hit.collider);
+  return info ? { y: fromY - hit.timeOfImpact, collider: hit.collider, info } : null;
+}
+
+/** {@link plumbDown} from far above `(x, z)`, never the ground: what is built over this point, or `null`. */
+function solidOverhead(facts: ParkFacts, x: number, z: number, accept: (info: SolidInfo) => boolean): SolidInfo | null {
+  return plumbDown(facts, x, 1000, z, (_c, info) => info.what !== 'ground' && accept(info))?.info ?? null;
+}
+
+/** Bearings {@link depthInto} marches out along, and how it steps. */
+const DEPTH_BEARINGS = 16;
+const DEPTH_MARCH = 0.05;
+const DEPTH_CAP = 4;
+const DEPTH_BISECTIONS = 6;
+
+/**
+ * How far inside a solid `(x, z)` stands, in plan: the least, over
+ * {@link DEPTH_BEARINGS} bearings, of the distance marched out from the point
+ * before {@link solidOverhead} no longer finds one `accept` takes (to within
+ * a millimetre, by bisection; {@link DEPTH_CAP} where it never leaves). Asked
+ * of a point already found inside one. Stops marching the moment the least is
+ * within `enough` — a caller that only asks whether the point is deeper than
+ * that has its answer, and pays for 16 rays rather than hundreds.
+ */
+function depthInto(facts: ParkFacts, x: number, z: number, accept: (info: SolidInfo) => boolean, enough: number): number {
+  let least = Infinity;
+  for (let b = 0; b < DEPTH_BEARINGS; b += 1) {
+    const angle = (b / DEPTH_BEARINGS) * Math.PI * 2;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    let inside = 0;
+    let out = -1;
+    for (let d = DEPTH_MARCH; d <= DEPTH_CAP + 1e-9; d += DEPTH_MARCH) {
+      if (solidOverhead(facts, x + dx * d, z + dz * d, accept) === null) {
+        out = d;
+        break;
+      }
+      inside = d;
+    }
+    let depth = DEPTH_CAP;
+    if (out >= 0) {
+      let lo = inside;
+      let hi = out;
+      for (let i = 0; i < DEPTH_BISECTIONS; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (solidOverhead(facts, x + dx * mid, z + dz * mid, accept) === null) hi = mid;
+        else lo = mid;
+      }
+      depth = (lo + hi) / 2;
+    }
+    least = Math.min(least, depth);
+    if (least <= enough) return least;
+  }
+  return least;
+}
+
 const noDrawnPavingUnderASolid: Invariant = (facts) => {
   const meshes = drawnPathLayers(facts);
   if (typeof meshes === 'string') return [meshes];
@@ -1810,13 +1918,19 @@ const noDrawnPavingUnderASolid: Invariant = (facts) => {
   const walkable = walkablePaving(facts, meshes, raster);
   if (typeof walkable === 'string') return [walkable];
   const bridges = facts.world.train.bridges;
-  const collision = facts.world.collision;
+  const aBody = (info: SolidInfo): boolean => isABodyOver(facts, info);
+  const anything = (info: SolidInfo): boolean => info.what !== facts.parkEdgeSolid && !/ floor$/.test(info.what);
   const under: { k: number; detail: { depth: number; what: string; owner: string } }[] = [];
   const shut: { k: number; detail: { depth: number; what: string; owner: string } }[] = [];
   let paved = 0;
   let carried = 0;
   let otherSolids = 0;
   let libraryAsked = 0;
+  // **The control on the probe: it must be able to say yes.** Every door's
+  // apron runs in under its door by design (`DOOR_PAVING_OVERLAP`), so the
+  // cells the allowances let through lie under a building — and a probe that
+  // finds none of them under anything is blind, and would pass every park.
+  let allowedUnderABody = 0;
   for (let k = 0; k < raster.cols * raster.rows; k += 1) {
     if (!isPaved(raster, k)) continue;
     const [x, z] = cellCentre(raster, k);
@@ -1828,9 +1942,13 @@ const noDrawnPavingUnderASolid: Invariant = (facts) => {
     const allowance = allowances.find((candidate) => inAllowance(candidate, x, z));
     if (allowance) {
       allowed.set(allowance.what, (allowed.get(allowance.what) ?? 0) + 1);
+      if (solidOverhead(facts, x, z, aBody) !== null) allowedUnderABody += 1;
       continue;
     }
-    const solid = collision.solidDepthAt(x, z, BUILT_SOLIDS);
+    const over = solidOverhead(facts, x, z, aBody);
+    const solid = over
+      ? { depth: depthInto(facts, x, z, aBody, UNDER_A_SOLID_TOLERANCE), what: over.what, owner: over.owner }
+      : { depth: 0, what: '', owner: '' };
     const booth = boothHollowAt(facts, x, z);
     const nearLibrary = Math.hypot(x - facts.world.library.frame.x, z - facts.world.library.frame.z) <= facts.world.library.plan.reach + 1;
     if (nearLibrary) libraryAsked += 1;
@@ -1838,8 +1956,15 @@ const noDrawnPavingUnderASolid: Invariant = (facts) => {
     if (solid.depth > UNDER_A_SOLID_TOLERANCE) under.push({ k, detail: solid });
     else if (booth) under.push({ k, detail: { depth: booth.depth, what: `${booth.id}'s body (its hollow middle)`, owner: 'booth' } });
     else if (library !== null) under.push({ k, detail: { depth: library, what: "the Library's plinth and steps", owner: 'library' } });
-    else if (!walkable.allowed(k)) shut.push({ k, detail: collision.solidDepthAt(x, z) });
-    else if (collision.solidDepthAt(x, z).depth > UNDER_A_SOLID_TOLERANCE) otherSolids += 1;
+    else if (!walkable.allowed(k)) shut.push({ k, detail: { depth: 0, what: '', owner: '' } });
+    else if (solidOverhead(facts, x, z, anything) !== null && depthInto(facts, x, z, anything, UNDER_A_SOLID_TOLERANCE) > UNDER_A_SOLID_TOLERANCE) otherSolids += 1;
+  }
+  if (allowances.length > 0 && allowedUnderABody === 0) {
+    return [
+      `CONTROL: the ${allowances.length} door allowance(s) let through ${[...allowed.values()].reduce((a, b) => a + b, 0)} paving cells ` +
+        'that lie in under a door by design, and the probe found none of them under a building — it cannot see a ' +
+        'solid, so this clause would pass any park',
+    ];
   }
   const area = PAVING_CELL * PAVING_CELL;
   const complaints = [
@@ -1857,7 +1982,8 @@ const noDrawnPavingUnderASolid: Invariant = (facts) => {
   process.stderr.write(
     `  noDrawnPavingUnderASolid: ${paved} paving cells judged on seed ${facts.seed}; ${carried} carried by a bridge ` +
       `left out; ${allowances.length} door allowance(s) let through ` +
-      `[${[...allowed].map(([what, cells]) => `${what} ${(cells * area).toFixed(2)} m²`).join(', ')}]; ` +
+      `[${[...allowed].map(([what, cells]) => `${what} ${(cells * area).toFixed(2)} m²`).join(', ')}] ` +
+      `(the probe sees ${allowedUnderABody} of those cells under a building, its control); ` +
       `${under.length} under a building, booth or ` +
       `the boundary wall (${libraryAsked} cells within the Library's reach asked of its plinth and steps). Not judged here: ${otherSolids} under other solids (garden walls, the fountain rim, posts), ` +
       `${shut.length} shut in where nobody can reach${shutPlaces.length ? ` (largest ${(Math.max(...shutPlaces.map((p) => p.cells)) * area).toFixed(2)} m² near ${fmt(shutPlaces.reduce((a, b) => (b.cells > a.cells ? b : a)).at)})` : ''}\n`,
@@ -1979,10 +2105,11 @@ const noDrawnPavingInTheRailCorridor: Invariant = (facts) => {
  */
 const STATION_DECK_TOLERANCE = 0.02;
 /**
- * How far a bench seat's height over the walk surface may stray from the
- * height it is drawn over the deck. Its solid's top is a sphere about the
- * planet's centre (`solidInFrame`), the drawn seat a plane in the station's
- * frame: a centimetre apart at most across a 2 m bench.
+ * How far a bench seat's height over the platform's solid may stray from the
+ * height it is drawn over the deck. Both solids are boxes built from the
+ * drawn meshes, so they lean with the station exactly as the drawing does;
+ * the tolerance is the sliver a ray down the world's column reads of a leaned
+ * top.
  */
 const STATION_SEAT_TOLERANCE = 0.03;
 /**
@@ -2045,18 +2172,43 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   const complaints: string[] = [];
   const stations = facts.world.train.stations;
   if (stations.length === 0) return ['the park has no railway station — this measured nothing'];
-  const sample = facts.headless.sample;
-  const benches: SolidView[] = [];
+  const physics = facts.world.physics;
+  physics.flush();
+  // **The floor she walks on is the physics world's** (#891): the platform's
+  // solid (`'station platform'`, the deck's and the stripe's boxes, built from
+  // the drawn meshes), asked down the same world column the drawn top is read
+  // in. A bench, a canopy post or the train over the column is not the floor.
+  const platformTopAt = (x: number, near: number, z: number): number | null =>
+    plumbDown(facts, x, near + 3, z, (_c, info) => info.what === 'station platform')?.y ?? null;
   // The train, wherever the built park stood it: a carriage swinging in over
   // a platform's edge on a curve is drawn there, and she stands on its floor —
   // that is the train's own surface to answer for (`check:solids` clause 13),
-  // not the deck's. Places under it are not asked, and are counted.
-  const bodies: SolidView[] = [];
-  facts.world.collision.forEachSolid((solid) => {
-    if (solid.kind === 'station bench') benches.push(solid);
-    if (solid.moving) bodies.push(solid);
+  // not the deck's. Places under it are not asked, and are counted. The train
+  // is the physics world's movers: anything of one in the column over the
+  // place, from three metres up to a metre down.
+  const underTheTrain = (x: number, y: number, z: number): boolean => {
+    let found = false;
+    physics.world.intersectionsWithRay(
+      new physics.R.Ray({ x, y: y + 3, z }, { x: 0, y: -1, z: 0 }),
+      4,
+      true,
+      () => {
+        found = true;
+        return false;
+      },
+      physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      (c) => physics.moverOf(c) !== undefined,
+    );
+    return found;
+  };
+  /** Every bench solid in the park: a seat and a back each. */
+  const benchColliders: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.what === 'station bench') benchColliders.push(c);
   });
-  const underTheTrain = (x: number, z: number): boolean => bodies.some((body) => body.depthAt(x, z) > 0);
   let trainCovered = 0;
   const ray = new Raycaster();
   // flat-ok: the walk sampler answers in a world column, so the drawn top is read down that same column
@@ -2128,12 +2280,14 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     for (const p of [...topGrid(deck, 0.25, 0.3, 0.03), ...topGrid(stripe, 0.12, 0.3, 0.03)]) {
       const drawn = drawnTopAt(boards, p.x, p.z, p.y);
       if (drawn === null) continue;
-      if (underTheTrain(p.x, p.z)) {
+      if (underTheTrain(p.x, drawn, p.z)) {
         trainCovered += 1;
         continue;
       }
       asked += 1;
-      const gap = sample(p.x, p.z, drawn) - drawn;
+      // No platform solid in the column at all is the ground under the deck's
+      // place, as she would find it: the gap is then the whole of the deck's height.
+      const gap = (platformTopAt(p.x, drawn, p.z) ?? terrainHeight(p.x, p.z)) - drawn;
       if (Math.abs(gap) > Math.abs(here)) {
         here = gap;
         worstAt = [p.x, p.z];
@@ -2145,7 +2299,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     if (asked === 0) complaints.push(`${where}: no ray found its drawn deck — nothing was measured there`);
     if (off > 0) {
       complaints.push(
-        `${where}: the walk surface leaves the drawn deck at ${off} of ${asked} places on it, by as much as ` +
+        `${where}: the platform's solid leaves the drawn deck at ${off} of ${asked} places on it, by as much as ` +
           `${Math.abs(here).toFixed(2)} m ${here > 0 ? 'over the boards (she stands in the air)' : 'under them (her feet are inside the deck)'} ` +
           `at ${fmt(worstAt)} (/spawn?pos=${worstAt[0].toFixed(1)},${worstAt[1].toFixed(1)})`,
       );
@@ -2178,7 +2332,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     let airAt: readonly [number, number] = [0, 0];
     for (const [x, z] of past) {
       const q = group.localToWorld(new Vector3(x, deckTopLocal, z));
-      if (underTheTrain(q.x, q.z)) {
+      if (underTheTrain(q.x, q.y, q.z)) {
         trainCovered += 1;
         continue;
       }
@@ -2186,7 +2340,9 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       edgeAsked += 1;
       // The highest drawn thing under her there: the deck's own leaning side, or the ground.
       const ground = Math.max(drawnTopAt(boards, q.x, q.z, q.y) ?? -Infinity, terrainHeight(q.x, q.z));
-      const air = sample(q.x, q.z, q.y) - ground;
+      // The floor a toe over the edge finds: the platform's solid if it carries on past the drawn deck, else the ground.
+      const floor = plumbDown(facts, q.x, q.y + 0.3, q.z, (_c, info) => info.what === 'ground' || info.what === 'station platform');
+      const air = (floor?.y ?? ground) - ground;
       if (air > STATION_EDGE_AIR) {
         onAir += 1;
         if (air > airWorst) {
@@ -2197,7 +2353,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     }
     if (onAir > 0) {
       complaints.push(
-        `${where}: past its drawn edge the walk surface carries on — at ${onAir} of ${edgeAsked} places ` +
+        `${where}: past its drawn edge the platform's solid carries on — at ${onAir} of ${edgeAsked} places ` +
           `${STATION_EDGE_PROBE} m past it she stands on air, as much as ${airWorst.toFixed(2)} m over the drawn ground at ${fmt(airAt)}`,
       );
     }
@@ -2212,6 +2368,26 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     let seatAsked = 0;
     let solidAsked = 0;
     let drawnHeight = NaN;
+    // This station's own bench: of the solids within a metre and a half of its
+    // drawn seat, the seat's is the lower — the back stands over it
+    // (`check:solids` finds the seat the same way).
+    const seatAt = seat.getWorldPosition(new Vector3());
+    const mine = benchColliders
+      .filter((c) => Math.hypot(c.translation().x - seatAt.x, c.translation().z - seatAt.z) < 1.5)
+      .sort((a, b) => topOfBox(a) - topOfBox(b))
+      .slice(0, 1);
+    /** Is the bench's seat solid under `(x, z)`, at least `inset` in from its edge? Its top there, or `null`. */
+    const seatSolidTopAt = (x: number, near: number, z: number, inset: number): number | null => {
+      const only = (_c: Collider, info: SolidInfo): boolean => info.what === 'station bench' && mine.some((m) => m.handle === _c.handle);
+      const centre = plumbDown(facts, x, near + 3, z, only);
+      if (!centre) return null;
+      if (inset > 0) {
+        for (const [dx, dz] of [[inset, 0], [-inset, 0], [0, inset], [0, -inset]] as const) {
+          if (!plumbDown(facts, x + dx, near + 3, z + dz, only)) return null;
+        }
+      }
+      return centre.y;
+    };
     for (const s of topGrid(seat, 0.1, 0.2, 0.03)) {
       const top = drawnTopAt([seat], s.x, s.z, s.y);
       if (top === null) continue;
@@ -2219,17 +2395,17 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       // How high the seat is drawn over the deck, in the station's own frame.
       // flat-ok: a height in the station group's own leaned frame, seat top over deck top
       drawnHeight = group.worldToLocal(new Vector3(s.x, top, s.z)).y - deckTopLocal;
-      const walk = sample(s.x, s.z, top);
+      const walk = platformTopAt(s.x, top, s.z) ?? terrainHeight(s.x, s.z);
       const height = (top - walk) * up.y;
       if (Math.abs(height - drawnHeight) > Math.abs(seatHere)) {
         seatHere = height - drawnHeight;
         seatWorstAt = [s.x, s.z];
       }
       if (Math.abs(height - drawnHeight) > STATION_SEAT_TOLERANCE) seatOff += 1;
-      for (const bench of benches) {
-        if (bench.depthAt(s.x, s.z) < 0.02) continue;
+      const solidTop = seatSolidTopAt(s.x, top, s.z, 0.02);
+      if (solidTop !== null) {
         solidAsked += 1;
-        const solidHeight = (bench.topAt(s.x, s.z) - walk) * up.y;
+        const solidHeight = (solidTop - walk) * up.y;
         if (Math.abs(solidHeight - drawnHeight) > Math.abs(solidHere)) {
           solidHere = solidHeight - drawnHeight;
           solidWorstAt = [s.x, s.z];
@@ -2238,8 +2414,6 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       }
     }
     // --- the seat, from its solid ---
-    const seatAt = seat.getWorldPosition(new Vector3());
-    const mine = benches.filter((bench) => Math.hypot(bench.centreX - seatAt.x, bench.centreZ - seatAt.z) < 1.5);
     let bareOn = 0;
     let bareAsked = 0;
     let bareWorst = 0;
@@ -2247,11 +2421,12 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     let bareWorstDrawn = 0;
     let bareAt = '';
     for (const bench of mine) {
-      for (let x = bench.centreX - 1.3; x <= bench.centreX + 1.3; x += 0.08) {
-        for (let z = bench.centreZ - 1.3; z <= bench.centreZ + 1.3; z += 0.08) {
-          if (bench.depthAt(x, z) < STATION_SEAT_SOLID_INSET) continue;
+      const centre = bench.translation();
+      for (let x = centre.x - 1.3; x <= centre.x + 1.3; x += 0.08) {
+        for (let z = centre.z - 1.3; z <= centre.z + 1.3; z += 0.08) {
+          const top = seatSolidTopAt(x, centre.y + 1, z, STATION_SEAT_SOLID_INSET);
+          if (top === null) continue;
           bareAsked += 1;
-          const top = bench.topAt(x, z);
           const drawn = drawnTopAt([seat], x, z, top);
           const off = drawn === null ? Infinity : Math.abs(top - drawn);
           if (drawn === null) seatless += 1;
@@ -2283,14 +2458,14 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     if (seatOff > 0) {
       complaints.push(
         `${where}: its bench seat is drawn ${drawnHeight.toFixed(2)} m over the deck but stands ` +
-          `${(drawnHeight + seatHere).toFixed(2)} m over the walk surface at ${fmt(seatWorstAt)} ` +
+          `${(drawnHeight + seatHere).toFixed(2)} m over the platform's solid at ${fmt(seatWorstAt)} ` +
           `(${seatOff} of ${seatAsked} places on the seat more than ${STATION_SEAT_TOLERANCE} m out)`,
       );
     }
     if (solidOff > 0) {
       complaints.push(
         `${where}: the bench's solid — where she lands — stands ${(drawnHeight + solidHere).toFixed(2)} m over ` +
-          `the walk surface at ${fmt(solidWorstAt)}, where the seat is drawn ${drawnHeight.toFixed(2)} m over the deck ` +
+          `the platform's solid at ${fmt(solidWorstAt)}, where the seat is drawn ${drawnHeight.toFixed(2)} m over the deck ` +
           `(${solidOff} of ${solidAsked} places more than ${STATION_SEAT_TOLERANCE} m out)`,
       );
     }
@@ -14596,6 +14771,17 @@ function groundHeightAt(facts: ParkFacts, x: number, z: number): number {
   physics.flush();
   const hit = physics.world.castRay(new physics.R.Ray({ x, y: 1000, z }, { x: 0, y: -1, z: 0 }), 2000, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (c) => physics.infoOf(c)?.what === 'ground');
   return hit ? 1000 - hit.timeOfImpact : terrainHeight(x, z);
+}
+
+/** How high a box collider's top stands, world y: its centre plus its half extents turned onto the world's y. */
+function topOfBox(c: Collider): number {
+  const h = c.halfExtents();
+  if (!h) throw new Error('topOfBox: a collider that is not a box');
+  const q = c.rotation();
+  const r10 = 2 * (q.x * q.y + q.w * q.z);
+  const r11 = 1 - 2 * (q.x * q.x + q.z * q.z);
+  const r12 = 2 * (q.y * q.z - q.w * q.x);
+  return c.translation().y + Math.abs(r10) * h.x + Math.abs(r11) * h.y + Math.abs(r12) * h.z;
 }
 
 function fmt(point: readonly [number, number]): string {

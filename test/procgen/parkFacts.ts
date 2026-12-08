@@ -1571,6 +1571,14 @@ export interface ParkFacts {
   /** Half-thickness of the boundary wall as collision sees it, off `Garden.ts`. */
   readonly wallCollisionHalf: number;
   /**
+   * What the leash at the park's edge is called in the physics world, off
+   * `Garden.ts` (`PARK_EDGE_SOLID`): the old soft play boundary, an undrawn
+   * solid just outside the wall that keeps her inside the park. It is not
+   * masonry and not a thing built *in* the park, so a measure of what stands
+   * in the way leaves it out.
+   */
+  readonly parkEdgeSolid: string;
+  /**
    * How long one drawn block of the boundary wall is, off `Garden.ts`.
    *
    * A station is where a block's **middle** goes, so any clause asking "is this
@@ -2008,7 +2016,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const { SITE_SNAP_TOLERANCE } = await import('../../src/world/train/crossings.ts');
   const plannedBridgeSiteDistances = CROSSING_SITES.map((site) => site.railDistance);
 
-  const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF } =
+  const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF, PARK_EDGE_SOLID } =
     await import('../../src/world/Garden.ts');
   const { CIRCULAR_PARK_AREA, PARK_AREA_MULTIPLIER, PARK_BOUNDARY } = await import('../../src/world/boundary.ts');
   const { PARK_LAYOUT } = await import('../../src/world/parkLayout.ts');
@@ -4186,6 +4194,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     masonryHalfWidth: BOUNDARY_MASONRY_HALF_WIDTH,
     boundaryBlockWidth: BOUNDARY_BLOCK_WIDTH,
     wallCollisionHalf: BOUNDARY_WALL_COLLISION_HALF,
+    parkEdgeSolid: PARK_EDGE_SOLID,
     distanceToRail,
     isStandable,
     putDownPlayer: (exit) => putDownSpot(world.collision, sample, exit, PLAYER_PUT_DOWN, world.putDownSpace),
