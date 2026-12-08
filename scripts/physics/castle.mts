@@ -1,0 +1,551 @@
+/**
+ * **The castle on Rapier (#891): can she still get everywhere she must?**
+ *
+ * The castle's solids are made from its drawings now (`building/solidMarks.ts`).
+ * Solidity must never cost a child a doorway, a ride's stand spot or a seat
+ * she is invited to sit in (CLAUDE.md, `keepOutsFor`), so this walks the real
+ * Rapier character body, on seed 5's real park, through every way she has to
+ * get:
+ *
+ * 1. **Doorways, straight walks, both ways where there are two**: the mall's
+ *    front door onto its porch, the lift's door on every floor into the car,
+ *    and the facade's front door from the park up the steps into its band.
+ *    Three lanes across each opening.
+ * 2. **A flood fill of every floor** from where the lift puts her down: each
+ *    cell entered only by a real controller move from a neighbour (so a step
+ *    up, a wall and a squeeze all count), and every `keepOutsFor` disc, every
+ *    free seat at the banquet, the lift car, the porch and the slide's pad must
+ *    have a reached cell in them.
+ * 3. **The march's control, with the castle's floors kept.** `marches.mts
+ *    --control` turns off every solid but the ground, which takes the castle's
+ *    floors with it and turns every walk indoors into "no floor". This turns
+ *    off every castle solid *except* what she stands on, and every castle walk
+ *    with a floor must then go **through**.
+ * 4. **What "no floor" means for the castle's walks**: the march looks for a
+ *    floor 14 m down from 3 m over a solid's top. Here every start that found
+ *    none is looked under again, 120 m down: either there is a floor (the
+ *    solid is taller than the march's look reaches) or there is genuinely
+ *    nothing drawn there (outside the roof garden's battlement, in the sky).
+ *
+ * **Every instrument here is run against a control that must come back red**
+ * before its green is believed (CLAUDE.md: two flood fills once gave clean,
+ * decisive, entirely wrong answers): a blocker dropped across each doorway
+ * must stop every lane of it; the flood must not reach a point outside the
+ * shell, and must lose a spot it reached once a ring of solids is dropped
+ * round it.
+ *
+ * Exit code 1 on any failure. Seed 5 (the harness's default park).
+ *
+ * `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/physics/castle.mts`
+ */
+import '../headless-canvas.mjs';
+import { Vector3 } from 'three';
+import { buildHeadlessPark, quietly } from '../park-harness.mts';
+
+const park = quietly(() => buildHeadlessPark());
+// Everything seed-dependent after the park is built (CLAUDE.md, the test/procgen trap).
+const { CharacterBody } = await import('../../src/physics/CharacterBody.ts');
+const { PLAYER_RADIUS, INTERIOR_HALF_X, INTERIOR_HALF_Z } = await import('../../src/core/constants.ts');
+const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
+const { upFor } = await import('../../src/world/up.ts');
+const { CASTLE_FLOORS, CASTLE_MALL, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } = await import('../../src/world/building/floors.ts');
+const layout = await import('../../src/world/building/layout.ts');
+const { keepOutsFor } = await import('../../src/world/building/dressing.ts');
+const { greatHallSeats } = await import('../../src/world/building/castleFurniture.ts');
+const { castleEntranceBand } = await import('../../src/world/building/Building.ts');
+const { SLIDE_PLAN } = await import('../../src/world/slide/plan.ts');
+
+const physics = park.world.physics;
+physics.flush();
+const R = physics.R;
+const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'castle probe');
+const BASE = layout.BUILDING_BASE_Y;
+const DT = 1 / 60;
+const WALK = 7.4;
+
+let failures = 0;
+const fail = (message: string): void => {
+  failures += 1;
+  console.log(`  FAIL ${message}`);
+};
+const say = (message: string): void => console.log(message);
+
+const up = new Vector3();
+/** The floor under (x, z), looked for `reach` metres down from `from` metres over `guess`; NaN if none. */
+function floorUnder(x: number, z: number, guess: number, from = 3, reach = 14): number {
+  upFor(x, guess, z, up);
+  const start = { x: x + up.x * from, y: guess + up.y * from, z: z + up.z * from };
+  const hit = physics.world.castRay(new R.Ray(start, { x: -up.x, y: -up.y, z: -up.z }), reach, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+  return hit ? start.y - up.y * hit.timeOfImpact : Number.NaN;
+}
+
+/** Walks her straight at (tx, tz) from where she stands, for at most `seconds`; true if she got within `near` of it in plan. */
+function walkTo(tx: number, tz: number, seconds: number, near = 0.12): boolean {
+  for (let t = 0; t < seconds; t += DT) {
+    const dx = tx - body.feet.x;
+    const dz = tz - body.feet.z;
+    const d = Math.hypot(dx, dz);
+    if (d < near) return true;
+    const speed = Math.min(WALK, d / DT);
+    body.velocity.set((dx / d) * speed, 0, (dz / d) * speed);
+    body.move(DT);
+    physics.step();
+  }
+  return Math.hypot(tx - body.feet.x, tz - body.feet.z) < near;
+}
+
+/** Stands her on whatever floor is under (x, z), looking down from `over`. False if there is none. */
+function standAt(x: number, z: number, over: number): boolean {
+  const y = floorUnder(x, z, over, 4, 30);
+  if (!Number.isFinite(y)) return false;
+  body.place(x, y + 0.02, z);
+  body.move(DT);
+  physics.step();
+  return true;
+}
+
+/** A thin static box across a doorway, for a control. Returns its collider. */
+function blocker(x: number, y: number, z: number, hx: number, hz: number): ReturnType<typeof physics.addStatic> {
+  const collider = physics.addStatic(R.ColliderDesc.cuboid(hx, 2, hz).setTranslation(x, y + 2, z), 'castle probe control blocker');
+  physics.stepWorld();
+  return collider;
+}
+
+// ------------------------------------------------------------- 1. doorways
+
+interface Doorway {
+  readonly name: string;
+  /** Start and end of each lane, world metres; `over` is a height to look down for the floor from. */
+  readonly lanes: readonly { readonly from: readonly [number, number]; readonly to: readonly [number, number] }[];
+  readonly over: number;
+  readonly twoWay: boolean;
+  /** A box that shuts the opening: centre and half extents in plan. */
+  readonly shut: { readonly x: number; readonly y: number; readonly z: number; readonly hx: number; readonly hz: number };
+}
+
+const doorways: Doorway[] = [];
+{
+  const f = CASTLE_MALL;
+  const z0 = INTERIOR_HALF_Z;
+  doorways.push({
+    name: "the mall's front door, onto its porch",
+    lanes: [-2, 0, 2].map((x) => ({ from: [floorX(f, x), floorZ(f, z0 - 3)] as const, to: [floorX(f, x), floorZ(f, z0 + 2.4)] as const })),
+    over: BASE,
+    twoWay: true,
+    shut: { x: floorX(f, 0), y: BASE, z: floorZ(f, z0), hx: 4, hz: 0.15 },
+  });
+}
+for (const f of CASTLE_FLOORS) {
+  doorways.push({
+    name: `the lift's door on ${f.name}, into the car`,
+    lanes: [-0.45, 0, 0.45].map((dz) => ({
+      from: [floorX(f, layout.LIFT_WALL_X + 3), floorZ(f, layout.LIFT_DOOR_Z + dz)] as const,
+      to: [floorX(f, layout.LIFT_CAR_X), floorZ(f, layout.LIFT_DOOR_Z + dz)] as const,
+    })),
+    over: BASE,
+    twoWay: true,
+    shut: { x: floorX(f, layout.LIFT_WALL_X), y: BASE, z: floorZ(f, layout.LIFT_DOOR_Z), hx: 0.15, hz: 2 },
+  });
+}
+{
+  // The facade's door, in the plumb plan the trigger band is published in.
+  const band = castleEntranceBand();
+  doorways.push({
+    name: "the facade's front door, up the steps into its band",
+    lanes: [-1, 0, 1].map((dx) => ({
+      from: [band.centreX + dx, band.centreZ + 7] as const,
+      to: [band.centreX + dx, band.centreZ] as const,
+    })),
+    over: band.y + 2,
+    twoWay: false,
+    shut: { x: band.centreX, y: band.y - 1, z: band.centreZ + 1.1, hx: 4, hz: 0.15 },
+  });
+}
+
+function walkLane(lane: Doorway['lanes'][number], over: number, back: boolean): string | null {
+  const [from, to] = back ? [lane.to, lane.from] : [lane.from, lane.to];
+  if (!standAt(from[0], from[1], over)) return `no floor at (${from[0].toFixed(2)}, ${from[1].toFixed(2)})`;
+  const seconds = Math.hypot(to[0] - from[0], to[1] - from[1]) / WALK + 1.5;
+  if (!walkTo(to[0], to[1], seconds)) {
+    return `stopped at (${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)}, ${body.feet.z.toFixed(2)}), ${Math.hypot(to[0] - body.feet.x, to[1] - body.feet.z).toFixed(2)} m short`;
+  }
+  return null;
+}
+
+say('1. doorways');
+for (const door of doorways) {
+  let passed = 0;
+  let walks = 0;
+  for (const lane of door.lanes) {
+    for (const back of door.twoWay ? [false, true] : [false]) {
+      walks += 1;
+      const problem = walkLane(lane, door.over, back);
+      if (problem) fail(`${door.name}, lane ${back ? 'back' : 'in'}: ${problem}`);
+      else passed += 1;
+    }
+  }
+  // Control: the same lanes with the opening shut must all stop.
+  const shut = blocker(door.shut.x, door.shut.y, door.shut.z, door.shut.hx, door.shut.hz);
+  let stopped = 0;
+  for (const lane of door.lanes) if (walkLane(lane, door.over, false)) stopped += 1;
+  physics.remove(shut);
+  physics.stepWorld();
+  if (stopped !== door.lanes.length) fail(`CONTROL: ${door.name} shut by a blocker still let ${door.lanes.length - stopped} of ${door.lanes.length} lanes through — the walk cannot see a shut door`);
+  say(`  ${door.name}: ${passed} of ${walks} walks through; control (shut): ${stopped} of ${door.lanes.length} stopped`);
+}
+
+// ------------------------------------------------------------ 2. the flood
+
+const PITCH = 0.35;
+type Cells = Map<string, number>;
+const key = (ix: number, iz: number): string => `${ix},${iz}`;
+
+/** Every cell of `floor` she can walk to from the lift's stand spot, each entered by a real move. */
+function flood(floor: (typeof CASTLE_FLOORS)[number]): Cells {
+  const minX = layout.LIFT_SHAFT.minX - 0.5;
+  const maxX = INTERIOR_HALF_X + 1;
+  const minZ = -INTERIOR_HALF_Z - 1;
+  const maxZ = INTERIOR_HALF_Z + 4;
+  const inside = (ix: number, iz: number): boolean => {
+    const x = ix * PITCH;
+    const z = iz * PITCH;
+    return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+  };
+  const seedX = Math.round(layout.LIFT_STAND_X / PITCH);
+  const seedZ = Math.round(layout.LIFT_DOOR_Z / PITCH);
+  const cells: Cells = new Map();
+  if (!standAt(floorX(floor, seedX * PITCH), floorZ(floor, seedZ * PITCH), BASE)) return cells;
+  cells.set(key(seedX, seedZ), body.feet.y);
+  const queue: [number, number][] = [[seedX, seedZ]];
+  while (queue.length > 0) {
+    const [cx, cz] = queue.pop()!;
+    const y = cells.get(key(cx, cz))!;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (cells.has(key(nx, nz)) || !inside(nx, nz)) continue;
+      body.place(floorX(floor, cx * PITCH), y, floorZ(floor, cz * PITCH));
+      const tx = floorX(floor, nx * PITCH);
+      const tz = floorZ(floor, nz * PITCH);
+      let ok: boolean;
+      for (let frame = 0; frame < 4; frame += 1) {
+        const ddx = tx - body.feet.x;
+        const ddz = tz - body.feet.z;
+        const d = Math.hypot(ddx, ddz);
+        if (d < 0.03) break;
+        const speed = Math.min(WALK, d / DT);
+        body.velocity.set((ddx / d) * speed, 0, (ddz / d) * speed);
+        body.move(DT);
+      }
+      // Got there, and there is a floor under her within a drop she could
+      // take (off the roof's edge there is none: that is the sky).
+      const landed = floorUnder(tx, tz, body.feet.y, 0.5, 3);
+      ok = Math.hypot(tx - body.feet.x, tz - body.feet.z) < 0.05 && Number.isFinite(landed);
+      if (!ok) continue;
+      cells.set(key(nx, nz), landed);
+      queue.push([nx, nz]);
+    }
+  }
+  return cells;
+}
+
+function reaches(cells: Cells, x: number, z: number, radius: number): boolean {
+  const span = Math.ceil(radius / PITCH);
+  const cx = Math.round(x / PITCH);
+  const cz = Math.round(z / PITCH);
+  for (let ix = cx - span; ix <= cx + span; ix += 1) {
+    for (let iz = cz - span; iz <= cz + span; iz += 1) {
+      if (Math.hypot(ix * PITCH - x, iz * PITCH - z) > radius) continue;
+      if (cells.has(key(ix, iz))) return true;
+    }
+  }
+  return false;
+}
+
+say('\n2. every floor flooded from the lift');
+for (const floor of CASTLE_FLOORS) {
+  const started = performance.now();
+  const cells = flood(floor);
+  const ms = performance.now() - started;
+  if (cells.size < 10) {
+    fail(`${floor.name}: the flood could not leave the lift (${cells.size} cells)`);
+    continue;
+  }
+  // Control one: it can say no. A point just outside the east wall (the
+  // battlement, on the roof) is inside the flood's bounds and must stay unreached.
+  if (reaches(cells, INTERIOR_HALF_X + 0.7, 0, 0.2)) fail(`${floor.name}: CONTROL — the flood reached outside the east wall; it leaks`);
+
+  const wanted: { what: string; x: number; z: number; radius: number }[] = [];
+  for (const k of keepOutsFor(floor.index)) wanted.push({ what: `keep-out at (${k.x.toFixed(1)}, ${k.z.toFixed(1)}) r ${k.radius.toFixed(1)}`, ...k });
+  wanted.push({ what: 'the lift car', x: layout.LIFT_CAR_X, z: layout.LIFT_DOOR_Z, radius: 0.4 });
+  if (floor === CASTLE_MALL) wanted.push({ what: 'the porch', x: 0, z: INTERIOR_HALF_Z + 2.4, radius: 0.4 });
+  if (floor === CASTLE_ROOF) wanted.push({ what: "the slide's pad", x: SLIDE_PLAN.entryX, z: SLIDE_PLAN.entryZ, radius: 1.2 });
+  if (floor === CASTLE_HALL) {
+    for (const seat of greatHallSeats(floor.index)) {
+      if (!seat.free) continue;
+      // Where she stands to sit down there (`greatHallFreePlaces`).
+      wanted.push({ what: `the free seat at (${seat.x.toFixed(1)}, ${seat.z.toFixed(1)}), stood at (${seat.standX.toFixed(1)}, ${seat.standZ.toFixed(1)})`, x: seat.standX, z: seat.standZ, radius: 0.5 });
+    }
+  }
+  let met = 0;
+  for (const w of wanted) {
+    if (reaches(cells, w.x, w.z, w.radius)) met += 1;
+    else fail(`${floor.name}: ${w.what} is not reachable from the lift`);
+  }
+
+  // Control two: it can say no for a solid's sake. A ring of boxes round the
+  // reached cell farthest from the lift must make that cell unreachable.
+  let far: [number, number] | null = null;
+  let farD = -1;
+  for (const k of cells.keys()) {
+    const [ix, iz] = k.split(',').map(Number) as [number, number];
+    const d = Math.hypot(ix * PITCH - layout.LIFT_STAND_X, iz * PITCH - layout.LIFT_DOOR_Z);
+    if (d > farD) {
+      farD = d;
+      far = [ix * PITCH, iz * PITCH];
+    }
+  }
+  const ring: ReturnType<typeof physics.addStatic>[] = [];
+  if (far) {
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2;
+      const desc = R.ColliderDesc.cuboid(0.45, 2, 0.12)
+        .setTranslation(floorX(floor, far[0] + Math.cos(a) * 1.6), BASE + 2, floorZ(floor, far[1] + Math.sin(a) * 1.6))
+        .setRotation({ x: 0, y: Math.sin(-a / 2 + Math.PI / 4), z: 0, w: Math.cos(-a / 2 + Math.PI / 4) });
+      ring.push(physics.addStatic(desc, 'castle probe control ring'));
+    }
+    physics.stepWorld();
+  }
+  const ringed = far ? flood(floor) : cells;
+  for (const c of ring) physics.remove(c);
+  physics.stepWorld();
+  const ringWorked = far !== null && !reaches(ringed, far[0], far[1], 0.2);
+  if (!ringWorked) fail(`${floor.name}: CONTROL — a ring of solids round (${far?.[0].toFixed(1)}, ${far?.[1].toFixed(1)}) did not make it unreachable; the flood is not consulting the world`);
+  say(`  ${floor.name}: ${cells.size} cells reached in ${(ms / 1000).toFixed(1)} s; ${met} of ${wanted.length} places she must reach, reached; controls: outside unreached, ringed spot ${ringWorked ? 'unreached' : 'STILL REACHED'}`);
+}
+
+// ----------------------------------------------- 3. the march, floors kept
+
+const FLOOR_KINDS = new Set([
+  'ground',
+  'castle floor',
+  'castle plaza',
+  'castle porch',
+  'castle lift car floor',
+  'castle courtyard floor',
+  'castle roof deck',
+  'castle entrance steps',
+  'castle plinth',
+  'ball pit floor',
+]);
+interface Walked {
+  through: number;
+  stopped: number;
+  onto: number;
+  noFloor: number;
+  noFloorAtAll: number;
+  /** Every start with a floor had her overlapping something already. */
+  noClearStart: number;
+  walks: number;
+  /** Walked under a banded solid without her body ever entering its band. */
+  under: number;
+  /** Per kind: stopped / onto / through / under / never started (no floor or no clear start). */
+  byKind: Map<string, [number, number, number, number, number]>;
+  /** What she was up against at the end of each stopped walk, by its `what`. */
+  stoppedBy: Map<string, number>;
+}
+
+/** Is her capsule clear of everything with its feet at (x, y, z)? (`marches.mts`'s test.) */
+function clearAt(x: number, y: number, z: number): boolean {
+  body.place(x, y + 0.02, z);
+  let blocked = false;
+  physics.world.intersectionsWithShape(
+    body.collider.translation(),
+    body.collider.rotation(),
+    body.collider.shape,
+    () => {
+      blocked = true;
+      return false;
+    },
+    R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    body.collider,
+  );
+  return !blocked;
+}
+
+const LIST = process.argv.includes('--list');
+
+/**
+ * For `--list`: one line per walk that went through, with where the nearest
+ * drawn solid actually is at her middle — the question that separates "not
+ * made yet" from "drawn somewhere else than the old footprint said".
+ */
+function listThrough(s: { kind: string; centreX: number; centreZ: number; reach: number; shearX: number; shearZ: number; topAt(x: number, z: number): number; baseAt(x: number, z: number): number }, sx: number, sz: number, floor: number): void {
+  const mid = { x: body.feet.x, y: body.feet.y + KID_HEIGHT / 2, z: body.feet.z };
+  const near = physics.world.projectPoint(mid, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+  const nearest = near
+    ? `nearest drawn solid at her middle: ${physics.infoOf(near.collider)?.what ?? '(unlabelled)'}, ${Math.hypot(near.point.x - mid.x, near.point.y - mid.y, near.point.z - mid.z).toFixed(2)} m off at (${near.point.x.toFixed(2)}, ${near.point.y.toFixed(2)}, ${near.point.z.toFixed(2)})`
+    : 'no drawn solid anywhere';
+  const under = physics.world.castRay(new R.Ray({ x: body.feet.x, y: body.feet.y + 0.3, z: body.feet.z }, { x: 0, y: -1, z: 0 }), 1, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+  const standing = under ? `standing on ${physics.infoOf(under.collider)?.what ?? '(unlabelled)'}` : 'standing on nothing';
+  say(
+    `    through: ${standing}; ${s.kind} c (${s.centreX.toFixed(2)}, ${s.centreZ.toFixed(2)}) r ${s.reach.toFixed(2)} top ${s.topAt(s.centreX, s.centreZ).toFixed(2)} base ${s.baseAt(s.centreX, s.centreZ).toFixed(2)} shear (${s.shearX.toFixed(3)}, ${s.shearZ.toFixed(3)}); ` +
+      `from (${sx.toFixed(2)}, ${floor.toFixed(2)}, ${sz.toFixed(2)}) to feet (${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)}, ${body.feet.z.toFixed(2)}), ` +
+      `${(s.topAt(body.feet.x, body.feet.z) - body.feet.y).toFixed(2)} m under its top there; ${nearest}`,
+  );
+}
+
+/** What her capsule meets a short way on along (dx, dz), by its `what`. */
+function blockedBy(dx: number, dz: number): string {
+  const d = Math.hypot(dx, dz) || 1;
+  const hit = physics.world.castShape(
+    body.collider.translation(),
+    body.collider.rotation(),
+    { x: dx / d, y: 0, z: dz / d },
+    body.collider.shape,
+    0,
+    0.3,
+    true,
+    R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    body.collider,
+  );
+  if (!hit) return '(nothing ahead: stood still or slid)';
+  const info = physics.infoOf(hit.collider);
+  return info ? `${info.owner}: ${info.what}` : '(unlabelled)';
+}
+
+/**
+ * How far over the floor she is stood to start a walk. `marches.mts` stands
+ * her 2 cm over it, which on the facade's roof — a deck that leans with the
+ * castle, about 11° off level under her — puts the low side of her capsule in
+ * the deck, and the start is thrown away as "no clear start": 390 of the roof
+ * deck's 474 walks. 15 cm clears the lean; she drops onto the deck in a frame.
+ */
+const START_LIFT = 0.15;
+
+/** The march's walk (`marches.mts`), at every static castle solid the old engine knows. */
+function march(list = false): Walked {
+  const out: Walked = { through: 0, stopped: 0, onto: 0, under: 0, noFloor: 0, noFloorAtAll: 0, noClearStart: 0, walks: 0, byKind: new Map(), stoppedBy: new Map() };
+  park.world.collision.forEachSolid((s) => {
+    // The slide's legs are the park's (`world/slide/`), registered while the castle was being built.
+    if (s.moving || s.owner !== 'castle' || s.kind === 'slide leg') return;
+    const cx = s.centreX;
+    const cz = s.centreZ;
+    const base = s.baseAt(cx, cz);
+    const top = s.topAt(cx, cz);
+    for (let b = 0; b < 8; b += 1) {
+      const a = (b / 8) * Math.PI * 2 + 0.1;
+      out.walks += 1;
+      let walked = false;
+      let anyFloorFarDown = false;
+      let blockedStart = false;
+      for (const off of [s.reach + 1.6, s.reach + 2.6, s.reach + 3.6]) {
+        const sx = cx + Math.sin(a) * off;
+        const sz = cz + Math.cos(a) * off;
+        const guess = Number.isFinite(base) ? base : top;
+        const floor = floorUnder(sx, sz, guess);
+        if (!Number.isFinite(floor)) {
+          if (Number.isFinite(floorUnder(sx, sz, guess, 3, 120))) anyFloorFarDown = true;
+          continue;
+        }
+        if (!clearAt(sx, floor + START_LIFT, sz)) {
+          blockedStart = true;
+          continue;
+        }
+        body.place(sx, floor + START_LIFT + 0.02, sz);
+        let outcome: 'stopped' | 'onto' | 'through' | 'under' = 'stopped';
+        for (let t = 0; t < (off + s.reach + 2) / WALK; t += DT) {
+          const dx = cx - body.feet.x;
+          const dz = cz - body.feet.z;
+          const d = Math.hypot(dx, dz) || 1;
+          body.velocity.set((dx / d) * WALK, 0, (dz / d) * WALK);
+          body.move(DT);
+          physics.step();
+          // Well into the footprint — or, for a footprint too thin to be 0.25 m
+          // into anywhere (a throne's back, a shop's counter, a log pile seen
+          // end on), at its very middle. Without the second, a thin solid can
+          // never come out "through", and its "stopped" means nothing: the
+          // control found 19 such walks reaching the middle of nothing.
+          const depth = s.depthAt(body.feet.x, body.feet.z, body.feet.y + KID_HEIGHT / 2);
+          const atMiddle = depth > 0 && Math.hypot(body.feet.x - cx, body.feet.z - cz) < 0.2;
+          if (depth > 0.25 || atMiddle) {
+            if (body.feet.y >= s.topAt(body.feet.x, body.feet.z) - 0.1) outcome = 'onto';
+            // A banded solid (a lintel, the roof deck seen from the steps under
+            // it) is only "through" if her body is in its band, not under it.
+            else if (!s.banded || body.feet.y + KID_HEIGHT > s.baseAt(body.feet.x, body.feet.z) + 0.05) outcome = 'through';
+            else outcome = 'under';
+            if (outcome === 'through') {
+              if (list) listThrough(s, sx, sz, floor);
+              break;
+            }
+          }
+        }
+        out[outcome] += 1;
+        const tally = out.byKind.get(s.kind) ?? [0, 0, 0, 0, 0];
+        tally[outcome === 'stopped' ? 0 : outcome === 'onto' ? 1 : outcome === 'through' ? 2 : 3] += 1;
+        out.byKind.set(s.kind, tally);
+        if (outcome === 'stopped') {
+          const by = blockedBy(cx - body.feet.x, cz - body.feet.z);
+          out.stoppedBy.set(by, (out.stoppedBy.get(by) ?? 0) + 1);
+        }
+        walked = true;
+        break;
+      }
+      if (!walked) {
+        const tally = out.byKind.get(s.kind) ?? [0, 0, 0, 0, 0];
+        tally[4] += 1;
+        out.byKind.set(s.kind, tally);
+        if (blockedStart) out.noClearStart += 1;
+        else if (anyFloorFarDown) out.noFloor += 1;
+        else out.noFloorAtAll += 1;
+      }
+    }
+  });
+  return out;
+}
+
+say('\n3. the march at the castle, and its control with the floors kept');
+const real = march(LIST);
+say(
+  `  real: ${real.walks} walks — stopped ${real.stopped}, onto ${real.onto}, through ${real.through}, under a band ${real.under}; ` +
+    `no floor within the march's 14 m look ${real.noFloor + real.noFloorAtAll}: ${real.noFloor} with a floor further down (a solid taller than the look), ` +
+    `${real.noFloorAtAll} with nothing drawn below at all (the sky round the roof garden); no clear start ${real.noClearStart}`,
+);
+say(`  by kind (stopped / onto / through / under / never started): ${[...real.byKind].sort((a, b) => a[0].localeCompare(b[0])).map(([k, [st, on, th, un, ns]]) => `${k || '(no kind)'} ${st}/${on}/${th}/${un}/${ns}`).join('; ')}`);
+const turnedOff: ReturnType<typeof physics.addStatic>[] = [];
+physics.world.forEachCollider((c) => {
+  const info = physics.infoOf(c);
+  if (info && info.owner === 'castle' && !FLOOR_KINDS.has(info.what)) {
+    c.setEnabled(false);
+    turnedOff.push(c);
+  }
+});
+physics.stepWorld();
+const control = march();
+for (const c of turnedOff) c.setEnabled(true);
+physics.stepWorld();
+const floored = control.through + control.stopped + control.onto + control.under;
+// With the solids gone, a walk may still stop — at the edge of a floor it was
+// kept for (the mall's sunken plaza, a deck's rim, the porch's step). What it
+// must never do is stop at nothing, or at anything else: that is a walk that
+// cannot see a missing solid, which is what this control is for. (It caught
+// one: before `atMiddle`, 19 walks reached the middle of a thin footprint and
+// came out "stopped".)
+let unexplained = 0;
+for (const [by, n] of control.stoppedBy) {
+  const what = by.startsWith('castle: ') ? by.slice('castle: '.length) : '';
+  if (!FLOOR_KINDS.has(what)) unexplained += n;
+}
+if (unexplained > 0 || control.through === 0) {
+  fail(`CONTROL: with every castle solid but its floors turned off, ${unexplained} of ${floored} walks with a floor stopped at something that is not a kept floor (through ${control.through})`);
+}
+say(
+  `  control (${turnedOff.length} castle solids off, floors kept): ${floored} walks with a floor — through ${control.through}, ` +
+    `under a band ${control.under}, onto ${control.onto}, stopped ${control.stopped} (${control.stopped - unexplained} at the edge of a kept floor, ${unexplained} at anything else)`,
+);
+if (control.stopped > 0) say(`    what the stopped ones were up against: ${[...control.stoppedBy].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join('; ')}`);
+
+say(failures === 0 ? '\ncastle: all clear' : `\ncastle: ${failures} failure(s)`);
+process.exit(failures === 0 ? 0 : 1);
