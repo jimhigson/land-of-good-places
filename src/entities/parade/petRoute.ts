@@ -1,5 +1,4 @@
 import type { Vector3 } from 'three';
-import type { GroundSampler } from '../Player';
 import { MAX_ROUTE_WAYPOINTS, type NavGrid } from '../../world/NavGrid';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../../world/routeScheduler';
 
@@ -167,7 +166,6 @@ export class PetRoute {
    */
   advance(
     navGrid: NavGrid,
-    sampler: GroundSampler,
     goalX: number,
     goalZ: number,
     goalY: number,
@@ -185,15 +183,15 @@ export class PetRoute {
     const drifted = Math.hypot(goalX - this.goalX, goalZ - this.goalZ) > REPLAN_DRIFT;
 
     if (!this.planned) {
-      this.plan(navGrid, sampler, goalX, goalZ, goalY, bodyX, bodyZ, bodyY, routes);
+      this.plan(navGrid, goalX, goalZ, goalY, bodyX, bodyZ, bodyY, routes);
     } else if (this.waiting) {
       // Being answered: never asked again over the top of itself.
     } else if (drifted && this.sincePlan >= REPLAN_COOLDOWN) {
-      this.plan(navGrid, sampler, goalX, goalZ, goalY, bodyX, bodyZ, bodyY, routes);
+      this.plan(navGrid, goalX, goalZ, goalY, bodyX, bodyZ, bodyY, routes);
     } else if (this.length === 0) {
       this.retryIn -= dt;
       if (this.retryIn <= 0) {
-        this.plan(navGrid, sampler, goalX, goalZ, goalY, bodyX, bodyZ, bodyY, routes);
+        this.plan(navGrid, goalX, goalZ, goalY, bodyX, bodyZ, bodyY, routes);
       }
     }
 
@@ -261,7 +259,6 @@ export class PetRoute {
 
   private plan(
     navGrid: NavGrid,
-    sampler: GroundSampler,
     goalX: number,
     goalZ: number,
     goalY: number,
@@ -281,7 +278,7 @@ export class PetRoute {
       // walkable until the new one lands.
       const request = (this.request ??= new RouteRequest(ROUTE_PRIORITY.companion));
       this.askedOf = routes;
-      routes.ask(request, navGrid, sampler, bodyX, bodyZ, bodyY, goalX, goalZ, goalY);
+      routes.ask(request, navGrid, bodyX, bodyZ, bodyY, goalX, goalZ, goalY);
       if (request.status === 'done') this.land(request);
       return;
     }
@@ -293,7 +290,6 @@ export class PetRoute {
       goalX,
       goalZ,
       goalY,
-      sampler,
       this.points,
     );
   }

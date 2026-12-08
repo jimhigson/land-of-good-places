@@ -332,7 +332,7 @@ export class PoiGraph {
     // One pass over the lattice, then a predicate — measured at 7 ms on seed
     // 13 against 1.4 s of per-waypoint routes, and identical to them.
     const entranceY = sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, TOP_REFERENCE);
-    const reachable = grid.reachableFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, entranceY, sample);
+    const reachable = grid.reachableFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, entranceY);
     if (!reachable) {
       throw new Error(
         `poiGraph: nowhere to stand at the entrance (${ENTRANCE_PLAYER_X}, ${ENTRANCE_PLAYER_Z}) — ` +
@@ -355,7 +355,7 @@ export class PoiGraph {
       // flood reaches; failing that the nearest standable spot, which is then
       // an honestly stranded node; failing that, nowhere.
       const y = sample(seed.x, seed.z, TOP_REFERENCE);
-      const spot = grid.nearestStandable(seed.x, seed.z, y, sample, NUDGE_REACH, reachable);
+      const spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, reachable);
       if (!spot) {
         noSpot.push(seed);
         continue;

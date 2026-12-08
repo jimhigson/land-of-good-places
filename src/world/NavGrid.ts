@@ -800,6 +800,24 @@ export class NavGrid {
   }
 
   /**
+   * The highest floor the physics world has under `(x, z)` no more than a
+   * step above `y` — what a walker reached from height `y` would be standing
+   * on there — or `-Infinity` if there is none. What a tap is picked against
+   * (`pickWalkable.ts`).
+   */
+  floorBelow(x: number, z: number, y: number): number {
+    const shapes = RouteShapes.of(this.physics);
+    const d = shapes.floor.data;
+    const ceiling = y + MAX_STEP;
+    let best = -Infinity;
+    shapes.forEachFloor(x, z, x, z, (f) => {
+      const height = plumbHeight(d, f * 9, x, z);
+      if (height !== null && height <= ceiling && height > best) best = height;
+    });
+    return best;
+  }
+
+  /**
    * Can a walker stand at `(x, z)` on a level within {@link MAX_LEVEL_GAP} of
    * `y`? Asked of the lattice: a cell centre's answer, for the cell holding
    * the point.

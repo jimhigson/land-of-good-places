@@ -1,4 +1,5 @@
 import type { Object3D, Scene } from 'three';
+import type { ParkBoundary } from './boundary';
 import type { WarmLighting } from '../boot/shaderWarmup';
 import type { DoorwayExit } from '../entities/doorwayTap';
 import { LOBBY, hotelDoorBands } from './hotel/layout';
@@ -70,7 +71,7 @@ import { KeychainShop } from './KeychainShop';
 import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
-import { bridgeHeightAt, bridgePavingHeightAt } from './train/bridges';
+import { bridgePavingHeightAt } from './train/bridges';
 import { drapePathsOverBridges } from './pathGraph';
 import type { GroundClaims } from '../boot/groundClaims';
 import { worldPlanClaims } from './parkPlan';
@@ -544,13 +545,10 @@ export class World implements GameSystem {
     // two implementations. The hotel is built above, before this, precisely
     // so it has guests to offer by the time the crowd is made.
     this.npcs = new NpcSystem(
-      this.collision,
+      this.physics,
       camera,
       (x, z, y) => this.building.surfaces.sample(x, z, y),
       this.scenery.climbableTrees,
-      // Every railway bridge's own surface height (issue #116, Decision 8) —
-      // `train` is built well above, so every bridge already exists here.
-      (x, z) => bridgeHeightAt(this.train.bridges, x, z),
       this.entrance.arrival ? ARRIVAL_KID_COUNT : 0,
       // …and the library's three children (#718), residents in the same sense:
       // their models and drivers are the Library's, their bodies the crowd's.
@@ -1004,6 +1002,9 @@ export class World implements GameSystem {
    * router "as Game does" all read this.
    */
   readonly routeConnectors = (): readonly LevelConnector[] => this.building.surfaces.connectors;
+
+  /** **The space she is in now** — what a route map that follows her (`playerNavGrid`) is laid over. */
+  readonly spaceBounds = (): ParkBoundary => this.collision.playBounds;
 
   /**
    * **Over a railway bridge's deck or ramps?** (issue #116, Decision 8) — the

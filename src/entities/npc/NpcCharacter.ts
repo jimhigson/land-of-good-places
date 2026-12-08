@@ -5,7 +5,7 @@ import {
   PLAYER_TURN_SPEED,
 } from '../../core/constants';
 import { clamp01, damp, lerp, smoothstep, TAU, turnTowards } from '../../core/mathUtils';
-import type { CollisionWorld } from '../../world/Collision';
+import type { Physics } from '../../physics/Physics';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
 import type { Expression } from '../../art/style/faces';
@@ -182,7 +182,7 @@ export class NpcCharacter {
   constructor(
     avatar: NpcAvatar,
     driver: CharacterDriver,
-    collision: CollisionWorld,
+    physics: Physics,
     x: number,
     z: number,
     facing: number,
@@ -195,7 +195,7 @@ export class NpcCharacter {
     // Offset the walk cycle per child, or the whole park marches in step.
     this.walkPhase = 0;
 
-    this.body = new CrowdBody(collision.physics, { radius: NPC_RADIUS, height: Math.max(avatar.height, 2 * NPC_RADIUS) }, `child: ${name}`);
+    this.body = new CrowdBody(physics, { radius: NPC_RADIUS, height: Math.max(avatar.height, 2 * NPC_RADIUS) }, `child: ${name}`);
     // Stood on the floor she fits on nearest her spot in the park, the terrain
     // there as the guess; a space other than the park says where its floor is
     // (`settle`).
