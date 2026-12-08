@@ -102,7 +102,7 @@ const stallX = (): number => FACE_PAINT_PLACEMENT.position[0];
 const stallZ = (): number => FACE_PAINT_PLACEMENT.position[1];
 const stallFacing = (): number => FACE_PAINT_PLACEMENT.facing;
 
-/** The booth's body, owned by `boothFootprint.ts` — the collider, the claim and the mesh all read the same two numbers. */
+/** The booth's body, owned by `boothFootprint.ts` — the claim and the mesh both read the same two numbers. */
 const STALL_WIDTH = FACE_PAINT_STALL_WIDTH;
 const STALL_DEPTH = FACE_PAINT_STALL_DEPTH;
 /** How close counts as "at the stall" for the proximity/interact check. */

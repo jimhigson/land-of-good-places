@@ -251,7 +251,7 @@ const stallZ = (): number => KEYCHAIN_PLACEMENT.position[1];
 const stallFacing = (): number => KEYCHAIN_PLACEMENT.facing;
 
 /** A garden cart, not a walk-in booth — smaller than the face-paint counter. */
-/** The booth's body, owned by `boothFootprint.ts` — the collider, the claim and the mesh all read the same two numbers. */
+/** The booth's body, owned by `boothFootprint.ts` — the claim and the mesh both read the same two numbers. */
 const STALL_WIDTH = KEYCHAIN_STALL_WIDTH;
 const STALL_DEPTH = KEYCHAIN_STALL_DEPTH;
 /** How close counts as "at the stall" for the proximity/interact check. */
