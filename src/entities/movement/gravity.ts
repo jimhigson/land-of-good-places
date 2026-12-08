@@ -4,8 +4,13 @@ import { upFor } from '../../world/up';
 
 /**
  * **How a mover leaves the ground and comes back to it, and how a step over the
- * real ground becomes a step on the chart — one owner, for the player, every
- * NPC, and `scripts/playerSim.mts`.**
+ * real ground becomes a step on the chart — for every NPC (`NpcCharacter`).**
+ *
+ * Not hers any more (#891): she stands on her body (`physics/CharacterBody`),
+ * whose controller lays her walk on the ground and integrates her jump along
+ * her own up, so nothing here moves her. It stays, whole, while the crowd
+ * walks on the old engine; it goes when they move onto bodies (phase 2), and
+ * where the text below says "she" or "her", read the NPC it now serves.
  *
  * Re-ported from #621 onto the park as it stands after #643, #826 and #834.
  *
