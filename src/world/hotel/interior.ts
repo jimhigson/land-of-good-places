@@ -3615,6 +3615,8 @@ export class HotelInterior {
     shell.add(overhang);
     this.lobbyOverhang = overhang;
     overhang.add(deckSlab);
+    // The gallery she walks on, and the soffit a child under it meets: the slab.
+    this.collision.physics.solid(deckSlab, 'mesh', 'hotel gallery deck');
     this.surfaces.addPlatform(
       new Plate(
         height,
@@ -3658,6 +3660,7 @@ export class HotelInterior {
       (landing.minZ + landing.maxZ) / 2,
     );
     overhang.add(landingSlab);
+    this.collision.physics.solid(landingSlab, 'mesh', 'hotel landing');
     this.surfaces.addPlatform(
       new Plate(
         landing.height,
@@ -3678,6 +3681,7 @@ export class HotelInterior {
       flight.root.position.set(stair.centreX, STAIR_SINK, stair.centreZ);
       flight.root.rotation.y = -stair.fromAngle;
       shell.add(flight.root);
+      this.solidFlight(flight.root, handedness);
 
       const sweep = flight.sweep;
       const midRadius = (flight.innerRadius + flight.outerRadius) / 2;
@@ -3772,6 +3776,7 @@ export class HotelInterior {
     const grand = createStraightStaircase();
     grand.root.position.set(straight.centreX, landing.height + STAIR_SINK, straight.frontZ);
     shell.add(grand.root);
+    this.solidFlight(grand.root, 'straight');
     for (let i = 0; i < grand.treads; i += 1) {
       const top = landing.height + grand.treadTop(i);
       const near = straight.frontZ - grand.treadFront(i);
@@ -3864,6 +3869,23 @@ export class HotelInterior {
         path.map((p) => ({ x: room.originX + p.x, y: p.y, z: room.originZ + p.z })),
       );
     }
+  }
+
+  /**
+   * **A flight, solid as drawn** (#891): its treads are the stair she climbs
+   * — 0.32 m risers, well inside the character's step — and its closed
+   * strings, handrail, balusters and newels are its flanks, floor to rail.
+   * Each is the asset's own triangles: a curved flight is nothing a box or a
+   * hull could follow.
+   */
+  private solidFlight(root: Object3D, flight: 'left' | 'right' | 'straight'): void {
+    const part = (suffix: string): Object3D => {
+      const mesh = root.getObjectByName(`stair-${flight}-${suffix}`);
+      if (!mesh) throw new Error(`HotelInterior: the ${flight} flight has no '${suffix}'`);
+      return mesh;
+    };
+    this.collision.physics.solid(part('tread'), 'mesh', 'hotel stair');
+    this.collision.physics.solid(['stringer', 'rail', 'baluster', 'newel'].map(part), 'mesh', 'hotel stair flank');
   }
 
   /**
@@ -5984,22 +6006,30 @@ export class HotelInterior {
     const landingRailY = landing.height + STAIR_SINK;
     const deckRailY = height + STAIR_SINK;
 
+    // Each tile solid as drawn (#891): a railing is a straight panel — its
+    // plinth to its handrail, the gaps between balusters closed, as a rail
+    // is to a child leaning on it — a newel a post, and the nosing the slab
+    // edge's own moulding.
+    const physics = this.collision.physics;
     const addRail = (x: number, z: number, yaw: number, y: number): void => {
       const segment = createBridgeRailing();
       segment.root.position.set(x, y, z);
       segment.root.rotation.y = yaw;
       overhang.add(segment.root);
+      physics.solid(segment.root, 'box', 'hotel balustrade');
     };
     const addNewel = (x: number, z: number, y: number): void => {
       const post = createBridgeNewel();
       post.root.position.set(x, y, z);
       overhang.add(post.root);
+      physics.solid(post.root, 'hull', 'hotel balustrade newel');
     };
     const addNose = (x: number, z: number, yaw: number, y: number): void => {
       const nose = createLandingNosing();
       nose.root.position.set(x, y, z);
       nose.root.rotation.y = yaw;
       overhang.add(nose.root);
+      physics.solid(nose.root, 'box', 'hotel landing nosing');
     };
 
     // --- the landing's front: six tiles between the curves' top newels ------
