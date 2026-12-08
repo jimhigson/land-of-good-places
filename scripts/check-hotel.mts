@@ -1152,6 +1152,9 @@ if (!mezzanine) {
   // Both directions, as before: the rail must hold a body at its own deck's
   // height, and must not touch a ground body at the same XZ, or the arch
   // stops being a walk-through.
+  let railStartsOnProps = 0;
+  let railSamples = 0;
+  const railsClimbed: string[] = [];
   for (const edge of mezzanineGuardedEdges(mezzanine, STAIR_RAIL_RADIUS)) {
     const length = Math.hypot(edge.x2 - edge.x1, edge.z2 - edge.z1);
     if (length < 0.01) continue;
@@ -1172,20 +1175,36 @@ if (!mezzanine) {
       const along = inset + (usable * i) / samples;
       const startX = LOBBY.originX + edge.x1 + ux * along - edge.outwardX * 0.9;
       const startZ = LOBBY.originZ + edge.z1 + uz * along - edge.outwardZ * 0.9;
+      // A start with a prop under it (a planter on the landing's edge, 0.4 m
+      // high) is not "a body at deck height": `stand` puts her on the prop's
+      // top, and from there the rail is only 0.5 m above her feet — a step.
+      // That is a different question: walked, but a pass over the rail from a
+      // prop is reported as a finding below, not failed as a hole in the rail.
+      const onProp = !roomFor(physics, startX, startZ, edge.deckHeight);
+      if (onProp) railStartsOnProps += 1;
       // Walk her off it the way the game moves her: her own body, many
       // small strides, not one 0.6 m teleport.
+      let peak = edge.deckHeight;
       const body = walker.march(
         { x: startX, y: edge.deckHeight, z: startZ },
         { x: startX + edge.outwardX, z: startZ + edge.outwardZ },
         0.06,
         1.8,
-        { dt: 1 / 60 },
+        { dt: 1 / 60, each: (feet) => { peak = Math.max(peak, feet.y); } },
       );
       // How far past the edge line she ended up, along the outward normal.
       const past =
         (body.x - (LOBBY.originX + edge.x1)) * edge.outwardX +
         (body.z - (LOBBY.originZ + edge.z1)) * edge.outwardZ;
-      if (past > -0.1) {
+      if (past > -0.1 && (onProp || peak > edge.deckHeight + 0.2)) {
+        // She went up onto something on the deck first (a planter's 0.4 m) and
+        // stepped from it onto the rail's 0.9 m top: ruling 8 Dec, she may
+        // stand on anything she can get up onto. Said aloud, not failed.
+        railsClimbed.push(
+          `${edge.what} at (${(startX - LOBBY.originX).toFixed(1)}, ${(startZ - LOBBY.originZ).toFixed(1)}): up to ${(peak - edge.deckHeight).toFixed(2)} m over the deck, ` +
+            `then ${past.toFixed(2)} m past the edge and ${(edge.deckHeight - body.y).toFixed(2)} m under it`,
+        );
+      } else if (past > -0.1) {
         problems.push(
           `${edge.what} lets a body at ${edge.deckHeight.toFixed(2)} m walk ` +
             `${past.toFixed(2)} m past the edge at ` +
@@ -1196,6 +1215,7 @@ if (!mezzanine) {
         );
         break;
       }
+      if (!onProp) railSamples += 1;
     }
     // …and the other direction: the rail must be nothing at all to anyone on
     // the floor below, or the arch stops being a walk-through.
@@ -1236,6 +1256,12 @@ if (!mezzanine) {
       }
     }
   }
+  process.stderr.write(
+    `[hotel rails] ${railSamples} deck-level walk(s) at the guarded edges held; ${railStartsOnProps} more started on a prop that stands on the deck (judged apart: a rail is not a wall to a body stood 0.4 m up); ` +
+      `${railsClimbed.length} of those went over the rail (she may stand on anything she can get up onto, 8 Dec ruling — a FINDING for Jim, not a failure)` +
+      `${railsClimbed.length > 0 ? `: ${railsClimbed.slice(0, 3).join('; ')}` : ''}\n`,
+  );
+  if (railSamples === 0) problems.push('ASSERTS NOTHING: no guarded edge was walked at deck level');
 }
 
 // -------------------------------------------- 7. you can stand and look
@@ -4499,6 +4525,12 @@ interface DoorwayCrossing {
   /** World coordinate of the doorway's own centre, along the other axis. */
   readonly alongCenter: number;
   readonly alongHalfWidth: number;
+  /**
+   * The gap is a **lift alcove's** (`room.liftZ`): its sliding leaves are
+   * shut whenever she can walk up to them, and part only once she is drawn in
+   * with her body out of the world (`HotelLift`). Nobody walks through it.
+   */
+  readonly lift: boolean;
 }
 
 /**
@@ -4523,6 +4555,7 @@ function doorwayCrossings(room: HotelRoom): DoorwayCrossing[] {
         wallPos: room.originZ + (side === 'north' ? -room.halfZ : room.halfZ),
         alongCenter: room.originX + (from + to) / 2,
         alongHalfWidth: (to - from) / 2,
+        lift: false,
       });
     } else {
       crossings.push({
@@ -4531,6 +4564,7 @@ function doorwayCrossings(room: HotelRoom): DoorwayCrossing[] {
         wallPos: room.originX + (side === 'west' ? -room.halfX : room.halfX),
         alongCenter: room.originZ + (from + to) / 2,
         alongHalfWidth: (to - from) / 2,
+        lift: side === 'west' && room.liftZ !== null,
       });
     }
   }
@@ -4545,6 +4579,7 @@ function doorwayCrossings(room: HotelRoom): DoorwayCrossing[] {
               wallPos: room.originZ + run.at,
               alongCenter: room.originX + at,
               alongHalfWidth: doorHalf,
+              lift: false,
             }
           : {
               room: room.space,
@@ -4552,6 +4587,7 @@ function doorwayCrossings(room: HotelRoom): DoorwayCrossing[] {
               wallPos: room.originX + run.at,
               alongCenter: room.originZ + at,
               alongHalfWidth: doorHalf,
+              lift: false,
             },
       );
     }
@@ -4617,6 +4653,8 @@ let lastStoppedBy = '';
 
 let crossingsChecked = 0;
 const crossingFailures: string[] = [];
+/** The lift gaps, marched at from inside the room: they are shut, and must stay shut to her body. */
+const liftCrossings: { crossing: DoorwayCrossing; sign: 1 | -1; offset: number; reached: number }[] = [];
 for (const room of ROOMS) {
   for (const crossing of doorwayCrossings(room)) {
     const usable = crossing.alongHalfWidth - PLAYER_RADIUS;
@@ -4633,6 +4671,12 @@ for (const room of ROOMS) {
           crossingsUnstood += 1;
           continue;
         }
+        if (crossing.lift) {
+          // A lift's doors are shut to her (the car is drawn round her by the
+          // portal, never walked into): judged below, not as a doorway.
+          liftCrossings.push({ crossing, sign, offset, reached });
+          continue;
+        }
         crossingsChecked += 1;
         if (reached < CROSSING_TARGET - 0.1) {
           crossingFailures.push(
@@ -4646,6 +4690,47 @@ for (const room of ROOMS) {
       }
     }
   }
+}
+// **The lifts' doors are shut, and hold her.** A walk at a lift alcove from
+// inside its room must stop at the leaves or the architrave, short of the
+// wall plane — she is only ever in the car by the portal's own doing. Control:
+// with the leaves switched off the same lanes must get past the plane, or the
+// leaves are not what holds them and this says nothing about them.
+{
+  const leaves: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.what === 'hotel lift door') leaves.push(c);
+  });
+  const through = liftCrossings.filter((l) => l.reached > 0).length;
+  for (const l of liftCrossings) {
+    if (l.reached > 0) {
+      crossingFailures.push(
+        `${l.crossing.room} lift at ${l.crossing.throughAxis}=${l.crossing.wallPos.toFixed(2)} (offset ${l.offset.toFixed(2)}): her body walked ${l.reached.toFixed(2)} m past the wall plane into the lift car through its shut doors`,
+      );
+    }
+  }
+  let controlThrough = 0;
+  for (const c of leaves) c.setEnabled(false);
+  physics.stepWorld();
+  try {
+    for (const l of liftCrossings) {
+      const again = marchCrossing(l.crossing, l.sign, l.offset);
+      if (again !== null && again > 0) controlThrough += 1;
+    }
+  } finally {
+    for (const c of leaves) c.setEnabled(true);
+    physics.stepWorld();
+  }
+  if (liftCrossings.length === 0 || leaves.length === 0) {
+    problems.push(`ASSERTS NOTHING: ${liftCrossings.length} lift gap march(es), ${leaves.length} lift door solid(s) — the shut-doors clause measured no lift`);
+  } else if (controlThrough === 0) {
+    problems.push(
+      `CONTROL FAILED: with the ${leaves.length} lift door solids switched off, none of ${liftCrossings.length} lanes at the lifts got past the wall plane — the leaves are not what holds her, so "shut" is unmeasured`,
+    );
+  }
+  process.stderr.write(
+    `[hotel lifts] ${liftCrossings.length} lane(s) at ${leaves.length / 2} lift door pair(s): ${through} got past the wall plane with the doors shut; control, doors off: ${controlThrough} did\n`,
+  );
 }
 if (crossingsChecked === 0) {
   problems.push('no doorway crossings were built to march at — the probe is blind');
