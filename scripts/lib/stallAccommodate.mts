@@ -11,6 +11,8 @@ import type { HeadlessPark } from '../park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS } from '../../src/world/NavGrid.ts';
 import { PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
+import { terrainHeight } from '../../src/world/terrain.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../../src/world/entrance/layout.ts';
 import { worldSolveStallBuilder } from '../../procgen/world/worldPhaseSolver.ts';
 import { resumedStallBuilder } from '../../procgen/world/stallBuilder.ts';
@@ -200,29 +202,29 @@ export async function stallAccommodate(
       return out;
     }
 
+    const physics = world.physics;
+    /** How many solids the booths have in the physics world (made from their drawn parts). */
     function wallCount(): number {
+      physics.flush();
       let count = 0;
-      collision.forEachWall(() => {
-        count += 1;
+      physics.world.forEachCollider((c) => {
+        if (physics.infoOf(c)?.owner === 'booth') count += 1;
       });
       return count;
     }
 
+    /**
+     * Is the booth solid where this wall claim says it is: a booth's own
+     * physics solid (made from its drawing) in a column the claim's width,
+     * a child's height tall, on the middle of the claim?
+     */
     function hasMatchingCollider(claim: Claim): boolean {
       const shape = claim.shape;
       if (shape.shape !== 'capsule') return false;
-      let found = false;
-      const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-3;
-      collision.forEachWall((x1, z1, x2, z2, halfThickness) => {
-        if (found || !near(halfThickness, shape.halfWidth)) return;
-        if (
-          (near(x1, shape.x1) && near(z1, shape.z1) && near(x2, shape.x2) && near(z2, shape.z2)) ||
-          (near(x1, shape.x2) && near(z1, shape.z2) && near(x2, shape.x1) && near(z2, shape.z1))
-        ) {
-          found = true;
-        }
-      });
-      return found;
+      const x = (shape.x1 + shape.x2) / 2;
+      const z = (shape.z1 + shape.z2) / 2;
+      const near = physics.groundBlockers(x, z, shape.halfWidth, KID_HEIGHT) ?? [];
+      return near.some((c) => physics.infoOf(c)?.owner === 'booth');
     }
 
     /**
@@ -277,13 +279,13 @@ export async function stallAccommodate(
           fail(`'${id}' refused to move and moved ${moved.toFixed(3)} m anyway`);
         } else if (wallCount() !== wallsBefore) {
           fail(
-            `'${id}' refused to move and the world went from ${wallsBefore} walls to ${wallCount()} — ` +
-              'its colliders were taken out and not put back',
+            `'${id}' refused to move and the booths went from ${wallsBefore} solids to ${wallCount()} — ` +
+              'its solids were taken out and not put back',
           );
         } else if (!mine.every(({ claim }) => hasMatchingCollider(claim))) {
           fail(`'${id}' refused to move and one of its original walls is no longer solid`);
         } else {
-          pass(`'${id}' refused and is exactly where it was: ${wallsBefore} walls, all four still solid`);
+          pass(`'${id}' refused and is exactly where it was: ${wallsBefore} booth solids, all four sides still solid`);
         }
         continue;
       }
@@ -315,14 +317,14 @@ export async function stallAccommodate(
       const nowWalls = outcome.claims.filter((claim) => claim.kind === 'footprint');
       const unsolid = nowWalls.filter((claim) => !hasMatchingCollider(claim));
       if (unsolid.length > 0) {
-        fail(`'${id}' moved and ${unsolid.length} of its four new walls have no collider — drawn but not solid`);
+        fail(`'${id}' moved and ${unsolid.length} of its four new sides have no solid under them — drawn but not solid`);
       } else {
-        pass(`'${id}': all ${nowWalls.length} new wall claims have a matching collider in the built world`);
+        pass(`'${id}': all ${nowWalls.length} new wall claims have the booth's own solid under them`);
       }
       if (wallCount() !== wallsBefore) {
-        fail(`'${id}' moved and the world went from ${wallsBefore} walls to ${wallCount()} — old walls left behind`);
+        fail(`'${id}' moved and the booths went from ${wallsBefore} solids to ${wallCount()} — not taken back and remade one for one`);
       } else {
-        pass(`'${id}': the world still has ${wallsBefore} walls — the old four were taken back`);
+        pass(`'${id}': the booths still have ${wallsBefore} solids — the old ones were taken back`);
       }
       const claimedNear = wallClaimsOf(id);
       if (claimedNear.length !== 4) {
@@ -336,7 +338,7 @@ export async function stallAccommodate(
       const stand = STALL_STANDS_BY_ID.get(id);
       if (!stand) {
         fail(`'${id}' moved and has no stand point at all`, 'decision');
-      } else if (!collision.isClearCircle(stand.x, stand.z, PLAYER_RADIUS)) {
+      } else if (physics.standingSpot({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, stand.x, terrainHeight(stand.x, stand.z), stand.z, 0, { people: false }) === null) {
         fail(
           `'${id}' moved and its stand point (${stand.x.toFixed(2)}, ${stand.z.toFixed(2)}) has no room ` +
             `for a ${PLAYER_RADIUS} m body`,

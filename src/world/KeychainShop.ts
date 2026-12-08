@@ -14,8 +14,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../core/palette';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
-  addBoothCollision,
-  KEYCHAIN_BOOTH_BOX,
   KEYCHAIN_CART_BOARD_Y,
   KEYCHAIN_PARASOL_RADIUS,
   KEYCHAIN_PARASOL_Y,
@@ -253,7 +251,7 @@ const stallZ = (): number => KEYCHAIN_PLACEMENT.position[1];
 const stallFacing = (): number => KEYCHAIN_PLACEMENT.facing;
 
 /** A garden cart, not a walk-in booth — smaller than the face-paint counter. */
-/** The booth's body, owned by `boothFootprint.ts` — the collider, the claim and the mesh all read the same two numbers. */
+/** The booth's body, owned by `boothFootprint.ts` — the claim and the mesh both read the same two numbers. */
 const STALL_WIDTH = KEYCHAIN_STALL_WIDTH;
 const STALL_DEPTH = KEYCHAIN_STALL_DEPTH;
 /** How close counts as "at the stall" for the proximity/interact check. */
@@ -1541,14 +1539,8 @@ export class KeychainShop implements GameSystem {
     this.facingTable = Math.atan2(rackCentreX - this.viewStandX, rackCentreZ - this.viewStandZ);
   }
 
-  /**
-   * The booth's four walls, through `boothFootprint.ts` — the one owner of
-   * every booth's box, its rotation and its registration, so the collider a
-   * child bumps into and the claim the `stalls` feature builder commits are
-   * built from the same answer.
-   */
+  /** The cart's solids. */
   private buildCollision(collision: CollisionWorld): void {
-    addBoothCollision(collision, stallX(), stallZ(), stallFacing(), KEYCHAIN_BOOTH_BOX);
     // **As solid as it is drawn** (#891): the cart's body, the parasol's pole
     // and its canopy. The keyrings on the counter are things she picks, not
     // things she bumps, and are not solid.

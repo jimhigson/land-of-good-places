@@ -306,40 +306,13 @@ function lampFits(
   // Never in front of a door.
   if (nearADoormat(x, z)) return false;
 
-  // And clear of everything already built. Asking the collision world is the
-  // honest version of this: it knows where `Scenery` actually put its walls
-  // and trunks, which no table here could.
-  let clear = true;
-  const needed = LAMP_RADIUS + SOLID_CLEARANCE;
-  collision.forEachCircle((cx, cz, radius) => {
-    if (Math.hypot(x - cx, z - cz) < radius + needed) clear = false;
-  });
-  collision.forEachWall((x1, z1, x2, z2, halfThickness) => {
-    if (pointToSegment(x, z, x1, z1, x2, z2) < halfThickness + needed) clear = false;
-  });
-  if (!clear) return false;
+  // And clear of everything already built, as tall as the lamp. Asking the
+  // physics world is the honest version of this: it knows where `Scenery`
+  // actually put its walls and trunks, which no table here could.
+  if (!collision.physics.groundClear(x, z, LAMP_RADIUS + SOLID_CLEARANCE, LAMP_TOP)) return false;
 
   return !placed.some(([px, pz]) => Math.hypot(x - px, z - pz) < LAMP_GAP);
 }
-
-
-function pointToSegment(
-  x: number,
-  z: number,
-  x1: number,
-  z1: number,
-  x2: number,
-  z2: number,
-): number {
-  const dx = x2 - x1;
-  const dz = z2 - z1;
-  const lengthSquared = dx * dx + dz * dz;
-  if (lengthSquared < 1e-12) return Math.hypot(x - x1, z - z1);
-  let t = ((x - x1) * dx + (z - z1) * dz) / lengthSquared;
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t));
-}
-
 
 /**
  * Samples the curve at `t` and steps `offset` metres off it, perpendicular to

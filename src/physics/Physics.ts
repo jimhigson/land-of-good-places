@@ -146,6 +146,11 @@ const _scale = /* @__PURE__ */ new Vector3();
  */
 const MAX_STEP = 1 / 20;
 
+/** How high over the park {@link Physics.groundClear} looks down for the ground from: over everything built. */
+const GROUND_ASK_FROM = 1000;
+/** Where {@link Physics.groundClear} looks down from, over `(x, z)`: there, and a hair off it if that is a triangle's edge. */
+const GROUND_RAY_NUDGES = [0, 1e-4] as const;
+
 export class Physics {
   readonly R: Rapier;
   readonly world: RAPIER_NS.World;
@@ -632,6 +637,97 @@ export class Physics {
       asking.exclude ?? undefined,
     );
     return touches ? null : { x: fx, y: fy, z: fz, floor: hit.collider };
+  }
+
+  /** The columns {@link groundClear} asks with, by size. */
+  private readonly columns = new Map<string, RAPIER_NS.Cylinder>();
+
+  /**
+   * **Is the ground clear here?** Nothing but the ground itself in a column
+   * `radius` round, standing on the ground at `(x, z)` and `height` tall
+   * along up: what a placement asks before it builds something on the ground,
+   * or sends somebody to stand there. The ground is the park's drawn terrain
+   * (`'ground'`); any other floor on it (a deck, a platform, a bridge's ramp)
+   * is something built there, and is in the way. So is ground the routes
+   * keep off where nothing drawn stands — a closure, the railway's corridor:
+   * a sensor, which no body meets but nothing is put on. No ground under
+   * `(x, z)` is not clear. People are not in the way unless asked
+   * (`people: true`).
+   *
+   * A solid made of its own triangles (`'mesh'`) is in the way only where the
+   * column meets them: a column wholly inside a hollow shell reads clear, so a
+   * placement keeps out of buildings by their ground claims, as it always has.
+   */
+  groundClear(x: number, z: number, radius: number, height: number, asking: Asking = {}): boolean {
+    let clear = true;
+    const onGround = this.onTheGround(x, z, radius, height, asking, () => {
+      clear = false;
+      return false;
+    });
+    return onGround && clear;
+  }
+
+  /**
+   * **What is in the way here** — every collider {@link groundClear} would
+   * find in the column, for a measure that has to say what stopped it; or
+   * `null` where there is no ground under `(x, z)`.
+   */
+  groundBlockers(x: number, z: number, radius: number, height: number, asking: Asking = {}): Collider[] | null {
+    const found: Collider[] = [];
+    const onGround = this.onTheGround(x, z, radius, height, asking, (c) => {
+      found.push(c);
+      return true;
+    });
+    return onGround ? found : null;
+  }
+
+  /** {@link groundClear}'s column, every collider in it handed to `each` (return `false` to stop); `false` where there is no ground. */
+  private onTheGround(x: number, z: number, radius: number, height: number, asking: Asking, each: (collider: Collider) => boolean): boolean {
+    this.flush();
+    const R = this.R;
+    const isGround = (c: Collider): boolean => this.info.get(c.handle)?.what === 'ground';
+    // Plumb down onto the ground at (x, z): a ray along -up from far over it
+    // would land on a different (x, z), the up turning with the planet. A ray
+    // straight down an edge of the ground's triangles misses both of them —
+    // every point on x = 0 or z = 0 did (seed 5: 893 of 113,369 points 0.5 m
+    // apart) — so a miss is asked again a tenth of a millimetre over.
+    let ground: RAPIER_NS.RayColliderHit | null = null;
+    for (const nudge of GROUND_RAY_NUDGES) {
+      ground = this.world.castRay(
+        new R.Ray({ x: x + nudge, y: GROUND_ASK_FROM, z: z + nudge }, { x: 0, y: -1, z: 0 }),
+        2 * GROUND_ASK_FROM,
+        true,
+        R.QueryFilterFlags.EXCLUDE_SENSORS,
+        undefined,
+        undefined,
+        undefined,
+        isGround,
+      );
+      if (ground) break;
+    }
+    if (!ground) return false;
+    const y = GROUND_ASK_FROM - ground.timeOfImpact;
+    const up = upFor(x, y, z, _askUp);
+    _askFrom.set(x, y, z).addScaledVector(up, height / 2);
+    _askTurn.setFromUnitVectors(_Y, up);
+    const key = `${radius}:${height}`;
+    let column = this.columns.get(key);
+    if (!column) {
+      column = new R.Cylinder(height / 2, radius);
+      this.columns.set(key, column);
+    }
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      column,
+      each,
+      undefined,
+      asking.people === true ? undefined : ASK_PAST_PEOPLE,
+      asking.exclude ?? undefined,
+      undefined,
+      (c) => !isGround(c),
+    );
+    return true;
   }
 
   /** Frees the engine's memory. The world cannot be used afterwards. */

@@ -1,19 +1,18 @@
 import { Group, type Object3D, PointLight, Quaternion, Vector3 } from 'three';
-import { NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { clamp01 } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
-import type { BoxCollider, CollisionWorld } from '../Collision';
+import type { CollisionWorld } from '../Collision';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
-import type { MovingPlatform } from '../building/surfaces';
-import { DrawnPlate } from '../drawnPlate';
 import { TRACK_CLEARANCE, TrainRoute } from './route';
 import { distanceToRailCorridor, TRAIN_PLAN } from './plan';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET } from './clearance';
 import { terrainHeight } from '../terrain';
+import { PARK_BOUNDARY } from '../boundary';
 import { buildTrack, type Track } from './track';
 import { Station } from './station';
 import { RideCamera } from '../../core/RideCamera';
@@ -21,7 +20,6 @@ import { rideFrame } from '../rail/sweptRail';
 import { computeCrossings, type LevelCrossing } from './crossings';
 import { buildRailFence } from './fence';
 import { buildBridges, type Bridge } from './bridges';
-import { BRIDGE_WALL_THICKNESS } from './bridgeFootprint';
 import { SmokePuffs } from './puffs';
 import {
   createCarriage,
@@ -36,7 +34,7 @@ import {
   type TrainCar,
 } from './trainModel';
 import { CARRIAGE_BODY_HALF_WIDTH } from './trainDimensions';
-import { carPieces, highestTop, widestHalf, type CarPiece } from './trainBodies';
+import { carPieces, highestTop, widestHalf } from './trainBodies';
 import { playChuff, playStationBell, playTrainWhistle, setTrainAudioCarry } from './trainSounds';
 import { setTrainService, type TrainPassenger, type TrainService, type TrainStop } from './service';
 
@@ -185,41 +183,6 @@ const AUDIBLE_RANGE = 42;
 /** Shared empty list: "nothing you can do with this train from here, just now". */
 const NO_ACTIONS: readonly ZoneAction[] = [];
 
-/** How far below a car's datum its pieces begin: under the ground, so nobody stands beneath one. */
-const PIECE_BASE = -0.5;
-
-/**
- * **The solid of a child riding in a seat**: a disc this wide round the seat —
- * a child's own radius, as the crowd is solid on foot ({@link NPC_RADIUS}) —
- * standing from under the car to a child's height over its floor.
- */
-export const RIDER_RADIUS = NPC_RADIUS;
-/** Its top, car-local: a child's height ({@link KID_HEIGHT}) over the floor her feet are on. */
-const RIDER_TOP = CAR_FLOOR_Y + KID_HEIGHT;
-/** What the collision world files it as (`CollisionWorld.kinded`). */
-export const RIDER_KIND = 'train rider';
-/**
- * **Where a seat's rider body waits while nobody sits in it**, metres east and
- * south: far out of the park, where nothing goes. The body is moved there and
- * back, never taken out of the world and put back. Either of those is a change
- * to the park, and the route lattice patches for every change, so children
- * sitting down and getting up cost two patches a session and a 29 ms frame of
- * route-finding in CI (`check:nav-frame`). A move is not a change
- * (`CollisionWorld.moveBox`).
- */
-const RIDER_AWAY = 1e5;
-
-/** A car's pieces in the collision world, and the pieces they are. */
-interface CarBody {
-  readonly car: TrainCar;
-  readonly pieces: readonly CarPiece[];
-  readonly boxes: BoxCollider[];
-}
-
-const _pieceAt = /* @__PURE__ */ new Vector3();
-const _pieceTop = /* @__PURE__ */ new Vector3();
-const _pieceBase = /* @__PURE__ */ new Vector3();
-
 interface Seat {
   /** Which car, and which of its seats. */
   readonly car: number;
@@ -269,8 +232,6 @@ export class ParkTrain implements GameSystem, TrainService {
   /** The bridge built at every crossing (issue #116, Decision 8) — exported
    * so `check:park`, `NavGrid` and `PoiGraph` can all route across them. */
   readonly bridges: readonly Bridge[] = [];
-  /** Every bridge's own deck and ramp treads — folded into {@link platforms}. */
-  private readonly bridgePlatforms: readonly MovingPlatform[] = [];
   /** Takes the bridges out of the level-of-detail choice (`bridgeLod.ts`). */
   private readonly forgetBridgeLevels: () => void = () => {};
 
@@ -299,26 +260,6 @@ export class ParkTrain implements GameSystem, TrainService {
   private readonly seats: Seat[] = [];
   /** The children carried last frame, by seat — see {@link carryPassengers}. */
   private readonly aboard = new Map<NpcCharacter, number>();
-  /** Every car's solid pieces — see {@link CarBody}; moved with the car every frame ({@link placeCars}). */
-  private readonly bodies: CarBody[] = [];
-  /**
-   * **A child riding is solid to her, as furniture is** (#826 review: "the
-   * player is not a ghost"). One body per seat, {@link RIDER_RADIUS} round it.
-   * It stands round the child only while a child is carried in that seat
-   * ({@link carryPassengers}), moved with the car every frame
-   * ({@link moveBodies}); otherwise it waits at {@link RIDER_AWAY}. Her walk meets it as it meets the carriage's side:
-   * she cannot walk into a rider, and one she lands in she is put out of the
-   * least way, as out of any solid — never further than touching, which the
-   * crowd's push-apart shoved her (#817: 1.52 m, off the carriage), and never
-   * left inside, which skipping riders altogether did (0.41 m, in his lap).
-   *
-   * Its top is a child's head, so it is no ledge (`toppedNarrow`, 0): she
-   * cannot reach it from the carriage, and from the engine's roof she does
-   * not land on anybody's head.
-   */
-  private readonly riderBodies: BoxCollider[] = [];
-  /** Is {@link riderBodies}' body round a child riding, by seat (rather than {@link RIDER_AWAY})? */
-  private readonly riderIn: boolean[] = [];
   /**
    * **Ahead of the train beside a platform, how far off the line's middle a
    * body is in its way**, metres: the engine's widest as drawn (the cab's
@@ -341,10 +282,6 @@ export class ParkTrain implements GameSystem, TrainService {
   private tooted = false;
   private sinceToot = 0;
   private clearFor = Infinity;
-  /** The platforms, so someone standing on one is not on the line. */
-  private readonly platformDecks: MovingPlatform[] = [];
-  /** Each carriage's floor, as a surface she stands on — {@link carriageFloor}; one per carriage, made once. */
-  private readonly carriageFloors: MovingPlatform[] = [];
   private dwellRemaining = 0;
   private stoppedStop: number | null = null;
   private nextStop = 0;
@@ -394,10 +331,8 @@ export class ParkTrain implements GameSystem, TrainService {
     // Planned in `train/plan.ts` — position, name, everything — before any
     // scene object existed, so the path graph could take them as nodes. Here
     // they are only *built* — and built **before** the bridges, not after:
-    // a station's canopy posts are real, registered colliders
-    // (`collision.addCircle`, `radius = 0.22`), and the bridge footprint
-    // search below asks the real collision world for exactly this kind of
-    // thing. Built the other way round, a bridge's own (issues #317, #319)
+    // a station's canopy posts are solid as drawn, and the bridge footprint
+    // search below asks the physics world for exactly this kind of thing. Built the other way round, a bridge's own (issues #317, #319)
     // backtracking search — free, for the first time, to slide a deck
     // sideways along the crossing — could slide one into a canopy post that
     // exists in the finished game but did not yet exist in `collision` when
@@ -416,7 +351,6 @@ export class ParkTrain implements GameSystem, TrainService {
         collision,
       );
       this.stations.push(station);
-      this.platformDecks.push(station.asPlatform());
       this.group.add(station.group);
       this.stops.push({
         index: planned.index,
@@ -447,30 +381,13 @@ export class ParkTrain implements GameSystem, TrainService {
       ...(hasFellableTreeNear ? { hasFellableTreeNear } : {}),
     });
     this.bridges = built.bridges;
-    this.bridgePlatforms = built.platforms;
     this.forgetBridgeLevels = built.forgetLevels;
     this.group.add(built.group);
-    for (const rail of built.guardRails) {
-      // A masonry parapet/spandrel wall: solid from the ground (blocks a
-      // walker beside the bridge) — or, over the tunnel's opening, from the
-      // arch's face — with an ABSOLUTE top at the drawn coping, from one end
-      // of each piece to the other (`TopSlope`) — see `bridges.ts`'s
-      // `BridgeWall`.
-      collision.kinded('bridge parapet', () =>
-        collision.addWall(rail.x1, rail.z1, rail.x2, rail.z2, BRIDGE_WALL_THICKNESS / 2, rail.topHeight, false, true, rail.base, false, Number.NaN, rail.topHeightEnd),
-      );
-    }
-    // The tunnel's masonry: the vault over the opening, from the soffit up,
-    // and each abutment's inner face, from the ground (`bridges.ts`'s
-    // `BridgeVault`). The line runs on under the bridge, for her as for the
-    // train.
-    for (const vault of built.vaults) {
-      collision.kinded(vault.kind, () => collision.addBox(vault.cx, vault.cz, vault.halfX, vault.halfZ, vault.yaw, 0, vault.top, false, true, vault.base));
-    }
     // **Each bridge is its drawn model, as a mesh**: the deck and ramps she
     // walks, the parapets beside her, the masonry round the tunnel and the
     // tunnel itself open, all in the one bent model's own triangles. (Not its
-    // far level, which is only ever drawn instead of it.)
+    // far level, which is only ever drawn instead of it.) The line runs on
+    // under it, for her as for the train.
     for (const shell of built.shells) collision.physics.solid(shell, 'mesh', 'railway bridge');
 
     // --- the train itself ----------------------------------------------------
@@ -486,7 +403,6 @@ export class ParkTrain implements GameSystem, TrainService {
       this.carriages.push(carriage);
       this.cars.push(carriage);
       this.group.add(carriage.root);
-      this.carriageFloors.push(carriageFloor(carriage));
 
       for (let seat = 0; seat < carriage.seats.length; seat += 1) {
         this.seats.push({ car: i, index: seat, taken: null });
@@ -534,35 +450,18 @@ export class ParkTrain implements GameSystem, TrainService {
     this.nextStop = 1 % this.stations.length;
 
     // **Solid, as drawn** (Jim, 19 Oct 2026: *"also solid trains"*): every
-    // car's pieces, registered once and moved with it every frame — she bumps
-    // its sides and ends, never walks through it, and may jump up onto it
-    // while it stands (and then it waits for her: `wayAhead`). Riders are
-    // carried, never collided, so nobody aboard is pushed by their own train.
+    // car as drawn, posed by its own matrix at every step — leant, turned and
+    // lifted exactly as its meshes are, because it is them. She bumps its
+    // sides and ends, never walks through it, and may jump up onto it while
+    // it stands. It never pushes anybody: it stands while anybody is beside
+    // it or up on it (`wayAhead`). A child riding is solid by its own body,
+    // carried in its seat.
     this.collision = collision;
     for (const car of this.cars) {
       const pieces = carPieces(car.root);
-      const kind = car === this.locomotive ? 'train engine' : 'train carriage';
-      const boxes = pieces.map((piece) =>
-        // As wide as it is drawn: the width rule decides whether she can
-        // stand on it (`FOOT_HALF_WIDTH`), never a flag.
-        collision.kinded(kind, () => collision.toppedNarrow(piece.topHalf, () => collision.addMovingBox(0, 0, piece.halfX, piece.halfZ, 0, piece.top, PIECE_BASE))),
-      );
-      this.bodies.push({ car, pieces, boxes });
-      // On the physics world (#891): the car as drawn, posed by its own
-      // matrix at every step — leant, turned and lifted exactly as its meshes
-      // are, because it is them. It never pushes anybody: it stands while
-      // anybody is beside it or up on it (`wayAhead`).
-      collision.physics.movingSolid(car.root, 'mesh', kind);
+      collision.physics.movingSolid(car.root, 'mesh', car === this.locomotive ? 'train engine' : 'train carriage');
       this.trainTop = Math.max(this.trainTop, highestTop(pieces));
       if (car === this.locomotive) this.platformAhead = widestHalf(pieces) + PLATFORM_HAND;
-    }
-    // Registered once, away until a child sits down (`RIDER_AWAY`).
-    for (let i = 0; i < this.seats.length; i += 1) {
-      const body = collision.kinded(RIDER_KIND, () =>
-        collision.toppedNarrow(0, () => collision.addMovingBox(RIDER_AWAY, RIDER_AWAY, 0, 0, 0, RIDER_TOP, PIECE_BASE, RIDER_RADIUS)),
-      );
-      this.riderBodies.push(body);
-      this.riderIn.push(false);
     }
 
     this.placeCars();
@@ -652,7 +551,7 @@ export class ParkTrain implements GameSystem, TrainService {
     near.at = at;
     near.lateral = Math.hypot(x - this.point.x, z - this.point.z);
     // The deck's own top in her column: a platform leans with the planet (#805).
-    near.onPlatform = this.platformDecks.some((deck) => deck.covers(x, z) && y >= (deck.surfaceYAt ? deck.surfaceYAt(x, z) : deck.surfaceY) - 0.05);
+    near.onPlatform = this.stations.some((station) => station.covers(x, z) && y >= station.surfaceYAt(x, z) - 0.05);
     return near;
   }
 
@@ -718,15 +617,6 @@ export class ParkTrain implements GameSystem, TrainService {
     if (this.speed <= smooth) return smooth;
     const braking = Math.min(HARDEST_BRAKING, (this.speed * this.speed) / (2 * way));
     return Math.max(0, this.speed - braking * dt);
-  }
-
-  /** Platforms, carriage floors and every bridge deck/tread, for
-   * `WalkSurfaces.addPlatform`. */
-  platforms(): MovingPlatform[] {
-    const platforms: MovingPlatform[] = this.stations.map((station) => station.asPlatform());
-    platforms.push(...this.carriageFloors);
-    platforms.push(...this.bridgePlatforms);
-    return platforms;
   }
 
   /**
@@ -921,7 +811,6 @@ export class ParkTrain implements GameSystem, TrainService {
       // and the resolved-position velocity rewrite banked the shove as speed.
       character.setCarriedPose(this.seatWorld.x, this.seatWorld.z);
     }
-    this.seatRiders();
   }
 
   dispose(): void {
@@ -968,10 +857,9 @@ export class ParkTrain implements GameSystem, TrainService {
    * **Is she up on this carriage?** — standing in its tub, over its seats. A
    * child of the crowd never sits down on her. One put in the seat where she
    * stood once shouldered her off the carriage, over its far side and down
-   * into the slot by the fence (`check:solids` clause 13, seed 2). A rider no
-   * longer pushes her (`NpcSystem.walledOff`, #817) and is solid to her
-   * ({@link riderBodies}), so a child sat down where she stands would have her
-   * inside a solid, to be put out of it. The child takes another carriage, or
+   * into the slot by the fence (`check:solids` clause 13, seed 2). A rider is
+   * solid to her (its own body, carried in its seat), so a child sat down
+   * where she stands would have her inside a solid, to be put out of it. The child takes another carriage, or
    * waits for the next train.
    */
   private upOn(car: number): boolean {
@@ -1024,7 +912,15 @@ export class ParkTrain implements GameSystem, TrainService {
       const ox = this.point.x + acrossX * side * out;
       const oz = this.point.z + acrossZ * side * out;
       const y = terrainHeight(ox, oz);
-      if (this.collision.isClearCircle(ox, oz, radius) && this.collision.clearOfBoundary(ox, oz, radius) && !this.onTheLine(ox, y, oz, radius)) return { x: ox, z: oz };
+      // Clear ground a child's height up, a whole body inside the park's
+      // edge, and off the line.
+      if (
+        this.collision.physics.groundClear(ox, oz, radius, KID_HEIGHT) &&
+        PARK_BOUNDARY.distanceToEdge(ox, oz) >= radius &&
+        !this.onTheLine(ox, y, oz, radius)
+      ) {
+        return { x: ox, z: oz };
+      }
     }
     // Hemmed in either side: the nearest platform's waiting spot.
     let best = { x: this.stations[0]?.waitX ?? x, z: this.stations[0]?.waitZ ?? z };
@@ -1131,77 +1027,9 @@ export class ParkTrain implements GameSystem, TrainService {
 
       // Wheels roll off distance travelled, so they never skate.
       for (const wheel of car.wheels) wheel.rotation.x = this.wheelSpin / 0.2;
-    }
-    this.moveBodies();
-  }
-
-  /**
-   * Every car's solid pieces to where the car now is — leant, turned and
-   * lifted exactly as its meshes are, by asking the car's own matrix where each
-   * piece's middle, top and base are.
-   *
-   * Plumb, not leant with the car (#832): a piece read off the car's drawing
-   * (`CollisionWorld.moveDrawn`) has its drawn sides, but she falls straight
-   * down the world's y while the car leans with the planet — 26° at seed 6's
-   * Bluebell Halt — so stepping off the uphill side the drawn side below the
-   * rim caught her and shoved her 0.6–1.0 m in a frame, and the standing-car
-   * proof (`everyStandingCarIsWalkedAbout`) read more throws, not fewer. The
-   * pieces lean once her falls follow the planet's local up.
-   */
-  private moveBodies(): void {
-    for (const body of this.bodies) {
-      const root = body.car.root;
-      root.updateMatrixWorld();
-      // The collision world's yaw takes a box's local X onto the world, as
-      // `atan2(z, x)` measures it; a car's local X is its width.
-      const yaw = -planYawOf(root);
-      for (let i = 0; i < body.pieces.length; i += 1) {
-        const piece = body.pieces[i]!;
-        const box = body.boxes[i]!;
-        root.localToWorld(_pieceAt.set(piece.x, 0, piece.z));
-        root.localToWorld(_pieceTop.set(piece.x, piece.top, piece.z));
-        root.localToWorld(_pieceBase.set(piece.x, PIECE_BASE, piece.z));
-        this.collision.moveBox(box, _pieceAt.x, _pieceAt.z, yaw, _pieceTop.y, _pieceBase.y);
-      }
-    }
-    for (let i = 0; i < this.seats.length; i += 1) if (this.riderIn[i]) this.moveRiderBody(i);
-  }
-
-  /**
-   * A seat's rider body round the child sat there, from under its car to
-   * {@link RIDER_TOP}. Round where the child is put — her feet on the seat's
-   * floor, {@link seatPosition}, the one owner of that — and not round the
-   * seat's foot on the car's datum, as a piece is: with the car leant with
-   * the sleepers the two are 7 cm apart in plan at Sunny Side, and she
-   * stood 7 cm inside the child she was stopped by.
-   */
-  private moveRiderBody(seatNumber: number): void {
-    const seat = this.seats[seatNumber];
-    const body = this.riderBodies[seatNumber];
-    const car = seat ? this.carriages[seat.car] : undefined;
-    const local = car?.seats[seat?.index ?? -1];
-    if (!seat || !body || !car || !local) return;
-    this.seatPosition(seat, 0, 0);
-    const root = car.root;
-    root.localToWorld(_pieceTop.set(local.x, RIDER_TOP, local.z));
-    root.localToWorld(_pieceBase.set(local.x, PIECE_BASE, local.z));
-    this.collision.moveBox(body, this.seatWorld.x, this.seatWorld.z, 0, _pieceTop.y, _pieceBase.y);
-  }
-
-  /**
-   * **Each seat's rider body round the child exactly while a child is carried
-   * there, and away otherwise** ({@link riderBodies}, {@link RIDER_AWAY}).
-   * Asked of {@link aboard} once that is up to date.
-   */
-  private seatRiders(): void {
-    for (let i = 0; i < this.seats.length; i += 1) {
-      let ridden = false;
-      for (const seat of this.aboard.values()) if (seat === i) ridden = true;
-      const body = this.riderBodies[i];
-      if (!body || ridden === this.riderIn[i]) continue;
-      this.riderIn[i] = ridden;
-      if (ridden) this.moveRiderBody(i);
-      else this.collision.moveBox(body, RIDER_AWAY, RIDER_AWAY, 0, body.topHeight, body.baseHeight);
+      // Now, so every seat asked of the car this frame is where it is drawn
+      // (`seatPosition`), and the physics poses its solid from the same pose.
+      car.root.updateMatrixWorld();
     }
   }
 
@@ -1386,20 +1214,3 @@ export class ParkTrain implements GameSystem, TrainService {
   }
 }
 
-/**
- * **A carriage floor, as a surface you can stand on** — read off the carriage's
- * own drawing every time it is asked (#832): a plane through the drawn floor's
- * top, square to the car's up, so where she stands is where the floor is drawn
- * however the car leans through a curve or pitches on a grade. It used to be a
- * level at the car's datum plus {@link CAR_FLOOR_Y}, turned only by the car's
- * plan yaw, which #832's sweep measured 0.26 m off the drawn floor on a 12°
- * lean.
- *
- * The car's `matrixWorld` is the one `moveBodies` refreshed when it last placed
- * the car's pieces, so the floor and the pieces she bumps are read off the same
- * pose. `ParkTrain.group`, its parent, is never moved.
- */
-function carriageFloor(carriage: TrainCar): MovingPlatform {
-  const root = carriage.root;
-  return new DrawnPlate(() => root.matrixWorld, { halfX: 0.72, halfZ: CARRIAGE_LENGTH / 2, top: CAR_FLOOR_Y });
-}

@@ -3,6 +3,7 @@ import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
 import { type CollisionWorld } from '../../src/world/Collision';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { Rng, TAU, candidateRng } from '../../src/core/mathUtils';
 import { TREE_REACH, TREE_TOP, pickTreeKind, rollTree, type RolledTree, type TreeKind } from '../../src/world/treeModel';
@@ -290,9 +291,9 @@ export function treeBuilder(
     }
     if (!clearOfCruiser(x, z, reach, TREE_TOP[kind])) return null;
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + TREE_TOP[kind], reach)) return null;
-    // The real world as it stands: fixed structures' colliders (a bridge ramp,
+    // The real world as it stands: fixed structures' solids (a bridge ramp,
     // a stall) and every claim any feature has committed.
-    if (!collision.isClearCircle(x, z, TREE_TRUNK_CLAIM)) return null;
+    if (!collision.physics.groundClear(x, z, TREE_TRUNK_CLAIM, KID_HEIGHT)) return null;
     const claim = disc(x, z, TREE_TRUNK_CLAIM);
     if (claims.blockers('trees', [claim]).length > 0) return null;
     if (!clearOfClaims(claim, keepClearOf)) return null;
@@ -514,7 +515,7 @@ export function bushBuilder(
     if (ground) return ground;
     if (!clearOfCruiser(x, z, BUSH_REACH, BUSH_TOP)) return 'cruiser';
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + BUSH_TOP, BUSH_REACH)) return 'hides-bus';
-    if (!collision.isClearCircle(x, z, BUSH_COLLIDER)) return 'collider';
+    if (!collision.physics.groundClear(x, z, BUSH_COLLIDER, KID_HEIGHT)) return 'collider';
     if (!clearOfWalls(x, z, BUSH_COLLIDER, 0, runs())) return 'wall';
     for (const tree of trees()) {
       if (Math.hypot(x - tree.x, z - tree.z) < TREE_REACH[tree.kind] + BUSH_COLLIDER) return 'tree';

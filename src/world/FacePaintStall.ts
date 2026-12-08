@@ -14,8 +14,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../core/palette';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
-  addBoothCollision,
-  FACE_PAINT_BOOTH_BOX,
   FACE_PAINT_AWNING_TILT,
   FACE_PAINT_AWNING_Y,
   FACE_PAINT_AWNING_Z,
@@ -104,7 +102,7 @@ const stallX = (): number => FACE_PAINT_PLACEMENT.position[0];
 const stallZ = (): number => FACE_PAINT_PLACEMENT.position[1];
 const stallFacing = (): number => FACE_PAINT_PLACEMENT.facing;
 
-/** The booth's body, owned by `boothFootprint.ts` — the collider, the claim and the mesh all read the same two numbers. */
+/** The booth's body, owned by `boothFootprint.ts` — the claim and the mesh both read the same two numbers. */
 const STALL_WIDTH = FACE_PAINT_STALL_WIDTH;
 const STALL_DEPTH = FACE_PAINT_STALL_DEPTH;
 /** How close counts as "at the stall" for the proximity/interact check. */
@@ -739,14 +737,8 @@ export class FacePaintStall implements GameSystem {
     return upper;
   }
 
-  /**
-   * The booth's four walls, through `boothFootprint.ts` — the one owner of
-   * every booth's box, its rotation and its registration, so the collider a
-   * child bumps into and the claim the `stalls` feature builder commits are
-   * built from the same answer.
-   */
+  /** The booth's solids. */
   private buildCollision(collision: CollisionWorld): void {
-    addBoothCollision(collision, stallX(), stallZ(), stallFacing(), FACE_PAINT_BOOTH_BOX);
     // **As solid as it is drawn** (#891): the back wall and the counter are
     // boxes, the corner posts round, the awning one box leaning with the
     // cloth. Open at the sides, as drawn — no wall where nothing stands.

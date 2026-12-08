@@ -10,6 +10,7 @@ import { quietly, type HeadlessPark } from '../park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS, TOP_REFERENCE } from '../../src/world/NavGrid.ts';
 import { BUILDING_STEP_UP, PLAYER_LONGEST_STEP, PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants.ts';
 import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { ANCHORS, anchorGroupName } from '../../src/world/anchors.ts';
 import { NUDGE_REACH, PoiGraph, SEEDS } from '../../src/entities/npc/poiGraph.ts';
 import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
@@ -268,17 +269,15 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   }
 
   function isStandable(x: number, z: number, radius = PLAYER_RADIUS): boolean {
-    // Probed at the ground, not at y = 0. On the sphere the ground is metres
-    // below y = 0 over most of the park, and `resolve` clears a wall whose
-    // absolute top is below the probe — so a probe at 0 walked straight through
-    // every fence seam under a bridge deck and called the rail beside it
-    // standable (`rail.walkable: 1` on seeds 4, 6, 9; 3 after the seam was
-    // fixed). `walkReachable` below already stands at `park.sample`.
-    const probe = new Vector3(x, park.sample(x, z, 0), z);
-    collision.resolve(probe, radius);
-    const dx = probe.x - x;
-    const dz = probe.z - z;
-    return dx * dx + dz * dz < 1e-6;
+    // Her body dropped onto the floor at (x, z) — the ground, or anything low
+    // enough to step onto — fits clear of every solid (`Physics.standingSpot`,
+    // the one owner of that question; the crowd aside, because they move).
+    // Probed at the ground, not at y = 0: on the sphere the ground is metres
+    // below y = 0 over most of the park, and a probe at 0 once walked straight
+    // through every fence seam under a bridge deck and called the rail beside
+    // it standable (`rail.walkable: 1` on seeds 4, 6, 9). `walkReachable`
+    // below already stands at `park.sample`.
+    return world.physics.standingSpot({ radius, height: KID_HEIGHT }, x, park.sample(x, z, 0), z, 0, { people: false }) !== null;
   }
 
   /**
@@ -597,35 +596,18 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   const FLANK_REACH = TRACK_CLEARANCE + 1;
 
   /** Distance from a point to a wall segment. */
-  function distanceToSegment(
-    x: number,
-    z: number,
-    x1: number,
-    z1: number,
-    x2: number,
-    z2: number,
-  ): number {
-    const ax = x2 - x1;
-    const az = z2 - z1;
-    const lengthSquared = ax * ax + az * az;
-    let t = lengthSquared < 1e-9 ? 0 : ((x - x1) * ax + (z - z1) * az) / lengthSquared;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    return Math.hypot(x - (x1 + ax * t), z - (z1 + az * t));
-  }
-
-  /** Is there something solid within {@link FLANK_REACH} of this point? */
+  /**
+   * Is there something solid within {@link FLANK_REACH} of this point, up to
+   * a child's height off the ground? Asked of the physics world
+   * (`Physics.groundBlockers`), counting only what would stop her: not a
+   * closure (a sensor, for routes), not the crowd, nothing that moves.
+   */
   function somethingSolidNear(x: number, z: number): boolean {
-    let found = false;
-    collision.forEachWall((x1, z1, x2, z2, halfThickness) => {
-      if (found) return;
-      if (distanceToSegment(x, z, x1, z1, x2, z2) - halfThickness <= FLANK_REACH) found = true;
+    const near = world.physics.groundBlockers(x, z, FLANK_REACH, KID_HEIGHT) ?? [];
+    return near.some((c) => {
+      const parent = c.parent();
+      return !c.isSensor() && (parent === null || parent.isFixed());
     });
-    if (found) return true;
-    collision.forEachCircle((cx, cz, radius) => {
-      if (found) return;
-      if (Math.hypot(x - cx, z - cz) - radius <= FLANK_REACH) found = true;
-    });
-    return found;
   }
 
   {

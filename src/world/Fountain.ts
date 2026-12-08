@@ -10,7 +10,6 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
-import { FOUNTAIN_RIM_COLLIDER_HALF } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { pinkStoneTexture } from '../core/textures';
 import { toonMaterial } from '../art/style/materials';
@@ -23,9 +22,9 @@ import {
   playPloosh,
   type WaterSplashEffects,
 } from '../art/effects/waterSplash';
-import { groundRadiusAt, standOnSphere, terrainHeight, upAt, yAtRadius } from './terrain';
+import { standOnSphere, terrainHeight, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
-import { roundTopHalf, type CollisionWorld } from './Collision';
+import type { CollisionWorld } from './Collision';
 import type { Player } from '../entities/Player';
 
 /**
@@ -40,30 +39,12 @@ import type { Player } from '../entities/Player';
  * water height are exposed as {@link rimRadius} and {@link waterLevel}.
  *
  * **The rim is jumpable** (design feedback #12 — "the fountain is jumpable").
- * The collider is not a single `addCircle`: a circle collider has no notion
- * of "hollow in the middle", so one big circle would make the whole interior
- * solid rather than just its edge. Instead the rim is a ring of short
- * `addWall` segments approximating a circle — each one only blocks the
- * ground right at the wall, so a grounded walker bounces off from any angle
- * exactly as a single circle would, but a jump that clears one segment's
- * `topHeight` finds nothing left to push it back out once it lands inside.
- * See `attachPlayer` and `groundLevel` for what happens once you're in.
- *
- * **And the route planner knows it** — Jim, 29 August 2026: *"make the fountain
- * wall hoppable, but give hoppable walls a high penalty so the route finding
- * goes around them unless they are a much better path — for example the
- * destination is the water in the fountain itself."* The segments are
- * `autoHoppable`, so `NavGrid` prices a crossing rather than treating the rim
- * as solid: a tap on the water now walks a child up to the rim and hops her in,
- * where before the router called the whole fountain a wall and gave up at the
- * edge of it. Walking *past* the fountain is unaffected — going round costs
- * far less than the crossing does. See `NavGrid`'s `HOP_COST_MULTIPLIER`.
- *
- * She can always get out again. `resolve` measures a jump's clearance above the
- * mover's **own ground**, and inside the rim that ground is the wading surface
- * (see {@link groundLevel}) — so the rim is exactly {@link RIM_TOP_HEIGHT} above
- * her feet whichever side of it she is standing on, and the hop that got her in
- * is the same hop that gets her out. The basin is not a trap.
+ * The fountain is solid as it is drawn: the basin (its wall and the floor
+ * under the water) and the rim's stone torus are each their own triangles, so
+ * the middle is hollow and she can be in it; the column and the bowl over it
+ * are solid too. She jumps the rim to get in and jumps it to get out, from the
+ * basin floor as from the grass (`scripts/physics/fountain.mts` walks and
+ * jumps her both ways on 24 bearings). The basin is not a trap.
  */
 /**
  * The fountain's share of "make the lit area three times bigger in radius".
@@ -98,10 +79,8 @@ const WATER_HEIGHT = 0.82;
 
 /** The rim's stone crest: a torus of this tube radius… */
 const RIM_TUBE = 0.22;
-/** …whose centre line stands this high above the fountain's base… */
+/** …whose centre line stands this high above the fountain's base. */
 const RIM_CREST_CENTRE = 1.05;
-/** …so its top, where a child lands on the rim, is here. One owner for the mesh and the solid. */
-const RIM_CREST = RIM_CREST_CENTRE + RIM_TUBE;
 /** The basin wall rises to the crest's centre line, inside the torus. */
 const BASIN_WALL_TOP = RIM_CREST_CENTRE;
 /** The basin floor, under the water. */
@@ -118,32 +97,6 @@ const COLUMN_FOOT_RADIUS = 0.62;
 export const BOWL_RADIUS = 1.35;
 const BOWL_BOTTOM = 1.74;
 const BOWL_TOP = 2.16;
-
-/**
- * **The fountain's middle is solid** — the column and the bowl over it, which
- * a wading child used to walk straight through (no collider at all: the
- * statue's plinth is out of reach, and "the central column below has never had
- * one either").
- *
- * The column stands on the basin floor (`COLUMN_FOOT_RADIUS`, its top at the
- * bowl's underside); the bowl is **banded** — it begins `BOWL_BOTTOM` up — and
- * reaches out to `BOWL_RADIUS`, so a child wading round the column meets the
- * bowl at her shoulders and is held off it, exactly as she would be by a stone
- * bowl at head height. It is `navStamped` for the same reason the lobby's
- * flight flanks are: a body cannot stand under it, so the route lattice must
- * not offer the water under it as somewhere to walk. Its top is where the
- * statue stands, out of any jump's reach from the water.
- *
- * Both held as radii from the planet's centre through the fountain's own
- * centre, the rigid lean the whole fountain is drawn with.
- */
-function registerCentrepiece(collision: CollisionWorld, x: number, z: number): void {
-  const base = groundRadiusAt(x, z);
-  collision.kinded('fountain centrepiece', () => {
-    collision.addCircle(x, z, COLUMN_FOOT_RADIUS, yAtRadius(x, z, base + BOWL_BOTTOM), false, true);
-    collision.addCircle(x, z, BOWL_RADIUS, yAtRadius(x, z, base + BOWL_TOP), false, true, yAtRadius(x, z, base + BOWL_BOTTOM), true);
-  });
-}
 
 /** The basin's rim radius — the ground the fountain claims, plus its rim collider's half. */
 export const FOUNTAIN_RIM_RADIUS = 4.2;
@@ -168,30 +121,6 @@ export class Fountain implements GameSystem {
 
   /** 0 in daylight, 1 at night. Set by the DayNight system each frame. */
   nightFactor = 0;
-
-  /**
-   * How high a jump must clear to sail over the rim — see the class doc.
-   *
-   * **1.0, and it has to be**, because the rim is `autoHoppable` now and
-   * `Collision.ts` owns what that can mean: `MAX_AUTO_HOP_HEIGHT` is 1.0 m, so
-   * at the old 1.1 m `autoHopClears` was false, `NavGrid` went on stamping the
-   * rim solid and `Player`'s lookahead never fired at it — the flag would have
-   * been completely inert.
-   *
-   * It is not a number bent to fit the flag, either. Measured on the rim's own
-   * 0.32 m half-thickness with `measure-hop-clearance.mts`'s rig, 210 attempts
-   * over 20–120 fps × walk/sprint × 0–40° approach × seven frame phases: at
-   * 1.10 m, 182 were clean and **28 were "popped"** — the wall going solid
-   * under her mid-footprint and ejecting her out the far side, which a route
-   * must never plan on. The worst-case clean ceiling at that thickness is
-   * 1.045 m, and `measuredHopCeiling(2 * (0.32 + PLAYER_RADIUS))` reads
-   * 1.010 m. 1.0 is under both, so `checkHoppableColliders` passes it at boot.
-   *
-   * Nothing moves on screen. The visible stone crest is the torus at
-   * `y = 1.05 ± 0.22`, so it tops out at 1.27 m: the collider already sat
-   * 0.17 m below what you can see, and now sits 0.27 m below it.
-   */
-  private static readonly RIM_TOP_HEIGHT = 1.0;
 
   /** Anything closer to the centre than this counts as "in the water". */
   private readonly waterRadius = this.rimRadius - 0.3;
@@ -358,10 +287,10 @@ export class Fountain implements GameSystem {
     //  - the bowl water it stands on is a 1.2 m-radius disc, against the
     //    plinth's 0.82 m footing — it sits comfortably inside its own puddle.
     //
-    // The statue itself needs no collider: its plinth starts 2.17 m up, on top
-    // of the bowl, and the bowl is solid (below). The column and the bowl were
-    // ghosts until the engine rework — a wading child walked through the stone
-    // — and are solids now: see `registerCentrepiece`.
+    // The statue itself needs no solid of its own: its plinth starts 2.17 m
+    // up, on top of the bowl, and the column and the bowl are solid as drawn
+    // (above): a child wading round the column meets the bowl at her
+    // shoulders, as she would a stone bowl at head height.
     this.statue = createRipikaStatue();
     this.statue.root.position.y = 2.17;
     this.group.add(this.statue.root);
@@ -435,49 +364,6 @@ export class Fountain implements GameSystem {
     // seam. Coins a child could actually see glinting under the water would be
     // a new, visible decoration — a design call, not this fix.
 
-    // --- rim collider: a ring of short walls, not one filled circle --------
-    // See the class doc for why, including why every segment is `autoHoppable`
-    // and why `RIM_TOP_HEIGHT` is what it is. The segment count is high enough
-    // that the polygon reads as a circle: at 28 segments the midpoint of an
-    // edge sags under the true radius by about 2.5 cm, well inside the walls'
-    // own thickness.
-    //
-    // **Its top is the crest she can see**, as a place (the engine rework):
-    // the torus's own top, `RIM_CREST`, held at one radius from the planet's
-    // centre all the way round because the fountain is one rigid thing leaned
-    // at its centre. A jump that clears it can land on it and walk round it;
-    // from the water, 0.57 m below, she steps up onto it. The hop is still
-    // planned on `RIM_TOP_HEIGHT` (`hopHeight`), the height the route lattice
-    // and the lookahead have always asked about, so the fountain's routes are
-    // exactly what they were.
-    const crestRadius = groundRadiusAt(x, z) + RIM_CREST;
-    const RIM_SEGMENTS = 28;
-    // She stands on the torus's crown, not on the solid's inner edge out over
-    // the water (`roundTopHalf`).
-    collision.kinded('fountain rim', () => collision.toppedNarrow(roundTopHalf(RIM_TUBE), () => {
-      for (let i = 0; i < RIM_SEGMENTS; i += 1) {
-        const a1 = (i / RIM_SEGMENTS) * Math.PI * 2;
-        const a2 = ((i + 1) / RIM_SEGMENTS) * Math.PI * 2;
-        const x1 = x + Math.cos(a1) * this.rimRadius;
-        const z1 = z + Math.sin(a1) * this.rimRadius;
-        const x2 = x + Math.cos(a2) * this.rimRadius;
-        const z2 = z + Math.sin(a2) * this.rimRadius;
-        collision.addWall(
-          x1,
-          z1,
-          x2,
-          z2,
-          FOUNTAIN_RIM_COLLIDER_HALF,
-          yAtRadius((x1 + x2) / 2, (z1 + z2) / 2, crestRadius),
-          true,
-          true,
-          -Infinity,
-          false,
-          Fountain.RIM_TOP_HEIGHT,
-        );
-      }
-    }));
-    registerCentrepiece(collision, x, z);
 
     this.group.add(this.splashEffects.root);
   }
