@@ -568,6 +568,8 @@ function step(): void {
     if (bookGlance.active) glanceFrames += 1;
     camera.update(context, player.position, velocity);
     world.update(context);
+    // As `Game.tick` does: every mover has moved, so the world steps once.
+    world.physics.step(DT);
     selection.update(context);
     chips.update(context);
   });

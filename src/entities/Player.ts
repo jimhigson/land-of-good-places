@@ -23,6 +23,8 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
 import type { CollisionWorld } from '../world/Collision';
 import { terrainHeight } from '../world/terrain';
+import { SPACE_GARDEN, spaceAt } from '../world/spaces';
+import { localToWorld } from '../world/spaceOrigins';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -240,6 +242,18 @@ const FLY_IDLE_THRUST = 0.3;
  * parade. Further down than that she is simply very high.
  */
 const LOOK_DOWN = 60;
+
+/**
+ * The floor a spot without a height means: the ground in the garden, and an
+ * interior's own flat floor plate anywhere else — the interiors are six
+ * hundred metres off across the planet, where the terrain's height means
+ * nothing (`world/spaces.ts`).
+ */
+function floorOfSpaceAt(x: number, z: number): number {
+  const space = spaceAt(x, z);
+  if (space === SPACE_GARDEN) return terrainHeight(x, z);
+  return localToWorld(space, x, 0, z)?.y ?? terrainHeight(x, z);
+}
 
 /**
  * The beats of the flower-picking flourish, in seconds from the pick — see
@@ -787,7 +801,7 @@ export class Player implements GameSystem {
     this.group.add(this.label.sprite);
 
     this.position.copy(spawn);
-    this.position.y = terrainHeight(spawn.x, spawn.z);
+    this.position.y = floorOfSpaceAt(spawn.x, spawn.z);
     this.groundHeight = this.position.y;
     this.previousPosition.copy(this.position);
     this.group.position.copy(this.position);
@@ -864,15 +878,16 @@ export class Player implements GameSystem {
    * left to a follow-up `teleportTo` call so that "put her at x,z, facing
    * that way" stays one operation.
    *
-   * **Where a child standing there would be** (PR #722's QA): the ground at
-   * `(x, z)`, or the top of something she would step up onto from it, a bench
-   * or a bed — the put-down drops her body onto the floor from a step above
-   * the ground. Never a roof or an awning over the spot. Somewhere the floor
-   * is not the ground (a deck, a bridge, the castle) is said with a height:
-   * {@link teleportTo}.
+   * **Where a child standing there would be** (PR #722's QA): the floor of
+   * the space `(x, z)` is in — the ground, in the garden; an interior's own
+   * floor plate (`spaceOrigins.ts`), in the castle, the hotel, the library and
+   * the rest — or the top of something she would step up onto from it, a
+   * bench or a bed: the put-down drops her body onto the floor from a step
+   * above it. Never a roof or an awning over the spot. Somewhere the floor is
+   * neither (a deck, a bridge, a stage) is said with a height: {@link teleportTo}.
    */
   teleport(x: number, z: number, facing?: number): void {
-    this.teleportTo(x, terrainHeight(x, z), z, facing);
+    this.teleportTo(x, floorOfSpaceAt(x, z), z, facing);
   }
 
   /**

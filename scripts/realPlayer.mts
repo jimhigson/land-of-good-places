@@ -1,21 +1,18 @@
 /**
- * **The real `Player`, driven headless** — the child's own `update`, not
- * `playerSim.mts`'s hand copy of it.
+ * **The real `Player`, driven headless** — the child's own `update`, on her
+ * own body (`CharacterBody`), stepping the world once a frame exactly as
+ * `Game.tick` does (`world.physics.step(dt)` after every mover has moved).
  *
- * `SimPlayer` mirrors `Player.update` name for name, which makes it fast and
- * readable, and it means a check that drives only the copy cannot see
- * `Player.ts` itself: in review of #842, `Player.ts` alone was broken three
- * ways (the walk read back without `realStep`, the rise without
- * `riseInColumn`, the take-off frame's sideways half not held) and every check
- * that drove the copy stayed green. So the checks that own the sphere's
- * locomotion drive this as well.
+ * There is no hand copy of her any more (#891 deleted `playerSim.mts`): every
+ * check that walks a child walks this one, so a check cannot be green about a
+ * copy while `Player.ts` is wrong.
  *
- * What it needs is small: a `CollisionWorld` (bare is fine — without a ground
- * sampler she stands on `terrainHeight` and on the world's own tops), an
- * `IsoCamera` for the stick's basis, and an input with nothing behind it. The
- * camera is never updated, so its basis is the one it was built with; the
- * stick is solved against that basis every frame, so a world direction asked
- * for is the direction she is pushed in, at full stick.
+ * What it needs is small: a `CollisionWorld` (its `physics` is the world her
+ * body lives in — bare is fine, she stands on the terrain), an `IsoCamera` for
+ * the stick's basis, and an input with nothing behind it. The camera is never
+ * updated, so its basis is the one it was built with; the stick is solved
+ * against that basis every frame, so a world direction asked for is the
+ * direction she is pushed in, at full stick.
  */
 import './headless-canvas.mjs';
 import { Vector3 } from 'three';
@@ -28,7 +25,6 @@ export interface PlayerInsides {
   airborne: boolean;
   verticalVelocity: number;
   groundHeight: number;
-  heldSideways: Vector3;
   velocity: Vector3;
   blocked: boolean;
 }
@@ -38,6 +34,7 @@ export class RealPlayer {
   readonly player: Player;
   readonly insides: PlayerInsides;
   private readonly camera: IsoCamera;
+  private readonly collision: CollisionWorld;
   private readonly input = {
     moveX: 0,
     moveY: 0,
@@ -58,6 +55,7 @@ export class RealPlayer {
   private frame = 0;
 
   constructor(collision: CollisionWorld, x: number, z: number) {
+    this.collision = collision;
     this.camera = new IsoCamera();
     const right = this.camera.right;
     const forward = this.camera.forward;
@@ -73,8 +71,14 @@ export class RealPlayer {
     return this.player.position;
   }
 
+  /** Stands her at `(x, y, z)` and lets the world see her there before the next frame. */
+  teleportTo(x: number, y: number, z: number, facing = 0): void {
+    this.player.teleportTo(x, y, z, facing);
+    this.collision.physics.step(0);
+  }
+
   /**
-   * One frame of `Player.update`: pushed along world `(dirX, dirZ)` at full
+   * One frame of `Player.update` and then of the world: pushed along world `(dirX, dirZ)` at full
    * stick (or not at all, for a zero direction), with jump pressed this frame
    * if `jump`.
    */
@@ -107,5 +111,6 @@ export class RealPlayer {
       cameraForward: this.camera.forward,
       frame: this.frame,
     } as never);
+    this.collision.physics.step(dt);
   }
 }
