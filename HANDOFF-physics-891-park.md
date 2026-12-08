@@ -21,6 +21,25 @@ solid from its drawing (step 2)". Coordinator merges; no PR from here.
   no clear start 28. The 19 stopped are walks the boundary wall (already
   converted) gets in the way of.
 
+- `scripts/physics/open-park-ways.mts`: the ways through (gate x6, bridge
+  deck x6 with feet vs `BridgeShape.heightAt`, the tunnel, stations x4 with
+  feet vs `Station.surfaceYAt`). Control (3 m blocks in each way, bridges and
+  platforms removed): 0/17 ok. Real: 17/17 ok.
+- **Rays in the probes go straight down.** Along the tilted up from over a
+  tall solid's top they drift 2 m sideways out at 70 m (tilt 0.33 rad) and
+  stood her on a leaning trunk's top; `marches.mts` has the same fault.
+- Stations lean 0.38 rad at 84 m out: a 3.6 m canopy post's top is 1.0-1.4 m
+  from its foot. The old engine's plumb footprints are far from the drawing
+  there; the physics solids follow the drawing.
+- Bushes: a hull of the drawn blobs clipped at the old heart top
+  (`min(BUSH_CORE_TOP, crown)`), via `physics.addStatic` in `Scenery.ts`,
+  because `solids.ts` cannot clip a hull. Keeps every bush climbable (Jim's
+  every-solid-jumpable ruling; 5 thicket pens on seed 5 at 2 m crowns).
+- `setTreeHidden` flushes physics first: the first flush is in the first
+  frame, after FoliageFade may have zeroed a trunk's instance matrix.
+- Fountain: drawn basin floor is 0.16 m; the old wading floor was 0.70 m
+  (invisible). Reported, not changed.
+
 ## Kinds and who owns them
 
 Mine: tree, bush, wooden garden wall/post, stone garden wall, fountain rim/
@@ -33,6 +52,6 @@ rim, water gun rack, booth: stall *.
 
 ## State
 
-- [ ] Scenery  - [ ] Fountain  - [ ] LampPosts  - [ ] FairyLights
-- [ ] Entrance - [ ] fence     - [ ] station    - [ ] ParkTrain statics
-- [ ] bridges  - [ ] rail race track - [ ] Coaster pylons - [ ] slide supports
+- [x] Scenery  - [x] Fountain  - [x] LampPosts  - [x] FairyLights
+- [x] Entrance - [x] fence     - [x] station    - [x] ParkTrain statics (bridges)
+- [x] bridges  - [ ] rail race track - [ ] Coaster pylons - [ ] slide supports
