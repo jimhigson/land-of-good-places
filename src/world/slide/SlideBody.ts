@@ -32,6 +32,20 @@ import { upFor } from '../up';
 /** The planet's pull, m/s². The same as hers on foot (`GRAVITY`). */
 const PULL = 9.81;
 
+/**
+ * **How firmly she keeps her feet pointing down the slide**, with her hands on
+ * its sides as a child does: turned off it by an angle, she turns back at this
+ * many radians per second per second for each radian, damped by
+ * {@link STEER_DAMPING}. Left to itself the physics turned her up to 36° in the
+ * trough on park 5, and feet first is how she rides (Jim, 6 August 2026).
+ * Where across the trough she rides is still the physics' alone.
+ */
+const STEER_STIFFNESS = 30;
+const STEER_DAMPING = 8;
+
+/** How far ahead the slide's turn under her is read, metres. */
+const TURN_PROBE = 0.25;
+
 /** How fast she pushes herself along, m/s: below this she shoves, above it she rides. */
 export const SLIDE_PUSH_BELOW = 4;
 
@@ -57,8 +71,8 @@ const SKIN_OUT = 0.03;
  * each radian bent, damped by {@link HOLD_DAMPING}. Firm enough that she does
  * not fold up, soft enough that a curve in the trough bends her.
  */
-const HOLD_STIFFNESS = 80;
-const HOLD_DAMPING = 12;
+const HOLD_STIFFNESS = 300;
+const HOLD_DAMPING = 30;
 
 /**
  * **What each piece of her weighs, kg**: a six-year-old's 21 kg, shared the way
@@ -131,6 +145,11 @@ const _q = /* @__PURE__ */ new Quaternion();
 const _qa = /* @__PURE__ */ new Quaternion();
 const _qb = /* @__PURE__ */ new Quaternion();
 const _v = /* @__PURE__ */ new Vector3();
+const _feet = /* @__PURE__ */ new Vector3();
+const _back = /* @__PURE__ */ new Vector3();
+const _down = /* @__PURE__ */ new Vector3();
+const _cross = /* @__PURE__ */ new Vector3();
+const _ahead = /* @__PURE__ */ new Vector3();
 const _w = /* @__PURE__ */ new Vector3();
 
 export class SlideBody {
@@ -307,6 +326,29 @@ export class SlideBody {
       vz *= keep;
       body.setLinvel({ x: vx, y: vy, z: vz }, true);
     }
+    // And her feet kept pointing down the slide: how far she has turned from it
+    // about her own back's normal — on a bend she lies tipped up the trough's
+    // wall, so that and not the trough's up is the axis she turns about — and
+    // how fast she is turning, steered back.
+    const r = this.middle.body.rotation();
+    _q.set(r.x, r.y, r.z, r.w);
+    _back.set(0, 1, 0).applyQuaternion(_q);
+    _feet.set(0, 0, 1).applyQuaternion(_q);
+    _down.copy(frame.tangent).addScaledVector(_back, -frame.tangent.dot(_back)).normalize();
+    const turned = Math.atan2(_cross.crossVectors(_down, _feet).dot(_back), _down.dot(_feet));
+    // How fast she turns **against the slide**, which itself turns under her
+    // on a bend: damping her absolute turning instead held her back from
+    // turning with it, and she settled 18° behind on park 5's bends.
+    const ahead = Math.min(1, this.middleT + TURN_PROBE / this.slide.length);
+    this.slide.tangentAt(ahead, _ahead);
+    const slideTurns = _cross.crossVectors(frame.tangent, _ahead).dot(_back) * (along / ((ahead - this.middleT) * this.slide.length || 1));
+    const spin = this.middle.body.angvel();
+    const turning = spin.x * _back.x + spin.y * _back.y + spin.z * _back.z - slideTurns;
+    const steer = -(STEER_STIFFNESS * turned + STEER_DAMPING * turning) * dt;
+    this.middle.body.setAngvel(
+      { x: spin.x + _back.x * steer, y: spin.y + _back.y * steer, z: spin.z + _back.z * steer },
+      true,
+    );
   }
 
   /** **After the world has stepped:** where along the chute she got to. */
