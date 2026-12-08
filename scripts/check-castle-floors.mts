@@ -19,7 +19,7 @@ import {
   insideInterior,
 } from '../src/world/building/layout.ts';
 import { SLIDE_PLAN } from '../src/world/slide/plan.ts';
-import { WalkSurfaces } from '../src/world/building/surfaces.ts';
+import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { castleEntranceBand, castleExitBand } from '../src/world/building/Building.ts';
 import { bandContains } from '../src/world/tapSpacing.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
@@ -43,11 +43,15 @@ import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
  *
  * 1. **Connectivity.** The portal graph joins the garden to every floor *and
  *    back*, using only the portals that actually exist.
- * 2. **Arrivals are on walkable ground**, within one step of the floor.
+ * 2. **Arrivals are on walkable ground**, within one step of the floor —
+ *    asked of the built park's physics world (`groundBelow` from a metre over
+ *    the floor), with a control: the middle of each floor finds it, a point
+ *    40 m past its edge does not.
  * 3. **No arrival sits inside a trigger**, with a player's own radius of
  *    margin, so a doorway cannot ping-pong.
- * 4. **The floors do not overlap** — the whole point of the split, and the
- *    thing that makes height-blind collision harmless.
+ * 4. **The floors do not overlap** — the whole point of the split: one
+ *    floor's solids are nowhere near another's, so a counter on one is not
+ *    a wall on the other.
  * 5. **The ginormous slide still launches from the roof garden**, which is
  *    #380's one non-negotiable.
  *
@@ -66,7 +70,46 @@ function fail(message: string): void {
   failures += 1;
 }
 
-const surfaces = new WalkSurfaces();
+// **The real park's physics world**, built as the game builds it: the castle's
+// floors are solids made from the drawn floors (`building/solidMarks.ts`), and
+// "walkable ground" is whatever the world has under a point — not a bare
+// sampler with nothing registered in it, which answered from the plate's
+// outline alone.
+const park = quietly(() => buildHeadlessPark());
+const physics = park.world.physics;
+physics.flush();
+
+/** How far down from a metre over a floor the ground under a point is looked for. */
+const LOOK_DOWN = 30;
+
+/**
+ * **The height of what she would stand on at `(x, z)`**: the first solid
+ * straight down from a metre over `expected` (indoors up is +Y), people not
+ * counted. `null` with nothing solid under the point at all.
+ */
+function groundUnder(x: number, z: number, expected: number): number | null {
+  return physics.groundBelow(x, expected + 1, z, LOOK_DOWN, { people: false })?.y ?? null;
+}
+
+// The instrument, before anything leans on it: the middle of every floor must
+// find that floor, and a point 40 m past its edge must not — or "is there
+// walkable ground here" answers yes (or no) to everything and asserts nothing.
+for (const floor of CASTLE_FLOORS) {
+  const middle = groundUnder(floorX(floor, 0), floorZ(floor, 0), BUILDING_BASE_Y);
+  if (middle === null || Math.abs(middle - BUILDING_BASE_Y) > BUILDING_STEP_UP) {
+    fail(
+      `control: the middle of '${floor.name}' reads ${middle === null ? 'no ground at all' : `${middle.toFixed(3)} m`}, not the ` +
+        `floor at ${BUILDING_BASE_Y} m — the instrument cannot find a floor that is there, so the arrivals below mean nothing.`,
+    );
+  }
+  const past = groundUnder(floorX(floor, floor.halfX + 40), floorZ(floor, 0), BUILDING_BASE_Y);
+  if (past !== null && Math.abs(past - BUILDING_BASE_Y) <= BUILDING_STEP_UP) {
+    fail(
+      `control: 40 m past the edge of '${floor.name}' still reads ${past.toFixed(3)} m, the floor's own height — the ` +
+        `instrument finds a floor wherever it looks, so the arrivals below mean nothing.`,
+    );
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The portal graph, as data — every way between two spaces that exists.
@@ -164,16 +207,24 @@ for (const floor of CASTLE_FLOORS) {
 // 2. Every arrival is on walkable ground.
 // ---------------------------------------------------------------------------
 
+let arrivalsMeasured = 0;
 for (const portal of portals) {
-  const ground = surfaces.sample(portal.arriveX, portal.arriveZ, BUILDING_BASE_Y + 1);
-  const expected = portal.to === SPACE_GARDEN ? ground : BUILDING_BASE_Y;
-  if (portal.to !== SPACE_GARDEN && Math.abs(ground - expected) > BUILDING_STEP_UP) {
-    fail(
-      `arrival: '${portal.id}' lands at (${portal.arriveX.toFixed(2)}, ` +
-        `${portal.arriveZ.toFixed(2)}) where the walkable surface is ${ground.toFixed(3)} m, ` +
-        `${Math.abs(ground - expected).toFixed(3)} m from the floor at ${expected.toFixed(3)} m — ` +
-        `more than one step (${BUILDING_STEP_UP} m). She arrives inside the floor or above it.`,
-    );
+  if (portal.to !== SPACE_GARDEN) {
+    arrivalsMeasured += 1;
+    const ground = groundUnder(portal.arriveX, portal.arriveZ, BUILDING_BASE_Y);
+    if (ground === null) {
+      fail(
+        `arrival: '${portal.id}' lands at (${portal.arriveX.toFixed(2)}, ${portal.arriveZ.toFixed(2)}) ` +
+          `with nothing solid under it for ${LOOK_DOWN} m — she arrives over the void.`,
+      );
+    } else if (Math.abs(ground - BUILDING_BASE_Y) > BUILDING_STEP_UP) {
+      fail(
+        `arrival: '${portal.id}' lands at (${portal.arriveX.toFixed(2)}, ` +
+          `${portal.arriveZ.toFixed(2)}) where the walkable surface is ${ground.toFixed(3)} m, ` +
+          `${Math.abs(ground - BUILDING_BASE_Y).toFixed(3)} m from the floor at ${BUILDING_BASE_Y.toFixed(3)} m — ` +
+          `more than one step (${BUILDING_STEP_UP} m). She arrives inside the floor or above it.`,
+      );
+    }
   }
   // And it must be in the space the portal claims to lead to, or the play
   // bounds are bound to one floor and she is standing on another.
@@ -234,9 +285,8 @@ for (let i = 0; i < CASTLE_FLOORS.length; i += 1) {
       fail(
         `overlap: '${a.name}' and '${b.name}' are ${gap.toFixed(1)} m apart, closer than the ` +
           `${CASTLE_FLOOR_RADIUS * 2} m their own radius test needs. Their spaces intersect, so ` +
-          `a position has no single answer — and indoor collision is height-blind, which means ` +
-          `a counter on one floor becomes an invisible wall on the other. That is the entire ` +
-          `bug class this split exists to remove.`,
+          `a position has no single answer, and one floor's furniture would be asked about on ` +
+          `the other. That is the entire bug class this split exists to remove.`,
       );
     }
   }
@@ -281,10 +331,12 @@ for (const floor of CASTLE_FLOORS) {
         `on thin air to board.`,
     );
   }
-  const ground = surfaces.sample(x, z, BUILDING_BASE_Y + 1);
-  if (Math.abs(ground - BUILDING_BASE_Y) > BUILDING_STEP_UP) {
+  const ground = groundUnder(x, z, BUILDING_BASE_Y);
+  if (ground === null) {
+    fail(`slide: nothing solid is under the boarding pad at (${x.toFixed(2)}, ${z.toFixed(2)}) for ${LOOK_DOWN} m.`);
+  } else if (Math.abs(ground - BUILDING_BASE_Y) > BUILDING_STEP_UP) {
     fail(
-      `slide: the boarding pad's ground samples to ${ground.toFixed(3)} m, ` +
+      `slide: the boarding pad's ground is ${ground.toFixed(3)} m, ` +
         `${Math.abs(ground - BUILDING_BASE_Y).toFixed(3)} m off the roof's own floor.`,
     );
   }
@@ -313,6 +365,12 @@ for (const floor of CASTLE_FLOORS) {
 }
 
 // ---------------------------------------------------------------------------
+
+process.stderr.write(
+  `check:castle-floors — ground asked of the built park's physics world (${physics.colliderCount} colliders): ` +
+    `${arrivalsMeasured} floor arrivals and the slide's pad, each against the floor's own height; ` +
+    `the garden-bound portals' arrivals are not height-measured (the put-down rule owns outdoors).\n`,
+);
 
 if (failures > 0) {
   console.error(`\ncheck:castle-floors — ${failures} failure(s).`);
