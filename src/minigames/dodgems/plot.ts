@@ -127,6 +127,10 @@ export function buildDodgemsPlot(
   );
   rink.name = 'dodgems-rink';
   root.add(rink);
+  // The floor she drives and walks on, its kerb and its skirt: its own
+  // triangles (#891). The old engine had no floor here at all; she stood on
+  // the grass 16 cm under it.
+  collision.physics.solid(rink, 'mesh', 'dodgems rink');
 
   const glitterMaterial = new MeshBasicMaterial({
     color: PALETTE.blossomWhite,
@@ -174,6 +178,10 @@ export function buildDodgemsPlot(
     pad.position.set(x, deck + 0.5, z);
     pad.rotation.y = -angle + Math.PI / 2; // tangent to the ring, not radial
     root.add(pad);
+    // The pad itself, as drawn (#891). The rail ring along the pads' tops is
+    // not solid: it is one ring, drawn right across the doorway at chest
+    // height, and solid it would shut the way in.
+    collision.physics.solid(pad, 'box', 'dodgems barrier');
 
     // Solid: a child should bounce off the outside of the ride, not walk
     // through the bumper wall. Its top is the rail ring's, which runs along the
@@ -207,6 +215,7 @@ export function buildDodgemsPlot(
     const post = solid(new Mesh(postGeometry, woodMaterial));
     post.position.set(x, POST_HEIGHT / 2, z);
     root.add(post);
+    collision.physics.solid(post, 'hull', 'dodgems post');
     // A post she can see is a post she bumps into — up to its top, under the flag.
     const standing = solidInFrame(centreX, centreZ, centreX + x, centreZ + z, 0, POST_HEIGHT);
     collision.kinded('dodgems post', () =>
@@ -266,9 +275,13 @@ export function buildDodgemsPlot(
   // RiPika's parked car already say "this is a ride, come in" without one.
 
   // --- the fake wooden tree -------------------------------------------------
-  const tree = buildStaticTree(rng);
+  const { tree, plinth: plinthMesh, trunk: trunkMesh } = buildStaticTree(rng);
   tree.position.y = deck;
   root.add(tree);
+  // The plinth and the trunk, each round (#891). The canopy is leaves, over
+  // her head, and is not solid.
+  collision.physics.solid(plinthMesh, 'hull', 'dodgems tree');
+  collision.physics.solid(trunkMesh, 'hull', 'dodgems tree');
   // Its yellow plinth, a step up from the rink, and the trunk standing on it
   // up to the top of the canopy: two solids, each to its own drawn top.
   {
@@ -291,6 +304,9 @@ export function buildDodgemsPlot(
   );
   parked.root.rotation.y = -gapAngle + 0.6;
   root.add(parked.root);
+  // The car's body round, its seat's back a box (#891); RiPika is soft.
+  collision.physics.solid(parked.solidParts.body, 'hull', 'dodgems car');
+  collision.physics.solid(parked.solidParts.seat, 'box', 'dodgems car');
   // The car's tub, to its rim, and its seat's high back behind the driver —
   // each its own solid (the driver is a person, and people are soft).
   {
@@ -358,7 +374,7 @@ export function buildDodgemsPlot(
  * pool, a leaf system and a bird, and none of that should be sitting in the
  * park's scene graph being updated every frame for a prop nobody can hit.
  */
-function buildStaticTree(rng: Rng): Group {
+function buildStaticTree(rng: Rng): { tree: Group; plinth: Mesh; trunk: Mesh } {
   const tree = new Group();
   tree.name = 'dodgems:fakeTree';
 
@@ -418,7 +434,7 @@ function buildStaticTree(rng: Rng): Group {
     canopy.add(apple);
   }
 
-  return tree;
+  return { tree, plinth, trunk };
 }
 
 /** Wraps an angle difference into (-π, π]. */

@@ -167,10 +167,12 @@ for (const kind of THIN_KINDS) {
       const was = body.feet.clone();
       const at = new Vector3();
       walk(s.centreX + ux * off, s.centreZ + uz * off, (2 * off) / WALK + 0.6, () => {
+        // Stood on the very solid, its drawn top lower than the old one's.
+        const standingOn = body.ground ? physics.infoOf(body.ground)?.what : undefined;
         for (let k = 1; k <= 8; k += 1) {
           at.lerpVectors(was, body.feet, k / 8);
           if (s.depthAt(at.x, at.z, at.y + KID_HEIGHT / 2) <= threshold) continue;
-          if (at.y >= s.topAt(at.x, at.z) - 0.1) outcome = 'onto';
+          if (at.y >= s.topAt(at.x, at.z) - 0.1 || standingOn === kind) outcome = 'onto';
           else {
             outcome = 'through';
             return true;
