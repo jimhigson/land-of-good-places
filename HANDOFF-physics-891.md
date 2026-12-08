@@ -71,14 +71,47 @@ slice (her walking on Rapier), and its preview grows at each milestone.
   lattice) and each has a solid capsule posed where it is, which she bumps
   into and which moves her out of its way when it walks into her
   (`movingSolid`; ~1 µs a body).
-- **The park's edge has one hole: the entrance gate** (`scripts/physics/
-  edge-walks.mts`, 360 bearings, seed 5, ground + boundary wall only): 8
-  bearings, 86°-93° (+Z, ~8 m), get out, 16 m past the edge to the bus stop.
-  Control (wall taken out): 360 of 360 out. The old engine held her in
-  there with the play bounds (an invisible limit). Re-run once the park
-  agent's entrance solids are merged; if the gate is still open, the old
-  limit becomes an invisible wall across it (same behaviour as today) —
-  say so to Jim when the preview goes out.
+- **The park's edge is a solid leash all the way round** (`Garden.ts`
+  `parkEdgeLeash`, undrawn, 3 m under the ground to 30 m over it; she flies
+  to 12). Today's play bounds made physical — **tell Jim when the preview
+  goes out** (an existing behaviour, not a new blocker). The drawn wall
+  alone left the gate open (7 of 360 bearings) and, on seed 5, a stair onto
+  its top where the railway fence runs beside it (13 more, 291-312°).
+  `edge-walks.mts` walks, jumps and flies from 360 bearings, measured over
+  the ground (`unplaceFromSphere`: up leans 25° out there): 0 of 1080 out;
+  control 1079. She never needs to be outside: the bus brings her in on a
+  ride and puts her down inside.
+- **A step is held to what she lands on** (`CharacterBody.move`): the
+  controller's step plus her rounded bottom riding up took her onto 0.75 m
+  blocks, the ferris rail (0.745) and out of the fountain over its rim's
+  round inside. Now a move that lifts her is held to the height of what
+  holds her up after it, against the floor she walked from, measured where
+  her body touches; a lift nothing holds up is not a step. Tallest step
+  0.630 m at every speed and frame rate (body-lab).
+- **Grounded means something under her.** Rapier calls a contact leaning up
+  by 0.001 ground; a wall stood on its own up leans that far towards anyone
+  further in (up turns with the planet), so she was grounded against outer
+  walls and could jump up their faces. Now only when her footing sweep (her
+  body 3 cm slimmer, so a wall's side is out of reach) finds a floor.
+- **The live game batches the park before the first frame**; solids are
+  built at the end of `World`'s constructor now (`physics.flush()`), before
+  `batchParkStatics` takes meshes out of their groups
+  (`batched-solids.mts`: 1295 before and after; control: 2 groups emptied,
+  11 shrunk).
+- **The built game loads Rapier's wasm as its own file** (vite.config.ts
+  `rapierWasmAsFilePlugin`): the compat package's 4.33 MB chunk broke the
+  precache limit, which is not to be raised. Verified in headless Chromium
+  on `vite preview`.
+- **Behaviour changes to list for Jim with the preview**: the edge leash;
+  the fountain (drawn basin floor 0.16 m, rim crest 1.27 m: she gets out by
+  jumping 24/24, in by jumping 6/24, never by walking — the old engine had
+  an undrawn wading floor at 0.70 m); reptile beds 0.16 m high, walkable
+  (were 3.1 m walls); hotel curved stairs' inner side is a curb with no
+  balustrade (she steps off it 8/8; old engine had an undrawn wall); she
+  climbs hotel furniture (chairs 0.45 → tables); the hotel rose arch's hoop
+  is drawn across the lane (art bug: solid as drawn, blocks the middle);
+  arcade south/east walls are undrawn and stay as two invisible cuboids;
+  the den doorway is open until the secret shelf moves as a solid (step 5).
 - Room leashes (`Collision.setPlayBounds`) do nothing on the body: walls
   hold her in a room. The camera still reads `playBounds` for its own leash.
 
@@ -131,10 +164,13 @@ src/physics/
 
 - Step 1: done (marches + control; player-walk). More instruments come with
   the checks in step 7.
-- Step 2: **five agents in parallel**, one area each, own worktree and
-  branch `feat/physics-891-{park,stalls,castle,hotel,rooms}` at
-  `.claude/worktrees/physics-891-<area>`, per the brief below. Merge each
-  into `feat/physics-891` when it reports; then run marches park-wide.
+- Step 2: **done — all five areas merged** (castle, stalls, park, hotel,
+  rooms; worktrees removed). Their probes, all passing on the merged
+  branch: `castle`, `stalls`, `open-park-ways`, `open-park-drawn`, `hotel`,
+  `rooms-doorways`, `fountain`, `edge-walks`, `player-walk`; each has a
+  control. Each area's own handoff is `HANDOFF-physics-891-<area>.md`.
+  Left from it: the ball-pit terrain scoop (below), the slide legs'
+  march numbers are the park's `open-park-drawn` (0 through).
 - Step 4 (part): every child of the crowd and every companion has a posed
   capsule (f82f2d91); she stops 1.21 m from a child's middle. Left: their
   own movement, the put-down (`dismount.ts`) and the nav lattice on physics
