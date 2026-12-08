@@ -145,19 +145,28 @@ if (CONTROL) {
   };
   for (const b of buildings) {
     for (const zone of b.zones) {
-      // The floor under the spot, as the old engine has it (a room's floor, the park's ground).
-      const y = w.building.surfaces.sample(zone.standX, zone.standZ, zone.y);
+      // The floor under the spot, as the physics world has it (a room's drawn
+      // floor, the park's ground) — the old sampler has no room floors left
+      // (#891: the Library's and the Reptile House's plates are gone), so it
+      // answered with the terrain far under the room and boxed nothing in.
+      const y = floorOrSampler(zone.standX, zone.standZ, zone.y);
       const half = 0.8;
       block(zone.standX + half, y, zone.standZ, 0.05, half + 0.05, 0);
       block(zone.standX - half, y, zone.standZ, 0.05, half + 0.05, 0);
       block(zone.standX, y, zone.standZ + half, half + 0.05, 0.05, 0);
       block(zone.standX, y, zone.standZ - half, half + 0.05, 0.05, 0);
     }
-    for (const band of b.bands) block(band.centreX, w.building.surfaces.sample(band.centreX, band.centreZ, band.y + 1) - 0.5, band.centreZ, band.halfAcross + 0.1, band.halfAlong + 0.1, band.yaw);
+    for (const band of b.bands) block(band.centreX, floorOrSampler(band.centreX, band.centreZ, band.y) - 0.5, band.centreZ, band.halfAcross + 0.1, band.halfAlong + 0.1, band.yaw);
   }
   physics.flush();
 }
 physics.stepWorld();
+
+/** {@link floorAt} from `guess`, or the old sampler's answer where the physics world has nothing under it. */
+function floorOrSampler(x: number, z: number, guess: number): number {
+  const floor = floorAt(x, z, guess);
+  return Number.isFinite(floor) ? floor : w.building.surfaces.sample(x, z, guess + 1);
+}
 
 function floorAt(x: number, z: number, guess: number): number {
   upFor(x, guess, z, up);
