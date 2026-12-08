@@ -3,6 +3,7 @@ import { SPACE_GARDEN, spaceAt } from './spaces';
 import { screenBasis3D, type ScreenBasis3D } from '../core/screenBasis';
 import { INDOOR_UP, tiltToSphere, upAt } from './terrain';
 import { headingTurn } from './headingTurn';
+import { GROUND_SPHERE_RADIUS } from '../core/constants';
 
 /**
  * **Which way is up, for a thing that might be indoors or out.**
@@ -31,6 +32,19 @@ import { headingTurn } from './headingTurn';
 export function upFor(x: number, y: number, z: number, target = new Vector3()): Vector3 {
   if (spaceAt(x, z) !== SPACE_GARDEN) return target.copy(INDOOR_UP);
   return upAt(x, y, z, target);
+}
+
+/**
+ * **How high a point stands along up** — the one measure of "how much higher"
+ * that agrees with {@link upFor}: out in the park, its distance from the
+ * planet's centre (less the planet's radius, so it reads like a height);
+ * indoors, its `y`. The difference of two of these is the rise a body climbs
+ * walking from one to the other, which is what a step is measured in.
+ */
+export function heightAlongUp(x: number, y: number, z: number): number {
+  if (spaceAt(x, z) !== SPACE_GARDEN) return y;
+  const cy = y + GROUND_SPHERE_RADIUS;
+  return Math.sqrt(x * x + cy * cy + z * z) - GROUND_SPHERE_RADIUS;
 }
 
 /** True when this world position is out in the park, where up leans. */
