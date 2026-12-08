@@ -1,15 +1,17 @@
 import type { CollisionWorld } from './Collision';
+import { KID_HEIGHT } from '../art/models/kidHeight';
+import { terrainHeight } from './terrain';
 
 /**
  * **Where a crowd steps off together** — the cosmetic riders beside her, never
- * her: she is put down by the one rule, `world/dismount.ts`'s `putDownSpot`,
+ * her: she is put down by the one rule, `world/dismount.ts`'s `putDown`,
  * inside `Player`.
  *
- * Its own file, with nothing but a type import, because the procgen invariant
- * suite imports it statically (`railRaceExitFitsTheParty`), and the put-down
- * rule reaches `NavGrid` and through it the park manifest: a static import of
- * that from `test/procgen/invariants.ts` would pin every seed to the default
- * park.
+ * Its own small file, importing nothing seeded (the terrain's shape and a
+ * child's height are constants), because the procgen invariant suite imports
+ * it statically (`railRaceExitFitsTheParty`): a static import of the park
+ * manifest from `test/procgen/invariants.ts` would pin every seed to the
+ * default park.
  */
 
 /** A spot somebody is already standing on, in world metres. */
@@ -26,7 +28,7 @@ export interface OccupiedSpot {
  * the geometry and none of them standing inside each other.
  *
  * Not the player's rule: she is put down by `world/dismount.ts`'s
- * `putDownSpot` (through `Player.endRide`), first, and passed in here in
+ * `putDown` (through `Player.endRide`), first, and passed in here in
  * `occupied`, so nobody can ever appear standing on top of her. A single-point
  * search asked three times
  * hands back the same answer three times, which is precisely wrong for a crowd,
@@ -36,6 +38,12 @@ export interface OccupiedSpot {
  * Bodies are placed in the order asked for, each one starting its own search
  * from a point fanned around `preferredX/Z`, so the result reads as a little
  * group gathered round a spot rather than a queue marching away from it.
+ *
+ * **They step off onto the park's ground**, as the Rail Race's racers do
+ * (`railRace/exitCrowd.ts` stands them on the terrain): a spot is clear when a
+ * child's body, dropped onto the floor within a step of the ground there, fits
+ * (`Physics.standingSpot`). The people standing about do not count — the
+ * racers are drawn, not solid — only the spots already given out here do.
  */
 export function resolveDismountGroup(
   collision: CollisionWorld,
@@ -47,6 +55,7 @@ export function resolveDismountGroup(
 ): { x: number; z: number }[] {
   const placed: OccupiedSpot[] = [...occupied];
   const out: { x: number; z: number }[] = [];
+  const body = { radius, height: KID_HEIGHT };
 
   // Fan the *starting guesses* around the exit rather than all searching from
   // its centre: three bodies spiralling out of one point find three spots in a
@@ -58,8 +67,8 @@ export function resolveDismountGroup(
     const seedZ = preferredZ + Math.sin(angle) * spread;
 
     const clear = (x: number, z: number): boolean =>
-      collision.isClearCircle(x, z, radius) &&
-      placed.every((o) => Math.hypot(x - o.x, z - o.z) >= radius + o.radius);
+      placed.every((o) => Math.hypot(x - o.x, z - o.z) >= radius + o.radius) &&
+      collision.physics.standingSpot(body, x, terrainHeight(x, z), z, 0, { people: false }) !== null;
 
     let spot: { x: number; z: number } | null = clear(seedX, seedZ)
       ? { x: seedX, z: seedZ }
@@ -84,7 +93,7 @@ export function resolveDismountGroup(
       }
     }
 
-    // Same contract as `putDownSpot`: say so loudly, hand back the best
+    // Same contract as `putDown`: say so loudly, hand back the best
     // guess, never drop a body on the floor. These are cosmetic characters, so
     // the worst case is two of them overlapping for a few seconds — never a
     // player stuck in anything.

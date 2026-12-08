@@ -57,7 +57,6 @@ import { BackSide, Box3, Mesh, type Object3D, Raycaster, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_CELL, NavGrid, MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
-import { feetSampler } from '../src/world/standing.ts';
 import { SHORTFALL_TOLERANCE } from '../src/entities/TapNavigator.ts';
 import { circleBoundary } from '../src/world/boundary.ts';
 import { HotelCinematic, MIN_SHOT_DISTANCE } from '../src/world/hotel/cinematic.ts';
@@ -140,6 +139,9 @@ import { TELEPORT_GAP } from '../src/entities/parade/trail.ts';
 import { ACCEPTANCE_SCOPE } from './lib/checkScope.mts';
 import { standingAt } from './lib/standable.mts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { PEOPLE_GROUPS, SKIN, type Collider } from '../src/physics/Physics.ts';
+import { drawnPieces } from '../src/physics/solids.ts';
+import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { BUILDING_STEP_UP } from '../src/core/constants.ts';
 import { hotelTowerFindings } from './lib/hotelTower.mts';
 import type { DoorFramePartRange } from '../src/art/models/doorFrames.ts';
@@ -5217,10 +5219,12 @@ process.stderr.write(
  * open. Here a spot counts only when her own body gets from it to that floor.
  *
  * **Her floor is what her feet stand on** (PR #722): the room's floor, or the
- * top of a solid under her hop (`feetSampler`), as she lands on it — nothing
- * marks a floor on a bed or a table any more. And her step is the engine's: she
- * walks up onto a solid within {@link BUILDING_STEP_UP} (a pet bed, an ottoman),
- * as onto a deck, so that is the step the floor is joined by.
+ * top of a solid under her hop, as she lands on it — nothing marks a floor on
+ * a bed or a table. And her step is her body's (#891): she walks up onto a
+ * solid within {@link BUILDING_STEP_UP} (a pet bed, an ottoman), so that is the
+ * step the floor is joined by. **Every question here is asked of the physics
+ * world her body lives in** (`Physics.standsClear`, `Physics.groundBelow`), and
+ * she is driven as `Game.tick` drives her: her update, then the world steps.
  */
 const WALK_STEP_UP = BUILDING_STEP_UP;
 const SWEEP = 0.1;
@@ -5246,6 +5250,7 @@ function driveBody(seconds: number, dx: number, dz: number, hop = false, stopWhe
     const input = { moveX, moveY, isDown: (key: string) => key === 'jump' && down, justPressed: (key: string) => key === 'jump' && pressed };
     trapClock += 1 / 60;
     trapBody.update({ dt: 1 / 60, elapsed: trapClock, input } as never);
+    collision.physics.step(1 / 60);
     frame += 1;
     if (stopWhen && frame % every === 0 && stopWhen()) return;
   }
@@ -5263,11 +5268,17 @@ function standBody(x: number, y: number, z: number): void {
   trapBody.launch(0);
   driveBody(0.2, 0, 0);
 }
-const bodyProbe = new Vector3();
+/** Her body, as the physics world is asked about it: her radius, her whole height. */
+const HER_SHAPE = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
+/** The collider of her own body, which every question about where she could be must look past. */
+const trapCollider = (trapBody as unknown as { body: CharacterBody }).body.collider;
+/**
+ * Does her body fit standing on a floor at `y`? Asked with her feet a skin over
+ * it, where her body rests on one (`Physics.floorBelow`), past herself and past
+ * the people standing about — they are not the room.
+ */
 function bodyClear(x: number, y: number, z: number): boolean {
-  bodyProbe.set(x, y, z);
-  // Her whole height, as `resolve` asks it: a rail at head height is in her way.
-  return collision.deepestSolidOverlap(bodyProbe, PLAYER_RADIUS, 0, undefined, KID_HEIGHT) <= 1e-3;
+  return collision.physics.standsClear(HER_SHAPE, x, y + SKIN, z, { exclude: trapCollider, people: false });
 }
 /** A body of her radius gets from `(ax, az)` to `(bx, bz)` at height `y` touching nothing solid. */
 function sweepClear(ax: number, az: number, bx: number, bz: number, y: number): boolean {
@@ -5279,8 +5290,13 @@ function sweepClear(ax: number, az: number, bx: number, bz: number, y: number): 
   return true;
 }
 const surfaceAt = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
-/** What her feet stand on: the walk surface, or a solid's top within a step (`feetSampler`, as `Player` stands). */
-const feetAt = feetSampler(surfaceAt, collision);
+/**
+ * What her feet stand on at `(x, z)`, reached from `y`: the first solid under a
+ * point a step over `y` (`Physics.groundBelow`) — a floor, or a top within a
+ * step, as her body steps onto it; `-Infinity` with nothing there.
+ */
+const feetAt = (x: number, z: number, y: number): number =>
+  collision.physics.groundBelow(x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP + 60, { exclude: trapCollider })?.y ?? -Infinity;
 
 /** One floor of one lattice cell: its centre, and the height she stands at there. */
 interface FloorCell {
@@ -5406,20 +5422,33 @@ const WALK_OUT_KEYS: readonly (readonly [number, number])[] = [
   [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1],
 ];
 const WALK_OUT_WAYS = WALK_OUT_KEYS.length;
-/** Can she walk out of `(x, y, z)` — the keys' eight ways, 3 s each, out as soon as she is on floor that walks out? */
+/** How often she presses jump on a hop out, seconds: down again as soon as she has landed from the last. */
+const HOP_OUT_EVERY = 0.5;
+/**
+ * Can she get out of `(x, y, z)` — the keys' eight ways, 3 s each, walking,
+ * then the same eight hopping all the way, out as soon as she is on floor
+ * that walks out? Returns the way (0-7 walks, 8-15 hops), or -1.
+ *
+ * **A hop is a way out** (#891). The old engine hopped her over anything
+ * knee-high on its own, so a walk was every way out a child had. Her body
+ * does not: a low wall is a jump, as in any game, and a pocket she can jump
+ * out of is somewhere she presses a button, not somewhere she is stuck.
+ */
 function walkOutOf(floor: WalkableFloor, x: number, y: number, z: number): number {
-  for (let w = 0; w < WALK_OUT_WAYS; w += 1) {
+  const isOut = (): boolean => floor.walksOut(trapBody.position.x, trapBody.position.y, trapBody.position.z);
+  for (let w = 0; w < 2 * WALK_OUT_WAYS; w += 1) {
     standBody(x, y, z);
     // Right and up on the keys, into the world along the camera's ground axes.
-    const [right, up] = WALK_OUT_KEYS[w]!;
+    const [right, up] = WALK_OUT_KEYS[w % WALK_OUT_WAYS]!;
     const dx = right * trapCamera.right.x + up * trapCamera.forward.x;
     const dz = right * trapCamera.right.z + up * trapCamera.forward.z;
     let out = false;
-    driveBody(WALK_OUT_SECONDS, dx, dz, false, () => {
-      out = floor.walksOut(trapBody.position.x, trapBody.position.y, trapBody.position.z);
-      return out;
-    });
-    if (out || floor.walksOut(trapBody.position.x, trapBody.position.y, trapBody.position.z)) return w;
+    if (w < WALK_OUT_WAYS) {
+      driveBody(WALK_OUT_SECONDS, dx, dz, false, () => (out = isOut()));
+    } else {
+      for (let t = 0; t < WALK_OUT_SECONDS && !out; t += HOP_OUT_EVERY) driveBody(HOP_OUT_EVERY, dx, dz, true, () => (out = isOut()));
+    }
+    if (out || isOut()) return w;
   }
   return -1;
 }
@@ -5448,6 +5477,29 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
   }
   return patches;
 }
+
+// **The people standing about, out of the world while her body measures the
+// rooms** (probes 32–34), and back after: everyone is solid (#891), so a guest
+// stood in the corridor stops her as a wall would — and a guest is not the
+// room. The same as `world/fountainHop.ts` does, by the one owner of who is a
+// person (`PEOPLE_GROUPS`); her own body stays.
+const peopleAway = (() => {
+  const physics = collision.physics;
+  physics.flush();
+  const people: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (c !== trapCollider && c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
+  });
+  for (const c of people) c.setEnabled(false);
+  physics.stepWorld();
+  process.stderr.write(`probes 32–34: ${people.length} people's bodies out of the world while her body measures the rooms\n`);
+  return {
+    restore(): void {
+      for (const c of people) c.setEnabled(true);
+      physics.stepWorld();
+    },
+  };
+})();
 
 // ---------------------------- 32. a hop gets her onto a café table, and every way off it is a way out
 /**
@@ -5571,31 +5623,31 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
     readonly edgeHops: number;
     readonly tries: number;
     readonly endedCut: number;
-    /** How many times, in all of it, a wedge let go of her (`Player`'s `WEDGE_SECONDS`). */
-    readonly rescued: number;
     readonly traps: string[];
+    /** Where each trap left her. */
+    readonly trapEnds: { readonly x: number; readonly z: number }[];
   }
   const localOf = (room: HotelRoom, x: number, y: number, z: number): string =>
     `(${(x - room.originX).toFixed(2)}, ${y.toFixed(2)}, ${(z - room.originZ).toFixed(2)})`;
-  /** Every way into `floor`'s pockets and off its tops; `near` keeps only the pockets within 3 m of a point. */
-  const attack = (floor: WalkableFloor, near: { x: number; z: number } | null): Attack => {
+  /** Every way into `floor`'s pockets and off its tops; `near` keeps only the pockets within `nearReach` m of a point. */
+  const attack = (floor: WalkableFloor, near: { x: number; z: number } | null, nearReach = 3): Attack => {
     const { room } = floor;
-    const cut = floor.cut.filter((cell) => !near || Math.hypot(cell.x - near.x, cell.z - near.z) < 3);
+    const cut = floor.cut.filter((cell) => !near || Math.hypot(cell.x - near.x, cell.z - near.z) < nearReach);
     // The pockets: connected patches of cut floor, one level each.
     const pockets = patchesOf(floor, cut, WALK_STEP_UP);
     let tries = 0;
     let endedCut = 0;
-    const rescuesAtStart = trapBody.wedgeRescues;
     const traps: string[] = [];
+    const trapEnds: { x: number; z: number }[] = [];
     const judge = (what: string): void => {
       tries += 1;
       const end = trapBody.position.clone();
       if (floor.walksOut(end.x, end.y, end.z)) return;
       endedCut += 1;
       if (walkOutOf(floor, end.x, end.y, end.z) >= 0) return;
-      bodyProbe.set(end.x, end.y, end.z);
-      const wedged = collision.deepestSolidOverlap(bodyProbe, PLAYER_RADIUS, 0);
-      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (overlapping a solid by ${wedged.toFixed(3)} m), and no walk of ${WALK_OUT_WAYS} ways gets her out`);
+      const clear = collision.physics.standsClear(HER_SHAPE, end.x, end.y, end.z, { exclude: trapCollider, people: false });
+      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (her body ${clear ? 'clear of' : 'touching'} every solid), and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
+      trapEnds.push({ x: end.x, z: end.z });
     };
     for (const pocket of pockets) {
       const cx = pocket.reduce((sum, cell) => sum + cell.x, 0) / pocket.length;
@@ -5623,7 +5675,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
     // Every furniture top she stands on, walked off eight ways: one cell of each
     // patch of floor raised above the way out's own, and under her hop.
     const raised = floor.out.filter(
-      (cell) => cell.y > floor.door.y + 0.2 && cell.y < floor.door.y + JUMP_APEX_HEIGHT && (!near || Math.hypot(cell.x - near.x, cell.z - near.z) < 3),
+      (cell) => cell.y > floor.door.y + 0.2 && cell.y < floor.door.y + JUMP_APEX_HEIGHT && (!near || Math.hypot(cell.x - near.x, cell.z - near.z) < nearReach),
     );
     const tops = patchesOf(floor, raised, 0.05);
     for (const top of tops) {
@@ -5644,7 +5696,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
     const outAt = new Set(floor.out.map((cell) => `${Math.round(cell.x * 100)},${Math.round(cell.z * 100)}`));
     let edgeHops = 0;
     for (const cell of floor.out) {
-      if (near && Math.hypot(cell.x - near.x, cell.z - near.z) >= 3) continue;
+      if (near && Math.hypot(cell.x - near.x, cell.z - near.z) >= nearReach) continue;
       for (let dx = -1; dx <= 1; dx += 1) {
         for (let dz = -1; dz <= 1; dz += 1) {
           if (dx === 0 && dz === 0) continue;
@@ -5658,34 +5710,48 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
         }
       }
     }
-    return { pockets: pockets.length, cells: cut.length, tops: tops.length, edgeHops, tries, endedCut, rescued: trapBody.wedgeRescues - rescuesAtStart, traps };
+    return { pockets: pockets.length, cells: cut.length, tops: tops.length, edgeHops, tries, endedCut, traps, trapEnds };
   };
 
-  // CONTROL, before any room is read: a pen she hops into and cannot walk out of.
+  // CONTROL, before any room is read: a pen she hops into and cannot get out of.
   let controlled = false;
   const lobbyFloor = walkableFloor(LOBBY);
   if (typeof lobbyFloor === 'string') {
     problems.push(`probe 33 CONTROL could not run: ${lobbyFloor}`);
   } else {
-    const PEN_HALF = 1.2;
+    // Big enough inside that a hop over its wall comes down inside it: she runs
+    // at full speed within a fifth of a second (`PLAYER_ACCELERATION`) and a
+    // hop carries her five metres and more, so a pen a hop clears in one is a
+    // pen she is never in (#891: measured, a 2.4 m pen caught her 0 times in
+    // 287 tries, and the control "passed" on a trap elsewhere in the lobby).
+    const PEN_HALF = 2.5;
     const PEN_WALL = 0.15;
-    // Over her step (she walks up onto anything within one) and under her hop.
-    const PEN_TOP = 0.8;
-    // Open floor for it: a spot whose every cell within 2.5 m walks out, at the way out's own floor.
+    // Over all she can reach from the floor — her hop's apex and a step up
+    // onto whatever her feet meet there — so she cannot jump out, and under
+    // her reach from the block beside it, the one way in.
+    const PEN_TOP = JUMP_APEX_HEIGHT + BUILDING_STEP_UP + 0.1;
+    // The block: a step up from the floor, against the pen's -Z wall outside.
+    const BLOCK_TOP = 0.5; // a step, under BUILDING_STEP_UP: she walks up onto it
+    const BLOCK_HALF_X = 0.9;
+    const BLOCK_HALF_Z = 0.7;
+    // Open floor for it: a spot whose every cell under the pen, the block and
+    // half a metre round them walks out, at the way out's own floor.
+    const SIDE_CELLS = Math.ceil((PEN_HALF + 2 * PEN_WALL + 0.5) / NAV_CELL);
+    const BLOCK_CELLS = Math.ceil((PEN_HALF + 3 * PEN_WALL + 2 * BLOCK_HALF_Z + 0.5) / NAV_CELL);
     // flat-ok: the lobby is its own flat space off the sphere; a cell's floor against the way out's, in it
     const atDoorFloor = (cell: FloorCell): boolean => Math.abs(cell.y - lobbyFloor.door.y) < 0.05;
     const open = new Set(lobbyFloor.out.filter(atDoorFloor).map((cell) => `${cell.x.toFixed(2)},${cell.z.toFixed(2)}`));
     const spot = lobbyFloor.out.find((cell) => {
       if (!atDoorFloor(cell)) return false;
-      for (let dx = -5; dx <= 5; dx += 1) {
-        for (let dz = -5; dz <= 5; dz += 1) {
+      for (let dx = -SIDE_CELLS; dx <= SIDE_CELLS; dx += 1) {
+        for (let dz = -BLOCK_CELLS; dz <= SIDE_CELLS; dz += 1) {
           if (!open.has(`${(cell.x + dx * NAV_CELL).toFixed(2)},${(cell.z + dz * NAV_CELL).toFixed(2)}`)) return false;
         }
       }
       return true;
     });
     if (!spot) {
-      problems.push('probe 33 CONTROL could not run: no 5 m square of open floor in the lobby to stand the pen on');
+      problems.push(`probe 33 CONTROL could not run: no ${(2 * SIDE_CELLS * NAV_CELL).toFixed(1)} × ${((SIDE_CELLS + BLOCK_CELLS) * NAV_CELL).toFixed(1)} m of open floor in the lobby to stand the pen and its block on`);
     } else {
       const c = PEN_HALF + PEN_WALL;
       const pen = [
@@ -5694,20 +5760,43 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
         collision.addWall(spot.x + c, spot.z + c, spot.x - c, spot.z + c, PEN_WALL, PEN_TOP, false, true),
         collision.addWall(spot.x - c, spot.z + c, spot.x - c, spot.z - c, PEN_WALL, PEN_TOP, false, true),
       ];
+      // The same four walls in the world her body lives in (#891): the
+      // lattice's walls above make the pen a pocket to the router, these
+      // make it one to her.
+      const R = collision.physics.R;
+      const penY = spot.y + PEN_TOP / 2;
+      // `addWall`'s thickness is a half-width, so the solids' half-extents are it.
+      const penHalf = c + PEN_WALL;
+      const penSolids = [
+        R.ColliderDesc.cuboid(penHalf, PEN_TOP / 2, PEN_WALL).setTranslation(spot.x, penY, spot.z - c),
+        R.ColliderDesc.cuboid(penHalf, PEN_TOP / 2, PEN_WALL).setTranslation(spot.x, penY, spot.z + c),
+        R.ColliderDesc.cuboid(PEN_WALL, PEN_TOP / 2, penHalf).setTranslation(spot.x - c, penY, spot.z),
+        R.ColliderDesc.cuboid(PEN_WALL, PEN_TOP / 2, penHalf).setTranslation(spot.x + c, penY, spot.z),
+      ].map((desc) => collision.physics.addStatic(desc, 'probe 33 control pen'));
+      // The block, in both worlds: the router's top to walk up onto, her body's floor.
+      const blockZ = spot.z - c - PEN_WALL - BLOCK_HALF_Z;
+      const block = collision.addBox(spot.x, blockZ, BLOCK_HALF_X, BLOCK_HALF_Z, 0, 0, spot.y + BLOCK_TOP, false, true);
+      penSolids.push(collision.physics.addStatic(R.ColliderDesc.cuboid(BLOCK_HALF_X, BLOCK_TOP / 2, BLOCK_HALF_Z).setTranslation(spot.x, spot.y + BLOCK_TOP / 2, blockZ), 'probe 33 control block'));
+      collision.physics.stepWorld();
       const penned = walkableFloor(LOBBY);
-      const found = typeof penned === 'string' ? null : attack(penned, spot);
+      const found = typeof penned === 'string' ? null : attack(penned, { x: spot.x, z: spot.z }, PEN_HALF + 1);
+      // Only a trap inside the pen is the control's: one elsewhere in the lobby is the rooms' business, below.
+      const inPen = found ? found.trapEnds.filter((end) => Math.abs(end.x - spot.x) < c && Math.abs(end.z - spot.z) < c).length : 0;
       for (const wall of pen) collision.removeWall(wall);
-      if (!found || found.traps.length === 0) {
+      collision.removeBox(block);
+      for (const solid of penSolids) collision.physics.remove(solid);
+      collision.physics.stepWorld();
+      if (!found || inPen === 0) {
         problems.push(
-          `probe 33 CONTROL FAILED: a pen of ${PEN_TOP} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)} ` +
-            `came back with ${found ? `${found.pockets} pocket(s), ${found.tries} tries, ${found.endedCut} ending in it, no trap` : 'no floor measured'} — ` +
+          `probe 33 CONTROL FAILED: a pen of ${PEN_TOP.toFixed(2)} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)}, a ${BLOCK_TOP} m block outside its -Z wall, ` +
+            `came back with ${found ? `${found.pockets} pocket(s), ${found.tries} tries, ${found.endedCut} ending in it, no trap in the pen (${found.traps.length} elsewhere)` : 'no floor measured'} — ` +
             'the instrument cannot see a trap it was handed, so nothing it says about the rooms means anything',
         );
       } else {
         controlled = true;
         process.stderr.write(
-          `probe 33 control: a pen of ${PEN_TOP} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)} — ` +
-            `${found.pockets} pocket, ${found.tries} tries, ${found.traps.length} trapped her (e.g. ${found.traps[0]})\n`,
+          `probe 33 control: a pen of ${PEN_TOP.toFixed(2)} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)}, a ${BLOCK_TOP} m block outside its -Z wall to hop in from — ` +
+            `${found.pockets} pocket, ${found.tries} tries, ${inPen} trapped her in the pen (e.g. ${found.traps[0]})\n`,
         );
       }
     }
@@ -5725,7 +5814,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       trapSummaries.push(
         `${room.space}: ${found.pockets} pocket(s) of floor she cannot walk out of (${(found.cells * NAV_CELL * NAV_CELL).toFixed(2)} m²), ` +
           `${found.tops} top(s) to walk off, ${found.edgeHops} hop(s) at its edges; ${found.tries} tries, ${found.endedCut} ended off the floor that walks out, ` +
-          `a wedge let go of her ${found.rescued} time(s), ${found.traps.length} trapped her`,
+          `${found.traps.length} trapped her`,
       );
       if (found.traps.length > 0) {
         problems.push(
@@ -5740,7 +5829,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
     `probe 33 pockets — ${controlled ? `${trapSummaries.length} room(s) attacked` : 'ASSERTS NOTHING: the control failed'}:\n` +
       trapSummaries.map((line) => `    ${line}\n`).join('') +
       '    (a pocket is aimed at only where a body fits at a lattice cell\'s centre; a nook narrower than that is reached ' +
-      'only by the walks aimed at its neighbours, and a wedge there lets go of her — `Player`\'s WEDGE_SECONDS)\n',
+      'only by the walks aimed at its neighbours and the hops at every edge)\n',
   );
 }
 
@@ -5761,9 +5850,12 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
  *   out (onto the plinth, as the review did), on five bearings across the open
  *   side, ±30° (the wall is behind it, and the gaps between plinths are
  *   narrower than she is), the stick held toward the axis for 2 s;
- * - on **every frame** her feet are under the pet's top by more than the jump's
- *   grace, her centre keeps her radius clear of the pet, less 2 cm for the
- *   solver's give;
+ * - on **every frame**, no point of the pet as drawn is inside her body (her
+ *   capsule, `PLAYER_RADIUS` round, feet to `KID_HEIGHT`) by more than 2 cm
+ *   for the solver's give. Her body stops against the statue's collider, which
+ *   follows the drawing (#891), so the pet's widest reach is not where she is
+ *   stopped on a side it does not reach to — what is asked is whether the
+ *   drawing is ever inside her;
  * - **every hop ends somewhere she can walk away from**: at a statue, and
  *   **into every gap between two statues**, from its mouth — walked up to it,
  *   then a hop with the stick held on into it, straight and ±15°. The re-review
@@ -5787,7 +5879,20 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
   const STATUE_PREFIX = 'hotel.petStatue.';
   const GIVE = 0.02;
   const corridorShell = hotel.hotelRoot.children.find((child) => child.name === `hotel:${CORRIDOR.space}`);
-  const statues: { kind: string; x: number; z: number; reach: number; top: number }[] = [];
+  const statues: { kind: string; x: number; z: number; reach: number; top: number; points: Vector3[] }[] = [];
+  /**
+   * The pet's own drawn vertices, in the world: what must never be inside her.
+   * The pieces a solid is made from (`drawnPieces`, the one owner): the body as
+   * drawn, without its ink outline, which is a line round the drawing.
+   */
+  const drawnPoints = (figure: Object3D): Vector3[] => {
+    const points: Vector3[] = [];
+    for (const { geometry, matrix } of drawnPieces(figure)) {
+      const position = geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) points.push(new Vector3().fromBufferAttribute(position, i).applyMatrix4(matrix));
+    }
+    return points;
+  };
   corridorShell?.updateMatrixWorld(true);
   corridorShell?.traverse((object) => {
     if (!object.name.startsWith(STATUE_PREFIX)) return;
@@ -5800,6 +5905,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       z: at.z,
       reach: visibleReachXZ(figure),
       top: figure.position.y + visibleBounds(figure).top,
+      points: drawnPoints(figure),
     });
   });
   if (statues.length !== PET_KINDS.length) {
@@ -5820,7 +5926,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       judged += 1;
       const { x, y, z } = trapBody.position.clone();
       if (corridorFloor.walksOut(x, y, z) || walkOutOf(corridorFloor, x, y, z) >= 0) return;
-      stranded.push(`${what} leaves her at /spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}, and no walk of ${WALK_OUT_WAYS} ways gets her out`);
+      stranded.push(`${what} leaves her at /spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}, and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
     };
     const bearings = [-30, -15, 0, 15, 30].map((degrees) => (degrees * Math.PI) / 180);
     const marches = [
@@ -5829,10 +5935,21 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
     ] as const;
     /** Where {@link march}'s closest frame had her, as a link that stands her there. */
     let closestAt = '';
+    /** The march's worst frame for the drawing: how far a drawn point came inside her body, how many did, and where she was. */
+    let deepest = -Infinity;
+    let deepestCount = 0;
+    let deepestAt = '';
+    /** How far inside her capsule `point` is (positive inside), her feet at `feet`. */
+    const into = (point: Vector3, feet: Vector3): number => {
+      const low = feet.y + PLAYER_RADIUS;
+      const high = feet.y + KID_HEIGHT - PLAYER_RADIUS;
+      const y = Math.min(high, Math.max(low, point.y)); // flat-ok: the hotel corridor is its own flat space off the sphere; her capsule stands along +y
+      return PLAYER_RADIUS - Math.hypot(point.x - feet.x, point.y - y, point.z - feet.z);
+    };
     /** One march at (`tx`, `tz`) from `from` m out along `bearing`: the closest her centre came on any frame her feet were under `under`. */
     /** Marches whose start was not where she was stood: something was there, so the march is not the one described. */
     const misplaced: string[] = [];
-    const march = (tx: number, tz: number, bearing: number, from: number, hop: boolean, under: number): number => {
+    const march = (tx: number, tz: number, bearing: number, from: number, hop: boolean, under: number, drawn: readonly Vector3[] = []): number => {
       const startX = tx + Math.sin(bearing) * from;
       const startZ = tz + Math.cos(bearing) * from;
       standBody(startX, 0, startZ);
@@ -5842,12 +5959,27 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       }
       let closest = Infinity;
       closestAt = 'never under';
+      deepest = -Infinity;
+      deepestCount = 0;
+      deepestAt = 'never';
       const look = (): boolean => {
         const gap = Math.hypot(trapBody.position.x - tx, trapBody.position.z - tz);
-        if (trapBody.position.y < under && gap < closest) {
+        const { x, y, z } = trapBody.position;
+        if (y < under && gap < closest) {
           closest = gap;
-          const { x, y, z } = trapBody.position;
           closestAt = `/spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;
+        }
+        let worst = -Infinity;
+        let count = 0;
+        for (const point of drawn) {
+          const depth = into(point, trapBody.position);
+          if (depth > GIVE) count += 1;
+          if (depth > worst) worst = depth;
+        }
+        if (worst > deepest) {
+          deepest = worst;
+          deepestCount = count;
+          deepestAt = `/spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;
         }
         return false;
       };
@@ -5882,21 +6014,20 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
     let worstLine = 'none';
     let counted = 0;
     for (const statue of statues) {
-      const keep = statue.reach + PLAYER_RADIUS;
       for (const bearing of bearings) {
         for (const { how, from, hop } of marches) {
           counted += 1;
-          const closest = march(statue.x, statue.z, bearing, from, hop, statue.top - JUMP_CLEARANCE_GRACE);
-          const margin = closest - keep;
+          const closest = march(statue.x, statue.z, bearing, from, hop, statue.top - JUMP_CLEARANCE_GRACE, statue.points);
+          const margin = -deepest;
           const line =
             `she ${how} at the ${statue.kind} statue from ${from} m out on a bearing of ${((bearing * 180) / Math.PI).toFixed(0)}° ` +
-            `and comes within ${closest.toFixed(3)} m of its axis, against its reach ${statue.reach.toFixed(3)} m and her radius ` +
-            `${PLAYER_RADIUS} m (${(margin * 100).toFixed(1)} cm)`;
+            `and comes within ${closest.toFixed(3)} m of its axis; the pet's drawing comes ${(deepest * 100).toFixed(1)} cm into her body ` +
+            `at worst (${deepestCount} of its ${statue.points.length} drawn points past the ${GIVE * 100} cm give)`;
           if (margin < worstMargin) {
             worstMargin = margin;
             worstLine = line;
           }
-          if (margin < -GIVE) inside.push(`${line} — inside the ${statue.kind}, at ${closestAt}`);
+          if (deepest > GIVE) inside.push(`${line} — inside the ${statue.kind}, at ${deepestAt}`);
           if (hop) {
             driveBody(0.5, 0, 0);
             walksAway(`a hop at the ${statue.kind} statue from ${from} m out on a bearing of ${((bearing * 180) / Math.PI).toFixed(0)}°`);
@@ -5918,8 +6049,7 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
       // the row each way until a body of no size meets something solid.
       let half = 0;
       for (; half < 3; half += 0.005) {
-        bodyProbe.set(midX + half, 0.1, midZ);
-        if (collision.deepestSolidOverlap(bodyProbe, 0, 0) > 0) break;
+        if (!collision.physics.standsClear({ radius: 0.005, height: 0.02 }, midX + half, 0.1, midZ, { exclude: trapCollider, people: false })) break;
       }
       narrowest = Math.min(narrowest, 2 * half);
       for (const lean of [-15, 0, 15].map((degrees) => (degrees * Math.PI) / 180)) {
@@ -5967,6 +6097,9 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
     );
   }
 }
+
+// The people back, now her body has measured the rooms without them.
+peopleAway.restore();
 
 // ----------------------------------------------------------------- report
 

@@ -8,8 +8,6 @@ import { InputSystem, PointerControls } from './core/input';
 import { isTouchDevice } from './core/device';
 import {
   CAMERA_ZOOM_STEP,
-  PLAYER_LONGEST_STEP,
-  PLAYER_RADIUS,
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
@@ -39,7 +37,6 @@ import {
   WornJetpack,
   WornKeychain,
 } from './entities';
-import { JUMP_APEX_HEIGHT } from './entities/Player';
 import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
@@ -507,29 +504,11 @@ export class Game {
     this.addSystem(this.heldBalloons);
 
     // The map a tapped walk is routed on (ORDER-OF-WORK 1.0). Built here, after
-    // `World`, because it bakes the *finished* collision world — everything
-    // solid is registered by the time World's constructor returns, and nothing
-    // is added afterwards. It does no work at all until the first walk asks for
-    // a route, and `CollisionWorld.revision` covers us if that ever stops being
-    // true. `PLAYER_RADIUS` and `JUMP_APEX_HEIGHT` are the player's own numbers
-    // rather than a second set: the lattice has to agree with the resolver
-    // about where she fits and with the auto-hop about which walls she clears.
-    // Before the lattice is ever baked, and for the same reason it is built
-    // here: the collision world is finished, so this is the one moment the
-    // whole park can be checked at once. It refuses to let a wall exist that
-    // the route planner would hop and the flight would not clear — the exact
-    // shape of bug that stranded a six-year-old against the 1.4 m wall at
-    // [3, 19] → [-4, 20]. See `Collision.checkHoppableColliders`.
-    this.world.collision.checkHoppableColliders(PLAYER_RADIUS, JUMP_APEX_HEIGHT);
-    // And, in the same breath and for the same reason: that the sub-steps her
-    // movement is cut into are still short enough for the thinnest thing the
-    // park has grown. See `Collision.checkSubstepBudget` — this is the guard
-    // on the P1 where a stuttering frame walked her clean through a wall.
-    this.world.collision.checkSubstepBudget(PLAYER_RADIUS, PLAYER_LONGEST_STEP);
-
-    // Her own lattice — the stairs, the bridges, and every solid she can step
-    // up onto — from its one owner, which `check:hotel` builds too, and whose
-    // windows the put-down rule floods (`world/dismount.ts`).
+    // `World`, because it bakes the *finished* park — everything solid is
+    // built by the time World's constructor returns. It does no work at all
+    // until the first walk asks for a route. Her own lattice — the stairs,
+    // the bridges, and every solid she can step up onto — from its one owner,
+    // which `check:hotel` builds too.
     this.navGrid = playerNavGrid(this.world);
     // Her lattice is kept laid over the space she is in, ahead of anything
     // asked of it — behind the cat bus first, then on entering each space.
@@ -2757,7 +2736,7 @@ export class Game {
       `x ${this.player.position.x.toFixed(1)} z ${this.player.position.z.toFixed(1)}`,
       `zoom ${this.camera.zoom.toFixed(2)}`,
       `night ${this.world.dayNight.nightFactor.toFixed(2)}`,
-      `colliders ${this.world.collision.colliderCount}`,
+      `colliders ${this.world.physics.colliderCount}`,
     ]);
   }
 

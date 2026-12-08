@@ -1,175 +1,135 @@
 /**
- * **Can a child be sent into the fountain, and can she get out, and is she
- * left alone when she is only walking past?** Measured on one built park.
+ * **Can a child get into the fountain, can she get out, and is she left alone
+ * when she is only walking past?** Measured on one built park, by her body.
  *
  * The one owner of the question. `test/procgen`'s `aTapOnTheFountainWadesIn`
  * asks it of every supported park, on the park that suite has already built,
  * and `scripts/check-fountain-hop.mts` asks it of whatever park its process
- * builds. The script's header has the full account of the four mechanisms this
- * guards and how each was proved red.
+ * builds.
+ *
+ * The fountain is drawn as a basin (its floor 0.16 m up) inside a wall and a
+ * rim whose crest stands 1.27 m over the plaza, and her body stands on what is
+ * drawn. So getting in is a jump, as Jim asked of it (29 August 2026: *"make
+ * the fountain wall hoppable"*), and so is getting out; walking up to it, the
+ * wall stops her. Each clause walks her body (`CharacterBody`, her size and
+ * her rules) at the rim on {@link BEARINGS} bearings — once just walking, once
+ * jumping whenever she lands — and counts who ends up on the other side.
+ *
+ * The people standing about (everyone in `PEOPLE_GROUPS`: the crowd, her
+ * companions, her own body if she has one yet) are taken out of the world while
+ * it measures and put back after: they are not what is measured, and a child
+ * of the crowd on the plaza would stop a walk for a reason that is not the
+ * fountain.
  *
  * It returns every clause with its verdict, so a passing run can still say
  * what it measured (the numbers are in the text of each clause).
  */
+import { Vector3 } from 'three';
 import type { CollisionWorld } from './Collision';
-import { MAX_AUTO_HOP_HEIGHT, autoHopClears } from './Collision';
 import { BOWL_RADIUS, type Fountain } from './Fountain';
-import { MAX_ROUTE_WAYPOINTS, NavGrid } from './NavGrid';
-import { PLAYER_RADIUS } from '../core/constants';
-import { JUMP_APEX_HEIGHT } from '../entities/Player';
+import { JUMP_SPEED, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../core/constants';
+import { KID_HEIGHT } from '../art/models/kidHeight';
+import { CharacterBody } from '../physics/CharacterBody';
+import { PEOPLE_GROUPS, type Collider } from '../physics/Physics';
+import { terrainHeight } from './terrain';
 
 export interface FountainHopClause {
   readonly ok: boolean;
   readonly what: string;
 }
 
+/** How many bearings round the rim each walk is tried on. */
+const BEARINGS = 24;
+/** How long each walk at the rim lasts, seconds: time enough for a run-up, a few jumps, and to cross the basin. */
+const WALK_SECONDS = 5;
+const DT = 1 / 60;
+/** What a walk is: past the water's edge by this much, metres, either way. */
+const CROSSED = 0.3;
+
 export function measureFountainHop(
   fountain: Fountain,
   collision: CollisionWorld,
-  /** The ground as the player's own sampler answers it (`HeadlessPark.sample`). */
-  parkSample: (x: number, z: number, y: number) => number,
+  /** The walk sampler (`HeadlessPark.sample`): unused — her body stands on what is drawn. Transitional (#891). */
+  _parkSample: (x: number, z: number, y: number) => number,
 ): FountainHopClause[] {
   const clauses: FountainHopClause[] = [];
   const check = (ok: boolean, what: string): void => {
     clauses.push({ ok, what });
   };
+  const physics = collision.physics;
+  physics.flush();
+  const centre = fountain.centre;
+  const rim = fountain.rimRadius;
+  // In the water: the ring between the fountain's solid middle (the bowl, at
+  // her shoulders) and the rim, which is where a wading child stands.
+  const inWater = (BOWL_RADIUS + PLAYER_RADIUS + 0.35 + (rim - 0.3 - PLAYER_RADIUS - 0.1)) / 2;
+  const outside = rim + 2.5;
 
-  const sample = (x: number, z: number, y: number): number => fountain.groundLevel(x, z, parkSample(x, z, y));
-  const navGrid = new NavGrid(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT);
-  const out = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
+  // The people, out of the way for the measurement and back afterwards.
+  const people: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
+  });
+  for (const c of people) c.setEnabled(false);
+  physics.stepWorld();
+  const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'fountain hop');
+  const direction = new Vector3();
 
-  const centreX = fountain.centre.x;
-  const centreZ = fountain.centre.z;
-  const waterRadius = fountain.rimRadius - 0.3;
-
-  interface Route {
-    reached: boolean;
-    endY: number;
-    /** How near the fountain's centre the walk ever passes. */
-    closest: number;
-  }
-
-  const plan = (ax: number, az: number, bx: number, bz: number): Route => {
-    const count = navGrid.findRoute(ax, az, sample(ax, az, 500), bx, bz, sample(bx, bz, 500), sample, out);
-    let closest = Math.hypot(ax - centreX, az - centreZ);
-    let px = ax;
-    let pz = az;
-    for (let i = 0; i < count; i += 1) {
-      const x = out[i * 2] ?? 0;
-      const z = out[i * 2 + 1] ?? 0;
-      // Sampled along each leg, not just at its ends: a straight line between
-      // two points outside the rim can still pass straight through the water.
-      const steps = Math.max(1, Math.ceil(Math.hypot(x - px, z - pz) / 0.25));
-      for (let s = 0; s <= steps; s += 1) {
-        const t = s / steps;
-        closest = Math.min(closest, Math.hypot(px + (x - px) * t - centreX, pz + (z - pz) * t - centreZ));
-      }
-      px = x;
-      pz = z;
+  /** Her body stood on whatever is under `(r, bearing)` from the fountain's centre. */
+  const standAt = (r: number, bearing: number): boolean => {
+    const x = centre.x + Math.cos(bearing) * r;
+    const z = centre.z + Math.sin(bearing) * r;
+    const floor = body.floorBelow(x, terrainHeight(x, z) + 3, z, 6);
+    if (!floor) return false;
+    body.place(floor.x, floor.y, floor.z);
+    return true;
+  };
+  /** Walks her from `fromR` towards `toR` along `bearing`, jumping whenever she lands if `jump`; where she ends, from the centre. */
+  const walk = (fromR: number, toR: number, bearing: number, jump: boolean): number => {
+    if (!standAt(fromR, bearing)) return fromR;
+    direction.set(Math.cos(bearing), 0, Math.sin(bearing)).multiplyScalar(Math.sign(toR - fromR) * PLAYER_MAX_SPEED);
+    for (let t = 0; t < WALK_SECONDS; t += DT) {
+      body.velocity.copy(direction);
+      if (jump && body.supported && body.vUp <= 0) body.vUp = JUMP_SPEED;
+      body.move(DT);
+      physics.step(DT);
     }
-    return { reached: navGrid.lastRouteReachedGoal, endY: navGrid.lastRouteEndY, closest };
+    return Math.hypot(body.feet.x - centre.x, body.feet.z - centre.z);
   };
 
-  // ------------------------------------------------- 1. the flag is not inert
-
-  let rimSegments = 0;
-  let rimHoppable = 0;
-  let tallestRimTop = 0;
-  // The hop is planned on each segment's own height above the plaza
-  // (`hopHeight`) — its top is a place in the world since the engine rework,
-  // the crest a child can land on, and says nothing about how tall the rim is.
-  collision.forEachWall((x1, z1, x2, z2, _half, _top, autoHoppable, _base, _stamped, _absolute, hopHeight) => {
-    // The rim by its geometry rather than by a count typed in here: both ends
-    // of a rim segment stand on the rim circle, at the fountain's own radius.
-    const onRim = (x: number, z: number): boolean => Math.abs(Math.hypot(x - centreX, z - centreZ) - fountain.rimRadius) < 0.05;
-    if (!onRim(x1, z1) || !onRim(x2, z2)) return;
-    rimSegments += 1;
-    tallestRimTop = Math.max(tallestRimTop, hopHeight);
-    if (autoHoppable && autoHopClears(hopHeight, JUMP_APEX_HEIGHT)) rimHoppable += 1;
-  });
-  check(rimSegments > 0, `the fountain rim is registered as walls (${rimSegments} segments)`);
-  check(
-    rimHoppable === rimSegments,
-    `every rim segment is hoppable, and the hop predicate agrees ` +
-      `(${rimHoppable}/${rimSegments}; tallest top ${tallestRimTop.toFixed(2)} m against ` +
-      `MAX_AUTO_HOP_HEIGHT ${MAX_AUTO_HOP_HEIGHT.toFixed(2)} m)`,
-  );
-
-  // ------------------------------------------- 2. a tap on the water gets there
-
-  // **The open water** — the ring between the fountain's solid middle (the
-  // bowl, `BOWL_RADIUS`, which a wading child is held off at her shoulders) and
-  // the rim. The middle used to be a ghost, so a tap there walked her into the
-  // column; it is solid now, and a tap on it ends beside it like a tap on any
-  // other solid.
-  const innerWater = BOWL_RADIUS + PLAYER_RADIUS + 0.35;
-  const outerWater = waterRadius - PLAYER_RADIUS - 0.1;
-  const midWater = (innerWater + outerWater) / 2;
-  const outsideX = centreX;
-  const outsideZ = centreZ + fountain.rimRadius + 4;
-  const tapX = centreX;
-  const tapZ = centreZ + midWater;
-  const inbound = plan(outsideX, outsideZ, tapX, tapZ);
-  check(inbound.reached, `a tap on the water routes into it rather than stopping at the rim (reached=${inbound.reached})`);
-  const wading = sample(tapX, tapZ, 500);
-  check(
-    Math.abs(inbound.endY - wading) < 0.01,
-    `and the route ends on the wading surface, not on the paving outside ` +
-      `(ends at ${inbound.endY.toFixed(3)} m, water ${wading.toFixed(3)} m)`,
-  );
-
-  // ------------------------------- 2b. anywhere on the water, at its own height
-  // (See scripts/check-fountain-hop.mts for why one centre tap is luck: the
-  // wading surface is tilted, and the route must end at the water under the
-  // tap itself, at every phase of the 0.5 m lattice.)
-  let worstGap = 0;
-  let worstWhere = '';
-  let unreached = 0;
-  let goals = 0;
-  for (const ring of [innerWater, midWater, outerWater]) {
-    const around = 13;
-    for (let k = 0; k < around; k += 1) {
-      const bearing = (k / around) * Math.PI * 2 + ring;
-      const gx = centreX + Math.cos(bearing) * ring;
-      const gz = centreZ + Math.sin(bearing) * ring;
-      goals += 1;
-      const route = plan(outsideX, outsideZ, gx, gz);
-      if (!route.reached) {
-        unreached += 1;
-        continue;
-      }
-      const gap = Math.abs(route.endY - sample(gx, gz, 500));
-      if (gap > worstGap) {
-        worstGap = gap;
-        worstWhere = `(${gx.toFixed(2)}, ${gz.toFixed(2)})`;
-      }
+  try {
+    let walkedIn = 0;
+    let walkedOut = 0;
+    let jumpedIn = 0;
+    let jumpedOut = 0;
+    let unstood = 0;
+    for (let i = 0; i < BEARINGS; i += 1) {
+      const bearing = ((i + 0.5) / BEARINGS) * Math.PI * 2;
+      if (!standAt(outside, bearing) || !standAt(inWater, bearing)) unstood += 1;
+      if (walk(outside, 0, bearing, false) < rim - CROSSED) walkedIn += 1;
+      if (walk(inWater, outside, bearing, false) > rim + CROSSED) walkedOut += 1;
+      if (walk(outside, 0, bearing, true) < rim - CROSSED) jumpedIn += 1;
+      if (walk(inWater, outside, bearing, true) > rim + CROSSED) jumpedOut += 1;
     }
+    check(unstood === 0, `her body stands in the water and on the plaza on every bearing (${BEARINGS - unstood}/${BEARINGS})`);
+    check(
+      walkedIn === 0,
+      `walking past the fountain keeps her dry: walked at the rim from ${outside.toFixed(1)} m out, ` +
+        `${walkedIn}/${BEARINGS} bearings got into the water`,
+    );
+    check(
+      jumpedOut === BEARINGS,
+      `a child in the water gets out again, jumping — the basin is not a trap: ` +
+        `${jumpedOut}/${BEARINGS} bearings (walking alone, ${walkedOut}/${BEARINGS})`,
+    );
+    check(
+      jumpedIn > 0,
+      `a child on the plaza can jump into the water: ${jumpedIn}/${BEARINGS} bearings`,
+    );
+  } finally {
+    body.dispose();
+    for (const c of people) c.setEnabled(true);
+    physics.stepWorld();
   }
-  check(unreached === 0, `every tap across the basin is reached (${goals - unreached}/${goals})`);
-  check(
-    worstGap < 0.01,
-    `and every one ends at the height of the water under the tap itself ` +
-      `(worst gap ${(worstGap * 1000).toFixed(1)} mm at ${worstWhere || '-'}, over ${goals} taps)`,
-  );
-
-  // --------------------------------------------- 3. and she can get out again
-
-  const outbound = plan(tapX, tapZ, outsideX, outsideZ);
-  check(
-    outbound.reached,
-    `a child standing in the water can be routed back out of it — the basin is not a trap (reached=${outbound.reached})`,
-  );
-
-  // ----------------------------------- 4. but walking past is left well alone
-  // Straight across the plaza, the fountain squarely in the way. Going round
-  // is a few metres; cutting through the water would be shorter, and the whole
-  // point of the penalty is that she does not.
-  const across = plan(centreX, centreZ + fountain.rimRadius + 4, centreX, centreZ - fountain.rimRadius - 4);
-  check(
-    across.closest > waterRadius,
-    `walking past the fountain keeps out of the water rather than paddling through it ` +
-      `(closest approach ${across.closest.toFixed(2)} m, water edge ${waterRadius.toFixed(2)} m)`,
-  );
-
   return clauses;
 }

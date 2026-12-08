@@ -108,6 +108,9 @@ import { terrainHeight } from '../src/world/terrain.ts';
 import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
+import { SKIN } from '../src/physics/Physics.ts';
+import type { CharacterBody } from '../src/physics/CharacterBody.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import { createHat } from '../src/art/models/hats.ts';
 import { SNAKE_FACE_ROWS, SUNNY_FACE_EYE_ROW } from '../src/art/models/snakeFace.ts';
@@ -711,31 +714,53 @@ console.log('\nTORTOISE RIDE — on by the link, off by any input, onto clear fl
   const quiet = { justPressed: () => false, moveAmount: 0 };
   const frame = (input: { justPressed(a: string): boolean; moveAmount: number }): FrameContext =>
     ({ dt: 1 / 60, elapsed: 1, playerPosition: rider.position, frame: 1, input } as unknown as FrameContext);
+  // One frame as `Game.tick` runs it: the ride moves, then the world steps, so
+  // the tortoise's solid is where it is drawn when she is put down beside it.
+  const tick = (input: { justPressed(a: string): boolean; moveAmount: number }): void => {
+    house.update(frame(input));
+    collision.physics.step(1 / 60);
+  };
   const bayX = OX + TORTOISE_RIDE_PARK.x;
   const bayZ = OZ + TORTOISE_RIDE_PARK.z;
   const ride = (name: string, off: () => void): void => {
     say(house.requestTortoiseRide(), `${name}: /tortoise-ride boards`);
-    for (let i = 0; i < 70; i += 1) house.update(frame(quiet));
+    for (let i = 0; i < 70; i += 1) tick(quiet);
     say(rider.riding && house.playerOnTortoise && rider.position.y > 1, `  she is riding, ${rider.position.y.toFixed(2)} m up on the shell`); // flat-ok: the reptile house is its own flat space at x 600, floor y 0, off the sphere: 1 m over that floor is up on the shell
     say(collision.isClearCircle(bayX, bayZ, PLAYER_RADIUS), '  the bay is clear floor while the tortoise is out');
     // Twelve seconds in: out of the foyer, on the ring.
-    for (let i = 0; i < 12 * 60; i += 1) house.update(frame(quiet));
+    for (let i = 0; i < 12 * 60; i += 1) tick(quiet);
     const local = { x: rider.position.x - OX, z: rider.position.z - OZ };
     say(rider.riding && Math.hypot(local.x, local.z) < 9, `  mid-lap at (${local.x.toFixed(1)}, ${local.z.toFixed(1)}), still riding`);
     off();
     say(!rider.riding && !house.playerOnTortoise, '  one frame later she is off the shell and in control (Player.riding false)');
-    say(Math.abs(rider.position.y - REPTILE_HOUSE_FLOOR_Y) < 1e-6, `  on the floor (y ${rider.position.y.toFixed(2)})`);
-    say(collision.isClearCircle(rider.position.x, rider.position.z, PLAYER_RADIUS), `  on clear floor at hall (${(rider.position.x - OX).toFixed(1)}, ${(rider.position.z - OZ).toFixed(1)})`);
+    // On the floor as her body stands on one: her feet a controller's skin
+    // over it at most (`Physics.floorBelow` leaves them there), and her whole
+    // body clear of everything but herself (#891). Proved red 8 Dec 2026, seed
+    // 5: the put-down lifting her 0.05 m gave "on the floor (y 0.060)" x3; the
+    // tortoise's exit at its own middle with the put-down's search skipped gave
+    // "(y 1.456)" x3 — her body is pushed out of the shell onto it, which is
+    // why the floor clause is the one that sees it; and the clear clause asked
+    // without excluding her own capsule fails x3, so it can see a body.
+    say(
+      rider.position.y - REPTILE_HOUSE_FLOOR_Y >= -1e-6 && rider.position.y - REPTILE_HOUSE_FLOOR_Y <= SKIN + 1e-6,
+      `  on the floor (y ${rider.position.y.toFixed(3)}, within the ${SKIN} m skin)`,
+    );
+    say(
+      collision.physics.standsClear({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, rider.position.x, rider.position.y, rider.position.z, {
+        exclude: (rider as unknown as { body: CharacterBody }).body.collider,
+      }),
+      `  her body clear of everything at hall (${(rider.position.x - OX).toFixed(1)}, ${(rider.position.z - OZ).toFixed(1)})`,
+    );
     say(!house.tortoiseParked, '  the tortoise is still out');
-    for (let i = 0; i < 60 * 60 && !house.tortoiseParked; i += 1) house.update(frame(quiet));
+    for (let i = 0; i < 60 * 60 && !house.tortoiseParked; i += 1) tick(quiet);
     say(house.tortoiseParked && !collision.isClearCircle(bayX, bayZ, PLAYER_RADIUS), '  and plods home on its own: parked, bay solid again');
     say(!rider.riding, '  without picking her up again');
   };
-  ride('jump', () => house.update(frame({ justPressed: (a) => a === 'jump', moveAmount: 0 })));
-  ride('the stick', () => house.update(frame({ justPressed: () => false, moveAmount: 1 })));
+  ride('jump', () => tick({ justPressed: (a) => a === 'jump', moveAmount: 0 }));
+  ride('the stick', () => tick({ justPressed: () => false, moveAmount: 1 }));
   ride('a tap', () => {
     house.dismountTortoise();
-    house.update(frame(quiet));
+    tick(quiet);
   });
 }
 
