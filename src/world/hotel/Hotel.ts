@@ -234,6 +234,10 @@ export class Hotel implements GameSystem {
     // doorway left open and a short lobby wall behind it — the same "a metre
     // of hallway, then somewhere else entirely" trick as the castle facade.
     registerTowerCollision(collision, plot.x, plot.z, this.facadeYaw, tower.height);
+    // **The tower as drawn** (#891): every crystal, the porch and the recess
+    // round the door, as their own triangles — taken before the sliding
+    // doors join the group, because they move.
+    collision.physics.solid([...tower.root.children], 'mesh', 'hotel tower');
     this.fitOuterDoors();
 
     // ------------------------------------------------------------ the rooms
