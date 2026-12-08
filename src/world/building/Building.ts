@@ -2154,6 +2154,9 @@ export class Building implements GameSystem {
         this.finishRide(ride, player);
         return;
       }
+      // And what moves her over the coming step: the planet's pull, the air,
+      // and her own push if she is slow.
+      body.drive(dt);
     } else {
       ride.distance += SLIDE_SPEED * dt;
     }
