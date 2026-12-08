@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { castAndReceive, softMaterial } from './parts';
+import { markSolid } from './solidMarks';
 import { BALL_PIT_COUNT } from '../../core/constants';
 import { BALL_PIT_DEPTH, BALL_PIT_RADIUS, BALL_PIT_X, BALL_PIT_Z } from './layout';
 import { terrainHeight } from '../terrain';
@@ -151,6 +152,10 @@ export class BallPit {
       ),
     );
     floor.position.y = -BALL_PIT_DEPTH - 0.15;
+    // The pit's floor is the scooped ground `WalkSurfaces` has always had here
+    // (#891). The bowl's wall and the rim stand 0.6–0.9 m over the grass and
+    // were never solid — a child wades in over them — so they are left soft.
+    markSolid(floor, 'mesh', 'ball pit floor');
     this.group.add(floor);
 
     // Open-ended cylinder, drawn on both sides: you look into the bowl.

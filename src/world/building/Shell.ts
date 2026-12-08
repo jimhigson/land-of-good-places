@@ -86,6 +86,7 @@ import {
 import { SLIDE_PLAN } from '../slide/plan';
 import { liftCarFloorFootprint } from '../lift/LiftAlcove';
 import { CHUTE_ENVELOPE, SlideRide } from './SlideRide';
+import { markSolid, markSolidInstances } from './solidMarks';
 
 /** Decoration that takes light but is not worth a slot in the shadow pass. */
 function receiveOnly(mesh: Mesh): Mesh {
@@ -214,7 +215,8 @@ export class BuildingShell {
       this.floorGroups.push(floor);
       this.group.add(floor);
 
-      floor.add(buildDeck(plan, deck));
+      // The floor she stands on is the slab she sees (#891).
+      floor.add(markSolid(buildDeck(plan, deck), 'mesh', 'castle floor'));
 
       if (deck < plan.enclosedDecks) {
         // A plaza disc per *enclosed* floor, because each one now floats over
@@ -223,10 +225,12 @@ export class BuildingShell {
         // #455 — one for the roof garden too. See {@link buildInteriorPlaza}
         // for why the roof is now the exception.
         floor.add(buildInteriorPlaza());
-        floor.add(buildWalls(plan, deck, BUILDING_PARAPET));
-        floor.add(buildGlass(plan, deck));
-        floor.add(buildTrimBand(plan, deck));
-        floor.add(buildCornerPillars(plan));
+        // The storey's wall is solid to its ceiling as drawn: the painted
+        // stone, the glass over it and the trim band at the top (#891).
+        floor.add(markSolid(buildWalls(plan, deck, BUILDING_PARAPET), 'mesh', 'castle storey wall'));
+        floor.add(markSolid(buildGlass(plan, deck), 'mesh', 'castle storey wall'));
+        floor.add(markSolid(buildTrimBand(plan, deck), 'mesh', 'castle storey wall'));
+        floor.add(markSolidInstances(buildCornerPillars(plan), 'box', 'castle storey wall'));
         for (const mesh of buildWindows(plan, deck)) floor.add(mesh);
         const beams = buildCeilingBeams(deck);
         if (beams) floor.add(beams);
@@ -652,6 +656,9 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
     new Mesh(extrudePlan(shapes, ROOF_CRENEL_BASE), softMaterial(CASTLE_STONE, 0.78)),
   );
   lip.name = 'roof-parapet-lip';
+  // Solid as drawn (#891): the kerb, and every merlon on it a box of its own,
+  // so a crenel is the gap it is drawn as.
+  markSolid(lip, 'mesh', 'castle roof battlement');
 
   // Grouped under the name `check:castle` measures, because the question it
   // asks — *how high is the rail she looks over* — is answered by the merlons
@@ -661,13 +668,17 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
   parapet.name = 'roof-parapet';
   parapet.add(lip);
   parapet.add(
-    buildMerlons(
-      'roof-battlement',
-      // The merlon run keeps off the slide's gap and the lift's, the same two
-      // openings the kerb below it steps round — asked of `segmentsMinusGaps`
-      // rather than restated, so a moved doorway takes its merlons with it.
-      roofMerlonSlots(plan),
-      ROOF_CRENEL_BASE,
+    markSolidInstances(
+      buildMerlons(
+        'roof-battlement',
+        // The merlon run keeps off the slide's gap and the lift's, the same two
+        // openings the kerb below it steps round — asked of `segmentsMinusGaps`
+        // rather than restated, so a moved doorway takes its merlons with it.
+        roofMerlonSlots(plan),
+        ROOF_CRENEL_BASE,
+      ),
+      'box',
+      'castle roof battlement',
     ),
   );
   roof.add(parapet);
@@ -681,6 +692,19 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
   // floor you can now walk about on.
   const pavilion = buildRoofPavilion(1);
   pavilion.position.set(ROOF_PAVILION_X, 0, ROOF_PAVILION_Z);
+  // Solid as drawn (#891): the block a box, its pyramid roof and the mast and
+  // bobble on top hulls. Only this copy — the one on the facade's roof out in
+  // the park was never solid, and is reported rather than changed here.
+  for (const [name, shape] of [
+    ['roof-pavilion', 'box'],
+    ['roof-pavilion-roof', 'hull'],
+    ['roof-pavilion-mast', 'hull'],
+    ['roof-pavilion-bobble', 'hull'],
+  ] as const) {
+    const part = pavilion.getObjectByName(name);
+    if (!part) throw new Error(`Shell: the roof pavilion has no ${name}`);
+    markSolid(part, shape, 'roof pavilion');
+  }
   roof.add(pavilion);
 
   roof.add(buildSlideMouth(plan));
@@ -822,6 +846,7 @@ function buildRoofTurrets(): Group {
     bodyBelow: ROOF_CURTAIN_DROP,
     roofHeight: ROOF_TURRET_ROOF,
     withMast: false,
+    solidAs: 'roof turret',
   });
   group.name = 'roof-turrets';
   return group;
@@ -861,6 +886,8 @@ function buildRoofCurtainWalls(plan: ShellPlan): Mesh {
     softMaterial(CASTLE_STONE, 0.78),
   );
   wall.name = 'roof-curtain-wall';
+  // The battlement's own stone, carried on down (#891).
+  markSolid(wall, 'mesh', 'castle roof battlement');
   // Below everything, lit but never a caster: a shadow from an 18 m cliff falls
   // on nothing at all, and the shadow pass is already 57% of draw calls (#251).
   wall.castShadow = false;
@@ -1141,6 +1168,8 @@ function buildInteriorPlaza(): Group {
   const disc = new Mesh(new CircleGeometry(INTERIOR_PLAZA_RADIUS, 56), ground);
   disc.rotation.x = -Math.PI / 2;
   disc.receiveShadow = true;
+  // The ground off the plate, as `WalkSurfaces` has always had it (#891).
+  markSolid(disc, 'mesh', 'castle plaza');
   group.add(disc);
 
   // The cut edge, dropped far enough that the 38° camera never sees its bottom.
@@ -1212,8 +1241,10 @@ const ROSE_WINDOW_Y = CASTLE_DOOR_HEIGHT + DOOR_ARCH_RADIUS + 1.9;
  * `floorGroups`.
  */
 function buildCastle(plan: ShellPlan, group: Group): void {
-  group.add(buildPlinth(plan));
-  group.add(buildEntranceSteps());
+  // Solid as drawn (#891): what she stands on — the plinth where it shows
+  // above the hill, the steps up to the door, the courtyard floor through it.
+  group.add(markSolid(buildPlinth(plan), 'box', 'castle plinth'));
+  group.add(markSolidInstances(buildEntranceSteps(), 'box', 'castle entrance steps'));
   group.add(buildCourtyard(plan));
   group.add(buildCastleRoofGarden(plan));
   group.add(buildCastleWalls(plan));
@@ -1281,6 +1312,7 @@ function buildCastleWalls(plan: ShellPlan): Group {
     );
     mesh.name = name;
     mesh.position.y = fromY;
+    markSolid(mesh, 'mesh', 'castle curtain wall');
     group.add(mesh);
   };
 
@@ -1414,6 +1446,8 @@ function buildCruiserWindows(plan: ShellPlan): Group {
     stones.setMatrixAt(index, matrix);
   });
   stones.instanceMatrix.needsUpdate = true;
+  // The surround is the wall's own stone, standing proud of it (#891).
+  markSolidInstances(stones, 'box', 'castle curtain wall');
   group.add(stones);
 
   return group;
@@ -1441,6 +1475,7 @@ function buildCourtyard(plan: ShellPlan): Group {
     interiorMaterial(PALETTE.stonePinkLight, 0.85),
   );
   floor.name = 'castle-courtyard-floor';
+  markSolid(floor, 'box', 'castle courtyard floor');
   floor.position.y = -BUILDING_SLAB;
   floor.receiveShadow = true;
   floor.castShadow = false;
@@ -1530,6 +1565,7 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
   // top of the castle's stonework; a deck that fell into it would be measured
   // as the battlements. See `castleFabric.ts` for the afternoon that cost.
   deck.name = 'castle-roof-deck';
+  markSolid(deck, 'box', 'castle roof deck');
   deck.receiveShadow = true;
   deck.castShadow = false;
   deck.position.y = CASTLE_WALL_HEIGHT - BUILDING_SLAB;
@@ -1570,10 +1606,14 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
  * on.
  */
 function buildCrenellations(plan: ShellPlan): InstancedMesh {
-  return buildMerlons(
-    'crenellations',
-    rectangleMerlonSlots(outerX(plan), outerZ(plan), plan.halfX, plan.halfZ),
-    CASTLE_WALL_HEIGHT,
+  return markSolidInstances(
+    buildMerlons(
+      'crenellations',
+      rectangleMerlonSlots(outerX(plan), outerZ(plan), plan.halfX, plan.halfZ),
+      CASTLE_WALL_HEIGHT,
+    ),
+    'box',
+    'castle curtain wall',
   );
 }
 
@@ -1600,6 +1640,7 @@ function buildCornerTowers(plan: ShellPlan): Group {
     ],
     baseY: 0,
     bodyHeight: TOWER_HEIGHT,
+    solidAs: 'castle tower',
   });
   group.name = 'castle-towers';
   return group;
@@ -1629,6 +1670,9 @@ function buildEntranceArch(plan: ShellPlan): Group {
     ),
   );
   arch.name = 'entrance-arch-ring';
+  // The arch and its pillars are the doorway's stone (#891): the arch its own
+  // triangles, so the opening under it stays open.
+  markSolid(arch, 'mesh', 'castle entrance arch');
   arch.position.set(DOOR_CENTRE_X, CASTLE_DOOR_HEIGHT, oz + 0.05);
   group.add(arch);
 
@@ -1650,6 +1694,7 @@ function buildEntranceArch(plan: ShellPlan): Group {
     pillars.setMatrixAt(index, matrix);
   });
   pillars.instanceMatrix.needsUpdate = true;
+  markSolidInstances(pillars, 'hull', 'castle entrance arch');
   group.add(pillars);
 
   return group;
@@ -1809,6 +1854,8 @@ function buildInteriorPorch(plan: ShellPlan, parent: Group): void {
     new Mesh(new BoxGeometry(9, 0.12, matTo - matFrom), softMaterial(PALETTE.stonePinkLight, 0.86)),
   );
   mat.name = 'interior-porch-mat';
+  // The porch she steps out onto (`INTERIOR_PORCH`), as drawn (#891).
+  markSolid(mat, 'box', 'castle porch');
   mat.position.set(0, -0.06, (matFrom + matTo) / 2);
   porch.add(mat);
 
