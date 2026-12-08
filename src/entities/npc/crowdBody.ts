@@ -22,9 +22,13 @@ import type { BodyShape, Physics } from '../../physics/Physics';
  * else — a kerb to step up, a wall, somebody in the way, a hop, a fall — is
  * the controller's move, exactly as hers is.
  *
- * Standing still on the ground asks nothing at all: nothing walked, so
- * nothing changed, and anything that moves into a body standing still pushes
- * it out of the way after the world's step (`CharacterBody.afterStep`).
+ * Standing still on the ground asks nothing at all, once the body has come
+ * to rest: nothing walked, so nothing changed, and anything that moves into a
+ * body standing still pushes it out of the way after the world's step
+ * (`CharacterBody.afterStep`). Coming to rest is the controller's: the frame
+ * a hop lands leaves the body a little over the ground (3.6 cm, measured by
+ * `check:npc-hop`), and the next move settles it — so a body is only at rest
+ * after a move that did not move it.
  */
 
 /**
@@ -37,12 +41,18 @@ const QUICK_CLIMB = 0.12;
 /** Speeds under this, metres a second, are standing still. */
 const STILL = 1e-3;
 
+/** A controller move shorter than this, metres, has left the body where it was: at rest. */
+const AT_REST = 1e-3;
+
 const _walk = /* @__PURE__ */ new Vector3();
+const _before = /* @__PURE__ */ new Vector3();
 
 export class CrowdBody {
   readonly body: CharacterBody;
   readonly shape: BodyShape;
   readonly physics: Physics;
+  /** At rest on what holds it up: a quick step, or a controller move that went nowhere. */
+  private resting = false;
   /** How many moves were quick, and how many the controller's — for the checks and `crowd-cost.mts`. */
   static readonly counts = { quick: 0, swept: 0, still: 0 };
 
@@ -55,6 +65,26 @@ export class CrowdBody {
   /** Its feet. */
   get feet(): Readonly<Vector3> {
     return this.body.feet;
+  }
+
+  /**
+   * **The walk it made, as a walk is asked for**: world metres a second over
+   * the ground, written into `out`'s x and z — the way its last move went, at
+   * the speed it covered the ground. Not `body.velocity`'s own x and z: out in
+   * the park up leans, and the part of a walk along a leaning ground that is
+   * not across the world's x and z is still ground walked. Read back as next
+   * frame's walk, the plain x and z lost a fifth of the speed a frame at
+   * 120 m out (`check:npc-hop`: an outward walk covered 0.70 of what it was
+   * asked).
+   */
+  walkedOver(out: Vector3): Vector3 {
+    const v = this.body.velocity;
+    const up = this.body.up;
+    const along = v.x * up.x + v.y * up.y + v.z * up.z;
+    const speed = Math.hypot(v.x - up.x * along, v.y - up.y * along, v.z - up.z * along);
+    const plan = Math.hypot(v.x, v.z);
+    if (plan < 1e-9) return out.set(0, 0, 0);
+    return out.set((v.x / plan) * speed, 0, (v.z / plan) * speed);
   }
 
   /** In the air: not held up by anything, or on its way up. */
@@ -72,11 +102,13 @@ export class CrowdBody {
    */
   setEnabled(enabled: boolean): void {
     this.body.setEnabled(enabled);
+    if (!enabled) this.resting = false;
   }
 
   /** Stood with its feet at `(x, y, z)`, at rest, with no question asked: a seat it is held on. */
   hold(x: number, y: number, z: number): void {
     this.body.place(x, y, z);
+    this.resting = false;
   }
 
   /**
@@ -94,6 +126,7 @@ export class CrowdBody {
     } else {
       this.body.place(x, y, z);
     }
+    this.resting = spot !== null;
     return this.body.feet;
   }
 
@@ -109,19 +142,22 @@ export class CrowdBody {
     if (hop > 0 && body.supported) body.vUp = hop;
     const speed = Math.hypot(vx, vz);
     if (body.grounded && body.vUp === 0) {
-      if (speed < STILL) {
+      if (speed < STILL && this.resting) {
         CrowdBody.counts.still += 1;
         body.velocity.set(0, 0, 0);
         return;
       }
-      if (this.quickStep(vx, vz, speed, dt)) {
+      if (speed >= STILL && this.quickStep(vx, vz, speed, dt)) {
         CrowdBody.counts.quick += 1;
+        this.resting = true;
         return;
       }
     }
     CrowdBody.counts.swept += 1;
+    _before.copy(body.feet);
     body.velocity.set(vx, 0, vz);
     body.move(dt, GRAVITY);
+    this.resting = body.grounded && body.vUp === 0 && _before.distanceToSquared(body.feet) < AT_REST * AT_REST;
   }
 
   /** The walk taken without a sweep, if the world says the body fits where it ends. */

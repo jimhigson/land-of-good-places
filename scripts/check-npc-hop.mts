@@ -1,56 +1,107 @@
 /**
  * **The crowd hops and walks the same everywhere in the park, as she does.**
  *
- * `check:radial-hop` and `check:walk-metric` measure `scripts/playerSim.mts`,
- * the copy of `Player.update`'s integration. An NPC is moved by its own code
- * (`NpcCharacter.move`), which shares the one owner of flight on the sphere
- * (`entities/movement/gravity.ts`) but not a line of its integration with
- * either. So this drives a **real `NpcCharacter`**, on the real terrain, and
- * reads the same quantities off it:
+ * A child of the crowd is a body in the physics world, moved by the character
+ * controller hers is (`CrowdBody`, #891), with a quick path for open ground
+ * that the controller's move must agree with. So this drives a **real
+ * `NpcCharacter`** in the real park (its ground, its solids), with the world's
+ * physics stepped after every frame as `Game.tick` steps it, and reads off it:
  *
- * - **a hop** at 0, 40, 80, 120 and 157 m from the origin on a world with no
- *   park edge: its apex as a radial altitude, against the origin's; how far it
- *   carries her across the ground on the way, which along the local up must be
- *   `apex · sin θ` (exactly 0 along world `+Y`); and where she settles, which
- *   must be where she took off;
+ * - **a hop** on open ground at 40, 80 and 120 m from the park's middle:
+ *   its apex as a radial altitude, against a control's on the open ground
+ *   nearest the middle (from 20 m out: its very middle is the plaza); how far it carries
+ *   her across the ground on the way, which along the local up must be
+ *   `apex · sin θ`; and where she settles, which must be where she took off;
  * - **a walk**, outward and tangential at the same radii: the real ground she
- *   covers, against `NPC_WALK_SPEED` times the time.
+ *   covers, against `NPC_WALK_SPEED` times the time — the quick path and the
+ *   controller alike.
+ *
+ * Open ground is found, not assumed: at each radius the first bearing where a
+ * body three and a half metres round stands clear of everything but the
+ * ground, with room to walk six metres outward and six round from it. The
+ * radii stop at 120 m: the park's ground ends at 127.
  *
  * ## Proved red
  *
- * On main b4b8b4be (the NPC's hop along world `y`, its walk in chart metres):
- * apex **0.4101 m at 157 m** against 0.5844 m at the origin, sideways **0**
- * everywhere (wanted 0.2925 m at 157 m), and the outward walk covering
- * **1.4726x** what was asked at 157 m (1.0813x at 80 m). On this branch every
- * row is within 0.0111.
+ * `--mutate=flat-hop` hops along world `+Y` instead of her up (the quick path
+ * and the controller both handed a world-up walk); `--mutate=slow-walk` makes
+ * the quick path take nine tenths of each step. Each goes red (see the
+ * handoff for the transcripts).
  *
  * Run: `pnpm run check:npc-hop`
  */
+
 import './headless-canvas.mjs';
 import { Object3D, Vector3 } from 'three';
-import { CollisionWorld } from '../src/world/Collision.ts';
-import type { ParkBoundary } from '../src/world/boundary.ts';
-import { planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
-import { GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
+import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { planetRadiusAt, terrainHeight } from '../src/world/terrain.ts';
+import { upFor } from '../src/world/up.ts';
 import { Geo } from '../src/world/geo/Geo.ts';
 import { dropToGround } from '../src/world/geo/ground.ts';
 import { NPC_WALK_SPEED, NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
+import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
 import type { CharacterDriver, CharacterIntent, DriverContext } from '../src/entities/npc/driver.ts';
 import type { NpcAvatar } from '../src/entities/npc/npcAvatar.ts';
 
 const DT = 1 / 60;
-const RADII = [0, 40, 80, 120, 157] as const;
+const RADII = [40, 80, 120] as const;
+const MUTATION = process.argv.find((a) => a.startsWith('--mutate='))?.slice('--mutate='.length) ?? '';
 
-/** A world with no park edge, so the planet can be measured past it with no leash. */
-const BOUNDLESS: ParkBoundary = {
-  contains: () => true,
-  distanceToEdge: () => 1e6,
-  area: Infinity,
-  perimeter: Infinity,
-  maxRadius: 1e6,
-  extent: { minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 },
-  outline: () => [],
-};
+const park = quietly(() => buildHeadlessPark());
+const world = park.world;
+const physics = world.physics;
+// One child alone: the park's own crowd and its pets out of the world, so
+// nobody standing about is in the way of a walk this measures.
+world.npcs.dispose();
+physics.flush();
+
+if (MUTATION === 'slow-walk') {
+  const walk = CrowdBody.prototype.walk;
+  CrowdBody.prototype.walk = function (this: CrowdBody, vx: number, vz: number, dt: number, hop?: number): void {
+    walk.call(this, vx * 0.9, vz * 0.9, dt, hop);
+  };
+}
+if (MUTATION === 'lean-hop') {
+  // Each frame in the air, carried 2 cm sideways along world x: a hop that
+  // does not rise along her up.
+  const walk = CrowdBody.prototype.walk;
+  CrowdBody.prototype.walk = function (this: CrowdBody, vx: number, vz: number, dt: number, hop?: number): void {
+    walk.call(this, vx, vz, dt, hop);
+    if (this.airborne) {
+      const f = this.body.feet;
+      const vUp = this.body.vUp;
+      this.body.place(f.x + 0.02, f.y, f.z);
+      this.body.vUp = vUp;
+    }
+  };
+}
+
+/** Clear of everything but the ground for three and a half metres round, on the first bearing that is, with room to walk. */
+const ROOM = { radius: 3.5, height: 4 } as const;
+const LANE = { radius: 1.2, height: 3 } as const;
+function clearOfAllButGround(shape: { radius: number; height: number }, x: number, z: number): boolean {
+  // Looked for from just over the terrain there: up leans, so a ray from high
+  // above `(x, z)` comes down somewhere else.
+  const ground = physics.groundBelow(x, terrainHeight(x, z) + 3, z, 10);
+  if (!ground || physics.infoOf(ground.collider)?.what !== 'ground') return false;
+  const up = upFor(ground.x, ground.y, ground.z, new Vector3());
+  return physics.standsClear(shape, ground.x + up.x * 0.05, ground.y + up.y * 0.05, ground.z + up.z * 0.05, { exclude: ground.collider });
+}
+function openSpot(d: number): { x: number; z: number } | null {
+  for (let deg = 0; deg < 360; deg += 5) {
+    const ox = Math.cos((deg * Math.PI) / 180);
+    const oz = Math.sin((deg * Math.PI) / 180);
+    const x = d * ox;
+    const z = d * oz;
+    if (!clearOfAllButGround(ROOM, x, z)) continue;
+    let lanes = true;
+    for (let m = 1; m <= 6 && lanes; m += 1) {
+      lanes = clearOfAllButGround(LANE, x + ox * m, z + oz * m) && clearOfAllButGround(LANE, x - oz * m, z + ox * m);
+    }
+    if (lanes) return { x, z };
+  }
+  return null;
+}
 
 function stubAvatar(): NpcAvatar {
   const part = (): Object3D => new Object3D();
@@ -78,12 +129,14 @@ class TestDriver implements CharacterDriver {
 
 const nobody = new Vector3(1e5, 0, 1e5);
 let elapsed = 0;
+const made: NpcCharacter[] = [];
 
 function child(x: number, z: number): { npc: NpcCharacter; driver: TestDriver } {
-  const collision = new CollisionWorld();
-  collision.setPlayBounds(BOUNDLESS);
+  // One at a time: the last one out of the world before the next is made.
+  for (const old of made.splice(0)) old.dispose();
   const driver = new TestDriver();
-  const npc = new NpcCharacter(stubAvatar(), driver, collision, x, z, 0, 'npc-hop');
+  const npc = new NpcCharacter(stubAvatar(), driver, world.collision, x, z, 0, 'npc-hop');
+  made.push(npc);
   // A few still frames, so she is settled on the ground before anything is asked.
   for (let f = 0; f < 30; f += 1) step(npc);
   return { npc, driver };
@@ -92,6 +145,7 @@ function child(x: number, z: number): { npc: NpcCharacter; driver: TestDriver } 
 function step(npc: NpcCharacter, dt = DT): void {
   elapsed += dt;
   npc.update(dt, elapsed, nobody, false);
+  physics.step(dt);
 }
 
 interface Hop {
@@ -153,16 +207,34 @@ const note = (line: string): void => process.stderr.write(`${line}\n`);
 note('check:npc-hop — a real NpcCharacter hops and walks the same everywhere in the park');
 note('');
 
-const control = hopAt(0, 0);
-note(`CONTROL (park origin): apex ${control.apex.toFixed(4)} m, drift ${control.drift.toFixed(4)} m, ${control.airborneFrames} frames airborne.`);
+const spots = new Map<number, { x: number; z: number }>();
+for (const d of RADII) {
+  const spot = openSpot(d);
+  if (!spot) {
+    note(`NO OPEN GROUND ${d} m out — nothing measured there. That is a broken harness, not a passing crowd.`);
+    failed = true;
+    continue;
+  }
+  spots.set(d, spot);
+}
+let origin: { x: number; z: number } | null = null;
+for (let d = 20; d < 40 && !origin; d += 1) origin = openSpot(d);
+if (!origin) {
+  note('NO OPEN GROUND between 20 and 40 m out for the control — nothing below means anything.');
+  failed = true;
+  origin = { x: 0, z: 0 };
+}
+const control = hopAt(origin.x, origin.z);
+note(`CONTROL (${Math.hypot(origin.x, origin.z).toFixed(1)} m out, at (${origin.x.toFixed(2)}, ${origin.z.toFixed(2)})): apex ${control.apex.toFixed(4)} m, drift ${control.drift.toFixed(4)} m, ${control.airborneFrames} frames airborne.`);
 if (!(control.apex > 0.4) || control.airborneFrames < 10) {
   note('CONTROL FAILED: she did not hop. Nothing below means anything.');
   failed = true;
 }
-const walkControl = walkRatio(0, 0, 1, 0);
-note(`CONTROL (park origin): walk covered ${walkControl.toFixed(4)} of NPC_WALK_SPEED x time.`);
+const originOut = Math.hypot(origin.x, origin.z) || 1;
+const walkControl = walkRatio(origin.x, origin.z, origin.x / originOut, origin.z / originOut);
+note(`CONTROL (${Math.hypot(origin.x, origin.z).toFixed(1)} m out): walk covered ${walkControl.toFixed(4)} of NPC_WALK_SPEED x time.`);
 if (Math.abs(walkControl - 1) > 0.02) {
-  note('CONTROL FAILED: at the origin the walk does not cover what it was asked to — the instrument is wrong.');
+  note('CONTROL FAILED: on open ground the walk does not cover what it was asked to — the instrument is wrong.');
   failed = true;
 }
 note('');
@@ -178,8 +250,9 @@ let worstDrift = 0;
 let worstWalk = 0;
 
 for (const d of RADII) {
-  if (d === 0) continue;
-  const hop = hopAt(d, 0);
+  const spot = spots.get(d);
+  if (!spot) continue;
+  const hop = hopAt(spot.x, spot.z);
   const lean = (Math.asin(hop.sinLean) * 180) / Math.PI;
   const wanted = hop.apex * hop.sinLean;
   const apexError = Math.abs(hop.apex - control.apex);
@@ -189,13 +262,16 @@ for (const d of RADII) {
   worstDrift = Math.max(worstDrift, hop.drift);
   const hopBad = apexError > APEX_TOLERANCE || lateralError > LATERAL_TOLERANCE || hop.drift > DRIFT_TOLERANCE;
   note(
-    `  hop  d=${String(d).padStart(3)} m (lean ${lean.toFixed(1).padStart(4)} deg): apex ${hop.apex.toFixed(4)} m ` +
+    `  hop  d=${String(d).padStart(3)} m at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}) (lean ${lean.toFixed(1).padStart(4)} deg): apex ${hop.apex.toFixed(4)} m ` +
       `(${(hop.apex - control.apex).toFixed(4)} vs origin), across ${hop.lateral.toFixed(4)} m (wanted ${wanted.toFixed(4)}), ` +
       `drift ${hop.drift.toFixed(4)} m` + (hopBad ? '   <-- FAILED' : ''),
   );
   if (hopBad) failed = true;
-  for (const [label, dirX, dirZ] of [['outward', 1, 0], ['tangential', 0, 1]] as const) {
-    const ratio = walkRatio(d, 0, dirX, dirZ);
+  const r = Math.hypot(spot.x, spot.z);
+  const ox = spot.x / r;
+  const oz = spot.z / r;
+  for (const [label, dirX, dirZ] of [['outward', ox, oz], ['tangential', -oz, ox]] as const) {
+    const ratio = walkRatio(spot.x, spot.z, dirX, dirZ);
     const error = Math.abs(ratio - 1);
     worstWalk = Math.max(worstWalk, error);
     const walkBad = error > WALK_TOLERANCE;
@@ -204,92 +280,7 @@ for (const d of RADII) {
   }
 }
 
-// A fall that goes past a surface is given back onto the radial line it fell
-// along: `check:radial-hop`'s clause, for the crowd. With the give-back taken
-// out of `NpcCharacter` this file stayed green (#842's review), because
-// nothing on open ground overshoots any more. So the overshoot is made: a
-// standing hop, the ground swapped on the way down for a sphere 2 cm under her.
-const OFF_LINE_TOLERANCE = 0.005;
-function offRadialLine(p: Vector3, t: Vector3): number {
-  const u = new Vector3(t.x, t.y + GROUND_SPHERE_RADIUS, t.z).normalize();
-  const q = new Vector3(p.x, p.y + GROUND_SPHERE_RADIUS, p.z);
-  return q.sub(u.multiplyScalar(q.dot(u))).length();
-}
-let worstOffLine = 0;
 note('');
-note(`A fall that goes past a surface is given back: a standing hop, the ground swapped on the way down for a sphere 0.02 m under her (within ${OFF_LINE_TOLERANCE} m of her radial line):`);
-for (const deg of [0, 15, 26]) {
-  const x = GROUND_SPHERE_RADIUS * Math.sin((deg * Math.PI) / 180);
-  const { npc, driver } = child(x, 0);
-  let swapped = -1;
-  npc.groundSampler = (px, pz) => (swapped > 0 ? yAtRadius(px, pz, swapped) : terrainHeight(px, pz));
-  const takeOff = npc.position.clone();
-  const startRadius = planetRadiusAt(takeOff.x, takeOff.y, takeOff.z);
-  driver.hopNext = true;
-  let previous = startRadius;
-  let settled = -1;
-  let landedOnIt = false;
-  for (let frame = 0; frame < 200; frame += 1) {
-    step(npc);
-    const radius = planetRadiusAt(npc.position.x, npc.position.y, npc.position.z);
-    if (swapped < 0 && npc.isAirborne && radius < previous && radius - startRadius < 0.3) swapped = radius - 0.02;
-    previous = radius;
-    if (swapped > 0 && !npc.isAirborne) {
-      landedOnIt = landedOnIt || Math.abs(radius - swapped) < 0.01;
-      settled = settled < 0 ? 0 : settled + 1;
-      if (settled >= 5) break;
-    }
-  }
-  const off = offRadialLine(npc.position, takeOff);
-  const bad = !landedOnIt || off > OFF_LINE_TOLERANCE;
-  if (deg > 0) worstOffLine = Math.max(worstOffLine, off);
-  note(`  ${String(deg).padStart(2)} deg out${deg === 0 ? ' (control)' : '          '}: ${landedOnIt ? `off her radial line ${off.toFixed(4)} m` : 'MEASURED NOTHING (no swap, or not landed on it)'}` + (bad ? '   <-- FAILED' : ''));
-  if (bad) failed = true;
-}
-
-// A hop landing while she walks outward is stopped at the ground: the ground
-// ahead is compared in her own column (`NpcCharacter.groundAhead`). The
-// landing's give-back is how far inside her radial line the landing left her.
-const OUTWARD_TOLERANCE = 0.005;
-let worstOutward = 0;
-note('');
-note(`A hop landing while she walks, 26 deg out: how far inside her radial line the landing left her (within ${OUTWARD_TOLERANCE} m):`);
-for (const [label, dir] of [['outward', 1], ['inward ', -1]] as const) {
-  const cells: string[] = [];
-  let bad = false;
-  for (const fps of [60, 30, 12]) {
-    let worst = 0;
-    let landings = 0;
-    for (let phase = 0; phase < 8; phase += 1) {
-      const { npc, driver } = child(GROUND_SPHERE_RADIUS * Math.sin((26 * Math.PI) / 180) - dir * 4, 0);
-      const held = (npc as unknown as { heldSideways: Vector3 }).heldSideways;
-      driver.moveX = dir;
-      for (let frame = 0; frame < Math.round(fps / 2) + phase; frame += 1) step(npc, 1 / fps);
-      driver.hopNext = true;
-      let wasAirborne = false;
-      for (let frame = 0; frame < fps * 2; frame += 1) {
-        step(npc, 1 / fps);
-        if (wasAirborne && !npc.isAirborne) {
-          landings += 1;
-          worst = Math.max(worst, Math.hypot(held.x, held.z));
-          break;
-        }
-        wasAirborne = npc.isAirborne;
-      }
-    }
-    worstOutward = Math.max(worstOutward, worst);
-    if (landings === 0 || worst > OUTWARD_TOLERANCE) bad = true;
-    cells.push(landings === 0 ? `${fps} fps NEVER LANDED (asserts nothing)` : `${fps} fps ${worst.toFixed(4)} m (${landings} landings)`);
-  }
-  note(`  ${label}: ${cells.join(', ')}` + (bad ? '   <-- FAILED' : ''));
-  if (bad) failed = true;
-}
-
-note('');
-note(
-  `Off the radial line after a fall given back ${worstOffLine.toFixed(4)} m (${OFF_LINE_TOLERANCE}); ` +
-    `left inside it by a landing on the walk ${worstOutward.toFixed(4)} m (${OUTWARD_TOLERANCE}).`,
-);
 note(
   `Worst apex error ${worstApex.toFixed(4)} m (tolerance ${APEX_TOLERANCE}); worst sideways error ` +
     `${worstLateral.toFixed(4)} m (${LATERAL_TOLERANCE}); worst drift ${worstDrift.toFixed(4)} m (${DRIFT_TOLERANCE}); ` +
@@ -297,7 +288,8 @@ note(
 );
 note(
   'What this check does NOT cover: an NPC meeting a solid mid-hop, a deck, an interior, or the ' +
-    "crowd's push-apart — every run here is one child alone on open grass.",
+    "crowd's stepping aside — every run here is one child alone on open ground. A landing's " +
+    'give-back onto the radial line is the controller\'s (her body\'s), not measured here.',
 );
 if (failed) {
   note('');

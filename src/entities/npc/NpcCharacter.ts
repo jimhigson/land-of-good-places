@@ -665,8 +665,7 @@ export class NpcCharacter {
     if (!wasAirborne && this.body.airborne) this.takeoffY = this.previousPosition.y;
     this.position.copy(this.body.feet);
     // What the move actually carried her, along the ground.
-    this.velocity.x = this.body.body.velocity.x;
-    this.velocity.z = this.body.body.velocity.z;
+    this.body.walkedOver(this.velocity);
 
     // --- facing ---------------------------------------------------------
     const planarSpeed = Math.hypot(this.velocity.x, this.velocity.z);

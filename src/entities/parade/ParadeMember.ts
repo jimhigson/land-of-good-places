@@ -748,8 +748,7 @@ export class ParadeMember {
       smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'z');
       body.walk((_wanted.x - this.position.x) / dt, (_wanted.z - this.position.z) / dt, dt);
       this.position.copy(body.feet);
-      this.velocity.x = body.body.velocity.x;
-      this.velocity.z = body.body.velocity.z;
+      body.walkedOver(this.velocity);
     } else {
       // Flying with her, poofing out, or with no world to walk in: the spring
       // alone. Height is followed hard rather than sprung: a toy that lags in Y
