@@ -34,6 +34,7 @@ import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
 import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
+import { colliderBounds, isStill } from './shapes';
 import { upFor } from '../world/up';
 import { BUILDING_STEP_UP } from '../core/constants';
 
@@ -146,6 +147,13 @@ const _scale = /* @__PURE__ */ new Vector3();
  */
 const MAX_STEP = 1 / 20;
 
+/**
+ * How many changes to the still world {@link Physics.forEachChangeSince} keeps.
+ * A lazy room adds a few hundred solids at once; a reader further behind than
+ * this reads the world again whole.
+ */
+const CHANGES_KEPT = 8192;
+
 /** How high over the park {@link Physics.groundClear} looks down for the ground from: over everything built. */
 const GROUND_ASK_FROM = 1000;
 /** Where {@link Physics.groundClear} looks down from, over `(x, z)`: there, and a hair off it if that is a triangle's edge. */
@@ -162,6 +170,29 @@ export class Physics {
   private pending: PendingSolid[] = [];
   /** Solids whose drawing had no volume to build a collider from. */
   readonly unbuildable: string[] = [];
+
+  /**
+   * **Which version of the still world this is** — bumped once for every
+   * solid that never moves as it comes (built at a {@link flush}, or
+   * {@link addStatic}) and as it goes ({@link remove}, {@link removeSolid}).
+   * Sensors count (a closure is part of where the routes go); people and
+   * movers do not: a body is posed every frame and a mover every step, and
+   * nothing that reads the still world keeps them.
+   *
+   * What it is for: the route map (`world/NavGrid.ts`) is laid from the still
+   * world once and kept, and a room that furnishes itself when she first walks
+   * in (the arcade, the hotel's rooms) changes the world under it. A counter
+   * every change goes through makes the map's "am I still right?" a comparison,
+   * and {@link forEachChangeSince} says where, so it redoes only those cells.
+   */
+  private revisionNow = 0;
+  /** The change log: per change since {@link changesFrom}, the collider (null once gone), its handle, and its plan extent. */
+  private changeColliders: (Collider | null)[] = [];
+  private changeHandles: number[] = [];
+  private changeExtents: number[] = [];
+  /** The revision just before the oldest change still in the log. */
+  private changesFrom = 0;
+  private readonly changeBounds = new Float64Array(4);
 
   constructor() {
     this.R = rapier();
@@ -264,6 +295,7 @@ export class Physics {
       const collider = this.world.createCollider(desc);
       this.info.set(collider.handle, { owner, what: solid.what });
       solid.collider = collider;
+      this.noteChange(collider, true);
     }
     this.stepWorld();
   }
@@ -272,7 +304,64 @@ export class Physics {
   addStatic(desc: ColliderDesc, what: string): Collider {
     const collider = this.world.createCollider(desc);
     this.info.set(collider.handle, { owner: this.ownerNow, what });
+    this.noteChange(collider, true);
     return collider;
+  }
+
+  /** See {@link revision}. */
+  get revision(): number {
+    return this.revisionNow;
+  }
+
+  /**
+   * **Every change to the still world since `revision`**, oldest first:
+   * `visit` gets its plan extent, the collider (`null` when it is going, or
+   * has gone since), and its handle. False when the log no longer reaches
+   * back that far ({@link CHANGES_KEPT}) and the reader must read the world
+   * again whole.
+   */
+  forEachChangeSince(
+    revision: number,
+    visit: (minX: number, minZ: number, maxX: number, maxZ: number, collider: Collider | null, handle: number) => void,
+  ): boolean {
+    if (revision < this.changesFrom || revision > this.revisionNow) return false;
+    for (let r = revision; r < this.revisionNow; r += 1) {
+      const i = r - this.changesFrom;
+      const e = i * 4;
+      visit(
+        this.changeExtents[e] ?? 0,
+        this.changeExtents[e + 1] ?? 0,
+        this.changeExtents[e + 2] ?? 0,
+        this.changeExtents[e + 3] ?? 0,
+        this.changeColliders[i] ?? null,
+        this.changeHandles[i] ?? -1,
+      );
+    }
+    return true;
+  }
+
+  /** Records one still collider coming (`added`) or going; see {@link revision}. */
+  private noteChange(collider: Collider, added: boolean): void {
+    if (!isStill(collider)) return;
+    const bounds = this.changeBounds;
+    if (!colliderBounds(collider, bounds)) bounds.set([-Infinity, -Infinity, Infinity, Infinity]);
+    if (!added) {
+      // Whoever reads an older entry for it must find it gone.
+      for (let i = this.changeColliders.length - 1; i >= 0; i -= 1) {
+        if (this.changeColliders[i] === collider) this.changeColliders[i] = null;
+      }
+    }
+    this.changeColliders.push(added ? collider : null);
+    this.changeHandles.push(collider.handle);
+    this.changeExtents.push(bounds[0] ?? 0, bounds[1] ?? 0, bounds[2] ?? 0, bounds[3] ?? 0);
+    this.revisionNow += 1;
+    if (this.changeColliders.length > CHANGES_KEPT * 2) {
+      const drop = this.changeColliders.length - CHANGES_KEPT;
+      this.changeColliders.splice(0, drop);
+      this.changeHandles.splice(0, drop);
+      this.changeExtents.splice(0, drop * 4);
+      this.changesFrom += drop;
+    }
   }
 
   /**
@@ -338,6 +427,7 @@ export class Physics {
 
   /** Takes a solid out of the world for good. */
   remove(collider: Collider): void {
+    this.noteChange(collider, false);
     this.info.delete(collider.handle);
     this.moverOfCollider.delete(collider.handle);
     this.world.removeCollider(collider, false);
