@@ -57,6 +57,7 @@ export interface PlantedBox {
 
 const _up = new Vector3();
 const _turn = new Quaternion();
+// flat-ok: a mesh's own local +Y in its own frame, turned onto the planet's up below
 const _Y = new Vector3(0, 1, 0);
 
 /**

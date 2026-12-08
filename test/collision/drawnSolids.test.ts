@@ -155,6 +155,7 @@ describe('a solid that moves is where its drawing goes', () => {
       const top = topAt(physics, p.x, p.z, p.y + 0.5);
       expect(top, `${local.toArray()}`).not.toBeNull();
       // The drawn rim's plane, read where the look found it: 26° off level.
+      // flat-ok: a point on a drawn plane against the plane's own slope, in a world with no ground under it
       expect(top!.y - p.y, `${local.toArray()}`).toBeCloseTo(-Math.tan(26 * DEG) * (top!.x - p.x), 2);
     }
     // At the drawn rim's own height the +x side is where it is drawn: a ball just inside it is in it, just outside it is out.
@@ -168,6 +169,7 @@ describe('a solid that moves is where its drawing goes', () => {
     const centre = new Vector3(0, 1.06, 0).applyMatrix4(group.matrixWorld);
     const middle = topAt(physics, centre.x, centre.z, 3)!;
     const edge = new Vector3(0.7, 1.06, 0).applyMatrix4(group.matrixWorld);
+    // flat-ok: two points on one drawn slab's own top, a metre apart, in a world with no ground under them
     expect(Math.abs(topAt(physics, edge.x, edge.z, 3)!.y - middle.y)).toBeGreaterThan(0.3);
   });
 });
@@ -200,6 +202,7 @@ describe('a solid that leans over her, from below', () => {
     let into = 0;
     for (let i = 0; i < 90; i += 1) {
       frame(physics, her, 1 / 60);
+      // flat-ok: one body's rise over its own start, a metre of jump in a world with no ground to be a column of
       apex = Math.max(apex, her.feet.y - feet);
       into = Math.max(into, depthInto(physics, her));
     }

@@ -78,6 +78,7 @@ function world(options: HopBesideOptions, boxMiddleX: number | null): { physics:
 
 /** How far apart `a` and `b` have gone since `a0` and `b0`: the distance between their displacements. */
 function displacement(a: Vector3, a0: Vector3, b: Vector3, b0: Vector3): number {
+  // flat-ok: a 3-D displacement of one body against another's, not a height difference between columns
   return Math.hypot(a.x - a0.x - (b.x - b0.x), a.y - a0.y - (b.y - b0.y), a.z - a0.z - (b.z - b0.z));
 }
 
@@ -112,6 +113,7 @@ export function hopBeside(options: HopBesideOptions): HopBeside {
   const fromX = twin.feet.x;
   const fromY = twin.feet.y;
   const fromZ = twin.feet.z;
+  // flat-ok: a 3-D distance between two bodies standing at the same spot, not a height difference between columns
   const settled = Math.hypot(inIt.feet.x - twin.feet.x, inIt.feet.y - twin.feet.y, inIt.feet.z - twin.feet.z);
   const hop: HopBeside = { push: 0, setDown: 0, wedged: 0, perched: false, airborne: 0, twinAirborne: 0, landed: false, freeDrift: 0, settled };
   const startIn = inIt.feet.clone();
@@ -130,6 +132,7 @@ export function hopBeside(options: HopBesideOptions): HopBeside {
   }
   hop.landed = inIt.grounded && twin.grounded;
   hop.setDown = displacement(inIt.feet, startIn, twin.feet, startTwin);
+  // flat-ok: a 3-D distance between where one body stood and where it landed, not a height difference between columns
   hop.freeDrift = Math.hypot(twin.feet.x - fromX, twin.feet.y - fromY, twin.feet.z - fromZ);
   withBox.physics.dispose();
   free.physics.dispose();
