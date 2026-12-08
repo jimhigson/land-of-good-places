@@ -1827,6 +1827,9 @@ function isABodyOver(facts: ParkFacts, info: SolidInfo): boolean {
  * regular grid, and a ray straight down a triangle edge of a `'mesh'` solid
  * misses both of its triangles (`Physics.groundClear` documents the same trap).
  */
+/** How far {@link plumbDown} stands off the axis it is asked on, metres — and what a drawn ray read in the same column must stand off by too. */
+const PLUMB_NUDGE_X = 3.7e-4;
+const PLUMB_NUDGE_Z = 1.9e-4;
 function plumbDown(
   facts: ParkFacts,
   x: number,
@@ -1837,7 +1840,7 @@ function plumbDown(
   const physics = facts.world.physics;
   physics.flush();
   const hit = physics.world.castRay(
-    new physics.R.Ray({ x: x + 3.7e-4, y: fromY, z: z + 1.9e-4 }, { x: 0, y: -1, z: 0 }),
+    new physics.R.Ray({ x: x + PLUMB_NUDGE_X, y: fromY, z: z + PLUMB_NUDGE_Z }, { x: 0, y: -1, z: 0 }),
     fromY + 1000,
     true,
     physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
@@ -2253,7 +2256,10 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   /** The highest drawn top of `meshes` in column `(x, z)`, by a ray from well over `near`; `null` where the column misses them. */
   const drawnTopAt = (meshes: Mesh[], x: number, z: number, near: number): number | null => {
     // flat-ok: down the world column the sampler is asked in, from 3 m over a top it is known to be near
-    ray.set(from.set(x, near + 3, z), down);
+    // Off the axis by what the physics ray stands off by, so the two are asked
+    // in the same column: a toe at a deck's corner is on its side plane, and a
+    // ray along it grazes the drawing the physics ray enters.
+    ray.set(from.set(x + PLUMB_NUDGE_X, near + 3, z + PLUMB_NUDGE_Z), down);
     const hit = ray.intersectObjects(meshes, false)[0];
     return hit ? hit.point.y : null;
   };
