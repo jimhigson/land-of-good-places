@@ -201,7 +201,7 @@ import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { CollisionWorld, JUMP_CLEARANCE_GRACE, type BoxCollider } from '../src/world/Collision.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
-import { SKIN } from '../src/physics/Physics.ts';
+import { PEOPLE_GROUPS, SKIN, type Collider } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { DRAGON_BELLY_REST_GLOW } from '../src/art/models/libraryCreatures.ts';
 import {
@@ -7278,12 +7278,26 @@ console.log('\nFRESH VISIT — out through the door and back in from the park, t
   player.teleportTo(start.x, onGround(start.x, start.z).y, start.z, frame.yaw + Math.PI);
   camera.snapTo(player.position);
   const inward = child.towards(-Math.sin(frame.yaw), -Math.cos(frame.yaw), true);
+  // Her companions out of the world for the run: this clause is the door's.
+  // Formed up behind her after the teleport, the line stands 1.13 m off her
+  // middle against 1.15 m of her body and theirs, and her body cannot walk
+  // out of a touch it starts in — the sprint ran at 1.2 m/s for the whole
+  // 4 s and never reached the steps (#891, reported to the crowd's owner).
+  const ownBody = (player as unknown as { body: CharacterBody }).body.collider;
+  const companions: Collider[] = [];
+  world.physics.world.forEachCollider((c) => {
+    if (c !== ownBody && c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS && `${world.physics.infoOf(c)?.what}`.startsWith('companion')) companions.push(c);
+  });
+  for (const c of companions) c.setEnabled(false);
+  world.physics.stepWorld();
   for (let i = 0; i < Math.round(4 / CHILD_DT) && !library.playerIsInside; i += 1) child.step(inward);
   child.run(0.5);
+  for (const c of companions) c.setEnabled(true);
+  world.physics.stepWorld();
   const at = child.room();
   say(
     library.playerIsInside && Math.hypot(at.x - LIBRARY_ARRIVAL.x, at.z - LIBRARY_ARRIVAL.z) < 0.01 && !leaf.open && leaf.angle === 0 && !library.denRoot.visible,
-    `a sprint through the front door enters at the arrival (${at.x.toFixed(2)}, ${at.z.toFixed(2)}) with the leaf shut (angle ${leaf.angle}) and the den hidden (drawn: ${library.denRoot.visible})`,
+    `a sprint through the front door enters at the arrival (${at.x.toFixed(2)}, ${at.z.toFixed(2)}) with the leaf shut (angle ${leaf.angle}) and the den hidden (drawn: ${library.denRoot.visible}) — her ${companions.length} companion(s) out of the world for the run`,
   );
   const sealed = fill(collision, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
   const leaked = denSpots.filter((spot) => reachedAt(sealed, OX + spot.x, OZ + spot.z)).length;
@@ -7333,7 +7347,7 @@ console.log('\nFRESH VISIT — out through the door and back in from the park, t
  * still there), `LIBRARY_CHECK_MUTATE=wide-creature-tops`; by hand,
  * `DRAGON_MEET_RADIUS = 0.5` (DEX) and `PET_SECONDS = 0` (CAT).
  */
-console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile: solid in their own shapes, nobody stands on them, met, puffing and petted:');
+console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile: solid in their own shapes, nobody gets into them, met, puffing and petted:');
 {
   const den = library.den;
   const cat = library.cat;
@@ -7761,15 +7775,19 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
           exclude: (player as unknown as { body: CharacterBody }).body.collider,
           people: false,
         });
+        // Inside it: within its drawn plan and below its top — up on its top
+        // is not inside it.
+        const endFeet = player.position.y - LIBRARY_FLOOR_Y; // flat-ok: her height over the reading room's own flat floor, off the sphere
+        const inside = outsideBox(body, end.x, end.z) < 0 && endFeet < top - 0.05;
         if (onTop > 0) jumps.onTop += 1;
         if (wedged) jumps.wedged += 1;
         if (player.isAirborne) jumps.aloft += 1;
-        if (outsideBox(body, end.x, end.z) < 0) jumps.inside += 1;
+        if (inside) jumps.inside += 1;
         if (seat > 0) {
           jumps.seatTrials += 1;
           jumps.seatFrames += seat;
         }
-        if (!jumps.first && (onTop > 0 || wedged || player.isAirborne || outsideBox(body, end.x, end.z) < 0)) {
+        if (!jumps.first && (wedged || player.isAirborne || inside)) {
           jumps.first = `${sprint ? 'a sprint' : 'a jump from beside it'} from (${sx.toFixed(2)}, ${sz.toFixed(2)}): ${onTop} frame(s) standing on its top, ended at (${end.x.toFixed(2)}, ${end.z.toFixed(2)}) wedged ${wedged}, airborne ${player.isAirborne}`;
         }
         if (!library.playerIsInside) {
@@ -7791,10 +7809,16 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
     ['the baby dragon', dragonJumps, 8],
     ['the library cat', catJumps, 20],
   ] as const) {
+    // #891, Jim's ruling (8 Dec): everyone is solid, and she stands on
+    // whatever she can get up onto — "as few special rules as possible". The
+    // old rule that a creature's crown refuses her is gone with the old
+    // engine; up on its top is counted, not failed. What a jump must never
+    // do is the same as for any solid: leave her in it, stuck to it, or
+    // hanging in the air.
     say(
-      jumps.tried >= least && jumps.onTop === 0 && jumps.wedged === 0 && jumps.aloft === 0 && jumps.inside === 0,
-      `nobody stands on ${what}: ${jumps.tried} real jumps at it from 16 bearings, from beside it and from a sprint (${jumps.skipped} starts skipped: in a wall or another solid; at least ${least} wanted) — ` +
-        `${jumps.onTop} stood her on its top, ${jumps.wedged} left her wedged, ${jumps.aloft} left her in the air, ${jumps.inside} ended inside it${jumps.first ? `; first: ${jumps.first}` : ''}`,
+      jumps.tried >= least && jumps.wedged === 0 && jumps.aloft === 0 && jumps.inside === 0,
+      `nobody gets into ${what}: ${jumps.tried} real jumps at it from 16 bearings, from beside it and from a sprint (${jumps.skipped} starts skipped: in a wall or another solid; at least ${least} wanted) — ` +
+        `${jumps.wedged} left her wedged, ${jumps.aloft} left her in the air, ${jumps.inside} ended inside it (in its plan, under its top); ${jumps.onTop} stood her up on its top, which is allowed${jumps.first ? `; first: ${jumps.first}` : ''}`,
     );
   }
   note(
