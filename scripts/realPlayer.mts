@@ -19,6 +19,8 @@ import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { Player } from '../src/entities/Player.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
+import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 
 /** The private state the checks read, named here once, not modelled. */
 export interface PlayerInsides {
@@ -27,6 +29,8 @@ export interface PlayerInsides {
   groundHeight: number;
   velocity: Vector3;
   blocked: boolean;
+  /** Her body: where she is as the physics has her, grounded, supported, `vUp`. */
+  body: CharacterBody;
 }
 
 /** A real `Player` and the stick, jump and sprint that drive her. */
@@ -113,4 +117,57 @@ export class RealPlayer {
     } as never);
     this.collision.physics.step(dt);
   }
+}
+
+/**
+ * **The planet's ground, for a world built without a park** — a bare
+ * `CollisionWorld`'s physics holds nothing at all, so a child stood on one
+ * falls for ever. This lays the terrain (`terrainHeight`, the surface the
+ * park's own drawn ground is built from) as one triangle mesh over the
+ * rectangle asked for, `step` metres a cell, named `ground` as the park's is.
+ *
+ * Ask for no more than the walk needs: a cell is two triangles, and a
+ * 400 m square at half a metre is over a million of them.
+ */
+export function layTerrainGround(
+  collision: CollisionWorld,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  step = 0.5,
+): void {
+  const physics = collision.physics;
+  const nx = Math.max(1, Math.ceil((maxX - minX) / step));
+  const nz = Math.max(1, Math.ceil((maxZ - minZ) / step));
+  const vertices = new Float32Array((nx + 1) * (nz + 1) * 3);
+  let v = 0;
+  for (let j = 0; j <= nz; j += 1) {
+    for (let i = 0; i <= nx; i += 1) {
+      const x = minX + ((maxX - minX) * i) / nx;
+      const z = minZ + ((maxZ - minZ) * j) / nz;
+      vertices[v++] = x;
+      vertices[v++] = terrainHeight(x, z);
+      vertices[v++] = z;
+    }
+  }
+  const indices = new Uint32Array(nx * nz * 6);
+  let k = 0;
+  for (let j = 0; j < nz; j += 1) {
+    for (let i = 0; i < nx; i += 1) {
+      const a = j * (nx + 1) + i;
+      const b = a + 1;
+      const c = a + nx + 1;
+      const d = c + 1;
+      // Wound so the faces look up (+y): a, c, b and b, c, d.
+      indices[k++] = a;
+      indices[k++] = c;
+      indices[k++] = b;
+      indices[k++] = b;
+      indices[k++] = c;
+      indices[k++] = d;
+    }
+  }
+  physics.addStatic(physics.R.ColliderDesc.trimesh(vertices, indices), 'ground');
+  physics.stepWorld();
 }
