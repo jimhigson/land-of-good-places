@@ -15,7 +15,7 @@ import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { Rng, TAU } from '../../core/mathUtils';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
-import { circleSeparation, MAX_DEPENETRATION_SPEED, separatedByHeight, type CollisionWorld } from '../../world/Collision';
+import type { CollisionWorld } from '../../world/Collision';
 import { NPC_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
@@ -46,7 +46,8 @@ import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
 import type { ActivityBudget } from './activities/activity';
 import { SPACE_CASTLE_MALL, SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
-import { faceOnGround } from '../../world/up';
+import { faceOnGround, upFor } from '../../world/up';
+import { CrowdBody } from './crowdBody';
 // Chatting (see the additive block in wanderDriver.ts): the shared budget
 // that caps how many children may be mid-chat at once, and the speed below
 // which the player counts as "stood still" for that same block.
@@ -159,7 +160,8 @@ const PET_COUNT = 2;
 const NPC_SEED = 20260726;
 
 /**
- * Closer than this and two children push each other apart.
+ * **A child's personal space**: closer than this and two children step aside
+ * from each other ({@link NpcSystem}'s `stepAside`).
  *
  * **A whole child wide, measured off the model** — not `NPC_RADIUS * 2`, which
  * is what this was, and which is 1.0 m. `NPC_RADIUS` is the radius a child is
@@ -177,10 +179,10 @@ const NPC_SEED = 20260726;
 export const SEPARATION = CHILD_FOOTPRINT;
 
 /**
- * Closer than this and a child pushes gently apart from the player instead of
- * walking through them (design feedback #31d — "player↔NPC collision").
- * Exactly the same combined-radii idea as {@link SEPARATION}, just with the
- * player's own girth on one side instead of a second child's.
+ * Closer than this to the player and a child steps aside from her (design
+ * feedback #31d — "player↔NPC collision"). Exactly the same combined-radii
+ * idea as {@link SEPARATION}, just with the player's own girth on one side
+ * instead of a second child's.
  *
  * **Exported** for the library's story time (#718): its children's routes to
  * the rug and their cushions are laid out to keep this far from the cushions
@@ -203,6 +205,56 @@ const EVERY_FRAME_NEAR_PLAYER = CHAT_GIVEUP_RADIUS + 2;
 
 /** How far behind its child a pet trails, in metres. */
 const PET_TRAIL = 1.15;
+
+/**
+ * **A blob pet's body**, metres: round its belly, as tall as its ears. Solid
+ * like everybody — the player bumps into it, and it walks round things.
+ */
+const PET_BODY = { radius: 0.3, height: 0.75 } as const;
+
+/** The fastest a blob pet scampers to catch up, metres a second. */
+const PET_TOP_SPEED = 6;
+
+/**
+ * Further than this from where it should be, metres, and a pet is put down
+ * beside its child instead of walking: it was left behind somewhere it cannot
+ * walk back from (its child got off a ride, or out of a tree).
+ */
+const PET_LEASH = 8;
+
+/**
+ * **Stepping aside**: how fast a child walks out of somebody's personal space,
+ * metres a second for each metre of it they are inside, and the fastest it
+ * gets. The top is what the crowd's old push-apart moved two children at (the
+ * collision world's 3 m/s escort).
+ */
+const ASIDE_RATE = 10;
+const ASIDE_MOST = 3;
+
+/**
+ * How much faster a free child steps aside from somebody who cannot step
+ * aside in return — a seated or scripted child, one holding her place, one
+ * on the train. One mover doing the whole job alone may do it faster, not
+ * just more: measured on the cat bus arrival (issue #269 QA), at the ordinary
+ * rate a released child still closed on a scripted one, because its own
+ * wander target kept steering it back onto the same crossing.
+ */
+const FIXED_ASIDE_MOST = ASIDE_MOST * 2.4;
+
+/**
+ * One above the other by more than this, metres along up, and two people are
+ * not in each other's way — a child on a bench, a guest on the hotel landing
+ * and one walking under it.
+ */
+const ASIDE_HEIGHT_GAP = 0.5;
+
+const _asideUp = /* @__PURE__ */ new Vector3();
+
+/** How far `b` is above `a`, along the up at `a`. */
+function riseFrom(a: Readonly<Vector3>, b: Readonly<Vector3>): number {
+  const up = upFor(a.x, a.y, a.z, _asideUp);
+  return (b.x - a.x) * up.x + (b.y - a.y) * up.y + (b.z - a.z) * up.z;
+}
 
 /**
  * A cute, curated, deliberately international cast — the family asked for
@@ -462,7 +514,9 @@ interface Pet {
   readonly body: Object3D;
   readonly head: Object3D;
   readonly member: CrowdMember;
-  /** Smoothed position, so it does not snap about behind its child. */
+  /** Its solid body, walked through the world as a child's is. */
+  readonly solid: CrowdBody;
+  /** Where it stands: its body's feet, or where it is held while its child is. */
   readonly position: Vector3;
   facing: number;
   bounce: number;
@@ -505,7 +559,6 @@ export class NpcSystem implements GameSystem {
   private labelDistances: Float32Array;
   /** What residents added after construction are built against — see {@link addResidents}. */
   private readonly residentCollision: CollisionWorld;
-  private residentGround: GroundSampler | null;
   /** Character indices, kept sorted nearest-first every frame. */
   private readonly labelOrder: number[] = [];
   private readonly playerPosition = new Vector3();
@@ -582,9 +635,9 @@ export class NpcSystem implements GameSystem {
   /**
    * Set by `attachPlayer`, once the player exists — `null` for the handful of
    * frames before `World.attachPlayer` runs. Needed (rather than just the
-   * position `FrameContext` already hands every system) because pushing the
-   * player gently apart from a child means calling `Player.nudge`, which only
-   * the real instance has.
+   * position `FrameContext` already hands every system) because whether a
+   * child steps aside for her depends on what she is doing: riding, or
+   * standing still.
    */
   private player: Player | null = null;
 
@@ -792,7 +845,6 @@ export class NpcSystem implements GameSystem {
         rng.range(-Math.PI, Math.PI),
         name,
       );
-      character.groundSampler = groundSampler;
       character.setWalkPhase(rng.range(0, TAU));
       this.characters.push(character);
 
@@ -853,13 +905,15 @@ export class NpcSystem implements GameSystem {
       if (!owner) continue;
       const member = this.pets.spawn();
       const root = member.root;
+      const solid = new CrowdBody(collision.physics, PET_BODY, `pet of ${owner.name}`);
       this.petList.push({
         owner,
         root,
         body: root.getObjectByName(PET_BODY_NODE) ?? root,
         head: root.getObjectByName(PET_HEAD_NODE) ?? root,
         member,
-        position: new Vector3().copy(owner.position),
+        solid,
+        position: new Vector3().copy(solid.putDown(owner.position.x, owner.position.y, owner.position.z)),
         facing: 0,
         bounce: rng.range(0, TAU),
       });
@@ -872,7 +926,6 @@ export class NpcSystem implements GameSystem {
     // `Rng` per resident, never the park's `rng`, for the same reason — see
     // `ResidentSpec` and the seed-stream note in the constructor's signature.
     this.residentCollision = collision;
-    this.residentGround = groundSampler;
     for (const spec of residents) this.addResident(spec);
 
     // Sized once everybody exists, residents included: `updateLabels` walks
@@ -880,12 +933,6 @@ export class NpcSystem implements GameSystem {
     // would silently stop measuring the last few.
     this.labelDistances = new Float32Array(this.characters.length);
     this.commitSkipped = new Uint8Array(this.characters.length);
-  }
-
-  /** Installs the building's ground sampler, so the ground floor is walkable. */
-  setGroundSampler(sampler: GroundSampler): void {
-    this.residentGround = sampler;
-    for (const character of this.characters) character.groundSampler = sampler;
   }
 
   /**
@@ -919,9 +966,8 @@ export class NpcSystem implements GameSystem {
       rng.range(-Math.PI, Math.PI),
       spec.name,
     );
-    character.groundSampler = this.residentGround;
     // The constructor could only guess with `terrainHeight`, which knows
-    // nothing about a floor plate six hundred metres from the park — see
+    // nothing about a floor six hundred metres from the park — see
     // `NpcCharacter.settle` and `ResidentSpec.floorY`.
     character.settle(spec.floorY ?? 0);
     character.setWalkPhase(rng.range(0, TAU));
@@ -931,9 +977,8 @@ export class NpcSystem implements GameSystem {
 
   /**
    * Gives the crowd the real player, once it exists — see `World.attachPlayer`
-   * and the `player` field's own doc. Lets `update` push a child gently apart
-   * from the player instead of letting them walk through each other (design
-   * feedback #31d).
+   * and the `player` field's own doc. Lets `update` have a child step aside
+   * from the player (design feedback #31d).
    */
   attachPlayer(player: Player): void {
     this.player = player;
@@ -1023,6 +1068,7 @@ export class NpcSystem implements GameSystem {
     this.stepChildrenThroughDoors();
     this.markWhoIsElsewhere();
     this.updateIndoorVisits(dt);
+    this.stepAside();
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
     // than the Player keeps this system's only dependency the collision world.
@@ -1079,8 +1125,6 @@ export class NpcSystem implements GameSystem {
       character.avatar.tick?.(charDt);
     }
 
-    this.separate(dt);
-    this.separateFromPlayer(dt);
     this.offTheLine(dt);
 
     for (let i = 0; i < this.characters.length; i += 1) {
@@ -1163,197 +1207,109 @@ export class NpcSystem implements GameSystem {
       disposeTree(model.root);
     }
     for (const pet of this.pinnedPets) pet.member.dispose();
+    for (const pet of this.petList) pet.solid.dispose();
+    for (const character of this.characters) character.dispose();
   }
 
   // ---------------------------------------------------------------- internals
 
   /**
-   * Pushes overlapping children apart.
+   * **Everybody steps aside from whoever is in their personal space** —
+   * children from each other ({@link SEPARATION}) and from the player
+   * ({@link PLAYER_SEPARATION}). A walk, not a push: each child is handed a
+   * velocity away from her neighbours (`NpcCharacter.aside`), added to the walk
+   * her driver asks for this frame, and her body walks it through the world
+   * like any other step. Bodies are solid and never overlap; this is the
+   * personal space round them, which a chibi's head — {@link CHILD_FOOTPRINT}
+   * wide — wants far more of than her body's radius.
    *
-   * Twelve characters is 66 pairs, which is cheaper than adding twelve moving
-   * circles to a collision world built for tree trunks — and far better
-   * behaved, because a collider would make every child a wall the others grind
-   * against. Relaxation moves both parties half the overlap and stops, so it
-   * cannot oscillate.
+   * Asked before anybody moves, from where everybody stood after last frame,
+   * and set afresh each frame, so a child stepped only every other frame
+   * (`simLod.ts`) never adds two frames of it up.
+   *
+   * ## Who steps aside
+   *
+   * - **Two children**: both, half each.
+   * - **One who cannot** — sitting on a cushion, held by a script (the cat bus),
+   *   standing at her place to wait for the train (`holdsGround`), riding the
+   *   train ({@link NpcCharacter.fixed}) — and one who can: the one who can
+   *   takes the whole of it, faster ({@link FIXED_ASIDE_MOST}).
+   * - **Two who cannot**: neither.
+   * - **A child up a tree** is where the tree is, not somewhere she stands:
+   *   nobody steps aside for her.
+   * - **The player** steps aside for nobody: she walks where she is steered,
+   *   and her body meets theirs as it meets any solid. A child steps aside from
+   *   her — the whole of it — unless the child cannot (above). A child holding
+   *   her place to wait for the train is the exception the other way: the
+   *   walking player goes round her, but she steps aside for a player standing
+   *   still or riding, who cannot go round anybody.
+   * - **One above the other** ({@link ASIDE_HEIGHT_GAP}) are not in each
+   *   other's way at all.
    */
-  /**
-   * `dt` because the correction is **rate-limited**, exactly as
-   * `separateFromPlayer` already limits its own.
-   *
-   * It was not, and at the old 1.0 m {@link SEPARATION} that never showed:
-   * the worst single correction two children could need was half a metre, which
-   * hides under `check:jitter`'s 1 m own-step bound. Widening the separation to
-   * a whole child brought it out — 118 violations, worst step 1.209 m — because
-   * an unlimited push moves a child further in one frame than they can walk in
-   * twenty. `MAX_DEPENETRATION_SPEED` is the same 3 m/s escort the collision
-   * world uses to ease anything out of anything else, and using it here means
-   * two children who end up overlapping *slide* apart over a few frames instead
-   * of snapping.
-   */
-  private separate(dt: number): void {
-    const maxPush = MAX_DEPENETRATION_SPEED * dt;
-    for (let a = 0; a < this.characters.length; a += 1) {
-      const first = this.characters[a];
-      if (!first) continue;
-      // A frozen character is furniture: nothing pushes them and they push
-      // nothing. Skipping the outer one early also keeps this O(n^2) loop off
-      // the seven hotel residents entirely.
-      if (this.elsewhere.has(first)) continue;
-      for (let b = a + 1; b < this.characters.length; b += 1) {
-        const second = this.characters[b];
-        if (!second || this.elsewhere.has(second)) continue;
-        first.separateFrom(second, SEPARATION, maxPush);
-      }
-    }
-  }
-
-  /**
-   * Pushes a child gently apart from the player, and the player gently apart
-   * from the child — design feedback #31d, "the player and NPCs cannot walk
-   * through each other". The same relaxation `separate` already uses for
-   * child↔child (see `circleSeparation`, which this and `NpcCharacter.
-   * separateFrom` both now share), just with the player's own girth on one
-   * side.
-   *
-   * Never a hard stop: this only ever moves each side by (at most) half of
-   * however much they overlap, split evenly, so a child brushing past the
-   * player slides round them rather than snagging. `MAX_DEPENETRATION_SPEED`
-   * (see `Collision.ts` — the fix for design feedback #17's "fling") caps how
-   * far either side can be shoved in one frame, for the one case ordinary
-   * walking can never produce on its own: a child or the player arriving
-   * already embedded in the other, e.g. a teleport or a space change landing
-   * them on top of each other.
-   *
-   * The player's half goes through `Player.nudge`, which re-resolves them
-   * against the ordinary collision world — so this can never push the player
-   * through a wall or a tree to get them away from a child — and never
-   * touches `Player.velocity`, so (exactly like `resolve`'s own escorting)
-   * being nudged apart from a child can never be mistaken for player input
-   * and banked as speed.
-   *
-   * ## Furniture: a seated child, and a riding player
-   *
-   * Something sitting down cannot step aside, so the other one does — the
-   * whole correction (the full overlap, both halves), capped as ever:
-   *
-   * - **a riding player is furniture.** Whatever has her — a cushion at story
-   *   time (#718), a seat, a cart — is placing her each frame, and
-   *   `Player.nudge` has no riding guard, so a child walking past used to slide
-   *   her off her seat by the half it pushed. Now the child takes it all. This
-   *   is park-wide, for every ride, deliberately: no ride wants its passenger
-   *   shoved by a passer-by.
-   * - **a seated child is furniture** (`NpcCharacter.seated`, the library's
-   *   children on their cushions): the player takes it all, through
-   *   `Player.nudge`, so the child stays exactly on her cushion.
-   * - **both**: neither can move, so neither is moved.
-   * - **a child riding the train pushes nobody, and nobody pushes her**
-   *   ({@link walledOff}): the train places her in her seat every frame, and
-   *   she is solid to the player as the carriage she sits in is — a body in
-   *   the world round her seat (`ParkTrain.riderBodies`), met by the player's
-   *   walk, which touches it and goes no further. This pass keeps two bodies
-   *   1.52 m apart, nothing like touching, and pushes; as furniture here (the
-   *   player taking the whole correction, as for a cushion) she did harm both
-   *   ways. Stood up on the carriage, the player
-   *   was nudged along its top — the 1.52 m the two keep apart reaches most of
-   *   a carriage — until a backrest turned the nudge sideways and off its
-   *   side (#817, seed 6). On the platform, walking into a standing carriage
-   *   with a child sat on its near side, she was shoved back out of the tub
-   *   her own step had just put her a little way into, and back in, every few
-   *   frames, up to 0.37 m inside its side (#807, seeds 5, 6 and 12).
-   * - **a player standing still is furniture** (`Player.isStandingStill`): a
-   *   child walking past her goes round her, and she is not shoved. Waiting
-   *   on a platform for the train, the children walking up to their own
-   *   waiting spots (`TrainStop.waitX`, 1.28 m from where the chip stands
-   *   her, inside the 1.52 m the two keep apart) used to push her half the
-   *   overlap a frame, a metre across the platform in ten seconds, into the
-   *   train's way — and the train, which stops for anybody in its way, stood
-   *   short of the station for her, then she was pushed on off the platform's
-   *   edge onto the track (22 Oct 2026, check:solids clause 13). Walking, she
-   *   takes her half as before: she is in charge of where she goes.
-   */
-  private separateFromPlayer(dt: number): void {
-    const player = this.player;
-    if (!player) return;
-
-    const maxPush = MAX_DEPENETRATION_SPEED * dt;
-    const playerRiding = player.riding;
-    const playerStill = player.isStandingStill;
-
-    for (const character of this.characters) {
-      // A climbing child's (x, z) is the tree it is up, not somewhere it is
-      // standing — see `NpcCharacter.separateFrom`'s identical guard. A
-      // scripted one's is a bus seat, and this is the pass that would shove the
-      // player's own seatmate out through the bodywork beside her.
-      if (character.climbing || character.scripted) continue;
-      // A rider is a solid in the world, not a push (`walledOff`).
-      if (this.walledOff(character)) continue;
-      // Two pieces of furniture: nobody can step aside, so nobody is moved.
-      // A rider never gets here (`walledOff`); `check:solids`' riders-push-her
-      // lets one through, a walking child like any other, to see the clause
-      // catch it pushing her.
-      const childSeated = character.seated;
-      if (childSeated && playerRiding) continue;
-      // A child standing at her place to wait for the train
-      // (`NpcCharacter.holdsGround`) is furniture to the walking player, who
-      // goes round her — but she steps aside for a player standing still (a
-      // link that stood them on one spot), and for one a ride is placing.
-      const childHolding = character.holdsGround && !playerRiding && !playerStill;
-      // One above the other — she is stood on a wall or a table — and so not
-      // in each other's way at all. See `separatedByHeight`.
-      const at = player.position;
-      if (separatedByHeight(character.position.x, character.position.y, character.position.z, at.x, at.y, at.z)) continue;
-
-      const push = circleSeparation(
-        character.position.x,
-        character.position.z,
-        player.position.x,
-        player.position.z,
-        PLAYER_SEPARATION,
-      );
-      if (!push) continue;
-
-      if (childSeated || childHolding || playerRiding || playerStill) {
-        // One side is furniture, so the other takes the whole correction —
-        // both halves `circleSeparation` split between them — at the same cap.
-        // A seated child first: she cannot step aside at all, so a player
-        // standing against her cushion is the one moved; then a child at her
-        // place to wait, whom a walking player goes round.
-        const wholeX = push.dx * 2;
-        const wholeZ = push.dz * 2;
-        const whole = Math.hypot(wholeX, wholeZ);
-        const cap = whole > maxPush ? maxPush / whole : 1;
-        if (childSeated || childHolding) {
-          // From a seated child, what she sits on is taken: no step to the
-          // player, so the shove holds her off it (`Player.nudge`).
-          player.nudge(wholeX * cap, wholeZ * cap, character.seated);
+  private stepAside(): void {
+    const everybody = this.characters;
+    for (const character of everybody) character.aside.set(0, 0, 0);
+    const spaceSq = SEPARATION * SEPARATION;
+    for (let a = 0; a < everybody.length; a += 1) {
+      const first = everybody[a];
+      if (!first || first.climbing || this.elsewhere.has(first)) continue;
+      const firstFixed = first.fixed || onTheTrain(first);
+      for (let b = a + 1; b < everybody.length; b += 1) {
+        const second = everybody[b];
+        if (!second || second.climbing || this.elsewhere.has(second)) continue;
+        const secondFixed = second.fixed || onTheTrain(second);
+        if (firstFixed && secondFixed) continue;
+        const dx = second.position.x - first.position.x;
+        const dz = second.position.z - first.position.z;
+        const distanceSq = dx * dx + dz * dz;
+        if (distanceSq >= spaceSq || distanceSq < 1e-8) continue;
+        if (Math.abs(riseFrom(first.position, second.position)) > ASIDE_HEIGHT_GAP) continue;
+        const distance = Math.sqrt(distanceSq);
+        const inside = SEPARATION - distance;
+        const nx = dx / distance;
+        const nz = dz / distance;
+        if (firstFixed) {
+          const speed = Math.min(inside * ASIDE_RATE * 2, FIXED_ASIDE_MOST);
+          second.aside.x += nx * speed;
+          second.aside.z += nz * speed;
+        } else if (secondFixed) {
+          const speed = Math.min(inside * ASIDE_RATE * 2, FIXED_ASIDE_MOST);
+          first.aside.x -= nx * speed;
+          first.aside.z -= nz * speed;
         } else {
-          character.position.x -= wholeX * cap;
-          character.position.z -= wholeZ * cap;
+          const speed = Math.min(inside * ASIDE_RATE, ASIDE_MOST);
+          first.aside.x -= nx * speed;
+          first.aside.z -= nz * speed;
+          second.aside.x += nx * speed;
+          second.aside.z += nz * speed;
         }
-        continue;
       }
-
-      const magnitude = Math.hypot(push.dx, push.dz);
-      const scale = magnitude > maxPush ? maxPush / magnitude : 1;
-      const dx = push.dx * scale;
-      const dz = push.dz * scale;
-
-      character.position.x -= dx;
-      character.position.z -= dz;
-      player.nudge(dx, dz);
     }
-  }
 
-  /**
-   * **Is this child of the crowd riding the train** — sat inside a carriage,
-   * placed in her seat by the train every frame, and solid there to the
-   * player as the carriage is (`ParkTrain.riderBodies`)? Then she and the
-   * player never push each other, wherever the player is: up on the carriage
-   * (#817) or walking into it from the platform (#807). She meets the player
-   * by touching, never further. See {@link separateFromPlayer}.
-   */
-  private walledOff(character: NpcCharacter): boolean {
-    return onTheTrain(character);
+    const player = this.player;
+    if (player) {
+      const her = player.position;
+      const herStill = player.riding || player.isStandingStill;
+      for (const character of everybody) {
+        if (character.climbing || this.elsewhere.has(character) || onTheTrain(character)) continue;
+        if (character.fixed && !(character.holdsGround && herStill)) continue;
+        const dx = her.x - character.position.x;
+        const dz = her.z - character.position.z;
+        const distanceSq = dx * dx + dz * dz;
+        if (distanceSq >= PLAYER_SEPARATION * PLAYER_SEPARATION || distanceSq < 1e-8) continue;
+        if (Math.abs(riseFrom(character.position, her)) > ASIDE_HEIGHT_GAP) continue;
+        const distance = Math.sqrt(distanceSq);
+        const speed = Math.min((PLAYER_SEPARATION - distance) * ASIDE_RATE * 2, FIXED_ASIDE_MOST);
+        character.aside.x -= (dx / distance) * speed;
+        character.aside.z -= (dz / distance) * speed;
+      }
+    }
+
+    // However many neighbours, never faster than the fastest step aside.
+    for (const character of everybody) {
+      const speed = Math.hypot(character.aside.x, character.aside.z);
+      if (speed > FIXED_ASIDE_MOST) character.aside.multiplyScalar(FIXED_ASIDE_MOST / speed);
+    }
   }
 
   /**
@@ -1392,13 +1348,23 @@ export class NpcSystem implements GameSystem {
     }
   }
 
-  /** Trots each pet along behind its child. */
+  /**
+   * Trots each pet along behind its child, its body walked through the world
+   * as a child's is: it bumps into things and goes round them.
+   *
+   * While its child is held by something else — up a tree, on the bus, on the
+   * train, sat on a cushion — the pet is held too, out of the world, at its
+   * place behind her (where it always was: a pet goes where its child goes).
+   * Left further behind than {@link PET_LEASH} when its child is back on her
+   * feet, it is put down beside her rather than walking.
+   */
   private updatePets(dt: number, elapsed: number): void {
     for (const pet of this.petList) {
       // Still with her child, wherever that child is held still.
       if (this.elsewhere.has(pet.owner)) continue;
-      const owner = pet.owner.position;
-      const facing = pet.owner.facingAngle;
+      const child = pet.owner;
+      const owner = child.position;
+      const facing = child.facingAngle;
 
       // Aim for a spot behind the child, in the direction they are facing.
       const targetX = owner.x - Math.sin(facing) * PET_TRAIL;
@@ -1408,12 +1374,31 @@ export class NpcSystem implements GameSystem {
       const dz = targetZ - pet.position.z;
       const distance = Math.hypot(dx, dz);
 
-      // Catch up quickly when left behind, dawdle when already there — which is
-      // exactly how a small animal on a lead behaves.
-      const follow = Math.min(1, dt * (2.5 + distance * 3.5));
-      pet.position.x += dx * follow;
-      pet.position.z += dz * follow;
-      pet.position.y = owner.y;
+      const held = child.climbing || child.scripted || child.carried || child.seated || onTheTrain(child);
+      if (held) {
+        pet.solid.setEnabled(false);
+        // Catch up quickly when left behind, dawdle when already there.
+        const follow = Math.min(1, dt * (2.5 + distance * 3.5));
+        pet.position.x += dx * follow;
+        pet.position.z += dz * follow;
+        pet.position.y = owner.y;
+      } else if (!pet.solid.enabled || distance > PET_LEASH) {
+        pet.solid.setEnabled(true);
+        pet.position.copy(pet.solid.putDown(targetX, owner.y, targetZ));
+      } else {
+        // Catch up quickly when left behind, dawdle when already there —
+        // which is exactly how a small animal on a lead behaves.
+        const follow = Math.min(1, dt * (2.5 + distance * 3.5));
+        let vx = (dx * follow) / dt;
+        let vz = (dz * follow) / dt;
+        const speed = Math.hypot(vx, vz);
+        if (speed > PET_TOP_SPEED) {
+          vx *= PET_TOP_SPEED / speed;
+          vz *= PET_TOP_SPEED / speed;
+        }
+        pet.solid.walk(vx, vz, dt);
+        pet.position.copy(pet.solid.feet);
+      }
 
       if (distance > 0.12) pet.facing = Math.atan2(dx, dz);
 
