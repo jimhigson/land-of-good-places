@@ -753,8 +753,12 @@ export class Exhibits {
     const group = this.buildWall(placement, 'rc-round-wall');
     const banyan = new Group();
     banyan.scale.setScalar(BANYAN_SCALE);
-    banyan.add(reptilePlantMesh('rp-banyan'), reptilePlantMesh('rp-banyan-canopy'));
+    const trunk = reptilePlantMesh('rp-banyan');
+    banyan.add(trunk, reptilePlantMesh('rp-banyan-canopy'));
     group.add(banyan);
+    // The trunk is solid as drawn, over the wall's top as under it; the
+    // canopy is leaves.
+    this.ctx.props.drawn(`${placement.id}'s banyan`, trunk, 'mesh');
     const centre = this.shapeCentre(placement.shape);
     const toward = Math.atan2(placement.stand.x - centre.x, placement.stand.z - centre.z);
     // The tail buried a little way up into the leaves, the body emerging.

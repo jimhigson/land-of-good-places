@@ -102,10 +102,10 @@
 import './headless-canvas.mjs';
 import { BackSide, Group, InstancedMesh, Matrix4, Mesh, Box3, Vector3, type BufferAttribute, type MeshToonMaterial, type Texture } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
-import { clearsTop, CollisionWorld } from '../src/world/Collision.ts';
-import { WalkSurfaces } from '../src/world/building/surfaces.ts';
+import { Physics, Solid } from '../src/physics/Physics.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { roomFor, standsAt, Walker, FEET_LIFT } from './lib/bodyProbe.mts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
@@ -119,7 +119,7 @@ import { placedEntry } from '../src/world/parkLayout.ts';
 import { reptileKeepOuts, segmentDistance } from '../src/world/reptileHouse/props.ts';
 import { meterReading, meterRungs } from '../src/world/reptileHouse/stall.ts';
 import { buildHallShell, facadeToWorld, reptileEntryBand, reptileExitBand, REPTILE_INNER_X, REPTILE_INNER_Z } from '../src/world/reptileHouse/shell.ts';
-import { pointInPolygon, distanceToOutline, REPTILE_BED_EDGE_HALF } from '../src/world/reptileHouse/planting.ts';
+import { pointInPolygon, distanceToOutline, SOIL_HEIGHT } from '../src/world/reptileHouse/planting.ts';
 import {
   BEDS,
   EXHIBIT_PLACEMENTS,
@@ -145,7 +145,7 @@ import {
   type LocalPoint,
 } from '../src/world/reptileHouse/layout.ts';
 import { REPTILE_LIGHT_POOL_COUNT, REPTILE_POINT_LIGHT_BUDGET } from '../src/world/reptileHouse/lighting.ts';
-import { buildDoorFrame, registerDoorFrameSolids, type DoorFramePartRange } from '../src/art/models/doorFrames.ts';
+import { buildDoorFrame, doorFrameSolid, type DoorFramePartRange } from '../src/art/models/doorFrames.ts';
 import { LIGHT_POOLS_MESH_NAME } from '../src/world/reptileHouse/lightPools.ts';
 import type { FrameContext } from '../src/core/types.ts';
 
@@ -182,7 +182,7 @@ function onPlate(localX: number, localZ: number): boolean {
   return Math.abs(localX - REPTILE_DOOR_X) <= 1.3 && localZ > REPTILE_INNER_Z && localZ <= REPTILE_INNER_Z + 0.85;
 }
 
-function fill(collision: CollisionWorld, fromX: number, fromZ: number, radius = PLAYER_RADIUS): Fill {
+function fill(physics: Physics, fromX: number, fromZ: number, radius = PLAYER_RADIUS): Fill {
   const clear = new Set<string>();
   const reach = Math.ceil(26 / CELL);
   for (let cx = -reach; cx <= reach; cx += 1) {
@@ -190,7 +190,7 @@ function fill(collision: CollisionWorld, fromX: number, fromZ: number, radius = 
       const x = OX + cx * CELL;
       const z = OZ + cz * CELL;
       if (!onPlate(x - OX, z - OZ)) continue;
-      if (collision.isClearCircle(x, z, radius)) clear.add(key(cx, cz));
+      if (roomFor(physics, x, z, REPTILE_HOUSE_FLOOR_Y, radius)) clear.add(key(cx, cz));
     }
   }
   const [sx, sz] = cellOf(fromX, fromZ);
@@ -223,29 +223,24 @@ function reached(result: Fill, x: number, z: number): boolean {
 }
 
 /**
- * March a body from `from` towards `to` in `step`s; returns where it ended.
- * `ground`, given, is the surface under her as she goes — out in the garden,
- * where every solid's real top is measured against her feet and the ground is
- * metres below y = 0; indoors the hall's floor is y = 0 and she stays on it.
+ * March her body from `from` towards `to` in `step`s a frame; returns where
+ * her feet ended. Her own body (`CharacterBody`), the world stepped after
+ * every frame: she steps up what she steps up and stops where she stops.
+ * Stood first on whatever is under `from` (from half a metre over it).
  */
-function march(
-  collision: CollisionWorld,
-  from: Vector3,
-  to: Vector3,
-  step: number,
-  travel = 12,
-  ground?: (x: number, z: number, y: number) => number,
-): Vector3 {
-  const p = from.clone();
-  const dir = to.clone().sub(from);
-  dir.y = 0;
-  dir.normalize();
-  if (ground) p.y = ground(p.x, p.z, terrainHeight(p.x, p.z) + 3);
-  for (let t = 0; t < travel; t += step) {
-    collision.resolveMovement(p, dir.x * step, dir.z * step, PLAYER_RADIUS, 0, MAX_FRAME_DELTA);
-    if (ground) p.y = ground(p.x, p.z, p.y);
+let walker: { readonly world: Physics; readonly body: Walker } | null = null;
+function march(physics: Physics, from: Vector3, to: Vector3, step: number, travel = 12, each?: (feet: Vector3) => void): Vector3 {
+  if (walker?.world !== physics) {
+    walker?.body.dispose();
+    walker = { world: physics, body: new Walker(physics, 'check:reptile-house') };
   }
-  return p;
+  return walker.body.march(from, to, step, travel, each ? { each } : {});
+}
+
+/** Takes the marching body out of the world, so nothing after meets it. */
+function putMarcherAway(): void {
+  walker?.body.dispose();
+  walker = null;
 }
 
 function insideShape(shape: ExhibitShape, p: LocalPoint, slack = 0.01): boolean {
@@ -284,23 +279,35 @@ function doorFramePartBoxes(mesh: Mesh): { name: string; box: Box3 }[] | null {
 // ---------------------------------------------------------------------------
 // 1. CONTROLS — the instrument, before the building.
 // ---------------------------------------------------------------------------
+/** The hall's shell alone — floor, walls, ribs, door frame — in a physics world of its own, stood where the game stands it. */
+function hallOnly(): Physics {
+  const physics = new Physics();
+  const root = new Group();
+  root.position.set(OX, REPTILE_HOUSE_FLOOR_Y, OZ);
+  buildHallShell(root, physics);
+  root.updateMatrixWorld(true);
+  physics.flush();
+  return physics;
+}
+
 console.log('CONTROL — the fill instrument:');
 {
   // A hollow rectangle in an otherwise empty hall: the fill must report its
   // inside as clear-but-unreachable, which is the pocket this whole check
   // exists to find.
-  const control = new CollisionWorld();
-  buildHallShell(new Group(), control, new WalkSurfaces());
-  // A pen: four walls round an empty square, the one kind of sealed pocket
-  // there can be now a rectangle is a filled box.
-  for (const [ax, az, bx, bz] of [
-    [-3, -3, 3, -3],
-    [3, -3, 3, 3],
-    [3, 3, -3, 3],
-    [-3, 3, -3, -3],
+  const control = hallOnly();
+  // A pen: four walls round an empty square — the sealed pocket this fill
+  // exists to find.
+  for (const [cx, cz, hx, hz] of [
+    [0, -3, 3.3, 0.3],
+    [0, 3, 3.3, 0.3],
+    [-3, 0, 0.3, 3.3],
+    [3, 0, 0.3, 3.3],
   ] as const) {
-    control.addWall(OX + ax, OZ + az, OX + bx, OZ + bz, 0.3);
+    control.addStatic(control.R.ColliderDesc.cuboid(hx, 2, hz).setTranslation(OX + cx, REPTILE_HOUSE_FLOOR_Y + 2, OZ + cz), 'control pen');
   }
+  // A collider made directly is in the world's questions from its next step.
+  control.stepWorld();
   const seen = fill(control, OX + REPTILE_ARRIVAL_X, OZ + REPTILE_ARRIVAL_Z);
   const pockets = [...seen.clear].filter((k) => !seen.reached.has(k));
   say(seen.reached.size > 10000, `the fill floods the empty hall: ${seen.reached.size} cells reached`);
@@ -309,8 +316,7 @@ console.log('CONTROL — the fill instrument:');
 
   // And with nothing but the walls, every exhibit's middle is reachable —
   // the fill can say yes as well as no.
-  const empty = new CollisionWorld();
-  buildHallShell(new Group(), empty, new WalkSurfaces());
+  const empty = hallOnly();
   const open = fill(empty, OX + REPTILE_ARRIVAL_X, OZ + REPTILE_ARRIVAL_Z);
   const lagoon = EXHIBIT_PLACEMENTS.find((e) => e.id === 'lagoon')!;
   const lagoonCentre = shapeCentre(lagoon.shape);
@@ -324,37 +330,38 @@ console.log('CONTROL — the fill instrument:');
 const { world, scene } = quietly(() => buildHeadlessPark());
 const house = world.reptileHouse;
 const collision = world.collision;
-/** The garden's walk sampler — the ground a march round the outside stands on. */
-const gardenGround = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+const physics = world.physics;
+// The hall is furnished behind the door's iris; walk it furnished.
+await house.furnish();
+house.hallRoot.updateMatrixWorld(true);
+physics.flush();
 const remove = process.env['REPTILE_CHECK_REMOVE'];
 if (remove) {
-  const victim = house.solids.find((solid) => solid.what.includes(remove));
-  if (!victim) throw new Error(`REPTILE_CHECK_REMOVE=${remove} names no solid`);
-  if (typeof victim.handle === 'number') collision.removeCircle(victim.handle);
-  else collision.removeWall(victim.handle);
-  note(`REMOVED ${victim.what} on purpose — this run must go red`);
+  const victims = house.solids.filter((solid) => solid.what.includes(remove));
+  if (victims.length === 0) throw new Error(`REPTILE_CHECK_REMOVE=${remove} names no solid`);
+  for (const victim of victims) {
+    if (victim.solid instanceof Solid) physics.removeSolid(victim.solid);
+    else physics.removeMover(victim.solid);
+  }
+  physics.stepWorld();
+  note(`REMOVED ${victims.length} solid(s) named like '${remove}' on purpose — this run must go red`);
 }
-// `REPTILE_CHECK_OPEN_SHELL=8` takes chord 8 of the exterior's sixteen out
-// (chord 8 is dead opposite the doorway), so the facade clause can be re-armed
-// without anyone editing shell.ts to prove it.
-const openShell = process.env['REPTILE_CHECK_OPEN_SHELL'];
-if (openShell) {
-  const chord = Number(openShell);
-  const wall = house.shellSolids[chord - 1];
-  if (!Number.isInteger(chord) || chord < 1 || chord > 15 || !wall) throw new Error(`REPTILE_CHECK_OPEN_SHELL=${openShell}: chords are 1..15`);
-  collision.removeWall(wall);
-  note(`OPENED shell chord ${chord} on purpose — this run must go red`);
+// `REPTILE_CHECK_OPEN_SHELL=1` takes the exterior's solid (Sunny as drawn)
+// out, so the facade clause can be re-armed without anyone editing
+// ReptileHouse.ts to prove it.
+if (process.env['REPTILE_CHECK_OPEN_SHELL']) {
+  physics.removeSolid(house.shellSolid);
+  physics.stepWorld();
+  note('OPENED the exterior on purpose — this run must go red');
 }
 // `REPTILE_CHECK_MUTATE=faces-upside-down` flips every painted head's and
 // plank's texture the other way up before the painted-faces clause measures,
 // which is what painting them through `glbCanvasTexture` did.
 const mutate = process.env['REPTILE_CHECK_MUTATE'];
 if (mutate && mutate !== 'faces-upside-down') throw new Error(`REPTILE_CHECK_MUTATE=${mutate}: only faces-upside-down is known`);
-collision.setPlayBounds({ radius: 1e6, distanceToEdge: () => 1e6 });
-
-console.log(`\nREACHABILITY — ${house.solids.length} solids registered by the hall:`);
+console.log(`\nREACHABILITY — ${house.solids.length} solids made by the hall:`);
 {
-  const seen = fill(collision, OX + REPTILE_ARRIVAL_X, OZ + REPTILE_ARRIVAL_Z);
+  const seen = fill(physics, OX + REPTILE_ARRIVAL_X, OZ + REPTILE_ARRIVAL_Z);
   say(seen.reached.size > 5000, `the fill leaves the arrival: ${seen.reached.size} cells reached`);
   const keepOuts = reptileKeepOuts();
   let unreachable = 0;
@@ -388,8 +395,27 @@ console.log(`\nREACHABILITY — ${house.solids.length} solids registered by the 
   }
 }
 
-console.log('\nPATH WIDTHS — a player disc swept along every path, then grown at every node:');
+console.log('\nPATH WIDTHS — her body swept along every path, then the clear disc at every node:');
 {
+  /**
+   * Clear to `radius` round `(x, z)` at her height: her body fits at the
+   * middle and at sixteen bearings a step apart out to `radius` less her own.
+   * Her body, not one column `radius` round — a column that wide is as tall
+   * as it is wide, and would meet what arches over the path out of her reach.
+   */
+  const clearTo = (x: number, z: number, radius: number): boolean => {
+    const reach = radius - PLAYER_RADIUS;
+    const rings = [0];
+    for (let d = 0.25; d < reach; d += 0.25) rings.push(d);
+    if (reach > 0) rings.push(reach);
+    return rings.every((d) => {
+      for (let b = 0; b < (d === 0 ? 1 : 16); b += 1) {
+        const angle = (b / 16) * Math.PI * 2;
+        if (!roomFor(physics, x + Math.sin(angle) * d, z + Math.cos(angle) * d, REPTILE_HOUSE_FLOOR_Y)) return false;
+      }
+      return true;
+    });
+  };
   let stations = 0;
   let blocked = 0;
   for (const path of PATHS) {
@@ -402,7 +428,7 @@ console.log('\nPATH WIDTHS — a player disc swept along every path, then grown 
         const x = OX + a.x + (b.x - a.x) * t;
         const z = OZ + a.z + (b.z - a.z) * t;
         stations += 1;
-        if (!collision.isClearCircle(x, z, PLAYER_RADIUS)) {
+        if (!roomFor(physics, x, z, REPTILE_HOUSE_FLOOR_Y)) {
           blocked += 1;
           if (blocked <= 5) say(false, `path '${path.id}' is blocked at (${(x - OX).toFixed(2)}, ${(z - OZ).toFixed(2)})`);
         }
@@ -410,7 +436,7 @@ console.log('\nPATH WIDTHS — a player disc swept along every path, then grown 
     }
     for (const node of path.points) {
       let radius = PLAYER_RADIUS;
-      while (radius < 3 && collision.isClearCircle(OX + node.x, OZ + node.z, radius + 0.05)) radius += 0.05;
+      while (radius < 3 && clearTo(OX + node.x, OZ + node.z, radius + 0.05)) radius += 0.05;
       if (radius < REPTILE_PATH_MIN_CLEAR / 2) {
         say(false, `path '${path.id}' node (${node.x}, ${node.z}) has only ${(radius * 2).toFixed(2)} m clear (rule: ${REPTILE_PATH_MIN_CLEAR})`);
       }
@@ -423,51 +449,53 @@ console.log('\nMARCHED at every solid from 16 bearings, at 5 cm and at the sprin
 {
   let marches = 0;
   let got = 0;
+  let fell = 0;
+  let offFloor = 0;
+  /**
+   * On the hall's floor at `(x, z)`, or something low on it (a bed): her body
+   * dropped there lands within a step of the floor. A start out past the
+   * walls is in the sky; one inside a case or on its top is not a walk at it.
+   */
+  const onFloor = (x: number, z: number): boolean => {
+    const landed = physics.floorBelow({ radius: PLAYER_RADIUS, height: 2.12 }, x, REPTILE_HOUSE_FLOOR_Y + 0.7, z, 1.2, { people: false });
+    return landed !== null && landed.y > REPTILE_HOUSE_FLOOR_Y - 0.1 && landed.y < REPTILE_HOUSE_FLOOR_Y + 0.62;
+  };
   for (const exhibit of EXHIBIT_PLACEMENTS) {
     const centre = shapeCentre(exhibit.shape);
     let inside = 0;
     for (let b = 0; b < 16; b += 1) {
       const angle = (b / 16) * Math.PI * 2;
       for (const step of [0.05, PLAYER_LONGEST_STEP]) {
-        marches += 1;
         const from = new Vector3(OX + centre.x + Math.cos(angle) * 9, 0, OZ + centre.z + Math.sin(angle) * 9);
-        const end = march(collision, from, new Vector3(OX + centre.x, 0, OZ + centre.z), step);
+        if (!onFloor(from.x, from.z)) {
+          offFloor += 1;
+          continue;
+        }
+        marches += 1;
+        const end = march(physics, from, new Vector3(OX + centre.x, 0, OZ + centre.z), step);
+        if (end.y < REPTILE_HOUSE_FLOOR_Y - 0.5) fell += 1;
         if (insideShape(exhibit.shape, { x: end.x - OX, z: end.z - OZ })) inside += 1;
       }
     }
     got += inside;
-    say(inside === 0, `${exhibit.id} — ${inside} of 32 marches got inside it`);
+    say(inside === 0, `${exhibit.id} — ${inside} marches got inside it`);
   }
+  say(fell === 0, `${fell} of ${marches} marches from the floor fell through it`);
+  note(`${offFloor} exhibit marches not walked: their start, 9 m out, is past the hall's walls or on something taller than a step`);
   // Every bed, at every corner of its outline and at the middle of every
   // edge, from the nearest path node outside it — where a child actually
-  // comes at that kerb from. The first cut marched at the bed's centroid from
-  // 14 m out on bearings uncorrelated with the corner it named, so it never
-  // reached the open corners and reported 0.00 m on beds a body could walk
-  // 0.59 m into. Corners alone are not enough either: with one whole edge's
-  // capsule removed, the two neighbouring capsules still stop a body at each
-  // corner, and only a march at the edge's middle finds the hole.
+  // comes at that kerb from. Corners alone are not enough: a hole along an
+  // edge is found only by a march at the edge's middle.
+  //
+  // A bed is solid as drawn (#891): its kerb and soil, 0.16 m, which she steps
+  // up onto, and what is planted in it is foliage she brushes through. What
+  // must never happen is her feet in the bed — under its soil — so at every
+  // frame her body is wholly over a bed's outline (her centre a radius in),
+  // her feet must be on the soil's top.
   const nodes = PATHS.flatMap((path) => path.points);
   let touched = 0;
   let bedMarches = 0;
-  // A convex corner rounds off by the capsule's own radius: its two capsules
-  // are pulled back to stay inside the kerb, and a body's edge can reach
-  // h·(1/sin(θ/2) − 1) past the point of a corner of interior angle θ — 0.12 m
-  // at a right angle. The allowance is that figure for the sharpest convex
-  // corner any bed has, plus three centimetres of resolver slack; anything
-  // over it is a hole.
-  const sharpest = Math.max(
-    ...BEDS.flatMap((bed) =>
-      bed.outline.map((c, i) => {
-        const p = bed.outline[(i - 1 + bed.outline.length) % bed.outline.length]!;
-        const q = bed.outline[(i + 1) % bed.outline.length]!;
-        const a = Math.atan2(p.z - c.z, p.x - c.x);
-        const b = Math.atan2(q.z - c.z, q.x - c.x);
-        const interior = Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-        return REPTILE_BED_EDGE_HALF * (1 / Math.sin(interior / 2) - 1);
-      }),
-    ),
-  );
-  const allowance = sharpest + 0.03;
+  let overBeds = 0;
   for (const bed of BEDS) {
     let deepest = 0;
     const outside = nodes.filter((node) => !pointInPolygon(node, bed.outline));
@@ -483,31 +511,32 @@ console.log('\nMARCHED at every solid from 16 bearings, at 5 cm and at the sprin
       for (const step of [0.05, PLAYER_LONGEST_STEP]) {
         marches += 1;
         bedMarches += 1;
-        const end = march(collision, new Vector3(OX + from.x, 0, OZ + from.z), new Vector3(OX + vertex.x, 0, OZ + vertex.z), step, distance + 1.5);
-        const local = { x: end.x - OX, z: end.z - OZ };
-        const inside = pointInPolygon(local, bed.outline);
-        // How far the body's **edge** crossed the kerb: its radius less its
-        // centre's distance to the outline, or plus it once the centre is in.
-        // Measured at the edge, not the centre, because the interior discs
-        // alone stop a body 0.3 m short of a long edge — its edge over the
-        // kerb by 0.3 m, its centre still outside — and a centre-only
-        // reading called that solid.
-        const over = inside ? PLAYER_RADIUS + distanceToOutline(local, bed.outline) : PLAYER_RADIUS - distanceToOutline(local, bed.outline);
-        deepest = Math.max(deepest, over);
-        // Reached the kerb: the body's edge within 0.15 m of the outline (or over it).
-        if (over >= -0.15) touched += 1;
+        let reachedKerb = false;
+        let wasOver = false;
+        march(physics, new Vector3(OX + from.x, 0, OZ + from.z), new Vector3(OX + vertex.x, 0, OZ + vertex.z), step, distance + 1.5, (feet) => {
+          const local = { x: feet.x - OX, z: feet.z - OZ };
+          const inside = pointInPolygon(local, bed.outline);
+          const edge = distanceToOutline(local, bed.outline);
+          // Reached the kerb: her body's edge within 0.15 m of the outline, or over it.
+          if (inside || edge < PLAYER_RADIUS + 0.15) reachedKerb = true;
+          if (inside && edge > PLAYER_RADIUS) {
+            wasOver = true;
+            deepest = Math.max(deepest, REPTILE_HOUSE_FLOOR_Y + SOIL_HEIGHT - feet.y);
+          }
+        });
+        if (reachedKerb) touched += 1;
+        if (wasOver) overBeds += 1;
       }
     }
-    // The edge capsules put the solid boundary on the kerb; a right-angled
-    // corner rounds off 0.12 m short of its point and nothing else gives.
     say(
-      deepest < allowance,
-      `bed '${bed.id}' — furthest a body's edge got over the kerb, at ${bed.outline.length} corners and ${bed.outline.length} edge middles from the nearest path node: ${deepest.toFixed(2)} m (allowance ${allowance.toFixed(2)}, the sharpest corner's rounding ${sharpest.toFixed(2)} + 0.03)`,
+      deepest < 0.03,
+      `bed '${bed.id}' — at ${bed.outline.length} corners and ${bed.outline.length} edge middles from the nearest path node, the deepest her feet got under its soil's top while wholly over it: ${deepest.toFixed(2)} m`,
     );
   }
   // The marches have to be measuring the beds, not stopping on something in
   // the way: most of them must actually arrive at the kerb.
   say(touched >= bedMarches * 0.7, `${touched} of ${bedMarches} bed marches reached a kerb (rule: 70 %)`);
+  note(`${overBeds} of ${bedMarches} bed marches stood her wholly over a bed, where the soil clause measures`);
   // The walls: from inside, at 12 stations a side, nobody leaves the plate but through the door.
   let escaped = 0;
   for (let i = 0; i < 12; i += 1) {
@@ -519,7 +548,7 @@ console.log('\nMARCHED at every solid from 16 bearings, at 5 cm and at the sprin
       [new Vector3(OX + 10, 0, OZ + t * REPTILE_INNER_Z), new Vector3(OX + 30, 0, OZ + t * REPTILE_INNER_Z)],
     ] as const) {
       marches += 1;
-      const end = march(collision, from, to, PLAYER_LONGEST_STEP, 24);
+      const end = march(physics, from, to, PLAYER_LONGEST_STEP, 24);
       const lx = end.x - OX;
       const lz = end.z - OZ;
       const throughDoor = Math.abs(lx - REPTILE_DOOR_X) < 1.4 && lz > REPTILE_INNER_Z;
@@ -530,28 +559,81 @@ console.log('\nMARCHED at every solid from 16 bearings, at 5 cm and at the sprin
   note(`${marches} marches in all, ${got} got inside an exhibit`);
 }
 
-console.log('\nHOP — the 1.4 m walls hold a body at jump height:');
+console.log(`\nHOP — the ${REPTILE_ENCLOSURE_WALL_HEIGHT} m enclosure walls hold a child jumping at them:`);
 {
-  // The control first: a 1.2 m wall would not.
-  const probe = new Vector3(0, JUMP_APEX_HEIGHT, 0);
-  const low = new CollisionWorld();
-  low.addCircle(0, 0, 2.4, JUMP_APEX_HEIGHT - 0.08, false, true);
-  probe.set(5, JUMP_APEX_HEIGHT, 0);
-  const lowEnd = march(low, probe, new Vector3(0, 0, 0), 0.1, 6);
-  say(Math.hypot(lowEnd.x, lowEnd.z) < 2.4, `CONTROL: a wall ${(JUMP_APEX_HEIGHT - 0.08).toFixed(2)} m tall lets a body at the apex in (ended ${Math.hypot(lowEnd.x, lowEnd.z).toFixed(2)} m from the centre)`);
-  say(!clearsTop(REPTILE_ENCLOSURE_WALL_HEIGHT, JUMP_APEX_HEIGHT), `the engine's own rule holds a body at the apex under a ${REPTILE_ENCLOSURE_WALL_HEIGHT} m wall (clearsTop)`);
+  // Her own body, jumping every time she lands, walked and sprinted at each
+  // open enclosure from twelve bearings on 60 Hz frames: it fails if she ever
+  // stands inside one in plan — in it, or on top of it.
+  const hop = (world: Physics, from: Vector3, to: Vector3, stride: number, travel: number, inside: (x: number, z: number) => boolean): boolean => {
+    const jumper = new Walker(world, 'check:reptile-house jumper');
+    let landedIn = false;
+    jumper.march(from, to, stride, travel, {
+      jump: true,
+      dt: 1 / 60,
+      each: (feet) => {
+        if (jumper.body.grounded && inside(feet.x, feet.z)) landedIn = true;
+      },
+    });
+    jumper.dispose();
+    return landedIn;
+  };
+  /** A ring of wall `height` tall round `(0, 0)`, `radius` to its inside face, on a floor — in a world of its own. */
+  const ring = (radius: number, height: number): Physics => {
+    const world = new Physics();
+    world.addStatic(world.R.ColliderDesc.cuboid(20, 0.25, 20).setTranslation(0, -0.25, 0), 'control floor');
+    const pieces = 24;
+    for (let i = 0; i < pieces; i += 1) {
+      const angle = ((i + 0.5) / pieces) * Math.PI * 2;
+      const half = (Math.PI * (radius + 0.15)) / pieces + 0.03;
+      world.addStatic(
+        world.R.ColliderDesc.cuboid(0.15, height / 2, half)
+          .setTranslation(Math.sin(angle) * (radius + 0.15), height / 2, Math.cos(angle) * (radius + 0.15))
+          .setRotation({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) }),
+        'control ring',
+      );
+    }
+    // A collider made directly is in the world's questions from its next step.
+    world.stepWorld();
+    return world;
+  };
+  const strides = [4 / 60, PLAYER_LONGEST_STEP / (MAX_FRAME_DELTA * 60)];
+  const ringBreaches = (height: number): number => {
+    const world = ring(2.4, height);
+    let breaches = 0;
+    for (let b = 0; b < 8; b += 1) {
+      const angle = (b / 8) * Math.PI * 2;
+      for (const stride of strides) {
+        const from = new Vector3(Math.cos(angle) * 6, 0, Math.sin(angle) * 6);
+        if (hop(world, from, new Vector3(0, 0, 0), stride, 8, (x, z) => Math.hypot(x, z) < 2.4 - 0.3)) breaches += 1;
+      }
+    }
+    world.dispose();
+    return breaches;
+  };
+  // The control first: a ring lower than her apex lets her in.
+  const lowHeight = JUMP_APEX_HEIGHT - 0.08;
+  const lowIn = ringBreaches(lowHeight);
+  say(lowIn > 0, `CONTROL: a ring wall ${lowHeight.toFixed(2)} m tall lets a jumping child in (${lowIn} of 16 runs landed inside)`);
+  const sameIn = ringBreaches(REPTILE_ENCLOSURE_WALL_HEIGHT);
+  say(sameIn === 0, `a ring wall ${REPTILE_ENCLOSURE_WALL_HEIGHT} m tall holds her: ${sameIn} of 16 jumping runs landed inside (apex ${JUMP_APEX_HEIGHT.toFixed(2)} m)`);
   let breached = 0;
+  let runs = 0;
   for (const exhibit of EXHIBIT_PLACEMENTS) {
     if (!['snakeGrove', 'tortoiseGarden', 'lagoon', 'iguanaRocks', 'nursery'].includes(exhibit.id)) continue;
     const centre = shapeCentre(exhibit.shape);
     for (let b = 0; b < 12; b += 1) {
       const angle = (b / 12) * Math.PI * 2;
-      const from = new Vector3(OX + centre.x + Math.cos(angle) * 8, JUMP_APEX_HEIGHT, OZ + centre.z + Math.sin(angle) * 8);
-      const end = march(collision, from, new Vector3(OX + centre.x, JUMP_APEX_HEIGHT, OZ + centre.z), 0.1, 9);
-      if (insideShape(exhibit.shape, { x: end.x - OX, z: end.z - OZ })) breached += 1;
+      for (const stride of strides) {
+        runs += 1;
+        const from = new Vector3(OX + centre.x + Math.cos(angle) * 8, 0, OZ + centre.z + Math.sin(angle) * 8);
+        if (hop(physics, from, new Vector3(OX + centre.x, 0, OZ + centre.z), stride, 9, (x, z) => insideShape(exhibit.shape, { x: x - OX, z: z - OZ }))) {
+          breached += 1;
+          if (breached <= 5) say(false, `${exhibit.id}: a child jumping from ${((angle * 180) / Math.PI).toFixed(0)}° at ${(stride * 60).toFixed(1)} m/s stood inside it`);
+        }
+      }
     }
   }
-  say(breached === 0, `${breached} of 60 jump-height marches got over a ${REPTILE_ENCLOSURE_WALL_HEIGHT} m wall (apex ${JUMP_APEX_HEIGHT.toFixed(2)} m)`);
+  say(breached === 0, `${breached} of ${runs} jumping runs at the open enclosures stood inside one`);
 }
 
 console.log('\nFACADE — the shell is solid from 32 bearings but the doorway:');
@@ -565,54 +647,73 @@ console.log('\nFACADE — the shell is solid from 32 bearings but the doorway:')
   let reachedShell = 0;
   let doorwaysIn = 0;
   let holes = 0;
+  /**
+   * The drawn building's inner face on a bearing, metres from its middle: a
+   * ray out from the middle a metre over the ground, against the exterior's
+   * own solid. Her middle past it is her inside the building. The 16-gon's
+   * apothem when the ray meets nothing (the exterior taken out: the control).
+   */
+  const shell = house.shellSolid.collider;
+  const faceAt = (bearing: number): number => {
+    if (!shell) return facade;
+    const ray = new physics.R.Ray({ x: frame.x, y: terrainHeight(frame.x, frame.z) + 1, z: frame.z }, { x: Math.sin(bearing), y: 0, z: Math.cos(bearing) });
+    const toi = shell.castRay(ray, 20, false);
+    return toi >= 0 ? toi : facade;
+  };
+  let thinnest = Infinity;
   for (let i = 0; i < 32; i += 1) {
     const bearing = frame.yaw + (i / 32) * Math.PI * 2;
+    const face = faceAt(bearing);
+    thinnest = Math.min(thinnest, face);
     const offAxis = Math.abs(Math.atan2(Math.sin(bearing - frame.yaw), Math.cos(bearing - frame.yaw)));
     for (const step of [0.05, PLAYER_LONGEST_STEP]) {
-      // On the ground she walks over, step by step — see `march`.
-      const probe = new Vector3(frame.x + Math.sin(bearing) * 14, 0, frame.z + Math.cos(bearing) * 14);
-      probe.y = gardenGround(probe.x, probe.z, terrainHeight(probe.x, probe.z) + 3);
+      // Her body on the ground she walks over, frame by frame — see `march`.
+      const startX = frame.x + Math.sin(bearing) * 14;
+      const startZ = frame.z + Math.cos(bearing) * 14;
+      const start = new Vector3(startX, terrainHeight(startX, startZ) + 3, startZ);
       let closest = Infinity;
       let closestNotByDoor = Infinity;
       let byDoor = false;
-      for (let travelled = 0; travelled < 18; travelled += step) {
-        const fromAlong = alongOf(probe.x, probe.z);
-        const fromAcross = acrossOf(probe.x, probe.z);
-        collision.resolveMovement(probe, -Math.sin(bearing) * step, -Math.cos(bearing) * step, PLAYER_RADIUS, 0, MAX_FRAME_DELTA);
-        probe.y = gardenGround(probe.x, probe.z, probe.y);
-        const toAlong = alongOf(probe.x, probe.z);
-        const toAcross = acrossOf(probe.x, probe.z);
+      let fromAlong = alongOf(startX, startZ);
+      let fromAcross = acrossOf(startX, startZ);
+      march(physics, start, new Vector3(frame.x, 0, frame.z), step, 18, (feet) => {
+        const toAlong = alongOf(feet.x, feet.z);
+        const toAcross = acrossOf(feet.x, feet.z);
         if (!byDoor && fromAlong >= facade && toAlong < facade) {
           const t = (fromAlong - facade) / (fromAlong - toAlong);
           if (Math.abs(fromAcross + t * (toAcross - fromAcross)) < REPTILE_ARCH_WIDTH / 2) byDoor = true;
         }
-        const r = Math.hypot(probe.x - frame.x, probe.z - frame.z);
+        fromAlong = toAlong;
+        fromAcross = toAcross;
+        const r = Math.hypot(feet.x - frame.x, feet.z - frame.z);
         closest = Math.min(closest, r);
         if (!byDoor) closestNotByDoor = Math.min(closestNotByDoor, r);
-      }
+      });
       if (closest < facade + 2.5) reachedShell += 1;
       if (offAxis > doorCone) {
-        if (closestNotByDoor < facade - 0.05) {
+        if (closestNotByDoor < face - 0.05) {
           holes += 1;
-          say(false, `the shell is open ${((offAxis * 180) / Math.PI).toFixed(0)}° off the doorway: a body in ${step.toFixed(2)} m steps got to ${closestNotByDoor.toFixed(2)} m from the centre`);
+          say(false, `the shell is open ${((offAxis * 180) / Math.PI).toFixed(0)}° off the doorway: a body in ${step.toFixed(2)} m steps got to ${closestNotByDoor.toFixed(2)} m from the centre, its drawn wall ${face.toFixed(2)} m`);
         }
       } else if (closest < facade) doorwaysIn += 1;
     }
   }
-  say(holes === 0, `no bearing off the doorway got inside the ${facade.toFixed(2)} m shell`);
+  say(holes === 0, `no bearing off the doorway got inside the drawn shell (its inner face ${thinnest.toFixed(2)} m from the middle at the nearest, the 16-gon's apothem ${facade.toFixed(2)} m)`);
   say(doorwaysIn > 0, `the doorway lets a body in: ${doorwaysIn} marches entered through it`);
   say(reachedShell >= 48, `${reachedShell} of 64 marches reached the shell (the rest met the tail or the sign)`);
   // A sprinter through the door stops on the back wall within two metres.
   const band = reptileEntryBand(frame);
   const start = facadeToWorld(frame, REPTILE_DOOR_BAND_OUTER + 3, 0);
-  const probe = new Vector3(start.x, 0, start.z);
-  const end = march(collision, probe, new Vector3(frame.x, 0, frame.z), PLAYER_LONGEST_STEP, 8, gardenGround);
+  const probe = new Vector3(start.x, terrainHeight(start.x, start.z) + 3, start.z);
+  const end = march(physics, probe, new Vector3(frame.x, 0, frame.z), PLAYER_LONGEST_STEP, 8);
   const stoppedAt = alongOf(end.x, end.z);
   say(
     stoppedAt > REPTILE_BACK_WALL_ALONG && stoppedAt < (REPTILE_BACK_WALL_ALONG + REPTILE_DOOR_BAND_OUTER) / 2 + 2,
     `a sprinter through the door stops at ${stoppedAt.toFixed(2)} m along (back wall ${REPTILE_BACK_WALL_ALONG.toFixed(2)} m, band ${band.halfAlong.toFixed(2)} m deep)`,
   );
 }
+
+putMarcherAway();
 
 console.log('\nDOORS — both ways, on the real building:');
 {
@@ -663,7 +764,7 @@ console.log('\nDOORS — both ways, on the real building:');
   house.update(context);
   for (let i = 0; i < 70; i += 1) house.update(context);
   say(!house.playerIsInside && spaceAt(probe.position.x, probe.position.z) === SPACE_GARDEN, 'walking out through the exit leaves into the park');
-  say(collision.isClearCircle(probe.position.x, probe.position.z, PLAYER_RADIUS), 'she lands on clear ground outside the door');
+  say(standsAt(physics, probe.position.x, probe.position.y, probe.position.z), `she lands on clear ground outside the door (y ${probe.position.y.toFixed(2)})`);
   // Back in by the deep link, at a chosen spot.
   say(house.requestEnter({ x: REPTILE_LOG_CENTRE_X, z: 0, facing: 90 }), '/reptile-house?at= enters at a spot');
   for (let i = 0; i < 70; i += 1) house.update(context);
@@ -711,31 +812,38 @@ console.log('\nTORTOISE RIDE — on by the link, off by any input, onto clear fl
   const quiet = { justPressed: () => false, moveAmount: 0 };
   const frame = (input: { justPressed(a: string): boolean; moveAmount: number }): FrameContext =>
     ({ dt: 1 / 60, elapsed: 1, playerPosition: rider.position, frame: 1, input } as unknown as FrameContext);
+  // The frame as `Game.tick` runs it: the house, then the world stepped, so
+  // the tortoise's solid is posed where it is drawn.
+  const tick = (context: FrameContext): void => {
+    house.update(context);
+    physics.step(1 / 60);
+  };
   const bayX = OX + TORTOISE_RIDE_PARK.x;
   const bayZ = OZ + TORTOISE_RIDE_PARK.z;
   const ride = (name: string, off: () => void): void => {
     say(house.requestTortoiseRide(), `${name}: /tortoise-ride boards`);
-    for (let i = 0; i < 70; i += 1) house.update(frame(quiet));
+    for (let i = 0; i < 70; i += 1) tick(frame(quiet));
     say(rider.riding && house.playerOnTortoise && rider.position.y > 1, `  she is riding, ${rider.position.y.toFixed(2)} m up on the shell`); // flat-ok: the reptile house is its own flat space at x 600, floor y 0, off the sphere: 1 m over that floor is up on the shell
-    say(collision.isClearCircle(bayX, bayZ, PLAYER_RADIUS), '  the bay is clear floor while the tortoise is out');
     // Twelve seconds in: out of the foyer, on the ring.
-    for (let i = 0; i < 12 * 60; i += 1) house.update(frame(quiet));
+    for (let i = 0; i < 12 * 60; i += 1) tick(frame(quiet));
+    // The tortoise is solid where it is drawn, so its bay is floor once it has walked off it.
+    say(roomFor(physics, bayX, bayZ, REPTILE_HOUSE_FLOOR_Y), '  the bay is clear floor while the tortoise is out');
     const local = { x: rider.position.x - OX, z: rider.position.z - OZ };
     say(rider.riding && Math.hypot(local.x, local.z) < 9, `  mid-lap at (${local.x.toFixed(1)}, ${local.z.toFixed(1)}), still riding`);
     off();
     say(!rider.riding && !house.playerOnTortoise, '  one frame later she is off the shell and in control (Player.riding false)');
     say(Math.abs(rider.position.y - REPTILE_HOUSE_FLOOR_Y) < 1e-6, `  on the floor (y ${rider.position.y.toFixed(2)})`);
-    say(collision.isClearCircle(rider.position.x, rider.position.z, PLAYER_RADIUS), `  on clear floor at hall (${(rider.position.x - OX).toFixed(1)}, ${(rider.position.z - OZ).toFixed(1)})`);
+    say(roomFor(physics, rider.position.x, rider.position.z, REPTILE_HOUSE_FLOOR_Y), `  on clear floor at hall (${(rider.position.x - OX).toFixed(1)}, ${(rider.position.z - OZ).toFixed(1)})`);
     say(!house.tortoiseParked, '  the tortoise is still out');
-    for (let i = 0; i < 60 * 60 && !house.tortoiseParked; i += 1) house.update(frame(quiet));
-    say(house.tortoiseParked && !collision.isClearCircle(bayX, bayZ, PLAYER_RADIUS), '  and plods home on its own: parked, bay solid again');
+    for (let i = 0; i < 60 * 60 && !house.tortoiseParked; i += 1) tick(frame(quiet));
+    say(house.tortoiseParked && !roomFor(physics, bayX, bayZ, REPTILE_HOUSE_FLOOR_Y), '  and plods home on its own: parked, bay solid again');
     say(!rider.riding, '  without picking her up again');
   };
-  ride('jump', () => house.update(frame({ justPressed: (a) => a === 'jump', moveAmount: 0 })));
-  ride('the stick', () => house.update(frame({ justPressed: () => false, moveAmount: 1 })));
+  ride('jump', () => tick(frame({ justPressed: (a) => a === 'jump', moveAmount: 0 })));
+  ride('the stick', () => tick(frame({ justPressed: () => false, moveAmount: 1 })));
   ride('a tap', () => {
     house.dismountTortoise();
-    house.update(frame(quiet));
+    tick(frame(quiet));
   });
 }
 
@@ -796,14 +904,23 @@ console.log('\nDRAWN ⇒ SOLID — every tall solid mesh under the hall root has
     if (height < 0.6 || !Number.isFinite(height)) return false;
     return drawn.min.y <= TALLEST_CHILD_HEIGHT; // flat-ok: the same prop box in the flat reptile hall (floor y 0, off the sphere); TALLEST_CHILD_HEIGHT over that floor
   };
-  /** No collider at the drawn box's middle in plan. */
-  const bareIn = (world: CollisionWorld, drawn: Box3): boolean =>
-    world.isClearCircle((drawn.min.x + drawn.max.x) / 2, (drawn.min.z + drawn.max.z) / 2, 0.1);
+  /**
+   * No solid at the drawn box's middle: a thin column up its middle, from
+   * half way up the box (and never under the floor's own lift) to a hand over
+   * its top, meets nothing. From half way up, so what it stands on — a bed's
+   * soil under a rock — is not taken for the thing itself; over its top, so
+   * a solid made of its triangles is met where the column crosses them.
+   */
+  const bareIn = (world: Physics, drawn: Box3): boolean => {
+    const from = Math.max((drawn.min.y + drawn.max.y) / 2, REPTILE_HOUSE_FLOOR_Y + FEET_LIFT); // flat-ok: a prop box in the flat reptile hall (floor y 0, off the sphere)
+    const height = Math.max(0.2, drawn.max.y + 0.05 - from); // flat-ok: the same box, in the flat hall
+    return world.standsClear({ radius: 0.1, height }, (drawn.min.x + drawn.max.x) / 2, from, (drawn.min.z + drawn.max.z) / 2, { people: false });
+  };
   const probeBox = (name: string): void => {
     if (!counts(box)) return;
     if (walkThrough.some(([prefix]) => name.includes(prefix))) return;
     checked += 1;
-    if (bareIn(collision, box)) {
+    if (bareIn(physics, box)) {
       naked += 1;
       const height = box.max.y - box.min.y; // flat-ok: a prop mesh's box in the reptile hall, a flat space (floor y 0, off the sphere)
       const cx = (box.min.x + box.max.x) / 2;
@@ -829,9 +946,10 @@ console.log('\nDRAWN ⇒ SOLID — every tall solid mesh under the hall root has
       if (object instanceof Mesh) parts.push(...(doorFramePartBoxes(object) ?? []));
     });
     const measured = parts.filter((part) => counts(part.box));
-    const empty = new CollisionWorld();
+    const empty = new Physics();
     const bareAlone = measured.filter((part) => bareIn(empty, part.box)).length;
-    registerDoorFrameSolids(empty, alone, exit.originX, exit.originZ, exit.originY);
+    doorFrameSolid(empty, alone);
+    empty.flush();
     const bareWithSolids = measured.filter((part) => bareIn(empty, part.box)).length;
     say(
       measured.length > 0 && bareAlone === measured.length && bareWithSolids === 0,

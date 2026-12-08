@@ -59,7 +59,7 @@ import { segmentDistance } from './props';
 
 const KERB_HEIGHT = 0.12;
 /** The soil's top, standing on the kerb slab. Plants root just under it. */
-const SOIL_HEIGHT = 0.16;
+export const SOIL_HEIGHT = 0.16;
 const PLANT_Y = SOIL_HEIGHT - 0.04;
 const KERB_WIDTH = 0.18;
 /** Disc centres this far apart — well under two radii, so no slot between them. */
