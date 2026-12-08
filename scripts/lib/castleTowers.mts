@@ -8,11 +8,17 @@
  * controls are the instrument's; neither is searched around.
  *
  * Why it marches rather than reading the collider list is the script's header.
- * The march lifts the play-bounds leash and puts it back before returning.
+ * It marches **her own body in the physics world** (#891, `bodyProbe.mts`'s
+ * `Walker`): every start on the floor she would stand on there, the world
+ * stepped every stride. The park's edge is lifted for the walks and put back
+ * before returning — this check is about the masonry, not the boundary.
  */
 import { Vector3 } from 'three';
+import type { Collider } from '@dimforge/rapier3d-compat';
 import type { HeadlessPark } from '../park-harness.mts';
-import { PLAYER_RADIUS, PLAYER_LONGEST_STEP, MAX_FRAME_DELTA } from '../../src/core/constants.ts';
+import { PLAYER_RADIUS, PLAYER_LONGEST_STEP } from '../../src/core/constants.ts';
+import { HER, Walker } from './bodyProbe.mts';
+import { terrainHeight } from '../../src/world/terrain.ts';
 
 export interface CastleTowerFindings {
   readonly said: readonly string[];
@@ -22,7 +28,7 @@ export interface CastleTowerFindings {
 }
 
 export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTowerFindings> {
-  const { CASTLE_TOWERS } = await import('../../src/world/building/layout.ts');
+  const { CASTLE_TOWERS, castleToWorld } = await import('../../src/world/building/layout.ts');
   const { PARK_LAYOUT } = await import('../../src/world/parkLayout.ts');
   const said: string[] = [];
   /** The instrument could not measure: controls misbehaved, or what it finds by name is gone. */
@@ -32,7 +38,8 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
   /** Faults a park's own decisions made — a different restart can clear them. */
   const decisions: string[] = [];
 
-  const collision = park.world.collision;
+  const physics = park.world.physics;
+  physics.flush();
   const zones = park.world.interactZones();
 
   const towers = CASTLE_TOWERS.filter((t) => t.name.startsWith('tower-body-'));
@@ -45,92 +52,198 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
   }
   const first = towers[0] as (typeof towers)[number];
 
-  // The park's own leash would stop a march before any stone did; this check is
-  // about the masonry, not the boundary.
-  const leash = collision.playBounds;
-  collision.setPlayBounds({ radius: 1e6, distanceToEdge: () => 1e6 });
+  // The park's own edge would stop a march before any stone did; this check is
+  // about the masonry, not the boundary. Lifted here, put back in `finally`.
+  const edge: { setEnabled(on: boolean): void }[] = [];
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.what === 'park edge (not drawn)') edge.push(c);
+  });
+  for (const c of edge) c.setEnabled(false);
+  physics.stepWorld();
+  const walker = new Walker(physics, 'check:castle-towers probe');
   try {
 
-  /** Marches a player-sized body at (tx, tz) from `from` m out; closest approach. */
-  const marchAt = (tx: number, tz: number, bearing: number, step: number, from: number): number => {
-    // Her feet on the ground she is walking over, step by step: a solid's real
-    // top is measured against them (`Collision.ts`'s `contactWith`).
-    const probe = new Vector3(tx + Math.sin(bearing) * from, 0, tz + Math.cos(bearing) * from);
-    probe.y = park.sample(probe.x, probe.z, 0);
+  /**
+   * **Her feet on the floor at (x, z)**: her body dropped from a metre and a
+   * half over the ground lands within three metres, clear where it starts —
+   * or `null`, where the start is inside something (the castle's own plinth,
+   * on a bearing that starts in it) and there is no floor to start a walk on.
+   */
+  const floorAt = (x: number, z: number): number | null =>
+    physics.floorBelow(HER, x, terrainHeight(x, z) + 1.5, z, 3, { people: false })?.y ?? null;
+
+  /** What a march found: how near her feet came to the target in plan, and her body to the drawn stone. */
+  interface Approach {
+    /** Closest her feet came to (tx, tz) in plan, metres. */
+    readonly closest: number;
+    /** Least gap between her body and the watched solid (negative: she was in it), metres; `Infinity` unwatched. */
+    readonly gap: number;
+    /** Her middle was ever inside the watched solid. */
+    readonly inside: boolean;
+  }
+
+  /**
+   * Walks her at (tx, tz) from `from` m out, a stride a frame, watching her
+   * body against `stone` (a drawn solid's collider) if given; `null` with no
+   * floor to start on.
+   */
+  const marchAt = (
+    tx: number,
+    tz: number,
+    bearing: number,
+    step: number,
+    from: number,
+    stone?: Collider,
+  ): Approach | null => {
+    const sx = tx + Math.sin(bearing) * from;
+    const sz = tz + Math.cos(bearing) * from;
+    const y = floorAt(sx, sz);
+    if (y === null) return null;
+    walker.body.place(sx, y, sz);
     let closest = Infinity;
+    let gap = Infinity;
+    let inside = false;
     for (let travelled = 0; travelled < from + 4; travelled += step) {
-      collision.resolveMovement(
-        probe,
-        -Math.sin(bearing) * step,
-        -Math.cos(bearing) * step,
-        PLAYER_RADIUS,
-        0,
-        MAX_FRAME_DELTA,
-      );
-      probe.y = park.sample(probe.x, probe.z, probe.y);
-      closest = Math.min(closest, Math.hypot(probe.x - tx, probe.z - tz));
+      walker.step(-Math.sin(bearing) * step, -Math.cos(bearing) * step);
+      const feet = walker.feet;
+      closest = Math.min(closest, Math.hypot(feet.x - tx, feet.z - tz));
+      if (stone) {
+        const contact = stone.contactCollider(walker.body.collider, 0.5);
+        if (contact) gap = Math.min(gap, contact.distance);
+        if (stone.containsPoint({ x: feet.x, y: feet.y + HER.height / 2, z: feet.z })) inside = true;
+      }
     }
-    return closest;
+    return { closest, gap, inside };
   };
 
   const BEARINGS = 48;
   const STEPS = [0.05, PLAYER_LONGEST_STEP] as const;
-  const sweep = (tx: number, tz: number, from: number): number => {
-    let worst = Infinity;
+  /** Every walk with a floor to start on, folded: closest in plan, least gap to `stone`, and how many walked. */
+  const sweep = (tx: number, tz: number, from: number, stone?: Collider): Approach & { readonly walked: number } => {
+    let closest = Infinity;
+    let gap = Infinity;
+    let inside = false;
+    let walked = 0;
     for (let i = 0; i < BEARINGS; i += 1) {
       const bearing = (i / BEARINGS) * Math.PI * 2;
-      for (const step of STEPS) worst = Math.min(worst, marchAt(tx, tz, bearing, step, from));
+      for (const step of STEPS) {
+        const got = marchAt(tx, tz, bearing, step, from, stone);
+        if (got === null) continue;
+        walked += 1;
+        closest = Math.min(closest, got.closest);
+        gap = Math.min(gap, got.gap);
+        inside ||= got.inside;
+      }
     }
-    return worst;
+    return { closest, gap, inside, walked };
+  };
+
+  /**
+   * **Each turret's own drawn stone** (#891): the physics solid made from the
+   * tower body's drawing, found as the `castle tower` solid that holds the
+   * shaft's axis a few metres up, in the castle's own leaning frame. That is
+   * what she must be held clear of — the drawing, not a plumb circle at its
+   * foot (the old engine's collider, which a leaning shaft is up to 0.5 m off
+   * at her height).
+   */
+  const stoneOf = (tower: (typeof towers)[number]): Collider | null => {
+    const axis = castleToWorld(new Vector3(tower.localX, 3, tower.localZ), new Vector3());
+    let found: Collider | null = null;
+    physics.world.forEachCollider((c) => {
+      const info = physics.infoOf(c);
+      if (info?.owner === 'castle' && info.what === 'castle tower' && c.containsPoint(axis)) found = c;
+    });
+    return found;
   };
 
   const centreX = towers.reduce((a, t) => a + t.x, 0) / towers.length;
   const centreZ = towers.reduce((a, t) => a + t.z, 0) / towers.length;
 
   // ---------------------------------------------------------- controls: marching
-  const positive = sweep(centreX, centreZ, 24);
-  const negative = sweep(centreX + 150, centreZ + 150, 20);
+  // Known solid: the castle's own middle, from 24 m out. Known open: the
+  // first turret **with its own drawn stone taken out** — the walk must then
+  // reach its axis, which proves the sweep sees a missing turret and that
+  // nothing else unnamed is standing in its way. (This replaced a march
+  // across lawn 150 m out, which has no ground under it in the physics world:
+  // the park's ground solid ends at the park.)
+  const positiveSweep = sweep(centreX, centreZ, 24);
+  const firstStone = stoneOf(first);
+  let negativeSweep: ReturnType<typeof sweep> | null = null;
+  if (firstStone) {
+    firstStone.setEnabled(false);
+    physics.stepWorld();
+    negativeSweep = sweep(first.x, first.z, 14);
+    firstStone.setEnabled(true);
+    physics.stepWorld();
+  }
+  const positive = positiveSweep.closest;
+  const negative = negativeSweep?.closest ?? Infinity;
   said.push(
-    `CONTROL march: known-solid castle centre stops at ${positive.toFixed(2)} m; known-open lawn ` +
-      `150 m out reaches ${negative.toFixed(2)} m`,
+    `CONTROL march: known-solid castle centre stops at ${positive.toFixed(2)} m ` +
+      `(${positiveSweep.walked} of ${BEARINGS * STEPS.length} walks had a floor to start on); ${first.name} with its ` +
+      `drawn stone taken out is reached to ${negative.toFixed(2)} m of its axis (${negativeSweep?.walked ?? 0} walks)`,
   );
   if (positive < 1) {
     voids.push(
       `the control march at the castle's own solid centre reached ${positive.toFixed(2)} m — this ` +
-        'check is not consulting collision, so every tower result below is meaningless',
+        'check is not consulting the physics world, so every tower result below is meaningless',
     );
   }
   if (negative > 0.5) {
     voids.push(
-      `the control march across open lawn stopped ${negative.toFixed(2)} m out — something is ` +
-        'blocking this probe that it has not named, so a "solid" verdict would be an artefact',
+      `the control march at ${first.name} with its stone taken out stopped ${negative.toFixed(2)} m from ` +
+        'its axis — something is blocking this probe that it has not named, or the turret was not found, ' +
+        'so a "solid" verdict would be an artefact',
     );
   }
 
   // ------------------------------------------------- 1. every turret is solid
+  // **Restated for physics (#891).** The old clause held her body off a plumb
+  // circle at the turret's foot, `radiusBottom + PLAYER_RADIUS` from the axis,
+  // because that circle *was* the turret's collider. The turret's solid is its
+  // drawing now — a leaning 16-sided shaft — so what must be true is that her
+  // body never goes into that drawing: her middle never inside it (she walks
+  // into the turret) and her body never more than 1 cm into its stone (the
+  // old clause's own 0.01 m). Her closest approach to the plumb axis is
+  // printed for comparison, and is no longer the measure.
   let solidChecked = 0;
+  const walkedPer: string[] = [];
   for (const tower of towers) {
-    const expected = tower.radiusBottom + PLAYER_RADIUS;
-    const worst = sweep(tower.x, tower.z, 14);
+    const stone = stoneOf(tower);
+    if (!stone) {
+      voids.push(
+        `${tower.name}: no 'castle tower' solid in the physics world holds its axis — the turret ` +
+          'was never made solid from its drawing, or this check cannot find it',
+      );
+      continue;
+    }
+    const { closest, gap, inside, walked } = sweep(tower.x, tower.z, 14, stone);
     solidChecked += 1;
-    if (worst < tower.radiusBottom) {
+    walkedPer.push(`${tower.name} ${walked} walks, body ${gap.toFixed(3)} m off the drawn stone at closest, feet ${closest.toFixed(2)} m from the plumb axis`);
+    // Bearings that start inside the castle have no floor to start on. Most
+    // must have one, or the sweep is not looking at the turret from round it.
+    if (walked < (BEARINGS * STEPS.length) / 3) {
+      voids.push(
+        `only ${walked} of ${BEARINGS * STEPS.length} walks at ${tower.name} had a floor to start on — ` +
+          'the sweep is not looking at the turret from round it',
+      );
+    }
+    if (inside) {
       code.push(
         `${tower.name} at (${tower.x.toFixed(2)}, ${tower.z.toFixed(2)}) is not solid: a ` +
-          `player-sized body marched at it from ${BEARINGS} bearings reached ${worst.toFixed(2)} m ` +
-          `of the axis, inside its own ${tower.radiusBottom.toFixed(3)} m stone. She walks into ` +
-          'the turret and comes out the other side (Building.ts registerCastleTowerCollision)',
+          `player-sized body marched at it from ${BEARINGS} bearings got her middle inside its drawn ` +
+          'stone. She walks into the turret and comes out the other side (Shell.ts, the castle tower solid as drawn)',
       );
-    } else if (worst < expected - 0.01) {
+    } else if (gap < -0.01) {
       code.push(
-        `${tower.name} stops a child at ${worst.toFixed(2)} m from its axis but its collider ` +
-          `should hold her at ${expected.toFixed(2)} m — she is ${(expected - worst).toFixed(2)} m ` +
-          'inside the drawn stone',
+        `${tower.name} lets a child ${(-gap).toFixed(2)} m into its drawn stone — her body should be held ` +
+          'clear of it',
       );
     }
   }
   said.push(
     `${solidChecked} turrets marched at from ${BEARINGS} bearings x ${STEPS.length} strides ` +
-      `(${STEPS.map((s) => s.toFixed(2)).join(' m, ')} m)`,
+      `(${STEPS.map((s) => s.toFixed(2)).join(' m, ')} m): ${walkedPer.join('; ')}`,
   );
 
   // --------------------------- 2. solidity has cost nobody a place to stand
@@ -194,23 +307,22 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
    * up to half a stride either side of it.
    */
   const marchTo = (tx: number, tz: number, fromX: number, fromZ: number): number => {
-    const probe = new Vector3(fromX, park.sample(fromX, fromZ, 0), fromZ);
+    const y = floorAt(fromX, fromZ);
+    if (y === null) {
+      throw new Error(
+        `check:castle-towers: no floor to start the doorway march on at (${fromX.toFixed(2)}, ${fromZ.toFixed(2)})`,
+      );
+    }
+    walker.body.place(fromX, y, fromZ);
+    const feet = walker.feet;
     const total = Math.hypot(tx - fromX, tz - fromZ) || 1;
-    let closest = Math.hypot(probe.x - tx, probe.z - tz);
+    let closest = Math.hypot(feet.x - tx, feet.z - tz);
     for (let travelled = 0; travelled < total + 4; travelled += PLAYER_LONGEST_STEP) {
-      const left = Math.hypot(tx - probe.x, tz - probe.z);
+      const left = Math.hypot(tx - feet.x, tz - feet.z);
       if (left < 1e-6) break;
       const stride = Math.min(PLAYER_LONGEST_STEP, left);
-      collision.resolveMovement(
-        probe,
-        ((tx - probe.x) / left) * stride,
-        ((tz - probe.z) / left) * stride,
-        PLAYER_RADIUS,
-        0,
-        MAX_FRAME_DELTA,
-      );
-      probe.y = park.sample(probe.x, probe.z, probe.y);
-      closest = Math.min(closest, Math.hypot(probe.x - tx, probe.z - tz));
+      walker.step(((tx - feet.x) / left) * stride, ((tz - feet.z) / left) * stride);
+      closest = Math.min(closest, Math.hypot(feet.x - tx, feet.z - tz));
     }
     return closest;
   };
@@ -287,7 +399,9 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
     }
   }
   } finally {
-    collision.setPlayBounds(leash);
+    walker.dispose();
+    for (const c of edge) c.setEnabled(true);
+    physics.stepWorld();
   }
   return { said, voids, code, decisions };
 }
