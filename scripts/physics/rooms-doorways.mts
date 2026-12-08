@@ -78,6 +78,7 @@ function zonesInside(building: { interactZones(): InteractZone[] }, extra: reado
   return [...zones, ...extra];
 }
 
+const libraryRoom = (w.library as unknown as { room: { dragonZone: InteractZone } | null }).room;
 const arcadeRoom = (w.arcade as unknown as { room: { keebZone: InteractZone } | null }).room;
 const buildings: Building[] = [
   {
@@ -92,7 +93,8 @@ const buildings: Building[] = [
     doormat: w.library.doormat,
     bands: w.library.doorBands(),
     arrival: { x: LIBRARY_ORIGIN_X + LIBRARY_ARRIVAL.x, y: LIBRARY_FLOOR_Y, z: LIBRARY_ORIGIN_Z + LIBRARY_ARRIVAL.z },
-    zones: zonesInside(w.library),
+    // The baby dragon's zone is offered only once the secret shelf is open; asked for anyway.
+    zones: zonesInside(w.library, libraryRoom ? [libraryRoom.dragonZone] : []),
   },
   {
     name: 'arcade',

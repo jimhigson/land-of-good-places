@@ -70,6 +70,19 @@ const physics = park.world.physics;
 physics.flush();
 /** A floor is named so: 'ground', or ending in 'floor' or 'lawn' ('floor rock' is a rock). */
 const isFloor = (what: string): boolean => what === 'ground' || /(floor|lawn)$/.test(what);
+/** `--drop=<what>`: takes the named solid out first — the missing-floor count's own control (`--drop='library floor'`). */
+const DROP = arg('drop');
+if (DROP) {
+  let dropped = 0;
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.what === DROP) {
+      c.setEnabled(false);
+      dropped += 1;
+    }
+  });
+  physics.stepWorld();
+  console.log(`dropped ${dropped} solid(s) named '${DROP}'`);
+}
 if (CONTROL) {
   physics.world.forEachCollider((c) => {
     const info = physics.infoOf(c);
@@ -184,6 +197,29 @@ const OUTCOMES: Outcome[] = ['stopped', 'onto', 'under', 'on drawing', 'against'
 /** How bad a walk's moment is: the worst moment of a walk is the walk's outcome. */
 const RANK: Outcome[] = ['stopped', 'onto', 'under', 'on drawing', 'against', 'overhead', 'airborne', 'clear'];
 const totals = new Map<string, Record<Outcome, number>>();
+/**
+ * The old engine's walk platforms (a room's floor plate, a den's, a stair):
+ * a 'no floor' start on one of them is a floor the physics world is missing,
+ * where a start over nothing (the far side of a room's wall, out in the
+ * void its space floats in) is no floor anywhere.
+ */
+const oldPlatforms = (
+  park.world.building.surfaces as unknown as { platforms: readonly { covers(x: number, z: number): boolean; surfaceY: number; surfaceYAt?(x: number, z: number): number }[] }
+).platforms;
+/** Whether the physics world has a surface within 0.3 m of `y` straight down the column at (x, z): every surface, from 60 m over it. */
+function physicsSurfaceNear(x: number, z: number, y: number): boolean {
+  let from = y + 60;
+  for (let i = 0; i < 60; i += 1) {
+    const hit = physics.world.castRay(new R.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), 200, false, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+    if (!hit) return false;
+    const at = from - hit.timeOfImpact;
+    if (Math.abs(at - y) <= 0.3) return true;
+    if (at < y - 0.3) return false;
+    from = at - 0.002;
+  }
+  return false;
+}
+const missingFloors: string[] = [];
 const lines: string[] = [];
 const started = performance.now();
 
@@ -201,11 +237,21 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
       const a = (b / BEARINGS) * Math.PI * 2 + 0.1;
       let outcome: Outcome = 'no floor';
       let note = '';
+      const onOldPlatform: string[] = [];
       for (const off of [s.reach + 1.6, s.reach + 2.6, s.reach + 3.6]) {
         const sx = cx + Math.sin(a) * off;
         const sz = cz + Math.cos(a) * off;
         const floor = floorAt(sx, sz, Number.isFinite(base) ? base : park.world.building.surfaces.sample(sx, sz, top));
-        if (!Number.isFinite(floor)) continue;
+        if (!Number.isFinite(floor)) {
+          // An old platform here with no physics surface at its height is a floor missing;
+          // with one, it is the instrument's start ray that missed it (under a roof).
+          const old = oldPlatforms.find((platform) => platform.covers(sx, sz));
+          if (old) {
+            const oldY = old.surfaceYAt ? old.surfaceYAt(sx, sz) : old.surfaceY;
+            if (!physicsSurfaceNear(sx, sz, oldY)) onOldPlatform.push(`(${sx.toFixed(2)}, ${sz.toFixed(2)}) old floor ${oldY.toFixed(2)}`);
+          }
+          continue;
+        }
         if (!clearAt(sx, floor, sz)) {
           outcome = 'no clear start';
           continue;
@@ -254,6 +300,7 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
         break;
       }
       tally[outcome] += 1;
+      if (outcome === 'no floor' && onOldPlatform.length > 0) missingFloors.push(`${key} at (${cx.toFixed(2)}, ${cz.toFixed(2)}) bearing ${b}: starts ${onOldPlatform.join(', ')}`);
       if (LIST && RANK.indexOf(outcome) >= RANK.indexOf(LIST_FROM)) lines.push(`${outcome.padEnd(7)} ${key} at (${cx.toFixed(2)}, ${cz.toFixed(2)}) bearing ${b}: ${note}`);
     }
   }
@@ -265,4 +312,6 @@ for (const [key, t] of totals) {
   console.log(`${key.padEnd(56)} ${OUTCOMES.map((o) => `${o} ${String(t[o]).padStart(3)}`).join('  ')}`);
 }
 console.log(`\n${CONTROL ? 'CONTROL (owner solids removed): ' : ''}${solids.length} solids, ${byKind.size} kinds; walks: ${OUTCOMES.map((o) => `${o} ${sum[o]}`).join(', ')} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+console.log(`'no floor' walks with a start on an old-engine platform and no physics surface at its height (a floor the physics world is missing): ${missingFloors.length}`);
+for (const line of missingFloors.slice(0, 20)) console.log('   missing floor:', line);
 for (const line of lines) console.log('  ', line);
