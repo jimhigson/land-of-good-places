@@ -252,8 +252,8 @@ export class World implements GameSystem {
     this.fireflies = new Fireflies();
     this.anchorPlots = new AnchorPlots(this.collision);
     // Built into the reserved plots, so it must come after AnchorPlots.
-    // Owned, so a measure can ask what a solid is (`CollisionWorld.ownedBy`).
-    this.building = this.collision.ownedBy('castle', () => new Building(this.collision, this.anchorPlots, interiorControls, camera));
+    // Owned, so a measure can ask what a solid is (`Physics.ownedBy`).
+    this.building = this.physics.ownedBy('castle', () => new Building(this.collision, this.anchorPlots, interiorControls, camera));
     // The Land Hotel (issue #236): a crystal tower near the castle whose door
     // leads to rooms that are each their own space. Shares the building's
     // WalkSurfaces sampler — its floor plates and mattress tops are ordinary
@@ -261,7 +261,7 @@ export class World implements GameSystem {
     // The camera sizes the receptionist's speech bubble on screen; the clock is
     // read as a closure because `dayNight` is built further down this
     // constructor and a time read eagerly here would be dawn for ever.
-    this.hotel = this.collision.ownedBy('hotel', () => new Hotel(
+    this.hotel = this.physics.ownedBy('hotel', () => new Hotel(
       this.collision,
       this.anchorPlots,
       interiorControls,
@@ -286,7 +286,7 @@ export class World implements GameSystem {
     // hotel's, so a measure can ask what a collider is. The night is a closure
     // for the reason the hotel's clock is: `dayNight` is built further down
     // this constructor.
-    this.reptileHouse = this.collision.ownedBy('reptile house', () => new ReptileHouse(this.collision, interiorControls, this.building.surfaces, {
+    this.reptileHouse = this.physics.ownedBy('reptile house', () => new ReptileHouse(this.collision, interiorControls, this.building.surfaces, {
       plot: placedEntry('reptileHouse'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -296,7 +296,7 @@ export class World implements GameSystem {
     // The Library (#716): the pillared building on the `library` plot, its door
     // the way into a reading room that is its own space. Owned like the
     // hotel's solids, so a measure can ask what a collider is.
-    this.library = this.collision.ownedBy('library', () => new Library(this.collision, interiorControls, this.building.surfaces, {
+    this.library = this.physics.ownedBy('library', () => new Library(this.collision, interiorControls, this.building.surfaces, {
       plot: placedEntry('library'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -304,7 +304,7 @@ export class World implements GameSystem {
     tapZones.push(...this.library.interactZones());
     // The arcade (#791): the walk-in cabinet on the `arcade` plot, its
     // coin-door the way into a room of cabinets that is its own space.
-    this.arcade = this.collision.ownedBy('arcade', () => new Arcade(this.collision, interiorControls, this.building.surfaces, {
+    this.arcade = this.physics.ownedBy('arcade', () => new Arcade(this.collision, interiorControls, this.building.surfaces, {
       plot: placedEntry('arcade'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -404,7 +404,7 @@ export class World implements GameSystem {
     });
 
     // The face-painting stall (additive): built here, before the NPCs, because
-    // it registers four walls with `this.collision` and `NpcSystem` must be
+    // it makes its solids in the physics world and `NpcSystem` must be
     // built last of all (see below) — the order genuinely matters for the
     // waypoint graph's edge validation, even though the wander-target registry
     // it also registers with (`wanderDriver.ts`) does not care which order the
@@ -413,16 +413,15 @@ export class World implements GameSystem {
     this.facePaintStall = new FacePaintStall(this.collision);
 
     // The keychain stall (#119/#225): same reasoning, same build-order
-    // requirement — it registers its own walls with `this.collision` before
-    // `NpcSystem`'s waypoint graph is validated against the finished
-    // collision world.
+    // requirement — it makes its own solids before `NpcSystem`'s waypoint
+    // graph is validated against the finished physics world.
     this.keychainShop = new KeychainShop(this.collision);
 
     // The front gate, its bus-stop shelter, and — for a player who has not
     // arrived yet — the cat bus that brings her in. Built before the NPCs for
-    // the same reason the stall above is: it registers collision circles for
-    // the arch posts and the shelter, and the waypoint graph is validated
-    // against the *finished* collision world.
+    // the same reason the stall above is: the arch's piers and the shelter
+    // are solid, and the waypoint graph is validated against the *finished*
+    // physics world.
     //
     // This is where the arrival lives, and deliberately not in `Game`: `Game`
     // builds a real `WebGLRenderer` and so cannot be constructed in a test,
@@ -484,8 +483,8 @@ export class World implements GameSystem {
     // foot; this makes the question moot instead.
     //
     // Still before the NPCs, for the reason everything above is: the walk-past
-    // ring registers its posts with `this.collision`, and the waypoint graph is
-    // validated against the finished collision world.
+    // ring's posts are solid, and the waypoint graph is validated against the
+    // finished physics world.
     // **The world phase** (`worldPhase.ts`): the stalls, the fountain, walls,
     // trees, bushes, fairy-light poles, lamp posts and the rail race's
     // trestles each decide through the one driver against the registry — now

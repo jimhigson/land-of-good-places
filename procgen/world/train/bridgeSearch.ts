@@ -274,9 +274,8 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
    * wall `bridges.ts` stands along each long edge of the hump, **deck and both
    * ramps alike**, out at the structural edge and running
    * {@link parapetReachFor} either way. It is not a real,
-   * queryable collider yet at plan time — `ParkTrain` only calls
-   * `collision.addWall` for every bridge's guard rails once this whole
-   * search has returned — so it needs the same synthetic treatment as the
+   * queryable solid yet at plan time — `ParkTrain` only makes every bridge
+   * solid once this whole search has returned — so it needs the same synthetic treatment as the
    * rail loop, this time as an EXCLUSION rather than an exemption: found
    * live testing this search, two crossings close enough that one's deck
    * edge, cleared against everything real, still landed inside where a
