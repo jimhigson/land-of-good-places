@@ -188,12 +188,12 @@
  */
 import './headless-canvas.mjs';
 import v8 from 'node:v8';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NAV_WARM_BUDGET_MS, NavGrid, TOP_REFERENCE } from '../src/world/NavGrid.ts';
 import { RouteScheduler, type RouteRequest } from '../src/world/routeScheduler.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
-import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
+import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
 import { TapNavigator } from '../src/entities/TapNavigator.ts';
 import { FrameStrides } from '../src/entities/frameStrides.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
@@ -201,6 +201,7 @@ import { doorwayTapTarget } from '../src/entities/doorwayTap.ts';
 import { castleEntranceBand } from '../src/world/building/Building.ts';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../src/world/building/layout.ts';
 import { BUILDING_HALF_Z, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { upFor } from '../src/world/up.ts';
 import { ARRIVAL_KID_COUNT } from '../src/world/entrance/ArrivalSequence.ts';
 import { CASTLE_MALL } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
@@ -537,6 +538,8 @@ interface TapTrace {
   readonly what: string;
   readonly metres: number;
   setOff: number;
+  /** When she set off late: what was round her body the frame after the tap (the physics' own names). */
+  held?: string;
   routed: number;
 }
 const taps: TapTrace[] = [];
@@ -554,11 +557,33 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
   frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z));
   for (let i = 1; i <= Math.ceil(seconds / DT); i += 1) {
     if (trace.setOff < 0 && Math.hypot(player.position.x - fromX, player.position.z - fromZ) > 1e-3) trace.setOff = i;
+    if (trace.setOff < 0 && i === SET_OFF_FRAMES + 1) trace.held = roundHer();
     if (trace.routed < 0 && !navigator.routePending) trace.routed = i;
     if (!navigator.isNavigating && i > 1) break;
     frame();
   }
   return trace;
+};
+
+/** Every solid within 5 cm of her body where she stands, by name, her own collider aside. */
+const roundHer = (): string => {
+  const physics = world.physics;
+  const body = (player as unknown as { body: { collider: { handle: number } } }).body;
+  const p = player.position;
+  const up = upFor(p.x, p.y, p.z, new Vector3());
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+  const half = PLAYER_PUT_DOWN.height / 2;
+  const names = new Set<string>();
+  physics.world.intersectionsWithShape(
+    { x: p.x + up.x * half, y: p.y + up.y * half, z: p.z + up.z * half },
+    { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+    new physics.R.Capsule(Math.max(0, half - PLAYER_PUT_DOWN.radius), PLAYER_PUT_DOWN.radius + 0.05),
+    (collider) => {
+      if (collider.handle !== body.collider.handle) names.add(physics.infoOf(collider)?.what ?? 'a solid');
+      return true;
+    },
+  );
+  return [...names].join(', ') || 'nothing';
 };
 
 const relativeTap = (what: string, dx: number, dz: number, seconds?: number): TapTrace =>
@@ -740,7 +765,7 @@ say(
 );
 
 const late = taps.filter((t) => t.setOff < 0 || t.setOff > SET_OFF_FRAMES);
-say(late.length === 0, `she set off within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff}`).join(', ')}` : ''}`);
+say(late.length === 0, `she set off within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff} (round her then: ${t.held ?? 'not asked'})`).join(', ')}` : ''}`);
 note(`taps — frames until she moved / until her route landed: ${taps.map((t) => `${t.what} (${t.metres.toFixed(0)} m) ${t.setOff}/${t.routed}`).join('; ')}`);
 
 // ------------------------------------------------------------------ the shelf
