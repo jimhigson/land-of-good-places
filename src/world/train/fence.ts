@@ -16,7 +16,7 @@ import type { CollisionWorld } from '../Collision';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import { placeOnSphere, terrainHeight } from '../terrain';
-import { upFor } from '../up';
+import { closeTheRoute } from '../closures';
 
 /**
  * The railway's fence — Decision 4 §6.
@@ -35,7 +35,7 @@ import { upFor } from '../up';
  * What the fence still is to the router and the crowd: the closed stretches
  * between platforms, sealed — their sides by the fence itself, which nobody
  * but her climbs, and the track down their middle and across each end by
- * closures ({@link closeTheRoute}): sensors in the physics world, so no tap
+ * closures (`closeTheRoute`): sensors in the physics world, so no tap
  * is routed onto the line and nothing is placed on it (`Physics.groundClear`
  * sees them), and no body meets them, so she never meets an invisible wall. That is what closes `check:park`'s
  * rail.exclusion and rail.walkable ratchets.
@@ -284,12 +284,12 @@ export function buildRailFence(
   /**
    * The closure that seals the line where nothing drawn does — down the track
    * and across each box's end — for the router and the planner, never for
-   * her ({@link closeTheRoute}). Under a deck, to just under the deck, so the
+   * her (`closeTheRoute`). Under a deck, to just under the deck, so the
    * bridge's walkers are not closed off.
    */
   const linkClosure = (a: Post, b: Post, half: number): void => {
     const deckY = deckSpanForSegment(a, b, half);
-    closeTheRoute(collision, a, b, half, deckY === null ? null : deckY - FENCE_SEAM_MARGIN);
+    closeTheRoute(collision.physics, a, b, half, deckY === null ? null : deckY - FENCE_SEAM_MARGIN, 'railway corridor (not drawn)');
   };
   const link = (a: Post, b: Post) => {
     rails.push({
@@ -457,53 +457,4 @@ export function buildRailFence(
   // `bridges.ts`/`ParkTrain` alongside this fence.
 
   return group;
-}
-
-/** How far under the ground a closure reaches, and how far over it where no deck stands over it. */
-const CLOSURE_BELOW = 3;
-const CLOSURE_ABOVE = 30;
-const _closeUp = /* @__PURE__ */ new Vector3();
-const _closeAlong = /* @__PURE__ */ new Vector3();
-const _closeAcross = /* @__PURE__ */ new Vector3();
-const _closeBasis = /* @__PURE__ */ new Matrix4();
-const _closeTurn = /* @__PURE__ */ new Quaternion();
-
-/**
- * **Ground the routes keep off, where nothing drawn stands**: a sensor in the
- * physics world, `half` either side of the line from `a` to `b` and from under
- * the ground up to `top` (world `y`, just under a bridge's deck) or well over
- * anyone's head. Nobody meets it — her body, the crowd's and every question
- * a body asks pass through sensors — but `Physics.groundClear` sees it, so
- * nothing is placed on the line and no route is laid along it.
- */
-function closeTheRoute(
-  collision: CollisionWorld,
-  a: { x: number; z: number; y: number },
-  b: { x: number; z: number; y: number },
-  half: number,
-  top: number | null,
-): void {
-  const physics = collision.physics;
-  const midX = (a.x + b.x) / 2;
-  const midZ = (a.z + b.z) / 2;
-  const midY = terrainHeight(midX, midZ);
-  upFor(midX, midY, midZ, _closeUp);
-  _closeAlong.set(b.x - a.x, b.y - a.y, b.z - a.z);
-  _closeAlong.addScaledVector(_closeUp, -_closeAlong.dot(_closeUp));
-  const length = _closeAlong.length();
-  if (length < 1e-6) return;
-  _closeAlong.multiplyScalar(1 / length);
-  _closeAcross.crossVectors(_closeAlong, _closeUp);
-  _closeBasis.makeBasis(_closeAlong, _closeUp, _closeAcross);
-  _closeTurn.setFromRotationMatrix(_closeBasis);
-  const above = top === null ? CLOSURE_ABOVE : top - midY;
-  if (!(above > -CLOSURE_BELOW)) return;
-  const middle = (above - CLOSURE_BELOW) / 2;
-  physics.addStatic(
-    physics.R.ColliderDesc.cuboid(length / 2 + half, (above + CLOSURE_BELOW) / 2, half)
-      .setTranslation(midX + _closeUp.x * middle, midY + _closeUp.y * middle, midZ + _closeUp.z * middle)
-      .setRotation(_closeTurn)
-      .setSensor(true),
-    'railway corridor (not drawn)',
-  );
 }
