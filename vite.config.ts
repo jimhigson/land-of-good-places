@@ -121,6 +121,39 @@ function lazyChunksPlugin(version: string): Plugin {
  * solved: whether this source still *accepts* them is `validate:parks`'
  * question, which CI answers before anything is deployed.
  */
+/**
+ * **Rapier's engine as a file of its own**, in the built game.
+ *
+ * `@dimforge/rapier3d-compat` carries its WebAssembly as one 4.1 MB base64
+ * string inside its JavaScript, which made a 4.33 MB chunk: over
+ * `PRECACHE_FILE_LIMIT_BYTES`, so the build refused it (and the limit is not
+ * to be raised — `src/boot/precacheLimit.ts`). The string is byte for byte
+ * the `rapier_wasm3d_bg.wasm` the same package ships beside it (3.08 MB,
+ * sha256 17cfa80e… in 0.21.0), so the built game loads that file instead:
+ * the package's own `init` takes a URL as readily as bytes, fetches it, and
+ * compiles it as it streams in. The chunk is then 0.23 MB of JavaScript,
+ * and the engine is precached as its own file.
+ *
+ * Build only: the dev server and the headless scripts keep the package as
+ * it is. Fails the build if the string is not found exactly once — a
+ * Rapier upgrade that moved it must not ship the 4 MB string unnoticed.
+ */
+function rapierWasmAsFilePlugin(): Plugin {
+  // `<base64>.toByteArray("…").buffer`, the bytes the package hands its init.
+  const embedded = /[A-Za-z_$][\w$]*\.toByteArray\("[A-Za-z0-9+/=]+"\)(?:\.buffer)?/g;
+  return {
+    name: 'rapier-wasm-as-file',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/@dimforge[\\/]rapier3d-compat[\\/]dist[\\/]rapier\.mjs$/.test(id.split('?')[0] ?? '')) return null;
+      const found = code.match(embedded)?.length ?? 0;
+      if (found !== 1) this.error(`rapier-wasm-as-file: expected Rapier's engine embedded once in ${id}, found ${found}`);
+      return { code: code.replace(embedded, 'new URL("./rapier_wasm3d_bg.wasm", import.meta.url)'), map: null };
+    },
+  };
+}
+
 function prebuiltParksPlugin(version: string): Plugin {
   return {
     name: 'land-of-good-places-prebuilt-parks',
@@ -235,6 +268,7 @@ export default defineConfig({
   plugins: [
     versionFilePlugin(APP_VERSION),
     lazyChunksPlugin(APP_VERSION),
+    rapierWasmAsFilePlugin(),
     prebuiltParksPlugin(APP_VERSION),
     devParksPlugin(APP_VERSION),
     VitePWA({
@@ -275,7 +309,8 @@ export default defineConfig({
         // …and the prebuilt parks (`prebuiltParksPlugin` above): ~10 KB each
         // compressed, and precaching them is what lets a new game start
         // offline without solving.
-        globPatterns: ['**/*.{js,css,html,svg,ico}', 'parks/*.json'],
+        // …and Rapier's engine (`rapierWasmAsFilePlugin`).
+        globPatterns: ['**/*.{js,css,html,svg,ico,wasm}', 'parks/*.json'],
         // Raised from workbox's 2 MiB default so that a future asset cannot
         // silently drop out of the precache and break offline play. Owned by
         // `src/boot/precacheLimit.ts`, which says why it must not be raised

@@ -27,7 +27,7 @@ import type { CollisionWorld } from '../world/Collision';
 import { altitudeAt, terrainHeight } from '../world/terrain';
 import { carryReference } from '../world/building/surfaces';
 import { STEP_DOWN_ASKED, WEDGE_DEPTH, crackFloor, dropWedges, liftOutOfSqueeze, nearestFit, riseUnder, solidStepCeiling, standingHeight, stepLookahead, teleportHeight, walkingOntoStep, wedgeDepth } from '../world/standing';
-import { faceOnGround } from '../world/up';
+import { faceOnGround, upFor } from '../world/up';
 import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from './movement/gravity';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
@@ -345,6 +345,9 @@ const LOOK_DOWN = 60;
  * delivery into the balls) and gravity closes the gap.
  */
 const PUT_DOWN_DROP = 4;
+/** A put-down this close to the spot asked, across the ground, is that spot: rounding, metres. */
+const PUT_DOWN_SAME_SPOT = 0.001;
+const _putDownUp = /* @__PURE__ */ new Vector3();
 
 
 /**
@@ -2662,13 +2665,24 @@ export class Player implements GameSystem {
    * and gravity does the rest.
    */
   private putDownOnBody(exit: RideExit, body: CharacterBody): PutDown {
+    // How far the spot is from the one asked, across the ground: dropping her
+    // onto the floor along a leaning up is no move at all.
+    const acrossGround = (from: RideExit, to: { x: number; y: number; z: number }): number => {
+      upFor(to.x, to.y, to.z, _putDownUp);
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const dz = to.z - from.z;
+      const along = dx * _putDownUp.x + dy * _putDownUp.y + dz * _putDownUp.z;
+      const moved = Math.hypot(dx - along * _putDownUp.x, dy - along * _putDownUp.y, dz - along * _putDownUp.z);
+      return moved < PUT_DOWN_SAME_SPOT ? 0 : moved;
+    };
     this.putDowns += 1;
     const under = body.floorBelow(exit.x, exit.y + body.rules.stepHeight, exit.z, body.rules.stepHeight + PUT_DOWN_DROP);
     const floorY = under ? under.y : exit.y;
     const lift = Math.max(0, exit.y - floorY);
     const spot = body.standingSpot(exit.x, floorY, exit.z, SEARCH_REACH);
     const result: PutDown = spot
-      ? { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: Math.hypot(spot.x - exit.x, spot.z - exit.z), found: true, cells: 0 }
+      ? { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: acrossGround(exit, spot), found: true, cells: 0 }
       : { x: exit.x, z: exit.z, y: exit.y, floor: floorY, moved: 0, found: false, cells: 0 };
     if (!spot) console.warn(`put-down: nowhere her body fits within ${SEARCH_REACH} m of (${exit.x.toFixed(2)}, ${exit.y.toFixed(2)}, ${exit.z.toFixed(2)})`);
     this.lastPutDown = result;
