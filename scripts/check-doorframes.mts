@@ -479,7 +479,31 @@ for (const room of rooms) {
 
   // ---------------------------------------------- 4. the opening stays walkable
   frameOut(placed);
+  // **The wall as its owner declares it.** Each room draws its wall back from
+  // the gap by the post's own width, because the post stands where the wall's
+  // end was (`drawnClearOfFrame`) — and a drawn wall is the wall's solid now
+  // (#891), so with the frame's solid out the wall's end is the width of a post
+  // further from the gap than the room says it is. A lane within a body's
+  // radius of the gap's edge, which a wall ending AT the gap would stop, then
+  // "gets through without the frame", and the castle's 0.62 m posts — as wide
+  // as her radius — turned that into 35 lanes the frame could not be allowed
+  // to block. So the baseline is the frameless doorway with each post's drawn
+  // box put back where the wall's end was: the only thing the frame may then
+  // take from the opening is what is not its posts' own footprint (its
+  // chamfers, its sill, a lintel in reach).
+  const wallEnds = [0, 1].map((side) => union(partBoxes(placed, 'post', side))).map((box) => {
+    const size = box.getSize(new Vector3());
+    const middle = box.getCenter(new Vector3());
+    return physics.addStatic(
+      physics.R.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2).setTranslation(middle.x, middle.y, middle.z),
+      'check:doorframes baseline wall end',
+    );
+  });
+  if (wallEnds.length !== 2) fail(`${room.name}: ${wallEnds.length} post(s) found to stand the wall's ends from, wanted 2`);
+  physics.stepWorld();
   const without = lanesThrough(room);
+  for (const end of wallEnds) physics.remove(end);
+  physics.stepWorld();
   frameIn(placed);
   const withFrame = lanesThrough(room);
   const lost = [...without].filter((lane) => !withFrame.has(lane));
@@ -583,8 +607,10 @@ function jumpsChanged(room: Room, out: () => void, back: () => void): { changed:
           runs += 1;
           let apart = Math.abs(free.path.length - framed.path.length) > 0 ? Infinity : 0;
           let where = -1;
+          let firstApart = -1;
           for (let i = 0; i < Math.min(free.path.length, framed.path.length); i += 1) {
             const d = free.path[i]!.distanceTo(framed.path[i]!);
+            if (d > 0.02 && firstApart < 0) firstApart = i;
             if (d > apart) {
               apart = d;
               where = i;
@@ -596,7 +622,10 @@ function jumpsChanged(room: Room, out: () => void, back: () => void): { changed:
               `${dir > 0 ? 'out' : 'in'} lane ${offset} jumping ${before.toFixed(2)} m before the wall at 1/${Math.round(1 / dt)} s: ` +
                 `${Number.isFinite(apart) ? `${apart.toFixed(2)} m off the frameless path` : 'a path of another length'}` +
                 `${at ? ` (at ${((at.z - wallZ) * outward).toFixed(2)} m past the wall line, feet ${(at.y - floor).toFixed(2)} m up)` : ''}` + // flat-ok: an interior's flat far-off plate
-                `${Number.isNaN(framed.stoppedAt) ? '' : `, stopped dead ${framed.stoppedAt.toFixed(2)} m from the wall line`}`,
+                `${Number.isNaN(framed.stoppedAt) ? '' : `, stopped dead ${framed.stoppedAt.toFixed(2)} m from the wall line`}` +
+                (firstApart >= 0
+                  ? `; the paths part at frame ${firstApart}: frameless (${((free.path[firstApart]!.z - wallZ) * outward).toFixed(2)} past, ${(free.path[firstApart]!.y - floor).toFixed(2)} up) against framed (${((framed.path[firstApart]!.z - wallZ) * outward).toFixed(2)} past, ${(framed.path[firstApart]!.y - floor).toFixed(2)} up), each frame the one before it plus ${firstApart > 0 ? (framed.path[firstApart]!.distanceTo(framed.path[firstApart - 1]!)).toFixed(3) : '?'} m`
+                  : ''),
             );
           }
         }
