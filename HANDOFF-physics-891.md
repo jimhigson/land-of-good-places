@@ -192,6 +192,58 @@ a47f0ea41c569a368, exits/nav/tap-dash checks), crowd a9623985ee5de1df0,
 rooms a8533c32dca605636 (+ fork a8dc24468bb5c1b3a, hotel), park
 a1cb465ba396c421e. Branches `feat/physics-891-{player,crowd,rooms,park}`.
 
+## 8 Dec late: everything integrated; fleet cut for tokens
+
+Jim, 8 Dec: fewer agents, **no forks**, **Sonnet for mechanical work, Opus only
+for complex work that might go wrong** (memory `token-efficient-agents`).
+
+- **All area branches are merged into `feat/physics-891`** (player, crowd,
+  rooms + hotel/library/castle forks, park, exits, hops, solids, step4).
+  Conflicts resolved: Physics.ts (both sides' new questions kept),
+  collider-fit baseline (3-way per entry), wildKeebKerb test (crowd's
+  3 cm-over-floor helper), check-reptile-house (rooms side + exits' body-clear
+  floor clauses), standingCars (park's version; WEDGE_DEPTH now local),
+  check-npc-hop (crowd's header), check-library (hunk by hunk), rooms-doorways
+  (physics floor only; old sampler fallback removed).
+- **5c32515a: a jump is not a step.** Autostep is off once she jumps
+  (`hasSupport` false), so her running jump lands on 1.7 m tops, not 2.0
+  (`scripts/physics/jump-reach.mts`, control first). Still open:
+  `scripts/physics/step-walk.mts` — walking she gets onto 0.65/0.67/0.72/0.75 m
+  but not 0.70/0.80 (step 0.62); traced in its header. → body agent.
+- **Slide boarding**: her body is boarded and her companion seated in the
+  boarding callback (behind the iris), not on the next frame — that frame
+  jumped the pet 4.33 m (`check:pet-slide` seed 5). Verifying.
+- Slide camera misses left (park 1: body 0.39% vs 0.40% at a trackside beat's
+  first frame; park 5: 5 occluded frames at a beat start; park 13: stuck at a
+  fairy pole in the chute). **Deferred until the parks are re-solved** (the nav
+  agent does it): then run slide-ride + slide-rider + pet-slide on all 16.
+- **Open question for Jim**: castle roof garden's 0.55 m ledge beside 1.60 m
+  battlements — her jump clears them and she falls off the castle. Options put
+  to him: raise them, move the ledge, or an invisible wall above. Do not change
+  until he answers.
+
+**Agents now** (branches off `feat/physics-891`; each keeps its own handoff):
+- Opus `feat/physics-891-nav` — NavGrid/route map + procgen onto physics,
+  revision counter in Physics, re-solve parks.
+- Opus `feat/physics-891-body` — walking step, can't-walk-away-from-a-contact,
+  pets' form-up spacing from body widths, the 2.0 m pen escape (probe 33).
+- Sonnet `feat/physics-891-probes` — old probes deleted, test/collision rewritten
+  or deleted (incl. hops' files).
+- Sonnet `feat/physics-891-checks` — suite checks (benches, camera-framing,
+  castle-floors, collider-fit, exhibit-camera, map-indoors, park, rail-race,
+  walking, walk-reach, trace-ride-camera, lib/drawnTops).
+- Sonnet `feat/physics-891-procgen` — park2 handoff: invariants, parkFacts,
+  parkFindings, fountainHop (not NavGrid).
+- Sonnet `feat/physics-891-roomchecks` — hotel, library, castle checks.
+- Sonnet `feat/physics-891-herchecks` — removed-name grep in scripts,
+  check:exits/nav-frame/tap-dash/solids.
+
+**Then (mine)**: merge each as it reports; delete Collision.ts, surfaces.ts,
+stepReach, floors, standing.ts remnant, gravity.ts if unused; docs
+(ARCHITECTURE.md, CLAUDE.md collider rules, slide docs) — a Sonnet job once
+the code settles; check-chain step sets parsed vs main; full check +
+test:procgen + build once; preview link to Jim; behaviour changes on #891.
+
 ## Target design
 
 ```

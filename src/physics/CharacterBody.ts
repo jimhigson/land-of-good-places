@@ -81,6 +81,7 @@ const LIFTS = 0.05;
 /** A move that lifts her more than this over what she asked is checked as a step, metres. */
 const STEP_CHECK = 0.01;
 
+
 /** The narrowest top she steps up onto, metres: room for her feet. */
 const STEP_MIN_WIDTH = 0.2;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
@@ -101,6 +102,7 @@ const PUSH_ROUNDS = 4;
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _p = /* @__PURE__ */ new Vector3();
 const _moved = /* @__PURE__ */ new Vector3();
+const _moveUp = /* @__PURE__ */ new Vector3();
 const _start = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
@@ -218,7 +220,14 @@ export class CharacterBody {
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
     this.pose();
-    const up = this.up;
+    // **Her up as the move began, copied**: the sweep poses her at its end,
+    // which rewrites {@link up} in place, and on the sphere the up where she
+    // ends is not the up where she began. Read through the alias, `along`
+    // came out as the move along a *different* up, her fall was cut to the
+    // frame's mean instead of kept, and she fell at about half gravity while
+    // walking (a hop down a 0.3 m ramp landed after 1.417 s against 1.033 s:
+    // `test/collision/hopDownhill.test.ts`).
+    const up = _moveUp.copy(this.up);
     this.controller.setUp(up);
     // Her walk laid onto the ground at its own speed: a walk is metres over
     // the ground, whichever way up leans.
@@ -233,6 +242,26 @@ export class CharacterBody {
     const rise = ((v0 + v1) / 2) * dt;
     this.ask.copy(this.tangent).multiplyScalar(dt).addScaledVector(up, rise);
     _start.copy(this.feet);
+    // **A jump is not a step.** She steps up from the floor she walks on
+    // ({@link support}), as a character does in most games; once she jumps
+    // she has left it, and a step in the air would lift her by its height on
+    // top of her jump (one frame went 0.38 → 0.95 m): her running jump
+    // landed her on 2.0 m tops against a 1.28 m apex
+    // (`scripts/physics/jump-reach.mts`). A step that takes her off the
+    // ground for a frame or two is still a step from that floor.
+    if (v0 > 0) this.hasSupport = false;
+    const stepping = this.hasSupport;
+    if (!stepping) this.controller.disableAutostep();
+    // **Snapping to the ground is for a body that was on it.** Rapier snaps
+    // any move that ends within reach of the ground, and counts any contact
+    // that leans up by a thousandth as one it is "on" — which a wall stood on
+    // the planet's up does, against anybody who stands beside it. A hop beside
+    // a box then ended 0.5 m early, snapped down mid-fall, against the same hop
+    // with no box (`test/collision/radialFallBesideLean.test.ts`). So the
+    // controller only snaps a move that began supported and not rising: a
+    // stair or slope down, which is what the snap is for.
+    const snapping = this.rules.snap > 0 && this.supported && v0 <= 0;
+    if (this.rules.snap > 0 && !snapping) this.controller.disableSnapToGround();
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     this.grounded = this.controller.computedGrounded();
@@ -243,18 +272,17 @@ export class CharacterBody {
     // step and then lets her rounded bottom ride up whatever slants under it,
     // so it would put her on a 0.75 m block, or walk her up the curved inside
     // of the fountain's rim to its 1.1 m crest.
-    // A jump leaves the floor she walked from behind.
-    if (v0 > 0) this.hasSupport = false;
-    if (this.hasSupport && along > rise + STEP_CHECK) {
+    if (stepping && along > rise + STEP_CHECK) {
       if (this.landedHeight(ground) > this.rules.stepHeight + STEP_MARGIN) {
         this.controller.disableAutostep();
         moved = this.sweep(_start);
-        this.controller.enableAutostep(this.autostep, STEP_MIN_WIDTH, true);
         along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
         this.grounded = this.controller.computedGrounded();
         ground = this.grounded ? this.groundHit() : null;
       }
     }
+    if (this.rules.stepHeight > 0) this.controller.enableAutostep(this.autostep, STEP_MIN_WIDTH, true);
+    if (this.rules.snap > 0) this.controller.enableSnapToGround(this.rules.snap);
     // **Grounded is something under her.** The controller calls any contact
     // whose normal leans up by a thousandth "ground", and a wall stood on its
     // own up leans that far towards anyone further in than it is (up turns
