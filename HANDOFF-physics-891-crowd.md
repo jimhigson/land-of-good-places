@@ -32,13 +32,51 @@ questions go at the end of the "questions" section of `Physics.ts`.
 
 ## State
 - [x] cost measured, design chosen
-- [ ] crowd body (quick path + controller), NpcCharacter on it
-- [ ] NpcSystem: separation as steering, no nudging her, pets
-- [ ] parade members on bodies
+- [x] `CrowdBody` (src/entities/npc/crowdBody.ts) + `Physics.restsAt` (new
+      question, end of Physics.ts's questions); NpcCharacter on it
+- [x] NpcSystem: stepping aside (a walk) replaces push-apart; nobody nudges
+      her; blob pets are bodies; pinned pets + parade members embodied
+      (`ParadeMember.embody`); Parade's solids/resolve/closedAt gone
+- [x] crowd-frame.mts: seed 5, 24 kids + residents + 2 blob pets + 3 named
+      pets + 8 companions following her: ~595 µs/frame all told, every child
+      stepped every frame (budget 830). Walks ~475, afterStep ~108.
+- [x] checks: npc-separation (rewritten), npc-hop (rewritten, real park),
+      npc-sim-lod, npc-jitter, presence, dispersal, crowd-cull,
+      speech-bubbles step physics; all green
 - [ ] NavGrid from physics questions; build time before/after
 - [ ] ParkMap, pickWalkable, wildKeebKerb, journey/poiGraph/attractions
-- [ ] checks
+- [ ] nav checks, park-map, pet-slide
+
+## Red runs (this branch)
+- npc-separation: `--mutate` (no stepAside) red: 0 of 900 frames stepped
+  aside; `--mutate=ghost` red: bodies 0.927 m apart (floor 1.00).
+- npc-hop: `--mutate=lean-hop` red (drift 0.63 m, across 0.64 vs 0.12);
+  `--mutate=slow-walk` red (0.90 of asked). Also red for real before fixes:
+  landing left her 3.6 cm up (drift 0.0194 m at 120 m) and outward walk
+  covered 0.70 at 120 m.
+- npc-jitter: red for real before fixes: Hugo 13.25 m/s off a kerb (f586),
+  Hugo 1.004 m own step off the train at Sunny Side (f7013).
 
 ## Behaviour changes (game terms)
+- Children, their pets and her companions are solid bodies: she bumps into
+  them, they bump into each other and walk round things, step up kerbs.
+- Children keep their personal space by stepping aside (walking), not by
+  being shoved; they never push HER any more — she bumps into them and they
+  step aside (they used to nudge her half the overlap).
+- A child let go somewhere she doesn't fit (off the train, out of a tree,
+  off the bus, off a story cushion) walks out to the nearest spot she fits
+  at 3 m/s.
+- Blob pets and named pets left > 8 m behind (owner got off a ride) are put
+  down beside her.
+- Companions following her no longer have their target pushed out of
+  solids: their bodies walk round corners the spring cuts.
 
 ## Left for other areas / phase 2
+- `railRace/exitCrowd.ts` passes `collision` to `resolveDismountGroup`
+  (player's dismountGroup.ts) — the player area's to port.
+- `Player.nudge` no longer called by the crowd (check-solids still uses it).
+- `CharacterBody` (shared): the frame a hop lands leaves the body 3.6 cm up
+  (the next move settles it). Fine for her (moves every frame); the crowd
+  handles it (`CrowdBody.resting`).
+- NpcSystem's `groundSampler` constructor param still feeds route planning
+  (NavGrid) until the lattice is physics-built.
