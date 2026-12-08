@@ -586,6 +586,9 @@ export async function slideRider(
     // the harness was the thing that was wrong, which is the same class of bug as
     // the one it exists to catch.
     player.update(context);
+    // And the physics step, as `Game.tick` ends every frame: she slides down the
+    // ginormous slide as a body the physics moves.
+    world.physics.step(dt);
     elapsed += dt;
     frames += 1;
 
