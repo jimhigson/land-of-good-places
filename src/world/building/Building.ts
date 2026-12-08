@@ -50,8 +50,8 @@ import { CASTLE_TURRET_FOOTPRINT_RADIUS } from './castleMasonry';
 import { ROOF_EDGE_Z, ROOF_PARAPET_THICKNESS, roofTurretSpots } from './layout';
 import { ShopUnits } from './ShopUnits';
 import { Shops } from './shops/Shops';
-import { CHUTE_ENVELOPE, SlideFrame, SlideRide, troughBankAt, troughFloorAt } from './SlideRide';
-import { SlideBody, SLIDE_RIDER_RADIUS } from '../slide/SlideBody';
+import { CHUTE_ENVELOPE, SlideFrame, SlideRide, troughFloorAt } from './SlideRide';
+import { SlideBody } from '../slide/SlideBody';
 import { Toilets } from './Toilets';
 import { Trampoline } from './Trampoline';
 import { WalkSurfaces } from './surfaces';
@@ -165,7 +165,12 @@ const RIDER_LIFT = 0.06;
  */
 const TROUGH_REST_MARGIN = 0.02;
 
-/** Metres past the top of the ginormous slide's chute where she is laid in it to set off. */
+/**
+ * Metres of chute left clear behind her head where she is laid in it to set
+ * off. Her **whole length** is on the chute, measured off her (`riderSpan`):
+ * laid by her feet 0.3 m in, her head hung past the chute's top end with
+ * nothing under it, fell, and folded her into the trough.
+ */
 const SLIDE_BOARD_AT = 0.3;
 /** Slower than this, m/s, she is going nowhere on the slide. */
 const SLIDE_STILL_SPEED = 0.2;
@@ -561,11 +566,8 @@ export class Building implements GameSystem {
    * points, so it is her length as drawn and not a number about her.
    */
   private riderSpan = 0;
-  /**
-   * Half her width as she lies, off the same points: how far across the trough
-   * her middle can lie before her side is in its wall.
-   */
-  private riderHalfWidth = 0;
+  /** How she is turned on the ginormous slide, as her body there is. */
+  private readonly riderTurn = new Quaternion();
   /**
    * **Her body on the ginormous slide, as the physics moves it**: the planet
    * pulls her down the chute, it rubs, the air slows her, she pushes herself
@@ -2060,10 +2062,9 @@ export class Building implements GameSystem {
       // asked about. `advanceRide` lifts those points clear of the chute.
       this.riderUnderside = player.restingUnderside(troughFloorAt, REST_BIN);
       this.riderSpan = Math.max(0, ...this.riderUnderside.map((point) => -point.along));
-      this.riderHalfWidth = Math.max(0, ...this.riderUnderside.map((point) => Math.abs(point.across)));
-      // Lying in the chute just past its top, at rest: her own push sets her
-      // off, as a child shoves off on a slide.
-      this.slideBody.board(SLIDE_BOARD_AT / this.ginormousSlide.length, 0);
+      // Her body is made on the ride's first frame, once she is laid in the
+      // chute (`advanceRide`): she shoves off from rest, as a child does.
+      this.slideBody.leave();
       this.slideStill = 0;
       this.rideView?.board();
       // Back to before the cut, so this ride opens on its plan's first shot
@@ -2126,6 +2127,26 @@ export class Building implements GameSystem {
     };
   })();
 
+  /**
+   * **Lays her in the ginormous slide `t` of the way down, as she is drawn**:
+   * along the chord from her feet back to her head (`SlideRide.lyingFrameAt`),
+   * lifted clear of the trough by exactly enough for the lowest of her
+   * (`SlideRide.restLift`). Her body on the slide is made from her laid here,
+   * on the ride's first frame; after that the physics places her.
+   */
+  private layInChute(ride: ActiveRide, player: Player, t: number): void {
+    const frame = ride.slide.lyingFrameAt(t, this.riderSpan, this.rideFrame);
+    ride.slide.pointAt(t, this.point);
+    ride.slide.tangentAt(t, this.tangent);
+    this.ridePointToWorld(ride, this.point, this.riderPoint);
+    this.riderPoint.addScaledVector(
+      frame.up,
+      ride.slide.restLift(frame, t, this.riderUnderside, TROUGH_REST_MARGIN),
+    );
+    player.setRideFrame(this.riderPoint, frame.orientation(this.rideTurn), Math.atan2(this.tangent.x, this.tangent.z));
+    player.group.updateMatrixWorld(true);
+  }
+
   private advanceRide(dt: number, player: Player): void {
     const ride = this.ride;
     if (!ride) return;
@@ -2135,6 +2156,21 @@ export class Building implements GameSystem {
     // still a fixed-speed ride.
     if (ride.giant) {
       const body = this.slideBody;
+      if (!body.sliding) {
+        // **Laid in the chute just past its top, the way she is drawn**, and
+        // her body made from her drawn self there: legs, middle and head,
+        // joined at the hips and neck. From here the physics has her.
+        const start = (this.riderSpan + SLIDE_BOARD_AT) / ride.slide.length;
+        this.layInChute(ride, player, start);
+        const model = player.model;
+        body.board(start, 0, {
+          group: player.group,
+          root: model.root,
+          head: model.head,
+          leftLeg: model.leftLeg,
+          rightLeg: model.rightLeg,
+        });
+      }
       body.follow();
       ride.distance = body.t * ride.slide.length;
       this.slideStill = body.speed < SLIDE_STILL_SPEED ? this.slideStill + dt : 0;
@@ -2183,39 +2219,10 @@ export class Building implements GameSystem {
     // inside her head. Turning on the chase view is what made it visible, so
     // the fix belongs with it.
     if (ride.giant) {
-      // **In the trough's frame, not on the ground's.** `setRidePose` ends in
-      // `faceOnGround`, which leans her onto the sphere normal under her feet —
-      // right for anything standing on the park, wrong inside a tube swept
-      // about world up. She was pitched onto the planet inside a chute that is
-      // not, and her head rode 0.62 m below the trough floor (`-0.676 m` in the
-      // chute's own frame, against a floor at `-0.06`) through the middle of
-      // the descent. `SlideRide.frameAt` is the single owner of that frame and
-      // the sweep that drew the trough is written in terms of it, so the shape
-      // she lies in and the turn she is given are now the same arithmetic.
-      // Laid along the chord from her feet back to her head rather than along
-      // the tangent at her feet, so a bend does not swing her head into the
-      // wall — see `SlideRide.lyingFrameAt`.
-      const frame = ride.slide.lyingFrameAt(t, this.riderSpan, this.rideFrame);
-      // **Where she has slid to across the trough, lying on it there**: up its
-      // side on a bend, banked with it. As far across as her body is; as far
-      // as her own width lets her before her side is in the wall.
-      const room = Math.max(0, CHUTE_ENVELOPE.halfWidth - this.riderHalfWidth - TROUGH_REST_MARGIN);
-      const across = Math.max(-room, Math.min(room, this.slideBody.across));
-      this.riderPoint.addScaledVector(frame.right, across);
-      frame.position.addScaledVector(frame.right, across);
-      frame.bank(troughBankAt(across, SLIDE_RIDER_RADIUS));
-      // Lifted along the trough's own up, not world `+Y` — on a 28 degree pitch
-      // those differ by the whole of the lift — and by exactly enough for the
-      // lowest of her to clear the drawn trough where it actually is.
-      this.riderPoint.addScaledVector(
-        frame.up,
-        ride.slide.restLift(frame, t, this.riderUnderside, TROUGH_REST_MARGIN),
-      );
-      player.setRideFrame(
-        this.riderPoint,
-        frame.orientation(this.rideTurn),
-        Math.atan2(this.tangent.x, this.tangent.z),
-      );
+      // **Where her body has slid to, bent as it bent**: her middle places all
+      // of her, and her legs and head turn at the hips and neck as theirs did.
+      this.slideBody.pose(this.riderPoint, this.riderTurn);
+      player.setRideFrame(this.riderPoint, this.riderTurn, Math.atan2(this.tangent.x, this.tangent.z));
     } else {
       player.setRidePose(
         this.riderPoint.x,
