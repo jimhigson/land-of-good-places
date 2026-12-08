@@ -257,6 +257,11 @@ export class LibraryDen {
     // Two bodies, each in its own shape (see the class doc).
     props.disc(DRAGON_NEST_SOLID, spot.x, spot.z, this.nestRadius, this.nestTop);
     this.dragonCollider = props.box(DRAGON_SOLID, this.dragonFootprint, this.dragonTop, this.dragonTopHalf);
+    // Solid as drawn (#891): the nest, and the dragon at rest in it. It stays
+    // where it is; only its head, tail and breath move, so it is solid where
+    // it sits rather than a mover.
+    props.drawn(DRAGON_NEST_SOLID, this.nest.root, 'hull');
+    props.drawn(DRAGON_SOLID, this.dragon.root, 'hull');
 
     this.puffs = new SpritePuffs(denRoot, DRAGON_PUFF_POOL, PALETTE.fairyWarm, DRAGON_PUFF_SCALE);
     this.face = createFaceLife((expression) => this.dragon.setExpression(expression));
