@@ -14,8 +14,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../core/palette';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
-  addBoothCollision,
-  FACE_PAINT_BOOTH_BOX,
   FACE_PAINT_AWNING_TILT,
   FACE_PAINT_AWNING_Y,
   FACE_PAINT_AWNING_Z,
@@ -739,14 +737,8 @@ export class FacePaintStall implements GameSystem {
     return upper;
   }
 
-  /**
-   * The booth's four walls, through `boothFootprint.ts` — the one owner of
-   * every booth's box, its rotation and its registration, so the collider a
-   * child bumps into and the claim the `stalls` feature builder commits are
-   * built from the same answer.
-   */
+  /** The booth's solids. */
   private buildCollision(collision: CollisionWorld): void {
-    addBoothCollision(collision, stallX(), stallZ(), stallFacing(), FACE_PAINT_BOOTH_BOX);
     // **As solid as it is drawn** (#891): the back wall and the counter are
     // boxes, the corner posts round, the awning one box leaning with the
     // cloth. Open at the sides, as drawn — no wall where nothing stands.
