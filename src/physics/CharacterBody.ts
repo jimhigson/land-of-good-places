@@ -33,7 +33,7 @@
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { GRAVITY } from '../core/constants';
+import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
 import type { Collider, Mover, Physics } from './Physics';
 
@@ -59,7 +59,7 @@ export interface CharacterRules {
 
 export const DEFAULT_RULES: CharacterRules = {
   gravity: GRAVITY,
-  stepHeight: 0.62,
+  stepHeight: BUILDING_STEP_UP,
   maxClimbDeg: 50,
   snap: 0.62,
   skin: 0.01,
@@ -68,10 +68,28 @@ export const DEFAULT_RULES: CharacterRules = {
 /** Up, as a field: which way up is at a point. */
 export type UpAt = (x: number, y: number, z: number, target: Vector3) => Vector3;
 
+/**
+ * How far over the game's step the tallest edge she walks onto may be: an
+ * edge of exactly the step must not be a coin toss.
+ */
+const STEP_MARGIN = 0.01;
+/**
+ * A contact whose normal leans up by more than this (cosine) lifts her as
+ * she walks into it: her rounded bottom rides up it.
+ */
+const LIFTS = 0.05;
+/** A move that lifts her more than this over what she asked is checked as a step, metres. */
+const STEP_CHECK = 0.01;
+
 /** The narrowest top she steps up onto, metres: room for her feet. */
 const STEP_MIN_WIDTH = 0.2;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
 const HELD_UP = 0.2;
+/**
+ * How much slimmer the body that looks for her ground is, metres: more than
+ * the skin, so the side of whatever she is pressed against is out of reach.
+ */
+const FOOTING_SLIMMER = 0.03;
 /** How far below her feet the ground is looked for after a move, metres. */
 const GROUND_PROBE = 0.05;
 /** Overlaps shallower than this are left to the controller's skin, metres. */
@@ -82,6 +100,8 @@ const PUSH_ROUNDS = 4;
 // flat-ok: a capsule's own axis in its own frame — Rapier's capsules stand along local +Y, and are turned onto her up.
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _p = /* @__PURE__ */ new Vector3();
+const _moved = /* @__PURE__ */ new Vector3();
+const _start = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
 const _up = /* @__PURE__ */ new Vector3();
@@ -103,6 +123,11 @@ export class CharacterBody {
   supported = false;
   /** What she stands on, if anything. */
   ground: Collider | null = null;
+  /** Where her body last touched what she stands on, for the next step's height. */
+  private readonly support = new Vector3();
+  private hasSupport = false;
+  /** The controller's own step: the game's, and the margin. */
+  private readonly autostep: number;
   /** How far the last step carried her, and how much it turned her (radians about up). */
   readonly carried = new Vector3();
   carriedYaw = 0;
@@ -117,6 +142,12 @@ export class CharacterBody {
   private readonly R: Physics['R'];
   private readonly controller: RAPIER_NS.KinematicCharacterController;
   private readonly capsule: RAPIER_NS.Capsule;
+  /**
+   * Her body a little slimmer, with her feet where they are: what looks for
+   * the ground under her, so a wall she is pressed against is never taken
+   * for it.
+   */
+  private readonly footing: RAPIER_NS.Capsule;
   private readonly upAt: UpAt;
   private readonly centre = new Vector3();
   private readonly rotation = new Quaternion();
@@ -132,13 +163,19 @@ export class CharacterBody {
     this.upAt = upAt;
     const halfHeight = Math.max(0, shape.height / 2 - shape.radius);
     this.capsule = new this.R.Capsule(halfHeight, shape.radius);
+    this.footing = new this.R.Capsule(halfHeight + FOOTING_SLIMMER, shape.radius - FOOTING_SLIMMER);
     this.collider = physics.addCharacterCollider(this.R.ColliderDesc.capsule(halfHeight, shape.radius), what);
     const controller = physics.world.createCharacterController(rules.skin);
     controller.setMaxSlopeClimbAngle((rules.maxClimbDeg * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((rules.maxClimbDeg * Math.PI) / 180);
     if (rules.snap > 0) controller.enableSnapToGround(rules.snap);
     else controller.disableSnapToGround();
-    if (rules.stepHeight > 0) controller.enableAutostep(rules.stepHeight, STEP_MIN_WIDTH, true);
+    // The controller's step is a first answer, not the last word: what her
+    // rounded bottom rides up after it took her onto a 0.75 m block, and up
+    // the fountain rim's round inside. {@link move} holds every step to the
+    // height of what she lands on.
+    this.autostep = rules.stepHeight + STEP_MARGIN;
+    if (rules.stepHeight > 0) controller.enableAutostep(this.autostep, STEP_MIN_WIDTH, true);
     else controller.disableAutostep();
     controller.setSlideEnabled(true);
     this.controller = controller;
@@ -147,6 +184,7 @@ export class CharacterBody {
 
   /** Stands her with her feet at `(x, y, z)`, at rest. */
   place(x: number, y: number, z: number): void {
+    this.hasSupport = false;
     this.feet.set(x, y, z);
     this.vUp = 0;
     this.velocity.set(0, 0, 0);
@@ -197,19 +235,35 @@ export class CharacterBody {
     const v1 = v0 - gravity * dt;
     const rise = ((v0 + v1) / 2) * dt;
     this.ask.copy(this.tangent).multiplyScalar(dt).addScaledVector(up, rise);
-    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
-    const moved = this.controller.computedMovement();
-    this.feet.x += moved.x;
-    this.feet.y += moved.y;
-    this.feet.z += moved.z;
+    _start.copy(this.feet);
+    let moved = this.sweep(_start);
+    let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     this.grounded = this.controller.computedGrounded();
+    let ground = this.grounded || along > rise + STEP_CHECK ? this.groundHit() : null;
+    // **A step is only a step if what she lands on is no taller than her
+    // step**, measured where her body touches it, before and after: the way
+    // most games hold a character's step up. The controller lifts her by its
+    // step and then lets her rounded bottom ride up whatever slants under it,
+    // so it would put her on a 0.75 m block, or walk her up the curved inside
+    // of the fountain's rim to its 1.1 m crest.
+    // A jump leaves the floor she walked from behind.
+    if (v0 > 0) this.hasSupport = false;
+    if (this.hasSupport && along > rise + STEP_CHECK) {
+      if (this.landedHeight(ground) > this.rules.stepHeight + STEP_MARGIN) {
+        this.controller.disableAutostep();
+        moved = this.sweep(_start);
+        this.controller.enableAutostep(this.autostep, STEP_MIN_WIDTH, true);
+        along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
+        this.grounded = this.controller.computedGrounded();
+        ground = this.grounded ? this.groundHit() : null;
+      }
+    }
     this.supported = this.grounded || this.touchedFromBelow();
     // Keep what you moved, along up. Something under her that slowed a fall
     // (a steep side she slides down, the ground) sets her fall to what she
     // actually fell; a ceiling that stopped a rise ends it. A snap down onto
     // a stair below is more than she asked, and is not a fall: it never
     // speeds one up.
-    const along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     let v = v1;
     if (v < 0 && along > rise + 1e-6) v = Math.min(0, along / dt);
     if (v > 0 && along < rise - 1e-6) v = Math.max(0, Math.min(v, along / dt));
@@ -217,8 +271,54 @@ export class CharacterBody {
     this.vUp = v;
     // …and along the ground: walking into a wall stops her walk.
     this.velocity.set(moved.x - up.x * along, moved.y - up.y * along, moved.z - up.z * along).multiplyScalar(1 / dt);
+    this.ground = this.grounded && ground ? ground.collider : null;
+    // The floor she walks from: kept through a frame or two of riding up an
+    // edge with nothing found under her, until she stands on the next one.
+    if (ground && this.ground) {
+      this.support.set(ground.witness1.x, ground.witness1.y, ground.witness1.z);
+      this.hasSupport = true;
+    }
+  }
+
+  /**
+   * How far above the floor she walked from ({@link support}) the highest
+   * thing now holding her up is, along up: what is under her, and every
+   * contact of the last move that leans up enough to lift her. `Infinity`
+   * when nothing is: a lift nothing holds up is not a step (the controller's
+   * step left her hanging off the fountain rim's round inside, 0.39 m up).
+   */
+  private landedHeight(ground: RAPIER_NS.ColliderShapeCastHit | null): number {
+    const up = this.up;
+    const s = this.support;
+    let top = -Infinity;
+    if (ground) {
+      const w = ground.witness1;
+      top = (w.x - s.x) * up.x + (w.y - s.y) * up.y + (w.z - s.z) * up.z;
+    }
+    const n = this.controller.numComputedCollisions();
+    for (let i = 0; i < n; i += 1) {
+      const c = this.controller.computedCollision(i);
+      if (!c) continue;
+      if (c.normal1.x * up.x + c.normal1.y * up.y + c.normal1.z * up.z <= LIFTS) continue;
+      const w = c.witness1;
+      top = Math.max(top, (w.x - s.x) * up.x + (w.y - s.y) * up.y + (w.z - s.z) * up.z);
+    }
+    return top === -Infinity ? Infinity : top;
+  }
+
+  /**
+   * Her move ({@link ask}) swept from her feet at `from`, applied: her feet
+   * and capsule are where it took her. Returns what she moved.
+   */
+  private sweep(from: Vector3): { x: number; y: number; z: number } {
+    this.feet.copy(from);
     this.pose();
-    this.ground = this.grounded ? this.findGround() : null;
+    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
+    const m = this.controller.computedMovement();
+    _moved.set(m.x, m.y, m.z);
+    this.feet.add(_moved);
+    this.pose();
+    return _moved;
   }
 
   /**
@@ -236,6 +336,8 @@ export class CharacterBody {
     this.feet.x += moved.x;
     this.feet.y += moved.y;
     this.feet.z += moved.z;
+    // What she stood on went with her, as far as the next step's height goes.
+    if (this.hasSupport) this.support.add(moved);
     this.pose();
   }
 
@@ -373,6 +475,7 @@ export class CharacterBody {
     _p.copy(this.feet).applyMatrix4(_delta);
     this.carried.subVectors(_p, this.feet);
     this.feet.copy(_p);
+    if (this.hasSupport) this.support.applyMatrix4(_delta);
     // How far it turned her about her own up: the yaw of the delta's rotation.
     const e = _delta.elements;
     // The delta's +Z axis, laid onto her ground plane, against +Z laid the same way.
@@ -438,13 +541,14 @@ export class CharacterBody {
   }
 
   /** What is under her feet, from a short sweep of her capsule down along up. */
-  private findGround(): Collider | null {
+  /** What she is standing on, and where she touches it: a short sweep of her body down along up. */
+  private groundHit(): RAPIER_NS.ColliderShapeCastHit | null {
     const up = this.up;
-    const hit = this.physics.world.castShape(
+    return this.physics.world.castShape(
       this.centre,
       this.rotation,
       { x: -up.x, y: -up.y, z: -up.z },
-      this.capsule,
+      this.footing,
       0,
       GROUND_PROBE + this.rules.skin * 2,
       true,
@@ -452,7 +556,6 @@ export class CharacterBody {
       undefined,
       this.collider,
     );
-    return hit ? hit.collider : null;
   }
 
   /** The capsule stood along up at her feet. */

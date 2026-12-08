@@ -35,13 +35,43 @@ function walk(b: CharacterBody, p: Physics, vx: number, vz: number, seconds: num
 }
 
 const f = (v: number) => v.toFixed(3);
-for (const h of [0.2, 0.32, 0.44, 0.6, 0.62, 0.7, 1.0]) {
+for (const h of [0.2, 0.32, 0.44, 0.6, 0.62, 0.64, 0.7, 0.75, 0.84, 1.0]) {
   bench(`walk into a ${h} m block`, (p) => p.addStatic(R.ColliderDesc.cuboid(1, h / 2, 2).setTranslation(0, h / 2, 3), 'block'), (b, p) => {
     b.place(0, 0, 0);
     const top = walk(b, p, 0, 7.4, 1.0);
     return `highest ${f(top)} feet y ${f(b.feet.y)} z ${f(b.feet.z)}`;
   });
 }
+// The tallest edge she walks onto without jumping, found by halving, at a
+// stroll, a walk and a sprint, and at 30, 60 and 120 frames a second. The
+// game's step is BUILDING_STEP_UP; this must sit just over it, every time.
+function climbs(h: number, speed: number, dt: number): boolean {
+  const p = new Physics();
+  p.addStatic(R.ColliderDesc.cuboid(50, 0.5, 50).setTranslation(0, -0.5, 0), 'floor');
+  p.addStatic(R.ColliderDesc.cuboid(1, h / 2, 2).setTranslation(0, h / 2, 3), 'block');
+  p.stepWorld();
+  const b = new CharacterBody(p, SHAPE, 'her', DEFAULT_RULES, FLAT);
+  b.place(0, 0, 0);
+  const top = walk(b, p, 0, speed, 6 / speed + 0.5, dt);
+  b.dispose();
+  p.dispose();
+  return top > h - 0.05;
+}
+for (const speed of [2, 7.4, 11.1]) {
+  const row: string[] = [];
+  for (const fps of [30, 60, 120]) {
+    let lo = 0.2;
+    let hi = 1.2;
+    for (let i = 0; i < 12; i += 1) {
+      const mid = (lo + hi) / 2;
+      if (climbs(mid, speed, 1 / fps)) lo = mid;
+      else hi = mid;
+    }
+    row.push(`${fps} fps ${f(lo)}`);
+  }
+  console.log(`tallest step at ${speed} m/s`.padEnd(34), row.join('  '));
+}
+
 bench('stairs 0.32 x 0.4', (p) => {
   for (let i = 0; i < 8; i += 1) p.addStatic(R.ColliderDesc.cuboid(1.5, (0.32 * (i + 1)) / 2, 0.2).setTranslation(0, (0.32 * (i + 1)) / 2, 2 + i * 0.4 + 0.2), 'tread');
   p.addStatic(R.ColliderDesc.cuboid(1.5, 1.28, 3).setTranslation(0, 1.28, 2 + 3.2 + 3), 'landing');
