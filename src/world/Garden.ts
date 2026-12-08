@@ -184,6 +184,13 @@ function buildTerrain(): Mesh {
  * The cute pink stone boundary wall: two courses of cobbles laid in a ring,
  * with fatter pillars capped by rounded knobs at regular intervals.
  */
+/**
+ * **What the park's edge is called in the physics world** — the solid that
+ * holds her in, all the way round and across the gate (`parkEdgeLeash`). The
+ * one thing a walk *into* the park is meant to cross: the cat bus's children
+ * come in through it, scripted (`ArrivalSequence`).
+ */
+export const PARK_EDGE_SOLID = 'park edge (not drawn)';
 /** How far the park's edge holds her in above the ground there, metres: over the 12 m she flies to. */
 const LEASH_HEIGHT = 30;
 /** …and below it, so nothing slips under where the ground dips between two posts. */
@@ -235,7 +242,7 @@ function parkEdgeLeash(collision: CollisionWorld): void {
       R.ColliderDesc.cuboid(length / 2 + LEASH_THICKNESS / 2, (LEASH_HEIGHT + LEASH_BELOW) / 2, LEASH_THICKNESS / 2)
         .setTranslation(centre.x, centre.y, centre.z)
         .setRotation(_leashTurn),
-      'park edge (not drawn)',
+      PARK_EDGE_SOLID,
     );
   }
 }

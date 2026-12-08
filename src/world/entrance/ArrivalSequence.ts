@@ -15,6 +15,8 @@ import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { NPC_WALK_SPEED } from '../../entities/npc/NpcCharacter';
 import { GATE_ARCH_CLEAR_WIDTH } from '../../art/models/gateArch';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
+import { PARK_EDGE_SOLID } from '../Garden';
 import type { CollisionWorld } from '../Collision';
 import {
   CHILD_FOOTPRINT,
@@ -1180,8 +1182,8 @@ function drawWalkRoute(start: Vector2Like, finish: Vector2Like, aim: number): Wa
 
 /**
  * **How far along a route a child first stops fitting**, in metres walked —
- * `Infinity` if she fits the whole way to `upTo`. Asked of the collision world
- * as it stands, at her own collision radius, every {@link ROUTE_PROBE_SPACING}.
+ * `Infinity` if she fits the whole way to `upTo` ({@link clearButTheEdge}),
+ * every {@link ROUTE_PROBE_SPACING}.
  */
 function firstBlockedDistance(
   route: WalkRoute,
@@ -1191,9 +1193,21 @@ function firstBlockedDistance(
 ): number {
   for (let walked = 0; ; walked = Math.min(upTo, walked + ROUTE_PROBE_SPACING)) {
     const point = bezier(route.from, route.corner, route.to, tAtDistance(arc, walked));
-    if (!collision.isClearCircle(point.x, point.z, NPC_RADIUS + ROUTE_PROBE_SAG)) return walked;
+    if (!clearButTheEdge(collision, point.x, point.z, NPC_RADIUS + ROUTE_PROBE_SAG)) return walked;
     if (walked >= upTo) return Infinity;
   }
+}
+
+/**
+ * **Does a child fit here, on the way in?** Nothing but the ground in her
+ * column, her radius round and a child's height up (`Physics.groundBlockers`)
+ * — nothing, that is, but the park's edge, which the way in crosses at the
+ * gate ({@link PARK_EDGE_SOLID}).
+ */
+function clearButTheEdge(collision: CollisionWorld, x: number, z: number, radius: number): boolean {
+  const physics = collision.physics;
+  const inTheWay = physics.groundBlockers(x, z, radius, KID_HEIGHT);
+  return inTheWay !== null && inTheWay.every((c) => physics.infoOf(c)?.what === PARK_EDGE_SOLID);
 }
 
 /** One walker's route: off the pavement, through the gate, into the park. */
@@ -1664,7 +1678,7 @@ export class ArrivalSequence {
    * brushed the railway's lineside fence 8 m inside the gate by 0.02-0.04 m.
    *
    * So each route is asked, at the child's own collision radius and against
-   * the finished collision world, whether it fits the whole way to where she
+   * the finished physics world, whether it fits the whole way to where she
    * is handed back — and where it does not, the same decision is made again
    * differently until it does: the aim through the gate drawn in towards the
    * centre, and then the destination drawn in towards the gate's axis. The
@@ -1676,12 +1690,12 @@ export class ArrivalSequence {
    * rather than being walked on into the thing in her way.
    */
   private keepNudgeClear(walk: KidWalk, here: Vector2Like, collision: CollisionWorld): void {
-    if (collision.isClearCircle(here.x + walk.nudgeX, here.z + walk.nudgeZ, NPC_RADIUS)) return;
+    if (clearButTheEdge(collision, here.x + walk.nudgeX, here.z + walk.nudgeZ, NPC_RADIUS)) return;
     let fits = 0;
     let fails = 1;
     for (let pass = 0; pass < NUDGE_CLEAR_PASSES; pass += 1) {
       const mid = (fits + fails) / 2;
-      if (collision.isClearCircle(here.x + walk.nudgeX * mid, here.z + walk.nudgeZ * mid, NPC_RADIUS)) fits = mid;
+      if (clearButTheEdge(collision, here.x + walk.nudgeX * mid, here.z + walk.nudgeZ * mid, NPC_RADIUS)) fits = mid;
       else fails = mid;
     }
     walk.nudgeX *= fits;
