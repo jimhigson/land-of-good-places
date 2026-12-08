@@ -141,10 +141,10 @@ export function bandContains(band: PortalBand, x: number, z: number): boolean {
  * step into exactly the right point."* A doorway that answers "sometimes" is a
  * doorway a six-year-old learns to distrust.
  *
- * This is the same reasoning `CollisionWorld.resolveMovement` applies to
- * tunnelling — *what did she cross getting here?*, not *where did she land?* —
- * and it is asked the same way, of the same segment. A door and a wall are the
- * same geometry problem pointed in opposite directions.
+ * This is the same reasoning her body applies to walls — it is swept along
+ * the move, never jumped to the end of it: *what did she cross getting
+ * here?*, not *where did she land?* A door and a wall are the same geometry
+ * problem pointed in opposite directions.
  *
  * The segment against the whole rectangle rather than against a plane through
  * its middle, because a doorway can have something solid a step behind it (the

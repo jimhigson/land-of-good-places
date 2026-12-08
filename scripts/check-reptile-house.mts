@@ -92,6 +92,9 @@ import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../src/core
 import { roomFor, standsAt, Walker, FEET_LIFT } from './lib/bodyProbe.mts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
+import { SKIN } from '../src/physics/Physics.ts';
+import type { CharacterBody } from '../src/physics/CharacterBody.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import { createHat } from '../src/art/models/hats.ts';
 import { SNAKE_FACE_ROWS, SUNNY_FACE_EYE_ROW } from '../src/art/models/snakeFace.ts';
@@ -816,8 +819,24 @@ console.log('\nTORTOISE RIDE — on by the link, off by any input, onto clear fl
     say(rider.riding && Math.hypot(local.x, local.z) < 9, `  mid-lap at (${local.x.toFixed(1)}, ${local.z.toFixed(1)}), still riding`);
     off();
     say(!rider.riding && !house.playerOnTortoise, '  one frame later she is off the shell and in control (Player.riding false)');
-    say(Math.abs(rider.position.y - REPTILE_HOUSE_FLOOR_Y) < 1e-6, `  on the floor (y ${rider.position.y.toFixed(2)})`);
-    say(roomFor(physics, rider.position.x, rider.position.z, REPTILE_HOUSE_FLOOR_Y), `  on clear floor at hall (${(rider.position.x - OX).toFixed(1)}, ${(rider.position.z - OZ).toFixed(1)})`);
+    // On the floor as her body stands on one: her feet a controller's skin
+    // over it at most (`Physics.floorBelow` leaves them there), and her whole
+    // body clear of everything but herself (#891). Proved red 8 Dec 2026, seed
+    // 5: the put-down lifting her 0.05 m gave "on the floor (y 0.060)" x3; the
+    // tortoise's exit at its own middle with the put-down's search skipped gave
+    // "(y 1.456)" x3 — her body is pushed out of the shell onto it, which is
+    // why the floor clause is the one that sees it; and the clear clause asked
+    // without excluding her own capsule fails x3, so it can see a body.
+    say(
+      rider.position.y - REPTILE_HOUSE_FLOOR_Y >= -1e-6 && rider.position.y - REPTILE_HOUSE_FLOOR_Y <= SKIN + 1e-6,
+      `  on the floor (y ${rider.position.y.toFixed(3)}, within the ${SKIN} m skin)`,
+    );
+    say(
+      physics.standsClear({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, rider.position.x, rider.position.y, rider.position.z, {
+        exclude: (rider as unknown as { body: CharacterBody }).body.collider,
+      }),
+      `  her body clear of everything at hall (${(rider.position.x - OX).toFixed(1)}, ${(rider.position.z - OZ).toFixed(1)})`,
+    );
     say(!house.tortoiseParked, '  the tortoise is still out');
     for (let i = 0; i < 60 * 60 && !house.tortoiseParked; i += 1) tick(frame(quiet));
     say(house.tortoiseParked && !roomFor(physics, bayX, bayZ, REPTILE_HOUSE_FLOOR_Y), '  and plods home on its own: parked, bay solid again');
