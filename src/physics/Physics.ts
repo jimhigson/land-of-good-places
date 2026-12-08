@@ -521,6 +521,36 @@ export class Physics {
     return floor;
   }
 
+  /**
+   * **The ground under a point**: the first solid straight down along -up from
+   * `(x, y, z)`, no further than `reach`, and what it is. People are not
+   * ground unless asked (`people: true`); triggers never are. A point already
+   * inside a solid finds that solid's top only if it is hollow to the ray — ask
+   * from above what you want to find.
+   */
+  groundBelow(
+    x: number,
+    y: number,
+    z: number,
+    reach: number,
+    asking: Asking = {},
+  ): { readonly x: number; readonly y: number; readonly z: number; readonly collider: Collider } | null {
+    this.flush();
+    const up = upFor(x, y, z, _askUp);
+    const ray = new this.R.Ray({ x, y, z }, { x: -up.x, y: -up.y, z: -up.z });
+    const hit = this.world.castRay(
+      ray,
+      reach,
+      false,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === true ? undefined : ASK_PAST_PEOPLE,
+      asking.exclude ?? undefined,
+    );
+    if (!hit) return null;
+    const t = hit.timeOfImpact;
+    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t, collider: hit.collider };
+  }
+
   /** Frees the engine's memory. The world cannot be used afterwards. */
   dispose(): void {
     this.pending = [];
