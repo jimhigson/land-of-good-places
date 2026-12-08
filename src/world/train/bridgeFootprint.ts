@@ -41,8 +41,8 @@ import { PATH_KERB_OVERHANG, PLAYER_RADIUS, SPRINT_PEAK_GRADE_BUDGET } from '../
  * is that backtracking: for each crossing, walk the width down, and try
  * shifting the deck sideways along the crossing, until a configuration is
  * found whose deck and at least one ramp genuinely clear
- * `collision.isClearCircle` — the identical planning query
- * `coaster/pylons.ts` already asks the same collision world for its own
+ * `Physics.groundClear` — the identical planning query
+ * `coaster/pylons.ts` already asks the same physics world for its own
  * pylon spots — rather than shrinking to a hard floor and shipping whatever
  * that floor happens to land on (issues #317 and #319: exactly that floor,
  * hit and shipped anyway, on 14 crossings across 5 seeds).
@@ -162,9 +162,9 @@ export const RAMP_CLEARANCE = 2.0;
  * Ordinary safety stride a ramp's own edge keeps past `GARDEN_PLAY_BOUNDARY`
  * in the early, conservative (no `real` world) reservation pass — see this
  * file's own header on the two calling conventions. The late, real pass
- * below does not use this at all: the boundary is a real, registered wall by
- * the time that pass runs, so it is simply one more thing
- * `collision.isClearCircle` already refuses to stand near.
+ * below does not use this at all: the boundary is a real, solid wall by the
+ * time that pass runs, so it is simply one more thing `Physics.groundClear`
+ * already refuses to stand near.
  */
 const RAMP_BOUNDARY_MARGIN = 1.5;
 

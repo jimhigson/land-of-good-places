@@ -1,4 +1,4 @@
-import { buildDoorFrame, drawnClearOfFrame, registerDoorFrameSolids, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import {
   BoxGeometry,
   type PerspectiveCamera,
@@ -16,20 +16,22 @@ import { glbCanvasTexture } from '../../art/style/glb';
 import { isDrawn } from '../../core/drawn';
 import { lineSeconds } from '../../ui/speechTiming';
 import { LiftAlcove } from '../lift/LiftAlcove';
-import { circleBoundary, GARDEN_PLAY_BOUNDARY } from '../boundary';
-import { HOTEL_PLAY_RADIUS, IRIS_OPEN_SECONDS, PLAYER_RADIUS } from '../../core/constants';
+import { IRIS_OPEN_SECONDS, PLAYER_RADIUS } from '../../core/constants';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
+import { terrainHeight } from '../terrain';
 import { hexToCss, PALETTE } from '../../core/palette';
 import { ART } from '../../art/style/artPalette';
 import { lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { mosaicTexture } from '../../core/textures';
 import type { FrameContext } from '../../core/types';
-import type { CollisionWorld, WallCollider } from '../Collision';
-import type { Solid } from '../../physics/Physics';
+import type { CollisionWorld } from '../Collision';
+import type { Physics, Solid } from '../../physics/Physics';
 import { hasWalk, type CreatureHandle } from '../../art/style/asset';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint, RideExit } from '../dismount';
 import type { InteriorControls } from '../building';
-import type { WalkSurfaces, MovingPlatform } from '../building/surfaces';
+import type { WalkSurfaces } from '../building/surfaces';
+import { groundUnder } from '../building/ground';
 import type { LiftPanelSource } from '../building/liftRide';
 import { interiorMaterial, softMaterial } from '../building/parts';
 import {
@@ -39,7 +41,6 @@ import {
   buildPrivacyRoof,
   panParts,
   panReachBehind,
-  privacyRoofSpan,
   TOILET_APPROACH,
   ToiletRoutine,
 } from '../building/Toilets';
@@ -47,7 +48,6 @@ import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import { toonMaterial, solid, decal, inkTint } from '../../art/style/materials';
 import {
   BED_MATTRESS_TOP,
-  BRIDGE_RAIL_HEIGHT,
   BRIDGE_RAIL_TILE,
   createBreakfastBowl,
   createBreakfastChair,
@@ -73,8 +73,6 @@ import {
   LOBBY_MIN_WALL_HEIGHT,
   STAIR_INNER_RADIUS,
   STAIR_OUTER_RADIUS,
-  STAIR_RAIL_HEIGHT,
-  HANDRAIL_HALF_WIDTH,
   STAIR_RAIL_RADIUS,
   STAIR_RISE,
   STAIR_SWEEP,
@@ -133,7 +131,7 @@ import {
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
-import { HotelProps, Plate, type PropSolid, type RoomKeepOut } from './place';
+import { HotelProps, type PropSolid, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
 import type { WayOut } from '../wayOut';
@@ -146,7 +144,6 @@ import {
   clearFloorAround,
   type ClearRect,
   CORRIDOR,
-  DOOR_HALF,
   GARDEN_FLOOR,
   HOTEL_FLOORS,
   hotelDoorBands,
@@ -178,9 +175,7 @@ import {
   type HotelRoom,
   type Mezzanine,
   mezzanineWalkConnectors,
-  mezzanineGuardedEdges,
   mezzanineHidesPoint,
-  RAIL_BASE_DROP,
   type SuitePartition,
   type WallSide,
 } from './layout';
@@ -197,7 +192,7 @@ import type { SpaceManager } from '../SpaceManager';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 
-/** What a bedside table's colliders are filed as (`CollisionWorld.kinded`), so a measure reports the kind by name. */
+/** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
 
 /**
@@ -228,6 +223,13 @@ const STATUE_PLINTH_TOP = 0.4;
  * she walks into a gap and back out of it like any other bit of floor.
  */
 const STATUE_GAP = 2 * PLAYER_RADIUS + 0.16;
+
+/** Her body, as a stand spot is asked about: her own radius and her own height. */
+const STANDING_BODY = { radius: PLAYER_RADIUS, height: KID_HEIGHT } as const;
+/** How far over a room's floor (y = 0) a stand spot is asked, so the floor itself is not in the way. */
+const STAND_LIFT = 0.1;
+/** How far over her feet the floor under her is looked for — under any ceiling, over any step. */
+const FEET_LOOK = 0.5;
 
 /**
  * **A corridor statue — a pet stood on a plinth — and the solids it is.**
@@ -788,70 +790,6 @@ export interface HotelDeps {
 }
 
 /**
- * One tread of a sweeping stair — a walkable **wedge**, not a rectangle.
- *
- * A curved stair built out of axis-aligned {@link Plate}s has to either overlap
- * its treads or leave gaps between them, and overlapping is the one that breaks:
- * `WalkSurfaces.sample` answers with the *highest* surface within a step up, so
- * where tread N + 1 overlaps tread N a child standing on the upper one is told
- * the upper one is still the floor and **cannot walk back down**. (The same
- * arithmetic is why she can walk *up* at all, which is what makes the bug look
- * like a working staircase right until somebody tries to leave.)
- *
- * A wedge tiles the arc exactly: adjacent, never overlapping, no gaps, and the
- * test is two comparisons on a radius and one on an angle. It is also simply
- * what a step of a spiral stair *is*.
- */
-class ArcTread implements MovingPlatform {
-  readonly surfaceY: number;
-  private readonly centreX: number;
-  private readonly centreZ: number;
-  private readonly innerRadius: number;
-  private readonly outerRadius: number;
-  private readonly fromAngle: number;
-  private readonly toAngle: number;
-
-  constructor(
-    surfaceY: number,
-    centreX: number,
-    centreZ: number,
-    innerRadius: number,
-    outerRadius: number,
-    fromAngle: number,
-    toAngle: number,
-  ) {
-    this.surfaceY = surfaceY;
-    this.centreX = centreX;
-    this.centreZ = centreZ;
-    this.innerRadius = innerRadius;
-    this.outerRadius = outerRadius;
-    this.fromAngle = fromAngle;
-    this.toAngle = toAngle;
-  }
-
-  covers(x: number, z: number): boolean {
-    const dx = x - this.centreX;
-    const dz = z - this.centreZ;
-    // Step 7 of the 120 fps plan: the ground sampler asks this of every cell of
-    // a route lattice, nearly all of them nowhere near the ring (24 % of a park
-    // lattice build was this root). Rejected on the squared distance with a
-    // hair of slack either side, so anything near an edge is still decided by
-    // the exact test below and the answer is what it always was.
-    const squared = dx * dx + dz * dz;
-    if (squared > this.outerRadius * this.outerRadius * 1.0001 || squared < this.innerRadius * this.innerRadius * 0.9999) return false;
-    const radius = Math.hypot(dx, dz);
-    if (radius < this.innerRadius || radius > this.outerRadius) return false;
-    // The game's yaw convention: 0 is +Z, turning toward −X (`Math.atan2(x, z)`
-    // everywhere else in this file), so the same call is used here rather than a
-    // second angle convention nobody would remember.
-    let angle = Math.atan2(-dx, dz);
-    // The sweep is a quarter turn starting at 0, so only the wrap at ±π matters.
-    if (angle < this.fromAngle - Math.PI) angle += Math.PI * 2;
-    return angle >= this.fromAngle && angle < this.toAngle;
-  }
-}
-
-/**
  * Proves the lobby's declared plan against the staircase asset's own exports,
  * at build time, before anything is placed.
  *
@@ -1183,6 +1121,16 @@ export class HotelInterior {
   get propKeepOuts(): readonly RoomKeepOut[] {
     return this.props.roomKeepOuts;
   }
+
+  /** Every physics solid a prop here was made as, by what it says it is — so a check can take one away and watch its clause go red. */
+  get propSolids(): HotelProps['solids'] {
+    return this.props.solids;
+  }
+
+  /** The locked suite door's solid while it is locked; `null` once the key has turned. */
+  get suiteDoorSolid(): Solid | null {
+    return this.suiteLockSolid;
+  }
   /** The guests, handed to `NpcSystem` — see {@link residents}. */
   private readonly guests: readonly ResidentSpec[];
   private seatedAt: string | null = null;
@@ -1281,23 +1229,17 @@ export class HotelInterior {
   /** Seconds of "that door is not yours yet" left to run. See {@link refuseSuite}. */
   private refusing = 0;
   /**
-   * The real lock on the suite door: a collision wall across the corridor's
-   * east doorway, present until reception hands over the key. The lock lived
-   * only in {@link checkDoorways} once, as a trigger — and a trigger is not a
-   * wall: its own refusal cooldown gated the whole doorway check, so a second
-   * push walked clean through the open gap and off the floor slab into the
-   * void (Jim, live play, 7 Aug 2026). Removed in {@link update} the moment
-   * `hasHotelKey()` flips, wherever the key came from — check-in downstairs
-   * or a restored save — so nothing that grants the key needs to know a wall
-   * exists.
-   */
-  private suiteLock: WallCollider | null = null;
-  /**
-   * The same lock in the physics world (#891): the drawn "yours" door itself,
-   * solid until the key turns and then the doorway she steps through — it
-   * never swings, the portal takes her. Narrower than the gap by 0.37 m a
-   * side, under her 1.24 m, so it closes the doorway as the wall did, and its
-   * face stops her inside the refusal band (`suite-door`) as the wall did.
+   * **The real lock on the suite door** (#891): the drawn "yours" door
+   * itself, solid until the key turns and then the doorway she steps through
+   * — it never swings, the portal takes her. Narrower than the gap by 0.37 m
+   * a side, under her 1.24 m, so it closes the doorway, and its face stops her
+   * inside the refusal band (`suite-door`). The lock lived only in
+   * {@link checkDoorways} once, as a trigger — and a trigger is not a wall: a
+   * second push walked clean through the open gap and off the floor slab into
+   * the void (Jim, live play, 7 Aug 2026). Taken away in {@link update} the
+   * moment `hasHotelKey()` flips, wherever the key came from — check-in
+   * downstairs or a restored save — so nothing that grants the key needs to
+   * know a door is solid.
    */
   private suiteLockSolid: Solid | null = null;
   /** Every lift alcove, one per room the lift serves. See {@link fitLiftAlcove}. */
@@ -1354,8 +1296,10 @@ export class HotelInterior {
   private readonly facadeX: number;
   private readonly facadeZ: number;
 
-  private readonly collision: CollisionWorld;
+  /** The physics world every solid here is built in, and asked about (#891). */
+  private readonly physics: Physics;
   private readonly controls: InteriorControls;
+  /** Only for the stair's declared ways between levels — `NavGrid`'s route data, not a floor. */
   private readonly surfaces: WalkSurfaces;
   private readonly deps: HotelDeps;
   /** The hotel's own light rig — kept as a field so a nap can dim it. */
@@ -1371,7 +1315,7 @@ export class HotelInterior {
     // The inside kit's parts join `hotelAssets.ts`'s table before any piece
     // of furniture is built — see `hotelInsideKit.ts`.
     loadHotelInsideKit();
-    this.collision = collision;
+    this.physics = collision.physics;
     this.controls = controls;
     this.spaces = shared.spaces;
     this.surfaces = surfaces;
@@ -1393,24 +1337,8 @@ export class HotelInterior {
     this.lighting = new HotelLighting();
     this.hotelRoot.add(this.lighting.group);
 
-    this.props = new HotelProps(collision);
+    this.props = new HotelProps(this.physics);
     for (const room of ROOMS) this.buildRoomShell(room);
-    if (!saveFlags.hasHotelKey()) {
-      // The shut door, to the corridor's own height: a real top, and nothing
-      // she can reach.
-      this.suiteLock = collision.kinded('suite door (locked)', () =>
-        collision.addWall(
-          CORRIDOR.originX + CORRIDOR.halfX,
-          CORRIDOR.originZ - (DOOR_HALF + 0.4),
-          CORRIDOR.originX + CORRIDOR.halfX,
-          CORRIDOR.originZ + (DOOR_HALF + 0.4),
-          0.3,
-          CORRIDOR.wallHeight,
-          false,
-          true,
-        ),
-      );
-    }
     this.statue = this.dressLobby();
     this.dressBreakfast();
     this.dressGarden();
@@ -1499,7 +1427,7 @@ export class HotelInterior {
    */
   windowVantage(room: HotelRoom): Vector3 {
     const storey = HOTEL_FLOORS[room.liftFloor ?? 0]?.storey ?? 0;
-    const ground = this.surfaces.sample(this.facadeX, this.facadeZ, 3);
+    const ground = terrainHeight(this.facadeX, this.facadeZ);
     // Proportional up the spire, and never right at the tip — the top floor
     // looks out of the tower, not off the end of it.
     const height = ground + 2.5 + (storey / TOP_STOREY) * (this.towerHeight - 5);
@@ -1699,7 +1627,6 @@ export class HotelInterior {
     if (!room) return;
     this.inside = true;
     this.hotelRoot.visible = true;
-    this.boundTo(room);
     this.spaces.holdOff();
   }
 
@@ -1737,7 +1664,6 @@ export class HotelInterior {
     this.lightYoursStar(true);
     this.inside = true;
     this.hotelRoot.visible = true;
-    this.boundTo(SUITE);
     const bed = this.beds.find((candidate) => candidate.bedIndex === MIDDLE_BEDROOM_INDEX) ?? this.beds[0];
     if (!bed) return;
     // In the room first, so everything that asks "which room is she in?"
@@ -1898,11 +1824,10 @@ export class HotelInterior {
       // Middle pane by preference — but only a pane a child can actually
       // stand at. The breakfast room's middle north pane is behind the
       // buffet counter, and a zone whose stand spot is inside a counter is
-      // a chip that never comes in range (QA, 8 Aug 2026). The collision
+      // a chip that never comes in range (QA, 8 Aug 2026). The physics
       // world is the authority on "can stand here", so ask it, nearest the
       // middle first. A layout that knows better says so with `zoneAt`.
       const middleOf = wall.at[Math.floor(wall.at.length / 2)] ?? 0;
-      const probe = new Vector3();
       /**
        * Somewhere clear to stand and look through this pane, or `null`.
        *
@@ -1929,9 +1854,7 @@ export class HotelInterior {
             if (Math.hypot(depth, lateral) > WINDOW_PICK_RADIUS - 0.1) continue;
             const sx = px + inX * depth + inZ * lateral;
             const sz = pz + inZ * depth + inX * lateral;
-            probe.set(sx, 0, sz);
-            this.collision.resolve(probe, PLAYER_RADIUS);
-            if (Math.hypot(probe.x - sx, probe.z - sz) < 0.05) return { x: sx, z: sz };
+            if (this.physics.standsClear(STANDING_BODY, sx, STAND_LIFT, sz, { people: false })) return { x: sx, z: sz };
           }
         }
         return null;
@@ -2152,12 +2075,8 @@ export class HotelInterior {
     // The key turning in the lock. Before the player-null return, so a
     // headless world (check:hotel) can watch the door open too — and before
     // the drawn gate below, because it is the collision world's, not a picture.
-    if (this.suiteLock && saveFlags.hasHotelKey()) {
-      this.collision.removeWall(this.suiteLock);
-      this.suiteLock = null;
-    }
     if (this.suiteLockSolid && saveFlags.hasHotelKey()) {
-      this.collision.physics.removeSolid(this.suiteLockSolid);
+      this.physics.removeSolid(this.suiteLockSolid);
       this.suiteLockSolid = null;
     }
     // **Nothing else while the hotel is not drawn** (120 fps plan, step 3):
@@ -2327,8 +2246,8 @@ export class HotelInterior {
    * `bandCrossed` (`world/tapSpacing.ts`) is the one owner of the answer, and
    * `player.previousPosition` is the line — which every teleport collapses to
    * a point, so a change of space cannot sweep a segment through some other
-   * door on the way. Same reasoning as `CollisionWorld.resolveMovement`
-   * against wall tunnelling, asked of the same segment.
+   * door on the way. Same reasoning as a swept body against wall
+   * tunnelling, asked of the same segment.
    */
   private checkDoorways(player: Player): void {
     if (this.spaces.settling) return;
@@ -2389,7 +2308,6 @@ export class HotelInterior {
     if (!player) return;
     this.inside = true;
     this.hotelRoot.visible = true;
-    this.boundTo(LOBBY);
     // Just inside the front door, facing the statue.
     player.teleportTo(
       LOBBY.originX + LOBBY_FRONT_LANDING.x,
@@ -2436,7 +2354,6 @@ export class HotelInterior {
     if (!player) return;
     this.inside = true;
     this.hotelRoot.visible = true;
-    this.boundTo(room);
     const facing = Math.atan2(
       bathroom.panX - bathroom.standX,
       bathroom.panZ - bathroom.standZ,
@@ -2456,7 +2373,6 @@ export class HotelInterior {
     if (!player) return;
     this.inside = true;
     this.hotelRoot.visible = true;
-    this.boundTo(BREAKFAST);
     // Fixed seating order, same list `interactZones` reads — first chair
     // no guest has been dealt into. `seatGuests` can occupy some of these,
     // so this is never assumed free; if every chair is taken, land her in
@@ -2483,7 +2399,6 @@ export class HotelInterior {
     }
     this.inside = true;
     this.hotelRoot.visible = true;
-    this.boundTo(LOBBY);
     this.sitAt(chair);
   }
 
@@ -2511,7 +2426,6 @@ export class HotelInterior {
     if (!player) return;
     this.inside = false;
     this.hotelRoot.visible = false;
-    this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
     const out = this.wayOut();
     player.teleportTo(out.x, out.y, out.z, out.facing);
   }
@@ -2534,7 +2448,6 @@ export class HotelInterior {
   ): void {
     const player = this.player;
     if (!player) return;
-    this.boundTo(room);
     player.teleportTo(room.originX + landing.x, 0, room.originZ + landing.z, landing.facing);
   }
 
@@ -2558,14 +2471,9 @@ export class HotelInterior {
         const z = room.originZ + (room.liftZ ?? 0);
         player.setRidePose(x, 0, z, Math.PI / 2);
       }
-      this.boundTo(room);
       // …and only now does she step out, on this side of the iris.
       arrived();
     });
-  }
-
-  private boundTo(room: HotelRoom): void {
-    this.collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, room.originX, room.originZ));
   }
 
   // ------------------------------------------------------------- actions
@@ -3212,7 +3120,7 @@ export class HotelInterior {
     // at exactly the lift car's own floor height — y = 0 against y = 0,
     // measured by probe 17 as a genuine z-fight. The pullback tucks the edge
     // under the west wall's band, so nothing shows and nothing fights; the
-    // invisible walk `Plate` below still covers the alcove.
+    // car's own floor plate (`fitLiftAlcove`) is the floor there.
     const westEdge = room.liftZ !== null ? -room.halfX + 0.2 : -room.halfX - 0.6;
     const eastEdge = room.halfX + 0.6;
     const floor = solid(
@@ -3225,16 +3133,7 @@ export class HotelInterior {
     shell.add(floor);
     // The floor she stands on is the slab she sees (#891). Under the lift
     // alcove it is the car's own floor plate (`fitLiftAlcove`).
-    this.collision.physics.solid(floor, 'mesh', 'hotel floor');
-    this.surfaces.addPlatform(
-      new Plate(
-        0,
-        room.originX - room.halfX - 0.6,
-        room.originX + room.halfX + 0.6,
-        room.originZ - room.halfZ - 0.6,
-        room.originZ + room.halfZ + 0.6,
-      ),
-    );
+    this.physics.solid(floor, 'mesh', 'hotel floor');
 
     // Walls per side, minus the door and lift gaps, both visual and solid.
     const sides = [
@@ -3300,22 +3199,13 @@ export class HotelInterior {
         // the wall from every render pass — colour and shadow both — while
         // leaving its name and geometry alone, so probes 15/18/19 (corner
         // abutment, partition ends, rug clearance) keep seeing it exactly as
-        // if it were drawn. The collider three lines below is untouched
-        // either way: a hidden wall is still a wall, just not one the fixed
-        // isometric rig is ever shown.
+        // if it were drawn. Its solid below is the same either way: a hidden
+        // wall is still a wall, just not one the fixed isometric rig is ever
+        // shown.
         if (hideThisWall) wall.visible = false;
         shell.add(wall);
         // Solid as drawn, hidden or not — a hidden wall is still a wall.
-        this.collision.physics.solid(wall, 'box', 'hotel wall');
-        const wx1 = room.originX + (along === 'x' ? a : x1);
-        const wz1 = room.originZ + (along === 'x' ? z1 : a);
-        const wx2 = room.originX + (along === 'x' ? b : x1);
-        const wz2 = room.originZ + (along === 'x' ? z1 : b);
-        // To the wall's own top — a real height, like every solid since
-        // 17 Oct 2026 (the rooms stand on y = 0, their own floor).
-        this.collision.kinded('hotel wall', () =>
-          this.collision.addWall(wx1, wz1, wx2, wz2, 0.3, height, false, true),
-        );
+        this.physics.solid(wall, 'box', 'hotel wall');
       }
     }
 
@@ -3326,8 +3216,7 @@ export class HotelInterior {
     if (exitGap) {
       const frame = buildDoorFrame('hotel', { minX: exitGap[0], maxX: exitGap[1], z: room.halfZ, floorY: 0 });
       shell.add(frame.group);
-      const solids = registerDoorFrameSolids(this.collision, frame, room.originX, room.originZ, 0);
-      this.lobbyExitFrame = { frame, solids, originX: room.originX, originZ: room.originZ, originY: 0 };
+      this.lobbyExitFrame = { frame, solid: doorFrameSolid(this.physics, frame), originX: room.originX, originZ: room.originZ, originY: 0 };
     }
 
     // The lift alcove: three walls poking out of the west gap, so the "car"
@@ -3344,18 +3233,6 @@ export class HotelInterior {
         [ax - depth, room.liftZ + 1.7, ax, room.liftZ + 1.7],
         [ax - depth, room.liftZ - 1.9, ax - depth, room.liftZ + 1.9],
       ] as const) {
-        this.collision.kinded('hotel wall', () =>
-          this.collision.addWall(
-            room.originX + x1,
-            room.originZ + z1,
-            room.originX + x2,
-            room.originZ + z2,
-            0.25,
-            room.wallHeight,
-            false,
-            true,
-          ),
-        );
         const wall = solid(
           new Mesh(
             x1 === x2
@@ -3367,17 +3244,8 @@ export class HotelInterior {
         wall.name = 'hotel.wall';
         wall.position.set((x1 + x2) / 2, room.wallHeight / 2, (z1 + z2) / 2);
         shell.add(wall);
-        this.collision.physics.solid(wall, 'box', 'hotel wall');
+        this.physics.solid(wall, 'box', 'hotel wall');
       }
-      this.surfaces.addPlatform(
-        new Plate(
-          0,
-          room.originX - room.halfX - depth,
-          room.originX - room.halfX,
-          room.originZ + room.liftZ - 1.7,
-          room.originZ + room.liftZ + 1.7,
-        ),
-      );
       this.fitLiftAlcove(shell, room, room.liftZ);
     }
 
@@ -3435,19 +3303,7 @@ export class HotelInterior {
         panel.name = 'hotel.wall';
         panel.position.set(alongX ? mid : wall.at, height / 2, alongX ? wall.at : mid);
         shell.add(panel);
-        this.collision.physics.solid(panel, 'box', 'hotel partition');
-        this.collision.kinded('hotel partition', () =>
-          this.collision.addWall(
-            room.originX + (alongX ? a : wall.at),
-            room.originZ + (alongX ? wall.at : a),
-            room.originX + (alongX ? b : wall.at),
-            room.originZ + (alongX ? wall.at : b),
-            0.25,
-            height,
-            false,
-            true,
-          ),
-        );
+        this.physics.solid(panel, 'box', 'hotel partition');
         // Guests never come in here (the suite is yours — `HotelGuests`' roster
         // says so), but the keep-out is registered anyway: it costs one entry
         // and it means a future roster change cannot put somebody in a wall.
@@ -3513,9 +3369,9 @@ export class HotelInterior {
         if (!part) throw new Error(`HotelInterior: the lift alcove has no '${name}'`);
         return part;
       });
-    this.collision.physics.solid(parts('lift-car-floor', 'lift-car', 'lift-car-rail'), 'mesh', 'hotel lift car');
-    this.collision.physics.solid(parts('lift-frame', 'lift-frame-sill'), 'mesh', 'hotel lift frame');
-    for (const leaf of alcove.leaves) this.collision.physics.movingSolid(leaf, 'box', 'hotel lift door');
+    this.physics.solid(parts('lift-car-floor', 'lift-car', 'lift-car-rail'), 'mesh', 'hotel lift car');
+    this.physics.solid(parts('lift-frame', 'lift-frame-sill'), 'mesh', 'hotel lift frame');
+    for (const leaf of alcove.leaves) this.physics.movingSolid(leaf, 'box', 'hotel lift door');
   }
 
   /**
@@ -3586,29 +3442,28 @@ export class HotelInterior {
    * straight flight carries on to the gallery at 5.44 m, and the 5.85 m arch
    * **under** the landing is open — the room's axis runs from the entrance,
    * under the arch, through the colonnade beneath the gallery to the north
-   * wall. Read {@link Mezzanine}'s header for why the overhang is legal now
-   * (`Collision.ts`'s banded `baseHeight`), and HANDOFF-lobby-art.md for
-   * where every number comes from.
+   * wall. An overhang is nothing special to the physics world: the slab is a
+   * solid with an underside. HANDOFF-lobby-art.md says where every number
+   * comes from.
    *
    * The pieces, and who holds whom up:
    *
    * - **The curves** are the artist's `createGrandStaircase`, one hand each,
-   *   origins at their arcs' centres, no rotation at all. Treads are
-   *   `WalkSurfaces` only (a solid tread is a wall to the child on the step
-   *   below); the closed strings are honest height-agnostic collider chains,
-   *   solid floor-to-tread.
-   * - **The landing** is a true overhang: a slab whose walk surface is a
-   *   plate, whose balustrades are **banded** colliders (base
-   *   `height − RAIL_BASE_DROP`) that hold a child on the landing and do not
-   *   exist for the child walking under the arch below her.
+   *   origins at their arcs' centres, no rotation at all. Each is solid as
+   *   drawn (#891, {@link solidFlight}): its treads are steps she climbs
+   *   (0.32 m risers, inside her step up), its closed strings, rail and
+   *   balusters its flanks. The inner side is drawn as a curb, with no rail.
+   * - **The landing** is a true overhang: a slab, solid as drawn, whose
+   *   balustrades are the artist's railing tiles, each solid as drawn — they
+   *   hold a child on the landing and are nowhere near the child walking
+   *   under the arch below her.
    * - **The straight flight** stands on the landing, which is carried the
    *   whole `LANDING_BACK` under it — the one thing the artist's handoff says
-   *   can be got wrong and not seen. Its flanks are banded too: below them is
-   *   the open recess, not floor-to-flank masonry.
+   *   can be got wrong and not seen. Solid as drawn, like the curves.
    * - **The gallery** is a colonnade: a full-width deck on columns, open
    *   underneath all the way to the north wall so the arch genuinely sees
-   *   through. Its front edge carries a banded balustrade collider with a gap
-   *   where the flight lands.
+   *   through. Its front edge carries a railing with a gap where the flight
+   *   lands.
    *
    * Every number is proven against the asset's own exports first
    * ({@link assertStairMatches}) — six numbers kept in step by comments was
@@ -3622,8 +3477,8 @@ export class HotelInterior {
 
     // --- the gallery deck ----------------------------------------------------
     // One slab, full width: its top is the deck plane's single owner (probe
-    // 10) and its underside is the colonnade's soffit. The walk surface is
-    // the plate; the box is its portrait.
+    // 10) and its underside is the colonnade's soffit — solid as drawn, so
+    // the top she walks on and the box she sees are one thing.
     const deckSlab = solid(
       new Mesh(
         new BoxGeometry(maxX - minX, 0.4, maxZ - minZ),
@@ -3641,16 +3496,7 @@ export class HotelInterior {
     this.lobbyOverhang = overhang;
     overhang.add(deckSlab);
     // The gallery she walks on, and the soffit a child under it meets: the slab.
-    this.collision.physics.solid(deckSlab, 'mesh', 'hotel gallery deck');
-    this.surfaces.addPlatform(
-      new Plate(
-        height,
-        room.originX + minX,
-        room.originX + maxX,
-        room.originZ + minZ,
-        room.originZ + maxZ,
-      ),
-    );
+    this.physics.solid(deckSlab, 'mesh', 'hotel gallery deck');
 
     // The columns that hold it up — real, solid, and honest about their tops
     // (the soffit): a ground walker goes round one, a deck walker crosses
@@ -3670,9 +3516,9 @@ export class HotelInterior {
     // --- the landing ---------------------------------------------------------
     // The slab is drawn at its declared thickness — the number that turns
     // `LANDING_HEIGHT` into headroom, held inside the asset's range by
-    // `assertStairMatches` — and the walk plate covers the whole rectangle,
-    // which also carries the straight flight standing on it (the artist's
-    // "the platform has to be under all of it").
+    // `assertStairMatches` — and covers the whole rectangle, which also
+    // carries the straight flight standing on it (the artist's "the platform
+    // has to be under all of it").
     const landingSlab = solid(
       new Mesh(
         new BoxGeometry(landing.maxX - landing.minX, landing.slab, landing.maxZ - landing.minZ),
@@ -3685,24 +3531,15 @@ export class HotelInterior {
       (landing.minZ + landing.maxZ) / 2,
     );
     overhang.add(landingSlab);
-    this.collision.physics.solid(landingSlab, 'mesh', 'hotel landing');
-    this.surfaces.addPlatform(
-      new Plate(
-        landing.height,
-        room.originX + landing.minX,
-        room.originX + landing.maxX,
-        room.originZ + landing.minZ,
-        room.originZ + landing.maxZ,
-      ),
-    );
+    this.physics.solid(landingSlab, 'mesh', 'hotel landing');
 
     // --- the two curved flights ---------------------------------------------
     for (const stair of plan.stairs) {
       const handedness = stair.toAngle > stair.fromAngle ? 'right' : 'left';
       const flight = createGrandStaircase(handedness);
       // Sunk {@link STAIR_SINK} so the top tread's surface rides just below
-      // the landing plane the slab owns (probe 10's one-owner rule). The walk
-      // surfaces keep the true heights, so her feet still land level.
+      // the landing plane the slab owns (probe 10's one-owner rule): the
+      // slab's top is the floor she steps off the flight onto.
       flight.root.position.set(stair.centreX, STAIR_SINK, stair.centreZ);
       flight.root.rotation.y = -stair.fromAngle;
       shell.add(flight.root);
@@ -3711,46 +3548,9 @@ export class HotelInterior {
       const sweep = flight.sweep;
       const midRadius = (flight.innerRadius + flight.outerRadius) / 2;
       const treadDepth = flight.outerRadius - flight.innerRadius;
-      const climbSign = Math.sign(sweep);
       for (let i = 0; i < flight.treads; i += 1) {
-        // **Ask the handle for the tread's angular span — never subdivide the
-        // sweep by hand.** A left-hand flight climbs through *decreasing*
-        // angles; hand-built ranges come out descending, `ArcTread.covers`'s
-        // `angle >= from && angle < to` is then false everywhere, and the
-        // child walks straight through a staircase that renders perfectly.
-        // The artist's handoff calls this the loaded gun, and `treadArc` is
-        // its safety: always ascending, whichever hand.
-        const arc = flight.treadArc(i);
-        const from = stair.fromAngle + arc.from;
-        const to = stair.fromAngle + arc.to;
         const top = flight.treadTop(i);
         const angle = stair.fromAngle + (sweep * (i + 0.5)) / flight.treads;
-
-        // Four walk-surface slices per visual tread, ramping up to its top —
-        // NOT one flat wedge at the tread's own height. A flat 0.32 riser is
-        // walkable in theory (half of `BUILDING_STEP_UP`) but not at speed:
-        // `Player` *damps* onto the ground (time constant 0.04 s), her
-        // sampled `y` lags the surface, and two treads into the lag the
-        // step-up ceiling is gone — `sample` stops offering the next tread
-        // and she walks under the flight at y = 0. Probe 14 measures exactly
-        // this, at sprint, on all three flights. Within the tread the ramp
-        // ascends **in the climb direction**, which for a left-hand flight is
-        // from `to` down to `from`.
-        const slices = 4;
-        for (let slice = 0; slice < slices; slice += 1) {
-          const stepsBelowTop = climbSign > 0 ? slices - 1 - slice : slice;
-          this.surfaces.addPlatform(
-            new ArcTread(
-              top - (flight.riser * stepsBelowTop) / slices,
-              room.originX + stair.centreX,
-              room.originZ + stair.centreZ,
-              flight.innerRadius,
-              flight.outerRadius,
-              from + ((to - from) * slice) / slices,
-              from + ((to - from) * (slice + 1)) / slices,
-            ),
-          );
-        }
 
         // …and a keep-out over the tread, so no guest is handed a waypoint on
         // the staircase — a waypoint between the flank colliders is one a
@@ -3765,33 +3565,6 @@ export class HotelInterior {
         });
       }
 
-      // The flanks: chains of short walls along each radius. The asset's
-      // closed strings are solid from the floor to the tread at every point
-      // (its own doc says so, and why), and the balustrade stands on them, so
-      // each link stands to the handrail over the highest tread it runs
-      // beside — a real height, rising with the flight. It is the only
-      // collision a curved flight has.
-      for (const radius of [flight.innerRadius, flight.outerRadius]) {
-        const segments = Math.max(4, Math.ceil((Math.abs(sweep) * radius) / 0.8));
-        for (let i = 0; i < segments; i += 1) {
-          const a = stair.fromAngle + (sweep * i) / segments;
-          const b = stair.fromAngle + (sweep * (i + 1)) / segments;
-          const highestTread = Math.min(flight.treads - 1, Math.floor(((i + 1) / segments) * flight.treads - 1e-9));
-          const railTop = flight.treadTop(highestTread) + STAIR_RAIL_HEIGHT;
-          this.collision.kinded('hotel stair flank', () => this.collision.toppedNarrow(HANDRAIL_HALF_WIDTH, () =>
-            this.collision.addWall(
-              room.originX + stair.centreX - Math.sin(a) * radius,
-              room.originZ + stair.centreZ + Math.cos(a) * radius,
-              room.originX + stair.centreX - Math.sin(b) * radius,
-              room.originZ + stair.centreZ + Math.cos(b) * radius,
-              0.22,
-              railTop,
-              false,
-              true,
-            ),
-          ));
-        }
-      }
     }
 
     // --- the straight flight -------------------------------------------------
@@ -3802,88 +3575,6 @@ export class HotelInterior {
     grand.root.position.set(straight.centreX, landing.height + STAIR_SINK, straight.frontZ);
     shell.add(grand.root);
     this.solidFlight(grand.root, 'straight');
-    for (let i = 0; i < grand.treads; i += 1) {
-      const top = landing.height + grand.treadTop(i);
-      const near = straight.frontZ - grand.treadFront(i);
-      // The same quarter-riser slices as the curves, for the same damp-lag
-      // reason (probe 14's rule: no sprint stride may present a whole riser).
-      // Climb is toward −Z, so the ramp ascends as z falls.
-      const slices = 4;
-      for (let slice = 0; slice < slices; slice += 1) {
-        this.surfaces.addPlatform(
-          new Plate(
-            top - (grand.riser * (slices - 1 - slice)) / slices,
-            room.originX + straight.centreX - straight.walkWidth / 2,
-            room.originX + straight.centreX + straight.walkWidth / 2,
-            room.originZ + near - (grand.going * (slice + 1)) / slices,
-            room.originZ + near - (grand.going * slice) / slices,
-          ),
-        );
-      }
-    }
-    // Its flanks hold a climber on the flight and a landing walker out of its
-    // strings — **banded**, because beneath them is the open recess a ground
-    // walker crosses on the axis, not floor-to-flank masonry. They are also
-    // `navStamped`, the one banded case the lattice's level rule cannot
-    // refuse on its own: the flight's lowest treads run within a step of the
-    // landing beside them, so an unstamped flank let the router connect the
-    // landing to the flight *sideways* and the walk wedged against a rail it
-    // could not see (found live, 9 Aug 2026; check:nav-routes walks the legs
-    // now). The axis keeps its channel — the flanks stand 4 m apart.
-    //
-    // One link per tread, each to the handrail over that tread — a real
-    // height rising with the flight, where one wall to `Infinity` stood.
-    for (const flankSign of [-1, 1]) {
-      const flankX = room.originX + straight.centreX + flankSign * straight.flankX;
-      const going = (straight.frontZ - maxZ) / grand.treads;
-      for (let i = 0; i < grand.treads; i += 1) {
-        this.collision.kinded('hotel stair flank', () => this.collision.toppedNarrow(HANDRAIL_HALF_WIDTH, () =>
-          this.collision.addWall(
-            flankX,
-            room.originZ + straight.frontZ - going * i,
-            flankX,
-            room.originZ + straight.frontZ - going * (i + 1),
-            0.18,
-            landing.height + grand.treadTop(i) + STAIR_RAIL_HEIGHT,
-            false,
-            true,
-            landing.height - RAIL_BASE_DROP,
-            true,
-          ),
-        ));
-      }
-    }
-
-    // --- the banded balustrade colliders -------------------------------------
-    // The visual balustrade is `dressMezzanine`'s (the artist's tiles); these
-    // are the rails' physics, and the whole reason `baseHeight` exists: a
-    // deck walker pushed at the rail is held, a ground walker walks under the
-    // same XZ freely. Proven both ways by `check:hotel`.
-    // **Straight off the schedule.** `mezzanineGuardedEdges` is the one owner
-    // of which deck edges are drops and how each is banded, and `check:hotel`
-    // walks a body off every edge in that same list. These used to be five
-    // `addWall` calls written out here, and the landing's *north* edge was in
-    // neither them nor the three spot checks that were supposed to cover
-    // them: the gallery's balustrade is drawn along that line but banded to
-    // its own 4.94 m, so a child on the landing at 3.84 m walked through the
-    // rail she could see and fell to the lobby floor.
-    // To the handrail's own height over the deck it guards.
-    for (const edge of mezzanineGuardedEdges(plan, STAIR_RAIL_RADIUS)) {
-      this.collision.kinded('hotel balustrade', () => this.collision.toppedNarrow(HANDRAIL_HALF_WIDTH, () =>
-        this.collision.addWall(
-          room.originX + edge.x1,
-          room.originZ + edge.z1,
-          room.originX + edge.x2,
-          room.originZ + edge.z2,
-          0.15,
-          edge.deckHeight + BRIDGE_RAIL_HEIGHT,
-          false,
-          true,
-          edge.base,
-        ),
-      ));
-    }
-
     // --- the ways between the levels, declared for the router ---------------
     // Three edges — each curve (floor ↔ landing) and the straight flight
     // (landing ↔ gallery) — derived from the same plan as the treads, so a
@@ -3909,8 +3600,8 @@ export class HotelInterior {
       if (!mesh) throw new Error(`HotelInterior: the ${flight} flight has no '${suffix}'`);
       return mesh;
     };
-    this.collision.physics.solid(part('tread'), 'mesh', 'hotel stair');
-    this.collision.physics.solid(['stringer', 'rail', 'baluster', 'newel'].map(part), 'mesh', 'hotel stair flank');
+    this.physics.solid(part('tread'), 'mesh', 'hotel stair');
+    this.physics.solid(['stringer', 'rail', 'baluster', 'newel'].map(part), 'mesh', 'hotel stair flank');
   }
 
   /**
@@ -4219,16 +3910,14 @@ export class HotelInterior {
         });
       }
       const table = bedsideTable();
-      this.collision.kinded(BEDSIDE_KIND, () =>
-        this.props.place(shell, LOBBY, table.model, {
-          x: side * 7.6,
-          z: 6.4 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
-          radius: BEDSIDE_TABLE_RADIUS,
-          ...measureTop(table.model),
-          drawn: table.solids,
-          what: BEDSIDE_KIND,
-        }),
-      );
+      this.props.place(shell, LOBBY, table.model, {
+        x: side * 7.6,
+        z: 6.4 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
+        radius: BEDSIDE_TABLE_RADIUS,
+        ...measureTop(table.model),
+        drawn: table.solids,
+        what: BEDSIDE_KIND,
+      });
     }
 
     // Crystal columns — the lobby's theme is "a grand crystal welcome", and a
@@ -4637,7 +4326,7 @@ export class HotelInterior {
     door.root.rotation.y = -Math.PI / 2;
     paintYours(door.plaque);
     shell.add(door.root);
-    if (!saveFlags.hasHotelKey()) this.suiteLockSolid = this.collision.physics.solid(door.root, 'box', 'suite door (locked)');
+    if (!saveFlags.hasHotelKey()) this.suiteLockSolid = this.physics.solid(door.root, 'box', 'suite door (locked)');
     this.yoursStar = door.star;
     // A returning child's star is already lit — the door has been hers since
     // the moment reception handed the key over.
@@ -4707,7 +4396,7 @@ export class HotelInterior {
       shell.add(arch);
       // Its posts and its hoop solid as drawn (#891); the roses on it are
       // flowers, and stay air.
-      this.collision.physics.solid(trellisArchTimber(arch), 'mesh', 'hotel rose arch');
+      this.physics.solid(trellisArchTimber(arch), 'mesh', 'hotel rose arch');
       for (const side of [-1, 1]) {
         this.props.footprint(room, { x: x + side * 1.6, z: -2.6, radius: 0.22, top: 2.5 });
       }
@@ -5054,16 +4743,14 @@ export class HotelInterior {
     // as it is drawn (`bedsideTable`).
     for (const x of SUITE_BEDSIDE_X) {
       const table = bedsideTable();
-      this.collision.kinded(BEDSIDE_KIND, () =>
-        this.props.place(shell, SUITE, table.model, {
-          x,
-          z: SUITE_BEDSIDE_Z,
-          radius: BEDSIDE_TABLE_RADIUS,
-          ...measureTop(table.model),
-          drawn: table.solids,
-          what: BEDSIDE_KIND,
-        }),
-      );
+      this.props.place(shell, SUITE, table.model, {
+        x,
+        z: SUITE_BEDSIDE_Z,
+        radius: BEDSIDE_TABLE_RADIUS,
+        ...measureTop(table.model),
+        drawn: table.solids,
+        what: BEDSIDE_KIND,
+      });
     }
 
     // **A pet bed for each pet she owns**, in the middle bedroom — Eleri's
@@ -5916,25 +5603,11 @@ export class HotelInterior {
     // and out of the slot beside them that stepping down off either used to
     // wedge her in (17 Oct 2026): by her height and its, where a
     // `ledge: false` on the pan and basin used to (PR #722). Held off the
-    // floor, so the route lattice and the guests walk under it.
-    const span = privacyRoofSpan();
+    // floor, so the guests walk under it.
+    //
     // The lid as drawn (#891), there whether or not it is showing — the
-    // nook's ceiling, exactly as the band below has always been.
-    this.collision.physics.solid(roof.group, 'box', 'toilet privacy roof');
-    this.collision.kinded('toilet privacy roof', () =>
-      this.collision.addBox(
-        room.originX + centreX,
-        room.originZ + centreZ,
-        (rect.maxX - rect.minX) / 2,
-        (rect.maxZ - rect.minZ) / 2,
-        0,
-        0,
-        span.top,
-        false,
-        true,
-        span.base,
-      ),
-    );
+    // nook's ceiling.
+    this.physics.solid(roof.group, 'box', 'toilet privacy roof');
 
     this.bathrooms.set(room, {
       routine: new ToiletRoutine(pan, basin, roof),
@@ -6050,7 +5723,7 @@ export class HotelInterior {
     // plinth to its handrail, the gaps between balusters closed, as a rail
     // is to a child leaning on it — a newel a post, and the nosing the slab
     // edge's own moulding.
-    const physics = this.collision.physics;
+    const physics = this.physics;
     const addRail = (x: number, z: number, yaw: number, y: number): void => {
       const segment = createBridgeRailing();
       segment.root.position.set(x, y, z);
@@ -6152,18 +5825,16 @@ export class HotelInterior {
         });
       }
       const table = bedsideTable();
-      this.collision.kinded(BEDSIDE_KIND, () =>
-        this.props.place(overhang, LOBBY, table.model, {
-          x: nookX,
-          y: height,
-          z: -9.4 - LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
-          radius: BEDSIDE_TABLE_RADIUS,
-          base: height,
-          ...measureTop(table.model),
-          drawn: table.solids,
-          what: BEDSIDE_KIND,
-        }),
-      );
+      this.props.place(overhang, LOBBY, table.model, {
+        x: nookX,
+        y: height,
+        z: -9.4 - LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT,
+        radius: BEDSIDE_TABLE_RADIUS,
+        base: height,
+        ...measureTop(table.model),
+        drawn: table.solids,
+        what: BEDSIDE_KIND,
+      });
     }
 
     // Planters bookending the gallery, and a pair on the landing's back
@@ -6423,7 +6094,7 @@ export class HotelInterior {
     // She stays where she stood to look, and gets off there.
     const stood: RideExit = {
       x: player.position.x,
-      y: this.surfaces.sample(player.position.x, player.position.z, player.position.y),
+      y: groundUnder(this.physics, player.position.x, player.position.z, player.position.y + FEET_LOOK),
       z: player.position.z,
       facing: player.facing,
     };

@@ -1,11 +1,11 @@
 import { Group, Vector3, type MeshToonMaterial, type Object3D } from 'three';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
-import type { CollisionWorld, WallCollider } from '../Collision';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { CollisionWorld } from '../Collision';
+import type { Physics, Solid } from '../../physics/Physics';
+import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
 import { SpaceManager } from '../SpaceManager';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
-import { circleBoundary, GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { SPACE_LIBRARY, spaceAt } from '../spaces';
 import { pressAction, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
@@ -29,7 +29,7 @@ import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { kitBounds } from '../../art/models/libraryKit';
 import type { LibraryLighting } from './lighting';
 import type { LibraryDenShell } from './roomShell';
-import type { LibrarySolid, LibraryStandable } from './props';
+import type { LibraryFootprint, LibrarySolid, LibraryStandable } from './props';
 import type { FurnishedShelfBook, StackFader } from './furnish';
 import type { LibraryRoomContent, PlayerSeat } from './room';
 import { LIBRARY_ROOM } from '../interiors';
@@ -51,9 +51,7 @@ import {
   libraryExitBand,
   LibraryFrame,
   LIBRARY_SECRET_BOOK_ZONE,
-  registerLibraryRoofCollision,
-  registerLibraryShellCollision,
-  registerLibrarySteps,
+  LIBRARY_SHELL_SOLIDS,
   type LibraryShellSolids,
 } from './shell';
 import {
@@ -71,7 +69,6 @@ import {
   LIBRARY_LIBRARIAN_SPOT,
   LIBRARY_ORIGIN_X,
   LIBRARY_ORIGIN_Z,
-  LIBRARY_PLAY_RADIUS,
   LIBRARY_SECRET_STAND,
   libraryStandSpots,
   type LibraryExteriorPlan,
@@ -102,15 +99,12 @@ import type { WayOut } from '../wayOut';
  *
  * ## What is solid
  *
- * Everything drawn. Outside, every collider is built from the drawn shell's
- * own vertices (`libraryKit.ts`): the cella is a closed ring with one aperture,
- * the door's recess (enterable, leavable), its outside corners squared; the
- * six columns are their round feet; the plinth's sides and back are thin walls
- * on its drawn edges, so the steps are the one way up; and the plinth and the
- * steps are surfaces she walks up. Inside: every bookcase, the desk, every
- * chair, lamp and table goes through {@link LibraryProps}, which refuses a
- * collider on any spot `libraryKeepOuts` says she must stand on, and nothing
- * is a rectangle with a hollow middle. `scripts/check-library.mts` floods the
+ * Everything drawn, as it is drawn (#891): outside, the building itself is
+ * one solid ({@link Library.exteriorSolid}) — she walks up its drawn steps,
+ * bumps its walls and columns, steps into the door's recess and back out, and
+ * stands on its roof. Inside, every bookcase, the desk, every chair, lamp and
+ * table is its drawing made solid through {@link LibraryProps}, which refuses
+ * a placement on any spot `libraryKeepOuts` says she must stand on. `scripts/check-library.mts` floods the
  * floor from the arrival (with a control first), marches at the facade from
  * forty-eight bearings, lands a jump on every top she can stand on, and walks
  * the door both ways.
@@ -236,6 +230,12 @@ const DOOR_STEP_AWAY = 1.5;
 
 /** The exterior's tap zone's id — and its band's own zone. */
 const ENTRANCE_ZONE = 'library-entrance';
+/**
+ * How far over the floor a child's clearance column stands (#891): over the
+ * drawn floor's own few centimetres, under any kerb — `scripts/lib/bodyProbe.mts`'s
+ * `FEET_LIFT`, the figure every room check asks the same question at.
+ */
+const KID_FEET_LIFT = 0.1;
 
 /** How translucent a stack goes while it hides her: never gone, just out of the way. */
 const STACK_FADED_ALPHA = 0.28;
@@ -309,8 +309,17 @@ export class Library implements GameSystem {
   /** The building's frame and the plan measured off its model — for the checks. */
   readonly frame: LibraryFrame;
   readonly plan: LibraryExteriorPlan;
-  /** The exterior's colliders, in registration order — so a check can open one and go red. */
-  readonly shellSolids: LibraryShellSolids;
+  /** Plain data the park's invariant reads (`shell.ts`'s {@link LibraryShellSolids}): the exterior's solid is {@link exteriorSolid}. */
+  readonly shellSolids: LibraryShellSolids = LIBRARY_SHELL_SOLIDS;
+  /**
+   * **The building, solid as drawn** (#891): one mesh solid of the whole
+   * exterior — plinth, steps, walls, columns, the door in its recess,
+   * entablature, pediment and roof — leant to the sphere with the plot. A
+   * check takes it out to watch its facade clauses go red.
+   */
+  readonly exteriorSolid: Solid;
+  /** The plinth's skirt under it, solid as drawn. */
+  readonly skirtSolid: Solid;
   /** How deep the plinth's skirt runs under its base, to meet the lowest ground round it. */
   readonly skirtDepth: number;
   /** "The Library", over the door. */
@@ -378,9 +387,8 @@ export class Library implements GameSystem {
   /** The children met again in the crowd ({@link attachNpcs}); empty until World introduces them. */
   private kidsAttached: readonly LibraryKid[] = [];
 
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
   private readonly controls: InteriorControls;
-  private readonly surfaces: WalkSurfaces;
   private readonly deps: LibraryDeps;
   private readonly spaces: SpaceManager;
   /** The drawn building. */
@@ -398,10 +406,9 @@ export class Library implements GameSystem {
   /** What a Read chip opens a book with ({@link attachBookReader}); null until `Game` attaches it, and headless. */
   private bookOpener: LibraryBookOpener | null = null;
 
-  constructor(collision: CollisionWorld, controls: InteriorControls, surfaces: WalkSurfaces, deps: LibraryDeps) {
-    this.collision = collision;
+  constructor(collision: CollisionWorld, controls: InteriorControls, _surfaces: unknown, deps: LibraryDeps) {
+    this.physics = collision.physics;
     this.controls = controls;
-    this.surfaces = surfaces;
     this.deps = deps;
     this.spaces = new SpaceManager(controls);
 
@@ -420,8 +427,13 @@ export class Library implements GameSystem {
     // hands it {@link residents}), and met again in {@link attachNpcs}.
     this.kidsRoot.name = 'the-library-children';
     this.kidsRoot.visible = false;
-    // Each child plans her way round a player standing still in her way against the real world.
-    this.kids = libraryResidents(this.kidsRoot, (x, z, radius) => collision.isClearCircle(x, z, radius));
+    // Each child plans her way round a player standing still in her way
+    // against the real world: a column her size stood on the floor, clear of
+    // every solid (people are not in the way — she is planning round one).
+    const physics = this.physics;
+    this.kids = libraryResidents(this.kidsRoot, (x, z, radius) =>
+      physics.standsClear({ radius, height: Math.max(KID_HEIGHT, 2 * radius) }, x, LIBRARY_FLOOR_Y + KID_FEET_LIFT, z, { people: false }),
+    );
 
     // ------------------------------------------------------- the building
     const plot = deps.plot;
@@ -458,14 +470,13 @@ export class Library implements GameSystem {
     this.parkRoot.add(skirt);
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('library', false);
-    this.shellSolids = registerLibraryShellCollision(collision, this.frame, this.plan);
-    registerLibraryRoofCollision(collision, this.frame, this.plan);
-    registerLibrarySteps(surfaces, this.frame, this.plan);
     // Solid as drawn (#891): the whole building — plinth, steps, walls,
     // columns, the door in its recess, entablature, pediment and roof — and
     // the skirt under it, as they are drawn, leant to the sphere with the plot.
-    collision.physics.solid(this.exterior.root, 'mesh', 'library');
-    collision.physics.solid(skirt, 'mesh', 'library skirt');
+    // She walks up the drawn steps (each riser inside her step), bumps the
+    // drawn walls and columns, and stands on the drawn roof.
+    this.exteriorSolid = physics.solid(this.exterior.root, 'mesh', 'library');
+    this.skirtSolid = physics.solid(skirt, 'mesh', 'library skirt');
 
     // "The Library", over the middle of the entablature, just proud of it.
     const entablature = kitBounds(['shell-entablature']);
@@ -502,13 +513,12 @@ export class Library implements GameSystem {
   private furnishIfLoaded(): void {
     const module = LIBRARY_ROOM.loaded;
     if (this.room || !module) return;
-    const content = this.collision.ownedBy('library', () =>
+    const content = this.physics.ownedBy('library', () =>
       module.furnishLibraryRoom({
         roomRoot: this.roomRoot,
         denRoot: this.denRoot,
-        collision: this.collision,
+        physics: this.physics,
         controls: this.controls,
-        surfaces: this.surfaces,
         owlBubble: this.owlBubble,
         owlBystanders: () => this.owlBystanders(),
         sayCreature: (item, line, at) => this.sayCreature(item, line, at),
@@ -551,7 +561,7 @@ export class Library implements GameSystem {
     this.parkRoot.add(this.creatureBubble.sprite);
     this.lastCreatureSaid = DOOR_REFUSED_LINE;
     this.creatureBubble.identity.item = ENTRANCE_ZONE;
-    const mat = this.frame.toLocal(this.doormat.x, this.surfaces.sample(this.doormat.x, this.doormat.z, terrainHeight(this.doormat.x, this.doormat.z) + 3), this.doormat.z, new Vector3());
+    const mat = this.frame.toLocal(this.doormat.x, this.outsideGround(this.doormat.x, this.doormat.z), this.doormat.z, new Vector3());
     this.creatureBubble.anchorAt(mat.x, mat.y + LIBRARY_DOOR_LINE_HEIGHT, mat.z);
     this.creatureBubble.setText(DOOR_REFUSED_LINE);
     this.creatureLineFor = lineSeconds(DOOR_REFUSED_LINE);
@@ -559,8 +569,8 @@ export class Library implements GameSystem {
 
   // ------------------------------------------------------- the room's parts
 
-  /** The reading room's own four walls' colliders (the west wall's two spans either side of the den's doorway among them). */
-  get roomWalls(): readonly WallCollider[] {
+  /** The reading room's own four walls' solids, as drawn (the west wall's two spans either side of the den's doorway among them). */
+  get roomWalls(): readonly Solid[] {
     return this.furnishedRoom.roomWalls;
   }
 
@@ -579,13 +589,13 @@ export class Library implements GameSystem {
     return this.furnishedRoom.denShell;
   }
 
-  /** The den's three walls' colliders: west, north, south (`den wall (…)` in {@link solids}). */
-  get denWalls(): readonly WallCollider[] {
+  /** The den's three walls' solids, as drawn: west, north, south (`den wall (…)` in {@link solids}). */
+  get denWalls(): readonly Solid[] {
     return this.furnishedRoom.denShell.walls;
   }
 
-  /** The banded collider of the lintel over the den's doorway — solid from the secret shelf's top, less the jump grace, up to the wall's own top. */
-  get lintel(): WallCollider {
+  /** The lintel over the den's doorway, solid as drawn — from the secret shelf's top up to the wall's own. */
+  get lintel(): Solid {
     return this.furnishedRoom.denShell.lintel;
   }
 
@@ -606,8 +616,8 @@ export class Library implements GameSystem {
 
   /**
    * **The secret shelf** (#719): the leaf on its hinge, its gold pull book,
-   * and its two collider states — shut (`bookcase west-2`) and open (along
-   * the den's south wall).
+   * and its one moving solid, as drawn — resting shut (`bookcase west-2`) or
+   * open (along the den's south wall).
    */
   get secretShelf(): SecretLeaf {
     return this.furnishedRoom.secretShelf;
@@ -708,20 +718,27 @@ export class Library implements GameSystem {
     return { x: this.deps.plot.entranceX, z: this.deps.plot.entranceZ };
   }
 
-  /** Every solid the reading room registered, with its collision handle — so a check can remove one and go red. */
+  /** Every solid the reading room made from its drawings, by name, with its physics handle — so a check can remove one and go red. */
   get solids(): readonly LibrarySolid[] {
     return this.room?.props.solids ?? [];
   }
 
+  /** Every placement's footprint in the reading room, as it was held clear of the keep-outs. */
+  get footprints(): readonly LibraryFootprint[] {
+    return this.room?.props.footprints ?? [];
+  }
+
   /**
-   * Every solid top in the reading room **that is in the world right now**,
-   * with its drawn footprint — so a check can land a jump on each. The secret
-   * shelf registers two tops and only ever has one of them in the world
-   * (`LibraryProps.isPresent`); the other is not somewhere to land.
+   * Every top in the reading room **somewhere to land right now**, with its
+   * drawn footprint — so a check can land a jump on each. The secret shelf's
+   * is wherever its leaf rests, shut or open, and nowhere while it swings
+   * (`SecretLeaf.standable`).
    */
   get standables(): readonly LibraryStandable[] {
-    const props = this.room?.props;
-    return props ? props.standables.filter((standable) => props.isPresent(standable.handle)) : [];
+    const room = this.room;
+    if (!room) return [];
+    const leaf = room.secretShelf.standable;
+    return leaf ? [...room.props.standables, leaf] : room.props.standables;
   }
 
   /**
@@ -830,8 +847,8 @@ export class Library implements GameSystem {
     // `main.ts` loads the room's chunk before the game is built for a save
     // that restores in here (`interiorsToPreload`), so it is furnished by now.
     // If it is not — that load failed, or timed out — she is **never** put in
-    // the room to have it furnished round her: a prop's collider registered on
-    // top of her is a box she can never leave. On the first frame (`update`)
+    // the room to have it furnished round her: a prop's solid made on top of
+    // her is one she can never leave. On the first frame (`update`)
     // she is put on the doormat and taken in through the door, behind its
     // iris, to the spot she saved at, once the room is built. Not here: `Game`
     // puts her back on her saved spot after every adoption, so a move made now
@@ -848,7 +865,6 @@ export class Library implements GameSystem {
     }
     this.inside = true;
     this.showRoom(true);
-    this.boundToRoom();
     this.spaces.holdOff();
     room.owl.enter();
     // The leaf as she was left: open if the save put her in the den, shut otherwise.
@@ -1299,7 +1315,6 @@ export class Library implements GameSystem {
     const arriving = !this.inside;
     this.inside = true;
     this.showRoom(true);
-    this.boundToRoom();
     const spot: LocalPoint = at ?? LIBRARY_ARRIVAL;
     const facing = ((at?.facing ?? LIBRARY_ARRIVAL.facing) * Math.PI) / 180;
     player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);
@@ -1346,7 +1361,6 @@ export class Library implements GameSystem {
     this.inside = false;
     this.showRoom(false);
     this.leaveRoom();
-    this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
     const out = this.wayOut();
     player.teleportTo(out.x, out.y, out.z, facing);
   }
@@ -1359,7 +1373,7 @@ export class Library implements GameSystem {
    */
   wayOut(): WayOut {
     const mat = this.doormat;
-    return { x: mat.x, y: this.surfaces.sample(mat.x, mat.z, terrainHeight(mat.x, mat.z) + 3), z: mat.z, facing: this.frame.yaw };
+    return { x: mat.x, y: this.outsideGround(mat.x, mat.z), z: mat.z, facing: this.frame.yaw };
   }
 
   /**
@@ -1391,8 +1405,14 @@ export class Library implements GameSystem {
     this.leaveCreatures();
   }
 
-  private boundToRoom(): void {
-    this.collision.setPlayBounds(circleBoundary(LIBRARY_PLAY_RADIUS, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z));
+  /**
+   * **The ground outside at `(x, z)`, asked of the physics world** (#891):
+   * the drawn step, the plinth or the terrain — whatever she would land on
+   * from three metres over the terrain there. Runtime only: during
+   * construction the world has not been built (`ground.ts`).
+   */
+  private outsideGround(x: number, z: number): number {
+    return groundUnder(this.physics, x, z, terrainHeight(x, z) + 3);
   }
 
   /**
@@ -1615,7 +1635,7 @@ export class Library implements GameSystem {
       id: ENTRANCE_ZONE,
       label: 'The Library',
       x: plot.x,
-      y: this.surfaces.sample(plot.x, plot.z, terrainHeight(plot.x, plot.z) + 3),
+      y: this.outsideGround(plot.x, plot.z),
       z: plot.z,
       pickRadius: reach + 0.5,
       standX: band.centreX,

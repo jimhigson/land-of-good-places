@@ -43,10 +43,12 @@
  *   walk does, come to rest no further from the marker than the walk does
  *   (+{@link REST_SLACK}), and never fail a journey the walk completes.
  * - **No tunnelling.** Every stride of the dash is swept at 5 cm, and at every
- *   sample her centre is asked of `CollisionWorld.deepestSolidOverlap` — the
- *   very rule `resolve` pushes her out by — at the height she was at: a point
- *   more than {@link TUNNEL_DEPTH} inside something solid to her is a tunnel.
- *   No stride may exceed `PLAYER_LONGEST_STEP`.
+ *   sample her centre-line is asked of the physics (`Physics.standsClear`, a
+ *   column {@link TUNNEL_PROBE_RADIUS} thick from a step over her feet to the
+ *   top of her head, people aside): her body is kept a radius off everything,
+ *   so anything solid on the line through her middle is her inside it — a
+ *   tunnel. The step's height is left out, so a kerb she steps up onto is
+ *   not one. No stride may exceed `PLAYER_LONGEST_STEP`.
  *
  * ## 3. The instrument's control, every run
  *
@@ -56,9 +58,9 @@
  * all would trace — and the sweep must find tunnels in it; and the walked
  * journeys must give none, which says the sweep's zero on the dash is not a
  * sweep that flags everything either. Both counts are printed on every run.
- * (Switching collision off in the real player is no control: her wedge and
- * drop guards keep her out of solids on their own, and measured so — 0 of
- * 544 strides.)
+ * (Switching collision off in the real player is no control: her body is
+ * the physics' own, and a routed journey goes round what it would tunnel
+ * through anyway.)
  *
  * Proven red — see the PR for the transcripts: the curve's clause with
  * `DASH_MAX_SECONDS` raised to 5; arrival with the brake removed
@@ -141,7 +143,7 @@ const LONGEST_AT_LEAST = 3.6;
 /** How much further from the marker than the walk a dash may come to rest. */
 const REST_SLACK = 0.1;
 /** Metres inside something solid, at her centre, that count as a tunnel. */
-const TUNNEL_DEPTH = 0.1;
+const TUNNEL_PROBE_RADIUS = 0.01;
 /** A phone held upright: the narrowest view the game ever has. */
 const PHONE = { width: 390, height: 844 };
 /**
@@ -251,7 +253,8 @@ async function child(seed: number): Promise<void> {
   const { terrainHeight } = await import('../src/world/terrain.ts');
   const { PLAYER_RADIUS } = await import('../src/core/constants.ts');
   const { KID_HEIGHT } = await import('../src/art/models/kidHeight.ts');
-  const { solidStepCeiling } = await import('../src/world/standing.ts');
+  const { BUILDING_STEP_UP } = await import('../src/core/constants.ts');
+  const { SPACE_GARDEN, spaceAt } = await import('../src/world/spaces.ts');
   const { NavGrid } = await import('../src/world/NavGrid.ts');
   const { circleBoundary } = await import('../src/world/boundary.ts');
   const { HOTEL_PLAY_RADIUS } = await import('../src/core/constants.ts');
@@ -265,6 +268,7 @@ async function child(seed: number): Promise<void> {
   const park = quietly(() => buildHeadlessPark());
   const world = park.world;
   const collision = world.collision;
+  const physics = world.physics;
   const camera = park.camera;
   const player = quietly(() => new Player(collision, camera, new Vector3(0, 0, 0)));
   park.scene.add(player.group);
@@ -351,8 +355,12 @@ async function child(seed: number): Promise<void> {
       const x = (random() * 2 - 1) * R;
       const z = (random() * 2 - 1) * R;
       if (PARK_BOUNDARY.distanceToEdge(x, z) < 4) continue;
-      if (!collision.isClearCircle(x, z, PLAYER_RADIUS + 0.4)) continue;
-      if (collision.inAnotherSpace(x, z)) continue;
+      if (spaceAt(x, z) !== SPACE_GARDEN) continue;
+      // Her body and a margin, stood on the ground there, clear of
+      // everything — the ground itself, not a top a step up.
+      const ground = terrainHeight(x, z);
+      const stand = physics.standingSpot({ radius: PLAYER_RADIUS + 0.4, height: KID_HEIGHT }, x, ground, z, 0, { people: false });
+      if (!stand || Math.abs(stand.y - ground) > 0.1) continue;
       return { x, z };
     }
     return null;
@@ -406,6 +414,8 @@ async function child(seed: number): Promise<void> {
   type Mode = 'dash' | 'walk';
   const realBoost = player.setTravelBoost.bind(player);
 
+  /** Her centre-line, thin, from a step over her feet to the top of her head. */
+  const CENTRE_LINE = { radius: TUNNEL_PROBE_RADIUS, height: KID_HEIGHT - BUILDING_STEP_UP };
   const tunnelAt = (a: Stride, b: Stride): string | null => {
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const samples = Math.max(1, Math.ceil(length / 0.05));
@@ -414,22 +424,17 @@ async function child(seed: number): Promise<void> {
       const t = i / samples;
       // flat-ok: a straight lerp between two of her own positions at most a stride (0.5 m) apart — her drawn point along the path, not a height compared across the planet
       probe.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
-      // Lenient on height, strict on depth. Her feet are the higher of the
-      // surface she stood on at either end and her own height there — in the
-      // air that is where her feet are, over a wall the auto-hop is carrying
-      // her across; on the ground the damped height lags at most a few cm
-      // above the ground. A step-up or a hop is never mistaken for a tunnel;
-      // a point well inside the shape itself, below its top, always is.
-      const feet = Math.max(a.ground, b.ground, probe.y);
-      // A top within a step of her feet is a step she may walk up onto and
-      // over — a bench, a knee-high fence — by the game's own rule
-      // (`solidStepCeiling`, what `Player` hands `resolveMovement` when she
-      // walks into one), so it is no tunnel. Found on seed 0: a dash crossed a
-      // 0.58 m fence at a joint by stepping over it, as a walk into it would.
-      const depth =
-        collision.deepestSolidOverlap(probe, 0.01, Math.max(a.hop, b.hop), (x, z) => solidStepCeiling(collision, x, z, feet), KID_HEIGHT, feet) - 0.01;
-      if (depth > TUNNEL_DEPTH) {
-        return `centre ${depth.toFixed(2)} m inside ${collision.describeNear(probe.x, probe.z, 0.05).join(' | ') || 'a solid'} at (${probe.x.toFixed(2)}, ${probe.z.toFixed(2)})`;
+      // Her centre-line, from a step over her feet to the top of her head:
+      // her body is kept a radius off everything solid, so anything on that
+      // line is her inside it. A top within a step of her feet — a kerb, a
+      // bench, a knee-high fence she steps over — is under the line, and so
+      // never a tunnel. Her feet are where she was, interpolated: in the air
+      // over a wall she jumped, the line starts above it.
+      const feet = probe.y + BUILDING_STEP_UP;
+      if (!physics.standsClear(CENTRE_LINE, probe.x, feet, probe.z, { people: false })) {
+        const hit = physics.groundBelow(probe.x, probe.y + KID_HEIGHT, probe.z, KID_HEIGHT - BUILDING_STEP_UP, { people: false });
+        const what = hit ? (physics.infoOf(hit.collider)?.what ?? 'a solid') : 'a solid';
+        return `centre-line inside ${what} at (${probe.x.toFixed(2)}, ${probe.y.toFixed(2)}, ${probe.z.toFixed(2)})`;
       }
     }
     return null;
@@ -560,6 +565,8 @@ async function child(seed: number): Promise<void> {
       const beforeZ = player.position.z;
       strides.step(context, steer, player, parade, record);
       parade.update(context);
+      // And the physics catches up, as `Game.tick` ends every frame.
+      physics.step(context.dt);
       if (hitch && firstFrame) hitchTravel = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ);
       firstFrame = false;
       context.dt = dt;
@@ -603,6 +610,7 @@ async function child(seed: number): Promise<void> {
       context.elapsed += dt;
       strides.step(context, steer, player, parade, record);
       parade.update(context);
+      physics.step(dt);
     }
     const restDistance = Math.hypot(target.x - player.position.x, target.z - player.position.z);
     if (band && !bandFired && process.env['LGP_TAP_DASH_BAND']) {

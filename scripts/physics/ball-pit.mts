@@ -14,6 +14,11 @@
  *    the hole's sides, and nothing else.
  * 3. **Walking**: on 24 bearings, from 3 m outside the wall to the middle and
  *    back out. She must get down to the floor in the middle and out again.
+ *    The ginormous slide's chute ends in the pit and is solid, so a walk
+ *    straight back out that meets it goes round it: out towards the start of
+ *    a neighbouring bearing, up to 45° either side. She must get out on every
+ *    bearing, straight or round the chute; the walks that went round are
+ *    counted, with what stopped the straight one.
  *
  * Control (`--control`): a disc of grass laid back over the pit, as it once
  * was drawn, and one triangle taken out of the ground next to the hole. Every
@@ -154,7 +159,25 @@ function walkTo(target: Vector3, seconds: number, each: () => void): void {
   }
 }
 let gotDown = 0, gotOut = 0;
+const roundTheChute: string[] = [];
 const OUT = BALL_PIT_WALL_FOOT_RADIUS + 3;
+/** How far out from the pit's axis she has got, along the ground. */
+const outFromAxis = (): number => {
+  const across = body.feet.clone().sub(foot);
+  across.addScaledVector(up, -across.dot(up));
+  return across.length();
+};
+/** What is in her way where she stands: the solids within 0.3 m of her body. */
+const inHerWay = (): string => {
+  const hits = new Set<string>();
+  const shape = body.collider.shape as InstanceType<typeof R.Capsule>;
+  physics.world.intersectionsWithShape(body.collider.translation(), body.collider.rotation(), new R.Capsule(shape.halfHeight, shape.radius + 0.3), (c) => {
+    const what = physics.infoOf(c)?.what;
+    if (c !== body.collider && what && !/^(ground|ball pit floor)$/.test(what)) hits.add(what);
+    return true;
+  });
+  return [...hits].join(', ') || 'nothing';
+};
 for (let b = 0; b < 24; b += 1) {
   const a = ((b + 0.5) / 24) * Math.PI * 2;
   const start = at(OUT, a, 0);
@@ -164,12 +187,25 @@ for (let b = 0; b < 24; b += 1) {
   let lowest = Infinity;
   walkTo(at(0, a, 0), 6, () => { lowest = Math.min(lowest, depth(body.feet)); });
   if (Math.abs(lowest + BALL_PIT_DEPTH) < 0.05) gotDown += 1;
+  const middle = body.feet.clone();
   walkTo(start, 6, () => {});
-  const across = body.feet.clone().sub(foot);
-  across.addScaledVector(up, -across.dot(up));
-  if (across.length() > OUT - 0.5) gotOut += 1;
+  if (outFromAxis() > OUT - 0.5) {
+    gotOut += 1;
+    continue;
+  }
+  const stoppedBy = inHerWay();
+  for (const turn of [1, -1, 2, -2, 3, -3]) {
+    body.place(middle.x, middle.y, middle.z);
+    walkTo(at(OUT, a + (turn * Math.PI) / 12, 0), 6, () => {});
+    if (outFromAxis() > OUT - 0.5) {
+      gotOut += 1;
+      roundTheChute.push(`${(a * 180 / Math.PI).toFixed(1)}° (straight out stopped by ${stoppedBy}; out at ${(turn * 15).toFixed(0)}°)`);
+      break;
+    }
+  }
 }
-console.log(`3. walking: down onto the floor ${gotDown}/24, out again ${gotOut}/24`);
+console.log(`3. walking: down onto the floor ${gotDown}/24, out again ${gotOut}/24 (${roundTheChute.length} round the chute)`);
+for (const n of roundTheChute) console.log(`  round: ${n}`);
 if (gotDown < 24 || gotOut < 24) failed += 1;
 
 console.log(`\n${CONTROL ? 'CONTROL (grass laid over the pit, a triangle out of the ground): ' : ''}${failed} section(s) failing`);

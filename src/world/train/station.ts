@@ -13,10 +13,9 @@ import { woodTexture } from '../../core/textures';
 import { toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import { CHILD_FOOTPRINT, TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
-import { solidInFrame, standOnSphere, terrainHeight } from '../terrain';
+import { standOnSphere, terrainHeight } from '../terrain';
 import type { CollisionWorld } from '../Collision';
 import type { InteractZone } from '../interact';
-import type { MovingPlatform } from '../building/surfaces';
 import { DrawnPlate } from '../drawnPlate';
 import type { TrainRoute } from './route';
 import { PLATFORM_LENGTH } from './clearance';
@@ -28,11 +27,8 @@ import { PLATFORM_LENGTH } from './clearance';
  * track — the side the park is on — so a child walks up to one from the park
  * rather than from the boundary wall.
  *
- * The platform is walkable the way the lift car is: it registers as a
- * {@link MovingPlatform} with `WalkSurfaces`, which is the game's whole answer
- * to "how high is the ground?" (ARCHITECTURE.md, *the big building*). It never
- * actually moves, but a platform that answers a question every frame is exactly
- * the same interface as one that answers a different answer every frame.
+ * Everything here is solid as drawn: she walks up onto the platform, sits on
+ * the bench and bumps the canopy posts, and a jump meets the roof.
  */
 
 /**
@@ -94,9 +90,6 @@ const CANOPY_LEAN_ALLOWANCE = 0.1;
  */
 const CANOPY_HEIGHT =
   BENCH_SEAT_Y + BENCH_SEAT_THICKNESS / 2 + TALLEST_CHILD_HEIGHT + 0.05 + ROOF_THICKNESS / 2 + (ROOF_WIDTH / 2) * Math.sin(ROOF_TILT) + CANOPY_LEAN_ALLOWANCE;
-/** Its underside at its low edge, and its top at its high one, over the platform's foot. */
-const ROOF_UNDERSIDE = PLATFORM_HEIGHT + CANOPY_HEIGHT - ROOF_THICKNESS / 2 - (ROOF_WIDTH / 2) * Math.sin(ROOF_TILT);
-const ROOF_TOP = PLATFORM_HEIGHT + CANOPY_HEIGHT + ROOF_THICKNESS / 2 + (ROOF_WIDTH / 2) * Math.sin(ROOF_TILT);
 
 /** The bench at the back of the sheltered end: its seat and its back, in from the platform's back edge. */
 /**
@@ -195,13 +188,11 @@ export class Station {
    * once it is yawed and leaned onto the sphere, which is its world matrix:
    * the group's parent, `ParkTrain.group`, is never moved. Its origin is the
    * ground at the stand point; its local +X runs across the platform and +Z
-   * along it. One owner: the deck and the bench are drawn in it, and the walk
-   * surface ({@link deck}) is read off it. The bench's solid is placed in the
-   * same frame (`solidInFrame`) but stands plumb, as every raised solid does
-   * until falls follow the planet's local up (#832 slice 3, #621).
+   * along it. One owner: the deck and the bench are drawn in it, and the
+   * deck's top ({@link deck}) is read off it.
    */
   private readonly drawing: Matrix4;
-  /** The deck she walks: its drawn top, read off {@link drawing} (#805, #832). */
+  /** The deck's drawn top, read off {@link drawing} (#805, #832): where the train asks whether someone is up on the platform. */
   private readonly deck: DrawnPlate;
 
   constructor(options: StationOptions, route: TrainRoute, collision: CollisionWorld) {
@@ -262,26 +253,6 @@ export class Station {
       x: this.standX + across * this.cosYaw + along * this.sinYaw,
       z: this.standZ - across * this.sinYaw + along * this.cosYaw,
     };
-  }
-
-  /**
-   * The platform deck, for `WalkSurfaces.addPlatform` — **walked where it is
-   * drawn** (#805).
-   *
-   * The deck is drawn in the station's leaned frame, and so are the bench and
-   * its solid. Its walk surface used to be one flat height, the ground at the
-   * stand point plus {@link PLATFORM_HEIGHT}, so how high the bench's seat
-   * stood over her feet depended on the station's lean and which way it
-   * faced: 0.11–0.81 m over where she walked on the shipped parks for a seat
-   * drawn 0.47 m over the deck, and on a station 60 m out (#792's seed 5)
-   * 0.08 m — she stepped up onto it, walked off its back and came down 0.31 m
-   * inside it. And at a platform's ends she walked up to 0.75 m over the
-   * boards, or with her feet inside them. So the deck is a {@link DrawnPlate}
-   * read off the station's own drawing: the same plate every time it is asked,
-   * so a caller can know it by identity.
-   */
-  asPlatform(): MovingPlatform {
-    return this.deck;
   }
 
   /** **World `y` of the deck's drawn top in column `(x, z)`** — {@link DrawnPlate.surfaceYAt}. */
@@ -397,13 +368,8 @@ export class Station {
       post.castShadow = false;
       post.receiveShadow = true;
       this.group.add(post);
+      // Solid as drawn, so nobody walks through the canopy support.
       collision.physics.solid(post, 'hull', 'station canopy post');
-
-      // Solid, so nobody walks through the canopy support — up to the roof.
-      const footX = this.standX + postX * this.cosYaw + along * this.sinYaw;
-      const footZ = this.standZ - postX * this.sinYaw + along * this.cosYaw;
-      const standing = solidInFrame(this.standX, this.standZ, footX, footZ, PLATFORM_HEIGHT, ROOF_TOP);
-      collision.kinded('station canopy post', () => collision.addCircle(footX, footZ, 0.22, standing.top, false, true));
     }
 
     const roof = new Mesh(
@@ -413,30 +379,11 @@ export class Station {
     roof.position.set(trackSide * ROOF_OFFSET, PLATFORM_HEIGHT + CANOPY_HEIGHT, CANOPY_CENTRE);
     // Tipped down towards the track, the way a platform awning sheds rain.
     roof.rotation.z = trackSide * ROOF_TILT;
-    // A solid her head meets: far over it on the platform, but a jump reaches
-    // it. From its underside to its top, tilt and all.
-    {
-      const centre = this.local(trackSide * ROOF_OFFSET, CANOPY_CENTRE);
-      const roofSolid = solidInFrame(this.standX, this.standZ, centre.x, centre.z, ROOF_UNDERSIDE, ROOF_TOP);
-      const roofBase = solidInFrame(this.standX, this.standZ, centre.x, centre.z, ROOF_UNDERSIDE, ROOF_UNDERSIDE);
-      collision.kinded('station canopy', () =>
-        collision.addBox(
-          roofSolid.x,
-          roofSolid.z,
-          ROOF_WIDTH / 2,
-          CANOPY_LENGTH / 2,
-          Math.atan2(-this.sinYaw, this.cosYaw),
-          0,
-          roofSolid.top,
-          false,
-          true,
-          roofBase.top,
-        ),
-      );
-    }
     roof.castShadow = true;
     roof.receiveShadow = true;
     this.group.add(roof);
+    // A solid her head meets, tilt and all: far over it on the platform, but
+    // a jump reaches it.
     collision.physics.solid(roof, 'box', 'station canopy');
 
     // Scalloped valance along the front — the one detail that turns a slab of
@@ -470,36 +417,6 @@ export class Station {
     // 0.52 m seat, but a capsule stands on the seat's front edge (9° off level).
     collision.physics.solid(benchSeat, 'box', 'station bench');
     collision.physics.solid(benchBack, 'box', 'station bench');
-
-    // The bench is solid: **one solid, to the seat**, over the seat and its
-    // back together — the hotel sofa's rule (`hotel/dressing.ts`'s
-    // `sofaPlan`). Her body is `PLAYER_RADIUS` (0.62 m) round and the seat
-    // 0.52 m deep, so with the back solid to its own top there was nowhere on
-    // the seat her body fit: walking at it, the step-up met the back first and
-    // stopped her, and a hop under the canopy is capped (QA on PR #722: every
-    // other bench in the park she could stand on, these two not). So the back
-    // above the seat is open to her, as a sofa's is: she steps up onto the
-    // seat from the platform and stands on it, her knees at the back.
-    //
-    // **Stood where the seat's top is drawn**, not where the bench's middle
-    // is. The solid is upright and the bench leans with the planet, so the
-    // seat's top is drawn its height times the lean out from the middle's
-    // column: a footprint stood at the middle left 0.1 m of solid behind the
-    // drawn seat at a station 74 m out, under the back leaning over it, where
-    // she stood on nothing drawn (seed 11, #805). The seat is where she stands;
-    // the legs under it lean back the other way, a few centimetres inside her
-    // reach.
-    {
-      const yaw = Math.atan2(-this.sinYaw, this.cosYaw);
-      const front = BENCH_SEAT_IN + BENCH_SEAT_DEPTH / 2;
-      const rear = BENCH_BACK_IN - BENCH_BACK_DEPTH / 2;
-      const seatAt = this.local(-trackSide * (PLATFORM_WIDTH / 2 - (front + rear) / 2), BENCH_ALONG);
-      const seatTop = PLATFORM_HEIGHT + BENCH_SEAT_Y + BENCH_SEAT_THICKNESS / 2;
-      const seat = solidInFrame(this.standX, this.standZ, seatAt.x, seatAt.z, seatTop, seatTop);
-      collision.kinded('station bench', () => {
-        collision.addBox(seat.x, seat.z, (front - rear) / 2, BENCH_LENGTH / 2, yaw, 0, seat.top, false, true);
-      });
-    }
 
     for (const along of [-2.3, -0.5] as const) {
       const leg = new Mesh(new BoxGeometry(0.44, 0.42, 0.12), postMaterial);

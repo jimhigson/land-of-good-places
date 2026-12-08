@@ -17,8 +17,7 @@ import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/
 import { revolvedSolid } from '../../art/style/shapes';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import type { AnchorPlots } from '../../world/AnchorPlots';
-import { solidInFrame } from '../../world/terrain';
-import { roundTopHalf, type CollisionWorld } from '../../world/Collision';
+import type { CollisionWorld } from '../../world/Collision';
 import type { FrameContext, GameSystem } from '../../core/types';
 import { createCar } from './car';
 
@@ -56,19 +55,11 @@ export interface DodgemsPlot extends GameSystem {
  * Returns a small system: the only thing that moves is the fairy lights, and
  * they twinkle on `elapsed` like the rest of the park's lighting.
  */
-/** The barrier's rail ring: its centre's height above the rink, and its tube's radius — its top is the barrier's. */
+/** The barrier's rail ring: its centre's height above the rink, and its tube's radius. */
 const BARRIER_RAIL_Y = 1.0;
 const BARRIER_RAIL_TUBE = 0.14;
-/** The fake tree's plinth top, and the top of its canopy (the tallest blob's crown), above the rink. */
+/** The fake tree's plinth top, above the rink. */
 const FAKE_TREE_PLINTH_TOP = 0.4;
-const FAKE_TREE_TOP = 3.4 + 0.5 + 1.7 * 0.88;
-/** The parked car (`car.ts`): its tub's rim, and its seat back's top and how far behind the car's middle it stands. */
-const CAR_TUB_TOP = 0.66 + 0.46;
-const CAR_SEAT_TOP = 1.16 + 0.36;
-const CAR_SEAT_Z = -0.6;
-/** How far from the car's middle its tub's top is flat enough to stand on, and the seat back's (0.28 m deep, 0.12 m rounding). */
-const CAR_TUB_TOP_HALF = 0.55;
-const CAR_SEAT_BACK_TOP_HALF = 0.28 / 2 - 0.12;
 /** The light posts round the rink: their height (the flag sits on top) and their foot's radius. */
 const POST_HEIGHT = 3.4;
 const POST_FOOT_RADIUS = 0.14;
@@ -182,21 +173,6 @@ export function buildDodgemsPlot(
     // not solid: it is one ring, drawn right across the doorway at chest
     // height, and solid it would shut the way in.
     collision.physics.solid(pad, 'box', 'dodgems barrier');
-
-    // Solid: a child should bounce off the outside of the ride, not walk
-    // through the bumper wall. Its top is the rail ring's, which runs along the
-    // pads' tops, and it stands where the pad is drawn (`solidInFrame`).
-    const half = 1.05;
-    const tx = -Math.sin(angle) * half;
-    const tz = Math.cos(angle) * half;
-    const barrierTop = deck + BARRIER_RAIL_Y + BARRIER_RAIL_TUBE;
-    const a = solidInFrame(centreX, centreZ, centreX + x - tx, centreZ + z - tz, deck, barrierTop);
-    const b = solidInFrame(centreX, centreZ, centreX + x + tx, centreZ + z + tz, deck, barrierTop);
-    const middle = solidInFrame(centreX, centreZ, centreX + x, centreZ + z, deck, barrierTop);
-    // Its top is the rail ring's crown, round and 28 cm across — no ledge.
-    collision.kinded('dodgems barrier', () =>
-      collision.toppedNarrow(roundTopHalf(BARRIER_RAIL_TUBE), () => collision.addWall(a.x, a.z, b.x, b.z, 0.32, middle.top, false, true)),
-    );
   }
 
   // --- posts, lights and flags ---------------------------------------------
@@ -215,12 +191,8 @@ export function buildDodgemsPlot(
     const post = solid(new Mesh(postGeometry, woodMaterial));
     post.position.set(x, POST_HEIGHT / 2, z);
     root.add(post);
+    // A post she can see is a post she bumps into, as drawn.
     collision.physics.solid(post, 'hull', 'dodgems post');
-    // A post she can see is a post she bumps into — up to its top, under the flag.
-    const standing = solidInFrame(centreX, centreZ, centreX + x, centreZ + z, 0, POST_HEIGHT);
-    collision.kinded('dodgems post', () =>
-      collision.addCircle(standing.x, standing.z, POST_FOOT_RADIUS, standing.top, false, true),
-    );
 
     const flag = decal(new Mesh(new ConeGeometry(0.24, 0.62, 3), bulbMaterials[i % 4] ?? padA));
     flag.position.set(x, 3.6, z);
@@ -282,16 +254,6 @@ export function buildDodgemsPlot(
   // her head, and is not solid.
   collision.physics.solid(plinthMesh, 'hull', 'dodgems tree');
   collision.physics.solid(trunkMesh, 'hull', 'dodgems tree');
-  // Its yellow plinth, a step up from the rink, and the trunk standing on it
-  // up to the top of the canopy: two solids, each to its own drawn top.
-  {
-    const plinth = solidInFrame(centreX, centreZ, centreX, centreZ, deck, deck + FAKE_TREE_PLINTH_TOP);
-    const trunk = solidInFrame(centreX, centreZ, centreX, centreZ, deck, deck + FAKE_TREE_TOP);
-    collision.kinded('dodgems tree', () => {
-      collision.addCircle(plinth.x, plinth.z, 1.9, plinth.top, false, true);
-      collision.addCircle(trunk.x, trunk.z, 0.8, trunk.top, false, true);
-    });
-  }
 
   // --- a parked car ---------------------------------------------------------
   // RiPika is already sitting in one, waiting. It is the single strongest hint
@@ -307,29 +269,6 @@ export function buildDodgemsPlot(
   // The car's body round, its seat's back a box (#891); RiPika is soft.
   collision.physics.solid(parked.solidParts.body, 'hull', 'dodgems car');
   collision.physics.solid(parked.solidParts.seat, 'box', 'dodgems car');
-  // The car's tub, to its rim, and its seat's high back behind the driver —
-  // each its own solid (the driver is a person, and people are soft).
-  {
-    const carX = centreX + parked.root.position.x;
-    const carZ = centreZ + parked.root.position.z;
-    const yaw = parked.root.rotation.y;
-    const tub = solidInFrame(centreX, centreZ, carX, carZ, deck, deck + CAR_TUB_TOP);
-    const seat = solidInFrame(
-      centreX,
-      centreZ,
-      carX + Math.sin(yaw) * CAR_SEAT_Z,
-      carZ + Math.cos(yaw) * CAR_SEAT_Z,
-      deck,
-      deck + CAR_SEAT_TOP,
-    );
-    // Stood on only where drawn: the tub's flat top, its rounded corners and
-    // bumper falling away beyond 0.55 m; the seat back's rounded top is 4 cm
-    // of flat, no ledge at all.
-    collision.kinded('dodgems car', () => {
-      collision.toppedNarrow(CAR_TUB_TOP_HALF, () => collision.addCircle(tub.x, tub.z, 1.1, tub.top, false, true));
-      collision.toppedNarrow(CAR_SEAT_BACK_TOP_HALF, () => collision.addCircle(seat.x, seat.z, 0.5, seat.top, false, true));
-    });
-  }
 
   return {
     name: 'dodgemsPlot',

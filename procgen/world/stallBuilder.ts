@@ -5,6 +5,7 @@ import { PLAYER_RADIUS } from '../../src/core/constants';
 import { placedEntry } from '../../src/world/parkLayout';
 import { ANCHORS_BY_ID } from '../../src/world/anchors';
 import { type CollisionWorld } from '../../src/world/Collision';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { clearOfFootprints } from './parkLayout';
@@ -179,22 +180,22 @@ export function stallBuilder(
     // one `stalls` feature, and the registry never refuses a feature by its
     // own claims — a street may branch from itself — so `blockers` above is
     // blind to the other seven booths. Their bodies are caught by the
-    // collision sweep below (their walls are registered; only this booth's
-    // have been withdrawn), but their **stand points** are not solid and
-    // would be walked onto silently. Asked explicitly.
+    // physics sweep below (their solids are made; only this booth's have
+    // been withdrawn), but their **stand points** are not solid and would be
+    // walked onto silently. Asked explicitly.
     for (const other of committed) {
       if (other === id) continue;
       const theirs = claimsFor(other, placementOf(other));
       if (wanted.some((claim) => theirs.some((their) => shapesOverlap(claim.shape, their.shape)))) return false;
     }
     for (const [px, pz] of bodyPoints(x, z, candidate.facing, box)) {
-      if (!collision.isClearCircle(px, pz, box.wallHalfThickness)) return false;
+      if (!collision.physics.groundClear(px, pz, box.wallHalfThickness, KID_HEIGHT)) return false;
     }
     // The counter must still be usable: somewhere to stand, and a straight
     // walk to it from where the path spur ends. Tap-to-move does not
     // path-find (`minigames/stalls.ts`), so "straight" is the real test.
     const [standX, standZ] = standOf(candidate);
-    if (!collision.isClearCircle(standX, standZ, PLAYER_RADIUS)) return false;
+    if (!collision.physics.groundClear(standX, standZ, PLAYER_RADIUS, KID_HEIGHT)) return false;
     // **Every booth, with no exception.** `spurEndFor` is total — see its own
     // comment for why the ferris kiosk is not the exception it looks like.
     const [spurX, spurZ] = spurEndFor(id);
@@ -353,7 +354,7 @@ function walkableStraightLine(
   const steps = Math.max(1, Math.ceil(span / PLAYER_RADIUS));
   for (let i = 0; i <= steps; i += 1) {
     const t = i / steps;
-    if (!collision.isClearCircle(ax + (bx - ax) * t, az + (bz - az) * t, PLAYER_RADIUS)) return false;
+    if (!collision.physics.groundClear(ax + (bx - ax) * t, az + (bz - az) * t, PLAYER_RADIUS, KID_HEIGHT)) return false;
   }
   return true;
 }

@@ -33,7 +33,8 @@ import { RideCamera } from '../../core/RideCamera';
 import { toonMaterial } from '../../art/style/materials';
 import { addOutline } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
-import { placeOnSphere, planetRadiusAt, terrainHeight, yAtRadius } from '../terrain';
+import { placeOnSphere, terrainHeight } from '../terrain';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
 import type { CollisionWorld } from '../Collision';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
@@ -563,17 +564,14 @@ export class Coaster implements GameSystem {
     // reason this ride had **four** supports on 217 m of track: see that file's
     // header.
     //
-    // A bridge's real deck and ramps too — `Coaster` is built *after*
-    // `ParkTrain` (`World.ts`'s own build order), so they already exist
-    // here, but neither registers ground-plane collision (a walkable
-    // platform is not a solid circle or wall), so `isClearCircle` alone
-    // cannot see one. Without this a pylon foot could plant itself dead
-    // centre on a bridge's own ramp — found live, issue #319's own
-    // follow-up work on this file's neighbour, `bridgeFootprint.ts`: a
-    // Sky Cruiser pylon (`POST_FOOT_RADIUS`, 0.68 m) landed 0.08 m from a
-    // ramp edge that had cleared everything the bridge's own planner could
-    // see at *its* plan time, because the pylon did not exist yet then
-    // either.
+    // The ground is clear where nothing built stands on it up to a child's
+    // height (`Physics.groundClear`: the physics world as it stands, every
+    // solid built so far). A bridge's real deck and ramps are solids too —
+    // `Coaster` is built *after* `ParkTrain` (`World.ts`'s own build order) —
+    // and keep their own margin besides: a Sky Cruiser pylon
+    // (`POST_FOOT_RADIUS`, 0.68 m) once landed 0.08 m from a ramp edge that
+    // had cleared everything the bridge's own planner could see at *its* plan
+    // time, because the pylon did not exist yet then either (issue #319).
     //
     // Asks each real, built `Bridge.footprintNear` rather than
     // `bridgeKeepout.ts`'s `isInBridgeFootprint` — that keepout is sized for
@@ -592,7 +590,7 @@ export class Coaster implements GameSystem {
       solver.cruiserPylons(
         this.route,
         (x, z, radius) =>
-          collision.isClearCircle(x, z, radius) &&
+          collision.physics.groundClear(x, z, radius, KID_HEIGHT) &&
           !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
         this.options.clearTreesNear,
       ),
@@ -646,16 +644,11 @@ export class Coaster implements GameSystem {
       stretch.set(1, pylonLength, 1);
       matrix.compose(position, rotation, stretch);
       pylons.setMatrixAt(index, matrix);
-      // Registered here rather than inside the planner, so a pure function stays
-      // pure and the collision world gains a post exactly once. Solid up to
-      // where it meets the track: a real height, read in the foot's column.
-      const pylonTopY = yAtRadius(spot.x, spot.z, planetRadiusAt(pylonTop.x, pylonTop.y, pylonTop.z));
-      collision.kinded('sky cruiser pylon', () =>
-        collision.addCircle(spot.x, spot.z, POST_FOOT_RADIUS, pylonTopY, false, true),
-      );
     });
     pylons.instanceMatrix.needsUpdate = true;
     // Each pylon as drawn: a strut from its foot to the track, leant with it.
+    // Made solid here rather than inside the planner, so a pure function
+    // stays pure and the world gains a post exactly once.
     collision.physics.solidInstances(pylons, 'hull', 'sky cruiser pylon');
     // The pylons cast too: they are what plants the track on the ground, and
     // an `InstancedMesh` is one draw call however many posts there are, so the

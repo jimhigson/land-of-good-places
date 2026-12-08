@@ -19,9 +19,9 @@ import { TAU, clamp01 } from '../../core/mathUtils';
 import { addOutline, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import { gameStore } from '../../state';
 import { groundInPlot } from '../../world/AnchorPlots';
-import { solidInFrame } from '../../world/terrain';
+import { closeTheRoute } from '../../world/closures';
 import type { AnchorDefinition } from '../../world/anchors';
-import { roundTopHalf, type CollisionWorld } from '../../world/Collision';
+import type { CollisionWorld } from '../../world/Collision';
 
 /**
  * The Space Ferris Wheel, as it stands in the park.
@@ -84,9 +84,8 @@ const HANG = 1.5;
 /** How far apart the two rims sit along the axle. */
 const RIM_GAP = 1.05;
 
-/** A leg's radius at its foot, and the solid round the foot (and the bottom of its leg). */
+/** A leg's radius at its foot. */
 const LEG_FOOT_RADIUS = 0.34;
-const FOOT_SOLID_RADIUS = 0.85;
 
 /** The boarding deck: its platform's size and corner rounding, and its two railings. */
 const DECK_WIDTH = 3.2;
@@ -97,8 +96,6 @@ const DECK_RAIL_TUBE = 0.09;
 const DECK_RAIL_LENGTH = 3.1;
 const DECK_RAIL_Y = 1.05;
 const DECK_RAIL_Z = 2;
-/** A railing's solid half-width: the rail and its posts (0.12 m), and a little for the hand. */
-const DECK_RAIL_COLLISION_HALF = 0.15;
 
 /** Gondolas, spokes and rim lamps all come in this many. */
 const CARS = 12;
@@ -222,15 +219,6 @@ export function createFerrisWheelProp(
       // both would fill the wedge between a leaning leg and its pad.
       collision.physics.solid(leg, 'hull', 'ferris wheel leg');
       collision.physics.solid(pad, 'hull', 'ferris wheel leg');
-
-      // The foot and the bottom of its leg, as one solid: its top is how high
-      // the leg has climbed by the time it leaves the foot's footprint (its
-      // centre line, plus its own girth there) — the drawn top over the circle.
-      const legRise = span.y * (FOOT_SOLID_RADIUS / Math.hypot(span.x, span.z)) + LEG_FOOT_RADIUS;
-      const standing = solidInFrame(centreX, centreZ, footWorldX, footWorldZ, footY, foot.y + legRise);
-      collision.kinded('ferris wheel leg', () =>
-        collision.addCircle(standing.x, standing.z, FOOT_SOLID_RADIUS, standing.top, false, true),
-      );
     }
   }
 
@@ -416,53 +404,18 @@ export function createFerrisWheelProp(
   }
 
   // The deck is a solid she steps up onto (it is no higher than a step), and
-  // its two railings are solid to their tops. They run along the deck's
-  // `±Z` edges, where they are drawn, the cars coming down between them; the
-  // open `±X` ends are how you get on.
+  // its two railings are solid as drawn, along the deck's `±Z` edges, the
+  // cars coming down between them; the open `±X` ends are how you get on.
   //
-  // These walls used to stand on the *other* two edges — across the open ends,
-  // where nothing is drawn — while the railings she could see had no collider:
-  // an invisible wall across the way on, and a pair of railings she walked
-  // straight through.
-  const deckY = deck.position.y;
+  // And it is closed to routes (`closeTheRoute`): she can step onto the deck,
+  // but a route never sends her across it. It is the cars' platform, under
+  // the wheel, not a way through the plot — and a dash routed end to end over
+  // it on #792's seed 0 came down off a hop against its end, 2 cm short of
+  // clearing it, and walked the deck (`check:tap-dash`, 4.77 s against 4.35).
   {
-    const platformSolid = solidInFrame(centreX, centreZ, deckWorldX, deckWorldZ, deckY, deckY + DECK_HEIGHT);
-    // `navStamped`: she can step onto the deck, but a route never sends her
-    // across it. It is the cars' platform, under the wheel, not a way through
-    // the plot — and a dash routed end to end over it on #792's seed 0 came
-    // down off a hop against its end, 2 cm short of clearing it, and walked
-    // the deck (`check:tap-dash`, 4.77 s against 4.35).
-    collision.kinded('ferris deck', () =>
-      collision.addBox(
-        platformSolid.x,
-        platformSolid.z,
-        DECK_WIDTH / 2 - DECK_ROUNDING,
-        DECK_LENGTH / 2 - DECK_ROUNDING,
-        -wheelYaw,
-        DECK_ROUNDING,
-        platformSolid.top,
-        false,
-        true,
-        -Infinity,
-        Number.NaN,
-        true,
-      ),
-    );
-    const railTop = deckY + DECK_RAIL_Y + DECK_RAIL_TUBE;
-    for (const sz of [-1, 1] as const) {
-      const [ax, az] = toWorld(deckX - DECK_RAIL_LENGTH / 2, sz * DECK_RAIL_Z);
-      const [bx, bz] = toWorld(deckX + DECK_RAIL_LENGTH / 2, sz * DECK_RAIL_Z);
-      const [mx, mz] = toWorld(deckX, sz * DECK_RAIL_Z);
-      const a = solidInFrame(centreX, centreZ, ax, az, deckY, railTop);
-      const b = solidInFrame(centreX, centreZ, bx, bz, deckY, railTop);
-      const middle = solidInFrame(centreX, centreZ, mx, mz, deckY, railTop);
-      // A round rail 18 cm thick: an edge, not a ledge (`roundTopHalf`).
-      collision.kinded('ferris deck rail', () =>
-        collision.toppedNarrow(roundTopHalf(DECK_RAIL_TUBE), () =>
-          collision.addWall(a.x, a.z, b.x, b.z, DECK_RAIL_COLLISION_HALF, middle.top, false, true),
-        ),
-      );
-    }
+    const [ax, az] = toWorld(deckX, -DECK_LENGTH / 2);
+    const [bx, bz] = toWorld(deckX, DECK_LENGTH / 2);
+    closeTheRoute(collision.physics, { x: ax, z: az }, { x: bx, z: bz }, DECK_WIDTH / 2, null, 'ferris deck (closed to routes)', 0);
   }
 
   // --------------------------------------------------------------- animation

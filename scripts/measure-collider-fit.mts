@@ -662,32 +662,22 @@ interface SurfaceRecord {
 }
 const surfaceRecords: SurfaceRecord[] = [];
 const surfaces = world.building.surfaces as unknown as { platforms: MovingPlatform[] };
-const train = world.train as unknown as {
-  stations: { asPlatform(): MovingPlatform }[];
-  carriageFloors: readonly MovingPlatform[];
-  bridgePlatforms: readonly MovingPlatform[];
-};
 const regions: [number, number, number, number][] = [[-170, 170, -170, 170]];
 for (const root of spaceRoots) {
   const box = new Box3().setFromObject(root);
   if (Number.isFinite(box.min.x)) regions.push([box.min.x - 2, box.max.x + 2, box.min.z - 2, box.max.z + 2]);
 }
-const labelOf = (platform: MovingPlatform): string => {
-  if (train.bridgePlatforms.includes(platform)) return 'bridge deck';
-  // Known by identity: each is one plate, made once (#832 slice 2).
-  if (train.stations.some((station) => station.asPlatform() === platform)) return 'station platform';
-  if (train.carriageFloors.includes(platform)) return 'carriage floor';
-  return `${(platform as object).constructor?.name ?? 'platform'}`;
-};
+// The railway's bridge decks, station platforms and carriage floors are no
+// walk surfaces now (#891): each is solid as it is drawn, in the physics
+// world, so there is nothing of theirs here to hold against the drawing.
+const labelOf = (platform: MovingPlatform): string => `${(platform as object).constructor?.name ?? 'platform'}`;
 const STEP = 0.4;
 const t2 = performance.now();
 for (const platform of surfaces.platforms) {
   const label = labelOf(platform);
   const points: [number, number][] = [];
-  // The train's platforms are all out in the park; everything else is
-  // searched for inside the buildings first, and in the park only if absent.
-  const outdoor = label === 'bridge deck' || label === 'station platform' || label === 'carriage floor';
-  for (const where of outdoor ? [regions.slice(0, 1)] : [regions.slice(1), regions.slice(0, 1)]) {
+  // Searched for inside the buildings first, and in the park only if absent.
+  for (const where of [regions.slice(1), regions.slice(0, 1)]) {
     for (const [x0, x1, z0, z1] of where) {
       for (let x = x0; x <= x1; x += STEP) for (let z = z0; z <= z1; z += STEP) if (platform.covers(x, z)) points.push([x, z]);
     }

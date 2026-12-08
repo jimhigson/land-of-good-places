@@ -136,11 +136,11 @@ export class ReptileStall {
     });
     // Each to its own drawn top: the counter to the plank across it, the back
     // panel to its edge.
-    ctx.props.wall('the stall counter', local(-COUNTER_HALF_WIDTH, COUNTER_Z), local(COUNTER_HALF_WIDTH, COUNTER_Z), COUNTER_DEPTH / 2 + 0.05, COUNTER_BOARD_Y + COUNTER_BOARD_THICKNESS / 2);
+    ctx.props.wall('the stall counter', local(-COUNTER_HALF_WIDTH, COUNTER_Z), local(COUNTER_HALF_WIDTH, COUNTER_Z), COUNTER_DEPTH / 2 + 0.05);
     // The panel's solid is fattened to be met square; its drawn edge is 10 cm,
     // an edge and not a ledge — it was the stair from the counter onto the
     // planting beds (`check:solids`, 17 Oct 2026).
-    ctx.props.wall('the stall back panel', local(-COUNTER_HALF_WIDTH, BACK_PANEL_Z), local(COUNTER_HALF_WIDTH, BACK_PANEL_Z), 0.3, BACK_PANEL_HEIGHT, BACK_PANEL_THICKNESS / 2);
+    ctx.props.wall('the stall back panel', local(-COUNTER_HALF_WIDTH, BACK_PANEL_Z), local(COUNTER_HALF_WIDTH, BACK_PANEL_Z), 0.3);
     // Solid as drawn (#891): the counter with its plank, the back panel and
     // the shelf, each a box; the awning and its posts as drawn, over her head
     // when she jumps onto the counter. The keeper, the stock and the snake on
@@ -164,7 +164,7 @@ export class ReptileStall {
     ctx.root.add(meterGroup);
     this.meterGroup = meterGroup;
     ctx.atlas.applyTo(meter.board);
-    ctx.props.disc('the Noodle-o-meter', METER_POSITION.x, METER_POSITION.z, meter.baseRadius, meter.height);
+    ctx.props.disc('the Noodle-o-meter', METER_POSITION.x, METER_POSITION.z, meter.baseRadius);
     ctx.props.drawn('the Noodle-o-meter', meter.root, 'hull');
     // Everyone is solid (#891): the keeper behind her counter, as drawn at
     // rest — she only sways where she stands, like the den's cat.
