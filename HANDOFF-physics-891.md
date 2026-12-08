@@ -240,6 +240,25 @@ src/physics/
   Not made solid, on purpose: the claw machine's moving parts (behind
   glass), the reptile tongue (a flick), the castle lift car's walls (only
   its floor was marked; `castle.mts` is clear).
+- **Step 6 (the slide), measured, not started** — `scripts/physics/slide-lab.mts`
+  on seed 5 (77.4 m, 7.6 → −2.1 m; scripted ride 11.9 s at 6.5 m/s):
+  - **The first 24% (18.6 m) is dead level** (pitch against the planet's
+    up 0.0°), then down to −16.8° at 58%, then flattening to −0.4° at the
+    mouth. Real sliding stops on the level top unless she arrives with
+    speed or pushes herself: **asking Jim** (a push from the grown-up behind
+    her / she scoots with the stick / reshape every park's slide to fall
+    from the top).
+  - **Triangle seams brake a sliding body**: without
+    `TriMeshFlags.FIX_INTERNAL_EDGES` a frictionless body pushed at 5.5 m/s
+    stalls at 21.5%; with it, it gets down. Even with it, frictionless, it
+    loses 5.5 → 2.8 m/s over the level top's bends (the chute is drawn at
+    2.2 segments a metre; each facet in a bend costs a little).
+  - **Rapier averages friction by default** (the chute's 0.5 with the
+    body's): the body needs `CoefficientCombineRule.Min` for its own μ.
+  - Frictionless from a 5.5 push: 11.1 m/s top speed (80%) — faster than
+    the 12 m/s "much too fast" leaves room for; μ/drag must hold it near
+    6.5–8, which makes the level top worse.
+  - The chute is not solid today (only its legs): it needs to be, as drawn.
 - Step 3: the player is on the body behind `?physics=rapier` (77217e68).
   Needs the solids from step 2 before it is worth a preview. Then open the
   draft PR and send Jim `/spawn?pos=…&physics=rapier`.
