@@ -911,26 +911,28 @@ if (!CONTROL) {
       for (let o: Object3D | null = mesh; o; o = o.parent) if (o.name === 'kid' || o.name === 'shopkeeper' || o.name.startsWith('pet.')) return true;
       return false;
     };
-    /** Does a drawn mesh come inside her body anywhere she can stand? The rays of `bodyInDrawing`, against it alone. */
-    const touchable = (mesh: Mesh, box: Box3, places: readonly { x: number; y: number; z: number }[]): { x: number; y: number; z: number } | null => {
+    /** How deep a drawn mesh comes inside her body, at the worst place she can stand: the rays of `bodyInDrawing`, against it alone. */
+    const intrusion = (mesh: Mesh, box: Box3, places: readonly { x: number; y: number; z: number }[]): { depth: number; place: { x: number; y: number; z: number } } | null => {
+      let worst: { depth: number; place: { x: number; y: number; z: number } } | null = null;
       for (const place of places) {
         if (place.x < box.min.x - PLAYER_RADIUS || place.x > box.max.x + PLAYER_RADIUS || place.z < box.min.z - PLAYER_RADIUS || place.z > box.max.z + PLAYER_RADIUS) continue;
         if (place.y > box.max.y || place.y + H < box.min.y) continue;
         for (const h of [0.15, 0.3, 0.6, 1.0, 1.4, 1.8]) {
           const fromCap = h < PLAYER_RADIUS ? PLAYER_RADIUS - h : h > H - PLAYER_RADIUS ? h - (H - PLAYER_RADIUS) : 0;
-          const reach = Math.sqrt(Math.max(0, PLAYER_RADIUS ** 2 - fromCap ** 2)) - 0.06;
+          const radius = Math.sqrt(Math.max(0, PLAYER_RADIUS ** 2 - fromCap ** 2));
           const origin = new Vector3(place.x, place.y + h, place.z);
           for (let k = 0; k < 16; k += 1) {
             const a = (k / 16) * Math.PI * 2;
             raycaster.set(origin, new Vector3(Math.sin(a), 0, Math.cos(a)));
-            raycaster.far = reach;
-            if (raycaster.intersectObject(mesh, false).length) return place;
+            raycaster.far = radius - 0.06;
+            const hit = raycaster.intersectObject(mesh, false)[0];
+            if (hit && (!worst || radius - hit.distance > worst.depth)) worst = { depth: radius - hit.distance, place };
           }
         }
       }
-      return null;
+      return worst;
     };
-    const groups = new Map<string, { count: number; old: number; example: string }>();
+    const groups = new Map<string, { count: number; old: number; deepest: number; example: string }>();
     const people = new Map<string, number>();
     let unreachable = 0;
     const box = new Box3();
@@ -948,22 +950,26 @@ if (!CONTROL) {
         people.set(who, (people.get(who) ?? 0) + 1);
         continue;
       }
-      const place = touchable(mesh, box, standable.get(room) ?? []);
-      if (!place) {
+      const worst = intrusion(mesh, box, standable.get(room) ?? []);
+      if (!worst) {
         unreachable += 1;
         continue;
       }
+      const { place, depth } = worst;
       const name = pathName(mesh);
       const old = world.collision.deepestSolidOverlap(new Vector3(place.x, place.y, place.z), PLAYER_RADIUS) > 0.02;
-      const group = groups.get(name) ?? { count: 0, old: 0, example: '' };
+      const group = groups.get(name) ?? { count: 0, old: 0, deepest: 0, example: '' };
       group.count += 1;
       if (old) group.old += 1;
-      group.example ||= `${room.space}, drawn ${box.min.y.toFixed(2)}..${box.max.y.toFixed(2)} m at (${centre.x.toFixed(2)}, ${centre.z.toFixed(2)}), ${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}; in her body standing at (${place.x.toFixed(2)}, ${place.y.toFixed(2)}, ${place.z.toFixed(2)})`;
+      if (depth > group.deepest) {
+        group.deepest = depth;
+        group.example = `${room.space}, drawn ${box.min.y.toFixed(2)}..${box.max.y.toFixed(2)} m at (${centre.x.toFixed(2)}, ${centre.z.toFixed(2)}), ${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}; ${depth.toFixed(2)} m into her body standing at (${place.x.toFixed(2)}, ${place.y.toFixed(2)}, ${place.z.toFixed(2)})`;
+      }
       groups.set(name, group);
     }
     const count = [...groups.values()].reduce((n, g) => n + g.count, 0);
     say(`8. drawn, not solid: ${count} meshes in ${groups.size} kinds come inside her body somewhere she can stand, with no solid made from them (${unreachable} more no solid but out of her reach; people and pets aside: ${[...people].map(([who, n]) => `${who} ${n}`).join(', ')})`);
-    for (const [name, g] of [...groups].sort((a, b) => b[1].count - a[1].count)) say(`     ${String(g.count).padStart(3)}× ${name} — ${g.old ? `the old engine stopped her there ${g.old} of ${g.count}` : 'the old engine let her stand there too'}; e.g. ${g.example}`);
+    for (const [name, g] of [...groups].sort((a, b) => b[1].deepest - a[1].deepest)) say(`     ${String(g.count).padStart(3)}× ${name}, up to ${g.deepest.toFixed(2)} m into her — ${g.old ? `the old engine kept her off ${g.old} of ${g.count}` : 'the old engine let her in too'}; deepest: ${g.example}`);
   }
 }
 
