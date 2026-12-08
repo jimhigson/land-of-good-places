@@ -128,10 +128,11 @@ import {
   sofa,
   sunburst,
   trellisArch,
+  trellisArchTimber,
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
-import { HotelProps, Plate, type RoomKeepOut } from './place';
+import { HotelProps, Plate, type PropSolid, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
 import type { WayOut } from '../wayOut';
@@ -247,7 +248,7 @@ const STATUE_GAP = 2 * PLAYER_RADIUS + 0.16;
  * Every number is measured off the model built here, so a resized pet moves
  * its solid with it. The model's origin is the floor under the plinth's middle.
  */
-function petStatue(kind: PetKind): { model: Group; top: number; footprint: number; parts: PropPart[] } {
+function petStatue(kind: PetKind): { model: Group; top: number; footprint: number; parts: PropPart[]; solidAs: PropSolid[] } {
   const model = new Group();
   model.name = `hotel.petStatue.${kind}`;
   const plinth = solid(
@@ -270,6 +271,13 @@ function petStatue(kind: PetKind): { model: Group; top: number; footprint: numbe
     parts: [
       { x: 0, z: 0, radius: STATUE_PLINTH_RADIUS, top: STATUE_PLINTH_TOP },
       { x: 0, z: 0, radius: reach, top, topHalf: figure.topHalf },
+    ],
+    // In the physics world (#891), the same two as drawn: the plinth, and
+    // the pet stood on it — two hulls, so the plinth's rim round the pet is
+    // still a step, where one hull of both would slope it away.
+    solidAs: [
+      { drawn: plinth, shape: 'hull' },
+      { drawn: pet.root, shape: 'hull' },
     ],
   };
 }
@@ -4201,6 +4209,7 @@ export class HotelInterior {
           radius: BEDSIDE_TABLE_RADIUS,
           ...measureTop(table.model),
           drawn: table.solids,
+          what: BEDSIDE_KIND,
         }),
       );
     }
@@ -4557,7 +4566,7 @@ export class HotelInterior {
       const z = -CORRIDOR.halfZ + 1.4;
       // The footprint is what guests and doorways keep clear of; the parts are
       // what she bumps.
-      this.props.place(shell, CORRIDOR, statue.model, { x, z, radius: statue.footprint, top: statue.top, parts: statue.parts });
+      this.props.place(shell, CORRIDOR, statue.model, { x, z, radius: statue.footprint, top: statue.top, parts: statue.parts, solidAs: statue.solidAs });
     });
 
     // The runner from the lift to the door. It is also the plainest possible
@@ -4678,6 +4687,9 @@ export class HotelInterior {
       const arch = trellisArch(3.2, 2.5, seed);
       arch.position.set(x, 0, -2.6);
       shell.add(arch);
+      // Its posts and its hoop solid as drawn (#891); the roses on it are
+      // flowers, and stay air.
+      this.collision.physics.solid(trellisArchTimber(arch), 'mesh', 'hotel rose arch');
       for (const side of [-1, 1]) {
         this.props.footprint(room, { x: x + side * 1.6, z: -2.6, radius: 0.22, top: 2.5 });
       }
@@ -5005,6 +5017,9 @@ export class HotelInterior {
         halfX: SUITE_BED_HALF_X,
         halfZ: SUITE_BED_HALF_Z,
         top: BED_MATTRESS_TOP,
+        // As drawn (#891): she lands on the mattress, not on a box to the
+        // pillow's top.
+        shape: 'mesh',
       });
       const id = `bed-${index}`;
       // The tucked blanket she naps under, in the bed's own rainbow, hidden
@@ -5028,6 +5043,7 @@ export class HotelInterior {
           radius: BEDSIDE_TABLE_RADIUS,
           ...measureTop(table.model),
           drawn: table.solids,
+          what: BEDSIDE_KIND,
         }),
       );
     }
@@ -5201,6 +5217,9 @@ export class HotelInterior {
       z,
       radius: fit.footprintRadius,
       top: bed.cushionTop,
+      // As drawn (#891): a cushion between four posts under a canopy — a
+      // hull would roof the cushion over at the canopy's top.
+      shape: 'mesh',
     });
     this.petBedRoster.push({
       x,
@@ -5881,6 +5900,9 @@ export class HotelInterior {
     // `ledge: false` on the pan and basin used to (PR #722). Held off the
     // floor, so the route lattice and the guests walk under it.
     const span = privacyRoofSpan();
+    // The lid as drawn (#891), there whether or not it is showing — the
+    // nook's ceiling, exactly as the band below has always been.
+    this.collision.physics.solid(roof.group, 'box', 'toilet privacy roof');
     this.collision.kinded('toilet privacy roof', () =>
       this.collision.addBox(
         room.originX + centreX,
@@ -6121,6 +6143,7 @@ export class HotelInterior {
           base: height,
           ...measureTop(table.model),
           drawn: table.solids,
+          what: BEDSIDE_KIND,
         }),
       );
     }

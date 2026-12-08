@@ -1,5 +1,6 @@
 import { Matrix4, Vector3, type BoxGeometry, type CylinderGeometry, type Group, type Mesh, type Object3D, type OctahedronGeometry } from 'three';
 import type { CollisionWorld, DrawnSolid } from '../Collision';
+import type { SolidShape } from '../../physics/Physics';
 import type { MovingPlatform } from '../building/surfaces';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { doorwayClearanceZones, type DoorwayZone, type HotelRoom } from './layout';
@@ -282,6 +283,26 @@ export interface PropPlan {
    * {@link HotelProps.place}: the meshes must be stood where they are drawn.
    */
   readonly drawn?: readonly Mesh[];
+  /**
+   * **What it is solid as in the physics world (#891)**, made from what is
+   * drawn — see `physics/solids.ts`. Omitted, the whole model is one solid:
+   * a `'hull'` round a round footprint, a `'box'` round a rectangular one,
+   * or {@link shape} if given; a {@link drawn} prop is its drawn meshes
+   * instead, each a `'box'` if it is drawn as one and a `'hull'` if not.
+   * Given, these are its solids and nothing else is: for a model that is
+   * more than one shape, a pet stood on a plinth beside the plinth's rim.
+   */
+  readonly solidAs?: readonly PropSolid[];
+  /** The whole model's one solid, when it is not the default for its footprint — `'mesh'` for one she steps into or onto: a sofa's seat under its back, a bed's mattress under its pillow. */
+  readonly shape?: SolidShape;
+  /** What its physics solids say they are, for whoever asks what she met. The model's own name if omitted. */
+  readonly what?: string;
+}
+
+/** One part of a prop and the shape it is solid as: {@link PropPlan.solidAs}. */
+export interface PropSolid {
+  readonly drawn: Object3D | readonly Object3D[];
+  readonly shape: SolidShape;
 }
 
 /** A {@link PropPlan.drawn} mesh's solid, in its own frame: what {@link meshSolids} gives and `CollisionWorld.addDrawn` takes. */
@@ -554,6 +575,27 @@ export class HotelProps {
     shell.add(prop);
     this.register(room, plan);
     if (plan.drawn && (plan.solid ?? true)) this.registerDrawn(room, prop, plan, plan.drawn);
+    if (plan.solid ?? true) this.solidAsDrawn(prop, plan);
+  }
+
+  /**
+   * **The prop in the physics world (#891), from what is drawn** — see
+   * {@link PropPlan.solidAs}. The same one call that makes it solid to the
+   * old engine and a keep-out to the guests, so a prop cannot be one and not
+   * the other.
+   */
+  private solidAsDrawn(prop: Object3D, plan: PropPlan): void {
+    const physics = this.collision.physics;
+    const what = plan.what ?? (prop.name || 'hotel prop');
+    if (plan.solidAs) {
+      for (const part of plan.solidAs) physics.solid(part.drawn, part.shape, what);
+      return;
+    }
+    if (plan.drawn) {
+      for (const mesh of plan.drawn) physics.solid(mesh, mesh.geometry.type === 'BoxGeometry' ? 'box' : 'hull', what);
+      return;
+    }
+    physics.solid(prop, plan.shape ?? (plan.radius !== undefined ? 'hull' : 'box'), what);
   }
 
   /**
