@@ -360,7 +360,8 @@ const MAX_STEP = BUILDING_STEP_UP;
  * middle.
  *
  * The old **6.4** came from a real measurement — the p90 of the pooled
- * garden-wall detours, `scripts/measure-hop-detours.mts` — but that derivation
+ * garden-wall detours (how far a walker who cannot jump goes round each
+ * hoppable wall) — but that derivation
  * only ever asked the *floor* question, "is a wall walked round?", and never
  * the ceiling one. At 6.4 the kerb worst case is **183.9%** on the canonical
  * park and **202.4%** on seed 24, against the 73% bar: a child stepping four

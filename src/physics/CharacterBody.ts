@@ -102,6 +102,7 @@ const PUSH_ROUNDS = 4;
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _p = /* @__PURE__ */ new Vector3();
 const _moved = /* @__PURE__ */ new Vector3();
+const _moveUp = /* @__PURE__ */ new Vector3();
 const _start = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
@@ -219,7 +220,14 @@ export class CharacterBody {
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
     this.pose();
-    const up = this.up;
+    // **Her up as the move began, copied**: the sweep poses her at its end,
+    // which rewrites {@link up} in place, and on the sphere the up where she
+    // ends is not the up where she began. Read through the alias, `along`
+    // came out as the move along a *different* up, her fall was cut to the
+    // frame's mean instead of kept, and she fell at about half gravity while
+    // walking (a hop down a 0.3 m ramp landed after 1.417 s against 1.033 s:
+    // `test/collision/hopDownhill.test.ts`).
+    const up = _moveUp.copy(this.up);
     this.controller.setUp(up);
     // Her walk laid onto the ground at its own speed: a walk is metres over
     // the ground, whichever way up leans.
@@ -244,6 +252,16 @@ export class CharacterBody {
     if (v0 > 0) this.hasSupport = false;
     const stepping = this.hasSupport;
     if (!stepping) this.controller.disableAutostep();
+    // **Snapping to the ground is for a body that was on it.** Rapier snaps
+    // any move that ends within reach of the ground, and counts any contact
+    // that leans up by a thousandth as one it is "on" — which a wall stood on
+    // the planet's up does, against anybody who stands beside it. A hop beside
+    // a box then ended 0.5 m early, snapped down mid-fall, against the same hop
+    // with no box (`test/collision/radialFallBesideLean.test.ts`). So the
+    // controller only snaps a move that began supported and not rising: a
+    // stair or slope down, which is what the snap is for.
+    const snapping = this.rules.snap > 0 && this.supported && v0 <= 0;
+    if (this.rules.snap > 0 && !snapping) this.controller.disableSnapToGround();
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     this.grounded = this.controller.computedGrounded();
@@ -264,6 +282,7 @@ export class CharacterBody {
       }
     }
     if (this.rules.stepHeight > 0) this.controller.enableAutostep(this.autostep, STEP_MIN_WIDTH, true);
+    if (this.rules.snap > 0) this.controller.enableSnapToGround(this.rules.snap);
     // **Grounded is something under her.** The controller calls any contact
     // whose normal leans up by a thousandth "ground", and a wall stood on its
     // own up leans that far towards anyone further in than it is (up turns
