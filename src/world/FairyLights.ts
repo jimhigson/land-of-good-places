@@ -378,6 +378,8 @@ export class FairyLights implements GameSystem {
         placeOnSphere(flat, yaw + 0.7, knob.position, knob.quaternion);
         knob.castShadow = true;
         this.group.add(knob);
+        // The pole and the knob on it, as drawn.
+        collision.physics.solid([pole, knob], 'hull', 'fairy light pole');
 
         // **Asked for, not re-derived.** `fairyAnchorAt` is the one owner of
         // where a cable is tied, and the ride-clearance test measures against
