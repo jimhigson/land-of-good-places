@@ -149,6 +149,24 @@ src/physics/
   driven by `update` runs on the body once the old path is gone, as long as
   the check steps the physics after it; the direct `CollisionWorld` asks
   (`forEachSolid`, `resolve`, `deepestSolidOverlap`) need physics asks.
+- **Castle merged** (c758a94d; its own `HANDOFF-physics-891-castle.md` and
+  probe `scripts/physics/castle.mts`). Builders *mark* drawn objects solid
+  (`building/solidMarks.ts`: `markSolid`, `markSolidInstances`) and
+  `Building`/`castleInterior` register the marks; door frames are made solid
+  once, in `art/models/doorFrames.ts`, for every building. After merge,
+  marches on the castle: stopped 267, onto 276, through 49 — 16 slide legs
+  (park's), 9 door frames (the doorway itself), 17 towers/curtain walls (the
+  old footprints stand straight; the drawn castle leans), 4 roof-deck tiles,
+  2 throne back (old box 0.41 m forward of the drawn back). Decisions:
+  - **The lobby back wall behind the facade door stays gone.** It was an
+    undrawn wall the old engine needed because it made the facade one solid
+    block; the drawn facade is a walled courtyard with a floor, enterable
+    and leavable, and the door's trigger takes her in regardless.
+  - **Ball pit: the grass is drawn straight through the bowl**, hidden under
+    the balls, so the ground's solid holds her at grass level over the pit
+    floor. Fix after the park agent merges (Garden is the park's area):
+    scoop the drawn terrain at the pit so drawing and solid agree, and look
+    at it.
 - Step 3: the player is on the body behind `?physics=rapier` (77217e68).
   Needs the solids from step 2 before it is worth a preview. Then open the
   draft PR and send Jim `/spawn?pos=…&physics=rapier`.
