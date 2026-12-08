@@ -139,8 +139,7 @@ interface DeckPlan {
  * Refusing costs four bridges across the sweep seeds and **nothing on the
  * canonical one**, which keeps all three of its (proven) bridges. What
  * replaces them is not a hole: all eleven crossings that lose a bridge are
- * walkable straight through, asked of the real `NavGrid`
- * (`scripts/measure-level-crossing-walkability.mts`). And the stranding runs
+ * walkable straight through, asked of the real `NavGrid`. And the stranding runs
  * the other way from the obvious guess — seeds 5 and 18 pass `check:park`
  * outright for the first time (39 → 0 and 6 → 0 stranded waypoints), because
  * an opportunistic bridge is exactly what was stranding them.

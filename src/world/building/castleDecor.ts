@@ -67,8 +67,8 @@ import {
  *    collider on deck 0 walls off that square metre on all five storeys"*, and
  *    that stopped being true when #377/#380 landed: the floors are three
  *    disjoint spaces 300 m apart, and a collider in one is measured at 279 m
- *    from the nearest point of any other (`scripts/probe-height-blind.mts`;
- *    the banquet took real colliders on #453). Nothing here has been asked for
+ *    from the nearest point of any other (the banquet took real colliders on
+ *    #453). Nothing here has been asked for
  *    one, so placement is still the whole of the protection and `check:castle`
  *    still enforces it — but anything that does gain one takes an **absolute**
  *    top (`Collision.ts`'s `topIsAbsolute`), never `Infinity`.

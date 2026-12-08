@@ -343,8 +343,7 @@ export class Entrance implements GameSystem {
     // between the two circles, and `GATE_ARCH_CLEAR_HEIGHT` of air over a
     // child's head. A collider there would shut the park's own front door,
     // which is the worst thing a solidity fix can do. Proved both ways by
-    // `theParkGateArchStandsOverItsGateway` in `test/procgen/invariants.ts`
-    // and across the whole seed pool by `scripts/probe-gate-pool.mts`.
+    // `theParkGateArchStandsOverItsGateway` in `test/procgen/invariants.ts`.
     //
     // **The two paw prints that used to be stuck on the posts are gone.** They
     // were positioned 0.46 m off each cylinder's centre by a formula that had

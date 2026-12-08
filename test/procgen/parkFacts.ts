@@ -1625,7 +1625,7 @@ export interface ParkFacts {
      *
      * **Taken whole from `measureGateArch`, never recomputed here.** It used to
      * be `lowestOverheadY - terrainHeight(centreX, centreZ)` on this line and
-     * the identical expression in `scripts/probe-gate-pool.mts` — one number
+     * the identical expression in a sibling script — one number
      * with two definitions, and a difference of world `y` is not a height on a
      * sphere.
      */
@@ -2355,10 +2355,9 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   let parkGateArch: ParkFacts['parkGateArch'] = null;
   {
     // `scripts/gate-arch-measure.mts` is the one owner of this traversal and
-    // of the headroom raycast — `scripts/probe-gate-pool.mts` asks the same
-    // questions of the sixteen pool seeds and must get its answers the same
-    // way. It imports nothing but `three`, so it is safe here: nothing in it
-    // reads the seed at module load.
+    // of the headroom raycast — anything else that asks these questions must
+    // get its answers the same way. It imports nothing but `three`, so it is
+    // safe here: nothing in it reads the seed at module load.
     const { terrainHeight: groundAt } = await import('../../src/world/terrain.ts');
     const measured = measureGateArch(scene, groundAt);
     if (measured) {

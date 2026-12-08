@@ -499,8 +499,8 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
  * talked out of the right fix.** It was one sentence carrying two facts, and
  * the prohibition only followed if both held: (A) the collision world is 2-D,
  * so a collider blocks at every height, and (B) two storeys share an (x, z),
- * so A reaches across them. `scripts/probe-height-blind.mts` measures each on
- * its own. **A still holds. B died with #377/#380.** There are three floors,
+ * so A reaches across them. Each was measured on its own. **A held. B died
+ * with #377/#380.** There are three floors,
  * not five, they stand 300 m apart, and the great hall's plate is 279 m from
  * the nearest point of any other storey: of 21250 points swept on the mall and
  * 21250 on the roof, a collider in the middle of the hall blocks **none**.

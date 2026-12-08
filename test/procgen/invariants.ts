@@ -851,7 +851,7 @@ const plotsDoNotOverlap: Invariant = (facts) => {
  *    canonical seed, whatever the gate is doing. A clause probing there is
  *    green for a reason that has nothing to do with the gate, which is
  *    exactly how the first draft of this invariant passed the *broken*
- *    arch's own geometry. See `scripts/measure-gate-480.mts`.
+ *    arch's own geometry.
  * 3. **Nothing hangs into that gap.** The lowest thing *over the opening*
  *    clears {@link TALLEST_CHILD_HEIGHT} — the park's tallest possible child,
  *    party hat and all, taken from the game rather than from the gate's own

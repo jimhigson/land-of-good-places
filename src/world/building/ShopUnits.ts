@@ -200,8 +200,7 @@ function buildUnit(unit: ShopUnitDefinition): Group {
  * This used to add *"collision is height-blind, so this holds on every deck at
  * once — which is exactly why no two units are stacked on top of each other."*
  * Half of that is dead: since #377/#380 the floors are disjoint spaces 300 m
- * apart, so a counter reaches no other storey at all
- * (`scripts/probe-height-blind.mts`). The stacking rule outlived its reason
+ * apart, so a counter reaches no other storey at all. The stacking rule outlived its reason
  * anyway — all seven stalls are on the mall now, in one frame, by Jim's own
  * choice (see `layout.ts`).
  *

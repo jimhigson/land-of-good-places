@@ -40,8 +40,7 @@ import {
  * Nothing here registers collision, and the reason has changed: it used to be
  * that *"a cubicle wall on deck one would be an invisible cubicle wall on all
  * five decks"*, which #377/#380 made untrue — there are three floors, 300 m
- * apart, and a collider in one reaches none of the others
- * (`scripts/probe-height-blind.mts`). It is now simply a design choice: the
+ * apart, and a collider in one reaches none of the others. It is now simply a design choice: the
  * little room is open-fronted geometry you walk into and out of freely, and a
  * six-year-old should never be able to wedge herself in a lavatory.
  *
