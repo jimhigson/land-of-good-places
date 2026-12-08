@@ -1082,6 +1082,9 @@ export function buildRailRaceTrack(
       const drawn = leanTrestleTree(route, spot.at, spot.tree, drawnTree);
       addPostCollider(collision, drawn.trunkFoot, drawn.trunkTop, ringSizeVsRace);
     }
+    // Each drawn leg, leant as it is drawn, its whole length (the branches
+    // over it are far over any head and were never solid).
+    collision.physics.solidInstances(legs, 'hull', 'rail race trestle');
   };
 
   return {
