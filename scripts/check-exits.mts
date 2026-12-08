@@ -111,6 +111,12 @@
  *   the park's bounds — 4c's stepping off must find it flung.
  * - `bus-in-backpack`: the cat bus with no seat for her companion, as it was
  *   before PR #722's follow-up — 4c must find a ride with nobody beside her.
+ * - `companions-in`: the park pocket control with her line left in the pocket
+ *   with her, as it stood when #891 first ran it — a pet touching her from the
+ *   first frame shoves her out through the pocket's wall, so the control
+ *   "pocketed" must go red.
+ *   `EXITS_STOP_AFTER=controls` stops the run once the instrument controls have
+ *   spoken, for iterating on them (about 20 s instead of 11 minutes).
  */
 import './headless-canvas.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -122,7 +128,7 @@ import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { CollisionWorld } from '../src/world/Collision.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { putDown, SEARCH_REACH } from '../src/world/dismount.ts';
-import { Physics, SKIN } from '../src/physics/Physics.ts';
+import { PEOPLE_GROUPS, Physics, SKIN } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { NAV_CELL } from '../src/world/NavGrid.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
@@ -490,7 +496,7 @@ scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -1066,6 +1072,36 @@ function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
   player.launch(0);
   return best;
 }
+/**
+ * **Her companions out of the world, for the one thing that must be hers alone.**
+ * The pocket control below asks whether the *instrument* can say "trapped"; with
+ * her line formed up inside the pocket with her — a pet's capsule touching hers
+ * from the first frame — her body was moved 2.4 m in that one frame, out through
+ * a 0.4 m wall and a 3 m-high pocket (trace, 8 Dec: first frame (-1.60, 45.60)
+ * to (-1.10, 47.98), pocket wall at z 47.0-47.4, three pets within 0.8 m of
+ * her start). That is the controller shoving her out of a touch it starts in
+ * (#891, reported: a game-body question, not this instrument's), and it makes a
+ * sealed pocket read "out". So the control runs without them, **and says so**;
+ * the walks in the real park keep them, because they are the park's.
+ */
+function withoutCompanions<T>(run: () => T): { value: T; taken: number } {
+  const own = bodyOf(player).collider;
+  const taken: Collider[] = [];
+  if (process.env['EXITS_PROVE'] === 'companions-in') return { value: run(), taken: 0 };
+  world.physics.world.forEachCollider((c) => {
+    if (c !== own && c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS && `${world.physics.infoOf(c)?.what}`.startsWith('companion')) taken.push(c);
+  });
+  for (const c of taken) c.setEnabled(false);
+  companionsAside = true;
+  world.physics.stepWorld();
+  try {
+    return { value: run(), taken: taken.length };
+  } finally {
+    companionsAside = false;
+    for (const c of taken) c.setEnabled(true);
+    world.physics.stepWorld();
+  }
+}
 /** Every walk-out in the park, and what they saw: the shortest, the ones that needed a jump, any frame inside anything, the longest frame. */
 let walksWatched = 0;
 const nearest = { walked: Infinity, what: '' };
@@ -1086,8 +1122,11 @@ function noteWalk(what: string, walked: WalkOut): void {
  * walk-out does not run the world (doors, rides, zones), only her and hers.
  */
 function alongside(context: never): void {
-  parade.update(context);
+  // Not while {@link withoutCompanions} has them out: the parade's own update
+  // switches each member's body back on every frame.
+  if (!companionsAside) parade.update(context);
 }
+let companionsAside = false;
 /** Her walk-out from where she stands in the park, through `walkOut`. */
 function walkAway(x: number, y: number, z: number, enough = Infinity, what = ''): number {
   const walked = walkOut(player, world.physics, x, y, z, enough, alongside);
@@ -1274,19 +1313,33 @@ function settle(): void {
   });
   physics.stepWorld();
   const door = wayOut(cx, cz)!;
-  const pocketed = walkOut(player, physics, cx, floorY, cz, Infinity, alongside);
-  const pocketedReach = bodyReaches(new Vector3(cx, floorY, cz), door);
+  const sealedIn = withoutCompanions(() => ({
+    walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
+    reach: bodyReaches(new Vector3(cx, floorY, cz), door),
+  }));
+  const pocketed = sealedIn.value.walk;
+  const pocketedReach = sealedIn.value.reach;
   for (const solid of solids) physics.remove(solid);
   physics.stepWorld();
-  const freed = walkOut(player, physics, cx, floorY, cz, Infinity, alongside);
-  const freedReach = bodyReaches(new Vector3(cx, floorY, cz), door);
+  const openFloor = withoutCompanions(() => ({
+    walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
+    reach: bodyReaches(new Vector3(cx, floorY, cz), door),
+  }));
+  const freed = openFloor.value.walk;
+  const freedReach = openFloor.value.reach;
   if (pocketed.farthest >= WALK_AWAY) fail(`instrument CONTROL: her body walled in on the park's floor got ${f2(pocketed.farthest)} m — the walk-out cannot say "trapped" there`);
   if (freed.farthest < WALK_AWAY) fail(`instrument CONTROL: her body on the same floor with the walls gone got only ${f2(freed.farthest)} m — the walk-out cannot say "out" there`);
   if (pocketedReach <= REACHED) fail(`instrument CONTROL: her body walled in got to ${f2(pocketedReach)} m of the park's way out — the body search cannot say "cannot reach"`);
   if (freedReach > REACHED) fail(`instrument CONTROL: her body with the walls gone got no nearer the park's way out than ${f2(freedReach)} m — the body search cannot say "reached"`);
+  if (process.env['EXITS_STOP_AFTER'] === 'controls') {
+    for (const problem of problems) console.error(`  ✗ ${problem}`);
+    console.error(`check:exits stopped after the instrument controls (EXITS_STOP_AFTER=controls): ${problems.length} problem(s)`);
+    process.exit(problems.length > 0 ? 1 : 0);
+  }
   notes.push(
     `instrument controls: way out → the router says out=${atDoor.out}; walled pocket → out=${inPocket.out}; her body walled in on the park's floor → ${f2(pocketed.farthest)} m, ` +
-      `nearest the way out ${f2(pocketedReach)} m; the walls gone → ${f2(freed.farthest)} m, nearest the way out ${f2(freedReach)} m`,
+      `nearest the way out ${f2(pocketedReach)} m; the walls gone → ${f2(freed.farthest)} m, nearest the way out ${f2(freedReach)} m ` +
+      `(her ${sealedIn.taken} companion(s) out of the world for these two, as a pet touching her from the first frame shoved her out through the pocket's wall)`,
   );
 }
 
