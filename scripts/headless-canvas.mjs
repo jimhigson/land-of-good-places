@@ -73,6 +73,9 @@ export function installHeadlessCanvas() {
   globalThis.window ??= {
     document,
     devicePixelRatio: 1,
+    // Rapier's wasm reads its clock through `window.performance.now()`
+    // whenever a `window` exists; without one every world step traps.
+    performance,
     addEventListener() {},
     removeEventListener() {},
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
