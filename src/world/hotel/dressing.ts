@@ -8,6 +8,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  type Object3D,
   OctahedronGeometry,
   PlaneGeometry,
   Quaternion,
@@ -352,12 +353,18 @@ export function sofa(width: number, colour: number, cushion: number): Group {
  * back instead. So the back above the seat is open to her jump, as this
  * file's own rule has always had it ("sailing over the backrest on the way is
  * a visual graze a six-year-old reads as bouncing onto the cushions").
+ *
+ * **The physics world has it as drawn** (#891, `shape: 'mesh'`): seat,
+ * back, arms and pillows, each where it is. A capsule stands on the seat's
+ * front edge with its back against the backrest, which the old engine's
+ * footprint could not express; the seat is a step up, the back a jump.
  */
-export function sofaPlan(width: number): { readonly halfX: number; readonly halfZ: number; readonly top: number } {
+export function sofaPlan(width: number): { readonly halfX: number; readonly halfZ: number; readonly top: number; readonly shape: 'mesh' } {
   return {
     halfX: width / 2,
     halfZ: Math.max(SOFA_DEPTH / 2, -(SOFA_BACK_Z - SOFA_BACK_DEPTH / 2)),
     top: SOFA_SEAT_TOP,
+    shape: 'mesh',
   };
 }
 
@@ -1379,6 +1386,7 @@ export function trellisArch(width: number, height: number, seed: number): Group 
     const t = (i + 0.5) / 7;
     const angle = Math.PI * t;
     const tuft = flowerTuft(seed + i * 31, 0.62);
+    tuft.userData.archRoses = true;
     tuft.position.set(
       -Math.cos(angle) * (width / 2 + 0.1),
       height + Math.sin(angle) * 0.42 - 0.1,
@@ -1387,6 +1395,14 @@ export function trellisArch(width: number, height: number, seed: number): Group 
     group.add(tuft);
   }
   return group;
+}
+
+/**
+ * **A {@link trellisArch}'s timber** — its two posts and its hoop, without
+ * the roses on it: what is solid of it (#891). Flowers are air.
+ */
+export function trellisArchTimber(arch: Group): Object3D[] {
+  return arch.children.filter((child) => child.userData.archRoses !== true);
 }
 
 /**

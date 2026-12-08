@@ -24,6 +24,7 @@ import { lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { mosaicTexture } from '../../core/textures';
 import type { FrameContext } from '../../core/types';
 import type { CollisionWorld, WallCollider } from '../Collision';
+import type { Solid } from '../../physics/Physics';
 import { hasWalk, type CreatureHandle } from '../../art/style/asset';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint, RideExit } from '../dismount';
@@ -128,10 +129,11 @@ import {
   sofa,
   sunburst,
   trellisArch,
+  trellisArchTimber,
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
-import { HotelProps, Plate, type RoomKeepOut } from './place';
+import { HotelProps, Plate, type PropSolid, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
 import type { WayOut } from '../wayOut';
@@ -247,7 +249,7 @@ const STATUE_GAP = 2 * PLAYER_RADIUS + 0.16;
  * Every number is measured off the model built here, so a resized pet moves
  * its solid with it. The model's origin is the floor under the plinth's middle.
  */
-function petStatue(kind: PetKind): { model: Group; top: number; footprint: number; parts: PropPart[] } {
+function petStatue(kind: PetKind): { model: Group; top: number; footprint: number; parts: PropPart[]; solidAs: PropSolid[] } {
   const model = new Group();
   model.name = `hotel.petStatue.${kind}`;
   const plinth = solid(
@@ -270,6 +272,13 @@ function petStatue(kind: PetKind): { model: Group; top: number; footprint: numbe
     parts: [
       { x: 0, z: 0, radius: STATUE_PLINTH_RADIUS, top: STATUE_PLINTH_TOP },
       { x: 0, z: 0, radius: reach, top, topHalf: figure.topHalf },
+    ],
+    // In the physics world (#891), the same two as drawn: the plinth, and
+    // the pet stood on it — two hulls, so the plinth's rim round the pet is
+    // still a step, where one hull of both would slope it away.
+    solidAs: [
+      { drawn: plinth, shape: 'hull' },
+      { drawn: pet.root, shape: 'hull' },
     ],
   };
 }
@@ -1283,6 +1292,14 @@ export class HotelInterior {
    * exists.
    */
   private suiteLock: WallCollider | null = null;
+  /**
+   * The same lock in the physics world (#891): the drawn "yours" door itself,
+   * solid until the key turns and then the doorway she steps through — it
+   * never swings, the portal takes her. Narrower than the gap by 0.37 m a
+   * side, under her 1.24 m, so it closes the doorway as the wall did, and its
+   * face stops her inside the refusal band (`suite-door`) as the wall did.
+   */
+  private suiteLockSolid: Solid | null = null;
   /** Every lift alcove, one per room the lift serves. See {@link fitLiftAlcove}. */
   private readonly alcoves: {
     readonly room: HotelRoom;
@@ -2138,6 +2155,10 @@ export class HotelInterior {
     if (this.suiteLock && saveFlags.hasHotelKey()) {
       this.collision.removeWall(this.suiteLock);
       this.suiteLock = null;
+    }
+    if (this.suiteLockSolid && saveFlags.hasHotelKey()) {
+      this.collision.physics.removeSolid(this.suiteLockSolid);
+      this.suiteLockSolid = null;
     }
     // **Nothing else while the hotel is not drawn** (120 fps plan, step 3):
     // she is in the park or another building, and every line of
@@ -3202,6 +3223,9 @@ export class HotelInterior {
     );
     floor.position.set((westEdge + eastEdge) / 2, -0.25, 0);
     shell.add(floor);
+    // The floor she stands on is the slab she sees (#891). Under the lift
+    // alcove it is the car's own floor plate (`fitLiftAlcove`).
+    this.collision.physics.solid(floor, 'mesh', 'hotel floor');
     this.surfaces.addPlatform(
       new Plate(
         0,
@@ -3281,6 +3305,8 @@ export class HotelInterior {
         // isometric rig is ever shown.
         if (hideThisWall) wall.visible = false;
         shell.add(wall);
+        // Solid as drawn, hidden or not — a hidden wall is still a wall.
+        this.collision.physics.solid(wall, 'box', 'hotel wall');
         const wx1 = room.originX + (along === 'x' ? a : x1);
         const wz1 = room.originZ + (along === 'x' ? z1 : a);
         const wx2 = room.originX + (along === 'x' ? b : x1);
@@ -3341,6 +3367,7 @@ export class HotelInterior {
         wall.name = 'hotel.wall';
         wall.position.set((x1 + x2) / 2, room.wallHeight / 2, (z1 + z2) / 2);
         shell.add(wall);
+        this.collision.physics.solid(wall, 'box', 'hotel wall');
       }
       this.surfaces.addPlatform(
         new Plate(
@@ -3408,6 +3435,7 @@ export class HotelInterior {
         panel.name = 'hotel.wall';
         panel.position.set(alongX ? mid : wall.at, height / 2, alongX ? wall.at : mid);
         shell.add(panel);
+        this.collision.physics.solid(panel, 'box', 'hotel partition');
         this.collision.kinded('hotel partition', () =>
           this.collision.addWall(
             room.originX + (alongX ? a : wall.at),
@@ -3471,6 +3499,19 @@ export class HotelInterior {
     });
     shell.add(alcove.root);
     this.alcoves.push({ room, alcove });
+    // **The car is a room that never moves** (a portal lift: `HotelLift`), so
+    // its floor — the alcove's only floor, the room's slab stops at the wall —
+    // its walls and its rail are solid as drawn, and so are the architrave
+    // and its sill. The sliding leaves move, and are left to the movers
+    // (#891 step 5); the dial is trim on the wall over her head.
+    const parts = (...names: string[]): Object3D[] =>
+      names.map((name) => {
+        const part = alcove.root.getObjectByName(name);
+        if (!part) throw new Error(`HotelInterior: the lift alcove has no '${name}'`);
+        return part;
+      });
+    this.collision.physics.solid(parts('lift-car-floor', 'lift-car', 'lift-car-rail'), 'mesh', 'hotel lift car');
+    this.collision.physics.solid(parts('lift-frame', 'lift-frame-sill'), 'mesh', 'hotel lift frame');
   }
 
   /**
@@ -3595,6 +3636,8 @@ export class HotelInterior {
     shell.add(overhang);
     this.lobbyOverhang = overhang;
     overhang.add(deckSlab);
+    // The gallery she walks on, and the soffit a child under it meets: the slab.
+    this.collision.physics.solid(deckSlab, 'mesh', 'hotel gallery deck');
     this.surfaces.addPlatform(
       new Plate(
         height,
@@ -3638,6 +3681,7 @@ export class HotelInterior {
       (landing.minZ + landing.maxZ) / 2,
     );
     overhang.add(landingSlab);
+    this.collision.physics.solid(landingSlab, 'mesh', 'hotel landing');
     this.surfaces.addPlatform(
       new Plate(
         landing.height,
@@ -3658,6 +3702,7 @@ export class HotelInterior {
       flight.root.position.set(stair.centreX, STAIR_SINK, stair.centreZ);
       flight.root.rotation.y = -stair.fromAngle;
       shell.add(flight.root);
+      this.solidFlight(flight.root, handedness);
 
       const sweep = flight.sweep;
       const midRadius = (flight.innerRadius + flight.outerRadius) / 2;
@@ -3752,6 +3797,7 @@ export class HotelInterior {
     const grand = createStraightStaircase();
     grand.root.position.set(straight.centreX, landing.height + STAIR_SINK, straight.frontZ);
     shell.add(grand.root);
+    this.solidFlight(grand.root, 'straight');
     for (let i = 0; i < grand.treads; i += 1) {
       const top = landing.height + grand.treadTop(i);
       const near = straight.frontZ - grand.treadFront(i);
@@ -3844,6 +3890,23 @@ export class HotelInterior {
         path.map((p) => ({ x: room.originX + p.x, y: p.y, z: room.originZ + p.z })),
       );
     }
+  }
+
+  /**
+   * **A flight, solid as drawn** (#891): its treads are the stair she climbs
+   * — 0.32 m risers, well inside the character's step — and its closed
+   * strings, handrail, balusters and newels are its flanks, floor to rail.
+   * Each is the asset's own triangles: a curved flight is nothing a box or a
+   * hull could follow.
+   */
+  private solidFlight(root: Object3D, flight: 'left' | 'right' | 'straight'): void {
+    const part = (suffix: string): Object3D => {
+      const mesh = root.getObjectByName(`stair-${flight}-${suffix}`);
+      if (!mesh) throw new Error(`HotelInterior: the ${flight} flight has no '${suffix}'`);
+      return mesh;
+    };
+    this.collision.physics.solid(part('tread'), 'mesh', 'hotel stair');
+    this.collision.physics.solid(['stringer', 'rail', 'baluster', 'newel'].map(part), 'mesh', 'hotel stair flank');
   }
 
   /**
@@ -4159,6 +4222,7 @@ export class HotelInterior {
           radius: BEDSIDE_TABLE_RADIUS,
           ...measureTop(table.model),
           drawn: table.solids,
+          what: BEDSIDE_KIND,
         }),
       );
     }
@@ -4515,7 +4579,7 @@ export class HotelInterior {
       const z = -CORRIDOR.halfZ + 1.4;
       // The footprint is what guests and doorways keep clear of; the parts are
       // what she bumps.
-      this.props.place(shell, CORRIDOR, statue.model, { x, z, radius: statue.footprint, top: statue.top, parts: statue.parts });
+      this.props.place(shell, CORRIDOR, statue.model, { x, z, radius: statue.footprint, top: statue.top, parts: statue.parts, solidAs: statue.solidAs });
     });
 
     // The runner from the lift to the door. It is also the plainest possible
@@ -4569,6 +4633,7 @@ export class HotelInterior {
     door.root.rotation.y = -Math.PI / 2;
     paintYours(door.plaque);
     shell.add(door.root);
+    if (!saveFlags.hasHotelKey()) this.suiteLockSolid = this.collision.physics.solid(door.root, 'box', 'suite door (locked)');
     this.yoursStar = door.star;
     // A returning child's star is already lit — the door has been hers since
     // the moment reception handed the key over.
@@ -4636,6 +4701,9 @@ export class HotelInterior {
       const arch = trellisArch(3.2, 2.5, seed);
       arch.position.set(x, 0, -2.6);
       shell.add(arch);
+      // Its posts and its hoop solid as drawn (#891); the roses on it are
+      // flowers, and stay air.
+      this.collision.physics.solid(trellisArchTimber(arch), 'mesh', 'hotel rose arch');
       for (const side of [-1, 1]) {
         this.props.footprint(room, { x: x + side * 1.6, z: -2.6, radius: 0.22, top: 2.5 });
       }
@@ -4963,6 +5031,9 @@ export class HotelInterior {
         halfX: SUITE_BED_HALF_X,
         halfZ: SUITE_BED_HALF_Z,
         top: BED_MATTRESS_TOP,
+        // As drawn (#891): she lands on the mattress, not on a box to the
+        // pillow's top.
+        shape: 'mesh',
       });
       const id = `bed-${index}`;
       // The tucked blanket she naps under, in the bed's own rainbow, hidden
@@ -4986,6 +5057,7 @@ export class HotelInterior {
           radius: BEDSIDE_TABLE_RADIUS,
           ...measureTop(table.model),
           drawn: table.solids,
+          what: BEDSIDE_KIND,
         }),
       );
     }
@@ -5159,6 +5231,9 @@ export class HotelInterior {
       z,
       radius: fit.footprintRadius,
       top: bed.cushionTop,
+      // As drawn (#891): a cushion between four posts under a canopy — a
+      // hull would roof the cushion over at the canopy's top.
+      shape: 'mesh',
     });
     this.petBedRoster.push({
       x,
@@ -5839,6 +5914,9 @@ export class HotelInterior {
     // `ledge: false` on the pan and basin used to (PR #722). Held off the
     // floor, so the route lattice and the guests walk under it.
     const span = privacyRoofSpan();
+    // The lid as drawn (#891), there whether or not it is showing — the
+    // nook's ceiling, exactly as the band below has always been.
+    this.collision.physics.solid(roof.group, 'box', 'toilet privacy roof');
     this.collision.kinded('toilet privacy roof', () =>
       this.collision.addBox(
         room.originX + centreX,
@@ -5964,22 +6042,30 @@ export class HotelInterior {
     const landingRailY = landing.height + STAIR_SINK;
     const deckRailY = height + STAIR_SINK;
 
+    // Each tile solid as drawn (#891): a railing is a straight panel — its
+    // plinth to its handrail, the gaps between balusters closed, as a rail
+    // is to a child leaning on it — a newel a post, and the nosing the slab
+    // edge's own moulding.
+    const physics = this.collision.physics;
     const addRail = (x: number, z: number, yaw: number, y: number): void => {
       const segment = createBridgeRailing();
       segment.root.position.set(x, y, z);
       segment.root.rotation.y = yaw;
       overhang.add(segment.root);
+      physics.solid(segment.root, 'box', 'hotel balustrade');
     };
     const addNewel = (x: number, z: number, y: number): void => {
       const post = createBridgeNewel();
       post.root.position.set(x, y, z);
       overhang.add(post.root);
+      physics.solid(post.root, 'hull', 'hotel balustrade newel');
     };
     const addNose = (x: number, z: number, yaw: number, y: number): void => {
       const nose = createLandingNosing();
       nose.root.position.set(x, y, z);
       nose.root.rotation.y = yaw;
       overhang.add(nose.root);
+      physics.solid(nose.root, 'box', 'hotel landing nosing');
     };
 
     // --- the landing's front: six tiles between the curves' top newels ------
@@ -6071,6 +6157,7 @@ export class HotelInterior {
           base: height,
           ...measureTop(table.model),
           drawn: table.solids,
+          what: BEDSIDE_KIND,
         }),
       );
     }
