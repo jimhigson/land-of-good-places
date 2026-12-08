@@ -16,6 +16,7 @@ import {
 } from './castleFurniture';
 import { CASTLE_FLOORS, CASTLE_HALL, floorX, floorZ, type CastleFloor } from './floors';
 import { BUILDING_BASE_Y } from './layout';
+import { registerMarkedSolids } from './solidMarks';
 
 /**
  * **The castle's interior, furnished** — the fire, the cloth and the clutter on
@@ -81,6 +82,10 @@ export function furnishCastle(collision: CollisionWorld, floorGroups: readonly G
   // dais, the armour on its plinths, the chest, the fireside bench. Each solid
   // is the one its drawer handed back — see `CastleDecorSolid`.
   for (const floor of CASTLE_FLOORS) registerDecorCollision(collision, floor, decorSolids[floor.index] ?? []);
+  // **And every one of them a physics solid, from its drawing** (#891): each
+  // was marked where it was drawn (`solidMarks.ts`), and a mark is registered
+  // once, so the shell's own marks on these groups are not added again.
+  for (const floor of floorGroups) registerMarkedSolids(collision.physics, floor);
 
   return {
     fire,

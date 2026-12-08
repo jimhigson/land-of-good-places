@@ -28,6 +28,7 @@ import {
   type CastlePainting,
 } from '../../core/textures';
 import { softMaterial } from './parts';
+import { markSolid, markSolidInstances } from './solidMarks';
 import { BEAM_UNDERSIDE, BEAM_WIDTH, CASTLE_CEILING_CLEAR } from './castleFabric';
 import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLighting';
 import { DECK_ROUNDEL, deckIsFurnished, keepOutsFor } from './dressing';
@@ -666,6 +667,8 @@ function hearthside(solids: CastleDecorSolid[]): Group {
     }
   }
   logs.instanceMatrix.needsUpdate = true;
+  // The stack as one hull of every log in it (#891): a pile, no hollows.
+  markSolid(logs, 'hull', 'woodpile');
   group.add(logs);
   // The stack is solid, to its top row: logs lie along X, so it is the run of
   // their centres plus half a log either end, a log's girth deep, and the top
@@ -747,6 +750,8 @@ function cornerClutter(deck: number, rng: Rng, solids: CastleDecorSolid[]): Inst
     solids.push({ kind: 'crate', x: spot.x, z: spot.z, halfX: spot.size / 2, halfZ: spot.size / 2, yaw: spot.yaw, top: spot.size });
   });
   crates.instanceMatrix.needsUpdate = true;
+  // Each crate a box of its own drawing, battens and all (#891).
+  markSolidInstances(crates, 'box', 'crate');
   return crates;
 }
 
@@ -977,6 +982,8 @@ function dressRoofGarden(deck: number, floor: Group): CastleDecorSolid[] {
   troughs.instanceMatrix.needsUpdate = true;
   shrubs.instanceMatrix.needsUpdate = true;
   heads.instanceMatrix.needsUpdate = true;
+  // Each trough a box to its soil as drawn; the shrubs and flowers are foliage (#891).
+  markSolidInstances(troughs, 'box', 'roof trough');
 
   group.add(troughs, shrubs, heads);
 
