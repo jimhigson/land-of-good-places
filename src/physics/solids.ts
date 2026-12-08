@@ -19,6 +19,7 @@
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { isOutlineMesh } from '../art/style/materials';
 import type { Rapier } from './rapier';
 
 export type SolidShape = 'box' | 'hull' | 'mesh';
@@ -48,7 +49,9 @@ export function drawnPieces(drawn: Object3D | readonly Object3D[]): DrawnPiece[]
     root.traverse((object) => {
       if (object instanceof InstancedMesh) {
         for (let i = 0; i < object.count; i += 1) pieces.push(instancePiece(object, i));
-      } else if (object instanceof Mesh && object.geometry.getAttribute('position')) {
+      } else if (object instanceof Mesh && object.geometry.getAttribute('position') && !isOutlineMesh(object)) {
+        // Its ink outline (an inverted hull drawn a little fatter) is not the
+        // thing: a solid is the body as drawn.
         pieces.push({ geometry: object.geometry, matrix: object.matrixWorld.clone() });
       }
     });

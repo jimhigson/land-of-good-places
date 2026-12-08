@@ -18,9 +18,13 @@
  * Walks with no floor under the start (a room whose floor is not made yet)
  * are counted apart, as **no floor**.
  *
- * `--control` takes every solid but the floors out of the physics world
- * first, so every walk with a floor must come out **through**: proof the
- * instrument can see a missing solid.
+ * `--control` takes the marched kinds' own solids out of the physics world
+ * first (and nothing else: the floors stay), so walks must come out
+ * **through**: proof the instrument can see a missing solid. A few still
+ * stop, against a neighbour of another kind (a pillar beside a wall).
+ *
+ * A solid thinner than the 0.25 m depth test counts as gone through once her
+ * middle is 0.6 of the way to its middle line.
  *
  * Options: `--per-kind=N` (default 6) solids of each kind; `--kind=text` only
  * kinds containing `text`; `--owner=text` likewise; `--bearings=N` (default
@@ -49,6 +53,12 @@ const DT = 1 / 60;
 const WALK = 7.4;
 /** How far into the old footprint her middle must get to count as through, metres. */
 const THROUGH = 0.25;
+/**
+ * Her feet start this far above the floor found under them: high enough
+ * that a floor which leans (the castle's roof deck) does not already hold
+ * her capsule at the start, low enough that the first frame lands her.
+ */
+const START_LIFT = 0.15;
 
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
@@ -60,15 +70,6 @@ physics.world.forEachCollider((c) => {
   if (what.startsWith('child: ') || what.startsWith('companion: ')) c.setEnabled(false);
 });
 physics.stepWorld();
-const FLOORS = new Set(['ground']);
-if (CONTROL) {
-  physics.world.forEachCollider((c) => {
-    const info = physics.infoOf(c);
-    if (info && !FLOORS.has(info.what)) c.setEnabled(false);
-  });
-  physics.stepWorld();
-}
-
 const solids: SolidView[] = [];
 park.world.collision.forEachSolid((s) => {
   if (s.moving) return;
@@ -76,6 +77,22 @@ park.world.collision.forEachSolid((s) => {
   if (OWNER && !s.owner.includes(OWNER)) return;
   solids.push(s);
 });
+// The control takes out exactly what is measured — every physics solid
+// labelled as one of the marched kinds — and leaves everything else, the
+// floors they stand on included. Every walk with a floor must then go through.
+if (CONTROL) {
+  const kinds = new Set(solids.map((s) => s.kind));
+  let off = 0;
+  physics.world.forEachCollider((c) => {
+    const info = physics.infoOf(c);
+    if (info && kinds.has(info.what)) {
+      c.setEnabled(false);
+      off += 1;
+    }
+  });
+  physics.stepWorld();
+  console.log(`control: ${off} physics solids of the ${kinds.size} marched kinds taken out`);
+}
 const byKind = new Map<string, SolidView[]>();
 for (const s of solids) {
   const key = `${s.owner}: ${s.kind || '(no kind)'}`;
@@ -98,7 +115,7 @@ function floorAt(x: number, z: number, guess: number): number {
 
 /** Is her capsule clear of everything with its feet at (x, y, z)? */
 function clearAt(x: number, y: number, z: number): boolean {
-  body.place(x, y + 0.02, z);
+  body.place(x, y + START_LIFT, z);
   let blocked = false;
   physics.world.intersectionsWithShape(
     body.collider.translation(),
@@ -143,7 +160,11 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
           outcome = 'no clear start';
           continue;
         }
-        body.place(sx, floor + 0.02, sz);
+        body.place(sx, floor + START_LIFT, sz);
+        // A solid thinner than her test depth is gone through once her middle
+        // is most of the way to its middle line: a 0.2 m counter can never be
+        // 0.25 m deep in.
+        const through = Math.min(THROUGH, 0.6 * s.halfWidth);
         const seconds = (off + s.reach + 2) / WALK;
         outcome = 'stopped';
         for (let t = 0; t < seconds; t += DT) {
@@ -155,7 +176,7 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
           physics.step();
           const middleY = body.feet.y + KID_HEIGHT / 2;
           const depth = s.depthAt(body.feet.x, body.feet.z, middleY);
-          if (depth > THROUGH) {
+          if (depth > through) {
             outcome = body.feet.y >= s.topAt(body.feet.x, body.feet.z) - 0.1 ? 'onto' : 'through';
             if (outcome === 'through') break;
           }
