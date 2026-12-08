@@ -671,6 +671,12 @@ export class World implements GameSystem {
     // the room, so they come and go with it here too.
     this.drawnSpaces.register('library', this.library.roomRoot, this.library.kidsRoot);
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
+    // **The park's solids are built now**, from every drawing where it was
+    // built: the live game goes straight on to merge its static meshes into
+    // batches (`batchParkStatics`), which takes each one out of the group it
+    // was drawn in, and a solid read from it after that would be built from
+    // nothing, or at the wrong place.
+    this.physics.flush();
   }
 
   /**
