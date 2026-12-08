@@ -169,6 +169,14 @@ export class SlideBody {
    * the mouth. Her hips are half a metre behind them.
    */
   private readonly toes = new Vector3();
+  /**
+   * How far ahead of her middle her toes lay as she boarded, metres along the
+   * chute: {@link t} is her middle's place and this. Her middle is her
+   * heaviest piece and the steadiest; her toes, on legs that bend at the hips,
+   * swing a few centimetres a frame, and the chase camera hangs off {@link t}
+   * (`check:pet-slide`: the lens jumped 10.7 mm/frame² against 10).
+   */
+  private toesAhead = 0;
   private bends: Bend[] = [];
   /** Where along the chute her middle is, for its frame. */
   private middleT = 0;
@@ -284,8 +292,19 @@ export class SlideBody {
     }
     this.t = t;
     this.middleT = t;
+    this.toesAhead = 0;
     this.speed = speed;
     this.along = speed;
+    // Where her toes and her middle lie along the chute as she boards, once.
+    {
+      const at = legs.body.translation();
+      const turn = legs.body.rotation();
+      _here.copy(this.toes).applyQuaternion(_q.set(turn.x, turn.y, turn.z, turn.w)).add(_v.set(at.x, at.y, at.z));
+      const toesT = this.nearestT(_here, t);
+      const m = middle.body.translation();
+      this.middleT = this.nearestT(_here.set(m.x, m.y, m.z), t);
+      this.toesAhead = (toesT - this.middleT) * this.slide.length;
+    }
     this.follow();
   }
 
@@ -367,12 +386,9 @@ export class SlideBody {
     const middle = this.middle;
     const legs = this.legs;
     if (!middle || !legs) return;
-    const hips = legs.body.translation();
-    const turn = legs.body.rotation();
-    _here.copy(this.toes).applyQuaternion(_q.set(turn.x, turn.y, turn.z, turn.w)).add(_v.set(hips.x, hips.y, hips.z));
-    this.t = this.nearestT(_here, this.t);
     const p = middle.body.translation();
     this.middleT = this.nearestT(_here.set(p.x, p.y, p.z), this.middleT);
+    this.t = Math.min(1, this.middleT + this.toesAhead / this.slide.length);
     const frame = this.slide.frameAt(this.middleT, this.frame);
     _off.copy(_here).sub(frame.position);
     this.across = _off.dot(frame.right);
