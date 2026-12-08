@@ -32,6 +32,7 @@ import {
   type FeastProp,
 } from '../../art/models/castleAssets';
 import { castleFloorMaterial } from './castleFabric';
+import { markSolid } from './solidMarks';
 import { keepOutsFor, type KeepOut } from './dressing';
 
 import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLighting';
@@ -1069,6 +1070,7 @@ function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[]
   top.translate(0, GREAT_HALL_PET_TABLE_TOP - PET_TABLE_PLANK / 2, 0);
   const plank = solid(new Mesh(top, softMaterial(PALETTE.woodLight, 0.78)));
   plank.name = 'castle-pet-table-top';
+  markSolid(plank, 'box', "the pets' table");
   plank.position.set(x, 0, z);
   plank.receiveShadow = true;
   addOutline(plank, 0.018);
@@ -1081,6 +1083,7 @@ function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[]
       geometry.translate(0, legHeight / 2, 0);
       const leg = solid(new Mesh(geometry, softMaterial(PALETTE.woodDark, 0.78)));
       leg.name = 'castle-pet-table-leg';
+      markSolid(leg, 'box', "the pets' table");
       leg.position.set(x + dx * (PET_TABLE_HALF_X - 0.18), 0, z + dz * (PET_TABLE_HALF_Z - 0.18));
       addOutline(leg, 0.016);
       out.push(leg);
@@ -1219,6 +1222,9 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
   // The sitter faces +Z; `inward` is +1 on the north wall, so a throne on the
   // north wall looks down the hall at the door with no rotation at all.
   throne.root.rotation.y = inward > 0 ? 0 : Math.PI;
+  // Its own triangles (#891): a seat she can stand on in front of a back that
+  // stands over it — one hull would fill the space between them.
+  markSolid(throne.root, 'mesh', 'throne');
   group.add(throne.root);
   solids.push(
     footprintSolid('throne', CASTLE_THRONE_SEAT, axisX, throneZ, throne.root.rotation.y, CASTLE_DAIS_HEIGHT + CASTLE_THRONE_SEAT.top),
@@ -1266,6 +1272,7 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
     // Turned to face the fire — the long axis is +Z, so a quarter turn lays it
     // along the hearth wall.
     fireside.root.rotation.y = Math.PI / 2;
+    markSolid(fireside.root, 'box', 'fireside bench');
     group.add(fireside.root);
     solids.push(
       footprintSolid(
@@ -1287,6 +1294,7 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
   const chest = createCastleChest();
   chest.root.position.set(axisX + 9.5, 0, wallZ + inward * 3.4);
   chest.root.rotation.y = inward > 0 ? 0 : Math.PI;
+  markSolid(chest.root, 'box', 'treasure chest');
   group.add(chest.root);
   solids.push(
     footprintSolid('treasure chest', CASTLE_CHEST_FOOTPRINT, chest.root.position.x, chest.root.position.z, chest.root.rotation.y, CASTLE_CHEST_FOOTPRINT.top),
@@ -1360,6 +1368,7 @@ function dais(x: number, z: number): Mesh {
   geometry.translate(0, CASTLE_DAIS_HEIGHT / 2, 0);
   const mesh = solid(new Mesh(geometry, castleFloorMaterial(PALETTE.stonePinkDark)));
   mesh.name = 'castle-throne-dais';
+  markSolid(mesh, 'box', 'throne dais');
   mesh.position.set(x, 0, z);
   mesh.receiveShadow = true;
   addOutline(mesh, 0.02);
@@ -1378,6 +1387,9 @@ function armourOnPlinth(x: number, z: number, inward: number): Object3D[] {
   armour.root.position.set(x, CASTLE_PLINTH_TOP, z);
   armour.root.rotation.y = inward > 0 ? 0 : Math.PI;
 
+  // The plinth a box, the knight on it a hull of his own shape (#891).
+  markSolid(plinth.root, 'box', 'armour on its plinth');
+  markSolid(armour.root, 'hull', 'armour on its plinth');
   return [plinth.root, armour.root];
 }
 
@@ -1412,6 +1424,8 @@ function feast(plan: GreatHallPlan, deck: number): Object3D[] {
     for (const z of feastTableCentres(plan)) {
       const table = createCastleFeastTable();
       table.root.position.set(rowX, 0, z);
+      // Each table a box to its top, as drawn (#891).
+      markSolid(table.root, 'box', 'banquet table');
       out.push(table.root);
 
       // Laid down the middle of the table, on its **measured** top. A goblet
@@ -1457,6 +1471,7 @@ function feast(plan: GreatHallPlan, deck: number): Object3D[] {
   for (const { x, z } of feastBenches(plan)) {
     const bench = createCastleBench();
     bench.root.position.set(x, 0, z);
+    markSolid(bench.root, 'box', 'banquet bench');
     out.push(bench.root);
   }
 

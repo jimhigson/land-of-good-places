@@ -102,6 +102,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { InteractZone } from '../interact';
 import { softMaterial } from './parts';
 import { LiftAlcove } from '../lift/LiftAlcove';
+import { markSolid, registerMarkedSolids } from './solidMarks';
 import {
   BALL_PIT_RADIUS,
   LIFT_CAR_X,
@@ -890,6 +891,13 @@ export class Building implements GameSystem {
       });
       group.add(alcove.root);
       this.liftAlcoves[index] = alcove;
+      // The car's floor plate is the floor of the lift (`LIFT_PIT`): the
+      // storey's slab stops round it, so without it she would stand on air
+      // (#891). The car does not travel — the lift is a portal — so it is a
+      // static solid; the doors slide and are left to step 5.
+      const carFloor = alcove.root.getObjectByName('lift-car-floor');
+      if (!carFloor) throw new Error('Building: the lift car has no lift-car-floor');
+      markSolid(carFloor, 'box', 'castle lift car floor');
     });
 
     // Off until the player is actually indoors under a ceiling (see `update`);
@@ -1081,6 +1089,15 @@ export class Building implements GameSystem {
     const pitPlot = anchorPlots.getGroup('ballPit');
     pitPlot.add(this.ballPit.group);
     anchorPlots.setPlaceholderVisible('ballPit', false);
+
+    // **Every solid the castle draws is a physics solid too** (#891): each
+    // builder marked its drawn parts as it made them (`solidMarks.ts`), and
+    // they are made into solids here, from the drawings, now that every group
+    // is in its place. The interior's furnishings follow when it is furnished
+    // (`castleInterior.ts`). The old registrations above stay until step 7.
+    registerMarkedSolids(collision.physics, this.interiorRoot);
+    registerMarkedSolids(collision.physics, this.gardenRoot);
+    registerMarkedSolids(collision.physics, this.ballPit.group);
 
     // **No teardown hook.** `SpaceManager`'s second argument existed for the
     // castle alone, to close the stair menu and stop the stair ride before the

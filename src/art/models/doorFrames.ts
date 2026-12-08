@@ -202,6 +202,11 @@ export interface DoorOpening {
 export interface DoorFrame {
   readonly style: DoorFrameStyle;
   readonly group: Group;
+  /**
+   * The frame as drawn — posts, lintel and crest baked into one mesh in
+   * {@link group} — which is what its physics solid is made of (#891).
+   */
+  readonly body: Mesh;
   readonly opening: DoorOpening;
   /** Each post's drawn footprint, in the same frame as the opening. */
   readonly posts: readonly { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number }[];
@@ -367,6 +372,7 @@ export function buildDoorFrame(style: DoorFrameStyle, opening: DoorOpening): Doo
   return {
     style,
     group,
+    body: baked.body,
     opening,
     posts,
     clearHeight: k.seat,
@@ -396,6 +402,12 @@ export interface DoorFrameSolids {
  */
 export function registerDoorFrameSolids(collision: CollisionWorld, frame: DoorFrame, originX: number, originZ: number, originY = 0): DoorFrameSolids {
   const floor = originY + frame.opening.floorY;
+  // **Solid as drawn** (#891): the baked frame's own triangles, so the opening
+  // between the posts and under the lintel stays open exactly as drawn. Made
+  // from `frame.body` at its world matrix when the physics world is next
+  // stepped, so the room must have added `frame.group` by then — every caller
+  // does, before it registers. Every room with a frame gets it from here.
+  collision.physics.solid(frame.body, 'mesh', 'door frame');
   return collision.kinded('door frame', () => {
     const posts = frame.posts.map((p) =>
       collision.addBox(

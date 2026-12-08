@@ -14,6 +14,7 @@ import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { SLIDE_PLAN } from '../slide/plan';
 import { interiorMaterial, softMaterial } from './parts';
+import { markSolidInstances } from './solidMarks';
 import {
   insideInterior,
   regionContains,
@@ -311,6 +312,8 @@ function buildPlanterRing(deck: number): Group {
   });
   pots.instanceMatrix.needsUpdate = true;
   bushes.instanceMatrix.needsUpdate = true;
+  // Each pot solid as drawn, a hull of its taper; the bush stays foliage (#891).
+  markSolidInstances(pots, 'hull', 'mall planter');
 
   group.add(pots, bushes);
   return group;
@@ -472,6 +475,8 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
     benches.setMatrixAt(index, matrix);
   });
   benches.instanceMatrix.needsUpdate = true;
+  // Each bench solid as drawn: a box she stands on (#891).
+  markSolidInstances(benches, 'box', 'deck bench');
   return benches;
 }
 
