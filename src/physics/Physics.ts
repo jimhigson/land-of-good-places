@@ -80,9 +80,35 @@ export interface Mover {
   readonly now: Matrix4;
 }
 
+/**
+ * **Who meets whom.** Two groups, packed as Rapier wants them (members in the
+ * top sixteen bits, what they meet in the bottom sixteen); everything else is
+ * in every group and meets everything.
+ *
+ * - People: her body, the crowd, the pets and the owl.
+ * - A slider: a body sliding down the slide.
+ *
+ * The one pair that does not meet is a slider and a person, because the
+ * people on the slide are her own pets, riding down behind her in seats the
+ * ride gives them; they are carried, not sliding, and a pet's body posed into
+ * hers would shove her along the chute.
+ */
+const PEOPLE = 0x0001;
+const SLIDER = 0x0002;
+const ALL = 0xffff;
+export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
+export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
+
 const _position = /* @__PURE__ */ new Vector3();
 const _rotation = /* @__PURE__ */ new Quaternion();
 const _scale = /* @__PURE__ */ new Vector3();
+
+/**
+ * The longest step a free body takes in one go: a frame longer than this (a
+ * tab coming back from the background) is taken as this long, so a slider
+ * cannot jump a bend.
+ */
+const MAX_STEP = 1 / 20;
 
 export class Physics {
   readonly R: Rapier;
@@ -170,7 +196,11 @@ export class Physics {
    */
   movingCapsule(object: Object3D, radius: number, height: number, what: string): Mover {
     const half = Math.max(0, height / 2 - radius);
-    return this.addMover(object, [this.R.ColliderDesc.capsule(half, radius).setTranslation(0, height / 2, 0)], what);
+    return this.addMover(
+      object,
+      [this.R.ColliderDesc.capsule(half, radius).setTranslation(0, height / 2, 0).setCollisionGroups(PEOPLE_GROUPS)],
+      what,
+    );
   }
 
   /** Takes a mover out of the world for a while (a pet in her backpack, a child up a tree), or puts it back. */
@@ -231,7 +261,28 @@ export class Physics {
 
   /** A character's own collider: posed by its `CharacterBody`, never by a step. */
   addCharacterCollider(desc: ColliderDesc, what: string): Collider {
-    return this.addStatic(desc, what);
+    return this.addStatic(desc.setCollisionGroups(PEOPLE_GROUPS), what);
+  }
+
+  /**
+   * **A free body**: one the engine moves, by the pushes it is given and what
+   * it runs into. The only one is a child sliding down the slide
+   * (`slide/SlideBody.ts`). It turns with nothing: she slides, she does not
+   * roll.
+   */
+  addFreeBody(x: number, y: number, z: number, desc: ColliderDesc, what: string): { readonly body: RigidBody; readonly collider: Collider } {
+    const body = this.world.createRigidBody(
+      this.R.RigidBodyDesc.dynamic().setTranslation(x, y, z).lockRotations().setCcdEnabled(true),
+    );
+    const collider = this.world.createCollider(desc, body);
+    this.info.set(collider.handle, { owner: this.ownerNow, what });
+    return { body, collider };
+  }
+
+  /** Takes a free body out of the world for good. */
+  removeFreeBody(body: RigidBody): void {
+    for (let i = 0; i < body.numColliders(); i += 1) this.info.delete(body.collider(i).handle);
+    this.world.removeRigidBody(body);
   }
 
   /** Takes a solid out of the world for good. */
@@ -279,10 +330,13 @@ export class Physics {
   /**
    * The frame's step: movers posed from their drawn objects, the world
    * stepped, riders carried, and anybody a mover walked into moved aside.
-   * Run once per frame, after everything has moved.
+   * Run once per frame, after everything has moved, with the frame's time:
+   * that is how far a free body travels (a slider; nothing else is moved by
+   * the engine itself). A paused frame (`dt` 0) moves nothing.
    */
-  step(): void {
+  step(dt = 1 / 60): void {
     this.flush();
+    this.world.integrationParameters.dt = Math.min(Math.max(dt, 0), MAX_STEP);
     for (const mover of this.movers.values()) {
       mover.was.copy(mover.now);
       mover.object.updateWorldMatrix(true, false);

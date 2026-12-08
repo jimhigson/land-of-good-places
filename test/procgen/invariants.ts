@@ -5231,6 +5231,31 @@ const theGinormousSlideIsRideable: Invariant = (facts) => {
 };
 
 /**
+ * **Nothing stands in the ginormous slide's chute.**
+ *
+ * A child slides down the inside of it as a body the physics moves, so a lamp
+ * post or a fairy-light pole standing through the trough stops her dead. Seven
+ * parks of sixteen had one, measured the day the chute became solid (8
+ * December 2026): the lamps and the fairy lights asked the Sky Cruiser for room
+ * overhead and never the slide. They ask it now (`slide/chuteClear.ts`).
+ *
+ * Measured on the park that was built: the physics world's solids, in the
+ * trough's inside, slice by slice ({@link ParkFacts.inTheSlideChute}).
+ */
+const nothingStandsInTheSlide: Invariant = (facts) => {
+  process.stderr.write(
+    `[nothing stands in the slide] seed ${facts.seed}: swept ${facts.slideChuteSwept.toFixed(0)} m of chute against ` +
+      `every solid in the park; NOT covered: people (they walk about), and the chute's top and mouth, ` +
+      `where it meets the castle and the ball pit on purpose\n`,
+  );
+  return facts.inTheSlideChute.map(
+    ({ owner, what, from, to, at }) =>
+      `${owner}: ${what} stands in the ginormous slide's chute at ${fmt([at[0], at[2]])}, ` +
+      `${from.toFixed(1)}-${to.toFixed(1)} m down it — a child sliding down hits it`,
+  );
+};
+
+/**
  * **The ginormous slide never climbs, measured against the up a rider feels.**
  * (Issue #645.)
  *
@@ -14257,6 +14282,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'the ginormous slide never climbs, measured against the local up',
     theGinormousSlideNeverClimbs,
   ],
+  ['nothing stands in the ginormous slide\'s chute', nothingStandsInTheSlide],
   [
     'the ginormous slide stands on legs a child can walk between',
     theGinormousSlideStandsOnSomething,

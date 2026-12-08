@@ -50,7 +50,8 @@ import { CASTLE_TURRET_FOOTPRINT_RADIUS } from './castleMasonry';
 import { ROOF_EDGE_Z, ROOF_PARAPET_THICKNESS, roofTurretSpots } from './layout';
 import { ShopUnits } from './ShopUnits';
 import { Shops } from './shops/Shops';
-import { SlideFrame, SlideRide, troughFloorAt } from './SlideRide';
+import { CHUTE_ENVELOPE, SlideFrame, SlideRide, troughBankAt, troughFloorAt } from './SlideRide';
+import { SlideBody, SLIDE_RIDER_RADIUS } from '../slide/SlideBody';
 import { Toilets } from './Toilets';
 import { Trampoline } from './Trampoline';
 import { WalkSurfaces } from './surfaces';
@@ -163,6 +164,19 @@ const RIDER_LIFT = 0.06;
  * measures every vertex of her against the bent chute and holds it at zero.
  */
 const TROUGH_REST_MARGIN = 0.02;
+
+/** Metres past the top of the ginormous slide's chute where she is laid in it to set off. */
+const SLIDE_BOARD_AT = 0.3;
+/** Slower than this, m/s, she is going nowhere on the slide. */
+const SLIDE_STILL_SPEED = 0.2;
+/**
+ * Seconds going nowhere on the slide before the ride gives up and ends, into
+ * the balls. She pushes herself along whenever she is slow, so only something
+ * standing in the chute can hold her this long — and nothing should
+ * (`nothingStandsInTheSlide`); this is so that if something ever does, she is
+ * not left lying there.
+ */
+const SLIDE_GIVE_UP = 3;
 
 /**
  * How quickly the chase lens eases to where `solveChaseEye` puts it: the
@@ -547,6 +561,19 @@ export class Building implements GameSystem {
    * points, so it is her length as drawn and not a number about her.
    */
   private riderSpan = 0;
+  /**
+   * Half her width as she lies, off the same points: how far across the trough
+   * her middle can lie before her side is in its wall.
+   */
+  private riderHalfWidth = 0;
+  /**
+   * **Her body on the ginormous slide, as the physics moves it**: the planet
+   * pulls her down the chute, it rubs, the air slows her, she pushes herself
+   * along when she is slow. The ride reads where she has got to.
+   */
+  private readonly slideBody: SlideBody;
+  /** Seconds she has been going nowhere on the slide: see {@link SLIDE_GIVE_UP}. */
+  private slideStill = 0;
   /**
    * The grown-up's recline, as a turn about his own left-right axis. Built once
    * from {@link GROWN_UP_RECLINE} — the one owner of how far back he lies — and
@@ -1025,6 +1052,12 @@ export class Building implements GameSystem {
     this.parkRoot = anchorPlots.group;
     this.ginormousSlide = buildGinormousSlide();
     this.parkRoot.add(this.ginormousSlide.group);
+    // **Solid as drawn**: a child slides down the inside of it as a body the
+    // physics moves (`slide/SlideBody.ts`), and anyone walking under its low
+    // end bumps their head on it. Its seams smoothed, so a sliding body runs
+    // over them rather than catching on every one.
+    collision.physics.solid(this.ginormousSlide.solidParts, 'smooth', 'the ginormous slide');
+    this.slideBody = new SlideBody(collision.physics, this.ginormousSlide);
 
     // The trackside cameras, stood beside the chute that was just built — so
     // they are placed against the **solved route**, on whatever seed this is,
@@ -2027,6 +2060,11 @@ export class Building implements GameSystem {
       // asked about. `advanceRide` lifts those points clear of the chute.
       this.riderUnderside = player.restingUnderside(troughFloorAt, REST_BIN);
       this.riderSpan = Math.max(0, ...this.riderUnderside.map((point) => -point.along));
+      this.riderHalfWidth = Math.max(0, ...this.riderUnderside.map((point) => Math.abs(point.across)));
+      // Lying in the chute just past its top, at rest: her own push sets her
+      // off, as a child shoves off on a slide.
+      this.slideBody.board(SLIDE_BOARD_AT / this.ginormousSlide.length, 0);
+      this.slideStill = 0;
       this.rideView?.board();
       // Back to before the cut, so this ride opens on its plan's first shot
       // rather than inheriting whichever one the last ride ended on.
@@ -2092,11 +2130,33 @@ export class Building implements GameSystem {
     const ride = this.ride;
     if (!ride) return;
 
-    // The ginormous slide has its own speed. See `GIANT_SLIDE_SPEED`: the
-    // shared 12 m/s is 43 km/h, which is fine for the little helter-skelter
-    // watched from outside and much too fast for a ride taken through a
-    // six-year-old's own eyes round a bend that wraps a castle.
-    ride.distance += (ride.giant ? GIANT_SLIDE_SPEED : SLIDE_SPEED) * dt;
+    // **Down the ginormous slide she goes as fast as she slides**: where the
+    // physics step left her body (`SlideBody`). The little helter-skelter is
+    // still a fixed-speed ride.
+    if (ride.giant) {
+      const body = this.slideBody;
+      body.follow();
+      ride.distance = body.t * ride.slide.length;
+      this.slideStill = body.speed < SLIDE_STILL_SPEED ? this.slideStill + dt : 0;
+      // Out of the mouth, she is done. And if anything ever holds her in the
+      // chute or throws her out of it — nothing should, and `slide-lab` and the
+      // procgen invariant `nothingStandsInTheSlide` are what say so on every
+      // park — she is not left there: the ride ends, into the balls, and says so.
+      const stuck = this.slideStill > SLIDE_GIVE_UP;
+      const thrown = body.offLine > CHUTE_ENVELOPE.halfWidth + CHUTE_ENVELOPE.above;
+      if (body.t >= 1 || stuck || thrown) {
+        if (stuck || thrown) {
+          console.warn(
+            `the ginormous slide: she was ${stuck ? 'stuck' : 'thrown out'} ${(body.t * ride.slide.length).toFixed(1)} m down (${body.across.toFixed(2)} across, ${body.lift.toFixed(2)} up); ended the ride`,
+          );
+        }
+        body.leave();
+        this.finishRide(ride, player);
+        return;
+      }
+    } else {
+      ride.distance += SLIDE_SPEED * dt;
+    }
     const t = ride.distance / ride.slide.length;
 
     if (t >= 1) {
@@ -2133,6 +2193,14 @@ export class Building implements GameSystem {
       // the tangent at her feet, so a bend does not swing her head into the
       // wall — see `SlideRide.lyingFrameAt`.
       const frame = ride.slide.lyingFrameAt(t, this.riderSpan, this.rideFrame);
+      // **Where she has slid to across the trough, lying on it there**: up its
+      // side on a bend, banked with it. As far across as her body is; as far
+      // as her own width lets her before her side is in the wall.
+      const room = Math.max(0, CHUTE_ENVELOPE.halfWidth - this.riderHalfWidth - TROUGH_REST_MARGIN);
+      const across = Math.max(-room, Math.min(room, this.slideBody.across));
+      this.riderPoint.addScaledVector(frame.right, across);
+      frame.position.addScaledVector(frame.right, across);
+      frame.bank(troughBankAt(across, SLIDE_RIDER_RADIUS));
       // Lifted along the trough's own up, not world `+Y` — on a 28 degree pitch
       // those differ by the whole of the lift — and by exactly enough for the
       // lowest of her to clear the drawn trough where it actually is.
@@ -2452,6 +2520,7 @@ export class Building implements GameSystem {
     // was a frame earlier cannot be in different coordinate frames.
     const worldPosition = this.ridePointToWorld(ride, this.point, new Vector3());
     if (ride.giant) {
+      this.slideBody.leave();
       // **She lands in the balls** — see `slide/landing.ts` for why she used to
       // land inside the chute instead, and why an offset could not have fixed
       // it. Carried on past the mouth along the heading she is already

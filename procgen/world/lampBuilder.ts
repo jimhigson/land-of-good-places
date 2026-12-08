@@ -12,7 +12,8 @@ import { isInBridgeFootprint } from '../../src/world/train/bridgeKeepout';
 import { clearOfCruiser } from '../../src/world/Scenery';
 import { onRideExit } from './sceneryBuilders';
 import { CatmullRomCurve3 } from 'three';
-import { LAMP_RADIUS, type LampDecision } from '../../src/world/LampPosts';
+import { LAMP_RADIUS, LAMP_TOP, type LampDecision } from '../../src/world/LampPosts';
+import { chuteCrossesColumn } from '../../src/world/slide/chuteClear';
 /**
  * **The lamp posts' builder.** Moved verbatim from `src/world/LampPosts.ts`,
  * which keeps the decision type and draws the lamps. Build-time only.
@@ -73,9 +74,6 @@ const LAMP_GAP = 4;
  * definitions of one thing"). */
 const LAMP_BRIDGE_MARGIN = LAMP_RADIUS + REAL_PROBE_RADIUS;
 
-
-/** Top of the finial: base + shaft + housing + cap, with their overlaps. */
-const LAMP_TOP = 3.6;
 
 
 interface LampSlot {
@@ -293,6 +291,12 @@ function lampFits(
   // the five seeds. The whole finished curve is known by lamp time; only
   // its low stretches matter, because the cruise floor clears a lamp.
   if (!clearOfCruiser(x, z, LAMP_RADIUS + 0.8, LAMP_TOP)) return false;
+
+  // Nor under the ginormous slide where it runs lower than a lamp: a child
+  // slides down the inside of it, and a lamp through the chute stops her
+  // (`slide/chuteClear.ts`; seven parks of sixteen had a lamp or a fairy-light
+  // pole through it before anything asked).
+  if (chuteCrossesColumn(x, z, LAMP_RADIUS, LAMP_TOP)) return false;
 
   // Never where a ride sets a child down — the same list the scenery keeps
   // off. A lamp is thinner than a tree and stood on the ferris exit anyway

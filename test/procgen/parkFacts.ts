@@ -1154,6 +1154,23 @@ export interface ParkFacts {
    */
   readonly slideChute: readonly (readonly [number, number, number])[];
   /**
+   * **Every solid in the ginormous slide's chute**, asked of the built park's
+   * physics world (`slide/chuteClear.ts`'s `solidsInChute`, the function the
+   * game's own probe asks): the trough's inside, floor to lips, slice by slice
+   * down its length, less its top and mouth where it meets the castle and the
+   * pit on purpose. A child slides down in there; anything solid stops her.
+   * People are left out: they walk about.
+   */
+  readonly inTheSlideChute: readonly {
+    readonly owner: string;
+    readonly what: string;
+    readonly from: number;
+    readonly to: number;
+    readonly at: readonly [number, number, number];
+  }[];
+  /** How many metres of chute {@link inTheSlideChute} swept. */
+  readonly slideChuteSwept: number;
+  /**
    * The castle facade's own footprint rectangle.
    *
    * Emphatically **not** the `building` plot's position: the facade is nudged
@@ -2612,6 +2629,17 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       slideChute.push([probe.x, probe.y, probe.z]);
     }
   }
+
+  // What stands in it — see `inTheSlideChute`.
+  const { solidsInChute, CHUTE_TOP_GRACE, CHUTE_MOUTH_GRACE } = await import('../../src/world/slide/chuteClear.ts');
+  const inTheSlideChute = solidsInChute(world.physics, slide).map(({ owner, what, from, to, at }) => ({
+    owner,
+    what,
+    from,
+    to,
+    at: [at.x, at.y, at.z] as const,
+  }));
+  const slideChuteSwept = slide.length - CHUTE_TOP_GRACE - CHUTE_MOUTH_GRACE;
 
   // The same chute in the castle's own axes — see `slideChuteInCastleFrame`.
   const slideChuteInCastleFrame: (readonly [number, number, number])[] = [];
@@ -4141,6 +4169,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     pathConnectivityEdges,
     drawnPathSamples: pathCentreline().map(({ x, z, halfWidth, run }) => ({ x, z, halfWidth, run })),
     slideChute,
+    inTheSlideChute,
+    slideChuteSwept,
     slideChuteInCastleFrame,
     slideRiderFrame: { local: slideRiderLocal, world: slideRiderWorld },
     slideChuteBands,

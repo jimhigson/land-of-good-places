@@ -22,7 +22,15 @@ import { InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry,
 import { isOutlineMesh } from '../art/style/materials';
 import type { Rapier } from './rapier';
 
-export type SolidShape = 'box' | 'hull' | 'mesh';
+/**
+ * How a drawing becomes a solid: `'box'`, the tightest box round it; `'hull'`,
+ * the convex hull of its vertices; `'mesh'`, its own triangles; `'smooth'`, its
+ * own triangles with the seams between them smoothed, for a surface something
+ * slides along (the slide's chute): on a plain triangle mesh a sliding body is
+ * caught a little by every edge it crosses, and down a chute drawn at two
+ * segments a metre that adds up to a stop.
+ */
+export type SolidShape = 'box' | 'hull' | 'mesh' | 'smooth';
 
 const _v = /* @__PURE__ */ new Vector3();
 const _m = /* @__PURE__ */ new Matrix4();
@@ -76,7 +84,9 @@ export function instancePiece(mesh: InstancedMesh, index: number): DrawnPiece {
 export function colliderFor(R: Rapier, pieces: readonly DrawnPiece[], shape: SolidShape, toFrame?: Matrix4): RAPIER_NS.ColliderDesc | null {
   switch (shape) {
     case 'mesh':
-      return meshCollider(R, pieces, toFrame);
+      return meshCollider(R, pieces, toFrame, false);
+    case 'smooth':
+      return meshCollider(R, pieces, toFrame, true);
     case 'hull':
       return R.ColliderDesc.convexHull(points(pieces, toFrame));
     case 'box':
@@ -105,7 +115,7 @@ function points(pieces: readonly DrawnPiece[], toFrame?: Matrix4): Float32Array 
 }
 
 /** The drawing's own triangles. */
-function meshCollider(R: Rapier, pieces: readonly DrawnPiece[], toFrame?: Matrix4): RAPIER_NS.ColliderDesc | null {
+function meshCollider(R: Rapier, pieces: readonly DrawnPiece[], toFrame: Matrix4 | undefined, smooth: boolean): RAPIER_NS.ColliderDesc | null {
   const vertices = points(pieces, toFrame);
   const indices: number[] = [];
   let base = 0;
@@ -127,7 +137,10 @@ function meshCollider(R: Rapier, pieces: readonly DrawnPiece[], toFrame?: Matrix
   return R.ColliderDesc.trimesh(
     vertices,
     new Uint32Array(indices),
-    R.TriMeshFlags.MERGE_DUPLICATE_VERTICES | R.TriMeshFlags.DELETE_DEGENERATE_TRIANGLES | R.TriMeshFlags.DELETE_DUPLICATE_TRIANGLES,
+    R.TriMeshFlags.MERGE_DUPLICATE_VERTICES |
+      R.TriMeshFlags.DELETE_DEGENERATE_TRIANGLES |
+      R.TriMeshFlags.DELETE_DUPLICATE_TRIANGLES |
+      (smooth ? R.TriMeshFlags.FIX_INTERNAL_EDGES : 0),
   );
 }
 

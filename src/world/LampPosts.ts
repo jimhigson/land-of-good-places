@@ -455,7 +455,7 @@ const CAP_HEIGHT = 0.34;
 const FINIAL_RADIUS = 0.09;
 const FINIAL_Y = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT + CAP_HEIGHT + FINIAL_RADIUS;
 /** The top of the finial: the lamp's real height, which its solid stands to. */
-const LAMP_TOP = FINIAL_Y + FINIAL_RADIUS;
+export const LAMP_TOP = FINIAL_Y + FINIAL_RADIUS;
 
 /**
  * Every lamp in the park, walked off the **real** path network.

@@ -14,6 +14,7 @@ import { type Claim, type GroundClaims } from '../../src/boot/groundClaims';
 import { type CoasterRoute } from '../../src/world/coaster/route';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { cruiserClearanceForPoints } from '../../src/world/coaster/clearance';
+import { chuteReaches } from '../../src/world/slide/chuteClear';
 import { CABLE_RADIUS, FAIRY_POLE_COUNT, KNOB_RISE, POLE_DRAWN_TOP_RADIUS, POLE_HEIGHT, POLE_RADIUS, POST_AXIS_STEP, WIDEST_DRAWN_RADIUS, fairyAnchorAt, fairySpan, type FairyChain, type FairyPole } from '../../src/world/FairyLights';
 /**
  * **The fairy-light poles' builder.** Moved verbatim from
@@ -533,6 +534,11 @@ export function fairyPoleBuilder(
       ) {
         continue;
       }
+      // **And the ginormous slide**, the same way: the pole, its cables and its
+      // bulbs, against the chute a child slides down. Seven parks of sixteen
+      // stood a pole or a lamp through it before anything asked
+      // (`slide/chuteClear.ts`).
+      if (chuteReaches(fairyOccupiedPoints(x, z, neighbours), WIDEST_DRAWN_RADIUS)) continue;
       // Not on, or pinching the gap beside, another fairy pole — see
       // {@link FAIRY_POLE_SPACING}. Every standing pole but this slot's own.
       if (
