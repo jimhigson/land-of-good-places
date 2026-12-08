@@ -76,6 +76,7 @@ describe('a hop while walking down a ramp', () => {
       // How high her feet stand over the ramp when stood on it (her skin, and
       // her rounded bottom on a slope): the height her flight lands at.
       const standing = against(ramp, body.feet).height;
+      // flat-ok: her distance from the planet's centre, not a height difference between two columns
       const takeOff = Math.hypot(body.feet.x - PLANET_CENTRE.x, body.feet.y - PLANET_CENTRE.y);
       const fromA = against(ramp, body.feet).a;
       her.step(dt, 1, 0, false, true);

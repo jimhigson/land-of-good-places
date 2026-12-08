@@ -138,7 +138,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "scripts/measure-torus-480.mts::Y_THRESHOLD::maxDim < 1.5": { count: 1, rule: 'Y_THRESHOLD' },
   "scripts/probe-lane-trees.mts::AXIS_ALIGNED_BOX::box.setFromObject(n).max.y": { count: 1, rule: 'AXIS_ALIGNED_BOX' },
   "scripts/probe-sightline.mts::AXIS_ALIGNED_BOX::bounds.max.y": { count: 2, rule: 'AXIS_ALIGNED_BOX' },
-  "scripts/probe-slot-search.mts::Y_OVER_GROUND::top.y - ground": { count: 1, rule: 'Y_OVER_GROUND' },
   "scripts/tmp-arrival-frames.mts::Y_DIFFERENCE::c.position.y - p.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "scripts/tmp-projection-audit.mts::Y_DIFFERENCE::c.position.y - p.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "scripts/trace-ride-camera.mts::Y_DIFFERENCE::this.at.y - this.origin.y": { count: 1, rule: 'Y_DIFFERENCE' },
