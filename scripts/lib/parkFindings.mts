@@ -22,7 +22,8 @@ import { BRIDGE_RISE } from '../../src/world/train/clearance.ts';
 import { bridgeHeightAt } from '../../src/world/train/bridges.ts';
 import type { InteractZone } from '../../src/world/interact.ts';
 import { distanceToPath } from '../../src/world/pathGraph.ts';
-import { unplaceFromSphere } from '../../src/world/terrain.ts';
+import { terrainHeight, unplaceFromSphere } from '../../src/world/terrain.ts';
+import { floorUnderfoot } from './floorUnderfoot.mts';
 import { LAYOUT_REFUSALS_IGNORED } from '../../src/world/parkLayout.ts';
 
 
@@ -272,12 +273,15 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     // Her body dropped onto the floor at (x, z) — the ground, or anything low
     // enough to step onto — fits clear of every solid (`Physics.standingSpot`,
     // the one owner of that question; the crowd aside, because they move).
-    // Probed at the ground, not at y = 0: on the sphere the ground is metres
+    // Asked at the floor, not at y = 0: on the sphere the ground is metres
     // below y = 0 over most of the park, and a probe at 0 once walked straight
     // through every fence seam under a bridge deck and called the rail beside
-    // it standable (`rail.walkable: 1` on seeds 4, 6, 9). `walkReachable`
-    // below already stands at `park.sample`.
-    return world.physics.standingSpot({ radius, height: KID_HEIGHT }, x, park.sample(x, z, 0), z, 0, { people: false }) !== null;
+    // it standable (`rail.walkable: 1` on seeds 4, 6, 9). And not at
+    // `park.sample`, which is the terrain under a bridge now that a deck is a
+    // solid rather than a walk surface — a body stood there starts inside the
+    // ramp. `floorUnderfoot` is the one owner of where she stands.
+    const feet = floorUnderfoot(world, x, z) ?? terrainHeight(x, z);
+    return world.physics.standingSpot({ radius, height: KID_HEIGHT }, x, feet, z, 0, { people: false }) !== null;
   }
 
   /**
