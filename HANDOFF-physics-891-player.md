@@ -19,29 +19,87 @@ and every check/test that drives a player.
 3. `standing.ts` and `gravity.ts` cut to what other areas still import.
 4. Checks drive the real `Player`, stepping `physics.step(dt)`.
 
-## State (8 Dec, resumed after a usage-limit stop)
+## State (8 Dec evening, stopped on Jim's token rule — read this first)
 
-Done and pushed: Player on her body (3104 -> 2032 lines), flag.ts deleted,
-put-down on physics (`dismount.putDown`), dismountGroup on
-`standingSpot`, fountainHop on her body (16/16 seeds, control red),
-Game.ts boot checks gone, teleport(x, z) lands on the space's floor,
-check:labels steps the world (red without: owl 0/2, C/E fail), RealPlayer
-steps the world and has `layTerrainGround` for bare worlds.
+Branch `feat/physics-891-player`, merged with `feat/physics-891-step4` at
+8f4e6d32. `tsc --noEmit -p .` exits 0. Green on this branch: check:labels,
+check:reptile-house (both rerun after the last merge), fountain hop sweep
+(16/16 seeds earlier, control red without the basin). NOT yet merged here:
+`feat/physics-891-solids`, `-exits`, `-hops` (each has its own HANDOFF).
 
-Checks being converted in parallel, one worktree each, merged back here:
-- **solids**: check-solids (core+park), lib/solidReach.mts
-- **exits**: check-exits, check-nav-frame, check-tap-dash,
-  test/procgen/standingCars.ts, test/lazy castleDoor/lazyRooms
-- **hops**: measure-hop-clearance, check-radial-hop, check-walk-metric,
-  check-npc-hop, measure-deck-fallthrough, measure-wall-tunnelling,
-  measure-walk-reach, measure-cart-off-rails, test/collision hop/drop tests,
-  test/entities/gravity.test.ts
-- **me**: player parts of check-hotel/library/reptile-house, lib/standable;
-  then delete playerSim.mts, cut standing.ts to feetSampler/
-  solidStepCeiling/STEP_DOWN_ASKED (NavGrid, hotel/place.ts), constants.
+Done: Player on her body (3104 -> ~2030 lines); flag.ts deleted; put-down on
+physics (`dismount.putDown`); dismountGroup on `standingSpot`; fountainHop on
+her body; teleport lands on the space's floor; playerSim.mts deleted (750);
+standing.ts cut 628 -> 58; gravity.ts re-scoped to NPCs; PLAYER_HEIGHT_DAMP
+constant deleted; RealPlayer steps the world, `layTerrainGround`.
 
-Already green unchanged: check:exhibit-camera, check:rail-race,
-check:undrawn-still (player never walks in them, or rides).
+## LEFT, file by file
+
+Mechanical (Sonnet can do these):
+
+1. **Merge the three fork branches** (`origin/feat/physics-891-solids`,
+   `-exits`, `-hops`) into this branch, then `pnpm exec tsc --noEmit -p .` and
+   `pnpm run typecheck:test`. typecheck:test fails today only in the forks'
+   files: test/collision/{dropCarried,hopDownhill,plumbBesideRadialHop,
+   radialFallBesideLean,refusedDrop}.test.ts (hops) and
+   test/procgen/standingCars.ts (exits). TRAP: those tests import names
+   standing.ts no longer exports (WEDGE_DEPTH, wedgeDepth, dropWedges,
+   refusedDropTally, refusesStepDown, walkingOntoStep) and SimPlayer —
+   delete-or-rewrite per the hops handoff, never re-add the exports.
+2. **scripts/*.mts are not typechecked.** After the merges, grep every script
+   for `playerSim`, `wedgeRescues`, `lastWedge`, `PUT_DOWN_WINDOW_CELLS`,
+   `WEDGE_DEPTH`, `teleportHeight`, `STEP_SAMPLES`, `refusedDropTally` and the
+   removed standing.ts names: each hit is a runtime crash, not a tsc error.
+   Known at stop: check-exits.mts (wedgeRescues/lastWedge, lines ~723-823,
+   ~1456; PUT_DOWN_WINDOW_CELLS import line 111) and check-solids.mts /
+   lib/solidReach.mts (standing.ts imports) — the forks were converting them.
+3. **scripts/physics/ probes** not yet rerun after the last changes:
+   player-walk, body-lab, edge-walks, fountain, ball-pit, marches. Run two at
+   a time at most.
+
+Judgement calls (Opus, or ask the coordinator/Jim):
+
+4. **scripts/check-hotel.mts probe 33 — control red.** Probe 33 now counts a
+   hop as a way out (walkOutOf: 8 walks then 8 hopping ways), because her
+   body has no auto-hop. The control is a pen of walls
+   JUMP_APEX_HEIGHT + BUILDING_STEP_UP + 0.1 = 2.0 m with a 0.5 m block outside
+   its -Z wall to hop in from. Last run: 16 of 168 tries ended in the pen and
+   she got out of every one — so something lets her out of a 2.0 m pen. Not
+   diagnosed: likely the controller's step-up acting mid-air (CharacterBody
+   only applies its "a step is only a step" re-sweep when `hasSupport`, which
+   a jump clears), i.e. she can mantle anything up to apex + step (~1.9 m) and
+   maybe more. Find out how she got out (log walkOutOf's way and end), then
+   either raise the pen or — if she can climb 2 m walls — that is a body
+   behaviour question for the coordinator (feel), not a check threshold.
+   Before the hop rule the rooms showed walk-only "traps" (lobby stair flank
+   (4.16,-13.79), garden wall corner (11.52,-6.9) and rose arch (-5.02,-3.75),
+   corridor walls+crystals (10.12,3.12)); expect most to vanish once hopping
+   out counts. Probes 32 and 34 are green.
+5. **scripts/check-library.mts — 11 clauses red**, last run:
+   - Player's: central aisle feet 0.031 m off the floor (0.03 allowed: skin
+     0.01 + 0.02). Rugs and the doormat are NOT solids; a smoothed floor did
+     not remove it. Cause unknown — measure where on the aisle (groundBelow /
+     floorBelow at the frame of the max) before touching the tolerance.
+   - Player's: "the stick walks her afterwards: 0.00 m" after getting up from
+     a story cushion at room (5.05,-8.35), with Fenn (a child) at 1.2 m, two
+     companions and cushion-3 touching. Same family as the companions finding
+     below: her body does not move out of a touch it starts in. Judgement:
+     CharacterBody (shared) vs the check.
+   - Rooms'/crowd's, report only: the owl and the story chair (5 clauses:
+     owl drawn inside her on 89/864 frames, the owl waits/lands on her), the
+     kids' summon (she was shoved 0.034 m, 0.01 allowed — kids are solid now),
+     the dragon walk-up (stops 1.03-1.12 m from the nest; one bearing 3.88 m),
+     the dragon's head (0.385 rad vs 0.5), the dragon jumps (1 wedged, 3 ended
+     inside it, 5 stood on top).
+   - Changed by me and green: the front-door sprint (companions out of the
+     world for the run, says so); the cat's jumps (standing on top allowed per
+     Jim's everyone-solid ruling — flag to Jim, it was a rule before).
+6. **Companions touch her from the start** (crowd's Parade.formUpBehind uses
+   MEMBER_RADIUS 0.22 against 0.53 m capsules; 1.13 m apart vs 1.15 m of
+   bodies) and **her body cannot walk out of a touch it starts in** (shared
+   CharacterBody: Rapier's controller blocks even motion away). Library
+   front-door sprint: 4.6 m in 4 s with the pets, straight in without. This is
+   the biggest feel risk in the port — not mine to fix; report it.
 
 ## Findings
 
