@@ -1,12 +1,13 @@
 /**
  * **The crowd hops and walks the same everywhere in the park, as she does.**
  *
- * `check:radial-hop` and `check:walk-metric` measure `scripts/playerSim.mts`,
- * the copy of `Player.update`'s integration. An NPC is moved by its own code
+ * `check:radial-hop` and `check:walk-metric` measure the real `Player` on her
+ * body (`scripts/realPlayer.mts`; since #891 her body is a `CharacterBody` and
+ * there is no hand copy of her). An NPC is moved by its own code
  * (`NpcCharacter.move`), which shares the one owner of flight on the sphere
- * (`entities/movement/gravity.ts`) but not a line of its integration with
- * either. So this drives a **real `NpcCharacter`**, on the real terrain, and
- * reads the same quantities off it:
+ * (`entities/movement/gravity.ts`) with neither her body nor her update. So
+ * this drives a **real `NpcCharacter`**, on the real terrain, and reads the
+ * same quantities off it:
  *
  * - **a hop** at 0, 40, 80, 120 and 157 m from the origin on a world with no
  *   park edge: its apex as a radial altitude, against the origin's; how far it

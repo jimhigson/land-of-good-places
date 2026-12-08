@@ -18,7 +18,8 @@ import { planetRadiusAt, terrainHeight, upAt } from '../../src/world/terrain.ts'
 // flat-ok: Rapier's cuboid stands along its own local +Y, turned onto the planet's up below.
 const LOCAL_UP = new Vector3(0, 1, 0);
 /** How far under the terrain the box's foot goes, metres. */
-const SINK = 0.5;
+export const PLANT_SINK = 0.5;
+const SINK = PLANT_SINK;
 
 export interface PlantedBox {
   readonly halfX: number;
