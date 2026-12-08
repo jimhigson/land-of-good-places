@@ -2175,7 +2175,7 @@ export class Building implements GameSystem {
       ride.distance = body.t * ride.slide.length;
       this.slideStill = body.speed < SLIDE_STILL_SPEED ? this.slideStill + dt : 0;
       // Out of the mouth, she is done. And if anything ever holds her in the
-      // chute or throws her out of it — nothing should, and `slide-lab` and the
+      // chute or throws her out of it — nothing should, and `slide-ride` and the
       // procgen invariant `nothingStandsInTheSlide` are what say so on every
       // park — she is not left there: the ride ends, into the balls, and says so.
       const stuck = this.slideStill > SLIDE_GIVE_UP;
