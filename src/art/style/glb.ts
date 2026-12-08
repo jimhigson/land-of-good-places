@@ -98,6 +98,7 @@ interface GltfJson {
   nodes?: {
     name?: string;
     mesh?: number;
+    extras?: Record<string, unknown>;
     children?: number[];
     translation?: [number, number, number];
     rotation?: [number, number, number, number];
@@ -107,6 +108,7 @@ interface GltfJson {
   accessors?: GltfAccessor[];
   bufferViews?: GltfBufferView[];
   buffers?: { byteLength: number; uri?: string }[];
+  images?: { name?: string; bufferView?: number; mimeType?: string }[];
 }
 
 /** Splits a `.glb` container into its JSON manifest and its binary chunk. */
@@ -259,6 +261,37 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
   });
 
   return parts;
+}
+
+/**
+ * **The images a `.glb` carries, by name** — the encoded bytes (PNG), for the
+ * one asset that ships its own textures rather than painting them on a canvas:
+ * the railway bridge's stone grain and normal map (ART_DIRECTION §7's
+ * exception; see `src/art/models/bridgeShell.ts`). Nothing is decoded here.
+ */
+export function readGlbImages(data: ArrayBuffer): Map<string, { readonly mimeType: string; readonly bytes: Uint8Array }> {
+  const { json, bin } = splitChunks(data);
+  const images = new Map<string, { mimeType: string; bytes: Uint8Array }>();
+  json.images?.forEach((image, index) => {
+    if (image.bufferView === undefined) throw new Error(`glb: image ${index} is not embedded.`);
+    const view = json.bufferViews?.[image.bufferView];
+    if (!view) throw new Error(`glb: no bufferView ${image.bufferView}.`);
+    const name = image.name;
+    if (!name) throw new Error(`glb: image ${index} has no name.`);
+    images.set(name, {
+      mimeType: image.mimeType ?? 'image/png',
+      bytes: bin.slice(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength),
+    });
+  });
+  return images;
+}
+
+/** The `extras` a `.glb`'s node named `name` carries — what an asset says it was built from. */
+export function readGlbNodeExtras(data: ArrayBuffer, name: string): Record<string, unknown> {
+  const { json } = splitChunks(data);
+  const node = json.nodes?.find((n) => n.name === name);
+  if (!node) throw new Error(`glb: no node named '${name}'.`);
+  return node.extras ?? {};
 }
 
 /** Decodes a base64 asset module back into the bytes {@link readGlbParts} wants. */

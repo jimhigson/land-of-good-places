@@ -958,11 +958,10 @@ export interface ParkFacts {
    * **Every ring of every bridge's drawn parapet, as the sweep really laid it
    * out** — for the see-through probe behind issue #489.
    *
-   * Read straight off the built `wallTop` mesh, which `buildShellGeometry`
-   * writes four vertices per ring (`copingOuter[+], copingOuter[−],
-   * copingInner[+], copingInner[−]`), so each entry is one side of one ring:
-   * where the wall's outer face is in plan, where its inner face is, and the
-   * height of the top it was actually drawn to.
+   * Carried from the canonical model's rings by the bridge's own bend, as the
+   * drawn mesh is (side `+` then side `−` for each ring), so each entry is one
+   * side of one ring: where the wall's outer face is in plan, where its inner
+   * face is, and the height of the top it is drawn to, coping included.
    *
    * `hump` is the drawn top's height over the terrain beside it, and it is
    * sampled here rather than in the invariant because `terrainHeight` reaches
@@ -2632,53 +2631,53 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const { Raycaster: RaycasterClass } = await import('three');
   // Dynamic, like everything else seed-dependent here: a static import would
   // pull in a second copy of the park at the default seed.
-  const { terrainHeight } = await import('../../src/world/terrain.ts');
+  const { altitudeAt, terrainHeight } = await import('../../src/world/terrain.ts');
 
   // --- every bridge's drawn parapet, ring by ring (issue #489) --------------
-  // Read off the built `wallTop` mesh; `PARAPET_GONE_HUMP` comes from
-  // `bridges.ts` so "is a parapet supposed to be here?" has one owner rather
-  // than a threshold restated in a test. Both imports are dynamic for the usual
-  // reason — `bridges.ts` reaches `paths.ts` and `terrain.ts` reaches
+  // Carried by each bridge's own bend (`bridgeDeform.ts`) from the canonical
+  // model's rings, exactly as the drawn mesh's points are: so each entry is
+  // where the bent model's parapet stands. `PARAPET_GONE_HUMP` comes from the
+  // game so "is a parapet supposed to be here?" has one owner. All dynamic, for
+  // the usual reason — `bridges.ts` reaches `paths.ts` and `terrain.ts` reaches
   // `parkManifest` through `boundary.ts`, and either would pin the seed.
   const { PARAPET_GONE_HUMP, PARAPET_HEIGHT, PARAPET_CROWN_LIFT } = await import(
     '../../src/world/train/bridges.ts'
+  );
+  const { CANONICAL_HALF_ACROSS, CANONICAL_ROAD_HALF, canonicalAlongs, canonicalTopAt } = await import(
+    '../../src/world/train/bridgeCanonical.ts'
   );
   /** The tallest a parapet is ever drawn — see {@link ParkFacts.maxParapetHeight}. */
   const maxParapetHeight = PARAPET_HEIGHT + PARAPET_CROWN_LIFT;
   const bridgeParapetRings: BridgeParapetRing[] = [];
   {
-    // `Mesh` is shadowed later in this function by a destructured dynamic
-    // import, so the static one is in its TDZ here; aliasing is the pattern
-    // this file already uses (see `InstancedMeshClass` above).
-    const { Mesh: MeshClass } = await import('three');
-    const bridgeGroups: import('three').Object3D[] = [];
-    world.train.group.traverse((node) => {
-      if (node.name.startsWith('bridge-')) bridgeGroups.push(node);
-    });
-    for (const group of bridgeGroups) {
-      const wallTop = group.getObjectByName('wallTop');
-      if (!(wallTop instanceof MeshClass)) continue;
-      const at = wallTop.geometry.getAttribute('position');
-      if (!at || at.count % 4 !== 0) continue;
-      for (let ring = 0; ring < at.count / 4; ring += 1) {
-        for (const side of [0, 1] as const) {
-          const outer = ring * 4 + side;
-          const inner = ring * 4 + 2 + side;
-          const top = at.getY(outer);
-          const ox = at.getX(outer);
-          const oz = at.getZ(outer);
-          const hump = top - terrainHeight(ox, oz);
+    const carried = new Vector3();
+    world.train.crossings.forEach((crossing, k) => {
+      const bridge = world.train.bridges[k];
+      if (!bridge) return;
+      const name = `bridge-${crossing.railDistance.toFixed(1)}`;
+      const { frame, shift } = bridge.bend.shape;
+      const plan = (along0: number, across0: number): [number, number] => {
+        const { along, across } = bridge.bend.planOf(along0, across0);
+        const p = frame.worldAt(along, across, shift);
+        return [p.x, p.z];
+      };
+      for (const along0 of canonicalAlongs()) {
+        for (const side of [1, -1] as const) {
+          const outer = plan(along0, side * CANONICAL_HALF_ACROSS);
+          const top = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_HALF_ACROSS, carried).y;
+          // The hump as the game reads it (`bridgeShape.ts`'s `humpAbove`): an altitude, so it leans with the planet.
+          const hump = altitudeAt(outer[0], top, outer[1]);
           bridgeParapetRings.push({
-            bridge: group.name,
-            outer: [ox, oz],
-            inner: [at.getX(inner), at.getZ(inner)],
+            bridge: name,
+            outer,
+            inner: plan(along0, side * CANONICAL_ROAD_HALF),
             top,
             hump,
             expected: hump > PARAPET_GONE_HUMP,
           });
         }
       }
-    }
+    });
   }
   const slideCameras: {
     beat: number;

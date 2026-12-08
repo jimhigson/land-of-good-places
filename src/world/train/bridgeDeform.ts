@@ -1,0 +1,376 @@
+/**
+ * **Bends the one bridge model onto a crossing.**
+ *
+ * Jim, 7 Dec 2026: *"so we need a deformable mesh, right? ie, can bend around
+ * corners, have a slight twist, whatever?"* — and, on the stones it stretches,
+ * *"stretching the stones is fine, they are just stones"*. The model is
+ * authored once, on the canonical bridge (`bridgeCanonical.ts`: straight, on
+ * level ground); this carries every point of it to the real crossing:
+ *
+ * - **in plan**, along the crossing's own spine (`SpineFrame.worldAt`), so it
+ *   follows the path's curve; the core round the tunnel is carried across
+ *   unstretched, and the ramps stretch to the crossing's own length;
+ * - **in height**, between levels the real bridge owns — the foundation, the
+ *   soffit, the road bed and the parapet's top ({@link BridgeShape}) — so a
+ *   point of the model a fraction of the way from the soffit to the road bed is
+ *   that fraction of the way between the real ones. Every level is the game's
+ *   own function at the point's own plan position, so the hump, the planet's
+ *   lean across the road and the rigid arch all come out exactly: the road bed
+ *   is `heightAt − BRIDGE_ROAD_BED_DROP`, the soffit is the arch the train is
+ *   cleared against, and the parapet's top is the parapet line its colliders
+ *   stand to (`parapetLineOf`).
+ *
+ * It is one function of the model's own position, continuous within every
+ * stretch of the parapet line, and increasing in height wherever the model's
+ * is (every band maps onto a band in the same order), so **a closed model
+ * comes out closed and nothing folds**: `check:bridge-shell` proves both on
+ * every bridge of every shipped park.
+ */
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
+import type { BridgeShape } from './bridgeShape';
+import { ARCH_SPAN_HALF, BRIDGE_FOUNDATION, COPING_LIFT, parapetLineOf } from './bridgeShape';
+import { BRIDGE_ROAD_BED_DROP } from './clearance';
+import { scratchGeo } from '../geo';
+import {
+  CANONICAL_HALF_ACROSS,
+  CANONICAL_LENGTH,
+  CANONICAL_ROAD_HALF,
+  canonicalCopedAt,
+  canonicalShape,
+  canonicalTopAt,
+} from './bridgeCanonical';
+
+/**
+ * Where a ramp begins to stretch: the tunnel wall. The core round the tunnel
+ * is carried across unstretched, so the arch keeps its shape.
+ */
+const RAMP_FROM = ARCH_SPAN_HALF;
+/**
+ * **How far past the tunnel wall the soffit's level eases out.** Over the
+ * opening the soffit is the real arch, rigid in the crossing's tangent plane;
+ * past the wall there is no soffit, only solid masonry, which bends with the
+ * planet like the ramp. Its knot eases from the one to the other over this
+ * stretch, gently enough that no course of stones beside the tunnel is bent
+ * more than its own chamfer can take.
+ */
+const SOFFIT_EASE_TO = ARCH_SPAN_HALF + 1.8;
+/**
+ * How near a ring of the parapet line a point of the model has to be to count
+ * as on it: the model's positions are quantized (`KHR_mesh_quantization`, a
+ * step of about half a millimetre over its length).
+ */
+const ON_RING = 2e-3;
+/**
+ * **How far under the road a ramp's toe runs the masonry's top**, at the very
+ * foot. The road comes down to the ground with zero slope (`profileDrop`), and
+ * where the parapet has gone the model's top is the road's own surface — so
+ * left alone the last metre of each strip either side of the road lay *on*
+ * the grass, parallel to it and a few millimetres off it: a maintained
+ * stand-off (`check:coplanar`, 0.05–0.12 m² a bridge on eight parks). The toe
+ * instead dives under the ground, crossing it at an angle rather than
+ * running along it. A centimetre less than `BRIDGE_ROAD_BED_DROP`, so the
+ * masonry's top never meets the road bed it stands beside.
+ */
+const TOE_SINK = BRIDGE_ROAD_BED_DROP - 0.01;
+/**
+ * The hump at which the toe's dive has faded out. Twice {@link TOE_SINK}: the
+ * top then crosses the ground with the hump about a third of the way into
+ * this window, where the ground is already falling away from the road. Every
+ * face of the shell within a centimetre of the ground meets it at 3.7° or
+ * more on all sixteen parks (measured 7 Dec 2026, seed 15), against
+ * `check:coplanar`'s half a degree.
+ */
+const TOE_SINK_HUMP = 2 * TOE_SINK;
+
+/**
+ * **Where the model must carry extra edges for the bend**: an edge loop
+ * straight across the whole model at every `|along|` at which the bend has a
+ * crease — the tunnel wall, where the ramp begins to stretch.
+ *
+ * The bend carries points, and a flat face is carried as the chord between its
+ * corners. One spanning a crease can be turned over: on seed 5 a 5 cm chamfer
+ * strip spanning the ramp's start came out 96° from the bend's own surface.
+ * `art/blend/bridge_shell_build.py` cuts the model on these (they travel in
+ * the canonical skeleton); `check:bridge-shell` and the invariants measure
+ * the result.
+ */
+export function bendSeams(): { readonly along: readonly number[] } {
+  return { along: [RAMP_FROM] };
+}
+
+/** The height levels at one plan point, low to high. */
+interface Levels {
+  readonly foundation: number;
+  readonly soffit: number;
+  readonly bed: number;
+  readonly top: number;
+}
+
+const smoothstep = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+/** Piecewise-linear through `from` → `to` (both non-decreasing), extending at slope 1 past either end. */
+function throughKnots(h: number, from: readonly number[], to: readonly number[]): number {
+  const n = from.length;
+  if (h <= (from[0] as number)) return (to[0] as number) + (h - (from[0] as number));
+  for (let i = 0; i + 1 < n; i += 1) {
+    const f0 = from[i] as number;
+    const f1 = from[i + 1] as number;
+    if (h <= f1) {
+      const t0 = to[i] as number;
+      const t1 = to[i + 1] as number;
+      if (f1 - f0 < 1e-9) return t1;
+      return t0 + ((h - f0) / (f1 - f0)) * (t1 - t0);
+    }
+  }
+  return (to[n - 1] as number) + (h - (from[n - 1] as number));
+}
+
+/** One crossing's bend: where every point of the canonical model goes. */
+export interface BridgeBend {
+  readonly shape: BridgeShape;
+  /** The real `(along, across)` a canonical `(along, across)` is carried to. */
+  planOf(along0: number, across0: number): { along: number; across: number };
+  /**
+   * **The parapet's drawn top on `side`, `along` the spine**: the parapet line
+   * its colliders stand to (`parapetLineOf`), and the model's coping on it
+   * where the model has one.
+   */
+  topAt(along: number, side: 1 | -1): number;
+  /** Carries one canonical point (`x` along, `y` height, `z` across) into the world. */
+  point(x0: number, y0: number, z0: number, out: Vector3): Vector3;
+}
+
+/** Bends the canonical bridge onto `shape`. */
+export function bridgeBend(shape: BridgeShape): BridgeBend {
+  const canonical = canonicalShape();
+  const { frame, shift, roadHalf, halfAcross, lengthNeg, lengthPos } = shape;
+  const R0 = CANONICAL_ROAD_HALF;
+  const H0 = CANONICAL_HALF_ACROSS;
+  const line = parapetLineOf(shape);
+
+  const acrossOf = (c0: number): number => {
+    const u = Math.abs(c0);
+    const v = u <= R0 ? (u * roadHalf) / R0 : roadHalf + ((u - R0) * (halfAcross - roadHalf)) / (H0 - R0);
+    return Math.sign(c0) * v;
+  };
+  const alongOf = (a0: number): number => {
+    const u = Math.abs(a0);
+    if (u <= RAMP_FROM) return a0;
+    const length = a0 >= 0 ? lengthPos : lengthNeg;
+    return Math.sign(a0) * (RAMP_FROM + ((u - RAMP_FROM) * (length - RAMP_FROM)) / (CANONICAL_LENGTH - RAMP_FROM));
+  };
+
+  /** The canonical `along` that comes to `along` — the inverse of {@link alongOf}. */
+  const canonicalAlongOf = (along: number): number => {
+    const v = Math.abs(along);
+    if (v <= RAMP_FROM) return along;
+    const length = along >= 0 ? lengthPos : lengthNeg;
+    return Math.sign(along) * (RAMP_FROM + ((v - RAMP_FROM) * (CANONICAL_LENGTH - RAMP_FROM)) / (length - RAMP_FROM));
+  };
+  /**
+   * The parapet's drawn top: the parapet line, and the model's own coping on
+   * it where the model has one. The coping is laid where the canonical
+   * parapet is a block tall, and the real parapet line is not the canonical
+   * one, so the two need not agree on where a coping belongs — and the
+   * parapet's collider steps where the real line says (`parapetLineOf`).
+   */
+  const topAt = (along: number, side: 1 | -1): number =>
+    line.lineTop(along, side) + (canonicalCopedAt(canonicalAlongOf(along), side, ON_RING) ? COPING_LIFT : 0);
+  /**
+   * The real parapet top over `(along, across)` — and never below the road's
+   * own surface at that point. Where the parapet has gone (a ramp's foot) the
+   * line is the road's surface at the bridge's *outer* edge, and on a bridge
+   * leaning across the road that is lower than the road at the parapet's
+   * inner face: left alone, the model's last stub of parapet there was
+   * squashed flat and turned over (11 of the 16 parks). Everywhere the
+   * parapet stands, it is far above the road and this changes nothing.
+   */
+  const realTop = (a: number, side: 1 | -1, x: number, z: number): number => {
+    const surface = shape.surfaceY(x, z, a);
+    const top = Math.max(topAt(a, side), surface);
+    // At a ramp's toe, under the ground rather than along it (`TOE_SINK`).
+    const hump = shape.humpAbove(x, z, surface);
+    return top - TOE_SINK * (1 - smoothstep(hump / TOE_SINK_HUMP));
+  };
+
+  // The soffit is a level only over the opening: there it is the real arch,
+  // at the real along. Past the tunnel wall the masonry is solid, and the
+  // model's knot keeps the springing's share of the stone under the road —
+  // rather than following the arch's curve on down through the stone. The
+  // real knot eases from the real springing to wherever the ramp's own
+  // straight map from foundation to road bed carries the model's
+  // (`SOFFIT_EASE_TO`), so from there on the map *is* the ramp's: no second
+  // map to blend into, and no band squeezed against its neighbour.
+  const canonicalLevels = (a0: number, c0: number): Levels => {
+    const side: 1 | -1 = c0 >= 0 ? 1 : -1;
+    const foundation = -BRIDGE_FOUNDATION;
+    const bed = canonical.roadBedY(a0, c0, a0);
+    let soffit: number;
+    if (Math.abs(a0) <= RAMP_FROM) soffit = canonical.arch.soffitAt(Math.abs(a0));
+    else {
+      // Past the wall: the springing's own share of the masonry under the
+      // road, kept. A knot at the springing's height would meet the road bed
+      // where the ramp comes down past it and put a crease through every
+      // course there.
+      const wallSide = Math.sign(a0) * RAMP_FROM;
+      const bedAtWall = canonical.roadBedY(wallSide, c0, wallSide);
+      soffit = foundation + ((canonical.arch.soffitAt(RAMP_FROM) - foundation) * (bed - foundation)) / (bedAtWall - foundation);
+    }
+    // On a ring where the model's coping ends, its top is the coping's: the
+    // coping's end face hangs from that corner.
+    return { foundation, soffit, bed, top: canonicalTopAt(a0, side, canonicalCopedAt(a0, side, ON_RING)) };
+  };
+  /**
+   * The foundation under `(along, across)`: the ground's, less
+   * `BRIDGE_FOUNDATION`, at the bridge's two outer edges — and straight
+   * between them. Every course of the model below the road takes a share of
+   * it, and the ground beside the rail is not straight across the bridge;
+   * followed point by point, its curve bent the tunnel wall's long footing
+   * courses over. It is buried well under the ground, so nothing that is seen
+   * moves.
+   */
+  const foundationAt = (a: number, c: number): number => {
+    const plus = frame.worldAt(a, halfAcross, shift);
+    const minus = frame.worldAt(a, -halfAcross, shift);
+    const t = (c + halfAcross) / (2 * halfAcross);
+    return shape.foundationY(minus.x, minus.z) + (shape.foundationY(plus.x, plus.z) - shape.foundationY(minus.x, minus.z)) * t;
+  };
+  const realLevels = (a: number, c: number, a0: number, x: number, z: number, from: Levels): Levels => {
+    const side: 1 | -1 = c >= 0 ? 1 : -1;
+    const foundation = foundationAt(a, c);
+    const bed = shape.roadBedY(x, z, a);
+    const archAt = (along: number): number => shape.tangentY(x, z, shape.arch.soffitAt(Math.min(along, ARCH_SPAN_HALF)));
+    let soffit: number;
+    if (Math.abs(a0) <= RAMP_FROM) soffit = archAt(Math.abs(a));
+    else {
+      const springing = archAt(ARCH_SPAN_HALF);
+      const bed0 = Math.max(from.bed, from.foundation);
+      const knot0 = Math.min(Math.max(from.soffit, from.foundation), bed0);
+      const asRamp =
+        bed0 - from.foundation > 1e-9
+          ? foundation + ((knot0 - from.foundation) * (Math.max(bed, foundation) - foundation)) / (bed0 - from.foundation)
+          : foundation;
+      const t = smoothstep((Math.abs(a0) - RAMP_FROM) / (SOFFIT_EASE_TO - RAMP_FROM));
+      soffit = springing + (asRamp - springing) * t;
+    }
+    return { foundation, soffit, bed, top: realTop(a, side, x, z) };
+  };
+  const knots = (l: Levels): number[] => {
+    const bed = Math.max(l.bed, l.foundation);
+    const top = Math.max(l.top, bed);
+    return [l.foundation, Math.min(Math.max(l.soffit, l.foundation), bed), bed, top];
+  };
+
+  return {
+    shape,
+    planOf: (a0, c0) => ({ along: alongOf(a0), across: acrossOf(c0) }),
+    topAt,
+    point: (x0, y0, z0, out) => {
+      const c = acrossOf(z0);
+      const a = alongOf(x0);
+      const p = frame.worldAt(a, c, shift);
+      const from = canonicalLevels(x0, z0);
+      const to = realLevels(a, c, x0, p.x, p.z, from);
+      const y = throughKnots(y0, knots(from), knots(to));
+      return out.set(p.x, y, p.z);
+    },
+  };
+}
+
+/**
+ * **The canonical model, bent** — a new geometry in world coordinates, the
+ * model's own untouched. Each distinct point of the model is carried once
+ * (`glTF` splits a point into copies at a crease or a seam; the copies go
+ * together, so a closed model stays closed), and the normals are worked out
+ * afresh from the bent faces, smooth exactly where the model was: copies of a
+ * point in one smoothing fan of the model (its `fan` attribute,
+ * `bridgeShellModel`) share one here.
+ */
+export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeometry {
+  const position = model.getAttribute('position');
+  const fan = model.getAttribute('fan');
+  const index = model.getIndex();
+  if (!position || !fan || !index) throw new Error('bridgeDeform: the bridge model has no positions, smoothing fans or index.');
+  const count = position.count;
+  const out = new Float32Array(count * 3);
+  const keyOf = (x: number, y: number, z: number): string => `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
+  const done = new Map<string, number>();
+  const scratch = new Vector3();
+  for (let i = 0; i < count; i += 1) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const key = keyOf(x, y, z);
+    const twin = done.get(key);
+    if (twin !== undefined) {
+      out[i * 3] = out[twin * 3] as number;
+      out[i * 3 + 1] = out[twin * 3 + 1] as number;
+      out[i * 3 + 2] = out[twin * 3 + 2] as number;
+      continue;
+    }
+    bend.point(x, y, z, scratch);
+    out[i * 3] = scratch.x;
+    out[i * 3 + 1] = scratch.y;
+    out[i * 3 + 2] = scratch.z;
+    done.set(key, i);
+  }
+
+  // Smoothing groups: copies of one point in one fan of the model.
+  const group = new Int32Array(count);
+  const groups = new Map<string, number>();
+  for (let i = 0; i < count; i += 1) {
+    const key = `${keyOf(position.getX(i), position.getY(i), position.getZ(i))}|${fan.getX(i)}`;
+    let g = groups.get(key);
+    if (g === undefined) {
+      g = groups.size;
+      groups.set(key, g);
+    }
+    group[i] = g;
+  }
+  const sums = new Float64Array(groups.size * 3);
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const idx = index.array;
+  for (let t = 0; t < idx.length; t += 3) {
+    const i0 = idx[t] as number;
+    const i1 = idx[t + 1] as number;
+    const i2 = idx[t + 2] as number;
+    a.fromArray(out, i0 * 3);
+    b.fromArray(out, i1 * 3).sub(a);
+    c.fromArray(out, i2 * 3).sub(a);
+    b.cross(c); // area-weighted face normal
+    for (const i of [i0, i1, i2]) {
+      const g = (group[i] as number) * 3;
+      sums[g] = (sums[g] as number) + b.x;
+      sums[g + 1] = (sums[g + 1] as number) + b.y;
+      sums[g + 2] = (sums[g + 2] as number) + b.z;
+    }
+  }
+  const normals = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    const g = (group[i] as number) * 3;
+    a.set(sums[g] as number, sums[g + 1] as number, sums[g + 2] as number);
+    // A fan with no area at all (never, in a closed model): the ground's up
+    // there, not NaN.
+    if (a.lengthSq() < 1e-20) scratchGeo().setFromWorld(out[i * 3] as number, out[i * 3 + 1] as number, out[i * 3 + 2] as number).up(a);
+    a.normalize();
+    normals[i * 3] = a.x;
+    normals[i * 3 + 1] = a.y;
+    normals[i * 3 + 2] = a.z;
+  }
+
+  const bent = new BufferGeometry();
+  bent.setAttribute('position', new BufferAttribute(out, 3));
+  bent.setAttribute('normal', new BufferAttribute(normals, 3));
+  // Copies, not the model's own: a geometry's buffers are freed with it, and
+  // the model's outlive every park.
+  for (const name of ['uv', 'color']) {
+    const attribute = model.getAttribute(name);
+    if (attribute) bent.setAttribute(name, attribute.clone());
+  }
+  bent.setIndex(index.clone());
+  bent.computeBoundingSphere();
+  bent.computeBoundingBox();
+  return bent;
+}

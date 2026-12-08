@@ -166,7 +166,6 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "place|bed 'westSouth' edge 2": 0.75, // median of 16, e.g. seed 8 (577.5, -587.8)
   "place|bed 'westSouth' edge 3": 0.57, // median of 16, e.g. seed 8 (576.5, -590.3)
   "place|boundary wall": 0.35, // median of 4583, e.g. seed 1 (-89.9, 40.7)
-  "place|bridge abutment": 0.11, // median of 31, e.g. seed 7 (46.1, -9.2)
   "place|bus shelter post": 0.14, // median of 32, e.g. seed 10 (-9.0, 73.0)
   "place|bush": 0.22, // median of 6615, e.g. seed 8 (-50.4, -14.7)
   "place|castle curtain wall": 0.40, // median of 80, e.g. seed 7 (-38.8, -45.3)
@@ -378,8 +377,12 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "placeOne|bed 'westSouth' edge 3": 0.57, // seed 0 (576.5, -590.3)
   "placeOne|boundary pillar": 0.36, // seed 9 (-52.3, 86.0)
   "placeOne|boundary wall": 1.42, // seed 10 (60.4, -52.1)
-  "placeOne|bridge abutment": 0.97, // seed 6 (58.5, 40.6)
-  "placeOne|bridge parapet": 1.13, // seed 8 (23.3, -33.3)
+  // Down from main's 1.13. Measured with the bridge's ramp toes sunk under
+  // the ground (#892): the worst is now the first, 0.39 m wall at a ramp's
+  // foot, where 22 of its 32 probes miss and the rest reach past the
+  // collider's end to the toe; the same solid reads 0.37 with the toe left
+  // lying on the grass, which check:coplanar refuses. Colliders unchanged.
+  "placeOne|bridge parapet": 0.68, // seed 0 (-60.9, -23.8)
   "placeOne|bus shelter post": 0.14, // seed 14 (-9.0, 74.4)
   "placeOne|bush": 1.24, // seed 10 (-37.3, -22.7)
   "placeOne|castle curtain wall": 0.74, // seed 5 (-50.6, -23.8)
@@ -450,7 +453,7 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "side|arcade walls": 0.42, // seed 9 (60.2, -40.3)
   "side|boundary pillar": 0.73, // seed 9 (-73.0, 85.2)
   "side|boundary wall": 0.73, // seed 9 (-75.3, 84.4)
-  "side|bridge parapet": 0.25, // seed 15 (30.0, 38.4)
+  "side|bridge parapet": 0.17, // seed 15 (23.9, 32.2)
   "side|bus shelter bench": 0.13, // seed 14 (-9.0, 73.6)
   "side|bus shelter post": 0.42, // seed 14 (-9.0, 72.6)
   "side|bush": 0.32, // seed 4 (-45.5, -62.1)
@@ -491,7 +494,22 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "top|boundary wall": 0.91, // seed 9 (-89.0, 73.5)
   "top|bridge abutment": 0.33, // seed 11 (69.3, 23.5)
   "top|bridge arch": 0.31, // seed 5 (24.5, -32.4)
-  "top|bridge parapet": 0.23, // seed 4 (-73.2, -0.6)
+  // Widened from 0.23 by ruling, not by drift. The railway bridge is one model
+  // bent onto every crossing (#48), and its coping is the model's; the parapet
+  // colliders still take theirs from today's per-bridge rule, so where the two
+  // disagree the drawn top stands up to 0.2 m off the collider (measured worst
+  // 0.280 m, seed 5 (18.7, -44.0)). Jim, 7 Dec 2026: "just fix the rendering
+  // and the rest will come when we get a real physics engine, no need to model
+  // that crap". This entry goes back down when the colliders come from the
+  // meshes under Rapier.
+  //
+  // 0.28 → 0.30 with the model thinned (25,590 → 14,850 triangles), and not by
+  // any move of the coping: the parapet's end post at seed 4 (-66.2, -7.7), a
+  // capsule at the ramp's toe that the old model left unpaired (unmeasured),
+  // now pairs with the coping's 45° chamfer (lean 80°, 3 of its 9 points)
+  // and reads 0.302 m. Every top already paired reads within 0.3 mm of before
+  // (seed 4's next worst 0.2245 → 0.2242).
+  "top|bridge parapet": 0.30, // seed 4 (-66.2, -7.7)
   "top|bus shelter canopy": 0.17, // seed 14 (-9.5, 74.5)
   "top|castle curtain wall": 0.16, // seed 8 (-33.9, -34.5)
   "top|castle roof deck": 0.23, // seed 8 (-28.3, -35.1)

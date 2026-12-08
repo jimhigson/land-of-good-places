@@ -1,15 +1,16 @@
 """Shared Blender-authoring helpers for this repo's headless build scripts.
 
 ``hotel_build.py`` grew a small library of primitive generators — a rounded
-box, a surface of revolution, a swept tube — and ``bridge_stones_build.py``
-grew a smaller one beside it. This module is that library, extracted so the
-castle's dressing (thirty-odd parts) does not grow a *third* copy.
+box, a surface of revolution, a swept tube — and the old bridge stone kit's
+build script grew a smaller one beside it. This module is that library,
+extracted so the castle's dressing (thirty-odd parts) does not grow a *third*
+copy.
 
-``hotel_build.py`` and ``bridge_stones_build.py`` are deliberately **left
-alone**: both have a shipped ``.glb`` whose byte size is asserted by its
-``pack:`` step, and re-pointing them at a re-indented copy of their own
-helpers would mean re-verifying two large binaries for no change a child can
-see. New scripts import from here; those two are grandfathered.
+``hotel_build.py`` is deliberately **left alone**: it has a shipped ``.glb``
+whose byte size is asserted by its ``pack:`` step, and re-pointing it at a
+re-indented copy of its own helpers would mean re-verifying a large binary for
+no change a child can see. New scripts import from here; that one is
+grandfathered.
 
 Nothing in this file knows a single dimension of anything. It is shapes and
 scene plumbing only — the numbers live in the build script that calls it, and

@@ -156,15 +156,15 @@ which reads a number out of the game's TypeScript rather than letting a Blender
 script keep its own copy of it.
 
 **Not every kit uses it yet, and that is a known debt rather than a choice.**
-`blendkit.py` arrived with the castle (29 August 2026); `hotel_build.py` and
-`bridge_stones_build.py` predate it and each carry their own `ts_const`,
-`reset_scene`, `emit` and `box`. Three copies of the same four functions is
-this repo's most common bug in its purest form. They were left alone
-deliberately — both have a shipped `.glb` whose bytes are asserted by its
-`pack:` step, so re-pointing them means re-verifying two binaries for no
-visible change — but **a new kit must import `blendkit`, never copy from a
-neighbour.** Folding the other two in is worth doing on its own PR, where the
-only question asked is whether the bytes still match.
+`blendkit.py` arrived with the castle (29 August 2026); `hotel_build.py`
+predates it and carries its own `ts_const`, `reset_scene`, `emit` and `box`
+(so did the bridge stone kit's, until the kit was removed on 7 Dec 2026). Two
+copies of the same four functions is this repo's most common bug in its purest
+form. It was left alone deliberately — it has a shipped `.glb` whose bytes are
+asserted by its `pack:` step, so re-pointing it means re-verifying a binary
+for no visible change — but **a new kit must import `blendkit`, never copy
+from a neighbour.** Folding it in is worth doing on its own PR, where the only
+question asked is whether the bytes still match.
 
 | Kit | Build | Bytes | What it is |
 | --- | --- | --- | --- |
@@ -172,7 +172,7 @@ only question asked is whether the bytes still match.
 | `cart.glb` | `npm run blend:cart` | — | the rail-race cart |
 | `duckbar.glb` | `npm run blend:duckbar` | — | the duck bar |
 | `hotel.glb` | `npm run blend:hotel` | 640 KB | the hotel's 19 interior factories |
-| `bridgeStones.glb` | `npm run blend:bridge-stones` | 9.2 KB | the railway bridges' coping, voussoirs and keystone |
+| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 567 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 14 850 triangles under a 512² grain and normal map, and its far level, 1 316 triangles under a baked 1024×512 colour and normal atlas (#48) |
 | `castle.glb` | `npm run blend:castle` | 128 KB | the castle interior, batch 1 — 23 nodes, 4 342 triangles |
 | `gateArch.glb` | `pnpm run blend:gate-arch` | 63 KB | the park's entrance arch — 5 nodes, 2 492 triangles |
 | `reptileHouse.glb` | `pnpm run blend:reptile-house` | 260 KB | the Reptile House's exterior, "Sunny" — 12 nodes, 10 424 triangles |
@@ -193,27 +193,17 @@ of repeating units a generator assembles itself** (the bridge stonework). Both
 obey the shared contract above — metres, origin at the base centred on X/Z, +Z
 forward, +Y up, `scale` 1, size baked into the geometry, one named node per
 part — and both ship through the same `.glb` pipeline. They differ only in who
-decides where the pieces go.
+decides where the pieces go. (A third shape now exists: **one model the game
+bends** onto each place it stands — the railway bridge, #48.)
 
-### 32 — Bridge stonework (`src/art/models/bridgeStones.ts`)
+### 32 — Bridge stonework (removed 7 Dec 2026)
 
-Parts: `coping`, `voussoir`, `keystone`. The humpback railway bridges' modelled
-stone — Jim, 2026-08-29: *"modelled stoneworks (not just textures) around the
-tops of the walls, a genuine arch-shaped tunnel with modelled archway masonry
-around its edge"*. `art/blend/bridge_stones_build.py` →
-`art/blend/bridgeStones.blend` → `src/art/assets/bridgeStones.glb` →
-`bridgeStonesGlb.ts`. `src/world/train/bridgeStonework.ts` places them: a
-voussoir ring round each tunnel mouth, laid on the *same* three-centred arch
-curve the tunnel is cut to, and a coping run along both parapets, each baked
-into one `BufferGeometry` per bridge. **`bridgeStones.ts` owns every dimension**
-and the Blender script reads them back out of it with `ts_const` — one
-definition, not two. Renders: `art/renders/bridge-{iso,arch,coping,silhouette}.png`.
-
-**Why a kit and not a model.** A bridge here is solved per crossing — variable
-span, two variable ramps, a crown height solved against the terrain — and it
-follows the drawn path's own curve. No rigid `.glb` can be that. Anything else
-in the park with the same shape (fence runs, wall coursing, path edging) should
-follow this route rather than inventing a third one.
+The coping, voussoir and keystone kit (`bridgeStones.glb`) that
+`bridgeStonework.ts` laid along each bridge's parapets and round its tunnel
+mouths. Removed with the swept shell it was laid on: the bridge is now one
+closed model with its stonework cut into its one surface, bent by the game
+onto every crossing — see #48. The proportions Jim approved on 29 August 2026
+are kept in `art/blend/bridge_shell_constants.py`.
 
 ### 33 — Castle interior, batch 1 (issue #363)
 
@@ -976,3 +966,82 @@ drive them are in `art/blend/CLAW_MACHINE_CONTRACT.md`.
   far the lid opens are measured and asserted.
 - **The pile** is 36 capsules dropped by simulation (seed 825). They are
   exact spheres, so no capsule overlaps another, the glass or the chute.
+
+### 48 — The railway bridge: one model, bent onto every crossing (`src/art/models/bridgeShell.ts`)
+
+Jim, 7 Dec 2026: the old bridge was "a mess of intersecting solids that only
+renders correctly due to z-buffer", and then: *"how can a bridge's RENDERING be
+so tied into the park's DATA?"* / *"so we need a deformable mesh, right?"* /
+*"stretching the stones is fine, they are just stones"*. So the bridge is
+**one model, authored once in Blender, that the game bends onto each crossing**
+— its curve, its lean, its ramps, its hump. No per-park asset; no park
+regenerated.
+
+- `src/world/train/bridgeCanonical.ts` is the canonical bridge: the game's own
+  `bridgeShape`, straight and on level ground. `pnpm run export:bridge-canonical`
+  writes it out (`art/blend/bridge_shell/canonical.skeleton.json`), with the
+  seams the bend needs (`bridgeDeform.ts`'s `bendSeams`).
+- `art/blend/bridge_shell_build.py` builds one closed, manifold shell from it:
+  coursed flanks, a voussoir ring with a keystone, quoins, coping blocks and
+  barrel courses all carved as relief *into* the one surface, inward of the
+  envelope the colliders stop at, with one continuous metric UV layout. It
+  prints its own closure, relief and fold readings on every run.
+- `art/blend/bridge_shell_export.py` writes `src/art/assets/bridgeShell.glb`:
+  one node, `COLOR_0` per-stone tone, a 512² grain and a 512² normal map
+  (WebP), and in its extras the `skeletonSha256` it was built from. It ships
+  in the boot set (`check:boot-chunk`, 5 MiB), so it is packed tight
+  (`KHR_mesh_quantization`): 16-bit positions and texture coordinates, byte
+  colours, no normals (each copy's smoothing fan rides in the colour's alpha,
+  which is all the game read normals for) — 1099 KB as Blender writes it,
+  567 KB shipped (417 KB the model up close, 149 KB the far level).
+  `pnpm run pack:bridge-shell` embeds it, under an 800 KB budget.
+  `pnpm run blend:bridge-shell` runs all four.
+- **Triangles, cut without losing a stone** (7 Dec 2026, 25 590 → 14 850):
+  rings are kept only where a section point would otherwise leave the
+  skeleton by more than 1 mm (`CHORD_TOLERANCE`), the arch's own rings
+  separately from the rest; cut lines no longer run on through a stone as
+  seams; where two grooves meet they mitre instead of squaring off. The
+  build prints the spend by feature (`FEATURES`): coping 4676, coursed flanks
+  4225, inner face 1695, voussoirs 1622, barrel 1375, quoins 292, keystones 83.
+- **Its far level**, `bridge-far`, built in the same run: the same envelope
+  thinned to 1 cm (`FAR_CHORD_TOLERANCE`) — the arch ring, the coping line and
+  the ramps stay geometry, one closed piece — unrolled into one atlas by the
+  same unrolling the model up close is textured by, and the model up close
+  baked onto it in Cycles (colour, and a tangent normal map of the grooves).
+  25 texels a metre. `src/world/train/bridgeLod.ts` draws it once the
+  bridge's sphere is under 0.52 of the picture's height (back above 0.62),
+  where a texel is one device pixel on a 900-px window at DPR 2 — about 77 m
+  from the camera. `?bridgeLod=off|low` draws one level everywhere.
+- `src/world/train/bridgeDeform.ts` bends it: plan through the crossing's own
+  spine frame, height piecewise-linear between levels the game owns
+  (foundation, soffit, road bed, parapet top). The colliders and the walk
+  surface are the ones the bridge has always had, on the same shape
+  (`bridgeShape.ts`); the parapet's top is carried onto the parapet line its
+  colliders stand to (`parapetLineOf`). The model's coping is laid where the
+  canonical parapet is a block tall, which is not everywhere a real
+  parapet's coping is: there the drawn top stands up to 0.2 m off the
+  collider. Jim accepted that on 7 Dec 2026 until colliders come from
+  meshes under Rapier (`check:collider-fit`'s `top|bridge parapet`).
+  At each ramp's toe the top dives up to 5 cm under the road, so the
+  masonry crosses the grass at an angle instead of lying on it.
+- `bridge_shell_constants.py` owns only what the art owns (joint depth,
+  recesses, stone proportions, texture scale); every number a child stands on
+  or bumps into is read from the game.
+
+Measured (`pnpm run check:bridge-shell`, in the check chain): every bridge of
+all 16 shipped parks is **1 piece, 0 open edges, 0 edges shared by more than
+two faces, 0 faces turned over against the bend**, least face cosine 0.250,
+14 850 triangles in 1 draw call each, and so is its far level (least cosine
+0.968); the instrument's fold and hole controls
+fire on every park; a model built from a stale skeleton is refused.
+Independently, `art/blend/bridge_shell_check.py` on the game's own exported
+seed-5 bridge reads 1 piece, 0 boundary, 0 multi-face, 0 inconsistently wound
+edges; on main 676cba47's bridge it read 4 meshes, 148 pieces, 453 boundary,
+171 multi-face and 94 inconsistently wound edges.
+
+**Its textures are authored, under ART_DIRECTION §7's exception for this
+bridge**: a tiling grain and a normal map of soft swells, both baked by the
+build script. Open art question, Jim's call: under the game's hard four-band
+toon ramp a normal map can draw hard-edged patches where N·L sits near a band
+edge; this one is tuned to a few broad, gentle swells per stone.
+

@@ -163,7 +163,8 @@ Artists can run at once.**
   `/Applications/Blender.app/Contents/MacOS/Blender --background --python <script>`
   Each run is its own process, so **any number of Artists can work in
   parallel**. This is how the bridge stone kit was actually built
-  (`art/blend/bridge_stones_*.py`, `pnpm run blend:bridge-stones`). Build,
+  (then `art/blend/bridge_stones_*.py`; today the railway bridge is
+  `art/blend/bridge_shell_*.py`, `pnpm run blend:bridge-shell`). Build,
   export and render as committed scripts: reproducible, diffable, and
   re-runnable by whoever comes next.
 - **The live MCP session — one at a time.** The `mcp__blender__*` tools drive

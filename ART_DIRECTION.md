@@ -333,7 +333,7 @@ export function createThing(options?: ThingOptions): AssetHandle;
 | **Naming** | `root.name` = the asset key: `'ripika'`, `'balloon.corgi'`, `'prop.lollipopTree'`. Parts an animator needs are exposed as typed fields, never looked up by string. |
 | **Colour** | Only from `PALETTE` or `ART`. No inline hex in model files. |
 | **Randomness** | Seeded `Rng` from `src/core/mathUtils.ts`. **Never `Math.random()`** in a builder — the park must look identical on reload. |
-| **Textures** | Canvas-drawn only, cached by key. Budget: face patches 512², decals 256², tiling maps 512², under 40 distinct canvas textures game-wide. Flat colours are material colours, not maps. |
+| **Textures** | Canvas-drawn only, cached by key (one exception: the railway bridge's baked maps, below). Budget: face patches 512², decals 256², tiling maps 512², under 40 distinct canvas textures game-wide. Flat colours are material colours, not maps. |
 | **Import boundary** | `art/style/bridge.ts` is the **only** file that reaches into `src/`. Everything else imports from it. Relocating `art/style/` → `src/art/` is a one-line change in that one file. |
 
 ### Creatures additionally implement
@@ -401,6 +401,34 @@ wound the wrong way round — see CLAUDE.md). And it still has to look like
 flat appliqué that could have been geometry, not a texture doing shading's
 job — §3's rule on that is not relaxed just because the base mesh is
 authored.
+
+### The railway bridge's authored textures (an exception, 7 December 2026)
+
+The **Textures** row above says canvas-drawn only. One asset is excepted: the
+railway bridge (`src/art/models/bridgeShell.ts`, ASSET_MANIFEST #48) carries
+two images **baked by its Blender build script** inside its `.glb` — a 512²
+tiling grain and a 512² tiling normal map — rather than canvases painted at
+runtime. Jim's ruling of 7 December 2026: one bridge model, authored once in
+Blender with its stonework in the surface, **keeping its soft normal-map
+swells**. A canvas cannot carry that model's normal map, and a texture painted
+in a second place from the surface it lies on is exactly the two-owner drift
+this file warns against.
+
+What the exception does **not** relax:
+
+- **The stones are geometry.** Every course, voussoir, quoin and coping block
+  is cut into the mesh; the textures only dress the stone faces they sit on.
+- **The house palette.** The grain is near-white (a 7% spread); the hue is the
+  per-stone vertex colour, and those tones are read from `PALETTE.stonePink*`.
+- **The toon ramp.** The material is `toonMaterial()`. The normal map is a few
+  broad, gentle swells per stone (slope 0.12), because under the four-band ramp
+  any finer detail breaks into hard-edged blotches as the sun crosses a band
+  edge.
+- **The budget.** Both maps are 512², the tiling-map size, shipped as lossy
+  WebP (10 KB the pair), and the bridge is one draw call per crossing.
+
+A second asset wanting the same exception needs its own ruling from Jim; this
+is not a precedent for baking textures generally.
 
 ### Two surfaces in the same plane will flicker
 
