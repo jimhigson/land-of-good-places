@@ -301,18 +301,9 @@ if (PART_ASKED !== null) {
 }
 
 if (NO_AIR_STEP) {
-  const move = CharacterBody.prototype.move;
-  CharacterBody.prototype.move = function (this: CharacterBody, dt: number, gravity?: number) {
-    const inside = this as unknown as { grounded: boolean; vUp: number; autostep: number; controller: { enableAutostep(h: number, w: number, d: boolean): void; disableAutostep(): void } };
-    const inTheAir = !inside.grounded || inside.vUp > 0;
-    if (inTheAir) inside.controller.disableAutostep();
-    try {
-      move.call(this, dt, gravity);
-    } finally {
-      if (inTheAir) inside.controller.enableAutostep(inside.autostep, 0.2, true);
-    }
-  };
-  note('SOLIDS_NO_AIR_STEP=1: her controller\'s step is OFF while she is in the air — this run is not the game; it says what she would reach if it were');
+  // Her step is her body's own now (`CharacterBody.stepUp`), taken only from
+  // the floor she stands on: there is no step in the air left to turn off.
+  note('SOLIDS_NO_AIR_STEP=1 asks nothing any more: her step is only ever taken from the floor (CharacterBody.stepUp) — this run is the game');
 }
 const park = buildHeadlessPark();
 const world = park.world;
@@ -1169,13 +1160,11 @@ if (inPart('core')) {
 // ---------------------------------------------------------------------------
 // Her step, as a proof breaks it
 // ---------------------------------------------------------------------------
-/** Her body's step made `height` (its rules, its controller's autostep): what `tall-step`, `low-step` and `clock-step` break. */
+/** Her body's step made `height` (its rules: the step is her body's own, `CharacterBody.stepUp`): what `tall-step`, `low-step` and `clock-step` break. */
 function setStep(body: CharacterBody, height: number): void {
-  const inside = body as unknown as { rules: typeof DEFAULT_RULES; autostep: number; controller: { enableAutostep(h: number, w: number, d: boolean): void } };
+  const inside = body as unknown as { rules: typeof DEFAULT_RULES };
   if (inside.rules.stepHeight === height) return;
   inside.rules = { ...inside.rules, stepHeight: height };
-  inside.autostep = height + 0.01;
-  inside.controller.enableAutostep(height + 0.01, 0.2, true);
 }
 /** The step a proof gives her on a frame `dt` long, or null for her own. */
 const brokenStep = (dt: number): number | null =>

@@ -486,7 +486,11 @@ export class CharacterBody {
       this.pose();
       hit = this.castAlong(_down.copy(up).negate(), rose + GROUND_PROBE, true);
       if (!hit || !this.below(hit, highest, up)) return null;
-      if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < cosStand) return null;
+      // Nudged, what she lands on need only be no steeper than she stands on:
+      // the nudge aims at a sharp corner, and a rounded one (a log pile's
+      // faceted hull) met her 49.5° on, refused at 120 fps against 47.5° and
+      // taken at 30 and 60 (check:solids clause 9, the woodpile).
+      if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < Math.cos((rules.maxClimbDeg * Math.PI) / 180)) return null;
     }
     // Down onto it, a skin clear, where the controller would rest her.
     this.feet.addScaledVector(up, -hit.time_of_impact);
