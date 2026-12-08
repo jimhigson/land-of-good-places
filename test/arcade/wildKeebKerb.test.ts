@@ -9,15 +9,13 @@ import type { IsoCamera } from '../../src/core/IsoCamera';
 import type { FrameContext } from '../../src/core/types';
 import type { InputSystem } from '../../src/core/input/InputSystem';
 import { CollisionWorld } from '../../src/world/Collision';
-import { WalkSurfaces } from '../../src/world/building/surfaces';
-import { circleBoundary } from '../../src/world/boundary';
+import type { Physics } from '../../src/physics/Physics';
 import { furnishArcadeRoom } from '../../src/world/arcade/room';
 import {
   ARCADE_ARRIVAL,
   ARCADE_FLOOR_Y,
   ARCADE_ORIGIN_X,
   ARCADE_ORIGIN_Z,
-  ARCADE_PLAY_RADIUS,
   ARCADE_ROOM_INNER_X,
   ARCADE_ROOM_INNER_Z,
   arcadeFloorClear,
@@ -28,7 +26,6 @@ import {
 import { ARCADE_DOOR_HALF, ARCADE_ROOM_HALF_Z } from '../../src/world/arcade/dimensions';
 import { CLAW_MACHINE_HALF_X, CLAW_MACHINE_HALF_Z } from '../../src/world/arcade/clawMachineDimensions';
 import { PLAYER_RADIUS } from '../../src/core/constants';
-import type { Physics } from '../../src/physics/Physics';
 import { arcadeHabitat } from '../../src/world/arcade/wildKeebKerb';
 import { WildPets, type WildHabitat } from '../../src/world/building/WildPets';
 import { ownsKeebKerb } from '../../src/world/building/shops/keebKerbPet';
@@ -85,13 +82,14 @@ function frame(elapsed: number, dt: number, playerAt: Vector3): FrameContext {
 
 function furnishedRoom(): CollisionWorld {
   const collision = new CollisionWorld();
-  collision.setPlayBounds(circleBoundary(ARCADE_PLAY_RADIUS, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z));
   // Mounted where `Arcade` mounts it: its solids are made from where the
   // drawn room stands, so a room left at the origin is solid in the wrong place.
   const roomRoot = new Group();
   roomRoot.position.set(ARCADE_ORIGIN_X, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z);
   roomRoot.updateMatrixWorld(true);
-  furnishArcadeRoom({ roomRoot, collision, surfaces: new WalkSurfaces() });
+  furnishArcadeRoom({ roomRoot, physics: collision.physics });
+  roomRoot.updateMatrixWorld(true);
+  collision.physics.flush();
   return collision;
 }
 

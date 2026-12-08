@@ -1,5 +1,5 @@
 import { GARDEN_PLAY_BOUNDARY } from '../boundary';
-import { registerDoorFrameSolids, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { doorFrameSolid, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import { castleFloorBounds } from './floorBounds';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
@@ -985,7 +985,7 @@ export class Building implements GameSystem {
     if (!exitFrame) throw new Error('Building: the interior shell built no doorway frame');
     this.exitDoorFrame = {
       frame: exitFrame,
-      solids: registerDoorFrameSolids(collision, exitFrame, floorX(CASTLE_MALL, 0), floorZ(CASTLE_MALL, 0), BUILDING_BASE_Y),
+      solid: doorFrameSolid(collision.physics, exitFrame),
       originX: floorX(CASTLE_MALL, 0),
       originZ: floorZ(CASTLE_MALL, 0),
       originY: BUILDING_BASE_Y,

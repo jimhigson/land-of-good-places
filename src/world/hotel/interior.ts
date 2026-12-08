@@ -1,4 +1,4 @@
-import { buildDoorFrame, drawnClearOfFrame, registerDoorFrameSolids, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import {
   BoxGeometry,
   type PerspectiveCamera,
@@ -3326,8 +3326,7 @@ export class HotelInterior {
     if (exitGap) {
       const frame = buildDoorFrame('hotel', { minX: exitGap[0], maxX: exitGap[1], z: room.halfZ, floorY: 0 });
       shell.add(frame.group);
-      const solids = registerDoorFrameSolids(this.collision, frame, room.originX, room.originZ, 0);
-      this.lobbyExitFrame = { frame, solids, originX: room.originX, originZ: room.originZ, originY: 0 };
+      this.lobbyExitFrame = { frame, solid: doorFrameSolid(this.collision.physics, frame), originX: room.originX, originZ: room.originZ, originY: 0 };
     }
 
     // The lift alcove: three walls poking out of the west gap, so the "car"

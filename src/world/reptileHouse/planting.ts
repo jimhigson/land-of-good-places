@@ -19,7 +19,6 @@ import {
   EXHIBIT_PLACEMENTS,
   HIDDEN_BABY_SPOTS,
   REPTILE_BED_DISC_RADIUS,
-  REPTILE_BED_TOP,
   REPTILE_HALF_Z,
   type BedSpec,
   type ExhibitShape,
@@ -60,7 +59,7 @@ import { segmentDistance } from './props';
 
 const KERB_HEIGHT = 0.12;
 /** The soil's top, standing on the kerb slab. Plants root just under it. */
-const SOIL_HEIGHT = 0.16;
+export const SOIL_HEIGHT = 0.16;
 const PLANT_Y = SOIL_HEIGHT - 0.04;
 const KERB_WIDTH = 0.18;
 /** Disc centres this far apart — well under two radii, so no slot between them. */
@@ -132,7 +131,7 @@ export class Planting {
       for (let k = 0; k < 7; k += 1) fronds.push({ x, y: crown, z, yaw: (k / 7) * Math.PI * 2 + x, scale: 1, tilt: 0.45 });
       ctx.root.add(...instancedPlant('rp-palm-frond', fronds));
       // The trunk to its crown; the fronds over it are foliage, soft.
-      ctx.props.disc(`palm at (${x}, ${z})`, x, z, 0.45, reptilePlantTop('rp-palm-trunk'));
+      ctx.props.disc(`palm at (${x}, ${z})`, x, z, 0.45);
     }
 
     ctx.root.add(...instancedPlant('rp-fern-frond', ferns));
@@ -196,7 +195,7 @@ export class Planting {
       kept.push(cell.point);
     }
     for (const [index, point] of kept.entries()) {
-      this.ctx.props.disc(`bed '${bed.id}' disc ${index}`, point.x, point.z, radius, REPTILE_BED_TOP);
+      this.ctx.props.disc(`bed '${bed.id}' disc ${index}`, point.x, point.z, radius);
     }
 
     // The edge: one capsule per outline edge, its axis `EDGE_HALF` inside the
@@ -224,7 +223,6 @@ export class Planting {
         { x: a.x + n.x * EDGE_HALF + t.x * backA, z: a.z + n.z * EDGE_HALF + t.z * backA },
         { x: b.x + n.x * EDGE_HALF - t.x * backB, z: b.z + n.z * EDGE_HALF - t.z * backB },
         EDGE_HALF,
-        REPTILE_BED_TOP,
       );
     }
   }
@@ -346,7 +344,7 @@ export class Planting {
     for (const [name, x, z, yaw] of FLOOR_ROCKS) {
       const rock = instancedPlant(name, [{ x, y: 0, z, yaw, scale: 1 }]);
       this.ctx.root.add(...rock);
-      this.ctx.props.disc(`floor rock ${name}`, x, z, reptilePlantRadius(name), reptilePlantTop(name));
+      this.ctx.props.disc(`floor rock ${name}`, x, z, reptilePlantRadius(name));
       this.ctx.props.drawn(`floor rock ${name}`, rock[0]!, 'hull');
     }
     const [a, b] = FLOOR_LOG;
@@ -358,7 +356,7 @@ export class Planting {
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const inX = ((b.x - a.x) / length) * FLOOR_LOG_HALF;
     const inZ = ((b.z - a.z) / length) * FLOOR_LOG_HALF;
-    this.ctx.props.wall('the foyer log', { x: a.x + inX, z: a.z + inZ }, { x: b.x - inX, z: b.z - inZ }, FLOOR_LOG_HALF, reptilePlantTop('rp-log-small'));
+    this.ctx.props.wall('the foyer log', { x: a.x + inX, z: a.z + inZ }, { x: b.x - inX, z: b.z - inZ }, FLOOR_LOG_HALF);
   }
 }
 

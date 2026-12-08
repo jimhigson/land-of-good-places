@@ -137,6 +137,9 @@ const buildings: Building[] = [
   },
 ].filter((b) => !ONLY || b.name.startsWith(ONLY));
 
+/** The floor under `(x, z)` in the physics world, looked for from `from` down ten metres; `from` with none. */
+const groundAt = (x: number, z: number, from: number): number => physics.groundBelow(x, from, z, 10)?.y ?? from;
+
 // The control: a closed box round every stand spot, a block filling every band.
 if (CONTROL) {
   const block = (x: number, y: number, z: number, hx: number, hz: number, yaw: number): void => {
@@ -145,15 +148,15 @@ if (CONTROL) {
   };
   for (const b of buildings) {
     for (const zone of b.zones) {
-      // The floor under the spot, as the old engine has it (a room's floor, the park's ground).
-      const y = w.building.surfaces.sample(zone.standX, zone.standZ, zone.y);
+      // The floor under the spot (a room's floor, the park's ground).
+      const y = groundAt(zone.standX, zone.standZ, zone.y + 1);
       const half = 0.8;
       block(zone.standX + half, y, zone.standZ, 0.05, half + 0.05, 0);
       block(zone.standX - half, y, zone.standZ, 0.05, half + 0.05, 0);
       block(zone.standX, y, zone.standZ + half, half + 0.05, 0.05, 0);
       block(zone.standX, y, zone.standZ - half, half + 0.05, 0.05, 0);
     }
-    for (const band of b.bands) block(band.centreX, w.building.surfaces.sample(band.centreX, band.centreZ, band.y + 1) - 0.5, band.centreZ, band.halfAcross + 0.1, band.halfAlong + 0.1, band.yaw);
+    for (const band of b.bands) block(band.centreX, groundAt(band.centreX, band.centreZ, band.y + 1) - 0.5, band.centreZ, band.halfAcross + 0.1, band.halfAlong + 0.1, band.yaw);
   }
   physics.flush();
 }
@@ -210,9 +213,9 @@ for (const b of buildings) {
     for (const side of [0, -0.5, 0.5]) {
       const sx = b.doormat.x + (-toZ / length) * side;
       const sz = b.doormat.z + (toX / length) * side;
-      // From the old engine's own floor height there (the park's ground on the
-      // planet, the forecourt's lawn), as the game puts her on the doormat.
-      const floor = floorAt(sx, sz, w.building.surfaces.sample(sx, sz, entry.y + 3));
+      // From the floor there (the park's ground on the planet, the
+      // forecourt's lawn), as the game puts her on the doormat.
+      const floor = floorAt(sx, sz, entry.y);
       if (!Number.isFinite(floor)) {
         results.push(`${side}: no floor`);
         crossedAll = false;

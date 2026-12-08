@@ -1,13 +1,14 @@
 import { Group, Sphere, Vector3, type Object3D } from 'three';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
-import { clearsTop, type CollisionWorld, type WallCollider } from '../Collision';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { CollisionWorld } from '../Collision';
+import type { Physics, Solid } from '../../physics/Physics';
+import { groundUnder } from '../building/ground';
+import { terrainHeight } from '../terrain';
 import type { InteriorControls } from '../building/Building';
 import type { ShopStand } from '../building/shops/Shops';
 import { SpaceManager } from '../SpaceManager';
 import { isDrawn } from '../../core/drawn';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
-import { circleBoundary, GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../spaces';
 import type { OpenAreaPoint } from '../dismount';
 import type { WayOut } from '../wayOut';
@@ -46,9 +47,6 @@ import {
   buildForecourt,
   buildHallShell,
   facadeToWorld,
-  registerPlinthStep,
-  registerReptileRoofCollision,
-  registerReptileShellCollision,
   reptileEntryBand,
   reptileExitBand,
   reptileTailBase,
@@ -69,11 +67,9 @@ import {
   REPTILE_ENCLOSURE_WALL_HEIGHT,
   REPTILE_FORECOURT_ORIGIN_X,
   REPTILE_FORECOURT_ORIGIN_Z,
-  REPTILE_FORECOURT_RADIUS,
   REPTILE_HOUSE_FLOOR_Y,
   REPTILE_HOUSE_ORIGIN_X,
   REPTILE_HOUSE_ORIGIN_Z,
-  REPTILE_HOUSE_PLAY_RADIUS,
   REPTILE_SHELL_RADIUS,
   REPTILE_BANYAN_HEIGHT,
   REPTILE_HALF_X,
@@ -178,6 +174,9 @@ function reptileDoorLineHeight(): number {
 /** How far past the door band she must step before a refused door will try again, in metres. */
 const DOOR_STEP_AWAY = 1.5;
 
+/** How far over the ground the doormat is looked for from, in metres: over the paving drawn on it. */
+const DOORMAT_LOOK = 1.5;
+
 /** The exit chip and the tail-tickle chip's ids. */
 const ENTRANCE_ZONE = 'reptile-entrance';
 
@@ -189,14 +188,13 @@ export class ReptileHouse implements GameSystem {
   readonly forecourtRoot = new Group();
   /** The exterior's root in the park, when the park has a plot for it. */
   readonly parkRoot = new Group();
-  /** The exterior shell's wall colliders, chords first, so a check can remove one and go red. */
-  readonly shellSolids: readonly WallCollider[];
+  /** The exterior's solid — Sunny as drawn — so a check can take it out and go red. */
+  readonly shellSolid: Solid;
   /** The doorway frame round the hall's way out (`doorFrames.ts`). */
   readonly exitDoorFrame: PlacedDoorFrame;
 
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
   private readonly controls: InteriorControls;
-  private readonly surfaces: WalkSurfaces;
   private readonly deps: ReptileHouseDeps;
   private readonly spaces: SpaceManager;
   /**
@@ -245,20 +243,21 @@ export class ReptileHouse implements GameSystem {
   private tickle = 0;
   private lastSaid = '';
 
-  constructor(collision: CollisionWorld, controls: InteriorControls, surfaces: WalkSurfaces, deps: ReptileHouseDeps) {
-    this.collision = collision;
+  /** `_surfaces` is the old walk sampler, no longer asked: every floor here is a drawn solid (#891). */
+  constructor(collision: CollisionWorld, controls: InteriorControls, _surfaces: unknown, deps: ReptileHouseDeps) {
+    const physics = collision.physics;
+    this.physics = physics;
     this.controls = controls;
-    this.surfaces = surfaces;
     this.deps = deps;
     this.spaces = new SpaceManager(controls);
 
-    // The engine's own rule, not a copy of it: `clearsTop` is what the
-    // resolver asks, grace included, so a wall it would let a body at the
-    // apex over is a wall a child jumps into and never gets out of.
-    if (clearsTop(REPTILE_ENCLOSURE_WALL_HEIGHT, JUMP_APEX_HEIGHT)) {
+    // A body at the top of a jump has its feet at the apex: a wall no taller
+    // than that is one she jumps into the middle of. Whether a taller one
+    // holds her is measured on the built hall (`check:reptile-house`'s hop).
+    if (REPTILE_ENCLOSURE_WALL_HEIGHT <= JUMP_APEX_HEIGHT) {
       throw new Error(
-        `Reptile House: the open enclosures' ${REPTILE_ENCLOSURE_WALL_HEIGHT} m walls are cleared by a jump ` +
-          `(apex ${JUMP_APEX_HEIGHT.toFixed(2)} m plus the resolver's grace) — a child could jump in and never get out.`,
+        `Reptile House: the open enclosures' ${REPTILE_ENCLOSURE_WALL_HEIGHT} m walls are no taller than a jump's apex ` +
+          `(${JUMP_APEX_HEIGHT.toFixed(2)} m) — a child could jump in.`,
       );
     }
 
@@ -267,7 +266,7 @@ export class ReptileHouse implements GameSystem {
     this.hallRoot.position.set(REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z);
     this.hallRoot.visible = false;
     this.hallRoot.add(new ReptileLighting(0, 0).group);
-    this.exitDoorFrame = buildHallShell(this.hallRoot, collision, surfaces);
+    this.exitDoorFrame = buildHallShell(this.hallRoot, physics);
     const atlas = new SignAtlas();
     this.hearts = new SpritePuffs(this.hallRoot, 12);
     this.hallRoot.add(this.bubble.sprite);
@@ -293,7 +292,7 @@ export class ReptileHouse implements GameSystem {
     };
     // The snake pools are animals, every one of them — a body is never an
     // obstacle to seeing an animal.
-    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, collision, camera: deps.camera, seeThrough: [...adults.meshes, ...babies.meshes], room: REPTILE_HALL_ROOM });
+    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, physics, camera: deps.camera, seeThrough: [...adults.meshes, ...babies.meshes], room: REPTILE_HALL_ROOM });
     // The floor, now, if its chunk is already here — in the order it was
     // always built, before the outside; otherwise on the way in.
     this.furnishIfLoaded();
@@ -321,7 +320,7 @@ export class ReptileHouse implements GameSystem {
       deps.anchorPlots.setPlaceholderVisible('reptileHouse', false);
     } else {
       this.frame = { x: REPTILE_FORECOURT_ORIGIN_X, z: REPTILE_FORECOURT_ORIGIN_Z, yaw: 0 };
-      buildForecourt(this.forecourtRoot, collision, surfaces, REPTILE_FORECOURT_ORIGIN_X, REPTILE_FORECOURT_ORIGIN_Z, this.frame);
+      buildForecourt(this.forecourtRoot, physics, REPTILE_FORECOURT_ORIGIN_X, REPTILE_FORECOURT_ORIGIN_Z, this.frame);
       this.forecourtRoot.add(this.exterior.root);
     }
     // `REPTILE_LIPS_REACH` is what the park's doormat is placed from, so hold
@@ -338,19 +337,16 @@ export class ReptileHouse implements GameSystem {
     if (mouthReach > REPTILE_LIPS_REACH) {
       throw new Error(`ReptileHouse: the mouth reaches ${mouthReach.toFixed(2)} m, past REPTILE_LIPS_REACH ${REPTILE_LIPS_REACH} — raise it in layout.ts`);
     }
-    this.shellSolids = registerReptileShellCollision(collision, this.frame, lowDiscs, lipsReach);
     // **The building is solid as drawn** (#891): the plinth, the greenhouse
     // and its windows, the coil, Sunny's head with the mouth's bore through
     // it (the door), her tail and bell, and the sign — her own triangles, so
     // the bore stays open and the coil is somewhere a flier can land. All but
     // the tongue: it is the doormat, lying on the paving, and it wags.
-    collision.physics.solid(
+    this.shellSolid = physics.solid(
       this.exterior.root.children.filter((part) => part !== this.exterior.tongue),
       'mesh',
       'reptile house',
     );
-    registerReptileRoofCollision(collision, this.frame);
-    registerPlinthStep(surfaces, this.frame, reptileHousePlinthTop());
     atlas.applyTo(this.exterior.sign);
   }
 
@@ -425,7 +421,7 @@ export class ReptileHouse implements GameSystem {
     return this.hall?.exhibits.animalSpots() ?? [];
   }
 
-  /** Every solid the hall registered, with its collision handle — so a check can remove one and go red. */
+  /** Every solid the hall made from its drawings, by name — so a check can take one out and go red. */
   get solids(): ReptileProps['solids'] {
     return this.hall?.props.solids ?? [];
   }
@@ -496,7 +492,6 @@ export class ReptileHouse implements GameSystem {
       this.onForecourt = false;
       this.hallRoot.visible = true;
       this.forecourtRoot.visible = false;
-      this.boundToHall();
       this.spaces.holdOff();
       this.warmExhibitCamera();
     } else if (space === SPACE_REPTILE_FORECOURT) {
@@ -504,7 +499,6 @@ export class ReptileHouse implements GameSystem {
       this.onForecourt = true;
       this.hallRoot.visible = false;
       this.forecourtRoot.visible = true;
-      this.boundToForecourt();
       this.spaces.holdOff();
     }
   }
@@ -686,7 +680,6 @@ export class ReptileHouse implements GameSystem {
     this.onForecourt = false;
     this.hallRoot.visible = true;
     this.forecourtRoot.visible = false;
-    this.boundToHall();
     const x = at ? at.x : REPTILE_ARRIVAL_X;
     const z = at ? at.z : REPTILE_ARRIVAL_Z;
     const facing = ((at?.facing ?? REPTILE_ARRIVAL_FACING) * Math.PI) / 180;
@@ -734,7 +727,6 @@ export class ReptileHouse implements GameSystem {
     this.bubble.setText(null);
     const out = this.wayOut();
     if (out) {
-      this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
       player.teleportTo(out.x, out.y, out.z, out.facing);
       return;
     }
@@ -753,7 +745,7 @@ export class ReptileHouse implements GameSystem {
     // forecourt, a space of its own, which is not a way out of anything.
     if (!this.deps.plot) return null;
     const mat = this.doormat;
-    return { x: mat.x, y: this.surfaces.sample(mat.x, mat.z, 3), z: mat.z, facing: this.frame.yaw };
+    return { x: mat.x, y: this.outsideGround(mat.x, mat.z), z: mat.z, facing: this.frame.yaw };
   }
 
   /**
@@ -778,13 +770,11 @@ export class ReptileHouse implements GameSystem {
     this.hallRoot.visible = false;
     const mat = this.doormat;
     if (this.deps.plot) {
-      this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-      player.teleportTo(mat.x, this.surfaces.sample(mat.x, mat.z, 3), mat.z, facing);
+      player.teleportTo(mat.x, this.outsideGround(mat.x, mat.z), mat.z, facing);
       return;
     }
     this.onForecourt = true;
     this.forecourtRoot.visible = true;
-    this.boundToForecourt();
     player.teleportTo(mat.x, REPTILE_HOUSE_FLOOR_Y, mat.z, facing);
   }
 
@@ -801,12 +791,19 @@ export class ReptileHouse implements GameSystem {
     );
   }
 
-  private boundToHall(): void {
-    this.collision.setPlayBounds(circleBoundary(REPTILE_HOUSE_PLAY_RADIUS, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z));
+  /**
+   * The ground outside the door at `(x, z)`, asked of the physics world when
+   * she is put there: in the park, whatever is drawn under the doormat (the
+   * paving, the ground); on the forecourt, its lawn.
+   */
+  private outsideGround(x: number, z: number): number {
+    if (!this.deps.plot) return REPTILE_HOUSE_FLOOR_Y;
+    return groundUnder(this.physics, x, z, terrainHeight(x, z) + DOORMAT_LOOK);
   }
 
-  private boundToForecourt(): void {
-    this.collision.setPlayBounds(circleBoundary(REPTILE_FORECOURT_RADIUS, REPTILE_FORECOURT_ORIGIN_X, REPTILE_FORECOURT_ORIGIN_Z));
+  /** Where the outside's zones are labelled from: the ground in the park, the lawn on the forecourt. Asked before anything is solid, so never of the physics world. */
+  private outsideLevel(x: number, z: number): number {
+    return this.deps.plot ? terrainHeight(x, z) : REPTILE_HOUSE_FLOOR_Y;
   }
 
   /**
@@ -827,7 +824,7 @@ export class ReptileHouse implements GameSystem {
       id: ENTRANCE_ZONE,
       label: 'Reptile House',
       x: this.frame.x,
-      y: this.surfaces.sample(this.frame.x, this.frame.z, 3),
+      y: this.outsideLevel(this.frame.x, this.frame.z),
       z: this.frame.z,
       pickRadius,
       standX: band.centreX,
@@ -844,7 +841,7 @@ export class ReptileHouse implements GameSystem {
         id: 'reptile-tail',
         label: "Sunny's tail",
         x: base.x,
-        y: this.surfaces.sample(base.x, base.z, 3) + 1,
+        y: this.outsideLevel(base.x, base.z) + 1,
         z: base.z,
         pickRadius: 2.2,
         standX: stand.x,
@@ -883,7 +880,7 @@ export class ReptileHouse implements GameSystem {
   private furnishIfLoaded(): void {
     const module = REPTILE_HALL.loaded;
     if (this.hall || !module) return;
-    this.hall = this.collision.ownedBy('reptile house', () => module.furnishReptileHall(this.collision, this.controls, this.hallContext));
+    this.hall = this.physics.ownedBy('reptile house', () => module.furnishReptileHall(this.physics, this.controls, this.hallContext));
     if (this.player) this.hall.ride.attachPlayer(this.player);
   }
 
