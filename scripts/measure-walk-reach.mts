@@ -11,11 +11,11 @@
  * node --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-walk-reach.mts
  * ```
  *
- * It drives the shared `SimPlayer` (the same copy of `Player.update` the
- * deck-fallthrough harness uses) at a sprint, at every frame rate that harness
- * sweeps and 16 start phases, across every bridge, every station platform and
- * the castle's facade steps, on 16 bearings each. Every sub-step's ground
- * sample is intercepted and judged twice:
+ * It drives a `SamplerWalker` — a point that follows the sampler the way every
+ * *sampler-driven* walker does (the nav lattice, the parade, the NPCs) — at a
+ * sprint, at five frame rates and 16 start phases, across every bridge, every
+ * station platform and the castle's facade steps, on 16 bearings each. Every
+ * sub-step's ground sample is intercepted and judged twice:
  *
  * - **world demand**: `surface.y - reference.y`, what the shipped reach counts;
  * - **radial demand**: the surface point's distance from the planet's centre
@@ -28,17 +28,33 @@
  * stride the two measures disagree on, and the margin left on each.
  *
  * Only outdoors: indoors up is `+Y` and the two measures are identical.
+ *
+ * ### What changed with #891, and what this no longer says
+ *
+ * It used to drive `scripts/playerSim.mts`'s `SimPlayer`, a hand copy of
+ * `Player.update`, so "a sprinting child keeps her footing" was a statement
+ * about her. **She no longer reads `WalkSurfaces.sample` at all**: her body
+ * stands on the physics world (`CharacterBody`), and `playerSim.mts` is gone.
+ * What still asks the sampler is the nav lattice, the parade and the NPCs, so
+ * that is what is measured: the sampler's own step-up rule, asked at the
+ * strides a body that long would ask it at (`CollisionWorld.maxSafeStep`, the
+ * piece length the old simulator rode), by a walker that does nothing but
+ * follow it. Whether *she* climbs a bridge is `check:solids`' and
+ * `check:exits`' question, asked of her real body.
  */
 import './headless-canvas.mjs';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { CollisionWorld } from '../src/world/Collision.ts';
+import { carryReference } from '../src/world/building/surfaces.ts';
 import { circleBoundary } from '../src/world/boundary.ts';
-import { SimPlayer } from './playerSim.mts';
 import {
   BUILDING_STEP_UP,
   GROUND_SPHERE_RADIUS,
   MAX_FRAME_DELTA,
+  PLAYER_ACCELERATION,
+  PLAYER_MAX_SPEED,
   PLAYER_RADIUS,
+  PLAYER_SPRINT_MULTIPLIER,
   SPRINT_PEAK_GRADE_BUDGET,
 } from '../src/core/constants.ts';
 import {
@@ -205,6 +221,62 @@ function collisionWorld(): CollisionWorld {
   return collision;
 }
 
+/**
+ * The old `SimPlayer`'s sampler half and nothing else: a point that sprints
+ * along a bearing and, in pieces no longer than a body of her width may move in
+ * (`maxSafeStep`), asks the sampler for the surface from the height it last
+ * stood at, carried to the new column at the same distance from the planet's
+ * centre (`carryReference`). It follows whatever the sampler says — up, down,
+ * or onto the bare ground when a climb is refused — which is exactly what the
+ * lattice's walkers do.
+ */
+class SamplerWalker {
+  readonly position = { x: 0, z: 0 };
+  /** The surface it stands on: the last piece's answer. */
+  groundHeight = 0;
+  /** Last frame's sampled ground under its feet (same number; kept for the synthetic ramp's reading). */
+  groundY = 0;
+  private speed = 0;
+  private readonly piece = collisionWorld().maxSafeStep(PLAYER_RADIUS);
+  private readonly ground: (x: number, z: number, y: number) => number;
+
+  constructor(ground: (x: number, z: number, y: number) => number) {
+    this.ground = ground;
+  }
+
+  placeOnGround(x: number, z: number): void {
+    const y = this.ground(x, z, Infinity);
+    this.position.x = x;
+    this.position.z = z;
+    this.groundHeight = y;
+    this.groundY = y;
+    this.speed = 0;
+  }
+
+  /** One frame of sprint along (dirX, dirZ), unit length. */
+  step(dt: number, dirX: number, dirZ: number): void {
+    this.speed = Math.min(PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER, this.speed + PLAYER_ACCELERATION * dt);
+    const distance = this.speed * dt;
+    const pieces = Math.max(1, Math.ceil(distance / this.piece));
+    let reference = this.groundHeight;
+    let fromX = this.position.x;
+    let fromZ = this.position.z;
+    for (let i = 1; i <= pieces; i += 1) {
+      const t = (distance * i) / pieces;
+      const x = this.position.x + dirX * t;
+      const z = this.position.z + dirZ * t;
+      reference = carryReference(fromX, fromZ, reference, x, z);
+      reference = this.ground(x, z, reference);
+      fromX = x;
+      fromZ = z;
+    }
+    this.position.x += dirX * distance;
+    this.position.z += dirZ * distance;
+    this.groundHeight = reference;
+    this.groundY = reference;
+  }
+}
+
 interface Tally {
   /** Sub-steps climbing a continuous surface (a ramp, a hump, a hillside). */
   ramps: number;
@@ -305,13 +377,13 @@ for (const site of sites) {
           last = { x, z, y: answer };
           return answer;
         };
-        const player = new SimPlayer(collisionWorld(), { ground });
+        const player = new SamplerWalker(ground);
         const offset = phase * 0.925;
         player.placeOnGround(site.x - dx * (site.halfRun + offset), site.z - dz * (site.halfRun + offset));
         last = null;
         const frames = Math.ceil((2 * site.halfRun) / (5.5 * delta));
         for (let f = 0; f < frames; f += 1) {
-          player.step(delta, dx, dz, true);
+          player.step(delta, dx, dz);
           last = { x: player.position.x, z: player.position.z, y: player.groundHeight };
         }
       }
@@ -361,7 +433,7 @@ console.log(`  radially over-tall steps the sampler admitted: ${admissions}\n`);
 // deck whose **local** grade is exactly `g` (its distance from the planet's
 // centre rises `g` metres per metre of ground), `DECK_LIFT` over the sphere,
 // laid along the -x axis and climbing towards the park, registered with a real
-// `WalkSurfaces`, and sprinted up and down by the same `SimPlayer`.
+// `WalkSurfaces`, and sprinted up and down by the same `SamplerWalker`.
 
 const DECK_LIFT = 6;
 const DECK_LENGTH = 20;
@@ -398,14 +470,14 @@ function syntheticLosses(far: number, grade: number, inward: boolean): { lost: n
   for (const delta of DELTAS) {
     for (const phase of PHASES) {
       runs += 1;
-      const player = new SimPlayer(collisionWorld(), { ground: (x, z, y) => walk.sample(x, z, y) });
+      const player = new SamplerWalker((x, z, y) => walk.sample(x, z, y));
       const offset = phase * 0.925 + 0.05;
       const startX = inward ? Math.min(xFar, xNear) + offset : Math.max(xFar, xNear) - offset;
       player.placeOnGround(startX, 0);
       const dir = inward ? 1 : -1;
       const frames = Math.ceil((DECK_LENGTH * 1.2) / (5.5 * delta));
       for (let f = 0; f < frames; f += 1) {
-        player.step(delta, dir, 0, true);
+        player.step(delta, dir, 0);
         const { x, z } = player.position;
         if (!covers(x, z)) break;
         const deck = deckY(far, grade, x, z);
