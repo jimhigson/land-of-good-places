@@ -407,8 +407,10 @@ for (let k = 0; k < 24; k += 1) {
   for (const out of [0.9, 1.4, 2]) {
     if (CONTROL === 'sensor') {
       if (out !== 0.9) continue;
+      // flat-ok: the reptile hall is a flat space off the sphere, up is +Y
       her.place(middle.x, box.min.y, middle.z);
     } else {
+      // flat-ok: the reptile hall is a flat space off the sphere, up is +Y
       const spot = her.standingSpot(middle.x + Math.sin(a) * out, box.min.y + 0.5, middle.z + Math.cos(a) * out, 0.3);
       if (!spot) continue;
       // First, with the head still: could she walk away from here at all?

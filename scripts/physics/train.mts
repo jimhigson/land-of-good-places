@@ -115,6 +115,7 @@ for (const [index, car] of train.cars.entries()) {
         const standingOn = body.ground ? physics.infoOf(body.ground)?.what : undefined;
         if (VERBOSE) {
           const local = car.root.worldToLocal(body.feet.clone());
+          // flat-ok: the car's height in its own frame (`extentOf`), reported, not measured against
           console.log(`  ${name} ${along.toFixed(2)} ${side > 0 ? '+x' : '-x'} ${jump ? 'jump' : 'walk'}: ended at local (${local.x.toFixed(2)}, ${local.y.toFixed(2)}, ${local.z.toFixed(2)}) on ${standingOn ?? 'nothing'}${inside ? ', INSIDE A CAR on the way' : ''}; touched ${[...touched].filter((w) => w !== 'ground').join(', ') || 'nothing'}; car ${halfW.toFixed(2)} m half-wide, ${e.max.y.toFixed(2)} m tall`);
         }
         tries += 1;
@@ -152,6 +153,7 @@ for (let t = 0, elapsed = 0; t < 30; t += DT, elapsed += DT) {
   for (const [car, moving] of movers) {
     const drawn = car.root.getWorldPosition(new Vector3());
     const p = moving.translation();
+    // flat-ok: a full 3-D distance between two points, no height in it
     worst = Math.max(worst, Math.hypot(p.x - drawn.x, p.y - drawn.y, p.z - drawn.z));
   }
   const now = train.locomotive.root.getWorldPosition(new Vector3());
