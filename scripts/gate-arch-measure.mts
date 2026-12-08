@@ -1,12 +1,12 @@
 /**
  * **What the park's front gate actually is, read off a built scene.**
  *
- * One owner, because two things ask: `test/procgen/parkFacts.ts` (feeding
- * `theParkGateArchStandsOverItsGateway`, which CI blocks the merge on) and
- * `scripts/probe-gate-pool.mts` (the same clauses across the sixteen pool
- * seeds). They used to carry the same traversal and the same box arithmetic
- * twice, which is the disease CLAUDE.md names first: a comment promising two
- * numbers agree is not a mechanism.
+ * One owner, because more than one thing may ask: `test/procgen/parkFacts.ts`
+ * (feeding `theParkGateArchStandsOverItsGateway`, which CI blocks the merge
+ * on) is the one that does today. It used to share the traversal and the box
+ * arithmetic with a second script, each carrying its own copy, which is the
+ * disease CLAUDE.md names first: a comment promising two numbers agree is not
+ * a mechanism.
  *
  * Only `three` is imported here, deliberately — this must be safe for the
  * invariant suite to pull in, which rules out anything that reads the seed at
@@ -89,7 +89,7 @@ export interface GateArchMeasurement {
    * headroom.
    *
    * It used to be computed by each caller as `lowestOverheadY − groundY`, in
-   * `test/procgen/parkFacts.ts` and again in `scripts/probe-gate-pool.mts` —
+   * `test/procgen/parkFacts.ts` and again in a sibling script —
    * two definitions of one thing kept in step by hand, and **both** wrong on
    * the sphere, because a difference of world `y` is not a height anywhere but
    * the exact middle of the park. It is an altitude difference now: two radii
