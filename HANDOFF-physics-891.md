@@ -61,6 +61,16 @@ slice (her walking on Rapier), and its preview grows at each milestone.
 - **Auto-hop is not on the body.** Most games do not hop walls for you; a
   tap route across a wall stops at it. Step 4's nav lattice decides routes;
   ask Jim only if it shows up as a problem.
+- **A character controller costs ~42 µs a body a frame on the real ground**
+  (Node, M-series; `scripts/physics/crowd-cost.mts`): 30 bodies 1.25 ms. On
+  a plane it is 8.5 µs, so the cost is sweeping against the terrain's
+  triangles. Not the trimesh flags (FIX_INTERNAL_EDGES: same), not step-up
+  or snap (same without either), and a height grid is *slower* (63 µs at
+  1 m cells, 116 µs at 0.5 m). So **the player gets a controller; the crowd
+  and the pets do not**: like most games, they walk their routes (the nav
+  lattice) and each has a solid capsule posed where it is, which she bumps
+  into and which moves her out of its way when it walks into her
+  (`movingSolid`; ~1 µs a body).
 - Room leashes (`Collision.setPlayBounds`) do nothing on the body: walls
   hold her in a room. The camera still reads `playBounds` for its own leash.
 
