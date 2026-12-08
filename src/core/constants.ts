@@ -1333,34 +1333,6 @@ export const MAX_FRAME_DELTA = 1 / 12;
  */
 export const PLAYER_LONGEST_STEP = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * MAX_FRAME_DELTA;
 
-/**
- * Half-life, in seconds, of the exponential damp `Player.update` runs the
- * character's height through so walking the gentle hills is not jittery.
- *
- * **It used to decide how steep a slope the game could have. Since #358 it does
- * not, and that is the point of the fix.** `Player.update` handed
- * `this.position.y` — the *damped, lagging* height — to the ground sampler, and
- * `WalkSurfaces.sample` will not return a surface more than
- * {@link BUILDING_STEP_UP} above what it is asked from. Climbing steadily the
- * damp never catches up: it keeps `2^(-dt / this)` of the gap each frame, so at
- * a clamped {@link MAX_FRAME_DELTA} the lag settled at 0.309x the per-frame
- * climb, and a sprinting child had to clear her own climb *plus* that lag — a
- * third of her step-up allowance spent on a smoothing filter.
- *
- * `Player` now keeps `groundHeight`, the surface she is actually standing on,
- * and asks the sampler from **that**. This half-life is once again only what it
- * says it is: how smoothly she is *drawn*, and it is no longer read by anything
- * that decides what the park may build — {@link SPRINT_PEAK_GRADE_BUDGET} was
- * a `Math.pow` away from this number until #358 and is now a frozen literal,
- * precisely so that changing this cannot re-plan a bridge behind your back.
- *
- * **It is still a feel change on a physics value, so measure it.** A longer
- * half-life makes her height lag further behind the ground, which is visible on
- * the steep bits and shows up in `npm run check:deck-fallthrough` as a changed
- * `true-surface reference only` row — that row is the one that still depends on
- * this. The ceiling of the shipping configuration does not.
- */
-export const PLAYER_HEIGHT_DAMP_HALF_LIFE = 0.04;
 
 /**
  * Drop further than this below the surface under your feet and you start
@@ -1435,15 +1407,16 @@ export const FALL_THRESHOLD = 0.5;
  * It used to be computed live:
  *
  * ```ts
- * const retention = Math.pow(2, -MAX_FRAME_DELTA / PLAYER_HEIGHT_DAMP_HALF_LIFE);
+ * const retention = Math.pow(2, -MAX_FRAME_DELTA / PLAYER_HEIGHT_DAMP_HALF_LIFE); // 0.04 s
  * const lag = retention / (1 - retention);
  * return BUILDING_STEP_UP / (1 + lag) / PLAYER_LONGEST_STEP;
  * ```
  *
  * That arithmetic is **obsolete** — it models one ground sample per frame taken
  * from the damped height, and #358 made both halves of that untrue. Left live,
- * it was worse than merely wrong: it meant {@link PLAYER_HEIGHT_DAMP_HALF_LIFE},
- * a number whose entire remaining job is how smoothly the character is *drawn*,
+ * it was worse than merely wrong: it meant `PLAYER_HEIGHT_DAMP_HALF_LIFE` (the
+ * old movement's height smoothing, deleted with it in #891), a number whose
+ * entire remaining job was how smoothly the character was *drawn*,
  * still silently sized every ramp in the park. Nudging it from 0.04 to 0.06 for
  * feel would have moved this budget to 0.414 and `MAX_RAMP_GRADIENT` to 0.311,
  * re-planning every bridge on every seed as a side effect of an animation
