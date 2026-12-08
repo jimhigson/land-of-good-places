@@ -746,9 +746,11 @@ export class ParadeMember {
       _wanted.copy(this.position);
       smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'x');
       smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'z');
-      body.walk((_wanted.x - this.position.x) / dt, (_wanted.z - this.position.z) / dt, dt);
+      const vx = (_wanted.x - this.position.x) / dt;
+      const vz = (_wanted.z - this.position.z) / dt;
+      body.walk(vx, vz, dt);
       this.position.copy(body.feet);
-      body.walkedOver(this.velocity);
+      body.walkedOver(this.velocity, Math.hypot(vx, vz));
     } else {
       // Flying with her, poofing out, or with no world to walk in: the spring
       // alone. Height is followed hard rather than sprung: a toy that lags in Y

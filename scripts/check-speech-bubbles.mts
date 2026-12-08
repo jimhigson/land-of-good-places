@@ -670,6 +670,7 @@ for (let frame = 0; frame < FRAMES; frame += 1) {
   // was taken from somewhere the game never stands.
   camera.update(context, playerPosition, playerVelocity);
   quietly(() => world.update(context));
+  world.physics.step(context.dt);
   // The set-once probes say where they want to be, then the one owner of what
   // is drawn decides — `Game.tick`'s last step before the render.
   for (const probe of probes) probe.bubble.updateScreenSize(camera);

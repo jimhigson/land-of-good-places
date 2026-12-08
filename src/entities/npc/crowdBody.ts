@@ -76,12 +76,17 @@ export class CrowdBody {
    * frame's walk, the plain x and z lost a fifth of the speed a frame at
    * 120 m out (`check:npc-hop`: an outward walk covered 0.70 of what it was
    * asked).
+   *
+   * Never faster than `asked`, the walk it was given: a move that met
+   * something walks less, but a step up a kerb carries the body forward onto
+   * its top in one frame, and that lift is not speed it chose — read back, it
+   * flung a child off a kerb at 13 m/s (`check:jitter`, 8 Dec 2026).
    */
-  walkedOver(out: Vector3): Vector3 {
+  walkedOver(out: Vector3, asked: number): Vector3 {
     const v = this.body.velocity;
     const up = this.body.up;
     const along = v.x * up.x + v.y * up.y + v.z * up.z;
-    const speed = Math.hypot(v.x - up.x * along, v.y - up.y * along, v.z - up.z * along);
+    const speed = Math.min(asked, Math.hypot(v.x - up.x * along, v.y - up.y * along, v.z - up.z * along));
     const plan = Math.hypot(v.x, v.z);
     if (plan < 1e-9) return out.set(0, 0, 0);
     return out.set((v.x / plan) * speed, 0, (v.z / plan) * speed);

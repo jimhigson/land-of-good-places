@@ -16,7 +16,8 @@
  * The check is a measurement of the **real** park, in the spirit of
  * `check-park.mts` and `measure-hop-clearance.mts`: the actual `World`, built
  * headlessly by `park-harness.mts`, driven through `World.update` at a fixed
- * 60 Hz with the real train, the real collision world and the real crowd.
+ * 60 Hz with the real train, the real physics world (stepped after every
+ * frame, as `Game.tick` steps it) and the real crowd.
  * Nothing here models anything.
  *
  * ## The two bounds
@@ -26,11 +27,18 @@
  * teleport into a seat several metres away, is not mistaken for a fault.
  *
  * 1. **{@link MAX_OWN_STEP}** — how far a child may move themselves in one
- *    frame. Walking is 4.25 cm at 60 Hz (`NPC_WALK_SPEED * dt`); the only
- *    other legitimate mover is `NpcSystem.separate`, which relaxes an overlap
- *    by at most half of it and so cannot exceed `NPC_RADIUS`.
+ *    frame. Walking is 4.25 cm at 60 Hz (`NPC_WALK_SPEED * dt`); the other
+ *    legitimate movers are her body's: stepping up a kerb, and being pushed
+ *    out of the way of something that moved into her
+ *    (`CharacterBody.afterStep`). Let go somewhere she does not fit (off the
+ *    train, out of a tree, off the bus), she is walked out at 3 m/s
+ *    (`NpcCharacter.comeBack`), never put there in a frame: put there, she
+ *    jumped 1.004 m stepping off the train at Sunny Side (8 Dec 2026).
  * 2. **{@link MAX_SPEED}** — the fastest a child may ever be going.
- *    `NPC_WALK_SPEED * RUN_INTENT` = 4.46 m/s is flat out. This is the sharper
+ *    `NPC_WALK_SPEED * RUN_INTENT` = 4.46 m/s is flat out, stepping aside
+ *    included. Proved red on the physics port (8 Dec 2026): with a step up a
+ *    kerb read back as walking speed, Hugo left a kerb at 13.25 m/s
+ *    (frame 586, seed default). This is the sharper
  *    of the two: the bug's whole signature was `velocity` ratcheting upwards
  *    frame after frame, because `move()`'s "trust the resolved position"
  *    rewrite banked somebody else's write as speed the child had asked for.
@@ -175,6 +183,7 @@ for (let frame = 0; frame < FRAMES; frame += 1) {
   // The park says things as it runs (a driver giving up on a walk, say). None
   // of it is this checker's finding, so it is collected rather than scrolled.
   quietly(() => world.update(context));
+  world.physics.step(context.dt);
 
   for (let i = 0; i < characters.length; i += 1) {
     const character = characters[i]!;

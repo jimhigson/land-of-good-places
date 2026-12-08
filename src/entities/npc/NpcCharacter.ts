@@ -9,7 +9,7 @@ import type { CollisionWorld } from '../../world/Collision';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
 import type { Expression } from '../../art/style/faces';
-import { createIntent, clearIntent, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
+import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
 import { CrowdBody } from './crowdBody';
@@ -60,6 +60,19 @@ import { NPC_RADIUS } from '../../core/constants';
 
 const NPC_JUMP_SPEED = 4.6;
 
+/** The fastest a child goes, walking, running or stepping aside: flat out, metres a second. */
+const FLAT_OUT = NPC_WALK_SPEED * RUN_INTENT;
+
+/**
+ * **How fast a child let go somewhere she does not fit is walked out to where
+ * she does**, metres a second (`NpcCharacter.comeBack`): the 3 m/s the
+ * collision world always eased anything out of anything else at.
+ */
+const ESCORT_SPEED = 3;
+
+/** How far from where she is let go a floor she fits on is looked for, metres. */
+const BACK_REACH = 2;
+
 /** How far over a rider's feet the carriage floor under her is looked for from, metres. */
 const RIDER_LOOK_UP = 0.6;
 
@@ -92,6 +105,9 @@ export class NpcCharacter {
   private gait = 0;
   /** Her height when she last left the ground, for the knees' tuck in a hop. */
   private takeoffY = 0;
+  /** Being walked out to {@link escortTo}, where she fits, her body out of the world meanwhile (`comeBack`). */
+  private escorting = false;
+  private readonly escortTo = new Vector3();
   private expression: Expression = 'neutral';
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
@@ -272,15 +288,38 @@ export class NpcCharacter {
   /** Gives the character back to the wander driver, standing wherever it now is. */
   endClimb(): void {
     this.climbingFlag = false;
-    this.bodyBack();
   }
 
-  /** Her body back in the world, put down where she now is. */
-  private bodyBack(): void {
-    if (this.body.enabled) return;
+  /**
+   * **Her body back in the world**, once nothing holds her: on the floor she
+   * fits on nearest where she was let go (`Physics.standingSpot`). Let go
+   * somewhere she does not fit — between a carriage's seat backs, half in a
+   * tree's trunk, in a bus seat's neighbour — she is walked out to that spot
+   * first ({@link ESCORT_SPEED}), her body out of the world until she gets
+   * there, rather than put there in a frame: a child is never seen to jump.
+   */
+  private comeBack(dt: number): void {
+    if (!this.escorting) {
+      const spot = this.body.physics.standingSpot(this.body.shape, this.position.x, this.position.y, this.position.z, BACK_REACH);
+      if (!spot) {
+        // Nowhere she fits: back where she is, to fall or be pushed from there.
+        this.body.setEnabled(true);
+        this.body.hold(this.position.x, this.position.y, this.position.z);
+        return;
+      }
+      this.escortTo.set(spot.x, spot.y, spot.z);
+      this.escorting = true;
+    }
+    const away = this.position.distanceTo(this.escortTo);
+    const most = ESCORT_SPEED * dt;
+    if (away > most) {
+      this.position.lerp(this.escortTo, most / away);
+      this.avatar.rig.root.position.copy(this.position);
+      return;
+    }
+    this.escorting = false;
     this.body.setEnabled(true);
-    this.position.copy(this.body.putDown(this.position.x, this.position.y, this.position.z));
-    this.previousPosition.copy(this.position);
+    this.position.copy(this.body.putDown(this.escortTo.x, this.escortTo.y, this.escortTo.z));
     this.avatar.rig.root.position.copy(this.position);
   }
 
@@ -336,10 +375,8 @@ export class NpcCharacter {
     // body is put down on the nearest floor she fits on (`CrowdBody.putDown`),
     // and her walk is set below from the script's pace, never read back from
     // that put-down.
-    this.body.setEnabled(true);
-    this.position.copy(this.body.putDown(this.position.x, this.position.y, this.position.z));
-    this.previousPosition.copy(this.position);
-    this.avatar.rig.root.position.copy(this.position);
+    // Out of the world until she is stood somewhere she fits (`comeBack`).
+    this.body.setEnabled(false);
     // Not zeroed: she is mid-stride walking into the park, and dropping the
     // velocity here is what would make her stop dead the instant the cutscene
     // ends — a visible hitch exactly when the player takes over.
@@ -413,12 +450,11 @@ export class NpcCharacter {
     this.standUp();
   }
 
-  /** Off her seat: her body stood on the floor nearest it. */
+  /** Off her seat: her body out of the world until she is stood on the floor nearest it (`comeBack`). */
   private standUp(): void {
     if (!this.seatedFlag) return;
     this.seatedFlag = false;
-    this.position.copy(this.body.putDown(this.position.x, this.position.y, this.position.z));
-    this.avatar.rig.root.position.copy(this.position);
+    this.body.setEnabled(false);
   }
 
   /** A hop onto her seat or off it under way ({@link beginSeated}, {@link endSeated}). */
@@ -522,10 +558,15 @@ export class NpcCharacter {
     );
 
     // Her body is in the world unless she is up a tree or riding the train
-    // (whose seats are solid round her); coming back, it is put down where she
-    // is. Held by a script or sat on a cushion, it is solid where she is drawn.
-    if (this.climbingFlag || this.carriedFlag) this.body.setEnabled(false);
-    else this.bodyBack();
+    // (whose seats are solid round her); coming back, she is stood where she
+    // fits (`comeBack`). Held by a script or sat on a cushion, it is solid
+    // where she is drawn.
+    if (this.climbingFlag || this.carriedFlag) {
+      this.body.setEnabled(false);
+      this.escorting = false;
+    } else if (!this.body.enabled && !this.scriptedFlag && !this.seatedFlag) {
+      this.comeBack(dt);
+    }
 
     // While a climb owns the pose, `setClimbPose` is doing the positioning —
     // running `move()` too would immediately drag the character back down to
@@ -555,6 +596,9 @@ export class NpcCharacter {
       this.body.hold(this.position.x, this.position.y, this.position.z);
     } else if (this.carriedFlag) {
       this.rideAlong(dt);
+    } else if (this.escorting) {
+      // Walked out to where she fits; her legs wind down meanwhile.
+      this.gait = damp(this.gait, 0, 0.07, dt);
     } else {
       this.move(dt);
     }
@@ -576,7 +620,7 @@ export class NpcCharacter {
    * the one who walks round (`NpcSystem.stepAside`).
    */
   get fixed(): boolean {
-    return this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.holdsGround;
+    return this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting || this.holdsGround;
   }
 
   /**
@@ -652,8 +696,11 @@ export class NpcCharacter {
     } else {
       this.desiredVelocity.set(0, 0, 0);
     }
+    // Stepping aside is walking, and nobody walks faster than she can run.
     this.desiredVelocity.add(this.aside);
     this.aside.set(0, 0, 0);
+    const wanted = Math.hypot(this.desiredVelocity.x, this.desiredVelocity.z);
+    if (wanted > FLAT_OUT) this.desiredVelocity.multiplyScalar(FLAT_OUT / wanted);
 
     const asking = intentLength > 1e-4 || this.desiredVelocity.lengthSq() > 1e-8;
     const rate = asking ? NPC_ACCELERATION : NPC_DECELERATION;
@@ -661,11 +708,12 @@ export class NpcCharacter {
 
     this.previousPosition.copy(this.position);
     const wasAirborne = this.body.airborne;
+    const asked = Math.hypot(this.velocity.x, this.velocity.z);
     this.body.walk(this.velocity.x, this.velocity.z, dt, this.intent.hop ? NPC_JUMP_SPEED : 0);
     if (!wasAirborne && this.body.airborne) this.takeoffY = this.previousPosition.y;
     this.position.copy(this.body.feet);
     // What the move actually carried her, along the ground.
-    this.body.walkedOver(this.velocity);
+    this.body.walkedOver(this.velocity, asked);
 
     // --- facing ---------------------------------------------------------
     const planarSpeed = Math.hypot(this.velocity.x, this.velocity.z);
