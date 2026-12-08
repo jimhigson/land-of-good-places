@@ -1,980 +1,932 @@
 /**
- * **Where can she get to, jumping included?** — the reachability instrument
- * behind `check:solids` and its census (HANDOFF-engine-solids.md).
+ * **Where can she get to, jumping included — and can she always get back?**
+ * The reachability instrument behind `check:solids`' census, on her body
+ * (#891: the physics port).
  *
- * Walking is her own lattice's question (`playerLattice.ts`: the ground, and
- * every solid within a step of it, which she climbs as a deck). Jumping is
- * asked of **her own movement**: `scripts/playerSim.mts`'s copy of
- * `Player.update`, driving the real `CollisionWorld` and the real ground
- * sampler, run up to a solid at a sprint and hopping — so a top counts as
- * reached only when a simulated child actually ended up standing on it, never
- * because a formula said her apex was high enough. That is the lesson the
- * repo paid for twice: a flood fill that agrees with you for the wrong reason
- * is worse than none (CLAUDE.md), and a jump is exactly the place a formula
- * would.
+ * Everything is asked of the physics world the game runs on, and of nothing
+ * else: no old collision engine, no walk sampler, no lattice.
  *
- * Then she walks off what she reached: every edge of every top she stood on
- * is a place she can drop to, and a drop onto ground her lattice cannot walk
- * to from where she started is a **region** — the inside of an enclosure, the
- * far side of a fence, a roof's neighbour — flooded in its turn, and searched
- * for more tops. Repeated until nothing new turns up: chains of jumps, falls
- * and climbs included.
+ * - **Walking** is a flood over a half-metre grid ({@link Flood}): from where
+ *   she stands, the next cell is where her body (`PLAYER_RADIUS`,
+ *   `KID_HEIGHT`) comes to rest there — dropped onto the floor from a step up
+ *   (`BUILDING_STEP_UP`, the step her character controller climbs), or from
+ *   level with her feet (so a lintel over a doorway does not shut it), and
+ *   only if it fits standing there (`Physics.standsClear`). Walking down is
+ *   any drop; walking up is never more than the step. A wall thinner than a
+ *   cell still blocks: her body is 1.24 m round, so a cell either side of a
+ *   10 cm fence is a cell she does not fit in.
+ *
+ *   The flood is directed — a drop is one way — and every edge is kept, so
+ *   **home** ({@link Census.home}) is the ground she can walk to from the
+ *   start *and walk back from*. Everything else she reaches is somewhere she
+ *   must be shown to get back from.
+ * - **Jumping** is asked of **the real `Player`**, on her body, frame by
+ *   frame with the world stepped as `Game.tick` steps it ({@link Girl}, over
+ *   `scripts/realPlayer.mts`): run at a place and press jump, and a place
+ *   counts as reached only where she actually came down. Where to try is
+ *   found from the flood's edge: every cell she walks to with something she
+ *   cannot walk onto beside it is a place to jump from, and every spot within
+ *   a jump's height and a few metres beyond, where her body fits and the
+ *   flood has not been, is a place to jump to. The formula picks where to
+ *   try; only her body says yes. (CLAUDE.md: a flood that agrees with you for
+ *   the wrong reason is worse than none — and a jump is exactly where a
+ *   formula would.)
+ *
+ * Every landing is asked whether her body ended inside anything: the
+ * character controller never puts her there, and that is the claim measured
+ * ({@link Census.inside}).
  */
-import { Vector3 } from 'three';
-import { JUMP_CLEARANCE_GRACE, type CollisionWorld, type SolidView } from '../../src/world/Collision.ts';
-import type { NavGrid } from '../../src/world/NavGrid.ts';
-import { PLAYER_RADIUS, BUILDING_STEP_UP } from '../../src/core/constants.ts';
-import { SimPlayer, playerHopProbe, type SimOptions } from '../playerSim.mts';
-import { stepCeilingAt } from '../../src/world/building/stepReach.ts';
-import { WEDGE_DEPTH, solidStepCeiling, standingHeight, wedgeDepth } from '../../src/world/standing.ts';
+import { Quaternion, Vector3 } from 'three';
+import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import type { CollisionWorld } from '../../src/world/Collision.ts';
+import { PEOPLE_GROUPS, type Collider, type Physics } from '../../src/physics/Physics.ts';
+import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
+import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { upFor } from '../../src/world/up.ts';
+import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
+import { localToWorld } from '../../src/world/spaceOrigins.ts';
+import { terrainHeight } from '../../src/world/terrain.ts';
+import { RealPlayer } from '../realPlayer.mts';
 
-export type Sampler = (x: number, z: number, y: number) => number;
+/** Her body, as the physics knows it. */
+export const HER = { radius: PLAYER_RADIUS, height: KID_HEIGHT } as const;
+/** Questions about where she fits: past the people, who move, and past her own body. */
+const PAST_PEOPLE = { people: false } as const;
 
-/**
- * How long after her last landing a jump or a drop is asked where it ended,
- * seconds: long enough for the pushes out of whatever she came down against
- * to have had their way — a crack she does not fit holds her far longer.
- */
-const SETTLE_SECONDS = 1.2;
-
-/** A place she stood: where, at what height, and how she got there. */
 export interface Stand {
   readonly x: number;
-  readonly z: number;
   readonly y: number;
+  readonly z: number;
 }
 
-/** A solid whose top she reached, and the first way she was found to get there. */
-export interface ReachedTop {
-  readonly solid: SolidView;
-  readonly top: number;
-  /** `'step'`: walked up onto it. `'jump'`: from the ground beside it. `'chain'`: from another top. `'fall'`: walked off something onto it. */
-  readonly how: 'start' | 'step' | 'jump' | 'chain';
-  /** Where she stood on it. */
-  readonly at: Stand;
-  /** The stand she left to get there. */
-  readonly from: Stand;
+/** What a collider is, for a census line: its `what` and its owner, or 'nothing'. */
+export interface What {
+  readonly what: string;
+  readonly owner: string;
+  readonly collider: Collider | null;
 }
 
-export interface ReachOptions {
-  readonly collision: CollisionWorld;
-  /** The walk sampler: the ground, the decks, the ramps — without the solids, which `standingHeight` adds. */
-  readonly sample: Sampler;
-  /** A lattice that stands on solids (`playerNavGrid`), for this space. */
-  readonly grid: NavGrid;
-  /** Where she enters the space. */
-  readonly start: Stand;
-  /** Only solids this says are in the space (their centre). */
-  readonly inSpace: (x: number, z: number) => boolean;
-  /** Frames per second to simulate the jumps at. 60 is the everyday; 30 is a slow phone. */
-  readonly fps?: number;
-  /** Progress lines, to stderr. */
-  readonly say?: (line: string) => void;
-  /**
-   * Stop as soon as she stands somewhere this says yes to — a top reached or
-   * a place dropped into. For "can she get out of here?", where the first way
-   * out is the whole answer and the rest of the search is wasted.
-   */
-  readonly until?: (stand: Stand) => boolean;
-  /**
-   * **Told of every landing that leaves her wedged** (`standing.ts`'s
-   * `wedgeDepth`, the game's own rescue's measure): where, and the jump or
-   * walk-off that put her there. A wedged landing is never a place she
-   * reached — the search goes on without it — and it is never thrown away
-   * either: `check:solids` fails on every one (QA on PR #722: the census
-   * discarded them, and so could not see the library's armchairs pop her
-   * out, nor a wall and a bush blink her back to where she started).
-   */
-  readonly onWedged?: (at: Stand, how: string) => void;
-  /**
-   * What counts her as wedged where a landing leaves her: the game's own
-   * rescue's measure (`standing.ts`'s `wedgeDepth`) unless a proof asks for
-   * another (`check:solids`' `narrow-wedges`).
-   */
-  readonly wedgedBy?: (collision: CollisionWorld, position: Vector3, feetY: number) => number;
-  /** Her movement's options for every simulation the search runs — a proof's girl (`crackRules: false`), or `Player`'s own. */
-  readonly sim?: Pick<SimOptions, 'crackRules'>;
+const NOTHING: What = { what: 'nothing', owner: '', collider: null };
+
+/**
+ * **The floor a spot without a height means** — the ground in the garden, an
+ * interior's own floor plate anywhere else: what `Player.teleport` stands her
+ * on (its `floorOfSpaceAt`, which is private).
+ */
+export function floorOfSpace(x: number, z: number): number {
+  const space = spaceAt(x, z);
+  if (space === SPACE_GARDEN) return terrainHeight(x, z);
+  return localToWorld(space, x, 0, z)?.y ?? terrainHeight(x, z);
 }
 
-export interface ReachResult {
-  /** Every solid top reached, first way found. */
-  readonly tops: readonly ReachedTop[];
-  /** Ground regions reached that walking from the start does not reach — each a drop or a jump away. */
-  readonly regions: readonly { readonly entry: Stand; readonly via: string; readonly has: (x: number, z: number, y: number) => boolean }[];
-  /** Is a ground point reached (any region)? */
-  readonly groundReached: (x: number, z: number, y: number) => boolean;
-  /** Simulated jumps attempted, for the coverage line. */
-  readonly jumps: number;
-  /** True when `until` said yes and the search stopped there. */
-  readonly stopped: boolean;
-  /**
-   * Tops she reached and never came down from by walking off an edge — every
-   * walk-off stopped at a wall or kept her at the same height. Not stuck by
-   * that alone (a jump may take her off, or the next top along), so the
-   * caller asks each one whether she can get back.
-   */
-  readonly hemmedIn: readonly ReachedTop[];
-  /** What the search spent, by stage: wall-clock milliseconds and simulations run — for the coverage line, and for whoever has to make it faster. */
-  readonly cost: ReachCost;
+/** Where her body stands nearest `(x, z)` on the floor of its space, within `reach` metres — or null. */
+export function standOnFloor(physics: Physics, x: number, z: number, reach = 3): Stand | null {
+  return physics.standingSpot(HER, x, floorOfSpace(x, z), z, reach, PAST_PEOPLE);
 }
 
-/** The stages of {@link reachWithJumps}, in the order each round runs them. */
-export type ReachStage = 'step' | 'jump' | 'over' | 'chain' | 'drop';
-export interface ReachCost {
-  readonly ms: Record<ReachStage, number>;
-  /** Her own movement, simulated: run-and-jumps per stage, walk-offs and walk-backs (`joinsMain`). */
-  readonly sims: Record<'jump' | 'over' | 'chain' | 'walkOff' | 'joinsMain', number>;
-  /** Run-and-jumps aimed at each kind of solid (stages 2, 2b and 3), and how many of those kinds' solids they reached or cleared. */
-  readonly byKind: ReadonlyMap<string, { sims: number; won: number }>;
+/** The filter that asks past the people: every solid but her, the crowd and the pets (`Physics`'s own `ASK_PAST_PEOPLE`). */
+export const PAST_PEOPLE_GROUPS = ((0xffff << 16) | (0xffff & ~(PEOPLE_GROUPS >>> 16))) >>> 0;
+
+/** Is `collider` one of the people (her, the crowd, the pets)? */
+export const isPerson = (collider: Collider): boolean => collider.collisionGroups() === PEOPLE_GROUPS;
+
+/** What `collider` is. */
+export function whatOf(physics: Physics, collider: Collider): What {
+  const info = physics.infoOf(collider);
+  return { what: info?.what ?? '(unnamed)', owner: info?.owner ?? '', collider };
 }
 
-/** Points round a solid's outline, each with the outward direction there. */
-function outline(solid: SolidView, spacing: number): { x: number; z: number; nx: number; nz: number }[] {
-  const out: { x: number; z: number; nx: number; nz: number }[] = [];
-  // March rays out from the centre and find where `depthAt` crosses zero: works
-  // for every shape `forEachSolid` offers without knowing which it is.
-  const perimeter = Math.max(2 * Math.PI * solid.reach, 1);
-  const count = Math.max(8, Math.min(96, Math.ceil(perimeter / spacing)));
-  for (let i = 0; i < count; i += 1) {
-    const a = (i / count) * Math.PI * 2;
-    const dx = Math.cos(a);
-    const dz = Math.sin(a);
-    let lo = 0;
-    let hi = solid.reach + 0.05;
-    if (solid.depthAt(solid.centreX + dx * lo, solid.centreZ + dz * lo) < 0) continue;
-    for (let k = 0; k < 24; k += 1) {
-      const mid = (lo + hi) / 2;
-      if (solid.depthAt(solid.centreX + dx * mid, solid.centreZ + dz * mid) >= 0) lo = mid;
-      else hi = mid;
-    }
-    out.push({ x: solid.centreX + dx * lo, z: solid.centreZ + dz * lo, nx: dx, nz: dz });
-  }
-  return out;
+/** What is under `(x, y, z)`, straight down along up, within `reach`: a ray from her middle. */
+export function whatIsUnder(physics: Physics, at: Stand, reach = 0.4): What {
+  const hit = physics.groundBelow(at.x, at.y + 0.1, at.z, reach + 0.1);
+  return hit ? whatOf(physics, hit.collider) : NOTHING;
+}
+
+const _up = new Vector3();
+const _centre = new Vector3();
+const _turn = new Quaternion();
+// flat-ok: a capsule's own axis in its own frame, turned onto up as Physics turns hers.
+const _Y = new Vector3(0, 1, 0);
+const capsules = new Map<string, RAPIER_NS.Capsule>();
+function capsuleOf(physics: Physics, radius: number, height: number): RAPIER_NS.Capsule {
+  const key = `${radius.toFixed(4)}:${height.toFixed(4)}`;
+  let capsule = capsules.get(key);
+  if (!capsule) capsules.set(key, (capsule = new physics.R.Capsule(Math.max(0, height / 2 - radius), radius)));
+  return capsule;
+}
+/** A body `height` tall stood along up with its feet at `at`: its middle and turn, into `_centre` and `_turn`. */
+function standBody(at: Stand, height: number): void {
+  upFor(at.x, at.y, at.z, _up);
+  _centre.set(at.x, at.y, at.z).addScaledVector(_up, height / 2);
+  _turn.setFromUnitVectors(_Y, _up);
 }
 
 /**
- * One run-and-jump at a solid, simulated: from `from`, sprint at `aim`, hop
- * when within `jumpAt` of it, keep steering at it until she lands, then let
- * her settle. Returns where she settled (grounded), or null if she never did.
- *
- * With `onto`, the jump is for that solid's top alone, and it is given up as
- * soon as it has missed: once she is coming down with her feet past its top
- * (and the clearance grace), nothing she can do lands her on it — the contact
- * rule now meets it side-on. The rest of the fall and the settle are spent on
- * nothing; on the park they were most of what the census cost.
- *
- * With `trail`, every frame's plan position is pushed onto it, the start
- * first: the path she took, for a caller asking what she crossed rather than
- * only where she came down.
+ * **What her body stands on, standing with its feet at `at`**: her capsule,
+ * a shade slimmer than she is (so a wall she is touching is not what she
+ * stands on), swept down from a half-skin over her feet — the first solid it
+ * meets within 0.2 m. Exact where a ray from her middle is not: at a ledge she
+ * stands on its edge with her middle over the drop.
  */
-export function runAndJump(
-  options: Pick<ReachOptions, 'collision' | 'sample' | 'onWedged' | 'wedgedBy' | 'sim'>,
-  from: Stand,
-  aimX: number,
-  aimZ: number,
-  jumpAt: number,
-  fps: number,
-  onto: SolidView | null = null,
-  trail?: { x: number; z: number }[],
-): Stand | null {
-  const dt = 1 / fps;
-  let fire = false;
-  // Her own auto-hop as well as the jump this run presses: a run at a low wall
-  // hops it as she would, and a run along a wall's top does not.
-  const autoHop = playerHopProbe(options.collision);
-  const sim = new SimPlayer(options.collision, {
-    ...options.sim,
-    ground: options.sample,
-    hopProbe: (probe, feet, feetAt) => {
-      if (!fire) return autoHop(probe, feet, feetAt);
-      fire = false;
+export function standsOn(physics: Physics, at: Stand, shape: { radius: number; height: number } = HER): What {
+  physics.flush();
+  const slim = capsuleOf(physics, shape.radius - 0.005, shape.height);
+  standBody(at, shape.height);
+  _centre.addScaledVector(_up, 0.005);
+  const hit = physics.world.castShape(
+    _centre,
+    _turn,
+    { x: -_up.x, y: -_up.y, z: -_up.z },
+    slim,
+    0,
+    0.2,
+    true,
+    physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    PAST_PEOPLE_GROUPS,
+  );
+  return hit ? whatOf(physics, hit.collider) : NOTHING;
+}
+
+/**
+ * **Every solid a body standing with its feet at `at` is inside of, by more
+ * than `margin` metres**, deepest first — anything but the people, `exclude`,
+ * and what `only` says no to. `depth` is the penetration Rapier reports
+ * between the body's capsule and the solid. The character controller keeps
+ * her a skin clear of everything, so a body deeper than a contact's rounding
+ * is somewhere a child cannot be.
+ */
+export function insideOf(
+  physics: Physics,
+  at: Stand,
+  margin = 0.02,
+  exclude: Collider | null = null,
+  only?: (collider: Collider) => boolean,
+  shape: { radius: number; height: number } = HER,
+): (What & { depth: number })[] {
+  physics.flush();
+  const body = capsuleOf(physics, shape.radius, shape.height);
+  standBody(at, shape.height);
+  const found: (What & { depth: number })[] = [];
+  physics.world.intersectionsWithShape(
+    _centre,
+    _turn,
+    body,
+    (collider) => {
+      if (collider === exclude || isPerson(collider) || (only && !only(collider))) return true;
+      const contact = collider.contactShape(body, _centre, _turn, 0);
+      const depth = contact ? -contact.distance : 0;
+      if (depth > margin) found.push({ ...whatOf(physics, collider), depth });
       return true;
     },
+    physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+  );
+  return found.sort((a, b) => b.depth - a.depth);
+}
+
+/** The room over feet at `at`, metres: a ray straight up along up, past the people, to the first solid; `Infinity` if open to the sky within `reach`. */
+export function roomOver(physics: Physics, at: Stand, reach = 60): number {
+  physics.flush();
+  upFor(at.x, at.y, at.z, _up);
+  const ray = new physics.R.Ray({ x: at.x + _up.x * 0.02, y: at.y + _up.y * 0.02, z: at.z + _up.z * 0.02 }, { x: _up.x, y: _up.y, z: _up.z });
+  const hit = physics.world.castRay(ray, reach, false, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, PAST_PEOPLE_GROUPS);
+  return hit ? hit.timeOfImpact + 0.02 : Infinity;
+}
+
+/** A solid's extent in the world: its bounding box, from its own shape and pose. */
+export interface Extent {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  /** The middle of its box in plan. */
+  readonly x: number;
+  readonly z: number;
+  /** Half its box's diagonal in plan. */
+  readonly reach: number;
+}
+
+const _q = new Quaternion();
+/** Every point that bounds `collider`'s shape, in the world: a box's corners, a hull's or a mesh's vertices, a capsule's or a ball's box. */
+export function pointsOf(collider: Collider): Vector3[] {
+  const t = collider.translation();
+  const r = collider.rotation();
+  _q.set(r.x, r.y, r.z, r.w);
+  const local: [number, number, number][] = [];
+  const half = collider.halfExtents();
+  const vertices = half ? null : collider.vertices();
+  if (half) {
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) local.push([sx * half.x, sy * half.y, sz * half.z]);
+  } else if (vertices && vertices.length) {
+    for (let i = 0; i + 2 < vertices.length; i += 3) local.push([vertices[i]!, vertices[i + 1]!, vertices[i + 2]!]);
+  } else {
+    const radius = collider.radius() || 0;
+    const halfHeight = collider.halfHeight() || 0;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) local.push([sx * radius, sy * (radius + halfHeight), sz * radius]);
+  }
+  return local.map(([x, y, z]) => new Vector3(x, y, z).applyQuaternion(_q).add(new Vector3(t.x, t.y, t.z)));
+}
+
+/** `collider`'s extent in the world ({@link pointsOf}'s box). */
+export function extentOf(collider: Collider): Extent {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of pointsOf(collider)) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  return { minX, maxX, minY, maxY, minZ, maxZ, x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, reach: Math.hypot(maxX - minX, maxZ - minZ) / 2 };
+}
+
+/** Every collider in the physics world, with what it is. */
+export function everyCollider(physics: Physics): What[] {
+  physics.flush();
+  const all: What[] = [];
+  physics.world.forEachCollider((collider) => {
+    all.push(whatOf(physics, collider));
   });
-  sim.position.set(from.x, from.y, from.z);
-  sim.previousPosition.copy(sim.position);
-  sim.groundHeight = from.y;
-  sim.groundY = from.y;
-  trail?.push({ x: sim.position.x, z: sim.position.z });
+  return all;
+}
+
+// ------------------------------------------------------------------ the girl
+
+/** The stick: a world direction in plan, at full tilt (or none), sprinting or not, and jump pressed this frame. */
+export interface Stick {
+  readonly dx: number;
+  readonly dz: number;
+  readonly sprint?: boolean;
+  readonly jump?: boolean;
+}
+
+/**
+ * **The real child, for the census's runs and jumps**: one `Player`
+ * (`RealPlayer`), stood wherever a run starts — through `teleportTo`, the
+ * put-down rule every placement in the game goes through — and driven frame
+ * by frame, the world stepped after each, as `Game.tick` drives her.
+ */
+export class Girl {
+  readonly real: RealPlayer;
+  readonly physics: Physics;
+  /** Frames she has been driven, for a cost line. */
+  frames = 0;
+  /** Runs started, for a cost line. */
+  runs = 0;
+  constructor(collision: CollisionWorld, x: number, z: number) {
+    this.real = new RealPlayer(collision, x, z);
+    this.physics = collision.physics;
+  }
+  get body(): RealPlayer['insides']['body'] {
+    return this.real.insides.body;
+  }
+  get collider(): Collider {
+    return this.body.collider;
+  }
+  get feet(): Stand {
+    const p = this.real.position;
+    return { x: p.x, y: p.y, z: p.z };
+  }
+  get airborne(): boolean {
+    return this.real.player.isAirborne;
+  }
+  /** Stands her at `at` (through the put-down rule), still. */
+  place(at: Stand): void {
+    this.runs += 1;
+    this.real.teleportTo(at.x, at.y, at.z);
+  }
+  /** One frame. */
+  step(dt: number, stick: Stick): void {
+    this.frames += 1;
+    this.real.step(dt, stick.dx, stick.dz, stick.sprint ?? false, stick.jump ?? false);
+  }
+  /** What she is standing on now. */
+  on(): What {
+    const ground = this.body.ground;
+    if (!ground || this.airborne) return NOTHING;
+    const info = this.physics.infoOf(ground);
+    return { what: info?.what ?? '(unnamed)', owner: info?.owner ?? '', collider: ground };
+  }
+  /** What her body is inside of where she stands now, past her own body, deeper than `margin`. */
+  inside(margin = 0.02): (What & { depth: number })[] {
+    return insideOf(this.physics, this.feet, margin, this.collider);
+  }
+}
+
+/** Where a run ended: her feet, what she stands on, and whether she was on her feet at all. */
+export interface Landing extends Stand {
+  readonly on: What;
+  readonly grounded: boolean;
+}
+
+/**
+ * **One run-and-jump, by her**: from `from`, sprint at `aim`, press jump once
+ * — when within `jumpAt` of it, or the moment her run stalls against
+ * something (a child running at a fence jumps there) — keep steering at it
+ * until she has landed, then let her settle. Where she came to rest, or null
+ * if she never jumped or never landed.
+ */
+export function runAndJump(girl: Girl, from: Stand, aim: { x: number; z: number }, jumpAt: number, fps = 60, trail?: { x: number; z: number }[]): Landing | null {
+  const dt = 1 / fps;
+  girl.place(from);
   let jumped = false;
   let landedAt = -1;
-  const frames = Math.ceil(4.5 / dt);
-  // Where she was a tenth of a second ago, to tell a run that has stopped.
   const recent: number[] = [];
-  const stall = Math.max(1, Math.round(0.1 / dt));
+  const stall = Math.max(1, Math.round(0.12 / dt));
+  const settle = Math.ceil(0.25 / dt);
+  const frames = Math.ceil(3.5 / dt);
+  trail?.push({ x: girl.feet.x, z: girl.feet.z });
   for (let frame = 0; frame < frames; frame += 1) {
-    const dx = aimX - sim.position.x;
-    const dz = aimZ - sim.position.z;
+    const p = girl.real.position;
+    const dx = aim.x - p.x;
+    const dz = aim.z - p.z;
     const d = Math.hypot(dx, dz);
     recent.push(d);
-    // At the distance asked — or pressed against whatever stands between her
-    // and the aim, her run stopped short of it: a child running at a fence
-    // presses jump there, and so does she (PR #722: a crate against the
-    // railway fence was a way over it that a jump only at the distances
-    // asked never tried, because the fence held her further off than that).
-    const stalled = recent.length > stall && (recent[recent.length - 1 - stall] ?? d) - d < 0.01;
-    if (!jumped && !sim.airborne && (d <= jumpAt || stalled)) {
-      fire = true;
-      jumped = true;
-    }
-    // Falling (her own vertical speed, which the flight carry keeps as height
-    // over the ground rather than world y), and below its top in her column.
-    if (onto && jumped && sim.airborne && sim.verticalVelocity < 0 && sim.position.y + JUMP_CLEARANCE_GRACE < onto.topAt(sim.position.x, sim.position.z) - 0.02) return null;
-    const wasAirborne = sim.airborne;
-    // Steer at the aim until she has landed after the jump, then stand still.
-    const steer = landedAt < 0 && d > 0.15;
-    sim.step(dt, steer ? dx / d : 0, steer ? dz / d : 0, true);
-    trail?.push({ x: sim.position.x, z: sim.position.z });
-    // Settled after her last landing, not her first: a landing that bounces
-    // her off one top onto the ground beside it is asked where it ends, once
-    // the pushes there have had their way — not one frame after she came
-    // down overlapping the bush she slid off (seed 5, the open line: 0.53 m in
-    // a bush a frame after landing, out of it twelve frames later). As long
-    // as `SETTLE_SECONDS`: come down beside a bush with her body most of the
-    // way into its crown, she is walked out of it over the best part of a
-    // second (seed 9: 0.55 m in, out after 0.6 s of pushes; the escort's own
-    // pace, `MAX_DEPENETRATION_SPEED`).
-    if (jumped && wasAirborne && !sim.airborne) landedAt = frame;
-    if (landedAt >= 0 && frame >= landedAt + Math.ceil(SETTLE_SECONDS / dt)) break;
+    const stalled = recent.length > stall && (recent[recent.length - 1 - stall] ?? d) - d < 0.02;
+    const press = !jumped && !girl.airborne && (d <= jumpAt || stalled);
+    if (press) jumped = true;
+    const was = girl.airborne;
+    const steer = landedAt < 0 && d > 0.2;
+    girl.step(dt, { dx: steer ? dx / d : 0, dz: steer ? dz / d : 0, sprint: true, jump: press });
+    trail?.push({ x: girl.feet.x, z: girl.feet.z });
+    if (jumped && was && !girl.airborne && landedAt < 0) landedAt = frame;
+    if (landedAt >= 0 && frame >= landedAt + settle) break;
   }
-  if (!jumped || landedAt < 0 || sim.airborne) return null;
-  // Where she can be, not where a landing wedged her — and said, never
-  // dropped (`onWedged`).
-  if ((options.wedgedBy ?? wedgeDepth)(options.collision, wedged.set(sim.position.x, sim.position.y, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
-    options.onWedged?.(
-      { x: sim.position.x, z: sim.position.z, y: sim.groundHeight },
-      `a run-and-jump from (${from.x.toFixed(2)}, ${from.y.toFixed(2)}, ${from.z.toFixed(2)}) at (${aimX.toFixed(2)}, ${aimZ.toFixed(2)}), jumping ${jumpAt.toFixed(2)} m out`,
-    );
-    return null;
-  }
-  return { x: sim.position.x, z: sim.position.z, y: sim.groundHeight };
+  if (!jumped || landedAt < 0 || girl.airborne) return null;
+  return { ...girl.feet, on: girl.on(), grounded: true };
 }
 
 /**
- * She walks off a top: from just inside its edge at `o`, along the outward
- * normal, for a second at a walk — her own movement, so a wall beyond the
- * edge stops her as it would. Returns where she settled if she left the top
- * and came to rest on something lower, or null.
+ * **Does she walk from `from` to within `near` of `to`?** Steered straight at
+ * it, a walk, for up to `seconds`.
  */
-function walkOff(options: Pick<ReachOptions, 'collision' | 'sample' | 'onWedged' | 'wedgedBy' | 'sim'>, source: SolidView, o: { x: number; z: number; nx: number; nz: number }, fps: number): Stand | null {
+export function walksTo(girl: Girl, from: Stand, to: { x: number; z: number }, seconds = 4, near = 0.5, fps = 60): Landing {
   const dt = 1 / fps;
-  const sim = new SimPlayer(options.collision, { ...options.sim, ground: options.sample, hopProbe: playerHopProbe(options.collision) });
-  const x = o.x - o.nx * 0.1;
-  const z = o.z - o.nz * 0.1;
-  const top = source.topAt(x, z);
-  // Only from where she can stand on it: a square-ended wall's footprint
-  // reaches past its top, and an outline point there is the ground beside
-  // the wall's end — which the first cut of the wedge clause stood her on,
-  // overlapping the wall and a lamp post, and reported as a wedge.
-  if (!source.standsAt(x, z) || Math.abs(standingHeight(options.sample(x, z, top), options.collision, x, z, top) - top) > 0.05) return null;
-  sim.position.set(x, top, z);
-  sim.previousPosition.copy(sim.position);
-  sim.groundHeight = top;
-  sim.groundY = top;
-  // Walking for up to 1.2 s, then standing for up to a second — but where she
-  // comes down is the answer, so once she has fallen and landed she stops
-  // walking and settles: walking on across the ground below was most of what
-  // a drop cost, and told nothing. Settled as `runAndJump` settles, after her
-  // last landing (`SETTLE_SECONDS`): the pushes out of whatever she came down
-  // against take that long to have their way, and a landing asked sooner read
-  // as a wedge she was already being walked out of (seed 5, the open line).
-  const walkFrames = Math.ceil(1.2 / dt);
-  const settleFrames = Math.ceil(SETTLE_SECONDS / dt);
-  let fell = false;
-  let landedAt = -1;
-  for (let frame = 0; frame < walkFrames + Math.ceil((SETTLE_SECONDS + 0.5) / dt); frame += 1) {
-    const walking = frame < walkFrames && landedAt < 0;
-    const was = sim.airborne;
-    sim.step(dt, walking ? o.nx : 0, walking ? o.nz : 0, false);
-    if (sim.airborne) fell = true;
-    else if (fell && (was || landedAt < 0)) landedAt = frame;
-    if (landedAt >= 0 && frame >= landedAt + settleFrames) break;
+  girl.place(from);
+  for (let t = 0; t < seconds; t += dt) {
+    const p = girl.real.position;
+    const dx = to.x - p.x;
+    const dz = to.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < near * 0.6) break;
+    girl.step(dt, { dx: dx / d, dz: dz / d });
   }
-  // Where she can be, not where a drop wedged her: off a bush into the crack
-  // between two more, her body comes down overlapping them by half a metre —
-  // a place she cannot stand, which the census called a trap four times
-  // (seeds 2, 7, 8, 9). A drop that leaves her overlapping lands her nowhere.
-  // (Not settled out: the resolver eases a body that deep out by the shortest
-  // way, which can be through a thin wall or off the edge of a floor — the
-  // stranded proof's pit was left through its ring, and a rock in the reptile
-  // house dropped her out of the building, 17 Oct 2026.)
-  if (sim.airborne) return null;
-  // Measured against the top in the column she ended in, not the one she
-  // set off from: out in the park a top is a height over the planet's centre,
-  // and its world y falls away a fifth of a metre per metre outward at 44 m —
-  // so a walk that ended on the same top, further out, read as a drop off it.
-  const here = source.topAt(sim.position.x, sim.position.z);
-  if (source.depthAt(sim.position.x, sim.position.z) >= -0.05 && Math.abs(sim.groundHeight - here) < 0.05) return null;
-  if (!(sim.groundHeight < Math.min(top, here) - 0.05)) return null;
-  // Came down, and wedged where she came down: said, never dropped.
-  if ((options.wedgedBy ?? wedgeDepth)(options.collision, wedged.set(sim.position.x, sim.position.y, sim.position.z), sim.groundHeight) > WEDGE_DEPTH) {
-    options.onWedged?.(
-      { x: sim.position.x, z: sim.position.z, y: sim.groundHeight },
-      `walking off ${source.kind || source.owner || 'a solid'} at (${o.x.toFixed(2)}, ${o.z.toFixed(2)})`,
-    );
-    return null;
-  }
-  return { x: sim.position.x, z: sim.position.z, y: sim.groundHeight };
+  for (let t = 0; t < 0.25; t += dt) girl.step(dt, { dx: 0, dz: 0 });
+  return { ...girl.feet, on: girl.on(), grounded: !girl.airborne };
+}
+
+// ------------------------------------------------------------------ the flood
+
+/** The flood's grid, metres. */
+export const CELL = 0.5;
+/** The furthest a walk off an edge is followed down, metres. */
+const FALL = 30;
+const DIRS: readonly (readonly [number, number])[] = [
+  [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1],
+];
+
+export interface Node extends Stand {
+  readonly i: number;
+  readonly j: number;
+  /** Which growth found it: 0 the start's, then one per landing that opened new ground. */
+  readonly growth: number;
+  /** Cells she walks to from here (directed: a drop is one way). */
+  readonly next: number[];
+  /** Directions (indexes into the eight) she cannot walk to from here: something she does not walk onto stands there. */
+  blocked: number;
 }
 
 /**
- * **Does she walk from `from` onto ground the start already reaches?** — her
- * own movement, steered at the nearest cell of `main` within `reach` metres,
- * for a few seconds. The lattice cannot be asked this: it answers for a cell
- * whatever height it is asked at, and a stair it blocks near its flanks is a
- * stair she walks along. A "region" that this says joins the start is the
- * lattice's blind spot, not a place she was cut off in.
+ * **Where she walks**, on the physics world: a directed flood over a
+ * {@link CELL} grid, every cell where her body stands, every edge a walk from
+ * one to the next (a step up at most `BUILDING_STEP_UP`, a drop any
+ * distance).
  */
-export function joinsMain(
-  options: Pick<ReachOptions, 'collision' | 'sample'>,
-  main: (x: number, z: number, y: number) => boolean,
-  from: Stand,
-  fps: number,
-  reach = 8,
-): boolean {
-  // Ground the start reaches, nearest first and spread round her: one target
-  // per 30° sector, the nearest in each, so a bush between her and the
-  // nearest cell does not hide the open ground on her other side.
-  const bySector = new Map<number, { x: number; z: number; r: number }>();
-  for (let r = 0.5; r <= reach; r += 0.5) {
-    const count = Math.max(8, Math.ceil((2 * Math.PI * r) / 0.75));
-    for (let i = 0; i < count; i += 1) {
-      const a = (i / count) * Math.PI * 2;
-      const sector = Math.floor((a / (Math.PI * 2)) * 12);
-      if (bySector.has(sector)) continue;
-      const x = from.x + Math.cos(a) * r;
-      const z = from.z + Math.sin(a) * r;
-      if (main(x, z, options.sample(x, z, from.y + 1))) bySector.set(sector, { x, z, r });
-    }
-    if (bySector.size >= 12) break;
+export class Flood {
+  readonly nodes: Node[] = [];
+  private readonly cells = new Map<string, number[]>();
+  /** Cells asked, for a cost line. */
+  asked = 0;
+  private readonly physics: Physics;
+  private readonly inSpace: (x: number, z: number) => boolean;
+  /** At most this many nodes; a flood that reaches it says so. */
+  readonly limit: number;
+  overflowed = false;
+  constructor(physics: Physics, inSpace: (x: number, z: number) => boolean, limit = 900_000) {
+    this.physics = physics;
+    this.inSpace = inSpace;
+    this.limit = limit;
   }
-  const targets = [...bySector.values()].sort((a, b) => a.r - b.r);
-  const dt = 1 / fps;
-  for (const target of targets) {
-    const sim = new SimPlayer(options.collision, { ground: options.sample, hopProbe: playerHopProbe(options.collision) });
-    sim.position.set(from.x, from.y, from.z);
-    sim.previousPosition.copy(sim.position);
-    sim.groundHeight = from.y;
-    sim.groundY = from.y;
-    for (let frame = 0; frame < Math.ceil(4 / dt); frame += 1) {
-      const dx = target.x - sim.position.x;
-      const dz = target.z - sim.position.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 0.3) break;
-      sim.step(dt, dx / d, dz / d, false);
-    }
-    if (Math.hypot(target.x - sim.position.x, target.z - sim.position.z) < 0.5 && !sim.airborne) return true;
+  private key(i: number, j: number): string {
+    return `${i},${j}`;
   }
-  return false;
+  /** The node in cell `(i, j)` at the level of `y`, if any. */
+  private at(i: number, j: number, y: number): number {
+    const list = this.cells.get(this.key(i, j));
+    if (!list) return -1;
+    for (const index of list) if (Math.abs(this.nodes[index]!.y - y) < 0.3) return index;
+    return -1;
+  }
+  /** Is there a node within `reach` in plan of `(x, z)`, at the level of `y` (within `dy`)? */
+  has(x: number, z: number, y: number, reach = CELL * 0.75, dy = 0.35): boolean {
+    return this.nearest(x, z, y, reach, dy) >= 0;
+  }
+  /** The nearest node within `reach` in plan at the level of `y`, or -1. */
+  nearest(x: number, z: number, y: number, reach = CELL * 0.75, dy = 0.35): number {
+    const ci = Math.round(x / CELL);
+    const cj = Math.round(z / CELL);
+    const span = Math.ceil(reach / CELL);
+    let best = -1;
+    let bestD = reach;
+    for (let i = ci - span; i <= ci + span; i += 1) {
+      for (let j = cj - span; j <= cj + span; j += 1) {
+        for (const index of this.cells.get(this.key(i, j)) ?? []) {
+          const n = this.nodes[index]!;
+          if (Math.abs(n.y - y) > dy) continue;
+          const d = Math.hypot(n.x - x, n.z - z);
+          if (d <= bestD) {
+            bestD = d;
+            best = index;
+          }
+        }
+      }
+    }
+    return best;
+  }
+  /** Every node within `reach` in plan of `(x, z)`. */
+  around(x: number, z: number, reach: number): number[] {
+    const ci = Math.round(x / CELL);
+    const cj = Math.round(z / CELL);
+    const span = Math.ceil(reach / CELL);
+    const out: number[] = [];
+    for (let i = ci - span; i <= ci + span; i += 1) {
+      for (let j = cj - span; j <= cj + span; j += 1) {
+        for (const index of this.cells.get(this.key(i, j)) ?? []) {
+          const n = this.nodes[index]!;
+          if (Math.hypot(n.x - x, n.z - z) <= reach) out.push(index);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Where her body comes to rest at `(x, z)` walking there from feet at `y`:
+   * the floor a step up if there is one she fits on, else the floor level
+   * with her or below; null where she does not fit.
+   */
+  restAt(x: number, y: number, z: number): Stand | null {
+    this.asked += 1;
+    const physics = this.physics;
+    const level = physics.floorBelow(HER, x, y + 0.05, z, FALL, PAST_PEOPLE);
+    const stepUp = physics.floorBelow(HER, x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP + 0.1, PAST_PEOPLE);
+    const to = stepUp && (!level || stepUp.y > level.y + 0.02) ? stepUp : level;
+    if (!to || !physics.standsClear(HER, to.x, to.y, to.z, PAST_PEOPLE)) return null;
+    return to;
+  }
+
+  /** Adds a node, or finds the one already there. */
+  private add(stand: Stand, i: number, j: number, growth: number): { index: number; fresh: boolean } {
+    const found = this.at(i, j, stand.y);
+    if (found >= 0) return { index: found, fresh: false };
+    const index = this.nodes.length;
+    this.nodes.push({ x: stand.x, y: stand.y, z: stand.z, i, j, growth, next: [], blocked: 0 });
+    const key = this.key(i, j);
+    const list = this.cells.get(key);
+    if (list) list.push(index);
+    else this.cells.set(key, [index]);
+    return { index, fresh: true };
+  }
+
+  /**
+   * **Grows the flood from `from`** (where she stands) as growth number
+   * `growth`: every cell she walks to that it does not have. Returns the
+   * nodes added; `stop` ends it at the first node it says yes to.
+   */
+  grow(from: Stand, growth: number, stop?: (node: Node) => boolean): { added: number[]; stopped: boolean; seed: number } {
+    const added: number[] = [];
+    // The seed: her own spot, in its own cell.
+    const si = Math.round(from.x / CELL);
+    const sj = Math.round(from.z / CELL);
+    const seeded = this.add(from, si, sj, growth);
+    if (seeded.fresh) added.push(seeded.index);
+    if (stop?.(this.nodes[seeded.index]!)) return { added, stopped: true, seed: seeded.index };
+    const queue: number[] = seeded.fresh ? [seeded.index] : [];
+    let head = 0;
+    while (head < queue.length) {
+      if (this.nodes.length >= this.limit) {
+        this.overflowed = true;
+        break;
+      }
+      const index = queue[head++]!;
+      const n = this.nodes[index]!;
+      for (let d = 0; d < DIRS.length; d += 1) {
+        const [di, dj] = DIRS[d]!;
+        const i = n.i + di;
+        const j = n.j + dj;
+        const x = i * CELL;
+        const z = j * CELL;
+        if (!this.inSpace(x, z)) continue;
+        const to = this.restAt(x, n.y, z);
+        if (!to) {
+          n.blocked |= 1 << d;
+          continue;
+        }
+        // Something she walks onto, not the floor: it stood higher than a
+        // step over where she would walk round it — a wall's face she
+        // cannot climb is `blocked`; a top a step up is walked onto.
+        const { index: next, fresh } = this.add(to, i, j, growth);
+        if (!n.next.includes(next)) n.next.push(next);
+        if (fresh) {
+          added.push(next);
+          if (stop?.(this.nodes[next]!)) return { added, stopped: true, seed: seeded.index };
+          queue.push(next);
+        }
+      }
+    }
+    return { added, stopped: false, seed: seeded.index };
+  }
+
 }
 
-/** Does `stand` stand on `solid`'s top? */
-function standsOn(solid: SolidView, stand: Stand): boolean {
-  if (!solid.standsAt(stand.x, stand.z)) return false;
-  return Math.abs(stand.y - solid.topAt(stand.x, stand.z)) < 0.05;
+// ------------------------------------------------------------------ the census
+
+export interface CensusOptions {
+  readonly girl: Girl;
+  readonly start: Stand;
+  /** Only cells this says are in the space: where a census may walk, and jump to. */
+  readonly inSpace: (x: number, z: number) => boolean;
+  readonly fps?: number;
+  /** Stop at the first place she stands that this says yes to (a search, not a census: nothing about getting back is asked). */
+  readonly until?: (at: Stand) => boolean;
+  /** At most this many runs (a search's budget); a census has none. */
+  readonly maxRuns?: number;
+  /** At most this many runs at getting back from any one place she is stuck (default 160). */
+  readonly escapeRuns?: number;
 }
 
-/** A scratch vector for the overlap test in {@link walkOff}. */
-const wedged = new Vector3();
+export interface CensusCost {
+  floodMs: number;
+  candidatesMs: number;
+  runsMs: number;
+  escapeMs: number;
+  cellsAsked: number;
+  runs: number;
+  escapeRuns: number;
+  frames: number;
+  candidates: number;
+}
 
-/** How far from a solid's face she runs up to a jump: room to run, less room, a standing hop. */
-const RUN_UPS = [2.4, 1.2, 0.4] as const;
+/** A place she got to and cannot walk straight back from: nodes joined by walking, and whether her own moves got her back from it. */
+export interface Away {
+  /** The node she first came to it at. */
+  readonly entry: Node;
+  readonly lowest: Node;
+  readonly nodes: readonly number[];
+  /** `'walked or dropped to'` (off an edge from the start's walk) or `'jumped to'`. */
+  readonly how: string;
+  /** What her body stands on at its entry. */
+  readonly on: What;
+  /** Did her own walking and jumping get her back to where she can walk to the start from? */
+  escaped: boolean;
+  /** How, when she did: the run that did it. */
+  by: string;
+  /** Runs at getting back from here. */
+  tries: number;
+}
 
-export function reachWithJumps(options: ReachOptions): ReachResult {
+export interface Census {
+  readonly flood: Flood;
+  /** Nodes she walks to from the start and walks back from: home. */
+  readonly home: ReadonlySet<number>;
+  /** Nodes from which her own walking and jumping get her back to the start. */
+  readonly back: ReadonlySet<number>;
+  /** Is `(x, z, y)` a node she gets back from? */
+  readonly getsBackFrom: (x: number, z: number, y: number) => boolean;
+  /** Is `(x, z, y)` home? */
+  readonly isHome: (x: number, z: number, y: number) => boolean;
+  /** Every place she stood: each node's own spot and what it stands on, and every landing. */
+  readonly stands: readonly Reached[];
+  /** Places she got to that are not home and that she does not walk back from, grouped by walking. */
+  readonly away: readonly Away[];
+  /** Landings that left her body inside something. */
+  readonly inside: readonly { readonly at: Stand; readonly in: string; readonly depth: number; readonly how: string }[];
+  readonly landings: number;
+  readonly stopped: boolean;
+  readonly cost: CensusCost;
+}
+
+/** A place she reached and what she stood on there. */
+export interface Reached {
+  readonly at: Stand;
+  readonly on: What;
+  /** `'walk'`: the flood walked onto it. `'jump'`: a run-and-jump (or a node grown from one) stood her there. */
+  readonly how: 'walk' | 'jump';
+}
+
+/** How far out of a flood cell she looks for somewhere to jump to, metres. */
+const JUMP_LOOK = [0.75, 1.25, 1.75, 2.25, 2.75, 3.5, 4.25] as const;
+
+/**
+ * **The census**: the flood from the start, then jumps from its edge to every
+ * spot she might come down on that it has not reached, the flood grown from
+ * every new landing, until nothing new turns up — chains of jumps, drops and
+ * climbs included. Then **the way back**: every place she reached that she
+ * does not walk back to the start from is asked again, by her jumping from
+ * it at the places she can walk back from, until no more get back.
+ */
+export function census(options: CensusOptions): Census {
+  const { girl, start, inSpace } = options;
+  const physics = girl.physics;
   const fps = options.fps ?? 60;
-  const say = options.say ?? (() => {});
-  const { grid, sample, collision } = options;
-
-  const solids: SolidView[] = [];
-  // Everything with a top she might clear, stood on or not: what she jumps over.
-  const overable: SolidView[] = [];
-  collision.forEachSolid((solid) => {
-    if (!solid.topIsAbsolute || !Number.isFinite(solid.topHeight)) return;
-    if (!options.inSpace(solid.centreX, solid.centreZ)) return;
-    // A body that moves (the train's engine and carriages) is never where this
-    // census would find it: neither a top she is aimed at nor a thing she is
-    // hopped over. `check:solids` clause 13 asks the train, standing and moving.
-    if (solid.moving) return;
-    overable.push(solid);
-    // A top too narrow for her feet is never somewhere she lands.
-    if (!solid.standsAt(solid.centreX, solid.centreZ)) return;
-    solids.push(solid);
-  });
-  // Bucketed on an 8 m grid by footprint, for "which solids are near here".
-  const BUCKET = 8;
-  const buckets = new Map<string, SolidView[]>();
-  for (const solid of solids) {
-    const r = solid.reach;
-    for (let bx = Math.floor((solid.centreX - r) / BUCKET); bx <= Math.floor((solid.centreX + r) / BUCKET); bx += 1) {
-      for (let bz = Math.floor((solid.centreZ - r) / BUCKET); bz <= Math.floor((solid.centreZ + r) / BUCKET); bz += 1) {
-        const key = `${bx},${bz}`;
-        let list = buckets.get(key);
-        if (!list) buckets.set(key, (list = []));
-        list.push(solid);
-      }
-    }
-  }
-  // And everything she might clear, by the same grid: a fence's rail holds
-  // nobody, but a top beside it may get her over it (stage 4b).
-  const overBuckets = new Map<string, SolidView[]>();
-  for (const solid of overable) {
-    const r = solid.reach;
-    for (let bx = Math.floor((solid.centreX - r) / BUCKET); bx <= Math.floor((solid.centreX + r) / BUCKET); bx += 1) {
-      for (let bz = Math.floor((solid.centreZ - r) / BUCKET); bz <= Math.floor((solid.centreZ + r) / BUCKET); bz += 1) {
-        const key = `${bx},${bz}`;
-        let list = overBuckets.get(key);
-        if (!list) overBuckets.set(key, (list = []));
-        list.push(solid);
-      }
-    }
-  }
-  const nearIn = (index: Map<string, SolidView[]>, x: number, z: number, reach: number): Set<SolidView> => {
-    const found = new Set<SolidView>();
-    for (let bx = Math.floor((x - reach) / BUCKET); bx <= Math.floor((x + reach) / BUCKET); bx += 1) {
-      for (let bz = Math.floor((z - reach) / BUCKET); bz <= Math.floor((z + reach) / BUCKET); bz += 1) {
-        for (const solid of index.get(`${bx},${bz}`) ?? []) found.add(solid);
-      }
-    }
-    return found;
-  };
-  /** Tops near here: what she might land on. */
-  const near = (x: number, z: number, reach: number): Set<SolidView> => nearIn(buckets, x, z, reach);
-  /** Everything near here she might clear, stood on or not. */
-  const nearOverable = (x: number, z: number, reach: number): Set<SolidView> => nearIn(overBuckets, x, z, reach);
-
-  const regions: { entry: Stand; via: string; has: (x: number, z: number, y: number) => boolean }[] = [];
-  // She may start on a solid's top — a place a drop put her can be a stool —
-  // and then that top is her first source: its chains and drops are tried
-  // like any other's. Treated as ground only, a start on a top had no lattice
-  // under it and every way off it went untried, so a stool in a cubicle read
-  // as a trap.
-  const startTop = solids.find((solid) => standsOn(solid, options.start)) ?? null;
-  // Her lattice's flood from where she starts — **if it is where she starts.**
-  // A start whose own cell the lattice has stamped solid (on a top higher than
-  // a step, or a body's width from a wall) floods from the nearest free cell
-  // instead, which can be on the far side of whatever shuts her in: a pit's
-  // floor read as the walk outside its ring, and the search "left" the pit
-  // before it began (the stranded proof, 17 Oct 2026). A drop's flood is held
-  // to the same test below; the start never was.
-  //
-  // A start on the ground in a stamped cell — a body's width off a bush, where
-  // she stands perfectly well — keeps the nearest free cell's flood if her own
-  // walking takes her into it; failing that, the start is the ground within
-  // half a metre of her, and the search begins from there.
-  const flood = grid.reachableFrom(options.start.x, options.start.z, options.start.y, sample);
-  const start = options.start;
-  let first: ((x: number, z: number, y: number) => boolean) | null = null;
-  if (flood && flood(start.x, start.z, start.y)) first = flood;
-  else if (flood && !startTop && joinsMain(options, flood, start, options.fps ?? 60, 3)) first = flood;
-  const aroundStart = (x: number, z: number): boolean => Math.hypot(x - start.x, z - start.z) < 0.5;
-  regions.push({ entry: start, via: 'the start', has: first ?? (startTop ? () => false : aroundStart) });
-  const groundReached = (x: number, z: number, y: number): boolean => regions.some((region) => region.has(x, z, y));
-
-  const reached = new Map<SolidView, ReachedTop>();
-  let jumps = 0;
-  const beyond = new Vector3();
-  /** Tops a walk-off brought her down from. */
-  const walkedOffFrom = new Set<SolidView>();
-  /** Regions whose entry she has hopped from (stage 2a), each once. */
-  const hoppedFrom = new Set<object>();
-  const byKind = new Map<string, { sims: number; won: number }>();
-  const cost = {
-    ms: { step: 0, jump: 0, over: 0, chain: 0, drop: 0 },
-    sims: { jump: 0, over: 0, chain: 0, walkOff: 0, joinsMain: 0 },
-    byKind,
-  };
-  const aimedAt = (solid: SolidView, won: boolean): void => {
-    const key = solid.kind || solid.owner || solid.shape;
-    let entry = byKind.get(key);
-    if (!entry) byKind.set(key, (entry = { sims: 0, won: 0 }));
-    if (won) entry.won += 1;
-    else entry.sims += 1;
-  };
+  const flood = new Flood(physics, inSpace);
+  const cost: CensusCost = { floodMs: 0, candidatesMs: 0, runsMs: 0, escapeMs: 0, cellsAsked: 0, runs: 0, escapeRuns: 0, frames: 0, candidates: 0 };
+  const framesBefore = girl.frames;
+  const runsBefore = girl.runs;
+  const inside: { at: Stand; in: string; depth: number; how: string }[] = [];
+  const landings: Reached[] = [];
+  /** Jumps that came down on a node: from → to. */
+  const jumpEdges = new Map<number, Set<number>>();
+  let stopped = false;
+  const until = options.until;
+  const stopAt = until ? (n: Node): boolean => until(n) : undefined;
   let clock = performance.now();
-  const spent = (stage: ReachStage): void => {
+  const spend = (key: 'floodMs' | 'candidatesMs' | 'runsMs' | 'escapeMs'): void => {
     const now = performance.now();
-    cost.ms[stage] += now - clock;
+    cost[key] += now - clock;
     clock = now;
   };
-  const walksBack = (from: Stand): boolean => {
-    cost.sims.joinsMain += 1;
-    return joinsMain(options, groundReached, from, fps);
+  let growths = 0;
+  const grow = (from: Stand): number[] => {
+    spend('runsMs');
+    const grown = flood.grow(from, growths++, stopAt);
+    spend('floodMs');
+    if (grown.stopped) stopped = true;
+    return grown.added;
+  };
+  /** One run-and-jump from node `from` at `spot`: where it came down, recorded; the node it came down on, or -1. */
+  const jump = (from: number, spot: Stand, jumpAt: number, runFrom: Stand): { node: number; fresh: number[]; landed: Landing | null } => {
+    const landed = runAndJump(girl, runFrom, spot, jumpAt, fps);
+    if (!landed) return { node: -1, fresh: [], landed };
+    const how = `a run-and-jump from (${runFrom.x.toFixed(2)}, ${runFrom.y.toFixed(2)}, ${runFrom.z.toFixed(2)}) at (${spot.x.toFixed(2)}, ${spot.y.toFixed(2)}, ${spot.z.toFixed(2)})`;
+    const into = girl.inside(0.02);
+    if (into.length) inside.push({ at: landed, in: into.map((w) => `${w.what} by ${w.depth.toFixed(3)} m`).join(', '), depth: into[0]!.depth, how });
+    if (until?.(landed)) stopped = true;
+    let node = flood.nearest(landed.x, landed.z, landed.y, CELL * 0.75, 0.3);
+    let fresh: number[] = [];
+    if (node < 0 && !stopped) {
+      landings.push({ at: landed, on: landed.on, how: 'jump' });
+      fresh = grow(landed);
+      node = flood.nearest(landed.x, landed.z, landed.y, CELL * 0.75, 0.3);
+    }
+    if (node >= 0) {
+      let set = jumpEdges.get(from);
+      if (!set) jumpEdges.set(from, (set = new Set()));
+      set.add(node);
+    }
+    return { node, fresh, landed };
+  };
+  /** The places to jump to from node `index`, out over what she cannot walk onto: `want` says which spots count. */
+  const spotsFrom = (index: number, want: (spot: Stand) => boolean, tried?: Set<string>): { spot: Stand; d: number }[] => {
+    const n = flood.nodes[index]!;
+    const out: { spot: Stand; d: number }[] = [];
+    if (!n.blocked) return out;
+    for (let d = 0; d < DIRS.length; d += 1) {
+      if (!(n.blocked & (1 << d))) continue;
+      const [di, dj] = DIRS[d]!;
+      const len = Math.hypot(di, dj);
+      for (const k of JUMP_LOOK) {
+        const x = n.x + (di / len) * k;
+        const z = n.z + (dj / len) * k;
+        if (!inSpace(x, z)) break;
+        const spot = physics.floorBelow(HER, x, n.y + JUMP_APEX_HEIGHT + 0.05, z, JUMP_APEX_HEIGHT + 0.05 + 6, PAST_PEOPLE);
+        if (!spot || !physics.standsClear(HER, spot.x, spot.y, spot.z, PAST_PEOPLE)) continue;
+        const key = `${index}>${Math.round(spot.x * 2)},${Math.round(spot.z * 2)},${Math.round(spot.y * 2)}`;
+        if (tried?.has(key)) continue;
+        if (!want(spot)) continue;
+        tried?.add(key);
+        out.push({ spot, d: k });
+      }
+    }
+    return out;
+  };
+  /** A run-up for a jump from `n` at `spot`: a node 2.4 m behind her on her own level, if there is one. */
+  const runUp = (n: Node, spot: Stand): Node | null => {
+    const back = Math.hypot(spot.x - n.x, spot.z - n.z) || 1;
+    const ri = flood.nearest(n.x - ((spot.x - n.x) / back) * 2.4, n.z - ((spot.z - n.z) / back) * 2.4, n.y, CELL, 0.7);
+    return ri >= 0 ? flood.nodes[ri]! : null;
   };
 
-  // Tops she stood on and has not yet jumped or dropped from — each is
-  // searched from exactly once (a simulated jump between the same two things
-  // never comes out differently a second time).
-  let fresh: ReachedTop[] = [];
-  // Run-ups from the ground already simulated, so a later round only tries
-  // the ground a new region opened up.
-  const triedRunUps = new Set<string>();
-
-  let stopped = false;
-  const markReached = (top: ReachedTop): void => {
-    if (reached.has(top.solid)) return;
-    reached.set(top.solid, top);
-    fresh.push(top);
-    if (options.until?.(top.at)) stopped = true;
-  };
-  if (startTop) markReached({ solid: startTop, top: options.start.y, how: 'start', at: options.start, from: options.start });
-
-  let changed = true;
-  let round = 0;
-  while (changed && !stopped) {
-    changed = false;
-    round += 1;
-    // 1. Tops she walks up onto: from reached ground just outside a solid's
-    //    edge, its top within the step she can take from there
-    //    (`solidStepCeiling`: one step's reach, with room for her head).
-    //
-    //    Asked from the ground *beside* the solid, at that ground's own
-    //    height — never "is the point over the solid in a reached region",
-    //    because a region's membership test answers for the cell whatever
-    //    height it is asked at, and so read a station's roof as reached by
-    //    whoever walked under it.
-    /**
-     * One pass of step-ups onto `solid`: its outline every `spacing` metres,
-     * each stand asked `insets` in from it (the first that passes). True when
-     * it stood her on it; `refused` says whether a stand passed every test but
-     * the room asked where she is recorded (below).
-     */
-    const stepOnto = (solid: SolidView, spacing: number, insets: readonly number[], local: boolean): { stood: boolean; refused: boolean } => {
-      let refused = false;
-      for (const o of outline(solid, spacing)) {
-        const top = solid.topAt(o.x, o.z);
-        const sx = o.x + o.nx * (PLAYER_RADIUS + 0.1);
-        const sz = o.z + o.nz * (PLAYER_RADIUS + 0.1);
-        const ground = sample(sx, sz, top - BUILDING_STEP_UP);
-        if (!(top > ground + 0.02)) continue;
-        if (!groundReached(sx, sz, ground)) continue;
-        if (top > solidStepCeiling(collision, o.x, o.z, ground)) continue;
-        for (const inset of insets) {
-          const ix = o.x - o.nx * inset;
-          const iz = o.z - o.nz * inset;
-          const at = local ? solid.topAt(ix, iz) : top;
-          // Only if her feet would actually come to rest on THIS top there — on
-          // it, not on ground that happens to stand as high (a wall's uphill end
-          // on a bank: seeds 10, 11 and 15 read the grass beside a wall's end as
-          // the wall's top, past its drawn coping).
-          if (!solid.standsAt(ix, iz)) continue;
-          if (Math.abs(standingHeight(sample(ix, iz, ground), collision, ix, iz, ground) - at) > 0.05) continue;
-          // **And asked where she is recorded standing, not at the outline 5 cm
-          // out.** The headroom above (`solidStepCeiling` at `o`) and the stand
-          // below (`at`) were two points, so a top with something hanging over
-          // `at` but not over `o` was a stand she was never given: seed 5's
-          // low garden wall at (52.9, 59.8), buried to a step at its end, stood
-          // her 0.17 m from an L-corner post's middle, under the post's band
-          // 0.01 m over her feet. Clause 6 then found that post over her head.
-          // In 384 walks at the post (32 bearings, two run-ups, a walk and a
-          // sprint, 30, 60 and 120 fps), her feet under its band never brought
-          // her middle closer than 0.837 m to its centre, which is touching it.
-          // So both are asked at `at`: room for her head there, and her body
-          // there by the rescue's own measure (`wedgeDepth`), the same test a
-          // landing passes before it counts as a stand.
-          if (at > solidStepCeiling(collision, ix, iz, ground) || (options.wedgedBy ?? wedgeDepth)(collision, wedged.set(ix, at, iz), at) > WEDGE_DEPTH) {
-            refused = true;
-            continue;
-          }
-          markReached({ solid, top: at, how: 'step', at: { x: ix, z: iz, y: at }, from: { x: sx, z: sz, y: ground } });
-          return { stood: true, refused };
-        }
-      }
-      return { stood: false, refused };
-    };
-    for (const solid of solids) {
-      if (stopped) break;
-      if (reached.has(solid)) continue;
-      const coarse = stepOnto(solid, 0.6, [0.05], false);
-      if (coarse.stood) {
-        changed = true;
-        continue;
-      }
-      // **Refused only for where it stood her: look closer before giving the
-      // top up.** A stand 5 cm in at every 0.6 m of outline can miss the
-      // stretch of a top where she fits: seed 5's library plinth edge at
-      // (59.02, -28.42) had her wedged at each of them, yet 17 of its 162
-      // standable points take her, wedged 0.025 m at the least. Found when
-      // asking about room where she is recorded dropped the census from 766
-      // tops to 765. So a top refused that way is asked again every 0.15 m,
-      // up to 0.35 m in, before it counts as out of a step's reach.
-      if (coarse.refused && stepOnto(solid, 0.15, [0.05, 0.1, 0.15, 0.25, 0.35], true).stood) changed = true;
-    }
-
-    spent('step');
-    // 2. Jumps from the ground beside a solid onto it.
-    for (const solid of solids) {
-      if (stopped) break;
-      if (reached.has(solid)) continue;
-      const points = outline(solid, 1.0);
-      let done = false;
-      for (const o of points) {
-        if (done) break;
-        const aimX = o.x - o.nx * Math.min(solid.halfWidth, 0.6);
-        const aimZ = o.z - o.nz * Math.min(solid.halfWidth, 0.6);
-        // Only where her middle may be: the leash holds it off whatever lies
-        // past the space's edge — every point of the park's own wall, 7974
-        // jumps of the park's census that could never stand her on it.
-        if (collision.playBounds.distanceToEdge(aimX, aimZ) < PLAYER_RADIUS) continue;
-        // A run-up on ground she can reach: 2.4 m out from the face, or — in
-        // a pocket with no room for one — 1.2 m, or a standing hop.
-        for (const runUp of RUN_UPS) {
-          if (done) break;
-          const sx = o.x + o.nx * (PLAYER_RADIUS + runUp);
-          const sz = o.z + o.nz * (PLAYER_RADIUS + runUp);
-          const sy = sample(sx, sz, solid.topAt(o.x, o.z) + 2);
-          // Out of any jump's reach from there: not worth a simulation.
-          if (solid.topAt(o.x, o.z) - sy > 1.6) continue;
-          if (!groundReached(sx, sz, sy)) continue;
-          const key = `${sx.toFixed(2)},${sz.toFixed(2)},${sy.toFixed(2)}`;
-          if (triedRunUps.has(key)) continue;
-          triedRunUps.add(key);
-          for (const jumpAt of [PLAYER_RADIUS + 0.9, PLAYER_RADIUS + 1.6, PLAYER_RADIUS + 0.4]) {
-            jumps += 1;
-            cost.sims.jump += 1;
-            aimedAt(solid, false);
-            const landed = runAndJump(options, { x: sx, z: sz, y: sy }, aimX, aimZ, jumpAt, fps, solid);
-            if (landed && standsOn(solid, landed)) {
-              aimedAt(solid, true);
-              markReached({ solid, top: landed.y, how: 'jump', at: landed, from: { x: sx, z: sz, y: sy } });
-              changed = true;
-              done = true;
-              break;
-            }
-          }
-        }
+  // --- what she reaches ----------------------------------------------------
+  let pending: number[] = grow(start);
+  /** Target cells (by level) already tried, so a later round tries only new ones. */
+  const tried = new Set<string>();
+  const triedTargets = new Set<string>();
+  while (!stopped && pending.length) {
+    const looking = pending;
+    pending = [];
+    const candidates: { from: number; spot: Stand; d: number }[] = [];
+    for (const index of looking) {
+      for (const c of spotsFrom(
+        index,
+        (spot) => {
+          const key = `${Math.round(spot.x)},${Math.round(spot.z)},${Math.round(spot.y / 0.5)}`;
+          if (triedTargets.has(key) || flood.has(spot.x, spot.z, spot.y, CELL)) return false;
+          triedTargets.add(key);
+          return true;
+        },
+        tried,
+      )) {
+        candidates.push({ from: index, ...c });
       }
     }
-
-    // 2a. Hops from where she came down. A drop into a pocket — between two
-    //     bushes and a wall, a body's width wide — leaves her lattice no cell
-    //     to run up from, so stage 2's run-ups, laid out from each face along
-    //     its own normal, never stand in it. From the very spot she landed on,
-    //     she hops at whatever stands within a few metres of her (seed 5: off
-    //     a bush into such a gap and straight back onto the next bush, which
-    //     the census had called a trap).
-    for (const region of regions) {
+    cost.candidates += candidates.length;
+    spend('candidatesMs');
+    // Nearest first, so a short hop that opens a region spares the long ones into it.
+    candidates.sort((a, b) => a.d - b.d);
+    for (const { from, spot } of candidates) {
       if (stopped) break;
-      if (hoppedFrom.has(region)) continue;
-      hoppedFrom.add(region);
-      const from = region.entry;
-      for (const solid of near(from.x, from.z, 3)) {
-        if (stopped) break;
-        if (reached.has(solid)) continue;
-        const gap = -solid.depthAt(from.x, from.z);
-        if (gap > 2.5 || solid.topAt(solid.centreX, solid.centreZ) - from.y > 1.6) continue;
-        // The face nearest her, and a little in from it.
-        let best: { x: number; z: number } | null = null;
-        let bestD = Infinity;
-        for (const o of outline(solid, 0.4)) {
-          const d = Math.hypot(o.x - from.x, o.z - from.z);
-          if (d < bestD) {
-            bestD = d;
-            best = { x: o.x - o.nx * Math.min(solid.halfWidth, 0.3), z: o.z - o.nz * Math.min(solid.halfWidth, 0.3) };
-          }
-        }
-        if (!best || collision.playBounds.distanceToEdge(best.x, best.z) < PLAYER_RADIUS) continue;
-        for (const jumpAt of [0.3, 0.8, 1.3]) {
-          jumps += 1;
-          cost.sims.jump += 1;
-          aimedAt(solid, false);
-          const landed = runAndJump(options, from, best.x, best.z, jumpAt, fps, solid);
-          if (landed && standsOn(solid, landed)) {
-            aimedAt(solid, true);
-            markReached({ solid, top: landed.y, how: 'jump', at: landed, from });
-            changed = true;
-            break;
-          }
-        }
-      }
-      // And, asking for a way out (`until`), a hop every way the compass
-      // points from where she landed — the pocket's own exits, whatever they
-      // are, where every stage above asks about one solid at a time.
-      if (options.until) {
-        for (let k = 0; k < 16 && !stopped; k += 1) {
-          const a = (k / 16) * Math.PI * 2;
-          const tx = from.x + Math.cos(a) * 2.5;
-          const tz = from.z + Math.sin(a) * 2.5;
-          if (collision.playBounds.distanceToEdge(tx, tz) < PLAYER_RADIUS) continue;
-          for (const jumpAt of [2.2, 1.0]) {
-            jumps += 1;
-            cost.sims.over += 1;
-            const landed = runAndJump(options, from, tx, tz, jumpAt, fps);
-            if (!landed || groundReached(landed.x, landed.z, landed.y)) continue;
-            if (options.until(landed)) {
-              stopped = true;
-              break;
-            }
-          }
-        }
-      }
-      // And over whatever stands within a few metres of her, to the ground
-      // beyond it — stage 2b's question, asked from where she is (seed 2: a
-      // hop from the gap between a pylon and a wall, over the low wall, and
-      // she walks home).
-      for (const solid of overable) {
-        if (stopped) break;
-        if (-solid.depthAt(from.x, from.z) > 2.5) continue;
-        const dx = solid.centreX - from.x;
-        const dz = solid.centreZ - from.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 1e-6) continue;
-        const ux = dx / d;
-        const uz = dz / d;
-        // Along the line through its middle to its far face, and a body beyond.
-        let through = Math.max(0, d - solid.reach);
-        while (through < d + solid.reach && solid.depthAt(from.x + ux * through, from.z + uz * through) < -0.02) through += 0.05;
-        while (through < d + solid.reach + 0.1 && solid.depthAt(from.x + ux * through, from.z + uz * through) >= -0.02) through += 0.05;
-        const lx = from.x + ux * (through + PLAYER_RADIUS + 0.3);
-        const lz = from.z + uz * (through + PLAYER_RADIUS + 0.3);
-        if (collision.playBounds.distanceToEdge(lx, lz) < PLAYER_RADIUS) continue;
-        const top = solid.topAt(solid.centreX, solid.centreZ);
-        if (top - from.y > 1.6) continue;
-        const ly = sample(lx, lz, top + 2);
-        if (!Number.isFinite(ly) || groundReached(lx, lz, ly)) continue;
-        for (const jumpAt of [0.3, 0.8, 1.3]) {
-          jumps += 1;
-          cost.sims.over += 1;
-          const landed = runAndJump(options, from, lx, lz, jumpAt, fps);
-          if (!landed || groundReached(landed.x, landed.z, landed.y)) continue;
-          if (options.until?.(landed)) {
-            stopped = true;
-            break;
-          }
-          if (walksBack(landed)) break;
-          const flood = grid.floodFrom(landed.x, landed.z, landed.y, sample);
-          const has = flood && flood.has(landed.x, landed.z, landed.y) ? flood.has : (x: number, z: number) => Math.hypot(x - landed.x, z - landed.z) < 0.5;
-          regions.push({ entry: landed, via: `a hop over ${solid.kind || solid.owner || 'a solid'} from (${from.x.toFixed(1)}, ${from.z.toFixed(1)})`, has });
-          changed = true;
-          break;
-        }
-      }
+      if (options.maxRuns !== undefined && girl.runs - runsBefore >= options.maxRuns) break;
+      if (flood.has(spot.x, spot.z, spot.y, CELL)) continue;
+      const n = flood.nodes[from]!;
+      // From where she stands, jumping when stalled or a metre short; and,
+      // failing that, from a run-up behind her, jumping a stride further out.
+      const first = jump(from, spot, 1.0, n);
+      pending.push(...first.fresh);
+      if (first.node >= 0 && !first.fresh.length && flood.has(spot.x, spot.z, spot.y, CELL)) continue;
+      if (first.fresh.length) continue;
+      const behind = runUp(n, spot);
+      if (behind) pending.push(...jump(from, spot, 1.8, behind).fresh);
     }
-
-    spent('jump');
-    // 2b. Jumps over a solid, to ground beyond it that nothing has reached
-    //     yet — a bush, a rim, a low wall between her and a pocket. Leaves
-    //     are not a ledge, so no stage above lands her on a bush; this is how
-    //     she clears one. Asked only where the far side is not already
-    //     reached, which is almost nowhere.
-    for (const solid of overable) {
-      if (stopped) break;
-      for (const o of outline(solid, 1.0)) {
-        if (stopped) break;
-        const top = solid.topAt(o.x, o.z);
-        // Through the solid along the inward normal to its far face, and a
-        // body's width beyond it: where she would come down.
-        let through = 0.05;
-        while (through < 2 * solid.reach + 0.1 && solid.depthAt(o.x - o.nx * through, o.z - o.nz * through) >= -0.02) through += 0.05;
-        if (through >= 2 * solid.reach + 0.1) continue;
-        const lx = o.x - o.nx * (through + PLAYER_RADIUS + 0.3);
-        const lz = o.z - o.nz * (through + PLAYER_RADIUS + 0.3);
-        // Nowhere to come down past the space's own edge — the leash holds
-        // her inside it at every height, which is clause 7's to prove, and
-        // every outline point of the park's boundary wall was otherwise nine
-        // jumps at the void (15078 of the park's 39003, seed 5).
-        if (collision.playBounds.distanceToEdge(lx, lz) < PLAYER_RADIUS) continue;
-        const ly = sample(lx, lz, top + 2);
-        if (!Number.isFinite(ly) || groundReached(lx, lz, ly)) continue;
-        // Nor inside another solid: what is beyond is that solid's side, and
-        // its top is stage 2's and 3's.
-        if (collision.deepestSolidOverlap(beyond.set(lx, ly, lz), PLAYER_RADIUS) > 0.02) continue;
-        // A run-up on her side, on ground she has reached, within a jump of the top.
-        let over = false;
-        for (const runUp of RUN_UPS) {
-          if (over || stopped) break;
-          const sx = o.x + o.nx * (PLAYER_RADIUS + runUp);
-          const sz = o.z + o.nz * (PLAYER_RADIUS + runUp);
-          const sy = sample(sx, sz, top + 2);
-          if (top - sy > 1.6) continue;
-          if (!groundReached(sx, sz, sy)) continue;
-          const key = `over ${sx.toFixed(2)},${sz.toFixed(2)},${sy.toFixed(2)}`;
-          if (triedRunUps.has(key)) continue;
-          triedRunUps.add(key);
-          for (const jumpAt of [PLAYER_RADIUS + 0.9, PLAYER_RADIUS + 1.6, PLAYER_RADIUS + 2.3]) {
-            jumps += 1;
-            cost.sims.over += 1;
-            aimedAt(solid, false);
-            const landed = runAndJump(options, { x: sx, z: sz, y: sy }, lx, lz, jumpAt, fps);
-            if (!landed || groundReached(landed.x, landed.z, landed.y)) continue;
-            over = true;
-            aimedAt(solid, true);
-            // Out, if that is what the caller is asking — before anything
-            // else: a landing she can walk back into the search's start from
-            // is still the way out if it is also outside (a pocket's own
-            // search found the walk, landed on it, and threw it away).
-            if (options.until?.(landed)) {
-              stopped = true;
-              break;
-            }
-            // Over, and somewhere new: her walking first, then her lattice, as a drop's.
-            if (walksBack(landed)) break;
-            const flood = grid.floodFrom(landed.x, landed.z, landed.y, sample);
-            const has = flood && flood.has(landed.x, landed.z, landed.y) ? flood.has : (x: number, z: number) => Math.hypot(x - landed.x, z - landed.z) < 0.5;
-            regions.push({ entry: landed, via: `a jump over ${solid.kind || solid.owner || 'a solid'} at (${o.x.toFixed(1)}, ${o.z.toFixed(1)})`, has });
-            changed = true;
-            if (options.until?.(landed)) stopped = true;
-            break;
-          }
-        }
-      }
-    }
-
-    spent('over');
-    // 3 and 4, from every top first stood on since the last round.
-    const sources = fresh;
-    fresh = [];
-    for (const source of sources) {
-      if (stopped) break;
-      // 3. Chains: onto any other top within a long jump of it.
-      for (const solid of near(source.solid.centreX, source.solid.centreZ, source.solid.reach + 6 + 8)) {
-        if (reached.has(solid)) continue;
-        if (collision.playBounds.distanceToEdge(solid.centreX, solid.centreZ) < PLAYER_RADIUS) continue;
-        const gap = Math.hypot(solid.centreX - source.solid.centreX, solid.centreZ - source.solid.centreZ) - solid.reach - source.solid.reach;
-        if (gap > 6) continue;
-        const rise = solid.topAt(solid.centreX, solid.centreZ) - source.top;
-        if (rise > 1.6) continue;
-        // Start on the source's top, at the point of it nearest the target.
-        let best: Stand | null = null;
-        let bestD = Infinity;
-        for (const o of outline(source.solid, 0.4)) {
-          const ix = o.x - o.nx * 0.05;
-          const iz = o.z - o.nz * 0.05;
-          const d = Math.hypot(solid.centreX - ix, solid.centreZ - iz);
-          if (d < bestD) {
-            bestD = d;
-            best = { x: ix, z: iz, y: source.solid.topAt(ix, iz) };
-          }
-        }
-        if (!best) continue;
-        // Back off along the top for a run-up, if it has room.
-        const bx = best.x + (source.at.x - best.x) * 0.8;
-        const bz = best.z + (source.at.z - best.z) * 0.8;
-        const start = { x: bx, z: bz, y: source.solid.topAt(bx, bz) };
-        if (source.solid.depthAt(bx, bz) < 0) continue;
-        for (const jumpAt of [Math.max(0.3, bestD - 0.3), bestD + 0.6]) {
-          jumps += 1;
-          cost.sims.chain += 1;
-          aimedAt(solid, false);
-          const landed = runAndJump(options, start, solid.centreX, solid.centreZ, jumpAt, fps, solid);
-          if (landed && standsOn(solid, landed)) {
-            aimedAt(solid, true);
-            markReached({ solid, top: landed.y, how: 'chain', at: landed, from: start });
-            changed = true;
-            break;
-          }
-        }
-      }
-      // 4. Drops: she walks off every edge of it (her own movement, so a wall
-      //    past the edge stops her) and comes down on whatever is below — a
-      //    new region when walking from anywhere reached does not get there,
-      //    and her own walking cannot rejoin the start from it either.
-      spent('chain');
-      for (const o of outline(source.solid, 0.8)) {
-        cost.sims.walkOff += 1;
-        const landed = walkOff(options, source.solid, o, fps);
-        if (!landed) continue;
-        walkedOffFrom.add(source.solid);
-        if (groundReached(landed.x, landed.z, landed.y)) continue;
-        if (options.until?.(landed)) {
-          stopped = true;
-          break;
-        }
-        // Her own walking first — cheap, local, and the common answer: she
-        // came down beside ground already reached and walks onto it.
-        if (walksBack(landed)) continue;
-        // Then her lattice from where she landed: if it walks into ground
-        // already reached, this is the same place by another door.
-        const flood = grid.floodFrom(landed.x, landed.z, landed.y, sample);
-        let joins = false;
-        if (flood && flood.has(landed.x, landed.z, landed.y)) {
-          flood.forEachCell((x, z) => {
-            if (!joins && groundReached(x, z, sample(x, z, landed.y + 1))) joins = true;
-          });
-        }
-        if (joins) continue;
-        const has = flood && flood.has(landed.x, landed.z, landed.y) ? flood.has : (x: number, z: number) => Math.hypot(x - landed.x, z - landed.z) < 0.5;
-        regions.push({ entry: landed, via: `a drop off ${source.solid.kind || source.solid.owner || 'a solid'} at (${o.x.toFixed(1)}, ${o.z.toFixed(1)})`, has });
-        changed = true;
-        if (options.until?.(landed)) {
-          stopped = true;
-          break;
-        }
-      }
-      spent('drop');
-      // 4b. Hops from the top over whatever stands beside it, to the ground
-      //     beyond: a crate against a fence is a way over the fence (PR #722:
-      //     the railway's corridor is no body now, so nothing invisible
-      //     catches her there — only the fence, by its height, and only this
-      //     stage asks whether a top beside a guard gets her past it).
-      // Every solid beside it, stood on or not — a fence's rail holds nobody,
-      // and is exactly what a crate against it gets her over (the first cut
-      // asked only the tops she lands on, and so never tried a fence).
-      for (const solid of nearOverable(source.solid.centreX, source.solid.centreZ, source.solid.reach + 2.5)) {
-        if (stopped) break;
-        if (solid === source.solid) continue;
-        const rise = solid.topAt(solid.centreX, solid.centreZ) - source.top;
-        if (rise <= 0 || rise > 1.6) continue;
-        // From the point of the top nearest it, backed off for a run-up.
-        let best: Stand | null = null;
-        let bestD = Infinity;
-        for (const o of outline(source.solid, 0.4)) {
-          const ix = o.x - o.nx * 0.05;
-          const iz = o.z - o.nz * 0.05;
-          const d = -solid.depthAt(ix, iz);
-          if (d < bestD) {
-            bestD = d;
-            best = { x: ix, z: iz, y: source.solid.topAt(ix, iz) };
-          }
-        }
-        if (!best || bestD > 2.5) continue;
-        const bx = best.x + (source.at.x - best.x) * 0.8;
-        const bz = best.z + (source.at.z - best.z) * 0.8;
-        if (source.solid.depthAt(bx, bz) < 0) continue;
-        const start = { x: bx, z: bz, y: source.solid.topAt(bx, bz) };
-        // Through it, along the line from her start, to a body's width beyond its far face.
-        const dx = solid.centreX - start.x;
-        const dz = solid.centreZ - start.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 1e-6) continue;
-        const ux = dx / d;
-        const uz = dz / d;
-        let through = Math.max(0, d - solid.reach);
-        while (through < d + solid.reach && solid.depthAt(start.x + ux * through, start.z + uz * through) < -0.02) through += 0.05;
-        while (through < d + solid.reach + 0.1 && solid.depthAt(start.x + ux * through, start.z + uz * through) >= -0.02) through += 0.05;
-        const lx = start.x + ux * (through + PLAYER_RADIUS + 0.3);
-        const lz = start.z + uz * (through + PLAYER_RADIUS + 0.3);
-        if (collision.playBounds.distanceToEdge(lx, lz) < PLAYER_RADIUS) continue;
-        for (const jumpAt of [0.3, 0.8, 1.3]) {
-          jumps += 1;
-          cost.sims.over += 1;
-          const landed = runAndJump(options, start, lx, lz, jumpAt, fps);
-          if (!landed || groundReached(landed.x, landed.z, landed.y)) continue;
-          if (reached.has(solid) && standsOn(solid, landed)) continue;
-          if (options.until?.(landed)) {
-            stopped = true;
-            break;
-          }
-          if (walksBack(landed)) break;
-          const flood = grid.floodFrom(landed.x, landed.z, landed.y, sample);
-          const has = flood && flood.has(landed.x, landed.z, landed.y) ? flood.has : (x: number, z: number) => Math.hypot(x - landed.x, z - landed.z) < 0.5;
-          regions.push({ entry: landed, via: `a hop over ${solid.kind || solid.owner || 'a solid'} from the top of ${source.solid.kind || source.solid.owner || 'a solid'}`, has });
-          changed = true;
-          break;
-        }
-      }
-      spent('over');
-    }
-    say(`  round ${round}: ${reached.size} tops, ${regions.length} region(s), ${jumps} jumps simulated`);
+    spend('runsMs');
   }
 
-  const tops = [...reached.values()];
-  return { tops, regions, groundReached, jumps, stopped, cost, hemmedIn: stopped ? [] : tops.filter((top) => !walkedOffFrom.has(top.solid)) };
+  // --- and whether she gets back -------------------------------------------
+  const startIndex = flood.nearest(start.x, start.z, start.y, CELL, 0.3);
+  const reverse = (): Map<number, number[]> => {
+    const back = new Map<number, number[]>();
+    const link = (from: number, to: number): void => {
+      let list = back.get(to);
+      if (!list) back.set(to, (list = []));
+      list.push(from);
+    };
+    flood.nodes.forEach((n, index) => {
+      for (const next of n.next) link(index, next);
+    });
+    for (const [from, tos] of jumpEdges) for (const to of tos) link(from, to);
+    return back;
+  };
+  const closure = (): Set<number> => {
+    const into = reverse();
+    const seen = new Set<number>(startIndex >= 0 ? [startIndex] : []);
+    const stack = [...seen];
+    while (stack.length) {
+      const index = stack.pop()!;
+      for (const prev of into.get(index) ?? []) {
+        if (seen.has(prev)) continue;
+        seen.add(prev);
+        stack.push(prev);
+      }
+    }
+    return seen;
+  };
+  const walkBack = closure();
+  const home = new Set<number>();
+  flood.nodes.forEach((n, index) => {
+    if (n.growth === 0 && walkBack.has(index)) home.add(index);
+  });
+  let back = walkBack;
+  const away: Away[] = [];
+  if (!until && startIndex >= 0) {
+    clock = performance.now();
+    // Group what does not get back by walking, joined by walking either way.
+    const groupOf = new Map<number, number>();
+    const neighbours = new Map<number, number[]>();
+    const not = flood.nodes.map((_, index) => index).filter((index) => !back.has(index));
+    const notSet = new Set(not);
+    for (const index of not) {
+      for (const next of flood.nodes[index]!.next) {
+        if (!notSet.has(next)) continue;
+        (neighbours.get(index) ?? neighbours.set(index, []).get(index)!).push(next);
+        (neighbours.get(next) ?? neighbours.set(next, []).get(next)!).push(index);
+      }
+    }
+    for (const index of not) {
+      if (groupOf.has(index)) continue;
+      const id = away.length;
+      const stack = [index];
+      groupOf.set(index, id);
+      const nodes: number[] = [];
+      let lowest = flood.nodes[index]!;
+      let entry = index;
+      while (stack.length) {
+        const k = stack.pop()!;
+        const n = flood.nodes[k]!;
+        nodes.push(k);
+        if (n.y < lowest.y) lowest = n;
+        const e = flood.nodes[entry]!;
+        if (n.growth < e.growth || (n.growth === e.growth && k < entry)) entry = k;
+        for (const m of neighbours.get(k) ?? []) {
+          if (groupOf.has(m)) continue;
+          groupOf.set(m, id);
+          stack.push(m);
+        }
+      }
+      const e = flood.nodes[entry]!;
+      away.push({ entry: e, lowest, nodes, how: e.growth === 0 ? 'walked or dropped to' : 'jumped to', on: standsOn(physics, e), escaped: false, by: '', tries: 0 });
+    }
+    // Her jumps out of each, at anywhere she gets back from, until no more get out.
+    const budget = options.escapeRuns ?? 160;
+    const escapeTried = new Set<string>();
+    let progress = true;
+    while (progress) {
+      progress = false;
+      for (const group of away) {
+        if (group.escaped) continue;
+        if (group.nodes.some((index) => back.has(index))) {
+          group.escaped = true;
+          group.by = group.by || 'walking to where another place she got out of';
+          continue;
+        }
+        // Nearest-first jumps from its edge to a spot she gets back from.
+        const candidates: { from: number; spot: Stand; d: number }[] = [];
+        for (const index of group.nodes) {
+          for (const c of spotsFrom(
+            index,
+            (spot) => {
+              const at = flood.nearest(spot.x, spot.z, spot.y, CELL, 0.35);
+              return at >= 0 && back.has(at);
+            },
+            escapeTried,
+          )) {
+            candidates.push({ from: index, ...c });
+          }
+        }
+        candidates.sort((a, b) => a.d - b.d);
+        for (const { from, spot } of candidates) {
+          if (group.tries >= budget) break;
+          group.tries += 1;
+          cost.escapeRuns += 1;
+          const n = flood.nodes[from]!;
+          const done = jump(from, spot, 1.0, n);
+          let landed = done.node;
+          if (!(landed >= 0 && back.has(landed))) {
+            const behind = runUp(n, spot);
+            if (behind) {
+              group.tries += 1;
+              cost.escapeRuns += 1;
+              landed = jump(from, spot, 1.8, behind).node;
+            }
+          }
+          if (landed >= 0 && back.has(landed)) {
+            group.escaped = true;
+            group.by = `a run-and-jump from (${n.x.toFixed(2)}, ${n.y.toFixed(2)}, ${n.z.toFixed(2)}) to (${spot.x.toFixed(2)}, ${spot.y.toFixed(2)}, ${spot.z.toFixed(2)})`;
+            break;
+          }
+        }
+        if (group.escaped) {
+          back = closure();
+          progress = true;
+        }
+      }
+    }
+    spend('escapeMs');
+  }
+  // What every node stands on: the census's list of places.
+  const stands: Reached[] = [...landings];
+  for (const n of flood.nodes) stands.push({ at: n, on: standsOn(physics, n), how: n.growth === 0 ? 'walk' : 'jump' });
+  cost.cellsAsked = flood.asked;
+  cost.runs = girl.runs - runsBefore;
+  cost.frames = girl.frames - framesBefore;
+  const finalBack = back;
+  const isIn = (set: ReadonlySet<number>) => (x: number, z: number, y: number): boolean => {
+    for (const index of flood.around(x, z, CELL * 0.75)) if (set.has(index) && Math.abs(flood.nodes[index]!.y - y) < 0.35) return true;
+    return false;
+  };
+  return { flood, home, back: finalBack, getsBackFrom: isIn(finalBack), isHome: isIn(home), stands, away, inside, landings: landings.length, stopped, cost };
 }
 
-/** Within one step of `fromY` at (x, z) — the reach her walking spends. */
-export function withinOneStep(x: number, z: number, fromY: number, y: number): boolean {
-  return y <= stepCeilingAt(x, z, fromY) && y >= fromY - BUILDING_STEP_UP;
+/**
+ * **Does she get back from `from`?** A search — the flood and her jumps,
+ * within `radius` metres — stopped at the first place `isBack` says yes to.
+ */
+export function getsBack(girl: Girl, from: Stand, isBack: (x: number, z: number, y: number) => boolean, inSpace: (x: number, z: number) => boolean, radius = 20, fps = 60, maxRuns = 120): boolean {
+  if (isBack(from.x, from.z, from.y)) return true;
+  const search = census({
+    girl,
+    start: from,
+    inSpace: (x, z) => inSpace(x, z) && Math.hypot(x - from.x, z - from.z) <= radius,
+    fps,
+    until: (at) => isBack(at.x, at.z, at.y),
+    maxRuns,
+  });
+  return search.stopped;
 }
-
-/** A scratch vector for callers. */
-export const scratch = new Vector3();
