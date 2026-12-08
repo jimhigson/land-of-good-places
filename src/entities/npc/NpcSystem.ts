@@ -16,7 +16,7 @@ import { Rng, TAU } from '../../core/mathUtils';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { CollisionWorld } from '../../world/Collision';
-import { NPC_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
 import { terrainHeight } from '../../world/terrain';
@@ -857,7 +857,10 @@ export class NpcSystem implements GameSystem {
           // member that pops in already placed. Facing is re-derived the
           // moment it starts moving (`ParadeMember.update` turns to face
           // wherever it is actually heading), so `0` here is only ever seen
-          // for the first still frame.
+          // for the first still frame. Solid as everybody is, so it is put
+          // down beside her rather than inside her.
+          const radius = Math.max(pet.bodyRadius, PARADE_MEMBER_RADIUS);
+          pet.embody(collision.physics, { radius, height: Math.max(pet.height, 2 * radius) });
           pet.placeAt(character.position.x, character.position.y, character.position.z, 0);
           this.group.add(pet.root);
           this.pinnedPets.push({ member: pet, owner: character });
@@ -1432,6 +1435,10 @@ export class NpcSystem implements GameSystem {
       const targetX = owner.position.x - Math.sin(facing) * PET_TRAIL;
       const targetZ = owner.position.z - Math.cos(facing) * PET_TRAIL;
       member.target.set(targetX, owner.position.y, targetZ);
+      // Left behind somewhere it cannot walk back from — its child got off
+      // the bus, or the train — it is put down beside her.
+      const at = member.root.position;
+      if (Math.hypot(at.x - targetX, at.z - targetZ) > PET_LEASH) member.placeAt(targetX, owner.position.y, targetZ, facing);
       member.update(dt, elapsed);
     }
   }

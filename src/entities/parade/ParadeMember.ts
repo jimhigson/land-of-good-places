@@ -12,6 +12,8 @@ import type { SlideSeat } from '../../world/slide/petRiders';
 import type { CompanionSeat } from '../Player';
 import { RIDE_RECLINE } from '../ridePose';
 import { faceOnGround } from '../../world/up';
+import { CrowdBody } from '../npc/crowdBody';
+import type { BodyShape, Physics } from '../../physics/Physics';
 
 /**
  * One cute thing walking behind you.
@@ -184,6 +186,14 @@ export class ParadeMember {
 
   private readonly position = new Vector3();
   private readonly velocity = new Vector3();
+  /**
+   * **Its solid body** (#891), once {@link embody} has given it one: walked
+   * through the world by the character controller the player's and every
+   * child's is — it bumps into things, steps up what she steps up, and goes
+   * round what it cannot. In the world while it walks; out of it while
+   * something else holds it (the slide, its bed, a jet pack, the poof-out).
+   */
+  private body: CrowdBody | null = null;
 
   private facing = 0;
   /** 0..1 through one stride. Advanced by distance covered, never by time. */
@@ -353,7 +363,7 @@ export class ParadeMember {
   /**
    * How far its body reaches out from its middle, in plan, metres: the wider
    * of its own measured box's half-width and half-depth. The radius of its
-   * solid body (`Parade`'s capsules, #891).
+   * solid body ({@link embody}, #891).
    */
   get bodyRadius(): number {
     return Math.max(this.ownHalfSize.x, this.ownHalfSize.z);
@@ -600,10 +610,30 @@ export class ParadeMember {
     return this.placedYet;
   }
 
-  /** Drops the member somewhere immediately, with no follow-lag to catch up. */
+  /**
+   * **Gives it a solid body** of `shape` in `physics` — the parade's
+   * companions, and the pinned children's own pets. Once; a second call does
+   * nothing. Without one it follows its target as a spring, through anything
+   * (a harness with no world).
+   */
+  embody(physics: Physics, shape: BodyShape): void {
+    if (this.body) return;
+    this.body = new CrowdBody(physics, shape, `companion: ${this.displayName}`);
+    if (this.placedYet) this.position.copy(this.body.putDown(this.position.x, this.position.y, this.position.z));
+    else this.body.setEnabled(false);
+  }
+
+  /**
+   * Drops the member somewhere immediately, with no follow-lag to catch up:
+   * its body on the floor it fits on nearest `(x, y, z)`.
+   */
   placeAt(x: number, y: number, z: number, facing: number): void {
     this.placedYet = true;
     this.position.set(x, y, z);
+    if (this.body && !this.flying && !this.leaving) {
+      this.body.setEnabled(true);
+      this.position.copy(this.body.putDown(x, y, z));
+    }
     this.target.set(x, y, z);
     this.velocity.set(0, 0, 0);
     this.facing = facing;
@@ -680,6 +710,7 @@ export class ParadeMember {
     // write `root` in the same frame is the two-owners bug this class is the
     // single owner against.
     if (this.riding) {
+      this.body?.setEnabled(false);
       this.updateOnSlide(dt, elapsed);
       return;
     }
@@ -690,6 +721,7 @@ export class ParadeMember {
     // letting both write `root` in the same frame is the two-owners bug this
     // whole class is now the single owner against.
     if (bed && this.phase_ !== 'walking') {
+      this.body?.setEnabled(false);
       this.updateInBed(dt, elapsed, bed);
       return;
     }
@@ -700,11 +732,33 @@ export class ParadeMember {
     const previousX = this.position.x;
     const previousZ = this.position.z;
 
-    smoothDamp(this.position, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'x');
-    smoothDamp(this.position, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'z');
-    // Height is followed hard rather than sprung: a toy that lags in Y sinks
-    // into the step it is climbing, and there is nothing cute about that.
-    this.position.y += (target.y - this.position.y) * clamp01(dt * 14);
+    const body = this.body;
+    if (body && this.placedYet && !this.flying && !this.leaving && dt > 0) {
+      // Walking: the spring says where it would like to be this frame, and its
+      // body walks there through the world — round a corner the spring cuts,
+      // up the step she went up, stopped by whatever it meets. Its walk is
+      // what it actually managed, so a follower held up by a wall does not
+      // wind its spring up behind it.
+      if (!body.enabled) {
+        body.setEnabled(true);
+        this.position.copy(body.putDown(this.position.x, this.position.y, this.position.z));
+      }
+      _wanted.copy(this.position);
+      smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'x');
+      smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'z');
+      body.walk((_wanted.x - this.position.x) / dt, (_wanted.z - this.position.z) / dt, dt);
+      this.position.copy(body.feet);
+      this.velocity.x = body.body.velocity.x;
+      this.velocity.z = body.body.velocity.z;
+    } else {
+      // Flying with her, poofing out, or with no world to walk in: the spring
+      // alone. Height is followed hard rather than sprung: a toy that lags in Y
+      // sinks into the step it is climbing, and there is nothing cute about that.
+      body?.setEnabled(false);
+      smoothDamp(this.position, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'x');
+      smoothDamp(this.position, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'z');
+      this.position.y += (target.y - this.position.y) * clamp01(dt * 14);
+    }
 
     const moved = Math.hypot(this.position.x - previousX, this.position.z - previousZ);
     const speed = dt > 0 ? moved / dt : 0;
@@ -762,6 +816,8 @@ export class ParadeMember {
   }
 
   dispose(): void {
+    this.body?.dispose();
+    this.body = null;
     this.root.removeFromParent();
     // Explicitly, rather than trusting the sweep below: a handle with its own
     // `dispose` frees what *it* built, and the jet pack was added afterwards by
@@ -1080,6 +1136,8 @@ function hasExpression(handle: AssetHandle): handle is AssetHandle & Expressive 
  * rational approximation of `exp` keeps it stable at any frame time, which
  * matters on a phone that has just dropped to 20 fps.
  */
+const _wanted = /* @__PURE__ */ new Vector3();
+
 function smoothDamp(
   position: Vector3,
   velocity: Vector3,
