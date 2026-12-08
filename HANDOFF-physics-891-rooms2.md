@@ -94,8 +94,8 @@ question added).
 
 ### 1. Merge the three fork branches into `feat/physics-891-rooms`
 Each has its own handoff on its branch (read it first):
-- `origin/feat/physics-891-rooms-library` — `HANDOFF-physics-891-rooms-library.md`
-- `origin/feat/physics-891-rooms-castle`  — `HANDOFF-physics-891-rooms-castle.md`
+- `origin/feat/physics-891-rooms-library` — `HANDOFF-physics-891-rooms-library.md` (stopped at c7a2f37a, last code 40926129: library src ported, tsc 0 at 1e962472 but not re-run since; check:library NOT run since its last fixes — its only full run was 395 pass / 98 fail and took 59 min against an 80 s baseline, cause unknown; rooms-doorways library --control now 52 red, plain run 54 ok; reds left are Player/NPC/StoryCamera on the old engine; possible real finding: the reading lamp's solid overhangs the desk)
+- `origin/feat/physics-891-rooms-castle`  — `HANDOFF-physics-891-rooms-castle.md` (stopped at f9819095: castle wall beside the exit NOT done and not measured — that is what check:doorframes' 33 castle lanes wait on; check:benches ported, red on one real finding for Jim: from the roof garden's 0.55 m ledge she can jump the 1.60 m battlements and fall 229 m; physics/castle.mts §3 fails its own control; corner-turret check still cannot go red on the walk alone)
 - `origin/feat/physics-891-rooms-hotel`   — `HANDOFF-physics-891-rooms-hotel.md` (stopped at 4dcdbf95: hotel src fully ported, tsc 0, physics/hotel.mts §2 green with its control red; check:hotel still exits 1 — its handoff lists which reds are the hotel's own and which are NPC/NavGrid/player ports; note beds are now too high to walk onto, only hop)
 Expected conflict: `scripts/physics/rooms-doorways.mts` (library changed the
 control boxes; this branch replaced `w.building.surfaces.sample` with
