@@ -8,6 +8,7 @@ import { Physics } from '../../src/physics/Physics.ts';
 import { CharacterBody, DEFAULT_RULES } from '../../src/physics/CharacterBody.ts';
 
 const R = await loadPhysics();
+// flat-ok: the lab's own world is a flat test floor, not the park's sphere.
 const FLAT = (_x: number, _y: number, _z: number, t: Vector3) => t.set(0, 1, 0);
 const SHAPE = { radius: 0.62, height: 2.12 };
 
@@ -118,6 +119,7 @@ bench('squeeze: gap 1.0 between blocks', (p) => {
     b.move(1 / 60);
     p.step();
   }
+  // flat-ok: the lab's own flat world, where up is +Y everywhere.
   console.log('ride a moving deck'.padEnd(34), `moved ${f(b.feet.x - start.x)}, ${f(b.feet.y - start.y)}, ${f(b.feet.z - start.z)} (deck +6, +2, turned 0.4 rad) grounded ${b.grounded}`);
   // A box that walks into her.
   const pusher = new Object3D();

@@ -4,6 +4,7 @@ import { loadPhysics } from '../../src/physics/rapier.ts';
 import { Physics } from '../../src/physics/Physics.ts';
 import { CharacterBody, DEFAULT_RULES } from '../../src/physics/CharacterBody.ts';
 const R = await loadPhysics();
+// flat-ok: a flat test floor of its own, not the park's sphere.
 const FLAT = (_x: number, _y: number, _z: number, t: Vector3) => t.set(0, 1, 0);
 const p = new Physics();
 p.addStatic(R.ColliderDesc.cuboid(50, 0.5, 50).setTranslation(0, -0.5, 0), 'floor');

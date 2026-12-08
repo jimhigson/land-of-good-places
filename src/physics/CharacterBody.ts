@@ -79,6 +79,7 @@ const PUSH_SLOP = 0.002;
 /** Rounds of push-out per step; each takes the deepest overlap out. */
 const PUSH_ROUNDS = 4;
 
+// flat-ok: a capsule's own axis in its own frame — Rapier's capsules stand along local +Y, and are turned onto her up.
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _p = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
@@ -91,7 +92,7 @@ export class CharacterBody {
   /** Her feet: the bottom of the capsule. */
   readonly feet = new Vector3();
   /** Her up, as of her last move. */
-  readonly up = new Vector3(0, 1, 0);
+  readonly up = new Vector3();
   /** Her walk, world metres per second; only its part along the ground counts. */
   readonly velocity = new Vector3();
   /** Her speed along up, metres per second (positive rising). */
