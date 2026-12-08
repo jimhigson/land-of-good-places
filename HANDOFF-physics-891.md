@@ -111,7 +111,13 @@ slice (her walking on Rapier), and its preview grows at each milestone.
   climbs hotel furniture (chairs 0.45 → tables); the hotel rose arch's hoop
   is drawn across the lane (art bug: solid as drawn, blocks the middle);
   arcade south/east walls are undrawn and stay as two invisible cuboids;
-  the den doorway is open until the secret shelf moves as a solid (step 5).
+  the train is solid (step into an open carriage, jump onto it; it waits
+  for anyone on it); the lifts' doors are solid when shut (she calls the
+  lift from in front and is drawn in, as before — she can no longer walk
+  through the drawn shut doors); Noodle's head nudges her aside when she
+  stands at its snout as it turns to look (30 of 47 spots within 2 m;
+  never on her Say hi spot; never trapped); the owl, the tortoise and the
+  keeper are solid; the ball pit is a real bowl she wades down into.
 - Room leashes (`Collision.setPlayBounds`) do nothing on the body: walls
   hold her in a room. The camera still reads `playBounds` for its own leash.
 
@@ -203,6 +209,37 @@ src/physics/
     floor. Fix after the park agent merges (Garden is the park's area):
     scoop the drawn terrain at the pit so drawing and solid agree, and look
     at it.
+- **Step 5 (movers), on `feat/physics-891-movers`, not yet merged into
+  `feat/physics-891`**: the train (`ParkTrain`, one `movingSolid` per car),
+  the owl (`movingCapsule` on her drawn root; her flight already waits for
+  anyone in the way, `wouldTouch`, and her capsule fits inside her old
+  flying shape), the secret shelf's leaf, the tortoise ride, Noodle's head
+  (`movingSolid`, via `LibraryProps.moving`/`ReptileProps.moving`), the
+  keeper (static hull), and every lift's two sliding leaves (hotel:
+  `fitLiftAlcove`; castle: `markMoving` in `solidMarks.ts`). Probes:
+  `train.mts`, `movers.mts` (sections 1–5; controls `--control=sensor`,
+  `=unposed`, `=shape`), and `rooms-doorways.mts` walks the library with the
+  shelf shut (den + dragon must be sealed) and open. Findings:
+  - **A disabled collider is still in queries until the next step**, so a
+    body's own put-down excludes its collider by `filterExcludeCollider`
+    rather than switching it off (`CharacterBody.dropOnto`, `clearAt`); and
+    `dropOnto` lands her a skin clear (`castShape` target distance).
+  - **The flood in rooms-doorways stops at each building's way out**: past
+    the library's, round the outside of its space, it walked into the den
+    from behind.
+  - **Her body pushes out of whatever moves into her** (`afterStep` →
+    `pushOut`), so a mover sweeping into her shoves her; the probes show
+    nobody trapped by it. Everyone else's capsule is kinematic: movers pass
+    through them with no effect, so only her body needs this.
+  - The engine's cab eave is 1.71 m up; she is 2.12 m — it stops her head
+    walking along the platform edge beside it (correct; `open-park-ways`
+    leaves the train to `train.mts`).
+  - The lifts' doorway walks in `hotel.mts`/`castle.mts` open the doors (as
+    the lift does) and add a shut-doors control; the castle flood asserts
+    the car is sealed.
+  Not made solid, on purpose: the claw machine's moving parts (behind
+  glass), the reptile tongue (a flick), the castle lift car's walls (only
+  its floor was marked; `castle.mts` is clear).
 - Step 3: the player is on the body behind `?physics=rapier` (77217e68).
   Needs the solids from step 2 before it is worth a preview. Then open the
   draft PR and send Jim `/spawn?pos=…&physics=rapier`.
