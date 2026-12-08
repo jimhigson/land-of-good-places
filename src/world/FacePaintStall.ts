@@ -43,6 +43,7 @@ import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
 import { placeOnSphere, standOnSphere, terrainHeight } from './terrain';
 import type { CollisionWorld } from './Collision';
+import type { SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import { gameStore } from '../state';
@@ -164,6 +165,13 @@ export class FacePaintStall implements GameSystem {
   private readonly npcDecals: FacePaintOverlayHandle[] = [];
 
   private readonly painterUpper: Group;
+  /**
+   * The booth's drawn parts it is solid as (#891), noted by {@link buildBooth}
+   * and made solid by {@link buildCollision}. Meshes, never a group: static
+   * batching takes a merged mesh off its parent, and a group walked
+   * afterwards would come back empty.
+   */
+  private readonly drawnSolids: { readonly parts: readonly Mesh[]; readonly shape: SolidShape; readonly what: string }[] = [];
   /**
    * `FrameContext.elapsed` as of the last frame. Kept because the DOM click
    * handlers (`pickDesign`) fire between frames and still need the clock.
@@ -545,6 +553,7 @@ export class FacePaintStall implements GameSystem {
     const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, 0.7, 3, 0.05), boardMaterial));
     counterTop.position.set(0, FACE_PAINT_COUNTER_BOARD_Y, 0.75);
     this.group.add(counterTop);
+    this.drawnSolids.push({ parts: [back], shape: 'box', what: 'stall booth' }, { parts: [counter, counterTop], shape: 'box', what: 'stall booth' });
 
     // --- corner posts, candy-striped ------------------------------------------
     const postHeight = FACE_PAINT_POST_HEIGHT;
@@ -589,6 +598,7 @@ export class FacePaintStall implements GameSystem {
       const knob = solid(new Mesh(new SphereGeometry(0.12, 12, 9), stripeAMaterial));
       knob.position.set(side * (halfWidth - 0.1), postHeight + 0.06, 0.9);
       this.group.add(knob);
+      this.drawnSolids.push({ parts: [post, knob], shape: 'hull', what: 'stall booth' });
     }
 
     // --- striped awning --------------------------------------------------------
@@ -600,6 +610,8 @@ export class FacePaintStall implements GameSystem {
     const stripes = 7;
     const stripeWidth = STALL_WIDTH / stripes;
     const awningDepth = STALL_DEPTH * 0.8;
+    const awningParts: Mesh[] = [];
+    this.drawnSolids.push({ parts: awningParts, shape: 'box', what: 'stall awning' });
     for (let i = 0; i < stripes; i += 1) {
       const x = -halfWidth + (i + 0.5) * stripeWidth;
       const material = i % 2 === 0 ? stripeAMaterial : stripeBMaterial;
@@ -613,6 +625,7 @@ export class FacePaintStall implements GameSystem {
       scallop.rotation.z = Math.PI / 2;
       scallop.position.set(x, -0.08, awningDepth / 2);
       awning.add(scallop);
+      awningParts.push(cloth, scallop);
     }
 
     // The painted name board that used to hang over the counter is gone — the
@@ -734,6 +747,15 @@ export class FacePaintStall implements GameSystem {
    */
   private buildCollision(collision: CollisionWorld): void {
     addBoothCollision(collision, stallX(), stallZ(), stallFacing(), FACE_PAINT_BOOTH_BOX);
+    // **As solid as it is drawn** (#891): the back wall and the counter are
+    // boxes, the corner posts round, the awning one box leaning with the
+    // cloth. Open at the sides, as drawn — no wall where nothing stands.
+    // The pots and the brush on the counter, the mirror on the back wall and
+    // the painter (a person, and people are soft) are not solid.
+    const physics = collision.physics;
+    physics.ownedBy('booth', () => {
+      for (const { parts, shape, what } of this.drawnSolids) physics.solid(parts, shape, what);
+    });
   }
 }
 
