@@ -561,6 +561,79 @@ export class Physics {
     return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t, collider: hit.collider };
   }
 
+  private _restRay: RAPIER_NS.Ray | null = null;
+
+  /**
+   * **Where a body of `shape` rests on the floor under `(x, z)`, if it fits
+   * there**: the floor straight down from `climb` over `y`, no further than
+   * `climb` under it, no steeper than `steepest` degrees — and the body stood
+   * on it, its rounded bottom resting on the floor's slope a skin clear (as a
+   * character controller leaves it), touching nothing. Its feet and the
+   * floor, or `null` when there is no such floor or the body does not fit.
+   *
+   * **Touching nothing, not clear by a skin** ({@link standsClear}): a floor
+   * is not flat under a whole body — terrain rises a millimetre or two across
+   * a child's width — and a body a skin over the floor under its middle was
+   * within most of a skin of it on one point in forty of the park's open
+   * ground for her width (`scripts/physics/park-map-reach.mts`, 8 Dec 2026).
+   * A body let down instead (a shape cast) is exact, and costs twice the ray
+   * (11 µs against 6: ~160 µs a frame for the crowd).
+   *
+   * The question a body walking open ground asks instead of a sweep: a ray
+   * and one "does it touch anything?" (`scripts/physics/crowd-lab3.mts`:
+   * about 7 µs on the park's ground, against ~90 for a controller's move).
+   * Anything it cannot answer yes to — a kerb, a wall, somebody in the way, a
+   * drop — is the controller's.
+   */
+  restsAt(
+    shape: BodyShape,
+    x: number,
+    y: number,
+    z: number,
+    climb: number,
+    steepest: number,
+    asking: Asking = {},
+  ): { readonly x: number; readonly y: number; readonly z: number; readonly floor: Collider } | null {
+    this.flush();
+    const up = upFor(x, y, z, _askUp);
+    const ray = (this._restRay ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin = { x: x + up.x * climb, y: y + up.y * climb, z: z + up.z * climb };
+    ray.dir = { x: -up.x, y: -up.y, z: -up.z };
+    const hit = this.world.castRayAndGetNormal(
+      ray,
+      climb * 2,
+      false,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      ASK_PAST_PEOPLE,
+      asking.exclude ?? undefined,
+    );
+    if (!hit) return null;
+    const n = hit.normal;
+    const cos = Math.abs(n.x * up.x + n.y * up.y + n.z * up.z);
+    if (cos < Math.cos((steepest * Math.PI) / 180)) return null;
+    // Its round bottom touches a slope `θ` where the slope rises under its
+    // middle by `r / cos θ − r`: lifted that much, and a skin, it rests.
+    const along = climb - hit.timeOfImpact + shape.radius / cos - shape.radius + SKIN;
+    const fx = x + up.x * along;
+    const fy = y + up.y * along;
+    const fz = z + up.z * along;
+    this.standAt(shape, fx, fy, fz);
+    let touches = false;
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      this.bodyOf(shape).capsule,
+      () => {
+        touches = true;
+        return false;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    return touches ? null : { x: fx, y: fy, z: fz, floor: hit.collider };
+  }
+
   /** Frees the engine's memory. The world cannot be used afterwards. */
   dispose(): void {
     this.pending = [];

@@ -202,6 +202,7 @@ for (let frame = 0; frame < FRAMES; frame += 1) {
     frame,
   };
   quietly(() => world.update(context));
+  world.physics.step(context.dt);
 
   const marked = new Set(npcs.markedElsewhere);
   if (marked.size > 0) markedFrames += 1;

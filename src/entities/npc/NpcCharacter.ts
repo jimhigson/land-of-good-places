@@ -1,31 +1,28 @@
 import { Vector3 } from 'three';
 import {
-  FALL_THRESHOLD,
   PLAYER_BOB_CYCLES_PER_METRE,
   PLAYER_BOB_HEIGHT,
   PLAYER_TURN_SPEED,
 } from '../../core/constants';
 import { clamp01, damp, lerp, smoothstep, TAU, turnTowards } from '../../core/mathUtils';
-import { separatedByHeight, type CollisionWorld } from '../../world/Collision';
-import { KID_HEIGHT } from '../../art/models/kidHeight';
+import type { CollisionWorld } from '../../world/Collision';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
-import { carryReference } from '../../world/building/stepReach';
-import { aheadOf, altitudeAbove, chartStep, fallStoppedAt, flightSideways, landsOn, radialTravel, realStep, riseInColumn } from '../movement/gravity';
-import type { GroundSampler } from '../Player';
 import type { Expression } from '../../art/style/faces';
-import { createIntent, clearIntent, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
+import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
+import { CrowdBody } from './crowdBody';
 
 /**
  * A character that is not the player.
  *
  * Deliberately the same shape as {@link Player}: accelerate towards a desired
- * velocity, resolve against the same {@link CollisionWorld}, ask the same
- * ground sampler how high the floor is, and animate off distance travelled so
- * the legs never skate. What is different is only where the intent comes from —
- * the player reads devices, this reads a {@link CharacterDriver}.
+ * velocity, walk a body through the same physics world with the same character
+ * controller ({@link CrowdBody}: her `CharacterBody`, with a quick path for open
+ * ground), and animate off distance travelled so the legs never skate. What is
+ * different is only where the intent comes from — the player reads devices,
+ * this reads a {@link CharacterDriver}.
  *
  * That is the whole point of the split. Swap the driver for one fed by network
  * packets and this class becomes a remote player, with no change here: it is
@@ -60,23 +57,24 @@ const NPC_DECELERATION = 16;
 /** Narrower than the player, so two children pass each other on a path. */
 export { NPC_RADIUS } from '../../core/constants';
 import { NPC_RADIUS } from '../../core/constants';
-import type { Mover } from '../../physics/Physics';
 
 const NPC_JUMP_SPEED = 4.6;
-const GRAVITY = 17;
+
+/** The fastest a child goes, walking, running or stepping aside: flat out, metres a second. */
+const FLAT_OUT = NPC_WALK_SPEED * RUN_INTENT;
 
 /**
- * How much faster than the ordinary `MAX_DEPENETRATION_SPEED` a free child
- * is corrected away from a *scripted* one it cannot ask to move in return.
- *
- * The ordinary child-vs-child case splits the correction between two
- * movers, each covering half the overlap at the shared rate limit. A
- * scripted encounter already gives the free side the *whole* correction in
- * one go (`pushAway`, not the halved version below) — this is the other
- * half of that same idea, applied to the rate rather than the amount: one
- * mover doing the whole job alone is allowed to do it faster, not just more.
+ * **How fast a child let go somewhere she does not fit is walked out to where
+ * she does**, metres a second (`NpcCharacter.comeBack`): the 3 m/s the
+ * collision world always eased anything out of anything else at.
  */
-const SCRIPTED_ENCOUNTER_SPEED_FACTOR = 2.4;
+const ESCORT_SPEED = 3;
+
+/** How far from where she is let go a floor she fits on is looked for, metres. */
+const BACK_REACH = 2;
+
+/** How far over a rider's feet the carriage floor under her is looked for from, metres. */
+const RIDER_LOOK_UP = 0.6;
 
 /** How high a child lifts at the middle of her hop onto a seat or off it (metres): a hop, not a slide. */
 export const SEAT_HOP_LIFT = 0.12;
@@ -89,9 +87,14 @@ export class NpcCharacter {
 
   readonly position = new Vector3();
   readonly velocity = new Vector3();
-
-  /** Where the ground is. The building installs the same sampler the player uses. */
-  groundSampler: GroundSampler | null = null;
+  /**
+   * **Stepping aside**, world metres a second: added to the walk her driver
+   * asks for, this frame — set by `NpcSystem` from who she is too close to
+   * (another child, the player), and zeroed after her move. The crowd keeps
+   * its distance the way people do, by walking, while the bodies themselves
+   * are solid and never overlap.
+   */
+  readonly aside = new Vector3();
 
   private readonly intent: CharacterIntent = createIntent();
   private readonly desiredVelocity = new Vector3();
@@ -100,37 +103,11 @@ export class NpcCharacter {
   private facing: number;
   private walkPhase: number;
   private gait = 0;
-  private verticalVelocity = 0;
-  private airborne = false;
-  /**
-   * Where her feet left the ground for the hop (or the drop) she is in — the
-   * height a solid's top is cleared from (`CollisionWorld.resolve`'s `feetY`):
-   * the crowd never stands on a top, so a hop must never carry it over one.
-   */
+  /** Her height when she last left the ground, for the knees' tuck in a hop. */
   private takeoffY = 0;
-  // --- flight on the sphere (`entities/movement/gravity.ts`, as hers) --------
-  /** A take-off's or a landing's sideways half, for the next frame's step to carry. */
-  private readonly heldSideways = new Vector3();
-  /** This frame's flight's sideways half. */
-  private readonly flightStep = new Vector3();
-  /** What this frame's step carried that was not walking: held plus flight. */
-  private readonly carriedSideways = new Vector3();
-  private readonly walkStep = new Vector3();
-  private readonly walkBack = new Vector3();
-  private readonly giveBack = new Vector3();
-  /** How far along the up this frame's vertical work carried her. */
-  private risen = 0;
-  /** What of this frame's fall `fallStoppedAt` held back (`landsOn`). */
-  private unspentFall = 0;
-  /**
-   * The surface under her as the last frame of a hop ended: half of what the
-   * next frame's fall stops at (`fallStoppedAt`); set on every frame she is in
-   * the air, and every reset lands her, so it is never read stale.
-   */
-  private flightGround = 0;
-  /** Scratch for `groundAhead`: the walk, and where the step is taking her. */
-  private readonly aheadWalk = new Vector3();
-  private readonly ahead = new Vector3();
+  /** Being walked out to {@link escortTo}, where she fits, her body out of the world meanwhile (`comeBack`). */
+  private escorting = false;
+  private readonly escortTo = new Vector3();
   private expression: Expression = 'neutral';
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
@@ -155,15 +132,11 @@ export class NpcCharacter {
   // `climbingFlag` rather than on `carriedFlag`. A scripted child is riding in
   // a bus that is outside the park wall, sitting at a height nothing samples,
   // facing where the script says — so like a climb and unlike a train ride it
-  // needs **x, y, z and facing**, no gravity, no collision, no soft park
-  // boundary, and **exemption from separation**.
-  //
-  // That last one is not a nicety. `SEPARATION` and the bus's `SEAT_PITCH` are
-  // now the same number — a whole child, 1.8 m — because both are derived from
-  // `CHILD_FOOTPRINT`, so fore-and-aft seat neighbours sit exactly on the
-  // crowd's threshold. A bus is also a box the crowd knows nothing about:
-  // without the exemption the relaxation pass walks passengers out through the
-  // sides of the vehicle they are sitting in.
+  // needs **x, y, z and facing**, no gravity, her body out of the world, and
+  // **nobody stepping aside for her, nor her for anybody** ({@link fixed}):
+  // the bus's seats are a whole child apart (`CHILD_FOOTPRINT`), exactly the
+  // crowd's personal space, and a passenger stepping aside would walk out
+  // through the side of the vehicle she is sitting in.
   //
   // Explicit begin/end, again like the climb: a child is aboard a bus for
   // fifteen seconds across a phase change, and "a frame nobody claimed you is a
@@ -176,9 +149,9 @@ export class NpcCharacter {
   // The fourth owner of a child's pose, for a child **sitting on something** —
   // a story cushion on the library's rug (#718). Modelled on `scriptedFlag`:
   // explicit begin and end (story time lasts minutes, across many frames
-  // nobody else writes), no `move()` and no gravity while it lasts, and the
-  // same one-directional exemption from separation — a seated child is
-  // furniture, so whoever bumps into her steps aside, never her. Posed in
+  // nobody else writes), no `move()` and no gravity while it lasts, her body
+  // held solid on her seat, and {@link fixed} — whoever comes near her steps
+  // aside, never her. Posed in
   // `ridePose.ts`'s `'listening'`, with her own phase so a row of listeners
   // does not breathe in lockstep.
   private seatedFlag = false;
@@ -197,14 +170,14 @@ export class NpcCharacter {
   private glideAt = 0;
   private glideThenStand = false;
 
-  private readonly collision: CollisionWorld;
   /**
-   * **Her solid body** (#891): a capsule as tall as she is drawn, standing
-   * where she stands. Everybody is solid: the player bumps into her, stands
-   * on her if she can get up there, and is moved out of her way when she
-   * walks into the player. Out of the world while she is up a tree.
+   * **Her body** (#891): a capsule as tall as she is drawn, moved by the
+   * character controller the player's is. Everybody is solid: the player
+   * bumps into her and stands on her if she can get up there, and she walks
+   * round the player, the other children and everything else. Out of the
+   * world while something else holds her: up a tree, on the bus, on the train.
    */
-  private readonly solid: Mover;
+  readonly body: CrowdBody;
 
   constructor(
     avatar: NpcAvatar,
@@ -215,7 +188,6 @@ export class NpcCharacter {
     facing: number,
     name: string,
   ) {
-    this.collision = collision;
     this.avatar = avatar;
     this.driver = driver;
     this.name = name;
@@ -223,11 +195,14 @@ export class NpcCharacter {
     // Offset the walk cycle per child, or the whole park marches in step.
     this.walkPhase = 0;
 
-    this.position.set(x, terrainHeight(x, z), z);
+    this.body = new CrowdBody(collision.physics, { radius: NPC_RADIUS, height: Math.max(avatar.height, 2 * NPC_RADIUS) }, `child: ${name}`);
+    // Stood on the floor she fits on nearest her spot in the park, the terrain
+    // there as the guess; a space other than the park says where its floor is
+    // (`settle`).
+    this.position.copy(this.body.putDown(x, terrainHeight(x, z), z));
     this.previousPosition.copy(this.position);
     avatar.rig.root.position.copy(this.position);
     faceOnGround(avatar.rig.root, facing);
-    this.solid = collision.physics.movingCapsule(avatar.rig.root, NPC_RADIUS, Math.max(avatar.height, 2 * NPC_RADIUS), `child: ${name}`);
   }
 
   /**
@@ -245,7 +220,7 @@ export class NpcCharacter {
   }
 
   get isAirborne(): boolean {
-    return this.airborne;
+    return this.body.enabled && this.body.airborne;
   }
 
   /** True while `TreeClimbing` owns this character's position instead of `move()`. */
@@ -253,14 +228,11 @@ export class NpcCharacter {
     return this.climbingFlag;
   }
 
-  /** Hands the character to a climb: gravity and collision stop applying. */
+  /** Hands the character to a climb: her body is out of the world until she is down. */
   beginClimb(): void {
     this.climbingFlag = true;
-    this.collision.physics.setMoverEnabled(this.solid, false);
+    this.body.setEnabled(false);
     this.velocity.set(0, 0, 0);
-    this.verticalVelocity = 0;
-    this.airborne = false;
-    this.heldSideways.set(0, 0, 0);
   }
 
   /** Called by `TreeClimbing` every frame while it owns the pose. */
@@ -283,17 +255,15 @@ export class NpcCharacter {
    * reason and it is the model here.
    *
    * Called by `NpcSystem` on a `portalRequest` from the driver. Not `scripted`:
-   * the child is an ordinary walker on both sides of the door and wants
-   * collision and separation the whole way — it is only the single frame of
-   * arriving that is unusual.
+   * the child is an ordinary walker on both sides of the door — it is only the
+   * single frame of arriving that is unusual. Her body is put down on the
+   * floor she fits on nearest the spot (`CrowdBody.putDown`), so a door that
+   * opens onto somebody standing on its mat never puts her inside them.
    */
   stepThroughDoor(x: number, y: number, z: number, facing: number): void {
-    this.position.set(x, y, z);
+    this.position.copy(this.body.enabled ? this.body.putDown(x, y, z) : this.position.set(x, y, z));
     this.previousPosition.copy(this.position);
     this.velocity.set(0, 0, 0);
-    this.verticalVelocity = 0;
-    this.airborne = false;
-    this.heldSideways.set(0, 0, 0);
     this.facing = facing;
     this.avatar.rig.root.position.copy(this.position);
     faceOnGround(this.avatar.rig.root, facing);
@@ -318,7 +288,39 @@ export class NpcCharacter {
   /** Gives the character back to the wander driver, standing wherever it now is. */
   endClimb(): void {
     this.climbingFlag = false;
-    this.collision.physics.setMoverEnabled(this.solid, true);
+  }
+
+  /**
+   * **Her body back in the world**, once nothing holds her: on the floor she
+   * fits on nearest where she was let go (`Physics.standingSpot`). Let go
+   * somewhere she does not fit — between a carriage's seat backs, half in a
+   * tree's trunk, in a bus seat's neighbour — she is walked out to that spot
+   * first ({@link ESCORT_SPEED}), her body out of the world until she gets
+   * there, rather than put there in a frame: a child is never seen to jump.
+   */
+  private comeBack(dt: number): void {
+    if (!this.escorting) {
+      const spot = this.body.physics.standingSpot(this.body.shape, this.position.x, this.position.y, this.position.z, BACK_REACH);
+      if (!spot) {
+        // Nowhere she fits: back where she is, to fall or be pushed from there.
+        this.body.setEnabled(true);
+        this.body.hold(this.position.x, this.position.y, this.position.z);
+        return;
+      }
+      this.escortTo.set(spot.x, spot.y, spot.z);
+      this.escorting = true;
+    }
+    const away = this.position.distanceTo(this.escortTo);
+    const most = ESCORT_SPEED * dt;
+    if (away > most) {
+      this.position.lerp(this.escortTo, most / away);
+      this.avatar.rig.root.position.copy(this.position);
+      return;
+    }
+    this.escorting = false;
+    this.body.setEnabled(true);
+    this.position.copy(this.body.putDown(this.escortTo.x, this.escortTo.y, this.escortTo.z));
+    this.avatar.rig.root.position.copy(this.position);
   }
 
   /** True while a scripted sequence owns this character's pose outright. */
@@ -327,15 +329,12 @@ export class NpcCharacter {
   }
 
   /**
-   * Hands the character to a scripted sequence: gravity, collision, the park
-   * boundary and separation all stop applying until {@link endScripted}.
+   * Hands the character to a scripted sequence: her body is held where the
+   * script puts her, and she steps aside for nobody, until {@link endScripted}.
    */
   beginScripted(): void {
     this.scriptedFlag = true;
     this.velocity.set(0, 0, 0);
-    this.verticalVelocity = 0;
-    this.airborne = false;
-    this.heldSideways.set(0, 0, 0);
     this.scriptedGait = 0;
   }
 
@@ -369,30 +368,15 @@ export class NpcCharacter {
   endScripted(): void {
     this.scriptedFlag = false;
 
-    // **Step out of anything they were standing in, before they own a
-    // velocity.** A scripted child bypasses collision — that is the point, it
-    // is how they ride in a bus parked outside the park wall — so the route may
-    // well have walked them through a tree trunk on the way in. The first
-    // ordinary frame after this would call `collision.resolve`, be shoved a
-    // third of a metre, and then `move()` would read that shove back as *speed
-    // the child earned*: measured, 26.9 m/s against a bound of 8, which is the
-    // same feedback loop that once had train passengers doing 2,200 m/s.
-    //
-    // Resolving here, while the velocity is still being decided rather than
-    // derived, makes the hand-back silent to `move()` — but not, on its own,
-    // to anything watching `this.position` itself frame to frame: a scripted
-    // route can be dropped by a collider that did not exist when it was
-    // planned (issue #116: the rail fence's new centre-line wall, at the
-    // narrow gap between two crossings close together), and `resolve` alone
-    // is then free to snap the hand-back a metre or more in this one frame.
-    // `boundEscape` (`move()`'s own note has the full reasoning) caps that
-    // the same way it caps an ordinary frame's — `this.previousPosition`
-    // still holds where the script left her, from `setScriptedPose`'s own
-    // copy, so it is the right "before" to measure the escape against.
-    this.collision.resolve(this.position, NPC_RADIUS, 0, Infinity, undefined, KID_HEIGHT, this.clearsFrom());
-    this.boundEscape(this.previousPosition);
-    this.previousPosition.copy(this.position);
-    this.avatar.rig.root.position.copy(this.position);
+    // **Put down on a floor she fits on, before she owns a velocity.** A
+    // scripted child's body goes where the script says, whatever is there —
+    // that is how she rides in a bus parked outside the park wall — so the
+    // route may well have walked her through a tree trunk on the way in. Her
+    // body is put down on the nearest floor she fits on (`CrowdBody.putDown`),
+    // and her walk is set below from the script's pace, never read back from
+    // that put-down.
+    // Out of the world until she is stood somewhere she fits (`comeBack`).
+    this.body.setEnabled(false);
     // Not zeroed: she is mid-stride walking into the park, and dropping the
     // velocity here is what would make her stop dead the instant the cutscene
     // ends — a visible hitch exactly when the player takes over.
@@ -415,10 +399,10 @@ export class NpcCharacter {
    * her legs straight down from a `KID_HIP_HEIGHT` cushion onto that floor
    * (the dining rule, `ridePose.ts`).
    *
-   * Until {@link endSeated}: no `move()`, no gravity, no collision, the
-   * `'listening'` pose on `elapsed + phase`, and furniture to separation
-   * (`separateFrom`, `NpcSystem.separateFromPlayer`) — the one who bumps into
-   * her steps aside. Velocity and the airborne state go to rest, and
+   * Until {@link endSeated}: no `move()`, no gravity, her body held solid
+   * where she sits, the `'listening'` pose on `elapsed + phase`, and
+   * {@link fixed} — whoever comes near her steps aside
+   * (`NpcSystem.stepAside`). Velocity goes to rest, and
    * `previousPosition` is collapsed onto the seat with `position`, so the snap
    * from where she stopped walking to the cushion's centre is never read back
    * as speed.
@@ -427,9 +411,6 @@ export class NpcCharacter {
     this.seatedFlag = true;
     this.seatedPhase = phase;
     this.velocity.set(0, 0, 0);
-    this.verticalVelocity = 0;
-    this.airborne = false;
-    this.heldSideways.set(0, 0, 0);
     this.facing = facing;
     if (glideSeconds > 0) {
       // A hop onto the seat from where her walk ended, over `glideSeconds`
@@ -449,17 +430,12 @@ export class NpcCharacter {
   }
 
   /**
-   * Stands her up, where she sat. Nothing else is touched: the flag clears,
-   * and the next frame's `move()` walks her again. A seat that is a solid —
-   * a library story cushion is a filled disc with a top (PR #722), and the
-   * crowd never climbs a solid — then holds her inside its disc, so the
-   * resolver carries her out of it as it escorts any body out of a solid, at
-   * `NPC_RADIUS / 2` a frame: about a metre in four frames, before her own
-   * driver walks her away. A caller that wants her up somewhere else first
-   * puts her there with {@link setDown} — or hands this the spot, and she hops
-   * off to it over `glideSeconds` (still seated, so nothing collides with the
-   * hop), standing up there: story time's way, out of the cushion's disc
-   * without the resolver's four-frame slide.
+   * Stands her up, where she sat: her body is put down on the floor she fits
+   * on nearest her seat (`CrowdBody.putDown`) — off the cushion she sat on,
+   * a solid of its own. A caller that wants her up somewhere else first puts
+   * her there with {@link setDown} — or hands this the spot, and she hops off
+   * to it over `glideSeconds` (still seated), standing up there: story time's
+   * way.
    */
   endSeated(standX?: number, standZ?: number, glideSeconds = 0): void {
     if (this.seatedFlag && standX !== undefined && standZ !== undefined && glideSeconds > 0) {
@@ -471,7 +447,14 @@ export class NpcCharacter {
       return;
     }
     this.glideSeconds = 0;
+    this.standUp();
+  }
+
+  /** Off her seat: her body out of the world until she is stood on the floor nearest it (`comeBack`). */
+  private standUp(): void {
+    if (!this.seatedFlag) return;
     this.seatedFlag = false;
+    this.body.setEnabled(false);
   }
 
   /** A hop onto her seat or off it under way ({@link beginSeated}, {@link endSeated}). */
@@ -489,24 +472,15 @@ export class NpcCharacter {
    * {@link update}, by something that carries a character rather than steering
    * one — currently just `ParkTrain.carryPassengers`.
    *
-   * It takes over x and z outright, and `move()` is skipped for that frame.
-   * Both halves of that matter, and the second one is a bug fix (28 July):
+   * It takes over x and z outright, `move()` is skipped for that frame, and
+   * her body is out of the world while she rides: the train holds her, and
+   * nothing a ride does is speed she earned. A rider's walk read back from the
+   * ride's own writes once fed back on itself — 2,200 m/s after half a minute
+   * aboard (28 July) — which is why a rider never walks.
    *
-   * - A child standing on a carriage is standing **on the track**, which is
-   *   ringed by the rail-exclusion fence's colliders. `move()`'s
-   *   `collision.resolve` therefore shoved every rider ~7 cm off the train,
-   *   every frame.
-   * - `move()` then rewrites `velocity` from how far the character actually
-   *   ended up moving — the line that makes walking into a wall kill your
-   *   momentum. For a rider, "how far they moved" is the ride's own write plus
-   *   that shove, neither of which is speed the child asked for. It fed back:
-   *   1.9 m/s on the first frame out of Bluebell Halt, 29 m/s twenty frames
-   *   later, ~2200 m/s after half a minute, with the child ping-ponging 73 m
-   *   between the seat and the fence every frame. That was the vibration.
-   *
-   * y is left alone deliberately: the carriage floor registers with
-   * `WalkSurfaces` as a moving platform, so {@link rideAlong} settles onto it
-   * the same way a walking child settles onto the ground.
+   * y is left alone deliberately: {@link rideAlong} settles her onto the
+   * carriage floor under her, asked of the physics world, where the carriage
+   * is a moving solid.
    */
   setCarriedPose(x: number, z: number): void {
     this.carriedFlag = true;
@@ -518,77 +492,30 @@ export class NpcCharacter {
     this.avatar.rig.root.position.copy(this.position);
   }
 
+  /** Her body out of the world for good. */
+  dispose(): void {
+    this.body.dispose();
+  }
+
   /** Nudges the walk cycle at spawn so children are not in lockstep. */
   setWalkPhase(phase: number): void {
     this.walkPhase = phase;
   }
 
-  /** The height her feet count from when clearing a top — see {@link takeoffY}. */
-  /** Her height and her take-off's, carried from column `(fromX, fromZ)` to where she now is — `carryReference`, the one owner. */
-  private carryFlight(fromX: number, fromZ: number): void {
-    const { x, z } = this.position;
-    this.position.y = carryReference(fromX, fromZ, this.position.y, x, z);
-    this.takeoffY = carryReference(fromX, fromZ, this.takeoffY, x, z);
-  }
-
   /**
-   * This frame's vertical work: `verticalVelocity · dt` along the up, in her
-   * own column (`riseInColumn`), a fall stopped at the surface it is falling
-   * to (`fallStoppedAt`), with its sideways half left in `flightStep`.
-   */
-  private rise(dt: number, groundHere: number, groundAhead: number): void {
-    const { x, y: before, z } = this.position;
-    const asked = this.verticalVelocity * dt;
-    const intended = fallStoppedAt(x, before, z, asked, groundHere, groundAhead);
-    this.unspentFall = intended - asked;
-    this.position.y += riseInColumn(x, before, z, intended);
-    this.risen = radialTravel(x, before, z, this.position.y, intended);
-    flightSideways(x, before, z, this.position.y, intended, this.flightStep);
-  }
-
-  /**
-   * `Player.groundAhead`, as hers: the surface under where this frame's step
-   * is taking her, handed back in her own column at the same distance from
-   * the planet's centre, so `fallStoppedAt` compares like with like.
-   */
-  private groundAhead(dt: number): number {
-    const { x, y, z } = this.position;
-    chartStep(x, y, z, this.velocity.x * dt, this.velocity.z * dt, this.aheadWalk);
-    aheadOf(x, y, z, this.aheadWalk, this.heldSideways, this.verticalVelocity * dt, this.ahead);
-    const ground = this.groundAt(this.ahead.x, this.ahead.z, carryReference(x, z, y, this.ahead.x, this.ahead.z));
-    return carryReference(this.ahead.x, this.ahead.z, ground, x, z);
-  }
-
-  private clearsFrom(): number {
-    return this.airborne ? Math.min(this.position.y, this.takeoffY) : this.position.y;
-  }
-
-  /**
-   * Puts the character down on whatever the ground sampler finds under it,
-   * looking from the height `from`.
+   * Puts the character down on the floor she fits on nearest her spot, at
+   * about the height `from`.
    *
    * The constructor has to guess a starting height and it guesses
    * `terrainHeight` — right for anybody spawned in the park, and meaningless
-   * for anybody spawned somewhere the terrain function has never heard of. A
-   * hotel room six hundred metres out is a floor *plate* registered with
-   * `WalkSurfaces`, not a hill; `terrainHeight` there is whatever the park's
-   * falloff happens to say, tens of metres down.
-   *
-   * That is why `from` is a parameter rather than "wherever you currently
-   * are": `WalkSurfaces.sample` only offers a platform that is within a step
-   * *up* of where you are asking from, so a body that begins the frame far
-   * below its own floor is told there is no floor, decides it is falling, and
-   * falls for ever. Measured before this existed: hotel guests at y = −16.5 m
-   * and still going after ninety seconds. Only the space knows where its own
-   * floor is, so only the space can answer this — see `NpcSystem`'s
-   * `ResidentSpec.floorY`.
-   *
-   * Called by whoever installs the sampler, once, immediately after doing so:
-   * a body cannot ask the question before it has been handed the thing that
-   * answers it.
+   * for anybody spawned somewhere the terrain function has never heard of: a
+   * hotel room six hundred metres out has a floor of its own, and
+   * `terrainHeight` there is whatever the park's falloff happens to say, tens
+   * of metres down. Only the space knows where its own floor is, so only the
+   * space can answer this — see `NpcSystem`'s `ResidentSpec.floorY`.
    */
   settle(from: number): void {
-    this.position.y = this.groundAt(this.position.x, this.position.z, from);
+    this.position.copy(this.body.putDown(this.position.x, from, this.position.z));
     this.previousPosition.copy(this.position);
     this.avatar.rig.root.position.copy(this.position);
   }
@@ -623,16 +550,27 @@ export class NpcCharacter {
         position: this.position,
         playerPosition,
         playerHopped,
-        grounded: !this.airborne,
+        grounded: !this.isAirborne,
         playerStationaryFor,
         playerWearingHat,
       },
       this.intent,
     );
 
+    // Her body is in the world unless she is up a tree or riding the train
+    // (whose seats are solid round her); coming back, she is stood where she
+    // fits (`comeBack`). Held by a script or sat on a cushion, it is solid
+    // where she is drawn.
+    if (this.climbingFlag || this.carriedFlag) {
+      this.body.setEnabled(false);
+      this.escorting = false;
+    } else if (!this.body.enabled && !this.scriptedFlag && !this.seatedFlag) {
+      this.comeBack(dt);
+    }
+
     // While a climb owns the pose, `setClimbPose` is doing the positioning —
     // running `move()` too would immediately drag the character back down to
-    // the ground via gravity and the ground sampler. `animate()` still runs
+    // the ground with gravity. `animate()` still runs
     // so blink/expression transitions (driven by `intent`, set above) and the
     // idle breathing motion keep working while perched. A carried child is the
     // same bargain with a different owner — see `setCarriedPose`.
@@ -644,6 +582,9 @@ export class NpcCharacter {
       // because a bus ride spans phase changes and must not lapse on a frame
       // its owner happens not to have written to.
       this.gait = this.scriptedGait;
+      // Solid where the script puts her: whoever she walks into is moved out
+      // of her way (`CharacterBody.afterStep`), and she is not moved at all.
+      this.body.hold(this.position.x, this.position.y, this.position.z);
     } else if (this.seatedFlag) {
       // Sitting on a cushion — see beginSeated. She stays exactly where she was
       // sat: no `move()`, no gravity. Only the walk cycle winds down, so the
@@ -651,8 +592,13 @@ export class NpcCharacter {
       // carries her there.
       this.gait = damp(this.gait, 0, 0.07, dt);
       if (this.glideSeconds > 0) this.hop(dt);
+      // Solid on her seat, as everybody is: her body held where she sits.
+      this.body.hold(this.position.x, this.position.y, this.position.z);
     } else if (this.carriedFlag) {
       this.rideAlong(dt);
+    } else if (this.escorting) {
+      // Walked out to where she fits; her legs wind down meanwhile.
+      this.gait = damp(this.gait, 0, 0.07, dt);
     } else {
       this.move(dt);
     }
@@ -668,84 +614,13 @@ export class NpcCharacter {
   }
 
   /**
-   * Pushes the character apart from a neighbour standing on top of them.
-   *
-   * Children are not colliders — registering a dozen moving circles with a
-   * collision world built for tree trunks would make every one of them a wall.
-   * Instead the system relaxes overlaps directly, which cannot jitter because
-   * it moves both parties half way and then stops.
+   * **Is she somewhere nobody steps aside for her?** On her seat, on the bus,
+   * up a tree, at her place to wait for the train: somebody else put her
+   * there, or she is standing there on purpose, so whoever comes near her is
+   * the one who walks round (`NpcSystem.stepAside`).
    */
-  separateFrom(other: NpcCharacter, minimum: number, maxPush = Infinity): void {
-    // A climbing character's (x, z) is the tree it is up, not somewhere it is
-    // standing — shoving it "apart" from a passer-by at ground level would
-    // knock it out of setClimbPose's next call for nothing visible in return.
-    if (this.climbingFlag || other.climbingFlag) return;
-    // One above the other — a guest on the hotel landing and one walking
-    // under it — are not in each other's way. See `separatedByHeight`.
-    if (separatedByHeight(this.position.x, this.position.y, this.position.z, other.position.x, other.position.y, other.position.z)) return;
-
-    // **A scripted child cannot be pushed, but must still push.**
-    //
-    // Exempting them outright was the first attempt and it left a real hole:
-    // the moment one bus passenger was handed back to their own driver, that
-    // now-free child and the still-scripted one behind them had *no* separation
-    // between them at all — the crowd skipped the pair because one was
-    // scripted, and the arrival's own push-apart skipped it because the other
-    // was released. Measured: two children 0.07 m apart, which is one child
-    // standing inside another.
-    //
-    // So the exemption is one-directional. Two scripted children are the bus's
-    // business (they are sitting 1.8 m apart in seats the crowd cannot see, and
-    // shoving them "apart" empties the vehicle through its own side panels).
-    // A scripted child and a free one is a real encounter, and the free one is
-    // the one who steps aside.
-    //
-    // **A seated child is treated exactly the same way** (`beginSeated`): she
-    // is sitting on a cushion and cannot step aside, so two sitters are left
-    // where they sat and a walker who brushes one is the one who moves.
-    //
-    // **And a child standing at her place to wait for the train**
-    // ({@link holdsGround}): the children walking up to their own places go
-    // round her. Sent to one spot, they used to push the first there half the
-    // overlap a frame — a metre across the platform in a second, and off its
-    // edge onto the track within a minute, where the train she was waiting
-    // for stood for her (22 Oct 2026, check:jitter: Theo at Sunny Side).
-    const thisFixed = this.scriptedFlag || this.seatedFlag || this.holdsGround;
-    const otherFixed = other.scriptedFlag || other.seatedFlag || other.holdsGround;
-    if (thisFixed && otherFixed) return;
-    // A scripted child cannot react at all, so the free one takes the *whole*
-    // correction (`pushAway`, never the halved one below) at a faster rate
-    // than the ordinary two-sided case — the one place in this system where
-    // a single mover has to cover the entire correction alone. Measured on
-    // the cat bus arrival (issue #269 QA, `check:cat-bus`): at the ordinary
-    // rate two children still closed to 0.5-0.7 m (needs 0.99 m) even after
-    // the scripted route was shortened to the minimum a bus door can't avoid
-    // (`ArrivalSequence.ts`'s `RELEASE_Z`) — a wider *trigger* radius alone
-    // did not help (tried and measured worse: 0.50 m), because the free
-    // child's own wander target keeps steering it back onto the same
-    // crossing; only moving it faster, once it is actually being corrected,
-    // clears the gap in time.
-    if (thisFixed) {
-      pushAway(other, this, minimum, maxPush * SCRIPTED_ENCOUNTER_SPEED_FACTOR);
-      return;
-    }
-    if (otherFixed) {
-      pushAway(this, other, minimum, maxPush * SCRIPTED_ENCOUNTER_SPEED_FACTOR);
-      return;
-    }
-    const dx = other.position.x - this.position.x;
-    const dz = other.position.z - this.position.z;
-    const distanceSquared = dx * dx + dz * dz;
-    if (distanceSquared >= minimum * minimum || distanceSquared < 1e-8) return;
-
-    const distance = Math.sqrt(distanceSquared);
-    const push = Math.min((minimum - distance) * 0.5, maxPush);
-    const nx = (dx / distance) * push;
-    const nz = (dz / distance) * push;
-    this.position.x -= nx;
-    this.position.z -= nz;
-    other.position.x += nx;
-    other.position.z += nz;
+  get fixed(): boolean {
+    return this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting || this.holdsGround;
   }
 
   /**
@@ -765,7 +640,7 @@ export class NpcCharacter {
     this.glideSeconds = 0;
     if (this.glideThenStand) {
       this.glideThenStand = false;
-      this.seatedFlag = false;
+      this.standUp();
     }
   }
 
@@ -780,26 +655,18 @@ export class NpcCharacter {
    * One frame aboard something that is carrying you.
    *
    * `setCarriedPose` has already written x and z, so all that is left is what a
-   * passenger genuinely does: settle onto whatever is under their feet — the
-   * carriage floor, which registers with `WalkSurfaces` as a moving platform,
-   * exactly like the lift car — turn their head if the driver asked, and let
-   * the walk cycle wind down to a stand.
+   * passenger genuinely does: settle onto the carriage floor under her feet
+   * (asked of the physics world, where the carriage is a moving solid), turn
+   * her head if the driver asked, and let the walk cycle wind down to a stand.
    *
    * Deliberately a separate path rather than `move()` with a flag threaded
-   * through it: the whole point is that **none** of `move()`'s horizontal half
-   * may run for a rider, and a branch that says so is harder to reintroduce a
-   * bug into than four scattered `if`s.
+   * through it: the whole point is that **none** of `move()` may run for a
+   * rider, and a branch that says so is harder to reintroduce a bug into than
+   * four scattered `if`s.
    */
   private rideAlong(dt: number): void {
-    // A ride cannot drop you, and it cannot launch you either: no gravity, no
-    // hop (a giggle-hop banked just before boarding would otherwise fire from
-    // the seat), no falling off the edge of the carriage floor.
-    this.verticalVelocity = 0;
-    this.airborne = false;
-    this.heldSideways.set(0, 0, 0);
-
-    const groundY = this.groundAt(this.position.x, this.position.z, this.position.y);
-    this.position.y = damp(this.position.y, groundY, 0.04, dt);
+    const floor = this.body.physics.groundBelow(this.position.x, this.position.y + RIDER_LOOK_UP, this.position.z, RIDER_LOOK_UP * 2);
+    if (floor) this.position.y = damp(this.position.y, floor.y, 0.04, dt);
 
     if (this.intent.lookAt !== null) {
       this.facing = turnTowards(this.facing, this.intent.lookAt, 4.5 * dt);
@@ -815,48 +682,11 @@ export class NpcCharacter {
   }
 
   /**
-   * Caps how far a single `collision.resolve()` call is allowed to have just
-   * moved `this.position` away from `from` — shared by `move()` (every
-   * ordinary frame) and `endScripted()` (the one-off hand-back from a
-   * scripted pose), because both call `resolve` and both can meet the same
-   * failure: `resolve` is entitled to push a genuinely embedded child
-   * however far it takes to stand clear of every collider, and normally that
-   * is at most the couple of centimetres a frame's own step could have
-   * driven them into something. It stops being that small only when the
-   * *starting* position was already standing in newly-solid ground through
-   * no fault of anything this frame did — a new collider landing under an
-   * existing spawn, waypoint or scripted drop-off point (issue #116: the
-   * rail fence's new centre-line collider did exactly this at the narrow gap
-   * between two crossings close together). Snapping there outright reads
-   * exactly like a teleport to anything watching position frame to frame
-   * (`check:jitter`'s "own step" bound exists for precisely this — and see
-   * `move()`'s own note on the matching "own speed" half of the same bug,
-   * from reading that one-time snap back as momentum). Taking only a bounded
-   * bite of the correction here means the same number of `resolve` calls
-   * gets there just the same, over the next few *ordinary* frames — a child
-   * pinned in new geometry is walked back out, not thrown there in one.
-   *
-   * Half a body-radius per call, not a whole one: `endScripted()` can hand
-   * straight off into `move()`'s own first frame, and each has its own call
-   * to bound — two escapes landing in the same single frame is exactly the
-   * case to leave headroom for, not the rare case to ignore. A quarter-metre
-   * twice is still comfortably under `check:jitter`'s 1 m own-step bound
-   * (`NPC_RADIUS * 2`) with this frame's own ordinary step added on top;
-   * measured live, the un-halved version left two characters landing at
-   * 1.02–1.04 m, a hair over the bound, for exactly this reason.
+   * One frame on her own feet: her walk eased towards what her driver asks
+   * (and any stepping aside), her body walked through the world by the
+   * controller (`CrowdBody.walk`), and her velocity whatever it actually
+   * carried her — walking into a wall stops her, as it stops the player.
    */
-  private boundEscape(from: Vector3): void {
-    const dx = this.position.x - from.x;
-    const dz = this.position.z - from.z;
-    const distance = Math.hypot(dx, dz);
-    const maxEscape = NPC_RADIUS / 2;
-    if (distance > maxEscape) {
-      const take = maxEscape / distance;
-      this.position.x = from.x + dx * take;
-      this.position.z = from.z + dz * take;
-    }
-  }
-
   private move(dt: number): void {
     const intentLength = Math.hypot(this.intent.moveX, this.intent.moveZ);
 
@@ -866,134 +696,24 @@ export class NpcCharacter {
     } else {
       this.desiredVelocity.set(0, 0, 0);
     }
+    // Stepping aside is walking, and nobody walks faster than she can run.
+    this.desiredVelocity.add(this.aside);
+    this.aside.set(0, 0, 0);
+    const wanted = Math.hypot(this.desiredVelocity.x, this.desiredVelocity.z);
+    if (wanted > FLAT_OUT) this.desiredVelocity.multiplyScalar(FLAT_OUT / wanted);
 
-    const rate = intentLength > 1e-4 ? NPC_ACCELERATION : NPC_DECELERATION;
+    const asking = intentLength > 1e-4 || this.desiredVelocity.lengthSq() > 1e-8;
+    const rate = asking ? NPC_ACCELERATION : NPC_DECELERATION;
     approach(this.velocity, this.desiredVelocity, rate * dt);
 
-    // The speed this frame was actually asking for — resolve() is allowed to
-    // cut it down to nothing (a wall stops you dead) but never to hand back
-    // *more* than this, however far it ends up moving `this.position`. See
-    // the clamp below.
-    const askedSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-
     this.previousPosition.copy(this.position);
-    // A frame already in the air does its vertical work *before* its step, as
-    // hers does (`Player.update`; `entities/movement/gravity.ts` has why): up
-    // in her own column, then the sideways half through the one resolve below.
-    const inFlight = this.airborne;
-    this.flightStep.set(0, 0, 0);
-    if (inFlight) {
-      this.verticalVelocity -= GRAVITY * dt;
-      this.rise(dt, this.flightGround, this.groundAhead(dt));
-    }
-    // The walk in the chart metres the resolve takes (`chartStep`): walking
-    // outward near the rim covered about 1.5x the ground asked for. The
-    // flight's sideways half is a displacement, added after the conversion.
-    chartStep(this.position.x, this.position.y, this.position.z, this.velocity.x * dt, this.velocity.z * dt, this.walkStep);
-    this.carriedSideways.copy(this.heldSideways).add(this.flightStep);
-    this.heldSideways.set(0, 0, 0);
-    this.position.x += this.walkStep.x + this.carriedSideways.x;
-    this.position.z += this.walkStep.z + this.carriedSideways.z;
-    // A hop keeps its distance from the planet's centre, as hers does
-    // (`Player.update`: a jump is a jump everywhere) — before the resolve, so
-    // the height it clears from is the one in the column it is asked in.
-    if (this.airborne) this.carryFlight(this.previousPosition.x, this.previousPosition.z);
-    const movedX = this.position.x;
-    const movedZ = this.position.z;
-    this.collision.resolve(this.position, NPC_RADIUS, 0, Infinity, undefined, KID_HEIGHT, this.clearsFrom());
-    this.boundEscape(this.previousPosition);
-    if (this.airborne) this.carryFlight(movedX, movedZ);
-
-    // Trust the resolved position over the intended one, so walking into a wall
-    // kills the momentum instead of grinding against it.
-    if (dt > 0) {
-      // Real ground covered (`realStep`), less what the step carried that was
-      // not walking: a chart delta read back as a real speed is compressed
-      // again next frame, a decay to a crawl at the rim.
-      realStep(
-        this.position.x,
-        this.position.y,
-        this.position.z,
-        this.position.x - this.previousPosition.x - this.carriedSideways.x,
-        this.position.z - this.previousPosition.z - this.carriedSideways.z,
-        this.walkBack,
-      );
-      this.velocity.x = this.walkBack.x / dt;
-      this.velocity.z = this.walkBack.z / dt;
-
-      // A wall can only ever take momentum away — this formula has no other
-      // way to express "stopped dead" than dividing the resolved delta by
-      // `dt`, and normally that delta is at most the step just taken, so it
-      // reads back at or under `askedSpeed`. It stops being at most that only
-      // when `collision.resolve` has to escape a position that did not come
-      // from this frame's own small step at all — a genuine overlap with
-      // something the character did not walk into, discovered here instead
-      // (a newly-solid collider under an existing spawn or waypoint, a
-      // procgen ordering change, anything). Un-clamped, that one-time escape
-      // reads as a burst of speed many times a child's own walking pace, and
-      // `approach`'s bounded deceleration then takes many frames to bleed it
-      // back off — exactly `check:jitter`'s own signature (issue #116: the
-      // rail fence's new centre-line collider, closing a different hole,
-      // landed under a handful of existing NPC positions on some seeds).
-      // Clamping the *velocity* reading to what was actually asked for keeps
-      // `this.position` exactly where `resolve` decided it must be — nobody
-      // ends up standing inside a wall — while refusing to let that escape
-      // masquerade as the child's own accelerating stride.
-      const resolvedSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      if (resolvedSpeed > askedSpeed && resolvedSpeed > 1e-6) {
-        const scale = askedSpeed / resolvedSpeed;
-        this.velocity.x *= scale;
-        this.velocity.z *= scale;
-      }
-    }
-
-    // In flight, asked from where her feet began the frame, carried: the
-    // frame's fall has already happened, and a surface she fell past is one she
-    // lands on.
-    const reference = inFlight
-      ? carryReference(this.previousPosition.x, this.previousPosition.z, this.previousPosition.y, this.position.x, this.position.z)
-      : this.position.y;
-    const groundY = this.groundAt(this.position.x, this.position.z, reference);
-
-    // Her real height above it, as hers is: at the rim a y difference
-    // over-reads it by 1 / cos θ.
-    if (!this.airborne && altitudeAbove(this.position.x, this.position.y, this.position.z, groundY) > FALL_THRESHOLD) {
-      this.airborne = true;
-      this.takeoffY = this.position.y;
-      this.verticalVelocity = 0;
-    }
-
-    if (this.intent.hop && !this.airborne) {
-      // From the ground, as hers is (`Player.update`): the damped height lags
-      // under it on a climb, and a hop from there landed on its first frame.
-      if (this.position.y < groundY) this.position.y = groundY;
-      this.verticalVelocity = NPC_JUMP_SPEED;
-      this.airborne = true;
-      this.takeoffY = this.position.y;
-    }
-
-    if (this.airborne) {
-      if (!inFlight) {
-        // The frame she leaves the ground rises after its step, so a hop starts
-        // on the frame it is asked for; its sideways half waits for the next.
-        this.verticalVelocity -= GRAVITY * dt;
-        this.rise(dt, groundY, groundY);
-        this.heldSideways.add(this.flightStep);
-      }
-      this.flightGround = groundY;
-      if (landsOn(this.position.x, this.position.y, this.position.z, groundY, this.unspentFall)) {
-        // The clamp back onto the surface gives back the overshoot's sideways
-        // part, which this frame's step has already carried.
-        this.heldSideways.add(
-          flightSideways(this.position.x, this.position.y, this.position.z, groundY, -this.risen, this.giveBack),
-        );
-        this.position.y = groundY;
-        this.verticalVelocity = 0;
-        this.airborne = false;
-      }
-    } else {
-      this.position.y = damp(this.position.y, groundY, 0.04, dt);
-    }
+    const wasAirborne = this.body.airborne;
+    const asked = Math.hypot(this.velocity.x, this.velocity.z);
+    this.body.walk(this.velocity.x, this.velocity.z, dt, this.intent.hop ? NPC_JUMP_SPEED : 0);
+    if (!wasAirborne && this.body.airborne) this.takeoffY = this.previousPosition.y;
+    this.position.copy(this.body.feet);
+    // What the move actually carried her, along the ground.
+    this.body.walkedOver(this.velocity, asked);
 
     // --- facing ---------------------------------------------------------
     const planarSpeed = Math.hypot(this.velocity.x, this.velocity.z);
@@ -1091,7 +811,7 @@ export class NpcCharacter {
     }
     const gait = this.gait;
     const phase = this.walkPhase;
-    const groundY = this.groundAt(this.position.x, this.position.z, this.position.y);
+    const airborne = this.isAirborne;
     // The little tuck a child pulls their knees into on the way up from a hop —
     // scaled by how far off the ground they are, which is fine for a hop and
     // **wrong for a climb**, where "off the ground" is the whole height of the
@@ -1108,10 +828,7 @@ export class NpcCharacter {
     // Scripted joins climbing here for the identical reason: a child sitting on
     // a bus floor is 0.62 m above the terrain, which is not a hop, and reading
     // it as one tucks her knees up on the seat.
-    const hopHeight =
-      this.climbingFlag || this.scriptedFlag
-        ? 0
-        : Math.max(0, altitudeAbove(this.position.x, this.position.y, this.position.z, groundY));
+    const hopHeight = this.climbingFlag || this.scriptedFlag || !airborne ? 0 : Math.max(0, this.position.y - this.takeoffY);
 
     const bob = Math.abs(Math.sin(phase)) * PLAYER_BOB_HEIGHT * gait;
     const breathe = Math.sin(elapsed * 1.9 + this.walkPhase) * 0.014 * (1 - gait);
@@ -1120,7 +837,7 @@ export class NpcCharacter {
     const squash = 1 - Math.cos(phase * 2) * 0.045 * gait;
     rig.body.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
 
-    rig.body.rotation.x = lerp(0, -0.13, gait) + (this.airborne ? -0.1 : 0);
+    rig.body.rotation.x = lerp(0, -0.13, gait) + (airborne ? -0.1 : 0);
     rig.body.rotation.z = Math.sin(phase) * 0.045 * gait;
 
     rig.head.rotation.z = -Math.sin(phase) * 0.07 * gait;
@@ -1128,7 +845,7 @@ export class NpcCharacter {
     rig.head.position.y = this.avatar.headBaseY + Math.sin(phase * 2 + 1.2) * 0.012 * gait;
 
     const swing = Math.sin(phase) * (0.95 * gait);
-    const armLift = this.airborne ? -0.9 : 0;
+    const armLift = airborne ? -0.9 : 0;
     rig.leftArm.rotation.x = swing + armLift;
     rig.leftArm.rotation.z = 0.12 + gait * 0.08;
 
@@ -1150,32 +867,6 @@ export class NpcCharacter {
     }
 
   }
-
-  private groundAt(x: number, z: number, y: number): number {
-    return this.groundSampler ? this.groundSampler(x, z, y) : terrainHeight(x, z);
-  }
-}
-
-/**
- * Moves `mover` clear of `fixed`, all of the correction on the mover.
- *
- * The asymmetric half of {@link NpcCharacter.separateFrom}: used when one of
- * the pair is under scripted control and so cannot be moved by anybody else.
- */
-function pushAway(
-  mover: NpcCharacter,
-  fixed: NpcCharacter,
-  minimum: number,
-  maxPush = Infinity,
-): void {
-  const dx = mover.position.x - fixed.position.x;
-  const dz = mover.position.z - fixed.position.z;
-  const distanceSquared = dx * dx + dz * dz;
-  if (distanceSquared >= minimum * minimum || distanceSquared < 1e-8) return;
-  const distance = Math.sqrt(distanceSquared);
-  const push = Math.min(minimum - distance, maxPush);
-  mover.position.x += (dx / distance) * push;
-  mover.position.z += (dz / distance) * push;
 }
 
 /** Moves `current` towards `target` by at most `maxDelta`, componentwise in XZ. */

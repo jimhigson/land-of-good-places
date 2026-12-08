@@ -3,7 +3,8 @@ import { PARADE_MEMBER_RADIUS } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { TapPoint } from '../../core/input/PointerControls';
-import type { Mover } from '../../physics/Physics';
+import type { BodyShape } from '../../physics/Physics';
+import { DEFAULT_RULES } from '../../physics/CharacterBody';
 import type { CollisionWorld } from '../../world/Collision';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
 import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
@@ -15,7 +16,6 @@ import type { LazyPart } from '../../world/LazyPart';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
-import { CLEAR_TOLERANCE } from '../../world/dismount';
 import { PlayerTrail } from './trail';
 import { ParadeMember, type BedPhase, type PetTablePlace } from './ParadeMember';
 import { BackpackPeek } from './BackpackPeek';
@@ -130,9 +130,8 @@ const FORM_UP_STEP = 0.15;
 const FORM_UP_BEARINGS = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, (3 * Math.PI) / 4, (-3 * Math.PI) / 4, Math.PI];
 /** As tall as the tallest of them stands (`PET_RENDER_HEIGHT` and a little). */
 const FORM_UP_HEIGHT = 1.55;
-/** How far into a solid a companion's body may reach and still be clear, metres: the put-down rule's own. */
-const FORM_UP_CLEAR = CLEAR_TOLERANCE;
-const FORM_UP_PROBE = new Vector3();
+/** The body a place in her formed-up line must fit: as wide as a companion, as tall as the tallest. */
+const FORM_UP_BODY: BodyShape = { radius: MEMBER_RADIUS, height: FORM_UP_HEIGHT };
 
 export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   readonly name = 'parade';
@@ -205,13 +204,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
 
   private readonly player: Player;
   private readonly collision: CollisionWorld;
-  /**
-   * **Each companion's solid body** (#891): a capsule its own size, standing
-   * where it stands. Everybody is solid, pets included — she bumps into them
-   * and they into her. Out of the world while it rides a seat or the slide,
-   * or lies in its bed; gone with it when it leaves her line.
-   */
-  private readonly solids = new Map<ParadeMember, Mover>();
   private readonly camera: IsoCamera;
   private readonly peek: BackpackPeek;
 
@@ -433,12 +425,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       for (let d = FORM_UP_STEP; d <= FORM_UP_REACH + 1e-9; d += FORM_UP_STEP) {
         const x = at.x + ux * d;
         const z = at.z + uz * d;
-        const y = this.groundAt(x, z, floor);
-        if (Math.abs(y - floor) > BUILDING_STEP_UP) break;
-        if (this.collision.closedAt(x, z) || !this.collision.clearOfBoundary(x, z, MEMBER_RADIUS)) break;
-        if (this.offLimits?.(x, y, z, MEMBER_RADIUS)) break;
-        FORM_UP_PROBE.set(x, y, z);
-        if (this.collision.deepestSolidOverlap(FORM_UP_PROBE, MEMBER_RADIUS, 0, undefined, FORM_UP_HEIGHT) > FORM_UP_CLEAR) break;
+        // A companion's body stands here — on a floor within a step of hers,
+        // clear of every solid (people aside: they move) — or the run ends.
+        const spot = this.collision.physics.restsAt(FORM_UP_BODY, x, floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
+        if (!spot) break;
+        if (this.offLimits?.(x, spot.y, z, MEMBER_RADIUS)) break;
         reached = d;
       }
       if (reached > best + 1e-9) {
@@ -872,26 +863,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     }
 
     this.peek.update(dt, elapsed);
-    this.updateSolids();
-  }
-
-  /** Keeps {@link solids} in step with the line: one for each member, in the world while it walks. */
-  private updateSolids(): void {
-    const physics = this.collision.physics;
-    for (const [member, mover] of this.solids) {
-      if (this.members.includes(member)) continue;
-      physics.removeMover(mover);
-      this.solids.delete(member);
-    }
-    for (const member of this.members) {
-      let mover = this.solids.get(member);
-      if (!mover) {
-        const radius = Math.max(member.bodyRadius, MEMBER_RADIUS);
-        mover = physics.movingCapsule(member.root, radius, Math.max(member.height, 2 * radius), `companion: ${member.displayName}`);
-        this.solids.set(member, mover);
-      }
-      physics.setMoverEnabled(mover, member.placed && !member.onSlide && !member.onSeat && member.bedPhase === null);
-    }
   }
 
   /**
@@ -918,8 +889,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.disposed = true;
     this.unsubscribe();
     this.peek.dispose();
-    for (const mover of this.solids.values()) this.collision.physics.removeMover(mover);
-    this.solids.clear();
     for (const member of this.members) member.dispose();
     for (const member of this.leaving) member.dispose();
     this.members.length = 0;
@@ -968,12 +937,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * Works out where this member should be standing, and writes it into the
    * member's target.
    *
-   * Two corrections are applied to the raw trail point. The walk-surface sampler
-   * puts it on whatever the player was standing on there — the deck, the stair
-   * tread, the grass — using the recorded height as the hint that tells "deck
-   * three" from "the ground under deck three". Then collision nudges it out of
-   * anything solid, which only ever matters when the spring has cut a corner
-   * slightly on a fast turn.
+   * The raw trail point is where her own feet were, at the height they were
+   * — somewhere a body stood. The companion's body walks to it through the
+   * world, so a corner the spring cuts on a fast turn is walked round, not
+   * through.
    *
    * ## And then: is this animal still on the line at all? (#605)
    *
@@ -1047,18 +1014,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // trail's, so the line still rounds corners and still cannot cut through a
     // wall on the way.
     //
-    // Clearance is hers too, so the followers are allowed over the same low
-    // walls she is instead of being shoved about by things they are ten metres
-    // above. `y` is followed hard (see `ParadeMember.update`), so they rise and
-    // settle with her rather than lagging.
+    // A follower in the air has its body out of the world (`ParadeMember.update`)
+    // and its `y` followed hard, so it rises and settles with her rather than
+    // lagging.
     if (this.player.isFlying) {
-      this.collision.resolve(point, MEMBER_RADIUS, this.player.heightAboveGround);
       point.y = this.player.position.y;
       return false;
     }
 
-    this.collision.resolve(point, MEMBER_RADIUS);
-    point.y = this.groundAt(point.x, point.z, point.y);
+    // Walking, the point is where her own feet were: somewhere a body stood,
+    // and the companion's body walks to it through the world, round whatever
+    // a cut corner puts in its way. Its height is only the hint that tells
+    // "deck three" from "the ground under deck three" — its body finds the floor.
     return true;
   }
 
@@ -1209,13 +1176,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   /**
-   * Where a companion's feet come to rest: **where hers would** —
-   * `Player.standingAt`, the ground or the top of a solid within a step. The
-   * line retraces her steps, so when she walked up onto a bed or a bench, the
-   * point a companion is aiming at is on top of it, and so is the companion.
+   * **The floor under `(x, z)` within a step of `y`** — the first solid
+   * straight down from a step over `y` (people aside) — or `y` itself with
+   * none. The line retraces her steps, so when she walked up onto a bed or a
+   * bench, the floor under a point she stood on is its top.
    */
   private groundAt(x: number, z: number, y: number): number {
-    return this.player.standingAt(x, z, y);
+    return this.collision.physics.groundBelow(x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP * 2)?.y ?? y;
   }
 
   private rippleHop(): void {
@@ -1301,6 +1268,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         continue;
       }
       const member = new ParadeMember(item.uid, catalogue);
+      // Solid, as everybody is: as wide as it is drawn, as tall as it stands.
+      const radius = Math.max(member.bodyRadius, MEMBER_RADIUS);
+      member.embody(this.collision.physics, { radius, height: Math.max(member.height, 2 * radius) });
       this.group.add(member.root);
       ordered.push(member);
     }
