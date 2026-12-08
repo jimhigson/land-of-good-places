@@ -376,6 +376,8 @@ export function buildHallShell(root: Group, collision: CollisionWorld, surfaces:
   floor.position.set(0, -0.25, 0);
   floor.name = 'reptile.floor';
   root.add(floor);
+  // She stands on the floor she sees (#891).
+  collision.physics.solid(floor, 'mesh', 'reptile hall floor');
   surfaces.addPlatform(
     new Plate(
       REPTILE_HOUSE_FLOOR_Y,
@@ -429,6 +431,9 @@ export function buildHallShell(root: Group, collision: CollisionWorld, surfaces:
       // Hidden, not shortened: the collider below is the same either way.
       if (hidden) wall.visible = false;
       root.add(wall);
+      // The drawn span is solid; the doorway frame's posts beside the gap are
+      // `doorFrames.ts`'s own solids.
+      collision.physics.solid(wall, 'box', 'reptile hall wall');
       collision.kinded('reptile hall wall', () =>
         collision.addWall(
           originX + (along === 'x' ? a : x1),
@@ -444,14 +449,17 @@ export function buildHallShell(root: Group, collision: CollisionWorld, surfaces:
     }
   }
 
-  // Three greenhouse ribs overhead — scenery, no collider: their lowest points
-  // are inside the walls and the arch itself clears the tallest hat twice over.
+  // Three greenhouse ribs overhead. In the old engine scenery with no collider
+  // (their lowest points are inside the walls and the arch itself clears the
+  // tallest hat twice over); drawn, so solid as drawn (#891), which only a
+  // jet-pack flier ever meets.
   for (const x of [-12, 0, 12]) {
     const curve = new EllipseCurve(0, 0, REPTILE_HALF_Z, 7, 0, Math.PI, false, 0);
     const points = curve.getPoints(24).map((p) => new Vector3(x, p.y, p.x));
     const rib = decal(new Mesh(new TubeGeometry(new RibCurve(points), 24, 0.12, 8, false), toonMaterial(PALETTE.liftFrame)));
     rib.name = 'reptile.rib';
     root.add(rib);
+    collision.physics.solid(rib, 'mesh', 'reptile hall rib');
   }
 
   // **The way out's doorway frame** (Jim, 11 Nov 2026): mossy stone and a
