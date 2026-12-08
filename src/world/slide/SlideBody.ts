@@ -162,6 +162,13 @@ export class SlideBody {
   private pieces: Piece[] = [];
   private middle: Piece | null = null;
   private legs: Piece | null = null;
+  /**
+   * Her toes, in her legs' own axes from her hips: what says how far down the
+   * chute she is ({@link t}), as the ride has always meant it — the chase
+   * camera lays its chord back from her feet, and she is out when they leave
+   * the mouth. Her hips are half a metre behind them.
+   */
+  private readonly toes = new Vector3();
   private bends: Bend[] = [];
   /** Where along the chute her middle is, for its frame. */
   private middleT = 0;
@@ -203,6 +210,7 @@ export class SlideBody {
    */
   board(t: number, speed: number, rider: SlideRider): void {
     this.leave();
+    this.toes.set(0, 0, 0);
     rider.group.updateMatrixWorld(true);
     const her = rider.group.getWorldQuaternion(new Quaternion());
     const herAt = rider.group.getWorldPosition(new Vector3());
@@ -233,6 +241,8 @@ export class SlideBody {
         local[i] = _v.x;
         local[i + 1] = _v.y;
         local[i + 2] = _v.z;
+        // Her toes: the furthest of her legs towards her feet (her +z).
+        if (name === 'legs' && _v.z > this.toes.z) this.toes.set(0, 0, _v.z);
       }
       const desc = R.ColliderDesc.roundConvexHull(local, SKIN_OUT);
       if (!desc) throw new Error(`the ginormous slide: her ${name} has no shape to slide on`);
@@ -357,8 +367,10 @@ export class SlideBody {
     const middle = this.middle;
     const legs = this.legs;
     if (!middle || !legs) return;
-    const feet = legs.body.translation();
-    this.t = this.nearestT(_here.set(feet.x, feet.y, feet.z), this.t);
+    const hips = legs.body.translation();
+    const turn = legs.body.rotation();
+    _here.copy(this.toes).applyQuaternion(_q.set(turn.x, turn.y, turn.z, turn.w)).add(_v.set(hips.x, hips.y, hips.z));
+    this.t = this.nearestT(_here, this.t);
     const p = middle.body.translation();
     this.middleT = this.nearestT(_here.set(p.x, p.y, p.z), this.middleT);
     const frame = this.slide.frameAt(this.middleT, this.frame);
