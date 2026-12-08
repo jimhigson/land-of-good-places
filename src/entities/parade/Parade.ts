@@ -3,6 +3,7 @@ import { PARADE_MEMBER_RADIUS } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { TapPoint } from '../../core/input/PointerControls';
+import type { Mover } from '../../physics/Physics';
 import type { CollisionWorld } from '../../world/Collision';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
 import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
@@ -204,6 +205,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
 
   private readonly player: Player;
   private readonly collision: CollisionWorld;
+  /**
+   * **Each companion's solid body** (#891): a capsule its own size, standing
+   * where it stands. Everybody is solid, pets included — she bumps into them
+   * and they into her. Out of the world while it rides a seat or the slide,
+   * or lies in its bed; gone with it when it leaves her line.
+   */
+  private readonly solids = new Map<ParadeMember, Mover>();
   private readonly camera: IsoCamera;
   private readonly peek: BackpackPeek;
 
@@ -864,6 +872,26 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     }
 
     this.peek.update(dt, elapsed);
+    this.updateSolids();
+  }
+
+  /** Keeps {@link solids} in step with the line: one for each member, in the world while it walks. */
+  private updateSolids(): void {
+    const physics = this.collision.physics;
+    for (const [member, mover] of this.solids) {
+      if (this.members.includes(member)) continue;
+      physics.removeMover(mover);
+      this.solids.delete(member);
+    }
+    for (const member of this.members) {
+      let mover = this.solids.get(member);
+      if (!mover) {
+        const radius = Math.max(member.bodyRadius, MEMBER_RADIUS);
+        mover = physics.movingCapsule(member.root, radius, Math.max(member.height, 2 * radius), `companion: ${member.displayName}`);
+        this.solids.set(member, mover);
+      }
+      physics.setMoverEnabled(mover, member.placed && !member.onSlide && !member.onSeat && member.bedPhase === null);
+    }
   }
 
   /**
@@ -890,6 +918,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.disposed = true;
     this.unsubscribe();
     this.peek.dispose();
+    for (const mover of this.solids.values()) this.collision.physics.removeMover(mover);
+    this.solids.clear();
     for (const member of this.members) member.dispose();
     for (const member of this.leaving) member.dispose();
     this.members.length = 0;

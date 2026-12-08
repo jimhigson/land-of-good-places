@@ -60,6 +60,7 @@ const NPC_DECELERATION = 16;
 /** Narrower than the player, so two children pass each other on a path. */
 export { NPC_RADIUS } from '../../core/constants';
 import { NPC_RADIUS } from '../../core/constants';
+import type { Mover } from '../../physics/Physics';
 
 const NPC_JUMP_SPEED = 4.6;
 const GRAVITY = 17;
@@ -197,6 +198,13 @@ export class NpcCharacter {
   private glideThenStand = false;
 
   private readonly collision: CollisionWorld;
+  /**
+   * **Her solid body** (#891): a capsule as tall as she is drawn, standing
+   * where she stands. Everybody is solid: the player bumps into her, stands
+   * on her if she can get up there, and is moved out of her way when she
+   * walks into the player. Out of the world while she is up a tree.
+   */
+  private readonly solid: Mover;
 
   constructor(
     avatar: NpcAvatar,
@@ -219,6 +227,7 @@ export class NpcCharacter {
     this.previousPosition.copy(this.position);
     avatar.rig.root.position.copy(this.position);
     faceOnGround(avatar.rig.root, facing);
+    this.solid = collision.physics.movingCapsule(avatar.rig.root, NPC_RADIUS, Math.max(avatar.height, 2 * NPC_RADIUS), `child: ${name}`);
   }
 
   /**
@@ -247,6 +256,7 @@ export class NpcCharacter {
   /** Hands the character to a climb: gravity and collision stop applying. */
   beginClimb(): void {
     this.climbingFlag = true;
+    this.collision.physics.setMoverEnabled(this.solid, false);
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
     this.airborne = false;
@@ -308,6 +318,7 @@ export class NpcCharacter {
   /** Gives the character back to the wander driver, standing wherever it now is. */
   endClimb(): void {
     this.climbingFlag = false;
+    this.collision.physics.setMoverEnabled(this.solid, true);
   }
 
   /** True while a scripted sequence owns this character's pose outright. */

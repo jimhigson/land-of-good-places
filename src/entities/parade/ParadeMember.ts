@@ -351,6 +351,15 @@ export class ParadeMember {
   }
 
   /**
+   * How far its body reaches out from its middle, in plan, metres: the wider
+   * of its own measured box's half-width and half-depth. The radius of its
+   * solid body (`Parade`'s capsules, #891).
+   */
+  get bodyRadius(): number {
+    return Math.max(this.ownHalfSize.x, this.ownHalfSize.z);
+  }
+
+  /**
    * This one's own bed while the player naps, or `null` — the parade reads it
    * to know whether to aim this member at a trail sample or at its bed.
    */

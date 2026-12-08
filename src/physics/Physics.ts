@@ -161,6 +161,24 @@ export class Physics {
     return this.addMover(object, [desc], what);
   }
 
+  /**
+   * **A person or a pet**: a capsule `radius` round and `height` tall, its
+   * feet at `object`'s origin and standing along its up, moving with it.
+   * Most games give a character exactly this, whatever it is wearing: she
+   * bumps into it, stands on it if she can get up there, and is moved out of
+   * its way when it walks into her.
+   */
+  movingCapsule(object: Object3D, radius: number, height: number, what: string): Mover {
+    const half = Math.max(0, height / 2 - radius);
+    return this.addMover(object, [this.R.ColliderDesc.capsule(half, radius).setTranslation(0, height / 2, 0)], what);
+  }
+
+  /** Takes a mover out of the world for a while (a pet in her backpack, a child up a tree), or puts it back. */
+  setMoverEnabled(mover: Mover, enabled: boolean): void {
+    if (mover.body.isEnabled() === enabled) return;
+    mover.body.setEnabled(enabled);
+  }
+
   /** Builds every solid registered since the last build, and steps so queries see them. */
   flush(): void {
     if (this.pending.length === 0) return;

@@ -53,6 +53,13 @@ const THROUGH = 0.25;
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
+// People are not what this measures: a child of the crowd standing by a wall
+// would stop a walk the wall itself might not.
+physics.world.forEachCollider((c) => {
+  const what = physics.infoOf(c)?.what ?? '';
+  if (what.startsWith('child: ') || what.startsWith('companion: ')) c.setEnabled(false);
+});
+physics.stepWorld();
 const FLOORS = new Set(['ground']);
 if (CONTROL) {
   physics.world.forEachCollider((c) => {

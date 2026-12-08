@@ -90,3 +90,22 @@ console.log(`  closest she came to the park's edge: ${nearest.toFixed(2)} m (neg
 // The put-down at (0, 0): where did the teleport put her, before any frame?
 player.teleport(0, 0, 0);
 report('teleport (0, 0), no frame');
+
+// 4. Walk at a child of the crowd: everybody is solid.
+let child: { x: number; y: number; z: number; name: string } | null = null;
+physics.world.forEachCollider((c) => {
+  const what = physics.infoOf(c)?.what ?? '';
+  const at = c.translation();
+  // One standing in the park, well in from its edge (some arrive by bus, outside it).
+  if (!child && what.startsWith('child: ') && PARK_BOUNDARY.distanceToEdge(at.x, at.z) > 8) child = { ...at, name: what };
+});
+const k = child!;
+player.teleport(k.x - 5, k.z);
+for (let i = 0; i < 20; i += 1) step(DT, 0, 0);
+let closest = Infinity;
+for (let i = 0; i < 120; i += 1) {
+  step(DT, k.x - p.x, k.z - p.z);
+  closest = Math.min(closest, Math.hypot(p.x - k.x, p.z - k.z));
+}
+report(`walked 2 s at ${k.name}`);
+console.log(`  closest her middle came to hers: ${closest.toFixed(2)} m (her radius + a child's: ${(0.62 + 0.5).toFixed(2)} m)`);
