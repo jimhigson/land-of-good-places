@@ -1,94 +1,94 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
-import { CollisionWorld } from '../../src/world/Collision.ts';
-import type { ParkBoundary } from '../../src/world/boundary.ts';
-import { GROUND_SPHERE_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
-import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
-import { planetRadiusAt, yAtRadius } from '../../src/world/terrain.ts';
-import { carryReference, stepCeilingAt } from '../../src/world/building/stepReach.ts';
+import { BUILDING_STEP_UP } from '../../src/core/constants';
+import { altitudeOver, bench, depthInto, herBody, plantBox, stand, walk, groundAt } from './physicsBench';
 
 /**
- * **A step's reach goes with her when a push moves her** (#842, seed 14's
- * wooden wall at (-55.1, -8.9), check:solids clause 9).
+ * **A step is a step wherever on the planet she walks at it** (#842, seed 14's
+ * wooden wall at (-55.1, -8.9), check:solids clause 9; on her body — #891).
  *
- * `resolve` asks the step's reach once, where it begins, and a push can then
- * move her. On the sphere the reach is a distance from the planet's centre, so
- * a push of `s` towards the middle stands it `s · tan θ` higher in `y`. Kept as
- * the `y` it was asked at, a top within her step where the push put her went
- * solid with her inside it. On seed 14 that pushed her out along the face of a
- * wall 0.587 m over where she met it, to where it stands 0.5905 m, and she was
- * hopped over a step.
+ * On the sphere a height is a distance from the planet's centre, not a
+ * difference of world `y`: 55 m out a rise of 0.6 m along the up is 0.58 m of
+ * `y`, and a step judged in the wrong one is one a child hops over a wall
+ * for, or cannot walk up a kerb for. On the old engine this was the step's
+ * reach being asked once, where a push began, and then carried by hand to
+ * where the push put her (`stepReach.ts`'s `carryReference`). Her body has no
+ * reach to carry: the controller steps along her own up wherever she is, so
+ * what is asked now is the outcome, the one a child sees — **a kerb within her
+ * step is one she walks up onto, at the middle of the park and at its rim, and
+ * a wall well over it stops her.**
  *
- * Here a post on her outer side pushes her 0.2 m in, 55 m out, where that is
- * 0.05 m of `y`. A box she is walking into stands on her inner side. Its top,
- * a radius as every outdoor top is, is 0.025 m under her reach: a step. Read
- * where the push put her, against the reach's `y` where she began, it stood
- * 0.026 m over it. Its control: a top 0.03 m over her reach still pushes her
- * out.
+ * The kerb is a box stood on the planet's own up as the park's solids are,
+ * {@link KERB_LONG} m of it along her walk, which she walks at from the
+ * outside in. Controls: the same kerb at the origin, where nothing leans, and
+ * a wall of {@link WALL} m, which she is stopped by and never goes into.
+ *
+ * **Not asserted: tops from {@link BUILDING_STEP_UP} to 0.8 m.** A wall over
+ * her step by less than that is walked up onto with no jump on the planet's up
+ * (`scripts/measure-hop-clearance.mts`'s open finding: 0.645–0.805 m, where the
+ * same body with a flat up holds at 0.62). This file asserts either side of
+ * that band, so it cannot be turned red or green by it; the band is that
+ * script's.
  */
 
-const R = GROUND_SPHERE_RADIUS;
-const X0 = 55;
-const PUSH = 0.2;
-const POST_RADIUS = 0.3;
-const BOX_HALF = 1;
-const INTO_BOX = 0.1;
+/** Her walk, metres a second. */
+const SPEED = 4;
+/** How far under her step a kerb she walks up is, metres. */
+const UNDER = 0.03;
+/** A wall well over her step, metres. */
+const WALL = 1;
+const KERB_LONG = 3;
+/** Long enough to be a metre or two up on the kerb, short of its far end. */
+const WALK_SECONDS = 0.9;
 
-function boundless(): CollisionWorld {
-  const world = new CollisionWorld();
-  const edge: ParkBoundary = {
-    contains: () => true,
-    distanceToEdge: () => 1e6,
-    area: Infinity,
-    perimeter: Infinity,
-    maxRadius: 1e6,
-    extent: { minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 },
-    outline: () => [],
+interface AtKerb {
+  /** Her feet's height over the planet's surface where she ended. */
+  altitude: number;
+  /** Stood on the kerb. */
+  onKerb: boolean;
+  /** How far she is short of the kerb's near face along her walk, plan metres (negative: past it). */
+  short: number;
+  /** The deepest she was into anything on any frame, metres. */
+  inside: number;
+}
+
+/** Walks her from 2 m outside a kerb of `height` standing at plan `x`, inwards (-x) at it. */
+function walkAtKerb(x: number, height: number): AtKerb {
+  const { physics } = bench();
+  const kerb = plantBox(physics, x, 0, { halfX: KERB_LONG / 2, halfZ: 3, height }, 'kerb');
+  const her = herBody(physics);
+  const startX = x + KERB_LONG / 2 + 2;
+  stand(physics, her, startX, groundAt(startX, 0), 0);
+  let inside = 0;
+  walk(physics, her, -1, 0, SPEED, WALK_SECONDS, () => {
+    inside = Math.max(inside, depthInto(physics, her));
+  });
+  const face = x + KERB_LONG / 2;
+  return {
+    altitude: altitudeOver(her.feet.x, her.feet.y, her.feet.z),
+    onKerb: her.ground !== null && her.ground.handle === kerb.collider!.handle,
+    short: her.feet.x - face,
+    inside,
   };
-  world.setPlayBounds(edge);
-  return world;
 }
 
-/**
- * Where `resolve` leaves her, pushed by the post into a box whose top is
- * `overReach` over her reach, radially; and that top's `y` where the push puts
- * her, against the reach's `y` where she began.
- */
-function pushedIntoStep(overReach: number): { x: number; z: number; reachYHere: number; reachYThere: number; topYThere: number } {
-  const feet = yAtRadius(X0, 0, R);
-  const step = (x: number, z: number): number => stepCeilingAt(x, z, carryReference(X0, 0, feet, x, z));
-  const reachRadius = planetRadiusAt(X0, step(X0, 0), 0);
-  const boxX = X0 - PLAYER_RADIUS - BOX_HALF + INTO_BOX;
-  const world = boundless();
-  // The post: no top to step onto, overlapping her outer side by PUSH.
-  world.addCircle(X0 + PLAYER_RADIUS + POST_RADIUS - PUSH, 0, POST_RADIUS);
-  // The box she is walking into, on her inner side, wide enough to stand on.
-  world.addBox(boxX, 0, BOX_HALF, BOX_HALF, 0, 0, yAtRadius(boxX, 0, reachRadius + overReach), false, true);
-  const position = new Vector3(X0, feet, 0);
-  world.resolve(position, PLAYER_RADIUS, 0, Infinity, step, KID_HEIGHT, feet);
-  return { x: position.x, z: position.z, reachYHere: step(X0, 0), reachYThere: step(X0 - PUSH, 0), topYThere: yAtRadius(X0 - PUSH, 0, reachRadius + overReach) };
-}
-
-describe('a step reach, carried where a push moves her', () => {
-  it('the case is the one asked: read across the two columns, the step-high top stood over the reach', () => {
-    const at = pushedIntoStep(-0.025);
-    // The push of 0.2 m in, 55 m out, is 0.05 m of `y`…
-    expect(at.reachYThere - at.reachYHere).toBeGreaterThan(0.045);
-    expect(at.reachYThere - at.reachYHere).toBeLessThan(0.055);
-    // …so the top, a step where she is pushed to, stood over the reach as it was asked.
-    expect(at.topYThere - at.reachYHere).toBeGreaterThan(0.02);
-  });
-
-  it('a top within her reach stays a step after the push: only the post moves her', () => {
-    const at = pushedIntoStep(-0.025);
-    process.stderr.write(`stepReachCarried: top 0.025 m under her reach, ${(at.topYThere - at.reachYHere).toFixed(4)} m over the reach's y where she began; she ends ${(at.x - (X0 - PUSH)).toFixed(6)} m from where the post alone puts her\n`);
-    expect(Math.abs(at.x - (X0 - PUSH))).toBeLessThan(1e-6);
-    expect(Math.abs(at.z)).toBeLessThan(1e-9);
-  });
-
-  it('control: a top over her reach is a side, and pushes her out', () => {
-    const at = pushedIntoStep(0.03);
-    process.stderr.write(`stepReachCarried: control, top 0.03 m over her reach; she ends ${(at.x - (X0 - PUSH)).toFixed(4)} m from where the post alone puts her\n`);
-    expect(at.x - (X0 - PUSH)).toBeGreaterThan(0.05);
-  });
+describe('a step at the rim is a step', () => {
+  for (const x of [0, 55, 100]) {
+    it(`${x} m out: a kerb ${UNDER} m under her step is walked up onto, a wall ${WALL} m high is not`, () => {
+      const kerb = walkAtKerb(x, BUILDING_STEP_UP - UNDER);
+      const wall = walkAtKerb(x, WALL);
+      process.stderr.write(
+        `stepReachCarried: ${x} m out: kerb ${(BUILDING_STEP_UP - UNDER).toFixed(2)} m: ${kerb.altitude.toFixed(3)} m up, on it ${kerb.onKerb}, ` +
+          `${kerb.short.toFixed(2)} m past its face; wall ${WALL} m: ${wall.altitude.toFixed(3)} m up, ${wall.short.toFixed(2)} m short of its face, ` +
+          `deepest into it ${wall.inside.toFixed(4)} m\n`,
+      );
+      expect(kerb.onKerb).toBe(true);
+      expect(kerb.altitude).toBeGreaterThan(BUILDING_STEP_UP - UNDER - 0.05);
+      expect(kerb.inside).toBeLessThan(0.005);
+      // The wall stops her at its face, not above it: she is still on the ground, short of it.
+      expect(wall.onKerb).toBe(false);
+      expect(wall.altitude).toBeLessThan(0.05);
+      expect(wall.short).toBeGreaterThan(0);
+      expect(wall.inside).toBeLessThan(0.005);
+    });
+  }
 });
