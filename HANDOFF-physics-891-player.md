@@ -94,6 +94,11 @@ Judgement calls (Opus, or ask the coordinator/Jim):
    - Changed by me and green: the front-door sprint (companions out of the
      world for the run, says so); the cat's jumps (standing on top allowed per
      Jim's everyone-solid ruling — flag to Jim, it was a rule before).
+   CONFIRMED by the solids fork (HANDOFF-physics-891-solids.md, bce6b6a8):
+   her running jump lands her on tops up to 2.0 m, not the 1.28 m apex —
+   CharacterBody lets the controller step her up in the air, and with that
+   off her rounded capsule still rides edges up to ~1.7 m. She reaches the
+   castle, hotel and reptile-house roofs. A body-feel decision, not a check.
 6. **Companions touch her from the start** (crowd's Parade.formUpBehind uses
    MEMBER_RADIUS 0.22 against 0.53 m capsules; 1.13 m apart vs 1.15 m of
    bodies) and **her body cannot walk out of a touch it starts in** (shared
