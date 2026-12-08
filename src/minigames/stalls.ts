@@ -4,11 +4,12 @@ import { registerPlanCache } from '../boot/planCaches';
 import { PALETTE } from '../core/palette';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { BoxCollider, CollisionWorld, WallCollider } from '../world/Collision';
+import type { Solid } from '../physics/Physics';
 import { addBoothCollision, MINI_GAME_BOOTH_BOX } from './boothFootprint';
 import { pressZone, type InteractZone } from '../world/interact';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
-import { createStallProp, type StallProp } from './stallProp';
+import { createStallProp, type StallProp, type StallSolids } from './stallProp';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
@@ -218,6 +219,8 @@ export class MiniGameStalls implements GameSystem {
   private readonly props: StallProp[] = [];
   /** The four wall colliders each booth registered, so exactly those can be taken back if it moves. */
   private readonly walls = new Map<string, (WallCollider | BoxCollider)[]>();
+  /** The same booth's solids in the physics world (#891), made from its drawn parts, taken back with the walls. */
+  private readonly solids = new Map<string, Solid[]>();
   private readonly collision: CollisionWorld;
 
   /**
@@ -254,6 +257,7 @@ export class MiniGameStalls implements GameSystem {
       // The booth is solid; the paved apron in front of it is not, so a child
       // can run right up to the counter.
       this.walls.set(definition.id, addMiniGameBoothCollision(collision, x, z, definition.facing));
+      this.solids.set(definition.id, addMiniGameBoothSolids(collision, prop.solids));
 
       // Taken from `STALL_STANDS`, not recomputed here. This used to derive its
       // own from `STALL_STAND_DISTANCE`, which was harmless only for as long as
@@ -295,9 +299,12 @@ export class MiniGameStalls implements GameSystem {
       withdrawCollision: () => {
         for (const solid of this.walls.get(id) ?? []) this.collision.removeSolid(solid);
         this.walls.set(id, []);
+        for (const solid of this.solids.get(id) ?? []) this.collision.physics.removeSolid(solid);
+        this.solids.set(id, []);
       },
       placeAt: (x: number, z: number) => {
         for (const solid of this.walls.get(id) ?? []) this.collision.removeSolid(solid);
+        for (const solid of this.solids.get(id) ?? []) this.collision.physics.removeSolid(solid);
         stall.x = x;
         stall.z = z;
         const stand = STALL_STANDS_BY_ID.get(id);
@@ -308,6 +315,8 @@ export class MiniGameStalls implements GameSystem {
         prop.root.rotation.y = stall.definition.facing;
         standOnSphere(prop.root);
         this.walls.set(id, addMiniGameBoothCollision(this.collision, x, z, stall.definition.facing));
+        // Made after the move: a solid is built from where its drawing stands.
+        this.solids.set(id, addMiniGameBoothSolids(this.collision, prop.solids));
       },
     };
   }
@@ -372,4 +381,22 @@ export class MiniGameStalls implements GameSystem {
  */
 function addMiniGameBoothCollision(collision: CollisionWorld, x: number, z: number, yaw: number): (WallCollider | BoxCollider)[] {
   return addBoothCollision(collision, x, z, yaw, MINI_GAME_BOOTH_BOX);
+}
+
+/**
+ * **The booth as solid as it is drawn** (#891): its back wall, its two side
+ * panels and its counter are boxes, its corner posts round, and its striped
+ * awning one box leaning with the cloth — each made from the meshes the
+ * booth is drawn with (`StallProp.solids`), so the booth she bumps into is
+ * the booth she sees. Owned by `'booth'`, the same as its walls above.
+ */
+function addMiniGameBoothSolids(collision: CollisionWorld, parts: StallSolids): Solid[] {
+  const physics = collision.physics;
+  return physics.ownedBy('booth', () => [
+    physics.solid(parts.backWall, 'box', 'stall booth'),
+    ...parts.sidePanels.map((panel) => physics.solid(panel, 'box', 'stall booth')),
+    physics.solid(parts.counter, 'box', 'stall booth'),
+    ...parts.posts.map((post) => physics.solid(post, 'hull', 'stall booth')),
+    physics.solid(parts.awning, 'box', 'stall awning'),
+  ]);
 }

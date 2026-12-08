@@ -218,6 +218,10 @@ export function createFerrisWheelProp(
       const pad = solid(new Mesh(new CylinderGeometry(0.62, 0.72, 0.34, 12), frameDeep));
       pad.position.set(sx * footSpreadX, footY + 0.17, sz * footSpreadZ);
       root.add(pad);
+      // The leg and its foot pad, each round, each as drawn (#891): one hull of
+      // both would fill the wedge between a leaning leg and its pad.
+      collision.physics.solid(leg, 'hull', 'ferris wheel leg');
+      collision.physics.solid(pad, 'hull', 'ferris wheel leg');
 
       // The foot and the bottom of its leg, as one solid: its top is how high
       // the leg has climbed by the time it leaves the foot's footprint (its
@@ -236,6 +240,8 @@ export function createFerrisWheelProp(
     brace.rotation.z = Math.PI / 2;
     brace.position.set(0, 2.4, sz * (footSpreadZ * 0.62));
     root.add(brace);
+    // Over her head where the grass is level, but a bar she can see (#891).
+    collision.physics.solid(brace, 'hull', 'ferris wheel brace');
   }
 
   // --- axle, hub and the star on top ----------------------------------------
@@ -244,6 +250,7 @@ export function createFerrisWheelProp(
   axle.position.y = HUB_Y;
   root.add(axle);
   addOutline(axle, 0.02);
+  collision.physics.solid(axle, 'hull', 'ferris wheel axle');
 
   /** Everything that turns. */
   const wheel = new Group();
@@ -276,6 +283,9 @@ export function createFerrisWheelProp(
   finial.scale.set(1, 1.12, 1);
   root.add(finial);
   addOutline(finial, 0.018);
+  // High over the wheel, but it does not turn: solid against a jet pack.
+  collision.physics.solid(mast, 'hull', 'ferris wheel mast');
+  collision.physics.solid(finial, 'hull', 'ferris wheel mast');
 
   // --- spokes ----------------------------------------------------------------
   // One instanced mesh, two rims' worth of instances. Thin geometry, so no
@@ -385,6 +395,8 @@ export function createFerrisWheelProp(
   platform.position.y = DECK_HEIGHT / 2;
   deck.add(platform);
   addOutline(platform, 0.02);
+  // The deck she steps up onto, as drawn (#891).
+  collision.physics.solid(platform, 'box', 'ferris deck');
 
   for (const sz of [-1, 1] as const) {
     const rail = solid(new Mesh(new CylinderGeometry(DECK_RAIL_TUBE, DECK_RAIL_TUBE, DECK_RAIL_LENGTH, 8), trim));
@@ -392,11 +404,15 @@ export function createFerrisWheelProp(
     rail.position.set(0, DECK_RAIL_Y, sz * DECK_RAIL_Z);
     deck.add(rail);
 
+    const railing: Mesh[] = [rail];
     for (const sx of [-1, 1] as const) {
       const postMesh = solid(new Mesh(new CylinderGeometry(0.1, 0.12, 1.05, 8), cream));
       postMesh.position.set(sx * 1.45, 0.66, sz * DECK_RAIL_Z);
       deck.add(postMesh);
+      railing.push(postMesh);
     }
+    // A railing is its rail and its two posts: one box, along the deck's edge (#891).
+    collision.physics.solid(railing, 'box', 'ferris deck rail');
   }
 
   // The deck is a solid she steps up onto (it is no higher than a step), and
