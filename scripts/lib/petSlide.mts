@@ -898,6 +898,9 @@ export async function petSlide(
       building.update(context);
       player.update(context);
       parade.update(context);
+      // And the physics step, as `Game.tick` ends every frame: she slides down
+      // the ginormous slide as a body the physics moves.
+      world.physics.step(dt);
       elapsed += dt;
       frames += 1;
 
