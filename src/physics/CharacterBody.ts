@@ -90,6 +90,12 @@ const HELD_UP = 0.2;
  * the skin, so the side of whatever she is pressed against is out of reach.
  */
 const FOOTING_SLIMMER = 0.03;
+/**
+ * How much of the skin a put-down spot must be clear by all round her: most
+ * of it, short of all — her feet are a skin over the floor there, and a body
+ * a whole skin fatter would touch it.
+ */
+const CLEARANCE_OF_SKIN = 0.9;
 /** How far below her feet the ground is looked for after a move, metres. */
 const GROUND_PROBE = 0.05;
 /** Overlaps shallower than this are left to the controller's skin, metres. */
@@ -148,6 +154,8 @@ export class CharacterBody {
    * for it.
    */
   private readonly footing: RAPIER_NS.Capsule;
+  /** Her body a little fatter, for asking whether a spot keeps her a skin clear of everything. */
+  private readonly clearance: RAPIER_NS.Capsule;
   private readonly upAt: UpAt;
   private readonly centre = new Vector3();
   private readonly rotation = new Quaternion();
@@ -164,6 +172,7 @@ export class CharacterBody {
     const halfHeight = Math.max(0, shape.height / 2 - shape.radius);
     this.capsule = new this.R.Capsule(halfHeight, shape.radius);
     this.footing = new this.R.Capsule(halfHeight + FOOTING_SLIMMER, shape.radius - FOOTING_SLIMMER);
+    this.clearance = new this.R.Capsule(halfHeight, shape.radius + rules.skin * CLEARANCE_OF_SKIN);
     this.collider = physics.addCharacterCollider(this.R.ColliderDesc.capsule(halfHeight, shape.radius), what);
     const controller = physics.world.createCharacterController(rules.skin);
     controller.setMaxSlopeClimbAngle((rules.maxClimbDeg * Math.PI) / 180);
@@ -378,25 +387,22 @@ export class CharacterBody {
    * `null` if there is none. Asked when something puts her down — a ride's
    * exit, a teleport — the way most games find a spot to respawn a
    * character: drop her body onto the floor, and see whether it fits.
+   * Her own body takes no part: the queries name it as excluded, because
+   * switching it off does not take it out of them until the next step (it
+   * once found nowhere to stand exactly where she stood).
    */
   standingSpot(x: number, y: number, z: number, reach: number, ringStep = 0.25): { x: number; y: number; z: number } | null {
-    const was = this.enabled;
-    if (was) this.collider.setEnabled(false);
-    try {
-      const here = this.fitsAt(x, y, z);
-      if (here) return here;
-      for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
-        const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
-        for (let i = 0; i < samples; i += 1) {
-          const angle = (i / samples) * Math.PI * 2;
-          const spot = this.fitsAt(x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring);
-          if (spot) return spot;
-        }
+    const here = this.fitsAt(x, y, z);
+    if (here) return here;
+    for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
+      const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
+      for (let i = 0; i < samples; i += 1) {
+        const angle = (i / samples) * Math.PI * 2;
+        const spot = this.fitsAt(x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring);
+        if (spot) return spot;
       }
-      return null;
-    } finally {
-      if (was) this.collider.setEnabled(true);
     }
+    return null;
   }
 
   /** The floor under `(x, z)` within a step of `y`, if her body fits standing on it. */
@@ -410,18 +416,18 @@ export class CharacterBody {
 
   /**
    * **The floor her body would land on**, dropped along -up from feet at
-   * `(x, y, z)` no further than `distance`: the height her feet would stop
-   * at, or `null` with nothing there (or her body already inside something
-   * where it starts). She takes no part in it.
+   * `(x, y, z)` no further than `distance`: where her feet would stop — a
+   * skin clear of it, where the controller itself leaves her — or `null`
+   * with nothing there (or her body already within a skin of something where
+   * it starts). She takes no part in it.
+   *
+   * A skin clear, not on it: put down touching the floor, she stayed inside
+   * the controller's skin for as long as she stood there (0.1–0.3 mm off the
+   * ground, frame after frame), because it keeps a gap it is given but does
+   * not open one; put down a skin up, she is already where it would rest her.
    */
   floorBelow(x: number, y: number, z: number, distance: number): { x: number; y: number; z: number } | null {
-    const was = this.enabled;
-    if (was) this.collider.setEnabled(false);
-    try {
-      return this.dropOnto(x, y, z, distance);
-    } finally {
-      if (was) this.collider.setEnabled(true);
-    }
+    return this.dropOnto(x, y, z, distance);
   }
 
   private dropOnto(x: number, y: number, z: number, distance: number): { x: number; y: number; z: number } | null {
@@ -433,31 +439,39 @@ export class CharacterBody {
       _turn,
       { x: -up.x, y: -up.y, z: -up.z },
       this.capsule,
-      0,
+      this.rules.skin,
       distance,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      this.collider,
     );
     if (!hit || hit.time_of_impact <= 0) return null;
     const t = hit.time_of_impact;
     return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t };
   }
 
-  /** Stood with her feet on `(x, y, z)`, a skin clear of it, does nothing overlap her? */
+  /**
+   * Stood with her feet at `(x, y, z)` — a skin over the floor, as
+   * {@link dropOnto} puts them — is she clear of everything by (most of) a
+   * skin, as the controller keeps her?
+   */
   private clearAt(x: number, y: number, z: number): boolean {
     const up = this.upAt(x, y, z, _up);
-    _from.set(x, y, z).addScaledVector(up, this.shape.height / 2 + this.rules.skin);
+    _from.set(x, y, z).addScaledVector(up, this.shape.height / 2);
     _turn.setFromUnitVectors(Y, up);
     let clear = true;
     this.physics.world.intersectionsWithShape(
       _from,
       _turn,
-      this.capsule,
+      this.clearance,
       () => {
         clear = false;
         return false;
       },
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      this.collider,
     );
     return clear;
   }
@@ -548,7 +562,6 @@ export class CharacterBody {
     return false;
   }
 
-  /** What is under her feet, from a short sweep of her capsule down along up. */
   /** What she is standing on, and where she touches it: a short sweep of her body down along up. */
   private groundHit(): RAPIER_NS.ColliderShapeCastHit | null {
     const up = this.up;

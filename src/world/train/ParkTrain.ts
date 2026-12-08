@@ -548,6 +548,11 @@ export class ParkTrain implements GameSystem, TrainService {
         collision.kinded(kind, () => collision.toppedNarrow(piece.topHalf, () => collision.addMovingBox(0, 0, piece.halfX, piece.halfZ, 0, piece.top, PIECE_BASE))),
       );
       this.bodies.push({ car, pieces, boxes });
+      // On the physics world (#891): the car as drawn, posed by its own
+      // matrix at every step — leant, turned and lifted exactly as its meshes
+      // are, because it is them. It never pushes anybody: it stands while
+      // anybody is beside it or up on it (`wayAhead`).
+      collision.physics.movingSolid(car.root, 'mesh', kind);
       this.trainTop = Math.max(this.trainTop, highestTop(pieces));
       if (car === this.locomotive) this.platformAhead = widestHalf(pieces) + PLATFORM_HAND;
     }
