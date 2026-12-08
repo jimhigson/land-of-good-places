@@ -13254,6 +13254,9 @@ const castleTurretsAreSolid: Invariant = (facts) => {
       }
 
       // 2. Marched at from eight bearings, at the stride that tunnels.
+      const axisFoot = groundHeightAt(facts, turret.x, turret.z);
+      const axis = new Vector3(turret.x, axisFoot, turret.z);
+      const axisUp = upAt(axis.x, axis.y, axis.z, new Vector3());
       for (let i = 0; i < 8; i += 1) {
         const bearing = (i / 8) * Math.PI * 2;
         const from = turret.radiusBottom + 8;
@@ -13261,22 +13264,28 @@ const castleTurretsAreSolid: Invariant = (facts) => {
           unstood += 1;
           continue;
         }
+        // **Measured from the tower's own axis**, which leans with the planet as
+        // the drawn shaft does (`upAt`), at her middle: a plumb distance in plan
+        // reads 0.2 m short of a leaning tower on the side it leans away from.
+        // And against the shaft's *narrowest* radius, its top: the shaft tapers,
+        // her head meets it higher up than her feet do, and a point nearer the
+        // axis than the top radius is inside the stone at every height.
         let closest = Infinity;
         for (let travelled = 0; travelled < from + 3; travelled += PLAYER_LONGEST_STEP) {
           walk(-Math.sin(bearing), -Math.cos(bearing), PLAYER_LONGEST_STEP);
-          closest = Math.min(closest, Math.hypot(body.feet.x - turret.x, body.feet.z - turret.z));
+          closest = Math.min(closest, distanceToLeanedAxis(body, axis, axisUp));
         }
         marched += 1;
         if (closest < worstApproach) {
           worstApproach = closest;
           worstNote = `${turret.name} at ${((bearing * 180) / Math.PI).toFixed(0)} deg`;
         }
-        if (closest < turret.radiusBottom) {
+        if (closest < turret.radiusTop) {
           wrong.push(
             `seed ${facts.seed}: ${turret.name} is not solid ` +
               `${((bearing * 180) / Math.PI).toFixed(0)} deg round: a player-sized body marched at ` +
-              `${PLAYER_LONGEST_STEP.toFixed(2)} m a step reached ${closest.toFixed(2)} m of the ` +
-              `axis, inside its own ${turret.radiusBottom.toFixed(2)} m stone`,
+              `${PLAYER_LONGEST_STEP.toFixed(2)} m a step had its middle ${closest.toFixed(2)} m from the ` +
+              `axis, inside the ${turret.radiusTop.toFixed(2)} m the stone is at its narrowest`,
           );
         }
       }
@@ -13289,8 +13298,8 @@ const castleTurretsAreSolid: Invariant = (facts) => {
   // same disease one layer out.
   process.stderr.write(
     `    seed ${facts.seed}: castle turrets — ${turrets.length} measured, ${marched} marches (${unstood} with nowhere to stand) at ` +
-      `${PLAYER_LONGEST_STEP.toFixed(2)} m; closest any got to an axis ${worstApproach.toFixed(2)} m ` +
-      `(${worstNote}), stone radius ${turrets[0]?.radiusBottom.toFixed(2) ?? 'n/a'} m\n`,
+      `${PLAYER_LONGEST_STEP.toFixed(2)} m; her middle's closest to a leaning axis ${worstApproach.toFixed(2)} m ` +
+      `(${worstNote}), stone radius ${turrets[0]?.radiusTop.toFixed(2) ?? 'n/a'} m at its top, ${turrets[0]?.radiusBottom.toFixed(2) ?? 'n/a'} m at its foot\n`,
   );
 
   return wrong;
@@ -14923,6 +14932,19 @@ interface Walker {
 
 /** Her fine stride, metres: a frame at her own top pace at 60 frames a second. */
 const FINE_STRIDE = PLAYER_MAX_SPEED / 60;
+
+const _axisMiddle = new Vector3();
+/**
+ * How far her middle is from a leaning axis — the line through `foot` along
+ * `up`, measured square to it — metres. The park is a cap of a sphere and a
+ * tower leans with it, so "how near the axis" is a distance from that line, not
+ * from a plumb one.
+ */
+function distanceToLeanedAxis(body: CharacterBody, foot: Vector3, up: Vector3): number {
+  _axisMiddle.copy(body.feet).addScaledVector(body.up, KID_HEIGHT / 2).sub(foot);
+  _axisMiddle.addScaledVector(up, -_axisMiddle.dot(up));
+  return _axisMiddle.length();
+}
 
 /** How high a box collider's top stands, world y: its centre plus its half extents turned onto the world's y. */
 function topOfBox(c: Collider): number {

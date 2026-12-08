@@ -639,6 +639,8 @@ export interface CastleTurretFact {
   readonly z: number;
   /** The drawn shaft's radius at its foot — the widest a child can reach. */
   readonly radiusBottom: number;
+  /** The drawn shaft's radius at its top: the narrowest it is anywhere, so a point nearer its axis than this is inside the stone at every height. */
+  readonly radiusTop: number;
 }
 
 /**
@@ -1886,6 +1888,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     x: tower.x,
     z: tower.z,
     radiusBottom: tower.radiusBottom,
+    radiusTop: tower.radiusTop,
   }));
 
   // The Rail Race's supports, as claimed and as drawn — see
