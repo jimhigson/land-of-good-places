@@ -241,7 +241,7 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
               deepestOutcome = here;
               deepest = depth;
               const met = here === 'against' ? touching(s.owner) : here === 'on drawing' ? standingOn(s.owner) : null;
-              const gap = here === 'clear' || here === 'airborne' ? gapTo(s.owner) : Number.NaN;
+              const gap = here === 'clear' || here === 'airborne' || here === 'overhead' ? gapTo(s.owner) : Number.NaN;
               deepestNote =
                 `${depth.toFixed(2)} m into the old footprint (reach ${s.reach.toFixed(2)}), feet ${(body.feet.y - (Number.isFinite(base) ? base : floor)).toFixed(2)} m up, old top ${(solidTop - (Number.isFinite(base) ? base : floor)).toFixed(2)} m` +
                 (met ? `, ${here === 'on drawing' ? 'on' : 'against'} '${met}'` : '') +

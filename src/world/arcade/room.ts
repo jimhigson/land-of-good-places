@@ -80,7 +80,15 @@ export function furnishArcadeRoom(deps: ArcadeRoomDeps): ArcadeRoomContent {
 
   // The drawn room: floor, confetti, the north and west walls, the way out's
   // frame, neon and lamps, in one bake.
-  roomRoot.add(createArcadeRoomShell());
+  const shell = createArcadeRoomShell();
+  roomRoot.add(shell);
+  // Solid as drawn (#891): the floor, the two drawn walls and the way out's
+  // frame, as their own triangles (the neon's glow is light, not a body).
+  collision.physics.solid(
+    shell.children.filter((part) => part.name === 'arcade-room-shell-body'),
+    'mesh',
+    'arcade room',
+  );
   surfaces.addPlatform(
     new Plate(
       ARCADE_FLOOR_Y,
@@ -123,6 +131,31 @@ export function furnishArcadeRoom(deps: ArcadeRoomDeps): ArcadeRoomContent {
     }
   }
 
+  // **The two walls nobody draws** (#891): the south and east walls are the
+  // camera's side, left out of the bake (`CAMERA_SIDE_WALLS`) so the room can
+  // be seen — and there is nothing drawn to make them from. So they are the
+  // physics world's two explicit invisible blockers here, where the old
+  // engine's walls are: the south one either side of the doorway, each run
+  // to the room's corner, the east one corner to corner.
+  {
+    const physics = collision.physics;
+    const half = ARCADE_ROOM_WALL_HALF;
+    const height = ARCADE_ROOM_WALL_HEIGHT / 2;
+    for (const [a, b] of segmentsMinusGaps(-ARCADE_ROOM_HALF_X, ARCADE_ROOM_HALF_X, [arcadeDoorGap()])) {
+      if (b - a < 0.05) continue;
+      const from = a <= -ARCADE_ROOM_HALF_X + 1e-6 ? a - half : a;
+      const to = b >= ARCADE_ROOM_HALF_X - 1e-6 ? b + half : b;
+      physics.addStatic(
+        physics.R.ColliderDesc.cuboid((to - from) / 2, height, half).setTranslation(originX + (from + to) / 2, ARCADE_FLOOR_Y + height, originZ + ARCADE_ROOM_HALF_Z),
+        'arcade room wall (south, not drawn)',
+      );
+    }
+    physics.addStatic(
+      physics.R.ColliderDesc.cuboid(half, height, ARCADE_ROOM_HALF_Z + half).setTranslation(originX + ARCADE_ROOM_HALF_X, ARCADE_FLOOR_Y + height, originZ),
+      'arcade room wall (east, not drawn)',
+    );
+  }
+
   // The way out's door frame: two posts standing proud of the south wall's
   // inner face, x ±[1.5, 2.1] (the doorway's own width untouched), filled.
   const postHalfX = (ARCADE_DOOR_FRAME_HALF - ARCADE_DOOR_HALF) / 2;
@@ -147,6 +180,16 @@ export function furnishArcadeRoom(deps: ArcadeRoomDeps): ArcadeRoomContent {
   // to its marquee's top.
   const drawn = createArcadeCabinets(ARCADE_CABINET_SLOTS.map((slot) => ({ id: slot.id, model: slot.model, x: slot.x, z: slot.z, yaw: slotYaw(slot) })));
   roomRoot.add(drawn.root);
+  // Solid as drawn (#891): every cabinet as its own triangles — the generic
+  // ones are one merged body, so neither a box nor a hull could be one
+  // cabinet — and Keeb-Kerb's, which is drawn on its own. Screens and
+  // marquees are painted on their faces.
+  const cabinetBodies: Object3D[] = [];
+  drawn.root.traverse((part) => {
+    if (part.name === 'arcade-cabinets-generic-body' || part.name === 'arcade-cabinet-keeb-body') cabinetBodies.push(part);
+  });
+  if (cabinetBodies.length !== 2) throw new Error(`Arcade: expected the generic and Keeb-Kerb cabinet bodies, found ${cabinetBodies.length}`);
+  collision.physics.solid(cabinetBodies, 'mesh', 'arcade cabinet');
   const cabinets: ArcadeCabinetPlaced[] = [];
   const keebCabinet: Object3D = drawn.keeb;
   collision.kinded('arcade cabinet', () => {
