@@ -467,6 +467,11 @@ export class ParkTrain implements GameSystem, TrainService {
     for (const vault of built.vaults) {
       collision.kinded(vault.kind, () => collision.addBox(vault.cx, vault.cz, vault.halfX, vault.halfZ, vault.yaw, 0, vault.top, false, true, vault.base));
     }
+    // **Each bridge is its drawn model, as a mesh**: the deck and ramps she
+    // walks, the parapets beside her, the masonry round the tunnel and the
+    // tunnel itself open, all in the one bent model's own triangles. (Not its
+    // far level, which is only ever drawn instead of it.)
+    for (const shell of built.shells) collision.physics.solid(shell, 'mesh', 'railway bridge');
 
     // --- the train itself ----------------------------------------------------
     this.locomotive = createLocomotive();

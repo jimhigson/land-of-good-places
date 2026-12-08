@@ -243,6 +243,10 @@ export class LampPosts implements GameSystem {
       mesh.receiveShadow = true;
       this.group.add(mesh);
     }
+    // Solid as drawn: each part of every lamp a hull of its own (a hull of
+    // the whole lamp would fill the air round the thin shaft between its
+    // foot and its head). The curls are trimming, inside the shaft's reach.
+    for (const mesh of [baseMesh, shaftMesh, housingMesh, capMesh, finialMesh]) collision.physics.solidInstances(mesh, 'hull', 'lamp post');
 
     // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
     // rule against outlining every little part, done by hand since `addOutline`

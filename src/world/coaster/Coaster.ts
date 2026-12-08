@@ -655,6 +655,8 @@ export class Coaster implements GameSystem {
       );
     });
     pylons.instanceMatrix.needsUpdate = true;
+    // Each pylon as drawn: a strut from its foot to the track, leant with it.
+    collision.physics.solidInstances(pylons, 'hull', 'sky cruiser pylon');
     // The pylons cast too: they are what plants the track on the ground, and
     // an `InstancedMesh` is one draw call however many posts there are, so the
     // whole colonnade costs one more.

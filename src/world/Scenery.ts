@@ -26,12 +26,13 @@ import { toonMaterial } from '../art/style/materials';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
-import { groundRadiusAt, placeOnSphere, standOnSphere, terrainHeight, upAt, yAtAltitude, yAtRadius } from './terrain';
+import { groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight, upAt, yAtAltitude, yAtRadius } from './terrain';
 import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
 import { CART_ENVELOPE } from './coaster/cart';
 import { roundTopHalf, type CollisionWorld } from './Collision';
+import type { Collider, Physics, Solid } from '../physics/Physics';
 // **The trees are not this file's to define.** See `world/treeModel.ts`: the
 // lane the cat bus drives up plants the same trees from the same rolls, so
 // they live in a module neither scene owns and both ask.
@@ -171,6 +172,8 @@ interface TreeCollider {
   readonly id: number;
   /** The trunk collider's own radius — what "does this tree block that spot" asks against. */
   readonly radius: number;
+  /** Its trunk's solid in the physics world, made from the drawn trunk; taken away with it when felled. */
+  readonly solids: Solid[];
 }
 
 /**
@@ -183,6 +186,8 @@ interface TreeCollider {
 interface BushCollider {
   /** The id `collision.addCircle` handed back, so it can be taken out again. */
   readonly id: number;
+  /** Its solid in the physics world: its drawn blobs up to its dense heart's top ({@link bushHeart}). */
+  readonly heart: Collider | null;
   /** First instance index in the shared `bushes` mesh this clump's blobs occupy. */
   readonly instanceStart: number;
   /** How many consecutive instances, starting there, belong to this clump. */
@@ -316,6 +321,10 @@ export class Scenery {
   setTreeHidden(occluderIndex: number, hidden: boolean): void {
     const instances = this.hideableInstances[occluderIndex];
     if (!instances) return;
+    // A trunk's solid is made from its drawn instance when the physics world
+    // next builds; build it now, before the instance is swapped to nothing,
+    // or a tree hidden on the first frame would be a ghost for good.
+    this.collision.physics.flush();
     for (const { mesh, index, matrix } of instances) {
       mesh.setMatrixAt(index, hidden ? HIDDEN_MATRIX : matrix);
       mesh.instanceMatrix.needsUpdate = true;
@@ -406,6 +415,7 @@ export class Scenery {
       if (Math.hypot(tree.footX - x, tree.footZ - z) >= radius + trunk.radius) continue;
       this.setTreeHidden(i, true);
       this.collision.removeCircle(trunk.id);
+      for (const solid of trunk.solids) this.collision.physics.removeSolid(solid);
       const climbableIndex = this.climbableTreesMutable.findIndex(
         (seed) => seed.x === tree.footX && seed.z === tree.footZ,
       );
@@ -424,6 +434,7 @@ export class Scenery {
       }
       this.bushMesh.commit();
       this.collision.removeCircle(clump.id);
+      if (clump.heart) this.collision.physics.remove(clump.heart);
       this.bushesMutable.splice(i, 1);
       this.bushColliders.splice(i, 1);
       felled += 1;
@@ -634,11 +645,13 @@ function buildFoliage(
     const colliderId = collision.kinded('tree', () =>
       collision.addCircle(x, z, trunkRadius, yAtAltitude(x, z, treeTop - terrainHeight(x, z)), false, true),
     );
-    treeColliders.push({ id: colliderId, radius: trunkRadius });
+    treeColliders.push({ id: colliderId, radius: trunkRadius, solids: [] });
   }
 
   const bushClumps: PlacedBush[] = [];
   const bushColliders: BushCollider[] = [];
+  /** Each clump's solid top above its ground, as the old engine holds it. */
+  const bushHeartTops: number[] = [];
   for (const clump of decisions.bushes) {
     const instanceStart = bushes.length;
     for (const blob of clump.blobs) bushes.push(blob);
@@ -652,10 +665,11 @@ function buildFoliage(
     // 2026). Every bush a step she can always get up onto, a thicket is a
     // place she walks out of across its tops.
     const crown = Math.min(BUSH_CORE_TOP, bushCrownY(clump.blobs, clump.x, clump.z) - terrainHeight(clump.x, clump.z));
+    bushHeartTops.push(crown);
     const bushColliderId = collision.kinded('bush', () =>
       collision.addCircle(clump.x, clump.z, BUSH_COLLIDER, yAtAltitude(clump.x, clump.z, crown), false, true),
     );
-    bushColliders.push({ id: bushColliderId, instanceStart, instanceCount: clump.blobs.length });
+    bushColliders.push({ id: bushColliderId, heart: null, instanceStart, instanceCount: clump.blobs.length });
     bushClumps.push({ x: clump.x, z: clump.z, radius: BUSH_COLLIDER });
   }
 
@@ -671,6 +685,24 @@ function buildFoliage(
   const bushMesh = TiledInstances.fromInstancedMesh(makeInstanced('bushes', bushGeometry, foliageMaterial(0.9), bushes, true));
   group.add(trunkMesh.group, canopyMesh.group, coneMesh.group, bushMesh.group);
 
+  // **Solid as drawn.** A tree is its trunk (a hull of the drawn trunk): the
+  // canopy is leaves. A bush is its drawn blobs up to its dense heart's top,
+  // the same height the old engine held it to (`crown` above), so every bush
+  // stays something she can climb onto and out of a thicket by.
+  occluderRefs.forEach((refs, tree) => {
+    for (const { kind, index } of refs) {
+      if (kind !== 'trunk') continue;
+      const { mesh, row } = trunkMesh.locate(index);
+      treeColliders[tree]!.solids.push(...collision.physics.solidInstances(mesh, 'hull', 'tree', [row]));
+    }
+  });
+  decisions.bushes.forEach((clump, i) => {
+    const collider = bushColliders[i]!;
+    const blobs = Array.from({ length: collider.instanceCount }, (_, b) => bushMesh.locate(collider.instanceStart + b));
+    const top = groundRadiusAt(clump.x, clump.z) + bushHeartTops[i]!;
+    bushColliders[i] = { ...collider, heart: bushHeart(collision.physics, blobs, top) };
+  });
+
   const scratchMatrix = new Matrix4();
   const hideableInstances: HideableInstance[][] = occluderRefs.map((refs) =>
     refs.map(({ kind, index }) => {
@@ -685,6 +717,56 @@ function buildFoliage(
   );
 
   return { group, climbableTrees, occluders, bushes: bushClumps, hideableInstances, treeColliders, bushColliders, bushMesh };
+}
+
+const heartA = new Vector3();
+const heartB = new Vector3();
+const heartC = new Vector3();
+const heartMatrix = new Matrix4();
+const heartInstance = new Matrix4();
+
+/**
+ * **A bush's solid: its drawn blobs, cut off at its dense heart's top.**
+ *
+ * The hull of every blob triangle's corners below `top` (a radius from the
+ * planet's centre) and of every point where one of its edges crosses it: the
+ * drawn bush with its crown sliced away, so it is solid where it is drawn and
+ * never taller than she can climb. Above that she stands in its leaves.
+ *
+ * Built here rather than by `Physics.solid` because a hull there is the whole
+ * drawing; a bush is the one open-park solid that is only part of one.
+ */
+function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedMesh; readonly row: number }[], top: number): Collider | null {
+  const points: number[] = [];
+  const keep = (p: Vector3): void => {
+    points.push(p.x, p.y, p.z);
+  };
+  const cross = (p: Vector3, q: Vector3, rp: number, rq: number): void => {
+    if (rp <= top === rq <= top) return;
+    const t = (top - rp) / (rq - rp);
+    points.push(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t);
+  };
+  for (const { mesh, row } of blobs) {
+    mesh.updateWorldMatrix(true, false);
+    mesh.getMatrixAt(row, heartInstance);
+    heartMatrix.multiplyMatrices(mesh.matrixWorld, heartInstance);
+    const position = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.getIndex();
+    const count = index ? index.count : position.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const corners = [heartA, heartB, heartC] as const;
+      corners.forEach((corner, k) => corner.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(heartMatrix));
+      const radii = corners.map((corner) => planetRadiusAt(corner.x, corner.y, corner.z));
+      corners.forEach((corner, k) => {
+        if (radii[k]! <= top) keep(corner);
+        const next = (k + 1) % 3;
+        cross(corner, corners[next]!, radii[k]!, radii[next]!);
+      });
+    }
+  }
+  if (points.length < 12) return null;
+  const desc = physics.R.ColliderDesc.convexHull(new Float32Array(points));
+  return desc ? physics.addStatic(desc, 'bush') : null;
 }
 
 /**
@@ -1110,6 +1192,7 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
     boards.castShadow = true;
     boards.receiveShadow = true;
     group.add(boards);
+    collision.physics.solid(boards, 'box', 'wooden garden wall');
 
     // The boards' top as the run's solid holds it: a radius, measured up from
     // the midpoint the boards are leant at (`gardenWallTop`).
@@ -1164,6 +1247,8 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
     cap.scale.set(1, CAP_SQUASH, 1);
     cap.castShadow = true;
     group.add(cap);
+    // The post and the ball on it, as drawn, whether or not it stands over its boards.
+    collision.physics.solid([post, cap], 'hull', 'wooden wall post');
 
     // **The post is a solid of its own, to its cap's crown** — taller than the
     // boards either side by a third of a metre and a cap, so a child walking
@@ -1313,6 +1398,8 @@ function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs
     coping.castShadow = true;
     coping.receiveShadow = true;
     group.add(coping);
+    collision.physics.solid(wall, 'box', 'stone garden wall');
+    collision.physics.solid(coping, 'box', 'stone garden wall coping');
 
     // Seated so the ball OVERLAPS its collar and the collar overlaps the
     // coping. Floating them clear leaves a visible gap between ball and wall.
@@ -1376,11 +1463,14 @@ function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs
     built.push({ ...run, halfWidth: WALL_HALF_WIDTH[run.kind] });
   }
 
+  const finialTiles = TiledInstances.fromInstancedMesh(makeInstanced('wall-finials', new SphereGeometry(0.19, 14, 11), finialMaterial, finials, true), COARSE);
   group.add(
     // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): one mesh spanned every wall in the park.
     TiledInstances.fromInstancedMesh(makeInstanced('wall-collars', new SphereGeometry(0.13, 12, 9), copingMaterial, collars, false), COARSE).group,
-    TiledInstances.fromInstancedMesh(makeInstanced('wall-finials', new SphereGeometry(0.19, 14, 11), finialMaterial, finials, true), COARSE).group,
+    finialTiles.group,
   );
+  // The ball at each end of the coping is solid too; its collar sits inside it and the coping.
+  for (const tile of finialTiles.tiles) collision.physics.solidInstances(tile, 'hull', 'stone garden wall finial');
 
   return group;
 }

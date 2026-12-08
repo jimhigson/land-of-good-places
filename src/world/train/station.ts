@@ -371,6 +371,9 @@ export class Station {
     stripe.receiveShadow = true;
     stripe.userData[STATION_PART] = 'stripe';
     this.group.add(stripe);
+    // The deck she walks and the stripe at its edge, each the box it is drawn.
+    collision.physics.solid(deck, 'box', 'station platform');
+    collision.physics.solid(stripe, 'box', 'station platform');
 
     // --- canopy --------------------------------------------------------------
     // A shelter over one end of the platform, not a roof over all of it.
@@ -394,6 +397,7 @@ export class Station {
       post.castShadow = false;
       post.receiveShadow = true;
       this.group.add(post);
+      collision.physics.solid(post, 'hull', 'station canopy post');
 
       // Solid, so nobody walks through the canopy support — up to the roof.
       const footX = this.standX + postX * this.cosYaw + along * this.sinYaw;
@@ -433,6 +437,7 @@ export class Station {
     roof.castShadow = true;
     roof.receiveShadow = true;
     this.group.add(roof);
+    collision.physics.solid(roof, 'box', 'station canopy');
 
     // Scalloped valance along the front — the one detail that turns a slab of
     // roof into a seaside station.
@@ -447,6 +452,7 @@ export class Station {
     );
     valance.castShadow = false;
     this.group.add(valance);
+    collision.physics.solid(valance, 'box', 'station canopy');
 
     // --- bench ---------------------------------------------------------------
     const benchSeat = new Mesh(new BoxGeometry(BENCH_SEAT_DEPTH, BENCH_SEAT_THICKNESS, BENCH_LENGTH), boardMaterial);
@@ -460,6 +466,10 @@ export class Station {
     benchBack.position.set(-trackSide * (PLATFORM_WIDTH / 2 - BENCH_BACK_IN), PLATFORM_HEIGHT + BENCH_BACK_Y, BENCH_ALONG);
     benchBack.castShadow = false;
     this.group.add(benchBack);
+    // Seat and back as drawn. Her body cannot stand clear of the back on a
+    // 0.52 m seat, but a capsule stands on the seat's front edge (9° off level).
+    collision.physics.solid(benchSeat, 'box', 'station bench');
+    collision.physics.solid(benchBack, 'box', 'station bench');
 
     // The bench is solid: **one solid, to the seat**, over the seat and its
     // back together — the hotel sofa's rule (`hotel/dressing.ts`'s

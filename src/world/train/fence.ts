@@ -489,6 +489,10 @@ export function buildRailFence(
   postMesh.instanceMatrix.needsUpdate = true;
   railMesh.instanceMatrix.needsUpdate = true;
   group.add(postMesh, railMesh);
+  // Solid as drawn: every rail (its underside 0.57 m up, too low for her to
+  // duck under) and every post. The closures above stay the router's alone.
+  collision.physics.solidInstances(railMesh, 'box', 'railway fence');
+  collision.physics.solidInstances(postMesh, 'hull', 'railway fence post');
 
   // The crossings themselves no longer get a flat timber deck here — every
   // one now has a real hump-back bridge, built and added to the scene by
