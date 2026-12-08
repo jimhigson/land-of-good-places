@@ -1579,6 +1579,13 @@ export interface ParkFacts {
    */
   readonly parkEdgeSolid: string;
   /**
+   * How high a hop lifts her feet at its top, metres — `JUMP_APEX_HEIGHT` off
+   * `Player.ts`, the one owner. A solid whose top is under it is hopped, not a
+   * wall; read here because `Player.ts` reaches the park manifest, and a static
+   * import of it from `invariants.ts` pins every seed to the default.
+   */
+  readonly jumpApexHeight: number;
+  /**
    * How long one drawn block of the boundary wall is, off `Garden.ts`.
    *
    * A station is where a block's **middle** goes, so any clause asking "is this
@@ -4194,6 +4201,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     boundaryBlockWidth: BOUNDARY_BLOCK_WIDTH,
     wallCollisionHalf: BOUNDARY_WALL_COLLISION_HALF,
     parkEdgeSolid: PARK_EDGE_SOLID,
+    jumpApexHeight: JUMP_APEX_HEIGHT,
     distanceToRail,
     isStandable,
     putDownPlayer: (exit) => putDownSpot(world.collision, sample, exit, PLAYER_PUT_DOWN, world.putDownSpace),

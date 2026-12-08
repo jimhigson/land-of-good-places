@@ -1704,11 +1704,9 @@ const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile h
  * against the **physics world** — the one owner of every footprint: a paved
  * cell whose centre stands more than {@link UNDER_A_SOLID_TOLERANCE} inside a
  * solid filed under a building, a booth or the boundary wall
- * ({@link BUILT_SOLIDS}), found by a plumb ray from far above the cell
- * ({@link solidOverhead}) and how far in by marching out to its edge
- * ({@link depthInto}). A ray and not a column on the ground, because most of a
- * building's solids are `'mesh'`: hollow shells of triangles, which a column
- * inside the wall's thickness reads straight through. A ribbon into a booth's
+ * ({@link BUILT_SOLIDS}), found by a ray up from the ground at the cell along
+ * her up ({@link solidAbove}) and how far in by marching out to its edge
+ * ({@link depthInto}). A ribbon into a booth's
  * hollow middle crosses its walls, so it is caught here too. Paving shut in
  * where nobody can reach, under none of these, is counted on every run but not
  * judged.
@@ -1856,10 +1854,48 @@ function plumbDown(
   return info ? { y: fromY - hit.timeOfImpact, collider: hit.collider, info } : null;
 }
 
-/** {@link plumbDown} from far above `(x, z)`, never the ground: what is built over this point, or `null`. */
-function solidOverhead(facts: ParkFacts, x: number, z: number, accept: (info: SolidInfo) => boolean): SolidInfo | null {
-  return plumbDown(facts, x, 1000, z, (_c, info) => info.what !== 'ground' && accept(info))?.info ?? null;
+const _upHere = new Vector3();
+
+/**
+ * **What is built over the ground at `(x, z)`**: the first solid `accept` takes
+ * along her up from a hand over the ground there, or `null`. Not the ground,
+ * a sensor or the crowd. Along her *up*, not the world's y: the park is a cap
+ * of a sphere, and a post or a wall of a building leans with the planet — a
+ * plumb ray from above a leaning post's top meets it a metre from its foot
+ * (seed 5, a booth's post at (72.1, 50.5): 2.8 m tall, 1.2 m of lean) and
+ * reports paving under a solid the post is nowhere near. Up from the ground, a
+ * point is under a solid only if the solid is over it along the way things
+ * stand. And a ray, not a column: most of a building's solids are `'mesh'`,
+ * hollow shells of triangles, which a column inside the wall's thickness
+ * reads straight through (`Physics.groundClear` documents it).
+ */
+function solidAbove(facts: ParkFacts, x: number, z: number, accept: (info: SolidInfo) => boolean): SolidInfo | null {
+  const physics = facts.world.physics;
+  physics.flush();
+  const y = groundHeightAt(facts, x, z);
+  const up = upAt(x, y, z, _upHere);
+  const hit = physics.world.castRay(
+    new physics.R.Ray(
+      // A few tenths of a millimetre off the axis: see {@link plumbDown}.
+      { x: x + 3.7e-4 + up.x * UP_START, y: y + up.y * UP_START, z: z + 1.9e-4 + up.z * UP_START },
+      { x: up.x, y: up.y, z: up.z },
+    ),
+    UP_REACH,
+    true,
+    physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    undefined,
+    undefined,
+    (c) => {
+      const info = physics.infoOf(c);
+      return info !== undefined && info.what !== 'ground' && !isPerson(facts, c) && accept(info);
+    },
+  );
+  return hit ? (physics.infoOf(hit.collider) ?? null) : null;
 }
+/** How far over the ground the up ray starts, and how far it looks: a hand's width, and past the castle's tallest tower. */
+const UP_START = 0.02;
+const UP_REACH = 60;
 
 /** Bearings {@link depthInto} marches out along, and how it steps. */
 const DEPTH_BEARINGS = 16;
@@ -1870,7 +1906,7 @@ const DEPTH_BISECTIONS = 6;
 /**
  * How far inside a solid `(x, z)` stands, in plan: the least, over
  * {@link DEPTH_BEARINGS} bearings, of the distance marched out from the point
- * before {@link solidOverhead} no longer finds one `accept` takes (to within
+ * before {@link solidAbove} no longer finds one `accept` takes (to within
  * a millimetre, by bisection; {@link DEPTH_CAP} where it never leaves). Asked
  * of a point already found inside one. Stops marching the moment the least is
  * within `enough` — a caller that only asks whether the point is deeper than
@@ -1885,7 +1921,7 @@ function depthInto(facts: ParkFacts, x: number, z: number, accept: (info: SolidI
     let inside = 0;
     let out = -1;
     for (let d = DEPTH_MARCH; d <= DEPTH_CAP + 1e-9; d += DEPTH_MARCH) {
-      if (solidOverhead(facts, x + dx * d, z + dz * d, accept) === null) {
+      if (solidAbove(facts, x + dx * d, z + dz * d, accept) === null) {
         out = d;
         break;
       }
@@ -1897,7 +1933,7 @@ function depthInto(facts: ParkFacts, x: number, z: number, accept: (info: SolidI
       let hi = out;
       for (let i = 0; i < DEPTH_BISECTIONS; i += 1) {
         const mid = (lo + hi) / 2;
-        if (solidOverhead(facts, x + dx * mid, z + dz * mid, accept) === null) hi = mid;
+        if (solidAbove(facts, x + dx * mid, z + dz * mid, accept) === null) hi = mid;
         else lo = mid;
       }
       depth = (lo + hi) / 2;
@@ -1942,10 +1978,10 @@ const noDrawnPavingUnderASolid: Invariant = (facts) => {
     const allowance = allowances.find((candidate) => inAllowance(candidate, x, z));
     if (allowance) {
       allowed.set(allowance.what, (allowed.get(allowance.what) ?? 0) + 1);
-      if (solidOverhead(facts, x, z, aBody) !== null) allowedUnderABody += 1;
+      if (solidAbove(facts, x, z, aBody) !== null) allowedUnderABody += 1;
       continue;
     }
-    const over = solidOverhead(facts, x, z, aBody);
+    const over = solidAbove(facts, x, z, aBody);
     const solid = over
       ? { depth: depthInto(facts, x, z, aBody, UNDER_A_SOLID_TOLERANCE), what: over.what, owner: over.owner }
       : { depth: 0, what: '', owner: '' };
@@ -1957,7 +1993,7 @@ const noDrawnPavingUnderASolid: Invariant = (facts) => {
     else if (booth) under.push({ k, detail: { depth: booth.depth, what: `${booth.id}'s body (its hollow middle)`, owner: 'booth' } });
     else if (library !== null) under.push({ k, detail: { depth: library, what: "the Library's plinth and steps", owner: 'library' } });
     else if (!walkable.allowed(k)) shut.push({ k, detail: { depth: 0, what: '', owner: '' } });
-    else if (solidOverhead(facts, x, z, anything) !== null && depthInto(facts, x, z, anything, UNDER_A_SOLID_TOLERANCE) > UNDER_A_SOLID_TOLERANCE) otherSolids += 1;
+    else if (solidAbove(facts, x, z, anything) !== null && depthInto(facts, x, z, anything, UNDER_A_SOLID_TOLERANCE) > UNDER_A_SOLID_TOLERANCE) otherSolids += 1;
   }
   if (allowances.length > 0 && allowedUnderABody === 0) {
     return [
@@ -10213,11 +10249,12 @@ const theGateIsAHoleInTheWall: Invariant = (facts) => {
  * opening is *open*, never whether the wall is *shut* either side of it.
  *
  * So this marches a child-sized body over the ground round the gate, in the
- * gate's own frame, against the **built** collision world with the arch's
+ * gate's own frame, against the **built** physics world with the arch's
  * span plugged, and asks whether the outside can still reach the inside. Only
- * colliders a child cannot hop are walls here; the soft play boundary is left
- * out on purpose, because it holds a child in everywhere, gate included, and
- * would answer "shut" whatever the masonry did.
+ * what a child cannot hop is a wall here (a body held at her hop's apex stands
+ * clear of it or does not); the soft play boundary is left out on purpose,
+ * because it holds a child in everywhere, gate included, and would answer
+ * "shut" whatever the masonry did.
  *
  * "Inside" is the park side of the gate line *and* clear of the park's edge by
  * more than the wall is thick — the slant puts ground in front of the arch
@@ -10227,8 +10264,7 @@ const theGateIsAHoleInTheWall: Invariant = (facts) => {
  * the arch, or the instrument is measuring nothing.
  */
 const theWallClosesOntoTheGate: Invariant = (facts) => {
-  const collision = facts.world.collision;
-  const bounds = collision.playBounds;
+  const bounds = facts.boundary;
   const toGate = Math.hypot(ENTRANCE_GATE_X, ENTRANCE_GATE_Z) || 1;
   const inX = -ENTRANCE_GATE_X / toGate;
   const inZ = -ENTRANCE_GATE_Z / toGate;
@@ -10244,7 +10280,6 @@ const theWallClosesOntoTheGate: Invariant = (facts) => {
   // gap of 1.21 m or more is found, which covers every gap a 1.24 m child can
   // use. The error is on the strict side, by design.
   const BODY = PLAYER_RADIUS - STEP;
-  const reach = Math.hypot(HALF_ACROSS, HALF_ALONG) + 4;
   const world = (across: number, along: number): [number, number] => [
     ENTRANCE_GATE_X + across * acrossX + along * inX,
     ENTRANCE_GATE_Z + across * acrossZ + along * inZ,
@@ -10264,39 +10299,57 @@ const theWallClosesOntoTheGate: Invariant = (facts) => {
     return Math.hypot(x1 + t * dx - px, z1 + t * dz - pz);
   };
 
-  const circles: { x: number; z: number; r: number }[] = [];
-  collision.forEachCircle((x, z, r, _top, hoppable, base) => {
-    if (hoppable || base > 0) return;
-    if (Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) > reach + r) return;
-    circles.push({ x, z, r });
-  });
-  const walls: { x1: number; z1: number; x2: number; z2: number; h: number }[] = [];
-  collision.forEachWall((x1, z1, x2, z2, h, _top, hoppable, base) => {
-    if (hoppable || base > 0) return;
-    if (segmentDistance(ENTRANCE_GATE_X, ENTRANCE_GATE_Z, x1, z1, x2, z2) > reach + h) return;
-    walls.push({ x1, z1, x2, z2, h });
-  });
   const [footA, footB] = parkGateFeet();
-
-  const clear = (x: number, z: number, plugged: boolean): boolean => {
-    for (const c of circles) if (Math.hypot(x - c.x, z - c.z) < c.r + BODY) return false;
-    for (const w of walls) {
-      if (segmentDistance(x, z, w.x1, w.z1, w.x2, w.z2) < w.h + BODY) return false;
-    }
-    if (plugged && segmentDistance(x, z, footA.x, footA.z, footB.x, footB.z) < PLAYER_RADIUS) return false;
-    return true;
-  };
-  const deepInside = (x: number, z: number, along: number): boolean =>
-    along > 0 && bounds.distanceToEdge(x, z) > PLAYER_RADIUS + facts.masonryHalfWidth + 0.5;
-
+  const physics = facts.world.physics;
+  // **What is a wall to her** is asked of the physics world: a body her size,
+  // held at the height of her hop's top, stands clear of everything there or it
+  // does not — a thing with its top under her hop's apex is hopped, not a wall
+  // (the old engine's `hoppable`), and a thing taller stops her. The soft play
+  // boundary is left out on purpose, because it holds a child in everywhere,
+  // gate included, and would answer "shut" whatever the masonry did: it is
+  // switched off while the mask is read, and on again whatever happens.
+  const body = { radius: BODY, height: KID_HEIGHT };
+  const leash: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (c.isEnabled() && physics.infoOf(c)?.what === facts.parkEdgeSolid) leash.push(c);
+  });
+  if (leash.length === 0) return [`found none of the park's soft edge (${facts.parkEdgeSolid}) to leave out — the clause below would measure the leash, not the wall`];
   const nA = Math.round((2 * HALF_ACROSS) / STEP) + 1;
   const nL = Math.round((2 * HALF_ALONG) / STEP) + 1;
-  const flood = (plugged: boolean): { reached: number; leak: [number, number] | null; seeded: boolean } => {
-    const solid = new Uint8Array(nA * nL);
+  /** One for a cell a hop does not clear, over the whole lattice, read once; the plug is applied after, geometrically. */
+  const mask = new Uint8Array(nA * nL);
+  const up = new Vector3();
+  let walls = 0;
+  for (const c of leash) c.setEnabled(false);
+  physics.stepWorld();
+  try {
     for (let i = 0; i < nA; i += 1) {
       for (let j = 0; j < nL; j += 1) {
         const [x, z] = world(-HALF_ACROSS + i * STEP, -HALF_ALONG + j * STEP);
-        if (!clear(x, z, plugged)) solid[i * nL + j] = 1;
+        const ground = groundHeightAt(facts, x, z);
+        upAt(x, ground, z, up);
+        const hop = facts.jumpApexHeight;
+        if (!physics.standsClear(body, x + up.x * hop, ground + up.y * hop, z + up.z * hop, { people: false })) {
+          mask[i * nL + j] = 1;
+          walls += 1;
+        }
+      }
+    }
+  } finally {
+    for (const c of leash) c.setEnabled(true);
+    physics.stepWorld();
+  }
+  const deepInside = (x: number, z: number, along: number): boolean =>
+    along > 0 && bounds.distanceToEdge(x, z) > PLAYER_RADIUS + facts.masonryHalfWidth + 0.5;
+
+  const flood = (plugged: boolean): { reached: number; leak: [number, number] | null; seeded: boolean } => {
+    const solid = Uint8Array.from(mask);
+    if (plugged) {
+      for (let i = 0; i < nA; i += 1) {
+        for (let j = 0; j < nL; j += 1) {
+          const [x, z] = world(-HALF_ACROSS + i * STEP, -HALF_ALONG + j * STEP);
+          if (segmentDistance(x, z, footA.x, footA.z, footB.x, footB.z) < PLAYER_RADIUS) solid[i * nL + j] = 1;
+        }
       }
     }
     // Seed outside, on the gate's axis six metres out, at the nearest clear cell.
@@ -10349,7 +10402,7 @@ const theWallClosesOntoTheGate: Invariant = (facts) => {
     fouls.push(
       `CONTROL: with the arch left open, a ${PLAYER_RADIUS} m body flooding in from six metres ` +
         `outside the gate never got into the park (${control.reached} cells reached, ` +
-        `${circles.length} circles and ${walls.length} walls near the gate) — this probe cannot ` +
+        `${walls} of ${nA * nL} lattice cells a hop does not clear) — this probe cannot ` +
         'see a way in when there is one, so its answer about the wall proves nothing',
     );
     return fouls;
@@ -10376,48 +10429,71 @@ const theWallClosesOntoTheGate: Invariant = (facts) => {
  * rightly, because a child could still get past it; this asks the stricter,
  * simpler thing a doorway owes her.
  *
- * Every ground-level collider in the built world is measured against
- * `isInGateArchSpan` at its own reach; the arch's two piers are the only
- * things allowed at its edge, and finding them both is the control that this
- * is reading the collision world at all.
+ * Every column of the span, a child's finger apart, is asked of the physics
+ * world what stands in it (`Physics.groundBlockers`); the arch's two piers are
+ * the only things allowed at its edge, and finding them both is the control
+ * that this is reading the physics world at all.
  */
 const nothingStandsInTheGateArchSpan: Invariant = (facts) => {
   const fouls: string[] = [];
   const feet = parkGateFeet();
+  const physics = facts.world.physics;
+  physics.flush();
+  /**
+   * What is in the way of a column standing on the ground at `(x, z)`, by name:
+   * solids only (a closure is a sensor, for routes), not the crowd, and not the
+   * soft play boundary, which crosses the gateway by design.
+   */
+  const standing = (x: number, z: number, radius: number): string[] | null =>
+    physics.groundBlockers(x, z, radius, KID_HEIGHT)?.filter((c) => !c.isSensor() && physics.infoOf(c)?.what !== facts.parkEdgeSolid).map((c) => physics.infoOf(c)?.what ?? 'unnamed') ?? null;
+
+  // **Every grid column of the span**, a child's finger wide (`GRID`, with a
+  // column `STAND` round), over the square that holds the span. A block
+  // reaching in anywhere is found, not only at its middle — which was the bug.
+  const GRID = 0.2;
+  const STAND = 0.15;
+  const middle = { x: (feet[0].x + feet[1].x) / 2, z: (feet[0].z + feet[1].z) / 2 };
+  const half = Math.hypot(feet[0].x - feet[1].x, feet[0].z - feet[1].z) / 2 + GATE_ARCH_SPAN_REACH + 1;
+  const found = new Map<string, { count: number; at: readonly [number, number] }>();
+  let asked = 0;
+  for (let x = middle.x - half; x <= middle.x + half; x += GRID) {
+    for (let z = middle.z - half; z <= middle.z + half; z += GRID) {
+      if (!isInGateArchSpan(x, z, 0)) continue;
+      const blockers = standing(x, z, STAND);
+      if (blockers === null) continue;
+      asked += 1;
+      for (const what of new Set(blockers)) {
+        // The piers are the arch's own feet, and may stand at its edge.
+        if (what === 'park gate pier') continue;
+        const so_far = found.get(what);
+        if (so_far) so_far.count += 1;
+        else found.set(what, { count: 1, at: [x, z] });
+      }
+    }
+  }
+  for (const [what, { count, at }] of found) {
+    fouls.push(
+      `a solid called '${what}' stands inside the gate arch's clear span (within ${GATE_ARCH_SPAN_REACH.toFixed(2)} m ` +
+        `of the gate line, between the piers): ${count} of the span's columns meet it, the first at ${fmt(at)}`,
+    );
+  }
+  // The controls. The span was asked at all (a clause over no columns reports
+  // an empty doorway), and both piers are found where the arch's feet stand —
+  // which is this reading the physics world at all.
+  if (asked === 0) {
+    fouls.push(`CONTROL: none of the span's columns had ground under it — this measured nothing`);
+  }
   let piers = 0;
-  facts.world.collision.forEachCircle((x, z, r, _top, _hop, base) => {
-    if (base > 0) return;
-    if (feet.some((f) => Math.hypot(f.x - x, f.z - z) < 1e-3) && Math.abs(r - GATE_POST_COLLIDER_RADIUS) < 1e-6) {
-      piers += 1;
-      return;
-    }
-    if (isInGateArchSpan(x, z, r)) {
-      fouls.push(
-        `a collider (circle r ${r.toFixed(2)}) stands at ${fmt([x, z])}, inside the gate arch's clear ` +
-          `span (within ${GATE_ARCH_SPAN_REACH.toFixed(2)} m of the gate line, between the piers)`,
-      );
-    }
-  });
-  facts.world.collision.forEachWall((x1, z1, x2, z2, h, _top, _hop, base) => {
-    if (base > 0) return;
-    for (let i = 0; i <= 16; i += 1) {
-      const t = i / 16;
-      const x = x1 + (x2 - x1) * t;
-      const z = z1 + (z2 - z1) * t;
-      if (!isInGateArchSpan(x, z, h)) continue;
-      fouls.push(
-        `a wall collider ${fmt([x1, z1])} -> ${fmt([x2, z2])} (half ${h.toFixed(2)}) reaches into the ` +
-          `gate arch's clear span at ${fmt([x, z])}`,
-      );
-      break;
-    }
-  });
+  for (const foot of feet) {
+    if (physics.groundBlockers(foot.x, foot.z, GATE_POST_COLLIDER_RADIUS, KID_HEIGHT)?.some((c) => physics.infoOf(c)?.what === 'park gate pier')) piers += 1;
+  }
   if (piers !== 2) {
     fouls.push(
-      `CONTROL: found ${piers} of the gate's 2 pier colliders at ${fmt([feet[0].x, feet[0].z])} and ` +
+      `CONTROL: found ${piers} of the gate's 2 pier solids at ${fmt([feet[0].x, feet[0].z])} and ` +
         `${fmt([feet[1].x, feet[1].z])} — this is not reading the arch it is meant to measure`,
     );
   }
+  process.stderr.write(`  nothingStandsInTheGateArchSpan: seed ${facts.seed}, ${asked} columns across the span asked, ${piers} of 2 piers found, ${found.size} kind(s) of solid in it\n`);
   return fouls;
 };
 
