@@ -80,3 +80,23 @@ check:undrawn-still (player never walks in them, or rides).
   world where her body fits.
 
 ## Left for other areas / phase 2
+
+- **standing.ts** is 58 lines: feetSampler/standingHeight/solidStepCeiling for
+  NavGrid's lattice (crowd), STEP_DOWN_ASKED for hotel/place.ts and
+  lib/colliderFit (rooms). Deleted with CollisionWorld in phase 2.
+- **gravity.ts** stays whole for NpcCharacter (crowd); nothing of hers uses it.
+- **Game.ts** still hands `world.collision` to constructors other areas own
+  (Player, StoryCamera, Parade), to `layHerLatticeNow` and `routes.keepWarm`
+  (crowd lattice), and reads `collision.playBounds` for the camera. No
+  CollisionWorld method is called from my files.
+- **Player.groundSampler** is a mailbox the spaces fill for the lattice and
+  the parade; her body never reads it.
+- **Parade formUpBehind** uses MEMBER_RADIUS 0.22 against 0.53 m capsules:
+  companions start touching her (crowd). And CharacterBody cannot walk out of
+  a touch it starts in (shared physics).
+- **check:library** clauses still red that are not the player's: the owl and
+  the story chair (LibraryOwl), the kids' summon, the dragon walk-up distance
+  and the dragon's jumps (wedged/in the air), the 0.031 m aisle pop (0.03
+  allowed). Numbers in the final report.
+- **scripts/lib/standable.mts** and the rooms' fill instruments stay on the
+  old engine until CollisionWorld is the physics world.
