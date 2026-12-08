@@ -358,6 +358,11 @@ export class Entrance implements GameSystem {
         collision.addCircle(foot.x, foot.z, arch.footRadius, yAtAltitude(foot.x, foot.z, arch.footTop), false, true),
       );
     }
+    // Both piers are one node of the authored arch: their own triangles, so
+    // the gateway between them stays open (a hull or a box would shut it).
+    const piers = arch.group.getObjectByName('gate-arch-piers');
+    if (!piers) throw new Error('Entrance: the gate arch has no gate-arch-piers node to be solid');
+    collision.physics.solid(piers, 'mesh', 'park gate pier');
 
     // --- the welcome sign ----------------------------------------------------
     this.welcomeSignZone = this.buildWelcomeSign(collision, trainRoute);
@@ -397,6 +402,7 @@ export class Entrance implements GameSystem {
       post.castShadow = true;
       post.receiveShadow = true;
       shelter.add(post);
+      collision.physics.solid(post, 'hull', 'bus shelter post');
       // The collider is asked of the plan, not of `post.position`, which is
       // now local to the shelter. Collision is a flat (x, z) world either way.
       // Solid up to the canopy it holds.
@@ -427,6 +433,8 @@ export class Entrance implements GameSystem {
     bench.castShadow = true;
     bench.receiveShadow = true;
     shelter.add(bench);
+    collision.physics.solid(canopy, 'box', 'bus shelter canopy');
+    collision.physics.solid(bench, 'box', 'bus shelter bench');
 
     // The bench is a solid she steps up onto, and the canopy a solid her head
     // meets: its underside (lowest at its low edge, 3 cm over her head) to its
@@ -616,6 +624,7 @@ export class Entrance implements GameSystem {
       const post = solid(new Mesh(postGeometry, toonMaterial(PALETTE.wood)));
       post.position.set(offset, 1.3, 0);
       signGroup.add(post);
+      collision.physics.solid(post, 'hull', 'welcome sign post');
       // Solid up to the top of the board it carries — the drawn top over it.
       const postX = signX + Math.cos(WELCOME_SIGN_YAW) * offset;
       const postZ = signZ - Math.sin(WELCOME_SIGN_YAW) * offset;
