@@ -153,7 +153,7 @@ function floorsIn(x: number, z: number, top: number): number[] {
   const out: number[] = [];
   let from = top;
   for (let i = 0; i < 5; i += 1) {
-    const y = floorBelow(x, from, z, from + 3);
+    const y = floorBelow(x, from, z, from + 40);
     if (!Number.isFinite(y)) break;
     out.push(y);
     from = y - 0.05;
@@ -356,10 +356,13 @@ const OUTCOMES: readonly Outcome[] = ['stopped', 'onto', 'over', 'under', 'past 
       const cz = s.centreZ;
       const base = s.baseAt(cx, cz);
       const top = s.topAt(cx, cz);
-      // The floor the solid stands on: below its base, or just below its top
-      // (not above it: a column's top meets the gallery's underside).
+      // The floors the solid stands across: below its base, or every floor
+      // under its top (a column's top meets the gallery's underside; a solid
+      // with no top stands through the gallery and the lobby floor both).
       const from = Number.isFinite(base) ? base + 0.05 : Math.min(top, 80) - 0.05;
-      const level = floorBelow(cx, from, cz, from + 40);
+      const levels = Number.isFinite(base) ? [floorBelow(cx, from, cz, from + 40)] : floorsIn(cx, cz, from);
+      if (levels.length === 0) levels.push(Number.NaN);
+      for (const level of levels)
       for (let b = 0; b < 8; b += 1) {
         const a = (b / 8) * Math.PI * 2 + 0.1;
         let outcome: Outcome = 'off its floor';
