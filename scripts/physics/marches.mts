@@ -23,8 +23,13 @@
  * **through**: proof the instrument can see a missing solid. A few still
  * stop, against a neighbour of another kind (a pillar beside a wall).
  *
- * A solid thinner than the 0.25 m depth test counts as gone through once her
- * middle is 0.6 of the way to its middle line.
+ * **What it can and cannot see.** It measures against the old engine's
+ * footprints, so it answers "is anything there at all?" well and "is the
+ * drawing where the footprint was?" not at all (a leaning tower, a plumb
+ * post). It cannot call a solid thinner than its 0.25 m depth test (a
+ * counter, a rail) **through**: each area's own probe (`castle.mts`,
+ * `stalls.mts`, `open-park-drawn.mts`, …) measures those against the
+ * drawing. Her middle is taken along her own up.
  *
  * Options: `--per-kind=N` (default 6) solids of each kind; `--kind=text` only
  * kinds containing `text`; `--owner=text` likewise; `--bearings=N` (default
@@ -106,11 +111,13 @@ const up = new Vector3();
 const R = physics.R;
 
 /** The floor under (x, z) near height `guess`, from the physics world; NaN if none. */
-function floorAt(x: number, z: number, guess: number): number {
+function floorAt(x: number, z: number, guess: number): Vector3 | null {
   upFor(x, guess, z, up);
   const from = { x: x + up.x * 3, y: guess + up.y * 3, z: z + up.z * 3 };
   const hit = physics.world.castRay(new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }), 14, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
-  return hit ? from.y - up.y * hit.timeOfImpact : Number.NaN;
+  // Where the ray landed, not (x, z): along a leaning up the ray drifts
+  // sideways the further down it goes, and the start is where it found floor.
+  return hit ? new Vector3(from.x - up.x * hit.timeOfImpact, from.y - up.y * hit.timeOfImpact, from.z - up.z * hit.timeOfImpact) : null;
 }
 
 /** Is her capsule clear of everything with its feet at (x, y, z)? */
@@ -130,6 +137,12 @@ function clearAt(x: number, y: number, z: number): boolean {
     body.collider,
   );
   return !blocked;
+}
+
+const _middle = new Vector3();
+/** Her middle: half her height up from her feet along her own up. */
+function middleOf(walker: CharacterBody): Vector3 {
+  return _middle.copy(walker.feet).addScaledVector(walker.up, KID_HEIGHT / 2);
 }
 
 type Outcome = 'stopped' | 'onto' | 'through' | 'no floor' | 'no clear start';
@@ -154,17 +167,16 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
         const sx = cx + Math.sin(a) * off;
         const sz = cz + Math.cos(a) * off;
         // Solids standing on the ground have no base of their own: look down from their top.
+        // Solids standing on the ground have no base of their own: look down
+        // from their top. (A start under an overhang — an awning, a brace —
+        // then starts on its roof and walks off it: a known blind spot.)
         const floor = floorAt(sx, sz, Number.isFinite(base) ? base : top);
-        if (!Number.isFinite(floor)) continue;
-        if (!clearAt(sx, floor, sz)) {
+        if (!floor) continue;
+        if (!clearAt(floor.x, floor.y, floor.z)) {
           outcome = 'no clear start';
           continue;
         }
-        body.place(sx, floor + START_LIFT, sz);
-        // A solid thinner than her test depth is gone through once her middle
-        // is most of the way to its middle line: a 0.2 m counter can never be
-        // 0.25 m deep in.
-        const through = Math.min(THROUGH, 0.6 * s.halfWidth);
+        body.place(floor.x, floor.y + START_LIFT, floor.z);
         const seconds = (off + s.reach + 2) / WALK;
         outcome = 'stopped';
         for (let t = 0; t < seconds; t += DT) {
@@ -174,9 +186,11 @@ for (const [key, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) 
           body.velocity.set((dx / d) * WALK, 0, (dz / d) * WALK);
           body.move(DT);
           physics.step();
-          const middleY = body.feet.y + KID_HEIGHT / 2;
-          const depth = s.depthAt(body.feet.x, body.feet.z, middleY);
-          if (depth > through) {
+          // Her middle along her own up, not plumb over her feet: out in the
+          // park up leans 17-22°, and her middle is 0.3-0.4 m to one side.
+          const middle = middleOf(body);
+          const depth = s.depthAt(middle.x, middle.z, middle.y);
+          if (depth > THROUGH) {
             outcome = body.feet.y >= s.topAt(body.feet.x, body.feet.z) - 0.1 ? 'onto' : 'through';
             if (outcome === 'through') break;
           }
