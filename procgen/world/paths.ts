@@ -769,8 +769,8 @@ function elbowLeg(a: readonly [number, number], b: readonly [number, number]): (
     // The `dz <= dx` rule below picked north-then-east, and the resulting
     // 15.8 m run was drawn 0.8 m from the entrance arch's own pier (a 0.55 m
     // collider at (4.30, 60.00) that `BLOCKERS` does not carry). A child
-    // could not walk it — `scripts/probe-blocked-ribbons.mts` finds
-    // `gate-approach` blocked solid at (4.1, 59.2) — and it sat 1.94 m off
+    // could not walk it — `gate-approach` was blocked solid at (4.1, 59.2) —
+    // and it sat 1.94 m off
     // the 12 m lattice, which is the invariant that caught it.
     //
     // This can never reject a leg: it only ever chooses between two corners

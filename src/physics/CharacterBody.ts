@@ -100,11 +100,11 @@ const PUSH_ROUNDS = 4;
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _p = /* @__PURE__ */ new Vector3();
 const _moved = /* @__PURE__ */ new Vector3();
+const _moveUp = /* @__PURE__ */ new Vector3();
 const _start = /* @__PURE__ */ new Vector3();
 const _walked = /* @__PURE__ */ new Vector3();
 const _raised = /* @__PURE__ */ new Vector3();
 const _dir = /* @__PURE__ */ new Vector3();
-const _stepUp = /* @__PURE__ */ new Vector3();
 const _down = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
@@ -214,7 +214,14 @@ export class CharacterBody {
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
     this.pose();
-    const up = this.up;
+    // **Her up as the move began, copied**: the sweep poses her at its end,
+    // which rewrites {@link up} in place, and on the sphere the up where she
+    // ends is not the up where she began. Read through the alias, `along`
+    // came out as the move along a *different* up, her fall was cut to the
+    // frame's mean instead of kept, and she fell at about half gravity while
+    // walking (a hop down a 0.3 m ramp landed after 1.417 s against 1.033 s:
+    // `test/collision/hopDownhill.test.ts`).
+    const up = _moveUp.copy(this.up);
     this.controller.setUp(up);
     // Her walk laid onto the ground at its own speed: a walk is metres over
     // the ground, whichever way up leans.
@@ -235,6 +242,16 @@ export class CharacterBody {
     // frame went 0.38 → 0.95 m): her running jump landed her on 2.0 m tops
     // against a 1.28 m apex (`scripts/physics/jump-reach.mts`).
     const stepping = this.rules.stepHeight > 0 && this.grounded && v0 <= 0;
+    // **Snapping to the ground is for a body that was on it.** Rapier snaps
+    // any move that ends within reach of the ground, and counts any contact
+    // that leans up by a thousandth as one it is "on" — which a wall stood on
+    // the planet's up does, against anybody who stands beside it. A hop beside
+    // a box then ended 0.5 m early, snapped down mid-fall, against the same hop
+    // with no box (`test/collision/radialFallBesideLean.test.ts`). So the
+    // controller only snaps a move that began supported and not rising: a
+    // stair or slope down, which is what the snap is for.
+    const snapping = this.rules.snap > 0 && this.supported && v0 <= 0;
+    if (this.rules.snap > 0 && !snapping) this.controller.disableSnapToGround();
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     this.grounded = this.controller.computedGrounded();
@@ -248,7 +265,7 @@ export class CharacterBody {
       const got = moved.x * _dir.x + moved.y * _dir.y + moved.z * _dir.z;
       if (got < want - STEP_SHORT) {
         _walked.copy(this.feet);
-        const landed = this.stepUp(_start, _dir, want);
+        const landed = this.stepUp(_start, _dir, want, up);
         const further = landed !== null && (this.feet.x - _start.x) * _dir.x + (this.feet.y - _start.y) * _dir.y + (this.feet.z - _start.z) * _dir.z > got + STEP_SHORT;
         if (landed && further) {
           stepped = true;
@@ -262,6 +279,7 @@ export class CharacterBody {
         }
       }
     }
+    if (this.rules.snap > 0 && !snapping) this.controller.enableSnapToGround(this.rules.snap);
     // **Grounded is something under her.** The controller calls any contact
     // whose normal leans up by a thousandth "ground", and a wall stood on its
     // own up leans that far towards anyone further in than it is (up turns
@@ -293,7 +311,8 @@ export class CharacterBody {
   /**
    * **Her step**, the way most games step a character up: from where she
    * stood (`from`, on the floor) her body goes up by her step, across by her
-   * walk (`want` metres along `dir`), and down onto what is there. It is a
+   * walk (`want` metres along `dir`), and down onto what is there, all along
+   * the `up` her move began with (heights are compared along one up). It is a
    * step only if what she lands on is no more than her step above the floor
    * she stood on, measured where her body touches each, and she can stand on
    * it there. Her feet are left where it put her; returns what she stands on,
@@ -308,9 +327,7 @@ export class CharacterBody {
    * her walk is her radius less that lean's reach (0.19 m), much as the
    * controller's own step nudged her up to 0.2 m.
    */
-  private stepUp(from: Vector3, dir: Vector3, want: number): RAPIER_NS.ColliderShapeCastHit | null {
-    // Up where she stood, held for the whole step: heights are compared along one up.
-    const up = _stepUp.copy(this.up);
+  private stepUp(from: Vector3, dir: Vector3, want: number, up: Vector3): RAPIER_NS.ColliderShapeCastHit | null {
     const rules = this.rules;
     this.feet.copy(from);
     this.pose();
