@@ -122,6 +122,7 @@ import { segmentsMinusGaps } from '../src/world/wallRuns.ts';
 import { BUFFET_TOP, SOFA_SEAT_TOP } from '../src/world/hotel/dressing.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
+import { upFor } from '../src/world/up.ts';
 import { placedEntry } from '../src/world/parkLayout.ts';
 import { TOWER_DOOR_HALF, TOWER_FACADE_ALONG } from '../src/world/hotel/Hotel.ts';
 import { CAFE_TABLE_A, CAFE_TABLE_B, TABLE_TOP, RECEPTION_X, RECEPTION_Z } from '../src/world/hotel/interior.ts';
@@ -308,6 +309,30 @@ const walker = new Walker(physics, 'check:hotel');
 /** The same body, by a name the blocks that keep a player double called `walker` can still reach. */
 const marcher = walker;
 
+/**
+ * **What her body is up against** along `(dx, dz)`, by the name it was made
+ * under — the one thing a "she stopped short" failure must say, because the
+ * distance alone cannot tell a doorframe from a sofa from a seam in the floor.
+ */
+function stoppedBy(w: Walker, dx: number, dz: number): string {
+  const d = Math.hypot(dx, dz) || 1;
+  const hit = physics.world.castShape(
+    w.body.collider.translation(),
+    w.body.collider.rotation(),
+    { x: dx / d, y: 0, z: dz / d },
+    w.body.collider.shape,
+    0,
+    0.3,
+    true,
+    physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    w.body.collider,
+  );
+  if (!hit) return 'nothing ahead (stood still or slid)';
+  const info = physics.infoOf(hit.collider);
+  return info ? `'${info.what}' (${info.owner})` : 'an unlabelled collider';
+}
+
 /** Stands {@link marcher} at `(x, z)`: on the floor under `y` in a room, on the ground in the park. */
 function standMarcher(x: number, y: number, z: number): Vector3 {
   marcher.stand(x, spaceAt(x, z) === SPACE_GARDEN ? terrainHeight(x, z) + 1 : y, z);
@@ -338,6 +363,29 @@ for (let frame = 0; frame < 60 * SETTLE_SECONDS; frame += 1) {
 // this clause exists for, made on purpose. If the instrument cannot tell
 // those two apart, `check:hotel` goes red naming both numbers.
 
+/**
+ * **The first thing that stays where it is under `(x, y, z)`**: the solid
+ * `groundBelow` finds, past anything that moves. A bus's roof, a lift car or a
+ * ride's carriage is a mover, and a rider inside one has it over her head, not
+ * under her feet — the column of the 10 park kids on the cat bus at 81 m out
+ * ended at its roof 3.8 m above them, and the clause read them as fallen
+ * through the world. `-Infinity` with nothing under.
+ */
+function staticBelow(x: number, y: number, z: number, reach: number): number {
+  let from = y;
+  let left = reach;
+  for (let hops = 0; hops < 16; hops += 1) {
+    const hit = physics.groundBelow(x, from, z, left);
+    if (!hit) return -Infinity;
+    if (!physics.moverOf(hit.collider)) return hit.y;
+    const spent = from - hit.y + 0.01;
+    from = hit.y - 0.01;
+    left -= spent;
+    if (left <= 0) return -Infinity;
+  }
+  return -Infinity;
+}
+
 /** How far below the surface holding her up a body at `at` is, and whether that surface is at her feet. */
 function belowSurface(at: { readonly x: number; readonly y: number; readonly z: number }): {
   readonly underfoot: number;
@@ -345,8 +393,15 @@ function belowSurface(at: { readonly x: number; readonly y: number; readonly z: 
   readonly holdsHerUp: boolean;
   readonly below: number;
 } {
-  const underfoot = floorAt(at.x, at.z, at.y);
-  const column = physics.groundBelow(at.x, at.y + COLUMN_LOOK, at.z, COLUMN_LOOK + 40)?.y ?? -Infinity;
+  // **Over her along her own up, not along world y.** The park is a planet: 81 m
+  // out its up leans 21° off world y, and `groundBelow` looks down along that
+  // lean, so a ray started 60 m over her in world y comes down 22 m to one side
+  // of her and reports whatever hill is there (the 10 park kids on the cat bus
+  // at 81 m out were read "3.8 m below the surface" of a hill that was not under
+  // them at all).
+  const up = upFor(at.x, at.y, at.z, new Vector3());
+  const underfoot = staticBelow(at.x + up.x * BUILDING_STEP_UP, at.y + up.y * BUILDING_STEP_UP, at.z + up.z * BUILDING_STEP_UP, BUILDING_STEP_UP + 40);
+  const column = staticBelow(at.x + up.x * COLUMN_LOOK, at.y + up.y * COLUMN_LOOK, at.z + up.z * COLUMN_LOOK, COLUMN_LOOK + 40);
   const holdsHerUp = underfoot - at.y >= -CLEAR_OF_SURFACE;
   const surface = holdsHerUp ? underfoot : column;
   return { underfoot, column, holdsHerUp, below: surface - at.y };
@@ -625,9 +680,10 @@ for (const [what, x, z, top, kind] of mustBeMountable) {
 // **A bed is solid, and somewhere to stand** — it used to be the one piece of
 // furniture placed soft (a walkable plate with no body), and this clause held
 // it soft. Since the engine rework a bed is one filled solid like the sofa: it
-// stops a child on the floor, holds still under feet on its mattress, and its
-// mattress is within one step of the floor, so she walks up onto it exactly as
-// she always could — Eleri's jumpy-jumpy, with no plate laid on top.
+// stops a child on the floor and holds still under feet on its mattress. Since
+// #891 it is its drawing — the duvet and pillows stand 0.64–0.72 m, over her
+// 0.62 m step — so she gets on it by a hop, not a step (Eleri's jumpy-jumpy,
+// with no plate laid on top).
 for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
   const what = `bed ${index + 1}`;
   const x = SUITE.originX + spot[0];
@@ -651,24 +707,35 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
         `${bedSolid.max.y.toFixed(2)} m drawn top — she can never be on it`,
     );
   }
-  // Walked up onto from the floor at its foot, as she walks up onto it: her
-  // own body, a stride a frame, from a body's length past its foot to its middle.
+  // **A hop gets her onto it** (8 Dec ruling: knee-high is a step, anything
+  // taller is a jump — and the bed's solid is its drawing, the duvet and
+  // pillows standing 0.64–0.72 m, over her 0.62 m step). Her own body, run at
+  // the bed from a body's length past its foot, jumping as she goes, then stood
+  // still until she lands: she must come to rest ON it, her feet between its
+  // mattress and its drawn top. The walk is asked too, and only said.
   const fromZ = z + SUITE_BED_HALF_Z + PLAYER_RADIUS + 0.6;
-  const onIt = walker.march({ x, y: 0, z: fromZ }, { x, z }, 0.1, fromZ - z);
-  const top = onIt.y;
-  if (top < BED_MATTRESS_TOP - 0.05) {
-    // What stops her, in numbers: the drawn bed's top along her way in, and whether a hop does what the walk cannot.
+  const walked = walker.march({ x, y: 0, z: fromZ }, { x, z }, 0.1, fromZ - z);
+  const walkedTo = walked.y;
+  for (let settle = 0; settle < 90; settle += 1) walker.step(0, 0);
+  const hopped = walker.march({ x, y: 0, z: fromZ }, { x, z }, 0.1, fromZ - z, { jump: true });
+  for (let settle = 0; settle < 90; settle += 1) walker.step(0, 0);
+  const hoppedTo = walker.feet.y;
+  if (bedSolid && (hoppedTo < BED_MATTRESS_TOP - 0.05 || hoppedTo > bedSolid.max.y + 0.05)) {
+    // What stops her, in numbers: the drawn bed's top along her way in.
     const rises = [0.9, 0.6, 0.3, 0].map((dz) => floorAt(x, z + dz, 1).toFixed(2));
-    const hopped = walker.march({ x, y: 0, z: fromZ }, { x, z }, 0.1, fromZ - z, { jump: true });
     problems.push(
-      `${what} has no top she can step up onto from the floor — walked at it from its foot, her feet come to rest at ${top.toFixed(2)} m; ` +
-        `the bed's solid stands ${rises.join(', ')} m at 0.9, 0.6, 0.3 and 0 m in from its foot's middle, against her ` +
-        `${BUILDING_STEP_UP} m step (a hop at it ${hopped.y >= BED_MATTRESS_TOP - 0.05 ? `lands her on it at ${hopped.y.toFixed(2)} m` : `ends at ${hopped.y.toFixed(2)} m`})`,
+      `${what} cannot be hopped onto from the floor — run at from its foot, jumping, she comes to rest at ${hoppedTo.toFixed(2)} m ` +
+        `(feet ${hopped.y.toFixed(2)} m when the run ended); the bed's solid stands ${rises.join(', ')} m at 0.9, 0.6, 0.3 and 0 m in ` +
+        `from its foot's middle and its top is ${bedSolid.max.y.toFixed(2)} m, against her jump's ${JUMP_APEX_HEIGHT.toFixed(2)} m apex`,
     );
   }
-  if (BED_MATTRESS_TOP > BUILDING_STEP_UP) {
-    problems.push(`${what}'s mattress is ${BED_MATTRESS_TOP.toFixed(2)} m, past one ${BUILDING_STEP_UP} m step — she can no longer walk up onto it`);
+  if (bedSolid && bedSolid.max.y > JUMP_APEX_HEIGHT) {
+    problems.push(`${what}'s drawn top is ${bedSolid.max.y.toFixed(2)} m, past her ${JUMP_APEX_HEIGHT.toFixed(2)} m jump — she can no longer hop onto it`);
   }
+  process.stderr.write(
+    `[hotel beds] ${what}: top ${bedSolid ? bedSolid.max.y.toFixed(2) : '?'} m; walking at it she ${walkedTo >= BED_MATTRESS_TOP - 0.05 ? 'steps onto it' : `is held at ${walkedTo.toFixed(2)} m (needs a hop, by ruling)`}; ` +
+      `a hop lands her at ${hoppedTo.toFixed(2)} m\n`,
+  );
 
   // **Each bed is in its own bedroom**, not in a partition. The suite's
   // internal walls and its beds are two lists in `layout.ts`, and nothing but
@@ -1123,7 +1190,9 @@ if (!mezzanine) {
           `${edge.what} lets a body at ${edge.deckHeight.toFixed(2)} m walk ` +
             `${past.toFixed(2)} m past the edge at ` +
             `(${(body.x - LOBBY.originX).toFixed(1)}, ${(body.z - LOBBY.originZ).toFixed(1)}) ` +
-            `— she falls ${edge.deckHeight.toFixed(2)} m to the floor through a rail she can see`,
+            `and ends ${(edge.deckHeight - body.y).toFixed(2)} m under the deck, from ${(edge.deckHeight).toFixed(2)} m ` +
+            `(started (${(startX - LOBBY.originX).toFixed(1)}, ${(startZ - LOBBY.originZ).toFixed(1)}), edge (${edge.x1.toFixed(1)}, ${edge.z1.toFixed(1)})–(${edge.x2.toFixed(1)}, ${edge.z2.toFixed(1)}), outward (${edge.outwardX.toFixed(2)}, ${edge.outwardZ.toFixed(2)})) ` +
+            `— she falls through a rail she can see`,
         );
         break;
       }
@@ -4537,8 +4606,14 @@ function marchCrossing(crossing: DoorwayCrossing, sign: 1 | -1, offset: number):
   const through = at(approach - 10);
   const end = walker.march({ x: start.x, y: 0, z: start.z }, through, CROSSING_STEP, approach + CROSSING_TARGET + 0.3);
   const reachedAt = crossing.throughAxis === 'z' ? end.z : end.x;
-  return (reachedAt - crossing.wallPos) * sign;
+  const reached = (reachedAt - crossing.wallPos) * sign;
+  if (reached < CROSSING_TARGET - 0.1) {
+    // She walks in the +sign direction along the through axis.
+    lastStoppedBy = `stopped against ${stoppedBy(walker, crossing.throughAxis === 'x' ? sign : 0, crossing.throughAxis === 'z' ? sign : 0)} at y ${end.y.toFixed(2)}`;
+  }
+  return reached;
 }
+let lastStoppedBy = '';
 
 let crossingsChecked = 0;
 const crossingFailures: string[] = [];
@@ -4565,7 +4640,7 @@ for (const room of ROOMS) {
               `(along ${crossing.alongCenter.toFixed(2)}, offset ${offset.toFixed(2)}, ` +
               `${sign > 0 ? '+' : '-'}${crossing.throughAxis}): a player-sized march only reached ` +
               `${reached.toFixed(2)} m past the wall, short of the ${CROSSING_TARGET.toFixed(2)} m a ` +
-              `real stride needs`,
+              `real stride needs (${lastStoppedBy})`,
           );
         }
       }
@@ -4588,7 +4663,7 @@ if (crossingFailures.length > 0) {
   );
   problems.push(
     `${crossingFailures.length}/${crossingsChecked} doorway crossing march(es) fell short across ` +
-      `${byDoorway.size} doorway(s): ${[...byDoorway].join('; ')}`,
+      `${byDoorway.size} doorway(s): ${[...byDoorway].join('; ')}. First: ${crossingFailures[0]}`,
   );
 }
 
@@ -6234,7 +6309,7 @@ peopleAway.restore();
 console.log(
   `check:hotel — ${npcs.all.length} children (${hotel.residents.length} of them hotel residents), ` +
     `lowest foot at y=${lowest.toFixed(2)} m after ${SETTLE_SECONDS} s; ` +
-    `${mustBeSolid.length + 1} props solid, 3 beds solid and walked up onto; ` +
+    `${mustBeSolid.length + 1} props solid, 3 beds solid and hopped onto; ` +
     `${panes}/${declared} declared window panes built; ${occlusionReport}; ` +
     `${perimeterSamples} perimeter wall samples, ${perimeterSamplesOnPosts} of them walled by a ` +
     `doorway frame's post alone; ` +
