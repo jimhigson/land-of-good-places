@@ -563,9 +563,11 @@ export class Physics {
    * along up: what a placement asks before it builds something on the ground,
    * or sends somebody to stand there. The ground is the park's drawn terrain
    * (`'ground'`); any other floor on it (a deck, a platform, a bridge's ramp)
-   * is something built there, and is in the way. No ground under `(x, z)` is
-   * not clear. People are not in the way unless asked (`people: true`);
-   * triggers never are.
+   * is something built there, and is in the way. So is ground the routes
+   * keep off where nothing drawn stands — a closure, the railway's corridor:
+   * a sensor, which no body meets but nothing is put on. No ground under
+   * `(x, z)` is not clear. People are not in the way unless asked
+   * (`people: true`).
    *
    * A solid made of its own triangles (`'mesh'`) is in the way only where the
    * column meets them: a column wholly inside a hollow shell reads clear, so a
@@ -607,7 +609,7 @@ export class Physics {
         clear = false;
         return false;
       },
-      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
       asking.people === true ? undefined : ASK_PAST_PEOPLE,
       asking.exclude ?? undefined,
       undefined,

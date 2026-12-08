@@ -15,7 +15,8 @@ import { PLAYER_RADIUS } from '../../core/constants';
 import type { CollisionWorld } from '../Collision';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
-import { placeOnSphere, terrainHeight, yAtAltitude } from '../terrain';
+import { placeOnSphere, terrainHeight } from '../terrain';
+import { upFor } from '../up';
 
 /**
  * The railway's fence — Decision 4 §6.
@@ -34,26 +35,21 @@ import { placeOnSphere, terrainHeight, yAtAltitude } from '../terrain';
  * What the fence still is to the router and the crowd: the closed stretches
  * between platforms, sealed — their sides by the fence itself, which nobody
  * but her climbs, and the track down their middle and across each end by
- * closures (`CollisionWorld.asClosure`): `NavGrid` stamps them, so no tap is
- * routed onto the line and nothing is placed on it, and no mover meets them,
- * so she never meets an invisible wall. That is what closes `check:park`'s
+ * closures ({@link closeTheRoute}): sensors in the physics world, so no tap
+ * is routed onto the line and nothing is placed on it (`Physics.groundClear`
+ * sees them), and no body meets them, so she never meets an invisible wall. That is what closes `check:park`'s
  * rail.exclusion and rail.walkable ratchets.
  */
 
 const STEP = 2.4;
-/**
- * A fence post: its foot radius, its length, and where its middle stands above
- * the ground — so its top is `POST_TOP`. One owner for the mesh and the solid.
- */
+/** A fence post: its foot radius, its length, and where its middle stands above the ground. */
 const POST_RADIUS = 0.11;
 const POST_LENGTH = 0.95;
 const POST_MIDDLE = 0.48;
-const POST_TOP = POST_MIDDLE + POST_LENGTH / 2;
-/** The rail: its centre's height above the ground, and its own depth, so its top is `RAIL_TOP`. */
+/** The rail: its centre's height above the ground, and its own depth. */
 const RAIL_CENTRE = 0.62;
 const RAIL_DEPTH = 0.1;
-const RAIL_TOP = RAIL_CENTRE + RAIL_DEPTH / 2;
-/** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough (`FOOT_HALF_WIDTH`). */
+/** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough. */
 const RAIL_WIDTH = 0.09;
 const POST_TOP_RADIUS = 0.09;
 // Re-exported so existing importers keep one obvious home for it; the value
@@ -286,55 +282,16 @@ export function buildRailFence(
     return { x, z, y: terrainHeight(x, z) };
   };
   /**
-   * Every bay of fence this file adds goes through here.
-   *
-   * **Its top is the rail she can see** (the engine rework): a bay is a solid
-   * up to its rail's top, `RAIL_TOP` over the ground at each post, running
-   * from one to the other (`TopSlope`) — not an infinitely tall rule. Fattened
-   * to be met square; stood on only where drawn — a 9 cm rail is an edge, not
-   * a ledge, so she hops a fence and never perches on it. A post stands at
-   * each end, taller (`POST_TOP`), its own solid.
-   *
-   * Under a bridge deck the bay used to need a "seam" — an absolute top just
-   * under the deck, so the deck's walkers were not stopped by a wall meant
-   * for the ground (`deckSpanAt` above). A real top is that already: the deck
-   * is metres above a fence rail, so nothing on it meets one.
-   */
-  const railTopAt = (p: { x: number; z: number; y: number }): number => yAtAltitude(p.x, p.z, p.y + RAIL_TOP - terrainHeight(p.x, p.z));
-  const addFenceWall = (a: { x: number; z: number; y: number }, b: { x: number; z: number; y: number }): void => {
-    collision.kinded('railway fence', () =>
-      collision.toppedNarrow(RAIL_WIDTH / 2, () =>
-        collision.addWall(a.x, a.z, b.x, b.z, FENCE_HALF_THICKNESS, railTopAt(a), false, true, -Infinity, false, Number.NaN, railTopAt(b)),
-      ),
-    );
-  };
-  /** A post at `p`, its own solid, as tall as it is drawn: a rail's ends stand on it. */
-  const addFencePost = (p: Post): void => {
-    posts.push(p);
-    collision.kinded('railway fence post', () =>
-      collision.toppedNarrow(POST_TOP_RADIUS, () => collision.addCircle(p.x, p.z, POST_RADIUS, yAtAltitude(p.x, p.z, POST_TOP), false, true)),
-    );
-  };
-  /**
    * The closure that seals the line where nothing drawn does — down the track
    * and across each box's end — for the router and the planner, never for
-   * her (`CollisionWorld.asClosure`). Under a deck, the same seam the old
-   * walls had, so the lattice under a bridge is stamped as it always was.
+   * her ({@link closeTheRoute}). Under a deck, to just under the deck, so the
+   * bridge's walkers are not closed off.
    */
   const linkClosure = (a: Post, b: Post, half: number): void => {
     const deckY = deckSpanForSegment(a, b, half);
-    collision.kinded('railway corridor', () =>
-      collision.asClosure(() => {
-        if (deckY === null) {
-          collision.addWall(a.x, a.z, b.x, b.z, half);
-        } else {
-          collision.addWall(a.x, a.z, b.x, b.z, half, deckY - FENCE_SEAM_MARGIN, false, true);
-        }
-      }),
-    );
+    closeTheRoute(collision, a, b, half, deckY === null ? null : deckY - FENCE_SEAM_MARGIN);
   };
   const link = (a: Post, b: Post) => {
-    addFenceWall(a, b);
     rails.push({
       x: (a.x + b.x) / 2,
       z: (a.z + b.z) / 2,
@@ -358,7 +315,6 @@ export function buildRailFence(
       [a, { x: a.x + (b.x - a.x) * stub, z: a.z + (b.z - a.z) * stub, y: a.y }],
       [b, { x: b.x + (a.x - b.x) * stub, z: b.z + (a.z - b.z) * stub, y: b.y }],
     ] as const) {
-      if (stub > 0) addFenceWall(from, to);
       rails.push({
         x: (from.x + to.x) / 2,
         z: (from.z + to.z) / 2,
@@ -377,8 +333,8 @@ export function buildRailFence(
       const distance = box.from + ((box.to - box.from) * i) / steps;
       const left = sideAt(distance, 1);
       const right = sideAt(distance, -1);
-      addFencePost(left);
-      addFencePost(right);
+      posts.push(left);
+      posts.push(right);
       if (previousLeft && previousRight) {
         link(previousLeft, left);
         link(previousRight, right);
@@ -431,8 +387,8 @@ export function buildRailFence(
   // (`check:park`'s route.crossesRail). Crossing belongs to bridges;
   // boarding belongs to platforms; so the platform's far side carries the
   // same fence as any closed stretch, with no break — if a bridge happens to
-  // stand in a platform's window, `addFenceWall` gives that run the same
-  // seam as anywhere else a deck crosses it.
+  // stand in a platform's window, the run goes on under its deck as it does
+  // anywhere else a deck crosses it.
   const stationRun = (station: StationSpan) => {
     route.pointAt(station.distance, point);
     route.tangentAt(station.distance, tangent);
@@ -449,7 +405,7 @@ export function buildRailFence(
       const x = point.x + tangent.z * farSide * FENCE_OFFSET;
       const z = point.z - tangent.x * farSide * FENCE_OFFSET;
       const post: Post = { x, z, y: terrainHeight(x, z) };
-      addFencePost(post);
+      posts.push(post);
       if (previous) link(previous, post);
       previous = post;
     }
@@ -490,7 +446,9 @@ export function buildRailFence(
   railMesh.instanceMatrix.needsUpdate = true;
   group.add(postMesh, railMesh);
   // Solid as drawn: every rail (its underside 0.57 m up, too low for her to
-  // duck under) and every post. The closures above stay the router's alone.
+  // duck under) and every post, so she hops it, and stands on neither (a
+  // 9 cm rail is an edge, not a ledge). The closures above stay the
+  // router's and the placers' alone.
   collision.physics.solidInstances(railMesh, 'box', 'railway fence');
   collision.physics.solidInstances(postMesh, 'hull', 'railway fence post');
 
@@ -499,4 +457,53 @@ export function buildRailFence(
   // `bridges.ts`/`ParkTrain` alongside this fence.
 
   return group;
+}
+
+/** How far under the ground a closure reaches, and how far over it where no deck stands over it. */
+const CLOSURE_BELOW = 3;
+const CLOSURE_ABOVE = 30;
+const _closeUp = /* @__PURE__ */ new Vector3();
+const _closeAlong = /* @__PURE__ */ new Vector3();
+const _closeAcross = /* @__PURE__ */ new Vector3();
+const _closeBasis = /* @__PURE__ */ new Matrix4();
+const _closeTurn = /* @__PURE__ */ new Quaternion();
+
+/**
+ * **Ground the routes keep off, where nothing drawn stands**: a sensor in the
+ * physics world, `half` either side of the line from `a` to `b` and from under
+ * the ground up to `top` (world `y`, just under a bridge's deck) or well over
+ * anyone's head. Nobody meets it — her body, the crowd's and every question
+ * a body asks pass through sensors — but `Physics.groundClear` sees it, so
+ * nothing is placed on the line and no route is laid along it.
+ */
+function closeTheRoute(
+  collision: CollisionWorld,
+  a: { x: number; z: number; y: number },
+  b: { x: number; z: number; y: number },
+  half: number,
+  top: number | null,
+): void {
+  const physics = collision.physics;
+  const midX = (a.x + b.x) / 2;
+  const midZ = (a.z + b.z) / 2;
+  const midY = terrainHeight(midX, midZ);
+  upFor(midX, midY, midZ, _closeUp);
+  _closeAlong.set(b.x - a.x, b.y - a.y, b.z - a.z);
+  _closeAlong.addScaledVector(_closeUp, -_closeAlong.dot(_closeUp));
+  const length = _closeAlong.length();
+  if (length < 1e-6) return;
+  _closeAlong.multiplyScalar(1 / length);
+  _closeAcross.crossVectors(_closeAlong, _closeUp);
+  _closeBasis.makeBasis(_closeAlong, _closeUp, _closeAcross);
+  _closeTurn.setFromRotationMatrix(_closeBasis);
+  const above = top === null ? CLOSURE_ABOVE : top - midY;
+  if (!(above > -CLOSURE_BELOW)) return;
+  const middle = (above - CLOSURE_BELOW) / 2;
+  physics.addStatic(
+    physics.R.ColliderDesc.cuboid(length / 2 + half, (above + CLOSURE_BELOW) / 2, half)
+      .setTranslation(midX + _closeUp.x * middle, midY + _closeUp.y * middle, midZ + _closeUp.z * middle)
+      .setRotation(_closeTurn)
+      .setSensor(true),
+    'railway corridor (not drawn)',
+  );
 }
