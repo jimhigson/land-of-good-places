@@ -1,6 +1,5 @@
 import type { Group, MeshToonMaterial, Object3D } from 'three';
-import type { CollisionWorld, WallCollider } from '../Collision';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { Physics, Solid } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
 import type { SpeechBubble } from '../../ui/SpeechBubble';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
@@ -46,9 +45,9 @@ import {
  * and the bubbles every label is registered with at boot; this builds the
  * room, in the order it was always built.
  *
- * Everything here is solid the moment it exists: every collider goes through
- * `LibraryProps`, which refuses one on any spot `libraryKeepOuts` says she
- * must stand on (`assertClear`, last). The door holds its iris shut until this
+ * Everything here is solid the moment it exists, as it is drawn (#891), and
+ * every placement goes through `LibraryProps`, which refuses one on any spot
+ * `libraryKeepOuts` says she must stand on (`assertClear`, last). The door holds its iris shut until this
  * has run (`SpaceManager.changeToFurnished`), so she never stands in the room
  * before its solids are there.
  */
@@ -88,9 +87,8 @@ export interface LibraryRoomDeps {
   readonly roomRoot: Group;
   /** The den's root, a child of the room's (`Library.denRoot`). */
   readonly denRoot: Group;
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   readonly controls: InteriorControls;
-  readonly surfaces: WalkSurfaces;
   /** The owl's bubble, made at boot so the label manager has it from the start. */
   readonly owlBubble: SpeechBubble;
   /** Everybody the owl must never fly into (`Library`'s `owlBystanders`). */
@@ -102,8 +100,8 @@ export interface LibraryRoomDeps {
 /** The furnished room, as `Library` holds it. */
 export interface LibraryRoomContent {
   readonly props: LibraryProps;
-  /** The reading room's own four walls' colliders. */
-  readonly roomWalls: readonly WallCollider[];
+  /** The reading room's own four walls' solids, as drawn. */
+  readonly roomWalls: readonly Solid[];
   /** The doorway frame round the room's way out (`doorFrames.ts`), built with the shell. */
   readonly exitDoorFrame: PlacedDoorFrame;
   readonly westWall: Group;
@@ -134,19 +132,19 @@ const CUSHION_SEAT_TOLERANCE = 0.02;
 
 /** Furnishes the reading room into `deps.roomRoot`: every solid registered, every keep-out held clear. */
 export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
-  const { roomRoot, denRoot, collision, controls, surfaces } = deps;
-  const shell = buildReadingRoomShell(roomRoot, collision, surfaces);
-  const props = new LibraryProps(collision, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z);
+  const { roomRoot, denRoot, physics, controls } = deps;
+  const shell = buildReadingRoomShell(roomRoot, physics);
+  const props = new LibraryProps(physics);
   // The den (#719) before the furniture, drawn from the Artist's kit, its
   // walls through the same props, so every one is held clear of every stand
   // spot like any bookcase; its lintel hung in the west wall.
-  const denShell = buildLibraryDenShell(denRoot, props, collision, surfaces, shell);
+  const denShell = buildLibraryDenShell(denRoot, props, shell);
   const furnished = furnishReadingRoom(roomRoot, props);
   // The owl (#718): after the furniture, whose shelf books her glow lights,
   // and before `assertClear`, so her solid is checked against every keep-out.
-  const owl = new LibraryOwl(roomRoot, props, collision, furnished.shelfBooks, controls, deps.owlBystanders, deps.owlBubble);
+  const owl = new LibraryOwl(roomRoot, props, physics, furnished.shelfBooks, controls, deps.owlBystanders, deps.owlBubble);
   // The secret shelf (#719): the leaf on its hinge, with the row the
-  // furnisher drew for it; both of its collider states go through the props.
+  // furnisher drew for it; both of its resting footprints go through the props.
   const secretShelf = new SecretLeaf(props, roomRoot, furnished.secret.books);
   const faders = [...furnished.stacks, secretShelf.fader];
   const westWallFader = new StackFader(
