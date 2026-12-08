@@ -1,31 +1,22 @@
 import type { InstancedMesh, Object3D } from 'three';
-import type { BoxCollider, CollisionWorld, WallCollider } from '../Collision';
-import type { SolidShape } from '../../physics/Physics';
+import type { Mover, Physics, Solid, SolidShape } from '../../physics/Physics';
 import { FOOT_HALF_WIDTH } from '../measuredTop';
 import { BUILDING_STEP_UP } from '../../core/constants';
 import { visiblePoints } from '../../art/style/measure';
 import { LIBRARY_ARRIVAL, LIBRARY_STAND_KEEP_OUT, libraryStandSpots, type LocalPoint } from './layout';
 
 /**
- * **Putting a thing in the Library is one call, and that call decides whether
- * a child can walk through it, whether she may stand there, and whether a
- * jump can land on it** — `hotel/place.ts`'s rule, by way of the Reptile
- * House's `props.ts`. Every solid here is a disc, a capsule or a box, filled,
- * so nothing has an inside to be stuck in. A box — a bookcase, the desk, an
- * armchair — is {@link LibraryProps.box}: one filled box turned with the
- * model, crisp-cornered on its drawn footprint (`CollisionWorld.addBox`). It
- * used to be a capsule down its length and two thin ones across its ends, solid
- * to within a few centimetres of its drawn corners; the corners are solid now,
- * and so is the top over them.
+ * **Putting a thing in the Library is two calls: its drawing made solid, and
+ * its footprint held clear of every spot she must stand on** (#891) — the
+ * Reptile House's `props.ts`, which is the same rule. The physics world's
+ * solids are the drawings themselves (`physics/solids.ts`), so a bookcase is
+ * solid to its drawn corners and its drawn top, and nothing here registers a
+ * second, hand-made shape for it.
  *
- * **A solid's top is where a jump lands, and nothing else says so.** There
- * used to be a walkable plate laid on every top a jump could reach, a
- * `stand: false` to leave one off a lamp, and a "soft" cushion that was a
- * plate with no body at all. All three are gone (Jim, 17 Oct 2026: *"anything
- * should be jumpable with no special 'floor' being marked to make it so"*):
- * every numeric top is the top of a solid, and `world/standing.ts` puts her
- * feet on it if her jump reaches it — a reading lamp's shade included, which
- * is physics rather than a decision made here.
+ * **A solid's top is where a jump lands, and nothing else says so** (Jim,
+ * 17 Oct 2026: *"anything should be jumpable with no special 'floor' being
+ * marked to make it so"*): a top is wherever the drawing's is — a reading
+ * lamp's shade included, which is physics rather than a decision made here.
  *
  * ## The keep-outs are the other half
  *
@@ -83,39 +74,54 @@ export function libraryKeepOuts(): KeepOut[] {
 }
 
 /**
- * A solid's top: an absolute height (room floor 0) feet below meet and feet
- * above clear. Always a real height — the `'wall'` (to-the-ceiling) option went
- * with Jim's ruling of 17 Oct 2026 that nothing drawn has a flag for a top.
+ * A solid's top: an absolute height (room floor 0). Always a real height — the
+ * `'wall'` (to-the-ceiling) option went with Jim's ruling of 17 Oct 2026 that
+ * nothing drawn has a flag for a top.
  */
 export type PropTop = number;
 
-/** A registered solid, room-local, with the collision world's handle — so a check can remove it and go red. */
-export interface LibrarySolid {
+/**
+ * **A placement's footprint**, room-local, as it was held to the keep-outs —
+ * the plan a solid's drawing covers and its drawn top, recorded by the call
+ * that asserted it clear. Not a solid: since #891 what is solid is the drawing
+ * ({@link LibraryProps.drawn}); this is the layout rule the drawing is placed
+ * by, kept so a check can measure the drawing against it.
+ */
+export interface LibraryFootprint {
   readonly what: string;
   readonly shape: 'disc' | 'wall' | 'box';
   readonly top: PropTop;
   readonly points: readonly LocalPoint[];
   readonly radius: number;
-  readonly handle: number | WallCollider | BoxCollider;
+  /**
+   * How much of its top she could stand on, measured off what is drawn (a
+   * chair's rolled arm, a lamp's finial) — `NaN` for all of it.
+   */
+  readonly topHalf: number;
 }
 
 /**
- * A solid's top and the drawn footprint it covers, room-local, as it was
- * registered — so a check can land on every one of them and see it hold her.
- * Not a floor: a record of a solid's shape, made by the same call that
- * registered the solid. `handle` is that solid's collider, so a check can ask
- * {@link LibraryProps.isPresent} whether the top is in the world right now:
- * the secret shelf's two states (#719) are both registered, and only one of
- * them is ever somewhere to land.
+ * **One solid the reading room made from its drawing, by name** (#891) — so a
+ * check can take it out of the physics world (`removeSolid` / `removeMover`,
+ * then `stepWorld`) and watch itself go red.
+ */
+export interface LibrarySolid {
+  readonly what: string;
+  readonly solid: Solid | Mover;
+}
+
+/**
+ * A top she could land on and the drawn footprint it covers, room-local — so
+ * a check can drop her onto every one and see the drawing hold her. A record
+ * of a placement's shape, made by the same call that held it clear: one whose
+ * measured crown is narrower than her feet (`FOOT_HALF_WIDTH`) is not here.
  */
 export interface LibraryStandable {
   readonly what: string;
-  /** The surface's height above the room's floor. */
+  /** The top's height above the room's floor. */
   readonly top: number;
-  /** The drawn footprint the plate covers: a turned box, or a disc. */
+  /** The drawn footprint the top covers: a turned box, or a disc. */
   readonly footprint: BoxFootprint | { readonly x: number; readonly z: number; readonly radius: number };
-  /** The solid's collider — the same object {@link LibrarySolid.handle} holds. */
-  readonly handle: number | WallCollider | BoxCollider;
 }
 
 /** A box's footprint, room-local: centre, half-length along its yaw, half-depth across it. */
@@ -129,90 +135,66 @@ export interface BoxFootprint {
 }
 
 /**
- * **A box's collider**, as {@link LibraryProps.box} registers it — handed back
- * so a box that must come and go (the secret shelf's closed and open sets,
- * #719) can be taken out and put back whole with {@link LibraryProps.detach}
- * and {@link LibraryProps.attach}.
- */
-export type BoxWalls = readonly [body: BoxCollider];
-
-/**
- * The half-thickness of the room's thinnest walls — the plinth's traced edges
- * (`shell.ts`). It was the thin capsule across each end of a box, before a box
- * was one filled solid. 0.1, not thinner: `CollisionWorld.maxSafeStep`
- * sub-steps every mover by the thinnest collider in the world, and this is
- * already that thinnest, so it costs nothing it does not already pay.
+ * The half-thickness the old engine's thinnest library solids had — the
+ * plinth's traced edges (`shell.ts`'s `LibraryShellSolids`, which the park's
+ * invariant still reads) and the corner squares a capsule needed. The drawn
+ * solids have no such figure; `check:library` keeps it as the allowance a
+ * body's edge may stand into a drawn corner.
  */
 export const END_HALF = 0.1;
 
+/**
+ * **Putting a thing in the reading room is two calls: its drawing made solid
+ * ({@link drawn}, {@link moving}, {@link drawnInstance}), and its footprint
+ * held clear of every spot she must stand on** ({@link disc}, {@link wall},
+ * {@link box}) — the Reptile House's `ReptileProps`, which is the same rule.
+ */
 export class LibraryProps {
   readonly violations: string[] = [];
+  /** Every solid made from a drawing here, in the order it was made. */
   readonly solids: LibrarySolid[] = [];
+  /** Every placement's footprint, in the order it was held clear. */
+  readonly footprints: LibraryFootprint[] = [];
+  /** Every top she could land on, as placed — see {@link LibraryStandable}. */
   readonly standables: LibraryStandable[] = [];
 
-  private readonly collision: CollisionWorld;
-  private readonly originX: number;
-  private readonly originZ: number;
+  private readonly physics: Physics;
   private readonly keepOuts: readonly KeepOut[];
-  /** The colliders {@link detach} has taken out and {@link attach} has not yet put back. */
-  private readonly away = new Set<WallCollider | BoxCollider>();
 
-  constructor(collision: CollisionWorld, originX: number, originZ: number) {
-    this.collision = collision;
-    this.originX = originX;
-    this.originZ = originZ;
+  constructor(physics: Physics) {
+    this.physics = physics;
     this.keepOuts = libraryKeepOuts();
   }
 
   /**
-   * A solid disc, room-local — a lamp, a side table, a cushion. `topHalf`, as
-   * {@link box}'s: how much of its top she could stand on, measured off what
-   * is drawn — a lamp's crown is its finial's point, not the shade's width.
+   * A disc of floor a thing stands on, room-local — a lamp, a side table, a
+   * cushion: its **footprint**, asserted clear of every keep-out. `topHalf`:
+   * how much of its top she could stand on, measured off what is drawn — a
+   * lamp's crown is its finial's point, not the shade's width.
    */
   disc(what: string, x: number, z: number, radius: number, top: PropTop, topHalf = Number.NaN): void {
     this.checkKeepOuts(what, [{ x, z }], radius, top);
-    const worldX = this.originX + x;
-    const worldZ = this.originZ + z;
-    const handle = this.collision.toppedNarrow(topHalf, () => this.collision.addCircle(worldX, worldZ, radius, top, false, true));
-    if (Number.isNaN(topHalf) || topHalf >= FOOT_HALF_WIDTH) this.standables.push({ what, top, footprint: { x, z, radius }, handle });
-    this.solids.push({ what, shape: 'disc', top, points: [{ x, z }], radius, handle });
+    if (Number.isNaN(topHalf) || topHalf >= FOOT_HALF_WIDTH) this.standables.push({ what, top, footprint: { x, z, radius } });
+    this.footprints.push({ what, shape: 'disc', top, points: [{ x, z }], radius, topHalf });
   }
 
   /**
-   * A filled capsule between two room-local points, `half` its half-thickness.
-   *
-   * **With `a` and `b` the same point it is a zero-length capsule: a filled
-   * disc of radius `half`** — how a round solid that must come and go is
-   * registered (the owl at her desk, #718: taken out while she flies, put
-   * back as she lands). A disc from {@link disc} cannot be put back, because
-   * `CollisionWorld` restores only walls; a wall comes back as the same
-   * object ({@link attach}). Every query reads a zero-length wall as the disc
-   * it is — the mover, the planner and the route lattice alike
-   * (`WallCollider`'s doc in `Collision.ts`) — and so does the keep-out test
-   * here (`segmentDistance` of a zero-length segment is the distance to its
-   * one point).
+   * A footprint between two room-local points, `half` either side of the line
+   * (a disc of radius `half` when they are the same point) — as {@link disc}.
    */
-  wall(what: string, a: LocalPoint, b: LocalPoint, half: number, top: PropTop): WallCollider {
+  wall(what: string, a: LocalPoint, b: LocalPoint, half: number, top: PropTop): void {
     this.checkKeepOuts(what, [a, b], half, top);
-    const handle = this.collision.addWall(this.originX + a.x, this.originZ + a.z, this.originX + b.x, this.originZ + b.z, half, top, false, true);
-    this.solids.push({ what, shape: 'wall', top, points: [a, b], radius: half, handle });
-    return handle;
+    this.footprints.push({ what, shape: 'wall', top, points: [a, b], radius: half, topHalf: Number.NaN });
   }
 
   /**
-   * **A filled box**, turned with its model and crisp-cornered on its drawn
-   * footprint — one `CollisionWorld` box (`addBox`), so the face she meets is
-   * the face she sees right into the corners. Its top is where a jump onto it
-   * lands: the seat of a chair, the desk's writing surface, the top of a
-   * bookcase.
-   *
-   * Returns the box's collider ({@link BoxWalls}), so a box that must come and
-   * go can be {@link detach}ed and {@link attach}ed whole.
+   * **A box's footprint**, turned with its model — a bookcase, the desk, a
+   * chair's seat or arm — asserted clear of every keep-out, its top where a
+   * jump onto it lands. `standable: false` leaves it out of {@link standables}
+   * (the secret shelf's two states, whose top is wherever the leaf is).
    */
-  box(what: string, footprint: BoxFootprint, top: PropTop, topHalf = Number.NaN): BoxWalls {
+  box(what: string, footprint: BoxFootprint, top: PropTop, topHalf = Number.NaN, standable = true): void {
     const yaw = (footprint.facing * Math.PI) / 180;
-    // The box's length runs across its facing: `(cos, -sin)` is local +X, so
-    // the collider's own yaw (local +X onto `(cos θ, sin θ)`) is `-yaw`.
     const { halfLength, halfDepth } = footprint;
     const corners: LocalPoint[] = [];
     for (const [sx, sz] of [
@@ -227,26 +209,20 @@ export class LibraryProps {
       });
     }
     this.checkBoxKeepOuts(what, footprint, top);
-    const worldX = this.originX + footprint.x;
-    const worldZ = this.originZ + footprint.z;
-    // `topHalf`: how much of its top she could stand on, measured off what is
-    // drawn (a chair's rolled arm, `libraryArmchairParts`) — the width rule
-    // (`CollisionWorld.toppedNarrow`) decides, never a flag. Omitted, all of it.
-    const handle = this.collision.toppedNarrow(topHalf, () => this.collision.addBox(worldX, worldZ, halfLength, halfDepth, -yaw, 0, top, false, true));
-    if (Number.isNaN(topHalf) || topHalf >= FOOT_HALF_WIDTH) this.standables.push({ what, top, footprint, handle });
-    this.solids.push({ what, shape: 'box', top, points: corners, radius: 0, handle });
-    return [handle];
+    if (standable && (Number.isNaN(topHalf) || topHalf >= FOOT_HALF_WIDTH)) this.standables.push({ what, top, footprint });
+    this.footprints.push({ what, shape: 'box', top, points: corners, radius: 0, topHalf });
   }
 
   /**
    * **What is drawn, solid as it is drawn** (#891): the physics world's solid
    * for a piece, made from its drawing (`physics/solids.ts`) — `'box'` for a
    * bookcase, the desk, a wall; `'hull'` for a lamp, a table, a cushion, the
-   * cat; `'mesh'` for a floor or a chair she sits in. Beside {@link disc},
-   * {@link wall} and {@link box}, which the old engine still runs on.
+   * cat; `'mesh'` for a floor or a chair she sits in.
    */
-  drawn(what: string, drawing: Object3D | readonly Object3D[], shape: SolidShape): void {
-    this.collision.physics.solid(drawing, shape, what);
+  drawn(what: string, drawing: Object3D | readonly Object3D[], shape: SolidShape): Solid {
+    const solid = this.physics.solid(drawing, shape, what);
+    this.solids.push({ what, solid });
+    return solid;
   }
 
   /**
@@ -254,55 +230,18 @@ export class LibraryProps {
    * from `drawing`, posed by its own matrix at every step — the secret
    * shelf's leaf, turning on its hinge (`Physics.movingSolid`).
    */
-  moving(what: string, drawing: Object3D, shape: SolidShape): void {
-    this.collision.physics.movingSolid(drawing, shape, what);
+  moving(what: string, drawing: Object3D, shape: SolidShape): Mover {
+    const solid = this.physics.movingSolid(drawing, shape, what);
+    this.solids.push({ what, solid });
+    return solid;
   }
 
   /** {@link drawn} for one instance of an instanced drawing (a wall bookcase among twelve). */
-  drawnInstance(what: string, drawing: InstancedMesh, index: number, shape: SolidShape): void {
-    this.collision.physics.solidInstances(drawing, shape, what, [index]);
-  }
-
-  /**
-   * **Takes these colliders out of the collision world** (`removeWall` on
-   * each) — the owl's capsule as she takes off (#718), the secret shelf's open
-   * set at construction and its closed set as it lands open (#719). They stay
-   * in {@link solids} under their names, and their keep-out test was passed
-   * when they were placed, so {@link attach} can put them back without
-   * re-asking either.
-   *
-   * Its top goes with it: a solid's top is only somewhere to land while the
-   * solid is there ({@link isPresent} says which tops are).
-   */
-  detach(solids: readonly (WallCollider | BoxCollider)[]): void {
-    for (const solid of solids) {
-      if ('halfX' in solid) this.collision.removeBox(solid);
-      else this.collision.removeWall(solid);
-      this.away.add(solid);
-    }
-  }
-
-  /**
-   * **Puts colliders {@link detach} took out back** (`restoreWall` on each):
-   * the same objects, owner tag and all, so a check that names a solid still
-   * holds the live collider. Idempotent — one already present is left alone.
-   */
-  attach(solids: readonly (WallCollider | BoxCollider)[]): void {
-    for (const solid of solids) {
-      if ('halfX' in solid) this.collision.restoreBox(solid);
-      else this.collision.restoreWall(solid);
-      this.away.delete(solid);
-    }
-  }
-
-  /**
-   * **Is this registered solid in the world right now** — never {@link detach}ed,
-   * or {@link attach}ed since? A disc always is: nothing takes a disc out but
-   * a check, and a check puts nothing back. What a jump can land on this frame
-   * is the {@link standables} this says yes to.
-   */
-  isPresent(handle: number | WallCollider | BoxCollider): boolean {
-    return typeof handle === 'number' || !this.away.has(handle);
+  drawnInstance(what: string, drawing: InstancedMesh, index: number, shape: SolidShape): Solid {
+    const [solid] = this.physics.solidInstances(drawing, shape, what, [index]);
+    if (!solid) throw new Error(`Library: ${what} is instance ${index} of '${drawing.name}', which made no solid`);
+    this.solids.push({ what, solid });
+    return solid;
   }
 
   /** Throws with every solid found inside a keep-out — call once, after everything is placed. */

@@ -1,8 +1,5 @@
-import { Box3, BoxGeometry, Group, Mesh, type InstancedMesh, type MeshToonMaterial } from 'three';
-import { JUMP_CLEARANCE_GRACE, type BoxCollider, type CollisionWorld, type WallCollider } from '../Collision';
-import type { WalkSurfaces } from '../building/surfaces';
-import type { Solid } from '../../physics/Physics';
-import { Plate } from '../hotel/place';
+import { BoxGeometry, Group, Mesh, type InstancedMesh, type MeshToonMaterial } from 'three';
+import type { Physics, Solid } from '../../physics/Physics';
 import { segmentsMinusGaps, cornerClosedSpans } from '../wallRuns';
 import { PALETTE } from '../../core/palette';
 import { solid, toonMaterial } from '../../art/style/materials';
@@ -19,12 +16,8 @@ import {
   LIBRARY_DEN_DEPTH,
   LIBRARY_DEN_DOOR_HALF,
   LIBRARY_DEN_INNER,
-  LIBRARY_FLOOR_Y,
   LIBRARY_HALF_X,
   LIBRARY_HALF_Z,
-  LIBRARY_INNER_X,
-  LIBRARY_ORIGIN_X,
-  LIBRARY_ORIGIN_Z,
   LIBRARY_SCONCE_HEIGHT,
   LIBRARY_SECRET_BOOKCASE,
   LIBRARY_WALL_HALF,
@@ -43,6 +36,7 @@ import {
  * the den's kit is drawn only in here, and nothing in here is built until she
  * first goes in. Every collider is registered as its piece is built, and the
  * door holds its iris shut until all of them are (`SpaceManager.changeToFurnished`).
+ * Every solid is the drawing itself (#891, `Physics.solid`).
  */
 
 
@@ -55,15 +49,6 @@ import {
 const FLOOR_APRON = LIBRARY_WALL_HALF * 2;
 /** The floor slab's thickness, its top on the floor. */
 const FLOOR_THICKNESS = 0.5;
-
-/**
- * **How far the lintel's base sits below the height at which a flier clears
- * the shut shelf** (the shelf's top less `JUMP_CLEARANCE_GRACE`), so the band
- * the shelf holds and the band the lintel holds overlap: there is no height at
- * which she slips through between the two (`check:library`'s LINTEL sweeps
- * every height to prove it).
- */
-const LINTEL_OVERLAP = 0.05;
 
 /** The reading room's own paint, for anything built of the same stuff — the secret den (#719). */
 export interface ReadingRoomFabric {
@@ -79,8 +64,10 @@ export interface ReadingRoomShell {
   readonly exitFrame: DoorFrame;
   /** Its colliders, world metres. */
   readonly exitFrameSolid: Solid;
-  /** Every room wall's collider, in registration order, the west wall's two spans either side of the den's doorway among them. */
-  readonly walls: readonly WallCollider[];
+  /** Every room wall's solid, as drawn, in the order they were built — the west wall's two spans either side of the den's doorway among them. */
+  readonly walls: readonly Solid[];
+  /** The floor's solid, as drawn: one slab, a wall's thickness past every wall's centre line. */
+  readonly floor: Solid;
   /**
    * **The west wall, as one group**: its two spans either side of the den's
    * doorway, and — once the den is built ({@link buildLibraryDenShell}) — the
@@ -95,8 +82,8 @@ export interface ReadingRoomShell {
 }
 
 /**
- * The reading room's floor plate and walls, in `root` (which stands at the
- * room's origin), registered with the collision world in world metres.
+ * The reading room's floor and walls, in `root` (which stands at the room's
+ * origin), each solid as it is drawn (#891).
  *
  * **The west wall has a doorway into the secret den** (#719,
  * {@link libraryDenGap}), so it is two spans; the lintel over the gap is the
@@ -105,12 +92,10 @@ export interface ReadingRoomShell {
  * shelf fills the doorway shut (`secretShelf.ts`), so the den beyond is a
  * sealed pocket until the shelf swings.
  *
- * Returns the colliders and the west wall's group, for a check to open one
+ * Returns the solids and the west wall's group, for a check to open one
  * deliberately and for the west wall's fade.
  */
-export function buildReadingRoomShell(root: Group, collision: CollisionWorld, surfaces: WalkSurfaces): ReadingRoomShell {
-  const originX = LIBRARY_ORIGIN_X;
-  const originZ = LIBRARY_ORIGIN_Z;
+export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoomShell {
 
   // The floor: warm boards under the dim light, one slab with a little apron
   // past the walls so the doorway's threshold has floor under it.
@@ -121,16 +106,7 @@ export function buildReadingRoomShell(root: Group, collision: CollisionWorld, su
   floor.position.set(0, -FLOOR_THICKNESS / 2, 0);
   floor.name = 'library.floor';
   root.add(floor);
-  collision.physics.solid(floor, 'mesh', 'library floor');
-  surfaces.addPlatform(
-    new Plate(
-      LIBRARY_FLOOR_Y,
-      originX - LIBRARY_HALF_X - FLOOR_APRON,
-      originX + LIBRARY_HALF_X + FLOOR_APRON,
-      originZ - LIBRARY_HALF_Z - FLOOR_APRON,
-      originZ + LIBRARY_HALF_Z + FLOOR_APRON,
-    ),
-  );
+  const floorSolid = physics.solid(floor, 'mesh', 'library floor');
 
   // The walls: the classic reading-room green. The west wall's spans (and the
   // den's lintel, hung here when the den is built) are one group in a material
@@ -147,7 +123,7 @@ export function buildReadingRoomShell(root: Group, collision: CollisionWorld, su
   westWall.name = 'library.westWall';
   root.add(westWall);
   const denGap = libraryDenGap();
-  const walls: WallCollider[] = [];
+  const walls: Solid[] = [];
   for (const { side, x1, z1, x2, z2, hidden } of sides) {
     const along = side === 'north' || side === 'south' ? 'x' : 'z';
     const from = along === 'x' ? x1 : z1;
@@ -180,26 +156,12 @@ export function buildReadingRoomShell(root: Group, collision: CollisionWorld, su
       );
       box.name = `library.wall.${side}`;
       box.position.set(along === 'x' ? mid : x1, LIBRARY_WALL_HEIGHT / 2, along === 'x' ? z1 : mid);
-      // Hidden, not shortened: the collider below is the same either way.
+      // Hidden, not shortened: its solid is the same either way.
       if (hidden) box.visible = false;
       (west ? westWall : root).add(box);
       // Solid as drawn (#891), hidden or not; the doorway's posts are the
       // frame's (`doorFrames.ts`), drawn where the south wall's ends were.
-      collision.physics.solid(box, 'box', 'library room wall');
-      walls.push(
-        collision.kinded('library room wall', () =>
-          collision.addWall(
-            originX + (along === 'x' ? a : x1),
-            originZ + (along === 'x' ? z1 : a),
-            originX + (along === 'x' ? b : x1),
-            originZ + (along === 'x' ? z1 : b),
-            LIBRARY_WALL_HALF,
-            LIBRARY_WALL_HEIGHT,
-            false,
-            true,
-          ),
-        ),
-      );
+      walls.push(physics.solid(box, 'box', `library room wall (${side})`));
     }
   }
 
@@ -208,8 +170,8 @@ export function buildReadingRoomShell(root: Group, collision: CollisionWorld, su
   const [doorMin, doorMax] = libraryDoorGap();
   const exitFrame = buildDoorFrame('library', { minX: doorMin, maxX: doorMax, z: LIBRARY_HALF_Z, floorY: 0 });
   root.add(exitFrame.group);
-  const exitFrameSolid = doorFrameSolid(collision.physics, exitFrame);
-  return { walls, westWall, westMaterial, exitFrame, exitFrameSolid, fabric: { floor: floorMaterial, wall: material } };
+  const exitFrameSolid = doorFrameSolid(physics, exitFrame);
+  return { walls, floor: floorSolid, westWall, westMaterial, exitFrame, exitFrameSolid, fabric: { floor: floorMaterial, wall: material } };
 }
 
 // ---------------------------------------------------------------------------
@@ -328,30 +290,22 @@ export interface LibraryDenShell {
    * moon — every node but the lintel, which hangs in the west wall's group.
    */
   readonly model: LibraryDenHandle;
-  /** The den's three walls' bodies — west, north, south — registered through `LibraryProps` as `den wall (west|north|south)`. */
-  readonly walls: readonly [west: WallCollider, north: WallCollider, south: WallCollider];
+  /** The den's three walls' solids, as drawn — west, north, south — named `den wall (west|north|south)` in `LibraryProps.solids`. */
+  readonly walls: readonly [west: Solid, north: Solid, south: Solid];
   /**
-   * **The lintel's body** — banded: absent to anything whose feet are below
-   * its base (`baseHeight`), so a walker and a jump pass under it and the
-   * ground fill sees a doorway; solid from there to the wall's own top, which
-   * is every room wall's top too (real tops, PR #722 — over it the walls hold
-   * nobody, and neither does this). Registered raw, like the room's walls:
-   * `LibraryProps`' keep-out test is two-dimensional and would misread a body
-   * that is only there above the case's top.
+   * **The lintel's solid**, as drawn: over the doorway from the shut shelf's
+   * top to the wall's own top — so a flier high enough to clear the shut
+   * shelf meets it, and a walker and a jump pass under it.
    */
-  readonly lintel: WallCollider;
+  readonly lintel: Solid;
+  /** The den's floor, as drawn. */
+  readonly floor: Solid;
   /** The books on the niches' boards, one `InstancedMesh` in the kit's frame (`furnish.ts`'s `shelveDenNiches`). */
   readonly books: InstancedMesh;
   /** The two lanterns, each `library.denLantern` ({@link libraryDenLanternSpots}). */
   readonly lanterns: readonly Group[];
-  /**
-   * **Each lantern's body** — its own drawn box (outline included), banded from
-   * its lowest drawn point to its top, as the lintel is: out of a walker's and
-   * a jumper's reach, so it only ever meets a jet-pack flier, who now bumps a
-   * lantern rather than flying through it (anything drawn is solid). Raw, for
-   * the lintel's reason.
-   */
-  readonly lanternBodies: readonly BoxCollider[];
+  /** Each lantern's solid, as drawn: hung out of a walker's and a jumper's reach, so only a jet-pack flier meets one. */
+  readonly lanternSolids: readonly Solid[];
 }
 
 /**
@@ -370,22 +324,18 @@ export interface LibraryDenShell {
  *   (`attach` keeps where it stands): it is part of that wall, painted in its
  *   cloned material so it fades with it, and seen from the room while the den
  *   itself is hidden.
- * - **What is solid** is laid out from the layout's figures, which the drawn
- *   den has just been held to: the floor's walkable plate from the den's west
- *   edge to the room's inner wall face, so the doorway has floor under it
- *   from both sides; three walls, each one capsule through `LibraryProps` to
- *   the wall's real top, held clear of every stand spot and removable by name
- *   (`den wall (west|north|south)`) — the west one through both corners, the
- *   north and south from it to the room's west wall's centre line, the room
- *   walls' own shape; and the lintel's band. Everything else drawn here is
- *   inside one of those walls (the niches' boards, backs and books, behind
- *   their inner faces), a relief within a line's width of one (the stars and
- *   the moon, 25 mm proud, over every reach), or hung out of every reach
- *   (the lanterns).
+ * - **What is solid** is what is drawn (#891): the den's floor slab, which
+ *   meets the room floor's apron at the doorway; its three walls, each its
+ *   own drawn box (the niches cut in it filled — bookshelves, not somewhere
+ *   to stand), removable by name (`den wall (west|north|south)`), their
+ *   footprints held clear of every stand spot through `LibraryProps`; the
+ *   lintel over the doorway; and the two lanterns. The niches' boards, backs
+ *   and books are inside a wall; the stars and the moon are a relief within
+ *   a line's width of one, 25 mm proud, over every reach.
  *
  * Its east side is the reading room's west wall, with the doorway in it.
  */
-export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, collision: CollisionWorld, surfaces: WalkSurfaces, room: ReadingRoomShell): LibraryDenShell {
+export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, room: ReadingRoomShell): LibraryDenShell {
   const place = libraryDenPlacement();
   const plan = LIBRARY_DEN_PLAN;
 
@@ -409,72 +359,29 @@ export function buildLibraryDenShell(denRoot: Group, props: LibraryProps, collis
     return lantern;
   });
 
-  // What is solid, from the layout the drawn den was just held to.
+  // Each wall's footprint held clear of every stand spot, from the layout
+  // the drawn den was just held to: the west one through both corners, the
+  // north and south from it to the room's west wall's centre line.
   const t = LIBRARY_WALL_HALF;
   const inner = LIBRARY_DEN_INNER;
-  // The walls' centre lines, and the room's west wall's centre line.
   const westX = inner.west - t;
   const northZ = inner.north - t;
   const southZ = inner.south + t;
   const roomWallX = -LIBRARY_HALF_X;
-  surfaces.addPlatform(
-    new Plate(LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_X + westX - t, LIBRARY_ORIGIN_X - LIBRARY_INNER_X, LIBRARY_ORIGIN_Z + northZ - t, LIBRARY_ORIGIN_Z + southZ + t),
-  );
-  // To the drawn wall's own top, as every room wall is (real tops, PR #722):
-  // nothing drawn carries a flag for a top any more.
-  const west = props.wall('den wall (west)', { x: westX, z: northZ }, { x: westX, z: southZ }, t, LIBRARY_WALL_HEIGHT);
-  const north = props.wall('den wall (north)', { x: westX, z: northZ }, { x: roomWallX, z: northZ }, t, LIBRARY_WALL_HEIGHT);
-  const south = props.wall('den wall (south)', { x: westX, z: southZ }, { x: roomWallX, z: southZ }, t, LIBRARY_WALL_HEIGHT);
-  // The lintel's band: from `JUMP_CLEARANCE_GRACE` + `LINTEL_OVERLAP` under
-  // the shut shelf's top (measured, never typed) up to the wall's own top. A
-  // flier high enough to clear the shut shelf meets it, a walker and a jump
-  // never do, and over the wall's top it holds nobody — exactly as the wall
-  // beside it holds nobody there.
-  const [gapNorth, gapSouth] = libraryDenGap();
-  const shelfTop = libraryBookcaseSize(LIBRARY_SECRET_BOOKCASE.kind).height;
-  const lintel = collision.kinded('library lintel', () =>
-    collision.addWall(
-      LIBRARY_ORIGIN_X + roomWallX,
-      LIBRARY_ORIGIN_Z + gapNorth,
-      LIBRARY_ORIGIN_X + roomWallX,
-      LIBRARY_ORIGIN_Z + gapSouth,
-      t,
-      LIBRARY_FLOOR_Y + LIBRARY_WALL_HEIGHT,
-      false,
-      true,
-      LIBRARY_FLOOR_Y + shelfTop - JUMP_CLEARANCE_GRACE - LINTEL_OVERLAP,
-    ),
-  );
-  const drawn = new Box3();
-  const lanternBodies = lanterns.map((lantern) => {
-    lantern.updateWorldMatrix(true, true);
-    drawn.setFromObject(lantern, true);
-    return collision.kinded('library den lantern', () =>
-      collision.addBox(
-        (drawn.min.x + drawn.max.x) / 2,
-        (drawn.min.z + drawn.max.z) / 2,
-        (drawn.max.x - drawn.min.x) / 2,
-        (drawn.max.z - drawn.min.z) / 2,
-        0,
-        0,
-        drawn.max.y, // flat-ok: the lantern's own drawn top, in the library's flat space
-        false,
-        true,
-        drawn.min.y, // flat-ok: its own lowest drawn point
-      ),
-    );
-  });
+  props.wall('den wall (west)', { x: westX, z: northZ }, { x: westX, z: southZ }, t, LIBRARY_WALL_HEIGHT);
+  props.wall('den wall (north)', { x: westX, z: northZ }, { x: roomWallX, z: northZ }, t, LIBRARY_WALL_HEIGHT);
+  props.wall('den wall (south)', { x: westX, z: southZ }, { x: roomWallX, z: southZ }, t, LIBRARY_WALL_HEIGHT);
   // Solid as drawn (#891): the den's floor, its three walls (the niches cut
   // in them filled — bookshelves, not somewhere to stand), the lintel over the
   // doorway and the two lanterns. The niches' boards, books, stars and moon
   // are inside a wall or a relief on one.
-  collision.physics.solid(model.floor, 'mesh', 'library den floor');
-  collision.physics.solid(model.walls.west, 'box', 'den wall (west)');
-  collision.physics.solid(model.walls.north, 'box', 'den wall (north)');
-  collision.physics.solid(model.walls.south, 'box', 'den wall (south)');
-  collision.physics.solid(model.lintel, 'box', 'library lintel');
-  for (const lantern of lanterns) collision.physics.solid(lantern, 'box', 'library den lantern');
-  return { model, walls: [west, north, south], lintel, books, lanterns, lanternBodies };
+  const floor = props.drawn('library den floor', model.floor, 'mesh');
+  const west = props.drawn('den wall (west)', model.walls.west, 'box');
+  const north = props.drawn('den wall (north)', model.walls.north, 'box');
+  const south = props.drawn('den wall (south)', model.walls.south, 'box');
+  const lintel = props.drawn('library lintel', model.lintel, 'box');
+  const lanternSolids = lanterns.map((lantern) => props.drawn('library den lantern', lantern, 'box'));
+  return { model, walls: [west, north, south], lintel, floor, books, lanterns, lanternSolids };
 }
 
 /**

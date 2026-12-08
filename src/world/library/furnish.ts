@@ -504,8 +504,8 @@ export interface FurnishedShelfBook extends ShelfBook {
  * **The secret shelf, as furnished** (#719): its spec and the books on its one
  * face, in the case-centred frame, with the pull book's gap left in the row.
  * The case itself is **not** drawn or made solid here — `secretShelf.ts`'s
- * `SecretLeaf` draws it on its hinge and registers both of its collider
- * states — so the furnisher hands the row over rather than instancing it.
+ * `SecretLeaf` draws it on its hinge and makes it one moving solid — so the
+ * furnisher hands the row over rather than instancing it.
  */
 export interface FurnishedSecret {
   readonly spec: BookcaseSpec;
@@ -581,9 +581,10 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     const size = libraryBookcaseSize(spec.kind);
     const centre = bookcaseCentre(spec);
     const transform = placement(centre.x, 0, centre.z, spec.facing);
-    // The secret shelf (#719) is solid in two states — shut in the wall, and
-    // swung open into the den — and `SecretLeaf` registers both, so it is the
-    // one case not made solid here.
+    // The secret shelf (#719) is one moving solid that rests shut in the wall
+    // or swung open into the den, and `SecretLeaf` holds both footprints
+    // clear, so it is the one case not placed here. The others' footprints
+    // are held clear here; their drawings are made solid below.
     if (!spec.secret) {
       props.box(`bookcase ${spec.id}`, { x: centre.x, z: centre.z, facing: spec.facing, halfLength: size.length / 2, halfDepth: size.depth / 2 }, size.height);
     }

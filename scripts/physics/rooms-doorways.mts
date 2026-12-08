@@ -162,6 +162,7 @@ if (CONTROL) {
 }
 physics.stepWorld();
 
+
 function floorAt(x: number, z: number, guess: number): number {
   upFor(x, guess, z, up);
   const from = { x: x + up.x * 3, y: guess + up.y * 3, z: z + up.z * 3 };
