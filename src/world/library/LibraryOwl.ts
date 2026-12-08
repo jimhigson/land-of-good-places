@@ -627,6 +627,8 @@ export class LibraryOwl {
     // at her desk, on the wing, perched on the story chair
     // (`Physics.movingCapsule`). One solid, never taken out.
     this.solid = physics.movingCapsule(this.handle.root, this.radius, this.top, 'the owl');
+    // On the room's list of solids with everything else in it, so a check can find her by name.
+    props.solids.push({ what: 'the owl', solid: this.solid });
 
     // Made by the Library, which loads with the park, so the label manager has
     // it from the start (`Library.ts`'s `createOwlBubble`); hung in the room here.

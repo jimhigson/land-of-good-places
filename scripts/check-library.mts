@@ -5,9 +5,7 @@
  * ```
  * pnpm run check:library
  * LIBRARY_CHECK_REMOVE='stack-2-3' pnpm run check:library    # take a room solid out: must go red
- * LIBRARY_CHECK_OPEN_SHELL=1 pnpm run check:library          # open one of the cella's ring walls (1..8): must go red
- * LIBRARY_CHECK_OPEN_CORNERS=1 pnpm run check:library        # take the corner squaring out: must go red
- * LIBRARY_CHECK_OPEN_EDGE=1 pnpm run check:library           # open one of the plinth's edges (1 east, 2 back, 3 west): must go red
+ * LIBRARY_CHECK_OPEN_SHELL=1 pnpm run check:library          # take the drawn building's one solid out (#891): FACADE and STEPS must go red
  * LIBRARY_CHECK_DARK=1 pnpm run check:library                # the room's fill and key turned off: must go red
  * LIBRARY_CHECK_MUTATE=faces-upside-down pnpm run check:library  # the creatures' faces flipped: must go red
  * LIBRARY_CHECK_MUTATE=shift-books pnpm run check:library   # expect slot i to hold BOOKS[i+1]: must go red, naming the books
@@ -15,7 +13,7 @@
  * LIBRARY_CHECK_MUTATE=block-walk pnpm run check:library      # a wall across the real child's way in: must go red
  * LIBRARY_CHECK_MUTATE=block-route pnpm run check:library     # a disc on Lark's way to the rug: KIDS must go red naming the leg
  * LIBRARY_CHECK_REMOVE='den wall (west)' pnpm run check:library  # a wall of the secret den out: DEN WALLS must go red
- * LIBRARY_CHECK_REMOVE='bookcase west-2' pnpm run check:library  # the shut secret shelf out: the den is reachable, must go red
+ * LIBRARY_CHECK_REMOVE='the secret shelf' pnpm run check:library  # the shelf's moving solid out: the den is reachable, must go red
  * LIBRARY_CHECK_MUTATE=no-lintel pnpm run check:library       # the lintel over the den's doorway out: LINTEL must go red
  * LIBRARY_CHECK_REMOVE='the owl' pnpm run check:library       # the owl's solid out: OWL must go red (her middle is reachable)
  * LIBRARY_CHECK_MUTATE=card-twice pnpm run check:library      # a second card given through the non-idempotent door: CARD must go red
@@ -25,13 +23,13 @@
  * LIBRARY_CHECK_MUTATE=no-glance pnpm run check:library      # the owl's glance at her book never wired (main before it): FOUND FROM THE DESK must go red, book by book
  * LIBRARY_CHECK_MUTATE=glance-stays pnpm run check:library   # the glance's focus kept after it lets go: RECOMMEND's "the camera comes home" must go red
  * LIBRARY_CHECK_MUTATE=seal-den pnpm run check:library        # a wall across the doorway once the leaf has landed: SECRET SHELF's open fills must go red
- * LIBRARY_CHECK_MUTATE=open-leaf-hollow pnpm run check:library  # the open leaf's collider out once it has landed: its middle is reachable, must go red
+ * LIBRARY_CHECK_MUTATE=open-leaf-hollow pnpm run check:library  # the leaf's moving solid out once it has landed open: its middle is reachable, must go red
  * LIBRARY_CHECK_REMOVE='dragon' pnpm run check:library        # the baby dragon and its nest not solid: CREATURES must go red
  * LIBRARY_CHECK_REMOVE='cat' pnpm run check:library           # the library cat and her pile not solid: CREATURES must go red
  * LIBRARY_CHECK_REMOVE='the baby dragon' pnpm run check:library  # the dragon alone not solid, its nest still there: CREATURES must go red
  * LIBRARY_CHECK_REMOVE='the library cat' pnpm run check:library  # the cat alone not solid, her pile still there: CREATURES must go red
- * LIBRARY_CHECK_MUTATE=wide-creature-tops pnpm run check:library  # the dragon's and the cat's tops made whole: a jump lands her on one, must go red
- * LIBRARY_CHECK_REMOVE='den wall (north)' pnpm run check:library  # the den's north wall's body out: THE DEN, DRAWN and DEN WALLS must go red
+ * LIBRARY_CHECK_MUTATE=wide-creature-tops pnpm run check:library  # the dragon's and the cat's hulls made boxes (flat tops): a jump lands her on one, must go red
+ * LIBRARY_CHECK_REMOVE='den wall (north)' pnpm run check:library  # the den's north wall's solid out: THE DEN, DRAWN and DEN WALLS must go red
  * LIBRARY_CHECK_MUTATE=undrawn-den-wall pnpm run check:library  # the Artist's north wall taken out of the drawn den: THE DEN, DRAWN must go red
  * LIBRARY_CHECK_MUTATE=resident-in-den pnpm run check:library  # a waypoint at the den's middle in a child's circuit: KIDS' den avoidance must go red
  * LIBRARY_CHECK_MUTATE=no-story-camera pnpm run check:library      # story time's camera never wired (main before it): STORY CAMERA must go red
@@ -496,10 +494,10 @@ function cellCentre(k: string): LocalPoint {
 }
 
 /**
- * `people`: whether people count as in the way (`Physics`' `Asking`). The
- * crowd, the pets, the owl and her body are people; the fill steps round the
- * furniture and walls, not round whoever happens to be standing about — but
- * the owl is a person, so the clause about her solid asks with them.
+ * `people`: whether the owl counts as in the way. She is one of the people
+ * (her capsule is in their group), and the fill steps round the furniture and
+ * walls, never round whoever happens to be standing about — but the clause
+ * about her solid asks about her ({@link owlTouches}).
  */
 function fill(physics: Physics, fromX: number, fromZ: number, radius = PLAYER_RADIUS, people = false): Fill {
   const clear = new Set<string>();
@@ -512,9 +510,11 @@ function fill(physics: Physics, fromX: number, fromZ: number, radius = PLAYER_RA
       const x = OX + cx * CELL;
       const z = OZ + cz * CELL;
       if (!onFloor(x - OX, z - OZ)) continue;
-      // Somewhere she can stand: her body, stood on the floor, clear of every
-      // solid (#891: a column her size, `bodyProbe.mts`'s `roomFor`).
-      if (people ? physics.standsClear({ radius, height: Math.max(KID_HEIGHT, 2 * radius) }, x, LIBRARY_FLOOR_Y + FEET_LIFT, z) : roomFor(physics, x, z, LIBRARY_FLOOR_Y, radius)) clear.add(key(cx, cz));
+      // Somewhere she can stand: her body put down within a step of the
+      // floor — on it, or up on what she steps onto from it (a cushion, a
+      // chair's seat) — and clear of every solid there (#891:
+      // `Physics.standingSpot`, how the game puts a body down).
+      if (standsWithinAStep(physics, x, z, radius) && !(people && owlTouches(x, z, radius))) clear.add(key(cx, cz));
     }
   }
   const [sx, sz] = cellOf(fromX, fromZ);
@@ -568,12 +568,23 @@ function putMarcherAway(): void {
 }
 
 /**
+ * **The frame a stride is taken over**: her walking speed's (`PLAYER_MAX_SPEED`),
+ * so a 5 cm stride is a walk, not a creep — no longer than the longest frame,
+ * so the sprint stride is a sprint over it. A body stepping up does so from
+ * its speed: at a creep (5 cm a 1/12 s frame, 0.6 m/s) hers stalls at an
+ * 18 cm step for seconds, at a walk it climbs at once.
+ */
+function strideFrame(step: number): number {
+  return Math.min(MAX_FRAME_DELTA, step / PLAYER_MAX_SPEED);
+}
+
+/**
  * March her body from `from` (its feet's height the floor she starts on)
- * towards `to` in `step`s a frame, the world stepped after each; returns where
- * her feet ended. `each` sees her feet after every frame.
+ * towards `to` in `step`s a frame ({@link strideFrame}), the world stepped
+ * after each; returns where her feet ended. `each` sees her feet after every frame.
  */
 function march(physics: Physics, from: Vector3, to: Vector3, step: number, travel = 12, each?: (feet: Vector3) => void): Vector3 {
-  return marcher(physics).march(from, to, step, travel, each ? { each } : {});
+  return marcher(physics).march(from, to, step, travel, each ? { each, dt: strideFrame(step) } : { dt: strideFrame(step) });
 }
 
 /**
@@ -581,12 +592,15 @@ function march(physics: Physics, from: Vector3, to: Vector3, step: number, trave
  * a hover), moved along `(dx, dz)` in `step`s a frame, the world stepped
  * after each; returns where her feet ended. Feet at the floor walk instead.
  */
-function fly(physics: Physics, from: Vector3, dx: number, dz: number, step: number, travel = 12): Vector3 {
+function fly(physics: Physics, from: Vector3, dx: number, dz: number, step: number, travel = 12, each?: (feet: Vector3) => void): Vector3 {
   const body = marcher(physics);
   const length = Math.hypot(dx, dz) || 1;
-  if (from.y - LIBRARY_FLOOR_Y < FEET_LIFT) return march(physics, from, new Vector3(from.x + dx, from.y, from.z + dz), step, travel);
+  if (from.y - LIBRARY_FLOOR_Y < FEET_LIFT) return march(physics, from, new Vector3(from.x + dx, from.y, from.z + dz), step, travel, each);
   body.body.place(from.x, from.y, from.z);
-  for (let asked = 0; asked < travel; asked += step) body.step((dx / length) * step, (dz / length) * step, MAX_FRAME_DELTA, { gravity: 0 });
+  for (let asked = 0; asked < travel; asked += step) {
+    body.step((dx / length) * step, (dz / length) * step, strideFrame(step), { gravity: 0 });
+    each?.(body.feet);
+  }
   return body.feet.clone();
 }
 
@@ -597,6 +611,16 @@ function fly(physics: Physics, from: Vector3, dx: number, dz: number, step: numb
  */
 function bareAt(physics: Physics, x: number, y: number, z: number, radius: number): boolean {
   return physics.standsClear({ radius, height: 2 * radius }, x, y - radius, z, { people: false });
+}
+
+/**
+ * **Her body could be put down here** — on the floor, or on whatever she
+ * steps up onto from it (its top within `BUILDING_STEP_UP`), and clear of
+ * every solid where it lands: `Physics.standingSpot` at the spot itself, the
+ * game's own way of putting a body down. People are not in the way.
+ */
+function standsWithinAStep(physics: Physics, x: number, z: number, radius = PLAYER_RADIUS): boolean {
+  return physics.standingSpot({ radius, height: Math.max(KID_HEIGHT, 2 * radius) }, x, LIBRARY_FLOOR_Y, z, 0, { people: false }) !== null;
 }
 
 /**
@@ -732,13 +756,14 @@ const remove = process.env['LIBRARY_CHECK_REMOVE'];
 const removedOnPurpose = new Set<LibrarySolid>();
 /**
  * **Takes one of the reading room's solids out of the physics world** — a
- * still solid (`removeSolid`) or a moving one (`removeMover`) — and steps the
+ * still solid (`removeSolid`) or a moving one (`setMoverEnabled` off) — and steps the
  * world, since a removal is invisible to questions until it steps. Gone for
  * good: a clause that wants a moving solid out for a while disables it
  * instead (`Physics.setMoverEnabled`).
  */
 const takeOut = (solid: LibrarySolid): void => {
-  if (isMover(solid.solid)) physics.removeMover(solid.solid);
+  // A moving solid is switched off rather than removed, so its handle stays good to ask about.
+  if (isMover(solid.solid)) physics.setMoverEnabled(solid.solid, false);
   else physics.removeSolid(solid.solid);
   physics.stepWorld();
 };
@@ -792,6 +817,7 @@ const topOver = (x: number, z: number, asking: { readonly people?: boolean; read
 const owlTouches = (x: number, z: number, radius: number): boolean => {
   const capsule = library.owl.solid.colliders[0];
   if (!capsule) throw new Error("the owl's moving solid has no collider");
+  if (!library.owl.solid.body.isEnabled()) return false;
   const height = Math.max(KID_HEIGHT, 2 * radius);
   return capsule.intersectsShape(new physics.R.Cylinder(height / 2, radius), { x, y: LIBRARY_FLOOR_Y + FEET_LIFT + height / 2, z }, { x: 0, y: 0, z: 0, w: 1 });
 };
@@ -813,7 +839,7 @@ const solidTop = (collider: Collider | null | undefined): number => {
     for (let i = 0; i < vertices.length; i += 3) points.push(new Vector3(vertices[i]!, vertices[i + 1]!, vertices[i + 2]!));
   } else if (collider.shapeType() === physics.R.ShapeType.Cuboid) {
     const h = collider.halfExtents();
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) points.push(new Vector3(sx * h.x, sy * h.y, sz * h.z));
+    if (h) for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) points.push(new Vector3(sx * h.x, sy * h.y, sz * h.z));
   } else {
     // A capsule, a cylinder or a ball, stood up its own Y.
     const half = collider.shapeType() === physics.R.ShapeType.Ball ? 0 : collider.halfHeight();
@@ -944,7 +970,8 @@ console.log('\nAISLES — a player disc swept along every aisle:');
         const x = OX + a.x + (b.x - a.x) * t;
         const z = OZ + a.z + (b.z - a.z) * t;
         stations += 1;
-        if (!roomFor(physics, x, z, LIBRARY_FLOOR_Y)) {
+        // A step she walks onto is no block (a cushion beside the way): her body put down within a step of the floor.
+        if (!standsWithinAStep(physics, x, z)) {
           blocked += 1;
           if (blocked <= 5) say(false, `aisle '${aisle.id}' is blocked at (${(x - OX).toFixed(2)}, ${(z - OZ).toFixed(2)})`);
         }
@@ -960,6 +987,8 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
   let marches = 0;
   let skipped = 0;
   let worst = { what: '', over: 0 };
+  const climbs: string[] = [];
+  let highest = 0;
   for (const box of boxes) {
     let deepest = 0;
     for (let b = 0; b < 16; b += 1) {
@@ -973,6 +1002,15 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
       for (const step of [0.05, PLAYER_LONGEST_STEP]) {
         marches += 1;
         const end = march(physics, start, new Vector3(OX + box.x, 0, OZ + box.z), step, reach + 1);
+        // Up on something (a chair's seat she stepped onto): over the drawing,
+        // not in it — her body is a solid's, and the solid is the drawing (#891).
+        // How high is reported, and a top past a step is a climb she cannot make.
+        const up = end.y - LIBRARY_FLOOR_Y; // flat-ok: her feet over the reading room's own flat floor, off the sphere
+        if (up > FEET_LIFT) {
+          climbs.push(`${box.what} ${up.toFixed(2)}`);
+          highest = Math.max(highest, up);
+          continue;
+        }
         deepest = Math.max(deepest, PLAYER_RADIUS - outsideBox(box, end.x - OX, end.z - OZ));
       }
     }
@@ -981,6 +1019,11 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
   }
   say(worst.over <= CORNER_ALLOWANCE, `${boxes.length} drawn boxes, ${marches} marches; deepest a body's edge got into one: ${worst.over.toFixed(3)} m (${worst.what || 'none'}), allowance ${CORNER_ALLOWANCE.toFixed(3)}`);
   note(`${skipped} march starts skipped (off the plate or inside another solid)`);
+  say(
+    highest <= BUILDING_STEP_UP + FEET_LIFT,
+    `${climbs.length} march(es) ended up on a top, none higher than a step (${BUILDING_STEP_UP} m) — the highest ${highest.toFixed(2)} m` +
+      `${climbs.length ? `: ${[...new Set(climbs.map((climb) => climb.split(' ').slice(0, -1).join(' ')))].join(', ')}` : ''}`,
+  );
   // The walls: from inside, at 12 stations a side, nobody leaves but through the door.
   let escaped = 0;
   let wallSkipped = 0;
@@ -1008,8 +1051,8 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
 }
 
 /** Her body from `from` along (dx, dz) in `step`s: walked from the floor, or held at its height (a flier's, {@link fly}); returns where her feet ended. */
-function marchAt(from: Vector3, dx: number, dz: number, step: number, travel = 12): Vector3 {
-  return fly(physics, from, dx, dz, step, travel);
+function marchAt(from: Vector3, dx: number, dz: number, step: number, travel = 12, each?: (feet: Vector3) => void): Vector3 {
+  return fly(physics, from, dx, dz, step, travel, each);
 }
 
 console.log("\nDEN WALLS — bodies in the secret den, marched at its three walls, never leave it but by its doorway:");
@@ -1337,9 +1380,11 @@ console.log("\nTHE DEN, DRAWN — the Artist's den, every drawn wall on its body
       // Its drawn middle is solid (#891: its solid is its drawing).
       const middle = drawn.getCenter(new Vector3());
       const solidMiddle = !bareAt(physics, middle.x, middle.y, middle.z, 0.01);
-      // A flier at the lantern's height, marched at it, stops at its front; the
-      // CONTROL, over its top, does not — so the march can tell a lantern from
-      // none, and the solid is the lantern, not a pillar to the floor.
+      // A flier at the lantern's height — her body's middle at its middle, where
+      // her body is its full width (#891: a capsule, round at the feet) —
+      // marched at it, stops at its front; the CONTROL, over its top, passes
+      // over its plan — so the march can tell a lantern from none, and the
+      // solid is the lantern, not a pillar to the floor.
       // Straight at its wall from 1.5 m out in front of it: the west wall's
       // lanterns are marched west, the north wall's north.
       const centre = { x: (drawn.min.x + drawn.max.x) / 2 - OX, z: (drawn.min.z + drawn.max.z) / 2 - OZ };
@@ -1355,16 +1400,24 @@ console.log("\nTHE DEN, DRAWN — the Artist's den, every drawn wall on its body
         return Math.hypot(qx, qz) - PLAYER_RADIUS;
       };
       // flat-ok: the lantern's own drawn heights over the reading room's flat floor
-      const atHeight = drawn.min.y - LIBRARY_FLOOR_Y + 0.05;
+      const atHeight = (drawn.min.y + drawn.max.y) / 2 - LIBRARY_FLOOR_Y - KID_HEIGHT / 2;
       // flat-ok: as above
       const overTop = drawn.max.y - LIBRARY_FLOOR_Y + OVER_A_TOP;
-      const ends = [0.05, PLAYER_LONGEST_STEP].map((step) => gapTo(marchAt(from(atHeight), dx, dz, step)));
-      const control = gapTo(marchAt(from(overTop), dx, dz, 0.05));
+      /** The nearest her edge came to the lantern's plan over the whole march (negative: over it). */
+      const nearest = (feet: number, step: number): number => {
+        let least = Infinity;
+        marchAt(from(feet), dx, dz, step, 12, (p) => {
+          least = Math.min(least, gapTo(p));
+        });
+        return least;
+      };
+      const ends = [0.05, PLAYER_LONGEST_STEP].map((step) => nearest(atHeight, step));
+      const control = nearest(overTop, 0.05);
       say(
         solidMiddle && ends.every((gap) => gap >= -RESOLVER_SLACK) && control < -RESOLVER_SLACK,
         `lantern ${index + 1}: solid at its drawn middle (${solidMiddle}); ` +
-          `a flier at ${atHeight.toFixed(2)} m marched straight at it stops ${ends.map((gap) => gap.toFixed(3)).join(' and ')} m short of its drawn plan (5 cm and the sprint stride); ` +
-          `CONTROL: over its top at ${overTop.toFixed(2)} m she passes over it (${control.toFixed(3)} m, inside its plan)`,
+          `a flier, feet at ${atHeight.toFixed(2)} m (her middle at the lantern's), marched straight at it comes no nearer than ${ends.map((gap) => gap.toFixed(3)).join(' and ')} m to its drawn plan (5 cm and the sprint stride); ` +
+          `CONTROL: feet over its top at ${overTop.toFixed(2)} m she passes over it (${control.toFixed(3)} m, inside its plan at the nearest)`,
       );
     });
   }
@@ -1415,12 +1468,23 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
       `${spanTops.map((top) => top.toFixed(3)).join(', ')} m (a ray down onto each, within 1 mm)`,
   );
   if (!Number.isFinite(wallTop)) throw new Error("LINTEL: the west wall has no top to measure the lintel against — no solid under a ray down onto it");
-  // Every height the wall itself holds a flier at — the floor up to where her
-  // feet come within `OVER_A_TOP` of the wall's top: the shut shelf holds
-  // whoever is below its top, the lintel whoever is above its base, and the
-  // two meet — no height slips between them.
-  const held = wallTop - LIBRARY_FLOOR_Y - OVER_A_TOP;
-  const heights = Math.floor(held / 0.05);
+  // Every height the wall itself holds a flier at — measured on the plain west
+  // wall (its south span, well clear of the doorway), from the floor up, both
+  // strides: her body steps up onto a top within a step of her feet (#891),
+  // flying or not, so the wall holds her up to about a step under its top.
+  // The shut shelf holds whoever is below its top, the lintel whoever is above
+  // its base, and the two meet — no height the wall holds slips between them.
+  const plainZ = (LIBRARY_SECRET_BOOKCASE.at.z + LIBRARY_DEN_DOOR_HALF + LIBRARY_HALF_Z) / 2;
+  const outside = -(LIBRARY_HALF_X + LIBRARY_WALL_HALF) - PLAYER_RADIUS;
+  const plainHolds = (feet: number): boolean =>
+    [0.05, PLAYER_LONGEST_STEP].every((step) => marchAt(new Vector3(OX - 16, LIBRARY_FLOOR_Y + feet, OZ + plainZ), -1, 0, step).x - OX >= outside);
+  let wallHolds = Number.NaN;
+  for (let i = 0; i * 0.05 <= wallTop - LIBRARY_FLOOR_Y; i += 1) {
+    if (!plainHolds(i * 0.05)) break;
+    wallHolds = i * 0.05;
+  }
+  const held = Number.isFinite(wallHolds) ? wallHolds : 0;
+  const heights = Math.floor(held / 0.05 + 1e-6);
   let furthest = { x: Infinity, feet: 0 };
   let swept = 0;
   for (let i = 0; i <= heights; i += 1) {
@@ -1433,7 +1497,7 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   }
   say(
     heights >= 60 && furthest.x >= atLintel,
-    `${swept} marches at every height from the floor to ${(heights * 0.05).toFixed(2)} m (the highest the wall's top holds a flier), 5 cm apart, both strides: ` +
+    `${swept} marches at every height from the floor to ${(heights * 0.05).toFixed(2)} m (the highest the plain west wall holds a flier, measured: ${(wallTop - LIBRARY_FLOOR_Y - held).toFixed(2)} m under its top), 5 cm apart, both strides: ` +
       `the furthest west any got is x ${furthest.x.toFixed(2)} (at ${furthest.feet.toFixed(2)} m), at least ${atLintel.toFixed(2)} — ` +
       `the shut shelf holds her below its top at ${caseTop.toFixed(2)} m, the lintel from there up to the wall's top at ${wallTop.toFixed(2)} m`,
   );
@@ -1442,10 +1506,8 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   // wall's, not a hole of its own. The plain wall is marched at the south
   // span, well clear of the doorway.
   const over = wallTop - LIBRARY_FLOOR_Y + 0.05;
-  const plainZ = (LIBRARY_SECRET_BOOKCASE.at.z + LIBRARY_DEN_DOOR_HALF + LIBRARY_HALF_Z) / 2;
   const overLintel = westAt(over, 0.05);
   const overWall = marchAt(new Vector3(OX - 16, LIBRARY_FLOOR_Y + over, OZ + plainZ), -1, 0, 0.05).x - OX;
-  const outside = -(LIBRARY_HALF_X + LIBRARY_WALL_HALF) - PLAYER_RADIUS;
   say(
     overLintel < outside && overWall < outside,
     `CONTROL, a flier at ${over.toFixed(2)} m (5 cm over the wall's top): she passes over the lintel (to x ${overLintel.toFixed(2)}) ` +
@@ -1475,19 +1537,23 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
 
 console.log('\nLANDING — her feet find every solid top across its drawn footprint:');
 {
+  // #891: every solid is its drawing — a chair's seat its drawn cushion, a
+  // cushion the hull round its drawing — so a foot put down over a piece lands
+  // on **that piece's own solid**, at or under the top its footprint records
+  // (the drawing's highest point), never on the floor through it and never on
+  // air over it. Asked as a ray straight down onto the first solid, which
+  // says what it met (`Physics.infoOf`).
   let points = 0;
   let missed = 0;
   let controls = 0;
   let controlWrong = 0;
   let shared = 0;
   const firstMiss: string[] = [];
-  const diag = new Map<string, number>();
+  const firstControl: string[] = [];
   const standables = library.standables;
   /** Does any other solid's drawn footprint cover room-local (x, z)? Where two overlap (a lamp on a desk), her feet rest on whichever is higher. */
   const coveredByAnother = (x: number, z: number, except: (typeof standables)[number]): boolean =>
     standables.some((other) => other !== except && footprintCovers(other.footprint, x, z));
-  /** The solid top under room-local (x, z), from just over `top` ({@link topUnder}). */
-  const feetAt = (x: number, z: number, top: number): number => topUnder(OX + x, OZ + z, top + 0.1);
   for (const standable of standables) {
     for (const [u, v] of grid(standable.footprint, 0)) {
       if (coveredByAnother(u, v, standable)) {
@@ -1495,25 +1561,27 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
         continue;
       }
       points += 1;
-      const y = feetAt(u, v, standable.top);
-      if (process.env['LIBRARY_CHECK_DIAG']) diag.set(standable.what, Math.max(diag.get(standable.what) ?? 0, Math.abs(y - standable.top)));
-      if (Math.abs(y - standable.top) > FEET_TOLERANCE) {
+      const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
+      if (!isOwnSolid(standable.what, under.what) || under.top > standable.top + FEET_TOLERANCE) {
         missed += 1;
-        if (firstMiss.length < 4) firstMiss.push(`${standable.what} at (${u.toFixed(2)}, ${v.toFixed(2)}): landed at ${y.toFixed(3)}, its top is ${standable.top.toFixed(3)}`);
+        if (firstMiss.length < 6) firstMiss.push(`${standable.what} at (${u.toFixed(2)}, ${v.toFixed(2)}): landed at ${under.top.toFixed(3)} on '${under.what}', its top is ${standable.top.toFixed(3)}`);
       }
     }
-    // The control: a ring just outside the drawn footprint is the floor (or another top).
+    // The control: a ring just outside the drawn footprint is not the piece's own solid.
     for (const [u, v] of grid(standable.footprint, 0.1)) {
       if (coveredByAnother(u, v, standable)) continue;
       controls += 1;
-      const y = feetAt(u, v, standable.top);
-      if (Math.abs(y) > FEET_TOLERANCE) controlWrong += 1;
+      const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
+      if (isOwnSolid(standable.what, under.what)) {
+        controlWrong += 1;
+        if (firstControl.length < 6) firstControl.push(`${standable.what} at (${u.toFixed(2)}, ${v.toFixed(2)}), 0.1 m outside: landed at ${under.top.toFixed(3)} on its own solid`);
+      }
     }
   }
-  if (process.env['LIBRARY_CHECK_DIAG']) note(`LANDING worst per top: ${[...diag].map(([w, d]) => `${w} ${d.toFixed(3)}`).join(', ')}`);
   for (const line of firstMiss) say(false, line);
-  say(standables.length >= 10 && missed === 0, `${standables.length} tops, ${points} landings across their drawn footprints: ${missed} fell through`);
-  say(controls > 0 && controlWrong === 0, `CONTROL: ${controls} landings 0.1 m outside a footprint found the floor (${controlWrong} found a top in the air)`);
+  say(standables.length >= 10 && missed === 0, `${standables.length} tops, ${points} landings across their drawn footprints: ${missed} missed their own solid or landed over its top`);
+  for (const line of firstControl) say(false, line);
+  say(controls > 0 && controlWrong === 0, `CONTROL: ${controls} landings 0.1 m outside a footprint met something else — the floor or another piece (${controlWrong} met the piece's own solid)`);
   // The secret shelf (#719) registers two tops and only one is ever in the
   // world: shut, the case's is somewhere to land and the open leaf's is den
   // floor nobody can reach. `Library.standables` says so, or the landings
@@ -1526,6 +1594,24 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
     `the secret shelf's shut top is in the world and its open one (registered: ${openRegistered}) is not — only the state the leaf is in is somewhere to land`,
   );
   note(`${shared} point(s) shared by two solids (a lamp on a desk or a table) left to the higher one; the tops: ${standables.map((s) => `${s.what} ${s.top.toFixed(2)}`).join(', ')}`);
+}
+
+/**
+ * **What a foot put down at a point meets** (#891): a ray straight down from
+ * `(x, fromY, z)` onto the first solid — its name (`Physics.infoOf`) and its
+ * height over the floor; `'nothing'` at `-Infinity` with nothing under it.
+ * People are not in the way.
+ */
+function solidUnder(x: number, z: number, fromY: number): { what: string; top: number } {
+  const hit = physics.groundBelow(x, LIBRARY_FLOOR_Y + fromY, z, fromY + 2);
+  if (!hit) return { what: 'nothing', top: Number.NEGATIVE_INFINITY };
+  return { what: physics.infoOf(hit.collider)?.what ?? 'an unnamed solid', top: hit.y - LIBRARY_FLOOR_Y };
+}
+
+/** Is `met` the solid of the piece a footprint record names? The secret shelf's records (the shut case, the open leaf) are one moving solid. */
+function isOwnSolid(record: string, met: string): boolean {
+  if (record === `bookcase ${LIBRARY_SECRET_BOOKCASE.id}` || record === SECRET_LEAF_OPEN) return met === 'the secret shelf';
+  return met === record;
 }
 
 /**
@@ -1597,9 +1683,22 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
    * leaves once measured 1.3 m "inside" them.
    */
   const toPlan = (x: number, z: number): Vector3 => frame.toLocal(x, frame.surfaceY(x, z, 0, () => true) ?? 0, z, local);
-  /** How far a body's edge is into the cella's drawn extent (the recess excepted), or into a column. */
-  const intoSolid = (x: number, z: number): { depth: number; what: string; lx: number; lz: number } => {
-    toPlan(x, z);
+  /**
+   * **Her feet in the building's own frame** (#891): her body stands along
+   * the building's up, as the building does, so her plan point is read at her
+   * feet — not at the building's base, which slides it across the plan by the
+   * lean times her height over the base (0.27 m a metre at this seed's lean).
+   */
+  const feetInPlan = (p: Vector3): Vector3 => frame.toLocal(p.x, p.y, p.z, local);
+  /**
+   * **Her body's half-width at `h` over her feet**: a capsule, round at the
+   * feet — its full radius from a radius up, narrower below. The edge of a
+   * stone `h` over her feet meets her there, not at her full radius.
+   */
+  const bodyRadiusAt = (h: number): number => (h >= PLAYER_RADIUS ? PLAYER_RADIUS : h <= 0 ? 0 : Math.sqrt(PLAYER_RADIUS ** 2 - (PLAYER_RADIUS - h) ** 2));
+  /** How far a body's edge is into the cella's drawn extent (the recess excepted), or into a column — her feet `p`, the cella and the columns taller than she is. */
+  const intoSolid = (p: Vector3): { depth: number; what: string; lx: number; lz: number } => {
+    feetInPlan(p);
     const inRecess = Math.abs(local.x) < plan.doorHalf && local.z > plan.recessBackZ;
     let depth = -Infinity;
     let what = '';
@@ -1638,7 +1737,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
       const from = onGround(frame.x + Math.sin(bearing) * 16, frame.z + Math.cos(bearing) * 16);
       let closest = Infinity;
       march(physics, from, new Vector3(frame.x, 0, frame.z), step, 20, (p) => {
-        const into = intoSolid(p.x, p.z);
+        const into = intoSolid(p);
         if (into.depth > deepest.depth) deepest = { depth: into.depth, what: into.what, bearing: (i / 48) * 360 };
         if (into.what === 'the cella') {
           for (const corner of corners) {
@@ -1664,12 +1763,14 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
   let edgeMarches = 0;
   let steppedOnto = 0;
   let worstEdge = { depth: -Infinity, at: '' };
-  const intoPlinth = (x: number, z: number): number => {
-    toPlan(x, z);
+  /** How far her body's edge is into the plinth's stone, at the height its top meets her ({@link bodyRadiusAt}). */
+  const intoPlinth = (p: Vector3): number => {
+    feetInPlan(p);
     const dx = Math.abs(local.x) - plan.plinthHalfX;
     const dz = Math.max(plan.plinthBackZ - local.z, local.z - plan.stepFrontZ);
     const outside = Math.hypot(Math.max(dx, 0), Math.max(dz, 0));
-    return PLAYER_RADIUS - (outside > 0 ? outside : Math.max(dx, dz));
+    const top = local.z > plan.stepBackZ ? plan.stepTop : plan.plinthTop;
+    return bodyRadiusAt(top - local.y) - (outside > 0 ? outside : Math.max(dx, dz));
   };
   const approaches: { from: { x: number; z: number }; to: { x: number; z: number }; at: string }[] = [];
   for (let z = plan.plinthBackZ + 0.4; z <= plan.stepFrontZ - 0.4; z += 0.8) {
@@ -1694,7 +1795,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
     for (const step of [0.05, PLAYER_LONGEST_STEP]) {
       edgeMarches += 1;
       march(physics, onGround(from.x, from.z), new Vector3(to.x, 0, to.z), step, 5, (p) => {
-        const depth = intoPlinth(p.x, p.z);
+        const depth = intoPlinth(p);
         const stoneTop = frame.topY(p.x, p.z, local.x, local.z, plan.plinthTop);
         if (depth > CORNER_ALLOWANCE && stoneTop - p.y <= ON_A_TOP) {
           steppedOnto += 1;
@@ -1746,7 +1847,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
       const start = frame.foot(aim.from.x, aim.from.z);
       const target = frame.foot(aim.to.x, aim.to.z);
       march(physics, onGround(start.x, start.z), new Vector3(target.x, 0, target.z), step, 10, (p) => {
-        const into = intoSolid(p.x, p.z);
+        const into = intoSolid(p);
         if (into.what === 'the cella' && into.depth > porticoWorst.depth) porticoWorst = { depth: into.depth, at: aim.at };
       });
     }
@@ -1764,7 +1865,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
     if (bandCrossed(band, was.x, was.z, feet.x, feet.z)) crossed = true;
     was.copy(feet);
   });
-  toPlan(p.x, p.z);
+  feetInPlan(p);
   say(crossed && local.z > plan.recessBackZ && local.z < plan.cellaFrontZ + 0.2, `a sprinter through the door crosses the band and stops at ${local.z.toFixed(2)} m along (door leaves' front ${plan.recessBackZ.toFixed(2)})`);
   note(`the building at (${frame.x.toFixed(1)}, ${frame.z.toFixed(1)}) leaning tan ${frame.leanTangent().toFixed(3)}; set ${library.baseSink.toFixed(3)} m along its up; skirt ${library.skirtDepth.toFixed(2)} m`);
 }
@@ -2471,6 +2572,8 @@ const child: RealChild = (() => {
   const extra: { update(frame: FrameContext): void }[] = [];
   let frames = 0;
   const step = (steer?: Steer): void => {
+    // A marching body left in the room is nobody's: out before she moves.
+    putMarcherAway();
     input.update();
     input.setNavigationSprint(false);
     steer?.(input);
@@ -2483,6 +2586,9 @@ const child: RealChild = (() => {
       library.update(context);
       world.npcs.update(context);
       for (const system of extra) system.update(context);
+      // The world stepped last, as `Game.tick` steps it: every moving solid
+      // (the owl, the secret shelf's leaf, the children) posed where it is drawn.
+      world.physics.step(CHILD_DT);
     });
     frames += 1;
   };
@@ -2669,7 +2775,7 @@ const pastHerSolid = (): PastHerSolid => ({ furthest: 0, frames: 0, bins: new Se
  */
 const owlCollider = (): { radius: number; top: number; x: number; z: number } | null => {
   const collider = library.solids.find((candidate) => candidate.what === 'the owl' && isMover(candidate.solid))?.solid;
-  const capsule = collider && isMover(collider) ? collider.colliders[0] : undefined;
+  const capsule = collider && isMover(collider) && collider.body.isEnabled() ? collider.colliders[0] : undefined;
   if (!capsule) return null;
   const at = capsule.translation();
   // flat-ok: the reading room is its own flat space, off the sphere; her capsule stands along +Y
@@ -5020,7 +5126,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   let landed: { nextIn: number; told: number } | null = null;
   const offCushionAt = kids.map(() => Number.NaN);
   let homeAt = Number.NaN;
-  /** The top over her perch, read off the collision world the first frame she sits there: her head, if her chair solid came with her. */
+  /** The top over her perch, read off the physics world the first frame she sits there: her head, her solid having flown with her. */
   let perchTopSat = Number.NaN;
   let prevFeet = new Vector3().copy(owl.feet);
   let flight: { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; k: number } | null = null;
@@ -5279,7 +5385,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
       `${landed === null ? ' — STORY TIME NEVER CAME BACK TO IDLE' : ''}`,
   );
   storyHeard = book;
-  const seen = fill(collision, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
+  const seen = fill(physics, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
   say(!reachedAt(seen, OX + desk.x, OZ + desk.z) && owl.atDesk, `back behind her desk, her middle is unreachable again (the fill from the arrival: ${seen.reached.size} cells)`);
   note(
     `STORY: '${book?.id ?? 'none'}'; phases ${Object.entries(phaseAt).map(([phase, at]) => `${phase} ${at.toFixed(1)} s`).join(', ')}; ` +
@@ -6913,7 +7019,7 @@ const POINT_PROBE = 0.05;
  *
  * `seal-den` walls the doorway up once the leaf has landed (the open fills go
  * red); `open-leaf-hollow` takes the open collider out once it has landed (the
- * open leaf's middle is reachable). `LIBRARY_CHECK_REMOVE='bookcase west-2'`
+ * open leaf's middle is reachable). `LIBRARY_CHECK_REMOVE='the secret shelf'`
  * is REACHABILITY's red above: the den reachable while shut.
  */
 console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swings open into the den, the shut collider holding to the last frame:');
@@ -7120,7 +7226,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
   const pullOffer = pullZone()?.actions?.().length ?? -1;
   say(pullOffer === 0, `open, the pull zone offers ${pullOffer} action(s): unselectable, so Selection's cached box for a book that has swung away is never consulted`);
   say(library.denOpen && library.denRoot.visible, `the Library says the den is open (${library.denOpen}) and draws it (${library.denRoot.visible})`);
-  const seen = fill(collision, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
+  const seen = fill(physics, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
   const keepOuts = libraryKeepOuts();
   const unreached = keepOuts.filter((spot) => !reachedAt(seen, OX + spot.x, OZ + spot.z));
   for (const spot of unreached.slice(0, 4)) say(false, `${spot.what} at (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}) is not reachable from the arrival with the leaf open`);
@@ -7134,7 +7240,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     reachedAt(seen, OX + shut.x, OZ + shut.z) && !reachedAt(seen, OX + open.x, OZ + open.z),
     `the fill reaches the case's old middle (${shut.x.toFixed(2)}, ${shut.z.toFixed(2)}) and not the open leaf's (${open.x.toFixed(2)}, ${open.z.toFixed(2)})`,
   );
-  const fromDen = fill(collision, OX + LIBRARY_DRAGON_STAND.x, OZ + LIBRARY_DRAGON_STAND.z);
+  const fromDen = fill(physics, OX + LIBRARY_DRAGON_STAND.x, OZ + LIBRARY_DRAGON_STAND.z);
   say(
     reachedAt(fromDen, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z) && reachedAt(fromDen, OX + LIBRARY_DOOR_X, OZ + LIBRARY_HALF_Z),
     `a fill seeded ${LIBRARY_DRAGON_STAND.what} reaches the arrival and the way out's centre: the den is enterable and leavable (${fromDen.reached.size} cells)`,
@@ -7155,7 +7261,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
       }
       for (const step of [0.05, PLAYER_LONGEST_STEP]) {
         marches += 1;
-        const end = march(collision, start, new Vector3(OX + open.x, 0, OZ + open.z), step, reachOut + 1);
+        const end = march(physics, start, new Vector3(OX + open.x, 0, OZ + open.z), step, reachOut + 1);
         deepest = Math.max(deepest, PLAYER_RADIUS - outsideBox(open, end.x - OX, end.z - OZ));
       }
     }
@@ -7216,7 +7322,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
         [new Vector3(OX - 12, 0, OZ + t * LIBRARY_INNER_Z), new Vector3(OX - 40, 0, OZ + t * LIBRARY_INNER_Z)],
         [new Vector3(OX + 12, 0, OZ + t * LIBRARY_INNER_Z), new Vector3(OX + 40, 0, OZ + t * LIBRARY_INNER_Z)],
       ] as const) {
-        const end = march(collision, from, to, PLAYER_LONGEST_STEP, 30);
+        const end = march(physics, from, to, PLAYER_LONGEST_STEP, 30);
         const lx = end.x - OX;
         const lz = end.z - OZ;
         const inRoom = Math.abs(lx) <= LIBRARY_HALF_X + 0.05 && Math.abs(lz) <= LIBRARY_HALF_Z + 0.05;
@@ -7428,7 +7534,7 @@ console.log('\nFRESH VISIT — out through the door and back in from the park, t
     library.playerIsInside && Math.hypot(at.x - LIBRARY_ARRIVAL.x, at.z - LIBRARY_ARRIVAL.z) < 0.01 && !leaf.open && leaf.angle === 0 && !library.denRoot.visible,
     `a sprint through the front door enters at the arrival (${at.x.toFixed(2)}, ${at.z.toFixed(2)}) with the leaf shut (angle ${leaf.angle}) and the den hidden (drawn: ${library.denRoot.visible})`,
   );
-  const sealed = fill(collision, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
+  const sealed = fill(physics, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
   const leaked = denSpots.filter((spot) => reachedAt(sealed, OX + spot.x, OZ + spot.z)).length;
   say(denSpots.length > 0 && leaked === 0, `and the den is sealed again: ${denSpots.length - leaked} of ${denSpots.length} den spots unreached from the arrival`);
 }
@@ -7834,7 +7940,7 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
         } else {
           body.body.place(from.x, from.y, from.z);
           for (let t = 0; t < out + 1; t += step) {
-            body.step(ux * step, uz * step, MAX_FRAME_DELTA, { gravity: 0 });
+            body.step(ux * step, uz * step, strideFrame(step), { gravity: 0 });
             deepest = Math.max(deepest, depth({ x: body.feet.x - OX, z: body.feet.z - OZ }));
           }
         }
@@ -8255,21 +8361,20 @@ console.log('\nHOUSEKEEPING:');
     library.screenLabels.includes(library.owl.bubble) && library.owl.bubble.identity.item === OWL_ZONE_ID && library.owl.bubble.identity.kind === 'actionFeedback',
     `the owl's bubble is among the room's labels, as '${library.owl.bubble.identity.kind}' for item '${library.owl.bubble.identity.item}' (so it is drawn over her chip, never under it)`,
   );
-  const owlSolid = library.solids.find((candidate) => candidate.what === 'the owl');
+  const owlSolid = owlCollider();
   note(
-    `the librarian's spot is a solid, not a keep-out: 'the owl' at (${LIBRARY_LIBRARIAN_SPOT.x}, ${LIBRARY_LIBRARIAN_SPOT.z}), ` +
-      `a disc of r ${owlSolid?.radius.toFixed(3) ?? '?'} with its top at ${owlSolid?.top.toFixed(3) ?? '?'} m — a jump off the desk's top (${libraryDeskSize().top.toFixed(2)} m) can land on her head`,
+    `the librarian's spot is a solid, not a keep-out: 'the owl' at (${owlSolid?.x.toFixed(2) ?? '?'}, ${owlSolid?.z.toFixed(2) ?? '?'}), ` +
+      `a capsule of r ${owlSolid?.radius.toFixed(3) ?? '?'} with its top at ${owlSolid?.top.toFixed(3) ?? '?'} m — a jump off the desk's top (${libraryDeskSize().top.toFixed(2)} m) can land on her head`,
   );
   say(
     library.denRoot.parent === library.roomRoot && !library.denRoot.visible,
     `the secret den is built in the reading room ('${library.denRoot.parent?.name ?? 'nowhere'}'), so it leaves the park's drawn reach with it, and is hidden while the shelf is shut`,
   );
+  note(`the secret den: ${library.denWalls.length} wall solids and a lintel solid (built: ${library.lintel.collider !== null}), each made from its drawing`);
   note(
-    `the secret den: ${library.denWalls.length} walls; the lintel's band from ${library.lintel.baseHeight.toFixed(2)} m over its doorway z ${(library.lintel.z1 - OZ).toFixed(2)}..${(library.lintel.z2 - OZ).toFixed(2)}`,
-  );
-  note(
-    `seed's library at (${library.frame.x.toFixed(1)}, ${library.frame.z.toFixed(1)}), ${library.solids.length} room solids, ` +
-      `${library.shellSolids.walls.length} ring walls, ${library.shellSolids.corners.length} corner squares, ${library.shellSolids.edges.length} plinth edges, ${library.shellSolids.columns.length} columns`,
+    `seed's library at (${library.frame.x.toFixed(1)}, ${library.frame.z.toFixed(1)}), ${library.solids.length} room solids (${library.solids.filter((solid) => isMover(solid.solid)).length} moving), ` +
+      `${library.footprints.length} footprints held clear of the stand spots, ${library.roomWalls.length} room walls; the building one drawn solid (built: ${library.exteriorSolid.collider !== null}) ` +
+      `and its skirt (built: ${library.skirtSolid.collider !== null}); unbuildable solids anywhere: ${physics.unbuildable.length}`,
   );
   note('the reading room is seed-independent, so one seed measures it; the exterior is walked on every seed by aChildWalksUpTheLibraryStepsAndIn');
 }
