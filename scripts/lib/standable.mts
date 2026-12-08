@@ -1,14 +1,20 @@
 /**
- * **What a check means by "she can stand here"**, in the one engine's terms —
- * so a flood, a sweep or a landing probe measures the rule `Player` obeys, not
- * an older picture of it.
+ * **What the rooms' reachability instruments mean by "a child can stand
+ * here"**, in the old engine's terms (`CollisionWorld`): the fill floods and
+ * the standable-top sweeps in `check:library` and `check:hotel`.
  *
- * Since the engine rework (HANDOFF-engine-solids.md) a solid is somewhere she
- * stands as well as something she bumps: a top within one step of her feet
- * (`BUILDING_STEP_UP`) is climbed exactly as a deck of that height is, and a
- * jump that carries her over any top within reach puts her on it
- * (`world/standing.ts`). A floor-level `isClearCircle` therefore says a
- * cushion on the story rug walls the rug off, when she simply steps onto it.
+ * Not her body's answer any more (#891): she stands on a `CharacterBody` in
+ * the physics world, and the clauses that drive her ask that world directly
+ * (`Physics.standsClear`, `floorBelow`, `groundBelow`). These instruments
+ * measure the rooms on the old engine, with controls built on it (bare
+ * `CollisionWorld`s with old walls), and move with it in phase 2, when
+ * `CollisionWorld` becomes the physics world — asked of physics today, their
+ * controls would be measuring an engine they cannot build in.
+ *
+ * A solid is somewhere to stand as well as something to bump: a top within
+ * one step of her feet (`BUILDING_STEP_UP`) is climbed as a deck of that
+ * height is (`world/standing.ts`'s old rule). A floor-level `isClearCircle`
+ * would say a cushion on the story rug walls the rug off.
  */
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../../src/world/Collision.ts';
@@ -30,7 +36,7 @@ export function walkableAt(collision: CollisionWorld, x: number, z: number, radi
 /**
  * Where her feet come to rest at `(x, z)` reached from `y`: the walk sampler's
  * ground or the top of a solid she is over, whichever is higher and within a
- * step — `Player.groundAt`'s own rule, through the one function it asks.
+ * step — the old rule (`world/standing.ts`'s `standingHeight`).
  */
 export function standingAt(
   collision: CollisionWorld,

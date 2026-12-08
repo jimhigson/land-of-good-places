@@ -1,12 +1,7 @@
-import type { CollisionWorld, WallCollider } from '../Collision';
-import type { MovingPlatform, WalkSurfaces } from '../building/surfaces';
 import type { PortalBand } from '../tapSpacing';
 import { BuildingFrame } from '../buildingFrame';
 import { libraryBookcaseSize } from '../../art/models/libraryAssets';
 import { END_HALF } from './props';
-import { libraryTopOver } from '../../art/models/libraryKit';
-import { PLAYER_RADIUS } from '../../core/constants';
-import { FOOT_HALF_WIDTH } from '../measuredTop';
 import {
   LIBRARY_DEN_DOOR_HALF,
   LIBRARY_DOOR_HALF,
@@ -29,18 +24,15 @@ import {
  * **The Library's two shells** — the pillared building in the park, and the
  * reading room behind its door.
  *
- * The reading room is a hotel room in shape (`reptileHouse/shell.ts` is the
- * nearest copy): one floor `Plate`, four walls per `wallRuns.ts` minus the
- * south doorway, each solid span one box and one `addWall`, the south and
- * east walls hidden — not shortened — so the fixed camera looks in.
+ * The reading room is a hotel room in shape (`roomShell.ts`): one floor slab,
+ * four walls per `wallRuns.ts` minus the south doorway, each span one drawn
+ * box, the south and east walls hidden — not shortened — so the fixed camera
+ * looks in.
  *
- * The exterior is the new part. The building leans with the planet like
- * everything else outdoors, so **everything about it is asked in its own
- * frame** ({@link LibraryFrame}): a collider is the world plan of a
- * building-local point at its foot, and the plinth's walkable top is found by
- * solving for the world height that lands on it — the castle's
- * `castleSurfaceY`, because a plumb sum once left the castle's walkable steps
- * hanging 1.5 m over its stone ones on seed 5.
+ * The exterior leans with the planet like everything else outdoors, so
+ * **everything about it is asked in its own frame** ({@link LibraryFrame}):
+ * a band is the world plan of a building-local point at its foot. Its solid
+ * is the drawn building itself (#891, `Library.ts`), leant with it.
  */
 
 // ---------------------------------------------------------------------------
@@ -54,308 +46,24 @@ import {
 export { BuildingFrame as LibraryFrame };
 
 /**
- * A walkable rectangle of the building — the portico's floor, the step — in
- * the building's own leaning frame.
- */
-class FramePlate implements MovingPlatform {
-  readonly surfaceY: number;
-  private readonly frame: BuildingFrame;
-  private readonly top: number;
-  private readonly halfX: number;
-  private readonly fromZ: number;
-  private readonly toZ: number;
-
-  constructor(frame: BuildingFrame, top: number, halfX: number, fromZ: number, toZ: number) {
-    this.frame = frame;
-    this.top = top;
-    this.halfX = halfX;
-    this.fromZ = fromZ;
-    this.toZ = toZ;
-    this.surfaceY = frame.toWorld(0, top, (fromZ + toZ) / 2).y;
-    this.reach = Math.hypot(halfX, Math.max(Math.abs(fromZ), Math.abs(toZ))) + 1;
-  }
-
-  private readonly reach: number;
-
-  private inside = (localX: number, localZ: number): boolean => Math.abs(localX) <= this.halfX && localZ >= this.fromZ && localZ <= this.toZ;
-
-  covers(x: number, z: number): boolean {
-    // Every walker in the park samples every platform every frame: a plan
-    // reject before the Newton solve, generous enough that the lean (well under
-    // a metre across a 12 m building) can never reject a point that is on it.
-    if (Math.hypot(x - this.frame.x, z - this.frame.z) > this.reach) return false;
-    return this.frame.surfaceY(x, z, this.top, this.inside) !== null;
-  }
-
-  surfaceYAt(x: number, z: number): number {
-    return this.frame.surfaceY(x, z, this.top, this.inside) ?? this.surfaceY;
-  }
-}
-
-/**
- * **The plinth's top and the bottom step, walkable** — the whole plinth, the
- * top step included (its tread is the plinth's own height), and the bottom
- * step in front of it. Not colliders: a 0.18 m riser with a `topIsAbsolute`
- * collider is a wall to feet on the floor (`clearsTop` forgives 0.15 m, not
- * 0.18), so the steps are surfaces she walks up, each riser well inside
- * `BUILDING_STEP_UP`. The cella's ring and the plinth's own edges keep her to
- * the portico and the steps.
+ * **What the old engine's exterior registered — now plain data** (#891).
  *
- * **The bottom step runs on in under the plinth.** Each plate asks whether it
- * covers a world column at its own height, and the building leans: a vertical
- * line meets the step's top and the plinth's top at local z values
- * `(plinthTop − stepTop) · tan(lean)` apart, so two plates that only meet at
- * the riser leave a sliver of ground under one lean and none under the other
- * (seed 1's library dropped a walker 0.34 m into the stone through 1.4 cm of
- * it). Overlapped by more than that sliver, the higher plate wins wherever it
- * covers (`WalkSurfaces.sample` takes the highest surface within a step) and
- * no column is left uncovered at any lean.
+ * The building is solid as drawn (`Library.ts`: one mesh solid of the whole
+ * exterior, and one of its skirt), so the cella's ring, its corner squares,
+ * the plinth's traced edges, the column feet and the roof strips are gone.
+ * This stays for one reader: the park's invariant
+ * `aChildWalksUpTheLibraryStepsAndIn` (`test/procgen/invariants.ts`) holds
+ * its walks up the steps `2 × edges[0].halfThickness` inside the plinth's
+ * drawn side edges, so `edges[0].halfThickness` is the figure the traced
+ * plinth edge had — {@link END_HALF}, 0.1 m — and nothing else.
  */
-export function registerLibrarySteps(surfaces: WalkSurfaces, frame: BuildingFrame, plan: LibraryExteriorPlan): void {
-  const sliver = (plan.plinthTop - plan.stepTop) * frame.leanTangent();
-  surfaces.addPlatform(new FramePlate(frame, plan.plinthTop, plan.plinthHalfX, plan.plinthBackZ, plan.stepBackZ));
-  surfaces.addPlatform(new FramePlate(frame, plan.stepTop, plan.plinthHalfX, plan.stepBackZ - sliver - STEP_UNDERLAP_MARGIN, plan.stepFrontZ));
-}
-
-/** How much further than the lean's sliver the bottom step runs on under the plinth. */
-const STEP_UNDERLAP_MARGIN = 0.05;
-
-/** The half-thickness of the cella's ring colliders. */
-const SHELL_HALF = 0.3;
-/**
- * The half-thickness of the thin capsules that square the ring's corners and
- * trace the plinth's edges — `props.ts`'s `END_HALF`, the park's own thinnest
- * collider's figure, so nothing here makes every mover sub-step finer.
- */
-const EDGE_HALF = END_HALF;
-
-/** What the exterior registered, in order — so a check can take one out and watch a clause go red. */
 export interface LibraryShellSolids {
-  /** The cella's ring: back, west, east, front west, front east, west jamb, east jamb, recess back. */
-  readonly walls: readonly WallCollider[];
-  /** The thin capsules squaring the ring's six outside corners (two each). */
-  readonly corners: readonly WallCollider[];
-  /** The plinth's own edges: east, back, west. */
-  readonly edges: readonly WallCollider[];
-  /** The six columns' feet. */
-  readonly columns: readonly number[];
+  /** One record: the plinth edge's old half-thickness, read by the park invariant. */
+  readonly edges: readonly { readonly halfThickness: number }[];
 }
 
-/**
- * **The exterior's collision**, every collider built from the measured shell
- * (`libraryKit.ts`'s plan):
- *
- * - **The cella: a closed ring with one hole in it.** The masonry's whole
- *   drawn extent — the side and front window sills stand proud of the wall
- *   faces at a child's chest, so the ring holds them too — as eight fat
- *   capsules whose outer faces are the drawn faces, the doorway's two jambs on
- *   its drawn opening and the recess's back wall on the door leaves' front
- *   (where a sprinting child stops while the iris closes). Everything inside
- *   the ring but the recess is sealed, so nobody can be in it; the recess is
- *   three walls round a doorway she walks into and back out of.
- * - **Its outside corners squared.** Capsules whose ends meet at a corner
- *   round it off by `half · (√2 − 1)` — 12 cm of drawn stone she could lean
- *   into at the back corners. A thin capsule along each face's last stretch,
- *   its outer face on the drawn face, leaves `EDGE_HALF · (√2 − 1)` (4 cm).
- * - **The six columns**, each its drawn round foot — the widest a column is
- *   anywhere a child can reach.
- * - **The plinth's sides and back.** The portico's open sides and the ledge
- *   round the cella stand 0.36 m of stone over ground the planet curves away
- *   from (and the waves rise and fall under), so a riser there can be more
- *   than she can step up — and the plate does not lift her past
- *   `BUILDING_STEP_UP`, so without a collider she walked on into the slab.
- *   A thin wall on each drawn edge, back corner to front step, to the stone's
- *   own top: a step where the riser is one, a side to bump or jump where it
- *   is not. Nothing marks it otherwise (PR #722).
- */
-export function registerLibraryShellCollision(collision: CollisionWorld, frame: BuildingFrame, plan: LibraryExteriorPlan): LibraryShellSolids {
-  // Every solid to its real top, in the building's own leaning frame
-  // (`LibraryFrame.topY`): the cella and its corners to the building's height,
-  // the plinth's edges to the plinth's top — a step where its riser is one,
-  // a side to bump where the ground falls away under it.
-  // A top at each end, so a long edge's top runs with the drawn stone rather
-  // than drifting off it along the sphere (`TopSlope`).
-  const add = (list: WallCollider[], x1: number, z1: number, x2: number, z2: number, half: number, height = plan.height): void => {
-    const a = frame.foot(x1, z1);
-    const b = frame.foot(x2, z2);
-    const topA = frame.topY(a.x, a.z, x1, z1, height);
-    const topB = frame.topY(b.x, b.z, x2, z2, height);
-    // An edge stands wholly on the stone (its outer face on the drawn edge)
-    // and to the stone's own top where it runs (`edgeRun`): a top to stand on
-    // like the plate beside it, and a riser to step up where it is a step
-    // high — nothing marks it otherwise (PR #722). Run at the plinth's height
-    // past the steps, it once stood her 0.18 m over the bottom tread.
-    const edge = height !== plan.height;
-    list.push(collision.kinded(edge ? 'library plinth edge' : 'library walls', () => collision.addWall(a.x, a.z, b.x, b.z, half, topA, false, true, -Infinity, false, Number.NaN, topB)));
-  };
-  const H = SHELL_HALF;
-  const t = EDGE_HALF;
-  const cx = plan.cellaHalfX;
-  const bz = plan.cellaBackZ;
-  const fz = plan.cellaFrontZ;
-  const dh = plan.doorHalf;
-  const rz = plan.recessBackZ;
-
-  const walls: WallCollider[] = [];
-  add(walls, -cx + H, bz + H, cx - H, bz + H, H);
-  add(walls, -cx + H, bz + H, -cx + H, fz - H, H);
-  add(walls, cx - H, bz + H, cx - H, fz - H, H);
-  add(walls, -cx + H, fz - H, -dh - H, fz - H, H);
-  add(walls, dh + H, fz - H, cx - H, fz - H, H);
-  add(walls, -dh - H, rz, -dh - H, fz - H, H);
-  add(walls, dh + H, rz, dh + H, fz - H, H);
-  add(walls, -dh - H, rz - H, dh + H, rz - H, H);
-
-  // The outside corners: each drawn corner (x, z) with the directions its two
-  // faces run back along, into the masonry.
-  const corners: WallCollider[] = [];
-  const outside: readonly (readonly [number, number, number, number])[] = [
-    [-cx, bz, 1, 1],
-    [cx, bz, -1, 1],
-    [-cx, fz, 1, -1],
-    [cx, fz, -1, -1],
-    // The doorway's mouth: the wings' corners either side of the recess.
-    [-dh, fz, -1, -1],
-    [dh, fz, 1, -1],
-  ];
-  for (const [x, z, inX, inZ] of outside) {
-    const ix = x + inX * t;
-    const iz = z + inZ * t;
-    add(corners, ix, iz, ix + inX * H, iz, t);
-    add(corners, ix, iz, ix, iz + inZ * H, t);
-  }
-
-  const edges: WallCollider[] = [];
-  const px = plan.plinthHalfX - t;
-  // In pieces no longer than `EDGE_PIECE`: a top runs straight between its
-  // two ends, and the drawn stone is flat in the building's frame, which on
-  // the sphere bows under that straight line — by L²/8R, 0.16 m along the
-  // 17 m back edge, where she stood over the drawn plinth (seeds 2, 3, 7, 9, 13
-  // and 14). Two metres is under 3 mm.
-  //
-  // **And where the ledge behind an edge has no room for her, the edge is the
-  // foot of the wall.** Round the cella the plinth stands out past the ring's
-  // outer faces by 0.62 m at the sides and 0.6 m at the back, and her body is
-  // 0.62 m round her centre: over the ledge her centre is nearer the wall
-  // than her radius everywhere, so nothing can ever lift her onto it. As a
-  // stone-high edge it let her body in anyway, wherever her feet came within
-  // `JUMP_CLEARANCE_GRACE` of its top — a hillside rising to the stone, or a
-  // jump — and the moment the ground fell away under her she was deep in
-  // stone she could see, escorted out slower than she walked back in: on
-  // #792's seed 5, whose west side stands 0.2 m proud, she walked its whole
-  // length with her body 0.6 m into the plinth. For a body her size there is
-  // no ledge there, so its edge stands to the ring's own top, and its top is
-  // nowhere to land (`toppedNarrow`). Beside the portico the ledge is the
-  // portico's floor, and its edge stays the stone's.
-  const ledgeHolds = (width: number): boolean => width - PLAYER_RADIUS >= 2 * FOOT_HALF_WIDTH;
-  const sideHolds = ledgeHolds(plan.plinthHalfX - plan.cellaHalfX);
-  const backHolds = ledgeHolds(plan.cellaBackZ - plan.plinthBackZ);
-  const addPieces = (x1: number, z1: number, x2: number, z2: number, height: number, holds = true): void => {
-    const pieces = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / EDGE_PIECE));
-    for (let i = 0; i < pieces; i += 1) {
-      const u0 = i / pieces;
-      const u1 = (i + 1) / pieces;
-      const piece = (top: number) => (): void => add(edges, x1 + (x2 - x1) * u0, z1 + (z2 - z1) * u0, x1 + (x2 - x1) * u1, z1 + (z2 - z1) * u1, t, top);
-      if (holds) piece(height)();
-      else collision.toppedNarrow(0, piece(plan.height));
-    }
-  };
-  // Each side, back to front, in runs of one drawn height: the plinth, then
-  // each tread of the steps down to the path (`edgeRun`) — the plinth's run
-  // split where the cella's front ends and the portico begins.
-  for (const x of [px, -px]) {
-    for (const run of edgeRuns(x, plan.plinthBackZ + t, plan.stepFrontZ - t)) {
-      if (run.fromZ < plan.cellaFrontZ && plan.cellaFrontZ < run.toZ) {
-        addPieces(x, run.fromZ, x, plan.cellaFrontZ, run.top, sideHolds);
-        addPieces(x, plan.cellaFrontZ, x, run.toZ, run.top);
-      } else addPieces(x, run.fromZ, x, run.toZ, run.top, sideHolds || run.fromZ >= plan.cellaFrontZ);
-    }
-  }
-  addPieces(px, plan.plinthBackZ + t, -px, plan.plinthBackZ + t, plan.plinthTop, backHolds);
-
-  const columns = plan.columns.map((column) => {
-    const at = frame.foot(column.x, column.z);
-    const top = frame.topY(at.x, at.z, column.x, column.z, plan.height);
-    return collision.kinded('library column', () => collision.addCircle(at.x, at.z, column.radius, top, false, true));
-  });
-  return { walls, corners, edges, columns };
-}
-
-/** How finely a plinth edge is walked to find where the drawn stone steps down. */
-const EDGE_RUN_STEP = 0.02;
-/** The longest piece a plinth edge is built of, so its straight top stays on the drawn stone (see `registerLibraryShellCollision`). */
-const EDGE_PIECE = 2;
-
-/**
- * **A plinth edge in runs of one drawn height** — along `x` from `fromZ` to
- * `toZ`, the stone's own top under it (`libraryTopOver`, a ray down the kit),
- * split at each riser: the plinth's top, then each tread of the steps.
- */
-function edgeRuns(x: number, fromZ: number, toZ: number): { readonly fromZ: number; readonly toZ: number; readonly top: number }[] {
-  const runs: { fromZ: number; toZ: number; top: number }[] = [];
-  const count = Math.max(1, Math.ceil((toZ - fromZ) / EDGE_RUN_STEP));
-  for (let i = 0; i <= count; i += 1) {
-    const z = fromZ + ((toZ - fromZ) * i) / count;
-    const top = libraryTopOver(['shell-plinth', 'shell-steps'], x, z);
-    if (top === null) continue;
-    const last = runs[runs.length - 1];
-    if (last && Math.abs(last.top - top) < 0.005) last.toZ = z;
-    else {
-      // A riser: split halfway between the two heights' samples.
-      if (last) last.toZ = (last.toZ + z) / 2;
-      runs.push({ fromZ: last ? last.toZ : z, toZ: z, top });
-    }
-  }
-  return runs.filter((run) => run.toZ - run.fromZ > 1e-3);
-}
-
-/** The library roof's strips: about this wide across the cella, and this long front to back, so each top lies on the roof's slope. */
-const ROOF_STRIP = 1;
-const ROOF_PIECE = 2;
-
-/**
- * **The roof the park sees is somewhere to stand.**
- *
- * The cella's walls seal its inside, and once they stood to `Infinity`; with
- * real tops (17 Oct 2026) the jet pack flies over them — 9.5 m against its
- * 12 m — and the roof over the cella had no solid, so she fell through the
- * slates into a room walled in on every side. Strips across the cella, inside
- * its walls' inner faces, each banded from the walls' top to the roof drawn
- * over it (`libraryTopOver`, a ray down the kit's own geometry), one height
- * at each end of a piece: the attic between the walls and the roof is solid,
- * so the room under it is sealed from above, and she stands on the slates.
- * Banded, so no route lattice stamps them, and the door's recess keeps its
- * air: the strips start at the walls' top, nine metres over its floor.
- */
-export function registerLibraryRoofCollision(collision: CollisionWorld, frame: BuildingFrame, plan: LibraryExteriorPlan): void {
-  const H = SHELL_HALF;
-  const minX = -plan.cellaHalfX + 2 * H;
-  const maxX = plan.cellaHalfX - 2 * H;
-  const minZ = plan.cellaBackZ + 2 * H;
-  const maxZ = plan.cellaFrontZ - 2 * H;
-  const strips = Math.max(1, Math.round((maxX - minX) / ROOF_STRIP));
-  const half = (maxX - minX) / strips / 2;
-  // A capsule's round ends inside the walls' inner faces.
-  const z0 = minZ + half;
-  const z1 = maxZ - half;
-  const pieces = Math.max(1, Math.round((z1 - z0) / ROOF_PIECE));
-  const roofOver = (x: number, z: number): number => Math.max(plan.height, libraryTopOver(['shell-roof'], x, z) ?? plan.height);
-  collision.kinded('library roof', () => {
-    for (let i = 0; i < strips; i += 1) {
-      const x = minX + (2 * i + 1) * half;
-      for (let k = 0; k < pieces; k += 1) {
-        const za = z0 + ((z1 - z0) * k) / pieces;
-        const zb = z0 + ((z1 - z0) * (k + 1)) / pieces;
-        const a = frame.foot(x, za);
-        const b = frame.foot(x, zb);
-        const topA = frame.topY(a.x, a.z, x, za, roofOver(x, za));
-        const topB = frame.topY(b.x, b.z, x, zb, roofOver(x, zb));
-        const base = Math.min(frame.topY(a.x, a.z, x, za, plan.height), frame.topY(b.x, b.z, x, zb, plan.height));
-        collision.addWall(a.x, a.z, b.x, b.z, half, topA, false, true, base, false, Number.NaN, topB);
-      }
-    }
-  });
-}
+/** {@link LibraryShellSolids}, the one value it ever has. */
+export const LIBRARY_SHELL_SOLIDS: LibraryShellSolids = { edges: [{ halfThickness: END_HALF }] };
 
 /**
  * The front door's walk-through band, from just out of the door leaves to past

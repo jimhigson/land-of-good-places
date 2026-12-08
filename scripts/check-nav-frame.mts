@@ -7,6 +7,7 @@
  * pnpm run check:nav-frame
  * NAV_FRAME_MUTATE=sync pnpm run check:nav-frame       # her navigator, companions and crowd plan whole, as before: must go red
  * NAV_FRAME_MUTATE=deadline pnpm run check:nav-frame   # the scheduler ignores its deadline: must go red
+ * NAV_FRAME_MUTATE=window pnpm run check:nav-frame     # every put-down floods a window lattice, as before #891: must go red
  * ```
  *
  * **Where CI runs it:** behind `check:nav-spaces` (`check:shard-6`), as
@@ -61,10 +62,10 @@
  * cost. `v8.GCProfiler`, started round each call, says what the call paid for
  * collections; that is subtracted, and reported on every run.
  *
- * **The put-down rule's windows are timed apart**: `NavGrid.around` lattices
- * (`world/dismount.ts`), laid whole when she is set down (a door, a wedge
- * rescue). Not a route for a tap or a plan; reported on every run as what this
- * check does not cover.
+ * **The put-down lays no lattice** (#891): it asks the physics where her body
+ * fits (`world/dismount.ts`), so a window lattice (`NavGrid.around`, which the
+ * put-down once flooded whole when she was set down) would be a route-finding
+ * cost nothing here budgets. Any is timed apart, and asserted to be none.
  *
  * ## What is asserted
  *
@@ -187,19 +188,20 @@
  */
 import './headless-canvas.mjs';
 import v8 from 'node:v8';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NAV_WARM_BUDGET_MS, NavGrid, TOP_REFERENCE } from '../src/world/NavGrid.ts';
 import { RouteScheduler, type RouteRequest } from '../src/world/routeScheduler.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
-import { Player } from '../src/entities/Player.ts';
+import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
 import { TapNavigator } from '../src/entities/TapNavigator.ts';
 import { FrameStrides } from '../src/entities/frameStrides.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { doorwayTapTarget } from '../src/entities/doorwayTap.ts';
 import { castleEntranceBand } from '../src/world/building/Building.ts';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../src/world/building/layout.ts';
-import { BUILDING_HALF_Z } from '../src/core/constants.ts';
+import { BUILDING_HALF_Z, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { upFor } from '../src/world/up.ts';
 import { ARRIVAL_KID_COUNT } from '../src/world/entrance/ArrivalSequence.ts';
 import { CASTLE_MALL } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
@@ -213,8 +215,8 @@ import type { FrameContext } from '../src/core/types.ts';
 import type { TapPoint } from '../src/core/input/PointerControls.ts';
 
 const MUTATE = process.env['NAV_FRAME_MUTATE'] ?? '';
-if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline') {
-  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync' and 'deadline'`);
+if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline' && MUTATE !== 'window') {
+  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync', 'deadline' and 'window'`);
 }
 
 /** The most CPU one frame may spend finding its way: see the header. */
@@ -250,11 +252,10 @@ let frameWallMs = 0;
 /** This frame's route-finding, by method and lattice size — for the worst frames' report. */
 let frameParts: string[] = [];
 /**
- * The put-down rule's lattices (`world/dismount.ts`, `NavGrid.around`) — a
- * small window flooded when the game sets her down (every change of space, a
- * wedge rescue). Not a route for a tap or a plan, and not this check's to
- * hold to the route budget: timed apart and reported on every run, so the
- * cover this check does not give is said out loud.
+ * Window lattices (`NavGrid.around`) — what the put-down once flooded whole
+ * every time the game set her down. Since #891 it asks the physics instead
+ * (`world/dismount.ts`), so there should be none: timed apart from the
+ * frames, and asserted to be none at the end.
  */
 let windowCpuUs = 0;
 let worstWindowMs = 0;
@@ -406,6 +407,21 @@ if (world.entrance.arrival !== null || player.riding) {
       `riding ${player.rideHolder?.holding ?? 'nothing'}): every tap below would be walked from wherever it puts her`,
   );
 }
+// `window`: every put-down floods a window of her lattice round the spot
+// first, as the rule did before #891 (`NavGrid.around`, 8 cells each way) —
+// the window clause below must see it.
+if (MUTATE === 'window') {
+  const own = player as unknown as { putDown: (spot: { x: number; y: number; z: number }) => unknown };
+  const real = own.putDown.bind(player);
+  own.putDown = (spot) => {
+    const sample = player.groundSampler;
+    if (sample) {
+      const window = NavGrid.around(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, () => world.routeConnectors(), (x, z) => world.routeBridgeCovers(x, z), spot.x, spot.z, 8, true);
+      window.canStandAt(spot.x, spot.z, spot.y, sample);
+    }
+    return real(spot);
+  };
+}
 quietly(() => player.teleport(2, 6));
 
 const herGrid = playerNavGrid(world);
@@ -500,6 +516,9 @@ const frame = (between?: () => void, during?: () => void): void => {
   quietly(() => world.update(context));
   quietly(() => strides.step(context, navigator, player, parade));
   quietly(() => parade.update(context));
+  // And the physics catches up, as `Game.tick` ends every frame: every mover
+  // has moved, so the world steps once and her body settles where it is.
+  world.physics.step(DT);
   // Through a door: what `Game`'s `InteriorControls` do on the change of
   // space, which the harness's inert ones do not — drop the walk (`cancelWalk`)
   // and put the camera on her (`snapCamera`).
@@ -519,6 +538,8 @@ interface TapTrace {
   readonly what: string;
   readonly metres: number;
   setOff: number;
+  /** When she set off late: what was round her body the frame after the tap (the physics' own names). */
+  held?: string;
   routed: number;
 }
 const taps: TapTrace[] = [];
@@ -536,11 +557,33 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
   frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z));
   for (let i = 1; i <= Math.ceil(seconds / DT); i += 1) {
     if (trace.setOff < 0 && Math.hypot(player.position.x - fromX, player.position.z - fromZ) > 1e-3) trace.setOff = i;
+    if (trace.setOff < 0 && i === SET_OFF_FRAMES + 1) trace.held = roundHer();
     if (trace.routed < 0 && !navigator.routePending) trace.routed = i;
     if (!navigator.isNavigating && i > 1) break;
     frame();
   }
   return trace;
+};
+
+/** Every solid within 5 cm of her body where she stands, by name, her own collider aside. */
+const roundHer = (): string => {
+  const physics = world.physics;
+  const body = (player as unknown as { body: { collider: { handle: number } } }).body;
+  const p = player.position;
+  const up = upFor(p.x, p.y, p.z, new Vector3());
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+  const half = PLAYER_PUT_DOWN.height / 2;
+  const names = new Set<string>();
+  physics.world.intersectionsWithShape(
+    { x: p.x + up.x * half, y: p.y + up.y * half, z: p.z + up.z * half },
+    { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+    new physics.R.Capsule(Math.max(0, half - PLAYER_PUT_DOWN.radius), PLAYER_PUT_DOWN.radius + 0.05),
+    (collider) => {
+      if (collider.handle !== body.collider.handle) names.add(physics.infoOf(collider)?.what ?? 'a solid');
+      return true;
+    },
+  );
+  return [...names].join(', ') || 'nothing';
 };
 
 const relativeTap = (what: string, dx: number, dz: number, seconds?: number): TapTrace =>
@@ -715,13 +758,14 @@ say(
   `after her first lattice: ${sliceBuilt} lattice(s) laid in slices, ${oneTaskBuilds} laid whole in one task${oneTaskWhat.length ? ` (${oneTaskWhat.join(', ')})` : ''}, ` +
     `${forced} half-laid one finished in one go — must be 0 and 0, with at least 1 sliced`,
 );
-note(
-  `NOT asserted: the put-down rule's windows (world/dismount.ts) — ${windowCalls} call(s), ${(windowCpuUs / 1000).toFixed(1)} ms in all, ` +
-    `worst ${worstWindowMs.toFixed(2)} ms in one call; each is laid whole when she is set down (a door, a wedge rescue). Not route search; not this check's.`,
+say(
+  windowCalls === 0,
+  `the put-down laid no lattice: ${windowCalls} window call(s) (\`NavGrid.around\`), ${(windowCpuUs / 1000).toFixed(1)} ms in all, ` +
+    `worst ${worstWindowMs.toFixed(2)} ms — it asks the physics where her body fits (world/dismount.ts), so must be 0`,
 );
 
 const late = taps.filter((t) => t.setOff < 0 || t.setOff > SET_OFF_FRAMES);
-say(late.length === 0, `she set off within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff}`).join(', ')}` : ''}`);
+say(late.length === 0, `she set off within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff} (round her then: ${t.held ?? 'not asked'})`).join(', ')}` : ''}`);
 note(`taps — frames until she moved / until her route landed: ${taps.map((t) => `${t.what} (${t.metres.toFixed(0)} m) ${t.setOff}/${t.routed}`).join('; ')}`);
 
 // ------------------------------------------------------------------ the shelf

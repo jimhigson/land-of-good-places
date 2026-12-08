@@ -420,7 +420,7 @@ export class StoryCamera {
 
   constructor(library: StoryCameraLibrary, collision: CollisionWorld, camera: IsoCamera, player: StoryCameraPlayer) {
     this.library = library;
-    this.director = new ExhibitCamera({ hall: library.roomRoot, collision, camera, seeThrough: [], room: LIBRARY_SHOT_ROOM });
+    this.director = new ExhibitCamera({ hall: library.roomRoot, physics: collision.physics, camera, seeThrough: [], room: LIBRARY_SHOT_ROOM });
     this.her = { position: player.position, facing: player.facing, riding: false, group: player.group, topHeight: player.topHeight };
   }
 

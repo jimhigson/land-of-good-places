@@ -5,7 +5,7 @@ import { BUILDING_STEP_UP } from '../../core/constants';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { gameStore } from '../../state';
 import type { Player } from '../../entities/Player';
-import type { BoxCollider, CollisionWorld, WallCollider } from '../Collision';
+import type { Mover, Physics } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
 import type { SpeechBubble } from '../../ui/SpeechBubble';
 import { OWL_ZONE_ID } from './roomIds';
@@ -43,28 +43,25 @@ import { LIBRARY_BOOKCASES, LIBRARY_FLOOR_Y, LIBRARY_FURNITURE, LIBRARY_LIBRARIA
  *
  * ## Solid, wherever she is drawn — and never moved into anybody
  *
- * Anything drawn is solid. **At her desk** her solid is a filled disc of her
- * measured plan reach, head and glasses included, across every pose she holds
- * standing there ({@link radius}, {@link standingReach} on the built model —
- * never typed), registered through `props.wall(spot, spot, …)` as a
- * zero-length capsule: the one round solid `CollisionWorld` can take out and
- * put back as the same object. `LIBRARY_LIBRARIAN_SPOT` therefore left
- * `libraryStandSpots()`: it is a place a child bumps into now, not one she
- * must be able to stand on.
+ * Anything drawn is solid. **She is one solid that moves with her** (#891,
+ * {@link LibraryOwl.solid}, `Physics.movingCapsule`): a capsule her size —
+ * her measured plan reach, head and glasses included, across every pose she
+ * holds standing ({@link radius}, {@link standingReach} on the built model,
+ * never typed), and her head at the top of a breath ({@link top},
+ * {@link owlTop}) — posed by her drawn root wherever she is: behind her desk,
+ * on the wing, perched on the story chair. Like every character's, it is never
+ * taken out. `LIBRARY_LIBRARIAN_SPOT` left `libraryStandSpots()`: it is a
+ * place a child bumps into, not one she must be able to stand on, and her
+ * footprint there (`props.wall(spot, spot, …)`, a disc of {@link radius}) is
+ * held clear of every stand spot like any piece of furniture.
  *
- * **Everywhere else she is one body that moves with her** ({@link body},
- * `CollisionWorld.addMovingBox` — the train's kind of solid), its base at her
- * feet and its top her head, in the shape she is there: low over her desk,
- * her desk's disc; low over the story chair and perched on it, her drawn
- * outline as a box ({@link perchShape}), which stands inside the chair's
- * front ({@link OWL_PERCH_BACK}); in the air with her wings open, a disc of
- * her reach at their widest beat ({@link flightReach}). She flies straight up,
- * across and straight down ({@link owlFlightPose}), turning only at the top,
- * her wings folded while she is low ({@link owlWingOpening}) — so whenever
- * she is low she is over the spot she stands on and no wider than her solid
- * there. Each top is her head at the top of a breath ({@link owlTop}), like
- * every solid's real top since PR #722: a jump that reaches it lands on it —
- * physics, not a flag.
+ * Her shape on the wing — a disc of her reach at its widest beat
+ * ({@link flightReach}), her drawn outline perched ({@link perchShape}),
+ * which stands inside the chair's front ({@link OWL_PERCH_BACK}) — is what she
+ * asks before every step (below). She flies straight up, across and straight
+ * down ({@link owlFlightPose}), turning only at the top, her wings folded
+ * while she is low ({@link owlWingOpening}) — so whenever she is low she is
+ * over the spot she stands on and no wider than she is there.
  *
  * And **like the train, she waits for anybody in her way**: before each step
  * of a flight she asks whether her body there would touch the child, the
@@ -113,9 +110,8 @@ import { LIBRARY_BOOKCASES, LIBRARY_FLOOR_Y, LIBRARY_FURNITURE, LIBRARY_LIBRARIA
  * `storyTime.ts` flies her to the story chair and back ({@link flyTo}): up,
  * across in a straight line over the stacks at her measured cruise, and down
  * ({@link owlFlightPose}, pure, so `check:library`'s FLIGHT measures the very
- * path she flies — a wait only pauses her on it). Her desk capsule goes as she
- * leaves her desk and her body takes over; landed home, it hands back; landed
- * on the chair, it stays, her solid there. She perches on the chair's seat
+ * path she flies — a wait only pauses her on it). Her solid flies with her,
+ * and is her solid on the chair while she reads. She perches on the chair's seat
  * ({@link owlPerch}), `OWL_PERCH_BACK` into it.
  */
 export { OWL_ZONE_ID };
@@ -387,8 +383,8 @@ export function owlTop(handle: OwlHandle): number {
  * **A plan shape of her solid, in her own frame**: a box (`halfX` across her,
  * `halfZ` front to back) round its middle `(offX, offZ)`, thickened by
  * `rounding` — a disc is no box and a rounding; her drawn outline at rest, a
- * box and no rounding. `CollisionWorld.moveBox` takes its extents
- * (`MovingShape`); the middle is carried round her by her yaw.
+ * box and no rounding — what {@link LibraryOwl}'s `wouldTouch` asks of each
+ * step; the middle is carried round her by her yaw.
  */
 export interface OwlShape {
   readonly halfX: number;
@@ -544,35 +540,23 @@ export class LibraryOwl {
    */
   readonly radius: number;
   /**
-   * Her solid at the desk: a zero-length capsule (a filled disc of
-   * {@link radius}, top {@link top}) registered as `'the owl'`.
-   * Story time (plan Step 9) takes it out as she leaves the ground and puts the
-   * same object back as she lands (`props.detach` / `props.attach`).
+   * **Her solid** (#891): a capsule of {@link radius}, {@link top} tall, posed
+   * by her drawn root at every physics step — at her desk, on the wing, on the
+   * story chair (`Physics.movingCapsule`). Never taken out.
    */
-  readonly capsule: WallCollider;
+  readonly solid: Mover;
   /** Her drawn top at her tallest breath ({@link owlTop}), over her feet: the top of every solid of hers. */
   readonly top: number;
   /** Her drawn outline perched, in her own frame ({@link perchShape}): her body's shape on the story chair. */
   readonly perchBox: OwlShape;
-  /** Her plan reach on the wing ({@link flightReach}): the radius of {@link body} while her wings are open. */
+  /** Her plan reach on the wing ({@link flightReach}): her shape's radius, asked before each step, while her wings are open. */
   readonly flightRadius: number;
-  /**
-   * **Her solid everywhere but her desk**: one moving body
-   * (`CollisionWorld.addMovingBox`), its base at her feet and its top at her
-   * head, moved with her every frame of a flight, in the shape she is there
-   * ({@link shapeAt}) — her desk's disc or the chair's box low over each, a disc
-   * of {@link flightRadius} with her wings open — and, landed on the story chair,
-   * her solid there, in the shape of {@link perchBox}. Out of the world while
-   * she stands at her desk, where {@link capsule} is her solid.
-   */
-  readonly body: BoxCollider;
   /** Her speech bubble — `actionFeedback` for {@link OWL_ZONE_ID}, so it outranks her own chip (`Library.ts`'s `createOwlBubble`). */
   readonly bubble: SpeechBubble;
   /** Where she stands: `LIBRARY_LIBRARIAN_SPOT`, room-local, with her facing. */
   readonly spot: StandSpot = LIBRARY_LIBRARIAN_SPOT;
 
   private readonly roomRoot: Group;
-  private readonly collision: CollisionWorld;
   private readonly bystanders: OwlBystanders;
   private readonly controls: InteriorControls;
   private readonly shelfBooks: readonly FurnishedShelfBook[];
@@ -605,23 +589,18 @@ export class LibraryOwl {
   /** On the story chair, reading. */
   private perchedFlag = false;
   private flight: Flight | null = null;
-  /** Her desk capsule is in the world: she is standing behind her desk, not about to leave it. */
-  private deskSolidIn = true;
-  /** Her moving body is in the world: she is on the wing, or perched on the story chair. */
-  private bodyIn = false;
   /** Scratch for her body's shape at the step being asked about. */
   private readonly shapeScratch = { halfX: 0, halfZ: 0, rounding: 0, offX: 0, offZ: 0 };
   /** How long she has waited, this flight, for somebody to get out of her way (seconds). */
   private waitedSeconds = 0;
   /** Who she is waiting for this frame, or '' — the bystander her next step would have touched. */
   private waitingForWhat = '';
-  private readonly props: LibraryProps;
   private readonly pose: RoomPoint = { x: 0, y: 0, z: 0 };
 
   constructor(
     roomRoot: Group,
     props: LibraryProps,
-    collision: CollisionWorld,
+    physics: Physics,
     shelfBooks: readonly FurnishedShelfBook[],
     controls: InteriorControls,
     bystanders: OwlBystanders,
@@ -630,8 +609,6 @@ export class LibraryOwl {
     this.roomRoot = roomRoot;
     this.controls = controls;
     this.shelfBooks = shelfBooks;
-    this.props = props;
-    this.collision = collision;
     this.bystanders = bystanders;
 
     this.handle = createLibraryOwl();
@@ -643,24 +620,15 @@ export class LibraryOwl {
     this.handle.root.position.set(this.spot.x, 0, this.spot.z);
     this.handle.root.rotation.y = (this.spot.facing * Math.PI) / 180;
     roomRoot.add(this.handle.root);
-    this.capsule = props.wall('the owl', this.spot, this.spot, this.radius, this.top);
-    // Her body: registered once, out of the world until she leaves her desk (`updateFlight`).
-    this.body = collision.addMovingBox(
-      LIBRARY_ORIGIN_X + this.spot.x,
-      LIBRARY_ORIGIN_Z + this.spot.z,
-      0,
-      0,
-      0,
-      LIBRARY_FLOOR_Y + this.top,
-      LIBRARY_FLOOR_Y,
-      this.flightRadius,
-    );
-    collision.removeBox(this.body);
+    // Her footprint at her desk, held clear of every stand spot.
+    props.wall('the owl', this.spot, this.spot, this.radius, this.top);
     // On the physics world (#891) she is a character like the children and
     // the pets: a capsule her size, posed by her drawn root wherever she is —
     // at her desk, on the wing, perched on the story chair
     // (`Physics.movingCapsule`). One solid, never taken out.
-    collision.physics.movingCapsule(this.handle.root, this.radius, this.top, 'the owl');
+    this.solid = physics.movingCapsule(this.handle.root, this.radius, this.top, 'the owl');
+    // On the room's list of solids with everything else in it, so a check can find her by name.
+    props.solids.push({ what: 'the owl', solid: this.solid });
 
     // Made by the Library, which loads with the park, so the label manager has
     // it from the start (`Library.ts`'s `createOwlBubble`); hung in the room here.
@@ -712,7 +680,7 @@ export class LibraryOwl {
     return this.flight !== null;
   }
 
-  /** Off the ground, her moving body carrying her solid ({@link body}) — from the frame she leaves her capsule to the frame she lands. */
+  /** Off the ground — from the frame she takes off to the frame she lands. */
   get airborne(): boolean {
     return this.flight !== null && this.flight.leftGround;
   }
@@ -822,9 +790,8 @@ export class LibraryOwl {
   /**
    * **Off she flies** — to the story chair ({@link owlPerch}), or home to her
    * desk (`home`). From wherever she is: her desk, the chair, or mid-flight
-   * (she turns round where she is). The capsule she stands in stays until she
-   * leaves the ground, which is the first frame her moving body would touch
-   * nobody ({@link updateFlight}).
+   * (she turns round where she is). She leaves the ground on the first frame
+   * her next step would touch nobody ({@link updateFlight}).
    */
   flyTo(home: boolean): void {
     const root = this.handle.root;
@@ -844,7 +811,7 @@ export class LibraryOwl {
     this.flight = { from, to, startYaw: root.rotation.y, landYaw, travelYaw, t: 0, home, fromShape, toShape, leftGround: false };
   }
 
-  /** Her desk solid's shape, as her body has it low over her desk: a disc of {@link radius}. */
+  /** Her shape low over her desk: a disc of {@link radius}. */
   private get deskShape(): OwlShape {
     return { halfX: 0, halfZ: 0, rounding: this.radius, offX: 0, offZ: 0 };
   }
@@ -856,9 +823,9 @@ export class LibraryOwl {
 
   /**
    * **Back behind her desk at once** — story time abandoned, or the child
-   * gone: no flight, no perch, her desk solid back and every other solid of
-   * hers out. Only ever with the child out of the room (`leave`), so there is
-   * nobody it could come down on.
+   * gone: no flight, no perch, her solid behind her desk at the next step.
+   * Only ever with the child out of the room (`leave`), so there is nobody it
+   * could come down on.
    */
   snapHome(): void {
     const root = this.handle.root;
@@ -870,10 +837,6 @@ export class LibraryOwl {
     this.handle.wingR.rotation.z = 0;
     this.atDeskFlag = true;
     this.waitingForWhat = '';
-    this.collision.removeBox(this.body);
-    this.bodyIn = false;
-    this.props.attach([this.capsule]);
-    this.deskSolidIn = true;
     this.anchorBubble();
   }
 
@@ -1117,12 +1080,9 @@ export class LibraryOwl {
    * **One frame of a flight** — the next step along {@link owlFlightPose},
    * **taken only if her body there would touch nobody** ({@link wouldTouch});
    * otherwise she waits where she is this frame, and asks again the next. The
-   * first step she takes is her take-off: from her desk, its capsule goes and
-   * her moving body ({@link body}) takes over; from the story chair, the body
-   * that was her solid there flies on. Every step moves the body with her, in
-   * the shape she is at it ({@link shapeAt}); the last is her landing: at her
-   * desk the body hands back to its capsule (the same disc), on the chair it
-   * stays, her solid there.
+   * first step she takes is her take-off, and the last her landing; her solid
+   * ({@link solid}) is posed by her drawn root at every physics step, so it
+   * flies with her.
    *
    * She turns between her facing and the way she travels only at the top of
    * the flight ({@link yawAt}), so she rises and comes down without turning,
@@ -1142,21 +1102,10 @@ export class LibraryOwl {
       this.waitedSeconds += dt;
     } else {
       this.waitingForWhat = '';
-      if (!flight.leftGround) {
-        flight.leftGround = true;
-        if (this.deskSolidIn) {
-          this.props.detach([this.capsule]);
-          this.deskSolidIn = false;
-        }
-        if (!this.bodyIn) {
-          this.collision.restoreBox(this.body);
-          this.bodyIn = true;
-        }
-      }
+      flight.leftGround = true;
       flight.t = next;
       root.position.set(this.pose.x, this.pose.y, this.pose.z);
       root.rotation.y = yaw;
-      this.placeBody(yaw, shape);
     }
     head.rotation.y = damp(head.rotation.y, 0, HEAD_TURN_HALF_LIFE, dt);
     const beat = Math.sin(elapsed * OWL_WING_BEAT_RATE) * OWL_WING_BEAT * owlWingOpening(flight.t);
@@ -1166,10 +1115,6 @@ export class LibraryOwl {
     this.flight = null;
     root.rotation.y = flight.landYaw;
     if (flight.home) {
-      this.collision.removeBox(this.body);
-      this.bodyIn = false;
-      this.props.attach([this.capsule]);
-      this.deskSolidIn = true;
       this.atDeskFlag = true;
     } else {
       this.perchedFlag = true;
@@ -1200,14 +1145,6 @@ export class LibraryOwl {
     out.offX = shape.offX;
     out.offZ = shape.offZ;
     return out;
-  }
-
-  /** Her body moved to where she is, turned with her, in `shape` — its middle carried round her by her yaw. */
-  private placeBody(yaw: number, shape: Readonly<OwlShape>): void {
-    const at = this.handle.root.position;
-    const middleX = at.x + shape.offX * Math.cos(yaw) + shape.offZ * Math.sin(yaw);
-    const middleZ = at.z - shape.offX * Math.sin(yaw) + shape.offZ * Math.cos(yaw);
-    this.collision.moveBox(this.body, LIBRARY_ORIGIN_X + middleX, LIBRARY_ORIGIN_Z + middleZ, -yaw, LIBRARY_FLOOR_Y + at.y + this.top, LIBRARY_FLOOR_Y + at.y, shape);
   }
 
   /**

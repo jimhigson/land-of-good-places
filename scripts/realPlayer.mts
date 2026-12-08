@@ -1,36 +1,36 @@
 /**
- * **The real `Player`, driven headless** — the child's own `update`, not
- * `playerSim.mts`'s hand copy of it.
+ * **The real `Player`, driven headless** — the child's own `update`, on her
+ * own body (`CharacterBody`), stepping the world once a frame exactly as
+ * `Game.tick` does (`world.physics.step(dt)` after every mover has moved).
  *
- * `SimPlayer` mirrors `Player.update` name for name, which makes it fast and
- * readable, and it means a check that drives only the copy cannot see
- * `Player.ts` itself: in review of #842, `Player.ts` alone was broken three
- * ways (the walk read back without `realStep`, the rise without
- * `riseInColumn`, the take-off frame's sideways half not held) and every check
- * that drove the copy stayed green. So the checks that own the sphere's
- * locomotion drive this as well.
+ * There is no hand copy of her any more (#891 deleted `playerSim.mts`): every
+ * check that walks a child walks this one, so a check cannot be green about a
+ * copy while `Player.ts` is wrong.
  *
- * What it needs is small: a `CollisionWorld` (bare is fine — without a ground
- * sampler she stands on `terrainHeight` and on the world's own tops), an
- * `IsoCamera` for the stick's basis, and an input with nothing behind it. The
- * camera is never updated, so its basis is the one it was built with; the
- * stick is solved against that basis every frame, so a world direction asked
- * for is the direction she is pushed in, at full stick.
+ * What it needs is small: a `CollisionWorld` (its `physics` is the world her
+ * body lives in — bare is fine, she stands on the terrain), an `IsoCamera` for
+ * the stick's basis, and an input with nothing behind it. The camera is never
+ * updated, so its basis is the one it was built with; the stick is solved
+ * against that basis every frame, so a world direction asked for is the
+ * direction she is pushed in, at full stick.
  */
 import './headless-canvas.mjs';
 import { Vector3 } from 'three';
 import type { CollisionWorld } from '../src/world/Collision.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { Player } from '../src/entities/Player.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
+import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 
 /** The private state the checks read, named here once, not modelled. */
 export interface PlayerInsides {
   airborne: boolean;
   verticalVelocity: number;
   groundHeight: number;
-  heldSideways: Vector3;
   velocity: Vector3;
   blocked: boolean;
+  /** Her body: where she is as the physics has her, grounded, supported, `vUp`. */
+  body: CharacterBody;
 }
 
 /** A real `Player` and the stick, jump and sprint that drive her. */
@@ -38,6 +38,7 @@ export class RealPlayer {
   readonly player: Player;
   readonly insides: PlayerInsides;
   private readonly camera: IsoCamera;
+  private readonly collision: CollisionWorld;
   private readonly input = {
     moveX: 0,
     moveY: 0,
@@ -58,6 +59,7 @@ export class RealPlayer {
   private frame = 0;
 
   constructor(collision: CollisionWorld, x: number, z: number) {
+    this.collision = collision;
     this.camera = new IsoCamera();
     const right = this.camera.right;
     const forward = this.camera.forward;
@@ -73,8 +75,14 @@ export class RealPlayer {
     return this.player.position;
   }
 
+  /** Stands her at `(x, y, z)` and lets the world see her there before the next frame. */
+  teleportTo(x: number, y: number, z: number, facing = 0): void {
+    this.player.teleportTo(x, y, z, facing);
+    this.collision.physics.step(0);
+  }
+
   /**
-   * One frame of `Player.update`: pushed along world `(dirX, dirZ)` at full
+   * One frame of `Player.update` and then of the world: pushed along world `(dirX, dirZ)` at full
    * stick (or not at all, for a zero direction), with jump pressed this frame
    * if `jump`.
    */
@@ -107,5 +115,59 @@ export class RealPlayer {
       cameraForward: this.camera.forward,
       frame: this.frame,
     } as never);
+    this.collision.physics.step(dt);
   }
+}
+
+/**
+ * **The planet's ground, for a world built without a park** — a bare
+ * `CollisionWorld`'s physics holds nothing at all, so a child stood on one
+ * falls for ever. This lays the terrain (`terrainHeight`, the surface the
+ * park's own drawn ground is built from) as one triangle mesh over the
+ * rectangle asked for, `step` metres a cell, named `ground` as the park's is.
+ *
+ * Ask for no more than the walk needs: a cell is two triangles, and a
+ * 400 m square at half a metre is over a million of them.
+ */
+export function layTerrainGround(
+  collision: CollisionWorld,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  step = 0.5,
+): void {
+  const physics = collision.physics;
+  const nx = Math.max(1, Math.ceil((maxX - minX) / step));
+  const nz = Math.max(1, Math.ceil((maxZ - minZ) / step));
+  const vertices = new Float32Array((nx + 1) * (nz + 1) * 3);
+  let v = 0;
+  for (let j = 0; j <= nz; j += 1) {
+    for (let i = 0; i <= nx; i += 1) {
+      const x = minX + ((maxX - minX) * i) / nx;
+      const z = minZ + ((maxZ - minZ) * j) / nz;
+      vertices[v++] = x;
+      vertices[v++] = terrainHeight(x, z);
+      vertices[v++] = z;
+    }
+  }
+  const indices = new Uint32Array(nx * nz * 6);
+  let k = 0;
+  for (let j = 0; j < nz; j += 1) {
+    for (let i = 0; i < nx; i += 1) {
+      const a = j * (nx + 1) + i;
+      const b = a + 1;
+      const c = a + nx + 1;
+      const d = c + 1;
+      // Wound so the faces look up (+y): a, c, b and b, c, d.
+      indices[k++] = a;
+      indices[k++] = c;
+      indices[k++] = b;
+      indices[k++] = b;
+      indices[k++] = c;
+      indices[k++] = d;
+    }
+  }
+  physics.addStatic(physics.R.ColliderDesc.trimesh(vertices, indices), 'ground');
+  physics.stepWorld();
 }

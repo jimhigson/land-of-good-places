@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import {
   buildParkFacts,
@@ -92,6 +92,9 @@ import { frameFor } from '../../src/world/train/bridgeSpine.ts';
 import { STATION_PART } from '../../src/world/train/station.ts';
 import type { SolidView } from '../../src/world/Collision.ts';
 import type { StandingCarCase } from './standingCars.ts';
+import type { Collider } from '@dimforge/rapier3d-compat';
+// A constant, no imports: safe to import statically.
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 // Leaf module: reaches only core/constants, core/uiScale and (type-only)
 // world/interact — nothing seeded, so a static import cannot fix the park.
 import {
@@ -3908,10 +3911,6 @@ const DROPPER_RAIL_TOLERANCE = 0.25;
  */
 const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
   const complaints: string[] = [];
-  const solid: { x: number; z: number; radius: number }[] = [];
-  facts.world.collision.forEachCircle((x, z, radius) => {
-    solid.push({ x, z, radius });
-  });
 
   const ring = builtRings(facts).find((candidate) => candidate.label === 'walk-past');
   if (!ring) {
@@ -3943,6 +3942,7 @@ const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
     // sibling clause uses — measured off the mesh that is drawn, never from the
     // spot the generator meant to put it at.
     const footX = centre.x - (axis.x * length) / 2;
+    const footY = centre.y - (axis.y * length) / 2;
     const footZ = centre.z - (axis.z * length) / 2;
     const lean = Math.hypot(axis.x, axis.z) * length;
     if (lean > STEP) leaning += 1;
@@ -3954,9 +3954,10 @@ const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
     const reachable = rise > 0 ? Math.min(length, (TALLEST_CHILD_HEIGHT / rise) * length) : 0;
     for (let along = 0; along <= reachable; along += STEP) {
       const x = footX + axis.x * along;
+      const y = footY + axis.y * along;
       const z = footZ + axis.z * along;
-      let gap = Infinity;
-      for (const circle of solid) gap = Math.min(gap, Math.hypot(circle.x - x, circle.z - z) - circle.radius);
+      // The drawn post's own axis, asked of the physics world: inside a solid there, or how far from one.
+      const gap = solidGapAt(facts, { x, y, z }, (what) => what !== 'ground');
       if (gap > 0 && gap > worstGap) {
         worstGap = gap;
         worstAt = `${fmt([x, z])} at ${(Math.abs(axis.y) * along).toFixed(2)} m up`;
@@ -3978,9 +3979,9 @@ const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
   if (worstGap > 0) {
     complaints.push(
       `a walk-past trestle post is drawn ${worstGap.toFixed(2)} m outside anything solid at ` +
-        `${worstAt} — a child can see the post there and walk straight through it. The collider ` +
-        'is registered along the post in `track.ts`\'s `addPostCollider`; a leaning post whose ' +
-        'collider is a single circle at its foot is the fault this exists to catch',
+        `${worstAt} — a child can see the post there and walk straight through it. The post is ` +
+        'made solid from its drawing in `track.ts`\'s `registerCollision` (#891); a leaning post whose ' +
+        'solid is plumb at its foot is the fault this exists to catch',
     );
   }
   return complaints;
@@ -4090,15 +4091,37 @@ const railRaceRingsStandOutsideThePark: Invariant = (facts) => {
   // and since 7 Sep 2026 they stand on the same slots — so "is there a circle
   // under this leg" cannot tell a walk-past post from a race post, and a
   // clause that asked it paid for co-presence exactly as the placer once did.
-  // What is actually meant, measured: every walk-past leg has a collider
-  // centred on its foot at ITS OWN foot radius; and no collider of the RACE
-  // ring's radius stands on a race leg. The radii differ by the ride's scale
-  // (2.5x), so an invisible race post is still detectable — by what it is,
+  // What is actually meant, measured: every walk-past leg is solid at its
+  // foot (a 'rail race trestle' solid in the physics world, made from its
+  // drawing); and every trestle solid is a walk-past leg's — its middle is a
+  // walk-past leg's middle — so none is a race leg's. The race legs are 2.5x
+  // the size, so an invisible race post is still detectable — by what it is,
   // not by where it is.
-  const solid: { x: number; z: number; radius: number }[] = [];
-  facts.world.collision.forEachCircle((x, z, radius) => {
-    solid.push({ x, z, radius });
+  const physics = facts.world.physics;
+  physics.flush();
+  const trestleMiddles: Vector3[] = [];
+  const turn = new Quaternion();
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.what !== 'rail race trestle') return;
+    const shape = c.shape as { vertices?: Float32Array };
+    if (!shape.vertices) {
+      complaints.push('a rail race trestle solid is not a hull of its drawing — its shape has no vertices to measure');
+      return;
+    }
+    const t = c.translation();
+    const r = c.rotation();
+    turn.set(r.x, r.y, r.z, r.w);
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
+    const v = new Vector3();
+    for (let k = 0; k < shape.vertices.length; k += 3) {
+      v.set(shape.vertices[k]!, shape.vertices[k + 1]!, shape.vertices[k + 2]!).applyQuaternion(turn).add(t);
+      min.min(v);
+      max.max(v);
+    }
+    trestleMiddles.push(min.add(max).multiplyScalar(0.5));
   });
+  const walkPastMiddles: Vector3[] = [];
   const matrix = new Matrix4();
   const at = new Vector3();
   const legAxis = new Vector3();
@@ -4153,28 +4176,30 @@ const railRaceRingsStandOutsideThePark: Invariant = (facts) => {
       // 50 (the whole walk-past ring) do, so the test still separates the two
       // rings exactly as it is written to.
       at.setFromMatrixPosition(matrix);
+      if (wantsSolid) walkPastMiddles.push(at.clone());
       legAxis.setFromMatrixColumn(matrix, 1);
       const legLength = legAxis.length() || 1;
-      at.addScaledVector(legAxis.divideScalar(legLength), -legLength / 2);
-      const found = solid.some(
-        (circle) =>
-          Math.hypot(circle.x - at.x, circle.z - at.z) < CENTRE_SLACK &&
-          Math.abs(circle.radius - footRadius) < RADIUS_SLACK,
-      );
-      if (found === wantsSolid) continue;
+      legAxis.divideScalar(legLength);
+      // Her feet's height up the leg from its foot: where her feet meet it.
+      at.addScaledVector(legAxis, -legLength / 2 + 0.1);
+      if (!wantsSolid) continue;
+      if (solidGapAt(facts, at, (what) => what === 'rail race trestle') === 0) continue;
       complaints.push(
-        wantsSolid
-          ? `the walk-past ring's trestle leg at ${fmt([at.x, at.z])} is not solid — no collider of its ` +
-            `own foot radius ${footRadius.toFixed(3)} m is centred on its foot; it is the ring that is ` +
-            'standing there while a child is on foot, so it has to be something she bumps into rather ' +
-            'than walks through'
-          : `the race ring's trestle leg at ${fmt([at.x, at.z])} registered a collider of its own ` +
-            `radius ${footRadius.toFixed(3)} m. That ring is hidden except mid-race, and CollisionWorld ` +
-            'cannot un-register anything, so this is an invisible solid post standing in the park for ' +
-            'the rest of the session',
+        `the walk-past ring's trestle leg at ${fmt([at.x, at.z])} is not solid at its foot (${footRadius.toFixed(3)} m ` +
+          'round) — it is the ring that is standing there while a child is on foot, so it has to be ' +
+          'something she bumps into rather than walks through',
       );
     }
   }
+  for (const middle of trestleMiddles) {
+    if (walkPastMiddles.some((leg) => leg.distanceTo(middle) < CENTRE_SLACK * 20)) continue;
+    complaints.push(
+      `a trestle solid stands at ${fmt([middle.x, middle.z])} (its middle ${middle.y.toFixed(2)} m up) where no ` +
+        "walk-past leg is drawn — the race ring's legs made solid? That ring is hidden except mid-race, so " +
+        'this is an invisible solid post standing in the park for the rest of the session',
+    );
+  }
+  if (trestleMiddles.length === 0) complaints.push('no rail race trestle solid in the physics world — this measured nothing');
 
   return complaints;
 };
@@ -7405,7 +7430,6 @@ const noBridgeParapetCanBeSeenThrough: Invariant = (facts) => {
 
 const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
   const complaints: string[] = [];
-  const probe = new Vector3();
   // The *tallest* bridge surface over `(x, z)`, never "the crossing's own
   // bridge" alone — two crossings close enough together can have one
   // bridge's ramp and a neighbour's much taller deck both genuinely cover
@@ -7425,11 +7449,7 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
     }
     return best;
   };
-  const standableAt = (x: number, z: number, height: number): boolean => {
-    probe.set(x, height, z);
-    facts.world.collision.resolve(probe, PLAYER_RADIUS);
-    return Math.hypot(probe.x - x, probe.z - z) < 1e-3;
-  };
+  const standableAt = (x: number, z: number, height: number): boolean => standableOn(facts, x, height, z);
 
   for (const crossing of facts.world.train.crossings) {
     const bridge = facts.world.train.bridges.find((b) => b.deckCovers(crossing.x, crossing.z));
@@ -7731,22 +7751,6 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
     // That is the walk metric's lane (#621), not the reach's.
     const SAMPLES_PER_STRIDE = 8;
     const MARCH_STEP = PLAYER_LONGEST_STEP / SAMPLES_PER_STRIDE;
-    // `NavGrid.ts`'s own `TOP_REFERENCE`, restated rather than imported —
-    // it looks like a leaf (its own direct imports are `core/constants`,
-    // `building/surfaces`, two type-only imports, and `Collision.ts`), but that last one is not
-    // safe: `NavGrid.ts` imports `autoHopClears` from it as a real value,
-    // and `Collision.ts` imports `GARDEN_PLAY_BOUNDARY` from `boundary.ts`
-    // as a real value too, which reads `PARK_SEED` from `parkManifest.ts`
-    // at module load — so a static import of `NavGrid.ts` here pins the
-    // park's seed exactly the way this file's own header warns against
-    // (found live: every non-canonical seed file threw "asked for seed N
-    // but the park built with 20260728" the moment this was imported,
-    // canonical only ever passing because 20260728 already *is* the
-    // default it was pinned to). `WalkSurfaces.sample`'s own contract is
-    // "no more than one step above `y`" with a `ceiling = y + STEP_UP`, so
-    // any `y` comfortably above every real height in the park is exactly
-    // as good as `NavGrid`'s own probe — a plain, un-imported number.
-    const TOP_REFERENCE = 500;
 
     /**
      * The grade of the step from `a` to `b`, **in `a`'s own frame** — see the
@@ -7981,7 +7985,8 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         const x = p.x;
         const z = p.z;
         const bridgeH = heightAt(x, z);
-        const groundH = facts.world.building.surfaces.sample(x, z, TOP_REFERENCE);
+        // Off the bridge, the park's ground (bridges are solids now, #891, not walk surfaces).
+        const groundH = groundHeightAt(facts, x, z);
         const h = bridgeH ?? groundH;
         if (!standableAt(x, z, h)) {
           complaints.push(
@@ -8013,7 +8018,7 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         // used to decide whether a window is worth judging at all; converting
         // it would be a loosening, and a loosening needs its own measurement
         // rather than a comment.
-        const terrainH = facts.world.building.surfaces.sample(x, z, -1e6);
+        const terrainH = groundHeightAt(facts, x, z);
         exposure.push(h - terrainH);
       }
 
@@ -8131,8 +8136,8 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
  *
  * 1. **Width.** The old decks came out 12.9–15.8 m wide over a ~4 m path
  *    ("a giant plywood table"). The standable width of the built bridge —
- *    walked outward from the crossing with the game's own
- *    `collision.resolve` until the parapet stops a real, player-sized body
+ *    walked outward from the crossing until a player-sized body no longer
+ *    fits standing on the deck (`Physics.standingSpot`) — the parapet
  *    — must agree with the crossing path's own paved width: no wider than
  *    the paving (`pathHalfWidth`, read off the same samples the path was
  *    drawn from), and no narrower than the paving less the walker's own
@@ -8161,12 +8166,7 @@ const bridgesMatchTheirPathAndKeepTheRailClear: Invariant = (facts) => {
   const complaints: string[] = [];
   const train = facts.world.train;
   const route = train.route;
-  const probe = new Vector3();
-  const standableAt = (x: number, z: number, height: number): boolean => {
-    probe.set(x, height, z);
-    facts.world.collision.resolve(probe, PLAYER_RADIUS);
-    return Math.hypot(probe.x - x, probe.z - z) < 1e-3;
-  };
+  const standableAt = (x: number, z: number, height: number): boolean => standableOn(facts, x, height, z);
   const heightAt = (x: number, z: number): number | null => {
     let best: number | null = null;
     for (const bridge of train.bridges) {
@@ -14548,6 +14548,54 @@ function distanceToOtherPaving(
     if (gap < best) best = gap;
   }
   return Math.max(0, best);
+}
+
+/** Is this physics collider one of the crowd (a child or a companion)? */
+function isPerson(facts: ParkFacts, c: Collider): boolean {
+  const what = facts.world.physics.infoOf(c)?.what ?? '';
+  return what.startsWith('child: ') || what.startsWith('companion: ');
+}
+
+/**
+ * How far `point` is from the nearest solid in the physics world, metres —
+ * 0 inside one. Not a sensor (a closure is for routes), not the crowd, and
+ * only colliders `accept` takes.
+ */
+function solidGapAt(facts: ParkFacts, point: { x: number; y: number; z: number }, accept: (what: string) => boolean = () => true): number {
+  const physics = facts.world.physics;
+  physics.flush();
+  const hit = physics.world.projectPoint(point, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (c) => !isPerson(facts, c) && accept(physics.infoOf(c)?.what ?? ''));
+  if (!hit) return Infinity;
+  return hit.isInside ? 0 : Math.hypot(hit.point.x - point.x, hit.point.y - point.y, hit.point.z - point.z);
+}
+
+/**
+ * The solids in a column standing on the ground at `(x, z)`, `radius` round
+ * and `height` tall (`Physics.groundBlockers`), less the closures (sensors,
+ * for routes) and the crowd: what would stop a body standing there. `null`
+ * with no ground under it.
+ */
+
+/**
+ * Could she stand with her feet near `(x, height, z)`: her body dropped onto
+ * the floor there (within a step of `height`) fits clear of every solid
+ * (`Physics.standingSpot`, the one owner of that question). The crowd are not
+ * in the way: they move.
+ */
+function standableOn(facts: ParkFacts, x: number, height: number, z: number, radius = PLAYER_RADIUS): boolean {
+  return facts.world.physics.standingSpot({ radius, height: KID_HEIGHT }, x, height, z, 0, { people: false }) !== null;
+}
+
+/**
+ * The height of the park's ground — the physics world's own `'ground'`
+ * solid — at `(x, z)`, looked for straight down from far above; the terrain's
+ * own height where a plumb ray misses it (the ball pit's hole).
+ */
+function groundHeightAt(facts: ParkFacts, x: number, z: number): number {
+  const physics = facts.world.physics;
+  physics.flush();
+  const hit = physics.world.castRay(new physics.R.Ray({ x, y: 1000, z }, { x: 0, y: -1, z: 0 }), 2000, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (c) => physics.infoOf(c)?.what === 'ground');
+  return hit ? 1000 - hit.timeOfImpact : terrainHeight(x, z);
 }
 
 function fmt(point: readonly [number, number]): string {

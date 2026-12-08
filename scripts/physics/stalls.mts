@@ -1,12 +1,8 @@
 /**
  * **The stalls and shops, solid as drawn (#891, step 2): what the march cannot see.**
  *
- * `marches.mts` calls a walk `through` once her middle is 0.25 m inside a
- * solid's old footprint, so it can never see through anything thinner than
- * half a metre: a paddling pool's rim, a light post, the ferris deck's rails.
- * Its control proves it (those kinds come out `stopped` with every solid
- * gone). This walks her with the Rapier character body, on seed 5, and asks
- * five things of the mini-game booths, the face-paint stall, the keychain
+ * This walks her with the Rapier character body, on seed 5, and asks five
+ * things of the mini-game booths, the face-paint stall, the keychain
  * cart, the dodgems, the water fight and the ferris wheel:
  *
  * 0. **Drawn is solid**: every mesh in those builds that is drawn as a solid
@@ -16,9 +12,10 @@
  *    footprints, so it sees a thin or leaning thing as well as a wall. Things
  *    that move (the wheel, the painter, the twinkling bulbs) are counted
  *    apart and left for step 5.
- * 1. **Thin solids**: walked straight across from both sides at 16 offsets;
- *    `through` is her middle getting inside the footprint below its top.
- *    A paddling pool's rim is meant to be stepped over, so for it `onto`
+ * 1. **Thin solids**: each physics solid of the thin kinds walked straight
+ *    across from both sides at 16 offsets; `through` is her capsule getting
+ *    more than 5 cm inside it (the contact between the two shapes, which a
+ *    character body it stops never gets past its skin). A paddling pool's rim is meant to be stepped over, so for it `onto`
  *    (her feet at its top as she crosses) is the right answer.
  * 2. **Stand spots**: every stall's stand point, and the keychain rack's, is
  *    clear for her capsule, and she walks onto it from 4 m out.
@@ -39,7 +36,8 @@ import { JUMP_SPEED, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { upFor } from '../../src/world/up.ts';
 import { terrainHeight } from '../../src/world/terrain.ts';
-import type { SolidView } from '../../src/world/Collision.ts';
+import { over, penetration, physicsSolids, type PhysicsSolid } from './lib/physicsSolids.mts';
+import { THROUGH } from './lib/march.mts';
 
 const CONTROL = process.argv.includes('--control');
 /**
@@ -244,18 +242,21 @@ for (const [name, root] of roots) {
 // --- 1. thin solids --------------------------------------------------------------
 const THIN_KINDS = ['paddling pool rim', 'dodgems post', 'ferris deck rail', 'water fight sprinkler', 'dodgems barrier', 'ferris wheel leg'];
 console.log('1. thin solids, walked straight across (16 lines each, both ways)');
-const thin = new Map<string, SolidView[]>();
-world.collision.forEachSolid((s) => {
-  if (!s.moving && THIN_KINDS.includes(s.kind)) thin.set(s.kind, [...(thin.get(s.kind) ?? []), s]);
-});
+const thin = new Map<string, PhysicsSolid[]>();
+// The physics world's own solids of those kinds (taken out by the control,
+// but still measured against: the contact is asked of the shapes).
+for (const solid of physicsSolids(physics, (_owner, kind) => THIN_KINDS.includes(kind)).solids) {
+  thin.set(solid.kind, [...(thin.get(solid.kind) ?? []), solid]);
+}
 for (const kind of THIN_KINDS) {
   const list = thin.get(kind) ?? [];
+  if (list.length === 0) fail(`${kind}: no solid of this kind in the physics world`);
   const tally = { stopped: 0, onto: 0, through: 0, 'no start': 0 };
   // Every solid of a few, all of a small kind.
   const step = Math.max(1, Math.floor(list.length / 8));
   for (let i = 0; i < list.length; i += step) {
     const s = list[i]!;
-    const top = s.topAt(s.centreX, s.centreZ);
+    const top = s.max.y;
     for (let b = 0; b < 16; b += 1) {
       const a = (b / 16) * Math.PI * 2 + 0.05;
       const ux = Math.sin(a);
@@ -271,51 +272,32 @@ for (const kind of THIN_KINDS) {
         continue;
       }
       let outcome: 'stopped' | 'onto' | 'through' = 'stopped';
-      const threshold = Math.min(0.25, s.halfWidth * 0.5);
-      // A frame's step (12 cm) is most of a thin solid's width, so the line
-      // between this frame's feet and the last is sampled, not just its end.
-      const was = body.feet.clone();
-      const at = new Vector3();
+      let deepest = 0;
       let feetThen = Number.NaN;
-      let onThen: string | undefined;
-      // Stood on the very solid at any point of the walk: she went over it,
-      // on its drawn top, which can be lower than the old engine's.
+      // Stood on the very solid at any point of the walk: she went over it.
       let stoodOn = false;
-      const middle = new Vector3();
       const tracing = TRACE === `${kind}@${s.centreX.toFixed(2)}#${b}`;
       walk(s.centreX + ux * off, s.centreZ + uz * off, (2 * off) / WALK + 0.6, () => {
         stoodOn ||= underFeet() === kind;
+        // How far her capsule is inside the solid: a body it stops sits a
+        // skin off it, so anything past THROUGH is a walk that got in.
+        const into = penetration(s, body.collider);
+        deepest = Math.max(deepest, into);
         if (tracing) {
-          middle.copy(body.feet).addScaledVector(upFor(body.feet.x, body.feet.y, body.feet.z, up), KID_HEIGHT / 2);
-          const hits: string[] = [];
-          physics.world.intersectionsWithShape(body.collider.translation(), body.collider.rotation(), new R.Capsule(KID_HEIGHT / 2 - PLAYER_RADIUS, PLAYER_RADIUS + 0.05), (c) => {
-            hits.push(physics.infoOf(c)?.what ?? '?');
-            return true;
-          }, undefined, undefined, body.collider);
-          console.log(`      feet (${body.feet.x.toFixed(2)}, ${(body.feet.y - top).toFixed(2)} from top, ${body.feet.z.toFixed(2)}) depth ${s.depthAt(middle.x, middle.z, middle.y).toFixed(2)} under ${underFeet() ?? '-'} touching ${hits.join(',')}`);
+          console.log(`      feet (${body.feet.x.toFixed(2)}, ${(body.feet.y - top).toFixed(2)} from top, ${body.feet.z.toFixed(2)}) into ${into.toFixed(3)} under ${underFeet() ?? '-'}`);
         }
-        for (let k = 1; k <= 8; k += 1) {
-          at.lerpVectors(was, body.feet, k / 8);
-          // Her middle is up from her feet along *her* up, which out here
-          // leans: 60 m from the middle of the park it is 0.3 m off plumb
-          // over her waist's height, so her feet's (x, z) is not her middle's.
-          middle.copy(at).addScaledVector(upFor(at.x, at.y, at.z, up), KID_HEIGHT / 2);
-          if (s.depthAt(middle.x, middle.z, middle.y) <= threshold) continue;
-          feetThen = at.y - s.topAt(middle.x, middle.z);
-          onThen = underFeet(at);
-          if (feetThen >= -0.1 || stoodOn || onThen === kind) outcome = 'onto';
-          else {
-            outcome = 'through';
-            return true;
-          }
+        if (into > THROUGH) {
+          feetThen = body.feet.y - top;
+          outcome = 'through';
+          return true;
         }
-        was.copy(body.feet);
+        if (stoodOn || (over(s, body.feet.x, body.feet.z) && body.feet.y >= top - 0.1)) outcome = 'onto';
         return false;
       });
       tally[outcome] += 1;
       // Onto is allowed (every solid can be stepped or jumped on), and listed
       // with --verbose; only through fails.
-      const line = `${kind} at (${s.centreX.toFixed(2)}, ${s.centreZ.toFixed(2)}) bearing ${b}: ${outcome}, feet ${feetThen.toFixed(2)} m from the old top, on ${onThen ?? 'nothing'}${stoodOn ? ', having stood on it' : ''}`;
+      const line = `${kind} at (${s.centreX.toFixed(2)}, ${s.centreZ.toFixed(2)}) bearing ${b}: ${outcome}, ${deepest.toFixed(3)} m in at deepest${Number.isFinite(feetThen) ? `, feet ${feetThen.toFixed(2)} m from its top` : ''}${stoodOn ? ', having stood on it' : ''}`;
       if (outcome === 'through') fail(line);
       else if (outcome === 'onto' && VERBOSE) console.log('   ', line);
     }

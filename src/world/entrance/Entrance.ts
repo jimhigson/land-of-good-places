@@ -18,7 +18,7 @@ import {
   woodTexture,
 } from '../../core/textures';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
-import { solidInFrame, standOnSphere, terrainHeight, yAtAltitude } from '../terrain';
+import { standOnSphere, terrainHeight } from '../terrain';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CollisionWorld } from '../Collision';
 import type { Player } from '../../entities/Player';
@@ -335,13 +335,10 @@ export class Entrance implements GameSystem {
     });
     this.group.add(arch.group);
 
-    // **The gate is solid at its feet and open above them.** A collider on
-    // each pier, sized by the arch itself — `footRadius` is
-    // `GATE_ARCH_PIER_KEEP_OUT`, measured off the shipped `.glb` rather than
-    // written down here — and deliberately nothing under the span. That span
-    // is the way into the park: `GATE_ARCH_CLEAR_WIDTH` (7.00 m) of floor
-    // between the two circles, and `GATE_ARCH_CLEAR_HEIGHT` of air over a
-    // child's head. A collider there would shut the park's own front door,
+    // **The gate is solid at its feet and open above them.** Each pier as it
+    // is drawn, and deliberately nothing under the span. That span is the way
+    // into the park: `GATE_ARCH_CLEAR_WIDTH` (7.00 m) of floor between the
+    // two piers, and `GATE_ARCH_CLEAR_HEIGHT` of air over a child's head. A collider there would shut the park's own front door,
     // which is the worst thing a solidity fix can do. Proved both ways by
     // `theParkGateArchStandsOverItsGateway` in `test/procgen/invariants.ts`.
     //
@@ -352,11 +349,6 @@ export class Entrance implements GameSystem {
     // cylinders. Jim approved this arch as it was rendered, and it was
     // rendered without them. The bus's own paws (below, and on the bus) are
     // untouched.
-    for (const foot of arch.feet) {
-      collision.kinded('park gate pier', () =>
-        collision.addCircle(foot.x, foot.z, arch.footRadius, yAtAltitude(foot.x, foot.z, arch.footTop), false, true),
-      );
-    }
     // Both piers are one node of the authored arch: their own triangles, so
     // the gateway between them stays open (a hull or a box would shut it).
     const piers = arch.group.getObjectByName('gate-arch-piers');
@@ -401,20 +393,8 @@ export class Entrance implements GameSystem {
       post.castShadow = true;
       post.receiveShadow = true;
       shelter.add(post);
+      // Solid as drawn, up to the canopy it holds.
       collision.physics.solid(post, 'hull', 'bus shelter post');
-      // The collider is asked of the plan, not of `post.position`, which is
-      // now local to the shelter. Collision is a flat (x, z) world either way.
-      // Solid up to the canopy it holds.
-      collision.kinded('bus shelter post', () =>
-        collision.addCircle(
-          shelterX,
-          shelterZ + dz * 0.9,
-          0.2,
-          yAtAltitude(shelterX, shelterZ + dz * 0.9, SHELTER_POST_HEIGHT),
-          false,
-          true,
-        ),
-      );
     }
 
     const canopy = new Mesh(
@@ -432,46 +412,11 @@ export class Entrance implements GameSystem {
     bench.castShadow = true;
     bench.receiveShadow = true;
     shelter.add(bench);
+    // The bench is a solid she steps up onto, and the canopy a solid her head
+    // meets: she walks under it and bumps it jumping. Each as drawn, leant
+    // with the shelter.
     collision.physics.solid(canopy, 'box', 'bus shelter canopy');
     collision.physics.solid(bench, 'box', 'bus shelter bench');
-
-    // The bench is a solid she steps up onto, and the canopy a solid her head
-    // meets: its underside (lowest at its low edge, 3 cm over her head) to its
-    // top, so she walks under it and bumps it jumping — and, with her head
-    // inside it, cannot stand on the bench beneath it (`solidStepCeiling`).
-    // Each where the shelter's lean draws it (`solidInFrame`).
-    {
-      const seat = solidInFrame(shelterX, shelterZ, shelterX, shelterZ, 0, SHELTER_BENCH_HEIGHT);
-      collision.kinded('bus shelter bench', () =>
-        collision.addBox(seat.x, seat.z, SHELTER_BENCH_LENGTH / 2, SHELTER_BENCH_DEPTH / 2, 0, 0, seat.top, false, true),
-      );
-      const slope = (SHELTER_CANOPY_WIDTH / 2) * Math.sin(SHELTER_CANOPY_TILT);
-      const half = (SHELTER_CANOPY_THICKNESS / 2) * Math.cos(SHELTER_CANOPY_TILT);
-      const underside = SHELTER_POST_HEIGHT - half - slope;
-      const roof = solidInFrame(
-        shelterX,
-        shelterZ,
-        shelterX + SHELTER_CANOPY_X,
-        shelterZ,
-        underside,
-        SHELTER_POST_HEIGHT + half + slope,
-      );
-      const roofBase = solidInFrame(shelterX, shelterZ, shelterX + SHELTER_CANOPY_X, shelterZ, underside, underside);
-      collision.kinded('bus shelter canopy', () =>
-        collision.addBox(
-          roof.x,
-          roof.z,
-          SHELTER_CANOPY_WIDTH / 2,
-          SHELTER_CANOPY_LENGTH / 2,
-          0,
-          0,
-          roof.top,
-          false,
-          true,
-          roofBase.top,
-        ),
-      );
-    }
 
     // The little "Bus Stop 🚌" lollipop went with every other sign, and its
     // post went with it rather than being left standing on the verge holding
@@ -624,19 +569,6 @@ export class Entrance implements GameSystem {
       post.position.set(offset, 1.3, 0);
       signGroup.add(post);
       collision.physics.solid(post, 'hull', 'welcome sign post');
-      // Solid up to the top of the board it carries — the drawn top over it.
-      const postX = signX + Math.cos(WELCOME_SIGN_YAW) * offset;
-      const postZ = signZ - Math.sin(WELCOME_SIGN_YAW) * offset;
-      collision.kinded('welcome sign post', () =>
-        collision.addCircle(
-          postX,
-          postZ,
-          WELCOME_SIGN_POST_RADIUS,
-          yAtAltitude(postX, postZ, WELCOME_SIGN_BOARD_Y + WELCOME_SIGN_BOARD_HEIGHT / 2),
-          false,
-          true,
-        ),
-      );
     }
 
     const board = solid(new Mesh(new BoxGeometry(4.4, WELCOME_SIGN_BOARD_HEIGHT, 0.16), toonMaterial(PALETTE.woodLight)));

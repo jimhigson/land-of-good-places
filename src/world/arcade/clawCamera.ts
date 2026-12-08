@@ -1,7 +1,7 @@
 import type { Object3D, Vector3 } from 'three';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { STILL_BREATH } from '../../core/cameraBreath';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { ExhibitCamera, type ExhibitShot, type ShotInput, type ShotPlayer, type ShotRoom, type ShotRules, type SolveReport } from '../reptileHouse/exhibitCamera';
 import { ARCADE_ROOM_WALL_HEIGHT } from './dimensions';
 import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, ARCADE_ROOM_INNER_Z } from './layout';
@@ -88,7 +88,7 @@ export const CLAW_SHOT_ID = 'claw-machine';
 export interface ClawCameraWorld {
   /** The room's root: everything drawn in it may block a sightline. */
   readonly hall: Object3D;
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   readonly camera: IsoCamera;
   /** The case's panes: see-through to the solver. */
   readonly seeThrough: readonly Object3D[];

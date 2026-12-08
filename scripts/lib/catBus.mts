@@ -27,6 +27,8 @@ import {
   entranceGateFrame,
 } from '../../src/world/entrance/layout.ts';
 import { GATE_ARCH_CLEAR_WIDTH } from '../../src/art/models/gateArch.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
+import { PARK_EDGE_SOLID } from '../../src/world/Garden.ts';
 import { NPC_RADIUS } from '../../src/core/constants.ts';
 import {
   CAT_BUS_DESTINATION,
@@ -576,6 +578,8 @@ export async function catBus(
     if (!arrival.finished) phasesSeen.add(arrival.phase);
 
     world.update(context);
+    // Everything has moved: the physics world catches up, as `Game.tick` has it.
+    world.physics.step(DT);
 
     // --- the bus -----------------------------------------------------------
     if (busRoot && !arrival.finished) {
@@ -691,20 +695,22 @@ export async function catBus(
       // called that walking through a wall. What she crossed was the gap.
       //
       // So the question is now the one the strip stood in for, asked of the
-      // collision world directly and on **every** frame the arrival owns her on
+      // physics world directly and on **every** frame the arrival owns her on
       // foot, not only at the edge: a scripted walk is exempt from collision, so
       // this is the only thing that can see her pass through a pier, the wall, a
-      // lamp or anything else built by the way in. Below, separately, she must
-      // have gone **under the arch** rather than round it.
-      if (
-        kid.scripted &&
-        onFoot &&
-        walkedThroughSolid[kidIndex] === undefined &&
-        !world.collision.isClearCircle(kid.position.x, kid.position.z, NPC_RADIUS)
-      ) {
-        walkedThroughSolid[kidIndex] =
-          `child ${kidIndex} at t ${elapsed.toFixed(2)} s, x ${kid.position.x.toFixed(2)}, z ${kid.position.z.toFixed(2)}, ` +
-          `overlapping ${world.collision.describeNear(kid.position.x, kid.position.z, NPC_RADIUS, 0).join(', ')}`;
+      // lamp or anything else built by the way in — anything in her column, her
+      // radius round and a child's height up (`Physics.groundBlockers`), but the
+      // park's edge, which the way in crosses at the gate. Below, separately,
+      // she must have gone **under the arch** rather than round it.
+      if (kid.scripted && onFoot && walkedThroughSolid[kidIndex] === undefined) {
+        const inTheWay = world.physics.groundBlockers(kid.position.x, kid.position.z, NPC_RADIUS, KID_HEIGHT)?.filter((c) => world.physics.infoOf(c)?.what !== PARK_EDGE_SOLID) ?? null;
+        if (inTheWay === null || inTheWay.length > 0) {
+          walkedThroughSolid[kidIndex] =
+            `child ${kidIndex} at t ${elapsed.toFixed(2)} s, x ${kid.position.x.toFixed(2)}, z ${kid.position.z.toFixed(2)}, ` +
+            (inTheWay === null
+              ? 'over no ground'
+              : `overlapping ${inTheWay.map((c) => { const info = world.physics.infoOf(c); return info ? `${info.owner}: ${info.what}` : 'an unnamed solid'; }).join(', ')}`);
+        }
       }
       if (kid.scripted && onFoot) scriptedOnFootFrames += 1;
 
@@ -883,6 +889,7 @@ export async function catBus(
   const restingPlaces = kids.map((kid) => kid.position.clone());
   for (let extra = 0; extra < Math.ceil(10 / DT); extra += 1) {
     world.update(frame(totalSeconds + extra * DT, player.position));
+    world.physics.step(DT);
   }
   const movedAfterwards = kids.filter(
     (kid, index) => kid.position.distanceTo(restingPlaces[index]!) > 0.5,

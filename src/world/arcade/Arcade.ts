@@ -1,10 +1,10 @@
 import { Group, Vector3, type Object3D } from 'three';
 import type { CollisionWorld } from '../Collision';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { Physics } from '../../physics/Physics';
+import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
 import { SpaceManager } from '../SpaceManager';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
-import { circleBoundary, GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { SPACE_ARCADE, spaceAt } from '../spaces';
 import { pressAction, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
@@ -34,7 +34,6 @@ import {
   ARCADE_KEEB_STAND,
   ARCADE_ORIGIN_X,
   ARCADE_ORIGIN_Z,
-  ARCADE_PLAY_RADIUS,
   arcadeStandSpots,
   type ArcadeSpot,
 } from './layout';
@@ -45,8 +44,6 @@ import {
   arcadeEntryBand,
   arcadeExitBand,
   arcadeSkirtDepth,
-  registerArcadeShellCollision,
-  type ArcadeShellSolid,
 } from './shell';
 
 /**
@@ -83,6 +80,8 @@ export interface ArcadeDeps {
 const ARCADE_PREFETCH_RADIUS = 18;
 /** How far from the door a refused door waits for her to step before it tries again — the library's figure. */
 const DOOR_STEP_AWAY = 1.5;
+/** How far over the lawn the doormat's floor is looked down for: over its paving, under the control deck. */
+const DOORMAT_LOOK = 1.5;
 
 export class Arcade implements GameSystem {
   readonly name = 'arcade';
@@ -90,14 +89,11 @@ export class Arcade implements GameSystem {
   readonly roomRoot = new Group();
   /** The building in the park. */
   readonly parkRoot = new Group();
-  /** The exterior's solids, for the checks. */
-  readonly shellSolids: readonly ArcadeShellSolid[];
   /** The building's frame: its plot's centre and the door's bearing, leant to the sphere. */
   readonly frame: BuildingFrame;
 
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
   private readonly controls: InteriorControls;
-  private readonly surfaces: WalkSurfaces;
   private readonly deps: ArcadeDeps;
   private readonly spaces: SpaceManager;
   private readonly nameLabel: NameLabel;
@@ -115,10 +111,9 @@ export class Arcade implements GameSystem {
   /** What the playable cabinet opens: `Game`'s, through the mini-game host. */
   private playKeebKerb: (() => boolean) | null = null;
 
-  constructor(collision: CollisionWorld, controls: InteriorControls, surfaces: WalkSurfaces, deps: ArcadeDeps) {
-    this.collision = collision;
+  constructor(collision: CollisionWorld, controls: InteriorControls, _surfaces: unknown, deps: ArcadeDeps) {
+    this.physics = collision.physics;
     this.controls = controls;
-    this.surfaces = surfaces;
     this.deps = deps;
     this.spaces = new SpaceManager(controls);
 
@@ -141,17 +136,16 @@ export class Arcade implements GameSystem {
     this.chase = exterior.chase;
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('arcade', false);
-    this.shellSolids = registerArcadeShellCollision(collision, this.frame);
-    // Solid as drawn (#891): the building — walls, vestibule, roof, control
-    // deck, screen — and the door frame round the way in, as their own
-    // triangles, leant to the sphere with the plot. Its glows and the chaser
-    // bulbs are light.
+    // Solid as drawn: the building — walls, vestibule, roof, control deck,
+    // screen — and the door frame round the way in, as their own triangles,
+    // leant to the sphere with the plot. Its glows and the chaser bulbs are
+    // light.
     const building: Object3D[] = [];
     exterior.root.traverse((part) => {
       if (part.name === 'arcade-exterior-body' || part.name === 'ext-door-frame') building.push(part);
     });
     if (building.length !== 2) throw new Error(`Arcade: expected the exterior's body and door frame, found ${building.length}`);
-    collision.physics.solid(building, 'mesh', 'arcade');
+    this.physics.solid(building, 'mesh', 'arcade');
 
     this.nameLabel = new NameLabel({ id: 'arcade-name', item: ARCADE_ENTRANCE_ZONE, kind: 'name' }, ANCHORS_BY_ID.arcade.signTitle, ANCHORS_BY_ID.arcade.accent);
     this.nameLabel.sprite.position.set(0, ARCADE_TOP_Y + 0.8, ARCADE_FRONT_Z);
@@ -174,10 +168,8 @@ export class Arcade implements GameSystem {
   private furnishIfLoaded(): void {
     const module = ARCADE_ROOM.loaded;
     if (this.room || !module) return;
-    const content = this.collision.ownedBy('arcade', () =>
-      module.furnishArcadeRoom({ roomRoot: this.roomRoot, collision: this.collision, surfaces: this.surfaces }),
-    );
-    const claw = new module.ClawMachine(content.clawMachine, { roomRoot: this.roomRoot, collision: this.collision, camera: this.deps.camera });
+    const content = this.physics.ownedBy('arcade', () => module.furnishArcadeRoom({ roomRoot: this.roomRoot, physics: this.physics }));
+    const claw = new module.ClawMachine(content.clawMachine, { roomRoot: this.roomRoot, physics: this.physics, camera: this.deps.camera });
     if (this.player) claw.attachPlayer(this.player);
     if (this.companions) claw.attachCompanions(this.companions);
     if (this.uiRoot) claw.mountUi(this.uiRoot);
@@ -212,7 +204,7 @@ export class Arcade implements GameSystem {
     this.room?.claw.mountUi(uiRoot);
   }
 
-  /** The furnished room, for the checks: its walls, its cabinets and their colliders. */
+  /** The furnished room, for the checks: Keeb-Kerb's cabinet, the claw machine and its solid, the lights. */
   get roomContent(): ArcadeRoomContent | null {
     return this.room?.content ?? null;
   }
@@ -299,7 +291,6 @@ export class Arcade implements GameSystem {
     }
     this.inside = true;
     this.roomRoot.visible = true;
-    this.boundToRoom();
     this.spaces.holdOff();
   }
 
@@ -324,7 +315,7 @@ export class Arcade implements GameSystem {
    */
   wayOut(): WayOut {
     const mat = this.doormat;
-    return { x: mat.x, y: this.surfaces.sample(mat.x, mat.z, terrainHeight(mat.x, mat.z) + 3), z: mat.z, facing: this.frame.yaw };
+    return { x: mat.x, y: groundUnder(this.physics, mat.x, mat.z, terrainHeight(mat.x, mat.z) + DOORMAT_LOOK), z: mat.z, facing: this.frame.yaw };
   }
 
   /**
@@ -463,7 +454,6 @@ export class Arcade implements GameSystem {
     if (!player) return;
     this.inside = true;
     this.roomRoot.visible = true;
-    this.boundToRoom();
     const spot = at ?? ARCADE_ARRIVAL;
     const facing = ((at?.facing ?? ARCADE_ARRIVAL.facing) * Math.PI) / 180;
     player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);
@@ -475,13 +465,8 @@ export class Arcade implements GameSystem {
     if (!player) return;
     this.inside = false;
     this.roomRoot.visible = false;
-    this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
     const out = this.wayOut();
     player.teleportTo(out.x, out.y, out.z, facing);
-  }
-
-  private boundToRoom(): void {
-    this.collision.setPlayBounds(circleBoundary(ARCADE_PLAY_RADIUS, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z));
   }
 
   /** The building from outside: one zone over its body and doormat, no actions — walking through the door is what enters. */
@@ -493,7 +478,7 @@ export class Arcade implements GameSystem {
       id: ARCADE_ENTRANCE_ZONE,
       label: ANCHORS_BY_ID.arcade.signTitle,
       x: plot.x,
-      y: this.surfaces.sample(plot.x, plot.z, terrainHeight(plot.x, plot.z) + 3),
+      y: terrainHeight(plot.x, plot.z),
       z: plot.z,
       pickRadius: reach + 0.5,
       standX: band.centreX,

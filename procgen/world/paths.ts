@@ -5410,7 +5410,7 @@ function rideCorridorSamples(): readonly (readonly [number, number])[] {
  * pylons, Rail Race trestles, the slide's legs) — found the hard way, 18
  * August 2026: `LampPosts.ts` places a lamp along every paved edge
  * (`World.ts` builds them before `Coaster.ts`), and a Sky Cruiser pylon spot
- * is only accepted if `collision.isClearCircle` says so at the moment the
+ * is only accepted if `Physics.groundClear` says so at the moment the
  * coaster is built — so a brand-new connector, needing its own lighting like
  * any other ribbon, can seed a lamp exactly where a pylon needed to stand.
  * Seed 18's `stall.railRacer`/`stall.skyCruiser` connector did precisely

@@ -1535,13 +1535,15 @@ export interface ParkFacts {
   readonly nearPairs: ReadonlySet<string>;
   /** Distance from a point to the solved rail centre line. */
   /**
-   * The park's own edge, off the **built** world (`collision.playBounds`).
+   * The park's own edge: `boundary.ts`'s `PARK_BOUNDARY`, the one the wall
+   * and the park-edge leash are built on — read here through a **dynamic**
+   * import, after the seed is set.
    *
-   * Not `boundary.ts`'s `PARK_BOUNDARY`. Importing that statically anywhere in
-   * this test tree loads `parkManifest.ts` before `LGP_SEED` is set, pinning
-   * every seed to the default park — the exact silent failure the seed guard
-   * above exists to catch, and it does catch it. Anything seed-dependent
-   * reaches an invariant through `ParkFacts`, never through a static import.
+   * Never import it statically anywhere in this test tree: that loads
+   * `parkManifest.ts` before `LGP_SEED` is set, pinning every seed to the
+   * default park — the exact silent failure the seed guard above exists to
+   * catch, and it does catch it. Anything seed-dependent reaches an invariant
+   * through `ParkFacts`, never through a static import.
    */
   readonly boundary: ParkBoundary;
   /**
@@ -2018,7 +2020,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
 
   const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF } =
     await import('../../src/world/Garden.ts');
-  const { CIRCULAR_PARK_AREA, PARK_AREA_MULTIPLIER } = await import('../../src/world/boundary.ts');
+  const { CIRCULAR_PARK_AREA, PARK_AREA_MULTIPLIER, PARK_BOUNDARY } = await import('../../src/world/boundary.ts');
   const { PARK_LAYOUT } = await import('../../src/world/parkLayout.ts');
   const { ANCHORS } = await import('../../src/world/anchors.ts');
   const { PLAZA } = await import('../../src/world/paths.ts');
@@ -4111,7 +4113,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   })();
 
   const { measureStandingCars } = await import('./standingCars.ts');
-  const standingCars = await measureStandingCars(world, sample);
+  const standingCars = await measureStandingCars(world);
 
   return {
     standingCars,
@@ -4191,7 +4193,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     reachableGroundCells,
     routes,
     nearPairs,
-    boundary: world.collision.playBounds,
+    boundary: PARK_BOUNDARY,
     drawnReach,
     boundaryTargetArea: CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER,
     masonryHalfWidth: BOUNDARY_MASONRY_HALF_WIDTH,

@@ -1,7 +1,7 @@
 /**
- * **Her, on the physics body, in the real park** (#891): the game's own
- * `Player` with `onBody`, driven frame by frame through `Player.update` and
- * the physics step, exactly as `Game.tick` runs them.
+ * **Her, on her body, in the real park** (#891): the game's own `Player`,
+ * driven frame by frame through `Player.update` and the physics step, exactly
+ * as `Game.tick` runs them.
  *
  * Walks: across open ground (she must stay on it, at walking speed), a hop
  * on the spot (apex), and at the boundary wall (she must stop at it).
@@ -26,7 +26,7 @@ const input = {
   justPressed(a: string) { return a === 'jump' && this.jumpPressed; },
   setNavigationMove() {}, setNavigationSprint() {},
 };
-const player = quietly(() => new Player(park.world.collision, camera, new Vector3(0, 0, 0), true));
+const player = quietly(() => new Player(park.world.collision, camera, new Vector3(0, 0, 0)));
 let elapsed = 0;
 let frame = 0;
 function step(dt: number, dirX: number, dirZ: number, jump = false): void {

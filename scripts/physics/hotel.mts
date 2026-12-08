@@ -8,17 +8,21 @@
  * 1. **Floors** — every half metre of every room and lift alcove has a floor
  *    she stands on. A column with no floor is dropped into: a gap narrower
  *    than her (the lift car's sill) holds her, a hole does not.
- * 2. **Marches** — she is walked at every solid the old engine gives the
- *    hotel, from eight bearings, as `marches.mts` does, but judged so a thin
- *    solid can fail and a fat old one is told apart from a hole:
- *    - `through`: inside the old solid's footprint (0.25 m in, or within
- *      0.15 m of its middle), between its base and top, **and her body is in
- *      drawn geometry** — rays from her axis, shorter than her radius, hit a
- *      drawn mesh. That is a drawing she walked into: the failure.
- *    - `past old edge`: inside the old footprint, but clear of every drawn
- *      mesh — the old solid claimed room the drawing does not fill.
+ * 2. **Marches** — she is walked at every solid the hotel's builders made
+ *    (every one but the floors), from eight bearings, as `marches.mts` does,
+ *    and judged so a thin solid can fail. Until #891 it marched at the old
+ *    engine's solids, to find the drawing a solid was missing from; the old
+ *    ones are gone, so the solid it marches at is the physics one, and what
+ *    it asks is whether that solid keeps her out of itself and its drawing:
+ *    - `through`: her axis inside the solid's own shape (or within 0.15 m of
+ *      its middle), between its base and top, **and her body is in drawn
+ *      geometry** — rays from her axis, shorter than her radius, hit a drawn
+ *      mesh. That is a drawing she walked into: the failure.
+ *    - `in shape, clear of drawing`: inside the solid's shape, but clear of
+ *      every drawn mesh — the solid claims room the drawing does not fill.
  *    - `onto`: standing on something that is not a floor; `under`: below a
- *      banded solid (the privacy lid, a lintel); `stopped`: never inside.
+ *      banded solid (the privacy lid, a lintel); `stopped`: never inside its
+ *      footprint, or inside its bounds and never in its shape.
  *    - `off its floor`: no start on the floor the solid stands on (a wall
  *      between rooms has the void on one side); `no floor`: a start inside a
  *      room with nothing under it at all.
@@ -47,8 +51,7 @@
  *    allows and walks back out of every notch; from the doormat she crosses
  *    the front door's band.
  * 8. **Drawn, not solid** — every mesh in the hotel and the tower that no
- *    solid was made from and that stands where her body would be, with
- *    whether the old engine had anything there.
+ *    solid was made from and that stands where her body would be.
  *
  * Options: `--control` (section 2 only), `--kind=text`, `--list`.
  */
@@ -60,7 +63,7 @@ import { Physics, type Collider } from '../../src/physics/Physics.ts';
 import { PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { isOutlineMesh } from '../../src/art/style/materials.ts';
-import type { SolidView } from '../../src/world/Collision.ts';
+import { colliderBounds } from '../lib/hotelProbe.mts';
 import {
   DOORWAY_THROUGH_DEPTH,
   hotelDoorBands,
@@ -328,16 +331,24 @@ if (!CONTROL) {
 
 // ----------------------------------------------------------- 2. the marches
 
-type Outcome = 'stopped' | 'onto' | 'over' | 'under' | 'past old edge' | 'through' | 'no floor' | 'off its floor' | 'no clear start';
-const OUTCOMES: readonly Outcome[] = ['stopped', 'onto', 'over', 'under', 'past old edge', 'through', 'no floor', 'off its floor', 'no clear start'];
+type Outcome = 'stopped' | 'onto' | 'over' | 'under' | 'in shape, clear of drawing' | 'through' | 'no floor' | 'off its floor' | 'no clear start';
+const OUTCOMES: readonly Outcome[] = ['stopped', 'onto', 'over', 'under', 'in shape, clear of drawing', 'through', 'no floor', 'off its floor', 'no clear start'];
 {
-  const solids: SolidView[] = [];
-  world.collision.forEachSolid((s) => {
-    if (s.moving || s.owner !== 'hotel') return;
-    if (KIND !== undefined && !s.kind.includes(KIND)) return;
-    solids.push(s);
+  /** One hotel solid, as the marches read it: the collider, what it says it is, and its world bounds. */
+  interface Marched {
+    readonly collider: Collider;
+    readonly kind: string;
+    readonly bounds: Box3;
+  }
+  const solids: Marched[] = [];
+  physics.world.forEachCollider((c) => {
+    const info = physics.infoOf(c);
+    if (!info || info.owner !== 'hotel' || !notMe(c) || FLOOR_KINDS.has(info.what) || physics.moverOf(c)) return;
+    if (KIND !== undefined && !info.what.includes(KIND)) return;
+    const bounds = colliderBounds(c);
+    if (bounds) solids.push({ collider: c, kind: info.what, bounds });
   });
-  const byKind = new Map<string, SolidView[]>();
+  const byKind = new Map<string, Marched[]>();
   for (const s of solids) {
     const list = byKind.get(s.kind || '(no kind)') ?? [];
     list.push(s);
@@ -350,28 +361,28 @@ const OUTCOMES: readonly Outcome[] = ['stopped', 'onto', 'over', 'under', 'past 
   /** What she stopped against, by kind: in the control, only floors' own sides may stop her. */
   const stoppedBy = new Map<string, number>();
   const stoppedFree: string[] = [];
-  /** What she stood on when she got onto an old solid. */
+  /** What she stood on when she got onto a solid. */
   const ontoWhat = new Map<string, number>();
   const at = (): string => `(${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)}, ${body.feet.z.toFixed(2)})`;
   for (const [kind, list] of [...byKind].sort((a, b) => a[0].localeCompare(b[0]))) {
     const tally = Object.fromEntries(OUTCOMES.map((o) => [o, 0])) as Record<Outcome, number>;
     for (const s of list) {
-      const cx = s.centreX;
-      const cz = s.centreZ;
-      const base = s.baseAt(cx, cz);
-      const top = s.topAt(cx, cz);
-      // The floors the solid stands across: below its base, or every floor
-      // under its top (a column's top meets the gallery's underside; a solid
-      // with no top stands through the gallery and the lobby floor both).
-      const from = Number.isFinite(base) ? base + 0.05 : Math.min(top, 80) - 0.05;
-      const levels = Number.isFinite(base) ? [floorBelow(cx, from, cz, from + 40)] : floorsIn(cx, cz, from);
-      if (levels.length === 0) levels.push(Number.NaN);
+      const { bounds, collider } = s;
+      const cx = (bounds.min.x + bounds.max.x) / 2;
+      const cz = (bounds.min.z + bounds.max.z) / 2;
+      const reach = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z) / 2;
+      const base = bounds.min.y;
+      const top = bounds.max.y;
+      // The floor the solid stands on: the first under a little over its
+      // base, so a solid sunk into its slab still finds the slab's top.
+      const from = base + 0.6;
+      const levels = [floorBelow(cx, from, cz, from + 40)];
       for (const level of levels)
       for (let b = 0; b < 8; b += 1) {
         const a = (b / 8) * Math.PI * 2 + 0.1;
         let outcome: Outcome = 'off its floor';
         let bare = '';
-        for (const off of [s.reach + 1.6, s.reach + 2.6, s.reach + 3.6]) {
+        for (const off of [reach + 1.6, reach + 2.6, reach + 3.6]) {
           const sx = cx + Math.sin(a) * off;
           const sz = cz + Math.cos(a) * off;
           // A floor within a step or two of the solid's own: anything lower is another storey.
@@ -391,41 +402,42 @@ const OUTCOMES: readonly Outcome[] = ['stopped', 'onto', 'over', 'under', 'past 
           body.place(sx, floor + 0.02, sz);
           outcome = 'stopped';
           let drawnIn: Mesh | null = null;
-          walk((off + s.reach + 2) / WALK + 0.5, null, { x: cx, z: cz }, () => {
+          walk((off + reach + 2) / WALK + 0.5, null, { x: cx, z: cz }, () => {
             const x = body.feet.x;
             const z = body.feet.z;
-            if (s.depthAt(x, z) <= 0) return false;
-            const sTop = s.topAt(x, z);
-            const sBase = s.baseAt(x, z);
-            if (body.feet.y + H <= sBase + 0.05) {
+            if (x < bounds.min.x || x > bounds.max.x || z < bounds.min.z || z > bounds.max.z) return false;
+            if (body.feet.y + H <= base + 0.05) {
               if (outcome === 'stopped') outcome = 'under';
               return false;
             }
-            if (body.feet.y >= sTop - 0.1) {
+            if (body.feet.y >= top - 0.1) {
               // Above it: on it, or on a floor over it (the gallery over a column).
               if (outcome === 'stopped' && body.ground && !isFloor(body.ground)) ontoWhat.set(whatOf(body.ground), (ontoWhat.get(whatOf(body.ground)) ?? 0) + 1);
               if (outcome === 'stopped') outcome = body.ground && !isFloor(body.ground) ? 'onto' : 'over';
               return false;
             }
-            if (!(s.depthAt(x, z, body.feet.y + H / 2) > 0.25 || Math.hypot(x - cx, z - cz) < 0.15)) return false;
+            // Her axis in the solid's own shape, at her middle or her knee (a
+            // low solid is under her middle), or at its very middle.
+            const inShape = [body.feet.y + H / 2, body.feet.y + 0.3].some((y) => collider.containsPoint({ x, y, z }));
+            if (!(inShape || Math.hypot(x - cx, z - cz) < 0.15)) return false;
             if (body.grounded && body.ground && !isFloor(body.ground)) {
               if (outcome !== 'onto') ontoWhat.set(whatOf(body.ground), (ontoWhat.get(whatOf(body.ground)) ?? 0) + 1);
               outcome = 'onto';
               return false;
             }
             drawnIn = bodyInDrawing();
-            outcome = drawnIn ? 'through' : 'past old edge';
+            outcome = drawnIn ? 'through' : 'in shape, clear of drawing';
             return true;
           });
           if (outcome === 'stopped') {
             const by = touching();
             stoppedBy.set(by, (stoppedBy.get(by) ?? 0) + 1);
-            if (by === 'nothing') stoppedFree.push(`${kind} at (${cx.toFixed(2)}, ${cz.toFixed(2)}) reach ${s.reach.toFixed(2)} base ${base.toFixed(2)} top ${top.toFixed(2)}, bearing ${b}: she ended at ${at()} on ${whatOf(body.ground)}, ${Math.hypot(body.feet.x - cx, body.feet.z - cz).toFixed(2)} m from its middle`);
+            if (by === 'nothing') stoppedFree.push(`${kind} at (${cx.toFixed(2)}, ${cz.toFixed(2)}) reach ${reach.toFixed(2)} base ${base.toFixed(2)} top ${top.toFixed(2)}, bearing ${b}: she ended at ${at()} on ${whatOf(body.ground)}, ${Math.hypot(body.feet.x - cx, body.feet.z - cz).toFixed(2)} m from its middle`);
           }
           if (outcome === 'through') throughs.push(`${kind} at (${cx.toFixed(2)}, ${cz.toFixed(2)}), bearing ${b}: her body at ${at()} is in ${pathName(drawnIn!)}`);
-          if (outcome === 'past old edge') {
+          if (outcome === 'in shape, clear of drawing') {
             const lines = pastEdge.get(kind) ?? [];
-            lines.push(`at (${cx.toFixed(2)}, ${cz.toFixed(2)}) reach ${s.reach.toFixed(2)}, ${(top - level).toFixed(2)} m tall, bearing ${b}: clear of the drawing at ${at()}`);
+            lines.push(`at (${cx.toFixed(2)}, ${cz.toFixed(2)}) reach ${reach.toFixed(2)}, ${(top - level).toFixed(2)} m tall, bearing ${b}: clear of the drawing at ${at()}`);
             pastEdge.set(kind, lines);
           }
           break;
@@ -443,10 +455,11 @@ const OUTCOMES: readonly Outcome[] = ['stopped', 'onto', 'over', 'under', 'past 
   if (LIST) for (const line of stoppedFree) say(`     stopped against nothing: ${line}`);
   if (!CONTROL || LIST) for (const line of throughs) say(`     THROUGH ${line}`);
   for (const [kind, lines] of pastEdge) {
-    say(`     past the old edge of ${kind}: ${lines.length}`);
+    say(`     in the shape of ${kind}, clear of its drawing: ${lines.length}`);
     if (LIST) for (const line of lines) say(`       ${line}`);
   }
   if (noFloors.length) problems.push(`marches: ${noFloors.length} starts inside a room had no floor at all: ${noFloors.slice(0, 6).join('; ')}`);
+  if (solids.length === 0) problems.push('marches: no hotel solid to march at — the section is blind');
   if (CONTROL) {
     const byNonFloor = [...stoppedBy].filter(([what]) => !FLOOR_KINDS.has(what)).reduce((n, [, count]) => n + count, 0);
     if (byNonFloor + sum.onto > 0) problems.push(`CONTROL: ${byNonFloor} walks stopped by something not a floor and ${sum.onto} got onto something, with every solid but the floors off — the march sees something that is not a solid`);
@@ -727,11 +740,12 @@ if (!CONTROL) {
   const reachable = judgeZones('4. where she is asked to stand', undefined, true);
   for (const line of reachable.unreached) problems.push(`zone: ${line}`);
   {
-    // A stand spot inside something solid: the same in the old engine (a seat
-    // she is sat *into*, a bed she lies in) or new with the drawing?
+    // A stand spot inside something solid: a seat she is sat *into*, a bed
+    // she lies in — or somewhere she is asked to stand and cannot. Until #891
+    // each was told apart by whether the old engine had a solid there too;
+    // it holds nothing of the hotel now, so every one is listed, by what.
     let asked = 0;
-    let both = 0;
-    const fresh: string[] = [];
+    const inside: string[] = [];
     for (const room of ROOMS) {
       for (const zone of zonesOf(room)) {
         if (roomAt(zone.standX, zone.standZ) !== room) continue;
@@ -740,14 +754,12 @@ if (!CONTROL) {
         const floor = floors.find((y) => y <= zone.y + 0.5) ?? floors[floors.length - 1] ?? 0;
         const met = blockerAt(zone.standX, floor, zone.standZ);
         if (!met) continue;
-        const old = world.collision.deepestSolidOverlap(new Vector3(zone.standX, floor, zone.standZ), PLAYER_RADIUS);
-        if (old > 0.05) both += 1;
-        else fresh.push(`'${zone.id}' stands her in ${whatOf(met)} at (${zone.standX.toFixed(2)}, ${floor.toFixed(2)}, ${zone.standZ.toFixed(2)}), clear in the old engine`);
+        inside.push(`'${zone.id}' stands her in ${whatOf(met)} at (${zone.standX.toFixed(2)}, ${floor.toFixed(2)}, ${zone.standZ.toFixed(2)})`);
       }
     }
-    say(`   stand spots: ${asked} asked; ${both} inside a solid in both engines (seats and beds she is put into), ${fresh.length} newly inside one`);
-    for (const line of fresh) say(`     ${line}`);
-    if (fresh.length) notes.push(`${fresh.length} zone stand spots are inside a solid now and were not before: ${fresh.join('; ')}`);
+    say(`   stand spots: ${asked} asked; ${inside.length} inside a solid (a seat or a bed she is put into is one)`);
+    for (const line of inside) say(`     ${line}`);
+    if (inside.length) notes.push(`${inside.length} zone stand spots are inside a solid: ${inside.join('; ')}`);
   }
   {
     nonFloors(false);
@@ -969,7 +981,7 @@ if (!CONTROL) {
       }
       return worst;
     };
-    const groups = new Map<string, { count: number; old: number; deepest: number; example: string }>();
+    const groups = new Map<string, { count: number; deepest: number; example: string }>();
     const people = new Map<string, number>();
     let unreachable = 0;
     const box = new Box3();
@@ -994,10 +1006,8 @@ if (!CONTROL) {
       }
       const { place, depth } = worst;
       const name = pathName(mesh);
-      const old = world.collision.deepestSolidOverlap(new Vector3(place.x, place.y, place.z), PLAYER_RADIUS) > 0.02;
-      const group = groups.get(name) ?? { count: 0, old: 0, deepest: 0, example: '' };
+      const group = groups.get(name) ?? { count: 0, deepest: 0, example: '' };
       group.count += 1;
-      if (old) group.old += 1;
       if (depth > group.deepest) {
         group.deepest = depth;
         // flat-ok: a prop's box inside the hotel, an indoor space, printed for the report
@@ -1007,7 +1017,7 @@ if (!CONTROL) {
     }
     const count = [...groups.values()].reduce((n, g) => n + g.count, 0);
     say(`8. drawn, not solid: ${count} meshes in ${groups.size} kinds come inside her body somewhere she can stand, with no solid made from them (${unreachable} more no solid but out of her reach; people and pets aside: ${[...people].map(([who, n]) => `${who} ${n}`).join(', ')})`);
-    for (const [name, g] of [...groups].sort((a, b) => b[1].deepest - a[1].deepest)) say(`     ${String(g.count).padStart(3)}× ${name}, up to ${g.deepest.toFixed(2)} m into her — ${g.old ? `the old engine kept her off ${g.old} of ${g.count}` : 'the old engine let her in too'}; deepest: ${g.example}`);
+    for (const [name, g] of [...groups].sort((a, b) => b[1].deepest - a[1].deepest)) say(`     ${String(g.count).padStart(3)}× ${name}, up to ${g.deepest.toFixed(2)} m into her; deepest: ${g.example}`);
   }
 }
 
