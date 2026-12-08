@@ -204,7 +204,7 @@ export class Arcade implements GameSystem {
     this.room?.claw.mountUi(uiRoot);
   }
 
-  /** The furnished room, for the checks: its walls, its cabinets and their colliders. */
+  /** The furnished room, for the checks: Keeb-Kerb's cabinet, the claw machine and its solid, the lights. */
   get roomContent(): ArcadeRoomContent | null {
     return this.room?.content ?? null;
   }
