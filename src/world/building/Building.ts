@@ -2061,10 +2061,19 @@ export class Building implements GameSystem {
       // asked about. `advanceRide` lifts those points clear of the chute.
       this.riderUnderside = player.restingUnderside(troughFloorAt, REST_BIN);
       this.riderSpan = Math.max(0, ...this.riderUnderside.map((point) => -point.along));
-      // Her body is made on the ride's first frame, once she is laid in the
-      // chute (`advanceRide`): she shoves off from rest, as a child does.
+      // **Laid in the chute and her body made now, as she boards**, and her
+      // companion seated behind her: this runs behind the iris, after the
+      // frame's `advanceRide`, so left to the next one her first ridden frame
+      // drew her at the chute's lip and her companion still standing on the
+      // roof, and the frame after jumped them both down to where they ride
+      // (`check:pet-slide`: 4.33 m in one frame). From rest: she shoves off.
       this.slideBody.leave();
       this.slideStill = 0;
+      const ride = this.ride;
+      if (ride) {
+        this.boardGiantSlide(ride, player);
+        this.petParade?.ridePetsDownSlide(this.petSeat);
+      }
       this.rideView?.board();
       // Back to before the cut, so this ride opens on its plan's first shot
       // rather than inheriting whichever one the last ride ended on.
@@ -2133,6 +2142,26 @@ export class Building implements GameSystem {
    * (`SlideRide.restLift`). Her body on the slide is made from her laid here,
    * on the ride's first frame; after that the physics places her.
    */
+  /**
+   * **Laid in the chute just past its top, the way she is drawn**, and her
+   * body made from her drawn self there: legs, middle and head, joined at
+   * the hips and neck. From here the physics has her.
+   */
+  private boardGiantSlide(ride: ActiveRide, player: Player): void {
+    const start = (this.riderSpan + SLIDE_BOARD_AT) / ride.slide.length;
+    this.layInChute(ride, player, start);
+    const model = player.model;
+    this.slideBody.board(start, 0, {
+      group: player.group,
+      root: model.root,
+      head: model.head,
+      leftLeg: model.leftLeg,
+      rightLeg: model.rightLeg,
+    });
+    this.slideBody.follow();
+    ride.distance = this.slideBody.t * ride.slide.length;
+  }
+
   private layInChute(ride: ActiveRide, player: Player, t: number): void {
     const frame = ride.slide.lyingFrameAt(t, this.riderSpan, this.rideFrame);
     ride.slide.pointAt(t, this.point);
@@ -2155,21 +2184,7 @@ export class Building implements GameSystem {
     // still a fixed-speed ride.
     if (ride.giant) {
       const body = this.slideBody;
-      if (!body.sliding) {
-        // **Laid in the chute just past its top, the way she is drawn**, and
-        // her body made from her drawn self there: legs, middle and head,
-        // joined at the hips and neck. From here the physics has her.
-        const start = (this.riderSpan + SLIDE_BOARD_AT) / ride.slide.length;
-        this.layInChute(ride, player, start);
-        const model = player.model;
-        body.board(start, 0, {
-          group: player.group,
-          root: model.root,
-          head: model.head,
-          leftLeg: model.leftLeg,
-          rightLeg: model.rightLeg,
-        });
-      }
+      if (!body.sliding) this.boardGiantSlide(ride, player);
       body.follow();
       ride.distance = body.t * ride.slide.length;
       this.slideStill = body.speed < SLIDE_STILL_SPEED ? this.slideStill + dt : 0;

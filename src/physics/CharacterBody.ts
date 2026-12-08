@@ -81,6 +81,7 @@ const LIFTS = 0.05;
 /** A move that lifts her more than this over what she asked is checked as a step, metres. */
 const STEP_CHECK = 0.01;
 
+
 /** The narrowest top she steps up onto, metres: room for her feet. */
 const STEP_MIN_WIDTH = 0.2;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
@@ -233,6 +234,16 @@ export class CharacterBody {
     const rise = ((v0 + v1) / 2) * dt;
     this.ask.copy(this.tangent).multiplyScalar(dt).addScaledVector(up, rise);
     _start.copy(this.feet);
+    // **A jump is not a step.** She steps up from the floor she walks on
+    // ({@link support}), as a character does in most games; once she jumps
+    // she has left it, and a step in the air would lift her by its height on
+    // top of her jump (one frame went 0.38 → 0.95 m): her running jump
+    // landed her on 2.0 m tops against a 1.28 m apex
+    // (`scripts/physics/jump-reach.mts`). A step that takes her off the
+    // ground for a frame or two is still a step from that floor.
+    if (v0 > 0) this.hasSupport = false;
+    const stepping = this.hasSupport;
+    if (!stepping) this.controller.disableAutostep();
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     this.grounded = this.controller.computedGrounded();
@@ -243,18 +254,16 @@ export class CharacterBody {
     // step and then lets her rounded bottom ride up whatever slants under it,
     // so it would put her on a 0.75 m block, or walk her up the curved inside
     // of the fountain's rim to its 1.1 m crest.
-    // A jump leaves the floor she walked from behind.
-    if (v0 > 0) this.hasSupport = false;
-    if (this.hasSupport && along > rise + STEP_CHECK) {
+    if (stepping && along > rise + STEP_CHECK) {
       if (this.landedHeight(ground) > this.rules.stepHeight + STEP_MARGIN) {
         this.controller.disableAutostep();
         moved = this.sweep(_start);
-        this.controller.enableAutostep(this.autostep, STEP_MIN_WIDTH, true);
         along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
         this.grounded = this.controller.computedGrounded();
         ground = this.grounded ? this.groundHit() : null;
       }
     }
+    if (this.rules.stepHeight > 0) this.controller.enableAutostep(this.autostep, STEP_MIN_WIDTH, true);
     // **Grounded is something under her.** The controller calls any contact
     // whose normal leans up by a thousandth "ground", and a wall stood on its
     // own up leans that far towards anyone further in than it is (up turns
