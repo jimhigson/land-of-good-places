@@ -17,7 +17,7 @@ import { CharacterBody } from '../../src/physics/CharacterBody.ts';
 import { PARK_BOUNDARY, edgeRadiusAt } from '../../src/world/boundary.ts';
 import { JUMP_SPEED, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
-import { terrainHeight, unplaceFromSphere } from '../../src/world/terrain.ts';
+import { altitudeAt, terrainHeight, unplaceFromSphere } from '../../src/world/terrain.ts';
 import { Vector3 } from 'three';
 
 // Where she is over the ground: the foot of her up-line. Up leans out here
@@ -61,11 +61,10 @@ for (const how of ['walking', 'jumping', 'flying'] as const) {
     const startedIn = PARK_BOUNDARY.distanceToEdge(body.feet.x, body.feet.z);
     if (Math.abs(startedIn - 5) > 2.5) console.log(`  bearing ${(a * 180 / Math.PI).toFixed(1)}°: started ${startedIn.toFixed(2)} m in, not 5`);
     let furthest = -Infinity;
-    const startY = body.feet.y;
     for (let t = 0; t < 3; t += DT) {
       body.velocity.set(Math.cos(a) * 7.4, 0, Math.sin(a) * 7.4);
       if (how === 'jumping' && body.grounded) body.vUp = JUMP_SPEED;
-      if (how === 'flying') body.vUp = body.feet.y - startY < FLY_TO ? 4 : 0;
+      if (how === 'flying') body.vUp = altitudeAt(body.feet.x, body.feet.y, body.feet.z) < FLY_TO ? 4 : 0;
       body.move(DT, how === 'flying' ? 0 : undefined);
       physics.step();
       furthest = Math.max(furthest, pastEdge(body.feet));
