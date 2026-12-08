@@ -82,7 +82,7 @@ import { SKIN } from '../src/physics/Physics.ts';
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
-const { BuildingShell, ROOF_SLIDE_GAPS } = await import('../src/world/building/Shell.ts');
+const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_SLIDE_GAPS } = await import('../src/world/building/Shell.ts');
 const {
   BENCH_DEPTH,
   BENCH_HEIGHT,
@@ -98,6 +98,7 @@ const { CASTLE_FLOORS, castleFloorAt, floorX, floorZ } = await import('../src/wo
 type CastleFloor = (typeof CASTLE_FLOORS)[number];
 const {
   BUILDING_BASE_Y,
+  CASTLE_MERLON_HEIGHT,
   insideInterior,
   ROOF_PAVILION_HALF_X,
   ROOF_PAVILION_HALF_Z,
@@ -109,7 +110,7 @@ const {
 } = await import('../src/world/building/layout.ts');
 const { CASTLE_TURRET_FOOTPRINT_RADIUS } = await import('../src/world/building/castleMasonry.ts');
 const { PET_RENDER_HEIGHT } = await import('../src/art/models/pets.ts');
-const { INTERIOR_HALF_X, INTERIOR_HALF_Z, PLAYER_LONGEST_STEP, PLAYER_RADIUS } = await import(
+const { GRAVITY, INTERIOR_HALF_X, INTERIOR_HALF_Z, JUMP_SPEED, PLAYER_LONGEST_STEP, PLAYER_RADIUS } = await import(
   '../src/core/constants.ts'
 );
 
@@ -407,7 +408,7 @@ for (const floor of CASTLE_FLOORS) {
       started += 1;
       const watch = watchAgainst(solid);
       for (let step = 0; step < 20; step += 1) {
-        walker.step(-dirX * PLAYER_LONGEST_STEP, -dirZ * PLAYER_LONGEST_STEP, 1 / 30);
+        walker.step(-dirX * PLAYER_LONGEST_STEP, -dirZ * PLAYER_LONGEST_STEP);
         watch.step();
       }
       if (watch.inside || watch.gap < -CLIP_TOLERANCE) {
@@ -910,7 +911,7 @@ for (const floor of CASTLE_FLOORS) {
         if (startOff === undefined) continue;
         pavilionWalks += 1;
         for (let step = 0; step < 20; step += 1) {
-          walker.step(-face.dirX * PLAYER_LONGEST_STEP, -face.dirZ * PLAYER_LONGEST_STEP, 1 / 30);
+          walker.step(-face.dirX * PLAYER_LONGEST_STEP, -face.dirZ * PLAYER_LONGEST_STEP);
         }
         const position = walker.feet;
         const insideX = Math.abs(position.x - floorX(floor, ROOF_PAVILION_X));
@@ -1008,6 +1009,7 @@ for (const floor of CASTLE_FLOORS) {
         { axis: 'z' as const, outer: box.max.z, mid: (box.min.x + box.max.x) / 2 - groupX, half: (box.max.x - box.min.x) / 2 },
       ];
       const LANES = 9;
+      const jumpedOff: string[] = [];
       aloneWith(floor, (what) => what === 'castle roof battlement', () => {
         for (const face of faces) {
           const inner = face.outer - ROOF_PARAPET_THICKNESS;
@@ -1057,6 +1059,26 @@ for (const floor of CASTLE_FLOORS) {
             if (local + PLAYER_RADIUS > face.outer + 0.001 || feet.y < BUILDING_BASE_Y - 0.1) {
               fail(`${where} a child walked off the castle: her body reached ${(local + PLAYER_RADIUS - face.outer).toFixed(3)} m past the parapet's outer face, feet ${(feet.y - BUILDING_BASE_Y).toFixed(2)} m from the plate`);
             }
+
+            // **And jumping at it** — which the old engine never had to ask,
+            // because its perimeter was an infinitely tall line. The same lane
+            // again, jumping every third of a second the way a child at a wall
+            // does. The rampart she can see must hold her *on the roof*: past
+            // its outer face is 18 m of curtain wall and then nothing at all —
+            // the roof garden is a space of its own, with no ground under it.
+            startAt(...at(inner - 6));
+            let over: Vector3 | null = null;
+            for (let i = 0; i < 240 && !over; i += 1) {
+              walker.step(stepX, stepZ, 1 / 30, { jump: i % 10 === 5 });
+              const f = walker.feet;
+              const out = (face.axis === 'x' ? f.x - floorX(floor, 0) : f.z - floorZ(floor, 0)) - face.outer;
+              if (out > 0 || f.y < BUILDING_BASE_Y - 0.5) over = f.clone();
+            }
+            if (over) {
+              jumpedOff.push(
+                `+${face.axis} ${across.toFixed(1)} m along, feet ${(over.y - BUILDING_BASE_Y).toFixed(2)} m up`,
+              );
+            }
           }
           if (walked < LANES - doorway) {
             fail(`only ${walked} of ${LANES - doorway} lanes out to the roof garden's +${face.axis} rampart had room all the way to walk`);
@@ -1067,6 +1089,16 @@ for (const floor of CASTLE_FLOORS) {
           );
         }
       });
+      if (jumpedOff.length > 0) {
+        const kerb = ROOF_BATTLEMENT_TOP - CASTLE_MERLON_HEIGHT;
+        fail(
+          `a child jumping at the roof garden's rampart went over it and off the castle on ` +
+            `${jumpedOff.length} of the lanes walked (first: ${jumpedOff[0]}). The kerb is ` +
+            `${kerb.toFixed(2)} m, under her step; from it a jump puts her feet ` +
+            `${(kerb + (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY)).toFixed(2)} m up, over the ` +
+            `merlons' ${ROOF_BATTLEMENT_TOP.toFixed(2)} m tops — and there is no ground under the roof garden`,
+        );
+      }
     }
   }
 
@@ -1151,7 +1183,7 @@ for (const floor of CASTLE_FLOORS) {
         if (start === undefined) continue;
         turretWalks += 1;
         for (let step = 0; step < 20; step += 1) {
-          walker.step(-dirX * PLAYER_LONGEST_STEP, -dirZ * PLAYER_LONGEST_STEP, 1 / 30);
+          walker.step(-dirX * PLAYER_LONGEST_STEP, -dirZ * PLAYER_LONGEST_STEP);
         }
         const position = walker.feet;
         const stoppedAt = Math.hypot(
