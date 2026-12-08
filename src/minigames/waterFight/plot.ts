@@ -154,6 +154,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   lawn.position.y = LAWN_MID;
   lawn.receiveShadow = true;
   root.add(lawn);
+  // The lawn is a floor she stands on where it lies over the grass (#891).
+  collision.physics.solid(lawn, 'mesh', 'water fight lawn');
 
   // --- paddling pools ------------------------------------------------------------
   // Placed by hand rather than scattered: they have to stay off the path spur
@@ -174,6 +176,9 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     rim.position.set(x, y + POOL_RIM_TUBE, z);
     root.add(rim);
     addOutline(rim, 0.016);
+    // The rim's own round tube (#891): she steps over it into the water, which
+    // is not solid, and out again.
+    collision.physics.solid(rim, 'mesh', 'paddling pool rim');
 
     const surface = new Mesh(new CircleGeometry(radius, 28), materials.water);
     surface.rotation.x = -Math.PI / 2;
@@ -221,6 +226,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     );
 
     const puffs = Math.round(extent * 2);
+    const hedgeParts: Mesh[] = [body];
     for (let i = 0; i < puffs; i += 1) {
       const puff = decal(new Mesh(new SphereGeometry(HEDGE_PUFF_RADIUS, 12, 9), materials.hedgeLight));
       puff.scale.set(1.1, HEDGE_PUFF_SQUASH, 1);
@@ -230,7 +236,10 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
         z + rng.range(-0.08, 0.08),
       );
       root.add(puff);
+      hedgeParts.push(puff);
     }
+    // One box, the body and the puffs along its crown (#891).
+    collision.physics.solid(hedgeParts, 'box', 'water fight hedge');
   }
 
   // --- a sprinkler ----------------------------------------------------------------
@@ -244,6 +253,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   sprinklerHead.scale.set(1, 0.7, 1);
   sprinklerHead.position.set(sprinklerX, sprinklerY + 0.85, sprinklerZ);
   root.add(sprinklerHead);
+  collision.physics.solid([stem, sprinklerHead], 'hull', 'water fight sprinkler');
   // Solid, to the top of its head — a post she can see is one she bumps into.
   {
     const sprinkler = solidInFrame(centreX, centreZ, centreX + sprinklerX, centreZ + sprinklerZ, sprinklerY, sprinklerY + 0.85 + 0.2 * 0.7);
@@ -297,15 +307,20 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   );
   const rackY = localGround(rackX, rackZ);
 
+  // The rack and the guns propped on it, as one hull (#891): a frame she
+  // cannot get under or between, with three guns leaning on it.
+  const rackParts: Mesh[] = [];
   for (const offset of [-0.85, 0.85]) {
     const leg = solid(new Mesh(new CylinderGeometry(0.09, 0.11, RACK_LEG_HEIGHT, 8), materials.post));
     leg.position.set(rackX + offset, rackY + RACK_LEG_HEIGHT / 2, rackZ);
     root.add(leg);
+    rackParts.push(leg);
   }
   const bar = solid(new Mesh(new CylinderGeometry(RACK_BAR_RADIUS, RACK_BAR_RADIUS, 2, 8), materials.post));
   bar.rotation.z = Math.PI / 2;
   bar.position.set(rackX, rackY + 1.42, rackZ);
   root.add(bar);
+  rackParts.push(bar);
   {
     const rack = solidInFrame(centreX, centreZ, centreX + rackX, centreZ + rackZ, rackY, rackY + RACK_LEG_HEIGHT);
     // A frame of legs and a 7 cm bar: met square, never stood on.
@@ -336,5 +351,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     tank.rotation.x = Math.PI / 2;
     tank.position.y = 0.26;
     gun.add(tank);
+    rackParts.push(housing, barrel, tank);
   }
+  collision.physics.solid(rackParts, 'hull', 'water gun rack');
 }

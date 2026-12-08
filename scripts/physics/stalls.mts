@@ -6,9 +6,16 @@
  * half a metre: a paddling pool's rim, a light post, the ferris deck's rails.
  * Its control proves it (those kinds come out `stopped` with every solid
  * gone). This walks her with the Rapier character body, on seed 5, and asks
- * four things of the mini-game booths, the face-paint stall, the keychain
+ * five things of the mini-game booths, the face-paint stall, the keychain
  * cart, the dodgems, the water fight and the ferris wheel:
  *
+ * 0. **Drawn is solid**: every mesh in those builds that is drawn as a solid
+ *    thing (it casts a shadow; decals, outlines and glows do not) has its
+ *    surface on or inside a collider — every vertex and every triangle's
+ *    middle within 3 cm. Measured against the drawing, not the old engine's
+ *    footprints, so it sees a thin or leaning thing as well as a wall. Things
+ *    that move (the wheel, the painter, the twinkling bulbs) are counted
+ *    apart and left for step 5.
  * 1. **Thin solids**: walked straight across from both sides at 16 offsets;
  *    `through` is her middle getting inside the footprint below its top.
  *    A paddling pool's rim is meant to be stepped over, so for it `onto`
@@ -25,7 +32,7 @@
  * `--verbose` prints every failing walk.
  */
 import '../headless-canvas.mjs';
-import { Matrix4, Vector3, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Vector3, type Object3D } from 'three';
 import { buildHeadlessPark, quietly } from '../park-harness.mts';
 import { CharacterBody } from '../../src/physics/CharacterBody.ts';
 import { JUMP_SPEED, PLAYER_RADIUS } from '../../src/core/constants.ts';
@@ -35,6 +42,8 @@ import { terrainHeight } from '../../src/world/terrain.ts';
 import type { SolidView } from '../../src/world/Collision.ts';
 
 const CONTROL = process.argv.includes('--control');
+/** `--trace=<kind>@<x>#<bearing>`: every frame of one thin-solid walk. */
+const TRACE = process.argv.find((a) => a.startsWith('--trace='))?.slice('--trace='.length);
 const VERBOSE = process.argv.includes('--verbose');
 const DT = 1 / 60;
 const WALK = 7.4;
@@ -127,14 +136,94 @@ function walk(tx: number, tz: number, seconds: number, each?: () => boolean, jum
   }
 }
 
+/** What is right under her feet (within 0.4 m), by name; undefined for nothing. */
+function underFeet(at: Vector3 = body.feet): string | undefined {
+  upFor(at.x, at.y, at.z, up);
+  const from = { x: at.x + up.x * 0.1, y: at.y + up.y * 0.1, z: at.z + up.z * 0.1 };
+  const hit = physics.world.castRay(new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }), 0.5, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+  return hit ? physics.infoOf(hit.collider)?.what : undefined;
+}
+
 let failures = 0;
 const fail = (line: string): void => {
   failures += 1;
   if (VERBOSE) console.log('   ', line);
 };
 
+// --- 0. drawn is solid -------------------------------------------------------------
+console.log('0. drawn is solid: every shadow-casting mesh, its surface within 3 cm of a collider');
+/** A mesh is covered when this share of its samples are. */
+const COVERED = 0.9;
+const TOLERANCE = 0.03;
+const sample = new Vector3();
+const _tri = [new Vector3(), new Vector3(), new Vector3()];
+/** The share of `mesh`'s vertices and triangle middles on or inside a collider. */
+function coverage(mesh: Mesh): number {
+  mesh.updateWorldMatrix(true, false);
+  const position = mesh.geometry.getAttribute('position');
+  const index = mesh.geometry.getIndex();
+  const points: Vector3[] = [];
+  for (let i = 0; i < position.count; i += 1) points.push(new Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
+  const triangles = (index ? index.count : position.count) / 3;
+  for (let t = 0; t < triangles; t += 1) {
+    for (let k = 0; k < 3; k += 1) _tri[k]!.fromBufferAttribute(position, index ? index.getX(t * 3 + k) : t * 3 + k);
+    points.push(new Vector3().add(_tri[0]!).add(_tri[1]!).add(_tri[2]!).multiplyScalar(1 / 3).applyMatrix4(mesh.matrixWorld));
+  }
+  const stride = Math.max(1, Math.floor(points.length / 600));
+  let covered = 0;
+  let asked = 0;
+  for (let i = 0; i < points.length; i += stride) {
+    asked += 1;
+    sample.copy(points[i]!);
+    const hit = physics.world.projectPoint(sample, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+    if (hit && (hit.isInside || sample.distanceTo(hit.point as Vector3) <= TOLERANCE)) covered += 1;
+  }
+  return asked === 0 ? 1 : covered / asked;
+}
+/** Names a mesh for a person: its nearest named ancestor, its shape, and where it is. */
+function label(mesh: Mesh): string {
+  let named: Object3D | null = mesh.parent;
+  while (named && !named.name) named = named.parent;
+  const p = mesh.getWorldPosition(new Vector3());
+  return `${named?.name ?? '?'} ${mesh.geometry.type.replace('Geometry', '')} at (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`;
+}
+const LIVE = ['turns', 'sways', 'twinkles'];
+const roots: [string, Object3D][] = [
+  ['mini-game booths', world.stalls.group],
+  ['face-paint stall', world.facePaintStall.group],
+  ['keychain cart', world.keychainShop.group],
+  ['dodgems', world.anchorPlots.getGroup('dodgems')],
+  ['water fight', world.anchorPlots.getGroup('waterFight')],
+  ['ferris wheel', world.anchorPlots.getGroup('ferrisWheel')],
+];
+for (const [name, root] of roots) {
+  let meshes = 0;
+  let solidMeshes = 0;
+  const moving: string[] = [];
+  const bare: string[] = [];
+  const visit = (o: Object3D): void => {
+    if (!o.visible) return;
+    if (LIVE.some((flag) => o.userData[flag])) {
+      moving.push(o.name || o.type);
+      return;
+    }
+    if (o instanceof InstancedMesh) moving.push(`${o.name} (instanced)`);
+    else if (o instanceof Mesh && o.castShadow) {
+      meshes += 1;
+      const share = coverage(o);
+      if (share >= COVERED) solidMeshes += 1;
+      else bare.push(`${label(o)}: ${(share * 100).toFixed(0)}%`);
+    }
+    for (const child of o.children) visit(child);
+  };
+  visit(root);
+  if (bare.length > 0) fail(`${name}: ${bare.length} drawn meshes not solid`);
+  console.log(`  ${name.padEnd(18)} ${solidMeshes}/${meshes} drawn meshes solid${moving.length ? `; moving, left for step 5: ${moving.join(', ')}` : ''}`);
+  for (const line of bare) console.log(`      not solid: ${line}`);
+}
+
 // --- 1. thin solids --------------------------------------------------------------
-const THIN_KINDS = ['paddling pool rim', 'dodgems post', 'ferris deck rail', 'water fight sprinkler', 'dodgems barrier'];
+const THIN_KINDS = ['paddling pool rim', 'dodgems post', 'ferris deck rail', 'water fight sprinkler', 'dodgems barrier', 'ferris wheel leg'];
 const STEP_OVER = new Set(['paddling pool rim']);
 console.log('1. thin solids, walked straight across (16 lines each, both ways)');
 const thin = new Map<string, SolidView[]>();
@@ -156,7 +245,10 @@ for (const kind of THIN_KINDS) {
       const off = s.reach + PLAYER_RADIUS + 1.2;
       const sx = s.centreX - ux * off;
       const sz = s.centreZ - uz * off;
-      if (!standAt(sx, sz, Number.isFinite(s.baseAt(s.centreX, s.centreZ)) ? s.baseAt(s.centreX, s.centreZ) : top)) {
+      // On the floor by the ground (a deck, the lawn, the rink, or the grass
+      // itself, all within 0.7 m of it) — never on top of something overhead
+      // or a railing, which a look down from higher up would find first.
+      if (!standAt(sx, sz, terrainHeight(sx, sz), 0.7)) {
         tally['no start'] += 1;
         continue;
       }
@@ -166,13 +258,34 @@ for (const kind of THIN_KINDS) {
       // between this frame's feet and the last is sampled, not just its end.
       const was = body.feet.clone();
       const at = new Vector3();
+      let feetThen = Number.NaN;
+      let onThen: string | undefined;
+      // Stood on the very solid at any point of the walk: she went over it,
+      // on its drawn top, which can be lower than the old engine's.
+      let stoodOn = false;
+      const middle = new Vector3();
+      const tracing = TRACE === `${kind}@${s.centreX.toFixed(2)}#${b}`;
       walk(s.centreX + ux * off, s.centreZ + uz * off, (2 * off) / WALK + 0.6, () => {
-        // Stood on the very solid, its drawn top lower than the old one's.
-        const standingOn = body.ground ? physics.infoOf(body.ground)?.what : undefined;
+        stoodOn ||= underFeet() === kind;
+        if (tracing) {
+          middle.copy(body.feet).addScaledVector(upFor(body.feet.x, body.feet.y, body.feet.z, up), KID_HEIGHT / 2);
+          const hits: string[] = [];
+          physics.world.intersectionsWithShape(body.collider.translation(), body.collider.rotation(), new R.Capsule(KID_HEIGHT / 2 - PLAYER_RADIUS, PLAYER_RADIUS + 0.05), (c) => {
+            hits.push(physics.infoOf(c)?.what ?? '?');
+            return true;
+          }, undefined, undefined, body.collider);
+          console.log(`      feet (${body.feet.x.toFixed(2)}, ${(body.feet.y - top).toFixed(2)} from top, ${body.feet.z.toFixed(2)}) depth ${s.depthAt(middle.x, middle.z, middle.y).toFixed(2)} under ${underFeet() ?? '-'} touching ${hits.join(',')}`);
+        }
         for (let k = 1; k <= 8; k += 1) {
           at.lerpVectors(was, body.feet, k / 8);
-          if (s.depthAt(at.x, at.z, at.y + KID_HEIGHT / 2) <= threshold) continue;
-          if (at.y >= s.topAt(at.x, at.z) - 0.1 || standingOn === kind) outcome = 'onto';
+          // Her middle is up from her feet along *her* up, which out here
+          // leans: 60 m from the middle of the park it is 0.3 m off plumb
+          // over her waist's height, so her feet's (x, z) is not her middle's.
+          middle.copy(at).addScaledVector(upFor(at.x, at.y, at.z, up), KID_HEIGHT / 2);
+          if (s.depthAt(middle.x, middle.z, middle.y) <= threshold) continue;
+          feetThen = at.y - s.topAt(middle.x, middle.z);
+          onThen = underFeet(at);
+          if (feetThen >= -0.1 || stoodOn || onThen === kind) outcome = 'onto';
           else {
             outcome = 'through';
             return true;
@@ -183,7 +296,7 @@ for (const kind of THIN_KINDS) {
       });
       tally[outcome] += 1;
       const bad = STEP_OVER.has(kind) ? outcome === 'through' : outcome !== 'stopped';
-      if (bad) fail(`${kind} at (${s.centreX.toFixed(2)}, ${s.centreZ.toFixed(2)}) bearing ${b}: ${outcome}, feet ${body.feet.y.toFixed(2)} top ${top.toFixed(2)}`);
+      if (bad) fail(`${kind} at (${s.centreX.toFixed(2)}, ${s.centreZ.toFixed(2)}) bearing ${b}: ${outcome}, feet ${feetThen.toFixed(2)} m from the old top, on ${onThen ?? 'nothing'}${stoodOn ? ', having stood on it' : ''}`);
     }
   }
   console.log(`  ${kind.padEnd(24)} ${String(list.length).padStart(3)} solids: stopped ${tally.stopped}, onto ${tally.onto}, through ${tally.through}, no start ${tally['no start']}`);
@@ -265,8 +378,9 @@ function wayIn(name: string, near: number, within: number): void {
     const from = toWorld(wheel, -2.6 + end * 4.6, 0);
     const to = toWorld(wheel, -2.6 + end * 0.6, 0);
     const near = arrive(from, to, 1.6);
-    const onDeck = body.feet.y - floorAt(from.x, from.z, from.y) > 0.3;
-    wayIn(`ferris deck: on from its ${end < 0 ? '-X' : '+X'} end${onDeck ? '' : ' (NOT up on it)'}`, onDeck ? near : Infinity, 0.3);
+    const on = underFeet();
+    const onDeck = CONTROL || on === 'ferris deck';
+    wayIn(`ferris deck: on from its ${end < 0 ? '-X' : '+X'} end${onDeck ? '' : ` (on ${on ?? 'nothing'}, not the deck)`}`, onDeck ? near : Infinity, 0.3);
   }
 }
 {
