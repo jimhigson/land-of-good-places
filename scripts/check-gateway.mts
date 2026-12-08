@@ -62,7 +62,6 @@ import './headless-canvas.mjs';
 import { execFile } from 'node:child_process';
 import { cpus } from 'node:os';
 import { promisify } from 'node:util';
-import { Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
 import {
@@ -76,7 +75,7 @@ import {
 import { isInGateArchSpan } from '../src/world/entrance/gateArch.ts';
 import { GATE_PROBE_INSET, GATE_PROBE_STEP, measureGatewayWalk } from '../src/world/entrance/gatewayWalk.ts';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../src/world/boundary.ts';
-import { BOUNDARY_WALL_COLLISION_HALF } from '../src/world/Garden.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { PARK_SEED_POOL } from '../src/world/parkSeedPool.ts';
 
@@ -91,33 +90,21 @@ interface Foul {
 
 function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: string[]; masonrySegments: number } {
   const park = quietly(() => buildHeadlessPark());
-  const collision = park.world.collision;
-  const probe = new Vector3();
-  const standable = (x: number, z: number): boolean => {
-    // At the ground, not at y = 0: a solid's real top is measured against her
-    // feet, and over most of the sphere the ground is metres below y = 0.
-    probe.set(x, park.sample(x, z, 0), z);
-    collision.resolve(probe, PLAYER_RADIUS);
-    return Math.hypot(probe.x - x, probe.z - z) < 1e-3;
-  };
+  const physics = park.world.physics;
+  physics.flush();
+  const kid = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
+  /**
+   * Could she stand here: her body dropped onto the floor under (x, z) — the
+   * ground, or something low enough to step onto — fits clear of every solid
+   * (`Physics.standingSpot`, the one owner of that question). Asked at the
+   * ground, not at y = 0: over most of the sphere the ground is metres below
+   * y = 0. The crowd are not in the way: they move.
+   */
+  const standable = (x: number, z: number): boolean =>
+    physics.standingSpot(kid, x, park.sample(x, z, 0), z, 0, { people: false }) !== null;
 
   const fouls: Foul[] = [];
   const foul = (what: string): void => fouls.push({ seed: PARK_SEED, what });
-
-  // The registered colliders, so the masonry clause below can ask about the
-  // segments the wall actually built rather than about where a body ends up.
-  //
-  // **This reaches through `unknown` into a private field, and the count below
-  // is what makes that safe.** `CollisionWorld.walls` is private; nothing stops
-  // it being renamed, and if it is, this cast yields `undefined`, the loop runs
-  // zero times, and the clause reports a clear doorway with stone standing in
-  // it — proved, not supposed: with the masonry fix reverted *and* the field
-  // renamed, `tsc` is happy and this said `all 16 seed(s) open at the front
-  // door` while counting that very stone in its own corridor map. The matched
-  // count and its foul at zero are the control for exactly that.
-  const inner = collision as unknown as {
-    walls?: { x1: number; z1: number; x2: number; z2: number; halfThickness: number }[];
-  };
 
   // The walk runs inward along the gate's own radial; across it is the
   // perpendicular. Derived from the gate rather than assumed to be the x axis,
@@ -156,54 +143,79 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
   // the canonical seed — and every one of them walked in fine.
   //
   // So this asks the thing the fix actually changed: does any boundary
-  // collision segment come inside the arch's clear span — between the pier
-  // faces, the depth of the wall's opening either side of the gate line — at
-  // all? (It asked about a strip out to the piers' *centres* while the wall
-  // stopped short of them. Since the wall closes onto the piers, stone beside
-  // and behind each pier is the wall doing its job; the doorway is between
-  // the pier faces.) It is stated over the
-  // **whole segment**, not its midpoint, because the midpoint was the bug —
-  // a 2 m chord whose middle clears the gap still reaches a metre into it.
+  // masonry solid come inside the arch's clear span — between the pier faces,
+  // the depth of the wall's opening either side of the gate line
+  // (`isInGateArchSpan`, the one owner of where that is) — at all? (It asked
+  // about a strip out to the piers' *centres* while the wall stopped short of
+  // them. Since the wall closes onto the piers, stone beside and behind each
+  // pier is the wall doing its job; the doorway is between the pier faces.)
+  // Asked of the physics world's own masonry, as tall columns on a grid over
+  // the span, so a block reaching in anywhere — not only at its middle, which
+  // was the bug — is found.
   //
   // Reverting `Garden.ts` to the midpoint-only test turns this red on nine
   // seeds. Nothing else on this branch does, and a silent revert of the
   // headline fix on a `--ours` rebase is exactly what CLAUDE.md's rebase
   // section exists to stop.
-  let masonryMatched = 0;
-  for (const wall of inner.walls ?? []) {
-    if (wall.halfThickness !== BOUNDARY_WALL_COLLISION_HALF) continue;
-    masonryMatched += 1;
-    // Closest approach of the segment to the gate, sampled along it: the
-    // aperture test is cheap and a wall is at most a couple of metres long.
-    const steps = 8;
-    for (let i = 0; i <= steps; i += 1) {
-      const t = i / steps;
-      const x = wall.x1 + (wall.x2 - wall.x1) * t;
-      const z = wall.z1 + (wall.z2 - wall.z1) * t;
-      if (!isInGateArchSpan(x, z, wall.halfThickness, ENTRANCE_GATE_OPENING_REACH)) continue;
-      const { across, along } = entranceGateFrame(x, z);
-      foul(
-        `boundary masonry reaches into the gateway at (${x.toFixed(2)}, ${z.toFixed(2)}) — ` +
-          `${Math.abs(across).toFixed(2)} m off the axis, inside the arch's clear span, ` +
-          `${along.toFixed(2)} m along the way in. ` +
-          `Segment (${wall.x1.toFixed(2)}, ${wall.z1.toFixed(2)}) -> ` +
-          `(${wall.x2.toFixed(2)}, ${wall.z2.toFixed(2)}), halfThickness ${wall.halfThickness}`,
-      );
-      break;
+  const MASONRY = new Set(['boundary wall', 'boundary pillar', 'boundary pillar cap']);
+  const R = physics.R;
+  const GRID = 0.2;
+  const column = new R.Cylinder(20, GRID * 0.75);
+  const plumb = { x: 0, y: 0, z: 0, w: 1 };
+  /** The boundary masonry standing in a tall column at (x, z), by name. */
+  const masonryAt = (x: number, z: number): string[] => {
+    const found: string[] = [];
+    physics.world.intersectionsWithShape(
+      { x, y: park.sample(x, z, 0), z },
+      plumb,
+      column,
+      (c) => {
+        const what = physics.infoOf(c)?.what ?? '';
+        if (MASONRY.has(what)) found.push(what);
+        return true;
+      },
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+    );
+    return found;
+  };
+  /** Every grid column within `margin` of the clear span that has masonry in it. */
+  const masonryInSpan = (margin: number, each: (x: number, z: number, what: string[]) => void): void => {
+    const half = ENTRANCE_GATE_HALF_WIDTH + ENTRANCE_GATE_OPENING_REACH + margin;
+    for (let dx = -half; dx <= half; dx += GRID) {
+      for (let dz = -half; dz <= half; dz += GRID) {
+        const x = ENTRANCE_GATE_X + dx;
+        const z = ENTRANCE_GATE_Z + dz;
+        if (!isInGateArchSpan(x, z, margin, ENTRANCE_GATE_OPENING_REACH)) continue;
+        const what = masonryAt(x, z);
+        if (what.length > 0) each(x, z, what);
+      }
     }
-  }
+  };
+  let reported = 0;
+  masonryInSpan(0, (x, z, what) => {
+    if (reported++ >= 3) return;
+    const { across, along } = entranceGateFrame(x, z);
+    foul(
+      `boundary masonry (${what.join(', ')}) reaches into the gateway at (${x.toFixed(2)}, ${z.toFixed(2)}) — ` +
+        `${Math.abs(across).toFixed(2)} m off the axis, inside the arch's clear span, ` +
+        `${along.toFixed(2)} m along the way in`,
+    );
+  });
 
-  // **The control for the clause above, and it is not optional.** A boundary
-  // wall is hundreds of segments on every park in the pool, so matching none of
-  // them means the cast found nothing — a renamed field, a changed
-  // `halfThickness`, a wall that stopped registering — and the clause was about
+  // **The control for the clause above, and it is not optional.** The same
+  // grid run 2.5 m wider than the span reaches the stone the wall closes onto
+  // the piers with, on every park; finding none means the clause cannot see
+  // masonry (a renamed solid, a wall that stopped being made) and was about
   // to report a clear doorway without having looked at any stone.
+  let masonryMatched = 0;
+  masonryInSpan(2.5, () => {
+    masonryMatched += 1;
+  });
   if (masonryMatched === 0) {
     foul(
-      'CONTROL: the masonry clause matched 0 boundary wall segments. Every park in the ' +
-        `pool builds hundreds at halfThickness ${BOUNDARY_WALL_COLLISION_HALF}, so this is ` +
-        "not a park without a wall — it is this clause reading nothing (CollisionWorld's " +
-        'private `walls` field renamed, most likely) and passing because it can no longer fail',
+      'CONTROL: the masonry clause found no boundary masonry within 2.5 m of the gate span. Every ' +
+        "park closes its wall onto the arch's piers, so this is not a park without a wall — it is " +
+        'this clause reading nothing (the masonry solids renamed, most likely) and passing because it can no longer fail',
     );
   }
   // --- control 1: the posts are solid --------------------------------------
@@ -221,21 +233,20 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
     }
   }
 
-  // --- control 2: outside the park is not standable ------------------------
-  // The other end of the same question, and it has to ask `PARK_BOUNDARY`
-  // where outside *is*: the outline bulges past 90 m a few degrees either side
-  // of the gate (#115), so a point picked by eye at 30 m across and 6 m out is
-  // comfortably inside the park on half the pool. It was, and this control
-  // duly "failed" on six seeds that were perfectly fine.
+  // --- control 2: the park's edge is not standable -------------------------
+  // The other end of the same question: on the edge line itself, away from
+  // the gate, the wall and the park's edge stand, so nowhere there is room
+  // for her. It has to ask `PARK_BOUNDARY` where the edge *is*: the outline
+  // bulges past 90 m a few degrees either side of the gate (#115), so a point
+  // picked by eye is inside the park on half the pool.
   const bearing = Math.atan2(ENTRANCE_GATE_Z, ENTRANCE_GATE_X) + 1.2;
-  const outsideRadius = edgeRadiusAt(PARK_BOUNDARY, bearing) + 5;
-  const outsideX = Math.cos(bearing) * outsideRadius;
-  const outsideZ = Math.sin(bearing) * outsideRadius;
-  if (standable(outsideX, outsideZ)) {
+  const edgeRadius = edgeRadiusAt(PARK_BOUNDARY, bearing);
+  const edgeX = Math.cos(bearing) * edgeRadius;
+  const edgeZ = Math.sin(bearing) * edgeRadius;
+  if (standable(edgeX, edgeZ)) {
     foul(
-      `CONTROL: (${outsideX.toFixed(2)}, ${outsideZ.toFixed(2)}) is ${outsideRadius.toFixed(1)} m out ` +
-        `on bearing ${bearing.toFixed(2)}, 5 m past the park's own edge, and reads standable — ` +
-        'the boundary is not in this collision world',
+      `CONTROL: (${edgeX.toFixed(2)}, ${edgeZ.toFixed(2)}) is on the park's own edge at ` +
+        `bearing ${bearing.toFixed(2)} and reads standable — the boundary is not in this physics world`,
     );
   }
 
@@ -354,10 +365,10 @@ process.stderr.write(
     '  - it says nothing about headroom under the arch, or about the arch being drawn at all.\n' +
     `  - only the ${seeds.length} seed(s) in PARK_SEED_POOL are asked. A park from any other\n` +
     '    seed is unmeasured here.\n' +
-    `  - the masonry clause measured ${results.reduce((n, r) => n + r.masonrySegments, 0)} boundary ` +
-    `wall segment(s) across the pool, ${Math.min(...results.map((r) => r.masonrySegments))} on the\n` +
-    '    thinnest seed. It reaches a private field through a cast, so that count IS the coverage:\n' +
-    '    at zero it has stopped seeing the wall and says so rather than passing.\n',
+    `  - the masonry clause's control found boundary masonry in ${results.reduce((n, r) => n + r.masonrySegments, 0)} ` +
+    `grid column(s) beside the gate across the pool, ${Math.min(...results.map((r) => r.masonrySegments))} on the\n` +
+    '    thinnest seed. That count IS the coverage: at zero it has stopped seeing the wall and\n' +
+    '    says so rather than passing.\n',
 );
 
 // The third control, and the one that would catch this probe quietly ceasing
