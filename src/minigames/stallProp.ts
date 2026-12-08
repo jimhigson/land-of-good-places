@@ -57,8 +57,27 @@ export interface StallProp {
   readonly root: Group;
   /** Total height in metres, sign bobble and all. */
   readonly height: number;
+  /**
+   * **The drawn parts the booth is solid as** (#891): each entry is one solid,
+   * made from exactly these meshes by `minigames/stalls.ts`. Meshes, never a
+   * group: the park's static batching takes a merged mesh off its parent, and
+   * a group walked afterwards would come back empty.
+   */
+  readonly solids: StallSolids;
   update(elapsed: number): void;
   dispose(): void;
+}
+
+/** The booth's solid parts, as drawn — see {@link StallProp.solids}. */
+export interface StallSolids {
+  readonly backWall: Mesh;
+  readonly sidePanels: readonly Mesh[];
+  /** The counter's body, its top board and the striped skirt on its front. */
+  readonly counter: readonly Mesh[];
+  /** Each corner post with the knob on its top. */
+  readonly posts: readonly (readonly Mesh[])[];
+  /** Every stripe's cloth and scallop. */
+  readonly awning: readonly Mesh[];
 }
 
 export function createStallProp(definition: StallDefinition): StallProp {
@@ -104,12 +123,14 @@ export function createStallProp(definition: StallDefinition): StallProp {
   root.add(back);
   addOutline(back, 0.02);
 
+  const sidePanels: Mesh[] = [];
   for (const side of [-1, 1] as const) {
     const panel = solid(
       new Mesh(new RoundedBoxGeometry(MINI_GAME_PANEL_THICKNESS, MINI_GAME_SIDE_PANEL_HEIGHT, MINI_GAME_SIDE_PANEL_DEPTH, 3, 0.07), creamMaterial),
     );
     panel.position.set(side * (halfWidth - 0.09), MINI_GAME_SIDE_PANEL_HEIGHT / 2, MINI_GAME_SIDE_PANEL_Z);
     root.add(panel);
+    sidePanels.push(panel);
   }
 
   // --- counter --------------------------------------------------------------
@@ -130,6 +151,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
   // booth is never a plain slab of wood.
   const skirtCount = 8;
   const skirtWidth = (STALL_WIDTH - 0.3) / skirtCount;
+  const counterParts: Mesh[] = [counter, counterTop];
   for (let i = 0; i < skirtCount; i += 1) {
     const swatch = solid(
       new Mesh(
@@ -139,6 +161,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
     );
     swatch.position.set(-halfWidth + 0.15 + (i + 0.5) * skirtWidth, 0.72, 1.4);
     root.add(swatch);
+    counterParts.push(swatch);
   }
 
   // --- corner posts, candy-striped ------------------------------------------
@@ -153,6 +176,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
   // sides) against the post's 0.12 — 0.136 with its outline. A hidden face is
   // deleted, never nudged (ART_DIRECTION §7) —
   // the same fix the rail race's trestle trunk took for its foot.
+  const posts: Mesh[][] = [];
   for (const side of [-1, 1] as const) {
     const post = solid(
       new Mesh(new CylinderGeometry(0.12, 0.13, postHeight, 10, 1, true), creamMaterial),
@@ -176,6 +200,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
     knob.position.set(side * (halfWidth - 0.12), postHeight + 0.08, 1.25);
     knob.scale.set(1, 1.15, 1);
     root.add(knob);
+    posts.push([post, knob]);
   }
 
   // --- striped awning -------------------------------------------------------
@@ -189,6 +214,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
   const awningDepth = MINI_GAME_AWNING_DEPTH;
   // One scallop shape for every stripe of this booth — see `scallopGeometry`.
   const scallopShape = scallopGeometry(stripeWidth * SCALLOP_LENGTH_OF_STRIPE);
+  const awningParts: Mesh[] = [];
   for (let i = 0; i < stripes; i += 1) {
     const x = -halfWidth + (i + 0.5) * stripeWidth;
     const material = i % 2 === 0 ? accentMaterial : stripeMaterial;
@@ -202,6 +228,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
     const scallop = solid(new Mesh(scallopShape, material));
     scallop.position.set(x, -SCALLOP_DROP, awningDepth / 2);
     awning.add(scallop);
+    awningParts.push(cloth, scallop);
   }
 
   // NO SIGN BOARD. Every stall used to be crowned with a painted board on two
@@ -255,6 +282,7 @@ export function createStallProp(definition: StallDefinition): StallProp {
   return {
     root,
     height: 4.4,
+    solids: { backWall: back, sidePanels, counter: counterParts, posts, awning: awningParts },
     update(elapsed: number): void {
       // The flags flutter out of step with each other — nothing in this park is
       // ever quite still. (The board that used to sway beside them is gone; see
