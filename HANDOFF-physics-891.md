@@ -154,6 +154,34 @@ slice (her walking on Rapier), and its preview grows at each milestone.
   signature, delete `Collision.ts`, `surfaces.ts`, `playerSim.mts`, the
   flag; ARCHITECTURE.md + CLAUDE.md; parse the check chain; gates; preview.
 
+## 8 Dec late: where it stopped (usage limit)
+
+- **Slide ride fixed in the game loop**: `Building.advanceRide` now calls
+  `slideBody.drive(dt)` (it never did: she sat at the top).
+  `scripts/physics/slide-ride.mts` (`LGP_SEED=n`) rides it in a headless
+  frame loop: parks 5, 2, 10 end in 15.7-16.4 s, top 7.2-8.5 m/s, put down
+  in the ball pit.
+- `scripts/lib/slideRider.mts` and `petSlide.mts` now step the physics.
+  **`check:slide-rider` is RED** (seed 5): (1) her drawn body dips up to
+  0.215 m into the trough (760/998 frames) — a rigid 1.3 m body laid across
+  a curved trough; (2) a trackside camera loses her behind the chute on
+  38/460 frames. **Jim's answer to (1): her body is not rigid — a jointed
+  ragdoll** (legs / torso / head as physics bodies on spherical joints at
+  the hip and neck, each collider the hull of that part's drawn vertices in
+  the reclined pose; her rig's root/legs/head posed from the bodies after
+  `player.update`). Check the Rapier joint API in
+  `node_modules/@dimforge/rapier3d-compat` (d.ts files are at its root, not
+  under `dynamics/`). Then look at (2) again.
+- **`build:parks` refused** (all seeds "could not be measured" because
+  slide-rider measured no trackside shot): re-run it from the `physics-891`
+  worktree once `check:slide-rider` passes, then commit `parks/`.
+- **Four area agents were stopped mid-work** (usage limit). Their branches
+  are pushed: `feat/physics-891-player`, `-crowd`, `-rooms`, `-park`, with
+  worktrees under `.claude/worktrees/physics-891-<area>` and handoffs
+  `HANDOFF-physics-891-{player,crowd,rooms2,park2}.md`. Read each handoff,
+  check uncommitted edits in each worktree, and restart one agent per area
+  with the same brief (see this file's "8 Dec evening" section).
+
 ## Target design
 
 ```
