@@ -80,6 +80,8 @@ const STEP_MARGIN = 0.005;
  * from there rides her up onto the top rather than off it.
  */
 const STEP_EDGE_LEAN = 5;
+/** A rise cut short by less than this, metres, was not cut short: see `move`. */
+const RISE_SHORT = 1e-4;
 /** A walk held back by less than this, metres, was not held back: no step is looked for. */
 const STEP_SHORT = 1e-4;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
@@ -91,6 +93,17 @@ const HELD_UP = 0.2;
 const FOOTING_SLIMMER = 0.03;
 /** How far below her feet the ground is looked for after a move, metres. */
 const GROUND_PROBE = 0.05;
+/**
+ * **How far over what is under her she is still on it**, metres, by her
+ * footing's sweep: two skins, and her footing's slimness (on a top's edge her
+ * footing is further off than she is). The controller looks this far ahead
+ * for the ground too, near enough: it called her grounded 6 cm up.
+ */
+const GROUND_REACH = 2 * SKIN + FOOTING_SLIMMER;
+/** Within this many skins of the ground she is resting on it, as the controller leaves her. */
+const SETTLED_SKINS = 1.5;
+/** The gap the ground is asked for again at, when asked at none found nothing, metres: see `groundHit`. */
+const GROUND_RETRY_GAP = 0.001;
 /** Overlaps shallower than this are left to the controller's skin, metres. */
 const PUSH_SLOP = 0.002;
 /** Rounds of push-out per step; each takes the deepest overlap out. */
@@ -106,6 +119,8 @@ const _walked = /* @__PURE__ */ new Vector3();
 const _raised = /* @__PURE__ */ new Vector3();
 const _dir = /* @__PURE__ */ new Vector3();
 const _down = /* @__PURE__ */ new Vector3();
+const _snapFrom = /* @__PURE__ */ new Vector3();
+const _risen = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
 
@@ -164,12 +179,15 @@ export class CharacterBody {
     const controller = physics.world.createCharacterController(rules.skin);
     controller.setMaxSlopeClimbAngle((rules.maxClimbDeg * Math.PI) / 180);
     controller.setMinSlopeSlideAngle((rules.maxClimbDeg * Math.PI) / 180);
-    if (rules.snap > 0) controller.enableSnapToGround(rules.snap);
-    else controller.disableSnapToGround();
-    // Her step is her own ({@link stepUp}), not the controller's: its step
-    // put her 4 cm inside a 0.72 m block's face for a frame (its nudge, then
-    // its snap down), and from there she was up onto blocks taller than her
-    // step on some frames and not others (`scripts/physics/step-walk.mts`).
+    // Her step ({@link stepUp}) and her snap down onto the ground
+    // ({@link snapDown}) are her own, not the controller's. Its step put her
+    // 4 cm inside a 0.72 m block's face for a frame (its nudge, then its snap
+    // down), and from there she was up onto blocks taller than her step on
+    // some frames and not others (`scripts/physics/step-walk.mts`). Its snap,
+    // on a body standing still on the planet 96 m out, set her feet anywhere
+    // from 1.8 mm *into* the ground to a skin over it, frame by frame; with
+    // her own, she stands at the skin (`scripts/physics/stand-still.mts`).
+    controller.disableSnapToGround();
     controller.disableAutostep();
     controller.setSlideEnabled(true);
     this.controller = controller;
@@ -240,27 +258,54 @@ export class CharacterBody {
     // a character does in most games; once she jumps she has left it, and a
     // step in the air would lift her by its height on top of her jump (one
     // frame went 0.38 → 0.95 m): her running jump landed her on 2.0 m tops
-    // against a 1.28 m apex (`scripts/physics/jump-reach.mts`).
-    const stepping = this.rules.stepHeight > 0 && this.grounded && v0 <= 0;
-    // **Snapping to the ground is for a body that was on it.** Rapier snaps
-    // any move that ends within reach of the ground, and counts any contact
-    // that leans up by a thousandth as one it is "on" — which a wall stood on
-    // the planet's up does, against anybody who stands beside it. A hop beside
-    // a box then ended 0.5 m early, snapped down mid-fall, against the same hop
-    // with no box (`test/collision/radialFallBesideLean.test.ts`). So the
-    // controller only snaps a move that began supported and not rising: a
-    // stair or slope down, which is what the snap is for.
-    const snapping = this.rules.snap > 0 && this.supported && v0 <= 0;
-    if (this.rules.snap > 0 && !snapping) this.controller.disableSnapToGround();
+    // against a 1.28 m apex (`scripts/physics/jump-reach.mts`). The same goes
+    // for her snap down onto the ground: it is for a body that was on it,
+    // going down a stair or a slope. Rapier snapped any move that ended within
+    // reach of anything leaning up by a thousandth — a wall stood on the
+    // planet's up does, to anybody beside it — and a hop beside a box ended
+    // 0.5 m early, snapped down mid-fall
+    // (`test/collision/radialFallBesideLean.test.ts`).
+    const onFloor = this.grounded && v0 <= 0;
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
-    this.grounded = this.controller.computedGrounded();
+    // **A rise the controller refused is asked again.** Its sweep sometimes
+    // stops her against nothing: a body a skin over the planet's ball, 96 m
+    // out, hopped and rose 1.7 mm of the 0.21 m asked (1 of 730 poses there,
+    // `test/collision/radialFallBesideLean.test.ts`'s twin with no box at
+    // 30 fps), and the hop was gone. If her own sweep straight up finds the
+    // way clear further than the controller let her go, she goes that far.
+    if (rise > 0 && along < rise - RISE_SHORT) {
+      _walked.copy(this.feet);
+      this.feet.copy(_start);
+      this.pose();
+      const clear = this.castAlong(up, rise, true);
+      const reach = clear ? clear.time_of_impact : rise;
+      let retaken = false;
+      if (reach > along + RISE_SHORT) {
+        // Up as far as is clear, then her walk from there; whatever the
+        // refused sweep slid her along was against nothing too.
+        _risen.copy(_start).addScaledVector(up, reach);
+        this.ask.copy(this.tangent).multiplyScalar(dt);
+        this.sweep(_risen);
+        if (!this.overlapping()) {
+          moved = _moved.subVectors(this.feet, _start);
+          along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
+          retaken = true;
+        }
+      }
+      if (!retaken) {
+        this.feet.copy(_walked);
+        this.pose();
+      }
+    }
+    const controllerGrounded = this.controller.computedGrounded();
+    this.grounded = controllerGrounded;
     let ground = this.grounded ? this.groundHit() : null;
     let stepped = false;
     // **Held back on the floor: is it a step?** Only if the walk asked for
     // more than it got; the step is taken if it carries her further.
     const want = laid > 1e-9 ? speed * dt : 0;
-    if (stepping && want > STEP_SHORT) {
+    if (onFloor && this.rules.stepHeight > 0 && want > STEP_SHORT) {
       _dir.copy(this.tangent).normalize();
       const got = moved.x * _dir.x + moved.y * _dir.y + moved.z * _dir.z;
       if (got < want - STEP_SHORT) {
@@ -272,20 +317,39 @@ export class CharacterBody {
           moved = _moved.subVectors(this.feet, _start);
           along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
           this.grounded = true;
-          ground = landed;
+          ground = this.groundHit();
         } else {
           this.feet.copy(_walked);
           this.pose();
         }
       }
     }
-    if (this.rules.snap > 0 && !snapping) this.controller.enableSnapToGround(this.rules.snap);
+    // **Down onto the ground, not over it.** Off the floor she was on without
+    // a step or a jump (a stair, a slope down), she goes down onto the ground
+    // below within her snap. And the controller calls her grounded with the
+    // ground up to 6 cm below her (its look-ahead), and will not move her
+    // down from there: with its own snap gone, a hop landed 7 cm up and sank
+    // 0.6 mm a frame, her fall reset every frame by "grounded"
+    // (`test/collision/radialFallBesideLean.test.ts`, 120 fps), and a sprint
+    // at 30 fps hung 2 cm over the floor. So a body it calls grounded is put
+    // down onto what is under it too, as far as that look-ahead — never
+    // further, so a hop beside a wall it calls ground is not cut short.
+    if (!stepped && v0 <= 0 && this.rules.snap > 0 && (onFloor || controllerGrounded) && !this.settled(ground)) {
+      const landed = this.snapDown(up, onFloor ? this.rules.snap : GROUND_REACH);
+      if (landed) {
+        moved = _moved.subVectors(this.feet, _start);
+        along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
+        this.grounded = true;
+        ground = landed;
+      }
+    }
     // **Grounded is something under her.** The controller calls any contact
     // whose normal leans up by a thousandth "ground", and a wall stood on its
     // own up leans that far towards anyone further in than it is (up turns
     // with the planet): she was grounded against the park's edge every frame,
     // and jumped up its face. Her footing sweep never meets a wall's side.
-    if (this.grounded && !ground) this.grounded = false;
+    // And on it, not over it: within {@link GROUND_REACH}.
+    if (this.grounded && !this.touching(ground)) this.grounded = false;
     this.supported = this.grounded || this.touchedFromBelow();
     // Keep what you moved, along up. Something under her that slowed a fall
     // (a steep side she slides down, the ground) sets her fall to what she
@@ -381,7 +445,54 @@ export class CharacterBody {
     // Down onto it, a skin clear, where the controller would rest her.
     this.feet.addScaledVector(up, -hit.time_of_impact);
     this.pose();
-    return hit;
+    return this.overlapping() ? null : hit;
+  }
+
+  /**
+   * Is she on `ground` (her footing's sweep down), not over it? Her footing is
+   * slimmer than she is, so on a top's edge, held by her rounded bottom, it is
+   * further off than her skin: 2.9 cm with the edge leaning 45°.
+   */
+  private touching(ground: RAPIER_NS.ColliderShapeCastHit | null): ground is RAPIER_NS.ColliderShapeCastHit {
+    return ground !== null && ground.time_of_impact <= GROUND_REACH;
+  }
+
+  /** Is she resting on `ground` a skin over it, as the controller leaves her: nothing to put down? */
+  private settled(ground: RAPIER_NS.ColliderShapeCastHit | null): boolean {
+    return ground !== null && ground.time_of_impact <= this.rules.skin * SETTLED_SKINS;
+  }
+
+  /**
+   * **Down onto the ground**, the way most games keep a character on a
+   * slope or a stair going down: her body swept down along `up`, no further
+   * than `reach`, onto something she can stand on (no steeper than her
+   * steepest slope), and left a skin over it. Her feet stay where they were
+   * if there is no such ground. Returns what she stands on.
+   */
+  private snapDown(up: Vector3, reach: number): RAPIER_NS.ColliderShapeCastHit | null {
+    const hit = this.castAlong(_down.copy(up).negate(), reach, true);
+    if (!hit) return null;
+    const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
+    if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < cosClimb) return null;
+    _snapFrom.copy(this.feet);
+    this.feet.addScaledVector(up, -hit.time_of_impact);
+    this.pose();
+    if (this.overlapping()) {
+      this.feet.copy(_snapFrom);
+      this.pose();
+      return null;
+    }
+    return this.groundHit();
+  }
+
+  /**
+   * Is her body, where it stands now, inside anything? Asked of a place her
+   * own sweeps put her ({@link stepUp}, {@link snapDown}): a sweep that
+   * misses what it should meet (Rapier's sweeps of her body down onto the
+   * planet's ball do, now and then) must not leave her in it.
+   */
+  private overlapping(): boolean {
+    return this.physics.world.intersectionWithShape(this.centre, this.rotation, this.capsule, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.collider) !== null;
   }
 
   /** Is the point her body touches `hit` at no higher, along up, than `highest`? */
@@ -585,15 +696,31 @@ export class CharacterBody {
     return false;
   }
 
-  /** What she is standing on, and where she touches it: a short sweep of her body down along up. */
+  /**
+   * What she is standing on, and where she touches it: a short sweep of her
+   * body down along up.
+   *
+   * **Asked twice when the first answer is nothing.** Rapier's shape cast
+   * sometimes misses a floor it is plainly over: her footing a skin over the
+   * planet's ball, 96 m out, at one exact pose, found nothing at a gap of
+   * zero and the ball at a gap of a millimetre (3 of 400 poses within a
+   * centimetre of it missed). She stood on the ground every other frame and
+   * in the air the rest, and a hop beside a box landed 12 frames late
+   * (`test/collision/plumbBesideRadialHop.test.ts`). The second question
+   * stops a millimetre short, so it meets the floor from a different start.
+   */
   private groundHit(): RAPIER_NS.ColliderShapeCastHit | null {
+    return this.footingCast(0) ?? this.footingCast(GROUND_RETRY_GAP);
+  }
+
+  private footingCast(gap: number): RAPIER_NS.ColliderShapeCastHit | null {
     const up = this.up;
     return this.physics.world.castShape(
       this.centre,
       this.rotation,
       { x: -up.x, y: -up.y, z: -up.z },
       this.footing,
-      0,
+      gap,
       GROUND_PROBE + this.rules.skin * 2,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
