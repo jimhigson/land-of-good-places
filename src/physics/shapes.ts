@@ -337,7 +337,15 @@ export class RouteShapes {
     this.revision = physics.revision;
   }
 
+  /**
+   * Bumped whenever every record is read afresh (which renumbers them): a
+   * reader holding piece or floor numbers across a sync — a sliced build —
+   * checks it to know they still mean the same things.
+   */
+  epoch = 0;
+
   private clear(): void {
+    this.epoch += 1;
     for (const grow of [this.kind, this.live, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive]) grow.clear();
     this.blocks.clear();
     this.pieceTiles.clear();

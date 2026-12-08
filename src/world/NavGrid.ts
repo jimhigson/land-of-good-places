@@ -1,10 +1,8 @@
 import type { ParkBoundary } from './boundary';
-import { BUILDING_STEP_UP } from '../core/constants';
-import type { GroundSampler } from '../entities/Player';
-import type { LevelConnector } from './building/surfaces';
-import { stepReferenceFor, withinStep } from './building/stepReach';
-import { feetSampler, solidStepCeiling } from './standing';
-import { MAX_AUTO_HOP_HEIGHT, autoHopClears, type CollisionWorld } from './Collision';
+import { DEFAULT_RULES } from '../physics/CharacterBody';
+import type { BodyShape, Physics } from '../physics/Physics';
+import { PIECE_CLOSURE, PIECE_SHEET, RouteShapes, distanceToOutline } from '../physics/shapes';
+import { heightAlongUp } from './up';
 import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER } from './paving';
 import type { RouteRequest } from './routeScheduler';
 
@@ -17,14 +15,15 @@ import type { RouteRequest } from './routeScheduler';
  * grinds against it until the stuck timer gives up and hands back a character
  * standing in a bush. That is the single most-reported problem with the game.
  *
- * So: a **routed** walk. This is the map it is routed on.
+ * So: a **routed** walk. This is the map it is routed on — the route map her
+ * taps, her parade and the park's children all plan on, and the one the park
+ * generator asks whether every door can be reached.
  *
  * ## Why a grid, and not the NPC waypoint graph
  *
  * The children already walk `entities/npc/poiGraph.ts`, whose edges are
- * validated against the finished collision world — so the obvious move is to
- * put the player on it too. It was tried on paper and refused, for three
- * reasons:
+ * validated against the finished world — so the obvious move is to put the
+ * player on it too. It was tried on paper and refused, for three reasons:
  *
  * - **Its nodes are hand-authored** (forty-odd seeds along the ring road and
  *   the plaza) and ARCHITECTURE-DECISIONS Decision 4 replans the entire park
@@ -36,162 +35,101 @@ import type { RouteRequest } from './routeScheduler';
  *   bench, is a different bug wearing the first one's coat.
  * - **It only covers the park.** There are three nodes inside the building.
  *
- * A **navmesh** was the other candidate, and there is nothing to build one
- * from: this game has no walkable geometry. The floor of the world is a
- * *function* — `WalkSurfaces.sample()` — and the meshes are only its portrait
- * (see `world/pickWalkable.ts`, which makes exactly the same point about
- * raycasting). Anything that wants to know where you can stand has to *ask*,
- * point by point.
+ * ## Where a body can stand, read from the physics world (#891)
  *
- * So this asks, point by point, on a half-metre lattice, and it asks the two
- * authorities that already decide where a character may stand:
+ * Jim, 8 December 2026: *"I want the engine to be a 'normal' physics-based
+ * engine with as few special rules as possible."* So this map has no rules of
+ * its own about what is a wall, what is a step and what is a floor. It is the
+ * physics world (`physics/Physics.ts`), read at half a metre:
  *
- * - **`CollisionWorld`** for the solid things. Every registered collider is
- *   stamped into the lattice, fattened by the walker's own radius, so a cell is
- *   free exactly when a character of that width could stand in it.
- * - **the ground sampler** for the heights of each free cell — note the
- *   plural, which is the whole of Decision 11 (see below).
+ * - **A cell's levels are the floors the physics world has there** — every
+ *   face a plumb line through the cell's centre meets that faces up no steeper
+ *   than her body climbs (`DEFAULT_RULES.maxClimbDeg`): the ground, a deck, a
+ *   stair's tread, a bench's seat, a box's top. Floors within a step of one
+ *   another are one level, and the higher one speaks for it — she would be
+ *   standing on it.
+ * - **A level is somewhere to stand when her body fits there**: nothing solid
+ *   comes within her radius between a step over her feet and her crown. Lower
+ *   than a step is something she steps up onto, as the character controller
+ *   does (`physics/CharacterBody.ts`); higher than her crown is over her head.
+ *   And no closure (a sensor: the railway's corridor, the ferris cars' deck —
+ *   ground the routes keep off) comes within her radius above her feet.
+ * - **Neighbouring levels join when the rise between them is within the
+ *   controller's step** (`DEFAULT_RULES.stepHeight`), measured along up — the
+ *   rule a walking foot obeys, and which lets a ramp's gentle slope join its
+ *   levels with no more declaration than being walkable.
  *
- * Both are read at plan time from the *finished* world, so the railway,
- * the replanned attractions and anything else built later appear in it for
- * free, with nothing to re-author. That is the whole reason it is built this
- * way rather than drawn by hand.
+ * Every number is the game's own: her body's size (`BodyShape`), the
+ * controller's step and steepest slope. Who is left out, and why, is in
+ * `physics/shapes.ts`: people, and anything on a body the engine moves (the
+ * train, the lifts, the ride decks) — a route is followed for minutes, a
+ * mover's pose when the map was laid is wrong a second later, and a body
+ * meets a mover when it walks.
  *
- * ## Levels (ARCHITECTURE-DECISIONS Decision 11)
+ * **Why it reads shapes rather than asking body questions.** A capsule test is
+ * ~5 µs and a ray ~2 µs; the park is 92,000 cells, so asking at every one was
+ * measured at 4x the old lattice (`scripts/physics/nav-lab.mts`). So the map
+ * reads each collider's own shape once — a box's corners, a hull's vertices
+ * and faces, a mesh's triangles (`physics/shapes.ts`'s `RouteShapes`) — and
+ * answers "does her body fit here?" from them with plain geometry: each piece
+ * cut between her step and her crown, and the distance from her middle to the
+ * cut's outline. It is the same question the engine would answer, asked of the
+ * same shapes.
  *
- * Jim, having climbed the lobby's mezzanine and tapped the floor below
- * (8 August 2026): *"Route planning in general needs to work between levels.
- * It can't be a purely 2D algo."* The lattice used to keep **one** height per
- * cell — whichever surface sat within a step of the walker's own feet when
- * the lattice was built — so a route could never see the floor from the deck,
- * and the tap walked her to the balustrade and gave up there.
+ * **What changed for a child, against the old engine's lattice:**
  *
- * So a cell now keeps **every** walkable surface over it, asked of the same
- * sampler top-down, and a route node is *(cell, level)* rather than a bare
- * cell: the deck over the lobby floor is a different node from the floor
- * beneath it. Neighbouring nodes connect when their heights are within the
- * game's own step (`BUILDING_STEP_UP`), exactly the rule a walking foot obeys
- * — which is what lets a ramp's gentle slope join its levels with no more
- * declaration than being walkable.
- *
- * **Blocked stays two-dimensional, and that is deliberate.** `CollisionWorld`
- * is height-agnostic for everything but a jump (see `Mezzanine`'s header for
- * the law, and Decision 8 for why the rail fence's `Infinity` top must never
- * become a number): a wall pushes a walker back at any height, so a lattice
- * that blocked per-level would promise routes the resolver refuses. One
- * blocked bit per cell mirrors the physics that will actually run.
+ * - **No hops.** The old map let a route cross a wall she could hop
+ *   (`autoHoppable`), at a price. There is no auto-hop now: a wall more than a
+ *   step tall is a jump, and routes do not plan jumps, so they go round it.
+ *   The fountain's water is a jump in and a jump out (its rim crest is 1.27 m
+ *   over the basin floor): a tap in the water routes her to the rim.
+ * - **Everything is a step to everyone.** The crowd's map used to treat a
+ *   knee-high solid as a wall and hers as a floor; now everybody steps up
+ *   onto what is within a step, as their bodies do.
+ * - **Heights matter.** A deck's edge blocks the floor beside it, not the floor
+ *   beneath it; an overhang over her head is no wall at all.
  *
  * ## Connectors: a stair is an edge, declared by its own plan
  *
- * A stair whose flanks are solid — the lobby's sweeping arc — is *physically*
- * narrower than any lattice pitch once those flanks are fattened by the
- * walker's radius: the free band up the middle is centimetres wide, cells are
- * classified by their centres, and no layering fixes that. The honest answer
- * is the one the rest of this repo keeps arriving at: **the plan that built
- * the stair declares the way up it.** `WalkSurfaces.addConnector` takes the
- * walk path (derived from the same numbers as the treads — never typed in
- * beside them), and the router consumes it as an ordinary edge between the
- * two levels, its cost the path's real length, its geometry spliced into the
- * route so the walk descends the actual arc. Multi-flight compositions chain
- * for free, because a route through two edges is just a route.
- *
- * ## Walls she can hop cost something to cross
- *
- * The low garden walls are `autoHoppable` (design feedback #30e): walk into one
- * and the character hops it without being asked. They used to be **not stamped
- * at all** — free, so a route preferred the straight line over one every time.
- *
- * That was wrong twice over, and Jim ruled on it directly: *"give hoppable
- * walls a high penalty so the route finding goes around them unless they are a
- * much better path — for example the destination is the water in the fountain
- * itself."* A wall a child *can* vault is not a wall she *should* be sent over
- * on the way to the ice cream, and once the fountain rim became hoppable, free
- * meant routing children straight through the water for a two-metre saving.
- *
- * So a hoppable collider is stamped into {@link hopBand} instead of into
- * `blocked`, and walking through the cells it covers costs a premium of
- * `HOP_COST_MULTIPLIER - 1` cheapest-metres per metre on top of what the ground
- * under it costs ({@link bandedStep} — the same premium on the lawn as on the
- * paving, which the first version of this got wrong). Which colliders those are is still decided by
- * the same `autoHopClears` call `CollisionWorld.wouldAutoHopClear` makes, from
- * the same numbers, so the two can never disagree about which walls she hops.
- *
- * **A multiplier on distance, never a flat toll, and that is what keeps A\*
- * honest.** Every edge then costs *at least* its own geometric length, so the
- * octile heuristic — which prices every cell at 1 — stays a lower bound on the
- * true remaining cost, and the search stays admissible: the first time the goal
- * comes off the heap it really is the cheapest way there. A flat toll charged
- * at the band edge could not make that promise, and an inadmissible heuristic
- * fails silently, by quietly returning a route that is not the best one.
- *
- * **Inside a band the level rule is the hop's, not the walk's.** Getting across
- * a hoppable wall is a jump, so an edge touching a band may change height by
- * {@link MAX_AUTO_HOP_HEIGHT} — `Collision.ts`'s own measured ceiling, asked of
- * it rather than restated — where an ordinary walking edge is held to
- * `BUILDING_STEP_UP`.
- *
- * Without it the fountain's water can be out of reach altogether. The wading
- * surface stands **0.63–0.66 m** above the paving that rings it
- * (`scripts/measure-fountain-rim-step.mts`) against a 0.62 m walking step — so
- * whether a route can get in at all comes down to whether the terrain happens
- * to run high enough on *some* bearing round the rim. Measured with this rule
- * removed: four of the five CI seeds still get in, by luck; **seed 11 does not
- * get in anywhere** (0.658 m of step over ground that varies by 5 mm all the
- * way round). Which is a fair description of why the rule belongs here rather
- * than as a nudge to `BUILDING_STEP_UP`: a child hopping a wall is not taking
- * a step, and holding her to one was never right — it merely happened to be
- * survivable while nothing hoppable had a drop behind it.
+ * A stair whose flanks are solid — the hotel's mezzanine flights — can be
+ * narrower than a lattice pitch once her width is taken off both sides: the
+ * free band up the middle is centimetres wide, cells are classified by their
+ * centres, and no layering fixes that. The honest answer is the one the rest
+ * of this repo keeps arriving at: **the plan that built the stair declares the
+ * way up it** ({@link RouteConnector}, derived from the same numbers as the
+ * treads — never typed in beside them), and the router consumes it as an
+ * ordinary edge between the two levels, its cost the path's real length, its
+ * geometry spliced into the route so the walk climbs the actual arc.
  *
  * ## Paving costs less to walk on (issue #416)
  *
  * Jim, 31 August 2026: *"the pathfinding seemingly gives no weighting to paths
  * (for player and NPC) - make it prefer walking on paths, but off them is
- * possible too if you with some reasonable weighting penalty"*. Every step used
- * to cost the same whatever it was standing on, so a route crossed a lawn as
- * readily as it followed the street, and the park's whole path network was
- * decoration.
- *
- * So a cell now also carries **whether it is paved**, stamped from the drawn
- * network exactly as the colliders are stamped (`world/paving.ts`, published by
- * `pathGraph.ts`'s `buildPaths`), and a step onto an unpaved cell is charged
- * {@link OFF_PATH_COST_MULTIPLIER}. The multiplier is *one* number in *one*
- * module, and because both movers plan on this class — the player's tap-to-walk
- * grid in `Game.ts` and `JourneyPlanner`'s per-space grids for the children —
- * there is no second copy of it anywhere to drift.
- *
- * Three consequences worth knowing:
+ * possible too if you with some reasonable weighting penalty"*. So a cell also
+ * carries **whether it is paved**, stamped from the drawn network
+ * (`world/paving.ts`, published by `pathGraph.ts`'s `buildPaths`), and a step
+ * onto an unpaved cell is charged {@link OFF_PATH_COST_MULTIPLIER}. The
+ * multiplier is *one* number in *one* module, and because every mover plans on
+ * this class there is no second copy of it anywhere to drift.
  *
  * - **The heuristic stays admissible.** Octile distance is in cell units at
- *   cost 1, and paving is the cheapest thing there is, so it still never
- *   overestimates: A* remains optimal, and the search is not slower for it.
+ *   cost 1, and paving is the cheapest thing there is, so it never
+ *   overestimates: A* remains optimal.
  * - **Nothing becomes unreachable.** A multiplier is a preference, not a wall.
- *   Every node that had an edge still has it, at a higher price; grass, the
- *   roof garden's meadow and the gaps between attractions are all exactly as
- *   reachable as before.
  * - **Smoothing had to learn about it too**, or the whole thing would be
- *   silently undone — see {@link smooth}. A string-pull that only asked
- *   "is the chord walkable?" would straighten a route that carefully followed
- *   the paving right back across the grass it was avoiding.
+ *   silently undone — see {@link smooth}.
  *
  * Where no paving has been published — every interior, and any harness that
- * never builds a garden — the stamp finds nothing and every cell costs the same
- * {@link OFF_PATH_COST_MULTIPLIER}. (This used to say "every cell costs 1": it
- * never did, since {@link costOf} charges the unpaved price for every unpaved
- * cell. A lattice priced flat is the same search whichever flat price it is, so
- * routes over plain ground are the ones this router gave before #416; what the
- * flat price does change is how dear a level connector's walk, charged at its
- * bare length, is against the floor either side of it.)
+ * never builds a garden — every cell costs the same
+ * {@link OFF_PATH_COST_MULTIPLIER}, which is the same search as any flat price.
  *
  * ## Nothing here happens per frame
  *
- * The lattice is built lazily, on the first route asked for in a space, and
- * kept until the space changes (the soft play bounds move) or the collision
- * world changes (`CollisionWorld.revision`). It no longer cares how high the
- * walker stands — every level is in it, so climbing the deck does not force a
- * rebuild the way moving half a storey used to. A route is planned **once per
- * tap** and then simply followed; the per-frame cost of a routed walk is one
- * distance check more than an unrouted one, and no allocation. Every buffer
- * below is allocated per lattice and reused.
+ * The lattice is built lazily, on the first route asked for in a space (or a
+ * slice a frame behind the cat bus, {@link NavGrid.warm}), and kept until the
+ * space changes or the physics world's still solids change
+ * (`Physics.revision`), when only the cells a change can have touched are
+ * redone. A route is planned **once per tap** and then simply followed.
  *
  * ## When there is no route
  *
@@ -201,32 +139,27 @@ import type { RouteRequest } from './routeScheduler';
  * nearest place she *can* stand, and `TapNavigator` walks her there and stops.
  * It returns nothing only when it has no lattice covering where she is
  * standing, which is `TapNavigator`'s cue to fall back to the old
- * straight-line seek and behave exactly as the game did before.
+ * straight-line seek.
  */
 
 /**
- * Lattice pitch, in metres.
+ * The lattice's cell pitch, in metres — the one owner. Exported for a caller
+ * sampling one cell outside a stamp (`parkLayout.ts`) and for instruments that
+ * walk the grid.
  *
  * Half a metre against a 0.62 m walker radius: fine enough that the gaps
- * between trees and the doorways between stalls survive, coarse enough that the
- * whole park is a few hundred cells square and builds in a few tens of
- * milliseconds. Cells are classified by their **centre**, so the lattice is
- * very slightly optimistic about tight corners — which is the right way to be
- * wrong. An optimistic route clips a corner and the collision resolver slides
- * her round it; a pessimistic one seals a gap she can plainly see and walks her
- * the long way about.
- */
-/**
- * The lattice's cell pitch — the one owner. Exported for a caller sampling one
- * cell outside a stamp (`parkLayout.ts`) and for instruments that walk the grid
- * (`measure-walk-reach.mts`).
+ * between trees and the doorways between stalls survive. Cells are classified
+ * by their **centre**, so the lattice is very slightly optimistic about tight
+ * corners — which is the right way to be wrong. An optimistic route clips a
+ * corner and her body slides round it; a pessimistic one seals a gap she can
+ * plainly see and walks her the long way about.
  */
 export const NAV_CELL = 0.5;
 /**
  * **How every lattice in the process has been built** — for the checks, which
  * count rather than time (`check:library`'s NAV REBUILDS). `full` is a whole
  * lattice laid down from nothing; `patched` is one brought up to date by
- * redoing only the cells a collider change touched ({@link NavGrid}'s
+ * redoing only the cells a change to the still world touched ({@link NavGrid}'s
  * `patch`), and `patchedCells` how many cells those patches redid.
  *
  * `patching` and `verify` are the checks' two levers: `patching = false` puts
@@ -275,31 +208,21 @@ const PATCH_MAX_SHARE = 0.25;
 
 /**
  * How a sliced build ({@link NavGrid.warm}) cuts each pass, between looks at
- * the clock: rows of the boundary's `contains` sweep, rows of solids (every
- * collider is offered to each band, so wider is cheaper overall), rows of the
- * bridge exemption, and cells of levels. The budget, not these, decides how
- * many pieces a frame runs; these decide how far past it the last one can run.
- *
- * Since the warm-up shares one 2 ms frame budget with every route search
- * (`RouteScheduler`), a piece has to be well under it. Measured on the park
- * (seed 5, Node, 13 Nov 2026), per piece, cold JIT / warm: 48 solid rows were
- * **4.30 / 1.64 ms**, 12 are 2.65 / 0.71 (phase total 16.5 → 22.9 ms cold,
- * 8.9 → 11.4 warm); 128 level cells were 1.17 / 0.74 ms, 64 are about half.
- * The cold figures are the first build of a process, which is laid behind the
- * cat bus.
+ * the clock: rows of the boundary's `contains` sweep, floors or pieces of the
+ * physics world read (`Lay`), and cells of nodes written. The budget, not
+ * these, decides how many pieces a frame runs; these decide how far past it
+ * the last one can run.
  */
 const BUILD_BOUNDARY_ROWS = 8;
-const BUILD_SOLID_ROWS = 12;
-const BUILD_BRIDGE_ROWS = 16;
-const BUILD_LEVEL_CELLS = 64;
+const BUILD_LAY_ITEMS = 48;
+const BUILD_NODE_CELLS = 4096;
 
 /**
  * **Milliseconds of route-finding one frame may spend** — lattice building and
  * search together, her lattice, her companions' routes and the crowd's: the one
  * owner, spent by `RouteScheduler` (`routeScheduler.ts`), which `Game` runs
  * every frame and every frame of the cat-bus ride. About a quarter of the
- * 8.3 ms frame the game is held to. (It was the lattice warm-up's alone, with
- * every search free on top of it, until step 1b's second half.)
+ * 8.3 ms frame the game is held to.
  */
 export const NAV_WARM_BUDGET_MS = 2;
 
@@ -322,123 +245,13 @@ const INVERSE_CELL = 1 / CELL;
 const MARGIN = 2;
 
 /**
- * The biggest height change between neighbouring nodes a route may take.
- *
- * The same step the building already uses for "can you walk up this?", applied
- * in both directions: up, because a taller rise is not walkable at all; down,
- * because a bigger drop is a fall, and a route should not casually walk a child
- * off the edge of a deck on the way to somewhere else. The ball pit's 0.5 m lip
- * sits comfortably under it and stays walkable, as it must.
+ * The biggest rise between neighbouring nodes a route may take, along up: the
+ * character controller's own step (`DEFAULT_RULES.stepHeight`), in both
+ * directions. Up, because anything taller is a jump and routes do not plan
+ * jumps; down, because a bigger drop is a fall, and a route should not
+ * casually walk a child off the edge of a deck on the way to somewhere else.
  */
-const MAX_STEP = BUILDING_STEP_UP;
-
-/**
- * How much dearer a metre walked through a hoppable wall's band is than a
- * metre of open park. **2.65, and it is a measurement, not a round number.**
- *
- * A multiplier `M` prices a crossing of a band `w` wide at `(M - 1) * w` metres
- * over walking through it. Why it is a multiplier on distance rather than a
- * flat toll, and why an edge touching a band gets the hop's level rule instead
- * of the walk's, are both in this file's header; neither is restated here.
- *
- * ## Where 2.65 comes from
- *
- * It is pinched between two measured cliffs, and it is the middle of the only
- * interval that clears both. `scripts/sweep-hop-multiplier.mts` walks the
- * constant across the real router and runs the real checks at each value.
- *
- * **The floor is the fountain**, `check:fountain-hop`, on all five CI seeds:
- * walking past the basin must not paddle through it. Red at `M = 2.3`, green
- * from `M = 2.4`. The binding seed is **24**, and no other seed can see this —
- * seeds 5, 11, 18 and the canonical park are all still green at 2.2.
- *
- * **The ceiling is the kerb**: a destination 2–6 m out on the grass must not
- * send a child round the houses to reach it — Jim's own named failure mode, and
- * `stepping off the kerb stays a step`'s 73% bar. Measured on all five seeds,
- * green at 2.6 and 2.7, **red at 2.55** (seed 18, 85.7%) and **red at 2.75**
- * (canonical, 120.5%). So the all-green run is `[2.6, 2.7]` and 2.65 is its
- * middle.
- *
- * The old **6.4** came from a real measurement — the p90 of the pooled
- * garden-wall detours (how far a walker who cannot jump goes round each
- * hoppable wall) — but that derivation
- * only ever asked the *floor* question, "is a wall walked round?", and never
- * the ceiling one. At 6.4 the kerb worst case is **183.9%** on the canonical
- * park and **202.4%** on seed 24, against the 73% bar: a child stepping four
- * metres onto the grass looped round a low wall to get there.
- *
- * ## Read the worst case, not the mean, and know that it jumps
- *
- * The cost of the change is small in the middle and large in the tail — mean
- * extra walking is **+0.05 m** over 342 probes — because this is a worst case on
- * a handful of spots, not a park-wide slowdown. And the worst case is **not
- * monotone in M**: it is a worst-of-105 over routes whose topology flips as the
- * price of a crossing moves, so the canonical park reads 12.5% at 2.7 and
- * 120.5% at 2.75. That is real, reproducible router behaviour, not noise
- * (2.8 re-measured to 120.5% to the decimal).
- *
- * **So do not nudge this number.** Re-run the sweep and take the middle of the
- * green run, because the value either side of a green one can be four times
- * worse. If the park's walls or the fountain change shape, the cliffs move and
- * this is re-derived, not adjusted.
- *
- * **Both cliffs above were measured when a band's price was `ground * M`**,
- * before {@link bandedStep} (25 Sep 2026). The floor is unaffected — the
- * fountain's band is all paving, priced identically under both rules. The
- * kerb ceiling is not: a band on the lawn now costs 3.25 a metre where it cost
- * 4.24, so the red values of 2.55/2.75 no longer describe this router and the
- * window has to be re-swept before this number is next moved.
- */
-const HOP_COST_MULTIPLIER = 2.65;
-
-/**
- * **What a metre of one cell costs: its ground, plus the hop if it is in a
- * band.** The one place the two weightings meet.
- *
- * The hop is priced as a **premium added to walking the same metre**, and the
- * premium is the same wherever the wall stands: `(M - 1)` of the lattice's
- * cheapest metres (`flat` — a metre of paving where the lattice has any, and
- * the flat unpaved price where it has none) per metre of band. That is what
- * {@link HOP_COST_MULTIPLIER}'s own derivation says it is ("prices a crossing
- * of a band `w` wide at `(M - 1) * w` metres over walking through it"), and it
- * is what "every hoppable wall in the game is priced the same"
- * ({@link NavGrid}'s `hopBand`) means.
- *
- * **It used to be multiplied into the ground cost instead, and that broke
- * both of those claims on the lawn.** With `ground * M`, a band on paving cost
- * `M` a metre but a band on grass cost `OFF_PATH_COST_MULTIPLIER * M` — 4.24
- * against 2.65 — so a low wall standing on the lawn beside a kerb (exactly
- * where `Scenery.ts` stands benches and hiding walls, "flush with the path at
- * various places") charged a child 1.6 times the hop premium to step over it,
- * and the router walked her along the paving and round its end instead.
- * Measured on the accepted parks, 25 Sep 2026: seed 0, a lawn bench along the
- * kerb at z = -5.25, a spot 2.7 m off the kerb behind it — **8.02 m** round the
- * end against **4.45 m** over it, +80.4%; seed 9, a walk down the band of a
- * wall between two bushes — **19.68 m** round by the paving against **9.06 m**,
- * +117.2%. `check:path-preference`'s `stepping off the kerb stays a step` bar
- * is 73%. A lattice with no paving in it (every interior, and that check's
- * unweighted comparison) prices every cell alike, so it never saw the
- * difference: only the weighted router, the one the game runs, paid it.
- *
- * Written as `flat * M + (ground - flat)` (per metre) so that the two cases the old rule
- * already got right come out as **the very same float** it gave, and A*'s
- * tie-breaks there are bit-for-bit what they were: a band on paving
- * (`1 * M + 0`), and every band in a lattice with no paving at all
- * (`1.6 * M + 0`). So the fountain, which stands in the paved plaza, is priced
- * exactly as it was when `check:fountain-hop` measured the floor of `M` (every
- * band cell inside the plaza is paved: 197 of 197 on seed 24, the binding seed,
- * and 202 of 202 on the canonical park, measured 25 Sep 2026), and nothing
- * indoors moves. Only a band on unpaved ground in a paved lattice
- * changes: 4.24 a metre becomes 3.25.
- *
- * Still admissible: `ground >= flat >= 1`, so every edge costs at least its
- * own geometric length and the octile heuristic stays a lower bound.
- */
-function bandedStep(step: number, ground: number, inBand: boolean, flat: number): number {
-  // `(step * M) * flat + 0` is the old `(step * M) * ground` to the bit
-  // whenever `ground === flat`, in the same order of operations.
-  return inBand ? step * HOP_COST_MULTIPLIER * flat + step * (ground - flat) : step * ground;
-}
+const MAX_STEP = DEFAULT_RULES.stepHeight;
 
 /**
  * How far apart two levels of one cell may match a height being looked up —
@@ -448,23 +261,32 @@ function bandedStep(step: number, ground: number, inBand: boolean, flat: number)
 export const MAX_LEVEL_GAP = MAX_STEP;
 
 /**
- * A reference height above everything walkable, for asking the sampler
- * "what is the topmost surface here?". The tallest walkable thing in the game
- * is the castle's top deck at ~18 m; nothing legitimate approaches this.
- *
- * Exported so `scripts/check-park.mts` can ask the same "what's the topmost
- * surface here" question its own invariant 2 needs (a bridge deck stands
- * several metres up, so a check that samples from ground level never finds
- * it) without a second "high enough" number that could drift from this one.
+ * A reference height above everything walkable, for asking "what is the
+ * topmost surface here?". The tallest walkable thing in the game is the
+ * castle's top deck at ~18 m; nothing legitimate approaches this.
  */
 export const TOP_REFERENCE = 500;
 
-/** Surfaces closer than this are one surface, asked twice. */
-const LEVEL_EPSILON = 0.01;
+/**
+ * Most levels one cell can carry. A cell keeps its highest ones when it has
+ * more (it is read top down, as the old sampler's lattice was); nothing in
+ * the game comes near it.
+ */
+const MAX_LEVELS_PER_CELL = 12;
 
-/** Most levels one cell can carry. The castle's tower is six (five decks and
- *  the ground); nothing else in the game reaches four. */
-const MAX_LEVELS_PER_CELL = 8;
+/**
+ * How far over her feet a closure starts to count, metres. A closure under a
+ * bridge stops just beneath the deck (`closures.ts`); a body on the deck is
+ * not in it.
+ */
+const CLOSURE_CLEARANCE = 0.05;
+
+/**
+ * How finely a solid's cut is kept for the cells round it, metres of the cut's
+ * height: the cells round a prop mostly stand at one height, so its cut is
+ * made once per this much and reused (`Lay`). Small against a body.
+ */
+const CUT_BUCKET = 0.02;
 
 /** Rings of cells searched for somewhere to stand when the walker is inside something. */
 const START_SEARCH_RINGS = 8;
@@ -474,8 +296,7 @@ const START_SEARCH_RINGS = 8;
  *
  * A reachable goal is found in a few thousand; a hopeless one floods the whole
  * lattice, and this protects against that flood being exceeded by some future,
- * larger space. Nodes rather than cells now, but the park is single-level
- * almost everywhere, so the count is the same.
+ * larger space.
  */
 const MAX_EXPANSIONS = 160_000;
 
@@ -488,6 +309,14 @@ const MAX_EXPANSIONS = 160_000;
  */
 const BEST_HEIGHT_WEIGHT = 0.25 / CELL;
 
+/** What {@link NavGrid.floodFrom} reached. See there. */
+export interface ReachSet {
+  /** Can a walker at the flood's start get to `(x, z, y)`? */
+  readonly has: (x: number, z: number, y: number) => boolean;
+  /** Every lattice cell the flood reached, as its centre, once each. */
+  readonly forEachCell: (visit: (x: number, z: number) => void) => void;
+}
+
 /**
  * Waypoints a single route may have after smoothing.
  *
@@ -499,14 +328,6 @@ const BEST_HEIGHT_WEIGHT = 0.25 / CELL;
  * place in here that can put a leg through scenery, and the cost of never
  * reaching it is a 1 KB array.
  */
-/** What {@link NavGrid.floodFrom} reached. See there. */
-export interface ReachSet {
-  /** Can a walker at the flood's start get to `(x, z, y)`? */
-  readonly has: (x: number, z: number, y: number) => boolean;
-  /** Every lattice cell the flood reached, as its centre, once each. */
-  readonly forEachCell: (visit: (x: number, z: number) => void) => void;
-}
-
 export const MAX_ROUTE_WAYPOINTS = 128;
 
 /**
@@ -526,23 +347,25 @@ export const STAND_SEARCH_REACH = 2.2;
  * String-pulling used to ask only "is the chord walkable?", which was the whole
  * question when every step cost the same. With paving weighted it is the wrong
  * question: a route that dutifully went round the lawn would be straightened
- * right back across it, and the feature would be inert while looking
- * implemented.
- *
- * So a chord is taken only when it is no dearer, in the router's own currency,
- * than the legs it replaces — plus this. The allowance exists because a curve
- * is a polygon on a lattice: a chord across the inside of the ring road is
- * *geometrically* the walk a person takes, and refusing it for a few
- * centimetres of grass at the apex would emit a waypoint every half metre round
- * the whole ring, which walks jerkily and eats {@link MAX_ROUTE_WAYPOINTS}.
- *
+ * right back across it. So a chord is taken only when it is no dearer, in the
+ * router's own currency, than the legs it replaces — plus this, because a
+ * curve is a polygon on a lattice and refusing a chord for a few centimetres
+ * of grass would emit a waypoint every half metre round the ring road.
  * Because each emitted segment is bounded against the legs beneath it, the
- * bound composes: **the smoothed walk is never more than 8% dearer than the
- * weighted route it smooths.** Measured on the built park, the ring's paving is
- * wide enough that chords of up to ~17 m stay on it outright, so this allowance
- * is headroom rather than something the smoother leans on.
+ * smoothed walk is never more than 8% dearer than the weighted route it
+ * smooths.
  */
 const SMOOTH_CORNER_TOLERANCE = 0.08;
+
+/**
+ * **A declared way between two levels** — a walk path, first point on one
+ * level and last on the other, derived from the plan that built the stair
+ * (see the file comment). The hotel's mezzanine flights declare theirs.
+ */
+export interface RouteConnector {
+  readonly points: readonly { readonly x: number; readonly y: number; readonly z: number }[];
+}
+
 
 const NEW = 0;
 const OPEN = 1;
@@ -566,8 +389,6 @@ interface ConnectorEdge {
 }
 
 /** Where along a wall segment {@link NavGrid}'s step test is asked: both ends and the middle. */
-const WALL_STEP_SAMPLES = [0, 0.5, 1] as const;
-
 /** A whole lattice put aside by a grid that follows her — see `NavGrid`'s `shelf`. */
 interface ShelvedLattice {
   readonly boundary: ParkBoundary;
@@ -576,15 +397,15 @@ interface ShelvedLattice {
   readonly originX: number;
   readonly originZ: number;
   readonly blocked: Uint8Array<ArrayBuffer>;
-  readonly hopBand: Uint8Array<ArrayBuffer>;
   readonly paved: Uint8Array<ArrayBuffer>;
   readonly flatCost: number;
   readonly levelStart: Int32Array<ArrayBuffer>;
   readonly nodeHeight: Float32Array<ArrayBuffer>;
+  readonly nodeUp: Float32Array<ArrayBuffer>;
   readonly nodeCell: Int32Array<ArrayBuffer>;
   readonly nodeCount: number;
   readonly connectorEdges: Map<number, ConnectorEdge[]>;
-  readonly builtConnectors: readonly LevelConnector[];
+  readonly builtConnectors: readonly RouteConnector[];
 }
 
 /**
@@ -640,397 +461,181 @@ class SearchContext {
   }
 }
 
+/**
+ * One build's working set over a rectangle of the grid's cells (`NavGrid`'s
+ * `lay`): the floors each cell's plumb line meets, merged into levels, and
+ * which levels a piece of the world shuts. A whole build lays the whole
+ * lattice; a patch lays only the cells round a change.
+ */
+interface Lay {
+  readonly fromX: number;
+  readonly fromZ: number;
+  readonly width: number;
+  readonly depth: number;
+  /** Which `RouteShapes` epoch its floor and piece numbers are from. */
+  readonly epoch: number;
+  phase: number;
+  cursor: number;
+  /** Per cell of the rectangle: its first raw floor height, -1 for none. */
+  readonly head: Int32Array;
+  rawY: Float64Array;
+  rawNext: Int32Array;
+  raws: number;
+  /** Per cell: where its levels start in `y`; one more for the end. */
+  readonly start: Int32Array;
+  y: Float32Array;
+  up: Float32Array;
+  shut: Uint8Array;
+  count: number;
+  readonly floors: number[];
+  readonly pieces: number[];
+}
+
+/** A cell's raw floor heights, sorted, while its levels are merged. */
+let _column = new Float64Array(64);
+/** A sheet cut to a band, as `(a, b)` points. */
+const _sheet = new Float64Array(16);
+/** A solid's last cut, kept for the cells round it at the same height. */
+let _cut = new Float64Array(64);
+
 export class NavGrid {
-  /** Cells per side. 0 until the first lattice is built. */
   private cells = 0;
-  /** World position of the centre of cell (0, 0). */
   private originX = 0;
   private originZ = 0;
 
+  /** Per cell: 1 where nothing can stand (off the map, or every level shut). */
   private blocked = new Uint8Array(0);
-  /**
-   * 1 where a hoppable collider's fattened footprint falls — a cell she may
-   * cross, at {@link HOP_COST_MULTIPLIER} times the price. A flag rather than a
-   * per-cell cost because every hoppable wall in the game is priced the same:
-   * one number, one owner, and no per-collider tuning to drift. `blocked` still
-   * wins wherever both apply, since the search reads it first.
-   */
-  private hopBand = new Uint8Array(0);
-  /**
-   * 1 where the drawn path network paved this cell. Two-dimensional like
-   * {@link blocked}, and for the same reason: paving is a property of the
-   * ground plan, and a bridge deck carrying the path (`drapePathsOverBridges`)
-   * is paved at the same `x, z` as the ribbon that climbs onto it.
-   */
   private paved = new Uint8Array(0);
-  /**
-   * The price of this lattice's cheapest metre: 1 where any cell is paved, and
-   * the flat unpaved price where none is (every interior, whose lattice lies
-   * far from the garden's paving). The unit a hop's premium is counted in —
-   * see {@link bandedStep}.
-   */
   private flatCost: number = OFF_PATH_COST_MULTIPLIER;
-  /** Level count prefix: cell `c`'s nodes are `levelStart[c] .. levelStart[c+1]`. */
   private levelStart = new Int32Array(0);
-  /** Height of each node's surface, descending within a cell. */
   private nodeHeight = new Float32Array(0);
-  /** The cell each node stands in. */
+  /** Each node's height along up ({@link heightAlongUp}) at its cell's centre: what a step is measured in. */
+  private nodeUp = new Float32Array(0);
   private nodeCell = new Int32Array(0);
   private nodeCount = 0;
 
-  /**
-   * The search {@link findRoute} runs to the end in one call — the one every
-   * synchronous asker shares (the checks, the layout, `fountainHop`).
-   */
   private readonly syncSearch = new SearchContext();
-  /**
-   * The search a {@link RouteRequest} runs **a slice at a time**
-   * ({@link advanceRequest}), and the request it is running for. Its own
-   * scratch, so a synchronous `findRoute` asked between two of its slices
-   * cannot disturb it. Allocated on the first request.
-   */
   private queuedSearch: SearchContext | null = null;
   private queuedFor: RouteRequest | null = null;
-  /** {@link RouteRequest.serial} of the asking {@link queuedFor} was begun for. */
   private queuedSerial = -1;
-  /**
-   * **Which lattice this is**, bumped whenever a build starts or ends and on
-   * every patch — every change to the arrays a search reads. A search paused
-   * on one generation is begun afresh on the next, never continued over
-   * node numbers that now mean other places.
-   */
   private generation = 0;
 
-  /** The node path A* found, start-first, and how each step was taken. */
   private path = new Int32Array(0);
   private pathVia = new Int32Array(0);
-  /** The path as world points plus heights. */
   private pointX = new Float32Array(0);
   private pointZ = new Float32Array(0);
   private pointY = new Float32Array(0);
-  /**
-   * Points the string-pull must emit exactly as they stand, and never
-   * straighten across: a connector's own stair treads, and any point standing
-   * in a hoppable wall's band. Both for the same reason — the route was planned
-   * to pass through *that* spot, and a chord that cuts the corner off it is a
-   * chord across somebody's stair or over a wall the route decided to pay for.
-   */
+  /** Per smoothing point: 1 for a connector's own walk path, which is emitted as declared and never pulled across. */
   private pointRigid = new Uint8Array(0);
 
-  /** Connector edges by node, rebuilt with the lattice. */
   private connectorEdges = new Map<number, ConnectorEdge[]>();
-  private builtConnectors: readonly LevelConnector[] = [];
+  private builtConnectors: readonly RouteConnector[] = [];
 
   private built = false;
   private builtBoundary: ParkBoundary | null = null;
   private builtRevision = -1;
 
-  /**
-   * **The lattice she left, kept** — for a grid that follows her
-   * (`pinnedBoundary` null): the park's whole lattice is put on this shelf
-   * when she walks into a room, and taken down again when she walks back out,
-   * brought up to date by a patch like any other. Without it every way out of
-   * every room re-laid the whole park — 380 ms of building (Node, seed 5) that
-   * the 2 ms budget spreads over ~200 frames, during which her taps had no
-   * route to walk and the crowd's plans waited behind it. One shelf: the space
-   * she was last in. A room's boundary is made afresh on each entry, so only a
-   * boundary that is the same object — the garden's — ever comes down again.
-   */
+  /** The lattice of the space she was last in, kept for coming back (a grid that follows her only). */
   private shelf: ShelvedLattice | null = null;
 
   private reachedGoal = false;
   private routeEndY = 0;
 
-  private readonly collision: CollisionWorld;
-  /** The walker's own half-width — every collider is fattened by it. */
-  private readonly walkerRadius: number;
-  /**
-   * The apex of the walker's jump above their own feet — `Player`'s
-   * `JUMP_APEX_HEIGHT`, the same number its auto-hop lookahead is fed. Passed
-   * in rather than imported so the one derivation of it stays in `Player`,
-   * and handed straight to `Collision`'s shared {@link autoHopClears}.
-   */
-  private readonly hopApex: number;
-  /**
-   * The declared ways between levels — `WalkSurfaces.connectors`, read at
-   * lattice build so a connector registered while the world goes up is in
-   * the first lattice anyone asks for. See the file comment.
-   */
-  private readonly connectors: () => readonly LevelConnector[];
-  /**
-   * True over any registered bridge deck or ramp — `ParkTrain.bridges`, one
-   * `covers(x, z)` per bridge, OR'd together. Every cell this answers true
-   * for is exempt from collider stamping (Decision 8: the deck wins the
-   * cell, because what is under it — the fenced rail corridor — was already
-   * unwalkable) and is given exactly one level, the bridge's own surface —
-   * see `rebuild`'s two uses of this. Defaults to "no bridges anywhere",
-   * which is every space but the park itself.
-   */
-  private readonly bridgeCovers: (x: number, z: number) => boolean;
-  /**
-   * The one space this grid plans in, or `null` to follow the player.
-   *
-   * `collision.playBounds` is a **single mutable** (`Collision.ts`'s
-   * `setPlayBounds`) that is swapped as the *player* changes space — the
-   * garden's boundary out in the park, a circle round the interior origin when
-   * they walk into the castle, another when they enter a hotel room. The
-   * player's own `NavGrid` wants exactly that, because the player is who it
-   * plans for, so `null` is the default and `Game.ts`'s instance is unchanged.
-   *
-   * Nobody else can use it. Issue #350 gives the park's children real
-   * destinations planned on this same pathfinder, and a grid that followed
-   * `playBounds` would be wrong twice over: it would rebuild its whole lattice
-   * every time the player crossed a threshold, and — much worse — it would
-   * plan a *park* child's walk on the *castle's* lattice for as long as the
-   * player was indoors. Two spaces, two grids, each pinned to the boundary of
-   * the space it plans in.
-   *
-   * This is deliberately not a second pathfinder. It is the same class, the
-   * same lattice, the same A*; the only thing a caller may vary is which
-   * space's floor it is laid over. Requirement 2 of #350 is that children walk
-   * on "the same pathfinding as the player", and sharing the implementation is
-   * the only way that stays true as the pathfinder changes.
-   */
-  private readonly pinnedBoundary: ParkBoundary | null;
-  /**
-   * The square of the space's lattice this grid is built over, or `null` for
-   * the whole of it — see {@link NavGrid.around}.
-   */
+  private readonly physics: Physics;
+  private readonly body: BodyShape;
+  private readonly spaceOf: () => ParkBoundary;
+  /** True for a grid laid over one space for good; false for one that follows the space she is in. */
+  private readonly pinned: boolean;
+  private readonly connectors: () => readonly RouteConnector[];
   private windowAround: { readonly x: number; readonly z: number; readonly half: number } | null = null;
 
   /**
-   * **This lattice, over a small square of its space** — for the put-down rule
-   * (`world/dismount.ts`), which asks "can she walk out of here?" every time
-   * the game puts her down, and must ask it of exactly the cells a tap is
-   * routed over: the whole space's lattice is 524 ms to build for the park
-   * (measured 17 Oct 2026), and a ride's end cannot wait for that.
-   *
-   * Not a second lattice. It is this class, built by `rebuild` as ever: every
-   * cell in it is the cell the space's own lattice has — the same centre, in the
-   * same frame — classified by the same stamps, boundary band and bridge
-   * exemption, given the same levels, and joined by the same steps and
-   * connector edges. There are only fewer of them: the `(2·half + 1)²` round the
-   * cell holding `(x, z)`. Cells the space's lattice would not reach are outside
-   * its boundary, so its band blocks them here as it would there.
-   *
-   * `standsOnSolids` as the space's lattice was built — true for the player's
-   * own (`playerLattice.ts`), whose solids within a step are floor to her.
+   * A grid of just the `2 * half + 1` cells square round `(x, z)` — the very
+   * cells of the space's own lattice there, so every answer it gives is the
+   * one the whole lattice would. For an instrument that asks about one spot
+   * and should not pay for the whole park.
    */
   static around(
-    collision: CollisionWorld,
-    walkerRadius: number,
-    hopApex: number,
-    connectors: () => readonly LevelConnector[],
-    bridgeCovers: (x: number, z: number) => boolean,
+    physics: Physics,
+    body: BodyShape,
+    space: ParkBoundary | (() => ParkBoundary),
+    connectors: () => readonly RouteConnector[],
     x: number,
     z: number,
     half: number,
-    standsOnSolids = false,
   ): NavGrid {
-    const grid = new NavGrid(collision, walkerRadius, hopApex, connectors, bridgeCovers, null, standsOnSolids);
+    const grid = new NavGrid(physics, body, space, connectors);
     grid.windowAround = { x, z, half };
     return grid;
   }
 
+  /**
+   * @param physics The world whose still solids and floors are the map.
+   * @param body The walker the map is for: her radius and height.
+   * @param space The space to lay it over — a boundary for good, or a
+   *   function for a grid that follows whichever space she is in (her own
+   *   grid), which keeps the last space's lattice on a shelf for coming back.
+   * @param connectors The declared ways between levels (see the file comment).
+   */
   constructor(
-    collision: CollisionWorld,
-    /** The walker's own half-width — every collider is fattened by it. */
-    walkerRadius: number,
-    /**
-     * The apex of the walker's jump above their own feet — `Player`'s
-     * `JUMP_APEX_HEIGHT`, the same number its auto-hop lookahead is fed. Passed
-     * in rather than imported so the one derivation of it stays in `Player`,
-     * and handed straight to `Collision`'s shared {@link autoHopClears}.
-     */
-    hopApex: number,
-    /**
-     * The declared ways between levels — `WalkSurfaces.connectors`, read at
-     * lattice build so a connector registered while the world goes up is in
-     * the first lattice anyone asks for. See the file comment.
-     */
-    connectors: () => readonly LevelConnector[] = () => [],
-    /** See {@link bridgeCovers}. */
-    bridgeCovers: (x: number, z: number) => boolean = () => false,
-    /** See {@link pinnedBoundary}. */
-    pinnedBoundary: ParkBoundary | null = null,
-    /** See {@link standsOnSolids}. */
-    standsOnSolids = false,
+    physics: Physics,
+    body: BodyShape,
+    space: ParkBoundary | (() => ParkBoundary),
+    connectors: () => readonly RouteConnector[] = () => [],
   ) {
-    this.collision = collision;
-    this.walkerRadius = walkerRadius;
-    this.hopApex = hopApex;
-    this.connectors = connectors;
-    this.bridgeCovers = bridgeCovers;
-    this.pinnedBoundary = pinnedBoundary;
-    this.standsOnSolids = standsOnSolids;
-  }
-
-  /**
-   * **Whether the walker this lattice plans for stands on solids** — the
-   * player, whose feet come to rest on a solid's top and who climbs one within
-   * a step exactly as a deck (`world/standing.ts`), against everyone else in
-   * the park, who walks the ground and never climbs.
-   *
-   * True for her own lattice (`Game`'s, which her parade shares): a solid
-   * whose top is within one step of the ground under it is not a wall to her
-   * but somewhere to walk — a bed, a bench, a cushion — so it is not stamped,
-   * and every level is asked of her own rule, the walk sampler's ground or a
-   * solid's top, whichever is higher within a step. A taller solid is stamped
-   * as ever: getting onto a table takes a jump, and the lattice does not plan
-   * jumps.
-   *
-   * False — the default, and so every lattice the crowd, the park generator
-   * and the measures build — keeps the ground-only lattice exactly as it was,
-   * cell for cell, so their routes and the parks they decide are untouched.
-   */
-  private readonly standsOnSolids: boolean;
-
-  /** {@link levelsOf}'s last answer, keyed by the sampler it composed. */
-  private levelsFor: { sample: GroundSampler; levels: GroundSampler } | null = null;
-
-  /**
-   * The sampler this lattice reads its levels from: the caller's own for a
-   * ground walker, and for one who {@link standsOnSolids}, that sampler's ground
-   * or the top of the highest solid within a step — her rule, through its one
-   * owner. Memoised per sampler, so a lattice asked every frame composes once.
-   */
-  private levelsOf(sample: GroundSampler): GroundSampler {
-    if (!this.standsOnSolids) return sample;
-    if (this.levelsFor?.sample === sample) return this.levelsFor.levels;
-    const levels = feetSampler(sample, this.collision);
-    this.levelsFor = { sample, levels };
-    return levels;
-  }
-
-  /**
-   * Is this solid one she walks onto rather than round — its top a height in
-   * the world, no more than a step above the ground under its centre? Only
-   * ever true for a lattice that {@link standsOnSolids}.
-   */
-  /**
-   * {@link walksOnto} for a wall segment, asked at the six places a walker's
-   * feet are when she meets it: `reach` off the face either side, at both ends
-   * and the middle. All six must be a step.
-   */
-  private walksOntoAlong(
-    x1: number,
-    z1: number,
-    x2: number,
-    z2: number,
-    reach: number,
-    topHeight: number,
-    topIsAbsolute: boolean,
-    sample: GroundSampler,
-    standable = true,
-  ): boolean {
-    const length = Math.hypot(x2 - x1, z2 - z1);
-    const nx = length > 1e-9 ? -(z2 - z1) / length : 0;
-    const nz = length > 1e-9 ? (x2 - x1) / length : 0;
-    for (const t of WALL_STEP_SAMPLES) {
-      const x = x1 + (x2 - x1) * t;
-      const z = z1 + (z2 - z1) * t;
-      for (const side of [-1, 1]) {
-        if (!this.walksOnto(topHeight, topIsAbsolute, x + nx * reach * side, z + nz * reach * side, sample, standable)) return false;
-      }
+    this.physics = physics;
+    this.body = body;
+    if (typeof space === 'function') {
+      this.spaceOf = space;
+      this.pinned = false;
+    } else {
+      this.spaceOf = () => space;
+      this.pinned = true;
     }
-    return true;
+    this.connectors = connectors;
   }
 
-  private walksOnto(topHeight: number, topIsAbsolute: boolean, x: number, z: number, sample: GroundSampler, standable = true): boolean {
-    if (!this.standsOnSolids || !standable || !topIsAbsolute || !Number.isFinite(topHeight)) return false;
-    const ground = sample(x, z, topHeight);
-    return topHeight <= solidStepCeiling(this.collision, x, z, ground);
-  }
-
-  /**
-   * Did the last {@link findRoute} actually get where it was asked to go?
-   *
-   * False means the route ends at the closest reachable point instead, which is
-   * a destination in its own right — see the file comment's last section.
-   */
+  /** Whether the most recent {@link findRoute} ended on its goal rather than as near as it could get. */
   get lastRouteReachedGoal(): boolean {
     return this.reachedGoal;
   }
 
-  /**
-   * The height of the surface the last route ends on — the goal's own level
-   * when it was reached, and the level of the closest reachable point when it
-   * was not. `TapNavigator` moves the marker there, so a child sees the level
-   * her character is really going to.
-   */
+  /** The height the most recent {@link findRoute} ends at. */
   get lastRouteEndY(): number {
     return this.routeEndY;
   }
 
   /**
-   * Plans a walk from one world point to another, writing `x, z` pairs into
-   * `out` and returning how many it wrote.
-   *
-   * `startY` and `goalY` say **which level** each end means — the walker's own
-   * feet, and the height the tap's pick landed on. Two taps at the same `x, z`
-   * on different levels are different destinations now, which is the point.
-   *
-   * Returns 0 only when there is no lattice covering the start — a walker
-   * outside the current space's play bounds altogether — which the caller
-   * should read as "route unknown, steer straight at it" rather than as "you
-   * cannot get there".
-   *
-   * The final waypoint is the exact goal when it was reachable, and the closest
-   * reachable point when it was not.
+   * A route from `(startX, startY, startZ)` to `(goalX, goalY, goalZ)`, written
+   * into `out` as `x, z` pairs; returns how many waypoints. The heights pick
+   * which level of a cell is meant — the floor she is on, the floor tapped.
+   * 0 when there is no lattice covering where she is.
    */
-  findRoute(
-    startX: number,
-    startZ: number,
-    startY: number,
-    goalX: number,
-    goalZ: number,
-    goalY: number,
-    sample: GroundSampler,
-    out: Float32Array,
-  ): number {
+  findRoute(startX: number, startZ: number, startY: number, goalX: number, goalZ: number, goalY: number, out: Float32Array): number {
     this.reachedGoal = false;
     this.routeEndY = startY;
-    if (!this.ensureLattice(sample)) return 0;
+    if (!this.ensureLattice()) return 0;
     const search = this.syncSearch;
     if (!this.beginRoute(search, startX, startZ, startY, goalX, goalZ, goalY)) return 0;
     this.stepSearch(search, Infinity);
-    const count = this.finishRoute(search, startX, startZ, startY, goalX, goalZ, sample, out);
+    const count = this.finishRoute(search, startX, startZ, startY, goalX, goalZ, out);
     this.reachedGoal = search.reachedGoal;
     this.routeEndY = search.routeEndY;
     return count;
   }
 
   /**
-   * **A route asked for and answered over as many frames as it takes** —
-   * step 1b of the 120 fps plan (`docs/perf/FRAME-DROPS-2026-11.md`): one tap's
-   * A\* was 33–35 ms in one frame on an M4 Pro, a crowd child's up to 37, and
-   * a first plan in a castle floor built that floor's whole lattice inside the
-   * child's frame (55 ms). {@link RouteScheduler} calls this with each frame's
-   * deadline; it lays the lattice if it must (a slice at a time, {@link warm}),
-   * then runs the request's A\* until the deadline, and returns true once the
-   * request is answered — its `count`, `reachedGoal`, `endY` and waypoints
-   * filled exactly as {@link findRoute} would have filled them for the same
-   * question asked of the lattice as it then stands.
-   *
-   * **The same search, paused — not a different one.** The open list, scores
-   * and fallback live in a {@link SearchContext} of their own; the loop is
-   * {@link stepSearch}, the one `findRoute` runs, stopped between two
-   * expansions and resumed there. So a finished route is the synchronous
-   * route to the bit — `check:nav-frame` asks both of the same questions and
-   * compares every float. If the lattice changes under a paused search (a
-   * patch, a rebuild, her walking into another space), it is begun again on
-   * the new one rather than continued over node numbers that now mean other
-   * places.
+   * Moves a queued request (`routeScheduler.ts`) on until `deadline`: the
+   * lattice laid a slice at a time first, then the search a chunk at a time.
+   * Returns true once the request is answered.
    */
   advanceRequest(request: RouteRequest, deadline: number): boolean {
-    const sample = request.sample;
-    if (!sample) return this.answer(request, 0, false, request.startY);
     // The lattice first: a request is never answered from a half-laid one,
     // and never makes one whole in a single task either.
     if (!this.latticeReady()) {
       const left = deadline - performance.now();
       if (!(left > 0)) return false;
-      const ready = this.warm(sample, left);
+      const ready = this.warm(left);
       if (!ready) {
         // Nothing being laid and nothing laid: a space with no extent, which is
         // `findRoute`'s "no lattice covering the start" — answered as it is.
@@ -1056,13 +661,12 @@ export class NavGrid {
       request.begins += 1;
     }
     if (!this.stepSearch(search, deadline)) return false;
-    const count = this.finishRoute(search, request.startX, request.startZ, request.startY, request.goalX, request.goalZ, sample, request.out);
+    const count = this.finishRoute(search, request.startX, request.startZ, request.startY, request.goalX, request.goalZ, request.out);
     this.queuedFor = null;
     request.expansions = search.expansions;
     return this.answer(request, count, search.reachedGoal, search.routeEndY);
   }
 
-  /** Fills a request's answer; always true, for {@link advanceRequest}'s returns. */
   private answer(request: RouteRequest, count: number, reachedGoal: boolean, endY: number): boolean {
     request.count = count;
     request.reachedGoal = reachedGoal;
@@ -1070,23 +674,16 @@ export class NavGrid {
     return true;
   }
 
-  /**
-   * Is the lattice in hand the one a question asked now would be answered on —
-   * laid over this space's boundary, at the collision world's revision, with
-   * no build in flight? What {@link ensureLattice} would leave untouched.
-   */
-  private latticeReady(): boolean {
-    const boundary = this.pinnedBoundary ?? this.collision.playBounds;
-    return this.built && this.pendingBuild === null && this.builtBoundary === boundary && this.builtRevision === this.collision.revision;
+  /** The physics world's revision, with anything waiting to be built in it built. */
+  private revisionNow(): number {
+    this.physics.flush();
+    return this.physics.revision;
   }
 
-  /**
-   * A route's two ends as nodes, and `search`'s A\* begun between them —
-   * {@link findRoute}'s own preamble, shared with {@link advanceRequest}.
-   * False when there is no answer to search for: the start off the lattice or
-   * nowhere to stand near it, or the goal off the lattice (both of which
-   * `findRoute` reports as 0 waypoints).
-   */
+  private latticeReady(): boolean {
+    return this.built && this.pendingBuild === null && this.builtBoundary === this.spaceOf() && this.builtRevision === this.revisionNow();
+  }
+
   private beginRoute(
     search: SearchContext,
     startX: number,
@@ -1096,17 +693,13 @@ export class NavGrid {
     goalZ: number,
     goalY: number,
   ): boolean {
-    let startCell = this.cellAt(startX, startZ);
+    const startCell = this.cellAt(startX, startZ);
     if (startCell < 0) return false;
-    if (this.blocked[startCell] === 1) {
-      // Standing inside something — squeezed against a wall, or dropped in by a
-      // ride. Route from the nearest place she could stand instead; the walk
-      // out of the overlap is the collision resolver's job and it is already
-      // doing it.
-      startCell = this.nearestFreeCell(startCell);
-      if (startCell < 0) return false;
-    }
-    const startNode = this.nodeNearest(startCell, startY);
+    // Standing inside something — squeezed against a wall, or dropped in by a
+    // ride — or on a level that is not a node: route from the nearest place
+    // she could stand at her own height instead; the walk out of the overlap
+    // is the character controller's job and it is already doing it.
+    const startNode = this.startNodeNear(startCell, startY);
     if (startNode < 0) return false;
 
     const goalCell = this.cellAt(goalX, goalZ);
@@ -1120,10 +713,41 @@ export class NavGrid {
   }
 
   /**
-   * A finished search, read back as waypoints in `out` — the tail of
-   * {@link findRoute}, shared with {@link advanceRequest}. Records in
-   * `search` whether the goal was reached and the height the route ends at.
+   * The node a walker at `(cell, y)` starts from: a level of her own cell
+   * within {@link MAX_LEVEL_GAP} of her, or failing that the nearest cell
+   * that has one; failing that (she is somewhere the map has no floor at her
+   * height), the nearest level of the nearest cell anyone can stand in.
    */
+  private startNodeNear(cell: number, y: number): number {
+    const cx = cell % this.cells;
+    const cz = (cell - cx) / this.cells;
+    for (let ring = 0; ring <= START_SEARCH_RINGS; ring += 1) {
+      let best = -1;
+      let bestGap = Infinity;
+      for (let dz = -ring; dz <= ring; dz += 1) {
+        const z = cz + dz;
+        if (z < 0 || z >= this.cells) continue;
+        const edge = Math.abs(dz) === ring;
+        for (let dx = -ring; dx <= ring; dx += edge || ring === 0 ? 1 : 2 * ring) {
+          const x = cx + dx;
+          if (x < 0 || x >= this.cells) continue;
+          const candidate = z * this.cells + x;
+          if (this.blocked[candidate] === 1) continue;
+          const node = this.nodeNearest(candidate, y);
+          if (node < 0) continue;
+          const gap = Math.abs((this.nodeHeight[node] ?? 0) - y);
+          if (gap <= MAX_LEVEL_GAP && gap < bestGap) {
+            bestGap = gap;
+            best = node;
+          }
+        }
+      }
+      if (best >= 0) return best;
+    }
+    const free = this.blocked[cell] === 1 ? this.nearestFreeCell(cell) : cell;
+    return free < 0 ? -1 : this.nodeNearest(free, y);
+  }
+
   private finishRoute(
     search: SearchContext,
     startX: number,
@@ -1131,7 +755,6 @@ export class NavGrid {
     startY: number,
     goalX: number,
     goalZ: number,
-    sample: GroundSampler,
     out: Float32Array,
   ): number {
     const endNode = search.endNode;
@@ -1143,52 +766,66 @@ export class NavGrid {
     search.reachedGoal = endNode === goalNode && goalNode >= 0;
     // A node's height is its level at the **cell centre**, up to 0.35 m from
     // the goal itself, and a reached route's last waypoint is the goal, not the
-    // centre. On anything but level ground those are different heights: on the
-    // fountain's tilted wading plane, 12 mm — seed 10 at restart 0 on one CI
-    // run, "ends at 0.307 m, water 0.295 m" — and on a slope, more. So a
-    // reached route reports the goal node's level *at the goal*: the surface a
-    // walker standing on that node meets as she steps across to it, which is
-    // exactly the sampler's question with the node's height as its reference.
+    // centre. On anything but level ground those are different heights (the
+    // fountain's tilted basin, a slope). So a reached route reports the floor
+    // under the goal nearest the goal node's level: the surface a walker
+    // standing on that node meets as she steps across to it.
     const nodeY = this.nodeHeight[endNode] ?? startY;
-    search.routeEndY = search.reachedGoal ? this.levelsOf(sample)(goalX, goalZ, nodeY) : nodeY;
+    search.routeEndY = search.reachedGoal ? this.floorNear(goalX, goalZ, nodeY) : nodeY;
 
     const pathLength = this.reconstruct(search, search.startNode, endNode);
     return this.smooth(startX, startZ, startY, goalX, goalZ, pathLength, search.reachedGoal, search.routeEndY, out);
   }
 
   /**
-   * **Is this somewhere a walker could stand — and therefore somewhere a route
-   * could end?**
-   *
-   * This is exactly the test {@link findRoute} applies to its own goal, asked
-   * of the same lattice, through the same {@link standableNodeIn}: there is
-   * deliberately no second definition of "standable" for a caller to fall out
-   * of step with. A point this returns false for can never be arrived at, so
-   * asking for a route to it is asking for a route that cannot exist.
-   *
-   * `y` says which **level** is meant, the same way `findRoute`'s `goalY` does;
-   * `sample` is needed for the same reason it is there, because the lattice is
-   * built lazily on the first question anyone asks of it.
-   *
-   * Note the asymmetry, and that it is the router's and not an oversight:
-   * `findRoute` will happily *start* from a blocked cell, routing from the
-   * nearest free one instead, because a walker really can be squeezed inside
-   * something and still need to walk out. It will not *finish* on one.
+   * The floor the physics world has under `(x, z)` nearest to `y`, within a
+   * step of it; `y` itself if there is none. Read straight off the floors, not
+   * the lattice's cell centres.
    */
-  canStandAt(x: number, z: number, y: number, sample: GroundSampler): boolean {
-    if (!this.ensureLattice(sample)) return false;
-    const cell = this.cellAt(x, z);
-    if (cell < 0) return false;
-    return this.standableNodeIn(cell, y) >= 0;
+  floorNear(x: number, z: number, y: number): number {
+    const shapes = RouteShapes.of(this.physics);
+    const d = shapes.floor.data;
+    let best = y;
+    let bestGap = MAX_STEP;
+    shapes.forEachFloor(x, z, x, z, (f) => {
+      const height = plumbHeight(d, f * 9, x, z);
+      if (height === null) return;
+      const gap = Math.abs(height - y);
+      if (gap <= bestGap) {
+        bestGap = gap;
+        best = height;
+      }
+    });
+    return best;
   }
 
   /**
-   * The node of `cell` a walker would stand on at height `y`, or **-1** when
-   * the cell is blocked or carries no level at all.
-   *
-   * The one owner of "a route may end here", read by {@link findRoute} for its
-   * goal and by {@link canStandAt} for everyone else.
+   * Can a walker stand at `(x, z)` on a level within {@link MAX_LEVEL_GAP} of
+   * `y`? Asked of the lattice: a cell centre's answer, for the cell holding
+   * the point.
    */
+  canStandAt(x: number, z: number, y: number): boolean {
+    if (!this.ensureLattice()) return false;
+    const cell = this.cellAt(x, z);
+    if (cell < 0) return false;
+    const node = this.standableNodeIn(cell, y);
+    return node >= 0 && Math.abs((this.nodeHeight[node] ?? 0) - y) <= MAX_LEVEL_GAP;
+  }
+
+  /**
+   * The levels of the cell holding `(x, z)` — every height a walker of this
+   * size can stand at there, highest first. Empty off the lattice. For the
+   * instruments, which ask what the map says about one spot.
+   */
+  levelsAt(x: number, z: number): number[] {
+    if (!this.ensureLattice()) return [];
+    const cell = this.cellAt(x, z);
+    if (cell < 0) return [];
+    const levels: number[] = [];
+    for (let node = this.levelStart[cell] ?? 0; node < (this.levelStart[cell + 1] ?? 0); node += 1) levels.push(this.nodeHeight[node] ?? 0);
+    return levels;
+  }
+
   private standableNodeIn(cell: number, y: number): number {
     if (this.blocked[cell] === 1) return -1;
     return this.nodeNearest(cell, y);
@@ -1197,46 +834,23 @@ export class NavGrid {
   // ------------------------------------------------------------- the lattice
 
   /**
-   * **Lays the lattice over `boundary` now, whole, in this one task.** This is for the
-   * one moment a long task costs a child nothing: a boot with no cat-bus ride
-   * to lay her lattice behind. That is a continued save or a deep link, and
-   * `main.ts`'s `finishLaunch` calls it through `Game.layNavigationNow`
-   * before the first frame is drawn. Everywhere else, the lattice is laid
-   * a slice a frame ({@link warm}).
-   *
-   * Without this, a no-bus boot laid her park lattice at 2 ms a frame
-   * from the first frame. That took about 1 s on an M4 Pro, and about 10 s
-   * on the 4× CPU phone stand-in, and until it was done her taps walked
-   * straight at the spot, unrouted.
-   *
-   * `boundary` defaults to the space she is in. Laying another space first,
-   * then hers, leaves the other one on the {@link shelf}. That is how a boot
-   * restored into a room has the garden's lattice waiting for the way out.
-   * Returns false when the boundary has no extent to lay a lattice over.
+   * Lays the lattice now, in one task, if it is not already laid — for a
+   * caller about to ask many questions at once (the layout's doormat probe,
+   * the instruments). Returns false when the space has no extent.
    */
-  layNow(sample: GroundSampler, boundary?: ParkBoundary): boolean {
-    return this.ensureLattice(sample, boundary);
+  layNow(boundary?: ParkBoundary): boolean {
+    return this.ensureLattice(boundary);
   }
 
-  /**
-   * Builds or rebuilds the lattice if the one in hand does not describe the
-   * space the walker is in (or `boundary`, for {@link layNow}). Returns false
-   * if there is no usable lattice at all.
-   */
-  private ensureLattice(
-    sample: GroundSampler,
-    // See {@link pinnedBoundary}: `null` means "wherever the player is", which
-    // is what the player's own grid wants and what this has always done.
-    boundary: ParkBoundary = this.pinnedBoundary ?? this.collision.playBounds,
-  ): boolean {
-
+  private ensureLattice(boundary: ParkBoundary = this.spaceOf()): boolean {
+    const revision = this.revisionNow();
     // A build {@link warm} left part-laid: this asker cannot wait a frame, so
     // the rest of it is laid now — the remainder only, never a fresh start.
     const pending = this.pendingBuild;
     if (pending) {
       if (pending.boundary === boundary) {
         const began = performance.now();
-        this.advanceBuild(pending, sample, Infinity);
+        this.advanceBuild(pending, Infinity);
         const took = performance.now() - began;
         NAV_GRID_BUILDS.fullMs += took;
         NAV_GRID_BUILDS.forced += 1;
@@ -1250,17 +864,16 @@ export class NavGrid {
     if (!(this.built && this.builtBoundary === boundary)) this.unshelve(boundary);
 
     if (this.built && this.builtBoundary === boundary) {
-      if (this.builtRevision === this.collision.revision) return true;
-      // A collider came or went since this lattice was laid: redo the cells it
-      // touched, never the whole space (docs/perf/FRAME-DROPS-2026-11.md — a
-      // whole rebuild was 0.5 s on an M4 Pro, twice per story time).
+      if (this.builtRevision === revision) return true;
+      // A solid came or went since this lattice was laid: redo the cells it
+      // touched, never the whole space.
       if (NAV_GRID_BUILDS.patching) {
         const began = performance.now();
-        if (this.patch(boundary, sample)) {
+        if (this.patch(boundary)) {
           const took = performance.now() - began;
           NAV_GRID_BUILDS.patchMs += took;
           NAV_GRID_BUILDS.worstPatchMs = Math.max(NAV_GRID_BUILDS.worstPatchMs, took);
-          if (NAV_GRID_BUILDS.verify) this.verifyAgainstWhole(boundary, sample);
+          if (NAV_GRID_BUILDS.verify) this.verifyAgainstWhole(boundary);
           return true;
         }
       }
@@ -1270,27 +883,21 @@ export class NavGrid {
     }
 
     const began = performance.now();
-    this.rebuild(boundary, sample);
+    this.rebuild(boundary);
     const took = performance.now() - began;
     NAV_GRID_BUILDS.fullMs += took;
     NAV_GRID_BUILDS.worstFullMs = Math.max(NAV_GRID_BUILDS.worstFullMs, took);
     return this.built;
   }
 
-  private rebuild(boundary: ParkBoundary, sample: GroundSampler): void {
+  /** A whole lattice, laid in one task. */
+  private rebuild(boundary: ParkBoundary): void {
     this.pendingBuild = null;
-    const levels = this.levelsOf(sample);
     if (!this.frameLattice(boundary)) return;
-    const side = this.cells;
-    const total = side * side;
-    this.rebuildFramed(boundary, sample, levels, side, total);
+    const pending = { boundary, revision: this.revisionNow(), phase: 0, row: 0, lay: null };
+    this.advanceBuild(pending, Infinity);
   }
 
-  /**
-   * Sizes and places the lattice over `boundary` and clears its cell arrays —
-   * the head of every whole build, one-shot or sliced. False (and `built`
-   * false) when the boundary has no extent to lay a lattice over.
-   */
   private frameLattice(boundary: ParkBoundary): boolean {
     // The arrays below are about to be cleared and refilled: any search paused
     // over them is over a lattice that is going.
@@ -1325,144 +932,45 @@ export class NavGrid {
     const total = side * side;
     if (this.blocked.length !== total) {
       this.blocked = new Uint8Array(total);
-      this.hopBand = new Uint8Array(total);
       this.paved = new Uint8Array(total);
       this.levelStart = new Int32Array(total + 1);
     } else {
       this.blocked.fill(0);
-      this.hopBand.fill(0);
       this.paved.fill(0);
     }
     return true;
   }
 
-  private rebuildFramed(boundary: ParkBoundary, sample: GroundSampler, levels: GroundSampler, side: number, total: number): void {
-    // The soft boundary first: everything the resolver would push her back
-    // inside of is simply not part of the map.
-    // Asked of the boundary itself, so the lattice and `CollisionWorld`'s
-    // clamp cannot disagree about where the park ends. If they ever do,
-    // tap-to-move routes to somewhere walking refuses to go.
-    // The boundary band — every cell outside the park or within a walker of
-    // its edge — the set `distanceToEdge(x, z) < walkerRadius` describes,
-    // built the way every wall's band is: block what `contains` says is
-    // outside, then `stampSegment` each segment of `outline()` at the
-    // walker's radius. Asking `distanceToEdge` per cell instead scans the
-    // spline's 512 vertices 134k times: measured 189 ms of a 195 ms lattice
-    // build, paid by the player's grid, every journey grid and the layout's
-    // doormat probe alike.
-    //
-    // **Equivalent, not identical by construction.** For the park's spline,
-    // `outline()` and `distanceToEdge` read the same 512-sample table, so they
-    // are one curve. For a circle boundary they are not: the outline is an
-    // inscribed 512-gon, so a cell can sit up to r(1 - cos(pi/512)) inside the
-    // true circle's band and outside the polygon's — 0.57 mm at r = 30, 2.3 mm
-    // at r = 120, against a 500 mm cell. Small, and empirical, which is why
-    // `check:nav-routes`'s band clause compares every cell centre of a
-    // colliders-free lattice against the per-cell rule on every run (exact on
-    // the spline, within that chord error on a circle) and fails naming the
-    // cell. That clause is the guard; this comment is not.
-    this.stampBoundary(boundary, 0, side - 1, 0, side - 1, this.blocked);
-
-    // Then everything solid, fattened by the walker's own width — the walls
-    // she hops without being asked going into `hopBand` rather than into
-    // `blocked`, so a route may cross one at a price instead of pretending it
-    // is not there (see the header), and skipping **banded** colliders (a finite `baseHeight` — the balustrade on
-    // an overhanging deck's edge). A banded collider guards an edge rather
-    // than occupying the column of space: the lattice's own level rule (no
-    // edge between nodes more than a step apart) already refuses every route
-    // the rail refuses, and stamping it would block the walkable floor
-    // *beneath* the overhang — the lobby's walk-through arch — at every
-    // level. See `Collision.ts`'s `baseHeight` header.
-    // A collider whose fattened footprint misses this lattice's square stamps
-    // nothing in it, so it is never asked about — which matters for a window
-    // (`NavGrid.around`), where `walksOnto` would otherwise ask the walk sampler
-    // under every solid in the space for the sake of a few hundred cells.
-    this.stampSolids(sample, 0, side - 1, 0, side - 1, this.blocked, this.hopBand);
-
-    // Bridges (Decision 8): a cell a deck or ramp covers is exempt from
-    // everything just stamped, however it got blocked — the rail fence
-    // that would otherwise wall off the deck's own cells included. Safe
-    // because what a bridge stands over is the fenced rail corridor, which
-    // was never walkable ground to begin with; nothing is lost by letting
-    // the surface a level up win. See `bridges.ts`'s header for the
-    // physical half of this (the fence's own `topIsAbsolute` seam) — this
-    // is only the lattice's own bookkeeping.
-    this.exemptBridges(0, side - 1, 0, side - 1, this.blocked, this.hopBand);
-
-    // The paving (issue #416), stamped from the drawn network's own record of
-    // where it put the ribbons. Not fattened by the walker's radius, unlike a
-    // collider: a collider is fattened because her *body* must clear it, while
-    // paving is about where her *feet* are, and shrinking every path by 1.24 m
-    // would leave a 2 m garden spur with no cheap band down the middle at all.
-    // Blocked cells are stamped too and simply never read — cheaper than a
-    // branch, and it keeps this pass independent of the one above it.
-    forEachPavedDisc((x, z, radius) => this.stampCircle(x, z, radius, this.paved));
-    this.flatCost = this.paved.includes(1) ? 1 : OFF_PATH_COST_MULTIPLIER;
-
-    // Levels, for the free cells only — a blocked cell is never stepped on, so
-    // its heights are never asked for, and this is much the most expensive
-    // part. Top-down: the topmost surface first, then whatever the sampler
-    // offers from just over a step beneath it, until it repeats itself (the
-    // unconditional ground). Surfaces within a step of one another are one
-    // walking level, and the higher one speaks for it — exactly as the old
-    // single-height lattice behaved around the ball pit's lip.
-    this.growNodes(total + 64);
-    let nodes = 0;
-    for (let index = 0; index < total; index += 1) {
-      this.levelStart[index] = nodes;
-      if (this.blocked[index] === 1) continue;
-      if (nodes + MAX_LEVELS_PER_CELL > this.nodeHeight.length) this.growNodes(this.nodeHeight.length * 2);
-      nodes = this.levelCell(index, levels, this.nodeHeight, this.nodeCell, nodes);
-    }
-    this.levelStart[total] = nodes;
-    this.nodeCount = nodes;
-    this.finishBuild(boundary);
-    NAV_GRID_BUILDS.full += 1;
-  }
-
   // ------------------------------------------------------- the sliced build
 
-  /** A whole build in flight: which boundary, the revision it began at, and how far each pass has got. */
-  private pendingBuild: { boundary: ParkBoundary; revision: number; phase: number; row: number; index: number; nodes: number } | null = null;
+  /**
+   * A whole lattice being laid a slice at a time ({@link warm}): which phase it
+   * is in, how far through, and the revision of the physics world it began
+   * at — a change after that is patched in once it is finished.
+   */
+  private pendingBuild: PendingBuild | null = null;
 
   /**
-   * **Brings this lattice up to date a slice at a time**, spending about
-   * `budgetMs` and returning true once it describes the space as it stands —
-   * step 1b of the 120 fps plan (`docs/perf/FRAME-DROPS-2026-11.md`). Called
-   * every frame by whoever owns the grid, so the lattice is laid behind the
-   * cat bus and the first frames of a room rather than inside the first tap
-   * (measured: one 526 ms task on an M4 Pro).
-   *
-   * A lattice already laid over this boundary is patched as ever (a patch is
-   * small by construction); one that is not, or that cannot be patched, is
-   * built whole **in slices**: the very passes `rebuild` runs — boundary,
-   * solids, bridge exemption, paving, levels — over bands of rows and runs of
-   * cells, in the same order. Every stamp only ever writes a 1 and every band
-   * offers each collider whole, so the bands' union is `rebuild`'s one pass;
-   * `NAV_GRID_BUILDS.verify` proves it cell for cell.
-   *
-   * The build is stamped with the revision it **began** at, so a collider that
-   * came or went while it was being laid is a patch's to redo, by the patch's
-   * own rule: nothing outside a change's footprint depends on it.
-   *
-   * A question that cannot wait (`findRoute`, `canStandAt`) finishes whatever
-   * is left in one go — see `ensureLattice` — so nothing is ever answered from
-   * a half-laid lattice.
+   * Lays this grid's lattice **a slice at a time**, at most about `budgetMs`
+   * per call, for a caller that can spare a frame's slice but not a long task
+   * — the route scheduler, every frame of the cat bus. Returns true once the
+   * lattice for the current space is laid and up to date.
    */
-  warm(sample: GroundSampler, budgetMs: number): boolean {
-    const boundary = this.pinnedBoundary ?? this.collision.playBounds;
+  warm(budgetMs: number): boolean {
+    const boundary = this.spaceOf();
+    const revision = this.revisionNow();
     // Back in a space she has been in: its lattice comes off the shelf, and a
     // half-laid lattice of the space she has just left is dropped.
     if (!(this.built && this.builtBoundary === boundary) && this.pendingBuild?.boundary !== boundary) this.unshelve(boundary);
     if (this.built && this.builtBoundary === boundary) {
-      if (this.builtRevision === this.collision.revision) return true;
+      if (this.builtRevision === revision) return true;
       if (NAV_GRID_BUILDS.patching) {
         const began = performance.now();
-        if (this.patch(boundary, sample)) {
+        if (this.patch(boundary)) {
           const took = performance.now() - began;
           NAV_GRID_BUILDS.patchMs += took;
           NAV_GRID_BUILDS.worstPatchMs = Math.max(NAV_GRID_BUILDS.worstPatchMs, took);
-          if (NAV_GRID_BUILDS.verify) this.verifyAgainstWhole(boundary, sample);
+          if (NAV_GRID_BUILDS.verify) this.verifyAgainstWhole(boundary);
           return true;
         }
       }
@@ -1479,83 +987,60 @@ export class NavGrid {
       this.builtBoundary = null;
       this.builtRevision = -1;
       if (!this.frameLattice(boundary)) return false;
-      pending = { boundary, revision: this.collision.revision, phase: 0, row: 0, index: 0, nodes: 0 };
+      pending = { boundary, revision, phase: 0, row: 0, lay: null };
       this.pendingBuild = pending;
     }
-    const done = this.advanceBuild(pending, sample, began + budgetMs);
+    const done = this.advanceBuild(pending, began + budgetMs);
     const took = performance.now() - began;
     NAV_GRID_BUILDS.fullMs += took;
     NAV_GRID_BUILDS.slices += 1;
     NAV_GRID_BUILDS.worstSliceMs = Math.max(NAV_GRID_BUILDS.worstSliceMs, took);
     if (done) {
       NAV_GRID_BUILDS.sliced += 1;
-      if (NAV_GRID_BUILDS.verify && this.builtRevision === this.collision.revision) this.verifyAgainstWhole(boundary, sample);
+      if (NAV_GRID_BUILDS.verify && this.builtRevision === this.revisionNow()) this.verifyAgainstWhole(boundary);
     }
-    return done && this.builtRevision === this.collision.revision;
+    return done && this.builtRevision === this.revisionNow();
   }
 
   /**
-   * Runs a pending build's passes until `deadline` (a `performance.now()`
-   * time; `Infinity` to finish). True once the lattice is built.
+   * Lays `pending` on until `deadline`; true when it is laid. The phases: the
+   * boundary, a few rows at a time; the lay (floors, levels, pieces — see
+   * {@link layStep}); the paving; the nodes; the connectors.
    */
-  private advanceBuild(
-    pending: { boundary: ParkBoundary; revision: number; phase: number; row: number; index: number; nodes: number },
-    sample: GroundSampler,
-    deadline: number,
-  ): boolean {
+  private advanceBuild(pending: PendingBuild, deadline: number): boolean {
     const side = this.cells;
     const last = side - 1;
-    const total = side * side;
     const boundary = pending.boundary;
     for (;;) {
       if (pending.phase === 0) {
         const to = Math.min(last, pending.row + BUILD_BOUNDARY_ROWS - 1);
         this.stampBoundary(boundary, 0, last, pending.row, to, this.blocked);
         pending.row = to + 1;
-        if (pending.row > last) {
-          pending.phase = 1;
-          pending.row = 0;
-        }
+        if (pending.row > last) pending.phase = 1;
       } else if (pending.phase === 1) {
-        const to = Math.min(last, pending.row + BUILD_SOLID_ROWS - 1);
-        this.stampSolids(sample, 0, last, pending.row, to, this.blocked, this.hopBand);
-        pending.row = to + 1;
-        if (pending.row > last) {
-          pending.phase = 2;
-          pending.row = 0;
+        const shapes = RouteShapes.of(this.physics);
+        let lay = pending.lay;
+        // The shapes were read afresh under it (a whole re-read renumbers
+        // every piece): lay again from the start.
+        if (lay && lay.epoch !== shapes.epoch) lay = null;
+        if (!lay) {
+          lay = this.beginLay(shapes, 0, last, 0, last, this.blocked);
+          pending.lay = lay;
         }
+        if (this.layStep(lay, shapes, deadline)) pending.phase = 2;
       } else if (pending.phase === 2) {
-        const to = Math.min(last, pending.row + BUILD_BRIDGE_ROWS - 1);
-        this.exemptBridges(0, last, pending.row, to, this.blocked, this.hopBand);
-        pending.row = to + 1;
-        if (pending.row > last) pending.phase = 3;
-      } else if (pending.phase === 3) {
         forEachPavedDisc((x, z, radius) => this.stampCircle(x, z, radius, this.paved));
         this.flatCost = this.paved.includes(1) ? 1 : OFF_PATH_COST_MULTIPLIER;
-        this.growNodes(total + 64);
-        pending.index = 0;
-        pending.nodes = 0;
+        pending.phase = 3;
+      } else if (pending.phase === 3) {
+        const lay = pending.lay;
+        if (lay) this.takeNodes(lay);
+        pending.lay = null;
         pending.phase = 4;
-      } else if (pending.phase === 4) {
-        const levels = this.levelsOf(sample);
-        const stop = Math.min(total, pending.index + BUILD_LEVEL_CELLS);
-        let nodes = pending.nodes;
-        for (let index = pending.index; index < stop; index += 1) {
-          this.levelStart[index] = nodes;
-          if (this.blocked[index] === 1) continue;
-          if (nodes + MAX_LEVELS_PER_CELL > this.nodeHeight.length) this.growNodes(this.nodeHeight.length * 2);
-          nodes = this.levelCell(index, levels, this.nodeHeight, this.nodeCell, nodes);
-        }
-        pending.index = stop;
-        pending.nodes = nodes;
-        if (stop >= total) {
-          this.levelStart[total] = nodes;
-          this.nodeCount = nodes;
-          pending.phase = 5;
-        }
       } else {
         this.finishBuild(boundary);
-        // Stamped with the revision the build began at: see {@link warm}.
+        // Stamped with the revision the build began at: a change since is
+        // patched in by the next ask.
         this.builtRevision = pending.revision;
         this.pendingBuild = null;
         NAV_GRID_BUILDS.full += 1;
@@ -1565,7 +1050,6 @@ export class NavGrid {
     }
   }
 
-  /** The tail every build shares: search buffers sized, connectors tied to nodes, the build stamped. */
   private finishBuild(boundary: ParkBoundary): void {
     const nodes = this.nodeCount;
     if (this.path.length < nodes) {
@@ -1579,13 +1063,286 @@ export class NavGrid {
 
     this.built = true;
     this.builtBoundary = boundary;
-    this.builtRevision = this.collision.revision;
+    this.builtRevision = this.revisionNow();
     this.generation += 1;
+  }
+
+  // ------------------------------------------------------------- the lay
+
+  /**
+   * A lay over cells `fromX..toX`, `fromZ..toZ` — every floor and piece of
+   * the physics world that can reach them, listed now so a sliced build
+   * reads the same set throughout. `skip` marks cells off the map, which get
+   * no levels.
+   */
+  private beginLay(shapes: RouteShapes, fromX: number, toX: number, fromZ: number, toZ: number, skip: Uint8Array): Lay {
+    const width = toX - fromX + 1;
+    const depth = toZ - fromZ + 1;
+    const head = new Int32Array(width * depth).fill(-1);
+    for (let cz = 0; cz < depth; cz += 1) {
+      for (let cx = 0; cx < width; cx += 1) {
+        if (skip[(fromZ + cz) * this.cells + fromX + cx] === 1) head[cz * width + cx] = -2;
+      }
+    }
+    const minX = this.originX + fromX * CELL;
+    const minZ = this.originZ + fromZ * CELL;
+    const maxX = this.originX + toX * CELL;
+    const maxZ = this.originZ + toZ * CELL;
+    const floors: number[] = [];
+    shapes.forEachFloor(minX, minZ, maxX, maxZ, (f) => floors.push(f));
+    const reach = this.body.radius;
+    const pieces: number[] = [];
+    shapes.forEachPiece(minX - reach, minZ - reach, maxX + reach, maxZ + reach, (p) => pieces.push(p));
+    // Solids and closures before sheets: a level a solid shuts is never cut
+    // against the sheets round it. Order changes only the speed.
+    const kinds = shapes.kind.data;
+    pieces.sort((a, b) => (kinds[a] === PIECE_SHEET ? 1 : 0) - (kinds[b] === PIECE_SHEET ? 1 : 0) || a - b);
+    return {
+      fromX,
+      fromZ,
+      width,
+      depth,
+      epoch: shapes.epoch,
+      phase: 0,
+      cursor: 0,
+      head,
+      rawY: new Float64Array(Math.max(64, width * depth + 64)),
+      rawNext: new Int32Array(Math.max(64, width * depth + 64)),
+      raws: 0,
+      start: new Int32Array(width * depth + 1),
+      y: new Float32Array(Math.max(64, width * depth + 64)),
+      up: new Float32Array(Math.max(64, width * depth + 64)),
+      shut: new Uint8Array(Math.max(64, width * depth + 64)),
+      count: 0,
+      floors,
+      pieces,
+    };
+  }
+
+  /**
+   * Moves a lay on until `deadline`; true when it is done. Three passes:
+   *
+   * 1. **Floors.** Every floor face is dropped onto the cell centres under it:
+   *    each meets the plumb line through a centre at one height.
+   * 2. **Levels.** Each cell's heights, highest first, with those within a
+   *    step of the last one kept merged into it — the higher one speaks, as
+   *    she would be standing on it.
+   * 3. **Pieces.** Every piece of the world is cut, in its own frame, between
+   *    a step over each level and the walker's crown (from just over the
+   *    level, for a closure), and a level whose centre comes within the
+   *    walker's radius of the cut is shut.
+   */
+  private layStep(lay: Lay, shapes: RouteShapes, deadline: number): boolean {
+    for (;;) {
+      if (lay.phase === 0) {
+        const stop = Math.min(lay.floors.length, lay.cursor + BUILD_LAY_ITEMS * 8);
+        for (let i = lay.cursor; i < stop; i += 1) this.layFloor(lay, shapes, lay.floors[i] ?? 0);
+        lay.cursor = stop;
+        if (stop >= lay.floors.length) {
+          lay.phase = 1;
+          lay.cursor = 0;
+        }
+      } else if (lay.phase === 1) {
+        const total = lay.width * lay.depth;
+        const stop = Math.min(total, lay.cursor + BUILD_NODE_CELLS);
+        for (let i = lay.cursor; i < stop; i += 1) this.mergeLevels(lay, i);
+        lay.cursor = stop;
+        if (stop >= total) {
+          lay.start[total] = lay.count;
+          lay.phase = 2;
+          lay.cursor = 0;
+        }
+      } else if (lay.phase === 2) {
+        const stop = Math.min(lay.pieces.length, lay.cursor + BUILD_LAY_ITEMS);
+        for (let i = lay.cursor; i < stop; i += 1) this.layPiece(lay, shapes, lay.pieces[i] ?? 0);
+        lay.cursor = stop;
+        if (stop >= lay.pieces.length) {
+          lay.phase = 3;
+          return true;
+        }
+      } else {
+        return true;
+      }
+      if (performance.now() >= deadline) return false;
+    }
+  }
+
+  private layFloor(lay: Lay, shapes: RouteShapes, f: number): void {
+    if (shapes.floorLive.data[f] !== 1) return;
+    const plan = shapes.floorPlan.data;
+    const fromX = Math.max(lay.fromX, Math.ceil((((plan[f * 4] ?? 0) - this.originX) * INVERSE_CELL) - 1e-9));
+    const fromZ = Math.max(lay.fromZ, Math.ceil((((plan[f * 4 + 1] ?? 0) - this.originZ) * INVERSE_CELL) - 1e-9));
+    const toX = Math.min(lay.fromX + lay.width - 1, Math.floor((((plan[f * 4 + 2] ?? 0) - this.originX) * INVERSE_CELL) + 1e-9));
+    const toZ = Math.min(lay.fromZ + lay.depth - 1, Math.floor((((plan[f * 4 + 3] ?? 0) - this.originZ) * INVERSE_CELL) + 1e-9));
+    const d = shapes.floor.data;
+    const o = f * 9;
+    for (let cz = fromZ; cz <= toZ; cz += 1) {
+      const z = this.originZ + cz * CELL;
+      for (let cx = fromX; cx <= toX; cx += 1) {
+        const at = (cz - lay.fromZ) * lay.width + (cx - lay.fromX);
+        if (lay.head[at] === -2) continue;
+        const y = plumbHeight(d, o, this.originX + cx * CELL, z);
+        if (y === null) continue;
+        if (lay.raws >= lay.rawY.length) {
+          const grownY = new Float64Array(lay.rawY.length * 2);
+          grownY.set(lay.rawY);
+          lay.rawY = grownY;
+          const grownNext = new Int32Array(lay.rawNext.length * 2);
+          grownNext.set(lay.rawNext);
+          lay.rawNext = grownNext;
+        }
+        lay.rawY[lay.raws] = y;
+        lay.rawNext[lay.raws] = lay.head[at] ?? -1;
+        lay.head[at] = lay.raws;
+        lay.raws += 1;
+      }
+    }
+  }
+
+  private mergeLevels(lay: Lay, at: number): void {
+    lay.start[at] = lay.count;
+    let n = 0;
+    for (let raw = lay.head[at] ?? -1; raw >= 0; raw = lay.rawNext[raw] ?? -1) {
+      if (n >= _column.length) {
+        const grown = new Float64Array(_column.length * 2);
+        grown.set(_column);
+        _column = grown;
+      }
+      _column[n] = lay.rawY[raw] ?? 0;
+      n += 1;
+    }
+    if (n === 0) return;
+    const column = _column.subarray(0, n).sort().reverse();
+    const x = this.originX + ((at % lay.width) + lay.fromX) * CELL;
+    const z = this.originZ + (Math.floor(at / lay.width) + lay.fromZ) * CELL;
+    if (lay.count + MAX_LEVELS_PER_CELL > lay.y.length) {
+      const size = lay.y.length * 2;
+      const y = new Float32Array(size);
+      y.set(lay.y);
+      lay.y = y;
+      const up = new Float32Array(size);
+      up.set(lay.up);
+      lay.up = up;
+      lay.shut = new Uint8Array(size);
+    }
+    let kept = 0;
+    let keptUp = 0;
+    for (let i = 0; i < n; i += 1) {
+      const y = column[i] ?? 0;
+      const up = heightAlongUp(x, y, z);
+      if (kept > 0 && keptUp - up <= MAX_STEP) continue;
+      lay.y[lay.count] = y;
+      lay.up[lay.count] = up;
+      lay.count += 1;
+      kept += 1;
+      keptUp = up;
+      if (kept >= MAX_LEVELS_PER_CELL) break;
+    }
+  }
+
+  private layPiece(lay: Lay, shapes: RouteShapes, p: number): void {
+    if (shapes.live.data[p] !== 1) return;
+    const kind = shapes.kind.data[p] ?? 0;
+    const radius = this.body.radius;
+    const plan = shapes.plan.data;
+    const fromX = Math.max(lay.fromX, Math.ceil(((plan[p * 4] ?? 0) - radius - this.originX) * INVERSE_CELL));
+    const fromZ = Math.max(lay.fromZ, Math.ceil(((plan[p * 4 + 1] ?? 0) - radius - this.originZ) * INVERSE_CELL));
+    const toX = Math.min(lay.fromX + lay.width - 1, Math.floor(((plan[p * 4 + 2] ?? 0) + radius - this.originX) * INVERSE_CELL));
+    const toZ = Math.min(lay.fromZ + lay.depth - 1, Math.floor(((plan[p * 4 + 3] ?? 0) + radius - this.originZ) * INVERSE_CELL));
+    if (toX < fromX || toZ < fromZ) return;
+    const f = shapes.frame.data;
+    const o = p * 12;
+    const ox = f[o] ?? 0;
+    const oy = f[o + 1] ?? 0;
+    const oz = f[o + 2] ?? 0;
+    const ux = f[o + 3] ?? 0;
+    const uy = f[o + 4] ?? 0;
+    const uz = f[o + 5] ?? 0;
+    const ax = f[o + 6] ?? 0;
+    const ay = f[o + 7] ?? 0;
+    const az = f[o + 8] ?? 0;
+    const bx = f[o + 9] ?? 0;
+    const by = f[o + 10] ?? 0;
+    const bz = f[o + 11] ?? 0;
+    const e = shapes.extent.data;
+    const aMin = (e[p * 6] ?? 0) - radius;
+    const aMax = (e[p * 6 + 1] ?? 0) + radius;
+    const bMin = (e[p * 6 + 2] ?? 0) - radius;
+    const bMax = (e[p * 6 + 3] ?? 0) + radius;
+    const hMin = e[p * 6 + 4] ?? 0;
+    const hMax = e[p * 6 + 5] ?? 0;
+    const closure = kind === PIECE_CLOSURE;
+    const sheet = kind === PIECE_SHEET;
+    const low = closure ? CLOSURE_CLEARANCE : MAX_STEP;
+    const span = this.body.height - low;
+    let cutBucket = NaN;
+    let cutCount = 0;
+    for (let cz = fromZ; cz <= toZ; cz += 1) {
+      const dz = this.originZ + cz * CELL - oz;
+      for (let cx = fromX; cx <= toX; cx += 1) {
+        const at = (cz - lay.fromZ) * lay.width + (cx - lay.fromX);
+        const first = lay.start[at] ?? 0;
+        const end = lay.start[at + 1] ?? 0;
+        if (first === end) continue;
+        const dx = this.originX + cx * CELL - ox;
+        for (let level = first; level < end; level += 1) {
+          if (lay.shut[level] === 1) continue;
+          const dy = (lay.y[level] ?? 0) - oy;
+          const bottom = dx * ux + dy * uy + dz * uz + low;
+          if (bottom > hMax || bottom + span < hMin) continue;
+          const pa = dx * ax + dy * ay + dz * az;
+          if (pa < aMin || pa > aMax) continue;
+          const pb = dx * bx + dy * by + dz * bz;
+          if (pb < bMin || pb > bMax) continue;
+          let distance: number;
+          if (sheet) {
+            const n = sheetCut(shapes, p, bottom, bottom + span);
+            distance = n === 0 ? Infinity : distanceToPolygon(pa, pb, _sheet, n);
+          } else {
+            // The cells round a solid mostly stand at one height: its cut is
+            // made once per {@link CUT_BUCKET} of height and reused, at the
+            // bucket's own height so the answer cannot depend on the order the
+            // cells are visited in.
+            const bucket = Math.round(bottom / CUT_BUCKET);
+            if (bucket !== cutBucket) {
+              cutBucket = bucket;
+              cutCount = shapes.bandOutline(p, bucket * CUT_BUCKET, bucket * CUT_BUCKET + span);
+              if (_cut.length < cutCount * 2) _cut = new Float64Array(cutCount * 4);
+              _cut.set(shapes.outline.subarray(0, cutCount * 2));
+            }
+            distance = cutCount === 0 ? Infinity : distanceToOutline(pa, pb, _cut, cutCount);
+          }
+          if (distance <= radius) lay.shut[level] = 1;
+        }
+      }
+    }
+  }
+
+  /** The lattice's nodes, from a whole lay: every level not shut. */
+  private takeNodes(lay: Lay): void {
+    const total = this.cells * this.cells;
+    this.growNodes(lay.count + 64);
+    let nodes = 0;
+    for (let index = 0; index < total; index += 1) {
+      this.levelStart[index] = nodes;
+      if (this.blocked[index] === 1) continue;
+      const first = lay.start[index] ?? 0;
+      const end = lay.start[index + 1] ?? 0;
+      for (let level = first; level < end; level += 1) {
+        if (lay.shut[level] === 1) continue;
+        this.nodeHeight[nodes] = lay.y[level] ?? 0;
+        this.nodeUp[nodes] = lay.up[level] ?? 0;
+        this.nodeCell[nodes] = index;
+        nodes += 1;
+      }
+      if (nodes === this.levelStart[index]) this.blocked[index] = 1;
+    }
+    this.levelStart[total] = nodes;
+    this.nodeCount = nodes;
   }
 
   // ------------------------------------------------------------ the shelf
 
-  /** The lattice in hand, as the shelf keeps it. */
   private capture(boundary: ParkBoundary): ShelvedLattice {
     return {
       boundary,
@@ -1594,11 +1351,11 @@ export class NavGrid {
       originX: this.originX,
       originZ: this.originZ,
       blocked: this.blocked,
-      hopBand: this.hopBand,
       paved: this.paved,
       flatCost: this.flatCost,
       levelStart: this.levelStart,
       nodeHeight: this.nodeHeight,
+      nodeUp: this.nodeUp,
       nodeCell: this.nodeCell,
       nodeCount: this.nodeCount,
       connectorEdges: this.connectorEdges,
@@ -1607,19 +1364,19 @@ export class NavGrid {
   }
 
   /**
-   * Puts the lattice in hand on the {@link shelf} — only a grid that follows
-   * her, and only a whole one — leaving empty arrays for the next build to lay
-   * fresh rather than over the shelved ones.
+   * Puts the lattice in hand on the shelf, for a grid that follows her from
+   * space to space: going back to the space she just left (out of the hotel
+   * and in again) takes it down again instead of laying it afresh.
    */
   private shelve(): void {
-    if (this.pinnedBoundary !== null || this.windowAround !== null) return;
+    if (this.pinned || this.windowAround !== null) return;
     if (!this.built || this.builtBoundary === null) return;
     this.shelf = this.capture(this.builtBoundary);
     this.blocked = new Uint8Array(0);
-    this.hopBand = new Uint8Array(0);
     this.paved = new Uint8Array(0);
     this.levelStart = new Int32Array(0);
     this.nodeHeight = new Float32Array(0);
+    this.nodeUp = new Float32Array(0);
     this.nodeCell = new Int32Array(0);
     this.nodeCount = 0;
     this.connectorEdges = new Map();
@@ -1630,12 +1387,6 @@ export class NavGrid {
     this.generation += 1;
   }
 
-  /**
-   * Takes the {@link shelf}'s lattice down when it describes `boundary`,
-   * putting the one in hand (if whole) up in its place; true if it did. It
-   * comes down as it was laid, at the revision it was laid at — whoever asks
-   * next brings it up to date with an ordinary patch.
-   */
   private unshelve(boundary: ParkBoundary): boolean {
     const shelf = this.shelf;
     if (!shelf || shelf.boundary !== boundary) return false;
@@ -1645,11 +1396,11 @@ export class NavGrid {
     this.originX = shelf.originX;
     this.originZ = shelf.originZ;
     this.blocked = shelf.blocked;
-    this.hopBand = shelf.hopBand;
     this.paved = shelf.paved;
     this.flatCost = shelf.flatCost;
     this.levelStart = shelf.levelStart;
     this.nodeHeight = shelf.nodeHeight;
+    this.nodeUp = shelf.nodeUp;
     this.nodeCell = shelf.nodeCell;
     this.nodeCount = shelf.nodeCount;
     this.connectorEdges = shelf.connectorEdges;
@@ -1672,14 +1423,16 @@ export class NavGrid {
   }
 
   /**
-   * The soft boundary, over cells `fromX..toX` × `fromZ..toZ` of `blocked`:
-   * every cell the boundary does not contain, then every outline segment
-   * fattened by the walker — the band `rebuild`'s comment explains. A segment
-   * whose fattened footprint misses the range can stamp nothing in it and is
-   * skipped, which makes a patch's boundary pass cost its own size.
+   * The soft boundary: every cell outside the space, or within a walker of
+   * its edge, is off the map — block what `contains` says is outside, then
+   * stamp each segment of `outline()` at the walker's radius (asking
+   * `distanceToEdge` per cell scans the spline's 512 vertices per cell, which
+   * was 189 ms of a 195 ms build). `check:nav-routes`'s band clause compares
+   * every cell centre of a solids-free lattice against the per-cell rule.
    */
   private stampBoundary(boundary: ParkBoundary, fromX: number, toX: number, fromZ: number, toZ: number, blocked: Uint8Array): void {
     const side = this.cells;
+    const radius = this.body.radius;
     for (let cz = fromZ; cz <= toZ; cz += 1) {
       const z = this.originZ + cz * CELL;
       const row = cz * side;
@@ -1688,7 +1441,7 @@ export class NavGrid {
         if (!boundary.contains(x, z)) blocked[row + cx] = 1;
       }
     }
-    const reach = this.walkerRadius + CELL;
+    const reach = radius + CELL;
     const lowX = this.originX + fromX * CELL - reach;
     const lowZ = this.originZ + fromZ * CELL - reach;
     const highX = this.originX + toX * CELL + reach;
@@ -1698,181 +1451,31 @@ export class NavGrid {
       const a = edge[i] as readonly [number, number];
       const b = edge[(i + 1) % edge.length] as readonly [number, number];
       if (Math.max(a[0], b[0]) < lowX || Math.min(a[0], b[0]) > highX || Math.max(a[1], b[1]) < lowZ || Math.min(a[1], b[1]) > highZ) continue;
-      this.stampSegment(a[0], a[1], b[0], b[1], this.walkerRadius, blocked);
+      this.stampSegment(a[0], a[1], b[0], b[1], radius, blocked, fromX, toX, fromZ, toZ);
     }
-  }
-
-  /**
-   * Everything solid whose fattened footprint can reach cells `fromX..toX` ×
-   * `fromZ..toZ`, stamped into `blocked` (or `hopBand`, for a wall she hops) —
-   * the whole lattice for `rebuild`, one patch for `patch`. A stamp may spill
-   * past the range; a patch reads back only its own cells, so the spill is
-   * never seen.
-   */
-  private stampSolids(sample: GroundSampler, fromX: number, toX: number, fromZ: number, toZ: number, blocked: Uint8Array, hopBand: Uint8Array): void {
-    const stampReach = this.walkerRadius + CELL;
-    const lowX = this.originX + fromX * CELL - stampReach;
-    const lowZ = this.originZ + fromZ * CELL - stampReach;
-    const highX = this.originX + toX * CELL + stampReach;
-    const highZ = this.originZ + toZ * CELL + stampReach;
-    const misses = (minX: number, minZ: number, maxX: number, maxZ: number): boolean =>
-      maxX < lowX || minX > highX || maxZ < lowZ || minZ > highZ;
-    this.collision.forEachCircle(
-      (x, z, colliderRadius, topHeight, autoHoppable, baseHeight, navStamped, topIsAbsolute, hopHeight, standable) => {
-        const hoppable = autoHoppable && autoHopClears(hopHeight, this.hopApex);
-        if (!hoppable && Number.isFinite(baseHeight) && !navStamped) return;
-        if (misses(x - colliderRadius, z - colliderRadius, x + colliderRadius, z + colliderRadius)) return;
-        if (this.walksOnto(topHeight, topIsAbsolute, x, z, sample, standable)) return;
-        this.stampCircle(
-          x,
-          z,
-          colliderRadius + this.walkerRadius,
-          hoppable ? hopBand : blocked,
-        );
-      },
-    );
-    this.collision.forEachWall(
-      (x1, z1, x2, z2, halfThickness, topHeight, autoHoppable, baseHeight, navStamped, topIsAbsolute, hopHeight, standable) => {
-        const hoppable = autoHoppable && autoHopClears(hopHeight, this.hopApex);
-        if (!hoppable && Number.isFinite(baseHeight) && !navStamped) return;
-        if (
-          misses(
-            Math.min(x1, x2) - halfThickness,
-            Math.min(z1, z2) - halfThickness,
-            Math.max(x1, x2) + halfThickness,
-            Math.max(z1, z2) + halfThickness,
-          )
-        ) {
-          return;
-        }
-        // Walked onto only if it is a step **everywhere she would meet it** —
-        // asked where her feet are when she does: a body's radius off the
-        // face, either side, at both ends and the middle. A fence down a slope
-        // keeps one top per segment while the ground falls away beside it, so
-        // a segment that is a step at its own midline can be knee-high where
-        // she actually stands: the lattice said walk over, `Player`'s step
-        // rule (asked from her feet) said no, and every walker routed there
-        // ground along it for seconds. Measured on main after #745 + #739:
-        // seeds 0, 9 and 13.
-        if (this.walksOntoAlong(x1, z1, x2, z2, halfThickness + this.walkerRadius, topHeight, topIsAbsolute, sample, standable)) return;
-        this.stampSegment(
-          x1,
-          z1,
-          x2,
-          z2,
-          halfThickness + this.walkerRadius,
-          hoppable ? hopBand : blocked,
-        );
-      },
-    );
-    // Filled boxes, stamped whole — their insides included, because there is
-    // no inside: a box is solid right through (`Collision.ts`'s `BoxCollider`).
-    // The outline is stamped as the four edges the old `addRectangle` walls
-    // were, with the very same arithmetic, so every cell round a box is the
-    // cell it always was; the core's own cells are then filled.
-    this.collision.forEachBox((corners, rounding, inCore, topHeight, autoHoppable, baseHeight, navStamped, topIsAbsolute, centre, hopHeight, standable) => {
-      const hoppable = autoHoppable && autoHopClears(hopHeight, this.hopApex);
-      if (!hoppable && Number.isFinite(baseHeight) && !navStamped) return;
-      let minX = Infinity;
-      let minZ = Infinity;
-      let maxX = -Infinity;
-      let maxZ = -Infinity;
-      for (const [x, z] of corners) {
-        minX = Math.min(minX, x);
-        minZ = Math.min(minZ, z);
-        maxX = Math.max(maxX, x);
-        maxZ = Math.max(maxZ, z);
-      }
-      if (misses(minX - rounding, minZ - rounding, maxX + rounding, maxZ + rounding)) return;
-      // A step she walks onto, unless it is stamped on purpose (`navStamped`:
-      // the ferris deck, which routes go round rather than across).
-      if (!navStamped && this.walksOnto(topHeight, topIsAbsolute, centre[0], centre[1], sample, standable)) return;
-      const into = hoppable ? hopBand : blocked;
-      for (let i = 0; i < 4; i += 1) {
-        const a = corners[i] as readonly [number, number];
-        const b = corners[(i + 1) % 4] as readonly [number, number];
-        this.stampSegment(a[0], a[1], b[0], b[1], rounding + this.walkerRadius, into);
-      }
-      this.stampRegion(minX, minZ, maxX, maxZ, inCore, into);
-    });
-  }
-
-  /** Decision 8's bridge exemption, over cells `fromX..toX` × `fromZ..toZ` — see `rebuild`. */
-  private exemptBridges(fromX: number, toX: number, fromZ: number, toZ: number, blocked: Uint8Array, hopBand: Uint8Array): void {
-    const side = this.cells;
-    for (let cz = fromZ; cz <= toZ; cz += 1) {
-      const z = this.originZ + cz * CELL;
-      const row = cz * side;
-      for (let cx = fromX; cx <= toX; cx += 1) {
-        const x = this.originX + cx * CELL;
-        if (!this.bridgeCovers(x, z)) continue;
-        blocked[row + cx] = 0;
-        hopBand[row + cx] = 0;
-      }
-    }
-  }
-
-  /**
-   * One free cell's levels, top-down, written from node `nodes` into `heights`
-   * and `cellOf`; returns the next free node. The caller has made room for
-   * {@link MAX_LEVELS_PER_CELL} more. This is the expensive part of a build —
-   * every level is a question to the ground sampler — and the only part a
-   * patch must redo for the cells it touched.
-   */
-  private levelCell(index: number, levels: GroundSampler, heights: Float32Array, cellOf: Int32Array, nodes: number): number {
-    const side = this.cells;
-    const x = this.originX + (index % side) * CELL;
-    const z = this.originZ + Math.floor(index / side) * CELL;
-    let cursor = levels(x, z, TOP_REFERENCE);
-    heights[nodes] = cursor;
-    cellOf[nodes] = index;
-    let kept = cursor;
-    nodes += 1;
-    // A bridge cell stops here, at its one level — the deck (or ramp
-    // tread) itself. `sample` always has *something* to say further
-    // down (the raw, unconditional ground, `WalkSurfaces`'s own
-    // comment for it), and under a bridge that ground is the fenced
-    // rail corridor: a level the physical fence refuses ever getting a
-    // route from the resolver it cannot deliver. See the exemption
-    // pass in `rebuild`.
-    const onBridge = this.bridgeCovers(x, z);
-    for (let level = 1; !onBridge && level < MAX_LEVELS_PER_CELL; level += 1) {
-      // The reference whose reach stops just under `cursor` — asked of the
-      // reach's owner, because that is no longer `cursor - MAX_STEP` once
-      // the step is measured along the local up (#643).
-      const next = levels(x, z, stepReferenceFor(x, z, cursor - LEVEL_EPSILON));
-      if (next >= cursor - LEVEL_EPSILON) break;
-      cursor = next;
-      if (!withinStep(x, kept, z, x, next, z, MAX_STEP)) {
-        heights[nodes] = next;
-        cellOf[nodes] = index;
-        kept = next;
-        nodes += 1;
-      }
-    }
-    return nodes;
   }
 
   // ------------------------------------------------------------ the patch
 
-  /** The cell rectangles a patch redoes, four numbers each (fromX, toX, fromZ, toZ). Reused. */
   private patchRects: number[] = [];
-  /** Scratch classification for a patch, and the cells it marks dirty. Allocated once per lattice size. */
   private patchBlocked = new Uint8Array(0);
-  private patchHop = new Uint8Array(0);
-  private patchDirty = new Uint8Array(0);
-  /** The node arrays a patch writes into, then swaps with the live ones. */
+  /** Per cell, during a patch: which lay (1-based) redid it, 0 for none. */
+  private patchDirty = new Int32Array(0);
   private spareLevelStart = new Int32Array(0);
   private spareHeight = new Float32Array(0);
+  private spareUp = new Float32Array(0);
   private spareCell = new Int32Array(0);
 
-  /** {@link CollisionWorld.forEachChangeSince}'s visitor: a change's footprint, as the cells it can touch. */
   private readonly collectChange = (minX: number, minZ: number, maxX: number, maxZ: number): void => {
-    // Everything a collider can alter is within its footprint fattened by the
-    // walker, plus a cell for the stamps' centre-sampling — and the levels a
-    // walker who stands on solids reads lie inside the footprint itself.
-    const reach = (this.walkerRadius + 2 * CELL) * NAV_GRID_BUILDS.reachScale;
+    // Everything a solid can alter is within its footprint fattened by the
+    // walker (the levels its pieces shut), plus a cell for the centres'
+    // sampling — and the levels its floors make lie inside the footprint.
+    const reach = (this.body.radius + 2 * CELL) * NAV_GRID_BUILDS.reachScale;
     const last = this.cells - 1;
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX) || !Number.isFinite(minZ) || !Number.isFinite(maxZ)) {
+      this.patchRects.push(0, last, 0, last);
+      return;
+    }
     const fromX = Math.max(0, this.columnOf(minX - reach));
     const toX = Math.min(last, this.columnOf(maxX + reach));
     const fromZ = Math.max(0, this.rowOf(minZ - reach));
@@ -1881,14 +1484,6 @@ export class NavGrid {
     this.patchRects.push(fromX, toX, fromZ, toZ);
   };
 
-  /**
-   * Merges every pair of {@link patchRects} that overlap or touch into the box
-   * round both, until none do. Each rectangle's pass walks every collider in the
-   * world, so a burst of changes in one place — a room's worth of furniture, a
-   * building's outside — is one pass over one rectangle, not one per collider
-   * (measured: 162 rectangles, 45 ms; merged, a few). Never grows the area a
-   * patch redoes beyond the boxes round touching changes.
-   */
   private coalesceRects(): void {
     const rects = this.patchRects;
     let merged = true;
@@ -1918,22 +1513,17 @@ export class NavGrid {
   }
 
   /**
-   * **Brings the lattice up to the collision world's revision by redoing only
-   * the cells the changes since it was built can have touched**, or returns
-   * false for the caller to rebuild whole: when the world cannot say where it
-   * changed, or the changes cover more than {@link PATCH_MAX_SHARE} of it.
-   *
-   * The cells in each change's rectangle are classified afresh by exactly the
-   * passes `rebuild` runs — boundary, solids, bridge exemption — into scratch
-   * arrays, and copied back; their levels are asked of the sampler again; every
-   * other cell's levels are copied across unchanged. So a patched lattice is
-   * the lattice a whole rebuild would have laid, which `NAV_GRID_BUILDS.verify`
-   * proves cell for cell (`check:library`'s NAV REBUILDS turns it on).
+   * Brings the lattice up to date with the physics world by laying again only
+   * the cells a change since it was laid can have touched
+   * (`Physics.forEachChangeSince`), copying every other cell's levels. False
+   * when it cannot (the change record has moved past this lattice's
+   * revision, or the change is too big to be worth it): lay it whole.
    */
-  private patch(boundary: ParkBoundary, sample: GroundSampler): boolean {
+  private patch(boundary: ParkBoundary): boolean {
     const rects = this.patchRects;
     rects.length = 0;
-    if (!this.collision.forEachChangeSince(this.builtRevision, this.collectChange)) return false;
+    const revision = this.revisionNow();
+    if (!this.physics.forEachChangeSince(this.builtRevision, this.collectChange)) return false;
     this.coalesceRects();
     const side = this.cells;
     const total = side * side;
@@ -1942,78 +1532,95 @@ export class NavGrid {
     if (area > total * PATCH_MAX_SHARE) return false;
     if (rects.length === 0) {
       // Every change was off this lattice altogether: another space's.
-      this.builtRevision = this.collision.revision;
+      this.builtRevision = revision;
       NAV_GRID_BUILDS.patched += 1;
       return true;
     }
 
     if (this.patchBlocked.length !== total) {
       this.patchBlocked = new Uint8Array(total);
-      this.patchHop = new Uint8Array(total);
-      this.patchDirty = new Uint8Array(total);
+      this.patchDirty = new Int32Array(total);
     }
-    const scratchBlocked = this.patchBlocked;
-    const scratchHop = this.patchHop;
+    const scratch = this.patchBlocked;
     const dirty = this.patchDirty;
+    const shapes = RouteShapes.of(this.physics);
+    const lays: Lay[] = [];
     let cellsRedone = 0;
     for (let r = 0; r < rects.length; r += 4) {
       const fromX = rects[r] ?? 0;
       const toX = rects[r + 1] ?? 0;
       const fromZ = rects[r + 2] ?? 0;
       const toZ = rects[r + 3] ?? 0;
+      for (let cz = fromZ; cz <= toZ; cz += 1) scratch.fill(0, cz * side + fromX, cz * side + toX + 1);
+      this.stampBoundary(boundary, fromX, toX, fromZ, toZ, scratch);
+      const lay = this.beginLay(shapes, fromX, toX, fromZ, toZ, scratch);
+      this.layStep(lay, shapes, Infinity);
+      lays.push(lay);
       for (let cz = fromZ; cz <= toZ; cz += 1) {
-        const row = cz * side;
-        scratchBlocked.fill(0, row + fromX, row + toX + 1);
-        scratchHop.fill(0, row + fromX, row + toX + 1);
-      }
-      this.stampBoundary(boundary, fromX, toX, fromZ, toZ, scratchBlocked);
-      this.stampSolids(sample, fromX, toX, fromZ, toZ, scratchBlocked, scratchHop);
-      this.exemptBridges(fromX, toX, fromZ, toZ, scratchBlocked, scratchHop);
-      for (let cz = fromZ; cz <= toZ; cz += 1) {
-        const row = cz * side;
         for (let cx = fromX; cx <= toX; cx += 1) {
-          const index = row + cx;
-          this.blocked[index] = scratchBlocked[index] ?? 0;
-          this.hopBand[index] = scratchHop[index] ?? 0;
+          const index = cz * side + cx;
           if (dirty[index] === 0) cellsRedone += 1;
-          dirty[index] = 1;
+          // Rectangles were coalesced, so no cell is in two: its lay is this one.
+          dirty[index] = lays.length;
         }
       }
     }
 
-    // Levels: asked afresh in the dirty cells, copied everywhere else.
-    const levels = this.levelsOf(sample);
+    // Levels: from the lays in the dirty cells, copied everywhere else.
     const oldStart = this.levelStart;
     const oldHeight = this.nodeHeight;
+    const oldUp = this.nodeUp;
     const oldCell = this.nodeCell;
     if (this.spareLevelStart.length !== total + 1) this.spareLevelStart = new Int32Array(total + 1);
     if (this.spareHeight.length < oldHeight.length) {
       this.spareHeight = new Float32Array(oldHeight.length);
+      this.spareUp = new Float32Array(oldHeight.length);
       this.spareCell = new Int32Array(oldHeight.length);
     }
     let start = this.spareLevelStart;
     let heights = this.spareHeight;
+    let ups = this.spareUp;
     let cellOf = this.spareCell;
     let nodes = 0;
     for (let index = 0; index < total; index += 1) {
       start[index] = nodes;
-      if (this.blocked[index] === 1) continue;
       if (nodes + MAX_LEVELS_PER_CELL > heights.length) {
-        const grownHeights = new Float32Array(heights.length * 2);
+        const size = heights.length * 2;
+        const grownHeights = new Float32Array(size);
         grownHeights.set(heights);
         heights = grownHeights;
-        const grownCells = new Int32Array(cellOf.length * 2);
+        const grownUps = new Float32Array(size);
+        grownUps.set(ups);
+        ups = grownUps;
+        const grownCells = new Int32Array(size);
         grownCells.set(cellOf);
         cellOf = grownCells;
       }
-      if (dirty[index] === 1) {
-        nodes = this.levelCell(index, levels, heights, cellOf, nodes);
+      const which = dirty[index] ?? 0;
+      if (which > 0) {
+        const lay = lays[which - 1] as Lay;
+        const cx = index % side;
+        const cz = (index - cx) / side;
+        const at = (cz - lay.fromZ) * lay.width + (cx - lay.fromX);
+        this.blocked[index] = scratch[index] ?? 0;
+        if (this.blocked[index] === 0) {
+          for (let level = lay.start[at] ?? 0; level < (lay.start[at + 1] ?? 0); level += 1) {
+            if (lay.shut[level] === 1) continue;
+            heights[nodes] = lay.y[level] ?? 0;
+            ups[nodes] = lay.up[level] ?? 0;
+            cellOf[nodes] = index;
+            nodes += 1;
+          }
+          if (nodes === start[index]) this.blocked[index] = 1;
+        }
         continue;
       }
+      if (this.blocked[index] === 1) continue;
       const from = oldStart[index] ?? 0;
       const to = oldStart[index + 1] ?? 0;
       for (let node = from; node < to; node += 1) {
         heights[nodes] = oldHeight[node] ?? 0;
+        ups[nodes] = oldUp[node] ?? 0;
         cellOf[nodes] = index;
         nodes += 1;
       }
@@ -2027,27 +1634,26 @@ export class NavGrid {
 
     this.spareLevelStart = oldStart;
     this.spareHeight = oldHeight;
+    this.spareUp = oldUp;
     this.spareCell = oldCell;
     this.levelStart = start;
     this.nodeHeight = heights;
+    this.nodeUp = ups;
     this.nodeCell = cellOf;
     this.nodeCount = nodes;
     this.finishBuild(boundary);
+    this.builtRevision = revision;
     NAV_GRID_BUILDS.patched += 1;
     NAV_GRID_BUILDS.patchedCells += cellsRedone;
     return true;
   }
 
-  /**
-   * **The patch's proof**: lays a whole lattice of this same space beside this
-   * one and records any cell or level on which they differ. Only ever run by a
-   * check (`NAV_GRID_BUILDS.verify`); it costs a whole rebuild.
-   */
-  private verifyAgainstWhole(boundary: ParkBoundary, sample: GroundSampler): void {
-    const whole = new NavGrid(this.collision, this.walkerRadius, this.hopApex, this.connectors, this.bridgeCovers, this.pinnedBoundary, this.standsOnSolids);
+  /** For the checks ({@link NAV_GRID_BUILDS}.verify): a fresh whole lattice beside a patched one, compared cell by cell. */
+  private verifyAgainstWhole(boundary: ParkBoundary): void {
+    const whole = new NavGrid(this.physics, this.body, boundary, this.connectors);
     whole.windowAround = this.windowAround;
     const counted = NAV_GRID_BUILDS.full;
-    whole.rebuild(boundary, sample);
+    whole.rebuild(boundary);
     NAV_GRID_BUILDS.full = counted;
     NAV_GRID_BUILDS.verified += 1;
     const say = (what: string): void => {
@@ -2057,8 +1663,8 @@ export class NavGrid {
     if (whole.nodeCount !== this.nodeCount) say(`node count: whole ${whole.nodeCount}, patched ${this.nodeCount}`);
     const total = this.cells * this.cells;
     for (let index = 0; index < total; index += 1) {
-      if (whole.blocked[index] !== this.blocked[index] || whole.hopBand[index] !== this.hopBand[index]) {
-        return say(`cell ${index % this.cells},${Math.floor(index / this.cells)}: blocked ${whole.blocked[index]}/${this.blocked[index]}, hop ${whole.hopBand[index]}/${this.hopBand[index]} (whole/patched)`);
+      if (whole.blocked[index] !== this.blocked[index]) {
+        return say(`cell ${index % this.cells},${Math.floor(index / this.cells)}: blocked ${whole.blocked[index]}/${this.blocked[index]} (whole/patched)`);
       }
       const wFrom = whole.levelStart[index] ?? 0;
       const wTo = whole.levelStart[index + 1] ?? 0;
@@ -2075,20 +1681,21 @@ export class NavGrid {
   private growNodes(capacity: number): void {
     if (this.nodeHeight.length >= capacity) return;
     const heights = new Float32Array(capacity);
-    heights.set(this.nodeHeight);
+    heights.set(this.nodeHeight.subarray(0, Math.min(this.nodeHeight.length, capacity)));
     this.nodeHeight = heights;
+    const ups = new Float32Array(capacity);
+    ups.set(this.nodeUp.subarray(0, Math.min(this.nodeUp.length, capacity)));
+    this.nodeUp = ups;
     const cellsOf = new Int32Array(capacity);
-    cellsOf.set(this.nodeCell);
+    cellsOf.set(this.nodeCell.subarray(0, Math.min(this.nodeCell.length, capacity)));
     this.nodeCell = cellsOf;
   }
 
   /**
-   * Ties every declared connector's endpoints to nodes of this lattice.
-   *
-   * A connector whose endpoints fall off the lattice, in a blocked cell or on
-   * no level of it belongs to another space (the lobby's stair, seen from the
-   * park) and is skipped without comment. Cost is the walk path's real 3D
-   * length; both directions are edges, because a stair goes down as well as up.
+   * The connectors' edges: each declared way joins the node at its first
+   * point to the node at its last, both ways, at the cost of its real length.
+   * A connector whose end has no node (its stair not built in this space) is
+   * no edge.
    */
   private resolveConnectors(): void {
     this.connectorEdges.clear();
@@ -2120,16 +1727,15 @@ export class NavGrid {
     else this.connectorEdges.set(from, [edge]);
   }
 
-  /** Node at a world point on the level nearest `y`, or -1. */
+  /** The node at `(x, z)` on the level within {@link MAX_LEVEL_GAP} of `y`, or -1. */
   private nodeAt(x: number, z: number, y: number): number {
     const cell = this.cellAt(x, z);
     if (cell < 0 || this.blocked[cell] === 1) return -1;
     const node = this.nodeNearest(cell, y);
     if (node < 0) return -1;
-    return withinStep(x, y, z, x, this.nodeHeight[node] ?? 0, z, MAX_LEVEL_GAP) ? node : -1;
+    return Math.abs(heightAlongUp(x, y, z) - heightAlongUp(x, this.nodeHeight[node] ?? 0, z)) <= MAX_LEVEL_GAP ? node : -1;
   }
 
-  /** The node of `cell` whose surface is nearest `y`, or -1 for a blocked cell. */
   private nodeNearest(cell: number, y: number): number {
     const from = this.levelStart[cell] ?? 0;
     const to = this.levelStart[cell + 1] ?? 0;
@@ -2156,32 +1762,6 @@ export class NavGrid {
     this.pointRigid = new Uint8Array(size);
   }
 
-  /**
-   * Marks every cell, within the given bound, whose centre `inside` accepts —
-   * for a shape with no simpler stamp of its own (a filled box).
-   */
-  private stampRegion(
-    minX: number,
-    minZ: number,
-    maxX: number,
-    maxZ: number,
-    inside: (x: number, z: number) => boolean,
-    into: Uint8Array,
-  ): void {
-    const fromX = Math.max(0, this.columnOf(minX));
-    const toX = Math.min(this.cells - 1, this.columnOf(maxX));
-    const fromZ = Math.max(0, this.rowOf(minZ));
-    const toZ = Math.min(this.cells - 1, this.rowOf(maxZ));
-    for (let cz = fromZ; cz <= toZ; cz += 1) {
-      const z = this.originZ + cz * CELL;
-      const row = cz * this.cells;
-      for (let cx = fromX; cx <= toX; cx += 1) {
-        if (inside(this.originX + cx * CELL, z)) into[row + cx] = 1;
-      }
-    }
-  }
-
-  /** Marks every cell whose centre is within `radius` of a point in `into`. */
   private stampCircle(x: number, z: number, radius: number, into: Uint8Array): void {
     const minX = this.columnOf(x - radius);
     const maxX = this.columnOf(x + radius);
@@ -2205,7 +1785,7 @@ export class NavGrid {
     }
   }
 
-  /** The same, for the fattened footprint of a wall segment. */
+  /** Marks every cell of `fromX..toX`, `fromZ..toZ` within `radius` of the segment. */
   private stampSegment(
     x1: number,
     z1: number,
@@ -2213,17 +1793,16 @@ export class NavGrid {
     z2: number,
     radius: number,
     into: Uint8Array,
+    limitFromX: number,
+    limitToX: number,
+    limitFromZ: number,
+    limitToZ: number,
   ): void {
-    const minX = this.columnOf(Math.min(x1, x2) - radius);
-    const maxX = this.columnOf(Math.max(x1, x2) + radius);
-    const minZ = this.rowOf(Math.min(z1, z2) - radius);
-    const maxZ = this.rowOf(Math.max(z1, z2) + radius);
-    if (maxX < 0 || maxZ < 0 || minX >= this.cells || minZ >= this.cells) return;
-
-    const fromX = minX < 0 ? 0 : minX;
-    const toX = maxX >= this.cells ? this.cells - 1 : maxX;
-    const fromZ = minZ < 0 ? 0 : minZ;
-    const toZ = maxZ >= this.cells ? this.cells - 1 : maxZ;
+    const fromX = Math.max(limitFromX, this.columnOf(Math.min(x1, x2) - radius));
+    const toX = Math.min(limitToX, this.columnOf(Math.max(x1, x2) + radius));
+    const fromZ = Math.max(limitFromZ, this.rowOf(Math.min(z1, z2) - radius));
+    const toZ = Math.min(limitToZ, this.rowOf(Math.max(z1, z2) + radius));
+    if (toX < fromX || toZ < fromZ) return;
 
     const ax = x2 - x1;
     const az = z2 - z1;
@@ -2235,8 +1814,7 @@ export class NavGrid {
       const row = cz * this.cells;
       for (let cx = fromX; cx <= toX; cx += 1) {
         const x = this.originX + cx * CELL;
-        let t =
-          lengthSquared < 1e-8 ? 0 : ((x - x1) * ax + (z - z1) * az) / lengthSquared;
+        let t = lengthSquared < 1e-8 ? 0 : ((x - x1) * ax + (z - z1) * az) / lengthSquared;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const dx = x - (x1 + ax * t);
         const dz = z - (z1 + az * t);
@@ -2249,7 +1827,7 @@ export class NavGrid {
 
   /**
    * **Every place a walker standing at `(x, z, y)` can get to**, as a predicate
-   * — one flood over exactly the lattice, steps, hops and connector edges
+   * — one flood over exactly the lattice, steps and connector edges
    * {@link findRoute} searches, so it can never answer differently from a
    * route. The one owner of "can a child reach this?" for a whole *set* of
    * destinations: `findRoute` per destination costs ~6 ms each on the park
@@ -2259,7 +1837,7 @@ export class NavGrid {
    * same cases in which `findRoute` returns 0.
    *
    * The predicate describes the lattice **as built at the moment of the
-   * flood**. Asking it after the collision world's revision has moved on is
+   * flood**. Asking it after the physics world's revision has moved on is
    * a programming error and throws, rather than quietly answering about a
    * park that no longer exists — an answer nobody can hear being wrong is
    * the disease CLAUDE.md names.
@@ -2268,9 +1846,8 @@ export class NavGrid {
     startX: number,
     startZ: number,
     startY: number,
-    sample: GroundSampler,
   ): ((x: number, z: number, y: number) => boolean) | null {
-    const flood = this.floodFrom(startX, startZ, startY, sample);
+    const flood = this.floodFrom(startX, startZ, startY);
     return flood ? flood.has : null;
   }
 
@@ -2282,8 +1859,8 @@ export class NavGrid {
    * what bounds it — the plots and the boundary a door is boxed in by —
    * derived from the pocket's own geometry rather than from any radius.
    */
-  floodFrom(startX: number, startZ: number, startY: number, sample: GroundSampler): ReachSet | null {
-    const steps = this.floodFromSearch(startX, startZ, startY, sample);
+  floodFrom(startX: number, startZ: number, startY: number): ReachSet | null {
+    const steps = this.floodFromSearch(startX, startZ, startY);
     for (;;) {
       const step = steps.next();
       if (step.done) return step.value;
@@ -2295,9 +1872,8 @@ export class NavGrid {
     startX: number,
     startZ: number,
     startY: number,
-    sample: GroundSampler,
   ): Generator<number, ((x: number, z: number, y: number) => boolean) | null, void> {
-    const flood = yield* this.floodFromSearch(startX, startZ, startY, sample);
+    const flood = yield* this.floodFromSearch(startX, startZ, startY);
     return flood ? flood.has : null;
   }
 
@@ -2310,17 +1886,12 @@ export class NavGrid {
     startX: number,
     startZ: number,
     startY: number,
-    sample: GroundSampler,
   ): Generator<number, ReachSet | null, void> {
-    if (!this.ensureLattice(sample)) return null;
+    if (!this.ensureLattice()) return null;
     yield 0;
-    let startCell = this.cellAt(startX, startZ);
+    const startCell = this.cellAt(startX, startZ);
     if (startCell < 0) return null;
-    if (this.blocked[startCell] === 1) {
-      startCell = this.nearestFreeCell(startCell);
-      if (startCell < 0) return null;
-    }
-    const startNode = this.nodeNearest(startCell, startY);
+    const startNode = this.startNodeNear(startCell, startY);
     if (startNode < 0) return null;
 
     const reached = new Uint8Array(this.nodeCount);
@@ -2377,8 +1948,12 @@ export class NavGrid {
    * level a foot can reach, plus the connector edges — with the cost of the
    * step and the connector it rode (`0` for a lattice step). **The one owner
    * of what a step is**: {@link search} and {@link reachableFrom} both walk
-   * this, so a rule about corners, hops or ground cost written here is a
-   * rule about routes and about reachability at once.
+   * this, so a rule about corners or ground cost written here is a rule about
+   * routes and about reachability at once.
+   *
+   * A step joins two levels whose heights along up are within the character
+   * controller's step ({@link MAX_STEP}); a diagonal also needs somewhere to
+   * stand, within a step, in both cells whose corner it cuts.
    */
   private forEachStep(
     node: number,
@@ -2387,7 +1962,7 @@ export class NavGrid {
     const cell = this.nodeCell[node] ?? 0;
     const cx = cell % this.cells;
     const cz = (cell - cx) / this.cells;
-    const onBand = this.hopBand[cell] === 1;
+    const up = this.nodeUp[node] ?? 0;
 
     for (let i = 0; i < 8; i += 1) {
       const nx = cx + (NEIGHBOUR_X[i] ?? 0);
@@ -2399,39 +1974,16 @@ export class NavGrid {
 
       let step = 1;
       if (i >= 4) {
-        // No cutting corners: a diagonal is only a step if both of the
-        // straight cells it passes between are walkable too. Without this a
-        // route slips through the gap where two walls meet, which the
-        // resolver then refuses to let her through.
-        if (this.blocked[cz * this.cells + nx] === 1) continue;
-        if (this.blocked[nz * this.cells + cx] === 1) continue;
+        if (!this.hasLevelNear(cz * this.cells + nx, up)) continue;
+        if (!this.hasLevelNear(nz * this.cells + cx, up)) continue;
         step = Math.SQRT2;
       }
+      step *= this.costOf(neighbourCell);
 
-      // An edge touching a hoppable wall's band is a *hop*, so it is priced
-      // at the multiplier and held to the hop's own reach rather than to a
-      // walking step. Both facts come from the same place — see the header —
-      // and neither applies anywhere a hoppable collider is not stamped.
-      const intoBand = this.hopBand[neighbourCell] === 1;
-      const rise = onBand || intoBand ? MAX_AUTO_HOP_HEIGHT : MAX_STEP;
-
-      // What the ground is worth (issue #416), plus — in a band — what the
-      // hop is worth on top of it. Charged on the cell being stepped *into*,
-      // which is the standard weighted-lattice reading and the one that makes
-      // the first step off a kerb cost what the grass costs. See
-      // {@link bandedStep} for why the hop's price is *added* to the ground's
-      // rather than multiplied by it.
-      step = bandedStep(step, this.costOf(neighbourCell), intoBand, this.flatCost);
-
-      // Every level of the neighbouring cell a walking foot could reach.
-      // Levels of one cell are more than a step apart by construction, so
-      // at most one matches; the loop is over the cell's own short range.
       const from = this.levelStart[neighbourCell] ?? 0;
       const to = this.levelStart[neighbourCell + 1] ?? 0;
       for (let neighbour = from; neighbour < to; neighbour += 1) {
-        // Whether the rise is within a step is {@link stepAdmits}' — the one
-        // owner physics and nav share (#660) — never a `y` difference here.
-        if (!this.stepAdmits(node, neighbour, rise)) continue;
+        if (Math.abs((this.nodeUp[neighbour] ?? 0) - up) > MAX_STEP) continue;
         visit(neighbour, step, 0);
       }
     }
@@ -2441,6 +1993,17 @@ export class NavGrid {
       for (const edge of edges) visit(edge.to, edge.cost, edge.via);
     }
   }
+
+  /** Has `cell` a level within a step of height-along-up `up`? */
+  private hasLevelNear(cell: number, up: number): boolean {
+    if (this.blocked[cell] === 1) return false;
+    const to = this.levelStart[cell + 1] ?? 0;
+    for (let node = this.levelStart[cell] ?? 0; node < to; node += 1) {
+      if (Math.abs((this.nodeUp[node] ?? 0) - up) <= MAX_STEP) return true;
+    }
+    return false;
+  }
+
 
   /**
    * A* from one node to another, over the eight-connected lattice plus the
@@ -2518,7 +2081,7 @@ export class NavGrid {
       if (search.expansions > MAX_EXPANSIONS) break;
       sinceLook += 1;
 
-      // The steps themselves — corners, hops, ground cost, levels, connectors
+      // The steps themselves — corners, ground cost, levels, connectors
       // — are {@link forEachStep}'s, shared with {@link reachableFrom}.
       this.expandSearch = search;
       this.expandFrom = node;
@@ -2531,29 +2094,6 @@ export class NavGrid {
 
     search.endNode = search.bestNode;
     return true;
-  }
-
-  /**
-   * Can a foot go between these two nodes within `rise`? Asked of
-   * `surfaces.ts`'s `withinStep`, the same owner the physics' reach agrees
-   * with, so the lattice never routes her up a step the sampler refuses (#643).
-   * Also what `scripts/measure-walk-reach.mts` asks, so its nav-versus-physics
-   * count is about this grid rather than a copy of its rule.
-   */
-  private stepAdmits(a: number, b: number, rise: number = MAX_STEP): boolean {
-    const cellA = this.nodeCell[a] ?? 0;
-    const cellB = this.nodeCell[b] ?? 0;
-    const axc = cellA % this.cells;
-    const bxc = cellB % this.cells;
-    return withinStep(
-      this.originX + axc * CELL,
-      this.nodeHeight[a] ?? 0,
-      this.originZ + ((cellA - axc) / this.cells) * CELL,
-      this.originX + bxc * CELL,
-      this.nodeHeight[b] ?? 0,
-      this.originZ + ((cellB - bxc) / this.cells) * CELL,
-      rise,
-    );
   }
 
   // The node being expanded, its search and its goal, held on the instance so
@@ -2715,7 +2255,7 @@ export class NavGrid {
       this.pointX[points] = this.originX + cx * CELL;
       this.pointZ[points] = this.originZ + cz * CELL;
       this.pointY[points] = this.nodeHeight[node] ?? 0;
-      this.pointRigid[points] = this.hopBand[cell] ?? 0;
+      this.pointRigid[points] = 0;
       points += 1;
     }
     if (reachedGoal) {
@@ -2805,16 +2345,6 @@ export class NavGrid {
    * the nearest level along, so a line that crosses a deck edge or a drop
    * fails for the same reason a step across one does.
    *
-   * **A hoppable wall's band is not walkable for this purpose, whatever the
-   * search decided.** The pull's whole job is to replace a staircase of cells
-   * with the chord across it, and a chord that clips a band is a wall the route
-   * never chose to pay for — free again by the back door, which is exactly what
-   * this change exists to stop. Where the route genuinely does cross a band,
-   * those points are rigid (see {@link pointRigid}) and are emitted as planned
-   * rather than pulled, so nothing is lost by refusing here. That refusal is
-   * expressed as this function's `-1`, the same answer it gives for a blocked
-   * cell, so it survives the change from a boolean to a cost unaltered.
-   *
    * The cost is the same weighting the search charges — paving at 1, everything
    * else at {@link OFF_PATH_COST_MULTIPLIER} — so {@link smooth} can compare a
    * chord with the legs it would replace in the router's own currency rather
@@ -2823,17 +2353,11 @@ export class NavGrid {
    * would have quietly undone the entire feature, pulling every carefully
    * kerb-following route back across the lawn it had just gone round.
    *
-   * It reads the floor, and only the floor. That is deliberate, and it is why
-   * a ramp's flank must be stamped into the lattice (`navStamped`, see
-   * `Collision.ts`): given an unstamped flank, a chord between two of a
-   * ramp's waypoints can swing sideways onto the level plateau beside it and
-   * read walkable the whole way, because every step of it *is* walkable —
-   * just not on the ramp. Making this function also demand that the line
-   * arrive at the level of the node it is pulling to was tried as the cure on
-   * 9 Aug 2026 and rejected: with the flank stamped it never once changes an
-   * answer (measured, 0 firings in 1,678 lobby routes across all three levels
-   * and 13,053 park-wide routes), so it bought nothing but an untestable
-   * branch on the router's hot path.
+   * It reads the lattice's levels, and only those: each sample takes the
+   * level of its cell nearest the last one's height, and a rise between two
+   * samples of more than a step refuses the chord — the same rule as a
+   * lattice step, so a chord cannot swing off a ramp onto ground a step away
+   * that the route never went to.
    */
   private lineCost(
     ax: number,
@@ -2843,37 +2367,34 @@ export class NavGrid {
     bz: number,
   ): number {
     const startCell = this.cellAt(ax, az);
-    if (startCell < 0 || this.blocked[startCell] === 1 || this.hopBand[startCell] === 1) {
+    if (startCell < 0 || this.blocked[startCell] === 1) {
       return -1;
     }
 
+    // Sampled every half cell: a chord can clip the corner of a blocked
+    // cell between two lattice centres, and half a cell catches it.
     const distance = Math.hypot(bx - ax, bz - az);
     const steps = Math.max(1, Math.ceil(distance / (CELL * 0.5)));
-    // Every sample stands for one equal slice of the line. In cell units, so
-    // the answer is directly comparable with the search's own g-scores.
     const slice = distance / steps / CELL;
     let previousHeight = aHeight;
-    let previousX = ax;
-    let previousZ = az;
+    let previousUp = heightAlongUp(ax, aHeight, az);
     let cost = 0;
 
     for (let i = 1; i <= steps; i += 1) {
       const t = i / steps;
       const cell = this.cellAt(ax + (bx - ax) * t, az + (bz - az) * t);
-      if (cell < 0 || this.blocked[cell] === 1 || this.hopBand[cell] === 1) return -1;
+      if (cell < 0 || this.blocked[cell] === 1) return -1;
       const node = this.nodeNearest(cell, previousHeight);
       if (node < 0) return -1;
-      const height = this.nodeHeight[node] ?? 0;
-      const px = ax + (bx - ax) * t;
-      const pz = az + (bz - az) * t;
-      if (!withinStep(previousX, previousHeight, previousZ, px, height, pz, MAX_STEP)) return -1;
-      previousHeight = height;
-      previousX = px;
-      previousZ = pz;
+      const up = this.nodeUp[node] ?? 0;
+      if (Math.abs(up - previousUp) > MAX_STEP) return -1;
+      previousHeight = this.nodeHeight[node] ?? 0;
+      previousUp = up;
       cost += slice * this.costOf(cell);
     }
     return cost;
   }
+
 
   // ---------------------------------------------------------------- plumbing
 
@@ -2904,10 +2425,9 @@ export class NavGrid {
    * here.
    */
   forEachCellCentre(
-    sample: GroundSampler,
     visit: (x: number, z: number, blocked: boolean) => void,
   ): void {
-    if (!this.ensureLattice(sample)) return;
+    if (!this.ensureLattice()) return;
     for (let cz = 0; cz < this.cells; cz += 1) {
       const z = this.originZ + cz * CELL;
       const row = cz * this.cells;
@@ -2935,11 +2455,10 @@ export class NavGrid {
     x: number,
     z: number,
     y: number,
-    sample: GroundSampler,
     within: number,
     accept: (x: number, z: number, y: number) => boolean = () => true,
   ): { x: number; z: number; y: number } | null {
-    if (!this.ensureLattice(sample)) return null;
+    if (!this.ensureLattice()) return null;
     const reach = Math.ceil(within / CELL);
     const cx = this.columnOf(x);
     const cz = this.rowOf(z);
@@ -3042,4 +2561,119 @@ export class NavGrid {
     }
     return top;
   }
+}
+
+
+/** A whole lattice being laid a slice at a time: see `NavGrid`'s `pendingBuild`. */
+interface PendingBuild {
+  readonly boundary: ParkBoundary;
+  readonly revision: number;
+  phase: number;
+  row: number;
+  lay: Lay | null;
+}
+
+/**
+ * Where the plumb line through `(x, z)` meets the triangle at `d[o .. o + 9]`
+ * (three world points), or null if it misses. Its edges count as inside, so a
+ * centre on the seam of two faces meets both (one level, met twice).
+ */
+function plumbHeight(d: Float64Array, o: number, x: number, z: number): number | null {
+  const ax = d[o] ?? 0;
+  const az = d[o + 2] ?? 0;
+  const e1x = (d[o + 3] ?? 0) - ax;
+  const e1z = (d[o + 5] ?? 0) - az;
+  const e2x = (d[o + 6] ?? 0) - ax;
+  const e2z = (d[o + 8] ?? 0) - az;
+  const den = e1x * e2z - e2x * e1z;
+  if (Math.abs(den) < 1e-12) return null;
+  const px = x - ax;
+  const pz = z - az;
+  const s = (px * e2z - e2x * pz) / den;
+  const t = (e1x * pz - px * e1z) / den;
+  if (s < -1e-9 || t < -1e-9 || s + t > 1 + 1e-9) return null;
+  const ay = d[o + 1] ?? 0;
+  return ay + s * ((d[o + 4] ?? 0) - ay) + t * ((d[o + 7] ?? 0) - ay);
+}
+
+const _clipIn = new Float64Array(24);
+const _clipOut = new Float64Array(24);
+
+/**
+ * Sheet `p` (one triangle, in its own frame) cut to heights `low..high`, seen
+ * from above: its `(a, b)` points into `_sheet`, in order round it; returns
+ * how many (0: none of it is in the band).
+ */
+function sheetCut(shapes: RouteShapes, p: number, low: number, high: number): number {
+  const v = shapes.verts.data;
+  const from = (shapes.vertFrom.data[p] ?? 0) * 3;
+  for (let i = 0; i < 9; i += 1) _clipIn[i] = v[from + i] ?? 0;
+  let n = clipToLevel(_clipIn, 3, _clipOut, low, 1);
+  if (n === 0) return 0;
+  n = clipToLevel(_clipOut, n, _clipIn, high, -1);
+  for (let i = 0; i < n; i += 1) {
+    _sheet[i * 2] = _clipIn[i * 3] ?? 0;
+    _sheet[i * 2 + 1] = _clipIn[i * 3 + 1] ?? 0;
+  }
+  return n;
+}
+
+/** One Sutherland–Hodgman pass: the part of polygon `src` (`(a, b, h)` points) with `side * (h - level) >= 0`. */
+function clipToLevel(src: Float64Array, n: number, dst: Float64Array, level: number, side: number): number {
+  let out = 0;
+  for (let i = 0; i < n; i += 1) {
+    const j = i + 1 === n ? 0 : i + 1;
+    const hi = src[i * 3 + 2] ?? 0;
+    const hj = src[j * 3 + 2] ?? 0;
+    const inI = side * (hi - level) >= 0;
+    const inJ = side * (hj - level) >= 0;
+    if (inI) {
+      dst[out * 3] = src[i * 3] ?? 0;
+      dst[out * 3 + 1] = src[i * 3 + 1] ?? 0;
+      dst[out * 3 + 2] = hi;
+      out += 1;
+    }
+    if (inI !== inJ) {
+      const t = (level - hi) / (hj - hi);
+      dst[out * 3] = (src[i * 3] ?? 0) + ((src[j * 3] ?? 0) - (src[i * 3] ?? 0)) * t;
+      dst[out * 3 + 1] = (src[i * 3 + 1] ?? 0) + ((src[j * 3 + 1] ?? 0) - (src[i * 3 + 1] ?? 0)) * t;
+      dst[out * 3 + 2] = level;
+      out += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * How far `(x, y)` is from the polygon of `n` points in `poly`, wound either
+ * way (a sheet's cut seen from above may be either), 0 inside it. One point
+ * is a point, two a segment; a polygon flattened to a line (a wall's sheet,
+ * edge on) is the line.
+ */
+function distanceToPolygon(x: number, y: number, poly: Float64Array, n: number): number {
+  if (n === 1) return Math.hypot(x - (poly[0] ?? 0), y - (poly[1] ?? 0));
+  let left = true;
+  let right = true;
+  let best = Infinity;
+  const edges = n === 2 ? 1 : n;
+  for (let i = 0; i < edges; i += 1) {
+    const ax = poly[i * 2] ?? 0;
+    const ay = poly[i * 2 + 1] ?? 0;
+    const j = i + 1 === n ? 0 : i + 1;
+    const ex = (poly[j * 2] ?? 0) - ax;
+    const ey = (poly[j * 2 + 1] ?? 0) - ay;
+    const px = x - ax;
+    const py = y - ay;
+    const cross = ex * py - ey * px;
+    if (cross < 0) left = false;
+    if (cross > 0) right = false;
+    const length = ex * ex + ey * ey;
+    let t = length > 1e-18 ? (px * ex + py * ey) / length : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = px - ex * t;
+    const dy = py - ey * t;
+    const d = dx * dx + dy * dy;
+    if (d < best) best = d;
+  }
+  return n >= 3 && (left || right) ? 0 : Math.sqrt(best);
 }
