@@ -5852,7 +5852,7 @@ const peopleAway = (() => {
     // hop carries her five metres and more, so a pen a hop clears in one is a
     // pen she is never in (#891: measured, a 2.4 m pen caught her 0 times in
     // 287 tries, and the control "passed" on a trap elsewhere in the lobby).
-    const PEN_HALF = 3;
+    const PEN_HALF = 2.5;
     const PEN_WALL = 0.15;
     // Over all she can reach from the floor — her hop's apex and a step up
     // onto whatever her feet meet there — so she cannot jump out, and under
@@ -5862,22 +5862,24 @@ const peopleAway = (() => {
     const BLOCK_TOP = 0.5; // a step, under BUILDING_STEP_UP: she walks up onto it
     const BLOCK_HALF_X = 0.9;
     const BLOCK_HALF_Z = 0.7;
-    // Open floor for it: a spot whose every cell within the pen's reach and a metre walks out, at the way out's own floor.
-    const OPEN_CELLS = Math.ceil((PEN_HALF + 2 * PEN_WALL + 2 * BLOCK_HALF_Z + 1) / NAV_CELL);
+    // Open floor for it: a spot whose every cell under the pen, the block and
+    // half a metre round them walks out, at the way out's own floor.
+    const SIDE_CELLS = Math.ceil((PEN_HALF + 2 * PEN_WALL + 0.5) / NAV_CELL);
+    const BLOCK_CELLS = Math.ceil((PEN_HALF + 3 * PEN_WALL + 2 * BLOCK_HALF_Z + 0.5) / NAV_CELL);
     // flat-ok: the lobby is its own flat space off the sphere; a cell's floor against the way out's, in it
     const atDoorFloor = (cell: FloorCell): boolean => Math.abs(cell.y - lobbyFloor.door.y) < 0.05;
     const open = new Set(lobbyFloor.out.filter(atDoorFloor).map((cell) => `${cell.x.toFixed(2)},${cell.z.toFixed(2)}`));
     const spot = lobbyFloor.out.find((cell) => {
       if (!atDoorFloor(cell)) return false;
-      for (let dx = -OPEN_CELLS; dx <= OPEN_CELLS; dx += 1) {
-        for (let dz = -OPEN_CELLS; dz <= OPEN_CELLS; dz += 1) {
+      for (let dx = -SIDE_CELLS; dx <= SIDE_CELLS; dx += 1) {
+        for (let dz = -BLOCK_CELLS; dz <= SIDE_CELLS; dz += 1) {
           if (!open.has(`${(cell.x + dx * NAV_CELL).toFixed(2)},${(cell.z + dz * NAV_CELL).toFixed(2)}`)) return false;
         }
       }
       return true;
     });
     if (!spot) {
-      problems.push(`probe 33 CONTROL could not run: no ${(2 * OPEN_CELLS * NAV_CELL).toFixed(1)} m square of open floor in the lobby to stand the pen on`);
+      problems.push(`probe 33 CONTROL could not run: no ${(2 * SIDE_CELLS * NAV_CELL).toFixed(1)} × ${((SIDE_CELLS + BLOCK_CELLS) * NAV_CELL).toFixed(1)} m of open floor in the lobby to stand the pen and its block on`);
     } else {
       const c = PEN_HALF + PEN_WALL;
       const pen = [
