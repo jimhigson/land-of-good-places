@@ -83,3 +83,85 @@ movers 0 failing; rooms-marches reptile/library/arcade exit 0.
   and walks through the foliage (old engine: walls to 3.1 m).
 - Forecourt (no-plot parks only): an undrawn ring at the lawn's edge holds her
   on it (`reptile forecourt edge (not drawn)`), in place of play bounds.
+
+## LEFT — for the successor (written 8 Dec ~20:00, branch head after this commit)
+
+Done on this branch: arcade, reptile house (src + check), door frames
+(`doorFrameSolid`, every caller), spaceBounds, check:doorframes,
+rooms-doorways, test/arcade + test/lazy (35/35), tortoise bay, collider-fit
+baseline for reptile/arcade/door-frame kinds. Physics.ts untouched (no new
+question added).
+
+### 1. Merge the three fork branches into `feat/physics-891-rooms`
+Each has its own handoff on its branch (read it first):
+- `origin/feat/physics-891-rooms-library` — `HANDOFF-physics-891-rooms-library.md`
+- `origin/feat/physics-891-rooms-castle`  — `HANDOFF-physics-891-rooms-castle.md`
+- `origin/feat/physics-891-rooms-hotel`   — `HANDOFF-physics-891-rooms-hotel.md` (WIP: "reds under investigation")
+Expected conflict: `scripts/physics/rooms-doorways.mts` (library changed the
+control boxes; this branch replaced `w.building.surfaces.sample` with
+`groundAt` = `physics.groundBelow`) — keep both. After each merge:
+`pnpm exec tsc --noEmit -p .` and `pnpm run typecheck:test`, exit codes, no pipes.
+
+### 2. File by file, after the merges
+Old-engine uses still counted by
+`git grep -c -E 'collision\.(add|remove|restore|resolve|playBounds|kinded|forEachSolid|register|sample|markSolid)|surfaces\.sample|WalkSurfaces|setPlayBounds|forEachSolid|resolveMovement'`
+(some hits are comments — read each):
+- `scripts/physics/rooms-marches.mts`: **delete**. It compares old-engine
+  solids (`collision.forEachSolid`, `building.surfaces.platforms`) with
+  physics; my rooms have no old solids left, so it measures nothing.
+- `scripts/physics/rooms-walk.mts`: 1 hit — swap the sampler call for
+  `physics.groundBelow(x, fromY, z, reach)?.y` as rooms-doorways does.
+- castle branch: `check-castle-floors.mts` (4), `scripts/physics/castle.mts`
+  (1), `Building.ts` (4), `Shell.ts`, `floors.ts`, `index.ts`, `stepReach.ts`
+  (3), `surfaces.ts`, `buildingFrame.ts`, `spaces.ts`, `SpaceManager.ts`.
+  The brief says KEEP `Building.surfaces` and the groundSampler wiring (the
+  player area reads it) and keep c7ea6e20 (`advanceRide` → `slideBody.drive(dt)`).
+- hotel branch: `check-hotel.mts` (19), `Hotel.ts` (3), `interior.ts` (3).
+- library branch: `check-library.mts` (1).
+- `scripts/check-doorframes.mts`: rerun after the castle merge. Red today
+  only on the castle's edge lanes (33/995, offsets ±3.15..3.20): there is no
+  castle interior wall in physics beside the exit, so "without the frame"
+  she slides past where a wall should stop her. Fix = that wall solid, its
+  end at the gap edge (castle fork's area); never loosen the lane compare.
+- `scripts/physics/rooms-leash.mts` (new): run once per space,
+  `--only=reptile|library|arcade|hotel|castle`, then `--control` (walls out:
+  every space must FAIL). Arcade: held (1514 cells, 17 min under load), but
+  she stood 4.8 m up — it now prints what she stood on; that is finding 1
+  (jump-climb) and should go to the coordinator, not be fixed here.
+- `scripts/collider-fit-baseline.mts`: after the merges, drop the entries of
+  library/hotel/castle kinds that are no longer registered with
+  CollisionWorld (check each kind string with git grep first), as commit
+  "collider-fit baseline: drop the entries…" did. Don't run
+  check:collider-fit yourself (4 lanes × 0.5 GB); the coordinator's gate does.
+- `test/arcade/arcadeRoom.test.ts`: the crowd agent says it "mounts the room
+  at the origin". Checked: `buildFurnished` sets `roomRoot.position` to
+  ARCADE_ORIGIN before furnishing; solids build at flush after
+  `updateMatrixWorld`; it passes, and goes red (2) with the cabinets unsolid.
+  If they meant something else, ask them which line.
+- Readers outside my area that must switch to `playBoundsAt(x, z)`: see
+  Decisions above (Game.ts camera, NavGrid, ParkMap, dismount, Parade,
+  ParkTrain, journey, playerLattice).
+
+### 3. Traps
+- `addStatic` and any removal are invisible to queries until
+  `physics.stepWorld()`; `flush()` steps only when solids are pending.
+- Movers are posed only by `physics.step()`. A mover made before its object
+  is placed sits at the build pose until the first step (the tortoise sat
+  invisibly at the hall centre). Make movers after placing, and step once in
+  a check before querying.
+- Interiors are floating plates: past the hotel/library/reptile exits there
+  is a 0.55 m slab lip, then void. Start marches on the floor and count or
+  skip ones that fall (check-doorframes does both).
+- Squat bodies (radius > height/2) reach under the floor: use
+  `height ≥ 2r` and a column at floor + 0.1 (`bodyProbe.roomFor`).
+- Measuring her body against a drawn mesh: raycast a DoubleSide clone,
+  or a ray from inside a closed mesh reports nothing (check-doorframes
+  `drawnNear`).
+- The door frame stays `'mesh'`: boxing its posts made her stick MORE
+  (the bevels round the corners off). The doorway snag was the tortoise.
+- Pinch pockets: two solids nearer than her 1.24 m width beside a doorway
+  hold her. 60 fps gaits find them; 1/12 s gaits alone did not.
+- Machine load: at most two heavy headless scripts at a time; each builds a
+  park. Kill your own by PID.
+
+### 4. Findings still open (for the coordinator): 1–5 above.
