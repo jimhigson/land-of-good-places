@@ -3,6 +3,7 @@ import { trestleGridIndex, type HazardLayout } from '../../../src/world/railRace
 import { RIDE_SCALE } from '../../../src/world/railRace/dimensions';
 import { shapesOverlap, type Claim } from '../../../src/boot/groundClaims';
 import { type CollisionWorld } from '../../../src/world/Collision';
+import { KID_HEIGHT } from '../../../src/art/models/kidHeight';
 import { distanceToPath } from '../../../src/world/pathGraph';
 import { distanceToRailCorridor } from '../../../src/world/train/plan';
 import { PARK_LAYOUT } from '../../../src/world/parkLayout';
@@ -87,7 +88,7 @@ function trunkRise(tree: TrestleTree): { readonly height: number; readonly lean:
  * stage 5 reads what is left to migrate off the traces, not off this file.
  */
 function legacyRefuser(x: number, z: number, collision: CollisionWorld): LegacyPredicate | null {
-  if (!collision.isClearCircle(x, z, 1.1)) return 'legacy:collision';
+  if (!collision.physics.groundClear(x, z, 1.1, KID_HEIGHT)) return 'legacy:collision';
   if (distanceToPath(x, z) < 2.8) return 'legacy:distanceToPath';
   if (distanceToRailCorridor(x, z) < 2.4) return 'legacy:distanceToRailCorridor';
   const pinchesCorridor = [...PARK_LAYOUT.entries.values()].some(

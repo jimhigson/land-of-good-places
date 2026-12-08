@@ -1,6 +1,8 @@
 import { frameFor, type SpineFrame } from '../../../src/world/train/bridgeSpine';
 import { type LevelCrossing } from '../../../src/world/train/crossings';
 import { isInEntranceGateway } from '../../../src/world/entrance/layout';
+import { PARK_BOUNDARY } from '../../../src/world/boundary';
+import { KID_HEIGHT } from '../../../src/art/models/kidHeight';
 import { BRIDGE_RISE, DECK_HALF_LENGTH, FENCE_OFFSET } from '../../../src/world/train/clearance';
 import { BRIDGE_RAMP_GRADIENT, BRIDGE_WALL_THICKNESS, MIN_RAMP_RUN, RAMP_CLEARANCE, REAL_PROBE_RADIUS, SAMPLE_TS, WIDTH_STEP, bridgeRoadHalfFor, footprintFromDecision, maxLateralShiftFor, parapetReachFor, planConservative, type BridgeDecision, type BridgeFootprint, type PlannedFootprint, type RealWorldQuery, walkHalfFor } from '../../../src/world/train/bridgeFootprint';
 /**
@@ -163,19 +165,16 @@ interface DeckPlan {
  */
 function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): PlannedFootprint[] {
   const { collision, clearTreesNear, hasFellableTreeNear, railCorridorDistance } = real;
-  // `isClearCircle` only ever asks the registered circles and walls — the
-  // park's own soft edge (`CollisionWorld.playBounds`, what `resolve()`
-  // pushes a walker back across) is a *separate* mechanism, asked nowhere
-  // else in `isClearCircle`, precisely because a real gate leaves a genuine
-  // gap in the *wall* right where the soft edge still has to hold (found
+  // The ground clear a child's height up (`Physics.groundClear`: every solid
+  // built so far), and a whole probe inside the park's edge — asked of the
+  // edge's own shape as well as its solid, because a real gate leaves a
+  // genuine gap in the *wall* right where the edge still has to hold (found
   // live debugging this very search, seed 18's gate-walk crossing: a
-  // candidate `isClearCircle` accepted was still 0.51 m inside the soft
-  // boundary, and `resolve()` pushed a probe standing there by exactly the
-  // shortfall). So this asks both, the same two things a real walker's
-  // `resolve()` call would ever be stopped by on open ground.
+  // candidate the colliders accepted was still 0.51 m inside the edge, and a
+  // probe standing there was pushed back by exactly the shortfall).
   const realClear = (x: number, z: number): boolean =>
-    collision.isClearCircle(x, z, REAL_PROBE_RADIUS) &&
-    collision.playBounds.distanceToEdge(x, z) >= REAL_PROBE_RADIUS &&
+    collision.physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT) &&
+    PARK_BOUNDARY.distanceToEdge(x, z) >= REAL_PROBE_RADIUS &&
     // **Never into the park's own front doorway** (#414, #437). The same
     // predicate `crossingPlanSolve.ts` plans against, asked here because this
     // search has levers the planner has not -- a lateral shift, a narrower
@@ -250,7 +249,7 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
   const commitFell = (x: number, z: number): boolean => {
     if (realClear(x, z)) return true;
     if (clearTreesNear && clearTreesNear(x, z, REAL_PROBE_RADIUS) > 0) {
-      return collision.isClearCircle(x, z, REAL_PROBE_RADIUS);
+      return collision.physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT);
     }
     return false;
   };
@@ -419,10 +418,10 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
           if (!searchClear(x, z) || nearOtherGuardRail(siblingDecks, x, z, GUARD_RAIL_MARGIN)) {
             debugBridge?.(
               `  ramp ${sign > 0 ? '+' : '-'} blocked at along=${along.toFixed(1)} t=${t.toFixed(2)} (${x.toFixed(1)},${z.toFixed(1)}) ` +
-              `[${collision.describeNear(x, z, REAL_PROBE_RADIUS, 0.5).join('; ') || 'nothing within 0.5 m — bounds or gateway'}]: ` +
-                (!collision.isClearCircle(x, z, REAL_PROBE_RADIUS)
+              `[${(collision.physics.groundBlockers(x, z, REAL_PROBE_RADIUS, KID_HEIGHT) ?? []).map((c) => collision.physics.infoOf(c)?.what ?? 'an unnamed solid').join('; ') || 'nothing in the way — bounds or gateway'}]: ` +
+                (!collision.physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT)
                   ? 'collider'
-                  : collision.playBounds.distanceToEdge(x, z) < REAL_PROBE_RADIUS
+                  : PARK_BOUNDARY.distanceToEdge(x, z) < REAL_PROBE_RADIUS
                     ? 'playBounds'
                     : 'guardRail'),
             );
