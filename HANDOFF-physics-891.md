@@ -127,6 +127,20 @@ src/physics/
   branch `feat/physics-891-{park,stalls,castle,hotel,rooms}` at
   `.claude/worktrees/physics-891-<area>`, per the brief below. Merge each
   into `feat/physics-891` when it reports; then run marches park-wide.
+- Step 4 (part): every child of the crowd and every companion has a posed
+  capsule (f82f2d91); she stops 1.21 m from a child's middle. Left: their
+  own movement, the put-down (`dismount.ts`) and the nav lattice on physics
+  queries.
+- Step 7's size, measured (parse of the 118-step chain): checks that drive
+  her (`new Player`/`RealPlayer`) and the old engine: hop-clearance,
+  radial-hop, walk-metric, npc-hop, deck-fallthrough, exits, solids,
+  solids-park, hotel, reptile-house, library, labels, exhibit-camera,
+  tap-dash, rail-race, undrawn-still, wall-tunnelling. The old engine
+  alone: crowd, speech-bubbles(:wide), ride-camera, park, benches,
+  hall-solid, nav-routes, doorframes, nav-spaces, collider-fit. A Player
+  driven by `update` runs on the body once the old path is gone, as long as
+  the check steps the physics after it; the direct `CollisionWorld` asks
+  (`forEachSolid`, `resolve`, `deepestSolidOverlap`) need physics asks.
 - Step 3: the player is on the body behind `?physics=rapier` (77217e68).
   Needs the solids from step 2 before it is worth a preview. Then open the
   draft PR and send Jim `/spawn?pos=…&physics=rapier`.
