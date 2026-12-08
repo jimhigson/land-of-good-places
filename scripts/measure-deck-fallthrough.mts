@@ -89,13 +89,12 @@
  *   up the park's own 0.512 ramps, 5.4 m/s at 12 fps, 2.6 at 60, 1.3 at 120;
  *   up 1.1 she does not get to the top in 20 s at 60 fps on 8 of 40 runs.
  */
- */
-import { Vector3 } from 'three';
 import { CollisionWorld } from '../src/world/Collision.ts';
 import { GROUND_SPHERE_RADIUS, MAX_FRAME_DELTA, PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
+import { RadialRamp } from './lib/radialRamp.mts';
 
 const note = (line: string): void => process.stderr.write(`${line}\n`);
 
@@ -128,97 +127,18 @@ const RUN_SECONDS = 20;
 const HOLES = [0.1, 0.3, 0.5];
 const HOLE_GRADIENT = 0.3;
 
-const centre = new Vector3(0, -GROUND_SPHERE_RADIUS, 0);
-
-/**
- * One deck: a log spiral in the plane z = 0 about the planet's centre,
- * starting `DECK_CLEARANCE` over the ground at plan `x0`, climbing towards +x.
- * Angles are measured as `atan2(x, y)` from the centre, so +x is increasing
- * angle; the deck's radius at angle `a` is `r0 · exp(gradient · (a − a0))`,
- * which climbs `gradient` per metre along it everywhere.
- */
-class Deck {
-  readonly a0: number;
-  readonly a1: number;
-  readonly r0: number;
-  readonly gradient: number;
-  /** The angles a hole spans, if any. */
-  readonly hole: readonly [number, number] | null;
-
-  constructor(x0: number, gradient: number, holeWidth = 0) {
-    const foot = new Vector3(x0, terrainHeight(x0, 0), 0).sub(centre);
-    this.r0 = foot.length() + DECK_CLEARANCE;
-    this.a0 = Math.atan2(foot.x, foot.y);
-    this.gradient = gradient;
-    const length = Math.min(DECK_LENGTH, DECK_RISE / gradient);
-    // Along its foot's radius: the ground length is near enough this, and the
-    // deck's own is the same times sqrt(1 + gradient²).
-    this.a1 = this.a0 + length / this.r0;
-    if (holeWidth > 0) {
-      const at = this.a0 + (length * 0.5) / this.r0;
-      this.hole = [at, at + holeWidth / this.radiusAt(at)];
-    } else {
-      this.hole = null;
-    }
-  }
-
-  radiusAt(a: number): number {
-    return this.r0 * Math.exp(this.gradient * (a - this.a0));
-  }
-
-  /** The point on the deck's surface at angle `a`, `z` across. */
-  surface(a: number, z: number, under = 0): Vector3 {
-    const r = this.radiusAt(a) - under;
-    return new Vector3(Math.sin(a) * r, Math.cos(a) * r, z).add(centre);
-  }
-
-  /** The deck's angle and her height over its surface (along the radius) at `p`, and whether she is over it. */
-  measure(p: Vector3): { a: number; over: boolean; inHole: boolean; height: number } {
-    const dx = p.x - centre.x;
-    const dy = p.y - centre.y;
-    const a = Math.atan2(dx, dy);
-    const height = Math.hypot(dx, dy) - this.radiusAt(a);
-    const over = a >= this.a0 && a <= this.a1 && Math.abs(p.z) <= DECK_HALF_WIDTH;
-    const inHole = this.hole !== null && a >= this.hole[0] && a <= this.hole[1];
-    return { a, over, inHole, height };
-  }
-
-  /** Builds the slab (two, round a hole) into the physics world as triangle meshes, as a bridge's drawn deck is. */
-  build(collision: CollisionWorld): void {
-    const spans: [number, number][] = this.hole ? [[this.a0, this.hole[0]], [this.hole[1], this.a1]] : [[this.a0, this.a1]];
-    for (const [from, to] of spans) this.slab(collision, from, to);
-    collision.physics.stepWorld();
-  }
-
-  private slab(collision: CollisionWorld, from: number, to: number): void {
-    const n = Math.max(1, Math.ceil(((to - from) * this.r0) / DECK_SEGMENT));
-    const vertices: number[] = [];
-    // Four corners a section: top −z, top +z, bottom −z, bottom +z.
-    for (let i = 0; i <= n; i += 1) {
-      const a = from + ((to - from) * i) / n;
-      for (const [under, z] of [[0, -DECK_HALF_WIDTH], [0, DECK_HALF_WIDTH], [DECK_THICKNESS, -DECK_HALF_WIDTH], [DECK_THICKNESS, DECK_HALF_WIDTH]] as const) {
-        const p = this.surface(a, z, under);
-        vertices.push(p.x, p.y, p.z);
-      }
-    }
-    const indices: number[] = [];
-    const quad = (a: number, b: number, c: number, d: number): void => {
-      indices.push(a, b, c, a, c, d);
-    };
-    for (let i = 0; i < n; i += 1) {
-      const s = i * 4;
-      const t = s + 4;
-      quad(s, t, t + 1, s + 1); // top
-      quad(s + 2, s + 3, t + 3, t + 2); // bottom
-      quad(s, s + 2, t + 2, t); // side −z
-      quad(s + 1, t + 1, t + 3, s + 3); // side +z
-    }
-    quad(0, 1, 3, 2); // foot end
-    const e = n * 4;
-    quad(e, e + 2, e + 3, e + 1); // head end
-    const physics = collision.physics;
-    physics.addStatic(physics.R.ColliderDesc.trimesh(new Float32Array(vertices), new Uint32Array(indices)), 'deck');
-  }
+/** One deck, built by the one owner of a ramp on the planet (`lib/radialRamp.mts`). */
+function deckFor(x0: number, gradient: number, holeWidth = 0): RadialRamp {
+  return new RadialRamp({
+    x0,
+    rise: gradient,
+    length: Math.min(DECK_LENGTH, DECK_RISE / gradient),
+    clearance: DECK_CLEARANCE,
+    halfWidth: DECK_HALF_WIDTH,
+    thickness: DECK_THICKNESS,
+    hole: holeWidth,
+    segment: DECK_SEGMENT,
+  });
 }
 
 interface Tally {
@@ -246,7 +166,7 @@ function newTally(): Tally {
 
 /** Every run on one deck: one world, one child, teleported for each. */
 function sweep(x0: number, gradient: number, holeWidth = 0, tally = newTally()): Tally {
-  const deck = new Deck(x0, gradient, holeWidth);
+  const deck = deckFor(x0, gradient, holeWidth);
   const collision = new CollisionWorld();
   // The ground under the deck, so a child who falls through it lands
   // somewhere, metres down, rather than falling for ever.
@@ -331,7 +251,7 @@ function sweep(x0: number, gradient: number, holeWidth = 0, tally = newTally()):
 
 /** Her mean walk up a deck at the middle, walking, over its second quarter: metres along the ground a second. */
 function climbSpeed(gradient: number, dt: number): number {
-  const deck = new Deck(0, gradient);
+  const deck = deckFor(0, gradient);
   const collision = new CollisionWorld();
   const foot = deck.surface(deck.a0, 0);
   const head = deck.surface(deck.a1, 0);

@@ -1,220 +1,190 @@
 import { describe, expect, it } from 'vitest';
+import { RealPlayer } from '../../scripts/realPlayer.mts';
+import { PLANET_CENTRE, RadialRamp } from '../../scripts/lib/radialRamp.mts';
 import { CollisionWorld } from '../../src/world/Collision.ts';
-import type { ParkBoundary } from '../../src/world/boundary.ts';
-import { GROUND_SPHERE_RADIUS, MAX_FRAME_DELTA } from '../../src/core/constants.ts';
-import { FLAT_UP } from '../../src/entities/movement/gravity.ts';
-import { carryReference } from '../../src/world/building/surfaces.ts';
-import { GRAVITY, JUMP_SPEED, SimPlayer } from '../../scripts/playerSim.mts';
+import { GRAVITY, JUMP_SPEED, MAX_FRAME_DELTA } from '../../src/core/constants.ts';
+import type { Vector3 } from 'three';
 
 /**
- * **A hop while she walks downhill comes down** (`fallStoppedAt`).
+ * **A hop while she walks downhill comes down, and a walk off a slope falling
+ * away comes down on it** — on her body (#891).
  *
- * A fall is stopped at the surface it is falling to, along the up, so it never
- * overshoots and is clamped back up her column beside a leaning solid. Stopped
- * at the ground under where the frame *began* alone, a hop that came down
- * while she walked down a slope was held, frame after frame, at the height of
- * the ground she had just left, and never landed: on main's park
- * `check:exits` saw the hover rescue lift her out of that glide four times on
- * ordinary walks. The fall stops at the lower of that and the ground under
- * where the step is taking her (`aheadOf`).
+ * What this guarded on the old engine was a mechanism: a fall stopped at the
+ * ground under where the frame *began* held a hop that came down while she
+ * walked down a slope at the height of the ground she had just left, so she
+ * glided and never landed (`fallStoppedAt`, `landsOn`, `aheadOf`, all in
+ * `entities/movement/gravity.ts`, which is the crowd's now). Her body has none
+ * of them: it casts her capsule along her fall and stops it on what it meets.
+ * So this is now a test of the **outcome** they guarded, on the real `Player`
+ * (`scripts/realPlayer.mts`) and a ramp that is a solid
+ * (`scripts/lib/radialRamp.mts`):
  *
- * **Today, either of two things lands this hop.** That glide was measured
- * before `landsOn` took the unspent part of the fall. A fall stopped at the
- * ground under where the frame began now still lands, on the same frame,
- * because the gap left is within the part of the fall held back. So this test
- * is red only when both are removed: the hop then spends 5.28–5.33 s in the
- * air. Each alone is guarded elsewhere:
- * - the ground ahead in `fallStoppedAt` by `gravity.test.ts`;
- * - `landsOn`'s give by the ramp falling away below.
+ * 1. Walking down a ramp falling 0.3 a metre, a hop lands on the frame her own
+ *    flight — her height along the planet's up, integrated exactly, against
+ *    the ramp under where she has got to — meets it, give or take one frame,
+ *    at every frame clock down to `MAX_FRAME_DELTA`.
+ * 2. Walking (and sprinting) off a ramp falling away from the middle of the
+ *    park, 45 and 140 m out, she is never in the air longer than a fall from
+ *    rest takes to catch ground falling away at her speed (`2 · speed ·
+ *    gradient / g`) and two frames.
+ * 3. Put down a hair over a flat top with no speed, walking towards the middle
+ *    of the park, she is on her feet after the first frame.
  *
- * A plain ramp, 0.3 down for every metre along +x, in a world whose up is +Y
- * (so the hop is plain `y`; the step's carry is still the planet's, and the
- * flight it is measured against carries the same way). She walks down it, hops, and must
- * come down within a frame of when her own flight (the same integration, set
- * against the ramp under where she has got to) meets it — at every frame
- * clock down to `MAX_FRAME_DELTA`.
+ * Her body holds her to a slope it can (`snap`), so most walks in (2) never
+ * leave the ramp; a last clause insists some do, or no landing was asked.
+ *
+ * ## Red on 8 Dec 2026, on `CharacterBody`, and why that is the test working
+ *
+ * Unmutated, (1) fails at every frame rate — she lands 1.417 s after the hop
+ * where her flight meets the ramp at 1.033 s (frame 85 against 63 at 60 fps;
+ * 17 against 13 at 12 fps) — and (2) fails sprinting off the gradient-1 ramp
+ * at 12 fps (1.833 s in the air, a fall catches it in 1.473 s). Cause, in
+ * `CharacterBody.move`: `const up = this.up` aliases the vector `sweep`
+ * re-poses to her up at the **end** of the move, so `along` — what she rose —
+ * is measured against a later up than the fall was asked along; any travel
+ * across the ground reads as falling less than asked, and her fall speed is
+ * reset to the frame's mean speed every frame: **she falls at about half
+ * gravity whenever she is moving.** With `up` copied at the start of the
+ * move (and nothing else changed) every case here passes: 1.033 s at 30–120
+ * fps, 1.083 s at 12 fps, the walk-off 1.250 s. Reported to #891, not fixed
+ * here.
  */
 
-const SLOPE = 0.3;
+const nameFps = (dt: number): number => Math.round(1 / dt);
 
-function boundless(): CollisionWorld {
-  const world = new CollisionWorld();
-  const edge: ParkBoundary = {
-    contains: () => true,
-    distanceToEdge: () => 1e6,
-    area: Infinity,
-    perimeter: Infinity,
-    maxRadius: 1e6,
-    extent: { minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 },
-    outline: () => [],
-  };
-  world.setPlayBounds(edge);
-  return world;
+/** Her height over the ramp, radially, and her angle round the planet. */
+function against(ramp: RadialRamp, feet: Vector3): { a: number; height: number } {
+  const m = ramp.measure(feet);
+  return { a: m.a, height: m.height };
 }
 
 describe('a hop while walking down a ramp', () => {
+  const SLOPE = 0.3;
   for (const dt of [1 / 120, 1 / 60, 1 / 30, MAX_FRAME_DELTA]) {
-    const fps = Math.round(1 / dt);
-    it(`comes down when her flight meets the ground, at ${fps} fps`, () => {
-      const sim = new SimPlayer(boundless(), { ground: (x) => -SLOPE * x, up: FLAT_UP });
-      sim.placeOnGround(0, 0);
+    const fps = nameFps(dt);
+    it(`comes down when her flight meets the ramp, at ${fps} fps`, () => {
+      const collision = new CollisionWorld();
+      const ramp = new RadialRamp({ x0: 0, rise: -SLOPE, length: 40, clearance: 0, halfWidth: 4, thickness: 0.3 });
+      ramp.build(collision);
+      const start = ramp.surface(ramp.angleAlong(1), 0, -0.02);
+      const her = new RealPlayer(collision, start.x, start.z);
+      her.teleportTo(start.x, start.y, start.z, Math.PI / 2);
+      const body = her.insides.body;
       // Up to walking speed, down the ramp.
-      for (let t = 0; t < 2; t += dt) sim.step(dt, 1, 0, false);
-      expect(sim.airborne).toBe(false);
-      const speed = sim.velocity.x;
-      expect(speed).toBeGreaterThan(1);
-      sim.verticalVelocity = JUMP_SPEED;
-      sim.airborne = true;
-      const fromX = sim.position.x;
-      const fromY = sim.position.y;
-      let frames = 0;
-      let meets = Infinity;
-      // Her own flight, frame by frame as the sim integrates it (gravity, the
-      // rise, then the step, which carries her height at her distance from the
-      // planet's centre: the sim is given a ground, so it is on the planet for
-      // that), set against the ramp under where she has got to: the first
-      // frame it is at or under the ramp is the frame she should come down.
-      let v = JUMP_SPEED;
-      let y = fromY;
-      let x = fromX;
-      while (sim.airborne && frames < 10 / dt) {
-        const before = sim.position.x;
-        sim.step(dt, 1, 0, false);
+      for (let t = 0; t < 2; t += dt) her.step(dt, 1, 0, false);
+      expect(body.grounded, `${fps} fps: on the ramp before the hop`).toBe(true);
+      // How high her feet stand over the ramp when stood on it (her skin, and
+      // her rounded bottom on a slope): the height her flight lands at.
+      const standing = against(ramp, body.feet).height;
+      const takeOff = Math.hypot(body.feet.x - PLANET_CENTRE.x, body.feet.y - PLANET_CENTRE.y);
+      const fromA = against(ramp, body.feet).a;
+      her.step(dt, 1, 0, false, true);
+      expect(body.vUp, `${fps} fps: the hop took`).toBeGreaterThan(0);
+      let frames = 1;
+      while (!body.grounded && frames < 5 / dt) {
+        her.step(dt, 1, 0, false);
         frames += 1;
-        v -= GRAVITY * dt;
-        const to = x + sim.position.x - before;
-        y = carryReference(x, 0, y + v * dt, to, 0);
-        x = to;
-        if (meets === Infinity && y <= -SLOPE * x) meets = frames * dt;
       }
-      const across = sim.position.x - fromX;
-      // Landed a frame early, by the hair the fall stops past the ramp: her
-      // own flight meets it on the next frame, at the speed she landed with.
-      for (let k = frames + 1; meets === Infinity && k < frames + 3; k += 1) {
-        v -= GRAVITY * dt;
-        y = carryReference(x, 0, y + v * dt, x + speed * dt, 0);
-        x += speed * dt;
-        if (y <= -SLOPE * x) meets = k * dt;
+      // Her own flight, exactly as a body integrates gravity along her up,
+      // carried round the planet at the pace she actually went, against the
+      // ramp under where that puts her: the first frame it is down to the
+      // height she stands over the ramp at is the frame she should land.
+      const pace = (against(ramp, body.feet).a - fromA) / (frames * dt);
+      let meets = Infinity;
+      for (let k = 1; k < 10 / dt && meets === Infinity; k += 1) {
+        const t = k * dt;
+        const flight = takeOff + JUMP_SPEED * t - (GRAVITY * t * t) / 2;
+        if (flight - ramp.radiusAt(fromA + pace * t) <= standing + 1e-4) meets = k;
       }
       process.stderr.write(
-        `hopDownhill: at ${fps} fps, walking ${speed.toFixed(2)} m/s down a ${SLOPE} ramp: in the air ${(frames * dt).toFixed(3)} s over ${across.toFixed(2)} m, her flight meets the ramp at ${meets.toFixed(3)} s\n`,
+        `hopDownhill: at ${fps} fps, walking ${her.insides.velocity.length().toFixed(2)} m/s down a ${SLOPE} ramp: ` +
+          `landed after ${frames} frames (${(frames * dt).toFixed(3)} s), her flight meets the ramp at frame ${meets}\n`,
       );
-      expect(sim.airborne, `${fps} fps: still in the air after ${(frames * dt).toFixed(2)} s`).toBe(false);
-      expect(Number.isFinite(meets)).toBe(true);
-      expect(Math.abs(frames * dt - meets)).toBeLessThanOrEqual(dt + 1e-9);
+      expect(body.grounded, `${fps} fps: still in the air after ${(frames * dt).toFixed(2)} s`).toBe(true);
+      expect(Number.isFinite(meets), `${fps} fps: her flight never met the ramp`).toBe(true);
+      expect(Math.abs(frames - meets), `${fps} fps: landed at frame ${frames}, her flight meets the ramp at ${meets}`).toBeLessThanOrEqual(1);
     });
   }
 });
 
-/**
- * **…a walk off a ramp falling away from the middle of the park comes down on
- * it** (`landsOn`). Off the origin, a fall along her up also moves her in
- * towards the middle of the park. The surface ahead is asked where the
- * **whole** fall she was asked to make would take her (`aheadOf`). So on the
- * frame her fall is stopped at that surface, the part held back is sideways
- * travel she never makes, and the step ends that much further out than the
- * place that was asked.
- *
- * On a ramp falling away outward, that leaves her over lower ground than the
- * ground she was stopped at. Asked `y <= groundY` alone, she hangs there, her
- * speed growing, and never comes down for the rest of the ramp:
- * - a gradient-1 ramp 35 m out, walking at 12 fps;
- * - the frame her fall is stopped holds back 0.350 m;
- * - she ends 0.048 m past the place asked, and 0.048 m over the ramp.
- *
- * A ramp whose radius falls `gradient` metres for every metre walked out
- * along −x, from `start`; she walks down it for 2 s. Each time she leaves it,
- * she must be back on it within the time a fall from rest takes to catch
- * ground falling away at her speed (`2 · speed · gradient / g`), plus two
- * frames for the frame clock. With `landsOn` asked `y <= groundY` alone, every
- * case below spends the rest of the run in the air.
- */
-const R = GROUND_SPHERE_RADIUS;
-
-function rampFallingAway(start: number, gradient: number): (x: number, z: number) => number {
-  return (x, z) => {
-    const r = R + gradient * (x - start);
-    return Math.sqrt(r * r - x * x - z * z) - R;
-  };
-}
+/** What each walk off a falling-away ramp came to, for the coverage clause. */
+const walksOff: { name: string; leaves: number }[] = [];
 
 describe('a walk off a ramp falling away from the middle of the park', () => {
   const cases = [
-    { start: -45, gradient: 1, sprint: false },
-    { start: -45, gradient: 1, sprint: true },
-    { start: -140, gradient: 1, sprint: false },
-    { start: -140, gradient: 0.3, sprint: true },
+    { x0: -45, gradient: 1, sprint: false },
+    { x0: -45, gradient: 1, sprint: true },
+    { x0: -140, gradient: 1, sprint: false },
+    { x0: -140, gradient: 0.3, sprint: true },
   ];
-  for (const { start, gradient, sprint } of cases)
+  for (const { x0, gradient, sprint } of cases)
     for (const dt of [1 / 60, 1 / 30, MAX_FRAME_DELTA]) {
-      const fps = Math.round(1 / dt);
+      const fps = nameFps(dt);
       const how = sprint ? 'sprinting' : 'walking';
-      it(`comes down on it, ${how} out from ${-start} m down a gradient ${gradient}, at ${fps} fps`, () => {
-        const sim = new SimPlayer(boundless(), { ground: rampFallingAway(start, gradient) });
-        sim.placeOnGround(start, 0);
+      it(`comes down on it, ${how} out from ${-x0} m down a gradient ${gradient}, at ${fps} fps`, () => {
+        const collision = new CollisionWorld();
+        const ramp = new RadialRamp({ x0, rise: -gradient, length: 40, clearance: 0, halfWidth: 6, thickness: 0.3, direction: -1 });
+        ramp.build(collision);
+        const start = ramp.surface(ramp.angleAlong(1), 0, -0.02);
+        const her = new RealPlayer(collision, start.x, start.z);
+        her.teleportTo(start.x, start.y, start.z, -Math.PI / 2);
+        const body = her.insides.body;
+        for (let f = 0; f < 3; f += 1) her.step(dt, 0, 0, false);
         let spell = 0;
         let longest = 0;
         let leaves = 0;
         let speed = 0;
+        let lost = 0;
         for (let frame = 0; frame < 2 / dt; frame += 1) {
-          const was = sim.airborne;
-          sim.step(dt, -1, 0, sprint);
-          if (!was && sim.airborne) leaves += 1;
-          spell = sim.airborne ? spell + 1 : 0;
+          const was = body.grounded;
+          her.step(dt, -1, 0, sprint);
+          if (was && !body.grounded) leaves += 1;
+          spell = body.grounded ? 0 : spell + 1;
           longest = Math.max(longest, spell);
-          speed = Math.max(speed, Math.hypot(sim.velocity.x, sim.velocity.z));
+          speed = Math.max(speed, her.insides.velocity.length());
+          const m = ramp.measure(body.feet);
+          if (m.over) lost = Math.max(lost, -m.height);
         }
         const catchUp = (2 * speed * gradient) / GRAVITY + 2 * dt;
         process.stderr.write(
-          `hopDownhill: ${how} out from ${-start} m down a gradient-${gradient} ramp at ${fps} fps: left it ${leaves} time(s), longest in the air ${(longest * dt).toFixed(3)} s (a fall catches it in ${catchUp.toFixed(3)} s)\n`,
+          `hopDownhill: ${how} out from ${-x0} m down a gradient-${gradient} ramp at ${fps} fps: left it ${leaves} time(s), ` +
+            `longest in the air ${(longest * dt).toFixed(3)} s (a fall catches it in ${catchUp.toFixed(3)} s); ` +
+            `deepest under its top ${lost.toFixed(4)} m\n`,
         );
-        expect(leaves, `MEASURED NOTHING: at ${fps} fps she never left the ramp, so its landing was never asked`).toBeGreaterThan(0);
+        walksOff.push({ name: `${how} out from ${-x0} m down ${gradient} at ${fps} fps`, leaves });
+        expect(lost, `${fps} fps: her feet went ${lost.toFixed(3)} m under the ramp`).toBeLessThan(0.05);
         expect(longest * dt, `${fps} fps: ${(longest * dt).toFixed(3)} s in the air, where a fall from rest catches the ramp in ${catchUp.toFixed(3)} s`).toBeLessThanOrEqual(catchUp);
       });
     }
+
+  // Her body holds her to a slope it can (`snap`), so most of these never
+  // leave the ramp and their clause holds without asking anything. Some must,
+  // or nothing above measured a landing.
+  it('left the ramp on some walk, so a landing was asked', () => {
+    const left = walksOff.filter((w) => w.leaves > 0);
+    process.stderr.write(`hopDownhill: ${left.length} of ${walksOff.length} walks off a falling-away ramp left it (${left.map((w) => w.name).join('; ')})\n`);
+    expect(walksOff.length).toBe(12);
+    expect(left.length, 'MEASURED NOTHING: no walk left the ramp').toBeGreaterThan(0);
+  });
 });
 
-/**
- * **…and a drop onto a flat top lands, walking towards the middle of the
- * park.** A put-down stands her a hair over the surface with no speed
- * (`launch(0)`). She walks towards the origin, so each column she steps into
- * puts a top that is flat in world `y` a little nearer the planet's centre
- * than the same height in the column she left. Out where the station
- * platform is: 40 m.
- *
- * This once hung her 2 mm over a station platform, her speed growing, until
- * the hover rescue lifted her out (`check:exits`, three misfires on ordinary
- * walks). **Two things now land her here, and either one alone is enough:**
- * - the ground ahead asked in her own column (`groundAhead`), so the fall
- *   stops at the top where the step takes her;
- * - `landsOn`'s give, so a fall stopped at the top under her column still
- *   lands.
- *
- * So the test is red only when both are removed, as on main before #842.
- * Each alone is guarded elsewhere:
- * - the ground ahead by `check:radial-hop` and `check:npc-hop`;
- * - `landsOn`'s give by the ramp above and by `check:deck-fallthrough`.
- */
 describe('a zero-speed drop onto a flat top, walking towards the middle of the park', () => {
   for (const dt of [1 / 60, 1 / 30, MAX_FRAME_DELTA]) {
-    const fps = Math.round(1 / dt);
-    it(`lands on the frame it starts, at ${fps} fps`, () => {
+    const fps = nameFps(dt);
+    it(`is on her feet after the first frame, at ${fps} fps`, () => {
+      // Flat in world y, 40 m out where a station platform is: walking in, each
+      // column she steps into puts it a little nearer the planet's centre.
       const top = -7.59;
-      const sim = new SimPlayer(boundless(), { ground: () => top });
-      sim.position.set(40, top, -42);
-      sim.previousPosition.copy(sim.position);
-      sim.groundHeight = top;
-      sim.groundY = top;
-      sim.airborne = true;
-      sim.verticalVelocity = 0;
+      const collision = new CollisionWorld();
+      const physics = collision.physics;
+      physics.addStatic(physics.R.ColliderDesc.cuboid(4, 0.5, 4).setTranslation(40, top - 0.5, -42), 'platform');
+      physics.stepWorld();
+      const her = new RealPlayer(collision, 40, -42);
+      her.teleportTo(40, top + 0.002, -42);
       const toward = Math.hypot(40, 42);
-      let frames = 0;
-      while (sim.airborne && frames < 2 / dt) {
-        sim.step(dt, -40 / toward, 42 / toward, false);
-        frames += 1;
-      }
-      expect(sim.airborne, `${fps} fps: still in the air after ${frames} frames, ${(sim.position.y - top).toFixed(4)} m over the top`).toBe(false);
-      expect(frames).toBe(1);
+      her.step(dt, -40 / toward, 42 / toward, false);
+      const body = her.insides.body;
+      expect(body.grounded, `${fps} fps: ${(body.feet.y - top).toFixed(4)} m over the top after a frame`).toBe(true);
     });
   }
 });
