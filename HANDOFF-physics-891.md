@@ -298,6 +298,15 @@ procgen 4637e3f1, roomchecks 46286fd1):
   sofa armrest 0.64 m (2 cm over her step).
 - Sweep (delete the old engine) → Sonnet on feat/physics-891-sweep. Keep
   floors.ts (castle layout, not collision).
+- 9 Dec night: OLD ENGINE DELETED (sweep acb0d284 + bridge boundary db80b495;
+  −6.2k lines, tsc 0). Merged nav ea2f8281 (bridges follow the planet's up)
+  and rejects 123b1e17. Jim's rulings: castle roof → invisible wall above the
+  battlements; hotel balustrade + 5 reptile enclosures → let her climb (stderr
+  only). Fleet: Opus nav agent = slide camera rule vs pixel gate, clearAt
+  knife-edge, then re-solve parks; Sonnet roofwall (castle guard +
+  flat-primitives); Sonnet reds (arrivals in solids, floating counter, canopy,
+  library/hotel/exits reds). Then: one full check + test:procgen + build,
+  slide checks on all 16, preview to Jim.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
