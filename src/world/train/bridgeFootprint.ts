@@ -4,7 +4,7 @@ import { BRIDGE_RISE, DECK_HALF_LENGTH } from './clearance';
 import { ENTRANCE_RAMP } from '../building/layout';
 import { GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { clearOfPlots } from '../parkLayout';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { PATH_KERB_OVERHANG, PLAYER_RADIUS, SPRINT_PEAK_GRADE_BUDGET } from '../../core/constants';
 
 /**
@@ -47,7 +47,7 @@ import { PATH_KERB_OVERHANG, PLAYER_RADIUS, SPRINT_PEAK_GRADE_BUDGET } from '../
  * that floor happens to land on (issues #317 and #319: exactly that floor,
  * hit and shipped anyway, on 14 crossings across 5 seeds).
  *
- * The one obstacle class that genuinely *cannot* be asked of `real.collision`
+ * The one obstacle class that genuinely *cannot* be asked of `real.physics`
  * even on the late call is the rail's own exclusion fence: `fence.ts` builds
  * it **after** this planner runs, seamed around whatever footprint this
  * function returns, so at plan time it does not exist as a collider yet.
@@ -313,8 +313,8 @@ export const WIDTH_STEP = 0.5;
 export const SAMPLE_TS: readonly number[] = [-1, -0.9, -0.5, -0.45, 0, 0.45, 0.5, 0.9, 1];
 
 /**
- * How much real daylight a probe needs past whatever `real.collision` has
- * registered, on top of a walker's own body — smaller than the old
+ * How much real daylight a probe needs past whatever `real.physics` holds,
+ * on top of a walker's own body — smaller than the old
  * hand-picked margins (`RAMP_PLOT_MARGIN`, `RAMP_BOUNDARY_MARGIN`) because
  * this is now checking a real, exact collider rather than a proxy
  * (`boundingRadius`, `distanceToEdge` against a spline) that itself already
@@ -405,8 +405,8 @@ export const MIN_RAMP_RUN = WALKABLE_FLOOR + WALKABLE_MARGIN;
 export const MIN_BRIDGE_HALF_LENGTH = DECK_HALF_LENGTH + MIN_RAMP_RUN;
 
 /**
- * What the late, real pass needs from the caller: the actual collision
- * world to query, and — the last lever before giving up on a crossing
+ * What the late, real pass needs from the caller: the physics world to
+ * query, and — the last lever before giving up on a crossing
  * entirely — a way to fell a real, felt tree that turns out to be the one
  * thing standing in an otherwise-clear candidate's way, exactly the lever
  * `coaster/pylons.ts` already uses for its own placement search (issue
@@ -414,7 +414,7 @@ export const MIN_BRIDGE_HALF_LENGTH = DECK_HALF_LENGTH + MIN_RAMP_RUN;
  * the conservative reservation instead (see this file's own header).
  */
 export interface RealWorldQuery {
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   /**
    * How far (x, z) stands from the solved rail corridor — `plan.ts`'s
    * `distanceToRailCorridor`, **handed in rather than imported**.

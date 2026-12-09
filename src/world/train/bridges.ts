@@ -223,8 +223,8 @@ export interface BuiltBridges {
 /**
  * The highest bridge surface over `(x, z)`, or `null` off every bridge.
  * See the old geometry's note (issue #116): two close crossings can both
- * cover a point, and every consumer must agree with `WalkSurfaces.sample`'s
- * "highest surface wins". The single owner both `World.ts` and
+ * cover a point, and every consumer must agree on "highest surface wins",
+ * as a ray down through the physics world does. The single owner both `World.ts` and
  * `check-park.mts` call.
  */
 export function bridgeHeightAt(bridges: readonly Bridge[], x: number, z: number): number | null {

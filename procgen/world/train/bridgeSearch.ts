@@ -163,7 +163,7 @@ interface DeckPlan {
  * it re-enabled.
  */
 function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): PlannedFootprint[] {
-  const { collision, clearTreesNear, hasFellableTreeNear, railCorridorDistance } = real;
+  const { physics, clearTreesNear, hasFellableTreeNear, railCorridorDistance } = real;
   // The ground clear a child's height up (`Physics.groundClear`: every solid
   // built so far), and a whole probe inside the park's edge — asked of the
   // edge's own shape as well as its solid, because a real gate leaves a
@@ -172,7 +172,7 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
   // candidate the colliders accepted was still 0.51 m inside the edge, and a
   // probe standing there was pushed back by exactly the shortfall).
   const realClear = (x: number, z: number): boolean =>
-    collision.physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT) &&
+    physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT) &&
     PARK_BOUNDARY.distanceToEdge(x, z) >= REAL_PROBE_RADIUS &&
     // **Never into the park's own front doorway** (#414, #437). The same
     // predicate `crossingPlanSolve.ts` plans against, asked here because this
@@ -248,7 +248,7 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
   const commitFell = (x: number, z: number): boolean => {
     if (realClear(x, z)) return true;
     if (clearTreesNear && clearTreesNear(x, z, REAL_PROBE_RADIUS) > 0) {
-      return collision.physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT);
+      return physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT);
     }
     return false;
   };
@@ -416,8 +416,8 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
           if (!searchClear(x, z) || nearOtherGuardRail(siblingDecks, x, z, GUARD_RAIL_MARGIN)) {
             debugBridge?.(
               `  ramp ${sign > 0 ? '+' : '-'} blocked at along=${along.toFixed(1)} t=${t.toFixed(2)} (${x.toFixed(1)},${z.toFixed(1)}) ` +
-              `[${(collision.physics.groundBlockers(x, z, REAL_PROBE_RADIUS, KID_HEIGHT) ?? []).map((c) => collision.physics.infoOf(c)?.what ?? 'an unnamed solid').join('; ') || 'nothing in the way — bounds or gateway'}]: ` +
-                (!collision.physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT)
+              `[${(physics.groundBlockers(x, z, REAL_PROBE_RADIUS, KID_HEIGHT) ?? []).map((c) => physics.infoOf(c)?.what ?? 'an unnamed solid').join('; ') || 'nothing in the way — bounds or gateway'}]: ` +
+                (!physics.groundClear(x, z, REAL_PROBE_RADIUS, KID_HEIGHT)
                   ? 'collider'
                   : PARK_BOUNDARY.distanceToEdge(x, z) < REAL_PROBE_RADIUS
                     ? 'playBounds'
