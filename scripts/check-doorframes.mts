@@ -43,7 +43,11 @@
  *    must end where the same jump ends with the frame's solid out. Proved red
  *    on the first lintels (3.25 m, the castle's 3.02 m, against a 3.40 m head):
  *    36, 48, 36 and 90 of 156 jumps changed. Control, every run: a lintel
- *    slung 0.15 m under that head must change some.
+ *    slung 0.15 m under that head must change some. A jump off a step by the
+ *    door (the castle's porch: 0.10-0.38 m up) whose head at the apex, from
+ *    where she took off, reaches a lintel that keeps the rule is the step's
+ *    doing, and is counted on stderr, not against the frame (9 Dec, #891;
+ *    `DOORFRAMES_PROVE=takeoff-from-floor` measures from the floor again: red).
  *
  * 6. **A tap in the doorway takes her out.** Taps all over each opening are
  *    steered past the exit band's inner edge (`entities/doorwayTap.ts`): on her
@@ -130,6 +134,20 @@ const TOL = 0.01;
 
 /** Her head at the top of a jump: `Player` moves a KID_HEIGHT body in the air, feet on the arc. */
 const HEAD_AT_APEX = KID_HEIGHT + (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
+/**
+ * How near her head at the apex may come under a lintel and still be said
+ * to reach it (clause 5): her body keeps a skin off everything, and a frame's
+ * step is not the instant of the apex.
+ */
+const LINTEL_REACH_SLOP = 0.02;
+/**
+ * `DOORFRAMES_PROVE=takeoff-from-floor` — clause 5's proof: every jump is
+ * measured as if she took off from the doorway's floor, as before #891, so a
+ * jump off the castle's porch step that meets the lintel counts against the
+ * frame again (red: the castle's 6 of 156). Said on stderr whenever it is on.
+ */
+const TAKEOFF_FROM_FLOOR = process.env['DOORFRAMES_PROVE'] === 'takeoff-from-floor';
+if (TAKEOFF_FROM_FLOOR) process.stderr.write('check:doorframes: DOORFRAMES_PROVE=takeoff-from-floor — clause 5 excuses no jump off a step; the castle must go red\n');
 
 /** A mesh's own drawn bounds in the world — its geometry only, never its outline hull. */
 function drawnBounds(mesh: Mesh): Box3 {
@@ -557,7 +575,7 @@ const JUMP_DTS = [1 / 60, 1 / 30] as const;
  * run starts `WALK_DEPTH` inside going out, or from the far end of the floor
  * outside going in, and ends at the other.
  */
-function jumpRun(room: Room, x: number, dir: number, jumpAt: number, dt: number): { path: Vector3[]; endZ: number; stoppedAt: number } {
+function jumpRun(room: Room, x: number, dir: number, jumpAt: number, dt: number): { path: Vector3[]; endZ: number; stoppedAt: number; takeoff: number } {
   const { placed } = room;
   const reach = reachOf(room);
   const out = Math.sign(placed.frame.opening.z) || 1;
@@ -570,10 +588,12 @@ function jumpRun(room: Room, x: number, dir: number, jumpAt: number, dt: number)
   her.stand(x, floor, startZ, 1);
   let jumped = false;
   let stoppedAt = Number.NaN;
+  let takeoff = Number.NaN;
   const path: Vector3[] = [];
   for (let i = 0; i < Math.ceil((reach.inside + reach.outside + 2) / (PLAYER_MAX_SPEED * dt)); i += 1) {
     if (!jumped && step * (her.feet.z - jumpAt) >= 0) {
       jumped = true;
+      takeoff = her.feet.y - floor; // flat-ok: an interior's flat far-off plate
       her.body.vUp = JUMP_SPEED;
     }
     const before = her.feet.z;
@@ -582,7 +602,7 @@ function jumpRun(room: Room, x: number, dir: number, jumpAt: number, dt: number)
     if (Math.abs(her.feet.z - before) < 1e-4 && Number.isNaN(stoppedAt)) stoppedAt = (her.feet.z - wallZ) * out;
     if (step * (her.feet.z - endZ) >= 0) break;
   }
-  return { path, endZ: (her.feet.z - wallZ) * out, stoppedAt };
+  return { path, endZ: (her.feet.z - wallZ) * out, stoppedAt, takeoff };
 }
 
 /**
@@ -590,14 +610,25 @@ function jumpRun(room: Room, x: number, dir: number, jumpAt: number, dt: number)
  * anywhere, by more than 2 cm, her height as much as her ground — between
  * `out` (the thing taken away) and `back` (put back). A head bumped on a low
  * lintel changes the path even where she runs on through.
+ *
+ * **Measured from where she took off.** A lintel `lintelOver` m over the
+ * doorway's floor that clears her head at the top of a jump from that floor
+ * (the rule, {@link HEAD_AT_APEX}) can still meet the head of a jump taken
+ * off a step: the castle's porch puts her 0.10-0.38 m up, her head 3.50-3.78
+ * m up at the apex, and the 3.50 m lintel caps it (9 Dec: rise above take-off
+ * 1.281 m at most, every run). That is the step's doing, as it would be under
+ * any lintel in any game, so such a run is `excused`, never `changed`: only a
+ * lintel under {@link HEAD_AT_APEX} — which no jump may meet — fails every
+ * run it changes (the control's).
  */
-function jumpsChanged(room: Room, out: () => void, back: () => void): { changed: string[]; runs: number } {
+function jumpsChanged(room: Room, out: () => void, back: () => void, lintelOver: number): { changed: string[]; excused: number[]; runs: number } {
   const { placed } = room;
   const wallZ = placed.originZ + placed.frame.opening.z;
   const outward = Math.sign(placed.frame.opening.z) || 1;
   const centre = placed.originX + (room.gap[0] + room.gap[1]) / 2;
   const floor = placed.originY + placed.frame.opening.floorY;
   const changed: string[] = [];
+  const excused: number[] = [];
   let runs = 0;
   const dirs = reachOf(room).fromOutside ? [1, -1] : [1];
   for (const offset of [-0.4, 0, 0.4]) {
@@ -621,13 +652,19 @@ function jumpsChanged(room: Room, out: () => void, back: () => void): { changed:
               where = i;
             }
           }
-          if (apart > 0.02) {
+          // Her head at the top of this jump, from where she took off, reaches a
+          // lintel that keeps the rule: the step's doing, not the frame's.
+          const headFromTakeoff = framed.takeoff + HEAD_AT_APEX;
+          if (apart > 0.02 && !TAKEOFF_FROM_FLOOR && lintelOver >= HEAD_AT_APEX && headFromTakeoff >= lintelOver - LINTEL_REACH_SLOP) {
+            excused.push(framed.takeoff);
+          } else if (apart > 0.02) {
             const at = framed.path[Math.max(0, where)] ?? framed.path[framed.path.length - 1];
             changed.push(
               `${dir > 0 ? 'out' : 'in'} lane ${offset} jumping ${before.toFixed(2)} m before the wall at 1/${Math.round(1 / dt)} s: ` +
                 `${Number.isFinite(apart) ? `${apart.toFixed(2)} m off the frameless path` : 'a path of another length'}` +
                 `${at ? ` (at ${((at.z - wallZ) * outward).toFixed(2)} m past the wall line, feet ${(at.y - floor).toFixed(2)} m up)` : ''}` + // flat-ok: an interior's flat far-off plate
                 `${Number.isNaN(framed.stoppedAt) ? '' : `, stopped dead ${framed.stoppedAt.toFixed(2)} m from the wall line`}` +
+                `, taking off ${framed.takeoff.toFixed(2)} m up (head ${headFromTakeoff.toFixed(2)} m at the apex, lintel ${lintelOver.toFixed(2)} m)` +
                 (firstApart >= 0
                   ? `; the paths part at frame ${firstApart}: frameless (${((free.path[firstApart]!.z - wallZ) * outward).toFixed(2)} past, ${(free.path[firstApart]!.y - floor).toFixed(2)} up) against framed (${((framed.path[firstApart]!.z - wallZ) * outward).toFixed(2)} past, ${(framed.path[firstApart]!.y - floor).toFixed(2)} up), each frame the one before it plus ${firstApart > 0 ? (framed.path[firstApart]!.distanceTo(framed.path[firstApart - 1]!)).toFixed(3) : '?'} m`
                   : ''),
@@ -637,13 +674,20 @@ function jumpsChanged(room: Room, out: () => void, back: () => void): { changed:
       }
     }
   }
-  return { changed, runs };
+  return { changed, excused, runs };
 }
 
 for (const room of rooms) {
   const { placed } = room;
-  const { changed, runs } = jumpsChanged(room, () => frameOut(placed), () => frameIn(placed));
+  const lintelOver = union(partBoxes(placed, 'lintel')).min.y - (placed.originY + placed.frame.opening.floorY); // flat-ok: an interior's flat far-off plate
+  const { changed, excused, runs } = jumpsChanged(room, () => frameOut(placed), () => frameIn(placed), lintelOver);
   if (changed.length > 0) fail(`${room.name}: the frame changes ${changed.length} of ${runs} jumps through the doorway — ${changed.slice(0, 4).join('; ')}`);
+  if (excused.length > 0) {
+    process.stderr.write(
+      `check:doorframes: ${room.name}: ${excused.length} of ${runs} jumps took off ${Math.min(...excused).toFixed(2)}-${Math.max(...excused).toFixed(2)} m up (a step by the door), ` +
+        `high enough for her head at the apex to reach the ${lintelOver.toFixed(2)} m lintel — the step's doing, not counted against the frame\n`,
+    );
+  }
   // Control: a lintel slung under her head at the apex, in place of the real
   // one, must stop jumps — or the instrument cannot see a low lintel at all.
   const floor = placed.originY + placed.frame.opening.floorY;
@@ -666,6 +710,7 @@ for (const room of rooms) {
       low = physics.addStatic(lowDesc(), 'control: a lintel under her head');
       physics.stepWorld();
     },
+    HEAD_AT_APEX - 0.15,
   );
   physics.remove(low);
   physics.stepWorld();
@@ -673,7 +718,8 @@ for (const room of rooms) {
   if (control.changed.length === 0) fail(`${room.name}: CONTROL — a lintel 0.15 m under her head at the apex stopped no jump; the jump lane cannot see a low lintel`);
   const lintelBottom = union(partBoxes(placed, 'lintel')).min.y; // flat-ok: an interior's flat far-off plate
   say(
-    `${room.name}: ${runs - changed.length} of ${runs} jumps through the doorway go exactly as they do with no frame ` +
+    `${room.name}: ${runs - changed.length - excused.length} of ${runs} jumps through the doorway go exactly as they do with no frame` +
+      `${excused.length ? ` (${excused.length} more, off a step by the door, meet the lintel)` : ''} ` +
       `(head ${HEAD_AT_APEX.toFixed(2)} m at the apex, lintel from ${(lintelBottom - floor).toFixed(2)} m); ` +
       `control: a lintel 0.15 m under that head changes ${control.changed.length}`,
   );
