@@ -103,6 +103,25 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   predates it); jumping runs inside 33 → 38 of 120.
   check:jitter, npc-hop, npc-separation: 0 ✗ both.
 
+- Coordinator round 2 (A/B/C), 9 Dec:
+  (A) 79f01465 air climb limit: in the air a sweep that lifted her past her
+      rise via a contact steeper than maxClimb, or onto nothing under her
+      middle, is redone (rise, then a flat sweep that slides but never lifts).
+      jump-reach 1.7 → 1.5 m. The last 0.22 m = r(1−cos50°): from the air she
+      is grounded on a top's edge within 50° on her rounded side (the KCC
+      calls it ground and will not slide her off it: minSlopeSlide = climb).
+      Tried: landing only on ground under her middle + minSlopeSlide 0 in the
+      air — still 1.5 (supported/snap path re-grounds her next frame) and it
+      risks a new trap (straddling a gap, nothing under her middle, cannot
+      slide, cannot jump). Reverted; it is a decision for the coordinator.
+  (B) d9d553d9 push-out swept with her own body: EXITS_PROVE=companions-in
+      control was red (12.98 m out) and is green. Clause 13 train: pending.
+  (C) d9d553d9 settleOnBody writes the frame path's end: tap-dash contract
+      red on 31e9→79f0 (1 frame on each of 4 seeds) → ok on all 4.
+- Pet naps: all 6 stuck pets end against a 'hotel partition' (pets steer
+  straight at the bed through a wall: routing, not body).
+- tap-dash other FAILs (dash timing, 'GAVE UP' in the lobby) are routing.
+
 ## Next
 
 check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
