@@ -94,3 +94,24 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
   every variant incl. baseline) - not caused here. A/B worktrees removed.
   check:doorframes exit 0 on the final body. Final check:exits run:
   b2/exits-after2.txt.
+
+## ~17:00: ghost put-downs (root cause of item 2's "pets on her")
+- Rapier queries read a BVH only a step (dt > 0) rebuilds: a collider moved
+  by setTranslation is found NEITHER where it was NOR where it is until the
+  next step (scripts/physics/query-after-place.mts, exit 1 if that changes).
+  So after her teleport/put-down her pets' put-downs (standingSpot) did not
+  see her: placed inside her, the next step shoved her 0.9-1.3 m (off the
+  carriage; check:exits' 1.25-1.28 m frames). Fix: CharacterBody.place (>
+  0.25 m) / setEnabled(true) -> Physics.notePlaced; Physics.flush runs a 1 us
+  stepWorld with free (slide) bodies restored (seePlaced, ~10 us). clearAt
+  untouched.
+- check:solids park (SKIP_CENSUS) with it: station clause green; standing on
+  it: NOT-on-it gone (7 spots, all stay on); 2 still cannot step off (carriage
+  1 at 1.86 m: touching "railway corridor (not drawn)", nothing in her way,
+  does not move; carriage 1 at 1.02: blocked by the carriage's rim 0.20 m
+  over her feet); jumping on it: carriage 2 only 3 jumps in 12 s (needs 5),
+  line in backpack, so a body/carriage-top issue.
+- Give-way (companion in front of her while she is held up -> backpack):
+  first version read player.velocity (written back to what she got) and
+  never fired (check:exits identical). Now Player.wantedWalk + her motion
+  since the parade last looked. check:exits run: b2/exits-seen.txt.
