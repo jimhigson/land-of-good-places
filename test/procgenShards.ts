@@ -101,8 +101,6 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/collision/drawnSolids.test.ts',
     // The plate a drawn floor is read through, no world at all: milliseconds.
     'test/collision/drawnPlate.test.ts',
-    // The one owner of flight on the sphere, against plain geometry: milliseconds.
-    'test/entities/gravity.test.ts',
     // A hop beside a box leaning with the planet, a few hops of her body on the bare planet: milliseconds.
     'test/collision/radialFallBesideLean.test.ts',
     // A hop beside a plumb box is set down where it took off (#842): a few hops of her body, milliseconds.
