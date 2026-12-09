@@ -117,3 +117,15 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
 - (1) cameras: instrument scripts/lib/nav-slidepix.mts (untracked copy of slideRider): live eye every 5 frames
   + 6 random grid eyes every 20, JSONL to scratchpad/pix/s<seed>.jsonl. Near-sight-line chute subset raster
   == full raster on 28/28 control pairs. Collection running (two lanes).
+- (1) FINDINGS (dense data, parks 0,1,2,3,5,9; nav-pixan.mts analysis, untracked):
+  * body share x d^2 is ~one function G(along) of how far along her feet->head line the eye looks
+    (1.2 broadside, 1.35 feet side, head side falls: -0.5 0.89, -0.8 0.39, -1 0). Old extent (1/d, head 1+along)
+    did not track: pixels/score spread 0.09..0.47.
+  * her feet->head line rises 26 deg out of the floor (p5 21, p95 34), NOT RIDE_RECLINE's 12.7: scored on 12.7
+    the share admits 24 frames reading <0.40%; on 26 it admits none (turns +/-30, 3 spots across).
+  * she turns +/-39 (p5/p95), rides the OUTSIDE of bends (245 of 283), up to 0.73 m across.
+  * requiring all 3 spots clear with no cap is infeasible: seed 1 beat 1 winner rank 1099, 0.05%; plan 13-19 s.
+  * DESIGN now (cameras.ts): score = worstBodyShare (measured G / d^2, line at 26 deg), floor = gate's 0.40%
+    (TRACKSIDE_BODY_FLOOR, slideRider imports it). Search: tier 1 = top 200 clear at 3 spots (coarse) + middle
+    every frame; tier 2 = first in whole ranking with middle clear every frame. Invariant clause 2 = middle every
+    frame vs chute+castle. Gate (in acceptance + parks.yml CI per seed) judges where she really rides.
