@@ -154,25 +154,43 @@ async function probe(
     }));
   } catch (error) {
     const failed = error as { stdout?: string; stderr?: string; message?: string };
-    const tail = `${failed.stderr ?? ''}\n${failed.stdout ?? ''}`.trim().split('\n').slice(-12).join('\n');
+    const all = `${failed.stderr ?? ''}\n${failed.stdout ?? ''}`.trim().split('\n');
+    const tail = all.slice(-12).join('\n');
+    // **The thrown error's own first line**, which Node prints above its stack —
+    // so a long stack, or a solve trace carried inside the message, pushes it out
+    // of any tail. Without it a solve that gave up was logged as `build` with
+    // the reason "Node.js v26.14.0", the last line Node prints (#891: 3 of seed
+    // 11's 8 rejected restarts said only that).
+    // A solve's give-up is wrapped (`Error: park plan forced here`, its
+    // `[cause]: ParkSolveExhausted: park solve: …`), so the solve's own line is
+    // preferred, then the first error Node printed.
+    const headers = all.map((line) => line.trim().replace(/^\[cause\]: /, '')).filter((line) => ERROR_HEADER.test(line));
+    const header = headers.find((line) => line.includes('park solve:')) ?? headers[0];
     const killed = (error as { killed?: boolean; signal?: string }).killed || (error as { signal?: string }).signal === 'SIGKILL';
     throw new ProbeFailed(
       killed
         ? `park-file-probe ${mode} seed ${seed} did not finish in ${PROBE_TIMEOUT_MS / 1000} s and was killed`
-        : `park-file-probe ${mode} seed ${seed} failed:\n${tail || failed.message}`,
+        : `park-file-probe ${mode} seed ${seed} failed:${header ? `\n${header}` : ''}\n${tail || failed.message}`,
       killed,
+      header ?? null,
     );
   }
   const last = stdout.trim().split('\n').at(-1) ?? '';
   return JSON.parse(last) as ProbeResult;
 }
 
+/** The first line Node prints for a thrown error: `ParkSolveExhausted: park solve: …`, `TypeError: …`. */
+const ERROR_HEADER = /^\w*(?:Error|Exhausted)(?: \[\w+\])?: /;
+
 /** A probe that exited non-zero (`hung`: killed at {@link PROBE_TIMEOUT_MS}). */
 class ProbeFailed extends Error {
   readonly hung: boolean;
-  constructor(message: string, hung: boolean) {
+  /** The thrown error's own first line, when the output had one. */
+  readonly header: string | null;
+  constructor(message: string, hung: boolean, header: string | null = null) {
     super(message);
     this.hung = hung;
+    this.header = header;
   }
 }
 
@@ -258,7 +276,7 @@ function fileAttempt(scratch: string, solves: Map<string, ProbeResult>) {
       solved = await probe('solve', seed, file, restart, signal);
     } catch (error) {
       if (!(error instanceof ProbeFailed) || error.hung) throw error;
-      const last = error.message.split('\n').filter(Boolean).at(-1) ?? error.message;
+      const last = error.header ?? error.message.split('\n').filter(Boolean).at(-1) ?? error.message;
       const failed = buildFailed(seed, restart, last, Math.round(performance.now() - began));
       // A programming error is a bug, not a park that could not be made — the
       // same rule park-attempt applies to a build (`lib/attemptError.mts`):
