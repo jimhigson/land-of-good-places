@@ -741,7 +741,10 @@ if (inPart('core')) {
   }
   // The instrument can say yes and can say no, on a world built for it.
   const test = new CollisionWorld();
-  layTerrainGround(test, -10, 30, -8, 8, 0.5);
+  // Run-ups of 11 m to each block: her jump no longer steps up mid-air (5c32515a), so a 1.0 m
+  // block is landed on only from a sprint at it — from 3.4 m short, as this control stood her
+  // before, she had no speed at the take-off and the instrument said "NOT" to a block she lands on.
+  layTerrainGround(test, -22, 30, -8, 8, 0.5);
   const block = (x: number, height: number): Collider => {
     const floor = terrainHeight(x, 0);
     const up = upFor(x, floor, 0, new Vector3());
@@ -750,12 +753,12 @@ if (inPart('core')) {
     return test.physics.addStatic(R.ColliderDesc.cuboid(0.6, height / 2 + 0.1, 0.6).setTranslation(mid.x, mid.y, mid.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }), 'control block');
   };
   const low = block(0, 1.0);
-  // Beyond her reach: her jump's apex and her step on top of it, mid-air (measured: a 2.0 m block she lands on, 2.2 m not).
+  // Beyond her reach: her running jump lands on a top up to 1.7 m (scripts/physics/jump-reach.mts, 9 Dec), so 2.4 m is well out of it.
   const high = block(20, 2.4);
   test.physics.stepWorld();
-  const testGirl = new Girl(test, -4, 0);
-  const lowOn = landsOn(testGirl, low, { x: -4, y: terrainHeight(-4, 0), z: 0 });
-  const highOn = landsOn(testGirl, high, { x: 16, y: terrainHeight(16, 0), z: 0 });
+  const testGirl = new Girl(test, -12, 0);
+  const lowOn = landsOn(testGirl, low, { x: -12, y: terrainHeight(-12, 0), z: 0 });
+  const highOn = landsOn(testGirl, high, { x: 8, y: terrainHeight(8, 0), z: 0 });
   say(lowOn !== null, `CONTROL: a 1.0 m block is landed on${lowOn ? ` (at y ${f2(lowOn.y)})` : ' — NOT, so this instrument cannot say yes'}`);
   say(highOn === null, `CONTROL: a 2.4 m block is not${highOn ? ` — she stood on it at y ${f2(highOn.y)}, so this instrument cannot say no` : ''}`);
 }
@@ -1109,6 +1112,19 @@ if (spacesInPart.length && !SKIP_CENSUS) {
 // ---------------------------------------------------------------------------
 // 7. The boundary at height
 // ---------------------------------------------------------------------------
+/** Where `feet` stands over the grass, found by dropping along the local up (a few fixed-point steps; up changes slowly). */
+function groundUnder(feet: { readonly x: number; readonly y: number; readonly z: number }): { x: number; z: number } {
+  let x = feet.x;
+  let z = feet.z;
+  for (let i = 0; i < 12; i += 1) {
+    const ground = terrainHeight(x, z);
+    const up = upFor(x, ground, z, new Vector3());
+    const height = planetRadiusAt(feet.x, feet.y, feet.z) - planetRadiusAt(x, ground, z); // along up: the radial line through the ground point
+    x = feet.x - up.x * height;
+    z = feet.z - up.z * height;
+  }
+  return { x, z };
+}
 if (inPart('core')) {
   console.log('\n7. THE BOUNDARY AT HEIGHT — her body pushed at the park\'s edge never gets past it, from the grass to ten metres up:');
   if (PROVE === 'no-bounds') {
@@ -1147,7 +1163,14 @@ if (inPart('core')) {
         body.vUp = 0;
         body.move(1 / 30, 0);
       }
-      const gap = GARDEN_PLAY_BOUNDARY.distanceToEdge(body.feet.x, body.feet.z);
+      // Her place on the grass **under her along her own up**, not her x, z: out
+      // here up leans (26 degrees at r = 97 m), and so does the edge's leash —
+      // a 30 m-high wall stood along up — so at 10 m up both sit 4 m further
+      // out in plan. Asked of her raw x, z, a body held *properly* by the wall
+      // read 4 m past the edge: 192 of 256 "got past" it, with the leash
+      // there and every ray hitting it at every lift.
+      const under = groundUnder(body.feet);
+      const gap = GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x, under.z);
       nearest = Math.min(nearest, gap);
       if (gap < PLAYER_RADIUS - 0.05) out.push(`${((a * 180) / Math.PI).toFixed(0)}° at ${lift} m up: her middle ${gap.toFixed(2)} m from the edge, at ${at3(body.feet)}`);
     }
@@ -1178,7 +1201,7 @@ function stepHer(g: Girl, dt: number, dx: number, dz: number, sprint = false): v
     const feet = g.feet;
     const d = Math.hypot(dx, dz);
     const ahead = physics.floorBelow(HER, feet.x + (dx / d) * 0.5, feet.y + BUILDING_STEP_UP, feet.z + (dz / d) * 0.5, BUILDING_STEP_UP + 1.5, { people: false, exclude: g.collider });
-    jump = !ahead || Math.abs(ahead.y - feet.y) > 0.1;
+    jump = !ahead || Math.abs(planetRadiusAt(ahead.x, ahead.y, ahead.z) - planetRadiusAt(feet.x, feet.y, feet.z)) > 0.1;
   }
   g.step(dt, { dx, dz, sprint, jump });
 }
@@ -1458,7 +1481,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     asked.add(solid);
     const e = extentOf(solid);
     const top = heightOf(solid);
-    if (top < 0.05 || top > BUILDING_STEP_UP + 0.05) continue;
+    if (top < 0.05 || top > BUILDING_STEP_UP + 0.05) continue; // flat-ok: `top` is `heightOf` — already an altitude over the solid's own floor
     for (let k = 0; k < 8; k += 1) {
       const a = (k / 8) * Math.PI * 2;
       const ux = Math.cos(a);
@@ -2197,7 +2220,7 @@ if (inPart('park')) {
   if (PROVE === 'riders-ghosts') {
     // A child riding with no body in the world.
     everyFrame.push(() => {
-      for (const character of world.npcs.all) if (onTheTrain(character)) physics.setMoverEnabled((character as unknown as { solid: Parameters<Physics['setMoverEnabled']>[0] }).solid, false);
+      for (const character of world.npcs.all) if (onTheTrain(character)) character.body.setEnabled(false);
     });
   }
   if (PROVE === 'train-ignores-her-line') {
@@ -2263,6 +2286,24 @@ if (inPart('park')) {
     return Math.hypot(p.x - at.x, p.z - at.z);
   };
   const herAt = (): string => `${at3(player.position)}${player.isAirborne ? ' in the air' : ''}`;
+  /** Every solid within 5 cm of her body where she is, by name, her own collider aside — said with every walk that could not get away. */
+  const roundHerNow = (): string => {
+    const p = player.position;
+    const up = upFor(p.x, p.y, p.z, new Vector3());
+    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
+    const half = HER.height / 2;
+    const names = new Set<string>();
+    physics.world.intersectionsWithShape(
+      { x: p.x + up.x * half, y: p.y + up.y * half, z: p.z + up.z * half },
+      { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+      new physics.R.Capsule(Math.max(0, half - HER.radius), HER.radius + 0.05),
+      (collider) => {
+        if (collider.handle !== herBody.collider.handle) names.add(physics.infoOf(collider)?.what ?? 'a solid');
+        return true;
+      },
+    );
+    return [...names].join(', ') || 'nothing';
+  };
   /** Off to the gate, her line with her, between two cases: nothing of hers left by the train to hold it. */
   const awayWithHerLine = (): void => {
     player.teleportTo(ENTRANCE_PLAYER_X, terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
@@ -2440,7 +2481,7 @@ if (inPart('park')) {
           for (let b = 0; inFromEdge && inset > 0 && b < 8; b += 1) {
             const bearing = (b / 8) * Math.PI * 2;
             const near = trainUnder(x + Math.cos(bearing) * inset, railY + 8, z + Math.sin(bearing) * inset);
-            if (!near || Math.abs(near.y - top.y) > 0.05) inFromEdge = false;
+            if (!near || Math.abs(planetRadiusAt(near.x, near.y, near.z) - planetRadiusAt(top.x, top.y, top.z)) > 0.05) inFromEdge = false;
           }
           if (!inFromEdge) continue;
           // Beside the platform: straight off it there, she is on it.
@@ -2486,7 +2527,7 @@ if (inPart('park')) {
         play(1.2, walkAlong(camera, stop.standX - at.x, stop.standZ - at.z));
         play(0.5);
         const offIt = !upOnIt() && sideOf(player.position, stop) > CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS - 0.05;
-        if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line)`);
+        if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line, round her: ${roundHerNow()})`);
       }
       if (askedOn.some((s) => s.includes(stop.name))) break;
       passedBy.push(stop.name);
@@ -2518,7 +2559,8 @@ if (inPart('park')) {
         const seat = (character.driver as { trainSeat?: number | null }).trainSeat;
         return seat === null || seat === undefined ? -1 : Math.floor(seat / 2) + 1;
       };
-      const riderSolid = (character: NpcCharacter): Collider | null => (character as unknown as { solid: { colliders: readonly Collider[] } }).solid.colliders[0] ?? null;
+      // A child's solid is her body (`NpcCharacter.body`, a `CrowdBody` over a `CharacterBody`, #891) — not the `solid` the crowd had before it.
+      const riderSolid = (character: NpcCharacter): Collider | null => (character.body.enabled ? character.body.body.collider : null);
       /** The distance between her body's surface and the nearest child riding's, metres: negative is inside. */
       const nearestRider = (): { gap: number; who: string } => {
         let gap = Infinity;
@@ -2905,11 +2947,11 @@ if (inPart('park')) {
         walkedOut = Math.max(walkedOut, Math.hypot(player.position.x - before.x, player.position.z - before.z));
         if (walkedOut >= 1) break;
       }
-      const where = `${drop.what} at ${here.name} (/spawn?pos=${x.toFixed(2)},${z.toFixed(2)}&seed=${seed}), dropped from ${(from.y - terrainHeight(x, z)).toFixed(2)} m`;
+      const where = `${drop.what} at ${here.name} (/spawn?pos=${x.toFixed(2)},${z.toFixed(2)}&seed=${seed}), dropped from ${altitudeAt(from.x, from.y, from.z).toFixed(2)} m`;
       if (deepest.depth > 0.03) badDrops.push(`${where}: ${deepest.depth.toFixed(2)} m inside ${deepest.what}`);
       else if (landedIn < 0) badDrops.push(`${where}: never on her feet in 10 s, at ${herAt()}`);
       else if (movedBeside > 0.01) badDrops.push(`${where}: the train moved ${movedBeside.toFixed(2)} m while she was beside it (first at ${movedFirst})`);
-      else if (walkedOut < 1) badDrops.push(`${where}: from ${at3(rested)} no walk of 2 s either way along the line or off it took her a metre (${walkedOut.toFixed(2)} m at the most)`);
+      else if (walkedOut < 1) badDrops.push(`${where}: from ${at3(rested)} no walk of 2 s either way along the line or off it took her a metre (${walkedOut.toFixed(2)} m at the most; round her at the end of the last walk: ${roundHerNow()})`);
       awayWithHerLine();
     }
     herLineOut(true);

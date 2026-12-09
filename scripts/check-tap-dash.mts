@@ -198,6 +198,8 @@ interface JourneyRun {
   /** Frames after which `previousPosition` / the frame path did not span the frame. */
   readonly contractBroken: number;
   readonly firstContract: string | null;
+  /** Where a journey that did not arrive ended, and what was within 5 cm of her body there; null if it arrived. */
+  readonly stoppedAt: string | null;
   /** Whether a door-sized band was stood across this route, and whether she walked through it. */
   readonly bandTested: boolean;
   readonly bandFired: boolean;
@@ -250,7 +252,7 @@ async function child(seed: number): Promise<void> {
   const { playerNavGrid } = await import('../src/world/playerLattice.ts');
   const { MAX_ROUTE_WAYPOINTS } = await import('../src/world/NavGrid.ts');
   const { PARK_BOUNDARY } = await import('../src/world/boundary.ts');
-  const { terrainHeight } = await import('../src/world/terrain.ts');
+  const { altitudeAt, terrainHeight } = await import('../src/world/terrain.ts');
   const { PLAYER_RADIUS } = await import('../src/core/constants.ts');
   const { KID_HEIGHT } = await import('../src/art/models/kidHeight.ts');
   const { BUILDING_STEP_UP } = await import('../src/core/constants.ts');
@@ -269,6 +271,27 @@ async function child(seed: number): Promise<void> {
   const world = park.world;
   const collision = world.collision;
   const physics = world.physics;
+  const { Quaternion } = await import('three');
+  const { upFor } = await import('../src/world/up.ts');
+  /** Where she is and every solid within 5 cm of her body there, by name (her own aside): for a journey that did not arrive. */
+  const stoppedHere = (): string => {
+    const p = player.position;
+    const up = upFor(p.x, p.y, p.z, new Vector3());
+    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
+    const half = KID_HEIGHT / 2;
+    const own = (player as unknown as { body: { collider: { handle: number } } }).body.collider.handle;
+    const names = new Set<string>();
+    physics.world.intersectionsWithShape(
+      { x: p.x + up.x * half, y: p.y + up.y * half, z: p.z + up.z * half },
+      { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+      new physics.R.Capsule(Math.max(0, half - PLAYER_RADIUS), PLAYER_RADIUS + 0.05),
+      (collider) => {
+        if (collider.handle !== own) names.add(physics.infoOf(collider)?.what ?? 'a solid');
+        return true;
+      },
+    );
+    return `(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) round her: ${[...names].join(', ') || 'nothing'}`;
+  };
   const camera = park.camera;
   const player = quietly(() => new Player(collision, camera, new Vector3(0, 0, 0)));
   park.scene.add(player.group);
@@ -360,7 +383,7 @@ async function child(seed: number): Promise<void> {
       // everything — the ground itself, not a top a step up.
       const ground = terrainHeight(x, z);
       const stand = physics.standingSpot({ radius: PLAYER_RADIUS + 0.4, height: KID_HEIGHT }, x, ground, z, 0, { people: false });
-      if (!stand || Math.abs(stand.y - ground) > 0.1) continue;
+      if (!stand || Math.abs(altitudeAt(stand.x, stand.y, stand.z)) > 0.1) continue;
       return { x, z };
     }
     return null;
@@ -665,6 +688,7 @@ async function child(seed: number): Promise<void> {
       firstTunnel,
       contractBroken,
       firstContract,
+      stoppedAt: arrived ? null : stoppedHere(),
       bandTested: band !== null,
       bandFired,
       cameraWorst,
@@ -888,7 +912,7 @@ async function parent(): Promise<void> {
       }
       if (walk.arrived) {
         comparable += 1;
-        if (!dash.arrived) gaveUp.push(`${label}: the walk arrives, the dash gave up ${dash.restDistance.toFixed(2)} m out`);
+        if (!dash.arrived) gaveUp.push(`${label}: the walk arrives, the dash gave up ${dash.restDistance.toFixed(2)} m out, at ${dash.stoppedAt}`);
         if (dash.restDistance > Math.max(walk.restDistance, ARRIVE_RADIUS) + REST_SLACK) {
           restWorse.push(`${label}: rests ${dash.restDistance.toFixed(2)} m from the marker, the walk ${walk.restDistance.toFixed(2)} m`);
         }
