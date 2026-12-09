@@ -8,7 +8,8 @@
  * - **Straddling a gap** between two tops (0.2-0.8 m wide, 0.5 and 1.0 m
  *   tall), dropped onto its middle: she must walk out, and must jump out.
  * - **Between an edge and a wall** (a 1.0 m top, a 3 m wall 0.3-0.9 m beyond
- *   its edge), dropped in: on her feet within 3 s.
+ *   its edge, and 0.95 m beyond it turned 10° and 30°), dropped in: on her
+ *   feet within 3 s — wedged in the slot, or slid along it and out.
  * - **Off a lip** (a floor slab's end over a 3 m drop), let go with her middle
  *   0.1, 0.3, 0.45 m past it: within 3 s she is on her feet (on the slab, or
  *   on the floor below), never still held up in the air.
@@ -20,9 +21,11 @@
  * scripts/physics/edge-landing.mts [--control]`. Exits 1 when wrong.
  *
  * **9 Dec, measured**: 8 of 8 gaps walked and jumped out of; 3 of 3 edge-and-
- * wall slots on her feet in 0.25 s; 9 of 9 lips on her feet within 3 s (with
- * her middle 0.3 m past a lip she slides off slowly: 1.8-2.8 s); control:
- * stuck in the well. On df6a2b89 (a wall not counted against sliding off) the
+ * wall slots on her feet in 0.25 s; the 10° slot slid along and out onto the
+ * floor in 1.40 s; 9 of 9 lips on her feet within 1.5 s (a 3 m drop
+ * included); control: stuck in the well. With the controller left to slide
+ * her, the 10° slot held her at 0.93 m for good and a lip let her go in up
+ to 2.8 s. On df6a2b89 (a wall not counted against sliding off) the
  * 0.9 m slot held her at 0.95 m, off her feet, for good — check:hotel probe
  * 33 found that trap in the garden, corridor and suite. With edges counted
  * as ground from the air and no wedge rule, 5 of the 8 gaps held her where she
@@ -114,6 +117,36 @@ for (const gap of [0.3, 0.6, 0.9]) {
   }
   if (at < 0) wrong += 1;
   console.log(`  dropped between a 1.0 m top's edge and a wall ${gap} m beyond it: ${at < 0 ? `still held up in the air after 3 s at y ${body.feet.y.toFixed(2)}  WRONG` : `on her feet after ${(at * DT).toFixed(2)} s, at y ${body.feet.y.toFixed(2)}`}`);
+  body.dispose();
+}
+
+// A wall at an angle to the edge: the slot between widens one way, so she
+// slides along it, down, and out — on her feet, never hung in it.
+for (const turn of [10, 30]) {
+  const physics = new Physics();
+  const R = physics.R;
+  physics.addStatic(R.ColliderDesc.cuboid(30, 0.5, 30).setTranslation(0, -0.5, 0), 'floor');
+  physics.addStatic(R.ColliderDesc.cuboid(1, 0.5, 3).setTranslation(-1, 0.5, 0), 'top');
+  const a = (turn * Math.PI) / 180;
+  physics.addStatic(
+    R.ColliderDesc.cuboid(0.2, 1.5, 3)
+      .setTranslation(0.95 + 0.2, 1.5, 0)
+      .setRotation({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) }),
+    'wall',
+  );
+  physics.flush();
+  const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'her');
+  body.place(0.33, 1.6, 0);
+  body.vUp = 0;
+  let at = -1;
+  for (let f = 0; f < 180 && at < 0; f += 1) {
+    body.velocity.set(0, 0, 0);
+    body.move(DT);
+    physics.step(DT);
+    if (body.grounded) at = f;
+  }
+  if (at < 0) wrong += 1;
+  console.log(`  dropped between a 1.0 m top's edge and a wall 0.95 m beyond it turned ${turn}° to it: ${at < 0 ? `still held up in the air after 3 s at y ${body.feet.y.toFixed(2)}  WRONG` : `on her feet after ${(at * DT).toFixed(2)} s, at y ${body.feet.y.toFixed(2)}`}`);
   body.dispose();
 }
 

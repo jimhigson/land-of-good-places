@@ -99,6 +99,14 @@ const AIR_LIFT = 1e-3;
  * m out from her middle. Further round, she slides off it (see `move`).
  */
 const EDGE_FOOTING_DEG = 25;
+/** The steepest way down she may have and still be wedged (see `wedged`), degrees below level. */
+const WEDGE_TOLERANCE_DEG = 2;
+/** How far into something a way down may run and still be clear of it (`wedged`): its cosine. */
+const WEDGE_CLEAR = 1e-3;
+/** The slowest she slides down a way out of the air she is held on (see `move`), m/s. */
+const SLIDE_MIN_SPEED = 1;
+/** The most things touching her that `wedged` weighs. */
+const WEDGE_MAX_CONTACTS = 8;
 /** A walk held back by less than this, metres, was not held back: no step is looked for. */
 const STEP_SHORT = 1e-4;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
@@ -142,6 +150,7 @@ const _flatNormal = /* @__PURE__ */ new Vector3();
 const _down = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
+const _way = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
 
@@ -182,6 +191,13 @@ export class CharacterBody {
   private readonly footing: RAPIER_NS.Capsule;
   /** Her body a few skins fatter, for {@link wedged}: made once. */
   private reachShape: RAPIER_NS.Capsule | null = null;
+  /** Scratch for `wedged`: the push of each thing touching her. */
+  private readonly wedgeNormals: Vector3[] = [];
+  /** `wedged`'s answer when she is not: her steepest way down, and its drop per metre. */
+  private readonly slideDir = new Vector3();
+  private slideDrop = 0;
+  /** How fast she is sliding down a way she is held on in the air (see `move`), m/s; 0 when she is not. */
+  private slideSpeed = 0;
   /** The ray {@link floorUnderFeet} asks down her middle, made once. */
   private _ray: RAPIER_NS.Ray | null = null;
   private readonly upAt: UpAt;
@@ -406,6 +422,23 @@ export class CharacterBody {
     // there she stands (else she hung there for good, unable to walk or jump).
     const offEdge = !wasHeld && !onFloor && !this.landedOnSlope(up) && !this.onEdgeUnderFoot(up) && !this.wedged(up);
     if (offEdge) this.grounded = false;
+    // **Held up in the air, she slides off.** Not on her feet, not wedged,
+    // and her fall refused: down the steepest way that is clear of what holds
+    // her (off an edge, along a slot that tilts), gathering speed as a slide
+    // does, never slower than {@link SLIDE_MIN_SPEED}. The controller left to
+    // it slid her off a lip at a millimetre a frame and not along a slot at
+    // all: she hung there, unable to walk or jump.
+    let sliding = false;
+    if (offEdge && rise < 0 && along > rise * 0.5 && this.slideDrop > 0 && this.slideDrop < 0.999) {
+      this.slideSpeed = Math.max(SLIDE_MIN_SPEED, this.slideSpeed + gravity * this.slideDrop * dt);
+      this.ask.copy(this.slideDir).multiplyScalar(this.slideSpeed * dt);
+      _walked.copy(this.feet);
+      this.sweep(_walked);
+      moved = _moved.subVectors(this.feet, _start);
+      along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
+      sliding = true;
+    }
+    if (!sliding) this.slideSpeed = 0;
     if (!offEdge && !stepped && v0 <= 0 && this.rules.snap > 0 && (wasHeld || controllerGrounded) && !this.settled(ground)) {
       const hit = wasHeld ? this.snapDown(up, this.rules.snap, HELD_UP) : this.snapDown(up, GROUND_REACH, Math.cos((this.rules.maxClimbDeg * Math.PI) / 180));
       if (hit) {
@@ -674,19 +707,20 @@ export class CharacterBody {
   }
 
   /**
-   * Is she wedged — held up from below, with something on the other side of
-   * her stopping her sliding off it (straddling a gap between two tops, or an
-   * edge beside a wall), so that nothing lets her down? Held by one edge
-   * alone, everything touching her leans the same way, and she slides off
-   * that way. Asked of what touches her within a few skins; a ceiling is not
-   * asked.
+   * Is she wedged — held up by what touches her so that **no way down is
+   * open**: straddling a gap between two tops, or on an edge with a wall
+   * beyond it? Asks for the steepest way down that slides clear of
+   * everything touching her — straight down, down along one thing's face
+   * (off an edge), or down along the line where two meet (along a slot
+   * between an edge and a wall); none dropping more than
+   * {@link WEDGE_TOLERANCE_DEG} and she is wedged. Otherwise that way is kept
+   * in `slideDir` (and how steep it is, in `slideDrop`), and she is not
+   * standing but sliding. Asked of what touches her within a few skins; a
+   * ceiling is not asked.
    */
   private wedged(up: Vector3): boolean {
-    let sx = 0;
-    let sy = 0;
-    let sz = 0;
-    let total = 0;
-    let held = false;
+    let count = 0;
+    const normals = this.wedgeNormals;
     this.physics.world.intersectionsWithShape(
       this.centre,
       this.rotation,
@@ -694,27 +728,46 @@ export class CharacterBody {
       (other) => {
         const contact = this.collider.contactCollider(other, this.rules.skin * 3);
         if (!contact) return true;
-        // `normal1` points out of her towards the other: it holds her the other way.
-        const nx = -contact.normal1.x;
-        const ny = -contact.normal1.y;
-        const nz = -contact.normal1.z;
-        const lean = nx * up.x + ny * up.y + nz * up.z;
-        if (lean < -HELD_UP) return true;
-        if (lean > HELD_UP) held = true;
-        const fx = nx - up.x * lean;
-        const fy = ny - up.y * lean;
-        const fz = nz - up.z * lean;
-        total += Math.hypot(fx, fy, fz);
-        sx += fx;
-        sy += fy;
-        sz += fz;
-        return true;
+        // `normal1` points out of her towards the other: it pushes her the other way.
+        const n = (normals[count] ??= new Vector3()).set(-contact.normal1.x, -contact.normal1.y, -contact.normal1.z);
+        if (n.dot(up) < -HELD_UP) return true;
+        count += 1;
+        return count < WEDGE_MAX_CONTACTS;
       },
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
       undefined,
       this.collider,
     );
-    return held && total > 1e-3 && Math.hypot(sx, sy, sz) < 0.5 * total;
+    let best = -1;
+    const clear = (d: Vector3): boolean => {
+      for (let k = 0; k < count; k += 1) if (d.dot(normals[k]!) < -WEDGE_CLEAR) return false;
+      return true;
+    };
+    const consider = (d: Vector3): void => {
+      const drop = -d.dot(up);
+      if (drop > best && clear(d)) {
+        best = drop;
+        this.slideDir.copy(d);
+      }
+    };
+    _way.copy(up).negate();
+    consider(_way);
+    for (let i = 0; i < count && best < 0.999; i += 1) {
+      const a = normals[i]!;
+      // Down along a's face.
+      _way.copy(up).negate().addScaledVector(a, a.dot(up));
+      if (_way.lengthSq() > 1e-9) consider(_way.normalize());
+      for (let j = i + 1; j < count; j += 1) {
+        // Down along the line where a and b meet.
+        _way.crossVectors(a, normals[j]!);
+        if (_way.lengthSq() < 1e-9) continue;
+        _way.normalize();
+        if (_way.dot(up) > 0) _way.negate();
+        consider(_way);
+      }
+    }
+    this.slideDrop = best;
+    return best < Math.sin((WEDGE_TOLERANCE_DEG * Math.PI) / 180);
   }
 
   /**
