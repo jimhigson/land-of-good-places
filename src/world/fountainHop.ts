@@ -45,18 +45,11 @@ const DT = 1 / 60;
 /** What a walk is: past the water's edge by this much, metres, either way. */
 const CROSSED = 0.3;
 
-export function measureFountainHop(
-  fountain: Fountain,
-  /** Whatever holds the park's physics world (`World`, or a harness's collision world). */
-  collision: { readonly physics: Physics },
-  /** The walk sampler (`HeadlessPark.sample`): unused — her body stands on what is drawn. Transitional (#891). */
-  _parkSample: (x: number, z: number, y: number) => number,
-): FountainHopClause[] {
+export function measureFountainHop(fountain: Fountain, physics: Physics): FountainHopClause[] {
   const clauses: FountainHopClause[] = [];
   const check = (ok: boolean, what: string): void => {
     clauses.push({ ok, what });
   };
-  const physics = collision.physics;
   physics.flush();
   const centre = fountain.centre;
   const rim = fountain.rimRadius;

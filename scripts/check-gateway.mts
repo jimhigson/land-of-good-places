@@ -76,6 +76,8 @@ import { isInGateArchSpan } from '../src/world/entrance/gateArch.ts';
 import { GATE_PROBE_INSET, GATE_PROBE_STEP, measureGatewayWalk } from '../src/world/entrance/gatewayWalk.ts';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
+import { floorUnderfoot } from './lib/floorUnderfoot.mts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { PARK_SEED_POOL } from '../src/world/parkSeedPool.ts';
 
@@ -94,6 +96,13 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
   physics.flush();
   const kid = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
   /**
+   * Where her feet are at `(x, z)`: the park's own floor, from the physics
+   * world (`floorUnderfoot`, the one owner — a railway bridge's deck is a solid,
+   * so `park.sample` finds the terrain under it, and a body stood there starts
+   * inside the ramp), the terrain's height where nothing is under the point.
+   */
+  const feetAt = (x: number, z: number): number => floorUnderfoot(park.world, x, z) ?? terrainHeight(x, z);
+  /**
    * Could she stand here: her body dropped onto the floor under (x, z) — the
    * ground, or something low enough to step onto — fits clear of every solid
    * (`Physics.standingSpot`, the one owner of that question). Asked at the
@@ -101,7 +110,7 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
    * y = 0. The crowd are not in the way: they move.
    */
   const standable = (x: number, z: number): boolean =>
-    physics.standingSpot(kid, x, park.sample(x, z, 0), z, 0, { people: false }) !== null;
+    physics.standingSpot(kid, x, feetAt(x, z), z, 0, { people: false }) !== null;
 
   const fouls: Foul[] = [];
   const foul = (what: string): void => fouls.push({ seed: PARK_SEED, what });
@@ -166,7 +175,7 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
   const masonryAt = (x: number, z: number): string[] => {
     const found: string[] = [];
     physics.world.intersectionsWithShape(
-      { x, y: park.sample(x, z, 0), z },
+      { x, y: feetAt(x, z), z },
       plumb,
       column,
       (c) => {

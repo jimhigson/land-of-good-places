@@ -142,8 +142,7 @@ function sweepThisSeed(): Finding[] {
     : result.pairs;
   const ranked = rankSeams(mine, {
     scene: park.scene,
-    collision: park.world.collision,
-    sample: park.sample,
+    physics: park.world.physics,
   });
   return ranked
     .map((seam) => ({

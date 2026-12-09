@@ -107,6 +107,7 @@ import { tapEscapeWithinOneFrame } from './lib/keys.mts';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 
 import { KEYBOARD_MOVE_BINDINGS } from '../src/core/input/actions.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
@@ -379,15 +380,15 @@ async function walkOnce(page: Page, code: string): Promise<{ metres: number; det
 
 /**
  * **The nearest spot to `from` with {@link SAVE_SPOT_CLEARANCE} of clear
- * ground round it** — asked of the built park's own collision, in rings out to
+ * ground round it** — asked of the built park's physics world (`Physics.groundClear`, a column of her height), in rings out to
  * 40 m — or null if there is none. See "Every press from the same, open spot"
  * in this file's header.
  */
 function clearHome(page: Page, from: Place): Promise<Place | null> {
   return page.evaluate(
-    ({ from, clearance }) => {
+    ({ from, clearance, height }) => {
       const game = (window as unknown as {
-        game?: { world: { collision: { isClearCircle(x: number, z: number, r: number): boolean } } };
+        game?: { world: { physics: { groundClear(x: number, z: number, radius: number, height: number): boolean } } };
       }).game;
       if (!game) return null;
       for (let ring = 0; ring <= 40; ring += 0.5) {
@@ -396,12 +397,12 @@ function clearHome(page: Page, from: Place): Promise<Place | null> {
           const bearing = (k / around) * Math.PI * 2;
           const x = from.x + Math.cos(bearing) * ring;
           const z = from.z + Math.sin(bearing) * ring;
-          if (game.world.collision.isClearCircle(x, z, clearance)) return { x, z };
+          if (game.world.physics.groundClear(x, z, clearance, height)) return { x, z };
         }
       }
       return null;
     },
-    { from, clearance: SAVE_SPOT_CLEARANCE },
+    { from, clearance: SAVE_SPOT_CLEARANCE, height: KID_HEIGHT },
   );
 }
 
@@ -722,22 +723,7 @@ await runCase('returning save', async (page) => {
   // for the eight walks below, which chain end to start and wander about 3.5 m.
   await page.goto(at('/spawn?pos=6,10'), { waitUntil: 'domcontentloaded' });
   await waitForGame(page, 240000);
-  const spot = await page.evaluate((clearance) => {
-    const game = (window as unknown as {
-      game?: { world: { collision: { isClearCircle(x: number, z: number, r: number): boolean } } };
-    }).game;
-    if (!game) return null;
-    for (let ring = 0; ring <= 40; ring += 0.5) {
-      const around = Math.max(1, Math.round(ring * 4));
-      for (let k = 0; k < around; k += 1) {
-        const bearing = (k / around) * Math.PI * 2;
-        const x = 6 + Math.cos(bearing) * ring;
-        const z = 10 + Math.sin(bearing) * ring;
-        if (game.world.collision.isClearCircle(x, z, clearance)) return { x, z };
-      }
-    }
-    return null;
-  }, SAVE_SPOT_CLEARANCE);
+  const spot = await clearHome(page, { x: 6, z: 10 });
   if (!spot) {
     fouls.push(`returning save: no point within 40 m of (6, 10) is clear for ${SAVE_SPOT_CLEARANCE} m, so there was nowhere to stand her`);
     return;

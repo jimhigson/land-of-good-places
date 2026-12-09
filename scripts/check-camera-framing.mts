@@ -766,20 +766,35 @@ async function standAt(page: Page, spot: { x: number; z: number }): Promise<stri
 /**
  * A spot near the park's middle from which a body can walk `length` metres
  * along screen direction (sx, sy) without meeting anything, asked of the built
- * park's own collision. Null if there is none, which is a foul by the caller:
+ * park's own physics world (`Physics.groundClear`: a column of a child's height, 1.2 m round, standing on the ground). Null if there is none, which is a foul by the caller:
  * a direction never walked is a direction never measured.
  */
+/** How far a runway keeps from every building's way out, metres: past its walk-in trigger, with a body's width to spare. */
+const DOOR_CLEARANCE = 8;
+
 function runway(page: Page, sx: number, sy: number, length: number): Promise<{ x: number; z: number } | null> {
   return page.evaluate(
-    ({ sx, sy, length }) => {
+    ({ sx, sy, length, height, doorClearance }) => {
       const g = (window as any).game;
       const f = g.camera.forward;
       const r = g.camera.right;
       const n = Math.hypot(sx, sy);
       const dx = (r.x * sx + f.x * sy) / n;
       const dz = (r.z * sx + f.z * sy) / n;
+      // A door is something she meets: walk into one and she is taken indoors,
+      // a change of space, not a walk. Doors are not solid (she walks through
+      // them), so the solids do not keep a runway off one — the building's
+      // own way out does, from its own owner.
+      const doors = g.world.leavableBuildings
+        .map((each: { building: { wayOut(): { x: number; z: number } | null } }) => each.building.wayOut())
+        .filter((out: { x: number; z: number } | null) => out !== null) as { x: number; z: number }[];
       const clear = (x: number, z: number): boolean => {
-        for (let s = 0; s <= length; s += 0.5) if (!g.world.collision.isClearCircle(x + dx * s, z + dz * s, 1.2)) return false;
+        for (let s = 0; s <= length; s += 0.5) {
+          const px = x + dx * s;
+          const pz = z + dz * s;
+          if (!g.world.physics.groundClear(px, pz, 1.2, height)) return false;
+          if (doors.some((door) => Math.hypot(door.x - px, door.z - pz) < doorClearance)) return false;
+        }
         return true;
       };
       for (let ring = 0; ring <= 80; ring += 2) {
@@ -791,7 +806,7 @@ function runway(page: Page, sx: number, sy: number, length: number): Promise<{ x
       }
       return null;
     },
-    { sx, sy, length },
+    { sx, sy, length, height: KID_HEIGHT, doorClearance: DOOR_CLEARANCE },
   );
 }
 

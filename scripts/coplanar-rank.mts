@@ -23,18 +23,29 @@
  * the whole interior unoccluded. The spaces are hundreds of metres apart, so
  * nothing in one can shadow anything in another.
  *
- * ## "How close can she get" is asked of the collision world, not of a rule
+ * ## "How close can she get" is asked of the physics world, not of a rule
  *
  * The distance is to the nearest place a **player-sized** body could actually
- * stand — `CollisionWorld.isClearCircle` at her own `PLAYER_RADIUS`, on ground
- * the game's own `WalkSurfaces` sampler offers her. Not to the nearest path,
+ * stand — `Physics.restsAt` for her own body (`PLAYER_RADIUS`, `KID_HEIGHT`),
+ * on the floor `Physics.groundBelow` finds under the point, a step over the
+ * seam. A solid she can step up onto is somewhere to stand, as it is in the
+ * game. Not to the nearest path,
  * not to the nearest waypoint: a seam behind a locked door and a seam at the
  * front step read identically to those, and differently to this.
  */
 import { Raycaster, Vector3, type Object3D } from 'three';
-import { CAMERA_DISTANCE, PLAYER_RADIUS } from '../src/core/constants.ts';
-import type { CollisionWorld } from '../src/world/Collision.ts';
+import { BUILDING_STEP_UP, CAMERA_DISTANCE, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
+import type { BodyShape, Physics } from '../src/physics/Physics.ts';
 import { EYE_DIRECTION, type CoplanarPair } from './coplanar-sweep.mts';
+
+/** Her size, as `Player` makes her body: the child whose standing place is asked for. */
+const HER: BodyShape = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
+/** The spot she would stand on, as a point, to take its straight-line distance from the seam. */
+const _spot = new Vector3();
+/** How far down from a step over a ring point the floor she would stand on is looked for, metres. */
+const FLOOR_LOOK = 60;
 
 /** A seam, plus what decides where it comes in the queue. */
 export interface RankedSeam extends CoplanarPair {
@@ -66,9 +77,8 @@ const RAY_LIFT = 1e-4;
 
 export interface RankInputs {
   readonly scene: Object3D;
-  readonly collision: CollisionWorld;
-  /** `WalkSurfaces.sample(x, z, y)` — the ground under a point, as she meets it. */
-  readonly sample: (x: number, z: number, y: number) => number;
+  /** The park's physics world: what a child can stand on, and where her body fits. */
+  readonly physics: Physics;
 }
 
 /**
@@ -152,9 +162,14 @@ function nearestStandingSpot(at: Vector3, world: RankInputs): number {
       const angle = (bearing / 16) * Math.PI * 2;
       const x = at.x + Math.cos(angle) * radius;
       const z = at.z + Math.sin(angle) * radius;
-      if (!world.collision.isClearCircle(x, z, PLAYER_RADIUS)) continue;
-      const y = world.sample(x, z, at.y);
-      const distance = Math.hypot(x - at.x, y - at.y, z - at.z);
+      // The floor she would stand on at that point, looked for straight down
+      // from a step over the seam's height (the highest she could reach from
+      // it), and then whether her body rests there touching nothing.
+      const floor = world.physics.groundBelow(x, at.y + BUILDING_STEP_UP, z, FLOOR_LOOK, { people: false });
+      if (floor === null) continue;
+      const spot = world.physics.restsAt(HER, x, floor.y, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
+      if (spot === null) continue;
+      const distance = _spot.set(spot.x, spot.y, spot.z).distanceTo(at);
       if (distance < best) best = distance;
     }
     if (best < OUT_OF_REACH) return best;
