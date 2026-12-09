@@ -1576,8 +1576,15 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
         shared += 1;
         continue;
       }
-      points += 1;
       const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
+      // A piece standing on this one that nobody can stand on (a lamp, its crown a finial's point,
+      // so it is no `standable` and covers no footprint above) is met first by a foot put down over
+      // it: left to it, as a standable lamp would be.
+      if (!isOwnSolid(standable.what, under.what) && under.top >= standable.top - FEET_TOLERANCE && library.footprints.some((f) => f.what === under.what && !standables.some((other) => other.what === f.what))) {
+        shared += 1;
+        continue;
+      }
+      points += 1;
       if (!isOwnSolid(standable.what, under.what) || under.top > standable.top + FEET_TOLERANCE) {
         missed += 1;
         if (firstMiss.length < 6) firstMiss.push(`${standable.what} at (${u.toFixed(2)}, ${v.toFixed(2)}): landed at ${under.top.toFixed(3)} on '${under.what}', its top is ${standable.top.toFixed(3)}`);
