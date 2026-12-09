@@ -183,3 +183,9 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   the ride never finished -- the tail is unmeasured. Report only.
 - build E 15:2x: `LGP_LANES=2 pnpm run build:parks` (no --force: validate all 16, solve the rejected),
   PID 75058, log scratchpad/buildE.log. Source 71ed6cac7ef6. Do not edit src/scripts/test during it.
+- build E: validated 16 -> accepted 0 (r3), 3 (r0), 5 (r20), 14 (r4); rejected the rest (layout: ball-pit doormat
+  paving, lamps in chute, slide exits). Solved seed 1 -> r2 accepted. DIED on seed 2 r4: castle-towers door march
+  threw (chute 1.3 m over the door's line). Fixed 61762849 (both marches start at the outermost standable point;
+  none on the door line = decision, not void). parks 0+1 committed d09c5186.
+- build F 15:5x: `LGP_LANES=2 LGP_SEEDS=11,13,9,12,10,2,4,6,7,8,15 build:parks --force`, log scratchpad/buildF.log.
+  After: validate:parks --fresh (all 16; 0,1,3,5,14 were validated before 61762849), test:procgen --maxWorkers=2.
