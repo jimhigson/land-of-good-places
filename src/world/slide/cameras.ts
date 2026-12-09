@@ -370,14 +370,14 @@ export interface SlideShot {
  * her head and shows. So the end-on view is counted twice over from the head
  * end, by how far along her from that end it looks.
  */
-function apparentBodyExtent(eye: Vector3, at: Vector3, bodyAxis: Vector3): number {
+function apparentBodyExtent(eye: Vector3, at: Vector3, bodyAxis: Vector3): { extent: number; along: number } {
   const toRider = at.clone().sub(eye);
   const distance = toRider.length();
-  if (distance < 1e-4) return 0;
+  if (distance < 1e-4) return { extent: 0, along: 0 };
   const along = toRider.divideScalar(distance).dot(bodyAxis);
   const sin = Math.sqrt(Math.max(0, 1 - along * along));
   const behindHead = along < 0 ? 1 + along : 1;
-  return (sin * behindHead) / distance;
+  return { extent: (sin * behindHead) / distance, along };
 }
 
 /**
@@ -406,6 +406,84 @@ function riderAxisAt(tangent: Vector3, up: Vector3, target: Vector3): Vector3 {
     .multiplyScalar(Math.cos(lean))
     .addScaledVector(tangent, -Math.sin(lean))
     .normalize();
+}
+
+/**
+ * One moment of a beat as an eye is judged against it: where she is, every way
+ * she may be lying there, and every place across the trough she may be.
+ */
+export interface RiderMoment {
+  /** The middle of the trough at this moment — the chute's own `frame.position`. */
+  readonly at: Vector3;
+  /** Which way she lies, feet to head: straight, and turned {@link TURNS_IN_TROUGH} either way. */
+  readonly axes: readonly Vector3[];
+  /**
+   * Everywhere across the trough she can be: its middle and as far up either
+   * side as she can ride ({@link RIDES_ACROSS}), each as high off the floor as
+   * the middle is — what the sight lines are asked about.
+   */
+  readonly anywhere: readonly Vector3[];
+}
+
+/**
+ * **Where she will be, and which way she will be lying, across a beat** —
+ * `samples + 1` moments, evenly spaced from `from` to `to` of the arc.
+ *
+ * The one description of "the rider a trackside eye has to show", so the
+ * placement search ({@link placeTracksideEye}) and whatever measures its result
+ * ({@link worstBodyExtent}, from `test/procgen/parkFacts.ts`) are asking about
+ * the same body in the same places. They were not once: the placer judged her
+ * by the worst of her lying straight and turned 30° either way, riding anywhere
+ * across the trough, from behind her head counted as hiding her body, and the
+ * check measured her straight down the middle — so the check rejected eyes the
+ * placer had found best, on fifteen of sixteen parks.
+ */
+export function ridersAcross(curve: RideCurve, from: number, to: number, samples: number): RiderMoment[] {
+  const riders: RiderMoment[] = [];
+  const middleFloor = troughFloorAt(0);
+  for (let i = 0; i <= samples; i += 1) {
+    const t = from + ((to - from) * i) / samples;
+    const frame = curve.frameAt(t);
+    const at = frame.position.clone();
+    riders.push({
+      at,
+      axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
+        riderAxisAt(frame.tangent, frame.up, new Vector3()).applyAxisAngle(frame.up, turn),
+      ),
+      anywhere: [
+        at,
+        ...[-RIDES_ACROSS, RIDES_ACROSS].map((across) =>
+          at
+            .clone()
+            .addScaledVector(frame.right, across)
+            .addScaledVector(frame.up, troughFloorAt(across) - middleFloor),
+        ),
+      ],
+    });
+  }
+  return riders;
+}
+
+/**
+ * **The least of her this eye can show across `riders`** — the worst
+ * {@link apparentBodyExtent} over every moment and every way she may lie there.
+ * This is the score the placement search ranks candidates by, and the number
+ * `theSlideTracksideCamerasCanSeeTheRide` holds against its floor: one function,
+ * so the two cannot come to disagree about what "shows her" means.
+ *
+ * `along` is the signed `cos` between the sight line and her body axis at that
+ * worst moment (1 looking down her from her feet, -1 from beyond her head), so
+ * a complaint can say which way a beat went wrong.
+ */
+export function worstBodyExtent(eye: Vector3, riders: readonly RiderMoment[]): { extent: number; along: number } {
+  let worst = { extent: Infinity, along: 0 };
+  for (const rider of riders) {
+    for (const axis of rider.axes) {
+      const seen = apparentBodyExtent(eye, rider.at, axis);
+      if (seen.extent < worst.extent) worst = seen;
+    }
+  }
+  return worst;
 }
 
 /**
@@ -544,28 +622,7 @@ function placeTracksideEye(
 ): PlacedEye {
   // Where she will be, and which way she will be lying, across the beat — one
   // sweep, reused by every candidate.
-  //
-  // And everywhere across the trough she can be there, for the sight lines:
-  // its middle and as far up either side as she can ride, each as high off
-  // the floor as the middle is.
-  const riders: { at: Vector3; axes: Vector3[]; anywhere: Vector3[] }[] = [];
-  const middleFloor = troughFloorAt(0);
-  for (let i = 0; i <= BEAT_SAMPLES; i += 1) {
-    const t = from + ((to - from) * i) / BEAT_SAMPLES;
-    const frame = curve.frameAt(t);
-    const at = frame.position.clone();
-    riders.push({
-      at,
-      axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
-        riderAxisAt(frame.tangent, frame.up, new Vector3()).applyAxisAngle(frame.up, turn),
-      ),
-      anywhere: [at, ...[-RIDES_ACROSS, RIDES_ACROSS].map((across) =>
-        at.clone()
-          .addScaledVector(frame.right, across)
-          .addScaledVector(frame.up, troughFloorAt(across) - middleFloor),
-      )],
-    });
-  }
+  const riders = ridersAcross(curve, from, to, BEAT_SAMPLES);
   // How long she takes between two of those samples, in seconds — what turns
   // an angle between two sight lines into a rate the eye can feel.
   const sampleSeconds = ((to - from) * curve.length) / speed / BEAT_SAMPLES;
@@ -619,13 +676,7 @@ function placeTracksideEye(
             .clone()
             .addScaledVector(right, side * standoff * cosE)
             .addScaledVector(up, standoff * sinE);
-          let score = Infinity;
-          for (const rider of riders) {
-            for (const axis of rider.axes) {
-              const extent = apparentBodyExtent(eye, rider.at, axis);
-              if (extent < score) score = extent;
-            }
-          }
+          const score = worstBodyExtent(eye, riders).extent;
           const pan = panAxisFor(eye, riders, sampleSeconds);
           candidates.push({ eye, covers, up: pan.up, roll: pan.worstRoll, score });
         }

@@ -628,7 +628,9 @@ export function describeValidation(v: ParkValidation): string {
   const clauses = v.failures.map((f) => `${f.measure} x${f.count}: ${(f.first[0] ?? '').split('\n').join(' ').slice(0, 300)}`);
   return (
     `seed ${v.seed} REJECTED by ${clauses[0] ?? '(no clause named)'}` +
-    (clauses.length > 1 ? ` [and ${clauses.length - 1} more: ${clauses.slice(1).map((c) => c.split(':')[0]).join(', ')}]` : '') +
+    // The names come from the failures, not from cutting the sentence at its first colon: a measure called
+    // `check:park rail.walkable` was shown as `check`, twice, on a rejected park that had two different ones.
+    (clauses.length > 1 ? ` [and ${clauses.length - 1} more: ${v.failures.slice(1).map((f) => `${f.measure} x${f.count}`).join(', ')}]` : '') +
     ` (${v.seconds.toFixed(0)} s). This source no longer accepts the checked-in park. If you meant to change park geometry, a footprint or a ` +
     `measure, run \`${fixCommand(v.seed)}\` (it re-solves only this seed) and commit ${PREBUILT_PARKS_OUT}/${v.seed}.json and ` +
     `${PREBUILT_PARKS_OUT}/${PREBUILT_PARKS_MANIFEST} with your change. If you did not, your change broke the park.`

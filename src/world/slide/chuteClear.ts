@@ -114,6 +114,8 @@ export function solidsInChute(physics: Physics, slide: SlideRide, step = 0.25, p
     slide.frameAt(s / slide.length, frame);
     frame.orientation(turn);
     centre.copy(frame.position).addScaledVector(frame.up, floor + 0.02 + halfUp);
+    // **Past sensors**: a closure (the railway's corridor, the ferris deck) is ground a route keeps off, not a
+    // thing that stands, and its column runs 30 m up — so a chute crossing high over the line was "in" it (seed 1).
     physics.world.intersectionsWithShape(centre, turn, slice, (c) => {
       const info = physics.infoOf(c);
       const what = info?.what ?? '(unlabelled)';
@@ -123,7 +125,7 @@ export function solidsInChute(physics: Physics, slide: SlideRide, step = 0.25, p
       if (seen) seen.to = s;
       else found.set(c.handle, { owner: info?.owner ?? '(unknown)', what, from: s, to: s, at: centre.clone() });
       return true;
-    });
+    }, R.QueryFilterFlags.EXCLUDE_SENSORS);
   }
   return [...found.values()];
 }
