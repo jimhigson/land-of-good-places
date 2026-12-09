@@ -140,7 +140,6 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
-import { groundNear } from '../src/world/building/ground.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
 import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
@@ -821,7 +820,11 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         // this point: then she may be walked to its stand spot, by the door.
         // Either way she ends at the building's door; an attraction anywhere
         // else (behind the building, under the tip of its picture) is not it.
-        const attraction = g.attractionNear(p.x, groundNear(g.world.physics, p.x, p.z, g.player.position.y), p.z) !== null;
+        // The ground there as the MAP reads it (`ParkMap.floorAt`, the one owner: the physics world's floor under the tap from a
+        // step over the terrain): this ran `groundNear` — a node-side import — inside `page.evaluate`, a ReferenceError in the browser
+        // that failed every park tap, and then her own `groundSampler`, which is the terrain's height, not the map's: it asked the hotel's
+        // whole-tower entrance at the wrong height on 3 of 8 taps along its picture's top and called them 'not an attraction' (9 Dec 2026, seed 5).
+        const attraction = g.attractionNear(p.x, g.parkMap.floorAt(p.x, p.z, g.player.position.y), p.z) !== null;
         g.parkMap.openMap();
         const tap = w.__tapPoint(p);
         const target = g.tapNavigator.target;
