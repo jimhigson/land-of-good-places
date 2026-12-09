@@ -24,8 +24,9 @@
  * gap you cannot walk into you may still be able to tunnel into on a
  * stuttering frame.
  *
- * Every bearing but the doorway's own cone must be stopped outside the shell
- * unless it came in **through the doorway** — judged by where the march crossed
+ * Every bearing but the doorway's own cone must be stopped outside the tower's
+ * middle crystal (`towerCoreRadius`, read off the drawn solid) unless it came in
+ * **through the doorway** — judged by where the march crossed
  * the facade plane, not where it ended. On seed 10 two posts and the jamb's end
  * cap steer the 22.5° marches round into the door; the old end-point test read
  * that as a hole 5.97 m from the centre, when the shell was closed all along.
@@ -39,11 +40,47 @@
  * the tower. It also trips the reach guard ("only 25 of 64 marches reached the
  * shell"), because a body that walks straight through a wall never stops
  * against it.
+ *
+ * **Restated on Rapier (#891).** The 6.65 m "shell" was the old engine's
+ * undrawn octagon; the crystals as drawn stand inside it (she is stopped
+ * 2.9–6.4 m from the middle depending on the bearing, and every one of those
+ * stops is against a drawn crystal), so "inside the shell" read 28 marches of
+ * a perfectly solid tower as holes. A hole is now a march that gets nearer the
+ * axis than the nearest drawn vertex at her height. The control, run every
+ * time, switches the tower's solid off and must put marches inside.
  */
+import type { Collider } from '@dimforge/rapier3d-compat';
 import type { HeadlessPark } from '../park-harness.mts';
 import { PLAYER_LONGEST_STEP } from '../../src/core/constants.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { terrainHeight } from '../../src/world/terrain.ts';
 import { Walker } from './bodyProbe.mts';
+
+/**
+ * **How far from the tower's axis the drawn crystals come, at her height**,
+ * read off the physics solid's own vertices: the nearest any vertex between a
+ * metre under her feet and the top of her head comes to the axis, in plan.
+ *
+ * This is what "inside the tower" is measured against, and it is *not* the
+ * 6.65 m `TOWER_FACADE_ALONG`: that was the radius of the old engine's undrawn
+ * octagon, and the crystals as drawn stand well inside it (the back of the
+ * tower is stopped 3.9 m from its middle, the front's lobby wall at 6.4). A
+ * body that has come nearer the axis than the nearest drawn vertex at her
+ * height is inside the middle crystal, and nothing but a hole got her there.
+ */
+export function towerCoreRadius(towerSolids: readonly Collider[], x: number, z: number, groundY: number): number {
+  let core = Infinity;
+  for (const c of towerSolids) {
+    const vertices = (c.shape as { vertices?: Float32Array }).vertices;
+    if (!vertices) continue;
+    for (let i = 0; i < vertices.length; i += 3) {
+      const y = vertices[i + 1]!;
+      if (y < groundY - 1 || y > groundY + KID_HEIGHT) continue;
+      core = Math.min(core, Math.hypot(vertices[i]! - x, vertices[i + 2]! - z));
+    }
+  }
+  return core;
+}
 
 export interface HotelTowerFindings {
   /** The shell let a body in off the doorway — code. */
@@ -129,53 +166,97 @@ export async function hotelTowerFindings(park: Pick<HeadlessPark, 'world'>): Pro
   };
 
   const BEARINGS = 32;
-  let reachedShell = 0;
-  let doorwaysIn = 0;
-  /** Off-axis marches scenery steered in through the door — not holes, but said aloud. */
-  let turnedInByDoor = 0;
-  for (let i = 0; i < BEARINGS; i += 1) {
-    const bearing = facadeYaw + (i / BEARINGS) * Math.PI * 2;
-    // Signed angle off the door's axis, wrapped into (−π, π].
-    const offAxis = Math.abs(
-      Math.atan2(Math.sin(bearing - facadeYaw), Math.cos(bearing - facadeYaw)),
-    );
-    for (const step of [0.05, PLAYER_LONGEST_STEP]) {
-      const { closest, closestNotByDoor, byDoor } = marchIn(bearing, step);
-      if (closest < facade + 1.2) reachedShell += 1;
-      if (offAxis > doorCone) {
-        if (byDoor && closest < facade) turnedInByDoor += 1;
-        if (closestNotByDoor < facade) {
-          code.push(
-            `the hotel tower is not solid ${((offAxis * 180) / Math.PI).toFixed(0)}° off its ` +
-              `doorway: a player-sized body marched at it in ${step.toFixed(2)} m steps got to ` +
-              `${closestNotByDoor.toFixed(2)} m from the centre, inside the ${facade.toFixed(2)} m shell, ` +
-              `without coming through the doorway ` +
-              `(world/hotel/Hotel.ts, the 'hotel tower' solid)`,
-          );
+  // The tower's solid, and the radius inside which she is in the middle crystal.
+  const towerSolids: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.what === 'hotel tower') towerSolids.push(c);
+  });
+  if (towerSolids.length === 0) code.push("the hotel has no 'hotel tower' solid at all (world/hotel/Hotel.ts)");
+  const core = towerCoreRadius(towerSolids, plot.x, plot.z, terrainHeight(plot.x, plot.z));
+  if (!Number.isFinite(core)) {
+    code.push("ASSERTS NOTHING: no drawn vertex of the 'hotel tower' solid lies at her height, so there is no core to be inside");
+  }
+
+  interface Findings {
+    reachedShell: number;
+    doorwaysIn: number;
+    turnedInByDoor: number;
+    /** Marches off the doorway that got inside the core without the door. */
+    inside: { readonly offAxis: number; readonly step: number; readonly closest: number }[];
+    /** The nearest any off-door march got to the axis. */
+    nearest: number;
+  }
+  const marchAll = (): Findings => {
+    const out: Findings = { reachedShell: 0, doorwaysIn: 0, turnedInByDoor: 0, inside: [], nearest: Infinity };
+    for (let i = 0; i < BEARINGS; i += 1) {
+      const bearing = facadeYaw + (i / BEARINGS) * Math.PI * 2;
+      // Signed angle off the door's axis, wrapped into (−π, π].
+      const offAxis = Math.abs(Math.atan2(Math.sin(bearing - facadeYaw), Math.cos(bearing - facadeYaw)));
+      for (const step of [0.05, PLAYER_LONGEST_STEP]) {
+        const { closest, closestNotByDoor, byDoor } = marchIn(bearing, step);
+        if (closest < facade + 1.2) out.reachedShell += 1;
+        if (offAxis > doorCone) {
+          if (byDoor && closest < facade) out.turnedInByDoor += 1;
+          out.nearest = Math.min(out.nearest, closestNotByDoor);
+          if (closestNotByDoor < core) out.inside.push({ offAxis, step, closest: closestNotByDoor });
+        } else if (closest < facade) {
+          out.doorwaysIn += 1;
         }
-      } else if (closest < facade) {
-        doorwaysIn += 1;
       }
     }
+    return out;
+  };
+
+  const real = marchAll();
+  for (const { offAxis, step, closest } of real.inside) {
+    code.push(
+      `the hotel tower is not solid ${((offAxis * 180) / Math.PI).toFixed(0)}° off its ` +
+        `doorway: a player-sized body marched at it in ${step.toFixed(2)} m steps got to ` +
+        `${closest.toFixed(2)} m from the axis, inside its ${core.toFixed(2)} m middle crystal ` +
+        `(the nearest any drawn vertex comes at her height), without coming through the doorway ` +
+        `(world/hotel/Hotel.ts, the 'hotel tower' solid)`,
+    );
   }
-  if (doorwaysIn === 0) {
+  if (real.doorwaysIn === 0) {
     decisions.push(
       'no bearing inside the tower doorwaylets a child in at all — the front door is walled up',
     );
   }
-  if (turnedInByDoor > 0) {
+  if (real.turnedInByDoor > 0) {
     notes.push(
-      `  note: ${turnedInByDoor} off-doorway march(es) at the hotel tower were steered in through ` +
+      `  note: ${real.turnedInByDoor} off-doorway march(es) at the hotel tower were steered in through ` +
         `the doorway by scenery in front of it — counted as the door, not a hole\n`,
     );
   }
   // Green must mean "measured", not "never got near it".
-  if (reachedShell < BEARINGS) {
+  if (real.reachedShell < BEARINGS) {
     decisions.push(
-      `only ${reachedShell} of ${BEARINGS * 2} marches at the hotel tower reached its shell at ` +
+      `only ${real.reachedShell} of ${BEARINGS * 2} marches at the hotel tower reached its shell at ` +
         `all — the rest were stopped by other scenery, so this probe is not measuring the tower`,
     );
   }
+
+  // **The control**: the same marches with the tower's solid switched off must
+  // get inside the core, or "stopped outside it" proves nothing about the solid.
+  for (const c of towerSolids) c.setEnabled(false);
+  physics.stepWorld();
+  let control: Findings;
+  try {
+    control = marchAll();
+  } finally {
+    for (const c of towerSolids) c.setEnabled(true);
+    physics.stepWorld();
+  }
+  if (control.inside.length === 0) {
+    code.push(
+      `CONTROL FAILED: with the tower's solid off, no off-doorway march got inside its ${core.toFixed(2)} m core ` +
+        `(nearest ${control.nearest.toFixed(2)} m) — this probe cannot see a missing tower`,
+    );
+  }
+  notes.push(
+    `  hotel tower: ${real.inside.length} off-doorway march(es) inside the ${core.toFixed(2)} m core; ` +
+      `nearest off the door ${real.nearest.toFixed(2)} m; control (tower off): ${control.inside.length} inside, nearest ${control.nearest.toFixed(2)} m\n`,
+  );
   } finally {
     walker.dispose();
   }

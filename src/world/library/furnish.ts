@@ -732,6 +732,13 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     return body;
   };
 
+  /** Everything drawn for a piece — body and glowing parts alike — not just the body mesh `place` returns. */
+  const wholeAsDrawn = (piece: FurnitureSpec): Object3D => {
+    const group = pieces.get(piece.id);
+    if (!group) throw new Error(`Library: '${piece.id}' was not placed, so there is nothing drawn to make solid`);
+    return group;
+  };
+
   let cushion = 0;
   for (const piece of LIBRARY_FURNITURE) {
     switch (piece.kind) {
@@ -761,17 +768,21 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
       }
       case 'floorLamp': {
         const lamp = createLibraryFloorLamp();
-        const drawn = place(piece, lamp.root, 0, lamp);
+        place(piece, lamp.root, 0, lamp);
         const size = libraryFloorLampSize();
         props.disc(piece.id, piece.at.x, piece.at.z, size.radius, size.height, size.topHalf);
-        props.drawn(piece.id, drawn, 'hull');
+        // The whole lamp as drawn — its shade is a glowing mesh the bake keeps apart from the
+        // body (`bakeModel`), so the body alone is a stem and a foot with the shade walk-through.
+        props.drawn(piece.id, wholeAsDrawn(piece), 'hull');
         break;
       }
       case 'readingLamp': {
         const lamp = createLibraryReadingLamp();
         const base = standsOn(piece);
-        const drawn = place(piece, lamp.root, base, lamp);
-        props.drawn(piece.id, drawn, 'hull');
+        place(piece, lamp.root, base, lamp);
+        // The whole lamp as drawn, shade included (see the floor lamp): measured on the built park, the
+        // body alone is 0.10 m round at the height the drawn shade is 0.28 m round.
+        props.drawn(piece.id, wholeAsDrawn(piece), 'hull');
         // Solid like everything drawn: a jump onto the desk, or over a side
         // table, meets the lamp on it. Its crown is its finial's point, so
         // nothing lands on it (its measured top width, `topHalf`).
