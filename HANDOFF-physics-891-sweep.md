@@ -45,3 +45,26 @@ Runtime is unaffected on the checked-in parks (the bridge search does not run wh
 
 ## Left as history, on purpose
 `HANDOFF-*.md` (45 files), `docs/library-build/*` (archived agent prompts and chapter-book drafts) still contain the old names.
+
+## Targeted checks, seed 5 (`LGP_SEED=5`), base d87cfdbf vs this branch (exit codes; verdict lines)
+Identical exit and clause counts: hop-clearance 1/1, radial-hop 1/1, walk-metric 0/0, deck-fallthrough 1/1,
+wall-tunnelling 0/0, walk-reach 1/1, exhibit-camera 0/0, rail-race 0/0, exits 1/1 (12 problems both), solids 1/1 (14 clauses),
+solids-park 1/1 (13), reptile-house 1/1 (10), library 1/1 (49), labels 0/0, tap-dash 1/1, nav-routes 0/0, nav-frame 1/1
+(see below), undrawn-still 0/0, park 0/0, map-indoors 1/1 (needs a served game on :5173; not run, as at base).
+Differences, each explained:
+- collider-fit 1 -> 0. At base the gate measured **0 solids on all 16 parks** and failed on 51 loose entries; it now
+  measures ~3,400 a park and holds a baseline re-taken from them (142 keys). Controls on seed 5 (single park, so its
+  unmutated 5 are median-vs-16-park-baseline noise): MUTATE=shift 106, tilt 72, lift 11, shift-one sees the crate 0.150 m.
+- hotel 1/1, 15 -> 14 problems. At base probe 31's CONTROL FAILED in 6 rooms (it read the castle's sampler, which has never held
+  the hotel); with `groundNear` the control passes and the probe reports 5 rooms with floor the router cannot reach from the
+  door (breakfast 28 cells, corridor 106, garden 173, ocean 58, suite 75). A finding for the nav agent, not a regression.
+- exits 12/12 but a different set (e.g. base: lobby chair, garden painting; now: library next-day pets, train get-off 1.16 m,
+  suite arrival 1.07 m). Deterministic (two runs identical modulo timing). Cause: the crowd's ground sampler is now the
+  physics world's, a few mm off the old analytic ramp at the castle landing; the crowd matches base for 66 s of play and
+  then diverges, and the check is chaotic downstream. solids-park's train clause moves the same way (0.03 -> 0.01 m).
+- walk-reach 1/1: base crashed building a NavGrid from a `CollisionWorld`; now it gets further and crashes in the
+  nav-vs-physics clause, which reads NavGrid fields (`blocked`, `hopBand`, `stepAdmits`) that no longer exist. Nav agent's.
+- nav-frame is load-sensitive (it times a scheduler in wall-clock): 1 red line in 6 quiet runs on base and here alike,
+  3 red lines in one run beside other heavy processes.
+- hop-clearance / radial-hop / deck-fallthrough: same output line for line except wording and a timing.
+- Not run: `test:procgen`, `check` (yours).
