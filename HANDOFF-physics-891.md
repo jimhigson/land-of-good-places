@@ -252,6 +252,23 @@ unused; `check:flat-primitives` exits 1 on 37 hits across agents' files.
   reworded.
 - Merged so far: probes (98490b78), checks (aab62ea2); leash fix b9a31055.
 
+**After nav + body land — one Sonnet round on what is still red** (merged:
+procgen 4637e3f1, roomchecks 46286fd1):
+- check:library 56 red lines, roomchecks' own unfinished restatements:
+  armchair edges 0.107–0.114 vs 0.071; story-chair footprint box vs mesh;
+  west-wall flier 3 cm; facade cella 0.347 / portico 0.295 / plinth 0.074;
+  dragon and cat marches; stick walk 0.031 vs 0.03; climbs + landing clauses
+  have no red run yet. Real: cell (15.00, −10.25) unreachable; aisle 'north'
+  blocked at (1.5, −7.4) by cushion-1 (body bug 2?).
+- check:hotel 10 (9 NavGrid/pets, 1 probe 33); probes 31/33 read the old
+  sampler + playerNavGrid — blind until NavGrid is ported.
+- check:doorframes: 6 of 156 castle jumps — frameless apex 1.40–1.45 m vs
+  1.28 (edge ride).
+- check:flat-primitives: 29 hits in files nobody owns now.
+- Finding for Jim, with the castle question: from a 0.4 m planter on the
+  hotel landing's edge she steps onto the 0.9 m balustrade and off the
+  landing (reported on stderr, not failed, per the climb ruling).
+
 **Then (mine)**: merge each as it reports; delete Collision.ts, surfaces.ts,
 stepReach, floors, standing.ts remnant, gravity.ts if unused; docs
 (ARCHITECTURE.md, CLAUDE.md collider rules, slide docs) — a Sonnet job once
