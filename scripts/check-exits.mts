@@ -860,6 +860,11 @@ function insideAnything(physics: Physics, feet: { readonly x: number; readonly y
   const lift = 2 * SKIN;
   return !physics.standsClear(INSIDE, feet.x + _insideUp.x * lift, feet.y + _insideUp.y * lift, feet.z + _insideUp.z * lift, { people: false });
 }
+/** `EXITS_TRACE=x,z[,heading index]` — every frame of the walk-outs that start within 0.3 m of (x, z), on stderr (a question, never in the chain). */
+const TRACE = process.env['EXITS_TRACE'] ? process.env['EXITS_TRACE'].split(',').map(Number) : null;
+const traceLines: string[] = [];
+let traced = false;
+let traceAfter = 0;
 function walkOut(who: Player, physics: Physics, x: number, y: number, z: number, enough = Infinity, alongside?: (context: never) => void): WalkOut {
   const body = bodyOf(who);
   let farthest = 0;
@@ -887,6 +892,22 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         if (t > 0) largestFrame = Math.max(largestFrame, Math.hypot(who.position.x - px, who.position.z - pz));
         farthest = Math.max(farthest, Math.hypot(who.position.x - x, who.position.z - z));
         const feet = body.feet;
+        if (TRACE) {
+          traceLines.push(
+            `TRACE t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${x.toFixed(2)}, ${z.toFixed(2)}): from (${px.toFixed(3)}, ${pz.toFixed(3)}) to (${feet.x.toFixed(3)}, ${feet.y.toFixed(3)}, ${feet.z.toFixed(3)}) ` +
+              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) ` +
+              `inside ${insideAnything(physics, feet)}; round her: ${around(physics, feet, 0.05, body)}`,
+          );
+          if (traceLines.length > 12) traceLines.shift();
+          if (traceAfter > 0) {
+            console.error(traceLines[traceLines.length - 1]);
+            traceAfter -= 1;
+          } else if (!traced && insideAnything(physics, feet) && Math.hypot(feet.x - TRACE[0]!, feet.z - TRACE[1]!) < 1) {
+            traced = true;
+            for (const line of traceLines) console.error(line);
+            traceAfter = 4;
+          }
+        }
         if (insideAnything(physics, feet)) {
           inside += 1;
           firstInside ||= `(${feet.x.toFixed(2)}, ${feet.y.toFixed(2)}, ${feet.z.toFixed(2)}) heading ${k * 45}°${jumping ? ', jumping' : ''}, in ${around(physics, feet, -SKIN, body)}`;

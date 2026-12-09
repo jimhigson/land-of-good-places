@@ -136,6 +136,23 @@ export class CrowdBody {
   }
 
   /**
+   * **Put down where it fits, or nowhere**: at the floor it fits on nearest
+   * `(x, y, z)` within `reach`, clear of everybody — or, when there is none,
+   * left as it was and `null`. ({@link putDown} stands it on the point itself
+   * then, inside whoever is there: three companions put down that way inside
+   * her in a 1.0 m niche shoved her 0.7-1.3 m in a frame, #891.)
+   */
+  putDownIfRoom(x: number, y: number, z: number, reach = 1.5): Readonly<Vector3> | null {
+    const spot = this.physics.standingSpot(this.shape, x, y, z, reach, { exclude: this.body.collider });
+    if (!spot) return null;
+    this.body.place(spot.x, spot.y, spot.z);
+    this.body.grounded = true;
+    this.body.supported = true;
+    this.resting = true;
+    return this.body.feet;
+  }
+
+  /**
    * **One frame of walking**: at `(vx, vz)` world metres a second over the
    * ground, `hop` metres a second up if it jumps this frame (from anything
    * that holds it up). Its feet are where the move took it, and

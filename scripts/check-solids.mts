@@ -109,7 +109,7 @@ import { CARRIAGE_BODY_HALF_WIDTH, CAR_FLOOR_Y } from '../src/world/train/trainD
 import { CAR_GAP, CARRIAGE_LENGTH, LOCO_LENGTH } from '../src/world/train/trainModel.ts';
 import { DWELL_SECONDS, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
 import { Physics, SLIDER_GROUPS, type Collider } from '../src/physics/Physics.ts';
-import { BUILDING_STEP_UP, HOTEL_PLAY_RADIUS, JUMP_SPEED, MAX_FRAME_DELTA, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS, HOTEL_PLAY_RADIUS, JUMP_SPEED, MAX_FRAME_DELTA, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import { SPACE_GARDEN, spaceAt } from '../src/world/spaces.ts';
@@ -1163,12 +1163,50 @@ function groundUnder(feet: { readonly x: number; readonly y: number; readonly z:
   }
   return { x, z };
 }
+/**
+ * **How far her body is inside the park's edge, in the planet's own metres**:
+ * the edge stood up along up is the face through the planet's middle and the
+ * edge's tangent where it passes nearest her, and this is her lowest point of
+ * width — the middle of her bottom sphere, nearest that face of all of her,
+ * because every line of her stands along up from the same middle — measured
+ * square to it. Her radius is the room she needs from it.
+ *
+ * Not her place on the grass against the edge in plan, which is what this
+ * clause asked until 9 Dec: out here the ground leans 23-26 degrees, so a
+ * metre across it is 0.90 m in plan, and a body held a skin off the leash
+ * (0.63 m from its face, measured) read 0.54-0.57 m "from the edge" — 83 of
+ * 256 pushes "got past" it, every one held where it should be.
+ */
+function insideTheEdge(feet: { readonly x: number; readonly y: number; readonly z: number }): number {
+  const under = groundUnder(feet);
+  const gap = GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x, under.z);
+  // The edge's nearest point in plan, and its tangent there.
+  const e = 0.05;
+  const gx = (GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x + e, under.z) - GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x - e, under.z)) / (2 * e);
+  const gz = (GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x, under.z + e) - GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x, under.z - e)) / (2 * e);
+  const g = Math.hypot(gx, gz) || 1;
+  const bx = under.x - (gx / g) * gap;
+  const bz = under.z - (gz / g) * gap;
+  const lifted = (x: number, z: number): Vector3 => new Vector3(x, terrainHeight(x, z) + GROUND_SPHERE_RADIUS, z); // from the planet's middle
+  const edge = lifted(bx, bz);
+  const along = lifted(bx - (gz / g) * 0.5, bz + (gx / g) * 0.5).sub(lifted(bx + (gz / g) * 0.5, bz - (gx / g) * 0.5));
+  const face = new Vector3().crossVectors(edge, along).normalize();
+  // Her bottom sphere's middle, from the planet's middle.
+  const up = upFor(feet.x, feet.y, feet.z, new Vector3());
+  const middle = new Vector3(feet.x, feet.y + GROUND_SPHERE_RADIUS, feet.z).addScaledVector(up, PLAYER_RADIUS);
+  // Signed, positive on the park's side: the side a point 5 m in from the edge is on (in is up the gradient).
+  const parkSide = Math.sign(lifted(bx + (gx / g) * 5, bz + (gz / g) * 5).dot(face));
+  return parkSide * middle.dot(face);
+}
 if (inPart('core')) {
   console.log('\n7. THE BOUNDARY AT HEIGHT — her body pushed at the park\'s edge never gets past it, from the grass to ten metres up:');
   if (PROVE === 'no-bounds') {
     for (const c of everyCollider(physics)) if (BOUNDARY_KINDS.has(c.what)) physics.remove(c.collider!);
     physics.stepWorld();
   }
+  // `SOLIDS_EDGE=plan` asks it the way it was asked until 9 Dec, on the grass in plan (red: see insideTheEdge).
+  const IN_PLAN = process.env['SOLIDS_EDGE'] === 'plan';
+  if (IN_PLAN) process.stderr.write('check:solids clause 7: SOLIDS_EDGE=plan — her place on the grass against the edge in plan, not in the planet\'s metres\n');
   // Her body, moved by the character controller with no gravity: held at a height, pushed outward.
   const body = new CharacterBody(physics, HER, 'check:solids: her body at the edge', DEFAULT_RULES);
   let pushes = 0;
@@ -1207,8 +1245,7 @@ if (inPart('core')) {
       // out in plan. Asked of her raw x, z, a body held *properly* by the wall
       // read 4 m past the edge: 192 of 256 "got past" it, with the leash
       // there and every ray hitting it at every lift.
-      const under = groundUnder(body.feet);
-      const gap = GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x, under.z);
+      const gap = IN_PLAN ? GARDEN_PLAY_BOUNDARY.distanceToEdge(groundUnder(body.feet).x, groundUnder(body.feet).z) : insideTheEdge(body.feet);
       nearest = Math.min(nearest, gap);
       if (gap < PLAYER_RADIUS - 0.05) out.push(`${((a * 180) / Math.PI).toFixed(0)}° at ${lift} m up: her middle ${gap.toFixed(2)} m from the edge, at ${at3(body.feet)}`);
     }

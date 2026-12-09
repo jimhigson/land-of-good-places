@@ -156,7 +156,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // A companion riding with her — in its seat, or down the chute — is
     // aboard, not standing anywhere; the rest of her line is in her backpack.
     for (const member of this.members) {
-      if (member.root.visible && !member.onSeat && !member.onSlide) yield member.root.position;
+      if (member.root.visible && !member.waiting && !member.onSeat && !member.onSlide) yield member.root.position;
     }
   }
 
@@ -861,6 +861,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // nothing to aim
       } else if (bed) this.aimAtBed(member, bed, dt);
       else if (place) member.target.set(place.x, place.y, place.z);
+      // In her backpack for want of room: where its place is, to pop out
+      // onto — no walk to plan for a body that is not in the world.
+      else if (member.waiting) this.aimAtLine(member);
       else this.aimAt(member, dt);
       member.update(dt, elapsed);
     }

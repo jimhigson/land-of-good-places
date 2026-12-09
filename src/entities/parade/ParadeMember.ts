@@ -58,6 +58,8 @@ const HOP_SECONDS = 0.44;
 
 /** Seconds the pop-in / poof-out takes. */
 const POP_SECONDS = 0.34;
+/** How often a companion waiting in her backpack for room asks again, seconds. */
+const ROOM_ASK_SECONDS = 0.25;
 
 /** Seconds a joyful face is held before going back to neutral. */
 const JOY_SECONDS = 1.1;
@@ -219,6 +221,15 @@ export class ParadeMember {
   private pop = 0;
   private leaving = false;
   private placedYet = false;
+  /**
+   * **In her backpack until there is room for it** (#891): put down where no
+   * floor near its place fits it clear of everybody — her line formed up in a
+   * 1.0 m niche, in a bush corner — it does not stand inside her. It pops back
+   * out the moment its place in the line has room ({@link update} asks every
+   * {@link ROOM_ASK_SECONDS}).
+   */
+  private waitingForRoom = false;
+  private roomAskIn = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -610,6 +621,18 @@ export class ParadeMember {
     return this.placedYet;
   }
 
+  /** In her backpack for want of room in her line (see {@link waitingForRoom}): no body, not drawn. */
+  get waiting(): boolean {
+    return this.waitingForRoom;
+  }
+
+  /** Into her backpack until its place has room: its body out of the world, and it pops away. */
+  private waitForRoom(): void {
+    this.waitingForRoom = true;
+    this.roomAskIn = ROOM_ASK_SECONDS;
+    this.body?.setEnabled(false);
+  }
+
   /**
    * **Gives it a solid body** of `shape` in `physics` — the parade's
    * companions, and the pinned children's own pets. Once; a second call does
@@ -619,8 +642,13 @@ export class ParadeMember {
   embody(physics: Physics, shape: BodyShape): void {
     if (this.body) return;
     this.body = new CrowdBody(physics, shape, `companion: ${this.displayName}`);
-    if (this.placedYet) this.position.copy(this.body.putDown(this.position.x, this.position.y, this.position.z));
-    else this.body.setEnabled(false);
+    if (!this.placedYet) {
+      this.body.setEnabled(false);
+      return;
+    }
+    const spot = this.body.putDownIfRoom(this.position.x, this.position.y, this.position.z);
+    if (spot) this.position.copy(spot);
+    else this.waitForRoom();
   }
 
   /**
@@ -629,10 +657,13 @@ export class ParadeMember {
    */
   placeAt(x: number, y: number, z: number, facing: number): void {
     this.placedYet = true;
+    this.waitingForRoom = false;
     this.position.set(x, y, z);
     if (this.body && !this.flying && !this.leaving) {
       this.body.setEnabled(true);
-      this.position.copy(this.body.putDown(x, y, z));
+      const spot = this.body.putDownIfRoom(x, y, z);
+      if (spot) this.position.copy(spot);
+      else this.waitForRoom();
     }
     this.target.set(x, y, z);
     this.velocity.set(0, 0, 0);
@@ -726,6 +757,29 @@ export class ParadeMember {
       return;
     }
 
+    // **Waiting in her backpack for room** — or out with a jet pack, or
+    // poofing away, when it needs no floor at all.
+    if (this.waitingForRoom && (this.flying || this.leaving || !this.body)) this.waitingForRoom = false;
+    if (this.waitingForRoom) {
+      this.updatePop(dt);
+      this.roomAskIn -= dt;
+      if (this.roomAskIn > 0) return;
+      this.roomAskIn = ROOM_ASK_SECONDS;
+      const body = this.body!;
+      body.setEnabled(true);
+      const spot = body.putDownIfRoom(this.target.x, this.target.y, this.target.z);
+      if (!spot) {
+        body.setEnabled(false);
+        return;
+      }
+      // Out it pops, onto its place in the line.
+      this.waitingForRoom = false;
+      this.position.copy(spot);
+      this.velocity.set(0, 0, 0);
+      this.root.position.copy(spot);
+      this.hop(0);
+    }
+
     const target = this.target;
     this.updatePop(dt);
 
@@ -741,7 +795,12 @@ export class ParadeMember {
       // wind its spring up behind it.
       if (!body.enabled) {
         body.setEnabled(true);
-        this.position.copy(body.putDown(this.position.x, this.position.y, this.position.z));
+        const spot = body.putDownIfRoom(this.position.x, this.position.y, this.position.z);
+        if (!spot) {
+          this.waitForRoom();
+          return;
+        }
+        this.position.copy(spot);
       }
       _wanted.copy(this.position);
       smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'x');
@@ -1030,7 +1089,7 @@ export class ParadeMember {
 
   /** Squash-and-stretch pop on arrival, and the reverse on the way out. */
   private updatePop(dt: number): void {
-    const target = this.leaving ? 0 : 1;
+    const target = this.leaving || this.waitingForRoom ? 0 : 1;
     const step = dt / POP_SECONDS;
     this.pop = target > this.pop ? Math.min(1, this.pop + step) : Math.max(0, this.pop - step);
     // Overshoot in the middle, settle at the end — the same bounce the buttons
