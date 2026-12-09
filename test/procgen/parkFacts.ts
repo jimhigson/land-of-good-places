@@ -46,6 +46,13 @@ export interface BridgeParapetRing {
   readonly inner: readonly [number, number];
   /** World height of the parapet's drawn top here. */
   readonly top: number;
+  /**
+   * The drawn top's outer and inner corners, in the world. The wall stands
+   * along the planet's up from the road (`bridgeDeform.ts`), so out on the
+   * planet its top is not over `outer`/`inner`, which are its foot in plan.
+   */
+  readonly outerTop: readonly [number, number, number];
+  readonly innerTop: readonly [number, number, number];
   /** How far that top stands over the terrain beside it. */
   readonly hump: number;
   /**
@@ -2700,7 +2707,9 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       for (const along0 of canonicalAlongs()) {
         for (const side of [1, -1] as const) {
           const outer = plan(along0, side * CANONICAL_HALF_ACROSS);
-          const top = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_HALF_ACROSS, carried).y;
+          const outerTop = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_HALF_ACROSS, carried);
+          const top = outerTop.y;
+          const innerTop = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_ROAD_HALF, new Vector3());
           // The hump as the game reads it (`bridgeShape.ts`'s `humpAbove`): an altitude, so it leans with the planet.
           const hump = altitudeAt(outer[0], top, outer[1]);
           bridgeParapetRings.push({
@@ -2708,6 +2717,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
             outer,
             inner: plan(along0, side * CANONICAL_ROAD_HALF),
             top,
+            outerTop: [outerTop.x, outerTop.y, outerTop.z],
+            innerTop: [innerTop.x, innerTop.y, innerTop.z],
             hump,
             expected: hump > PARAPET_GONE_HUMP,
           });

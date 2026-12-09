@@ -7611,18 +7611,24 @@ const noBridgeParapetCanBeSeenThrough: Invariant = (facts) => {
     const group = groups.get(a.bridge);
     if (!group) continue;
 
-    // The middle of the face between this ring and the next on the same flank.
-    const ox = (a.outer[0] + next.outer[0]) / 2;
-    const oz = (a.outer[1] + next.outer[1]) / 2;
-    const ix = (a.inner[0] + next.inner[0]) / 2;
-    const iz = (a.inner[1] + next.inner[1]) / 2;
-    const top = (a.top + next.top) / 2;
-    const nx = ox - ix;
-    const nz = oz - iz;
-    const norm = Math.hypot(nx, nz);
+    // The middle of the face between this ring and the next on the same flank,
+    // **in the wall's own frame**. The wall stands along the planet's up from
+    // the road (`bridgeDeform.ts`, #891): out at the bridges it leans 15° off
+    // the world's y, and probed down the world's y from over its foot, the top
+    // half-metre of the outer face was up to 0.30 m in from where the ray
+    // stopped looking (seed 3: 2262 "see-through" samples on a wall that is
+    // there). So each face middle is probed down along up from its drawn top,
+    // across the wall square to up. With up the world's y this is the old probe.
+    const outerTop = new Vector3(...a.outerTop).add(new Vector3(...next.outerTop)).multiplyScalar(0.5);
+    const innerTop = new Vector3(...a.innerTop).add(new Vector3(...next.innerTop)).multiplyScalar(0.5);
+    const wallUp = upAt(outerTop.x, outerTop.y, outerTop.z, new Vector3());
+    const across = outerTop.clone().sub(innerTop);
+    across.addScaledVector(wallUp, -across.dot(wallUp));
+    const norm = across.length();
     if (norm < 1e-6) continue;
-    const ux = nx / norm;
-    const uz = nz / norm;
+    across.divideScalar(norm);
+    const ox = outerTop.x;
+    const oz = outerTop.z;
 
     const faceHit = (): boolean =>
       raycaster
@@ -7644,11 +7650,9 @@ const noBridgeParapetCanBeSeenThrough: Invariant = (facts) => {
     };
 
     for (let drop = 0.03; drop <= PROBE_BOTTOM + 1e-9; drop += PROBE_STEP) {
-      const y = top - drop;
-
       // The control: is there any wall here at all?
-      direction.set(ux, 0, uz);
-      from.set(ix - ux * INNER_STANDOFF, y, iz - uz * INNER_STANDOFF);
+      direction.copy(across);
+      from.copy(innerTop).addScaledVector(wallUp, -drop).addScaledVector(across, -INNER_STANDOFF);
       raycaster.set(from, direction);
       raycaster.far = INNER_STANDOFF + norm + HIT_SLACK;
       if (!faceHit()) {
@@ -7657,8 +7661,8 @@ const noBridgeParapetCanBeSeenThrough: Invariant = (facts) => {
       }
 
       // The probe: can it be seen through?
-      direction.set(-ux, 0, -uz);
-      from.set(ox + ux * STANDOFF, y, oz + uz * STANDOFF);
+      direction.copy(across).negate();
+      from.copy(outerTop).addScaledVector(wallUp, -drop).addScaledVector(across, STANDOFF);
       raycaster.set(from, direction);
       raycaster.far = STANDOFF + HIT_SLACK;
       judged += 1;
