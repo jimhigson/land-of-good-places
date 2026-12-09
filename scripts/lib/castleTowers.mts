@@ -161,27 +161,35 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
 
   // ---------------------------------------------------------- controls: marching
   // Known solid: the castle's own middle, from 24 m out. Known open: the
-  // first turret **with its own drawn stone taken out** — the walk must then
-  // reach its axis, which proves the sweep sees a missing turret and that
-  // nothing else unnamed is standing in its way. (This replaced a march
+  // first turret's axis **with the castle taken out** — every solid the castle
+  // owns disabled, its turrets, curtain walls, plinth and floors. The walk
+  // must then reach the axis, which proves the sweep sees a missing turret and
+  // that nothing that is not the castle stands there. (This replaced a march
   // across lawn 150 m out, which has no ground under it in the physics world:
-  // the park's ground solid ends at the park.)
+  // the park's ground solid ends at the park. Taking out the turret's own
+  // stone alone was tried next, and left the curtain walls and the plinth
+  // that meet inside it: she stopped 0.52-0.63 m from the axis against them on
+  // seeds 2, 3 and 11, which was the castle's lean on those parks, not
+  // anything unnamed.)
   const positiveSweep = sweep(centreX, centreZ, 24);
-  const firstStone = stoneOf(first);
+  const castleSolids: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (physics.infoOf(c)?.owner === 'castle' && c.isEnabled()) castleSolids.push(c);
+  });
   let negativeSweep: ReturnType<typeof sweep> | null = null;
-  if (firstStone) {
-    firstStone.setEnabled(false);
+  if (castleSolids.length > 0) {
+    for (const c of castleSolids) c.setEnabled(false);
     physics.stepWorld();
     negativeSweep = sweep(first.x, first.z, 14);
-    firstStone.setEnabled(true);
+    for (const c of castleSolids) c.setEnabled(true);
     physics.stepWorld();
   }
   const positive = positiveSweep.closest;
   const negative = negativeSweep?.closest ?? Infinity;
   said.push(
     `CONTROL march: known-solid castle centre stops at ${positive.toFixed(2)} m ` +
-      `(${positiveSweep.walked} of ${BEARINGS * STEPS.length} walks had a floor to start on); ${first.name} with its ` +
-      `drawn stone taken out is reached to ${negative.toFixed(2)} m of its axis (${negativeSweep?.walked ?? 0} walks)`,
+      `(${positiveSweep.walked} of ${BEARINGS * STEPS.length} walks had a floor to start on); ${first.name} with the ` +
+      `castle's ${castleSolids.length} solids taken out is reached to ${negative.toFixed(2)} m of its axis (${negativeSweep?.walked ?? 0} walks)`,
   );
   if (positive < 1) {
     voids.push(
@@ -191,8 +199,8 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
   }
   if (negative > 0.5) {
     voids.push(
-      `the control march at ${first.name} with its stone taken out stopped ${negative.toFixed(2)} m from ` +
-        'its axis — something is blocking this probe that it has not named, or the turret was not found, ' +
+      `the control march at ${first.name} with the castle taken out stopped ${negative.toFixed(2)} m from ` +
+        'its axis — something that is not the castle is blocking this probe, or the castle has no solids, ' +
         'so a "solid" verdict would be an artefact',
     );
   }
