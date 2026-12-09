@@ -44,6 +44,8 @@ asked on the 3 frames within 0.3 m of the seat (her step is one frame now), red 
   creatures' triangles), cat top 1.250 vs 1.261; kids/owl/story chain reds (summoned cushions, NAV REBUILDS, desk spot, owl inside her): crowd/pets.
 
 ## Item 5 - check:hotel (14 problems at 60e223bd; the full run is 30 min under load)
+Note: the ocean bathroom wall is at 6.625 (strip 1.425 m): at 6.7 (1.35 m) the census' 0.5 m grid finds no cell in the strip (4 'jumped to' places); `git stash` is NOT how to compare
+committed changes (it popped someone else's old stash into check-solids.mts: restored from HEAD, their entries untouched).
 - probe 31 "unreachable floor" in 5 rooms: NOT real. The unreachable cells are TOPS: wall tops 3.0-3.2 m (ocean 58/58, corridor 106/106, suite 70, garden 122, breakfast 20),
   partition tops 2.2, buffet / hedge / reception desk tops (1.0-1.7 m): the lattice stands on everything she can stand on (8 Dec) and the router plans walks, never jumps.
   Router-failed tops > a step over the floor are counted by kind on stderr. Garden 173 -> 10 (known 12 -> 10), lobby 0 (entry dropped), ocean/corridor/breakfast 0.
@@ -57,16 +59,33 @@ asked on the 3 frames within 0.3 m of the seat (her step is one frame now), red 
   #602. Still red (REAL, layout, not fixed): bunny bed 0 stays 3.28 m short at 130 AND 600 frames; bunny bed 2 1.37 m; RiPika in #602 0.84 m from its run-up. The run-up is
   halfway between two pet beds: pitch 2.32 - rim leaves a 0.44 m gap (`petBedFit`: pitch = bolster + 2 * PARADE_MEMBER_RADIUS 0.22) for pets whose SOLID radius is 0.45 (mouse) .. 0.64
   (puff) .. 0.86 (snakes) (`ParadeMember.bodyRadius`). Fix = pitch += 2 * the widest walker's body radius (or a run-up beside the bed): changes #582's bed capacity -> Jim's call.
-- (e2833e8f). The full hotel run after these edits: see report.
+- (e2833e8f, 438b8a8e). Full run at e2833e8f (partition 6.7): 14 -> 4 problems (3 pet-bed + suite probe 31), probe 33 ocean 0 trapped. The run at 438b8a8e (6.625): see report.
 
 ## Item 6 - the rest
 - check:doorframes: Reptile House 4 problems FIXED (a post march started inside the OTHER post: 0.6 m posts; starts inside a solid are not counted; control still 0.031 m
   inside). Castle 6 of 156 jumps REMAIN: frameless apex 1.40-1.45 (> JUMP_APEX 1.28: an airborne step at the porch) so the lintel (3.50 - 2.12 = 1.38) legitimately caps
   the framed jump at 1.36-1.37. Body (jump reach), not a frame fault.
 - check:nav-frame: FIXED (set-off = speed over 0.02 m/s, not 1 mm; first tap of the session 'late 3' with nothing in her way); red run 'late: mall, 15 m -1 ...'.
-- check:tap-dash seed 5: exit 0. Seeds 0/9/13: see report.
+- check:tap-dash: seeds 5, 0, 9, 13 all exit 0.
+- measure-walk-reach (check:walk-reach): crashed on removed NavGrid fields (hopBand/stepAdmits): nav clause restated on `forEachStep` (163,302 pairs, 0 disagree, control
+  world-y rule 336). STILL RED, body's: 52,238 honest climbs (radial rise <= step) she did not end the frame on (she rides a rise up over several frames: bridge 3914/4907,
+  station 14261/14272, facade steps 33229/33753). Deck fall-through grades 1.0 up / 1.6 down at every radius.
 - check:solids park part (SKIP_CENSUS, 2 min): 3 clauses left: train clause 15 (train stays 1.06 m short of her on the line, Sunny Side), 35/36 (standing / jumping on it).
-  Mall-only core run (`SOLIDS_SPACES=mall`): clause 2 (crates / deck benches / porch: 'nothing drawn under her' - the drawn-tops instrument does not see the castle floors),
-  clause 7 (83 of 256 past the park's edge: middle 0.53-0.57 m from it at 4-10 m up, her radius 0.62), clause 9 hotel.sofa faces 'stopped / up' (armrest 0.64 m, 2 cm over her step).
+- check:solids core, FULL census (about 20 min, seed 5): 14 clauses red at e2833e8f:
+  * reptile enclosures (635 places in the five): RESTATED per Jim's 9 Dec ruling (stderr note, others fail; proof enclosures-shut red) - green now.
+  * hotel ocean 4 'jumped to, cannot walk back from' = the strip behind the bathroom (see item 5; 0 at 6.625). Ocean 1162-place one-way from the bathroom link: baseline
+    (same at 6.8): the census 'home' is 1 place (start at the lift landing) - instrument. Same one-way pattern: corridor 702 (+1), lobby 34 (front door band).
+  * hotel garden 'no roof reached' (toilet privacy roof 42) + garden one-way 139 places at (-586.50, -0.24, 1639.00): REAL: the garden bathroom's privacy roof (2.64 m) is
+    within her step of the wall top (3.2 m), she walks the wall tops (458 places) and drops outside the room, onto a floor she cannot climb out of (160 tries). Same class as the
+    castle roof ruling (invisible guard above the walls) - not changed.
+  * reptile hall SW corner (577.00, 0.01, -617.00), 1 place, 3 tries: a corner behind snakeGrove's enclosure (wall inner face 576.25, enclosure from 577.0): she jumps into it
+    out of the enclosure (the ruling lets her in) and cannot get out. Obscure (Next day rescues her); check:reptile-house calls the same cell (-23.00, -17.00). Not changed.
+  * clause 2 drawn tops (1485 of 1858 stands 'nothing drawn under her' in the castle's three floors and the hotel lobby: crates, benches, sofas, tables, balustrades):
+    the drawn-tops instrument finds no drawn mesh under interiors' props (batched/merged meshes?) - systemic, not looked at.
+  * clause 7 (83 of 256 past the park's edge: middle 0.53-0.57 m from it at 1.5-10 m up, her radius 0.62): the leash wall vs a capsule leaning with up out there.
+  * clause 9 hotel.sofa faces 'stopped / up' (armrest 0.64 m, 2 cm over her step; 4 + 6 + 7 faces).
+- check:reptile-house (not on the brief's list; 36 s): 10 clauses red: pocket (-23.00, -17.00) (the SW corner above), path logWalk 2.84 m clear (rule 3), noodle 28 marches inside,
+  CONTROL ring 1.20 m lets 0 of 16 runs in (her jump no longer clears... the control cannot say yes), lagoon 6 of 120 jumping runs inside. Not touched.
+- test/procgen seed 5 (vitest, 90 s): 121 pass, 1 fail: the slide's trackside camera shows the rider at 0.0494 of body extent (0.06 wanted) - the slide-camera agent's.
 - check:map-indoors: NOT RUN (needs a served game; no dev server this task).
-- measure-walk-reach: see report.
+- tsc, typecheck:test, check:flat-primitives: exit 0 at the final commit.
