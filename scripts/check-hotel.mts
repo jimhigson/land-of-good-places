@@ -2390,6 +2390,21 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 
   const parade = new Parade(walker as never, walkWorld, walkCamera);
   walkScene.add(parade.group);
+  /** What solids stand within 0.65 m of a stuck pet's feet, by name: what it is pressed against. */
+  const touchingNear = (x: number, y: number, z: number): string => {
+    const names = new Set<string>();
+    const R = walkWorld.physics.R;
+    walkWorld.physics.world.intersectionsWithShape(
+      { x, y: y + 0.4, z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      new R.Ball(0.65),
+      (collider) => {
+        names.add(walkWorld.physics.infoOf(collider)?.what ?? '?');
+        return true;
+      },
+    );
+    return names.size > 0 ? `; within 0.65 m: ${[...names].join(', ')}` : '; nothing within 0.65 m';
+  };
   // The one wire-up `Game.ts` makes, between the two systems this probe
   // otherwise has no reason to build together.
   walkHotel.petParade = parade;
@@ -2662,9 +2677,18 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       // ---- **asleep in it, and it fits.**
       if (bed.asleep) petBedReport.naps += 1;
       if (!bed.asleep) {
+        // Where it got to, so the failure says whether it was slow, stuck or lost.
+        const end = trace[trace.length - 1];
+        const start = trace[0];
+        const where =
+          end && start
+            ? ` (it began ${Math.hypot(start.x - goalX, start.z - goalZ).toFixed(2)} m from the bed and ` +
+              `ended ${Math.hypot(end.x - goalX, end.z - goalZ).toFixed(2)} m from it, ${end.phase ?? 'not napping'}` +
+              `${touchingNear(end.x, parade.petState(uid)?.y ?? 0, end.z)})`
+            : '';
         problems.push(
           `the ${who}'s own bed in bedroom ${bedIndex} does not have it asleep in it ` +
-            `${NAP_WALK_FRAMES} frames into an ongoing nap — it should have settled by now`,
+            `${NAP_WALK_FRAMES} frames into an ongoing nap — it should have settled by now${where}`,
         );
         continue;
       }
@@ -5599,7 +5623,20 @@ function sweepClear(ax: number, az: number, bx: number, bz: number, y: number): 
   }
   return true;
 }
-const surfaceAt = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+/**
+ * **The floor of a hotel room, as her body stands on it**: the physics world's
+ * (`feetAt`). It was the castle's `WalkSurfaces`, which has never held the
+ * hotel: outside the castle it answers the terrain, and at the hotel's spaces
+ * that is the planet 220 m under the lobby. Every room's lattice stood there,
+ * so probe 33's control pen was built 220 m under the floor she walks on and
+ * every place she ended "walked out" (down onto a cell from any height): the
+ * control came back with no trap (#891). With nothing under her it answers
+ * 60 m down, as the planet did: no floor.
+ */
+const surfaceAt = (x: number, z: number, y: number): number => {
+  const feet = feetAt(x, z, y);
+  return Number.isFinite(feet) ? feet : y - 60;
+};
 /**
  * What her feet stand on at `(x, z)`, reached from `y`: the first solid under a
  * point a step over `y` (`Physics.groundBelow`) — a floor, or a top within a
@@ -5958,7 +5995,18 @@ const peopleAway = (() => {
       endedCut += 1;
       if (walkOutOf(floor, end.x, end.y, end.z) >= 0) return;
       const clear = collision.physics.standsClear(HER_SHAPE, end.x, end.y, end.z, { exclude: trapCollider, people: false });
-      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (her body ${clear ? 'clear of' : 'touching'} every solid), and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
+      // What she is among, by name, so the pocket can be found in the hotel's own code.
+      const among = new Set<string>();
+      collision.physics.world.intersectionsWithShape(
+        { x: end.x, y: end.y + HER_SHAPE.height / 2, z: end.z },
+        { x: 0, y: 0, z: 0, w: 1 },
+        new collision.physics.R.Capsule(Math.max(0, HER_SHAPE.height / 2 - HER_SHAPE.radius), HER_SHAPE.radius + 0.05),
+        (other) => {
+          if (other.handle !== trapCollider.handle) among.add(collision.physics.infoOf(other)?.what ?? '?');
+          return true;
+        },
+      );
+      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (her body ${clear ? 'clear of' : 'touching'} every solid; within 5 cm: ${[...among].join(', ') || 'nothing'}), and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
       trapEnds.push({ x: end.x, z: end.z });
     };
     for (const pocket of pockets) {
@@ -6038,10 +6086,13 @@ const peopleAway = (() => {
     // 287 tries, and the control "passed" on a trap elsewhere in the lobby).
     const PEN_HALF = 2.5;
     const PEN_WALL = 0.15;
-    // Over all she can reach from the floor — her hop's apex and a step up
-    // onto whatever her feet meet there — so she cannot jump out, and under
-    // her reach from the block beside it, the one way in.
-    const PEN_TOP = JUMP_APEX_HEIGHT + BUILDING_STEP_UP + 0.1;
+    // Over all she can reach from the floor — her hop's apex: off her feet she
+    // takes no step, and nothing steeper than she climbs lifts her past her
+    // jump (#891) — so she cannot jump out, and under her reach from the block
+    // beside it, the one way in. (It was her apex and a step, 2.0 m, when a
+    // step could be taken in the air: from the 0.5 m block that is 1.78 m of
+    // reach against it, and the control's one way in was gone.)
+    const PEN_TOP = JUMP_APEX_HEIGHT + 0.2;
     // The block: a step up from the floor, against the pen's -Z wall outside.
     const BLOCK_TOP = 0.5; // a step, under BUILDING_STEP_UP: she walks up onto it
     const BLOCK_HALF_X = 0.9;

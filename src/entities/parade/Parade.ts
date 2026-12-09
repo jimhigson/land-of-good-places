@@ -14,7 +14,7 @@ import { modelReady, shopItem, type ShopItem } from '../../world/building/shops/
 import type { LazyPart } from '../../world/LazyPart';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
-import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
+import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
 import { PlayerTrail } from './trail';
 import { ParadeMember, type BedPhase, type PetTablePlace } from './ParadeMember';
 import { BackpackPeek } from './BackpackPeek';
@@ -129,8 +129,16 @@ const FORM_UP_STEP = 0.15;
 const FORM_UP_BEARINGS = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, (3 * Math.PI) / 4, (-3 * Math.PI) / 4, Math.PI];
 /** As tall as the tallest of them stands (`PET_RENDER_HEIGHT` and a little). */
 const FORM_UP_HEIGHT = 1.55;
-/** The body a place in her formed-up line must fit: as wide as a companion, as tall as the tallest. */
-const FORM_UP_BODY: BodyShape = { radius: MEMBER_RADIUS, height: FORM_UP_HEIGHT };
+/**
+ * **Clear air between two bodies in her line**, metres, past their own widths:
+ * a place in the line is never nearer her, or the one ahead, than their two
+ * bodies and this. Formed up 1.13 m off her middle against 1.15 m of her body
+ * and a kitten's, a companion started every run touching her (#891).
+ */
+const LINE_CLEARANCE = 0.1;
+
+/** How wide a member's solid body is: as wide as it is drawn, and never under {@link MEMBER_RADIUS}. The one owner. */
+const solidRadius = (member: ParadeMember): number => Math.max(member.bodyRadius, MEMBER_RADIUS);
 
 export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   readonly name = 'parade';
@@ -415,6 +423,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // over the surface she is about to land on (the slide's drop into the
     // balls), and the line forms on that surface.
     const floor = this.groundAt(at.x, at.z, at.y);
+    // A place in the line fits the widest of them, as their bodies are.
+    const radius = this.members.reduce((widest, member) => Math.max(widest, solidRadius(member)), MEMBER_RADIUS);
+    const body: BodyShape = { radius, height: Math.max(FORM_UP_HEIGHT, 2 * radius) };
     let bestX = 0;
     let bestZ = 0;
     let best = 0;
@@ -427,9 +438,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         const z = at.z + uz * d;
         // A companion's body stands here — on a floor within a step of hers,
         // clear of every solid (people aside: they move) — or the run ends.
-        const spot = this.world.physics.restsAt(FORM_UP_BODY, x, floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
+        const spot = this.world.physics.restsAt(body, x, floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
         if (!spot) break;
-        if (this.offLimits?.(x, spot.y, z, MEMBER_RADIUS)) break;
+        if (this.offLimits?.(x, spot.y, z, radius)) break;
         reached = d;
       }
       if (reached > best + 1e-9) {
@@ -1268,7 +1279,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       }
       const member = new ParadeMember(item.uid, catalogue);
       // Solid, as everybody is: as wide as it is drawn, as tall as it stands.
-      const radius = Math.max(member.bodyRadius, MEMBER_RADIUS);
+      const radius = solidRadius(member);
       member.embody(this.world.physics, { radius, height: Math.max(member.height, 2 * radius) });
       this.group.add(member.root);
       ordered.push(member);
@@ -1320,11 +1331,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * hole in the line and the other gets walked through.
    */
   private spaceOut(): void {
-    let offset = LEAD_GAP;
+    // Along her trail: never nearer her, or the one ahead, than their two
+    // bodies and {@link LINE_CLEARANCE}, so nobody starts touching.
+    let offset = 0;
+    let ahead = PLAYER_RADIUS;
+    let gap = LEAD_GAP;
     this.members.forEach((member, index) => {
+      const radius = solidRadius(member);
+      offset += Math.max(gap, ahead + radius + LINE_CLEARANCE);
+      ahead = radius;
+      gap = BASE_GAP + member.height * 0.5;
       member.slot = index;
       member.offset = offset;
-      offset += BASE_GAP + member.height * 0.5;
       // A brand new member has never been positioned. Drop it straight onto its
       // spot so it pops into the line rather than flying in from the origin.
       if (member.placed) return;

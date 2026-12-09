@@ -948,6 +948,14 @@ export class Player implements GameSystem {
     if (!body.isEnabled) return;
     this.position.copy(body.feet);
     this.bodyAt.copy(this.position);
+    // Carried or pushed after her strides were written: the frame's path ends
+    // where she is, or a doorway reads a line that stops short of her (the
+    // path's end and her position differed: check:tap-dash's frame contract).
+    const path = this.framePath;
+    if (path.count > 0) {
+      path.xz[path.count * 2 - 2] = this.position.x;
+      path.xz[path.count * 2 - 1] = this.position.z;
+    }
     this.facingAngle += body.carriedYaw;
     this.group.position.copy(this.position);
     faceOnGround(this.group, this.facingAngle);

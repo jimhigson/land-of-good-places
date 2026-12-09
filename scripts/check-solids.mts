@@ -301,18 +301,9 @@ if (PART_ASKED !== null) {
 }
 
 if (NO_AIR_STEP) {
-  const move = CharacterBody.prototype.move;
-  CharacterBody.prototype.move = function (this: CharacterBody, dt: number, gravity?: number) {
-    const inside = this as unknown as { grounded: boolean; vUp: number; autostep: number; controller: { enableAutostep(h: number, w: number, d: boolean): void; disableAutostep(): void } };
-    const inTheAir = !inside.grounded || inside.vUp > 0;
-    if (inTheAir) inside.controller.disableAutostep();
-    try {
-      move.call(this, dt, gravity);
-    } finally {
-      if (inTheAir) inside.controller.enableAutostep(inside.autostep, 0.2, true);
-    }
-  };
-  note('SOLIDS_NO_AIR_STEP=1: her controller\'s step is OFF while she is in the air — this run is not the game; it says what she would reach if it were');
+  // Her step is her body's own now (`CharacterBody.stepUp`), taken only from
+  // the floor she stands on: there is no step in the air left to turn off.
+  note('SOLIDS_NO_AIR_STEP=1 asks nothing any more: her step is only ever taken from the floor (CharacterBody.stepUp) — this run is the game');
 }
 const park = buildHeadlessPark();
 const world = park.world;
@@ -1192,13 +1183,11 @@ if (inPart('core')) {
 // ---------------------------------------------------------------------------
 // Her step, as a proof breaks it
 // ---------------------------------------------------------------------------
-/** Her body's step made `height` (its rules, its controller's autostep): what `tall-step`, `low-step` and `clock-step` break. */
+/** Her body's step made `height` (its rules: the step is her body's own, `CharacterBody.stepUp`): what `tall-step`, `low-step` and `clock-step` break. */
 function setStep(body: CharacterBody, height: number): void {
-  const inside = body as unknown as { rules: typeof DEFAULT_RULES; autostep: number; controller: { enableAutostep(h: number, w: number, d: boolean): void } };
+  const inside = body as unknown as { rules: typeof DEFAULT_RULES };
   if (inside.rules.stepHeight === height) return;
   inside.rules = { ...inside.rules, stepHeight: height };
-  inside.autostep = height + 0.01;
-  inside.controller.enableAutostep(height + 0.01, 0.2, true);
 }
 /** The step a proof gives her on a frame `dt` long, or null for her own. */
 const brokenStep = (dt: number): number | null =>
@@ -2315,6 +2304,37 @@ if (inPart('park')) {
     );
     return [...names].join(', ') || 'nothing';
   };
+  /**
+   * What stops her walking `(dx, dz)` from where she stands: her body swept a
+   * metre that way, the first thing it meets, and how high its top is over
+   * her feet there — a wall over her step is a wall, one under it is a step
+   * she was refused.
+   */
+  const inHerWay = (dx: number, dz: number): string => {
+    const length = Math.hypot(dx, dz);
+    if (length < 1e-6) return 'no way asked';
+    const p = player.position;
+    const up = upFor(p.x, p.y, p.z, new Vector3());
+    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
+    const half = HER.height / 2;
+    const hit = physics.world.castShape(
+      { x: p.x + up.x * half, y: p.y + up.y * half, z: p.z + up.z * half },
+      { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+      { x: dx / length, y: 0, z: dz / length },
+      new physics.R.Capsule(Math.max(0, half - HER.radius), HER.radius),
+      0.01,
+      1,
+      false,
+      physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      herBody.collider,
+    );
+    if (!hit) return 'nothing in her way for a metre';
+    const w = hit.witness1;
+    const top = physics.groundBelow(w.x + up.x * 3, w.y + up.y * 3, w.z + up.z * 3, 4, { exclude: herBody.collider });
+    const over = top ? (top.x - p.x) * up.x + (top.y - p.y) * up.y + (top.z - p.z) * up.z : NaN;
+    return `in her way ${hit.time_of_impact.toFixed(2)} m on: ${physics.infoOf(hit.collider)?.what ?? 'a solid'}, met ${((w.x - p.x) * up.x + (w.y - p.y) * up.y + (w.z - p.z) * up.z).toFixed(2)} m over her feet, its top there ${Number.isNaN(over) ? '?' : over.toFixed(2)} m over them`;
+  };
   /** Off to the gate, her line with her, between two cases: nothing of hers left by the train to hold it. */
   const awayWithHerLine = (): void => {
     player.teleportTo(ENTRANCE_PLAYER_X, terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
@@ -2538,7 +2558,7 @@ if (inPart('park')) {
         play(1.2, walkAlong(camera, stop.standX - at.x, stop.standZ - at.z));
         play(0.5);
         const offIt = !upOnIt() && sideOf(player.position, stop) > CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS - 0.05;
-        if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line, round her: ${roundHerNow()})`);
+        if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line, round her: ${roundHerNow()}; ${inHerWay(stop.standX - player.position.x, stop.standZ - player.position.z)})`);
       }
       if (askedOn.some((s) => s.includes(stop.name))) break;
       passedBy.push(stop.name);

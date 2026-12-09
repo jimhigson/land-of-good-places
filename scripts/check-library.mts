@@ -6980,9 +6980,17 @@ console.log("\nSTORY CAMERA — while the owl reads, the camera comes down over 
     const walked = Math.hypot(child.room().x - from.x, child.room().z - from.z);
     child.run(1);
     const follows = Math.hypot(camera.focusPoint.x - player.position.x, camera.focusPoint.z - player.position.z);
+    // Held up: by what, swept along the way she faces (everyone is solid).
+    let inTheWay = '';
+    if (walked < 1) {
+      const herBody = (player as unknown as { body: CharacterBody }).body.collider;
+      const ahead = { x: Math.sin(player.facing), y: 0, z: Math.cos(player.facing) };
+      const hit = world.physics.world.castShape(herBody.translation(), herBody.rotation(), ahead, herBody.shape, 0, 1, false, world.physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, herBody);
+      inTheWay = hit ? ` — in her way: ${world.physics.infoOf(hit.collider)?.what ?? '(unnamed)'}, ${hit.time_of_impact.toFixed(2)} m ahead` : ' — nothing in her way within 1 m ahead';
+    }
     say(
       walked >= 1 && !player.riding && follows <= 0.3,
-      `  and the stick walks her afterwards: ${walked.toFixed(2)} m in a second (at least 1), riding ${player.riding}; a second after she stops, the camera orbits her ` +
+      `  and the stick walks her afterwards: ${walked.toFixed(2)} m in a second (at least 1), riding ${player.riding}${inTheWay}; a second after she stops, the camera orbits her ` +
         `${follows.toFixed(2)} m across the floor from her (0.3 allowed: it followed her)`,
     );
   }
@@ -7567,26 +7575,27 @@ console.log('\nFRESH VISIT — out through the door and back in from the park, t
   player.teleportTo(start.x, onGround(start.x, start.z).y, start.z, frame.yaw + Math.PI);
   camera.snapTo(player.position);
   const inward = child.towards(-Math.sin(frame.yaw), -Math.cos(frame.yaw), true);
-  // Her companions out of the world for the run: this clause is the door's.
-  // Formed up behind her after the teleport, the line stands 1.13 m off her
-  // middle against 1.15 m of her body and theirs, and her body cannot walk
-  // out of a touch it starts in — the sprint ran at 1.2 m/s for the whole
-  // 4 s and never reached the steps (#891, reported to the crowd's owner).
+  // Her companions stay in the world: formed up behind her after the
+  // teleport, they once stood touching her (1.13 m off her middle against
+  // 1.15 m of bodies) and her body could not walk out of the touch — the
+  // sprint ran at 1.2 m/s for the whole 4 s and never reached the steps, so
+  // this clause took them out. #891: the line now forms up from the bodies'
+  // own widths, and a body walks away from anything it touches.
   const ownBody = (player as unknown as { body: CharacterBody }).body.collider;
   const companions: Collider[] = [];
   world.physics.world.forEachCollider((c) => {
     if (c !== ownBody && c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS && `${world.physics.infoOf(c)?.what}`.startsWith('companion')) companions.push(c);
   });
-  for (const c of companions) c.setEnabled(false);
-  world.physics.stepWorld();
-  for (let i = 0; i < Math.round(4 / CHILD_DT) && !library.playerIsInside; i += 1) child.step(inward);
+  let sprintFrames = 0;
+  for (let i = 0; i < Math.round(4 / CHILD_DT) && !library.playerIsInside; i += 1) {
+    child.step(inward);
+    sprintFrames += 1;
+  }
   child.run(0.5);
-  for (const c of companions) c.setEnabled(true);
-  world.physics.stepWorld();
   const at = child.room();
   say(
     library.playerIsInside && Math.hypot(at.x - LIBRARY_ARRIVAL.x, at.z - LIBRARY_ARRIVAL.z) < 0.01 && !leaf.open && leaf.angle === 0 && !library.denRoot.visible,
-    `a sprint through the front door enters at the arrival (${at.x.toFixed(2)}, ${at.z.toFixed(2)}) with the leaf shut (angle ${leaf.angle}) and the den hidden (drawn: ${library.denRoot.visible}) — her ${companions.length} companion(s) out of the world for the run`,
+    `a sprint through the front door enters at the arrival (${at.x.toFixed(2)}, ${at.z.toFixed(2)}) with the leaf shut (angle ${leaf.angle}) and the den hidden (drawn: ${library.denRoot.visible}), in ${(sprintFrames * CHILD_DT).toFixed(2)} s from the foot of the steps — her ${companions.length} companion(s) in the world, formed up behind her`,
   );
   const sealed = fill(physics, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
   const leaked = denSpots.filter((spot) => reachedAt(sealed, OX + spot.x, OZ + spot.z)).length;

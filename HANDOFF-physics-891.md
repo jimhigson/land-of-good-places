@@ -278,6 +278,26 @@ procgen 4637e3f1, roomchecks 46286fd1):
   put-down, bridge point standable (use floorUnderfoot), castle-towers control
   march on seeds 2/3/9/11/15, then build:parks re-solve. Body agent has
   pushed df6a2b89 (in-air landing: jump reach 1.3 m), still on pets/walls.
+- 9 Dec later: nav merged again (a85d565e) — way-out put-down, bridge-point
+  overlap (Physics.fitsAt measures contact distance), castle-towers controls all
+  fixed. validate:parks still rejects all 16 on: bridge deck edge (bridgeDeform
+  moves points in world y, she leans with the planet → nav agent makes bridges
+  follow the planet's up, per Jim's 12 Sep "up = away from the sphere's centre"
+  ruling); slide cameras (placer and parkFacts use two framing measures) + lamp
+  posts in chute, ball-pit paving, seed 2 rival, seed 9 ball-pit entrance,
+  unnamed "check" → Sonnet agent on feat/physics-891-rejects. Re-solve only
+  after both report.
+- 9 Dec eve: body merged (d87cfdbf): step-walk 0/342 wrong at 30/60/120 fps;
+  jump reach 1.3 m; push-out swept (no shove through walls); Parade
+  `solidRadius` owns member width; settleOnBody rewrites the frame path end.
+  Left (geometry, not body): 5 reptile enclosures still reachable (635 places,
+  via rim + hall wall, rock + palm trunk) — the 17 Oct ruling says enclosures
+  stop her by height → asked Jim how; hotel garden toilet roofs 42; shop
+  counter is a floating slab (collider with nothing under it); library slab
+  lip pocket (-1.3, 13.9); 1.27 m frame on Player.letGo off the tortoise;
+  sofa armrest 0.64 m (2 cm over her step).
+- Sweep (delete the old engine) → Sonnet on feat/physics-891-sweep. Keep
+  floors.ts (castle layout, not collision).
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
