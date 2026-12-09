@@ -2532,7 +2532,9 @@ export class NavGrid {
    *
    * Nearest by real distance over the whole square of cells, not first-ring
    * order, so two callers with the same inputs get the same cell whatever the
-   * lattice's origin — determinism the graph's spawn order rests on.
+   * lattice's origin — determinism the graph's spawn order rests on. Only a
+   * level within {@link MAX_LEVEL_GAP} of `y` counts: the top of a box beside
+   * the spot is somewhere to stand, but not at the height asked about.
    */
   nearestStandable(
     x: number,
@@ -2559,11 +2561,14 @@ export class NavGrid {
         if (this.blocked[cell] === 1) continue;
         const node = this.nodeNearest(cell, y);
         if (node < 0) continue;
+        // Somewhere to stand at the height asked about, not the top of a box
+        // or a deck over it: the same gap a walker's own level is found by.
+        const py = this.nodeHeight[node] ?? y;
+        if (Math.abs(py - y) > MAX_LEVEL_GAP) continue;
         const px = this.originX + column * CELL;
         const pz = this.originZ + row * CELL;
         const distance = Math.hypot(px - x, pz - z);
         if (distance > within) continue;
-        const py = this.nodeHeight[node] ?? y;
         if (accept(px, pz, py)) {
           if (distance < bestDistance) {
             bestDistance = distance;

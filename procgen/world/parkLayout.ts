@@ -9,7 +9,10 @@ import { BUILDING_CENTRE_NUDGE, CAMERA_FACING_YAW, CASTLE_TURRET_BASE_RADIUS, CA
 import { layoutRestartBase, layoutStreamBump } from './parkWarp';
 import { NAV_CELL, NavGrid, STAND_SEARCH_REACH, type ReachSet } from '../../src/world/NavGrid';
 import { ARRIVAL_EXEMPT_NEAR } from '../../src/world/streetRules';
-import { CollisionWorld } from '../../src/world/Collision';
+import { Quaternion, Vector3 } from 'three';
+import { Physics, type BodyShape } from '../../src/physics/Physics';
+import { capHeight, tiltToSphere } from '../../src/world/terrain';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
 import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, counterFacing, exceptIndices, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
@@ -379,7 +382,6 @@ function doormatRefusals(placed: readonly PlacedEntry[]): LayoutRefusal[] {
 function* doormatRefusalsSearch(placed: readonly PlacedEntry[]): Generator<number, LayoutRefusal[], void> {
   const forced = forcedRefusal();
   const columns = columnsOf(placed);
-  const flat = (): number => 0;
   const refusals: LayoutRefusal[] = [];
   // **One world for the common case, then one per door that needs it.** Each
   // door's own world (below) differs from every other's only in which plots
@@ -389,7 +391,7 @@ function* doormatRefusalsSearch(placed: readonly PlacedEntry[]): Generator<numbe
   // was refused). So every door is first asked on the STRICTEST world any
   // door sees — every plot but the fountain, plus the boundary. A door whose
   // doormat stands, reachably, with every plot solid still stands with fewer
-  // of them (taking obstacles out of a `CollisionWorld` only grows NavGrid's
+  // of them (taking solids out of a physics world only grows NavGrid's
   // free and reached cells), so a pass here is a pass on its own world and
   // needs no second look. A door that fails here is asked again on its own
   // world, exactly as before — the refusal, and what it names, come only
@@ -397,10 +399,11 @@ function* doormatRefusalsSearch(placed: readonly PlacedEntry[]): Generator<numbe
   // is how many took the second look.
   const strict = yield* strictGridSearch(placed);
   let probedAlone = 0;
+  try {
   for (const entry of placed) {
     yield 0;
     const forcedHere = forced !== null && forced.entry === entry.id && forced.remaining > 0;
-    if (!forcedHere && strict && standsReachably(strict.grid, strict.reachable, entry, flat)) continue;
+    if (!forcedHere && strict && standsReachably(strict.grid, strict.reachable, entry)) continue;
     probedAlone += 1;
     // **What this world may contain, and the principle behind it.** The probe
     // explores an OVER-APPROXIMATE world: a footprint is where a plot is
@@ -418,11 +421,11 @@ function* doormatRefusalsSearch(placed: readonly PlacedEntry[]): Generator<numbe
     // anything else is the commit's to find, and `check:park`'s
     // `layout.falseRefusal` proves every refusal against the built park.
     const world = worldForDoor(entry, placed);
-    // A flat park (nothing here has a height yet) and no hop: a plot's
-    // footprint is not something a child hops, so the apex is moot and the
-    // player's own figure would only mean importing `Player` into the layout.
-    const grid = new NavGrid(world, PLAYER_RADIUS, 0);
-    const reachable = grid.reachableFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0, flat);
+    try {
+    // A flat park (nothing here has a height yet): the planet's own cap, with
+    // every plot a solid standing on it (see {@link plotsWorld}).
+    const grid = new NavGrid(world, PROBE_BODY, PARK_BOUNDARY);
+    const reachable = grid.reachableFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, capHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z));
     if (!reachable) {
       // A plot over the entrance is forbidden by `inGateCorridor`, so this is
       // a programming error, not a park.
@@ -434,8 +437,7 @@ function* doormatRefusalsSearch(placed: readonly PlacedEntry[]): Generator<numbe
     const spot = grid.nearestStandable(
       entry.entranceX,
       entry.entranceZ,
-      0,
-      flat,
+      capHeight(entry.entranceX, entry.entranceZ),
       STAND_SEARCH_REACH,
       reachable,
     );
@@ -466,7 +468,7 @@ function* doormatRefusalsSearch(placed: readonly PlacedEntry[]): Generator<numbe
     // never an obstacle to it.
     const exempt = exemptFor(entry, placed);
     const named = spot
-      ? pocketBlockers(grid.floodFrom(spot.x, spot.z, spot.y, flat), columns, entry.id, exempt)
+      ? pocketBlockers(grid.floodFrom(spot.x, spot.z, spot.y), columns, entry.id, exempt)
       : coveringBlockers(entry.entranceX, entry.entranceZ, columns, entry.id, exempt);
     refusals.push({
       kind: spot ? 'poi.stranded' : 'poi.nospot',
@@ -475,6 +477,12 @@ function* doormatRefusalsSearch(placed: readonly PlacedEntry[]): Generator<numbe
       nonPlotBlockers: named.boundary ? ['boundary'] : [],
       at: { x: entry.entranceX, z: entry.entranceZ },
     });
+    } finally {
+      world.dispose();
+    }
+  }
+  } finally {
+    strict?.physics.dispose();
   }
   lastProbedAlone = probedAlone;
   return refusals;
@@ -496,9 +504,8 @@ function standsReachably(
   grid: NavGrid,
   reachable: (x: number, z: number, y: number) => boolean,
   door: PlacedEntry,
-  flat: () => number,
 ): boolean {
-  const spot = grid.nearestStandable(door.entranceX, door.entranceZ, 0, flat, STAND_SEARCH_REACH, reachable);
+  const spot = grid.nearestStandable(door.entranceX, door.entranceZ, capHeight(door.entranceX, door.entranceZ), STAND_SEARCH_REACH, reachable);
   return spot !== null && reachable(spot.x, spot.z, spot.y);
 }
 
@@ -512,7 +519,7 @@ function standsReachably(
  */
 function strictGrid(
   placed: readonly PlacedEntry[],
-): { grid: NavGrid; reachable: (x: number, z: number, y: number) => boolean } | null {
+): StrictProbe | null {
   const steps = strictGridSearch(placed);
   for (;;) {
     const step = steps.next();
@@ -522,14 +529,26 @@ function strictGrid(
 
 
 /** {@link strictGrid} in pieces: the plots' world, then the lattice, then the flood a few thousand nodes at a time. */
-function* strictGridSearch(
-  placed: readonly PlacedEntry[],
-): Generator<number, { grid: NavGrid; reachable: (x: number, z: number, y: number) => boolean } | null, void> {
+function* strictGridSearch(placed: readonly PlacedEntry[]): Generator<number, StrictProbe | null, void> {
   const world = plotsWorld(placed, ALWAYS_EXEMPT);
-  yield 0;
-  const grid = new NavGrid(world, PLAYER_RADIUS, 0);
-  const reachable = yield* grid.reachableFromSearch(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0, (): number => 0);
-  return reachable ? { grid, reachable } : null;
+  let handedOver = false;
+  try {
+    yield 0;
+    const grid = new NavGrid(world, PROBE_BODY, PARK_BOUNDARY);
+    const reachable = yield* grid.reachableFromSearch(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, capHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z));
+    if (!reachable) return null;
+    handedOver = true;
+    return { grid, reachable, physics: world };
+  } finally {
+    if (!handedOver) world.dispose();
+  }
+}
+
+/** The strict world's lattice and flood ({@link strictGrid}), and the physics world under them — the caller disposes it. */
+interface StrictProbe {
+  readonly grid: NavGrid;
+  readonly reachable: (x: number, z: number, y: number) => boolean;
+  readonly physics: Physics;
 }
 
 
@@ -559,38 +578,112 @@ function exemptFor(door: PlacedEntry, placed: readonly PlacedEntry[]): ReadonlyS
 
 
 /** The plots-and-boundary world one door is probed on. */
-function worldForDoor(door: PlacedEntry, placed: readonly PlacedEntry[]): CollisionWorld {
+function worldForDoor(door: PlacedEntry, placed: readonly PlacedEntry[]): Physics {
   return plotsWorld(placed, exemptFor(door, placed));
 }
 
 
-/** Every placed plot's footprint but the `exempt` ones, inside the boundary —
- * the one builder behind both the strict world and each door's own. */
-function plotsWorld(placed: readonly PlacedEntry[], exempt: ReadonlySet<string>): CollisionWorld {
-  const world = new CollisionWorld();
+/**
+ * The walker the probe asks about: the player's own radius and height. The
+ * plots stand taller than she is, so her height decides nothing here; it is
+ * the same body her own lattice is laid for.
+ */
+const PROBE_BODY: BodyShape = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
+
+/** How tall a plot stands in the probe world, metres: over any walker's head. */
+const PLOT_SOLID_HEIGHT = 4;
+
+/** How far a plot's solid is sunk into the ground, metres, so no plumb line finds a gap under its foot. */
+const PLOT_SOLID_SINK = 0.5;
+
+/** The probe ground's pitch, metres: the planet's cap is within 5 mm of its chords at this. */
+const PROBE_GROUND_PITCH = 4;
+
+/**
+ * Every placed plot's footprint but the `exempt` ones, inside the boundary —
+ * the one builder behind both the strict world and each door's own. **A
+ * physics world, the same kind the park is built in** (#891): the planet's
+ * cap under the whole park for ground, and each plot a solid standing on it
+ * along up — a box over a rectangle's footprint, a cylinder over a circle's,
+ * a cylinder over each corner solid (the castle's turrets, #549). The route
+ * map laid over it (`NavGrid`) is the game's own, read exactly as it reads
+ * the park; the caller disposes the world.
+ */
+function plotsWorld(placed: readonly PlacedEntry[], exempt: ReadonlySet<string>): Physics {
+  const physics = new Physics();
+  const R = physics.R;
+  const ground = probeGround();
+  physics.addStatic(R.ColliderDesc.trimesh(ground.vertices, ground.indices), 'ground');
+  const stand = (desc: ReturnType<typeof R.ColliderDesc.cuboid>, x: number, z: number, what: string): void => {
+    const y = capHeight(x, z);
+    const tilt = tiltToSphere(x, y, z, _plotTilt);
+    _plotUp.set(0, 1, 0).applyQuaternion(tilt);
+    const lift = PLOT_SOLID_HEIGHT / 2 - PLOT_SOLID_SINK;
+    desc.setTranslation(x + _plotUp.x * lift, y + _plotUp.y * lift, z + _plotUp.z * lift);
+    desc.setRotation({ x: tilt.x, y: tilt.y, z: tilt.z, w: tilt.w });
+    physics.addStatic(desc, what);
+  };
   for (const entry of placed) {
     if (exempt.has(entry.id)) continue;
-    if (entry.footprint.kind === 'circle') world.addCircle(entry.x, entry.z, entry.footprint.radius);
-    else world.addRectangle(entry.x, entry.z, entry.footprint.halfX, entry.footprint.halfZ);
+    if (entry.footprint.kind === 'circle') {
+      stand(R.ColliderDesc.cylinder(PLOT_SOLID_HEIGHT / 2, entry.footprint.radius), entry.x, entry.z, entry.id);
+    } else {
+      stand(R.ColliderDesc.cuboid(entry.footprint.halfX, PLOT_SOLID_HEIGHT / 2, entry.footprint.halfZ), entry.x, entry.z, entry.id);
+    }
     // Corner solids past the rectangle — the castle's turrets (#549), declared
     // on the placed footprint by `footprintAsPlaced`.
     if (entry.footprint.kind === 'rect' && entry.footprint.corners) {
       const { radius, at } = entry.footprint.corners;
-      for (const [cx, cz] of at) world.addCircle(entry.x + cx, entry.z + cz, radius);
+      for (const [cx, cz] of at) stand(R.ColliderDesc.cylinder(PLOT_SOLID_HEIGHT / 2, radius), entry.x + cx, entry.z + cz, `${entry.id} corner`);
     }
   }
-  world.setPlayBounds(PARK_BOUNDARY);
-  return world;
+  return physics;
 }
 
+const _plotTilt = new Quaternion();
+const _plotUp = new Vector3();
 
-/**
- * The half-thickness `CollisionWorld.addRectangle` gives a plot's walls,
- * and so the band `NavGrid` stamps round a plot beyond the walker's own
- * radius. Read here so {@link pocketBlockers} samples one cell outside the
- * *stamped* footprint, where a pocket that presses on the plot has cells.
- */
-const RECT_WALL_HALF_THICKNESS = 0.35;
+let probeGroundMesh: { readonly vertices: Float32Array; readonly indices: Uint32Array } | null = null;
+
+/** The planet's cap over the park's extent, as a mesh — made once, shared by every probe world. */
+function probeGround(): { readonly vertices: Float32Array; readonly indices: Uint32Array } {
+  if (probeGroundMesh) return probeGroundMesh;
+  const { minX, maxX, minZ, maxZ } = PARK_BOUNDARY.extent;
+  const margin = 2 * PROBE_GROUND_PITCH;
+  const fromX = minX - margin;
+  const fromZ = minZ - margin;
+  const across = Math.ceil((maxX - minX + 2 * margin) / PROBE_GROUND_PITCH) + 1;
+  const down = Math.ceil((maxZ - minZ + 2 * margin) / PROBE_GROUND_PITCH) + 1;
+  const vertices = new Float32Array(across * down * 3);
+  for (let r = 0; r < down; r += 1) {
+    for (let c = 0; c < across; c += 1) {
+      const x = fromX + c * PROBE_GROUND_PITCH;
+      const z = fromZ + r * PROBE_GROUND_PITCH;
+      const at = (r * across + c) * 3;
+      vertices[at] = x;
+      vertices[at + 1] = capHeight(x, z);
+      vertices[at + 2] = z;
+    }
+  }
+  const indices = new Uint32Array((across - 1) * (down - 1) * 6);
+  let k = 0;
+  for (let r = 0; r + 1 < down; r += 1) {
+    for (let c = 0; c + 1 < across; c += 1) {
+      const a = r * across + c;
+      const b = a + 1;
+      const d = a + across;
+      const e = d + 1;
+      indices[k++] = a;
+      indices[k++] = d;
+      indices[k++] = b;
+      indices[k++] = b;
+      indices[k++] = d;
+      indices[k++] = e;
+    }
+  }
+  probeGroundMesh = { vertices, indices };
+  return probeGroundMesh;
+}
 
 
 /**
@@ -607,10 +700,10 @@ function pocketBlockers(
   exempt: ReadonlySet<string> = new Set(),
 ): { plots: string[]; boundary: boolean } {
   if (!pocket) return { plots: [], boundary: false };
-  // One cell past the stamp: the walker's radius (NavGrid fattens every
-  // collider by it), a rectangle's wall, and a cell so the sample lands in
-  // the first free cell rather than on the stamp's edge.
-  const reach = PLAYER_RADIUS + RECT_WALL_HALF_THICKNESS + NAV_CELL;
+  // One cell past what the lattice shuts round a plot: the walker's radius
+  // (a level is shut within it of a solid), and a cell so the sample lands in
+  // the first free cell rather than on the shut band's edge.
+  const reach = PLAYER_RADIUS + NAV_CELL;
   const plots: string[] = [];
   let boundary = false;
   pocket.forEachCell((x, z) => {
@@ -629,7 +722,7 @@ function pocketBlockers(
 }
 
 
-/** The plots whose stamped footprints cover `(x, z)` — a `nospot` door's blockers. */
+/** The plots whose shut bands (footprint and a walker's radius) cover `(x, z)` — a `nospot` door's blockers. */
 function coveringBlockers(
   x: number,
   z: number,
@@ -637,7 +730,7 @@ function coveringBlockers(
   exceptId: string,
   exempt: ReadonlySet<string> = new Set(),
 ): { plots: string[]; boundary: boolean } {
-  const reach = PLAYER_RADIUS + RECT_WALL_HALF_THICKNESS;
+  const reach = PLAYER_RADIUS;
   const plots: string[] = [];
   for (let i = 0; i < columns.count; i += 1) {
     const id = columns.ids[i] as string;
