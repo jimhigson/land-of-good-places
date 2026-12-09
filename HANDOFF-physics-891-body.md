@@ -84,6 +84,25 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   nap failures, mine 6 (+RiPika b0, kitten b0) — pets are CharacterBody via
   CrowdBody; recheck on the final state.
 
+- FINAL-STATE (11a77922+, seed 5) vs base 31e9b326:
+  check:solids 21 → 18 ✗; clause 9 two-answer faces 20 → 8 (6 hotel.sofa:
+  an armrest 0.64 m, 2 cm over her step, beside the face; shop counter is a
+  floating slab). New in mine: library census pocket (-1.3, 13.9) = the floor
+  slab's lip past the front door frame (void beyond). She hangs on a slab's
+  lip ungrounded and never slides off, and from 0.44 m down cannot climb back:
+  SAME on 31e9b326 (bare-world lip test), not mine; the door band takes her
+  out in the game before she gets there.
+  check:hotel 71 → 64 ✗ (fixed: 3 beds unsteppable, probe 33 control, landing
+  balustrade). Pet naps 4 → 6 not asleep: pets STUCK (moved 0.03-0.37 m in
+  130 frames, starting 3.9-6.1 m from beds), bunny stuck on base too.
+  check:exits 47 → 48 ✗: + 'Next day: her pets did not get up and follow her'
+  ×3 (great hall, mall, hotel lobby; pets 6.5-9.2 m back); − the park-floor
+  walk-out CONTROL. Bisect running: base body + my Parade (exits, hotel).
+  check:reptile-house 10 → 10 ✗: noodle marches 14 → 28 = she steps onto the
+  0.45-0.6 m kerb of Noodle's 3.6 m disc (step rule working; the clause
+  predates it); jumping runs inside 33 → 38 of 120.
+  check:jitter, npc-hop, npc-separation: 0 ✗ both.
+
 ## Next
 
 check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
