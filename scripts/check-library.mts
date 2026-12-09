@@ -265,6 +265,7 @@ import { NAV_GRID_BUILDS, NavGrid } from '../src/world/NavGrid.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { visibleBounds, visiblePoints, visibleReachXZ } from '../src/art/style/measure.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { upFor } from '../src/world/up.ts';
 import { PLAYER_SEPARATION, SEPARATION } from '../src/entities/npc/NpcSystem.ts';
 import { GUEST_PACE } from '../src/entities/npc/residentLooks.ts';
 import { KID_LEG_TIMEOUT, KID_ROUTE_ARRIVE, KID_SUMMON_PACE, libraryKidSeatArrive } from '../src/world/library/libraryKidDriver.ts';
@@ -730,21 +731,27 @@ function drawnTriangles(name: string, slip: number): Triangle[] | null {
 }
 const _onAxis = new Vector3();
 const _onTriangle = new Vector3();
-/** Her radius less how near the drawn `triangles` come to her capsule's axis at `feet`: how far into the drawing she is. */
+const _axisUp = new Vector3();
+/**
+ * Her radius less how near the drawn `triangles` come to her capsule's axis at `feet`: how far into the drawing she is.
+ * **The axis runs along up** (`upFor`: the sphere's out in the park, +Y in a building): her body stands along it, and
+ * on the lawn by the library that leans 15 degrees — a vertical axis put her 0.4 m "inside" the east side of a
+ * building she rests a skin off.
+ */
 function capsuleDepth(triangles: readonly Triangle[], feet: Vector3): number {
-  const low = feet.y + PLAYER_RADIUS;
-  const high = feet.y + KID_HEIGHT - PLAYER_RADIUS;
+  upFor(feet.x, feet.y, feet.z, _axisUp);
   const reach = PLAYER_RADIUS + 0.3;
   let nearest = Infinity;
+  const lowT = PLAYER_RADIUS;
+  const highT = KID_HEIGHT - PLAYER_RADIUS;
   for (const triangle of triangles) {
     const { a, b, c } = triangle;
-    if (Math.max(a.y, b.y, c.y) < feet.y || Math.min(a.y, b.y, c.y) > feet.y + KID_HEIGHT) continue;
-    if (feet.x < Math.min(a.x, b.x, c.x) - reach || feet.x > Math.max(a.x, b.x, c.x) + reach) continue;
-    if (feet.z < Math.min(a.z, b.z, c.z) - reach || feet.z > Math.max(a.z, b.z, c.z) + reach) continue;
+    if (feet.x < Math.min(a.x, b.x, c.x) - reach - 2 || feet.x > Math.max(a.x, b.x, c.x) + reach + 2) continue;
+    if (feet.z < Math.min(a.z, b.z, c.z) - reach - 2 || feet.z > Math.max(a.z, b.z, c.z) + reach + 2) continue;
     // The distance from a point sliding up the axis to a triangle is convex in the point's height: a ternary search finds its least.
-    const distanceAt = (y: number): number => triangle.closestPointToPoint(_onAxis.set(feet.x, y, feet.z), _onTriangle).distanceTo(_onAxis);
-    let lo = low;
-    let hi = high;
+    const distanceAt = (t: number): number => triangle.closestPointToPoint(_onAxis.copy(feet).addScaledVector(_axisUp, t), _onTriangle).distanceTo(_onAxis);
+    let lo = lowT;
+    let hi = highT;
     for (let i = 0; i < 24; i += 1) {
       const m1 = lo + (hi - lo) / 3;
       const m2 = hi - (hi - lo) / 3;
@@ -754,6 +761,57 @@ function capsuleDepth(triangles: readonly Triangle[], feet: Vector3): number {
     nearest = Math.min(nearest, distanceAt((lo + hi) / 2));
   }
   return PLAYER_RADIUS - nearest;
+}
+
+/**
+ * **The drawn body meshes under `roots`, as world triangles** — outlines (`renderOrder < 0`) and hidden meshes
+ * left out: what her capsule is measured against ({@link capsuleDepth}) wherever a plan box is not the drawing.
+ */
+function bodyTriangles(...roots: (Object3D | undefined)[]): Triangle[] {
+  const out: Triangle[] = [];
+  for (const root of roots) {
+    if (!root) continue;
+    root.updateWorldMatrix(true, true);
+    root.traverse((object) => {
+      const mesh = object as Mesh;
+      if (!mesh.isMesh || mesh.renderOrder < 0 || !mesh.visible) return;
+      const position = mesh.geometry.getAttribute('position') as BufferAttribute;
+      const index = mesh.geometry.getIndex();
+      const count = index ? index.count : position.count;
+      const vertex = (i: number): Vector3 => new Vector3().fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+      for (let i = 0; i + 2 < count; i += 3) out.push(new Triangle(vertex(i), vertex(i + 1), vertex(i + 2)));
+    });
+  }
+  return out;
+}
+/** A building's triangles bucketed on a 2 m plan grid, so a march of thousands of frames asks only what is near her. */
+class TriangleGrid {
+  private readonly cells = new Map<string, Triangle[]>();
+  constructor(triangles: readonly Triangle[]) {
+    for (const triangle of triangles) {
+      const { a, b, c } = triangle;
+      const x0 = Math.floor(Math.min(a.x, b.x, c.x) / 2);
+      const x1 = Math.floor(Math.max(a.x, b.x, c.x) / 2);
+      const z0 = Math.floor(Math.min(a.z, b.z, c.z) / 2);
+      const z1 = Math.floor(Math.max(a.z, b.z, c.z) / 2);
+      for (let x = x0; x <= x1; x += 1) {
+        for (let z = z0; z <= z1; z += 1) {
+          const key = `${x},${z}`;
+          const bucket = this.cells.get(key);
+          if (bucket) bucket.push(triangle);
+          else this.cells.set(key, [triangle]);
+        }
+      }
+    }
+  }
+  /** Her depth into these triangles at `feet`, from the buckets round her. */
+  depthAt(feet: Vector3): number {
+    const near: Triangle[] = [];
+    const cx = Math.floor(feet.x / 2);
+    const cz = Math.floor(feet.z / 2);
+    for (let x = cx - 1; x <= cx + 1; x += 1) for (let z = cz - 1; z <= cz + 1; z += 1) near.push(...(this.cells.get(`${x},${z}`) ?? []));
+    return near.length === 0 ? -Infinity : capsuleDepth(near, feet);
+  }
 }
 
 /**
@@ -1109,12 +1167,14 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
 {
   // CONTROL — the mesh measure reads what it is given: a wall plane (x = 0.5, 1 m square) and her axis 0.10 m inside
   // her own radius of it, and 0.05 m outside it. Before any chair is measured with it.
+  // In the library's own flat space (up is +Y there, as it is for the chairs); out in the park the capsule leans with the sphere.
+  const at = (x: number, y: number, z: number): Vector3 => new Vector3(OX + x, y, OZ + z);
   const wall = [
-    new Triangle(new Vector3(0.5, -0.5, -0.5), new Vector3(0.5, 0.5, -0.5), new Vector3(0.5, 0.5, 0.5)),
-    new Triangle(new Vector3(0.5, -0.5, -0.5), new Vector3(0.5, 0.5, 0.5), new Vector3(0.5, -0.5, 0.5)),
+    new Triangle(at(0.5, -0.5, -0.5), at(0.5, 0.5, -0.5), at(0.5, 0.5, 0.5)),
+    new Triangle(at(0.5, -0.5, -0.5), at(0.5, 0.5, 0.5), at(0.5, -0.5, 0.5)),
   ];
-  const inside = capsuleDepth(wall, new Vector3(0.5 + PLAYER_RADIUS - 0.1, -0.5, 0));
-  const clear = capsuleDepth(wall, new Vector3(0.5 + PLAYER_RADIUS + 0.05, -0.5, 0));
+  const inside = capsuleDepth(wall, at(0.5 + PLAYER_RADIUS - 0.1, -0.5, 0));
+  const clear = capsuleDepth(wall, at(0.5 + PLAYER_RADIUS + 0.05, -0.5, 0));
   say(Math.abs(inside - 0.1) < 1e-3 && Math.abs(clear + 0.05) < 1e-3, `CONTROL: her capsule 0.10 m into a wall reads ${inside.toFixed(4)} m, 0.05 m clear of it ${clear.toFixed(4)} m — the mesh measure reads depth`);
   const boxes = drawnBoxes();
   let marches = 0;
@@ -1704,6 +1764,23 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
   const firstMiss: string[] = [];
   const firstControl: string[] = [];
   const standables = library.standables;
+  /**
+   * **Where the DRAWING is over a point**: the height of the highest drawn triangle of `what`'s body mesh straight
+   * over room-local `(u, v)`, or `null` with none — a rolled chair's footprint is its plan box, and the box's edges and
+   * corners are not drawn: a foot put down there is on the floor, rightly (9 Dec 2026, seed 5: 162 of 7678 "missed",
+   * every one the story chair's, at the seat's rounded front edge, 0.01 m inside the box).
+   */
+  const lander = new Raycaster();
+  /** The drawn object of a piece whose plan is not its footprint: a chair's baked body, the dragon's nest and the cat's pile (stacks of books: a footprint is the circle or box round the furthest corner, not the drawing). */
+  const drawnRootOf = (what: string): Object3D | null => (what === DRAGON_NEST_SOLID ? library.den.nest.root : what === CAT_PILE_SOLID ? library.cat.pile.root : scene.getObjectByName(`library.${what}.body`) ?? null);
+  const drawnTopOver = (what: string, u: number, v: number): number | null => {
+    const mesh = drawnRootOf(what);
+    if (!mesh) return null;
+    lander.set(new Vector3(OX + u, LIBRARY_FLOOR_Y + 4, OZ + v), new Vector3(0, -1, 0));
+    const hit = lander.intersectObject(mesh, true).find((hit) => (hit.object as Mesh).renderOrder >= 0);
+    return hit ? hit.point.y - LIBRARY_FLOOR_Y : null;
+  };
+  let undrawn = 0;
   /** Does any other solid's drawn footprint cover room-local (x, z)? Where two overlap (a lamp on a desk), her feet rest on whichever is higher. */
   const coveredByAnother = (x: number, z: number, except: (typeof standables)[number]): boolean =>
     standables.some((other) => other !== except && footprintCovers(other.footprint, x, z));
@@ -1721,6 +1798,15 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
         shared += 1;
         continue;
       }
+      // A piece with a drawn mesh (a chair): only where the drawing is. Over its plan box where nothing is drawn she is on the floor.
+      if (drawnRootOf(standable.what)) {
+        // ...and not within 4 cm of a box's edge, where a roll's tip is drawn at a grazing angle and the physics' ray and
+        // the drawing's land a millimetre apart (the arms' fronts, the seat's front edge: 1 cm in).
+        if (drawnTopOver(standable.what, u, v) === null || (!('radius' in standable.footprint) && -outsideBox(standable.footprint, u, v) < 0.04)) {
+          undrawn += 1;
+          continue;
+        }
+      }
       points += 1;
       if (!isOwnSolid(standable.what, under.what) || under.top > standable.top + FEET_TOLERANCE) {
         missed += 1;
@@ -1732,7 +1818,8 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
       if (coveredByAnother(u, v, standable)) continue;
       controls += 1;
       const under = solidUnder(OX + u, OZ + v, standable.top + 0.1);
-      if (isOwnSolid(standable.what, under.what)) {
+      // On the piece's own solid over its own drawing (another part of the same chair: its arm, its back) is right.
+      if (isOwnSolid(standable.what, under.what) && !(drawnRootOf(standable.what) && drawnTopOver(standable.what, u, v) !== null)) {
         controlWrong += 1;
         if (firstControl.length < 6) firstControl.push(`${standable.what} at (${u.toFixed(2)}, ${v.toFixed(2)}), 0.1 m outside: landed at ${under.top.toFixed(3)} on its own solid`);
       }
@@ -1753,7 +1840,7 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
     shutTop && !openTop && openRegistered,
     `the secret shelf's shut top is in the world and its open one (registered: ${openRegistered}) is not — only the state the leaf is in is somewhere to land`,
   );
-  note(`${shared} point(s) shared by two solids (a lamp on a desk or a table) left to the higher one; the tops: ${standables.map((s) => `${s.what} ${s.top.toFixed(2)}`).join(', ')}`);
+  note(`${undrawn} point(s) over a chair's plan box where nothing is drawn (its rounded edges), left to the floor; ${shared} point(s) shared by two solids (a lamp on a desk or a table) left to the higher one; the tops: ${standables.map((s) => `${s.what} ${s.top.toFixed(2)}`).join(', ')}`);
 }
 
 /**
@@ -1802,9 +1889,11 @@ function grid(footprint: (typeof library.standables)[number]['footprint'], grow:
       }
       return out;
     }
-    // Rings across the disc, its rim (at 98%) included.
+    // Rings across the disc, its rim (at 95%) included. Not 98%: a cushion is drawn as a 12-sided drum, its footprint
+    // radius is the circumradius, and between two corners the flat side stands at cos 15 degrees = 96.6% of it — 6 of
+    // the 12 rim points at 98% were 0.4 cm outside the drawing (9 Dec 2026: 97 "missed", all cushions, landing on the floor).
     out.push([footprint.x, footprint.z]);
-    for (const fraction of [0.33, 0.66, 0.98]) {
+    for (const fraction of [0.33, 0.66, 0.95]) {
       for (let k = 0; k < 12; k += 1) {
         const a = (k / 12) * Math.PI * 2;
         out.push([footprint.x + Math.cos(a) * r * fraction, footprint.z + Math.sin(a) * r * fraction]);
@@ -1834,6 +1923,12 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
   const frame = library.frame;
   const plan = library.plan;
   const local = new Vector3();
+  // **The building as drawn** (`library.exterior`: walls, columns, entablature, pediment, roof, the plinth and its
+  // steps): the cella, the portico and the plinth are measured on these triangles, not on the plan numbers
+  // read through the leaning frame — which put her edge 0.328 m inside the cella, 0.293 m inside the masonry of the
+  // portico and 0.074 m in the plinth (9 Dec 2026, seed 5) while the controller rests her a skin off the mesh.
+  const exterior = new TriangleGrid(bodyTriangles(scene.getObjectByName('library.exterior') ?? undefined));
+  say(exterior.depthAt(new Vector3(frame.x, 0, frame.z)) > -Infinity, 'the library\'s drawn exterior was found in the scene (the facade is measured on its triangles)');
   /**
    * Building-local plan point of a world point, **read at the building's own
    * base** — where its colliders' feet are. The building leans (tan up to
@@ -1876,7 +1971,9 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
         what = `column ${i + 1}`;
       }
     }
-    return { depth, what, lx: local.x, lz: local.z };
+    const planDepth = depth;
+    void planDepth;
+    return { depth: exterior.depthAt(p), what, lx: local.x, lz: local.z };
   };
   const corners = [
     { name: 'back west', x: -plan.cellaHalfX, z: plan.cellaBackZ },
@@ -1909,7 +2006,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
       if (closest < Math.hypot(plan.plinthHalfX, plan.stepFrontZ) + 1.5) reachedShell += 1;
     }
   }
-  say(deepest.depth <= CORNER_ALLOWANCE, `deepest a body's edge got into the cella or a column: ${deepest.depth.toFixed(3)} m (${deepest.what}, ${deepest.bearing.toFixed(0)}° round from the door), allowance ${CORNER_ALLOWANCE.toFixed(3)}`);
+  say(deepest.depth <= MESH_ALLOWANCE, `deepest a body's edge got into the drawn building at the cella or a column: ${deepest.depth.toFixed(3)} m (${deepest.what}, ${deepest.bearing.toFixed(0)}° round from the door), allowance ${MESH_ALLOWANCE.toFixed(3)}`);
   say(reachedShell >= marches * 0.75, `${reachedShell} of ${marches} marches reached the building (the rest met a neighbour or the doorway)`);
   note(`deepest per outside corner: ${corners.map((corner) => `${corner.name} ${Number.isFinite(atCorner.get(corner.name)!) ? atCorner.get(corner.name)!.toFixed(3) : 'not reached'}`).join(', ')}`);
 
@@ -1930,7 +2027,9 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
     const dz = Math.max(plan.plinthBackZ - local.z, local.z - plan.stepFrontZ);
     const outside = Math.hypot(Math.max(dx, 0), Math.max(dz, 0));
     const top = local.z > plan.stepBackZ ? plan.stepTop : plan.plinthTop;
-    return bodyRadiusAt(top - local.y) - (outside > 0 ? outside : Math.max(dx, dz));
+    void top;
+    void outside;
+    return exterior.depthAt(p);
   };
   const approaches: { from: { x: number; z: number }; to: { x: number; z: number }; at: string }[] = [];
   for (let z = plan.plinthBackZ + 0.4; z <= plan.stepFrontZ - 0.4; z += 0.8) {
@@ -1957,7 +2056,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
       march(physics, onGround(from.x, from.z), new Vector3(to.x, 0, to.z), step, 5, (p) => {
         const depth = intoPlinth(p);
         const stoneTop = frame.topY(p.x, p.z, local.x, local.z, plan.plinthTop);
-        if (depth > CORNER_ALLOWANCE && stoneTop - p.y <= ON_A_TOP) {
+        if (depth > MESH_ALLOWANCE && stoneTop - p.y <= ON_A_TOP) {
           steppedOnto += 1;
           return;
         }
@@ -1965,7 +2064,7 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
       });
     }
   }
-  say(worstEdge.depth <= CORNER_ALLOWANCE, `${edgeMarches} marches square at the plinth's sides and back: deepest a body's edge got into its stone below its top ${worstEdge.depth.toFixed(3)} m (${worstEdge.at}), allowance ${CORNER_ALLOWANCE.toFixed(3)}`);
+  say(worstEdge.depth <= MESH_ALLOWANCE, `${edgeMarches} marches square at the plinth's sides and back: deepest a body's edge got into its drawn stone below its top ${worstEdge.depth.toFixed(3)} m (${worstEdge.at}), allowance ${MESH_ALLOWANCE.toFixed(3)}`);
   note(`${steppedOnto} march step(s) went onto the plinth where the ground rises level with its top — a step, not a hole`);
 
   // From the portico — the central bay between the middle columns — at the
@@ -2013,8 +2112,8 @@ console.log('\nFACADE — the building marched at from 48 bearings, at 5 cm and 
     }
   }
   say(
-    porticoWorst.depth <= CORNER_ALLOWANCE,
-    `${porticoMarches.length * 2} marches in the portico and the recess: deepest a body's edge got into the masonry ${porticoWorst.depth.toFixed(3)} m (${porticoWorst.at}), allowance ${CORNER_ALLOWANCE.toFixed(3)}`,
+    porticoWorst.depth <= MESH_ALLOWANCE,
+    `${porticoMarches.length * 2} marches in the portico and the recess: deepest a body's edge got into the drawn masonry ${porticoWorst.depth.toFixed(3)} m (${porticoWorst.at}), allowance ${MESH_ALLOWANCE.toFixed(3)}`,
   );
 
   // A sprinter through the door stops on the door leaves, inside the band.
@@ -8158,22 +8257,6 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
   // dragon's box, 0.118 / 0.397 m inside the cat's, with a body that was resting a skin off the drawing the whole
   // time. Her capsule's axis against the creature's body meshes in the scene (outlines, `renderOrder < 0`, left
   // out), as the rolled armchairs are measured (`capsuleDepth`): a skin or two is on it, more is in it.
-  const bodyTriangles = (...roots: Object3D[]): Triangle[] => {
-    const out: Triangle[] = [];
-    for (const root of roots) {
-      root.updateWorldMatrix(true, true);
-      root.traverse((object) => {
-        const mesh = object as Mesh;
-        if (!mesh.isMesh || mesh.renderOrder < 0 || !mesh.visible) return;
-        const position = mesh.geometry.getAttribute('position') as BufferAttribute;
-        const index = mesh.geometry.getIndex();
-        const count = index ? index.count : position.count;
-        const vertex = (i: number): Vector3 => new Vector3().fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
-        for (let i = 0; i + 2 < count; i += 3) out.push(new Triangle(vertex(i), vertex(i + 1), vertex(i + 2)));
-      });
-    }
-    return out;
-  };
   const dragonMesh = bodyTriangles(den.nest.root, den.dragon.root);
   const catMesh = bodyTriangles(cat.pile.root, cat.cat.root);
   say(dragonMesh.length > 500 && catMesh.length > 500, `the creatures' drawn body meshes were found: the dragon and its nest ${dragonMesh.length} triangles, the cat and her pile ${catMesh.length} (outlines left out)`);
