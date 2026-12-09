@@ -193,7 +193,8 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NAV_WARM_BUDGET_MS, NavGrid, TOP_REFERENCE } from '../src/world/NavGrid.ts';
 import { RouteScheduler, type RouteRequest } from '../src/world/routeScheduler.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
-import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
 import { TapNavigator } from '../src/entities/TapNavigator.ts';
 import { FrameStrides } from '../src/entities/frameStrides.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
@@ -329,7 +330,6 @@ navProto['rebuild'] = function (this: unknown, ...args: unknown[]): unknown {
 interface Answer {
   readonly grid: NavGrid;
   readonly generation: number;
-  readonly sample: NonNullable<RouteRequest['sample']>;
   readonly start: readonly [number, number, number];
   readonly goal: readonly [number, number, number];
   readonly count: number;
@@ -348,11 +348,10 @@ navProto['advanceRequest'] = function (this: NavGrid, ...args: unknown[]): unkno
   const request = args[0] as RouteRequest;
   const deadline = MUTATE === 'deadline' ? Infinity : (args[1] as number);
   const answered = timedAdvance.call(this, request, deadline) as boolean;
-  if (answered && request.sample) {
+  if (answered) {
     answers.push({
       grid: this,
       generation: (this as unknown as GridInsides).generation,
-      sample: request.sample,
       start: [request.startX, request.startZ, request.startY],
       goal: [request.goalX, request.goalZ, request.goalY],
       count: request.count,
@@ -376,7 +375,7 @@ const verifyAnswers = (): void => {
       }
       const [sx, sz, sy] = answer.start;
       const [gx, gz, gy] = answer.goal;
-      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, answer.sample, scratch);
+      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, scratch);
       compared += 1;
       let same = count === answer.count && answer.grid.lastRouteReachedGoal === answer.reachedGoal && Object.is(answer.grid.lastRouteEndY, answer.endY);
       for (let i = 0; same && i < count * 2; i += 1) same = Object.is(scratch[i], answer.out[i]);
@@ -414,11 +413,8 @@ if (MUTATE === 'window') {
   const own = player as unknown as { putDown: (spot: { x: number; y: number; z: number }) => unknown };
   const real = own.putDown.bind(player);
   own.putDown = (spot) => {
-    const sample = player.groundSampler;
-    if (sample) {
-      const window = NavGrid.around(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, () => world.routeConnectors(), (x, z) => world.routeBridgeCovers(x, z), spot.x, spot.z, 8, true);
-      window.canStandAt(spot.x, spot.z, spot.y, sample);
-    }
+    const window = NavGrid.around(world.physics, PLAYER_PUT_DOWN, world.spaceBounds, world.routeConnectors, spot.x, spot.z, 8);
+    window.canStandAt(spot.x, spot.z, spot.y);
     return real(spot);
   };
 }
@@ -427,7 +423,7 @@ quietly(() => player.teleport(2, 6));
 const herGrid = playerNavGrid(world);
 const routes = new RouteScheduler(NAV_WARM_BUDGET_MS);
 const sliced = MUTATE !== 'sync';
-routes.keepWarm(herGrid, () => player.groundSampler);
+routes.keepWarm(herGrid);
 if (sliced) world.npcs.useRouteScheduler(routes);
 
 /** The input surface the navigator and her body use, with no devices behind it — as `check:tap-dash` builds it. */
@@ -467,7 +463,7 @@ for (const id of ['pet.bunny', 'pet.kitten']) {
   if (!spec || gameStore.buy(spec).outcome !== 'kept') throw new Error(`check:nav-frame: could not buy ${id}`);
 }
 gameStore.setCarried(null);
-const parade = quietly(() => new Parade(player as never, collision, camera));
+const parade = quietly(() => new Parade(player as never, world, camera));
 park.scene.add(parade.group);
 parade.setNavGrid(herGrid, sliced ? routes : null);
 
@@ -786,26 +782,29 @@ note(`taps — frames until she moved / until her route landed: ${taps.map((t) =
 {
   const twin = playerNavGrid(world);
   const parkBounds = collision.playBounds;
-  const sample = player.groundSampler;
-  if (!sample) throw new Error('check:nav-frame: no ground sampler to lay a lattice with');
+  const physics = world.physics;
   paused += 1;
-  while (!twin.warm(sample, 50));
+  while (!twin.warm(50));
   const before = { unshelved: NAV_GRID_BUILDS.unshelved, full: NAV_GRID_BUILDS.full, mismatches: NAV_GRID_BUILDS.mismatches.length };
   const blockedBefore = (twin as unknown as { blocked: Uint8Array }).blocked.slice();
   collision.setPlayBounds(castleFloorBounds(CASTLE_MALL));
-  while (!twin.warm(sample, 50));
-  const dropped = Array.from({ length: 24 }, (_, i) => collision.addCircle((i % 6) * 5 - 12, Math.floor(i / 6) * 5 - 20, 1));
+  while (!twin.warm(50));
+  const dropped = Array.from({ length: 24 }, (_, i) => {
+    const x = (i % 6) * 5 - 12;
+    const z = Math.floor(i / 6) * 5 - 20;
+    return physics.addStatic(physics.R.ColliderDesc.cylinder(1.5, 1).setTranslation(x, terrainHeight(x, z) + 1, z), 'check:nav-frame drop');
+  });
   collision.setPlayBounds(parkBounds);
   const wholeBefore = NAV_GRID_BUILDS.full;
-  while (!twin.warm(sample, 50));
+  while (!twin.warm(50));
   const cameDownHere = NAV_GRID_BUILDS.unshelved - before.unshelved;
   const laidAgain = NAV_GRID_BUILDS.full - wholeBefore;
   const blockedAfter = (twin as unknown as { blocked: Uint8Array }).blocked;
   let seen = 0;
   for (let i = 0; i < blockedAfter.length; i += 1) if (blockedAfter[i] !== blockedBefore[i]) seen += 1;
-  (twin as unknown as { verifyAgainstWhole(boundary: unknown, sample: unknown): void }).verifyAgainstWhole(parkBounds, sample);
+  (twin as unknown as { verifyAgainstWhole(boundary: unknown): void }).verifyAgainstWhole(parkBounds);
   const differs = NAV_GRID_BUILDS.mismatches.slice(before.mismatches);
-  for (const id of dropped) collision.removeCircle(id);
+  for (const collider of dropped) physics.remove(collider);
   paused -= 1;
   say(
     cameDownHere === 1 && laidAgain === 0 && differs.length === 0,
