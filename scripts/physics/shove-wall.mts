@@ -11,6 +11,16 @@
  * and she ended 0.19 m inside it — `pushOut`'s sweep did not see a wall
  * already within its skin.
  *
+ * The shove that does it is a *grazing* one: slanting 80-85° off the wall's
+ * line, so the first round of `pushOut` stops a skin off the wall and the
+ * next starts within its skin, where the sweep passes through. 9 Dec, before
+ * `pushOut` slid off what she touches: 3 of 2520 into the wall, deepest
+ * 0.032 m (gap 0.02, overlap 0.6, slant 85°, pet 0.86, wall 0.4 m); after: 0,
+ * deepest 0.003 m (her own start, 3 mm in). Slants 0-50° alone never found it.
+ * The real wall it was seen at (the hotel garden's north-east corner, her at
+ * (-588.48, 0.01, 1646.84), a pet 0.45-0.86 m at 36 bearings, 5 overlaps):
+ * 1 of 720 before (0.039 m in), 0 after.
+ *
  * **Control** (`--control`): the same shoves with no wall — she must be put
  * out of the companion (moved at least half the overlap), so the instrument
  * can see a push at all.
@@ -34,10 +44,10 @@ const WALLS = [0.05, 0.2];
 /** Where the scene is built: at the origin, and out where the hotel's rooms are (float precision). */
 const ORIGINS = [[0, 0], [-588, 860]] as const;
 /** The wall's face is at x = 0; she is on its -x side. */
-const GAPS = [0.01, 0.005, 0.02, 0.05];
+const GAPS = [0.01, 0.005, 0.02, 0.05, 0, -0.003, -0.008];
 const OVERLAPS = [0.05, 0.1, 0.2, 0.4, 0.6];
 /** Degrees the shove slants from straight into the wall. */
-const SLANTS = [0, 30, 50];
+const SLANTS = [0, 30, 50, 70, 80, 85];
 
 let wrong = 0;
 let cases = 0;
