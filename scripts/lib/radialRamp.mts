@@ -15,8 +15,7 @@
  * both build their slopes here.
  */
 import { Vector3 } from 'three';
-import type { CollisionWorld } from '../../src/world/Collision.ts';
-import type { Collider } from '../../src/physics/Physics.ts';
+import type { Collider, Physics } from '../../src/physics/Physics.ts';
 import { GROUND_SPHERE_RADIUS } from '../../src/core/constants.ts';
 import { terrainHeight } from '../../src/world/terrain.ts';
 
@@ -89,7 +88,7 @@ export class RadialRamp {
   /** Where `p` is against it: its angle, its height over the top (radially), and whether it is over the top or its hole. */
   measure(p: Vector3): { a: number; over: boolean; inHole: boolean; height: number } {
     const dx = p.x - PLANET_CENTRE.x;
-    const dy = p.y - PLANET_CENTRE.y;
+    const dy = p.y - PLANET_CENTRE.y; // flat-ok: the offset of a point from the planet's centre, the radial frame this ramp is made in — not a height
     const a = Math.atan2(dx, dy);
     const height = Math.hypot(dx, dy) - this.radiusAt(a);
     const lo = Math.min(this.a0, this.a1);
@@ -99,17 +98,22 @@ export class RadialRamp {
     return { a, over, inHole, height };
   }
 
-  /** Builds the slab (two, round a hole) into the physics world as triangle meshes; its colliders. */
-  build(collision: CollisionWorld, what = 'ramp'): Collider[] {
+  /**
+   * Builds the slab (two, round a hole) into the physics world as triangle
+   * meshes; its colliders. Takes the physics world itself, or anything that
+   * holds one (the park's `CollisionWorld`, while it is still the host).
+   */
+  build(host: Physics | { readonly physics: Physics }, what = 'ramp'): Collider[] {
+    const physics = 'physics' in host ? host.physics : host;
     const lo = Math.min(this.a0, this.a1);
     const hi = Math.max(this.a0, this.a1);
     const spans: [number, number][] = this.hole ? [[lo, this.hole[0]], [this.hole[1], hi]] : [[lo, hi]];
-    const colliders = spans.map(([from, to]) => this.slab(collision, from, to, what));
-    collision.physics.stepWorld();
+    const colliders = spans.map(([from, to]) => this.slab(physics, from, to, what));
+    physics.stepWorld();
     return colliders;
   }
 
-  private slab(collision: CollisionWorld, from: number, to: number, what: string): Collider {
+  private slab(physics: Physics, from: number, to: number, what: string): Collider {
     const { halfWidth, thickness } = this.spec;
     const n = Math.max(1, Math.ceil(((to - from) * this.r0) / (this.spec.segment ?? 0.25)));
     const vertices: number[] = [];
@@ -136,7 +140,6 @@ export class RadialRamp {
     quad(0, 1, 3, 2); // low end
     const e = n * 4;
     quad(e, e + 2, e + 3, e + 1); // high end
-    const physics = collision.physics;
     return physics.addStatic(physics.R.ColliderDesc.trimesh(new Float32Array(vertices), new Uint32Array(indices)), what);
   }
 }

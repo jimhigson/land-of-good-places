@@ -89,6 +89,7 @@ import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
+import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 
 /**
@@ -2552,15 +2553,14 @@ export class Game {
     // Drag-to-look-around's two per-frame duties (#419).
     //
     // The leash first: she may look anywhere she could *walk*, and no further.
-    // `playBounds` is a single mutable that `Collision.setPlayBounds` swaps on
-    // every change of space, so re-asserting it here — rather than handing the
-    // camera a boundary once at construction — is what makes this correct in
+    // The edge of the space she is in (`playBoundsAt`), asked every frame
+    // rather than handed to the camera once, is what makes this correct in
     // the castle. Its floors are disjoint spaces hundreds of metres apart and
     // per-space visibility means a camera that leaves the floor she is on
-    // renders empty sky; the boundary that is fitted while she is on that floor
-    // is exactly the floor, so the void is unreachable without the camera
-    // knowing anything about castles.
-    this.camera.setLookBounds(this.world.collision.playBounds);
+    // renders empty sky; the boundary of the floor she is on is exactly the
+    // floor, so the void is unreachable without the camera knowing anything
+    // about castles.
+    this.camera.setLookBounds(playBoundsAt(this.player.position.x, this.player.position.z));
     // And then: a ride, a mini-game or a panel takes the view back at once,
     // rather than easing. `cancelLook` says why an ease would be wrong here.
     // Unconditional while blocked, deliberately, so a ride that starts

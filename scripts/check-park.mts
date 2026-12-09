@@ -15,7 +15,7 @@
  *
  * So the six invariants are stated here as measurements of the **real** park —
  * the actual `World`, built headlessly by `scripts/park-harness.mts`, with the
- * actual `CollisionWorld`, the actual `NavGrid` lattice and the actual solved
+ * actual physics world (`world.physics`), the actual `NavGrid` lattice and the actual solved
  * train curve. Nothing here models the park; the precedent is
  * `scripts/measure-hop-clearance.mts`, and the reason is
  * `scripts/check-asset-contract.mts`'s: a number an author writes down is a

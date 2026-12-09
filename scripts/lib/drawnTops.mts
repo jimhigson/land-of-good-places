@@ -142,7 +142,7 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
     }
   }
   const ray = new Raycaster();
-  const down = new Vector3(0, -1, 0); // flat-ok: a solid's top is asked per world column (`CollisionWorld`'s tops are), so the oracle looks straight down that column
+  const down = new Vector3(0, -1, 0); // flat-ok: a solid's top is asked per world column, so the oracle looks straight down that column
   const origin = new Vector3();
   return {
     meshes: entries.length,
