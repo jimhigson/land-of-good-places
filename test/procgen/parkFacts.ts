@@ -2036,7 +2036,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     '../../src/world/coaster/castleWindows.ts'
   );
   const { cruiserStrikes } = await import('../../src/world/coaster/clearance.ts');
-  const { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN } = await import('../../src/entities/Player.ts');
+  const { PLAYER_PUT_DOWN } = await import('../../src/entities/Player.ts');
   const { putDownSpot } = await import('../../src/world/dismount.ts');
   const { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } = await import(
     '../../src/world/entrance/layout.ts'
@@ -3084,12 +3084,10 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     .map((node) => ({ id: node.id, x: node.x, z: node.z }));
 
   // The real nav lattice, built exactly as `scripts/check-park.mts` builds
-  // one and as `Game` itself does — the walker's own radius and jump apex,
-  // and every railway bridge's own covers() (issue #116, Decision 8), so
-  // "reachable" here means what it means in play, deck included.
-  const navGrid = new NavGrid(world.collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, undefined, (x, z) =>
-    world.train.bridges.some((bridge) => bridge.covers(x, z)),
-  );
+  // one and as `Game` itself does — her own body, read off the physics world
+  // the park is built in (#891), so "reachable" here means what it means in
+  // play, bridge decks included.
+  const navGrid = new NavGrid(world.physics, PLAYER_PUT_DOWN, world.spaceBounds(), world.routeConnectors);
   const routeBuffer = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
   // `goalY` defaults to ground level for every existing caller, which is
   // every ordinary stand point in the park; a bridge deck sits several
@@ -3105,7 +3103,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       x,
       z,
       goalY,
-      sample,
       routeBuffer,
     );
     if (count === 0) return false;
@@ -3117,7 +3114,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   let reachableGroundMemo: Float64Array | null = null;
   const reachableGroundCells = (): Float64Array => {
     if (reachableGroundMemo) return reachableGroundMemo;
-    const flood = navGrid.floodFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0), sample);
+    const flood = navGrid.floodFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0));
     const cells: number[] = [];
     flood?.forEachCell((x, z) => cells.push(x, z));
     reachableGroundMemo = Float64Array.from(cells);

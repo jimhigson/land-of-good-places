@@ -25,12 +25,11 @@
  * what it measured (the numbers are in the text of each clause).
  */
 import { Vector3 } from 'three';
-import type { CollisionWorld } from './Collision';
 import { BOWL_RADIUS, type Fountain } from './Fountain';
 import { JUMP_SPEED, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { CharacterBody } from '../physics/CharacterBody';
-import { PEOPLE_GROUPS, type Collider } from '../physics/Physics';
+import { PEOPLE_GROUPS, type Collider, type Physics } from '../physics/Physics';
 import { terrainHeight } from './terrain';
 
 export interface FountainHopClause {
@@ -48,7 +47,8 @@ const CROSSED = 0.3;
 
 export function measureFountainHop(
   fountain: Fountain,
-  collision: CollisionWorld,
+  /** Whatever holds the park's physics world (`World`, or a harness's collision world). */
+  collision: { readonly physics: Physics },
   /** The walk sampler (`HeadlessPark.sample`): unused — her body stands on what is drawn. Transitional (#891). */
   _parkSample: (x: number, z: number, y: number) => number,
 ): FountainHopClause[] {
