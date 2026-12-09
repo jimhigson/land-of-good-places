@@ -33,7 +33,7 @@ import { PATH_KERB_OVERHANG, PLAYER_RADIUS, SPRINT_PEAK_GRADE_BUDGET } from '../
  * constructor — by then `World`'s build order (see `World.ts`'s own
  * comments) has already registered the boundary, every garden wall and
  * tree, every lamp post, the castle, the hotel, every stall and the water-
- * fight dressing with the shared `CollisionWorld`. Passing `real` here is
+ * fight dressing in the shared physics world. Passing `real` here is
  * what turns this from "check two or three hand-picked obstacle classes"
  * into "check whatever is actually there" — Jim, 22 August 2026: *"the
  * procgen should backtrack on collisions and make some different decisions
