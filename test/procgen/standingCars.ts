@@ -288,6 +288,7 @@ export async function measureStandingCars(world: World): Promise<StandingCarFact
       const box = geometry.boundingBox!;
       const toCar = toRoot.clone().multiply(o.matrixWorld);
       for (const x of [box.min.x, box.max.x]) {
+        // flat-ok: the mesh's own local box, each corner carried into the car's frame by its matrix below
         for (const y of [box.min.y, box.max.y]) {
           for (const z of [box.min.z, box.max.z]) {
             corner.set(x, y, z).applyMatrix4(toCar);
@@ -450,6 +451,7 @@ export async function measureStandingCars(world: World): Promise<StandingCarFact
     const shoveWalk = walkIn((into) => {
       into.addStatic(into.R.ColliderDesc.cuboid(0.6, 0.5, 20).setTranslation(0, 0.5, 0), 'control deck');
       into.addStatic(into.R.ColliderDesc.cylinder(1.5, 1).setTranslation(-0.4, 2.5, 2), 'control post');
+    // flat-ok: the control's own scene is flat, so its up is its own y
     }, new Vector3(0, 1, 0)).walks[0]!;
     return {
       ringTrapped: ring.frozen === 8,

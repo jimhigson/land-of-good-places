@@ -2256,10 +2256,10 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   const from = new Vector3();
   /** The highest drawn top of `meshes` in column `(x, z)`, by a ray from well over `near`; `null` where the column misses them. */
   const drawnTopAt = (meshes: Mesh[], x: number, z: number, near: number): number | null => {
-    // flat-ok: down the world column the sampler is asked in, from 3 m over a top it is known to be near
     // Off the axis by what the physics ray stands off by, so the two are asked
     // in the same column: a toe at a deck's corner is on its side plane, and a
     // ray along it grazes the drawing the physics ray enters.
+    // flat-ok: down the world column the physics ray is asked in, from 3 m over a top it is known to be near
     ray.set(from.set(x + PLUMB_NUDGE_X, near + 3, z + PLUMB_NUDGE_Z), down);
     const hit = ray.intersectObjects(meshes, false)[0];
     return hit ? hit.point.y : null;
@@ -14843,12 +14843,14 @@ function isPerson(facts: ParkFacts, c: Collider): boolean {
  * 0 inside one. Not a sensor (a closure is for routes), not the crowd, and
  * only colliders `accept` takes.
  */
+const _gapFrom = new Vector3();
+const _gapTo = new Vector3();
 function solidGapAt(facts: ParkFacts, point: { x: number; y: number; z: number }, accept: (what: string) => boolean = () => true): number {
   const physics = facts.world.physics;
   physics.flush();
   const hit = physics.world.projectPoint(point, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (c) => !isPerson(facts, c) && accept(physics.infoOf(c)?.what ?? ''));
   if (!hit) return Infinity;
-  return hit.isInside ? 0 : Math.hypot(hit.point.x - point.x, hit.point.y - point.y, hit.point.z - point.z);
+  return hit.isInside ? 0 : _gapFrom.set(hit.point.x, hit.point.y, hit.point.z).distanceTo(_gapTo.set(point.x, point.y, point.z));
 }
 
 /**
