@@ -3551,10 +3551,31 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // times. Daylight appears at the *downhill* edge, so that is where it has
       // to be looked for, and these legs land on the rim, the steepest ground
       // in the park.
-      const radius = (box.max.x - box.min.x) / 2;
+      //
+      // **The footprint is the leg's drawn vertices, not its bounding box.**
+      // Every other leg is turned half a facet (`leg.rotation.y`, against
+      // `check:coplanar`), and the world box of a turned prism is the box of
+      // its turned box: 0.385 m across the middle for a 0.295 m tube. Read
+      // off that, this sampled ground 9 cm beyond where the leg stands, which
+      // on the rim's 39° falls further than the leg is sunk — and refused
+      // legs that were buried (#891: seed 9 restart 4, "0.01 m above", legs
+      // 1, 3 and 5 only, exactly the turned ones). The outline shell is part
+      // of what is drawn, so it is in the footprint.
+      let radius = 0;
+      const corner = new Vec3();
+      child.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        const position = part.geometry.getAttribute('position');
+        if (!position) return;
+        part.updateWorldMatrix(true, false);
+        for (let v = 0; v < position.count; v += 1) {
+          corner.fromBufferAttribute(position, v).applyMatrix4(part.matrixWorld);
+          radius = Math.max(radius, Math.hypot(corner.x - at.x, corner.z - at.z));
+        }
+      });
       let groundY = terrainHeight(at.x, at.z);
-      for (let k = 0; k < 16; k += 1) {
-        const angle = (k / 16) * Math.PI * 2;
+      for (let k = 0; k < 32; k += 1) {
+        const angle = (k / 32) * Math.PI * 2;
         const h = terrainHeight(at.x + Math.cos(angle) * radius, at.z + Math.sin(angle) * radius);
         if (h < groundY) groundY = h;
       }
