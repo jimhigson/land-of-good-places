@@ -2635,8 +2635,11 @@ export class NavGrid {
    * Nearest by real distance over the whole square of cells, not first-ring
    * order, so two callers with the same inputs get the same cell whatever the
    * lattice's origin — determinism the graph's spawn order rests on. Only a
-   * level within {@link MAX_LEVEL_GAP} of `y` counts: the top of a box beside
-   * the spot is somewhere to stand, but not at the height asked about.
+   * level within {@link MAX_LEVEL_GAP} of `y` along up counts: the top of a
+   * box beside the spot is somewhere to stand, but not at the height asked
+   * about. Along up, not in `y`: out on the planet the level ground two metres
+   * off can stand 0.7 m lower in `y` (seed 0's ferris deck, 74 m out), and a
+   * gap in `y` read that as another floor and found nowhere to stand.
    */
   nearestStandable(
     x: number,
@@ -2649,6 +2652,7 @@ export class NavGrid {
     const reach = Math.ceil(within / CELL);
     const cx = this.columnOf(x);
     const cz = this.rowOf(z);
+    const askedUp = heightAlongUp(x, y, z);
     let best: { x: number; z: number; y: number } | null = null;
     let bestDistance = Infinity;
     let fallback: { x: number; z: number; y: number } | null = null;
@@ -2666,9 +2670,9 @@ export class NavGrid {
         // Somewhere to stand at the height asked about, not the top of a box
         // or a deck over it: the same gap a walker's own level is found by.
         const py = this.nodeHeight[node] ?? y;
-        if (Math.abs(py - y) > MAX_LEVEL_GAP) continue;
         const px = this.originX + column * CELL;
         const pz = this.originZ + row * CELL;
+        if (Math.abs(heightAlongUp(px, py, pz) - askedUp) > MAX_LEVEL_GAP) continue;
         const distance = Math.hypot(px - x, pz - z);
         if (distance > within) continue;
         if (accept(px, pz, py)) {
