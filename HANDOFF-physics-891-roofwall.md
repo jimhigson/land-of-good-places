@@ -24,10 +24,28 @@ battlements (not raising them, not moving the kerb).
 - `scripts/check-solids.mts`: the guard is a `NOT_ROOF_KINDS` entry.
 - ARCHITECTURE.md: new "Invisible blockers" section, the list of every `(not drawn)` solid.
 
-Open, not mine: `check:benches` stays red on 36 bench head-on lines
-("let a body 0.155 m into the wood", all 18 benches, identical on the base
-branch) and the other `check:solids` clauses (hotel, reptile, edge pushes) were
-already red on the base branch; see the report.
+Measured (seeds 5 and 0, `check:benches`): rampart jump lanes over the rim 18 of
+18 -> 0 of 18 (guard taken out again: 18 of 18); trampoline flights over the rim
+0 of 48 with the guard, 10 of 48 without. With the guard unregistered the clause
+is red (18 lanes, first +x -11.6 m along feet 1.70 m up on seed 5, 1.61 on seed
+0; 10 flights, first a 13 m/s bounce 1.57 m up); with a jump-sized guard (2.52 m)
+only the bounce clause is red (9 of 48, first 17 m/s at 7.23 m up).
+`check:castle-floors` seed 5 green; `check:castle`, `check:castle-towers` green.
+`check:solids`' castle roof garden clauses are all green now (the base had
+"no roof reached - 18: a roof garden turret's top"; the guard stops the jump
+that put her there). Standable cells on the roof plate (0.25 m grid, seed 5):
+68 of 25576 differ with the guard in, all beyond the merlons' inner face.
+
+Open, not mine, identical on the base branch (60e223bd): `check:benches` stays
+red on 36 bench head-on lines ("let a body 0.155 m into the wood", all 18
+benches); `check:solids` has 12 other red clauses (hotel, reptile house, park
+edge pushes, low walls; its hotel place-counts and "places she stood on" differ
+run to run under load, so it is also flaky); `check:slide-rider` fails on
+"the chute or the castle stands between a trackside camera and the child on 5
+of 527 frames" (a mesh/ray test, no physics). Not compared against the base:
+`check:exits`, `check:nav-spaces`, `check:pet-slide` (all heavy, ran out of time).
+Pre-existing and not touched: walking out of the roof garden's slide gap drops
+her 127 m (the gap is a door; the guard leaves it open like the parapet does).
 
 ## 2. check:flat-primitives
 
