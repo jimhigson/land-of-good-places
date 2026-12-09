@@ -1664,9 +1664,13 @@ export interface ParkFacts {
   readonly isStandable: (x: number, z: number, radius?: number) => boolean;
   /**
    * **Where `Player.endRide` would put her down for this exit** — the game's
-   * own put-down rule (`world/dismount.ts`'s `putDownSpot`), asked as `Player`
-   * asks it: her own body (`PLAYER_PUT_DOWN`), the sampler her feet use and
-   * the world's own `putDownSpace`. Here rather than
+   * own put-down rule (`world/dismount.ts`'s `putDown`), asked of her own body
+   * (`PLAYER_PUT_DOWN`) — **past the crowd**, as every "could she stand here"
+   * in these facts is: the crowd move. In the game a child standing on the
+   * spot that moment moves her aside; a park is not judged by where its crowd
+   * happened to be standing when it was built (seed 1, restart 5: a crowd
+   * child 0.56 m from the Library's doormat moved her 0.48 m, and the way-out
+   * clause read that as a doormat she cannot land on). Here rather than
    * imported by an invariant: `Player.ts` reaches the park manifest, and a
    * static import of it from `invariants.ts` pins every seed to the default.
    */
@@ -2040,7 +2044,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   );
   const { cruiserStrikes } = await import('../../src/world/coaster/clearance.ts');
   const { PLAYER_PUT_DOWN } = await import('../../src/entities/Player.ts');
-  const { putDownSpot } = await import('../../src/world/dismount.ts');
+  const { putDown } = await import('../../src/world/dismount.ts');
   const { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } = await import(
     '../../src/world/entrance/layout.ts'
   );
@@ -4199,7 +4203,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     parkEdgeSolid: PARK_EDGE_SOLID,
     distanceToRail,
     isStandable,
-    putDownPlayer: (exit) => putDownSpot(world.collision, sample, exit, PLAYER_PUT_DOWN, world.putDownSpace),
+    putDownPlayer: (exit) => putDown(world.physics, exit, PLAYER_PUT_DOWN, { people: false }),
     buildMs,
   };
 }
