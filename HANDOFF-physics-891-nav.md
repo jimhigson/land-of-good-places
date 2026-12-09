@@ -76,3 +76,16 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
 
 ## Left
 - Parks NOT re-solved: blocked upstream (see Known not-mine). Re-run validate once fixed.
+
+## Task 2 (coordinator, 9 Dec): parks re-solvable + re-solve
+- way-out 1.7-1.9 cm: CAUSE = planet's leaning up, not the spot and not the body.
+  groundUnder looked down along up from 3 m (lands 0.8 m aside) and putDown lifted along world y
+  then dropped along up. Both fixed (ground.ts, dismount.ts) 998f022b. Red: 0.013/0.015 with old putDown.
+- bridge "not standable 16.2 m along" (seed 5): NOT the floorUnderfoot trap (clause already asks
+  bridge.heightAt first). Rapier yes/no capsule-vs-mesh overlap is noisy at 1 mm: body let down 10.0 mm
+  off the bridge overlapped at 9.0 mm, not at 9.5. fitsAt now measures contact distance (a8fe75a8).
+  standsClear unchanged: test/collision hop tests bracket on its edge (went red when changed).
+- castle-towers: open control now takes the whole castle out (was one stone; walls/plinth meet
+  inside a turret); facade control tries +/-7 m (seed 9 slide over +7). Seeds 2,3,5,9,11,15 exit 0.
+- Player.ts comments fixed (396fed92).
+- NEXT: validate:parks all 16 (LGP_LANES=2), then build:parks on rejected; parks/ own commit.
