@@ -5417,7 +5417,20 @@ function sweepClear(ax: number, az: number, bx: number, bz: number, y: number): 
   }
   return true;
 }
-const surfaceAt = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+/**
+ * **The floor of a hotel room, as her body stands on it**: the physics world's
+ * (`feetAt`). It was the castle's `WalkSurfaces`, which has never held the
+ * hotel: outside the castle it answers the terrain, and at the hotel's spaces
+ * that is the planet 220 m under the lobby. Every room's lattice stood there,
+ * so probe 33's control pen was built 220 m under the floor she walks on and
+ * every place she ended "walked out" (down onto a cell from any height): the
+ * control came back with no trap (#891). With nothing under her it answers
+ * 60 m down, as the planet did: no floor.
+ */
+const surfaceAt = (x: number, z: number, y: number): number => {
+  const feet = feetAt(x, z, y);
+  return Number.isFinite(feet) ? feet : y - 60;
+};
 /**
  * What her feet stand on at `(x, z)`, reached from `y`: the first solid under a
  * point a step over `y` (`Physics.groundBelow`) — a floor, or a top within a
