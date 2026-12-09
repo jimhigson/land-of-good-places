@@ -316,6 +316,15 @@ procgen 4637e3f1, roomchecks 46286fd1):
   first divergence at run-and-jump landings ~2 cm apart. Suspected
   broad-phase order tie-break in Rapier — a check verdict that can flip on an
   unrelated commit; look at it if it ever does.
+- 10 Dec: slide-gap guard merged (aa588976). Reds merged (139882c1): VISIBLE
+  changes to tell Jim with the preview — station canopy 0.41 m taller (a child
+  on the bench back hit it), ocean bathroom partition moved (0.175 m smaller;
+  a real wedge trap behind it). Round 2: Opus body agent (feat/physics-891-body2:
+  pushOut skin, parade corners/trains, honest climbs, doorframes porch, solids
+  core 2/7/armrest/lift one-ways); Sonnet reds agent (feat/physics-891-reds2:
+  pet-bed run-up, garden bathroom wall-top escape, reptile SW pocket, suite
+  cells, library/reptile-house remainder, map-indoors). Stash c3ad2d75 is
+  someone's old entry — the reds agent's pop conflicted, so it is intact.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
