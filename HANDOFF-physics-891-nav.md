@@ -129,3 +129,10 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
     (TRACKSIDE_BODY_FLOOR, slideRider imports it). Search: tier 1 = top 200 clear at 3 spots (coarse) + middle
     every frame; tier 2 = first in whole ranking with middle clear every frame. Invariant clause 2 = middle every
     frame vs chute+castle. Gate (in acceptance + parks.yml CI per seed) judges where she really rides.
+- (1) COMMITTED 3040ce83 + doc 49d68af2. camplan2 (all 16, new placer, scratchpad/camplan2.txt): middle hidden 0
+  frames on every beat of every park; plan 0.42-1.19 s. Rule rejects (a beat < 0.40% by score) seeds 1 (b3 .10),
+  4 (b3 .18), 5 (b3 .19), 6 (b3 .17), 12 (b3 .14, b5 .15), 13 (b3 .29); others min >= .40.
+  Frame level, 1576 frames parks 0-5,9: 14 read under the score, none across 0.40%; highest-scoring failing
+  frame 0.364%; refuses 18% of passing frames. Old placer, gate fails seeds 1 b1 (.39%) and 9 b1 (.36%): rule .30/.14.
+- NEXT: dense gate (SLIDE_RIDER_EVERY=5) seeds 15 (rule admits) and 12 (rule rejects) -> scratchpad/gate-dense-*.log;
+  then (3) LGP_LANES=2 pnpm run build:parks (two heavy max), commit parks/ alone, validate:parks --fresh, test:procgen.
