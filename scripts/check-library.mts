@@ -614,6 +614,35 @@ function fly(physics: Physics, from: Vector3, dx: number, dz: number, step: numb
 }
 
 /**
+ * **Can her body leave this spot?** — the question a pocket asks. A clear cell
+ * the walking fill never reaches is a place her body fits and cannot walk to
+ * (a chair's seat between its arms, a gap between three pieces): **a trap only
+ * if she cannot get out of it**, and CLAUDE.md's rule is that "a pocket she can
+ * get into but not out of is still a failure" — so this asks her own body, the
+ * way `check:exits` asks it of every put-down: from `(x, z)` eight ways, a walk
+ * and then a jump every time she lands, {@link LEAVE_SECONDS} each; she must
+ * get {@link LEAVE_REACH} m across the floor. `'walking'`, `'jumping'` (it took
+ * her jumps), or `null` — trapped.
+ */
+const LEAVE_REACH = 1.5;
+const LEAVE_SECONDS = 2.5;
+function leavesBy(physics: Physics, x: number, z: number): 'walking' | 'jumping' | null {
+  const start = physics.standingSpot({ radius: PLAYER_RADIUS, height: Math.max(KID_HEIGHT, 2 * PLAYER_RADIUS) }, x, LIBRARY_FLOOR_Y, z, 0, { people: false });
+  if (!start) return null;
+  const dt = 1 / 30;
+  const body = marcher(physics);
+  for (const jump of [false, true]) {
+    for (let k = 0; k < 8; k += 1) {
+      const heading = (k * Math.PI) / 4;
+      const to = { x: start.x + Math.sin(heading) * 10, z: start.z + Math.cos(heading) * 10 };
+      const end = body.march(start, to, PLAYER_MAX_SPEED * dt, PLAYER_MAX_SPEED * LEAVE_SECONDS, { dt, jump });
+      if (Math.hypot(end.x - start.x, end.z - start.z) >= LEAVE_REACH) return jump ? 'jumping' : 'walking';
+    }
+  }
+  return null;
+}
+
+/**
  * **Is there anything solid at a point?** — a ball `radius` round centred at
  * `(x, y, z)` (a column no squatter than it is wide), clear of every solid or
  * not. People are not in the way.
@@ -728,6 +757,20 @@ console.log('CONTROL — the fill instrument:');
   say(seen.reached.size > 10000, `the fill floods the empty room: ${seen.reached.size} cells reached`);
   say(pockets.length > 30 && !reachedAt(seen, OX - 6, OZ), `the fill sees a sealed pocket: ${pockets.length} clear cells inside a pen of four walls are unreachable`);
   say(!seen.clear.has(key(...cellOf(OX, OZ + LIBRARY_HALF_Z + 4))), 'nothing off the plate counts as floor');
+  // And the body's own walk-out: sealed in four walls 2.0 m apart inside (the pen above is 4.4 m, room to walk the
+  // {@link LEAVE_REACH} m the question asks within it) she cannot leave, and on open floor she can.
+  for (const [cx, cz, hx, hz] of [
+    [0, -1.15, 1.45, 0.15],
+    [0, 1.15, 1.45, 0.15],
+    [-1.15, 0, 0.15, 1.45],
+    [1.15, 0, 0.15, 1.45],
+  ] as const) {
+    control.addStatic(control.R.ColliderDesc.cuboid(hx, 2, hz).setTranslation(OX + 6 + cx, LIBRARY_FLOOR_Y + 2, OZ + 6 + cz), 'control tight pen');
+  }
+  control.stepWorld();
+  const penned = leavesBy(control, OX + 6, OZ + 6);
+  const openFloor = leavesBy(control, OX + 3, OZ - 6);
+  say(penned === null && openFloor === 'walking', `the walk-out says trapped in a pen 2.0 m across (${penned ?? 'trapped'}) and out on open floor (${openFloor ?? 'trapped'}) — the instrument that clears a pocket can say no`);
   // The den is in the fill's domain: with its doorway empty, the fill walks in.
   const denSpots = libraryKeepOuts().filter((spot) => spot.den);
   const denSpotsReached = denSpots.filter((spot) => reachedAt(seen, OX + spot.x, OZ + spot.z)).length;
@@ -950,14 +993,25 @@ console.log(`\nREACHABILITY — ${library.solids.length} solids made from the re
   // meant to have, while the shelf is shut — and nobody else's.
   const pockets = [...seen.clear].filter((k) => !seen.reached.has(k));
   const strays = pockets.filter((k) => !libraryDenContains(cellCentre(k).x, cellCentre(k).z));
-  if (strays.length > 0) {
-    const sample = strays.slice(0, 6).map((k) => `(${cellCentre(k).x.toFixed(2)}, ${cellCentre(k).z.toFixed(2)})`);
-    say(false, `${strays.length} clear cell(s) outside the secret den are unreachable — a pocket a child could be stuck in: ${sample.join(' ')}…`);
+  // A clear cell the fill cannot walk to is a trap only if her body cannot leave it (9 Dec 2026: the one at
+  // (15.00, -10.25) is the east armchair's seat, a place she can only get to by a jump, and leaves by walking).
+  const trapped: string[] = [];
+  const hopped: string[] = [];
+  for (const k of strays) {
+    const at = cellCentre(k);
+    const how = leavesBy(physics, OX + at.x, OZ + at.z);
+    if (how === null) trapped.push(k);
+    else hopped.push(`(${at.x.toFixed(2)}, ${at.z.toFixed(2)}) leaves by ${how}`);
+  }
+  note(`${strays.length} clear cell(s) outside the secret den the walking fill cannot reach, ${hopped.length} of them cells her body leaves again${hopped.length ? ` — ${hopped.slice(0, 6).join('; ')}` : ''}`);
+  if (trapped.length > 0) {
+    const sample = trapped.slice(0, 6).map((k) => `(${cellCentre(k).x.toFixed(2)}, ${cellCentre(k).z.toFixed(2)})`);
+    say(false, `${trapped.length} clear cell(s) outside the secret den cannot be walked to and her body cannot leave them, walking or jumping (${LEAVE_REACH} m in ${LEAVE_SECONDS} s, eight ways) — a pocket a child could be stuck in: ${sample.join(' ')}…`);
   }
   const inDen = pockets.length - strays.length;
   say(
-    strays.length === 0 && inDen > 50,
-    `the one pocket is the secret den: ${pockets.length} clear cells are unreached, ${inDen} of them inside libraryDenContains (more than 50 wanted) and ${strays.length} anywhere else; ` +
+    trapped.length === 0 && inDen > 50,
+    `the one pocket is the secret den: ${pockets.length} clear cells are unreached, ${inDen} of them inside libraryDenContains (more than 50 wanted) and ${strays.length} anywhere else (${trapped.length} she cannot leave); ` +
       `the other ${seen.clear.size - pockets.length} clear cells are all reached`,
   );
   note(
@@ -1504,8 +1558,15 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   const heights = Math.floor(held / 0.05 + 1e-6);
   let furthest = { x: Infinity, feet: 0 };
   let swept = 0;
+  // Jim, 8 December 2026: *"she may stand on anything she can climb"* — and her body steps up a top within
+  // BUILDING_STEP_UP of her feet, flying or not. So a flier whose feet are within a step of the wall's top
+  // mounts it (9 Dec 2026, seed 5: the march at 5.00 m, 0.20 m under the top, ends at x -17.23, 0.12 m past
+  // the face, standing on the lintel) — only heights more than a step under the top are asked to stop at the
+  // face; the ones inside the step are asked above not to get past the wall's outer face (`plainHolds`).
+  const mountsAbove = wallTop - LIBRARY_FLOOR_Y - BUILDING_STEP_UP;
   for (let i = 0; i <= heights; i += 1) {
     const feet = i * 0.05;
+    if (feet > mountsAbove) break;
     for (const step of [0.05, PLAYER_LONGEST_STEP]) {
       swept += 1;
       const end = westAt(feet, step);
@@ -1513,8 +1574,8 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
     }
   }
   say(
-    heights >= 60 && furthest.x >= atLintel,
-    `${swept} marches at every height from the floor to ${(heights * 0.05).toFixed(2)} m (the highest the plain west wall holds a flier, measured: ${(wallTop - LIBRARY_FLOOR_Y - held).toFixed(2)} m under its top), 5 cm apart, both strides: ` +
+    heights >= 60 && swept >= 120 && furthest.x >= atLintel,
+    `${swept} marches at every height from the floor to ${Math.min(heights * 0.05, mountsAbove).toFixed(2)} m (a step, ${BUILDING_STEP_UP} m, under the wall's top: above it she steps onto the top; the plain west wall holds a flier to ${(heights * 0.05).toFixed(2)} m, ${(wallTop - LIBRARY_FLOOR_Y - held).toFixed(2)} m under its top), 5 cm apart, both strides: ` +
       `the furthest west any got is x ${furthest.x.toFixed(2)} (at ${furthest.feet.toFixed(2)} m), at least ${atLintel.toFixed(2)} — ` +
       `the shut shelf holds her below its top at ${caseTop.toFixed(2)} m, the lintel from there up to the wall's top at ${wallTop.toFixed(2)} m`,
   );
@@ -7283,7 +7344,9 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     `from the arrival the fill reaches every keep-out, the den's ${denSpots.length} included: ${keepOuts.length - unreached.length} of ${keepOuts.length}`,
   );
   const pockets = [...seen.clear].filter((k) => !seen.reached.has(k));
-  say(pockets.length === 0, `zero pockets with the leaf open: ${pockets.length} clear cell(s) unreached of ${seen.clear.size}${pockets.length > 0 ? `, e.g. (${cellCentre(pockets[0]!).x.toFixed(2)}, ${cellCentre(pockets[0]!).z.toFixed(2)})` : ''}`);
+  // As with the shut den above: a cell the walking fill cannot reach is a pocket only if she cannot leave it.
+  const stuck = pockets.filter((k) => leavesBy(physics, OX + cellCentre(k).x, OZ + cellCentre(k).z) === null);
+  say(stuck.length === 0, `zero pockets with the leaf open: ${stuck.length} clear cell(s) she cannot leave of ${seen.clear.size} (${pockets.length} unreached by walking)${stuck.length > 0 ? `, e.g. (${cellCentre(stuck[0]!).x.toFixed(2)}, ${cellCentre(stuck[0]!).z.toFixed(2)})` : ''}`);
   say(
     reachedAt(seen, OX + shut.x, OZ + shut.z) && !reachedAt(seen, OX + open.x, OZ + open.z),
     `the fill reaches the case's old middle (${shut.x.toFixed(2)}, ${shut.z.toFixed(2)}) and not the open leaf's (${open.x.toFixed(2)}, ${open.z.toFixed(2)})`,

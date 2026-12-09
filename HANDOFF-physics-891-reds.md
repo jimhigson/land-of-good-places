@@ -47,5 +47,18 @@ slab as 'what is under the roof') -> 2.86 m of room, red. Same work found (all p
   Red: shove-throws 0.600 m thrown clear.
 - Still red in park part (not touched): train clauses at 15, 35, 36 (train 1.06 m short of her on the line; standing/jumping on it).
 
+## Item 4 - check:library (49 red lines at 3c0fa1b3 -> 46 after the pocket restatement; west-wall edit pending a run)
+- (15.00, -10.25) 'unreachable pocket': the east armchair's SEAT (feet 0.392), a place her body fits that the 4-neighbour walking fill
+  cannot reach (arms 0.86 apart, she is 1.24). Not a trap: her body leaves it walking. Restated on her body (`leavesBy`: 8 ways,
+  walk then jump, 1.5 m in 2.5 s, as check:exits' WALK_AWAY) in both pocket clauses; control: trapped in a 2.0 m pen, out on open
+  floor (the first control pen was 4.4 m across and 'left' by walking round inside it - caught by its own control).
+- aisle 'north' blocked (1.50, -7.40) = cushion-1: the clearAt knife-edge again (hull: floorBelow rests 8.6 mm, standsClear wants 9.0).
+- west wall flier: the 5.00 m march is 0.20 m under the wall's top = inside her step, so she mounts the lintel (x -17.23, 0.12 m past the face).
+  Restated: only heights more than a step under the top must stop at the face (BUILDING_STEP_UP, Jim 8 Dec).
+- NOT DONE (each is the instrument's footprint vs the mesh): armchair edges 0.106-0.115 vs 0.071 (she stops on the arms' ROLLED fronts,
+  the drawn box is the AABB; parts tile it); story-chair landing 162 'missed' + CONTROL 0.1 m outside (AABB edges of a rolled chair);
+  facade cella 0.328 / portico 0.293 / plinth 0.074 (3 mm over); dragon 0.43/0.37, cat 0.118/0.399, cat top 1.250 vs 1.261.
+  Kids/owl/story chain reds (summoned cushions, NAV REBUILDS, desk spot, owl inside her): crowd/pets, not restatements.
+
 ## State
 - 97329649 rule (e); altitude fix (next commit).
