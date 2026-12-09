@@ -2180,10 +2180,18 @@ export const OCEAN_FLOOR: HotelRoom = {
   // to the wall's own face to shove a standing child sideways. There was
   // room to spare between the old nook's south wall and `halfZ` (8.5), so
   // the wall moved rather than the room.
+  //
+  // **The south wall at 6.9 (it was 6.8; 9 Dec 2026, #891).** Behind it, between its north face (7.1 with the
+  // wall's 0.4 m: it was 7.0) and the room's north wall (inner face 8.25), ran a strip 1.25 m wide — a hair
+  // wider than she is (1.24 m) and narrower than she is with her skins (1.26 m). A child who walked off the
+  // privacy roof (2.64 m up, one jump from the pan) dropped into it and hung there, 1.69 m up, touching both
+  // walls and neither floor: `check:hotel` probe 33, 15 ways in, none out (a `Walker` off the roof's north
+  // edge, 100 frames, never grounded, y 1.687 from frame 24). At 1.15 m she cannot go down it — she stands
+  // on the partition's top (2.2 m, a step down from the roof) and walks back.
   partitions: [
     { along: 'x', at: 2.0, from: -11.4, to: -7.6, doors: [] },
-    { along: 'x', at: 6.8, from: -11.4, to: -7.6, doors: [] },
-    { along: 'z', at: -7.6, from: 2.0, to: 6.8, doors: [4.0] },
+    { along: 'x', at: 6.7, from: -11.4, to: -7.6, doors: [] },
+    { along: 'z', at: -7.6, from: 2.0, to: 6.7, doors: [4.0] },
   ],
   liftZ: 0,
   liftFloor: 3,

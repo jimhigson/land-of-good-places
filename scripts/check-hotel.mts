@@ -2387,6 +2387,14 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 
   const parade = new Parade(walker as never, walkWorld, walkCamera);
   walkScene.add(parade.group);
+  // **The route map `Game` hands her parade** (#891), as the #602 probe below wires it: pets are solid posed
+  // bodies now and walk their routes round the suite's partitions, as every NPC does; with no router the parade
+  // walks the straight line, and the old engine's slide along a wall that carried a pet to its bed is gone. 5 of 6
+  // beds (the bunny's three, RiPika's two, the kitten's one: 6 failures, 9 Dec 2026, seed 5) read "began 6.08 m
+  // from the bed, ended 5.88 m from it, walking; within 0.65 m: hotel partition" — a pet pressed against the
+  // wall it was walking straight at. The building's attach as well: it installs the ground sampler the lattice is baked from.
+  walkWorld.building.attachPlayer(walker as never);
+  parade.setNavGrid(playerNavGrid({ physics: walkWorld.physics, spaceBounds: () => playBoundsAt(walker.position.x, walker.position.z), routeConnectors: walkWorld.routeConnectors }));
   /** What solids stand within 0.65 m of a stuck pet's feet, by name: what it is pressed against. */
   const touchingNear = (x: number, y: number, z: number): string => {
     const names = new Set<string>();
@@ -2544,7 +2552,11 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       readonly phase: string | null;
       readonly itemId: string;
     };
-    const NAP_WALK_FRAMES = 130;
+    // Ten seconds, as the #602 probe gives it: the window was 130 frames (2.2 s), a straight line's — a pet
+    // walking its route round the partitions covers 6 m of floor in a good deal more (9 Dec 2026, seed 5: the
+    // bunny 3.28 m short after 130 frames, still walking, 1.37 m and 0.81 m short in the other two bedrooms, all
+    // moving, none stuck). "Does it arrive" is asked below; "does it arrive in 2.2 s" was the old line's.
+    const NAP_WALK_FRAMES = 600;
     const walkNoInput = { justPressed: () => false, isDown: () => false };
     const samples = new Map<string, Sample[]>(owned.map(({ uid }) => [uid, []]));
     for (let frame = 0; frame < NAP_WALK_FRAMES; frame += 1) {
@@ -3231,10 +3243,25 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
         (entry) => routeParade.petBedPhase(entry.uid, entry.spot) !== 'asleep',
       );
       if (stillWalking.length > 0) {
+        // Where each got to and what it is pressed against: slow, stuck or lost.
+        const where = stillWalking.map((entry) => {
+          const state = routeParade.petState(entry.uid);
+          const at = state ? `(${state.x.toFixed(2)}, ${state.z.toFixed(2)})` : 'nowhere';
+          const bed = state ? Math.hypot(state.x - entry.spot.runUpX, state.z - entry.spot.runUpZ).toFixed(2) : '?';
+          const names = new Set<string>();
+          if (state) {
+            const R = routeWorld.physics.R;
+            routeWorld.physics.world.intersectionsWithShape({ x: state.x, y: (state.y ?? 0) + 0.4, z: state.z }, { x: 0, y: 0, z: 0, w: 1 }, new R.Ball(0.65), (collider) => {
+              names.add(routeWorld.physics.infoOf(collider)?.what ?? '?');
+              return true;
+            });
+          }
+          return `${entry.uid} ${routeParade.petBedPhase(entry.uid, entry.spot) ?? 'no phase'} at ${at}, ${bed} m from its run-up, within 0.65 m: ${[...names].join(', ') || 'nothing'}`;
+        });
         problems.push(
           `#602: ${stillWalking.length} of ${sent.length} companions were still not asleep ` +
             `${(WALK_FRAMES / 60).toFixed(1)} s into the nap — a routed walk is longer than the ` +
-            'straight line it replaced, and one that never arrives is its own bug',
+            `straight line it replaced, and one that never arrives is its own bug: ${where.join('; ')}`,
         );
       }
 
@@ -5327,18 +5354,29 @@ if (!lobbyShellForDisco) {
  * child, hopping and walking, and none of them holds her.
  */
 const KNOWN_UNREACHABLE_CELLS: Readonly<Record<string, number>> = {
-  'hotel.garden': 12,
-  // The gallery's two outer nooks, beyond its outer sofas (local x ±10.9..
-  // ±12.8, z ≈ −24): 1.5 m² she walks into over a sofa — up its seat (0.5 m,
-  // a step) and its arm (0.64 m: a step from the seat, not from the floor) —
-  // which a lattice that judges a solid's top from the floor under it cannot
-  // plan. One box at the seat's height let it walk the whole sofa, and the
-  // sofa's back was air (PR #722, round two). Probe 33's real child walks in
-  // and out; a tap there is the gap, written down here so it cannot grow.
-  'hotel.lobby': 6,
+  // 10 floor cells (9 Dec 2026, was 12): the same 3.0 m² patch at local x 9.85..11.35, z -6.75..-5.75.
+  'hotel.garden': 10,
+  // The lobby's 6 are gone (0 cells now, 9 Dec 2026): the gallery's two outer nooks are cells her body climbs
+  // — up a sofa's seat and arm — and the router, which plans walks and now plans them over the sofa's levels,
+  // reaches them. Its entry went with them: nothing here is declared, so one cell is a failure.
 };
 
 const REACH_CELL = 0.5;
+// **Red-run hook for probe 31** (CLAUDE.md: break it and watch it go red): `CHECK_HOTEL_PROVE=pen31` seals a pen of
+// four 3 m walls, 2.0 m inside, on open corridor floor — floor a child can see and cannot walk to. Probe 31 must
+// then fail in the corridor, even though it now sets tops above a step aside. Unset in CI.
+if (process.env['CHECK_HOTEL_PROVE'] === 'pen31') {
+  for (const [cx, cz, hx, hz] of [
+    [0, -1.15, 1.45, 0.15],
+    [0, 1.15, 1.45, 0.15],
+    [-1.15, 0, 0.15, 1.45],
+    [1.15, 0, 0.15, 1.45],
+  ] as const) {
+    physics.addStatic(physics.R.ColliderDesc.cuboid(hx, 1.5, hz).setTranslation(CORRIDOR.originX + 5 + cx, 1.5, CORRIDOR.originZ + cz), 'probe 31 control pen');
+  }
+  physics.stepWorld();
+  process.stderr.write('[CHECK_HOTEL_PROVE=pen31] a sealed pen 2.0 m across on the corridor floor at local (5.0, 0.0)\n');
+}
 let roomsFlooded = 0;
 let roomsSkipped = 0;
 const reachSummaries: string[] = [];
@@ -5470,6 +5508,8 @@ for (const room of ROOMS) {
   let sumX = 0;
   let sumZ = 0;
   let sample: { x: number; z: number } | null = null;
+  const topsOver = new Map<string, number>();
+  const confirmedCells: { x: number; z: number }[] = [];
   for (let i = 0; i < free.length; i += 1) {
     if (free[i] !== 1 || seen[i] === 1) continue;
     const cx = i % columns;
@@ -5477,27 +5517,45 @@ for (const room of ROOMS) {
     const lx = localX(cx);
     const lz = localZ(cz);
     if (insideAProp(lx, lz)) continue;
-    sumX += lx;
-    sumZ += lz;
-    if (!sample) sample = { x: lx, z: lz };
     grid.findRoute(
       room.originX + entryLocalX, room.originZ + entryLocalZ, entryWorldY,
       room.originX + lx, room.originZ + lz, sampleAt(lx, lz),
       routeOut,
     );
-    if (!grid.lastRouteReachedGoal) confirmed += 1;
+    if (!grid.lastRouteReachedGoal) {
+      // **A top more than a step over the floor is not floor** (9 Dec 2026, seed 5, #891): the lattice now stands
+      // on every solid she can stand on (Jim, 8 Dec: *"she may stand on anything she can climb"*), so the cells
+      // along every wall and partition — their tops, 3.0-3.2 m and 2.2 m up, 100 % of the ocean's 58 and the
+      // corridor's 106 — and the buffet's, the hedges' and the reception desk's read as standable and unreachable.
+      // Her walk climbs a step (BUILDING_STEP_UP); the router plans walks, never jumps (an auto-hop is not on
+      // her body), so a tap on a top above a step is ignored by design and nobody is cut off from floor. Counted
+      // by what they are and said on every run, so a floor lost under a new prop still fails here.
+      const over = sampleAt(lx, lz) - entryWorldY;
+      if (over > BUILDING_STEP_UP + 1e-3) {
+        const under = physics.groundBelow(room.originX + lx, sampleAt(lx, lz) + 0.05, room.originZ + lz, 0.3, { people: false });
+        const what = (under ? physics.infoOf(under.collider)?.what : undefined) ?? 'a solid';
+        topsOver.set(what, (topsOver.get(what) ?? 0) + 1);
+        continue;
+      }
+      confirmed += 1;
+      confirmedCells.push({ x: lx, z: lz });
+    }
   }
+  const topsNote = topsOver.size === 0 ? '' : ` [+${[...topsOver.values()].reduce((a, b) => a + b, 0)} cells on tops over a step the router does not plan to: ${[...topsOver.entries()].map(([what, n]) => `${what} ${n}`).join(', ')}]`;
   if (confirmed === 0) {
     reachSummaries.push(
-      `${room.space}: ${marooned} cells the flood doubted, all reachable by the real router`,
+      `${room.space}: ${marooned - [...topsOver.values()].reduce((a, b) => a + b, 0)} cells the flood doubted, all reachable by the real router${topsNote}`,
     );
     continue;
   }
+  sumX = confirmedCells.reduce((total, cell) => total + cell.x, 0);
+  sumZ = confirmedCells.reduce((total, cell) => total + cell.z, 0);
+  sample = confirmedCells[0]!;
   const allowed = KNOWN_UNREACHABLE_CELLS[room.space] ?? 0;
   const where =
     `(${(confirmed * REACH_CELL * REACH_CELL).toFixed(1)} m² of floor) that the router cannot reach ` +
     `from where the player walks in at local (${entryLocalX.toFixed(2)}, ${entryLocalZ.toFixed(2)}) — ` +
-    `centred on local (${(sumX / marooned).toFixed(2)}, ${(sumZ / marooned).toFixed(2)}), ` +
+    `centred on local (${(sumX / confirmed).toFixed(2)}, ${(sumZ / confirmed).toFixed(2)}), ` +
     `e.g. local (${sample!.x.toFixed(2)}, ${sample!.z.toFixed(2)})`;
   if (confirmed > allowed) {
     problems.push(
@@ -5506,14 +5564,14 @@ for (const room of ROOMS) {
         `. A child tapping there is ignored: the walk is planned, finds no route, ` +
         `and ends where she stands. See KNOWN_UNREACHABLE_CELLS`,
     );
-    reachSummaries.push(`${room.space}: ${confirmed} cells UNREACHABLE (declared ${allowed})`);
+    reachSummaries.push(`${room.space}: ${confirmed} cells UNREACHABLE (declared ${allowed})${topsNote}`);
   } else if (confirmed < allowed) {
     reachSummaries.push(
       `${room.space}: ${confirmed} cells cut off, DOWN from the ${allowed} declared — ` +
-        `lower KNOWN_UNREACHABLE_CELLS to ${confirmed} so it cannot creep back`,
+        `lower KNOWN_UNREACHABLE_CELLS to ${confirmed} so it cannot creep back${topsNote}`,
     );
   } else {
-    reachSummaries.push(`${room.space}: ${confirmed} cells cut off, as declared — ${where}`);
+    reachSummaries.push(`${room.space}: ${confirmed} cells cut off, as declared — ${where}${topsNote}`);
   }
 }
 
