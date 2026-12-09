@@ -25,6 +25,7 @@ import { GARDEN_PLAY_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
 import { PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
 import type { ClauseKind } from './checkScope.mts';
+import { standingLevel } from './floorUnderfoot.mts';
 
 
 export interface PathPreferenceResult {
@@ -152,7 +153,7 @@ export async function pathPreference(
      * failures.
      */
     const standable = (x: number, z: number): boolean =>
-      weighted.canStandAt(x, z, park.sample(x, z, 0));
+      weighted.canStandAt(x, z, standingLevel(world, x, z));
 
     /**
      * How far from a point the nearest standable ground is, so an exclusion can
@@ -476,8 +477,8 @@ export async function pathPreference(
       bx: number,
       bz: number,
     ): Traced {
-      const ay = park.sample(ax, az, 0);
-      const by = park.sample(bx, bz, 0);
+      const ay = standingLevel(world, ax, az);
+      const by = standingLevel(world, bx, bz);
       const count = grid.findRoute(ax, az, ay, bx, bz, by, out);
       return measure(count, ax, az, grid.lastRouteReachedGoal);
     }
@@ -489,8 +490,8 @@ export async function pathPreference(
     const planner = new JourneyPlanner(world.physics, park.sample, world.routeConnectors, gardenAttractions(park.sample));
     const npcRuns = (all ? probes : []).map((probe) => {
       planner.beginFrame();
-      const ay = park.sample(probe.ax, probe.az, 0);
-      const by = park.sample(probe.bx, probe.bz, 0);
+      const ay = standingLevel(world, probe.ax, probe.az);
+      const by = standingLevel(world, probe.bx, probe.bz);
       const count = planner.plan(
         SPACE_GARDEN,
         probe.ax,

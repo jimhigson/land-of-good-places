@@ -405,6 +405,18 @@ export async function slideRider(
   /** Which beats were ever live, and which were ever measured. */
   const beatsLive = new Set<number>();
   const beatsSampled = new Set<number>();
+  /** The beat live this frame, and how many frames it has been live in a row. */
+  let beatNow = -1;
+  let framesIntoBeat = 0;
+  /**
+   * **A beat not yet sampled is sampled this many frames in**, a third of a
+   * second — so every beat is measured at least once however short the ride and
+   * however coarse {@link PIXEL_EVERY}. At six beats, every 60 frames gave each
+   * beat two samples; at eight (#891) a 504-frame ride gives 63-frame beats, one
+   * sample each, and a shorter one could give a beat none, which would refuse a
+   * park for a limit of this instrument rather than for anything in it.
+   */
+  const FIRST_LOOK = 20;
   let framesWithNoCamera = 0;
   const framesByKind = { chase: 0, trackside: 0 };
 
@@ -458,6 +470,8 @@ export async function slideRider(
 
   // The slide is ~65-75 m at 6.5 m/s, so 20 s is generous headroom for it to end.
   const MAX_FRAMES = 20 * 60;
+  /** Ridden frames between two pixel samples. See the note where they are taken. */
+  const PIXEL_EVERY = Number(process.env['SLIDE_RIDER_EVERY'] ?? 60);
   // `CHUTE_ENVELOPE` is the trough she sits in; her own width is what can stick
   // out of it sideways. Taken from the game, never from the generator's
   // `CORRIDOR_RADIUS`, which is the wider margin the search steers by.
@@ -498,7 +512,9 @@ export async function slideRider(
    * 342 trackside frames blocked. Legibility and occlusion are two questions and
    * they need two tests.
    */
-  const TRACKSIDE_BODY_FLOOR = 0.004;
+  // One owner: the trackside score the placement search ranks eyes by is
+  // calibrated in this unit and held to this number (`slide/cameras.ts`).
+  const { TRACKSIDE_BODY_FLOOR } = await import('../../src/world/slide/cameras.ts');
 
   /**
    * **How far a trackside eye may drift within its own beat, in metres.**
@@ -662,6 +678,8 @@ export async function slideRider(
       beatsLive.add(beat);
       framesByKind[liveShot.kind] += 1;
     }
+    framesIntoBeat = beat === beatNow ? framesIntoBeat + 1 : 1;
+    beatNow = beat;
 
     // The continuous sight line — see the note where `tracksideBlockedFrames` is
     // declared for why this exists beside the pixel samples rather than instead of
@@ -688,11 +706,14 @@ export async function slideRider(
     }
 
     // Sampled rather than every frame: even restricted to her own bounding box
+    // (`SLIDE_RIDER_EVERY=5` for a dense run: the measurements the trackside
+    // score in `slide/cameras.ts` was calibrated against were taken that way)
     // this is thousands of intersection tests, and the shot does not change
-    // materially between neighbouring frames. Every 60 gives at least two samples
-    // inside each of the six beats, and `beatsSampled` below fails outright if
-    // that ever stops being true rather than letting a beat pass unmeasured.
-    if (liveShot && liveCamera && beat >= 0 && ridingFrames % 60 === 0 && (all || liveShot.kind === 'trackside')) {
+    // materially between neighbouring frames. Every 60, plus {@link FIRST_LOOK}
+    // frames into any beat not yet sampled, and `beatsSampled` below still fails
+    // outright if a beat goes unmeasured rather than letting it pass.
+    const sampleNow = ridingFrames % PIXEL_EVERY === 0 || (framesIntoBeat === FIRST_LOOK && !beatsSampled.has(beat));
+    if (liveShot && liveCamera && beat >= 0 && sampleNow && (all || liveShot.kind === 'trackside')) {
       // **From the scene root, not from the camera.** `updateMatrixWorld` composes
       // an object's world matrix from its *parent's current* one and refreshes its
       // descendants — it does not walk up. The chase camera hangs off `eyeMount`

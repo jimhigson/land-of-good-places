@@ -109,3 +109,83 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   and stops at each wall's foot (7bea1cd9). Nine seeds 0-4,6,8,9,12: 36 bridge clauses green, judged 12248-12296.
 - Deck-edge clause green on seeds 0-4,6,8,9,12. Red run (world-y deform restored): seeds 1 and 3 RED, 2 points each, 90% across 2.0 m at both ends.
 - Do NOT run build:parks: coordinator will say when.
+
+## Task 4 (coordinator, 9 Dec): slide cameras, knife-edge, re-solve (merged 60e223bd first)
+- (2) knife-edge DONE 16bd2180: fitsAt asks clearAt FIT_PLAY (half a skin) up from the let-down floor.
+  Probe scripts/physics/nav-knife2.mts (untracked): seed 2 before 1 refused-by-own-floor + 2 flips, after 0 + 1
+  (0.618 m ledge at the 0.62 step limit: real boundary); seed 5 before 1 + 2, after 0 + 0. Unit tests 90 pass.
+- (1) cameras: instrument scripts/lib/nav-slidepix.mts (untracked copy of slideRider): live eye every 5 frames
+  + 6 random grid eyes every 20, JSONL to scratchpad/pix/s<seed>.jsonl. Near-sight-line chute subset raster
+  == full raster on 28/28 control pairs. Collection running (two lanes).
+- (1) FINDINGS (dense data, parks 0,1,2,3,5,9; nav-pixan.mts analysis, untracked):
+  * body share x d^2 is ~one function G(along) of how far along her feet->head line the eye looks
+    (1.2 broadside, 1.35 feet side, head side falls: -0.5 0.89, -0.8 0.39, -1 0). Old extent (1/d, head 1+along)
+    did not track: pixels/score spread 0.09..0.47.
+  * her feet->head line rises 26 deg out of the floor (p5 21, p95 34), NOT RIDE_RECLINE's 12.7: scored on 12.7
+    the share admits 24 frames reading <0.40%; on 26 it admits none (turns +/-30, 3 spots across).
+  * she turns +/-39 (p5/p95), rides the OUTSIDE of bends (245 of 283), up to 0.73 m across.
+  * requiring all 3 spots clear with no cap is infeasible: seed 1 beat 1 winner rank 1099, 0.05%; plan 13-19 s.
+  * DESIGN now (cameras.ts): score = worstBodyShare (measured G / d^2, line at 26 deg), floor = gate's 0.40%
+    (TRACKSIDE_BODY_FLOOR, slideRider imports it). Search: tier 1 = top 200 clear at 3 spots (coarse) + middle
+    every frame; tier 2 = first in whole ranking with middle clear every frame. Invariant clause 2 = middle every
+    frame vs chute+castle. Gate (in acceptance + parks.yml CI per seed) judges where she really rides.
+- (1) COMMITTED 3040ce83 + doc 49d68af2. camplan2 (all 16, new placer, scratchpad/camplan2.txt): middle hidden 0
+  frames on every beat of every park; plan 0.42-1.19 s. Rule rejects (a beat < 0.40% by score) seeds 1 (b3 .10),
+  4 (b3 .18), 5 (b3 .19), 6 (b3 .17), 12 (b3 .14, b5 .15), 13 (b3 .29); others min >= .40.
+  Frame level, 1576 frames parks 0-5,9: 14 read under the score, none across 0.40%; highest-scoring failing
+  frame 0.364%; refuses 18% of passing frames. Old placer, gate fails seeds 1 b1 (.39%) and 9 b1 (.36%): rule .30/.14.
+- NEXT: dense gate (SLIDE_RIDER_EVERY=5) seeds 15 (rule admits) and 12 (rule rejects) -> scratchpad/gate-dense-*.log;
+  then (3) LGP_LANES=2 pnpm run build:parks (two heavy max), commit parks/ alone, validate:parks --fresh, test:procgen.
+- (3) RUNNING 09:39: run A `LGP_LANES=1 LGP_SEEDS=0,1,2,4,5,6,7 pnpm run build:parks -- --force` -> scratchpad/buildA.log.
+  Plan: run B = 8,9,10,11,12,13,15 (one lane) once the dense gate frees its slot; then validate 3 and 14.
+  Old accepted restarts (canonical = lowest accepted): 0:r3 1:r5 2:r3 3:r0 4:r3 5:r20 6:r1 7:r1 8:r1 9:r8 10:r4
+  11:r44 12:r5 13:r16 14:r4 15:r0. seed 0 r0/r2 "rejected by build" were rejected the same way before (normal).
+- (3) run A (first) stopped: seed 0 r3 (the old accepted restart) rejected by two #891 MEASURE bugs, both fixed:
+  * 367c593a rail.walkable: walkReachable compared the route end with park.sample (bridge deck at the edge) while
+    isStandable stood her on floorUnderfoot (track bed). s0 1 -> 0; control (fence + corridor closures lifted) 227 -> 228.
+  * ef8f34d5 path-preference: park.sample(x,z,0) = highest solid within a step of y=0; seed 0 station 1's ground is
+    -5.13, so it answered the canopy roof (-1.24). New standingLevel() in floorUnderfoot.mts. s0: 18 never-arrived -> green;
+    control (4 walls round station 1) -> 18 never-arrived.
+  * NOT fixed (green today): parkFindings still asks park.sample(...,0) for destination routes (lines ~236/382/385/512),
+    stallAccommodate 117. Same trap; switch to standingLevel if one goes red.
+- run A2 started 10:22 (same seeds), log scratchpad/buildA2.log. Dense gate seed 1 running (gate-dense-1.log).
+- Seed 15 dense gate (rule admits): b1 min 0.79%, b3 min 0.59%; she got STUCK 60.3 m down (lamp in chute, layout), so b5 unmeasured.
+- (1b) SIGHT FIX ffe8ee16: the tiered search's middle-only fallback let park 1's b1 eye lose her for 50/569 frames
+  (dense gate). RiderMoment.seen = torso (floor+0.20) over middle + outside of bends in last 3 m; search whole ranking
+  until clear (thinned frames first). nav-sightpred.mts (untracked) scored models vs the ride's torso ray: 22/22 caught,
+  10% FA. camplan3: all 16 parks 0 hidden; floor passes on all beats only for 0,3,7,11,14,15 (others restart).
+- Dense gate seed 1 (tiered eyes, before ffe8ee16): pixels b1 .43 b3 .52 b5 .50 (rule said b3 .10: conservative),
+  but 50 frames blocked -> that is what ffe8ee16 fixes.
+- run C 10:58: `LGP_LANES=2 LGP_SEEDS=11,5,13,9,0,1,2,4,6,7,8,10,12,15 build:parks --force` -> scratchpad/buildC.log.
+  Then validate 3 and 14 (validate:parks --fresh all 16), test:procgen all seeds.
+- run C DIED 12:10 after 50 attempts, nothing accepted: check:castle-towers' doorway control voided on seed 11 r23
+  (pylon on the 7 m start, no floor at -7 m) -> broken measure stops the whole run. Fixed 17cd1967 (tries 6, 8 m too).
+  Seen in C (old source): seed 5 r0-24 and seed 11 r0-22 all rejected; seed 5 r20 (old accepted) only by the camera clause.
+  Camera clause sole reason in 1 of 37 attempts; build give-ups 21 of 37.
+- merged origin/feat/physics-891 (reds: canopy, hotel, Shell.ts...) 64626c4c; tsc 0.
+- run D 12:2x: same 14 seeds --force, 2 lanes -> scratchpad/buildD.log.
+- run D STOPPED 14:05 after 60 attempts, 0 accepted: camera clause refused 38 of 50 built parks (C+D).
+  Cause measured (XDEBUG camplan, all 16 parks): on every failing beat the best-scoring eye is >= 0.44%, but
+  search-until-clear refuses it (her torso behind the near lip on some frame) and the first clear eye reads
+  0.00-0.38%. A 6-beat trackside shot holds ~2.1 s / 13 m of chute bending both ways.
+  Tried: anchors past the beat ends (XREACH) -> no change at all. BEATS=8 -> 12/16 old parks pass; 10 -> 14/16.
+  Her real across-trough position (pix data, 697 frames) sloshes -0.5..0.7 even on straights -> no cheap
+  sharper sight model; the lip refusals are real.
+- 35ec0260: BEATS=8 (visible: 1.0-1.6 s shots, was 1.4-2.1); skip under-floor candidates without rays
+  (plan worst 1.05 s, was 3.9 s; it runs in Building's constructor in the browser); check:slide-rider
+  samples any unsampled beat 20 frames in (FIRST_LOOK).
+  Camplan at 8: pass 0,2,3,5,7,8,9,10,11,13,14,15; fail (hidden) 1,4,6,12. Table: scratchpad/cp-final.txt.
+- Gate at 8 beats: seed 7 default stride exit 0 (FIRST_LOOK samples seen at frames 20/142/342), body >= 2.32%;
+  seed 9 DENSE (every 5) exit 0: rule worst 0.52% (b3) -> pixels >= 0.83%, 0 of 563 trackside frames blocked;
+  seed 12 (rule REFUSES: fallback eye hidden 49/96 by the seen model) -> gate exit 0, >= 1.12%, 0/572 blocked:
+  the sight model is conservative there (refuses a park the gate passes; allowed).
+  Side finding: seed 12 rode 1200 frames = slideRider MAX_FRAMES (20 s) and the gate passed without saying
+  the ride never finished -- the tail is unmeasured. Report only.
+- build E 15:2x: `LGP_LANES=2 pnpm run build:parks` (no --force: validate all 16, solve the rejected),
+  PID 75058, log scratchpad/buildE.log. Source 71ed6cac7ef6. Do not edit src/scripts/test during it.
+- build E: validated 16 -> accepted 0 (r3), 3 (r0), 5 (r20), 14 (r4); rejected the rest (layout: ball-pit doormat
+  paving, lamps in chute, slide exits). Solved seed 1 -> r2 accepted. DIED on seed 2 r4: castle-towers door march
+  threw (chute 1.3 m over the door's line). Fixed 61762849 (both marches start at the outermost standable point;
+  none on the door line = decision, not void). parks 0+1 committed d09c5186.
+- build F 15:5x: `LGP_LANES=2 LGP_SEEDS=11,13,9,12,10,2,4,6,7,8,15 build:parks --force`, log scratchpad/buildF.log.
+  After: validate:parks --fresh (all 16; 0,1,3,5,14 were validated before 61762849), test:procgen --maxWorkers=2.

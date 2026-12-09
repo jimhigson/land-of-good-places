@@ -1,6 +1,5 @@
 import { Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
-import { RIDE_RECLINE } from '../../entities/ridePose';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
 
 /**
@@ -39,25 +38,35 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  * 2. The two shots do not even agree about where to point. The chase looks
  *    forward along the chute; the trackside camera looks *at her*. Interpolating
  *    those aims sweeps the view across the sky in between.
- * 3. Rhythm. At {@link BEATS} beats over an 11.45 s ride each shot is under two
- *    seconds, and a half-second blend would spend a quarter of every shot in
+ * 3. Rhythm. At {@link BEATS} beats over a 8.4–12.9 s ride each shot is 1.0–1.6
+ *    seconds, and a half-second blend would spend a third of every shot in
  *    motion. The cuts **are** the rhythm; smearing them destroys it.
  *
  * Real on-ride videos hard-cut for exactly these reasons.
  *
  * ## The rhythm, and which shot it opens on
  *
- * The ride is 74.41 m and **11.45 s** on the canonical seed. Six beats of about
- * 1.9 s, alternating, starting on the chase:
+ * The ride is **8.4–12.9 s** on the sixteen checked-in parks (it was 11.45 s on
+ * the canonical seed when this was first cut). Eight beats, alternating,
+ * starting on the chase:
  *
  * ```
- *   chase | TRACKSIDE | chase | TRACKSIDE | chase | TRACKSIDE
+ *   chase | TRACKSIDE | chase | TRACKSIDE | chase | TRACKSIDE | chase | TRACKSIDE
  * ```
  *
- * - **Six**, not four and not eight. Three trackside shots means she is
- *   properly on screen for **half** the ride, which is what Jim's ruling is
- *   *for*; two would have been 37% and eight puts every shot under 1.5 s, which
- *   is frantic rather than exciting.
+ * - **Eight, since #891; it was six.** Half the beats are trackside either way,
+ *   so she is properly on screen for **half** the ride, which is what Jim's
+ *   ruling is *for*. Six was chosen against an 11.45 s ride, where eight would
+ *   have put every shot under 1.5 s. The parks then grew, and a six-beat
+ *   trackside shot came to hold up to 2.1 s and 13 m of chute that turns, often
+ *   both ways: on **10 of 16** checked-in parks, no eye the search below can
+ *   stand both kept her torso in sight on every frame and showed the 0.40% of
+ *   frame `check:slide-rider` passes — the best clear eye on the failing beats
+ *   read 0.00–0.38%, though eyes scoring 0.44–0.83% stood there with her torso
+ *   behind the near lip on some frame. Measured at eight on the same parks,
+ *   **12 of 16** pass as they stand (the other four are re-solved), and the
+ *   worst eye of the six parks that passed at six rose from 0.49–0.99% to
+ *   0.79–1.70%. Ten beats passed 14 of 16, at 1.0–1.3 s a shot: frantic.
  * - **Equal fractions of the solved arc**, so the rhythm a child feels is the
  *   same on every seed rather than drifting with the route's length. This is the
  *   argument `SlideRide`'s `BAND_PERIOD` already makes for the see-through
@@ -65,9 +74,10 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
- *   first cut out to a trackside camera lands almost exactly on the start of the
- *   plunge. Cutting on the action, and the reveal — *"that's me, up there"* —
- *   arrives with the drop rather than before it. Opening wide and cutting in is
+ *   first cut out to a trackside camera lands near the start of the plunge (at
+ *   six beats almost exactly on it; at eight, an eighth of the way down, a
+ *   little before). Cutting on the action, and the reveal — *"that's me, up
+ *   there"* — arrives with the drop. Opening wide and cutting in is
  *   documentary grammar; this is a thrill ride, so it is the other way round.
  * - **It closes on a trackside shot**, of her flattening out low over the grass
  *   on the run into the ball pit. That is where she is nearest the ground and
@@ -141,11 +151,12 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  * How many shots the ride is cut into. See the rhythm note above: this is the
  * one number to move if the cutting feels wrong, and it moves both how often it
  * cuts *and* how many trackside cameras there are, which is right — they are the
- * same decision.
+ * same decision. It also moves how much chute one bolted-down eye has to hold,
+ * which is what took it from six to eight (the rhythm note has the numbers).
  *
  * Even, so the ride opens on the chase and closes trackside.
  */
-export const BEATS = 6;
+export const BEATS = 8;
 
 /**
  * The lowest a trackside eye may sit above the chute's own side plane, in
@@ -237,15 +248,41 @@ const RIDER_RAY_BACKOFF = 0.2;
 const RIDES_ACROSS = CHUTE_ENVELOPE.halfWidth - 0.2;
 
 /**
- * How many placements may be probed against the built chute before the search
- * settles for the least blocked one it found.
- *
- * The probe is the only expensive part — the candidates are ranked by how big
- * she reads first, so the answer is usually the first one tried, and this is a
- * ceiling on the pathological case rather than a budget anybody spends. Two
- * hundred × eleven rays is a few milliseconds against a park build.
+ * **How high her torso rides over the trough's floor, in metres: 0.20.** What
+ * a sight line is asked to reach: `check:slide-rider` watches her by a ray to
+ * her torso, every frame. Measured on the ride (parks 0-5 and 9, 9 Dec 2026):
+ * 0.10-0.32 m over the floor, median 0.20. The chute's own `frame.position`
+ * is 0.06 m over it, so a line to that point aimed at her back, under the lip
+ * a torso clears.
  */
-const MAX_PROBED_PLACEMENTS = 200;
+const TORSO_OVER_FLOOR = 0.2;
+
+/**
+ * **How far she stays up the outside wall after a bend reverses, in metres of
+ * chute: 3.**
+ *
+ * She rides up whichever wall is the outside of the bend (245 frames of 283 on
+ * bends), and the inside cases are lag: after the bend reverses she is still
+ * up the old outside, up to 0.70 m across. So the sight lines are asked to her
+ * torso over the middle and over the outside of every bend she has been on in
+ * the last three metres. Scored against the ride's own torso ray from 1741
+ * eyes on parks 0-5 and 9 (the game's and six random ones a beat): all 22
+ * frames the chute really hid her were caught, with 10% of clear frames
+ * refused. Asking the middle alone caught 3 of the 22 — the rule the search had
+ * before, under which park 1's beat 1 eye lost her for 50 of 569 frames; both
+ * walls everywhere caught 22 but refused 20%, and that cost good eyes: park 1's
+ * beat 1 then had none in its top 1,099.
+ */
+const OUTSIDE_LAG = 3;
+
+/**
+ * **How often a sight line is asked along a beat, a second of her ride**:
+ * once a frame at 60 Hz, at {@link planSlideShots}'s speed. The ride is
+ * judged every frame (`check:slide-rider`), so a placement is too: probed at
+ * the score's {@link BEAT_SAMPLES} moments, a chute crossing the line of sight
+ * for five frames slipped between two of them.
+ */
+const SIGHT_CHECKS_PER_SECOND = 60;
 
 /**
  * How many moments of the beat each candidate is scored against.
@@ -345,66 +382,122 @@ export interface SlideShot {
  * from.
  */
 /**
- * **How much of her a given eye can actually show, at one instant.**
+ * **How much of the frame her body fills, seen square-on from one metre** —
+ * a fraction of the trackside picture times metres squared: **1.1**.
  *
- * The apparent angular extent of her body: how long she looks from there,
- * divided by how far away she is. Two things can shrink her to a sliver and
- * this is the one quantity that sees both —
+ * Measured, not modelled, through `check:slide-rider`'s own raster (240x135
+ * rays through a {@link TRACKSIDE_FOV}° lens, her body and not her head, the
+ * chute in front of her): 1576 frames of parks 0, 1, 2, 3, 4, 5 and 9, every 5
+ * frames of the ride, from the eye the game stood and from six eyes picked at random out of
+ * the placement search's own grid, every 20 (`scripts/lib/slideRider.mts`,
+ * dense, 9 Dec 2026). Her share of the frame times the distance squared is
+ * then very nearly a function of one angle — {@link bodyShareAtAMetre} — and
+ * this is its lower edge broadside (median 1.19).
  *
- * - **distance**, which the old placement code was the only thing measuring;
- * - **angle**, `sin(theta)` between the line of sight and the axis she lies
- *   along. Viewed end-on down the trough she is a head and nothing else,
- *   whatever the distance. That is the 0.13%-of-frame failure this replaced.
- *
- * Her actual length is left out on purpose. It scales every candidate equally,
- * so it cannot change which one wins — and putting it in would be a second
- * description of how big a child is, which is the bug shape CLAUDE.md's "two
- * definitions of one thing" section is about. What she reads as in *pixels* is
- * `check:slide-rider`'s question, measured on the built ride; this is only the
- * ordering the placement search steers by.
- *
- * **Seen from behind her head, her head hides her.** Her head is as wide as
- * the trough, so an eye looking down her length from beyond it sees head and
- * little else: on park 5, sighted 0.90 of the way along her from the head end,
- * she was 9.2% head and 0.3% body. From her feet end her body is in front of
- * her head and shows. So the end-on view is counted twice over from the head
- * end, by how far along her from that end it looks.
+ * **Distance squared, not distance**: what the gate counts is pixels, an area.
+ * The angular extent this replaced went as one over the distance and could not
+ * order eyes at different distances: park 5's beat 1 read 0.57% at an extent of
+ * 0.051, park 1's 0.39% at 0.045 — and a floor on it had to be set high enough
+ * to refuse fifteen parks of sixteen whose pixels were fine.
  */
-function apparentBodyExtent(eye: Vector3, at: Vector3, bodyAxis: Vector3): { extent: number; along: number } {
+const BODY_SHARE_AT_A_METRE = 1.1;
+
+/**
+ * **Her share of the frame from a metre, by where along her the eye looks** —
+ * `along` the cosine between the sight line and her body, feet to head: +1
+ * from beyond her feet, −1 from beyond her head. The measured shape, in the
+ * same frames as {@link BODY_SHARE_AT_A_METRE}:
+ *
+ * ```
+ *   along      -1.0  -0.9  -0.8  -0.7  -0.6  -0.5  -0.4  -0.3  0.0  +0.4
+ *   median b*d2 0.00  0.08  0.39  0.58  0.73  0.89  0.97  1.04  1.20  1.35
+ * ```
+ *
+ * - **From her feet end she reads bigger** (+0.3 per unit of `along`): looking
+ *   down onto a body lying back, the nearer the feet, the more of her front.
+ *   Held at +0.4, the furthest any eye was measured from.
+ * - **From beyond her head, her head hides her** — from −0.3, all of her by
+ *   −0.95, faster than linearly ({@link HEAD_HIDES_POWER}). The extent score
+ *   this replaced took the head away at `1 + along`, half of her at −0.5 where
+ *   the pixels say 89% shows: so it pushed every beat's eye away from the end of
+ *   its own beat, and refused eyes the pixels pass (park 1's beat 3: extent
+ *   0.0182, body 0.64% of frame).
+ * - **From beyond her feet, end-on, nothing either**, falling from +0.6.
+ *   Not measured — no eye the search can stand reached it — and assumed to go
+ *   the way the head end does rather than trusted to a plateau nobody saw.
+ *
+ * The shape is the lower edge of the frames, not their middle, so the score is
+ * a share she *at least* fills. Of all 1576 frames, 14 read under the score:
+ * eleven it put at next to nothing (0.02% or less, end-on past her head), and
+ * the other three 0.71% read 0.55%, 0.48% read 0.45%, 0.21% read 0.15%. **No
+ * frame the score puts at 0.40% or more read under 0.40%**: the highest-scoring
+ * frame that did scored 0.364%. It costs 18% of the frames that pass, refused.
+ */
+function bodyShareAtAMetre(along: number): number {
+  const base = BODY_SHARE_AT_A_METRE * (1 + FEET_END_GAIN * Math.min(Math.max(along, HEAD_HIDES_FROM), FEET_END_MEASURED));
+  if (along < HEAD_HIDES_FROM) {
+    return base * Math.max(0, (along - HEAD_HIDES_ALL) / (HEAD_HIDES_FROM - HEAD_HIDES_ALL)) ** HEAD_HIDES_POWER;
+  }
+  if (along > FEET_HIDE_FROM) return base * Math.max(0, (1 - along) / (1 - FEET_HIDE_FROM));
+  return base;
+}
+const FEET_END_GAIN = 0.3;
+const FEET_END_MEASURED = 0.4;
+const HEAD_HIDES_FROM = -0.3;
+const HEAD_HIDES_ALL = -0.95;
+const HEAD_HIDES_POWER = 1.5;
+const FEET_HIDE_FROM = 0.6;
+
+/**
+ * **How much of the trackside frame her body fills, at one instant**, seen
+ * from `eye` with her at `at` lying along `bodyAxis` (feet to head): a share of
+ * the frame, the unit `check:slide-rider` gates on. See
+ * {@link bodyShareAtAMetre}.
+ */
+function apparentBodyShare(eye: Vector3, at: Vector3, bodyAxis: Vector3): { share: number; along: number } {
   const toRider = at.clone().sub(eye);
   const distance = toRider.length();
-  if (distance < 1e-4) return { extent: 0, along: 0 };
+  if (distance < 1e-4) return { share: 0, along: 0 };
   const along = toRider.divideScalar(distance).dot(bodyAxis);
-  const sin = Math.sqrt(Math.max(0, 1 - along * along));
-  const behindHead = along < 0 ? 1 + along : 1;
-  return { extent: (sin * behindHead) / distance, along };
+  return { share: bodyShareAtAMetre(along) / (distance * distance), along };
 }
 
 /**
  * **How far she turns in the trough, either way, radians.** She slides down it
  * as a body the physics moves (`slide/SlideBody.ts`), and on a bend she rides
- * up its outside turned off the line of the slide: measured on park 5, up to
- * 26° with her feet towards the outer wall. An eye is judged by the worst of
- * her lying straight and turned this far either way.
+ * up its outside turned off the line of the slide, her feet towards the outer
+ * wall: across parks 0-5 and 9, 39° either way at the 5th and 95th percentiles,
+ * 51° at most. An eye is judged by the worst of her lying straight and turned
+ * 30° either way — not the extreme, because the share is a lower edge already
+ * (see {@link bodyShareAtAMetre}), and scored this way no frame of the 1576 put
+ * at 0.40% or more read under it.
  */
 const TURNS_IN_TROUGH = (30 * Math.PI) / 180;
 
 /**
- * Which way a rider lies at `t`, feet to head, in world space.
+ * **How far her feet-to-head line rises out of the chute's floor, radians:
+ * 26°.** Measured on the ride, not taken from `RIDE_RECLINE` (`entities/ridePose.ts`): 568 frames
+ * of parks 0, 1, 2, 3, 5 and 9 put it at 21–34° (median 26°), where the recline
+ * — the lean of her back, 12.7° up — would say half that. Her head sits up off
+ * her back and her heels lie lower than her hips.
  *
- * She lies **feet first** in the chute's own frame, tipped back by
- * {@link RIDE_RECLINE} — so her head is up-slope and slightly raised, which is
- * why this is `-tangent` and `+up` mixed by the recline rather than either one
- * alone. The angle is imported rather than restated: `ridePose.ts` is the one
- * description of how a body lies on this chute, and `Building` poses her, the
- * pets follow her and `ParadeMember` turns by the very same number.
+ * It is this line because it is the line {@link bodyShareAtAMetre} was measured
+ * against: `along` there is the cosine between the sight line and her feet to
+ * her head. Scored along her back instead, the share admitted 24 frames that
+ * read under the gate's 0.40% (at 12.7°), and none at 26°.
+ */
+const FEET_TO_HEAD_RISE = (26 * Math.PI) / 180;
+
+/**
+ * Which way a rider lies at `t`, feet to head, in world space: back up the
+ * chute (she rides **feet first**) and rising {@link FEET_TO_HEAD_RISE} out of
+ * its floor, in the chute's own frame.
  */
 function riderAxisAt(tangent: Vector3, up: Vector3, target: Vector3): Vector3 {
-  const lean = Math.abs(RIDE_RECLINE);
   return target
     .copy(up)
-    .multiplyScalar(Math.cos(lean))
-    .addScaledVector(tangent, -Math.sin(lean))
+    .multiplyScalar(Math.sin(FEET_TO_HEAD_RISE))
+    .addScaledVector(tangent, -Math.cos(FEET_TO_HEAD_RISE))
     .normalize();
 }
 
@@ -420,9 +513,15 @@ export interface RiderMoment {
   /**
    * Everywhere across the trough she can be: its middle and as far up either
    * side as she can ride ({@link RIDES_ACROSS}), each as high off the floor as
-   * the middle is — what the sight lines are asked about.
+   * the middle is — what her share of the frame is scored over.
    */
   readonly anywhere: readonly Vector3[];
+  /**
+   * Where a sight line has to reach her: her torso ({@link TORSO_OVER_FLOOR})
+   * over the trough's middle, and up the outside of every bend she has been on
+   * in the last {@link OUTSIDE_LAG} metres.
+   */
+  readonly seen: readonly Vector3[];
 }
 
 /**
@@ -431,7 +530,7 @@ export interface RiderMoment {
  *
  * The one description of "the rider a trackside eye has to show", so the
  * placement search ({@link placeTracksideEye}) and whatever measures its result
- * ({@link worstBodyExtent}, from `test/procgen/parkFacts.ts`) are asking about
+ * ({@link worstBodyShare}, from `test/procgen/parkFacts.ts`) are asking about
  * the same body in the same places. They were not once: the placer judged her
  * by the worst of her lying straight and turned 30° either way, riding anywhere
  * across the trough, from behind her head counted as hiding her body, and the
@@ -445,6 +544,11 @@ export function ridersAcross(curve: RideCurve, from: number, to: number, samples
     const t = from + ((to - from) * i) / samples;
     const frame = curve.frameAt(t);
     const at = frame.position.clone();
+    const torsoAt = (across: number): Vector3 =>
+      at
+        .clone()
+        .addScaledVector(frame.right, across)
+        .addScaledVector(frame.up, troughFloorAt(across) + TORSO_OVER_FLOOR);
     riders.push({
       at,
       axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
@@ -459,32 +563,69 @@ export function ridersAcross(curve: RideCurve, from: number, to: number, samples
             .addScaledVector(frame.up, troughFloorAt(across) - middleFloor),
         ),
       ],
+      seen: [torsoAt(0), ...outsidesOfBendsBehind(curve, t).map((side) => torsoAt(side * RIDES_ACROSS))],
     });
   }
   return riders;
 }
 
+/** How many places the last {@link OUTSIDE_LAG} metres are asked which way they bend. */
+const LAG_LOOKS = 8;
+/** Half the span a bend's direction is read over, as a fraction of the arc. */
+const BEND_READ = 0.002;
+
 /**
- * **The least of her this eye can show across `riders`** — the worst
- * {@link apparentBodyExtent} over every moment and every way she may lie there.
- * This is the score the placement search ranks candidates by, and the number
- * `theSlideTracksideCamerasCanSeeTheRide` holds against its floor: one function,
- * so the two cannot come to disagree about what "shows her" means.
+ * **Which walls she may be up at `t`**: -1 and/or +1 along the chute's
+ * `right`, the outside of the bend at `t` and at every look back over the
+ * last {@link OUTSIDE_LAG} metres. A bend turning towards `right` has its
+ * outside at -1.
+ */
+function outsidesOfBendsBehind(curve: RideCurve, t: number): number[] {
+  const sides = new Set<number>();
+  const back = OUTSIDE_LAG / curve.length;
+  for (let look = 0; look <= LAG_LOOKS; look += 1) {
+    const at = Math.max(0, t - (back * look) / LAG_LOOKS);
+    const before = curve.frameAt(Math.max(0, at - BEND_READ)).tangent;
+    const after = curve.frameAt(Math.min(1, at + BEND_READ)).tangent;
+    const turning = Math.sign(after.clone().sub(before).dot(curve.frameAt(at).right));
+    if (turning !== 0) sides.add(-turning);
+  }
+  return [...sides];
+}
+
+/**
+ * **The least of the frame her body fills from this eye across `riders`** —
+ * the worst {@link apparentBodyShare} over every moment, every place across the
+ * trough she may be, and every way she may lie there. The score the placement
+ * search ranks candidates by, and the number `theSlideTracksideCamerasCanSeeTheRide`
+ * holds against {@link TRACKSIDE_BODY_FLOOR}: one function, so the two cannot
+ * come to disagree about what "shows her" means.
  *
  * `along` is the signed `cos` between the sight line and her body axis at that
  * worst moment (1 looking down her from her feet, -1 from beyond her head), so
  * a complaint can say which way a beat went wrong.
  */
-export function worstBodyExtent(eye: Vector3, riders: readonly RiderMoment[]): { extent: number; along: number } {
-  let worst = { extent: Infinity, along: 0 };
+export function worstBodyShare(eye: Vector3, riders: readonly RiderMoment[]): { share: number; along: number } {
+  let worst = { share: Infinity, along: 0 };
   for (const rider of riders) {
-    for (const axis of rider.axes) {
-      const seen = apparentBodyExtent(eye, rider.at, axis);
-      if (seen.extent < worst.extent) worst = seen;
+    for (const at of rider.anywhere) {
+      for (const axis of rider.axes) {
+        const seen = apparentBodyShare(eye, at, axis);
+        if (seen.share < worst.share) worst = seen;
+      }
     }
   }
   return worst;
 }
+
+/**
+ * **How much of the trackside frame her body must fill, as a share of the
+ * whole picture: 0.40%.** `check:slide-rider` gates every ridden park on it,
+ * in pixels, and is the authority on whether she can be seen; the trackside
+ * invariant holds {@link worstBodyShare} to the same number, which is what the
+ * score is calibrated in. One owner, so the gate and the score cannot drift.
+ */
+export const TRACKSIDE_BODY_FLOOR = 0.004;
 
 /**
  * **Which way is up in a trackside picture: the axis the camera pans about, and
@@ -583,6 +724,45 @@ function chuteBlocksView(sight: Raycaster, eye: Vector3, at: Vector3, chute: Obj
 }
 
 /**
+ * **Where she may be on every frame of a beat** — {@link ridersAcross} at
+ * {@link SIGHT_CHECKS_PER_SECOND} moments a second of her ride at `speed`:
+ * the moments a trackside sight line is judged at, by the placement search and
+ * by whatever measures its result.
+ */
+export function ridersEveryFrame(curve: RideCurve, from: number, to: number, speed: number): RiderMoment[] {
+  const seconds = ((to - from) * curve.length) / speed;
+  return ridersAcross(curve, from, to, Math.max(BEAT_SAMPLES, Math.ceil(seconds * SIGHT_CHECKS_PER_SECOND)));
+}
+
+/**
+ * **At how many of `moments` is she out of sight of `eye`** — any of the
+ * places a sight line has to reach her (`RiderMoment.seen`: her torso over the
+ * middle and up the outside of the bend), behind anything in `occluders`. With `firstOnly`, 1
+ * at the first hidden moment: all a placement needs to be refused.
+ *
+ * The one description of a trackside sight line: the placement search asks it
+ * of the built chute, and `test/procgen/parkFacts.ts` asks it of the chute and
+ * the castle, so the two cannot disagree about what "she can be seen" means.
+ */
+export function momentsHidden(
+  sight: Raycaster,
+  eye: Vector3,
+  moments: readonly RiderMoment[],
+  occluders: Object3D | readonly Object3D[],
+  firstOnly = false,
+): number {
+  const all = Array.isArray(occluders) ? (occluders as readonly Object3D[]) : [occluders as Object3D];
+  let hidden = 0;
+  for (const moment of moments) {
+    if (moment.seen.some((at) => all.some((occluder) => chuteBlocksView(sight, eye, at, occluder)))) {
+      hidden += 1;
+      if (firstOnly) return hidden;
+    }
+  }
+  return hidden;
+}
+
+/**
  * **Stand the eye where it can see her for the whole beat — searched, not
  * constructed.**
  *
@@ -601,7 +781,7 @@ function chuteBlocksView(sight: Raycaster, eye: Vector3, at: Vector3, chute: Obj
  * So this does what every other generator in this codebase does: it tries
  * different decisions and **measures the result**. Anchor along the beat,
  * elevation and standoff are swept together, each candidate is scored by the
- * **worst** {@link apparentBodyExtent} across its own beat — the worst moment is
+ * **worst** {@link apparentBodyShare} across its own beat — the worst moment is
  * what the check gates on, so it is what is optimised — and the best is taken.
  *
  * Two hard constraints survive from the measurements that earned them, because
@@ -676,7 +856,7 @@ function placeTracksideEye(
             .clone()
             .addScaledVector(right, side * standoff * cosE)
             .addScaledVector(up, standoff * sinE);
-          const score = worstBodyExtent(eye, riders).extent;
+          const score = worstBodyShare(eye, riders).share;
           const pan = panAxisFor(eye, riders, sampleSeconds);
           candidates.push({ eye, covers, up: pan.up, roll: pan.worstRoll, score });
         }
@@ -693,26 +873,33 @@ function placeTracksideEye(
   const ranked = steady.length > 0 ? steady : [...candidates].sort((x, y) => x.roll - y.roll);
 
   const sight = new Raycaster();
-  let best: PlacedEye | null = null;
-  let fewestBlocked = Infinity;
-  const probes = Math.min(ranked.length, MAX_PROBED_PLACEMENTS);
-  for (let i = 0; i < probes; i += 1) {
-    const candidate = ranked[i]!;
-    let blocked = 0;
-    for (const rider of riders) {
-      if (rider.anywhere.some((at) => chuteBlocksView(sight, candidate.eye, at, chute))) blocked += 1;
-    }
-    const placed = { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
-    if (blocked === 0) return placed;
-    // Nothing clear yet — remember the least bad, so a beat the chute wraps
-    // round itself still gets the best eye there is rather than an arbitrary
-    // one. `check:slide-rider` fails on any blocked frame, so this is a floor
-    // under the failure, never a way to pass with one.
-    if (blocked < fewestBlocked) {
-      fewestBlocked = blocked;
-      best = placed;
-    }
+  // **Searched until clear.** The best-scoring placement whose sight lines
+  // reach her (see `RiderMoment.seen`) on every frame she spends in the beat,
+  // however far down the ranking it stands. See SIGHT_CHECKS_PER_SECOND,
+  // OUTSIDE_LAG.
+  const everyFrame = ridersEveryFrame(curve, from, to, speed);
+  // Every few frames first, the same moments thinned: most refused eyes are
+  // refused there, and a candidate clear on every frame is clear on these, so
+  // it only orders the work (seed 6: 4.0 s of planning without it).
+  const stride = Math.max(1, Math.floor(everyFrame.length / BEAT_SAMPLES));
+  const everyFewFrames = everyFrame.filter((_, i) => i % stride === 0);
+  for (const candidate of ranked) {
+    // **Under the floor is not worth a ray.** An eye that shows less of her than
+    // `check:slide-rider` passes refuses the park whether or not it can see her
+    // (the park's trackside clause holds every eye to {@link TRACKSIDE_BODY_FLOOR}
+    // over a superset of these moments), so probing it only spends the time —
+    // and this search runs in the player's browser, in `Building`'s constructor.
+    if (candidate.score < TRACKSIDE_BODY_FLOOR) continue;
+    if (momentsHidden(sight, candidate.eye, everyFewFrames, chute, true) > 0) continue;
+    if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
+    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
   }
+  // Nowhere in the search sees her all the way through. Stand the best
+  // scoring eye, so the plan still has one: the park's own measure of this
+  // sight line (`test/procgen`'s trackside clause, the same `momentsHidden`)
+  // refuses the park, and that is how the solver backtracks to a different
+  // chute.
+  const best: PlacedEye | null = ranked[0] ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up } : null;
 
   // Non-null by construction — the sweep always produces at least one
   // candidate, since the elevation floor is clamped to 90° and the standoff
