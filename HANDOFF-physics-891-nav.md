@@ -99,3 +99,13 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
     trough-wide riders; parkFacts' worstExtent still uses the old metric (two definitions).
   * slide chute lamp posts/fairy lights (8 seeds), ballPit doormat paving (5 seeds): not looked at.
 - seed 14 build:parks started, then stopped by PID at handback. parks/ unchanged.
+
+## Task 3 (coordinator, 9 Dec): bridge parapets follow the planet's up
+- bridgeDeform.ts (f17f2810, a7d891c8): above the road-bed knot, points rise along upAt() from the bed under
+  them; below it nothing changed (arch, train clearance untouched). Lean from the BED knot, not the road surface:
+  a crease off an edge loop folded a 4 mm sliver per bridge (nav-fold: 0 folds now).
+- Colliders are the drawn shell (ParkTrain.ts physics.solid(shell,'mesh')), so drawing and collider stay one.
+- noBridgeParapetCanBeSeenThrough probes in the wall's own frame (a7d891c8), uses coping-step tops (c727d655),
+  and stops at each wall's foot (7bea1cd9). Nine seeds 0-4,6,8,9,12: 36 bridge clauses green, judged 12248-12296.
+- Deck-edge clause green on seeds 0-4,6,8,9,12. Red run: world-y deform restored -> see below.
+- Do NOT run build:parks: coordinator will say when.
