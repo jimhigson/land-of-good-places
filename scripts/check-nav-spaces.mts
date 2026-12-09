@@ -17,8 +17,9 @@
  * changes nothing in another.
  *
  * So: build the park children's lattice exactly as `JourneyPlanner` builds it,
- * register a real room's worth of colliders where that room stands (copied from
- * the reptile house's own solids — same count, same footprints, same place), ask
+ * register a real room's worth of solids where that room stands (copied from
+ * the reptile house's own colliders in the physics world — same count, same
+ * shapes, same place), ask
  * the lattice a question as a route plan would, and assert **0 whole rebuilds**
  * and a lattice identical to a whole rebuild. Then the control: the same
  * colliders moved into the park must be seen — the lattice must change — or
@@ -27,8 +28,9 @@
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NavGrid } from '../src/world/NavGrid.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
-import { PLAYER_RADIUS } from '../src/core/constants.ts';
-import { JUMP_APEX_HEIGHT } from '../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
+import type { Collider, ColliderDesc } from '../src/physics/Physics.ts';
 
 const MUTATE = process.env['NAV_SPACES_MUTATE'] ?? '';
 if (MUTATE !== '' && MUTATE !== 'whole') throw new Error(`NAV_SPACES_MUTATE=${MUTATE}: the only mutation is 'whole'`);
@@ -40,20 +42,27 @@ const say = (ok: boolean, line: string): void => {
 };
 
 const { world } = quietly(() => buildHeadlessPark());
-const collision = world.collision;
-const sample = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+const physics = world.physics;
+await world.reptileHouse.furnish();
+physics.flush();
 
-// The room: every solid the reptile house's hall registered, as its footprint.
-const room: { x: number; z: number; r: number }[] = [];
+// The room: every still collider the reptile house's hall registered, as a
+// description that makes the same solid again.
+const room: ColliderDesc[] = [];
+let roomX = 0;
+let roomZ = 0;
 // Only the hall's: the same owner tag also covers the house's outside, which
 // stands in the park and is rightly seen by the park's lattice.
-collision.forEachSolid((solid) => {
-  if (solid.owner !== 'reptile house' || solid.moving) return;
-  if (GARDEN_PLAY_BOUNDARY.distanceToEdge(solid.centreX, solid.centreZ) > -50) return;
-  room.push({ x: solid.centreX, z: solid.centreZ, r: Math.max(0.05, solid.reach) });
+physics.world.forEachCollider((collider) => {
+  if (physics.infoOf(collider)?.owner !== 'reptile house' || collider.parent()?.isFixed() === false) return;
+  const t = collider.translation();
+  if (GARDEN_PLAY_BOUNDARY.distanceToEdge(t.x, t.z) > -50) return;
+  room.push(new physics.R.ColliderDesc(collider.shape).setTranslation(t.x, t.y, t.z).setRotation(collider.rotation()));
+  roomX += t.x;
+  roomZ += t.z;
 });
-const roomX = room.reduce((s, c) => s + c.x, 0) / Math.max(1, room.length);
-const roomZ = room.reduce((s, c) => s + c.z, 0) / Math.max(1, room.length);
+roomX /= Math.max(1, room.length);
+roomZ /= Math.max(1, room.length);
 const edge = GARDEN_PLAY_BOUNDARY.distanceToEdge(roomX, roomZ);
 console.log(
   `check:nav-spaces: the room is the reptile hall's ${room.length} solids, centred (${roomX.toFixed(0)}, ${roomZ.toFixed(0)}), ` +
@@ -61,9 +70,9 @@ console.log(
 );
 say(room.length > 0, `the room has solids to register (${room.length}) — otherwise this check asserts nothing`);
 
-const parkGrid = (): NavGrid => new NavGrid(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, world.routeConnectors, world.routeBridgeCovers, GARDEN_PLAY_BOUNDARY);
+const parkGrid = (): NavGrid => new NavGrid(physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
 const ask = (grid: NavGrid): void => {
-  grid.canStandAt(0, 0, 0, sample);
+  grid.canStandAt(0, 0, 0);
 };
 
 if (MUTATE === 'whole') {
@@ -77,9 +86,9 @@ const park = parkGrid();
 ask(park);
 const before = { full: NAV_GRID_BUILDS.full, patched: NAV_GRID_BUILDS.patched, fullMs: NAV_GRID_BUILDS.fullMs, patchMs: NAV_GRID_BUILDS.patchMs };
 NAV_GRID_BUILDS.mismatches.length = 0;
-const revisionBefore = collision.revision;
-const added = room.map((c) => collision.addCircle(c.x, c.z, c.r));
-const moved = collision.revision - revisionBefore;
+const revisionBefore = physics.revision;
+const added: Collider[] = room.map((desc) => physics.addStatic(desc, 'check:nav-spaces room'));
+const moved = physics.revision - revisionBefore;
 ask(park);
 // The lattice's own time, whole build or patch — never the verifier's whole rebuild beside it.
 const tookMs = NAV_GRID_BUILDS.fullMs - before.fullMs + (NAV_GRID_BUILDS.patchMs - before.patchMs);
@@ -96,18 +105,22 @@ process.stderr.write(
   `check:nav-spaces timing (this machine, Node, not asserted): the park's next plan after the room took ${tookMs.toFixed(1)} ms to bring its lattice up to date ` +
     `(${whole > 0 ? 'a whole rebuild' : 'no whole rebuild'}; the verifier's own rebuild excluded), against an 8.3 ms frame\n`,
 );
-for (const id of added) collision.removeCircle(id);
+for (const collider of added) physics.remove(collider);
 
 // ── The control: the same colliders in the park must be seen. ──
 NAV_GRID_BUILDS.patching = true;
 const control = parkGrid();
 ask(control);
 const controlBefore = { full: NAV_GRID_BUILDS.full, cells: NAV_GRID_BUILDS.patchedCells };
-const inPark = room.slice(0, 40).map((c, i) => collision.addCircle((i % 8) * 6 - 21, Math.floor(i / 8) * 6 - 12, Math.min(c.r, 1.2)));
+const inPark = room.slice(0, 40).map((desc, i) => {
+  const x = (i % 8) * 6 - 21;
+  const z = Math.floor(i / 8) * 6 - 12;
+  return physics.addStatic(desc.setTranslation(x, terrainHeight(x, z) + 0.5, z), 'check:nav-spaces control');
+});
 ask(control);
 const seen = NAV_GRID_BUILDS.full - controlBefore.full + (NAV_GRID_BUILDS.patchedCells - controlBefore.cells);
 say(seen > 0, `CONTROL: ${inPark.length} of the same colliders dropped in the park's middle are seen by its lattice (${seen} whole build(s) plus patched cells) — the instrument can see a change`);
-for (const id of inPark) collision.removeCircle(id);
+for (const collider of inPark) physics.remove(collider);
 NAV_GRID_BUILDS.verify = false;
 
 if (failures > 0) {
