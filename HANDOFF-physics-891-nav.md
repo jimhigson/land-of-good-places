@@ -205,3 +205,10 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
       chute became solid. Fixed 970eecbe (lowChute.ts; pit mouth off door; exit; routeClearsSolids).
   slide-rider: 60 s cap + "still riding" complaint f4e35211 (seed 12: 1207 frames, red at 20 s cap).
   A/B solve of 2 r3, 6 r1: worktree physics-891-navA @6339078e vs this; scratchpad/ab/. Remove navA after.
+- 63092299: pose prune missed seed 2 r3 (chute arrives on a biarc past the door); pit door is now a clause
+  of unrideableComplaint on chuteCentreLine. A/B/C re-solve (same layout/cruiser/train, scratchpad/ab/):
+  A (before) 2 r3 ballPit doormat 1.99 m from gate paving FAIL, 6 r1 4.24 m FAIL; C (now) both PASS
+  (doors, exits, under-solid all pass). navA worktree removed.
+- build G 17:5x: `LGP_LANES=2 LGP_SEEDS=15,6,7,8,2,4,10,12,9,13 pnpm run build:parks -- --force`, PID 53348,
+  source 2ab559bd328d, log scratchpad/buildG.log. Do not edit src/scripts/test/procgen during it.
+  After: commit parks/ alone; validate:parks --fresh (all 16 incl 0,1,3,5,11,14); test:procgen --maxWorkers=2.
