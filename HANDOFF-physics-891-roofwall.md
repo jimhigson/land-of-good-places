@@ -39,8 +39,8 @@ that put her there). Standable cells on the roof plate (0.25 m grid, seed 5):
 Open, not mine, identical on the base branch (60e223bd): `check:benches` stays
 red on 36 bench head-on lines ("let a body 0.155 m into the wood", all 18
 benches); `check:solids` has 12 other red clauses (hotel, reptile house, park
-edge pushes, low walls; its hotel place-counts and "places she stood on" differ
-run to run under load, so it is also flaky); `check:slide-rider` fails on
+edge pushes, low walls). **Corrected 9 Dec:** I wrote that its hotel place-counts differ
+run to run under load. They do not: I had compared two different builds (see the roofwall2 section).); `check:slide-rider` fails on
 "the chute or the castle stands between a trackside camera and the child on 5
 of 527 frames" (a mesh/ray test, no physics). Not compared against the base:
 `check:exits`, `check:nav-spaces`, `check:pet-slide` (all heavy, ran out of time).
@@ -53,3 +53,27 @@ her 127 m (the gap is a door; the guard leaves it open like the parapet does).
 instead of turning +Y by the tilt; `crowd-lab3.mts` uses `INDOOR_UP`. The rest
 are false positives or flat labs/rooms and carry `// flat-ok: <reason>` (CharacterBody,
 SlideBody: comments only). No change to the check or its baseline.
+
+## roofwall2 (follow-ons, 9 Dec)
+
+1. **Gaps, measured, nothing built** (real `Player` + real `World`, seed 5, `enterCastleSpawn(2, ...)`):
+   - Slide gap is x 17.5..21.45 (the plate ends at 21.45, the gap's last metre is the +X corner).
+     Walking in boards the slide **by arriving**: `Building.checkRideTriggers` fires within 1.9 m of the pad
+     (20, 14.56), no press, no height test (a bounce over the pad boards it in the air). The 1.9 m circle
+     leaves a strip x 17.5..18.1 on the west: lanes x 17.6-18.1 walk out and fall (34 m at 3 s, 689 m at
+     10 s, ~20 000 m at 60 s); lanes x >= 18.2 board at ~0.4 s.
+   - A fall has no floor and no rescue in code (only the menu's Next day, `Game.nextDay`).
+   - main leashed her: `Building.ts:1625 setPlayBounds(castleFloorBounds(floor))`, a rectangle at ROOF_EDGE
+     (21.45 x 15.8) plus the lift shaft, applied at every height by `Collision.resolve` a body radius inside
+     (`boundaryShortfall`): at the slide gap she stopped at z = 15.18. Read, not run.
+   - Lift gap: on foot the closed door stops her (x -20.67). No bounce threads it (270-290 deg, 0.5 deg steps,
+     13 and 17 m/s, seed 5). The one bounce of 48 that left through a doorway left through the **slide** gap
+     (17 m/s, bearing 45, 1.0 m up, (19.7, 15.8)); in the real game it boards the slide first.
+2. `check:benches` head-on: the bench solid was exactly the drawn wood; the clause measured the wrong body
+   (see the commit). Green on seeds 5 and 0, red under `BENCHES_PROVE=short|fat`.
+3. `check:solids` hotel counts: no run-to-run difference found. Three runs on one build (hotel census only;
+   one under six busy loops, load average 11) gave identical lobby counts (4978 places, 34 not home, first at
+   (-599.34, 0.01, 638.99), 897 stood on). Counts move with the **build**: roof guard in 4978/34, roof guard
+   out 5025/81 (also with a fresh `Girl` per census), five unrelated colliders at x 90000 instead of the guard
+   5025/81. The first 4908 walking cells are identical; the difference starts at the first run-and-jump landings
+   (2 cm). No wall-clock budget or RNG in the census (`performance.now` only feeds cost lines).

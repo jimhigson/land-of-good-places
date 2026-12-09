@@ -48,6 +48,18 @@
  * truths that answer the same worry: her body never goes into the wood, and a
  * body dropped on a bench lands on it and walks off.
  *
+ * ## The head-on clause measured the wrong body, and the bench was never short
+ *
+ * It read every bench as `0.155 m into the wood` (36 failures, all 18 benches). The
+ * solid was exactly the drawn wood (half extents 1.10 x 0.22 x 0.36 against a footprint of
+ * 2.20 x 0.72 x 0.44); the clause worked her distance out from where her *middle* was the
+ * frame her feet rose, with a capsule radius for a body standing on the floor — but a body
+ * lifted onto a bench is standing on its edge, over the footprint. It now asks her body's
+ * gap to the wood at that frame (0.010 m, the skin, on all 72 faces), and a separate
+ * assertion pins the solid to the footprint it is drawn on, so a short solid cannot pass by
+ * being measured against itself. `BENCHES_PROVE=short|fat` makes every solid 10 cm short or
+ * fat for the red run (18 failures each on seed 5).
+ *
  * ## The flood fill, and the two controls it is worthless without
  *
  * Clause 4 floods the walkable floor from where the lift puts her down and
@@ -190,6 +202,32 @@ function centreOf(c: Collider): Vector3 {
     .divideScalar(vertices.length / 3)
     .applyQuaternion(new Quaternion(r.x, r.y, r.z, r.w))
     .add(new Vector3(at.x, at.y, at.z));
+}
+
+/**
+ * **A cuboid solid's world bounds**: its half extents turned by its own
+ * rotation and put where it stands. Null for a solid that is not a cuboid
+ * (a hull, a triangle mesh).
+ */
+function cuboidBounds(c: Collider): { min: Vector3; max: Vector3 } | null {
+  // `halfExtents()`, not `shape.halfExtents`: the shape is the one the collider was made with, the method is what the world holds now.
+  const half = c.halfExtents();
+  if (!half) return null;
+  const at = c.translation();
+  const r = c.rotation();
+  const turn = new Quaternion(r.x, r.y, r.z, r.w);
+  const min = new Vector3(Infinity, Infinity, Infinity);
+  const max = new Vector3(-Infinity, -Infinity, -Infinity);
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const corner = new Vector3(sx * half.x, sy * half.y, sz * half.z).applyQuaternion(turn).add(new Vector3(at.x, at.y, at.z));
+        min.min(corner);
+        max.max(corner);
+      }
+    }
+  }
+  return { min, max };
 }
 
 /** Every castle solid that stands on a castle floor, and which floor. */
@@ -344,18 +382,6 @@ function heldOrLifted(before: Vector3, after: Vector3, next: Vector3, along: Vec
   return moved(before, after) < stride * 0.9 && moved(after, next) < stride * 0.9;
 }
 
-/**
- * **How far her body reaches, in plan, at `height` over her feet.** Her body is
- * a capsule: up the straight of it that is her radius, but down in the round
- * of her feet it is less — at a 0.44 m bench top, 0.59 m rather than 0.62. So
- * the drawn face a knee-high thing first meets is that far from her middle,
- * not a whole radius.
- */
-function reachAt(height: number): number {
-  const r = HER.radius;
-  return height >= r ? r : Math.sqrt(r * r - (r - height) * (r - height));
-}
-
 // ---------------------------------------------------------------------------
 // 1. Every bench is solid, from every bearing, at a sprinting stride
 // ---------------------------------------------------------------------------
@@ -373,6 +399,15 @@ const CLIP_TOLERANCE = 1e-6;
 /** How far outside the wood a stop may be before it reads as an invisible
  *  fence rather than a bench. Two centimetres. */
 const HALO_TOLERANCE = 0.02;
+
+/**
+ * How far a bench's solid may be from the wood it is drawn as, any face, metres:
+ * a millimetre — the solid is made from the drawing (#891), so this is float slop.
+ */
+const FOOTPRINT_TOLERANCE = 1e-3;
+
+/** `BENCHES_PROVE=short` or `fat`: see the red-run hook in clause 1. Empty in every real run. */
+const PROVE_BENCH = ['short', 'fat'].includes(process.env['BENCHES_PROVE'] ?? '') ? (process.env['BENCHES_PROVE'] as 'short' | 'fat') : '';
 
 /**
  * The gap her body keeps off everything (`physics/Physics.ts`'s `SKIN`): a
@@ -432,6 +467,43 @@ for (const floor of CASTLE_FLOORS) {
     if (!solid) {
       fail(`${where} has no solid in the physics world at all — drawn, and walked straight through`);
       continue;
+    }
+
+    // **Red-run hook** (`BENCHES_PROVE=short|fat`): every bench's solid made 10 cm
+    // shorter or fatter than its wood in plan, so the footprint clause just below
+    // can be shown to fail on a bench whose collider is not its drawing.
+    if (PROVE_BENCH !== '') {
+      const half = solid.halfExtents() ?? { x: 0, y: 0, z: 0 };
+      const grow = PROVE_BENCH === 'short' ? -0.1 : 0.1;
+      solid.setHalfExtents({ x: half.x + grow, y: half.y, z: half.z + grow });
+    }
+
+    // **The solid is the wood, in plan and in height** — asked of the collider's
+    // own box against the footprint the bench is drawn and placed on. The head-on
+    // walk below measures her body against the *solid*, so a solid short of its
+    // drawing would pass it (she is stopped a skin off a solid that is not the
+    // wood); this is what keeps the two together.
+    const box = cuboidBounds(solid);
+    if (!box) {
+      fail(`${where}: its solid is not a cuboid, so nothing says it is the wood it is drawn as`);
+    } else {
+      // How far each face of the solid stands **beyond** the wood's: negative is short of it.
+      const sides: [string, number][] = [
+        ['-x', cx - bench.halfX - box.min.x],
+        ['+x', box.max.x - (cx + bench.halfX)],
+        ['-z', cz - bench.halfZ - box.min.z],
+        ['+z', box.max.z - (cz + bench.halfZ)],
+        ['base', BUILDING_BASE_Y - box.min.y], // flat-ok: the castle's floors are indoor plates, flat, up is +Y
+        ['top', box.max.y - (BUILDING_BASE_Y + bench.top)], // flat-ok: as above, a bench on an indoor plate
+      ];
+      const off = sides.filter(([, d]) => Math.abs(d) > FOOTPRINT_TOLERANCE);
+      if (off.length > 0) {
+        fail(
+          `${where}: its solid is not the wood it is drawn as — ${off
+            .map(([side, d]) => `${side} face ${Math.abs(d).toFixed(3)} m ${d > 0 ? 'beyond' : 'short of'} the wood`)
+            .join(', ')} (drawn ${(2 * bench.halfX).toFixed(2)} x ${(2 * bench.halfZ).toFixed(2)} m, ${bench.top.toFixed(2)} m tall)`,
+        );
+      }
     }
 
     // Marched at, not merely probed: a gap a 5 cm step cannot enter may still
@@ -494,18 +566,27 @@ for (const floor of CASTLE_FLOORS) {
         const along = new Vector3(-dirX, 0, -dirZ);
         const stride = 0.05;
         let met: number | null = null;
+        /** Her body to this bench's solid right now: negative in it, the skin when she leans on it. */
+        const gapNow = (): number => solid.contactCollider(walker.body.collider, 0.5)?.distance ?? Infinity;
         let before = walker.feet.clone();
         walker.step(along.x * stride, along.z * stride, 1 / 60);
         let after = walker.feet.clone();
+        let gapAfter = gapNow();
         for (let step = 0; step < 80 && met === null; step += 1) {
           walker.step(along.x * stride, along.z * stride, 1 / 60);
           const next = walker.feet.clone();
+          const gapNext = gapNow();
           if (heldOrLifted(before, after, next, along, stride) && touchingSolid(floor)) {
-            const fromMiddle = Math.abs((after.x - cx) * dirX + (after.z - cz) * dirZ);
-            met = fromMiddle - reachAt(BENCH_HEIGHT) - faceHalf;
+            // The gap at the frame she was held or lifted (`after`), asked of her
+            // body against the wood itself. Not worked out from where her middle
+            // was: a body *lifted* onto a bench is standing on its edge, over the
+            // footprint, and no radius-at-bench-height sum gets that right (it
+            // read every bench as 0.155 m "into the wood" — #891's old restatement).
+            met = gapAfter;
           }
           before = after;
           after = next;
+          gapAfter = gapNext;
         }
         if (met === null) {
           fail(`${where} never held or lifted a body walking straight at its [${dirX}, ${dirZ}] face — it is not solid at all`);
