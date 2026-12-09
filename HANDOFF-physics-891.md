@@ -325,6 +325,16 @@ procgen 4637e3f1, roomchecks 46286fd1):
   pet-bed run-up, garden bathroom wall-top escape, reptile SW pocket, suite
   cells, library/reptile-house remainder, map-indoors). Stash c3ad2d75 is
   someone's old entry — the reds agent's pop conflicted, so it is intact.
+- 10 Dec pm: body2 merged (5bfe61bd): pushOut slides off solids not people;
+  Rapier queries miss a body moved since the last step → Physics.flush takes a
+  1 µs step after a put-down; walk-reach/doorframes/clause 7 restated green.
+  VISIBLE (tell Jim): a pet in front of her while she is held hops into her
+  backpack; pets no longer appear inside her after a teleport. REGRESSION on
+  merge: test/collision radialFallBesideLean 120 fps downhill set-down 8.9 mm
+  vs 5 mm → sent back to the body agent with flaky "pets didn't follow",
+  train step-off, clause 2 wedges, home one-ways.
+- Nav agent: camera rule now tracks pixels (floor = gate's 0.40%, 3040ce83,
+  sight fix ffe8ee16); re-solve run D (14 seeds, 2 lanes) since ~12:20.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
