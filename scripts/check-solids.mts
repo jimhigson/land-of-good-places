@@ -228,6 +228,8 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   must find a hat through it.
  * - `shove-throws` (park): the crowd's shove fifteen times as strong — clause
  *   13's shove onto a station's bench must find her thrown clear.
+ * - `enclosures-shut` (core): the 9 Dec ruling taken away — the five enclosures she
+ *   may climb into are failures again, so the reptile house's clause must go red.
  */
 /**
  * **How high a point is over the ground — in the space it is in.** `terrain.ts`'s
@@ -247,7 +249,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -392,6 +394,8 @@ const NOT_ROOF_KINDS: Readonly<Record<string, string>> = {
 };
 /** Is this the solid of an exhibit's habitat — standing on it is standing over the animals? */
 const isEnclosure = (kind: string): boolean => /'s enclosure$/.test(kind);
+/** The five enclosures Jim said to let her into (9 Dec 2026): reached by a rock or a palm trunk beside the rim, listed on stderr. */
+const ENCLOSURES_SHE_MAY_ENTER = new Set(["iguanaRocks's enclosure", "snakeGrove's enclosure", "nursery's enclosure", "noodle's enclosure", "lagoon's enclosure"]);
 /** Guards whose top she may stand on without getting past them: reported, never failed. */
 const PERCH_KINDS: Readonly<Record<string, string>> = {
   'railway fence': 'the railway',
@@ -867,7 +871,18 @@ if (SKIP_CENSUS) {
     const canopies = result.stands.filter((s) => s.on.what in CANOPY_KINDS);
     if (canopies.length) note(`${run.name}: ${canopies.length} place(s) on an open-air canopy — ordinary tops (Jim, 19 Oct 2026), not escapes: ${[...new Set(canopies.map((s) => CANOPY_KINDS[s.on.what]))].join(', ')}, e.g. ${run.link(canopies[0]!.at)}`);
     const exhibits = result.stands.filter((s) => isEnclosure(s.on.what));
-    say(exhibits.length === 0, `${run.name}: no enclosure reached${exhibits.length ? ` — ${exhibits.length}: ${[...new Set(exhibits.map((s) => s.on.what))].join(', ')}, e.g. ${run.link(exhibits[0]!.at)}` : ''}`);
+    // Jim, 9 Dec 2026: five reptile-house enclosures she can still climb into by a rock or a palm trunk beside the
+    // rim — *"let her in"*: reported on stderr, not failed; the other nine must stay shut, and a pocket she gets into
+    // and cannot get out of is still a failure (the one-way clauses below). So: only an enclosure outside the five
+    // named is a failure. (`SOLIDS_PROVE=enclosures-shut` takes the ruling away: the five are failures again.)
+    const reached = new Set(exhibits.map((s) => s.on.what));
+    const strangers = [...reached].filter((what) => PROVE === 'enclosures-shut' || !ENCLOSURES_SHE_MAY_ENTER.has(what));
+    const welcome = [...reached].filter((what) => !strangers.includes(what));
+    say(
+      strangers.length === 0,
+      `${run.name}: no enclosure reached but the five she may climb into (Jim, 9 Dec 2026)${strangers.length ? ` — ${exhibits.filter((s) => strangers.includes(s.on.what)).length} places in: ${strangers.join(', ')}, e.g. ${run.link(exhibits.find((s) => strangers.includes(s.on.what))!.at)}` : ''}`,
+    );
+    if (welcome.length > 0) note(`${run.name}: ${exhibits.filter((s) => welcome.includes(s.on.what)).length} place(s) in ${welcome.length} of the ${ENCLOSURES_SHE_MAY_ENTER.size} enclosures she may climb into by a rock or a palm trunk (Jim, 9 Dec 2026): ${welcome.join(', ')}, e.g. ${run.link(exhibits.find((s) => welcome.includes(s.on.what))!.at)}`);
     const perched = result.stands.filter((s) => s.on.what in PERCH_KINDS);
     if (perched.length) {
       const byPerch = new Map<string, Stand[]>();
