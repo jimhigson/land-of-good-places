@@ -139,6 +139,9 @@ const PUSH_ROUNDS = 4;
  * something else must slide along it, never into it ({@link CharacterBody.pushOut}).
  */
 const TOUCHING = 0.02;
+/** Put further than this from where it was, metres, a body is put down rather than moved: queries must see it (`Physics.seePlaced`). */
+const PLACED_FAR = 0.25;
+const _placedFrom = new Vector3();
 /** A push slid off what she touches to less than this of itself is a push into a corner: she stays. */
 const BOXED_IN = 0.05;
 
@@ -248,6 +251,9 @@ export class CharacterBody {
 
   /** Stands her with her feet at `(x, y, z)`, at rest. */
   place(x: number, y: number, z: number): void {
+    // Further than a frame's walk: a put-down, which queries must see before
+    // the next step (`Physics.seePlaced`); a seat's frame-by-frame hold is not.
+    if (this.feet.distanceToSquared(_placedFrom.set(x, y, z)) > PLACED_FAR * PLACED_FAR || !Number.isFinite(this.feet.x)) this.physics.notePlaced();
     this.feet.set(x, y, z);
     this.vUp = 0;
     this.velocity.set(0, 0, 0);
@@ -263,6 +269,7 @@ export class CharacterBody {
    * collider is out of everybody else's way.
    */
   setEnabled(enabled: boolean): void {
+    if (enabled && !this.enabled) this.physics.notePlaced();
     this.enabled = enabled;
     this.collider.setEnabled(enabled);
     if (!enabled) {

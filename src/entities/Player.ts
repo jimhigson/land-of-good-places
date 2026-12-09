@@ -671,6 +671,16 @@ export class Player implements GameSystem {
   get blocked(): boolean {
     return this.blockedValue;
   }
+
+  /**
+   * The walk she is asking for this frame, m/s — the stick, the keys, a tap's
+   * route — before anything solid took any of it away ({@link velocity} is
+   * what she got). Her companions ask it to know when they are in her way
+   * (`ParadeMember.giveWayTo`).
+   */
+  get wantedWalk(): Readonly<Vector3> {
+    return this.desiredVelocity;
+  }
   /** Seconds of movement since the pose was last drawn. See {@link poseThisUpdate}. */
   private poseSeconds = 0;
 
