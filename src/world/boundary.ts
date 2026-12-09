@@ -94,13 +94,17 @@ export interface FloorRect {
 /**
  * **A space whose edge is the edge of its floor** — the union of `rects`, for a
  * floor that does not stop at a wall: the castle's roof garden, whose battlement
- * is a low rampart over a drop of three hundred metres (`Building.boundTo`).
+ * is a low rampart over a drop of three hundred metres.
  *
- * The park's own edge is the same idea (`GARDEN_PLAY_BOUNDARY`): a soft
- * boundary that holds at every height, so the stone along it can be the height
- * it was drawn and a jump onto it is never a jump off the world. Positive
- * inside, by the deepest rectangle's own margin; outside, minus the distance to
- * the nearest one.
+ * **This is the map of that edge, not what holds her** (#891: the old engine's soft
+ * leash, which `Building.boundTo` once set, is gone). On the roof garden what holds
+ * her is solid: the kerb and merlons, `Shell.ts`'s `addRoofGuard` over them (up to
+ * `ROOF_GUARD_TOP`, so no jump or bounce clears the stone) and its piece across the
+ * slide's gap on the plate's edge line, and the lift's door. The park's edge is the
+ * same: a physical solid (`Garden.ts`'s `PARK_EDGE_SOLID`), not this. What reads
+ * this is whatever has to know how far a space reaches without walking it
+ * (`spaceBounds.ts`). Positive inside, by the deepest rectangle's own margin;
+ * outside, minus the distance to the nearest one.
  */
 export function rectanglesBoundary(rects: readonly FloorRect[]): ParkBoundary {
   const inside = (rect: FloorRect, x: number, z: number): number => {

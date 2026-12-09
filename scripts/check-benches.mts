@@ -48,6 +48,18 @@
  * truths that answer the same worry: her body never goes into the wood, and a
  * body dropped on a bench lands on it and walks off.
  *
+ * ## The head-on clause measured the wrong body, and the bench was never short
+ *
+ * It read every bench as `0.155 m into the wood` (36 failures, all 18 benches). The
+ * solid was exactly the drawn wood (half extents 1.10 x 0.22 x 0.36 against a footprint of
+ * 2.20 x 0.72 x 0.44); the clause worked her distance out from where her *middle* was the
+ * frame her feet rose, with a capsule radius for a body standing on the floor — but a body
+ * lifted onto a bench is standing on its edge, over the footprint. It now asks her body's
+ * gap to the wood at that frame (0.010 m, the skin, on all 72 faces), and a separate
+ * assertion pins the solid to the footprint it is drawn on, so a short solid cannot pass by
+ * being measured against itself. `BENCHES_PROVE=short|fat` makes every solid 10 cm short or
+ * fat for the red run (18 failures each on seed 5).
+ *
  * ## The flood fill, and the two controls it is worthless without
  *
  * Clause 4 floods the walkable floor from where the lift puts her down and
@@ -82,7 +94,7 @@ import { SKIN } from '../src/physics/Physics.ts';
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
-const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID, ROOF_GUARD_TOP, ROOF_SLIDE_GAPS } = await import(
+const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID, ROOF_GUARD_TOP, ROOF_SLIDE_GAPS } = await import(
   '../src/world/building/Shell.ts'
 );
 const {
@@ -109,6 +121,8 @@ const {
   ROOF_PARAPET_THICKNESS,
   LIFT_DOOR_MAX_Z,
   LIFT_DOOR_MIN_Z,
+  ROOF_EDGE_X,
+  ROOF_EDGE_Z,
   roofTurretSpots,
   TOP_DECK,
   TRAMPOLINE_X,
@@ -116,6 +130,7 @@ const {
 } = await import('../src/world/building/layout.ts');
 const { CASTLE_TURRET_FOOTPRINT_RADIUS } = await import('../src/world/building/castleMasonry.ts');
 const { PET_RENDER_HEIGHT } = await import('../src/art/models/pets.ts');
+const { SLIDE_PLAN } = await import('../src/world/slide/plan.ts');
 const {
   GRAVITY,
   INTERIOR_HALF_X,
@@ -192,6 +207,32 @@ function centreOf(c: Collider): Vector3 {
     .add(new Vector3(at.x, at.y, at.z));
 }
 
+/**
+ * **A cuboid solid's world bounds**: its half extents turned by its own
+ * rotation and put where it stands. Null for a solid that is not a cuboid
+ * (a hull, a triangle mesh).
+ */
+function cuboidBounds(c: Collider): { min: Vector3; max: Vector3 } | null {
+  // `halfExtents()`, not `shape.halfExtents`: the shape is the one the collider was made with, the method is what the world holds now.
+  const half = c.halfExtents();
+  if (!half) return null;
+  const at = c.translation();
+  const r = c.rotation();
+  const turn = new Quaternion(r.x, r.y, r.z, r.w);
+  const min = new Vector3(Infinity, Infinity, Infinity);
+  const max = new Vector3(-Infinity, -Infinity, -Infinity);
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const corner = new Vector3(sx * half.x, sy * half.y, sz * half.z).applyQuaternion(turn).add(new Vector3(at.x, at.y, at.z));
+        min.min(corner);
+        max.max(corner);
+      }
+    }
+  }
+  return { min, max };
+}
+
 /** Every castle solid that stands on a castle floor, and which floor. */
 const castleSolids: { collider: Collider; what: string; floor: number }[] = [];
 let unplaced = 0;
@@ -234,21 +275,39 @@ function aloneWith<T>(floor: CastleFloor, keep: (what: string) => boolean, body:
  * calls it, never by where it should be.
  */
 const roofGuards: Collider[] = [];
+/** …and its piece across the slide's gap, on the plate's edge line (it is the old roof edge there). */
+const roofGuardEdge: Collider[] = [];
 physics.world.forEachCollider((c) => {
-  if (physics.infoOf(c)?.what === ROOF_GUARD_SOLID) roofGuards.push(c);
+  const what = physics.infoOf(c)?.what;
+  if (what === ROOF_GUARD_SOLID) roofGuards.push(c);
+  if (what === ROOF_GUARD_EDGE_SOLID) roofGuardEdge.push(c);
 });
 if (roofGuards.length === 0) {
   fail(`the physics world holds no '${ROOF_GUARD_SOLID}' — the roof garden's rampart has nothing over it, and the jump and bounce clauses below have nothing to prove`);
 }
+if (roofGuardEdge.length === 0) {
+  fail(`the physics world holds no '${ROOF_GUARD_EDGE_SOLID}' — the slide's gap is open to the void, and the gap clause below has nothing to prove`);
+}
+/** Is this the roof garden's guard, either piece? */
+const isRoofGuard = (what: string): boolean => what === ROOF_GUARD_SOLID || what === ROOF_GUARD_EDGE_SOLID;
 
 /** `body` with the guard taken out of the world — the control the roof clauses are worthless without. */
 function withoutGuard<T>(body: () => T): T {
-  for (const c of roofGuards) c.setEnabled(false);
+  return without([...roofGuards, ...roofGuardEdge], body);
+}
+
+/** `body` with the guard's piece across the slide's gap taken out, and nothing else. */
+function withoutGuardEdge<T>(body: () => T): T {
+  return without(roofGuardEdge, body);
+}
+
+function without<T>(colliders: readonly Collider[], body: () => T): T {
+  for (const c of colliders) c.setEnabled(false);
   physics.stepWorld();
   try {
     return body();
   } finally {
-    for (const c of roofGuards) c.setEnabled(true);
+    for (const c of colliders) c.setEnabled(true);
     physics.stepWorld();
   }
 }
@@ -344,18 +403,6 @@ function heldOrLifted(before: Vector3, after: Vector3, next: Vector3, along: Vec
   return moved(before, after) < stride * 0.9 && moved(after, next) < stride * 0.9;
 }
 
-/**
- * **How far her body reaches, in plan, at `height` over her feet.** Her body is
- * a capsule: up the straight of it that is her radius, but down in the round
- * of her feet it is less — at a 0.44 m bench top, 0.59 m rather than 0.62. So
- * the drawn face a knee-high thing first meets is that far from her middle,
- * not a whole radius.
- */
-function reachAt(height: number): number {
-  const r = HER.radius;
-  return height >= r ? r : Math.sqrt(r * r - (r - height) * (r - height));
-}
-
 // ---------------------------------------------------------------------------
 // 1. Every bench is solid, from every bearing, at a sprinting stride
 // ---------------------------------------------------------------------------
@@ -373,6 +420,15 @@ const CLIP_TOLERANCE = 1e-6;
 /** How far outside the wood a stop may be before it reads as an invisible
  *  fence rather than a bench. Two centimetres. */
 const HALO_TOLERANCE = 0.02;
+
+/**
+ * How far a bench's solid may be from the wood it is drawn as, any face, metres:
+ * a millimetre — the solid is made from the drawing (#891), so this is float slop.
+ */
+const FOOTPRINT_TOLERANCE = 1e-3;
+
+/** `BENCHES_PROVE=short` or `fat`: see the red-run hook in clause 1. Empty in every real run. */
+const PROVE_BENCH = ['short', 'fat'].includes(process.env['BENCHES_PROVE'] ?? '') ? (process.env['BENCHES_PROVE'] as 'short' | 'fat') : '';
 
 /**
  * The gap her body keeps off everything (`physics/Physics.ts`'s `SKIN`): a
@@ -432,6 +488,43 @@ for (const floor of CASTLE_FLOORS) {
     if (!solid) {
       fail(`${where} has no solid in the physics world at all — drawn, and walked straight through`);
       continue;
+    }
+
+    // **Red-run hook** (`BENCHES_PROVE=short|fat`): every bench's solid made 10 cm
+    // shorter or fatter than its wood in plan, so the footprint clause just below
+    // can be shown to fail on a bench whose collider is not its drawing.
+    if (PROVE_BENCH !== '') {
+      const half = solid.halfExtents() ?? { x: 0, y: 0, z: 0 };
+      const grow = PROVE_BENCH === 'short' ? -0.1 : 0.1;
+      solid.setHalfExtents({ x: half.x + grow, y: half.y, z: half.z + grow });
+    }
+
+    // **The solid is the wood, in plan and in height** — asked of the collider's
+    // own box against the footprint the bench is drawn and placed on. The head-on
+    // walk below measures her body against the *solid*, so a solid short of its
+    // drawing would pass it (she is stopped a skin off a solid that is not the
+    // wood); this is what keeps the two together.
+    const box = cuboidBounds(solid);
+    if (!box) {
+      fail(`${where}: its solid is not a cuboid, so nothing says it is the wood it is drawn as`);
+    } else {
+      // How far each face of the solid stands **beyond** the wood's: negative is short of it.
+      const sides: [string, number][] = [
+        ['-x', cx - bench.halfX - box.min.x],
+        ['+x', box.max.x - (cx + bench.halfX)],
+        ['-z', cz - bench.halfZ - box.min.z],
+        ['+z', box.max.z - (cz + bench.halfZ)],
+        ['base', BUILDING_BASE_Y - box.min.y], // flat-ok: the castle's floors are indoor plates, flat, up is +Y
+        ['top', box.max.y - (BUILDING_BASE_Y + bench.top)], // flat-ok: as above, a bench on an indoor plate
+      ];
+      const off = sides.filter(([, d]) => Math.abs(d) > FOOTPRINT_TOLERANCE);
+      if (off.length > 0) {
+        fail(
+          `${where}: its solid is not the wood it is drawn as — ${off
+            .map(([side, d]) => `${side} face ${Math.abs(d).toFixed(3)} m ${d > 0 ? 'beyond' : 'short of'} the wood`)
+            .join(', ')} (drawn ${(2 * bench.halfX).toFixed(2)} x ${(2 * bench.halfZ).toFixed(2)} m, ${bench.top.toFixed(2)} m tall)`,
+        );
+      }
     }
 
     // Marched at, not merely probed: a gap a 5 cm step cannot enter may still
@@ -494,18 +587,27 @@ for (const floor of CASTLE_FLOORS) {
         const along = new Vector3(-dirX, 0, -dirZ);
         const stride = 0.05;
         let met: number | null = null;
+        /** Her body to this bench's solid right now: negative in it, the skin when she leans on it. */
+        const gapNow = (): number => solid.contactCollider(walker.body.collider, 0.5)?.distance ?? Infinity;
         let before = walker.feet.clone();
         walker.step(along.x * stride, along.z * stride, 1 / 60);
         let after = walker.feet.clone();
+        let gapAfter = gapNow();
         for (let step = 0; step < 80 && met === null; step += 1) {
           walker.step(along.x * stride, along.z * stride, 1 / 60);
           const next = walker.feet.clone();
+          const gapNext = gapNow();
           if (heldOrLifted(before, after, next, along, stride) && touchingSolid(floor)) {
-            const fromMiddle = Math.abs((after.x - cx) * dirX + (after.z - cz) * dirZ);
-            met = fromMiddle - reachAt(BENCH_HEIGHT) - faceHalf;
+            // The gap at the frame she was held or lifted (`after`), asked of her
+            // body against the wood itself. Not worked out from where her middle
+            // was: a body *lifted* onto a bench is standing on its edge, over the
+            // footprint, and no radius-at-bench-height sum gets that right (it
+            // read every bench as 0.155 m "into the wood" — #891's old restatement).
+            met = gapAfter;
           }
           before = after;
           after = next;
+          gapAfter = gapNext;
         }
         if (met === null) {
           fail(`${where} never held or lifted a body walking straight at its [${dirX}, ${dirZ}] face — it is not solid at all`);
@@ -1078,7 +1180,7 @@ for (const floor of CASTLE_FLOORS) {
       };
       // The rampart is the stone **and the guard over it** (`Shell.ts`'s `addRoofGuard`): the
       // jump below is asked of both together, which is how she meets them.
-      aloneWith(floor, (what) => what === 'castle roof battlement' || what === ROOF_GUARD_SOLID, () => {
+      aloneWith(floor, (what) => what === 'castle roof battlement' || isRoofGuard(what), () => {
         for (const face of faces) {
           const inner = face.outer - ROOF_PARAPET_THICKNESS;
           let walked = 0;
@@ -1195,11 +1297,12 @@ for (const floor of CASTLE_FLOORS) {
       // the pad gives, sprinting at sixteen bearings, with the rampart and its
       // guard alone on the roof.
       //
-      // **Two ways off the roof are doors, not stone**, and are counted rather
-      // than failed: the slide's gap in the +Z run, and the lift's in the −X
-      // run. They are open to her *on foot* too — walked out of the slide's gap
-      // she falls 127 m — and it is the slide's start and the lift's door, not
-      // the rampart, that own them.
+      // **One way off the roof is a door, not stone**, and is counted rather than
+      // failed: the lift's gap in the −X run, which its closed door shuts on foot
+      // too. The slide's gap in the +Z run **is closed now** — by the guard's own
+      // piece across it, on the plate's edge, as the old engine's play bounds
+      // closed it — so a flight through it fails like any other (the clause after
+      // this one walks it).
       {
         const outerX = faces[0]!.outer;
         const outerZ = faces[1]!.outer;
@@ -1244,7 +1347,6 @@ for (const floor of CASTLE_FLOORS) {
                 const lz = f.z - floorZ(floor, 0);
                 if (Math.abs(lx) > outerX || Math.abs(lz) > outerZ || f.y < BUILDING_BASE_Y - 0.5) {
                   let door: string | null = null;
-                  if (lz > outerZ && ROOF_SLIDE_GAPS.some(([start, end]) => lx > start && lx < end)) door = "the slide's doorway";
                   if (lx < -outerX && lz > LIFT_DOOR_MIN_Z && lz < LIFT_DOOR_MAX_Z) door = "the lift's doorway";
                   exits.push({ launch, bearing, up: f.y - BUILDING_BASE_Y, door });
                   break;
@@ -1257,7 +1359,7 @@ for (const floor of CASTLE_FLOORS) {
         };
         const guarded = aloneWith(
           floor,
-          (what) => what === 'castle roof battlement' || what === ROOF_GUARD_SOLID || what.startsWith('trampoline'),
+          (what) => what === 'castle roof battlement' || isRoofGuard(what) || what.startsWith('trampoline'),
           () => ({ held: flyFromPad(), bare: withoutGuard(flyFromPad) }),
         );
         const over = guarded.held.exits.filter((e) => e.door === null);
@@ -1267,7 +1369,7 @@ for (const floor of CASTLE_FLOORS) {
           `check:benches — roof garden bounce: ${guarded.held.flights} flights from the trampoline (${launches
             .map((l) => `${l} m/s`)
             .join(', ')}, sprinting at ${BEARINGS} bearings); ${over.length} left the roof over the rampart` +
-            `${doors > 0 ? `, ${doors} through a doorway (the slide's and the lift's are open to her on foot too)` : ''}. ` +
+            `${doors > 0 ? `, ${doors} through the lift's doorway` : ''}. ` +
             `Control, guard taken out: ${bareOver.length} of ${guarded.bare.flights} left over the rampart (must be above 0).\n`,
         );
         if (guarded.held.flights === 0 || guarded.bare.flights === 0) {
@@ -1287,6 +1389,73 @@ for (const floor of CASTLE_FLOORS) {
               `The guard stands ${ROOF_GUARD_TOP.toFixed(2)} m over the floor; the trampoline throws her ` +
               `${(TRAMPOLINE_MAX_LAUNCH * TRAMPOLINE_MAX_LAUNCH / (2 * GRAVITY)).toFixed(2)} m up`,
           );
+        }
+      }
+
+      // **The slide's gap is closed at the plate's edge, as the old roof edge closed
+      // it** (Jim, 9 Dec 2026: an invisible wall for falling off the castle).
+      //
+      // The gap is a door — the slide boards her by arriving within 1.9 m of its
+      // pad (20, 14.56), which `Building` owns and this bare world does not run —
+      // but a strip at its west end lies outside that circle, and past the plate's
+      // edge is no floor: walked out of, she fell for ever (689 m at 10 s). The old
+      // engine held her a body's radius inside the floor's edge, z 15.18 here.
+      // Asked: walked at the gap from inside along every lane the plate gives
+      // (a lane a metre either side of the edge strip, every 0.2 m), she must be
+      // **stopped on the plate** — not fallen, and not held short of the edge by
+      // more than a skin and a hair — and the pad she boards from must still have
+      // room to stand. Control: with the guard's gap piece taken out and nothing
+      // else, the same walks must fall.
+      {
+        // The plate's edge as the old engine held her to it: `ROOF_EDGE_Z`, the number
+        // `castleFloorBounds` was made from (the parapet's own box is wider — its merlons overhang).
+        const edgeZ = ROOF_EDGE_Z;
+        const lastX = ROOF_EDGE_X - ROOF_PARAPET_THICKNESS - PLAYER_RADIUS;
+        const lanes: number[] = [];
+        for (const [start] of ROOF_SLIDE_GAPS) {
+          for (let x = start + 0.1; x <= lastX + 1e-9; x += 0.2) lanes.push(x);
+        }
+        const walkOut = (): { fell: number; stopped: number[]; notStarted: number } => {
+          const out = { fell: 0, stopped: [] as number[], notStarted: 0 };
+          for (const x of lanes) {
+            if (!startAt(floorX(floor, x), floorZ(floor, 10.5))) {
+              out.notStarted += 1;
+              continue;
+            }
+            for (let i = 0; i < 240; i += 1) walker.step(0, 0.12, 1 / 60);
+            const f = walker.feet;
+            if (f.y < BUILDING_BASE_Y - 0.5) out.fell += 1;
+            else out.stopped.push(f.z - floorZ(floor, 0));
+          }
+          return out;
+        };
+        const { held, bare } = aloneWith(
+          floor,
+          (what) => what === 'castle roof battlement' || isRoofGuard(what),
+          () => ({ held: walkOut(), bare: withoutGuardEdge(walkOut) }),
+        );
+        const wantZ = edgeZ - PLAYER_RADIUS;
+        const worst = held.stopped.reduce((w, z) => Math.max(w, Math.abs(z - wantZ)), 0);
+        process.stderr.write(
+          `check:benches — roof garden slide gap: ${lanes.length} lanes (x ${lanes[0]!.toFixed(1)} to ${lanes[lanes.length - 1]!.toFixed(1)}) walked out at the plate's edge: ` +
+            `${held.stopped.length} stopped on the plate (middle at z ${held.stopped.length ? Math.min(...held.stopped).toFixed(3) : 'n/a'} to ` +
+            `${held.stopped.length ? Math.max(...held.stopped).toFixed(3) : 'n/a'}, the old edge's ${wantZ.toFixed(2)}), ${held.fell} fell. ` +
+            `Control, the gap piece taken out: ${bare.fell} of ${lanes.length - bare.notStarted} fell (must be above 0).\n`,
+        );
+        if (held.stopped.length + held.fell < lanes.length / 2) {
+          fail(`only ${held.stopped.length + held.fell} of ${lanes.length} lanes into the slide's gap had room to start on the plate`);
+        }
+        if (held.fell > 0) {
+          fail(`${held.fell} of ${lanes.length} walks out through the roof garden's slide gap fell off the plate's edge, guard and all — the gap is open to the void`);
+        }
+        if (worst > 0.05) {  // her body rests a few skins off a face (0.03 m here), never a hand's breadth
+          fail(`walking out through the slide's gap a body was stopped ${worst.toFixed(3)} m from where the old roof edge held her (middle at z ${wantZ.toFixed(2)}) — the piece across it has drifted off the plate's edge line`);
+        }
+        if (bare.fell === 0) {
+          fail(`the slide-gap control is blind: with the guard's gap piece taken out, none of ${lanes.length - bare.notStarted} lanes walked out of the gap falls, so "none falls" with it in says nothing`);
+        }
+        if (!roomFor(physics, floorX(floor, SLIDE_PLAN.entryX), floorZ(floor, SLIDE_PLAN.entryZ), BUILDING_BASE_Y)) {
+          fail(`the slide's pad at (${SLIDE_PLAN.entryX}, ${SLIDE_PLAN.entryZ.toFixed(2)}) has no room for a body to stand on it — the guard across the gap has walled in what she boards from`);
         }
       }
     }

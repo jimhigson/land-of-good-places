@@ -796,6 +796,13 @@ export const ROOF_BATTLEMENT_TOP = ROOF_TURRET_EAVES;
 export const ROOF_GUARD_SOLID = 'castle roof guard (not drawn)';
 
 /**
+ * **The roof guard's other piece — across the slide's gap, at the plate's edge**
+ * (named apart from {@link ROOF_GUARD_SOLID} so a check can take it out alone;
+ * it is the same guard, made by {@link addRoofGuard}).
+ */
+export const ROOF_GUARD_EDGE_SOLID = 'castle roof guard, slide gap (not drawn)';
+
+/**
  * **How high on the roof garden her feet can get above the floor** — the
  * highest top she can *take off from*, and what a launch from there reaches.
  * Every number is the game's own (`core/constants.ts`), none is typed here:
@@ -843,6 +850,19 @@ export const ROOF_GUARD_TOP = ROOF_FEET_REACH + BUILDING_STEP_UP;
  * tops down nothing changed: it is **above** them, so the stone she can see is
  * still what stops her below that, and a crenel is still a crenel.
  *
+ * **And across the slide's gap, at the plate's edge, from the floor up**
+ * (Jim's answer applied to the walk-off, 9 December 2026). The gap is a door —
+ * the slide boards her **by arriving**, within 1.9 m of its pad
+ * (`Building.checkRideTriggers`) — but a strip at its west end (x 17.5 to 18.1)
+ * lies outside that circle, and past the plate's edge there is no floor: walked
+ * out of, she fell for ever (689 m at 10 s, no landing, only the menu's Next
+ * day brings her back). The old engine held her at the edge of the floor
+ * (`castleFloorBounds`, a body's radius inside it at every height: z 15.18 at
+ * the gap), and this piece restores exactly that: its inner face is the plate's
+ * edge line (`z = 15.8`), so a body stops with its middle at 15.18 as it did.
+ * It is **beyond** the pad (z 14.56), so the pad, the circle and the boarding are
+ * untouched.
+ *
  * Not drawn, so not made from a drawing: its boxes are the ring's own numbers,
  * posed by the roof's own matrix like every solid up here
  * (`physics.addStatic`, as the lobby's back wall is).
@@ -854,28 +874,36 @@ export function addRoofGuard(physics: Physics, roof: Group): void {
   // The merlons stand centred on the outer face line, `CASTLE_MERLON_DEPTH` deep
   // (`rectangleMerlonSlots`), so the ring is that wide about it.
   const half = CASTLE_MERLON_DEPTH / 2;
-  const runs: [number, number, number, number][] = [
-    [-ox - half, ox + half, -oz - half, -oz + half],
-    ...segmentsMinusGaps(-ox - half, ox + half, ROOF_SLIDE_GAPS).map(
-      ([start, end]): [number, number, number, number] => [start, end, oz - half, oz + half],
+  /** One box in plan, its floor, and what it is called. */
+  type Piece = readonly [minX: number, maxX: number, minZ: number, maxZ: number, bottom: number, what: string];
+  const above = (minX: number, maxX: number, minZ: number, maxZ: number): Piece => [
+    minX, maxX, minZ, maxZ, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID,
+  ];
+  const pieces: Piece[] = [
+    above(-ox - half, ox + half, -oz - half, -oz + half),
+    ...segmentsMinusGaps(-ox - half, ox + half, ROOF_SLIDE_GAPS).map(([start, end]) => above(start, end, oz - half, oz + half)),
+    ...segmentsMinusGaps(-oz + half, oz - half, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]]).map(([start, end]) =>
+      above(-ox - half, -ox + half, start, end),
     ),
-    ...segmentsMinusGaps(-oz + half, oz - half, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]]).map(
-      ([start, end]): [number, number, number, number] => [-ox - half, -ox + half, start, end],
+    above(ox - half, ox + half, -oz + half, oz - half),
+    // Across the slide's gap: on the plate's edge line, from the floor (0, the
+    // plate's top) up, as far east as the ring's own end (the corner turret closes the rest).
+    ...ROOF_SLIDE_GAPS.map(
+      ([start, end]): Piece => [Math.max(start, -ox), Math.min(end, ox + half), oz, oz + 2 * half, 0, ROOF_GUARD_EDGE_SOLID],
     ),
-    [ox - half, ox + half, -oz + half, oz - half],
   ];
   roof.updateWorldMatrix(true, false);
   const place = new Matrix4().copy(roof.matrixWorld);
   const turn = new Quaternion().setFromRotationMatrix(place);
-  const halfHeight = (ROOF_GUARD_TOP - ROOF_BATTLEMENT_TOP) / 2;
   const centre = new Vector3();
-  for (const [minX, maxX, minZ, maxZ] of runs) {
-    centre.set((minX + maxX) / 2, ROOF_BATTLEMENT_TOP + halfHeight, (minZ + maxZ) / 2).applyMatrix4(place);
+  for (const [minX, maxX, minZ, maxZ, bottom, what] of pieces) {
+    const halfHeight = (ROOF_GUARD_TOP - bottom) / 2;
+    centre.set((minX + maxX) / 2, bottom + halfHeight, (minZ + maxZ) / 2).applyMatrix4(place);
     physics.addStatic(
       physics.R.ColliderDesc.cuboid((maxX - minX) / 2, halfHeight, (maxZ - minZ) / 2)
         .setTranslation(centre.x, centre.y, centre.z)
         .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
-      ROOF_GUARD_SOLID,
+      what,
     );
   }
 }
