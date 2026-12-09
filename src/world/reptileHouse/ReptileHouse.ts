@@ -1,6 +1,5 @@
 import { Group, Sphere, Vector3, type Object3D } from 'three';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
-import type { CollisionWorld } from '../Collision';
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import { terrainHeight } from '../terrain';
@@ -243,9 +242,7 @@ export class ReptileHouse implements GameSystem {
   private tickle = 0;
   private lastSaid = '';
 
-  /** `_surfaces` is the old walk sampler, no longer asked: every floor here is a drawn solid (#891). */
-  constructor(collision: CollisionWorld, controls: InteriorControls, _surfaces: unknown, deps: ReptileHouseDeps) {
-    const physics = collision.physics;
+  constructor(physics: Physics, controls: InteriorControls, deps: ReptileHouseDeps) {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;

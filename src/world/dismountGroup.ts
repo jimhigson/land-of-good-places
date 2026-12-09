@@ -1,4 +1,4 @@
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { terrainHeight } from './terrain';
 
@@ -46,7 +46,7 @@ export interface OccupiedSpot {
  * racers are drawn, not solid — only the spots already given out here do.
  */
 export function resolveDismountGroup(
-  collision: CollisionWorld,
+  physics: Physics,
   preferredX: number,
   preferredZ: number,
   radius: number,
@@ -68,7 +68,7 @@ export function resolveDismountGroup(
 
     const clear = (x: number, z: number): boolean =>
       placed.every((o) => Math.hypot(x - o.x, z - o.z) >= radius + o.radius) &&
-      collision.physics.standingSpot(body, x, terrainHeight(x, z), z, 0, { people: false }) !== null;
+      physics.standingSpot(body, x, terrainHeight(x, z), z, 0, { people: false }) !== null;
 
     let spot: { x: number; z: number } | null = clear(seedX, seedZ)
       ? { x: seedX, z: seedZ }

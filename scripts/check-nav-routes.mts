@@ -72,7 +72,6 @@ const park = buildHeadlessPark();
 
 // The lobby's own play bounds, exactly as `Hotel.boundTo` sets them.
 const lobbyBounds = circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ);
-park.world.collision.setPlayBounds(lobbyBounds);
 
 // Her own lattice (`playerNavGrid`'s body and connectors), on the park's
 // physics world, bounded by the lobby.

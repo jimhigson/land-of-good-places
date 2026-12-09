@@ -12,7 +12,7 @@ import { TRACK_CLEARANCE } from './route';
 import type { Bridge } from './bridges';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
 import { PLAYER_RADIUS } from '../../core/constants';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import { placeOnSphere, terrainHeight } from '../terrain';
@@ -62,7 +62,7 @@ interface StationSpan {
 
 export function buildRailFence(
   route: TrainRoute,
-  collision: CollisionWorld,
+  physics: Physics,
   bridges: readonly Bridge[],
   stations: readonly StationSpan[],
 ): Group {
@@ -95,7 +95,7 @@ export function buildRailFence(
     // looking like the same situation. `bridgeHeightAt` answers "how high
     // does a walker actually stand here", and the highest overlapping
     // surface is the right answer to that (the same "highest within a
-    // step" rule `WalkSurfaces.sample` already uses). This answers a
+    // step" rule `groundNear` uses). This answers a
     // different question — "at what height does the ground-level fence
     // stop blocking" — and a *single* `topIsAbsolute` wall has only one
     // threshold, so when two crossings close enough together genuinely
@@ -289,7 +289,7 @@ export function buildRailFence(
    */
   const linkClosure = (a: Post, b: Post, half: number): void => {
     const deckY = deckSpanForSegment(a, b, half);
-    closeTheRoute(collision.physics, a, b, half, deckY === null ? null : deckY - FENCE_SEAM_MARGIN, 'railway corridor (not drawn)');
+    closeTheRoute(physics, a, b, half, deckY === null ? null : deckY - FENCE_SEAM_MARGIN, 'railway corridor (not drawn)');
   };
   const link = (a: Post, b: Post) => {
     rails.push({
@@ -449,8 +449,8 @@ export function buildRailFence(
   // duck under) and every post, so she hops it, and stands on neither (a
   // 9 cm rail is an edge, not a ledge). The closures above stay the
   // router's and the placers' alone.
-  collision.physics.solidInstances(railMesh, 'box', 'railway fence');
-  collision.physics.solidInstances(postMesh, 'hull', 'railway fence post');
+  physics.solidInstances(railMesh, 'box', 'railway fence');
+  physics.solidInstances(postMesh, 'hull', 'railway fence post');
 
   // The crossings themselves no longer get a flat timber deck here — every
   // one now has a real hump-back bridge, built and added to the scene by

@@ -108,8 +108,7 @@ import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { CARRIAGE_BODY_HALF_WIDTH, CAR_FLOOR_Y } from '../src/world/train/trainDimensions.ts';
 import { CAR_GAP, CARRIAGE_LENGTH, LOCO_LENGTH } from '../src/world/train/trainModel.ts';
 import { DWELL_SECONDS, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
-import { CollisionWorld } from '../src/world/Collision.ts';
-import { SLIDER_GROUPS, type Collider, type Physics } from '../src/physics/Physics.ts';
+import { Physics, SLIDER_GROUPS, type Collider } from '../src/physics/Physics.ts';
 import { BUILDING_STEP_UP, HOTEL_PLAY_RADIUS, JUMP_SPEED, MAX_FRAME_DELTA, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
@@ -126,9 +125,8 @@ import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_H
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
-import { altitudeAt, planetRadiusAt, terrainHeight } from '../src/world/terrain.ts';
+import { altitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
-import { carryReference } from '../src/world/building/stepReach.ts';
 import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 
 /**
@@ -305,10 +303,21 @@ if (NO_AIR_STEP) {
   // the floor she stands on: there is no step in the air left to turn off.
   note('SOLIDS_NO_AIR_STEP=1 asks nothing any more: her step is only ever taken from the floor (CharacterBody.stepUp) — this run is the game');
 }
+/**
+ * **A height taken in one column, re-expressed in another at the same distance
+ * from the planet's centre** — so two tops read in neighbouring columns compare
+ * as the planet's up compares them, not as world `y` does. Indoors, where up is
+ * `+Y`, or for a height that is not a place, it is the same height.
+ */
+function carriedTo(fromX: number, fromZ: number, y: number, toX: number, toZ: number): number {
+  if (!Number.isFinite(y) || spaceAt(fromX, fromZ) !== SPACE_GARDEN || spaceAt(toX, toZ) !== SPACE_GARDEN) return y;
+  const carried = yAtRadius(toX, toZ, planetRadiusAt(fromX, y, fromZ));
+  return Number.isFinite(carried) ? carried : y;
+}
+
 const park = buildHeadlessPark();
 const world = park.world;
-const collision = world.collision;
-const physics = collision.physics;
+const physics = world.physics;
 const R = physics.R;
 physics.flush();
 
@@ -701,7 +710,7 @@ function landsOn(girl: Girl, target: Collider, from: Stand): Stand | null {
   return null;
 }
 /** The census's girl: one real `Player`, for every clause before 8. */
-const girl = new Girl(collision, ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z);
+const girl = new Girl(physics, ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z);
 /** Of a solid's top, how high over the floor of its space, metres. */
 const heightOf = (collider: Collider): number => {
   const e = extentOf(collider);
@@ -740,7 +749,7 @@ if (inPart('core')) {
     say(landedOn !== null, `${precedent.what} (its top ${over.toFixed(2)} m over the floor she ran from): ${landedOn ? `her walk or a sprint and a hop stands her on it at y ${f2(landedOn.y)}` : 'no run at it from any side came down on it'}`);
   }
   // The instrument can say yes and can say no, on a world built for it.
-  const test = new CollisionWorld();
+  const test = new Physics();
   // Run-ups of 11 m to each block: her jump no longer steps up mid-air (5c32515a), so a 1.0 m
   // block is landed on only from a sprint at it — from 3.4 m short, as this control stood her
   // before, she had no speed at the take-off and the instrument said "NOT" to a block she lands on.
@@ -750,12 +759,12 @@ if (inPart('core')) {
     const up = upFor(x, floor, 0, new Vector3());
     const q = new Quaternion().setFromUnitVectors(_Y, up);
     const mid = new Vector3(x, floor, 0).addScaledVector(up, height / 2 - 0.1);
-    return test.physics.addStatic(R.ColliderDesc.cuboid(0.6, height / 2 + 0.1, 0.6).setTranslation(mid.x, mid.y, mid.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }), 'control block');
+    return test.addStatic(R.ColliderDesc.cuboid(0.6, height / 2 + 0.1, 0.6).setTranslation(mid.x, mid.y, mid.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }), 'control block');
   };
   const low = block(0, 1.0);
   // Beyond her reach: her running jump lands on a top up to 1.7 m (scripts/physics/jump-reach.mts, 9 Dec), so 2.4 m is well out of it.
   const high = block(20, 2.4);
-  test.physics.stepWorld();
+  test.stepWorld();
   const testGirl = new Girl(test, -12, 0);
   const lowOn = landsOn(testGirl, low, { x: -12, y: terrainHeight(-12, 0), z: 0 });
   const highOn = landsOn(testGirl, high, { x: 8, y: terrainHeight(8, 0), z: 0 });
@@ -1003,7 +1012,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     for (const [dx, dz] of [[0, 0], [FEET, 0], [-FEET, 0], [0, FEET], [0, -FEET], [d, d], [-d, d], [d, -d], [-d, -d]] as const) {
       const hit = drawn.topAt(x + dx, z + dz, from - 1.2, 2, 1.2 + 0.4, FOLIAGE);
       // Carried to her own column, so the comparison is in her one column.
-      const y = hit ? carryReference(x + dx, z + dz, hit.y, x, z) : Number.NaN;
+      const y = hit ? carriedTo(x + dx, z + dz, hit.y, x, z) : Number.NaN;
       if (hit && (!best || Math.abs(y - from) < Math.abs(best.y - from))) best = { y, name: hit.name };
     }
     return best;
@@ -1764,7 +1773,7 @@ if (inPart('park')) {
   }
   gameStore.setCarried(null);
   const camera = new IsoCamera();
-  const player = new Player(collision, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z));
+  const player = new Player(physics, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z));
   park.scene.add(player.group);
   world.attachPlayer(player);
   const parade = new Parade(player, world, camera);
@@ -2332,7 +2341,9 @@ if (inPart('park')) {
     if (!hit) return 'nothing in her way for a metre';
     const w = hit.witness1;
     const top = physics.groundBelow(w.x + up.x * 3, w.y + up.y * 3, w.z + up.z * 3, 4, { exclude: herBody.collider });
+    // flat-ok: one component of the 3-D offset, dotted with the local up
     const over = top ? (top.x - p.x) * up.x + (top.y - p.y) * up.y + (top.z - p.z) * up.z : NaN;
+    // flat-ok: one component of the 3-D offset, dotted with the local up
     return `in her way ${hit.time_of_impact.toFixed(2)} m on: ${physics.infoOf(hit.collider)?.what ?? 'a solid'}, met ${((w.x - p.x) * up.x + (w.y - p.y) * up.y + (w.z - p.z) * up.z).toFixed(2)} m over her feet, its top there ${Number.isNaN(over) ? '?' : over.toFixed(2)} m over them`;
   };
   /** Off to the gate, her line with her, between two cases: nothing of hers left by the train to hold it. */

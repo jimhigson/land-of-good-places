@@ -70,8 +70,8 @@ import {
  *    from the nearest point of any other (the banquet took real colliders on
  *    #453). Nothing here has been asked for
  *    one, so placement is still the whole of the protection and `check:castle`
- *    still enforces it — but anything that does gain one takes an **absolute**
- *    top (`Collision.ts`'s `topIsAbsolute`), never `Infinity`.
+ *    still enforces it — but anything that does gain one takes its **real**
+ *    top (a solid made from its drawing), never a taller stand-in.
  * 2. **Nothing looms.** The ceiling is {@link CASTLE_CEILING_CLEAR} (3.30 m),
  *    {@link BEAM_UNDERSIDE} (3.08 m) within 0.40 m of a wall, and the tallest
  *    child in the game is 2.97 m. There is no headroom to spend.

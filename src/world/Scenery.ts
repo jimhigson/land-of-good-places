@@ -30,7 +30,6 @@ import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
 import { CART_ENVELOPE } from './coaster/cart';
-import type { CollisionWorld } from './Collision';
 import type { Collider, Physics, Solid } from '../physics/Physics';
 // **The trees are not this file's to define.** See `world/treeModel.ts`: the
 // lane the cat bus drives up plants the same trees from the same rolls, so
@@ -274,17 +273,17 @@ export class Scenery {
   private readonly treeColliders: TreeCollider[];
   private readonly bushColliders: BushCollider[];
   private readonly bushMesh: TiledInstances;
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
 
   /**
    * Draws the decisions the world phase made (`worldPhase.ts`): every tree,
    * bush and wall run here was placed by its own {@link FeatureBuilder}
    * against the claims registry, and nothing is decided in this constructor.
    */
-  constructor(collision: CollisionWorld, decisions: SceneryDecisions) {
+  constructor(physics: Physics, decisions: SceneryDecisions) {
     this.group.name = 'scenery';
-    this.collision = collision;
-    const foliage = buildFoliage(collision, decisions);
+    this.physics = physics;
+    const foliage = buildFoliage(physics, decisions);
     this.group.add(foliage.group);
     this.climbableTreesMutable = foliage.climbableTrees;
     this.occludersMutable = foliage.occluders;
@@ -296,8 +295,8 @@ export class Scenery {
     this.group.add(buildTreeline());
     const built: PlacedWallRun[] = [];
     const runs = decisions.walls.filter((run): run is WallRun => run !== null);
-    this.group.add(buildWoodenWalls(collision, built, runs.filter((run) => run.kind === 'wood')));
-    this.group.add(buildStoneWalls(collision, built, runs.filter((run) => run.kind === 'stone')));
+    this.group.add(buildWoodenWalls(physics, built, runs.filter((run) => run.kind === 'wood')));
+    this.group.add(buildStoneWalls(physics, built, runs.filter((run) => run.kind === 'stone')));
     this.wallRuns = built;
   }
 
@@ -318,7 +317,7 @@ export class Scenery {
     // A trunk's solid is made from its drawn instance when the physics world
     // next builds; build it now, before the instance is swapped to nothing,
     // or a tree hidden on the first frame would be a ghost for good.
-    this.collision.physics.flush();
+    this.physics.flush();
     for (const { mesh, index, matrix } of instances) {
       mesh.setMatrixAt(index, hidden ? HIDDEN_MATRIX : matrix);
       mesh.instanceMatrix.needsUpdate = true;
@@ -407,7 +406,7 @@ export class Scenery {
       const trunk = this.treeColliders[i]!;
       if (Math.hypot(tree.footX - x, tree.footZ - z) >= radius + trunk.radius) continue;
       this.setTreeHidden(i, true);
-      for (const solid of trunk.solids) this.collision.physics.removeSolid(solid);
+      for (const solid of trunk.solids) this.physics.removeSolid(solid);
       const climbableIndex = this.climbableTreesMutable.findIndex(
         (seed) => seed.x === tree.footX && seed.z === tree.footZ,
       );
@@ -425,7 +424,7 @@ export class Scenery {
         this.bushMesh.setMatrixAt(clump.instanceStart + b, HIDDEN_MATRIX);
       }
       this.bushMesh.commit();
-      if (clump.heart) this.collision.physics.remove(clump.heart);
+      if (clump.heart) this.physics.remove(clump.heart);
       this.bushesMutable.splice(i, 1);
       this.bushColliders.splice(i, 1);
       felled += 1;
@@ -585,7 +584,7 @@ export function disc(x: number, z: number, radius: number): Claim {
 
 /** Draw the decided foliage: instanced meshes, colliders, occluders and climbable seeds. */
 function buildFoliage(
-  collision: CollisionWorld,
+  physics: Physics,
   decisions: SceneryDecisions,
 ): {
   group: Group;
@@ -673,14 +672,14 @@ function buildFoliage(
     for (const { kind, index } of refs) {
       if (kind !== 'trunk') continue;
       const { mesh, row } = trunkMesh.locate(index);
-      treeColliders[tree]!.solids.push(...collision.physics.solidInstances(mesh, 'hull', 'tree', [row]));
+      treeColliders[tree]!.solids.push(...physics.solidInstances(mesh, 'hull', 'tree', [row]));
     }
   });
   decisions.bushes.forEach((clump, i) => {
     const collider = bushColliders[i]!;
     const blobs = Array.from({ length: collider.instanceCount }, (_, b) => bushMesh.locate(collider.instanceStart + b));
     const top = groundRadiusAt(clump.x, clump.z) + bushHeartTops[i]!;
-    bushColliders[i] = { ...collider, heart: bushHeart(collision.physics, blobs, top) };
+    bushColliders[i] = { ...collider, heart: bushHeart(physics, blobs, top) };
   });
 
   const scratchMatrix = new Matrix4();
@@ -1099,7 +1098,7 @@ const POST_FOOT_RADIUS = 0.21;
 const CAP_RADIUS = 0.24;
 const CAP_SQUASH = 0.8;
 
-function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
+function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
   const group = new Group();
   group.name = 'wooden-walls';
 
@@ -1169,7 +1168,7 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
     group.add(boards);
     // Solid as drawn, to its real top: a jump that clears the boards lands on
     // them, and she can walk along them.
-    collision.physics.solid(boards, 'box', 'wooden garden wall');
+    physics.solid(boards, 'box', 'wooden garden wall');
 
     for (const [px, pz] of [run.from, run.to]) {
       const top = base + run.height + 0.32;
@@ -1204,7 +1203,7 @@ function buildWoodenWalls(collision: CollisionWorld, built: PlacedWallRun[], run
     // The post and the ball on it, as drawn: taller than the boards either
     // side by a third of a metre and a cap, so a child walking along a wall's
     // top meets the post (or steps up onto its cap).
-    collision.physics.solid([post, cap], 'hull', 'wooden wall post');
+    physics.solid([post, cap], 'hull', 'wooden wall post');
   }
 
   return group;
@@ -1258,7 +1257,7 @@ const COPING_END_OVERHANG = 0.1;
 
 /** Low pink stone walls: garden-bed edging around the plaza and a few benches
  *  of stonework out on the lawn. */
-function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
+function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
   const group = new Group();
   group.name = 'stone-walls';
 
@@ -1312,8 +1311,8 @@ function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs
     coping.receiveShadow = true;
     group.add(coping);
     // Solid as drawn: the coping's top is a place she can land on and walk along.
-    collision.physics.solid(wall, 'box', 'stone garden wall');
-    collision.physics.solid(coping, 'box', 'stone garden wall coping');
+    physics.solid(wall, 'box', 'stone garden wall');
+    physics.solid(coping, 'box', 'stone garden wall coping');
 
     // Seated so the ball OVERLAPS its collar and the collar overlaps the
     // coping. Floating them clear leaves a visible gap between ball and wall.
@@ -1345,7 +1344,7 @@ function buildStoneWalls(collision: CollisionWorld, built: PlacedWallRun[], runs
     finialTiles.group,
   );
   // The ball at each end of the coping is solid too; its collar sits inside it and the coping.
-  for (const tile of finialTiles.tiles) collision.physics.solidInstances(tile, 'hull', 'stone garden wall finial');
+  for (const tile of finialTiles.tiles) physics.solidInstances(tile, 'hull', 'stone garden wall finial');
 
   return group;
 }

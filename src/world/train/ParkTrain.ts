@@ -6,7 +6,7 @@ import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
 import { TRACK_CLEARANCE, TrainRoute } from './route';
 import { distanceToRailCorridor, TRAIN_PLAN } from './plan';
@@ -55,23 +55,19 @@ import { setTrainService, type TrainPassenger, type TrainService, type TrainStop
  *
  * ### Riding is a seat-lock, not a moving floor
  *
- * The game *does* support moving platforms — `WalkSurfaces` asks every
- * registered platform where its surface is, every frame, which is how the lift
- * carries you (ARCHITECTURE.md). The carriages register as
- * platforms too, so standing on a stopped train is solid ground and nobody
- * falls through the floor.
+ * The carriages are solid bodies in the physics world (`movingSolid`, posed
+ * from each drawn carriage every frame), so standing on a stopped train is
+ * solid ground and nobody falls through the floor.
  *
- * But a platform only carries you *vertically*. There is no horizontal carry in
- * this engine — `Player.nudge` exists for the escalators and shoves you a fixed
- * direction — and a train doing 4 m/s round a 3-metre-radius bend would slide a
- * standing child off the back on every corner. So boarding hands the character
- * to the ride the same way the slide does: `beginRide`, a `setRidePose` every
- * frame, `endRide` when you get off. Input, collision and gravity all stop
- * applying, the camera follows as normal, and the ride cannot drop you.
+ * But a train doing 4 m/s round a 3-metre-radius bend would throw a standing
+ * child off the back on every corner. So boarding hands the character to the
+ * ride the same way the slide does: `beginRide`, a `setRidePose` every frame,
+ * `endRide` when you get off. Input, collision and gravity all stop applying,
+ * the camera follows as normal, and the ride cannot drop you.
  *
  * The children are carried the other way round, because a driver has no
  * business owning a position: `ParkTrain` writes a rider's x and z before
- * `NpcSystem` runs, and the carriage-as-moving-platform supplies the y.
+ * `NpcSystem` runs, and the seat supplies the y.
  *
  * Their own movement code then stands down for the frame — `setCarriedPose`,
  * the crowd's counterpart to `Player.setRidePose`. It used to *run* instead,
@@ -269,7 +265,7 @@ export class ParkTrain implements GameSystem, TrainService {
   private platformAhead = 0;
   /** The highest any of its cars stands, car-local metres: a body's feet up to this (and {@link ON_TOP_SLACK}) are on the train. */
   private trainTop = 0;
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
 
   /** Distance of the *locomotive's centre* along the route. */
   private distance = 0;
@@ -309,7 +305,7 @@ export class ParkTrain implements GameSystem, TrainService {
   private readonly seatWorld = new Vector3();
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     clearTreesNear?: (x: number, z: number, radius: number) => number,
     hasFellableTreeNear?: (x: number, z: number, radius: number) => boolean,
   ) {
@@ -348,7 +344,7 @@ export class ParkTrain implements GameSystem, TrainService {
           distance: planned.distance,
         },
         this.route,
-        collision,
+        physics,
       );
       this.stations.push(station);
       this.group.add(station.group);
@@ -375,7 +371,7 @@ export class ParkTrain implements GameSystem, TrainService {
     // classes. `clearTreesNear` is the same last-resort lever
     // `coaster/pylons.ts` already uses for its own placement search.
     const built = buildBridges(this.route, this.crossings, {
-      collision,
+      physics,
       railCorridorDistance: distanceToRailCorridor,
       ...(clearTreesNear ? { clearTreesNear } : {}),
       ...(hasFellableTreeNear ? { hasFellableTreeNear } : {}),
@@ -388,7 +384,7 @@ export class ParkTrain implements GameSystem, TrainService {
     // tunnel itself open, all in the one bent model's own triangles. (Not its
     // far level, which is only ever drawn instead of it.) The line runs on
     // under it, for her as for the train.
-    for (const shell of built.shells) collision.physics.solid(shell, 'mesh', 'railway bridge');
+    for (const shell of built.shells) physics.solid(shell, 'mesh', 'railway bridge');
 
     // --- the train itself ----------------------------------------------------
     this.locomotive = createLocomotive();
@@ -435,7 +431,7 @@ export class ParkTrain implements GameSystem, TrainService {
     this.group.add(
       buildRailFence(
         this.route,
-        collision,
+        physics,
         this.bridges,
         this.stations.map((station) => ({ distance: station.distance })),
       ),
@@ -456,10 +452,10 @@ export class ParkTrain implements GameSystem, TrainService {
     // it stands. It never pushes anybody: it stands while anybody is beside
     // it or up on it (`wayAhead`). A child riding is solid by its own body,
     // carried in its seat.
-    this.collision = collision;
+    this.physics = physics;
     for (const car of this.cars) {
       const pieces = carPieces(car.root);
-      collision.physics.movingSolid(car.root, 'mesh', car === this.locomotive ? 'train engine' : 'train carriage');
+      physics.movingSolid(car.root, 'mesh', car === this.locomotive ? 'train engine' : 'train carriage');
       this.trainTop = Math.max(this.trainTop, highestTop(pieces));
       if (car === this.locomotive) this.platformAhead = widestHalf(pieces) + PLATFORM_HAND;
     }
@@ -915,7 +911,7 @@ export class ParkTrain implements GameSystem, TrainService {
       // Clear ground a child's height up, a whole body inside the park's
       // edge, and off the line.
       if (
-        this.collision.physics.groundClear(ox, oz, radius, KID_HEIGHT) &&
+        this.physics.groundClear(ox, oz, radius, KID_HEIGHT) &&
         PARK_BOUNDARY.distanceToEdge(ox, oz) >= radius &&
         !this.onTheLine(ox, y, oz, radius)
       ) {

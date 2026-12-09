@@ -14,9 +14,8 @@ import { bench, depthInto, frame, herBody, stand } from './physicsBench';
  * hand from the lean, and each has its control, the same question of a plumb
  * drawing, which must answer as a plumb solid does.
  *
- * What they replace were `CollisionWorld.addDrawn` / `addMovingDrawn` /
- * `moveDrawn` (a footprint plus a height, read back off the matrix) and the
- * ways they could disagree with the mesh: the planner's foot and base, the
+ * What they replace were a footprint plus a height, read back off the
+ * drawing's matrix, and the ways they could disagree with the mesh: the planner's foot and base, the
  * gathered-query grid, a drawing that does not stand up. Her body has none of
  * those, so none of their tests are carried over. `DrawnPlate`'s are in
  * `drawnPlate.test.ts`. The park-wide question — does every kind match what is

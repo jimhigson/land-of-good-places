@@ -20,8 +20,9 @@ import './headless-canvas.mjs';
 import { buildHeadlessPark } from './park-harness.mts';
 import { MAX_ROUTE_WAYPOINTS, NavGrid } from '../src/world/NavGrid.ts';
 import { distanceToPath, pathCentreline } from '../src/world/pathGraph.ts';
-import { GARDEN_PLAY_RADIUS, PLAYER_RADIUS } from '../src/core/constants.ts';
-import { JUMP_APEX_HEIGHT } from '../src/entities/Player.ts';
+import { GARDEN_PLAY_RADIUS } from '../src/core/constants.ts';
+import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
+import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 
 /** How far off the kerb "just across the grass" means. */
@@ -29,13 +30,13 @@ const HOP_MIN = 2;
 const HOP_MAX = 6;
 
 const park = buildHeadlessPark();
-const { collision } = park.world;
+const { physics } = park.world;
 
 /** The sampler the game routes on — the fountain's wading dip included. */
 const sample = (x: number, z: number, y: number): number =>
   park.world.fountain.groundLevel(x, z, park.sample(x, z, y));
 
-const grid = new NavGrid(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT);
+const grid = new NavGrid(physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, park.world.routeConnectors);
 const out = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
 
 const centreline = pathCentreline();
@@ -63,7 +64,7 @@ for (let x = -GARDEN_PLAY_RADIUS; x <= GARDEN_PLAY_RADIUS; x += 3) {
 
     const ay = sample(bestX, bestZ, 500);
     const by = sample(x, z, 500);
-    const count = grid.findRoute(bestX, bestZ, ay, x, z, by, sample, out);
+    const count = grid.findRoute(bestX, bestZ, ay, x, z, by, out);
     let length = 0;
     let px = bestX;
     let pz = bestZ;

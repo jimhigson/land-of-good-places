@@ -316,7 +316,6 @@ console.log('CONTROL — the fill instrument:');
 // ---------------------------------------------------------------------------
 const { world, scene } = quietly(() => buildHeadlessPark());
 const house = world.reptileHouse;
-const collision = world.collision;
 const physics = world.physics;
 // The hall is furnished behind the door's iris; walk it furnished.
 await house.furnish();
@@ -766,7 +765,7 @@ console.log('\nDOORS — both ways, on the real building:');
   console.log('\nNOODLE-O-METER — a hat changes the answer:');
   // The real rule, on a real Player: `topHeight` is the hat's own measured
   // height over the model's own anchor, which is what the name label clears.
-  const player = quietly(() => new Player(collision, new IsoCamera(), new Vector3(OX + REPTILE_ARRIVAL_X, 0, OZ + REPTILE_ARRIVAL_Z)));
+  const player = quietly(() => new Player(physics, new IsoCamera(), new Vector3(OX + REPTILE_ARRIVAL_X, 0, OZ + REPTILE_ARRIVAL_Z)));
   const hat = createHat('snake');
   const bare = player.topHeight;
   say(Math.abs(bare - player.model.height) < 1e-6, `bare-headed, Player.topHeight is the rig's own ${bare.toFixed(2)} m`);
@@ -794,7 +793,7 @@ console.log('\nDOORS — both ways, on the real building:');
 console.log('\nTORTOISE RIDE — on by the link, off by any input, onto clear floor, and the tortoise comes home:');
 {
   // A real Player this time: the ride hands her back through `endRide`.
-  const rider = quietly(() => new Player(collision, new IsoCamera(), new Vector3(OX + REPTILE_ARRIVAL_X, 0, OZ + REPTILE_ARRIVAL_Z)));
+  const rider = quietly(() => new Player(physics, new IsoCamera(), new Vector3(OX + REPTILE_ARRIVAL_X, 0, OZ + REPTILE_ARRIVAL_Z)));
   house.attachPlayer(rider);
   const quiet = { justPressed: () => false, moveAmount: 0 };
   const frame = (input: { justPressed(a: string): boolean; moveAmount: number }): FrameContext =>

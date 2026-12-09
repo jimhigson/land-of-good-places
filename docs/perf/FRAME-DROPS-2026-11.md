@@ -150,14 +150,14 @@ engineer), and which can run at once:
 | step | main files | depends on | conflicts with |
 |---|---|---|---|
 | 0 measurement | `scripts/check-*.mts`, `package.json` (check chain), `src/main.ts` (`?perf=1`) | — | any step adding a `check:` to `package.json` (resolve by parsing the chain, CLAUDE.md) |
-| 1 NavGrid | `src/world/NavGrid.ts`, `src/world/Collision.ts`, `scripts/check-library.mts` | — | **1b** (NavGrid.ts); 7 (`Hotel.covers` is the sampler NavGrid calls — measure 1 before 7) |
+| 1 NavGrid | `src/world/NavGrid.ts`, the old collision module, `scripts/check-library.mts` | — | **1b** (NavGrid.ts); 7 (`Hotel.covers` is the sampler NavGrid calls — measure 1 before 7) |
 | 1b lattice warm-up + resumable A\* | `src/world/NavGrid.ts`, `entities/npc/journey*.ts`, `TapNavigator`, `boot/journeyDirector` | after **1** (same file) | **1**, 8 (both hook the bus ride's warm-up) |
 | 2 detach interiors | `Building.ts`, `hotel/Hotel.ts`, `library/Library.ts`, `reptileHouse/*` (the `interiorRoot` hide/show), `boot/shaderWarmup.ts` | — | **3** (Building.ts), **8** (shaderWarmup.ts), 7 (Hotel.ts, different function) |
 | 3 undrawn updates | `building/greatHallBanquet.ts`, `Building.ts`, `WildPets.ts`, `reptileHouse/*`, `library/LibraryKids.ts` | best after 2 (same "which space is drawn" owner) | **2** |
 | 4 crowd culling | `entities/npc/InstancedCrowd.ts`, `entities/npc/NpcSystem.ts` | — | **11, 16** (same files) |
 | 5 needsUpdate | `art/style/faces.ts`, `art/style/sharedFace.ts`, `art/models/reptileHouseAssets.ts`, `art/effects/waterSplash.ts`, the reptile case | — | none |
 | 6 deterministic Math | `src/core/deterministicMath.ts` | — | none |
-| 7 ground sampling | `hotel/Hotel.ts` (`covers`), `building/surfaces.ts` | after 1 lands (so 1's gain is measured alone) | 2 (Hotel.ts, different function) |
+| 7 ground sampling | `hotel/Hotel.ts` (`covers`), the old sampler module | after 1 lands (so 1's gain is measured alone) | 2 (Hotel.ts, different function) |
 | 8 shader warm-up | `boot/shaderWarmup.ts`, `journeyDirector`, interiors' entry | after **2** | **2** |
 | 9 load hitches | `art/effects/puffSong.ts`, input layer; GLB loaders | — | none |
 | 10 instanced chunking | `world/Foliage*`, `world/FairyLights.ts`, `world/Flowers.ts` | — | **14** (FairyLights.ts) |

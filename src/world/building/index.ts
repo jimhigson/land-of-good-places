@@ -1,5 +1,4 @@
 export { Building, type InteriorControls } from './Building';
-export { WalkSurfaces, type MovingPlatform } from './surfaces';
 export { SlideRide } from './SlideRide';
 export { ShopUnits } from './ShopUnits';
 export { Shops, SHOP_REACH, SHOP_STAND_Z, type ShopStand } from './shops/Shops';

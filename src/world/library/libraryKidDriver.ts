@@ -157,7 +157,7 @@ export const KID_NO_WAY_SECONDS = 5;
 
 /**
  * Asks the real world whether a body of `radius` at world `(x, z)` meets no
- * solid: `CollisionWorld.isClearCircle`, handed in by whoever builds the
+ * solid: `Physics.standsClear`, handed in by whoever builds the
  * children (`Library`), so every line a child plans for herself is checked
  * against what is really there — the same world KIDS sweeps her declared legs
  * against.

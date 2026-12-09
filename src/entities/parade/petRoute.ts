@@ -73,8 +73,8 @@ import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../../world/r
  * next one, in metres.
  *
  * Much tighter than `TapNavigator.WAYPOINT_RADIUS` (0.7), and for a reason that
- * is specific to this mover rather than a taste difference: the player is
- * pushed out of anything solid by `CollisionWorld` every frame, so cutting a
+ * is specific to this mover rather than a taste difference: the player's
+ * body is stopped by anything solid, so cutting a
  * corner by 0.7 m merely scuffs a wall. A parade member has **no collision on
  * its own body** — the parade resolves its *target* and the spring follows —
  * so a corner cut here is a corner cut *through*. Snug enough that the animal

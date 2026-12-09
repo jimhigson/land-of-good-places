@@ -454,9 +454,9 @@ export const CASTLE_THRONE_FOOTPRINT = surfaceFootprint(THRONE_PARTS);
  * 2.75 m tall.
  *
  * The arms and the gilt apron (0.14 m wide, under half a metre over the
- * cushion) are not their own solids: a collider that thin would raise the
- * sub-step count of every mover in the park (`CollisionWorld.maxSafeStep`), so
- * they stand at the seat's height.
+ * cushion) are not their own solids: a collider that thin would be a rail she
+ * could stand on (`measuredTop.ts`'s width rule), so they stand at the seat's
+ * height.
  */
 const THRONE_BACK_FRONT_Z = surfaceRegion(['throne-cushion'], (_x, y) => y > 0.55).maxZ;
 export const CASTLE_THRONE_BACK: CastleFootprint = {

@@ -10,11 +10,10 @@ import type { Vector3 } from 'three';
  * **A hop while she walks downhill comes down, and a walk off a slope falling
  * away comes down on it** — on her body (#891).
  *
- * What this guarded on the old engine was a mechanism: a fall stopped at the
+ * What this guarded was a mechanism: a fall stopped at the
  * ground under where the frame *began* held a hop that came down while she
  * walked down a slope at the height of the ground she had just left, so she
- * glided and never landed (`fallStoppedAt`, `landsOn`, `aheadOf`, all in
- * `entities/movement/gravity.ts`, which is the crowd's now). Her body has none
+ * glided and never landed (`fallStoppedAt`, `landsOn`, `aheadOf`). Her body has none
  * of them: it casts her capsule along her fall and stops it on what it meets.
  * So this is now a test of the **outcome** they guarded, on her body
  * (`CharacterBody`, built as `Player` builds it, in a world that holds the

@@ -4,14 +4,13 @@ import { Group, type Mesh, MeshToonMaterial, type PerspectiveCamera } from 'thre
 import { glbCanvasTexture } from '../../art/style/glb';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { CollisionWorld } from '../Collision';
 import type { Physics } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
 import type { Player } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 import type { InteriorControls } from '../building';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { LevelConnectors } from '../levelConnectors';
 import type { LiftPanelSource } from '../building/liftRide';
 import { createEntranceDoors, createHotelTower, type SlidingDoorsHandle } from '../../art/models/hotelAssets';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -170,26 +169,24 @@ export class Hotel implements GameSystem {
   private readonly entranceZ: number;
   private readonly tower: { readonly root: Group; readonly doorGlow: Mesh };
 
-  private readonly collision: CollisionWorld;
   /** The physics world the tower and every room are solid in (#891). */
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
   /** Handed to the interior only for its stair's declared ways between levels (`NavGrid`'s route data). */
-  private readonly surfaces: WalkSurfaces;
+  private readonly connectors: LevelConnectors;
   private readonly deps: HotelDeps;
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     anchorPlots: AnchorPlots,
     controls: InteriorControls,
-    surfaces: WalkSurfaces,
+    connectors: LevelConnectors,
     deps: HotelDeps,
   ) {
-    this.collision = collision;
-    this.physics = collision.physics;
+    this.physics = physics;
     this.controls = controls;
     this.spaces = new SpaceManager(controls);
-    this.surfaces = surfaces;
+    this.connectors = connectors;
     this.deps = deps;
     // ------------------------------------------------------------ the tower
     const plot = placedEntry('hotel');
@@ -291,7 +288,7 @@ export class Hotel implements GameSystem {
     if (!module || !HOTEL_PARTS.every((part) => part.loaded !== null)) return;
     const late = this.onLateResidents;
     const interior = this.physics.ownedBy('hotel', () =>
-      new module.HotelInterior(this.collision, this.controls, this.surfaces, this.deps, {
+      new module.HotelInterior(this.physics, this.controls, this.connectors, this.deps, {
         hotelRoot: this.hotelRoot,
         spaces: this.spaces,
         lift: this.lift,

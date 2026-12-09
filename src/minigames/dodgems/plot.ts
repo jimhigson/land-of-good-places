@@ -17,7 +17,7 @@ import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/
 import { revolvedSolid } from '../../art/style/shapes';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import type { AnchorPlots } from '../../world/AnchorPlots';
-import type { CollisionWorld } from '../../world/Collision';
+import type { Physics } from '../../physics/Physics';
 import type { FrameContext, GameSystem } from '../../core/types';
 import { createCar } from './car';
 
@@ -66,7 +66,7 @@ const POST_FOOT_RADIUS = 0.14;
 
 export function buildDodgemsPlot(
   anchorPlots: AnchorPlots,
-  collision: CollisionWorld,
+  physics: Physics,
 ): DodgemsPlot {
   const anchor = ANCHORS_BY_ID.dodgems;
   const [centreX, centreZ] = anchor.position;
@@ -121,7 +121,7 @@ export function buildDodgemsPlot(
   // The floor she drives and walks on, its kerb and its skirt: its own
   // triangles (#891). The old engine had no floor here at all; she stood on
   // the grass 16 cm under it.
-  collision.physics.solid(rink, 'mesh', 'dodgems rink');
+  physics.solid(rink, 'mesh', 'dodgems rink');
 
   const glitterMaterial = new MeshBasicMaterial({
     color: PALETTE.blossomWhite,
@@ -172,7 +172,7 @@ export function buildDodgemsPlot(
     // The pad itself, as drawn (#891). The rail ring along the pads' tops is
     // not solid: it is one ring, drawn right across the doorway at chest
     // height, and solid it would shut the way in.
-    collision.physics.solid(pad, 'box', 'dodgems barrier');
+    physics.solid(pad, 'box', 'dodgems barrier');
   }
 
   // --- posts, lights and flags ---------------------------------------------
@@ -192,7 +192,7 @@ export function buildDodgemsPlot(
     post.position.set(x, POST_HEIGHT / 2, z);
     root.add(post);
     // A post she can see is a post she bumps into, as drawn.
-    collision.physics.solid(post, 'hull', 'dodgems post');
+    physics.solid(post, 'hull', 'dodgems post');
 
     const flag = decal(new Mesh(new ConeGeometry(0.24, 0.62, 3), bulbMaterials[i % 4] ?? padA));
     flag.position.set(x, 3.6, z);
@@ -252,8 +252,8 @@ export function buildDodgemsPlot(
   root.add(tree);
   // The plinth and the trunk, each round (#891). The canopy is leaves, over
   // her head, and is not solid.
-  collision.physics.solid(plinthMesh, 'hull', 'dodgems tree');
-  collision.physics.solid(trunkMesh, 'hull', 'dodgems tree');
+  physics.solid(plinthMesh, 'hull', 'dodgems tree');
+  physics.solid(trunkMesh, 'hull', 'dodgems tree');
 
   // --- a parked car ---------------------------------------------------------
   // RiPika is already sitting in one, waiting. It is the single strongest hint
@@ -267,8 +267,8 @@ export function buildDodgemsPlot(
   parked.root.rotation.y = -gapAngle + 0.6;
   root.add(parked.root);
   // The car's body round, its seat's back a box (#891); RiPika is soft.
-  collision.physics.solid(parked.solidParts.body, 'hull', 'dodgems car');
-  collision.physics.solid(parked.solidParts.seat, 'box', 'dodgems car');
+  physics.solid(parked.solidParts.body, 'hull', 'dodgems car');
+  physics.solid(parked.solidParts.seat, 'box', 'dodgems car');
 
   return {
     name: 'dodgemsPlot',

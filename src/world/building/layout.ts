@@ -78,8 +78,8 @@ import { Frame, Geo } from '../geo';
  * sits at `y = k * BUILDING_FLOOR_HEIGHT`.
  *
  * Keeping the plan as a table rather than scattering numbers through the
- * builders means the walkable-surface sampler (`surfaces.ts`) and the geometry
- * (`Shell.ts`, `Stairs.ts`, …) can never disagree about where a hole is.
+ * builders means the geometry (`Shell.ts`, `Stairs.ts`, …) and the solids made from
+ * it can never disagree about where a hole is.
  *
  * The one rule that must not be broken: **every hole in a deck has to be fully
  * spanned by a ramp or platform, with solid deck at both ends — or, where it

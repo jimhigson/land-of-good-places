@@ -200,8 +200,8 @@ export const REPTILE_PIER_POST_RADIUS = 0.45;
  * `KID_EYE_HEIGHT` (1.5164). She looks over, cannot get in, nothing inside
  * has to be leavable.
  *
- * **1.45, not the spec's 1.4.** `Collision.ts`'s `clearsTop` grants a mover
- * `JUMP_CLEARANCE_GRACE` (0.15 m) over her feet, so a body at the 1.28 m
+ * **1.45, not the spec's 1.4.** A jumping body is granted 0.15 m over her
+ * feet, so a body at the 1.28 m
  * apex clears anything up to 1.43 m — measured by `check:reptile-house`'s
  * hop probe, which marched a body over a 1.4 m wall from 25 of 60 bearings.
  * `ReptileHouse`'s constructor asserts this constant against the engine's

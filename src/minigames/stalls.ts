@@ -3,8 +3,7 @@ import { lazyArrayView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
 import { PALETTE } from '../core/palette';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { CollisionWorld } from '../world/Collision';
-import type { Solid } from '../physics/Physics';
+import type { Physics, Solid } from '../physics/Physics';
 import { pressZone, type InteractZone } from '../world/interact';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
@@ -218,7 +217,7 @@ export class MiniGameStalls implements GameSystem {
   private readonly props: StallProp[] = [];
   /** Each booth's solids (#891), made from its drawn parts, so exactly those can be taken back if it moves. */
   private readonly solids = new Map<string, Solid[]>();
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
 
   /**
    * "Open this booth" — wired by `Game` to `MiniGameHost.enter`, which either
@@ -231,9 +230,9 @@ export class MiniGameStalls implements GameSystem {
    */
   onEnter: ((stallId: string) => void) | null = null;
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'stalls';
-    this.collision = collision;
+    this.physics = physics;
 
     const instances: StallInstance[] = [];
     for (const definition of STALLS) {
@@ -253,7 +252,7 @@ export class MiniGameStalls implements GameSystem {
 
       // The booth is solid; the paved apron in front of it is not, so a child
       // can run right up to the counter.
-      this.solids.set(definition.id, addMiniGameBoothSolids(collision, prop.solids));
+      this.solids.set(definition.id, addMiniGameBoothSolids(physics, prop.solids));
 
       // Taken from `STALL_STANDS`, not recomputed here. This used to derive its
       // own from `STALL_STAND_DISTANCE`, which was harmless only for as long as
@@ -293,11 +292,11 @@ export class MiniGameStalls implements GameSystem {
     if (!stall || !prop) return null;
     return {
       withdrawCollision: () => {
-        for (const solid of this.solids.get(id) ?? []) this.collision.physics.removeSolid(solid);
+        for (const solid of this.solids.get(id) ?? []) this.physics.removeSolid(solid);
         this.solids.set(id, []);
       },
       placeAt: (x: number, z: number) => {
-        for (const solid of this.solids.get(id) ?? []) this.collision.physics.removeSolid(solid);
+        for (const solid of this.solids.get(id) ?? []) this.physics.removeSolid(solid);
         stall.x = x;
         stall.z = z;
         const stand = STALL_STANDS_BY_ID.get(id);
@@ -308,7 +307,7 @@ export class MiniGameStalls implements GameSystem {
         prop.root.rotation.y = stall.definition.facing;
         standOnSphere(prop.root);
         // Made after the move: a solid is built from where its drawing stands.
-        this.solids.set(id, addMiniGameBoothSolids(this.collision, prop.solids));
+        this.solids.set(id, addMiniGameBoothSolids(this.physics, prop.solids));
       },
     };
   }
@@ -368,8 +367,7 @@ export class MiniGameStalls implements GameSystem {
  * booth is drawn with (`StallProp.solids`), so the booth she bumps into is
  * the booth she sees. Owned by `'booth'`.
  */
-function addMiniGameBoothSolids(collision: CollisionWorld, parts: StallSolids): Solid[] {
-  const physics = collision.physics;
+function addMiniGameBoothSolids(physics: Physics, parts: StallSolids): Solid[] {
   return physics.ownedBy('booth', () => [
     physics.solid(parts.backWall, 'box', 'stall booth'),
     ...parts.sidePanels.map((panel) => physics.solid(panel, 'box', 'stall booth')),

@@ -4,8 +4,8 @@
  * Seed `LGP_SEED` (default canonical). Prints the first read of the physics
  * world's shapes (`RouteShapes`), her lattice's whole lay (first, and best of
  * three with the shapes already read), and a census of what it laid.
- * Compare with `nav-lab2.mts` run on a commit before the route map moved
- * (47-50 ms for today's lay on seed 5, quiet machine).
+ * For comparison: the lattice laid from the old engine's stamps took 47-50 ms
+ * on seed 5, quiet machine.
  */
 import '../headless-canvas.mjs';
 import { buildHeadlessPark, quietly } from '../park-harness.mts';

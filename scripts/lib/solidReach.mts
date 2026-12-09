@@ -38,7 +38,6 @@
  */
 import { Quaternion, Vector3 } from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import type { CollisionWorld } from '../../src/world/Collision.ts';
 import { PEOPLE_GROUPS, type Collider, type Physics } from '../../src/physics/Physics.ts';
 import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
@@ -281,9 +280,9 @@ export class Girl {
   frames = 0;
   /** Runs started, for a cost line. */
   runs = 0;
-  constructor(collision: CollisionWorld, x: number, z: number) {
-    this.real = new RealPlayer(collision, x, z);
-    this.physics = collision.physics;
+  constructor(physics: Physics, x: number, z: number) {
+    this.real = new RealPlayer(physics, x, z);
+    this.physics = physics;
   }
   get body(): RealPlayer['insides']['body'] {
     return this.real.insides.body;

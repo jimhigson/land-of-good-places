@@ -269,7 +269,6 @@ async function child(seed: number): Promise<void> {
 
   const park = quietly(() => buildHeadlessPark());
   const world = park.world;
-  const collision = world.collision;
   const physics = world.physics;
   const { Quaternion } = await import('three');
   const { upFor } = await import('../src/world/up.ts');
@@ -293,7 +292,7 @@ async function child(seed: number): Promise<void> {
     return `(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) round her: ${[...names].join(', ') || 'nothing'}`;
   };
   const camera = park.camera;
-  const player = quietly(() => new Player(collision, camera, new Vector3(0, 0, 0)));
+  const player = quietly(() => new Player(physics, camera, new Vector3(0, 0, 0)));
   park.scene.add(player.group);
   quietly(() => world.attachPlayer(player));
   // Attaching her starts the cat-bus arrival, which holds her as a ride until
@@ -723,8 +722,6 @@ async function child(seed: number): Promise<void> {
   // to dash. The lobby, with its own play bounds exactly as `Hotel.boundTo`
   // sets them and its own lattice, as `check:nav-routes` builds it: the lobby
   // floor to the gallery deck up the stairs, and the floor to the landing.
-  // Last, so nothing after it runs inside the hotel's bounds.
-  collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ));
   const lobbyGrid = quietly(() => new NavGrid(world.physics, PLAYER_PUT_DOWN, circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ), world.routeConnectors));
   const indoors = quietly(() => new TapNavigator(player, camera, input as never, lobbyGrid));
   const plan = LOBBY.mezzanine;

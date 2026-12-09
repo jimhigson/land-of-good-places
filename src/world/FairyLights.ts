@@ -18,7 +18,7 @@ import { TiledInstances } from '../core/tiledInstances';
 import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import { PARK_LIGHTS_ON_ABOVE, WALKABLE_GAP } from '../core/constants';
 
 /** One pole slot: where it stands, or `null` where it was left out. */
@@ -270,7 +270,7 @@ export class FairyLights implements GameSystem {
   private readonly litCandidates: { at: Vector3; index: number }[] = [];
 
   /** Draws the chains the world phase decided ({@link fairyPoleBuilder}). */
-  constructor(collision: CollisionWorld, chains: readonly FairyChain[]) {
+  constructor(physics: Physics, chains: readonly FairyChain[]) {
     this.group.name = 'fairy-lights';
     const rng = new Rng(0x11a17);
 
@@ -377,7 +377,7 @@ export class FairyLights implements GameSystem {
         this.group.add(knob);
         // **A pole is solid as drawn**: the pole and the knob on it, up to the
         // top of its knob, a real height (far over her reach).
-        collision.physics.solid([pole, knob], 'hull', 'fairy light pole');
+        physics.solid([pole, knob], 'hull', 'fairy light pole');
 
         // **Asked for, not re-derived.** `fairyAnchorAt` is the one owner of
         // where a cable is tied, and the ride-clearance test measures against

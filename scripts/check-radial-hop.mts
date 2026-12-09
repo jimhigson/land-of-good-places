@@ -51,7 +51,7 @@
  *
  * Run: `pnpm run check:radial-hop`
  */
-import { CollisionWorld } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import { GARDEN_PLAY_BOUNDARY, edgeRadiusAt } from '../src/world/boundary.ts';
 import { planetRadiusAt } from '../src/world/terrain.ts';
 import { GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
@@ -103,20 +103,20 @@ const OFF_VERTEX = 0.1;
 const CELL = 0.25;
 
 /** A world holding the planet's ground for a few metres round `(x, z)`, and a deck there if asked. */
-function worldAt(x: number, z: number, deck = 0, offVertex = OFF_VERTEX, reach = 6): CollisionWorld {
-  const collision = new CollisionWorld();
-  layTerrainGround(collision, x - reach - offVertex, x + reach - offVertex, z - reach - offVertex, z + reach - offVertex, CELL);
-  if (deck > 0) plantBox(collision, x, z, { halfX: 3, halfZ: 3, height: deck }, 'deck');
-  return collision;
+function worldAt(x: number, z: number, deck = 0, offVertex = OFF_VERTEX, reach = 6): Physics {
+  const physics = new Physics();
+  layTerrainGround(physics, x - reach - offVertex, x + reach - offVertex, z - reach - offVertex, z + reach - offVertex, CELL);
+  if (deck > 0) plantBox(physics, x, z, { halfX: 3, halfZ: 3, height: deck }, 'deck');
+  return physics;
 }
 
 /** A standing hop by the real `Player`: jump pressed on the first frame, measured until she has settled. */
 function hopAt(x: number, z: number, fps = 60, deck = 0, offVertex = OFF_VERTEX): Hop {
   const dt = 1 / fps;
-  const collision = worldAt(x, z, deck, offVertex);
-  const her = new RealPlayer(collision, x, z);
+  const physics = worldAt(x, z, deck, offVertex);
+  const her = new RealPlayer(physics, x, z);
   if (deck > 0) {
-    const top = collision.physics.groundBelow(x, her.position.y + deck + 2, z, deck + 4);
+    const top = physics.groundBelow(x, her.position.y + deck + 2, z, deck + 4);
     if (top) her.teleportTo(top.x, top.y, top.z);
   }
   // Settled first: a body stood exactly on the floor rises to its skin over
@@ -266,10 +266,10 @@ interface Landing {
   kept: number;
 }
 
-function runningWorld(x0: number, dir: number): CollisionWorld {
-  const collision = new CollisionWorld();
-  layTerrainGround(collision, Math.min(x0, x0 + dir * 30) - 3, Math.max(x0, x0 + dir * 30) + 3, -3, 3, CELL);
-  return collision;
+function runningWorld(x0: number, dir: number): Physics {
+  const physics = new Physics();
+  layTerrainGround(physics, Math.min(x0, x0 + dir * 30) - 3, Math.max(x0, x0 + dir * 30) + 3, -3, 3, CELL);
+  return physics;
 }
 const runStart = (dir: number): number => GROUND_SPHERE_RADIUS * Math.sin((26 * Math.PI) / 180) - dir * 8;
 
@@ -376,11 +376,11 @@ let worstCaught = Infinity;
 const BOX_HALF = 6;
 const BOX_HALF_WIDE = 2.5;
 const BOX_TOP = 0.6;
-function boxWorld(cx: number): { collision: CollisionWorld; box: Collider } {
-  const collision = new CollisionWorld();
-  layTerrainGround(collision, cx - 12, cx + 12, -4, 4, CELL);
-  const box = plantBox(collision, cx, 0, { halfX: BOX_HALF, halfZ: BOX_HALF_WIDE, height: BOX_TOP });
-  return { collision, box };
+function boxWorld(cx: number): { physics: Physics; box: Collider } {
+  const physics = new Physics();
+  layTerrainGround(physics, cx - 12, cx + 12, -4, 4, CELL);
+  const box = plantBox(physics, cx, 0, { halfX: BOX_HALF, halfZ: BOX_HALF_WIDE, height: BOX_TOP });
+  return { physics, box };
 }
 const speedOf = (her: RealPlayer): number => Math.hypot(her.insides.velocity.x, her.insides.velocity.z);
 for (const deg of [0, 15, 26, 28.5]) {
@@ -394,8 +394,8 @@ for (const deg of [0, 15, 26, 28.5]) {
       let kept = Infinity;
       let keptCaught = Infinity;
       for (let lead = 0.2; lead < 2.3; lead += 0.25) {
-        const { collision, box } = boxWorld(cx);
-        const her = new RealPlayer(collision, cx + BOX_HALF + 2.1, 0);
+        const { physics, box } = boxWorld(cx);
+        const her = new RealPlayer(physics, cx + BOX_HALF + 2.1, 0);
         // Stood first, so the first frame's jump is a jump: a body not yet
         // held up by anything cannot take off.
         for (let f = 0; f < 5; f += 1) her.step(1 / fps, 0, 0, false);
@@ -444,12 +444,12 @@ for (const deg of [0, 15, 26, 28.5]) {
 }
 for (const deg of [26, 28.5]) {
   const cx = GROUND_SPHERE_RADIUS * Math.sin((deg * Math.PI) / 180);
-  const { collision, box } = boxWorld(cx);
+  const { physics, box } = boxWorld(cx);
   // Stood on the top 1.5 m in from its inward edge, then walked inward: off it
   // within the 2 s, or stuck.
   const over = fromBoxFrame(box, -BOX_HALF + 1.5, 3, 0);
-  const her = new RealPlayer(collision, over.x, over.z);
-  const top = collision.physics.groundBelow(over.x, over.y, over.z, 6);
+  const her = new RealPlayer(physics, over.x, over.z);
+  const top = physics.groundBelow(over.x, over.y, over.z, 6);
   if (top) her.teleportTo(top.x, top.y, top.z);
   her.step(1 / 12, 0, 0, false);
   const startedOnTop = her.insides.body.ground?.handle === box.handle;

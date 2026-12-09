@@ -82,7 +82,7 @@ that should be asking the generator's registry inside its own turn.
   (`roadCorridor`'s first turn) and nothing else — not `pathGraph`, unless
   measurement says the paths predicate changes a foot (below).
 - **`collision.isClearCircle(x, z, 1.1)` has no generation-time owner** —
-  there is no `CollisionWorld` in the scheduler. Do not invent one. The
+  there is no the old collision engine in the scheduler. Do not invent one. The
   ~100 refusals it produced on the canonical race ring were the walk-past
   ring's posts, and **that constraint is deleted, not migrated** (design
   doc, "One rail race (Jim, 6 Sep)": the rings are never in the world

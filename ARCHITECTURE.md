@@ -72,7 +72,7 @@ the scene, and call `game.addSystem(it)`.
 ## The world
 
 `world/World.ts` owns the build order, and the order matters: every builder
-registers its solid parts with a shared `CollisionWorld`, so that is constructed
+makes its solid parts in the one shared `Physics` world, so that is constructed
 first and handed to each of them.
 
 | File | What it is |
@@ -87,7 +87,7 @@ first and handed to each of them.
 | `building/` | The big building: five decks, six ways between them, the ginormous slide and the ball pit (see below). |
 | `Sky.ts` | Full-screen sky backdrop pass: gradient, sun, moon, stars. |
 | `DayNight.ts` | The clock. Drives lights, fog, and every Sky uniform. |
-| `Collision.ts` | Circles and thick line segments; push-out resolution. |
+| `../physics/` | The physics world (Rapier). `Physics.ts` holds every solid, every moving body and every character's capsule in one world; `solids.ts` makes a collider from a drawn object (a box, a hull, or its own triangles); `CharacterBody.ts` is the character controller: capsule along up, gravity, jump, step up, snap to ground, carried by what she stands on. |
 
 ### Three decisions worth knowing about
 
@@ -212,16 +212,18 @@ apart. The one rule that must not be broken: **every hole in a deck is fully
 spanned by a ramp, with solid deck at both ends** — otherwise walking towards the
 stairs drops you through the floor.
 
-**"How high is the ground?" is a question, not a constant.** `building/surfaces.ts`
-answers it with the highest walkable surface at a point that is within one step
-(`BUILDING_STEP_UP`) *below the walker's feet* — which is what makes the same
-`(x, z)` mean "deck three" or "the grass" depending on where you came from.
-`Player.groundSampler` is swapped to it in the `Game` constructor. Multi-storey
-floors, stairs, escalators, the lift and falling through a
-hole are all consequences of that one rule; there is no physics engine.
+**"How high is the ground?" is a question, not a constant.** `building/ground.ts`'s
+`groundNear` answers it with the highest solid at a point that is within one step
+(`BUILDING_STEP_UP`) *above the walker's feet* — a ray down the local up through
+the physics world's floors, ramps, steps, bridge decks and terrain
+(`Physics.groundBelow`) — which is what makes the same `(x, z)` mean "deck
+three" or "the grass" depending on where you came from. `Player.groundSampler`
+is set to it in `Building.attachPlayer`. Multi-storey floors, stairs, the lift
+and falling through a hole are all consequences of that one rule, and of her
+body standing on whatever solid is under her.
 
-A moving platform only has to implement `MovingPlatform` (`surfaceY` + `covers`)
-and register with `WalkSurfaces.addPlatform`.
+A moving floor is a kinematic body that follows its drawn object
+(`Physics.movingSolid`): whatever stands on it is carried by its matrix delta.
 
 **The cutaway is per-floor groups.** `BuildingShell` puts each deck in its own
 `Group`; `building/floorFade.ts` fades away every floor above the one the player
@@ -234,8 +236,7 @@ Two consequences worth knowing:
 - **`BUILDING_PARAPET` is the whole exterior look.** Low, and the tower reads as
   a grey glass office block; high, and the 38° camera cannot see over the near
   wall into the floor you are standing on.
-- **Collision is height-blind within one space** (see `Collision.ts`), but
-  since #377/#380 each castle floor is its own space, spaced
+- **Each castle floor is its own space** (#377/#380), spaced
   `FLOOR_SPACE_SPACING` = **300 m** apart (`floors.ts:64`; the nearest
   colliders of adjacent floors measured 279 m apart), so a shop counter on
   deck two blocks nothing on deck four (measured: 0 of 21250 swept points). The old exemption — "castle props get no collider because
@@ -393,8 +394,8 @@ that cheap is a split that is worth understanding before adding anything that
 moves under its own steam.
 
 **A character is a body with no opinion about where it should go.** It knows how
-to accelerate, how to resolve against `CollisionWorld`, how to ask a
-`GroundSampler` where the floor is, and how to drive a walk cycle off distance
+to accelerate, how to move through the physics world (her `CharacterBody`, or a posed
+capsule for the crowd), how to ask a `GroundSampler` where the floor is, and how to drive a walk cycle off distance
 travelled. It does not know whether it is being steered by a keyboard, a
 behaviour script, or a recording.
 
@@ -495,8 +496,8 @@ which is the only way to stop the GPU shading instances nobody can see.
 
 ## Adding things — quick recipes
 
-**A new piece of scenery.** Build it in `world/`, take `CollisionWorld` in the
-constructor if it is solid, expose a `group`, add it in `World`'s constructor. If
+**A new piece of scenery.** Build it in `world/`, take the `Physics` world in the
+constructor if it is solid, and make its solids from what it draws (`physics.solid`), expose a `group`, add it in `World`'s constructor. If
 it animates, implement `GameSystem` and call its `update` from `World.update`.
 
 **A new input action.** Add it to `core/input/actions.ts` with its keys and

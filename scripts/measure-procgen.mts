@@ -59,9 +59,10 @@ async function measureWorldStages(): Promise<StageTime[]> {
   const { Sky } = await import('../src/world/Sky.ts');
   const { IsoCamera } = await import('../src/core/IsoCamera.ts');
   const { NavGrid } = await import('../src/world/NavGrid.ts');
+  const { groundNear } = await import('../src/world/building/ground.ts');
   const { PoiGraph } = await import('../src/entities/npc/poiGraph.ts');
-  const { PLAYER_RADIUS } = await import('../src/core/constants.ts');
-  const { JUMP_APEX_HEIGHT } = await import('../src/entities/Player.ts');
+  const { PLAYER_PUT_DOWN } = await import('../src/entities/Player.ts');
+  const { GARDEN_PLAY_BOUNDARY } = await import('../src/world/boundary.ts');
 
   const warn = console.warn;
   const error = console.error;
@@ -88,12 +89,12 @@ async function measureWorldStages(): Promise<StageTime[]> {
     out.push({ stage: 'world(scene+scatter)', ms: performance.now() - at });
 
     at = performance.now();
-    const navGrid = new NavGrid(world.collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT);
+    const navGrid = new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
     out.push({ stage: 'navGrid', ms: performance.now() - at });
 
     at = performance.now();
     // Includes the lattice's first build: the graph floods it (poiGraph.ts).
-    new PoiGraph({ grid: navGrid, sample: (x, z, y) => world.building.surfaces.sample(x, z, y) });
+    new PoiGraph({ grid: navGrid, sample: (x, z, y) => groundNear(world.physics, x, z, y) });
     out.push({ stage: 'poiGraph (incl. lattice build)', ms: performance.now() - at });
   } finally {
     console.warn = warn;

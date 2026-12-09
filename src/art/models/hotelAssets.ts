@@ -465,7 +465,7 @@ export interface HotelBedHandle extends AssetHandle {
    * Height of the flat standing surface, in metres — {@link BED_MATTRESS_TOP}.
    *
    * On the handle as well as as a constant because the suite's beds are
-   * jump-between platforms: the code that hangs a `MovingPlatform` at the top
+   * jump-between platforms: the code that stands anything on the top
    * of a bed should ask the bed how high it is, not carry its own copy of the
    * number (CLAUDE.md, "two definitions of one thing, kept in step by hand").
    */
@@ -1295,7 +1295,7 @@ export const STAIR_RAIL_HEIGHT = 0.86;
  * Half the width of a handrail's top, the stair's and the gallery's alike —
  * the swept rail in `hotel_build.py` is a few centimetres across. Its solid is
  * a balustrade fattened to be met square; its top is this, an edge and not a
- * ledge (`CollisionWorld.toppedNarrow`): she leans on a handrail, she does not
+ * ledge (a top narrower than her foot, `measuredTop.ts`): she leans on a handrail, she does not
  * walk along it (the census stood her on them, 17 Oct 2026, and from them on
  * the partitions and into the toilet).
  */

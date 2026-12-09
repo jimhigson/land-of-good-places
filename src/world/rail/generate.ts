@@ -17,7 +17,7 @@ import { type CubicSegment, type Pose2, type SegmentKind, type Vec2, cubicPoint,
  * before a single scene object exists** — see the headers of `train/plan.ts`
  * and `coaster/plan.ts`. The reason is `paths.ts`: the walk graph needs a node
  * at each ride's exit, and it cannot wait for the 3D scene to be built to find
- * out where that is. So this generator can never consult `CollisionWorld`, can
+ * out where that is. So this generator can never consult the physics world, can
  * never touch a mesh, and can never be asynchronous. Obstacles arrive as the
  * `clear` predicate in the brief, computed from the layout by the caller.
  *

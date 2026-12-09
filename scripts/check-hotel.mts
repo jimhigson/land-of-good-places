@@ -12,10 +12,10 @@
  *
  * 1. **Nobody falls through the world.** Family QA found all seven hotel
  *    guests at y = −16.4…−16.9 m — the park's raw terrain height out at the
- *    hotel's coordinates — under rooms whose floors are `WalkSurfaces`
- *    platforms at y = 0. The residents were already using the park's own
- *    sampler; what was wrong was where they *asked from*.
- *    `WalkSurfaces.sample(x, z, y)` only offers a platform within a step **up**
+ *    hotel's coordinates — under rooms whose floors are solids at
+ *    y = 0. The residents were already using the park's own ground sampler;
+ *    what was wrong was where they *asked from*.
+ *    `groundNear(physics, x, z, y)` only offers a floor within a step **up**
  *    of `y`, and `NpcCharacter`'s constructor seeds y from `terrainHeight`, so
  *    a body starting 16 m below its own floor is told, correctly, that it has
  *    none — and falls for ever. Fixed by `NpcCharacter.settle(from)` and
@@ -24,8 +24,8 @@
  *    of these will be somebody else.
  * 2. **Every prop is solid.** Jim: *"the statues and chairs you can clip
  *    through are weird."* One footprint per prop, registered by
- *    `world/hotel/place.ts`, feeds both `CollisionWorld` and the guest
- *    keep-outs — so this asks the collision world, which is the consumer that
+ *    `world/hotel/place.ts`, feeds both the physics world and the guest
+ *    keep-outs — so this asks the physics world, which is the consumer that
  *    a child actually meets.
  * 3. **…except the beds.** They are platforms you stand on, and a wall round
  *    the edge of one would shove a jumping child back off it. Asserted
@@ -56,6 +56,7 @@ import './headless-canvas.mjs';
 import { BackSide, Box3, Mesh, type Object3D, Raycaster, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_CELL, NavGrid, MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
+import { groundNear } from '../src/world/building/ground.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { playBoundsAt } from '../src/world/spaceBounds.ts';
 import { SHORTFALL_TOLERANCE } from '../src/entities/TapNavigator.ts';
@@ -65,7 +66,6 @@ import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
 import { visibleBounds, visibleReachXZ } from '../src/art/style/measure.ts';
 import { PET_KINDS } from '../src/art/models/pets.ts';
-import { JUMP_CLEARANCE_GRACE } from '../src/world/Collision.ts';
 import { BED_MATTRESS_TOP, STAIR_RAIL_RADIUS } from '../src/art/models/hotelAssets.ts';
 import {
   CAMERA_DISTANCE,
@@ -148,9 +148,7 @@ import type { DoorFramePartRange } from '../src/art/models/doorFrames.ts';
 /**
  * **How far BELOW the surface that supports her counts as falling.**
  *
- * **Since #891 the surfaces are the physics world's solids**, not the old
- * `WalkSurfaces` sampler, which the hotel's floors are no longer registered
- * with: `underfoot` is the first solid under a step over her feet, `column`
+ * **The surfaces are the physics world's solids:** `underfoot` is the first solid under a step over her feet, `column`
  * the first under {@link COLUMN_LOOK} over them (the floor she fell through).
  * The history below is the reasoning, and it carries over: the gated question
  * first, the whole column when nothing is at her feet. One thing the physics
@@ -180,9 +178,9 @@ import type { DoorFramePartRange } from '../src/art/models/doorFrames.ts';
  * ## Why this question, and why it needs no exemptions
  *
  * The honest question is not "is she low" but **"is she below the surface that
- * is holding her up"**, and `WalkSurfaces.sample` is this project's existing
- * owner of that — it already knows castle floors, ramps, landings, moving
- * platforms and the terrain, and this very file asks it five other times.
+ * is holding her up"**, and the physics world is this project's owner of
+ * that — it holds castle floors, ramps, landings, moving platforms and the
+ * terrain as solids, and this very file asks it five other times.
  * Asking it makes every case fall out without a special case for any of them:
  *
  * | who | y vs its surface | verdict |
@@ -246,9 +244,9 @@ import type { DoorFramePartRange } from '../src/art/models/doorFrames.ts';
  * ## `carried` cannot be a hiding place any more
  *
  * A body is `carried` only when she is above `column` — above *everything*
- * `WalkSurfaces` knows about in her column. A child who has fallen through her
+ * the physics world holds in her column. A child who has fallen through her
  * floor is by definition **below** her column top, so she can no longer land
- * there; the bucket is now exactly "something the sampler does not model is
+ * there; the bucket is now exactly "something the physics world does not hold is
  * holding her up", which is the bus, and which is #633.
  */
 const FALLEN_BELOW_SURFACE = 1;
@@ -279,7 +277,7 @@ const problems: string[] = [];
  */
 const decisions: string[] = [];
 const { world, scene } = quietly(() => buildHeadlessPark());
-const { collision, npcs, hotel } = world;
+const { npcs, hotel } = world;
 
 // ------------------------------------------------- the physics instruments
 //
@@ -602,8 +600,7 @@ if (!blockedAt(chairX, chairZ)) {
 //  * **yielding to feet on its top** — a probe stood at the prop's own top
 //    height is not pushed, which is what lets her stand there;
 //  * **standable** — her feet, asked the way `Player` asks them
-//    (`world/standing.ts`: the walk sampler's ground or the top of a solid
-//    she is over), come to rest on its top. Since the engine rework there is
+//    (`CharacterBody`: the ground or the top of a solid she is over), come to rest on its top. Since the engine rework there is
 //    no plate laid on a prop: the solid's own top is the surface, so this is
 //    asked of the solid itself.
 // Plus a sweep: no circle collider inside any hotel room may be infinitely
@@ -1927,7 +1924,7 @@ if (fallenPlayer.position.y < 0) {
 {
   const napCamera = new IsoCamera();
   const napper = quietly(
-    () => new Player(collision, napCamera, new Vector3(SUITE.originX, 0, SUITE.originZ)),
+    () => new Player(physics, napCamera, new Vector3(SUITE.originX, 0, SUITE.originZ)),
   );
   scene.add(napper.group);
   hotel.attachPlayer(napper as never);
@@ -2382,7 +2379,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
   const walkCamera = new IsoCamera();
   const walker = quietly(
     () =>
-      new Player(walkWorld.collision, walkCamera, new Vector3(SUITE.originX, 0, SUITE.originZ)),
+      new Player(walkWorld.physics, walkCamera, new Vector3(SUITE.originX, 0, SUITE.originZ)),
   );
   walkScene.add(walker.group);
   walkHotel.attachPlayer(walker as never);
@@ -3055,7 +3052,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
     const bedX = SUITE.originX + spot[0];
     const bedZ = SUITE.originZ + spot[1];
     const walker = quietly(
-      () => new Player(routeWorld.collision, routeCamera, new Vector3(bedX, 0, bedZ + 1.4)),
+      () => new Player(routeWorld.physics, routeCamera, new Vector3(bedX, 0, bedZ + 1.4)),
     );
     routeScene.add(walker.group);
     // The **building's** attach as well as the hotel's, and not for tidiness:
@@ -4141,7 +4138,7 @@ for (const room of ROOMS) {
 //
 // The two longest strides are past what `Loop` clamps a frame to, and they are
 // the point: they are here for exactly the reason
-// `CollisionWorld.checkSubstepBudget` exists — the wall code already refuses to
+// the wall check exists — the wall code already refuses to
 // take another file's clamp on trust, because the day somebody shortens a
 // band, moves the wall behind it or lifts the clamp, the failure is silent and
 // only on the stuttering frames. A doorway is the same geometry pointed the
@@ -4811,17 +4808,15 @@ if (crossingFailures.length > 0) {
 // fail" gap CLAUDE.md warns about, just never written down as a probe.
 //
 // **General, not the one instance.** Every round footprint `HotelProps.place`
-// registered as a real solid `CollisionWorld` circle — chairs, tables,
+// made as a real solid — chairs, tables,
 // columns, statues, planters, plinths, bedside tables, pet plinths, the lot —
-// against every wall segment `CollisionWorld.forEachWall` holds (a room's
-// own outer walls and every partition), using the exact same
-// clamped-point-to-segment distance `CollisionWorld.resolve` itself uses.
-// That clamp is what makes a wall's *end* a rounded cap rather than a flat
-// face — the same shape that made the b1-d chair's overlap live at a
+// against every wall the physics world holds there (a room's own outer
+// walls and every partition). A wall's *end* can be a rounded cap rather
+// than a flat face — the shape that made the b1-d chair's overlap live at a
 // partition's corner rather than along either wall's own face, which is
 // exactly why the review had to trace it by hand instead of eyeballing a
-// wall's straight run. Asking the real `CollisionWorld` the real question
-// means this probe cannot disagree with what a child's own body would meet.
+// wall's straight run. Asking the physics world the real question means
+// this probe cannot disagree with what a child's own body would meet.
 //
 // Scoped to each room by distance from its own origin (`HOTEL_PLAY_RADIUS`,
 // the same leash the room's own play boundary already uses) rather than by
@@ -4872,8 +4867,8 @@ if (crossingFailures.length > 0) {
 //
 // **Furniture solid as drawn is furniture too, whatever its shape** (#832,
 // PR #870's review). A prop registered from its meshes (`HotelProps`'
-// `drawn`, `CollisionWorld.addDrawn`) is a box, a stack of turned boxes, or
-// a circle that `addDrawn` files as a capsule of no length — so read as
+// `drawn`) is a box, a stack of turned boxes, or
+// a round solid of no length — so read as
 // circles and walls, the bedside tables dropped out of the furniture
 // (3018 pairs → 2846 on seed 5) and their lamp stems became walls, with no
 // word said. So the probe reads every solid by kind ({@link HOTEL_SOLID_KINDS}):
@@ -5362,20 +5357,19 @@ for (const room of ROOMS) {
   const entryLocalZ = (westGap[0] + westGap[1]) / 2;
 
   const roomBounds = circleBoundary(HOTEL_PLAY_RADIUS, room.originX, room.originZ);
-  collision.setPlayBounds(roomBounds);
   // The router she walks with — her own lattice, laid over this room as
   // `World.spaceBounds` lays it when she stands in it (`playerLattice.ts`).
   const grid = playerNavGrid({ physics: world.physics, spaceBounds: () => roomBounds, routeConnectors: world.routeConnectors });
 
   const sampleAt = (lx: number, lz: number): number =>
-    world.building.surfaces.sample(room.originX + lx, room.originZ + lz, 3);
+    groundNear(world.physics, room.originX + lx, room.originZ + lz, 3);
   // **The lattice's own sampler is a world one.** `sampleAt` above takes room-
   // local metres; this probe used to hand *it* to the lattice, which asks in
   // world metres, so every level was read a room's width away from the cell it
   // was for. It passed only because a one-level room reads the same wrong
   // floor everywhere — and stopped passing the day the lattice began asking
   // the ground under a bed whether the bed is a step (engine-solids).
-  const worldSample = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+  const worldSample = (x: number, z: number, y: number): number => groundNear(world.physics, x, z, y);
   const standable = (lx: number, lz: number): boolean =>
     grid.canStandAt(room.originX + lx, room.originZ + lz, sampleAt(lx, lz));
 
@@ -5441,10 +5435,9 @@ for (const room of ROOMS) {
 
   roomsFlooded += 1;
 
-  // **The inside of a prop is not marooned floor.** A `CollisionWorld`
-  // rectangle is four walls round a hollow middle, so the lattice reads the
-  // space under a sofa or a bed as free and the flood correctly finds it cut
-  // off — which is the outcome this repo wants, not a defect. Discount any cell
+  // **The inside of a prop is not marooned floor.** A solid prop
+  // covers the floor under it, so the lattice reads the space under a sofa or
+  // a bed as taken and the flood correctly finds it cut off — which is the outcome this repo wants, not a defect. Discount any cell
   // inside a prop's own keep-out disc, so what is left is only floor a child
   // can see and cannot walk to. Discs come from `HotelProps` itself, the same
   // list the guests walk round, rather than from a size threshold that would in
@@ -5524,8 +5517,6 @@ for (const room of ROOMS) {
   }
 }
 
-// Put the play bounds back where the rest of the file expects them.
-collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ));
 
 // Coverage, on stderr so it is heard on a passing run too (CLAUDE.md: vitest and
 // most reporters swallow stdout from passing checks; this one is a plain script,
@@ -5563,7 +5554,7 @@ process.stderr.write(
 const WALK_STEP_UP = BUILDING_STEP_UP;
 const SWEEP = 0.1;
 const trapCamera = new IsoCamera();
-const trapBody = quietly(() => new Player(collision, trapCamera, new Vector3(LOBBY.originX, 0, LOBBY.originZ)));
+const trapBody = quietly(() => new Player(physics, trapCamera, new Vector3(LOBBY.originX, 0, LOBBY.originZ)));
 world.building.attachPlayer(trapBody);
 hotel.attachPlayer(trapBody as never);
 let trapClock = 7000;
@@ -5584,7 +5575,7 @@ function driveBody(seconds: number, dx: number, dz: number, hop = false, stopWhe
     const input = { moveX, moveY, isDown: (key: string) => key === 'jump' && down, justPressed: (key: string) => key === 'jump' && pressed };
     trapClock += 1 / 60;
     trapBody.update({ dt: 1 / 60, elapsed: trapClock, input } as never);
-    collision.physics.step(1 / 60);
+    physics.step(1 / 60);
     frame += 1;
     if (stopWhen && frame % every === 0 && stopWhen()) return;
   }
@@ -5612,7 +5603,7 @@ const trapCollider = (trapBody as unknown as { body: CharacterBody }).body.colli
  * the people standing about — they are not the room.
  */
 function bodyClear(x: number, y: number, z: number): boolean {
-  return collision.physics.standsClear(HER_SHAPE, x, y + SKIN, z, { exclude: trapCollider, people: false });
+  return physics.standsClear(HER_SHAPE, x, y + SKIN, z, { exclude: trapCollider, people: false });
 }
 /** A body of her radius gets from `(ax, az)` to `(bx, bz)` at height `y` touching nothing solid. */
 function sweepClear(ax: number, az: number, bx: number, bz: number, y: number): boolean {
@@ -5625,7 +5616,7 @@ function sweepClear(ax: number, az: number, bx: number, bz: number, y: number): 
 }
 /**
  * **The floor of a hotel room, as her body stands on it**: the physics world's
- * (`feetAt`). It was the castle's `WalkSurfaces`, which has never held the
+ * (`feetAt`). It was once the castle's ground sampler, which never held the
  * hotel: outside the castle it answers the terrain, and at the hotel's spaces
  * that is the planet 220 m under the lobby. Every room's lattice stood there,
  * so probe 33's control pen was built 220 m under the floor she walks on and
@@ -5643,7 +5634,7 @@ const surfaceAt = (x: number, z: number, y: number): number => {
  * step, as her body steps onto it; `-Infinity` with nothing there.
  */
 const feetAt = (x: number, z: number, y: number): number =>
-  collision.physics.groundBelow(x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP + 60, { exclude: trapCollider })?.y ?? -Infinity;
+  physics.groundBelow(x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP + 60, { exclude: trapCollider })?.y ?? -Infinity;
 
 /** One floor of one lattice cell: its centre, and the height she stands at there. */
 interface FloorCell {
@@ -5670,7 +5661,6 @@ interface WalkableFloor {
 }
 function walkableFloor(room: HotelRoom): WalkableFloor | string {
   const roomBounds = circleBoundary(HOTEL_PLAY_RADIUS, room.originX, room.originZ);
-  collision.setPlayBounds(roomBounds);
   // Her own lattice, from its one owner, laid over this room as
   // `World.spaceBounds` lays it when she stands in it.
   const grid = playerNavGrid({ physics: world.physics, spaceBounds: () => roomBounds, routeConnectors: world.routeConnectors });
@@ -5833,7 +5823,6 @@ function patchesOf(floor: WalkableFloor, cells: readonly FloorCell[], rise: numb
 // room. The same as `world/fountainHop.ts` does, by the one owner of who is a
 // person (`PEOPLE_GROUPS`); her own body stays.
 const peopleAway = (() => {
-  const physics = collision.physics;
   physics.flush();
   const people: Collider[] = [];
   physics.world.forEachCollider((c) => {
@@ -5994,15 +5983,15 @@ const peopleAway = (() => {
       if (floor.walksOut(end.x, end.y, end.z)) return;
       endedCut += 1;
       if (walkOutOf(floor, end.x, end.y, end.z) >= 0) return;
-      const clear = collision.physics.standsClear(HER_SHAPE, end.x, end.y, end.z, { exclude: trapCollider, people: false });
+      const clear = physics.standsClear(HER_SHAPE, end.x, end.y, end.z, { exclude: trapCollider, people: false });
       // What she is among, by name, so the pocket can be found in the hotel's own code.
       const among = new Set<string>();
-      collision.physics.world.intersectionsWithShape(
+      physics.world.intersectionsWithShape(
         { x: end.x, y: end.y + HER_SHAPE.height / 2, z: end.z },
         { x: 0, y: 0, z: 0, w: 1 },
-        new collision.physics.R.Capsule(Math.max(0, HER_SHAPE.height / 2 - HER_SHAPE.radius), HER_SHAPE.radius + 0.05),
+        new physics.R.Capsule(Math.max(0, HER_SHAPE.height / 2 - HER_SHAPE.radius), HER_SHAPE.radius + 0.05),
         (other) => {
-          if (other.handle !== trapCollider.handle) among.add(collision.physics.infoOf(other)?.what ?? '?');
+          if (other.handle !== trapCollider.handle) among.add(physics.infoOf(other)?.what ?? '?');
           return true;
         },
       );
@@ -6117,38 +6106,28 @@ const peopleAway = (() => {
       problems.push(`probe 33 CONTROL could not run: no ${(2 * SIDE_CELLS * NAV_CELL).toFixed(1)} × ${((SIDE_CELLS + BLOCK_CELLS) * NAV_CELL).toFixed(1)} m of open floor in the lobby to stand the pen and its block on`);
     } else {
       const c = PEN_HALF + PEN_WALL;
-      const pen = [
-        collision.addWall(spot.x - c, spot.z - c, spot.x + c, spot.z - c, PEN_WALL, PEN_TOP, false, true),
-        collision.addWall(spot.x + c, spot.z - c, spot.x + c, spot.z + c, PEN_WALL, PEN_TOP, false, true),
-        collision.addWall(spot.x + c, spot.z + c, spot.x - c, spot.z + c, PEN_WALL, PEN_TOP, false, true),
-        collision.addWall(spot.x - c, spot.z + c, spot.x - c, spot.z - c, PEN_WALL, PEN_TOP, false, true),
-      ];
-      // The same four walls in the world her body lives in (#891): the
-      // lattice's walls above make the pen a pocket to the router, these
-      // make it one to her.
-      const R = collision.physics.R;
+      // Four walls in the world her body lives in, which is the world the
+      // router is laid from: the pen is a pocket to both.
+      const R = physics.R;
       const penY = spot.y + PEN_TOP / 2;
-      // `addWall`'s thickness is a half-width, so the solids' half-extents are it.
+      // The walls' thickness is a half-width, so the solids' half-extents are it.
       const penHalf = c + PEN_WALL;
       const penSolids = [
         R.ColliderDesc.cuboid(penHalf, PEN_TOP / 2, PEN_WALL).setTranslation(spot.x, penY, spot.z - c),
         R.ColliderDesc.cuboid(penHalf, PEN_TOP / 2, PEN_WALL).setTranslation(spot.x, penY, spot.z + c),
         R.ColliderDesc.cuboid(PEN_WALL, PEN_TOP / 2, penHalf).setTranslation(spot.x - c, penY, spot.z),
         R.ColliderDesc.cuboid(PEN_WALL, PEN_TOP / 2, penHalf).setTranslation(spot.x + c, penY, spot.z),
-      ].map((desc) => collision.physics.addStatic(desc, 'probe 33 control pen'));
-      // The block, in both worlds: the router's top to walk up onto, her body's floor.
+      ].map((desc) => physics.addStatic(desc, 'probe 33 control pen'));
+      // The block: a top to walk up onto, and her body's floor.
       const blockZ = spot.z - c - PEN_WALL - BLOCK_HALF_Z;
-      const block = collision.addBox(spot.x, blockZ, BLOCK_HALF_X, BLOCK_HALF_Z, 0, 0, spot.y + BLOCK_TOP, false, true);
-      penSolids.push(collision.physics.addStatic(R.ColliderDesc.cuboid(BLOCK_HALF_X, BLOCK_TOP / 2, BLOCK_HALF_Z).setTranslation(spot.x, spot.y + BLOCK_TOP / 2, blockZ), 'probe 33 control block'));
-      collision.physics.stepWorld();
+      penSolids.push(physics.addStatic(R.ColliderDesc.cuboid(BLOCK_HALF_X, BLOCK_TOP / 2, BLOCK_HALF_Z).setTranslation(spot.x, spot.y + BLOCK_TOP / 2, blockZ), 'probe 33 control block'));
+      physics.stepWorld();
       const penned = walkableFloor(LOBBY);
       const found = typeof penned === 'string' ? null : attack(penned, { x: spot.x, z: spot.z }, PEN_HALF + 1);
       // Only a trap inside the pen is the control's: one elsewhere in the lobby is the rooms' business, below.
       const inPen = found ? found.trapEnds.filter((end) => Math.abs(end.x - spot.x) < c && Math.abs(end.z - spot.z) < c).length : 0;
-      for (const wall of pen) collision.removeWall(wall);
-      collision.removeBox(block);
-      for (const solid of penSolids) collision.physics.remove(solid);
-      collision.physics.stepWorld();
+      for (const solid of penSolids) physics.remove(solid);
+      physics.stepWorld();
       if (!found || inPen === 0) {
         problems.push(
           `probe 33 CONTROL FAILED: a pen of ${PEN_TOP.toFixed(2)} m walls round local ${localOf(LOBBY, spot.x, spot.y, spot.z)}, a ${BLOCK_TOP} m block outside its -Z wall, ` +
@@ -6187,7 +6166,6 @@ const peopleAway = (() => {
       }
     }
   }
-  collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ));
   process.stderr.write(
     `probe 33 pockets — ${controlled ? `${trapSummaries.length} room(s) attacked` : 'ASSERTS NOTHING: the control failed'}:\n` +
       trapSummaries.map((line) => `    ${line}\n`).join('') +
@@ -6279,7 +6257,6 @@ const peopleAway = (() => {
   } else {
     const corridorFloor = walkableFloor(CORRIDOR);
     if (typeof corridorFloor === 'string') problems.push(`probe 34: ${corridorFloor}`);
-    collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, CORRIDOR.originX, CORRIDOR.originZ));
     /** Hops that left her somewhere no walk gets her out of. */
     const stranded: string[] = [];
     let judged = 0;
@@ -6291,6 +6268,12 @@ const peopleAway = (() => {
       if (corridorFloor.walksOut(x, y, z) || walkOutOf(corridorFloor, x, y, z) >= 0) return;
       stranded.push(`${what} leaves her at /spawn?pos=${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}, and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
     };
+    /**
+     * How near a statue's top her feet may be and still count as over it, metres:
+     * a march only counts the frames her feet are under its top less this, so a
+     * hop that grazes the top is a hop over it, not an approach.
+     */
+    const OVER_THE_TOP = 0.15;
     const bearings = [-30, -15, 0, 15, 30].map((degrees) => (degrees * Math.PI) / 180);
     const marches = [
       { how: 'walks', from: 2, hop: false },
@@ -6380,7 +6363,7 @@ const peopleAway = (() => {
       for (const bearing of bearings) {
         for (const { how, from, hop } of marches) {
           counted += 1;
-          const closest = march(statue.x, statue.z, bearing, from, hop, statue.top - JUMP_CLEARANCE_GRACE, statue.points);
+          const closest = march(statue.x, statue.z, bearing, from, hop, statue.top - OVER_THE_TOP, statue.points);
           const margin = -deepest;
           const line =
             `she ${how} at the ${statue.kind} statue from ${from} m out on a bearing of ${((bearing * 180) / Math.PI).toFixed(0)}° ` +
@@ -6412,7 +6395,7 @@ const peopleAway = (() => {
       // the row each way until a body of no size meets something solid.
       let half = 0;
       for (; half < 3; half += 0.005) {
-        if (!collision.physics.standsClear({ radius: 0.005, height: 0.02 }, midX + half, 0.1, midZ, { exclude: trapCollider, people: false })) break;
+        if (!physics.standsClear({ radius: 0.005, height: 0.02 }, midX + half, 0.1, midZ, { exclude: trapCollider, people: false })) break;
       }
       narrowest = Math.min(narrowest, 2 * half);
       for (const lean of [-15, 0, 15].map((degrees) => (degrees * Math.PI) / 180)) {
@@ -6451,7 +6434,6 @@ const peopleAway = (() => {
     if (misplaced.length > 0) {
       problems.push(`probe 34: ${misplaced.length} march(es) could not start where they say — ${misplaced.slice(0, 4).join('; ')}`);
     }
-    collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ));
     process.stderr.write(
       `probe 34 statues — ${controlled ? `${statues.length} statues, ${counted} marches (a walk and a hop on ${bearings.length} bearings each)` : 'ASSERTS NOTHING: the control failed'}; ` +
         `closest: ${worstLine}; control: marches at open floor came within ${controlWorst.toFixed(3)} m of it; ` +

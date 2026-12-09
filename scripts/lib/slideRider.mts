@@ -75,7 +75,7 @@ export async function slideRider(
   if (slide.group.parent) slide.group.parent.updateMatrixWorld(true);
 
   const camera = new IsoCamera();
-  const player = new Player(world.collision, camera, new Vector3(0, 0, 0));
+  const player = new Player(world.physics, camera, new Vector3(0, 0, 0));
   scene.add(player.group);
   building.attachPlayer(player);
 

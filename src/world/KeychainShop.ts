@@ -41,8 +41,7 @@ import { pressAction, type InteractZone, type ZoneAction } from './interact';
 import { highlightObject } from './highlight';
 import { standOnSphere, terrainHeight } from './terrain';
 import { screenBasis3DAt } from './up';
-import type { CollisionWorld } from './Collision';
-import type { SolidShape } from '../physics/Physics';
+import type { Physics, SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player, RideHolder } from '../entities/Player';
 import { gameStore, discoverSecret, type InventoryItem } from '../state';
@@ -723,7 +722,7 @@ export class KeychainShop implements GameSystem {
    */
   private turnedAt: number | null = null;
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'keychainShop';
 
     this.groundY = terrainHeight(stallX(), stallZ());
@@ -764,7 +763,7 @@ export class KeychainShop implements GameSystem {
     );
 
     this.buildCart();
-    this.buildCollision(collision);
+    this.buildCollision(physics);
     this.buildSparklePool();
     this.buildViewBackdrop();
   }
@@ -1540,11 +1539,10 @@ export class KeychainShop implements GameSystem {
   }
 
   /** The cart's solids. */
-  private buildCollision(collision: CollisionWorld): void {
+  private buildCollision(physics: Physics): void {
     // **As solid as it is drawn** (#891): the cart's body, the parasol's pole
     // and its canopy. The keyrings on the counter are things she picks, not
     // things she bumps, and are not solid.
-    const physics = collision.physics;
     physics.ownedBy('booth', () => {
       for (const { parts, shape, what } of this.drawnSolids) physics.solid(parts, shape, what);
     });

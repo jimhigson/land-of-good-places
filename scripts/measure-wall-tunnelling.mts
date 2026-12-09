@@ -60,7 +60,7 @@
  *
  * The with/without-sub-stepping control and "ordinary walking is identical to
  * the last bit with and without sub-stepping": both were about
- * `CollisionWorld.resolveMovement`'s sub-steps, which no longer move her.
+ * the sub-steps of the resolver that moved her before her body did.
  *
  * ### Proved red (8 Dec 2026)
  *
@@ -85,7 +85,7 @@
  * Rapier cylinders. Unmutated: 0 tunnels, fling 0.1033 m, deepest 0.0099 m.
  */
 import { Quaternion, Vector3 } from 'three';
-import { CollisionWorld, MAX_DEPENETRATION_SPEED } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { JUMP_SPEED, GRAVITY, MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import type { Collider } from '../src/physics/Physics.ts';
@@ -110,13 +110,17 @@ const WALL_REACH = 24;
 const FENCE_PIECE = 1.5;
 const CORNER_ARM = 12;
 /**
- * The most a frame may carry her past a sprint's frame along the ground,
- * metres: the old engine's cap on a push out of a wall at the clamped frame
- * (`MAX_DEPENETRATION_SPEED` · `MAX_FRAME_DELTA`), which its check printed and
- * never asserted. A body pushed out of something it was put inside would be
- * flung far past it.
+ * The fastest a push out of a wall may carry her, metres a second: a body put
+ * inside something is shoved out at no more than a brisk walk, not flung.
  */
-const FLING = MAX_DEPENETRATION_SPEED * MAX_FRAME_DELTA;
+const DEPENETRATION_SPEED = 3;
+/**
+ * The most a frame may carry her past a sprint's frame along the ground,
+ * metres: {@link DEPENETRATION_SPEED} over the clamped frame. Printed, never
+ * asserted. A body pushed out of something it was put inside would be flung
+ * far past it.
+ */
+const FLING = DEPENETRATION_SPEED * MAX_FRAME_DELTA;
 
 const SPRINT = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
 
@@ -135,7 +139,7 @@ interface Case {
   readonly name: string;
   readonly height: number;
   /** Builds the solid into a fresh world (the ground already laid). */
-  readonly build: (collision: CollisionWorld) => Solid[];
+  readonly build: (physics: Physics) => Solid[];
   readonly start: { x: number; z: number };
   readonly dir: { x: number; z: number };
   /** Past the far face. */
@@ -242,13 +246,13 @@ function post(radius: number, height: number): Case {
       const up = upAt(ground.x, ground.y, ground.z);
       const turn = new Quaternion().setFromUnitVectors(LOCAL_UP, up);
       const centre = ground.clone().addScaledVector(up, (height - PLANT_SINK) / 2);
-      const collider = c.physics.addStatic(
-        c.physics.R.ColliderDesc.cylinder((height + PLANT_SINK) / 2, radius)
+      const collider = c.addStatic(
+        c.R.ColliderDesc.cylinder((height + PLANT_SINK) / 2, radius)
           .setTranslation(centre.x, centre.y, centre.z)
           .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
         'post',
       );
-      c.physics.stepWorld();
+      c.stepWorld();
       return [{ collider, halfX: radius, halfZ: radius, height, round: true }];
     },
     start: { x: 0, z: -RUN_UP },
@@ -337,11 +341,11 @@ const _up = new Vector3();
 
 /** Every run at one case: one world, one child, teleported for each. */
 function sweepCase(testCase: Case, summary: Summary, over: Map<string, number>): void {
-  const collision = new CollisionWorld();
+  const physics = new Physics();
   const reach = WALL_REACH + 2;
-  layTerrainGround(collision, -reach, reach, -reach, reach, 0.5);
-  const solids = testCase.build(collision);
-  const her = new RealPlayer(collision, testCase.start.x, testCase.start.z);
+  layTerrainGround(physics, -reach, reach, -reach, reach, 0.5);
+  const solids = testCase.build(physics);
+  const her = new RealPlayer(physics, testCase.start.x, testCase.start.z);
   const body = her.insides.body;
   const facing = Math.atan2(testCase.dir.x, testCase.dir.z);
   const last = new Vector3();
@@ -433,8 +437,8 @@ function sweepCase(testCase: Case, summary: Summary, over: Map<string, number>):
  * see one and its zero for her means nothing.
  */
 function ghost(testCase: Case): { runs: number; tunnelled: number; other: string | null } {
-  const collision = new CollisionWorld();
-  const solids = testCase.build(collision);
+  const physics = new Physics();
+  const solids = testCase.build(physics);
   let runs = 0;
   let tunnelled = 0;
   let other: string | null = null;

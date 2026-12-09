@@ -26,7 +26,7 @@ const input = {
   justPressed(a: string) { return a === 'jump' && this.jumpPressed; },
   setNavigationMove() {}, setNavigationSprint() {},
 };
-const player = quietly(() => new Player(park.world.collision, camera, new Vector3(0, 0, 0)));
+const player = quietly(() => new Player(park.world.physics, camera, new Vector3(0, 0, 0)));
 let elapsed = 0;
 let frame = 0;
 function step(dt: number, dirX: number, dirZ: number, jump = false): void {
@@ -99,7 +99,11 @@ console.log(`  distance ${(p.x - x0).toFixed(2)} m (walk speed ${PLAYER_MAX_SPEE
 
 // 3. Walk at the boundary wall from inside the park, along the first pillar's bearing.
 let wall: { x: number; z: number } | null = null;
-park.world.collision.forEachSolid((s) => { if (!wall && s.kind === 'boundary wall') wall = { x: s.centreX, z: s.centreZ }; });
+park.world.physics.world.forEachCollider((c) => {
+  if (wall || park.world.physics.infoOf(c)?.what !== 'boundary wall') return;
+  const at = c.translation();
+  wall = { x: at.x, z: at.z };
+});
 const w = wall!;
 const d = Math.hypot(w.x, w.z);
 const ux = w.x / d, uz = w.z / d;

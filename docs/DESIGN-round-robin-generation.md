@@ -66,7 +66,7 @@ actually do — instead of one big bang nobody ever starts.
 
 ## The disease, restated in one line
 
-Ten separate models of "what is on this ground" — `CollisionWorld`,
+Ten separate models of "what is on this ground" — the old collision engine,
 `BLOCKERS`, `PARK_LAYOUT`, the lattice, the path graph, the crossing plan,
 bridge site reservations, `NavGrid`, `keepOutsFor`, `PlacementField` — none
 of them the authority, run in a fixed order where each phase treats the
@@ -1933,7 +1933,7 @@ believed to fix everything:
   from the gate.
 - **The vertical.** Plan-view search stays plan-view. #210 and #412 are
   height bugs and remain separate work.
-- **Runtime.** `CollisionWorld` and `NavGrid` are untouched; a prop shipped
+- **Runtime.** The old collision engine and `NavGrid` are untouched; a prop shipped
   without a collider is still a prop without a collider.
 - **The ~60% of quality rejections** that were never ground conflicts. Some
   may become backtrackable later (a dull duck bar re-drawn); not promised

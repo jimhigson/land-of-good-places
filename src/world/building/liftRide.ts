@@ -39,7 +39,7 @@ import {
  * any-floor portal: press floor N, the iris closes, the doors open in floor N's
  * own alcove, and **no car ever travels anywhere**. That has now happened
  * (#377/#380). `GlassLift` — the car, the shaft, the dwell timers, its duty as
- * a `MovingPlatform` and its shaft collision — is deleted outright. "The lift
+ * a moving floor and its shaft collision — is deleted outright. "The lift
  * comes quickly, never make a child wait" is satisfied trivially, because there
  * is nothing real left to wait for.
  *

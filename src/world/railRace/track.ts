@@ -26,7 +26,7 @@ import { duckBarPose } from './barReach';
 import { terrainHeight } from '../terrain';
 import { archFeet } from './arch';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import {
   drawnDirection,
   railFrameAt,
@@ -144,10 +144,9 @@ export interface RailRaceTrack {
    * Makes this ring's trestle posts things a child can walk into.
    *
    * **Only the walk-past ring is ever asked, and only after both rings have
-   * found their ground.** `CollisionWorld` has no per-collider removal — only
-   * `clear()` — so a ring that registered colliders and was then hidden would
-   * leave invisible solid posts in the park forever; the race ring only exists
-   * while a child is strapped into a cart, and nobody is walking then. And a
+   * found their ground.** A ring that made solids and was then hidden would
+   * leave invisible solid posts in the park unless every one were taken away;
+   * the race ring only exists while a child is strapped into a cart, and nobody is walking then. And a
    * collider registered before the race ring searched would be an obstacle to
    * it through the unmigrated `legacy:collision` predicate — a second
    * definition of the walk-past ring's ground, which the registry (one feature
@@ -338,7 +337,7 @@ export interface RailRaceTrackOptions {
 export function buildRailRaceTrack(
   route: RailRaceRoute,
   layout: HazardLayout,
-  collision: CollisionWorld,
+  physics: Physics,
   options: RailRaceTrackOptions,
 ): RailRaceTrack {
   // Everything with a real width on this ring comes off its own scale — there
@@ -655,7 +654,7 @@ export function buildRailRaceTrack(
   );
   const { spots, overRoadSlots } = options.findSpots({
     route,
-    collision,
+    physics,
     groundClaims: options.groundClaims,
     feature: RAIL_RACE_FEATURE,
     ringName: options.ringName,
@@ -1073,7 +1072,7 @@ export function buildRailRaceTrack(
   // leant as it is drawn, its whole length (the branches over it are far over
   // any head and were never solid).
   const registerCollision = (): void => {
-    collision.physics.solidInstances(legs, 'hull', 'rail race trestle');
+    physics.solidInstances(legs, 'hull', 'rail race trestle');
   };
 
   return {
@@ -1454,7 +1453,7 @@ export function trestleClaims(tree: TrestleTree, ringSizeVsRace: number): readon
 /** What a ring asks of whoever decides where its trestles stand. */
 export interface TrestleSpotQuery {
   readonly route: RailRaceRoute;
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   readonly groundClaims: GroundClaims;
   readonly feature: string;
   /** The ring's own name, for the trace and the coverage line — never the feature asked as. */

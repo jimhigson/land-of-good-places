@@ -2,7 +2,7 @@ import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
-import { type CollisionWorld } from '../../src/world/Collision';
+import type { Physics } from '../../src/physics/Physics';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { Rng, TAU, candidateRng } from '../../src/core/mathUtils';
@@ -243,7 +243,7 @@ function clearOfClaims(claim: Claim, keepClearOf: readonly Claim[]): boolean {
  * claims. A cover-pass tree stays climbable when it moves.
  */
 export function treeBuilder(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   walls: () => readonly (WallRun | null)[],
   bushes: () => readonly BushDecision[],
@@ -293,7 +293,7 @@ export function treeBuilder(
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + TREE_TOP[kind], reach)) return null;
     // The real world as it stands: fixed structures' solids (a bridge ramp,
     // a stall) and every claim any feature has committed.
-    if (!collision.physics.groundClear(x, z, TREE_TRUNK_CLAIM, KID_HEIGHT)) return null;
+    if (!physics.groundClear(x, z, TREE_TRUNK_CLAIM, KID_HEIGHT)) return null;
     const claim = disc(x, z, TREE_TRUNK_CLAIM);
     if (claims.blockers('trees', [claim]).length > 0) return null;
     if (!clearOfClaims(claim, keepClearOf)) return null;
@@ -500,7 +500,7 @@ function scatterIdentity(phase: 'scatter' | 'cover', candidate: number): number 
 }
 
 export function bushBuilder(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   walls: () => readonly (WallRun | null)[],
   trees: () => readonly TreeDecision[],
@@ -515,7 +515,7 @@ export function bushBuilder(
     if (ground) return ground;
     if (!clearOfCruiser(x, z, BUSH_REACH, BUSH_TOP)) return 'cruiser';
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + BUSH_TOP, BUSH_REACH)) return 'hides-bus';
-    if (!collision.physics.groundClear(x, z, BUSH_COLLIDER, KID_HEIGHT)) return 'collider';
+    if (!physics.groundClear(x, z, BUSH_COLLIDER, KID_HEIGHT)) return 'collider';
     if (!clearOfWalls(x, z, BUSH_COLLIDER, 0, runs())) return 'wall';
     for (const tree of trees()) {
       if (Math.hypot(x - tree.x, z - tree.z) < TREE_REACH[tree.kind] + BUSH_COLLIDER) return 'tree';

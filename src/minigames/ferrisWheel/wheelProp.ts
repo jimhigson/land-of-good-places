@@ -21,7 +21,7 @@ import { gameStore } from '../../state';
 import { groundInPlot } from '../../world/AnchorPlots';
 import { closeTheRoute } from '../../world/closures';
 import type { AnchorDefinition } from '../../world/anchors';
-import type { CollisionWorld } from '../../world/Collision';
+import type { Physics } from '../../physics/Physics';
 
 /**
  * The Space Ferris Wheel, as it stands in the park.
@@ -154,7 +154,7 @@ export interface FerrisWheelProp {
  */
 export function createFerrisWheelProp(
   anchor: AnchorDefinition,
-  collision: CollisionWorld,
+  physics: Physics,
 ): FerrisWheelProp {
   const root = new Group();
   root.name = 'prop.ferrisWheel';
@@ -217,8 +217,8 @@ export function createFerrisWheelProp(
       root.add(pad);
       // The leg and its foot pad, each round, each as drawn (#891): one hull of
       // both would fill the wedge between a leaning leg and its pad.
-      collision.physics.solid(leg, 'hull', 'ferris wheel leg');
-      collision.physics.solid(pad, 'hull', 'ferris wheel leg');
+      physics.solid(leg, 'hull', 'ferris wheel leg');
+      physics.solid(pad, 'hull', 'ferris wheel leg');
     }
   }
 
@@ -229,7 +229,7 @@ export function createFerrisWheelProp(
     brace.position.set(0, 2.4, sz * (footSpreadZ * 0.62));
     root.add(brace);
     // Over her head where the grass is level, but a bar she can see (#891).
-    collision.physics.solid(brace, 'hull', 'ferris wheel brace');
+    physics.solid(brace, 'hull', 'ferris wheel brace');
   }
 
   // --- axle, hub and the star on top ----------------------------------------
@@ -238,7 +238,7 @@ export function createFerrisWheelProp(
   axle.position.y = HUB_Y;
   root.add(axle);
   addOutline(axle, 0.02);
-  collision.physics.solid(axle, 'hull', 'ferris wheel axle');
+  physics.solid(axle, 'hull', 'ferris wheel axle');
 
   /** Everything that turns. */
   const wheel = new Group();
@@ -272,8 +272,8 @@ export function createFerrisWheelProp(
   root.add(finial);
   addOutline(finial, 0.018);
   // High over the wheel, but it does not turn: solid against a jet pack.
-  collision.physics.solid(mast, 'hull', 'ferris wheel mast');
-  collision.physics.solid(finial, 'hull', 'ferris wheel mast');
+  physics.solid(mast, 'hull', 'ferris wheel mast');
+  physics.solid(finial, 'hull', 'ferris wheel mast');
 
   // --- spokes ----------------------------------------------------------------
   // One instanced mesh, two rims' worth of instances. Thin geometry, so no
@@ -384,7 +384,7 @@ export function createFerrisWheelProp(
   deck.add(platform);
   addOutline(platform, 0.02);
   // The deck she steps up onto, as drawn (#891).
-  collision.physics.solid(platform, 'box', 'ferris deck');
+  physics.solid(platform, 'box', 'ferris deck');
 
   for (const sz of [-1, 1] as const) {
     const rail = solid(new Mesh(new CylinderGeometry(DECK_RAIL_TUBE, DECK_RAIL_TUBE, DECK_RAIL_LENGTH, 8), trim));
@@ -400,7 +400,7 @@ export function createFerrisWheelProp(
       railing.push(postMesh);
     }
     // A railing is its rail and its two posts: one box, along the deck's edge (#891).
-    collision.physics.solid(railing, 'box', 'ferris deck rail');
+    physics.solid(railing, 'box', 'ferris deck rail');
   }
 
   // The deck is a solid she steps up onto (it is no higher than a step), and
@@ -415,7 +415,7 @@ export function createFerrisWheelProp(
   {
     const [ax, az] = toWorld(deckX, -DECK_LENGTH / 2);
     const [bx, bz] = toWorld(deckX, DECK_LENGTH / 2);
-    closeTheRoute(collision.physics, { x: ax, z: az }, { x: bx, z: bz }, DECK_WIDTH / 2, null, 'ferris deck (closed to routes)', 0);
+    closeTheRoute(physics, { x: ax, z: az }, { x: bx, z: bz }, DECK_WIDTH / 2, null, 'ferris deck (closed to routes)', 0);
   }
 
   // --------------------------------------------------------------- animation

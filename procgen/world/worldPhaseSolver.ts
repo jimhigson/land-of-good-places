@@ -7,7 +7,7 @@ import { WORLD_PHASE_FEATURES } from '../../src/world/worldPhase';
  * (`src/world/worldPhase.ts`). Moved here verbatim from that file, save that it
  * now also returns the decisions a park file records.
  */
-import type { CollisionWorld } from '../../src/world/Collision';
+import type { Physics } from '../../src/physics/Physics';
 import type { GroundClaims, Claim } from '../../src/boot/groundClaims';
 import { ParkSolve, type SolveStats } from '../boot/parkSolve';
 import { refusal, type FeatureBuilder } from '../boot/featureBuilder';
@@ -96,11 +96,11 @@ function fountainBuilder(claims: GroundClaims): FeatureBuilder {
  * it always was.
  */
 export function railRaceBuilder(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   keep: (ride: RailRace) => void,
   /** How the ride is built — the park's own constructor; a test passes one that refuses. */
-  build: (collision: CollisionWorld, claims: GroundClaims) => RailRace = (c, g) => new RailRace(c, g, trestleSpots),
+  build: (physics: Physics, claims: GroundClaims) => RailRace = (c, g) => new RailRace(c, g, trestleSpots),
 ): FeatureBuilder {
   let built = false;
   return {
@@ -110,7 +110,7 @@ export function railRaceBuilder(
       if (built) return 'done';
       let ride: RailRace;
       try {
-        ride = build(collision, claims);
+        ride = build(physics, claims);
       } catch (error) {
         if (!(error instanceof TrestleRefusal)) throw error;
         // A refusal, whoever refused — never a throw. Movable blockers (a
@@ -150,7 +150,7 @@ export function railRaceBuilder(
  * every stall then simply refuses to accommodate.
  */
 export function solveWorldPhase(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   cruiserRoute: CoasterRoute | null,
   booths: BoothRelocator,
@@ -182,14 +182,14 @@ export function solveWorldPhase(
     // driver's own precedence would let nothing ask one to move — which is why
     // the stalls builder is `movable` and decides for itself (Jim: "this would
     // be on the class that does the stall placement to decide").
-    stallBuilder(collision, claims, recordingBooths),
+    stallBuilder(physics, claims, recordingBooths),
     fountainBuilder(claims),
     wallBuilder(claims, walls),
-    treeBuilder(collision, claims, () => walls, () => bushes, trees),
-    bushBuilder(collision, claims, () => walls, () => trees, bushes),
+    treeBuilder(physics, claims, () => walls, () => bushes, trees),
+    bushBuilder(physics, claims, () => walls, () => trees, bushes),
     fairyPoleBuilder(claims, poles, cruiserRoute),
-    lampBuilder(collision, claims, lamps),
-    railRaceBuilder(collision, claims, (ride) => {
+    lampBuilder(physics, claims, lamps),
+    railRaceBuilder(physics, claims, (ride) => {
       railRace = ride;
     }),
   ];

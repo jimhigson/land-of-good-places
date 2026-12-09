@@ -16,7 +16,7 @@ import {
  * shipping its check as two definitions of *whether the way in works* would be
  * the same mistake one layer out.
  *
- * It takes a `standable` predicate rather than a `CollisionWorld` so it has no
+ * It takes a `standable` predicate rather than a `Physics` so it has no
  * three.js in it and can be handed whatever the caller has: the real park's
  * collision world in both cases today, and a deliberately-broken one when
  * somebody comes to prove this can still fail.

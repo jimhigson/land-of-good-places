@@ -11,7 +11,7 @@
  * world, so a check of her body builds its obstacle there.
  */
 import { Quaternion, Vector3 } from 'three';
-import type { CollisionWorld } from '../../src/world/Collision.ts';
+import type { Physics } from '../../src/physics/Physics.ts';
 import type { Collider } from '../../src/physics/Physics.ts';
 import { planetRadiusAt, terrainHeight, upAt } from '../../src/world/terrain.ts';
 
@@ -30,8 +30,7 @@ export interface PlantedBox {
 }
 
 /** Plants the box and steps the world so queries see it; returns its collider. */
-export function plantBox(collision: CollisionWorld, x: number, z: number, box: PlantedBox, what = 'box'): Collider {
-  const physics = collision.physics;
+export function plantBox(physics: Physics, x: number, z: number, box: PlantedBox, what = 'box'): Collider {
   const ground = new Vector3(x, terrainHeight(x, z), z);
   const up = upAt(ground.x, ground.y, ground.z);
   const turn = new Quaternion().setFromUnitVectors(LOCAL_UP, up);

@@ -20,7 +20,7 @@ import { placeOnSphere, terrainHeight } from './terrain';
 import { isOnPath } from './pathGraph';
 import { PATH_KERB_OVERHANG } from '../core/constants';
 import { clearOfCruiser, clearOfRailway } from './Scenery';
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import {
   LARGE_HEAD_SCALE,
   LARGE_STEM_SCALE,
@@ -259,10 +259,10 @@ export class Flowers implements GameSystem {
    * The three things built later that a flower must still avoid are asked of
    * their own owners in {@link pickSpawnPoint}, exactly as they always were.
    */
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
 
-  constructor(collision: CollisionWorld) {
-    this.collision = collision;
+  constructor(physics: Physics) {
+    this.physics = physics;
     this.group.name = 'flowers';
 
     // Which slots are large is settled before anything is planted, because the
@@ -623,7 +623,7 @@ export class Flowers implements GameSystem {
     // {@link collision}. A refusal drops the candidate rather than nudging it:
     // a flower is decoration and has no claim on ground something solid
     // already holds (#502's words, for the bushes this follows).
-    if (!this.collision.physics.groundClear(x, z, WIDEST_FLOWER, TALLEST_FLOWER)) return false;
+    if (!this.physics.groundClear(x, z, WIDEST_FLOWER, TALLEST_FLOWER)) return false;
     return true;
   }
 

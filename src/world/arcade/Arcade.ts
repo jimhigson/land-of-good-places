@@ -1,5 +1,4 @@
 import { Group, Vector3, type Object3D } from 'three';
-import type { CollisionWorld } from '../Collision';
 import type { Physics } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
@@ -111,8 +110,8 @@ export class Arcade implements GameSystem {
   /** What the playable cabinet opens: `Game`'s, through the mini-game host. */
   private playKeebKerb: (() => boolean) | null = null;
 
-  constructor(collision: CollisionWorld, controls: InteriorControls, _surfaces: unknown, deps: ArcadeDeps) {
-    this.physics = collision.physics;
+  constructor(physics: Physics, controls: InteriorControls, deps: ArcadeDeps) {
+    this.physics = physics;
     this.controls = controls;
     this.deps = deps;
     this.spaces = new SpaceManager(controls);

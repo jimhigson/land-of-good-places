@@ -86,7 +86,7 @@ const WEDGED_CHILD = 3;
 /**
  * A {@link RoutePlanner} that routes in straight lines.
  *
- * This trace drives real `WanderDriver`s with **no `CollisionWorld`** — see the
+ * This trace drives real `WanderDriver`s with **no physics world** — see the
  * file header: collision is not what a driver decides — so there is nothing for
  * a `NavGrid` to lay a lattice over. A straight line is the honest answer in a
  * park with nothing in it, and it keeps this trace about what it has always

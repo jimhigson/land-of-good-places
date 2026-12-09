@@ -241,7 +241,6 @@ const note = (line: string): void => {
 saveFlags.markArrived();
 const park = quietly(() => buildHeadlessPark());
 const world = park.world;
-const collision = world.collision;
 const camera = park.camera;
 note(`seed ${PARK_SEED_ASKED} restart ${PARK_RESTART}${MUTATE ? `, MUTATED on purpose (${MUTATE}) — this run must go red` : ''}`);
 
@@ -395,7 +394,7 @@ const verifyAnswers = (): void => {
 
 // ------------------------------------------------------- the game, as Game wires it
 
-const player = quietly(() => new Player(collision, camera, new Vector3(0, 0, 0)));
+const player = quietly(() => new Player(world.physics, camera, new Vector3(0, 0, 0)));
 park.scene.add(player.group);
 quietly(() => world.attachPlayer(player));
 // Nothing may hold her when the session starts. A holder taken away by

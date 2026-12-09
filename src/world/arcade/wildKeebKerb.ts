@@ -1,4 +1,4 @@
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import type { WildHabitat } from '../building/WildPets';
 import { ownsKeebKerb } from '../building/shops/keebKerbPet';
 import { KEEB_KERB_PET_BODY } from '../../art/models/pets';
@@ -87,8 +87,7 @@ export function askForWildKeebKerb(): void {
  * room's walls and cabinets once it is furnished — whether a creature's body
  * stands clear on its floor (people aside: they move).
  */
-export function arcadeHabitat(collision: CollisionWorld): WildHabitat {
-  const physics = collision.physics;
+export function arcadeHabitat(physics: Physics): WildHabitat {
   const clearAt = (x: number, z: number, radius: number): boolean => {
     if (!arcadeFloorClear(x, z, radius)) return false;
     return physics.standsClear({ radius, height: CREATURE_HEIGHT }, ARCADE_ORIGIN_X + x, ARCADE_FLOOR_Y + OVER_THE_CONFETTI, ARCADE_ORIGIN_Z + z, { people: false });

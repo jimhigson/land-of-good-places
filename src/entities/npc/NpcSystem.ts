@@ -253,6 +253,7 @@ const _asideUp = /* @__PURE__ */ new Vector3();
 /** How far `b` is above `a`, along the up at `a`. */
 function riseFrom(a: Readonly<Vector3>, b: Readonly<Vector3>): number {
   const up = upFor(a.x, a.y, a.z, _asideUp);
+  // flat-ok: one component of the 3-D offset, dotted with the local up
   return (b.x - a.x) * up.x + (b.y - a.y) * up.y + (b.z - a.z) * up.z;
 }
 
@@ -437,8 +438,8 @@ const BUBBLE_HEIGHT_OFFSET = LABEL_HEIGHT_OFFSET + 0.62;
  * they should be the same code."* They are now literally the same code. A
  * resident is an ordinary {@link NpcCharacter} in the ordinary
  * `this.characters` array, so it gets — without a line of its own —
- * `NpcCharacter`'s movement and walk cycle, the shared `CollisionWorld`, the
- * shared `WalkSurfaces` ground sampler, {@link NpcSystem.separate}'s
+ * `NpcCharacter`'s movement and walk cycle, the shared physics world, the
+ * shared ground sampler (`groundNear`), {@link NpcSystem.separate}'s
  * child↔child push-apart and {@link NpcSystem.separateFromPlayer}'s
  * player↔child one. The hotel's own bespoke movement layer is gone: there is
  * nothing left for it to disagree with the park about.
@@ -486,8 +487,8 @@ export interface ResidentSpec {
    *
    * The space has to say, because nothing else can: `NpcCharacter` starts
    * everybody at `terrainHeight`, which is the park's own hills and knows
-   * nothing about a floor plate six hundred metres away — and `WalkSurfaces`
-   * only offers a platform within a step *up* of where you ask from, so a
+   * nothing about a floor plate six hundred metres away — and the ground sampler
+   * (`groundNear`) only offers a floor within a step *up* of where you ask from, so a
    * body that starts far below its own floor is told it has none and falls
    * for ever. See `NpcCharacter.settle`.
    */
@@ -673,7 +674,7 @@ export class NpcSystem implements GameSystem {
     // own twelve children make.
     residents: readonly ResidentSpec[] = [],
     /**
-     * The declared ways between levels — `WalkSurfaces.connectors`, the same
+     * The declared ways between levels — `LevelConnectors`, the same
      * closure `Game.ts` hands the player's own `NavGrid`. A child walking to
      * the Hat Shop on deck 2 climbs the lobby stair to get there, so their
      * lattice needs the connectors as much as the player's does.

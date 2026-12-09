@@ -89,7 +89,7 @@
  *   up the park's own 0.512 ramps, 5.4 m/s at 12 fps, 2.6 at 60, 1.3 at 120;
  *   up 1.1 she does not get to the top in 20 s at 60 fps on 8 of 40 runs.
  */
-import { CollisionWorld } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import { GROUND_SPHERE_RADIUS, MAX_FRAME_DELTA, PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
@@ -167,14 +167,14 @@ function newTally(): Tally {
 /** Every run on one deck: one world, one child, teleported for each. */
 function sweep(x0: number, gradient: number, holeWidth = 0, tally = newTally()): Tally {
   const deck = deckFor(x0, gradient, holeWidth);
-  const collision = new CollisionWorld();
+  const physics = new Physics();
   // The ground under the deck, so a child who falls through it lands
   // somewhere, metres down, rather than falling for ever.
   const foot = deck.surface(deck.a0, 0);
   const head = deck.surface(deck.a1, 0);
-  layTerrainGround(collision, Math.min(foot.x, head.x) - 4, Math.max(foot.x, head.x) + 4, -DECK_HALF_WIDTH - 4, DECK_HALF_WIDTH + 4, 0.5);
-  deck.build(collision);
-  const her = new RealPlayer(collision, foot.x, foot.z);
+  layTerrainGround(physics, Math.min(foot.x, head.x) - 4, Math.max(foot.x, head.x) + 4, -DECK_HALF_WIDTH - 4, DECK_HALF_WIDTH + 4, 0.5);
+  deck.build(physics);
+  const her = new RealPlayer(physics, foot.x, foot.z);
   const span = deck.a1 - deck.a0;
   // A metre of ground, in angle.
   const metre = 1 / deck.r0;
@@ -252,13 +252,13 @@ function sweep(x0: number, gradient: number, holeWidth = 0, tally = newTally()):
 /** Her mean walk up a deck at the middle, walking, over its second quarter: metres along the ground a second. */
 function climbSpeed(gradient: number, dt: number): number {
   const deck = deckFor(0, gradient);
-  const collision = new CollisionWorld();
+  const physics = new Physics();
   const foot = deck.surface(deck.a0, 0);
   const head = deck.surface(deck.a1, 0);
-  layTerrainGround(collision, Math.min(foot.x, head.x) - 4, Math.max(foot.x, head.x) + 4, -DECK_HALF_WIDTH - 4, DECK_HALF_WIDTH + 4, 0.5);
-  deck.build(collision);
+  layTerrainGround(physics, Math.min(foot.x, head.x) - 4, Math.max(foot.x, head.x) + 4, -DECK_HALF_WIDTH - 4, DECK_HALF_WIDTH + 4, 0.5);
+  deck.build(physics);
   const start = deck.surface(deck.a0 + 1 / deck.r0, 0, -0.02);
-  const her = new RealPlayer(collision, start.x, start.z);
+  const her = new RealPlayer(physics, start.x, start.z);
   her.teleportTo(start.x, start.y, start.z, Math.PI / 2);
   const span = deck.a1 - deck.a0;
   let from = Number.NaN;

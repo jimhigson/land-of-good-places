@@ -735,8 +735,8 @@ export interface ParkFacts {
   /**
    * Every clause of `src/world/fountainHop.ts`'s measurement, asked of this
    * park. Measured here rather than by the invariant because that module
-   * imports `Collision.ts`, which loads `parkManifest.ts`: a static import of
-   * it from `invariants.ts` pins every seed file to the default seed.
+   * imports the park's manifest, which loads `parkManifest.ts`: a static import
+   * of it from `invariants.ts` pins every seed file to the default seed.
    */
   readonly fountainHop: readonly FountainHopClause[];
   /** The entrance road's corridor, claimed and drawn — see {@link RoadCorridorFacts}. */
@@ -3117,7 +3117,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   // `goalY` defaults to ground level for every existing caller, which is
   // every ordinary stand point in the park; a bridge deck sits several
   // metres above the ground `sample(x, z, 0)` would otherwise find there
-  // (the ceiling test in `WalkSurfaces.sample` excludes anything more than
+  // (the ground sampler excludes anything more than
   // a step above the `y` it was asked about), so a caller that wants the
   // deck has to say so.
   const reachableFromEntrance = (x: number, z: number, goalY = 0): boolean => {

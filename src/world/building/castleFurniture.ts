@@ -93,8 +93,8 @@ import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLigh
  * rather than an architectural one: nobody has asked for it, and the approach
  * past the dais is only {@link FEAST_APPROACH} wide. **Placement is still the
  * whole of the protection there**, and `check:castle`'s prop assertions are
- * what enforce it. Anything that does gain one takes an **absolute** top
- * (`Collision.ts`'s `topIsAbsolute`), never `Infinity`: a bench a child cannot
+ * what enforce it. Anything that does gain one takes its **real** top
+ * (a solid made from its drawing), never a taller stand-in: a bench a child cannot
  * climb onto is the one object in the room built to be sat on turned into a
  * wall. `hotel/place.ts` is the shipped precedent for all of it.
  */
@@ -937,8 +937,8 @@ export interface HallSolid {
  *
  * Each was measured on its own, and the answer was that **A held and B is
  * dead**. An `Infinity`-top collider in the
- * middle of this hall still blocks at y = 100 — nothing about `CollisionWorld`
- * changed — but since #377/#380 the hall's plate stands **279 m** from the
+ * middle of this hall blocked at y = 100 (collision was height-blind then), and
+ * nothing about that changed — but since #377/#380 the hall's plate stands **279 m** from the
  * nearest point of any other storey, so height-blindness has nothing left to
  * reach: 0 of 21250 swept points on the mall and 0 of 21250 on the roof are
  * touched by it, and the park is untouched too. `floors.ts` predicted exactly
@@ -947,8 +947,8 @@ export interface HallSolid {
  *
  * ## Absolute tops, so a solid table is not an invisible pillar
  *
- * Every solid here states its **real** top, and `Building` registers it with
- * `Collision.ts`'s `topIsAbsolute`. Jim, 7 Aug 2026: *"I should be able to jump
+ * Every solid here states its **real** top, and `Building` makes it solid from its
+ * drawing. Jim, 7 Aug 2026: *"I should be able to jump
  * onto any solid item that's not too high, here and elsewhere in the game."* A
  * 0.675 m table against a 1.28 m jump apex is squarely inside that rule, and
  * the same measurement's second row: at feet 0.5 m the table

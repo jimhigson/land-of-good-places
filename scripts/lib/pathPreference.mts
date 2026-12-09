@@ -90,7 +90,6 @@ export async function pathPreference(
     // ------------------------------------------------------------------ the park
 
     const world = park.world;
-    const collision = world.collision;
 
     if (!pavingIsKnown()) {
       err(

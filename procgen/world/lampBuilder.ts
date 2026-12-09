@@ -2,7 +2,7 @@ import { nearADoormat } from './sceneryBuilders';
 import { REAL_PROBE_RADIUS } from '../../src/world/train/bridgeFootprint';
 import { ROUTES, distanceToPath, routeCurve } from '../../src/world/pathGraph';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
-import { type CollisionWorld } from '../../src/world/Collision';
+import type { Physics } from '../../src/physics/Physics';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { isInEntranceGateOpening } from '../../src/world/entrance/layout';
 import { PLAYER_RADIUS } from '../../src/core/constants';
@@ -144,7 +144,7 @@ function lampClaim(x: number, z: number, radius: number): Claim {
  * which is what the old placer did silently. Correction the other way: a lamp
  * asked to step aside re-climbs its own ladder, clear of the asker.
  */
-export function lampBuilder(collision: CollisionWorld, claims: GroundClaims, out: LampDecision[]): FeatureBuilder {
+export function lampBuilder(physics: Physics, claims: GroundClaims, out: LampDecision[]): FeatureBuilder {
   let slots: LampSlot[] | null = null;
   /** Slot index per committed section, so a claim index maps back to a slot. */
   const sections: number[] = [];
@@ -165,7 +165,7 @@ export function lampBuilder(collision: CollisionWorld, claims: GroundClaims, out
     const others = placed().filter((_, i) => i !== exclude);
     let refused: { blockers: readonly string[]; claim: Claim } | null = null;
     for (const [x, z] of slotCandidates(slot)) {
-      if (!lampFits(x, z, others, collision)) continue;
+      if (!lampFits(x, z, others, physics)) continue;
       const claim = probe(x, z);
       const blockers = claims.blockers('lamps', [claim]).map((b) => b.feature);
       if (blockers.length > 0 || keepClearOf.some((other) => shapesOverlap(claim.shape, other.shape))) {
@@ -239,7 +239,7 @@ function lampFits(
   x: number,
   z: number,
   placed: readonly (readonly [number, number])[],
-  collision: CollisionWorld,
+  physics: Physics,
 ): boolean {
   // **Out of the park's own front doorway** (issue #481). Asking
   // `entrance/layout.ts`, which is the one owner of where the way in is — the
@@ -309,7 +309,7 @@ function lampFits(
   // And clear of everything already built, as tall as the lamp. Asking the
   // physics world is the honest version of this: it knows where `Scenery`
   // actually put its walls and trunks, which no table here could.
-  if (!collision.physics.groundClear(x, z, LAMP_RADIUS + SOLID_CLEARANCE, LAMP_TOP)) return false;
+  if (!physics.groundClear(x, z, LAMP_RADIUS + SOLID_CLEARANCE, LAMP_TOP)) return false;
 
   return !placed.some(([px, pz]) => Math.hypot(x - px, z - pz) < LAMP_GAP);
 }

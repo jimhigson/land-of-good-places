@@ -2605,13 +2605,13 @@ const railRaceExitFitsTheParty: Invariant = (facts) => {
   const exit = facts.exits.find((node) => node.id === 'exit-railRace');
   if (!exit) return [`the built path graph has no 'exit-railRace' node`];
 
-  const collision = facts.world.collision;
+  const physics = facts.world.physics;
   // The player is set down first and keeps her spot — exactly `arrive()`'s
   // order, which is what makes "nobody appears on top of her" true — by the
   // game's own put-down rule, with the exit `RailRace.arrive()` hands it.
   const player = facts.putDownPlayer({ x: exit.x, y: terrainHeight(exit.x, exit.z), z: exit.z, facing: 0 });
   const rivals = facts.world.railRace.laneCount - 1;
-  const spots = resolveDismountGroup(collision, player.x, player.z, PLAYER_RADIUS, rivals, [
+  const spots = resolveDismountGroup(physics, player.x, player.z, PLAYER_RADIUS, rivals, [
     { x: player.x, z: player.z, radius: PLAYER_RADIUS },
   ]);
 
@@ -4104,10 +4104,9 @@ const DROPPER_RAIL_TOLERANCE = 0.25;
  *    two-and-a-half times life size to anyone who walked or flew past. A park
  *    that has just been built is a park at rest, so at rest is what this asserts.
  *
- * 4. **Only the walk-past ring is solid.** Its trestle legs are registered as
- *    collision circles; the race ring's are not. `CollisionWorld` cannot
- *    un-register a collider, so a race ring that ever registered one would leave
- *    an invisible solid post standing in the park for the rest of the session —
+ * 4. **Only the walk-past ring is solid.** Its trestle legs are made solid; the
+ *    race ring's are not. A race ring that ever made one would leave an
+ *    invisible solid post standing in the park for the rest of the session —
  *    the classic "walked into a rail that is not drawn" bug. Checked by asking
  *    the real collision world what is at each measured leg position.
  */
@@ -7084,8 +7083,8 @@ const railwayClearanceCoversTheTrainAndItsRiders: Invariant = (facts) => {
   //
   // The ground reference is the *route's own* Y at the crossing — the same
   // "ground under the track" `check-park.mts`'s invariant 2 calls `hit.rail`
-  // — never `WalkSurfaces.sample`. A station platform is a `MovingPlatform`
-  // too, and `sample`'s "highest surface within a step" rule happily answers
+  // — never the ground sampler. A station platform is a solid too, and the
+  // sampler's "highest surface within a step" rule happily answers
   // with a *platform's* height for a crossing that merely stands near one:
   // measured live, a crossing 3.6 m from a station read 0.58 m of phantom
   // extra ground, understating real clearance by exactly that much (issue
@@ -7988,15 +7987,10 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
     //    `PLAYER_MAX_SPEED × PLAYER_SPRINT_MULTIPLIER × MAX_FRAME_DELTA` =
     //    {@link PLAYER_LONGEST_STEP}, 0.925 m. Sampling at 0.5 m measured a
     //    climb she never makes in one piece and reported 54% of the real one.
-    // 2. **`BUILDING_STEP_UP` alone was not the budget, once.** `Player.update`
-    //    used to pass `this.position.y` — *last* frame's damped, lagging height
-    //    — into the ground sample, and `WalkSurfaces.sample` rejects any
-    //    surface above `that + BUILDING_STEP_UP`. Climbing steadily the damp
-    //    never caught up, so a third of the allowance went on a smoothing
-    //    filter and the real ceiling was `BUILDING_STEP_UP / 1.309` = 0.474 m.
-    //    **#358 deleted that model** — the sample now rides the collision
-    //    sub-steps and is asked from the surface she is standing on — and
-    //    {@link SPRINT_LOCAL_GRADE_CEILING} is what replaced it here (#636).
+    // 2. **`BUILDING_STEP_UP` over one frame's run is the budget.** Her body
+    //    steps from the floor she is standing on, so the climb one frame may make
+    //    is `BUILDING_STEP_UP`, over at most `PLAYER_LONGEST_STEP` of plan:
+    //    {@link SPRINT_LOCAL_GRADE_CEILING} (#636).
     //
     // A too-steep ramp is not hypothetical: browser QA of PR #352 fell through
     // on 6 of 32 sprinted runs, `bridge-262.0` 4 times out of 4 in one
@@ -8049,17 +8043,12 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
     //
     // ### What this does NOT cover, and says so on every run
     //
-    // `WalkSurfaces.sample`'s ceiling used to be literally world-`y`
-    // (`y + BUILDING_STEP_UP`), so the physics spent the planet's fall over a
-    // sub-step as well as the ramp's rise, and this clause guarded a frame the
-    // sampler did not use (#643). **It is radial now** — `stepCeilingAt` — and
-    // `Player` carries its reference at her own radius between sub-steps, so
-    // the reach spends exactly the local rise this clause measures.
-    // `scripts/measure-walk-reach.mts` shows it: on this park 0 honest climbs
-    // refused (584 before); the carried reference is what stops a 0.5 local
-    // ramp at r = 140 dropping her.
+    // Her step is radial: her body rises along her own up, so the reach spends
+    // exactly the local rise this clause measures (#643), not the planet's own
+    // fall over a stride as well. `scripts/measure-walk-reach.mts` shows it.
     // The worst world-`y` figure is still printed beside the local one, as the
-    // number that *used* to decide a fall, so a regression to it is visible.
+    // number a world-`y` reach would have decided a fall by, so a regression to
+    // it is visible.
     //
     // **What this still does NOT cover**: locomotion is in plan, so a stride's
     // ground run is its plan length over `cos θ − g·sin θ` climbing towards the
@@ -8315,14 +8304,10 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         heights.push(h);
         points.push(new Vector3(x, h, z));
         // **How far she would actually drop if she lost this surface.**
-        // `WalkSurfaces.sample` starts from the terrain and only ever raises
-        // its answer with decks, ramps and platforms — the terrain itself is
-        // never filtered against the ceiling. So losing the deck does not put
-        // her inside the scenery; it puts her on the ground beneath it. Near a
-        // ramp foot the deck lies *on* that ground, so losing it is a
-        // no-op — which is why the exposure below is part of the question and
-        // not a let-off. Sampled with an absurdly low reference so every
-        // built surface is rejected and bare terrain is what comes back.
+        // Losing the deck does not put her inside the scenery; it puts her on
+        // the bare terrain beneath it. Near a ramp foot the deck lies *on* that
+        // ground, so losing it is a no-op — which is why the exposure below is
+        // part of the question and not a let-off.
         //
         // **Still a world-`y` difference, deliberately, and it is the strict
         // side of the error** (#636 left this one alone on purpose). At the
@@ -8406,9 +8391,9 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
             `${worstWorld.toFixed(3)}, and flat grass at r=140 reads 1.140 that way with ` +
             `nothing built on it at all). ` +
             `One clamped frame (${MAX_FRAME_DELTA.toFixed(4)} s) carries her ` +
-            `${PLAYER_LONGEST_STEP.toFixed(3)} m, and WalkSurfaces.sample reaches ` +
-            `BUILDING_STEP_UP (${BUILDING_STEP_UP.toFixed(2)} m) above the surface she is ` +
-            `standing on — so the steepest she can run up and still be sampled is ` +
+            `${PLAYER_LONGEST_STEP.toFixed(3)} m, and her body steps up ` +
+            `BUILDING_STEP_UP (${BUILDING_STEP_UP.toFixed(2)} m) from the surface she is ` +
+            `standing on — so the steepest she can run up and keep her footing is ` +
             `BUILDING_STEP_UP / PLAYER_LONGEST_STEP = ` +
             `${SPRINT_LOCAL_GRADE_CEILING.toFixed(3)} (SPRINT_LOCAL_GRADE_CEILING), and ` +
             `this one needs ${worstGrade.toFixed(3)}. The deck stands ` +
@@ -8436,8 +8421,8 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
           : `; worst LOCAL grade ${seenWorstLocal.toFixed(3)} against ceiling ` +
             `${SPRINT_LOCAL_GRADE_CEILING.toFixed(3)}. Steepest world-y grade over the ` +
             `same strides was ${seenWorstWorld.toFixed(3)} — NOT asserted on, and not a ` +
-            `grade: it is the ramp plus the dome. WalkSurfaces.sample's reach is radial ` +
-            `since #643 (stepCeilingAt), so this figure no longer decides a fall; it is ` +
+            `grade: it is the ramp plus the dome. her step is radial ` +
+            `since #643, so this figure no longer decides a fall; it is ` +
             `printed so a reach that regressed to world-y would be seen.\n`),
     );
   }

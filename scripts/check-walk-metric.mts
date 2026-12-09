@@ -48,7 +48,7 @@
  * Run: `pnpm run check:walk-metric`
  */
 import { Vector3 } from 'three';
-import { CollisionWorld } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import { GARDEN_PLAY_BOUNDARY, edgeRadiusAt, type ParkBoundary } from '../src/world/boundary.ts';
 import { Geo } from '../src/world/geo/Geo.ts';
 import { dropToGround } from '../src/world/geo/ground.ts';
@@ -89,15 +89,14 @@ function walkRun(startX: number, startZ: number, dirX: number, dirZ: number, bou
   intended: number;
   minEdge: number;
 } {
-  const collision = new CollisionWorld();
-  collision.setPlayBounds(bounds);
+  const physics = new Physics();
   // The strip she walks, and a margin: the settle and the measure together are
   // under 15 m at walking speed.
   const reach = 25;
   const endX = startX + dirX * reach;
   const endZ = startZ + dirZ * reach;
-  layTerrainGround(collision, Math.min(startX, endX) - 3, Math.max(startX, endX) + 3, Math.min(startZ, endZ) - 3, Math.max(startZ, endZ) + 3, 0.25);
-  const player = new RealPlayer(collision, startX, startZ);
+  layTerrainGround(physics, Math.min(startX, endX) - 3, Math.max(startX, endX) + 3, Math.min(startZ, endZ) - 3, Math.max(startZ, endZ) + 3, 0.25);
+  const player = new RealPlayer(physics, startX, startZ);
 
   for (let f = 0; f < SETTLE_FRAMES; f += 1) player.step(DT, dirX, dirZ, false);
 

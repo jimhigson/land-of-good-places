@@ -29,7 +29,7 @@ import { RAIL_RACE_FEATURE } from './railRace/feature';
  * feature, so it is constructed after the phase's colliders exist, as before.
  */
 
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import type { GroundClaims, FeatureContribution } from '../boot/groundClaims';
 import type { CoasterRoute } from './coaster/route';
 import type { BushDecision, SceneryDecisions, TreeDecision, WallRun } from './Scenery';
@@ -110,7 +110,7 @@ export function worldPhaseFrom(decisions: WorldDecisions, railRace: RailRace): W
  */
 function hydrateWorldPhase(
   decisions: WorldDecisions,
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   booths: BoothRelocator,
 ): WorldPhase {
@@ -124,7 +124,7 @@ function hydrateWorldPhase(
   for (const { feature, sections } of decisions.claims) {
     for (const [section, contribution] of sections) claims.commitSection(feature, section, contribution);
   }
-  const railRace = new RailRace(collision, claims, trestleSpotsFromDecisions(decisions.trestles));
+  const railRace = new RailRace(physics, claims, trestleSpotsFromDecisions(decisions.trestles));
   return worldPhaseFrom(decisions, railRace);
 }
 
@@ -137,14 +137,14 @@ function hydrateWorldPhase(
  * booths it has already built.
  */
 export function decideWorldPhase(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   cruiserRoute: CoasterRoute | null,
   booths: BoothRelocator,
 ): WorldPhase {
   const file = offeredParkFile();
-  if (file) return hydrateWorldPhase(readWorld(file.features.world), collision, claims, booths);
+  if (file) return hydrateWorldPhase(readWorld(file.features.world), physics, claims, booths);
   const solver = parkSolver();
   if (!solver) throw new ParkUnavailable(PARK_SEED_ASKED, parkFileMissingReason() ?? 'no park file was loaded');
-  return solver.worldPhase(collision, claims, cruiserRoute, booths);
+  return solver.worldPhase(physics, claims, cruiserRoute, booths);
 }

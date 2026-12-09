@@ -4,7 +4,7 @@ import { RideCamera } from '../../core/RideCamera';
 import { VIEWMODEL_LAYER } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player, RideHolder } from '../../entities/Player';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { liftFromGround, terrainHeight, tiltToSphere } from '../terrain';
 import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
@@ -276,7 +276,7 @@ export class FerrisWheelRide implements GameSystem {
      * put-down rule asks her own collision world). Kept in the signature so the
      * wheel is still built the way every ride is.
      */
-    _collision: CollisionWorld,
+    _collision: Physics,
     world: FerrisWorldHooks,
   ) {
     this.world = world;

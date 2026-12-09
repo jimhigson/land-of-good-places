@@ -127,7 +127,7 @@ import { PALETTE } from '../src/core/palette.ts';
 import { Box3, DoubleSide, Group, Matrix4, Mesh, Object3D, Raycaster } from 'three';
 import { placeRaceCart, seatRaceRider, type CartHeading } from '../src/world/railRace/seat.ts';
 import { Player } from '../src/entities/Player.ts';
-import { CollisionWorld } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { InputSystem } from '../src/core/input/index.ts';
@@ -529,7 +529,7 @@ say('');
   // this page is read off the model *after* `Player.update` has finished with
   // it. A check that cannot see the player's own pipeline cannot see the player's
   // own bugs, however faithfully it calls the ride's functions.
-  const player = new Player(new CollisionWorld(), new IsoCamera(), new Vector3());
+  const player = new Player(new Physics(), new IsoCamera(), new Vector3());
   // `RailRace.requestBoard()`, in order.
   player.beginRide();
   player.model.root.scale.setScalar(RIDE_SCALE);
@@ -1244,7 +1244,7 @@ function faceView(width: number, height: number, sadness: number): FaceView {
   // so she leans with the ring exactly as the game draws her. This used to be a
   // bare kid stood straight up world `+Y` with a plain yaw, which is a rider the
   // game stopped drawing when the ring was leant onto the sphere.
-  const player = new Player(new CollisionWorld(), new IsoCamera(), new Vector3());
+  const player = new Player(new Physics(), new IsoCamera(), new Vector3());
   player.beginRide();
   player.model.root.scale.setScalar(RIDE_SCALE);
   const cart = new Group();
@@ -1826,7 +1826,7 @@ require(
   const CART_ON_RAILS_DEGREES = 1;
   const lapCart = new Group();
   const lapHeading: CartHeading = { yaw: 0, pitch: 0 };
-  const lapRider = new Player(new CollisionWorld(), new IsoCamera(), new Vector3());
+  const lapRider = new Player(new Physics(), new IsoCamera(), new Vector3());
   lapRider.beginRide();
   const riderUp = new Vector3();
   const cartUp = new Vector3();

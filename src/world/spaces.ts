@@ -26,10 +26,9 @@
  * failure, and it is the reason this file was written a week early.
  *
  * **This module is a leaf on purpose** — `core/constants` and `building/floors`
- * and nothing else — because `spaceAt` is what the step-reach rule
- * (`building/stepReach.ts`) asks to tell indoors from outdoors, and that rule is
- * what `NavGrid` walks, and `parkLayout.ts` floods a `NavGrid` while it is still
- * solving the park. The origins a save is written against need the castle's
+ * and nothing else — because `spaceAt` is what tells indoors from
+ * outdoors for everything that measures a step along up, `NavGrid` among them,
+ * and `parkLayout.ts` floods a `NavGrid` while it is still solving the park. The origins a save is written against need the castle's
  * placed height, which needs the solved layout, so they live in
  * `spaceOrigins.ts`; had they stayed here the layout would have imported the
  * castle which imports the layout, and `PARK_LAYOUT` was read before it
@@ -195,7 +194,7 @@ const GARDEN_CERTAIN_SQ = (() => {
  *
  * Position alone answering the question is the load-bearing choice both the
  * original interior offset and Decision 3 made: no mode flag threads through
- * `CollisionWorld` or `WalkSurfaces`, and nothing has to be told when the
+ * the physics world, and nothing has to be told when the
  * player changes rooms.
  */
 export function spaceAt(x: number, z: number): SpaceId {

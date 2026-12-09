@@ -83,7 +83,7 @@
  *     shut secret shelf stops at the lintel, at every height, and with the
  *     shelf's colliders out a walker passes under it.
  *  6. LANDING — her feet, asked the way `Player` asks them
- *     (`world/standing.ts`), find every solid's top under them everywhere
+ *     (`CharacterBody`), find every solid's top under them everywhere
  *     across its drawn footprint (the chairs, the desk, the bins, the
  *     cushions, the lamps); the control: just outside the footprint, the
  *     floor.
@@ -190,6 +190,7 @@
 import './headless-canvas.mjs';
 import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
+import { groundNear } from '../src/world/building/ground.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
 import { LIBRARY_DEN_LANTERN_NODES, LIBRARY_DEN_ROOM_NODES, libraryDenPart } from '../src/art/models/libraryDenKit.ts';
@@ -751,7 +752,6 @@ console.log('CONTROL — the fill instrument:');
 saveFlags.markArrived();
 const { world, scene, camera } = quietly(() => buildHeadlessPark());
 const library = world.library;
-const collision = world.collision;
 const physics = world.physics;
 // Every solid the park made, built, so the first question asks the world as it stands.
 physics.flush();
@@ -2587,10 +2587,10 @@ const lowShot = (player: Player): Vector3 => {
 };
 
 const child: RealChild = (() => {
-  const player = quietly(() => new Player(world.collision, camera, new Vector3(OX + LIBRARY_ARRIVAL.x, LIBRARY_FLOOR_Y, OZ + LIBRARY_ARRIVAL.z)));
+  const player = quietly(() => new Player(world.physics, camera, new Vector3(OX + LIBRARY_ARRIVAL.x, LIBRARY_FLOOR_Y, OZ + LIBRARY_ARRIVAL.z)));
   scene.add(player.group);
   quietly(() => world.attachPlayer(player));
-  storyCamera = new StoryCamera(library, world.collision, camera, player);
+  storyCamera = new StoryCamera(library, world.physics, camera, player);
   const input = new InputSystem();
   const context = { dt: CHILD_DT, elapsed: 0, input, playerPosition: player.position, cameraForward: camera.forward, frame: 0 };
   const extra: { update(frame: FrameContext): void }[] = [];
@@ -5115,7 +5115,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   // follows the play bounds into the reading room. Each is asked a question
   // every frame of the story, as a route plan would ask it, so every collider
   // the story moves is met by every lattice that would see it.
-  const sampleGround = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+  const sampleGround = (x: number, z: number, y: number): number => groundNear(world.physics, x, z, y);
   const navProbes = [
     new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors),
     herLattice(),
