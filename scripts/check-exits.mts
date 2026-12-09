@@ -842,6 +842,10 @@ function around(physics: Physics, feet: { readonly x: number; readonly y: number
   );
   return names.length > 0 ? [...new Set(names)].join(', ') : 'nothing';
 }
+// `standsClear` inflates what it is asked by a skin, so INSIDE (her less two skins)
+// is probed at her less ONE skin: `around` must name what that probe sees, at
+// `-SKIN`. Named at `-2 * SKIN` it saw a smaller body and said "in nothing" for
+// every solid 1-2 skins deep (8 Dec: 9 of 20 "inside something" walks).
 function insideAnything(physics: Physics, feet: { readonly x: number; readonly y: number; readonly z: number }): boolean {
   upFor(feet.x, feet.y, feet.z, _insideUp);
   const lift = 2 * SKIN;
@@ -876,7 +880,7 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         const feet = body.feet;
         if (insideAnything(physics, feet)) {
           inside += 1;
-          firstInside ||= `(${feet.x.toFixed(2)}, ${feet.y.toFixed(2)}, ${feet.z.toFixed(2)}) heading ${k * 45}°${jumping ? ', jumping' : ''}, in ${around(physics, feet, -2 * SKIN, body)}`;
+          firstInside ||= `(${feet.x.toFixed(2)}, ${feet.y.toFixed(2)}, ${feet.z.toFixed(2)}) heading ${k * 45}°${jumping ? ', jumping' : ''}, in ${around(physics, feet, -SKIN, body)}`;
         }
       }
     }
