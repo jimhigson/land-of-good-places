@@ -220,11 +220,11 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  * - `put-down-in-train` (park): her put-down from a ride asked as a plain
  *   placement, nowhere else — clause 13 must find a put-down leaving her inside
  *   the train.
- * - `soft-canopy` (park): the low canopy of clause 13's hop on her collision
- *   groups' wrong side, so her head goes into it — clause 13's hop must find
- *   her head through it.
- * - `low-canopy` (park): a slab under every station canopy, 2.5 m over its
- *   platform — clause 13 must find a hat through it.
+ * - `soft-canopy` (park): the low canopy of clause 13's hop switched off as
+ *   she starts to hop, so her head goes through where it was — clause 13's hop
+ *   must find her head through it.
+ * - `low-canopy` (park): every station canopy built 1.2 m lower — clause 13
+ *   must find a hat through it.
  * - `shove-throws` (park): the crowd's shove fifteen times as strong — clause
  *   13's shove onto a station's bench must find her thrown clear.
  */
@@ -3013,18 +3013,21 @@ if (inPart('park')) {
   // --- under a station's canopy: everything she wears fits, and hopping she hops ---
   {
     const canopies = ofKind('station canopy').map((c) => c.collider!);
+    const _upHat = new Vector3();
     if (PROVE === 'low-canopy') {
-      // A slab under every station canopy, 2.5 m over its platform.
-      for (const canopy of [...canopies]) {
-        const e = extentOf(canopy);
-        const deck = floorAt(e.x, e.z, e.minY - 0.05);
-        const lift = altitudeAt(e.x, deck, e.z) - altitudeAt(e.x, floorOfSpace(e.x, e.z), e.z) + 2.5;
-        addBlock('proof: a slab under the canopy', e.x, e.z, (e.maxX - e.minX) / 2, (e.maxZ - e.minZ) / 2, lift, lift + 0.1);
+      // Every station canopy 1.2 m lower along up than it was built — a roof derived 1.2 m too low for the
+      // tallest hat. (It was "a slab under every canopy, 2.5 m over the platform": the clause looks down from
+      // the canopy to what is under it, so the slab became "what is under it", her feet were sought on top
+      // of the slab, no body stood clear there, and the proof stayed green over a hat through a roof.)
+      for (const canopy of canopies) {
+        const t = canopy.translation();
+        upFor(t.x, t.y, t.z, _upHat);
+        canopy.setTranslation({ x: t.x - _upHat.x * 1.2, y: t.y - _upHat.y * 1.2, z: t.z - _upHat.z * 1.2 });
       }
+      physics.stepWorld();
     }
     const hatsThrough: string[] = [];
     const hatSamples = { platform: 0, top: 0, tightest: Infinity, tightestOnTop: Infinity, onTrain: 0 };
-    const _upHat = new Vector3();
     for (const canopy of canopies) {
       const e = extentOf(canopy);
       for (let x = e.minX; x <= e.maxX; x += 0.2) {
@@ -3067,10 +3070,13 @@ if (inPart('park')) {
     // gate — this check's own, for the stations' are tall enough now for
     // every hat.
     const low = clearPatch(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z - 4, 2, 20, theParkRun.inSpace);
-    const lowCanopy = low ? addBlock("check:solids' own canopy 0.07 m over her head", low.x, low.z, 1.5, 1.5, KID_HEIGHT + 0.07, KID_HEIGHT + 0.27, 0, PROVE === 'soft-canopy' ? SLIDER_GROUPS : undefined) : null;
+    const lowCanopy = low ? addBlock("check:solids' own canopy 0.07 m over her head", low.x, low.z, 1.5, 1.5, KID_HEIGHT + 0.07, KID_HEIGHT + 0.27) : null;
     const hopUnder: { name: string; collider: Collider }[] = [...canopies.map((c) => ({ name: `the station canopy at (${extentOf(c).x.toFixed(1)}, ${extentOf(c).z.toFixed(1)})`, collider: c })), ...(lowCanopy ? [{ name: "a canopy 0.07 m over her head by the gate (this check's own)", collider: lowCanopy }] : [])];
     const hops: string[] = [];
     let askedHere = 0;
+    // Her line in her backpack: pets are solid to her (#891), and a pet at her feet is a thing she lands on
+    // and is shoved by — this asks what the CANOPY does to her hop.
+    herLineOut(false);
     for (const { name, collider } of hopUnder) {
       const e = extentOf(collider);
       // The lowest room over her under it, where her body stands clear and it caps her jump.
@@ -3079,7 +3085,17 @@ if (inPart('park')) {
         for (let z = e.minZ; z <= e.maxZ; z += 0.2) {
           const roof = physics.groundBelow(x, e.maxY + 1, z, e.maxY - e.minY + 2);
           if (!roof || roof.collider !== collider) continue;
-          const feet = physics.floorBelow(HER, x, roof.y - 0.05 - KID_HEIGHT - 0.02, z, 6, { people: false });
+          // Where her feet can be under it: what is straight under the roof there, and her body let down onto it
+          // from 5 cm over (as the canopy clause above finds hers). It was dropped from "the roof's TOP less her
+          // height less 7 cm", which is the roof's underside only for a roof of no thickness: under the check's own
+          // slab (0.2 m thick, 0.07 m over her head) that started her body 0.23 m up, inside the slab, and under a
+          // roof the 0.16 m thick of a station's it started her within a skin of nothing she could stand on —
+          // `floorBelow` answers null for a body already touching or overlapping — so the clause found "nowhere
+          // under it" under every canopy and asked NOTHING (9 Dec 2026, seed 5).
+          upFor(x, roof.y, z, _upHat);
+          const below = physics.groundBelow(x, roof.y - _upHat.y * 0.02, z, 12, { exclude: collider });
+          if (!below) continue;
+          const feet = physics.floorBelow(HER, below.x, below.y + 0.05, below.z, 0.3, { people: false });
           if (!feet || !physics.standsClear(HER, feet.x, feet.y, feet.z, { people: false }) || train.onTheLine(feet.x, feet.y, feet.z, PLAYER_RADIUS)) continue;
           const on = standsOn(physics, feet).collider;
           if (on && isTrain(on)) continue;
@@ -3092,15 +3108,32 @@ if (inPart('park')) {
         continue;
       }
       askedHere += 1;
-      player.teleportTo(found.x, found.y, found.z);
+      // Put there raw, not through the put-down rule: the rule drops her body onto the floor from a step
+      // (0.62 m) above the exit, and a roof 0.05 m over her head is inside that body at the start — so the
+      // rule, rightly, will not stand her under it and moved her 1.46 m out (9 Dec 2026, seed 5: the check's
+      // own slab at (-0.55, 51.84), put down at (-0.67, 50.43), 1.0 m clear of it, and "hopping under a
+      // canopy" hopped in the open, 1.28 m up, her head 1.24 m "through" a roof 1 m away). The spot is one her
+      // body stands clear in (`standsClear`, above); this asks what the roof does to her jump.
+      player.position.set(found.x, found.y, found.z);
+      player.previousPosition.copy(player.position);
+      player.launch(0);
       play(1);
       const from = player.position.clone();
+      const underIt = Math.hypot(from.x - found.x, from.z - found.z);
+      if (underIt > 0.1) hops.push(`${name}: put at (${found.x.toFixed(2)}, ${found.z.toFixed(2)}) and found ${underIt.toFixed(2)} m from there after a second — not under it`);
       const hopping = { ...STILL_INPUT, justPressed: (key: string) => key === 'jump' && !player.isAirborne };
       let jumps = 0;
       let wasUp = false;
       let rose = 0;
       let inside = 0;
       const base = altitudeAt(from.x, from.y, from.z);
+      // `soft-canopy`: the roof gone as she starts to hop, so her head goes through where it was. (It was the
+      // roof on her collision groups' wrong side; her body's own casts ask every solid whatever its groups, so
+      // it still held her at 0.04 m and the proof stayed green over a roof that was not there.)
+      if (PROVE === 'soft-canopy') {
+        collider.setEnabled(false);
+        physics.stepWorld();
+      }
       play(8, hopping, 1 / 60, () => {
         if (player.isAirborne && !wasUp) jumps += 1;
         wasUp = player.isAirborne;
@@ -3117,6 +3150,7 @@ if (inPart('park')) {
       physics.remove(lowCanopy);
       physics.stepWorld();
     }
+    herLineOut(true);
     const bad = hops.filter((line) => !line.startsWith('ok: '));
     say(askedHere > 0 && lowCanopy !== null && bad.length === 0, `hopping under a canopy: under ${askedHere} canopies, a jump each time she lands for 8 s, capped by the canopy — she hops on, her head never through it, never inside anything — ${hops.map((line) => line.replace(/^ok: /, '')).join('; ') || 'NOWHERE ASKED'}`);
     awayWithHerLine();
@@ -3137,6 +3171,16 @@ if (inPart('park')) {
     let upShoves = 0;
     let worstShove = 0;
     let worstShoveAt = '';
+    // Her line in her backpack: the crowd's shove is `player.nudge` below, asked explicitly, and a pet
+    // formed up on the platform with her (solid since #891) stood in her way and under her feet — she
+    // 'stepped up' onto the kitten, was shoved 0.8 m off the platform and walked 13 m past the bench, so
+    // 1 of 2 walks 'never rose' (9 Dec 2026, seed 5; ground = 'companion: Little Kitten').
+    herLineOut(false);
+    // The train and the crowd out of the way, as for every clause before 8: this asks what the BENCH does
+    // to a child walking at it, and a train dwelling at the platform (it is wherever the clauses before this
+    // one left its clock) overhangs the deck with its eaves — no spot in front of the bench then holds her
+    // 2.12 m, so the clause walked nobody ("0 of 0 walks") on the day the hop clause above began to run.
+    crowdAndTrain(false);
     if (PROVE === 'low-step') setStep(herBody, 0.2);
     if (PROVE === 'shove-throws') {
       const nudge = player.nudge.bind(player);
@@ -3168,8 +3212,14 @@ if (inPart('park')) {
           const x = e.x + ux * r;
           const z = e.z + uz * r;
           if (!stop.covers(x, z)) continue;
+          // Where her body rests on the deck there, let down onto it from a hand over the drawn plate — not
+          // "the plate's height + 1 cm": the plate is the drawn deck's own sampler, and at Bluebell Halt it
+          // reads 1-2 mm under the collider's top, so a body stood 10 mm over it was 8 mm over the real
+          // deck, inside the 9 mm that `standsClear` asks, at every spot in front of that bench — "0 of 0
+          // walks" (9 Dec 2026, seed 5).
           const deck = stop.surfaceYAt(x, z);
-          if (physics.standsClear(HER, x, deck + 0.01, z, { people: false })) from = { x, y: deck, z };
+          const rest = physics.floorBelow(HER, x, deck + 0.1, z, 0.5, { people: false });
+          if (rest && physics.standsClear(HER, rest.x, rest.y, rest.z, { people: false })) from = { x: rest.x, y: rest.y, z: rest.z };
         }
         if (!from) continue;
         tried += 1;
@@ -3177,7 +3227,7 @@ if (inPart('park')) {
         play(0.5);
         let wasUp = false;
         let rise = -Infinity;
-        let shoved = false;
+        let shoves = 0;
         const shove = (where: string): void => {
           const bx = player.position.x;
           const bz = player.position.z;
@@ -3190,11 +3240,17 @@ if (inPart('park')) {
         };
         play(2.5, walkAlong(camera, -ux, -uz), 1 / 60, () => {
           rise = Math.max(rise, player.position.y - stop.surfaceYAt(player.position.x, player.position.z));
-          // Mid-step: on her feet within her own radius of the seat, short of it.
-          if (!shoved && !player.isAirborne && !upOn() && insideOf(physics, player.position, -0.05, herBody.collider, (c) => c === seat).length > 0) {
-            shoved = true;
+          // At the step: on her feet short of the seat and within 0.3 m of its face — three frames at her
+          // walking pace (0.09 m a frame). It was "within 5 cm", the frames her body spent against the seat
+          // while the old resolver stepped her; her body now steps up the frame it meets the seat and is
+          // never in or against it for one (the first shove of the walk: 0 of 10 walks had such a frame, "a
+          // walk never got there", 9 Dec 2026, seed 5). A shove on each of the first three such frames.
+          const axis = { x: player.position.x, y: player.position.y + 0.25, z: player.position.z };
+          const face = seat.projectPoint(axis, true).point;
+          if (shoves < 3 && !player.isAirborne && !upOn() && Math.hypot(face.x - axis.x, face.y - axis.y, face.z - axis.z) <= PLAYER_RADIUS + 0.3) {
+            shoves += 1;
             stepShoves += 1;
-            shove('mid-step, her body against the seat');
+            shove('at the step, her body within 0.3 m of the seat');
           }
           if (!upOn()) return false;
           upShoves += 1;
@@ -3213,10 +3269,12 @@ if (inPart('park')) {
       onBench.push(`the bench at (${e.x.toFixed(1)}, ${e.z.toFixed(1)}): ${stood} of ${tried} walks at its front from the platform stepped her up onto its seat and left her standing there${stood < tried && last ? ` — e.g. ${last}` : ''}`);
     }
     if (PROVE === 'low-step') setStep(herBody, BUILDING_STEP_UP);
+    crowdAndTrain(true);
+    herLineOut(true);
     say(seats.length > 0 && benchFails === 0, `up onto a station's bench: walking at it from the platform, she steps up onto its seat and stands there — ${onBench.join('; ') || 'NO BENCH FOUND'}`);
     say(
       stepShoves > 0 && upShoves > 0 && worstShove <= SHOVE + 0.01,
-      `shoved onto a station's bench: a ${SHOVE.toFixed(2)} m shove along its face ${stepShoves} times mid-step and ${upShoves} times just up on the seat — each moves her no more than the shove, at the most ${worstShove.toFixed(3)} m${worstShove > SHOVE + 0.01 ? ` at ${worstShoveAt}: thrown clear` : ''}${stepShoves === 0 || upShoves === 0 ? ' — A WALK NEVER GOT THERE, so this asked nothing of it' : ''}`,
+      `shoved onto a station's bench: a ${SHOVE.toFixed(2)} m shove along its face ${stepShoves} times at the step and ${upShoves} times just up on the seat — each moves her no more than the shove, at the most ${worstShove.toFixed(3)} m${worstShove > SHOVE + 0.01 ? ` at ${worstShoveAt}: thrown clear` : ''}${stepShoves === 0 || upShoves === 0 ? ' — A WALK NEVER GOT THERE, so this asked nothing of it' : ''}`,
     );
     awayWithHerLine();
   }

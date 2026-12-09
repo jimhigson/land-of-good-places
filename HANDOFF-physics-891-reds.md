@@ -32,5 +32,20 @@ says is outdoors-only: counter plank y -5.751 over floor y -6.791 read 0.279/0.2
 "step" and "stopped her dead" (6 faces). Fixed: `altitudeAt` in check-solids is `y` indoors (isOutdoors). After: 0 counter faces;
 control SOLIDS_PROVE=low-step on the mall still stops her at 6 deck-bench faces 0.44 m. The plank's 0.096 m overhang is drawn.
 
+## Item 3 - station canopy (REAL, fixed; VISIBLE: awning 0.41 m taller)
+She stands on the bench BACK (seat 0.47 + a 0.41 step = 0.88 m), 2.73 m under a roof derived from the seat, at both stations
+(hat 2.97 m). `CANOPY_HEIGHT` now derives from `BENCH_STAND_TOP` = back top: 3.75 -> 4.16 m over the deck; least room 3.14 m
+(176 platform + 7 bench places, 4 canopies). Roof tilt actually lowers it over the bench side (comment says towards the track).
+Red: `SOLIDS_PROVE=low-canopy` (restated: canopies built 1.2 m low; the old slab proof could never go red - the clause sees the
+slab as 'what is under the roof') -> 2.86 m of room, red. Same work found (all park part, `SOLIDS_SKIP_CENSUS=1`, 2 min):
+- hop under canopy was NOWHERE ASKED: the drop started from the roof's TOP (own slab 0.2 m thick -> inside the slab) and
+  teleportTo's put-down refuses a roof < head + 0.62 m (rule drops her from a step up) so she was put 1.46 m out. Now raw
+  placement + under-the-roof feet. Green: 237 hops rising 0.04 m. Red: soft-canopy (restated: roof switched off) 1.28 m, head 1.24 m through.
+- bench 'up onto': pets stowed (a kitten on the platform she 'stepped up' onto), train/crowd out, rest-based stand search
+  (platform plate 1-2 mm under the collider at Bluebell Halt). 5 of 5 at both benches; red: low-step 0 of 5.
+- bench shove 'mid-step' had no frame (her step is one frame now): shoves at the first 3 frames within 0.3 m of the face.
+  Red: shove-throws 0.600 m thrown clear.
+- Still red in park part (not touched): train clauses at 15, 35, 36 (train 1.06 m short of her on the line; standing/jumping on it).
+
 ## State
 - 97329649 rule (e); altitude fix (next commit).
