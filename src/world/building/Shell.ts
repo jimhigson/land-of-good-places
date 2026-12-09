@@ -806,10 +806,11 @@ export const ROOF_GUARD_SOLID = 'castle roof guard (not drawn)';
  *   from there rises `JUMP_SPEED² / 2·GRAVITY` (1.28 m, `Player`'s
  *   `JUMP_APEX_HEIGHT`) more: 1.90 m, over the merlons' 1.60 m tops.
  * - **A bounce.** The trampoline's pad launches her at up to
- *   {@link TRAMPOLINE_MAX_LAUNCH} from {@link TRAMPOLINE_SURFACE_HEIGHT}: 8.82 m
- *   — measured, from the pad, at a sprint over the +X, +Z and −X rims
- *   (`check:benches`): at 13 m/s she flew over the battlement and off the
- *   castle, at 17 m/s 7.2 m over it.
+ *   {@link TRAMPOLINE_MAX_LAUNCH} from {@link TRAMPOLINE_SURFACE_HEIGHT}: 8.82 m.
+ *   Measured with no guard (`check:benches`' control, from the pad at a sprint,
+ *   seed 5): a 13 m/s bounce crossed the rim 1.5–1.9 m up, over the merlons'
+ *   1.60 m, and a 17 m/s one 7.2 m up — both off the castle; 10 of its 48
+ *   flights leave.
  *
  * The bounce binds. The guard (below) must stand over the higher of the two.
  */

@@ -27,7 +27,7 @@ const COMBO_WINDOW = 2.6;
  * **How high the springy surface is over the floor it stands on**, metres: the
  * drawn pad's top (its 0.16 m slab centred at 0.24). The one owner of the
  * number — {@link Trampoline.surfaceY} stands on it, and the roof garden's
- * guard over the battlements (`Shell.ts`'s {@link ROOF_GUARD_TOP}) is as tall
+ * guard over the battlements (`Shell.ts`'s `ROOF_GUARD_TOP`) is as tall
  * as a launch from it reaches.
  */
 export const TRAMPOLINE_SURFACE_HEIGHT = 0.32;

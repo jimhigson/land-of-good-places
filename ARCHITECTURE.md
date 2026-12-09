@@ -378,6 +378,35 @@ its collider looks completely correct in code review, on screen and in a
 screenshot. It shows up when somebody walks through the wall. See CLAUDE.md,
 "Anything that looks solid must be solid".
 
+### Invisible blockers
+
+A solid nobody draws is the exception to "the collider is the drawing"
+(`physics.solid`). It is made with `physics.addStatic(desc, what)` and **named
+`… (not drawn)`**, which is how the censuses (`scripts/physics/castle.mts`,
+`check:solids`) tell it from a drawing. **They are kept few, and this is the
+list**: a new one goes in this table in the same commit, with the ruling or the
+measurement that justified it, and a check that proves it holds with a control
+(the solid taken out, and the check going red).
+
+| solid | where | why it exists |
+|---|---|---|
+| `park edge (not drawn)` | `world/Garden.ts`, `PARK_EDGE_SOLID` | Holds her in on the edge line all the way round, from under the ground to 30 m. The drawn wall alone left the entrance arch and the places where the railway fence is a stair onto its top (`scripts/physics/edge-walks.mts`). |
+| `castle roof guard (not drawn)` | `world/building/Shell.ts`, `addRoofGuard` | A wall over the roof garden's battlement, from the merlons' tops (1.60 m) up to a step over the highest her feet can reach from anything up there (`ROOF_GUARD_TOP`, 9.44 m: the trampoline's full bounce binds, a plain jump from the 0.55 m kerb needs only 2.5 m). **Jim, 9 December 2026** (ruling as relayed to the engineer), of the kerb standing beside the merlons, from which a jump landed on their tops and then off the castle — there is no ground under the roof garden: *an invisible wall above the battlements*, not raising them and not moving the kerb. Proof: `check:benches`, the rampart clauses (jumping, and bounces off the trampoline), each with its control run with the guard taken out. |
+| `castle lobby back wall (not drawn)` | `world/building/Building.ts`, `addLobbyBackWall` | Stops her 1.8 m into the facade's lobby while the door has not yet taken her anywhere (`refuseDoor`, `SpaceManager.holdOff`). |
+| `arcade room wall (south, not drawn)`, `(east, not drawn)` | `world/arcade/room.ts` | The two walls on the camera's side, left out of the bake so the room can be seen. |
+| `reptile forecourt edge (not drawn)` | `world/reptileHouse/shell.ts` | A 4 m ring round the forecourt lawn on a park with no plot for the house: over a jump's apex and a step, so no jump clears it. |
+
+**Not a blocker, though it is named like one:** `railway corridor (not drawn)`
+(`world/closures.ts`, from `train/fence.ts`) is a *sensor*. It closes the line
+for the router and the planner, never for her.
+
+**An invisible blocker must not cost her a place to stand.** It stands where
+nothing she is meant to reach is: the roof guard is *over* the merlons, so
+nothing below 1.60 m changes, and it steps round the slide's and the lift's
+doorways exactly as the parapet does. Measured on seed 5 over a 0.25 m grid of
+the roof plate: 68 of 25 576 cells differ with the guard in, every one of them
+beyond the merlons' inner face (off the roof), none on it.
+
 ### Textures
 
 `core/textures.ts` generates and caches canvas textures by key. Authored image
