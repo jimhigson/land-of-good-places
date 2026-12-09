@@ -59,7 +59,7 @@ committed changes (it popped someone else's old stash into check-solids.mts: res
   #602. Still red (REAL, layout, not fixed): bunny bed 0 stays 3.28 m short at 130 AND 600 frames; bunny bed 2 1.37 m; RiPika in #602 0.84 m from its run-up. The run-up is
   halfway between two pet beds: pitch 2.32 - rim leaves a 0.44 m gap (`petBedFit`: pitch = bolster + 2 * PARADE_MEMBER_RADIUS 0.22) for pets whose SOLID radius is 0.45 (mouse) .. 0.64
   (puff) .. 0.86 (snakes) (`ParadeMember.bodyRadius`). Fix = pitch += 2 * the widest walker's body radius (or a run-up beside the bed): changes #582's bed capacity -> Jim's call.
-- (e2833e8f, 438b8a8e). Full run at e2833e8f (partition 6.7): 14 -> 4 problems (3 pet-bed + suite probe 31), probe 33 ocean 0 trapped. The run at 438b8a8e (6.625): see report.
+- (e2833e8f, 438b8a8e). Full run at e2833e8f (partition 6.7): 14 -> 4 problems (3 pet-bed + suite probe 31), probe 33 ocean 0 trapped. The run at 438b8a8e (6.625): the same 4 problems, probe 33 ocean 0 trapped (749 of 2668 tries ended off the floor that walks out, none trapped).
 
 ## Item 6 - the rest
 - check:doorframes: Reptile House 4 problems FIXED (a post march started inside the OTHER post: 0.6 m posts; starts inside a solid are not counted; control still 0.031 m
