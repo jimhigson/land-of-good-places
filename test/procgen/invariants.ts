@@ -6656,8 +6656,8 @@ const RIDER_HEIGHT = 2.12;
  * generator's own target would report a clip half a metre before there is one,
  * and the temptation would then be to loosen the wrong number.
  */
-/** How far the ground height the slide's landing claims may be from where her body, dropped there, rests, metres: a skin (0.01 m) and a hair of the pit floor's slope. */
-const SLIDE_LANDING_FLOOR_TOLERANCE = 0.03;
+/** How far the ground height the slide's landing claims may be from the floor a ray finds there, metres: float32 and a trimesh's interpolation, a centimetre — not the half metre of the pit's depth. */
+const SLIDE_LANDING_FLOOR_TOLERANCE = 0.01;
 
 const theSlideRiderLandsInTheBalls: Invariant = (facts) => {
   const complaints: string[] = [];
@@ -6683,25 +6683,25 @@ const theSlideRiderLandsInTheBalls: Invariant = (facts) => {
     ];
   }
 
-  // 0. **The ground height is the floor she lands on.** Every clause below is
+  // 0. **The ground height is the floor under her.** Every clause below is
   //    measured from `landing.groundY`, and it was only ever read back from the
   //    same ray that produced it, so a ground height off by the pit's whole
   //    depth (the terrain's, not the ball pit floor's) passed: 0.518 m wrong
-  //    and still green. Her body is dropped onto the floor there (a hand over
-  //    the height claimed, `Physics.floorBelow`, the controller's own landing)
-  //    and must come to rest where the height says, to a skin and a hair of
-  //    slope — {@link SLIDE_LANDING_FLOOR_TOLERANCE}.
-  const physics = facts.world.physics;
-  const landed = physics.floorBelow({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, landing.x, landing.groundY + 0.4, landing.z, 2, { people: false });
-  if (landed === null) {
+  //    and still green. So the floor is asked again, independently: the first
+  //    solid straight down the world's column from a hand over the height
+  //    claimed (so a claim too high or a little too low both find the real
+  //    floor), and it must be where the height says, to
+  //    {@link SLIDE_LANDING_FLOOR_TOLERANCE}.
+  const floor = plumbDown(facts, landing.x, landing.groundY + 0.4, landing.z, () => true);
+  if (floor === null) {
     complaints.push(
-      `her body dropped from 0.4 m over the height the ginormous slide's landing claims (${landing.groundY.toFixed(3)} m) at ` +
-        `${fmt([landing.x, landing.z])} finds no floor within 2 m — the ground the clauses below are measured from is not a floor she lands on`,
+      `nothing solid under ${fmt([landing.x, landing.z])} from 0.4 m over the height the ginormous slide's landing claims ` +
+        `(${landing.groundY.toFixed(3)} m) — the ground the clauses below are measured from is not a floor`,
     );
-  } else if (Math.abs(landed.y - landing.groundY) > SLIDE_LANDING_FLOOR_TOLERANCE) {
+  } else if (Math.abs(floor.y - landing.groundY) > SLIDE_LANDING_FLOOR_TOLERANCE) {
     complaints.push(
       `the ginormous slide's landing claims the ground is at ${landing.groundY.toFixed(3)} m at ${fmt([landing.x, landing.z])}, ` +
-        `but her body dropped there comes to rest at ${landed.y.toFixed(3)} m — ${Math.abs(landed.y - landing.groundY).toFixed(3)} m off ` +
+        `but the first thing under it is '${floor.info.what}' at ${floor.y.toFixed(3)} m — ${Math.abs(floor.y - landing.groundY).toFixed(3)} m off ` +
         `(the ball pit is ${landing.pitRadius} m wide; its floor is not the terrain's height)`,
     );
   }
