@@ -34,7 +34,7 @@ import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
 import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
-import { colliderBounds, isStill } from './shapes';
+import { colliderBounds, isStill } from './colliderOutline';
 import { upFor } from '../world/up';
 import { BUILDING_STEP_UP } from '../core/constants';
 
