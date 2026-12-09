@@ -71,6 +71,19 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
 - Base (31e9b326) seed 5: exits 47 ✗, jitter 0, npc-hop 0, npc-separation 0,
   reptile-house 10 ✗ (incl. its 1.2 m ring-wall CONTROL). After-runs pending.
 
+- c60552c8: her step's floor must be under her feet (footing hit no higher
+  than r(1-cos maxClimb)+skin over her feet, else the ray under her feet).
+  Pressed into the gallery's east balustrade the footing met the rail's side
+  at toi 0 and she was stepped up onto the 0.9 m rail, 5.44 m up. Both
+  balustrade walk-offs now hold.
+- 11a77922: merged origin/feat/physics-891 (4637e3f1), clean, none of my files.
+  tsc 0, typecheck:test 0. Final-state checks running (scratchpad
+  after-check:*.txt, solids-s5-after4.txt, hotel-s5-after3.txt).
+- check:hotel base vs mine: base 71 ✗ / mine 66 (pre-merge). Tower march
+  'not solid' and 4 park children 'falling' are on base too. Pet beds: base 4
+  nap failures, mine 6 (+RiPika b0, kitten b0) — pets are CharacterBody via
+  CrowdBody; recheck on the final state.
+
 ## Next
 
 check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
