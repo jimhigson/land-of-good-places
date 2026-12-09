@@ -2271,6 +2271,21 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 
   const parade = new Parade(walker as never, walkWorld.collision, walkCamera);
   walkScene.add(parade.group);
+  /** What solids stand within 0.65 m of a stuck pet's feet, by name: what it is pressed against. */
+  const touchingNear = (x: number, y: number, z: number): string => {
+    const names = new Set<string>();
+    const R = walkWorld.physics.R;
+    walkWorld.physics.world.intersectionsWithShape(
+      { x, y: y + 0.4, z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      new R.Ball(0.65),
+      (collider) => {
+        names.add(walkWorld.physics.infoOf(collider)?.what ?? '?');
+        return true;
+      },
+    );
+    return names.size > 0 ? `; within 0.65 m: ${[...names].join(', ')}` : '; nothing within 0.65 m';
+  };
   // The one wire-up `Game.ts` makes, between the two systems this probe
   // otherwise has no reason to build together.
   walkHotel.petParade = parade;
@@ -2549,7 +2564,8 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
         const where =
           end && start
             ? ` (it began ${Math.hypot(start.x - goalX, start.z - goalZ).toFixed(2)} m from the bed and ` +
-              `ended ${Math.hypot(end.x - goalX, end.z - goalZ).toFixed(2)} m from it, ${end.phase ?? 'not napping'})`
+              `ended ${Math.hypot(end.x - goalX, end.z - goalZ).toFixed(2)} m from it, ${end.phase ?? 'not napping'}` +
+              `${touchingNear(end.x, parade.petState(uid)?.y ?? 0, end.z)})`
             : '';
         problems.push(
           `the ${who}'s own bed in bedroom ${bedIndex} does not have it asleep in it ` +
