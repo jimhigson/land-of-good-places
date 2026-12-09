@@ -6074,10 +6074,13 @@ const peopleAway = (() => {
     // 287 tries, and the control "passed" on a trap elsewhere in the lobby).
     const PEN_HALF = 2.5;
     const PEN_WALL = 0.15;
-    // Over all she can reach from the floor — her hop's apex and a step up
-    // onto whatever her feet meet there — so she cannot jump out, and under
-    // her reach from the block beside it, the one way in.
-    const PEN_TOP = JUMP_APEX_HEIGHT + BUILDING_STEP_UP + 0.1;
+    // Over all she can reach from the floor — her hop's apex: off her feet she
+    // takes no step, and nothing steeper than she climbs lifts her past her
+    // jump (#891) — so she cannot jump out, and under her reach from the block
+    // beside it, the one way in. (It was her apex and a step, 2.0 m, when a
+    // step could be taken in the air: from the 0.5 m block that is 1.78 m of
+    // reach against it, and the control's one way in was gone.)
+    const PEN_TOP = JUMP_APEX_HEIGHT + 0.2;
     // The block: a step up from the floor, against the pen's -Z wall outside.
     const BLOCK_TOP = 0.5; // a step, under BUILDING_STEP_UP: she walks up onto it
     const BLOCK_HALF_X = 0.9;

@@ -93,6 +93,12 @@ const STEP_EDGE_LEAN = 5;
 const RISE_SHORT = 1e-4;
 /** In the air, a lift past her own rise by more than this, metres, is a lift: see `move`. */
 const AIR_LIFT = 1e-3;
+/**
+ * Out of the air, how far round her rounded bottom from straight down an edge
+ * may meet her and be stood on, degrees: 0.06 m up her side for her, and 0.26
+ * m out from her middle. Further round, she slides off it (see `move`).
+ */
+const EDGE_FOOTING_DEG = 25;
 /** A walk held back by less than this, metres, was not held back: no step is looked for. */
 const STEP_SHORT = 1e-4;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
@@ -174,6 +180,8 @@ export class CharacterBody {
    * for it.
    */
   private readonly footing: RAPIER_NS.Capsule;
+  /** Her body a few skins fatter, for {@link wedged}: made once. */
+  private reachShape: RAPIER_NS.Capsule | null = null;
   /** The ray {@link floorUnderFeet} asks down her middle, made once. */
   private _ray: RAPIER_NS.Ray | null = null;
   private readonly upAt: UpAt;
@@ -285,6 +293,7 @@ export class CharacterBody {
     // box ended 0.5 m early, snapped down mid-fall
     // (`test/collision/radialFallBesideLean.test.ts`).
     const wasHeld = this.supported && v0 <= 0;
+    this.controller.setMinSlopeSlideAngle(onFloor || wasHeld ? (this.rules.maxClimbDeg * Math.PI) / 180 : 0);
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     // **A rise the controller refused is asked again.** Its sweep sometimes
@@ -392,7 +401,12 @@ export class CharacterBody {
     // 0.3 m steps at a walk); the hotel's stairs are 0.32 m.
     let snapped = false;
     let onEdge = false;
-    if (!stepped && v0 <= 0 && this.rules.snap > 0 && (wasHeld || controllerGrounded) && !this.settled(ground)) {
+    // Unless nothing will let her down — straddling a gap narrower than her
+    // between two tops, nothing under her middle and nothing to slide off:
+    // there she stands (else she hung there for good, unable to walk or jump).
+    const offEdge = !wasHeld && !onFloor && !this.landedOnSlope(up) && !this.onEdgeUnderFoot(up) && !this.wedged(up);
+    if (offEdge) this.grounded = false;
+    if (!offEdge && !stepped && v0 <= 0 && this.rules.snap > 0 && (wasHeld || controllerGrounded) && !this.settled(ground)) {
       const hit = wasHeld ? this.snapDown(up, this.rules.snap, HELD_UP) : this.snapDown(up, GROUND_REACH, Math.cos((this.rules.maxClimbDeg * Math.PI) / 180));
       if (hit) {
         snapped = true;
@@ -423,7 +437,7 @@ export class CharacterBody {
     // stopped steering there and came down short of it (check:solids clause
     // 3's control). A jump, a bounce or a jet pack's climb leaves the ground.
     if (v1 > 0) this.grounded = false;
-    this.supported = this.grounded || snapped || this.touchedFromBelow();
+    this.supported = this.grounded || snapped || (!offEdge && this.touchedFromBelow());
     // Keep what you moved, along up. Something under her that slowed a fall
     // (a steep side she slides down, the ground) sets her fall to what she
     // actually fell; a ceiling that stopped a rise ends it. A snap down onto
@@ -644,6 +658,59 @@ export class CharacterBody {
   private landedOnSlope(up: Vector3): boolean {
     const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
     return this.floorUnderFeet(up, this.shape.radius * (1 / cosClimb - 1) + GROUND_PROBE, cosClimb) !== null;
+  }
+
+  /**
+   * Is the edge she meets near enough her middle to stand on — under her
+   * foot, {@link EDGE_FOOTING_DEG} or less round her bottom from straight
+   * down? A ledge a few centimetres past her middle is stood on, as in any
+   * game; one up her side (50° on, 0.22 m up) is slid off, not landed on.
+   */
+  private onEdgeUnderFoot(up: Vector3): boolean {
+    const hit = this.groundHit();
+    if (!hit) return false;
+    const n = hit.normal1;
+    return n.x * up.x + n.y * up.y + n.z * up.z >= Math.cos((EDGE_FOOTING_DEG * Math.PI) / 180);
+  }
+
+  /**
+   * Is she wedged — held up from below by things on opposite sides of her
+   * (straddling a gap between two tops), so that nothing lets her down? Held
+   * by one edge, everything holding her leans the same way, and she slides
+   * off that way. Asked of what touches her within a few skins.
+   */
+  private wedged(up: Vector3): boolean {
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    let total = 0;
+    this.physics.world.intersectionsWithShape(
+      this.centre,
+      this.rotation,
+      (this.reachShape ??= new this.R.Capsule(this.capsule.halfHeight, this.shape.radius + this.rules.skin * 3)),
+      (other) => {
+        const contact = this.collider.contactCollider(other, this.rules.skin * 3);
+        if (!contact) return true;
+        // `normal1` points out of her towards the other: it holds her the other way.
+        const nx = -contact.normal1.x;
+        const ny = -contact.normal1.y;
+        const nz = -contact.normal1.z;
+        const lean = nx * up.x + ny * up.y + nz * up.z;
+        if (lean <= HELD_UP) return true;
+        const fx = nx - up.x * lean;
+        const fy = ny - up.y * lean;
+        const fz = nz - up.z * lean;
+        total += Math.hypot(fx, fy, fz);
+        sx += fx;
+        sy += fy;
+        sz += fz;
+        return true;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      this.collider,
+    );
+    return total > 1e-3 && Math.hypot(sx, sy, sz) < 0.5 * total;
   }
 
   /**

@@ -1,21 +1,22 @@
 /**
  * **She cannot hop out of a pen she cannot reach the top of**: check:hotel
- * probe 33's control pen (walls `JUMP_APEX_HEIGHT + BUILDING_STEP_UP + 0.1` =
- * 2.0 m, 0.3 m thick, 5 m inside, a 0.5 m block outside its -Z wall) on a
- * bare floor at the hotel lobby's coordinates (up is plumb there), with her
- * real `Player`. From seven spots inside, sixteen headings, a sprint with a hop
- * every half second for 3 s: none may end outside. And from the block, runs
- * and hops at the wall: she gets in (the control's one way in).
+ * probe 33's control pen (walls `JUMP_APEX_HEIGHT + 0.2` = 1.48 m, 0.3 m
+ * thick, 5 m inside, a 0.5 m block outside its -Z wall) on a bare floor at the
+ * hotel lobby's coordinates (up is plumb there), with her real `Player`. From
+ * seven spots inside, sixteen headings, a sprint with a hop every half second
+ * for 3 s: none may end outside. And from the block, runs and hops at the
+ * wall: she gets in (the control's one way in).
  *
  * Run: `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs
- * scripts/physics/pen-escape.mts [wall height]`. A lower wall is the control:
- * 1.7 m (her reach) must let her out of every run.
+ * scripts/physics/pen-escape.mts [wall height]`. A wall under her apex is the
+ * control: it must let her out of every run.
  *
- * **9 Dec, measured.** 2.0 m: 0 of 112 runs out, on this body and on
- * 31e9b326's; 1.8 m: 53 of 112; 1.7 m and 1.5 m: 112 of 112. From the block
- * she hops in 35 of 54 times (31e9b326: 18). So she does not escape the probe's
- * pen: its control was red because the probe built it 220 m under the lobby
- * (see check-hotel.mts `surfaceAt`).
+ * **9 Dec, measured.** With a step in the air (to 31e9b326) her reach was 1.7
+ * m and the pen was her apex and a step, 2.0 m: 0 of 112 out; from the block
+ * in 35 of 54. Since nothing lifts her past her jump off her feet (#891), her
+ * reach is 1.3 m and the pen 1.48 m: 0 of 112 out (and of a 1.4 m pen); a
+ * 1.1 m pen lets her out 112 of 112; from the block in 46 of 54. The 2.0 m
+ * pen with the 0.5 m block had no way in left (0 of 54).
  */
 import '../headless-canvas.mjs';
 import { Vector3 } from 'three';
@@ -34,7 +35,7 @@ const collision = new CollisionWorld();
 const physics = collision.physics;
 const R = physics.R;
 physics.addStatic(R.ColliderDesc.cuboid(20, 0.5, 20).setTranslation(X, Y - 0.5, Z), 'floor');
-const PEN_HALF = 2.5, PEN_WALL = 0.15, PEN_TOP = Number(process.argv[2] ?? JUMP_APEX_HEIGHT + BUILDING_STEP_UP + 0.1);
+const PEN_HALF = 2.5, PEN_WALL = 0.15, PEN_TOP = Number(process.argv[2] ?? JUMP_APEX_HEIGHT + 0.2);
 const BLOCK_TOP = 0.5, BLOCK_HALF_X = 0.9, BLOCK_HALF_Z = 0.7;
 const c = PEN_HALF + PEN_WALL, penHalf = c + PEN_WALL, penY = Y + PEN_TOP / 2;
 for (const d of [
@@ -74,7 +75,7 @@ for (const [sx, sz] of [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6], [1.6, 
   }
 }
 console.log(`from inside a ${PEN_TOP.toFixed(2)} m pen: ${escaped} of ${tries} hop-runs ended outside it`);
-const CONTROL = PEN_TOP < 1.75;
+const CONTROL = PEN_TOP < JUMP_APEX_HEIGHT;
 // From the block: run at the wall and hop, at a few delays and angles.
 const ends: Record<string, number> = {};
 for (const delay of [0, 0.05, 0.1, 0.15, 0.2, 0.3]) for (const ang of [-20, 0, 20]) for (const start of [-0.5, 0, 0.4]) {
