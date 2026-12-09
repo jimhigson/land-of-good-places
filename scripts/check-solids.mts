@@ -2231,7 +2231,7 @@ if (inPart('park')) {
   if (PROVE === 'riders-ghosts') {
     // A child riding with no body in the world.
     everyFrame.push(() => {
-      for (const character of world.npcs.all) if (onTheTrain(character)) physics.setMoverEnabled((character as unknown as { solid: Parameters<Physics['setMoverEnabled']>[0] }).solid, false);
+      for (const character of world.npcs.all) if (onTheTrain(character)) character.body.setEnabled(false);
     });
   }
   if (PROVE === 'train-ignores-her-line') {
@@ -2552,7 +2552,8 @@ if (inPart('park')) {
         const seat = (character.driver as { trainSeat?: number | null }).trainSeat;
         return seat === null || seat === undefined ? -1 : Math.floor(seat / 2) + 1;
       };
-      const riderSolid = (character: NpcCharacter): Collider | null => (character as unknown as { solid: { colliders: readonly Collider[] } }).solid.colliders[0] ?? null;
+      // A child's solid is her body (`NpcCharacter.body`, a `CrowdBody` over a `CharacterBody`, #891) — not the `solid` the crowd had before it.
+      const riderSolid = (character: NpcCharacter): Collider | null => (character.body.body.enabled ? character.body.body.collider : null);
       /** The distance between her body's surface and the nearest child riding's, metres: negative is inside. */
       const nearestRider = (): { gap: number; who: string } => {
         let gap = Infinity;
