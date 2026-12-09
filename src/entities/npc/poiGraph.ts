@@ -353,8 +353,14 @@ export class PoiGraph {
       }
       // Stand it where the grid says a child can stand, preferring a spot the
       // flood reaches; failing that the nearest standable spot, which is then
-      // an honestly stranded node; failing that, nowhere.
-      const y = sample(seed.x, seed.z, TOP_REFERENCE);
+      // an honestly stranded node; failing that, nowhere. At the height of the
+      // highest level the flood reaches in the seed's own cell — the floors of
+      // the physics world, so a seed on a railway bridge stands on its deck,
+      // not on the railway under it (#891) — and only where its cell has none,
+      // the sampler's.
+      const y =
+        grid.levelsAt(seed.x, seed.z).find((level) => reachable(seed.x, seed.z, level)) ??
+        sample(seed.x, seed.z, TOP_REFERENCE);
       const spot = grid.nearestStandable(seed.x, seed.z, y, NUDGE_REACH, reachable);
       if (!spot) {
         noSpot.push(seed);

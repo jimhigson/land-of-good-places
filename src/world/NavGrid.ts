@@ -843,7 +843,8 @@ export class NavGrid {
   /**
    * The levels of the cell holding `(x, z)` — every height a walker of this
    * size can stand at there, highest first. Empty off the lattice. For the
-   * instruments, which ask what the map says about one spot.
+   * instruments, which ask what the map says about one spot, and for
+   * `PoiGraph`, which stands its seeds on the level the flood reaches.
    */
   levelsAt(x: number, z: number): number[] {
     if (!this.ensureLattice()) return [];

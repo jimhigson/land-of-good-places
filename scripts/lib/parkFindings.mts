@@ -9,7 +9,8 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { quietly, type HeadlessPark } from '../park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS, TOP_REFERENCE } from '../../src/world/NavGrid.ts';
 import { BUILDING_STEP_UP, PLAYER_LONGEST_STEP, PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants.ts';
-import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
+import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { ANCHORS, anchorGroupName } from '../../src/world/anchors.ts';
 import { NUDGE_REACH, PoiGraph, SEEDS } from '../../src/entities/npc/poiGraph.ts';
@@ -170,19 +171,11 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   const ENTRANCE_Z = ENTRANCE_PLAYER_Z;
 
   /**
-   * The lattice a finger is routed on, built exactly as `Game` builds it — the
-   * player's own radius and her own jump apex, so a wall this says she can hop is
-   * one she hops.
+   * The lattice a finger is routed on, built exactly as `Game` builds it — her
+   * own body, on the physics world the park is built in (#891), over the
+   * garden: a railway bridge's deck is a floor of that world like any other.
    */
-  const navGrid = new NavGrid(
-    collision,
-    PLAYER_RADIUS,
-    JUMP_APEX_HEIGHT,
-    undefined,
-    // Every railway bridge's deck and ramps (issue #116, Decision 8) — see
-    // NavGrid's own `bridgeCovers` header.
-    (x, z) => world.train.bridges.some((bridge) => bridge.covers(x, z)),
-  );
+  const navGrid = new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
   const route = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
 
   /** A place a child has to be able to get to, and what to call it if she cannot. */
@@ -253,7 +246,6 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
       x,
       z,
       park.sample(x, z, 0),
-      park.sample,
       reachScratch,
     );
     if (count === 0) return false;
@@ -400,7 +392,6 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
       target.x,
       target.z,
       park.sample(target.x, target.z, 0),
-      park.sample,
       route,
     );
 
@@ -528,7 +519,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   // says so.
   {
     const entranceY = park.sample(ENTRANCE_X, ENTRANCE_Z, 0);
-    const reachable = navGrid.reachableFrom(ENTRANCE_X, ENTRANCE_Z, entranceY, park.sample);
+    const reachable = navGrid.reachableFrom(ENTRANCE_X, ENTRANCE_Z, entranceY);
     if (LAYOUT_REFUSALS_IGNORED.length === 0) {
       // Said on every run, on stderr, so it can be heard on a green one: with
       // the rung armed (or nothing refused) this guard iterates an empty list
@@ -545,7 +536,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     for (const refusal of LAYOUT_REFUSALS_IGNORED) {
       const y = park.sample(refusal.at.x, refusal.at.z, TOP_REFERENCE);
       const spot = reachable
-        ? navGrid.nearestStandable(refusal.at.x, refusal.at.z, y, park.sample, NUDGE_REACH, reachable)
+        ? navGrid.nearestStandable(refusal.at.x, refusal.at.z, y, NUDGE_REACH, reachable)
         : null;
       const contradicted = spot !== null && reachable !== null && reachable(spot.x, spot.z, spot.y);
       table.push(
