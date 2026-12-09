@@ -1,6 +1,5 @@
 import { Vector3, type BoxGeometry, type CylinderGeometry, type Group, type Mesh, type Object3D, type OctahedronGeometry } from 'three';
 import type { Physics, Solid, SolidShape } from '../../physics/Physics';
-import type { MovingPlatform } from '../building/surfaces';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { doorwayClearanceZones, type DoorwayZone, type HotelRoom } from './layout';
 import type { PropPart } from '../measuredTop';
@@ -143,38 +142,6 @@ function effectiveHalfExtents(
   const c = Math.abs(Math.cos(spin));
   const s = Math.abs(Math.sin(spin));
   return { halfX: halfX * c + halfZ * s, halfZ: halfX * s + halfZ * c };
-}
-
-/**
- * A static walkable plate — a room floor, a mattress top, a sofa seat.
- *
- * **The hotel no longer uses it** (#891: every floor here is a drawn solid);
- * kept for the Library's room shell, which imports it, until that is ported.
- */
-export class Plate implements MovingPlatform {
-  readonly surfaceY: number;
-  private readonly minX: number;
-  private readonly maxX: number;
-  private readonly minZ: number;
-  private readonly maxZ: number;
-
-  constructor(
-    surfaceY: number,
-    minX: number,
-    maxX: number,
-    minZ: number,
-    maxZ: number,
-  ) {
-    this.surfaceY = surfaceY;
-    this.minX = minX;
-    this.maxX = maxX;
-    this.minZ = minZ;
-    this.maxZ = maxZ;
-  }
-
-  covers(x: number, z: number): boolean {
-    return x >= this.minX && x <= this.maxX && z >= this.minZ && z <= this.maxZ;
-  }
 }
 
 /**

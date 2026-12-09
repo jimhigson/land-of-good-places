@@ -405,7 +405,7 @@ export class Library implements GameSystem {
   /** What a Read chip opens a book with ({@link attachBookReader}); null until `Game` attaches it, and headless. */
   private bookOpener: LibraryBookOpener | null = null;
 
-  constructor(physics: Physics, controls: InteriorControls, _surfaces: unknown, deps: LibraryDeps) {
+  constructor(physics: Physics, controls: InteriorControls, deps: LibraryDeps) {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;

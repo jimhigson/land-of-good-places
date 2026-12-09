@@ -242,8 +242,7 @@ export class ReptileHouse implements GameSystem {
   private tickle = 0;
   private lastSaid = '';
 
-  /** `_surfaces` is the old walk sampler, no longer asked: every floor here is a drawn solid (#891). */
-  constructor(physics: Physics, controls: InteriorControls, _surfaces: unknown, deps: ReptileHouseDeps) {
+  constructor(physics: Physics, controls: InteriorControls, deps: ReptileHouseDeps) {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;

@@ -49,8 +49,8 @@ import { CHUTE_ENVELOPE, SlideFrame, SlideRide, troughFloorAt } from './SlideRid
 import { SlideBody } from '../slide/SlideBody';
 import { Toilets } from './Toilets';
 import { Trampoline } from './Trampoline';
-import { WalkSurfaces } from './surfaces';
-import { groundUnder } from './ground';
+import { LevelConnectors } from '../levelConnectors';
+import { groundNear } from './ground';
 import { terrainHeight } from '../terrain';
 import type { Physics, Solid } from '../../physics/Physics';
 import { buildingInteractZones } from './interactZones';
@@ -379,10 +379,11 @@ export interface InteriorControls {
  * "remove it and keep only the lift, it's the only one that works very well".
  * Reducing the rest to just the lift is #377's remaining work.
  *
- * Two things make it work without a physics engine:
+ * Two things make it work:
  *
- * - {@link WalkSurfaces} answers "how high is the ground here?" for the player,
- *   so decks, ramps and moving platforms are all just answers to that question.
+ * - The physics world answers "how high is the ground here?" for the player
+ *   (`groundNear`), so decks, ramps and moving platforms are all just solids
+ *   she stands on.
  * - {@link FloorFader} fades away every floor above the one the player is on,
  *   which is what gives the Theme Park cutaway look indoors.
  */
@@ -431,7 +432,8 @@ export function castleExitBand(): PortalBand {
 
 export class Building implements GameSystem {
   readonly name = 'building';
-  readonly surfaces = new WalkSurfaces();
+  /** The declared ways between levels (the hotel lobby's stair): `NavGrid`'s route data, not a floor. */
+  readonly connectors = new LevelConnectors();
   readonly units: ShopUnits;
   /** The fitted-out shops: stock, shopkeepers, and where you stand to buy. */
   readonly shops: Shops;
@@ -1673,7 +1675,7 @@ export class Building implements GameSystem {
    */
   private groundNear(x: number, z: number, y: number, pastSolid?: Solid): number {
     const past = pastSolid?.collider;
-    return groundUnder(this.physics, x, z, y + BUILDING_STEP_UP, past ? { exclude: past } : {});
+    return groundNear(this.physics, x, z, y, past ? { exclude: past } : {});
   }
 
   /**

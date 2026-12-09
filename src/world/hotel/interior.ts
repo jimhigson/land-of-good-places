@@ -29,7 +29,7 @@ import { hasWalk, type CreatureHandle } from '../../art/style/asset';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint, RideExit } from '../dismount';
 import type { InteriorControls } from '../building';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { LevelConnectors } from '../levelConnectors';
 import { groundUnder } from '../building/ground';
 import type { LiftPanelSource } from '../building/liftRide';
 import { interiorMaterial, softMaterial } from '../building/parts';
@@ -1299,7 +1299,7 @@ export class HotelInterior {
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
   /** Only for the stair's declared ways between levels — `NavGrid`'s route data, not a floor. */
-  private readonly surfaces: WalkSurfaces;
+  private readonly connectors: LevelConnectors;
   private readonly deps: HotelDeps;
   /** The hotel's own light rig — kept as a field so a nap can dim it. */
   private readonly lighting: HotelLighting;
@@ -1307,7 +1307,7 @@ export class HotelInterior {
   constructor(
     physics: Physics,
     controls: InteriorControls,
-    surfaces: WalkSurfaces,
+    connectors: LevelConnectors,
     deps: HotelDeps,
     shared: HotelShared,
   ) {
@@ -1317,7 +1317,7 @@ export class HotelInterior {
     this.physics = physics;
     this.controls = controls;
     this.spaces = shared.spaces;
-    this.surfaces = surfaces;
+    this.connectors = connectors;
     this.deps = deps;
     this.hotelRoot = shared.hotelRoot;
     this.receptionBubble = shared.receptionBubble;
@@ -3580,7 +3580,7 @@ export class HotelInterior {
     // route from the floor to the gallery multi-hops through the landing with
     // no further declaration. ARCHITECTURE-DECISIONS.md Decision 11.
     for (const path of mezzanineWalkConnectors(plan)) {
-      this.surfaces.addConnector(
+      this.connectors.add(
         path.map((p) => ({ x: room.originX + p.x, y: p.y, z: room.originZ + p.z })),
       );
     }

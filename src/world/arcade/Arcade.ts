@@ -110,7 +110,7 @@ export class Arcade implements GameSystem {
   /** What the playable cabinet opens: `Game`'s, through the mini-game host. */
   private playKeebKerb: (() => boolean) | null = null;
 
-  constructor(physics: Physics, controls: InteriorControls, _surfaces: unknown, deps: ArcadeDeps) {
+  constructor(physics: Physics, controls: InteriorControls, deps: ArcadeDeps) {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;

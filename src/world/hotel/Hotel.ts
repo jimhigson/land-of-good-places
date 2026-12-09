@@ -10,7 +10,7 @@ import { standInPlot, type AnchorPlots } from '../AnchorPlots';
 import type { Player } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 import type { InteriorControls } from '../building';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { LevelConnectors } from '../levelConnectors';
 import type { LiftPanelSource } from '../building/liftRide';
 import { createEntranceDoors, createHotelTower, type SlidingDoorsHandle } from '../../art/models/hotelAssets';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -173,20 +173,20 @@ export class Hotel implements GameSystem {
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
   /** Handed to the interior only for its stair's declared ways between levels (`NavGrid`'s route data). */
-  private readonly surfaces: WalkSurfaces;
+  private readonly connectors: LevelConnectors;
   private readonly deps: HotelDeps;
 
   constructor(
     physics: Physics,
     anchorPlots: AnchorPlots,
     controls: InteriorControls,
-    surfaces: WalkSurfaces,
+    connectors: LevelConnectors,
     deps: HotelDeps,
   ) {
     this.physics = physics;
     this.controls = controls;
     this.spaces = new SpaceManager(controls);
-    this.surfaces = surfaces;
+    this.connectors = connectors;
     this.deps = deps;
     // ------------------------------------------------------------ the tower
     const plot = placedEntry('hotel');
@@ -288,7 +288,7 @@ export class Hotel implements GameSystem {
     if (!module || !HOTEL_PARTS.every((part) => part.loaded !== null)) return;
     const late = this.onLateResidents;
     const interior = this.physics.ownedBy('hotel', () =>
-      new module.HotelInterior(this.physics, this.controls, this.surfaces, this.deps, {
+      new module.HotelInterior(this.physics, this.controls, this.connectors, this.deps, {
         hotelRoot: this.hotelRoot,
         spaces: this.spaces,
         lift: this.lift,

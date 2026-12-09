@@ -1,5 +1,5 @@
 import type { GroundSampler } from '../entities/Player';
-import type { LevelConnector } from './building/surfaces';
+import type { RouteConnector } from './NavGrid';
 import type { Asking, BodyShape, Physics } from '../physics/Physics';
 import { BUILDING_STEP_UP } from '../core/constants';
 import { upFor } from './up';
@@ -175,7 +175,7 @@ export interface OpenAreaPoint {
  */
 export interface PutDownSpace {
   readonly openArea: (x: number, z: number) => readonly OpenAreaPoint[];
-  readonly connectors: () => readonly LevelConnector[];
+  readonly connectors: () => readonly RouteConnector[];
   readonly bridgeCovers: (x: number, z: number) => boolean;
 }
 

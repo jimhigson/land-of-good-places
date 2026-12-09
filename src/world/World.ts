@@ -47,7 +47,8 @@ import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
 import type { LeavableBuilding } from './wayOut';
 import type { AnchorId } from './anchors';
-import type { LevelConnector } from './building/surfaces';
+import type { RouteConnector } from './NavGrid';
+import { groundNear } from './building/ground';
 import { castleFloorFor } from './building/floors';
 import { roomFor } from './hotel/layout';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from './entrance/layout';
@@ -264,7 +265,7 @@ export class World implements GameSystem {
       this.physics,
       this.anchorPlots,
       interiorControls,
-      this.building.surfaces,
+      this.building.connectors,
       { camera, clock: () => this.dayNight.timeOfDay },
     ));
     // The hotel's exterior tap target (`hotel-entrance`) reaches out from the
@@ -285,7 +286,7 @@ export class World implements GameSystem {
     // hotel's, so a measure can ask what a collider is. The night is a closure
     // for the reason the hotel's clock is: `dayNight` is built further down
     // this constructor.
-    this.reptileHouse = this.physics.ownedBy('reptile house', () => new ReptileHouse(this.physics, interiorControls, this.building.surfaces, {
+    this.reptileHouse = this.physics.ownedBy('reptile house', () => new ReptileHouse(this.physics, interiorControls, {
       plot: placedEntry('reptileHouse'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -295,7 +296,7 @@ export class World implements GameSystem {
     // The Library (#716): the pillared building on the `library` plot, its door
     // the way into a reading room that is its own space. Owned like the
     // hotel's solids, so a measure can ask what a collider is.
-    this.library = this.physics.ownedBy('library', () => new Library(this.physics, interiorControls, this.building.surfaces, {
+    this.library = this.physics.ownedBy('library', () => new Library(this.physics, interiorControls, {
       plot: placedEntry('library'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -303,7 +304,7 @@ export class World implements GameSystem {
     tapZones.push(...this.library.interactZones());
     // The arcade (#791): the walk-in cabinet on the `arcade` plot, its
     // coin-door the way into a room of cabinets that is its own space.
-    this.arcade = this.physics.ownedBy('arcade', () => new Arcade(this.physics, interiorControls, this.building.surfaces, {
+    this.arcade = this.physics.ownedBy('arcade', () => new Arcade(this.physics, interiorControls, {
       plot: placedEntry('arcade'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -545,7 +546,7 @@ export class World implements GameSystem {
     this.npcs = new NpcSystem(
       this.physics,
       camera,
-      (x, z, y) => this.building.surfaces.sample(x, z, y),
+      (x, z, y) => groundNear(this.physics, x, z, y),
       this.scenery.climbableTrees,
       this.entrance.arrival ? ARRIVAL_KID_COUNT : 0,
       // …and the library's three children (#718), residents in the same sense:
@@ -553,7 +554,7 @@ export class World implements GameSystem {
       [...this.hotel.residents, ...this.library.residents],
       // The ways between the castle's decks, and the castle's shops as places
       // to go (issue #350). The building is built far above, so both exist.
-      () => this.building.surfaces.connectors,
+      () => this.building.connectors.all,
       this.building.shops.stands,
     );
 
@@ -993,13 +994,13 @@ export class World implements GameSystem {
 
   /**
    * **The declared ways between levels** — the lobby's sweeping stair and
-   * whatever else declares a connector (`WalkSurfaces.connectors`). One of the
+   * whatever else declares a connector (`LevelConnectors`). One of the
    * two things the route lattice is built from beyond the collision world, and
    * the one owner of where they come from: `Game`'s router, the put-down rule's
    * window of that lattice ({@link putDownSpace}) and the checks that build a
    * router "as Game does" all read this.
    */
-  readonly routeConnectors = (): readonly LevelConnector[] => this.building.surfaces.connectors;
+  readonly routeConnectors = (): readonly RouteConnector[] => this.building.connectors.all;
 
   /**
    * **The edge of the space she is in now** (`playBoundsAt` where she

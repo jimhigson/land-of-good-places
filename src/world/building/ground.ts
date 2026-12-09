@@ -1,4 +1,5 @@
 import type { Asking, Physics } from '../../physics/Physics';
+import { BUILDING_STEP_UP } from '../../core/constants';
 import { terrainHeight } from '../terrain';
 
 /** How far down from where it is asked the floor is looked for, metres. */
@@ -42,4 +43,20 @@ export function groundUnder(physics: Physics, x: number, z: number, fromY: numbe
     hit = physics.groundBelow(fromX, fromY, fromZ, LOOK_DOWN, asking);
   }
   return hit?.y ?? terrainHeight(x, z);
+}
+
+/**
+ * **The game's own ground sampler** (`GroundSampler`): the height of what a
+ * walker whose feet are at `y` stands on at `(x, z)` — the highest solid
+ * there no more than a step ({@link BUILDING_STEP_UP}) over her feet, from the
+ * physics world the castle's floors and steps, the bridges and the terrain
+ * are solids in. One owner for her (`Player.groundSampler`) and for the crowd
+ * (`NpcSystem`'s attractions and doors), so they stand on the same ground.
+ * `asking` as {@link groundUnder} takes it.
+ *
+ * Never asked while the park is being built: it builds the world's pending
+ * solids, which must wait until every drawing is in its place.
+ */
+export function groundNear(physics: Physics, x: number, z: number, y: number, asking: Asking = {}): number {
+  return groundUnder(physics, x, z, y + BUILDING_STEP_UP, asking);
 }

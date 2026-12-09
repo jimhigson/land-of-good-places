@@ -1,5 +1,4 @@
 import type { Matrix4 } from 'three';
-import type { MovingPlatform } from './building/surfaces';
 
 /**
  * **Where a drawing is, asked fresh each time** — a fixed matrix for something
@@ -27,7 +26,7 @@ export type DrawingFrame = Readonly<Matrix4> | (() => Readonly<Matrix4>);
  * height over a column is one division and whether the column is on it one
  * 2×2 solve — no iteration.
  */
-export class DrawnPlate implements MovingPlatform {
+export class DrawnPlate {
   private readonly frame: DrawingFrame;
   private readonly x: number;
   private readonly z: number;
