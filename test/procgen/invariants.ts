@@ -4222,6 +4222,22 @@ const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
   return complaints;
 };
 
+
+/** A drawn instance's box middle in the world: its geometry's corners under `instance` (its own matrix) and the mesh's world matrix. */
+function drawnBoxMiddle(mesh: InstancedMesh, instance: Matrix4): Vector3 {
+  mesh.updateWorldMatrix(true, false);
+  const toWorld = new Matrix4().multiplyMatrices(mesh.matrixWorld, instance);
+  const position = mesh.geometry.getAttribute('position');
+  const min = new Vector3(Infinity, Infinity, Infinity);
+  const max = new Vector3(-Infinity, -Infinity, -Infinity);
+  const corner = new Vector3();
+  for (let k = 0; k < position.count; k += 1) {
+    corner.fromBufferAttribute(position, k).applyMatrix4(toWorld);
+    min.min(corner);
+    max.max(corner);
+  }
+  return min.add(max).multiplyScalar(0.5);
+}
 const railRaceRingsStandOutsideThePark: Invariant = (facts) => {
   const complaints: string[] = [];
   const rings = builtRings(facts);
@@ -4411,7 +4427,14 @@ const railRaceRingsStandOutsideThePark: Invariant = (facts) => {
       // 50 (the whole walk-past ring) do, so the test still separates the two
       // rings exactly as it is written to.
       at.setFromMatrixPosition(matrix);
-      if (wantsSolid) walkPastMiddles.push(at.clone());
+      // **The drawn leg's own box middle, in the world** — its geometry under
+      // its instance's world matrix, the same box the solid's middle is taken
+      // from above. Not the instance's origin: a leant, tapered leg's box
+      // middle sits 3.6-4.5 cm off its origin (seed 5, all 50 walk-past legs),
+      // so comparing origin with box failed every leg at the 2 cm slack while
+      // the solids were exactly where the legs are drawn (0.0000 m like for
+      // like; the race ring's nearest solid stays 0.85 m off).
+      if (wantsSolid) walkPastMiddles.push(drawnBoxMiddle(legs, matrix));
       legAxis.setFromMatrixColumn(matrix, 1);
       const legLength = legAxis.length() || 1;
       legAxis.divideScalar(legLength);
