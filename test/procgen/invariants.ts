@@ -6693,15 +6693,17 @@ const theSlideRiderLandsInTheBalls: Invariant = (facts) => {
   //    floor), and it must be where the height says, to
   //    {@link SLIDE_LANDING_FLOOR_TOLERANCE}.
   const floor = plumbDown(facts, landing.x, landing.groundY + 0.4, landing.z, () => true);
+  // flat-ok: two heights of the one plan point, the claimed ground and the floor found under it, not a y difference between columns
+  const claimedOff = floor === null ? 0 : Math.abs(floor.y - landing.groundY);
   if (floor === null) {
     complaints.push(
       `nothing solid under ${fmt([landing.x, landing.z])} from 0.4 m over the height the ginormous slide's landing claims ` +
         `(${landing.groundY.toFixed(3)} m) — the ground the clauses below are measured from is not a floor`,
     );
-  } else if (Math.abs(floor.y - landing.groundY) > SLIDE_LANDING_FLOOR_TOLERANCE) {
+  } else if (claimedOff > SLIDE_LANDING_FLOOR_TOLERANCE) {
     complaints.push(
       `the ginormous slide's landing claims the ground is at ${landing.groundY.toFixed(3)} m at ${fmt([landing.x, landing.z])}, ` +
-        `but the first thing under it is '${floor.info.what}' at ${floor.y.toFixed(3)} m — ${Math.abs(floor.y - landing.groundY).toFixed(3)} m off ` +
+        `but the first thing under it is '${floor.info.what}' at ${floor.y.toFixed(3)} m — ${claimedOff.toFixed(3)} m off ` +
         `(the ball pit is ${landing.pitRadius} m wide; its floor is not the terrain's height)`,
     );
   }
@@ -15054,12 +15056,16 @@ function drawnPostsOf(group: Object3D, parts: readonly Mesh[]): DrawnPost[] {
     mesh.geometry.computeBoundingBox();
     const box = mesh.geometry.boundingBox!;
     const scale = mesh.scale;
+    // flat-ok: the part's own local box, its height in its own frame
     const height = (box.max.y - box.min.y) * scale.y;
     const across = Math.max((box.max.x - box.min.x) * scale.x, (box.max.z - box.min.z) * scale.z);
     if (height < STALL_POST_HEIGHT + 0.2 || across > 0.5) continue;
     // Its foot in the booth's own frame must stand on the booth's floor.
+    // flat-ok: the part's own local box, its foot carried into the world by the part's matrix
     const foot = mesh.localToWorld(new Vector3((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2));
+    // flat-ok: a height in the booth group's own frame, which leans with the planet as the booth does
     if (group.worldToLocal(_postMin.copy(foot)).y > 0.15) continue;
+    // flat-ok: a point up the part's own axis in its own frame, carried into the world by the part's matrix
     const at = mesh.localToWorld(new Vector3((box.min.x + box.max.x) / 2, box.min.y + STALL_POST_HEIGHT / scale.y, (box.min.z + box.max.z) / 2));
     posts.push({ foot, at });
   }
