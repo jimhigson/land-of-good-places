@@ -44,7 +44,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
-import { SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -133,6 +133,23 @@ const GROUND_RETRY_GAP = 0.001;
 const PUSH_SLOP = 0.002;
 /** Rounds of push-out per step; each takes the deepest overlap out. */
 const PUSH_ROUNDS = 4;
+/**
+ * Within this of her body, she touches it, metres: two skins — the
+ * controller leaves her one off what she leans on, and a push out of
+ * something else must slide along it, never into it ({@link CharacterBody.pushOut}).
+ */
+const TOUCHING = 0.02;
+/** Held up: her walk got less than this share of itself ({@link CharacterBody.personAhead}). */
+const HELD_UP_SHARE = 1 / 3;
+/** Met against her walk: what she met faces back along it at least this much (cosine) — a glancing touch she slides past is not "in her way", one that turns her into a corner is (a library child met a pet at 61°, check:library). */
+const HELD_UP_FACING = 0.2;
+/** Sunk into her skin by more than this share of it, she is put back up to it ({@link CharacterBody.restOnSkin}). */
+const SKIN_KEPT = 0.5;
+/** Put further than this from where it was, metres, a body is put down rather than moved: queries must see it (`Physics.seePlaced`). */
+const PLACED_FAR = 0.25;
+const _placedFrom = new Vector3();
+/** A push slid off what she touches to less than this of itself is a push into a corner: she stays. */
+const BOXED_IN = 0.05;
 
 // flat-ok: a capsule's own axis in its own frame — Rapier's capsules stand along local +Y, and are turned onto her up.
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
@@ -183,6 +200,8 @@ export class CharacterBody {
   private readonly R: Physics['R'];
   private readonly controller: RAPIER_NS.KinematicCharacterController;
   private readonly capsule: RAPIER_NS.Capsule;
+  /** Her body a {@link TOUCHING} fatter: what {@link pushOut} asks for what she already touches. */
+  private readonly touchShape: RAPIER_NS.Capsule;
   /**
    * Her body a little slimmer, with her feet where they are: what looks for
    * the ground under her, so a wall she is pressed against is never taken
@@ -216,6 +235,7 @@ export class CharacterBody {
     const halfHeight = Math.max(0, shape.height / 2 - shape.radius);
     this.capsule = new this.R.Capsule(halfHeight, shape.radius);
     this.footing = new this.R.Capsule(halfHeight + FOOTING_SLIMMER, shape.radius - FOOTING_SLIMMER);
+    this.touchShape = new this.R.Capsule(halfHeight, shape.radius + TOUCHING);
     this.collider = physics.addCharacterCollider(this.R.ColliderDesc.capsule(halfHeight, shape.radius), what);
     const controller = physics.world.createCharacterController(rules.skin);
     controller.setMaxSlopeClimbAngle((rules.maxClimbDeg * Math.PI) / 180);
@@ -237,6 +257,9 @@ export class CharacterBody {
 
   /** Stands her with her feet at `(x, y, z)`, at rest. */
   place(x: number, y: number, z: number): void {
+    // Further than a frame's walk: a put-down, which queries must see before
+    // the next step (`Physics.seePlaced`); a seat's frame-by-frame hold is not.
+    if (this.feet.distanceToSquared(_placedFrom.set(x, y, z)) > PLACED_FAR * PLACED_FAR || !Number.isFinite(this.feet.x)) this.physics.notePlaced();
     this.feet.set(x, y, z);
     this.vUp = 0;
     this.velocity.set(0, 0, 0);
@@ -252,6 +275,7 @@ export class CharacterBody {
    * collider is out of everybody else's way.
    */
   setEnabled(enabled: boolean): void {
+    if (enabled && !this.enabled) this.physics.notePlaced();
     this.enabled = enabled;
     this.collider.setEnabled(enabled);
     if (!enabled) {
@@ -312,6 +336,8 @@ export class CharacterBody {
     this.controller.setMinSlopeSlideAngle(onFloor || wasHeld ? (this.rules.maxClimbDeg * Math.PI) / 180 : 0);
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
+    // Who met her walk head-on, for "in whose way" below.
+    const inTheWay = laid > 1e-9 ? this.personAhead() : null;
     // **A rise the controller refused is asked again.** Its sweep sometimes
     // stops her against nothing: a body a skin over the planet's ball, 96 m
     // out, hopped and rose 1.7 mm of the 0.21 m asked (1 of 730 poses there,
@@ -494,6 +520,64 @@ export class CharacterBody {
       if (walked > speed) this.velocity.multiplyScalar(speed / walked);
     }
     this.ground = this.grounded && ground ? ground.collider : null;
+    // **On the ground a skin over it, not down in that skin.** Standing still
+    // at 120 fps the controller let her into the skin it keeps her clear by,
+    // 0.6 mm on some frames and 0.1 mm back on others: from 1 cm over the
+    // planet to 3 mm in a third of a second, and beside a box 2-3 mm into
+    // the planet, put out a skin and more and dropped again, over and over —
+    // she crept 2.6 cm in 3 s standing still, and how she crept decided
+    // whether a hop beside the box went 9 mm off her twin's
+    // (`test/collision/radialFallBesideLean.test.ts`). Put back up to her skin
+    // here, after her walk and fall are written, so it is never speed.
+    if (this.grounded && ground && !onEdge && v0 <= 0) this.restOnSkin(ground.collider, up);
+    // **In whose way**: a person she walked into head-on that took most of
+    // her walk, told to the world, so the one in the way can step aside
+    // (`ParadeMember.stepAside`) — one rule for every walker.
+    if (inTheWay && want > 1e-6) {
+      _dir.copy(this.tangent).normalize();
+      const got = moved.x * _dir.x + moved.y * _dir.y + moved.z * _dir.z;
+      if (got < want * HELD_UP_SHARE) {
+        this.physics.noteHeldUp(inTheWay, { x: this.feet.x, y: this.feet.y, z: this.feet.z, dirX: _dir.x, dirY: _dir.y, dirZ: _dir.z, radius: this.shape.radius });
+      }
+    }
+  }
+
+  /** The person her last sweep met most nearly head-on along her walk, if any ({@link HELD_UP_FACING}). */
+  private personAhead(): RAPIER_NS.Collider | null {
+    const speed = this.tangent.length();
+    if (speed < 1e-9) return null;
+    let best: RAPIER_NS.Collider | null = null;
+    let facing = HELD_UP_FACING;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
+      const hit = this.controller.computedCollision(i);
+      const other = hit?.collider;
+      if (!hit || !other || other.collisionGroups() !== PEOPLE_GROUPS) continue;
+      // `normal1` points from what she met back at her: head-on, against her walk.
+      const n = hit.normal1;
+      const against = -(n.x * this.tangent.x + n.y * this.tangent.y + n.z * this.tangent.z) / speed;
+      if (against > facing) {
+        facing = against;
+        best = other;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Her body lifted along `up` until it is a skin clear of `ground` again,
+   * when it has sunk more than half that into it; never into anything over her.
+   */
+  private restOnSkin(ground: RAPIER_NS.Collider, up: Vector3): void {
+    const skin = this.rules.skin;
+    const contact = this.collider.contactCollider(ground, skin);
+    if (!contact || contact.distance >= skin * SKIN_KEPT) return;
+    // `normal1` points from her into the ground: how much of a lift along up opens the gap.
+    const opens = -(contact.normal1.x * up.x + contact.normal1.y * up.y + contact.normal1.z * up.z);
+    if (opens < 0.5) return;
+    const lift = (skin - contact.distance) / opens;
+    if (this.castAlong(up, lift) < lift - 1e-6) return;
+    this.feet.addScaledVector(up, lift);
+    this.pose();
   }
 
   /**
@@ -925,6 +1009,7 @@ export class CharacterBody {
       let nx = 0;
       let ny = 0;
       let nz = 0;
+      let from: RAPIER_NS.Collider | null = null;
       world.intersectionsWithShape(
         this.centre,
         this.rotation,
@@ -936,6 +1021,7 @@ export class CharacterBody {
             nx = contact.normal1.x;
             ny = contact.normal1.y;
             nz = contact.normal1.z;
+            from = other;
           }
           return true;
         },
@@ -952,12 +1038,65 @@ export class CharacterBody {
       // her stops her a skin short, and boxed in she stays where she is.
       const out = -deepest + this.rules.skin;
       _push.set(-nx, -ny, -nz);
+      // **Along what she touches, never into it.** The sweep below passes
+      // through anything her body starts within its skin of — that is how it
+      // leaves what she is in — so a wall she leans on was no obstacle to a
+      // push slanting into it: a pet on her in a hotel garden corner, 5.6°
+      // off the wall's line, put her 1.7 cm into it, and rounds after the
+      // first went on from a skin off it (check:exits; scripts/physics/
+      // shove-wall.mts, slants 80-85°: 3 of 2520 into the wall).
+      if (!this.slideOffTouching(_push, from)) return;
       const go = this.castAlong(_push, out);
       if (go <= 1e-6) return;
       this.feet.addScaledVector(_push, go);
       this.pushed.addScaledVector(_push, go);
       this.pose();
     }
+  }
+
+  /**
+   * `direction` (unit) with every part of it into what she already touches
+   * — the world's solids within {@link TOUCHING}, not people, and not
+   * `except`, the thing she is being put out of —
+   * taken away, and made unit again: false when there is nothing left of it
+   * (boxed in, she stays).
+   */
+  private slideOffTouching(direction: Vector3, except: RAPIER_NS.Collider | null): boolean {
+    for (let pass = 0; pass < 2; pass += 1) {
+      let slid = false;
+      this.physics.world.intersectionsWithShape(
+        this.centre,
+        this.rotation,
+        this.touchShape,
+        (other) => {
+          if (other === except || (except && other.handle === except.handle)) return true;
+          // People give way to each other — each is put out of the others by
+          // its own push — so only the world's solids turn her push. Slid off
+          // her pets too, she was boxed in among them and could not walk away
+          // (check:exits: 4 put-downs she walked at most 0.38-1.16 m from).
+          if (other.collisionGroups() === PEOPLE_GROUPS) return true;
+          const contact = this.collider.contactCollider(other, TOUCHING);
+          if (!contact) return true;
+          const n = contact.normal1;
+          const into = direction.x * n.x + direction.y * n.y + direction.z * n.z;
+          if (into > 1e-6) {
+            direction.x -= into * n.x;
+            direction.y -= into * n.y;
+            direction.z -= into * n.z;
+            slid = true;
+          }
+          return true;
+        },
+        this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+        undefined,
+        this.collider,
+      );
+      const left = direction.length();
+      if (left < BOXED_IN) return false;
+      direction.multiplyScalar(1 / left);
+      if (!slid) return true;
+    }
+    return true;
   }
 
   /** Did the last move press her against anything from below, however steep? */

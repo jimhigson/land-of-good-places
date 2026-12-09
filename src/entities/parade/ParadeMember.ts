@@ -13,7 +13,7 @@ import type { CompanionSeat } from '../Player';
 import { RIDE_RECLINE } from '../ridePose';
 import { faceOnGround } from '../../world/up';
 import { CrowdBody } from '../npc/crowdBody';
-import type { BodyShape, Physics } from '../../physics/Physics';
+import type { BodyShape, HeldUp, Physics } from '../../physics/Physics';
 
 /**
  * One cute thing walking behind you.
@@ -58,6 +58,24 @@ const HOP_SECONDS = 0.44;
 
 /** Seconds the pop-in / poof-out takes. */
 const POP_SECONDS = 0.34;
+/** How often a companion waiting in her backpack for room asks again, seconds. */
+const ROOM_ASK_SECONDS = 0.25;
+/** How long a companion that stepped aside keeps out of the way after the walker it held up was last held, seconds. */
+const ASIDE_SECONDS = 1.2;
+/** The most a spot to step aside to may be above or below its own feet, metres: the same floor, a slope, never a drop or a seat. */
+const ASIDE_STEP = 0.3;
+/**
+ * The crowd rule's one switch, for a check to turn it off and watch the
+ * story go red (`LIBRARY_CHECK_MUTATE=no-step-aside`): a companion never
+ * steps aside, as before #891. Never turned off in the game.
+ */
+export const STEP_ASIDE = { enabled: true };
+/** How far clear of a held-up walker's way it steps, past both their widths, metres. */
+const ASIDE_SLACK = 0.15;
+/** In someone's way with nowhere to step aside to for this long, it hops into her backpack, seconds. */
+const NO_ROOM_SECONDS = 0.4;
+/** How long one that hopped into her backpack to make way stays there before it asks for room, seconds. */
+const GAVE_WAY_SECONDS = 1;
 
 /** Seconds a joyful face is held before going back to neutral. */
 const JOY_SECONDS = 1.1;
@@ -219,6 +237,20 @@ export class ParadeMember {
   private pop = 0;
   private leaving = false;
   private placedYet = false;
+  /**
+   * **In her backpack until there is room for it** (#891): put down where no
+   * floor near its place fits it clear of everybody — her line formed up in a
+   * 1.0 m niche, in a bush corner — it does not stand inside her. It pops back
+   * out the moment its place in the line has room ({@link update} asks every
+   * {@link ROOM_ASK_SECONDS}).
+   */
+  private waitingForRoom = false;
+  private roomAskIn = 0;
+  /** Where it stands aside to, and for how much longer ({@link stepAside}). */
+  private readonly aside = new Vector3();
+  private asideFor = 0;
+  /** How long it has been in someone's way with nowhere to step aside to, seconds. */
+  private noRoomFor = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -610,6 +642,90 @@ export class ParadeMember {
     return this.placedYet;
   }
 
+  /** In her backpack for want of room in her line (see {@link waitingForRoom}): no body, not drawn. */
+  get waiting(): boolean {
+    return this.waitingForRoom;
+  }
+
+  /** Into her backpack until its place has room: its body out of the world, and it pops away. */
+  private waitForRoom(): void {
+    this.waitingForRoom = true;
+    this.roomAskIn = ROOM_ASK_SECONDS;
+    this.body?.setEnabled(false);
+  }
+
+  /**
+   * **Steps aside for anyone whose way it is in** (#891) — her, a child of
+   * the crowd, another companion: the one rule every walker gets. Her
+   * companions are solid; standing in a library's aisle they held two
+   * children off their cushions for good (check:library), and in a corner
+   * formed up round her they walled her in (check:exits). So a walker whose
+   * walk it took head-on this frame (`Physics.heldUpBy`) has it step off that
+   * walker's way, to the side it is already on, clear of both their widths,
+   * and keep there {@link ASIDE_SECONDS} after it was last in the way. With
+   * no room either side it hops into her backpack after
+   * {@link NO_ROOM_SECONDS}, and out again where its place has room.
+   *
+   * Called after its place in the line is aimed: while it stands aside, that
+   * is where it aims instead.
+   */
+  stepAside(dt: number, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null = null): void {
+    const body = this.body;
+    if (!STEP_ASIDE.enabled || !body?.enabled || !this.placedYet || this.waitingForRoom || this.flying || this.leaving || this.riding) {
+      this.asideFor = 0;
+      this.noRoomFor = 0;
+      return;
+    }
+    const walker = body.physics.heldUpBy(body.body.collider);
+    if (walker) {
+      if (this.findAside(body, walker, 1, keepOff) || this.findAside(body, walker, -1, keepOff)) {
+        this.asideFor = ASIDE_SECONDS;
+        this.noRoomFor = 0;
+      } else {
+        this.noRoomFor += dt;
+        if (this.noRoomFor >= NO_ROOM_SECONDS) {
+          this.noRoomFor = 0;
+          this.asideFor = 0;
+          this.waitForRoom();
+          this.roomAskIn = GAVE_WAY_SECONDS;
+          return;
+        }
+      }
+    }
+    if (this.asideFor <= 0) return;
+    this.asideFor -= dt;
+    this.target.copy(this.aside);
+  }
+
+  /**
+   * A spot off `walker`'s way on `preferred`'s side of it (+1 the side it is
+   * on, −1 the other) where its body stands clear: into {@link aside}.
+   */
+  private findAside(body: CrowdBody, walker: HeldUp, preferred: 1 | -1, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null): boolean {
+    const me = body.feet;
+    const rx = me.x - walker.x;
+    const rz = me.z - walker.z;
+    // Across her way, in plan: (−dirZ, dirX).
+    const flat = Math.hypot(walker.dirX, walker.dirZ) || 1;
+    const dx = walker.dirX / flat;
+    const dz = walker.dirZ / flat;
+    const lateral = -rx * dz + rz * dx;
+    const side = (lateral >= 0 ? 1 : -1) * preferred;
+    const clear = walker.radius + body.body.shape.radius + ASIDE_SLACK;
+    const ahead = Math.max(0, rx * dx + rz * dz);
+    const x = walker.x + dx * ahead - dz * side * clear;
+    const z = walker.z + dz * ahead + dx * side * clear;
+    // On its own floor (never off an edge or up onto the furniture), off
+    // anywhere her line may not stand (the railway: `Parade.keepOff`), and
+    // clear of every solid.
+    const feet = body.body.floorBelow(x, me.y + ASIDE_STEP, z, 2 * ASIDE_STEP);
+    if (!feet || Math.abs(feet.y - me.y) > ASIDE_STEP) return false;
+    if (keepOff?.(feet.x, feet.y, feet.z, body.body.shape.radius)) return false;
+    if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
+    this.aside.set(feet.x, feet.y, feet.z);
+    return true;
+  }
+
   /**
    * **Gives it a solid body** of `shape` in `physics` — the parade's
    * companions, and the pinned children's own pets. Once; a second call does
@@ -619,8 +735,13 @@ export class ParadeMember {
   embody(physics: Physics, shape: BodyShape): void {
     if (this.body) return;
     this.body = new CrowdBody(physics, shape, `companion: ${this.displayName}`);
-    if (this.placedYet) this.position.copy(this.body.putDown(this.position.x, this.position.y, this.position.z));
-    else this.body.setEnabled(false);
+    if (!this.placedYet) {
+      this.body.setEnabled(false);
+      return;
+    }
+    const spot = this.body.putDownIfRoom(this.position.x, this.position.y, this.position.z);
+    if (spot) this.position.copy(spot);
+    else this.waitForRoom();
   }
 
   /**
@@ -629,10 +750,13 @@ export class ParadeMember {
    */
   placeAt(x: number, y: number, z: number, facing: number): void {
     this.placedYet = true;
+    this.waitingForRoom = false;
     this.position.set(x, y, z);
     if (this.body && !this.flying && !this.leaving) {
       this.body.setEnabled(true);
-      this.position.copy(this.body.putDown(x, y, z));
+      const spot = this.body.putDownIfRoom(x, y, z);
+      if (spot) this.position.copy(spot);
+      else this.waitForRoom();
     }
     this.target.set(x, y, z);
     this.velocity.set(0, 0, 0);
@@ -726,6 +850,29 @@ export class ParadeMember {
       return;
     }
 
+    // **Waiting in her backpack for room** — or out with a jet pack, or
+    // poofing away, when it needs no floor at all.
+    if (this.waitingForRoom && (this.flying || this.leaving || !this.body)) this.waitingForRoom = false;
+    if (this.waitingForRoom) {
+      this.updatePop(dt);
+      this.roomAskIn -= dt;
+      if (this.roomAskIn > 0) return;
+      this.roomAskIn = ROOM_ASK_SECONDS;
+      const body = this.body!;
+      body.setEnabled(true);
+      const spot = body.putDownIfRoom(this.target.x, this.target.y, this.target.z);
+      if (!spot) {
+        body.setEnabled(false);
+        return;
+      }
+      // Out it pops, onto its place in the line.
+      this.waitingForRoom = false;
+      this.position.copy(spot);
+      this.velocity.set(0, 0, 0);
+      this.root.position.copy(spot);
+      this.hop(0);
+    }
+
     const target = this.target;
     this.updatePop(dt);
 
@@ -741,7 +888,12 @@ export class ParadeMember {
       // wind its spring up behind it.
       if (!body.enabled) {
         body.setEnabled(true);
-        this.position.copy(body.putDown(this.position.x, this.position.y, this.position.z));
+        const spot = body.putDownIfRoom(this.position.x, this.position.y, this.position.z);
+        if (!spot) {
+          this.waitForRoom();
+          return;
+        }
+        this.position.copy(spot);
       }
       _wanted.copy(this.position);
       smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'x');
@@ -1030,7 +1182,7 @@ export class ParadeMember {
 
   /** Squash-and-stretch pop on arrival, and the reverse on the way out. */
   private updatePop(dt: number): void {
-    const target = this.leaving ? 0 : 1;
+    const target = this.leaving || this.waitingForRoom ? 0 : 1;
     const step = dt / POP_SECONDS;
     this.pop = target > this.pop ? Math.min(1, this.pop + step) : Math.max(0, this.pop - step);
     // Overshoot in the middle, settle at the end — the same bounce the buttons

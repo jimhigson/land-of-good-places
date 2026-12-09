@@ -99,7 +99,19 @@ export interface Mover {
 const PEOPLE = 0x0001;
 const SLIDER = 0x0002;
 const ALL = 0xffff;
+/** A walker held up by a person in front of it ({@link Physics.noteHeldUp}): where it stands, which way it wants to go (unit, across up), how wide it is. */
+export interface HeldUp {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly dirX: number;
+  readonly dirY: number;
+  readonly dirZ: number;
+  readonly radius: number;
+}
 export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
+/** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
+const SEE_PLACED_DT = 1e-6;
 export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
 /** A question that does not count people as in the way: it sees everything else. */
 const ASK_PAST_PEOPLE = ((ALL << 16) | (ALL & ~PEOPLE)) >>> 0;
@@ -286,9 +298,55 @@ export class Physics {
     mover.body.setEnabled(enabled);
   }
 
-  /** Builds every solid registered since the last build, and steps so queries see them. */
+  /**
+   * A body put somewhere by hand since the engine last stepped — far enough
+   * that queries no longer find it ({@link seePlaced}).
+   */
+  private placedSinceStep = false;
+
+  /** A body was put down, turned on, or teleported: the next question must see where (see {@link seePlaced}). */
+  notePlaced(): void {
+    this.placedSinceStep = true;
+  }
+
+  /**
+   * **A body put down between steps is seen by the next question.** Rapier's
+   * queries read a tree that only its step rebuilds, and a collider moved by
+   * hand since the last step is in none of them — not where it was, not
+   * where it is — until the next one (`scripts/physics/query-after-place.mts`:
+   * a capsule moved 10 m is found at neither place). Her body put up on a
+   * train carriage was a ghost to her own pets' put-downs that same frame:
+   * they were stood inside her, and the step after shoved her 0.9 m off the
+   * carriage (check:solids clause 13); check:exits measured the same shove as
+   * 1.25-1.28 m frames. A step a microsecond long rebuilds the tree; the free
+   * bodies (the slide's) are put back exactly as they were, so it moves
+   * nothing. About 10 µs on seed 5's 3929 colliders.
+   */
+  private seePlaced(): void {
+    this.placedSinceStep = false;
+    const free: { body: RigidBody; t: RAPIER_NS.Vector; r: RAPIER_NS.Rotation; v: RAPIER_NS.Vector; w: RAPIER_NS.Vector }[] = [];
+    this.world.forEachRigidBody((body) => {
+      if (body.isDynamic()) free.push({ body, t: body.translation(), r: body.rotation(), v: body.linvel(), w: body.angvel() });
+    });
+    const params = this.world.integrationParameters;
+    const dt = params.dt;
+    params.dt = SEE_PLACED_DT;
+    this.stepWorld();
+    params.dt = dt;
+    for (const { body, t, r, v, w } of free) {
+      body.setTranslation(t, false);
+      body.setRotation(r, false);
+      body.setLinvel(v, false);
+      body.setAngvel(w, false);
+    }
+  }
+
+  /** Builds every solid registered since the last build, and steps so queries see them — and anything put down since ({@link seePlaced}). */
   flush(): void {
-    if (this.pending.length === 0) return;
+    if (this.pending.length === 0) {
+      if (this.placedSinceStep) this.seePlaced();
+      return;
+    }
     const pending = this.pending;
     this.pending = [];
     for (const { solid, owner, pieces, shape } of pending) {
@@ -480,7 +538,26 @@ export class Physics {
    * that is how far a free body travels (a slider; nothing else is moved by
    * the engine itself). A paused frame (`dt` 0) moves nothing.
    */
+  /**
+   * **Who is in whose way, this frame**: a walker (her, a child of the
+   * crowd, a companion) whose walk a person in front of it took mostly away
+   * (`CharacterBody.move`), by the collider of the one in the way. Read by
+   * whoever can step aside (`ParadeMember.stepAside`); forgotten each step.
+   */
+  private readonly inTheWay = new Map<number, HeldUp>();
+
+  /** `walker` was held up this frame by `by`, a person in front of it. */
+  noteHeldUp(by: Collider, walker: HeldUp): void {
+    this.inTheWay.set(by.handle, walker);
+  }
+
+  /** The walker `me` is in the way of this frame, if any. */
+  heldUpBy(me: Collider): HeldUp | undefined {
+    return this.inTheWay.get(me.handle);
+  }
+
   step(dt = 1 / 60): void {
+    this.inTheWay.clear();
     this.flush();
     this.world.integrationParameters.dt = Math.min(Math.max(dt, 0), MAX_STEP);
     for (const mover of this.movers.values()) {
@@ -502,6 +579,7 @@ export class Physics {
 
   /** Steps the engine itself; see the class note for why not `World.step`. */
   stepWorld(): void {
+    this.placedSinceStep = false;
     const w = this.world;
     w.physicsPipeline.step(
       w.gravity,

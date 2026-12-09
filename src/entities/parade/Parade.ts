@@ -156,7 +156,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // A companion riding with her — in its seat, or down the chute — is
     // aboard, not standing anywhere; the rest of her line is in her backpack.
     for (const member of this.members) {
-      if (member.root.visible && !member.onSeat && !member.onSlide) yield member.root.position;
+      if (member.root.visible && !member.waiting && !member.onSeat && !member.onSlide) yield member.root.position;
     }
   }
 
@@ -835,6 +835,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
 
+
     for (const member of this.members) {
       member.setFlying(flying);
       member.followPace = followPace;
@@ -861,7 +862,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // nothing to aim
       } else if (bed) this.aimAtBed(member, bed, dt);
       else if (place) member.target.set(place.x, place.y, place.z);
+      // In her backpack for want of room: where its place is, to pop out
+      // onto — no walk to plan for a body that is not in the world.
+      else if (member.waiting) this.aimAtLine(member);
       else this.aimAt(member, dt);
+      // Out of anybody's way first: where it stands aside is where it aims.
+      member.stepAside(dt, this.offLimits);
       member.update(dt, elapsed);
     }
 
@@ -1077,6 +1083,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * (#801): Keeb-Kerb and RiPika both at her exact feet, 0.0 m from her, for
    * the whole 25 s she stood there.
    */
+  /**
+   * **She was put where she stands, and her line comes with her** — formed up
+   * behind her as after any teleport ({@link catchUpAfterTeleport}), however
+   * short the move. The trail only calls a move of more than `TELEPORT_GAP` a
+   * teleport; a placement nearer than that (a check's walk-out put back on its
+   * spot for its next heading) would otherwise put her down inside whichever
+   * companion was following her over it.
+   */
+  formUpAroundHer(): void {
+    this.catchUpAfterTeleport();
+  }
+
   private catchUpAfterTeleport(): void {
     this.formUpBehind();
     for (const member of this.members) {
