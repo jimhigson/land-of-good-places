@@ -16,16 +16,10 @@ Others are prose in comments (check-library.mts:3619, check-tap-dash.mts:114/637
 Scratch-tsc of all scripts/ finds no other missing relative export (check-rail-race,
 measure-market-floor, probe-disembark are red on origin/main too, untouched).
 
-## measure-walk-reach (done, green)
+## measure-walk-reach
 
-`SamplerWalker` replaces SimPlayer: she no longer reads `WalkSurfaces.sample`; the lattice, parade
-and NPCs do. Bridge decks / station platforms left the sampler in c555bb5b, so those sites are
-announced on stderr as NOT MEASURED (not VOID); facade steps stay measured and VOID-guarded; zero
-sites held fails. `WALK_REACH_PROVE=short-march|nothing-held|long-piece` proved each clause red.
-
-## Left
-
-See the report. Updated at each checkpoint below.
+Another agent rewrote it onto her real body (0eaa0c15, "RED on seed 5"); on the merge I took theirs over my
+sampler walker. Not mine any more.
 
 ## Checkpoint (9 Dec)
 
@@ -39,3 +33,14 @@ See the report. Updated at each checkpoint below.
   she stalls at (31.05, 44.37) by the reptile house on the way to the castle door.
 - check:tap-dash: no tunnels; stalls at bushes / stall booths / fences the old lattice routes through (NavGrid port).
 - Left: check:solids, flat-primitives, tsc.
+
+## Final state (9 Dec)
+
+- Typecheck: tsc -p . exit 0, typecheck:test exit 0. check:flat-primitives: no hit left in my four files; the 27
+  others are crowd-lab3, physics/{hotel,rooms-leash,stalls,step-walk,lib/march}, NpcSystem.ts, SlideBody.ts.
+- check:solids: clause 3 controls fixed (run-up), clause 7 measured along her own up, clause 13 crash fixed
+  (NpcCharacter.body). Core without the census runs in 30 s (SOLIDS_SKIP_CENSUS=1), park without it in 3 min.
+  The full censuses (core ~40 min, park ~60 min) were NOT run; only the library (116 s) and reptile house (3 min).
+- Red-run evidence: EXITS_PROVE=companions-in (pocket control 1.53 m / 0.28 m); NAV_FRAME_MUTATE=window (1 window
+  call 1.4 ms); SOLIDS_PROVE=no-bounds (255 of 256 past the edge, -8 m); clause 3 control read NOT before the run-up.
+- Untracked scratch: tsconfig.herchecks-scratch.json (typechecks scripts/; never commit).
