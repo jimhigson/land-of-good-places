@@ -55,6 +55,22 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   0/112 hop-runs escape, on base body too; 1.7 m pen 112/112 (control).
   From the block she hops in 35/54 (base 18/54). check:hotel rerun pending.
 
+- 9 Dec later: deck bench (clause 9) fixed 7f278f78 — on an edge her step
+  measures from the floor under her feet. Hotel sofa faces: an armrest at
+  0.64 m (2 cm over her step) near the face the clause calls 0.16-0.24 m.
+- check:library (seed 5, after): door sprint WITH companions 0.73 s; get-up
+  walk fails 2/6: in her way child Lark / her kitten / cushion-2 (everyone
+  solid; the line forms behind her and the clause walks her backwards).
+- Bug 3 SOLVED (4a719848): check-hotel's surfaceAt was the castle's
+  WalkSurfaces = terrain = y -220 at the hotel; pen built 220 m under the
+  lobby. Now feetAt (physics): control green (3/168 trapped), rooms 0 traps.
+- check:hotel (after) 66 ✗ incl. hotel tower march 'not solid' (Walker,
+  12 fps) and 4 park children 'falling through the world' at 81 m out:
+  base 31e9b326 check:hotel run pending in ../physics-891-body-base to tell
+  whether those are mine.
+- Base (31e9b326) seed 5: exits 47 ✗, jitter 0, npc-hop 0, npc-separation 0,
+  reptile-house 10 ✗ (incl. its 1.2 m ring-wall CONTROL). After-runs pending.
+
 ## Next
 
 check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
