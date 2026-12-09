@@ -189,3 +189,19 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   none on the door line = decision, not void). parks 0+1 committed d09c5186.
 - build F 15:5x: `LGP_LANES=2 LGP_SEEDS=11,13,9,12,10,2,4,6,7,8,15 build:parks --force`, log scratchpad/buildF.log.
   After: validate:parks --fresh (all 16; 0,1,3,5,14 were validated before 61762849), test:procgen --maxWorkers=2.
+- build F KILLED (coordinator, 69 min: 1 accepted = 11 r8, committed). Investigation (a)(b)(c):
+  Tally (scratchpad/tally.mjs over acceptance logs): pre-switch 16 parks 114 attempts, 46 build give-ups,
+  68 built, 16 accepted (24% of built). F: 35 attempts, 16 build, 19 built, 1 accepted (5%).
+  Per built park pre->F: coplanar 22%->47%, detour 7%->21%, paving->door 1%->16%, rainbow 12%->11%,
+  cameras (new rule) 26%. Most F rejects are multi-clause (sole: coplanar 1, door 1, built-asked 1, pathpref 1).
+  (a) coplanar = name-pair key ratchet; F's were 2-10 mm stand-offs (kerb|surface, bushes, fairy strings,
+      terrain|stall, terrain|wooden wall, rail-fence|boundary, cart hair|rail). No switch objects.
+  (b) "build" = ParkSolveExhausted (plan budget), real line lost by the probe (took "Node.js v26" trailer).
+      11 r2/9 r0: decision zero x16 (cruiser misses castle, train dead-ends, paths under booths); 11 r3: pieces.
+      Fixed: e327636c + 4531f1df (kept error line; TypeError anywhere = broken).
+  (c) rainbow "0.01 m above": MEASURE bug — fact used turned leg's Box3 (0.385 vs tube 0.295). Fixed accbdf48
+      (drawn vertices, 32 bearings): 9 r4 old legs -0.050 (buried), control no-sink +0.226. Generator made
+      slope-proof 6339078e. Paving->door: chute's low run-in over pit door (seed 2) / path (seed 6) since the
+      chute became solid. Fixed 970eecbe (lowChute.ts; pit mouth off door; exit; routeClearsSolids).
+  slide-rider: 60 s cap + "still riding" complaint f4e35211 (seed 12: 1207 frames, red at 20 s cap).
+  A/B solve of 2 r3, 6 r1: worktree physics-891-navA @6339078e vs this; scratchpad/ab/. Remove navA after.
