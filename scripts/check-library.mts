@@ -1776,6 +1776,7 @@ console.log('\nLANDING — her feet find every solid top across its drawn footpr
   const drawnTopOver = (what: string, u: number, v: number): number | null => {
     const mesh = drawnRootOf(what);
     if (!mesh) return null;
+    // flat-ok: a ray straight down in the reading room's own flat space (up is +Y inside the building, as for every chair it is cast at)
     lander.set(new Vector3(OX + u, LIBRARY_FLOOR_Y + 4, OZ + v), new Vector3(0, -1, 0));
     const hit = lander.intersectObject(mesh, true).find((hit) => (hit.object as Mesh).renderOrder >= 0);
     return hit ? hit.point.y - LIBRARY_FLOOR_Y : null;
