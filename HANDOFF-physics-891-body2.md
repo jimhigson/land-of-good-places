@@ -115,3 +115,15 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
   first version read player.velocity (written back to what she got) and
   never fired (check:exits identical). Now Player.wantedWalk + her motion
   since the parade last looked. check:exits run: b2/exits-seen.txt.
+
+## ~17:45: check:exits 15 -> 7 (baseline 8)
+- With ghost put-downs seen + give-way on her wanted walk: every off-lattice
+  walk-away fail gone (incl. baseline's park 0.50 m / lobby 1.11 m), suite
+  door, breakfast chair, library cushion gone; inside 0. Left: router
+  agreement 1 of 3081 (baseline); "Next day: pets did not follow" x5 (flaky
+  in every run incl. baseline, 1-5, pets 6-9 m behind after 3 s at 10 fps
+  ticks); longest frame 1.10 m at the Reptile House void backstop (was 1.25
+  hotel cafe / 1.28 baseline).
+- check:doorframes exit 0; shove bench 0/2520; solids core hotel+castle same
+  8 reds as before (sofa numbers back to original: 4 stopped / 7 two answers,
+  arms reverted).
