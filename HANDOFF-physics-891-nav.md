@@ -107,5 +107,5 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
 - Colliders are the drawn shell (ParkTrain.ts physics.solid(shell,'mesh')), so drawing and collider stay one.
 - noBridgeParapetCanBeSeenThrough probes in the wall's own frame (a7d891c8), uses coping-step tops (c727d655),
   and stops at each wall's foot (7bea1cd9). Nine seeds 0-4,6,8,9,12: 36 bridge clauses green, judged 12248-12296.
-- Deck-edge clause green on seeds 0-4,6,8,9,12. Red run: world-y deform restored -> see below.
+- Deck-edge clause green on seeds 0-4,6,8,9,12. Red run (world-y deform restored): seeds 1 and 3 RED, 2 points each, 90% across 2.0 m at both ends.
 - Do NOT run build:parks: coordinator will say when.
