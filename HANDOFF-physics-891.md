@@ -278,6 +278,15 @@ procgen 4637e3f1, roomchecks 46286fd1):
   put-down, bridge point standable (use floorUnderfoot), castle-towers control
   march on seeds 2/3/9/11/15, then build:parks re-solve. Body agent has
   pushed df6a2b89 (in-air landing: jump reach 1.3 m), still on pets/walls.
+- 9 Dec later: nav merged again (a85d565e) — way-out put-down, bridge-point
+  overlap (Physics.fitsAt measures contact distance), castle-towers controls all
+  fixed. validate:parks still rejects all 16 on: bridge deck edge (bridgeDeform
+  moves points in world y, she leans with the planet → nav agent makes bridges
+  follow the planet's up, per Jim's 12 Sep "up = away from the sphere's centre"
+  ruling); slide cameras (placer and parkFacts use two framing measures) + lamp
+  posts in chute, ball-pit paving, seed 2 rival, seed 9 ball-pit entrance,
+  unnamed "check" → Sonnet agent on feat/physics-891-rejects. Re-solve only
+  after both report.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
