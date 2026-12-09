@@ -123,7 +123,7 @@ import { BEDSIDE_KIND } from '../src/world/hotel/interior.ts';
 import { ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID } from '../src/world/building/Shell.ts';
 import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
-import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
+import { bandContains, bandCrossed, type PortalBand } from '../src/world/tapSpacing.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
@@ -136,6 +136,8 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  * collider to the physics world before anything is measured; none edits the
  * check's own bookkeeping.
  *
+ * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
+ *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
  *   clause 1.
  * - `new-roof` (core): a step kinded `proof: a garage roof`, named like a roof
@@ -249,7 +251,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -302,7 +304,7 @@ function note(line: string): void {
 /** A census's spend, for a coverage line. */
 function costLine(cost: CensusCost): string {
   const s = (ms: number): string => `${(ms / 1000).toFixed(0)} s`;
-  return `flood ${s(cost.floodMs)} over ${cost.cellsAsked} cells asked, aiming ${s(cost.candidatesMs)} at ${cost.candidates} spots, ${cost.runs} runs of hers in ${s(cost.runsMs + cost.escapeMs)} (${cost.escapeRuns} of them at getting back), ${cost.frames} frames`;
+  return `flood ${s(cost.floodMs)} over ${cost.cellsAsked} cells asked, aiming ${s(cost.candidatesMs)} at ${cost.candidates} spots, ${cost.runs} runs of hers in ${s(cost.runsMs + cost.escapeMs)} (${cost.escapeRuns} of them at getting back; ${cost.doorCrossings} went through a door on the way — an exit, not a landing), ${cost.frames} frames`;
 }
 const f2 = (n: number): string => n.toFixed(2);
 const at3 = (p: { x: number; y: number; z: number }): string => `(${f2(p.x)}, ${f2(p.y)}, ${f2(p.z)})`;
@@ -539,6 +541,8 @@ const DOORS: readonly PortalBand[] = [
   ...world.arcade.doorBands(),
 ];
 const throughADoor = (x: number, z: number): boolean => DOORS.some((band) => bandContains(band, x, z));
+/** A band is on her storey when its floor is within this of her feet (a lift alcove on another floor shares the plan). */
+const DOOR_STOREY = 2.5;
 const yaw = (dx: number, dz: number): number => Math.round((Math.atan2(dx, dz) * 180) / Math.PI);
 /** How far past the park's edge the park's census looks, metres: past it is out of the park, and asserted. */
 const PAST_THE_EDGE = 4;
@@ -848,7 +852,13 @@ if (SKIP_CENSUS) {
   }
   for (const run of runs) {
     const t0 = performance.now();
-    const result = census({ girl, start: run.start, inSpace: run.inSpace, fps: CENSUS_FPS });
+    const result = census({
+      girl,
+      start: run.start,
+      inSpace: run.inSpace,
+      fps: CENSUS_FPS,
+      crossesDoor: (ax, az, bx, bz, y) => PROVE !== 'jump-doors' && DOORS.some((band) => Math.abs(band.y - y) < DOOR_STOREY && bandCrossed(band, ax, az, bx, bz)),
+    });
     censuses.push({ run, result });
     // What she stood on, by kind, with a link to one of each.
     const byKind = new Map<string, { walk: number; jump: number; example: Stand }>();

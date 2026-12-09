@@ -576,6 +576,13 @@ export interface CensusOptions {
   readonly maxRuns?: number;
   /** At most this many runs at getting back from any one place she is stuck (default 160). */
   readonly escapeRuns?: number;
+  /**
+   * **Did she go through a door between these two frames?** A doorway's band fires when she *crosses* it
+   * (`tapSpacing.ts`'s `bandCrossed`, swept against her last position), so a run-and-jump that clears the band
+   * has taken her out of the building at the frame it crossed — she is in the next space, not landed on the far
+   * strip of this one. Asked of every frame of every run; one that says yes is not a landing here.
+   */
+  readonly crossesDoor?: (fromX: number, fromZ: number, toX: number, toZ: number, y: number) => boolean;
 }
 
 export interface CensusCost {
@@ -588,6 +595,8 @@ export interface CensusCost {
   escapeRuns: number;
   frames: number;
   candidates: number;
+  /** Run-and-jumps that went through a door on the way and so landed nowhere in this space ({@link CensusOptions.crossesDoor}). */
+  doorCrossings: number;
 }
 
 /** A place she got to and cannot walk straight back from: nodes joined by walking, and whether her own moves got her back from it. */
@@ -653,7 +662,7 @@ export function census(options: CensusOptions): Census {
   const physics = girl.physics;
   const fps = options.fps ?? 60;
   const flood = new Flood(physics, inSpace);
-  const cost: CensusCost = { floodMs: 0, candidatesMs: 0, runsMs: 0, escapeMs: 0, cellsAsked: 0, runs: 0, escapeRuns: 0, frames: 0, candidates: 0 };
+  const cost: CensusCost = { floodMs: 0, candidatesMs: 0, runsMs: 0, escapeMs: 0, cellsAsked: 0, runs: 0, escapeRuns: 0, frames: 0, candidates: 0, doorCrossings: 0 };
   const framesBefore = girl.frames;
   const runsBefore = girl.runs;
   const inside: { at: Stand; in: string; depth: number; how: string }[] = [];
@@ -679,8 +688,19 @@ export function census(options: CensusOptions): Census {
   };
   /** One run-and-jump from node `from` at `spot`: where it came down, recorded; the node it came down on, or -1. */
   const jump = (from: number, spot: Stand, jumpAt: number, runFrom: Stand): { node: number; fresh: number[]; landed: Landing | null } => {
-    const landed = runAndJump(girl, runFrom, spot, jumpAt, fps);
+    const trail: { x: number; z: number }[] = [];
+    const landed = runAndJump(girl, runFrom, spot, jumpAt, fps, options.crossesDoor ? trail : undefined);
     if (!landed) return { node: -1, fresh: [], landed };
+    if (options.crossesDoor) {
+      let prev: { x: number; z: number } = { x: runFrom.x, z: runFrom.z };
+      for (const at of [...trail, { x: landed.x, z: landed.z }]) {
+        if (options.crossesDoor(prev.x, prev.z, at.x, at.z, runFrom.y)) {
+          cost.doorCrossings += 1;
+          return { node: -1, fresh: [], landed: null };
+        }
+        prev = at;
+      }
+    }
     const how = `a run-and-jump from (${runFrom.x.toFixed(2)}, ${runFrom.y.toFixed(2)}, ${runFrom.z.toFixed(2)}) at (${spot.x.toFixed(2)}, ${spot.y.toFixed(2)}, ${spot.z.toFixed(2)})`;
     const into = girl.inside(0.02);
     if (into.length) inside.push({ at: landed, in: into.map((w) => `${w.what} by ${w.depth.toFixed(3)} m`).join(', '), depth: into[0]!.depth, how });
