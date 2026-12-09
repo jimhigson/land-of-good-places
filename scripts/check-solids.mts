@@ -3249,6 +3249,7 @@ if (inPart('park')) {
           // walk never got there", 9 Dec 2026, seed 5). A shove on each of the first three such frames.
           const axis = { x: player.position.x, y: player.position.y + 0.25, z: player.position.z };
           const face = seat.projectPoint(axis, true).point;
+          // flat-ok: one straight-line distance in 3-D from her axis to the seat's nearest point, not a height
           if (shoves < 3 && !player.isAirborne && !upOn() && Math.hypot(face.x - axis.x, face.y - axis.y, face.z - axis.z) <= PLAYER_RADIUS + 0.3) {
             shoves += 1;
             stepShoves += 1;
