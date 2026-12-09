@@ -1083,6 +1083,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * (#801): Keeb-Kerb and RiPika both at her exact feet, 0.0 m from her, for
    * the whole 25 s she stood there.
    */
+  /**
+   * **She was put where she stands, and her line comes with her** — formed up
+   * behind her as after any teleport ({@link catchUpAfterTeleport}), however
+   * short the move. The trail only calls a move of more than `TELEPORT_GAP` a
+   * teleport; a placement nearer than that (a check's walk-out put back on its
+   * spot for its next heading) would otherwise put her down inside whichever
+   * companion was following her over it.
+   */
+  formUpAroundHer(): void {
+    this.catchUpAfterTeleport();
+  }
+
   private catchUpAfterTeleport(): void {
     this.formUpBehind();
     for (const member of this.members) {

@@ -155,3 +155,30 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
   backpack catch-up when 3 m behind for 1 s (pets onto the railway/inside
   things); "never walk back along her line" (5 mornings red, worse).
   EXITS_PETS_TRACE=1 prints routes, contacts and lattice levels.
+- Item 5 (longest frame, 0.99 m at the Reptile House, 584.49,-582.95,
+  heading 135°): check staging. walkOut put her back on her spot for each
+  heading with position.set (< TELEPORT_GAP, so the parade did not call it a
+  teleport) - into the kitten that had followed her over it; pushOut put her
+  out 0.9 m in one frame. Fix: Parade.formUpAroundHer (public, = the
+  teleport catch-up), called by walkOut at each heading once her body is
+  there (walkAway only): longest frame 0.99 -> 0.486 m (b2/exits-formup2).
+  It surfaced two real cases the stale line hid: the park exit (-15.13,
+  -53.99) put down at (-16.36, -55.04) walks only 1.48 m (her line formed up
+  round her in a cramped spot), and the library cushion-3 "Sit down": Little
+  Kitten came back out inside something at (-593.81, 0.33, -608.07) (also
+  seen with the backpack catch-up: a putDownIfRoom hole). Next day 4 -> 7
+  (chaotic, see item 1).
+  check:exits now names the longest frame's heading/moment/from/to/round her.
+  EXITS_TRACE=x,z[,k] now prints every frame of that walk, as its doc said.
+- Item 2 (train), check:solids-park SOLIDS_SKIP_CENSUS=1 + scratch
+  STEPOFF_TRACE (uncommitted): carriage 1 at 1.86 now steps off fine.
+  Carriage 1 at 1.02: she does not move at all; first frames her controller
+  meets Little Bunny (stood 0.58 m higher, on the engine end) head-on, then
+  only "train carriage" with normal (-0.40, 0.83, 0.38) - a chamfered rim
+  face 48 deg from her up on the sphere (climb limit 50): stopped dead.
+  A plain thin rim 0.1-0.3 m with a drop beyond is stepped over at every
+  thickness/clock (scripts/zz/rim-step.mts). Carriage 2 at 1.34: same rim
+  face (n 0.35, 0.94, 0.02), 0.5 m then stopped. "jumping on it": every
+  carriage top passes now (carriage-2 count fixed); red only because no
+  engine top qualifies ("NOTHING ON THE ENGINE ASKED", unchanged since
+  before). "walking into it moving": it never came by moving (NOTHING ASKED).

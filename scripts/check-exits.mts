@@ -817,6 +817,8 @@ interface WalkOut {
   readonly inside: number;
   readonly firstInside: string;
   readonly largestFrame: number;
+  /** Where that frame was: the heading, the moment, and from and to. */
+  readonly largestAt: string;
 }
 /** How long each way is held, seconds. */
 const WALK_OUT_SECONDS = 2.5;
@@ -871,13 +873,14 @@ const TRACE = process.env['EXITS_TRACE'] ? process.env['EXITS_TRACE'].split(',')
 const traceLines: string[] = [];
 let traced = false;
 let traceAfter = 0;
-function walkOut(who: Player, physics: Physics, x: number, y: number, z: number, enough = Infinity, alongside?: (context: never) => void): WalkOut {
+function walkOut(who: Player, physics: Physics, x: number, y: number, z: number, enough = Infinity, alongside?: (context: never) => void, putThere?: () => void): WalkOut {
   const body = bodyOf(who);
   let farthest = 0;
   let walking = 0;
   let inside = 0;
   let firstInside = '';
   let largestFrame = 0;
+  let largestAt = '';
   for (const jumping of [false, true]) {
     for (let k = 0; k < 8 && farthest < enough; k += 1) {
       const heading = (k * Math.PI) / 4;
@@ -892,13 +895,27 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         elapsed += WALK_OUT_DT;
         const context = { dt: WALK_OUT_DT, elapsed, frame: Math.round(elapsed * 30), input, playerPosition: who.position, cameraForward: camera.forward } as never;
         who.update(context);
+        // Put back on her spot for each heading, as a placement: once her body
+        // is there, what walks with her comes with her and forms up round it,
+        // never left standing where she is put.
+        if (t === 0) putThere?.();
         alongside?.(context);
         physics.step(WALK_OUT_DT);
         // The frame she was stood there in is the stand, not a walk.
-        if (t > 0) largestFrame = Math.max(largestFrame, Math.hypot(who.position.x - px, who.position.z - pz));
+        const frameMetres = Math.hypot(who.position.x - px, who.position.z - pz);
+        if (t > 0 && frameMetres > largestFrame) {
+          largestFrame = frameMetres;
+          largestAt = `heading ${k * 45}°${jumping ? ', jumping' : ''}, ${t.toFixed(2)} s in, from (${f2(px)}, ${f2(pz)}) to (${f2(who.position.x)}, ${f2(who.position.y)}, ${f2(who.position.z)}); round her: ${around(physics, body.feet, 0.05, body)}`;
+        }
         farthest = Math.max(farthest, Math.hypot(who.position.x - x, who.position.z - z));
         const feet = body.feet;
-        if (TRACE) {
+        if (TRACE && Math.hypot(x - TRACE[0]!, z - TRACE[1]!) < 0.3 && (TRACE[2] === undefined || TRACE[2] === k)) {
+          console.error(
+            `TRACE t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${x.toFixed(2)}, ${z.toFixed(2)}): from (${px.toFixed(3)}, ${pz.toFixed(3)}) to (${feet.x.toFixed(3)}, ${feet.y.toFixed(3)}, ${feet.z.toFixed(3)}) ` +
+              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) grounded ${body.grounded} ` +
+              `inside ${insideAnything(physics, feet)}; round her: ${around(physics, feet, 0.05, body)}; her line: ${parade.lineNow().out} out`,
+          );
+        } else if (TRACE) {
           traceLines.push(
             `TRACE t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${x.toFixed(2)}, ${z.toFixed(2)}): from (${px.toFixed(3)}, ${pz.toFixed(3)}) to (${feet.x.toFixed(3)}, ${feet.y.toFixed(3)}, ${feet.z.toFixed(3)}) ` +
               `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) ` +
@@ -926,7 +943,7 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
   who.position.set(x, y, z);
   who.previousPosition.copy(who.position);
   who.launch(0);
-  return { farthest, walking, inside, firstInside, largestFrame };
+  return { farthest, walking, inside, firstInside, largestFrame, largestAt };
 }
 
 /** How far she must be able to get from anywhere she was put down, metres. */
@@ -1166,7 +1183,7 @@ const largestWalkFrame = { metres: 0, what: '' };
 function noteWalk(what: string, walked: WalkOut): void {
   walksWatched += 1;
   if (walked.inside > 0) insideOnWalks.push(`${what}: inside something on ${walked.inside} frame(s), first at ${walked.firstInside}`);
-  if (walked.largestFrame > largestWalkFrame.metres) Object.assign(largestWalkFrame, { metres: walked.largestFrame, what });
+  if (walked.largestFrame > largestWalkFrame.metres) Object.assign(largestWalkFrame, { metres: walked.largestFrame, what: `${what}: ${walked.largestAt}` });
 }
 /**
  * What walks with her on a walk-out in the park: her companions, as `Game`
@@ -1181,9 +1198,13 @@ function alongside(context: never): void {
   if (!companionsAside) parade.update(context);
 }
 let companionsAside = false;
+/** Her line formed up behind her where a walk-out puts her (not while {@link withoutCompanions} has them out). */
+function formUpWithHer(): void {
+  if (!companionsAside) parade.formUpAroundHer();
+}
 /** Her walk-out from where she stands in the park, through `walkOut`. */
 function walkAway(x: number, y: number, z: number, enough = Infinity, what = ''): number {
-  const walked = walkOut(player, world.physics, x, y, z, enough, alongside);
+  const walked = walkOut(player, world.physics, x, y, z, enough, alongside, formUpWithHer);
   noteWalk(what || `(${f2(x)}, ${f2(y)}, ${f2(z)})`, walked);
   if (walked.walking < WALK_AWAY && walked.farthest >= WALK_AWAY) neededJumps.push(`${what}: walking ${f2(walked.walking)} m, jumping ${f2(walked.farthest)} m`);
   return walked.farthest;
