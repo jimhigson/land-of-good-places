@@ -10,6 +10,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { writeSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 
 const BASE = (process.env.MEASURE_URL ?? 'http://127.0.0.1:5821').replace(/\/$/, '');
 const OUT = process.env.MEASURE_OUT ?? '/tmp/measure-camera-framing';
@@ -147,7 +148,7 @@ async function standAt(page: Page, x: number, z: number): Promise<void> {
 
 /** A start point from which a body can walk `length` metres along screen direction (sx, sy). */
 async function runwayFor(page: Page, sx: number, sy: number, length: number): Promise<{ x: number; z: number } | null> {
-  return page.evaluate(({ sx, sy, length }) => {
+  return page.evaluate(({ sx, sy, length, height }) => {
     const g = (window as any).game;
     const f = g.camera.forward;
     const r = g.camera.right;
@@ -156,7 +157,7 @@ async function runwayFor(page: Page, sx: number, sy: number, length: number): Pr
     const dz = (r.z * sx + f.z * sy) / n;
     const col = g.world.physics;
     const clearRun = (x: number, z: number): boolean => {
-      for (let s = 0; s <= length; s += 0.5) if (!col.isClearCircle(x + dx * s, z + dz * s, 1.2)) return false;
+      for (let s = 0; s <= length; s += 0.5) if (!col.groundClear(x + dx * s, z + dz * s, 1.2, height)) return false;
       return true;
     };
     for (let ring = 0; ring <= 60; ring += 2) {
@@ -169,7 +170,7 @@ async function runwayFor(page: Page, sx: number, sy: number, length: number): Pr
       }
     }
     return null;
-  }, { sx, sy, length });
+  }, { sx, sy, length, height: KID_HEIGHT });
 }
 
 const results: any[] = [];

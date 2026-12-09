@@ -112,7 +112,7 @@ for (const id of pets) {
   if (spec && gameStore.buy(spec).outcome === 'kept') bought += 1;
 }
 gameStore.setCarried(null);
-const parade = quietly(() => new Parade(player as never, world.physics, camera));
+const parade = quietly(() => new Parade(player as never, world, camera));
 park.scene.add(parade.group);
 
 const input = {

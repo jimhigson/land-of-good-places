@@ -128,6 +128,7 @@ export function putDown(physics: Physics, exit: RideExit, body: BodyShape, askin
   const floor = at.y;
   // Let go above it only when handed back moving: a put-down standing still is
   // a placing, not a drop.
+  // flat-ok: the drop's offset in y, added back to the spot's y below: the same pair of columns, in the same units
   const lift = exit.velocity ? Math.max(0, exit.y - floor) : 0;
   const spot = physics.standingSpot(shape, at.x, at.y, at.z, SEARCH_REACH, asking, RING_STEP);
   if (spot) return { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: acrossGround(exit, spot), found: true };

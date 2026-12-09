@@ -104,7 +104,7 @@ the premise of Decision 1** (train and coaster in separate concentric
 bands). The visibility objection is already answered: first-person train,
 and bridges carrying paths over the track.
 
-**2.2 Castle floors as separate spaces** — changes what `WalkSurfaces`, the
+**2.2 Castle floors as separate spaces** — changes what the old ground sampler, the
 floor fader and every traversal device fundamentally *are*.
 
 ---

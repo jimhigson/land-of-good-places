@@ -526,8 +526,8 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
  * Since #459 the **deck benches, the roundel's planters and the roof
  * pavilion** carry colliders too — Jim, the same afternoon: *"the general rule
  * should be that nothing can be run through — the player is not a ghost."*
- * Anything that gains one takes an **absolute** top (`Collision.ts`'s
- * `topIsAbsolute`), never the default `Infinity`, or a 0.675 m table becomes an
+ * Anything that gains one is made solid from its drawing, with its real
+ * top, never a taller stand-in, or a 0.675 m table becomes an
  * invisible pillar to the ceiling. `world/hotel/place.ts` is the shipped
  * precedent, and `check:benches` is what holds this list to the result: it
  * floods the walkable floor from where the lift puts her down and requires

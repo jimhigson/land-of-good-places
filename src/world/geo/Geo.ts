@@ -51,8 +51,7 @@ import { asUp, type Up } from './Up';
  *
  * ## Mutable, with out-parameters, on purpose
  *
- * Collision resolves thousands of times a frame and `Collision.ts` has no
- * spatial index. `Geo` is therefore shaped exactly like three.js's `Vector3` —
+ * Collision resolves thousands of times a frame. `Geo` is therefore shaped exactly like three.js's `Vector3` —
  * mutable, chainable, every method taking a `target` where it returns one — so
  * that the sphere costs no allocation the flat park did not already cost.
  */

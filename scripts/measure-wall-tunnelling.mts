@@ -246,13 +246,13 @@ function post(radius: number, height: number): Case {
       const up = upAt(ground.x, ground.y, ground.z);
       const turn = new Quaternion().setFromUnitVectors(LOCAL_UP, up);
       const centre = ground.clone().addScaledVector(up, (height - PLANT_SINK) / 2);
-      const collider = c.physics.addStatic(
-        c.physics.R.ColliderDesc.cylinder((height + PLANT_SINK) / 2, radius)
+      const collider = c.addStatic(
+        c.R.ColliderDesc.cylinder((height + PLANT_SINK) / 2, radius)
           .setTranslation(centre.x, centre.y, centre.z)
           .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
         'post',
       );
-      c.physics.stepWorld();
+      c.stepWorld();
       return [{ collider, halfX: radius, halfZ: radius, height, round: true }];
     },
     start: { x: 0, z: -RUN_UP },

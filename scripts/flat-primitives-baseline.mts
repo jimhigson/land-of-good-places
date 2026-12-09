@@ -295,7 +295,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/world/railRace/track.ts::AXIS_ALIGNED_BOX::postBox.min.y": { count: 1, rule: 'AXIS_ALIGNED_BOX' },
   "src/world/railRace/track.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/world/railRace/track.ts::Y_DIFFERENCE::postBox.max.y - postBox.min.y": { count: 1, rule: 'Y_DIFFERENCE' },
-  "src/world/railRace/track.ts::Y_DIFFERENCE::top.y - foot.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/world/slide/cameras.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/world/slide/chaseEye.ts::Y_OVER_GROUND::eye.y - terrainHeight(eye.x, eye.z)": { count: 1, rule: 'Y_OVER_GROUND' },
   "procgen/world/slide/solve.ts::Y_DIFFERENCE::b.y - a.y": { count: 1, rule: 'Y_DIFFERENCE' },

@@ -100,7 +100,7 @@ Nothing below is fixed. Severity is "does a child see it at 44° of lean".
 | `src/world/NavGrid.ts:224,827,1078,1396` | `MAX_STEP` (0.62) vs `abs(height − previousHeight)` on a 0.5 m lattice | OUT (indoor correct) | **High at the rim.** Radial gradient is 1.02 at 157 m, so a straight cell is 0.51 m and a **diagonal 0.72 m > 0.62** — outward diagonals become impassable and tap-to-move degrades in the outer park |
 | `src/entities/TapNavigator.ts:322` | `levelGap = abs(player.y − target.y)` vs 0.62 | both | Medium outdoors — two points 0.6 m apart radially read as different levels |
 | `src/world/pickWalkable.ts:113` | `out.y − sample(...)`, vertical bracket | OUT | Medium — the tap hit point is biased downhill on steep ground |
-| `src/world/Collision.ts:910-946` | `topHeight`/`baseHeight` as world `y` | mixed — `topIsAbsolute` is registered by `hotel/place.ts` (**indoor, fine**); the relative path is correct by construction but is fed `hopClearance` from `Player.ts`, so it inherits A's `cos θ` | Low-medium outdoors |
+| The old collision module | `topHeight`/`baseHeight` as world `y` | mixed — `topIsAbsolute` is registered by `hotel/place.ts` (**indoor, fine**); the relative path is correct by construction but is fed `hopClearance` from `Player.ts`, so it inherits A's `cos θ` | Low-medium outdoors |
 | `src/world/Selection.ts:402,455` | `abs(position.y − zone.y) > ZONE_HEIGHT_TOLERANCE` | mixed (mostly indoor decks; every outdoor stall registers one) | Low — worth a measured check |
 
 ### C. Ride and route clearance as a `y` difference

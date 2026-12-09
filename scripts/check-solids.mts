@@ -2341,7 +2341,9 @@ if (inPart('park')) {
     if (!hit) return 'nothing in her way for a metre';
     const w = hit.witness1;
     const top = physics.groundBelow(w.x + up.x * 3, w.y + up.y * 3, w.z + up.z * 3, 4, { exclude: herBody.collider });
+    // flat-ok: one component of the 3-D offset, dotted with the local up
     const over = top ? (top.x - p.x) * up.x + (top.y - p.y) * up.y + (top.z - p.z) * up.z : NaN;
+    // flat-ok: one component of the 3-D offset, dotted with the local up
     return `in her way ${hit.time_of_impact.toFixed(2)} m on: ${physics.infoOf(hit.collider)?.what ?? 'a solid'}, met ${((w.x - p.x) * up.x + (w.y - p.y) * up.y + (w.z - p.z) * up.z).toFixed(2)} m over her feet, its top there ${Number.isNaN(over) ? '?' : over.toFixed(2)} m over them`;
   };
   /** Off to the gate, her line with her, between two cases: nothing of hers left by the train to hold it. */

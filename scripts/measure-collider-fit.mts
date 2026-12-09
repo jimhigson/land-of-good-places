@@ -257,6 +257,7 @@ const shapeKindOf = (c: Collider): Shape['shape'] =>
 
 /** One collider read as a {@link Shape}: every question asked of the collider itself, by rays. */
 function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Vector3, moving: boolean): Shape {
+  // flat-ok: how long a ray must be to cross the collider's whole world box, leaning or not — a length, not a height
   const heightOver = max.y - min.y;
   const castFrom = (x: number, y: number, z: number, dir: { x: number; y: number; z: number }, reach: number): number => {
     const toi = c.castRay(new R.Ray({ x, y, z }, dir), reach, false);
@@ -488,6 +489,7 @@ for (const shape of shapes) {
   let topAtCentre = shape.topAt(cx, cz);
   if (!Number.isFinite(topAtCentre)) topAtCentre = Math.max(Number.NEGATIVE_INFINITY, ...insidePoints.map(([x, z]) => shape.topAt(x, z)).filter(Number.isFinite));
   const kind = shape.kind || shape.owner;
+  // flat-ok: a reference height for the ground sampler when the collider has no top over its middle: its world box's floor
   const groundAtCentre = sample(cx, cz, Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : shape.min.y + 0.05);
   // A solid whose underside is clear of the ground at its middle stands overhead (a canopy, a lintel): its sides are not at her feet.
   const baseAtCentre = shape.baseAt(cx, cz);
@@ -531,6 +533,7 @@ for (const shape of shapes) {
     const ground = sample(px + nx * 0.3, pz + nz * 0.3, yRef);
     const up: [number, number, number] = space === SPACE_GARDEN ? upAt(px, ground, pz).toArray() : [0, 1, 0];
     const topHere = shape.topAt(px - nx * 0.05, pz - nz * 0.05);
+    // flat-ok: the collider's world box top, for a probe line where no top is found over its edge
     const top = Number.isFinite(topHere) ? topHere : shape.max.y;
     const baseHere = banded ? shape.baseAt(px - nx * 0.05, pz - nz * 0.05) : Number.NEGATIVE_INFINITY;
     const levels: number[] = [...LEVELS];

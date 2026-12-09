@@ -253,6 +253,7 @@ const _asideUp = /* @__PURE__ */ new Vector3();
 /** How far `b` is above `a`, along the up at `a`. */
 function riseFrom(a: Readonly<Vector3>, b: Readonly<Vector3>): number {
   const up = upFor(a.x, a.y, a.z, _asideUp);
+  // flat-ok: one component of the 3-D offset, dotted with the local up
   return (b.x - a.x) * up.x + (b.y - a.y) * up.y + (b.z - a.z) * up.z;
 }
 

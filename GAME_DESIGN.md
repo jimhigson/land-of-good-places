@@ -1463,7 +1463,7 @@ Rough order of construction, each step playable:
     **Why 31f needs the architect first** *(historical — this was done as
     Decision 3 / #377 / #380; the floors are now separate spaces and the
     escalators and helter-skelter are gone)*: a great deal at the time assumed
-    one continuous interior — `WalkSurfaces` samples the highest walkable
+    one continuous interior — the old ground sampler samples the highest walkable
     surface within a step of your feet across all decks, the floor-fader
     hides decks above you for the cutaway view, and the lift, escalators,
     stairs, helter-skelter, ginormous slide and ball pit are all

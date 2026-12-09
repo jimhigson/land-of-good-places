@@ -141,7 +141,7 @@ message that it is a limitation of the terrain formulation, not of the sphere**
 
 ```
 src/world/geo/ground.ts:101      groundAt(direction, target): Geo     // radius form
-src/world/building/surfaces.ts:194  groundAt(x, z): number            // height form
+the old sampler module:194  groundAt(x, z): number            // height form
 ```
 
 Two definitions of one name, with exactly the two parameterisations this

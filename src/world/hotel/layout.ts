@@ -198,7 +198,7 @@ export interface StairArc {
  * was height-agnostic, so the balustrade holding a child on the deck was the
  * same collider that invisibly walled off the floor beneath it. The imperial
  * composition's entire point is the see-through arch, so the law grew a third
- * answer: a **banded collider** (`Collision.ts`'s `baseHeight`) exists only
+ * answer: a **banded solid** (one whose underside is above the floor) exists only
  * for movers at or above its own base. The landing's rails carry
  * `height − 0.5` — solid to a child stood on the landing, thin air to the
  * child walking under the arch below, unreachable by a ground jump. The
@@ -262,8 +262,8 @@ export interface Mezzanine {
 export const CONNECTOR_APPROACH = 1.2;
 
 /**
- * How far below its deck's walking surface a banded balustrade collider's
- * base sits (`Collision.ts`'s `baseHeight`) — **none: a rail stands on its
+ * How far below its deck's walking surface a banded balustrade solid's
+ * base sits — **none: a rail stands on its
  * deck.**
  *
  * It was half a metre, when a banded collider met a mover by her *feet*: a
