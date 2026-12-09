@@ -81,15 +81,27 @@ const ROOF_TILT = 0.06;
  */
 const CANOPY_LEAN_ALLOWANCE = 0.1;
 /**
+ * **The highest thing a child can stand on under the canopy, over the deck**:
+ * the bench's back, not its seat. Jim, 8 December 2026: *"she may stand on
+ * anything she can climb"* — the seat is a 0.47 m step and the back a further
+ * 0.41 m, so she climbs both and stands on the back's top, 0.88 m up, on her
+ * rounded body's balance (`check:solids` clause 13 finds her there, at both
+ * stations, with 2.73 m of room under a roof built for a child on the seat).
+ */
+const BENCH_STAND_TOP = BENCH_BACK_Y + BENCH_BACK_HEIGHT / 2;
+/**
  * **The canopy's height over the platform, at its middle** — high enough that
  * the tallest child the park builds (`TALLEST_CHILD_HEIGHT`, hat and hair)
- * stands on the bench under it with daylight over her hat, at the roof's low
- * edge, tilt and lean and all. It was 2.9 m: once she could step up onto the
- * bench, her party hat came up through the roof (QA on PR #742). Derived, so
- * a taller hat raises the roof rather than going through it.
+ * stands on the highest part of the bench under it ({@link BENCH_STAND_TOP})
+ * with daylight over her hat, at the roof's low edge, tilt and lean and all. It
+ * was 2.9 m: once she could step up onto the bench, her party hat came up
+ * through the roof (QA on PR #742); then 3.75 m, derived from the seat — and
+ * her hat came up through it again once she could climb on to the back (9 Dec
+ * 2026, #891: 2.73 m of room against 2.97 m). Derived, so a taller hat raises
+ * the roof rather than going through it, and so is a taller bench.
  */
 const CANOPY_HEIGHT =
-  BENCH_SEAT_Y + BENCH_SEAT_THICKNESS / 2 + TALLEST_CHILD_HEIGHT + 0.05 + ROOF_THICKNESS / 2 + (ROOF_WIDTH / 2) * Math.sin(ROOF_TILT) + CANOPY_LEAN_ALLOWANCE;
+  BENCH_STAND_TOP + TALLEST_CHILD_HEIGHT + 0.05 + ROOF_THICKNESS / 2 + (ROOF_WIDTH / 2) * Math.sin(ROOF_TILT) + CANOPY_LEAN_ALLOWANCE;
 
 /** The bench at the back of the sheltered end: its seat and its back, in from the platform's back edge. */
 /**
