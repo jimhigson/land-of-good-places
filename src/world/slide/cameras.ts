@@ -38,25 +38,35 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  * 2. The two shots do not even agree about where to point. The chase looks
  *    forward along the chute; the trackside camera looks *at her*. Interpolating
  *    those aims sweeps the view across the sky in between.
- * 3. Rhythm. At {@link BEATS} beats over an 11.45 s ride each shot is under two
- *    seconds, and a half-second blend would spend a quarter of every shot in
+ * 3. Rhythm. At {@link BEATS} beats over a 8.4–12.9 s ride each shot is 1.0–1.6
+ *    seconds, and a half-second blend would spend a third of every shot in
  *    motion. The cuts **are** the rhythm; smearing them destroys it.
  *
  * Real on-ride videos hard-cut for exactly these reasons.
  *
  * ## The rhythm, and which shot it opens on
  *
- * The ride is 74.41 m and **11.45 s** on the canonical seed. Six beats of about
- * 1.9 s, alternating, starting on the chase:
+ * The ride is **8.4–12.9 s** on the sixteen checked-in parks (it was 11.45 s on
+ * the canonical seed when this was first cut). Eight beats, alternating,
+ * starting on the chase:
  *
  * ```
- *   chase | TRACKSIDE | chase | TRACKSIDE | chase | TRACKSIDE
+ *   chase | TRACKSIDE | chase | TRACKSIDE | chase | TRACKSIDE | chase | TRACKSIDE
  * ```
  *
- * - **Six**, not four and not eight. Three trackside shots means she is
- *   properly on screen for **half** the ride, which is what Jim's ruling is
- *   *for*; two would have been 37% and eight puts every shot under 1.5 s, which
- *   is frantic rather than exciting.
+ * - **Eight, since #891; it was six.** Half the beats are trackside either way,
+ *   so she is properly on screen for **half** the ride, which is what Jim's
+ *   ruling is *for*. Six was chosen against an 11.45 s ride, where eight would
+ *   have put every shot under 1.5 s. The parks then grew, and a six-beat
+ *   trackside shot came to hold up to 2.1 s and 13 m of chute that turns, often
+ *   both ways: on **10 of 16** checked-in parks, no eye the search below can
+ *   stand both kept her torso in sight on every frame and showed the 0.40% of
+ *   frame `check:slide-rider` passes — the best clear eye on the failing beats
+ *   read 0.00–0.38%, though eyes scoring 0.44–0.83% stood there with her torso
+ *   behind the near lip on some frame. Measured at eight on the same parks,
+ *   **12 of 16** pass as they stand (the other four are re-solved), and the
+ *   worst eye of the six parks that passed at six rose from 0.49–0.99% to
+ *   0.79–1.70%. Ten beats passed 14 of 16, at 1.0–1.3 s a shot: frantic.
  * - **Equal fractions of the solved arc**, so the rhythm a child feels is the
  *   same on every seed rather than drifting with the route's length. This is the
  *   argument `SlideRide`'s `BAND_PERIOD` already makes for the see-through
@@ -64,9 +74,10 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
- *   first cut out to a trackside camera lands almost exactly on the start of the
- *   plunge. Cutting on the action, and the reveal — *"that's me, up there"* —
- *   arrives with the drop rather than before it. Opening wide and cutting in is
+ *   first cut out to a trackside camera lands near the start of the plunge (at
+ *   six beats almost exactly on it; at eight, an eighth of the way down, a
+ *   little before). Cutting on the action, and the reveal — *"that's me, up
+ *   there"* — arrives with the drop. Opening wide and cutting in is
  *   documentary grammar; this is a thrill ride, so it is the other way round.
  * - **It closes on a trackside shot**, of her flattening out low over the grass
  *   on the run into the ball pit. That is where she is nearest the ground and
@@ -140,11 +151,12 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  * How many shots the ride is cut into. See the rhythm note above: this is the
  * one number to move if the cutting feels wrong, and it moves both how often it
  * cuts *and* how many trackside cameras there are, which is right — they are the
- * same decision.
+ * same decision. It also moves how much chute one bolted-down eye has to hold,
+ * which is what took it from six to eight (the rhythm note has the numbers).
  *
  * Even, so the ride opens on the chase and closes trackside.
  */
-export const BEATS = 6;
+export const BEATS = 8;
 
 /**
  * The lowest a trackside eye may sit above the chute's own side plane, in
@@ -872,6 +884,12 @@ function placeTracksideEye(
   const stride = Math.max(1, Math.floor(everyFrame.length / BEAT_SAMPLES));
   const everyFewFrames = everyFrame.filter((_, i) => i % stride === 0);
   for (const candidate of ranked) {
+    // **Under the floor is not worth a ray.** An eye that shows less of her than
+    // `check:slide-rider` passes refuses the park whether or not it can see her
+    // (the park's trackside clause holds every eye to {@link TRACKSIDE_BODY_FLOOR}
+    // over a superset of these moments), so probing it only spends the time —
+    // and this search runs in the player's browser, in `Building`'s constructor.
+    if (candidate.score < TRACKSIDE_BODY_FLOOR) continue;
     if (momentsHidden(sight, candidate.eye, everyFewFrames, chute, true) > 0) continue;
     if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
     return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };

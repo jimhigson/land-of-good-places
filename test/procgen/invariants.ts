@@ -6285,8 +6285,8 @@ const theGinormousSlideMissesTheCastleTowers: Invariant = (facts) => {
  * **Every trackside camera on the ginormous slide can see the bit of ride it
  * was stood beside, on every seed.**
  *
- * The slide cuts between a chase camera and three trackside ones
- * (`slide/cameras.ts`, and Jim's ruling quoted there). Those three are placed
+ * The slide cuts between a chase camera and four trackside ones
+ * (`slide/cameras.ts`, and Jim's ruling quoted there). Those four are placed
  * from the **solved route**, so on a procgen ride they land somewhere different
  * every time — and a camera that ends up looking at the back of a tower, buried
  * in a hill, or too shallow to see over the chute's own hand-rail is a stretch
