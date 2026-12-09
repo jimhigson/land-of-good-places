@@ -67,5 +67,12 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   nav-warm green s5/s0/s12. nav-frame (chained in check:nav-spaces): green s5, s12; red s0
   (4: castle-mall / doorway taps, late taps, its control taps cost 0.1 ms on s0).
 
+## Post-merge smoke (17293574 merged), seed 5
+- check:exits 9 (control fixed: physics pocket): 4 put-downs her body cannot walk away
+  from (put-down rule), 1/3088 router-vs-put-down disagreement, pets not following next
+  day (2), body inside something 71 walks, one 1.97 m frame. check:tap-dash (own seeds):
+  16 — dashes 4.4-5.2 s vs 4.35, pets 73-159 m behind at dt 1/12-1/30, stride-path span.
+  check:solids core: roofs/climb-back clauses (rooms). nav-frame flips on timing (kitten wedge).
+
 ## Left
 - Parks NOT re-solved: blocked upstream (see Known not-mine). Re-run validate once fixed.
