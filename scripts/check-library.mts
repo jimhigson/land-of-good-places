@@ -5269,8 +5269,6 @@ console.log("\nSHELF WALK — the real child walks the big readers' shelf stand 
   library.attachBookReader(null);
   for (const undo of restore) undo();
 }
-/** The three pets' parade, kept past STORY: the sections that measure walls (the leaf open) put it away first — pets are people, and a march through the den's doorway stops on a kitten. */
-let storyParade: Parade | null = null;
 console.log('\nSTORY — the owl calls, flies to the big chair, the children sit, she reads a whole book, and everyone wanders off:');
 {
   const player = child.player;
@@ -5295,7 +5293,6 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   // Her own lattice, following the space she stands in, as `World.spaceBounds` lays it.
   const herLattice = (): ReturnType<typeof playerNavGrid> =>
     playerNavGrid({ physics: world.physics, spaceBounds: () => playBoundsAt(player.position.x, player.position.z), routeConnectors: world.routeConnectors });
-  storyParade = parade;
   scene.add(parade.group);
   world.attachParade(parade);
   parade.setNavGrid(herLattice());
@@ -5693,6 +5690,12 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   // Up again, for whoever comes next.
   library.standUp();
   child.run(0.5);
+  // And her three pets put away (Parade.dispose): pets are people, solid to every body marched or walked after this, and they follow her about
+  // the room. They stood across the den's doorway (a kitten and a bunny at (-12.6, -3.9): all three marches aimed at the open doorway stopped on them),
+  // on the spot the dragon's head is asked to turn to, and in front of her when the camera tests walk her off. None of those sections is about pets.
+  parade.dispose();
+  scene.remove(parade.group);
+  note('the three pets of STORY were put away (Parade.dispose) at its end: pets are solid people, and every later section would be measuring them rather than what it names');
 }
 
 console.log("\nFLIGHT — the owl's path to the story chair and home: over every solid with room to spare, and the live owl on it:");
@@ -7564,14 +7567,6 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     `a fill seeded ${LIBRARY_DRAGON_STAND.what} reaches the arrival and the way out's centre: the den is enterable and leavable (${fromDen.reached.size} cells)`,
   );
 
-  // The walls are measured with nobody standing about: her pets (people, solid to a marching body) are put away — they were out in
-  // the room from STORY and stood across the den's doorway (a kitten and a bunny at (-12.6, -3.9), which stopped all three marches aimed at it).
-  if (storyParade) {
-    storyParade.dispose();
-    scene.remove(storyParade.group);
-    storyParade = null;
-    note('the three pets of STORY were put away (Parade.dispose) before the leaf-open walls were marched: pets are solid people, and one stood across the den doorway');
-  }
   // MARCHED at the open leaf, 16 bearings, both strides: her edge never gets into its drawn footprint past the corner allowance.
   {
     let marches = 0;
