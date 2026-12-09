@@ -835,9 +835,16 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
 
+    // What she made of her walk this frame, for a companion in her way
+    // (`ParadeMember.giveWayTo`): her own move ran before this one.
+    const made = Math.hypot(player.position.x - player.previousPosition.x, player.position.z - player.previousPosition.z);
+    const held = !this.aboard && !player.riding;
+
     for (const member of this.members) {
       member.setFlying(flying);
       member.followPace = followPace;
+      if (held) member.giveWayTo(player.position.x, player.position.z, player.velocity.x, player.velocity.z, made, dt);
+      else member.giveWayTo(0, 0, 0, 0, 0, 0);
       // A pet on its way to bed aims at its bed's own run-up spot instead of
       // at a trail sample. That is the *only* difference: the same spring,
       // the same easing, the same turn-to-face and the same walk cycle carry

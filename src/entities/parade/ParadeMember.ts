@@ -13,6 +13,7 @@ import type { CompanionSeat } from '../Player';
 import { RIDE_RECLINE } from '../ridePose';
 import { faceOnGround } from '../../world/up';
 import { CrowdBody } from '../npc/crowdBody';
+import { PLAYER_RADIUS } from '../../core/constants';
 import type { BodyShape, Physics } from '../../physics/Physics';
 
 /**
@@ -60,6 +61,12 @@ const HOP_SECONDS = 0.44;
 const POP_SECONDS = 0.34;
 /** How often a companion waiting in her backpack for room asks again, seconds. */
 const ROOM_ASK_SECONDS = 0.25;
+/** How long a companion in front of her may hold her up before it hops into her backpack, seconds. */
+const IN_HER_WAY_SECONDS = 0.3;
+/** How long one that gave way to her stays in her backpack before it asks for room, seconds. */
+const GAVE_WAY_SECONDS = 1;
+/** How near her body, past touching, a companion counts as what holds her up, metres. */
+const IN_HER_WAY_SLACK = 0.12;
 
 /** Seconds a joyful face is held before going back to neutral. */
 const JOY_SECONDS = 1.1;
@@ -230,6 +237,8 @@ export class ParadeMember {
    */
   private waitingForRoom = false;
   private roomAskIn = 0;
+  /** How long it has been in front of her while she is held up, seconds ({@link giveWayTo}). */
+  private inHerWayFor = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -631,6 +640,44 @@ export class ParadeMember {
     this.waitingForRoom = true;
     this.roomAskIn = ROOM_ASK_SECONDS;
     this.body?.setEnabled(false);
+  }
+
+  /**
+   * **Hops into her backpack when it is what holds her up** (#891). Her
+   * companions are solid, to her as to everyone; in a corner her line formed
+   * up round her (a railway fence, a grotto's rocks, the hotel tower's foot)
+   * left her walled in by her own pets, every way she pushed — check:exits put
+   * her down in nine such places on seed 5 and she got 0.16-1.20 m from them.
+   * So a companion touching her, in front of where she is trying to walk,
+   * while she is getting less than a third of that walk, gives way after
+   * {@link IN_HER_WAY_SECONDS}: into her backpack, the way it rides with her,
+   * and out again {@link GAVE_WAY_SECONDS} later wherever its place in the
+   * line has room. In the open she slides round a pet and is never held, so
+   * this is only ever a corner.
+   *
+   * `(x, z)` her feet, `(wantX, wantZ)` her walk (m/s), `made` the metres she
+   * got this frame.
+   */
+  giveWayTo(x: number, z: number, wantX: number, wantZ: number, made: number, dt: number): void {
+    const body = this.body;
+    const want = Math.hypot(wantX, wantZ);
+    const heldUp = dt > 0 && want > 0.5 && made < want * dt * (1 / 3);
+    if (!heldUp || !body?.enabled || this.waitingForRoom || this.flying || this.leaving || this.riding || this.bedSpot || this.tablePlace) {
+      this.inHerWayFor = 0;
+      return;
+    }
+    const dx = body.feet.x - x;
+    const dz = body.feet.z - z;
+    const reach = PLAYER_RADIUS + body.body.shape.radius + IN_HER_WAY_SLACK;
+    if (dx * dx + dz * dz > reach * reach || dx * wantX + dz * wantZ <= 0) {
+      this.inHerWayFor = 0;
+      return;
+    }
+    this.inHerWayFor += dt;
+    if (this.inHerWayFor < IN_HER_WAY_SECONDS) return;
+    this.inHerWayFor = 0;
+    this.waitForRoom();
+    this.roomAskIn = GAVE_WAY_SECONDS;
   }
 
   /**
