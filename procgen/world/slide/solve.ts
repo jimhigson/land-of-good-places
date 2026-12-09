@@ -924,21 +924,6 @@ function approachIsClear(mouth: Pose2): boolean {
   for (let back = 0; back <= FINAL_RUN_IN; back += 1.5) {
     if (!openGround(mouth.x - mouth.hx * back, mouth.z - mouth.hz * back)) return false;
   }
-  // ...and not over the pit's own door. The pit is one of the two plots this
-  // ride joins, so `openGround` lets the chute over all of it — including the
-  // doormat a child walks in by, and the run-in is a solid trough at head
-  // height (`lowChute.ts`). Seed 2's chute came in over the door at 1.0-2.3 m
-  // and the door could not be reached on foot. The whole approach is asked,
-  // not just the final run-in: the profile is that low for the last ~12 m.
-  const pit = PARK_LAYOUT.entries.get('ballPit');
-  if (pit) {
-    const keepOff = CHUTE_ENVELOPE.halfWidth + PLAYER_RADIUS + DOOR_KEEP_OFF;
-    for (let back = 0; back <= APPROACH_DISTANCE; back += 0.5) {
-      const x = mouth.x - mouth.hx * back;
-      const z = mouth.z - mouth.hz * back;
-      if (Math.hypot(x - pit.entranceX, z - pit.entranceZ) < keepOff) return false;
-    }
-  }
   // ...and the corridor point itself, which the search has to be able to reach.
   // Requiring the whole straight line between them to be clear as well is a
   // stricter test than the ride needs — the route arrives on a curve, not a
@@ -950,7 +935,7 @@ function approachIsClear(mouth: Pose2): boolean {
   );
 }
 
-/** Room left between the chute's side and a child standing on the ball pit's doormat. */
+/** Room left between the chute's side and a child standing on the ball pit's doormat ({@link pitDoorComplaint}). */
 const DOOR_KEEP_OFF = 0.5;
 
 /** Clear of the castle, of every plot but the two being joined, and in bounds. */
@@ -1798,7 +1783,33 @@ export function* unrideableComplaintSearch(
 
   const chute = points ?? chutePoints(route);
   yield 0;
-  return yield* chuteComplaintSearch(chute);
+  const complaint = yield* chuteComplaintSearch(chute);
+  if (complaint) return complaint;
+  yield 0;
+  return pitDoorComplaint(chute);
+}
+
+/**
+ * **Does the chute leave the ball pit's own door standable?** The pit is one of
+ * the two plots this ride joins, so nothing else keeps the chute off it — and
+ * its last ~12 m are a solid trough at head height (`lowChute.ts`). Seed 2
+ * restart 3 came down along the pit's west side and in past its door, the
+ * trough's edge 0.30 m from the doormat at 1.0-1.3 m over the ground: the door
+ * could not be reached, and the pit's paving could not join the gate's
+ * (`drawnPavingReachesEveryDoor`). Asked of the curve that is built, because
+ * the chute arrives on a biarc: a straight run-in back from the mouth's pose
+ * missed this one by heading away from where the chute really came from.
+ */
+function pitDoorComplaint(controls: readonly Vector3[]): string | null {
+  const pit = PARK_LAYOUT.entries.get('ballPit');
+  if (!pit) return null;
+  const clear = distanceToLowChute(lowChuteSegments(controls), pit.entranceX, pit.entranceZ);
+  const needed = PLAYER_RADIUS + DOOR_KEEP_OFF;
+  if (clear >= needed) return null;
+  return (
+    `comes down past the ball pit's own door with its side ${clear.toFixed(2)} m from the doormat at ` +
+    `head height (a child standing there needs ${needed.toFixed(2)} m) — the pit could not be walked into`
+  );
 }
 
 /**
