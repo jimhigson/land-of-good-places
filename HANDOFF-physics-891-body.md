@@ -138,7 +138,16 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   Reptile census back to 635 (5 enclosures). edge-landing has 10°/30° slots.
 - Remaining reptile enclosures (5) and hotel toilet roofs are geometry, not
   body: see check:solids census lines.
-- Final checks on 76ac22e9: scratchpad fin3/*.txt.
+- Final checks on 76ac22e9: scratchpad fin3/*.txt. check:solids 21 ✗ (base)
+  -> 14; reptile census 1366 -> 635; toilet roofs reached: lobby 76,
+  breakfast 52, suite 130 -> 0 (garden 42 unchanged); clause 2 places off
+  the drawn top 2737 -> 1660. npc-separation/npc-hop/jitter exit 0.
+  solids-park: slot drop passes; 7 ✗ as on round 2 (stations, canopy, bench).
+- Doorframes' 1.40-1.45 m "frameless apex": every such jump took off 0.10-
+  0.38 m up (the castle doorway's step); rise above takeoff max 1.281 m.
+- Probe 33's last pocket: corridor, between a hotel wall and hotel.crystals
+  at 0.30 m, reached only by dropping from a 3 m top (base body: 6 ways in
+  from the floor). Geometry crevice.
 
 ## Next
 
