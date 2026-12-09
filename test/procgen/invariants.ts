@@ -6315,41 +6315,23 @@ const theGinormousSlideMissesTheCastleTowers: Invariant = (facts) => {
  *    head, because the shot has swung round to look straight down her body.
  *    That is what took beat 1 of the canonical seed to 0.13% of frame on
  *    `feat/procgen-on-sphere` while every ray to her was clear. See
- *    {@link TRACKSIDE_EXTENT_FLOOR}.
+ *    `facts.slideTracksideBodyFloor`.
  */
-/**
+/*
  * **How much of her a trackside eye must be able to show, at the worst moment
- * of its own beat** — the angular extent of her body, `sin(theta) / distance`.
+ * of its own beat** — `facts.slideTracksideBodyFloor`, which is
+ * `slide/cameras.ts`'s `TRACKSIDE_BODY_FLOOR`: the very 0.40% of frame that
+ * `check:slide-rider` gates the real ride on, in pixels. The score held to it,
+ * `worstBodyShare`, is measured in that unit (see `BODY_SHARE_AT_A_METRE`), so
+ * this clause and the gate ask one question at one threshold.
  *
- * Calibrated against `check:slide-rider`'s pixel floor rather than chosen, by
- * measuring both on the same frames of the same ride. Walking beat 1 of the
- * canonical seed on `feat/procgen-on-sphere`, with the placement that failed:
- *
- * ```
- *   frame 170  |cos| 0.002  d 6.89 m   extent 0.145   body 2.57% of frame
- *   frame 210  |cos| 0.655  d 6.97 m   extent 0.108   body 1.42%
- *   frame 220  |cos| 0.799  d 7.46 m   extent 0.081   body 0.71%
- *   frame 230  |cos| 0.879  d 8.12 m   extent 0.059   body 0.29%  <- under the
- *   frame 240  |cos| 0.910  d 8.89 m   extent 0.047   body 0.13%     0.40% floor
- * ```
- *
- * So the check's 0.40% of frame lands at an extent of about 0.064, and this
- * sits just under it. **It is a floor under the failure, not a target**: the
- * pixel measurement is the real gate and it is stricter, because it also sees
- * her own arms and the trough wall, which this cannot. What this buys is the
- * other fifteen seeds, where riding a real `Player` for 700 frames is far too
- * slow to run — a seed whose chute turns hard enough that the placement search
- * can only find an end-on eye goes red here rather than at a child.
- *
- * Measured across the five registered seeds once the placement search landed,
- * worst beat first: 0.0662 (seed 24), 0.0695 (canonical), 0.0709 (11), 0.0743
- * (326), 0.0852 (131). The tightest is seed 24's beat 1 at **0.0662**, which is
- * 10% of headroom — thin, and deliberately not widened by dropping the floor,
- * because the floor is where the pixel measurement says a child stops being
- * visible. If a seed comes in under it, the answer is a wider placement search
- * (or a seed out of the pool), not a smaller number here.
+ * It used to be a floor of its own, 0.06, on an angular extent that went as
+ * one over the distance — calibrated on one beat of one seed. Once the placer
+ * learned that her head hides her from beyond it, that score stopped tracking
+ * pixels (park 1's beat 3 scored 0.0182 and read 0.64%), and the floor refused
+ * fifteen checked-in parks of sixteen whose pixels were fine, while admitting
+ * none the pixels refuse only by luck.
  */
-const TRACKSIDE_EXTENT_FLOOR = 0.06;
 
 const theSlideTracksideCamerasCanSeeTheRide: Invariant = (facts) => {
   const complaints: string[] = [];
@@ -6439,19 +6421,20 @@ const theSlideTracksideCamerasCanSeeTheRide: Invariant = (facts) => {
       );
     }
 
-    // 5. She is not viewed end-on. See TRACKSIDE_EXTENT_FLOOR.
-    if (!Number.isFinite(camera.worstExtent)) {
+    // 5. She fills enough of the frame. See facts.slideTracksideBodyFloor.
+    const floor = facts.slideTracksideBodyFloor;
+    if (!Number.isFinite(camera.worstShare) || !Number.isFinite(floor)) {
       complaints.push(
         `the trackside camera on beat ${camera.beat} never measured how much of the rider ` +
           'it can show — every sample was degenerate, so its framing proves nothing',
       );
-    } else if (camera.worstExtent < TRACKSIDE_EXTENT_FLOOR) {
+    } else if (camera.worstShare < floor) {
       complaints.push(
-        `the trackside camera on beat ${camera.beat} shows the rider at ` +
-          `${camera.worstExtent.toFixed(4)} of body extent at its worst moment, against ` +
-          `${TRACKSIDE_EXTENT_FLOOR} required — it looks ${(camera.worstEndOn * 100).toFixed(0)}% ` +
-          'of the way down her own body there, so her head hides the rest of her and a ' +
-          'child watching sees a floating face rather than herself',
+        `the trackside camera on beat ${camera.beat} shows the rider's body at ` +
+          `${(camera.worstShare * 100).toFixed(2)}% of the frame at its worst moment, against ` +
+          `${(floor * 100).toFixed(2)}% required — it looks ${(camera.worstEndOn * 100).toFixed(0)}% ` +
+          'of the way down her own body there, so she is too far off or too end-on for a ' +
+          'child watching to see herself',
       );
     }
   }
@@ -6460,10 +6443,10 @@ const theSlideTracksideCamerasCanSeeTheRide: Invariant = (facts) => {
   // than it measured is how the last agent inherited a false belief about this
   // very placement. `stderr`, because vitest hides `console.log` on a pass.
   process.stderr.write(
-    `  seed ${facts.seed}: ${cameras.length} trackside eyes; worst body extent ` +
+    `  seed ${facts.seed}: ${cameras.length} trackside eyes; least of the frame her body fills: ` +
       `${cameras
-        .map((c) => `beat ${c.beat} ${c.worstExtent.toFixed(4)} (${c.worstEndOn.toFixed(2)} end-on)`)
-        .join(', ')} — floor ${TRACKSIDE_EXTENT_FLOOR}\n`,
+        .map((c) => `beat ${c.beat} ${(c.worstShare * 100).toFixed(2)}% (${c.worstEndOn.toFixed(2)} end-on)`)
+        .join(', ')} of frame — floor ${(facts.slideTracksideBodyFloor * 100).toFixed(2)}%\n`,
   );
 
   return complaints;

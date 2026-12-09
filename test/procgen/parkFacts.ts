@@ -1498,6 +1498,12 @@ export interface ParkFacts {
    * observes a ride, the other measures where the cameras stand — different
    * questions, so two measurements rather than one asked to cover both.
    */
+  /**
+   * How much of the frame a trackside camera must show of her body —
+   * `slide/cameras.ts`'s `TRACKSIDE_BODY_FLOOR`, the number `check:slide-rider`
+   * gates the real ride on, carried here so the invariant asks its one owner.
+   */
+  readonly slideTracksideBodyFloor: number;
   readonly slideCameras: readonly {
     readonly beat: number;
     readonly eye: readonly [number, number, number];
@@ -1512,11 +1518,10 @@ export interface ParkFacts {
     readonly nearest: number;
     readonly farthest: number;
     /**
-     * **The least of her this eye can show anywhere in its own beat**, as the
-     * angular extent of her body: `sin(theta) / distance`, theta being between
-     * the line of sight and the axis she lies along. Her length is left out —
-     * it scales every beat equally and restating how big a child is would be a
-     * second definition of her.
+     * **The least of the frame her body fills from this eye anywhere in its own
+     * beat**, as `slide/cameras.ts`'s `worstBodyShare` predicts it — the score
+     * the placement search ranked this eye by, in the units `check:slide-rider`
+     * gates the real ride on (a share of the frame; 0.004 is 0.40%).
      *
      * Distance alone cannot see the failure this exists for. On
      * `feat/procgen-on-sphere`'s chute, beat 1's rider stayed 6.6–8.9 m from
@@ -1524,11 +1529,11 @@ export interface ParkFacts {
      * swung round to look straight down her, and her own head took her body
      * from 2.58% of the frame to **0.13%** against a 0.40% floor.
      */
-    readonly worstExtent: number;
+    readonly worstShare: number;
     /**
      * How nearly end-on that worst moment is: `|cos(theta)|`, 1 being straight
      * down her body and 0 square across it. Carried beside
-     * {@link worstExtent} because it is the half of it a person can picture,
+     * {@link worstShare} because it is the half of it a person can picture,
      * and a complaint that quotes both says which way a beat went wrong.
      */
     readonly worstEndOn: number;
@@ -2756,9 +2761,10 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     samples: number;
     nearest: number;
     farthest: number;
-    worstExtent: number;
+    worstShare: number;
     worstEndOn: number;
   }[] = [];
+  let slideTracksideBodyFloor = NaN;
   const slideShotSpans = world.building.slideShots.shots.map((shot) => ({
     kind: shot.kind,
     from: shot.from,
@@ -2778,7 +2784,11 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // middle, no head), and it rejected eyes the placer had found best on
     // fifteen of sixteen checked-in parks. Imported where it is used, as this
     // function does for every `src/` module the seed could reach.
-    const { ridersAcross, worstBodyExtent } = await import('../../src/world/slide/cameras.ts');
+    const { ridersAcross, ridersEveryFrame, momentsHidden, worstBodyShare, TRACKSIDE_BODY_FLOOR } = await import(
+      '../../src/world/slide/cameras.ts'
+    );
+    slideTracksideBodyFloor = TRACKSIDE_BODY_FLOOR;
+    const { GIANT_SLIDE_SPEED } = await import('../../src/world/slide/plan.ts');
     const caster = new RaycasterClass();
     const occluders = [slide.group, world.building.gardenRoot];
     const eye = new Vector3();
@@ -2792,7 +2802,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     for (const [beat, shot] of world.building.slideShots.shots.entries()) {
       if (shot.kind !== 'trackside' || !shot.eye || !shot.covers) continue;
       eye.copy(shot.eye);
-      let blocked = 0;
       let nearest = Infinity;
       let farthest = 0;
       for (let i = 0; i <= SAMPLES; i += 1) {
@@ -2811,18 +2820,22 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         const reach = toRider.length();
         nearest = Math.min(nearest, reach);
         farthest = Math.max(farthest, reach);
-        if (reach < 1e-4) continue;
-        caster.set(eye, toRider.normalize());
-        // Stop short of the rider, so grazing the chute floor she lies on is
-        // not counted as something standing in the way.
-        caster.far = reach - 0.12;
-        if (caster.intersectObjects(occluders, true).length > 0) blocked += 1;
       }
+      // **Can the eye see her, on every frame of its beat, anywhere across the
+      // trough she may be** — asked of the module that placed the eye
+      // (`momentsHidden`), against the chute *and* the castle, which the
+      // placement could not probe (it runs before the castle is stood). This
+      // file once cast its own 41 rays, to a point 0.24 m over the chute's
+      // middle; the placer asked 21 moments, across the trough; the ride asks
+      // every frame — three definitions of one sight line.
+      const moments = ridersEveryFrame(slide, shot.from, shot.to, GIANT_SLIDE_SPEED);
+      const blocked = momentsHidden(caster, eye, moments, occluders);
+      const sightSamples = moments.length;
       // **How much of her this eye can show, at its worst** — over the whole
       // beat, 41 moments (the placer scores 21 of them; the finer sweep is
       // what makes this the harder of the two questions).
-      const seen = worstBodyExtent(eye, ridersAcross(slide, shot.from, shot.to, SAMPLES));
-      const worstExtent = seen.extent;
+      const seen = worstBodyShare(eye, ridersAcross(slide, shot.from, shot.to, SAMPLES));
+      const worstShare = seen.share;
       const worstEndOn = Math.abs(seen.along);
       slideCameras.push({
         beat,
@@ -2830,10 +2843,10 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         covers: [shot.covers.x, shot.covers.y, shot.covers.z],
         groundY: terrainHeight(eye.x, eye.z),
         blocked,
-        samples: SAMPLES + 1,
+        samples: sightSamples,
         nearest,
         farthest,
-        worstExtent,
+        worstShare,
         worstEndOn,
       });
     }
@@ -4198,6 +4211,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     slideRiderFrame: { local: slideRiderLocal, world: slideRiderWorld },
     slideChuteBands,
     slideCameras,
+    slideTracksideBodyFloor,
     slideShotSpans,
     slideLanding,
     castleMasonryTopRadius,
