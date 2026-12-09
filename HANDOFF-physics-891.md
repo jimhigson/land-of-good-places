@@ -265,6 +265,17 @@ procgen 4637e3f1, roomchecks 46286fd1):
 - check:doorframes: 6 of 156 castle jumps — frameless apex 1.40–1.45 m vs
   1.28 (edge ride).
 - check:flat-primitives: 29 hits in files nobody owns now.
+- From herchecks (db96f95a): check:exits 34 "inside something" walks —
+  arrivals inside solids: planter at the castle mall arrival (599.13, -6.79,
+  611.15); hotel lift door at the hotel.ocean arrival (78 frames) and the
+  castle lift door (35); partition, bedside table, column, breakfast table and
+  chairs; tree letGo. (keepOutsFor owns where she must stand.) Station canopy
+  underside 2.73 m over the bench at (41.8, -44.5) vs a 2.97 m child on it.
+  check-rail-race, measure-market-floor, probe-disembark broken on main too.
+- Decided 9 Dec: the climb limit applies in the air too (no edge ride past
+  her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
+  5 one-way pockets. → body agent, with pets shoving her through a wall
+  (exits pocket control) and settleOnBody moving her after the frame path.
 - Finding for Jim, with the castle question: from a 0.4 m planter on the
   hotel landing's edge she steps onto the 0.9 m balustrade and off the
   landing (reported on stderr, not failed, per the climb ruling).
