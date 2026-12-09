@@ -445,6 +445,7 @@ const MUTATIONS = [
   'nav-short-patch',
   'chair-mesh-slips',
   'no-step-aside',
+  'shove-her',
 ] as const;
 type Mutation = Exclude<(typeof MUTATIONS)[number], ''>;
 const MUTATE = process.env['LIBRARY_CHECK_MUTATE'] ?? '';
@@ -4570,12 +4571,19 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
     readonly run: number[];
     readonly off: number[];
     step: number;
+    /** The most her own body moved in one frame while watched: a push is centimetres in a frame, a creep down a cushion's rim under her feet a fortieth of a millimetre. */
+    herStep: number;
+    herLast: { x: number; z: number };
   }
   /** The longest a child may stay up against a solid: a second — a brush at a corner, never a lean. */
   const LEAN_FRAMES = Math.round(1 / CHILD_DT);
-  const watch = (): Watch => ({ pressedFrames: kids.map(() => 0), squeezed: kids.map(() => 0), lean: kids.map(() => 0), run: kids.map(() => 0), off: kids.map(() => 0), step: 0 });
+  /** The most a standing girl's body may move in one frame while children walk past her: a push is centimetres in a frame (a child resolved out of her is the width of her skin or more), a creep down a rounded rim a fortieth of a millimetre. */
+  const HER_PUSH = 0.005;
+  const watch = (): Watch => ({ pressedFrames: kids.map(() => 0), squeezed: kids.map(() => 0), lean: kids.map(() => 0), run: kids.map(() => 0), off: kids.map(() => 0), step: 0, herStep: 0, herLast: { x: child.player.position.x, z: child.player.position.z } });
   const stepWatched = (w: Watch, last: { x: number; z: number }[]): void => {
     child.step();
+    w.herStep = Math.max(w.herStep, Math.hypot(child.player.position.x - w.herLast.x, child.player.position.z - w.herLast.z));
+    w.herLast = { x: child.player.position.x, z: child.player.position.z };
     kids.forEach((kid, i) => {
       if (pressed(kid)) {
         w.pressedFrames[i] = w.pressedFrames[i]! + 1;
@@ -4651,9 +4659,16 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
       const w = watch();
       const last = lastOf();
       let elapsed = 0;
+      let shoved = false;
       while (elapsed < GATHER_SECONDS && !kids.every((kid) => kid.driver.arrived || kid.driver.gaveUp)) {
         stepWatched(w, last);
         elapsed += CHILD_DT;
+        if (!shoved && elapsed > 2 && mutating('shove-her')) {
+          // A child's shove, as the clause is for: 2 cm in one frame.
+          shoved = true;
+          (child.player as unknown as { body: CharacterBody }).body.place(child.player.position.x + 0.02, child.player.position.y, child.player.position.z);
+          note('SHOVED HER 2 cm in one frame on purpose — this run must go red: she was never shoved');
+        }
         kids.forEach((kid, i) => {
           if (Number.isNaN(times[i]) && kid.driver.arrived) times[i] = elapsed;
           if (Number.isNaN(settled[i]) && (kid.driver.arrived || kid.driver.gaveUp)) settled[i] = elapsed;
@@ -4674,20 +4689,20 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
       const isControl = result === control;
       if (result.wayRound) {
         say(
-          result.gaveUp.length === 0 && result.times.every((time) => time <= (isControl ? GATHER_SECONDS : bound)) && result.playerMoved <= 0.01 && result.back,
+          result.gaveUp.length === 0 && result.times.every((time) => time <= (isControl ? GATHER_SECONDS : bound)) && result.w.herStep <= HER_PUSH && result.back,
           `summoned with her standing still at ${result.what}, stood at ${label(result.stood)}: every child reaches her cushion's edge — ` +
             `${eachKid(result.times, (time) => (Number.isNaN(time) ? 'NEVER' : `${time.toFixed(1)} s`))} ` +
             `(${isControl ? `${GATHER_SECONDS} s allowed` : `${bound.toFixed(1)} s allowed: the control's slowest and 6 s to go round her`}); gave up: ${result.gaveUp.join(', ') || 'none'}; ` +
-            `she was never shoved (${result.playerMoved.toFixed(3)} m); back strolling after: ${result.back}`,
+            `she was never shoved (at most ${(result.w.herStep * 1000).toFixed(2)} mm in a frame, ${HER_PUSH * 1000} allowed; ${result.playerMoved.toFixed(3)} m over the whole summons${result.playerMoved > 0.01 && result.w.herStep <= HER_PUSH ? ' — her own creep down the rim of the cushion she stands on, a fortieth of a millimetre a frame, not a push' : ''}); back strolling after: ${result.back}`,
         );
       } else {
         // No way round her: the child held off settles, listening from where she is, and story time is not held up.
         say(
-          result.gaveUp.length >= 1 && result.settled.every((time) => time <= bound) && result.playerMoved <= 0.01 && result.back,
+          result.gaveUp.length >= 1 && result.settled.every((time) => time <= bound) && result.w.herStep <= HER_PUSH && result.back,
           `summoned with her standing still in ${result.what}, stood at ${label(result.stood)}, where no way round her exists: ` +
             `every child is at her cushion or listening from where she was held, within ${Math.max(...result.settled).toFixed(1)} s ` +
             `(${eachKid(result.settled, (time) => (Number.isNaN(time) ? 'NEVER' : `${time.toFixed(1)} s`))}; ${bound.toFixed(1)} s allowed — the leg's own ${KID_LEG_TIMEOUT} s would hold the story up); ` +
-            `listening where she was held: ${result.gaveUp.join(', ') || 'nobody — so this spot asserts nothing about a child with no way round'}; she was never shoved (${result.playerMoved.toFixed(3)} m)`,
+            `listening where she was held: ${result.gaveUp.join(', ') || 'nobody — so this spot asserts nothing about a child with no way round'}; she was never shoved (at most ${(result.w.herStep * 1000).toFixed(2)} mm in a frame, ${HER_PUSH * 1000} allowed; ${result.playerMoved.toFixed(3)} m over the whole summons)`,
         );
       }
       say(
