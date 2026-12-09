@@ -7,7 +7,7 @@ import { pickWalkablePoint } from '../world/pickWalkable';
 import { MAX_LEVEL_GAP, MAX_ROUTE_WAYPOINTS, type NavGrid } from '../world/NavGrid';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/routeScheduler';
 import { TapMarker } from '../art/models/tapMarker';
-import type { GroundSampler, Player } from './Player';
+import type { Player } from './Player';
 import { PLAYER_MAX_SPEED } from '../core/constants';
 import { DASH_RECOVER_SECONDS, dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
 
@@ -42,9 +42,11 @@ import { DASH_RECOVER_SECONDS, dashBoost, dashBoostNow, dashSubsteps } from './t
  *   smooths down to a single waypoint — the tapped spot — so the walk is the
  *   same straight line, at the same speed, with the same easing into the
  *   marker, that it has always been.
- * - **A wall she can hop is not something to walk round.** The lattice leaves
- *   those out, so the route goes over them and `Player`'s auto-hop fires when
- *   she gets there, exactly as it does under a thumb.
+ * - **A route only goes where her feet walk** (#891). The lattice is the
+ *   physics world's floors joined within a step, so a wall she could jump is
+ *   still a wall to a route: a tap on the fountain's water brings her to the
+ *   plaza at its rim, and the jump in is hers (measured on seed 5: 0 of 24
+ *   bearings of the water reached, 24 of 24 of the plaza round it).
  * - **A route is planned once, per tap.** Following it costs one more distance
  *   check per frame than seeking did, and allocates nothing.
  * - **She sets off the moment she is asked, before the route is found.** A far
@@ -232,6 +234,12 @@ export class TapNavigator implements GameSystem {
   private readonly input: InputSystem;
   private readonly navGrid: NavGrid;
   /**
+   * What a tap is picked against: the floors of the physics world her route
+   * map is laid from (`NavGrid.floorBelow`), so the spot a tap lands on is a
+   * floor the router knows.
+   */
+  private readonly floors = (x: number, z: number, y: number): number => this.navGrid.floorBelow(x, z, y);
+  /**
    * The height above which surfaces are hidden from the player — the castle
    * cutaway's fact, `Infinity` everywhere everything is on show. The pick
    * tests the ray against the topmost surface *below* this, so a tap lands
@@ -300,12 +308,9 @@ export class TapNavigator implements GameSystem {
     this.ndc.set(point.ndcX, point.ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera.camera);
 
-    const sampler = this.player.groundSampler;
-    if (!sampler) return false;
-
     const found = pickWalkablePoint(
       this.raycaster.ray,
-      sampler,
+      this.floors,
       this.visibleCeiling(),
       this.hit,
     );
@@ -328,7 +333,7 @@ export class TapNavigator implements GameSystem {
     this.replansLeft = REPLAN_ATTEMPTS;
     // Planned before the marker is shown, because an unreachable destination
     // moves the target — and therefore the marker — to where she can get to.
-    this.planRoute(sampler);
+    this.planRoute();
     this.beginLeg();
     this.planDash(false);
     this.marker.show(this.target.x, this.target.y, this.target.z, false, this.running);
@@ -358,8 +363,7 @@ export class TapNavigator implements GameSystem {
     this.routeIndex = 0;
     // Whatever was being asked for the last destination is not wanted now.
     this.forgetRoute();
-    const sampler = this.player.groundSampler;
-    if (!scripted && sampler) this.planRoute(sampler);
+    if (!scripted) this.planRoute();
 
     this.beginLeg();
     this.planDash(scripted !== undefined);
@@ -547,19 +551,19 @@ export class TapNavigator implements GameSystem {
    * the target, until {@link update} finds it answered ({@link routeLanded}) —
    * for a tap, which arrives between frames, usually the very next frame.
    */
-  private planRoute(sampler: GroundSampler): void {
+  private planRoute(): void {
     this.routeIndex = 0;
     this.routeLength = 0;
     const { x, y, z } = this.player.position;
     if (this.routes) {
-      this.routes.ask(this.request, this.navGrid, sampler, x, z, y, this.target.x, this.target.z, this.target.y);
+      this.routes.ask(this.request, this.navGrid, x, z, y, this.target.x, this.target.z, this.target.y);
       if (this.request.status === 'done') {
         this.request.status = 'idle';
         this.takeRoute(this.request.count, this.request.reachedGoal, this.request.endY);
       }
       return;
     }
-    const count = this.navGrid.findRoute(x, z, y, this.target.x, this.target.z, this.target.y, sampler, this.route);
+    const count = this.navGrid.findRoute(x, z, y, this.target.x, this.target.z, this.target.y, this.route);
     this.takeRoute(count, this.navGrid.lastRouteReachedGoal, this.navGrid.lastRouteEndY);
   }
 
@@ -624,11 +628,9 @@ export class TapNavigator implements GameSystem {
    */
   private rescue(): boolean {
     if (this.replansLeft <= 0) return false;
-    const sampler = this.player.groundSampler;
-    if (!sampler) return false;
 
     this.replansLeft -= 1;
-    this.planRoute(sampler);
+    this.planRoute();
     this.beginLeg();
     // Asked and not answered yet is a route on its way, not no route.
     return this.routeLength > 0 || this.request.pending;

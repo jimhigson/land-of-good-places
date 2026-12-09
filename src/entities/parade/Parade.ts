@@ -3,9 +3,8 @@ import { PARADE_MEMBER_RADIUS } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { TapPoint } from '../../core/input/PointerControls';
-import type { BodyShape } from '../../physics/Physics';
+import type { BodyShape, Physics } from '../../physics/Physics';
 import { DEFAULT_RULES } from '../../physics/CharacterBody';
-import type { CollisionWorld } from '../../world/Collision';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
 import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
 
@@ -211,7 +210,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   private readonly player: Player;
-  private readonly collision: CollisionWorld;
+  /** Whatever holds the physics world she walks in (`World`, or a harness's collision world). */
+  private readonly world: { readonly physics: Physics };
   private readonly camera: IsoCamera;
   private readonly peek: BackpackPeek;
 
@@ -263,7 +263,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    *   lattice is fattened by the walker's width, so a run-up spot wedged
    *   between two pet beds is honestly unstandable to it. It has routed.
    * - **`noRoute`** — off the line, wanted a route, and got nothing: no
-   *   router, no ground sampler, or a lattice that does not cover where it
+   *   router, or a lattice that does not cover where it
    *   is standing. **This is the one that hides the bug**, and it should be
    *   zero.
    */
@@ -310,9 +310,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   /** Ground her line must not form up on — see {@link keepOff}. */
   private offLimits: ((x: number, y: number, z: number, radius: number) => boolean) | null = null;
 
-  constructor(player: Player, collision: CollisionWorld, camera: IsoCamera) {
+  constructor(player: Player, world: { readonly physics: Physics }, camera: IsoCamera) {
     this.player = player;
-    this.collision = collision;
+    this.world = world;
     this.camera = camera;
     this.group.name = 'parade';
 
@@ -438,7 +438,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         const z = at.z + uz * d;
         // A companion's body stands here — on a floor within a step of hers,
         // clear of every solid (people aside: they move) — or the run ends.
-        const spot = this.collision.physics.restsAt(body, x, floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
+        const spot = this.world.physics.restsAt(body, x, floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
         if (!spot) break;
         if (this.offLimits?.(x, spot.y, z, radius)) break;
         reached = d;
@@ -1101,8 +1101,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * The two fall-throughs are counted rather than silent, because #605's whole
    * complaint is a straight line nobody could see:
    *
-   * - **No router and no ground sampler** — a harness, or before `Game` has
-   *   introduced the two. The old straight line, and honest about it.
+   * - **No router** — a harness, or before `Game` has introduced it. The old
+   *   straight line, and honest about it.
    * - **The route is spent**, which is the last leg. A lattice is fattened by
    *   the walker's width, so a route can stop honestly short of a goal wedged
    *   between two pet beds; that stretch is short and inside one room. See
@@ -1115,8 +1115,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   private routeTo(member: ParadeMember, goal: Vector3, dt: number): void {
     const navGrid = this.navGrid;
-    const sampler = this.player.groundSampler;
-    if (!navGrid || !sampler) {
+    if (!navGrid) {
       this.routing.noRoute += 1;
       return;
     }
@@ -1128,7 +1127,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const body = member.root.position;
     const goalY = goal.y;
     if (
-      route.advance(navGrid, sampler, goal.x, goal.z, goalY, body.x, body.z, goalY, dt, goal, this.routeScheduler)
+      route.advance(navGrid, goal.x, goal.z, goalY, body.x, body.z, goalY, dt, goal, this.routeScheduler)
     ) {
       // The waypoints are `x, z` only; the floor under one is the same
       // question the trail sample above asks, with the goal's own level as the
@@ -1193,7 +1192,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * bench, the floor under a point she stood on is its top.
    */
   private groundAt(x: number, z: number, y: number): number {
-    return this.collision.physics.groundBelow(x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP * 2)?.y ?? y;
+    return this.world.physics.groundBelow(x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP * 2)?.y ?? y;
   }
 
   private rippleHop(): void {
@@ -1281,7 +1280,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       const member = new ParadeMember(item.uid, catalogue);
       // Solid, as everybody is: as wide as it is drawn, as tall as it stands.
       const radius = solidRadius(member);
-      member.embody(this.collision.physics, { radius, height: Math.max(member.height, 2 * radius) });
+      member.embody(this.world.physics, { radius, height: Math.max(member.height, 2 * radius) });
       this.group.add(member.root);
       ordered.push(member);
     }

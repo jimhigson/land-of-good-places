@@ -92,17 +92,20 @@ const DUST_STANCE = 0.14;
  * What a jump actually clears is her body against the drawn solid: she lands
  * on a top she gets her feet above, and the solid's side stops her otherwise.
  *
- * Exported for the route lattice (`world/playerLattice.ts`), which plans a hop
- * where she can make one.
+ * Exported for the Reptile House, which refuses an enclosure wall she could
+ * jump into, and `check:reptile-house`. Her route map plans no hops (#891): a
+ * route only goes where her feet walk (`world/NavGrid.ts`).
  */
 export const JUMP_APEX_HEIGHT = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 
 /**
- * **Her body, as the route lattice and the put-down rule size it** — her
- * radius, the apex of her jump, how tall she is (her capsule stands
- * `KID_HEIGHT` tall), and that she stands on solids. One object, so `endRide`,
- * `teleportTo`, `check:exits`, the procgen invariants and her lattice
- * (`playerLattice.ts`) all ask about the same child.
+ * **Her body, as the route map and the put-down rule size it** — her radius,
+ * how tall she is (her capsule stands `KID_HEIGHT` tall), that she stands on
+ * solids, and the apex of her jump (which neither of them plans with since
+ * #891: the put-down drops her body onto the floor, and a route only goes
+ * where her feet walk). One object, so `endRide`, `teleportTo`, `check:exits`,
+ * the procgen invariants and her route map (`playerLattice.ts`) all ask about
+ * the same child.
  */
 export const PLAYER_PUT_DOWN = {
   radius: PLAYER_RADIUS,

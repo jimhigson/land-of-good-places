@@ -1,0 +1,101 @@
+# HANDOFF — physics-891-nav (route map on the physics world)
+
+Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
+
+## Findings so far
+- Today's `playerNavGrid(...).layNow()` on seed 5, quiet machine: **50 / 48 / 47 ms**
+  (`scripts/physics/nav-lab2.mts`). The crowd agent's 3.9 s was under load.
+- Per-cell Rapier queries (~5-7 us x 92k cells) are ~4x too slow -> rejected.
+- Park space: 3861 still colliders, 46,842 mesh triangles.
+
+## Formulation (chosen)
+- `src/physics/shapes.ts` `RouteShapes`: reads every still collider's own shape once
+  (floors = faces within maxClimbDeg of up; pieces = solids/sheets/closures in their
+  own frame), 4 m tile index, synced off `Physics.revision` / `forEachChangeSince`.
+- NavGrid cell: levels = floors under the cell centre (merged within a step, higher
+  speaks); a level is free when no piece cut between feet+step and crown comes within
+  radius (closures: feet+0.05 up). Neighbours join when rise along up <= stepHeight.
+- No hop band, no bridgeCovers, no sampler parameter. Connectors kept.
+- Movers (kinematic/dynamic) and people excluded.
+
+## Formulation additions (since)
+- Lift phase: a level's solid band starts a step above the highest neighbouring level
+  within a step (so a kerb or stair riser beside her is not a wall). Closures not lifted.
+- Patch lays widen by one cell and keep inner cells. Connector ends: nearest node within
+  1 m and MAX_LEVEL_GAP (`connectorEnd`). `nearestStandable` skips levels > MAX_LEVEL_GAP off.
+- `World.spaceBounds` = `playBoundsAt(her feet)` (nothing calls setPlayBounds any more).
+- `PoiGraph` stands a seed on the highest level the flood reaches in its cell (the old
+  sampler has no bridge decks: seed 5 had 6 stranded + 1 nospot waypoints on bridges).
+
+## Done
+- Physics.revision + change log; shapes.ts; NavGrid rewrite; plumbing (NpcSystem, journey,
+  Parade, petRoute); parkLayout on a throwaway Physics (`plotsWorld`); parkFacts.
+- Every chain script ported to the new API (no sampler arg; Parade/NpcCharacter/
+  JourneyPlanner take world/physics): parkFindings, tap-dash, exits, solids, petSlide,
+  npc-hop, npc-sim-lod, hotel, library, pathPreference, stallAccommodate, nav-*.
+- check:park seed 5 GREEN (rail 0/156 centre-line points standable; crossesRail 0).
+- nav-warm, nav-routes red runs proved earlier (see commits).
+
+## Fixed on the way (found by the seed-5 suite)
+- Import cycle Physics -> shapes -> CharacterBody -> Physics left DEFAULT_RULES.skin
+  undefined when Physics loaded first (invariants.ts does): Rapier trapped in the
+  fountain hop. Fix: `src/physics/colliderOutline.ts` leaf module.
+- Trestle clause compared instance origin with hull box middle (3.6-4.5 cm off): now
+  drawn box middle vs solid box middle (0.0000 m). Red run: race legs solid -> red.
+- Seed 5 suite now: 3 fail (slide cameras, bridge standable 16.2 m along, way-out
+  put-down 0.017 m) — all three identical on upstream head 44f6b757 (which fails 5).
+
+## Known not-mine
+- nav-frame: 2 fails, she is wedged between the solid Little Kitten and the mall planter
+  near the castle door (body/pets). Base commit failed it worse.
+- validate:parks (first run on the physics port): all 16 fail. Not re-solvable until
+  fixed upstream: way-out put-down 0.017-0.019 m (8/8 measured seeds), bridge standable
+  (8/8), castle-towers control march unmeasurable (seeds 2 3 9 11 15, body march).
+  Also slide cameras (7), chute (4), paving-to-door (4), bridge width (3).
+
+## Measured (seed 5 r20 unless said; interleaved A/B against fc575120)
+- Whole lay: today 46-48 ms; route map 43 ms (cuts kept, `RouteShapes.cutOf`), first lay
+  57 ms; shapes first read 176-210 ms at boot; park headless build 10.2 s -> 10.6 s.
+- Trains: 4 moving solids, kept OUT of the map. Rail corridor already shut by the static
+  fence: rail.walkable 0/156 (s5), 0/265 (s0); crossesRail 0. In the map they would cost a
+  4.0-4.4 ms patch per frame the train moves and change reach by 9 of 66139 cells.
+- Fountain: water ring 0/24 bearings reached by routes (plaza control 24/24); the body's
+  fountain-hop measure 4/4. Behaviour change: a tap on the water stops her at the rim.
+- check:park green s5/s0/s12 (red runs: s5 poi.stranded 6 + nospot 1 before PoiGraph used
+  reached levels; s0 nospot 1 before nearestStandable measured along up).
+- nav-routes green s5/s0/s12; nav-spaces green s5/s0/s12 (red: NAV_SPACES_MUTATE=whole);
+  nav-warm green s5/s0/s12. nav-frame (chained in check:nav-spaces): green s5, s12; red s0
+  (4: castle-mall / doorway taps, late taps, its control taps cost 0.1 ms on s0).
+
+## Post-merge smoke (17293574 merged), seed 5
+- check:exits 9 (control fixed: physics pocket): 4 put-downs her body cannot walk away
+  from (put-down rule), 1/3088 router-vs-put-down disagreement, pets not following next
+  day (2), body inside something 71 walks, one 1.97 m frame. check:tap-dash (own seeds):
+  16 — dashes 4.4-5.2 s vs 4.35, pets 73-159 m behind at dt 1/12-1/30, stride-path span.
+  check:solids core: roofs/climb-back clauses (rooms). nav-frame flips on timing (kitten wedge).
+
+## Left
+- Parks NOT re-solved: blocked upstream (see Known not-mine). Re-run validate once fixed.
+
+## Task 2 (coordinator, 9 Dec): parks re-solvable + re-solve
+- way-out 1.7-1.9 cm: CAUSE = planet's leaning up, not the spot and not the body.
+  groundUnder looked down along up from 3 m (lands 0.8 m aside) and putDown lifted along world y
+  then dropped along up. Both fixed (ground.ts, dismount.ts) 998f022b. Red: 0.013/0.015 with old putDown.
+- bridge "not standable 16.2 m along" (seed 5): NOT the floorUnderfoot trap (clause already asks
+  bridge.heightAt first). Rapier yes/no capsule-vs-mesh overlap is noisy at 1 mm: body let down 10.0 mm
+  off the bridge overlapped at 9.0 mm, not at 9.5. fitsAt now measures contact distance (a8fe75a8).
+  standsClear unchanged: test/collision hop tests bracket on its edge (went red when changed).
+- castle-towers: open control now takes the whole castle out (was one stone; walls/plinth meet
+  inside a turret); facade control tries +/-7 m (seed 9 slide over +7). Seeds 2,3,5,9,11,15 exit 0.
+- Player.ts comments fixed (396fed92).
+- NEXT: validate:parks all 16 (LGP_LANES=2), then build:parks on rejected; parks/ own commit.
+- e6d54b6a: facts.putDownPlayer asks past the crowd (seed 1: crowd child Rumi 0.56 m from Library doormat moved her 0.48 m).
+- validate:parks --fresh (all 16): 16 REJECTED, none by way-out or towers; seed 5 only by slide cameras.
+- STILL REJECTING, systematic (not layout):
+  * bridge deck-edge probe "90% across its own 2.0 m width", one side at both ends, seeds 0,1,2,3,4,6,8,9,12 (+7,10):
+    bridgeDeform carries model heights along world y, so the parapets are plumb, and she leans 15 deg with up. On the
+    downhill side her body meets the parapet at ~0.82 m across (seed 1: 0.07 m overlap at 0.9, standable out to 0.6).
+  * slide cameras (15 seeds): slide/cameras.ts (47b25859, c2828522) now frames with a behind-head factor and
+    trough-wide riders; parkFacts' worstExtent still uses the old metric (two definitions).
+  * slide chute lamp posts/fairy lights (8 seeds), ballPit doormat paving (5 seeds): not looked at.
+- seed 14 build:parks started, then stopped by PID at handback. parks/ unchanged.

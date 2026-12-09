@@ -15,7 +15,7 @@ import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { Rng, TAU } from '../../core/mathUtils';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
-import type { CollisionWorld } from '../../world/Collision';
+import type { Physics } from '../../physics/Physics';
 import { NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
@@ -40,7 +40,7 @@ import { PoiGraph } from './poiGraph';
 import { JourneyPlanner } from './journey';
 import type { RouteScheduler } from '../../world/routeScheduler';
 import { castleAttractions, gardenAttractions, type Attraction } from './attractions';
-import type { LevelConnector } from '../../world/building/surfaces';
+import type { RouteConnector } from '../../world/NavGrid';
 import type { ShopStand } from '../../world/building/shops/Shops';
 import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
@@ -558,7 +558,7 @@ export class NpcSystem implements GameSystem {
   /** Scratch distance-to-camera per character, reused every frame — see `updateLabels`. */
   private labelDistances: Float32Array;
   /** What residents added after construction are built against — see {@link addResidents}. */
-  private readonly residentCollision: CollisionWorld;
+  private readonly residentPhysics: Physics;
   /** Character indices, kept sorted nearest-first every frame. */
   private readonly labelOrder: number[] = [];
   private readonly playerPosition = new Vector3();
@@ -645,19 +645,13 @@ export class NpcSystem implements GameSystem {
   private readonly arrivingByBus: number;
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     camera: IsoCamera,
     groundSampler: GroundSampler | null = null,
     // Trees big enough to climb — threaded down into every child's wander
     // driver so it can decide, on its own, whether one is worth stopping at.
     // Empty by default so nothing here breaks if a caller has none to offer.
     climbableTrees: readonly ClimbableTreeSeed[] = [],
-    // Every railway bridge's own surface height at (x, z), or null off every
-    // bridge — `PoiGraph`'s height-aware line-of-sight probe needs it to
-    // stand a candidate edge's sample point on the deck rather than at
-    // ground level (issue #116, Decision 8). Defaults to "no bridges
-    // anywhere", which is every space but the park itself.
-    bridgeHeightAt: (x: number, z: number) => number | null = () => null,
     /**
      * How many of these children ride in on the cat bus.
      *
@@ -684,7 +678,7 @@ export class NpcSystem implements GameSystem {
      * the Hat Shop on deck 2 climbs the lobby stair to get there, so their
      * lattice needs the connectors as much as the player's does.
      */
-    connectors: () => readonly LevelConnector[] = () => [],
+    connectors: () => readonly RouteConnector[] = () => [],
     /**
      * The castle's shops, as destinations — `Shops.stands`, which already
      * carries a title and a world x/z/y at the spot in front of each counter.
@@ -741,17 +735,7 @@ export class NpcSystem implements GameSystem {
       ...castleAttractions(shopStands),
     ];
     this.crowdSpaces = new Set([SPACE_GARDEN, ...attractions.map((attraction) => attraction.space)]);
-    this.planner = new JourneyPlanner(
-      collision,
-      sample,
-      connectors,
-      // `bridgeCovers` is the same question `bridgeHeightAt` answers, asked as
-      // a boolean: a point is over a bridge exactly when the bridge has a
-      // surface height there. Derived rather than passed separately so the two
-      // can never disagree about where a deck is.
-      (x, z) => bridgeHeightAt(x, z) !== null,
-      attractions,
-    );
+    this.planner = new JourneyPlanner(physics, sample, connectors, attractions);
     // The waypoints stand on, and are classified by, the very grid the
     // children route on — one instrument for "can a child get there"
     // (the Architect's ruling, 6 Sep 2026; see poiGraph.ts's header). So the
@@ -839,7 +823,7 @@ export class NpcSystem implements GameSystem {
       const character = new NpcCharacter(
         avatar,
         driver,
-        collision,
+        physics,
         node.x + rng.range(-0.8, 0.8),
         node.z + rng.range(-0.8, 0.8),
         rng.range(-Math.PI, Math.PI),
@@ -860,7 +844,7 @@ export class NpcSystem implements GameSystem {
           // for the first still frame. Solid as everybody is, so it is put
           // down beside her rather than inside her.
           const radius = Math.max(pet.bodyRadius, PARADE_MEMBER_RADIUS);
-          pet.embody(collision.physics, { radius, height: Math.max(pet.height, 2 * radius) });
+          pet.embody(physics, { radius, height: Math.max(pet.height, 2 * radius) });
           pet.placeAt(character.position.x, character.position.y, character.position.z, 0);
           this.group.add(pet.root);
           this.pinnedPets.push({ member: pet, owner: character });
@@ -908,7 +892,7 @@ export class NpcSystem implements GameSystem {
       if (!owner) continue;
       const member = this.pets.spawn();
       const root = member.root;
-      const solid = new CrowdBody(collision.physics, PET_BODY, `pet of ${owner.name}`);
+      const solid = new CrowdBody(physics, PET_BODY, `pet of ${owner.name}`);
       this.petList.push({
         owner,
         root,
@@ -928,7 +912,7 @@ export class NpcSystem implements GameSystem {
     // park's two blob pets to two different children. Deliberately on their own
     // `Rng` per resident, never the park's `rng`, for the same reason — see
     // `ResidentSpec` and the seed-stream note in the constructor's signature.
-    this.residentCollision = collision;
+    this.residentPhysics = physics;
     for (const spec of residents) this.addResident(spec);
 
     // Sized once everybody exists, residents included: `updateLabels` walks
@@ -963,7 +947,7 @@ export class NpcSystem implements GameSystem {
             points: spec.waypoints,
             ...(spec.pace !== undefined ? { pace: spec.pace } : {}),
           }),
-      this.residentCollision,
+      this.residentPhysics,
       start.x,
       start.z,
       rng.range(-Math.PI, Math.PI),
@@ -1074,7 +1058,7 @@ export class NpcSystem implements GameSystem {
     this.stepAside();
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
-    // than the Player keeps this system's only dependency the collision world.
+    // than the Player keeps this system's only dependency the physics world.
     const playerHopped = context.input.justPressed('jump');
 
     // Chatting (additive): how long the player has stood still, and whether

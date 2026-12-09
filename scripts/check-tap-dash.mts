@@ -261,7 +261,7 @@ async function child(seed: number): Promise<void> {
   const { circleBoundary } = await import('../src/world/boundary.ts');
   const { HOTEL_PLAY_RADIUS } = await import('../src/core/constants.ts');
   const { LOBBY } = await import('../src/world/hotel/layout.ts');
-  const { JUMP_APEX_HEIGHT } = await import('../src/entities/Player.ts');
+  const { PLAYER_PUT_DOWN } = await import('../src/entities/Player.ts');
   const { gameStore } = await import('../src/state/index.ts');
   const { SAVE_VERSION } = await import('../src/state/save.ts');
   const { shopItem } = await import('../src/world/building/shops/catalogue.ts');
@@ -340,7 +340,7 @@ async function child(seed: number): Promise<void> {
     if (!spec || gameStore.buy(spec).outcome !== 'kept') throw new Error(`check:tap-dash: could not buy ${id} — the pets clause would measure nobody`);
   }
   gameStore.setCarried(null);
-  const parade = quietly(() => new Parade(player as never, collision, camera));
+  const parade = quietly(() => new Parade(player as never, world, camera));
   park.scene.add(parade.group);
   parade.setNavGrid(navGrid);
   const followers = (parade as unknown as { members: { root: { position: InstanceType<typeof Vector3> } }[] }).members;
@@ -370,8 +370,6 @@ async function child(seed: number): Promise<void> {
   const body = player as unknown as { groundHeight: number; hopClearance: number };
 
   // ---- the journeys, from the park's own routes
-  const sampler = player.groundSampler;
-  if (!sampler) throw new Error('check:tap-dash: attachPlayer installed no ground sampler');
   const R = PARK_BOUNDARY.maxRadius;
   const spot = (): { x: number; z: number } | null => {
     for (let tries = 0; tries < 200; tries += 1) {
@@ -401,7 +399,7 @@ async function child(seed: number): Promise<void> {
     if (!from || !to) continue;
     const fy = terrainHeight(from.x, from.z);
     const ty = terrainHeight(to.x, to.z);
-    const count = navGrid.findRoute(from.x, from.z, fy, to.x, to.z, ty, sampler, out);
+    const count = navGrid.findRoute(from.x, from.z, fy, to.x, to.z, ty, out);
     if (count === 0 || !navGrid.lastRouteReachedGoal) continue;
     let metres = Math.hypot((out[0] ?? 0) - from.x, (out[1] ?? 0) - from.z);
     for (let i = 0; i < count - 1; i += 1) {
@@ -420,7 +418,7 @@ async function child(seed: number): Promise<void> {
     if (pin.seed !== seed) continue;
     const fy = terrainHeight(pin.from.x, pin.from.z);
     const ty = terrainHeight(pin.to.x, pin.to.z);
-    const count = navGrid.findRoute(pin.from.x, pin.from.z, fy, pin.to.x, pin.to.z, ty, sampler, out);
+    const count = navGrid.findRoute(pin.from.x, pin.from.z, fy, pin.to.x, pin.to.z, ty, out);
     if (count === 0 || !navGrid.lastRouteReachedGoal) {
       throw new Error(`check:tap-dash: seed ${seed}'s pinned journey (${pin.from.x.toFixed(2)}, ${pin.from.z.toFixed(2)}) → (${pin.to.x.toFixed(2)}, ${pin.to.z.toFixed(2)}) no longer routes — the park changed under it; re-find ${pin.why}`);
     }
@@ -727,7 +725,7 @@ async function child(seed: number): Promise<void> {
   // floor to the gallery deck up the stairs, and the floor to the landing.
   // Last, so nothing after it runs inside the hotel's bounds.
   collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ));
-  const lobbyGrid = quietly(() => new NavGrid(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, () => world.building.surfaces.connectors));
+  const lobbyGrid = quietly(() => new NavGrid(world.physics, PLAYER_PUT_DOWN, circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ), world.routeConnectors));
   const indoors = quietly(() => new TapNavigator(player, camera, input as never, lobbyGrid));
   const plan = LOBBY.mezzanine;
   if (!plan) throw new Error('check:tap-dash: the lobby declares no mezzanine — choose another interior journey');

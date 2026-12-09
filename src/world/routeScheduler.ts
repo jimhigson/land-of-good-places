@@ -1,5 +1,4 @@
 import { MAX_ROUTE_WAYPOINTS, NAV_WARM_BUDGET_MS, type NavGrid } from './NavGrid';
-import type { GroundSampler } from '../entities/Player';
 
 /**
  * **Path search never costs a frame** — step 1b of the 120 fps plan
@@ -58,7 +57,6 @@ export class RouteRequest {
   readonly priority: number;
 
   grid: NavGrid | null = null;
-  sample: GroundSampler | null = null;
   startX = 0;
   startZ = 0;
   startY = 0;
@@ -102,7 +100,6 @@ export class RouteRequest {
 /** A grid kept laid over the space it describes, every frame (her own). */
 interface Warmed {
   readonly grid: NavGrid;
-  readonly sample: () => GroundSampler | null;
   ready: boolean;
 }
 
@@ -177,8 +174,8 @@ export class RouteScheduler {
    * it — her own lattice, which `Game` used to warm on its own budget. Warmed
    * first in every {@link run}, before any request.
    */
-  keepWarm(grid: NavGrid, sample: () => GroundSampler | null): void {
-    this.warmed.push({ grid, sample, ready: false });
+  keepWarm(grid: NavGrid): void {
+    this.warmed.push({ grid, ready: false });
   }
 
   /** Whether a {@link keepWarm} grid was laid and current at its last warm. */
@@ -202,7 +199,6 @@ export class RouteScheduler {
   ask(
     request: RouteRequest,
     grid: NavGrid,
-    sample: GroundSampler,
     startX: number,
     startZ: number,
     startY: number,
@@ -211,7 +207,6 @@ export class RouteScheduler {
     goalY: number,
   ): void {
     request.grid = grid;
-    request.sample = sample;
     request.startX = startX;
     request.startZ = startZ;
     request.startY = startY;
@@ -249,11 +244,9 @@ export class RouteScheduler {
     const began = performance.now();
     const deadline = began + left;
     for (const entry of this.warmed) {
-      const sample = entry.sample();
-      if (!sample) continue;
       const remaining = deadline - performance.now();
       if (!(remaining > 0)) break;
-      entry.ready = entry.grid.warm(sample, remaining);
+      entry.ready = entry.grid.warm(remaining);
     }
     for (;;) {
       const next = this.next();

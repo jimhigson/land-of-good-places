@@ -23,7 +23,7 @@ import { gardenAttractions } from '../../src/entities/npc/attractions.ts';
 import { SPACE_GARDEN } from '../../src/world/spaces.ts';
 import { GARDEN_PLAY_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
-import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
 import type { ClauseKind } from './checkScope.mts';
 
 
@@ -101,18 +101,9 @@ export async function pathPreference(
       return { voids: [lastError], decisions, code, table, summary: '' };
     }
 
-    const bridgeCovers = (x: number, z: number): boolean =>
-      world.train.bridges.some((bridge) => bridge.covers(x, z));
-
-    /** The lattice a finger is routed on, built exactly as `Game.ts` builds it. */
+    /** The lattice a finger is routed on, built exactly as `Game.ts` builds it: her body, the physics world, the garden. */
     function playerGrid(): NavGrid {
-      return new NavGrid(
-        collision,
-        PLAYER_RADIUS,
-        JUMP_APEX_HEIGHT,
-        () => world.building.surfaces.connectors,
-        bridgeCovers,
-      );
+      return new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
     }
 
     // --------------------------------------------------------------- the probes
@@ -162,7 +153,7 @@ export async function pathPreference(
      * failures.
      */
     const standable = (x: number, z: number): boolean =>
-      weighted.canStandAt(x, z, park.sample(x, z, 0), park.sample);
+      weighted.canStandAt(x, z, park.sample(x, z, 0));
 
     /**
      * How far from a point the nearest standable ground is, so an exclusion can
@@ -488,7 +479,7 @@ export async function pathPreference(
     ): Traced {
       const ay = park.sample(ax, az, 0);
       const by = park.sample(bx, bz, 0);
-      const count = grid.findRoute(ax, az, ay, bx, bz, by, park.sample, out);
+      const count = grid.findRoute(ax, az, ay, bx, bz, by, out);
       return measure(count, ax, az, grid.lastRouteReachedGoal);
     }
 
@@ -496,13 +487,7 @@ export async function pathPreference(
 
     // The children's own planner, on the same probes. A real `JourneyPlanner`,
     // built exactly as `NpcSystem` builds one.
-    const planner = new JourneyPlanner(
-      collision,
-      park.sample,
-      () => world.building.surfaces.connectors,
-      bridgeCovers,
-      gardenAttractions(park.sample),
-    );
+    const planner = new JourneyPlanner(world.physics, park.sample, world.routeConnectors, gardenAttractions(park.sample));
     const npcRuns = (all ? probes : []).map((probe) => {
       planner.beginFrame();
       const ay = park.sample(probe.ax, probe.az, 0);

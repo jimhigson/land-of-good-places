@@ -57,6 +57,7 @@ import { BackSide, Box3, Mesh, type Object3D, Raycaster, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_CELL, NavGrid, MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
+import { playBoundsAt } from '../src/world/spaceBounds.ts';
 import { SHORTFALL_TOLERANCE } from '../src/entities/TapNavigator.ts';
 import { circleBoundary } from '../src/world/boundary.ts';
 import { HotelCinematic, MIN_SHOT_DISTANCE } from '../src/world/hotel/cinematic.ts';
@@ -2387,7 +2388,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
   walkHotel.attachPlayer(walker as never);
   walkHotel.adoptRestoredPlayer();
 
-  const parade = new Parade(walker as never, walkWorld.collision, walkCamera);
+  const parade = new Parade(walker as never, walkWorld, walkCamera);
   walkScene.add(parade.group);
   /** What solids stand within 0.65 m of a stuck pet's feet, by name: what it is pressed against. */
   const touchingNear = (x: number, y: number, z: number): string => {
@@ -3066,7 +3067,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
     routeHotel.attachPlayer(walker as never);
     routeHotel.adoptRestoredPlayer();
 
-    const routeParade = new Parade(walker as never, routeWorld.collision, routeCamera);
+    const routeParade = new Parade(walker as never, routeWorld, routeCamera);
     routeScene.add(routeParade.group);
     // Both wire-ups `Game.ts` makes, and only those: the hotel seam, and the
     // route map. The map is **the player's own grid**, from the one owner
@@ -3074,7 +3075,8 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
     // was tried in #602 and deleted in #605 (see `petRoute.ts` for the
     // timings), and the parade is handed the same instance the player walks on.
     routeHotel.petParade = routeParade;
-    const routeGrid = playerNavGrid(routeWorld);
+    // Her lattice over the space the walker stands in, as `World.spaceBounds` lays it.
+    const routeGrid = playerNavGrid({ physics: routeWorld.physics, spaceBounds: () => playBoundsAt(walker.position.x, walker.position.z), routeConnectors: routeWorld.routeConnectors });
     routeParade.setNavGrid(routeGrid);
 
     // ---- the suite's own **built** partitions, off the physics world (#891).
@@ -3272,19 +3274,15 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       // at least one partition from where she has been sleeping.
       const awayLocal = SUITE_BED_SPOTS[MIDDLE_BEDROOM_INDEX] ?? [0, 0];
       const walkRoute = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
-      const walkerSampler = walker.groundSampler;
-      const walkLegs = walkerSampler
-        ? routeGrid.findRoute(
-            walker.position.x,
-            walker.position.z,
-            0,
-            SUITE.originX + awayLocal[0],
-            SUITE.originZ + awayLocal[1] + 1.4,
-            0,
-            walkerSampler,
-            walkRoute,
-          )
-        : 0;
+      const walkLegs = routeGrid.findRoute(
+        walker.position.x,
+        walker.position.z,
+        0,
+        SUITE.originX + awayLocal[0],
+        SUITE.originZ + awayLocal[1] + 1.4,
+        0,
+        walkRoute,
+      );
       if (walkLegs === 0) {
         problems.push(
           '#605: the player could not be routed out of the bedroom she napped in, so there is no ' +
@@ -5363,10 +5361,11 @@ for (const room of ROOMS) {
   const entryLocalX = -room.halfX + 1.6;
   const entryLocalZ = (westGap[0] + westGap[1]) / 2;
 
-  collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, room.originX, room.originZ));
-  // The router she walks with — her own lattice, which stands on a bed or a
-  // bench within a step as the engine does (`playerLattice.ts`).
-  const grid = playerNavGrid(world);
+  const roomBounds = circleBoundary(HOTEL_PLAY_RADIUS, room.originX, room.originZ);
+  collision.setPlayBounds(roomBounds);
+  // The router she walks with — her own lattice, laid over this room as
+  // `World.spaceBounds` lays it when she stands in it (`playerLattice.ts`).
+  const grid = playerNavGrid({ physics: world.physics, spaceBounds: () => roomBounds, routeConnectors: world.routeConnectors });
 
   const sampleAt = (lx: number, lz: number): number =>
     world.building.surfaces.sample(room.originX + lx, room.originZ + lz, 3);
@@ -5378,7 +5377,7 @@ for (const room of ROOMS) {
   // the ground under a bed whether the bed is a step (engine-solids).
   const worldSample = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
   const standable = (lx: number, lz: number): boolean =>
-    grid.canStandAt(room.originX + lx, room.originZ + lz, sampleAt(lx, lz), worldSample);
+    grid.canStandAt(room.originX + lx, room.originZ + lz, sampleAt(lx, lz));
 
   // The lattice over this room's own floor, in local metres.
   const columns = Math.floor((room.halfX * 2) / REACH_CELL);
@@ -5491,7 +5490,7 @@ for (const room of ROOMS) {
     grid.findRoute(
       room.originX + entryLocalX, room.originZ + entryLocalZ, entryWorldY,
       room.originX + lx, room.originZ + lz, sampleAt(lx, lz),
-      worldSample, routeOut,
+      routeOut,
     );
     if (!grid.lastRouteReachedGoal) confirmed += 1;
   }
@@ -5670,13 +5669,15 @@ interface WalkableFloor {
   readonly door: { readonly x: number; readonly y: number; readonly z: number };
 }
 function walkableFloor(room: HotelRoom): WalkableFloor | string {
-  collision.setPlayBounds(circleBoundary(HOTEL_PLAY_RADIUS, room.originX, room.originZ));
-  // Her own lattice, from its one owner: a solid within a step is floor to her.
-  const grid = playerNavGrid(world);
+  const roomBounds = circleBoundary(HOTEL_PLAY_RADIUS, room.originX, room.originZ);
+  collision.setPlayBounds(roomBounds);
+  // Her own lattice, from its one owner, laid over this room as
+  // `World.spaceBounds` lays it when she stands in it.
+  const grid = playerNavGrid({ physics: world.physics, spaceBounds: () => roomBounds, routeConnectors: world.routeConnectors });
   const way = hotel.openArea(room)[0];
   if (!way) return `${room.space} publishes no way out to measure from`;
   const door = { x: way.x, y: surfaceAt(way.x, way.z, 3), z: way.z };
-  const reach = grid.floodFrom(door.x, door.z, door.y, surfaceAt);
+  const reach = grid.floodFrom(door.x, door.z, door.y);
   if (!reach || !reach.has(door.x, door.z, door.y)) {
     return `the router reaches nothing from ${room.space}'s way out at (${door.x.toFixed(2)}, ${door.z.toFixed(2)}) — the probe cannot measure that room`;
   }
@@ -5690,7 +5691,7 @@ function walkableFloor(room: HotelRoom): WalkableFloor | string {
   const floors = new Map<string, FloorCell[]>();
   const inRoom = (x: number, z: number): boolean =>
     Math.abs(x - room.originX) < room.halfX && Math.abs(z - room.originZ) < room.halfZ;
-  grid.forEachCellCentre(surfaceAt, (x, z) => {
+  grid.forEachCellCentre((x, z) => {
     if (Number.isNaN(offsetX)) {
       offsetX = ((x % NAV_CELL) + NAV_CELL) % NAV_CELL;
       offsetZ = ((z % NAV_CELL) + NAV_CELL) % NAV_CELL;
@@ -5711,7 +5712,7 @@ function walkableFloor(room: HotelRoom): WalkableFloor | string {
   const queue: FloorCell[] = [];
   for (const cells of floors.values()) {
     for (const cell of cells) {
-      if (grid.canStandAt(cell.x, cell.z, cell.y, surfaceAt) && reach.has(cell.x, cell.z, cell.y)) {
+      if (grid.canStandAt(cell.x, cell.z, cell.y) && reach.has(cell.x, cell.z, cell.y)) {
         outKeys.add(floorKey(cell));
         queue.push(cell);
       }

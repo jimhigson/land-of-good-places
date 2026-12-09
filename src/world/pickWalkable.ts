@@ -1,16 +1,20 @@
 import type { Ray, Vector3 } from 'three';
 import { BUILDING_STEP_UP } from '../core/constants';
-import type { GroundSampler } from '../entities/Player';
+/**
+ * **The floors a tap is picked against**: the height of the highest floor at
+ * `(x, z)` no more than a step above `y` (`-Infinity` for none). `TapNavigator`
+ * hands in its route map's own (`NavGrid.floorBelow`), the floors of the
+ * physics world — every face she could stand on.
+ */
+export type FloorSampler = (x: number, z: number, y: number) => number;
 
 /**
  * "Where would the character stand if I tapped here?"
  *
- * The park has no collision meshes to raycast against — the floor of the world
- * is a *function*, `WalkSurfaces.sample()`, and the geometry is only its
- * portrait. So instead of firing a three.js `Raycaster` at triangles (which
- * would happily hit the underside of a deck, a pane of glass, or a tree canopy)
- * this walks along the ray asking that same function where the ground is, and
- * stops at the first place the ray is no longer above it.
+ * Instead of firing a three.js `Raycaster` at the drawn triangles (which would
+ * happily hit the underside of a deck, a pane of glass, or a wall) this walks
+ * along the ray asking the floor sampler ({@link FloorSampler}) where the
+ * floor is, and stops at the first place the ray is no longer above it.
  *
  * Two things fall out of doing it this way, both of them the reason it is done
  * this way:
@@ -63,7 +67,7 @@ const REFINE_ITERATIONS = 14;
  */
 export function pickWalkablePoint(
   ray: Ray,
-  sample: GroundSampler,
+  sample: FloorSampler,
   visibleCeiling: number,
   out: Vector3,
 ): boolean {
@@ -104,7 +108,7 @@ export function pickWalkablePoint(
  */
 function surfaceGap(
   ray: Ray,
-  sample: GroundSampler,
+  sample: FloorSampler,
   reference: number,
   distance: number,
   out: Vector3,
@@ -116,7 +120,7 @@ function surfaceGap(
 /** Bisects the bracketing interval down to a centimetre and writes the hit. */
 function refine(
   ray: Ray,
-  sample: GroundSampler,
+  sample: FloorSampler,
   reference: number,
   above: number,
   below: number,

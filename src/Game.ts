@@ -485,7 +485,7 @@ export class Game {
     // "into the backpack, please", not "walk to where the bunny is standing".
     // It follows the player's breadcrumb trail, so it must also be constructed
     // after `attachPlayer` installed the building's ground sampler.
-    this.parade = new Parade(this.player, this.world.collision, this.camera);
+    this.parade = new Parade(this.player, this.world, this.camera);
     this.engine.scene.add(this.parade.group);
     this.addSystem(this.parade);
     // Introduced to the park in one call: the hotel's beds, the castle's
@@ -507,13 +507,13 @@ export class Game {
     // The map a tapped walk is routed on (ORDER-OF-WORK 1.0). Built here, after
     // `World`, because it bakes the *finished* park — everything solid is
     // built by the time World's constructor returns. It does no work at all
-    // until the first walk asks for a route. Her own lattice — the stairs,
-    // the bridges, and every solid she can step up onto — from its one owner,
+    // until the first walk asks for a route. Her own lattice — the physics
+    // world, read for her body, and the declared stairs — from its one owner,
     // which `check:hotel` builds too.
     this.navGrid = playerNavGrid(this.world);
     // Her lattice is kept laid over the space she is in, ahead of anything
     // asked of it — behind the cat bus first, then on entering each space.
-    this.routes.keepWarm(this.navGrid, () => this.player.groundSampler);
+    this.routes.keepWarm(this.navGrid);
     this.world.npcs.useRouteScheduler(this.routes);
 
     // And the same map, handed to the parade — issues #602 and #605, the pets
@@ -2195,8 +2195,7 @@ export class Game {
    * `layHerLatticeNow`, which `check:nav-warm` also asks.
    */
   layNavigationNow(): void {
-    const sample = this.player.groundSampler;
-    if (sample) layHerLatticeNow(this.navGrid, this.world.collision, sample);
+    layHerLatticeNow(this.navGrid, this.world.spaceBounds);
   }
 
   /**

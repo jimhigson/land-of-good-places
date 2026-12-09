@@ -492,7 +492,7 @@ if (process.env['EXITS_PROVE'] === 'bus-in-backpack') {
   if (!holder) throw new Error('bus-in-backpack: no cat bus to change');
   holder.companion = 'in her backpack';
 }
-const parade = new Parade(player as never, collision, camera);
+const parade = new Parade(player as never, world, camera);
 scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
@@ -1028,7 +1028,7 @@ function walksOut(): { out: boolean; why: string } {
 /** The router's answer alone: can its lattice flood from her feet reach the way out? */
 function routerWalksOut(door: { x: number; z: number }): { out: boolean; why: string } {
   const p = player.position;
-  const flood = router.floodFrom(p.x, p.z, p.y, sample);
+  const flood = router.floodFrom(p.x, p.z, p.y);
   if (!flood) return { out: false, why: 'the router has no lattice where she stands' };
   const doorY = sample(door.x, door.z, p.y + 3);
   const out = flood.has(door.x, door.z, doorY) || nearAnyReached(flood, door);
@@ -1290,28 +1290,19 @@ function settle(): void {
   if (!atDoor.out) {
     fail(`instrument CONTROL: from the park's own way out the router says "trapped" (${atDoor.why}) — it measures nothing`);
   }
-  // Four walls round her, on open floor 6 m into the park.
+  // Four walls round her, on open floor 6 m into the park: solids she cannot
+  // jump, stood round it — the router must say trapped in them, and her
+  // body's walk-out must too and free without them, in the park as on its
+  // benches. One pocket for both: the router is laid over the physics world
+  // (#891), so a pocket in any other register is one it cannot see. Stood
+  // along the park's up there, as everything drawn in the park stands: up
+  // leans 12° at this spot, and a wall left plumb to the world's y leans
+  // back from her by as much — a 78° slope, which holds her up for a jump
+  // (`CharacterBody`'s `HELD_UP`) and which she climbs by jumping off it
+  // again and again (measured: feet 7 m up a 3.8 m wall). A drawn wall is
+  // not that.
   const cx = ENTRANCE_PLAYER_X;
   const cz = ENTRANCE_PLAYER_Z - 6;
-  const walls = [
-    collision.addWall(cx - 1.6, cz - 1.6, cx + 1.6, cz - 1.6, 0.2),
-    collision.addWall(cx + 1.6, cz - 1.6, cx + 1.6, cz + 1.6, 0.2),
-    collision.addWall(cx + 1.6, cz + 1.6, cx - 1.6, cz + 1.6, 0.2),
-    collision.addWall(cx - 1.6, cz + 1.6, cx - 1.6, cz - 1.6, 0.2),
-  ];
-  // Put there raw — the rule would (rightly) refuse the pocket.
-  player.position.set(cx, sample(cx, cz, 50), cz);
-  const inPocket = routerWalksOut(wayOut(cx, cz)!);
-  if (inPocket.out) fail('instrument CONTROL: from inside four walls the router says "out" — it cannot say "trapped", so it proves nothing');
-  for (const wall of walls) collision.removeWall(wall);
-  // And her body's: the same pocket as solids she cannot jump, stood round
-  // the same open floor — the walk-out must say trapped in it and free
-  // without it, in the park as on its benches. Stood along the park's up
-  // there, as everything drawn in the park stands: up leans 12° at this spot,
-  // and a wall left plumb to the world's y leans back from her by as much —
-  // a 78° slope, which holds her up for a jump (`CharacterBody`'s `HELD_UP`)
-  // and which she climbs by jumping off it again and again (measured: feet
-  // 7 m up a 3.8 m wall). A drawn wall is not that.
   const physics = world.physics;
   const floorY = feet(cx, cz, 50);
   const up = upFor(cx, floorY, cz, new Vector3());
@@ -1331,6 +1322,10 @@ function settle(): void {
     );
   });
   physics.stepWorld();
+  // Put there raw — the rule would (rightly) refuse the pocket.
+  player.position.set(cx, floorY, cz);
+  const inPocket = routerWalksOut(wayOut(cx, cz)!);
+  if (inPocket.out) fail('instrument CONTROL: from inside four walls the router says "out" — it cannot say "trapped", so it proves nothing');
   const door = wayOut(cx, cz)!;
   const sealedIn = withoutCompanions(() => ({
     walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
@@ -1404,14 +1399,14 @@ for (const visit of SPACES) {
   const door = wayOut(player.position.x, player.position.z);
   if (!door) continue;
   const doorY = sample(door.x, door.z, player.position.y + 3);
-  const fromDoor = router.floodFrom(door.x, door.z, doorY, sample);
+  const fromDoor = router.floodFrom(door.x, door.z, doorY);
   if (!fromDoor) {
     fail(`router agreement: no flood from ${visit.name}'s way out — the clause cannot ask anything there`);
     continue;
   }
   const points: { x: number; y: number; z: number; what: string }[] = [];
   let column = 0;
-  router.forEachCellCentre(sample, (x, z, blocked) => {
+  router.forEachCellCentre((x, z, blocked) => {
     column += 1;
     if (blocked || spaceAt(x, z) !== visit.space) return;
     const onBridge = world.routeBridgeCovers(x, z);
@@ -1427,7 +1422,7 @@ for (const visit of SPACES) {
   let asked = 0;
   let moved = 0;
   for (const point of points) {
-    if (!router.canStandAt(point.x, point.z, point.y, sample)) continue;
+    if (!router.canStandAt(point.x, point.z, point.y)) continue;
     if (!world.physics.standsClear(HER, point.x, point.y, point.z, { exclude: bodyOf(player).collider })) continue;
     if (!fromDoor.has(point.x, point.z, point.y)) continue;
     asked += 1;
@@ -1558,10 +1553,10 @@ for (const visit of SPACES) {
   const standable = new Set<string>();
   const refused = new Set<string>();
   const cells: { x: number; z: number }[] = [];
-  router.forEachCellCentre(sample, (x, z, blocked) => {
+  router.forEachCellCentre((x, z, blocked) => {
     if (spaceAt(x, z) !== visit.space) return;
     cells.push({ x, z });
-    if (!blocked && router.canStandAt(x, z, floorAt(x, z), sample)) standable.add(cellKey(x, z));
+    if (!blocked && router.canStandAt(x, z, floorAt(x, z))) standable.add(cellKey(x, z));
     else refused.add(cellKey(x, z));
   });
   const within = (set: Set<string>, x: number, z: number): boolean => {
@@ -1587,7 +1582,7 @@ for (const visit of SPACES) {
   console.warn = (): void => {};
   // The floor she walks from where she came in. An exit with nowhere within
   // reach is exempt only off it: beyond a room's walls, where nothing puts her.
-  const herFloor = router.floodFrom(arrival.x, arrival.z, arrival.y, sample);
+  const herFloor = router.floodFrom(arrival.x, arrival.z, arrival.y);
   if (!herFloor) fail(`off the lattice: the router has no floor from her arrival in ${visit.name}, so no exit with nowhere to go can be shown off it`);
   for (const point of points) {
     const y = floorAt(point.x, point.z);
@@ -1607,7 +1602,7 @@ for (const visit of SPACES) {
     // her there and walks her to the door. Anywhere else — off the router's
     // lattice, or on a piece of it her arrival does not reach — her body is
     // asked to get away.
-    if (router.canStandAt(spot.x, spot.z, spot.y, sample) && herFloor?.has(spot.x, spot.z, spot.y)) continue;
+    if (router.canStandAt(spot.x, spot.z, spot.y) && herFloor?.has(spot.x, spot.z, spot.y)) continue;
     offLattice += 1;
     const walked = walkAway(spot.x, spot.y, spot.z, WALK_AWAY, `off the lattice, ${visit.name}`);
     if (walked < WALK_AWAY) {

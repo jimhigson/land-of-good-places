@@ -118,13 +118,19 @@ export function putDown(physics: Physics, exit: RideExit, body: BodyShape, askin
   const step = BUILDING_STEP_UP;
   const reach = exit.velocity ? FLING_MAX_LIFT : step;
   const shape = { radius: body.radius, height: body.height };
-  // The floor the exit names: her body dropped onto it from a step above.
-  const under = physics.floorBelow(shape, exit.x, exit.y + step, exit.z, step + reach, asking);
-  const floor = under ? under.y : exit.y;
+  // The floor the exit names: her body dropped onto it from a step above,
+  // along up. Out on the planet up leans (16° at the Library's doormat on seed
+  // 5): a step above along the world's y is 0.17 m to one side of the exit
+  // there, and that floor's height, asked for back at the exit, put her 1.7 cm
+  // across the ground from where she was asked to stand (#891).
+  upFor(exit.x, exit.y, exit.z, _up);
+  const under = physics.floorBelow(shape, exit.x + _up.x * step, exit.y + _up.y * step, exit.z + _up.z * step, step + reach, asking);
+  const at = under ?? exit;
+  const floor = at.y;
   // Let go above it only when handed back moving: a put-down standing still is
   // a placing, not a drop.
   const lift = exit.velocity ? Math.max(0, exit.y - floor) : 0;
-  const spot = physics.standingSpot(shape, exit.x, floor, exit.z, SEARCH_REACH, asking, RING_STEP);
+  const spot = physics.standingSpot(shape, at.x, at.y, at.z, SEARCH_REACH, asking, RING_STEP);
   if (spot) return { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: acrossGround(exit, spot), found: true };
   // Nowhere within reach fits. Say so loudly — a silent teleport nobody can
   // find in QA is worse — and hand back the exit: it is still the best guess,

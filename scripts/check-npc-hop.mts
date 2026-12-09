@@ -135,7 +135,7 @@ function child(x: number, z: number): { npc: NpcCharacter; driver: TestDriver } 
   // One at a time: the last one out of the world before the next is made.
   for (const old of made.splice(0)) old.dispose();
   const driver = new TestDriver();
-  const npc = new NpcCharacter(stubAvatar(), driver, world.collision, x, z, 0, 'npc-hop');
+  const npc = new NpcCharacter(stubAvatar(), driver, world.physics, x, z, 0, 'npc-hop');
   made.push(npc);
   // A few still frames, so she is settled on the ground before anything is asked.
   for (let f = 0; f < 30; f += 1) step(npc);
