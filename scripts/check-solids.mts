@@ -72,7 +72,7 @@
  */
 import './headless-canvas.mjs';
 import { Object3D, Quaternion, Vector3 } from 'three';
-import { upFor } from '../src/world/up.ts';
+import { isOutdoors, upFor } from '../src/world/up.ts';
 import { buildHeadlessPark } from './park-harness.mts';
 import { layTerrainGround } from './realPlayer.mts';
 import { onTheTrain, PLAYER_SEPARATION } from '../src/entities/npc/NpcSystem.ts';
@@ -125,7 +125,7 @@ import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_H
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
-import { altitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
+import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 
@@ -228,6 +228,17 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  * - `shove-throws` (park): the crowd's shove fifteen times as strong — clause
  *   13's shove onto a station's bench must find her thrown clear.
  */
+/**
+ * **How high a point is over the ground — in the space it is in.** `terrain.ts`'s
+ * `altitudeAt` is the sphere's answer, and its own doc says "outdoors only":
+ * inside a building (real coordinates 600-1700 m from the park's origin, where
+ * up leans 35-56 degrees on the sphere and is plain +Y in the room, `world/up.ts`)
+ * it is meaningless — the shop counter's 1.04 m plank over a floor a metre in
+ * front of it read 0.28 m, and clause 9 called the counter "a low wall she is
+ * stopped at dead" (9 Dec 2026, seed 5: `altitudeAt` 0.279 / 0.235 against y
+ * -5.751 over -6.791). Indoors a height is its y.
+ */
+const altitudeAt = (x: number, y: number, z: number): number => (isOutdoors(x, z) ? outdoorsAltitudeAt(x, y, z) : y);
 const PROVE = process.env['SOLIDS_PROVE'] ?? '';
 const PROOFS = [
   'infinite', 'new-roof', 'too-tall', 'trap', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
