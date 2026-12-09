@@ -120,7 +120,7 @@ import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
 import { LIFT_DOOR_MAX_Z, LIFT_DOOR_MIN_Z, LIFT_STAND_X } from '../src/world/building/layout.ts';
 import { LOBBY, ROOMS, hotelDoorBands } from '../src/world/hotel/layout.ts';
 import { BEDSIDE_KIND } from '../src/world/hotel/interior.ts';
-import { ROOF_GUARD_SOLID } from '../src/world/building/Shell.ts';
+import { ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID } from '../src/world/building/Shell.ts';
 import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
@@ -376,6 +376,7 @@ const NOT_ROOF_KINDS: Readonly<Record<string, string>> = {
   'roof trough': "a trough of shrubs standing on the roof garden's floor, the floor she walks",
   'castle roof battlement': "the roof garden's parapet: a guard",
   [ROOF_GUARD_SOLID]: "the wall over the roof garden's parapet, from the merlons' tops up past anything she can launch herself to: nothing to stand on, and not meant to be",
+  [ROOF_GUARD_EDGE_SOLID]: "the roof guard's piece across the slide's gap, on the plate's edge: she is stopped at it, never on it",
   'station canopy post': "a post under a station's roof, its top under the roof",
 };
 /** Is this the solid of an exhibit's habitat — standing on it is standing over the animals? */

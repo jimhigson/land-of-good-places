@@ -77,3 +77,16 @@ SlideBody: comments only). No change to the check or its baseline.
    out 5025/81 (also with a fresh `Girl` per census), five unrelated colliders at x 90000 instead of the guard
    5025/81. The first 4908 walking cells are identical; the difference starts at the first run-and-jump landings
    (2 cm). No wall-clock budget or RNG in the census (`performance.now` only feeds cost lines).
+
+## roofwall3 (9 Dec): the slide gap closed at the plate's edge
+
+`addRoofGuard` (Shell.ts) gains a piece across the slide's gap: x from the gap's start to the ring's east
+end, z from `outerZ` (= `ROOF_EDGE_Z`, 15.78) for 0.5 m, floor (0) to `ROOF_GUARD_TOP`; named
+`ROOF_GUARD_EDGE_SOLID`. A body stops with its middle at z 15.151 (the old engine's edge: 15.16). check:benches
+has a slide-gap clause (14 lanes x 17.6..20.2, all stopped, control with the piece out: 14 of 14 fall) and the
+slide's doorway is no longer a "door" in the bounce clause. Real Player on seed 5: lanes x >= 18.2 board at
+0.53, 0.50, 0.40, 0.37 s (same as before to the first decimal); lanes x 17.6-18.1 are held at the wall, slide
+east along it (the kerb end pushes them) and board at 0.77-0.97 s; a bounce over the pad boards in the air (1.80 s);
+a bounce at the gap's west edge now boards too (it left the roof before). check:slide-rider output is identical
+to the base's (it fails the same 5 of 527 trackside frames). `boundary.ts`'s stale `Building.boundTo` credit is
+corrected: what holds her is solid (kerb, merlons, the guard, the lift door).
