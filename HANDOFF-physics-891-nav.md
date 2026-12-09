@@ -89,3 +89,13 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   inside a turret); facade control tries +/-7 m (seed 9 slide over +7). Seeds 2,3,5,9,11,15 exit 0.
 - Player.ts comments fixed (396fed92).
 - NEXT: validate:parks all 16 (LGP_LANES=2), then build:parks on rejected; parks/ own commit.
+- e6d54b6a: facts.putDownPlayer asks past the crowd (seed 1: crowd child Rumi 0.56 m from Library doormat moved her 0.48 m).
+- validate:parks --fresh (all 16): 16 REJECTED, none by way-out or towers; seed 5 only by slide cameras.
+- STILL REJECTING, systematic (not layout):
+  * bridge deck-edge probe "90% across its own 2.0 m width", one side at both ends, seeds 0,1,2,3,4,6,8,9,12 (+7,10):
+    bridgeDeform carries model heights along world y, so the parapets are plumb, and she leans 15 deg with up. On the
+    downhill side her body meets the parapet at ~0.82 m across (seed 1: 0.07 m overlap at 0.9, standable out to 0.6).
+  * slide cameras (15 seeds): slide/cameras.ts (47b25859, c2828522) now frames with a behind-head factor and
+    trough-wide riders; parkFacts' worstExtent still uses the old metric (two definitions).
+  * slide chute lamp posts/fairy lights (8 seeds), ballPit doormat paving (5 seeds): not looked at.
+- seed 14 build:parks started, then stopped by PID at handback. parks/ unchanged.
