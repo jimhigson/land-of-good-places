@@ -571,7 +571,7 @@ const roundHer = (): string => {
   const body = (player as unknown as { body: { collider: { handle: number } } }).body;
   const p = player.position;
   const up = upFor(p.x, p.y, p.z, new Vector3());
-  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
   const half = PLAYER_PUT_DOWN.height / 2;
   const names = new Set<string>();
   physics.world.intersectionsWithShape(

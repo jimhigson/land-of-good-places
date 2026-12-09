@@ -232,7 +232,7 @@ function roundPit(physics: Physics, x: number, z: number, inner: number, thickne
   for (let i = 0; i < segments; i += 1) {
     const angle = (i / segments) * Math.PI * 2;
     const r = inner + thickness / 2;
-    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -angle);
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -angle); // flat-ok: a bare bench is flat — its own +Y is its up
     physics.addStatic(
       physics.R.ColliderDesc.cuboid(thickness / 2, height / 2, halfLength)
         .setTranslation(x + Math.cos(angle) * r, height / 2, z + Math.sin(angle) * r)
@@ -268,7 +268,7 @@ const PUT_DOWN_MS_LIMIT = 25;
     const physics = bench();
     const exit = { x: 3.3, y: 0, z: -2.1, facing: 1 };
     const spot = ruleOn(physics, exit);
-    if (!spot.found || spot.moved !== 0 || Math.hypot(spot.x - exit.x, spot.z - exit.z) > SKIN || Math.abs(spot.y - exit.y) > 2 * SKIN) {
+    if (!spot.found || spot.moved !== 0 || Math.hypot(spot.x - exit.x, spot.z - exit.z) > SKIN || Math.abs(spot.y - exit.y) > 2 * SKIN) { // flat-ok: the rule's own bench is flat, one column
       fail(
         `rule (a) control: an open spot on empty floor was not left alone — asked (3.30, 0, -2.10), ` +
           `got (${spot.x.toFixed(3)}, ${spot.y.toFixed(3)}, ${spot.z.toFixed(3)}) moved ${spot.moved.toFixed(3)} found=${spot.found}`,
@@ -828,7 +828,7 @@ const _insideUp = new Vector3();
  */
 function around(physics: Physics, feet: { readonly x: number; readonly y: number; readonly z: number }, slack: number, own?: CharacterBody): string {
   const up = upFor(feet.x, feet.y, feet.z, new Vector3());
-  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
   const shape = new physics.R.Capsule(Math.max(0, HER.height / 2 - HER.radius), HER.radius + slack);
   const names: string[] = [];
   physics.world.intersectionsWithShape(
@@ -1315,7 +1315,7 @@ function settle(): void {
   const physics = world.physics;
   const floorY = feet(cx, cz, 50);
   const up = upFor(cx, floorY, cz, new Vector3());
-  const lean = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+  const lean = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: the pocket is built along +Y, turned onto the local up
   const solids = [
     [0, -1.6, 1.8, 0.2],
     [0, 1.6, 1.8, 0.2],

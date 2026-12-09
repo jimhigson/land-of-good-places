@@ -1128,7 +1128,7 @@ function groundUnder(feet: { readonly x: number; readonly y: number; readonly z:
   for (let i = 0; i < 12; i += 1) {
     const ground = terrainHeight(x, z);
     const up = upFor(x, ground, z, new Vector3());
-    const height = (feet.y - ground) / Math.max(0.2, up.y);
+    const height = planetRadiusAt(feet.x, feet.y, feet.z) - planetRadiusAt(x, ground, z); // along up: the radial line through the ground point
     x = feet.x - up.x * height;
     z = feet.z - up.z * height;
   }
@@ -1212,7 +1212,7 @@ function stepHer(g: Girl, dt: number, dx: number, dz: number, sprint = false): v
     const feet = g.feet;
     const d = Math.hypot(dx, dz);
     const ahead = physics.floorBelow(HER, feet.x + (dx / d) * 0.5, feet.y + BUILDING_STEP_UP, feet.z + (dz / d) * 0.5, BUILDING_STEP_UP + 1.5, { people: false, exclude: g.collider });
-    jump = !ahead || Math.abs(ahead.y - feet.y) > 0.1;
+    jump = !ahead || Math.abs(planetRadiusAt(ahead.x, ahead.y, ahead.z) - planetRadiusAt(feet.x, feet.y, feet.z)) > 0.1;
   }
   g.step(dt, { dx, dz, sprint, jump });
 }
@@ -1492,7 +1492,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     asked.add(solid);
     const e = extentOf(solid);
     const top = heightOf(solid);
-    if (top < 0.05 || top > BUILDING_STEP_UP + 0.05) continue;
+    if (top < 0.05 || top > BUILDING_STEP_UP + 0.05) continue; // flat-ok: `top` is `heightOf` — already an altitude over the solid's own floor
     for (let k = 0; k < 8; k += 1) {
       const a = (k / 8) * Math.PI * 2;
       const ux = Math.cos(a);
@@ -2301,7 +2301,7 @@ if (inPart('park')) {
   const roundHerNow = (): string => {
     const p = player.position;
     const up = upFor(p.x, p.y, p.z, new Vector3());
-    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
     const half = HER.height / 2;
     const names = new Set<string>();
     physics.world.intersectionsWithShape(
@@ -2492,7 +2492,7 @@ if (inPart('park')) {
           for (let b = 0; inFromEdge && inset > 0 && b < 8; b += 1) {
             const bearing = (b / 8) * Math.PI * 2;
             const near = trainUnder(x + Math.cos(bearing) * inset, railY + 8, z + Math.sin(bearing) * inset);
-            if (!near || Math.abs(near.y - top.y) > 0.05) inFromEdge = false;
+            if (!near || Math.abs(planetRadiusAt(near.x, near.y, near.z) - planetRadiusAt(top.x, top.y, top.z)) > 0.05) inFromEdge = false;
           }
           if (!inFromEdge) continue;
           // Beside the platform: straight off it there, she is on it.
@@ -2571,7 +2571,7 @@ if (inPart('park')) {
         return seat === null || seat === undefined ? -1 : Math.floor(seat / 2) + 1;
       };
       // A child's solid is her body (`NpcCharacter.body`, a `CrowdBody` over a `CharacterBody`, #891) — not the `solid` the crowd had before it.
-      const riderSolid = (character: NpcCharacter): Collider | null => (character.body.body.enabled ? character.body.body.collider : null);
+      const riderSolid = (character: NpcCharacter): Collider | null => (character.body.enabled ? character.body.body.collider : null);
       /** The distance between her body's surface and the nearest child riding's, metres: negative is inside. */
       const nearestRider = (): { gap: number; who: string } => {
         let gap = Infinity;
@@ -2958,7 +2958,7 @@ if (inPart('park')) {
         walkedOut = Math.max(walkedOut, Math.hypot(player.position.x - before.x, player.position.z - before.z));
         if (walkedOut >= 1) break;
       }
-      const where = `${drop.what} at ${here.name} (/spawn?pos=${x.toFixed(2)},${z.toFixed(2)}&seed=${seed}), dropped from ${(from.y - terrainHeight(x, z)).toFixed(2)} m`;
+      const where = `${drop.what} at ${here.name} (/spawn?pos=${x.toFixed(2)},${z.toFixed(2)}&seed=${seed}), dropped from ${altitudeAt(from.x, from.y, from.z).toFixed(2)} m`;
       if (deepest.depth > 0.03) badDrops.push(`${where}: ${deepest.depth.toFixed(2)} m inside ${deepest.what}`);
       else if (landedIn < 0) badDrops.push(`${where}: never on her feet in 10 s, at ${herAt()}`);
       else if (movedBeside > 0.01) badDrops.push(`${where}: the train moved ${movedBeside.toFixed(2)} m while she was beside it (first at ${movedFirst})`);
