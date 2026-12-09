@@ -287,6 +287,17 @@ procgen 4637e3f1, roomchecks 46286fd1):
   posts in chute, ball-pit paving, seed 2 rival, seed 9 ball-pit entrance,
   unnamed "check" → Sonnet agent on feat/physics-891-rejects. Re-solve only
   after both report.
+- 9 Dec eve: body merged (d87cfdbf): step-walk 0/342 wrong at 30/60/120 fps;
+  jump reach 1.3 m; push-out swept (no shove through walls); Parade
+  `solidRadius` owns member width; settleOnBody rewrites the frame path end.
+  Left (geometry, not body): 5 reptile enclosures still reachable (635 places,
+  via rim + hall wall, rock + palm trunk) — the 17 Oct ruling says enclosures
+  stop her by height → asked Jim how; hotel garden toilet roofs 42; shop
+  counter is a floating slab (collider with nothing under it); library slab
+  lip pocket (-1.3, 13.9); 1.27 m frame on Player.letGo off the tortoise;
+  sofa armrest 0.64 m (2 cm over her step).
+- Sweep (delete the old engine) → Sonnet on feat/physics-891-sweep. Keep
+  floors.ts (castle layout, not collision).
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
