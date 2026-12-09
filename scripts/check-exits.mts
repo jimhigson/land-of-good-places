@@ -111,6 +111,12 @@
  *   the park's bounds — 4c's stepping off must find it flung.
  * - `bus-in-backpack`: the cat bus with no seat for her companion, as it was
  *   before PR #722's follow-up — 4c must find a ride with nobody beside her.
+ * - `companions-in`: the park pocket control with her line left in the pocket
+ *   with her, as it stood when #891 first ran it — a pet touching her from the
+ *   first frame shoves her out through the pocket's wall, so the control
+ *   "pocketed" must go red.
+ *   `EXITS_STOP_AFTER=controls` stops the run once the instrument controls have
+ *   spoken, for iterating on them (about 20 s instead of 11 minutes).
  */
 import './headless-canvas.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -122,12 +128,13 @@ import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { CollisionWorld } from '../src/world/Collision.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { putDown, SEARCH_REACH } from '../src/world/dismount.ts';
-import { Physics, SKIN } from '../src/physics/Physics.ts';
+import { PEOPLE_GROUPS, Physics, SKIN, type Collider } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { NAV_CELL } from '../src/world/NavGrid.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
+import { localToWorld } from '../src/world/spaceOrigins.ts';
 import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import {
   BREAKFAST,
@@ -142,7 +149,7 @@ import {
   SUITE,
   SUITE_BED_SPOTS,
 } from '../src/world/hotel/layout.ts';
-import type { PortalBand } from '../src/world/tapSpacing.ts';
+import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
@@ -225,7 +232,7 @@ function roundPit(physics: Physics, x: number, z: number, inner: number, thickne
   for (let i = 0; i < segments; i += 1) {
     const angle = (i / segments) * Math.PI * 2;
     const r = inner + thickness / 2;
-    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -angle);
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -angle); // flat-ok: a bare bench is flat — its own +Y is its up
     physics.addStatic(
       physics.R.ColliderDesc.cuboid(thickness / 2, height / 2, halfLength)
         .setTranslation(x + Math.cos(angle) * r, height / 2, z + Math.sin(angle) * r)
@@ -261,7 +268,7 @@ const PUT_DOWN_MS_LIMIT = 25;
     const physics = bench();
     const exit = { x: 3.3, y: 0, z: -2.1, facing: 1 };
     const spot = ruleOn(physics, exit);
-    if (!spot.found || spot.moved !== 0 || Math.hypot(spot.x - exit.x, spot.z - exit.z) > SKIN || Math.abs(spot.y - exit.y) > 2 * SKIN) {
+    if (!spot.found || spot.moved !== 0 || Math.hypot(spot.x - exit.x, spot.z - exit.z) > SKIN || Math.abs(spot.y - exit.y) > 2 * SKIN) { // flat-ok: the rule's own bench is flat, one column
       fail(
         `rule (a) control: an open spot on empty floor was not left alone — asked (3.30, 0, -2.10), ` +
           `got (${spot.x.toFixed(3)}, ${spot.y.toFixed(3)}, ${spot.z.toFixed(3)}) moved ${spot.moved.toFixed(3)} found=${spot.found}`,
@@ -490,7 +497,7 @@ scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -533,7 +540,21 @@ const trees = new TreeClimbing(player, world.npcs, hudStub as never, world.scene
 world.stalls.onEnter = (stallId: string) => {
   world.boardStallRide(stallId);
 };
-const sample = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+/**
+ * **The floor at `(x, z)`** — the walk sampler's answer in the park, and in every
+ * other space the space's own floor plate. The interiors' floors, steps and
+ * the castle's decks are physics solids since #891 and the sampler no longer
+ * holds them: asked, it answers with the terrain 600 m off across the planet
+ * (-220 m under the hotel), and every `teleportTo` with that height found
+ * "nowhere her body fits" and put her at the room's arrival instead — a door
+ * walk that started 13 m from its door, a lift call from outside its band. The
+ * same single owner as `Player.teleport`'s (`floorOfSpaceAt`, private).
+ */
+const sample = (x: number, z: number, y: number): number => {
+  const space = spaceAt(x, z);
+  if (space === SPACE_GARDEN) return world.building.surfaces.sample(x, z, y);
+  return localToWorld(space, x, 0, z)?.y ?? world.building.surfaces.sample(x, z, y);
+};
 /**
  * **Where her body stands at `(x, z)` on the surface the walk sampler says is
  * there** — dropped from a step above it onto whatever is within a step (a
@@ -807,7 +828,7 @@ const _insideUp = new Vector3();
  */
 function around(physics: Physics, feet: { readonly x: number; readonly y: number; readonly z: number }, slack: number, own?: CharacterBody): string {
   const up = upFor(feet.x, feet.y, feet.z, new Vector3());
-  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
   const shape = new physics.R.Capsule(Math.max(0, HER.height / 2 - HER.radius), HER.radius + slack);
   const names: string[] = [];
   physics.world.intersectionsWithShape(
@@ -821,6 +842,10 @@ function around(physics: Physics, feet: { readonly x: number; readonly y: number
   );
   return names.length > 0 ? [...new Set(names)].join(', ') : 'nothing';
 }
+// `standsClear` inflates what it is asked by a skin, so INSIDE (her less two skins)
+// is probed at her less ONE skin: `around` must name what that probe sees, at
+// `-SKIN`. Named at `-2 * SKIN` it saw a smaller body and said "in nothing" for
+// every solid 1-2 skins deep (8 Dec: 9 of 20 "inside something" walks).
 function insideAnything(physics: Physics, feet: { readonly x: number; readonly y: number; readonly z: number }): boolean {
   upFor(feet.x, feet.y, feet.z, _insideUp);
   const lift = 2 * SKIN;
@@ -855,7 +880,7 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         const feet = body.feet;
         if (insideAnything(physics, feet)) {
           inside += 1;
-          firstInside ||= `(${feet.x.toFixed(2)}, ${feet.y.toFixed(2)}, ${feet.z.toFixed(2)}) heading ${k * 45}°${jumping ? ', jumping' : ''}, in ${around(physics, feet, -2 * SKIN, body)}`;
+          firstInside ||= `(${feet.x.toFixed(2)}, ${feet.y.toFixed(2)}, ${feet.z.toFixed(2)}) heading ${k * 45}°${jumping ? ', jumping' : ''}, in ${around(physics, feet, -SKIN, body)}`;
         }
       }
     }
@@ -1066,6 +1091,36 @@ function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
   player.launch(0);
   return best;
 }
+/**
+ * **Her companions out of the world, for the one thing that must be hers alone.**
+ * The pocket control below asks whether the *instrument* can say "trapped"; with
+ * her line formed up inside the pocket with her — a pet's capsule touching hers
+ * from the first frame — her body was moved 2.4 m in that one frame, out through
+ * a 0.4 m wall and a 3 m-high pocket (trace, 8 Dec: first frame (-1.60, 45.60)
+ * to (-1.10, 47.98), pocket wall at z 47.0-47.4, three pets within 0.8 m of
+ * her start). That is the controller shoving her out of a touch it starts in
+ * (#891, reported: a game-body question, not this instrument's), and it makes a
+ * sealed pocket read "out". So the control runs without them, **and says so**;
+ * the walks in the real park keep them, because they are the park's.
+ */
+function withoutCompanions<T>(run: () => T): { value: T; taken: number } {
+  const own = bodyOf(player).collider;
+  const taken: Collider[] = [];
+  if (process.env['EXITS_PROVE'] === 'companions-in') return { value: run(), taken: 0 };
+  world.physics.world.forEachCollider((c) => {
+    if (c !== own && c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS && `${world.physics.infoOf(c)?.what}`.startsWith('companion')) taken.push(c);
+  });
+  for (const c of taken) c.setEnabled(false);
+  companionsAside = true;
+  world.physics.stepWorld();
+  try {
+    return { value: run(), taken: taken.length };
+  } finally {
+    companionsAside = false;
+    for (const c of taken) c.setEnabled(true);
+    world.physics.stepWorld();
+  }
+}
 /** Every walk-out in the park, and what they saw: the shortest, the ones that needed a jump, any frame inside anything, the longest frame. */
 let walksWatched = 0;
 const nearest = { walked: Infinity, what: '' };
@@ -1086,8 +1141,11 @@ function noteWalk(what: string, walked: WalkOut): void {
  * walk-out does not run the world (doors, rides, zones), only her and hers.
  */
 function alongside(context: never): void {
-  parade.update(context);
+  // Not while {@link withoutCompanions} has them out: the parade's own update
+  // switches each member's body back on every frame.
+  if (!companionsAside) parade.update(context);
 }
+let companionsAside = false;
 /** Her walk-out from where she stands in the park, through `walkOut`. */
 function walkAway(x: number, y: number, z: number, enough = Infinity, what = ''): number {
   const walked = walkOut(player, world.physics, x, y, z, enough, alongside);
@@ -1257,7 +1315,7 @@ function settle(): void {
   const physics = world.physics;
   const floorY = feet(cx, cz, 50);
   const up = upFor(cx, floorY, cz, new Vector3());
-  const lean = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+  const lean = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: the pocket is built along +Y, turned onto the local up
   const solids = [
     [0, -1.6, 1.8, 0.2],
     [0, 1.6, 1.8, 0.2],
@@ -1274,19 +1332,33 @@ function settle(): void {
   });
   physics.stepWorld();
   const door = wayOut(cx, cz)!;
-  const pocketed = walkOut(player, physics, cx, floorY, cz, Infinity, alongside);
-  const pocketedReach = bodyReaches(new Vector3(cx, floorY, cz), door);
+  const sealedIn = withoutCompanions(() => ({
+    walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
+    reach: bodyReaches(new Vector3(cx, floorY, cz), door),
+  }));
+  const pocketed = sealedIn.value.walk;
+  const pocketedReach = sealedIn.value.reach;
   for (const solid of solids) physics.remove(solid);
   physics.stepWorld();
-  const freed = walkOut(player, physics, cx, floorY, cz, Infinity, alongside);
-  const freedReach = bodyReaches(new Vector3(cx, floorY, cz), door);
+  const openFloor = withoutCompanions(() => ({
+    walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
+    reach: bodyReaches(new Vector3(cx, floorY, cz), door),
+  }));
+  const freed = openFloor.value.walk;
+  const freedReach = openFloor.value.reach;
   if (pocketed.farthest >= WALK_AWAY) fail(`instrument CONTROL: her body walled in on the park's floor got ${f2(pocketed.farthest)} m — the walk-out cannot say "trapped" there`);
   if (freed.farthest < WALK_AWAY) fail(`instrument CONTROL: her body on the same floor with the walls gone got only ${f2(freed.farthest)} m — the walk-out cannot say "out" there`);
   if (pocketedReach <= REACHED) fail(`instrument CONTROL: her body walled in got to ${f2(pocketedReach)} m of the park's way out — the body search cannot say "cannot reach"`);
   if (freedReach > REACHED) fail(`instrument CONTROL: her body with the walls gone got no nearer the park's way out than ${f2(freedReach)} m — the body search cannot say "reached"`);
+  if (process.env['EXITS_STOP_AFTER'] === 'controls') {
+    for (const problem of problems) console.error(`  ✗ ${problem}`);
+    console.error(`check:exits stopped after the instrument controls (EXITS_STOP_AFTER=controls): ${problems.length} problem(s)`);
+    process.exit(problems.length > 0 ? 1 : 0);
+  }
   notes.push(
     `instrument controls: way out → the router says out=${atDoor.out}; walled pocket → out=${inPocket.out}; her body walled in on the park's floor → ${f2(pocketed.farthest)} m, ` +
-      `nearest the way out ${f2(pocketedReach)} m; the walls gone → ${f2(freed.farthest)} m, nearest the way out ${f2(freedReach)} m`,
+      `nearest the way out ${f2(pocketedReach)} m; the walls gone → ${f2(freed.farthest)} m, nearest the way out ${f2(freedReach)} m ` +
+      `(her ${sealedIn.taken} companion(s) out of the world for these two, as a pet touching her from the first frame shoved her out through the pocket's wall)`,
   );
 }
 
@@ -1829,7 +1901,9 @@ function walkAcross(visit: SpaceVisit, band: PortalBand): void {
       if (along < band.halfAlong && start?.found && start.moved < 0.3) {
         stoppedShort.push(
           `${band.what}, walking ${sign > 0 ? 'along' : 'against'} it from ${from}: stopped ${f2(band.halfAlong - along)} m short of its far side, ` +
-            `at (${f2(player.position.x)}, ${f2(player.position.z)}) — round her: ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
+            `at (${f2(player.position.x)}, ${f2(player.position.z)}) — started (${f2(startOf(band, sign)[0])}, ${f2(startOf(band, sign)[1])}), ` +
+            `band centre (${f2(band.centreX)}, ${f2(band.centreZ)}) ${f2(band.halfAlong)} along x ${f2(band.halfAcross)} across, yaw ${f2(band.yaw)}` +
+            ` — round her: ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
         );
       }
       continue;
@@ -1888,7 +1962,7 @@ function judge(what: string, before: number, holding: string, left: string, ms: 
   if (!out.out) {
     fail(
       `${what}: left by ${left} in ${space} at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}) — ` +
-        `${out.why}; the rule ${spot.moved > 0 ? `moved her ${spot.moved.toFixed(2)} m` : 'left the exit as given'}`,
+        `${out.why}; the rule ${spot.moved > 0 ? `moved her ${spot.moved.toFixed(2)} m` : 'left the exit as given'}; round her (within 5 cm): ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
     );
   }
   exits.push({ what, holding, left, space, moved: spot.moved, ms });
@@ -2010,12 +2084,52 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
 
 // ------------------------------------------------------------------ 4b. lifts, the train, ride ends, backstops
 
+/**
+ * **Where she can stand in a lift's boarding band** — the point nearest its
+ * middle where the put-down rule leaves her exactly as asked. The hotel's band
+ * is "the alcove and the floor in front of it", centred in the alcove: since
+ * #891 the alcove's doors are solid as drawn, so the middle is inside a wall
+ * and `teleportTo` there put her 12-13 m away at the room's arrival, out of the
+ * band, and the lift never saw her (all six hotel rides read "would not take
+ * her", the lift's three call sites never driven). A band is where she must
+ * be able to stand, so ask the body for a place in it.
+ */
+function standInBand(band: PortalBand): { x: number; z: number } | { nearestFit: number } {
+  const sin = Math.sin(band.yaw);
+  const cos = Math.cos(band.yaw);
+  let best: { x: number; z: number; d: number } | null = null;
+  let closest = Infinity;
+  for (let along = -band.halfAlong; along <= band.halfAlong; along += 0.1) {
+    for (let across = -band.halfAcross; across <= band.halfAcross; across += 0.2) {
+      const x = band.centreX + along * sin + across * cos;
+      const z = band.centreZ + along * cos - across * sin;
+      const spot = ruleOn(world.physics, { x, y: sample(x, z, player.position.y + 1), z });
+      const d = Math.hypot(along, across);
+      if (spot.found) closest = Math.min(closest, spot.moved);
+      if (best && d >= best.d) continue;
+      if (spot.found && spot.moved <= SKIN && bandContains(band, x, z)) best = { x, z, d };
+    }
+  }
+  return best ? { x: best.x, z: best.z } : { nearestFit: closest };
+}
+
 /** Call a lift where she stands, ride it in, then off — by the floor button, or let go. */
-function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, doors: { x: number; z: number }, how: 'button' | 'letGo'): void {
+function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, doors: { x: number; z: number } | PortalBand, how: 'button' | 'letGo'): void {
   settle();
   visit.enter();
   tick(0.2);
-  player.teleportTo(doors.x, sample(doors.x, doors.z, player.position.y + 1), doors.z);
+  // A band is stood in where her body fits; a bare point (the castle's) as it is.
+  const band = 'halfAlong' in doors ? doors : null;
+  const stood: { x: number; z: number } | { nearestFit: number } = band ? standInBand(band) : (doors as { x: number; z: number });
+  if ('nearestFit' in stood) {
+    fail(
+      `${label}: no place in the lift's boarding band (${band?.what}: ${f2(band!.halfAlong * 2)} m along x ${f2(band!.halfAcross * 2)} m across, centre ` +
+        `(${f2(band!.centreX)}, ${f2(band!.centreZ)})) where her body fits and the rule leaves her put — the nearest the rule would put her to a band point was ${f2(stood.nearestFit)} m off; nobody could ever call it`,
+    );
+    return;
+  }
+  const at = stood;
+  player.teleportTo(at.x, sample(at.x, at.z, player.position.y + 1), at.z);
   tick(0.3);
   panel.call();
   for (let t = 0; t < 5 && !player.riding; t += 0.1) tick(0.1);
@@ -2049,18 +2163,23 @@ for (const floor of HOTEL_FLOORS) {
   const visit = SPACES.find((candidate) => candidate.space === floor.room.space);
   const lift = hotelDoorBands(floor.room).find((band) => band.kind === 'lift');
   if (!visit || !lift) continue;
-  rideLift(`the hotel lift from ${floor.name}`, visit, world.hotel.liftPanel, { x: lift.centreX, z: lift.centreZ }, 'button');
+  rideLift(`the hotel lift from ${floor.name}`, visit, world.hotel.liftPanel, lift, 'button');
 }
 {
   const lobbyLift = hotelDoorBands(LOBBY).find((band) => band.kind === 'lift');
   const lobby = SPACES.find((candidate) => candidate.space === LOBBY.space)!;
-  if (lobbyLift) rideLift('the hotel lift, let go', lobby, world.hotel.liftPanel, { x: lobbyLift.centreX, z: lobbyLift.centreZ }, 'letGo');
+  if (lobbyLift) rideLift('the hotel lift, let go', lobby, world.hotel.liftPanel, lobbyLift, 'letGo');
 }
 for (const floor of CASTLE_FLOORS) {
   const visit = SPACES.find((candidate) => candidate.space === floor.space)!;
   rideLift(`the castle lift from ${floor.name}`, visit, world.building.liftPanel, world.building.openArea(floor)[0]!, 'button');
 }
 
+if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
+  for (const note of notes.filter((n) => /lift/.test(n))) console.error(`  note: ${note}`);
+  for (const problem of problems) console.error(`  ✗ ${problem}`);
+  process.exit(problems.length > 0 ? 1 : 0);
+}
 // The train: wait at the park for it to stand at a platform, get on, get off.
 {
   settle();
