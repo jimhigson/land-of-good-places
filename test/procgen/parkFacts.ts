@@ -2738,14 +2738,15 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // trough floor itself would be a harder test than the game ever asks for.
     const RIDER_ABOVE_FLOOR = 0.24;
     const SAMPLES = 40;
-    // How a reclining rider lies along the chute, from the one owner of it —
-    // `ridePose.ts`, the same angle `Building` poses her at and every pet
-    // follows her down at. Needed because how much of her a camera can show
-    // depends on the angle between its line of sight and the axis she is lying
-    // along, not on distance alone.
-    const { RIDE_RECLINE } = await import('../../src/entities/ridePose.ts');
-    const LEAN = Math.abs(RIDE_RECLINE);
-    const bodyAxis = new Vector3();
+    // **How much of her an eye can show is asked of the module that placed it**
+    // (`slide/cameras.ts`): the same riders — straight and turned either way in
+    // the trough, anywhere across it — the same "from behind her head hides her
+    // body", the same function the placement search ranked this eye by. This
+    // file kept its own copy of that measure once (her straight down the
+    // middle, no head), and it rejected eyes the placer had found best on
+    // fifteen of sixteen checked-in parks. Imported where it is used, as this
+    // function does for every `src/` module the seed could reach.
+    const { ridersAcross, worstBodyExtent } = await import('../../src/world/slide/cameras.ts');
     const caster = new RaycasterClass();
     const occluders = [slide.group, world.building.gardenRoot];
     const eye = new Vector3();
@@ -2762,8 +2763,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       let blocked = 0;
       let nearest = Infinity;
       let farthest = 0;
-      let worstExtent = Infinity;
-      let worstEndOn = 0;
       for (let i = 0; i <= SAMPLES; i += 1) {
         const t = shot.from + ((shot.to - shot.from) * i) / SAMPLES;
         slide.pointAt(t, point);
@@ -2786,23 +2785,13 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         // not counted as something standing in the way.
         caster.far = reach - 0.12;
         if (caster.intersectObjects(occluders, true).length > 0) blocked += 1;
-
-        // **How much of her this eye can show here**, as the angular extent of
-        // her body: `sin(theta) / distance`, where theta is between the line of
-        // sight and the axis she lies along. Her length is deliberately left
-        // out — it would be a second description of how big a child is, and it
-        // scales every beat equally anyway. `toRider` is already normalised by
-        // the raycast above.
-        bodyAxis
-          .copy(up)
-          .multiplyScalar(Math.cos(LEAN))
-          .addScaledVector(tangent.clone().normalize(), -Math.sin(LEAN))
-          .normalize();
-        const endOn = Math.abs(toRider.dot(bodyAxis));
-        const sin = Math.sqrt(Math.max(0, 1 - endOn * endOn));
-        worstExtent = Math.min(worstExtent, sin / reach);
-        worstEndOn = Math.max(worstEndOn, endOn);
       }
+      // **How much of her this eye can show, at its worst** — over the whole
+      // beat, 41 moments (the placer scores 21 of them; the finer sweep is
+      // what makes this the harder of the two questions).
+      const seen = worstBodyExtent(eye, ridersAcross(slide, shot.from, shot.to, SAMPLES));
+      const worstExtent = seen.extent;
+      const worstEndOn = Math.abs(seen.along);
       slideCameras.push({
         beat,
         eye: [eye.x, eye.y, eye.z],
