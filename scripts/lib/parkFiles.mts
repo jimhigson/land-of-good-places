@@ -162,10 +162,15 @@ async function probe(
     // the reason "Node.js v26.14.0", the last line Node prints (#891: 3 of seed
     // 11's 8 rejected restarts said only that).
     // A solve's give-up is wrapped (`Error: park plan forced here`, its
-    // `[cause]: ParkSolveExhausted: park solve: …`), so the solve's own line is
-    // preferred, then the first error Node printed.
+    // `[cause]: ParkSolveExhausted: park solve: …`), so a programming error's
+    // line is preferred wherever it sits — the `broken` test below reads this
+    // message, and a TypeError above a long stack is outside any tail — then
+    // the solve's own line, then the first error Node printed.
     const headers = all.map((line) => line.trim().replace(/^\[cause\]: /, '')).filter((line) => ERROR_HEADER.test(line));
-    const header = headers.find((line) => line.includes('park solve:')) ?? headers[0];
+    const header =
+      headers.find((line) => /^(TypeError|RangeError|ReferenceError|SyntaxError)\b/.test(line)) ??
+      headers.find((line) => line.includes('park solve:')) ??
+      headers[0];
     const killed = (error as { killed?: boolean; signal?: string }).killed || (error as { signal?: string }).signal === 'SIGKILL';
     throw new ProbeFailed(
       killed
