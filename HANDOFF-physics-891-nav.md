@@ -175,3 +175,11 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   (plan worst 1.05 s, was 3.9 s; it runs in Building's constructor in the browser); check:slide-rider
   samples any unsampled beat 20 frames in (FIRST_LOOK).
   Camplan at 8: pass 0,2,3,5,7,8,9,10,11,13,14,15; fail (hidden) 1,4,6,12. Table: scratchpad/cp-final.txt.
+- Gate at 8 beats: seed 7 default stride exit 0 (FIRST_LOOK samples seen at frames 20/142/342), body >= 2.32%;
+  seed 9 DENSE (every 5) exit 0: rule worst 0.52% (b3) -> pixels >= 0.83%, 0 of 563 trackside frames blocked;
+  seed 12 (rule REFUSES: fallback eye hidden 49/96 by the seen model) -> gate exit 0, >= 1.12%, 0/572 blocked:
+  the sight model is conservative there (refuses a park the gate passes; allowed).
+  Side finding: seed 12 rode 1200 frames = slideRider MAX_FRAMES (20 s) and the gate passed without saying
+  the ride never finished -- the tail is unmeasured. Report only.
+- build E 15:2x: `LGP_LANES=2 pnpm run build:parks` (no --force: validate all 16, solve the rejected),
+  PID 75058, log scratchpad/buildE.log. Source 71ed6cac7ef6. Do not edit src/scripts/test during it.
