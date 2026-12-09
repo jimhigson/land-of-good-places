@@ -107,6 +107,50 @@ export function capHeight(x: number, z: number): number {
   );
 }
 
+/**
+ * **The planet's cap over a rectangle, as a triangle mesh** — every vertex at
+ * {@link capHeight}, `pitch` metres apart, `margin` metres past each side.
+ * The ground of a world that has no terrain yet: the park layout's probe
+ * worlds, and a check that wants open ground with nothing on it. At 4 m the
+ * cap is within 5 mm of its chords anywhere in the park.
+ */
+export function capMesh(
+  extent: { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number },
+  pitch: number,
+  margin: number,
+): { readonly vertices: Float32Array; readonly indices: Uint32Array } {
+  const fromX = extent.minX - margin;
+  const fromZ = extent.minZ - margin;
+  const across = Math.ceil((extent.maxX - extent.minX + 2 * margin) / pitch) + 1;
+  const down = Math.ceil((extent.maxZ - extent.minZ + 2 * margin) / pitch) + 1;
+  const vertices = new Float32Array(across * down * 3);
+  for (let r = 0; r < down; r += 1) {
+    for (let c = 0; c < across; c += 1) {
+      const x = fromX + c * pitch;
+      const z = fromZ + r * pitch;
+      const at = (r * across + c) * 3;
+      vertices[at] = x;
+      vertices[at + 1] = capHeight(x, z);
+      vertices[at + 2] = z;
+    }
+  }
+  const indices = new Uint32Array((across - 1) * (down - 1) * 6);
+  let k = 0;
+  for (let r = 0; r + 1 < down; r += 1) {
+    for (let c = 0; c + 1 < across; c += 1) {
+      const a = r * across + c;
+      const d = a + across;
+      indices[k++] = a;
+      indices[k++] = d;
+      indices[k++] = a + 1;
+      indices[k++] = a + 1;
+      indices[k++] = d;
+      indices[k++] = d + 1;
+    }
+  }
+  return { vertices, indices };
+}
+
 export function groundWaves(x: number, z: number): number {
   const broad = Math.sin(x * 0.055) * Math.cos(z * 0.048) * 0.62;
   const medium = Math.sin(x * 0.108 + 1.7) * Math.sin(z * 0.094 - 0.6) * 0.3;

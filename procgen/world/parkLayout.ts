@@ -11,7 +11,7 @@ import { NAV_CELL, NavGrid, STAND_SEARCH_REACH, type ReachSet } from '../../src/
 import { ARRIVAL_EXEMPT_NEAR } from '../../src/world/streetRules';
 import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
-import { capHeight, tiltToSphere } from '../../src/world/terrain';
+import { capHeight, capMesh, tiltToSphere } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
@@ -596,7 +596,7 @@ const PLOT_SOLID_HEIGHT = 4;
 /** How far a plot's solid is sunk into the ground, metres, so no plumb line finds a gap under its foot. */
 const PLOT_SOLID_SINK = 0.5;
 
-/** The probe ground's pitch, metres: the planet's cap is within 5 mm of its chords at this. */
+/** The probe ground's pitch, metres (see {@link capMesh}). */
 const PROBE_GROUND_PITCH = 4;
 
 /**
@@ -645,43 +645,9 @@ const _plotUp = new Vector3();
 
 let probeGroundMesh: { readonly vertices: Float32Array; readonly indices: Uint32Array } | null = null;
 
-/** The planet's cap over the park's extent, as a mesh — made once, shared by every probe world. */
+/** The planet's cap over the park's extent ({@link capMesh}) — made once, shared by every probe world. */
 function probeGround(): { readonly vertices: Float32Array; readonly indices: Uint32Array } {
-  if (probeGroundMesh) return probeGroundMesh;
-  const { minX, maxX, minZ, maxZ } = PARK_BOUNDARY.extent;
-  const margin = 2 * PROBE_GROUND_PITCH;
-  const fromX = minX - margin;
-  const fromZ = minZ - margin;
-  const across = Math.ceil((maxX - minX + 2 * margin) / PROBE_GROUND_PITCH) + 1;
-  const down = Math.ceil((maxZ - minZ + 2 * margin) / PROBE_GROUND_PITCH) + 1;
-  const vertices = new Float32Array(across * down * 3);
-  for (let r = 0; r < down; r += 1) {
-    for (let c = 0; c < across; c += 1) {
-      const x = fromX + c * PROBE_GROUND_PITCH;
-      const z = fromZ + r * PROBE_GROUND_PITCH;
-      const at = (r * across + c) * 3;
-      vertices[at] = x;
-      vertices[at + 1] = capHeight(x, z);
-      vertices[at + 2] = z;
-    }
-  }
-  const indices = new Uint32Array((across - 1) * (down - 1) * 6);
-  let k = 0;
-  for (let r = 0; r + 1 < down; r += 1) {
-    for (let c = 0; c + 1 < across; c += 1) {
-      const a = r * across + c;
-      const b = a + 1;
-      const d = a + across;
-      const e = d + 1;
-      indices[k++] = a;
-      indices[k++] = d;
-      indices[k++] = b;
-      indices[k++] = b;
-      indices[k++] = d;
-      indices[k++] = e;
-    }
-  }
-  probeGroundMesh = { vertices, indices };
+  probeGroundMesh ??= capMesh(PARK_BOUNDARY.extent, PROBE_GROUND_PITCH, 2 * PROBE_GROUND_PITCH);
   return probeGroundMesh;
 }
 

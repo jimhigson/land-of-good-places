@@ -288,6 +288,9 @@ const CLOSURE_CLEARANCE = 0.05;
  */
 const CUT_BUCKET = 0.05;
 
+/** How far from a connector's end its node may be, metres: about her own width (`NavGrid.connectorEnd`). */
+const CONNECTOR_END_REACH = 1;
+
 /** Rings of cells searched for somewhere to stand when the walker is inside something. */
 const START_SEARCH_RINGS = 8;
 
@@ -485,6 +488,8 @@ interface Lay {
   readonly start: Int32Array;
   y: Float32Array;
   up: Float32Array;
+  /** Per level: how far a step lifts her off it ({@link NavGrid.liftLevels}), along up. */
+  lift: Float32Array;
   shut: Uint8Array;
   count: number;
   readonly floors: number[];
@@ -1135,6 +1140,7 @@ export class NavGrid {
       start: new Int32Array(width * depth + 1),
       y: new Float32Array(Math.max(64, width * depth + 64)),
       up: new Float32Array(Math.max(64, width * depth + 64)),
+      lift: new Float32Array(0),
       shut: new Uint8Array(Math.max(64, width * depth + 64)),
       count: 0,
       floors,
@@ -1143,16 +1149,18 @@ export class NavGrid {
   }
 
   /**
-   * Moves a lay on until `deadline`; true when it is done. Three passes:
+   * Moves a lay on until `deadline`; true when it is done. Four passes:
    *
    * 1. **Floors.** Every floor face is dropped onto the cell centres under it:
    *    each meets the plumb line through a centre at one height.
    * 2. **Levels.** Each cell's heights, highest first, with those within a
    *    step of the last one kept merged into it — the higher one speaks, as
    *    she would be standing on it.
-   * 3. **Pieces.** Every piece of the world is cut, in its own frame, between
-   *    a step over each level and the walker's crown (from just over the
-   *    level, for a closure), and a level whose centre comes within the
+   * 3. **Lifts.** How far a step lifts her off each level: the highest level
+   *    within a step above it in the four cells beside it ({@link liftLevels}).
+   * 4. **Pieces.** Every piece of the world is cut, in its own frame, between
+   *    a step over each level (lifted) and the walker's crown (from just over
+   *    the level, for a closure), and a level whose centre comes within the
    *    walker's radius of the cut is shut.
    */
   private layStep(lay: Lay, shapes: RouteShapes, deadline: number): boolean {
@@ -1172,15 +1180,25 @@ export class NavGrid {
         lay.cursor = stop;
         if (stop >= total) {
           lay.start[total] = lay.count;
+          lay.lift = new Float32Array(lay.count);
           lay.phase = 2;
           lay.cursor = 0;
         }
       } else if (lay.phase === 2) {
+        const total = lay.width * lay.depth;
+        const stop = Math.min(total, lay.cursor + BUILD_NODE_CELLS);
+        for (let i = lay.cursor; i < stop; i += 1) this.liftLevels(lay, i);
+        lay.cursor = stop;
+        if (stop >= total) {
+          lay.phase = 3;
+          lay.cursor = 0;
+        }
+      } else if (lay.phase === 3) {
         const stop = Math.min(lay.pieces.length, lay.cursor + BUILD_LAY_ITEMS);
         for (let i = lay.cursor; i < stop; i += 1) this.layPiece(lay, shapes, lay.pieces[i] ?? 0);
         lay.cursor = stop;
         if (stop >= lay.pieces.length) {
-          lay.phase = 3;
+          lay.phase = 4;
           return true;
         }
       } else {
@@ -1293,6 +1311,47 @@ export class NavGrid {
     }
   }
 
+  /**
+   * **How far a step lifts her off each of a cell's levels.** Her body is
+   * round, not a flat-bottomed drum: on a stair she rests on the nosing of
+   * the tread ahead as much as on her own, and the controller steps her onto
+   * anything within a step. So the band a level is cut against starts a step
+   * over the highest floor she can be standing on there — her own level, or
+   * a level within a step above it in one of the four cells beside it (their
+   * centres, half a metre off, are under her). Without it a flight whose
+   * treads rise 0.32 m in 0.5 m (the hotel lobby's) shuts the cell under each
+   * nosing two treads below, 0.64 m being just over a step, and the stair has
+   * no way up it on the map though she climbs it in play.
+   *
+   * A cell beside the lay's edge sees only the neighbours inside it: a whole
+   * lay's edge is off the map, and a patch is laid a cell wider than it keeps.
+   */
+  private liftLevels(lay: Lay, at: number): void {
+    const start = lay.start;
+    const first = start[at] ?? 0;
+    const end = start[at + 1] ?? 0;
+    if (first === end) return;
+    const width = lay.width;
+    const cx = at % width;
+    const cz = (at - cx) / width;
+    const ups = lay.up;
+    for (let level = first; level < end; level += 1) {
+      const up = ups[level] ?? 0;
+      let lift = 0;
+      for (let k = 0; k < 4; k += 1) {
+        const nx = cx + (k === 0 ? -1 : k === 1 ? 1 : 0);
+        const nz = cz + (k === 2 ? -1 : k === 3 ? 1 : 0);
+        if (nx < 0 || nz < 0 || nx >= width || nz >= lay.depth) continue;
+        const beside = nz * width + nx;
+        for (let other = start[beside] ?? 0; other < (start[beside + 1] ?? 0); other += 1) {
+          const rise = (ups[other] ?? 0) - up;
+          if (rise > lift && rise <= MAX_STEP) lift = rise;
+        }
+      }
+      lay.lift[level] = lift;
+    }
+  }
+
   private layPiece(lay: Lay, shapes: RouteShapes, p: number): void {
     if (shapes.live.data[p] !== 1) return;
     const kind = shapes.kind.data[p] ?? 0;
@@ -1337,6 +1396,7 @@ export class NavGrid {
     const start = lay.start;
     const shut = lay.shut;
     const levelY = lay.y;
+    const lifts = lay.lift;
     for (let cz = fromZ; cz <= toZ; cz += 1) {
       const dz = this.originZ + cz * CELL - oz;
       const hz = dz * uz + low;
@@ -1355,7 +1415,9 @@ export class NavGrid {
         for (let level = first; level < end; level += 1) {
           if (shut[level] === 1) continue;
           const dy = (levelY[level] ?? 0) - oy;
-          const bottom = dy * uy + hx;
+          // A closure is cut from just over the level whatever lifts her: it
+          // is a wall she may not step over.
+          const bottom = dy * uy + hx + (closure ? 0 : (lifts[level] ?? 0));
           if (bottom > hMax || bottom + span < hMin) continue;
           const pa = dy * ay + ax0;
           if (pa < aMin || pa > aMax) continue;
@@ -1634,9 +1696,17 @@ export class NavGrid {
       const toX = rects[r + 1] ?? 0;
       const fromZ = rects[r + 2] ?? 0;
       const toZ = rects[r + 3] ?? 0;
-      for (let cz = fromZ; cz <= toZ; cz += 1) scratch.fill(0, cz * side + fromX, cz * side + toX + 1);
-      this.stampBoundary(boundary, fromX, toX, fromZ, toZ, scratch);
-      const lay = this.beginLay(shapes, fromX, toX, fromZ, toZ, scratch);
+      // Laid a cell wider than it keeps, so the cells along its edge are
+      // lifted ({@link liftLevels}) by the levels beside them exactly as in a
+      // whole lay. Rectangles' margins overlap; the boundary's stamp of a
+      // cell is the same whichever rectangle stamps it.
+      const wideFromX = Math.max(0, fromX - 1);
+      const wideToX = Math.min(side - 1, toX + 1);
+      const wideFromZ = Math.max(0, fromZ - 1);
+      const wideToZ = Math.min(side - 1, toZ + 1);
+      for (let cz = wideFromZ; cz <= wideToZ; cz += 1) scratch.fill(0, cz * side + wideFromX, cz * side + wideToX + 1);
+      this.stampBoundary(boundary, wideFromX, wideToX, wideFromZ, wideToZ, scratch);
+      const lay = this.beginLay(shapes, wideFromX, wideToX, wideFromZ, wideToZ, scratch);
       this.layStep(lay, shapes, Infinity);
       lays.push(lay);
       for (let cz = fromZ; cz <= toZ; cz += 1) {
@@ -1777,8 +1847,9 @@ export class NavGrid {
   /**
    * The connectors' edges: each declared way joins the node at its first
    * point to the node at its last, both ways, at the cost of its real length.
-   * A connector whose end has no node (its stair not built in this space) is
-   * no edge.
+   * An end lands on the nearest node within {@link CONNECTOR_END_REACH} at
+   * its height ({@link connectorEnd}). A connector whose end has none (its
+   * stair not built in this space) is no edge.
    */
   private resolveConnectors(): void {
     this.connectorEdges.clear();
@@ -1787,8 +1858,8 @@ export class NavGrid {
       const first = connector.points[0];
       const last = connector.points[connector.points.length - 1];
       if (!first || !last) return;
-      const from = this.nodeAt(first.x, first.z, first.y);
-      const to = this.nodeAt(last.x, last.z, last.y);
+      const from = this.connectorEnd(first.x, first.z, first.y);
+      const to = this.connectorEnd(last.x, last.z, last.y);
       if (from < 0 || to < 0) return;
 
       let length = 0;
@@ -1810,13 +1881,43 @@ export class NavGrid {
     else this.connectorEdges.set(from, [edge]);
   }
 
-  /** The node at `(x, z)` on the level within {@link MAX_LEVEL_GAP} of `y`, or -1. */
-  private nodeAt(x: number, z: number, y: number): number {
+  /**
+   * **Where a connector's end lands on the map:** the node nearest `(x, z)`,
+   * within {@link CONNECTOR_END_REACH}, on a level within
+   * {@link MAX_LEVEL_GAP} of `y`; -1 for none. Not the end's own cell only:
+   * a stair's walk path ends where her middle arrives, and that can be
+   * nearer a newel or a balustrade than her radius, so its own cell is shut
+   * — the hotel lobby's curved flights both arrive 0.45 m from the landing's
+   * side balustrade — while the landing half a metre in is open. Nearest by
+   * real distance over the square, so the answer cannot depend on the order
+   * cells are visited in.
+   */
+  private connectorEnd(x: number, z: number, y: number): number {
     const cell = this.cellAt(x, z);
-    if (cell < 0 || this.blocked[cell] === 1) return -1;
-    const node = this.nodeNearest(cell, y);
-    if (node < 0) return -1;
-    return Math.abs(heightAlongUp(x, y, z) - heightAlongUp(x, this.nodeHeight[node] ?? 0, z)) <= MAX_LEVEL_GAP ? node : -1;
+    if (cell < 0) return -1;
+    const cx = cell % this.cells;
+    const cz = (cell - cx) / this.cells;
+    const rings = Math.ceil(CONNECTOR_END_REACH * INVERSE_CELL);
+    const up = heightAlongUp(x, y, z);
+    let best = -1;
+    let bestDistance = Infinity;
+    for (let dz = -rings; dz <= rings; dz += 1) {
+      const row = cz + dz;
+      if (row < 0 || row >= this.cells) continue;
+      for (let dx = -rings; dx <= rings; dx += 1) {
+        const column = cx + dx;
+        if (column < 0 || column >= this.cells) continue;
+        const candidate = row * this.cells + column;
+        if (this.blocked[candidate] === 1) continue;
+        const distance = Math.hypot(this.originX + column * CELL - x, this.originZ + row * CELL - z);
+        if (distance > CONNECTOR_END_REACH || distance >= bestDistance) continue;
+        const node = this.nodeNearest(candidate, y);
+        if (node < 0 || Math.abs((this.nodeUp[node] ?? 0) - up) > MAX_LEVEL_GAP) continue;
+        best = node;
+        bestDistance = distance;
+      }
+    }
+    return best;
   }
 
   private nodeNearest(cell: number, y: number): number {
