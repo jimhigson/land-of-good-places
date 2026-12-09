@@ -18,6 +18,8 @@
  * decides what that means.
  */
 import type { World } from '../../src/world/World.ts';
+import { groundNear } from '../../src/world/building/ground.ts';
+import { terrainHeight } from '../../src/world/terrain.ts';
 
 /** How high the ray starts: far over anything built. */
 const ASK_FROM = 1000;
@@ -44,4 +46,21 @@ export function floorUnderfoot(world: World, x: number, z: number): number | nul
     if (hit) return ASK_FROM - hit.timeOfImpact;
   }
   return null;
+}
+
+/**
+ * **The surface she stands on at `(x, z)`, out in the park** — the game's own
+ * sampler (`groundNear`, the highest solid within a step of her feet) asked
+ * with her feet on {@link floorUnderfoot}'s floor: a platform or a doormat a
+ * step up, a bridge's deck, the ground.
+ *
+ * Never asked from `y = 0`. On the planet the ground is metres below 0 over
+ * most of the park, so "within a step of 0" reaches down to whatever roof
+ * happens to sit under 0.62 m: seed 0's second station stands on its platform
+ * at -5.13 m, and asked from 0 the sampler answered -1.24 — the top of its
+ * canopy, solid since #891. `check:path-preference` routed to and from the
+ * roof, and all 18 probes to that station "never arrived".
+ */
+export function standingLevel(world: World, x: number, z: number): number {
+  return groundNear(world.physics, x, z, floorUnderfoot(world, x, z) ?? terrainHeight(x, z));
 }
