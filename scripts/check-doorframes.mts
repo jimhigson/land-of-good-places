@@ -58,7 +58,7 @@ import { Box3, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 't
 import { buildHeadlessPark } from './park-harness.mts';
 import { GRAVITY, JUMP_SPEED, MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 import type { Physics, Solid } from '../src/physics/Physics.ts';
-import { Walker } from './lib/bodyProbe.mts';
+import { Walker, roomFor } from './lib/bodyProbe.mts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { INTERIOR_DOOR_MAX_X, INTERIOR_DOOR_MIN_X } from '../src/world/building/layout.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
@@ -430,6 +430,11 @@ for (const room of rooms) {
     const sx = cx + Math.sin(bearing) * 3;
     const sz = cz + Math.cos(bearing) * 3;
     if (!(Math.abs(floorUnder(sx, sz, floorY + 0.5) - floorY) <= 0.3)) return Number.NaN;
+    // Her body must be clear where she starts: 3 m from a post's middle on a bearing along the wall is inside the
+    // OTHER post at the Reptile House, whose posts are 0.6 m thick (the hotel's and library's are not: 3 m lands in the
+    // opening) — she started inside a solid, walked on through the frame and "ended 0.040 m from the drawn frame"
+    // (9 Dec 2026, seed 5, posts 0 and 1, bearings 90 and 270, both strides). Not counted, with the others.
+    if (!roomFor(physics, sx, sz, floorY)) return Number.NaN;
     her.stand(sx, floorY, sz, 1);
     for (let i = 0; i < Math.ceil(3.5 / stride) + 20; i += 1) {
       const dx = cx - her.feet.x;
