@@ -109,6 +109,8 @@ export class LibraryCat {
   readonly catFootprint: BoxFootprint;
   readonly catSolid: Solid;
   readonly catTop: number;
+  /** Her top over the floor at rest: what her solid (a hull of her drawing at rest) stands to, 11 mm under {@link catTop}, her top over every pose (head lifted, ears up). */
+  readonly catRestTop: number;
   readonly catTopHalf: number;
   readonly hearts: SpritePuffs;
 
@@ -169,6 +171,7 @@ export class LibraryCat {
     this.catFootprint = posed;
     // Her top over every pose too: her head lifted carries her ears higher than at rest.
     this.catTop = this.pileTop + Math.max(catTop.top, posed.top);
+    this.catRestTop = this.pileTop + catTop.top;
     this.restPose();
 
     this.group.name = 'library.catAndPile';

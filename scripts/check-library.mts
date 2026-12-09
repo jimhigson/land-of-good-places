@@ -8078,10 +8078,11 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
       Math.abs(dragonTopSolid - den.dragonTop) <= 0.002 &&
       cat.pileTop > BUILDING_STEP_UP &&
       Math.abs(pileTopSolid - cat.pileTop) <= 0.002 &&
-      Math.abs(catTopSolid - cat.catTop) <= 0.002,
+      Math.abs(catTopSolid - cat.catRestTop) <= 0.002 &&
+      cat.catTop >= cat.catRestTop,
     `their tops, the solids' against the models' (2 mm allowed): the nest's books ${nestTopSolid.toFixed(3)} m against ${den.nestTop.toFixed(3)} (a step: ${BUILDING_STEP_UP}); ` +
       `the dragon ${dragonTopSolid.toFixed(3)} m to its horns against ${den.dragonTop.toFixed(3)}; the pile ${pileTopSolid.toFixed(3)} m against ${cat.pileTop.toFixed(3)}; ` +
-      `the cat ${catTopSolid.toFixed(3)} m to her ears against ${cat.catTop.toFixed(3)}`,
+      `the cat ${catTopSolid.toFixed(3)} m to her ears at rest against ${cat.catRestTop.toFixed(3)} (her hull is her drawing at rest; over every pose, head lifted, she reaches ${cat.catTop.toFixed(3)})`,
   );
   sampleDragon();
   const nestReach = reachFrom(den.nest.root, nest);
@@ -8114,7 +8115,7 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
    * that a pass (it did, the first time `LIBRARY_CHECK_REMOVE='the library
    * cat'` was run).
    */
-  const marchedAt = (centre: LocalPoint, reach: number, feet: number, depth: (at: LocalPoint) => number): { marches: number; skipped: number; deepest: number } => {
+  const marchedAt = (centre: LocalPoint, reach: number, feet: number, depth: (at: LocalPoint, feetAt: Vector3) => number): { marches: number; skipped: number; deepest: number } => {
     let marches = 0;
     let skipped = 0;
     let deepest = -Infinity;
@@ -8136,13 +8137,13 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
         const uz = (centre.z - sz) / out;
         if (feet < FEET_LIFT) {
           march(physics, from, new Vector3(OX + centre.x, 0, OZ + centre.z), step, out + 1, (p) => {
-            deepest = Math.max(deepest, depth({ x: p.x - OX, z: p.z - OZ }));
+            deepest = Math.max(deepest, depth({ x: p.x - OX, z: p.z - OZ }, p));
           });
         } else {
           body.body.place(from.x, from.y, from.z);
           for (let t = 0; t < out + 1; t += step) {
             body.step(ux * step, uz * step, strideFrame(step), { gravity: 0 });
-            deepest = Math.max(deepest, depth({ x: body.feet.x - OX, z: body.feet.z - OZ }));
+            deepest = Math.max(deepest, depth({ x: body.feet.x - OX, z: body.feet.z - OZ }, body.feet));
           }
         }
       }
@@ -8152,10 +8153,34 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
   const dragonDrawn = drawnBox(den.dragon.root, nest, nest.facing);
   const pileDrawn = drawnBox(cat.pile.root, LIBRARY_CAT_PILE, LIBRARY_CAT_PILE.facing);
   const catDrawn = drawnBox(cat.cat.root, LIBRARY_CAT_PILE, LIBRARY_CAT_PILE.facing);
-  const atNest = marchedAt(nest, nestReach, 0, (end) => PLAYER_RADIUS - (Math.hypot(end.x - nest.x, end.z - nest.z) - nestReach));
-  const atDragon = marchedAt(dragonDrawn, Math.hypot(dragonDrawn.halfLength, dragonDrawn.halfDepth), den.nestTop, (end) => PLAYER_RADIUS - outsideBox(dragonDrawn, end.x, end.z));
-  const atPile = marchedAt(pileDrawn, Math.hypot(pileDrawn.halfLength, pileDrawn.halfDepth), 0, (end) => PLAYER_RADIUS - outsideBox(pileDrawn, end.x, end.z));
-  const atCat = marchedAt(catDrawn, Math.hypot(catDrawn.halfLength, catDrawn.halfDepth), cat.pileTop, (end) => PLAYER_RADIUS - outsideBox(catDrawn, end.x, end.z));
+  // **Measured on the drawn meshes, not on a plan box or a bounding disc** (9 Dec 2026, seed 5): a hull of a
+  // dragon with wings and a tail is nothing like the box round it — her edge ended 0.431 / 0.366 m inside the
+  // dragon's box, 0.118 / 0.397 m inside the cat's, with a body that was resting a skin off the drawing the whole
+  // time. Her capsule's axis against the creature's body meshes in the scene (outlines, `renderOrder < 0`, left
+  // out), as the rolled armchairs are measured (`capsuleDepth`): a skin or two is on it, more is in it.
+  const bodyTriangles = (...roots: Object3D[]): Triangle[] => {
+    const out: Triangle[] = [];
+    for (const root of roots) {
+      root.updateWorldMatrix(true, true);
+      root.traverse((object) => {
+        const mesh = object as Mesh;
+        if (!mesh.isMesh || mesh.renderOrder < 0 || !mesh.visible) return;
+        const position = mesh.geometry.getAttribute('position') as BufferAttribute;
+        const index = mesh.geometry.getIndex();
+        const count = index ? index.count : position.count;
+        const vertex = (i: number): Vector3 => new Vector3().fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+        for (let i = 0; i + 2 < count; i += 3) out.push(new Triangle(vertex(i), vertex(i + 1), vertex(i + 2)));
+      });
+    }
+    return out;
+  };
+  const dragonMesh = bodyTriangles(den.nest.root, den.dragon.root);
+  const catMesh = bodyTriangles(cat.pile.root, cat.cat.root);
+  say(dragonMesh.length > 500 && catMesh.length > 500, `the creatures' drawn body meshes were found: the dragon and its nest ${dragonMesh.length} triangles, the cat and her pile ${catMesh.length} (outlines left out)`);
+  const atNest = marchedAt(nest, nestReach, 0, (_end, feetAt) => capsuleDepth(dragonMesh, feetAt));
+  const atDragon = marchedAt(dragonDrawn, Math.hypot(dragonDrawn.halfLength, dragonDrawn.halfDepth), den.nestTop, (_end, feetAt) => capsuleDepth(dragonMesh, feetAt));
+  const atPile = marchedAt(pileDrawn, Math.hypot(pileDrawn.halfLength, pileDrawn.halfDepth), 0, (_end, feetAt) => capsuleDepth(catMesh, feetAt));
+  const atCat = marchedAt(catDrawn, Math.hypot(catDrawn.halfLength, catDrawn.halfDepth), cat.pileTop, (_end, feetAt) => capsuleDepth(catMesh, feetAt));
   const marched = [
     { what: "the dragon's nest, from the floor", run: atNest, least: 4 },
     { what: `the dragon, up on its nest's top (${den.nestTop.toFixed(2)} m)`, run: atDragon, least: 4 },
@@ -8164,9 +8189,9 @@ console.log('\nCREATURES — the baby dragon on its nest and the cat on her pile
   ];
   for (const { what, run, least } of marched) {
     say(
-      run.marches >= least && run.deepest <= CORNER_ALLOWANCE,
+      run.marches >= least && run.deepest <= MESH_ALLOWANCE,
       `${run.marches} marches at ${what} from 16 bearings at 5 cm and the sprint stride (${run.skipped} starts skipped: off the floor or in a solid; at least ${least} wanted): ` +
-        `deepest a body's edge got into its drawn plan ${run.deepest.toFixed(3)} m, allowance ${CORNER_ALLOWANCE.toFixed(3)}`,
+        `deepest a body's edge got into its drawn mesh ${run.deepest.toFixed(3)} m, allowance ${MESH_ALLOWANCE.toFixed(3)}`,
     );
   }
 
