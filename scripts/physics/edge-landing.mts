@@ -25,7 +25,7 @@
  * floor in 1.40 s; 9 of 9 lips on her feet within 1.5 s (a 3 m drop
  * included); control: stuck in the well. With the controller left to slide
  * her, the 10° slot held her at 0.93 m for good and a lip let her go in up
- to 2.8 s. On df6a2b89 (a wall not counted against sliding off) the
+ * to 2.8 s. On df6a2b89 (a wall not counted against sliding off) the
  * 0.9 m slot held her at 0.95 m, off her feet, for good — check:hotel probe
  * 33 found that trap in the garden, corridor and suite. With edges counted
  * as ground from the air and no wedge rule, 5 of the 8 gaps held her where she
