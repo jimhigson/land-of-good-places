@@ -7619,8 +7619,21 @@ const noBridgeParapetCanBeSeenThrough: Invariant = (facts) => {
     // stopped looking (seed 3: 2262 "see-through" samples on a wall that is
     // there). So each face middle is probed down along up from its drawn top,
     // across the wall square to up. With up the world's y this is the old probe.
-    const outerTop = new Vector3(...a.outerTop).add(new Vector3(...next.outerTop)).multiplyScalar(0.5);
-    const innerTop = new Vector3(...a.innerTop).add(new Vector3(...next.innerTop)).multiplyScalar(0.5);
+    //
+    // Where a coping begins or ends between the two rings, the face tops out
+    // at the wall, not the coping (the coping's end face hangs from the coped
+    // ring's corner): its middle is probed from the wall's top. Averaging in
+    // the coping put the first two samples over the uncoped half, where the
+    // control ray, no longer exactly parallel to the coping's end face once
+    // the wall leans, clipped that face and judged them (seeds 0 and 1: 4
+    // "see-through" samples each, 0.03-0.08 m below a top that is not there).
+    const step = a.coped !== next.coped;
+    const outerTop = new Vector3(...(step ? a.outerWallTop : a.outerTop))
+      .add(new Vector3(...(step ? next.outerWallTop : next.outerTop)))
+      .multiplyScalar(0.5);
+    const innerTop = new Vector3(...(step ? a.innerWallTop : a.innerTop))
+      .add(new Vector3(...(step ? next.innerWallTop : next.innerTop)))
+      .multiplyScalar(0.5);
     const wallUp = upAt(outerTop.x, outerTop.y, outerTop.z, new Vector3());
     const across = outerTop.clone().sub(innerTop);
     across.addScaledVector(wallUp, -across.dot(wallUp));
