@@ -150,3 +150,11 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
     stallAccommodate 117. Same trap; switch to standingLevel if one goes red.
 - run A2 started 10:22 (same seeds), log scratchpad/buildA2.log. Dense gate seed 1 running (gate-dense-1.log).
 - Seed 15 dense gate (rule admits): b1 min 0.79%, b3 min 0.59%; she got STUCK 60.3 m down (lamp in chute, layout), so b5 unmeasured.
+- (1b) SIGHT FIX ffe8ee16: the tiered search's middle-only fallback let park 1's b1 eye lose her for 50/569 frames
+  (dense gate). RiderMoment.seen = torso (floor+0.20) over middle + outside of bends in last 3 m; search whole ranking
+  until clear (thinned frames first). nav-sightpred.mts (untracked) scored models vs the ride's torso ray: 22/22 caught,
+  10% FA. camplan3: all 16 parks 0 hidden; floor passes on all beats only for 0,3,7,11,14,15 (others restart).
+- Dense gate seed 1 (tiered eyes, before ffe8ee16): pixels b1 .43 b3 .52 b5 .50 (rule said b3 .10: conservative),
+  but 50 frames blocked -> that is what ffe8ee16 fixes.
+- run C 10:58: `LGP_LANES=2 LGP_SEEDS=11,5,13,9,0,1,2,4,6,7,8,10,12,15 build:parks --force` -> scratchpad/buildC.log.
+  Then validate 3 and 14 (validate:parks --fresh all 16), test:procgen all seeds.
