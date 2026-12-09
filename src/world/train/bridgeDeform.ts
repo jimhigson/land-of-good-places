@@ -20,6 +20,17 @@
  *   cleared against, and the parapet's top is the parapet line its colliders
  *   stand to (`parapetLineOf`).
  *
+ * - **standing up along the planet's up** above the road: what stands on the
+ *   deck — the parapets, their coping — is carried up from the road surface
+ *   under it along `upAt` there, not along the world's y. Jim, 12 Sep 2026
+ *   (`up.ts`): *"up everywhere means away from the centre of the sphere"*.
+ *   She stands along that up, and a parapet stood along the world's y leaned
+ *   15° over her on the downhill side out at the bridges: her body met it
+ *   0.82 m across a deck she should use to 0.9 m (the procgen deck-edge
+ *   probe, seeds 0-4, 6, 8, 9 and 12). The road surface itself stays where
+ *   `heightAt` says, and everything under it (the masonry, the arch the train
+ *   is cleared against) is carried as before.
+ *
  * It is one function of the model's own position, continuous within every
  * stretch of the parapet line, and increasing in height wherever the model's
  * is (every band maps onto a band in the same order), so **a closed model
@@ -31,6 +42,7 @@ import type { BridgeShape } from './bridgeShape';
 import { ARCH_SPAN_HALF, BRIDGE_FOUNDATION, COPING_LIFT, parapetLineOf } from './bridgeShape';
 import { BRIDGE_ROAD_BED_DROP } from './clearance';
 import { scratchGeo } from '../geo';
+import { upAt } from '../terrain';
 import {
   CANONICAL_HALF_ACROSS,
   CANONICAL_LENGTH,
@@ -105,6 +117,8 @@ interface Levels {
   readonly bed: number;
   readonly top: number;
 }
+
+const _up = /* @__PURE__ */ new Vector3();
 
 const smoothstep = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
@@ -272,7 +286,12 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
       const from = canonicalLevels(x0, z0);
       const to = realLevels(a, c, x0, p.x, p.z, from);
       const y = throughKnots(y0, knots(from), knots(to));
-      return out.set(p.x, y, p.z);
+      // Above the road, up along the planet's up from the road under it.
+      const road = shape.surfaceY(p.x, p.z, a);
+      const above = y - road;
+      if (above <= 0) return out.set(p.x, y, p.z);
+      const up = upAt(p.x, road, p.z, _up);
+      return out.set(p.x + up.x * above, road + up.y * above, p.z + up.z * above);
     },
   };
 }
