@@ -637,7 +637,14 @@ phase = 'castle';
 tapAndWalk('to the castle door', door.centreX, door.centreZ, 25);
 for (let i = 0; i < 1200 && spaceAt(player.position.x, player.position.z) === SPACE_GARDEN; i += 1) frame();
 const inCastle = spaceAt(player.position.x, player.position.z) === CASTLE_MALL.space;
-say(inCastle, `she walked into the castle mall (${spaceAt(player.position.x, player.position.z)})`);
+say(
+  inCastle,
+  `she walked into the castle mall (${spaceAt(player.position.x, player.position.z)})` +
+    (inCastle
+      ? ''
+      : `: stopped at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}), ${Math.hypot(player.position.x - door.centreX, player.position.z - door.centreZ).toFixed(2)} m from the door at ` +
+        `(${door.centreX.toFixed(2)}, ${door.centreZ.toFixed(2)}), navigating ${navigator.isNavigating}, round her: ${roundHer()}`),
+);
 const planner = (world.npcs as unknown as { planner: { beginFrame: () => void; plan: (...args: unknown[]) => number } }).planner;
 const childRoute = new Float32Array(256);
 let childPlanned = -1;
@@ -684,7 +691,14 @@ if (inCastle && exit) {
   for (let i = 0; i < 1500 && spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN; i += 1) frame();
   walkedOut = spaceAt(player.position.x, player.position.z) === SPACE_GARDEN;
 }
-say(walkedOut, `the doorway tap walked her out of the castle (${exit ? exit.band.what : 'no castle exit found'})`);
+say(
+  walkedOut,
+  `the doorway tap walked her out of the castle (${exit ? exit.band.what : 'no castle exit found'})` +
+    (walkedOut
+      ? ''
+      : `: still in ${spaceAt(player.position.x, player.position.z)} at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}), ` +
+        `navigating ${navigator.isNavigating}, round her: ${roundHer()}`),
+);
 
 // 6. Taps in the park the moment she is back: her park lattice comes off the
 // shelf it was put on at the door, patched, rather than laid again.
