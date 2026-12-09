@@ -142,7 +142,16 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
   switch in ParadeMember). Parade + NAV REBUILDS probe share one lattice.
 - Item 1 (Next day pets): NOT the backpack catch-up (tried "left behind 3 m
   for 1 s -> backpack": put pets on the railway/inside things, reverted).
-  Pets' targets stay on route waypoints on/at the suite bed: a pet wedged
-  by the bed/bedside table routes from the nearest node of HER lattice
-  (often the mattress top) and cannot reach it. Math.random only drives
-  faces/peeks (visual). Investigating.
+  NOT random: three runs of one build (b2/exits-r1/r2/r3) give byte-
+  identical failure lines (md5 5bfc27af...); Math.random only drives faces
+  and peeks. The set moves with any code change because pets jam:
+  (a) her line after waking is short (formUpBehind ~1 m off the mattress),
+  so every place past it is the trail's first crumb, on the bed she woke on:
+  all six aim at one point and climb the bed together (bunny stood on the
+  kitten); (b) NAV: her lattice has a node at (-598.75, 0.50, 1375.25) on the
+  suite's lamp-topped bedside table (box x -599.18..-598.62 z 1374.90..1375.40,
+  lamp x -599.09..-598.71) where no body can stand (floorBelow none) - Keeb-
+  Kerb routes over it and is held there for good. Tried and reverted:
+  backpack catch-up when 3 m behind for 1 s (pets onto the railway/inside
+  things); "never walk back along her line" (5 mornings red, worse).
+  EXITS_PETS_TRACE=1 prints routes, contacts and lattice levels.

@@ -117,6 +117,11 @@
  *   "pocketed" must go red.
  *   `EXITS_STOP_AFTER=controls` stops the run once the instrument controls have
  *   spoken, for iterating on them (about 20 s instead of 11 minutes).
+ *   `EXITS_PETS_TRACE=1` prints, for every Next day whose pets did not follow,
+ *   her three pets every 0.2 s of the walk (where, their targets, their routes
+ *   and the trail's length) and at 1 s and 3 s their own contacts with plan
+ *   boxes and her lattice's levels under their targets, on stderr (a
+ *   question, never in the chain).
  */
 import './headless-canvas.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -157,6 +162,7 @@ import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layo
 import { gameStore } from '../src/state/index.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { PRIMARY_ACTION, type InteractZone } from '../src/world/interact.ts';
+import { colliderBounds } from '../src/physics/colliderOutline.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import type { RideHolder } from '../src/entities/Player.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
@@ -1800,7 +1806,8 @@ function petsNow(): string {
     const state = parade.petState(pet.uid);
     if (!state) return `the ${pet.who}: not in the parade`;
     const away = Math.hypot(state.x - player.position.x, state.z - player.position.z);
-    return `the ${pet.who}: ${state.bedPhase ?? 'up'}, ${away.toFixed(1)} m from her`;
+    const place = parade.followDistance(pet.uid) ?? 0;
+    return `the ${pet.who}: ${state.bedPhase ?? 'up'}, ${away.toFixed(1)} m from her (${Math.max(PET_HEEL_REACH, place + PET_LINE_SLACK).toFixed(1)} allowed: its place ${place.toFixed(2)} m back)`;
   }).join(', ');
 }
 /**
@@ -1810,16 +1817,39 @@ function petsNow(): string {
 function petsFollowHer(): string | null {
   const door = hotelDoorBands(SUITE).find((band) => band.kind === 'corridor-door');
   if (!door) return 'the suite has no corridor door to walk toward';
-  const petsTrace: string[] = []; // PETS-TRACE
-  const snap = (when: string): void => { // PETS-TRACE
-    petsTrace.push(`${when} her (${f2(player.position.x)}, ${f2(player.position.z)}): ` + PETS.map((pet) => { const st = parade.petState(pet.uid); return st ? `${pet.who} (${f2(st.x)}, ${f2(st.z)}) ${st.bedPhase ?? 'up'}${st.visible ? '' : ' HIDDEN'} ${f2(Math.hypot(st.x - player.position.x, st.z - player.position.z))} m` : `${pet.who} none`; }).join('; '));
+  const petsTrace: string[] = []; // EXITS_PETS_TRACE
+  const snap = (when: string): void => { // EXITS_PETS_TRACE
+    const pa = parade as unknown as { trail: { travelled: number; size: number }; routes: Map<string, { index: number; length: number; planned: boolean; goalX: number; goalZ: number; points: Float32Array }>; members: { uid: string; offset: number; target: { x: number; z: number }; waiting: boolean; body: { body: CharacterBody } | null }[] };
+    const members = pa.members;
+    const routeOf = (uid: string): string => { const r = pa.routes.get(uid); if (!r) return 'no route'; const pts: string[] = []; for (let i = 0; i < r.length; i += 1) pts.push(`${f2(r.points[i * 2]!)},${f2(r.points[i * 2 + 1]!)}`); return `route ${r.index}/${r.length}${r.planned ? '' : ' unplanned'} goal (${f2(r.goalX)}, ${f2(r.goalZ)}) [${pts.join(' ')}]`; };
+    if (when === 't 3.0' || when === 't 1.0') for (const pet of PETS) { // EXITS_PETS_TRACE: its own shape's contacts, with their plan boxes
+      const m = members.find((c) => c.uid === pet.uid) as unknown as { asideFor: number; body: { body: CharacterBody; shape: { radius: number; height: number } } | null } | undefined;
+      const b = m?.body;
+      if (!b) continue;
+      const f = b.body.feet;
+      const sh = new world.physics.R.Capsule(Math.max(0, b.shape.height / 2 - b.shape.radius), b.shape.radius + 0.03);
+      const hits: string[] = [];
+      world.physics.world.intersectionsWithShape({ x: f.x, y: f.y + b.shape.height / 2, z: f.z }, { x: 0, y: 0, z: 0, w: 1 }, sh, (c) => {
+        if (c.handle === b.body.collider.handle) return true;
+        const bb = new Float64Array(4);
+        const ok = colliderBounds(c, bb);
+        hits.push(`${world.physics.infoOf(c)?.what ?? c.handle}${ok ? ` x ${f2(bb[0]!)}..${f2(bb[2]!)} z ${f2(bb[1]!)}..${f2(bb[3]!)}` : ''}`);
+        return true;
+      });
+      const tg = (m as unknown as { target: { x: number; z: number } }).target;
+      const lv = router.levelsAt(tg.x, tg.z);
+      petsTrace.push(`${when} ${pet.who} its target (${f2(tg.x)}, ${f2(tg.z)}): lattice levels [${lv.map(f2).join(', ')}]; ` + lv.map((y) => { const fl = world.physics.floorBelow(b.shape, tg.x, y + 0.3, tg.z, 0.8, { exclude: b.body.collider }); return `at ${f2(y)}: floor ${fl ? f2(fl.y) : 'none'}, its body clear ${fl ? world.physics.standsClear(b.shape, fl.x, fl.y, fl.z, { exclude: b.body.collider }) : '-'}, hers clear ${fl ? world.physics.standsClear(HER, fl.x, fl.y, fl.z, { exclude: b.body.collider }) : '-'}`; }).join('; '));
+      petsTrace.push(`${when} ${pet.who} r ${f2(b.shape.radius)} h ${f2(b.shape.height)} feet (${f2(f.x)}, ${f2(f.y)}, ${f2(f.z)}) aside ${f2(m.asideFor)} held ${world.physics.heldUpBy(b.body.collider) ? 'yes' : 'no'} grounded ${b.body.grounded} own contacts [${hits.join('; ')}]`);
+    }
+    petsTrace.push(`${when} trail travelled ${f2(pa.trail.travelled)} crumbs ${pa.trail.size}; offsets ${members.map((m) => f2(m.offset)).join(' ')}; ` + PETS.map((pet) => `${pet.who} ${routeOf(pet.uid)}; y ${f2(members.find((c) => c.uid === pet.uid)?.body?.body.feet.y ?? NaN)}`).join(' | '));
+    petsTrace.push(`${when} her (${f2(player.position.x)}, ${f2(player.position.z)}): ` + PETS.map((pet) => { const st = parade.petState(pet.uid); const m = members.find((c) => c.uid === pet.uid); const b = m?.body?.body; return st ? `${pet.who} (${f2(st.x)}, ${f2(st.z)}) ${st.bedPhase ?? 'up'}${st.visible ? '' : ' HIDDEN'} ${f2(Math.hypot(st.x - player.position.x, st.z - player.position.z))} m, target (${f2(m?.target.x ?? NaN)}, ${f2(m?.target.z ?? NaN)})${b ? ` touching [${around(world.physics, b.feet, 0.03, b)}]` : ''}` : `${pet.who} none`; }).join('; '));
   };
   snap('start');
-  let tk = 0; // PETS-TRACE
+  let tk = 0; // EXITS_PETS_TRACE
   for (let t = 0; t < 3; t += 0.1) {
     tick(0.1, stickAlong(door.centreX - player.position.x, door.centreZ - player.position.z));
     tk += 1;
-    if (tk % 5 === 0) snap(`t ${(tk / 10).toFixed(1)}`);
+    if (tk % 2 === 0) snap(`t ${(tk / 10).toFixed(1)}`);
   }
   // At her heels, or at its own place in her line: she catches wild pets in
   // the roof garden on the way through (4), and her line is as long as she has
@@ -1829,7 +1859,7 @@ function petsFollowHer(): string | null {
     const reach = Math.max(PET_HEEL_REACH, (parade.followDistance(pet.uid) ?? 0) + PET_LINE_SLACK);
     return !state || state.bedPhase !== null || Math.hypot(state.x - player.position.x, state.z - player.position.z) > reach;
   });
-  if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // PETS-TRACE
+  if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // EXITS_PETS_TRACE
   return lagging.length === 0 ? null : `her pets did not get up and follow her (${petsNow()})`;
 }
 /** Out of the suite by its own door, then back by the corridor's: the space she ends in. */
