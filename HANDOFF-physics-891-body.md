@@ -39,6 +39,22 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   step = grounded.
 - test/collision: 48 pass + plumbBesideRadialHop `it.fails` still fails.
 
+- Grounded never while rising (e0fdf439): clause 3's 1.0 m control was red
+  at base 31e9b326 too (she counted as landed mid-rise riding the corner).
+- Nudged step lands within maxClimb (161598d9): woodpile consistent.
+- check:solids seed 5 (core): base 31e9b326 21 failed, clause 9 20 faces with
+  two answers; now 18 failed, 10 faces. Remaining clause 9 'stopped' = shop
+  counter top is a FLOATING slab 0.92-1.04 m up (collider has no body under
+  it); 'walked up' = door frame trimesh she walks through the doorway of.
+  New: library census pocket (-1.3,13.9) 7 places, 3 tries — not looked at.
+- Bug 2 (8da3b2b2): check:library door sprint with companions IN: 0.73 s
+  (was 1.2 m/s, never arrived). Parade: solidRadius one owner; form-up body
+  = widest member; spaceOut >= radii + 0.1. Get-up walk: 2/6 runs 0.18 m —
+  clause now says what is in her way (rerun pending).
+- Bug 3 lab (scripts/physics/zz-pen.mts, scratch): from inside a 2.0 m pen
+  0/112 hop-runs escape, on base body too; 1.7 m pen 112/112 (control).
+  From the block she hops in 35/54 (base 18/54). check:hotel rerun pending.
+
 ## Next
 
 check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
