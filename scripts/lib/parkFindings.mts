@@ -450,7 +450,10 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
       const toZ = route[i * 2 + 1] ?? fromZ;
       const hit = crossesTrack(fromX, fromZ, toX, toZ);
       if (hit) {
-        const deck = park.sample(hit.x, hit.z, TOP_REFERENCE);
+        // A bridge's deck is a solid, not a walk surface, so `park.sample` finds
+        // the terrain under it: the deck is asked of the bridge itself (and the
+        // park's own floor where none covers the point), as `isStandable` does.
+        const deck = floorUnderfoot(world, hit.x, hit.z) ?? park.sample(hit.x, hit.z, TOP_REFERENCE);
         const overBridge = deck - hit.rail >= BRIDGE_RISE;
         if (!overBridge) {
           crossings += 1;

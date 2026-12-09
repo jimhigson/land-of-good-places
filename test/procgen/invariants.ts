@@ -1753,11 +1753,11 @@ function boothHollowAt(facts: ParkFacts, x: number, z: number): { id: string; de
 }
 
 /**
- * **The Library's plinth and steps are part of its body.** They are walk
- * surfaces, not colliders (she walks up onto them), and the cella's ring is
- * four walls round a hollow, so `solidDepthAt` sees none of an 18 x 14 m slab
- * a path could be laid across. So the body is asked as well, off the measured
- * plan in the building's own frame at the ground's height. Returns how far
+ * **The Library's plinth and steps are part of its body.** She walks up onto
+ * them, and the cella's ring is a hollow, so a ray from the ground up through
+ * the hollow middle of an 18 x 14 m slab meets none of its stone. So the body
+ * is asked as well, off the measured plan in the building's own frame at the
+ * ground's height. Returns how far
  * inside the plinth's footprint the point is, or null. The door's own overlap
  * in under the steps is a door allowance, let through before this is asked.
  */
@@ -2539,13 +2539,16 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
  * further than her stride in one frame (QA's case on main: 0.47 m a frame back
  * and forth at carriage 1's rear, seed 6), or any frame further than a step.
  *
- * **Reported, not yet held**: every seed reads faults on today's train. #820
- * takes the traps to a handful; the rest is mostly her falling straight down
- * the world's y beside cars that lean with the planet, and this becomes a
- * failure once falls follow the planet's local up (#621). Until then it fails
- * only on its own control — a ring she cannot leave must trap her, open floor
- * must not, a post shoving her off a deck must put her out — or on measuring
- * nothing, and says its counts on every run.
+ * **Reported, not yet held**: the counts are said on every run and are not
+ * yet asked to be zero. She is the Rapier body the game walks (#891), who
+ * falls along the planet's local up rather than the world's y, so the fault
+ * the old sampler had — a fall straight down beside cars that lean with the
+ * planet — is not what is left; what is left (a landing left wedged in a
+ * coupling, a shove at a leaning rim) is measured on that body, and is held
+ * once the counts have been read on every seed and are known to be honest.
+ * Until then it fails only on its own control — a ring she cannot leave must
+ * trap her, open floor must not, a post shoving her off a deck must put her
+ * out — or on measuring nothing.
  */
 const everyStandingCarIsWalkedAbout: Invariant = (facts) => {
   const c = facts.standingCars;
@@ -2559,7 +2562,7 @@ const everyStandingCarIsWalkedAbout: Invariant = (facts) => {
   if (c.stops === 0 || c.places === 0) complaints.push(`the train stood at ${c.stops} station(s) and she came down on it at ${c.places} place(s) — this measured nothing`);
   const example = (cases: readonly StandingCarCase[], say: (k: StandingCarCase) => string): string => (cases.length > 0 ? ` (e.g. ${say(cases[0]!)})` : '');
   process.stderr.write(
-    `  everyStandingCarIsWalkedAbout (#832, #837 — REPORTED, NOT HELD: becomes a failure once falls follow the planet's local up, #621): seed ${facts.seed}: ` +
+    `  everyStandingCarIsWalkedAbout (#832, #837, #891 — REPORTED, NOT HELD: the counts are measured on her Rapier body and not yet asked to be zero): seed ${facts.seed}: ` +
       `the train stood at ${c.stops} station(s), ${c.cars} cars leaning up to ${c.steepestLean.toFixed(1)}°; ${c.drops} drops, ${c.onTrain} up on the train, walked from ${c.places} places (${c.walks} walks): ` +
       `${c.wedged} wedged${example(c.wedgedCases, (k) => `${where(k)}, ${k.depth?.toFixed(2)} m deep`)}, ` +
       `${c.trapped} trapped${example(c.trappedCases, where)}, ` +
@@ -13942,8 +13945,8 @@ const theParkIsFurnished: Invariant = (facts) => {
  *
  * The plot is new procgen (`parkManifest.ts`'s `library`), so it carries its
  * own invariant, measured on the built park: a player-sized body
- * ({@link PLAYER_RADIUS}) is walked through the real `CollisionWorld` and the
- * real `WalkSurfaces` sampler, 5 cm at a time:
+ * ({@link PLAYER_RADIUS}) is walked as the game walks her, the Rapier
+ * character body in the physics world, a frame at her own pace at a time:
  *
  * 1. **She gets in.** From the plot's doormat — where the paths arrive —
  *    straight at the front door's band, the walk crosses it (`bandCrossed`,
@@ -14130,7 +14133,7 @@ function libraryWalks(facts: ParkFacts, walker: Walker): string[] {
  *
  * The plot is new procgen (`parkManifest.ts`'s `arcade`), measured on the
  * built park the library's way: a player-sized body ({@link PLAYER_RADIUS})
- * walked through the real `CollisionWorld`, `resolveMovement` and all.
+ * walked as the game walks her, the Rapier character body in the physics world.
  *
  * 1. **She gets in.** From the doormat — where the paths arrive — straight at
  *    the entry band, the walk crosses it (`bandCrossed`, the door's own
