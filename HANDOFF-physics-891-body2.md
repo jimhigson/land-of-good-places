@@ -39,3 +39,23 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
   CrowdBody.putDownIfRoom (never stands it inside anyone); a member with no
   room waits in her backpack (body off, popped away), asks every 0.25 s at
   its place in the line, pops out when there is room.
+
+## State at ~13:30 (commits up to the census-home one)
+- Item 1 FIXED (CharacterBody.pushOut slides off what she touches within
+  2 skins; boxed in, she stays). Bench grazing slants 80-85°: 3/2520 -> 0;
+  real hotel garden corner probe (scripts/zz/wall-shove.mts): 1/720 -> 0.
+- Item 3: walk-reach restated + proven. Own column: 52,238 -> 0 "under";
+  plus "held 0.2 s at an honest rise ahead" (stall); people taken out (a crowd
+  child on the station platform held her 556 frames). no-step mutation red
+  (5,286 per-frame before the 0.2 s rule). Final runs: b2/wr-held*.txt.
+- Item 5 clause 7 FIXED + proven: 0/256, nearest 0.63 m (= radius + skin);
+  SOLIDS_EDGE=plan 83/256 red; SOLIDS_PROVE=no-bounds 253/256 red.
+- Item 5 clause 2: index before the census (1176/1559 were "nothing drawn"
+  because the game draws only her space). Rerun pending: b2/solids-core-hc2.txt.
+- Item 5 one-ways: census home rooted at start + its lattice neighbours
+  (ocean home was 1 of 1169: start 0.4 m off the lattice at the lift).
+- Item 5 sofa: arms lowered to BUILDING_STEP_UP - 0.05 (VISIBLE change,
+  dressing.ts). Faces at 0.88 (seat 0.5 then back 0.92) "walked up": a
+  two-step staircase, an instrument question, not decided yet.
+- Item 2: parade wait-for-room applied (committed WIP); check:exits and
+  check:solids-park (train) runs still to do.
