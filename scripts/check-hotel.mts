@@ -5994,7 +5994,18 @@ const peopleAway = (() => {
       endedCut += 1;
       if (walkOutOf(floor, end.x, end.y, end.z) >= 0) return;
       const clear = collision.physics.standsClear(HER_SHAPE, end.x, end.y, end.z, { exclude: trapCollider, people: false });
-      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (her body ${clear ? 'clear of' : 'touching'} every solid), and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
+      // What she is among, by name, so the pocket can be found in the hotel's own code.
+      const among = new Set<string>();
+      collision.physics.world.intersectionsWithShape(
+        { x: end.x, y: end.y + HER_SHAPE.height / 2, z: end.z },
+        { x: 0, y: 0, z: 0, w: 1 },
+        new collision.physics.R.Capsule(Math.max(0, HER_SHAPE.height / 2 - HER_SHAPE.radius), HER_SHAPE.radius + 0.05),
+        (other) => {
+          if (other.handle !== trapCollider.handle) among.add(collision.physics.infoOf(other)?.what ?? '?');
+          return true;
+        },
+      );
+      traps.push(`${what} ends at local ${localOf(room, end.x, end.y, end.z)} (her body ${clear ? 'clear of' : 'touching'} every solid; within 5 cm: ${[...among].join(', ') || 'nothing'}), and no walk or hop of ${WALK_OUT_WAYS} ways each gets her out`);
       trapEnds.push({ x: end.x, z: end.z });
     };
     for (const pocket of pockets) {
