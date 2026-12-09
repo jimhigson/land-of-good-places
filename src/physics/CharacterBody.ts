@@ -448,15 +448,23 @@ export class CharacterBody {
     // footing over nothing — the floor straight under her feet (a deck
     // bench's corner held her 0.1 m over the floor, grounded, and with no
     // footing she was never stepped up onto the bench: check:solids clause 9).
+    //
+    // **And a floor is under her feet, not beside her.** Pressed into a
+    // balustrade, her footing met it at once, 0.75 m over her feet, and her
+    // step measured from there walked her up onto its 0.9 m top and over it,
+    // 5.44 m above the lobby (check:hotel, the gallery's east balustrade). What
+    // she stands on is no higher over her feet than her rounded bottom meets
+    // her steepest slope (0.22 m for her).
+    const cosClimb = Math.cos((rules.maxClimbDeg * Math.PI) / 180);
+    const feetAt = from.x * up.x + from.y * up.y + from.z * up.z;
     const under = this.groundHit();
-    const floor = under
-      ? under.witness1.x * up.x + under.witness1.y * up.y + under.witness1.z * up.z
-      : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, Math.cos((rules.maxClimbDeg * Math.PI) / 180));
+    const met = under ? under.witness1.x * up.x + under.witness1.y * up.y + under.witness1.z * up.z : null;
+    const underFeet = met !== null && met <= feetAt + this.shape.radius * (1 - cosClimb) + rules.skin;
+    const floor = underFeet ? met : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
     if (floor === null) return null;
     const highest = floor + rules.stepHeight + STEP_MARGIN;
-    const feetUp = from.x * up.x + from.y * up.y + from.z * up.z;
     // Up: until her feet clear the highest top she may step onto, by a skin.
-    const lift = highest + rules.skin - feetUp;
+    const lift = highest + rules.skin - feetAt;
     if (lift <= 0) return null;
     const rose = this.castAlong(up, lift);
     this.feet.addScaledVector(up, rose);
