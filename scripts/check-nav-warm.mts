@@ -48,7 +48,7 @@
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NAV_WARM_BUDGET_MS, NavGrid } from '../src/world/NavGrid.ts';
 import { layHerLatticeNow, playerNavGrid } from '../src/world/playerLattice.ts';
-import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
+import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from '../src/world/boundary.ts';
 import { CASTLE_MALL } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
 import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
@@ -65,7 +65,6 @@ const say = (ok: boolean, line: string): void => {
 };
 
 const { world } = quietly(() => buildHeadlessPark());
-const collision = world.collision;
 const physics = world.physics;
 if (MUTATE !== '') console.log(`  note: MUTATED on purpose (${MUTATE}) — this run must go red`);
 
@@ -139,13 +138,16 @@ NAV_GRID_BUILDS.reachScale = 1;
 // while she walks out unrouted (about 10 s on the 4× phone stand-in, measured
 // 14 Nov 2026). The garden's must also equal a whole rebuild.
 {
-  const grid = playerNavGrid(world);
-  collision.setPlayBounds(castleFloorBounds(CASTLE_MALL));
+  // Her lattice, following a space this check moves her between — as
+  // `World.spaceBounds` follows where she stands.
+  let here: ParkBoundary = castleFloorBounds(CASTLE_MALL);
+  const herSpace = { physics, spaceBounds: (): ParkBoundary => here, routeConnectors: world.routeConnectors };
+  const grid = playerNavGrid(herSpace);
   const before = { full: NAV_GRID_BUILDS.full, unshelved: NAV_GRID_BUILDS.unshelved, mismatches: NAV_GRID_BUILDS.mismatches.length };
-  layHerLatticeNow(grid, world.spaceBounds);
+  layHerLatticeNow(grid, herSpace.spaceBounds);
   const wholeAtBoot = NAV_GRID_BUILDS.full - before.full;
   // Her first way out: the first frame's warm, at the game's own budget.
-  collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
+  here = GARDEN_PLAY_BOUNDARY;
   const readyAtOnce = grid.warm(NAV_WARM_BUDGET_MS);
   const cameDown = NAV_GRID_BUILDS.unshelved - before.unshelved;
   const laidAgain = NAV_GRID_BUILDS.full - before.full - wholeAtBoot;

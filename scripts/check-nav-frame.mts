@@ -214,6 +214,7 @@ import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { PARK_SEED_ASKED, PARK_RESTART } from '../src/world/parkManifest.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { TapPoint } from '../src/core/input/PointerControls.ts';
+import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from '../src/world/boundary.ts';
 
 const MUTATE = process.env['NAV_FRAME_MUTATE'] ?? '';
 if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline' && MUTATE !== 'window') {
@@ -780,21 +781,24 @@ note(`taps — frames until she moved / until her route landed: ${taps.map((t) =
 // left the park: cell 127,221 differs after 20 s of world.update. That is
 // step 1's rule for moving colliders, not the shelf's.)
 {
-  const twin = playerNavGrid(world);
-  const parkBounds = collision.playBounds;
+  // Her lattice's twin, following a space this clause moves it between — as
+  // `World.spaceBounds` follows where she stands.
+  const parkBounds = GARDEN_PLAY_BOUNDARY;
+  let here: ParkBoundary = parkBounds;
+  const twin = playerNavGrid({ physics: world.physics, spaceBounds: () => here, routeConnectors: world.routeConnectors });
   const physics = world.physics;
   paused += 1;
   while (!twin.warm(50));
   const before = { unshelved: NAV_GRID_BUILDS.unshelved, full: NAV_GRID_BUILDS.full, mismatches: NAV_GRID_BUILDS.mismatches.length };
   const blockedBefore = (twin as unknown as { blocked: Uint8Array }).blocked.slice();
-  collision.setPlayBounds(castleFloorBounds(CASTLE_MALL));
+  here = castleFloorBounds(CASTLE_MALL);
   while (!twin.warm(50));
   const dropped = Array.from({ length: 24 }, (_, i) => {
     const x = (i % 6) * 5 - 12;
     const z = Math.floor(i / 6) * 5 - 20;
     return physics.addStatic(physics.R.ColliderDesc.cylinder(1.5, 1).setTranslation(x, terrainHeight(x, z) + 1, z), 'check:nav-frame drop');
   });
-  collision.setPlayBounds(parkBounds);
+  here = parkBounds;
   const wholeBefore = NAV_GRID_BUILDS.full;
   while (!twin.warm(50));
   const cameDownHere = NAV_GRID_BUILDS.unshelved - before.unshelved;

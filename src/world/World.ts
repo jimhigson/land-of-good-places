@@ -1,5 +1,6 @@
 import type { Object3D, Scene } from 'three';
-import type { ParkBoundary } from './boundary';
+import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
+import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
 import type { DoorwayExit } from '../entities/doorwayTap';
 import { LOBBY, hotelDoorBands } from './hotel/layout';
@@ -1003,8 +1004,18 @@ export class World implements GameSystem {
    */
   readonly routeConnectors = (): readonly LevelConnector[] => this.building.surfaces.connectors;
 
-  /** **The space she is in now** — what a route map that follows her (`playerNavGrid`) is laid over. */
-  readonly spaceBounds = (): ParkBoundary => this.collision.playBounds;
+  /**
+   * **The edge of the space she is in now** (`playBoundsAt` where she
+   * stands) — what a route map that follows her (`playerNavGrid`) is laid
+   * over. The garden's until she is attached.
+   */
+  readonly spaceBounds = (): ParkBoundary => {
+    const her = this.herFeet;
+    return her ? playBoundsAt(her.x, her.z) : GARDEN_PLAY_BOUNDARY;
+  };
+
+  /** Where she stands, once attached ({@link attachPlayer}): read live by {@link spaceBounds}. */
+  private herFeet: { readonly x: number; readonly z: number } | null = null;
 
   /**
    * **Over a railway bridge's deck or ramps?** (issue #116, Decision 8) — the
@@ -1168,6 +1179,7 @@ export class World implements GameSystem {
    * wading works without either system knowing about the other.
    */
   attachPlayer(player: Player): void {
+    this.herFeet = player.position;
     this.labels.add(player.label);
     // What her put-downs ask of the space — see `putDownSpace`.
     player.putDownSpace = this.putDownSpace;
