@@ -789,9 +789,23 @@ export function census(options: CensusOptions): Census {
     for (const [from, tos] of jumpEdges) for (const to of tos) link(from, to);
     return back;
   };
+  // **Back where she was put, or beside it on its own level.** Where she is
+  // put — a lift's landing, a doorway — is not on the half-metre lattice, and
+  // a walk back ends on the lattice beside it, never on it: with only the spot
+  // itself to get back to, the hotel's ocean room (start 0.4 m off its
+  // lattice at the lift) had 1 place of 1169 "home", and every other one a
+  // "one-way" (corridor 1 of 704). The lattice places she walks to from it in
+  // one step, within a cell and a half and on its own floor, are back too.
+  const roots: number[] = startIndex >= 0 ? [startIndex] : [];
+  if (startIndex >= 0) {
+    for (const next of flood.nodes[startIndex]!.next) {
+      const m = flood.nodes[next]!;
+      if (Math.hypot(m.x - start.x, m.z - start.z) <= CELL * 1.5 && Math.abs(m.y - flood.nodes[startIndex]!.y) < 0.05) roots.push(next);
+    }
+  }
   const closure = (): Set<number> => {
     const into = reverse();
-    const seen = new Set<number>(startIndex >= 0 ? [startIndex] : []);
+    const seen = new Set<number>(roots);
     const stack = [...seen];
     while (stack.length) {
       const index = stack.pop()!;

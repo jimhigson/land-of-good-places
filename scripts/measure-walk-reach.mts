@@ -30,8 +30,20 @@
  * `BUILDING_STEP_UP` — an honest foot would take it. Asserted, per site:
  *
  * - **no honest climb refused**: a surface within a radial step above her feet
- *   is one she stands on after the frame (she is not stopped at a rise she may
- *   take);
+ *   is one she is up on after the frame (she is not stopped at a rise she may
+ *   take) — on it, or past it: on a stair her rounded bottom, wider than three
+ *   treads, rides the nose of the step beyond, her feet over the tread under
+ *   her middle (counted and said, the most it comes to, never failed). Under
+ *   it by more than {@link ON_IT} is refused, and so is a grounded frame she
+ *   is held in for {@link STALL_HELD} s (under a quarter of her stride a
+ *   frame) with a rise she may take right in front of her ({@link riseAhead};
+ *   a frame or two slowed on a stair's nose is a hitch, counted and said). **The surface is the one down
+ *   her own column** — from over her feet along her own up. Until 9 Dec it was
+ *   asked from two metres up the world's y and read at her (x, z): on the
+ *   planet that ray comes down 2 sin(lean) m off her middle (0.35 m at the
+ *   bridge) and read the deck or step beside her as the ground under her, so
+ *   52,238 frames of seed 5 "refused" a climb she was making at full speed
+ *   (`MEASURE_WALK_REACH_COLUMN=world-y` asks it that way again: red);
  * - **no over-tall step admitted**: a surface more than a radial step above
  *   her old feet is never one she stands on after a grounded frame with no
  *   jump (the step leaking, as `measure-hop-clearance` finds against walls);
@@ -55,21 +67,24 @@
  */
 import './headless-canvas.mjs';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
-import { Physics } from '../src/physics/Physics.ts';
+import { Physics, PEOPLE_GROUPS } from '../src/physics/Physics.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
 import { RadialRamp } from './lib/radialRamp.mts';
 import {
   BUILDING_STEP_UP,
   GROUND_SPHERE_RADIUS,
   MAX_FRAME_DELTA,
+  PLAYER_RADIUS,
   SPRINT_PEAK_GRADE_BUDGET,
 } from '../src/core/constants.ts';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import {
   BUILDING_CENTRE_X,
   BUILDING_CENTRE_Z,
   ENTRANCE_RAMP,
 } from '../src/world/building/layout.ts';
-import { isOutdoors } from '../src/world/up.ts';
+import { isOutdoors, upFor } from '../src/world/up.ts';
+import { Vector3 } from 'three';
 import { NavGrid, NAV_CELL as navCellSize } from '../src/world/NavGrid.ts';
 import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
@@ -229,8 +244,19 @@ interface Tally {
   worstRadial: number;
   /** Honest climbs (radial rise within a step) she did not end the frame standing on. */
   wrongRefusals: number;
-  /** Radially too-tall steps she ended a grounded frame standing on. */
+  /** Radially too-tall steps she ended a grounded frame standing on (or over). */
   wrongAdmissions: number;
+  /** Honest climbs she ended up past: her feet over the surface under her middle, on the nose of the step beyond. */
+  onNoses: number;
+  /** …and the most her feet were over that surface, metres. */
+  highestOverTread: number;
+  /** Times she was held {@link STALL_HELD} s (under {@link STALLED} of her stride a frame) with a rise she may take right in front of her: refused. */
+  stalls: number;
+  /** …and every frame of those, held or not (one frame slowed on a stair's nose is a hitch). */
+  stallFrames: number;
+  /** Grounded frames she was stopped in at all, whatever was in front of her (what {@link stalls} were looked for in). */
+  stopped: number;
+  firstStall: string | null;
   firstWrong: string | null;
   /** The smallest radial rise of a climb too tall to take — what a VOID site was met with instead. */
   smallestCliff: number;
@@ -244,17 +270,86 @@ interface Tally {
 const LOOK_FROM = 2;
 /** She stands on a surface when her feet are this close to it, radially, metres: a skin and the terrain's wobble. */
 const ON_IT = 0.05;
+/** Her sprint, metres a second: the stride a frame asks for. */
+const SPRINT = 5.5;
+/** A grounded frame that made less than this share of her stride along the march is one she was stopped in. */
+const STALLED = 0.25;
+/** Stopped at a rise she may take for this long, seconds, she is refused it; shorter is a hitch. */
+const STALL_HELD = 0.2;
+/** How far ahead of her middle, along her march laid on her ground, a rise she is stopped at is looked for (her radius is 0.62). */
+const AHEAD = [0.2, 0.4, 0.6, 0.75];
+const _march = new Vector3();
+const _aheadUp = new Vector3();
+/** Her body, for whether she fits standing on a rise in front of her. */
+const HER_SHAPE = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
+/** No steeper than this is a top she stands on: her controller's climb. */
+const COS_STANDS = Math.cos((DEFAULT_RULES.maxClimbDeg * Math.PI) / 180);
+/**
+ * **A rise she may take right in front of her**: going out from her middle
+ * along her march laid on her ground ({@link AHEAD}), the first built surface
+ * more than {@link ON_IT} over her feet along her own up, each looked for down
+ * its own column. It is one she may take when it is within her step, a top
+ * she stands on (no steeper than her climb — a wall's face, met by a ray
+ * down it, is not), and her body fits standing on it there. A rise too tall,
+ * or steep, or with no room for her on it is what stopped her, and ends the
+ * look. Bare ground is a hillside, never a step.
+ */
+function riseAhead(at: { x: number; y: number; z: number }, up: Vector3, dx: number, dz: number): { rise: number; what: string } | null {
+  _march.set(dx, 0, dz).addScaledVector(up, -(dx * up.x + dz * up.z)).normalize();
+  for (const reach of AHEAD) {
+    const x = at.x + _march.x * reach + up.x * LOOK_FROM;
+    const y = at.y + _march.y * reach + up.y * LOOK_FROM;
+    const z = at.z + _march.z * reach + up.z * LOOK_FROM;
+    const u = upFor(x, y, z, _aheadUp);
+    const hit = physics.world.castRayAndGetNormal(new physics.R.Ray({ x, y, z }, { x: -u.x, y: -u.y, z: -u.z }), LOOK_FROM + 3, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, her.insides.body.collider);
+    if (!hit) continue;
+    const what = physics.infoOf(hit.collider)?.what ?? '?';
+    if (what === 'ground') continue;
+    const sx = x - u.x * hit.timeOfImpact;
+    const sy = y - u.y * hit.timeOfImpact;
+    const sz = z - u.z * hit.timeOfImpact;
+    const rise = radiusOf(sx, sy, sz) - radiusOf(at.x, at.y, at.z);
+    if (rise <= ON_IT) continue;
+    const flat = hit.normal.x * u.x + hit.normal.y * u.y + hit.normal.z * u.z >= COS_STANDS;
+    const fits = flat && rise <= BUILDING_STEP_UP && physics.standsClear(HER_SHAPE, sx + u.x * 0.02, sy + u.y * 0.02, sz + u.z * 0.02, { people: false, exclude: her.insides.body.collider });
+    return fits ? { rise, what } : null;
+  }
+  return null;
+}
 
 const mutate = process.env['MEASURE_WALK_REACH_MUTATE'] ?? '';
+/**
+ * `MEASURE_WALK_REACH_COLUMN=world-y` — the ground under her looked for from
+ * two metres up the world's y and read at her (x, z), as before 9 Dec: on the
+ * planet that ray comes down 2 sin(lean) m off her middle. Said on stderr.
+ */
+const COLUMN_FROM_WORLD_Y = process.env['MEASURE_WALK_REACH_COLUMN'] === 'world-y';
+if (COLUMN_FROM_WORLD_Y) process.stderr.write('measure-walk-reach: MEASURE_WALK_REACH_COLUMN=world-y — the ground under her is read off her column 2 sin(lean) m away, as before 9 Dec\n');
+const _up = new Vector3();
 if (!['', 'no-step', 'any-step'].includes(mutate)) throw new Error(`MEASURE_WALK_REACH_MUTATE=${mutate}: expected no-step or any-step`);
 
 // The mutation is made before her body is built: the controller takes its step when it is made.
 const rules = DEFAULT_RULES as { stepHeight: number };
 if (mutate === 'no-step') rules.stepHeight = 0.05;
 if (mutate === 'any-step') rules.stepHeight = 1.5;
+// **People out of the world**: this measure is of the built steps, and a
+// child standing in her way is not one — a crowd child (Bodhi) on the station
+// platform at (21.67, -78.84) held her still for 556 frames of the marches,
+// "a step refused" with no step refusing her. Whether people block her is
+// theirs to measure (everyone is solid, Jim 8 Dec); said on every run.
+let peopleOut = 0;
+world.physics.world.forEachCollider((c) => {
+  if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) {
+    c.setEnabled(false);
+    peopleOut += 1;
+  }
+});
+world.physics.stepWorld();
+process.stderr.write(`measure-walk-reach: ${peopleOut} people taken out of the world — the steps are measured, not who stands on them\n`);
 const her = quietly(() => new RealPlayer(world.physics, 0, 0));
 
 const report: { site: Site; lean: number; tally: Tally }[] = [];
+
 
 for (const site of sites) {
   if (!isOutdoors(site.x, site.z)) continue;
@@ -264,6 +359,12 @@ for (const site of sites) {
     worstRadial: -Infinity,
     wrongRefusals: 0,
     wrongAdmissions: 0,
+    onNoses: 0,
+    highestOverTread: 0,
+    stalls: 0,
+    stallFrames: 0,
+    stopped: 0,
+    firstStall: null,
     firstWrong: null,
     smallestCliff: Infinity,
     smallestCliffAt: null,
@@ -284,20 +385,37 @@ for (const site of sites) {
         tally.runs += 1;
         const frames = Math.ceil((2 * site.halfRun) / (5.5 * delta));
         let last = { x: her.position.x, y: her.position.y, z: her.position.z, airborne: her.insides.airborne };
+        let stalledFor = 0;
         for (let f = 0; f < frames; f += 1) {
           her.step(delta, dx, dz, true);
           tally.frames += 1;
           const now = { x: her.position.x, y: her.position.y, z: her.position.z, airborne: her.insides.airborne };
           if (!last.airborne && !now.airborne) {
-            const top = physics.groundBelow(now.x, now.y + LOOK_FROM, now.z, LOOK_FROM + 3, { people: false });
+            // Down her own column: from over her feet along her own up. Asked
+            // from LOOK_FROM straight up the world's y, the ray came down the
+            // planet's up 2 sin(lean) m off her middle — 0.35 m at the bridge —
+            // and read the deck beside her as the ground under her.
+            const u = upFor(now.x, now.y, now.z, _up);
+            const top = COLUMN_FROM_WORLD_Y
+              ? physics.groundBelow(now.x, now.y + LOOK_FROM, now.z, LOOK_FROM + 3, { people: false })
+              : physics.groundBelow(now.x + u.x * LOOK_FROM, now.y + u.y * LOOK_FROM, now.z + u.z * LOOK_FROM, LOOK_FROM + 3, { people: false });
             // Bare ground is offered unconditionally — a hillside is never "out of reach".
             const built = top !== null && physics.infoOf(top.collider)?.what !== 'ground';
             if (top !== null && built) {
-              const radialDemand = radiusOf(now.x, top.y, now.z) - radiusOf(last.x, last.y, last.z);
+              const radialDemand = (COLUMN_FROM_WORLD_Y ? radiusOf(now.x, top.y, now.z) : radiusOf(top.x, top.y, top.z)) - radiusOf(last.x, last.y, last.z);
               const worldDemand = top.y - last.y; // flat-ok: the world-y rise is the measured quantity — this check's question is that against the radial one
               if (radialDemand > 1e-6) {
                 const honest = radialDemand <= BUILDING_STEP_UP;
-                const on = Math.abs(radiusOf(now.x, now.y, now.z) - radiusOf(now.x, top.y, now.z)) < ON_IT;
+                // How far the surface under her middle is over her feet, along up:
+                // over ON_IT and she did not get up onto it; under -ON_IT and she
+                // is up past it, her rounded bottom on the nose of the step
+                // beyond (a stair's treads are narrower than she is).
+                const under = (COLUMN_FROM_WORLD_Y ? radiusOf(now.x, top.y, now.z) : radiusOf(top.x, top.y, top.z)) - radiusOf(now.x, now.y, now.z);
+                const on = COLUMN_FROM_WORLD_Y ? Math.abs(under) < ON_IT : under < ON_IT;
+                if (honest && under < -ON_IT) {
+                  tally.onNoses += 1;
+                  tally.highestOverTread = Math.max(tally.highestOverTread, -under);
+                }
                 if (honest) {
                   tally.continuous += 1;
                   tally.worstWorld = Math.max(tally.worstWorld, worldDemand);
@@ -317,6 +435,32 @@ for (const site of sites) {
               }
             }
           }
+          // **Stopped at a rise she may take** — what a child sees as being
+          // refused a step: walking, and not moving, with a step she can take
+          // right in front of her. Asked ahead of her, not down her column: a
+          // body stopped short of a step never has it under its middle (her
+          // radius is 0.62 m), so asked only down her column a refusal could
+          // not be seen at all (`MUTATE=no-step` measured 0 of them).
+          // Held, not a stumble: one frame slowed on a stair's nose is a
+          // hitch (counted and said); held at it for STALL_HELD is refused.
+          let stalledNow = false;
+          if (!COLUMN_FROM_WORLD_Y && !last.airborne && !now.airborne && f > 0) {
+            const progress = ((now.x - last.x) * dx + (now.z - last.z) * dz) / (SPRINT * delta);
+            if (progress < STALLED) {
+              tally.stopped += 1;
+              const ahead = riseAhead(now, upFor(now.x, now.y, now.z, _up), dx, dz);
+              if (ahead && ahead.rise <= BUILDING_STEP_UP) {
+                stalledNow = true;
+                tally.stallFrames += 1;
+                if (stalledFor < STALL_HELD && stalledFor + delta >= STALL_HELD) {
+                  tally.stalls += 1;
+                  tally.firstStall ??= `at (${now.x.toFixed(2)}, ${now.y.toFixed(3)}, ${now.z.toFixed(2)}), ${(1 / delta).toFixed(0)} fps: held ${STALL_HELD} s (${(progress * 100).toFixed(0)}% of her stride) with ${ahead.what} ${ahead.rise.toFixed(3)} m up in front of her`;
+                }
+                stalledFor += delta;
+              }
+            }
+          }
+          if (!stalledNow) stalledFor = 0;
           last = now;
         }
       }
@@ -333,7 +477,7 @@ let admissions = 0;
 let worstWorld = -Infinity;
 let worstRadial = -Infinity;
 for (const { site, lean, tally } of report) {
-  refusals += tally.wrongRefusals;
+  refusals += tally.wrongRefusals + tally.stalls;
   admissions += tally.wrongAdmissions;
   worstWorld = Math.max(worstWorld, tally.worstWorld);
   worstRadial = Math.max(worstRadial, tally.worstRadial);
@@ -342,9 +486,10 @@ for (const { site, lean, tally } of report) {
       `${lean.toFixed(1).padStart(5)} ${String(tally.runs).padStart(6)} ${String(tally.frames).padStart(8)} ` +
       `${String(tally.continuous).padStart(7)} ` +
       `${tally.worstWorld.toFixed(3).padStart(12)} ${tally.worstRadial.toFixed(3).padStart(13)} ` +
-      `${String(tally.wrongRefusals).padStart(8)} ${String(tally.wrongAdmissions).padStart(9)}`,
+      `${String(tally.wrongRefusals + tally.stalls).padStart(8)} ${String(tally.wrongAdmissions).padStart(9)}`,
   );
   if (tally.firstWrong) console.log(`      first disagreement: ${tally.firstWrong}`);
+  console.log(`      stopped in ${tally.stopped} grounded frame(s); ${tally.stallFrames} with a rise she may take in front of her, held there ${STALL_HELD} s ${tally.stalls} time(s)${tally.firstStall ? ` — first ${tally.firstStall}` : ''}`);
 }
 console.log(
   `\n  worst world demand ${worstWorld.toFixed(3)} (margin ${(BUILDING_STEP_UP - worstWorld).toFixed(3)} m), ` +
@@ -356,8 +501,14 @@ console.log(
     `world-y rule would disagree on ${worldDisagree}`,
 );
 if (firstNav) console.log(`      first: ${firstNav}`);
-console.log(`  honest climbs (radial rise <= BUILDING_STEP_UP) she did not end the frame on: ${refusals}`);
+console.log(`  honest climbs (radial rise <= BUILDING_STEP_UP) refused — she ended the frame under it, or stopped with it in front of her: ${refusals}`);
+{
+  const noses = report.reduce((n, r) => n + r.tally.onNoses, 0);
+  const highest = report.reduce((m, r) => Math.max(m, r.tally.highestOverTread), 0);
+  console.log(`  …and ${noses} she ended up past, her feet over the surface under her middle (on the nose of the next step) by at most ${highest.toFixed(3)} m — up, not refused`);
+}
 console.log(`  radially over-tall steps she ended a grounded frame on: ${admissions}\n`);
+
 
 // --- the same physics, on a ramp far from the park's centre -----------------
 // No ramp on this park stands further out than ~53 m, so the real-park table
@@ -467,7 +618,7 @@ for (const { site, tally } of report) {
 if (navPairs === 0) failures.push('VOID: the nav lattice had no neighbour pairs to compare');
 if (worldDisagree === 0) failures.push('VOID: control — a world-y step rule agrees with the radial one on every pair, so this park cannot tell them apart');
 if (navDisagree > 0) failures.push(`${navDisagree} nav lattice pair(s) disagree with the physics about a step (${navUpRefused} route her up a rise her feet refuse)`);
-if (refusals > 0) failures.push(`${refusals} honest climb(s) (radial rise within BUILDING_STEP_UP) did not end with her on the surface`);
+if (refusals > 0) failures.push(`${refusals} honest climb(s) (radial rise within BUILDING_STEP_UP) refused: she ended under the surface, or stopped with it in front of her`);
 if (admissions > 0) failures.push(`${admissions} radially over-tall step(s) ended with her standing on the surface`);
 for (const [far, up] of synthCeilings) {
   if (up < SPRINT_PEAK_GRADE_BUDGET) {
