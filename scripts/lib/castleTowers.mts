@@ -388,10 +388,15 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
     //
     // Either side of the door, whichever has a floor to start the walk on: on
     // seed 9 (restart 8) the ginormous slide stands over the start 7 m to the
-    // door's right, and a walk with nowhere to start is no control at all.
+    // door's right, and a walk with nowhere to start is no control at all. And
+    // a metre either way along the facade if neither does: on seed 11 (restart
+    // 23) a Sky Cruiser pylon stood on the start 7 m to the left and the start
+    // 7 m to the right had no floor a body could be let down onto, so the
+    // control voided and stopped the solve. The wall is as solid a metre over,
+    // and if it were not, the march would reach its target and void below.
     let wallReach: number | null = null;
     let wallSide = 0;
-    for (const side of [7, -7]) {
+    for (const side of [7, -7, 6, -6, 8, -8]) {
       const sideX = standX - outZ * side;
       const sideZ = standZ + outX * side;
       if (floorAt(sideX + outX * approach, sideZ + outZ * approach) === null) continue;
@@ -407,7 +412,7 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
     );
     if (wallReach === null) {
       voids.push(
-        'the control march at solid facade has no floor to start on 7 m either side of the door — the ' +
+        'the control march at solid facade has no floor to start on 6, 7 or 8 m either side of the door — the ' +
           'doorway result cannot be trusted',
       );
     } else if (wallReach < 0.5) {
