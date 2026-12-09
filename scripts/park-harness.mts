@@ -9,11 +9,11 @@
  *
  * The point is that this is the **real** `World`, with the real build order:
  * `Garden`, `Scenery`, `Fountain`, the anchor plots, the building, the stalls
- * and the train, each registering its own colliders with the one shared
- * `CollisionWorld`, and the train solving its loop against the finished result
+ * and the train, each making its own solids in the one shared
+ * `Physics`, and the train solving its loop against the finished result
  * exactly as it does in a browser. Nothing here models the park. The precedent
  * is `scripts/measure-hop-clearance.mts`, which drives the real
- * `CollisionWorld` rather than a description of one, for the same reason: a
+ * physics world rather than a description of one, for the same reason: a
  * check against a model only ever proves the model.
  *
  * `scripts/headless-canvas.mjs` must be imported first — half the art code
@@ -24,6 +24,7 @@ import './headless-canvas.mjs';
 import './lib/eagerInteriors.mts';
 import { Scene } from 'three';
 import { World } from '../src/world/World.ts';
+import { groundNear } from '../src/world/building/ground.ts';
 import { Sky } from '../src/world/Sky.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import type { InteriorControls } from '../src/world/building/Building.ts';
@@ -138,8 +139,8 @@ export interface HeadlessPark {
   /** Everything the builders said while the park was going up. */
   readonly said: readonly string[];
   /**
-   * The ground under a point, as the player's own sampler answers it — the
-   * building's `WalkSurfaces`, which is what `Game` installs. Decks, platforms
+   * The ground under a point, as the player's own sampler answers it —
+   * `groundNear`, which is what `Game` installs. Decks, platforms
    * and the ball pit lip are all in here; the fountain's wading dip is not,
    * because `World.attachPlayer` adds that on top of a real `Player` and
    * there is no player in a headless build.
@@ -166,7 +167,7 @@ export function buildHeadlessPark(): HeadlessPark {
     world,
     camera,
     said,
-    sample: (x, z, y) => world.building.surfaces.sample(x, z, y),
+    sample: (x, z, y) => groundNear(world.physics, x, z, y),
     buildMs,
   };
 }

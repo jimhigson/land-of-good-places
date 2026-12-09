@@ -344,7 +344,7 @@ export function arcadeFloorKeepOuts(): ArcadeKeepOut[] {
  * **May a body of `radius` stand at room-local (`x`, `z`)?** Inside the walls'
  * inner faces by its radius, and its radius clear of every
  * {@link arcadeFloorKeepOuts} patch. Plan geometry only: a caller that wants
- * the room's colliders as well asks the `CollisionWorld` too.
+ * the room's colliders as well asks the physics world too.
  */
 export function arcadeFloorClear(x: number, z: number, radius: number): boolean {
   if (Math.abs(x) > ARCADE_ROOM_INNER_X - radius || Math.abs(z) > ARCADE_ROOM_INNER_Z - radius) return false;

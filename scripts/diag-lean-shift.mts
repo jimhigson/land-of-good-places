@@ -5,7 +5,7 @@
  * `placeOnSphere` preserves a height above the ground *in its own column*, but
  * it does not keep the column: it slides a point outward by `height·sin(tilt)`.
  * That is harmless for a ride, whose rider is placed by the same transform. A
- * bridge is different — a child walks on a `MovingPlatform` keyed by `(x, z)`
+ * bridge is different — a child walks on a deck keyed by `(x, z)`
  * and is stopped by walls built from `planEdge`'s flat `(x, z)` pairs. If the
  * drawn stone moves and those do not, she walks on air beside the parapet, or
  * is stopped by nothing where the stone now is.

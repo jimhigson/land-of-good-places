@@ -190,7 +190,7 @@ const { world, scene, camera } = park;
 camera.resize(WIDTH, HEIGHT);
 
 const spawn = new Vector3(ENTRANCE_PLAYER_X, terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
-const player = quietly(() => new Player(world.collision, camera, spawn.clone()));
+const player = quietly(() => new Player(world.physics, camera, spawn.clone()));
 scene.add(player.group);
 quietly(() => world.attachPlayer(player));
 const input = new InputSystem();
@@ -208,7 +208,7 @@ const bookGlance = new BookGlance(world.library);
  * comes down over her shoulder — applied after the glance, its claim folded into the same one focus write, as
  * `Game.tick` folds it — so the library scene's story is laid out on the camera the game draws then.
  */
-const storyCamera = new StoryCamera(world.library, world.collision, camera, player);
+const storyCamera = new StoryCamera(world.library, world.physics, camera, player);
 let glanceFrames = 0;
 let glanceChipFrames = 0;
 /** The frames the owl said the line naming the book she recommends, and the frames her bubble was drawn while she did. */

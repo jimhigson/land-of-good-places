@@ -20,9 +20,8 @@
  *
  * 1. **The apex.** A standing hop at 12–144 fps. Her body integrates gravity
  *    exactly, so the peak — her height on any rising frame plus the rise her
- *    speed still holds — must be `MEASURED_HOP_APEX`, the number
- *    `Collision.ts`'s hop ceilings were measured against, to within its own
- *    `HOP_APEX_TOLERANCE`, at every frame rate.
+ *    speed still holds — must be `JUMP_APEX_HEIGHT` (`JUMP_SPEED² / 2g`), to
+ *    within {@link APEX_TOLERANCE}, at every frame rate.
  * 2. **The step.** Walking at a wall, no jump, the stick held for 4 s, at 12,
  *    30 and 60 fps, walking and sprinting, square on and at 40°: every wall
  *    up to her step must be climbed and gone over, and none from her step and
@@ -30,9 +29,9 @@
  *    monotone, and on 8 Dec 2026 it was not.
  * 3. **The jump.** For each wall thickness the park builds a hoppable wall at
  *    (`HOPPABLE_WALL_HALF_THICKNESSES`) and one either side, at the same frame
- *    rates, gaits and angles: every wall from her step to what the router
- *    promises — `NavGrid` plans a hop over anything up to the taller of
- *    `MAX_AUTO_HOP_HEIGHT` and `measuredHopCeiling` for the crossing — must
+ *    rates, gaits and angles: every wall from her step to the jump's
+ *    ceiling for that crossing ({@link jumpCeiling}: a metre, or the line
+ *    {@link CEILING_LINE} for a thick one) must
  *    be got over by a well-timed jump (pressed at seven distances around the
  *    one that puts her apex over the wall's middle; the best taken, as a
  *    child who times it). And, measured but not asserted, the tallest wall a
@@ -42,14 +41,14 @@
  * ## Proved red (8 Dec 2026)
  *
  * With `JUMP_SPEED` 3.0 (apex 0.2647 m): the apex fails at every frame rate
- * and 24 of the 60 jump rows refuse walls under the router's promise; exit 1.
+ * and 24 of the 60 jump rows refuse walls under the jump's ceiling; exit 1.
  * Unmutated, the step clause is red on `CharacterBody` itself — see
  * `HANDOFF-physics-891-player.md` / the #891 hops report: on the planet's up
  * she walks onto walls of 0.645–0.805 m without jumping (pressed against the
  * face, her footing is taken from the wall and the step is measured from
  * there), and at 40° refuses one of exactly 0.62 m.
  */
-import { CollisionWorld, HOP_APEX_TOLERANCE, MAX_AUTO_HOP_HEIGHT, MEASURED_HOP_APEX, measuredHopCeiling } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import {
   BUILDING_STEP_UP,
   GRAVITY,
@@ -67,6 +66,28 @@ import { RealPlayer, layTerrainGround } from './realPlayer.mts';
 import { inBoxFrame, plantBox } from './lib/plantedBox.mts';
 
 const note = (line: string): void => process.stderr.write(`${line}\n`);
+
+/** How far her measured apex may be from `JUMP_APEX_HEIGHT`, metres: her body integrates gravity exactly, so the two are one number. */
+const APEX_TOLERANCE = 0.001;
+/**
+ * **The ceiling a well-timed jump must carry her over, for a wall she must
+ * cross `crossing` metres of** — the wall's footprint plus her own width on
+ * both sides (`2·(halfThickness + PLAYER_RADIUS)`): never less than
+ * {@link CEILING_FLAT}, and falling along {@link CEILING_LINE} for a thick
+ * wall, which her body stays over for longer than a thin one. The line is
+ * fitted *under* the tallest wall she was measured to get over at 20–120 fps,
+ * walking and sprinting, at 0–40°: 1.100 m across a 0.22 m-thick wall, 1.045 m
+ * across 0.34 m, 0.879 m across 0.60 m, so it is a lower bound everywhere.
+ * Below her apex (`JUMP_APEX_HEIGHT`, 1.2812 m) by design: a jump is timed, not
+ * perfect.
+ */
+const CEILING_FLAT = 1.0;
+function CEILING_LINE(crossing: number): number {
+  return 1.574 - 0.3 * crossing;
+}
+function jumpCeiling(crossing: number): number {
+  return Math.max(CEILING_FLAT, CEILING_LINE(crossing));
+}
 const problems: string[] = [];
 
 /** How far either side of the wall's middle the laid ground goes, metres. */
@@ -78,14 +99,14 @@ const WALL_HALF_LENGTH = 7;
 
 /** One world per measurement row: the ground, and a wall swapped in per attempt. */
 class Rig {
-  readonly collision = new CollisionWorld();
+  readonly physics = new Physics();
   readonly her: RealPlayer;
   private wall: Collider | null = null;
   halfThickness = 0;
 
   constructor() {
-    layTerrainGround(this.collision, -GROUND_REACH, GROUND_REACH, -GROUND_REACH, GROUND_REACH, 0.25);
-    this.her = new RealPlayer(this.collision, 0, -RUN_UP);
+    layTerrainGround(this.physics, -GROUND_REACH, GROUND_REACH, -GROUND_REACH, GROUND_REACH, 0.25);
+    this.her = new RealPlayer(this.physics, 0, -RUN_UP);
   }
 
   /**
@@ -96,11 +117,11 @@ class Rig {
    * where she walks, so the wall is too.
    */
   setWall(height: number, halfThickness: number): void {
-    if (this.wall) this.collision.physics.remove(this.wall);
+    if (this.wall) this.physics.remove(this.wall);
     this.halfThickness = halfThickness;
     const face = halfThickness + PLAYER_RADIUS;
     const drop = terrainHeight(0, 0) - terrainHeight(0, -face);
-    this.wall = plantBox(this.collision, 0, 0, { halfX: WALL_HALF_LENGTH, halfZ: halfThickness, height: height - drop }, 'wall');
+    this.wall = plantBox(this.physics, 0, 0, { halfX: WALL_HALF_LENGTH, halfZ: halfThickness, height: height - drop }, 'wall');
   }
 
   /** Where she is across the wall: its own z, so 0 is its middle and `halfThickness` its far face. */
@@ -153,7 +174,7 @@ class Rig {
 
 note('check:hop-clearance — what she walks up and what her jump carries her over (the real Player, on her body)');
 note('');
-note(`JUMP_APEX_HEIGHT (algebraic) ${JUMP_APEX_HEIGHT.toFixed(4)} m; Collision.ts measured its ceilings at ${MEASURED_HOP_APEX.toFixed(4)} m (tolerance ${HOP_APEX_TOLERANCE} m)`);
+note(`JUMP_APEX_HEIGHT (algebraic) ${JUMP_APEX_HEIGHT.toFixed(4)} m, which her body's peak must match to ${APEX_TOLERANCE} m`);
 {
   const rig = new Rig();
   rig.setWall(0.05, 0.05);
@@ -177,9 +198,9 @@ note(`JUMP_APEX_HEIGHT (algebraic) ${JUMP_APEX_HEIGHT.toFixed(4)} m; Collision.t
       const vUp = her.insides.body.vUp;
       if (her.insides.airborne && vUp >= 0) apex = Math.max(apex, height + (vUp * vUp) / (2 * GRAVITY));
     }
-    const off = Math.abs(apex - MEASURED_HOP_APEX);
-    const bad = !(airborne > 3) || !(off <= HOP_APEX_TOLERANCE);
-    if (bad) problems.push(`the apex at ${fps} fps is ${apex.toFixed(4)} m (${airborne} frames in the air), ${off.toFixed(4)} m from MEASURED_HOP_APEX ${MEASURED_HOP_APEX}`);
+    const off = Math.abs(apex - JUMP_APEX_HEIGHT);
+    const bad = !(airborne > 3) || !(off <= APEX_TOLERANCE);
+    if (bad) problems.push(`the apex at ${fps} fps is ${apex.toFixed(4)} m (${airborne} frames in the air), ${off.toFixed(4)} m from JUMP_APEX_HEIGHT ${JUMP_APEX_HEIGHT.toFixed(4)}`);
     note(`  ${String(fps).padStart(3)} fps: apex ${apex.toFixed(4)} m (highest frame ${sampled.toFixed(4)} m), ${airborne} frames in the air${bad ? '   <-- FAILED' : ''}`);
   }
 }
@@ -238,7 +259,7 @@ const PARK_HALF_THICKNESSES: readonly number[] = HOPPABLE_WALL_HALF_THICKNESSES;
 const SWEPT_HALF_THICKNESSES = [...new Set([0.15, ...PARK_HALF_THICKNESSES, 0.6])].sort((a, b) => a - b);
 /** Take-off offsets either side of the one that puts her apex over the wall's middle, metres. */
 const TIMINGS = [0, -0.2, 0.2, -0.4, 0.4, -0.6, 0.6] as const;
-/** The walls jumped at, from her step up to the router's promise (scanned: nothing promises monotone). */
+/** The walls jumped at, from her step up to the jump's ceiling (scanned: nothing promises monotone). */
 const JUMP_SCAN_STEP = 0.02;
 
 interface Row {
@@ -246,16 +267,16 @@ interface Row {
   fps: number;
   sprint: boolean;
   angle: number;
-  /** The router's promise for this thickness: the taller of its flat ceiling and its line. */
+  /** The jump's ceiling for this thickness ({@link jumpCeiling}). */
   promised: number;
-  /** Walls up to the promise she could not get over. */
+  /** Walls up to that ceiling she could not get over. */
   refused: number[];
 }
 const rows: Row[] = [];
 note('');
 note(
-  `The jump — every wall from her step to what the router promises (the taller of MAX_AUTO_HOP_HEIGHT ` +
-    `${MAX_AUTO_HOP_HEIGHT} m and measuredHopCeiling for the crossing), at ${JUMP_SCAN_STEP * 100} cm, must be jumped:`,
+  `The jump — every wall from her step to the jump's ceiling (the taller of ${CEILING_FLAT} m ` +
+    `and the line for the crossing), at ${JUMP_SCAN_STEP * 100} cm, must be jumped:`,
 );
 for (const halfThickness of SWEPT_HALF_THICKNESSES) {
   for (const fps of FRAME_RATES) {
@@ -266,7 +287,7 @@ for (const halfThickness of SWEPT_HALF_THICKNESSES) {
         // Her apex over the wall's middle: up for JUMP_SPEED / GRAVITY seconds,
         // across at her speed's square-on part.
         const ideal = speed * Math.cos((angle * Math.PI) / 180) * (JUMP_SPEED / GRAVITY);
-        const promised = Math.max(MAX_AUTO_HOP_HEIGHT, measuredHopCeiling(2 * (halfThickness + PLAYER_RADIUS)));
+        const promised = jumpCeiling(2 * (halfThickness + PLAYER_RADIUS));
         const refused: number[] = [];
         for (let h = BUILDING_STEP_UP + JUMP_SCAN_STEP; h <= promised + 1e-9; h += JUMP_SCAN_STEP) {
           rig.setWall(h, halfThickness);
@@ -307,7 +328,7 @@ for (const sprint of GAITS) {
 for (const r of rows) {
   if (r.refused.length === 0) continue;
   problems.push(
-    `half=${r.halfThickness.toFixed(2)} ${r.fps}fps ${r.sprint ? 'sprint' : 'walk'} angle=${r.angle}: the router promises a hop ` +
+    `half=${r.halfThickness.toFixed(2)} ${r.fps}fps ${r.sprint ? 'sprint' : 'walk'} angle=${r.angle}: the jump ceiling promises a hop ` +
       `over ${r.promised.toFixed(3)} m but no well-timed jump got her over ${r.refused.map((h) => h.toFixed(2)).join(', ')} m`,
   );
 }
@@ -323,10 +344,10 @@ if (problems.length > 0) {
   note('');
   note(
     `OK, and what that covers:\n` +
-      `  - her apex is MEASURED_HOP_APEX ${MEASURED_HOP_APEX} m to within ${HOP_APEX_TOLERANCE} m at 12-144 fps\n` +
+      `  - her apex is JUMP_APEX_HEIGHT ${JUMP_APEX_HEIGHT.toFixed(4)} m to within ${APEX_TOLERANCE} m at 12-144 fps\n` +
       `  - over ${stepRows} walks (12-60 fps, walking and sprinting, square on and at 40 deg) she climbs every wall up to her ` +
       `${BUILDING_STEP_UP} m step and none from ${(BUILDING_STEP_UP + STEP_ALLOWANCE).toFixed(2)} m to 1.2 m: no auto-hop\n` +
-      `  - over ${rows.length} rows a well-timed jump gets her over every wall up to what the router promises\n` +
+      `  - over ${rows.length} rows a well-timed jump gets her over every wall up to the jump's ceiling\n` +
       `  - NOT covered: the park's own walls and what a child can reach in the park — check:solids and the procgen invariants`,
   );
 }

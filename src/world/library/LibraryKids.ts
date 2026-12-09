@@ -70,7 +70,7 @@ export interface LibraryResident {
  *   which must have an **identity transform**: an `NpcCharacter` writes world
  *   positions straight onto its model's root (the hotel's rule, for the same
  *   reason), and the reading room's own root stands at (−600, −600).
- * @param clearAt  the real world's clearance (`CollisionWorld.isClearCircle`),
+ * @param clearAt  the real world's clearance (`Physics.standsClear`),
  *   which each child's driver asks of every line it plans round a player
  *   standing in her way (`LibraryKidDriver.wayRoundHer`).
  */

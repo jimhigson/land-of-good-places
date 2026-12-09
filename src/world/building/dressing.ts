@@ -418,7 +418,7 @@ export const BENCH_DEPTH = 0.72;
  *
  * A bench's yaw is only ever `0` or `π / 2` ({@link deckBenchSpots} picks from
  * those two), so a quarter turn is a swap of half-extents rather than a
- * rotated box — which matters because `CollisionWorld.addRectangle` is
+ * rotated box — which matters because the keep-out rectangle is
  * axis-aligned and has no way to express anything else. The `yaw > 0.1` test
  * is deliberately a test of the *spot*, not an assumption about it: if the
  * scatter ever rolls a free yaw, this rounds it to the nearer axis and

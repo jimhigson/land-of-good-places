@@ -196,7 +196,7 @@ function boundaryFor(space: SpaceId): ParkBoundary | null {
  * An interface rather than the class directly, because a driver's *decisions*
  * are testable without a park. `scripts/trace-npc-driver.mts` drives real
  * `WanderDriver`s over a synthetic 5x5 waypoint grid with **no
- * `CollisionWorld` at all** — its own header says so: "no collision, because
+ * physics world at all** — its own header says so: "no collision, because
  * collision is not what a driver decides" — and building a `NavGrid` lattice
  * needs a physics world and a park boundary. That script asks whether a
  * child gets wedged and whether the activity budgets hold, and neither

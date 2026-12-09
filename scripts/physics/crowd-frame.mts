@@ -97,7 +97,7 @@ CharacterBody.prototype.move = function (this: CharacterBody, ...args: Parameter
 };
 
 // ---------------------------------------------------------------- the game
-const player = quietly(() => new Player(world.collision, camera, new Vector3(0, 0, 0), true));
+const player = quietly(() => new Player(world.physics, camera, new Vector3(0, 0, 0), true));
 park.scene.add(player.group);
 quietly(() => world.attachPlayer(player));
 quietly(() => player.teleport(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z + 6));
@@ -112,7 +112,7 @@ for (const id of pets) {
   if (spec && gameStore.buy(spec).outcome === 'kept') bought += 1;
 }
 gameStore.setCarried(null);
-const parade = quietly(() => new Parade(player as never, world.collision, camera));
+const parade = quietly(() => new Parade(player as never, world.physics, camera));
 park.scene.add(parade.group);
 
 const input = {

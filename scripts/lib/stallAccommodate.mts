@@ -93,7 +93,7 @@ export async function stallAccommodate(
 
     const seed = process.env['LGP_SEED'] ?? 'canonical';
     const { world, scene, sample } = build();
-    const collision = world.collision;
+    const physics = world.physics;
     const claims = world.groundClaims;
 
     log(`check:stall-accommodate — seed ${seed}`);
@@ -160,7 +160,7 @@ export async function stallAccommodate(
     // without solving it again. Which one was measured is said on every run.
     const hydrated = offeredParkFile() !== null;
     const builder = hydrated
-      ? resumedStallBuilder(collision, claims, (id) => world.stalls.boothPlacement(id))
+      ? resumedStallBuilder(physics, claims, (id) => world.stalls.boothPlacement(id))
       : worldSolveStallBuilder();
     if (!builder || !builder.accommodate) {
       die(
@@ -200,7 +200,6 @@ export async function stallAccommodate(
       return out;
     }
 
-    const physics = world.physics;
     /** How many solids the booths have in the physics world (made from their drawn parts). */
     function wallCount(): number {
       physics.flush();

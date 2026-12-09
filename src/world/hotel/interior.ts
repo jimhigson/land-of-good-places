@@ -1108,9 +1108,9 @@ export class HotelInterior {
    * the guests walk round.
    *
    * Exposed for `check:hotel`'s probe 31, which floods each room's floor asking
-   * what a child can reach. **A `CollisionWorld` rectangle is four walls round
-   * a hollow middle** (CLAUDE.md), so the lattice reads the inside of a sofa or
-   * a bed as free floor and the flood correctly reports it as cut off. That is
+   * what a child can reach. A solid prop covers the floor under it, so the
+   * lattice reads the floor under a sofa or a bed as taken and the flood
+   * correctly reports it as cut off. That is
    * the *right* answer — an interior a body can never get into is exactly what
    * this repo wants — but it is not "floor a child can see and cannot walk to",
    * which is what the probe exists to find. This list is how it tells the two
@@ -2671,10 +2671,8 @@ export class HotelInterior {
    * hands the key over (see {@link checkIn}), so blinking it here makes the
    * two halves of the same story point at each other.
    *
-   * Eased back rather than blocked with a collider because there is no collider
-   * available to add: `CollisionWorld` is built once, at construction, and a
-   * doorway that is solid until a flag flips is not a thing it can express. A
-   * nudge is also simply better — a child who walks into her own door and is
+   * Eased back rather than blocked with a collider, which would be a doorway that
+   * is solid until a flag flips. A nudge is also simply better — a child who walks into her own door and is
    * stopped dead has met a bug; one who is turned round has met a locked door.
    */
   private refuseSuite(player: Player): void {
@@ -4633,8 +4631,8 @@ export class HotelInterior {
     // shoving a standing child sideways at the position tried first. The
     // stand spot sits north-east of the pan rather than level with it —
     // `check:hotel` found a level stand spot inside the west wall's own
-    // rounded end-cap (`CollisionWorld.addWall`'s half-thickness capsule
-    // reaches past a wall segment's literal endpoint), the same class of
+    // rounded end-cap (a wall's collision then reached past its
+    // segment's literal endpoint), the same class of
     // bug the breakfast room's stand spot hit.
     const rect = clearFloorAround(room, -9.7, 3.5);
     // Tighter still than the lobby/garden nooks' 0.9 m — this nook has both
@@ -4714,7 +4712,7 @@ export class HotelInterior {
       // A bed used to be the one piece of furniture placed soft, a walkable
       // plate with no body, because a wall round a hollow box would have
       // caught her at its rim; a box is filled now and its top is where her
-      // feet come to rest (`world/standing.ts`), so the bed is one solid like
+      // feet come to rest (`CharacterBody`), so the bed is one solid like
       // the sofa beside it. Its keep-out and the nap's stand spot in front of
       // it (`interactZones`) are unchanged.
       this.props.place(shell, SUITE, bed.root, {

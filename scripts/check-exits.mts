@@ -124,9 +124,8 @@ import { join, relative } from 'node:path';
 import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
+import { groundNear } from '../src/world/building/ground.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
-import { CollisionWorld } from '../src/world/Collision.ts';
-import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { putDown, SEARCH_REACH } from '../src/world/dismount.ts';
 import { PEOPLE_GROUPS, Physics, SKIN, type Collider } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
@@ -160,7 +159,6 @@ import { saveFlags } from '../src/state/flags.ts';
 import { PRIMARY_ACTION, type InteractZone } from '../src/world/interact.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import type { RideHolder } from '../src/entities/Player.ts';
-import { CLEAR_TOLERANCE } from '../src/world/dismount.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { WornJetpack } from '../src/entities/WornJetpack.ts';
 
@@ -428,9 +426,9 @@ const TRAIN_LAP_SECONDS = 240;
 const TRAIN_LEAVES_SECONDS = 15;
 
 const { world, scene } = quietly(() => buildHeadlessPark());
-const { collision } = world;
+const { physics } = world;
 const camera = new IsoCamera();
-const player = quietly(() => new Player(collision, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
+const player = quietly(() => new Player(physics, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
 scene.add(player.group);
 // Every placement, recorded where it came from — the first frame outside Player.ts.
 const PLACEMENTS = ['endRide', 'teleportTo', 'teleport', 'beginRide'] as const;
@@ -552,8 +550,8 @@ world.stalls.onEnter = (stallId: string) => {
  */
 const sample = (x: number, z: number, y: number): number => {
   const space = spaceAt(x, z);
-  if (space === SPACE_GARDEN) return world.building.surfaces.sample(x, z, y);
-  return localToWorld(space, x, 0, z)?.y ?? world.building.surfaces.sample(x, z, y);
+  if (space === SPACE_GARDEN) return groundNear(world.physics, x, z, y);
+  return localToWorld(space, x, 0, z)?.y ?? groundNear(world.physics, x, z, y);
 };
 /**
  * **Where her body stands at `(x, z)` on the surface the walk sampler says is
@@ -760,13 +758,17 @@ function companionsBack(what: string, before: number): void {
     const state = parade.petState(member.uid);
     if (state && state.bedPhase !== null) continue;
     const at = member.root.position;
-    const inside = collision.deepestSolidOverlap(at.clone(), PARADE_MEMBER_RADIUS, 0, undefined, COMPANION_HEIGHT);
-    if (inside > CLEAR_TOLERANCE) fail(`${what}: ${member.displayName} came back out ${inside.toFixed(2)} m inside something, at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)})`);
+    upFor(at.x, at.y, at.z, _insideUp);
+    const lift = 2 * SKIN;
+    const inside = !physics.standsClear(COMPANION_INSIDE, at.x + _insideUp.x * lift, at.y + _insideUp.y * lift, at.z + _insideUp.z * lift, { people: false });
+    if (inside) fail(`${what}: ${member.displayName} came back out inside something, at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)})`);
     if (world.train.onTheLine(at.x, at.y, at.z, PARADE_MEMBER_RADIUS)) fail(`${what}: ${member.displayName} came back out on the railway, at (${at.x.toFixed(2)}, ${at.z.toFixed(2)})`);
   }
 }
 /** How tall a companion stands — the tallest walks 1.53 m (`PET_RENDER_HEIGHT`, the puff and the snakes). */
 const COMPANION_HEIGHT = 1.55;
+/** A companion's own size less two skins: what `standsClear` (which inflates by a skin) calls inside something. */
+const COMPANION_INSIDE = { radius: PARADE_MEMBER_RADIUS - 2 * SKIN, height: COMPANION_HEIGHT - 4 * SKIN };
 
 // ------------------------------------------------------------------ 1b. the walk-out instrument
 
@@ -964,12 +966,11 @@ const WALK_AWAY = 1.5;
   }
   const verdicts: string[] = [];
   for (const c of cases) {
-    const collision = new CollisionWorld();
-    const physics = collision.physics;
+    const physics = new Physics();
     slab(physics);
     c.build(physics);
     physics.stepWorld();
-    const who = quietly(() => new Player(collision, camera, new Vector3(c.at.x, c.at.y, c.at.z)));
+    const who = quietly(() => new Player(physics, camera, new Vector3(c.at.x, c.at.y, c.at.z)));
     who.teleportTo(c.at.x, c.at.y, c.at.z);
     const spot = who.lastPutDown;
     const placedAt = who.position.clone();
@@ -1005,8 +1006,8 @@ function wayOut(x: number, z: number): { x: number; z: number } | null {
  * **Can she get from where she stands to the way out of the space she is in?**
  * The router first — a tap's route, cheap, and it says yes almost everywhere.
  * Where it says no, her body is asked ({@link bodyReaches}), and its answer
- * stands: the router's lattice is built from `CollisionWorld`'s shapes, which
- * are not the solids her body meets (#891), and the measured case that made
+ * stands: the router's lattice is built from the physics world's shapes, a
+ * coarser reading than the casts her body makes (#891), and the measured case that made
  * this so — the hotel.garden painting's put-down, where the router said
  * "cannot reach" and her body walked to 0.32 m of the way out — would
  * otherwise fail the check for the router's mistake. Each such case is listed
@@ -1199,7 +1200,6 @@ const SPACES: SpaceVisit[] = [
     space: SPACE_GARDEN,
     enter: () => {
       releaseEverywhere();
-      collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
       player.teleportTo(ENTRANCE_PLAYER_X, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 50), ENTRANCE_PLAYER_Z, Math.PI);
     },
   },

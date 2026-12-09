@@ -37,8 +37,8 @@
  * ## A ratchet, not a cleanup
  *
  * Phase 1 found dozens of kinds over those tolerances, and #832 moves them
- * onto their drawings one kind at a time (`CollisionWorld.addDrawn`, and since
- * #891 `Physics.solid`, which builds a solid from the drawn mesh itself). So
+ * onto their drawings one kind at a time (`Physics.solid`, which builds a solid
+ * from the drawn mesh itself). So
  * `collider-fit-baseline.mts` records each over-tolerance key's worst as it
  * stands, and this fails on a key that is **new over its tolerance, or worse
  * than its baseline** by more than `RATCHET_SLACK`. A key that has got better
@@ -196,7 +196,7 @@ for (const line of loose) (ratchetEnforced ? console.error : console.log)(`BASEL
     `check:collider-fit coverage — ${docs.length} parks, ${solids} solids: sides measured on ${sided}; ` +
       `NOT measured: ${canopies} banded solids' sides (canopies — no head-height probe yet), ` +
       `${unpaired} tops with no drawn top near their middle (unpaired), ${moving} moving bodies (measured only where the build left them). ` +
-      `Tops measured on ${anchored}; walk surfaces measured on ${surfacesAnchored} of ${surfaces}. ` +
+      `Tops measured on ${anchored}; walk surfaces: ${surfaces === 0 ? 'none exist (every floor is a solid, measured with the rest)' : `measured on ${surfacesAnchored} of ${surfaces}`}. ` +
       `Placement is held per kind at its median and at its worst solid: in a kind already in the baseline, a second solid off by less than its worst is not caught.\n`,
   );
 }
@@ -214,7 +214,7 @@ if (regressions.length > 0) {
   say(`check:collider-fit — ${regressions.length} kind(s) or surface(s) newly or further off what is drawn${ratchetEnforced ? '' : ' (LGP_RATCHET=off: reported, not enforced)'}${mutate ? ` [MUTATE=${mutate}]` : ''}:`);
   for (const line of regressions) say(`  ${line}`);
   if (ratchetEnforced) {
-    console.error('\nRegister it from its drawing (`Physics.solid` from the drawn mesh, or `CollisionWorld.addDrawn`/`DrawnPlate` where the old engine still holds it) so it matches what is drawn. Do not silence this by editing scripts/collider-fit-baseline.mts.');
+    console.error('\nMake it from its drawing (`Physics.solid` from the drawn mesh) so it matches what is drawn. Do not silence this by editing scripts/collider-fit-baseline.mts.');
     if (loose.length > 0) console.error(`(And ${loose.length} baseline entr${loose.length === 1 ? 'y is' : 'ies are'} loose, above: re-take once nothing is worse.)`);
     process.exit(1);
   }

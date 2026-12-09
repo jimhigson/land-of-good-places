@@ -4,10 +4,9 @@
  * Her step is `BUILDING_STEP_UP` (0.62 m), and the question this measures is
  * *which way* that is counted — up the world `y` axis, or along the local up
  * (away from the planet's centre) — and whether the difference ever decides a
- * real stride on the real park. It used to be asked of `WalkSurfaces.sample`,
- * a reach that refused any surface past a step; there is no sampler now. She
- * is a body (`CharacterBody`) and a step is whatever its swept cast lets her
- * climb along her own up, so the question is put to the body:
+ * real stride on the real park. She is a body
+ * (`CharacterBody`) and a step is whatever its swept cast lets her climb
+ * along her own up, so the question is put to the body:
  *
  * ```
  * node --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-walk-reach.mts
@@ -53,14 +52,13 @@
  */
 import './headless-canvas.mjs';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
-import { CollisionWorld } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
 import { RadialRamp } from './lib/radialRamp.mts';
 import {
   BUILDING_STEP_UP,
   GROUND_SPHERE_RADIUS,
   MAX_FRAME_DELTA,
-  PLAYER_RADIUS,
   SPRINT_PEAK_GRADE_BUDGET,
 } from '../src/core/constants.ts';
 import {
@@ -70,7 +68,8 @@ import {
 } from '../src/world/building/layout.ts';
 import { isOutdoors } from '../src/world/up.ts';
 import { NavGrid, NAV_CELL as navCellSize } from '../src/world/NavGrid.ts';
-import { JUMP_APEX_HEIGHT } from '../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
+import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 
@@ -80,7 +79,6 @@ const radiusOf = (x: number, y: number, z: number): number => Math.hypot(x, y + 
 const { world } = quietly(() => buildHeadlessPark());
 const physics = world.physics;
 physics.flush();
-const surfaces = world.building.surfaces;
 
 // --- nav against physics ------------------------------------------------------
 // `NavGrid` decides steps without calling the sampler: its edges, its line walk
@@ -90,8 +88,8 @@ const surfaces = world.building.surfaces;
 // 8-neighbour nodes on the garden lattice is asked of the grid's own
 // `stepAdmits` and compared with the physics' rule — the radial rise between the
 // two, which is what the reach spends once the reference is carried.
-const navGrid = new NavGrid(world.collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, () => surfaces.connectors);
-navGrid.canStandAt(0, 0, 0, (x, z, y) => surfaces.sample(x, z, y));
+const navGrid = new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
+navGrid.canStandAt(0, 0, 0);
 const grid = navGrid as unknown as {
   cells: number;
   originX: number;
@@ -247,7 +245,7 @@ if (!['', 'no-step', 'any-step'].includes(mutate)) throw new Error(`MEASURE_WALK
 const rules = DEFAULT_RULES as { stepHeight: number };
 if (mutate === 'no-step') rules.stepHeight = 0.05;
 if (mutate === 'any-step') rules.stepHeight = 1.5;
-const her = quietly(() => new RealPlayer(world.collision, 0, 0));
+const her = quietly(() => new RealPlayer(world.physics, 0, 0));
 
 const report: { site: Site; lean: number; tally: Tally }[] = [];
 
@@ -381,13 +379,13 @@ function syntheticLosses(far: number, grade: number, inward: boolean): { lost: n
     thickness: 0.3,
     segment: 0.25,
   });
-  const collision = new CollisionWorld();
+  const physics = new Physics();
   const foot = deck.surface(deck.a0, 0);
   const head = deck.surface(deck.a1, 0);
   // The ground under the deck, so a child who falls through it lands somewhere, metres down.
-  layTerrainGround(collision, Math.min(foot.x, head.x) - 4, Math.max(foot.x, head.x) + 4, -DECK_HALF_WIDTH - 4, DECK_HALF_WIDTH + 4, 0.5);
-  deck.build(collision);
-  const rider = new RealPlayer(collision, foot.x, foot.z);
+  layTerrainGround(physics, Math.min(foot.x, head.x) - 4, Math.max(foot.x, head.x) + 4, -DECK_HALF_WIDTH - 4, DECK_HALF_WIDTH + 4, 0.5);
+  deck.build(physics);
+  const rider = new RealPlayer(physics, foot.x, foot.z);
   const metre = 1 / deck.r0;
   let lost = 0;
   let runs = 0;
@@ -414,7 +412,7 @@ function syntheticLosses(far: number, grade: number, inward: boolean): { lost: n
       }
     }
   }
-  collision.physics.dispose();
+  physics.dispose();
   return { lost, runs, first };
 }
 

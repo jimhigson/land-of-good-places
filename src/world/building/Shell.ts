@@ -1168,7 +1168,7 @@ function buildInteriorPlaza(): Group {
   const disc = new Mesh(new CircleGeometry(INTERIOR_PLAZA_RADIUS, 56), ground);
   disc.rotation.x = -Math.PI / 2;
   disc.receiveShadow = true;
-  // The ground off the plate, as `WalkSurfaces` has always had it (#891).
+  // The ground off the plate: the plaza disc the floor floats above.
   markSolid(disc, 'mesh', 'castle plaza');
   group.add(disc);
 

@@ -1667,8 +1667,7 @@ export class Building implements GameSystem {
    * **The ground under (x, z), for a walker whose feet are at `y`**: the highest
    * solid there no more than a step ({@link BUILDING_STEP_UP}) over them, from
    * the physics world — the castle's floors and steps, the ball pit's scooped
-   * floor, the park's ground. What `WalkSurfaces.sample` answered from its own
-   * list of heights, asked now of the solids her body actually stands on.
+   * floor, the park's ground. Asked of the solids her body actually stands on.
    * `pastSolid` is left out of the question (the chute, over the balls).
    * Never asked while the park is being built: it builds the world's pending
    * solids, which must wait until every drawing is in its place.

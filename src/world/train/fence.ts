@@ -95,7 +95,7 @@ export function buildRailFence(
     // looking like the same situation. `bridgeHeightAt` answers "how high
     // does a walker actually stand here", and the highest overlapping
     // surface is the right answer to that (the same "highest within a
-    // step" rule `WalkSurfaces.sample` already uses). This answers a
+    // step" rule `groundNear` uses). This answers a
     // different question — "at what height does the ground-level fence
     // stop blocking" — and a *single* `topIsAbsolute` wall has only one
     // threshold, so when two crossings close enough together genuinely

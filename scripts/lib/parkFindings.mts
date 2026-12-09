@@ -8,8 +8,8 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { quietly, type HeadlessPark } from '../park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS, TOP_REFERENCE } from '../../src/world/NavGrid.ts';
-import { BUILDING_STEP_UP, PLAYER_LONGEST_STEP, PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants.ts';
-import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
+import { BUILDING_STEP_UP, PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants.ts';
+import { PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { ANCHORS, anchorGroupName } from '../../src/world/anchors.ts';
@@ -139,23 +139,6 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
 
   const started = performance.now();
   const world = park.world;
-  const collision = world.collision;
-
-  // ------------------------------------------- 5. the existing boot asserts
-  //
-  // First, and in `Game`'s own order: `checkHoppableColliders` *demotes* a
-  // collider it does not trust and bumps the collision revision, which changes
-  // the map every route below is planned on. Running it after the lattice was
-  // built would plan on a park the game never has.
-
-  // Both shout at the console themselves, which is exactly right at boot and
-  // merely duplicate here: they hand back the same complaints as strings, and
-  // those become findings below.
-  const hoppable = quietly(() => collision.checkHoppableColliders(PLAYER_RADIUS, JUMP_APEX_HEIGHT));
-  const substep = quietly(() => collision.checkSubstepBudget(PLAYER_RADIUS, PLAYER_LONGEST_STEP));
-  for (const problem of [...hoppable, ...substep]) {
-    report({ invariant: 5, key: 'boot.asserts', measured: 1, detail: problem });
-  }
 
   // ------------------------------------------ 1 & 2. routes from the entrance
 
@@ -1013,8 +996,8 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   // prefer. The canonical park is held to all of them.
   const HARD_KEYS = new Set(
     ratchetEnforced
-      ? ['route.unreachable', 'route.crossesRail', 'poi.nospot', 'poi.stranded', 'poi.split', 'boot.asserts', 'layout.falseRefusal', 'rainbow.inPath']
-      : ['route.unreachable', 'route.crossesRail', 'boot.asserts', 'layout.falseRefusal', 'rainbow.inPath'],
+      ? ['route.unreachable', 'route.crossesRail', 'poi.nospot', 'poi.stranded', 'poi.split', 'layout.falseRefusal', 'rainbow.inPath']
+      : ['route.unreachable', 'route.crossesRail', 'layout.falseRefusal', 'rainbow.inPath'],
   );
   const regressions: string[] = [];
   const drift: string[] = [];

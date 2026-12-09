@@ -341,7 +341,7 @@ export function stallBuilder(
 
 /**
  * Can a child walk straight from `(ax, az)` to `(bx, bz)`? Marched at a
- * player's own radius, which is the step `CollisionWorld` itself is safe at.
+ * player's own radius, which is the step her body is safe to walk at.
  */
 function walkableStraightLine(
   physics: Physics,

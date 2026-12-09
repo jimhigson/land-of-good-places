@@ -144,10 +144,9 @@ export interface RailRaceTrack {
    * Makes this ring's trestle posts things a child can walk into.
    *
    * **Only the walk-past ring is ever asked, and only after both rings have
-   * found their ground.** `CollisionWorld` has no per-collider removal — only
-   * `clear()` — so a ring that registered colliders and was then hidden would
-   * leave invisible solid posts in the park forever; the race ring only exists
-   * while a child is strapped into a cart, and nobody is walking then. And a
+   * found their ground.** A ring that made solids and was then hidden would
+   * leave invisible solid posts in the park unless every one were taken away;
+   * the race ring only exists while a child is strapped into a cart, and nobody is walking then. And a
    * collider registered before the race ring searched would be an obstacle to
    * it through the unmigrated `legacy:collision` predicate — a second
    * definition of the walk-past ring's ground, which the registry (one feature

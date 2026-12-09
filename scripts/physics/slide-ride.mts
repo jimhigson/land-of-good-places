@@ -31,7 +31,7 @@ const CONTROL = process.argv.find((a) => a.startsWith('--control='))?.slice(10);
 const seed = process.env['LGP_SEED'] ?? '(canonical)';
 const { world, scene } = quietly(() => buildHeadlessPark());
 const camera = new IsoCamera();
-const player = quietly(() => new Player(world.collision, camera, new Vector3(0, 0, 0)));
+const player = quietly(() => new Player(world.physics, camera, new Vector3(0, 0, 0)));
 scene.add(player.group);
 world.attachPlayer(player as never);
 

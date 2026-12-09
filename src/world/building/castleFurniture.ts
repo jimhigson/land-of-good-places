@@ -937,8 +937,8 @@ export interface HallSolid {
  *
  * Each was measured on its own, and the answer was that **A held and B is
  * dead**. An `Infinity`-top collider in the
- * middle of this hall still blocks at y = 100 — nothing about `CollisionWorld`
- * changed — but since #377/#380 the hall's plate stands **279 m** from the
+ * middle of this hall blocked at y = 100 (collision was height-blind then), and
+ * nothing about that changed — but since #377/#380 the hall's plate stands **279 m** from the
  * nearest point of any other storey, so height-blindness has nothing left to
  * reach: 0 of 21250 swept points on the mall and 0 of 21250 on the roof are
  * touched by it, and the park is untouched too. `floors.ts` predicted exactly

@@ -6,7 +6,13 @@
  * holds and the number a person ranks by are one number (#832).
  */
 import { FOOT_HALF_WIDTH } from '../../src/world/measuredTop.ts';
-import { STEP_DOWN_ASKED } from '../../src/world/standing.ts';
+
+/**
+ * **How far a drawn top may sit off where it is measured and still be that
+ * top**, metres: the drop she is still stood on, which a walk surface or a
+ * solid's top is held to against its drawing.
+ */
+export const STEP_DOWN_ASKED = 0.1;
 
 export interface TopFit {
   anchored: boolean;

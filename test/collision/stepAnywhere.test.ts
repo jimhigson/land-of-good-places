@@ -9,11 +9,9 @@ import { altitudeOver, bench, depthInto, herBody, plantBox, stand, walk, groundA
  * On the sphere a height is a distance from the planet's centre, not a
  * difference of world `y`: 55 m out a rise of 0.6 m along the up is 0.58 m of
  * `y`, and a step judged in the wrong one is one a child hops over a wall
- * for, or cannot walk up a kerb for. On the old engine this was the step's
- * reach being asked once, where a push began, and then carried by hand to
- * where the push put her (`stepReach.ts`'s `carryReference`). Her body has no
- * reach to carry: the controller steps along her own up wherever she is, so
- * what is asked now is the outcome, the one a child sees — **a kerb within her
+ * for, or cannot walk up a kerb for. Her body has no reach to carry from
+ * column to column: the controller steps along her own up wherever she is, so
+ * what is asked is the outcome, the one a child sees — **a kerb within her
  * step is one she walks up onto, at the middle of the park and at its rim, and
  * a wall well over it stops her.**
  *
@@ -77,7 +75,7 @@ describe('a step at the rim is a step', () => {
       const kerb = walkAtKerb(x, BUILDING_STEP_UP - UNDER);
       const wall = walkAtKerb(x, WALL);
       process.stderr.write(
-        `stepReachCarried: ${x} m out: kerb ${(BUILDING_STEP_UP - UNDER).toFixed(2)} m: ${kerb.altitude.toFixed(3)} m up, on it ${kerb.onKerb}, ` +
+        `stepAnywhere: ${x} m out: kerb ${(BUILDING_STEP_UP - UNDER).toFixed(2)} m: ${kerb.altitude.toFixed(3)} m up, on it ${kerb.onKerb}, ` +
           `${kerb.short.toFixed(2)} m past its face; wall ${WALL} m: ${wall.altitude.toFixed(3)} m up, ${wall.short.toFixed(2)} m short of its face, ` +
           `deepest into it ${wall.inside.toFixed(4)} m\n`,
       );

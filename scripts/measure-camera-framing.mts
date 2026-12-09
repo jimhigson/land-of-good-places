@@ -154,7 +154,7 @@ async function runwayFor(page: Page, sx: number, sy: number, length: number): Pr
     const n = Math.hypot(sx, sy);
     const dx = (r.x * sx + f.x * sy) / n;
     const dz = (r.z * sx + f.z * sy) / n;
-    const col = g.world.collision;
+    const col = g.world.physics;
     const clearRun = (x: number, z: number): boolean => {
       for (let s = 0; s <= length; s += 0.5) if (!col.isClearCircle(x + dx * s, z + dz * s, 1.2)) return false;
       return true;

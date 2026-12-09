@@ -40,7 +40,7 @@ import type { RouteScheduler } from '../../world/routeScheduler';
  * - the line goes round corners instead of cutting them, so it cannot clip
  *   through a wall or wade through the fountain;
  * - it goes up the stairs and the escalator, because the trail records the
- *   height the player's feet were at and `WalkSurfaces` snaps the follower to the
+ *   height the player's feet were at and the ground sampler (`groundNear`) snaps the follower to the
  *   same deck rather than to the grass twelve metres below;
  * - it forms up naturally from a standstill, because there is no trail to follow
  *   until the player walks.

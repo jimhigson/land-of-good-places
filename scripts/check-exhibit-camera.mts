@@ -76,7 +76,7 @@
 import './headless-canvas.mjs';
 import { Box3, BoxGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3, type Object3D } from 'three';
 import { quietly } from './park-harness.mts';
-import { CollisionWorld } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
 import type { InteriorControls } from '../src/world/building/Building.ts';
 import { ReptileHouse } from '../src/world/reptileHouse/ReptileHouse.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
@@ -129,7 +129,7 @@ const breakMode = process.env['EXHIBIT_CAMERA_BREAK'];
 // builds in a second rather than waiting on a park solve. The constructor is
 // the one `World` calls (forecourt mode: no plot), the controls run the iris's
 // midpoint at once as the harness's do.
-const collision = new CollisionWorld();
+const physics = new Physics();
 const camera = new IsoCamera();
 const controls: InteriorControls = {
   cancelWalk: () => {},
@@ -138,10 +138,10 @@ const controls: InteriorControls = {
   snapCamera: () => {},
   openShop: () => {},
 };
-const house = quietly(() => new ReptileHouse(collision, controls, null, { plot: null, anchorPlots: null, camera, nightFactor: () => 0 }));
+const house = quietly(() => new ReptileHouse(physics, controls, { plot: null, anchorPlots: null, camera, nightFactor: () => 0 }));
 const OX = REPTILE_HOUSE_ORIGIN_X;
 const OZ = REPTILE_HOUSE_ORIGIN_Z;
-const player = quietly(() => new Player(collision, camera, new Vector3(OX, 0, OZ + 10)));
+const player = quietly(() => new Player(physics, camera, new Vector3(OX, 0, OZ + 10)));
 house.attachPlayer(player);
 
 let moving = false;

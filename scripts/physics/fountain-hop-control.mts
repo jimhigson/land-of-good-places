@@ -19,7 +19,7 @@ physics.world.forEachCollider((c) => {
   }
 });
 physics.stepWorld();
-const clauses = measureFountainHop(park.world.fountain, park.world.collision, park.sample);
+const clauses = measureFountainHop(park.world.fountain, park.world.physics, park.sample);
 for (const { ok, what } of clauses) console.log(`${ok ? '  ok ' : 'FAIL '} ${what}`);
 const red = clauses.some((c) => !c.ok);
 console.log(`control: ${taken} basin/rim colliders taken out; measurement ${red ? 'went red, as it must' : 'STAYED GREEN — it cannot see the fountain'}`);

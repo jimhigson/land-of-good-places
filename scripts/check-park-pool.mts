@@ -36,9 +36,8 @@
  *
  * ## The ratchet stays ON, and that is not the obvious choice
  *
- * `check:park` takes `LGP_RATCHET=off`, under which only `route.unreachable`,
- * `route.crossesRail` and `boot.asserts` are hard and `poi.stranded` becomes
- * soft. That mode exists for `sweep-park-seeds.mts`, which is *hunting* for new
+ * `check:park` takes `LGP_RATCHET=off`, under which only `route.unreachable`
+ * and `route.crossesRail` are hard and `poi.stranded` becomes soft. That mode exists for `sweep-park-seeds.mts`, which is *hunting* for new
  * seeds and must not reject a candidate over drift tuned to a different park.
  *
  * **This is not a hunt. These sixteen are parks a child is given**, so they are

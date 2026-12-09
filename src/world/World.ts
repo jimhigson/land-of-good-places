@@ -255,9 +255,9 @@ export class World implements GameSystem {
     // Owned, so a measure can ask what a solid is (`Physics.ownedBy`).
     this.building = this.physics.ownedBy('castle', () => new Building(this.physics, this.anchorPlots, interiorControls, camera));
     // The Land Hotel (issue #236): a crystal tower near the castle whose door
-    // leads to rooms that are each their own space. Shares the building's
-    // WalkSurfaces sampler — its floor plates and mattress tops are ordinary
-    // static platforms to it.
+    // leads to rooms that are each their own space. It declares its stair's
+    // way between levels to the building's `LevelConnectors`; its floor plates
+    // and mattress tops are ordinary solids in the physics world.
     // The camera sizes the receptionist's speech bubble on screen; the clock is
     // read as a closure because `dayNight` is built further down this
     // constructor and a time read eagerly here would be dawn for ever.

@@ -7,8 +7,8 @@
  * check that walks a child walks this one, so a check cannot be green about a
  * copy while `Player.ts` is wrong.
  *
- * What it needs is small: a `CollisionWorld` (its `physics` is the world her
- * body lives in — bare is fine, she stands on the terrain), an `IsoCamera` for
+ * What it needs is small: a `Physics` (the world her body lives in — bare is
+ * fine, she stands on the terrain), an `IsoCamera` for
  * the stick's basis, and an input with nothing behind it. The camera is never
  * updated, so its basis is the one it was built with; the stick is solved
  * against that basis every frame, so a world direction asked for is the
@@ -16,7 +16,7 @@
  */
 import './headless-canvas.mjs';
 import { Vector3 } from 'three';
-import type { CollisionWorld } from '../src/world/Collision.ts';
+import type { Physics } from '../src/physics/Physics.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { Player } from '../src/entities/Player.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
@@ -38,7 +38,7 @@ export class RealPlayer {
   readonly player: Player;
   readonly insides: PlayerInsides;
   private readonly camera: IsoCamera;
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
   private readonly input = {
     moveX: 0,
     moveY: 0,
@@ -58,8 +58,8 @@ export class RealPlayer {
   private elapsed = 0;
   private frame = 0;
 
-  constructor(collision: CollisionWorld, x: number, z: number) {
-    this.collision = collision;
+  constructor(physics: Physics, x: number, z: number) {
+    this.physics = physics;
     this.camera = new IsoCamera();
     const right = this.camera.right;
     const forward = this.camera.forward;
@@ -67,7 +67,7 @@ export class RealPlayer {
     if (Math.abs(right.y) > 1e-9 || Math.abs(forward.y) > 1e-9) {
       throw new Error(`realPlayer: the headless camera's basis is not level (right.y ${right.y}, forward.y ${forward.y})`);
     }
-    this.player = new Player(collision, this.camera, new Vector3(x, 0, z));
+    this.player = new Player(physics, this.camera, new Vector3(x, 0, z));
     this.insides = this.player as unknown as PlayerInsides;
   }
 
@@ -78,7 +78,7 @@ export class RealPlayer {
   /** Stands her at `(x, y, z)` and lets the world see her there before the next frame. */
   teleportTo(x: number, y: number, z: number, facing = 0): void {
     this.player.teleportTo(x, y, z, facing);
-    this.collision.physics.step(0);
+    this.physics.step(0);
   }
 
   /**
@@ -115,14 +115,13 @@ export class RealPlayer {
       cameraForward: this.camera.forward,
       frame: this.frame,
     } as never);
-    this.collision.physics.step(dt);
+    this.physics.step(dt);
   }
 }
 
 /**
  * **The planet's ground, for a world built without a park** — a bare
- * `CollisionWorld`'s physics holds nothing at all, so a child stood on one
- * falls for ever. This lays the terrain (`terrainHeight`, the surface the
+ * `Physics` holds nothing at all, so a child stood on one falls for ever. This lays the terrain (`terrainHeight`, the surface the
  * park's own drawn ground is built from) as one triangle mesh over the
  * rectangle asked for, `step` metres a cell, named `ground` as the park's is.
  *
@@ -130,14 +129,13 @@ export class RealPlayer {
  * 400 m square at half a metre is over a million of them.
  */
 export function layTerrainGround(
-  collision: CollisionWorld,
+  physics: Physics,
   minX: number,
   maxX: number,
   minZ: number,
   maxZ: number,
   step = 0.5,
 ): void {
-  const physics = collision.physics;
   const nx = Math.max(1, Math.ceil((maxX - minX) / step));
   const nz = Math.max(1, Math.ceil((maxZ - minZ) / step));
   const vertices = new Float32Array((nx + 1) * (nz + 1) * 3);

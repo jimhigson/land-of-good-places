@@ -1152,7 +1152,7 @@ export class LibraryOwl {
    * touch anybody?** — the child, her pets, the library's children
    * ({@link OwlBystanders}), each an upright cylinder: in plan, closer to her
    * shape than their radius (the shape's box in her own frame, its rounding
-   * round it — `CollisionWorld`'s own box), and their heights — with
+   * round it), and their heights — with
    * {@link OWL_HEADROOM} over their heads — overlapping hers. The one question
    * that keeps her from ever being drawn inside somebody, asked before every
    * step she takes.

@@ -194,7 +194,7 @@ export interface StairArc {
  *
  * ## Why the landing may overhang now (the law changed)
  *
- * This used to be a solid mass, and the doc here said why: `CollisionWorld`
+ * This used to be a solid mass, and the doc here said why: collision
  * was height-agnostic, so the balustrade holding a child on the deck was the
  * same collider that invisibly walled off the floor beneath it. The imperial
  * composition's entire point is the see-through arch, so the law grew a third
@@ -639,7 +639,7 @@ export interface HotelRoom {
    * When true, the **south and east** walls build at the full room
    * {@link wallHeight} like every other wall, but render invisible —
    * `mesh.visible = false`, not a fade or a transparency — while their
-   * collision (`CollisionWorld.addWall`) stays exactly as solid as any other
+   * collision stays exactly as solid as any other
    * wall. Defaults to false: an ordinary room draws all four walls the same.
    *
    * The camera sits at focus + (+X, +Y, +Z) at a fixed 38° pitch — see
@@ -1160,7 +1160,7 @@ const STAIR_ARC_Z = -2.5 - LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT;
  * march's own `CROSSING_APPROACH` (1.0 m) before the wall even starts, so a
  * body approaching the inner stair-clearance door from the foyer collided
  * with the balustrade before it ever reached the doorway. Measured directly
- * against the built `CollisionWorld` (not the rule that placed it): the old
+ * against the built physics world (not the rule that placed it): the old
  * base (2.0) left every bearing on both stair-clearance doors blocked; 4.0
  * already cleared every bearing with margin; 5.0 was chosen for headroom
  * beyond that minimum, still gives the hall a full `RECEPTION_ROOM_DEPTH`
@@ -1544,14 +1544,14 @@ export const BREAKFAST: HotelRoom = {
   // A further 0.6 m south (PR #281 review, 18 Aug 2026): the bathroom's own
   // NW corner — where `partitions[0]`'s west wall meets `partitions[1]`'s
   // north wall — sat only 0.226 m from table b1-d's own chair (local 8.49,
-  // 5.60; a real 0.324 m disc-into-wall overlap, since `CollisionWorld`
-  // clamps a wall's closest point to its segment, so the corner is a capsule
-  // cap, not just two flat faces). The whole bathroom sub-room (both
+  // 5.60; a real 0.324 m disc-into-wall overlap, measured against the wall's
+  // collision as it was then, whose corner was a capsule cap, not just two
+  // flat faces). The whole bathroom sub-room (both
   // partitions, the door, `buildBathroomFixtures`' rect query and every
   // fixture coordinate in `dressBreakfast`) is translated south by the same
   // 0.6 m together, so its own internal layout — door position, fixture
   // spacing, rug sizing — is unchanged; only its distance from the chair
-  // moves. Verified against the real `CollisionWorld` — see
+  // moves. Verified against the real collision — see
   // `check-hotel.mts`'s furniture-vs-wall probe.
   halfZ: 11.9,
   wallHeight: 3.0,
@@ -2171,7 +2171,7 @@ export const OCEAN_FLOOR: HotelRoom = {
   // `gaps.west` z ±1.6, by a clean 0.4 m rather than sitting flush on its
   // very edge the way the old two-wall nook silently did —
   // `buildBathroomWall` built its own collider straight into the
-  // `CollisionWorld` and was never checked against the lift gap at all)
+  // collision world and was never checked against the lift gap at all)
   // closed on the east (open) side by a third partition carrying the door.
   // The south wall sits at z = 6.8, not the old nook's 5.6 — `check:hotel`
   // and `check:tap-spacing` between them ruled out every position for the

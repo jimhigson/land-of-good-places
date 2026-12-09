@@ -320,7 +320,7 @@ export function cruiserStrikes(
    * direction to be wrong.
    */
   const stepCount = Math.ceil(route.length / RAY_STEP) + 1;
-  const stepReach = Math.hypot(CART_ENVELOPE.halfWidth, Math.max(CART_ENVELOPE.above, CART_ENVELOPE.below)) + RAY_STEP * 2 + 1;
+  const probeReach = Math.hypot(CART_ENVELOPE.halfWidth, Math.max(CART_ENVELOPE.above, CART_ENVELOPE.below)) + RAY_STEP * 2 + 1;
   const stepPoints: Vector3[] = [];
   for (let i = 0; i < stepCount; i += 1) {
     stepPoints.push(drawnLoop.pointAt((i * RAY_STEP) % route.length, new Vector3()));
@@ -329,7 +329,7 @@ export function cruiserStrikes(
   for (const object of targets) {
     for (const box of worldBoxes(object)) {
       for (let i = 0; i < stepCount; i += 1) {
-        if (box.distanceToPoint(stepPoints[i]!) > stepReach) continue;
+        if (box.distanceToPoint(stepPoints[i]!) > probeReach) continue;
         const cell = nearbyTargets[i]!;
         if (cell[cell.length - 1] !== object) cell.push(object);
       }

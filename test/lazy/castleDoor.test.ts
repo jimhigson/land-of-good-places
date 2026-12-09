@@ -85,7 +85,7 @@ describe("the castle's front door, with nothing provided up front", () => {
     await import('../../procgen/install.ts');
     const { Vector3: Vector3Class } = await import('three');
     const { CASTLE_INTERIOR } = await import('../../src/world/interiors');
-    const { CollisionWorld } = await import('../../src/world/Collision');
+    const { Physics } = await import('../../src/physics/Physics');
     const { AnchorPlots } = await import('../../src/world/AnchorPlots');
     const { IsoCamera } = await import('../../src/core/IsoCamera');
     const { Player } = await import('../../src/entities/Player');
@@ -104,14 +104,14 @@ describe("the castle's front door, with nothing provided up front", () => {
       snapCamera: () => {},
       openShop: () => {},
     };
-    const collision = new CollisionWorld();
+    const physics = new Physics();
     const camera = new IsoCamera();
-    const building = collision.ownedBy('castle', () => new Building(collision, new AnchorPlots(collision), controls, camera));
+    const building = physics.ownedBy('castle', () => new Building(physics, new AnchorPlots(physics), controls, camera));
     expect(building.furnished, 'a castle whose chunk is not here builds no interior at construction').toBe(false);
 
     const band = castleEntranceBand();
     const at: Vector3 = new Vector3Class(band.centreX, band.y, band.centreZ);
-    const player = new Player(collision, camera, at);
+    const player = new Player(physics, camera, at);
     building.attachPlayer(player);
     let elapsed = 0;
     const frame = (dt: number): void => {
@@ -153,7 +153,6 @@ describe("the castle's front door, with nothing provided up front", () => {
     // Counted in the physics world (#891), every solid registered so far built
     // first: the castle's solids are its drawings, and a pending one is solid
     // to the first thing that asks.
-    const physics = collision.physics;
     const solidsNow = (): number => {
       physics.flush();
       return physics.colliderCount;

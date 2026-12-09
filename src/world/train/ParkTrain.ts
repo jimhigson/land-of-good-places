@@ -55,23 +55,19 @@ import { setTrainService, type TrainPassenger, type TrainService, type TrainStop
  *
  * ### Riding is a seat-lock, not a moving floor
  *
- * The game *does* support moving platforms — `WalkSurfaces` asks every
- * registered platform where its surface is, every frame, which is how the lift
- * carries you (ARCHITECTURE.md). The carriages register as
- * platforms too, so standing on a stopped train is solid ground and nobody
- * falls through the floor.
+ * The carriages are solid bodies in the physics world (`movingSolid`, posed
+ * from each drawn carriage every frame), so standing on a stopped train is
+ * solid ground and nobody falls through the floor.
  *
- * But a platform only carries you *vertically*. There is no horizontal carry in
- * this engine — `Player.nudge` exists for the escalators and shoves you a fixed
- * direction — and a train doing 4 m/s round a 3-metre-radius bend would slide a
- * standing child off the back on every corner. So boarding hands the character
- * to the ride the same way the slide does: `beginRide`, a `setRidePose` every
- * frame, `endRide` when you get off. Input, collision and gravity all stop
- * applying, the camera follows as normal, and the ride cannot drop you.
+ * But a train doing 4 m/s round a 3-metre-radius bend would throw a standing
+ * child off the back on every corner. So boarding hands the character to the
+ * ride the same way the slide does: `beginRide`, a `setRidePose` every frame,
+ * `endRide` when you get off. Input, collision and gravity all stop applying,
+ * the camera follows as normal, and the ride cannot drop you.
  *
  * The children are carried the other way round, because a driver has no
  * business owning a position: `ParkTrain` writes a rider's x and z before
- * `NpcSystem` runs, and the carriage-as-moving-platform supplies the y.
+ * `NpcSystem` runs, and the seat supplies the y.
  *
  * Their own movement code then stands down for the frame — `setCarriedPose`,
  * the crowd's counterpart to `Player.setRidePose`. It used to *run* instead,

@@ -101,7 +101,7 @@ export class RadialRamp {
   /**
    * Builds the slab (two, round a hole) into the physics world as triangle
    * meshes; its colliders. Takes the physics world itself, or anything that
-   * holds one (the park's `CollisionWorld`, while it is still the host).
+   * holds one (the park's `World`).
    */
   build(host: Physics | { readonly physics: Physics }, what = 'ramp'): Collider[] {
     const physics = 'physics' in host ? host.physics : host;
