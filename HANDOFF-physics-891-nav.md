@@ -212,3 +212,11 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
 - build G 17:5x: `LGP_LANES=2 LGP_SEEDS=15,6,7,8,2,4,10,12,9,13 pnpm run build:parks -- --force`, PID 53348,
   source 2ab559bd328d, log scratchpad/buildG.log. Do not edit src/scripts/test/procgen during it.
   After: commit parks/ alone; validate:parks --fresh (all 16 incl 0,1,3,5,11,14); test:procgen --maxWorkers=2.
+- Coordinator: same restarts give the same verdicts pre/post switch (plans byte-identical: 2 r3, 6 r1;
+  logs 9/11/13). F's 5% was selection (hardest seeds). Coplanar/detour long-standing -> (2)(3) DROPPED as
+  out of scope. Findings for later: coplanar repeat kinds are 2-10 mm stand-offs (kerb|surface, boundary
+  blocks|rail fence, terrain|wooden wall/stall/stone wall/plinth); the camera planner occludes against the
+  chute only, so the slide judge could ask it at plan time (refusal -> rung-1 re-salt). No code written;
+  physics-891-gen worktree removed.
+- Remaining: let G finish; commit parks/ alone; validate:parks --fresh all 16; test:procgen --maxWorkers=2;
+  merge origin/feat/physics-891; report.
