@@ -674,16 +674,19 @@ export class CharacterBody {
   }
 
   /**
-   * Is she wedged — held up from below by things on opposite sides of her
-   * (straddling a gap between two tops), so that nothing lets her down? Held
-   * by one edge, everything holding her leans the same way, and she slides
-   * off that way. Asked of what touches her within a few skins.
+   * Is she wedged — held up from below, with something on the other side of
+   * her stopping her sliding off it (straddling a gap between two tops, or an
+   * edge beside a wall), so that nothing lets her down? Held by one edge
+   * alone, everything touching her leans the same way, and she slides off
+   * that way. Asked of what touches her within a few skins; a ceiling is not
+   * asked.
    */
   private wedged(up: Vector3): boolean {
     let sx = 0;
     let sy = 0;
     let sz = 0;
     let total = 0;
+    let held = false;
     this.physics.world.intersectionsWithShape(
       this.centre,
       this.rotation,
@@ -696,7 +699,8 @@ export class CharacterBody {
         const ny = -contact.normal1.y;
         const nz = -contact.normal1.z;
         const lean = nx * up.x + ny * up.y + nz * up.z;
-        if (lean <= HELD_UP) return true;
+        if (lean < -HELD_UP) return true;
+        if (lean > HELD_UP) held = true;
         const fx = nx - up.x * lean;
         const fy = ny - up.y * lean;
         const fz = nz - up.z * lean;
@@ -710,7 +714,7 @@ export class CharacterBody {
       undefined,
       this.collider,
     );
-    return total > 1e-3 && Math.hypot(sx, sy, sz) < 0.5 * total;
+    return held && total > 1e-3 && Math.hypot(sx, sy, sz) < 0.5 * total;
   }
 
   /**

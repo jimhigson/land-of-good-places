@@ -7,6 +7,8 @@
  *
  * - **Straddling a gap** between two tops (0.2-0.8 m wide, 0.5 and 1.0 m
  *   tall), dropped onto its middle: she must walk out, and must jump out.
+ * - **Between an edge and a wall** (a 1.0 m top, a 3 m wall 0.3-0.9 m beyond
+ *   its edge), dropped in: on her feet within 3 s.
  * - **Off a lip** (a floor slab's end over a 3 m drop), let go with her middle
  *   0.1, 0.3, 0.45 m past it: within 3 s she is on her feet (on the slab, or
  *   on the floor below), never still held up in the air.
@@ -17,9 +19,12 @@
  * Run: `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs
  * scripts/physics/edge-landing.mts [--control]`. Exits 1 when wrong.
  *
- * **9 Dec, measured** (df6a2b89): 8 of 8 gaps walked and jumped out of; 9 of 9
- * lips on her feet within 3 s (with her middle 0.3 m past a lip she slides off
- * slowly: 1.8-2.8 s); control: stuck in the well. With edges counted
+ * **9 Dec, measured**: 8 of 8 gaps walked and jumped out of; 3 of 3 edge-and-
+ * wall slots on her feet in 0.25 s; 9 of 9 lips on her feet within 3 s (with
+ * her middle 0.3 m past a lip she slides off slowly: 1.8-2.8 s); control:
+ * stuck in the well. On df6a2b89 (a wall not counted against sliding off) the
+ * 0.9 m slot held her at 0.95 m, off her feet, for good — check:hotel probe
+ * 33 found that trap in the garden, corridor and suite. With edges counted
  * as ground from the air and no wedge rule, 5 of the 8 gaps held her where she
  * could neither walk nor jump.
  */
@@ -86,6 +91,30 @@ for (const gap of [0.2, 0.4, 0.6, 0.8]) {
     if (!ok) wrong += 1;
     console.log(`  straddling a ${gap} m gap between ${h} m tops: walked out ${r.walked}, jumped out ${r.jumped}${ok ? '' : '  WRONG'}`);
   }
+}
+
+// Between an edge and a wall: a 1.0 m top, a 3 m wall `gap` beyond its edge,
+// her dropped into the slot between with her middle over the gap.
+for (const gap of [0.3, 0.6, 0.9]) {
+  const physics = new Physics();
+  const R = physics.R;
+  physics.addStatic(R.ColliderDesc.cuboid(30, 0.5, 30).setTranslation(0, -0.5, 0), 'floor');
+  physics.addStatic(R.ColliderDesc.cuboid(1, 0.5, 2).setTranslation(-1, 0.5, 0), 'top');
+  physics.addStatic(R.ColliderDesc.cuboid(0.2, 1.5, 2).setTranslation(gap + 0.2, 1.5, 0), 'wall');
+  physics.flush();
+  const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'her');
+  body.place(gap / 2, 1.6, 0);
+  body.vUp = 0;
+  let at = -1;
+  for (let f = 0; f < 180 && at < 0; f += 1) {
+    body.velocity.set(0, 0, 0);
+    body.move(DT);
+    physics.step(DT);
+    if (body.grounded) at = f;
+  }
+  if (at < 0) wrong += 1;
+  console.log(`  dropped between a 1.0 m top's edge and a wall ${gap} m beyond it: ${at < 0 ? `still held up in the air after 3 s at y ${body.feet.y.toFixed(2)}  WRONG` : `on her feet after ${(at * DT).toFixed(2)} s, at y ${body.feet.y.toFixed(2)}`}`);
+  body.dispose();
 }
 
 // Off a lip: a slab ending at z = 0, a floor 3 m under it beyond.
