@@ -222,13 +222,21 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   /** Can the lattice route a child from the entrance to (x, z)? */
   const reachScratch = new Float64Array(MAX_ROUTE_WAYPOINTS * 2);
   function walkReachable(x: number, z: number): boolean {
+    // The level she would stand on there is `isStandable`'s: `floorUnderfoot`.
+    // Not `park.sample`, which answers with the highest surface within reach —
+    // at the edge of a railway bridge, the deck. Seed 0's (-74.7, -14.7) is
+    // track bed at -13.55 m beside a deck at -8.82: `isStandable` stood her on
+    // the bed, this asked whether the deck was reached, and a route that
+    // stopped on the deck a metre away answered for the track (`rail.walkable`
+    // 1, after the deck became a solid). One question, one owner.
+    const level = floorUnderfoot(world, x, z) ?? terrainHeight(x, z);
     const count = navGrid.findRoute(
       ENTRANCE_X,
       ENTRANCE_Z,
       park.sample(ENTRANCE_X, ENTRANCE_Z, 0),
       x,
       z,
-      park.sample(x, z, 0),
+      level,
       reachScratch,
     );
     if (count === 0) return false;
@@ -240,7 +248,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     // has not walked anybody onto the track four metres below: since the
     // tunnel was modelled (PR #722) the line under each deck's edge is open
     // ground, and an end over it on the deck read as the track reached.
-    if (Math.abs(navGrid.lastRouteEndY - park.sample(x, z, 0)) > BUILDING_STEP_UP) return false;
+    if (Math.abs(navGrid.lastRouteEndY - level) > BUILDING_STEP_UP) return false;
     return Math.hypot(endX - x, endZ - z) < 1.5;
   }
 
