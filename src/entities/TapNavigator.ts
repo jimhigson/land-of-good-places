@@ -42,9 +42,11 @@ import { DASH_RECOVER_SECONDS, dashBoost, dashBoostNow, dashSubsteps } from './t
  *   smooths down to a single waypoint — the tapped spot — so the walk is the
  *   same straight line, at the same speed, with the same easing into the
  *   marker, that it has always been.
- * - **A wall she can hop is not something to walk round.** The lattice leaves
- *   those out, so the route goes over them and `Player`'s auto-hop fires when
- *   she gets there, exactly as it does under a thumb.
+ * - **A route only goes where her feet walk** (#891). The lattice is the
+ *   physics world's floors joined within a step, so a wall she could jump is
+ *   still a wall to a route: a tap on the fountain's water brings her to the
+ *   plaza at its rim, and the jump in is hers (measured on seed 5: 0 of 24
+ *   bearings of the water reached, 24 of 24 of the plaza round it).
  * - **A route is planned once, per tap.** Following it costs one more distance
  *   check per frame than seeking did, and allocates nothing.
  * - **She sets off the moment she is asked, before the route is found.** A far
