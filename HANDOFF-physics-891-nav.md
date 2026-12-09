@@ -136,3 +136,7 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   frame 0.364%; refuses 18% of passing frames. Old placer, gate fails seeds 1 b1 (.39%) and 9 b1 (.36%): rule .30/.14.
 - NEXT: dense gate (SLIDE_RIDER_EVERY=5) seeds 15 (rule admits) and 12 (rule rejects) -> scratchpad/gate-dense-*.log;
   then (3) LGP_LANES=2 pnpm run build:parks (two heavy max), commit parks/ alone, validate:parks --fresh, test:procgen.
+- (3) RUNNING 09:39: run A `LGP_LANES=1 LGP_SEEDS=0,1,2,4,5,6,7 pnpm run build:parks -- --force` -> scratchpad/buildA.log.
+  Plan: run B = 8,9,10,11,12,13,15 (one lane) once the dense gate frees its slot; then validate 3 and 14.
+  Old accepted restarts (canonical = lowest accepted): 0:r3 1:r5 2:r3 3:r0 4:r3 5:r20 6:r1 7:r1 8:r1 9:r8 10:r4
+  11:r44 12:r5 13:r16 14:r4 15:r0. seed 0 r0/r2 "rejected by build" were rejected the same way before (normal).
