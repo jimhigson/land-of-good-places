@@ -543,14 +543,38 @@ export class Physics {
    * itself. Sensors (triggers) are never in the way.
    */
   standsClear(shape: BodyShape, x: number, y: number, z: number, asking: Asking = {}): boolean {
+    return this.clearAt(shape, x, y, z, asking, false);
+  }
+
+  /**
+   * {@link standsClear}, and with `measured`, every solid the overlap test
+   * names asked its true distance: only nearer than the clear capsule is in
+   * the way (a solid named with nothing of it within two skins — her body
+   * wholly inside it — still is).
+   *
+   * **For a body just let down** ({@link fitsAt}). The drop leaves it a skin
+   * off what it lands on, a tenth of a skin outside the clear capsule, and
+   * Rapier's yes/no overlap of a capsule with a mesh is not exact to that
+   * millimetre: at the foot of seed 5's bridge ramp a body let down 10.0 mm
+   * off the bridge's mesh overlapped it at 9.0 mm and not at 9.5 mm, and only
+   * in some processes, so the same point was standable in one run and not in
+   * the next (#891). The drop measured the distance; so must the question
+   * about where it left the body.
+   */
+  private clearAt(shape: BodyShape, x: number, y: number, z: number, asking: Asking, measured: boolean): boolean {
     this.flush();
     this.standAt(shape, x, y, z);
+    const body = this.bodyOf(shape);
     let clear = true;
     this.world.intersectionsWithShape(
       _askFrom,
       _askTurn,
-      this.bodyOf(shape).clear,
-      () => {
+      body.clear,
+      (collider) => {
+        if (measured) {
+          const contact = collider.contactShape(body.capsule, _askFrom, _askTurn, 2 * SKIN);
+          if (contact !== null && contact.distance >= SKIN * CLEAR_OF_SKIN) return true;
+        }
         clear = false;
         return false;
       },
@@ -622,7 +646,7 @@ export class Physics {
     const up = upFor(x, y, z, new Vector3());
     const step = BUILDING_STEP_UP;
     const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, asking);
-    if (floor === null || !this.standsClear(shape, floor.x, floor.y, floor.z, asking)) return null;
+    if (floor === null || !this.clearAt(shape, floor.x, floor.y, floor.z, asking, true)) return null;
     return floor;
   }
 
