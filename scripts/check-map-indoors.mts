@@ -140,7 +140,6 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
-import { groundNear } from '../src/world/building/ground.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE } from '../src/world/spaces.ts';
 import { HOTEL_ORIGIN_X, PLAYER_RADIUS } from '../src/core/constants.ts';
@@ -821,7 +820,9 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         // this point: then she may be walked to its stand spot, by the door.
         // Either way she ends at the building's door; an attraction anywhere
         // else (behind the building, under the tip of its picture) is not it.
-        const attraction = g.attractionNear(p.x, groundNear(g.world.physics, p.x, p.z, g.player.position.y), p.z) !== null;
+        // The ground there from her own sampler, in the page: this ran `groundNear` — a node-side import — inside
+        // `page.evaluate`, a ReferenceError in the browser that failed every park tap (9 Dec 2026, seed 5: 3 problems).
+        const attraction = g.attractionNear(p.x, g.player.groundSampler(p.x, p.z, g.player.position.y), p.z) !== null;
         g.parkMap.openMap();
         const tap = w.__tapPoint(p);
         const target = g.tapNavigator.target;
