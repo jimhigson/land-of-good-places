@@ -130,6 +130,11 @@ export const SKIN = 0.01;
  * and a body a whole skin fatter would touch it.
  */
 const CLEAR_OF_SKIN = 0.9;
+/**
+ * How far up from where it was let down a body is asked whether it fits,
+ * metres: half a skin. See `fitsAt` for the measurement.
+ */
+const FIT_PLAY = SKIN / 2;
 // flat-ok: a capsule's own axis in its own frame — Rapier's capsules stand along local +Y, and are turned onto up.
 const _Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _askUp = /* @__PURE__ */ new Vector3();
@@ -559,7 +564,9 @@ export class Physics {
    * off the bridge's mesh overlapped it at 9.0 mm and not at 9.5 mm, and only
    * in some processes, so the same point was standable in one run and not in
    * the next (#891). The drop measured the distance; so must the question
-   * about where it left the body.
+   * about where it left the body. Measuring was not enough on its own — the
+   * drop's own resting distance wanders by more than that tenth of a skin —
+   * which is why `fitsAt` also asks from half a skin higher.
    */
   private clearAt(shape: BodyShape, x: number, y: number, z: number, asking: Asking, measured: boolean): boolean {
     this.flush();
@@ -641,12 +648,29 @@ export class Physics {
     return null;
   }
 
-  /** The floor under `(x, z)` within a step of `y`, if a body of `shape` fits standing on it. */
+  /**
+   * The floor under `(x, z)` within a step of `y`, if a body of `shape` fits standing on it.
+   *
+   * **Asked {@link FIT_PLAY} up from where the drop left it, not there.** The
+   * drop leaves the body a skin off its floor only to within Rapier's own
+   * precision: let down at 5157 points of seed 2's park it came to rest 8.6 to
+   * 10.8 mm off, and "clear by {@link CLEAR_OF_SKIN} of a skin" (9 mm) was
+   * then deciding, by that noise, whether the floor it had just been stood on
+   * was in its way — one point refused by its own floor, two whose answer
+   * flipped 0.2 mm either side, a Rail Race rival "not on clear ground" on
+   * seed 2 and the foot of seed 5's bridge ramp in some runs and not others
+   * (#891). Half a skin up, the floor is ~4 mm clear of the question on every
+   * slope she can stand on, so nothing ties on it; walls beside her are
+   * asked exactly as before. The floor returned is still the one she lands on.
+   */
   private fitsAt(shape: BodyShape, x: number, y: number, z: number, asking: Asking): { x: number; y: number; z: number } | null {
     const up = upFor(x, y, z, new Vector3());
     const step = BUILDING_STEP_UP;
     const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, asking);
-    if (floor === null || !this.clearAt(shape, floor.x, floor.y, floor.z, asking, true)) return null;
+    if (floor === null) return null;
+    upFor(floor.x, floor.y, floor.z, up);
+    const asked = { x: floor.x + up.x * FIT_PLAY, y: floor.y + up.y * FIT_PLAY, z: floor.z + up.z * FIT_PLAY };
+    if (!this.clearAt(shape, asked.x, asked.y, asked.z, asking, true)) return null;
     return floor;
   }
 
