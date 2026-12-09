@@ -42,6 +42,7 @@
  * LIBRARY_CHECK_MUTATE=nav-whole-rebuilds pnpm run check:library  # every collider change rebuilds the lattice whole (before step 1 of the 120 fps plan): NAV REBUILDS must go red
  * LIBRARY_CHECK_MUTATE=nav-short-patch pnpm run check:library     # patches cut to the change's bare footprint: NAV REBUILDS' whole-vs-patched proof must go red
  * LIBRARY_CHECK_MUTATE=story-stage-as-it-was pnpm run check:library  # the stand-ins as they happened to be (before 26 Oct): STORY CAMERA's "the same stage at every sit" must go red
+ * LIBRARY_CHECK_MUTATE=no-step-aside pnpm run check:library      # her pets never step aside for a child (before #891's crowd rule): "every child sat" must go red, Juno and Lark NEVER
  * ```
  *
  * `LIBRARY_CHECK_MUTATE` is the one allow-list of this check's own mutations
@@ -258,6 +259,7 @@ import {
 } from '../src/world/library/LibraryOwl.ts';
 import { GATHER_TIMEOUT, STORY_EVERY, STORY_FIRST_AFTER, STORY_LISTENER_SECRET_ID, STORY_SIT_SECONDS, StoryTime, type StoryPhase } from '../src/world/library/storyTime.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
+import { STEP_ASIDE } from '../src/entities/parade/ParadeMember.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { playBoundsAt } from '../src/world/spaceBounds.ts';
@@ -442,6 +444,7 @@ const MUTATIONS = [
   'nav-whole-rebuilds',
   'nav-short-patch',
   'chair-mesh-slips',
+  'no-step-aside',
 ] as const;
 type Mutation = Exclude<(typeof MUTATIONS)[number], ''>;
 const MUTATE = process.env['LIBRARY_CHECK_MUTATE'] ?? '';
@@ -5342,6 +5345,10 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   // NAV REBUILDS (docs/perf/FRAME-DROPS-2026-11.md, step 1): every lattice
   // in the game is counted from here to the end of the story, and every patch
   // is proved against a whole rebuild laid beside it.
+  if (mutating('no-step-aside')) {
+    STEP_ASIDE.enabled = false;
+    note('COMPANIONS NEVER STEP ASIDE on purpose (before the crowd rule) — "every child sat" must go red: her pets stand in the central aisle');
+  }
   if (mutating('nav-whole-rebuilds')) {
     NAV_GRID_BUILDS.patching = false;
     note('PATCHING TURNED OFF on purpose (every collider change rebuilds whole, as before step 1) — NAV REBUILDS must go red');

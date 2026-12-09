@@ -867,7 +867,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       else if (member.waiting) this.aimAtLine(member);
       else this.aimAt(member, dt);
       // Out of anybody's way first: where it stands aside is where it aims.
-      member.stepAside(dt);
+      member.stepAside(dt, this.offLimits);
       member.update(dt, elapsed);
     }
 

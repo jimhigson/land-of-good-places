@@ -62,6 +62,14 @@ const POP_SECONDS = 0.34;
 const ROOM_ASK_SECONDS = 0.25;
 /** How long a companion that stepped aside keeps out of the way after the walker it held up was last held, seconds. */
 const ASIDE_SECONDS = 1.2;
+/** The most a spot to step aside to may be above or below its own feet, metres: the same floor, a slope, never a drop or a seat. */
+const ASIDE_STEP = 0.3;
+/**
+ * The crowd rule's one switch, for a check to turn it off and watch the
+ * story go red (`LIBRARY_CHECK_MUTATE=no-step-aside`): a companion never
+ * steps aside, as before #891. Never turned off in the game.
+ */
+export const STEP_ASIDE = { enabled: true };
 /** How far clear of a held-up walker's way it steps, past both their widths, metres. */
 const ASIDE_SLACK = 0.15;
 /** In someone's way with nowhere to step aside to for this long, it hops into her backpack, seconds. */
@@ -661,16 +669,16 @@ export class ParadeMember {
    * Called after its place in the line is aimed: while it stands aside, that
    * is where it aims instead.
    */
-  stepAside(dt: number): void {
+  stepAside(dt: number, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null = null): void {
     const body = this.body;
-    if (!body?.enabled || !this.placedYet || this.waitingForRoom || this.flying || this.leaving || this.riding) {
+    if (!STEP_ASIDE.enabled || !body?.enabled || !this.placedYet || this.waitingForRoom || this.flying || this.leaving || this.riding) {
       this.asideFor = 0;
       this.noRoomFor = 0;
       return;
     }
     const walker = body.physics.heldUpBy(body.body.collider);
     if (walker) {
-      if (this.findAside(body, walker, 1) || this.findAside(body, walker, -1)) {
+      if (this.findAside(body, walker, 1, keepOff) || this.findAside(body, walker, -1, keepOff)) {
         this.asideFor = ASIDE_SECONDS;
         this.noRoomFor = 0;
       } else {
@@ -693,7 +701,7 @@ export class ParadeMember {
    * A spot off `walker`'s way on `preferred`'s side of it (+1 the side it is
    * on, −1 the other) where its body stands clear: into {@link aside}.
    */
-  private findAside(body: CrowdBody, walker: HeldUp, preferred: 1 | -1): boolean {
+  private findAside(body: CrowdBody, walker: HeldUp, preferred: 1 | -1, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null): boolean {
     const me = body.feet;
     const rx = me.x - walker.x;
     const rz = me.z - walker.z;
@@ -707,8 +715,13 @@ export class ParadeMember {
     const ahead = Math.max(0, rx * dx + rz * dz);
     const x = walker.x + dx * ahead - dz * side * clear;
     const z = walker.z + dz * ahead + dx * side * clear;
-    const feet = body.body.floorBelow(x, me.y + body.body.shape.radius, z, body.body.shape.radius * 2 + 0.5);
-    if (!feet || !body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
+    // On its own floor (never off an edge or up onto the furniture), off
+    // anywhere her line may not stand (the railway: `Parade.keepOff`), and
+    // clear of every solid.
+    const feet = body.body.floorBelow(x, me.y + ASIDE_STEP, z, 2 * ASIDE_STEP);
+    if (!feet || Math.abs(feet.y - me.y) > ASIDE_STEP) return false;
+    if (keepOff?.(feet.x, feet.y, feet.z, body.body.shape.radius)) return false;
+    if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
     this.aside.set(feet.x, feet.y, feet.z);
     return true;
   }

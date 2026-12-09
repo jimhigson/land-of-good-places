@@ -127,3 +127,22 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
 - check:doorframes exit 0; shove bench 0/2520; solids core hotel+castle same
   8 reds as before (sofa numbers back to original: 4 stopped / 7 two answers,
   arms reverted).
+
+## Round 3 (coordinator: collision regression, then items 1-7)
+- test/collision regression (radialFallBesideLean 120 fps downhill set
+  down 0.0089): standing still she sank into the KCC skin and pushOut kicked
+  her out; fixed in the body with CharacterBody.restOnSkin (ef5eb64c): 48 + 1
+  expected fail. Run `pnpm exec vitest run test/collision` before every push.
+- Item 6 (96b35fe7): companions step aside for anyone whose way they block.
+  CharacterBody.personAhead -> Physics.noteHeldUp (held to < 1/3 of wanted
+  stride by a person met against the walk, cos >= 0.2); ParadeMember.stepAside
+  across the walker's way, 1.2 s, else backpack after 0.4 s. check:library:
+  Juno 13.6 s / Lark 13.8 s / Fenn 11.9 s; red with
+  LIBRARY_CHECK_MUTATE=no-step-aside: Juno NEVER, Lark NEVER (STEP_ASIDE
+  switch in ParadeMember). Parade + NAV REBUILDS probe share one lattice.
+- Item 1 (Next day pets): NOT the backpack catch-up (tried "left behind 3 m
+  for 1 s -> backpack": put pets on the railway/inside things, reverted).
+  Pets' targets stay on route waypoints on/at the suite bed: a pet wedged
+  by the bed/bedside table routes from the nearest node of HER lattice
+  (often the mattress top) and cannot reach it. Math.random only drives
+  faces/peeks (visual). Investigating.
