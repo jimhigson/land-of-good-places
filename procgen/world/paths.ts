@@ -17,6 +17,7 @@ import { RAIL_CORRIDOR_CLEARANCE as RAIL_CORRIDOR_CLEARANCE_PLAN, TRAIN_PLAN } f
 import { Vector3 } from 'three';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { SLIDE_PLAN } from '../../src/world/slide/plan';
+import { distanceToLowChute, lowChuteSegments } from './slide/lowChute';
 import { ARRIVAL_EXEMPT_NEAR, DEPARTURE_EXEMPT_NEAR } from '../../src/world/streetRules';
 import { ENTRANCE_GATE_HALF_WIDTH, ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from '../../src/world/entrance/layout';
 import type { DrawnEdge } from '../../src/world/gridAxes';
@@ -127,6 +128,13 @@ const boundaryDistanceCache = new Map<number, number>();
  */
 let slideTrackSamplesCache: readonly (readonly [number, number])[] | null = null;
 
+/** The slide's chute where a child cannot walk under it ({@link lowChuteSegments}), memoised per plan. */
+let lowSlideCache: Float64Array | null = null;
+function lowSlide(): Float64Array {
+  lowSlideCache ??= lowChuteSegments(SLIDE_PLAN.points);
+  return lowSlideCache;
+}
+
 
 
 let latticeCache: StreetLattice | null = null;
@@ -195,6 +203,7 @@ export function resetPathSearchCaches(): void {
   archFootBlockersCache = null;
   boundaryDistanceCache.clear();
   slideTrackSamplesCache = null;
+  lowSlideCache = null;
   gateCorridorDeepestCache = null;
   bridgeWallsIn = [];
   rideCorridorSamplesCache = null;
@@ -5310,7 +5319,8 @@ function* addInterconnects(
 
 /**
  * **A route whose drawn paving keeps off every built solid**
- * ({@link distanceToBuiltSolids}) and out of the railway's fences
+ * ({@link distanceToBuiltSolids}), from under the slide's chute where it is too
+ * low to walk under ({@link distanceToLowChute}) and out of the railway's fences
  * ({@link inRailCorridor}). Asked of the curve that will be drawn, one
  * cross-section per sample: the centre and four points out to half the width
  * plus the kerb either side, square to the curve. A route arriving square at a
@@ -5339,6 +5349,12 @@ function routeClearsSolids(points: readonly (readonly [number, number])[], width
       const px = here.x + nx * reach * k;
       const pz = here.z + nz * reach * k;
       if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN || inRailCorridor(px, pz)) return false;
+      // The chute's run-in to the ball pit is a solid trough at head height
+      // (#891 made it solid to walkers): paving under it is paving nobody can
+      // follow — seed 6's path to the pit ran under it at 1.2 m, cut off from
+      // the gate's (`drawnPavingReachesEveryDoor`). The router has other
+      // candidates; this is where it learns to take one.
+      if (distanceToLowChute(lowSlide(), px, pz) < BUILT_SOLID_MARGIN) return false;
     }
   }
   return true;

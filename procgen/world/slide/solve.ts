@@ -35,6 +35,7 @@ import { turnVocabulary } from '../rail/segments';
 import { Geo, worldYAtAltitude, worldYAtRadius } from '../../../src/world/geo';
 import { altitudeAt } from '../../../src/world/terrain';
 import { CHUTE_ENVELOPE, chuteCentreLine } from '../../../src/world/building/SlideRide';
+import { distanceToLowChute, lowChuteSegments } from './lowChute';
 
 /**
  * Gentlest turn the chute may make.
@@ -923,6 +924,21 @@ function approachIsClear(mouth: Pose2): boolean {
   for (let back = 0; back <= FINAL_RUN_IN; back += 1.5) {
     if (!openGround(mouth.x - mouth.hx * back, mouth.z - mouth.hz * back)) return false;
   }
+  // ...and not over the pit's own door. The pit is one of the two plots this
+  // ride joins, so `openGround` lets the chute over all of it — including the
+  // doormat a child walks in by, and the run-in is a solid trough at head
+  // height (`lowChute.ts`). Seed 2's chute came in over the door at 1.0-2.3 m
+  // and the door could not be reached on foot. The whole approach is asked,
+  // not just the final run-in: the profile is that low for the last ~12 m.
+  const pit = PARK_LAYOUT.entries.get('ballPit');
+  if (pit) {
+    const keepOff = CHUTE_ENVELOPE.halfWidth + PLAYER_RADIUS + DOOR_KEEP_OFF;
+    for (let back = 0; back <= APPROACH_DISTANCE; back += 0.5) {
+      const x = mouth.x - mouth.hx * back;
+      const z = mouth.z - mouth.hz * back;
+      if (Math.hypot(x - pit.entranceX, z - pit.entranceZ) < keepOff) return false;
+    }
+  }
   // ...and the corridor point itself, which the search has to be able to reach.
   // Requiring the whole straight line between them to be clear as well is a
   // stricter test than the ride needs — the route arrives on a curve, not a
@@ -933,6 +949,9 @@ function approachIsClear(mouth: Pose2): boolean {
     mouth.z - mouth.hz * APPROACH_DISTANCE,
   );
 }
+
+/** Room left between the chute's side and a child standing on the ball pit's doormat. */
+const DOOR_KEEP_OFF = 0.5;
 
 /** Clear of the castle, of every plot but the two being joined, and in bounds. */
 function openGround(x: number, z: number): boolean {
@@ -1176,8 +1195,13 @@ function stubPoints(startX: number, startZ: number, headingX: number, headingZ: 
  * on — you climb out of the balls onto the grass. Searched outward from the
  * pit's own rim rather than stated, so it survives the pit moving.
  */
-function planExit(): { exitX: number; exitZ: number } {
+function planExit(points: readonly Vector3[]): { exitX: number; exitZ: number } {
   const fromCastle = Math.atan2(BALL_PIT_Z - BUILDING_CENTRE_Z, BALL_PIT_X - BUILDING_CENTRE_X);
+  // Where the chute is too low to walk under (`lowChute.ts`). "The far side
+  // from the castle keeps the exit off the chute" is only usually true — the
+  // mouth can arrive from any bearing — and an exit under the run-in is one a
+  // child is put down inside a solid trough at head height.
+  const low = lowChuteSegments(points);
   const bearings: number[] = [0];
   for (let step = 1; step <= 12; step += 1) {
     bearings.push((step * TAU) / 24, (-step * TAU) / 24);
@@ -1196,6 +1220,7 @@ function planExit(): { exitX: number; exitZ: number } {
       // exit against the fence).
       if (distanceToRailCorridor(x, z) < RAIL_CORRIDOR_CLEARANCE) continue;
       if (insideCastle(x, z, clearance)) continue;
+      if (distanceToLowChute(low, x, z) < clearance) continue;
       let blocked = false;
       for (const [id, entry] of PARK_LAYOUT.entries) {
         if (JOINED_PLOTS.has(id)) continue;
@@ -1688,7 +1713,7 @@ export function* finishSlideSearch(route: SolvedRailRoute): Generator<number, Pl
     );
   }
 
-  const { exitX, exitZ } = planExit();
+  const { exitX, exitZ } = planExit(points);
   yield 0;
 
   // Where the chute actually goes through the wall, read back off the solved
