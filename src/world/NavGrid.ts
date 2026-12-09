@@ -284,7 +284,7 @@ const CLOSURE_CLEARANCE = 0.05;
 /**
  * How finely a solid's cut is kept for the cells round it, metres of the cut's
  * height: the cells round a prop mostly stand at one height, so its cut is
- * made once per this much and reused (`Lay`). Small against a body.
+ * made once per this much and kept (`RouteShapes.cutOf`). Small against a body.
  */
 const CUT_BUCKET = 0.05;
 
@@ -500,13 +500,8 @@ interface Lay {
 let _column = new Float64Array(64);
 /** A sheet cut to a band, as `(a, b)` points. */
 const _sheet = new Float64Array(16);
-/** How many of a solid's cuts are kept for the cells round it, at different heights. */
-const CUT_SLOTS = 4;
-/** A solid's last few cuts, kept for the cells round it: {@link CUT_SLOTS} of room for `_cutRoom` points each. */
-let _cutRoom = 64;
-let _cut = new Float64Array(CUT_SLOTS * 64 * 2);
-const _cutBucket = new Float64Array(CUT_SLOTS);
-const _cutCount = new Int32Array(CUT_SLOTS);
+/** No cut yet: {@link NavGrid.layPiece}'s starting point before it asks for one. */
+const _noCut: Float64Array = new Float64Array(0);
 
 export class NavGrid {
   private cells = 0;
@@ -1392,8 +1387,8 @@ export class NavGrid {
     const hullFrom = shapes.hullFrom.data[p] ?? 0;
     const hullCount = shapes.hullCount.data[p] ?? 0;
     const upright = shapes.upright.data[p] === 1;
-    _cutBucket.fill(NaN);
-    let cutNext = 0;
+    let lastBucket = NaN;
+    let lastCut: Float64Array = _noCut;
     const start = lay.start;
     const shut = lay.shut;
     const levelY = lay.y;
@@ -1437,25 +1432,14 @@ export class NavGrid {
               // cut is made once per {@link CUT_BUCKET} of height and reused,
               // at the bucket's own height so the answer cannot depend on the
               // order the cells are visited in.
+              // Kept across lays by the shapes themselves (`RouteShapes.cutOf`).
               const bucket = Math.round(bottom / CUT_BUCKET);
-              let slot = -1;
-              for (let k = 0; k < CUT_SLOTS; k += 1) if (_cutBucket[k] === bucket) slot = k;
-              if (slot < 0) {
-                slot = cutNext;
-                cutNext = (cutNext + 1) % CUT_SLOTS;
-                _cutBucket[slot] = bucket;
-                const n = shapes.bandOutline(p, bucket * CUT_BUCKET, bucket * CUT_BUCKET + span);
-                _cutCount[slot] = n;
-                if (_cut.length < CUT_SLOTS * Math.max(n, _cutRoom) * 2) {
-                  _cutRoom = Math.max(n, _cutRoom) * 2;
-                  _cut = new Float64Array(CUT_SLOTS * _cutRoom * 2);
-                  _cutBucket.fill(NaN);
-                  _cutBucket[slot] = bucket;
-                }
-                _cut.set(shapes.outline.subarray(0, n * 2), slot * _cutRoom * 2);
+              if (bucket !== lastBucket) {
+                lastBucket = bucket;
+                lastCut = shapes.cutOf(p, bucket, CUT_BUCKET, span);
               }
-              const n = _cutCount[slot] ?? 0;
-              distance = n === 0 ? Infinity : distanceToOutline(pa, pb, _cut, n, slot * _cutRoom);
+              const n = lastCut.length / 2;
+              distance = n === 0 ? Infinity : distanceToOutline(pa, pb, lastCut, n, 0);
             }
           }
           if (distance <= radius) shut[level] = 1;

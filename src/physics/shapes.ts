@@ -202,6 +202,7 @@ export class RouteShapes {
 
   private clear(): void {
     this.epoch += 1;
+    this.cuts.clear();
     for (const grow of [this.kind, this.live, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive, this.upright, this.hullFrom, this.hullCount, this.hulls]) grow.clear();
     this.blocks.clear();
     this.pieceTiles.clear();
@@ -601,7 +602,41 @@ export class RouteShapes {
 
   /** {@link bandOutline}'s answer: its points, `(a, b)` each. Overwritten by the next. */
   outline = new Float64Array(64);
+
+  /**
+   * **A piece's cut, kept**: {@link bandOutline} for the band
+   * `[bucket × step, bucket × step + span]`, as `(a, b)` points (its length is
+   * twice the point count). A still piece's cut never changes while it lives,
+   * so a lattice laid again (a room left and come back to, a patch) reuses the
+   * cuts the last lay made rather than taking a hull again: measured on seed
+   * 5, the hulls were 12 of a whole lay's 54 ms. Piece numbers are never
+   * reused until {@link clear}, which empties this too.
+   */
+  cutOf(p: number, bucket: number, step: number, span: number): Float64Array {
+    let bySpan = this.cuts.get(span);
+    if (!bySpan) {
+      bySpan = new Map();
+      this.cuts.set(span, bySpan);
+    }
+    const key = p * CUT_KEY_STRIDE + bucket;
+    let cut = bySpan.get(key);
+    if (!cut) {
+      if (bySpan.size >= CUTS_KEPT) bySpan.clear();
+      const n = this.bandOutline(p, bucket * step, bucket * step + span);
+      cut = this.outline.slice(0, n * 2);
+      bySpan.set(key, cut);
+    }
+    return cut;
+  }
+
+  /** {@link cutOf}'s keep: per band span, per piece and bucket. */
+  private readonly cuts = new Map<number, Map<number, Float64Array>>();
 }
+
+/** Room per piece in {@link RouteShapes.cutOf}'s keys: buckets of a piece's own height either side of nought. */
+const CUT_KEY_STRIDE = 1 << 20;
+/** How many cuts {@link RouteShapes.cutOf} keeps per span before starting again — a bound on a long session's churn. */
+const CUTS_KEPT = 1 << 18;
 
 let _pts = new Float64Array(256);
 let _hull = new Float64Array(256);
