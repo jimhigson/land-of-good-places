@@ -96,6 +96,7 @@ import type { StandingCarCase } from './standingCars.ts';
 import type { Collider } from '@dimforge/rapier3d-compat';
 // A constant, no imports: safe to import statically.
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
+import { isOutlineMesh } from '../../src/art/style/materials.ts';
 // Leaf module: reaches only core/constants, core/uiScale and (type-only)
 // world/interact — nothing seeded, so a static import cannot fix the park.
 import {
@@ -13630,11 +13631,16 @@ const everyScatteredFeaturePlacesSomething: Invariant = (facts) => {
  *    booth *at the position its own group is drawn at* must all be in the
  *    registry under `stalls`. This is the clause that catches a mesh that
  *    moved without its claim, and a claim that moved without its mesh.
- * 3. **Solid where drawn.** A column on each of the four claimed walls'
- *    midpoints must meet one of the booth's own solids in the physics world
- *    (owned `'booth'`, each made from a part of its drawing). This is the
- *    clause that catches a mesh that moved without its solid — the registry
- *    cannot see that, because the registry is not the physics world.
+ * 3. **Solid where drawn.** A booth is solid as it is drawn (#891: each part
+ *    of its drawing is made solid by the class that draws it, owned
+ *    `'booth'`), so this asks where the *drawing* has material. Where it has
+ *    a wall across a claimed side's middle, a column on that middle meets one
+ *    of the booth's solids; where it is open (the face painter's and the
+ *    keychain shop's sides are not walls), each drawn corner post near the
+ *    side's ends has a booth solid on its own axis at shoulder height. That
+ *    is stricter about the drawing than "every claimed wall is solid", and it
+ *    is the clause that catches a mesh that moved without its solid — the
+ *    registry cannot see that, because the registry is not the physics world.
  * 4. **The counter is still usable.** The stand point the built interact zone
  *    sends a child to must be somewhere a `PLAYER_RADIUS` body stands, and
  *    must be covered by this booth's own `walkable` claim — `keepOutsFor`'s
@@ -13670,6 +13676,10 @@ const stallsAreDrawnClaimedAndSolidTogether: Invariant = (facts) => {
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOAT32_SLACK;
 
   let wallsProbed = 0;
+  let wallsDrawn = 0;
+  let wallsOpen = 0;
+  let postsAsked = 0;
+  const askedPosts = new Set<object>();
   let moved = 0;
   let worstShift = 0;
   let worstCentreGap = 0;
@@ -13745,29 +13755,72 @@ const stallsAreDrawnClaimedAndSolidTogether: Invariant = (facts) => {
       );
     }
 
-    // --- 3. solid where claimed ------------------------------------------
-    // Asked of the physics world, where a booth is solid as it is drawn (its
-    // parts' own solids, owned `'booth'`): a column the claim's width and a
-    // child's height tall, standing on the middle of the claimed wall, meets
-    // one of this booth's solids. A booth that moved without its solid (the
-    // drawing and the claim agreeing in one place, the stone in another) leaves
-    // open air in the column — this is the clause that has to be able to say no.
+    // --- 3. solid where drawn --------------------------------------------
+    // **A booth is solid as it is drawn** (#891: each part of its drawing is
+    // made solid by the class that draws it, owned `'booth'`), so the question
+    // is asked where the drawing has material, not where the claim says a wall
+    // is. For each claimed wall:
+    //
+    // - **Where the drawing has a wall there** (a ray across its middle, at
+    //   knee and at shoulder, meets one of the booth's drawn parts), a column
+    //   the claim's width and a child's height tall standing on that middle
+    //   meets one of the booth's solids. A wall with no solid is a booth she
+    //   walks through.
+    // - **Where the drawing is open** (the face painter's and the keychain
+    //   shop's sides are not walls), there is no wall to ask and the claim is a
+    //   keep-out round open air, which is the claim's to hold. What the drawing
+    //   does have there is its corner posts, so each drawn post within
+    //   {@link STALL_POST_REACH} of the open side's ends is asked: a point on
+    //   its own axis at shoulder height must be inside one of the booth's
+    //   solids. (At shoulder height, because a post at the end of a counter
+    //   stands in the counter's own column, and a column on the ground there is
+    //   met by the counter whether the post has a solid or not.)
+    //
+    // That is stricter about the drawing than "every claimed wall is solid"
+    // ever was, and it is what catches a mesh that moved without its solid: a
+    // drawn post whose solid stayed where it was built has open air in it.
+    const drawnParts: Mesh[] = [];
+    stall.group.traverse((object) => {
+      if (object instanceof Mesh && object.castShadow && !isOutlineMesh(object)) drawnParts.push(object);
+    });
+    const posts = drawnPostsOf(stall.group, drawnParts);
     for (const claim of mine) {
       const shape = claim.shape as { x1: number; z1: number; x2: number; z2: number; halfWidth: number };
       wallsProbed += 1;
       const midX = (shape.x1 + shape.x2) / 2;
       const midZ = (shape.z1 + shape.z2) / 2;
-      const blockers = physics.groundBlockers(midX, midZ, shape.halfWidth, KID_HEIGHT);
-      if (blockers === null) {
-        wrong.push(`seed ${facts.seed}: the '${stall.id}' booth's wall at (${midX.toFixed(2)}, ${midZ.toFixed(2)}) has no ground under it — nothing was measured there`);
-      } else if (!blockers.some((c) => physics.infoOf(c)?.owner === 'booth')) {
-        wrong.push(
-          `seed ${facts.seed}: the '${stall.id}' booth claims a wall ` +
-            `(${shape.x1.toFixed(2)}, ${shape.z1.toFixed(2)})-(${shape.x2.toFixed(2)}, ` +
-            `${shape.z2.toFixed(2)}) and none of the booth's own solids stands in a column on its middle ` +
-            `(${blockers.length === 0 ? 'open air' : blockers.map((c) => physics.infoOf(c)?.what ?? 'unnamed').join(', ')}) — the claim says ` +
-            'solid and a child walks straight through the booth she can see',
+      if (drawnWallAt(facts, drawnParts, shape, midX, midZ)) {
+        wallsDrawn += 1;
+        const blockers = physics.groundBlockers(midX, midZ, shape.halfWidth, KID_HEIGHT);
+        if (blockers === null) {
+          wrong.push(`seed ${facts.seed}: the '${stall.id}' booth's wall at (${midX.toFixed(2)}, ${midZ.toFixed(2)}) has no ground under it — nothing was measured there`);
+        } else if (!blockers.some((c) => physics.infoOf(c)?.owner === 'booth')) {
+          wrong.push(
+            `seed ${facts.seed}: the '${stall.id}' booth draws a wall at ` +
+              `(${shape.x1.toFixed(2)}, ${shape.z1.toFixed(2)})-(${shape.x2.toFixed(2)}, ` +
+              `${shape.z2.toFixed(2)}) and none of the booth's own solids stands in a column on its middle ` +
+              `(${blockers.length === 0 ? 'open air' : blockers.map((c) => physics.infoOf(c)?.what ?? 'unnamed').join(', ')}) — ` +
+              'a child walks straight through the booth she can see',
+          );
+        }
+        continue;
+      }
+      wallsOpen += 1;
+      for (const post of posts) {
+        const reach = Math.min(
+          Math.hypot(post.foot.x - shape.x1, post.foot.z - shape.z1),
+          Math.hypot(post.foot.x - shape.x2, post.foot.z - shape.z2),
         );
+        if (reach > STALL_POST_REACH || askedPosts.has(post)) continue;
+        askedPosts.add(post);
+        postsAsked += 1;
+        if (!solidMeets(facts, post.at, (c) => physics.infoOf(c)?.owner === 'booth')) {
+          wrong.push(
+            `seed ${facts.seed}: the '${stall.id}' booth draws a post at (${post.foot.x.toFixed(2)}, ${post.foot.z.toFixed(2)}) ` +
+              `and none of the booth's own solids is where its drawing is, ${STALL_POST_HEIGHT} m up its axis — ` +
+              'the post moved without its solid, or never had one',
+          );
+        }
       }
     }
 
@@ -13798,8 +13851,9 @@ const stallsAreDrawnClaimedAndSolidTogether: Invariant = (facts) => {
 
   process.stderr.write(
     `  stallsAreDrawnClaimedAndSolidTogether seed ${facts.seed}: ${facts.stalls.length} booths ` +
-      `measured (${facts.stallsMissing.length} unmeasurable), ${wallsProbed} claimed walls each asked ` +
-      `for a booth solid in a column on their middle in the physics world; worst drawn-to-claimed gap ` +
+      `measured (${facts.stallsMissing.length} unmeasurable), ${wallsProbed} claimed walls: ${wallsDrawn} drawn, each asked ` +
+      `for a booth solid in a column on its middle; ${wallsOpen} open as drawn, where ${postsAsked} drawn corner post(s) ` +
+      `were asked for a solid on their axis; worst drawn-to-claimed gap ` +
       `${worstCentreGap.toFixed(4)} m; ${moved} booth(s) stepped aside` +
       (moved === 0
         ? ' — NO accommodation ran on this seed, so this run proves the resting case only ' +
@@ -14937,6 +14991,102 @@ interface Walker {
 
 /** Her fine stride, metres: a frame at her own top pace at 60 frames a second. */
 const FINE_STRIDE = PLAYER_MAX_SPEED / 60;
+
+/** How near an open claimed side's end a drawn post must stand to be asked about it, metres: a booth's corner post is inside the quad by under half a metre, and one that has moved is still found. */
+const STALL_POST_REACH = 1.2;
+/** How far up a post's axis it is asked whether it has a solid: over a counter's top, under a post's own, so only the post's solid can answer. */
+const STALL_POST_HEIGHT = 1.5;
+
+/** A drawn post of a booth: where it stands, and the point on its axis {@link STALL_POST_HEIGHT} up. */
+interface DrawnPost {
+  readonly foot: Vector3;
+  readonly at: Vector3;
+}
+
+const _postMin = new Vector3();
+/**
+ * **The posts a booth draws**: its tall thin parts standing on the ground — a
+ * part at least {@link STALL_POST_HEIGHT} + 0.2 m tall in its own frame and
+ * under half a metre across, whose foot is on the booth's floor. The booth's
+ * back wall and panels are wide; its counter is not tall; its awning is not
+ * on the ground. Read off the drawn meshes themselves.
+ */
+function drawnPostsOf(group: Object3D, parts: readonly Mesh[]): DrawnPost[] {
+  const posts: DrawnPost[] = [];
+  for (const mesh of parts) {
+    mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox!;
+    const scale = mesh.scale;
+    const height = (box.max.y - box.min.y) * scale.y;
+    const across = Math.max((box.max.x - box.min.x) * scale.x, (box.max.z - box.min.z) * scale.z);
+    if (height < STALL_POST_HEIGHT + 0.2 || across > 0.5) continue;
+    // Its foot in the booth's own frame must stand on the booth's floor.
+    const foot = mesh.localToWorld(new Vector3((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2));
+    if (group.worldToLocal(_postMin.copy(foot)).y > 0.15) continue;
+    const at = mesh.localToWorld(new Vector3((box.min.x + box.max.x) / 2, box.min.y + STALL_POST_HEIGHT / scale.y, (box.min.z + box.max.z) / 2));
+    posts.push({ foot, at });
+  }
+  return posts;
+}
+
+const _wallUp = new Vector3();
+const _wallNormal = new Vector3();
+const _wallOrigin = new Vector3();
+const _wallAim = new Vector3();
+const _wallRay = new Raycaster();
+/**
+ * **Does the booth's drawing have a wall across this claimed side's middle?**
+ * A ray at knee height and one at shoulder height, from either side, level
+ * with the ground there, aimed at the middle: if any meets one of the booth's
+ * drawn parts, there is a wall (a counter is met at the knee, a panel or the
+ * back wall at both). A side the drawing leaves open meets nothing.
+ */
+function drawnWallAt(
+  facts: ParkFacts,
+  parts: readonly Mesh[],
+  shape: { readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number; readonly halfWidth: number },
+  midX: number,
+  midZ: number,
+): boolean {
+  const ground = groundHeightAt(facts, midX, midZ);
+  upAt(midX, ground, midZ, _wallUp);
+  const length = Math.hypot(shape.x2 - shape.x1, shape.z2 - shape.z1) || 1;
+  for (const side of [-1, 1] as const) {
+    // Across the wall, level with the ground: the plan's normal less its part along up.
+    _wallNormal.set(-(shape.z2 - shape.z1) / length, 0, (shape.x2 - shape.x1) / length);
+    _wallNormal.addScaledVector(_wallUp, -_wallNormal.dot(_wallUp)).normalize();
+    for (const height of [0.45, 1.5]) {
+      _wallOrigin.set(midX, ground, midZ).addScaledVector(_wallUp, height).addScaledVector(_wallNormal, side * 0.6);
+      _wallAim.copy(_wallNormal).multiplyScalar(-side);
+      _wallRay.set(_wallOrigin, _wallAim);
+      _wallRay.far = 0.6 + shape.halfWidth + 0.3;
+      if (_wallRay.intersectObjects(parts as Mesh[], false).length > 0) return true;
+    }
+  }
+  return false;
+}
+
+/** Does a small ball at `point` touch a solid `accept` takes? (A point asked of the physics world, inside a convex solid or on its drawn surface.) */
+function solidMeets(facts: ParkFacts, point: Vector3, accept: (c: Collider) => boolean): boolean {
+  const physics = facts.world.physics;
+  physics.flush();
+  let found = false;
+  physics.world.intersectionsWithShape(
+    { x: point.x, y: point.y, z: point.z },
+    { x: 0, y: 0, z: 0, w: 1 },
+    new physics.R.Ball(0.04),
+    () => {
+      found = true;
+      return false;
+    },
+    physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    undefined,
+    undefined,
+    accept,
+  );
+  return found;
+}
 
 const _axisMiddle = new Vector3();
 /**

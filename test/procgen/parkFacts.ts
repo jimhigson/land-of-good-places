@@ -15,7 +15,7 @@
  * suite owns the invariants about whether the park's scattered furniture is
  * *placed sanely*, and holds them across many seeds with no allowances at all.
  */
-import { Box3, CylinderGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, TubeGeometry, Vector3, type Curve } from 'three';
+import { Box3, CylinderGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, TubeGeometry, Vector3, type Curve, type Object3D } from 'three';
 import { measureGateArch } from '../../scripts/gate-arch-measure.mts';
 import { createKid } from '../../src/art/models/kid.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
@@ -275,6 +275,8 @@ export interface StallFact {
    * inside the hollow touches no collider; this is what can see it.
    */
   readonly footprint: readonly (readonly [number, number])[];
+  /** The booth's drawn group in the built scene: its meshes are what its solids were made from. */
+  readonly group: Object3D;
   /** Where the built interact zone sends a child to be served. */
   readonly standX: number;
   readonly standZ: number;
@@ -2960,6 +2962,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       drawnZ: at.z,
       box: boothBoxFor(id),
       footprint: [corners.frontLeft, corners.frontRight, corners.backRight, corners.backLeft],
+      group,
       standX: zone.standX,
       standZ: zone.standZ,
       steppedAside: Math.hypot(shiftX, shiftZ),
