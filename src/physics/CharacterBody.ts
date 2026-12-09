@@ -91,6 +91,8 @@ const STEP_MARGIN = 0.005;
 const STEP_EDGE_LEAN = 5;
 /** A rise cut short by less than this, metres, was not cut short: see `move`. */
 const RISE_SHORT = 1e-4;
+/** In the air, a lift past her own rise by more than this, metres, is a lift: see `move`. */
+const AIR_LIFT = 1e-3;
 /** A walk held back by less than this, metres, was not held back: no step is looked for. */
 const STEP_SHORT = 1e-4;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
@@ -127,6 +129,9 @@ const _start = /* @__PURE__ */ new Vector3();
 const _walked = /* @__PURE__ */ new Vector3();
 const _raised = /* @__PURE__ */ new Vector3();
 const _dir = /* @__PURE__ */ new Vector3();
+const _flat = /* @__PURE__ */ new Vector3();
+const _flatDir = /* @__PURE__ */ new Vector3();
+const _flatNormal = /* @__PURE__ */ new Vector3();
 const _down = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
@@ -310,6 +315,29 @@ export class CharacterBody {
         this.feet.copy(_walked);
         this.pose();
       }
+    }
+    // **In the air, nothing steeper than she climbs lifts her.** The
+    // controller slides her along whatever she meets, and mid-jump her rounded
+    // bottom meeting a top's edge slid her up it, past her own rise: a running
+    // jump landed on 1.7 m tops against a 1.28 m apex
+    // (`scripts/physics/jump-reach.mts`), and every reptile-house enclosure
+    // could be jumped into. On her feet the same slide is a slope she walks
+    // up, and only up to her steepest; in the air the same limit, the one rule
+    // a game character's controller keeps: a contact steeper than she climbs
+    // never carries her higher than her jump does. She rises (or falls) as she
+    // was, then goes along, sliding round what she meets, never up it.
+    //
+    // **And a lift is a landing only on ground under her.** Her rounded bottom
+    // meeting a top's edge leans like a slope (the edge 0.22 m up her side is
+    // 50° on), and kept that alone landed her 0.22 m over her apex (1.5 m
+    // tops). A slope she lands on is under her middle; an edge she rides never
+    // is — her middle over the top would be inside it.
+    if (!onFloor && along > rise + AIR_LIFT && (this.liftedBySteepContact(up) || !this.landedOnSlope(up))) {
+      this.ask.copy(up).multiplyScalar(rise);
+      this.sweep(_start);
+      this.walkFlat(_flat.copy(this.tangent).multiplyScalar(dt), up);
+      moved = _moved.subVectors(this.feet, _start);
+      along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
     }
     const controllerGrounded = this.controller.computedGrounded();
     this.grounded = controllerGrounded;
@@ -589,6 +617,59 @@ export class CharacterBody {
     );
     if (hit) return found;
     return found ? found.time_of_impact : distance;
+  }
+
+  /**
+   * Did the controller's last sweep meet something that leans up but is
+   * steeper than she climbs — a top's edge on her rounded side, a steep face?
+   */
+  private liftedBySteepContact(up: Vector3): boolean {
+    const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
+    for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
+      const hit = this.controller.computedCollision(i);
+      if (!hit) continue;
+      const n = hit.normal1;
+      const leans = n.x * up.x + n.y * up.y + n.z * up.z;
+      if (leans > 0 && leans < cosClimb) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Is there ground she stands on straight under her middle, as close as a
+   * slope she stands on is under a body her shape resting on it? A slope θ is
+   * `r (1/cos θ − 1)` under her feet there.
+   */
+  private landedOnSlope(up: Vector3): boolean {
+    const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
+    return this.floorUnderFeet(up, this.shape.radius * (1 / cosClimb - 1) + GROUND_PROBE, cosClimb) !== null;
+  }
+
+  /**
+   * Her feet moved `by` (across up), swept with her own body, and **never
+   * lifted**: what she meets stops her, and what is left of the move slides
+   * along it, flat. Changes `by`.
+   */
+  private walkFlat(by: Vector3, up: Vector3): void {
+    for (let i = 0; i < 3; i += 1) {
+      const length = by.length();
+      if (length < 1e-6) return;
+      _flatDir.copy(by).divideScalar(length);
+      const hit = this.castAlong(_flatDir, length, true);
+      const went = hit ? Math.max(0, hit.time_of_impact) : length;
+      this.feet.addScaledVector(_flatDir, went);
+      this.pose();
+      if (!hit) return;
+      by.copy(_flatDir).multiplyScalar(length - went);
+      // What is left, along what she met: its face laid flat, never up it.
+      _flatNormal.set(hit.normal1.x, hit.normal1.y, hit.normal1.z);
+      _flatNormal.addScaledVector(up, -_flatNormal.dot(up));
+      const flat = _flatNormal.length();
+      if (flat < 1e-6) return;
+      _flatNormal.divideScalar(flat);
+      const into = by.dot(_flatNormal);
+      if (into < 0) by.addScaledVector(_flatNormal, -into);
+    }
   }
 
   /**
