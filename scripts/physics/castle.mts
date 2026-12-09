@@ -61,6 +61,23 @@ const { SLIDE_PLAN } = await import('../../src/world/slide/plan.ts');
 
 const physics = park.world.physics;
 physics.flush();
+// **Red-run hook**: `CASTLE_PROBE_REMOVE='roof turret,castle tower'` switches off every collider whose
+// name contains one of the parts, so a clause can be shown to fail on a castle that lacks what it guards.
+{
+  const parts = (process.env['CASTLE_PROBE_REMOVE'] ?? '').split(',').map((part) => part.trim()).filter((part) => part !== '');
+  if (parts.length > 0) {
+    let off = 0;
+    physics.world.forEachCollider((c) => {
+      const what = physics.infoOf(c)?.what ?? '';
+      if (parts.some((part) => what.includes(part))) {
+        c.setEnabled(false);
+        off += 1;
+      }
+    });
+    physics.stepWorld();
+    process.stderr.write(`[CASTLE_PROBE_REMOVE] ${off} collider(s) switched off for ${parts.join(' | ')}\n`);
+  }
+}
 const R = physics.R;
 const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'castle probe');
 const BASE = layout.BUILDING_BASE_Y;
@@ -447,8 +464,13 @@ function boundsOf(c: Collider): Box3 {
   return box.set(new Vector3(origin.x - radius, origin.y - halfHeight, origin.z - radius), new Vector3(origin.x + radius, origin.y + halfHeight, origin.z + radius));
 }
 
-/** A solid she is meant to walk **in** — through its middle, by design: the entrance arch is a passage. */
-const PASSAGES = new Set(['castle entrance arch']);
+/**
+ * Solids she is meant to walk **in** — through the middle, by design, so a walk
+ * at the middle going through them is the thing working: the entrance arch and
+ * the doorway's frame are passages; the roof pavilion is open-sided, with a
+ * floor to stand on; the trampoline's rim is the kerb she steps over onto the pad.
+ */
+const PASSAGES = new Set(['castle entrance arch', 'door frame', 'roof pavilion', 'trampoline rim']);
 /** A piece longer than this in plan is a wall or a roof, walked by the castle's other checks (benches, towers, hall, doorways), not "a thing in the way". */
 const COMPACT = 12;
 
@@ -531,6 +553,39 @@ const START_LIFT = 0.15;
  */
 const BEARINGS = 32;
 
+/**
+ * **Is this point inside that solid's own volume?** A convex hull or a box
+ * answers itself (`containsPoint`); a mesh has no inside to ask, so a ray up
+ * from the point is counted against that mesh alone — odd is inside. The
+ * solid's bounds are no answer: a leaning tower's box reaches 0.3 m past its
+ * stone at the base (the old "through" of 92 walks at the towers was exactly
+ * that).
+ */
+function insideSolid(c: Collider, x: number, y: number, z: number): boolean {
+  if ((c.shape as { type: number }).type !== R.ShapeType.TriMesh) return c.containsPoint({ x, y, z });
+  let hits = 0;
+  physics.world.intersectionsWithRay(
+    new R.Ray({ x, y, z }, { x: 0, y: 1, z: 0 }),
+    400,
+    false,
+    () => {
+      hits += 1;
+      return true;
+    },
+    R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    undefined,
+    undefined,
+    (other) => other === c,
+  );
+  return hits % 2 === 1;
+}
+
+/** What a walk that left the floor it started on, and fell, was "up against". */
+/** Walks that stopped with nothing in front of them — for the report, when there are any. */
+const NOTHING: string[] = [];
+const FELL = "nothing: walked off the edge of its floor and fell";
+
 /** The march's walk (`marches.mts`), at every static castle solid the physics world holds. */
 function march(list = false): Walked {
   const out: Walked = { through: 0, stopped: 0, onto: 0, under: 0, noFloor: 0, noFloorAtAll: 0, noClearStart: 0, walks: 0, byKind: new Map(), stoppedBy: new Map() };
@@ -540,8 +595,8 @@ function march(list = false): Walked {
     const cz = s.centre.z;
     const base = s.box.min.y;
     const top = s.box.max.y;
-    const inside = (x: number, y: number, z: number): number =>
-      y < base - 0.05 || y > top ? -1 : Math.min(s.box.max.x - x, x - s.box.min.x, s.box.max.z - z, z - s.box.min.z);
+    /** How far inside the piece's plan bounds her middle is (negative outside). */
+    const planDepth = (x: number, z: number): number => Math.min(s.box.max.x - x, x - s.box.min.x, s.box.max.z - z, z - s.box.min.z);
     for (let b = 0; b < BEARINGS; b += 1) {
       const a = (b / BEARINGS) * Math.PI * 2 + 0.1;
       out.walks += 1;
@@ -563,29 +618,53 @@ function march(list = false): Walked {
         }
         body.place(sx, floor + START_LIFT + 0.02, sz);
         let outcome: 'stopped' | 'onto' | 'through' | 'under' = 'stopped';
-        for (let t = 0; t < (off + s.reach + 2) / WALK; t += DT) {
+        // Twice the time a free walk needs (she is slower up a kerb or round a corner: 32 control
+        // walks ran out of time 0.5–0.8 m short of a bench's middle with nothing in their way), and
+        // given up on once she has not moved for half a second — a walk that is stopped is stopped.
+        let idle = 0;
+        for (let t = 0; t < (2 * (off + s.reach + 2)) / WALK && idle < 30; t += DT) {
           const dx = cx - body.feet.x;
           const dz = cz - body.feet.z;
           const d = Math.hypot(dx, dz) || 1;
+          const [fromX, fromZ] = [body.feet.x, body.feet.z];
           body.velocity.set((dx / d) * WALK, 0, (dz / d) * WALK);
           body.move(DT);
           physics.step();
+          idle = Math.hypot(body.feet.x - fromX, body.feet.z - fromZ) < 0.003 ? idle + 1 : 0;
           // Well into the piece's bounds — or, for one too thin to be 0.25 m
           // into anywhere (a throne's back, a shop's counter, a log pile seen
           // end on), at its very middle. Without the second, a thin solid can
           // never come out "through", and its "stopped" means nothing: the
           // control found 19 such walks reaching the middle of nothing.
-          const depth = inside(body.feet.x, body.feet.y + KID_HEIGHT / 2, body.feet.z);
+          const depth = planDepth(body.feet.x, body.feet.z);
+          if (depth < -0.1) continue;
           const atMiddle = depth > 0 && Math.hypot(body.feet.x - cx, body.feet.z - cz) < 0.2;
-          if (depth > 0.25 || atMiddle) {
+          // Her body against the piece's own height: over its top is on it, under
+          // its underside (a solid over her head) is under it.
+          // Standing on the piece itself — its own solid under her feet — is on it, whatever its
+          // bounds say: a leaning coping's box stands 0.1–0.2 m over the stone at its middle.
+          const beneath = physics.world.castRay(new R.Ray({ x: body.feet.x, y: body.feet.y + 0.3, z: body.feet.z }, { x: 0, y: -1, z: 0 }), 0.5, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
+          if (beneath?.collider === s.collider) outcome = 'onto';
+          else if (depth > 0.25 || atMiddle) {
             if (body.feet.y >= top - 0.1) outcome = 'onto';
-            // Over her head: only "through" if her body is in its band, not under it.
-            else if (body.feet.y + KID_HEIGHT > base + 0.05 || base - floor < 0.3) outcome = 'through';
-            else outcome = 'under';
-            if (outcome === 'through') {
-              if (list) listThrough(s, sx, sz, floor);
-              break;
+            else if (body.feet.y + KID_HEIGHT <= base + 0.05 && base - floor >= 0.3) outcome = 'under';
+          }
+          // Through: some part of her axis — her ankles, her middle or her crown —
+          // is in the solid's own volume.
+          if (outcome !== 'onto' && outcome !== 'under') {
+            // At the very middle of a piece with her body in its band is in it, whatever shape it is
+            // (and the only answer for a mesh switched off by the control, which no ray sees).
+            if (atMiddle && body.feet.y < top - 0.1 && body.feet.y + KID_HEIGHT > base + 0.05) outcome = 'through';
+            for (const up of outcome === 'through' ? [] : [0.02, 0.15, KID_HEIGHT / 2, KID_HEIGHT - 0.15]) {
+              if (insideSolid(s.collider, body.feet.x, body.feet.y + up, body.feet.z)) {
+                outcome = 'through';
+                break;
+              }
             }
+          }
+          if (outcome === 'through') {
+            if (list) listThrough(s, sx, sz, floor);
+            break;
           }
         }
         out[outcome] += 1;
@@ -593,7 +672,12 @@ function march(list = false): Walked {
         tally[outcome === 'stopped' ? 0 : outcome === 'onto' ? 1 : outcome === 'through' ? 2 : 3] += 1;
         out.byKind.set(s.what, tally);
         if (outcome === 'stopped') {
-          const by = blockedBy(cx - body.feet.x, cz - body.feet.z);
+          // Walked off the edge of the floor she started on (a roof with its
+          // battlements out) and fell: stopped by nothing, and said so.
+          const by = floor - body.feet.y > 0.8 ? FELL : blockedBy(cx - body.feet.x, cz - body.feet.z);
+          if (by.startsWith('(nothing ahead') && NOTHING.length < 10) {
+            NOTHING.push(`standing on ${physics.infoOf(physics.world.castRay(new R.Ray({ x: body.feet.x, y: body.feet.y + 0.3, z: body.feet.z }, { x: 0, y: -1, z: 0 }), 1, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider)?.collider as Collider)?.what ?? 'nothing'}: ${s.what} c (${cx.toFixed(1)}, ${cz.toFixed(1)}) from (${sx.toFixed(2)}, ${floor.toFixed(2)}, ${sz.toFixed(2)}) to feet (${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)}, ${body.feet.z.toFixed(2)}), ${Math.hypot(cx - body.feet.x, cz - body.feet.z).toFixed(2)} m short of its middle`);
+          }
           out.stoppedBy.set(by, (out.stoppedBy.get(by) ?? 0) + 1);
         }
         walked = true;
@@ -627,6 +711,10 @@ say(
     `${real.noFloorAtAll} with nothing drawn below at all (the sky round the roof garden); no clear start ${real.noClearStart}`,
 );
 say(`  by kind (stopped / onto / through / under / never started): ${[...real.byKind].sort((a, b) => a[0].localeCompare(b[0])).map(([k, [st, on, th, un, ns]]) => `${k || '(no kind)'} ${st}/${on}/${th}/${un}/${ns}`).join('; ')}`);
+// A walk at a castle solid's middle never ends in it. (The old engine's 36 "through" were
+// footprint artefacts: a registered figure the drawing did not match. Asked of the solid's own
+// volume — `insideSolid` — there are none, and one would be a hole.)
+if (real.through > 0) fail(`${real.through} walk(s) at a castle solid's middle ended inside it — run with --list for where`);
 const turnedOff: ReturnType<typeof physics.addStatic>[] = [];
 physics.world.forEachCollider((c) => {
   const info = physics.infoOf(c);
@@ -636,6 +724,7 @@ physics.world.forEachCollider((c) => {
   }
 });
 physics.stepWorld();
+NOTHING.length = 0; // what follows is the control's alone
 const control = march();
 for (const c of turnedOff) c.setEnabled(true);
 physics.stepWorld();
@@ -649,7 +738,7 @@ const floored = control.through + control.stopped + control.onto + control.under
 let unexplained = 0;
 for (const [by, n] of control.stoppedBy) {
   const what = by.startsWith('castle: ') ? by.slice('castle: '.length) : '';
-  if (!FLOOR_KINDS.has(what)) unexplained += n;
+  if (by !== FELL && !FLOOR_KINDS.has(what)) unexplained += n;
 }
 if (unexplained > 0 || control.through === 0) {
   fail(`CONTROL: with every castle solid but its floors turned off, ${unexplained} of ${floored} walks with a floor stopped at something that is not a kept floor (through ${control.through})`);
@@ -658,6 +747,7 @@ say(
   `  control (${turnedOff.length} castle solids off, floors kept): ${floored} walks with a floor — through ${control.through}, ` +
     `under a band ${control.under}, onto ${control.onto}, stopped ${control.stopped} (${control.stopped - unexplained} at the edge of a kept floor, ${unexplained} at anything else)`,
 );
+if (NOTHING.length > 0) say(`    stopped with nothing ahead, e.g.:\n      ${NOTHING.join('\n      ')}`);
 if (control.stopped > 0) say(`    what the stopped ones were up against: ${[...control.stoppedBy].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${w} ×${n}`).join('; ')}`);
 
 say(failures === 0 ? '\ncastle: all clear' : `\ncastle: ${failures} failure(s)`);

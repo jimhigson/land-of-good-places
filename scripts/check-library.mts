@@ -644,6 +644,8 @@ interface DrawnBox extends BoxFootprint {
   readonly what: string;
   /** Its drawn top above the room's floor — where her feet come to rest on it. */
   readonly top: number;
+  /** Its whole drawn height, arms and back included, where that is more than where she rests on it (a chair). */
+  readonly overall?: number;
 }
 
 /** How far outside a drawn box (x, z) stands — negative inside. */
@@ -684,7 +686,7 @@ function drawnBoxes(): DrawnBox[] {
       boxes.push({ what: 'the desk', x: centre.x, z: centre.z, facing: piece.facing, halfLength: desk.width / 2, halfDepth: desk.depth / 2, top: desk.top });
     } else if (piece.kind === 'armchair' || piece.kind === 'storyChair') {
       const centre = turned(piece, chair.centreX, chair.centreZ);
-      boxes.push({ what: piece.id, x: centre.x, z: centre.z, facing: piece.facing, halfLength: chair.width / 2, halfDepth: chair.depth / 2, top: chair.seat });
+      boxes.push({ what: piece.id, x: centre.x, z: centre.z, facing: piece.facing, halfLength: chair.width / 2, halfDepth: chair.depth / 2, top: chair.seat, overall: chair.height });
     }
   }
   return boxes;
@@ -994,7 +996,7 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
   let marches = 0;
   let skipped = 0;
   let worst = { what: '', over: 0 };
-  const climbs: string[] = [];
+  const climbs: { what: string; up: number; over: number }[] = [];
   let highest = 0;
   for (const box of boxes) {
     let deepest = 0;
@@ -1014,7 +1016,7 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
         // How high is reported, and a top past a step is a climb she cannot make.
         const up = end.y - LIBRARY_FLOOR_Y; // flat-ok: her feet over the reading room's own flat floor, off the sphere
         if (up > FEET_LIFT) {
-          climbs.push(`${box.what} ${up.toFixed(2)}`);
+          climbs.push({ what: box.what, up, over: up - (box.overall ?? box.top) });
           highest = Math.max(highest, up);
           continue;
         }
@@ -1026,10 +1028,17 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
   }
   say(worst.over <= CORNER_ALLOWANCE, `${boxes.length} drawn boxes, ${marches} marches; deepest a body's edge got into one: ${worst.over.toFixed(3)} m (${worst.what || 'none'}), allowance ${CORNER_ALLOWANCE.toFixed(3)}`);
   note(`${skipped} march starts skipped (off the plate or inside another solid)`);
+  // 8 Dec ruling: she may stand on anything she can get up onto, and her body
+  // steps up what is within a step — a stack of drawn ledges (a bookcase's
+  // plinth, then its lowest shelf; a chair's seat, then its arm) is a stair.
+  // So a march that ends up on a piece is not a failure; one that ends up
+  // OVER the piece's own drawn height is a body held up by nothing drawn.
+  const floating = climbs.filter((climb) => climb.over > FEET_LIFT);
   say(
-    highest <= BUILDING_STEP_UP + FEET_LIFT,
-    `${climbs.length} march(es) ended up on a top, none higher than a step (${BUILDING_STEP_UP} m) — the highest ${highest.toFixed(2)} m` +
-      `${climbs.length ? `: ${[...new Set(climbs.map((climb) => climb.split(' ').slice(0, -1).join(' ')))].join(', ')}` : ''}`,
+    floating.length === 0,
+    `${climbs.length} march(es) ended up on a piece (the highest ${highest.toFixed(2)} m, by steps — ruling 8 Dec: she may stand on what she can get up onto), ` +
+      `${floating.length} of them over the piece's own drawn height${floating.length ? `: ${floating.slice(0, 4).map((climb) => `${climb.what} ${climb.up.toFixed(2)} m, ${climb.over.toFixed(2)} over`).join(', ')}` : ''}; ` +
+      `on: ${[...new Set(climbs.map((climb) => climb.what))].join(', ') || 'none'}`,
   );
   // The walls: from inside, at 12 stations a side, nobody leaves but through the door.
   let escaped = 0;
@@ -5427,6 +5436,8 @@ console.log("\nFLIGHT — the owl's path to the story chair and home: over every
   const OPENINGS = [0, 0.25, 0.5, 0.75, 1].map((open) => ({ open, reach: reachAt(open) }));
   const reachFor = (open: number): number => OPENINGS.find((entry) => entry.open >= open - 1e-9)?.reach ?? OPENINGS[OPENINGS.length - 1]!.reach;
   const CLEAR_OVER = 0.3;
+  /** A top this far over the floor is a solid on it; less is the floor itself. */
+  const SOLID_OVER_FLOOR = 0.02;
   // Her landing and her take-off are her own: the story chair she sits down in (stepped past by
   // the ray), and her own solid (one of the people, which a ray steps past unless asked).
   const chairSolid = library.solids.find((solid) => solid.what === LIBRARY_STORY_CHAIR.id)?.solid;
@@ -5449,7 +5460,10 @@ console.log("\nFLIGHT — the owl's path to the story chair and home: over every
         const r = k === 0 ? 0 : reach;
         const bearing = (k / 16) * Math.PI * 2;
         const over = topOver(pose.x + Math.sin(bearing) * r, pose.z + Math.cos(bearing) * r, { exclude: chairCollider });
-        if (over > 0) top = Math.max(top, LIBRARY_FLOOR_Y + over);
+        // Over a SOLID: the floor is a solid now, a hair over its own nominal
+        // height (the drawn slab), and read as one it made every sample of both
+        // flights "over a solid, 0.00 m under her feet" (802 of 802).
+        if (over > SOLID_OVER_FLOOR) top = Math.max(top, LIBRARY_FLOOR_Y + over);
       }
       if (top === -Infinity) continue;
       over += 1;
@@ -5612,7 +5626,10 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
     if (home ? owl.atDesk : owl.perched) return;
     owl.flyTo(home);
     const took = run(into, what, OWL_FLIGHT_SECONDS + 6, undefined, () => (home ? owl.atDesk : owl.perched));
-    if (Number.isNaN(took)) throw new Error(`NEVER INSIDE HER: ${what} — the owl never got there in ${OWL_FLIGHT_SECONDS + 6} s (waiting for: ${owl.waitingFor || 'nobody'}; flying ${owl.flying}, progress ${owl.flightProgress.toFixed(3)})`);
+    // A set-up that did not happen fails this clause and lets the run go on (it
+    // used to throw, and one stuck owl took the rest of the check with it:
+    // every clause after it read as never run).
+    if (Number.isNaN(took)) say(false, `NEVER INSIDE HER: ${what} — the owl never got there in ${OWL_FLIGHT_SECONDS + 6} s (waiting for: ${owl.waitingFor || 'nobody'}; flying ${owl.flying}, progress ${owl.flightProgress.toFixed(3)}) — the scenarios after it start from wherever she is`);
   };
 
   // CONTROL — the instrument finds the owl inside a cylinder stood on her own feet, and nothing in one 2.5 m off.
