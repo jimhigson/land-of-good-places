@@ -370,8 +370,8 @@ export interface SlideShot {
  *
  * Measured, not modelled, through `check:slide-rider`'s own raster (240x135
  * rays through a {@link TRACKSIDE_FOV}° lens, her body and not her head, the
- * chute in front of her): 625 frames of parks 1, 5 and 9 every 5 frames of the
- * ride, from the eye the game stood and from six eyes picked at random out of
+ * chute in front of her): 1576 frames of parks 0, 1, 2, 3, 4, 5 and 9, every 5
+ * frames of the ride, from the eye the game stood and from six eyes picked at random out of
  * the placement search's own grid, every 20 (`scripts/lib/slideRider.mts`,
  * dense, 9 Dec 2026). Her share of the frame times the distance squared is
  * then very nearly a function of one angle — {@link bodyShareAtAMetre} — and
@@ -410,9 +410,11 @@ const BODY_SHARE_AT_A_METRE = 1.1;
  *   the way the head end does rather than trusted to a plateau nobody saw.
  *
  * The shape is the lower edge of the frames, not their middle, so the score is
- * a share she *at least* fills: over all 625, the pixels read under the score
- * on 5% of frames by under 3%, and no frame the score puts at 0.40% or more
- * read under 0.40%.
+ * a share she *at least* fills. Of all 1576 frames, 14 read under the score:
+ * eleven it put at next to nothing (0.02% or less, end-on past her head), and
+ * the other three 0.71% read 0.55%, 0.48% read 0.45%, 0.21% read 0.15%. **No
+ * frame the score puts at 0.40% or more read under 0.40%**: the highest-scoring
+ * frame that did scored 0.364%. It costs 18% of the frames that pass, refused.
  */
 function bodyShareAtAMetre(along: number): number {
   const base = BODY_SHARE_AT_A_METRE * (1 + FEET_END_GAIN * Math.min(Math.max(along, HEAD_HIDES_FROM), FEET_END_MEASURED));
@@ -446,9 +448,12 @@ function apparentBodyShare(eye: Vector3, at: Vector3, bodyAxis: Vector3): { shar
 /**
  * **How far she turns in the trough, either way, radians.** She slides down it
  * as a body the physics moves (`slide/SlideBody.ts`), and on a bend she rides
- * up its outside turned off the line of the slide: measured on park 5, up to
- * 26° with her feet towards the outer wall. An eye is judged by the worst of
- * her lying straight and turned this far either way.
+ * up its outside turned off the line of the slide, her feet towards the outer
+ * wall: across parks 0-5 and 9, 39° either way at the 5th and 95th percentiles,
+ * 51° at most. An eye is judged by the worst of her lying straight and turned
+ * 30° either way — not the extreme, because the share is a lower edge already
+ * (see {@link bodyShareAtAMetre}), and scored this way no frame of the 1576 put
+ * at 0.40% or more read under it.
  */
 const TURNS_IN_TROUGH = (30 * Math.PI) / 180;
 
