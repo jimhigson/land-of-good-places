@@ -164,3 +164,14 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   Camera clause sole reason in 1 of 37 attempts; build give-ups 21 of 37.
 - merged origin/feat/physics-891 (reds: canopy, hotel, Shell.ts...) 64626c4c; tsc 0.
 - run D 12:2x: same 14 seeds --force, 2 lanes -> scratchpad/buildD.log.
+- run D STOPPED 14:05 after 60 attempts, 0 accepted: camera clause refused 38 of 50 built parks (C+D).
+  Cause measured (XDEBUG camplan, all 16 parks): on every failing beat the best-scoring eye is >= 0.44%, but
+  search-until-clear refuses it (her torso behind the near lip on some frame) and the first clear eye reads
+  0.00-0.38%. A 6-beat trackside shot holds ~2.1 s / 13 m of chute bending both ways.
+  Tried: anchors past the beat ends (XREACH) -> no change at all. BEATS=8 -> 12/16 old parks pass; 10 -> 14/16.
+  Her real across-trough position (pix data, 697 frames) sloshes -0.5..0.7 even on straights -> no cheap
+  sharper sight model; the lip refusals are real.
+- 35ec0260: BEATS=8 (visible: 1.0-1.6 s shots, was 1.4-2.1); skip under-floor candidates without rays
+  (plan worst 1.05 s, was 3.9 s; it runs in Building's constructor in the browser); check:slide-rider
+  samples any unsampled beat 20 frames in (FIRST_LOOK).
+  Camplan at 8: pass 0,2,3,5,7,8,9,10,11,13,14,15; fail (hidden) 1,4,6,12. Table: scratchpad/cp-final.txt.
