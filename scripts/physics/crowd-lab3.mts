@@ -5,7 +5,7 @@
  */
 import '../headless-canvas.mjs';
 import { buildHeadlessPark, quietly } from '../park-harness.mts';
-import { terrainHeight } from '../../src/world/terrain.ts';
+import { INDOOR_UP, terrainHeight } from '../../src/world/terrain.ts';
 import { upFor } from '../../src/world/up.ts';
 import { Quaternion, Vector3 } from 'three';
 
@@ -22,7 +22,6 @@ const shape = { radius: 0.5, height: 1.2 };
 const capsule = new R.Capsule(0.1, 0.5);
 const up = new Vector3();
 const turn = new Quaternion();
-const Y = new Vector3(0, 1, 0);
 const ray = new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 function time(label: string, f: (x: number, z: number) => void): void {
   for (const [x, z] of pts) f(x, z);
@@ -39,7 +38,7 @@ time('castRayAndGetNormal (reused Ray)', (x, z) => {
 });
 const at = (x: number, z: number, lift: number) => {
   upFor(x, 0, z, up);
-  turn.setFromUnitVectors(Y, up);
+  turn.setFromUnitVectors(INDOOR_UP, up);
   const y = terrainHeight(x, z) + lift + 0.6;
   return { x: x + up.x * 0, y, z };
 };

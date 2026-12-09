@@ -371,8 +371,8 @@ const OUTCOMES: readonly Outcome[] = ['stopped', 'onto', 'over', 'under', 'in sh
       const cx = (bounds.min.x + bounds.max.x) / 2;
       const cz = (bounds.min.z + bounds.max.z) / 2;
       const reach = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z) / 2;
-      const base = bounds.min.y;
-      const top = bounds.max.y;
+      const base = bounds.min.y; // flat-ok: a hotel solid's own world bounds: they place her start and say onto/over/under; the verdict is her body's penetration of the solid
+      const top = bounds.max.y; // flat-ok: as `base` above, the solid's own top
       // The floor the solid stands on: the first under a little over its
       // base, so a solid sunk into its slab still finds the slab's top.
       const from = base + 0.6;

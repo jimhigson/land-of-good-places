@@ -119,7 +119,7 @@ export function march(physics: Physics, solids: readonly PhysicsSolid[], options
         let outcome: Outcome = 'no floor';
         let where = '';
         for (const off of [s.reach + 1.6, s.reach + 2.6, s.reach + 3.6]) {
-          const floor = floorAt(cx + Math.sin(a) * off, cz + Math.cos(a) * off, s.min.y);
+          const floor = floorAt(cx + Math.sin(a) * off, cz + Math.cos(a) * off, s.min.y); // flat-ok: the solid's own box base, only a guess the ray looks down from (3 m over it, 14 m reach), not a verdict
           if (!floor) continue;
           if (!clearAt(floor.x, floor.y, floor.z)) {
             outcome = 'no clear start';
@@ -144,10 +144,10 @@ export function march(physics: Physics, solids: readonly PhysicsSolid[], options
             // Her middle along her own up, not plumb over her feet: out in
             // the park up leans 17-22°, and her middle is 0.3-0.4 m to one side.
             middle.copy(body.feet).addScaledVector(body.up, KID_HEIGHT / 2);
-            if (over(s, body.feet.x, body.feet.z, 0.05) && body.feet.y >= s.max.y - 0.1) outcome = 'onto';
-            else if (outcome === 'stopped' && over(s, middle.x, middle.z, 0.05) && body.feet.y + KID_HEIGHT <= s.min.y + 0.05) outcome = 'under';
+            if (over(s, body.feet.x, body.feet.z, 0.05) && body.feet.y >= s.max.y - 0.1) outcome = 'onto'; // flat-ok: classifying where she ended against the solid's own box top; 'through' is judged by penetration, not by this
+            else if (outcome === 'stopped' && over(s, middle.x, middle.z, 0.05) && body.feet.y + KID_HEIGHT <= s.min.y + 0.05) outcome = 'under'; // flat-ok: as 'onto' above, a classification against the solid's own box, never a verdict
           }
-          if (outcome === 'through') throughs.push(`${key} at (${cx.toFixed(2)}, ${cz.toFixed(2)}) ${(s.max.y - s.min.y).toFixed(2)} m tall, bearing ${b}: ${where}`);
+          if (outcome === 'through') throughs.push(`${key} at (${cx.toFixed(2)}, ${cz.toFixed(2)}) ${(s.max.y - s.min.y).toFixed(2)} m tall, bearing ${b}: ${where}`); // flat-ok: the solid's own box height, printed in the report line
           break;
         }
         tally[outcome] += 1;

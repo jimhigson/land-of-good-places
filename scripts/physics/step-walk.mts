@@ -65,9 +65,10 @@ function walkInto(h: number, fps: number, speed: number, angleDeg: number, trace
     body.velocity.set(walking ? speed * Math.cos(a) : 0, 0, walking ? speed * Math.sin(a) : 0);
     body.move(dt);
     physics.step(dt);
+    // flat-ok: the step lab's own flat course: up is +Y, and these are frame-to-frame rises printed in the trace
     if (trace && Math.abs(body.feet.y - lastY) > 1e-4) {
       const on = body.ground ? physics.infoOf(body.ground)?.what : '-';
-      console.log(`  t ${t.toFixed(3)}: x ${body.feet.x.toFixed(3)} feet ${body.feet.y.toFixed(3)} (${(body.feet.y - lastY).toFixed(3)}) grounded ${body.grounded} on ${on}`);
+      console.log(`  t ${t.toFixed(3)}: x ${body.feet.x.toFixed(3)} feet ${body.feet.y.toFixed(3)} (${(body.feet.y - lastY).toFixed(3)}) grounded ${body.grounded} on ${on}`); // flat-ok: as above, the step lab's own flat course
     }
     lastY = body.feet.y;
     if (stopOnStep) {
