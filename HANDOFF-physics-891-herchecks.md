@@ -26,3 +26,16 @@ sites held fails. `WALK_REACH_PROVE=short-march|nothing-held|long-piece` proved 
 ## Left
 
 See the report. Updated at each checkpoint below.
+
+## Checkpoint (9 Dec)
+
+- check:exits: park pocket control runs without her line (pets shoved her out through the wall; proved red with
+  EXITS_PROVE=companions-in); sample() is now the space's own floor plate off the garden (the walk sampler no longer
+  holds interiors: every teleportTo in the hotel used y=-220 and landed at the arrival), lifts stand her in the boarding
+  band where her body fits. 44 problems left on the canonical seed: ~38 are router clauses (NavGrid has no lattice in
+  interiors), 2 cushion-3 + 2 hotel-lift corridor are pets touching her (engine bug 2), 34 walks "inside something"
+  and one 1.23 m frame (/hotel-bathroom link) are game-side.
+- check:nav-frame: window clause proved red (NAV_FRAME_MUTATE=window: 1 window call 1.4 ms). Other 3 failures are routes:
+  she stalls at (31.05, 44.37) by the reptile house on the way to the castle door.
+- check:tap-dash: no tunnels; stalls at bushes / stall booths / fences the old lattice routes through (NavGrid port).
+- Left: check:solids, flat-primitives, tsc.
