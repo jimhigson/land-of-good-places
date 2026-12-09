@@ -134,6 +134,7 @@ import { NAV_CELL } from '../src/world/NavGrid.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
+import { localToWorld } from '../src/world/spaceOrigins.ts';
 import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import {
   BREAKFAST,
@@ -151,7 +152,7 @@ import {
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, localToWorld, spaceAt, type SpaceId } from '../src/world/spaces.ts';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
 import { TreeClimbing } from '../src/world/TreeClimbing.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { gameStore } from '../src/state/index.ts';
@@ -1957,7 +1958,7 @@ function judge(what: string, before: number, holding: string, left: string, ms: 
   if (!out.out) {
     fail(
       `${what}: left by ${left} in ${space} at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}) — ` +
-        `${out.why}; the rule ${spot.moved > 0 ? `moved her ${spot.moved.toFixed(2)} m` : 'left the exit as given'}`,
+        `${out.why}; the rule ${spot.moved > 0 ? `moved her ${spot.moved.toFixed(2)} m` : 'left the exit as given'}; round her (within 5 cm): ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
     );
   }
   exits.push({ what, holding, left, space, moved: spot.moved, ms });
@@ -2126,7 +2127,6 @@ function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, door
   const at = stood;
   player.teleportTo(at.x, sample(at.x, at.z, player.position.y + 1), at.z);
   tick(0.3);
-  if (process.env['EXITS_DEBUG']) process.stderr.write(`LIFT ${label}: asked (${at.x.toFixed(2)}, ${at.z.toFixed(2)}) she is at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}) panel ${JSON.stringify(panel.panelState())}\n`);
   panel.call();
   for (let t = 0; t < 5 && !player.riding; t += 0.1) tick(0.1);
   if (!player.riding) {
