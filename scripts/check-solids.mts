@@ -2297,6 +2297,24 @@ if (inPart('park')) {
     return Math.hypot(p.x - at.x, p.z - at.z);
   };
   const herAt = (): string => `${at3(player.position)}${player.isAirborne ? ' in the air' : ''}`;
+  /** Every solid within 5 cm of her body where she is, by name, her own collider aside — said with every walk that could not get away. */
+  const roundHerNow = (): string => {
+    const p = player.position;
+    const up = upFor(p.x, p.y, p.z, new Vector3());
+    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+    const half = HER.height / 2;
+    const names = new Set<string>();
+    physics.world.intersectionsWithShape(
+      { x: p.x + up.x * half, y: p.y + up.y * half, z: p.z + up.z * half },
+      { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+      new physics.R.Capsule(Math.max(0, half - HER.radius), HER.radius + 0.05),
+      (collider) => {
+        if (collider.handle !== herBody.collider.handle) names.add(physics.infoOf(collider)?.what ?? 'a solid');
+        return true;
+      },
+    );
+    return [...names].join(', ') || 'nothing';
+  };
   /** Off to the gate, her line with her, between two cases: nothing of hers left by the train to hold it. */
   const awayWithHerLine = (): void => {
     player.teleportTo(ENTRANCE_PLAYER_X, terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), ENTRANCE_PLAYER_Z);
@@ -2520,7 +2538,7 @@ if (inPart('park')) {
         play(1.2, walkAlong(camera, stop.standX - at.x, stop.standZ - at.z));
         play(0.5);
         const offIt = !upOnIt() && sideOf(player.position, stop) > CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS - 0.05;
-        if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line)`);
+        if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line, round her: ${roundHerNow()})`);
       }
       if (askedOn.some((s) => s.includes(stop.name))) break;
       passedBy.push(stop.name);
@@ -2944,7 +2962,7 @@ if (inPart('park')) {
       if (deepest.depth > 0.03) badDrops.push(`${where}: ${deepest.depth.toFixed(2)} m inside ${deepest.what}`);
       else if (landedIn < 0) badDrops.push(`${where}: never on her feet in 10 s, at ${herAt()}`);
       else if (movedBeside > 0.01) badDrops.push(`${where}: the train moved ${movedBeside.toFixed(2)} m while she was beside it (first at ${movedFirst})`);
-      else if (walkedOut < 1) badDrops.push(`${where}: from ${at3(rested)} no walk of 2 s either way along the line or off it took her a metre (${walkedOut.toFixed(2)} m at the most)`);
+      else if (walkedOut < 1) badDrops.push(`${where}: from ${at3(rested)} no walk of 2 s either way along the line or off it took her a metre (${walkedOut.toFixed(2)} m at the most; round her at the end of the last walk: ${roundHerNow()})`);
       awayWithHerLine();
     }
     herLineOut(true);
