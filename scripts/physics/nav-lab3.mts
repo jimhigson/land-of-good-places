@@ -82,6 +82,9 @@ console.log(`cells ${cells}, blocked ${blocked}; levels per free cell: ${[...lev
     for (let i = 0; i < total; i += 1) g.mergeLevels(lay, i);
     lay.start[total] = lay.count;
     mark('levels');
+    lay.lift = new Float32Array(lay.count);
+    for (let i = 0; i < total; i += 1) g.liftLevels(lay, i);
+    mark('lift');
     for (const p of lay.pieces) g.layPiece(lay, shapes, p);
     mark('pieces');
     forEachPavedDisc((x: number, z: number, r: number) => g.stampCircle(x, z, r, g.paved));
@@ -104,6 +107,8 @@ console.log(`cells ${cells}, blocked ${blocked}; levels per free cell: ${[...lev
   const total = lay.width * lay.depth;
   for (let i = 0; i < total; i += 1) g.mergeLevels(lay, i);
   lay.start[total] = lay.count;
+  lay.lift = new Float32Array(lay.count);
+  for (let i = 0; i < total; i += 1) g.liftLevels(lay, i);
   const kinds = shapes.kind.data;
   const byKind = new Map<number, { n: number; ms: number; upright: number }>();
   for (const p of lay.pieces) {
