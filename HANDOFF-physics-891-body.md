@@ -154,3 +154,16 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
 check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
 sprint; parade spacing from real body radii, minimal Parade.ts edit); bug 3
 (check-hotel probe 33 control); the seed-5 check list; tsc + typecheck:test.
+
+- 9 Dec 03:00: merged origin/feat/physics-891 (e3b0c96f) as 1e837ffb (Parade
+  conflict: kept solidRadius, took upstream's this.world rename). On the
+  merged head: tsc/typecheck:test 0; test/collision 48 + 1 expected fail;
+  jump-reach 1.3 (control ok); edge-landing ok (control ok); step-walk
+  0/342; stand-still 0/15; stairs-slopes 5/126; walk-away 0/126;
+  pen-escape ok; npc-separation/npc-hop/jitter exit 0.
+- check:exits (76ac22e9): 47 ✗ base -> 43; both instrument controls pass.
+  Left: a 1.27 m frame on letting go of the reptile tortoise (Player.letGo
+  put-down), suite door walk-out blocked by companions + lift door, chair/
+  cushion get-ups 'router has no lattice', Next day reptile pets.
+- DONE. Reported to coordinator.
+
