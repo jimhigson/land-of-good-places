@@ -493,8 +493,8 @@ for (const floor of CASTLE_FLOORS) {
         ['+x', box.max.x - (cx + bench.halfX)],
         ['-z', cz - bench.halfZ - box.min.z],
         ['+z', box.max.z - (cz + bench.halfZ)],
-        ['base', BUILDING_BASE_Y - box.min.y],
-        ['top', box.max.y - (BUILDING_BASE_Y + bench.top)],
+        ['base', BUILDING_BASE_Y - box.min.y], // flat-ok: the castle's floors are indoor plates, flat, up is +Y
+        ['top', box.max.y - (BUILDING_BASE_Y + bench.top)], // flat-ok: as above, a bench on an indoor plate
       ];
       const off = sides.filter(([, d]) => Math.abs(d) > FOOTPRINT_TOLERANCE);
       if (off.length > 0) {
