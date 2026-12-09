@@ -140,3 +140,13 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   Plan: run B = 8,9,10,11,12,13,15 (one lane) once the dense gate frees its slot; then validate 3 and 14.
   Old accepted restarts (canonical = lowest accepted): 0:r3 1:r5 2:r3 3:r0 4:r3 5:r20 6:r1 7:r1 8:r1 9:r8 10:r4
   11:r44 12:r5 13:r16 14:r4 15:r0. seed 0 r0/r2 "rejected by build" were rejected the same way before (normal).
+- (3) run A (first) stopped: seed 0 r3 (the old accepted restart) rejected by two #891 MEASURE bugs, both fixed:
+  * 367c593a rail.walkable: walkReachable compared the route end with park.sample (bridge deck at the edge) while
+    isStandable stood her on floorUnderfoot (track bed). s0 1 -> 0; control (fence + corridor closures lifted) 227 -> 228.
+  * ef8f34d5 path-preference: park.sample(x,z,0) = highest solid within a step of y=0; seed 0 station 1's ground is
+    -5.13, so it answered the canopy roof (-1.24). New standingLevel() in floorUnderfoot.mts. s0: 18 never-arrived -> green;
+    control (4 walls round station 1) -> 18 never-arrived.
+  * NOT fixed (green today): parkFindings still asks park.sample(...,0) for destination routes (lines ~236/382/385/512),
+    stallAccommodate 117. Same trap; switch to standingLevel if one goes red.
+- run A2 started 10:22 (same seeds), log scratchpad/buildA2.log. Dense gate seed 1 running (gate-dense-1.log).
+- Seed 15 dense gate (rule admits): b1 min 0.79%, b3 min 0.59%; she got STUCK 60.3 m down (lamp in chute, layout), so b5 unmeasured.
