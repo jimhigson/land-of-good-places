@@ -64,7 +64,6 @@ import { dispatch, setViewport } from './headless-dom.mjs';
 import type { PerspectiveCamera } from 'three';
 import { Quaternion, Vector3 } from 'three';
 import { FerrisWheelRide } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
-import { CollisionWorld } from '../src/world/Collision.ts';
 import type { Player } from '../src/entities/Player.ts';
 import type { FrameContext } from '../src/core/types.ts';
 
@@ -274,10 +273,11 @@ function run(coverage: Coverage): string {
 
   // The **real** ride, now that it is a world ride rather than a mini-game:
   // still the whole thing, still not a model of one. What it needs from the
-  // park is narrow enough to stub — a collision world, and four hooks it only
-  // calls to raise the sky and hide things, none of which the look-around can
-  // see.
-  const game = new FerrisWheelRide(new CollisionWorld(), {
+  // park is narrow enough to stub — four hooks it only calls to raise the sky
+  // and hide things, none of which the look-around can see. Its first
+  // constructor slot (a collision world) is unused since the put-down rule
+  // moved into `Player.endRide`, and is left empty here.
+  const game = new FerrisWheelRide(null as never, {
     setSpaceFactor: () => {},
     setParkWheelVisible: () => {},
     setParkVisible: () => {},
