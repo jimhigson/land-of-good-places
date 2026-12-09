@@ -168,6 +168,8 @@ export class CharacterBody {
    * for it.
    */
   private readonly footing: RAPIER_NS.Capsule;
+  /** The ray {@link floorUnderFeet} asks down her middle, made once. */
+  private _ray: RAPIER_NS.Ray | null = null;
   private readonly upAt: UpAt;
   private readonly centre = new Vector3();
   private readonly rotation = new Quaternion();
@@ -372,7 +374,7 @@ export class CharacterBody {
         const leans = hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z;
         this.grounded = leans >= cosClimb;
         if (!this.grounded && wasHeld) {
-          if (this.floorUnderFeet(up, this.rules.stepHeight + GROUND_PROBE, cosClimb)) {
+          if (this.floorUnderFeet(up, this.rules.stepHeight + GROUND_PROBE, cosClimb) !== null) {
             onEdge = true;
             this.grounded = true;
           }
@@ -441,10 +443,16 @@ export class CharacterBody {
     const rules = this.rules;
     this.feet.copy(from);
     this.pose();
+    // The floor she steps from, and the highest top she may step onto: along
+    // up. Her footing's, or — on an edge, held by her rounded side with her
+    // footing over nothing — the floor straight under her feet (a deck
+    // bench's corner held her 0.1 m over the floor, grounded, and with no
+    // footing she was never stepped up onto the bench: check:solids clause 9).
     const under = this.groundHit();
-    if (!under) return null;
-    // The floor she steps from, and the highest top she may step onto: along up.
-    const floor = under.witness1.x * up.x + under.witness1.y * up.y + under.witness1.z * up.z;
+    const floor = under
+      ? under.witness1.x * up.x + under.witness1.y * up.y + under.witness1.z * up.z
+      : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, Math.cos((rules.maxClimbDeg * Math.PI) / 180));
+    if (floor === null) return null;
     const highest = floor + rules.stepHeight + STEP_MARGIN;
     const feetUp = from.x * up.x + from.y * up.y + from.z * up.z;
     // Up: until her feet clear the highest top she may step onto, by a skin.
@@ -764,20 +772,19 @@ export class CharacterBody {
   }
 
   /**
-   * Is there a floor (no steeper than she stands on) straight under her feet,
-   * within `reach`? A ray down her middle: on a stair's nose her body meets
-   * the nose first, and this asks what she would stand on past it.
+   * **The floor straight under her feet**, no steeper than she stands on and
+   * within `reach`: its height along `up`, or null. A ray down her middle: on
+   * a stair's nose, or a bench's corner, her body meets the edge first, and
+   * this asks what she would stand on past it.
    */
-  private floorUnderFeet(up: Vector3, reach: number, cosClimb: number): boolean {
-    const hit = this.physics.world.castRayAndGetNormal(
-      new this.R.Ray(this.feet.clone().addScaledVector(up, this.rules.skin), { x: -up.x, y: -up.y, z: -up.z }),
-      reach + this.rules.skin,
-      true,
-      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
-      this.collider,
-    );
-    return hit !== null && hit.normal.x * up.x + hit.normal.y * up.y + hit.normal.z * up.z >= cosClimb;
+  private floorUnderFeet(up: Vector3, reach: number, cosClimb: number): number | null {
+    _snapFrom.copy(this.feet).addScaledVector(up, this.rules.skin);
+    const ray = (this._ray ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin = { x: _snapFrom.x, y: _snapFrom.y, z: _snapFrom.z };
+    ray.dir = { x: -up.x, y: -up.y, z: -up.z };
+    const hit = this.physics.world.castRayAndGetNormal(ray, reach + this.rules.skin, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.collider);
+    if (!hit || hit.normal.x * up.x + hit.normal.y * up.y + hit.normal.z * up.z < cosClimb) return null;
+    return _snapFrom.x * up.x + _snapFrom.y * up.y + _snapFrom.z * up.z - hit.timeOfImpact;
   }
 
   private footingCast(gap: number, reach = GROUND_PROBE + this.rules.skin * 2): RAPIER_NS.ColliderShapeCastHit | null {
