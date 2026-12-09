@@ -385,15 +385,32 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
     // too puts the target clear of the wall plane, and the probe's correct stop
     // at the stone then reads as a penetration. That mistake was made and caught
     // by this very control.
-    const sideX = standX - outZ * 7;
-    const sideZ = standZ + outX * 7;
-    const wallReach = marchTo(sideX, sideZ, sideX + outX * approach, sideZ + outZ * approach);
+    //
+    // Either side of the door, whichever has a floor to start the walk on: on
+    // seed 9 (restart 8) the ginormous slide stands over the start 7 m to the
+    // door's right, and a walk with nowhere to start is no control at all.
+    let wallReach: number | null = null;
+    let wallSide = 0;
+    for (const side of [7, -7]) {
+      const sideX = standX - outZ * side;
+      const sideZ = standZ + outX * side;
+      if (floorAt(sideX + outX * approach, sideZ + outZ * approach) === null) continue;
+      wallReach = marchTo(sideX, sideZ, sideX + outX * approach, sideZ + outZ * approach);
+      wallSide = side;
+      break;
+    }
     said.push(
-      `CONTROL doorway: solid facade 7 m along stops ${wallReach.toFixed(2)} m short; the door ` +
+      `CONTROL doorway: solid facade ${wallSide.toFixed(0)} m along stops ` +
+        `${wallReach === null ? '(no floor to start on either side)' : `${wallReach.toFixed(2)} m`} short; the door ` +
         `itself lets a child to ${doorReach.toFixed(2)} m of her stand spot, marched ` +
         `${approach.toFixed(2)} m in from the building's ${building.boundingRadius} m bounding circle`,
     );
-    if (wallReach < 0.5) {
+    if (wallReach === null) {
+      voids.push(
+        'the control march at solid facade has no floor to start on 7 m either side of the door — the ' +
+          'doorway result cannot be trusted',
+      );
+    } else if (wallReach < 0.5) {
       voids.push(
         `the control march at solid facade reached ${wallReach.toFixed(2)} m of its target — the ` +
           'doorway result cannot be trusted',
