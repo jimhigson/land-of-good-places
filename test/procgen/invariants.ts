@@ -4133,6 +4133,17 @@ const DROPPER_RAIL_TOLERANCE = 0.25;
  * colliders (it is hidden except mid-race), so asking this of it would demand
  * the exact bug the sibling invariant forbids.
  */
+/**
+ * How far off a solid a point drawn on it may read, metres, before it is a gap:
+ * **float noise, not a tolerance on the game.** The park's solids are built
+ * from float32 meshes and the drawn axis is read through float32 matrices, so
+ * a point exactly on a post's surface reads 3–9 micrometres outside it (seen on
+ * seed 5, a post's foot). A millimetre is two orders over that and two under
+ * anything a child could notice; a post whose solid is off by a centimetre is
+ * a gap.
+ */
+const SOLID_FLOAT_NOISE = 1e-3;
+
 const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
   const complaints: string[] = [];
 
@@ -4182,7 +4193,7 @@ const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
       const z = footZ + axis.z * along;
       // The drawn post's own axis, asked of the physics world: inside a solid there, or how far from one.
       const gap = solidGapAt(facts, { x, y, z }, (what) => what !== 'ground');
-      if (gap > 0 && gap > worstGap) {
+      if (gap > SOLID_FLOAT_NOISE && gap > worstGap) {
         worstGap = gap;
         worstAt = `${fmt([x, z])} at ${(Math.abs(axis.y) * along).toFixed(2)} m up`;
       }
@@ -4202,7 +4213,7 @@ const everyPostIsSolidAllTheWayUpAChild: Invariant = (facts) => {
 
   if (worstGap > 0) {
     complaints.push(
-      `a walk-past trestle post is drawn ${worstGap.toFixed(2)} m outside anything solid at ` +
+      `a walk-past trestle post is drawn ${worstGap.toFixed(3)} m outside anything solid at ` +
         `${worstAt} — a child can see the post there and walk straight through it. The post is ` +
         'made solid from its drawing in `track.ts`\'s `registerCollision` (#891); a leaning post whose ' +
         'solid is plumb at its foot is the fault this exists to catch',
@@ -6645,6 +6656,9 @@ const RIDER_HEIGHT = 2.12;
  * generator's own target would report a clip half a metre before there is one,
  * and the temptation would then be to loosen the wrong number.
  */
+/** How far the ground height the slide's landing claims may be from where her body, dropped there, rests, metres: a skin (0.01 m) and a hair of the pit floor's slope. */
+const SLIDE_LANDING_FLOOR_TOLERANCE = 0.03;
+
 const theSlideRiderLandsInTheBalls: Invariant = (facts) => {
   const complaints: string[] = [];
   const landing = facts.slideLanding;
@@ -6667,6 +6681,29 @@ const theSlideRiderLandsInTheBalls: Invariant = (facts) => {
         `spot (${landing.x}, ${landing.z}), ground ${landing.groundY}, ` +
         `pit radius ${landing.pitRadius}`,
     ];
+  }
+
+  // 0. **The ground height is the floor she lands on.** Every clause below is
+  //    measured from `landing.groundY`, and it was only ever read back from the
+  //    same ray that produced it, so a ground height off by the pit's whole
+  //    depth (the terrain's, not the ball pit floor's) passed: 0.518 m wrong
+  //    and still green. Her body is dropped onto the floor there (a hand over
+  //    the height claimed, `Physics.floorBelow`, the controller's own landing)
+  //    and must come to rest where the height says, to a skin and a hair of
+  //    slope — {@link SLIDE_LANDING_FLOOR_TOLERANCE}.
+  const physics = facts.world.physics;
+  const landed = physics.floorBelow({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, landing.x, landing.groundY + 0.4, landing.z, 2, { people: false });
+  if (landed === null) {
+    complaints.push(
+      `her body dropped from 0.4 m over the height the ginormous slide's landing claims (${landing.groundY.toFixed(3)} m) at ` +
+        `${fmt([landing.x, landing.z])} finds no floor within 2 m — the ground the clauses below are measured from is not a floor she lands on`,
+    );
+  } else if (Math.abs(landed.y - landing.groundY) > SLIDE_LANDING_FLOOR_TOLERANCE) {
+    complaints.push(
+      `the ginormous slide's landing claims the ground is at ${landing.groundY.toFixed(3)} m at ${fmt([landing.x, landing.z])}, ` +
+        `but her body dropped there comes to rest at ${landed.y.toFixed(3)} m — ${Math.abs(landed.y - landing.groundY).toFixed(3)} m off ` +
+        `(the ball pit is ${landing.pitRadius} m wide; its floor is not the terrain's height)`,
+    );
   }
 
   // 1. She is in the balls — all of her, not just her centre line.
