@@ -321,6 +321,14 @@ const physics = world.physics;
 await house.furnish();
 house.hallRoot.updateMatrixWorld(true);
 physics.flush();
+/**
+ * **The five enclosures she may enter** — Jim, 9 Dec 2026 (#891): she can climb into five of them by a rock or a palm
+ * trunk beside the rim (and over a 1.45 m wall in a jump: her climb is not the old engine's), and the ruling is
+ * *"let her in"*: reported on stderr, not failed. The other exhibits stay shut — a march or a hop that gets in is
+ * still a failure — and a pocket she gets into and cannot leave is still a failure (`check:solids`' one-way clauses).
+ * Same five as `check:solids`' `ENCLOSURES_SHE_MAY_ENTER`. `REPTILE_CHECK_SHUT=1` takes the ruling away: they are failures again.
+ */
+const MAY_ENTER = process.env['REPTILE_CHECK_SHUT'] === '1' ? new Set<string>() : new Set(['noodle', 'lagoon', 'nursery', 'iguanaRocks', 'snakeGrove']);
 const remove = process.env['REPTILE_CHECK_REMOVE'];
 if (remove) {
   const victims = house.solids.filter((solid) => solid.what.includes(remove));
@@ -402,6 +410,22 @@ console.log('\nPATH WIDTHS — her body swept along every path, then the clear d
       return true;
     });
   };
+  const boreNodes: string[] = [];
+  /** The widest chord across the solid tube round `(x, z)` along z, or null when no tube is on both sides of it. */
+  const boreAt = (x: number, z: number): number | null => {
+    let widest: number | null = null;
+    for (let h = 0.4; h <= 3.6; h += 0.05) {
+      const widthAt = (dir: number): { d: number; what: string } | null => {
+        const ray = new physics.R.Ray({ x, y: REPTILE_HOUSE_FLOOR_Y + h, z }, { x: 0, y: 0, z: dir });
+        const hit = physics.world.castRay(ray, 6, false);
+        return hit ? { d: hit.timeOfImpact, what: physics.infoOf(hit.collider)?.what ?? '' } : null;
+      };
+      const a = widthAt(1);
+      const b = widthAt(-1);
+      if (a && b && a.what === 'the hollow log' && b.what === 'the hollow log') widest = Math.max(widest ?? 0, a.d + b.d);
+    }
+    return widest;
+  };
   let stations = 0;
   let blocked = 0;
   for (const path of PATHS) {
@@ -423,12 +447,25 @@ console.log('\nPATH WIDTHS — her body swept along every path, then the clear d
     for (const node of path.points) {
       let radius = PLAYER_RADIUS;
       while (radius < 3 && clearTo(OX + node.x, OZ + node.z, radius + 0.05)) radius += 0.05;
+      // **A node inside the Hollow Log is a bore, not an open floor**: the floor under a round tube is clear only as
+      // far as a body fits under its curve (the disc above reads 2.84 m at the log's middle), and what the path's
+      // width promises there is the BORE — the widest chord across the drawn tube, measured on the physics world with
+      // rays either way along z at every height (9 Dec 2026, #891; HANDOFF-physics-891-rooms2 finding 4). It must
+      // still be the rule's 3 m. Anywhere else the disc is the measure.
+      if (radius < REPTILE_PATH_MIN_CLEAR / 2) {
+        const bore = boreAt(OX + node.x, OZ + node.z);
+        if (bore !== null) {
+          boreNodes.push(`(${node.x}, ${node.z}) ${bore.toFixed(2)} m`);
+          if (bore >= REPTILE_PATH_MIN_CLEAR) continue;
+        }
+      }
       if (radius < REPTILE_PATH_MIN_CLEAR / 2) {
         say(false, `path '${path.id}' node (${node.x}, ${node.z}) has only ${(radius * 2).toFixed(2)} m clear (rule: ${REPTILE_PATH_MIN_CLEAR})`);
       }
     }
   }
   say(blocked === 0, `${stations} stations swept on ${PATHS.length} paths, ${blocked} blocked`);
+  note(`path nodes inside the Hollow Log, measured by its bore (the widest chord, rule ${REPTILE_PATH_MIN_CLEAR} m): ${boreNodes.join('; ') || 'none'}`);
 }
 
 console.log('\nMARCHED at every solid from 16 bearings, at 5 cm and at the sprint stride:');
@@ -464,7 +501,8 @@ console.log('\nMARCHED at every solid from 16 bearings, at 5 cm and at the sprin
       }
     }
     got += inside;
-    say(inside === 0, `${exhibit.id} — ${inside} marches got inside it`);
+    say(inside === 0 || MAY_ENTER.has(exhibit.id), `${exhibit.id} — ${inside} marches got inside it${inside > 0 && MAY_ENTER.has(exhibit.id) ? ' (one of the five she may enter: Jim, 9 Dec 2026)' : ''}`);
+    if (inside > 0 && MAY_ENTER.has(exhibit.id)) note(`${exhibit.id}: ${inside} march(es) got inside it — one of the five she may climb into (Jim, 9 Dec 2026)`);
   }
   say(fell === 0, `${fell} of ${marches} marches from the floor fell through it`);
   note(`${offFloor} exhibit marches not walked: their start, 9 m out, is past the hall's walls or on something taller than a step`);
@@ -597,13 +635,17 @@ console.log(`\nHOP — the ${REPTILE_ENCLOSURE_WALL_HEIGHT} m enclosure walls ho
     return breaches;
   };
   // The control first: a ring lower than her apex lets her in.
-  const lowHeight = JUMP_APEX_HEIGHT - 0.08;
+  // 0.38 under her apex, not 0.08: her climb is the body's now, and a ring a hair under the apex is a coin toss —
+  // measured on 9 Dec 2026, rings 0.7-1.1 m let 7-8 of 16 runs in every time, 1.2 m 0 or 2 of 16 (1.2011 m and 1.2 m
+  // differ), 1.28 m 0, 1.35 m 8, 1.45 m 0. A control must be able to say yes every time.
+  const lowHeight = JUMP_APEX_HEIGHT - 0.38;
   const lowIn = ringBreaches(lowHeight);
   say(lowIn > 0, `CONTROL: a ring wall ${lowHeight.toFixed(2)} m tall lets a jumping child in (${lowIn} of 16 runs landed inside)`);
   const sameIn = ringBreaches(REPTILE_ENCLOSURE_WALL_HEIGHT);
   say(sameIn === 0, `a ring wall ${REPTILE_ENCLOSURE_WALL_HEIGHT} m tall holds her: ${sameIn} of 16 jumping runs landed inside (apex ${JUMP_APEX_HEIGHT.toFixed(2)} m)`);
   let breached = 0;
   let runs = 0;
+  const allowedIn = new Map<string, number>();
   for (const exhibit of EXHIBIT_PLACEMENTS) {
     if (!['snakeGrove', 'tortoiseGarden', 'lagoon', 'iguanaRocks', 'nursery'].includes(exhibit.id)) continue;
     const centre = shapeCentre(exhibit.shape);
@@ -613,13 +655,18 @@ console.log(`\nHOP — the ${REPTILE_ENCLOSURE_WALL_HEIGHT} m enclosure walls ho
         runs += 1;
         const from = new Vector3(OX + centre.x + Math.cos(angle) * 8, 0, OZ + centre.z + Math.sin(angle) * 8);
         if (hop(physics, from, new Vector3(OX + centre.x, 0, OZ + centre.z), stride, 9, (x, z) => insideShape(exhibit.shape, { x: x - OX, z: z - OZ }))) {
+          if (MAY_ENTER.has(exhibit.id)) {
+            allowedIn.set(exhibit.id, (allowedIn.get(exhibit.id) ?? 0) + 1);
+            continue;
+          }
           breached += 1;
           if (breached <= 5) say(false, `${exhibit.id}: a child jumping from ${((angle * 180) / Math.PI).toFixed(0)}° at ${(stride * 60).toFixed(1)} m/s stood inside it`);
         }
       }
     }
   }
-  say(breached === 0, `${breached} of ${runs} jumping runs at the open enclosures stood inside one`);
+  say(breached === 0, `${breached} of ${runs} jumping runs at the open enclosures stood inside one (of the ones that must hold)`);
+  if (allowedIn.size > 0) note(`jumping runs that stood inside one of the five she may enter (Jim, 9 Dec 2026): ${[...allowedIn].map(([id, n]) => `${id} ${n}`).join(', ')}`);
 }
 
 console.log('\nFACADE — the shell is solid from 32 bearings but the doorway:');
