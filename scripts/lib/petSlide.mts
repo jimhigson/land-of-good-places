@@ -508,7 +508,7 @@ export async function petSlide(
     scene.add(player.group);
     building.attachPlayer(player);
 
-    const parade = new Parade(player, world.collision, camera);
+    const parade = new Parade(player, world, camera);
     scene.add(parade.group);
     if (wired) building.petParade = parade;
 

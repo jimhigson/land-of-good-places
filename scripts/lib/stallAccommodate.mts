@@ -10,7 +10,8 @@
 import type { HeadlessPark } from '../park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS } from '../../src/world/NavGrid.ts';
 import { PLAYER_RADIUS } from '../../src/core/constants.ts';
-import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
+import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { terrainHeight } from '../../src/world/terrain.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../../src/world/entrance/layout.ts';
@@ -108,9 +109,7 @@ export async function stallAccommodate(
      * park that no longer exists.
      */
     function reachabilityFromEntrance(): (x: number, z: number) => boolean {
-      const grid = new NavGrid(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, undefined, (x, z) =>
-        world.train.bridges.some((bridge) => bridge.covers(x, z)),
-      );
+      const grid = new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
       return (x: number, z: number): boolean => {
         const count = grid.findRoute(
           ENTRANCE_PLAYER_X,
@@ -119,7 +118,6 @@ export async function stallAccommodate(
           x,
           z,
           0,
-          sample,
           routeBuffer,
         );
         if (count === 0) return false;

@@ -191,7 +191,7 @@ import './headless-canvas.mjs';
 import { Box3, BufferGeometry, Color, DoubleSide, FrontSide, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, Quaternion, MeshBasicMaterial, MeshToonMaterial, Raycaster, Sphere, SphereGeometry, Sprite, Triangle, Vector2, Vector3, type BufferAttribute, type Light, type Material, type Object3D, type Side, type SpriteMaterial, type Texture } from 'three';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
-import { JUMP_APEX_HEIGHT, Player } from '../src/entities/Player.ts';
+import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
 import { LIBRARY_DEN_LANTERN_NODES, LIBRARY_DEN_ROOM_NODES, libraryDenPart } from '../src/art/models/libraryDenKit.ts';
 import type { WornHat } from '../src/entities/WornHat.ts';
 import { defaultCharacterChoice } from '../src/ui/CharacterCreation.ts';
@@ -259,6 +259,7 @@ import { GATHER_TIMEOUT, STORY_EVERY, STORY_FIRST_AFTER, STORY_LISTENER_SECRET_I
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
+import { playBoundsAt } from '../src/world/spaceBounds.ts';
 import { NAV_GRID_BUILDS, NavGrid } from '../src/world/NavGrid.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { visibleBounds, visiblePoints, visibleReachXZ } from '../src/art/style/measure.ts';
@@ -5053,10 +5054,13 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
     if (bought?.outcome === 'kept') pets.push(id);
   }
   gameStore.setCarried(null);
-  const parade = quietly(() => new Parade(player as never, collision, camera));
+  const parade = quietly(() => new Parade(player as never, world, camera));
+  // Her own lattice, following the space she stands in, as `World.spaceBounds` lays it.
+  const herLattice = (): ReturnType<typeof playerNavGrid> =>
+    playerNavGrid({ physics: world.physics, spaceBounds: () => playBoundsAt(player.position.x, player.position.z), routeConnectors: world.routeConnectors });
   scene.add(parade.group);
   world.attachParade(parade);
-  parade.setNavGrid(playerNavGrid(world));
+  parade.setNavGrid(herLattice());
   child.also(parade as never);
 
   // Out from her cushion, away from the storyteller; her line forms up; then onto it on the stick, and sit.
@@ -5113,11 +5117,11 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   // the story moves is met by every lattice that would see it.
   const sampleGround = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
   const navProbes = [
-    new NavGrid(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, world.routeConnectors, world.routeBridgeCovers, GARDEN_PLAY_BOUNDARY),
-    playerNavGrid(world),
+    new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors),
+    herLattice(),
   ];
   const navAsk = (): void => {
-    for (const grid of navProbes) grid.canStandAt(OX, OZ, LIBRARY_FLOOR_Y, sampleGround);
+    for (const grid of navProbes) grid.canStandAt(OX, OZ, LIBRARY_FLOOR_Y);
   };
   navAsk();
   NAV_GRID_BUILDS.verify = true;

@@ -1755,7 +1755,7 @@ if (inPart('park')) {
   const player = new Player(collision, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z));
   park.scene.add(player.group);
   world.attachPlayer(player);
-  const parade = new Parade(player, collision, camera);
+  const parade = new Parade(player, world, camera);
   park.scene.add(parade.group);
   world.attachParade(parade);
   /** Her body, as her `Player` moves it. */

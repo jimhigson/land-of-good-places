@@ -309,7 +309,7 @@ const circuit: (readonly [number, number])[] = [
 ];
 function walker(driver: CircuitDriver): NpcCharacter {
   const start = circuit[0]!;
-  const character = new NpcCharacter(stubAvatar(), driver, world.collision, start[0], start[1], 0, 'walker');
+  const character = new NpcCharacter(stubAvatar(), driver, world.physics, start[0], start[1], 0, 'walker');
   character.settle(at.y);
   return character;
 }
