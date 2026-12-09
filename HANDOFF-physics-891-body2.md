@@ -59,3 +59,30 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
   two-step staircase, an instrument question, not decided yet.
 - Item 2: parade wait-for-room applied (committed WIP); check:exits and
   check:solids-park (train) runs still to do.
+
+## State at ~15:00
+- Clause 2 correction: the "index before the census" idea was WRONG (my probe
+  accepted the floor as a hit); undone. Real cause: her capsule rests on an
+  edge with its middle off the top (feet in air). Restated: asked where her
+  body rests on it (within 0.6 m), counted. 1176 -> 296 (883 perches). Left:
+  wedged in gaps narrower than her (castle crates x34 at (581.5,608.0), roof
+  battlement crenels x66), ~100 hotel cases untriaged. SOLIDS_DRAWN=feet-only
+  = old way.
+- Clause 9 instrument: up = up onto its top there (within 0.1 m). Sofa still
+  2 stopped / 6 walked up (seat then back: two real steps) / 3 two answers.
+  Arms lowered to 0.57 measured 4->2, 7->3, 6->6: reverted (visible, not
+  settled: Jim's call).
+- Census home fix: ocean home 1 -> 1147 of 1169, corridor 1 -> 425 of 704;
+  corridor now 88 places "jumped to, cannot walk back" at (-595.00, -0.13,
+  1115.00) (lift pit?) untriaged; lobby 34 (front door band) unchanged.
+- check:solids-park (SKIP_CENSUS): train clauses still 3 red. Standing on it:
+  she ends INSIDE carriage 1 (put on its 1.86 m top, found at the line's
+  middle 20 s later) with mouse + kitten; carriage 2 bunny in her way. Fix
+  idea (not done): Jim's pets-on-rides ruling — aboard the train her line
+  waits in her backpack but one (the wait-for-room mechanism can carry it).
+- check:exits after pushOut + parade: 8 -> 12 problems ("inside something"
+  2 -> 0, suite door gone; NEW: 5 off-the-lattice walk-aways 0.38-1.16 m,
+  hotel.garden painting, Next day arcade pets, 1.27 m frame at hotel
+  breakfast waking). A/B running in worktrees body2-ab-noparade /
+  body2-ab-nopush (logs b2/exits-noparade.txt, exits-nopush.txt). REMOVE
+  those worktrees when done.
