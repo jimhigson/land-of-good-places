@@ -1515,8 +1515,8 @@ export const LOBBY: HotelRoom = {
  * 24 × 18 m against the lobby's 26 × 20: Jim asked for *"a large room with lots
  * of tables and a buffet with breakfast foods"*, and rooms are disjoint spaces,
  * so floor area here costs nothing anywhere else. The one real bound is
- * `HOTEL_PLAY_RADIUS` (24 m from the room's origin, the circle
- * `Hotel.boundTo` sets): the far corner of this plate is 15 m out and the
+ * `HOTEL_PLAY_RADIUS` (30 m from the room's origin, the room's edge
+ * as `playBoundsAt` gives it): the far corner of this plate is 15 m out and the
  * lift alcove's back wall 15.4 m, both comfortably inside it.
  */
 export const BREAKFAST: HotelRoom = {
@@ -2180,10 +2180,21 @@ export const OCEAN_FLOOR: HotelRoom = {
   // to the wall's own face to shove a standing child sideways. There was
   // room to spare between the old nook's south wall and `halfZ` (8.5), so
   // the wall moved rather than the room.
+  //
+  // **The south wall at 6.625 (it was 6.8; 9 Dec 2026, #891).** Behind it, between its north face (7.0) and the
+  // room's north wall (inner face 8.25), ran a strip 1.25 m wide — a hair wider than she is (1.24 m) and
+  // narrower than she is with her skins (1.26 m). A child who walked off the privacy roof (2.64 m up, one jump
+  // from the pan) dropped into it and hung there, 1.69 m up, touching both walls and neither floor: `check:hotel`
+  // probe 33, 15 ways in, none out (a `Walker` off the roof's north edge, 100 frames, never grounded, y 1.687
+  // from frame 24). A gap narrower than she is hangs her too (1.15 m, wall at 6.9: y 1.934, still hung); at
+  // 6.625 it is 1.425 m and she drops to the floor (grounded at frame 30) and walks out east, 0.165 m to
+  // spare. (1.35 m, wall at 6.7, also lets her fall free — but `check:solids`' census asks her on a 0.5 m grid
+  // and its flood found no cell centre in a strip that narrow, so it called four places in it "jumped to, not
+  // walked back from"; at 1.425 m one cell centre fits.)
   partitions: [
     { along: 'x', at: 2.0, from: -11.4, to: -7.6, doors: [] },
-    { along: 'x', at: 6.8, from: -11.4, to: -7.6, doors: [] },
-    { along: 'z', at: -7.6, from: 2.0, to: 6.8, doors: [4.0] },
+    { along: 'x', at: 6.625, from: -11.4, to: -7.6, doors: [] },
+    { along: 'z', at: -7.6, from: 2.0, to: 6.625, doors: [4.0] },
   ],
   liftZ: 0,
   liftFloor: 3,

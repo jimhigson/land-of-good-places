@@ -184,11 +184,13 @@ for (const space of spaces) {
       const edge = bound.distanceToEdge(body.feet.x, body.feet.z);
       if (edge < worstEdge) {
         worstEdge = edge;
+        // flat-ok: the rooms are indoor plates, flat, up is +Y
         worstAt = `(${body.feet.x.toFixed(2)}, ${(body.feet.y - floorY).toFixed(2)} up, ${body.feet.z.toFixed(2)})`;
       }
       // flat-ok: the rooms are indoor plates, flat, up is +Y
       const fell = body.feet.y < floorY - FALL;
       if (edge < 0 || fell) {
+        // flat-ok: the rooms are indoor plates, flat, up is +Y
         escaped ??= `${fell ? `fell ${(floorY - body.feet.y).toFixed(2)} m under the floor` : `got ${(-edge).toFixed(2)} m past the old bound`} at (${body.feet.x.toFixed(2)}, ${body.feet.z.toFixed(2)}), ${jump ? 'jumping' : 'walking'} from (${fromX.toFixed(2)}, ${fromZ.toFixed(2)})`;
         return 'left';
       }
@@ -242,7 +244,7 @@ for (const space of spaces) {
   }
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
   const nodes = [...seen.values()];
-  const highest = Math.max(...nodes.map((n) => n.y - floorY));
+  const highest = Math.max(...nodes.map((n) => n.y - floorY)); // flat-ok: the rooms are indoor plates, flat, up is +Y
   // What she stood on highest, by name: the tops a jump got her onto.
   const tops = new Map<string, number>();
   for (const n of nodes) if (n.on && n.y - floorY > 0.7) tops.set(n.on, Math.max(tops.get(n.on) ?? 0, n.y - floorY)); // flat-ok: an indoor plate

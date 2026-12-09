@@ -38,8 +38,11 @@
  * - **not void**: some march climbed onto every site, or it measured nothing.
  *
  * Two more clauses ride along, each with its own control: the **route
- * lattice's** step verdict against the physics rule (`NavGrid` is still on the
- * old engine; that clause follows it when it moves), and a **deck of known
+ * lattice's** step verdict against the physics rule (`NavGrid` is on the physics
+ * world since #891: its edges join two levels whose heights along up are within
+ * the body's step; asked of `NavGrid.forEachStep`, the two straight neighbours of
+ * every cell — 9 Dec 2026, seed 5: 163,302 pairs, 0 disagree; a world-`y` rule
+ * would disagree on 336), and a **deck of known
  * local grade** laid on the planet at six radii and sprinted up and down — she
  * must never be carried more than `LOST_MARGIN` under it (no fall-through) at
  * any grade up to the planner's own `SPRINT_PEAK_GRADE_BUDGET`.
@@ -95,10 +98,10 @@ const grid = navGrid as unknown as {
   originX: number;
   originZ: number;
   blocked: Uint8Array;
-  hopBand: Uint8Array;
   levelStart: Int32Array;
   nodeHeight: Float32Array;
-  stepAdmits?: (a: number, b: number, rise?: number) => boolean;
+  /** The lattice's own neighbours of a node: every level it steps to, the connector edges too (`NavGrid.forEachStep`). */
+  forEachStep: (node: number, visit: (neighbour: number, cost: number, via: number) => void) => void;
 };
 let navPairs = 0;
 let navDisagree = 0;
@@ -108,14 +111,20 @@ let firstNav: string | null = null;
 for (let cz = 0; cz < grid.cells; cz += 1) {
   for (let cx = 0; cx < grid.cells; cx += 1) {
     const cell = cz * grid.cells + cx;
-    if (grid.blocked[cell] === 1 || grid.hopBand[cell] === 1) continue;
-    for (const [dx, dz] of [[1, 0], [0, 1], [1, 1], [1, -1]] as const) {
+    if (grid.blocked[cell] === 1) continue;
+    // The two straight neighbours: their verdict is the step rule alone (a diagonal also needs somewhere to
+    // stand in both cells whose corner it cuts, which is not about heights). The grid's own verdict is the
+    // set of nodes `forEachStep` visits from `a` — the route lattice no longer has the `stepAdmits` / `hopBand`
+    // of the old engine's (#891: a step joins two levels whose heights ALONG UP are within the body's step).
+    for (const [dx, dz] of [[1, 0], [0, 1]] as const) {
       const nx = cx + dx;
       const nz = cz + dz;
       if (nx < 0 || nz < 0 || nx >= grid.cells || nz >= grid.cells) continue;
       const other = nz * grid.cells + nx;
-      if (grid.blocked[other] === 1 || grid.hopBand[other] === 1) continue;
+      if (grid.blocked[other] === 1) continue;
       for (let a = grid.levelStart[cell]!; a < grid.levelStart[cell + 1]!; a += 1) {
+        const admitted = new Set<number>();
+        grid.forEachStep.call(navGrid, a, (neighbour) => admitted.add(neighbour));
         for (let b = grid.levelStart[other]!; b < grid.levelStart[other + 1]!; b += 1) {
           const ha = grid.nodeHeight[a]!;
           const hb = grid.nodeHeight[b]!;
@@ -127,9 +136,7 @@ for (let cz = 0; cz < grid.cells; cz += 1) {
           const radial = radiusOf(pbx, hb, pbz) - radiusOf(pax, ha, paz);
           const physics = Math.abs(radial) <= BUILDING_STEP_UP;
           const worldRule = Math.abs(hb - ha) <= BUILDING_STEP_UP;
-          // The grid's own verdict; a tree without `stepAdmits` (before #643's
-          // review) decided with the world-`y` rule, so that is what it did.
-          const nav = grid.stepAdmits ? grid.stepAdmits.call(navGrid, a, b) : worldRule;
+          const nav = admitted.has(b);
           navPairs += 1;
           if (worldRule !== physics) worldDisagree += 1;
           if (nav !== physics) {

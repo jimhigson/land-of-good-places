@@ -49,8 +49,8 @@ import { castlePortals, portalToward, type Portal } from './portals';
  * over the garden's floor and over the castle's, so a child rounds a tree the
  * same way the player does and stays that way as the pathfinder is tuned.
  *
- * The player's own grid cannot simply be shared, because it follows
- * `collision.playBounds` — which is the *player's* space, swapped as they walk
+ * The player's own grid cannot simply be shared, because it follows the
+ * *player's* space (`playBoundsAt` where she stands), which changes as she walks
  * through a door. A park child planning while the player is indoors would be
  * routed on the castle's lattice.
  *
@@ -176,9 +176,9 @@ function boundaryFor(space: SpaceId): ParkBoundary | null {
   if (space === SPACE_GARDEN) return PARK_BOUNDARY;
   const floor = castleFloorFor(space);
   if (floor) {
-    // The same edge `Building.boundTo` hands `setPlayBounds`, asked of its one
-    // owner (`castleFloorBounds`) rather than copied. Taken from the floor's
-    // own origin rather than captured from the collision world, so the child's
+    // The same edge `playBoundsAt` gives the floor, asked of its one owner
+    // (`castleFloorBounds`) rather than copied. Taken from the floor's own
+    // origin rather than from where the player happens to be, so the child's
     // lattice covers the floor whether or not the player has ever been on it —
     // and **per floor** since the split, because the three plates no longer
     // share a coordinate system and one edge can no longer stand for all of

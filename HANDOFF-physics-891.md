@@ -307,6 +307,24 @@ procgen 4637e3f1, roomchecks 46286fd1):
   flat-primitives); Sonnet reds (arrivals in solids, floating counter, canopy,
   library/hotel/exits reds). Then: one full check + test:procgen + build,
   slide checks on all 16, preview to Jim.
+- Roof guard merged (376c087d, 9.44 m: the roof trampoline lifts her 8.5 m).
+  Slide gap walk-off (x 17.6–18.1, falls forever) is a regression of main's
+  play-bounds edge → guard extended across the gap (roofwall3), under Jim's
+  castle ruling. Benches clause fixed (215e0a1b). Open finding, not red:
+  check:solids hotel census counts move with UNRELATED colliders (five at
+  x 90000 change lobby 4978/34 → 5025/81); deterministic run to run;
+  first divergence at run-and-jump landings ~2 cm apart. Suspected
+  broad-phase order tie-break in Rapier — a check verdict that can flip on an
+  unrelated commit; look at it if it ever does.
+- 10 Dec: slide-gap guard merged (aa588976). Reds merged (139882c1): VISIBLE
+  changes to tell Jim with the preview — station canopy 0.41 m taller (a child
+  on the bench back hit it), ocean bathroom partition moved (0.175 m smaller;
+  a real wedge trap behind it). Round 2: Opus body agent (feat/physics-891-body2:
+  pushOut skin, parade corners/trains, honest climbs, doorframes porch, solids
+  core 2/7/armrest/lift one-ways); Sonnet reds agent (feat/physics-891-reds2:
+  pet-bed run-up, garden bathroom wall-top escape, reptile SW pocket, suite
+  cells, library/reptile-house remainder, map-indoors). Stash c3ad2d75 is
+  someone's old entry — the reds agent's pop conflicted, so it is intact.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall

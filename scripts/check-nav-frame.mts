@@ -530,6 +530,8 @@ const frame = (between?: () => void, during?: () => void): void => {
   verifyAnswers();
 };
 
+/** Her speed, m/s, over which she has set off: 0.05 m/s is 0.8 mm a frame at 60 fps — an ordinary start's first frame is 0.046 and a body standing still reads 0. */
+const SET_OFF_SPEED = 0.02;
 interface TapTrace {
   readonly what: string;
   readonly metres: number;
@@ -552,8 +554,15 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
   taps.push(trace);
   frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z));
   for (let i = 1; i <= Math.ceil(seconds / DT); i += 1) {
-    if (trace.setOff < 0 && Math.hypot(player.position.x - fromX, player.position.z - fromZ) > 1e-3) trace.setOff = i;
-    if (trace.setOff < 0 && i === SET_OFF_FRAMES + 1) trace.held = roundHer();
+    // **She has set off the first frame she is moving at all** — her speed over {@link SET_OFF_SPEED}, not a
+    // millimetre of ground: from rest her walk accelerates at about 2 m/s², so the first frames cover 0.4, 0.8 and
+    // 1.4 mm (9 Dec 2026, seed 5: the very first tap of the session, near 3 m, "late: 3"), and a millimetre is
+    // reached on frame 3 by an ordinary start with nothing in her way and her route not even pending. Stood still
+    // her speed is 0 (the red run: a navigator that stands her still while her route is pending).
+    // Asked BEFORE the set-off is read, so a tap held on the frame after the limit says what held it.
+    const moving = player.velocity.length() > SET_OFF_SPEED;
+    if (trace.setOff < 0 && i === SET_OFF_FRAMES + 1 && !moving) trace.held = roundHer();
+    if (trace.setOff < 0 && moving) trace.setOff = i;
     if (trace.routed < 0 && !navigator.routePending) trace.routed = i;
     if (!navigator.isNavigating && i > 1) break;
     frame();
