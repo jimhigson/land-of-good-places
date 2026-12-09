@@ -827,22 +827,11 @@ interface TopStand {
 const allTops: TopStand[] = [];
 const censuses: { run: SpaceRun; result: Census }[] = [];
 /**
- * **The drawn scene clause 2 measures against, indexed before the census
- * walks her anywhere.** The census walks her through every space as the game
- * does, and the game draws only where she is: the castle one floor at a time,
- * so by its end only the last space's things were drawn, and 1176 of 1559
- * tops she stood on in the castle and the hotel read "nothing drawn under
- * her" — crates, benches, the banquet, sofas — every one drawn, measured in a
- * fresh park (9 Dec, seed 5: 0 of 182 prop tops in the castle's floors and
- * the hotel with nothing drawn). As built, every space is drawn as it is when
- * she is in it; the spaces are hundreds of metres apart, so one cannot stand
- * under another. `SOLIDS_DRAWN=after-census` indexes it afterwards, as
- * before (red).
+ * `SOLIDS_DRAWN=feet-only` asks clause 2 only under her feet, as before 9 Dec
+ * (red: a capsule resting on an edge has its feet in the air; see clause 2).
  */
-const DRAWN_AFTER_CENSUS = process.env['SOLIDS_DRAWN'] === 'after-census';
-if (DRAWN_AFTER_CENSUS) process.stderr.write('check:solids clause 2: SOLIDS_DRAWN=after-census — the drawn scene indexed after the census, as before 9 Dec\n');
-const drawnRoots = (): Object3D[] => [world.building.interiorRoot, world.hotel.hotelRoot, world.library.roomRoot, world.reptileHouse.hallRoot];
-const drawnAsBuilt = spacesInPart.length && !SKIP_CENSUS && !DRAWN_AFTER_CENSUS ? indexDrawnTops(park.scene, drawnRoots()) : null;
+const DRAWN_FEET_ONLY = process.env['SOLIDS_DRAWN'] === 'feet-only';
+if (DRAWN_FEET_ONLY) process.stderr.write('check:solids clause 2: SOLIDS_DRAWN=feet-only — the drawn top asked only under her feet, as before 9 Dec\n');
 if (PROVE === 'soft-block' || PROVE === 'trap') note(`proof ${PROVE} is in ${theMall.name}: run it with --part=core`);
 if (SKIP_CENSUS) {
   note('clause 4 (the census) SKIPPED by SOLIDS_SKIP_CENSUS=1 — this run says nothing about what she can reach');
@@ -1045,9 +1034,9 @@ if (SKIP_CENSUS) {
 // ---------------------------------------------------------------------------
 if (spacesInPart.length && !SKIP_CENSUS) {
   console.log('\n2. DRAWN TOPS — where she stands on a solid, its drawn top is under her feet:');
-  // Every building's inside is hidden while she is in the park; each is
-  // measured as drawn while she is there (`drawnAsBuilt`).
-  const drawn = drawnAsBuilt ?? indexDrawnTops(park.scene, drawnRoots());
+  // Every building's inside is hidden while she is in the park; the census
+  // stood her in each, so each is measured as drawn while she is there.
+  const drawn = indexDrawnTops(park.scene, [world.building.interiorRoot, world.hotel.hotelRoot, world.library.roomRoot, world.reptileHouse.hallRoot]);
   /** Her feet: two feet a stance apart, and half a foot beyond that. The drawn top under her is the one nearest her feet within that. */
   const FEET = 0.14 + FOOT_HALF_WIDTH;
   /** Leaves are not what she stands on (the planters ruling). */
@@ -1064,6 +1053,39 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     return best;
   };
   const TOLERANCE = 0.15;
+  /**
+   * **Where her body rests on it, when that is not under her feet.** Her body
+   * is a capsule: on the edge of a bench or a crate its rounded bottom rests
+   * on the edge with her middle off the top, her feet in the air beside it
+   * (the castle's crates: middle 0.30 m off a crate's corner, feet 0.35 m
+   * under its top). Under her feet there is then nothing drawn, rightly; what
+   * this clause asks — is the top she stands on drawn where it is solid — is
+   * asked where her body rests on it: a column on the solid within her
+   * radius whose solid top has its drawn top within {@link TOLERANCE}.
+   * Counted and said (with the furthest her middle was off it), never failed;
+   * a solid with no drawn top within tolerance anywhere under her still fails.
+   */
+  const RINGS = [0.2, 0.3, 0.4, 0.5, 0.6];
+  const _restUp = new Vector3();
+  const restsOnDrawn = (at: Stand, solid: Collider): number | null => {
+    const up = upFor(at.x, at.y, at.z, _restUp);
+    for (const r of RINGS) {
+      for (let k = 0; k < 8; k += 1) {
+        const a = (k / 8) * Math.PI * 2;
+        const x = at.x + Math.cos(a) * r;
+        const z = at.z + Math.sin(a) * r;
+        const from = { x: x + up.x * 1.5, y: at.y + up.y * 1.5, z: z + up.z * 1.5 };
+        const hit = physics.world.castRay(new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }), 3, true, undefined, undefined, undefined, undefined, (c) => c.handle === solid.handle);
+        if (!hit) continue;
+        const top = from.y - up.y * hit.timeOfImpact;
+        const drawnTop = drawn.topAt(x, z, top - 1.2, 2, 1.2 + 0.4, FOLIAGE);
+        if (drawnTop && Math.abs(drawnTop.y - top) <= TOLERANCE) return r; // flat-ok: both in this one column
+      }
+    }
+    return null;
+  };
+  let perches = 0;
+  let furthestPerch = 0;
   let measured = 0;
   let foliage = 0;
   const off: { kind: string; line: string }[] = [];
@@ -1074,6 +1096,15 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       continue;
     }
     const hit = underFeet(at.x, at.z, at.y);
+    if ((!hit || Math.abs(at.y - hit.y) > TOLERANCE) && on.collider && !DRAWN_FEET_ONLY) { // flat-ok: her feet and the drawn top in her one column
+      const off = restsOnDrawn(at, on.collider);
+      if (off !== null) {
+        perches += 1;
+        furthestPerch = Math.max(furthestPerch, off);
+        measured += 1;
+        continue;
+      }
+    }
     if (!hit) {
       off.push({ kind, line: `${kind} in ${space.name}: she stands at y ${f2(at.y)} with nothing drawn under her, ${space.link(at)}` });
       continue;
@@ -1088,6 +1119,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     off.length === 0,
     `${measured} places she stood on a solid (one a metre per solid), measured against the drawn scene: ${off.length} more than ${TOLERANCE} m off the drawn top${off.length ? `, by kind:\n      ${[...byKind].map(([k, lines]) => `${k} ×${lines.length}: ${lines[0]}`).join('\n      ')}` : ''}`,
   );
+  note(`clause 2: ${perches} of the places she stood on a solid were her body resting on its edge, her feet off its top — its drawn top there where her body rests on it, within ${RINGS[RINGS.length - 1]} m of her middle (the furthest ${furthestPerch.toFixed(2)} m)`);
   note(`clause 2 measured ${measured} of ${allTops.length} places she stood on a solid; ${foliage} were foliage-topped by ruling (${Object.entries(SOFT_TOPPED).map(([k, why]) => `${k}: ${why}`).join('; ')}); floors (${[...FLOOR_KINDS].join(', ')}) are not tops and are not measured here`);
 }
 
@@ -1428,8 +1460,14 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     { name: '120 fps', clock: () => 1 / 120, phase: 0 },
     { name: 'a jittered clock', clock: () => 1 / (45 + jitter() * 30), phase: 0 },
   ];
-  /** One walk in at a face from `from` along `(dx, dz)`: up onto it or over it, held at it, or something else, in 2 s. */
-  const walkIn = (wall: Collider, line: WallLine, from: Stand, dx: number, dz: number, clock: () => number, sprint: boolean, nx: number, nz: number): Outcome => {
+  /**
+   * One walk in at a face from `from` along `(dx, dz)`: up onto it or over it, held at it, or something else, in 2 s.
+   * Up onto it is up onto **its top there** (`top`, within {@link SHELF}): a solid of several tops — a sofa, its seat
+   * 0.5 m and its back 0.92 m — stood on by its seat is a step taken onto a shelf of it, and she is held at the rest
+   * (9 Dec: the lobby's sofas "walked her up" a 0.88 m face 6 times — every one onto the seat).
+   */
+  const SHELF = 0.1;
+  const walkIn = (wall: Collider, line: WallLine, from: Stand, dx: number, dz: number, clock: () => number, sprint: boolean, nx: number, nz: number, top: number): Outcome => {
     girl.place(from);
     const sideOf = (x: number, z: number): number => (x - line.cx) * nx + (z - line.cz) * nz;
     const startSide = sideOf(from.x, from.z);
@@ -1438,11 +1476,13 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       elapsed += step;
       stepHer(girl, step, dx, dz, sprint);
       if (girl.airborne) continue;
-      if (girl.on().collider === wall) return 'up';
       const p = girl.real.position;
+      if (girl.on().collider === wall && altitudeAt(p.x, p.y, p.z) >= top - SHELF) return 'up';
       if (sideOf(p.x, p.z) * startSide < 0 && Math.abs(sideOf(p.x, p.z)) > line.halfWidth + 0.05) return 'up';
     }
     const p = girl.real.position;
+    // On a lower shelf of it, held at the rest: stopped at the face, not up it.
+    if (!girl.airborne && girl.on().collider === wall) return 'stopped';
     return Math.abs(sideOf(p.x, p.z)) < line.halfWidth + PLAYER_RADIUS + 0.15 ? 'stopped' : 'other';
   };
   let faces = 0;
@@ -1485,7 +1525,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
         for (const { name, clock, phase } of CLOCKS) {
           for (const sprint of [false, true]) {
             const start = { x: from.x + nx * side * phase, y: from.y, z: from.z + nz * side * phase };
-            const outcome = walkIn(wall, line, start, -nx * side, -nz * side, clock, sprint, nx, nz);
+            const outcome = walkIn(wall, line, start, -nx * side, -nz * side, clock, sprint, nx, nz, altitudeAt(top.x, top.y, top.z));
             classes.add(outcome);
             if (want === 'step' && outcome === 'stopped' && stoppedAt.length < 6 && !stoppedAt.some((w) => w.startsWith(where))) stoppedAt.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'up' && walkedUp.length < 6 && !walkedUp.some((w) => w.startsWith(where))) walkedUp.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
