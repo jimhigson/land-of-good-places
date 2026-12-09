@@ -298,10 +298,17 @@ const PUT_DOWN_MS_LIMIT = 25;
     const physics = bench();
     physics.addStatic(physics.R.ColliderDesc.cylinder(0.21, 0.3).setTranslation(-4, 0.21, 4), 'stool');
     const spot = ruleOn(physics, { x: -4, y: 0, z: 4 });
-    // Straight up onto it: no further across than a skin. (`moved` is across
-    // the ground *as up leans* — the park's up leans by where it is, 1.5° here,
-    // so a straight 0.42 m rise reads as a centimetre across it.)
-    const across = Math.hypot(spot.x + 4, spot.z - 4);
+    // Straight up onto it: no further across than a skin — across the ground
+    // *as up leans*, which is what `moved` is. The bench is the park's own
+    // sphere, whose up leans by where it is (1.5° at (-4, 4)), so a straight
+    // 0.42 m rise reads as 0.011 m across it on the world's flat xz plane —
+    // a centimetre of the lean, not of the rule: the metre the xz plane asked
+    // here was the lean's, and tipped over the one-skin line the day the
+    // rest height settled at 0.430. `moved` is 0 for a body let straight down
+    // onto it. Proved red on 9 Dec 2026 (seed 5) by putting the rule's spot
+    // 0.25 m aside at the right height: got (-3.758, 0.430, 4.008), 0.249 m
+    // across, where unmutated it reads (-4.008, 0.430, 4.008), 0 m.
+    const across = spot.moved;
     if (!spot.found || across > SKIN || Math.abs(spot.y - 0.42) > 2 * SKIN) {
       fail(`rule (e) a stool within a step: got (${spot.x.toFixed(3)}, ${spot.y.toFixed(3)}, ${spot.z.toFixed(3)}), ${across.toFixed(3)} m across — wanted on its top, 0.42 m, where she would step up to`);
     }
