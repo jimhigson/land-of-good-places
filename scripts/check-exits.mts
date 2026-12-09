@@ -1290,28 +1290,19 @@ function settle(): void {
   if (!atDoor.out) {
     fail(`instrument CONTROL: from the park's own way out the router says "trapped" (${atDoor.why}) — it measures nothing`);
   }
-  // Four walls round her, on open floor 6 m into the park.
+  // Four walls round her, on open floor 6 m into the park: solids she cannot
+  // jump, stood round it — the router must say trapped in them, and her
+  // body's walk-out must too and free without them, in the park as on its
+  // benches. One pocket for both: the router is laid over the physics world
+  // (#891), so a pocket in any other register is one it cannot see. Stood
+  // along the park's up there, as everything drawn in the park stands: up
+  // leans 12° at this spot, and a wall left plumb to the world's y leans
+  // back from her by as much — a 78° slope, which holds her up for a jump
+  // (`CharacterBody`'s `HELD_UP`) and which she climbs by jumping off it
+  // again and again (measured: feet 7 m up a 3.8 m wall). A drawn wall is
+  // not that.
   const cx = ENTRANCE_PLAYER_X;
   const cz = ENTRANCE_PLAYER_Z - 6;
-  const walls = [
-    collision.addWall(cx - 1.6, cz - 1.6, cx + 1.6, cz - 1.6, 0.2),
-    collision.addWall(cx + 1.6, cz - 1.6, cx + 1.6, cz + 1.6, 0.2),
-    collision.addWall(cx + 1.6, cz + 1.6, cx - 1.6, cz + 1.6, 0.2),
-    collision.addWall(cx - 1.6, cz + 1.6, cx - 1.6, cz - 1.6, 0.2),
-  ];
-  // Put there raw — the rule would (rightly) refuse the pocket.
-  player.position.set(cx, sample(cx, cz, 50), cz);
-  const inPocket = routerWalksOut(wayOut(cx, cz)!);
-  if (inPocket.out) fail('instrument CONTROL: from inside four walls the router says "out" — it cannot say "trapped", so it proves nothing');
-  for (const wall of walls) collision.removeWall(wall);
-  // And her body's: the same pocket as solids she cannot jump, stood round
-  // the same open floor — the walk-out must say trapped in it and free
-  // without it, in the park as on its benches. Stood along the park's up
-  // there, as everything drawn in the park stands: up leans 12° at this spot,
-  // and a wall left plumb to the world's y leans back from her by as much —
-  // a 78° slope, which holds her up for a jump (`CharacterBody`'s `HELD_UP`)
-  // and which she climbs by jumping off it again and again (measured: feet
-  // 7 m up a 3.8 m wall). A drawn wall is not that.
   const physics = world.physics;
   const floorY = feet(cx, cz, 50);
   const up = upFor(cx, floorY, cz, new Vector3());
@@ -1331,6 +1322,10 @@ function settle(): void {
     );
   });
   physics.stepWorld();
+  // Put there raw — the rule would (rightly) refuse the pocket.
+  player.position.set(cx, floorY, cz);
+  const inPocket = routerWalksOut(wayOut(cx, cz)!);
+  if (inPocket.out) fail('instrument CONTROL: from inside four walls the router says "out" — it cannot say "trapped", so it proves nothing');
   const door = wayOut(cx, cz)!;
   const sealedIn = withoutCompanions(() => ({
     walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
