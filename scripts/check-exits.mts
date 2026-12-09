@@ -128,7 +128,7 @@ import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { CollisionWorld } from '../src/world/Collision.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { putDown, SEARCH_REACH } from '../src/world/dismount.ts';
-import { PEOPLE_GROUPS, Physics, SKIN } from '../src/physics/Physics.ts';
+import { PEOPLE_GROUPS, Physics, SKIN, type Collider } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { NAV_CELL } from '../src/world/NavGrid.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
@@ -148,10 +148,10 @@ import {
   SUITE,
   SUITE_BED_SPOTS,
 } from '../src/world/hotel/layout.ts';
-import type { PortalBand } from '../src/world/tapSpacing.ts';
+import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, localToWorld, spaceAt, type SpaceId } from '../src/world/spaces.ts';
 import { TreeClimbing } from '../src/world/TreeClimbing.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { gameStore } from '../src/state/index.ts';
@@ -539,7 +539,21 @@ const trees = new TreeClimbing(player, world.npcs, hudStub as never, world.scene
 world.stalls.onEnter = (stallId: string) => {
   world.boardStallRide(stallId);
 };
-const sample = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+/**
+ * **The floor at `(x, z)`** — the walk sampler's answer in the park, and in every
+ * other space the space's own floor plate. The interiors' floors, steps and
+ * the castle's decks are physics solids since #891 and the sampler no longer
+ * holds them: asked, it answers with the terrain 600 m off across the planet
+ * (-220 m under the hotel), and every `teleportTo` with that height found
+ * "nowhere her body fits" and put her at the room's arrival instead — a door
+ * walk that started 13 m from its door, a lift call from outside its band. The
+ * same single owner as `Player.teleport`'s (`floorOfSpaceAt`, private).
+ */
+const sample = (x: number, z: number, y: number): number => {
+  const space = spaceAt(x, z);
+  if (space === SPACE_GARDEN) return world.building.surfaces.sample(x, z, y);
+  return localToWorld(space, x, 0, z)?.y ?? world.building.surfaces.sample(x, z, y);
+};
 /**
  * **Where her body stands at `(x, z)` on the surface the walk sampler says is
  * there** — dropped from a step above it onto whatever is within a step (a
@@ -1882,7 +1896,9 @@ function walkAcross(visit: SpaceVisit, band: PortalBand): void {
       if (along < band.halfAlong && start?.found && start.moved < 0.3) {
         stoppedShort.push(
           `${band.what}, walking ${sign > 0 ? 'along' : 'against'} it from ${from}: stopped ${f2(band.halfAlong - along)} m short of its far side, ` +
-            `at (${f2(player.position.x)}, ${f2(player.position.z)}) — round her: ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
+            `at (${f2(player.position.x)}, ${f2(player.position.z)}) — started (${f2(startOf(band, sign)[0])}, ${f2(startOf(band, sign)[1])}), ` +
+            `band centre (${f2(band.centreX)}, ${f2(band.centreZ)}) ${f2(band.halfAlong)} along x ${f2(band.halfAcross)} across, yaw ${f2(band.yaw)}` +
+            ` — round her: ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
         );
       }
       continue;
@@ -2063,13 +2079,54 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
 
 // ------------------------------------------------------------------ 4b. lifts, the train, ride ends, backstops
 
+/**
+ * **Where she can stand in a lift's boarding band** — the point nearest its
+ * middle where the put-down rule leaves her exactly as asked. The hotel's band
+ * is "the alcove and the floor in front of it", centred in the alcove: since
+ * #891 the alcove's doors are solid as drawn, so the middle is inside a wall
+ * and `teleportTo` there put her 12-13 m away at the room's arrival, out of the
+ * band, and the lift never saw her (all six hotel rides read "would not take
+ * her", the lift's three call sites never driven). A band is where she must
+ * be able to stand, so ask the body for a place in it.
+ */
+function standInBand(band: PortalBand): { x: number; z: number } | { nearestFit: number } {
+  const sin = Math.sin(band.yaw);
+  const cos = Math.cos(band.yaw);
+  let best: { x: number; z: number; d: number } | null = null;
+  let closest = Infinity;
+  for (let along = -band.halfAlong; along <= band.halfAlong; along += 0.1) {
+    for (let across = -band.halfAcross; across <= band.halfAcross; across += 0.2) {
+      const x = band.centreX + along * sin + across * cos;
+      const z = band.centreZ + along * cos - across * sin;
+      const spot = ruleOn(world.physics, { x, y: sample(x, z, player.position.y + 1), z });
+      const d = Math.hypot(along, across);
+      if (spot.found) closest = Math.min(closest, spot.moved);
+      if (best && d >= best.d) continue;
+      if (spot.found && spot.moved <= SKIN && bandContains(band, x, z)) best = { x, z, d };
+    }
+  }
+  return best ? { x: best.x, z: best.z } : { nearestFit: closest };
+}
+
 /** Call a lift where she stands, ride it in, then off — by the floor button, or let go. */
-function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, doors: { x: number; z: number }, how: 'button' | 'letGo'): void {
+function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, doors: { x: number; z: number } | PortalBand, how: 'button' | 'letGo'): void {
   settle();
   visit.enter();
   tick(0.2);
-  player.teleportTo(doors.x, sample(doors.x, doors.z, player.position.y + 1), doors.z);
+  // A band is stood in where her body fits; a bare point (the castle's) as it is.
+  const band = 'halfAlong' in doors ? doors : null;
+  const stood: { x: number; z: number } | { nearestFit: number } = band ? standInBand(band) : (doors as { x: number; z: number });
+  if ('nearestFit' in stood) {
+    fail(
+      `${label}: no place in the lift's boarding band (${band?.what}: ${f2(band!.halfAlong * 2)} m along x ${f2(band!.halfAcross * 2)} m across, centre ` +
+        `(${f2(band!.centreX)}, ${f2(band!.centreZ)})) where her body fits and the rule leaves her put — the nearest the rule would put her to a band point was ${f2(stood.nearestFit)} m off; nobody could ever call it`,
+    );
+    return;
+  }
+  const at = stood;
+  player.teleportTo(at.x, sample(at.x, at.z, player.position.y + 1), at.z);
   tick(0.3);
+  if (process.env['EXITS_DEBUG']) process.stderr.write(`LIFT ${label}: asked (${at.x.toFixed(2)}, ${at.z.toFixed(2)}) she is at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}) panel ${JSON.stringify(panel.panelState())}\n`);
   panel.call();
   for (let t = 0; t < 5 && !player.riding; t += 0.1) tick(0.1);
   if (!player.riding) {
@@ -2102,18 +2159,23 @@ for (const floor of HOTEL_FLOORS) {
   const visit = SPACES.find((candidate) => candidate.space === floor.room.space);
   const lift = hotelDoorBands(floor.room).find((band) => band.kind === 'lift');
   if (!visit || !lift) continue;
-  rideLift(`the hotel lift from ${floor.name}`, visit, world.hotel.liftPanel, { x: lift.centreX, z: lift.centreZ }, 'button');
+  rideLift(`the hotel lift from ${floor.name}`, visit, world.hotel.liftPanel, lift, 'button');
 }
 {
   const lobbyLift = hotelDoorBands(LOBBY).find((band) => band.kind === 'lift');
   const lobby = SPACES.find((candidate) => candidate.space === LOBBY.space)!;
-  if (lobbyLift) rideLift('the hotel lift, let go', lobby, world.hotel.liftPanel, { x: lobbyLift.centreX, z: lobbyLift.centreZ }, 'letGo');
+  if (lobbyLift) rideLift('the hotel lift, let go', lobby, world.hotel.liftPanel, lobbyLift, 'letGo');
 }
 for (const floor of CASTLE_FLOORS) {
   const visit = SPACES.find((candidate) => candidate.space === floor.space)!;
   rideLift(`the castle lift from ${floor.name}`, visit, world.building.liftPanel, world.building.openArea(floor)[0]!, 'button');
 }
 
+if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
+  for (const note of notes.filter((n) => /lift/.test(n))) console.error(`  note: ${note}`);
+  for (const problem of problems) console.error(`  ✗ ${problem}`);
+  process.exit(problems.length > 0 ? 1 : 0);
+}
 // The train: wait at the park for it to stand at a platform, get on, get off.
 {
   settle();
