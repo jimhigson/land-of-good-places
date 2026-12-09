@@ -122,6 +122,15 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   straight at the bed through a wall: routing, not body).
 - tap-dash other FAILs (dash timing, 'GAVE UP' in the lobby) are routing.
 
+- df6a2b89 (A, finished): out of the air she is on her feet only on ground
+  under her middle, an edge within 25° of straight down her bottom, or
+  wedged between opposite supports; otherwise she slides off (minSlopeSlide
+  0 in the air). jump-reach 1.3 m (apex 1.28). Probe 33 pen = apex + 0.2
+  (1.48 m). Instrument: scripts/physics/edge-landing.mts (control first).
+- Clause 13 train: step-off blocked by her own companions on the carriage
+  roof (kitten touching, mouse 0.35 m ahead); slot walk-out now 6/6.
+- Final checks running on 83c5b8a4 (scratchpad fin/*.txt).
+
 ## Next
 
 check:solids seed 5 clause 9; bug 2 (repro in game: library get-up/door
