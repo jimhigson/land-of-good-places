@@ -82,7 +82,9 @@ import { SKIN } from '../src/physics/Physics.ts';
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
-const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_SLIDE_GAPS } = await import('../src/world/building/Shell.ts');
+const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID, ROOF_GUARD_TOP, ROOF_SLIDE_GAPS } = await import(
+  '../src/world/building/Shell.ts'
+);
 const {
   BENCH_DEPTH,
   BENCH_HEIGHT,
@@ -1010,7 +1012,9 @@ for (const floor of CASTLE_FLOORS) {
       ];
       const LANES = 9;
       const jumpedOff: string[] = [];
-      aloneWith(floor, (what) => what === 'castle roof battlement', () => {
+      // The rampart is the stone **and the guard over it** (`Shell.ts`'s `addRoofGuard`): the
+      // jump below is asked of both together, which is how she meets them.
+      aloneWith(floor, (what) => what === 'castle roof battlement' || what === ROOF_GUARD_SOLID, () => {
         for (const face of faces) {
           const inner = face.outer - ROOF_PARAPET_THICKNESS;
           let walked = 0;

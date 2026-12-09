@@ -42,7 +42,7 @@ import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
 import { LiftRide, type LiftPanelSource } from './liftRide';
 import { GrownUp } from './GrownUp';
 import { InteriorLighting } from './InteriorLighting';
-import { BuildingShell } from './Shell';
+import { addRoofGuard, BuildingShell } from './Shell';
 import { ShopUnits } from './ShopUnits';
 import { Shops } from './shops/Shops';
 import { CHUTE_ENVELOPE, SlideFrame, SlideRide, troughFloorAt } from './SlideRide';
@@ -1123,6 +1123,10 @@ export class Building implements GameSystem {
     registerMarkedSolids(physics, this.gardenRoot);
     registerMarkedSolids(physics, this.ballPit.group);
     addLobbyBackWall(physics);
+    // The roof garden's one other undrawn solid: the wall over its battlement.
+    const guardedRoof = this.shell.floorGroups[CASTLE_ROOF.index];
+    if (!guardedRoof) throw new Error('Building: the interior shell built no roof garden to guard');
+    addRoofGuard(physics, guardedRoof);
 
     // **No teardown hook.** `SpaceManager`'s second argument existed for the
     // castle alone, to close the stair menu and stop the stair ride before the

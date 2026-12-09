@@ -24,13 +24,17 @@ import {
   BUILDING_HALF_Z,
   BUILDING_PARAPET,
   BUILDING_SLAB,
+  BUILDING_STEP_UP,
   CAMERA_PITCH_DEGREES,
   BUILDING_WALL_THICKNESS,
+  GRAVITY,
   INTERIOR_HALF_X,
   INTERIOR_HALF_Z,
   INTERIOR_PLAZA_DROP,
   INTERIOR_PLAZA_RADIUS,
+  JUMP_SPEED,
   PLAYER_RADIUS,
+  TRAMPOLINE_MAX_LAUNCH,
 } from '../../core/constants';
 import { KID_HEIGHT } from '../../art/models/kid';
 import { PALETTE } from '../../core/palette';
@@ -52,6 +56,7 @@ import { buildCeilingBeams, castleFloorMaterial, castleWallMaterial } from './ca
 import {
   buildCastleTurrets,
   buildMerlons,
+  CASTLE_MERLON_DEPTH,
   CASTLE_MERLON_WIDTH,
   CASTLE_STONE,
   rectangleMerlonSlots,
@@ -87,6 +92,8 @@ import { SLIDE_PLAN } from '../slide/plan';
 import { liftCarFloorFootprint } from '../lift/LiftAlcove';
 import { CHUTE_ENVELOPE, SlideRide } from './SlideRide';
 import { markSolid, markSolidInstances } from './solidMarks';
+import { TRAMPOLINE_SURFACE_HEIGHT } from './Trampoline';
+import type { Physics } from '../../physics/Physics';
 
 /** Decoration that takes light but is not worth a slot in the shadow pass. */
 function receiveOnly(mesh: Mesh): Mesh {
@@ -779,6 +786,98 @@ const ROOF_TURRET_EAVES = ROOF_CRENEL_BASE + CASTLE_MERLON_HEIGHT;
  * her body never fits down into one: to her the battlement is a wall this high.
  */
 export const ROOF_BATTLEMENT_TOP = ROOF_TURRET_EAVES;
+
+/**
+ * **What the roof garden's guard is called in the physics world** — the one
+ * solid on the roof that nobody draws. The `(not drawn)` is the census's cue
+ * (`scripts/physics/castle.mts`), and ARCHITECTURE.md's "Invisible blockers"
+ * lists it with the others.
+ */
+export const ROOF_GUARD_SOLID = 'castle roof guard (not drawn)';
+
+/**
+ * **How high on the roof garden her feet can get above the floor** — the
+ * highest top she can *take off from*, and what a launch from there reaches.
+ * Every number is the game's own (`core/constants.ts`), none is typed here:
+ *
+ * - **A jump.** She walks up onto any top that is no higher than one step
+ *   ({@link BUILDING_STEP_UP}) — the kerb under the merlons (0.55 m), the
+ *   benches, the troughs, the trampoline's rim are all under it — and a jump
+ *   from there rises `JUMP_SPEED² / 2·GRAVITY` (1.28 m, `Player`'s
+ *   `JUMP_APEX_HEIGHT`) more: 1.90 m, over the merlons' 1.60 m tops.
+ * - **A bounce.** The trampoline's pad launches her at up to
+ *   {@link TRAMPOLINE_MAX_LAUNCH} from {@link TRAMPOLINE_SURFACE_HEIGHT}: 8.82 m
+ *   — measured, from the pad, at a sprint over the +X, +Z and −X rims
+ *   (`check:benches`): at 13 m/s she flew over the battlement and off the
+ *   castle, at 17 m/s 7.2 m over it.
+ *
+ * The bounce binds. The guard (below) must stand over the higher of the two.
+ */
+const ROOF_FEET_REACH = Math.max(
+  BUILDING_STEP_UP + (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY),
+  TRAMPOLINE_SURFACE_HEIGHT + (TRAMPOLINE_MAX_LAUNCH * TRAMPOLINE_MAX_LAUNCH) / (2 * GRAVITY),
+);
+
+/**
+ * **The top of the roof garden's guard** — over the floor, metres: a step
+ * ({@link BUILDING_STEP_UP}) over the highest her feet can reach
+ * ({@link ROOF_FEET_REACH}). Her feet have to be *above* a top to cross it, so
+ * a guard this high cannot be got over from any take-off on the roof: not the
+ * kerb, not a bench, not the trampoline at full bounce.
+ */
+export const ROOF_GUARD_TOP = ROOF_FEET_REACH + BUILDING_STEP_UP;
+
+/**
+ * **An invisible wall on top of the roof garden's battlement** — Jim, 9
+ * December 2026, of the 0.55 m kerb standing beside the 1.60 m merlons, from
+ * which a jump lands on the merlons' tops and then off the castle (there is no
+ * ground under the roof garden): of three ways to stop it — raise the
+ * battlement, move the kerb, or an invisible wall above it — *the invisible
+ * wall*.
+ *
+ * It stands where the stone does: over the merlons' own footprint, flush with
+ * their inner face, from their tops ({@link ROOF_BATTLEMENT_TOP}) up to
+ * {@link ROOF_GUARD_TOP}, all the way round and stepping round the same two
+ * doorways the parapet does (the slide's and the lift's). From the merlons'
+ * tops down nothing changed: it is **above** them, so the stone she can see is
+ * still what stops her below that, and a crenel is still a crenel.
+ *
+ * Not drawn, so not made from a drawing: its boxes are the ring's own numbers,
+ * posed by the roof's own matrix like every solid up here
+ * (`physics.addStatic`, as the lobby's back wall is).
+ */
+export function addRoofGuard(physics: Physics, roof: Group): void {
+  const plan = planFor('interior');
+  const ox = outerX(plan);
+  const oz = outerZ(plan);
+  // The merlons stand centred on the outer face line, `CASTLE_MERLON_DEPTH` deep
+  // (`rectangleMerlonSlots`), so the ring is that wide about it.
+  const half = CASTLE_MERLON_DEPTH / 2;
+  const runs: [number, number, number, number][] = [
+    [-ox - half, ox + half, -oz - half, -oz + half],
+    ...segmentsMinusGaps(-ox - half, ox + half, ROOF_SLIDE_GAPS).map(
+      ([start, end]): [number, number, number, number] => [start, end, oz - half, oz + half],
+    ),
+    ...segmentsMinusGaps(-oz + half, oz - half, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]]).map(
+      ([start, end]): [number, number, number, number] => [-ox - half, -ox + half, start, end],
+    ),
+    [ox - half, ox + half, -oz + half, oz - half],
+  ];
+  roof.updateWorldMatrix(true, false);
+  const place = new Matrix4().copy(roof.matrixWorld);
+  const turn = new Quaternion().setFromRotationMatrix(place);
+  const halfHeight = (ROOF_GUARD_TOP - ROOF_BATTLEMENT_TOP) / 2;
+  const centre = new Vector3();
+  for (const [minX, maxX, minZ, maxZ] of runs) {
+    centre.set((minX + maxX) / 2, ROOF_BATTLEMENT_TOP + halfHeight, (minZ + maxZ) / 2).applyMatrix4(place);
+    physics.addStatic(
+      physics.R.ColliderDesc.cuboid((maxX - minX) / 2, halfHeight, (maxZ - minZ) / 2)
+        .setTranslation(centre.x, centre.y, centre.z)
+        .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
+      ROOF_GUARD_SOLID,
+    );
+  }
+}
 
 /**
  * **How tall a roof-garden turret's cone is — decided by the camera, not by
