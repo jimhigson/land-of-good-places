@@ -490,7 +490,7 @@ function castlePieces(): { pieces: Piece[]; skipped: Map<string, number> } {
     const box = boundsOf(c);
     const size = box.getSize(new Vector3());
     if (Math.max(size.x, size.z) > COMPACT) return skip(`over ${COMPACT} m long in plan (walls, roofs)`);
-    if (size.y < 0.2) return skip('under 0.2 m tall');
+    if (size.y < 0.2) return skip('under 0.2 m tall');  // flat-ok: a solid's own bounding-box height, not a column's
     pieces.push({ collider: c, what: info.what, box, centre: box.getCenter(new Vector3()), reach: Math.max(size.x, size.z) / 2 });
   });
   return { pieces, skipped };
@@ -511,7 +511,7 @@ function listThrough(s: Piece, sx: number, sz: number, floor: number): void {
   const under = physics.world.castRay(new R.Ray({ x: body.feet.x, y: body.feet.y + 0.3, z: body.feet.z }, { x: 0, y: -1, z: 0 }), 1, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, body.collider);
   const standing = under ? `standing on ${physics.infoOf(under.collider)?.what ?? '(unlabelled)'}` : 'standing on nothing';
   say(
-    `    through: ${standing}; ${s.what} c (${s.centre.x.toFixed(2)}, ${s.centre.z.toFixed(2)}) r ${s.reach.toFixed(2)} top ${s.box.max.y.toFixed(2)} base ${s.box.min.y.toFixed(2)}; ` +
+    `    through: ${standing}; ${s.what} c (${s.centre.x.toFixed(2)}, ${s.centre.z.toFixed(2)}) r ${s.reach.toFixed(2)} top ${s.box.max.y.toFixed(2)} base ${s.box.min.y.toFixed(2)}; ` +  // flat-ok: printing a box's own bounds, not measuring a height
       `from (${sx.toFixed(2)}, ${floor.toFixed(2)}, ${sz.toFixed(2)}) to feet (${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)}, ${body.feet.z.toFixed(2)}); ${nearest}`,
   );
 }
@@ -593,8 +593,8 @@ function march(list = false): Walked {
   for (const s of pieces) {
     const cx = s.centre.x;
     const cz = s.centre.z;
-    const base = s.box.min.y;
-    const top = s.box.max.y;
+    const base = s.box.min.y;  // flat-ok: a piece's own bounds: the walk is judged against the solid's volume (insideSolid), the bounds only place her start and say onto/under
+    const top = s.box.max.y;  // flat-ok: a piece's own bounds: the walk is judged against the solid's volume (insideSolid), the bounds only place her start and say onto/under
     /** How far inside the piece's plan bounds her middle is (negative outside). */
     const planDepth = (x: number, z: number): number => Math.min(s.box.max.x - x, x - s.box.min.x, s.box.max.z - z, z - s.box.min.z);
     for (let b = 0; b < BEARINGS; b += 1) {

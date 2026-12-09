@@ -392,15 +392,18 @@ for (let frame = 0; frame < 60 * SETTLE_SECONDS; frame += 1) {
  * through the world. `-Infinity` with nothing under.
  */
 function staticBelow(x: number, y: number, z: number, reach: number): number {
-  let from = y;
+  const from = new Vector3(x, y, z);
+  const up = new Vector3();
   let left = reach;
   for (let hops = 0; hops < 16; hops += 1) {
-    const hit = physics.groundBelow(x, from, z, left);
+    const hit = physics.groundBelow(from.x, from.y, from.z, left);
     if (!hit) return -Infinity;
     if (!physics.moverOf(hit.collider)) return hit.y;
-    const spent = from - hit.y + 0.01;
-    from = hit.y - 0.01;
-    left -= spent;
+    // Past the mover: from just under where the ray met it, along the same line down.
+    const met = new Vector3(hit.x, hit.y, hit.z);
+    left -= from.distanceTo(met) + 0.01;
+    upFor(met.x, met.y, met.z, up);
+    from.copy(met).addScaledVector(up, -0.01);
     if (left <= 0) return -Infinity;
   }
   return -Infinity;
@@ -721,10 +724,10 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
     .find((bounds) => bounds !== null && x >= bounds.min.x && x <= bounds.max.x && z >= bounds.min.z && z <= bounds.max.z);
   if (!bedSolid) {
     problems.push(`${what} has no 'hotel.bed' solid over its spot at (${spot[0]}, ${spot[1]}) — the bed is not solid as drawn`);
-  } else if (!spotOnTop(x, BED_MATTRESS_TOP, z, 'hotel.bed', bedSolid.max.y - BED_MATTRESS_TOP + 0.02)) {
+  } else if (!spotOnTop(x, BED_MATTRESS_TOP, z, 'hotel.bed', bedSolid.max.y - BED_MATTRESS_TOP + 0.02)) {  // flat-ok: a bed solid's own drawn height, in the suite's flat plate off the planet
     problems.push(
       `${what} has nowhere on it her body fits standing, feet from its ${BED_MATTRESS_TOP} m mattress to its ` +
-        `${bedSolid.max.y.toFixed(2)} m drawn top — she can never be on it`,
+        `${bedSolid.max.y.toFixed(2)} m drawn top — she can never be on it`,  // flat-ok: a bed solid's own drawn top, said in the message, in the suite's flat plate
     );
   }
   // **A hop gets her onto it** (8 Dec ruling: knee-high is a step, anything
@@ -740,20 +743,20 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
   const hopped = walker.march({ x, y: 0, z: fromZ }, { x, z }, 0.1, fromZ - z, { jump: true });
   for (let settle = 0; settle < 90; settle += 1) walker.step(0, 0);
   const hoppedTo = walker.feet.y;
-  if (bedSolid && (hoppedTo < BED_MATTRESS_TOP - 0.05 || hoppedTo > bedSolid.max.y + 0.05)) {
+  if (bedSolid && (hoppedTo < BED_MATTRESS_TOP - 0.05 || hoppedTo > bedSolid.max.y + 0.05)) {  // flat-ok: a bed solid's own drawn top, in the suite's flat plate
     // What stops her, in numbers: the drawn bed's top along her way in.
     const rises = [0.9, 0.6, 0.3, 0].map((dz) => floorAt(x, z + dz, 1).toFixed(2));
     problems.push(
       `${what} cannot be hopped onto from the floor — run at from its foot, jumping, she comes to rest at ${hoppedTo.toFixed(2)} m ` +
         `(feet ${hopped.y.toFixed(2)} m when the run ended); the bed's solid stands ${rises.join(', ')} m at 0.9, 0.6, 0.3 and 0 m in ` +
-        `from its foot's middle and its top is ${bedSolid.max.y.toFixed(2)} m, against her jump's ${JUMP_APEX_HEIGHT.toFixed(2)} m apex`,
+        `from its foot's middle and its top is ${bedSolid.max.y.toFixed(2)} m, against her jump's ${JUMP_APEX_HEIGHT.toFixed(2)} m apex`,  // flat-ok: a bed solid's own drawn top, in the suite's flat plate
     );
   }
-  if (bedSolid && bedSolid.max.y > JUMP_APEX_HEIGHT) {
-    problems.push(`${what}'s drawn top is ${bedSolid.max.y.toFixed(2)} m, past her ${JUMP_APEX_HEIGHT.toFixed(2)} m jump — she can no longer hop onto it`);
+  if (bedSolid && bedSolid.max.y > JUMP_APEX_HEIGHT) {  // flat-ok: a bed solid's own drawn top, in the suite's flat plate
+    problems.push(`${what}'s drawn top is ${bedSolid.max.y.toFixed(2)} m, past her ${JUMP_APEX_HEIGHT.toFixed(2)} m jump — she can no longer hop onto it`);  // flat-ok: a bed solid's own drawn top, in the suite's flat plate
   }
   process.stderr.write(
-    `[hotel beds] ${what}: top ${bedSolid ? bedSolid.max.y.toFixed(2) : '?'} m; walking at it she ${walkedTo >= BED_MATTRESS_TOP - 0.05 ? 'steps onto it' : `is held at ${walkedTo.toFixed(2)} m (needs a hop, by ruling)`}; ` +
+    `[hotel beds] ${what}: top ${bedSolid ? bedSolid.max.y.toFixed(2) : '?'} m; walking at it she ${walkedTo >= BED_MATTRESS_TOP - 0.05 ? 'steps onto it' : `is held at ${walkedTo.toFixed(2)} m (needs a hop, by ruling)`}; ` +  // flat-ok: a bed solid's own drawn top, in the suite's flat plate
       `a hop lands her at ${hoppedTo.toFixed(2)} m\n`,
   );
 
@@ -3062,7 +3065,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
     routeWorld.physics.world.forEachCollider((collider) => {
       if (routeWorld.physics.infoOf(collider)?.what !== 'hotel partition') return;
       const bounds = colliderBounds(collider);
-      if (!bounds || bounds.max.y < PARTITION_MIN_TOP) return;
+      if (!bounds || bounds.max.y < PARTITION_MIN_TOP) return;  // flat-ok: a prop solid's own bounds in a room's flat plate off the planet
       const alongX = bounds.max.x - bounds.min.x >= bounds.max.z - bounds.min.z;
       const midX = (bounds.min.x + bounds.max.x) / 2;
       const midZ = (bounds.min.z + bounds.max.z) / 2;
@@ -4954,7 +4957,7 @@ const furnitureCounted = { props: 0, other: 0, neither: new Map<string, number>(
           `${(centre.z - room.originZ).toFixed(2)}) vs the '${wall.what}' at local ` +
           `(${((wall.bounds.min.x + wall.bounds.max.x) / 2 - room.originX).toFixed(2)}, ${((wall.bounds.min.z + wall.bounds.max.z) / 2 - room.originZ).toFixed(2)})`;
         // Its middle, at a height inside both: over its own foot, under the wall's top.
-        const y = Math.min(piece.bounds.min.y + 0.3, wall.bounds.max.y - 0.05);
+        const y = Math.min(piece.bounds.min.y + 0.3, wall.bounds.max.y - 0.05);  // flat-ok: a prop's and a wall's own bounds in a room's flat plate off the planet
         const inside = [0, 1, 2, 3].some((k) => {
           const angle = (k * Math.PI) / 2;
           return wall.collider.containsPoint({ x: centre.x + Math.cos(angle) * FURNITURE_CENTRE_TOLERANCE, y, z: centre.z + Math.sin(angle) * FURNITURE_CENTRE_TOLERANCE });
@@ -5711,7 +5714,7 @@ function walkableFloor(room: HotelRoom): WalkableFloor | string {
     y < door.y - 1 ||
     cellsAround(x, z).some(
       // Up onto it by no more than a step, or down onto it from any height — the flood's own rule.
-      (cell) => cell.y - y <= WALK_STEP_UP && outKeys.has(floorKey(cell)) && sweepClear(x, z, cell.x, cell.z, Math.max(y, cell.y)),
+      (cell) => cell.y - y <= WALK_STEP_UP && outKeys.has(floorKey(cell)) && sweepClear(x, z, cell.x, cell.z, Math.max(y, cell.y)),  // flat-ok: two floors of one room, a flat plate off the planet
     );
   return { room, out, cut, walksOut, cellsAround, door };
 }
@@ -6252,7 +6255,7 @@ const peopleAway = (() => {
       const low = feet.y + PLAYER_RADIUS;
       const high = feet.y + KID_HEIGHT - PLAYER_RADIUS;
       const y = Math.min(high, Math.max(low, point.y)); // flat-ok: the hotel corridor is its own flat space off the sphere; her capsule stands along +y
-      return PLAYER_RADIUS - Math.hypot(point.x - feet.x, point.y - y, point.z - feet.z);
+      return PLAYER_RADIUS - Math.hypot(point.x - feet.x, point.y - y, point.z - feet.z);  // flat-ok: a distance from her body to a drawn point in an interior's flat plate
     };
     /** One march at (`tx`, `tz`) from `from` m out along `bearing`: the closest her centre came on any frame her feet were under `under`. */
     /** Marches whose start was not where she was stood: something was there, so the march is not the one described. */

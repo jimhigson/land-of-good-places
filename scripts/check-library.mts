@@ -1305,7 +1305,7 @@ console.log("\nTHE DEN, DRAWN — the Artist's den, every drawn wall on its body
         for (const fy of [0, 0.5, 1]) {
           for (const fz of [0, 0.5, 1]) {
             const x = box.min.x + inset + (box.max.x - box.min.x - 2 * inset) * fx;
-            const y = box.min.y + inset + (box.max.y - box.min.y - 2 * inset) * fy;
+            const y = box.min.y + inset + (box.max.y - box.min.y - 2 * inset) * fy;  // flat-ok: a box's own bounds, a sample point inside it, in the reading room's flat plate
             const z = box.min.z + inset + (box.max.z - box.min.z - 2 * inset) * fz;
             asked += 1;
             if (bareAt(physics, OX + x, LIBRARY_FLOOR_Y + y, OZ + z, 0.01)) open.push(`(${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)})`);
