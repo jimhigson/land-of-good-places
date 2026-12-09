@@ -158,3 +158,9 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   but 50 frames blocked -> that is what ffe8ee16 fixes.
 - run C 10:58: `LGP_LANES=2 LGP_SEEDS=11,5,13,9,0,1,2,4,6,7,8,10,12,15 build:parks --force` -> scratchpad/buildC.log.
   Then validate 3 and 14 (validate:parks --fresh all 16), test:procgen all seeds.
+- run C DIED 12:10 after 50 attempts, nothing accepted: check:castle-towers' doorway control voided on seed 11 r23
+  (pylon on the 7 m start, no floor at -7 m) -> broken measure stops the whole run. Fixed 17cd1967 (tries 6, 8 m too).
+  Seen in C (old source): seed 5 r0-24 and seed 11 r0-22 all rejected; seed 5 r20 (old accepted) only by the camera clause.
+  Camera clause sole reason in 1 of 37 attempts; build give-ups 21 of 37.
+- merged origin/feat/physics-891 (reds: canopy, hotel, Shell.ts...) 64626c4c; tsc 0.
+- run D 12:2x: same 14 seeds --force, 2 lanes -> scratchpad/buildD.log.
