@@ -33,12 +33,14 @@
  * The largest single frame of any walk is said on every run, and how many
  * walks had a frame over twice her own stride (a shove she would see).
  *
- * **Reported, not yet held.** On today's train every seed reads faults (seed
- * 6: 115 traps, 41 put out, 177 thrown on main at b4b8b4be). #820's perch fix
- * and carry guard take the traps to a handful; most of the rest comes of her
- * falling straight down the world's y beside cars that lean with the planet,
- * and it waits on falls that follow the planet's local up (#621). The
- * invariant says its counts on every run, and becomes a failure then.
+ * **Reported, not yet held.** The counts are said on every run and are not
+ * yet asked to be zero. She is the Rapier body the game walks (#891), which
+ * falls along the planet's local up and not the world's y, so the fault the
+ * old sampler had (a fall straight down beside cars that lean with the
+ * planet, #621) is gone; what it reads now is measured on that body (seed 5:
+ * 1 wedged by 0.054 m, 0 trapped, 5 put out, 2 thrown, 25 shoved at the time
+ * of writing), and it becomes a failure once every seed's counts have been
+ * read and are known to be honest.
  *
  * Imported dynamically by `parkFacts.ts` after the seed's world is built, and
  * so free to import what it likes.
@@ -286,6 +288,7 @@ export async function measureStandingCars(world: World): Promise<StandingCarFact
       const box = geometry.boundingBox!;
       const toCar = toRoot.clone().multiply(o.matrixWorld);
       for (const x of [box.min.x, box.max.x]) {
+        // flat-ok: the mesh's own local box, each corner carried into the car's frame by its matrix below
         for (const y of [box.min.y, box.max.y]) {
           for (const z of [box.min.z, box.max.z]) {
             corner.set(x, y, z).applyMatrix4(toCar);
@@ -448,6 +451,7 @@ export async function measureStandingCars(world: World): Promise<StandingCarFact
     const shoveWalk = walkIn((into) => {
       into.addStatic(into.R.ColliderDesc.cuboid(0.6, 0.5, 20).setTranslation(0, 0.5, 0), 'control deck');
       into.addStatic(into.R.ColliderDesc.cylinder(1.5, 1).setTranslation(-0.4, 2.5, 2), 'control post');
+    // flat-ok: the control's own scene is flat, so its up is its own y
     }, new Vector3(0, 1, 0)).walks[0]!;
     return {
       ringTrapped: ring.frozen === 8,

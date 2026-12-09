@@ -64,7 +64,7 @@ if (!process.env['LGP_SEED']) {
 }
 
 const park = buildHeadlessPark();
-const clauses = measureFountainHop(park.world.fountain, park.world.collision, park.sample);
+const clauses = measureFountainHop(park.world.fountain, park.world.physics);
 for (const { ok, what } of clauses) console.log(`${ok ? '  ok ' : 'FAIL '} ${what}`);
 const failures = clauses.filter((c) => !c.ok).map((c) => c.what);
 
