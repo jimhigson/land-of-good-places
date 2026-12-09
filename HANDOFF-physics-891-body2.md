@@ -86,3 +86,11 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
   breakfast waking). A/B running in worktrees body2-ab-noparade /
   body2-ab-nopush (logs b2/exits-noparade.txt, exits-nopush.txt). REMOVE
   those worktrees when done.
+- A/B on check:exits (seed 5): baseline 8; pushOut-slide + old parade 13;
+  old pushOut + new parade 9 (inside 1, suite door 0.48 still); both 12.
+  The slide caused 4 new walk-away fails (boxed in among her pets) -> now
+  slides off solids only, not people (bench still 0/2520, control 0/2520).
+  "Next day: pets did not follow" moves between places run to run (1-3 in
+  every variant incl. baseline) - not caused here. A/B worktrees removed.
+  check:doorframes exit 0 on the final body. Final check:exits run:
+  b2/exits-after2.txt.
