@@ -4440,7 +4440,13 @@ export class HotelInterior {
       // the west lift doorway's now-deeper zone. Still the same corner spot,
       // just clear of it.
       { prop: () => crystalPlanter(0x50f1, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.blossomPink]), x: -9.0, z: 0.4 },
-      { prop: () => crystalPlanter(0x50f2, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.flowerYellow]), x: 9.2, z: -0.6 },
+      // z = 2.6, it was -0.6 (9 Dec 2026, #891): at -0.6 its top (1.63 m) stood 0.3 m off the bathroom nook's south
+      // partition (2.2 m), whose top is a step under the nook's roof (2.64 m), whose top is a step under the
+      // wall's (3.2 m): a stair out of the room. She climbed planter, partition, roof, wall and walked the wall
+      // tops (458 places) and dropped outside it, onto floor she could not climb out of
+      // (`check:solids` core, garden: "no roof reached" 42, one-way 139 places). 3 m further south nothing
+      // stands within a jump of the partition.
+      { prop: () => crystalPlanter(0x50f2, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.flowerYellow]), x: 9.2, z: 2.6 },
       { prop: () => flowerTuft(0x50f3, 1.6), x: -2.4, z: 5.4, radius: 0.4 },
     ]);
 

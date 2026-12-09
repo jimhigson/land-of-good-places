@@ -355,7 +355,13 @@ export const EXHIBIT_PLACEMENTS: readonly ExhibitPlacement[] = [
   westCase('skink', 4.1),
   {
     id: 'snakeGrove',
-    shape: { kind: 'disc', centre: { x: -20.6, z: -15.2 }, radius: REPTILE_ROUND_WALL_RADIUS },
+    // **Centre (-20.85, -15.35), it was (-20.6, -15.2)** (9 Dec 2026, #891): the disc 0.25 m closer to the
+    // south-west corner. Behind it, between the two walls and its curve, her body fitted in one sliver 0.12 x 0.2 m
+    // (world (577.0, -617.0)) — a place she could jump into from the enclosure (Jim lets her into it) and not
+    // out of (`check:solids` core: "jumps to and cannot walk back from", 3 tries; `check:reptile-house`: a
+    // clear cell nobody can leave). From the corner the curve was 3.17 m from the disc's centre against the
+    // 3.02 m her body needs; it is 2.85 now, and the sliver is gone.
+    shape: { kind: 'disc', centre: { x: -20.85, z: -15.35 }, radius: REPTILE_ROUND_WALL_RADIUS },
     stand: { x: -17.8, z: -12.4, facing: 315 },
   },
   {
