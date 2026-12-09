@@ -1,6 +1,5 @@
 import { Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
-import { RIDE_RECLINE } from '../../entities/ridePose';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
 
 /**
@@ -237,19 +236,25 @@ const RIDER_RAY_BACKOFF = 0.2;
 const RIDES_ACROSS = CHUTE_ENVELOPE.halfWidth - 0.2;
 
 /**
- * **How many placements keep a full count of their blocked moments**, for the
- * one case where no placement at all is clear: then the least blocked of these
- * is stood, so the plan still has an eye, and the park it belongs to is
- * refused by every measure of the ride (`check:slide-rider`, the trackside
- * invariant) — which is how the solver comes to make a different decision.
+ * **How many of the best-scoring placements are asked whether they see her
+ * anywhere across the trough**, before the search settles for one that sees her
+ * middle on every frame.
  *
- * **Not where the search stops.** It once was: past two hundred probes the
- * search settled for the least blocked placement it had seen, and on four
- * parks (4, 5, 6, 12) that left beat 3 looking through the slide's own chute
- * for 3 of 41 samples — 5 of 527 frames of the real ride on park 5 — while a
- * clear placement stood further down the ranking. Every candidate is now
- * asked until one is clear; past this many, a blocked one is dropped at its
- * first blocked sight line, which is what keeps the long tail cheap.
+ * Both sides of the trough cannot always be had with a usable eye: she rides up
+ * whichever wall is the outside of the bend (245 frames of 283 on bends, the
+ * rest the lag after a bend reverses, up to 0.70 m across), and a wall hides
+ * the foot of the wall beside it from any eye not nearly overhead. Demanded
+ * everywhere, park 1's beat 1 got an eye 1,099th in the ranking showing her at
+ * 0.05% of the frame. So the sides are preferred among these, and the ride
+ * itself (`check:slide-rider`, which watches her real body every frame) is
+ * what refuses a park whose eye loses her under a lip.
+ *
+ * **Her middle is not preferred, it is required**, of every placement and on
+ * every frame — that is the fault this search had: past two hundred probes it
+ * once settled for the least blocked placement it had seen, and on four parks
+ * (4, 5, 6, 12) beat 3 looked through the slide's own chute for 3 of 41 samples,
+ * 5 of 527 frames of the real ride on park 5, while a clear placement stood
+ * further down the ranking.
  */
 const FULLY_COUNTED_PLACEMENTS = 200;
 
@@ -448,21 +453,29 @@ function apparentBodyShare(eye: Vector3, at: Vector3, bodyAxis: Vector3): { shar
 const TURNS_IN_TROUGH = (30 * Math.PI) / 180;
 
 /**
- * Which way a rider lies at `t`, feet to head, in world space.
+ * **How far her feet-to-head line rises out of the chute's floor, radians:
+ * 26°.** Measured on the ride, not taken from `RIDE_RECLINE` (`entities/ridePose.ts`): 568 frames
+ * of parks 0, 1, 2, 3, 5 and 9 put it at 21–34° (median 26°), where the recline
+ * — the lean of her back, 12.7° up — would say half that. Her head sits up off
+ * her back and her heels lie lower than her hips.
  *
- * She lies **feet first** in the chute's own frame, tipped back by
- * {@link RIDE_RECLINE} — so her head is up-slope and slightly raised, which is
- * why this is `-tangent` and `+up` mixed by the recline rather than either one
- * alone. The angle is imported rather than restated: `ridePose.ts` is the one
- * description of how a body lies on this chute, and `Building` poses her, the
- * pets follow her and `ParadeMember` turns by the very same number.
+ * It is this line because it is the line {@link bodyShareAtAMetre} was measured
+ * against: `along` there is the cosine between the sight line and her feet to
+ * her head. Scored along her back instead, the share admitted 24 frames that
+ * read under the gate's 0.40% (at 12.7°), and none at 26°.
+ */
+const FEET_TO_HEAD_RISE = (26 * Math.PI) / 180;
+
+/**
+ * Which way a rider lies at `t`, feet to head, in world space: back up the
+ * chute (she rides **feet first**) and rising {@link FEET_TO_HEAD_RISE} out of
+ * its floor, in the chute's own frame.
  */
 function riderAxisAt(tangent: Vector3, up: Vector3, target: Vector3): Vector3 {
-  const lean = Math.abs(RIDE_RECLINE);
   return target
     .copy(up)
-    .multiplyScalar(Math.cos(lean))
-    .addScaledVector(tangent, -Math.sin(lean))
+    .multiplyScalar(Math.sin(FEET_TO_HEAD_RISE))
+    .addScaledVector(tangent, -Math.cos(FEET_TO_HEAD_RISE))
     .normalize();
 }
 
@@ -664,6 +677,15 @@ export function ridersEveryFrame(curve: RideCurve, from: number, to: number, spe
 }
 
 /**
+ * **Her middle of the trough, at each of `moments`** — the moments with only
+ * the trough's middle left in `anywhere`. What every trackside eye must see on
+ * every frame (see {@link FULLY_COUNTED_PLACEMENTS}).
+ */
+export function middleOfTrough(moments: readonly RiderMoment[]): RiderMoment[] {
+  return moments.map((moment) => ({ ...moment, anywhere: moment.anywhere.slice(0, 1) }));
+}
+
+/**
  * **At how many of `moments` is she out of sight of `eye`** — anywhere across
  * the trough she may be, behind anything in `occluders`. With `firstOnly`, 1
  * at the first hidden moment: all a placement needs to be refused.
@@ -804,23 +826,25 @@ function placeTracksideEye(
   // Every frame she spends in the beat, for the placements clear at the
   // score's coarser moments. See SIGHT_CHECKS_PER_SECOND.
   const everyFrame = ridersEveryFrame(curve, from, to, speed);
-  let best: PlacedEye | null = null;
-  let fewestBlocked = Infinity;
-  for (let i = 0; i < ranked.length; i += 1) {
+  const middleEveryFrame = middleOfTrough(everyFrame);
+  // **Two tiers, in rank order.** First, among the best-scoring
+  // FULLY_COUNTED_PLACEMENTS, an eye that sees anywhere across the trough at
+  // the score's moments *and* her middle on every frame. Failing that, the
+  // best-scoring eye in the whole search that sees her middle on every frame.
+  for (let i = 0; i < Math.min(ranked.length, FULLY_COUNTED_PLACEMENTS); i += 1) {
     const candidate = ranked[i]!;
-    const counted = i < FULLY_COUNTED_PLACEMENTS;
-    const placed = { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
-    const blocked = momentsHidden(sight, candidate.eye, riders, chute, !counted);
-    if (blocked === 0 && momentsHidden(sight, candidate.eye, everyFrame, chute, true) === 0) return placed;
-    // Nothing clear yet — remember the least bad, so a beat the chute wraps
-    // round itself still gets the best eye there is rather than an arbitrary
-    // one. `check:slide-rider` fails on any blocked frame, so this is a floor
-    // under the failure, never a way to pass with one.
-    if (counted && blocked < fewestBlocked) {
-      fewestBlocked = blocked;
-      best = placed;
-    }
+    if (momentsHidden(sight, candidate.eye, riders, chute, true) > 0) continue;
+    if (momentsHidden(sight, candidate.eye, middleEveryFrame, chute, true) > 0) continue;
+    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
   }
+  for (const candidate of ranked) {
+    if (momentsHidden(sight, candidate.eye, middleEveryFrame, chute, true) > 0) continue;
+    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
+  }
+  // Nowhere in the search sees her middle all the way through. Stand the best
+  // scoring eye, so the plan still has one; every measure of the ride refuses
+  // the park, which is how the solver comes to make a different decision.
+  const best: PlacedEye | null = ranked[0] ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up } : null;
 
   // Non-null by construction — the sweep always produces at least one
   // candidate, since the elevation floor is clamped to 90° and the standoff

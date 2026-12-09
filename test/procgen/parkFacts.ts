@@ -2784,7 +2784,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // middle, no head), and it rejected eyes the placer had found best on
     // fifteen of sixteen checked-in parks. Imported where it is used, as this
     // function does for every `src/` module the seed could reach.
-    const { ridersAcross, ridersEveryFrame, momentsHidden, worstBodyShare, TRACKSIDE_BODY_FLOOR } = await import(
+    const { ridersAcross, ridersEveryFrame, middleOfTrough, momentsHidden, worstBodyShare, TRACKSIDE_BODY_FLOOR } = await import(
       '../../src/world/slide/cameras.ts'
     );
     slideTracksideBodyFloor = TRACKSIDE_BODY_FLOOR;
@@ -2821,14 +2821,16 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         nearest = Math.min(nearest, reach);
         farthest = Math.max(farthest, reach);
       }
-      // **Can the eye see her, on every frame of its beat, anywhere across the
-      // trough she may be** — asked of the module that placed the eye
-      // (`momentsHidden`), against the chute *and* the castle, which the
-      // placement could not probe (it runs before the castle is stood). This
-      // file once cast its own 41 rays, to a point 0.24 m over the chute's
-      // middle; the placer asked 21 moments, across the trough; the ride asks
-      // every frame — three definitions of one sight line.
-      const moments = ridersEveryFrame(slide, shot.from, shot.to, GIANT_SLIDE_SPEED);
+      // **Can the eye see the middle of her trough on every frame of its
+      // beat** — what the placement guarantees of the chute, asked of the
+      // module that placed it (`middleOfTrough`, `momentsHidden`) and here also
+      // of the castle, which the placement could not probe (it runs before the
+      // castle is stood). This file once cast its own 41 rays, to a point
+      // 0.24 m over the chute's middle; the placer asked 21 moments; the ride
+      // asks every frame — three definitions of one sight line. Where across
+      // the trough she actually rides is the ride's to judge
+      // (`check:slide-rider`, every frame, her real body).
+      const moments = middleOfTrough(ridersEveryFrame(slide, shot.from, shot.to, GIANT_SLIDE_SPEED));
       const blocked = momentsHidden(caster, eye, moments, occluders);
       const sightSamples = moments.length;
       // **How much of her this eye can show, at its worst** — over the whole
