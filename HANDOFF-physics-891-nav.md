@@ -53,6 +53,19 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   (8/8), castle-towers control march unmeasurable (seeds 2 3 9 11 15, body march).
   Also slide cameras (7), chute (4), paving-to-door (4), bridge width (3).
 
+## Measured (seed 5 r20 unless said; interleaved A/B against fc575120)
+- Whole lay: today 46-48 ms; route map 43 ms (cuts kept, `RouteShapes.cutOf`), first lay
+  57 ms; shapes first read 176-210 ms at boot; park headless build 10.2 s -> 10.6 s.
+- Trains: 4 moving solids, kept OUT of the map. Rail corridor already shut by the static
+  fence: rail.walkable 0/156 (s5), 0/265 (s0); crossesRail 0. In the map they would cost a
+  4.0-4.4 ms patch per frame the train moves and change reach by 9 of 66139 cells.
+- Fountain: water ring 0/24 bearings reached by routes (plaza control 24/24); the body's
+  fountain-hop measure 4/4. Behaviour change: a tap on the water stops her at the rim.
+- check:park green s5/s0/s12 (red runs: s5 poi.stranded 6 + nospot 1 before PoiGraph used
+  reached levels; s0 nospot 1 before nearestStandable measured along up).
+- nav-routes green s5/s0/s12; nav-spaces green s5/s0/s12 (red: NAV_SPACES_MUTATE=whole);
+  nav-warm green s5/s0/s12. nav-frame (chained in check:nav-spaces): green s5, s12; red s0
+  (4: castle-mall / doorway taps, late taps, its control taps cost 0.1 ms on s0).
+
 ## Left
-- validate -> fix/report blockers -> build:parks -> commit parks/ alone; test:procgen;
-  nav checks on 3 seeds; A/B timing vs base worktree physics-891-nav-base; fountain reach.
+- Parks NOT re-solved: blocked upstream (see Known not-mine). Re-run validate once fixed.
