@@ -5269,6 +5269,8 @@ console.log("\nSHELF WALK — the real child walks the big readers' shelf stand 
   library.attachBookReader(null);
   for (const undo of restore) undo();
 }
+/** The three pets' parade, kept past STORY: the sections that measure walls (the leaf open) put it away first — pets are people, and a march through the den's doorway stops on a kitten. */
+let storyParade: Parade | null = null;
 console.log('\nSTORY — the owl calls, flies to the big chair, the children sit, she reads a whole book, and everyone wanders off:');
 {
   const player = child.player;
@@ -5293,6 +5295,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   // Her own lattice, following the space she stands in, as `World.spaceBounds` lays it.
   const herLattice = (): ReturnType<typeof playerNavGrid> =>
     playerNavGrid({ physics: world.physics, spaceBounds: () => playBoundsAt(player.position.x, player.position.z), routeConnectors: world.routeConnectors });
+  storyParade = parade;
   scene.add(parade.group);
   world.attachParade(parade);
   parade.setNavGrid(herLattice());
@@ -5376,6 +5379,9 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   const readingDrift = kids.map(() => 0);
   let awayFrames = 0;
   let deskClearAway = true;
+  let deskOverFrames = 0;
+  let deskOverClear = 0;
+  let deskOffFrames = 0;
   let perchedOff = Infinity;
   let perchedTouch: { points: number; touchable: number; first: string } | null = null;
   let petFrames = 0;
@@ -5445,7 +5451,19 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
     prevFeet.copy(owl.feet);
     if (!owl.atDesk) {
       awayFrames += 1;
-      deskClearAway &&= clearOfOwlToo(OX + desk.x, OZ + desk.z);
+      // Her solid goes with her (#891: a moving capsule at her real feet), so for the first second of her take-off she is
+      // still over her own desk, rising: the spot is NOT clear for a child while her capsule is on it, and IS the frame
+      // she has left it. Asked both ways, with a margin either side for the frame she crosses the line.
+      const onTheSpot = Math.hypot(owl.feet.x - desk.x, owl.feet.z - desk.z) < library.owl.solid.colliders[0]!.radius() + PLAYER_RADIUS - 0.1 && owl.feet.y < KID_HEIGHT - 0.1;
+      const offTheSpot = Math.hypot(owl.feet.x - desk.x, owl.feet.z - desk.z) > library.owl.solid.colliders[0]!.radius() + PLAYER_RADIUS + 0.1 || owl.feet.y > KID_HEIGHT + FEET_LIFT + 0.1;
+      const clearNow = clearOfOwlToo(OX + desk.x, OZ + desk.z);
+      if (onTheSpot) {
+        deskOverFrames += 1;
+        if (clearNow) deskOverClear += 1;
+      } else if (offTheSpot) {
+        deskOffFrames += 1;
+        deskClearAway &&= clearNow;
+      }
     }
     if (owl.perched) {
       if (Number.isNaN(perchTopSat)) perchTopSat = topOver(perch.x, perch.z, { people: true });
@@ -5580,8 +5598,9 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
     `the owl perched on the story chair within ${perchedOff.toFixed(3)} m of owlPerch() (${perch.x.toFixed(2)}, ${perch.y.toFixed(2)}, ${perch.z.toFixed(2)}; 0.1 allowed), ${OWL_PERCH_BACK} m back of its seat's middle`,
   );
   say(
-    awayFrames > 0 && deskClearAway,
-    `while she was away (${awayFrames} frames) her desk spot (${desk.x}, ${desk.z}) was clear for a child: ${deskClearAway} — her solid goes with her`,
+    awayFrames > 0 && deskClearAway && deskOffFrames > 0 && deskOverFrames > 0 && deskOverClear === 0,
+    `while she was away (${awayFrames} frames) her desk spot (${desk.x}, ${desk.z}) was clear for a child on all ${deskOffFrames} frames her capsule was off it: ${deskClearAway}; ` +
+      `and NOT clear on the ${deskOverFrames - deskOverClear} of ${deskOverFrames} frames she was rising over it (${deskOverClear} clear) — her solid goes with her, the control that the question can say no`,
   );
   const chairSeat = libraryArmchairSize().seat;
   const perchTopGone = topOver(perch.x, perch.z, { people: true });
@@ -5652,7 +5671,9 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
       `${landed === null ? ' — STORY TIME NEVER CAME BACK TO IDLE' : ''}`,
   );
   storyHeard = book;
-  const seen = fill(physics, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z);
+  // She is one of the people (#891): her capsule is in their group, so the fill counts people in the way, the marching body put away first (as in OWL).
+  putMarcherAway();
+  const seen = fill(physics, OX + LIBRARY_ARRIVAL.x, OZ + LIBRARY_ARRIVAL.z, PLAYER_RADIUS, true);
   say(!reachedAt(seen, OX + desk.x, OZ + desk.z) && owl.atDesk, `back behind her desk, her middle is unreachable again (the fill from the arrival: ${seen.reached.size} cells)`);
   note(
     `STORY: '${book?.id ?? 'none'}'; phases ${Object.entries(phaseAt).map(([phase, at]) => `${phase} ${at.toFixed(1)} s`).join(', ')}; ` +
@@ -6012,7 +6033,8 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   child.stand(spot.x, spot.z, 0);
   child.run(0.5);
   const inSpot = child.room();
-  const spotClear = topAt(spot.x, spot.z) <= 0.01;
+  // The spot clear of the owl and the crowd — the child standing in it is not what is asked about (#891: she is a body in the world now, her head 1.651 m over the floor).
+  const spotClear = topOver(spot.x, spot.z, { people: true, exclude: (child.player as unknown as { body: CharacterBody }).body.collider }) <= 0.01;
   const homing = watching();
   owl.flyTo(true);
   run(homing, 'the owl coming home with the child in her spot', 6);
@@ -7531,6 +7553,14 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     `a fill seeded ${LIBRARY_DRAGON_STAND.what} reaches the arrival and the way out's centre: the den is enterable and leavable (${fromDen.reached.size} cells)`,
   );
 
+  // The walls are measured with nobody standing about: her pets (people, solid to a marching body) are put away — they were out in
+  // the room from STORY and stood across the den's doorway (a kitten and a bunny at (-12.6, -3.9), which stopped all three marches aimed at it).
+  if (storyParade) {
+    storyParade.dispose();
+    scene.remove(storyParade.group);
+    storyParade = null;
+    note('the three pets of STORY were put away (Parade.dispose) before the leaf-open walls were marched: pets are solid people, and one stood across the den doorway');
+  }
   // MARCHED at the open leaf, 16 bearings, both strides: her edge never gets into its drawn footprint past the corner allowance.
   {
     let marches = 0;
@@ -7583,6 +7613,12 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
           covered += 1;
           continue;
         }
+        // The lintel over the doorway (3.20 m, a solid of its own that nobody stands on) is met first by a foot put down in its span.
+        const metFirst = physics.groundBelow(OX + u, LIBRARY_FLOOR_Y + standable.top + 0.1, OZ + v, standable.top + 2);
+        if (metFirst && physics.infoOf(metFirst.collider)?.what === 'library lintel') {
+          covered += 1;
+          continue;
+        }
         controls += 1;
         const y = topUnder(OX + u, OZ + v, standable.top + 0.1);
         if (Math.abs(y) > FEET_TOLERANCE) controlWrong += 1;
@@ -7590,7 +7626,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
       say(
         !shutStill && points > 100 && missed === 0 && controls > 40 && controlWrong === 0,
         `her feet find the open leaf's top (${standable.top.toFixed(2)} m) at ${points - missed} of ${points} landings across its footprint, and the floor at ${controls - controlWrong} of ${controls} ` +
-          `points 0.1 m outside it (${covered} under another top, left to it); the shut case's top is ${shutStill ? 'STILL' : 'no longer'} somewhere to land`,
+          `points 0.1 m outside it (${covered} under another top or the lintel, left to it); the shut case's top is ${shutStill ? 'STILL' : 'no longer'} somewhere to land`,
       );
     }
   }
@@ -7617,7 +7653,19 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
         if (!inRoom && !inDen && !throughDoor) escaped += 1;
       }
     }
-    say(escaped === 0 && intoDen > 0, `the walls hold with the leaf open: ${escaped} of 48 marches left the room and the den other than through the door (${intoDen} ended in the den, through its doorway)`);
+    // The control that the instrument can see an open door: the doorway is 4 m wide (LIBRARY_DEN_DOOR_HALF 2) and the 12 stripes above are 2.08 m apart, one of them at the leaf,
+    // so whether one runs through it is a matter of where the stripes fall. Aimed at the doorway's middle, from the room, a march MUST end in the den.
+    let doorMarches = 0;
+    let doorEnded = 0;
+    for (const dz of [-0.2, 0, 0.2]) {
+      doorMarches += 1;
+      const end = march(physics, new Vector3(OX - 12, 0, OZ + LIBRARY_SECRET_BOOKCASE.at.z + dz), new Vector3(OX - 40, 0, OZ + LIBRARY_SECRET_BOOKCASE.at.z + dz), PLAYER_LONGEST_STEP, 30);
+      if (libraryDenContains(end.x - OX, end.z - OZ)) doorEnded += 1;
+    }
+    say(
+      escaped === 0 && doorEnded === doorMarches && doorMarches > 0,
+      `the walls hold with the leaf open: ${escaped} of 48 marches left the room and the den other than through the door (${intoDen} of the stripes ended in the den); CONTROL: ${doorEnded} of ${doorMarches} marches aimed at the doorway's middle ended in the den`,
+    );
   }
 
   // Under the lintel, open: a walker passes into the den, a flier over the case's height still stops.
