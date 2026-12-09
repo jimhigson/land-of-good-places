@@ -1810,8 +1810,16 @@ function petsNow(): string {
 function petsFollowHer(): string | null {
   const door = hotelDoorBands(SUITE).find((band) => band.kind === 'corridor-door');
   if (!door) return 'the suite has no corridor door to walk toward';
+  const petsTrace: string[] = []; // PETS-TRACE
+  const snap = (when: string): void => { // PETS-TRACE
+    petsTrace.push(`${when} her (${f2(player.position.x)}, ${f2(player.position.z)}): ` + PETS.map((pet) => { const st = parade.petState(pet.uid); return st ? `${pet.who} (${f2(st.x)}, ${f2(st.z)}) ${st.bedPhase ?? 'up'}${st.visible ? '' : ' HIDDEN'} ${f2(Math.hypot(st.x - player.position.x, st.z - player.position.z))} m` : `${pet.who} none`; }).join('; '));
+  };
+  snap('start');
+  let tk = 0; // PETS-TRACE
   for (let t = 0; t < 3; t += 0.1) {
     tick(0.1, stickAlong(door.centreX - player.position.x, door.centreZ - player.position.z));
+    tk += 1;
+    if (tk % 5 === 0) snap(`t ${(tk / 10).toFixed(1)}`);
   }
   // At her heels, or at its own place in her line: she catches wild pets in
   // the roof garden on the way through (4), and her line is as long as she has
@@ -1821,6 +1829,7 @@ function petsFollowHer(): string | null {
     const reach = Math.max(PET_HEEL_REACH, (parade.followDistance(pet.uid) ?? 0) + PET_LINE_SLACK);
     return !state || state.bedPhase !== null || Math.hypot(state.x - player.position.x, state.z - player.position.z) > reach;
   });
+  if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // PETS-TRACE
   return lagging.length === 0 ? null : `her pets did not get up and follow her (${petsNow()})`;
 }
 /** Out of the suite by its own door, then back by the corridor's: the space she ends in. */
