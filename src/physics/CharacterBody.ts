@@ -139,6 +139,8 @@ const PUSH_ROUNDS = 4;
  * something else must slide along it, never into it ({@link CharacterBody.pushOut}).
  */
 const TOUCHING = 0.02;
+/** Sunk into her skin by more than this share of it, she is put back up to it ({@link CharacterBody.restOnSkin}). */
+const SKIN_KEPT = 0.5;
 /** Put further than this from where it was, metres, a body is put down rather than moved: queries must see it (`Physics.seePlaced`). */
 const PLACED_FAR = 0.25;
 const _placedFrom = new Vector3();
@@ -512,6 +514,33 @@ export class CharacterBody {
       if (walked > speed) this.velocity.multiplyScalar(speed / walked);
     }
     this.ground = this.grounded && ground ? ground.collider : null;
+    // **On the ground a skin over it, not down in that skin.** Standing still
+    // at 120 fps the controller let her into the skin it keeps her clear by,
+    // 0.6 mm on some frames and 0.1 mm back on others: from 1 cm over the
+    // planet to 3 mm in a third of a second, and beside a box 2-3 mm into
+    // the planet, put out a skin and more and dropped again, over and over —
+    // she crept 2.6 cm in 3 s standing still, and how she crept decided
+    // whether a hop beside the box went 9 mm off her twin's
+    // (`test/collision/radialFallBesideLean.test.ts`). Put back up to her skin
+    // here, after her walk and fall are written, so it is never speed.
+    if (this.grounded && ground && !onEdge && v0 <= 0) this.restOnSkin(ground.collider, up);
+  }
+
+  /**
+   * Her body lifted along `up` until it is a skin clear of `ground` again,
+   * when it has sunk more than half that into it; never into anything over her.
+   */
+  private restOnSkin(ground: RAPIER_NS.Collider, up: Vector3): void {
+    const skin = this.rules.skin;
+    const contact = this.collider.contactCollider(ground, skin);
+    if (!contact || contact.distance >= skin * SKIN_KEPT) return;
+    // `normal1` points from her into the ground: how much of a lift along up opens the gap.
+    const opens = -(contact.normal1.x * up.x + contact.normal1.y * up.y + contact.normal1.z * up.z);
+    if (opens < 0.5) return;
+    const lift = (skin - contact.distance) / opens;
+    if (this.castAlong(up, lift) < lift - 1e-6) return;
+    this.feet.addScaledVector(up, lift);
+    this.pose();
   }
 
   /**
