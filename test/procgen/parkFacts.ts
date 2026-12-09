@@ -62,6 +62,8 @@ export interface BridgeParapetRing {
   readonly coped: boolean;
   readonly outerWallTop: readonly [number, number, number];
   readonly innerWallTop: readonly [number, number, number];
+  /** The outer corner at the road bed: the wall's foot, where it stands up from (`bridgeDeform.ts`). */
+  readonly outerBed: readonly [number, number, number];
   /** How far that top stands over the terrain beside it. */
   readonly hump: number;
   /**
@@ -2695,7 +2697,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const { PARAPET_GONE_HUMP, PARAPET_HEIGHT, PARAPET_CROWN_LIFT } = await import(
     '../../src/world/train/bridges.ts'
   );
-  const { CANONICAL_HALF_ACROSS, CANONICAL_ROAD_HALF, canonicalAlongs, canonicalCopedAt, canonicalTopAt } = await import(
+  const { CANONICAL_HALF_ACROSS, CANONICAL_ROAD_HALF, canonicalAlongs, canonicalCopedAt, canonicalShape, canonicalTopAt } = await import(
     '../../src/world/train/bridgeCanonical.ts'
   );
   /** The tallest a parapet is ever drawn — see {@link ParkFacts.maxParapetHeight}. */
@@ -2723,6 +2725,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
           const wallTop = canonicalTopAt(along0, side, false);
           const outerWallTop = bridge.bend.point(along0, wallTop, side * CANONICAL_HALF_ACROSS, new Vector3());
           const innerWallTop = bridge.bend.point(along0, wallTop, side * CANONICAL_ROAD_HALF, new Vector3());
+          const canonical = canonicalShape();
+          const outerBed = bridge.bend.point(along0, canonical.roadBedY(along0, side * CANONICAL_HALF_ACROSS, along0), side * CANONICAL_HALF_ACROSS, new Vector3());
           // The hump as the game reads it (`bridgeShape.ts`'s `humpAbove`): an altitude, so it leans with the planet.
           const hump = altitudeAt(outer[0], top, outer[1]);
           bridgeParapetRings.push({
@@ -2735,6 +2739,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
             coped,
             outerWallTop: [outerWallTop.x, outerWallTop.y, outerWallTop.z],
             innerWallTop: [innerWallTop.x, innerWallTop.y, innerWallTop.z],
+            outerBed: [outerBed.x, outerBed.y, outerBed.z],
             hump,
             expected: hump > PARAPET_GONE_HUMP,
           });

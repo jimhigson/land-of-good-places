@@ -7642,6 +7642,19 @@ const noBridgeParapetCanBeSeenThrough: Invariant = (facts) => {
     across.divideScalar(norm);
     const ox = outerTop.x;
     const oz = outerTop.z;
+    // **Down to this wall's own foot, the road bed, and no further** — the
+    // reason PROBE_BOTTOM is the wall's height and not a typed number, taken
+    // to the face: at a ramp's toe the wall is a stub (0.13 m over the bed on
+    // seed 1's), and 1.17 m down from its top is a metre into the buried
+    // masonry under the road, which this clause is not about. There the stone
+    // under the bed is carried along the world's y while the wall leans
+    // (`bridgeDeform.ts`), and the probe read 1-2 "holes" 1.03-1.13 m down on
+    // seeds 1, 3, 4, 9 and 12, all at toes, all under the bed. A full-height
+    // wall stands PROBE_BOTTOM + BRIDGE_ROAD_BED_DROP (1.23 m) over its bed, so
+    // everywhere else the probe is as deep as it was: the judged count fell
+    // ~100 of ~12,380 per seed, the toes' samples and no more.
+    const outerBed = new Vector3(...a.outerBed).add(new Vector3(...next.outerBed)).multiplyScalar(0.5);
+    const footDrop = Math.min(PROBE_BOTTOM, outerTop.clone().sub(outerBed).dot(wallUp));
 
     const faceHit = (): boolean =>
       raycaster
@@ -7662,7 +7675,7 @@ const noBridgeParapetCanBeSeenThrough: Invariant = (facts) => {
       runFrom = null;
     };
 
-    for (let drop = 0.03; drop <= PROBE_BOTTOM + 1e-9; drop += PROBE_STEP) {
+    for (let drop = 0.03; drop <= footDrop + 1e-9; drop += PROBE_STEP) {
       // The control: is there any wall here at all?
       direction.copy(across);
       from.copy(innerTop).addScaledVector(wallUp, -drop).addScaledVector(across, -INNER_STANDOFF);
