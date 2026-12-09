@@ -36,14 +36,22 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
 - check:park seed 5 GREEN (rail 0/156 centre-line points standable; crossesRail 0).
 - nav-warm, nav-routes red runs proved earlier (see commits).
 
+## Fixed on the way (found by the seed-5 suite)
+- Import cycle Physics -> shapes -> CharacterBody -> Physics left DEFAULT_RULES.skin
+  undefined when Physics loaded first (invariants.ts does): Rapier trapped in the
+  fountain hop. Fix: `src/physics/colliderOutline.ts` leaf module.
+- Trestle clause compared instance origin with hull box middle (3.6-4.5 cm off): now
+  drawn box middle vs solid box middle (0.0000 m). Red run: race legs solid -> red.
+- Seed 5 suite now: 3 fail (slide cameras, bridge standable 16.2 m along, way-out
+  put-down 0.017 m) — all three identical on upstream head 44f6b757 (which fails 5).
+
 ## Known not-mine
 - nav-frame: 2 fails, she is wedged between the solid Little Kitten and the mall planter
   near the castle door (body/pets). Base commit failed it worse.
-- validate:parks (first run ever on the physics port, per park2 handoff): every seed
-  rejected. Rail Race trestle clause x50 on every seed (park2's port; suspected
-  local-vs-world frame in the clause), slide chute/cameras, castle-towers control march
-  "could not be measured" on seeds 2, 3 (body march, castleTowers.mts).
-  Diagnostic: scripts/physics/nav-trestle.mts (untracked).
+- validate:parks (first run on the physics port): all 16 fail. Not re-solvable until
+  fixed upstream: way-out put-down 0.017-0.019 m (8/8 measured seeds), bridge standable
+  (8/8), castle-towers control march unmeasurable (seeds 2 3 9 11 15, body march).
+  Also slide cameras (7), chute (4), paving-to-door (4), bridge width (3).
 
 ## Left
 - validate -> fix/report blockers -> build:parks -> commit parks/ alone; test:procgen;
