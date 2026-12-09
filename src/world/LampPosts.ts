@@ -5,7 +5,7 @@ import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
 
 /**
@@ -188,7 +188,7 @@ export class LampPosts implements GameSystem {
   private assigned = 0;
 
   /** Draws the lamps the world phase decided (`worldPhase.ts`, {@link lampBuilder}). */
-  constructor(collision: CollisionWorld, positions: readonly (readonly [number, number])[]) {
+  constructor(physics: Physics, positions: readonly (readonly [number, number])[]) {
     this.group.name = 'lamp-posts';
 
     for (const [x, z] of positions) {
@@ -239,7 +239,7 @@ export class LampPosts implements GameSystem {
     // Solid to the top of its finial, a ball too round to stand on: far over
     // her reach, and never the first step of a chain of tops she could hop
     // along across the park.
-    for (const mesh of [baseMesh, shaftMesh, housingMesh, capMesh, finialMesh]) collision.physics.solidInstances(mesh, 'hull', 'lamp post');
+    for (const mesh of [baseMesh, shaftMesh, housingMesh, capMesh, finialMesh]) physics.solidInstances(mesh, 'hull', 'lamp post');
 
     // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
     // rule against outlining every little part, done by hand since `addOutline`

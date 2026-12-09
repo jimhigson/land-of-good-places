@@ -14,7 +14,7 @@ import { toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import { CHILD_FOOTPRINT, TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { standOnSphere, terrainHeight } from '../terrain';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import type { InteractZone } from '../interact';
 import { DrawnPlate } from '../drawnPlate';
 import type { TrainRoute } from './route';
@@ -195,7 +195,7 @@ export class Station {
   /** The deck's drawn top, read off {@link drawing} (#805, #832): where the train asks whether someone is up on the platform. */
   private readonly deck: DrawnPlate;
 
-  constructor(options: StationOptions, route: TrainRoute, collision: CollisionWorld) {
+  constructor(options: StationOptions, route: TrainRoute, physics: Physics) {
     this.index = options.index;
     this.name = options.name;
     this.distance = options.distance;
@@ -244,7 +244,7 @@ export class Station {
     this.deck = new DrawnPlate(this.drawing, { halfX: PLATFORM_WIDTH / 2, halfZ: PLATFORM_LENGTH / 2, top: PLATFORM_HEIGHT });
     this.surfaceY = this.deck.surfaceYAt(this.standX, this.standZ);
 
-    this.build(options, trackSide, collision);
+    this.build(options, trackSide, physics);
   }
 
   /** A point in the station's own frame (`across`, `along`), at `stand + yawed local` — where its colliders are counted from. */
@@ -298,7 +298,7 @@ export class Station {
   // ---------------------------------------------------------------- internals
 
   /** `trackSide` is the local X direction the rails lie in. */
-  private build(options: StationOptions, trackSide: number, collision: CollisionWorld): void {
+  private build(options: StationOptions, trackSide: number, physics: Physics): void {
     const deckMaterial = toonMaterial(ART.cream);
     const edgeMaterial = toonMaterial(options.accent);
     const postMaterial = toonMaterial(PALETTE.wood);
@@ -343,8 +343,8 @@ export class Station {
     stripe.userData[STATION_PART] = 'stripe';
     this.group.add(stripe);
     // The deck she walks and the stripe at its edge, each the box it is drawn.
-    collision.physics.solid(deck, 'box', 'station platform');
-    collision.physics.solid(stripe, 'box', 'station platform');
+    physics.solid(deck, 'box', 'station platform');
+    physics.solid(stripe, 'box', 'station platform');
 
     // --- canopy --------------------------------------------------------------
     // A shelter over one end of the platform, not a roof over all of it.
@@ -369,7 +369,7 @@ export class Station {
       post.receiveShadow = true;
       this.group.add(post);
       // Solid as drawn, so nobody walks through the canopy support.
-      collision.physics.solid(post, 'hull', 'station canopy post');
+      physics.solid(post, 'hull', 'station canopy post');
     }
 
     const roof = new Mesh(
@@ -384,7 +384,7 @@ export class Station {
     this.group.add(roof);
     // A solid her head meets, tilt and all: far over it on the platform, but
     // a jump reaches it.
-    collision.physics.solid(roof, 'box', 'station canopy');
+    physics.solid(roof, 'box', 'station canopy');
 
     // Scalloped valance along the front — the one detail that turns a slab of
     // roof into a seaside station.
@@ -399,7 +399,7 @@ export class Station {
     );
     valance.castShadow = false;
     this.group.add(valance);
-    collision.physics.solid(valance, 'box', 'station canopy');
+    physics.solid(valance, 'box', 'station canopy');
 
     // --- bench ---------------------------------------------------------------
     const benchSeat = new Mesh(new BoxGeometry(BENCH_SEAT_DEPTH, BENCH_SEAT_THICKNESS, BENCH_LENGTH), boardMaterial);
@@ -415,8 +415,8 @@ export class Station {
     this.group.add(benchBack);
     // Seat and back as drawn. Her body cannot stand clear of the back on a
     // 0.52 m seat, but a capsule stands on the seat's front edge (9° off level).
-    collision.physics.solid(benchSeat, 'box', 'station bench');
-    collision.physics.solid(benchBack, 'box', 'station bench');
+    physics.solid(benchSeat, 'box', 'station bench');
+    physics.solid(benchBack, 'box', 'station bench');
 
     for (const along of [-2.3, -0.5] as const) {
       const leg = new Mesh(new BoxGeometry(0.44, 0.42, 0.12), postMaterial);

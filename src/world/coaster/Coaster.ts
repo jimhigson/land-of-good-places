@@ -35,7 +35,7 @@ import { addOutline } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 
@@ -170,7 +170,7 @@ export class Coaster implements GameSystem {
 
   private readonly options: CoasterOptions;
 
-  constructor(collision: CollisionWorld, train: ParkTrain, options: CoasterOptions) {
+  constructor(physics: Physics, train: ParkTrain, options: CoasterOptions) {
     this.options = options;
     this.train = train;
     this.name = options.plan.name;
@@ -194,7 +194,7 @@ export class Coaster implements GameSystem {
       console.warn(`${options.plan.name}: ${complaint}`);
     }
 
-    this.buildTrack(collision);
+    this.buildTrack(physics);
 
     // Find the highest crest's distance, for the chain phase.
     //
@@ -466,7 +466,7 @@ export class Coaster implements GameSystem {
     this.cartYaw = yaw;
   }
 
-  private buildTrack(collision: CollisionWorld): void {
+  private buildTrack(physics: Physics): void {
     const railMaterial = toonMaterial(PALETTE.markerPink);
     const tieMaterial = toonMaterial(PALETTE.woodLight);
     const pylonMaterial = toonMaterial(PALETTE.stonePinkLight);
@@ -590,7 +590,7 @@ export class Coaster implements GameSystem {
       solver.cruiserPylons(
         this.route,
         (x, z, radius) =>
-          collision.physics.groundClear(x, z, radius, KID_HEIGHT) &&
+          physics.groundClear(x, z, radius, KID_HEIGHT) &&
           !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
         this.options.clearTreesNear,
       ),
@@ -649,7 +649,7 @@ export class Coaster implements GameSystem {
     // Each pylon as drawn: a strut from its foot to the track, leant with it.
     // Made solid here rather than inside the planner, so a pure function
     // stays pure and the world gains a post exactly once.
-    collision.physics.solidInstances(pylons, 'hull', 'sky cruiser pylon');
+    physics.solidInstances(pylons, 'hull', 'sky cruiser pylon');
     // The pylons cast too: they are what plants the track on the ground, and
     // an `InstancedMesh` is one draw call however many posts there are, so the
     // whole colonnade costs one more.

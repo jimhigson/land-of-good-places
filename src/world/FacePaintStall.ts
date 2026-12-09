@@ -40,8 +40,7 @@ import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
 import { placeOnSphere, standOnSphere, terrainHeight } from './terrain';
-import type { CollisionWorld } from './Collision';
-import type { SolidShape } from '../physics/Physics';
+import type { Physics, SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import { gameStore } from '../state';
@@ -199,7 +198,7 @@ export class FacePaintStall implements GameSystem {
 
   private hint: HTMLElement | null = null;
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'facePaintStall';
 
     const ground = terrainHeight(stallX(), stallZ());
@@ -217,7 +216,7 @@ export class FacePaintStall implements GameSystem {
     this.standZ = stand.z;
 
     this.painterUpper = this.buildBooth();
-    this.buildCollision(collision);
+    this.buildCollision(physics);
     this.npcDecalRoot.name = 'facePaintNpcDecals';
     addNpcDecalPoolInto(this.npcDecalRoot, this.npcDecals);
     this.buildSparklePool();
@@ -738,13 +737,12 @@ export class FacePaintStall implements GameSystem {
   }
 
   /** The booth's solids. */
-  private buildCollision(collision: CollisionWorld): void {
+  private buildCollision(physics: Physics): void {
     // **As solid as it is drawn** (#891): the back wall and the counter are
     // boxes, the corner posts round, the awning one box leaning with the
     // cloth. Open at the sides, as drawn — no wall where nothing stands.
     // The pots and the brush on the counter, the mirror on the back wall and
     // the painter (a person, and people are soft) are not solid.
-    const physics = collision.physics;
     physics.ownedBy('booth', () => {
       for (const { parts, shape, what } of this.drawnSolids) physics.solid(parts, shape, what);
     });

@@ -1,7 +1,7 @@
 import { CylinderGeometry, Group, Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 
 /** Radius of the post at the top, and at its foot. */
 const TOP_RADIUS = 0.34;
@@ -38,7 +38,7 @@ export interface SlideLeg {
  */
 export function buildSlideSupports(
   legs: readonly SlideLeg[],
-  collision: CollisionWorld,
+  physics: Physics,
 ): Group {
   const group = new Group();
   group.name = 'ginormous-slide-supports';
@@ -61,7 +61,7 @@ export function buildSlideSupports(
     post.receiveShadow = true;
     group.add(post);
     // Solid as drawn, to its top under the slide it holds up.
-    collision.physics.solid(post, 'hull', 'slide leg');
+    physics.solid(post, 'hull', 'slide leg');
   }
 
   return group;

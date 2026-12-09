@@ -1,6 +1,5 @@
 import { Group, Vector3, type MeshToonMaterial, type Object3D } from 'three';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
-import type { CollisionWorld } from '../Collision';
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
@@ -406,8 +405,8 @@ export class Library implements GameSystem {
   /** What a Read chip opens a book with ({@link attachBookReader}); null until `Game` attaches it, and headless. */
   private bookOpener: LibraryBookOpener | null = null;
 
-  constructor(collision: CollisionWorld, controls: InteriorControls, _surfaces: unknown, deps: LibraryDeps) {
-    this.physics = collision.physics;
+  constructor(physics: Physics, controls: InteriorControls, _surfaces: unknown, deps: LibraryDeps) {
+    this.physics = physics;
     this.controls = controls;
     this.deps = deps;
     this.spaces = new SpaceManager(controls);
@@ -430,7 +429,6 @@ export class Library implements GameSystem {
     // Each child plans her way round a player standing still in her way
     // against the real world: a column her size stood on the floor, clear of
     // every solid (people are not in the way — she is planning round one).
-    const physics = this.physics;
     this.kids = libraryResidents(this.kidsRoot, (x, z, radius) =>
       physics.standsClear({ radius, height: Math.max(KID_HEIGHT, 2 * radius) }, x, LIBRARY_FLOOR_Y + KID_FEET_LIFT, z, { people: false }),
     );

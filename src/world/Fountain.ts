@@ -24,7 +24,7 @@ import {
 } from '../art/effects/waterSplash';
 import { standOnSphere, terrainHeight, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import type { Player } from '../entities/Player';
 
 /**
@@ -162,7 +162,7 @@ export class Fountain implements GameSystem {
   private footSplashTimer = 0;
   private footSoundTimer = 0;
 
-  constructor(collision: CollisionWorld, x = 0, z = 0) {
+  constructor(physics: Physics, x = 0, z = 0) {
     this.group.name = 'fountain';
     const groundY = terrainHeight(x, z);
     this.centre = new Vector3(x, groundY, z);
@@ -213,7 +213,7 @@ export class Fountain implements GameSystem {
     basin.receiveShadow = true;
     this.group.add(basin);
     // Its own triangles: the wall she climbs, the floor she wades on.
-    collision.physics.solid(basin, 'mesh', 'fountain basin');
+    physics.solid(basin, 'mesh', 'fountain basin');
 
     const rim = new Mesh(new TorusGeometry(this.rimRadius + 0.06, RIM_TUBE, 10, 44), trimMaterial);
     rim.rotation.x = Math.PI / 2;
@@ -221,7 +221,7 @@ export class Fountain implements GameSystem {
     rim.castShadow = true;
     rim.receiveShadow = true;
     this.group.add(rim);
-    collision.physics.solid(rim, 'mesh', 'fountain rim');
+    physics.solid(rim, 'mesh', 'fountain rim');
 
     // --- water -----------------------------------------------------------
     this.waterGeometry = new RingGeometry(0.42, this.basinInnerRadius, 44, 7);
@@ -252,14 +252,14 @@ export class Fountain implements GameSystem {
     column.castShadow = true;
     column.receiveShadow = true;
     this.group.add(column);
-    collision.physics.solid(column, 'hull', 'fountain centrepiece');
+    physics.solid(column, 'hull', 'fountain centrepiece');
 
     const bowl = new Mesh(new CylinderGeometry(BOWL_RADIUS, 0.55, BOWL_TOP - BOWL_BOTTOM, 24), trimMaterial);
     bowl.position.y = (BOWL_TOP + BOWL_BOTTOM) / 2;
     bowl.castShadow = true;
     bowl.receiveShadow = true;
     this.group.add(bowl);
-    collision.physics.solid(bowl, 'hull', 'fountain centrepiece');
+    physics.solid(bowl, 'hull', 'fountain centrepiece');
 
     const bowlWater = new Mesh(
       new CylinderGeometry(1.2, 1.2, 0.06, 24),

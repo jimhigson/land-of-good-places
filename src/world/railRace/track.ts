@@ -26,7 +26,7 @@ import { duckBarPose } from './barReach';
 import { terrainHeight } from '../terrain';
 import { archFeet } from './arch';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import {
   drawnDirection,
   railFrameAt,
@@ -338,7 +338,7 @@ export interface RailRaceTrackOptions {
 export function buildRailRaceTrack(
   route: RailRaceRoute,
   layout: HazardLayout,
-  collision: CollisionWorld,
+  physics: Physics,
   options: RailRaceTrackOptions,
 ): RailRaceTrack {
   // Everything with a real width on this ring comes off its own scale — there
@@ -655,7 +655,7 @@ export function buildRailRaceTrack(
   );
   const { spots, overRoadSlots } = options.findSpots({
     route,
-    collision,
+    physics,
     groundClaims: options.groundClaims,
     feature: RAIL_RACE_FEATURE,
     ringName: options.ringName,
@@ -1073,7 +1073,7 @@ export function buildRailRaceTrack(
   // leant as it is drawn, its whole length (the branches over it are far over
   // any head and were never solid).
   const registerCollision = (): void => {
-    collision.physics.solidInstances(legs, 'hull', 'rail race trestle');
+    physics.solidInstances(legs, 'hull', 'rail race trestle');
   };
 
   return {
@@ -1454,7 +1454,7 @@ export function trestleClaims(tree: TrestleTree, ringSizeVsRace: number): readon
 /** What a ring asks of whoever decides where its trestles stand. */
 export interface TrestleSpotQuery {
   readonly route: RailRaceRoute;
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   readonly groundClaims: GroundClaims;
   readonly feature: string;
   /** The ring's own name, for the trace and the coverage line — never the feature asked as. */

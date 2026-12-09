@@ -33,7 +33,6 @@ import {
 import { RideCamera } from '../../core/RideCamera';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { CollisionWorld } from '../Collision';
 import { standFrameInPlot, type AnchorPlots } from '../AnchorPlots';
 import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
@@ -851,18 +850,18 @@ export class Building implements GameSystem {
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
 
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
   private readonly controls: InteriorControls;
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     anchorPlots: AnchorPlots,
     controls: InteriorControls,
     /** Sizes the wild pets' "a wild X appears!" bubble on screen — the same
      *  reason `Hotel` takes one for its receptionist. */
     camera: IsoCamera,
   ) {
-    this.collision = collision;
+    this.physics = physics;
     this.controls = controls;
     this.camera = camera;
     // ---------------------------------------------------------- the interior
@@ -977,7 +976,7 @@ export class Building implements GameSystem {
     if (!exitFrame) throw new Error('Building: the interior shell built no doorway frame');
     this.exitDoorFrame = {
       frame: exitFrame,
-      solid: doorFrameSolid(collision.physics, exitFrame),
+      solid: doorFrameSolid(physics, exitFrame),
       originX: floorX(CASTLE_MALL, 0),
       originZ: floorZ(CASTLE_MALL, 0),
       originY: BUILDING_BASE_Y,
@@ -1029,8 +1028,8 @@ export class Building implements GameSystem {
     // physics moves (`slide/SlideBody.ts`), and anyone walking under its low
     // end bumps their head on it. Its seams smoothed, so a sliding body runs
     // over them rather than catching on every one.
-    this.slideSolid = collision.physics.solid(this.ginormousSlide.solidParts, 'smooth', 'the ginormous slide');
-    this.slideBody = new SlideBody(collision.physics, this.ginormousSlide);
+    this.slideSolid = physics.solid(this.ginormousSlide.solidParts, 'smooth', 'the ginormous slide');
+    this.slideBody = new SlideBody(physics, this.ginormousSlide);
 
     // The trackside cameras, stood beside the chute that was just built — so
     // they are placed against the **solved route**, on whatever seed this is,
@@ -1068,7 +1067,6 @@ export class Building implements GameSystem {
     // so the early build this question forces builds nothing out of place.
     this.slideLegs = decideBuilt('slideLegs', (solver) =>
       solver.slideLegs(SLIDE_PLAN.points, (x, z, radius) => {
-        const physics = collision.physics;
         physics.flush();
         return physics.standsClear(
           { radius, height: Math.max(2 * radius, SLIDE_LEG_CLEAR_HEIGHT) },
@@ -1081,7 +1079,7 @@ export class Building implements GameSystem {
     );
     // At park level, not under the castle's plot — the ride spans two plots and
     // its legs stand in the park between them. See `buildSlideSupports`.
-    anchorPlots.group.add(buildSlideSupports(this.slideLegs, collision));
+    anchorPlots.group.add(buildSlideSupports(this.slideLegs, physics));
 
     // The rider's seat hangs off the **same group as the chute** — so the
     // chute's points and the mount's position are the same coordinates and
@@ -1119,10 +1117,10 @@ export class Building implements GameSystem {
     // is in its place. The interior's furnishings follow when it is furnished
     // (`castleInterior.ts`). They are the castle's only solids: nothing is
     // registered with the old engine any more.
-    registerMarkedSolids(collision.physics, this.interiorRoot);
-    registerMarkedSolids(collision.physics, this.gardenRoot);
-    registerMarkedSolids(collision.physics, this.ballPit.group);
-    addLobbyBackWall(collision.physics);
+    registerMarkedSolids(physics, this.interiorRoot);
+    registerMarkedSolids(physics, this.gardenRoot);
+    registerMarkedSolids(physics, this.ballPit.group);
+    addLobbyBackWall(physics);
 
     // **No teardown hook.** `SpaceManager`'s second argument existed for the
     // castle alone, to close the stair menu and stop the stair ride before the
@@ -1675,7 +1673,7 @@ export class Building implements GameSystem {
    */
   private groundNear(x: number, z: number, y: number, pastSolid?: Solid): number {
     const past = pastSolid?.collider;
-    return groundUnder(this.collision.physics, x, z, y + BUILDING_STEP_UP, past ? { exclude: past } : {});
+    return groundUnder(this.physics, x, z, y + BUILDING_STEP_UP, past ? { exclude: past } : {});
   }
 
   /**
@@ -1806,7 +1804,7 @@ export class Building implements GameSystem {
   private furnishIfLoaded(): void {
     const module = CASTLE_INTERIOR.loaded;
     if (this.castle || !module) return;
-    const physics = this.collision.physics;
+    const physics = this.physics;
     this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups));
   }
 

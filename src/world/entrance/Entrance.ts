@@ -20,7 +20,7 @@ import {
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { standOnSphere, terrainHeight } from '../terrain';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import type { Player } from '../../entities/Player';
 import { buildPawPrint } from './catBus';
 import { buildGateArch } from './gateArch';
@@ -292,7 +292,7 @@ export class Entrance implements GameSystem {
    * rather than a coordinate the solver never knew about). See
    * {@link findWelcomeSignSpot}.
    */
-  constructor(collision: CollisionWorld, trainRoute: TrainRoute, options: EntranceOptions = {}) {
+  constructor(physics: Physics, trainRoute: TrainRoute, options: EntranceOptions = {}) {
     this.group.name = 'entrance';
 
     // --- the gate arch ---------------------------------------------------
@@ -353,10 +353,10 @@ export class Entrance implements GameSystem {
     // the gateway between them stays open (a hull or a box would shut it).
     const piers = arch.group.getObjectByName('gate-arch-piers');
     if (!piers) throw new Error('Entrance: the gate arch has no gate-arch-piers node to be solid');
-    collision.physics.solid(piers, 'mesh', 'park gate pier');
+    physics.solid(piers, 'mesh', 'park gate pier');
 
     // --- the welcome sign ----------------------------------------------------
-    this.welcomeSignZone = this.buildWelcomeSign(collision, trainRoute);
+    this.welcomeSignZone = this.buildWelcomeSign(physics, trainRoute);
 
     // --- the bus stop shelter ----------------------------------------------
     // **On the pavement, outside the gate** — because that is where the bus
@@ -394,7 +394,7 @@ export class Entrance implements GameSystem {
       post.receiveShadow = true;
       shelter.add(post);
       // Solid as drawn, up to the canopy it holds.
-      collision.physics.solid(post, 'hull', 'bus shelter post');
+      physics.solid(post, 'hull', 'bus shelter post');
     }
 
     const canopy = new Mesh(
@@ -415,8 +415,8 @@ export class Entrance implements GameSystem {
     // The bench is a solid she steps up onto, and the canopy a solid her head
     // meets: she walks under it and bumps it jumping. Each as drawn, leant
     // with the shelter.
-    collision.physics.solid(canopy, 'box', 'bus shelter canopy');
-    collision.physics.solid(bench, 'box', 'bus shelter bench');
+    physics.solid(canopy, 'box', 'bus shelter canopy');
+    physics.solid(bench, 'box', 'bus shelter bench');
 
     // The little "Bus Stop 🚌" lollipop went with every other sign, and its
     // post went with it rather than being left standing on the verge holding
@@ -441,7 +441,7 @@ export class Entrance implements GameSystem {
     // Built last, and added to this group, so the whole sequence lives under
     // the gate it happens at and goes away with it.
     const arriving = options.arriveByBus ?? arrivalIsDue();
-    this.arrival = arriving ? new ArrivalSequence({ collision }) : null;
+    this.arrival = arriving ? new ArrivalSequence({ physics }) : null;
     if (this.arrival) {
       // A handle on a driven subtree: the cat bus drives, its driver and
       // passengers move, and the lot is taken away at the end. A node carrying
@@ -542,7 +542,7 @@ export class Entrance implements GameSystem {
    *    on the canonical seed put a post 0.63 m from the train's centre line.
    *    Fixed by {@link findWelcomeSignSpot} — see its own comment.
    */
-  private buildWelcomeSign(collision: CollisionWorld, trainRoute: TrainRoute): InteractZone {
+  private buildWelcomeSign(physics: Physics, trainRoute: TrainRoute): InteractZone {
     const { x: signX, z: signZ } = findWelcomeSignSpot(trainRoute);
     const ground = terrainHeight(signX, signZ);
     const signGroup = new Group();
@@ -568,7 +568,7 @@ export class Entrance implements GameSystem {
       const post = solid(new Mesh(postGeometry, toonMaterial(PALETTE.wood)));
       post.position.set(offset, 1.3, 0);
       signGroup.add(post);
-      collision.physics.solid(post, 'hull', 'welcome sign post');
+      physics.solid(post, 'hull', 'welcome sign post');
     }
 
     const board = solid(new Mesh(new BoxGeometry(4.4, WELCOME_SIGN_BOARD_HEIGHT, 0.16), toonMaterial(PALETTE.woodLight)));

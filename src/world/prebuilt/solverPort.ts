@@ -1,5 +1,5 @@
 import type { GroundClaims } from '../../boot/groundClaims';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import type { CoasterRoute } from '../coaster/route';
 import type { BoothRelocator } from '../stallsFeature';
 import type { WorldPhase } from '../worldPhase';
@@ -42,7 +42,7 @@ export interface ParkSolver {
   plan(): PlanSolverRun;
   /** The world phase searched, for a `World` whose park has no park file. */
   worldPhase(
-    collision: CollisionWorld,
+    physics: Physics,
     claims: GroundClaims,
     cruiserRoute: CoasterRoute | null,
     booths: BoothRelocator,

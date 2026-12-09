@@ -4,7 +4,7 @@ import { boothBoxFor, boothClaims, type BoothBox } from '../../src/minigames/boo
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { placedEntry } from '../../src/world/parkLayout';
 import { ANCHORS_BY_ID } from '../../src/world/anchors';
-import { type CollisionWorld } from '../../src/world/Collision';
+import type { Physics } from '../../src/physics/Physics';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
@@ -133,19 +133,19 @@ function spurEndFor(id: string): readonly [number, number] {
  * caller must say so rather than measure some other builder.
  */
 export function resumedStallBuilder(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   relocator: BoothRelocator,
 ): FeatureBuilder | null {
   const sections = claims.contributionsOf('stalls').map(([section]) => section);
   const ids = stallIds();
   if (sections.length === 0 || sections.length > ids.length || sections.some((section, i) => section !== i)) return null;
-  return stallBuilder(collision, claims, relocator, ids.slice(0, sections.length));
+  return stallBuilder(physics, claims, relocator, ids.slice(0, sections.length));
 }
 
 
 export function stallBuilder(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   relocator: BoothRelocator,
   alreadyCommitted: readonly string[] = [],
@@ -189,17 +189,17 @@ export function stallBuilder(
       if (wanted.some((claim) => theirs.some((their) => shapesOverlap(claim.shape, their.shape)))) return false;
     }
     for (const [px, pz] of bodyPoints(x, z, candidate.facing, box)) {
-      if (!collision.physics.groundClear(px, pz, box.wallHalfThickness, KID_HEIGHT)) return false;
+      if (!physics.groundClear(px, pz, box.wallHalfThickness, KID_HEIGHT)) return false;
     }
     // The counter must still be usable: somewhere to stand, and a straight
     // walk to it from where the path spur ends. Tap-to-move does not
     // path-find (`minigames/stalls.ts`), so "straight" is the real test.
     const [standX, standZ] = standOf(candidate);
-    if (!collision.physics.groundClear(standX, standZ, PLAYER_RADIUS, KID_HEIGHT)) return false;
+    if (!physics.groundClear(standX, standZ, PLAYER_RADIUS, KID_HEIGHT)) return false;
     // **Every booth, with no exception.** `spurEndFor` is total — see its own
     // comment for why the ferris kiosk is not the exception it looks like.
     const [spurX, spurZ] = spurEndFor(id);
-    if (!walkableStraightLine(collision, spurX, spurZ, standX, standZ)) return false;
+    if (!walkableStraightLine(physics, spurX, spurZ, standX, standZ)) return false;
     return true;
   };
 
@@ -344,7 +344,7 @@ export function stallBuilder(
  * player's own radius, which is the step `CollisionWorld` itself is safe at.
  */
 function walkableStraightLine(
-  collision: CollisionWorld,
+  physics: Physics,
   ax: number,
   az: number,
   bx: number,
@@ -354,7 +354,7 @@ function walkableStraightLine(
   const steps = Math.max(1, Math.ceil(span / PLAYER_RADIUS));
   for (let i = 0; i <= steps; i += 1) {
     const t = i / steps;
-    if (!collision.physics.groundClear(ax + (bx - ax) * t, az + (bz - az) * t, PLAYER_RADIUS, KID_HEIGHT)) return false;
+    if (!physics.groundClear(ax + (bx - ax) * t, az + (bz - az) * t, PLAYER_RADIUS, KID_HEIGHT)) return false;
   }
   return true;
 }

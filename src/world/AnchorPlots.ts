@@ -19,7 +19,7 @@ import { placeOnSphere, standOnSphere, terrainHeight, tiltToSphere, upAt } from 
 import { ANCHORS, anchorGroupName, type AnchorDefinition, type AnchorId } from './anchors';
 import { createFerrisWheelProp, type FerrisWheelProp } from '../minigames/ferrisWheel/wheelProp';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 
 /**
  * The reserved building plots.
@@ -140,7 +140,7 @@ export class AnchorPlots implements GameSystem {
   /** The one plot that has been built on. Null until the wheel goes up. */
   private ferrisWheel: FerrisWheelProp | null = null;
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'anchor-plots';
 
     for (const anchor of ANCHORS) {
@@ -173,7 +173,7 @@ export class AnchorPlots implements GameSystem {
       // builds from the row in `minigames/stalls.ts`, at this same entrance
       // point. See `minigames/ferrisWheel/`.
       if (anchor.id === 'ferrisWheel') {
-        this.ferrisWheel = createFerrisWheelProp(anchor, collision);
+        this.ferrisWheel = createFerrisWheelProp(anchor, physics);
         content.add(this.ferrisWheel.root);
         placeholder.visible = false;
       }

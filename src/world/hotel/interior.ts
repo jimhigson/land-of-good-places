@@ -24,7 +24,6 @@ import { ART } from '../../art/style/artPalette';
 import { lerp, Rng, smoothstep } from '../../core/mathUtils';
 import { mosaicTexture } from '../../core/textures';
 import type { FrameContext } from '../../core/types';
-import type { CollisionWorld } from '../Collision';
 import type { Physics, Solid } from '../../physics/Physics';
 import { hasWalk, type CreatureHandle } from '../../art/style/asset';
 import type { Player, RideHolder } from '../../entities/Player';
@@ -1306,7 +1305,7 @@ export class HotelInterior {
   private readonly lighting: HotelLighting;
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     controls: InteriorControls,
     surfaces: WalkSurfaces,
     deps: HotelDeps,
@@ -1315,7 +1314,7 @@ export class HotelInterior {
     // The inside kit's parts join `hotelAssets.ts`'s table before any piece
     // of furniture is built — see `hotelInsideKit.ts`.
     loadHotelInsideKit();
-    this.physics = collision.physics;
+    this.physics = physics;
     this.controls = controls;
     this.spaces = shared.spaces;
     this.surfaces = surfaces;

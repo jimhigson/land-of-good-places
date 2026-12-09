@@ -31,7 +31,7 @@ import { placeOnSphere, terrainHeight, tiltToSphere } from './terrain';
 import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
 import { buildPaths } from './pathGraph';
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import { BOUNDARY_WALL_COLLISION_HALF } from './boundary';
 import { upFor } from './up';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
@@ -70,15 +70,15 @@ export { BOUNDARY_WALL_COLLISION_HALF };
 export class Garden {
   readonly group = new Group();
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'garden';
 
     const terrain = buildTerrain();
     this.group.add(terrain);
     // The ground she walks on is the ground she sees: the drawn terrain.
-    collision.physics.solid(terrain, 'mesh', 'ground');
+    physics.solid(terrain, 'mesh', 'ground');
     for (const mesh of buildPaths()) this.group.add(mesh);
-    this.group.add(buildBoundaryWall(collision));
+    this.group.add(buildBoundaryWall(physics));
   }
 }
 
@@ -214,8 +214,7 @@ const _leashTurn = new Quaternion();
  * entrance arch, 7 of 360 bearings, and 13 more where the railway fence beside
  * the wall is a stair onto its top (291-312°).
  */
-function parkEdgeLeash(collision: CollisionWorld): void {
-  const physics = collision.physics;
+function parkEdgeLeash(physics: Physics): void {
   const R = physics.R;
   const outline = PARK_BOUNDARY.outline();
   for (let i = 0; i < outline.length; i += 1) {
@@ -247,7 +246,7 @@ function parkEdgeLeash(collision: CollisionWorld): void {
   }
 }
 
-function buildBoundaryWall(collision: CollisionWorld): Group {
+function buildBoundaryWall(physics: Physics): Group {
   const group = new Group();
   group.name = 'boundary-wall';
 
@@ -394,11 +393,11 @@ function buildBoundaryWall(collision: CollisionWorld): Group {
   // through, closed onto the piers by the returns either side of it.
   // `theWallClosesOntoTheGate` (test/procgen/invariants.ts) sees a gap beside
   // the arch.
-  collision.physics.ownedBy('boundary wall', () => {
-    collision.physics.solidInstances(blocks, 'box', 'boundary wall');
-    collision.physics.solidInstances(pillars, 'box', 'boundary pillar');
-    collision.physics.solidInstances(caps, 'hull', 'boundary pillar cap');
-    parkEdgeLeash(collision);
+  physics.ownedBy('boundary wall', () => {
+    physics.solidInstances(blocks, 'box', 'boundary wall');
+    physics.solidInstances(pillars, 'box', 'boundary pillar');
+    physics.solidInstances(caps, 'hull', 'boundary pillar cap');
+    parkEdgeLeash(physics);
   });
 
   return group;

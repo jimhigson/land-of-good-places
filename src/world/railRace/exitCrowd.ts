@@ -5,7 +5,7 @@ import { PLAYER_RADIUS } from '../../core/constants';
 import { terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
 import { resolveDismountGroup, type OccupiedSpot } from '../dismountGroup';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 
 /**
  * **The rivals, waiting at the exit** — Pip, Nell and Otto standing about when
@@ -101,7 +101,7 @@ export interface RailRaceExitCrowd {
   dispose(): void;
 }
 
-export function createRailRaceExitCrowd(collision: CollisionWorld): RailRaceExitCrowd {
+export function createRailRaceExitCrowd(physics: Physics): RailRaceExitCrowd {
   const root = new Group();
   root.name = 'railRaceExitCrowd';
   let walkers: Walker[] = [];
@@ -129,7 +129,7 @@ export function createRailRaceExitCrowd(collision: CollisionWorld): RailRaceExit
 
       const occupied: OccupiedSpot[] = [{ x: playerX, z: playerZ, radius: PLAYER_RADIUS }];
       const spots = resolveDismountGroup(
-        collision,
+        physics,
         exitX,
         exitZ,
         BODY_RADIUS,

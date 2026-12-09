@@ -1,4 +1,3 @@
-import type { CollisionWorld } from './Collision';
 import type { GroundSampler } from '../entities/Player';
 import type { LevelConnector } from './building/surfaces';
 import type { Asking, BodyShape, Physics } from '../physics/Physics';
@@ -204,11 +203,11 @@ export interface PutDownMover extends BodyShape {
  * the facts ask {@link putDown} itself.
  */
 export function putDownSpot(
-  collision: CollisionWorld,
+  physics: Physics,
   _sample: GroundSampler,
   exit: RideExit,
   mover: PutDownMover,
   _space: PutDownSpace = BARE_SPACE,
 ): PutDown {
-  return putDown(collision.physics, exit, mover);
+  return putDown(physics, exit, mover);
 }

@@ -4,7 +4,6 @@ import { Group, type Mesh, MeshToonMaterial, type PerspectiveCamera } from 'thre
 import { glbCanvasTexture } from '../../art/style/glb';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { CollisionWorld } from '../Collision';
 import type { Physics } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
@@ -170,7 +169,6 @@ export class Hotel implements GameSystem {
   private readonly entranceZ: number;
   private readonly tower: { readonly root: Group; readonly doorGlow: Mesh };
 
-  private readonly collision: CollisionWorld;
   /** The physics world the tower and every room are solid in (#891). */
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
@@ -179,14 +177,13 @@ export class Hotel implements GameSystem {
   private readonly deps: HotelDeps;
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     anchorPlots: AnchorPlots,
     controls: InteriorControls,
     surfaces: WalkSurfaces,
     deps: HotelDeps,
   ) {
-    this.collision = collision;
-    this.physics = collision.physics;
+    this.physics = physics;
     this.controls = controls;
     this.spaces = new SpaceManager(controls);
     this.surfaces = surfaces;
@@ -291,7 +288,7 @@ export class Hotel implements GameSystem {
     if (!module || !HOTEL_PARTS.every((part) => part.loaded !== null)) return;
     const late = this.onLateResidents;
     const interior = this.physics.ownedBy('hotel', () =>
-      new module.HotelInterior(this.collision, this.controls, this.surfaces, this.deps, {
+      new module.HotelInterior(this.physics, this.controls, this.surfaces, this.deps, {
         hotelRoot: this.hotelRoot,
         spaces: this.spaces,
         lift: this.lift,

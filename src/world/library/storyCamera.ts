@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { STILL_BREATH } from '../../core/cameraBreath';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { ExhibitCamera, asWhole, type ExhibitShot, type ShotInput, type ShotRoom, type ShotRules, type SolveReport } from '../reptileHouse/exhibitCamera';
 import type { CharacterModel } from '../../entities/CharacterModel';
 import { applyListeningPose } from '../../entities/ridePose';
@@ -418,9 +418,9 @@ export class StoryCamera {
    */
   private readonly her: { position: Vector3; facing: number; riding: boolean; group: Object3D; topHeight: number };
 
-  constructor(library: StoryCameraLibrary, collision: CollisionWorld, camera: IsoCamera, player: StoryCameraPlayer) {
+  constructor(library: StoryCameraLibrary, physics: Physics, camera: IsoCamera, player: StoryCameraPlayer) {
     this.library = library;
-    this.director = new ExhibitCamera({ hall: library.roomRoot, physics: collision.physics, camera, seeThrough: [], room: LIBRARY_SHOT_ROOM });
+    this.director = new ExhibitCamera({ hall: library.roomRoot, physics: physics, camera, seeThrough: [], room: LIBRARY_SHOT_ROOM });
     this.her = { position: player.position, facing: player.facing, riding: false, group: player.group, topHeight: player.topHeight };
   }
 

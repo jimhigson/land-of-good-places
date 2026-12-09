@@ -386,7 +386,7 @@ export class Game {
     // continued game left off (see `resolveSpawn`).
     const spawn = resolveSpawn(options.startPlace);
     this.perfStartPlace = options.startPlace?.space ?? null;
-    this.player = new Player(this.world.collision, this.camera, spawn);
+    this.player = new Player(this.world.physics, this.camera, spawn);
     this.engine.scene.add(this.player.group);
     // The building owns "how high is the ground?" from here on, so that its
     // decks, stairs and lift are all walkable.
@@ -401,7 +401,7 @@ export class Game {
     // …and the arcade's room (#791).
     this.world.arcade.adoptRestoredPlayer();
     this.bookGlance = new BookGlance(this.world.library);
-    this.storyCamera = new StoryCamera(this.world.library, this.world.collision, this.camera, this.player);
+    this.storyCamera = new StoryCamera(this.world.library, this.world.physics, this.camera, this.player);
     // `Player`'s constructor samples the terrain for its own height, which is
     // right for a fresh spawn and wrong for a restored one — she may have been
     // standing on a bridge, a deck or the fountain rim. Now that the building's

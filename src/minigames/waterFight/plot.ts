@@ -12,7 +12,7 @@ import { Rng } from '../../core/mathUtils';
 import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { groundInPlot, type AnchorPlots } from '../../world/AnchorPlots';
-import type { CollisionWorld } from '../../world/Collision';
+import type { Physics } from '../../physics/Physics';
 
 /**
  * Dresses the `waterFight` anchor plot — the doorway into the garden.
@@ -69,7 +69,7 @@ const LAWN_MID = 0.05;
 /** Top of the mown lawn, in plot-local metres. */
 const LAWN_TOP = LAWN_MID + LAWN_THICKNESS / 2;
 
-export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorld): void {
+export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void {
   const anchor = ANCHORS_BY_ID.waterFight;
   const [centreX, centreZ] = anchor.position;
   const rng = new Rng(0x77a7e5);
@@ -151,7 +151,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   lawn.receiveShadow = true;
   root.add(lawn);
   // The lawn is a floor she stands on where it lies over the grass (#891).
-  collision.physics.solid(lawn, 'mesh', 'water fight lawn');
+  physics.solid(lawn, 'mesh', 'water fight lawn');
 
   // --- paddling pools ------------------------------------------------------------
   // Placed by hand rather than scattered: they have to stay off the path spur
@@ -175,7 +175,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     // The inflatable rim is the solid, its own round tube (#891): no higher
     // than a step, so she walks up over it and paddles in the middle (the
     // water is not solid), and climbs back out the same way.
-    collision.physics.solid(rim, 'mesh', 'paddling pool rim');
+    physics.solid(rim, 'mesh', 'paddling pool rim');
 
     const surface = new Mesh(new CircleGeometry(radius, 28), materials.water);
     surface.rotation.x = -Math.PI / 2;
@@ -211,7 +211,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
       hedgeParts.push(puff);
     }
     // One box, the body and the puffs along its crown (#891).
-    collision.physics.solid(hedgeParts, 'box', 'water fight hedge');
+    physics.solid(hedgeParts, 'box', 'water fight hedge');
   }
 
   // --- a sprinkler ----------------------------------------------------------------
@@ -226,7 +226,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   sprinklerHead.position.set(sprinklerX, sprinklerY + 0.85, sprinklerZ);
   root.add(sprinklerHead);
   // Solid as drawn, to the top of its head — a post she can see is one she bumps into.
-  collision.physics.solid([stem, sprinklerHead], 'hull', 'water fight sprinkler');
+  physics.solid([stem, sprinklerHead], 'hull', 'water fight sprinkler');
 
   // NO SIGN. There was a "Water Fight! / come and get soaked" board on two
   // posts standing exactly where the path spur arrives, and it was here for two
@@ -314,5 +314,5 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     gun.add(tank);
     rackParts.push(housing, barrel, tank);
   }
-  collision.physics.solid(rackParts, 'hull', 'water gun rack');
+  physics.solid(rackParts, 'hull', 'water gun rack');
 }

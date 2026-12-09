@@ -21,7 +21,7 @@ import { DASH_CADENCE_SPEED } from './tapDash';
 import { createFramePath, type FramePath } from './framePath';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
-import type { CollisionWorld } from '../world/Collision';
+import type { Physics } from '../physics/Physics';
 import { terrainHeight } from '../world/terrain';
 import { SPACE_GARDEN, spaceAt } from '../world/spaces';
 import { localToWorld } from '../world/spaceOrigins';
@@ -772,7 +772,7 @@ export class Player implements GameSystem {
    */
   railRaceRide: RiderPose | null = null;
 
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
   private readonly camera: IsoCamera;
   /**
    * **Her body in the physics world**: a capsule the size of her, moved by
@@ -785,10 +785,10 @@ export class Player implements GameSystem {
   /** Where the body last put her: anything else that moved her since is a teleport the body is told of. */
   private readonly bodyAt = new Vector3(Number.NaN, 0, 0);
 
-  constructor(collision: CollisionWorld, camera: IsoCamera, spawn: Vector3) {
-    this.collision = collision;
+  constructor(physics: Physics, camera: IsoCamera, spawn: Vector3) {
+    this.physics = physics;
     this.camera = camera;
-    this.body = new CharacterBody(collision.physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player');
+    this.body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player');
     this.body.onSettled = () => this.settleOnBody();
     this.group.name = 'player';
 
@@ -1713,7 +1713,7 @@ export class Player implements GameSystem {
    * `endRide` and `teleportTo` are its only callers.
    */
   private putDown(spot: RideExit): PutDown {
-    const result = putDown(this.collision.physics, spot, PLAYER_PUT_DOWN, { exclude: this.body.collider });
+    const result = putDown(this.physics, spot, PLAYER_PUT_DOWN, { exclude: this.body.collider });
     this.lastPutDown = result;
     this.putDowns += 1;
     return result;
@@ -1729,7 +1729,7 @@ export class Player implements GameSystem {
    */
   standingAt(x: number, z: number, y: number): number {
     const step = BUILDING_STEP_UP;
-    const ground = this.collision.physics.groundBelow(x, y + step, z, step + LOOK_DOWN);
+    const ground = this.physics.groundBelow(x, y + step, z, step + LOOK_DOWN);
     return ground ? ground.y : y;
   }
 
