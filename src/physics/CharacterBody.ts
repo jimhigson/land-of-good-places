@@ -130,6 +130,7 @@ const _walked = /* @__PURE__ */ new Vector3();
 const _raised = /* @__PURE__ */ new Vector3();
 const _dir = /* @__PURE__ */ new Vector3();
 const _flat = /* @__PURE__ */ new Vector3();
+const _push = /* @__PURE__ */ new Vector3();
 const _flatDir = /* @__PURE__ */ new Vector3();
 const _flatNormal = /* @__PURE__ */ new Vector3();
 const _down = /* @__PURE__ */ new Vector3();
@@ -819,14 +820,18 @@ export class CharacterBody {
         this.collider,
       );
       if (deepest >= -PUSH_SLOP) return;
-      // `normal1` points out of her towards the other; she goes the other way.
+      // `normal1` points out of her towards the other; she goes the other way,
+      // **swept with her own body, so never through anything**: put out by
+      // its depth in one go, three companions formed up inside her shoved her
+      // 2.4 m in a frame, through a 0.4 m wall (check:exits, its walled-in
+      // control). What she is in is no obstacle to leaving it; what is beyond
+      // her stops her a skin short, and boxed in she stays where she is.
       const out = -deepest + this.rules.skin;
-      this.feet.x -= nx * out;
-      this.feet.y -= ny * out;
-      this.feet.z -= nz * out;
-      this.pushed.x -= nx * out;
-      this.pushed.y -= ny * out;
-      this.pushed.z -= nz * out;
+      _push.set(-nx, -ny, -nz);
+      const go = this.castAlong(_push, out);
+      if (go <= 1e-6) return;
+      this.feet.addScaledVector(_push, go);
+      this.pushed.addScaledVector(_push, go);
       this.pose();
     }
   }
