@@ -210,9 +210,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   private readonly player: Player;
-  /** Where she was when the parade last looked (`update`), for what she made of her walk since. */
-  private herLastX = Number.NaN;
-  private herLastZ = 0;
   /** Whatever holds the physics world she walks in (`World`, or a harness's collision world). */
   private readonly world: { readonly physics: Physics };
   private readonly camera: IsoCamera;
@@ -838,19 +835,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
 
-    // What she made of the walk she asked for since the parade last looked,
-    // for a companion in her way (`ParadeMember.giveWayTo`).
-    const made = Number.isNaN(this.herLastX) ? Infinity : Math.hypot(player.position.x - this.herLastX, player.position.z - this.herLastZ);
-    this.herLastX = player.position.x;
-    this.herLastZ = player.position.z;
-    const held = !this.aboard && !player.riding;
-    const want = player.wantedWalk;
 
     for (const member of this.members) {
       member.setFlying(flying);
       member.followPace = followPace;
-      if (held) member.giveWayTo(player.position.x, player.position.z, want.x, want.z, made, dt);
-      else member.giveWayTo(0, 0, 0, 0, 0, 0);
       // A pet on its way to bed aims at its bed's own run-up spot instead of
       // at a trail sample. That is the *only* difference: the same spring,
       // the same easing, the same turn-to-face and the same walk cycle carry
@@ -878,6 +866,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       // onto — no walk to plan for a body that is not in the world.
       else if (member.waiting) this.aimAtLine(member);
       else this.aimAt(member, dt);
+      // Out of anybody's way first: where it stands aside is where it aims.
+      member.stepAside(dt);
       member.update(dt, elapsed);
     }
 

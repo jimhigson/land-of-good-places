@@ -139,6 +139,10 @@ const PUSH_ROUNDS = 4;
  * something else must slide along it, never into it ({@link CharacterBody.pushOut}).
  */
 const TOUCHING = 0.02;
+/** Held up: her walk got less than this share of itself ({@link CharacterBody.personAhead}). */
+const HELD_UP_SHARE = 1 / 3;
+/** Met against her walk: what she met faces back along it at least this much (cosine) — a glancing touch she slides past is not "in her way", one that turns her into a corner is (a library child met a pet at 61°, check:library). */
+const HELD_UP_FACING = 0.2;
 /** Sunk into her skin by more than this share of it, she is put back up to it ({@link CharacterBody.restOnSkin}). */
 const SKIN_KEPT = 0.5;
 /** Put further than this from where it was, metres, a body is put down rather than moved: queries must see it (`Physics.seePlaced`). */
@@ -332,6 +336,8 @@ export class CharacterBody {
     this.controller.setMinSlopeSlideAngle(onFloor || wasHeld ? (this.rules.maxClimbDeg * Math.PI) / 180 : 0);
     let moved = this.sweep(_start);
     let along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
+    // Who met her walk head-on, for "in whose way" below.
+    const inTheWay = laid > 1e-9 ? this.personAhead() : null;
     // **A rise the controller refused is asked again.** Its sweep sometimes
     // stops her against nothing: a body a skin over the planet's ball, 96 m
     // out, hopped and rose 1.7 mm of the 0.21 m asked (1 of 730 poses there,
@@ -524,6 +530,37 @@ export class CharacterBody {
     // (`test/collision/radialFallBesideLean.test.ts`). Put back up to her skin
     // here, after her walk and fall are written, so it is never speed.
     if (this.grounded && ground && !onEdge && v0 <= 0) this.restOnSkin(ground.collider, up);
+    // **In whose way**: a person she walked into head-on that took most of
+    // her walk, told to the world, so the one in the way can step aside
+    // (`ParadeMember.stepAside`) — one rule for every walker.
+    if (inTheWay && want > 1e-6) {
+      _dir.copy(this.tangent).normalize();
+      const got = moved.x * _dir.x + moved.y * _dir.y + moved.z * _dir.z;
+      if (got < want * HELD_UP_SHARE) {
+        this.physics.noteHeldUp(inTheWay, { x: this.feet.x, y: this.feet.y, z: this.feet.z, dirX: _dir.x, dirY: _dir.y, dirZ: _dir.z, radius: this.shape.radius });
+      }
+    }
+  }
+
+  /** The person her last sweep met most nearly head-on along her walk, if any ({@link HELD_UP_FACING}). */
+  private personAhead(): RAPIER_NS.Collider | null {
+    const speed = this.tangent.length();
+    if (speed < 1e-9) return null;
+    let best: RAPIER_NS.Collider | null = null;
+    let facing = HELD_UP_FACING;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
+      const hit = this.controller.computedCollision(i);
+      const other = hit?.collider;
+      if (!hit || !other || other.collisionGroups() !== PEOPLE_GROUPS) continue;
+      // `normal1` points from what she met back at her: head-on, against her walk.
+      const n = hit.normal1;
+      const against = -(n.x * this.tangent.x + n.y * this.tangent.y + n.z * this.tangent.z) / speed;
+      if (against > facing) {
+        facing = against;
+        best = other;
+      }
+    }
+    return best;
   }
 
   /**

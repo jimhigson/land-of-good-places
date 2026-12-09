@@ -99,6 +99,16 @@ export interface Mover {
 const PEOPLE = 0x0001;
 const SLIDER = 0x0002;
 const ALL = 0xffff;
+/** A walker held up by a person in front of it ({@link Physics.noteHeldUp}): where it stands, which way it wants to go (unit, across up), how wide it is. */
+export interface HeldUp {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly dirX: number;
+  readonly dirY: number;
+  readonly dirZ: number;
+  readonly radius: number;
+}
 export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
 /** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
 const SEE_PLACED_DT = 1e-6;
@@ -523,7 +533,26 @@ export class Physics {
    * that is how far a free body travels (a slider; nothing else is moved by
    * the engine itself). A paused frame (`dt` 0) moves nothing.
    */
+  /**
+   * **Who is in whose way, this frame**: a walker (her, a child of the
+   * crowd, a companion) whose walk a person in front of it took mostly away
+   * (`CharacterBody.move`), by the collider of the one in the way. Read by
+   * whoever can step aside (`ParadeMember.stepAside`); forgotten each step.
+   */
+  private readonly inTheWay = new Map<number, HeldUp>();
+
+  /** `walker` was held up this frame by `by`, a person in front of it. */
+  noteHeldUp(by: Collider, walker: HeldUp): void {
+    this.inTheWay.set(by.handle, walker);
+  }
+
+  /** The walker `me` is in the way of this frame, if any. */
+  heldUpBy(me: Collider): HeldUp | undefined {
+    return this.inTheWay.get(me.handle);
+  }
+
   step(dt = 1 / 60): void {
+    this.inTheWay.clear();
     this.flush();
     this.world.integrationParameters.dt = Math.min(Math.max(dt, 0), MAX_STEP);
     for (const mover of this.movers.values()) {

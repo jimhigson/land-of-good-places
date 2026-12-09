@@ -5296,7 +5296,12 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
     playerNavGrid({ physics: world.physics, spaceBounds: () => playBoundsAt(player.position.x, player.position.z), routeConnectors: world.routeConnectors });
   scene.add(parade.group);
   world.attachParade(parade);
-  parade.setNavGrid(herLattice());
+  // One lattice of hers, as the game has one (`Game` hands the parade the
+  // same instance her tap-to-walk lays): her companions route on it, and NAV
+  // REBUILDS counts it — a second, never-laid copy would be built whole the
+  // first time a companion stepped off the line, which no game frame does.
+  const hers = herLattice();
+  parade.setNavGrid(hers);
   child.also(parade as never);
 
   // Out from her cushion, away from the storyteller; her line forms up; then onto it on the stick, and sit.
@@ -5354,7 +5359,7 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
   const sampleGround = (x: number, z: number, y: number): number => groundNear(world.physics, x, z, y);
   const navProbes = [
     new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors),
-    herLattice(),
+    hers,
   ];
   const navAsk = (): void => {
     for (const grid of navProbes) grid.canStandAt(OX, OZ, LIBRARY_FLOOR_Y);
