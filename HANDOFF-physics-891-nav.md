@@ -109,3 +109,11 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   and stops at each wall's foot (7bea1cd9). Nine seeds 0-4,6,8,9,12: 36 bridge clauses green, judged 12248-12296.
 - Deck-edge clause green on seeds 0-4,6,8,9,12. Red run (world-y deform restored): seeds 1 and 3 RED, 2 points each, 90% across 2.0 m at both ends.
 - Do NOT run build:parks: coordinator will say when.
+
+## Task 4 (coordinator, 9 Dec): slide cameras, knife-edge, re-solve (merged 60e223bd first)
+- (2) knife-edge DONE 16bd2180: fitsAt asks clearAt FIT_PLAY (half a skin) up from the let-down floor.
+  Probe scripts/physics/nav-knife2.mts (untracked): seed 2 before 1 refused-by-own-floor + 2 flips, after 0 + 1
+  (0.618 m ledge at the 0.62 step limit: real boundary); seed 5 before 1 + 2, after 0 + 0. Unit tests 90 pass.
+- (1) cameras: instrument scripts/lib/nav-slidepix.mts (untracked copy of slideRider): live eye every 5 frames
+  + 6 random grid eyes every 20, JSONL to scratchpad/pix/s<seed>.jsonl. Near-sight-line chute subset raster
+  == full raster on 28/28 control pairs. Collection running (two lanes).
