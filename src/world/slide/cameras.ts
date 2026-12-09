@@ -236,27 +236,32 @@ const RIDER_RAY_BACKOFF = 0.2;
 const RIDES_ACROSS = CHUTE_ENVELOPE.halfWidth - 0.2;
 
 /**
- * **How many of the best-scoring placements are asked whether they see her
- * anywhere across the trough**, before the search settles for one that sees her
- * middle on every frame.
- *
- * Both sides of the trough cannot always be had with a usable eye: she rides up
- * whichever wall is the outside of the bend (245 frames of 283 on bends, the
- * rest the lag after a bend reverses, up to 0.70 m across), and a wall hides
- * the foot of the wall beside it from any eye not nearly overhead. Demanded
- * everywhere, park 1's beat 1 got an eye 1,099th in the ranking showing her at
- * 0.05% of the frame. So the sides are preferred among these, and the ride
- * itself (`check:slide-rider`, which watches her real body every frame) is
- * what refuses a park whose eye loses her under a lip.
- *
- * **Her middle is not preferred, it is required**, of every placement and on
- * every frame — that is the fault this search had: past two hundred probes it
- * once settled for the least blocked placement it had seen, and on four parks
- * (4, 5, 6, 12) beat 3 looked through the slide's own chute for 3 of 41 samples,
- * 5 of 527 frames of the real ride on park 5, while a clear placement stood
- * further down the ranking.
+ * **How high her torso rides over the trough's floor, in metres: 0.20.** What
+ * a sight line is asked to reach: `check:slide-rider` watches her by a ray to
+ * her torso, every frame. Measured on the ride (parks 0-5 and 9, 9 Dec 2026):
+ * 0.10-0.32 m over the floor, median 0.20. The chute's own `frame.position`
+ * is 0.06 m over it, so a line to that point aimed at her back, under the lip
+ * a torso clears.
  */
-const FULLY_COUNTED_PLACEMENTS = 200;
+const TORSO_OVER_FLOOR = 0.2;
+
+/**
+ * **How far she stays up the outside wall after a bend reverses, in metres of
+ * chute: 3.**
+ *
+ * She rides up whichever wall is the outside of the bend (245 frames of 283 on
+ * bends), and the inside cases are lag: after the bend reverses she is still
+ * up the old outside, up to 0.70 m across. So the sight lines are asked to her
+ * torso over the middle and over the outside of every bend she has been on in
+ * the last three metres. Scored against the ride's own torso ray from 1741
+ * eyes on parks 0-5 and 9 (the game's and six random ones a beat): all 22
+ * frames the chute really hid her were caught, with 10% of clear frames
+ * refused. Asking the middle alone caught 3 of the 22 — the rule the search had
+ * before, under which park 1's beat 1 eye lost her for 50 of 569 frames; both
+ * walls everywhere caught 22 but refused 20%, and that cost good eyes: park 1's
+ * beat 1 then had none in its top 1,099.
+ */
+const OUTSIDE_LAG = 3;
 
 /**
  * **How often a sight line is asked along a beat, a second of her ride**:
@@ -496,9 +501,15 @@ export interface RiderMoment {
   /**
    * Everywhere across the trough she can be: its middle and as far up either
    * side as she can ride ({@link RIDES_ACROSS}), each as high off the floor as
-   * the middle is — what the sight lines are asked about.
+   * the middle is — what her share of the frame is scored over.
    */
   readonly anywhere: readonly Vector3[];
+  /**
+   * Where a sight line has to reach her: her torso ({@link TORSO_OVER_FLOOR})
+   * over the trough's middle, and up the outside of every bend she has been on
+   * in the last {@link OUTSIDE_LAG} metres.
+   */
+  readonly seen: readonly Vector3[];
 }
 
 /**
@@ -521,6 +532,11 @@ export function ridersAcross(curve: RideCurve, from: number, to: number, samples
     const t = from + ((to - from) * i) / samples;
     const frame = curve.frameAt(t);
     const at = frame.position.clone();
+    const torsoAt = (across: number): Vector3 =>
+      at
+        .clone()
+        .addScaledVector(frame.right, across)
+        .addScaledVector(frame.up, troughFloorAt(across) + TORSO_OVER_FLOOR);
     riders.push({
       at,
       axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
@@ -535,9 +551,34 @@ export function ridersAcross(curve: RideCurve, from: number, to: number, samples
             .addScaledVector(frame.up, troughFloorAt(across) - middleFloor),
         ),
       ],
+      seen: [torsoAt(0), ...outsidesOfBendsBehind(curve, t).map((side) => torsoAt(side * RIDES_ACROSS))],
     });
   }
   return riders;
+}
+
+/** How many places the last {@link OUTSIDE_LAG} metres are asked which way they bend. */
+const LAG_LOOKS = 8;
+/** Half the span a bend's direction is read over, as a fraction of the arc. */
+const BEND_READ = 0.002;
+
+/**
+ * **Which walls she may be up at `t`**: -1 and/or +1 along the chute's
+ * `right`, the outside of the bend at `t` and at every look back over the
+ * last {@link OUTSIDE_LAG} metres. A bend turning towards `right` has its
+ * outside at -1.
+ */
+function outsidesOfBendsBehind(curve: RideCurve, t: number): number[] {
+  const sides = new Set<number>();
+  const back = OUTSIDE_LAG / curve.length;
+  for (let look = 0; look <= LAG_LOOKS; look += 1) {
+    const at = Math.max(0, t - (back * look) / LAG_LOOKS);
+    const before = curve.frameAt(Math.max(0, at - BEND_READ)).tangent;
+    const after = curve.frameAt(Math.min(1, at + BEND_READ)).tangent;
+    const turning = Math.sign(after.clone().sub(before).dot(curve.frameAt(at).right));
+    if (turning !== 0) sides.add(-turning);
+  }
+  return [...sides];
 }
 
 /**
@@ -682,17 +723,9 @@ export function ridersEveryFrame(curve: RideCurve, from: number, to: number, spe
 }
 
 /**
- * **Her middle of the trough, at each of `moments`** — the moments with only
- * the trough's middle left in `anywhere`. What every trackside eye must see on
- * every frame (see {@link FULLY_COUNTED_PLACEMENTS}).
- */
-export function middleOfTrough(moments: readonly RiderMoment[]): RiderMoment[] {
-  return moments.map((moment) => ({ ...moment, anywhere: moment.anywhere.slice(0, 1) }));
-}
-
-/**
- * **At how many of `moments` is she out of sight of `eye`** — anywhere across
- * the trough she may be, behind anything in `occluders`. With `firstOnly`, 1
+ * **At how many of `moments` is she out of sight of `eye`** — any of the
+ * places a sight line has to reach her (`RiderMoment.seen`: her torso over the
+ * middle and up the outside of the bend), behind anything in `occluders`. With `firstOnly`, 1
  * at the first hidden moment: all a placement needs to be refused.
  *
  * The one description of a trackside sight line: the placement search asks it
@@ -709,7 +742,7 @@ export function momentsHidden(
   const all = Array.isArray(occluders) ? (occluders as readonly Object3D[]) : [occluders as Object3D];
   let hidden = 0;
   for (const moment of moments) {
-    if (moment.anywhere.some((at) => all.some((occluder) => chuteBlocksView(sight, eye, at, occluder)))) {
+    if (moment.seen.some((at) => all.some((occluder) => chuteBlocksView(sight, eye, at, occluder)))) {
       hidden += 1;
       if (firstOnly) return hidden;
     }
@@ -828,27 +861,26 @@ function placeTracksideEye(
   const ranked = steady.length > 0 ? steady : [...candidates].sort((x, y) => x.roll - y.roll);
 
   const sight = new Raycaster();
-  // Every frame she spends in the beat, for the placements clear at the
-  // score's coarser moments. See SIGHT_CHECKS_PER_SECOND.
+  // **Searched until clear.** The best-scoring placement whose sight lines
+  // reach her (see `RiderMoment.seen`) on every frame she spends in the beat,
+  // however far down the ranking it stands. See SIGHT_CHECKS_PER_SECOND,
+  // OUTSIDE_LAG.
   const everyFrame = ridersEveryFrame(curve, from, to, speed);
-  const middleEveryFrame = middleOfTrough(everyFrame);
-  // **Two tiers, in rank order.** First, among the best-scoring
-  // FULLY_COUNTED_PLACEMENTS, an eye that sees anywhere across the trough at
-  // the score's moments *and* her middle on every frame. Failing that, the
-  // best-scoring eye in the whole search that sees her middle on every frame.
-  for (let i = 0; i < Math.min(ranked.length, FULLY_COUNTED_PLACEMENTS); i += 1) {
-    const candidate = ranked[i]!;
-    if (momentsHidden(sight, candidate.eye, riders, chute, true) > 0) continue;
-    if (momentsHidden(sight, candidate.eye, middleEveryFrame, chute, true) > 0) continue;
-    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
-  }
+  // Every few frames first, the same moments thinned: most refused eyes are
+  // refused there, and a candidate clear on every frame is clear on these, so
+  // it only orders the work (seed 6: 4.0 s of planning without it).
+  const stride = Math.max(1, Math.floor(everyFrame.length / BEAT_SAMPLES));
+  const everyFewFrames = everyFrame.filter((_, i) => i % stride === 0);
   for (const candidate of ranked) {
-    if (momentsHidden(sight, candidate.eye, middleEveryFrame, chute, true) > 0) continue;
+    if (momentsHidden(sight, candidate.eye, everyFewFrames, chute, true) > 0) continue;
+    if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
     return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
   }
-  // Nowhere in the search sees her middle all the way through. Stand the best
-  // scoring eye, so the plan still has one; every measure of the ride refuses
-  // the park, which is how the solver comes to make a different decision.
+  // Nowhere in the search sees her all the way through. Stand the best
+  // scoring eye, so the plan still has one: the park's own measure of this
+  // sight line (`test/procgen`'s trackside clause, the same `momentsHidden`)
+  // refuses the park, and that is how the solver backtracks to a different
+  // chute.
   const best: PlacedEye | null = ranked[0] ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up } : null;
 
   // Non-null by construction — the sweep always produces at least one
