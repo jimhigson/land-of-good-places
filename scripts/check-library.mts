@@ -440,6 +440,7 @@ const MUTATIONS = [
   'owl-no-fade',
   'nav-whole-rebuilds',
   'nav-short-patch',
+  'chair-mesh-slips',
 ] as const;
 type Mutation = Exclude<(typeof MUTATIONS)[number], ''>;
 const MUTATE = process.env['LIBRARY_CHECK_MUTATE'] ?? '';
@@ -694,6 +695,65 @@ function outsideBox(box: BoxFootprint, x: number, z: number): number {
 function turned(piece: FurnitureSpec, x: number, z: number): LocalPoint {
   const yaw = (piece.facing * Math.PI) / 180;
   return { x: piece.at.x + x * Math.cos(yaw) + z * Math.sin(yaw), z: piece.at.z - x * Math.sin(yaw) + z * Math.cos(yaw) };
+}
+
+/**
+ * **Her body's penetration of a drawn mesh, measured on the mesh** — for the
+ * pieces whose drawn plan is not their box. A rolled armchair's arms end in
+ * rounded fronts and the box the check draws round it is the model's plan,
+ * corners and gaps between the rolls included: a capsule walked at its front
+ * stops on the two rolls 0.106-0.115 m inside that box (9 Dec 2026, seed 5, all
+ * four chairs), against the 0.071 the capsule's own square-off leaves at a
+ * *box's* corner. So for these, "inside the drawing" is asked of the drawing:
+ * the chair's baked body mesh in the scene (`library.<id>.body`), its triangles
+ * in the world, and her capsule's axis (a vertical segment, a radius up from
+ * her feet to a radius under her crown) against them. The depth is her radius
+ * less the axis's distance to the nearest triangle: negative when she is clear,
+ * a skin or so when she rests on it, positive when she is in it.
+ */
+const MESH_ALLOWANCE = 2 * SKIN;
+const meshTriangles = new Map<string, Triangle[]>();
+function drawnTriangles(name: string, slip: number): Triangle[] | null {
+  const cached = meshTriangles.get(`${name}:${slip}`);
+  if (cached) return cached;
+  const mesh = scene.getObjectByName(`library.${name}.body`) as Mesh | undefined;
+  const position = mesh?.geometry?.getAttribute('position') as BufferAttribute | undefined;
+  if (!mesh || !position) return null;
+  mesh.updateWorldMatrix(true, false);
+  const index = mesh.geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const vertex = (i: number): Vector3 => new Vector3().fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld).add(new Vector3(slip, 0, 0));
+  const triangles: Triangle[] = [];
+  for (let i = 0; i + 2 < count; i += 3) triangles.push(new Triangle(vertex(i), vertex(i + 1), vertex(i + 2)));
+  meshTriangles.set(`${name}:${slip}`, triangles);
+  return triangles;
+}
+const _onAxis = new Vector3();
+const _onTriangle = new Vector3();
+/** Her radius less how near the drawn `triangles` come to her capsule's axis at `feet`: how far into the drawing she is. */
+function capsuleDepth(triangles: readonly Triangle[], feet: Vector3): number {
+  const low = feet.y + PLAYER_RADIUS;
+  const high = feet.y + KID_HEIGHT - PLAYER_RADIUS;
+  const reach = PLAYER_RADIUS + 0.3;
+  let nearest = Infinity;
+  for (const triangle of triangles) {
+    const { a, b, c } = triangle;
+    if (Math.max(a.y, b.y, c.y) < feet.y || Math.min(a.y, b.y, c.y) > feet.y + KID_HEIGHT) continue;
+    if (feet.x < Math.min(a.x, b.x, c.x) - reach || feet.x > Math.max(a.x, b.x, c.x) + reach) continue;
+    if (feet.z < Math.min(a.z, b.z, c.z) - reach || feet.z > Math.max(a.z, b.z, c.z) + reach) continue;
+    // The distance from a point sliding up the axis to a triangle is convex in the point's height: a ternary search finds its least.
+    const distanceAt = (y: number): number => triangle.closestPointToPoint(_onAxis.set(feet.x, y, feet.z), _onTriangle).distanceTo(_onAxis);
+    let lo = low;
+    let hi = high;
+    for (let i = 0; i < 24; i += 1) {
+      const m1 = lo + (hi - lo) / 3;
+      const m2 = hi - (hi - lo) / 3;
+      if (distanceAt(m1) < distanceAt(m2)) hi = m2;
+      else lo = m1;
+    }
+    nearest = Math.min(nearest, distanceAt((lo + hi) / 2));
+  }
+  return PLAYER_RADIUS - nearest;
 }
 
 /**
@@ -1047,14 +1107,29 @@ console.log('\nAISLES — a player disc swept along every aisle:');
 
 console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 5 cm and the sprint stride:');
 {
+  // CONTROL — the mesh measure reads what it is given: a wall plane (x = 0.5, 1 m square) and her axis 0.10 m inside
+  // her own radius of it, and 0.05 m outside it. Before any chair is measured with it.
+  const wall = [
+    new Triangle(new Vector3(0.5, -0.5, -0.5), new Vector3(0.5, 0.5, -0.5), new Vector3(0.5, 0.5, 0.5)),
+    new Triangle(new Vector3(0.5, -0.5, -0.5), new Vector3(0.5, 0.5, 0.5), new Vector3(0.5, -0.5, 0.5)),
+  ];
+  const inside = capsuleDepth(wall, new Vector3(0.5 + PLAYER_RADIUS - 0.1, -0.5, 0));
+  const clear = capsuleDepth(wall, new Vector3(0.5 + PLAYER_RADIUS + 0.05, -0.5, 0));
+  say(Math.abs(inside - 0.1) < 1e-3 && Math.abs(clear + 0.05) < 1e-3, `CONTROL: her capsule 0.10 m into a wall reads ${inside.toFixed(4)} m, 0.05 m clear of it ${clear.toFixed(4)} m — the mesh measure reads depth`);
   const boxes = drawnBoxes();
   let marches = 0;
   let skipped = 0;
-  let worst = { what: '', over: 0 };
+  let worst = { what: '', over: -Infinity, depth: 0, allowance: 0 };
+  let meshBoxes = 0;
   const climbs: { what: string; up: number; over: number }[] = [];
   let highest = 0;
   for (const box of boxes) {
-    let deepest = 0;
+    let deepest = -Infinity;
+    // The rolled chairs are measured on their drawn meshes (`capsuleDepth`); `chair-mesh-slips` moves that
+    // mesh 0.2 m aside while measuring — a collider that has slipped off its drawing — and must go red.
+    const drawn = box.overall !== undefined ? drawnTriangles(box.what, mutating('chair-mesh-slips') ? 0.2 : 0) : null;
+    const allowance = drawn ? MESH_ALLOWANCE : CORNER_ALLOWANCE;
+    if (drawn) meshBoxes += 1;
     for (let b = 0; b < 16; b += 1) {
       const angle = (b / 16) * Math.PI * 2;
       const reach = Math.hypot(box.halfLength, box.halfDepth) + 2.2;
@@ -1075,13 +1150,13 @@ console.log('\nMARCHED at every case, the desk and every chair — 16 bearings, 
           highest = Math.max(highest, up);
           continue;
         }
-        deepest = Math.max(deepest, PLAYER_RADIUS - outsideBox(box, end.x - OX, end.z - OZ));
+        deepest = Math.max(deepest, drawn ? capsuleDepth(drawn, end) : PLAYER_RADIUS - outsideBox(box, end.x - OX, end.z - OZ));
       }
     }
-    if (deepest > worst.over) worst = { what: box.what, over: deepest };
-    if (deepest > CORNER_ALLOWANCE) say(false, `${box.what}: a body's edge got ${deepest.toFixed(3)} m into it (allowance ${CORNER_ALLOWANCE.toFixed(3)})`);
+    if (deepest - allowance > worst.over) worst = { what: box.what, over: deepest - allowance, depth: deepest, allowance };
+    if (deepest > allowance) say(false, `${box.what}: a body's edge got ${deepest.toFixed(3)} m into ${drawn ? 'its drawn mesh' : 'it'} (allowance ${allowance.toFixed(3)})`);
   }
-  say(worst.over <= CORNER_ALLOWANCE, `${boxes.length} drawn boxes, ${marches} marches; deepest a body's edge got into one: ${worst.over.toFixed(3)} m (${worst.what || 'none'}), allowance ${CORNER_ALLOWANCE.toFixed(3)}`);
+  say(worst.over <= 0, `${boxes.length} drawn boxes (${meshBoxes} measured on their drawn meshes), ${marches} marches; deepest a body's edge got into one past its allowance: ${worst.over.toFixed(3)} m (${worst.what || 'none'}${worst.what ? `, ${worst.depth.toFixed(3)} m in, allowance ${worst.allowance.toFixed(3)}` : ''}); boxes allow ${CORNER_ALLOWANCE.toFixed(3)}, meshes ${MESH_ALLOWANCE.toFixed(3)}`);
   note(`${skipped} march starts skipped (off the plate or inside another solid)`);
   // 8 Dec ruling: she may stand on anything she can get up onto, and her body
   // steps up what is within a step — a stack of drawn ledges (a bookcase's
