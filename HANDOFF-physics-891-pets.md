@@ -33,3 +33,17 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   table corner. So "no body fits" was loose; the map now refuses it anyway.
 - Next day jam (a): after waking formUpBehind finds ~1 m; every place past
   the trail's end samples the oldest crumb -> all pets aim at one point.
+- check:hotel probes never stepped physics (heldUpBy/BVH stale): now step
+  after parade.update as Game does; Player.settleOnBody honours a scripted
+  straight write (placeBody) instead of snapping back. #605 walk starts off
+  the bed's foot (bedZ+1.4). Seed 5 hotel-pets: 18 -> 4 problems.
+- Pet hop (Jim 10 Dec): ParadeMember.runUpWalledOff (restsAt at run-up,
+  people aside) -> hopSpot = first fitting spot straight out from the bed's
+  open side (<= 4 m); Parade.aimAtBed routes to member.bedApproach();
+  arriving there = climb as an arc over the highest thing under the line
+  (hopOver: groundBelow samples + Physics.sweepClear up and across; walls
+  block). Also hop from anywhere within 4 m with clear air (considerHopIn).
+  Waking hops back out to hopSpot (updateHopOut). Seed 5 hotel-pets: 0.
+- Bed profile (scaled pet bed): footprint +-0.9 m, rails/posts 1.36-1.41 at
+  +-0.6..0.7, centre finial 1.71, cushion 0.41; rows 2.32 m pitch.
+

@@ -1198,9 +1198,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * before the animal had moved at all.
    */
   private aimAtBed(member: ParadeMember, bed: PetBedSpot, dt: number): void {
-    const point = member.target;
-    point.set(bed.runUpX, bed.runUpY, bed.runUpZ);
-    this.routeTo(member, point, dt);
+    // The run-up spot — or, for a bed behind another that it hops into, the
+    // spot it hops from (`ParadeMember.bedApproach`).
+    this.routeTo(member, member.bedApproach(bed, member.target), dt);
   }
 
   /**
