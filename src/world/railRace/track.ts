@@ -1808,15 +1808,20 @@ function buildArch(
       const foot = feet[i * 2 + (side < 0 ? 0 : 1)]!;
       const footX = foot.x;
       const footZ = foot.z;
-      const ground = terrainHeight(footX, footZ);
-      // Sunk by the leg's own radius rather than stopped dead on the terrain
-      // height, because a flat-bottomed cylinder standing exactly on a *slope*
-      // shows daylight under its downhill edge — and the rim these outer feet
-      // land on is the steepest ground in the park. One tube radius buries the
-      // bottom face for any slope up to 45° across the leg's own width, and it
-      // is taken from the leg rather than invented so a fatter band cannot grow
-      // a gap. Nothing here is solid, so burying it costs nothing.
-      const bottom = ground - tube;
+      // **Sunk a tube radius below the lowest ground under the leg's own
+      // drawn footprint** — the tube and its outline — not below the ground at
+      // its centre. A flat-bottomed cylinder standing on a *slope* shows
+      // daylight under its downhill edge, and the rim these outer feet land on
+      // is the steepest ground in the park. Sinking one tube radius from the
+      // centre's height buries the bottom face only while the ground across
+      // the leg falls by less than that: about 43° with the outline. The rim
+      // measured 39-40° under #891's re-solves (seed 9 restart 4), so that
+      // held, but only just, and the sphere's waves are what decide it. Taken
+      // from the footprint's own low point it holds on any slope; the extra
+      // radius is the burial the leg always had, taken from the leg rather than
+      // invented so a fatter band cannot grow a gap. Nothing here is solid, so
+      // burying it costs nothing.
+      const bottom = lowestGroundUnder(footX, footZ, tube + LEG_OUTLINE) - tube;
       const height = footY - bottom;
       // A rainbow whose foot is already above its own arc would be inside-out.
       // Cannot happen with the park's terrain under today's `BASE_HEIGHT`, but
@@ -1852,9 +1857,27 @@ function buildArch(
       leg.name = `railRace:finish-rainbow-leg-${i}-${side < 0 ? 'inner' : 'outer'}`;
       leg.frustumCulled = false;
       group.add(leg);
-      addOutline(leg, 0.02);
+      addOutline(leg, LEG_OUTLINE);
     }
   }
 
   return group;
+}
+
+/** The rainbow legs' outline, which widens what is drawn on the ground past the tube itself. */
+const LEG_OUTLINE = 0.02;
+
+/**
+ * **The lowest terrain under a disc of `radius` round (x, z)** — its centre and
+ * 32 points round its rim. On ground that is locally a plane the low point is
+ * on the rim, downhill, and 32 bearings come within 0.5% of that drop; the
+ * rainbow's legs sink a further tube radius below it, which covers the rest.
+ */
+function lowestGroundUnder(x: number, z: number, radius: number): number {
+  let lowest = terrainHeight(x, z);
+  for (let k = 0; k < 32; k += 1) {
+    const angle = (k / 32) * Math.PI * 2;
+    lowest = Math.min(lowest, terrainHeight(x + Math.cos(angle) * radius, z + Math.sin(angle) * radius));
+  }
+  return lowest;
 }
