@@ -865,7 +865,7 @@ export class IsoCamera {
 
   /**
    * The leash for the look-around: she may look anywhere she could *walk*, and
-   * no further. Pass `Collision.playBounds`, re-asserted every frame.
+   * no further. Pass `playBoundsAt` where she stands, re-asserted every frame.
    *
    * **This is the whole answer to the castle's void.** The floors are disjoint
    * spaces hundreds of metres apart and per-space visibility means a camera
@@ -873,11 +873,10 @@ export class IsoCamera {
    * had to be bounded by *something*. Rather than invent a second idea of
    * "where the inside is" (a hand-typed rectangle around the floor plate, which
    * would then be a copied number silently left behind the day the plate
-   * changes size — this repo's most common bug), it borrows the boundary the
-   * player is *already* leashed to. `Collision.setPlayBounds` is called on
-   * every change of space — the garden, the castle interior, each hotel room
-   * take it in turn — so this is per-space for free and correct in rooms nobody
-   * had this feature in mind for.
+   * changes size — this repo's most common bug), it asks the one owner of each
+   * space's edge, `world/spaceBounds.ts`'s `playBoundsAt` — the garden, each
+   * castle floor and each hotel room answer in turn — so this is per-space for
+   * free and correct in rooms nobody had this feature in mind for.
    *
    * Panning is deliberately **not** switched off indoors. A gesture that works
    * in the park and silently does nothing in the great hall is a gesture a

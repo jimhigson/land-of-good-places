@@ -11,7 +11,7 @@ import { NAV_CELL, NavGrid, STAND_SEARCH_REACH, type ReachSet } from '../../src/
 import { ARRIVAL_EXEMPT_NEAR } from '../../src/world/streetRules';
 import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
-import { capHeight, capMesh, tiltToSphere } from '../../src/world/terrain';
+import { capHeight, capMesh, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
@@ -617,7 +617,8 @@ function plotsWorld(placed: readonly PlacedEntry[], exempt: ReadonlySet<string>)
   const stand = (desc: ReturnType<typeof R.ColliderDesc.cuboid>, x: number, z: number, what: string): void => {
     const y = capHeight(x, z);
     const tilt = tiltToSphere(x, y, z, _plotTilt);
-    _plotUp.set(0, 1, 0).applyQuaternion(tilt);
+    // The plot's up is the park's own (`upAt`) — the very direction `tilt` leans +Y onto.
+    upAt(x, y, z, _plotUp);
     const lift = PLOT_SOLID_HEIGHT / 2 - PLOT_SOLID_SINK;
     desc.setTranslation(x + _plotUp.x * lift, y + _plotUp.y * lift, z + _plotUp.z * lift);
     desc.setRotation({ x: tilt.x, y: tilt.y, z: tilt.z, w: tilt.w });

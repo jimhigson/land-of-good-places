@@ -1515,8 +1515,8 @@ export const LOBBY: HotelRoom = {
  * 24 × 18 m against the lobby's 26 × 20: Jim asked for *"a large room with lots
  * of tables and a buffet with breakfast foods"*, and rooms are disjoint spaces,
  * so floor area here costs nothing anywhere else. The one real bound is
- * `HOTEL_PLAY_RADIUS` (24 m from the room's origin, the circle
- * `Hotel.boundTo` sets): the far corner of this plate is 15 m out and the
+ * `HOTEL_PLAY_RADIUS` (30 m from the room's origin, the room's edge
+ * as `playBoundsAt` gives it): the far corner of this plate is 15 m out and the
  * lift alcove's back wall 15.4 m, both comfortably inside it.
  */
 export const BREAKFAST: HotelRoom = {

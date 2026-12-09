@@ -256,7 +256,7 @@ for (const kind of THIN_KINDS) {
   const step = Math.max(1, Math.floor(list.length / 8));
   for (let i = 0; i < list.length; i += step) {
     const s = list[i]!;
-    const top = s.max.y;
+    const top = s.max.y; // flat-ok: the solid's own world box top, only reported (`feet … from its top`) and used to say onto; 'through' is judged by penetration, not this
     for (let b = 0; b < 16; b += 1) {
       const a = (b / 16) * Math.PI * 2 + 0.05;
       const ux = Math.sin(a);
@@ -284,10 +284,11 @@ for (const kind of THIN_KINDS) {
         const into = penetration(s, body.collider);
         deepest = Math.max(deepest, into);
         if (tracing) {
+          // flat-ok: a trace line, her feet against the solid's own box top; reported, never judged
           console.log(`      feet (${body.feet.x.toFixed(2)}, ${(body.feet.y - top).toFixed(2)} from top, ${body.feet.z.toFixed(2)}) into ${into.toFixed(3)} under ${underFeet() ?? '-'}`);
         }
         if (into > THROUGH) {
-          feetThen = body.feet.y - top;
+          feetThen = body.feet.y - top; // flat-ok: reported in the failure line (`feet … m from its top`), the verdict is `into > THROUGH`
           outcome = 'through';
           return true;
         }

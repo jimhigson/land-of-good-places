@@ -716,7 +716,7 @@ export const HOTEL_FLOOR_Y = 0;
  * far corner (`±halfX, +halfZ` = `±13, 25.4`) is now `√(13² + 25.4²) ≈
  * 28.5 m` from the room's origin — past the old 24 m boundary entirely, so
  * the front door itself (dead centre of that far wall, 25.4 m out) sat
- * outside the circle `Hotel.boundTo` clamps her to. She could never reach
+ * outside the circle that then held her in the room. She could never reach
  * it: every one of `check:hotel`'s front-door portal walks failed, silently
  * clamped short of the doorway band on every phase and stride, until this
  * was raised to give the new, deeper `LOBBY` room-real headroom (30 m, ~1.5

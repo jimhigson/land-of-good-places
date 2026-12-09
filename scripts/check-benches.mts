@@ -82,7 +82,9 @@ import { SKIN } from '../src/physics/Physics.ts';
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
 physics.flush();
-const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_SLIDE_GAPS } = await import('../src/world/building/Shell.ts');
+const { BuildingShell, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID, ROOF_GUARD_TOP, ROOF_SLIDE_GAPS } = await import(
+  '../src/world/building/Shell.ts'
+);
 const {
   BENCH_DEPTH,
   BENCH_HEIGHT,
@@ -105,12 +107,27 @@ const {
   ROOF_PAVILION_X,
   ROOF_PAVILION_Z,
   ROOF_PARAPET_THICKNESS,
+  LIFT_DOOR_MAX_Z,
+  LIFT_DOOR_MIN_Z,
   roofTurretSpots,
   TOP_DECK,
+  TRAMPOLINE_X,
+  TRAMPOLINE_Z,
 } = await import('../src/world/building/layout.ts');
 const { CASTLE_TURRET_FOOTPRINT_RADIUS } = await import('../src/world/building/castleMasonry.ts');
 const { PET_RENDER_HEIGHT } = await import('../src/art/models/pets.ts');
-const { GRAVITY, INTERIOR_HALF_X, INTERIOR_HALF_Z, JUMP_SPEED, PLAYER_LONGEST_STEP, PLAYER_RADIUS } = await import(
+const {
+  GRAVITY,
+  INTERIOR_HALF_X,
+  INTERIOR_HALF_Z,
+  JUMP_SPEED,
+  PLAYER_LONGEST_STEP,
+  PLAYER_MAX_SPEED,
+  PLAYER_RADIUS,
+  PLAYER_SPRINT_MULTIPLIER,
+  TRAMPOLINE_MAX_LAUNCH,
+  TRAMPOLINE_MIN_LAUNCH,
+} = await import(
   '../src/core/constants.ts'
 );
 
@@ -207,6 +224,31 @@ function aloneWith<T>(floor: CastleFloor, keep: (what: string) => boolean, body:
     return body();
   } finally {
     for (const m of out) m.collider.setEnabled(true);
+    physics.stepWorld();
+  }
+}
+
+/**
+ * **The roof garden's guard**, as the physics world holds it (`Shell.ts`'s
+ * `addRoofGuard`): the one solid up there nobody draws. Found by what the game
+ * calls it, never by where it should be.
+ */
+const roofGuards: Collider[] = [];
+physics.world.forEachCollider((c) => {
+  if (physics.infoOf(c)?.what === ROOF_GUARD_SOLID) roofGuards.push(c);
+});
+if (roofGuards.length === 0) {
+  fail(`the physics world holds no '${ROOF_GUARD_SOLID}' — the roof garden's rampart has nothing over it, and the jump and bounce clauses below have nothing to prove`);
+}
+
+/** `body` with the guard taken out of the world — the control the roof clauses are worthless without. */
+function withoutGuard<T>(body: () => T): T {
+  for (const c of roofGuards) c.setEnabled(false);
+  physics.stepWorld();
+  try {
+    return body();
+  } finally {
+    for (const c of roofGuards) c.setEnabled(true);
     physics.stepWorld();
   }
 }
@@ -1010,7 +1052,33 @@ for (const floor of CASTLE_FLOORS) {
       ];
       const LANES = 9;
       const jumpedOff: string[] = [];
-      aloneWith(floor, (what) => what === 'castle roof battlement', () => {
+      /** Every lane walked, so the control below can jump the very same ones with the guard gone. */
+      const lanes: { start: [number, number]; stepX: number; stepZ: number; outer: number; axis: 'x' | 'z' }[] = [];
+      /**
+       * A lane jumped: from `start`, walking on at `(stepX, stepZ)` a frame and
+       * jumping every third of a second the way a child at a wall does, until
+       * she is **past the rampart's outer face** or has fallen — where her feet
+       * were then, or null if she stayed on the roof.
+       */
+      const jumpAt = (
+        start: readonly [number, number],
+        stepX: number,
+        stepZ: number,
+        axis: 'x' | 'z',
+        outer: number,
+      ): Vector3 | null => {
+        startAt(start[0], start[1]);
+        for (let i = 0; i < 240; i += 1) {
+          walker.step(stepX, stepZ, 1 / 30, { jump: i % 10 === 5 });
+          const f = walker.feet;
+          const out = (axis === 'x' ? f.x - floorX(floor, 0) : f.z - floorZ(floor, 0)) - outer;
+          if (out > 0 || f.y < BUILDING_BASE_Y - 0.5) return f.clone();
+        }
+        return null;
+      };
+      // The rampart is the stone **and the guard over it** (`Shell.ts`'s `addRoofGuard`): the
+      // jump below is asked of both together, which is how she meets them.
+      aloneWith(floor, (what) => what === 'castle roof battlement' || what === ROOF_GUARD_SOLID, () => {
         for (const face of faces) {
           const inner = face.outer - ROOF_PARAPET_THICKNESS;
           let walked = 0;
@@ -1066,14 +1134,9 @@ for (const floor of CASTLE_FLOORS) {
             // does. The rampart she can see must hold her *on the roof*: past
             // its outer face is 18 m of curtain wall and then nothing at all —
             // the roof garden is a space of its own, with no ground under it.
-            startAt(...at(inner - 6));
-            let over: Vector3 | null = null;
-            for (let i = 0; i < 240 && !over; i += 1) {
-              walker.step(stepX, stepZ, 1 / 30, { jump: i % 10 === 5 });
-              const f = walker.feet;
-              const out = (face.axis === 'x' ? f.x - floorX(floor, 0) : f.z - floorZ(floor, 0)) - face.outer;
-              if (out > 0 || f.y < BUILDING_BASE_Y - 0.5) over = f.clone();
-            }
+            const start = at(inner - 6);
+            lanes.push({ start, stepX, stepZ, outer: face.outer, axis: face.axis });
+            const over = jumpAt(start, stepX, stepZ, face.axis, face.outer);
             if (over) {
               jumpedOff.push(
                 `+${face.axis} ${across.toFixed(1)} m along, feet ${(over.y - BUILDING_BASE_Y).toFixed(2)} m up`,
@@ -1088,16 +1151,143 @@ for (const floor of CASTLE_FLOORS) {
               `${doorway > 0 ? ` (${doorway} through the slide's doorway left out)` : ''}.\n`,
           );
         }
+        // **The control: the jump instrument can say yes.** The same lanes, the
+        // same jumps, with the guard taken out. A jump that stays on the roof
+        // proves nothing unless this same jump, one wall lighter, leaves it —
+        // and "the lanes all stayed" is exactly what a start that never gets
+        // going, or a jump that never leaves the ground, would also say.
+        const wentOverWithout = withoutGuard(
+          () => lanes.filter((lane) => jumpAt(lane.start, lane.stepX, lane.stepZ, lane.axis, lane.outer) !== null).length,
+        );
+        process.stderr.write(
+          `check:benches — roof garden rampart, jumping: ${jumpedOff.length} of ${lanes.length} lanes go over with the ` +
+            `guard; ${wentOverWithout} of ${lanes.length} with the guard taken out (the control, which must be above 0).\n`,
+        );
+        if (wentOverWithout === 0) {
+          fail(
+            `the jump control is blind: with the roof garden's guard taken out, none of the ${lanes.length} lanes jumped ` +
+              `at the rampart goes over it, so "none goes over" with the guard in says nothing`,
+          );
+        }
       });
       if (jumpedOff.length > 0) {
         const kerb = ROOF_BATTLEMENT_TOP - CASTLE_MERLON_HEIGHT;
         fail(
           `a child jumping at the roof garden's rampart went over it and off the castle on ` +
-            `${jumpedOff.length} of the lanes walked (first: ${jumpedOff[0]}). The kerb is ` +
+            `${jumpedOff.length} of the lanes walked (first: ${jumpedOff[0]}), guard and all. The kerb is ` +
             `${kerb.toFixed(2)} m, under her step; from it a jump puts her feet ` +
             `${(kerb + (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY)).toFixed(2)} m up, over the ` +
-            `merlons' ${ROOF_BATTLEMENT_TOP.toFixed(2)} m tops — and there is no ground under the roof garden`,
+            `merlons' ${ROOF_BATTLEMENT_TOP.toFixed(2)} m tops — and there is no ground under the roof garden. ` +
+            `The wall over them (\`Shell.ts\`'s \`addRoofGuard\`, ${ROOF_GUARD_TOP.toFixed(2)} m over the floor) is what ` +
+            `holds her; it has gone, shrunk, or stopped where she jumps`,
         );
+      }
+
+      // **A bounce is a jump with a run-up** (Jim, 9 Dec 2026: the guard has to
+      // hold her from *any* take-off on the roof, not only the kerb).
+      //
+      // The trampoline throws her at up to `TRAMPOLINE_MAX_LAUNCH` — 17 m/s, an
+      // 8.5 m rise — and she steers in the air at a sprint. Measured unguarded,
+      // from the pad on seed 5: a 13 m/s bounce crossed the +X, +Z and −X rims
+      // at 1.5–1.9 m up (the merlons' tops are 1.60) and a 17 m/s one crossed
+      // +X at 7.2 m, both into nothing. It is what makes the guard as tall as it
+      // is (`ROOF_GUARD_TOP`), so it is asked here: from the pad, at each launch
+      // the pad gives, sprinting at sixteen bearings, with the rampart and its
+      // guard alone on the roof.
+      //
+      // **Two ways off the roof are doors, not stone**, and are counted rather
+      // than failed: the slide's gap in the +Z run, and the lift's in the −X
+      // run. They are open to her *on foot* too — walked out of the slide's gap
+      // she falls 127 m — and it is the slide's start and the lift's door, not
+      // the rampart, that own them.
+      {
+        const outerX = faces[0]!.outer;
+        const outerZ = faces[1]!.outer;
+        const padX = floorX(floor, TRAMPOLINE_X);
+        const padZ = floorZ(floor, TRAMPOLINE_Z);
+        const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
+        const launches = [
+          TRAMPOLINE_MIN_LAUNCH,
+          (TRAMPOLINE_MIN_LAUNCH + TRAMPOLINE_MAX_LAUNCH) / 2,
+          TRAMPOLINE_MAX_LAUNCH,
+        ];
+        const BEARINGS = 16;
+        const FRAME = 1 / 60;
+        interface Exit {
+          readonly launch: number;
+          readonly bearing: number;
+          readonly up: number;
+          readonly door: string | null;
+        }
+        /** Every launch at every bearing from the pad, and the ones that left the roof. */
+        const flyFromPad = (): { flights: number; exits: Exit[]; barePad: number } => {
+          const exits: Exit[] = [];
+          let flights = 0;
+          let barePad = 0;
+          for (const launch of launches) {
+            for (let b = 0; b < BEARINGS; b += 1) {
+              const bearing = (b / BEARINGS) * 360;
+              const dirX = Math.sin((bearing * Math.PI) / 180);
+              const dirZ = Math.cos((bearing * Math.PI) / 180);
+              walker.stand(padX, BUILDING_BASE_Y + 0.6, padZ);
+              // On the pad: a flight that starts on the floor beside it is not the pad's.
+              if (Math.abs(walker.feet.y - (BUILDING_BASE_Y + 0.32)) > 0.15) {
+                barePad += 1;
+                continue;
+              }
+              flights += 1;
+              walker.body.vUp = launch;
+              for (let i = 0; i < 300; i += 1) {
+                walker.step(dirX * sprint * FRAME, dirZ * sprint * FRAME, FRAME);
+                const f = walker.feet;
+                const lx = f.x - floorX(floor, 0);
+                const lz = f.z - floorZ(floor, 0);
+                if (Math.abs(lx) > outerX || Math.abs(lz) > outerZ || f.y < BUILDING_BASE_Y - 0.5) {
+                  let door: string | null = null;
+                  if (lz > outerZ && ROOF_SLIDE_GAPS.some(([start, end]) => lx > start && lx < end)) door = "the slide's doorway";
+                  if (lx < -outerX && lz > LIFT_DOOR_MIN_Z && lz < LIFT_DOOR_MAX_Z) door = "the lift's doorway";
+                  exits.push({ launch, bearing, up: f.y - BUILDING_BASE_Y, door });
+                  break;
+                }
+                if (i > 5 && walker.body.grounded) break;
+              }
+            }
+          }
+          return { flights, exits, barePad };
+        };
+        const guarded = aloneWith(
+          floor,
+          (what) => what === 'castle roof battlement' || what === ROOF_GUARD_SOLID || what.startsWith('trampoline'),
+          () => ({ held: flyFromPad(), bare: withoutGuard(flyFromPad) }),
+        );
+        const over = guarded.held.exits.filter((e) => e.door === null);
+        const bareOver = guarded.bare.exits.filter((e) => e.door === null);
+        const doors = guarded.held.exits.length - over.length;
+        process.stderr.write(
+          `check:benches — roof garden bounce: ${guarded.held.flights} flights from the trampoline (${launches
+            .map((l) => `${l} m/s`)
+            .join(', ')}, sprinting at ${BEARINGS} bearings); ${over.length} left the roof over the rampart` +
+            `${doors > 0 ? `, ${doors} through a doorway (the slide's and the lift's are open to her on foot too)` : ''}. ` +
+            `Control, guard taken out: ${bareOver.length} of ${guarded.bare.flights} left over the rampart (must be above 0).\n`,
+        );
+        if (guarded.held.flights === 0 || guarded.bare.flights === 0) {
+          fail(`the bounce clause launched ${guarded.held.flights} flights with the guard and ${guarded.bare.flights} without — no body stood on the trampoline's pad to launch from (${guarded.held.barePad} starts were beside it)`);
+        }
+        if (bareOver.length === 0) {
+          fail(
+            `the bounce control is blind: with the roof garden's guard taken out, none of ${guarded.bare.flights} ` +
+              `trampoline flights leaves the roof, so "none leaves" with the guard in says nothing`,
+          );
+        }
+        if (over.length > 0) {
+          const first = over[0]!;
+          fail(
+            `${over.length} of ${guarded.held.flights} trampoline flights left the roof garden over its rampart with the guard in ` +
+              `(first: a ${first.launch} m/s bounce at bearing ${first.bearing}°, ${first.up.toFixed(2)} m over the floor as it crossed). ` +
+              `The guard stands ${ROOF_GUARD_TOP.toFixed(2)} m over the floor; the trampoline throws her ` +
+              `${(TRAMPOLINE_MAX_LAUNCH * TRAMPOLINE_MAX_LAUNCH / (2 * GRAVITY)).toFixed(2)} m up`,
+          );
+        }
       }
     }
   }

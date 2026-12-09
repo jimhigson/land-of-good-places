@@ -139,6 +139,7 @@ function walk(course: Course, fps: number, speed: number, down: boolean): { ok: 
     if (x > 0.3 && x < course.run - 0.3) worstOver = Math.max(worstOver, body.feet.y - under);
     if ((down && x > goal) || (!down && x < goal)) break;
   }
+  // flat-ok: the lab's own flat staircase and ramp (`course`), where up is +Y and the floor is at y = 0
   const arrived = down ? body.feet.x > goal - 0.05 && body.feet.y < 0.05 : body.feet.x < goal + 0.05 && body.feet.y > course.top - 0.05;
   physics.dispose();
   if (!arrived) return { ok: false, why: `did not get ${down ? 'down' : 'up'} (feet at ${body.feet.x.toFixed(2)}, ${body.feet.y.toFixed(2)})` };

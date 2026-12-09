@@ -378,7 +378,7 @@ export class CharacterBody {
       if (got < want - STEP_SHORT) {
         _walked.copy(this.feet);
         const landed = this.stepUp(_start, _dir, want, up);
-        const further = landed !== null && (this.feet.x - _start.x) * _dir.x + (this.feet.y - _start.y) * _dir.y + (this.feet.z - _start.z) * _dir.z > got + STEP_SHORT;
+        const further = landed !== null && (this.feet.x - _start.x) * _dir.x + (this.feet.y - _start.y) * _dir.y + (this.feet.z - _start.z) * _dir.z > got + STEP_SHORT; // flat-ok: a 3-D displacement dotted with a direction (`got`'s own sum); no height in it
         if (landed && further) {
           stepped = true;
           moved = _moved.subVectors(this.feet, _start);
@@ -561,7 +561,7 @@ export class CharacterBody {
       const reach = this.shape.radius * Math.sin(((rules.maxClimbDeg - STEP_EDGE_LEAN) * Math.PI) / 180);
       const w = hit.witness1;
       let dx = w.x - this.feet.x;
-      let dy = w.y - this.feet.y;
+      let dy = w.y - this.feet.y; // flat-ok: one component of the 3-D vector from her feet to the witness point, whose part along her up is taken off next
       let dz = w.z - this.feet.z;
       const dUp = dx * up.x + dy * up.y + dz * up.z;
       dx -= up.x * dUp;

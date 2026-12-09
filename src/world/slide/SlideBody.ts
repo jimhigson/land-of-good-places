@@ -314,8 +314,8 @@ export class SlideBody {
     const inverse = her.clone().invert();
     const m = middle.body.translation();
     const p = piece.body.translation();
-    const inMiddle = _v.set(at.x - m.x, at.y - m.y, at.z - m.z).applyQuaternion(inverse).clone();
-    const inPiece = new Vector3(at.x - p.x, at.y - p.y, at.z - p.z).applyQuaternion(inverse);
+    const inMiddle = _v.set(at.x - m.x, at.y - m.y, at.z - m.z).applyQuaternion(inverse).clone(); // flat-ok: a 3-D offset from one body to the joint, turned into her own frame; no height in it
+    const inPiece = new Vector3(at.x - p.x, at.y - p.y, at.z - p.z).applyQuaternion(inverse); // flat-ok: as `inMiddle` above
     const joint = this.physics.world.createImpulseJoint(R.JointData.spherical(inMiddle, inPiece), middle.body, piece.body, true);
     joint.setContactsEnabled(false);
     // **Springing back to straight**, about all three of its turns. Asked of
@@ -362,7 +362,7 @@ export class SlideBody {
     // how fast she is turning, steered back.
     const r = this.middle.body.rotation();
     _q.set(r.x, r.y, r.z, r.w);
-    _back.set(0, 1, 0).applyQuaternion(_q);
+    _back.set(0, 1, 0).applyQuaternion(_q); // flat-ok: her body's own +Y (its back's normal) turned by its own rotation, an object-local axis
     _feet.set(0, 0, 1).applyQuaternion(_q);
     _down.copy(frame.tangent).addScaledVector(_back, -frame.tangent.dot(_back)).normalize();
     const turned = Math.atan2(_cross.crossVectors(_down, _feet).dot(_back), _down.dot(_feet));
