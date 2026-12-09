@@ -379,7 +379,32 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
           `is not inside the building's ${building.boundingRadius} m bounding circle — the doorway march has no start`,
       );
     }
-    const doorReach = marchTo(standX, standZ, standX + outX * approach, standZ + outZ * approach);
+    // **Where on that line she can stand to set off**: the outermost point, a
+    // quarter metre at a time, never nearer the door than a metre past its chip
+    // on the steps. On seed 2 (restart 4) the ginormous slide crossed the door's
+    // line 1.3 m up from 8.7 m out to past the bounding circle, so the march's
+    // first footing had no room for her, the march threw, and the throw — read
+    // as a broken instrument — stopped the whole build:parks run. Nowhere to
+    // stand on the castle's own approach is this park's fault, not the
+    // instrument's: it is reported below as one, and a restart can clear it.
+    const nearestStart = outLen + 1;
+    const startOnLine = (baseX: number, baseZ: number): { x: number; z: number; out: number } | null => {
+      for (let out = approach; out >= nearestStart; out -= 0.25) {
+        const x = baseX + outX * out;
+        const z = baseZ + outZ * out;
+        if (floorAt(x, z) !== null) return { x, z, out };
+      }
+      return null;
+    };
+    const doorStart = startOnLine(standX, standZ);
+    if (!doorStart) {
+      decisions.push(
+        `nowhere on the castle's own ground in front of its door can a child stand: the door's line from ` +
+          `${approach.toFixed(2)} m out (the building's bounding circle) to ${nearestStart.toFixed(2)} m out has ` +
+          `no floor with room for her over it`,
+      );
+    }
+    const doorReach = doorStart ? marchTo(standX, standZ, doorStart.x, doorStart.z) : Infinity;
     // The control aims at the same depth, 7 m along the facade — solid wall.
     // It must be at the door's own depth: offsetting along the outward normal
     // too puts the target clear of the wall plane, and the probe's correct stop
@@ -394,26 +419,31 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
     // 7 m to the right had no floor a body could be let down onto, so the
     // control voided and stopped the solve. The wall is as solid a metre over,
     // and if it were not, the march would reach its target and void below.
+    // Its start is found the same way as the door's own, inward along its line.
     let wallReach: number | null = null;
     let wallSide = 0;
+    let wallFrom = 0;
     for (const side of [7, -7, 6, -6, 8, -8]) {
       const sideX = standX - outZ * side;
       const sideZ = standZ + outX * side;
-      if (floorAt(sideX + outX * approach, sideZ + outZ * approach) === null) continue;
-      wallReach = marchTo(sideX, sideZ, sideX + outX * approach, sideZ + outZ * approach);
+      const start = startOnLine(sideX, sideZ);
+      if (!start) continue;
+      wallReach = marchTo(sideX, sideZ, start.x, start.z);
       wallSide = side;
+      wallFrom = start.out;
       break;
     }
     said.push(
-      `CONTROL doorway: solid facade ${wallSide.toFixed(0)} m along stops ` +
+      `CONTROL doorway: solid facade ${wallSide.toFixed(0)} m along, marched from ${wallFrom.toFixed(2)} m out, stops ` +
         `${wallReach === null ? '(no floor to start on either side)' : `${wallReach.toFixed(2)} m`} short; the door ` +
         `itself lets a child to ${doorReach.toFixed(2)} m of her stand spot, marched ` +
-        `${approach.toFixed(2)} m in from the building's ${building.boundingRadius} m bounding circle`,
+        `${doorStart ? `${doorStart.out.toFixed(2)} m` : '(nowhere to start)'} in (the building's ` +
+        `${building.boundingRadius} m bounding circle is ${approach.toFixed(2)} m out)`,
     );
     if (wallReach === null) {
       voids.push(
-        'the control march at solid facade has no floor to start on 6, 7 or 8 m either side of the door — the ' +
-          'doorway result cannot be trusted',
+        `the control march at solid facade has no floor to start on 6, 7 or 8 m either side of the door, ` +
+          `anywhere from ${approach.toFixed(2)} to ${nearestStart.toFixed(2)} m out — the doorway result cannot be trusted`,
       );
     } else if (wallReach < 0.5) {
       voids.push(
@@ -421,7 +451,7 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
           'doorway result cannot be trusted',
       );
     }
-    if (doorReach > PLAYER_RADIUS) {
+    if (doorStart && doorReach > PLAYER_RADIUS) {
       decisions.push(
         `the castle's front door is not reachable: a player-sized body stopped ` +
           `${doorReach.toFixed(2)} m short of where she is invited to stand`,
