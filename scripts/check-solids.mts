@@ -750,7 +750,10 @@ if (inPart('core')) {
   }
   // The instrument can say yes and can say no, on a world built for it.
   const test = new CollisionWorld();
-  layTerrainGround(test, -10, 30, -8, 8, 0.5);
+  // Run-ups of 11 m to each block: her jump no longer steps up mid-air (5c32515a), so a 1.0 m
+  // block is landed on only from a sprint at it — from 3.4 m short, as this control stood her
+  // before, she had no speed at the take-off and the instrument said "NOT" to a block she lands on.
+  layTerrainGround(test, -22, 30, -8, 8, 0.5);
   const block = (x: number, height: number): Collider => {
     const floor = terrainHeight(x, 0);
     const up = upFor(x, floor, 0, new Vector3());
@@ -759,12 +762,12 @@ if (inPart('core')) {
     return test.physics.addStatic(R.ColliderDesc.cuboid(0.6, height / 2 + 0.1, 0.6).setTranslation(mid.x, mid.y, mid.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }), 'control block');
   };
   const low = block(0, 1.0);
-  // Beyond her reach: her jump's apex and her step on top of it, mid-air (measured: a 2.0 m block she lands on, 2.2 m not).
+  // Beyond her reach: her running jump lands on a top up to 1.7 m (scripts/physics/jump-reach.mts, 9 Dec), so 2.4 m is well out of it.
   const high = block(20, 2.4);
   test.physics.stepWorld();
-  const testGirl = new Girl(test, -4, 0);
-  const lowOn = landsOn(testGirl, low, { x: -4, y: terrainHeight(-4, 0), z: 0 });
-  const highOn = landsOn(testGirl, high, { x: 16, y: terrainHeight(16, 0), z: 0 });
+  const testGirl = new Girl(test, -12, 0);
+  const lowOn = landsOn(testGirl, low, { x: -12, y: terrainHeight(-12, 0), z: 0 });
+  const highOn = landsOn(testGirl, high, { x: 8, y: terrainHeight(8, 0), z: 0 });
   say(lowOn !== null, `CONTROL: a 1.0 m block is landed on${lowOn ? ` (at y ${f2(lowOn.y)})` : ' — NOT, so this instrument cannot say yes'}`);
   say(highOn === null, `CONTROL: a 2.4 m block is not${highOn ? ` — she stood on it at y ${f2(highOn.y)}, so this instrument cannot say no` : ''}`);
 }
@@ -1118,6 +1121,19 @@ if (spacesInPart.length && !SKIP_CENSUS) {
 // ---------------------------------------------------------------------------
 // 7. The boundary at height
 // ---------------------------------------------------------------------------
+/** Where `feet` stands over the grass, found by dropping along the local up (a few fixed-point steps; up changes slowly). */
+function groundUnder(feet: { readonly x: number; readonly y: number; readonly z: number }): { x: number; z: number } {
+  let x = feet.x;
+  let z = feet.z;
+  for (let i = 0; i < 12; i += 1) {
+    const ground = terrainHeight(x, z);
+    const up = upFor(x, ground, z, new Vector3());
+    const height = (feet.y - ground) / Math.max(0.2, up.y);
+    x = feet.x - up.x * height;
+    z = feet.z - up.z * height;
+  }
+  return { x, z };
+}
 if (inPart('core')) {
   console.log('\n7. THE BOUNDARY AT HEIGHT — her body pushed at the park\'s edge never gets past it, from the grass to ten metres up:');
   if (PROVE === 'no-bounds') {
@@ -1156,7 +1172,14 @@ if (inPart('core')) {
         body.vUp = 0;
         body.move(1 / 30, 0);
       }
-      const gap = GARDEN_PLAY_BOUNDARY.distanceToEdge(body.feet.x, body.feet.z);
+      // Her place on the grass **under her along her own up**, not her x, z: out
+      // here up leans (26 degrees at r = 97 m), and so does the edge's leash —
+      // a 30 m-high wall stood along up — so at 10 m up both sit 4 m further
+      // out in plan. Asked of her raw x, z, a body held *properly* by the wall
+      // read 4 m past the edge: 192 of 256 "got past" it, with the leash
+      // there and every ray hitting it at every lift.
+      const under = groundUnder(body.feet);
+      const gap = GARDEN_PLAY_BOUNDARY.distanceToEdge(under.x, under.z);
       nearest = Math.min(nearest, gap);
       if (gap < PLAYER_RADIUS - 0.05) out.push(`${((a * 180) / Math.PI).toFixed(0)}° at ${lift} m up: her middle ${gap.toFixed(2)} m from the edge, at ${at3(body.feet)}`);
     }
