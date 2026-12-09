@@ -2543,9 +2543,17 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       // ---- **asleep in it, and it fits.**
       if (bed.asleep) petBedReport.naps += 1;
       if (!bed.asleep) {
+        // Where it got to, so the failure says whether it was slow, stuck or lost.
+        const end = trace[trace.length - 1];
+        const start = trace[0];
+        const where =
+          end && start
+            ? ` (it began ${Math.hypot(start.x - goalX, start.z - goalZ).toFixed(2)} m from the bed and ` +
+              `ended ${Math.hypot(end.x - goalX, end.z - goalZ).toFixed(2)} m from it, ${end.phase ?? 'not napping'})`
+            : '';
         problems.push(
           `the ${who}'s own bed in bedroom ${bedIndex} does not have it asleep in it ` +
-            `${NAP_WALK_FRAMES} frames into an ongoing nap — it should have settled by now`,
+            `${NAP_WALK_FRAMES} frames into an ongoing nap — it should have settled by now${where}`,
         );
         continue;
       }
