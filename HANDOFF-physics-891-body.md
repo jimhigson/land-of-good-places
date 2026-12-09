@@ -129,7 +129,16 @@ something cannot walk away, + parade spacing, (3) escaping a 2.0 m pen
   (1.48 m). Instrument: scripts/physics/edge-landing.mts (control first).
 - Clause 13 train: step-off blocked by her own companions on the carriage
   roof (kitten touching, mouse 0.35 m ahead); slot walk-out now 6/6.
-- Final checks running on 83c5b8a4 (scratchpad fin/*.txt).
+- bb4e5960: edge + wall beyond it = wedged (probe 33 garden/corridor/suite
+  slots hung her). Too generous: reptile enclosure rim + hall wall, rock +
+  palm trunk -> 14 enclosures again (1369 places).
+- 76ac22e9: wedged = no way down within 2° of level (straight down, down a
+  face, down the line two contacts meet). Where a way down is open and her
+  fall was refused, she slides down it herself (>= 1 m/s, gaining g*drop).
+  Reptile census back to 635 (5 enclosures). edge-landing has 10°/30° slots.
+- Remaining reptile enclosures (5) and hotel toilet roofs are geometry, not
+  body: see check:solids census lines.
+- Final checks on 76ac22e9: scratchpad fin3/*.txt.
 
 ## Next
 
