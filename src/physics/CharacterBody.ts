@@ -44,7 +44,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
-import { SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -983,7 +983,8 @@ export class CharacterBody {
 
   /**
    * `direction` (unit) with every part of it into what she already touches
-   * — within {@link TOUCHING}, `except` the thing she is being put out of —
+   * — the world's solids within {@link TOUCHING}, not people, and not
+   * `except`, the thing she is being put out of —
    * taken away, and made unit again: false when there is nothing left of it
    * (boxed in, she stays).
    */
@@ -996,6 +997,11 @@ export class CharacterBody {
         this.touchShape,
         (other) => {
           if (other === except || (except && other.handle === except.handle)) return true;
+          // People give way to each other — each is put out of the others by
+          // its own push — so only the world's solids turn her push. Slid off
+          // her pets too, she was boxed in among them and could not walk away
+          // (check:exits: 4 put-downs she walked at most 0.38-1.16 m from).
+          if (other.collisionGroups() === PEOPLE_GROUPS) return true;
           const contact = this.collider.contactCollider(other, TOUCHING);
           if (!contact) return true;
           const n = contact.normal1;
