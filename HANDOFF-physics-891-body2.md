@@ -127,3 +127,58 @@ origin/feat/physics-891 hourly. Seed 5. Logs: session scratchpad `b2/`.
 - check:doorframes exit 0; shove bench 0/2520; solids core hotel+castle same
   8 reds as before (sofa numbers back to original: 4 stopped / 7 two answers,
   arms reverted).
+
+## Round 3 (coordinator: collision regression, then items 1-7)
+- test/collision regression (radialFallBesideLean 120 fps downhill set
+  down 0.0089): standing still she sank into the KCC skin and pushOut kicked
+  her out; fixed in the body with CharacterBody.restOnSkin (ef5eb64c): 48 + 1
+  expected fail. Run `pnpm exec vitest run test/collision` before every push.
+- Item 6 (96b35fe7): companions step aside for anyone whose way they block.
+  CharacterBody.personAhead -> Physics.noteHeldUp (held to < 1/3 of wanted
+  stride by a person met against the walk, cos >= 0.2); ParadeMember.stepAside
+  across the walker's way, 1.2 s, else backpack after 0.4 s. check:library:
+  Juno 13.6 s / Lark 13.8 s / Fenn 11.9 s; red with
+  LIBRARY_CHECK_MUTATE=no-step-aside: Juno NEVER, Lark NEVER (STEP_ASIDE
+  switch in ParadeMember). Parade + NAV REBUILDS probe share one lattice.
+- Item 1 (Next day pets): NOT the backpack catch-up (tried "left behind 3 m
+  for 1 s -> backpack": put pets on the railway/inside things, reverted).
+  NOT random: three runs of one build (b2/exits-r1/r2/r3) give byte-
+  identical failure lines (md5 5bfc27af...); Math.random only drives faces
+  and peeks. The set moves with any code change because pets jam:
+  (a) her line after waking is short (formUpBehind ~1 m off the mattress),
+  so every place past it is the trail's first crumb, on the bed she woke on:
+  all six aim at one point and climb the bed together (bunny stood on the
+  kitten); (b) NAV: her lattice has a node at (-598.75, 0.50, 1375.25) on the
+  suite's lamp-topped bedside table (box x -599.18..-598.62 z 1374.90..1375.40,
+  lamp x -599.09..-598.71) where no body can stand (floorBelow none) - Keeb-
+  Kerb routes over it and is held there for good. Tried and reverted:
+  backpack catch-up when 3 m behind for 1 s (pets onto the railway/inside
+  things); "never walk back along her line" (5 mornings red, worse).
+  EXITS_PETS_TRACE=1 prints routes, contacts and lattice levels.
+- Item 5 (longest frame, 0.99 m at the Reptile House, 584.49,-582.95,
+  heading 135°): check staging. walkOut put her back on her spot for each
+  heading with position.set (< TELEPORT_GAP, so the parade did not call it a
+  teleport) - into the kitten that had followed her over it; pushOut put her
+  out 0.9 m in one frame. Fix: Parade.formUpAroundHer (public, = the
+  teleport catch-up), called by walkOut at each heading once her body is
+  there (walkAway only): longest frame 0.99 -> 0.486 m (b2/exits-formup2).
+  It surfaced two real cases the stale line hid: the park exit (-15.13,
+  -53.99) put down at (-16.36, -55.04) walks only 1.48 m (her line formed up
+  round her in a cramped spot), and the library cushion-3 "Sit down": Little
+  Kitten came back out inside something at (-593.81, 0.33, -608.07) (also
+  seen with the backpack catch-up: a putDownIfRoom hole). Next day 4 -> 7
+  (chaotic, see item 1).
+  check:exits now names the longest frame's heading/moment/from/to/round her.
+  EXITS_TRACE=x,z[,k] now prints every frame of that walk, as its doc said.
+- Item 2 (train), check:solids-park SOLIDS_SKIP_CENSUS=1 + scratch
+  STEPOFF_TRACE (uncommitted): carriage 1 at 1.86 now steps off fine.
+  Carriage 1 at 1.02: she does not move at all; first frames her controller
+  meets Little Bunny (stood 0.58 m higher, on the engine end) head-on, then
+  only "train carriage" with normal (-0.40, 0.83, 0.38) - a chamfered rim
+  face 48 deg from her up on the sphere (climb limit 50): stopped dead.
+  A plain thin rim 0.1-0.3 m with a drop beyond is stepped over at every
+  thickness/clock (scripts/zz/rim-step.mts). Carriage 2 at 1.34: same rim
+  face (n 0.35, 0.94, 0.02), 0.5 m then stopped. "jumping on it": every
+  carriage top passes now (carriage-2 count fixed); red only because no
+  engine top qualifies ("NOTHING ON THE ENGINE ASKED", unchanged since
+  before). "walking into it moving": it never came by moving (NOTHING ASKED).

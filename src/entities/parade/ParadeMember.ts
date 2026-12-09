@@ -13,8 +13,7 @@ import type { CompanionSeat } from '../Player';
 import { RIDE_RECLINE } from '../ridePose';
 import { faceOnGround } from '../../world/up';
 import { CrowdBody } from '../npc/crowdBody';
-import { PLAYER_RADIUS } from '../../core/constants';
-import type { BodyShape, Physics } from '../../physics/Physics';
+import type { BodyShape, HeldUp, Physics } from '../../physics/Physics';
 
 /**
  * One cute thing walking behind you.
@@ -61,12 +60,22 @@ const HOP_SECONDS = 0.44;
 const POP_SECONDS = 0.34;
 /** How often a companion waiting in her backpack for room asks again, seconds. */
 const ROOM_ASK_SECONDS = 0.25;
-/** How long a companion in front of her may hold her up before it hops into her backpack, seconds. */
-const IN_HER_WAY_SECONDS = 0.3;
-/** How long one that gave way to her stays in her backpack before it asks for room, seconds. */
+/** How long a companion that stepped aside keeps out of the way after the walker it held up was last held, seconds. */
+const ASIDE_SECONDS = 1.2;
+/** The most a spot to step aside to may be above or below its own feet, metres: the same floor, a slope, never a drop or a seat. */
+const ASIDE_STEP = 0.3;
+/**
+ * The crowd rule's one switch, for a check to turn it off and watch the
+ * story go red (`LIBRARY_CHECK_MUTATE=no-step-aside`): a companion never
+ * steps aside, as before #891. Never turned off in the game.
+ */
+export const STEP_ASIDE = { enabled: true };
+/** How far clear of a held-up walker's way it steps, past both their widths, metres. */
+const ASIDE_SLACK = 0.15;
+/** In someone's way with nowhere to step aside to for this long, it hops into her backpack, seconds. */
+const NO_ROOM_SECONDS = 0.4;
+/** How long one that hopped into her backpack to make way stays there before it asks for room, seconds. */
 const GAVE_WAY_SECONDS = 1;
-/** How near her body, past touching, a companion counts as what holds her up, metres. */
-const IN_HER_WAY_SLACK = 0.12;
 
 /** Seconds a joyful face is held before going back to neutral. */
 const JOY_SECONDS = 1.1;
@@ -237,8 +246,11 @@ export class ParadeMember {
    */
   private waitingForRoom = false;
   private roomAskIn = 0;
-  /** How long it has been in front of her while she is held up, seconds ({@link giveWayTo}). */
-  private inHerWayFor = 0;
+  /** Where it stands aside to, and for how much longer ({@link stepAside}). */
+  private readonly aside = new Vector3();
+  private asideFor = 0;
+  /** How long it has been in someone's way with nowhere to step aside to, seconds. */
+  private noRoomFor = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -643,41 +655,75 @@ export class ParadeMember {
   }
 
   /**
-   * **Hops into her backpack when it is what holds her up** (#891). Her
-   * companions are solid, to her as to everyone; in a corner her line formed
-   * up round her (a railway fence, a grotto's rocks, the hotel tower's foot)
-   * left her walled in by her own pets, every way she pushed — check:exits put
-   * her down in nine such places on seed 5 and she got 0.16-1.20 m from them.
-   * So a companion touching her, in front of where she is trying to walk,
-   * while she is getting less than a third of that walk, gives way after
-   * {@link IN_HER_WAY_SECONDS}: into her backpack, the way it rides with her,
-   * and out again {@link GAVE_WAY_SECONDS} later wherever its place in the
-   * line has room. In the open she slides round a pet and is never held, so
-   * this is only ever a corner.
+   * **Steps aside for anyone whose way it is in** (#891) — her, a child of
+   * the crowd, another companion: the one rule every walker gets. Her
+   * companions are solid; standing in a library's aisle they held two
+   * children off their cushions for good (check:library), and in a corner
+   * formed up round her they walled her in (check:exits). So a walker whose
+   * walk it took head-on this frame (`Physics.heldUpBy`) has it step off that
+   * walker's way, to the side it is already on, clear of both their widths,
+   * and keep there {@link ASIDE_SECONDS} after it was last in the way. With
+   * no room either side it hops into her backpack after
+   * {@link NO_ROOM_SECONDS}, and out again where its place has room.
    *
-   * `(x, z)` her feet, `(wantX, wantZ)` her walk (m/s), `made` the metres she
-   * got this frame.
+   * Called after its place in the line is aimed: while it stands aside, that
+   * is where it aims instead.
    */
-  giveWayTo(x: number, z: number, wantX: number, wantZ: number, made: number, dt: number): void {
+  stepAside(dt: number, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null = null): void {
     const body = this.body;
-    const want = Math.hypot(wantX, wantZ);
-    const heldUp = dt > 0 && want > 0.5 && made < want * dt * (1 / 3);
-    if (!heldUp || !body?.enabled || this.waitingForRoom || this.flying || this.leaving || this.riding || this.bedSpot || this.tablePlace) {
-      this.inHerWayFor = 0;
+    if (!STEP_ASIDE.enabled || !body?.enabled || !this.placedYet || this.waitingForRoom || this.flying || this.leaving || this.riding) {
+      this.asideFor = 0;
+      this.noRoomFor = 0;
       return;
     }
-    const dx = body.feet.x - x;
-    const dz = body.feet.z - z;
-    const reach = PLAYER_RADIUS + body.body.shape.radius + IN_HER_WAY_SLACK;
-    if (dx * dx + dz * dz > reach * reach || dx * wantX + dz * wantZ <= 0) {
-      this.inHerWayFor = 0;
-      return;
+    const walker = body.physics.heldUpBy(body.body.collider);
+    if (walker) {
+      if (this.findAside(body, walker, 1, keepOff) || this.findAside(body, walker, -1, keepOff)) {
+        this.asideFor = ASIDE_SECONDS;
+        this.noRoomFor = 0;
+      } else {
+        this.noRoomFor += dt;
+        if (this.noRoomFor >= NO_ROOM_SECONDS) {
+          this.noRoomFor = 0;
+          this.asideFor = 0;
+          this.waitForRoom();
+          this.roomAskIn = GAVE_WAY_SECONDS;
+          return;
+        }
+      }
     }
-    this.inHerWayFor += dt;
-    if (this.inHerWayFor < IN_HER_WAY_SECONDS) return;
-    this.inHerWayFor = 0;
-    this.waitForRoom();
-    this.roomAskIn = GAVE_WAY_SECONDS;
+    if (this.asideFor <= 0) return;
+    this.asideFor -= dt;
+    this.target.copy(this.aside);
+  }
+
+  /**
+   * A spot off `walker`'s way on `preferred`'s side of it (+1 the side it is
+   * on, −1 the other) where its body stands clear: into {@link aside}.
+   */
+  private findAside(body: CrowdBody, walker: HeldUp, preferred: 1 | -1, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null): boolean {
+    const me = body.feet;
+    const rx = me.x - walker.x;
+    const rz = me.z - walker.z;
+    // Across her way, in plan: (−dirZ, dirX).
+    const flat = Math.hypot(walker.dirX, walker.dirZ) || 1;
+    const dx = walker.dirX / flat;
+    const dz = walker.dirZ / flat;
+    const lateral = -rx * dz + rz * dx;
+    const side = (lateral >= 0 ? 1 : -1) * preferred;
+    const clear = walker.radius + body.body.shape.radius + ASIDE_SLACK;
+    const ahead = Math.max(0, rx * dx + rz * dz);
+    const x = walker.x + dx * ahead - dz * side * clear;
+    const z = walker.z + dz * ahead + dx * side * clear;
+    // On its own floor (never off an edge or up onto the furniture), off
+    // anywhere her line may not stand (the railway: `Parade.keepOff`), and
+    // clear of every solid.
+    const feet = body.body.floorBelow(x, me.y + ASIDE_STEP, z, 2 * ASIDE_STEP);
+    if (!feet || Math.abs(feet.y - me.y) > ASIDE_STEP) return false;
+    if (keepOff?.(feet.x, feet.y, feet.z, body.body.shape.radius)) return false;
+    if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
+    this.aside.set(feet.x, feet.y, feet.z);
+    return true;
   }
 
   /**
