@@ -1653,10 +1653,15 @@ export const SUITE_DOOR_WIDTH = 2.4;
 // Bedroom1's and bedroom3's spots shifted 3.8 m with their bedrooms when
 // `SUITE.halfX` grew for issue #274 (see the comment there); bedroom2's is
 // untouched, since bedroom2 grew symmetrically about its own centre.
+// z is -4.85, it was -5.2 (9 Dec 2026, #891): behind a bed's head, between it and the north wall, her body fitted
+// in a lane 0.26 m wider than she is — walkable, but narrower than the router's 0.5 m cells, so the router saw
+// five isolated standable cells and no way to them (`check:hotel` probe 31, suite: "a child tapping there is
+// ignored"). At 1.85 m (0.6 m of slack) the lane is a lane to the router too. (Not narrower: a gap between
+// her body and her body + 2 skins HANGS her, as the ocean bathroom's strip did.)
 export const SUITE_BED_SPOTS: readonly (readonly [number, number])[] = [
-  [-10.7, -5.2],
-  [-0.4, -5.2],
-  [11.0, -5.2],
+  [-10.7, -4.85],
+  [-0.4, -4.85],
+  [11.0, -4.85],
 ];
 
 /**
@@ -1675,7 +1680,7 @@ export const MIDDLE_BEDROOM_INDEX = 1;
 
 /** Where the bedside tables stand — beside each bed, same reasoning as above. */
 export const SUITE_BEDSIDE_X: readonly number[] = [-9.2, 1.1, 12.5];
-export const SUITE_BEDSIDE_Z = -5.2;
+export const SUITE_BEDSIDE_Z = -4.85;
 
 /**
  * A human bed's own footprint half-extents — `Hotel.dressSuite`'s
