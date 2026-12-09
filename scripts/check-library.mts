@@ -5530,6 +5530,17 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
     if (phaseAt.dispersing !== undefined && phase === 'idle' && kids.every((kid, i) => !Number.isNaN(offCushionAt[i]!) || kid.driver.mode === 'stroll')) break;
   }
   if (blocked !== null) unblock(blocked);
+  // #891: owl, children and pets are people (moving bodies), and the lattices see only the still world — so a story changes no
+  // still collider and asks nothing of them: 0 patches through it is RIGHT, and it is no longer a story that exercises patching.
+  // The patch machinery is still proved here, on a change of our own making: a still disc dropped in the middle of the room and taken
+  // out again, each asked of both lattices (each patch proved against a whole rebuild laid beside it).
+  const storyPatched = NAV_GRID_BUILDS.patched - navBefore.patched;
+  {
+    const disc = blockDisc(OX, OZ, 0.9, 'nav probe disc');
+    navAsk();
+    unblock(disc);
+    navAsk();
+  }
   {
     const full = NAV_GRID_BUILDS.full - navBefore.full;
     const patched = NAV_GRID_BUILDS.patched - navBefore.patched;
@@ -5546,8 +5557,8 @@ console.log('\nSTORY — the owl calls, flies to the big chair, the children sit
     NAV_GRID_BUILDS.reachScale = 1;
     say(
       full === 0 && patched > 0,
-      `NAV REBUILDS: through the whole story (${t.toFixed(1)} s, the owl's flights and landings included) ${full} lattice(s) were rebuilt whole and ${patched} ` +
-        `brought up to date by patching ${cells} cell(s) — must be 0 whole and at least 1 patch` +
+      `NAV REBUILDS: through the whole story (${t.toFixed(1)} s, the owl's flights and landings included: ${storyPatched} patch(es) of its own — people change no still collider) and a still disc dropped in and taken out again, ` +
+        `${full} lattice(s) were rebuilt whole and ${patched} brought up to date by patching ${cells} cell(s) — must be 0 whole and at least 1 patch` +
         (patched === 0 ? ' (NO PATCH RAN: this clause asserts nothing about patching)' : ''),
     );
     say(
