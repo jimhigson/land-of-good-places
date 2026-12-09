@@ -826,6 +826,23 @@ interface TopStand {
 }
 const allTops: TopStand[] = [];
 const censuses: { run: SpaceRun; result: Census }[] = [];
+/**
+ * **The drawn scene clause 2 measures against, indexed before the census
+ * walks her anywhere.** The census walks her through every space as the game
+ * does, and the game draws only where she is: the castle one floor at a time,
+ * so by its end only the last space's things were drawn, and 1176 of 1559
+ * tops she stood on in the castle and the hotel read "nothing drawn under
+ * her" — crates, benches, the banquet, sofas — every one drawn, measured in a
+ * fresh park (9 Dec, seed 5: 0 of 182 prop tops in the castle's floors and
+ * the hotel with nothing drawn). As built, every space is drawn as it is when
+ * she is in it; the spaces are hundreds of metres apart, so one cannot stand
+ * under another. `SOLIDS_DRAWN=after-census` indexes it afterwards, as
+ * before (red).
+ */
+const DRAWN_AFTER_CENSUS = process.env['SOLIDS_DRAWN'] === 'after-census';
+if (DRAWN_AFTER_CENSUS) process.stderr.write('check:solids clause 2: SOLIDS_DRAWN=after-census — the drawn scene indexed after the census, as before 9 Dec\n');
+const drawnRoots = (): Object3D[] => [world.building.interiorRoot, world.hotel.hotelRoot, world.library.roomRoot, world.reptileHouse.hallRoot];
+const drawnAsBuilt = spacesInPart.length && !SKIP_CENSUS && !DRAWN_AFTER_CENSUS ? indexDrawnTops(park.scene, drawnRoots()) : null;
 if (PROVE === 'soft-block' || PROVE === 'trap') note(`proof ${PROVE} is in ${theMall.name}: run it with --part=core`);
 if (SKIP_CENSUS) {
   note('clause 4 (the census) SKIPPED by SOLIDS_SKIP_CENSUS=1 — this run says nothing about what she can reach');
@@ -1028,9 +1045,9 @@ if (SKIP_CENSUS) {
 // ---------------------------------------------------------------------------
 if (spacesInPart.length && !SKIP_CENSUS) {
   console.log('\n2. DRAWN TOPS — where she stands on a solid, its drawn top is under her feet:');
-  // Every building's inside is hidden while she is in the park; the census
-  // stood her in each, so each is measured as drawn while she is there.
-  const drawn = indexDrawnTops(park.scene, [world.building.interiorRoot, world.hotel.hotelRoot, world.library.roomRoot, world.reptileHouse.hallRoot]);
+  // Every building's inside is hidden while she is in the park; each is
+  // measured as drawn while she is there (`drawnAsBuilt`).
+  const drawn = drawnAsBuilt ?? indexDrawnTops(park.scene, drawnRoots());
   /** Her feet: two feet a stance apart, and half a foot beyond that. The drawn top under her is the one nearest her feet within that. */
   const FEET = 0.14 + FOOT_HALF_WIDTH;
   /** Leaves are not what she stands on (the planters ruling). */
