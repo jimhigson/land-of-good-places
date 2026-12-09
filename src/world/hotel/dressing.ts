@@ -25,7 +25,6 @@ import { ART } from '../../art/style/artPalette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { BED_MATTRESS_TOP } from '../../art/models/hotelAssets';
-import { BUILDING_STEP_UP } from '../../core/constants';
 import { BEDSIDE_TABLE_HALF_X, BEDSIDE_TABLE_HALF_Z } from './layout';
 
 
@@ -286,17 +285,10 @@ const SOFA_BACK_DEPTH = 0.26;
 const SOFA_BACK_HEIGHT = 0.62;
 const SOFA_BACK_Y = 0.61;
 const SOFA_BACK_Z = -0.35;
-/**
- * The arms: how wide, and their top — **a step she takes, not a wall**: 5 cm
- * under her step. At 0.64 m they were 2 cm over it, and walking at a sofa
- * beside an arm she was stood up on it on some frame clocks and stopped dead
- * on others (check:solids clause 9, the lobby's sofas: 4 faces stopped her, 7
- * gave two answers). From the plinth's top up.
- */
+/** The arms: how wide, how tall, and where their middle stands. */
 const SOFA_ARM_WIDTH = 0.26;
-const SOFA_ARM_TOP = BUILDING_STEP_UP - 0.05;
-const SOFA_ARM_HEIGHT = SOFA_ARM_TOP - 0.3;
-const SOFA_ARM_Y = 0.3 + SOFA_ARM_HEIGHT / 2;
+const SOFA_ARM_HEIGHT = 0.34;
+const SOFA_ARM_Y = 0.47;
 /** The pillows: a squashed sphere's radius and squash, how far in from each end, where. */
 const SOFA_PILLOW_RADIUS = 0.22;
 const SOFA_PILLOW_SQUASH = { x: 1.15, y: 0.72, z: 0.5 } as const;
