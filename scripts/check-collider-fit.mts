@@ -53,8 +53,9 @@
  *
  * ## What it does not measure — said on every run
  *
- * A top with no drawn top near its middle is not measured (the instrument
- * cannot pair it); a solid that begins above her feet (a canopy) has no side
+ * A top she cannot stand on (not level, or narrower than her foot — an edge
+ * she leans on) is not measured as a top; a top with no drawn top near its
+ * middle is not measured (the instrument cannot pair it); a solid that begins above her feet (a canopy) has no side
  * probed; a moving body is measured where the build left it. The coverage
  * line on stderr gives the counts.
  */

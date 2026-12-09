@@ -82,6 +82,7 @@ import { softTopped } from './lib/drawnTops.mts';
 import { boundsOf, isMoving, isPerson } from './physics/lib/physicsSolids.mts';
 import { PARK_EDGE_SOLID } from '../src/world/Garden.ts';
 import type { Collider } from '../src/physics/Physics.ts';
+import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { terrainHeight, upAt } from '../src/world/terrain.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
 
@@ -231,6 +232,8 @@ interface Shape {
   topAt(x: number, z: number): number;
   /** World `y` of its underside over the column: NaN where none. */
   baseAt(x: number, z: number): number;
+  /** The unit normal of its top over the column, pointing up; null where it has none. */
+  topNormalAt(x: number, z: number): [number, number, number] | null;
   /** Points over its plan where it has a top, kept clear of its edge. */
   inside(): [number, number][];
   /** Points on its outline at her ankle, with outward unit plan normals. */
@@ -271,6 +274,15 @@ function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Ve
     const toi = castFrom(x, min.y - 1, z, UP, heightOver + 2);
     return Number.isFinite(toi) ? min.y - 1 + toi : Number.NaN;
   };
+  const topNormalAt = (x: number, z: number): [number, number, number] | null => {
+    const hit = c.castRayAndGetNormal(new R.Ray({ x, y: max.y + 1, z }, DOWN), heightOver + 2, false);
+    if (!hit) return null;
+    const { x: nx, y: ny, z: nz } = hit.normal;
+    const length = Math.hypot(nx, ny, nz) || 1;
+    // A face met from behind (a triangle wound the other way) reads its top: up is up.
+    const sign = ny < 0 ? -1 : 1;
+    return [(sign * nx) / length, (sign * ny) / length, (sign * nz) / length];
+  };
   const clear = (x: number, z: number): boolean =>
     [[0, 0], [INSET, 0], [-INSET, 0], [0, INSET], [0, -INSET]].every(([dx, dz]) => Number.isFinite(topAt(x + dx!, z + dz!)));
   return {
@@ -284,6 +296,7 @@ function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Ve
     centre: [(min.x + max.x) / 2, (min.z + max.z) / 2],
     topAt,
     baseAt,
+    topNormalAt,
     inside() {
       const out: [number, number][] = [];
       const width = max.x - min.x;
@@ -336,6 +349,30 @@ function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Ve
       return Number.isFinite(toi) ? toi : null;
     },
   };
+}
+
+/**
+ * How wide the level part of a collider's top is round `(x, z)`, metres: the
+ * narrowest, over four directions, of how far its top stays within
+ * {@link LEVEL_TOL} of `top0` either side. A top narrower than her foot is an
+ * edge she leans on, not a surface she stands on (`measuredTop.ts`), so it has
+ * no drawn top to be held against.
+ */
+const LEVEL_TOL = 0.06;
+function levelWidth(shape: Shape, x: number, z: number, top0: number): number {
+  let narrowest = Infinity;
+  for (const a of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
+    let width = 0;
+    for (const sign of [1, -1]) {
+      for (let s = 0.02; s <= 0.3; s += 0.02) {
+        const t = shape.topAt(x + sign * Math.cos(a) * s, z + sign * Math.sin(a) * s);
+        if (!Number.isFinite(t) || Math.abs(t - top0) > LEVEL_TOL) break;
+        width += 0.02;
+      }
+    }
+    narrowest = Math.min(narrowest, width);
+  }
+  return narrowest;
 }
 
 const shapes: Shape[] = [];
@@ -391,7 +428,12 @@ const normalOf = (given: (x: number, z: number) => number, x: number, z: number)
  * Fit a given top (`given`, world `y` over a column) against the drawn one,
  * over `points` inside it. `centre` orders the search for the anchor.
  */
-const fitTop = (points: readonly [number, number][], centre: [number, number], given: (x: number, z: number) => number): TopFit => {
+const fitTop = (
+  points: readonly [number, number][],
+  centre: [number, number],
+  given: (x: number, z: number) => number,
+  normalAt?: (x: number, z: number) => [number, number, number] | null,
+): TopFit => {
   const ordered = [...points].sort((p, q) => Math.hypot(p[0] - centre[0], p[1] - centre[1]) - Math.hypot(q[0] - centre[0], q[1] - centre[1]));
   const far = Math.max(1e-6, Math.hypot(ordered[ordered.length - 1]![0] - centre[0], ordered[ordered.length - 1]![1] - centre[1]));
   let plane: Plane | null = null;
@@ -412,7 +454,7 @@ const fitTop = (points: readonly [number, number][], centre: [number, number], g
     const hit = Number.isFinite(y) ? nearestTop(x - SHIFT, z, y, WINDOW) : null;
     return { anchored: false, centre: hit ? hit.y - y : null, lean: 0, n: 0, beyond: 0, worst: 0, worstAt: [x, z], mesh: hit ? soup.names[hit.mesh]! : '' };
   }
-  const [gx, gy, gz] = normalOf(given, plane.x, plane.z);
+  const [gx, gy, gz] = normalAt?.(plane.x, plane.z) ?? normalOf(given, plane.x, plane.z);
   const lean = Math.acos(Math.min(1, gx * plane.nx + gy * plane.ny + gz * plane.nz)) * DEG;
   let n = 0;
   let beyond = 0;
@@ -489,6 +531,16 @@ for (const shape of shapes) {
   let topAtCentre = shape.topAt(cx, cz);
   if (!Number.isFinite(topAtCentre)) topAtCentre = Math.max(Number.NEGATIVE_INFINITY, ...insidePoints.map(([x, z]) => shape.topAt(x, z)).filter(Number.isFinite));
   const kind = shape.kind || shape.owner;
+  // Her top to stand on: its highest point, level, and wider than her foot.
+  let highest = Number.NEGATIVE_INFINITY;
+  let highestAt: [number, number] = [cx, cz];
+  for (const [x, z] of insidePoints) {
+    const t = shape.topAt(x, z);
+    if (t > highest) { highest = t; highestAt = [x, z]; }
+  }
+  const upFacing = shape.topNormalAt(highestAt[0], highestAt[1]);
+  const standable =
+    Number.isFinite(highest) && upFacing !== null && upFacing[1] >= 0.9 && levelWidth(shape, highestAt[0], highestAt[1], highest) >= 2 * FOOT_HALF_WIDTH - 0.02;
   // flat-ok: a reference height for the ground sampler when the collider has no top over its middle: its world box's floor
   const groundAtCentre = sample(cx, cz, Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : shape.min.y + 0.05);
   // A solid whose underside is clear of the ground at its middle stands overhead (a canopy, a lintel): its sides are not at her feet.
@@ -514,7 +566,7 @@ for (const shape of shapes) {
     sheared: false,
     soft: softTopped(kind),
     height: Number.isFinite(topAtCentre) ? topAtCentre - groundAtCentre : Infinity,
-    top: Number.isFinite(topAtCentre) && insidePoints.length > 0 ? fitTop(insidePoints, [cx, cz], given) : null,
+    top: standable && Number.isFinite(topAtCentre) && insidePoints.length > 0 ? fitTop(insidePoints, [cx, cz], given, TIP === 0 ? (x, z) => shape.topNormalAt(x, z) : undefined) : null,
     side: null,
   };
 
