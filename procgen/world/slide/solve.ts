@@ -1495,15 +1495,37 @@ export interface SlideRefusal {
  * Every other slide search in that solve, and in the restart-0 solves of all
  * sixteen supported seeds, placed within 7.7 M pieces (seed 10, its sixth
  * layout draw); the next largest were 4.5 M and 4.1 M, and most under 0.6 M.
- * The ceiling stands at twice the largest of those, so a slide that is
- * placing in the ordinary way never meets it.
+ * The ceiling stood at twice the largest of those, 16 M.
+ *
+ * **8 M since 10 Dec 2026, because each refusal is paid again.** A search that
+ * runs out unwinds to the cruiser, and the next search stands on the same
+ * layout and door ladder, so it often runs out too: seed 4 restart 0 spent
+ * 16 M refusing, re-drew the cruiser, and was 15 M into the next search when
+ * the solve's 40 M ran out — 31 M of 40 M on one layout's slide. Measured over
+ * 188 slide searches (seed 4 restarts 0-7 and fifteen accepted parks' shipped
+ * restarts, `LGP_TRACE_LIVE`'s per-turn spend): 185 placed, 173 of them under
+ * 1.1 M, 4 above 4 M (5.0, 5.7, 9.1 and 15.0 M) — the last two on seed 4
+ * restarts that gave up anyway — and the 3 that refused each spent the whole
+ * 16 M. Per decision, no placing decision of 129 cost more than 3.9 M. So 8 M
+ * is above every placing search but those two, and halves what a layout whose
+ * slide will not come pays per refusal.
  *
  * Running out is a refusal like any other — the search could not find a chute
  * within what it is given — and names the same decisions a full refusal does
  * (the cruiser and the layout, in `parkPlan.ts`), so the driver answers it the
  * same way: its next rung.
  */
-export const SLIDE_PIECE_BUDGET = 16_000_000;
+export const SLIDE_PIECE_BUDGET = 8_000_000;
+
+/**
+ * `LGP_TRACE_LIVE=1`: what each decision of a slide search cost and how it
+ * ended, on stderr — the same switch the park driver's live trace reads, and
+ * like it never part of anything a park stores.
+ */
+const LIVE_DECISIONS = ((): { write: (s: string) => unknown } | null => {
+  const nodeProcess = (globalThis as { process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => unknown } } }).process;
+  return nodeProcess?.env?.['LGP_TRACE_LIVE'] === '1' && nodeProcess.stderr ? nodeProcess.stderr : null;
+})();
 
 /** The message a refusal is thrown as, by the callers that cannot yet live without a slide. */
 export function slideRefusalMessage(refusal: SlideRefusal): string {
@@ -1623,10 +1645,15 @@ export function* slideRouteSearch(
     tried += 1;
     yield tried;
     const chute = solveChuteAt(decision, seedSalt);
+    const spentBefore = spent;
+    const decided = (how: string): void => {
+      LIVE_DECISIONS?.write(`slide-decision~ ${tried}/${attempts.length} pieces=${spent - spentBefore} ${how}\n`);
+    };
     let step = chute.next();
     while (!step.done) {
       spent += 1;
       if (spent > SLIDE_PIECE_BUDGET) {
+        decided('budget');
         return {
           refused: true,
           attemptsTried: tried,
@@ -1641,10 +1668,12 @@ export function* slideRouteSearch(
     }
     const attempt = step.value;
     if (!attempt) {
+      decided('no-route');
       lastComplaint = `admitted no route ${describeSlideAttempt(decision)}`;
       continue;
     }
     if (attempt.complaint !== null) {
+      decided('complaint');
       lastComplaint = `${attempt.complaint} (${describeSlideAttempt(decision)})`;
       continue;
     }
@@ -1656,6 +1685,7 @@ export function* slideRouteSearch(
     // See `cameraJudge.ts`.
     yield tried;
     const unfilmed = slideCamerasComplaint(chutePoints(attempt.route));
+    decided(unfilmed === null ? 'placed' : 'unfilmed');
     if (unfilmed === null) return { route: attempt.route };
     lastComplaint = `${unfilmed} (${describeSlideAttempt(decision)})`;
   }
