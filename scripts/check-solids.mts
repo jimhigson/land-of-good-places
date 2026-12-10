@@ -117,7 +117,7 @@ import { GARDEN_PLAY_BOUNDARY, circleBoundary, type ParkBoundary } from '../src/
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { CASTLE_FLOORS, floorX, floorZ } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
-import { LIFT_DOOR_MAX_Z, LIFT_DOOR_MIN_Z, LIFT_STAND_X } from '../src/world/building/layout.ts';
+import { LIFT_DOOR_MAX_Z, LIFT_DOOR_MIN_Z, LIFT_STAND_X, ROOF_PARAPET_THICKNESS } from '../src/world/building/layout.ts';
 import { LOBBY, ROOMS, hotelDoorBands } from '../src/world/hotel/layout.ts';
 import { BEDSIDE_KIND } from '../src/world/hotel/interior.ts';
 import { ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID } from '../src/world/building/Shell.ts';
@@ -143,6 +143,9 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   stands her on 153 wall tops (clause 4's one-way: 88 places outside the walls; clause 2's walls).
  * - `low-ceilings` (core): every room's ceiling (`ceilings.ts`) put in 1.5 m lower than it was built — clause 14 must find her hat through it from the
  *   places the census stood her (the reptile hall's: her hat at Noodle's coils is 0.31 m under the slab as built, 1.19 m through it 1.5 m lower).
+ * - `wide-kerb` (core): a 6 m length of the castle roof garden's parapet kerb made 0.4 m wider inwards than it is drawn, in the battlement's own name — clause 2
+ *   must find her standing 0.4 m past the drawn kerb with nothing drawn under her: the overreaching collider the clause exists to find, which it could not see
+ *   at all on the kerb before 10 Dec (`drawnTops.mts` had dropped the kerb from what is drawn as "ground": 66 places, none of them real).
  * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
  *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
@@ -258,7 +261,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -653,6 +656,20 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     }
     physics.stepWorld();
     note(`proof ${PROVE}: ${lowered} ceilings put back ${LOWER} m lower`);
+  }
+  if (PROVE === 'wide-kerb') {
+    // The roof garden's parapet kerb is the one 'castle roof battlement' mesh solid a half metre high (the curtain wall under it is the other, 18 m).
+    const kerb = colliders.find((c) => c.collider && c.what === 'castle roof battlement' && c.collider.shapeType() === physics.R.ShapeType.TriMesh && extentOf(c.collider).maxY - extentOf(c.collider).minY < 1);
+    if (!kerb) say(false, `proof ${PROVE}: no kerb found among the castle roof battlement solids`);
+    else {
+      const e = extentOf(kerb.collider!);
+      // The north run of the ring, in the middle of it: 0.6 m of stone, 6 m long, and 0.4 m more of the same height on its inner side.
+      const x = (e.minX + e.maxX) / 2;
+      const z = e.minZ + ROOF_PARAPET_THICKNESS + 0.2;
+      physics.addStatic(physics.R.ColliderDesc.cuboid(3, (e.maxY - e.minY) / 2, 0.2).setTranslation(x, (e.minY + e.maxY) / 2, z), 'castle roof battlement');
+      physics.stepWorld();
+      note(`proof ${PROVE}: the kerb's solid 0.4 m wider inwards than drawn at (${x.toFixed(1)}, ${z.toFixed(1)}), 6 m long`);
+    }
   }
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
   if (PROVE === 'new-roof') stepNearGate('proof: a garage roof');
