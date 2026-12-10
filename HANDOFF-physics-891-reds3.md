@@ -1,0 +1,14 @@
+# HANDOFF: physics-891 reds, round 3 (branch feat/physics-891-reds3, off 0868bc6c + b4cc153b)
+
+Brief (coordinator): check:solids core clause 2 (drawn tops), home one-ways (lobby 34, corridor 88), the hotel sofa clause, check:library aisle-end nudge. No git stash. No new invisible blocker without Jim's say.
+
+## Done (pushed)
+- check:library "never shoved" asked as a push (5 mm in one frame), not a 0.034 m drift: she stands on cushion 1's rim at the aisle end and creeps down it (0.04 mm a frame). `LIBRARY_CHECK_MUTATE=shove-her` (2 cm in a frame) red at all five spots.
+- Lobby one-way (34): REAL-looking but census staging. A jump over the front door's band landed on the strip outside; the band fires when she CROSSES it (`bandCrossed`), so she is in the park by then. `CensusOptions.crossesDoor` asks it of every frame of every run. `SOLIDS_PROVE=jump-doors` = old behaviour, red (34 places, entry (-599.34, 0.01, 638.99)).
+- Clause 2 (castle + hotel, seed 5): 263 -> 98. A body on an edge is asked at the point of the solid nearest her bottom sphere (`Collider.projectPoint`), a drawn surface within 15 cm of it, any facing (`DrawnTopIndex.nearestSurface`), then a 5 cm disc round it, then the old rings. hotel.hedge top is foliage (planters ruling).
+- Clause 9 (sofa): a face is the first level she meets; "walked up without a jump" = a rise in ONE frame over her step (`tall-step` proof red: 6); "one answer" is per speed (the sofa's front: walk held, sprint up, on EVERY clock); a first step-high level holding her middle under 25 cm (the seat strip is 4.5 cm) is climbed or held, either (`SOLIDS_PROVE=knife-everywhere` red: 0 asked). The librarian owl is out of the world for clause 9 (desk back face: she stepped onto her, 0.47 m "on nothing").
+
+## Left / needs Jim
+- Corridor one-way (88 places, (-595.00, -0.13, 1115.00)): REAL. The RiPika statue is 1.88 m (ears), she rests between its ear tips at feet 1.84 m, 1.4 m off the 3.0 m north wall; a jump from (-595.00, 1.78, 1117.00) lands on the wall top (2.99 m) and from there on the 0.5 m slab ledge outside the walls, which she cannot leave. A hull per pet part did not change it (tried, reverted). Options: (a) an invisible cap on every hotel wall, 1.90 m (BUILDING_STEP_UP + jump apex; the castle roof guard's rule): NEEDS JIM; (b) statue pets scaled to <= 0.83 (visible); (c) walls 1 m taller (visible); (d) statue row 3 m off the wall (visible; blocks the runner).
+- Clause 2 residue: castle roof battlement 66 (contact point 0.35 m from any drawn surface: the solid reaches 0.35 m past the drawn kerb/merlon there), treasure chest 1 (0.20 m), crystals 1, RiPika 1 (0.40 m). Wedge test: she stands still on these and slides off (0.3-0.6 m down), or walks out 7-8 ways of 8: not traps.
+- check:library: 4 red (owl hops at the chair: body agent's).

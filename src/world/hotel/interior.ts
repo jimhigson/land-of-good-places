@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { isDrawn } from '../../core/drawn';
+import { addCeiling } from '../ceilings';
 import { lineSeconds } from '../../ui/speechTiming';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { IRIS_OPEN_SECONDS, PLAYER_RADIUS } from '../../core/constants';
@@ -1052,6 +1053,14 @@ interface WallPlan {
  * `createPet` models — a second RiPika is a statue that goes stale
  * (`ripikaStatue.ts`'s own lesson).
  */
+/**
+ * **A room's floor plate, west to east, local metres** — the one owner of how far it runs: 0.6 m past every wall,
+ * and stopped short of a lift alcove (see {@link HotelInterior.buildRoomShell}). The room's ceiling covers it.
+ */
+function floorPlateX(room: HotelRoom): { westEdge: number; eastEdge: number } {
+  return { westEdge: room.liftZ !== null ? -room.halfX + 0.2 : -room.halfX - 0.6, eastEdge: room.halfX + 0.6 };
+}
+
 export class HotelInterior {
   /** Everything in the hotel's own spaces — `Hotel`'s, which is in the scene from boot. Invisible until entered. */
   readonly hotelRoot: Group;
@@ -1354,6 +1363,8 @@ export class HotelInterior {
     // the way actually throws — once, with every offender named, rather than
     // shipping a sofa nobody can walk past.
     this.props.assertDoorwaysClear();
+    // **Every room has a ceiling** (Jim, 10 Dec 2026): not drawn, from `ceilings.ts`, over the room's whole floor plate and its lift alcove.
+    for (const room of ROOMS) this.addRoomCeiling(room);
     // After every table exists, because it picks its chairs out of the list
     // those tables filled in — see `seatGuests`.
     this.seatGuests();
@@ -3103,6 +3114,24 @@ export class HotelInterior {
     return this.lobbyExitFrame;
   }
 
+  /**
+   * **The room's ceiling**, over its floor plate (the apron past the walls and the walls themselves) and the lift alcove that hangs off
+   * its west wall, from the room's own layout; its wall top is the room's `wallHeight`.
+   */
+  private addRoomCeiling(room: HotelRoom): void {
+    const { westEdge, eastEdge } = floorPlateX(room);
+    const alcove = room.liftZ !== null ? -room.halfX - LIFT_ALCOVE_DEPTH - 0.2 : Infinity;
+    addCeiling(this.physics, {
+      space: room.space,
+      minX: room.originX + Math.min(westEdge, alcove),
+      maxX: room.originX + eastEdge,
+      minZ: room.originZ - room.halfZ - 0.6,
+      maxZ: room.originZ + room.halfZ + 0.6,
+      floorY: 0,
+      wallTop: room.wallHeight,
+    });
+  }
+
   private buildRoomShell(room: HotelRoom): void {
     const shell = new Group();
     shell.name = `hotel:${room.space}`;
@@ -3118,8 +3147,7 @@ export class HotelInterior {
     // measured by probe 17 as a genuine z-fight. The pullback tucks the edge
     // under the west wall's band, so nothing shows and nothing fights; the
     // car's own floor plate (`fitLiftAlcove`) is the floor there.
-    const westEdge = room.liftZ !== null ? -room.halfX + 0.2 : -room.halfX - 0.6;
-    const eastEdge = room.halfX + 0.6;
+    const { westEdge, eastEdge } = floorPlateX(room);
     const floor = solid(
       new Mesh(
         new BoxGeometry(eastEdge - westEdge, 0.5, room.halfZ * 2 + 1.2),

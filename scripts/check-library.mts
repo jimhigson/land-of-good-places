@@ -204,6 +204,7 @@ import { groundUnder } from '../src/world/building/ground.ts';
 import { FEET_LIFT, roomFor, standsAt, Walker } from './lib/bodyProbe.mts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { PEOPLE_GROUPS, SKIN } from '../src/physics/Physics.ts';
+import { ceilingName, ceilingUnderside } from '../src/world/ceilings.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { DRAGON_BELLY_REST_GLOW } from '../src/art/models/libraryCreatures.ts';
 import {
@@ -410,8 +411,9 @@ const note = (line: string): void => {
  * the jump sweep can see a child standing on a creature at all);
  * `undrawn-den-wall` is THE DEN, DRAWN's (#719, the den from the Artist's
  * kit: the drawn north wall taken out of the den, its body left, so the clause
- * that holds every drawn wall to its body must see one missing); the rest are
- * the plan's (Steps 3-14).
+ * that holds every drawn wall to its body must see one missing); `owl-not-solid`
+ * is NEVER INSIDE HER's (#891: the owl's body out of the world, so the hops at
+ * her chair must go into her); the rest are the plan's (Steps 3-14).
  */
 const MUTATIONS = [
   '',
@@ -445,6 +447,8 @@ const MUTATIONS = [
   'nav-short-patch',
   'chair-mesh-slips',
   'no-step-aside',
+  'shove-her',
+  'owl-not-solid',
 ] as const;
 type Mutation = Exclude<(typeof MUTATIONS)[number], ''>;
 const MUTATE = process.env['LIBRARY_CHECK_MUTATE'] ?? '';
@@ -917,6 +921,18 @@ saveFlags.markArrived();
 const { world, scene, camera } = quietly(() => buildHeadlessPark());
 const library = world.library;
 const physics = world.physics;
+/**
+ * **The reading room's ceiling** (`ceilings.ts`, Jim 10 Dec 2026): a ray looking for a top from above the room starts under it — a ray from
+ * high over the room meets the ceiling first, and every top in the room reads as the ceiling's.
+ */
+const ROOM_CEILING_UNDERSIDE = (() => {
+  let found = Number.NaN;
+  physics.world.forEachCollider((collider) => {
+    if (physics.infoOf(collider)?.what === ceilingName("the library's reading room")) found = ceilingUnderside(collider);
+  });
+  if (!Number.isFinite(found)) throw new Error("check:library: the reading room has no ceiling in the physics world (ceilings.ts's addCeiling)");
+  return found;
+})();
 // Every solid the park made, built, so the first question asks the world as it stands.
 physics.flush();
 /**
@@ -979,7 +995,7 @@ const unblock = (collider: Collider): void => {
  * children, her body).
  */
 const topOver = (x: number, z: number, asking: { readonly people?: boolean; readonly exclude?: Collider | null } = {}): number => {
-  const hit = physics.groundBelow(OX + x, LIBRARY_FLOOR_Y + 20, OZ + z, 25, asking);
+  const hit = physics.groundBelow(OX + x, ROOM_CEILING_UNDERSIDE - SKIN, OZ + z, ROOM_CEILING_UNDERSIDE - LIBRARY_FLOOR_Y + 5, asking);
   return hit ? Math.max(0, hit.y - LIBRARY_FLOOR_Y) : 0;
 };
 /**
@@ -1666,7 +1682,7 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   // it does, no higher and no lower.
   const wallX = OX - LIBRARY_HALF_X;
   const [gapNorth, gapSouth] = libraryDenGap();
-  const topOver = (z: number): number => physics.groundBelow(wallX, LIBRARY_FLOOR_Y + 30, OZ + z, 40)?.y ?? Number.NaN;
+  const topOver = (z: number): number => physics.groundBelow(wallX, ROOM_CEILING_UNDERSIDE - SKIN, OZ + z, ROOM_CEILING_UNDERSIDE - LIBRARY_FLOOR_Y + 5)?.y ?? Number.NaN;
   const lintelTop = topOver((gapNorth + gapSouth) / 2);
   const spanTops = [(-LIBRARY_HALF_Z + gapNorth) / 2, (gapSouth + LIBRARY_HALF_Z) / 2].map(topOver);
   /** The west wall's own top — the reference every height below is taken from, so a lintel built wrong cannot move the ruler it is measured with. */
@@ -4570,12 +4586,19 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
     readonly run: number[];
     readonly off: number[];
     step: number;
+    /** The most her own body moved in one frame while watched: a push is centimetres in a frame, a creep down a cushion's rim under her feet a fortieth of a millimetre. */
+    herStep: number;
+    herLast: { x: number; z: number };
   }
   /** The longest a child may stay up against a solid: a second — a brush at a corner, never a lean. */
   const LEAN_FRAMES = Math.round(1 / CHILD_DT);
-  const watch = (): Watch => ({ pressedFrames: kids.map(() => 0), squeezed: kids.map(() => 0), lean: kids.map(() => 0), run: kids.map(() => 0), off: kids.map(() => 0), step: 0 });
+  /** The most a standing girl's body may move in one frame while children walk past her: a push is centimetres in a frame (a child resolved out of her is the width of her skin or more), a creep down a rounded rim a fortieth of a millimetre. */
+  const HER_PUSH = 0.005;
+  const watch = (): Watch => ({ pressedFrames: kids.map(() => 0), squeezed: kids.map(() => 0), lean: kids.map(() => 0), run: kids.map(() => 0), off: kids.map(() => 0), step: 0, herStep: 0, herLast: { x: child.player.position.x, z: child.player.position.z } });
   const stepWatched = (w: Watch, last: { x: number; z: number }[]): void => {
     child.step();
+    w.herStep = Math.max(w.herStep, Math.hypot(child.player.position.x - w.herLast.x, child.player.position.z - w.herLast.z));
+    w.herLast = { x: child.player.position.x, z: child.player.position.z };
     kids.forEach((kid, i) => {
       if (pressed(kid)) {
         w.pressedFrames[i] = w.pressedFrames[i]! + 1;
@@ -4651,9 +4674,16 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
       const w = watch();
       const last = lastOf();
       let elapsed = 0;
+      let shoved = false;
       while (elapsed < GATHER_SECONDS && !kids.every((kid) => kid.driver.arrived || kid.driver.gaveUp)) {
         stepWatched(w, last);
         elapsed += CHILD_DT;
+        if (!shoved && elapsed > 2 && mutating('shove-her')) {
+          // A child's shove, as the clause is for: 2 cm in one frame.
+          shoved = true;
+          (child.player as unknown as { body: CharacterBody }).body.place(child.player.position.x + 0.02, child.player.position.y, child.player.position.z);
+          note('SHOVED HER 2 cm in one frame on purpose — this run must go red: she was never shoved');
+        }
         kids.forEach((kid, i) => {
           if (Number.isNaN(times[i]) && kid.driver.arrived) times[i] = elapsed;
           if (Number.isNaN(settled[i]) && (kid.driver.arrived || kid.driver.gaveUp)) settled[i] = elapsed;
@@ -4674,20 +4704,20 @@ console.log("\nKIDS — the library's three children: their aisles, their ways t
       const isControl = result === control;
       if (result.wayRound) {
         say(
-          result.gaveUp.length === 0 && result.times.every((time) => time <= (isControl ? GATHER_SECONDS : bound)) && result.playerMoved <= 0.01 && result.back,
+          result.gaveUp.length === 0 && result.times.every((time) => time <= (isControl ? GATHER_SECONDS : bound)) && result.w.herStep <= HER_PUSH && result.back,
           `summoned with her standing still at ${result.what}, stood at ${label(result.stood)}: every child reaches her cushion's edge — ` +
             `${eachKid(result.times, (time) => (Number.isNaN(time) ? 'NEVER' : `${time.toFixed(1)} s`))} ` +
             `(${isControl ? `${GATHER_SECONDS} s allowed` : `${bound.toFixed(1)} s allowed: the control's slowest and 6 s to go round her`}); gave up: ${result.gaveUp.join(', ') || 'none'}; ` +
-            `she was never shoved (${result.playerMoved.toFixed(3)} m); back strolling after: ${result.back}`,
+            `she was never shoved (at most ${(result.w.herStep * 1000).toFixed(2)} mm in a frame, ${HER_PUSH * 1000} allowed; ${result.playerMoved.toFixed(3)} m over the whole summons${result.playerMoved > 0.01 && result.w.herStep <= HER_PUSH ? ' — her own creep down the rim of the cushion she stands on, a fortieth of a millimetre a frame, not a push' : ''}); back strolling after: ${result.back}`,
         );
       } else {
         // No way round her: the child held off settles, listening from where she is, and story time is not held up.
         say(
-          result.gaveUp.length >= 1 && result.settled.every((time) => time <= bound) && result.playerMoved <= 0.01 && result.back,
+          result.gaveUp.length >= 1 && result.settled.every((time) => time <= bound) && result.w.herStep <= HER_PUSH && result.back,
           `summoned with her standing still in ${result.what}, stood at ${label(result.stood)}, where no way round her exists: ` +
             `every child is at her cushion or listening from where she was held, within ${Math.max(...result.settled).toFixed(1)} s ` +
             `(${eachKid(result.settled, (time) => (Number.isNaN(time) ? 'NEVER' : `${time.toFixed(1)} s`))}; ${bound.toFixed(1)} s allowed — the leg's own ${KID_LEG_TIMEOUT} s would hold the story up); ` +
-            `listening where she was held: ${result.gaveUp.join(', ') || 'nobody — so this spot asserts nothing about a child with no way round'}; she was never shoved (${result.playerMoved.toFixed(3)} m)`,
+            `listening where she was held: ${result.gaveUp.join(', ') || 'nobody — so this spot asserts nothing about a child with no way round'}; she was never shoved (at most ${(result.w.herStep * 1000).toFixed(2)} mm in a frame, ${HER_PUSH * 1000} allowed; ${result.playerMoved.toFixed(3)} m over the whole summons)`,
         );
       }
       say(
@@ -5847,7 +5877,36 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
     );
   };
 
-  /** How much of the owl is drawn inside an upright cylinder `radius` round `feet` (world), `height` tall — deeper than the resolver's slack. */
+  /**
+   * **On the story chair at all**: on her feet, on any part of it — its seat, an arm or its back. Her
+   * body (1.24 m across, rounded at its foot) is wider than the seat between the chair's arms, so on
+   * her own body (#891) a child up on the chair stands on its arms and back, her feet 0.6-1.2 m up,
+   * never at the seat's own height ({@link upOnTheChair}, which the seat with the owl on it still
+   * counts): a hop from cushion 5, QA's way, comes down on its back.
+   */
+  const onTheChair = (): boolean => {
+    if (child.player.isAirborne) return false;
+    const ground = (child.player as unknown as { body: { ground: Parameters<typeof world.physics.infoOf>[0] | null } }).body.ground;
+    return ground !== null && world.physics.infoOf(ground)?.what === LIBRARY_STORY_CHAIR.id;
+  };
+  /** Which part of the story chair she stands on, by her feet's height over the floor. */
+  const onTheChairAt = (): string => {
+    const feet = child.player.position.y - LIBRARY_FLOOR_Y; // flat-ok: her feet over the reading room's own flat floor
+    return Math.abs(feet - seatTop) <= 0.03 ? 'seat' : `top ${feet.toFixed(2)} m up (an arm or its back)`;
+  };
+
+  /**
+   * How much of the owl is drawn inside **her body** stood on `feet` (world): an upright capsule
+   * `radius` round and `height` tall, as her own body is (`Player`'s `CharacterBody`, PLAYER_RADIUS
+   * by KID_HEIGHT) — deeper than the resolver's slack.
+   *
+   * It was an upright cylinder of the same size, the old engine's body for her (#891). Her body is a
+   * capsule now, rounded at its foot: the cylinder's rim at her feet is air beside her, and an owl
+   * she rests a hop against (her rounded bottom on the owl's shoulder) was "inside her" there on 349
+   * of 864 frames of hops at the chair, none of them inside her body (measured: 0 of 864). The
+   * control below stands the instrument on the owl's own feet; `LIBRARY_CHECK_MUTATE=owl-not-solid`
+   * takes the owl's body out of the world and the hops go into her.
+   */
   const owlDrawnInside = (feet: Readonly<Vector3>, radius: number, height: number): { points: number; inside: number; first: string } => {
     let points = 0;
     let inside = 0;
@@ -5855,13 +5914,15 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
     const fx = feet.x - OX;
     const fy = feet.y - LIBRARY_FLOOR_Y; // flat-ok: the reading room's own flat floor
     const fz = feet.z - OZ;
+    const low = Math.min(radius, height / 2);
+    const high = Math.max(height - radius, height / 2);
     visiblePoints(
       owl.handle.root,
       (p) => {
         points += 1;
-        if (Math.hypot(p.x - fx, p.z - fz) > radius - RESOLVER_SLACK) return;
         const up = p.y - fy; // flat-ok: a height in the reading room's own flat space
-        if (up < RESOLVER_SLACK || up > height - RESOLVER_SLACK) return;
+        const along = Math.min(Math.max(up, low), high);
+        if (Math.hypot(p.x - fx, up - along, p.z - fz) > radius - RESOLVER_SLACK) return;
         inside += 1;
         if (!first) first = `(${p.x.toFixed(2)}, ${p.y.toFixed(2)} up, ${p.z.toFixed(2)})`;
       },
@@ -5926,15 +5987,17 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
     if (Number.isNaN(took)) say(false, `NEVER INSIDE HER: ${what} — the owl never got there in ${OWL_FLIGHT_SECONDS + 6} s (waiting for: ${owl.waitingFor || 'nobody'}; flying ${owl.flying}, progress ${owl.flightProgress.toFixed(3)}) — the scenarios after it start from wherever she is`);
   };
 
-  // CONTROL — the instrument finds the owl inside a cylinder stood on her own feet, and nothing in one 2.5 m off.
+  // CONTROL — the instrument finds the owl inside a child's body stood on her own feet, and nothing in one 2.5 m off.
   const atHer = new Vector3(OX + owl.feet.x, LIBRARY_FLOOR_Y + owl.feet.y, OZ + owl.feet.z);
   const onHer = owlDrawnInside(atHer, PLAYER_RADIUS, KID_HEIGHT);
   const offHer = owlDrawnInside(atHer.clone().add(new Vector3(0, 0, -2.5)), PLAYER_RADIUS, KID_HEIGHT);
   say(
     owl.atDesk && onHer.inside > 0 && offHer.inside === 0,
-    `CONTROL — the instrument: a child's cylinder (r ${PLAYER_RADIUS}, ${KID_HEIGHT} m) stood on the owl's own feet has ${onHer.inside} of her ${onHer.points} drawn points inside it; ` +
+    `CONTROL — the instrument: a child's body (a capsule r ${PLAYER_RADIUS}, ${KID_HEIGHT} m) stood on the owl's own feet has ${onHer.inside} of her ${onHer.points} drawn points inside it; ` +
       `one 2.5 m north of her, ${offHer.inside}`,
   );
+  // Proof: the owl's body out of the world, so nothing but the instrument stands between them.
+  if (mutating('owl-not-solid')) world.physics.setMoverEnabled(owl.solid, false);
 
   // Her solids' shapes against her drawn body measured apart on fresh models: perched, a box of her
   // outline — inside the chair's own plan, so a child at the chair's front or sides is never in her way;
@@ -6013,11 +6076,15 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   const home1 = watching();
   settle(true, home1, 'flying home');
   let upOn = false;
+  let upHow = 'none of four hops from cushion 5';
   for (const hold of [0.38, 0.3, 0.45, 0.52]) {
     standAt(STARTS[1]!);
     hopAtTheSeat(STARTS[1]!, 0.06, hold, null);
-    upOn = upOnTheChair() && !child.player.isAirborne;
-    if (upOn) break;
+    upOn = onTheChair();
+    if (upOn) {
+      upHow = `a hop from cushion 5, the stick let go ${hold} s in, onto its ${onTheChairAt()}`;
+      break;
+    }
   }
   child.run(0.3);
   const onSeatAt = child.room();
@@ -6027,7 +6094,7 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   run(firstOn, 'the owl coming to the chair with the child on its seat', 6);
   const waitedOverHer = owl.waited;
   const waitingThen = owl.waitingFor;
-  const stillUp = upOnTheChair();
+  const stillUp = onTheChair();
   const perchedOnHer = owl.perched;
   const offAt = child.room();
   const stayedPut = Math.hypot(offAt.x - onSeatAt.x, offAt.z - onSeatAt.z);
@@ -6044,7 +6111,7 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   const perchedAfter = run(firstOn, 'the owl perching once the seat is free', OWL_FLIGHT_SECONDS + 8, undefined, () => owl.perched);
   say(
     upOn && stillUp && !perchedOnHer && waitedOverHer > 2 && waitingThen === 'the child' && stayedPut <= 0.01 && !Number.isNaN(perchedAfter) && firstOn.insideFrames === 0,
-    `the child on the seat first (up on it: ${upOn}, at room (${onSeatAt.x.toFixed(2)}, ${onSeatAt.z.toFixed(2)})): the owl came and waited ${waitedOverHer.toFixed(1)} s for '${waitingThen || 'nobody'}' ` +
+    `the child on the chair first (up on it: ${upOn}, by ${upHow}, at room (${onSeatAt.x.toFixed(2)}, ${onSeatAt.z.toFixed(2)})): the owl came and waited ${waitedOverHer.toFixed(1)} s for '${waitingThen || 'nobody'}' ` +
       `(perched on her: ${perchedOnHer}; the child moved ${stayedPut.toFixed(3)} m meanwhile, 0.01 allowed; still up on the chair: ${stillUp}), and perched ${perchedAfter.toFixed(1)} s after she had gone ` +
       `(stepped down to room (${steppedTo.x.toFixed(2)}, ${steppedTo.z.toFixed(2)}), then off to the desk's front (${goneTo.x.toFixed(2)}, ${goneTo.z.toFixed(2)})); ${verdict(firstOn)}`,
   );
@@ -7674,16 +7741,23 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     }
     // The control that the instrument can see an open door: the doorway is 4 m wide (LIBRARY_DEN_DOOR_HALF 2) and the 12 stripes above are 2.08 m apart, one of them at the leaf,
     // so whether one runs through it is a matter of where the stripes fall. Aimed at the doorway's middle, from the room, a march MUST end in the den.
+    // Nobody else is standing in the doorway's way: the girl who tried the secret shelf stood in front of it
+    // (the den's stand, room (-16.97, -4.34)), a body of the world the marching body cannot pass — a march at the doorway
+    // slid round her or stuck on the leaf's end by the luck of what else was in the world (9 Dec: 3 of 3; with the ceilings in, 2 of 3).
+    child.stand(LIBRARY_DESK_STAND.x, LIBRARY_DESK_STAND.z, LIBRARY_DESK_STAND.facing);
+    child.run(0.5);
     let doorMarches = 0;
     let doorEnded = 0;
+    const doorEnds: string[] = [];
     for (const dz of [-0.2, 0, 0.2]) {
       doorMarches += 1;
       const end = march(physics, new Vector3(OX - 12, 0, OZ + LIBRARY_SECRET_BOOKCASE.at.z + dz), new Vector3(OX - 40, 0, OZ + LIBRARY_SECRET_BOOKCASE.at.z + dz), PLAYER_LONGEST_STEP, 30);
+      doorEnds.push(`dz ${dz}: (${(end.x - OX).toFixed(2)}, ${(end.z - OZ).toFixed(2)})`);
       if (libraryDenContains(end.x - OX, end.z - OZ)) doorEnded += 1;
     }
     say(
       escaped === 0 && doorEnded === doorMarches && doorMarches > 0,
-      `the walls hold with the leaf open: ${escaped} of 48 marches left the room and the den other than through the door (${intoDen} of the stripes ended in the den); CONTROL: ${doorEnded} of ${doorMarches} marches aimed at the doorway's middle ended in the den`,
+      `the walls hold with the leaf open: ${escaped} of 48 marches left the room and the den other than through the door (${intoDen} of the stripes ended in the den); CONTROL: ${doorEnded} of ${doorMarches} marches aimed at the doorway's middle ended in the den (${doorEnds.join('; ')})`,
     );
   }
 

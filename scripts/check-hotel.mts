@@ -113,6 +113,7 @@ import {
   mezzanineGuardedEdges,
   mezzanineHidesPoint,
 } from '../src/world/hotel/layout.ts';
+import { ceilingName } from '../src/world/ceilings.ts';
 import { isClearOfDoorways } from '../src/world/hotel/place.ts';
 import { petBedFit } from '../src/world/hotel/petBedFit.ts';
 import { defaultCharacterChoice } from '../src/ui/CharacterCreation.ts';
@@ -2527,6 +2528,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       walker.position.set(startX + (bedX - startX) * t, 0, SUITE.originZ + (standZ - SUITE.originZ) * t);
       walker.group.position.copy(walker.position);
       parade.update({ dt: 1 / 60, elapsed: frame / 60 } as never);
+      walkWorld.physics.step(1 / 60);
     }
 
     const bedZone = walkHotel
@@ -2563,6 +2565,11 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       const elapsed = frame / 60;
       walkHotel.update({ dt: 1 / 60, elapsed, input: walkNoInput } as never);
       parade.update({ dt: 1 / 60, elapsed } as never);
+      // Then the world steps, as `Game` steps it after the parade every frame: a
+      // body's query of the world (who is in whose way, `Physics.heldUpBy`; who
+      // stands where) reads what the last step left, and with none it read the
+      // first frame's for the whole nap (#891).
+      walkWorld.physics.step(1 / 60);
       for (const { uid } of owned) {
         const state = parade.petState(uid);
         if (!state) continue;
@@ -2801,6 +2808,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
     walkHotel.wakeNap();
     for (let frame = 0; frame < 30; frame += 1) {
       parade.update({ dt: 1 / 60, elapsed: (NAP_WALK_FRAMES + frame) / 60 } as never);
+      walkWorld.physics.step(1 / 60);
     }
     for (const { uid, who } of owned) {
       const bed = walkHotel.petBeds.find(
@@ -3138,6 +3146,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       walker.position.set(bedX - 3 + 3 * t, 0, SUITE.originZ + (bedZ + 1.4 - SUITE.originZ) * t);
       walker.group.position.copy(walker.position);
       routeParade.update({ dt: 1 / 60, elapsed: frame / 60 } as never);
+      routeWorld.physics.step(1 / 60);
     }
 
     const sent = routeHotel.petBedsForNapIn(NAP_BEDROOM);
@@ -3188,6 +3197,11 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
         const elapsed = 2 + frame / 60;
         routeHotel.update({ dt: 1 / 60, elapsed, input: noInput } as never);
         routeParade.update({ dt: 1 / 60, elapsed } as never);
+        // Then the world steps, as `Game` steps it after the parade every frame: a
+        // body's query of the world (who is in whose way, `Physics.heldUpBy`; who
+        // stands where) reads what the last step left, and with none it read the
+        // first frame's for the whole nap (#891).
+        routeWorld.physics.step(1 / 60);
         for (const entry of sent) {
           const state = routeParade.petState(entry.uid);
           if (!state || state.bedPhase !== 'walking') continue;
@@ -3298,18 +3312,41 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       // at least one partition from where she has been sleeping.
       const awayLocal = SUITE_BED_SPOTS[MIDDLE_BEDROOM_INDEX] ?? [0, 0];
       const walkRoute = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
+      // She gets up and walks off the foot of the bed, to where she stood
+      // before lying down, and is routed from there. Not from the floor under
+      // the mattress, which is inside the bed and no place on the map, nor
+      // from the mattress itself: with the side bedroom's pet beds along one
+      // side and the bedside lamp at the other, the way down is off the foot,
+      // a 0.64 m drop that a route, held to a step either way, does not take
+      // (#891).
+      const footX = bedX;
+      const footZ = bedZ + 1.4;
+      const offTheBed: { x: number; z: number }[] = [];
+      {
+        const length = Math.hypot(footX - walker.position.x, footZ - walker.position.z);
+        const strides = Math.max(1, Math.ceil(length / 0.06));
+        for (let index = 1; index <= strides; index += 1) {
+          const t = index / strides;
+          offTheBed.push({
+            x: walker.position.x + (footX - walker.position.x) * t,
+            z: walker.position.z + (footZ - walker.position.z) * t,
+          });
+        }
+      }
       const walkLegs = routeGrid.findRoute(
-        walker.position.x,
-        walker.position.z,
+        footX,
+        footZ,
         0,
         SUITE.originX + awayLocal[0],
         SUITE.originZ + awayLocal[1] + 1.4,
         0,
         walkRoute,
       );
-      if (walkLegs === 0) {
+      if (walkLegs === 0 || !routeGrid.lastRouteReachedGoal) {
         problems.push(
-          '#605: the player could not be routed out of the bedroom she napped in, so there is no ' +
+          `#605: the player could not be routed out of the bedroom she napped in (from the foot of its bed, (${footX.toFixed(2)}, ` +
+            `${footZ.toFixed(2)}), ${walkLegs} leg(s), goal ` +
+            `${routeGrid.lastRouteReachedGoal ? 'reached' : 'not reached'}), so there is no ` +
             'honest trail for the companions to re-form onto and this half of the probe is blind',
         );
       }
@@ -3321,9 +3358,15 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
       const REFORM_FRAMES = 900;
       let leg = 0;
       let elapsedWake = 0;
+      let offBed = 0;
       for (let frame = 0; frame < REFORM_FRAMES; frame += 1) {
-        // Walk her along her own route, one stride a frame, then stand still.
-        if (leg < walkLegs) {
+        // Off the bed, then along her own route, one stride a frame, then stand still.
+        if (offBed < offTheBed.length) {
+          const stride = offTheBed[offBed]!;
+          offBed += 1;
+          walker.position.set(stride.x, 0, stride.z);
+          walker.group.position.copy(walker.position);
+        } else if (leg < walkLegs) {
           const legX = walkRoute[leg * 2]!;
           const legZ = walkRoute[leg * 2 + 1]!;
           const dx = legX - walker.position.x;
@@ -3344,6 +3387,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
         elapsedWake = 12 + frame / 60;
         routeHotel.update({ dt: 1 / 60, elapsed: elapsedWake, input: noInput } as never);
         routeParade.update({ dt: 1 / 60, elapsed: elapsedWake } as never);
+        routeWorld.physics.step(1 / 60);
         for (const entry of sent) {
           const state = routeParade.petState(entry.uid);
           if (!state) continue;
@@ -3465,6 +3509,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
         elapsedWake += 1 / 60;
         routeHotel.update({ dt: 1 / 60, elapsed: elapsedWake, input: noInput } as never);
         routeParade.update({ dt: 1 / 60, elapsed: elapsedWake } as never);
+        routeWorld.physics.step(1 / 60);
 
         // **One frame.** Not "they get there eventually" — the whole defect is
         // the frames in between, during which the spring walks them through
@@ -4945,6 +4990,8 @@ const HOTEL_SOLID_KINDS = {
     'hotel lift car': "the lift's car, a little room of its own in the alcove",
     'hotel lift frame': 'the architrave the lift doors slide in, cut in the wall',
     'hotel lift door': 'the lift doors, which slide in their own frame',
+    // Each room's ceiling (`ceilings.ts`, Jim 10 Dec 2026): over every wall top and every prop, never stood against.
+    ...Object.fromEntries(ROOMS.map((room) => [ceilingName(room.space), "the room's ceiling: nobody draws it; it stands over every wall top and every prop in the room (ceilings.ts)"])),
   } as Readonly<Record<string, string>>,
 } as const;
 

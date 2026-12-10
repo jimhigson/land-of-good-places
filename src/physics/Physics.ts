@@ -670,6 +670,42 @@ export class Physics {
     return clear;
   }
 
+  /** The balls {@link sweepClear} asks with, by radius. */
+  private readonly sweepBalls = new Map<number, RAPIER_NS.Ball>();
+
+  /**
+   * **Does a ball `radius` round, carried straight from `(fromX, fromY,
+   * fromZ)` to `(toX, toY, toZ)`, meet nothing solid on the way?** Sensors are
+   * never in the way; people are unless asked otherwise. What a body that
+   * leaves its feet (a pet's hop into its bed) asks of the air it crosses.
+   */
+  sweepClear(radius: number, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, asking: Asking = {}): boolean {
+    this.flush();
+    let ball = this.sweepBalls.get(radius);
+    if (!ball) {
+      ball = new this.R.Ball(radius);
+      this.sweepBalls.set(radius, ball);
+    }
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dz = toZ - fromZ;
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 1e-9) return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, ball, this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : undefined, asking.exclude ?? undefined) === null;
+    const hit = this.world.castShape(
+      { x: fromX, y: fromY, z: fromZ },
+      { x: 0, y: 0, z: 0, w: 1 },
+      { x: dx / length, y: dy / length, z: dz / length },
+      ball,
+      0,
+      length,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    return hit === null;
+  }
+
   /**
    * **The floor a body of `shape` lands on**, dropped along -up from feet at
    * `(x, y, z)` no further than `distance`: where its feet stop, a skin clear

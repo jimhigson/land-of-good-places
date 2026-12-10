@@ -343,6 +343,20 @@ procgen 4637e3f1, roomchecks 46286fd1):
   Build F (nav worktree, PID 5251): 1 of 11 accepted in 69 min; check:coplanar
   rejects 9 of 18 → nav agent checking whether the switch broke the measure
   before brute-forcing. Sonnet reds3: clause 2, home one-ways, sofa, nudge.
+- 10 Dec: network outage (ENOTFOUND) killed all three agents and build G had
+  already stopped (Dec 9 17:43); all resumed. Jim: build:parks saves each park
+  as it is accepted, but restarts each seed from attempt 0 — "for now let's
+  just focus on getting a build working, but if it keeps breaking due to
+  outages we should" make it skip attempts already rejected under the same
+  source hash. Do that if the solve dies again.
+- 10 Dec: Jim's rulings — every room gets an unrendered ceiling (merged
+  6a2d5b44: 11 rooms, src/world/ceilings.ts; corridor one-way 88 → 0); pets
+  hop over beds; the solver becomes check-at-placement + nudge-first
+  ("small adjustments can fix it as it goes"), path-preference bar 85% → 75%,
+  and a failing park gets paving along the most-walked unpaved routes. Nav
+  agent on that (rung 0 in, 198b36bd; 75% in, ced69f52). Sonnet clause2 agent:
+  reptile ceiling through the out-of-reach rib crowns, revert the garden
+  planter (ceiling covers it), clause 2 residue (120).
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall

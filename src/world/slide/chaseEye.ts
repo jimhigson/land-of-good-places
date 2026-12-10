@@ -204,6 +204,27 @@ const FRAME_SAFETY = 0.75;
  */
 const CEILING_SAFETY = 0.6;
 
+/**
+ * Fraction of the half-fov the animal's **drawn centre** must sit inside —
+ * looser than {@link FRAME_SAFETY}, which is about the seat it was put in.
+ *
+ * The frustum bound above is measured at the seat, the animal's origin at its
+ * feet, and a lying-down body is centred up-slope and above it. Where the near
+ * bound has raised the lens clear of a big animal (a puff, Keeb-Kerb) the two
+ * come apart: measured on park seed 3 riding the puff, the seat was 14° off the
+ * lens axis while the drawn centre was 29.9° off it, against a 30° half-fov and
+ * for tens of frames running — the picture's edge, with the animal's middle
+ * outside it (`check:pet-slide`, "the lens is aimed at the line": 32.9°).
+ * Bounding the centre at the *same* 0.75 as the seat would keep every animal
+ * mid-picture, and measured it also takes the lens a further 0.7 m up on
+ * average (riding RiPika: 2.42 m to 3.10 m above her) and cuts the smallest
+ * share of frame a pet fills from 7.3% to 4.8%; this is the bound that only
+ * acts where the centre was about to leave the picture. The lens reaches its
+ * solved place by easing, so it trails the solve by a degree or two (the worst
+ * drawn centre came out 1.7° beyond this bound): the rest is for that.
+ */
+const BODY_CENTRE_REACH = 0.8;
+
 const eye = new Vector3();
 /** To the companion's **seat** — what the frustum bound is measured on. */
 const toPet = new Vector3();
@@ -304,6 +325,7 @@ export const CEILING_REJECT_ABOVE = PET_FRAME_CEILING * CEILING_SAFETY;
  *   lens changes.
  */
 export function solveChaseEye(
+  /** Where she is — the child the shot has to hold. */
   rider: Vector3,
   pet: Vector3 | null,
   /**
@@ -318,6 +340,14 @@ export function solveChaseEye(
   up: Vector3,
   halfFovRad: number,
   aspect: number,
+  /**
+   * What the lens hangs off, when that is not where she is: the ride eases the
+   * anchor behind her so a knock of her ragdoll against the trough does not
+   * jerk the picture (`Building.LENS_ANCHOR_HALF_LIFE`). The lens candidates
+   * are laid from here; everything it has to frame is still measured where it
+   * really is.
+   */
+  anchor: Vector3,
 ): ChaseEye {
   const wanted = halfFovRad * FRAME_SAFETY;
   solveCalls += 1;
@@ -329,7 +359,7 @@ export function solveChaseEye(
       candidatesThisCall += 1;
       const back = BASE_BACK + extraBack;
       const high = BASE_UP + extraUp;
-      eye.copy(rider).addScaledVector(behind, back).addScaledVector(up, high);
+      eye.copy(anchor).addScaledVector(behind, back).addScaledVector(up, high);
 
       // Ground first, because it is cheap and it disqualifies outright.
       //
@@ -395,6 +425,9 @@ export function solveChaseEye(
       petBody.copy(petBodyNow?.centre ?? pet);
       toPetBody.copy(petBody).sub(eye);
       const distanceToBody = toPetBody.length();
+      const bodyAngle = Math.acos(
+        Math.min(1, Math.max(-1, toPetBody.clone().normalize().dot(axis))),
+      );
       const share = estimatedFrameShare(
         distanceToBody,
         // **The animal actually riding, seen from here** (#803): its own box,
@@ -420,7 +453,7 @@ export function solveChaseEye(
       const childAngle = Math.acos(
         Math.min(1, Math.max(-1, toChild.clone().normalize().dot(axis))),
       );
-      if (petAngle <= wanted && childAngle <= wanted) {
+      if (petAngle <= wanted && childAngle <= wanted && bodyAngle <= halfFovRad * BODY_CENTRE_REACH) {
       if (candidatesThisCall > solveWorstCandidates) solveWorstCandidates = candidatesThisCall;
         return { back, up: high, aimAt: aim, gaveUp: false };
       }

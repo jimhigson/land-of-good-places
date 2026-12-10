@@ -946,6 +946,15 @@ export class Player implements GameSystem {
   private settleOnBody(): void {
     const body = this.body;
     if (!body.isEnabled) return;
+    // Put somewhere straight since her body last stood her — nothing in the
+    // game does, a check's scripted walk does: that is where she is, as
+    // {@link syncBody} says at her next update, and the step does not stand
+    // her back where her body was left (#891: check:hotel's pet walks, which
+    // step the world as `Game` does, had her snap back onto the mattress).
+    if (this.bodyAt.distanceToSquared(this.position) > 1e-10 || Number.isNaN(this.bodyAt.x)) {
+      this.placeBody();
+      return;
+    }
     this.position.copy(body.feet);
     this.bodyAt.copy(this.position);
     // Carried or pushed after her strides were written: the frame's path ends
