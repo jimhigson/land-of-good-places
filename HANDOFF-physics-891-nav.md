@@ -220,3 +220,11 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   physics-891-gen worktree removed.
 - Remaining: let G finish; commit parks/ alone; validate:parks --fresh all 16; test:procgen --maxWorkers=2;
   merge origin/feat/physics-891; report.
+- G STOPPED (by me, 10 min in): 15 r0 (accepted pre-switch, plan identical but pathGraph) refused for paving
+  under a booth -- my first low-chute rule (centre line < KID_HEIGHT+0.56, any paving within margin) rerouted
+  its spur-building/spur-hotel. 49eae579: SlideRide.chuteUndersides (drawn profile's low point), low = under
+  KID_HEIGHT, route refused only where the chute cuts its whole cross-section (pavingCutByLowChute). Plan-only
+  check (scripts/physics/nav-cut.mts): 15 r0 pre 0 cut; 6 r1 A spur-ballPit cut; 2 r3 A ballPit+exit cut; C 0.
+- build H: `LGP_LANES=2 LGP_SEEDS=15,6,7,8,2,4,10,12,9,13 nohup pnpm run build:parks -- --force`, PID 29127,
+  source 0b049a7b8760 (head 49eae579), log scratchpad/buildH.log. Expect ~pre-switch restarts (15 r0, 6 r1,
+  7 r1, 8 r1, 2 r3, 4 r3, 10 r4, 12 r5, 9 r8, 13 r16) minus camera-rule refusals (6 r1 fails cameras).
