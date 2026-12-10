@@ -4472,7 +4472,8 @@ export class HotelInterior {
       // z = -0.6, where it always stood. Its top (1.63 m) is 0.3 m off the bathroom nook's south partition (2.2 m), whose top is a step under the
       // nook's roof (2.64 m), whose top is a step under the wall's (3.2 m): a stair out of the room, which on 9 Dec 2026 (#891) this planter was moved
       // 3.2 m south to get rid of. The room's ceiling (`ceilings.ts`, 10 Dec) is what keeps her off the wall tops now, over every prop there could be —
-      // she reaches the nook's roof by the stair and her hat is against the slab there — so the planter is back (`check:solids` core, garden: no roof reached).
+      // she climbs the stair as far as feet 2.07 m and the slab cuts the jump onto the nook's roof short — so the planter is back
+      // (`check:solids` core, garden: no roof reached, 0 one-way; with the ceilings taken out, 42 and 139 again).
       { prop: () => crystalPlanter(0x50f2, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.flowerYellow]), x: 9.2, z: -0.6 },
       { prop: () => flowerTuft(0x50f3, 1.6), x: -2.4, z: 5.4, radius: 0.4 },
     ]);

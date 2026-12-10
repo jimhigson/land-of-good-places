@@ -29,7 +29,12 @@ import type { Collider, Physics } from '../physics/Physics';
  *    touches it.** A piece of furniture is something she can be put on by one
  *    jump ({@link JUMP_APEX_HEIGHT}); a jump from its top puts her head at
  *    `top + KID_HEIGHT + JUMP_APEX_HEIGHT`. The floor jump puts it at
- *    `KID_HEIGHT + JUMP_APEX_HEIGHT`, which is under that.
+ *    `KID_HEIGHT + JUMP_APEX_HEIGHT`, which is under that. (That is the rule's
+ *    promise for furniture one jump high, no more: `check:solids`' clause 14
+ *    prints, per ceiling, how far her hat reaches from the highest place the
+ *    census stood her, and in several hotel rooms and the library that is
+ *    through the slab — a head-bump from a chain of furniture, not from the
+ *    floor.)
  * 2. **It cuts through nothing in the room.** It stands over the wall tops and
  *    over every solid in its footprint: the room is asked, by the physics world
  *    itself, whether the slab at that height would be inside anything, and it is
