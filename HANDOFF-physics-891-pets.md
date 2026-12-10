@@ -82,3 +82,12 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   be swept along it (toi 0); 0.2 mm off it slides -> clearOfHolds 0.5 mm.
   Harness: both train clauses red -> green. test/collision 48+1.
 - Merged origin/feat/physics-891 (cdbe46f3) as b6dcb37c.
+- d0a8c1c7: the step's way down turns only along the face her walk's sweep
+  was against (same collider, normal within 1 deg). The any-wall version
+  (ac1ef2f9) let her onto the suite's 0.2 m wall tops (SOLIDS_SPACES=suite
+  --part=core red; A/B via scripts/zz/swap-cb.mjs loader hook, which maps
+  CharacterBody.ts to src/physics/zz-CharacterBody-base.ts - delete that
+  file after, it breaks tsc). Core on d0a8c1c7: 2 reds, corridor one-way
+  (Jim's) + clause 2 drawn tops (Sonnet's). Park v2: railway fence still
+  'stopped her dead' x6 (not on my list).
+- After the body change, exits/hotel need re-running on the final code.
