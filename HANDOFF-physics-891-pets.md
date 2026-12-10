@@ -91,3 +91,11 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   (Jim's) + clause 2 drawn tops (Sonnet's). Park v2: railway fence still
   'stopped her dead' x6 (not on my list).
 - After the body change, exits/hotel need re-running on the final code.
+- 9d43d681 check:library GREEN (was 4 red): instrument = her capsule (old
+  cylinder rim beside her rounded foot: 0/864 frames in her capsule);
+  LIBRARY_CHECK_MUTATE=owl-not-solid proves red (736/864). Case 2 set-up
+  = on the story chair at all (her 1.24 m body cannot stand on the seat
+  between the arms). LibraryOwl OWL_STOOD_ON 3 cm (a child on her head
+  rests 1.8 cm over it; the owl rose and waited airborne).
+- Scratch: scripts/zz/mk-library-owl.sh (OWL_TRACE=1, OWL_CASE1=1).
+- Next: check:exits + check:hotel on the final code (run 1 going), x3.
