@@ -473,3 +473,18 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   the file, aprons/exits from code changed since (970eecbe); the re-solve replaces it.
 - Paving->door on the stale parks (2,6,9,10,13 ballPit; 7,8 slide exit) is the chute-solid fault already moved
   to plan time (970eecbe/63092299: A/B showed 2r3 and 6r1 pass after); nothing new to move there.
+- c288db4e MERGED origin/feat/physics-891 (pet-slide fix e33530a7): clean, scripts/steps compared by parsing
+  (257 keys, no step lost), tsc both green. after2 STOPPED (pre-fix code; seed 3 complete).
+- PROOFS: spur control (JUNCTION 0.01, 11r0): "refused pathGraph ... spur-dodgems's start at 57.2, 6.9 is 0.08 m
+  ... never built" x7, then layout nudges; at 0.25 11r0 plans clean in 36 s. Street screen on hydrated 11 at aim
+  0.97 (desire-11-97.txt): 417 of 1353 candidates refused under a solid (bush, fairy light pole, stone garden wall
+  coping, lamp post, ferris deck, ferris wheel leg; scenery is planted in a hydrated probe, not in a real build).
+  Control, 60 m column: also names "the ginormous slide" (overhead), which KID_HEIGHT rightly ignores. Restored.
+- BUILD J (the re-solve): physics-891-measure detached at c288db4e, `LGP_LANES=2
+  LGP_SEEDS=15,6,7,8,2,4,10,12,9,13 nohup pnpm run build:parks -- --force`, PID 51289, started 12:20,
+  log scratchpad/nudge/buildJ.log. Do not edit that worktree. After: copy its parks/*.json for the 10 into nav,
+  commit parks/ alone; validate:parks --fresh all 16; test:procgen --maxWorkers=2.
+- AFTER-SAMPLE seeds 0,3 r0-r3 (before = baseline at a3aa8a09, 8 tries): before 5 plan give-ups, 3 built
+  (0r1 bridges, 0r3 + 3r0 pet-slide), 0 accepted. After (7 known; 0r3 lost to the contaminated run): 1 give-up
+  (3r1, pieces), 6 built: 0r0 slide-rider+pet-slide, 0r1 bridges, 0r2 pet-slide, 3r0 pet-slide, 3r2 pet-slide,
+  3r3 poi.nospot; 0 accepted. Three of those (0r2, 3r0, 3r2) failed on pet-slide alone, the fault since fixed.
