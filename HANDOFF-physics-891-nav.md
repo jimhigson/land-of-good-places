@@ -488,3 +488,14 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   (0r1 bridges, 0r3 + 3r0 pet-slide), 0 accepted. After (7 known; 0r3 lost to the contaminated run): 1 give-up
   (3r1, pieces), 6 built: 0r0 slide-rider+pet-slide, 0r1 bridges, 0r2 pet-slide, 3r0 pet-slide, 3r2 pet-slide,
   3r3 poi.nospot; 0 accepted. Three of those (0r2, 3r0, 3r2) failed on pet-slide alone, the fault since fixed.
+- BUILD J so far (12:51): 6 ACCEPTED r2 (3 tries; build I ran 6 to r20 with nothing), 15 ACCEPTED r4 (5 tries;
+  build I ran 15 to r13 with nothing). Full complaints of rejected tries (from the accepted files):
+  6r0 paving 0.25 m inside a slide leg + welcome sign post in the gate arch span + coplanar fountain|reptile 5.4 mm;
+  6r1 spur-ferrisWheel 5.71 m off the 12 m lattice; 15r0 plan give-up (cruiser pieces); 15r1 climbable 22 (> 24);
+  15r2 spur-exit-railRace 0.96 m off the lattice; 15r3 check:hotel void (30 of 64 marches reached the shell).
+  FINDING 6r0: the slide legs are built world-vertical (supports.ts sets position only) while up leans ~9 deg at
+  63 m on the 400 m sphere; the invariant's up-ray from paving at (60.3,-4.5) meets the leg at (63.59,-4.68)
+  ~18 m up. The leg planner keeps 2.8 m off paving at the foot only. Slide owner's question (tilt the legs, or
+  keep the leg's whole lean off paving). Not changed: it would move legs in parks being solved.
+  FINDING 15r1: only 40 trees in that park (others ~60), so the floor phase ran out of lawn; a further move would
+  be upgrading planted non-climbable trees to climbable kinds where the canopy fits.
