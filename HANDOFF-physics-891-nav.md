@@ -241,3 +241,11 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   Also: a build give-up now logs its reason on the verdict line ("build: ...").
 - build I: `LGP_LANES=2 LGP_SEEDS=15,6,7,8,2,4,10,12,9,13 nohup pnpm run build:parks -- --force`, log
   scratchpad/buildI.log. Same after-steps as before.
+- 15 r0 "build" = ParkSolveExhausted pieces (40M, train searching, layout attempt 13). Traces
+  (scratchpad/diag15/): identical to G's through layout 10; pre/G accepted layout 10 at train attempt 1.
+  At layout 10 train 0, the low-chute cut refuses route (7.7,-9.9)->(40.7,-27.6) under the chute's low
+  run-in at (21.9,-18.0) (pre-switch ran paving there); the spur then falls back raw, and the raw route's
+  paving under a booth at (61.1,-59.8) consumes the layout. G's wider rule refused more and its lattice
+  went another way. The cut is right (solid chute below her height), so it's a different solver path, not
+  a bug. Build I restarted: one lane, seeds 6,7,8,2,4,10,12,9,13 (PID 41434, scratchpad/buildI.log),
+  plus seed 15 alone (PID 46144, scratchpad/buildI15.log). Source 088bd4cd3705 for both.
