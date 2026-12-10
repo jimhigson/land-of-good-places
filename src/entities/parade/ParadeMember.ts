@@ -653,6 +653,21 @@ export class ParadeMember {
       // it down the chute, and it must not be waiting to be spent when the
       // ride hands the body back at the bottom.
       this.velocity.set(0, 0, 0);
+      // **A seat is not a place on the floor, so it needs no room.** A
+      // companion that had hopped into her backpack for want of room in her
+      // line (`waitForRoom`) is hidden by `updatePop` for as long as it waits,
+      // and with the ride owning its body nothing would ever ask the floor
+      // again — so the one animal meant to come down the chute behind her rode
+      // the whole descent unseen (`check:pet-slide` on seed 0 restart 3: the
+      // puff, Keeb-Kerb, the noodle plush and the snake, the widest bodies and
+      // so the least likely to find a clear spot where she boards). It is drawn
+      // from this frame, at once: she boards behind a closed iris, so there is
+      // no pop-in to see.
+      if (this.waitingForRoom) {
+        this.waitingForRoom = false;
+        this.pop = 1;
+        this.updatePop(0);
+      }
     }
     this.seat.x = seat.x;
     this.seat.y = seat.y;
