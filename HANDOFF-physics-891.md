@@ -335,6 +335,20 @@ procgen 4637e3f1, roomchecks 46286fd1):
   train step-off, clause 2 wedges, home one-ways.
 - Nav agent: camera rule now tracks pixels (floor = gate's 0.40%, 3040ce83,
   sight fix ffe8ee16); re-solve run D (14 seeds, 2 lanes) since ~12:20.
+- 10 Dec eve: merged nav (camera score = pixel share held to the gate's
+  0.40%; search until clear; BEATS 6 → 8 — VISIBLE, Jim to judge the pace;
+  parks 0/1 committed) and body2 (companions step aside for any walker —
+  VISIBLE; restOnSkin). Integration head 0868bc6c, collision 48+1, tsc 0.
+  Jim 10 Dec: pet beds → pets hop over the other beds (body agent).
+  Build F (nav worktree, PID 5251): 1 of 11 accepted in 69 min; check:coplanar
+  rejects 9 of 18 → nav agent checking whether the switch broke the measure
+  before brute-forcing. Sonnet reds3: clause 2, home one-ways, sofa, nudge.
+- 10 Dec: network outage (ENOTFOUND) killed all three agents and build G had
+  already stopped (Dec 9 17:43); all resumed. Jim: build:parks saves each park
+  as it is accepted, but restarts each seed from attempt 0 — "for now let's
+  just focus on getting a build working, but if it keeps breaking due to
+  outages we should" make it skip attempts already rejected under the same
+  source hash. Do that if the solve dies again.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
