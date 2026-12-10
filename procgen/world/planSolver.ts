@@ -17,11 +17,11 @@ import { refuseBridgeSiteForPaths } from './train/crossingPlanSolve';
  */
 import { GroundClaims } from '../../src/boot/groundClaims';
 import { ParkSolve, COARSE_ATTEMPT_CAP, type SolveBudget, type SolveStats } from '../boot/parkSolve';
-import { decisionSeed, refusal, type Advance, type FeatureBuilder, type Refusal } from '../boot/featureBuilder';
+import { NUDGE_LADDER, decisionSeed, refusal, type Advance, type FeatureBuilder, type Nudge, type Refusal } from '../boot/featureBuilder';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from '../../src/world/parkManifest';
 import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
-import { BUILT_SOLID_MARGIN, distanceToBuiltSolids } from '../../src/world/paths';
-import { PATH_KERB_OVERHANG } from '../../src/core/constants';
+import { BUILT_SOLID_MARGIN, distanceToBuiltSolids, PLAZA } from '../../src/world/paths';
+import { describeStrayJoin, junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
 import { layoutRestartSearch } from './parkLayout';
 import { layoutRestartBase } from './parkWarp';
 import { cruiserStartSearch, finishCruiserPlanSearch, type CruiserSearchStart } from './coaster/solve';
@@ -32,7 +32,8 @@ import { CruiserMissedTheCastle, cruiserRouteSearch } from './coaster/route';
 const CASTLE_MISS_DRAWS = 2;
 import { type SolvedRailRoute } from '../../src/world/rail/generate';
 import { RailRouteUnsolvable } from './rail/generate';
-import { TrainRoute } from '../../src/world/train/route';
+import { TRACK_CLEARANCE, TrainRoute } from '../../src/world/train/route';
+import { archFeet } from '../../src/world/railRace/arch';
 import { TrainRouteUnsolvable, trainRouteSearch } from './train/route';
 import { planStations } from './train/stations';
 import { finishSlideSearch, slideRouteSearch, type SlideRefusal } from './slide/solve';
@@ -42,7 +43,8 @@ import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
-import { drawnSamplesFor } from '../../src/world/pathGraph';
+import { drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
+import { describeDetour, disproportionateDetours, drawnPathPolyline, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour';
 import { entranceRoadClaims, ROAD_FEATURE } from '../../src/world/entrance/roadCorridor';
 import { Rng } from '../../src/core/mathUtils';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
@@ -94,25 +96,29 @@ function coarse<T>(spec: {
   readonly deps: readonly string[];
   /** Attempts on offer; a function when what is on offer depends on what has been refused (the crossings). */
   readonly supply?: number | (() => number);
-  solve(attempt: number): Generator<number, T | Refusal, void>;
+  /** Small moves on offer for this refusal (the driver's nudge rung); none if absent. */
+  nudges?(cause: Refusal): number;
+  solve(attempt: number, nudge?: Nudge): Generator<number, T | Refusal, void>;
   set(value: T): void;
   clear(): void;
   claims?(value: T): Advance & object;
 }): FeatureBuilder {
   let placed = false;
+  const nudges = spec.nudges;
   return {
     name: spec.name,
     deps: spec.deps,
-    *advance(attempt) {
+    ...(nudges ? { nudges: (cause: Refusal) => nudges(cause) } : {}),
+    *advance(attempt, nudge) {
       if (placed) return 'done';
-      const outcome = yield* spec.solve(attempt);
+      const outcome = yield* spec.solve(attempt, nudge);
       if (typeof outcome === 'object' && outcome !== null && (outcome as Refusal).refused === true) {
         return outcome as Refusal;
       }
       spec.set(outcome as T);
       placed = true;
       const increment = spec.claims ? spec.claims(outcome as T) : { claims: [] };
-      return { ...increment, label: `attempt=${attempt}` };
+      return { ...increment, label: `attempt=${attempt}${nudge ? ` nudge=${nudge.step}` : ''}` };
     },
     back() {
       placed = false;
@@ -324,19 +330,66 @@ function unlessTrainInnocent(
   return consumed;
 }
 
+/**
+ * **The layout takes the ladder's metre-scale rings, not its centimetres** —
+ * nudge `n` is `NUDGE_LADDER[LAYOUT_NUDGE_FROM + n - 1]`: the 0.5 m and 1 m
+ * rings, sixteen moves. A plot is ten to thirty metres across; a centimetre of
+ * it changes nothing the cruiser's loop, the arch's slots or a drawn run can
+ * see, and every layout nudge re-solves all that stands on the layout (the
+ * cruiser's search alone is 2-46 s), so the small rings would spend the
+ * solve's piece budget asking the same question again.
+ */
+const LAYOUT_NUDGE_FROM = NUDGE_LADDER.findIndex((step) => step.distance >= 0.5);
+
+/** Where a plot of the layout stands, as a refusal's `at` — none if the layout has no such plot. */
+function plotAt(id: string): { at?: { readonly x: number; readonly z: number } } {
+  const entry = planPart('layout').entries.get(id);
+  return entry ? { at: { x: entry.x, z: entry.z } } : {};
+}
+
+/** The plot of `layout` whose centre is nearest `at` — the one a nudge moves. */
+function nearestPlot(layout: ParkLayout, at: { readonly x: number; readonly z: number }): string | null {
+  let best: string | null = null;
+  let bestDistance = Infinity;
+  for (const [id, entry] of layout.entries) {
+    if (id === 'fountain') continue;
+    const d = Math.hypot(entry.x - at.x, entry.z - at.z);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = id;
+    }
+  }
+  return best;
+}
+
 function builders(): readonly FeatureBuilder[] {
+  // The layout last set, kept through the unwind that clears it: a nudge
+  // names a plot of the layout that was refused, and moves that plot.
+  let lastLayout: ParkLayout | null = null;
   const layoutBuilder = coarse<ParkLayout>({
     name: 'layout',
     deps: [],
     supply: PARK_RESTARTS,
-    *solve(attempt) {
+    // **Nudge first** (Jim, 10 Dec 2026: *"reposition one building etc and try
+    // again"*, *"small adjustments can fix it as it goes"*). A refusal that
+    // says where it was refused — paving under a booth, the rail race's arch —
+    // moves the plot nearest that place by {@link LAYOUT_NUDGE_FROM}'s rings
+    // before the layout is redrawn.
+    nudges: (cause) => (cause.at && lastLayout ? NUDGE_LADDER.length - LAYOUT_NUDGE_FROM : 0),
+    *solve(attempt, nudge) {
       const restart = layoutRestartBase() + attempt;
-      const outcome = yield* layoutRestartSearch(restart);
+      const plot = nudge?.cause.at && lastLayout ? nearestPlot(lastLayout, nudge.cause.at) : null;
+      const move = nudge ? NUDGE_LADDER[LAYOUT_NUDGE_FROM + nudge.step - 1] : undefined;
+      const outcome = yield* layoutRestartSearch(
+        restart,
+        move && plot ? { entry: plot, dx: move.dx, dz: move.dz } : undefined,
+      );
       if (outcome.kind === 'layout') return outcome.layout;
       return refusal(`layout restart ${restart}: ${outcome.reason}`);
     },
     set(layout) {
       pathRefusals().clear();
+      lastLayout = layout;
       setLayout(layout);
     },
     clear() {
@@ -377,6 +430,10 @@ function builders(): readonly FeatureBuilder[] {
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         cruiserMissedTheCastle = error instanceof CruiserMissedTheCastle;
+        // No `at`: moving the booth half a metre does not bring a loop to the
+        // castle (measured, seed 3 restart 3: sixteen booth nudges, every one
+        // a castle miss again, each a whole cruiser search), so this refusal
+        // goes straight to a new layout.
         return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'] });
       }
       const planned = yield* countingSeams(finishCruiserPlanSearch(route, start.rng));
@@ -474,6 +531,30 @@ function builders(): readonly FeatureBuilder[] {
         if (!plan.anotherStationMayHelp) archStationsOnOffer = attempt + 1;
         return refusal(plan.unplaceable, { consumed: plan.decidedBy });
       }
+      // **The finish rainbow's feet keep off the railway** — asked here, where
+      // the arch's station is chosen, with `finishRainbowStandsOnTheGround`'s
+      // own measure: each foot's centre (`archFeet`, the one owner of where a
+      // foot comes down, on both rings) against the rail corridor
+      // (`distanceToRailCorridor`), needing `TRACK_CLEARANCE`. The station
+      // search keeps the feet off plots, the doormat, the exit and the cruiser,
+      // but never knew the railway: 0.82 m from it on seed 11 restart 0, a
+      // whole park restarted at the end for a rainbow the next station would
+      // have stood clear of. Refused, the builder takes the next clear station
+      // (attempt n is the n-th), moving the arch along its ring; when the ring
+      // has none left, the railway is among what is re-chosen.
+      for (const ring of [plan.walkPastRing, plan.raceRing]) {
+        for (const foot of archFeet(ring)) {
+          const gap = distanceToRailCorridor(foot.x, foot.z);
+          if (gap < TRACK_CLEARANCE) {
+            return refusal(
+              `rail race: a finish rainbow foot at (${foot.x.toFixed(1)}, ${foot.z.toFixed(1)}) comes down ` +
+                `${gap.toFixed(2)} m from the railway corridor (needs ${TRACK_CLEARANCE} m) with the arch at ` +
+                `${ring.startDistance.toFixed(2)} m (station ${attempt})`,
+              { consumed: [...new Set([...ring.archDecidedBy, 'train'])] },
+            );
+          }
+        }
+      }
       try {
         return { archChoice: attempt, plan, bars: planRaceBars(plan) };
       } catch (error) {
@@ -482,7 +563,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(
           `rail race: no lane rotation leaves every duck bar a legal slot on the ${ring.length.toFixed(1)} m ` +
             `ring with the arch at ${ring.startDistance.toFixed(2)} m (station ${attempt})`,
-          { consumed: ring.archDecidedBy },
+          { consumed: ring.archDecidedBy, ...plotAt('stall.railRacer') },
         );
       }
     },
@@ -669,7 +750,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(
           `paths: drawn run ${under.run} lays paving under a booth, a building or inside the railway's fences at ` +
             `(${under.x.toFixed(1)}, ${under.z.toFixed(1)})`,
-          { consumed: ['layout'] },
+          { consumed: ['layout'], at: { x: under.x, z: under.z } },
         );
       }
       yield 0;
@@ -729,6 +810,48 @@ function builders(): readonly FeatureBuilder[] {
       if (legibility) {
         const reasonIllegible = `paths: ${legibility}`;
         return refusal(reasonIllegible, { consumed: unlessTrainInnocent(reasonIllegible, train, ['train', 'layout']) });
+      }
+      // **No two close destinations left a wildly disproportionate walk
+      // apart** — `pathDetour.ts`'s measure, the one
+      // `detourRatiosStayReasonable` holds the built park to, asked of the
+      // graph about to be returned, on the curves as they will be drawn and
+      // the railway and Sky Cruiser as planned. It forced 11 of 202
+      // acceptance tries to restart a finished park (seed 11 restart 0:
+      // the Rail Race booth and its exit 5.6 m apart, 120 m by paving);
+      // refused here, the plot nearest the worse pair is nudged and the
+      // paths re-drawn round it before anything else is built.
+      yield 0;
+      const drawnLines = graph.edges.map((edge) => drawnPathPolyline(routeCurve(edge.route)));
+      // **Every spur starts on the drawn centre line of the path it branches
+      // from** — `spurJoins.ts`'s measure, the one
+      // `everySpurStartsOnTheDrawnCentreLine` holds the built park to, asked
+      // of the paved edges as they will be drawn. 8 of 202 acceptance tries
+      // restarted a finished park for it (seed 12 restart 0: `spur-building`
+      // 0.27 m off); refused here, the plot nearest the stray junction is
+      // nudged and the paths re-drawn.
+      const joins = spursOffTheDrawnCentreLine(
+        graph.edges.flatMap((edge, index) =>
+          edge.paved ? [{ name: edge.route.name, from: edge.from, to: edge.to, backbone: edge.route.closed, points: drawnLines[index] as [number, number][] }] : [],
+        ),
+        graph.nodes.map((node) => ({ x: node.x, z: node.z, reach: junctionReach(node, PLAZA.radius) })),
+      );
+      const stray = joins.strays[0];
+      if (stray) {
+        return refusal(`paths: ${describeStrayJoin(stray)}`, { consumed: ['layout'], at: { x: stray.x, z: stray.z } });
+      }
+      const cruiserRoute = planPart('cruiser').route;
+      const detours = disproportionateDetours({
+        nodes: graph.nodes,
+        edges: graph.edges.map((edge, index) => ({ points: drawnLines[index] as [number, number][], backbone: edge.route.closed })),
+        sideOfRail: (x, z) => sideOfRailway(train.route, x, z),
+        crossesRideCorridor: (ax, az, bx, bz) => straightLinePassesRide(cruiserRoute, ax, az, bx, bz),
+      });
+      const worst = detours.reduce<(typeof detours)[number] | null>((most, detour) => (most && most.ratio >= detour.ratio ? most : detour), null);
+      if (worst) {
+        return refusal(`paths: ${describeDetour(worst)}`, {
+          consumed: ['layout'],
+          at: { x: (worst.a.x + worst.b.x) / 2, z: (worst.a.z + worst.b.z) / 2 },
+        });
       }
       return graph;
     },
@@ -872,7 +995,9 @@ export function parkSolveStats(): SolveStats | null {
  * can prove they did not differ in their layout too.
  */
 export function parkPlanDecisions(): readonly string[] {
-  return (last?.decisions ?? []).map((entry) => `${entry.feature}#${entry.section} attempt=${entry.attempt}`);
+  return (last?.decisions ?? []).map(
+    (entry) => `${entry.feature}#${entry.section} attempt=${entry.attempt}${entry.nudge > 0 ? ` nudge=${entry.nudge}` : ''}`,
+  );
 }
 
 function printTrace(solve: ParkSolve): void {
@@ -924,21 +1049,17 @@ export function parkPlanFile(world: WorldDecisions, built: Readonly<Record<strin
  * or a building (`distanceToBuiltSolids`), or `null`.
  */
 function drawnSampleUnderASolid(drawn: readonly PathSample[]): (PathSample & { readonly inRail: boolean }) | null {
-  for (let i = 0; i < drawn.length; i += 1) {
-    const here = drawn[i] as PathSample;
-    const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
-    const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
-    const tx = after.x - before.x;
-    const tz = after.z - before.z;
-    const t = Math.hypot(tx, tz);
-    if (t < 1e-9) continue;
-    const reach = here.halfWidth + PATH_KERB_OVERHANG;
-    for (const k of [0, -1, -0.5, 0.5, 1]) {
-      const px = here.x - (tz / t) * reach * k;
-      const pz = here.z + (tx / t) * reach * k;
-      if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN) return { ...here, inRail: false };
-      if (inRailCorridor(px, pz)) return { ...here, inRail: true };
+  let inRail = false;
+  const here = firstDrawnFootprint(drawn, (px, pz) => {
+    if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN) {
+      inRail = false;
+      return true;
     }
-  }
-  return null;
+    if (inRailCorridor(px, pz)) {
+      inRail = true;
+      return true;
+    }
+    return false;
+  });
+  return here ? { ...here, inRail } : null;
 }

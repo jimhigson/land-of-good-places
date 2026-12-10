@@ -368,8 +368,24 @@ let invariantsCpu = 0;
 let checksCpu = 0;
 let findingsCpu = 0;
 
-const firstLine = (error: unknown): string =>
-  (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).split('\n')[0]?.slice(0, 400) ?? '';
+/**
+ * The solve's own give-up, where an error carries one: it arrives wrapped
+ * (`park plan forced here`, its cause the `ParkSolveExhausted`), and its first
+ * line is the one that says what spent the solve — the wrapper's says nothing.
+ */
+const solveGiveUp = (error: unknown): Error | null => {
+  let at: unknown = error;
+  for (let depth = 0; at instanceof Error && depth < 6; depth += 1) {
+    if (at.message.startsWith('park solve:')) return at;
+    at = at.cause;
+  }
+  return null;
+};
+
+const firstLine = (error: unknown): string => {
+  const shown = solveGiveUp(error) ?? error;
+  return (shown instanceof Error ? `${shown.name}: ${shown.message}` : String(shown)).split('\n')[0]?.slice(0, 800) ?? '';
+};
 
 /**
  * A measure that throws is an instrument bug, not a park that failed: a

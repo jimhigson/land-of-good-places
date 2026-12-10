@@ -17,7 +17,7 @@ import { PLAZA } from '../../src/world/paths';
 import { FOUNTAIN_RIM_RADIUS } from '../../src/world/Fountain';
 import { FOUNTAIN_RIM_COLLIDER_HALF } from '../../src/core/constants';
 import { type BushDecision, type TreeDecision, type WallRun } from '../../src/world/Scenery';
-import { bushBuilder, treeBuilder, wallBuilder } from './sceneryBuilders';
+import { bushBuilder, setWallGround, treeBuilder, wallBuilder } from './sceneryBuilders';
 import { type LampDecision } from '../../src/world/LampPosts';
 import { lampBuilder } from './lampBuilder';
 import { type FairyChain } from '../../src/world/FairyLights';
@@ -176,6 +176,8 @@ export function solveWorldPhase(
   const lamps: LampDecision[] = [];
   const poles: FairyChain[] = [];
   let railRace: RailRace | null = null;
+  // The walls stand on the ground as drawn (`sceneryBuilders.ts`'s seam rule).
+  setWallGround(physics);
   const builders: FeatureBuilder[] = [
     // **Stalls first.** Their ground is the most constrained in this phase and
     // everything after wants to know where it is; and, being first, the

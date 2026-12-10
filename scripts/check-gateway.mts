@@ -74,7 +74,7 @@ import {
 } from '../src/world/entrance/layout.ts';
 import { isInGateArchSpan } from '../src/world/entrance/gateArch.ts';
 import { GATE_PROBE_INSET, GATE_PROBE_STEP, measureGatewayWalk } from '../src/world/entrance/gatewayWalk.ts';
-import { edgeRadiusAt, PARK_BOUNDARY } from '../src/world/boundary.ts';
+import { edgeRadiusAt, isBoundaryMasonry, PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { floorUnderfoot } from './lib/floorUnderfoot.mts';
@@ -166,7 +166,6 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
   // seeds. Nothing else on this branch does, and a silent revert of the
   // headline fix on a `--ours` rebase is exactly what CLAUDE.md's rebase
   // section exists to stop.
-  const MASONRY = new Set(['boundary wall', 'boundary pillar', 'boundary pillar cap']);
   const R = physics.R;
   const GRID = 0.2;
   const column = new R.Cylinder(20, GRID * 0.75);
@@ -179,8 +178,8 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
       plumb,
       column,
       (c) => {
-        const what = physics.infoOf(c)?.what ?? '';
-        if (MASONRY.has(what)) found.push(what);
+        const info = physics.infoOf(c);
+        if (isBoundaryMasonry(info)) found.push(info.what);
         return true;
       },
       R.QueryFilterFlags.EXCLUDE_SENSORS,

@@ -42,8 +42,11 @@ import { setStallShift } from '../minigames/stallPlacement';
 import { PARK_SEED_ASKED } from './parkManifest';
 import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore';
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
-import { parkSolver } from './prebuilt/solverPort';
+import { parkSolver, type DesireView } from './prebuilt/solverPort';
 import { readWorld } from './prebuilt/parkFile';
+import { decideBuilt } from './prebuilt/built';
+import { layDesireStreets, type DesireStreets } from './pathGraph';
+import { restoreLatticeState } from './paths';
 
 /** Every decision the world phase makes — what a park file records. */
 export interface WorldDecisions {
@@ -136,6 +139,24 @@ function hydrateWorldPhase(
  * `booths` is how a stall steps aside: the `World` hands in a way to reach the
  * booths it has already built.
  */
+/**
+ * **The desire paving, before the world phase decides anything** — streets
+ * laid where the park's walkers cut across the grass (Jim, 10 Dec 2026:
+ * *"adding more paving if it fails, where the character walked most often"*;
+ * `procgen/world/desirePaths.ts`). A park file's `built.desirePaths`, or the
+ * solver's search; laid and drawn here in both, at the same moment of the
+ * build, so a hydrated park's paving before and after this line is the solved
+ * park's. A file solved before the step existed has none, and was accepted
+ * with none.
+ */
+export function decideDesirePaths(view: DesireView): void {
+  const streets = decideBuilt<DesireStreets | null>('desirePaths', (solver) => solver.desirePaths(view), { value: null });
+  layDesireStreets(streets?.edges ?? []);
+  if (!streets) return;
+  restoreLatticeState(streets.lattice);
+  if (streets.edges.length > 0) view.redraw();
+}
+
 export function decideWorldPhase(
   physics: Physics,
   claims: GroundClaims,

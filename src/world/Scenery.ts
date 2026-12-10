@@ -8,6 +8,7 @@ import {
   Matrix4,
   Quaternion,
   Mesh,
+  Object3D,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -482,10 +483,10 @@ export interface TreeDecision {
   readonly z: number;
   readonly kind: TreeKind;
   readonly tree: RolledTree;
-  /** Planted by the climb-cover pass, so it must stay climbable if it is ever moved. */
+  /** Planted to be climbed (the climb-cover pass, the climbable floor), so it must stay climbable if it is ever moved. */
   readonly climbable: boolean;
   /** The scatter's state before this tree's search — `back()` restores it exactly. */
-  readonly resume: { readonly attempts: number; readonly phase: 'scatter' | 'cover'; readonly cell: number };
+  readonly resume: { readonly attempts: number; readonly phase: 'scatter' | 'cover' | 'floor'; readonly cell: number };
   /** Which tree this is, independent of how many were planted before it — see `scatterIdentity` (procgen/world/sceneryBuilders.ts). */
   readonly identity: number;
 }
@@ -1147,22 +1148,17 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     const [x1, z1] = run.from;
     const [x2, z2] = run.to;
     const length = Math.hypot(x2 - x1, z2 - z1);
-    const angle = Math.atan2(z2 - z1, x2 - x1);
-    const midX = (x1 + x2) / 2;
-    const midZ = (z1 + z2) / 2;
-    const base = Math.min(terrainHeight(x1, z1), terrainHeight(x2, z2));
+    const base = wallBase(run);
 
-    const geometry = new BoxGeometry(length, run.height, 0.28);
+    const geometry = new BoxGeometry(length, run.height, WOOD_BOARD_DEPTH);
     // Keep the plank scale constant regardless of how long the wall is.
     scaleUvs(geometry, length / 2.4, run.height / 2.4);
     const boards = new Mesh(geometry, boardMaterial);
-    boards.position.set(midX, base + run.height / 2, midZ);
-    boards.rotation.y = -angle;
     // Leant at the run's midpoint, while its two corner posts below lean at
     // their own feet. Over a fence run that is metres rather than tens of
     // metres the two tilts differ by well under a degree, which is cheaper
     // than bending the boards.
-    standOnSphere(boards);
+    placeWoodBoards(run, boards);
     boards.castShadow = true;
     boards.receiveShadow = true;
     group.add(boards);
@@ -1255,6 +1251,70 @@ function withoutBoxTop(geometry: BoxGeometry): BoxGeometry {
 /** **How far a stone wall's coping runs past each end of the wall.** */
 const COPING_END_OVERHANG = 0.1;
 
+/** A wooden wall's boards, front to back; a stone wall's coping stone, its thickness and its depth. */
+const WOOD_BOARD_DEPTH = 0.28;
+const COPING_HEIGHT = 0.16;
+const COPING_DEPTH = 0.72;
+
+/** Where a wall stands from: the lower of its two ends' ground. */
+function wallBase(run: WallRun): number {
+  return Math.min(terrainHeight(run.from[0], run.from[1]), terrainHeight(run.to[0], run.to[1]));
+}
+
+/** **A wooden wall's boards, posed** — the one owner of where they stand, for the drawer and for {@link wallTopFace}. */
+function placeWoodBoards(run: WallRun, boards: Object3D): void {
+  const [x1, z1] = run.from;
+  const [x2, z2] = run.to;
+  boards.position.set((x1 + x2) / 2, wallBase(run) + run.height / 2, (z1 + z2) / 2);
+  boards.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+  standOnSphere(boards);
+}
+
+/** **A stone wall's coping stone, posed** — the one owner of where it stands, for the drawer and for {@link wallTopFace}. */
+function placeCoping(run: WallRun, coping: Object3D): void {
+  const [x1, z1] = run.from;
+  const [x2, z2] = run.to;
+  placeOnSphere(
+    new Vector3((x1 + x2) / 2, wallBase(run) + run.height + COPING_HEIGHT / 2, (z1 + z2) / 2),
+    -Math.atan2(z2 - z1, x2 - x1),
+    coping.position,
+    coping.quaternion,
+  );
+}
+
+/**
+ * **The face a wall turns to the sky** — the wooden boards' top, or the stone
+ * coping's (the stone wall's own top is never drawn: {@link withoutBoxTop}).
+ * What the ground under a wall must stay clear of by `COPLANAR_SEAM_BAND`, or
+ * the two lie in one plane and shimmer: `check:coplanar`'s `terrain |
+ * wooden-walls` and `terrain | stone-walls`, where a hillside climbed to the
+ * top of a wall stood from its lower end. Posed by the drawer's own
+ * {@link placeWoodBoards} and {@link placeCoping}, so it is the face drawn.
+ */
+export function wallTopFace(run: WallRun): {
+  readonly centre: Vector3;
+  readonly up: Vector3;
+  readonly along: Vector3;
+  readonly across: Vector3;
+  readonly halfLength: number;
+  readonly halfDepth: number;
+} {
+  const pose = new Object3D();
+  const length = Math.hypot(run.to[0] - run.from[0], run.to[1] - run.from[1]);
+  const stone = run.kind === 'stone';
+  if (stone) placeCoping(run, pose);
+  else placeWoodBoards(run, pose);
+  const up = new Vector3(0, 1, 0).applyQuaternion(pose.quaternion);
+  return {
+    centre: pose.position.clone().addScaledVector(up, stone ? COPING_HEIGHT / 2 : run.height / 2),
+    up,
+    along: new Vector3(1, 0, 0).applyQuaternion(pose.quaternion),
+    across: new Vector3(0, 0, 1).applyQuaternion(pose.quaternion),
+    halfLength: length / 2 + (stone ? COPING_END_OVERHANG : 0),
+    halfDepth: (stone ? COPING_DEPTH : WOOD_BOARD_DEPTH) / 2,
+  };
+}
+
 /** Low pink stone walls: garden-bed edging around the plaza and a few benches
  *  of stonework out on the lawn. */
 function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
@@ -1305,8 +1365,8 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     group.add(wall);
 
     // A rounded coping stone along the top — reads as "sit on me".
-    const coping = new Mesh(new BoxGeometry(length + 2 * COPING_END_OVERHANG, 0.16, 0.72), copingMaterial);
-    placeOnSphere(new Vector3(midX, base + run.height + 0.08, midZ), -angle, coping.position, coping.quaternion);
+    const coping = new Mesh(new BoxGeometry(length + 2 * COPING_END_OVERHANG, COPING_HEIGHT, COPING_DEPTH), copingMaterial);
+    placeCoping(run, coping);
     coping.castShadow = true;
     coping.receiveShadow = true;
     group.add(coping);
@@ -1316,7 +1376,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
 
     // Seated so the ball OVERLAPS its collar and the collar overlaps the
     // coping. Floating them clear leaves a visible gap between ball and wall.
-    const copingTop = base + run.height + 0.16;
+    const copingTop = base + run.height + COPING_HEIGHT;
     for (const [px, pz] of [run.from, run.to]) {
       collars.push({
         position: new Vector3(px, copingTop + 0.02, pz),

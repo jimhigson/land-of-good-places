@@ -11,12 +11,13 @@ import type { TrainRoute } from './route';
 import { TRACK_CLEARANCE } from './route';
 import type { Bridge } from './bridges';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
-import { PLAYER_RADIUS } from '../../core/constants';
+import { COPLANAR_SEAM_BAND, PLAYER_RADIUS } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { closeTheRoute } from '../closures';
+import { isBoundaryMasonry } from '../boundary';
 
 /**
  * The railway's fence — Decision 4 §6.
@@ -58,6 +59,173 @@ export { STATION_GAP } from './clearance';
 
 interface StationSpan {
   readonly distance: number;
+}
+
+/** A fence post's foot: where it stands, and the ground under it. */
+interface Post {
+  readonly x: number;
+  readonly z: number;
+  readonly y: number;
+}
+
+/**
+ * A rail as laid: its middle, yaw and length, and the posts it hangs on —
+ * `from` at its start, `to` at its end; `null` for the open end of a cap's
+ * stub, over the track.
+ */
+interface Rail {
+  readonly x: number;
+  readonly z: number;
+  readonly y: number;
+  readonly yaw: number;
+  readonly length: number;
+  readonly from: Post | null;
+  readonly to: Post | null;
+}
+
+/** The part of a rail that is drawn: metres along it from its `from` end. */
+interface RailPiece {
+  readonly rail: Rail;
+  readonly from: number;
+  readonly to: number;
+}
+
+const _flat = new Vector3();
+const _along = new Vector3();
+
+/** Where a post is drawn: upright on the sphere at its foot. */
+function postPose(post: Post, position: Vector3, rotation: Quaternion): void {
+  _flat.set(post.x, post.y + POST_MIDDLE, post.z);
+  placeOnSphere(_flat, 0, position, rotation);
+}
+
+/**
+ * Where the point `at` metres along a rail is drawn, and the rail's turn. A
+ * rail is placed from its own midpoint while the two posts carrying it lean at
+ * their own feet. Over a fence bay that is a fraction of a degree apart, and it
+ * is what keeps the run reading as one fence rather than as posts and rails
+ * leaning by different amounts. A piece of a rail keeps the whole rail's pose,
+ * so a trimmed rail is exactly the part of the rail it was cut from.
+ */
+function railPose(rail: Rail, at: number, position: Vector3, rotation: Quaternion): void {
+  _flat.set(rail.x, rail.y, rail.z);
+  placeOnSphere(_flat, rail.yaw, position, rotation);
+  position.add(_along.set(0, 0, at - rail.length / 2).applyQuaternion(rotation));
+}
+
+/** How finely a rail that meets the stone is cut back, in metres. */
+const MASONRY_SLICE = 0.02;
+/** The shortest piece of rail worth drawing on a post: less is a nub. */
+const SHORTEST_RAIL = 0.2;
+
+/**
+ * **The railway fence keeps out of the boundary wall's stone.**
+ *
+ * The railway may run its centre line 1.8 m from the park's edge, and its
+ * outer fence stands 2.0 m out from that: wherever the line hugs the rim, the
+ * outer fence ran into the wall, through the blocks and the pillars, for 5 to
+ * 15 m on most parks (measured on the 16 park files). Mostly hidden in the
+ * stone; but where a rail's top or bottom lay within a centimetre of a course
+ * of the wall, the two fought for the same pixels — `check:coplanar`'s
+ * boundary-blocks | rail-fence, four of the sixteen first complaints that
+ * forced a park to restart.
+ *
+ * So the fence asks the physics world as it stands (the wall is built first,
+ * by `Garden`) whether each post and rail, as drawn and grown by the
+ * {@link COPLANAR_SEAM_BAND}, meets the wall's stone. A post that does is not
+ * drawn; a rail that does is cut back to the parts that do not, and a part is
+ * drawn only if it hangs on a post that stands. A post left holding no rail is
+ * not drawn either. Nothing here is moved: the stone is the park's edge, and
+ * where it stands it already is the fence — the strip a dropped bay leaves
+ * between the line and the wall is narrower than she is.
+ */
+function clearOfTheMasonry(
+  physics: Physics,
+  posts: readonly Post[],
+  rails: readonly Rail[],
+  postGeometry: CylinderGeometry,
+  railGeometry: BoxGeometry,
+): {
+  readonly posts: readonly Post[];
+  readonly rails: readonly RailPiece[];
+  readonly tally: { readonly postsDropped: number; readonly railsDropped: number; readonly railsCut: number };
+} {
+  physics.flush();
+  const R = physics.R;
+  const grow = COPLANAR_SEAM_BAND + 1e-3;
+  postGeometry.computeBoundingBox();
+  railGeometry.computeBoundingBox();
+  const postHalf = postGeometry.boundingBox!.getSize(new Vector3()).multiplyScalar(0.5);
+  const railHalf = railGeometry.boundingBox!.getSize(new Vector3()).multiplyScalar(0.5);
+  const position = new Vector3();
+  const rotation = new Quaternion();
+  const meetsStone = (shape: InstanceType<typeof R.Cuboid>): boolean => {
+    let meets = false;
+    physics.world.intersectionsWithShape(position, rotation, shape, (collider) => {
+      if (!isBoundaryMasonry(physics.infoOf(collider))) return true;
+      meets = true;
+      return false;
+    }, R.QueryFilterFlags.EXCLUDE_SENSORS);
+    return meets;
+  };
+
+  const postShape = new R.Cuboid(postHalf.x + grow, postHalf.y + grow, postHalf.z + grow);
+  const postStands = new Map<Post, boolean>();
+  for (const post of posts) {
+    postPose(post, position, rotation);
+    postStands.set(post, !meetsStone(postShape));
+  }
+  const hangsOn = (post: Post | null): post is Post => post !== null && postStands.get(post) === true;
+
+  const pieces: RailPiece[] = [];
+  const held = new Set<Post>();
+  let railsDropped = 0;
+  let railsCut = 0;
+  for (const rail of rails) {
+    railPose(rail, rail.length / 2, position, rotation);
+    const whole = !meetsStone(new R.Cuboid(railHalf.x + grow, railHalf.y + grow, rail.length * railHalf.z + grow));
+    const runs: [number, number][] = [];
+    const slices = Math.max(1, Math.ceil(rail.length / MASONRY_SLICE));
+    if (whole) {
+      runs.push([0, slices]);
+    } else {
+      const width = rail.length / slices;
+      const slice = new R.Cuboid(railHalf.x + grow, railHalf.y + grow, (width / 2) * (2 * railHalf.z) + grow);
+      let start = -1;
+      for (let i = 0; i <= slices; i += 1) {
+        let clear = false;
+        if (i < slices) {
+          railPose(rail, (i + 0.5) * width, position, rotation);
+          clear = !meetsStone(slice);
+        }
+        if (clear && start < 0) start = i;
+        if (!clear && start >= 0) {
+          runs.push([start, i]);
+          start = -1;
+        }
+      }
+    }
+    let kept = 0;
+    for (const [first, end] of runs) {
+      const from = (first / slices) * rail.length;
+      const to = (end / slices) * rail.length;
+      const onFrom = first === 0 && hangsOn(rail.from);
+      const onTo = end === slices && hangsOn(rail.to);
+      if (!(onFrom || onTo) || to - from < Math.min(SHORTEST_RAIL, rail.length)) continue;
+      pieces.push({ rail, from, to });
+      if (onFrom && rail.from) held.add(rail.from);
+      if (onTo && rail.to) held.add(rail.to);
+      kept += 1;
+    }
+    if (kept === 0) railsDropped += 1;
+    else if (!whole) railsCut += 1;
+  }
+  const standing = posts.filter((post) => held.has(post));
+  return {
+    posts: standing,
+    rails: pieces,
+    tally: { postsDropped: posts.length - standing.length, railsDropped, railsCut },
+  };
 }
 
 export function buildRailFence(
@@ -259,18 +427,6 @@ export function buildRailFence(
   // --- 2. build each sealed box -------------------------------------------
   const point = new Vector3();
   const tangent = new Vector3();
-  interface Post {
-    x: number;
-    z: number;
-    y: number;
-  }
-  interface Rail {
-    x: number;
-    z: number;
-    y: number;
-    yaw: number;
-    length: number;
-  }
   const posts: Post[] = [];
   const rails: Rail[] = [];
 
@@ -298,6 +454,8 @@ export function buildRailFence(
       y: (a.y + b.y) / 2 + RAIL_CENTRE,
       yaw: Math.atan2(b.x - a.x, b.z - a.z),
       length: Math.hypot(b.x - a.x, b.z - a.z),
+      from: a,
+      to: b,
     });
   };
   /**
@@ -321,6 +479,8 @@ export function buildRailFence(
         y: (from.y + to.y) / 2 + RAIL_CENTRE,
         yaw: Math.atan2(to.x - from.x, to.z - from.z),
         length: Math.hypot(to.x - from.x, to.z - from.z),
+        from,
+        to: null, // the stub's open end, over the track: no post
       });
     }
   };
@@ -412,10 +572,15 @@ export function buildRailFence(
   };
   for (const station of stations) stationRun(station);
 
+  const postGeometry = new CylinderGeometry(POST_TOP_RADIUS, POST_RADIUS, POST_LENGTH, 6);
+  const railGeometry = new BoxGeometry(RAIL_WIDTH, RAIL_DEPTH, 1);
+  const clear = clearOfTheMasonry(physics, posts, rails, postGeometry, railGeometry);
+  group.userData['clearOfTheMasonry'] = clear.tally;
+
   const postMaterial = toonMaterial(PALETTE.stonePink);
   const railMaterial = toonMaterial(PALETTE.stonePinkLight);
-  const postMesh = new InstancedMesh(new CylinderGeometry(POST_TOP_RADIUS, POST_RADIUS, POST_LENGTH, 6), postMaterial, posts.length);
-  const railMesh = new InstancedMesh(new BoxGeometry(RAIL_WIDTH, RAIL_DEPTH, 1), railMaterial, rails.length);
+  const postMesh = new InstancedMesh(postGeometry, postMaterial, clear.posts.length);
+  const railMesh = new InstancedMesh(railGeometry, railMaterial, clear.rails.length);
   postMesh.castShadow = false;
   railMesh.castShadow = false;
 
@@ -423,22 +588,15 @@ export function buildRailFence(
   const rotation = new Quaternion();
   const one = new Vector3(1, 1, 1);
   const position = new Vector3();
-  const flat = new Vector3();
-  posts.forEach((post, index) => {
-    flat.set(post.x, post.y + POST_MIDDLE, post.z);
-    placeOnSphere(flat, 0, position, rotation);
+  clear.posts.forEach((post, index) => {
+    postPose(post, position, rotation);
     matrix.compose(position, rotation, one);
     postMesh.setMatrixAt(index, matrix);
   });
   const stretch = new Vector3();
-  rails.forEach((rail, index) => {
-    // A rail is placed from its own midpoint while the two posts carrying it
-    // lean at their own feet. Over a fence bay that is a fraction of a degree
-    // apart, and it is what keeps the run reading as one fence rather than as
-    // posts and rails leaning by different amounts.
-    flat.set(rail.x, rail.y, rail.z);
-    placeOnSphere(flat, rail.yaw, position, rotation);
-    stretch.set(1, 1, rail.length);
+  clear.rails.forEach((piece, index) => {
+    railPose(piece.rail, (piece.from + piece.to) / 2, position, rotation);
+    stretch.set(1, 1, piece.to - piece.from);
     matrix.compose(position, rotation, stretch);
     railMesh.setMatrixAt(index, matrix);
   });

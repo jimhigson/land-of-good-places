@@ -63,6 +63,20 @@ export const MAX_RESTARTS = 200;
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** One restart of the log: what that attempt measured, and why it was not accepted. */
+/**
+ * **Why a solve gave up**, as lines to print under a restart's verdict: the
+ * give-up's own first line for each `build` failure (which names the pieces each
+ * feature spent and the refusals given most often — `ParkSolve`'s give-up line),
+ * so a log never says only "rejected by build". One owner for `build:parks` and
+ * `accept:parks`, which both print it.
+ */
+export function giveUpReasons(record: Pick<RestartRecord, 'forcedBy'>, indent: string): string {
+  return record.forcedBy
+    .filter((f) => f.measure === 'build')
+    .map((f) => `\n${indent}build: ${f.first.slice(0, 800)}`)
+    .join('');
+}
+
 export interface RestartRecord {
   readonly restart: number;
   readonly accepted: boolean;
@@ -383,6 +397,8 @@ export const PARK_CHANGING_SWITCHES: readonly string[] = [
   'LGP_CONNECTOR_CAP',
   'LGP_ALLOW_UNPROVEN_BRIDGES',
   'LGP_DISABLE_INTERCONNECTS',
+  // The desire paving left out (`procgen/world/desirePaths.ts`): its red run.
+  'LGP_NO_DESIRE_PATHS',
 ];
 
 /**

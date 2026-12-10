@@ -22,10 +22,11 @@
  *    route must spend most of its length on paving. Two statements, both about
  *    **one** population (routes that arrived, over pairs the paving can serve
  *    within {@link OFF_PATH_COST_MULTIPLIER}): a **mean** floor of 70%, and a
- *    **distribution** rule — *at least 85% of routes are at least 60% paved* —
+ *    **distribution** rule — *at least 75% of routes are at least 60% paved* —
  *    so one heroic route cannot carry a bad mean. Both numbers were derived by
  *    measuring all five procgen seeds, and the tables that derive them sit on
- *    the constants themselves. The same bar is then put to the **unweighted**
+ *    the constants themselves; the 75 is Jim's ruling of 10 December 2026
+ *    (from 85), quoted on `PAVED_SHARE`. The same bar is then put to the **unweighted**
  *    router and asserted to fail, so the mutation test runs on every
  *    invocation rather than living in a transcript that goes stale.
  * 2. **It is a preference, not a wall.** The same probes are run a second time
@@ -79,6 +80,23 @@
  *   FAIL  routes stay on the paving: mean 57.3%  (floor 70%)      [was 74.4%]
  *   FAIL  most routes are mostly paved: 21 of 50 (42.0%), bar 85% [was 47 of 50, 94.0%]
  * exit=1
+ * ```
+ *
+ * **Re-run 10 December 2026 at Jim's 75% bar**, on `feat/physics-891-nav`,
+ * the parks hydrated from their checked-in files (seed 11 restart 8, seed 5
+ * restart 20) — files solved before the desire paving
+ * (`procgen/world/desirePaths.ts`), so the step is out of them, which is the
+ * red run it asks for: a park below the bar with no desire streets fails.
+ * Mutation 2 as above, `LGP_SEED=<s> node … scripts/check-path-preference.mts`:
+ *
+ * ```
+ * seed 11 (163 of 239 probes in the population):
+ *   FAIL  routes stay on the paving: mean 62.4%  (floor 70%)        [was 76.3%]
+ *   FAIL  most routes are mostly paved: 95 of 163 (58.3%), bar 75% [was 147 of 163, 90.2%]
+ * seed 5 (166 of 205):
+ *   FAIL  routes stay on the paving: mean 61.7%  (floor 70%)
+ *   FAIL  most routes are mostly paved: 94 of 166 (56.6%), bar 75%
+ * exit=1, both
  * ```
  *
  * Note which one bites where. On the canonical park the **distribution** rule

@@ -32,7 +32,7 @@ import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
 import { buildPaths } from './pathGraph';
 import type { Physics } from '../physics/Physics';
-import { BOUNDARY_WALL_COLLISION_HALF } from './boundary';
+import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
 import { upFor } from './up';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
@@ -69,6 +69,7 @@ export { BOUNDARY_WALL_COLLISION_HALF };
 
 export class Garden {
   readonly group = new Group();
+  private pathMeshes: Mesh[] = [];
 
   constructor(physics: Physics) {
     this.group.name = 'garden';
@@ -77,8 +78,28 @@ export class Garden {
     this.group.add(terrain);
     // The ground she walks on is the ground she sees: the drawn terrain.
     physics.solid(terrain, 'mesh', 'ground');
-    for (const mesh of buildPaths()) this.group.add(mesh);
+    this.drawPaths();
     this.group.add(buildBoundaryWall(physics));
+  }
+
+  /**
+   * **Draw the network again, as the plan now has it.** Only the solver asks:
+   * its desire paving (`procgen/world/desirePaths.ts`) adds streets after this
+   * garden was built, and the park it goes on to decide must stand on the
+   * paving a hydrated park will draw from the start. The paving has no
+   * collider, so nothing but these meshes and the published paving changes.
+   */
+  redrawPaths(): void {
+    for (const mesh of this.pathMeshes) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.drawPaths();
+  }
+
+  private drawPaths(): void {
+    this.pathMeshes = buildPaths();
+    for (const mesh of this.pathMeshes) this.group.add(mesh);
   }
 }
 
@@ -393,10 +414,10 @@ function buildBoundaryWall(physics: Physics): Group {
   // through, closed onto the piers by the returns either side of it.
   // `theWallClosesOntoTheGate` (test/procgen/invariants.ts) sees a gap beside
   // the arch.
-  physics.ownedBy('boundary wall', () => {
-    physics.solidInstances(blocks, 'box', 'boundary wall');
-    physics.solidInstances(pillars, 'box', 'boundary pillar');
-    physics.solidInstances(caps, 'hull', 'boundary pillar cap');
+  physics.ownedBy(BOUNDARY_WALL_OWNER, () => {
+    physics.solidInstances(blocks, 'box', BOUNDARY_MASONRY_SOLIDS.block);
+    physics.solidInstances(pillars, 'box', BOUNDARY_MASONRY_SOLIDS.pillar);
+    physics.solidInstances(caps, 'hull', BOUNDARY_MASONRY_SOLIDS.cap);
     parkEdgeLeash(physics);
   });
 

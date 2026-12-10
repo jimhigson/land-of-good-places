@@ -24,6 +24,8 @@ import { createCatBus } from '../../src/world/entrance/catBus.ts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import { floorUnderfoot } from '../../scripts/lib/floorUnderfoot.mts';
+import { drawnPathPolyline } from '../../src/world/pathDetour.ts';
+import { junctionReach } from '../../src/world/spurJoins.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { StandingCarFacts } from './standingCars.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
@@ -2784,7 +2786,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // middle, no head), and it rejected eyes the placer had found best on
     // fifteen of sixteen checked-in parks. Imported where it is used, as this
     // function does for every `src/` module the seed could reach.
-    const { ridersAcross, ridersEveryFrame, momentsHidden, worstBodyShare, TRACKSIDE_BODY_FLOOR } = await import(
+    const { readTracksideEye, TRACKSIDE_BODY_FLOOR } = await import(
       '../../src/world/slide/cameras.ts'
     );
     slideTracksideBodyFloor = TRACKSIDE_BODY_FLOOR;
@@ -2831,15 +2833,19 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // — three definitions of one sight line. The ride (`check:slide-rider`,
       // a ray to her real torso every frame) is still the judge of where she
       // actually rides.
-      const moments = ridersEveryFrame(slide, shot.from, shot.to, GIANT_SLIDE_SPEED);
-      const blocked = momentsHidden(caster, eye, moments, occluders);
-      const sightSamples = moments.length;
+      //
       // **How much of her this eye can show, at its worst** — over the whole
       // beat, 41 moments (the placer scores 21 of them; the finer sweep is
       // what makes this the harder of the two questions).
-      const seen = worstBodyShare(eye, ridersAcross(slide, shot.from, shot.to, SAMPLES));
-      const worstShare = seen.share;
-      const worstEndOn = Math.abs(seen.along);
+      //
+      // Both read by `readTracksideEye`, which the slide's plan-time judge
+      // also asks (of the chute alone): one reading, so the judge cannot
+      // refuse a chute this clause would pass.
+      const reading = readTracksideEye(caster, eye, slide, shot.from, shot.to, GIANT_SLIDE_SPEED, occluders);
+      const blocked = reading.hidden;
+      const sightSamples = reading.moments;
+      const worstShare = reading.share;
+      const worstEndOn = Math.abs(reading.along);
       slideCameras.push({
         beat,
         eye: [eye.x, eye.y, eye.z],
@@ -3033,14 +3039,9 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // and a second hand-rolled CatmullRom here would measure a path the
     // park no longer draws.
     const curve = routeCurve(route);
-    const length = curve.getLength();
-    const steps = Math.max(8, Math.ceil(length / 0.5));
-    const points: [number, number][] = [];
-    for (let i = 0; i <= steps; i += 1) {
-      const point = curve.getPointAt(i / steps);
-      points.push([point.x, point.z]);
-    }
-    return { length, points };
+    // One owner of the sampling: the path graph's builder asks the detour
+    // measure of the plan on exactly these points.
+    return { length: curve.getLength(), points: drawnPathPolyline(curve) };
   };
 
   // Read straight off the graph's paved edges rather than off `ROUTES`, which
@@ -3083,7 +3084,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     kind: node.kind,
     x: node.x,
     z: node.z,
-    reach: node.kind === 'plaza' ? PLAZA.radius : 0,
+    reach: junctionReach(node, PLAZA.radius),
   }));
 
   const routes: RouteFact[] = paved.map((edge, index) => ({
@@ -3551,10 +3552,31 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // times. Daylight appears at the *downhill* edge, so that is where it has
       // to be looked for, and these legs land on the rim, the steepest ground
       // in the park.
-      const radius = (box.max.x - box.min.x) / 2;
+      //
+      // **The footprint is the leg's drawn vertices, not its bounding box.**
+      // Every other leg is turned half a facet (`leg.rotation.y`, against
+      // `check:coplanar`), and the world box of a turned prism is the box of
+      // its turned box: 0.385 m across the middle for a 0.295 m tube. Read
+      // off that, this sampled ground 9 cm beyond where the leg stands, which
+      // on the rim's 39° falls further than the leg is sunk — and refused
+      // legs that were buried (#891: seed 9 restart 4, "0.01 m above", legs
+      // 1, 3 and 5 only, exactly the turned ones). The outline shell is part
+      // of what is drawn, so it is in the footprint.
+      let radius = 0;
+      const corner = new Vec3();
+      child.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        const position = part.geometry.getAttribute('position');
+        if (!position) return;
+        part.updateWorldMatrix(true, false);
+        for (let v = 0; v < position.count; v += 1) {
+          corner.fromBufferAttribute(position, v).applyMatrix4(part.matrixWorld);
+          radius = Math.max(radius, Math.hypot(corner.x - at.x, corner.z - at.z));
+        }
+      });
       let groundY = terrainHeight(at.x, at.z);
-      for (let k = 0; k < 16; k += 1) {
-        const angle = (k / 16) * Math.PI * 2;
+      for (let k = 0; k < 32; k += 1) {
+        const angle = (k / 32) * Math.PI * 2;
         const h = terrainHeight(at.x + Math.cos(angle) * radius, at.z + Math.sin(angle) * radius);
         if (h < groundY) groundY = h;
       }

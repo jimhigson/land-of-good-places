@@ -79,7 +79,7 @@ import {
   type Material,
   type Object3D,
 } from 'three';
-import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../src/core/constants.ts';
+import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, COPLANAR_SEAM_BAND } from '../src/core/constants.ts';
 import { cameraOffset } from '../src/core/cameraRig.ts';
 import { DEG } from '../src/core/mathUtils.ts';
 import { spaceAt } from '../src/world/spaces.ts';
@@ -117,7 +117,7 @@ export interface SweepTolerances {
   readonly near: number;
 }
 
-export const DEFAULT_TOLERANCES: SweepTolerances = { fighting: 1e-4, near: 1e-2 };
+export const DEFAULT_TOLERANCES: SweepTolerances = { fighting: 1e-4, near: COPLANAR_SEAM_BAND };
 
 /**
  * How nearly parallel two faces must be to count as sharing a plane: half a

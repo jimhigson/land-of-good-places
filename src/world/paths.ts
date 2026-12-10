@@ -220,8 +220,10 @@ export interface PathNode {
 
 export interface PathEdge {
   /** Node ids; `'ring'` means the backbone itself. A direct interconnection
-   * edge (`addInterconnects`) has two real node ids on both ends, unlike
-   * every other edge here, which always has `'ring'` on one end. */
+   * edge (`addInterconnects`) has two real node ids on both ends, and a
+   * desire street (`procgen/world/desirePaths.ts`) `'ring'` on both — it
+   * joins the network at either end — unlike every other edge here, which
+   * always has `'ring'` on one end. */
   readonly from: string;
   readonly to: string;
   readonly route: RouteDefinition;

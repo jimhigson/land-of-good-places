@@ -28,6 +28,8 @@ import {
   PLAZA,
   pointStandsOnABridgeRamp,
   routeCurve,
+  type LatticeStateSnapshot,
+  type PathEdge,
   type PathGraph,
   type RouteDefinition,
 } from './paths';
@@ -59,9 +61,51 @@ import { publishDrawnPath, publishPaving } from './paving';
  * generator, one order — the sliced boot cannot build a different park.
  */
 
-/** The solved graph — nodes, edges, backbone. One per build, like the park. */
+/**
+ * **The streets the desire paving laid** (`procgen/world/desirePaths.ts`):
+ * laid once the fixed structures stand and the walks between destinations can
+ * be measured, so after the plan — a built decision (`built.desirePaths`), not
+ * part of the plan's graph. A park file therefore carries the plan's graph as
+ * the plan left it and these beside it, and a hydrated park adds them at the
+ * same moment of its build as the solved park did: everything built before
+ * them saw the same paving in both. `lattice` is the street lattice with them
+ * on it.
+ */
+export interface DesireStreets {
+  readonly edges: readonly PathEdge[];
+  readonly lattice: LatticeStateSnapshot;
+}
+
+/** The desire streets, and the plan graph they were laid on — a re-decided graph has none. */
+let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[] } | null = null;
+/** The network as {@link graphNow} last made it, and the plan graph it was made from. */
+let graphMemo: { readonly from: PathGraph; readonly graph: PathGraph } | null = null;
+
+function graphNow(): PathGraph {
+  const plan = planPart('pathGraph');
+  if (graphMemo?.from !== plan) {
+    const streets = desire?.on === plan ? desire.edges : [];
+    graphMemo = { from: plan, graph: streets.length > 0 ? { ...plan, edges: [...plan.edges, ...streets] } : plan };
+  }
+  return graphMemo.graph;
+}
+
+/** The solved graph — nodes, edges, backbone, and the desire streets once laid. One per build, like the park. */
 /** A view: the park's driver decides the graph, and may re-decide it. */
-export const PATH_GRAPH: PathGraph = lazyView(() => planPart('pathGraph'));
+export const PATH_GRAPH: PathGraph = lazyView(graphNow);
+
+/**
+ * **Add the desire streets to the network** — every street laid so far (the
+ * list replaces the last). Everything this module derived from the network is
+ * forgotten, so the next {@link buildPaths} draws and publishes the network
+ * with them; drawing it is the caller's (`Garden.redrawPaths`).
+ */
+export function layDesireStreets(edges: readonly PathEdge[]): void {
+  desire = { on: planPart('pathGraph'), edges: [...edges] };
+  graphMemo = null;
+  routesMemo = null;
+  cachedBorderSegments = null;
+}
 
 /**
  * The ribbons actually drawn — the graph's paved edges. Exported so anything
@@ -71,12 +115,13 @@ export const PATH_GRAPH: PathGraph = lazyView(() => planPart('pathGraph'));
 let routesMemo: readonly RouteDefinition[] | null = null;
 export const ROUTES: readonly RouteDefinition[] = lazyArrayView(
   () =>
-    (routesMemo ??= planPart('pathGraph')
+    (routesMemo ??= graphNow()
       .edges.filter((edge) => edge.paved)
       .map((edge) => edge.route)),
 );
 registerPlanCache(() => {
   routesMemo = null;
+  graphMemo = null;
 });
 
 /**
@@ -524,6 +569,35 @@ export function drawnSamplesFor(routes: readonly RouteDefinition[]): PathSample[
     run += 1;
   }
   return out;
+}
+
+/**
+ * **Where a screen looks at the drawn paving**: each drawn sample's centre and
+ * out to half its width plus the kerb either side, square to its run (centre,
+ * edges, then quarter points) — the first sample with a point `blocked` says
+ * yes to, or `null`. One owner, so the plan's screen (`planSolver.ts`'s
+ * `drawnSampleUnderASolid`, against the shapes the plan knows) and the
+ * desire streets' (`desirePaths.ts`, against the physics world as it stands
+ * when they are laid) ask of the same points.
+ */
+export function firstDrawnFootprint(
+  drawn: readonly PathSample[],
+  blocked: (x: number, z: number) => boolean,
+): PathSample | null {
+  for (let i = 0; i < drawn.length; i += 1) {
+    const here = drawn[i] as PathSample;
+    const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
+    const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
+    const tx = after.x - before.x;
+    const tz = after.z - before.z;
+    const t = Math.hypot(tx, tz);
+    if (t < 1e-9) continue;
+    const reach = here.halfWidth + PATH_KERB_OVERHANG;
+    for (const k of [0, -1, -0.5, 0.5, 1]) {
+      if (blocked(here.x - (tz / t) * reach * k, here.z + (tx / t) * reach * k)) return here;
+    }
+  }
+  return null;
 }
 
 /**

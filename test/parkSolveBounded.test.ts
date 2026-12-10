@@ -99,6 +99,9 @@ describe('a refusal no redraw can answer', () => {
     expect(error).toBeInstanceOf(ParkSolveExhausted);
     expect((error as ParkSolveExhausted).budget).toBe('decision-zero-per-feature');
     expect((error as Error).message).toContain('B still refuses');
+    // The first line — all a log keeps — says what spent the solve.
+    const firstLine = (error as Error).message.split('\n')[0] ?? '';
+    expect(firstLine).toMatch(/; pieces: .*; most refused: \d+x B: B: never satisfied\. Trace:$/);
     expect(solve.stats.exhausted).toMatch(/^decision-zero-per-feature: B still refuses/);
     // B spent exactly its unwinds, then sent the solve to decision zero its quota of times.
     expect(solve.stats.unwindsByFeature['B']).toBe(DEFAULT_SOLVE_BUDGET.unwindsPerFeature);

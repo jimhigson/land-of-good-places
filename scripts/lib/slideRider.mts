@@ -468,8 +468,17 @@ export async function slideRider(
   /** The live camera's world turn, frame by frame — what the roll clause reads. */
   const shotTurn: import('three').Quaternion[] = [];
 
-  // The slide is ~65-75 m at 6.5 m/s, so 20 s is generous headroom for it to end.
-  const MAX_FRAMES = 20 * 60;
+  /**
+   * **How long the ride is followed before this gives up on it ending: a
+   * minute.** It was 20 s ("the slide is ~65-75 m at 6.5 m/s"), and the loop
+   * simply stopped there, so a longer ride passed with its end never measured:
+   * on seed 12 (restart 5, #891) she was still in the last beat at frame 1200
+   * and the check said nothing. The chutes have since grown to 8.4-12.9 s at
+   * the plan's speed, and she rides slower than the plan. A ride still going
+   * at a minute has stopped her somewhere, and is a complaint below rather
+   * than a silent cut.
+   */
+  const MAX_FRAMES = 60 * 60;
   /** Ridden frames between two pixel samples. See the note where they are taken. */
   const PIXEL_EVERY = Number(process.env['SLIDE_RIDER_EVERY'] ?? 60);
   // `CHUTE_ENVELOPE` is the trough she sits in; her own width is what can stick
@@ -827,6 +836,13 @@ export async function slideRider(
   if (ridingFrames < 60) {
     complaints.push(
       `the ride only ran for ${ridingFrames} frames — nothing below was actually exercised`,
+    );
+  }
+  if (ridingNow) {
+    complaints.push(
+      `she was still riding when this stopped following her, ${(MAX_FRAMES / 60).toFixed(0)} s in ` +
+        `(${ridingFrames} frames ridden) — the end of the ride was never measured, and a slide ` +
+        'that long has stopped her somewhere on the way down',
     );
   }
   if (hiddenPartNames.size > 0) {

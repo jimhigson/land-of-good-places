@@ -15,12 +15,16 @@ import { parkSolver, type ParkSolver } from './solverPort';
  * records what it decided for `build:parks` to write. The game as delivered
  * has no solver, so there it is the file or {@link ParkUnavailable}.
  */
-export function decideBuilt<T>(key: BuiltDecision, search: (solver: ParkSolver) => T): T {
+export function decideBuilt<T>(key: BuiltDecision, search: (solver: ParkSolver) => T, absent?: { readonly value: T }): T {
   const file = offeredParkFile();
   if (file) {
     const problem = parkFileProblem(file, PARK_SEED_ASKED, PARK_RESTART);
     if (problem) throw new ParkUnavailable(PARK_SEED_ASKED, problem);
-    return unplain(file.features.built[key] as never, `built.${key}`) as T;
+    const recorded = (file.features.built as Readonly<Record<string, unknown>>)[key];
+    // A later decision (`LATER_BUILT_DECISIONS`) a file solved before it
+    // existed does not carry: that park was accepted without it.
+    if (recorded === undefined && absent) return absent.value;
+    return unplain(recorded as never, `built.${key}`) as T;
   }
   const solver = parkSolver();
   if (!solver) throw new ParkUnavailable(PARK_SEED_ASKED, parkFileMissingReason() ?? 'no park file was loaded');

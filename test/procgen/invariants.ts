@@ -51,6 +51,8 @@
 import { describe, it, beforeAll, expect } from 'vitest';
 import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
+import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
+import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
 import {
   buildParkFacts,
   segmentDistance,
@@ -111,6 +113,8 @@ import {
 import {
   BUILDING_STEP_UP,
   CAMERA_FACING_YAW,
+  CLIMBABLE_TREE_FLOOR,
+  COPLANAR_SEAM_BAND,
   FALL_THRESHOLD,
   MAX_FRAME_DELTA,
   DOOR_PAVING_OVERLAP,
@@ -2722,14 +2726,6 @@ const noPathEndsNowhere: Invariant = (facts) => {
 };
 
 /**
- * How far a branching ribbon's end may sit from the centre line of the paving
- * it joins: half `parkFacts.ts`'s ~0.5 m resampling pitch, so the sampling
- * itself can never be the gap, and well under the 0.42-0.80 m by which a
- * filleted corner used to miss the junction built on it.
- */
-const JUNCTION_ON_CENTRELINE = 0.25;
-
-/**
  * **A spur starts on the drawn centre line of the path it branches from.**
  *
  * {@link noPathEndsNowhere} asks whether a ribbon's end lands on paving, and a
@@ -2740,41 +2736,13 @@ const JUNCTION_ON_CENTRELINE = 0.25;
  * ribbon rounded that corner 0.62 m inside it — overlap by luck, and on
  * eng/sphere-six-reds seed 326 the router and
  * {@link detourRatiosStayReasonable} measured the same walk as 28.4 m and
- * 157.5 m.
+ * 157.5 m. The measure is `src/world/spurJoins.ts`'s; the path graph's builder
+ * asks the same of the plan and refuses a graph that fails it, so this is the
+ * safety net.
  */
 const everySpurStartsOnTheDrawnCentreLine: Invariant = (facts) => {
-  const complaints: string[] = [];
-  let judged = 0;
-  for (const edge of facts.pathEdges) {
-    if (edge.backbone) continue;
-    const ends = [
-      ['start', edge.from, edge.points[0]],
-      ['end', edge.to, edge.points[edge.points.length - 1]],
-    ] as const;
-    for (const [which, id, point] of ends) {
-      if (id !== 'ring' || !point) continue;
-      judged += 1;
-      let best = Infinity;
-      for (const other of facts.pathEdges) {
-        if (other.name === edge.name) continue;
-        const count = other.backbone ? other.points.length : other.points.length - 1;
-        for (let i = 0; i < count; i += 1) {
-          const a = other.points[i]!;
-          const b = other.points[(i + 1) % other.points.length]!;
-          best = Math.min(best, pointToSegment(point, a, b));
-        }
-      }
-      for (const node of facts.pathNodes) {
-        if (node.reach > 0) best = Math.min(best, Math.max(0, Math.hypot(point[0] - node.x, point[1] - node.z) - node.reach));
-      }
-      if (best > JUNCTION_ON_CENTRELINE) {
-        complaints.push(
-          `${edge.name}'s ${which} at ${fmt(point)} is ${best.toFixed(2)} m from the centre line of ` +
-            'any other drawn path — it joins at a point that was never built',
-        );
-      }
-    }
-  }
+  const { judged, strays } = spursOffTheDrawnCentreLine(facts.pathEdges, facts.pathNodes);
+  const complaints = strays.map(describeStrayJoin);
   process.stderr.write(`everySpurStartsOnTheDrawnCentreLine: judged ${judged} junction end(s) on seed ${facts.seed}\n`);
   if (judged === 0) complaints.push('no branching ribbon end was judged — this asserted nothing');
   return complaints;
@@ -3137,376 +3105,36 @@ const everyDestinationIsANode: Invariant = (facts) => {
   return missing;
 };
 
-/** Destination kinds {@link detourRatiosStayReasonable} measures — real
- * places a child is going, matching `paths.ts`'s own `addInterconnects`. */
-const DETOUR_DESTINATION_KINDS = new Set(['anchor', 'stall', 'station', 'exit']);
-
-/**
- * How close a ribbon's own end must land to another ribbon's drawn curve
- * before {@link buildFactsDistanceGraph} treats it as the same junction.
- * `parkFacts.ts` resamples every route to ~0.5 m steps (`drawnCentreLine`'s
- * `steps`), so the true junction point — always exact on the *new* ribbon's
- * own first/last sample, since Catmull-Rom passes through its own control
- * points exactly, `t=0`/`t=1` — can sit up to half a sampling step from the
- * nearest sample on whichever *other* ribbon it branched from. 0.6 m clears
- * that with real room, while staying far short of the metres of daylight
- * between any two genuinely unconnected ribbons in this park.
+/*
+ * The detour measure — its destinations, spacing, thresholds and the paved
+ * distance graph, with the reasoning for each number — lives in
+ * `src/world/pathDetour.ts`, its one owner, asked by the path graph's builder
+ * where the paths are decided and here of the built park as the safety net.
  */
-const DETOUR_SPLICE_TOLERANCE = 0.6;
-
-/**
- * Independent shortest-path oracle over the park's **drawn** paved edges
- * (`facts.pathEdges`, the resampled Catmull-Rom curve — not `paths.ts`'s own
- * control polylines, and not that module's own graph-building code: this is
- * a second, separately-written measurement of the same built geometry, per
- * this file's "measure the built park" rule).
- *
- * A ribbon's start/end is a junction onto whichever other ribbon it
- * branched from, not necessarily one of that ribbon's own drawn samples —
- * so every edge's two ends are spliced onto the nearest point of every
- * *other* edge's drawn curve, within {@link DETOUR_SPLICE_TOLERANCE}, before
- * the graph is built.
- */
-function buildFactsDistanceGraph(
-  edges: readonly ParkFacts['pathEdges'][number][],
-): { distanceBetween: (ax: number, az: number, bx: number, bz: number) => number } {
-  const polylines: [number, number][][] = edges.map((edge) =>
-    edge.points.map((p) => [p[0], p[1]] as [number, number]),
-  );
-  const closedFlags = edges.map((edge) => edge.backbone);
-
-  const spliceOnto = (targetIdx: number, px: number, pz: number): void => {
-    const pts = polylines[targetIdx] as [number, number][];
-    const segCount = closedFlags[targetIdx] ? pts.length : pts.length - 1;
-    let bestSeg = -1;
-    let bestDistance = DETOUR_SPLICE_TOLERANCE;
-    for (let i = 0; i < segCount; i += 1) {
-      const a = pts[i] as [number, number];
-      const b = pts[(i + 1) % pts.length] as [number, number];
-      if (Math.hypot(px - a[0], pz - a[1]) < 1e-6) return; // already a vertex
-      if (Math.hypot(px - b[0], pz - b[1]) < 1e-6) return;
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const lengthSq = dx * dx + dz * dz;
-      if (lengthSq < 1e-12) continue;
-      const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / lengthSq));
-      const projX = a[0] + dx * t;
-      const projZ = a[1] + dz * t;
-      const distance = Math.hypot(px - projX, pz - projZ);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        bestSeg = i;
-      }
-    }
-    // Insert the *original* point (px, pz), not its projection onto the
-    // segment: it flows in verbatim from the edge it belongs to (see the
-    // call site below), and that same edge already has this exact
-    // coordinate as one of its own points. Splicing in the projection
-    // instead would put two merely-nearby-but-distinct floating-point
-    // values where the graph needs one shared vertex — the two edges would
-    // never actually join, just sit within `DETOUR_SPLICE_TOLERANCE` of
-    // each other, and every shortest path through that junction would have
-    // to detour around the gap via wherever the graph *was* connected.
-    if (bestSeg >= 0) pts.splice(bestSeg + 1, 0, [px, pz]);
-  };
-
-  for (let i = 0; i < polylines.length; i += 1) {
-    const pts = polylines[i] as [number, number][];
-    if (pts.length === 0) continue;
-    const first = pts[0] as [number, number];
-    const last = pts[pts.length - 1] as [number, number];
-    for (let j = 0; j < polylines.length; j += 1) {
-      if (j === i) continue;
-      spliceOnto(j, first[0], first[1]);
-      spliceOnto(j, last[0], last[1]);
-    }
-  }
-
-  const vertexIndex = new Map<string, number>();
-  const vertexCoord: [number, number][] = [];
-  const adjacency: { to: number; weight: number }[][] = [];
-  const vertexKey = (x: number, z: number): string =>
-    `${Math.round(x / 0.05)},${Math.round(z / 0.05)}`;
-  const idOf = (x: number, z: number): number => {
-    const key = vertexKey(x, z);
-    let id = vertexIndex.get(key);
-    if (id === undefined) {
-      id = adjacency.length;
-      vertexIndex.set(key, id);
-      vertexCoord.push([x, z]);
-      adjacency.push([]);
-    }
-    return id;
-  };
-  const addEdge = (aId: number, bId: number, weight: number): void => {
-    if (aId === bId) return;
-    (adjacency[aId] as { to: number; weight: number }[]).push({ to: bId, weight });
-    (adjacency[bId] as { to: number; weight: number }[]).push({ to: aId, weight });
-  };
-  for (let i = 0; i < polylines.length; i += 1) {
-    const pts = polylines[i] as [number, number][];
-    const segCount = closedFlags[i] ? pts.length : pts.length - 1;
-    for (let s = 0; s < segCount; s += 1) {
-      const a = pts[s] as [number, number];
-      const b = pts[(s + 1) % pts.length] as [number, number];
-      const weight = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (weight < 1e-9) continue;
-      addEdge(idOf(a[0], a[1]), idOf(b[0], b[1]), weight);
-    }
-  }
-
-  /**
-   * A destination's own coordinate is a *control* point of its own edge
-   * (`paths.ts`'s `spur`), not necessarily one the curve's arc-length
-   * resampling (`drawnCentreLine`) lands on exactly — Catmull-Rom only
-   * guarantees hitting a curve's very first/last control point exactly, and
-   * a destination's own point is often followed by a "past the doormat"
-   * extension (`spur`'s `past`), pushing it into the interior of the array.
-   * So a query point that isn't already an exact sampled vertex is attached
-   * to the nearest one instead, with the gap added to the walk as a real
-   * (if tiny) leash — the true "last few centimetres of curve-sampling
-   * slack," not a routing shortcut. Capped well under this park's median
-   * destination spacing (13-15 m) so it can never accidentally bridge two
-   * genuinely different, unconnected pieces of paving.
-   */
-  const DESTINATION_ATTACH_TOLERANCE = 5;
-  const attach = (x: number, z: number): { id: number; leash: number } | null => {
-    const exact = vertexIndex.get(vertexKey(x, z));
-    if (exact !== undefined) return { id: exact, leash: 0 };
-    let bestId = -1;
-    let bestDistance = DESTINATION_ATTACH_TOLERANCE;
-    for (let i = 0; i < vertexCoord.length; i += 1) {
-      const [vx, vz] = vertexCoord[i] as [number, number];
-      const d = Math.hypot(x - vx, z - vz);
-      if (d < bestDistance) {
-        bestDistance = d;
-        bestId = i;
-      }
-    }
-    return bestId >= 0 ? { id: bestId, leash: bestDistance } : null;
-  };
-
-  return {
-    distanceBetween(ax, az, bx, bz) {
-      const start = attach(ax, az);
-      const goal = attach(bx, bz);
-      if (!start || !goal) return Infinity;
-      const startId = start.id;
-      const goalId = goal.id;
-      const dist = new Float64Array(adjacency.length).fill(Infinity);
-      dist[startId] = 0;
-      const visited = new Uint8Array(adjacency.length);
-      for (;;) {
-        let curId = -1;
-        let curDist = Infinity;
-        for (let i = 0; i < dist.length; i += 1) {
-          const d = dist[i] as number;
-          if (!visited[i] && d < curDist) {
-            curDist = d;
-            curId = i;
-          }
-        }
-        if (curId === -1) break;
-        if (curId === goalId) return curDist + start.leash + goal.leash;
-        visited[curId] = 1;
-        for (const { to, weight } of adjacency[curId] as { to: number; weight: number }[]) {
-          const next = curDist + weight;
-          if (next < (dist[to] as number)) dist[to] = next;
-        }
-      }
-      return Infinity;
-    },
-  };
-}
-
-/** The built park's own median nearest-neighbour spacing between real
- * destinations — sizes {@link detourRatiosStayReasonable}'s thresholds off
- * the park itself, per CLAUDE.md's procgen-threshold rule, rather than a
- * metre literal that means nothing on a different seed. */
-function medianDestinationSpacing(nodes: readonly { x: number; z: number }[]): number {
-  if (nodes.length < 2) return 0;
-  const gaps: number[] = [];
-  for (let i = 0; i < nodes.length; i += 1) {
-    let best = Infinity;
-    for (let j = 0; j < nodes.length; j += 1) {
-      if (i === j) continue;
-      const a = nodes[i] as { x: number; z: number };
-      const b = nodes[j] as { x: number; z: number };
-      best = Math.min(best, Math.hypot(a.x - b.x, a.z - b.z));
-    }
-    gaps.push(best);
-  }
-  gaps.sort((a, b) => a - b);
-  return gaps[Math.floor(gaps.length / 2)] as number;
-}
-
-/** How many "typical plot hops" apart, straight-line, a pair of
- * destinations may be and still count as "close" for this invariant —
- * mirrors `paths.ts`'s own `CONNECTOR_SPACING_CAP_MULTIPLE` exactly, so this
- * invariant only ever asks the generator to fix what it actually attempts
- * to fix (see that constant's own comment for why it is 2.0, not a more
- * generous number: a second, independent constraint — `Scenery.ts`'s hiding
- * maze — measured against `check:park`'s waypoint-reachability invariant,
- * not against this one). */
-const DETOUR_CLOSE_CAP_MULTIPLE = 2.0;
-
-/** How many "typical plot hops" of paved distance a pair must be wasting
- * (paved minus straight-line) before a bad ratio is worth flagging — a
- * little looser than `paths.ts`'s own `CONNECTOR_MIN_WASTE_MULTIPLE` (1.5),
- * deliberately: this invariant only cares about *real* wasted walking, and
- * a pair the generator correctly left unconnected because the absolute
- * waste was trivial (e.g. two doormats 2 m apart, paved 8 m apart — a
- * dramatic-looking ratio over a handful of metres) should never trip it. */
-const DETOUR_WASTE_FLOOR_MULTIPLE = 1.5;
 
 /**
  * **No two close destinations are left with a wildly disproportionate paved
- * detour between them** (Jim, PR #286, 18 August 2026): "there aren't
- * enough edges between nodes that are close but currently unlinked, which
- * makes most things into branches off a central hub, whereas they should be
- * inter-connected."
- *
- * For every pair of real destinations within {@link DETOUR_CLOSE_CAP_MULTIPLE}
- * plot-hops of each other, straight-line, and losing at least
- * {@link DETOUR_WASTE_FLOOR_MULTIPLE} plot-hops of paved distance to the
- * detour (so a merely small-numbers-divide-badly ratio over a trivial
- * absolute distance is never flagged), the paved distance may not exceed
- * `DETOUR_RATIO_LIMIT` times the straight-line distance.
+ * detour between them** (Jim, PR #286, 18 August 2026): "there aren't enough
+ * edges between nodes that are close but currently unlinked, which makes most
+ * things into branches off a central hub, whereas they should be
+ * inter-connected." The measure is `src/world/pathDetour.ts`'s, asked of the
+ * built park; the path graph's builder asks the same of the plan and refuses a
+ * graph that fails it, so this is the safety net.
  *
  * **Proved red, then green** (18 August 2026): with `addInterconnects`
- * disabled (the hub-and-spoke tree `paths.ts` built before this fix), the
- * canonical seed's `stall.dodgems`/`station-1` pair (21.0 m straight, 52.3 m
- * paved) is one of several pairs that clear both the close cap and the
- * waste floor at a bad ratio, and every seed tested shows several more —
- * `LGP_DISABLE_INTERCONNECTS=1` reliably fails this invariant everywhere.
- * Restoring `addInterconnects` measurably improves every one of those
- * pairs (see `addInterconnects`'s own comment for the mechanism), which is
- * what the ratio limit below is actually proving held.
- *
- * `DETOUR_RATIO_LIMIT = 15` is not the number a network with no other
- * constraints would earn — it is real headroom (35%+) above the worst ratio
- * the generator *actually* produces once it also respects two independent,
- * measured safety limits `addInterconnects`'s own comments document in
- * full: `CONNECTOR_SPACING_CAP_MULTIPLE` (2.0, kept low so new pavement
- * can't shift `Scenery.ts`'s hiding-maze placement into stranding an NPC
- * waypoint — `check:park`'s `poi.stranded`) and the ride-corridor guard
- * (keeps a connector off the Sky Cruiser's own structural footprint, or a
- * roadside lamp can starve it of a pylon — `skyCruiserStandsOnItsOwnSupports`).
- * Both are real, reproduced regressions this branch hit and fixed, not
- * theoretical caution, and both mean some genuinely close, badly-detoured
- * pairs are correctly left unconnected because fixing them was measured to
- * break something else. Measured worst ratio per seed at the generator's
- * real (safety-constrained) settings: canonical 7.35x
- * (`building`/`stall.skyCruiser`), seed 2 4.59x, seed 5 11.15x (the worst of
- * the five — `stall.skyCruiser`/`exit-skyCruiser`, both ends pinned by the
- * same corridor guard), seed 11 4.50x, seed 18 5.80x. This invariant's job
- * given that reality is to catch a *regression* — the network going back
- * towards the fully hub-and-spoke tree — not to assert every seed reaches
- * an ideal no constraint could ever force it to miss.
+ * disabled, the canonical seed's `stall.dodgems`/`station-1` pair (21.0 m
+ * straight, 52.3 m paved) is one of several pairs that clear both the close
+ * cap and the waste floor at a bad ratio — `LGP_DISABLE_INTERCONNECTS=1`
+ * reliably fails this invariant everywhere.
  */
-const DETOUR_RATIO_LIMIT = 15;
-
-/** Does the straight segment a-b pass within the same 4 m clearance of the
- * BUILT Sky Cruiser's route that `paths.ts`'s `routeCrossesARideCorridor`
- * refuses connectors at? Sampled every 2 m along the built curve — the
- * mirror of that screen, measured off the park rather than the plan. */
-function straightSegmentCrossesCruiser(
-  facts: ParkFacts,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-): boolean {
-  const route = facts.world.coaster.route;
-  const length = route.length;
-  if (!Number.isFinite(length) || length <= 0) return false;
-  const dx = bx - ax;
-  const dz = bz - az;
-  const lengthSq = dx * dx + dz * dz;
-  const point = new Vector3();
-  for (let d = 0; d < length; d += 2) {
-    route.pointAt(d, point);
-    const t = lengthSq > 1e-9 ? Math.max(0, Math.min(1, ((point.x - ax) * dx + (point.z - az) * dz) / lengthSq)) : 0;
-    if (Math.hypot(point.x - (ax + dx * t), point.z - (az + dz * t)) < 4) return true;
-  }
-  return false;
-}
-
-const detourRatiosStayReasonable: Invariant = (facts) => {
-  const destinations = facts.pathNodes.filter((n) => DETOUR_DESTINATION_KINDS.has(n.kind));
-  if (destinations.length < 2) return [];
-
-  const spacing = medianDestinationSpacing(destinations);
-  if (spacing <= 0) return [];
-  const closeCap = spacing * DETOUR_CLOSE_CAP_MULTIPLE;
-  const wasteFloor = spacing * DETOUR_WASTE_FLOOR_MULTIPLE;
-
-  // The *connectivity* graph, not just the paved ribbons: a destination that
-  // already stood within a few metres of the network gets no drawn ribbon
-  // (`paths.ts`'s "connectivity fact, not a ribbon" edges), but that short
-  // unpaved walk is exactly as real as a paved one for "how far does a
-  // child actually have to walk between these two destinations" — the
-  // question this invariant asks. Using paved-only `facts.pathEdges` here
-  // would strand such a destination or force a wildly longer route through
-  // whatever paving happens to also touch its coordinate.
-  const graph = buildFactsDistanceGraph(facts.pathConnectivityEdges);
-  const problems: string[] = [];
-  for (let i = 0; i < destinations.length; i += 1) {
-    for (let j = i + 1; j < destinations.length; j += 1) {
-      const a = destinations[i] as (typeof destinations)[number];
-      const b = destinations[j] as (typeof destinations)[number];
-      const straight = Math.hypot(a.x - b.x, a.z - b.z);
-      if (straight < 1e-6 || straight > closeCap) continue;
-      // A pair with the railway between them is not "close": the crow
-      // flies over the track, the child crosses at a planned bridge or
-      // level crossing (`crossingPlan.ts`), and `paths.ts` deliberately
-      // refuses to draw a direct connector across the rail. Measured off
-      // the solved loop the same way the other railway exemptions are
-      // (2026-08-23, seed 5: ballPit and a station 10.8 m apart across
-      // the tracks, 17x by paving — exactly as designed).
-      const sideOf = (x: number, z: number): number => {
-        const trainRoute = facts.world.train.route;
-        const t = trainRoute.tangentAt(trainRoute.distanceNear(x, z), railTangentScratch);
-        trainRoute.pointAt(trainRoute.distanceNear(x, z), railScratch);
-        return Math.sign(t.z * (x - railScratch.x) - t.x * (z - railScratch.z)) >= 0 ? 1 : -1;
-      };
-      if (sideOf(a.x, a.z) !== sideOf(b.x, b.z)) continue;
-      // Nor is a pair with a ride's own structural corridor between them:
-      // `paths.ts`'s `routeCrossesARideCorridor` deliberately refuses a
-      // connector there (a connector seeds lamps, and a lamp on a pylon
-      // spot cost the Sky Cruiser its supports — that function's own
-      // measured story), so the detour is the designed outcome. Mirrored
-      // here off the BUILT cruiser at the same 4 m clearance (seed 2,
-      // 2026-08-23: the cruiser's own stall and exit, 13.4 m apart with
-      // the ride's loop between them, 17x by paving — as designed).
-      if (straightSegmentCrossesCruiser(facts, a.x, a.z, b.x, b.z)) continue;
-      const paved = graph.distanceBetween(a.x, a.z, b.x, b.z);
-      // Not a real defect: `everyDestinationIsANode` and `noPathEndsNowhere`
-      // already independently prove every destination sits on one connected
-      // graph, so a "disconnected" result here is this invariant's own
-      // splice-reconstruction (`buildFactsDistanceGraph`) missing a junction
-      // within its tolerance, not a park that fails to connect two
-      // destinations. Skipped rather than flagged so an approximation limit
-      // in a second, independently-written measurement doesn't fail a build
-      // over nothing — the ratio check below still runs on every pair this
-      // reconstruction *does* bridge, which is the real signal.
-      if (!Number.isFinite(paved)) continue;
-      const waste = paved - straight;
-      if (waste < wasteFloor) continue;
-      const ratio = paved / straight;
-      if (ratio > DETOUR_RATIO_LIMIT) {
-        problems.push(
-          `'${a.id}' and '${b.id}' are ${straight.toFixed(1)} m apart in a straight line but ` +
-            `${paved.toFixed(1)} m apart by paving (${ratio.toFixed(2)}x, wasting ` +
-            `${waste.toFixed(1)} m) — closer than ${closeCap.toFixed(1)} m ` +
-            `(${DETOUR_CLOSE_CAP_MULTIPLE}x the park's own ${spacing.toFixed(1)} m median ` +
-            `destination spacing) with no direct connector between them`,
-        );
-      }
-    }
-  }
-  return problems;
-};
+const detourRatiosStayReasonable: Invariant = (facts) =>
+  disproportionateDetours({
+    nodes: facts.pathNodes,
+    edges: facts.pathConnectivityEdges,
+    sideOfRail: (x, z) => sideOfRailway(facts.world.train.route, x, z),
+    // Off the BUILT cruiser, at the clearance `paths.ts` refuses connectors at.
+    crossesRideCorridor: (ax, az, bx, bz) => straightLinePassesRide(facts.world.coaster.route, ax, az, bx, bz),
+  }).map(describeDetour);
 
 /** Every path is lit along its whole length. */
 const everyPathIsLit: Invariant = (facts) => {
@@ -10307,6 +9935,118 @@ const theGateIsAHoleInTheWall: Invariant = (facts) => {
   return fouls;
 };
 
+/** A drawn instance's box in world space: centre, unit axes, half-extents along them. */
+interface DrawnBox {
+  readonly centre: Vector3;
+  readonly axes: readonly Vector3[];
+  readonly half: readonly number[];
+  readonly reach: number;
+}
+
+/** Every instance of every instanced mesh under `root`, as the box its geometry is drawn in. */
+function drawnInstanceBoxes(root: Object3D, keep: (mesh: InstancedMesh) => boolean = () => true): DrawnBox[] {
+  const boxes: DrawnBox[] = [];
+  root.updateMatrixWorld(true);
+  const local = new Matrix4();
+  const composed = new Matrix4();
+  root.traverse((object) => {
+    if (!(object instanceof InstancedMesh) || !keep(object)) return;
+    object.geometry.computeBoundingBox();
+    const box = object.geometry.boundingBox!;
+    const size = box.getSize(new Vector3());
+    for (let i = 0; i < object.count; i += 1) {
+      object.getMatrixAt(i, local);
+      composed.multiplyMatrices(object.matrixWorld, local);
+      const e = composed.elements;
+      const columns = [new Vector3(e[0], e[1], e[2]), new Vector3(e[4], e[5], e[6]), new Vector3(e[8], e[9], e[10])];
+      const half = [(size.x / 2) * columns[0]!.length(), (size.y / 2) * columns[1]!.length(), (size.z / 2) * columns[2]!.length()];
+      boxes.push({
+        centre: box.getCenter(new Vector3()).applyMatrix4(composed),
+        axes: columns.map((column) => column.normalize()),
+        half,
+        reach: Math.hypot(half[0]!, half[1]!, half[2]!),
+      });
+    }
+  });
+  return boxes;
+}
+
+/**
+ * How far apart two drawn boxes are on the axis that separates them best (the
+ * fifteen of the separating-axis test): positive is a gap at least that wide,
+ * zero or less is the two boxes meeting.
+ */
+function drawnBoxGap(a: DrawnBox, b: DrawnBox): number {
+  const between = b.centre.clone().sub(a.centre);
+  const axes: Vector3[] = [...a.axes, ...b.axes];
+  for (const u of a.axes) {
+    for (const v of b.axes) {
+      const cross = u.clone().cross(v);
+      if (cross.lengthSq() > 1e-10) axes.push(cross.normalize());
+    }
+  }
+  let best = -Infinity;
+  for (const axis of axes) {
+    const ra = a.half.reduce((sum, h, i) => sum + h * Math.abs(a.axes[i]!.dot(axis)), 0);
+    const rb = b.half.reduce((sum, h, i) => sum + h * Math.abs(b.axes[i]!.dot(axis)), 0);
+    best = Math.max(best, Math.abs(between.dot(axis)) - ra - rb);
+  }
+  return best;
+}
+
+/**
+ * **The railway fence stands clear of the boundary wall's stone.**
+ *
+ * The line may run 1.8 m from the park's edge and its outer fence stands
+ * 2.0 m out from the line, so wherever the railway hugs the rim the outer
+ * fence ran into the wall: seed 14 drew 14 posts and rails inside blocks and
+ * pillars. Hidden, mostly — but a rail face within a centimetre of a course
+ * fights it for the same pixels, which is `check:coplanar`'s
+ * boundary-blocks | rail-fence, and four of the sixteen first complaints that
+ * forced a park to restart. `fence.ts`'s `clearOfTheMasonry` leaves out what
+ * would meet the stone.
+ *
+ * Measured on what was drawn, never on that rule: every fence post and rail
+ * instance as the box its geometry is drawn in, against every block, pillar
+ * and cap of the wall the same way, and none may come within
+ * {@link COPLANAR_SEAM_BAND} — the band `check:coplanar` reads as one surface.
+ * Red run (10 Dec 2026, seed 14 restart 4, its checked-in park): with
+ * `clearOfTheMasonry` returning every post and rail as laid, 45 fence-and-stone
+ * pairs, the worst 0.516 m into the stone, first at (-95.37, 47.03); green with
+ * it in place.
+ */
+const theRailwayFenceStandsClearOfTheWall: Invariant = (facts) => {
+  const wall = facts.world.garden.group.getObjectByName('boundary-wall');
+  const fence = facts.world.train.group.getObjectByName('rail-fence');
+  if (!wall || !fence) return [`found ${wall ? '' : 'no boundary wall'}${!wall && !fence ? ' and ' : ''}${fence ? '' : 'no railway fence'} to measure`];
+  const stone = drawnInstanceBoxes(wall);
+  const pieces = drawnInstanceBoxes(fence);
+  if (stone.length === 0 || pieces.length === 0) {
+    return [`measured ${stone.length} stone(s) of the wall and ${pieces.length} fence piece(s): nothing to compare`];
+  }
+  const complaints: string[] = [];
+  let worst = Infinity;
+  let meeting = 0;
+  for (const piece of pieces) {
+    for (const block of stone) {
+      if (piece.centre.distanceTo(block.centre) > piece.reach + block.reach + COPLANAR_SEAM_BAND) continue;
+      const gap = drawnBoxGap(piece, block);
+      if (gap >= COPLANAR_SEAM_BAND) continue;
+      meeting += 1;
+      worst = Math.min(worst, gap);
+      if (complaints.length < 6) {
+        complaints.push(
+          `a railway fence piece at (${piece.centre.x.toFixed(2)}, ${piece.centre.z.toFixed(2)}) comes ` +
+            `${gap < 0 ? `${(-gap).toFixed(3)} m into` : `${gap.toFixed(4)} m from`} the boundary wall's stone ` +
+            `at (${block.centre.x.toFixed(2)}, ${block.centre.z.toFixed(2)}), inside the ${COPLANAR_SEAM_BAND} m seam band`,
+        );
+      }
+    }
+  }
+  if (meeting > complaints.length) complaints.push(`... ${meeting} fence-and-stone pairs in all (worst ${worst.toFixed(3)} m)`);
+  return complaints;
+};
+
 /**
  * **The wall closes onto the arch: the only way through beside the gate is the
  * gate.**
@@ -12254,7 +11994,6 @@ function nearestPathClearance(facts: ParkFacts, x: number, z: number): number {
  * this is the same claim for the cruiser.
  */
 const railScratch = new Vector3();
-const railTangentScratch = new Vector3();
 
 const skyCruiserStandsOnItsOwnSupports: Invariant = (facts) => {
   const complaints: string[] = [];
@@ -14044,7 +13783,11 @@ const theParkIsFurnished: Invariant = (facts) => {
   // old planting cap comes back. It is deliberately not scaled to the
   // current park — a floor that tracks what the park happens to manage
   // catches nothing.
-  floor(facts.climbableTrees.length, 24, 'the park planted almost nothing a child can climb');
+  //
+  // The tree builder now plants to this same number (`CLIMBABLE_TREE_FLOOR`'s
+  // floor phase), so this is the safety net it was always meant to be: it
+  // fired on 21 of the 202 acceptance tries before (18-24 climbable).
+  floor(facts.climbableTrees.length, CLIMBABLE_TREE_FLOOR, 'the park planted almost nothing a child can climb');
   floor(facts.lamps.length, 0, 'the park has no lamps');
   floor(facts.plots.length, 0, 'the park placed no plots');
   floor(facts.exits.length, 0, 'the park has no ride exits');
@@ -14765,6 +14508,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every child fits in the cat bus seat they are sitting in', childrenFitTheSeatsTheySitIn],
   ['the boundary wall has a gate you can actually walk through', theGateIsAHoleInTheWall],
   ['the boundary wall closes onto the gate, with no way round the arch', theWallClosesOntoTheGate],
+  ['the railway fence stands clear of the boundary wall\'s stone', theRailwayFenceStandsClearOfTheWall],
   ['nothing stands in the gate arch\'s clear span', nothingStandsInTheGateArchSpan],
   ['a child can walk in through the front gate', theWalkInFromTheGateIsWalkable],
   ['a tap on the fountain wades her in, and she can get out', aTapOnTheFountainWadesIn],

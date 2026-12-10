@@ -15,10 +15,12 @@ import { recordBuilt, searchBridgeFootprints } from './world/builtDecisions';
 import { planFerrisExit } from './world/ferrisExit';
 import { planSlideLegs } from './world/slide/legs';
 import { planCruiserPylons } from './world/coaster/pylons';
+import { layDesirePaths } from './world/desirePaths';
 
 installParkSolver({
   plan: createPlanSolver,
   worldPhase: solveWorldPhase,
+  desirePaths: (view) => layDesirePaths(view),
   bridgeFootprints: searchBridgeFootprints,
   ferrisExit: () => recordBuilt('ferrisExit', planFerrisExit()),
   slideLegs: (points, isClear) => recordBuilt('slideLegs', planSlideLegs(points, isClear)),

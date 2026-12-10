@@ -193,6 +193,25 @@ const CHUTE_JUDGE_SPACING = 0.4;
  * The ride itself is a scripted trip along the same curve — see `Building` — so
  * the geometry and the path a child travels can never disagree.
  */
+/**
+ * **The underside of the chute as drawn**: at each frame of the sweep, the
+ * centre line's plan position and the lowest world `y` of the swept
+ * {@link PROFILE} there — the same frames and the same profile the mesh (and so
+ * its solid) is built from, banking included. What a question about walking
+ * under the chute must be asked of (`procgen/world/slide/lowChute.ts`).
+ */
+export function chuteUndersides(points: readonly Vector3[]): { x: number; z: number; y: number }[] {
+  const curve = chuteCurve(points);
+  const steps = Math.max(24, Math.round(curve.getLength() * SEGMENTS_PER_METRE));
+  return sampleFrames(curve, steps).map((frame) => {
+    let lowest = Infinity;
+    for (const [across, up] of PROFILE) {
+      lowest = Math.min(lowest, frame.position.y + frame.right.y * across + frame.up.y * up);
+    }
+    return { x: frame.position.x, z: frame.position.z, y: lowest };
+  });
+}
+
 export class SlideRide {
   readonly group = new Group();
   readonly curve: CatmullRomCurve3;
@@ -638,4 +657,19 @@ function railCurve(frames: readonly Frame[], side: -1 | 1): CatmullRomCurve3 {
 
 function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
+}
+
+/**
+ * **The ginormous slide's ride, from its planned points** — the one recipe.
+ * `Building` builds the park's chute with it, and the slide's plan-time camera
+ * judge (`procgen/world/slide/cameraJudge.ts`) builds the chute it stands the
+ * trackside cameras against with it, so the chute those cameras were judged
+ * against is the chute that is built, mesh for mesh.
+ */
+export function ginormousSlideRide(points: readonly Vector3[]): SlideRide {
+  return new SlideRide(points, {
+    name: 'ginormous-slide',
+    colour: PALETTE.slideChute,
+    railColour: PALETTE.slideRail,
+  });
 }
