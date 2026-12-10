@@ -383,6 +383,8 @@ export const PARK_CHANGING_SWITCHES: readonly string[] = [
   'LGP_CONNECTOR_CAP',
   'LGP_ALLOW_UNPROVEN_BRIDGES',
   'LGP_DISABLE_INTERCONNECTS',
+  // The desire paving left out (`procgen/world/desirePaths.ts`): its red run.
+  'LGP_NO_DESIRE_PATHS',
 ];
 
 /**
