@@ -410,8 +410,9 @@ const note = (line: string): void => {
  * the jump sweep can see a child standing on a creature at all);
  * `undrawn-den-wall` is THE DEN, DRAWN's (#719, the den from the Artist's
  * kit: the drawn north wall taken out of the den, its body left, so the clause
- * that holds every drawn wall to its body must see one missing); the rest are
- * the plan's (Steps 3-14).
+ * that holds every drawn wall to its body must see one missing); `owl-not-solid`
+ * is NEVER INSIDE HER's (#891: the owl's body out of the world, so the hops at
+ * her chair must go into her); the rest are the plan's (Steps 3-14).
  */
 const MUTATIONS = [
   '',
@@ -446,6 +447,7 @@ const MUTATIONS = [
   'chair-mesh-slips',
   'no-step-aside',
   'shove-her',
+  'owl-not-solid',
 ] as const;
 type Mutation = Exclude<(typeof MUTATIONS)[number], ''>;
 const MUTATE = process.env['LIBRARY_CHECK_MUTATE'] ?? '';
@@ -5862,7 +5864,36 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
     );
   };
 
-  /** How much of the owl is drawn inside an upright cylinder `radius` round `feet` (world), `height` tall — deeper than the resolver's slack. */
+  /**
+   * **On the story chair at all**: on her feet, on any part of it — its seat, an arm or its back. Her
+   * body (1.24 m across, rounded at its foot) is wider than the seat between the chair's arms, so on
+   * her own body (#891) a child up on the chair stands on its arms and back, her feet 0.6-1.2 m up,
+   * never at the seat's own height ({@link upOnTheChair}, which the seat with the owl on it still
+   * counts): a hop from cushion 5, QA's way, comes down on its back.
+   */
+  const onTheChair = (): boolean => {
+    if (child.player.isAirborne) return false;
+    const ground = (child.player as unknown as { body: { ground: Parameters<typeof world.physics.infoOf>[0] | null } }).body.ground;
+    return ground !== null && world.physics.infoOf(ground)?.what === LIBRARY_STORY_CHAIR.id;
+  };
+  /** Which part of the story chair she stands on, by her feet's height over the floor. */
+  const onTheChairAt = (): string => {
+    const feet = child.player.position.y - LIBRARY_FLOOR_Y; // flat-ok: her feet over the reading room's own flat floor
+    return Math.abs(feet - seatTop) <= 0.03 ? 'seat' : `top ${feet.toFixed(2)} m up (an arm or its back)`;
+  };
+
+  /**
+   * How much of the owl is drawn inside **her body** stood on `feet` (world): an upright capsule
+   * `radius` round and `height` tall, as her own body is (`Player`'s `CharacterBody`, PLAYER_RADIUS
+   * by KID_HEIGHT) — deeper than the resolver's slack.
+   *
+   * It was an upright cylinder of the same size, the old engine's body for her (#891). Her body is a
+   * capsule now, rounded at its foot: the cylinder's rim at her feet is air beside her, and an owl
+   * she rests a hop against (her rounded bottom on the owl's shoulder) was "inside her" there on 349
+   * of 864 frames of hops at the chair, none of them inside her body (measured: 0 of 864). The
+   * control below stands the instrument on the owl's own feet; `LIBRARY_CHECK_MUTATE=owl-not-solid`
+   * takes the owl's body out of the world and the hops go into her.
+   */
   const owlDrawnInside = (feet: Readonly<Vector3>, radius: number, height: number): { points: number; inside: number; first: string } => {
     let points = 0;
     let inside = 0;
@@ -5870,13 +5901,15 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
     const fx = feet.x - OX;
     const fy = feet.y - LIBRARY_FLOOR_Y; // flat-ok: the reading room's own flat floor
     const fz = feet.z - OZ;
+    const low = Math.min(radius, height / 2);
+    const high = Math.max(height - radius, height / 2);
     visiblePoints(
       owl.handle.root,
       (p) => {
         points += 1;
-        if (Math.hypot(p.x - fx, p.z - fz) > radius - RESOLVER_SLACK) return;
         const up = p.y - fy; // flat-ok: a height in the reading room's own flat space
-        if (up < RESOLVER_SLACK || up > height - RESOLVER_SLACK) return;
+        const along = Math.min(Math.max(up, low), high);
+        if (Math.hypot(p.x - fx, up - along, p.z - fz) > radius - RESOLVER_SLACK) return;
         inside += 1;
         if (!first) first = `(${p.x.toFixed(2)}, ${p.y.toFixed(2)} up, ${p.z.toFixed(2)})`;
       },
@@ -5941,15 +5974,17 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
     if (Number.isNaN(took)) say(false, `NEVER INSIDE HER: ${what} — the owl never got there in ${OWL_FLIGHT_SECONDS + 6} s (waiting for: ${owl.waitingFor || 'nobody'}; flying ${owl.flying}, progress ${owl.flightProgress.toFixed(3)}) — the scenarios after it start from wherever she is`);
   };
 
-  // CONTROL — the instrument finds the owl inside a cylinder stood on her own feet, and nothing in one 2.5 m off.
+  // CONTROL — the instrument finds the owl inside a child's body stood on her own feet, and nothing in one 2.5 m off.
   const atHer = new Vector3(OX + owl.feet.x, LIBRARY_FLOOR_Y + owl.feet.y, OZ + owl.feet.z);
   const onHer = owlDrawnInside(atHer, PLAYER_RADIUS, KID_HEIGHT);
   const offHer = owlDrawnInside(atHer.clone().add(new Vector3(0, 0, -2.5)), PLAYER_RADIUS, KID_HEIGHT);
   say(
     owl.atDesk && onHer.inside > 0 && offHer.inside === 0,
-    `CONTROL — the instrument: a child's cylinder (r ${PLAYER_RADIUS}, ${KID_HEIGHT} m) stood on the owl's own feet has ${onHer.inside} of her ${onHer.points} drawn points inside it; ` +
+    `CONTROL — the instrument: a child's body (a capsule r ${PLAYER_RADIUS}, ${KID_HEIGHT} m) stood on the owl's own feet has ${onHer.inside} of her ${onHer.points} drawn points inside it; ` +
       `one 2.5 m north of her, ${offHer.inside}`,
   );
+  // Proof: the owl's body out of the world, so nothing but the instrument stands between them.
+  if (mutating('owl-not-solid')) world.physics.setMoverEnabled(owl.solid, false);
 
   // Her solids' shapes against her drawn body measured apart on fresh models: perched, a box of her
   // outline — inside the chair's own plan, so a child at the chair's front or sides is never in her way;
@@ -6028,11 +6063,15 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   const home1 = watching();
   settle(true, home1, 'flying home');
   let upOn = false;
+  let upHow = 'none of four hops from cushion 5';
   for (const hold of [0.38, 0.3, 0.45, 0.52]) {
     standAt(STARTS[1]!);
     hopAtTheSeat(STARTS[1]!, 0.06, hold, null);
-    upOn = upOnTheChair() && !child.player.isAirborne;
-    if (upOn) break;
+    upOn = onTheChair();
+    if (upOn) {
+      upHow = `a hop from cushion 5, the stick let go ${hold} s in, onto its ${onTheChairAt()}`;
+      break;
+    }
   }
   child.run(0.3);
   const onSeatAt = child.room();
@@ -6042,7 +6081,7 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   run(firstOn, 'the owl coming to the chair with the child on its seat', 6);
   const waitedOverHer = owl.waited;
   const waitingThen = owl.waitingFor;
-  const stillUp = upOnTheChair();
+  const stillUp = onTheChair();
   const perchedOnHer = owl.perched;
   const offAt = child.room();
   const stayedPut = Math.hypot(offAt.x - onSeatAt.x, offAt.z - onSeatAt.z);
@@ -6059,7 +6098,7 @@ console.log('\nNEVER INSIDE HER — the owl is solid wherever she is drawn, and 
   const perchedAfter = run(firstOn, 'the owl perching once the seat is free', OWL_FLIGHT_SECONDS + 8, undefined, () => owl.perched);
   say(
     upOn && stillUp && !perchedOnHer && waitedOverHer > 2 && waitingThen === 'the child' && stayedPut <= 0.01 && !Number.isNaN(perchedAfter) && firstOn.insideFrames === 0,
-    `the child on the seat first (up on it: ${upOn}, at room (${onSeatAt.x.toFixed(2)}, ${onSeatAt.z.toFixed(2)})): the owl came and waited ${waitedOverHer.toFixed(1)} s for '${waitingThen || 'nobody'}' ` +
+    `the child on the chair first (up on it: ${upOn}, by ${upHow}, at room (${onSeatAt.x.toFixed(2)}, ${onSeatAt.z.toFixed(2)})): the owl came and waited ${waitedOverHer.toFixed(1)} s for '${waitingThen || 'nobody'}' ` +
       `(perched on her: ${perchedOnHer}; the child moved ${stayedPut.toFixed(3)} m meanwhile, 0.01 allowed; still up on the chair: ${stillUp}), and perched ${perchedAfter.toFixed(1)} s after she had gone ` +
       `(stepped down to room (${steppedTo.x.toFixed(2)}, ${steppedTo.z.toFixed(2)}), then off to the desk's front (${goneTo.x.toFixed(2)}, ${goneTo.z.toFixed(2)})); ${verdict(firstOn)}`,
   );

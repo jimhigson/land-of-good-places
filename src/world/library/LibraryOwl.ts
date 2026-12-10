@@ -490,6 +490,15 @@ export type OwlBystanders = () => Iterable<Readonly<OwlBystander>>;
 export const OWL_HEADROOM = BUILDING_STEP_UP;
 
 /**
+ * **Somebody standing on her is touching her**: feet this near over her top,
+ * metres. A body rests a skin over what it stands on, and more on her rounded
+ * head (#891: a child stood on her head rested 1.8 cm over it), so asked to
+ * fly with a child on her head she rose that 1.8 cm before she met her, and
+ * waited in the air instead of on her desk (check:library, NEVER INSIDE HER).
+ */
+const OWL_STOOD_ON = 0.03;
+
+/**
  * She turns between her facing and the way she travels over this share of a
  * flight, at its top — after the climb, and before the descent — so she rises
  * and comes down without turning, her solid the shape she stands in there.
@@ -1153,7 +1162,8 @@ export class LibraryOwl {
    * ({@link OwlBystanders}), each an upright cylinder: in plan, closer to her
    * shape than their radius (the shape's box in her own frame, its rounding
    * round it), and their heights — with
-   * {@link OWL_HEADROOM} over their heads — overlapping hers. The one question
+   * {@link OWL_HEADROOM} over their heads, and {@link OWL_STOOD_ON} under
+   * their feet — overlapping hers. The one question
    * that keeps her from ever being drawn inside somebody, asked before every
    * step she takes.
    */
@@ -1175,7 +1185,7 @@ export class LibraryOwl {
       const reach = shape.rounding + somebody.radius;
       if (ox * ox + oz * oz >= reach * reach) continue;
       // flat-ok: heights in the reading room's own flat space, off the sphere — her feet and head against theirs
-      if (somebody.y < head && feet < somebody.y + somebody.height + OWL_HEADROOM) {
+      if (somebody.y < head + OWL_STOOD_ON && feet < somebody.y + somebody.height + OWL_HEADROOM) {
         this.waitingForWhat = somebody.what;
         return true;
       }
