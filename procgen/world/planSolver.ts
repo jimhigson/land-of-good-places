@@ -370,9 +370,9 @@ function builders(): readonly FeatureBuilder[] {
     supply: PARK_RESTARTS,
     // **Nudge first** (Jim, 10 Dec 2026: *"reposition one building etc and try
     // again"*, *"small adjustments can fix it as it goes"*). A refusal that
-    // says where it was refused — paving under a booth, the rail race's arch,
-    // the sky cruiser's loop — moves the plot nearest that place by the
-    // ladder's centimetres, then decimetres, before the layout is redrawn.
+    // says where it was refused — paving under a booth, the rail race's arch —
+    // moves the plot nearest that place by {@link LAYOUT_NUDGE_FROM}'s rings
+    // before the layout is redrawn.
     nudges: (cause) => (cause.at && lastLayout ? NUDGE_LADDER.length - LAYOUT_NUDGE_FROM : 0),
     *solve(attempt, nudge) {
       const restart = layoutRestartBase() + attempt;
@@ -428,7 +428,11 @@ function builders(): readonly FeatureBuilder[] {
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         cruiserMissedTheCastle = error instanceof CruiserMissedTheCastle;
-        return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'], ...plotAt('stall.skyCruiser') });
+        // No `at`: moving the booth half a metre does not bring a loop to the
+        // castle (measured, seed 3 restart 3: sixteen booth nudges, every one
+        // a castle miss again, each a whole cruiser search), so this refusal
+        // goes straight to a new layout.
+        return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'] });
       }
       const planned = yield* countingSeams(finishCruiserPlanSearch(route, start.rng));
       // The search asked the plan; this asks the curve riders fly. Both are
@@ -437,7 +441,7 @@ function builders(): readonly FeatureBuilder[] {
       // `skyCruiserAlwaysFliesThroughTheCastle` reads — so a loop that missed
       // is refused here, before anything is built on it, never shipped.
       if (planned.route.castleSpan === null) {
-        return refusal('sky cruiser: the built loop never enters the castle', { consumed: ['layout'], ...plotAt('stall.skyCruiser') });
+        return refusal('sky cruiser: the built loop never enters the castle', { consumed: ['layout'] });
       }
       return planned;
     },
