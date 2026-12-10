@@ -964,6 +964,8 @@ function groundClearsTop(run: WallRun): boolean {
  * rule the piece was drawn under (`legal`), before the piece is given up for
  * the generator's next candidate. Null if no move of it will do.
  */
+const groundTally = { nudged: 0, refused: 0, trimmedOut: 0 };
+
 function settleOnTheGround(runs: readonly WallRun[], legal: (moved: readonly WallRun[]) => boolean): WallRun[] | null {
   for (let step = 0; step <= NUDGE_LADDER.length; step += 1) {
     const move = step === 0 ? { dx: 0, dz: 0 } : (NUDGE_LADDER[step - 1] as { dx: number; dz: number });
@@ -975,8 +977,12 @@ function settleOnTheGround(runs: readonly WallRun[], legal: (moved: readonly Wal
       }),
     );
     if (step > 0 && !legal(moved)) continue;
-    if (moved.every(groundClearsTop)) return moved;
+    if (moved.every(groundClearsTop)) {
+      if (step > 0) groundTally.nudged += 1;
+      return moved;
+    }
   }
+  groundTally.refused += 1;
   return null;
 }
 
@@ -1004,8 +1010,15 @@ function wallPlan(): WallPlan {
   // park `wallsRunAlongsideAPath` measures. See {@link wallAlongsideMax}.
   // `groundClearsTop` once more after the trim: a trimmed end stands on other
   // ground, and a wall stands from the lower of its ends'.
-  const wood = clearOfAnchors(generateWallMaze(placed)).filter(runHugsPaving).filter(groundClearsTop);
-  const stone = clearOfAnchors(generateStoneRuns(placed)).filter(runHugsPaving).filter(groundClearsTop);
+  groundTally.nudged = groundTally.refused = groundTally.trimmedOut = 0;
+  const onTheGround = (run: WallRun): boolean => groundClearsTop(run) || (groundTally.trimmedOut += 1) < 0;
+  const wood = clearOfAnchors(generateWallMaze(placed)).filter(runHugsPaving).filter(onTheGround);
+  const stone = clearOfAnchors(generateStoneRuns(placed)).filter(runHugsPaving).filter(onTheGround);
+  // Said on every solve, so a seam rule that never fires is heard as such.
+  (globalThis as { process?: { stderr?: { write(text: string): void } } }).process?.stderr?.write(
+    `walls: on the drawn ground — ${groundTally.nudged} piece(s) nudged clear of the seam band, ` +
+      `${groundTally.refused} candidate(s) refused at every nudge, ${groundTally.trimmedOut} trimmed run(s) dropped\n`,
+  );
   cachedWallPlan = { wood, stone, all: [...wood, ...stone] };
   return cachedWallPlan;
 }
