@@ -115,6 +115,9 @@
  *   with her, as it stood when #891 first ran it — a pet touching her from the
  *   first frame shoves her out through the pocket's wall, so the control
  *   "pocketed" must go red.
+ * - `count-falling`: the body search counts a walk that ends with her still
+ *   falling as a place, as it did before (#891) — the ledge control must go
+ *   red (a fall past the way out read as reaching it).
  *   `EXITS_STOP_AFTER=controls` stops the run once the instrument controls have
  *   spoken, for iterating on them (about 20 s instead of 11 minutes).
  *   `EXITS_PETS_TRACE=1` prints, for every Next day whose pets did not follow,
@@ -508,7 +511,7 @@ scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -1092,6 +1095,8 @@ const REACHED = PLAYER_RADIUS;
 const BODY_SEARCH_PLACES = 400;
 /** Where the router said "cannot reach" and her body went there. */
 const routerWrong: string[] = [];
+/** How long a walk's end may take to come down onto something before it counts as falling, seconds: a jump's whole flight, with room. */
+const COME_TO_REST = 0.6;
 /**
  * **How near her body gets to `door` from `from`**, walking and jumping:
  * nearest-first over the places she comes to rest, from each a short walk
@@ -1099,6 +1104,16 @@ const routerWrong: string[] = [];
  * stopping at {@link REACHED} or after {@link BODY_SEARCH_PLACES} places.
  * The real `Player` and the physics, as {@link walkOut} steps them; she is
  * stood back where she was after.
+ *
+ * **Only where she comes to rest.** A walk that ends with her still falling
+ * ({@link COME_TO_REST} after it) is no place, and is neither measured nor
+ * walked on from: nearness is across the ground, and a body falling past the
+ * way out is not at it. It once was — put down on the lip of the Reptile
+ * House's floor slab outside its south wall (#891), she walked off into the
+ * void, and her body "got to 0.60 m of" the way out while falling past it,
+ * 20 m under the floor, three runs in a row green. The ledge control below
+ * holds the search to this, and `EXITS_PROVE=count-falling` counts the falls
+ * again.
  */
 function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
   const dt = 1 / 30;
@@ -1129,6 +1144,8 @@ function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
         player.launch(0);
         hold(jump ? { ...stick, justPressed: (name: string) => name === 'jump' } : stick, 0.4);
         hold(still, 0.4);
+        for (let t = 0; t < COME_TO_REST && player.isAirborne; t += dt) hold(still, dt);
+        if (player.isAirborne && PROVE !== 'count-falling') continue;
         const now = player.position.clone();
         best = Math.min(best, away(now));
         if (!seen.has(key(now))) {
@@ -1396,6 +1413,23 @@ function settle(): void {
   }));
   const freed = openFloor.value.walk;
   const freedReach = openFloor.value.reach;
+  // A ledge over nothing, 30 m up, 2.5 m from the way out: every walk off it
+  // falls past the way out long before she lands, so the only places she comes
+  // to rest are on the ledge, and the search must say "cannot reach".
+  const toLedge = new Vector3(cx - door.x, 0, cz - door.z).normalize();
+  const ledgeAt = new Vector3(door.x + toLedge.x * 2.5, feet(door.x, door.z, 50), door.z + toLedge.z * 2.5).addScaledVector(up, 30);
+  const ledge = physics.addStatic(
+    physics.R.ColliderDesc.cuboid(0.8, 0.1, 0.8)
+      .setTranslation(ledgeAt.x, ledgeAt.y - 0.1 * up.y, ledgeAt.z)
+      .setRotation({ x: lean.x, y: lean.y, z: lean.z, w: lean.w }),
+    'control ledge',
+  );
+  physics.stepWorld();
+  const offLedge = withoutCompanions(() => bodyReaches(ledgeAt.clone(), door));
+  const ledgeReach = offLedge.value;
+  physics.remove(ledge);
+  physics.stepWorld();
+  if (ledgeReach <= REACHED) fail(`instrument CONTROL: her body on a ledge 30 m over the ground 2.5 m from the way out got to ${f2(ledgeReach)} m of it — the body search counts a fall past the way out as reaching it`);
   if (pocketed.farthest >= WALK_AWAY) fail(`instrument CONTROL: her body walled in on the park's floor got ${f2(pocketed.farthest)} m — the walk-out cannot say "trapped" there`);
   if (freed.farthest < WALK_AWAY) fail(`instrument CONTROL: her body on the same floor with the walls gone got only ${f2(freed.farthest)} m — the walk-out cannot say "out" there`);
   if (pocketedReach <= REACHED) fail(`instrument CONTROL: her body walled in got to ${f2(pocketedReach)} m of the park's way out — the body search cannot say "cannot reach"`);
@@ -1407,7 +1441,8 @@ function settle(): void {
   }
   notes.push(
     `instrument controls: way out → the router says out=${atDoor.out}; walled pocket → out=${inPocket.out}; her body walled in on the park's floor → ${f2(pocketed.farthest)} m, ` +
-      `nearest the way out ${f2(pocketedReach)} m; the walls gone → ${f2(freed.farthest)} m, nearest the way out ${f2(freedReach)} m ` +
+      `nearest the way out ${f2(pocketedReach)} m; the walls gone → ${f2(freed.farthest)} m, nearest the way out ${f2(freedReach)} m; ` +
+      `a ledge 30 m up, 2.5 m from the way out → nearest it ${f2(ledgeReach)} m, standing ` +
       `(her ${sealedIn.taken} companion(s) out of the world for these two, as a pet touching her from the first frame shoved her out through the pocket's wall)`,
   );
 }
