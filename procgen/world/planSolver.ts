@@ -430,10 +430,18 @@ function builders(): readonly FeatureBuilder[] {
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         cruiserMissedTheCastle = error instanceof CruiserMissedTheCastle;
-        // No `at`: moving the booth half a metre does not bring a loop to the
-        // castle (measured, seed 3 restart 3: sixteen booth nudges, every one
-        // a castle miss again, each a whole cruiser search), so this refusal
-        // goes straight to a new layout.
+        // **No `at`, so no nudge: a new layout answers this, a moved plot
+        // rarely does.** Moving the booth half a metre never brought a loop to
+        // the castle (seed 3 restart 3: sixteen booth nudges, every one a miss
+        // again). Moving the plot nearest where the loop came closest (10 Dec
+        // 2026, four 1 m moves per refusal) answered this refusal and the
+        // railway's lost crossing below 17 times in 86 nudges — seed 4
+        // restarts 0-7 and the fifteen accepted parks' shipped restarts —
+        // where a redrawn layout answered them 25 times in 37, at the same
+        // cost (each is one more cruiser search), and three of the fifteen
+        // shipped restarts that solve stopped solving. The message still says
+        // where the loop came nearest (`coaster/route.ts`); on seed 4 the misses
+        // sit 40-70 m out, which is why no one plot is the answer.
         return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'] });
       }
       const planned = yield* countingSeams(finishCruiserPlanSearch(route, start.rng));
@@ -481,6 +489,11 @@ function builders(): readonly FeatureBuilder[] {
         // nothing else rejects — counted in the reason below), but re-drawing
         // it is not a different enough decision to be worth naming.
         const cruiserOnly = error instanceof TrainRouteUnsolvable ? `; ${error.cruiserRejections} cruiser-only rejections` : '';
+        // No `at` for a lost crossing either, for the reason measured at the
+        // cruiser's castle miss above. The message names the clause that
+        // failed and where (`train/route.ts`'s `crossingMiss`): on seed 4 it
+        // was the gate clause 22 times in 36 — the loop passing the fixed
+        // gate, which no plot move can answer.
         return refusal(`railway loop: ${timeless(error.message)}${cruiserOnly}`, { consumed: ['layout'] });
       }
       const route = new TrainRoute(solvedRoute);
