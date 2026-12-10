@@ -584,3 +584,6 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   finds 4-8 per run in passB seed 4 r0/r1/r3/r5); largest slide search 4.98M (seed 1 r2). So the 8M cap changes no
   shipped restart's search path (a search under 8M runs identically under 16M). validate --fresh: 4/16 accepted so far,
   placements equal to eab630a0a's. test:procgen running.
+- test:procgen at fc92aaf25: 5 FAILED = timeouts only ("no bridge parapet can be seen through", seeds 0 1 3 14 15,
+  476-655 s vs 240 s), run 1224 s vs 285 s at eab630a0a; load avg ~70 on 14 cores (my 2 validate lanes + someone's
+  check-solids + photolibraryd). Re-run those five alone after validate ends; if still red, same at 14407aae8 to attribute.
