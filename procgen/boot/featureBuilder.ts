@@ -72,6 +72,14 @@ export interface Refusal {
    * layout's plots — moves the part nearest here rather than all of them.
    */
   readonly at?: { readonly x: number; readonly z: number };
+  /**
+   * **How many small moves this refusal is worth asking**, when every one is
+   * paid for with a whole search — the cruiser's or the railway's loop, each
+   * about a million pieces on seed 4 (10 Dec 2026) — so a builder offers at most
+   * this many nudges for it, however many it would offer a cheap refusal.
+   * Absent, the builder's own count.
+   */
+  readonly nudgeLimit?: number;
 }
 
 export function refusal(
@@ -82,6 +90,7 @@ export function refusal(
     claims?: readonly Claim[];
     optional?: boolean;
     at?: { readonly x: number; readonly z: number };
+    nudgeLimit?: number;
   } = {},
 ): Refusal {
   return {
@@ -91,6 +100,7 @@ export function refusal(
     ...(by.claims ? { claims: by.claims } : {}),
     ...(by.optional ? { optional: true } : {}),
     ...(by.at ? { at: by.at } : {}),
+    ...(by.nudgeLimit !== undefined ? { nudgeLimit: by.nudgeLimit } : {}),
     reason,
   };
 }

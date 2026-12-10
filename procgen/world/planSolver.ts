@@ -341,6 +341,20 @@ function unlessTrainInnocent(
  */
 const LAYOUT_NUDGE_FROM = NUDGE_LADDER.findIndex((step) => step.distance >= 0.5);
 
+/**
+ * **The layout's moves for a refusal that sets its own limit** (`nudgeLimit`,
+ * a refusal whose every re-ask is a whole loop search): the 1 m ring, opposite
+ * bearings first — east, west, north, south — so four moves try both sides of
+ * the plot on both axes rather than four neighbouring bearings of one side.
+ */
+const WHOLE_SEARCH_LAYOUT_NUDGES: readonly { readonly dx: number; readonly dz: number; readonly distance: number }[] = (() => {
+  const ring = NUDGE_LADDER.filter((step) => step.distance === 1);
+  return [0, 4, 2, 6, 1, 5, 3, 7].map((k) => ring[k]).filter((step) => step !== undefined);
+})();
+
+/** How many layout nudges a whole-search refusal (the cruiser's castle miss, the railway's lost crossing) is worth. */
+const WHOLE_SEARCH_NUDGE_LIMIT = 4;
+
 /** Where a plot of the layout stands, as a refusal's `at` — none if the layout has no such plot. */
 function plotAt(id: string): { at?: { readonly x: number; readonly z: number } } {
   const entry = planPart('layout').entries.get(id);
@@ -375,11 +389,20 @@ function builders(): readonly FeatureBuilder[] {
     // says where it was refused — paving under a booth, the rail race's arch —
     // moves the plot nearest that place by {@link LAYOUT_NUDGE_FROM}'s rings
     // before the layout is redrawn.
-    nudges: (cause) => (cause.at && lastLayout ? NUDGE_LADDER.length - LAYOUT_NUDGE_FROM : 0),
+    nudges: (cause) =>
+      cause.at && lastLayout
+        ? cause.nudgeLimit !== undefined
+          ? Math.min(cause.nudgeLimit, WHOLE_SEARCH_LAYOUT_NUDGES.length)
+          : NUDGE_LADDER.length - LAYOUT_NUDGE_FROM
+        : 0,
     *solve(attempt, nudge) {
       const restart = layoutRestartBase() + attempt;
       const plot = nudge?.cause.at && lastLayout ? nearestPlot(lastLayout, nudge.cause.at) : null;
-      const move = nudge ? NUDGE_LADDER[LAYOUT_NUDGE_FROM + nudge.step - 1] : undefined;
+      const move = nudge
+        ? nudge.cause.nudgeLimit !== undefined
+          ? WHOLE_SEARCH_LAYOUT_NUDGES[nudge.step - 1]
+          : NUDGE_LADDER[LAYOUT_NUDGE_FROM + nudge.step - 1]
+        : undefined;
       const outcome = yield* layoutRestartSearch(
         restart,
         move && plot ? { entry: plot, dx: move.dx, dz: move.dz } : undefined,
@@ -430,11 +453,16 @@ function builders(): readonly FeatureBuilder[] {
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         cruiserMissedTheCastle = error instanceof CruiserMissedTheCastle;
-        // No `at`: moving the booth half a metre does not bring a loop to the
-        // castle (measured, seed 3 restart 3: sixteen booth nudges, every one
-        // a castle miss again, each a whole cruiser search), so this refusal
-        // goes straight to a new layout.
-        return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'] });
+        // **Where the loop came nearest the castle**: the plot nearest there is
+        // what turned it away, and is nudged — a few whole-search moves, not
+        // sixteen. Not the cruiser's own booth: moving that half a metre never
+        // brought a loop to the castle (seed 3 restart 3: sixteen booth nudges,
+        // every one a miss, each a whole cruiser search). A loop that never
+        // closed has no such place, and goes to a new layout.
+        return refusal(`sky cruiser: ${timeless(error.message)}`, {
+          consumed: ['layout'],
+          ...(error instanceof CruiserMissedTheCastle ? { at: error.nearest, nudgeLimit: WHOLE_SEARCH_NUDGE_LIMIT } : {}),
+        });
       }
       const planned = yield* countingSeams(finishCruiserPlanSearch(route, start.rng));
       // The search asked the plan; this asks the curve riders fly. Both are
@@ -481,7 +509,15 @@ function builders(): readonly FeatureBuilder[] {
         // nothing else rejects — counted in the reason below), but re-drawing
         // it is not a different enough decision to be worth naming.
         const cruiserOnly = error instanceof TrainRouteUnsolvable ? `; ${error.cruiserRejections} cruiser-only rejections` : '';
-        return refusal(`railway loop: ${timeless(error.message)}${cruiserOnly}`, { consumed: ['layout'] });
+        // **Where the loop lost its crossing**, when loops closed and none kept
+        // one: the plot nearest that place is nudged before the layout is
+        // redrawn (`train/route.ts`'s `crossingMiss`). A loop that never
+        // closed has no such place, and goes to a new layout as before.
+        const miss = error instanceof TrainRouteUnsolvable ? error.miss : null;
+        return refusal(`railway loop: ${timeless(error.message)}${cruiserOnly}`, {
+          consumed: ['layout'],
+          ...(miss ? { at: { x: miss.x, z: miss.z }, nudgeLimit: WHOLE_SEARCH_NUDGE_LIMIT } : {}),
+        });
       }
       const route = new TrainRoute(solvedRoute);
       return { route, stations: planStations(route) };

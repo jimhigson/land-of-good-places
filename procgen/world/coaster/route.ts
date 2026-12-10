@@ -867,20 +867,50 @@ function* rescueTier(
  */
 function missedTheCastle(route: SolvedRailRoute, detail: string): RailRouteUnsolvable {
   const { report } = route;
+  const nearest = nearestApproachToTheCastle(route);
   return new CruiserMissedTheCastle(
     `every closed loop the search found missed the castle (${report.satisfyRejects} ` +
       `solved loop(s) rejected by crossesTheCastle over ${report.startPoseCount} start ` +
-      `poses), ${detail}`,
+      `poses; the reported loop came nearest at (${nearest.x.toFixed(1)}, ${nearest.z.toFixed(1)})), ${detail}`,
     report,
+    nearest,
   );
+}
+
+/**
+ * Where a loop that missed came nearest the castle's middle, sampled every
+ * metre along it — the place between the loop and the castle where whatever
+ * turned it away stands, and so where a refusal points the layout's nudge.
+ */
+function nearestApproachToTheCastle(route: SolvedRailRoute): { readonly x: number; readonly z: number } {
+  const point: Vec2 = { x: 0, z: 0 };
+  let best = { x: 0, z: 0 };
+  let bestDistance = Infinity;
+  const steps = Math.max(1, Math.ceil(route.length));
+  for (let i = 0; i < steps; i += 1) {
+    route.pointAt((i / steps) * route.length, point);
+    const d = Math.hypot(point.x - BUILDING_CENTRE_X, point.z - BUILDING_CENTRE_Z);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = { x: point.x, z: point.z };
+    }
+  }
+  return best;
 }
 
 /**
  * **Loops closed, and every one missed the castle** — as opposed to no loop
  * closing at all. The park driver treats the two differently: see the
- * cruiser builder's `supply` in `parkPlan.ts`.
+ * cruiser builder's `supply` in `parkPlan.ts`. `nearest` is where the reported
+ * loop came nearest the castle ({@link nearestApproachToTheCastle}).
  */
-export class CruiserMissedTheCastle extends RailRouteUnsolvable {}
+export class CruiserMissedTheCastle extends RailRouteUnsolvable {
+  readonly nearest: { readonly x: number; readonly z: number };
+  constructor(message: string, report: SolvedRailRoute['report'], nearest: { readonly x: number; readonly z: number }) {
+    super(message, report);
+    this.nearest = nearest;
+  }
+}
 
 /** {@link cruiserRouteSearch}, driven straight through — the constructor's cadence. */
 export function solveCruiserRoute(briefs: CoasterBriefs): SolvedRailRoute {
