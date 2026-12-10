@@ -499,3 +499,15 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   keep the leg's whole lean off paving). Not changed: it would move legs in parks being solved.
   FINDING 15r1: only 40 trees in that park (others ~60), so the floor phase ran out of lawn; a further move would
   be upgrading planted non-climbable trees to climbable kinds where the canopy fits.
+- Coordinator 13:35: find seed 4's "rejected by build"; fix if one repeating refusal; make the log say why.
+  d08d7b4b: ParkSolve's give-up first line now carries "pieces: <top 3 features>; most refused: <top 2 kinds>"
+  (refusalKinds map, numbers stripped, 90 chars); giveUpReasons() in acceptedPark.mts prints it under 'build'
+  in both build:parks and accept:parks (accept:parks printed nothing before); park-attempt quotes the
+  ParkSolveExhausted cause, not its wrapper. parkSolveBounded asserts it; red with the summary removed.
+  Seed 4 plan-only (nav worktree, plan-4-{0,1,3}.txt): NOT one class. r0: slide 2 x 16M full searches
+  ("spent its 16000000 search pieces at a 55/62 m target ... (the last: cannot be filmed / fouls ...)") + cruiser
+  "missed the castle" x7; r1: train x16 (12 "kept no crossing: ... 1 closed loop(s) refused on its rung", 4
+  dead-ends); r3 (new line, live): "pieces: cruiser 16.9M, slide 15.9M, train 7.2M; most refused: 12x train dead-
+  ended | 6x pathGraph paving under a booth". Common thread: whole searches that fail with no location (slide
+  16M each, cruiser, train), so no nudge, and three of them spend the 40M. Seed 4 accepted at r8 in build J.
+- BUILD J 14:0x: accepted 6 r2, 15 r4, 7 r3, 8 r1, 2 r6, 4 r8. Left: 10, 12, 9, 13.
