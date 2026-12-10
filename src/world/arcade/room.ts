@@ -1,6 +1,7 @@
 import { DirectionalLight, Group, HemisphereLight, type Light, type Object3D } from 'three';
 import type { Physics } from '../../physics/Physics';
 import { segmentsMinusGaps } from '../wallRuns';
+import { addCeiling } from '../ceilings';
 import { PALETTE } from '../../core/palette';
 import { createArcadeCabinets, createArcadeRoomShell } from '../../art/models/arcadeRoomAssets';
 import { ARCADE_CABINET_SLOTS, ARCADE_ROOM_HALF_X, ARCADE_ROOM_HALF_Z, ARCADE_ROOM_WALL_HALF, ARCADE_ROOM_WALL_HEIGHT } from './dimensions';
@@ -111,5 +112,16 @@ export function furnishArcadeRoom(deps: ArcadeRoomDeps): ArcadeRoomContent {
   key.castShadow = false;
   roomRoot.add(fill, key, key.target);
 
+  // **A ceiling over the room** (Jim, 10 Dec 2026), over its four walls' outer faces, from its own dimensions; the drawn room's own frame
+  // stands to 4.8 m (the way out's frame and neon), over its 4.2 m walls, so the slab is lifted over it.
+  addCeiling(physics, {
+    space: "the arcade's room",
+    minX: originX - ARCADE_ROOM_HALF_X - ARCADE_ROOM_WALL_HALF,
+    maxX: originX + ARCADE_ROOM_HALF_X + ARCADE_ROOM_WALL_HALF,
+    minZ: originZ - ARCADE_ROOM_HALF_Z - ARCADE_ROOM_WALL_HALF,
+    maxZ: originZ + ARCADE_ROOM_HALF_Z + ARCADE_ROOM_WALL_HALF,
+    floorY: ARCADE_FLOOR_Y,
+    wallTop: ARCADE_ROOM_WALL_HEIGHT,
+  });
   return { keebCabinet, clawMachine, lights: [fill, key] };
 }

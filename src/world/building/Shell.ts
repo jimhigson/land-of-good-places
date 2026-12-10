@@ -258,6 +258,15 @@ export class BuildingShell {
 
 // ------------------------------------------------------------------- decks
 
+/**
+ * **The interior storeys' footprint, over the walls' outer faces** — half the slab in x and in z, floor-local metres: the one
+ * owner of how far a castle floor runs, for the ceilings (`ceilings.ts`) that stand over it.
+ */
+export function interiorSlabHalf(): { readonly x: number; readonly z: number } {
+  const plan = planFor('interior');
+  return { x: outerX(plan), z: outerZ(plan) };
+}
+
 function outerX(plan: ShellPlan): number {
   return plan.halfX + HALF_WALL;
 }

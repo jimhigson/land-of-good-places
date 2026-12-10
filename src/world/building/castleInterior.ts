@@ -12,8 +12,11 @@ import {
   SIT_PICK_RADIUS,
   type GreatHallSeat,
 } from './castleFurniture';
-import { CASTLE_HALL, floorX, floorZ } from './floors';
-import { BUILDING_BASE_Y } from './layout';
+import { CASTLE_FLOORS, CASTLE_HALL, floorX, floorZ } from './floors';
+import { BUILDING_BASE_Y, LIFT_SHAFT } from './layout';
+import { BUILDING_FLOOR_HEIGHT } from '../../core/constants';
+import { addCeiling } from '../ceilings';
+import { interiorSlabHalf } from './Shell';
 import { registerMarkedSolids } from './solidMarks';
 
 /**
@@ -78,6 +81,22 @@ export function furnishCastle(physics: Physics, floorGroups: readonly Group[]): 
   // solid as it was drawn (`solidMarks.ts`), and a mark is registered once,
   // so the shell's own marks on these groups are not added again (#891).
   for (const floor of floorGroups) registerMarkedSolids(physics, floor);
+
+  // **A ceiling over every roofed storey** (Jim, 10 Dec 2026), from the slab's own extent and the lift alcove that hangs off its west wall;
+  // the storey's walls are `BUILDING_FLOOR_HEIGHT` tall. The roof garden is open air and keeps its guard (`Shell.addRoofGuard`).
+  const slab = interiorSlabHalf();
+  for (const floor of CASTLE_FLOORS) {
+    if (!floor.roofed) continue;
+    addCeiling(physics, {
+      space: `the castle's ${floor.name.replace(/^The /, '').toLowerCase()}`,
+      minX: floorX(floor, Math.min(-slab.x, LIFT_SHAFT.minX)),
+      maxX: floorX(floor, slab.x),
+      minZ: floorZ(floor, -slab.z),
+      maxZ: floorZ(floor, slab.z),
+      floorY: BUILDING_BASE_Y,
+      wallTop: BUILDING_FLOOR_HEIGHT,
+    });
+  }
 
   return {
     fire,

@@ -185,6 +185,7 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
             seen.add(entry);
             if (exclude && exclude.test(entry.name.split('<')[0] ?? '')) continue;
             const b = entry.box;
+            // flat-ok: a world-box cull before the exact triangle distances, conservative in every direction (the reach is added on all six sides)
             if (x < b.min.x - reach || x > b.max.x + reach || y < b.min.y - reach || y > b.max.y + reach || z < b.min.z - reach || z > b.max.z + reach) continue;
             const geometry = entry.mesh.geometry;
             const position = geometry.getAttribute('position') as BufferAttribute;
