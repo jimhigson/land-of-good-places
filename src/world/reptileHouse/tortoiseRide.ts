@@ -5,6 +5,8 @@ import { pressZone, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
 import { createTortoise, type TortoiseHandle } from '../../art/models/reptiles';
 import type { ReptileProps } from './props';
+import { REPTILE_INNER_X, REPTILE_INNER_Z } from './shell';
+import { PLAYER_RADIUS } from '../../core/constants';
 import {
   REPTILE_HOUSE_FLOOR_Y,
   REPTILE_HOUSE_ORIGIN_X,
@@ -83,6 +85,10 @@ const HOP_OFF_SIDE = 1.2;
 const HOP_OFF_UP = 3;
 /** Where she lands, beside the tortoise's flank, before the put-down rule has its say. */
 const DISMOUNT_BESIDE = 1.7;
+/** Whether her body stood at hall-local (x, z) is wholly inside the hall's walls. */
+function inTheHall(x: number, z: number): boolean {
+  return Math.abs(x) <= REPTILE_INNER_X - PLAYER_RADIUS && Math.abs(z) <= REPTILE_INNER_Z - PLAYER_RADIUS;
+}
 /**
  * **How far behind her seat her companion sits on the shell**, metres: past her
  * back (she reaches 0.44 m behind her seat, measured on the seated rig) and on
@@ -243,9 +249,17 @@ export class TortoiseRide {
     // Beside its flank, on the side away from the ring's middle — the beds and
     // Noodle's kerb are inboard of the ring, the open floor outboard — and
     // `endRide`'s put-down rule moves her from there if that spot is not clear.
+    // **Unless that side is through the hall's wall**: by its bay the lap runs
+    // a stride inside the south wall, and the outboard spot there was past it.
+    // The rule's nearest spot that fitted was then outside the hall, on its
+    // floor slab's lip, and the hop off carried her over its edge into the
+    // void (#891, check:exits). The inboard flank is always the hall's floor.
     const sideX = Math.cos(this.yaw);
     const sideZ = -Math.sin(this.yaw);
-    const outward = sideX * this.at.x + sideZ * this.at.z >= 0 ? 1 : -1;
+    const awayFromMiddle = sideX * this.at.x + sideZ * this.at.z >= 0 ? 1 : -1;
+    const outward = inTheHall(this.at.x + sideX * awayFromMiddle * DISMOUNT_BESIDE, this.at.z + sideZ * awayFromMiddle * DISMOUNT_BESIDE)
+      ? awayFromMiddle
+      : -awayFromMiddle;
     player.endRide({
       x: REPTILE_HOUSE_ORIGIN_X + this.at.x + sideX * outward * DISMOUNT_BESIDE,
       y: REPTILE_HOUSE_FLOOR_Y,
