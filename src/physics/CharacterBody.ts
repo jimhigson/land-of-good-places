@@ -95,6 +95,8 @@ const STEP_EDGE_LEAN = 5;
  * onto it ({@link CharacterBody.stepUp}).
  */
 const STEP_DOWN_WALL_DEG = 10;
+/** Two normals this close are one face met the same way, degrees ({@link CharacterBody.againstFace}). */
+const STEP_DOWN_SAME_FACE_DEG = 1;
 /** A rise cut short by less than this, metres, was not cut short: see `move`. */
 const RISE_SHORT = 1e-4;
 /** In the air, a lift past her own rise by more than this, metres, is a lift: see `move`. */
@@ -690,9 +692,9 @@ export class CharacterBody {
 
   /**
    * **Her step's way down**, `drop` metres along `up`: straight down — or, if
-   * that meets a wall she is beside (a face within
-   * {@link STEP_DOWN_WALL_DEG} of upright that the way down closes on), down
-   * along the wall's face instead, and on down. What she meets, the way down
+   * that meets a wall she was walking against (a face within
+   * {@link STEP_DOWN_WALL_DEG} of upright that the way down closes on,
+   * {@link againstFace}), down along the wall's face instead, and on down. What she meets, the way down
    * left in {@link _stepDown}.
    *
    * A wall a hair off her up stops a body straight down it as she passes:
@@ -709,7 +711,7 @@ export class CharacterBody {
     const n = hit.normal1;
     const nUp = n.x * up.x + n.y * up.y + n.z * up.z;
     const into = n.x * _stepDown.x + n.y * _stepDown.y + n.z * _stepDown.z;
-    if (Math.abs(nUp) > Math.sin((STEP_DOWN_WALL_DEG * Math.PI) / 180) || into >= 0) return hit;
+    if (Math.abs(nUp) > Math.sin((STEP_DOWN_WALL_DEG * Math.PI) / 180) || into >= 0 || !this.againstFace(hit)) return hit;
     _stepDown.set(_stepDown.x - n.x * into, _stepDown.y - n.y * into, _stepDown.z - n.z * into).normalize();
     // As far down her up as asked, along the wall.
     const down = -(_stepDown.x * up.x + _stepDown.y * up.y + _stepDown.z * up.z);
@@ -895,6 +897,26 @@ export class CharacterBody {
     this.slideDrop = best;
     this.wedgeCount = count;
     return best < Math.sin((WEDGE_TOLERANCE_DEG * Math.PI) / 180);
+  }
+
+  /**
+   * Is `hit` the face of something her walk's sweep was against — the same
+   * thing, met the same way ({@link STEP_DOWN_SAME_FACE_DEG})? Only such a
+   * face is one her step comes down along: a top's edge met on her side as she
+   * comes down is not, or she was carried down round it onto a 0.2 m wall top
+   * (check:solids, the suite: 590 places on its walls, its toilet's privacy
+   * roof reached).
+   */
+  private againstFace(hit: RAPIER_NS.ColliderShapeCastHit): boolean {
+    const same = Math.cos((STEP_DOWN_SAME_FACE_DEG * Math.PI) / 180);
+    const n = hit.normal1;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
+      const met = this.controller.computedCollision(i);
+      if (!met || met.collider?.handle !== hit.collider.handle) continue;
+      const m = met.normal1;
+      if (m.x * n.x + m.y * n.y + m.z * n.z >= same) return true;
+    }
+    return false;
   }
 
   /**
