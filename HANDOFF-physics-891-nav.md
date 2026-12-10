@@ -580,3 +580,7 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   capcheck.sh (all 16 shipped restarts plan-only, grep "spent its 8000000") -> scratchpad/nudge/capcheck/. test:procgen after.
   Then report, remove physics-891-validate, stop (coordinator: my part of #891 is done after that).
 - Removed worktrees: physics-891-base, physics-891-measure, physics-891-move.
+- capcheck at fc92aaf25: all 16 shipped restarts SOLVE plan-only; 0 hits of "spent its 8000000" (control: the same grep
+  finds 4-8 per run in passB seed 4 r0/r1/r3/r5); largest slide search 4.98M (seed 1 r2). So the 8M cap changes no
+  shipped restart's search path (a search under 8M runs identically under 16M). validate --fresh: 4/16 accepted so far,
+  placements equal to eab630a0a's. test:procgen running.
