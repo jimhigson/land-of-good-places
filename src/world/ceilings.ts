@@ -61,7 +61,7 @@ export const CEILING_THICKNESS = 1.0;
 const CEILING_SEAT = 0.01;
 
 /** Her hat clears a ceiling by this much on a jump from furniture, metres. */
-const CEILING_HAT_CLEARANCE = 0.1;
+export const CEILING_HAT_CLEARANCE = 0.1;
 
 /** How a lifted ceiling climbs, metres a try. */
 const CEILING_CLIMB = 0.05;
@@ -111,6 +111,8 @@ export interface CeilingAllowance {
 
 /** What a ceiling came to: where its underside stands, and what holds it there. */
 export interface Ceiling {
+  /** The room's name ({@link CeilingPlan.space}). */
+  readonly space: string;
   readonly collider: Collider;
   /** The underside, in the world. */
   readonly underside: number;
@@ -199,7 +201,17 @@ export function addCeiling(physics: Physics, plan: CeilingPlan): Ceiling {
     physics.R.ColliderDesc.cuboid(halfX, CEILING_THICKNESS / 2, halfZ).setTranslation(centreX, plan.floorY + over + CEILING_THICKNESS / 2, centreZ),
     `${plan.space} ${CEILING_SUFFIX}`,
   );
-  return { collider, underside: plan.floorY + over, over, most, liftedOver, passesThrough: [...passesThrough] };
+  const ceiling: Ceiling = { space: plan.space, collider, underside: plan.floorY + over, over, most, liftedOver, passesThrough: [...passesThrough] };
+  made.set(collider, ceiling);
+  return ceiling;
+}
+
+/** Every ceiling {@link addCeiling} made, by its collider: what a check that finds a ceiling in the physics world asks what it came to. */
+const made = new WeakMap<Collider, Ceiling>();
+
+/** What `collider` came to, if it is a ceiling {@link addCeiling} made; `undefined` for any other solid. */
+export function ceilingOf(collider: Collider): Ceiling | undefined {
+  return made.get(collider);
 }
 
 /** The world height of a ceiling collider's underside (a collider {@link addCeiling} made). */

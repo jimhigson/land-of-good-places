@@ -124,7 +124,7 @@ import { ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID } from '../src/world/building/S
 import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { bandContains, bandCrossed, type PortalBand } from '../src/world/tapSpacing.ts';
-import { CEILING_SUFFIX } from '../src/world/ceilings.ts';
+import { CEILING_HAT_CLEARANCE, CEILING_SUFFIX, ceilingOf, ceilingUnderside } from '../src/world/ceilings.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
@@ -141,6 +141,8 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   it asked none (`walkedSteps > 0` is red): the exemption cannot swallow the clause silently.
  * - `no-ceilings` (core): every room's ceiling (`ceilings.ts`) taken out of the world — the hotel corridor's statues reach its wall top again and the census
  *   stands her on 153 wall tops (clause 4's one-way: 88 places outside the walls; clause 2's walls).
+ * - `low-ceilings` (core): every room's ceiling (`ceilings.ts`) put in 1.5 m lower than it was built — clause 14 must find her hat through it from the
+ *   places the census stood her (the reptile hall's: her hat at Noodle's coils is 0.31 m under the slab as built, 1.19 m through it 1.5 m lower).
  * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
  *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
@@ -256,7 +258,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -638,6 +640,19 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     }
     physics.stepWorld();
     note(`proof ${PROVE}: ${taken} ceilings taken out of the physics world`);
+  }
+  if (PROVE === 'low-ceilings') {
+    // Every room's ceiling put back 1.5 m lower, over the same footprint: her hat reaches through it from the places she stands.
+    const LOWER = 1.5;
+    let lowered = 0;
+    for (const c of colliders) {
+      if (!c.collider || !c.what.endsWith(CEILING_SUFFIX)) continue;
+      const at = c.collider.translation();
+      c.collider.setTranslation({ x: at.x, y: at.y - LOWER, z: at.z });
+      lowered += 1;
+    }
+    physics.stepWorld();
+    note(`proof ${PROVE}: ${lowered} ceilings put back ${LOWER} m lower`);
   }
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
   if (PROVE === 'new-roof') stepNearGate('proof: a garage roof');
@@ -1238,6 +1253,66 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   }
   const cramped = allTops.filter((t) => insideOf(physics, t.at, 0.02, girl.collider).length > 0);
   say(cramped.length === 0, `${allTops.length} places she stood on a solid: ${cramped.length} with something in the room her body takes over it${cramped.length ? ` — e.g. on ${cramped[0]!.on.what}, ${insideOf(physics, cramped[0]!.at, 0.02, girl.collider).map((w) => w.what).join(', ')} in it, ${cramped[0]!.space.link(cramped[0]!.at)}` : ''}`);
+}
+
+// ---------------------------------------------------------------------------
+// 14. Ceilings
+// ---------------------------------------------------------------------------
+if (spacesInPart.length && !SKIP_CENSUS) {
+  console.log('\n14. CEILINGS — her hat is under each one that passes through a solid, from every place the census stood her:');
+  /**
+   * A ceiling (`ceilings.ts`) is a slab nobody draws, over every wall top and every solid in its room — except the solids its plan names as **out of
+   * her reach**, which the slab passes through (the reptile hall's three ribs, whose crowns stand 0.9 m up into it). That name is a claim, and this is
+   * what measures it: **her highest hat is a jump from the highest place the census stood her under the slab, and it clears the underside by a hat's
+   * clearance** — so nothing the slab is inside is anywhere she can touch, and no jump of hers ends against nothing. The places are the census's own
+   * (every place she walks to or lands on, in the space) and her jump's apex is her own (`JUMP_APEX_HEIGHT`).
+   *
+   * Asserted of the ceilings that pass through something. Of every other ceiling it is a note, not an assertion: a room's ceiling is allowed to meet her
+   * hat from a place she was never meant to stand (the garden's bathroom nook roof, 2.64 m up, under a slab 2.14 m over it), and what keeps her off the
+   * wall tops is clauses 4, 6 and 9, not this.
+   */
+  const slabs: { ceiling: NonNullable<ReturnType<typeof ceilingOf>>; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  physics.world.forEachCollider((collider: Collider) => {
+    const ceiling = ceilingOf(collider);
+    if (!ceiling) return;
+    const e = extentOf(collider);
+    slabs.push({ ceiling, minX: e.minX, maxX: e.maxX, minZ: e.minZ, maxZ: e.maxZ });
+  });
+  const reach = JUMP_APEX_HEIGHT + KID_HEIGHT;
+  const untouched: string[] = [];
+  let measuredSlabs = 0;
+  let asserted = 0;
+  for (const { ceiling, minX, maxX, minZ, maxZ } of slabs) {
+    const underside = ceilingUnderside(ceiling.collider);
+    let highest: { y: number; how: string } | null = null;
+    let places = 0;
+    const consider = (at: Stand, how: string): void => {
+      if (at.x < minX || at.x > maxX || at.z < minZ || at.z > maxZ || at.y > underside) return;
+      places += 1;
+      if (!highest || at.y > highest.y) highest = { y: at.y, how };
+    };
+    for (const { result } of censuses) {
+      for (const node of result.flood.nodes) consider(node, 'a place she walks to');
+      for (const stand of result.stands) consider(stand.at, `a place she ${stand.how === 'jump' ? 'lands on' : 'walks to'}, on ${stand.on.what}`);
+    }
+    if (!highest) {
+      untouched.push(ceiling.space);
+      continue;
+    }
+    measuredSlabs += 1;
+    const best: { y: number; how: string } = highest;
+    const hat = best.y + reach;
+    const margin = underside - hat;
+    const line = `${ceiling.space}: her hat is highest ${hat.toFixed(2)} m, a jump from ${best.how} at y ${best.y.toFixed(2)} (of ${places} places under it); the underside is ${underside.toFixed(2)} m — ${margin >= 0 ? `${margin.toFixed(2)} m clear` : `${(-margin).toFixed(2)} m THROUGH it`} (a hat's clearance is ${CEILING_HAT_CLEARANCE} m)`;
+    if (ceiling.passesThrough.length > 0) {
+      asserted += 1;
+      say(margin >= CEILING_HAT_CLEARANCE, `${line}; it passes through ${ceiling.passesThrough.join(', ')}`);
+    } else {
+      note(`clause 14 (not asserted: it passes through nothing): ${line}`);
+    }
+  }
+  say(slabs.length > 0, `${slabs.length} ceilings in the world${PROVE === 'no-ceilings' ? ' (SOLIDS_PROVE=no-ceilings took them out)' : ''}: ${measuredSlabs} have census places under them in this run, ${asserted} of them pass through a solid named out of her reach and are asserted`);
+  if (untouched.length) note(`clause 14 measured nothing under: ${untouched.join(', ')} — no census ran there in this run${ONLY_SPACES.length || PART_ASKED !== null ? ` (${[PART_ASKED !== null ? `--part=${PART_ASKED}` : '', ONLY_SPACES.length ? `SOLIDS_SPACES=${ONLY_SPACES.join(',')}` : ''].filter(Boolean).join(', ')})` : ''}`);
 }
 
 // ---------------------------------------------------------------------------
