@@ -449,3 +449,9 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   the worst pair, consumed ['layout'], at = pair midpoint (layout nudge). Proofs running: scratchpad/nudge/detour.sh
   -> plan-detour-11-0.txt (recorded 11r0 pair) and plan-detour-11-8-nointer.txt (LGP_DISABLE_INTERCONNECTS=1 red).
 - after2 (measure worktree): 3r0 rejected check:pet-slide (593 s), same as baseline.
+- DETOUR PROOFS: 11r0 plan solved (36 s; pathGraph 862 ms vs 788 before = the check's cost); recorded pair no longer
+  arises. LGP_DISABLE_INTERCONNECTS=1 on 11r8: solved 256 s, no detour refusal (other path refusals did the
+  unwinding; the Aug "reliably red everywhere" no longer holds at this code). CONTROL (DETOUR_RATIO_LIMIT
+  temporarily 1.5, LGP_TRACE_LIVE=1, 11r0): "refused pathGraph ... paths: 'ballPit' and 'exit-ginormousSlide' are
+  14.1 m apart ... 125.5 m by paving (8.93x)" then layout nudges placed; restored (diff clean). Live trace:
+  LGP_TRACE_LIVE=1 prints park-solve~ lines as they happen (else only at the end).
