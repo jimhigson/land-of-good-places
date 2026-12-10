@@ -25,6 +25,7 @@ import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import { floorUnderfoot } from '../../scripts/lib/floorUnderfoot.mts';
 import { drawnPathPolyline } from '../../src/world/pathDetour.ts';
+import { junctionReach } from '../../src/world/spurJoins.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { StandingCarFacts } from './standingCars.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
@@ -3083,7 +3084,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     kind: node.kind,
     x: node.x,
     z: node.z,
-    reach: node.kind === 'plaza' ? PLAZA.radius : 0,
+    reach: junctionReach(node, PLAZA.radius),
   }));
 
   const routes: RouteFact[] = paved.map((edge, index) => ({

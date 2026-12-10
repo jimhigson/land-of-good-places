@@ -20,7 +20,8 @@ import { ParkSolve, COARSE_ATTEMPT_CAP, type SolveBudget, type SolveStats } from
 import { NUDGE_LADDER, decisionSeed, refusal, type Advance, type FeatureBuilder, type Nudge, type Refusal } from '../boot/featureBuilder';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from '../../src/world/parkManifest';
 import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
-import { BUILT_SOLID_MARGIN, distanceToBuiltSolids } from '../../src/world/paths';
+import { BUILT_SOLID_MARGIN, distanceToBuiltSolids, PLAZA } from '../../src/world/paths';
+import { describeStrayJoin, junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
 import { PATH_KERB_OVERHANG } from '../../src/core/constants';
 import { layoutRestartSearch } from './parkLayout';
 import { layoutRestartBase } from './parkWarp';
@@ -821,10 +822,28 @@ function builders(): readonly FeatureBuilder[] {
       // refused here, the plot nearest the worse pair is nudged and the
       // paths re-drawn round it before anything else is built.
       yield 0;
+      const drawnLines = graph.edges.map((edge) => drawnPathPolyline(routeCurve(edge.route)));
+      // **Every spur starts on the drawn centre line of the path it branches
+      // from** — `spurJoins.ts`'s measure, the one
+      // `everySpurStartsOnTheDrawnCentreLine` holds the built park to, asked
+      // of the paved edges as they will be drawn. 8 of 202 acceptance tries
+      // restarted a finished park for it (seed 12 restart 0: `spur-building`
+      // 0.27 m off); refused here, the plot nearest the stray junction is
+      // nudged and the paths re-drawn.
+      const joins = spursOffTheDrawnCentreLine(
+        graph.edges.flatMap((edge, index) =>
+          edge.paved ? [{ name: edge.route.name, from: edge.from, to: edge.to, backbone: edge.route.closed, points: drawnLines[index] as [number, number][] }] : [],
+        ),
+        graph.nodes.map((node) => ({ x: node.x, z: node.z, reach: junctionReach(node, PLAZA.radius) })),
+      );
+      const stray = joins.strays[0];
+      if (stray) {
+        return refusal(`paths: ${describeStrayJoin(stray)}`, { consumed: ['layout'], at: { x: stray.x, z: stray.z } });
+      }
       const cruiserRoute = planPart('cruiser').route;
       const detours = disproportionateDetours({
         nodes: graph.nodes,
-        edges: graph.edges.map((edge) => ({ points: drawnPathPolyline(routeCurve(edge.route)), backbone: edge.route.closed })),
+        edges: graph.edges.map((edge, index) => ({ points: drawnLines[index] as [number, number][], backbone: edge.route.closed })),
         sideOfRail: (x, z) => sideOfRailway(train.route, x, z),
         crossesRideCorridor: (ax, az, bx, bz) => straightLinePassesRide(cruiserRoute, ax, az, bx, bz),
       });
