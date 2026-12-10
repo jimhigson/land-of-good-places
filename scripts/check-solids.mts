@@ -144,6 +144,9 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   clause 14's walls over her).
  * - `low-walls` (core): every room's tall walls cut down to 0.8 m over the drawn walls — clause 14 must find her reach at their top from the places the census
  *   stood her.
+ * - `wide-statue` (core): RiPika's statue in the hotel corridor given a block round her feet, 0.4 m over the plinth, 0.7 m either side, in the statue's own name — clause 2
+ *   must find her on it with nothing drawn within 15 cm of where she rests (the skull, a mesh named `bakedFace`, was left out of what is drawn, so the clause could
+ *   not see where the head was: the hull flank she rested on read 0.15 m from the nearest ear).
  * - `wide-kerb` (core): a 6 m length of the castle roof garden's parapet kerb made 0.4 m wider inwards than it is drawn, in the battlement's own name — clause 2
  *   must find her standing 0.4 m past the drawn kerb with nothing drawn under her: the overreaching collider the clause exists to find, which it could not see
  *   at all on the kerb before 10 Dec (`drawnTops.mts` had dropped the kerb from what is drawn as "ground": 66 places, none of them real).
@@ -174,14 +177,9 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  * - `stranded` (park): by the gate, a 0.4 m block filling a ring of 2.8 m
  *   walls she climbs to by a staircase of blocks — clause 4's way back must
  *   find her stranded on it.
- * - `low-roof`, `reptile-roof`, `low-exhibit` (park): a step by the gate
- *   carrying the kind of the castle's roof, of the reptile house's roof, an
- *   exhibit — each of clause 4's escapes must find her on it.
- * - `every-roof` (park): one such step for every kind in `ROOF_KINDS`, in a
- *   ring round the gate — clause 4 must name every one.
- * - `shell-roof` (park): by the gate, a block kinded `library` two metres up,
- *   by a step up — clause 4 must find her on a building's shell high over the
- *   ground, a roof.
+ * - `stranded-roof` (park): `stranded`'s pit with the kind of the castle's roof for its floor — a roof she climbs onto and cannot get down from: clause 4's roofs,
+ *   which are play (Jim, 9-10 Dec 2026) so long as she gets back down, must find her on one she cannot.
+ * - `low-exhibit` (park): a step by the gate carrying the kind of an exhibit — clause 4's enclosures must find her on it.
  * - `open-edge` (park): the park's edge taken away for 25 m either side of the
  *   gate — clause 4 must find her past it.
  * - `sealed-line` (park): every railway fence bay and post given a twin four
@@ -260,11 +258,11 @@ const altitudeAt = (x: number, y: number, z: number): number => (isOutdoors(x, z
 const PROVE = process.env['SOLIDS_PROVE'] ?? '';
 const PROOFS = [
   'infinite', 'new-roof', 'too-tall', 'trap', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
-  'tall-top', 'stranded', 'low-roof', 'reptile-roof', 'low-exhibit', 'every-roof', 'shell-roof', 'open-edge', 'sealed-line',
+  'tall-top', 'stranded', 'stranded-roof', 'low-exhibit', 'open-edge', 'sealed-line',
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'drawn-walls', 'low-walls', 'wide-kerb', 'high-lid',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'drawn-walls', 'low-walls', 'wide-statue', 'wide-kerb', 'high-lid',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -633,7 +631,7 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
       const b = ((i + 1) / 12) * Math.PI * 2;
       addWall('proof: the ring round the pit', cx + Math.cos(a) * 1.6, cz + Math.sin(a) * 1.6, cx + Math.cos(b) * 1.6, cz + Math.sin(b) * 1.6, 0.35, -0.2, 2.8);
     }
-    if (floored) addBlock("proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.4);
+    if (floored) addBlock(PROVE === 'stranded-roof' ? 'castle roof deck' : "proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.4);
     note(`proof ${PROVE}: the pit in ${run.name} at (${cx.toFixed(1)}, ${cz.toFixed(1)})`);
   };
   if (PROVE === 'drawn-walls') {
@@ -663,6 +661,17 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     physics.stepWorld();
     note(`proof ${PROVE}: ${cut} tall wall solids cut down to ${KEEP} m over the drawn walls`);
   }
+  if (PROVE === 'wide-statue') {
+    // The statue's pet, the tallest of the solids called 'hotel.petStatue.ripika' (the plinth is the lowest), and a block round its feet standing on the plinth.
+    const statue = ofKind('hotel.petStatue.ripika').map((c) => ({ c, e: extentOf(c.collider!) })).sort((a, b) => b.e.maxY - a.e.maxY)[0];
+    if (!statue) say(false, `proof ${PROVE}: no RiPika statue in the hotel`);
+    else {
+      const plinthTop = Math.min(...ofKind('hotel.petStatue.ripika').map((c) => extentOf(c.collider!).maxY));
+      physics.addStatic(physics.R.ColliderDesc.cuboid(0.7, 0.2, 0.7).setTranslation(statue.e.x, plinthTop + 0.2, statue.e.z), 'hotel.petStatue.ripika');
+      physics.stepWorld();
+      note(`proof ${PROVE}: a block 0.4 m over the plinth's top (${plinthTop.toFixed(2)}) round the statue's feet at (${statue.e.x.toFixed(2)}, ${statue.e.z.toFixed(2)})`);
+    }
+  }
   if (PROVE === 'wide-kerb') {
     // The roof garden's parapet kerb is the one 'castle roof battlement' mesh solid a half metre high (the curtain wall under it is the other, 18 m).
     const kerb = colliders.find((c) => c.collider && c.what === 'castle roof battlement' && c.collider.shapeType() === physics.R.ShapeType.TriMesh && extentOf(c.collider).maxY - extentOf(c.collider).minY < 1);
@@ -690,7 +699,7 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
   if (PROVE === 'new-roof') stepNearGate('proof: a garage roof');
   if (PROVE === 'trap') pit(theMall, false);
-  if (PROVE === 'stranded') pit(theParkRun, true);
+  if (PROVE === 'stranded' || PROVE === 'stranded-roof') pit(theParkRun, true);
   if (PROVE === 'soft-block') {
     const spot = clearPatch(theMall.start.x, theMall.start.z, 1, 20, theMall.inSpace);
     if (spot) addBlock('proof: a block her body passes through', spot.x, spot.z, 0.6, 0.6, -0.2, 1.0, 0, SLIDER_GROUPS);
@@ -700,18 +709,7 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     const seat = ofKind('station bench').map((c) => ({ c, e: extentOf(c.collider!) })).sort((a, b) => a.e.maxY - b.e.maxY)[0];
     if (seat) addHull('station bench', [...pointsOf(seat.c.collider!), ...raisedPoints(pointsOf(seat.c.collider!), 0.5)]);
   }
-  if (PROVE === 'low-roof') stepNearGate('castle roof deck');
-  // The review's own control (PR #722): a step kinded as a roof the clause used not to know.
-  if (PROVE === 'reptile-roof') stepNearGate('reptile house roof');
-  if (PROVE === 'every-roof') Object.keys(ROOF_KINDS).forEach((kind, i, all) => stepNearGate(kind, i, all.length));
   if (PROVE === 'low-exhibit') stepNearGate("proof's enclosure");
-  if (PROVE === 'shell-roof') {
-    const spot = clearPatch(gate.x, gate.z, 2, 16, theParkRun.inSpace);
-    if (spot) {
-      addBlock('proof: a step up', spot.x + 1.4, spot.z, 0.7, 0.9, -0.2, 1.0);
-      addBlock('library', spot.x, spot.z, 0.7, 0.9, -0.2, 1.9);
-    }
-  }
   if (PROVE === 'open-edge') {
     for (const c of colliders) if (BOUNDARY_KINDS.has(c.what) && Math.hypot(extentOf(c.collider!).x - gate.x, extentOf(c.collider!).z - gate.z) < 25) physics.remove(c.collider!);
     physics.stepWorld();
@@ -946,8 +944,35 @@ if (SKIP_CENSUS) {
       console.log(`    ${String(entry.walk + entry.jump).padStart(6)}  ${kind.padEnd(34)} [walk ${entry.walk}, jump ${entry.jump}]  ${run.link(entry.example)}`);
     }
     // Roofs and enclosures: the places themselves.
+    if (process.env['TEMP_PARK'] && run === theParkRun) {
+      const hist = new Map<string, number>();
+      for (const s2 of result.stands) {
+        const r = roofAt(s2.on, s2.at);
+        if (r === null) continue;
+        const alt = altitudeAt(s2.at.x, s2.at.y, s2.at.z);
+        const key = `${s2.on.what} alt ${Math.floor(alt)}-${Math.floor(alt) + 1}`;
+        hist.set(key, (hist.get(key) ?? 0) + 1);
+      }
+      for (const [k, n] of [...hist].sort()) process.stderr.write(`TEMPROOFHIST ${k}: ${n}\n`);
+    }
     const roofs = result.stands.filter((s) => roofAt(s.on, s.at) !== null);
-    say(roofs.length === 0, `${run.name}: no roof reached${roofs.length ? ` — ${roofs.length}: ${[...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))].join(', ')}, e.g. ${run.link(roofs[0]!.at)}` : ''}`);
+    if (run === theParkRun) {
+      // **Outdoors, a roof she can climb onto is play** (Jim, 9-10 Dec 2026, of every solid being jumpable: the castle's towers and its roof by the slide's
+      // stairs and the walls beside them, the hotel's steps, a plinth): not a fault, unless there is no way down — so the clause is that she gets back down
+      // from every one. Indoors a roof is still asserted shut (below): the room's walls go on up, and a nook's lid is not drawn unless she is in it.
+      const onRoofs = (index: number): boolean => {
+        const node = result.flood.nodes[index]!;
+        return roofAt(standsOn(physics, node), node) !== null;
+      };
+      const stuck = result.away.filter((group) => !group.escaped && group.nodes.some(onRoofs));
+      const kinds = [...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))];
+      say(
+        stuck.length === 0,
+        `${run.name}: ${roofs.length} places on ${kinds.length} kinds of roof — ${kinds.join(', ')} — play, every solid being jumpable (Jim, 9-10 Dec 2026), and she gets back down from each: ${stuck.length} regions of them she cannot${stuck.length ? ` — ${stuck.slice(0, 4).map((group) => `${group.nodes.length} on ${group.on.what} at ${run.link(group.entry)}`).join('; ')}` : ''}`,
+      );
+    } else {
+      say(roofs.length === 0, `${run.name}: no roof reached${roofs.length ? ` — ${roofs.length}: ${[...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))].join(', ')}, e.g. ${run.link(roofs[0]!.at)}` : ''}`);
+    }
     const canopies = result.stands.filter((s) => s.on.what in CANOPY_KINDS);
     if (canopies.length) note(`${run.name}: ${canopies.length} place(s) on an open-air canopy — ordinary tops (Jim, 19 Oct 2026), not escapes: ${[...new Set(canopies.map((s) => CANOPY_KINDS[s.on.what]))].join(', ')}, e.g. ${run.link(canopies[0]!.at)}`);
     const exhibits = result.stands.filter((s) => isEnclosure(s.on.what));
@@ -1614,6 +1639,21 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   // The librarian owl stands behind her desk, in the lane of the desk's back face: walked into from there, the face was
   // sometimes her body (a person, stepped up onto: 'on nothing', 0.47 m up, at 2 of 12 clocks) and not the desk.
   // Clause 9 asks about low walls, not people: she is out of the world for it and back after.
+  if (process.env['TEMP_PARK']) {
+    for (const { run: r, result } of censuses) {
+      for (const group of result.away.filter((g) => !g.escaped)) {
+        const e = group.entry;
+        const outs: string[] = [];
+        for (let k = 0; k < 8; k += 1) {
+          girl.place(e);
+          const a = (k / 8) * Math.PI * 2;
+          for (let f = 0; f < 90; f += 1) stepHer(girl, 1 / 60, Math.cos(a), Math.sin(a));
+          outs.push(`${k * 45}deg: moved ${Math.hypot(girl.real.position.x - e.x, girl.real.position.z - e.z).toFixed(2)} m, feet alt ${altitudeAt(girl.real.position.x, girl.real.position.y, girl.real.position.z).toFixed(2)} on ${girl.on().what}`);
+        }
+        process.stderr.write(`TEMPSTUCK ${r.name} ${group.on.what} entry ${at3(e)} nodes ${group.nodes.length} tries ${group.tries}: ${outs.join(' | ')}\n`);
+      }
+    }
+  }
   const owlBody = world.library.owl.solid.body;
   const owlWas = owlBody.isEnabled();
   owlBody.setEnabled(false);
@@ -1761,10 +1801,12 @@ if (spacesInPart.length && !SKIP_CENSUS) {
           blocked += 1;
           continue;
         }
-        // **The face is met from the ground, not from the guard's own top.** The highest floor in the contact's column is sometimes a neighbouring
-        // piece of the same fence (a rail, a post), and walking from the top of one into the next is walking along a guard's top (the walks above),
-        // not stepping up its face: 87 of the 170 railway-fence faces clause 9 once called 'stopped dead' began on the fence itself (10 Dec 2026, seed 5).
-        if (standsOn(physics, contact).what in PERCH_KINDS) {
+        // **The face is met from the ground, not from the wall's own top.** The highest floor in the contact's column is sometimes a neighbouring
+        // piece of the same fence or wall (a rail, a post, the next length of coping), and walking from the top of one into the next is walking along
+        // a top (the walks above), not stepping up a face: 87 of the 170 railway-fence faces clause 9 once called 'stopped dead' began on the fence itself,
+        // and so did 8 of the garden walls' 9 (10 Dec 2026, seed 5).
+        const contactKind = standsOn(physics, contact).what;
+        if (contactKind in PERCH_KINDS || contactKind === physics.infoOf(wall)?.what) {
           onAGuard += 1;
           continue;
         }
@@ -1810,6 +1852,12 @@ if (spacesInPart.length && !SKIP_CENSUS) {
             const stoodOn = outcome === 'up' || outcome === 'steps';
             classes[sprint ? 'sprint' : 'walk'].add(want === 'edge' ? (stoodOn ? 'up' : 'held') : outcome === 'steps' ? 'up' : outcome);
             if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
+            if (want === 'step' && outcome === 'stopped' && !knife && process.env['TEMP_PARK'] && name === '60 fps' && !sprint && !(physics.infoOf(wall)?.what ?? '').includes('railway')) {
+              const endAt = { x: girl.real.position.x, y: girl.real.position.y, z: girl.real.position.z };
+              const near = insideOf(physics, endAt, -0.0, null, undefined, { radius: PLAYER_RADIUS + 0.08, height: KID_HEIGHT + 0.16 }).map((w) => `${w.what}(${(-w.depth).toFixed(2)})`);
+              const e0 = extentOf(wall);
+              process.stderr.write(`TEMPSTOP ${physics.infoOf(wall)?.what} (${ex.toFixed(2)}, ${ez.toFixed(2)}) t ${t.toFixed(2)} of ${line.half.toFixed(2)} halfW ${line.halfWidth.toFixed(2)} side ${side} rise ${rise.toFixed(3)} levelW ${level.width.toFixed(2)} wall h ${(e0.maxY - e0.minY).toFixed(2)} contactOn ${standsOn(physics, contact).what} held by [${near.join(', ')}]\n`);
+            }
             if (want === 'step' && outcome === 'stopped' && !knife && stoppedAt.length < 6 && !stoppedAt.some((w) => w.startsWith(where))) stoppedAt.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'up' && walkedUp.length < 6 && !walkedUp.some((w) => w.startsWith(where))) walkedUp.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'steps') stairs += 1;
@@ -1829,7 +1877,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     say(wallFaces > 0 && walkedUp.length === 0, `${wallFaces} faces taller than her step and within her jump, walked into the same way: ${walkedUp.length} walked her up or over in one step (${stairs} climbed by steps, none more than her step: a staircase, a sofa's seat then its back)${walkedUp.length ? ` — ${walkedUp.join('; ')}` : ''}`);
     say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
-    note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked: that is walking along a guard, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
+    note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked, nor those met from the top of the same kind of wall: that is walking along a top, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
   }
 }
 

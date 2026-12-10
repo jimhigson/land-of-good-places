@@ -938,6 +938,27 @@ export function census(options: CensusOptions): Census {
         }
       }
     }
+    // **A walk out of it, by her own body**, for whatever the graph above could not clear: a landing on a slope whose neighbouring cells are not
+    // nodes (the skirt of the reptile house's plinth, 0.27 m over the grass, one node with nothing joined to it), or on a floor whose
+    // edges the cell grid does not see. She is stood at the entry and walked out each of eight ways for 1.5 s: if one ends on a place she gets back from,
+    // she walked out of it, and that is what getting back means. A place she cannot leave stays stuck: a pit of walls round her fails all eight
+    // (`SOLIDS_PROVE=stranded`).
+    const WALK_OUT_FRAMES = Math.round(1.5 * fps);
+    for (const group of away) {
+      if (group.escaped) continue;
+      for (let k = 0; k < 8 && !group.escaped; k += 1) {
+        const heading = (k / 8) * Math.PI * 2;
+        girl.place(group.entry);
+        for (let f = 0; f < WALK_OUT_FRAMES; f += 1) girl.step(1 / fps, { dx: Math.cos(heading), dz: Math.sin(heading) });
+        const end = girl.feet;
+        const at = flood.nearest(end.x, end.z, end.y, CELL, 0.35);
+        if (!girl.airborne && at >= 0 && back.has(at)) {
+          group.escaped = true;
+          group.by = `a walk out of it, ${Math.round((k * 360) / 8)} degrees`;
+          back = closure();
+        }
+      }
+    }
     spend('escapeMs');
   }
   // What every node stands on: the census's list of places.

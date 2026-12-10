@@ -13,9 +13,18 @@
  */
 import { Box3, type BufferAttribute, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Triangle, Vector3, DoubleSide, type Material } from 'three';
 
-/** What is never part of a solid's own top: people, light, paint, plants that bend. */
+/**
+ * What is never part of a solid's own top: people, light, paint, plants that bend.
+ *
+ * **Not `bakedFace`**: a mesh is named that when a face is baked into its own texture and it had no name of its own (`faces.ts`) — RiPika's skull is
+ * one, so a pattern for it dropped her whole head from what is drawn, and a girl resting on the statue's head had nothing drawn within 15 cm of
+ * her (the corridor's 1 place, 10 Dec 2026: 0.15 m, then the hull of the whole statue was blamed). People are ignored by what they are
+ * (`kid`, `npc`, `player`, `crowd`), not by their faces. **Nor `fairy-` as a whole**: the string lights' group is called `fairy-lights` and its poles
+ * `fairy-pole-N`, solid as drawn, so a pattern for the strings and their bulbs (`fairy-string`, `fairy-bulbs`) dropped every pole, and a girl on a
+ * pole's top had nothing drawn under her (3 places, 10 Dec 2026).
+ */
 export const DRAWN_IGNORE =
-  /^(crowd|hair|bakedFace|kid|npc|player|food-|lamp-ground-glow|fairy-|tree-light|ties|.*glow|.*halo|.*shadow|.*decal|flowers?|bloom|petal|grass|tuft|fireflies|label|bubble|.*outline)/i;
+  /^(crowd|hair|kid|npc|player|food-|lamp-ground-glow|fairy-(string|bulbs)|tree-light|ties|.*glow|.*halo|.*shadow|.*decal|flowers?|bloom|petal|grass|tuft|fireflies|label|bubble|.*outline)/i;
 
 /**
  * **What counts as drawn — the one owner**, for {@link indexDrawnTops} and the

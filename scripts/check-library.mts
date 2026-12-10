@@ -203,6 +203,8 @@ import { Physics, Solid, type Collider, type Mover } from '../src/physics/Physic
 import { groundUnder } from '../src/world/building/ground.ts';
 import { FEET_LIFT, roomFor, standsAt, Walker } from './lib/bodyProbe.mts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
+import { tallWallName } from '../src/world/tallWalls.ts';
+import { colliderBounds } from './lib/hotelProbe.mts';
 import { PEOPLE_GROUPS, SKIN } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { DRAGON_BELLY_REST_GLOW } from '../src/art/models/libraryCreatures.ts';
@@ -1669,7 +1671,16 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   // it does, no higher and no lower.
   const wallX = OX - LIBRARY_HALF_X;
   const [gapNorth, gapSouth] = libraryDenGap();
-  const topOver = (z: number): number => physics.groundBelow(wallX, LIBRARY_FLOOR_Y + 30, OZ + z, 40)?.y ?? Number.NaN;
+  // The room's walls go on up, unseen (`tallWalls.ts`), over the doorway as over the spans: a ray down onto the lintel passes the tall part, which stands over
+  // all three alike and is not what is measured here.
+  let westTall: Collider | null = null;
+  physics.world.forEachCollider((collider) => {
+    if (physics.infoOf(collider)?.what !== tallWallName("the library's reading room")) return;
+    const box = colliderBounds(collider);
+    if (box && box.min.x <= wallX && box.max.x >= wallX && box.min.z <= OZ && box.max.z >= OZ) westTall = collider;
+  });
+  if (!westTall) throw new Error("LINTEL: the reading room's west wall has no tall wall over it (tallWalls.ts's addTallWalls)");
+  const topOver = (z: number): number => physics.groundBelow(wallX, LIBRARY_FLOOR_Y + 30, OZ + z, 40, { exclude: westTall })?.y ?? Number.NaN;
   const lintelTop = topOver((gapNorth + gapSouth) / 2);
   const spanTops = [(-LIBRARY_HALF_Z + gapNorth) / 2, (gapSouth + LIBRARY_HALF_Z) / 2].map(topOver);
   /** The west wall's own top — the reference every height below is taken from, so a lintel built wrong cannot move the ruler it is measured with. */
