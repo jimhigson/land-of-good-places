@@ -116,3 +116,9 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   now the frame is 0.363 m). Merged origin/feat/physics-891 (ceilings) as
   be0e001d. Next: solids core+park, then exits x3, hotel, library, on the
   merge. Baselines: solids-3 (2 red), solidspark-3 (5 red) in scratchpad p3.
+- DONE on be0e001d (merge incl. ceilings): check:exits GREEN x3 identical,
+  check:hotel GREEN x3 identical, check:library GREEN, check:solids core 1
+  red (clause 2 drawn tops: the Sonnet agent's; corridor one-way now green),
+  check:solids-park 5 reds = the d0a8c1c7 baseline set (roof 2111, reptile
+  one-way 3, drawn 3, low walls/railway fence, one-answer 2); train clauses
+  green. test/collision 48 + 1.
