@@ -43,7 +43,8 @@ import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
-import { drawnSamplesFor } from '../../src/world/pathGraph';
+import { drawnSamplesFor, routeCurve } from '../../src/world/pathGraph';
+import { describeDetour, disproportionateDetours, drawnPathPolyline, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour';
 import { entranceRoadClaims, ROAD_FEATURE } from '../../src/world/entrance/roadCorridor';
 import { Rng } from '../../src/core/mathUtils';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
@@ -809,6 +810,30 @@ function builders(): readonly FeatureBuilder[] {
       if (legibility) {
         const reasonIllegible = `paths: ${legibility}`;
         return refusal(reasonIllegible, { consumed: unlessTrainInnocent(reasonIllegible, train, ['train', 'layout']) });
+      }
+      // **No two close destinations left a wildly disproportionate walk
+      // apart** — `pathDetour.ts`'s measure, the one
+      // `detourRatiosStayReasonable` holds the built park to, asked of the
+      // graph about to be returned, on the curves as they will be drawn and
+      // the railway and Sky Cruiser as planned. It forced 11 of 202
+      // acceptance tries to restart a finished park (seed 11 restart 0:
+      // the Rail Race booth and its exit 5.6 m apart, 120 m by paving);
+      // refused here, the plot nearest the worse pair is nudged and the
+      // paths re-drawn round it before anything else is built.
+      yield 0;
+      const cruiserRoute = planPart('cruiser').route;
+      const detours = disproportionateDetours({
+        nodes: graph.nodes,
+        edges: graph.edges.map((edge) => ({ points: drawnPathPolyline(routeCurve(edge.route)), backbone: edge.route.closed })),
+        sideOfRail: (x, z) => sideOfRailway(train.route, x, z),
+        crossesRideCorridor: (ax, az, bx, bz) => straightLinePassesRide(cruiserRoute, ax, az, bx, bz),
+      });
+      const worst = detours.reduce<(typeof detours)[number] | null>((most, detour) => (most && most.ratio >= detour.ratio ? most : detour), null);
+      if (worst) {
+        return refusal(`paths: ${describeDetour(worst)}`, {
+          consumed: ['layout'],
+          at: { x: (worst.a.x + worst.b.x) / 2, z: (worst.a.z + worst.b.z) / 2 },
+        });
       }
       return graph;
     },

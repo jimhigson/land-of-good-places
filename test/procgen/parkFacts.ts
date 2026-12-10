@@ -24,6 +24,7 @@ import { createCatBus } from '../../src/world/entrance/catBus.ts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import { floorUnderfoot } from '../../scripts/lib/floorUnderfoot.mts';
+import { drawnPathPolyline } from '../../src/world/pathDetour.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { StandingCarFacts } from './standingCars.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
@@ -3037,14 +3038,9 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // and a second hand-rolled CatmullRom here would measure a path the
     // park no longer draws.
     const curve = routeCurve(route);
-    const length = curve.getLength();
-    const steps = Math.max(8, Math.ceil(length / 0.5));
-    const points: [number, number][] = [];
-    for (let i = 0; i <= steps; i += 1) {
-      const point = curve.getPointAt(i / steps);
-      points.push([point.x, point.z]);
-    }
-    return { length, points };
+    // One owner of the sampling: the path graph's builder asks the detour
+    // measure of the plan on exactly these points.
+    return { length: curve.getLength(), points: drawnPathPolyline(curve) };
   };
 
   // Read straight off the graph's paved edges rather than off `ROUTES`, which
