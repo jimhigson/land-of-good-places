@@ -872,7 +872,9 @@ export function parkSolveStats(): SolveStats | null {
  * can prove they did not differ in their layout too.
  */
 export function parkPlanDecisions(): readonly string[] {
-  return (last?.decisions ?? []).map((entry) => `${entry.feature}#${entry.section} attempt=${entry.attempt}`);
+  return (last?.decisions ?? []).map(
+    (entry) => `${entry.feature}#${entry.section} attempt=${entry.attempt}${entry.nudge > 0 ? ` nudge=${entry.nudge}` : ''}`,
+  );
 }
 
 function printTrace(solve: ParkSolve): void {

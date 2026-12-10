@@ -15,6 +15,16 @@
  * **ledger** — the ordered list of decisions this park has made, each with the
  * attempt it was made at. A refusal climbs a ladder, cheapest rung first:
  *
+ * 0. **nudge** — the same candidate moved a little (`NUDGE_LADDER`:
+ *    centimetres, then decimetres), while the builder offers small moves for
+ *    this refusal (`nudges`). Jim, 10 Dec 2026, on parks restarted whole for a
+ *    seam of a few millimetres: *"small adjustments can fix it as it goes"*.
+ *    The same rung comes first when a later refusal **unwinds** to a
+ *    decision: that decision is re-placed nudged — the part nearest the
+ *    trouble moved (`Refusal.at`) — before it is redrawn, so a layout is
+ *    repositioned before it is replaced. Each ledger entry carries the step
+ *    it was placed at, so the state is (attempt, nudge) and still only ever
+ *    increases (see "Termination");
  * 1. **retry** — the same increment at its next attempt, while the builder
  *    has attempts to offer (`supply`);
  * 2. **accommodate** — each blocker that may move for this feature is asked,
@@ -37,8 +47,10 @@
  *
  * ## Termination — bounded, not merely finite
  *
- * The state is the vector of attempts along the ledger. Every unwind bumps
- * one position and resets every later position to zero — a strict increase in
+ * The state is the vector of (attempt, nudge) pairs along the ledger, in
+ * lexicographic order. Every unwind bumps one position — its nudge while the
+ * builder offers one, else its attempt with the nudge back to none — and
+ * resets every later position to zero — a strict increase in
  * lexicographic order over a finite space. **Finite was not enough**: that
  * space is the product of every decision's supply (240 layouts x 6 cruisers x
  * 6 trains x 121 arch stations x ...), and a refusal no redraw can answer
@@ -86,7 +98,9 @@
  * advances whatever its builders do — even a builder that places forever and
  * never says `done`. Within that, the caps bind first on any refusal that
  * keeps coming back. With `B` builders, `U` unwinds and `E` escalations per
- * feature: retries per increment <= attemptsPerDecision; accommodations per
+ * feature: retries per increment <= attemptsPerDecision; nudges per attempt
+ * of an increment <= `NUDGE_LADDER.length` (each refused or unwound-to nudge
+ * steps it on, and a fresh attempt starts it at none); accommodations per
  * increment <= {@link MAX_ACCOMMODATIONS}; forgoes <= the increments there
  * are; and every refusal that reaches rung 3 is charged to its feature as an
  * unwind or an escalation, so at most `B x (U + E)` of them happen before one
@@ -109,7 +123,15 @@
  */
 
 import type { GroundClaims } from '../../src/boot/groundClaims';
-import { isRefusal, type Advance, type FeatureBuilder, type Increment, type Refusal } from './featureBuilder';
+import {
+  isRefusal,
+  nudgeAt,
+  NUDGE_LADDER,
+  type Advance,
+  type FeatureBuilder,
+  type Increment,
+  type Refusal,
+} from './featureBuilder';
 import { resetPlanCaches } from '../../src/boot/planCaches';
 
 const now = (): number =>
@@ -252,6 +274,8 @@ export interface LedgerEntry {
   /** The builder's own increment index — the registry section it committed under. */
   readonly section: number;
   readonly attempt: number;
+  /** Which small move it was placed at (`NUDGE_LADDER` step; 0 = none). */
+  readonly nudge: number;
   readonly label: string;
 }
 
@@ -266,6 +290,14 @@ export interface SolveStats {
   /** The most ledger entries popped in one unwind. */
   deepestUnwind: number;
   decisionZero: number;
+  /** Small moves asked for, at rung 0 — of a refused increment, or of a decision an unwind reached. */
+  nudges: number;
+  /** Of those, the ones that re-placed decision zero nudged instead of redrawing it. */
+  decisionZeroNudges: number;
+  /** Increments that were placed at a nudge — what rung 0 saved a retry or an unwind. */
+  placedNudged: number;
+  /** Small moves asked for, by feature. */
+  nudgesByFeature: Record<string, number>;
   /** Optional increments left out after the ladder failed to clear them. */
   forgone: number;
   /**
@@ -314,6 +346,10 @@ export class ParkSolve {
     unwinds: 0,
     deepestUnwind: 0,
     decisionZero: 0,
+    nudges: 0,
+    decisionZeroNudges: 0,
+    placedNudged: 0,
+    nudgesByFeature: {},
     forgone: 0,
     exhausted: null,
     unwindsByFeature: {},
@@ -330,6 +366,9 @@ export class ParkSolve {
   private readonly ledger: LedgerEntry[] = [];
   /** Attempt each builder's NEXT increment is to be made at. */
   private readonly nextAttempt = new Map<string, number>();
+  /** The small move each builder's NEXT increment is to be made at (0 = none), and the refusal that asked for it. */
+  private readonly nextNudge = new Map<string, number>();
+  private readonly nudgeCause = new Map<string, Refusal>();
   /** Increments placed so far per builder — its next section number. */
   private readonly placed = new Map<string, number>();
   private readonly finished = new Set<string>();
@@ -427,9 +466,11 @@ export class ParkSolve {
 
   private *turn(builder: FeatureBuilder): Generator<number, void, void> {
     const attempt = this.nextAttempt.get(builder.name) ?? 0;
+    const cause = this.nudgeCause.get(builder.name);
+    const nudge = cause ? (this.nextNudge.get(builder.name) ?? 0) : 0;
     const began = now();
     const cpuBegan = cpuNow();
-    const steps = builder.advance(attempt);
+    const steps = nudge > 0 && cause ? builder.advance(attempt, nudgeAt(nudge, cause)) : builder.advance(attempt);
     let outcome: Advance;
     for (;;) {
       const step = steps.next();
@@ -453,7 +494,7 @@ export class ParkSolve {
       return;
     }
     if (!isRefusal(outcome)) {
-      this.commit(builder, outcome, attempt);
+      this.commit(builder, outcome, attempt, nudge);
       return;
     }
     this.stats.refusals += 1;
@@ -461,6 +502,16 @@ export class ParkSolve {
       `refused ${builder.name}#${this.placed.get(builder.name) ?? 0} attempt=${attempt} ` +
         `blockers=${outcome.blockers.join(',') || '-'} consumed=${(outcome.consumed ?? []).join(',') || '-'}: ${outcome.reason}`,
     );
+    // Rung 0 — nudge: the same candidate, moved a little. A nudged candidate
+    // that is refused again climbs to the next step under the FIRST refusal's
+    // offer, so one cause decides how far a candidate is walked.
+    const asking = cause ?? outcome;
+    if (nudge + 1 <= this.nudgesOf(builder, asking)) {
+      this.askNudge(builder, nudge + 1, asking);
+      this.note(`nudge ${builder.name}#${this.placed.get(builder.name) ?? 0} attempt=${attempt} step=${nudge + 1}`);
+      return;
+    }
+    this.clearNudge(builder.name);
     // Rung 1 — retry.
     if (attempt + 1 < this.supplyOf(builder)) {
       this.nextAttempt.set(builder.name, attempt + 1);
@@ -485,20 +536,45 @@ export class ParkSolve {
     this.unwind(builder, outcome);
   }
 
-  private commit(builder: FeatureBuilder, increment: Increment, attempt: number): void {
+  private commit(builder: FeatureBuilder, increment: Increment, attempt: number, nudge: number): void {
     const section = this.placed.get(builder.name) ?? 0;
     this.claims.commitSection(builder.name, section, {
       claims: increment.claims,
       ...(increment.crossings ? { crossings: increment.crossings } : {}),
       ...(increment.demands ? { demands: increment.demands } : {}),
     });
-    this.ledger.push({ feature: builder.name, section, attempt, label: increment.label ?? '' });
+    this.ledger.push({ feature: builder.name, section, attempt, nudge, label: increment.label ?? '' });
     this.placed.set(builder.name, section + 1);
     this.nextAttempt.set(builder.name, 0);
+    this.clearNudge(builder.name);
     this.accommodationsSpent.set(builder.name, 0);
     this.stats.increments += 1;
+    if (nudge > 0) this.stats.placedNudged += 1;
     if (attempt > (this.stats.worstAttempt[builder.name] ?? 0)) this.stats.worstAttempt[builder.name] = attempt;
-    this.note(`placed ${builder.name}#${section} attempt=${attempt}${increment.label ? ` ${increment.label}` : ''}`);
+    // ` nudge=` only when there was one, so a solve that never nudges keeps
+    // the trace (and so the park digest) it always had.
+    this.note(
+      `placed ${builder.name}#${section} attempt=${attempt}${nudge > 0 ? ` nudge=${nudge}` : ''}` +
+        `${increment.label ? ` ${increment.label}` : ''}`,
+    );
+  }
+
+  /** The small moves `builder`'s next increment offers for `cause`, clamped to the ladder. */
+  private nudgesOf(builder: FeatureBuilder, cause: Refusal): number {
+    const offered = builder.nudges?.(cause) ?? 0;
+    return Number.isFinite(offered) ? Math.max(0, Math.min(Math.floor(offered), NUDGE_LADDER.length)) : 0;
+  }
+
+  private askNudge(builder: FeatureBuilder, step: number, cause: Refusal): void {
+    this.nextNudge.set(builder.name, step);
+    this.nudgeCause.set(builder.name, cause);
+    this.stats.nudges += 1;
+    this.stats.nudgesByFeature[builder.name] = (this.stats.nudgesByFeature[builder.name] ?? 0) + 1;
+  }
+
+  private clearNudge(name: string): void {
+    this.nextNudge.delete(name);
+    this.nudgeCause.delete(name);
   }
 
   private mayAccommodate(asker: FeatureBuilder, blocker: FeatureBuilder): boolean {
@@ -627,6 +703,25 @@ export class ParkSolve {
     for (;;) {
       const entry = this.ledger[target] as LedgerEntry;
       const builder = this.builders[this.index.get(entry.feature) as number] as FeatureBuilder;
+      // Rung 0 at the target: re-place the decision nudged, if it offers this
+      // refusal a small move it has not tried — before any redraw. Decision
+      // zero nudged is not decision zero redrawn: it is the same layout with
+      // one part moved, not the different park a redraw is, so it is counted
+      // apart and does not spend that budget.
+      if (entry.nudge + 1 <= this.nudgesOf(builder, refusal)) {
+        const popped = this.popTo(target);
+        this.stats.unwinds += 1;
+        if (popped > this.stats.deepestUnwind) this.stats.deepestUnwind = popped;
+        this.nextAttempt.set(entry.feature, entry.attempt);
+        this.askNudge(builder, entry.nudge + 1, refusal);
+        if (target === 0) this.stats.decisionZeroNudges += 1;
+        this.note(
+          `unwind to ${entry.feature}#${entry.section} attempt=${entry.attempt} nudge=${entry.nudge + 1} popped=${popped}` +
+            (target === 0 ? ' DECISION-ZERO-NUDGE' : '') +
+            ` for ${refused.name}: ${refusal.reason}`,
+        );
+        return;
+      }
       if (target === 0) this.spendDecisionZero(refused, refusal);
       const popped = this.popTo(target);
       const cap = this.supplyOf(builder);
@@ -694,6 +789,7 @@ export class ParkSolve {
       this.placed.set(entry.feature, entry.section);
       this.finished.delete(entry.feature);
       this.nextAttempt.set(entry.feature, 0);
+      this.clearNudge(entry.feature);
       this.accommodationsSpent.set(entry.feature, 0);
       popped += 1;
     }
@@ -707,6 +803,7 @@ export class ParkSolve {
         this.finished.delete(builder.name);
         this.placed.set(builder.name, 0);
         this.nextAttempt.set(builder.name, 0);
+        this.clearNudge(builder.name);
       }
     }
     // Every memo derived from a decision that is now gone forgets it.
