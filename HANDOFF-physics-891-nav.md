@@ -381,3 +381,8 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   counts runs whose ground reaches within 1 cm of the top in parks/*.json (12/638 today, analytic ground).
 - Plan pair 3:1: before and after both gave up on pieces (train searching, 209 s / 238 s); after tried one
   layout nudge (stall.skyCruiser, illegal). nav-plan.mts now prints the whole trace (runs from 3:2 on).
+- 5c11cc9c: cruiser refusals take NO layout nudge (3r3: 16 booth nudges, each a full cruiser search, castle
+  missed every time, budget gone). PLAN-ONLY before/after on the 5 baseline give-ups (plan.sh, LGP_SOLVE=1):
+  before 0/5 solved; after 4/5 (0r0 43 s, 0r2 87 s, 3r2 155 s, 3r3 55 s; 1-2 layout nudges placed each);
+  3r1 still gives up (pieces, slide searching). Next: accept:parks 0,3 on the nav worktree for the full
+  same-sample comparison (before: 8 tries r0-r3, 0 accepted).
