@@ -567,3 +567,8 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   crossing (nudgeLimit machinery removed), clause+place kept in the messages; SLIDE_PIECE_BUDGET 16M -> 8M
   (188 searches: 185 placed, 173 < 1.1M, 2 above 8M both on seed 4 give-ups; 129 placing decisions max 3.9M).
   Pass B (seed 4 r0-r7 at 68e4c375b) waits for test:procgen to finish (two heavy max).
+- test:procgen --maxWorkers=2 at eab630a0a: 72 files, 2408 passed | 1 expected fail, exit 0 (285 s).
+- PASS B (68e4c375b: no nudge for these two, slide 8M), seed 4 r0-r7 plan-only: SOLVED r0 (110 s, new), r2 (59), r7 (33)
+  = 3 of 8 vs before 2 of 8; total 1352 s vs 1326 s. r1/r3/r5 slide share 11.1/10.9/9.6M (before 11.5/15.9/17.2M).
+  r4, r6 unchanged (cruiser ~20M + train ~19M: "train did not solve: dead-ended" and railRaceBars dominate).
+- validate --fresh running (seed 0 accepted 513 s; ~70 min total). Then report, then merge move -> nav.
