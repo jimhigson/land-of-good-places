@@ -113,7 +113,7 @@ import {
   mezzanineGuardedEdges,
   mezzanineHidesPoint,
 } from '../src/world/hotel/layout.ts';
-import { ceilingName } from '../src/world/ceilings.ts';
+import { tallWallName } from '../src/world/tallWalls.ts';
 import { isClearOfDoorways } from '../src/world/hotel/place.ts';
 import { petBedFit } from '../src/world/hotel/petBedFit.ts';
 import { defaultCharacterChoice } from '../src/ui/CharacterCreation.ts';
@@ -4990,8 +4990,8 @@ const HOTEL_SOLID_KINDS = {
     'hotel lift car': "the lift's car, a little room of its own in the alcove",
     'hotel lift frame': 'the architrave the lift doors slide in, cut in the wall',
     'hotel lift door': 'the lift doors, which slide in their own frame',
-    // Each room's ceiling (`ceilings.ts`, Jim 10 Dec 2026): over every wall top and every prop, never stood against.
-    ...Object.fromEntries(ROOMS.map((room) => [ceilingName(room.space), "the room's ceiling: nobody draws it; it stands over every wall top and every prop in the room (ceilings.ts)"])),
+    // Each room's walls gone on up (`tallWalls.ts`, Jim 10 Dec 2026): over the drawn walls, nobody draws them, never a thing stood against.
+    ...Object.fromEntries(ROOMS.map((room) => [tallWallName(room.space), "the room's walls above the drawn ones: nobody draws them; they stand on the wall tops, unseen (tallWalls.ts)"])),
   } as Readonly<Record<string, string>>,
 } as const;
 

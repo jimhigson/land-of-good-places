@@ -14,7 +14,7 @@ import {
 } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { isDrawn } from '../../core/drawn';
-import { addCeiling } from '../ceilings';
+import { addTallWalls, type WallRun } from '../tallWalls';
 import { lineSeconds } from '../../ui/speechTiming';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { IRIS_OPEN_SECONDS, PLAYER_RADIUS } from '../../core/constants';
@@ -1056,7 +1056,7 @@ interface WallPlan {
  */
 /**
  * **A room's floor plate, west to east, local metres** — the one owner of how far it runs: 0.6 m past every wall,
- * and stopped short of a lift alcove (see {@link HotelInterior.buildRoomShell}). The room's ceiling covers it.
+ * and stopped short of a lift alcove (see {@link HotelInterior.buildRoomShell}).
  */
 function floorPlateX(room: HotelRoom): { westEdge: number; eastEdge: number } {
   return { westEdge: room.liftZ !== null ? -room.halfX + 0.2 : -room.halfX - 0.6, eastEdge: room.halfX + 0.6 };
@@ -1364,8 +1364,8 @@ export class HotelInterior {
     // the way actually throws — once, with every offender named, rather than
     // shipping a sofa nobody can walk past.
     this.props.assertDoorwaysClear();
-    // **Every room has a ceiling** (Jim, 10 Dec 2026): not drawn, from `ceilings.ts`, over the room's whole floor plate and its lift alcove.
-    for (const room of ROOMS) this.addRoomCeiling(room);
+    // **Every room's walls go on up**, unseen (Jim, 10 Dec 2026): from `tallWalls.ts`, over the walls each room's shell was just built with.
+    for (const room of ROOMS) this.addRoomTallWalls(room);
     // After every table exists, because it picks its chairs out of the list
     // those tables filled in — see `seatGuests`.
     this.seatGuests();
@@ -3115,19 +3115,17 @@ export class HotelInterior {
     return this.lobbyExitFrame;
   }
 
+  /** Each room's wall runs, in the world, as {@link buildRoomShell} laid them — doorways and the lift's gap in them. */
+  private readonly wallRuns = new Map<HotelRoom, WallRun[]>();
+
   /**
-   * **The room's ceiling**, over its floor plate (the apron past the walls and the walls themselves) and the lift alcove that hangs off
-   * its west wall, from the room's own layout; its wall top is the room's `wallHeight`.
+   * **The room's walls, gone on up** (`tallWalls.ts`): over every run its shell was built with — the four sides, **the doorways and the lift's
+   * gap included**, so the way out keeps its wall over it — and the lift alcove's three. Not drawn.
    */
-  private addRoomCeiling(room: HotelRoom): void {
-    const { westEdge, eastEdge } = floorPlateX(room);
-    const alcove = room.liftZ !== null ? -room.halfX - LIFT_ALCOVE_DEPTH - 0.2 : Infinity;
-    addCeiling(this.physics, {
+  private addRoomTallWalls(room: HotelRoom): void {
+    addTallWalls(this.physics, {
       space: room.space,
-      minX: room.originX + Math.min(westEdge, alcove),
-      maxX: room.originX + eastEdge,
-      minZ: room.originZ - room.halfZ - 0.6,
-      maxZ: room.originZ + room.halfZ + 0.6,
+      runs: this.wallRuns.get(room) ?? [],
       floorY: 0,
       wallTop: room.wallHeight,
     });
@@ -3169,7 +3167,15 @@ export class HotelInterior {
       { side: 'east' as const, x1: room.halfX, z1: -room.halfZ, x2: room.halfX, z2: room.halfZ },
     ];
     const wallMaterial = interiorMaterial(room.theme.wall);
+    const runs: WallRun[] = [];
+    this.wallRuns.set(room, runs);
     for (const { side, x1, z1, x2, z2 } of sides) {
+      // The wall's whole line, its doorway in it: north and south take the corners, east and west butt between them.
+      runs.push(
+        side === 'north' || side === 'south'
+          ? { minX: room.originX + x1 - WALL_HALF_DEPTH, maxX: room.originX + x2 + WALL_HALF_DEPTH, minZ: room.originZ + z1 - WALL_HALF_DEPTH, maxZ: room.originZ + z1 + WALL_HALF_DEPTH }
+          : { minX: room.originX + x1 - WALL_HALF_DEPTH, maxX: room.originX + x1 + WALL_HALF_DEPTH, minZ: room.originZ + z1, maxZ: room.originZ + z2 },
+      );
       // Every wall is genuinely `room.wallHeight` tall now — issue #307, Jim
       // playing the lobby: *"extend the walls upwards"*. The two the camera
       // looks *through* (south, east) used to build shorter instead
@@ -3271,6 +3277,11 @@ export class HotelInterior {
         wall.position.set((x1 + x2) / 2, room.wallHeight / 2, (z1 + z2) / 2);
         shell.add(wall);
         this.physics.solid(wall, 'box', 'hotel wall');
+        runs.push(
+          x1 === x2
+            ? { minX: room.originX + x1 - 0.2, maxX: room.originX + x1 + 0.2, minZ: room.originZ + Math.min(z1, z2), maxZ: room.originZ + Math.max(z1, z2) }
+            : { minX: room.originX + Math.min(x1, x2), maxX: room.originX + Math.max(x1, x2), minZ: room.originZ + z1 - 0.2, maxZ: room.originZ + z1 + 0.2 },
+        );
       }
       this.fitLiftAlcove(shell, room, room.liftZ);
     }
@@ -4469,12 +4480,11 @@ export class HotelInterior {
       // the west lift doorway's now-deeper zone. Still the same corner spot,
       // just clear of it.
       { prop: () => crystalPlanter(0x50f1, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.blossomPink]), x: -9.0, z: 0.4 },
-      // z = -0.6, where it always stood. Its top (1.63 m) is 0.3 m off the bathroom nook's south partition (2.2 m), whose top is a step under the
-      // nook's roof (2.64 m), whose top is a step under the wall's (3.2 m): a stair out of the room, which on 9 Dec 2026 (#891) this planter was moved
-      // 3.2 m south to get rid of. The room's ceiling (`ceilings.ts`, 10 Dec) is what keeps her off the wall tops now, over every prop there could be —
-      // she climbs the stair as far as feet 2.07 m and the slab cuts the jump onto the nook's roof short — so the planter is back
-      // (`check:solids` core, garden: no roof reached, 0 one-way; with the ceilings taken out, 42 and 139 again).
-      { prop: () => crystalPlanter(0x50f2, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.flowerYellow]), x: 9.2, z: -0.6 },
+      // z = 2.6, not 0.6 nearer the nook: its top (1.63 m) stood 0.3 m off the bathroom nook's south partition (2.2 m), whose top is a step under the nook's
+      // lid (2.64 m) — a stair to a lid that is solid for her head (`buildPrivacyRoof`) and not drawn unless she is in the nook, so 42 places stood on
+      // nothing she can see (`check:solids` core, garden: 'no roof reached' 42, clause 2 16, with the walls going on up over it; seed 5, 10 Dec 2026).
+      // 3 m further south nothing stands within a jump of the partition.
+      { prop: () => crystalPlanter(0x50f2, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.flowerYellow]), x: 9.2, z: 2.6 },
       { prop: () => flowerTuft(0x50f3, 1.6), x: -2.4, z: 5.4, radius: 0.4 },
     ]);
 

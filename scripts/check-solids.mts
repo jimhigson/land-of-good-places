@@ -124,7 +124,7 @@ import { ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID } from '../src/world/building/S
 import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { bandContains, bandCrossed, type PortalBand } from '../src/world/tapSpacing.ts';
-import { CEILING_HAT_CLEARANCE, CEILING_SUFFIX, ceilingOf, ceilingUnderside } from '../src/world/ceilings.ts';
+import { TALL_WALL_MARGIN, TALL_WALL_SUFFIX, tallWallBottom, tallWallTop, tallWallsOf, type TallWalls } from '../src/world/tallWalls.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
@@ -139,10 +139,11 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *
  * - `knife-everywhere` (core): every face of a low wall counted as a knife-edge first level, so none is asked whether it is climbed — clause 9 says
  *   it asked none (`walkedSteps > 0` is red): the exemption cannot swallow the clause silently.
- * - `no-ceilings` (core): every room's ceiling (`ceilings.ts`) taken out of the world — the hotel corridor's statues reach its wall top again and the census
- *   stands her on 153 wall tops (clause 4's one-way: 88 places outside the walls; clause 2's walls).
- * - `low-ceilings` (core): every room's ceiling (`ceilings.ts`) put in 1.5 m lower than it was built — clause 14 must find her hat through it from the
- *   places the census stood her (the reptile hall's: her hat at Noodle's coils is 0.31 m under the slab as built, 1.19 m through it 1.5 m lower).
+ * - `drawn-walls` (core): every room's tall walls (`tallWalls.ts`) taken out of the world, so each room's walls stand as high as they are drawn — the hotel
+ *   corridor's statues reach its wall top again and the census stands her on 153 wall tops (clause 4's one-way: 88 places outside the walls; clause 2's walls;
+ *   clause 14's walls over her).
+ * - `low-walls` (core): every room's tall walls cut down to 0.8 m over the drawn walls — clause 14 must find her reach at their top from the places the census
+ *   stood her.
  * - `wide-kerb` (core): a 6 m length of the castle roof garden's parapet kerb made 0.4 m wider inwards than it is drawn, in the battlement's own name — clause 2
  *   must find her standing 0.4 m past the drawn kerb with nothing drawn under her: the overreaching collider the clause exists to find, which it could not see
  *   at all on the kerb before 10 Dec (`drawnTops.mts` had dropped the kerb from what is drawn as "ground": 66 places, none of them real).
@@ -263,7 +264,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'drawn-walls', 'low-walls', 'wide-kerb', 'high-lid',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -635,29 +636,32 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     if (floored) addBlock("proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.4);
     note(`proof ${PROVE}: the pit in ${run.name} at (${cx.toFixed(1)}, ${cz.toFixed(1)})`);
   };
-  if (PROVE === 'no-ceilings') {
-    // The ceilings (`ceilings.ts`, Jim 10 Dec 2026) out of every room: a jump from the corridor statues reaches its wall top again.
+  if (PROVE === 'drawn-walls') {
+    // The walls' tall part (`tallWalls.ts`, Jim 10 Dec 2026) out of every room: they stand as high as they are drawn, and a jump from the corridor statues reaches the top.
     let taken = 0;
     for (const c of colliders) {
-      if (!c.collider || !c.what.endsWith(CEILING_SUFFIX)) continue;
+      if (!c.collider || !c.what.endsWith(TALL_WALL_SUFFIX)) continue;
       physics.remove(c.collider);
       taken += 1;
     }
     physics.stepWorld();
-    note(`proof ${PROVE}: ${taken} ceilings taken out of the physics world`);
+    note(`proof ${PROVE}: ${taken} tall wall solids taken out of the physics world`);
   }
-  if (PROVE === 'low-ceilings') {
-    // Every room's ceiling put back 1.5 m lower, over the same footprint: her hat reaches through it from the places she stands.
-    const LOWER = 1.5;
-    let lowered = 0;
+  if (PROVE === 'low-walls') {
+    // Every room's tall walls cut down to 0.8 m over the drawn ones: her reach is at their top from the highest places she stands.
+    const KEEP = 0.8;
+    let cut = 0;
     for (const c of colliders) {
-      if (!c.collider || !c.what.endsWith(CEILING_SUFFIX)) continue;
+      if (!c.collider || !c.what.endsWith(TALL_WALL_SUFFIX)) continue;
+      const bottom = tallWallBottom(c.collider);
       const at = c.collider.translation();
-      c.collider.setTranslation({ x: at.x, y: at.y - LOWER, z: at.z });
-      lowered += 1;
+      const half = c.collider.halfExtents()!;
+      c.collider.setHalfExtents({ x: half.x, y: KEEP / 2, z: half.z });
+      c.collider.setTranslation({ x: at.x, y: bottom + KEEP / 2, z: at.z });
+      cut += 1;
     }
     physics.stepWorld();
-    note(`proof ${PROVE}: ${lowered} ceilings put back ${LOWER} m lower`);
+    note(`proof ${PROVE}: ${cut} tall wall solids cut down to ${KEEP} m over the drawn walls`);
   }
   if (PROVE === 'wide-kerb') {
     // The roof garden's parapet kerb is the one 'castle roof battlement' mesh solid a half metre high (the curtain wall under it is the other, 18 m).
@@ -1311,39 +1315,37 @@ if (spacesInPart.length && !SKIP_CENSUS) {
 }
 
 // ---------------------------------------------------------------------------
-// 14. Ceilings
+// 14. Tall walls
 // ---------------------------------------------------------------------------
 if (spacesInPart.length && !SKIP_CENSUS) {
-  console.log('\n14. CEILINGS — her hat is under each one that passes through a solid, from every place the census stood her:');
+  console.log('\n14. TALL WALLS — every room\'s walls go on up over her, and no place she can stand has her reach at their top:');
   /**
-   * A ceiling (`ceilings.ts`) is a slab nobody draws, over every wall top and every solid in its room — except the solids its plan names as **out of
-   * her reach**, which the slab passes through (the reptile hall's three ribs, whose crowns stand 0.9 m up into it). That name is a claim, and this is
-   * what measures it: **her highest hat is a jump from the highest place the census stood her under the slab, and it clears the underside by a hat's
-   * clearance** — so nothing the slab is inside is anywhere she can touch, and no jump of hers ends against nothing. The places are the census's own
-   * (every place she walks to or lands on, in the space) and her jump's apex is her own (`JUMP_APEX_HEIGHT`).
-   *
-   * Asserted of the ceilings that pass through something. Of every other ceiling it is a note, not an assertion: a room's ceiling is allowed to meet her
-   * hat from a place she was never meant to stand (the hotel garden: she climbs to feet 2.07 m up the bathroom nook's stair, and a jump from there puts her
-   * hat 0.69 m through its 4.78 m slab — seed 5, 10 Dec 2026, with the planter back in the room), and what keeps her off the wall tops is clauses 4, 6 and
-   * 9, not this.
+   * Every interior's walls go on up, unseen (`tallWalls.ts`, Jim 10 Dec 2026), as high as the highest solid in the room's footprint plus her height, a
+   * jump's apex and a margin. So a wall's top is out of her reach from **anywhere in the room**: **her hat after a jump from the highest place the
+   * census stood her under the walls' top is clear of it by the margin**, and so her feet are far under it — nobody stands on a wall of a room.
+   * The places are the census's own (every place she walks to or lands on, in the space) and her jump's apex is her own (`JUMP_APEX_HEIGHT`).
+   * And **the walls stand on every drawn wall**: a point over each drawn wall's top, a little way up, is inside a tall wall — the doorways keep
+   * their wall over them because the runs are the walls' whole lines.
    */
-  const slabs: { ceiling: NonNullable<ReturnType<typeof ceilingOf>>; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  const rooms = new Map<TallWalls, Collider[]>();
   physics.world.forEachCollider((collider: Collider) => {
-    const ceiling = ceilingOf(collider);
-    if (!ceiling) return;
-    const e = extentOf(collider);
-    slabs.push({ ceiling, minX: e.minX, maxX: e.maxX, minZ: e.minZ, maxZ: e.maxZ });
+    const walls = tallWallsOf(collider);
+    if (walls) rooms.set(walls, [...(rooms.get(walls) ?? []), collider]);
   });
   const reach = JUMP_APEX_HEIGHT + KID_HEIGHT;
   const untouched: string[] = [];
-  let measuredSlabs = 0;
-  let asserted = 0;
-  for (const { ceiling, minX, maxX, minZ, maxZ } of slabs) {
-    const underside = ceilingUnderside(ceiling.collider);
+  let measuredRooms = 0;
+  for (const [room, colliders] of rooms) {
+    const extents = colliders.map((collider) => extentOf(collider));
+    const minX = Math.min(...extents.map((e) => e.minX));
+    const maxX = Math.max(...extents.map((e) => e.maxX));
+    const minZ = Math.min(...extents.map((e) => e.minZ));
+    const maxZ = Math.max(...extents.map((e) => e.maxZ));
+    const top = tallWallTop(colliders[0]!);
     let highest: { y: number; how: string } | null = null;
     let places = 0;
     const consider = (at: Stand, how: string): void => {
-      if (at.x < minX || at.x > maxX || at.z < minZ || at.z > maxZ || at.y > underside) return;
+      if (at.x < minX || at.x > maxX || at.z < minZ || at.z > maxZ || at.y > top) return;
       places += 1;
       if (!highest || at.y > highest.y) highest = { y: at.y, how };
     };
@@ -1352,23 +1354,40 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       for (const stand of result.stands) consider(stand.at, `a place she ${stand.how === 'jump' ? 'lands on' : 'walks to'}, on ${stand.on.what}`);
     }
     if (!highest) {
-      untouched.push(ceiling.space);
+      untouched.push(room.space);
       continue;
     }
-    measuredSlabs += 1;
+    measuredRooms += 1;
     const best: { y: number; how: string } = highest;
     const hat = best.y + reach;
-    const margin = underside - hat;
-    const line = `${ceiling.space}: her hat is highest ${hat.toFixed(2)} m, a jump from ${best.how} at y ${best.y.toFixed(2)} (of ${places} places under it); the underside is ${underside.toFixed(2)} m — ${margin >= 0 ? `${margin.toFixed(2)} m clear` : `${(-margin).toFixed(2)} m THROUGH it`} (a hat's clearance is ${CEILING_HAT_CLEARANCE} m)`;
-    if (ceiling.passesThrough.length > 0) {
-      asserted += 1;
-      say(margin >= CEILING_HAT_CLEARANCE, `${line}; it passes through ${ceiling.passesThrough.join(', ')}`);
-    } else {
-      note(`clause 14 (not asserted: it passes through nothing): ${line}`);
-    }
+    const margin = top - hat;
+    say(
+      margin >= TALL_WALL_MARGIN / 2,
+      `${room.space}: her hat is highest ${hat.toFixed(2)} m, a jump from ${best.how} at y ${best.y.toFixed(2)} (of ${places} places in it); its walls stand to ${top.toFixed(2)} m (the highest solid in it, ${room.highestWhat}, is ${room.highest.toFixed(2)}) — ${margin >= 0 ? `${margin.toFixed(2)} m clear` : `${(-margin).toFixed(2)} m UNDER her hat`} (the margin is ${TALL_WALL_MARGIN} m)`,
+    );
   }
-  say(slabs.length > 0, `${slabs.length} ceilings in the world${PROVE === 'no-ceilings' ? ' (SOLIDS_PROVE=no-ceilings took them out)' : ''}: ${measuredSlabs} have census places under them in this run, ${asserted} of them pass through a solid named out of her reach and are asserted`);
-  if (untouched.length) note(`clause 14 measured nothing under: ${untouched.join(', ')} — no census ran there in this run${ONLY_SPACES.length || PART_ASKED !== null ? ` (${[PART_ASKED !== null ? `--part=${PART_ASKED}` : '', ONLY_SPACES.length ? `SOLIDS_SPACES=${ONLY_SPACES.join(',')}` : ''].filter(Boolean).join(', ')})` : ''}`);
+  // The walls stand on the drawn walls: a point 0.3 m over each drawn wall box's top, along its middle line, is in a tall wall.
+  const WALL_KINDS = /^(hotel wall|library room wall \(|den wall \(|reptile hall wall|arcade room wall \()/;
+  let wallsMeasured = 0;
+  const bare: string[] = [];
+  for (const c of everyCollider(physics)) {
+    if (!c.collider || !WALL_KINDS.test(c.what) || c.collider.shapeType() !== physics.R.ShapeType.Cuboid) continue;
+    const e = extentOf(c.collider);
+    const along = e.maxX - e.minX >= e.maxZ - e.minZ;
+    const length = along ? e.maxX - e.minX : e.maxZ - e.minZ;
+    const inRoom = [...rooms.keys()].some((room) => rooms.get(room)!.some((collider) => {
+      const w = extentOf(collider);
+      return e.x >= w.minX - 0.01 && e.x <= w.maxX + 0.01 && e.z >= w.minZ - 0.01 && e.z <= w.maxZ + 0.01 && tallWallBottom(collider) < e.maxY + 0.3;
+    }));
+    wallsMeasured += 1;
+    if (!inRoom) bare.push(`${c.what} at (${e.x.toFixed(1)}, ${e.z.toFixed(1)}), its ${length.toFixed(1)} m top has no tall wall over its middle`);
+  }
+  say(
+    wallsMeasured > 0 && bare.length === 0,
+    `${wallsMeasured} drawn wall boxes, each with a tall wall standing on its middle: ${bare.length} without${bare.length ? ` — ${bare.slice(0, 6).join('; ')}` : ''}${wallsMeasured === 0 ? ' (no wall boxes in the world: this asserts nothing)' : ''}`,
+  );
+  say(rooms.size > 0, `${rooms.size} rooms with tall walls in the world${PROVE === 'drawn-walls' ? ' (SOLIDS_PROVE=drawn-walls took them out)' : ''}: ${measuredRooms} have census places in them in this run`);
+  if (untouched.length) note(`clause 14 measured nothing in: ${untouched.join(', ')} — no census ran there in this run${ONLY_SPACES.length || PART_ASKED !== null ? ` (${[PART_ASKED !== null ? `--part=${PART_ASKED}` : '', ONLY_SPACES.length ? `SOLIDS_SPACES=${ONLY_SPACES.join(',')}` : ''].filter(Boolean).join(', ')})` : ''}`);
 }
 
 // ---------------------------------------------------------------------------

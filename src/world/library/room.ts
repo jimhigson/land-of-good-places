@@ -10,8 +10,8 @@ import { LibraryProps } from './props';
 import { bookInstances, furnishReadingRoom, shelveFace, StackFader, type FurnishedShelfBook } from './furnish';
 import { createLibraryOwl } from '../../art/models/libraryCreatures';
 import { createLibraryDesk, createLibraryReadingLamp, libraryBookMaterial, libraryBookShapes } from '../../art/models/libraryRoomAssets';
-import { LibraryOwl, owlCruiseHeight, type OwlBystander } from './LibraryOwl';
-import { addCeiling } from '../ceilings';
+import { LibraryOwl, type OwlBystander } from './LibraryOwl';
+import { addTallWalls, rectangleRuns } from '../tallWalls';
 import { SecretLeaf } from './secretShelf';
 import { LibraryDen } from './LibraryDen';
 import { LibraryCat } from './LibraryCat';
@@ -173,25 +173,26 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     return { id, at: cushion.at, facing: libraryFacingStoryChair(cushion.at), piece };
   });
   props.assertClear();
-  // **A ceiling over the room and over the den** (Jim, 10 Dec 2026), from the layout: each over its own walls' outer faces. Over the
-  // owl's cruise and her height, which is the highest anything flies in the room.
-  const owlTop = owlCruiseHeight() + owl.handle.height;
-  addCeiling(physics, {
+  // **The walls go on up, unseen** (Jim, 10 Dec 2026): the reading room's four, the doorway to the den in the west one, and the den's own three,
+  // each over the line it was built on (`roomShell.ts`, `LIBRARY_DEN_INNER`).
+  addTallWalls(physics, {
     space: "the library's reading room",
-    minX: LIBRARY_ORIGIN_X - (LIBRARY_HALF_X + LIBRARY_WALL_HALF),
-    maxX: LIBRARY_ORIGIN_X + (LIBRARY_HALF_X + LIBRARY_WALL_HALF),
-    minZ: LIBRARY_ORIGIN_Z - (LIBRARY_HALF_Z + LIBRARY_WALL_HALF),
-    maxZ: LIBRARY_ORIGIN_Z + (LIBRARY_HALF_Z + LIBRARY_WALL_HALF),
+    runs: rectangleRuns(LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_HALF_X, LIBRARY_HALF_Z, LIBRARY_WALL_HALF),
     floorY: LIBRARY_FLOOR_Y,
     wallTop: LIBRARY_WALL_HEIGHT,
-    atLeast: owlTop,
   });
-  addCeiling(physics, {
+  const thick = 2 * LIBRARY_WALL_HALF;
+  const denWest = LIBRARY_ORIGIN_X + LIBRARY_DEN_INNER.west;
+  const denNorth = LIBRARY_ORIGIN_Z + LIBRARY_DEN_INNER.north;
+  const denSouth = LIBRARY_ORIGIN_Z + LIBRARY_DEN_INNER.south;
+  const denEast = LIBRARY_ORIGIN_X - (LIBRARY_HALF_X + LIBRARY_WALL_HALF);
+  addTallWalls(physics, {
     space: "the library's secret den",
-    minX: LIBRARY_ORIGIN_X + LIBRARY_DEN_INNER.west - LIBRARY_WALL_HALF,
-    maxX: LIBRARY_ORIGIN_X - (LIBRARY_HALF_X + LIBRARY_WALL_HALF),
-    minZ: LIBRARY_ORIGIN_Z + LIBRARY_DEN_INNER.north - LIBRARY_WALL_HALF,
-    maxZ: LIBRARY_ORIGIN_Z + LIBRARY_DEN_INNER.south + LIBRARY_WALL_HALF,
+    runs: [
+      { minX: denWest - thick, maxX: denWest, minZ: denNorth - thick, maxZ: denSouth + thick },
+      { minX: denWest, maxX: denEast, minZ: denNorth - thick, maxZ: denNorth },
+      { minX: denWest, maxX: denEast, minZ: denSouth, maxZ: denSouth + thick },
+    ],
     floorY: LIBRARY_FLOOR_Y,
     wallTop: LIBRARY_WALL_HEIGHT,
   });

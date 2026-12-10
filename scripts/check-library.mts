@@ -204,7 +204,6 @@ import { groundUnder } from '../src/world/building/ground.ts';
 import { FEET_LIFT, roomFor, standsAt, Walker } from './lib/bodyProbe.mts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { PEOPLE_GROUPS, SKIN } from '../src/physics/Physics.ts';
-import { ceilingName, ceilingUnderside } from '../src/world/ceilings.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { DRAGON_BELLY_REST_GLOW } from '../src/art/models/libraryCreatures.ts';
 import {
@@ -921,18 +920,6 @@ saveFlags.markArrived();
 const { world, scene, camera } = quietly(() => buildHeadlessPark());
 const library = world.library;
 const physics = world.physics;
-/**
- * **The reading room's ceiling** (`ceilings.ts`, Jim 10 Dec 2026): a ray looking for a top from above the room starts under it — a ray from
- * high over the room meets the ceiling first, and every top in the room reads as the ceiling's.
- */
-const ROOM_CEILING_UNDERSIDE = (() => {
-  let found = Number.NaN;
-  physics.world.forEachCollider((collider) => {
-    if (physics.infoOf(collider)?.what === ceilingName("the library's reading room")) found = ceilingUnderside(collider);
-  });
-  if (!Number.isFinite(found)) throw new Error("check:library: the reading room has no ceiling in the physics world (ceilings.ts's addCeiling)");
-  return found;
-})();
 // Every solid the park made, built, so the first question asks the world as it stands.
 physics.flush();
 /**
@@ -995,7 +982,7 @@ const unblock = (collider: Collider): void => {
  * children, her body).
  */
 const topOver = (x: number, z: number, asking: { readonly people?: boolean; readonly exclude?: Collider | null } = {}): number => {
-  const hit = physics.groundBelow(OX + x, ROOM_CEILING_UNDERSIDE - SKIN, OZ + z, ROOM_CEILING_UNDERSIDE - LIBRARY_FLOOR_Y + 5, asking);
+  const hit = physics.groundBelow(OX + x, LIBRARY_FLOOR_Y + 20, OZ + z, 25, asking);
   return hit ? Math.max(0, hit.y - LIBRARY_FLOOR_Y) : 0;
 };
 /**
@@ -1682,7 +1669,7 @@ console.log("\nLINTEL — over the den's doorway: a flier stops at it, at every 
   // it does, no higher and no lower.
   const wallX = OX - LIBRARY_HALF_X;
   const [gapNorth, gapSouth] = libraryDenGap();
-  const topOver = (z: number): number => physics.groundBelow(wallX, ROOM_CEILING_UNDERSIDE - SKIN, OZ + z, ROOM_CEILING_UNDERSIDE - LIBRARY_FLOOR_Y + 5)?.y ?? Number.NaN;
+  const topOver = (z: number): number => physics.groundBelow(wallX, LIBRARY_FLOOR_Y + 30, OZ + z, 40)?.y ?? Number.NaN;
   const lintelTop = topOver((gapNorth + gapSouth) / 2);
   const spanTops = [(-LIBRARY_HALF_Z + gapNorth) / 2, (gapSouth + LIBRARY_HALF_Z) / 2].map(topOver);
   /** The west wall's own top — the reference every height below is taken from, so a lintel built wrong cannot move the ruler it is measured with. */
@@ -7743,7 +7730,7 @@ console.log('\nSECRET SHELF — the real child pulls the gold book; the leaf swi
     // so whether one runs through it is a matter of where the stripes fall. Aimed at the doorway's middle, from the room, a march MUST end in the den.
     // Nobody else is standing in the doorway's way: the girl who tried the secret shelf stood in front of it
     // (the den's stand, room (-16.97, -4.34)), a body of the world the marching body cannot pass — a march at the doorway
-    // slid round her or stuck on the leaf's end by the luck of what else was in the world (9 Dec: 3 of 3; with the ceilings in, 2 of 3).
+    // slid round her or stuck on the leaf's end by the luck of what else was in the world.
     child.stand(LIBRARY_DESK_STAND.x, LIBRARY_DESK_STAND.z, LIBRARY_DESK_STAND.facing);
     child.run(0.5);
     let doorMarches = 0;

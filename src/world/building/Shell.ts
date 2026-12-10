@@ -259,12 +259,21 @@ export class BuildingShell {
 // ------------------------------------------------------------------- decks
 
 /**
- * **The interior storeys' footprint, over the walls' outer faces** — half the slab in x and in z, floor-local metres: the one
- * owner of how far a castle floor runs, for the ceilings (`ceilings.ts`) that stand over it.
+ * **The interior storeys' four walls as runs, floor-local metres, their doorways in them** — the one owner of where a storey's walls stand, for the
+ * walls that go on up over them unseen (`tallWalls.ts`): north and south take the corners, east and west butt between them, exactly as
+ * {@link wallShapes} lays them, which cuts the front door's and the lift's gaps out of the same lines.
  */
-export function interiorSlabHalf(): { readonly x: number; readonly z: number } {
+export function interiorWallRuns(): readonly { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number }[] {
   const plan = planFor('interior');
-  return { x: outerX(plan), z: outerZ(plan) };
+  const ox = outerX(plan);
+  const oz = outerZ(plan);
+  const innerZ = plan.halfZ - HALF_WALL;
+  return [
+    { minX: -ox, maxX: ox, minZ: -oz, maxZ: -innerZ },
+    { minX: -ox, maxX: ox, minZ: innerZ, maxZ: oz },
+    { minX: plan.halfX - HALF_WALL, maxX: ox, minZ: -innerZ, maxZ: innerZ },
+    { minX: -ox, maxX: -plan.halfX + HALF_WALL, minZ: -innerZ, maxZ: innerZ },
+  ];
 }
 
 function outerX(plan: ShellPlan): number {

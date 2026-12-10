@@ -13,10 +13,10 @@ import {
   type GreatHallSeat,
 } from './castleFurniture';
 import { CASTLE_FLOORS, CASTLE_HALL, floorX, floorZ } from './floors';
-import { BUILDING_BASE_Y, LIFT_SHAFT } from './layout';
+import { BUILDING_BASE_Y } from './layout';
 import { BUILDING_FLOOR_HEIGHT } from '../../core/constants';
-import { addCeiling } from '../ceilings';
-import { interiorSlabHalf } from './Shell';
+import { addTallWalls } from '../tallWalls';
+import { interiorWallRuns } from './Shell';
 import { registerMarkedSolids } from './solidMarks';
 
 /**
@@ -82,17 +82,14 @@ export function furnishCastle(physics: Physics, floorGroups: readonly Group[]): 
   // so the shell's own marks on these groups are not added again (#891).
   for (const floor of floorGroups) registerMarkedSolids(physics, floor);
 
-  // **A ceiling over every roofed storey** (Jim, 10 Dec 2026), from the slab's own extent and the lift alcove that hangs off its west wall;
-  // the storey's walls are `BUILDING_FLOOR_HEIGHT` tall. The roof garden is open air and keeps its guard (`Shell.addRoofGuard`).
-  const slab = interiorSlabHalf();
+  // **Every roofed storey's walls go on up, unseen** (Jim, 10 Dec 2026): over the four lines `Shell.interiorWallRuns` says they stand on, the front
+  // door's and the lift's doorways in them. The roof garden is open air and keeps its guard (`Shell.addRoofGuard`).
+  const runs = interiorWallRuns();
   for (const floor of CASTLE_FLOORS) {
     if (!floor.roofed) continue;
-    addCeiling(physics, {
+    addTallWalls(physics, {
       space: `the castle's ${floor.name.replace(/^The /, '').toLowerCase()}`,
-      minX: floorX(floor, Math.min(-slab.x, LIFT_SHAFT.minX)),
-      maxX: floorX(floor, slab.x),
-      minZ: floorZ(floor, -slab.z),
-      maxZ: floorZ(floor, slab.z),
+      runs: runs.map((run) => ({ minX: floorX(floor, run.minX), maxX: floorX(floor, run.maxX), minZ: floorZ(floor, run.minZ), maxZ: floorZ(floor, run.maxZ) })),
       floorY: BUILDING_BASE_Y,
       wallTop: BUILDING_FLOOR_HEIGHT,
     });
