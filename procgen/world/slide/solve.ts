@@ -1505,6 +1505,16 @@ export interface SlideRefusal {
  */
 export const SLIDE_PIECE_BUDGET = 16_000_000;
 
+/**
+ * `LGP_TRACE_LIVE=1`: what each decision of a slide search cost and how it
+ * ended, on stderr — the same switch the park driver's live trace reads, and
+ * like it never part of anything a park stores.
+ */
+const LIVE_DECISIONS = ((): { write: (s: string) => unknown } | null => {
+  const nodeProcess = (globalThis as { process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => unknown } } }).process;
+  return nodeProcess?.env?.['LGP_TRACE_LIVE'] === '1' && nodeProcess.stderr ? nodeProcess.stderr : null;
+})();
+
 /** The message a refusal is thrown as, by the callers that cannot yet live without a slide. */
 export function slideRefusalMessage(refusal: SlideRefusal): string {
   return (
@@ -1623,10 +1633,15 @@ export function* slideRouteSearch(
     tried += 1;
     yield tried;
     const chute = solveChuteAt(decision, seedSalt);
+    const spentBefore = spent;
+    const decided = (how: string): void => {
+      LIVE_DECISIONS?.write(`slide-decision~ ${tried}/${attempts.length} pieces=${spent - spentBefore} ${how}\n`);
+    };
     let step = chute.next();
     while (!step.done) {
       spent += 1;
       if (spent > SLIDE_PIECE_BUDGET) {
+        decided('budget');
         return {
           refused: true,
           attemptsTried: tried,
@@ -1641,10 +1656,12 @@ export function* slideRouteSearch(
     }
     const attempt = step.value;
     if (!attempt) {
+      decided('no-route');
       lastComplaint = `admitted no route ${describeSlideAttempt(decision)}`;
       continue;
     }
     if (attempt.complaint !== null) {
+      decided('complaint');
       lastComplaint = `${attempt.complaint} (${describeSlideAttempt(decision)})`;
       continue;
     }
@@ -1656,6 +1673,7 @@ export function* slideRouteSearch(
     // See `cameraJudge.ts`.
     yield tried;
     const unfilmed = slideCamerasComplaint(chutePoints(attempt.route));
+    decided(unfilmed === null ? 'placed' : 'unfilmed');
     if (unfilmed === null) return { route: attempt.route };
     lastComplaint = `${unfilmed} (${describeSlideAttempt(decision)})`;
   }
