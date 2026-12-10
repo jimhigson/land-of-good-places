@@ -95,8 +95,13 @@ const DESIRE_CELL = 3;
 /** The most streets one park is given. A park that wants more has a network problem no desire line answers. */
 const MAX_DESIRE_STREETS = 16;
 
-/** The most lines put to the street router per park, nudges included — bounded work, counted not timed. */
-const MAX_LAY_ASKS = 600;
+/**
+ * The most lines put to the street router per park, nudges included — bounded
+ * work, counted not timed. Measured on seed 11 (forced to aim at 97%): 600
+ * asks took 45 s and were spent after nine streets, nearly all on the nudge
+ * ladders of lines the screens refuse wherever they are moved.
+ */
+const MAX_LAY_ASKS = 1500;
 
 interface DesireLine {
   readonly key: string;
@@ -186,6 +191,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
   let now = census();
   const before = now.share;
   const edges: PathEdge[] = [];
+  const laidEnds: (readonly [readonly [number, number], readonly [number, number]])[] = [];
   const streets: string[] = [];
   const tried = new Set<string>();
   let asks = 0;
@@ -215,6 +221,15 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
     let laid = false;
     for (const line of ranked) {
       tried.add(line.key);
+      // A line whose ends both lie near a street already laid is that
+      // street's line walked a little differently — the street was its
+      // answer, and a second one beside it would pave the same grass twice.
+      const near = (p: readonly [number, number], q: readonly [number, number]): boolean =>
+        Math.hypot(p[0] - q[0], p[1] - q[1]) < DESIRE_CELL;
+      const answered = laidEnds.some(
+        ([a, b]) => (near(a, line.from) && near(b, line.to)) || (near(a, line.to) && near(b, line.from)),
+      );
+      if (answered) continue;
       const name = `desire-${edges.length}`;
       const network = PATH_GRAPH;
       // The line as walked, then nudged: both ends moved together by the
@@ -236,6 +251,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
           continue;
         }
         edges.push(edge);
+        laidEnds.push([from, to]);
         layDesireStreets(edges);
         view.redraw();
         streets.push(
