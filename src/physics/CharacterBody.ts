@@ -89,6 +89,12 @@ const STEP_MARGIN = 0.005;
  * from there rides her up onto the top rather than off it.
  */
 const STEP_EDGE_LEAN = 5;
+/**
+ * **A wall, to her step's way down**: a face leaning no more than this off
+ * her up, degrees from upright. Her step comes down along it rather than
+ * onto it ({@link CharacterBody.stepUp}).
+ */
+const STEP_DOWN_WALL_DEG = 10;
 /** A rise cut short by less than this, metres, was not cut short: see `move`. */
 const RISE_SHORT = 1e-4;
 /** In the air, a lift past her own rise by more than this, metres, is a lift: see `move`. */
@@ -105,6 +111,8 @@ const WEDGE_TOLERANCE_DEG = 2;
 const WEDGE_CLEAR = 1e-3;
 /** The slowest she slides down a way out of the air she is held on (see `move`), m/s. */
 const SLIDE_MIN_SPEED = 1;
+/** How far off what holds her a slide starts, metres ({@link CharacterBody.clearOfHolds}): past the controller's skin, so it can sweep along. */
+const SLIDE_CLEAR = 5e-4;
 /** The most things touching her that `wedged` weighs. */
 const WEDGE_MAX_CONTACTS = 8;
 /** A walk held back by less than this, metres, was not held back: no step is looked for. */
@@ -165,6 +173,9 @@ const _push = /* @__PURE__ */ new Vector3();
 const _flatDir = /* @__PURE__ */ new Vector3();
 const _flatNormal = /* @__PURE__ */ new Vector3();
 const _down = /* @__PURE__ */ new Vector3();
+/** Her step's way down ({@link CharacterBody.stepUp}): straight down her up, or down along a wall she is against. */
+const _stepDown = /* @__PURE__ */ new Vector3();
+const _away = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
 const _way = /* @__PURE__ */ new Vector3();
@@ -212,6 +223,8 @@ export class CharacterBody {
   private reachShape: RAPIER_NS.Capsule | null = null;
   /** Scratch for `wedged`: the push of each thing touching her. */
   private readonly wedgeNormals: Vector3[] = [];
+  /** How many of {@link wedgeNormals} the last {@link wedged} filled. */
+  private wedgeCount = 0;
   /** `wedged`'s answer when she is not: her steepest way down, and its drop per metre. */
   private readonly slideDir = new Vector3();
   private slideDrop = 0;
@@ -459,6 +472,7 @@ export class CharacterBody {
       this.slideSpeed = Math.max(SLIDE_MIN_SPEED, this.slideSpeed + gravity * this.slideDrop * dt);
       this.ask.copy(this.slideDir).multiplyScalar(this.slideSpeed * dt);
       _walked.copy(this.feet);
+      this.clearOfHolds(_walked);
       this.sweep(_walked);
       moved = _moved.subVectors(this.feet, _start);
       along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
@@ -635,7 +649,7 @@ export class CharacterBody {
     this.feet.addScaledVector(dir, across);
     this.pose();
     // Down, onto what is there.
-    let hit = this.castAlong(_down.copy(up).negate(), rose + GROUND_PROBE, true);
+    let hit = this.stepDown(up, rose + GROUND_PROBE);
     if (!hit) return null;
     if (!this.below(hit, highest, up)) return null;
     const cosStand = Math.cos(((rules.maxClimbDeg - STEP_EDGE_LEAN / 2) * Math.PI) / 180);
@@ -660,7 +674,7 @@ export class CharacterBody {
       if (went < more - STEP_SHORT) return null;
       this.feet.addScaledVector(dir, went);
       this.pose();
-      hit = this.castAlong(_down.copy(up).negate(), rose + GROUND_PROBE, true);
+      hit = this.stepDown(up, rose + GROUND_PROBE);
       if (!hit || !this.below(hit, highest, up)) return null;
       // Nudged, what she lands on need only be no steeper than she stands on:
       // the nudge aims at a sharp corner, and a rounded one (a log pile's
@@ -669,9 +683,37 @@ export class CharacterBody {
       if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < Math.cos((rules.maxClimbDeg * Math.PI) / 180)) return null;
     }
     // Down onto it, a skin clear, where the controller would rest her.
-    this.feet.addScaledVector(up, -hit.time_of_impact);
+    this.feet.addScaledVector(_stepDown, hit.time_of_impact);
     this.pose();
     return this.overlapping() ? null : hit;
+  }
+
+  /**
+   * **Her step's way down**, `drop` metres along `up`: straight down — or, if
+   * that meets a wall she is beside (a face within
+   * {@link STEP_DOWN_WALL_DEG} of upright that the way down closes on), down
+   * along the wall's face instead, and on down. What she meets, the way down
+   * left in {@link _stepDown}.
+   *
+   * A wall a hair off her up stops a body straight down it as she passes:
+   * stood against the engine's back in the gap behind it, her up the
+   * planet's and the train's up its track's, its face leaned 0.6° off hers,
+   * and every step she tried came down on the engine's face 2 cm short of the
+   * floor — she was stopped dead there for good (#891, check:solids clause 13:
+   * walking off carriage 1 onto the platform).
+   */
+  private stepDown(up: Vector3, drop: number): RAPIER_NS.ColliderShapeCastHit | null {
+    _stepDown.copy(up).negate();
+    const hit = this.castAlong(_stepDown, drop, true);
+    if (!hit) return null;
+    const n = hit.normal1;
+    const nUp = n.x * up.x + n.y * up.y + n.z * up.z;
+    const into = n.x * _stepDown.x + n.y * _stepDown.y + n.z * _stepDown.z;
+    if (Math.abs(nUp) > Math.sin((STEP_DOWN_WALL_DEG * Math.PI) / 180) || into >= 0) return hit;
+    _stepDown.set(_stepDown.x - n.x * into, _stepDown.y - n.y * into, _stepDown.z - n.z * into).normalize();
+    // As far down her up as asked, along the wall.
+    const down = -(_stepDown.x * up.x + _stepDown.y * up.y + _stepDown.z * up.z);
+    return this.castAlong(_stepDown, drop / Math.max(down, 0.5), true);
   }
 
   /**
@@ -851,7 +893,28 @@ export class CharacterBody {
       }
     }
     this.slideDrop = best;
+    this.wedgeCount = count;
     return best < Math.sin((WEDGE_TOLERANCE_DEG * Math.PI) / 180);
+  }
+
+  /**
+   * `from` moved {@link SLIDE_CLEAR} off what holds her ({@link wedged}'s
+   * contacts), where that way is clear. Resting exactly her skin off an edge,
+   * the controller meets it at once going any way but away from it — along
+   * it too — and a slide off it went nowhere: she hung on a carriage's rim,
+   * 44° round her bottom, in the air for good, and could not jump again
+   * (#891, check:solids clause 13, jumping on carriage 2). A fifth of a
+   * millimetre off, the same slide goes all the way.
+   */
+  private clearOfHolds(from: Vector3): void {
+    _away.set(0, 0, 0);
+    for (let k = 0; k < this.wedgeCount; k += 1) _away.add(this.wedgeNormals[k]!);
+    if (_away.lengthSq() < 1e-12) return;
+    _away.normalize();
+    this.feet.copy(from);
+    this.pose();
+    const went = this.castAlong(_away, SLIDE_CLEAR);
+    from.addScaledVector(_away, went);
   }
 
   /**
