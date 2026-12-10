@@ -438,3 +438,8 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   Note seed 0's r3 is its shipped restart: the attempt hydrates parks/0.json (and was pet-slide red at base).
 - RE-SOLVE BLOCKER: check:pet-slide rejects 0r0/0r2/0r3/3r0 (switch fault, body agent). If it rejects every
   attempt, build:parks for the 10 cannot accept any; re-solve waits for that fix.
+- PROOFS: rainbow plan-only 11:0 (scratchpad/nudge/plan-rainbow-11-0.txt): stations 3-5 refused "finish rainbow foot
+  1.22/1.18/1.29 m from the railway corridor (needs 1.3)", station 6 placed, plan solved 35 s. Climbable floor: the
+  recorded short parks no longer reproduce at this code (12r2 28, 13r8 34 climbable; 10r2 gave up on pieces, train);
+  CONTROL with CLIMBABLE_TREE_FLOOR temporarily 40 on 13r8: floor phase planted 6 (34 -> 40) before its candidate
+  budget (scatter's 1985 again) ran out -- the lawn was full; restored (diff clean).
