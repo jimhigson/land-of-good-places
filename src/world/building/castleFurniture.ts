@@ -1293,7 +1293,8 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
   const chest = createCastleChest();
   chest.root.position.set(axisX + 9.5, 0, wallZ + inward * 3.4);
   chest.root.rotation.y = inward > 0 ? 0 : Math.PI;
-  markSolid(chest.root, 'box', 'treasure chest');
+  // A hull, not a box: the lid is domed, and the box's top corners stand 0.20 m off it (`check:solids` clause 2: a girl resting on one had nothing drawn within 0.15 m).
+  markSolid(chest.root, 'hull', 'treasure chest');
   group.add(chest.root);
   solids.push(
     footprintSolid('treasure chest', CASTLE_CHEST_FOOTPRINT, chest.root.position.x, chest.root.position.z, chest.root.rotation.y, CASTLE_CHEST_FOOTPRINT.top),

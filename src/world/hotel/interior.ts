@@ -113,6 +113,7 @@ import {
   flatStar,
   floorChevron,
   flowerTuft,
+  CONVEX_PARTS,
   hedge,
   lilyPond,
   napBlanket,
@@ -5972,7 +5973,15 @@ export class HotelInterior {
       // drawn (`measureTop`): a crystal or a frond comes to a point a few
       // millimetres across, so the width rule finds nothing to stand on —
       // where a guessed 1.4–1.5 m top under a `ledge: false` used to.
-      this.props.place(shell, room, model, { x: item.x, z: item.z, radius: item.radius ?? 0.6, ...measureTop(model) });
+      // A knot of separate convex pieces (a crystal cluster) is solid as each piece, not as one hull round all of them.
+      const pieces = model.userData[CONVEX_PARTS] === true ? model.children.filter((child): child is Mesh => (child as Mesh).isMesh === true) : [];
+      this.props.place(shell, room, model, {
+        x: item.x,
+        z: item.z,
+        radius: item.radius ?? 0.6,
+        ...measureTop(model),
+        ...(pieces.length > 0 ? { solidAs: pieces.map((drawn) => ({ drawn, shape: 'hull' as const })) } : {}),
+      });
     }
   }
 

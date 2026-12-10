@@ -98,6 +98,13 @@ const CRYSTAL_TONES: readonly number[] = [
 ];
 
 /**
+ * **A model that is a knot of separate convex pieces says so here**, on its group's `userData`: the hotel's props (`HotelProps`, `placeProps`) then
+ * make each piece a solid of its own, where one hull of the lot would bridge the gaps between them — a crystal cluster's hull stands 0.22 m off every
+ * shard it spans (`check:solids` clause 2, hotel breakfast room, seed 5, 10 Dec 2026).
+ */
+export const CONVEX_PARTS = 'convexParts';
+
+/**
  * A knot of faceted crystal shards, growing out of the floor.
  *
  * Six-sided cones, because a cone with a handful of radial segments *is* a
@@ -117,6 +124,8 @@ export function crystalCluster(
 ): Group {
   const group = new Group();
   group.name = 'hotel.crystals';
+  // Each shard is a convex solid of its own, as it is drawn: one hull of the cluster is a bridge across the gaps between them (`CONVEX_PARTS`).
+  group.userData[CONVEX_PARTS] = true;
   const rng = new Rng(seed);
 
   const count = rng.int(3, 4);
