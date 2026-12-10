@@ -204,6 +204,26 @@ const FRAME_SAFETY = 0.75;
  */
 const CEILING_SAFETY = 0.6;
 
+/**
+ * Fraction of the half-fov the animal's **drawn centre** must sit inside —
+ * looser than {@link FRAME_SAFETY}, which is about the seat it was put in.
+ *
+ * The frustum bound above is measured at the seat, the animal's origin at its
+ * feet, and a lying-down body is centred up-slope and above it. Where the near
+ * bound has raised the lens clear of a big animal (a puff, Keeb-Kerb) the two
+ * come apart: measured on park seed 3 riding the puff, the seat was 14° off the
+ * lens axis while the drawn centre was 29.9° off it, against a 30° half-fov and
+ * for tens of frames running — the picture's edge, with the animal's middle
+ * outside it (`check:pet-slide`, "the lens is aimed at the line": 32.9°).
+ * Bounding the centre at the *same* 0.75 as the seat would keep every animal
+ * mid-picture, and measured it also takes the lens a further 0.7 m up on
+ * average and halves the smallest share of frame a pet fills; this is the
+ * bound that only acts where the centre was about to leave the picture. The
+ * lens reaches its solved place by easing, so it trails the solve by a couple
+ * of degrees — the 15% left over is for that.
+ */
+const BODY_CENTRE_REACH = 0.85;
+
 const eye = new Vector3();
 /** To the companion's **seat** — what the frustum bound is measured on. */
 const toPet = new Vector3();
@@ -404,6 +424,9 @@ export function solveChaseEye(
       petBody.copy(petBodyNow?.centre ?? pet);
       toPetBody.copy(petBody).sub(eye);
       const distanceToBody = toPetBody.length();
+      const bodyAngle = Math.acos(
+        Math.min(1, Math.max(-1, toPetBody.clone().normalize().dot(axis))),
+      );
       const share = estimatedFrameShare(
         distanceToBody,
         // **The animal actually riding, seen from here** (#803): its own box,
@@ -429,7 +452,7 @@ export function solveChaseEye(
       const childAngle = Math.acos(
         Math.min(1, Math.max(-1, toChild.clone().normalize().dot(axis))),
       );
-      if (petAngle <= wanted && childAngle <= wanted) {
+      if (petAngle <= wanted && childAngle <= wanted && bodyAngle <= halfFovRad * BODY_CENTRE_REACH) {
       if (candidatesThisCall > solveWorstCandidates) solveWorstCandidates = candidatesThisCall;
         return { back, up: high, aimAt: aim, gaveUp: false };
       }
