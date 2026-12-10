@@ -17,7 +17,7 @@ import { refuseBridgeSiteForPaths } from './train/crossingPlanSolve';
  */
 import { GroundClaims } from '../../src/boot/groundClaims';
 import { ParkSolve, COARSE_ATTEMPT_CAP, type SolveBudget, type SolveStats } from '../boot/parkSolve';
-import { decisionSeed, refusal, type Advance, type FeatureBuilder, type Refusal } from '../boot/featureBuilder';
+import { NUDGE_LADDER, decisionSeed, refusal, type Advance, type FeatureBuilder, type Nudge, type Refusal } from '../boot/featureBuilder';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from '../../src/world/parkManifest';
 import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
 import { BUILT_SOLID_MARGIN, distanceToBuiltSolids } from '../../src/world/paths';
@@ -94,25 +94,29 @@ function coarse<T>(spec: {
   readonly deps: readonly string[];
   /** Attempts on offer; a function when what is on offer depends on what has been refused (the crossings). */
   readonly supply?: number | (() => number);
-  solve(attempt: number): Generator<number, T | Refusal, void>;
+  /** Small moves on offer for this refusal (the driver's nudge rung); none if absent. */
+  nudges?(cause: Refusal): number;
+  solve(attempt: number, nudge?: Nudge): Generator<number, T | Refusal, void>;
   set(value: T): void;
   clear(): void;
   claims?(value: T): Advance & object;
 }): FeatureBuilder {
   let placed = false;
+  const nudges = spec.nudges;
   return {
     name: spec.name,
     deps: spec.deps,
-    *advance(attempt) {
+    ...(nudges ? { nudges: (cause: Refusal) => nudges(cause) } : {}),
+    *advance(attempt, nudge) {
       if (placed) return 'done';
-      const outcome = yield* spec.solve(attempt);
+      const outcome = yield* spec.solve(attempt, nudge);
       if (typeof outcome === 'object' && outcome !== null && (outcome as Refusal).refused === true) {
         return outcome as Refusal;
       }
       spec.set(outcome as T);
       placed = true;
       const increment = spec.claims ? spec.claims(outcome as T) : { claims: [] };
-      return { ...increment, label: `attempt=${attempt}` };
+      return { ...increment, label: `attempt=${attempt}${nudge ? ` nudge=${nudge.step}` : ''}` };
     },
     back() {
       placed = false;
@@ -324,19 +328,66 @@ function unlessTrainInnocent(
   return consumed;
 }
 
+/**
+ * **The layout takes the ladder's metre-scale rings, not its centimetres** —
+ * nudge `n` is `NUDGE_LADDER[LAYOUT_NUDGE_FROM + n - 1]`: the 0.5 m and 1 m
+ * rings, sixteen moves. A plot is ten to thirty metres across; a centimetre of
+ * it changes nothing the cruiser's loop, the arch's slots or a drawn run can
+ * see, and every layout nudge re-solves all that stands on the layout (the
+ * cruiser's search alone is 2-46 s), so the small rings would spend the
+ * solve's piece budget asking the same question again.
+ */
+const LAYOUT_NUDGE_FROM = NUDGE_LADDER.findIndex((step) => step.distance >= 0.5);
+
+/** Where a plot of the layout stands, as a refusal's `at` — none if the layout has no such plot. */
+function plotAt(id: string): { at?: { readonly x: number; readonly z: number } } {
+  const entry = planPart('layout').entries.get(id);
+  return entry ? { at: { x: entry.x, z: entry.z } } : {};
+}
+
+/** The plot of `layout` whose centre is nearest `at` — the one a nudge moves. */
+function nearestPlot(layout: ParkLayout, at: { readonly x: number; readonly z: number }): string | null {
+  let best: string | null = null;
+  let bestDistance = Infinity;
+  for (const [id, entry] of layout.entries) {
+    if (id === 'fountain') continue;
+    const d = Math.hypot(entry.x - at.x, entry.z - at.z);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = id;
+    }
+  }
+  return best;
+}
+
 function builders(): readonly FeatureBuilder[] {
+  // The layout last set, kept through the unwind that clears it: a nudge
+  // names a plot of the layout that was refused, and moves that plot.
+  let lastLayout: ParkLayout | null = null;
   const layoutBuilder = coarse<ParkLayout>({
     name: 'layout',
     deps: [],
     supply: PARK_RESTARTS,
-    *solve(attempt) {
+    // **Nudge first** (Jim, 10 Dec 2026: *"reposition one building etc and try
+    // again"*, *"small adjustments can fix it as it goes"*). A refusal that
+    // says where it was refused — paving under a booth, the rail race's arch,
+    // the sky cruiser's loop — moves the plot nearest that place by the
+    // ladder's centimetres, then decimetres, before the layout is redrawn.
+    nudges: (cause) => (cause.at && lastLayout ? NUDGE_LADDER.length - LAYOUT_NUDGE_FROM : 0),
+    *solve(attempt, nudge) {
       const restart = layoutRestartBase() + attempt;
-      const outcome = yield* layoutRestartSearch(restart);
+      const plot = nudge?.cause.at && lastLayout ? nearestPlot(lastLayout, nudge.cause.at) : null;
+      const move = nudge ? NUDGE_LADDER[LAYOUT_NUDGE_FROM + nudge.step - 1] : undefined;
+      const outcome = yield* layoutRestartSearch(
+        restart,
+        move && plot ? { entry: plot, dx: move.dx, dz: move.dz } : undefined,
+      );
       if (outcome.kind === 'layout') return outcome.layout;
       return refusal(`layout restart ${restart}: ${outcome.reason}`);
     },
     set(layout) {
       pathRefusals().clear();
+      lastLayout = layout;
       setLayout(layout);
     },
     clear() {
@@ -377,7 +428,7 @@ function builders(): readonly FeatureBuilder[] {
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         cruiserMissedTheCastle = error instanceof CruiserMissedTheCastle;
-        return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'] });
+        return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'], ...plotAt('stall.skyCruiser') });
       }
       const planned = yield* countingSeams(finishCruiserPlanSearch(route, start.rng));
       // The search asked the plan; this asks the curve riders fly. Both are
@@ -386,7 +437,7 @@ function builders(): readonly FeatureBuilder[] {
       // `skyCruiserAlwaysFliesThroughTheCastle` reads — so a loop that missed
       // is refused here, before anything is built on it, never shipped.
       if (planned.route.castleSpan === null) {
-        return refusal('sky cruiser: the built loop never enters the castle', { consumed: ['layout'] });
+        return refusal('sky cruiser: the built loop never enters the castle', { consumed: ['layout'], ...plotAt('stall.skyCruiser') });
       }
       return planned;
     },
@@ -482,7 +533,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(
           `rail race: no lane rotation leaves every duck bar a legal slot on the ${ring.length.toFixed(1)} m ` +
             `ring with the arch at ${ring.startDistance.toFixed(2)} m (station ${attempt})`,
-          { consumed: ring.archDecidedBy },
+          { consumed: ring.archDecidedBy, ...plotAt('stall.railRacer') },
         );
       }
     },
@@ -669,7 +720,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(
           `paths: drawn run ${under.run} lays paving under a booth, a building or inside the railway's fences at ` +
             `(${under.x.toFixed(1)}, ${under.z.toFixed(1)})`,
-          { consumed: ['layout'] },
+          { consumed: ['layout'], at: { x: under.x, z: under.z } },
         );
       }
       yield 0;
