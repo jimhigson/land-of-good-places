@@ -109,3 +109,10 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   EXITS_PROVE=count-falling proves red at 0.60 m). Scratch harness:
   scripts/zz/mk-exits-tort.sh (TORT_TRACE=1).
 - Next: exits + hotel run 2 going; then run 3; then report.
+- check:exits run 2: 'one frame carried her 0.54 m' at tree-14's walk-out
+  onto a garden wall coping — pre-existing (0.505 on c5022fa3; identical on
+  the old body, scripts/zz/coping-step.mts). 2ac1569f: stepUp's edge nudge
+  goes straight at the edge (was along the walk: 0.345 m at a slant edge;
+  now the frame is 0.363 m). Merged origin/feat/physics-891 (ceilings) as
+  be0e001d. Next: solids core+park, then exits x3, hotel, library, on the
+  merge. Baselines: solids-3 (2 red), solidspark-3 (5 red) in scratchpad p3.
