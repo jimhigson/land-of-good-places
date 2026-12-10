@@ -376,7 +376,14 @@ export async function buildAcceptedParks(
               `    seed ${String(seed).padStart(2)} restart ${record.restart}: ` +
                 (record.accepted
                   ? `accepted as shipped (${record.measuresAsked} measures, ${(record.wallMs / 1000).toFixed(0)} s)`
-                  : `rejected by ${record.forcedBy.map((f) => f.measure).join(' | ').slice(0, 240)} (${(record.wallMs / 1000).toFixed(0)} s)`),
+                  : `rejected by ${record.forcedBy.map((f) => f.measure).join(' | ').slice(0, 240)} (${(record.wallMs / 1000).toFixed(0)} s)` +
+                    // A solve that gave up says why on the spot: "build" alone
+                    // left the reason in memory until the seed was accepted,
+                    // and a seed that never is took it with it (build H's seed 15).
+                    record.forcedBy
+                      .filter((f) => f.measure === 'build')
+                      .map((f) => `\n      build: ${f.first.slice(0, 300)}`)
+                      .join('')),
             ),
         };
         const accepted = await acceptPark(seed, options);

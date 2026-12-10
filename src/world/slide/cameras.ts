@@ -763,6 +763,56 @@ export function momentsHidden(
 }
 
 /**
+ * **How many steps the park's trackside clause cuts a beat into** to find how
+ * little of the frame she fills — 41 moments, twice the placer's
+ * {@link BEAT_SAMPLES}. The finer sweep is what makes the clause the harder of
+ * the two questions, so an eye the placer ranked clear of the floor can still
+ * fall under it here.
+ */
+export const TRACKSIDE_SHARE_SAMPLES = 40;
+
+/** What a placed trackside eye shows of her across its own beat. See {@link readTracksideEye}. */
+export interface TracksideReading {
+  /** Moments, one a frame, at which something in the occluders hides her from the eye ({@link momentsHidden}). */
+  readonly hidden: number;
+  /** How many moments that was asked at. */
+  readonly moments: number;
+  /** The least of the frame her body fills, across {@link TRACKSIDE_SHARE_SAMPLES} steps ({@link worstBodyShare}). */
+  readonly share: number;
+  /** How far down her own body the eye looks at that worst moment. */
+  readonly along: number;
+}
+
+/**
+ * **What a placed trackside eye shows of her across its beat — the one reading
+ * of it.** `test/procgen/parkFacts.ts` takes it against the chute and the
+ * castle, for the park's trackside clause. The slide's plan-time judge
+ * (`procgen/world/slide/cameraJudge.ts`) takes it against the chute alone,
+ * before the castle is stood, so a chute its own cameras cannot see past is
+ * refused while the slide is being searched, not after a whole park has been
+ * built round it. One function, so the judge can only refuse what the clause
+ * would refuse.
+ */
+export function readTracksideEye(
+  sight: Raycaster,
+  eye: Vector3,
+  curve: RideCurve,
+  from: number,
+  to: number,
+  speed: number,
+  occluders: Object3D | readonly Object3D[],
+): TracksideReading {
+  const moments = ridersEveryFrame(curve, from, to, speed);
+  const seen = worstBodyShare(eye, ridersAcross(curve, from, to, TRACKSIDE_SHARE_SAMPLES));
+  return {
+    hidden: momentsHidden(sight, eye, moments, occluders),
+    moments: moments.length,
+    share: seen.share,
+    along: seen.along,
+  };
+}
+
+/**
  * **Stand the eye where it can see her for the whole beat — searched, not
  * constructed.**
  *

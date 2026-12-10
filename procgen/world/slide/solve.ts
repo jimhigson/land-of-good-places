@@ -36,6 +36,7 @@ import { Geo, worldYAtAltitude, worldYAtRadius } from '../../../src/world/geo';
 import { altitudeAt } from '../../../src/world/terrain';
 import { CHUTE_ENVELOPE, chuteCentreLine } from '../../../src/world/building/SlideRide';
 import { distanceToLowChute, lowChuteSegments } from './lowChute';
+import { slideCamerasComplaint } from './cameraJudge';
 
 /**
  * Gentlest turn the chute may make.
@@ -1643,8 +1644,20 @@ export function* slideRouteSearch(
       lastComplaint = `admitted no route ${describeSlideAttempt(decision)}`;
       continue;
     }
-    if (attempt.complaint === null) return { route: attempt.route };
-    lastComplaint = `${attempt.complaint} (${describeSlideAttempt(decision)})`;
+    if (attempt.complaint !== null) {
+      lastComplaint = `${attempt.complaint} (${describeSlideAttempt(decision)})`;
+      continue;
+    }
+    // **Then whether its own cameras can film it** — asked last because it is
+    // the dear one (about a second: the trackside eyes are searched and stood
+    // against the built chute), and asked here rather than left to the park's
+    // trackside clause, which could only refuse the whole park after a build.
+    // A chute that fails it is a collision like any other: the next decision.
+    // See `cameraJudge.ts`.
+    yield tried;
+    const unfilmed = slideCamerasComplaint(chutePoints(attempt.route));
+    if (unfilmed === null) return { route: attempt.route };
+    lastComplaint = `${unfilmed} (${describeSlideAttempt(decision)})`;
   }
   return { refused: true, attemptsTried: tried, blocker: lastComplaint };
 }

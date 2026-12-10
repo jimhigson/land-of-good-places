@@ -45,7 +45,7 @@ import { InteriorLighting } from './InteriorLighting';
 import { addRoofGuard, BuildingShell } from './Shell';
 import { ShopUnits } from './ShopUnits';
 import { Shops } from './shops/Shops';
-import { CHUTE_ENVELOPE, SlideFrame, SlideRide, troughFloorAt } from './SlideRide';
+import { CHUTE_ENVELOPE, SlideFrame, SlideRide, ginormousSlideRide, troughFloorAt } from './SlideRide';
 import { SlideBody } from '../slide/SlideBody';
 import { Toilets } from './Toilets';
 import { Trampoline } from './Trampoline';
@@ -2715,11 +2715,7 @@ function buildGinormousSlide(): SlideRide {
   // reads `pointAt` and therefore reads world space too.
   const points = SLIDE_PLAN.points.map((p) => new Vector3(p.x, p.y, p.z));
 
-  return new SlideRide(points, {
-    name: 'ginormous-slide',
-    colour: PALETTE.slideChute,
-    railColour: PALETTE.slideRail,
-  });
+  return ginormousSlideRide(points);
 }
 
 /**

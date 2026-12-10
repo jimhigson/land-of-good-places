@@ -658,3 +658,18 @@ function railCurve(frames: readonly Frame[], side: -1 | 1): CatmullRomCurve3 {
 function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
 }
+
+/**
+ * **The ginormous slide's ride, from its planned points** — the one recipe.
+ * `Building` builds the park's chute with it, and the slide's plan-time camera
+ * judge (`procgen/world/slide/cameraJudge.ts`) builds the chute it stands the
+ * trackside cameras against with it, so the chute those cameras were judged
+ * against is the chute that is built, mesh for mesh.
+ */
+export function ginormousSlideRide(points: readonly Vector3[]): SlideRide {
+  return new SlideRide(points, {
+    name: 'ginormous-slide',
+    colour: PALETTE.slideChute,
+    railColour: PALETTE.slideRail,
+  });
+}

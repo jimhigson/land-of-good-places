@@ -2784,7 +2784,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // middle, no head), and it rejected eyes the placer had found best on
     // fifteen of sixteen checked-in parks. Imported where it is used, as this
     // function does for every `src/` module the seed could reach.
-    const { ridersAcross, ridersEveryFrame, momentsHidden, worstBodyShare, TRACKSIDE_BODY_FLOOR } = await import(
+    const { readTracksideEye, TRACKSIDE_BODY_FLOOR } = await import(
       '../../src/world/slide/cameras.ts'
     );
     slideTracksideBodyFloor = TRACKSIDE_BODY_FLOOR;
@@ -2831,15 +2831,19 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // — three definitions of one sight line. The ride (`check:slide-rider`,
       // a ray to her real torso every frame) is still the judge of where she
       // actually rides.
-      const moments = ridersEveryFrame(slide, shot.from, shot.to, GIANT_SLIDE_SPEED);
-      const blocked = momentsHidden(caster, eye, moments, occluders);
-      const sightSamples = moments.length;
+      //
       // **How much of her this eye can show, at its worst** — over the whole
       // beat, 41 moments (the placer scores 21 of them; the finer sweep is
       // what makes this the harder of the two questions).
-      const seen = worstBodyShare(eye, ridersAcross(slide, shot.from, shot.to, SAMPLES));
-      const worstShare = seen.share;
-      const worstEndOn = Math.abs(seen.along);
+      //
+      // Both read by `readTracksideEye`, which the slide's plan-time judge
+      // also asks (of the chute alone): one reading, so the judge cannot
+      // refuse a chute this clause would pass.
+      const reading = readTracksideEye(caster, eye, slide, shot.from, shot.to, GIANT_SLIDE_SPEED, occluders);
+      const blocked = reading.hidden;
+      const sightSamples = reading.moments;
+      const worstShare = reading.share;
+      const worstEndOn = Math.abs(reading.along);
       slideCameras.push({
         beat,
         eye: [eye.x, eye.y, eye.z],
