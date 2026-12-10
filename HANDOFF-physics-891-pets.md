@@ -65,3 +65,11 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   stepped over in the bench - the carriage case needs the real train).
 - check:solids-park on 790de229: train clauses now 'standing on it: NONE
   asked at Bluebell Halt' and 'jumping: carriage 2 1 jump in 12 s'.
+- c5022fa3 (past-the-end companions wait in her backpack until she walks
+  their place out): check:exits full GREEN x3 (identical but for a timing
+  line), check:hotel GREEN (run 2 going). Tried and dropped: "never step
+  aside for one behind you" (no effect: the trace was identical).
+- Train harness: scripts/zz/mk-solids-train.sh (check-solids --part=park,
+  clauses 10/12 off; STEPOFF_TRACE=1 traces the spots search and her step
+  off a carriage; run with SOLIDS_SKIP_CENSUS=1). On 790de229 clause 13
+  found NO spot beside Bluebell Halt's platform at all (not the rim).
