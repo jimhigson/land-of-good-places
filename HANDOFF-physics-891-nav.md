@@ -524,3 +524,14 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   r6 cruiser 19.8M train 19.7M slide 446k; 22x train dead-ended, 17x cruiser missed castle
   => the train's commonest is "did not solve: every attempt dead-ended", not "kept no crossing" (r1 only).
 - BUILD J 14:06: + 10 r0 accepted (7 of 10). 12: r0 build, r1 rail-race. 9: r0, r1 build. 13 not started.
+- 14:10 THE MOVE, on its own branch feat/physics-891-move (worktree .claude/worktrees/physics-891-move, off nav
+  15fe80308) so nav stays plan-identical to J until J's parks are validated:
+  6d3a0f7c8 train/route.ts crossingMiss(route) -> {clause gate|bridge|stations|destinations, x,z}; TrainRouteUnsolvable.miss;
+            coaster/route.ts CruiserMissedTheCastle.nearest (loop's nearest approach to BUILDING_CENTRE); both refusals
+            carry `at` + Refusal.nudgeLimit=4 -> layout offers WHOLE_SEARCH_LAYOUT_NUDGES (1 m ring, opposite pairs).
+  52307200a LGP_TRACE_LIVE prints `park-solve~ spent <feature>#n attempt= pieces=N placed|refused` (live only; the
+            stored trace is hashed into the park digest, so never there).
+  Slide cap NOT yet changed: choosing it from per-search placing costs (afterA runs + shipped totals).
+- Runs: shipped.sh = every accepted park's shipped restart plan-only at nav (before the move) -> scratchpad/nudge/shipped/.
+  6 r2: its solve hits 2 castle misses (unwinding to layout) + 1 lost crossing (train retried) -> the move WOULD change
+  6 r2 if re-solved (it will not be; parks are validated, not re-solved). after4.sh afterA = seed 4 r0-r7 at 52307200a.
