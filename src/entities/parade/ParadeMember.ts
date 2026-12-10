@@ -128,6 +128,9 @@ const BED_HOP_ASK_SECONDS = 0.2;
 
 const _approach = /* @__PURE__ */ new Vector3();
 
+/** How far from its place in her line a companion is put down, at the most, before it waits in her backpack instead, metres. */
+const PLACE_FURTHEST = 3;
+
 /** How near its landing a hop's path is its own bed's middle, metres in plan: not hopped over, hopped into. */
 const BED_HOP_LANDING = 0.5;
 
@@ -960,7 +963,11 @@ export class ParadeMember {
     this.position.set(x, y, z);
     if (this.body && !this.flying && !this.leaving) {
       this.body.setEnabled(true);
-      const spot = this.body.putDownIfRoom(x, y, z);
+      // Nearest its place first; with her line all round it (a story circle's
+      // cushions, her bedside), the nearest room further off, before her
+      // backpack — two of six companions off a library cushion went into it
+      // with clear floor a couple of metres away (#891).
+      const spot = this.body.putDownIfRoom(x, y, z) ?? this.body.putDownIfRoom(x, y, z, PLACE_FURTHEST);
       if (spot) this.position.copy(spot);
       else this.waitForRoom();
     }

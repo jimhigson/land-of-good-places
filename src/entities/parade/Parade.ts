@@ -119,6 +119,14 @@ const HOP_RIPPLE = 0.075;
 const ON_LINE_RADIUS = 0.6;
 
 /**
+ * **How far short of the end of her line a companion whose place is past it
+ * waits**, metres, at the most: its own spacing past the end, up to this. Near
+ * enough the line's start to be on it as soon as she has walked its place out;
+ * far enough that the companions waiting there are not all on the one point.
+ */
+const LINE_END_WAIT = 2;
+
+/**
  * **Where her line forms up when she gets off a ride** ({@link Parade.formUpBehind}):
  * how far out a clear run is looked for, metres — three companions' worth of
  * line — and in steps of a little more than a trail crumb.
@@ -989,6 +997,32 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // A member that has never been placed has no body to route *from* — see
     // `spaceOut`, which places it onto exactly this point.
     if (!member.placed) return;
+
+    // **Its place is past the end of the line she has walked** — just up
+    // and the trail a metre long, after a nap, a ride, a teleport. The trail
+    // answers every such place with its oldest crumb, so every companion that
+    // far back aimed at the one point and they jammed there, shoving each
+    // other off it (#891: "Next day" in the suite, Keeb-Kerb 7.7 m behind
+    // her). The line goes on past its end instead, toward where each one
+    // stands: it waits its own spacing back from the end (no more than
+    // `LINE_END_WAIT`), and comes on as she walks the line out.
+    const past = Math.min(member.offset - this.trail.length, LINE_END_WAIT);
+    if (past > 0) {
+      const body = member.root.position;
+      const end = member.target;
+      const away = Math.hypot(body.x - end.x, body.z - end.z);
+      if (away <= past) {
+        // Its place is not walked out yet: it waits where it stands — no
+        // walk to plan, and none to a spot under its own feet, which the
+        // lattice answers with a lap round the nearest bed.
+        end.copy(body);
+        this.routes.get(member.uid)?.clear();
+        return;
+      }
+      const k = past / away;
+      end.x += (body.x - end.x) * k;
+      end.z += (body.z - end.z) * k;
+    }
 
     // On the line: the trail is this animal's route, and it is already on it.
     if (this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS) {
