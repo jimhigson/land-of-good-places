@@ -73,3 +73,12 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   clauses 10/12 off; STEPOFF_TRACE=1 traces the spots search and her step
   off a carriage; run with SOLIDS_SKIP_CENSUS=1). On 790de229 clause 13
   found NO spot beside Bluebell Halt's platform at all (not the rim).
+- check:hotel GREEN x2 on c5022fa3 (identical). Run 3 still to do.
+- Train (ac1ef2f9, CharacterBody): (a) carriage-1 step-off stuck in the gap
+  behind the engine: stepUp's straight-down cast scraped the engine's back
+  face (leans 0.6 deg off her up) 2 cm short of the floor -> stepDown turns
+  off a wall within 10 deg of upright. (b) carriage-2 jump hung on the rim
+  (44 deg edge, slide-off) because a body exactly a skin off an edge cannot
+  be swept along it (toi 0); 0.2 mm off it slides -> clearOfHolds 0.5 mm.
+  Harness: both train clauses red -> green. test/collision 48+1.
+- Merged origin/feat/physics-891 (cdbe46f3) as b6dcb37c.
