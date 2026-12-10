@@ -32,7 +32,7 @@ import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
 import { buildPaths } from './pathGraph';
 import type { Physics } from '../physics/Physics';
-import { BOUNDARY_WALL_COLLISION_HALF } from './boundary';
+import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
 import { upFor } from './up';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
@@ -414,10 +414,10 @@ function buildBoundaryWall(physics: Physics): Group {
   // through, closed onto the piers by the returns either side of it.
   // `theWallClosesOntoTheGate` (test/procgen/invariants.ts) sees a gap beside
   // the arch.
-  physics.ownedBy('boundary wall', () => {
-    physics.solidInstances(blocks, 'box', 'boundary wall');
-    physics.solidInstances(pillars, 'box', 'boundary pillar');
-    physics.solidInstances(caps, 'hull', 'boundary pillar cap');
+  physics.ownedBy(BOUNDARY_WALL_OWNER, () => {
+    physics.solidInstances(blocks, 'box', BOUNDARY_MASONRY_SOLIDS.block);
+    physics.solidInstances(pillars, 'box', BOUNDARY_MASONRY_SOLIDS.pillar);
+    physics.solidInstances(caps, 'hull', BOUNDARY_MASONRY_SOLIDS.cap);
     parkEdgeLeash(physics);
   });
 

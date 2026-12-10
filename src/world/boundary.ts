@@ -707,6 +707,26 @@ export const GARDEN_PLAY_BOUNDARY: ParkBoundary = PARK_BOUNDARY;
 export const BOUNDARY_WALL_COLLISION_HALF = 0.45;
 
 /**
+ * **What the boundary wall's drawn stone is called in the physics world**:
+ * the owner `Garden.ts` builds it under, and the solids it names. One owner,
+ * because more than one thing asks "is the stone here?" of the physics world
+ * (`check:gateway`, the railway fence keeping off it), and a copied list goes
+ * stale the day a part is renamed. The park's undrawn edge leash is owned by
+ * the wall too, and is deliberately not in the set: it is not stone.
+ */
+export const BOUNDARY_WALL_OWNER = 'boundary wall';
+export const BOUNDARY_MASONRY_SOLIDS = {
+  block: 'boundary wall',
+  pillar: 'boundary pillar',
+  cap: 'boundary pillar cap',
+} as const;
+const MASONRY_NAMES: ReadonlySet<string> = new Set(Object.values(BOUNDARY_MASONRY_SOLIDS));
+/** Is a solid of this owner and name the boundary wall's drawn stone? */
+export function isBoundaryMasonry<T extends { readonly owner: string; readonly what: string }>(info: T | undefined): info is T {
+  return info !== undefined && info.owner === BOUNDARY_WALL_OWNER && MASONRY_NAMES.has(info.what);
+}
+
+/**
  * How far inside the park's edge a ride's exit must sit, in metres.
  *
  * A statement about the boundary, so it lives with the boundary: a point can
