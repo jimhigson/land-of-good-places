@@ -552,3 +552,8 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   Running now, both on the move worktree, DO NOT EDIT it: after4.sh diagA (seed 4 r0-r7) and shippeddiag.sh
   (the 15 shipped restarts, slide decision cost sample) -> scratchpad/nudge/seed4/diagA-*, scratchpad/nudge/shippeddiag/.
   Then choose the slide cap (per search or per decision) from those, pass B.
+- J seed 13: r4 rainbow+paving+..., r5 build 40M (cruiser searching), r6 poi.stranded, r7 build "decision zero redrawn 16
+  times and cruiser still refuses — castle miss (rescue tier)". Still running.
+- Slide decisions, partial sample (diagA r0-r2 + 7 shipped): 55 placed, max 3.9M, 3 in 1-4M, none above 4M; every
+  decision above 4M ended refused (4 complaint, 2 unfilmed, 1 budget). The 9.07M / 15.0M PLACED searches were cumulative
+  over several decisions, not one dear decision.
