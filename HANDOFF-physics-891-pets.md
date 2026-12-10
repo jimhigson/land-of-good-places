@@ -99,3 +99,13 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   rests 1.8 cm over it; the owl rose and waited airborne).
 - Scratch: scripts/zz/mk-library-owl.sh (OWL_TRACE=1, OWL_CASE1=1).
 - Next: check:exits + check:hotel on the final code (run 1 going), x3.
+- check:hotel GREEN on 9d43d681 (run 1 of the final code).
+- check:exits went red on the final code: the tortoise's hop-off by its bay
+  put her outside the hall's south wall on the floor slab's lip, and she
+  fell into the void. It was green on c5022fa3 only because bodyReaches
+  counted a body falling past the way out (0.60 m "reached", 20 m under).
+  23a69210: dismount takes the inboard flank when the outboard spot is past
+  the wall; bodyReaches counts only resting places (ledge control,
+  EXITS_PROVE=count-falling proves red at 0.60 m). Scratch harness:
+  scripts/zz/mk-exits-tort.sh (TORT_TRACE=1).
+- Next: exits + hotel run 2 going; then run 3; then report.
