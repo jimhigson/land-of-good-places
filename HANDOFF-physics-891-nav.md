@@ -535,3 +535,10 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
 - Runs: shipped.sh = every accepted park's shipped restart plan-only at nav (before the move) -> scratchpad/nudge/shipped/.
   6 r2: its solve hits 2 castle misses (unwinding to layout) + 1 lost crossing (train retried) -> the move WOULD change
   6 r2 if re-solved (it will not be; parks are validated, not re-solved). after4.sh afterA = seed 4 r0-r7 at 52307200a.
+- afterA (locations + nudgeLimit 4), r0-r3 so far vs before: r0 GAVE UP 98 s (102), r1 GAVE UP 177 s (243), r2 SOLVED 158 s (59),
+  r3 ? . Nudge yield (scratchpad/nudge/nudgeyield.py): 2 of 29 whole-search nudges let the asking feature place.
+  Train lost-crossing clause on seed 4: GATE 22 of 36 (rail within GATE_WALK_RAIL_CLEARANCE of the fixed gate at 0,62.6;
+  no plot move answers that), bridge 9, destinations 5. Cruiser misses come nearest the castle 40-70 m out.
+  Slide placings (per-turn print): 20 of 22 under 1.5M; two at 9.07M (r1) and 15.02M (r3); one 16M refusal (r0),
+  after which the cruiser re-drew and the next slide search on the SAME layout ran 15M+ into the 40M budget.
+  => a lower per-search cap alone halves r0's sink but each cruiser re-draw pays it again (6 cruiser attempts).
