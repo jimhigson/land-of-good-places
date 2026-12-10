@@ -404,3 +404,27 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   wall. Owner: the train route's boundary keep-off (train obstacles / route search) should include
   FENCE_OFFSET + FENCE_HALF_THICKNESS + block depth + COPLANAR_SEAM_BAND; or the fence drops outer panels the
   wall already stands behind. Not started.
+
+### 10 Dec, midday
+- test:procgen on nav vs shipped parks (scratchpad/nudge/procgen.txt): 20 fail / 2372 pass, ALL on the 10 stale
+  parks (2,4,6,7,8,9,10,12,13,15); strict subset of the 21 at the ceilings base (ceil/procgen-base.log; seed 11's
+  chute fixed since). My src changes add none.
+- 211ea39f FENCE: boundary|fence root cause = the outer rail fence ran THROUGH the wall wherever the line hugs the
+  rim (CORRIDOR_RADIUS 1.8 < FENCE_OFFSET 2.0; seed 14: 14 drawn posts/rails inside blocks/pillars). fence.ts
+  clearOfTheMasonry asks the physics world (wall built first by Garden) per post/rail grown by COPLANAR_SEAM_BAND:
+  post in stone not drawn; rail cut back (2 cm slices) to parts clear of stone AND hanging on a standing post;
+  posts holding no rail dropped. group.userData.clearOfTheMasonry tally (seed 14: 6 posts, 4 rails dropped, 4 cut).
+  Masonry names: one owner boundary.ts (BOUNDARY_WALL_OWNER, BOUNDARY_MASONRY_SOLIDS, isBoundaryMasonry), used by
+  Garden, fence, check:gateway. Independent drawn-mesh measure (scratch nav-fencestone.mts): 0 pieces within 1 cm
+  after on 14/5/0/1; 14 before on 14 (base worktree).
+- baefd910 INVARIANT theRailwayFenceStandsClearOfTheWall (drawn instance OBBs, SAT gap < COPLANAR_SEAM_BAND).
+  Red run seed 14 with the rule bypassed: 45 pairs, worst 0.516 m in; green with it.
+- 5957fa1b CLIMBABLE FLOOR: CLIMBABLE_TREE_FLOOR=24 in constants.ts (one owner; invariant reads it). Tree builder
+  floor phase after cover: plants climbable lollipops (CLIMB_FLOOR_SALT, scatter-style draw, up to the scatter's
+  candidate count again) while climbable <= floor; accommodate keeps any climbable canopy climbable. Recorded
+  floor rejections: 1r0 (21), 10r2 (18), 12r2 (24), 13r3/r8/r11 (23/24/23), 7r0 (24). Proof run: scratchpad/
+  nudge/climb.sh (fresh solves 12:2 10:2 13:8 -> climb-S-R.txt, ledger floorPlanted = what the floor added).
+- Gate-arch span: recorded complaints are the OLD engine's format (circle r 0.35 at 2.7, 61.3); no post-switch
+  named offender found in logs. Skipped unless it recurs.
+- kerb|surface: KerbCover (pathGraph.ts ~1106) already buries kerb under other routes' paving; residue areas
+  0.000-0.002 m2 on seeds 4 and 13 only (both being re-solved). Deferred.
