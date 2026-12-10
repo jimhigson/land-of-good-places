@@ -386,3 +386,10 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   before 0/5 solved; after 4/5 (0r0 43 s, 0r2 87 s, 3r2 155 s, 3r3 55 s; 1-2 layout nudges placed each);
   3r1 still gives up (pieces, slide searching). Next: accept:parks 0,3 on the nav worktree for the full
   same-sample comparison (before: 8 tries r0-r3, 0 accepted).
+- After-sample acceptance: accept:parks 0,3 --fresh on nav, LGP_LANES=1 (log scratchpad/nudge/after.log,
+  JSON after.json at the end). Coordinator wants each check:pet-slide rejection's exact complaint (Trilla
+  31.9 deg off the chase axis vs 30 deg half-fov earlier) -> routed to the body agent. Baseline ones being
+  re-run at a3aa8a09: scratchpad/nudge/petslide.sh -> petslide-base-3-0.txt, petslide-base-0-3.txt.
+- Not started: boundary-blocks|rail-fence (src/world/train/fence.ts vs Garden.ts buildBoundaryWall) and
+  path-kerb|path-surface (PATH_SURFACE_LIFT 0.055, PATH_KERB_LIFT 0.03; stand-offs 6-9 mm, areas <0.002 m2,
+  so drape differences between overlapping ribbons, not the lifts themselves).
