@@ -542,3 +542,7 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   Slide placings (per-turn print): 20 of 22 under 1.5M; two at 9.07M (r1) and 15.02M (r3); one 16M refusal (r0),
   after which the cruiser re-drew and the next slide search on the SAME layout ran 15M+ into the 40M budget.
   => a lower per-search cap alone halves r0's sink but each cruiser re-draw pays it again (6 cruiser attempts).
+- SHIPPED (scratchpad/nudge/shipped/, nav before the move): all 15 accepted parks' shipped restarts SOLVE plan-only
+  (6-316 s). 11 of 15 (1 3 5 6 7 8 9 11 12 14 15) pass through a castle-miss or lost-crossing unwind to the layout,
+  so the move changes them IF re-solved (they are not). Slide totals per solve <= 8.17M (seed 1 r2).
+- J: 13 r0 coplanar, r1 paving-to-door, r2 build = 40M pieces, train searching.
