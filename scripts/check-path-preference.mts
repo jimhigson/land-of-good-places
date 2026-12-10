@@ -82,6 +82,23 @@
  * exit=1
  * ```
  *
+ * **Re-run 10 December 2026 at Jim's 75% bar**, on `feat/physics-891-nav`,
+ * the parks hydrated from their checked-in files (seed 11 restart 8, seed 5
+ * restart 20) — files solved before the desire paving
+ * (`procgen/world/desirePaths.ts`), so the step is out of them, which is the
+ * red run it asks for: a park below the bar with no desire streets fails.
+ * Mutation 2 as above, `LGP_SEED=<s> node … scripts/check-path-preference.mts`:
+ *
+ * ```
+ * seed 11 (163 of 239 probes in the population):
+ *   FAIL  routes stay on the paving: mean 62.4%  (floor 70%)        [was 76.3%]
+ *   FAIL  most routes are mostly paved: 95 of 163 (58.3%), bar 75% [was 147 of 163, 90.2%]
+ * seed 5 (166 of 205):
+ *   FAIL  routes stay on the paving: mean 61.7%  (floor 70%)
+ *   FAIL  most routes are mostly paved: 94 of 166 (56.6%), bar 75%
+ * exit=1, both
+ * ```
+ *
  * Note which one bites where. On the canonical park the **distribution** rule
  * is what goes red while the mean survives at +1.5 — which is exactly why the
  * distribution rule exists, and why a mean alone would have let this mutation

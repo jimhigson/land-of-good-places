@@ -265,13 +265,30 @@ export function solveLayoutRestart(restart: number): LayoutRestartOutcome {
 }
 
 
+/**
+ * **A small move of one plot** — the plan solver's nudge rung
+ * (`procgen/boot/parkSolve.ts`, `NUDGE_LADDER`) applied to the layout: the
+ * entry stands `dx, dz` from where this restart would put it, every rule it
+ * was placed under asked again at the new spot, and everything placed after it
+ * placed against it there.
+ */
+export interface LayoutNudge {
+  readonly entry: string;
+  readonly dx: number;
+  readonly dz: number;
+}
+
 /** The same solve, yielding once per candidate draw so a boot can stop between frames. */
-export function* layoutRestartSearch(restart: number): Generator<number, LayoutRestartOutcome, void> {
+export function* layoutRestartSearch(restart: number, nudge?: LayoutNudge): Generator<number, LayoutRestartOutcome, void> {
   const base = layoutRestartBase();
   let rungOneFired = 0;
   const attempts = new Map<string, number>();
   for (;;) {
-    const outcome = yield* buildOnce(restart, attempts);
+    const outcome = yield* buildOnce(restart, attempts, nudge);
+    if (outcome.kind === 'nudge-illegal') {
+      traceLine(`nudge-illegal restart=${restart} entry=${outcome.entry}`);
+      return { kind: 'refused', reason: `entry ${outcome.entry} nudged to an illegal spot` };
+    }
     if (outcome.kind === 'dead-end') {
       traceLine(`dead-end restart=${restart} entry=${outcome.entry} draws=${MAX_TRIES}`);
       return { kind: 'refused', reason: `entry ${outcome.entry} drew no legal candidate in ${MAX_TRIES} draws` };
@@ -813,10 +830,16 @@ type BuildOutcome =
       readonly supply: ReadonlyMap<string, number>;
     }
   | { readonly kind: 'dead-end'; readonly entry: string }
-  | { readonly kind: 'exhausted'; readonly entry: string; readonly supply: number };
+  | { readonly kind: 'exhausted'; readonly entry: string; readonly supply: number }
+  /** The nudged entry's moved spot breaks a rule it is placed under. */
+  | { readonly kind: 'nudge-illegal'; readonly entry: string };
 
 
-function* buildOnce(restart: number, attempts: ReadonlyMap<string, number>): Generator<number, BuildOutcome, void> {
+function* buildOnce(
+  restart: number,
+  attempts: ReadonlyMap<string, number>,
+  nudge?: LayoutNudge,
+): Generator<number, BuildOutcome, void> {
   const placed: PlacedEntry[] = [];
   const byId = new Map<string, PlacedEntry>();
   const supply = new Map<string, number>();
@@ -876,7 +899,12 @@ function* buildOnce(restart: number, attempts: ReadonlyMap<string, number>): Gen
     const attempt = attempts.get(entry.id) ?? 0;
     const chosen = ranked[attempt];
     if (!chosen) return { kind: 'exhausted', entry: entry.id, supply: ranked.length };
-    const { x, z } = chosen;
+    let { x, z } = chosen;
+    if (nudge && nudge.entry === entry.id) {
+      x += nudge.dx;
+      z += nudge.dz;
+      if (validate(entry, near, x, z, placed) === null) return { kind: 'nudge-illegal', entry: entry.id };
+    }
 
     // Entrance: on the plot edge. Camera-facing entries (the stall booths,
     // whose counters obey GAME_DESIGN #16's absolute readability rule) get
