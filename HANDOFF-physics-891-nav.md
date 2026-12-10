@@ -372,3 +372,12 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   crossings "no bridge site" (no location) -- the biggest remaining plan class (diag15 tallies).
 - Measuring: scratchpad/nudge/plan.sh runs scripts/physics/nav-plan.mts (scratch; also copied into the base
   worktree) -> plan-{before,after}-S-R.txt for 3:1 0:0 3:2 0:2 3:3.
+- 8e6577e5 + next: WALL SEAM RULE. COPLANAR_SEAM_BAND (constants.ts) = sweep's near. Scenery.ts placeWoodBoards /
+  placeCoping / wallTopFace (one owner of the poses). sceneryBuilders.ts groundClearsTop (drawn ground via
+  setWallGround(physics) ray on 'ground' colliders, called in worldPhaseSolver before the builders),
+  settleOnTheGround (NUDGE_LADDER moves of the whole piece, every generator rule re-asked), post-trim
+  filter; stderr "walls: on the drawn ground — N nudged, M refused, K trimmed run(s) dropped" each solve.
+  Unproven on a solve yet. Instrument for after the re-solve: scripts/physics/nav-wallseam.mts (scratch)
+  counts runs whose ground reaches within 1 cm of the top in parks/*.json (12/638 today, analytic ground).
+- Plan pair 3:1: before and after both gave up on pieces (train searching, 209 s / 238 s); after tried one
+  layout nudge (stall.skyCruiser, illegal). nav-plan.mts now prints the whole trace (runs from 3:2 on).
