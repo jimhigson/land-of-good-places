@@ -11,7 +11,7 @@
  * people, light glows, decals and the like ignored by name, because a solid's
  * top is its own and not a child's hair or a lamp's halo above it.
  */
-import { Box3, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Vector3, DoubleSide, type Material } from 'three';
+import { Box3, type BufferAttribute, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Triangle, Vector3, DoubleSide, type Material } from 'three';
 
 /** What is never part of a solid's own top: people, light, paint, plants that bend. */
 export const DRAWN_IGNORE =
@@ -61,6 +61,7 @@ export const SOFT_TOPPED: Readonly<Record<string, string>> = {
   'mall planter': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
   bush: 'she stands in its leaves (the planters ruling); its solid is its crown over the clump',
   'water fight hedge': 'its top is puffs of leaves (the planters ruling)',
+  'hotel.hedge': "its top is bobbles of leaves — 'a hedge's top is foliage, not floor' — as the water fight's (the planters ruling)",
   tree: 'its top is the crown of leaves (the planters ruling)',
   'shop counter': "the stock on display is the shop's dressing: she stands on the counter's board among it",
   'palm at': 'its fronds are foliage',
@@ -85,6 +86,13 @@ export interface DrawnTopIndex {
    * own name `exclude` matches.
    */
   topAt(x: number, z: number, floor: number, span?: number, startAbove?: number, exclude?: RegExp): { y: number; name: string } | null;
+  /**
+   * **How far the nearest drawn surface is from the point `(x, y, z)`**, in metres, looking no further than `reach`
+   * (`null` when none is that near): the distance to the nearest drawn triangle, any facing — a face, an edge, a corner.
+   * For where a solid is touched by a body that is not on a top of it: a body against a crate's side, in a crenel,
+   * resting on a corner has no 'top under her' to ask about, but the surface she touches is drawn there or it is not.
+   */
+  nearestSurface(x: number, y: number, z: number, reach: number, exclude?: RegExp): { distance: number; name: string } | null;
   readonly meshes: number;
 }
 
@@ -164,5 +172,42 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
       }
       return best;
     },
+    nearestSurface(x, y, z, reach, exclude) {
+      const here = new Vector3(x, y, z);
+      let best: { distance: number; name: string } | null = null;
+      const seen = new Set<Entry>();
+      const from = { i: Math.floor((x - reach) / CELL), j: Math.floor((z - reach) / CELL) };
+      const to = { i: Math.floor((x + reach) / CELL), j: Math.floor((z + reach) / CELL) };
+      for (let i = from.i; i <= to.i; i += 1) {
+        for (let j = from.j; j <= to.j; j += 1) {
+          for (const entry of grid.get(`${i},${j}`) ?? []) {
+            if (seen.has(entry)) continue;
+            seen.add(entry);
+            if (exclude && exclude.test(entry.name.split('<')[0] ?? '')) continue;
+            const b = entry.box;
+            if (x < b.min.x - reach || x > b.max.x + reach || y < b.min.y - reach || y > b.max.y + reach || z < b.min.z - reach || z > b.max.z + reach) continue;
+            const geometry = entry.mesh.geometry;
+            const position = geometry.getAttribute('position') as BufferAttribute;
+            const index = geometry.getIndex();
+            const count = index ? index.count : position.count;
+            const matrix = entry.mesh.matrixWorld;
+            const corner = (n: number, into: Vector3): Vector3 => into.fromBufferAttribute(position, index ? index.getX(n) : n).applyMatrix4(matrix);
+            for (let n = 0; n + 2 < count; n += 3) {
+              corner(n, _a);
+              corner(n + 1, _b);
+              corner(n + 2, _c);
+              const d = _triangle.set(_a, _b, _c).closestPointToPoint(here, _near).distanceTo(here);
+              if (d <= reach && (!best || d < best.distance)) best = { distance: d, name: entry.name };
+            }
+          }
+        }
+      }
+      return best;
+    },
   };
 }
+const _a = new Vector3();
+const _b = new Vector3();
+const _c = new Vector3();
+const _near = new Vector3();
+const _triangle = new Triangle();
