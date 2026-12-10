@@ -10,7 +10,8 @@ import { LibraryProps } from './props';
 import { bookInstances, furnishReadingRoom, shelveFace, StackFader, type FurnishedShelfBook } from './furnish';
 import { createLibraryOwl } from '../../art/models/libraryCreatures';
 import { createLibraryDesk, createLibraryReadingLamp, libraryBookMaterial, libraryBookShapes } from '../../art/models/libraryRoomAssets';
-import { LibraryOwl, type OwlBystander } from './LibraryOwl';
+import { LibraryOwl, owlCruiseHeight, type OwlBystander } from './LibraryOwl';
+import { addCeiling } from '../ceilings';
 import { SecretLeaf } from './secretShelf';
 import { LibraryDen } from './LibraryDen';
 import { LibraryCat } from './LibraryCat';
@@ -19,6 +20,7 @@ import { CAT_ZONE_ID, DRAGON_ZONE_ID } from './roomIds';
 import {
   LIBRARY_FLOOR_Y,
   LIBRARY_HALF_X,
+  LIBRARY_DEN_INNER,
   LIBRARY_HALF_Z,
   LIBRARY_ORIGIN_X,
   LIBRARY_ORIGIN_Z,
@@ -171,6 +173,28 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     return { id, at: cushion.at, facing: libraryFacingStoryChair(cushion.at), piece };
   });
   props.assertClear();
+  // **A ceiling over the room and over the den** (Jim, 10 Dec 2026), from the layout: each over its own walls' outer faces. Over the
+  // owl's cruise and her height, which is the highest anything flies in the room.
+  const owlTop = owlCruiseHeight() + owl.handle.height;
+  addCeiling(physics, {
+    space: "the library's reading room",
+    minX: LIBRARY_ORIGIN_X - (LIBRARY_HALF_X + LIBRARY_WALL_HALF),
+    maxX: LIBRARY_ORIGIN_X + (LIBRARY_HALF_X + LIBRARY_WALL_HALF),
+    minZ: LIBRARY_ORIGIN_Z - (LIBRARY_HALF_Z + LIBRARY_WALL_HALF),
+    maxZ: LIBRARY_ORIGIN_Z + (LIBRARY_HALF_Z + LIBRARY_WALL_HALF),
+    floorY: LIBRARY_FLOOR_Y,
+    wallTop: LIBRARY_WALL_HEIGHT,
+    atLeast: owlTop,
+  });
+  addCeiling(physics, {
+    space: "the library's secret den",
+    minX: LIBRARY_ORIGIN_X + LIBRARY_DEN_INNER.west - LIBRARY_WALL_HALF,
+    maxX: LIBRARY_ORIGIN_X - (LIBRARY_HALF_X + LIBRARY_WALL_HALF),
+    minZ: LIBRARY_ORIGIN_Z + LIBRARY_DEN_INNER.north - LIBRARY_WALL_HALF,
+    maxZ: LIBRARY_ORIGIN_Z + LIBRARY_DEN_INNER.south + LIBRARY_WALL_HALF,
+    floorY: LIBRARY_FLOOR_Y,
+    wallTop: LIBRARY_WALL_HEIGHT,
+  });
   return {
     props,
     roomWalls: shell.walls,

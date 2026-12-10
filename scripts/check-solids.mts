@@ -124,6 +124,7 @@ import { ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID } from '../src/world/building/S
 import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { bandContains, bandCrossed, type PortalBand } from '../src/world/tapSpacing.ts';
+import { CEILING_SUFFIX } from '../src/world/ceilings.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
@@ -138,6 +139,8 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *
  * - `knife-everywhere` (core): every face of a low wall counted as a knife-edge first level, so none is asked whether it is climbed — clause 9 says
  *   it asked none (`walkedSteps > 0` is red): the exemption cannot swallow the clause silently.
+ * - `no-ceilings` (core): every room's ceiling (`ceilings.ts`) taken out of the world — the hotel corridor's statues reach its wall top again and the census
+ *   stands her on 153 wall tops (clause 4's one-way: 88 places outside the walls; clause 2's walls).
  * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
  *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
@@ -253,7 +256,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -625,6 +628,17 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     if (floored) addBlock("proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.4);
     note(`proof ${PROVE}: the pit in ${run.name} at (${cx.toFixed(1)}, ${cz.toFixed(1)})`);
   };
+  if (PROVE === 'no-ceilings') {
+    // The ceilings (`ceilings.ts`, Jim 10 Dec 2026) out of every room: a jump from the corridor statues reaches its wall top again.
+    let taken = 0;
+    for (const c of colliders) {
+      if (!c.collider || !c.what.endsWith(CEILING_SUFFIX)) continue;
+      physics.remove(c.collider);
+      taken += 1;
+    }
+    physics.stepWorld();
+    note(`proof ${PROVE}: ${taken} ceilings taken out of the physics world`);
+  }
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
   if (PROVE === 'new-roof') stepNearGate('proof: a garage roof');
   if (PROVE === 'trap') pit(theMall, false);
