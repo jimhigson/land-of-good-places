@@ -455,3 +455,21 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   temporarily 1.5, LGP_TRACE_LIVE=1, 11r0): "refused pathGraph ... paths: 'ballPit' and 'exit-ginormousSlide' are
   14.1 m apart ... 125.5 m by paving (8.93x)" then layout nudges placed; restored (diff clean). Live trace:
   LGP_TRACE_LIVE=1 prints park-solve~ lines as they happen (else only at the end).
+- Coordinator 10 Dec: pet-slide is owned by a Sonnet agent (feat/physics-891-petslide); it tells me when that is
+  merged into feat/physics-891. Until then keep moving measures (paving under a solid, spur, paving->door); then
+  merge feat/physics-891 and start the re-solve of the 10.
+- 393d61ee SPUR: measure moved unchanged to src/world/spurJoins.ts (JUNCTION_ON_CENTRELINE, junctionReach,
+  spursOffTheDrawnCentreLine, describeStrayJoin). Invariant + parkFacts use it; pathGraph builder asks it (before
+  the detour ask, same drawn polylines) and refuses the first stray, consumed ['layout'], at = junction.
+  12r0 plan: GAVE UP on train pieces (276 s), no spur/detour refusals. Control on 12r0 inconclusive (pathGraph
+  never got past the under-a-solid screen in 120 s); re-run on 11r0 -> plan-spur-control-11.txt.
+- 0ec690c5 PAVING UNDER A SOLID (world-time half): desire streets are laid after the castle's slide legs (World
+  256 vs 506), and the router only knows plan-time shapes, so a street could run under a leg. layDesireStreet
+  takes standsClear; desirePaths.streetUnderASolid asks physics.groundBlockers (r 0.05, KID_HEIGHT, non-sensor)
+  at every firstDrawnFootprint point (pathGraph.ts, one owner, now also behind planSolver's
+  drawnSampleUnderASolid, same behaviour). Proof: nav-desire on hydrated 11 at aim 0.97 -> desire-11-97.txt;
+  control with a 60 m column -> desire-11-97-control.txt (must refuse more, naming overhead bodies).
+  Seed 4's current failure (paving 0.20 m inside a slide leg at 27.7,-38.6) is the stale park file: legs from
+  the file, aprons/exits from code changed since (970eecbe); the re-solve replaces it.
+- Paving->door on the stale parks (2,6,9,10,13 ballPit; 7,8 slide exit) is the chute-solid fault already moved
+  to plan time (970eecbe/63092299: A/B showed 2r3 and 6r1 pass after); nothing new to move there.
