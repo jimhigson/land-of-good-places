@@ -357,6 +357,14 @@ procgen 4637e3f1, roomchecks 46286fd1):
   agent on that (rung 0 in, 198b36bd; 75% in, ced69f52). Sonnet clause2 agent:
   reptile ceiling through the out-of-reach rib crowns, revert the garden
   planter (ceiling covers it), clause 2 residue (120).
+- 10 Dec pm: merged petslide (e33530a73: lens hangs off eased ride distance,
+  big pet's drawn centre kept in picture, backpack-waiting companions pop out
+  on boarding) and pets (36d836123: pets hop over beds; exits/hotel/library
+  green ×3 identical; tortoise drop inside the wall). VISIBLE for Jim's
+  preview note: pets hop beds; companions wait in her backpack after a
+  teleport/Next day until her line walks out. Nav agent: re-solve of the 10
+  now unblocked. Clause2 agent also has clause 9's railway-fence misreading.
+  Body agent finishing rideSeat waiting + ParadeMember.ts:737 flat-primitives.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
