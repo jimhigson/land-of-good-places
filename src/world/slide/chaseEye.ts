@@ -217,12 +217,13 @@ const CEILING_SAFETY = 0.6;
  * outside it (`check:pet-slide`, "the lens is aimed at the line": 32.9°).
  * Bounding the centre at the *same* 0.75 as the seat would keep every animal
  * mid-picture, and measured it also takes the lens a further 0.7 m up on
- * average and halves the smallest share of frame a pet fills; this is the
- * bound that only acts where the centre was about to leave the picture. The
- * lens reaches its solved place by easing, so it trails the solve by a couple
- * of degrees — the 15% left over is for that.
+ * average (riding RiPika: 2.42 m to 3.10 m above her) and cuts the smallest
+ * share of frame a pet fills from 7.3% to 4.8%; this is the bound that only
+ * acts where the centre was about to leave the picture. The lens reaches its
+ * solved place by easing, so it trails the solve by a degree or two (the worst
+ * drawn centre came out 1.7° beyond this bound): the rest is for that.
  */
-const BODY_CENTRE_REACH = 0.85;
+const BODY_CENTRE_REACH = 0.8;
 
 const eye = new Vector3();
 /** To the companion's **seat** — what the frustum bound is measured on. */
