@@ -52,6 +52,7 @@ import {
   softMaterial,
 } from './parts';
 import { segmentsMinusGaps } from '../wallRuns';
+import { addWallBox } from '../tallWalls';
 import { buildCeilingBeams, castleFloorMaterial, castleWallMaterial } from './castleFabric';
 import {
   buildCastleTurrets,
@@ -882,8 +883,8 @@ export const ROOF_GUARD_TOP = ROOF_FEET_REACH + BUILDING_STEP_UP;
  * untouched.
  *
  * Not drawn, so not made from a drawing: its boxes are the ring's own numbers,
- * posed by the roof's own matrix like every solid up here
- * (`physics.addStatic`, as the lobby's back wall is).
+ * posed by the roof's own matrix like every solid up here — made by `tallWalls.ts`'s
+ * `addWallBox`, the same primitive the interiors' walls that go on up unseen are.
  */
 export function addRoofGuard(physics: Physics, roof: Group): void {
   const plan = planFor('interior');
@@ -911,18 +912,8 @@ export function addRoofGuard(physics: Physics, roof: Group): void {
     ),
   ];
   roof.updateWorldMatrix(true, false);
-  const place = new Matrix4().copy(roof.matrixWorld);
-  const turn = new Quaternion().setFromRotationMatrix(place);
-  const centre = new Vector3();
   for (const [minX, maxX, minZ, maxZ, bottom, what] of pieces) {
-    const halfHeight = (ROOF_GUARD_TOP - bottom) / 2;
-    centre.set((minX + maxX) / 2, bottom + halfHeight, (minZ + maxZ) / 2).applyMatrix4(place);
-    physics.addStatic(
-      physics.R.ColliderDesc.cuboid((maxX - minX) / 2, halfHeight, (maxZ - minZ) / 2)
-        .setTranslation(centre.x, centre.y, centre.z)
-        .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
-      what,
-    );
+    addWallBox(physics, { minX, maxX, minZ, maxZ, bottom, top: ROOF_GUARD_TOP, what }, roof.matrixWorld);
   }
 }
 

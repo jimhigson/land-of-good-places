@@ -1,3 +1,4 @@
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { JUMP_APEX_HEIGHT } from '../entities/Player';
 import { isStill, worldShape } from '../physics/colliderOutline';
@@ -98,6 +99,33 @@ export function rectangleRuns(centreX: number, centreZ: number, halfX: number, h
   ];
 }
 
+/** One wall nobody draws: a box in plan, from `bottom` to `top` (heights over the origin of the frame it is given in), and what it is called. */
+export interface WallBox extends WallRun {
+  readonly bottom: number;
+  readonly top: number;
+  readonly what: string;
+}
+
+const _centre = /* @__PURE__ */ new Vector3();
+const _turn = /* @__PURE__ */ new Quaternion();
+
+/**
+ * **One undrawn wall** — the primitive every wall that goes up unseen is made from: a room's tall walls ({@link addTallWalls}) and the castle's roof
+ * guard (`Shell.addRoofGuard`, the same idea over the roof garden's battlement). `place` is the frame the box's numbers are in, for a wall on the
+ * planet that leans with the ground it stands on (the roof's own matrix); a flat room's walls are in the world's own and need none.
+ */
+export function addWallBox(physics: Physics, box: WallBox, place?: Matrix4): Collider {
+  const halfHeight = (box.top - box.bottom) / 2;
+  _centre.set((box.minX + box.maxX) / 2, box.bottom + halfHeight, (box.minZ + box.maxZ) / 2);
+  const desc = physics.R.ColliderDesc.cuboid((box.maxX - box.minX) / 2, halfHeight, (box.maxZ - box.minZ) / 2);
+  if (place) {
+    _centre.applyMatrix4(place);
+    _turn.setFromRotationMatrix(place);
+    desc.setRotation({ x: _turn.x, y: _turn.y, z: _turn.z, w: _turn.w });
+  }
+  return physics.addStatic(desc.setTranslation(_centre.x, _centre.y, _centre.z), box.what);
+}
+
 /** The highest point of a collider, in the world. */
 function colliderTop(collider: Collider): number {
   const shape = worldShape(collider);
@@ -143,16 +171,7 @@ export function addTallWalls(physics: Physics, plan: TallWallPlan): TallWalls {
   );
   const top = highest + tallWallRise();
   const bottom = plan.floorY + plan.wallTop - TALL_WALL_SEAT;
-  const colliders = plan.runs.map((run) =>
-    physics.addStatic(
-      physics.R.ColliderDesc.cuboid((run.maxX - run.minX) / 2, (top - bottom) / 2, (run.maxZ - run.minZ) / 2).setTranslation(
-        (run.minX + run.maxX) / 2,
-        (top + bottom) / 2,
-        (run.minZ + run.maxZ) / 2,
-      ),
-      tallWallName(plan.space),
-    ),
-  );
+  const colliders = plan.runs.map((run) => addWallBox(physics, { ...run, bottom, top, what: tallWallName(plan.space) }));
   const walls: TallWalls = { space: plan.space, colliders, top, highest, highestWhat };
   for (const collider of colliders) made.set(collider, walls);
   return walls;
