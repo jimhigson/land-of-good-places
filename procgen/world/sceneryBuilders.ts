@@ -1,6 +1,6 @@
 import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { Vector3 } from 'three';
-import { COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
+import { CLIMBABLE_TREE_FLOOR, COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
 import type { Physics } from '../../src/physics/Physics';
@@ -109,6 +109,9 @@ const WALL_TOP = 2.6;
  */
 const TREE_SALT = 0xc0ffee ^ PARK_SEED;
 
+/** The climbable floor's own candidate stream — see the tree builder's floor phase. */
+const CLIMB_FLOOR_SALT = 0xc11f10 ^ PARK_SEED;
+
 const BUSH_SALT = 0xb115e5 ^ PARK_SEED;
 
 const MAZE_SALT = 0x77a115 ^ PARK_SEED;
@@ -194,7 +197,8 @@ const BUSH_BUDGET = 4200;
  * **What the tree scatter did — for measurement only.** Nothing in the game
  * reads this. `candidates` is how many scatter candidates were drawn before the
  * scatter phase ended, `scatterPlanted` how many of them stand, `coverPlanted`
- * how many trees the climb-cover pass added after; `samplingM2` is the area the
+ * how many trees the climb-cover pass added after, `floorPlanted` how many the
+ * climbable floor added after that; `samplingM2` is the area the
  * scatter's candidates are drawn over (the boundary pulled in by its margin).
  * Read by `scripts/measure-tree-scatter.mts`.
  */
@@ -202,6 +206,7 @@ export const treeScatterLedger = {
   candidates: 0,
   scatterPlanted: 0,
   coverPlanted: 0,
+  floorPlanted: 0,
   samplingM2: 0,
   /** Each scatter tree as planted: the candidate index that planted it, and whether its canopy can be climbed. */
   scatterTrees: [] as (readonly [candidate: number, climbable: boolean])[],
@@ -252,7 +257,7 @@ export function treeBuilder(
 ): FeatureBuilder {
   let attempts = 0;
   const candidates = Math.round(TREE_CANDIDATES_PER_M2 * treeSamplingM2());
-  let phase: 'scatter' | 'cover' = 'scatter';
+  let phase: 'scatter' | 'cover' | 'floor' = 'scatter';
   let cell = 0;
   let cells: { key: number; x: number; z: number }[] | null = null;
   const CLIMB_COVER_TARGET = PLAYER_MAX_SPEED * 7;
@@ -349,7 +354,7 @@ export function treeBuilder(
         treeScatterLedger.scatterTrees = out.map((tree) => [tree.identity, tree.tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS] as const);
       }
       cells ??= coverCells();
-      while (cell < cells.length) {
+      while (phase === 'cover' && cell < cells.length) {
         const at = cells[cell] as { key: number; x: number; z: number };
         const resume = { attempts, phase, cell };
         cell += 1;
@@ -381,7 +386,40 @@ export function treeBuilder(
           return increment(decision, 'for climb cover at');
         }
       }
-      treeScatterLedger.coverPlanted = out.length - treeScatterLedger.scatterPlanted;
+      if (phase === 'cover') {
+        phase = 'floor';
+        treeScatterLedger.coverPlanted = out.length - treeScatterLedger.scatterPlanted;
+      }
+      // **The climbable floor**, the park's own measure asked where the trees
+      // are planted: `theParkIsFurnished` wants more than
+      // `CLIMBABLE_TREE_FLOOR` trees a child can climb, and before this the
+      // builder ended wherever the scatter and the cover pass happened to
+      // leave it — 18 to 24 on 21 of 202 acceptance tries, each a whole park
+      // restarted for want of a tree. So while the park is short, it plants a
+      // climbable lollipop through the same gate as every tree, drawn over the
+      // lawn the way the scatter draws, from its own stream, for as many
+      // candidates again as the scatter had. Nothing fells a tree after this
+      // phase, and a climbable tree that is asked to move stays climbable
+      // (`accommodate`), so the count planted here is the count built.
+      while (
+        out.filter((tree) => tree.tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS).length <= CLIMBABLE_TREE_FLOOR &&
+        attempts < 2 * candidates
+      ) {
+        const resume = { attempts, phase, cell };
+        attempts += 1;
+        const rng = candidateRng(CLIMB_FLOOR_SALT, attempts);
+        const angle = rng.range(0, TAU);
+        const distance = Math.sqrt(rng.unit()) * (edgeRadiusAt(PARK_BOUNDARY, angle) - TREE_EDGE_MARGIN);
+        const x = Math.cos(angle) * distance;
+        const z = Math.sin(angle) * distance;
+        if (!isPlantable(x, z, 2.6)) continue;
+        const tree = accept(rng, 'lollipop', x, z, true, -1, []);
+        if (!tree) continue;
+        const decision: TreeDecision = { x, z, kind: 'lollipop', tree, climbable: true, resume, identity: scatterIdentity('floor', attempts) };
+        out.push(decision);
+        return increment(decision, 'for the climbable floor at');
+      }
+      treeScatterLedger.floorPlanted = out.length - treeScatterLedger.scatterPlanted - treeScatterLedger.coverPlanted;
       return 'done';
     },
     back() {
@@ -403,7 +441,12 @@ export function treeBuilder(
         const x = old.x + Math.cos(angle) * r;
         const z = old.z + Math.sin(angle) * r;
         if (!isPlantable(x, z, 2.6)) continue;
-        const tree = accept(rng, old.kind, x, z, old.climbable, section, keepClearOf);
+        // A tree a child could climb stays one when it moves, whichever pass
+        // planted it: the climbable floor is counted when the trees are done,
+        // and a move that re-rolled a scatter tree's canopy smaller would take
+        // one away behind its back.
+        const climbable = old.climbable || old.tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS;
+        const tree = accept(rng, old.kind, x, z, climbable, section, keepClearOf);
         if (!tree) continue;
         const moved: TreeDecision = { ...old, x, z, tree };
         out[section] = moved;
@@ -496,8 +539,8 @@ function measureBushGround(refusalAt: (x: number, z: number) => string | null): 
  * key, offset clear of every scatter index — so it names the same object in
  * both parks whatever was refused before it.
  */
-function scatterIdentity(phase: 'scatter' | 'cover', candidate: number): number {
-  return phase === 'scatter' ? candidate : (1 << 24) + candidate;
+function scatterIdentity(phase: 'scatter' | 'cover' | 'floor', candidate: number): number {
+  return phase === 'scatter' ? candidate : phase === 'cover' ? (1 << 24) + candidate : (2 << 24) + candidate;
 }
 
 export function bushBuilder(

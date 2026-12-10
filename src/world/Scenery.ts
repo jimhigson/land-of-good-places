@@ -483,10 +483,10 @@ export interface TreeDecision {
   readonly z: number;
   readonly kind: TreeKind;
   readonly tree: RolledTree;
-  /** Planted by the climb-cover pass, so it must stay climbable if it is ever moved. */
+  /** Planted to be climbed (the climb-cover pass, the climbable floor), so it must stay climbable if it is ever moved. */
   readonly climbable: boolean;
   /** The scatter's state before this tree's search — `back()` restores it exactly. */
-  readonly resume: { readonly attempts: number; readonly phase: 'scatter' | 'cover'; readonly cell: number };
+  readonly resume: { readonly attempts: number; readonly phase: 'scatter' | 'cover' | 'floor'; readonly cell: number };
   /** Which tree this is, independent of how many were planted before it — see `scatterIdentity` (procgen/world/sceneryBuilders.ts). */
   readonly identity: number;
 }

@@ -111,6 +111,7 @@ import {
 import {
   BUILDING_STEP_UP,
   CAMERA_FACING_YAW,
+  CLIMBABLE_TREE_FLOOR,
   COPLANAR_SEAM_BAND,
   FALL_THRESHOLD,
   MAX_FRAME_DELTA,
@@ -14157,7 +14158,11 @@ const theParkIsFurnished: Invariant = (facts) => {
   // old planting cap comes back. It is deliberately not scaled to the
   // current park — a floor that tracks what the park happens to manage
   // catches nothing.
-  floor(facts.climbableTrees.length, 24, 'the park planted almost nothing a child can climb');
+  //
+  // The tree builder now plants to this same number (`CLIMBABLE_TREE_FLOOR`'s
+  // floor phase), so this is the safety net it was always meant to be: it
+  // fired on 21 of the 202 acceptance tries before (18-24 climbable).
+  floor(facts.climbableTrees.length, CLIMBABLE_TREE_FLOOR, 'the park planted almost nothing a child can climb');
   floor(facts.lamps.length, 0, 'the park has no lamps');
   floor(facts.plots.length, 0, 'the park placed no plots');
   floor(facts.exits.length, 0, 'the park has no ride exits');

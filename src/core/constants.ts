@@ -1448,3 +1448,14 @@ export const SPRINT_LOCAL_GRADE_CEILING = BUILDING_STEP_UP / PLAYER_LONGEST_STEP
  * walls) rather than leaving the sweep to restart the park.
  */
 export const COPLANAR_SEAM_BAND = 1e-2;
+
+/**
+ * **A park plants more than this many trees a child can climb.** One owner,
+ * asked twice: by the tree builder, which keeps planting climbable trees until
+ * the park has more than this (`procgen/world/sceneryBuilders.ts`'s floor
+ * phase), and by `theParkIsFurnished`, which holds the built park to it. Why it
+ * is 24 and not scaled to the park is written there. In a leaf module because
+ * the invariants may not import `Scenery.ts` statically (it reads the seed's
+ * plans at load).
+ */
+export const CLIMBABLE_TREE_FLOOR = 24;
