@@ -443,3 +443,9 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   recorded short parks no longer reproduce at this code (12r2 28, 13r8 34 climbable; 10r2 gave up on pieces, train);
   CONTROL with CLIMBABLE_TREE_FLOOR temporarily 40 on 13r8: floor phase planted 6 (34 -> 40) before its candidate
   budget (scatter's 1985 again) ran out -- the lawn was full; restored (diff clean).
+- a0b40d5d DETOUR: measure moved unchanged to src/world/pathDetour.ts (disproportionateDetours, describeDetour,
+  buildPathDistanceGraph, medianDestinationSpacing, DETOUR_* constants, drawnPathPolyline, sideOfRailway,
+  straightLinePassesRide). Invariant + parkFacts use it; pathGraph builder asks it before `return graph` and refuses
+  the worst pair, consumed ['layout'], at = pair midpoint (layout nudge). Proofs running: scratchpad/nudge/detour.sh
+  -> plan-detour-11-0.txt (recorded 11r0 pair) and plan-detour-11-8-nointer.txt (LGP_DISABLE_INTERCONNECTS=1 red).
+- after2 (measure worktree): 3r0 rejected check:pet-slide (593 s), same as baseline.
