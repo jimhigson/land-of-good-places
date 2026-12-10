@@ -354,3 +354,21 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
     plinth|terrain, path-kerb|stone-walls.
   wallBuilder (procgen/world/sceneryBuilders.ts ~606) places a fixed wallPlan() run by run; maze arms share
   corners, so a nudge must move the whole piece.
+
+### 10 Dec, later (coordinator: plan-time nudges first, then walls; desire paving done)
+- Desire paving DONE: full fresh solve seed 11 r8 with the step on (LGP_DISABLE_INTERCONNECTS=1): step ran in
+  the build, 87.7% of 114 before scenery, 0 streets; finished park 93.5% (same as with it off). Removing the
+  connectors does NOT push a park under 75% (population shrinks). Measure red run at 75% = mutation 2,
+  recorded in check-path-preference.mts (7590556f): seed 11 58.3%, seed 5 56.6%, exit 1.
+- BASELINE SAMPLE (a3aa8a09, from the stopped 2-lane accept run, deterministic on repeat): seeds 0,3 x
+  restarts 0-3 = 8 tries, 0 accepted, 5 plan give-ups ("build": 0r0 0r2 3r1 3r2 3r3), 0r1 bridges measure,
+  0r3 + 3r0 check:pet-slide. Coordinator: before/after just need the same sample.
+- 7590556f + 27d6b314: layout nudge. parkLayout.ts LayoutNudge {entry,dx,dz} threaded through
+  layoutRestartSearch/buildOnce (re-validated; 'nudge-illegal' refused). planSolver.ts coarse() gains
+  nudges?/solve(attempt, nudge); layout offers 16 nudges (NUDGE_LADDER from the 0.5 m ring,
+  LAYOUT_NUDGE_FROM) when the cause has `at`; plot = nearest layout entry to `at` (not the fountain),
+  from lastLayout. `at` now set on: paths under a booth (sample), railRaceBars no lane rotation
+  (stall.railRacer), cruiser dead-end/castle miss (stall.skyCruiser). NOT on train "kept no crossing" or
+  crossings "no bridge site" (no location) -- the biggest remaining plan class (diag15 tallies).
+- Measuring: scratchpad/nudge/plan.sh runs scripts/physics/nav-plan.mts (scratch; also copied into the base
+  worktree) -> plan-{before,after}-S-R.txt for 3:1 0:0 3:2 0:2 3:3.
