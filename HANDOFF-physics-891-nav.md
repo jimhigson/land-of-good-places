@@ -249,3 +249,9 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   went another way. The cut is right (solid chute below her height), so it's a different solver path, not
   a bug. Build I restarted: one lane, seeds 6,7,8,2,4,10,12,9,13 (PID 41434, scratchpad/buildI.log),
   plus seed 15 alone (PID 46144, scratchpad/buildI15.log). Source 088bd4cd3705 for both.
+- Build I so far (no acceptances yet): seed 6 r0 multi, r1 pet-slide alone (the judge's next chute:
+  74.5 m route, 13.6 m drop -- long and shallow; not yet reproduced), r2 coplanar, r3 bridge masonry alone
+  (H: cameras+bridge), r4/r6/r8/r9/r10 pieces budget, r5 multi, r7 detour, r11 cruiser supports+lawn.
+  Seed 15 r0-r5 = H's verdicts exactly; r6 pieces, r7 decision zero (cruiser). 6 r9 traced (scratchpad/
+  diag15/6-r9.solve.log, I15 paused by SIGSTOP for it): judge refused 0 chutes; train 44, cruiser 28 refusals
+  and one 16M-piece slide budget spend (cruiser air) -- pre-existing solver load, not the judge.
