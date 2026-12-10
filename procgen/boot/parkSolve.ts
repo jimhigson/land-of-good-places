@@ -479,6 +479,7 @@ export class ParkSolve {
     const nudge = cause ? (this.nextNudge.get(builder.name) ?? 0) : 0;
     const began = now();
     const cpuBegan = cpuNow();
+    const piecesBegan = this.stats.pieces;
     const steps = nudge > 0 && cause ? builder.advance(attempt, nudgeAt(nudge, cause)) : builder.advance(attempt);
     let outcome: Advance;
     for (;;) {
@@ -497,6 +498,15 @@ export class ParkSolve {
     this.stats.msByFeature[builder.name] = (this.stats.msByFeature[builder.name] ?? 0) + (now() - began);
     this.stats.cpuMsByFeature[builder.name] =
       (this.stats.cpuMsByFeature[builder.name] ?? 0) + (cpuNow() - cpuBegan);
+    // What this one turn spent, live only: the trace itself is hashed into the
+    // park digest, so a count added there would change every park's digest.
+    if (LIVE && outcome !== 'done') {
+      LIVE.write(
+        `park-solve~ spent ${builder.name}#${this.placed.get(builder.name) ?? 0} attempt=${attempt}` +
+          `${nudge > 0 ? ` nudge=${nudge}` : ''} pieces=${this.stats.pieces - piecesBegan} ` +
+          `${isRefusal(outcome) ? 'refused' : 'placed'}\n`,
+      );
+    }
     if (outcome === 'done') {
       this.finished.add(builder.name);
       this.note(`done ${builder.name} increments=${this.placed.get(builder.name) ?? 0}`);
