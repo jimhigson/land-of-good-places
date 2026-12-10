@@ -93,6 +93,11 @@ export interface DrawnTopIndex {
    * resting on a corner has no 'top under her' to ask about, but the surface she touches is drawn there or it is not.
    */
   nearestSurface(x: number, y: number, z: number, reach: number, exclude?: RegExp): { distance: number; name: string } | null;
+  /**
+   * **The highest drawn point of every mesh whose name path `part` matches** (`null` when none does): what is drawn's own height — an enclosure's wall
+   * top, said by what is drawn there and by nothing a collider says.
+   */
+  highestOf(part: RegExp): number | null;
   readonly meshes: number;
 }
 
@@ -183,6 +188,11 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
   const origin = new Vector3();
   return {
     meshes: entries.length,
+    highestOf(part) {
+      let top: number | null = null;
+      for (const entry of entries) if (part.test(entry.name) && (top === null || entry.box.max.y > top)) top = entry.box.max.y;
+      return top;
+    },
     topAt(x, z, floor, span = 40, startAbove = Infinity, exclude) {
       const cell = grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
       if (!cell) return null;

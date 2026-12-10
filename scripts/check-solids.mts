@@ -146,6 +146,8 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  * - `wide-kerb` (core): a 6 m length of the castle roof garden's parapet kerb made 0.4 m wider inwards than it is drawn, in the battlement's own name — clause 2
  *   must find her standing 0.4 m past the drawn kerb with nothing drawn under her: the overreaching collider the clause exists to find, which it could not see
  *   at all on the kerb before 10 Dec (`drawnTops.mts` had dropped the kerb from what is drawn as "ground": 66 places, none of them real).
+ * - `high-lid` (core): the lagoon's filled enclosure given a block 0.5 m over its lid — clause 2 must find her 0.5 m over the drawn wall's top, which the lid
+ *   allowance (`lidOf`) does not forgive.
  * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
  *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
@@ -261,7 +263,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -669,6 +671,16 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
       physics.addStatic(physics.R.ColliderDesc.cuboid(3, (e.maxY - e.minY) / 2, 0.2).setTranslation(x, (e.minY + e.maxY) / 2, z), 'castle roof battlement');
       physics.stepWorld();
       note(`proof ${PROVE}: the kerb's solid 0.4 m wider inwards than drawn at (${x.toFixed(1)}, ${z.toFixed(1)}), 6 m long`);
+    }
+  }
+  if (PROVE === 'high-lid') {
+    const lagoon = colliders.find((c) => c.collider && c.what === "lagoon's enclosure");
+    if (!lagoon) say(false, `proof ${PROVE}: no lagoon enclosure solid`);
+    else {
+      const e = extentOf(lagoon.collider!);
+      physics.addStatic(physics.R.ColliderDesc.cuboid(2.5, 0.25, 1.5).setTranslation(e.x, e.maxY + 0.25, (e.minZ + e.maxZ) / 2), "lagoon's enclosure");
+      physics.stepWorld();
+      note(`proof ${PROVE}: a block 0.5 m over the lagoon's lid (${e.maxY.toFixed(2)}) at (${e.x.toFixed(1)}, ${((e.minZ + e.maxZ) / 2).toFixed(1)})`);
     }
   }
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
@@ -1112,6 +1124,22 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   };
   const TOLERANCE = 0.15;
   /**
+   * **A filled enclosure's lid.** An open enclosure's wall (the lagoon's, the iguanas', the snake grove's) is solid as a *hull*
+   * (`exhibits.ts`, `buildWall`): the wall shrink-wrapped, the ground inside filled to its top, **on purpose** — a ring of its own triangles is a pit
+   * 1.45 m deep she can drop into over a rim and cannot jump out of (measured 10 Dec 2026, seed 5, `SOLIDS_SPACES=reptile`: the three of them as
+   * their own triangles put 101 + 19 + 1 places into clause 4's one-way). Jim, 9 Dec, of the five enclosures she can climb into by a rock or a palm
+   * trunk beside the rim: *"let her in"*. What she stands on in them is that lid, level with the wall's drawn top and over nothing drawn (the water is
+   * 1.16 m under it): so for those five, **her feet on the lid are asked at the drawn wall's top** (`DrawnTopIndex.highestOf`: the kit's wall mesh of
+   * that enclosure, and not the banyan or the rocks that stand in its group), not at a drawn surface under her. A lid raised past the wall, or a hull that stands any other height, is
+   * red (`SOLIDS_PROVE=high-lid`).
+   */
+  const lidOf = (kind: string, y: number): number | null => {
+    if (!ENCLOSURES_SHE_MAY_ENTER.has(kind)) return null;
+    const rim = drawn.highestOf(new RegExp(`^rc-[\\w-]*wall<enclosure:${kind.replace(/'s enclosure$/, '')}<`));
+    return rim !== null && Math.abs(y - rim) <= TOLERANCE ? rim : null; // flat-ok: her feet and the drawn wall top in this one space's flat
+  };
+  let lids = 0;
+  /**
    * **Where her body touches the solid she stands on**: the point of it nearest her bottom sphere's middle
    * (`Collider.projectPoint` — her capsule is a round bottom on a stalk), when that sphere is within a few
    * centimetres of resting on it. Her feet are the sphere's lowest point and her middle is over its middle, so
@@ -1182,11 +1210,20 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       }
     }
     if (!hit) {
+      if (lidOf(kind, at.y) !== null) {
+        lids += 1;
+        measured += 1;
+        continue;
+      }
       off.push({ kind, line: `${kind} in ${space.name}: she stands at y ${f2(at.y)} with nothing drawn under her, ${space.link(at)}` });
       continue;
     }
     measured += 1;
     const delta = at.y - hit.y; // flat-ok: both in her one column, her feet and the drawn top under them
+    if (Math.abs(delta) > TOLERANCE && lidOf(kind, at.y) !== null) {
+      lids += 1;
+      continue;
+    }
     if (Math.abs(delta) > TOLERANCE) off.push({ kind, line: `${kind} in ${space.name}: she stands ${delta > 0 ? `${f2(delta)} m over` : `${f2(-delta)} m sunk into`} the drawn ${hit.name.split('<')[0]}, ${space.link(at)}` });
   }
   const byKind = new Map<string, string[]>();
@@ -1196,6 +1233,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     `${measured} places she stood on a solid (one a metre per solid), measured against the drawn scene: ${off.length} more than ${TOLERANCE} m off the drawn top${off.length ? `, by kind:\n      ${[...byKind].map(([k, lines]) => `${k} ×${lines.length}: ${lines[0]}`).join('\n      ')}` : ''}`,
   );
   note(`clause 2: ${perches} of the places she stood on a solid were her body resting on its edge, her feet off its top — its drawn top there where her body rests on it, at the point of it her body touches, or on any column of it within ${RINGS[RINGS.length - 1]} m of her middle (the furthest ${furthestPerch.toFixed(2)} m)`);
+  note(`clause 2: ${lids} of the places she stood on a solid were on the lid of one of the five enclosures she may climb into, level with its drawn wall's top and over nothing drawn (a filled hull, by design: never a pit)`);
   note(`clause 2 measured ${measured} of ${allTops.length} places she stood on a solid; ${foliage} were foliage-topped by ruling (${Object.entries(SOFT_TOPPED).map(([k, why]) => `${k}: ${why}`).join('; ')}); floors (${[...FLOOR_KINDS].join(', ')}) are not tops and are not measured here`);
 }
 
