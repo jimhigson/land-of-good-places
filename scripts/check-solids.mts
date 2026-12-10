@@ -1583,6 +1583,12 @@ function firstLevel(collider: Collider, fx: number, fz: number, ix: number, iz: 
  * where it is no taller than her step, and is held at it where it is** — her
  * character controller's step, `BUILDING_STEP_UP` — never stopped dead at a
  * step, never walked up more, and the same on every frame clock.
+ *
+ * **A wall whose top is narrower than a foot is an edge, not a step** (`measuredTop.ts`'s `FOOT_HALF_WIDTH`: a fence's rail — she hops it, she does not
+ * climb it, Jim 19 Oct): its faces are asked the other way round, held at every height and clock and never put up on it. And **a face is met from the
+ * ground**: a contact that is itself the top of a guard (`PERCH_KINDS`: the next rail or post of the same fence) is walking along it, not up a face.
+ * (10 Dec 2026: the railway fence's 'stopped her dead' x6 — 170 faces of it on one seed — were both: 87 began on the fence itself, and the rest were a
+ * 9 cm rail read as a 0.06-0.56 m step because the ground rises under her toward it.)
  */
 if (spacesInPart.length && !SKIP_CENSUS) {
   console.log('\n9. ALONG THE TOPS — the length of every wall top she reaches, and into every face of a low wall:');
@@ -1708,6 +1714,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   let faces = 0;
   let stepFaces = 0;
   let wallFaces = 0;
+  let edgeFaces = 0;
+  let onAGuard = 0;
+  const edgeStood: string[] = [];
   let noRoom = 0;
   let blocked = 0;
   let runUpSteps = 0;
@@ -1733,6 +1742,13 @@ if (spacesInPart.length && !SKIP_CENSUS) {
           blocked += 1;
           continue;
         }
+        // **The face is met from the ground, not from the guard's own top.** The highest floor in the contact's column is sometimes a neighbouring
+        // piece of the same fence (a rail, a post), and walking from the top of one into the next is walking along a guard's top (the walks above),
+        // not stepping up its face: 87 of the 170 railway-fence faces clause 9 once called 'stopped dead' began on the fence itself (10 Dec 2026, seed 5).
+        if (standsOn(physics, contact).what in PERCH_KINDS) {
+          onAGuard += 1;
+          continue;
+        }
         const top = onTopAt(wall, ex, ez);
         if (!top) {
           noRoom += 1;
@@ -1745,10 +1761,18 @@ if (spacesInPart.length && !SKIP_CENSUS) {
         const topAlt = altitudeAt(top.x, top.y, top.z);
         const firstAlt = Number.isFinite(level.y) && level.y < topAlt - SHELF ? level.y : topAlt;
         const rise = firstAlt - contactAlt;
-        const want = rise <= BUILDING_STEP_UP - 0.05 && rise > 0.05 ? 'step' : rise >= BUILDING_STEP_UP + 0.05 ? 'wall' : null;
+        // **A top narrower than a foot is an edge, not a ledge** (`measuredTop.ts`, `FOOT_HALF_WIDTH`: *"a fence's rail, a post's cap, a panel's edge: she can
+        // jump over them, not stand on them"*, 17 Oct 2026). The railway fence's rail is 9 cm of box 0.57-0.67 m up, and the ground she meets it from rises and
+        // falls under it, so by height alone its faces read 0.06-0.56 m: 'a step'. It is not one — it is a fence, hopped, not stepped on (Jim, 19 Oct) — so a
+        // face of such a wall is asked the other way round: she is held at it at every height and clock, and never put up on it.
+        const edge = line.halfWidth < FOOT_HALF_WIDTH;
+        const want: 'step' | 'wall' | 'edge' | null = edge
+          ? rise > 0.05 && Math.abs(rise - BUILDING_STEP_UP) >= 0.05 ? 'edge' : null
+          : rise <= BUILDING_STEP_UP - 0.05 && rise > 0.05 ? 'step' : rise >= BUILDING_STEP_UP + 0.05 ? 'wall' : null;
         if (!want) continue;
         faces += 1;
         if (want === 'step') stepFaces += 1;
+        else if (want === 'edge') edgeFaces += 1;
         else wallFaces += 1;
         // **A face whose first level, within a step of her feet, holds her middle for under {@link KNIFE} is a knife-edge**: a
         // sofa's seat (her body 1.24 m round, the strip in front of the back 0.68 m: she rests on its front edge, and then
@@ -1764,7 +1788,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
           for (const sprint of [false, true]) {
             const start = { x: from.x + nx * side * phase, y: from.y, z: from.z + nz * side * phase };
             const outcome = walkIn(wall, line, start, -nx * side, -nz * side, clock, sprint, nx, nz, want === 'step' ? firstAlt : topAlt);
-            classes[sprint ? 'sprint' : 'walk'].add(outcome === 'steps' ? 'up' : outcome);
+            const stoodOn = outcome === 'up' || outcome === 'steps';
+            classes[sprint ? 'sprint' : 'walk'].add(want === 'edge' ? (stoodOn ? 'up' : 'held') : outcome === 'steps' ? 'up' : outcome);
+            if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'step' && outcome === 'stopped' && !knife && stoppedAt.length < 6 && !stoppedAt.some((w) => w.startsWith(where))) stoppedAt.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'up' && walkedUp.length < 6 && !walkedUp.some((w) => w.startsWith(where))) walkedUp.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'steps') stairs += 1;
@@ -1782,8 +1808,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   else {
     say(stepFaces > 0 && walkedSteps > 0 && stoppedAt.length === 0, `${stepFaces} faces of ${low.length} low walls no taller than her step (${BUILDING_STEP_UP} m), both sides, walked into at a walk and a sprint on ${CLOCKS.length} frame clocks (${walkedSteps} asked at a walk and a sprint, ${runUpSteps} faces whose first step-high level holds her middle for under ${KNIFE * 100} cm — a sofa's seat — are climbed or held, either, and never thrown): ${stoppedAt.length} stopped her dead${stoppedAt.length ? ` — ${stoppedAt.join('; ')}` : ''}`);
     say(wallFaces > 0 && walkedUp.length === 0, `${wallFaces} faces taller than her step and within her jump, walked into the same way: ${walkedUp.length} walked her up or over in one step (${stairs} climbed by steps, none more than her step: a staircase, a sofa's seat then its back)${walkedUp.length ? ` — ${walkedUp.join('; ')}` : ''}`);
+    say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
-    note(`clause 9: ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
+    note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked: that is walking along a guard, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
   }
 }
 

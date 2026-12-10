@@ -24,3 +24,9 @@ Brief (coordinator, 10 Dec 2026): (1) reptile house ceiling with a named out-of-
 
 ## Checks run
 - check:solids --part=core full (seed 5, 2 min 40 s): only clause 2's RiPika red; clause 14: reptile hall hat 5.91 m under 6.22 m (0.31 clear).
+
+## 4. Park clause 9: the railway fence 'stopped her dead' x6 (coordinator's later item)
+- Seed 5, `--part=park`, before: 253 step faces, 6 stopped, all `railway fence` (170 faces stopped on the 60 fps walk when every one was printed).
+- The clause measures the height RIGHT: along her up, from her feet at the contact to the rail top, `altitudeAt` = `planetRadiusAt - groundRadiusAt` of the same column; radial difference over the same two points agrees within 0.01 m (170 of 170: clause 0.058-0.560, radial 0.057-0.560, terrain between them -0.012..+0.011).
+- The rail IS drawn 0.57-0.67 m over its ground (checked: rail ends 0.568-0.631 m over the ground collider under them). From her feet it reads 0.06-0.56 m because (a) 87 of the 170 contacts are ON the fence (52 on a rail, 35 on a post: `standsHere` takes the highest floor in the column, which is a neighbouring rail or post), so the 'face' is the next rail from atop this one; and (b) 83 are on the ground or the bank of it, where the ground rises 0.1-0.4 m within a metre of the rail, around x 18-38, z -37..-26 (the bridge approach) and the first faces at x 4-27 which start on the fence.
+- Restated (check-solids.mts clause 9): a contact standing on a guard (`PERCH_KINDS`: fence, post, bridge, boundary wall...) is not a face from the ground (counted, noted); a wall whose top is narrower than a foot (`line.halfWidth < FOOT_HALF_WIDTH`, measuredTop.ts: 'a fence's rail ... she can jump over them, not stand on them') is an EDGE: asserted held at every height on every clock and never put up on it (`edgeStood`).
