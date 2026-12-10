@@ -5422,6 +5422,7 @@ export function layDesireStreet(
   from: readonly [number, number],
   to: readonly [number, number],
   name: string,
+  standsClear: (route: RouteDefinition) => boolean,
 ): PathEdge | null {
   const straight = Math.hypot(to[0] - from[0], to[1] - from[1]);
   if (straight < 1e-6) return null;
@@ -5452,7 +5453,7 @@ export function layDesireStreet(
   const nearTheGate = [...chosen.points, ...drawnSamplesOf(route)].some(
     ([x, z]) => Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) < DESIRE_GATE_KEEP_OFF,
   );
-  if (!endsHeld || nearTheGate || polylineCrossesRail(chosen.points)) {
+  if (!endsHeld || nearTheGate || polylineCrossesRail(chosen.points) || !standsClear(route)) {
     restoreLatticeState(before);
     return null;
   }

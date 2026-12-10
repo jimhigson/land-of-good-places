@@ -22,7 +22,6 @@ import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from '../../src/world/parkMa
 import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
 import { BUILT_SOLID_MARGIN, distanceToBuiltSolids, PLAZA } from '../../src/world/paths';
 import { describeStrayJoin, junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
-import { PATH_KERB_OVERHANG } from '../../src/core/constants';
 import { layoutRestartSearch } from './parkLayout';
 import { layoutRestartBase } from './parkWarp';
 import { cruiserStartSearch, finishCruiserPlanSearch, type CruiserSearchStart } from './coaster/solve';
@@ -44,7 +43,7 @@ import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
-import { drawnSamplesFor, routeCurve } from '../../src/world/pathGraph';
+import { drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
 import { describeDetour, disproportionateDetours, drawnPathPolyline, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour';
 import { entranceRoadClaims, ROAD_FEATURE } from '../../src/world/entrance/roadCorridor';
 import { Rng } from '../../src/core/mathUtils';
@@ -1050,21 +1049,17 @@ export function parkPlanFile(world: WorldDecisions, built: Readonly<Record<strin
  * or a building (`distanceToBuiltSolids`), or `null`.
  */
 function drawnSampleUnderASolid(drawn: readonly PathSample[]): (PathSample & { readonly inRail: boolean }) | null {
-  for (let i = 0; i < drawn.length; i += 1) {
-    const here = drawn[i] as PathSample;
-    const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
-    const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
-    const tx = after.x - before.x;
-    const tz = after.z - before.z;
-    const t = Math.hypot(tx, tz);
-    if (t < 1e-9) continue;
-    const reach = here.halfWidth + PATH_KERB_OVERHANG;
-    for (const k of [0, -1, -0.5, 0.5, 1]) {
-      const px = here.x - (tz / t) * reach * k;
-      const pz = here.z + (tx / t) * reach * k;
-      if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN) return { ...here, inRail: false };
-      if (inRailCorridor(px, pz)) return { ...here, inRail: true };
+  let inRail = false;
+  const here = firstDrawnFootprint(drawn, (px, pz) => {
+    if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN) {
+      inRail = false;
+      return true;
     }
-  }
-  return null;
+    if (inRailCorridor(px, pz)) {
+      inRail = true;
+      return true;
+    }
+    return false;
+  });
+  return here ? { ...here, inRail } : null;
 }

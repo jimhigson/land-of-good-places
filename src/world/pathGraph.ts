@@ -572,6 +572,35 @@ export function drawnSamplesFor(routes: readonly RouteDefinition[]): PathSample[
 }
 
 /**
+ * **Where a screen looks at the drawn paving**: each drawn sample's centre and
+ * out to half its width plus the kerb either side, square to its run (centre,
+ * edges, then quarter points) — the first sample with a point `blocked` says
+ * yes to, or `null`. One owner, so the plan's screen (`planSolver.ts`'s
+ * `drawnSampleUnderASolid`, against the shapes the plan knows) and the
+ * desire streets' (`desirePaths.ts`, against the physics world as it stands
+ * when they are laid) ask of the same points.
+ */
+export function firstDrawnFootprint(
+  drawn: readonly PathSample[],
+  blocked: (x: number, z: number) => boolean,
+): PathSample | null {
+  for (let i = 0; i < drawn.length; i += 1) {
+    const here = drawn[i] as PathSample;
+    const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
+    const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
+    const tx = after.x - before.x;
+    const tz = after.z - before.z;
+    const t = Math.hypot(tx, tz);
+    if (t < 1e-9) continue;
+    const reach = here.halfWidth + PATH_KERB_OVERHANG;
+    for (const k of [0, -1, -0.5, 0.5, 1]) {
+      if (blocked(here.x - (tz / t) * reach * k, here.z + (tx / t) * reach * k)) return here;
+    }
+  }
+  return null;
+}
+
+/**
  * **The kerb, as the two bands you can actually see.**
  *
  * `ART_DIRECTION.md` §7: delete the hidden face, never hold two surfaces apart

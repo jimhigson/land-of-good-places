@@ -54,9 +54,11 @@
  */
 import { NUDGE_LADDER } from '../boot/featureBuilder';
 import { forgetPavingForTesting, pavingSourceForTesting, publishPaving } from '../../src/world/paving';
-import { PATH_GRAPH, isOnPath, layDesireStreets, type DesireStreets } from '../../src/world/pathGraph';
+import { PATH_GRAPH, drawnSamplesFor, firstDrawnFootprint, isOnPath, layDesireStreets, type DesireStreets } from '../../src/world/pathGraph';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight';
+import type { Physics } from '../../src/physics/Physics';
 import { planPart } from '../../src/world/parkPlan';
-import { latticeStateSnapshot, restoreLatticeState, type PathEdge } from '../../src/world/paths';
+import { latticeStateSnapshot, restoreLatticeState, type PathEdge, type RouteDefinition } from '../../src/world/paths';
 import type { DesireView } from '../../src/world/prebuilt/solverPort';
 import { recordBuilt } from './builtLog';
 import { desireJunction, layDesireStreet } from './paths';
@@ -151,6 +153,34 @@ function lineKey(a: readonly [number, number], b: readonly [number, number]): st
 }
 
 
+/** How wide a column {@link streetUnderASolid} stands at each footprint point: a finger's width, the footprint's own points doing the spacing. */
+const STREET_PROBE_RADIUS = 0.05;
+
+/**
+ * **What a street would run under**, as the physics world stands when the
+ * streets are laid (every fixed structure registered, no scenery yet): the
+ * first solid body in a child-tall column ({@link KID_HEIGHT}) over any point
+ * of its drawn footprint (`firstDrawnFootprint`, the plan's screen's own
+ * points), or `null` where it runs under nothing. The router keeps off what
+ * the plan can name — booths, buildings, the railway, the Sky Cruiser's
+ * corridor, the rainbow's feet — and the streets are laid after the plan, so
+ * this asks the world for everything else built by then (a slide leg, a
+ * station, a fence) that a child would walk into. A street refused here is
+ * nudged and asked again like any other refusal. `noDrawnPavingUnderASolid`
+ * asks the finished park the same question.
+ */
+function streetUnderASolid(physics: Physics, route: RouteDefinition): string | null {
+  const found: { what: string | null } = { what: null };
+  firstDrawnFootprint(drawnSamplesFor([route]), (x, z) => {
+    const solid = physics.groundBlockers(x, z, STREET_PROBE_RADIUS, KID_HEIGHT)?.find((c) => !c.isSensor());
+    if (!solid) return false;
+    found.what = physics.infoOf(solid)?.what ?? 'an unnamed solid';
+    return true;
+  });
+  return found.what;
+}
+
+
 /**
  * Lay the park's desire streets (see the header) and record them as the
  * park's `built.desirePaths`. Prints one line to stderr whatever it did, so a
@@ -196,6 +226,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
   const tried = new Set<string>();
   let asks = 0;
   let refused = 0;
+  const underSolids: string[] = [];
   while (now.share < aim && edges.length < MAX_DESIRE_STREETS && asks < MAX_LAY_ASKS) {
     const lines = new Map<string, DesireLine>();
     for (const i of now.population) {
@@ -245,7 +276,11 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
         if (asked.has(junctions)) continue;
         asked.add(junctions);
         asks += 1;
-        const edge = layDesireStreet(network, from, to, name);
+        const edge = layDesireStreet(network, from, to, name, (route) => {
+          const under = streetUnderASolid(view.physics, route);
+          if (under) underSolids.push(under);
+          return under === null;
+        });
         if (!edge) {
           refused += 1;
           continue;
@@ -271,7 +306,8 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
   nodeProcess?.stderr?.write(
     `desire-paths: ${(before * 100).toFixed(1)}% -> ${(now.share * 100).toFixed(1)}% of ${now.population.length} routes ` +
       `mostly paved (aim ${(aim * 100).toFixed(0)}%, bar ${(PAVED_SHARE * 100).toFixed(0)}%), ` +
-      `${edges.length} street(s), ${refused} refused, ${asks} asked` +
+      `${edges.length} street(s), ${refused} refused (${underSolids.length} under a solid` +
+      `${underSolids.length ? `: ${[...new Set(underSolids)].join(', ')}` : ''}), ${asks} asked` +
       (now.share < aim ? ' — SHORT OF THE AIM: the measure decides' : '') +
       '\n',
   );
