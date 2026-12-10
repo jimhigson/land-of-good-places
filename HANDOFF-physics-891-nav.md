@@ -329,3 +329,28 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
 - Baseline: 2-lane run on 3,0,1,14 stopped after 25 min (log baseline-2lane-stopped.log: seed 0 r0-r3 and
   seed 3 r0-r3 all rejected). Restarted 1 lane on 0,3 in the physics-891-base worktree (PID 14927, log
   scratchpad/nudge/baseline.log) to free a lane for desire-paving measurement.
+- d3fa3cc3: desire streets are now a BUILT decision `built.desirePaths` {edges, lattice} (LATER_BUILT_DECISIONS:
+  optional, a file without it = none, as accepted). Not in the plan's pathGraph: pathGraph.ts layers them
+  (layDesireStreets; PATH_GRAPH/ROUTES include them for the plan graph they were laid on). Laid by
+  worldPhase.ts decideDesirePaths at the same point of the World build in solved AND hydrated parks (parity by
+  construction). Edges are 'ring'->'ring'; ends snapped to the nearest drawn centre line (desireJunction);
+  router must hold the ends. 97854fb1: skip a line whose ends both lie within 3 m of a laid street's ends.
+  LGP_NO_DESIRE_PATHS registered in PARK_CHANGING_SWITCHES (test/parkChangingSwitches.test.ts passes).
+- Measured seed 11 hydrated (scripts/physics/nav-desire.mts, scratch): measure identical before/after the
+  pavedRoutes move (90.2%, 147/163; mean 76.3%); census 7 s; at a forced 97% aim 9 streets laid, every
+  junction 0.000 m from another drawn centre line, but share 90.2 -> 89.2% (population 163 -> 167: new paving
+  makes more probes servable) and 591/600 asks refused (lattice/legibility screens refuse most diagonals).
+  At the 75% bar no current park needs it; it is a safety step. Red-run pair (seed 11 r8 fresh solve,
+  LGP_DISABLE_INTERCONNECTS=1 with/without LGP_NO_DESIRE_PATHS=1): scratchpad/nudge/red.sh -> red-off.txt,
+  red-on.txt (scratch scripts/physics/nav-desire-red.mts).
+
+### Coplanar: first pair of every coplanar rejection recorded in parks/*.json history (16)
+  4 boundary-blocks | park-train/rail-fence Box (0.004-0.086 m2, 4-7 mm)   -> fence (train) owner
+  3 path-kerb | path-surface (0.000-0.002 m2, 6-9 mm)                      -> paving mesher (pathGraph.ts)
+  3 terrain | wooden-walls / stone-walls Box (0.008-0.316 m2, 5-9 mm)      -> wall placer: ground climbs to
+    the box top (wooden boards: base = min of END ground, Scenery.ts ~1140; terrain between/at uphill end
+    reaches base+height). Rule: max terrain under the footprint < top - 1 cm; nudge the whole piece.
+  1 each: bushes|bushes, fairy-string|fairy-string, fountain|reptile-adults, terrain|stall:waterFight,
+    plinth|terrain, path-kerb|stone-walls.
+  wallBuilder (procgen/world/sceneryBuilders.ts ~606) places a fixed wallPlan() run by run; maze arms share
+  corners, so a nudge must move the whole piece.
