@@ -557,3 +557,7 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
 - Slide decisions, partial sample (diagA r0-r2 + 7 shipped): 55 placed, max 3.9M, 3 in 1-4M, none above 4M; every
   decision above 4M ended refused (4 complaint, 2 unfilmed, 1 budget). The 9.07M / 15.0M PLACED searches were cumulative
   over several decisions, not one dear decision.
+- BUILD J DONE 9185 s: all ten accepted. Tries 15:5 6:3 7:4 8:2 2:7 4:9 10:1 12:3 9:3 13:9.
+  eab630a0a = parks/ (10 + manifest) alone, on nav. measure worktree now detached at eab630a0a:
+  validate:parks --fresh (LGP_LANES=2) running -> scratchpad/nudge/validate-fresh.log. test:procgen --maxWorkers=2 next,
+  once the two diag runs end. REPORT to coordinator after both, before the slide cap.
