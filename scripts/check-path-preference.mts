@@ -22,10 +22,11 @@
  *    route must spend most of its length on paving. Two statements, both about
  *    **one** population (routes that arrived, over pairs the paving can serve
  *    within {@link OFF_PATH_COST_MULTIPLIER}): a **mean** floor of 70%, and a
- *    **distribution** rule — *at least 85% of routes are at least 60% paved* —
+ *    **distribution** rule — *at least 75% of routes are at least 60% paved* —
  *    so one heroic route cannot carry a bad mean. Both numbers were derived by
  *    measuring all five procgen seeds, and the tables that derive them sit on
- *    the constants themselves. The same bar is then put to the **unweighted**
+ *    the constants themselves; the 75 is Jim's ruling of 10 December 2026
+ *    (from 85), quoted on `PAVED_SHARE`. The same bar is then put to the **unweighted**
  *    router and asserted to fail, so the mutation test runs on every
  *    invocation rather than living in a transcript that goes stale.
  * 2. **It is a preference, not a wall.** The same probes are run a second time

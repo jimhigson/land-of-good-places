@@ -843,11 +843,16 @@ export async function pathPreference(
 
     /**
      * **And the bad end of the distribution, so one heroic route cannot carry a
-     * bad mean: at least 85% of routes are at least 60% paved.**
+     * bad mean: at least 75% of routes are at least 60% paved.**
      *
      * Jim's own form of the rule, 1 September 2026: *"at least 90% should be at
      * least 60% on paths"*. He took 85 over his first 90 once the sweep came back —
-     * see the margins below.
+     * see the margins below — and **75 over 85 on 10 December 2026**, when the
+     * restart census for #891 showed this clause forcing 17 whole-park restarts,
+     * most of them parks at 81-84%: *"we can also lower the threshold for mostly
+     * paved routes to 75% I think"*. His ruling, not a tuning: the 60% floor and
+     * the mean floor are unchanged, and `the bar is a real bar` below still holds
+     * the unweighted router 28 points or more under it.
      *
      * **This replaces a `WORST_PAVED_FLOOR = 0.45`**, a bare constant with no
      * derivation recorded anywhere, which was red on three of the five seeds. Two
@@ -885,8 +890,12 @@ export async function pathPreference(
      * routes over that line on any seed.
      */
     const PAVED_FLOOR = 0.6;
-    /** …and the share of routes that must clear {@link PAVED_FLOOR}. */
-    const PAVED_SHARE = 0.85;
+    /**
+     * …and the share of routes that must clear {@link PAVED_FLOOR}. Jim, 10 Dec
+     * 2026: *"lower the threshold for mostly paved routes to 75%"* (was 85%;
+     * the table above was measured against 85 and is kept as measured).
+     */
+    const PAVED_SHARE = 0.75;
 
     const overFloor = populationWeighted.filter((v) => v >= PAVED_FLOOR).length;
     const share = overFloor / population.length;
@@ -924,7 +933,8 @@ export async function pathPreference(
      * the hoppable-wall cost, over the standable-endpoint probe set): the
      * unweighted router clears the 60% floor on 13.2–46.7% of routes against an
      * 85% bar, so it fails by **38.3 to 71.8 points**. There is no seed on which
-     * this is close.
+     * this is close — and at the 75% bar of 10 December 2026 it still fails by
+     * **28.3 to 61.8**.
      */
     const unweightedOverFloor = populationUnweighted.filter((v) => v >= PAVED_FLOOR).length;
     const unweightedShare = unweightedOverFloor / population.length;
