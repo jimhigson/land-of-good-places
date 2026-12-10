@@ -628,6 +628,20 @@ let boarding: { holder: RideHolder; riding: number; asked: boolean; lineBefore: 
 /** Every holder her line was asked about, once each by name, with the answer. */
 const companionsAsked = new Map<string, string>();
 /**
+ * Rides boarded with her line waiting in her backpack for room (a put-down
+ * with no room for them leaves it so), by holder, with how many waited. Her
+ * companion is still seated beside her, and must be drawn there: a seat needs
+ * no room (`ParadeMember.seatedFromBackpack`). Seated while waiting, it once
+ * rode the whole way at pop 0, unseen.
+ */
+const boardedWaiting = new Map<string, number>();
+/** Her whole line into her backpack, waiting for room — as a put-down with no room for them leaves it. How many went. */
+function lineWaits(): number {
+  const members = (parade as unknown as { members: { waiting: boolean; waitForItsPlace(): void }[] }).members;
+  for (const member of members) member.waitForItsPlace();
+  return members.filter((member) => member.waiting).length;
+}
+/**
  * **Every holder that is a seat, not a ride** — by the name it gives
  * (`RideHolder.holding`). Nothing carries her anywhere in one, and each place
  * looks after her line itself (their beds, their table), so her whole line
@@ -741,11 +755,11 @@ function companionsAboard(holder: RideHolder, before: number): void {
     ok = line.out === before && line.seated === 0;
     wanted = `all ${before} of her line still out — not a ride`;
   } else if (typeof ride === 'object') {
-    ok = before === 0 ? line.out === 0 : line.out === 1 && line.seated === 1;
-    wanted = 'one out, in its seat beside her, the rest in her backpack';
+    ok = before === 0 ? line.out === 0 : line.out === 1 && line.seated === 1 && line.unseen === 0;
+    wanted = 'one out, drawn in its seat beside her, the rest in her backpack';
   } else if (ride === 'carried by the ride') {
-    ok = before === 0 ? line.out === 0 : line.out === 1;
-    wanted = 'one out, carried down the chute behind her, the rest in her backpack';
+    ok = before === 0 ? line.out === 0 : line.out === 1 && line.unseen === 0;
+    wanted = 'one out, drawn, carried down the chute behind her, the rest in her backpack';
   } else if (ride === 'drawn by the ride') {
     ok = line.out === 0 && world.ferrisWheel.companionsAboard === (before === 0 ? 0 : 1);
     wanted = `none of her line out, and ${before === 0 ? 'nobody' : 'her companion'} in the car's own chair (it seats ${world.ferrisWheel.companionsAboard})`;
@@ -753,9 +767,10 @@ function companionsAboard(holder: RideHolder, before: number): void {
     ok = line.out === 0;
     wanted = 'all of her line in her backpack — no room beside her';
   }
-  const verdict = `${holder.holding}: ${line.out} of her ${before} out, ${line.seated} in a seat — ${ok ? 'as declared' : `WANTED ${wanted}`}`;
-  if (!companionsAsked.has(holder.holding) || !ok) companionsAsked.set(holder.holding, verdict);
-  if (!ok) fail(`her companions on ${holder.holding}: ${line.out} of her ${before} out, ${line.seated} in a seat beside her — wanted ${wanted}`);
+  const waited = boardedWaiting.has(holder.holding) ? `, boarded with ${boardedWaiting.get(holder.holding)} of her line waiting in her backpack` : '';
+  const verdict = `${holder.holding}${waited}: ${line.out} of her ${before} out, ${line.seated} in a seat, ${line.unseen} riding unseen — ${ok ? 'as declared' : `WANTED ${wanted}`}`;
+  if (!companionsAsked.has(holder.holding) || !ok || waited) companionsAsked.set(holder.holding, verdict);
+  if (!ok) fail(`her companions on ${holder.holding}${waited}: ${line.out} of her ${before} out, ${line.seated} in a seat beside her, ${line.unseen} riding with her unseen — wanted ${wanted}`);
 }
 /**
  * **Off the ride, all of them back out with her** — none still riding, none
@@ -2175,11 +2190,18 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   SPACES[0]!.enter();
   tick(0.2);
   const startedAt = player.putDowns;
+  // The Rail Race boarded with her line waiting in her backpack: her companion
+  // must still be drawn in the seat beside her (see `boardedWaiting`).
+  const waiting = stallId === 'railRacer' ? lineWaits() : 0;
   const boarded = world.boardStallRide(stallId);
+  if (waiting > 0 && player.rideHolder) boardedWaiting.set(player.rideHolder.holding, waiting);
   tick(0.5);
   if (!boarded || !player.riding) {
     notes.push(`booth ride ${stallId}: would not board now (${boarded})`);
     continue;
+  }
+  if (stallId === 'railRacer' && !boardedWaiting.has(player.rideHolder?.holding ?? '')) {
+    fail(`booth ride railRacer: boarded with ${waiting} of her line waiting in her backpack — wanted all of it, so that her companion seated from her backpack is asked`);
   }
   const holding = player.rideHolder?.holding ?? '?';
   player.letGo();

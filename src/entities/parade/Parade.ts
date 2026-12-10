@@ -205,16 +205,20 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   /**
    * Who of her line is out right now, and riding with her if anyone is — the
    * question `check:exits` asks of every ride she boards, answered by the one
-   * system that owns those bodies.
+   * system that owns those bodies. `unseen`: riding with her, but not drawn
+   * or shrinking away into her backpack.
    */
-  lineNow(): { readonly out: number; readonly seated: number; readonly sliding: number; readonly aboard: string | null } {
+  lineNow(): { readonly out: number; readonly seated: number; readonly sliding: number; readonly unseen: number; readonly aboard: string | null } {
     let seated = 0;
     let sliding = 0;
+    let unseen = 0;
     for (const member of this.members) {
       if (member.onSeat) seated += 1;
       if (member.onSlide) sliding += 1;
+      // Not drawn, or on its way out of sight: shrinking into her backpack.
+      if ((member.onSeat || member.onSlide) && (!member.drawn || member.waiting)) unseen += 1;
     }
-    return { out: this.members.length, seated, sliding, aboard: this.aboard?.holder.holding ?? null };
+    return { out: this.members.length, seated, sliding, unseen, aboard: this.aboard?.holder.holding ?? null };
   }
 
   private readonly player: Player;
