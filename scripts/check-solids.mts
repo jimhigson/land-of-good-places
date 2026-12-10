@@ -1110,6 +1110,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     const up = upFor(at.x, at.y, at.z, _restUp);
     const centre = { x: at.x + up.x * PLAYER_RADIUS, y: at.y + up.y * PLAYER_RADIUS, z: at.z + up.z * PLAYER_RADIUS };
     const near = solid.projectPoint(centre, false);
+    // flat-ok: a 3-D distance between two points (her bottom sphere's middle and the nearest of the solid), not a height
     const gap = Math.hypot(near.point.x - centre.x, near.point.y - centre.y, near.point.z - centre.z);
     if (gap <= PLAYER_RADIUS + CONTACT_SLACK && (drawnNear(near.point.x, near.point.y, near.point.z) || drawnWithin(near.point.x, near.point.z, near.point.y))) return Math.hypot(near.point.x - at.x, near.point.z - at.z); // flat-ok: both in this one column
     for (const r of RINGS) {

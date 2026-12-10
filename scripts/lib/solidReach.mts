@@ -820,6 +820,7 @@ export function census(options: CensusOptions): Census {
   if (startIndex >= 0) {
     for (const next of flood.nodes[startIndex]!.next) {
       const m = flood.nodes[next]!;
+      // flat-ok: two nodes of the one lattice, on the same level of it (the census's own floor, in the space's flat frame)
       if (Math.hypot(m.x - start.x, m.z - start.z) <= CELL * 1.5 && Math.abs(m.y - flood.nodes[startIndex]!.y) < 0.05) roots.push(next);
     }
   }
