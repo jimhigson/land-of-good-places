@@ -942,6 +942,28 @@ if (SKIP_CENSUS) {
       console.log(`    ${String(entry.walk + entry.jump).padStart(6)}  ${kind.padEnd(34)} [walk ${entry.walk}, jump ${entry.jump}]  ${run.link(entry.example)}`);
     }
     // Roofs and enclosures: the places themselves.
+    if (process.env['TEMP_GROWTH'] && run === theParkRun) {
+      const byGrowth = new Map<number, Map<string, { n: number; maxAlt: number; at: Stand }>>();
+      for (const n of result.flood.nodes) {
+        const on = standsOn(physics, n);
+        const g = byGrowth.get(n.growth) ?? new Map();
+        byGrowth.set(n.growth, g);
+        const alt = altitudeAt(n.x, n.y, n.z);
+        const e = g.get(on.what);
+        if (!e) g.set(on.what, { n: 1, maxAlt: alt, at: n });
+        else {
+          e.n += 1;
+          if (alt > e.maxAlt) { e.maxAlt = alt; e.at = n; }
+        }
+      }
+      for (const [g, kinds] of [...byGrowth].sort((a, b) => a[0] - b[0])) {
+        if (g === 0) continue;
+        const top = [...kinds].sort((a, b) => b[1].maxAlt - a[1].maxAlt).slice(0, 8).map(([k, e]) => `${k} x${e.n} max ${e.maxAlt.toFixed(2)} at (${e.at.x.toFixed(1)}, ${e.at.z.toFixed(1)})`);
+        process.stderr.write(`TEMPGROWTH ${g}: ${[...kinds.values()].reduce((a, e) => a + e.n, 0)} nodes; highest by kind: ${top.join('; ')}\n`);
+      }
+      const roofStands = result.stands.filter((s) => roofAt(s.on, s.at) !== null).sort((a, b) => altitudeAt(a.at.x, a.at.y, a.at.z) - altitudeAt(b.at.x, b.at.y, b.at.z));
+      for (const s of roofStands.slice(0, 5)) process.stderr.write(`TEMPROOF lowest roof stands: ${s.on.what} alt ${altitudeAt(s.at.x, s.at.y, s.at.z).toFixed(2)} at (${s.at.x.toFixed(1)}, ${s.at.z.toFixed(1)}) how ${s.how}\n`);
+    }
     const roofs = result.stands.filter((s) => roofAt(s.on, s.at) !== null);
     say(roofs.length === 0, `${run.name}: no roof reached${roofs.length ? ` — ${roofs.length}: ${[...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))].join(', ')}, e.g. ${run.link(roofs[0]!.at)}` : ''}`);
     const canopies = result.stands.filter((s) => s.on.what in CANOPY_KINDS);
@@ -1322,10 +1344,11 @@ if (spacesInPart.length && !SKIP_CENSUS) {
    * clearance** — so nothing the slab is inside is anywhere she can touch, and no jump of hers ends against nothing. The places are the census's own
    * (every place she walks to or lands on, in the space) and her jump's apex is her own (`JUMP_APEX_HEIGHT`).
    *
-   * Asserted of the ceilings that pass through something. Of every other ceiling it is a note, not an assertion: a room's ceiling is allowed to meet her
-   * hat from a place she was never meant to stand (the hotel garden: she climbs to feet 2.07 m up the bathroom nook's stair, and a jump from there puts her
-   * hat 0.69 m through its 4.78 m slab — seed 5, 10 Dec 2026, with the planter back in the room), and what keeps her off the wall tops is clauses 4, 6 and
-   * 9, not this.
+   * Asserted of the ceilings that pass through something. Of every other ceiling it is a note, not an assertion, and a note that says when the bump is
+   * **accepted** (Jim, 10 Dec 2026, `HEAD_BUMP_RULING`: five hotel rooms and the library's reading room, their slabs as high as their walls allow): a
+   * room's ceiling is allowed to meet her hat from a place she was never meant to stand (the hotel garden: she climbs to feet 2.07 m up the bathroom
+   * nook's stair, and a jump from there put her hat 0.69 m through its 4.78 m slab before the slab was raised), and what keeps her off the wall tops
+   * is clauses 4, 6 and 9, not this.
    */
   const slabs: { ceiling: NonNullable<ReturnType<typeof ceilingOf>>; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
   physics.world.forEachCollider((collider: Collider) => {
@@ -1364,7 +1387,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       asserted += 1;
       say(margin >= CEILING_HAT_CLEARANCE, `${line}; it passes through ${ceiling.passesThrough.join(', ')}`);
     } else {
-      note(`clause 14 (not asserted: it passes through nothing): ${line}`);
+      note(`clause 14 (not asserted: it passes through nothing)${margin < CEILING_HAT_CLEARANCE && ceiling.raisedBecause !== null ? ` — ACCEPTED, the slab as high as its walls allow: ${ceiling.raisedBecause}` : ''}: ${line}`);
     }
   }
   say(slabs.length > 0, `${slabs.length} ceilings in the world${PROVE === 'no-ceilings' ? ' (SOLIDS_PROVE=no-ceilings took them out)' : ''}: ${measuredSlabs} have census places under them in this run, ${asserted} of them pass through a solid named out of her reach and are asserted`);

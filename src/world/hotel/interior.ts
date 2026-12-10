@@ -14,7 +14,7 @@ import {
 } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { isDrawn } from '../../core/drawn';
-import { addCeiling } from '../ceilings';
+import { addCeiling, HEAD_BUMP_RULING } from '../ceilings';
 import { lineSeconds } from '../../ui/speechTiming';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { IRIS_OPEN_SECONDS, PLAYER_RADIUS } from '../../core/constants';
@@ -3130,6 +3130,9 @@ export class HotelInterior {
       maxZ: room.originZ + room.halfZ + 0.6,
       floorY: 0,
       wallTop: room.wallHeight,
+      // The lobby's slab is over its own 8.8 m walls and nothing she reaches comes near it; every other room's is as high as its wall rule
+      // allows, because a jump from the highest place she can get to there meets it (Jim: accept the bump).
+      ...(room === LOBBY ? {} : { asHighAsAllowed: HEAD_BUMP_RULING }),
     });
   }
 

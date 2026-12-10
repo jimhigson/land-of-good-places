@@ -11,7 +11,7 @@ import { bookInstances, furnishReadingRoom, shelveFace, StackFader, type Furnish
 import { createLibraryOwl } from '../../art/models/libraryCreatures';
 import { createLibraryDesk, createLibraryReadingLamp, libraryBookMaterial, libraryBookShapes } from '../../art/models/libraryRoomAssets';
 import { LibraryOwl, owlCruiseHeight, type OwlBystander } from './LibraryOwl';
-import { addCeiling } from '../ceilings';
+import { addCeiling, HEAD_BUMP_RULING } from '../ceilings';
 import { SecretLeaf } from './secretShelf';
 import { LibraryDen } from './LibraryDen';
 import { LibraryCat } from './LibraryCat';
@@ -185,6 +185,7 @@ export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
     floorY: LIBRARY_FLOOR_Y,
     wallTop: LIBRARY_WALL_HEIGHT,
     atLeast: owlTop,
+    asHighAsAllowed: HEAD_BUMP_RULING,
   });
   addCeiling(physics, {
     space: "the library's secret den",

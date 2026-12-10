@@ -59,6 +59,14 @@ import type { Collider, Physics } from '../physics/Physics';
  */
 export const CEILING_SUFFIX = 'ceiling (not drawn)';
 
+/**
+ * **The head-bump ruling** — Jim, 10 December 2026, told that from the highest place the census stands her in five hotel rooms and the library's
+ * reading room a jump puts her hat through their slabs (clause 14: 0.2 to 0.8 m): *"Accept the bump"*. Not taller walls, not lower furniture:
+ * those rooms' slabs stand as high as their wall rule allows ({@link CeilingPlan.asHighAsAllowed}, with this as the reason) so the bump is as small
+ * as it can be, and `check:solids` clause 14 still says on stderr how big it is, quoting this.
+ */
+export const HEAD_BUMP_RULING = 'Jim, 10 Dec 2026, of her hat meeting the slab on a jump from the highest place she can reach: "Accept the bump"';
+
 /** How thick the slab is: more than the longest a fast body can move in a frame, so nothing is carried through it. */
 export const CEILING_THICKNESS = 1.0;
 
@@ -95,8 +103,9 @@ export interface CeilingPlan {
   readonly atLeast?: number;
   /**
    * **The slab stands as high as the wall rule lets it** ({@link ceilingWallBound}) instead of as low as the other rules let it, and this is
-   * why: the room has something she walks up that is taller than furniture one jump high, so her hat comes closer to a low slab than
-   * {@link ceilingReach} says. `check:solids`' ceiling clause is what measures it. Optional.
+   * why: the room has something she walks up that is taller than furniture one jump high (the reptile hall's Noodle), or a ruling accepts that her
+   * hat meets a low slab ({@link HEAD_BUMP_RULING}) — either way her hat comes closer to a low slab than {@link ceilingReach} says, and a high one
+   * makes the bump as small as the walls let it be. `check:solids`' ceiling clause is what measures it. Optional.
    */
   readonly asHighAsAllowed?: string;
   /**
@@ -129,6 +138,8 @@ export interface Ceiling {
   readonly liftedOver: string | null;
   /** The allowed solids ({@link CeilingPlan.outOfReach}) the slab passes through, by name: the ones it would otherwise have been lifted over. */
   readonly passesThrough: readonly string[];
+  /** Why the slab stands as high as its walls allow ({@link CeilingPlan.asHighAsAllowed}), or `null` if it does not. */
+  readonly raisedBecause: string | null;
 }
 
 /**
@@ -206,7 +217,7 @@ export function addCeiling(physics: Physics, plan: CeilingPlan): Ceiling {
     physics.R.ColliderDesc.cuboid(halfX, CEILING_THICKNESS / 2, halfZ).setTranslation(centreX, plan.floorY + over + CEILING_THICKNESS / 2, centreZ),
     `${plan.space} ${CEILING_SUFFIX}`,
   );
-  const ceiling: Ceiling = { space: plan.space, collider, underside: plan.floorY + over, over, most, liftedOver, passesThrough: [...passesThrough] };
+  const ceiling: Ceiling = { space: plan.space, collider, underside: plan.floorY + over, over, most, liftedOver, passesThrough: [...passesThrough], raisedBecause: plan.asHighAsAllowed ?? null };
   made.set(collider, ceiling);
   return ceiling;
 }
