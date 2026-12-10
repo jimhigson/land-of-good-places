@@ -235,17 +235,11 @@ interface TrainContext {
 export class TrainRouteUnsolvable extends RailRouteUnsolvable {
   /** {@link TrainContext.cruiserRejections}, summed over every rung of the ladder. */
   readonly cruiserRejections: number;
-  /**
-   * Where the first loop that closed lost its crossing ({@link CrossingMiss}),
-   * when loops closed and none kept one; `null` when none closed at all.
-   */
-  readonly miss: CrossingMiss | null;
 
-  constructor(cause: RailRouteUnsolvable, cruiserRejections: number, miss: CrossingMiss | null = null) {
+  constructor(cause: RailRouteUnsolvable, cruiserRejections: number) {
     super(cause.message, cause.report);
     this.name = 'TrainRouteUnsolvable';
     this.cruiserRejections = cruiserRejections;
-    this.miss = miss;
   }
 }
 
@@ -438,13 +432,14 @@ function loopKeepsItsCrossing(route: SolvedRailRoute): boolean {
 
 /**
  * **Which clause of {@link loopKeepsItsCrossing} a loop fails, and where** — or
- * `null` when it keeps its crossing. The same clauses in the same order; the
- * place is what a refusal hands the driver so it can nudge the plot nearest it
- * rather than redraw the whole layout: the gate for the doorway clause, the
- * pose the loop was grown from (where its bridge had to fit) for the bridge
- * and destination clauses, and the station's spot for the station clause.
+ * `null` when it keeps its crossing. The same clauses in the same order, so the
+ * "kept no crossing" refusal can say which one stopped it: the gate for the
+ * doorway clause, the pose the loop was grown from (where its bridge had to
+ * fit) for the bridge and destination clauses, and the station's spot for the
+ * station clause. Words only — a place for the layout's nudge was tried and
+ * did not pay (see the train builder in `planSolver.ts`).
  */
-export interface CrossingMiss {
+interface CrossingMiss {
   readonly clause: 'gate' | 'bridge' | 'stations' | 'destinations';
   readonly x: number;
   readonly z: number;
@@ -843,7 +838,6 @@ export function* trainRouteSearch(
         unsatisfied.report,
       ),
       context.cruiserRejections(),
-      miss,
     );
   }
   if (!lastFailure) throw new Error('train route: the length ladder was empty');
