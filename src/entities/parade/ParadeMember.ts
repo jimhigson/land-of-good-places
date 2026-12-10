@@ -12,7 +12,7 @@ import { BED_POSE_X, BED_POSE_Y, posedBox, sleepingBox } from '../../world/hotel
 import type { SlideSeat } from '../../world/slide/petRiders';
 import type { CompanionSeat } from '../Player';
 import { RIDE_RECLINE } from '../ridePose';
-import { faceOnGround } from '../../world/up';
+import { faceOnGround, upFor } from '../../world/up';
 import { CrowdBody } from '../npc/crowdBody';
 import type { BodyShape, HeldUp, Physics } from '../../physics/Physics';
 
@@ -127,6 +127,8 @@ const BED_HOP_CLEARANCE = 0.15;
 const BED_HOP_ASK_SECONDS = 0.2;
 
 const _approach = /* @__PURE__ */ new Vector3();
+const _asideUp = /* @__PURE__ */ new Vector3();
+const _asideRise = /* @__PURE__ */ new Vector3();
 
 /** How far from its place in her line a companion is put down, at the most, before it waits in her backpack instead, metres. */
 const PLACE_FURTHEST = 3;
@@ -605,6 +607,8 @@ export class ParadeMember {
     if (this.riding !== 'seat') {
       this.riding = 'seat';
       this.velocity.set(0, 0, 0);
+      // Out of her backpack, if it was waiting there: see {@link seatedFromBackpack}.
+      this.seatedFromBackpack();
       // Hopped up into it.
       this.rejoice();
     }
@@ -653,21 +657,8 @@ export class ParadeMember {
       // it down the chute, and it must not be waiting to be spent when the
       // ride hands the body back at the bottom.
       this.velocity.set(0, 0, 0);
-      // **A seat is not a place on the floor, so it needs no room.** A
-      // companion that had hopped into her backpack for want of room in her
-      // line (`waitForRoom`) is hidden by `updatePop` for as long as it waits,
-      // and with the ride owning its body nothing would ever ask the floor
-      // again — so the one animal meant to come down the chute behind her rode
-      // the whole descent unseen (`check:pet-slide` on seed 0 restart 3: the
-      // puff, Keeb-Kerb, the noodle plush and the snake, the widest bodies and
-      // so the least likely to find a clear spot where she boards). It is drawn
-      // from this frame, at once: she boards behind a closed iris, so there is
-      // no pop-in to see.
-      if (this.waitingForRoom) {
-        this.waitingForRoom = false;
-        this.pop = 1;
-        this.updatePop(0);
-      }
+      // Out of her backpack, if it was waiting there: see {@link seatedFromBackpack}.
+      this.seatedFromBackpack();
     }
     this.seat.x = seat.x;
     this.seat.y = seat.y;
@@ -814,6 +805,7 @@ export class ParadeMember {
     const eased = t * t * (3 - 2 * t);
     const from = this.hopOutFrom;
     const to = this.hopOutTo;
+    // flat-ok: a pet's bed is in a hotel room, a flat space off the planet (Hotel's interiors), and the hop is the chord between two points of it
     const y = from.y + (to.y - from.y) * eased;
     const across = 2 * eased - 1;
     const lift = Math.max(0, this.hopOutOver - y) * (1 - across * across * across * across);
@@ -865,6 +857,34 @@ export class ParadeMember {
   /** True once the poof-out has finished and the member can be thrown away. */
   get gone(): boolean {
     return this.leaving && this.pop <= 0;
+  }
+
+  /**
+   * **A seat is not a place on the floor, so it needs no room.** A companion
+   * that had hopped into her backpack for want of room in her line
+   * ({@link waitForRoom}) is hidden by {@link updatePop} for as long as it
+   * waits, and with the ride owning its body nothing would ever ask the floor
+   * again, nor pop it back — so the one animal meant to ride with her rode
+   * unseen: down the chute (`check:pet-slide` on seed 0 restart 3: the puff,
+   * Keeb-Kerb, the noodle plush and the snake, the widest bodies and so the
+   * least likely to find a clear spot where she boards), and in the seat
+   * beside her on every other ride (`check:exits`, her companions on every
+   * ride, boarded with her line waiting). It is drawn from its first frame in
+   * the seat, at once — she boards behind a closed iris on the slide, and
+   * hopping up into a seat is a pop of its own — and its place in her line is
+   * hers to walk out again when the ride puts her down.
+   */
+  private seatedFromBackpack(): void {
+    if (!this.waitingForRoom) return;
+    this.waitingForRoom = false;
+    this.placeWalkedOut = true;
+    this.pop = 1;
+    this.updatePop(0);
+  }
+
+  /** On screen: grown in from her backpack, not shrunk away into it (the one writer is {@link updatePop}). */
+  get drawn(): boolean {
+    return this.root.visible;
   }
 
   /** False until {@link placeAt} has put this member on the ground even once. */
@@ -957,9 +977,11 @@ export class ParadeMember {
     const z = walker.z + dz * ahead + dx * side * clear;
     // On its own floor (never off an edge or up onto the furniture), off
     // anywhere her line may not stand (the railway: `Parade.keepOff`), and
-    // clear of every solid.
-    const feet = body.body.floorBelow(x, me.y + ASIDE_STEP, z, 2 * ASIDE_STEP);
-    if (!feet || Math.abs(feet.y - me.y) > ASIDE_STEP) return false;
+    // clear of every solid. A step above and below it along its own up: out
+    // on the planet that leans (16 degrees at the walkable boundary).
+    upFor(me.x, me.y, me.z, _asideUp);
+    const feet = body.body.floorBelow(x + _asideUp.x * ASIDE_STEP, me.y + _asideUp.y * ASIDE_STEP, z + _asideUp.z * ASIDE_STEP, 2 * ASIDE_STEP);
+    if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(_asideUp)) > ASIDE_STEP) return false;
     if (keepOff?.(feet.x, feet.y, feet.z, body.body.shape.radius)) return false;
     if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
     this.aside.set(feet.x, feet.y, feet.z);

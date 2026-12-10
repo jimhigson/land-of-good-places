@@ -122,3 +122,11 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   check:solids-park 5 reds = the d0a8c1c7 baseline set (roof 2111, reptile
   one-way 3, drawn 3, low walls/railway fence, one-answer 2); train clauses
   green. test/collision 48 + 1.
+- 62ef0f8a: merged e33530a7 (pet slide). ParadeMember.seatedFromBackpack
+  is the one owner for rideSeat + rideSlide (a waiting companion is drawn in
+  its seat). check:exits asks unseen === 0 on seat/chute rides; the Rail
+  Race is boarded with her line waiting (lineWaits). Proved red with the
+  rideSeat call removed (cat bus, Rail Race, coaster). findAside measures
+  along up; bed hop-out y lerp flat-ok (hotel-only). check:flat-primitives
+  green (with scripts/zz set aside), check:pet-slide green.
+- 62ef0f8a: check:exits GREEN x3 identical, check:hotel GREEN.
