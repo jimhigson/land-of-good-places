@@ -1256,9 +1256,9 @@ console.log("\nTHE CEILING — nobody draws it, a wall top is not somewhere, and
     if (what === undefined || collider.isSensor()) return;
     const box = bounds(collider);
     if (!box || box.max.x < slab.min.x || box.min.x > slab.max.x || box.max.z < slab.min.z || box.min.z > slab.max.z) return;
-    if (box.max.y < REPTILE_HOUSE_FLOOR_Y - 1 || box.min.y > REPTILE_HOUSE_FLOOR_Y + 40) return;
+    if (box.max.y < REPTILE_HOUSE_FLOOR_Y - 1 || box.min.y > REPTILE_HOUSE_FLOOR_Y + 40) return; // flat-ok: the hall is a flat room off the sphere (floor y 0), and a box's extremes only bound which solids are in its air
     if (what === 'reptile hall wall') walls.push(box);
-    solids.push({ what, top: box.max.y });
+    solids.push({ what, top: box.max.y }); // flat-ok: the hall is a flat room, and a solid's top is asked against a slab's underside at one flat height
   });
   /** Every kind of solid whose top is over a slab at `at`, with the highest of them. */
   const inSlab = (at: number): Map<string, number> => {
@@ -1289,7 +1289,7 @@ console.log("\nTHE CEILING — nobody draws it, a wall top is not somewhere, and
       const a = long ? w.min.x : w.min.z;
       const b = long ? w.max.x : w.max.z;
       for (let t = a + 0.4; t <= b - 0.4 + 1e-9; t += 2) {
-        points.push(long ? { x: t, z: (w.min.z + w.max.z) / 2, y: w.max.y } : { x: (w.min.x + w.max.x) / 2, z: t, y: w.max.y });
+        points.push(long ? { x: t, z: (w.min.z + w.max.z) / 2, y: w.max.y } : { x: (w.min.x + w.max.x) / 2, z: t, y: w.max.y }); // flat-ok: a wall of the flat hall, upright: its box's top is its top
       }
     }
     return points;

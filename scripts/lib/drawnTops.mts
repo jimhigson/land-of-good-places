@@ -190,7 +190,7 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
     meshes: entries.length,
     highestOf(part) {
       let top: number | null = null;
-      for (const entry of entries) if (part.test(entry.name) && (top === null || entry.box.max.y > top)) top = entry.box.max.y;
+      for (const entry of entries) if (part.test(entry.name) && (top === null || entry.box.max.y > top)) top = entry.box.max.y; // flat-ok: asked of an upright wall's own mesh in a flat room (the reptile enclosures), whose box top is its top
       return top;
     },
     topAt(x, z, floor, span = 40, startAbove = Infinity, exclude) {
