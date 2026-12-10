@@ -572,3 +572,11 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   = 3 of 8 vs before 2 of 8; total 1352 s vs 1326 s. r1/r3/r5 slide share 11.1/10.9/9.6M (before 11.5/15.9/17.2M).
   r4, r6 unchanged (cruiser ~20M + train ~19M: "train did not solve: dead-ended" and railRaceBars dominate).
 - validate --fresh running (seed 0 accepted 513 s; ~70 min total). Then report, then merge move -> nav.
+- 15:4x validate --fresh at eab630a0a: 16 of 16 accepted, exit 0 (4214 s). Reported to coordinator.
+- Coordinator merged 8aacc04bc into integration (14407aae8) — that does NOT contain the move. So: worktree
+  .claude/worktrees/physics-891-validate detached at fc92aaf25 = merge(origin/feat/physics-891, nav dfd3b91aa),
+  pushed as feat/physics-891-nav (ff). Diff vs integration: the move's 5 procgen files only; parks + package.json identical.
+  tsc 0, typecheck:test 0 there. Running there (DO NOT EDIT): validate:parks --fresh -> scratchpad/nudge/validate-fc92.log;
+  capcheck.sh (all 16 shipped restarts plan-only, grep "spent its 8000000") -> scratchpad/nudge/capcheck/. test:procgen after.
+  Then report, remove physics-891-validate, stop (coordinator: my part of #891 is done after that).
+- Removed worktrees: physics-891-base, physics-891-measure, physics-891-move.
