@@ -393,3 +393,8 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
 - Not started: boundary-blocks|rail-fence (src/world/train/fence.ts vs Garden.ts buildBoundaryWall) and
   path-kerb|path-surface (PATH_SURFACE_LIFT 0.055, PATH_KERB_LIFT 0.03; stand-offs 6-9 mm, areas <0.002 m2,
   so drape differences between overlapping ribbons, not the lifts themselves).
+- Pet-slide complaints sent to the coordinator (baseline 3r0: 13 failures; 0r3: 18): chase-lens jerk on one
+  frame for every pet (17.8-19.1 / 12.7 mm/frame2 vs 10), Trilla 32.9 deg off axis (3r0), and for
+  Trilla/Keeb-Kerb/Noodle Plush/Minty Snake "not drawn on ridden frame 1" + "0% in shot". Not layout faults.
+  After-run first verdict: 0r0 now plans, then rejected by check:slide-rider | check:pet-slide (638 s).
+- test:procgen (maxWorkers=1) running on nav against the shipped parks: scratchpad/nudge/procgen.txt.
