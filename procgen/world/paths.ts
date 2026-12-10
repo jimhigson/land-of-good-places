@@ -5319,9 +5319,9 @@ function* addInterconnects(
 
 /**
  * **A route whose drawn paving keeps off every built solid**
- * ({@link distanceToBuiltSolids}), from under the slide's chute where it is too
- * low to walk under ({@link distanceToLowChute}) and out of the railway's fences
- * ({@link inRailCorridor}). Asked of the curve that will be drawn, one
+ * ({@link distanceToBuiltSolids}), is not cut by the slide's chute where it is
+ * too low to walk under ({@link pavingCutByLowChute}) and stays out of the
+ * railway's fences ({@link inRailCorridor}). Asked of the curve that will be drawn, one
  * cross-section per sample: the centre and four points out to half the width
  * plus the kerb either side, square to the curve. A route arriving square at a
  * stall's counter, ending 1.45 m from it, lays nothing under it; one arriving
@@ -5345,19 +5345,63 @@ function routeClearsSolids(points: readonly (readonly [number, number])[], width
     const t = Math.hypot(tx, tz);
     const nx = t > 1e-9 ? -tz / t : 0;
     const nz = t > 1e-9 ? tx / t : 0;
-    for (const k of [0, -1, -0.5, 0.5, 1]) {
+    for (const k of CROSS_SECTION) {
       const px = here.x + nx * reach * k;
       const pz = here.z + nz * reach * k;
       if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN || inRailCorridor(px, pz)) return false;
-      // The chute's run-in to the ball pit is a solid trough at head height
-      // (#891 made it solid to walkers): paving under it is paving nobody can
-      // follow — seed 6's path to the pit ran under it at 1.2 m, cut off from
-      // the gate's (`drawnPavingReachesEveryDoor`). The router has other
-      // candidates; this is where it learns to take one.
-      if (distanceToLowChute(lowSlide(), px, pz) < BUILT_SOLID_MARGIN) return false;
     }
   }
-  return true;
+  return !pavingCutByLowChute(drawn, reach);
+}
+
+/** Where a route's drawn cross-section is asked: the centre, and out to half the width plus the kerb either side. */
+const CROSS_SECTION = [0, -1, -0.5, 0.5, 1] as const;
+
+/**
+ * **Is this drawn paving cut by the slide's chute** — somewhere along it, is
+ * every point of its cross-section within a child's radius of the chute where
+ * the chute is too low to walk under (`slide/lowChute.ts`)? Then nobody can
+ * follow it past there: seed 6's path to the ball pit ran under the chute at
+ * 1.2 m and was cut off from the gate's (`drawnPavingReachesEveryDoor`), once
+ * #891 made the chute solid to walkers.
+ *
+ * **Cut, not touched — unlike a booth.** Paving under a booth is refused
+ * outright (`noDrawnPavingUnderASolid`), but the slide is not one of that
+ * invariant's bodies, and a path whose edge runs under the chute is still a
+ * path. A first cut refused any paving within a margin of the low chute, and
+ * on seed 15 restart 0 that rerouted two spurs whose north edge runs under a
+ * 1.9-2.2 m stretch while their south half stays walkable (the route map
+ * reaches it): a restart accepted before #891, refused after the reroute for
+ * paving under a booth.
+ */
+function pavingCutByLowChute(drawn: readonly { x: number; z: number }[], reach: number): boolean {
+  const low = lowSlide();
+  if (low.length === 0) return false;
+  for (let i = 0; i < drawn.length; i += 1) {
+    const here = drawn[i] as { x: number; z: number };
+    // Nothing of the chute near this sample: no cross-section of it is cut.
+    if (distanceToLowChute(low, here.x, here.z) > reach + PLAYER_RADIUS) continue;
+    const before = drawn[Math.max(0, i - 1)] as { x: number; z: number };
+    const after = drawn[Math.min(drawn.length - 1, i + 1)] as { x: number; z: number };
+    const tx = after.x - before.x;
+    const tz = after.z - before.z;
+    const t = Math.hypot(tx, tz);
+    const nx = t > 1e-9 ? -tz / t : 0;
+    const nz = t > 1e-9 ? tx / t : 0;
+    const open = CROSS_SECTION.some(
+      (k) => distanceToLowChute(low, here.x + nx * reach * k, here.z + nz * reach * k) >= PLAYER_RADIUS,
+    );
+    if (!open) return true;
+  }
+  return false;
+}
+
+/** {@link pavingCutByLowChute} of a route's control points, for a measure to ask of a park's own routes. */
+export function routeCutByLowChute(points: readonly (readonly [number, number])[], width: number): boolean {
+  if (points.length < 2) return false;
+  const curve = routeCurve({ name: 'chute-screen', width, closed: false, points });
+  if (curve.points.length < 2) return false;
+  return pavingCutByLowChute(curvePoints(curve, pathDivisions(curve)), width / 2 + PATH_KERB_OVERHANG);
 }
 
 function routeClearsArchFeet(

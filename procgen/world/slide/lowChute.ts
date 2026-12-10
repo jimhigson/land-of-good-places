@@ -1,5 +1,5 @@
 import { type Vector3 } from 'three';
-import { CHUTE_ENVELOPE, chuteCentreLine } from '../../../src/world/building/SlideRide';
+import { CHUTE_ENVELOPE, chuteUndersides } from '../../../src/world/building/SlideRide';
 import { KID_HEIGHT } from '../../../src/art/models/kidHeight';
 import { terrainHeight } from '../../../src/world/terrain';
 
@@ -19,32 +19,32 @@ import { terrainHeight } from '../../../src/world/terrain';
  * 6's path to the pit under it at 1.2 m. The generators placed those; they had
  * no way to ask.
  *
- * A point of the chute counts as low when its centre line stands less than a
- * child's height ({@link KID_HEIGHT}, the height every other generator's
- * `groundClear` asks for) plus the trough's own depth below the line and
- * {@link SHELL_ALLOWANCE} over the ground under it.
+ * A point of the chute counts as low when the drawn trough's underside there
+ * (`chuteUndersides`: the swept profile's lowest point, banking included)
+ * stands less than a child's height over the ground — {@link KID_HEIGHT}, the
+ * height of the body the route map and every generator's `groundClear` ask
+ * about. Nothing is added to it: a first cut added half a metre of "shell" that
+ * the chute does not have, called a chute 2.31 m up "low" on seed 15 restart 0
+ * and rerouted the two spurs that pass under it. Those reroutes were the only
+ * difference from that restart's plan before #891, which was accepted; with
+ * them it was refused, for paving under a building or booth.
  */
-const SHELL_ALLOWANCE = 0.5;
-
-/** How high the chute's centre line must stand over the ground for a child to walk under it. */
-export const WALK_UNDER_CHUTE = KID_HEIGHT + CHUTE_ENVELOPE.below + SHELL_ALLOWANCE;
 
 /**
  * The low stretches of a chute, as segment end-points `[ax, az, bx, bz, …]` —
- * every pair of consecutive points of which either is lower than
- * {@link WALK_UNDER_CHUTE}. Read off the curve that is built
- * (`chuteCentreLine`, what `SlideRide` sweeps), not the controls it is threaded
- * through, which it sags between.
+ * every pair of consecutive frames of which either has its underside less than
+ * {@link KID_HEIGHT} over the ground. Read off the sweep that is built, not the
+ * controls it is threaded through.
  */
 export function lowChuteSegments(controls: readonly Vector3[]): Float64Array {
-  const points = chuteCentreLine(controls);
+  const undersides = chuteUndersides(controls);
   const out: number[] = [];
   let previousLow = false;
-  for (let i = 0; i < points.length; i += 1) {
-    const p = points[i] as Vector3;
-    const low = p.y - terrainHeight(p.x, p.z) < WALK_UNDER_CHUTE;
+  for (let i = 0; i < undersides.length; i += 1) {
+    const p = undersides[i] as { x: number; z: number; y: number };
+    const low = p.y - terrainHeight(p.x, p.z) < KID_HEIGHT;
     if (i > 0 && (low || previousLow)) {
-      const q = points[i - 1] as Vector3;
+      const q = undersides[i - 1] as { x: number; z: number };
       out.push(q.x, q.z, p.x, p.z);
     }
     previousLow = low;

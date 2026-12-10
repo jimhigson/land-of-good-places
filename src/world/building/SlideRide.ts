@@ -193,6 +193,25 @@ const CHUTE_JUDGE_SPACING = 0.4;
  * The ride itself is a scripted trip along the same curve — see `Building` — so
  * the geometry and the path a child travels can never disagree.
  */
+/**
+ * **The underside of the chute as drawn**: at each frame of the sweep, the
+ * centre line's plan position and the lowest world `y` of the swept
+ * {@link PROFILE} there — the same frames and the same profile the mesh (and so
+ * its solid) is built from, banking included. What a question about walking
+ * under the chute must be asked of (`procgen/world/slide/lowChute.ts`).
+ */
+export function chuteUndersides(points: readonly Vector3[]): { x: number; z: number; y: number }[] {
+  const curve = chuteCurve(points);
+  const steps = Math.max(24, Math.round(curve.getLength() * SEGMENTS_PER_METRE));
+  return sampleFrames(curve, steps).map((frame) => {
+    let lowest = Infinity;
+    for (const [across, up] of PROFILE) {
+      lowest = Math.min(lowest, frame.position.y + frame.right.y * across + frame.up.y * up);
+    }
+    return { x: frame.position.x, z: frame.position.z, y: lowest };
+  });
+}
+
 export class SlideRide {
   readonly group = new Group();
   readonly curve: CatmullRomCurve3;
