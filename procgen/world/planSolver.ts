@@ -344,8 +344,9 @@ const LAYOUT_NUDGE_FROM = NUDGE_LADDER.findIndex((step) => step.distance >= 0.5)
 /**
  * **The layout's moves for a refusal that sets its own limit** (`nudgeLimit`,
  * a refusal whose every re-ask is a whole loop search): the 1 m ring, opposite
- * bearings first — east, west, north, south — so four moves try both sides of
- * the plot on both axes rather than four neighbouring bearings of one side.
+ * bearings paired — `k` then `k + 4` of its eight — so four moves try both
+ * ways along two perpendicular axes rather than four neighbouring bearings on
+ * one side of the plot.
  */
 const WHOLE_SEARCH_LAYOUT_NUDGES: readonly { readonly dx: number; readonly dz: number; readonly distance: number }[] = (() => {
   const ring = NUDGE_LADDER.filter((step) => step.distance === 1);
