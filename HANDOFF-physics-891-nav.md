@@ -228,3 +228,16 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
 - build H: `LGP_LANES=2 LGP_SEEDS=15,6,7,8,2,4,10,12,9,13 nohup pnpm run build:parks -- --force`, PID 29127,
   source 0b049a7b8760 (head 49eae579), log scratchpad/buildH.log. Expect ~pre-switch restarts (15 r0, 6 r1,
   7 r1, 8 r1, 2 r3, 4 r3, 10 r4, 12 r5, 9 r8, 13 r16) minus camera-rule refusals (6 r1 fails cameras).
+- H STOPPED (by me, 22 min, 0 accepted): 6 r0 multi, r1 cameras, r2 coplanar, r3 cameras+bridge, r4 build,
+  r5 multi; 15 r0/r2/r3 build (reason lost: verdict line said only "build"), r1 multi, r4 poi.stranded.
+  Coordinator: camera rule is #891's own, so its cost is in scope; ask it at plan time.
+- b6eee44c (via feat/physics-891-cam, FF'd here): procgen/world/slide/cameraJudge.ts slideCamerasComplaint --
+  slideRouteSearch asks it of every chute that passes the rest; failing -> next decision. Stands the eyes
+  exactly as Building (planSlideShots, ginormousSlideRide = one recipe, castle centre), reads each with
+  cameras.ts readTracksideEye (the one reading; parkFacts uses it too) against the chute alone. ~0.8 s/chute.
+  Red/green (scripts/physics/nav-camjudge.mts, scratch): H 6-r1 refused "beat 3 21 of 89 frames", 6-r3
+  "beat 5 22 of 78" (= the fact's split: chute 21/22, castle 0); 6-r0, 6-r2 pass. Pre-switch 16: refuses
+  exactly 1, 4, 6, 12 (= earlier camplan); checked-in 0,1,3,5,11,14 all pass. tsc + typecheck:test exit 0.
+  Also: a build give-up now logs its reason on the verdict line ("build: ...").
+- build I: `LGP_LANES=2 LGP_SEEDS=15,6,7,8,2,4,10,12,9,13 nohup pnpm run build:parks -- --force`, log
+  scratchpad/buildI.log. Same after-steps as before.
