@@ -129,4 +129,4 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
   rideSeat call removed (cat bus, Rail Race, coaster). findAside measures
   along up; bed hop-out y lerp flat-ok (hotel-only). check:flat-primitives
   green (with scripts/zz set aside), check:pet-slide green.
-- Running: exits x3 + hotel x1 on 62ef0f8a.
+- 62ef0f8a: check:exits GREEN x3 identical, check:hotel GREEN.
