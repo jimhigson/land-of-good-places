@@ -178,6 +178,7 @@ const _down = /* @__PURE__ */ new Vector3();
 /** Her step's way down ({@link CharacterBody.stepUp}): straight down her up, or down along a wall she is against. */
 const _stepDown = /* @__PURE__ */ new Vector3();
 const _away = /* @__PURE__ */ new Vector3();
+const _atEdge = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
 const _way = /* @__PURE__ */ new Vector3();
@@ -610,10 +611,15 @@ export class CharacterBody {
    * Her bottom is rounded, as wide as her step is tall, so landing on a
    * block's top a walk past its face rests her on its edge leaning more
    * steeply than she can stand on: she would slide back off it. Then she goes
-   * on across until the edge is under her within {@link STEP_EDGE_LEAN} of
-   * the steepest slope she stands on — the most a step ever carries her past
-   * her walk is her radius less that lean's reach (0.19 m), much as the
-   * controller's own step nudged her up to 0.2 m.
+   * on, straight at the edge, until it is under her within
+   * {@link STEP_EDGE_LEAN} of the steepest slope she stands on — the most a
+   * step ever carries her past her walk is her radius less that lean's reach
+   * (0.18 m), much as the controller's own step nudged her up to 0.2 m.
+   *
+   * Straight at the edge, not on along her walk: met aslant (a garden wall's
+   * coping, its edge 0.43 m to her side), the walk's way closes on the edge
+   * at a slant, and it carried her 0.35 m past her walk in one frame — 0.61 m
+   * with the walk, more than she can run (check:exits, her body on walks).
    */
   private stepUp(from: Vector3, dir: Vector3, want: number, up: Vector3): RAPIER_NS.ColliderShapeCastHit | null {
     const rules = this.rules;
@@ -667,14 +673,15 @@ export class CharacterBody {
       dx -= up.x * dUp;
       dy -= up.y * dUp;
       dz -= up.z * dUp;
-      const ahead = dx * dir.x + dy * dir.y + dz * dir.z;
-      const aside2 = dx * dx + dy * dy + dz * dz - ahead * ahead;
-      if (aside2 >= reach * reach) return null;
-      const more = ahead - Math.sqrt(reach * reach - aside2);
+      const off = Math.hypot(dx, dy, dz);
+      // Ahead of her, or it is no edge her walk rode onto.
+      if (dx * dir.x + dy * dir.y + dz * dir.z <= 0) return null;
+      const more = off - reach;
       if (more <= 0 || more > this.shape.radius) return null;
-      const went = this.castAlong(dir, more);
+      _atEdge.set(dx / off, dy / off, dz / off);
+      const went = this.castAlong(_atEdge, more);
       if (went < more - STEP_SHORT) return null;
-      this.feet.addScaledVector(dir, went);
+      this.feet.addScaledVector(_atEdge, went);
       this.pose();
       hit = this.stepDown(up, rose + GROUND_PROBE);
       if (!hit || !this.below(hit, highest, up)) return null;
