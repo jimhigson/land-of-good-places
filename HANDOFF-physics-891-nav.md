@@ -561,3 +561,9 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   eab630a0a = parks/ (10 + manifest) alone, on nav. measure worktree now detached at eab630a0a:
   validate:parks --fresh (LGP_LANES=2) running -> scratchpad/nudge/validate-fresh.log. test:procgen --maxWorkers=2 next,
   once the two diag runs end. REPORT to coordinator after both, before the slide cap.
+- LOCATION MOVE MEASURED, DOES NOT PAY (scratchpad/nudge/redrawyield.py, nudgeyield.py): nudges answered 17 of 86
+  (seed 4 diagA + shippeddiag), redraws 25 of 37, same cost each. Seed 4 2/8 both. Under the move 3 of 15 shipped
+  restarts (6 r2, 9 r2, 12 r2) stop solving. -> 68e4c375b on feat/physics-891-move: no `at` for castle miss / lost
+  crossing (nudgeLimit machinery removed), clause+place kept in the messages; SLIDE_PIECE_BUDGET 16M -> 8M
+  (188 searches: 185 placed, 173 < 1.1M, 2 above 8M both on seed 4 give-ups; 129 placing decisions max 3.9M).
+  Pass B (seed 4 r0-r7 at 68e4c375b) waits for test:procgen to finish (two heavy max).
