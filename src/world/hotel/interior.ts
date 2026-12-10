@@ -113,6 +113,7 @@ import {
   flatStar,
   floorChevron,
   flowerTuft,
+  CONVEX_PARTS,
   hedge,
   lilyPond,
   napBlanket,
@@ -4468,13 +4469,12 @@ export class HotelInterior {
       // the west lift doorway's now-deeper zone. Still the same corner spot,
       // just clear of it.
       { prop: () => crystalPlanter(0x50f1, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.blossomPink]), x: -9.0, z: 0.4 },
-      // z = 2.6, it was -0.6 (9 Dec 2026, #891): at -0.6 its top (1.63 m) stood 0.3 m off the bathroom nook's south
-      // partition (2.2 m), whose top is a step under the nook's roof (2.64 m), whose top is a step under the
-      // wall's (3.2 m): a stair out of the room. She climbed planter, partition, roof, wall and walked the wall
-      // tops (458 places) and dropped outside it, onto floor she could not climb out of
-      // (`check:solids` core, garden: "no roof reached" 42, one-way 139 places). 3 m further south nothing
-      // stands within a jump of the partition.
-      { prop: () => crystalPlanter(0x50f2, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.flowerYellow]), x: 9.2, z: 2.6 },
+      // z = -0.6, where it always stood. Its top (1.63 m) is 0.3 m off the bathroom nook's south partition (2.2 m), whose top is a step under the
+      // nook's roof (2.64 m), whose top is a step under the wall's (3.2 m): a stair out of the room, which on 9 Dec 2026 (#891) this planter was moved
+      // 3.2 m south to get rid of. The room's ceiling (`ceilings.ts`, 10 Dec) is what keeps her off the wall tops now, over every prop there could be —
+      // she climbs the stair as far as feet 2.07 m and the slab cuts the jump onto the nook's roof short — so the planter is back
+      // (`check:solids` core, garden: no roof reached, 0 one-way; with the ceilings taken out, 42 and 139 again).
+      { prop: () => crystalPlanter(0x50f2, PALETTE.woodLight, [PALETTE.leafMid, PALETTE.grass, PALETTE.flowerYellow]), x: 9.2, z: -0.6 },
       { prop: () => flowerTuft(0x50f3, 1.6), x: -2.4, z: 5.4, radius: 0.4 },
     ]);
 
@@ -5974,7 +5974,15 @@ export class HotelInterior {
       // drawn (`measureTop`): a crystal or a frond comes to a point a few
       // millimetres across, so the width rule finds nothing to stand on —
       // where a guessed 1.4–1.5 m top under a `ledge: false` used to.
-      this.props.place(shell, room, model, { x: item.x, z: item.z, radius: item.radius ?? 0.6, ...measureTop(model) });
+      // A knot of separate convex pieces (a crystal cluster) is solid as each piece, not as one hull round all of them.
+      const pieces = model.userData[CONVEX_PARTS] === true ? model.children.filter((child): child is Mesh => (child as Mesh).isMesh === true) : [];
+      this.props.place(shell, room, model, {
+        x: item.x,
+        z: item.z,
+        radius: item.radius ?? 0.6,
+        ...measureTop(model),
+        ...(pieces.length > 0 ? { solidAs: pieces.map((drawn) => ({ drawn, shape: 'hull' as const })) } : {}),
+      });
     }
   }
 

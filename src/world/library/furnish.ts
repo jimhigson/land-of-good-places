@@ -562,7 +562,9 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     }
     for (const glow of baked.glows) {
       const lit = new Mesh(glow.geometry, bakedGlowMaterial(glow.colour, glow.intensity));
-      lit.name = `${group.name}.glow`;
+      // `.lit`, not `.glow`: this is the lit part of a model — a lamp's shade, which is drawn and is solid — and `check:solids`' drawn-top oracle
+      // ignores every mesh named like a halo (`drawnTops.mts`'s `DRAWN_IGNORE`), so a shade named `glow` had nothing drawn under the girl who stood on it.
+      lit.name = `${group.name}.lit`;
       group.add(lit);
     }
     return mesh;

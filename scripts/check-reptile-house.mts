@@ -86,7 +86,7 @@
 import './headless-canvas.mjs';
 import { BackSide, Group, InstancedMesh, Matrix4, Mesh, Box3, Vector3, type BufferAttribute, type MeshToonMaterial, type Texture } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
-import { Physics, Solid } from '../src/physics/Physics.ts';
+import { Physics, Solid, type Collider } from '../src/physics/Physics.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { roomFor, standsAt, Walker, FEET_LIFT } from './lib/bodyProbe.mts';
@@ -134,6 +134,10 @@ import {
 import { REPTILE_LIGHT_POOL_COUNT, REPTILE_POINT_LIGHT_BUDGET } from '../src/world/reptileHouse/lighting.ts';
 import { buildDoorFrame, doorFrameSolid, type DoorFramePartRange } from '../src/art/models/doorFrames.ts';
 import { LIGHT_POOLS_MESH_NAME } from '../src/world/reptileHouse/lightPools.ts';
+import { ceilingFloorBound, ceilingName, ceilingUnderside, ceilingWallBound, CEILING_SUFFIX } from '../src/world/ceilings.ts';
+import { REPTILE_RIB_SOLID } from '../src/world/reptileHouse/shell.ts';
+import { REPTILE_WALL_HEIGHT } from '../src/world/reptileHouse/layout.ts';
+import { colliderBounds } from './lib/hotelProbe.mts';
 import type { FrameContext } from '../src/core/types.ts';
 
 const OX = REPTILE_HOUSE_ORIGIN_X;
@@ -1219,6 +1223,90 @@ console.log('\nHOUSEKEEPING:');
     say(house.parkRoot.parent?.name === 'anchor:reptileHouse' && Boolean(parent), `the exterior stands in its park plot (${house.parkRoot.parent?.name ?? 'nowhere'})`);
   }
   note(`${EXHIBIT_PLACEMENTS.length} exhibits probed, ${BEDS.length} beds marched, ${PATHS.length} paths swept, facade marched on its park plot`);
+}
+
+// ---------------------------------------------------------------------------
+// THE CEILING — last, because its control takes it out of the world.
+// ---------------------------------------------------------------------------
+console.log("\nTHE CEILING — nobody draws it, a wall top is not somewhere, and it cuts through the ribs and nothing else (Jim, 10 Dec 2026):");
+{
+  const HER = { radius: PLAYER_RADIUS, height: KID_HEIGHT } as const;
+  const ceilings: Collider[] = [];
+  const walls: Box3[] = [];
+  const solids: { what: string; top: number }[] = [];
+  const bounds = (collider: Collider): Box3 | null => colliderBounds(collider);
+  physics.world.forEachCollider((collider: Collider) => {
+    const what = physics.infoOf(collider)?.what ?? '';
+    if (what.endsWith(CEILING_SUFFIX) && what === ceilingName("the reptile house's hall")) ceilings.push(collider);
+  });
+  say(ceilings.length === 1, `the hall has exactly one ceiling solid, '${ceilingName("the reptile house's hall")}' (${ceilings.length})`);
+  const ceiling = ceilings[0]!;
+  const underside = ceilingUnderside(ceiling);
+  const least = REPTILE_HOUSE_FLOOR_Y + ceilingFloorBound();
+  const most = REPTILE_HOUSE_FLOOR_Y + ceilingWallBound(REPTILE_WALL_HEIGHT);
+  say(
+    underside >= least - 1e-6 && underside <= most + 1e-6,
+    `its underside is ${underside.toFixed(2)} m: at least ${least.toFixed(2)} (a jump onto furniture, a jump off it, a hat) and at most ${most.toFixed(2)} (the wall tops ${(REPTILE_HOUSE_FLOOR_Y + REPTILE_WALL_HEIGHT).toFixed(2)} + her ${KID_HEIGHT} m − a hat), so she has ${(most - REPTILE_HOUSE_FLOOR_Y - REPTILE_WALL_HEIGHT).toFixed(2)} m at most over a wall top`,
+  );
+  const slab = bounds(ceiling)!;
+  // Every other solid in the hall's air, by the top of its bounds.
+  physics.world.forEachCollider((collider: Collider) => {
+    if (collider === ceiling) return;
+    const what = physics.infoOf(collider)?.what;
+    if (what === undefined || collider.isSensor()) return;
+    const box = bounds(collider);
+    if (!box || box.max.x < slab.min.x || box.min.x > slab.max.x || box.max.z < slab.min.z || box.min.z > slab.max.z) return;
+    if (box.max.y < REPTILE_HOUSE_FLOOR_Y - 1 || box.min.y > REPTILE_HOUSE_FLOOR_Y + 40) return; // flat-ok: the hall is a flat room off the sphere (floor y 0), and a box's extremes only bound which solids are in its air
+    if (what === 'reptile hall wall') walls.push(box);
+    solids.push({ what, top: box.max.y }); // flat-ok: the hall is a flat room, and a solid's top is asked against a slab's underside at one flat height
+  });
+  /** Every kind of solid whose top is over a slab at `at`, with the highest of them. */
+  const inSlab = (at: number): Map<string, number> => {
+    const kinds = new Map<string, number>();
+    for (const solid of solids) if (solid.top > at + 1e-6) kinds.set(solid.what, Math.max(kinds.get(solid.what) ?? 0, solid.top));
+    return kinds;
+  };
+  const inTheSlab = inSlab(underside);
+  const others = [...inTheSlab].filter(([what]) => what !== REPTILE_RIB_SOLID);
+  say(
+    others.length === 0 && (inTheSlab.get(REPTILE_RIB_SOLID) ?? 0) > underside,
+    `the slab is through the ribs (${solids.filter((t) => t.what === REPTILE_RIB_SOLID).length} of them, crowns ${(inTheSlab.get(REPTILE_RIB_SOLID) ?? 0).toFixed(2)} m) and nothing else in the hall: ${others.length ? others.map(([what, top]) => `${what} to ${top.toFixed(2)}`).join(', ') : '0 other solids reach it'}`,
+  );
+  {
+    // CONTROL: the same measurement of a slab a metre lower names the palms and the rest of what stands that high.
+    const lower = [...inSlab(underside - 1)].filter(([what]) => what !== REPTILE_RIB_SOLID);
+    say(lower.length > 0, `CONTROL: measured against a slab ${(underside - 1).toFixed(2)} m up (a metre lower) the same measurement names ${lower.length} other kind(s): ${lower.slice(0, 3).map(([what, top]) => `${what} to ${top.toFixed(2)}`).join(', ')}${lower.length > 3 ? ', …' : ''}`);
+  }
+  say(
+    walls.length >= 5 && walls.every((w) => w.min.x >= slab.min.x - 1e-6 && w.max.x <= slab.max.x + 1e-6 && w.min.z >= slab.min.z - 1e-6 && w.max.z <= slab.max.z + 1e-6),
+    `all ${walls.length} wall solids lie under the slab's plan (${(slab.max.x - slab.min.x).toFixed(1)} × ${(slab.max.z - slab.min.z).toFixed(1)} m)`,
+  );
+  // Where she would stand on a wall top: along each wall's top every 2 m, her own body, feet on the top.
+  const wallTopPoints = (): { x: number; z: number; y: number }[] => {
+    const points: { x: number; z: number; y: number }[] = [];
+    for (const w of walls) {
+      const long = w.max.x - w.min.x >= w.max.z - w.min.z;
+      const a = long ? w.min.x : w.min.z;
+      const b = long ? w.max.x : w.max.z;
+      for (let t = a + 0.4; t <= b - 0.4 + 1e-9; t += 2) {
+        points.push(long ? { x: t, z: (w.min.z + w.max.z) / 2, y: w.max.y } : { x: (w.min.x + w.max.x) / 2, z: t, y: w.max.y }); // flat-ok: a wall of the flat hall, upright: its box's top is its top
+      }
+    }
+    return points;
+  };
+  const points = wallTopPoints();
+  const roomOnWallTops = (world: Physics): number => points.filter((p) => world.standsClear(HER, p.x, p.y + 0.02, p.z, { people: false })).length;
+  // CONTROL: the shell alone (walls, ribs, no ceiling) has room for her on every wall top; the instrument can say yes.
+  const bare = hallOnly();
+  const bareRoom = roomOnWallTops(bare);
+  say(points.length >= 40 && bareRoom === points.length, `CONTROL: with no ceiling the probe finds room for her on ${bareRoom} of ${points.length} wall-top places`);
+  const withCeiling = roomOnWallTops(physics);
+  say(withCeiling === 0, `with the ceiling she fits on ${withCeiling} of ${points.length} wall-top places (feet on the top, her ${KID_HEIGHT} m body, ${(underside - REPTILE_HOUSE_FLOOR_Y - REPTILE_WALL_HEIGHT).toFixed(2)} m over it)`);
+  // CONTROL: the real hall's own ceiling taken out puts the room back.
+  physics.remove(ceiling);
+  physics.stepWorld();
+  const without = roomOnWallTops(physics);
+  say(without === points.length, `CONTROL: the ceiling taken out of the real hall: room for her on ${without} of ${points.length} wall-top places again`);
 }
 
 console.log(bad === 0 ? '\nAll clauses passed.' : `\n${bad} clause(s) FAILED.`);

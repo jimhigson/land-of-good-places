@@ -117,14 +117,14 @@ import { GARDEN_PLAY_BOUNDARY, circleBoundary, type ParkBoundary } from '../src/
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { CASTLE_FLOORS, floorX, floorZ } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
-import { LIFT_DOOR_MAX_Z, LIFT_DOOR_MIN_Z, LIFT_STAND_X } from '../src/world/building/layout.ts';
+import { LIFT_DOOR_MAX_Z, LIFT_DOOR_MIN_Z, LIFT_STAND_X, ROOF_PARAPET_THICKNESS } from '../src/world/building/layout.ts';
 import { LOBBY, ROOMS, hotelDoorBands } from '../src/world/hotel/layout.ts';
 import { BEDSIDE_KIND } from '../src/world/hotel/interior.ts';
 import { ROOF_GUARD_EDGE_SOLID, ROOF_GUARD_SOLID } from '../src/world/building/Shell.ts';
 import { LIBRARY_ARRIVAL, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from '../src/world/library/layout.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import { bandContains, bandCrossed, type PortalBand } from '../src/world/tapSpacing.ts';
-import { CEILING_SUFFIX } from '../src/world/ceilings.ts';
+import { CEILING_HAT_CLEARANCE, CEILING_SUFFIX, ceilingOf, ceilingUnderside } from '../src/world/ceilings.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
@@ -141,6 +141,13 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   it asked none (`walkedSteps > 0` is red): the exemption cannot swallow the clause silently.
  * - `no-ceilings` (core): every room's ceiling (`ceilings.ts`) taken out of the world — the hotel corridor's statues reach its wall top again and the census
  *   stands her on 153 wall tops (clause 4's one-way: 88 places outside the walls; clause 2's walls).
+ * - `low-ceilings` (core): every room's ceiling (`ceilings.ts`) put in 1.5 m lower than it was built — clause 14 must find her hat through it from the
+ *   places the census stood her (the reptile hall's: her hat at Noodle's coils is 0.31 m under the slab as built, 1.19 m through it 1.5 m lower).
+ * - `wide-kerb` (core): a 6 m length of the castle roof garden's parapet kerb made 0.4 m wider inwards than it is drawn, in the battlement's own name — clause 2
+ *   must find her standing 0.4 m past the drawn kerb with nothing drawn under her: the overreaching collider the clause exists to find, which it could not see
+ *   at all on the kerb before 10 Dec (`drawnTops.mts` had dropped the kerb from what is drawn as "ground": 66 places, none of them real).
+ * - `high-lid` (core): the lagoon's filled enclosure given a block 0.5 m over its lid — clause 2 must find her 0.5 m over the drawn wall's top, which the lid
+ *   allowance (`lidOf`) does not forgive.
  * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
  *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
@@ -256,7 +263,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -638,6 +645,43 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     }
     physics.stepWorld();
     note(`proof ${PROVE}: ${taken} ceilings taken out of the physics world`);
+  }
+  if (PROVE === 'low-ceilings') {
+    // Every room's ceiling put back 1.5 m lower, over the same footprint: her hat reaches through it from the places she stands.
+    const LOWER = 1.5;
+    let lowered = 0;
+    for (const c of colliders) {
+      if (!c.collider || !c.what.endsWith(CEILING_SUFFIX)) continue;
+      const at = c.collider.translation();
+      c.collider.setTranslation({ x: at.x, y: at.y - LOWER, z: at.z });
+      lowered += 1;
+    }
+    physics.stepWorld();
+    note(`proof ${PROVE}: ${lowered} ceilings put back ${LOWER} m lower`);
+  }
+  if (PROVE === 'wide-kerb') {
+    // The roof garden's parapet kerb is the one 'castle roof battlement' mesh solid a half metre high (the curtain wall under it is the other, 18 m).
+    const kerb = colliders.find((c) => c.collider && c.what === 'castle roof battlement' && c.collider.shapeType() === physics.R.ShapeType.TriMesh && extentOf(c.collider).maxY - extentOf(c.collider).minY < 1);
+    if (!kerb) say(false, `proof ${PROVE}: no kerb found among the castle roof battlement solids`);
+    else {
+      const e = extentOf(kerb.collider!);
+      // The north run of the ring, in the middle of it: 0.6 m of stone, 6 m long, and 0.4 m more of the same height on its inner side.
+      const x = (e.minX + e.maxX) / 2;
+      const z = e.minZ + ROOF_PARAPET_THICKNESS + 0.2;
+      physics.addStatic(physics.R.ColliderDesc.cuboid(3, (e.maxY - e.minY) / 2, 0.2).setTranslation(x, (e.minY + e.maxY) / 2, z), 'castle roof battlement');
+      physics.stepWorld();
+      note(`proof ${PROVE}: the kerb's solid 0.4 m wider inwards than drawn at (${x.toFixed(1)}, ${z.toFixed(1)}), 6 m long`);
+    }
+  }
+  if (PROVE === 'high-lid') {
+    const lagoon = colliders.find((c) => c.collider && c.what === "lagoon's enclosure");
+    if (!lagoon) say(false, `proof ${PROVE}: no lagoon enclosure solid`);
+    else {
+      const e = extentOf(lagoon.collider!);
+      physics.addStatic(physics.R.ColliderDesc.cuboid(2.5, 0.25, 1.5).setTranslation(e.x, e.maxY + 0.25, (e.minZ + e.maxZ) / 2), "lagoon's enclosure");
+      physics.stepWorld();
+      note(`proof ${PROVE}: a block 0.5 m over the lagoon's lid (${e.maxY.toFixed(2)}) at (${e.x.toFixed(1)}, ${((e.minZ + e.maxZ) / 2).toFixed(1)})`);
+    }
   }
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
   if (PROVE === 'new-roof') stepNearGate('proof: a garage roof');
@@ -1080,6 +1124,22 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   };
   const TOLERANCE = 0.15;
   /**
+   * **A filled enclosure's lid.** An open enclosure's wall (the lagoon's, the iguanas', the snake grove's) is solid as a *hull*
+   * (`exhibits.ts`, `buildWall`): the wall shrink-wrapped, the ground inside filled to its top, **on purpose** — a ring of its own triangles is a pit
+   * 1.45 m deep she can drop into over a rim and cannot jump out of (measured 10 Dec 2026, seed 5, `SOLIDS_SPACES=reptile`: the three of them as
+   * their own triangles put 101 + 19 + 1 places into clause 4's one-way). Jim, 9 Dec, of the five enclosures she can climb into by a rock or a palm
+   * trunk beside the rim: *"let her in"*. What she stands on in them is that lid, level with the wall's drawn top and over nothing drawn (the water is
+   * 1.16 m under it): so for those five, **her feet on the lid are asked at the drawn wall's top** (`DrawnTopIndex.highestOf`: the kit's wall mesh of
+   * that enclosure, and not the banyan or the rocks that stand in its group), not at a drawn surface under her. A lid raised past the wall, or a hull that stands any other height, is
+   * red (`SOLIDS_PROVE=high-lid`).
+   */
+  const lidOf = (kind: string, y: number): number | null => {
+    if (!ENCLOSURES_SHE_MAY_ENTER.has(kind)) return null;
+    const rim = drawn.highestOf(new RegExp(`^rc-[\\w-]*wall<enclosure:${kind.replace(/'s enclosure$/, '')}<`));
+    return rim !== null && Math.abs(y - rim) <= TOLERANCE ? rim : null; // flat-ok: her feet and the drawn wall top in this one space's flat
+  };
+  let lids = 0;
+  /**
    * **Where her body touches the solid she stands on**: the point of it nearest her bottom sphere's middle
    * (`Collider.projectPoint` — her capsule is a round bottom on a stalk), when that sphere is within a few
    * centimetres of resting on it. Her feet are the sphere's lowest point and her middle is over its middle, so
@@ -1150,11 +1210,20 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       }
     }
     if (!hit) {
+      if (lidOf(kind, at.y) !== null) {
+        lids += 1;
+        measured += 1;
+        continue;
+      }
       off.push({ kind, line: `${kind} in ${space.name}: she stands at y ${f2(at.y)} with nothing drawn under her, ${space.link(at)}` });
       continue;
     }
     measured += 1;
     const delta = at.y - hit.y; // flat-ok: both in her one column, her feet and the drawn top under them
+    if (Math.abs(delta) > TOLERANCE && lidOf(kind, at.y) !== null) {
+      lids += 1;
+      continue;
+    }
     if (Math.abs(delta) > TOLERANCE) off.push({ kind, line: `${kind} in ${space.name}: she stands ${delta > 0 ? `${f2(delta)} m over` : `${f2(-delta)} m sunk into`} the drawn ${hit.name.split('<')[0]}, ${space.link(at)}` });
   }
   const byKind = new Map<string, string[]>();
@@ -1164,6 +1233,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     `${measured} places she stood on a solid (one a metre per solid), measured against the drawn scene: ${off.length} more than ${TOLERANCE} m off the drawn top${off.length ? `, by kind:\n      ${[...byKind].map(([k, lines]) => `${k} ×${lines.length}: ${lines[0]}`).join('\n      ')}` : ''}`,
   );
   note(`clause 2: ${perches} of the places she stood on a solid were her body resting on its edge, her feet off its top — its drawn top there where her body rests on it, at the point of it her body touches, or on any column of it within ${RINGS[RINGS.length - 1]} m of her middle (the furthest ${furthestPerch.toFixed(2)} m)`);
+  note(`clause 2: ${lids} of the places she stood on a solid were on the lid of one of the five enclosures she may climb into, level with its drawn wall's top and over nothing drawn (a filled hull, by design: never a pit)`);
   note(`clause 2 measured ${measured} of ${allTops.length} places she stood on a solid; ${foliage} were foliage-topped by ruling (${Object.entries(SOFT_TOPPED).map(([k, why]) => `${k}: ${why}`).join('; ')}); floors (${[...FLOOR_KINDS].join(', ')}) are not tops and are not measured here`);
 }
 
@@ -1238,6 +1308,67 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   }
   const cramped = allTops.filter((t) => insideOf(physics, t.at, 0.02, girl.collider).length > 0);
   say(cramped.length === 0, `${allTops.length} places she stood on a solid: ${cramped.length} with something in the room her body takes over it${cramped.length ? ` — e.g. on ${cramped[0]!.on.what}, ${insideOf(physics, cramped[0]!.at, 0.02, girl.collider).map((w) => w.what).join(', ')} in it, ${cramped[0]!.space.link(cramped[0]!.at)}` : ''}`);
+}
+
+// ---------------------------------------------------------------------------
+// 14. Ceilings
+// ---------------------------------------------------------------------------
+if (spacesInPart.length && !SKIP_CENSUS) {
+  console.log('\n14. CEILINGS — her hat is under each one that passes through a solid, from every place the census stood her:');
+  /**
+   * A ceiling (`ceilings.ts`) is a slab nobody draws, over every wall top and every solid in its room — except the solids its plan names as **out of
+   * her reach**, which the slab passes through (the reptile hall's three ribs, whose crowns stand 0.9 m up into it). That name is a claim, and this is
+   * what measures it: **her highest hat is a jump from the highest place the census stood her under the slab, and it clears the underside by a hat's
+   * clearance** — so nothing the slab is inside is anywhere she can touch, and no jump of hers ends against nothing. The places are the census's own
+   * (every place she walks to or lands on, in the space) and her jump's apex is her own (`JUMP_APEX_HEIGHT`).
+   *
+   * Asserted of the ceilings that pass through something. Of every other ceiling it is a note, not an assertion: a room's ceiling is allowed to meet her
+   * hat from a place she was never meant to stand (the hotel garden: she climbs to feet 2.07 m up the bathroom nook's stair, and a jump from there puts her
+   * hat 0.69 m through its 4.78 m slab — seed 5, 10 Dec 2026, with the planter back in the room), and what keeps her off the wall tops is clauses 4, 6 and
+   * 9, not this.
+   */
+  const slabs: { ceiling: NonNullable<ReturnType<typeof ceilingOf>>; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  physics.world.forEachCollider((collider: Collider) => {
+    const ceiling = ceilingOf(collider);
+    if (!ceiling) return;
+    const e = extentOf(collider);
+    slabs.push({ ceiling, minX: e.minX, maxX: e.maxX, minZ: e.minZ, maxZ: e.maxZ });
+  });
+  const reach = JUMP_APEX_HEIGHT + KID_HEIGHT;
+  const untouched: string[] = [];
+  let measuredSlabs = 0;
+  let asserted = 0;
+  for (const { ceiling, minX, maxX, minZ, maxZ } of slabs) {
+    const underside = ceilingUnderside(ceiling.collider);
+    let highest: { y: number; how: string } | null = null;
+    let places = 0;
+    const consider = (at: Stand, how: string): void => {
+      if (at.x < minX || at.x > maxX || at.z < minZ || at.z > maxZ || at.y > underside) return;
+      places += 1;
+      if (!highest || at.y > highest.y) highest = { y: at.y, how };
+    };
+    for (const { result } of censuses) {
+      for (const node of result.flood.nodes) consider(node, 'a place she walks to');
+      for (const stand of result.stands) consider(stand.at, `a place she ${stand.how === 'jump' ? 'lands on' : 'walks to'}, on ${stand.on.what}`);
+    }
+    if (!highest) {
+      untouched.push(ceiling.space);
+      continue;
+    }
+    measuredSlabs += 1;
+    const best: { y: number; how: string } = highest;
+    const hat = best.y + reach;
+    const margin = underside - hat;
+    const line = `${ceiling.space}: her hat is highest ${hat.toFixed(2)} m, a jump from ${best.how} at y ${best.y.toFixed(2)} (of ${places} places under it); the underside is ${underside.toFixed(2)} m — ${margin >= 0 ? `${margin.toFixed(2)} m clear` : `${(-margin).toFixed(2)} m THROUGH it`} (a hat's clearance is ${CEILING_HAT_CLEARANCE} m)`;
+    if (ceiling.passesThrough.length > 0) {
+      asserted += 1;
+      say(margin >= CEILING_HAT_CLEARANCE, `${line}; it passes through ${ceiling.passesThrough.join(', ')}`);
+    } else {
+      note(`clause 14 (not asserted: it passes through nothing): ${line}`);
+    }
+  }
+  say(slabs.length > 0, `${slabs.length} ceilings in the world${PROVE === 'no-ceilings' ? ' (SOLIDS_PROVE=no-ceilings took them out)' : ''}: ${measuredSlabs} have census places under them in this run, ${asserted} of them pass through a solid named out of her reach and are asserted`);
+  if (untouched.length) note(`clause 14 measured nothing under: ${untouched.join(', ')} — no census ran there in this run${ONLY_SPACES.length || PART_ASKED !== null ? ` (${[PART_ASKED !== null ? `--part=${PART_ASKED}` : '', ONLY_SPACES.length ? `SOLIDS_SPACES=${ONLY_SPACES.join(',')}` : ''].filter(Boolean).join(', ')})` : ''}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1452,6 +1583,12 @@ function firstLevel(collider: Collider, fx: number, fz: number, ix: number, iz: 
  * where it is no taller than her step, and is held at it where it is** — her
  * character controller's step, `BUILDING_STEP_UP` — never stopped dead at a
  * step, never walked up more, and the same on every frame clock.
+ *
+ * **A wall whose top is narrower than a foot is an edge, not a step** (`measuredTop.ts`'s `FOOT_HALF_WIDTH`: a fence's rail — she hops it, she does not
+ * climb it, Jim 19 Oct): its faces are asked the other way round, held at every height and clock and never put up on it. And **a face is met from the
+ * ground**: a contact that is itself the top of a guard (`PERCH_KINDS`: the next rail or post of the same fence) is walking along it, not up a face.
+ * (10 Dec 2026: the railway fence's 'stopped her dead' x6 — 170 faces of it on one seed — were both: 87 began on the fence itself, and the rest were a
+ * 9 cm rail read as a 0.06-0.56 m step because the ground rises under her toward it.)
  */
 if (spacesInPart.length && !SKIP_CENSUS) {
   console.log('\n9. ALONG THE TOPS — the length of every wall top she reaches, and into every face of a low wall:');
@@ -1577,6 +1714,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   let faces = 0;
   let stepFaces = 0;
   let wallFaces = 0;
+  let edgeFaces = 0;
+  let onAGuard = 0;
+  const edgeStood: string[] = [];
   let noRoom = 0;
   let blocked = 0;
   let runUpSteps = 0;
@@ -1602,6 +1742,13 @@ if (spacesInPart.length && !SKIP_CENSUS) {
           blocked += 1;
           continue;
         }
+        // **The face is met from the ground, not from the guard's own top.** The highest floor in the contact's column is sometimes a neighbouring
+        // piece of the same fence (a rail, a post), and walking from the top of one into the next is walking along a guard's top (the walks above),
+        // not stepping up its face: 87 of the 170 railway-fence faces clause 9 once called 'stopped dead' began on the fence itself (10 Dec 2026, seed 5).
+        if (standsOn(physics, contact).what in PERCH_KINDS) {
+          onAGuard += 1;
+          continue;
+        }
         const top = onTopAt(wall, ex, ez);
         if (!top) {
           noRoom += 1;
@@ -1614,10 +1761,18 @@ if (spacesInPart.length && !SKIP_CENSUS) {
         const topAlt = altitudeAt(top.x, top.y, top.z);
         const firstAlt = Number.isFinite(level.y) && level.y < topAlt - SHELF ? level.y : topAlt;
         const rise = firstAlt - contactAlt;
-        const want = rise <= BUILDING_STEP_UP - 0.05 && rise > 0.05 ? 'step' : rise >= BUILDING_STEP_UP + 0.05 ? 'wall' : null;
+        // **A top narrower than a foot is an edge, not a ledge** (`measuredTop.ts`, `FOOT_HALF_WIDTH`: *"a fence's rail, a post's cap, a panel's edge: she can
+        // jump over them, not stand on them"*, 17 Oct 2026). The railway fence's rail is 9 cm of box 0.57-0.67 m up, and the ground she meets it from rises and
+        // falls under it, so by height alone its faces read 0.06-0.56 m: 'a step'. It is not one — it is a fence, hopped, not stepped on (Jim, 19 Oct) — so a
+        // face of such a wall is asked the other way round: she is held at it at every height and clock, and never put up on it.
+        const edge = line.halfWidth < FOOT_HALF_WIDTH;
+        const want: 'step' | 'wall' | 'edge' | null = edge
+          ? rise > 0.05 && Math.abs(rise - BUILDING_STEP_UP) >= 0.05 ? 'edge' : null
+          : rise <= BUILDING_STEP_UP - 0.05 && rise > 0.05 ? 'step' : rise >= BUILDING_STEP_UP + 0.05 ? 'wall' : null;
         if (!want) continue;
         faces += 1;
         if (want === 'step') stepFaces += 1;
+        else if (want === 'edge') edgeFaces += 1;
         else wallFaces += 1;
         // **A face whose first level, within a step of her feet, holds her middle for under {@link KNIFE} is a knife-edge**: a
         // sofa's seat (her body 1.24 m round, the strip in front of the back 0.68 m: she rests on its front edge, and then
@@ -1633,7 +1788,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
           for (const sprint of [false, true]) {
             const start = { x: from.x + nx * side * phase, y: from.y, z: from.z + nz * side * phase };
             const outcome = walkIn(wall, line, start, -nx * side, -nz * side, clock, sprint, nx, nz, want === 'step' ? firstAlt : topAlt);
-            classes[sprint ? 'sprint' : 'walk'].add(outcome === 'steps' ? 'up' : outcome);
+            const stoodOn = outcome === 'up' || outcome === 'steps';
+            classes[sprint ? 'sprint' : 'walk'].add(want === 'edge' ? (stoodOn ? 'up' : 'held') : outcome === 'steps' ? 'up' : outcome);
+            if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'step' && outcome === 'stopped' && !knife && stoppedAt.length < 6 && !stoppedAt.some((w) => w.startsWith(where))) stoppedAt.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'up' && walkedUp.length < 6 && !walkedUp.some((w) => w.startsWith(where))) walkedUp.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'steps') stairs += 1;
@@ -1651,8 +1808,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   else {
     say(stepFaces > 0 && walkedSteps > 0 && stoppedAt.length === 0, `${stepFaces} faces of ${low.length} low walls no taller than her step (${BUILDING_STEP_UP} m), both sides, walked into at a walk and a sprint on ${CLOCKS.length} frame clocks (${walkedSteps} asked at a walk and a sprint, ${runUpSteps} faces whose first step-high level holds her middle for under ${KNIFE * 100} cm — a sofa's seat — are climbed or held, either, and never thrown): ${stoppedAt.length} stopped her dead${stoppedAt.length ? ` — ${stoppedAt.join('; ')}` : ''}`);
     say(wallFaces > 0 && walkedUp.length === 0, `${wallFaces} faces taller than her step and within her jump, walked into the same way: ${walkedUp.length} walked her up or over in one step (${stairs} climbed by steps, none more than her step: a staircase, a sofa's seat then its back)${walkedUp.length ? ` — ${walkedUp.join('; ')}` : ''}`);
+    say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
-    note(`clause 9: ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
+    note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked: that is walking along a guard, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
   }
 }
 

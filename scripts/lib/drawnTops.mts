@@ -93,10 +93,44 @@ export interface DrawnTopIndex {
    * resting on a corner has no 'top under her' to ask about, but the surface she touches is drawn there or it is not.
    */
   nearestSurface(x: number, y: number, z: number, reach: number, exclude?: RegExp): { distance: number; name: string } | null;
+  /**
+   * **The highest drawn point of every mesh whose name path `part` matches** (`null` when none does): what is drawn's own height — an enclosure's wall
+   * top, said by what is drawn there and by nothing a collider says.
+   */
+  highestOf(part: RegExp): number | null;
   readonly meshes: number;
 }
 
 const CELL = 4;
+
+/** A mesh whose triangles cover this much plan (metres squared, {@link planAreaCovered}) *and* whose box is this large is the ground, a plaza, a room's floor: not a top. */
+const FLOOR_PLAN_AREA = 900;
+
+/**
+ * **How much plan a mesh's triangles cover**, in the world, the faces seen from above and from below both: what a floor has a lot of and a ring has
+ * little of, however far across it reaches. (`indexDrawnTops` used to ask the mesh's bounding box instead, and so dropped the castle roof's parapet kerb — a 0.6 m ring round a
+ * 43 × 32 m deck, 1353 m² of box over 100 m² of stone — as "ground", leaving every place she stood on it with *nothing drawn under her*: 66 of
+ * clause 2's 120, 10 Dec 2026.)
+ */
+function planAreaCovered(mesh: Mesh): number {
+  const position = mesh.geometry.getAttribute('position') as BufferAttribute;
+  const index = mesh.geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const corner = (n: number, into: Vector3): Vector3 => into.fromBufferAttribute(position, index ? index.getX(n) : n).applyMatrix4(mesh.matrixWorld);
+  let area = 0;
+  for (let n = 0; n + 2 < count; n += 3) {
+    corner(n, a);
+    corner(n + 1, b);
+    corner(n + 2, c);
+    // flat-ok: the plan a triangle covers is half the y of its normal, whatever its slope
+    const up = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+    area += Math.abs(up) / 2;
+  }
+  return area;
+}
 
 /**
  * `spaceRoots`: each building's whole inside, hidden while she is anywhere
@@ -134,8 +168,8 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
     }
     const box = geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
     const area = (box.max.x - box.min.x) * (box.max.z - box.min.z);
-    // Ground-sized things (terrain, the plaza, a room's floor) are floors, not tops.
-    if (!Number.isFinite(area) || area > 900) return;
+    // Ground-sized things (terrain, the plaza, a room's floor) are floors, not tops: by what they cover, not by the box round them.
+    if (!Number.isFinite(area) || (area > FLOOR_PLAN_AREA && planAreaCovered(mesh) > FLOOR_PLAN_AREA)) return;
     entries.push({ mesh, box, name });
   });
   const grid = new Map<string, Entry[]>();
@@ -154,6 +188,11 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
   const origin = new Vector3();
   return {
     meshes: entries.length,
+    highestOf(part) {
+      let top: number | null = null;
+      for (const entry of entries) if (part.test(entry.name) && (top === null || entry.box.max.y > top)) top = entry.box.max.y; // flat-ok: asked of an upright wall's own mesh in a flat room (the reptile enclosures), whose box top is its top
+      return top;
+    },
     topAt(x, z, floor, span = 40, startAbove = Infinity, exclude) {
       const cell = grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
       if (!cell) return null;

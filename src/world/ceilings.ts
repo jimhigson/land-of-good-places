@@ -29,7 +29,12 @@ import type { Collider, Physics } from '../physics/Physics';
  *    touches it.** A piece of furniture is something she can be put on by one
  *    jump ({@link JUMP_APEX_HEIGHT}); a jump from its top puts her head at
  *    `top + KID_HEIGHT + JUMP_APEX_HEIGHT`. The floor jump puts it at
- *    `KID_HEIGHT + JUMP_APEX_HEIGHT`, which is under that.
+ *    `KID_HEIGHT + JUMP_APEX_HEIGHT`, which is under that. (That is the rule's
+ *    promise for furniture one jump high, no more: `check:solids`' clause 14
+ *    prints, per ceiling, how far her hat reaches from the highest place the
+ *    census stood her, and in several hotel rooms and the library that is
+ *    through the slab — a head-bump from a chain of furniture, not from the
+ *    floor.)
  * 2. **It cuts through nothing in the room.** It stands over the wall tops and
  *    over every solid in its footprint: the room is asked, by the physics world
  *    itself, whether the slab at that height would be inside anything, and it is
@@ -39,6 +44,18 @@ import type { Collider, Physics } from '../physics/Physics';
  * 3. **She does not fit standing on a wall top.** Less than her own height
  *    ({@link KID_HEIGHT}) over the wall's top, so a body that got there has no
  *    room for itself, nor a place to be put: the wall top is not somewhere.
+ *
+ * ### Solids the slab may pass through
+ *
+ * Rule 2 lifts the slab over every solid, which is the right answer for anything she can touch. One room cannot meet it: the reptile house's
+ * three greenhouse ribs arch over its hall to a height the wall rule forbids a slab to clear. For that a plan may name, in
+ * {@link CeilingPlan.outOfReach}, **a drawn solid the slab is allowed through because the part of it inside the slab is out of her reach** — and
+ * give the reason. It is the explicit exception, one name at a time, never a pattern, and it is only honest while her reach is under the slab.
+ * Her reach is not a number typed here: it is how high her hat gets from the floor and from anything she can stand on (a jump onto it, then a
+ * jump from it: {@link ceilingReach}, for furniture one jump high), and where a room has something she walks up that is taller than that
+ * (Noodle's coils), it is what **the census measures** — `check:solids`' ceiling clause stands her on every place she can get to under every
+ * ceiling and asks her hat's highest reach of each. The slab then stands as high as the wall rule allows ({@link CeilingPlan.asHighAsAllowed}),
+ * so the room under it is the most she can have.
  */
 export const CEILING_SUFFIX = 'ceiling (not drawn)';
 
@@ -49,7 +66,7 @@ export const CEILING_THICKNESS = 1.0;
 const CEILING_SEAT = 0.01;
 
 /** Her hat clears a ceiling by this much on a jump from furniture, metres. */
-const CEILING_HAT_CLEARANCE = 0.1;
+export const CEILING_HAT_CLEARANCE = 0.1;
 
 /** How a lifted ceiling climbs, metres a try. */
 const CEILING_CLIMB = 0.05;
@@ -76,10 +93,31 @@ export interface CeilingPlan {
    * ceiling's underside is at least this far over the floor. Optional.
    */
   readonly atLeast?: number;
+  /**
+   * **The slab stands as high as the wall rule lets it** ({@link ceilingWallBound}) instead of as low as the other rules let it, and this is
+   * why: the room has something she walks up that is taller than furniture one jump high, so her hat comes closer to a low slab than
+   * {@link ceilingReach} says. `check:solids`' ceiling clause is what measures it. Optional.
+   */
+  readonly asHighAsAllowed?: string;
+  /**
+   * **Drawn solids the slab may pass through, by name** (`Physics.infoOf(...).what`), each with the reason it is out of her reach. Anything
+   * else the slab would be inside is lifted over, as always. Optional; see "Solids the slab may pass through" above.
+   */
+  readonly outOfReach?: readonly CeilingAllowance[];
+}
+
+/** A drawn solid a ceiling is allowed through, and why: see {@link CeilingPlan.outOfReach}. */
+export interface CeilingAllowance {
+  /** The solid's name in the physics world. */
+  readonly what: string;
+  /** Why the part of it inside the slab is out of her reach: the measurement or the ruling. */
+  readonly why: string;
 }
 
 /** What a ceiling came to: where its underside stands, and what holds it there. */
 export interface Ceiling {
+  /** The room's name ({@link CeilingPlan.space}). */
+  readonly space: string;
   readonly collider: Collider;
   /** The underside, in the world. */
   readonly underside: number;
@@ -89,11 +127,21 @@ export interface Ceiling {
   readonly most: number;
   /** The last thing it was lifted over, if it was lifted: the solid's name. */
   readonly liftedOver: string | null;
+  /** The allowed solids ({@link CeilingPlan.outOfReach}) the slab passes through, by name: the ones it would otherwise have been lifted over. */
+  readonly passesThrough: readonly string[];
+}
+
+/**
+ * **How high her hat gets over a room's floor**, from the floor and from furniture she is meant to use: a jump onto it (it is one jump high), her
+ * height, and a jump off it.
+ */
+export function ceilingReach(): number {
+  return JUMP_APEX_HEIGHT + KID_HEIGHT + JUMP_APEX_HEIGHT;
 }
 
 /** The lowest the underside may be over the floor, from furniture she is meant to use: a jump onto it and a jump off it, and her hat. */
 export function ceilingFloorBound(): number {
-  return JUMP_APEX_HEIGHT + KID_HEIGHT + JUMP_APEX_HEIGHT + CEILING_HAT_CLEARANCE;
+  return ceilingReach() + CEILING_HAT_CLEARANCE;
 }
 
 /** The highest the underside may be over the floor: so little over a wall top that she does not fit on it. */
@@ -116,16 +164,25 @@ export function addCeiling(physics: Physics, plan: CeilingPlan): Ceiling {
   const slab = new physics.R.Cuboid(halfX, CEILING_THICKNESS / 2, halfZ);
   const spin = { x: 0, y: 0, z: 0, w: 1 };
   const most = ceilingWallBound(plan.wallTop);
-  let over = Math.max(plan.wallTop + CEILING_SEAT, ceilingFloorBound(), plan.atLeast ?? 0);
+  const allowed = new Set((plan.outOfReach ?? []).map((allowance) => allowance.what));
+  let over = Math.max(plan.wallTop + CEILING_SEAT, ceilingFloorBound(), plan.atLeast ?? 0, plan.asHighAsAllowed !== undefined ? most : 0);
   let liftedOver: Ceiling['liftedOver'] = null;
+  let passesThrough = new Set<string>();
   // Lifted over whatever the slab would be inside, a try at a time.
   for (;;) {
     let blocker: Collider | null = null;
+    passesThrough = new Set();
     physics.world.intersectionsWithShape(
       { x: centreX, y: plan.floorY + over + CEILING_THICKNESS / 2, z: centreZ },
       spin,
       slab,
       (collider) => {
+        const name = physics.infoOf(collider)?.what;
+        if (name !== undefined && allowed.has(name)) {
+          // Named as out of her reach: the slab goes through it. On to the next thing in the slab.
+          passesThrough.add(name);
+          return true;
+        }
         blocker = collider;
         return false;
       },
@@ -149,7 +206,17 @@ export function addCeiling(physics: Physics, plan: CeilingPlan): Ceiling {
     physics.R.ColliderDesc.cuboid(halfX, CEILING_THICKNESS / 2, halfZ).setTranslation(centreX, plan.floorY + over + CEILING_THICKNESS / 2, centreZ),
     `${plan.space} ${CEILING_SUFFIX}`,
   );
-  return { collider, underside: plan.floorY + over, over, most, liftedOver };
+  const ceiling: Ceiling = { space: plan.space, collider, underside: plan.floorY + over, over, most, liftedOver, passesThrough: [...passesThrough] };
+  made.set(collider, ceiling);
+  return ceiling;
+}
+
+/** Every ceiling {@link addCeiling} made, by its collider: what a check that finds a ceiling in the physics world asks what it came to. */
+const made = new WeakMap<Collider, Ceiling>();
+
+/** What `collider` came to, if it is a ceiling {@link addCeiling} made; `undefined` for any other solid. */
+export function ceilingOf(collider: Collider): Ceiling | undefined {
+  return made.get(collider);
 }
 
 /** The world height of a ceiling collider's underside (a collider {@link addCeiling} made). */

@@ -40,6 +40,15 @@ import {
 export const REPTILE_INNER_X = REPTILE_HALF_X - WALL_HALF_DEPTH;
 export const REPTILE_INNER_Z = REPTILE_HALF_Z - WALL_HALF_DEPTH;
 
+/** How far the hall's floor plate reaches past the walls' middle line, metres: the plate is `2 × (half + this)` across. The ceiling covers the plate. */
+export const REPTILE_FLOOR_APRON = 0.6;
+
+/**
+ * The solid's name of each of the three greenhouse ribs over the hall — the one owner of the name: the ribs are made with it here and the hall's
+ * ceiling (`world/reptileHouse/hall.ts`) is allowed through them by it (`CeilingPlan.outOfReach`).
+ */
+export const REPTILE_RIB_SOLID = 'reptile hall rib';
+
 /** The south doorway's clear gap along X. */
 export function reptileDoorGap(): readonly [number, number] {
   return [REPTILE_DOOR_X - DOOR_HALF, REPTILE_DOOR_X + DOOR_HALF];
@@ -175,7 +184,7 @@ export function buildHallShell(root: Group, physics: Physics): PlacedDoorFrame {
 
   const floor = solid(
     new Mesh(
-      new BoxGeometry(REPTILE_HALF_X * 2 + 1.2, 0.5, REPTILE_HALF_Z * 2 + 1.2),
+      new BoxGeometry((REPTILE_HALF_X + REPTILE_FLOOR_APRON) * 2, 0.5, (REPTILE_HALF_Z + REPTILE_FLOOR_APRON) * 2),
       interiorMaterial(PALETTE.pathSand, 0.72),
     ),
   );
@@ -244,7 +253,7 @@ export function buildHallShell(root: Group, physics: Physics): PlacedDoorFrame {
     const rib = decal(new Mesh(new TubeGeometry(new RibCurve(points), 24, 0.12, 8, false), toonMaterial(PALETTE.liftFrame)));
     rib.name = 'reptile.rib';
     root.add(rib);
-    physics.solid(rib, 'mesh', 'reptile hall rib');
+    physics.solid(rib, 'mesh', REPTILE_RIB_SOLID);
   }
 
   // **The way out's doorway frame** (Jim, 11 Nov 2026): mossy stone and a
