@@ -546,3 +546,9 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   (6-316 s). 11 of 15 (1 3 5 6 7 8 9 11 12 14 15) pass through a castle-miss or lost-crossing unwind to the layout,
   so the move changes them IF re-solved (they are not). Slide totals per solve <= 8.17M (seed 1 r2).
 - J: 13 r0 coplanar, r1 paving-to-door, r2 build = 40M pieces, train searching.
+- afterA DONE (seed 4 r0-r7, locations + nudgeLimit 4): solved r2, r7 = 2 of 8, same as before; total 1295 s vs 1326 s.
+  Whole-search nudges answered 6 of 39. => giving these refusals a place does not, by itself, change seed 4.
+- 63954abc4 slide-decision~ live print (per decision: pieces, placed|no-route|complaint|unfilmed|budget).
+  Running now, both on the move worktree, DO NOT EDIT it: after4.sh diagA (seed 4 r0-r7) and shippeddiag.sh
+  (the 15 shipped restarts, slide decision cost sample) -> scratchpad/nudge/seed4/diagA-*, scratchpad/nudge/shippeddiag/.
+  Then choose the slide cap (per search or per decision) from those, pass B.
