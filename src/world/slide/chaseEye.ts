@@ -304,6 +304,7 @@ export const CEILING_REJECT_ABOVE = PET_FRAME_CEILING * CEILING_SAFETY;
  *   lens changes.
  */
 export function solveChaseEye(
+  /** Where she is — the child the shot has to hold. */
   rider: Vector3,
   pet: Vector3 | null,
   /**
@@ -318,6 +319,14 @@ export function solveChaseEye(
   up: Vector3,
   halfFovRad: number,
   aspect: number,
+  /**
+   * What the lens hangs off, when that is not where she is: the ride eases the
+   * anchor behind her so a knock of her ragdoll against the trough does not
+   * jerk the picture (`Building.LENS_ANCHOR_HALF_LIFE`). The lens candidates
+   * are laid from here; everything it has to frame is still measured where it
+   * really is.
+   */
+  anchor: Vector3 = rider,
 ): ChaseEye {
   const wanted = halfFovRad * FRAME_SAFETY;
   solveCalls += 1;
@@ -329,7 +338,7 @@ export function solveChaseEye(
       candidatesThisCall += 1;
       const back = BASE_BACK + extraBack;
       const high = BASE_UP + extraUp;
-      eye.copy(rider).addScaledVector(behind, back).addScaledVector(up, high);
+      eye.copy(anchor).addScaledVector(behind, back).addScaledVector(up, high);
 
       // Ground first, because it is cheap and it disqualifies outright.
       //

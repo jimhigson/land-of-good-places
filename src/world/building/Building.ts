@@ -196,6 +196,30 @@ const CHASE_EASE_HALF_LIFE = 0.08;
 const CHASE_MAX_ACCELERATION = 21.6;
 
 /**
+ * **How the chase lens's anchor follows her along the chute** (`check:pet-slide`,
+ * "chase lens steady"). The lens hangs off her place on the chute, and her place
+ * is where a jointed ragdoll's middle has got to: every knock of a limb against
+ * the trough, and every joint spring pulling on the middle, lands in it as a
+ * change of speed. Measured on park seed 3, restart 0, riding the canonical line:
+ * her middle's along-chute step changes by 18.6 mm/frame² in the one frame she
+ * is knocked on the outside of the bend at 43 m, against 10 allowed for the
+ * lens — a lens bolted to her rides every one of those knocks. (Her centre of
+ * mass has most of them cancelled, 9.7 at the same frame; her legs 8.6 — but
+ * "most" leaves the next park's worst frame to chance.)
+ *
+ * So the anchor is *eased*, the way every game camera follows a physics body:
+ * two half-life stages in a row, and capped in how fast its speed may change.
+ * The half-life is short on purpose — a lens that trails her costs the framing
+ * of the pets behind her, which are 1.7% of the frame for the smallest rider at
+ * seed 3's 1% floor — and 20 ms leaves it a mean of 0.19 m (0.29 at worst)
+ * behind her. The cap is the guarantee: 14.4 m/s² is a 4 mm/frame² change at
+ * 60 Hz whatever she hits, and her own acceleration down the steepest chute
+ * (about 5.6 m/s²) is well inside it.
+ */
+const LENS_ANCHOR_HALF_LIFE = 0.02;
+const LENS_ANCHOR_MAX_ACCELERATION = 14.4;
+
+/**
  * How long a stretch of her body one underside point stands for, in metres.
  * A tenth of a metre of a 1.3 m child is thirteen or so points along her,
  * which is what `SlideRide.restLift` walks every frame.
@@ -534,8 +558,25 @@ export class Building implements GameSystem {
   /** The last camera handed out, so a cut is fired on the frame the shot changes. */
   private liveRideCamera: PerspectiveCamera | null = null;
 
-  /** Follows the chute: position and heading. */
+  /**
+   * **Where she is on the chute** — the seat. Position only: `check:slide-rider`
+   * holds it up against the child, and the chase solve frames her from it.
+   * The lens does not hang off this; see {@link lensMount}.
+   */
   private readonly rideMount = new Group();
+  /**
+   * **What the chase lens hangs off**: the same chute frame as {@link rideMount},
+   * but at {@link lensAnchor} — her place on the chute, eased — so a knock that
+   * changes her speed in one frame does not change the picture's. See
+   * {@link LENS_ANCHOR_HALF_LIFE}.
+   */
+  private readonly lensMount = new Group();
+  private readonly lensFrame = new SlideFrame();
+  private readonly lensTurn = new Quaternion();
+  /** Metres down the chute the lens's anchor is, its first and second easing stages, and its speed. `NaN` until a descent starts. */
+  private lensAnchor = Number.NaN;
+  private lensAnchorEasing = Number.NaN;
+  private lensAnchorVelocity = 0;
 
   /**
    * Scratch for the chute's cross-section and the turn it implies, so the ride
@@ -1092,7 +1133,8 @@ export class Building implements GameSystem {
     this.eyeMount.rotation.y = Math.PI;
     // The mount is turned by the chute's own frame, handed over as a quaternion
     // in `advanceRide` — no euler, so no composition order to get wrong.
-    this.rideMount.add(this.eyeMount);
+    this.lensMount.add(this.eyeMount);
+    this.parkRoot.add(this.lensMount);
     this.parkRoot.add(this.rideMount);
 
 
@@ -2109,6 +2151,9 @@ export class Building implements GameSystem {
     this.chaseHighEasing = Number.NaN;
     this.chaseBackVelocity = 0;
     this.chaseHighVelocity = 0;
+    this.lensAnchor = Number.NaN;
+    this.lensAnchorEasing = Number.NaN;
+    this.lensAnchorVelocity = 0;
     // The near bound's counters describe this descent too (#518), and they live
     // on the solver's module rather than here because the solver is where the
     // rejection happens. Same reasoning as the two above: a counter whose doc
@@ -2272,7 +2317,15 @@ export class Building implements GameSystem {
       const chord = Number.isNaN(this.chaseBack) ? CHASE_EYE.z : this.chaseBack;
       const frame = ride.slide.lyingFrameAt(t, chord, this.rideFrame);
       this.rideMount.position.copy(frame.position).addScaledVector(frame.up, RIDER_LIFT);
-      this.rideMount.quaternion.copy(frame.orientation(this.rideTurn));
+      // The lens's own anchor: the same lying frame, a little behind where she
+      // is when she has just been knocked (see {@link LENS_ANCHOR_HALF_LIFE}).
+      const anchorFrame = ride.slide.lyingFrameAt(
+        Math.min(1, this.easeLensAnchor(ride.distance, dt) / ride.slide.length),
+        chord,
+        this.lensFrame,
+      );
+      this.lensMount.position.copy(anchorFrame.position).addScaledVector(anchorFrame.up, RIDER_LIFT);
+      this.lensMount.quaternion.copy(anchorFrame.orientation(this.lensTurn));
 
       // **Solve where the lens goes, against the ride that was actually built**
       // (#514, #516). `CHASE_EYE` was a fixed offset picked for a rider with
@@ -2322,6 +2375,8 @@ export class Building implements GameSystem {
         // and a portrait phone frames a companion very differently from a
         // landscape desktop.
         this.rideView!.camera.aspect,
+        // The lens hangs off the eased anchor; she is framed from where she is.
+        this.lensMount.position,
       );
       if (solved.gaveUp) this.chaseGaveUp += 1;
       // **Eased, not jumped.** The solve walks 0.1 m steps and takes the first
@@ -2366,7 +2421,7 @@ export class Building implements GameSystem {
       // agents falling into. `startPitch` is subtracted because the camera
       // carries it on top of whatever the boom does.
       this.chaseEye
-        .copy(this.rideMount.position)
+        .copy(this.lensMount.position)
         .addScaledVector(this.chaseBehind, this.chaseBack)
         .addScaledVector(this.chaseUp, this.chaseHigh);
       this.chaseAim.copy(solved.aimAt).sub(this.chaseEye).normalize();
@@ -2411,6 +2466,28 @@ export class Building implements GameSystem {
         .copy(frame.orientation(this.rideTurn))
         .multiply(this.grownUpRecline);
     }
+  }
+
+  /**
+   * **Where along the chute the chase lens's anchor is this frame**, in metres,
+   * following `distance` — hers — as {@link LENS_ANCHOR_HALF_LIFE} describes:
+   * two easing stages, then the change of its speed capped at
+   * {@link LENS_ANCHOR_MAX_ACCELERATION}. The first frame of a descent takes
+   * `distance` outright.
+   */
+  private easeLensAnchor(distance: number, dt: number): number {
+    if (Number.isNaN(this.lensAnchor)) {
+      this.lensAnchor = this.lensAnchorEasing = distance;
+      this.lensAnchorVelocity = 0;
+      return distance;
+    }
+    if (dt <= 0) return this.lensAnchor;
+    this.lensAnchorEasing = damp(this.lensAnchorEasing, distance, LENS_ANCHOR_HALF_LIFE, dt);
+    const wanted = (damp(this.lensAnchor, this.lensAnchorEasing, LENS_ANCHOR_HALF_LIFE, dt) - this.lensAnchor) / dt;
+    const limit = LENS_ANCHOR_MAX_ACCELERATION * dt;
+    this.lensAnchorVelocity += Math.max(-limit, Math.min(limit, wanted - this.lensAnchorVelocity));
+    this.lensAnchor += this.lensAnchorVelocity * dt;
+    return this.lensAnchor;
   }
 
   /**
