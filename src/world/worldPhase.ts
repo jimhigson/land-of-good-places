@@ -42,7 +42,7 @@ import { setStallShift } from '../minigames/stallPlacement';
 import { PARK_SEED_ASKED } from './parkManifest';
 import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore';
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
-import { parkSolver } from './prebuilt/solverPort';
+import { parkSolver, type DesireView } from './prebuilt/solverPort';
 import { readWorld } from './prebuilt/parkFile';
 
 /** Every decision the world phase makes — what a park file records. */
@@ -136,6 +136,21 @@ function hydrateWorldPhase(
  * `booths` is how a stall steps aside: the `World` hands in a way to reach the
  * booths it has already built.
  */
+/**
+ * **The desire paving, before the world phase decides anything** — streets
+ * laid where the park's walkers cut across the grass (Jim, 10 Dec 2026:
+ * *"adding more paving if it fails, where the character walked most often"*;
+ * `procgen/world/desirePaths.ts`). A park file already carries them in its
+ * path graph, drawn with the rest of the network, so a hydrated park asks
+ * nothing; only a solver lays them.
+ */
+export function decideDesirePaths(view: DesireView): void {
+  if (offeredParkFile()) return;
+  const solver = parkSolver();
+  if (!solver) throw new ParkUnavailable(PARK_SEED_ASKED, parkFileMissingReason() ?? 'no park file was loaded');
+  solver.desirePaths(view);
+}
+
 export function decideWorldPhase(
   physics: Physics,
   claims: GroundClaims,

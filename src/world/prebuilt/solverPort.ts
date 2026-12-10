@@ -11,6 +11,7 @@ import type { CruiserPylon } from '../coaster/pylons';
 import type { RailSampler } from '../rail/sweptRail';
 import type { LevelCrossing } from '../train/crossings';
 import type { PlannedFootprint, RealWorldQuery } from '../train/bridgeFootprint';
+import type { RouteConnector } from '../NavGrid';
 
 /**
  * **The one port through which build tooling plugs a park solver into the
@@ -36,8 +37,27 @@ export interface PlanSolverRun {
   readonly placedFeatures: readonly string[];
 }
 
+/**
+ * What the desire paving needs of a `World` still being built: the physics
+ * world as the fixed structures left it, the bridges and the castle's
+ * connectors (so a walk is routed exactly as the measure routes it), and a way
+ * to draw the network again once streets have been added to it.
+ */
+export interface DesireView {
+  readonly physics: Physics;
+  readonly bridges: readonly { covers(x: number, z: number): boolean; heightAt(x: number, z: number): number }[];
+  readonly routeConnectors: () => readonly RouteConnector[];
+  redraw(): void;
+}
+
 /** What a solver can do for a park that has no park file. */
 export interface ParkSolver {
+  /**
+   * Streets laid where the park's walkers cut across the grass, most-walked
+   * first, until most routes are mostly paved — added to the plan's path
+   * graph, so the park file carries them (`procgen/world/desirePaths.ts`).
+   */
+  desirePaths(view: DesireView): void;
   /** A fresh plan search for `PARK_SEED`, decisions written through `parkPlan.ts`'s setters. */
   plan(): PlanSolverRun;
   /** The world phase searched, for a `World` whose park has no park file. */

@@ -80,6 +80,18 @@ registerPlanCache(() => {
 });
 
 /**
+ * **The graph grew after the paths were drawn.** The solver's desire paving
+ * (`procgen/world/desirePaths.ts`) adds streets once the fixed structures
+ * stand and the walks between destinations can be measured. Everything this
+ * module derived from the old graph is forgotten, so the next
+ * {@link buildPaths} draws — and publishes — the network as it now is.
+ */
+export function forgetDrawnNetwork(): void {
+  routesMemo = null;
+  cachedBorderSegments = null;
+}
+
+/**
  * One straight, grid-axis-aligned stretch of a paved route, long enough to
  * stand a garden wall beside. See {@link pathBorderSegments}.
  */

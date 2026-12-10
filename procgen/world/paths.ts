@@ -5054,254 +5054,16 @@ function* addInterconnects(
     if (paved < straight * CONNECTOR_RATIO_THRESHOLD) continue;
     if (paved - straight < minWaste) continue;
 
-    const leadA = arrivalLead(a);
-    const leadB = arrivalLead(b);
-    const fromPoint = leadA.length ? (leadA[0] as [number, number]) : ([a.x, a.z] as [number, number]);
-    const toPoint = leadB.length ? (leadB[0] as [number, number]) : ([b.x, b.z] as [number, number]);
-    // The street lattice first — a connector is a street like any other,
-    // riding existing lattice lines where they already run. `routeLeg`
-    // (the old clamped continuous router) only when both ends' stubs
-    // cannot reach the lattice; the pair is same-side by the filter
-    // above, so neither can ever hop the railway mid-run. The plan is
-    // committed only *after* the corridor screen accepts it — a rejected
-    // connector must not leave phantom paving for later routes to join.
-    // A genuinely adjacent pair (the ferris wheel and its own kiosk stand
-    // 2.3 m apart) is beneath the lattice's resolution: routing doorstep
-    // to doorstep via each one's street stub can measure longer than the
-    // detour this connector exists to fix, so close pairs connect direct.
-    // The fallback `routeLeg` below can commit lattice paving through its
-    // legs; a rejected connector's paving must not stand — every rejection
-    // path restores this snapshot (see {@link latticeStateSnapshot}).
-    const beforeConnector = latticeStateSnapshot();
-    // **A lattice plan that is itself the long way round is tried last, not
-    // first.** The lattice search finds *a* street between the two
-    // doorsteps, and where the grid has no nodes between them (two plots'
-    // footprints eat the block) that street is the same circuit of the park
-    // the pair already walks — seed 131's `ferrisWheel`/`stall.dodgems`,
-    // 19.8 m apart, got a 391 m lattice "connector" that the ride-corridor
-    // screen then refused for crossing the Sky Cruiser on the far side of the
-    // park, leaving a 385 m walk; drawn, it would have fixed nothing either.
-    // The longest walk the lattice can honestly ask for is the Manhattan
-    // distance plus a pitch of dog-leg at each end (the disproportion escape
-    // below). A plan longer than that is not the first decision: the pair
-    // tries the continuous router first, exactly as when no plan exists, and
-    // only if every screen refuses *that* does it backtrack to the lattice
-    // plan — so a pair the long plan used to serve is never left worse off.
-    const latticeHonestWalk = Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + 2 * STREET_PITCH;
-    const latticePlan = straight > 10 ? planStreetBetween(fromPoint, toPoint, true, true) : null;
-    const latticePlanIsTheLongWay =
-      latticePlan !== null && polylineLength(latticePlan.points) > latticeHonestWalk;
-    if (DEBUG_STREETS && latticePlanIsTheLongWay && latticePlan) {
-      // eslint-disable-next-line no-console
-      console.log(
-        `[connect] ${a.id}-${b.id}: lattice plan ${polylineLength(latticePlan.points).toFixed(1)} m is longer ` +
-          `than a lattice-honest ${latticeHonestWalk.toFixed(1)} m — trying the continuous router first`,
-      );
-    }
-    type Decision = { readonly kind: 'lattice'; readonly plan: StreetPlan } | { readonly kind: 'routeLeg' | 'sameSide' };
-    const continuous: Decision = { kind: straight > 10 ? 'routeLeg' : 'sameSide' };
-    const primary: Decision[] = latticePlan
-      ? latticePlanIsTheLongWay
-        ? [continuous, { kind: 'lattice', plan: latticePlan }]
-        : [{ kind: 'lattice', plan: latticePlan }]
-      : [continuous];
-    // **Then every other way of drawing the same link, before giving up on
-    // it.** The screens below refuse a *shape*, not a pair: seed 451's
-    // `stall.railRacer`/`exit-railRace`, 9.0 m apart, had one decision (the
-    // short same-side leg), the arch-feet screen refused it, and the pair was
-    // left 227.4 m apart by paving. CLAUDE.md's rule is to backtrack to a
-    // different decision, so the blocker-aware continuous router, the lattice
-    // plan (asked for even on a short pair) and the short leg are all tried in
-    // turn. A park whose first decision is accepted is untouched — these are
-    // only ever reached after a refusal.
-    const alternatives = function* (): Generator<Decision> {
-      yield* primary;
-      if (!primary.some((d) => d.kind === 'routeLeg')) yield { kind: 'routeLeg' };
-      if (!primary.some((d) => d.kind === 'lattice')) {
-        const plan = latticePlan ?? planStreetBetween(fromPoint, toPoint, true, true);
-        if (plan) yield { kind: 'lattice', plan };
-      }
-      if (!primary.some((d) => d.kind === 'sameSide')) yield { kind: 'sameSide' };
-    };
-    const pointsFor = (decision: Decision): (readonly [number, number])[] =>
-      keepRouteOffBridges(
-        [
-          ...(leadA.length ? [[a.x, a.z] as [number, number]] : []),
-          ...(decision.kind === 'lattice'
-            ? decision.plan.points
-            : decision.kind === 'routeLeg'
-              ? snapRunsToLattice(routeLeg(fromPoint, toPoint, CONNECTOR_WIDTH))
-              : sameSideLeg(fromPoint, toPoint, railInfoAt(a.x, a.z).side)),
-          ...(leadB.length ? [[b.x, b.z] as [number, number]] : []),
-        ],
-        CONNECTOR_WIDTH,
-      );
-
-    // **The disproportion escape** (issue #361). Both screens below drop
-    // paving on the principle that a *shortcut* never outranks the park's
-    // own structure. That principle holds right up to the point where the
-    // structure-respecting alternative stops being a detour and becomes a
-    // walk round the park: seed 11 put `ballPit` and `exit-ginormousSlide`
-    // 14.1 m apart and 238.7 m apart by paving — 17x — and a six-year-old
-    // who can see the slide exit from the ball pit is not walking that.
-    //
-    // The line between "tidy" and "absurd" is taken from the park's own
-    // geometry, never a typed ratio (issue #292's lesson): a route that
-    // respects the lattice only ever turns at right angles, so it costs at
-    // worst the **Manhattan** distance between the pair, plus up to one
-    // whole `STREET_PITCH` of dog-leg at each end to get onto a lattice
-    // line and back off it at the door. That sum is the longest walk the
-    // lattice can honestly ask for. A paved alternative longer than it is
-    // not paying for tidiness; it is a failure to connect, and the pair is
-    // better served by paving that breaks a rule than by no paving at all.
-    //
-    // It cannot fire where the network is merely imperfect: the pair has
-    // already had to clear `CONNECTOR_RATIO_THRESHOLD` and `minWaste` to
-    // reach here at all, and by construction this bound is far tighter
-    // than `detourRatiosStayReasonable`'s own 15x trip — so every pair
-    // that invariant would flag is a pair this escape reaches first.
-    const detourIsDisproportionate = paved > latticeHonestWalk;
-    if (DEBUG_STREETS && detourIsDisproportionate) {
-      // eslint-disable-next-line no-console
-      console.log(
-        `[escape] ${a.id}-${b.id}: ${straight.toFixed(1)} m apart, ${paved.toFixed(1)} m by paving ` +
-          `(${(paved / straight).toFixed(2)}x) against a lattice-honest ${latticeHonestWalk.toFixed(1)} m — ` +
-          'the structure screens yield',
-      );
-    }
-
-    const candidateName = `connector-${a.id}-${b.id}`;
-    /** Why this decision's paving is refused, or null if it may be drawn. */
-    const refusal = (points: readonly (readonly [number, number])[]): string | null => {
-      // A doorstep-to-doorstep link (the ferris wheel and its own kiosk are
-      // 2.3 m apart) is exempt from the corridor screen: both ends' spurs
-      // already carry lamps there, so the marginal lamp risk is nil, while a
-      // cross-park shortcut under a ride's track is exactly the measured
-      // pylon-starvation case the screen exists for.
-      if (straight > 8 && routeCrossesARideCorridor(points)) {
-        return 'crosses a ride corridor';
-      }
-      // A fallback connector that would draw its own private street line is
-      // dropped rather than drawn: it is optional paving, and the lattice
-      // rule outranks a shortcut (see {@link carriesAnOffLatticeStreetRun}).
-      // Unless the walk it saves is disproportionate, above — a single 15 m
-      // line off the lattice reads as a shortcut through a corner; 238 m of
-      // walking reads as a broken park. The one it draws is still held to
-      // `streetsShareLatticeLines`' own exemptions in the built park, which
-      // is what proves the escape stayed the size of a shortcut.
-      //
-      // **No escape, and measured as the invariant measures it.** This used
-      // to ask `carriesAnOffLatticeStreetRun` of the control points, only of
-      // a non-lattice decision, and waived it when the detour was
-      // disproportionate — an escape `streetsShareLatticeLines` never
-      // granted, so every connector it let through was a park the root loop
-      // built in full and threw away (seed 3 restart 3,
-      // `connector-stall.dodgems-stall.facePaint`, 9.0 m on x = 34.00). It
-      // now asks `pavingLegibility.ts`'s own measure of the drawn curve, of
-      // every decision; a pair every alternative is refused for is left
-      // unlinked — optional paving, not drawn.
-      const drawnCandidate = drawnEdgeOf({ name: candidateName, width: CONNECTOR_WIDTH, closed: false, points });
-      if (!DISABLE_LEGIBILITY_SCREEN && offLatticeStreetRuns([drawnCandidate], pavingGround, STREET_PITCH, ringRadius).length > 0) {
-        return 'off-lattice street run';
-      }
-      // `pathsRunOnGridAxes`' measure, likewise — asked of the paving as
-      // painted ground with the network already drawn, because a connector
-      // retracing a spur's diagonal lead is one piece of ground with it
-      // (`gridAxes.ts`). Only a piece this candidate paints is its fault.
-      if (!DISABLE_LEGIBILITY_SCREEN) {
-        const network = edges.filter((edge) => edge.paved).map((edge) => drawnEdgeOf(edge.route));
-        if (longDiagonalsCarriedBy([...network, drawnCandidate], candidateName, pavingGround).length > 0) {
-          return 'long diagonal';
-        }
-      }
-      // A connector running along the ginormous slide's leg corridor starves
-      // the chute of standable ground (`slide/supports.ts`) — an optional
-      // shortcut never outranks the slide's own legs. Measured on seed 11:
-      // with this connector drawn the 72 m chute could stand only 2 legs.
-      let slideOverlap = 0;
-      for (let i = 1; i < points.length && slideOverlap <= 8; i += 1) {
-        const p = points[i - 1] as readonly [number, number];
-        const q = points[i] as readonly [number, number];
-        slideOverlap += slideCorridorOverlap(p[0], p[1], q[0], q[1]);
-      }
-      // ...with the same escape, and only where the corridor is not something
-      // this connector *chose* to run along. When a destination stands inside
-      // the leg corridor, that ground is already paved and lamped by its own
-      // mandatory spur, so a connector arriving there adds no marginal risk —
-      // the doorstep exemption the ride-corridor screen above already grants,
-      // held here to pairs the escape has judged disproportionate. A
-      // cross-park shortcut that merely *ends* at the slide exit still gets
-      // nothing (seed 2's `building`-`exit-ginormousSlide` clears the escape
-      // and is refused here, because neither end is in the corridor).
-      //
-      // Which destinations those are is **measured, never assumed**. Where
-      // the exit lands relative to the chute is a per-seed fact: seed 11 puts
-      // `exit-ginormousSlide` inside the corridor, with 20.3 m of a 23.4 m
-      // connector in it because *both* ends are; seed 2 puts it outside. So
-      // this asks `pointInSlideCorridor` about the park that was built rather
-      // than reasoning from where a slide exit "must" be.
-      //
-      // The proof it is safe is likewise measured on the built park:
-      // `theGinormousSlideStandsOnSomething` counts the legs that actually
-      // got placed, on all five seeds. **Read that margin before widening
-      // this**: on the #352 base seed 11's chute stands on 3 legs against a
-      // floor of 3, with and without this exemption. It costs no leg — and
-      // there is none spare.
-      const corridorIsADoorstep =
-        detourIsDisproportionate &&
-        (pointInSlideCorridor(a.x, a.z) || pointInSlideCorridor(b.x, b.z));
-      if (slideOverlap > 8 && !corridorIsADoorstep) {
-        return 'runs along the slide corridor';
-      }
-      // **An optional connector never comes down on the finish rainbow's feet.**
-      // The arch cannot move and the paving can (see {@link BLOCKERS}), and the
-      // lattice plan and every elbow `routeLeg` tries already route round the
-      // feet — but `routeLeg`'s last resort, when no clear elbow exists, is a
-      // raw diagonal kept "so the route stays connected". For a spur that is
-      // the right trade; a connector is a shortcut the park can do without,
-      // so it gets the other decision instead: not drawn. Measured on seed
-      // 326, `connector-stall.railRacer-station-1` fell back to a 17.8 m
-      // diagonal (28.61, 50.49)→(29.62, 32.73) whose centreline passed 2.06 m
-      // from six race-ring legs (0.78 m from the paved edge, against
-      // `WALKABLE_GAP`'s 1.24 m) — escaping every other screen because the
-      // pair was judged disproportionate (19.7 m apart, 73.6 m paved). No
-      // escape reaches this one: a connector is never worth a leg in the way.
-      //
-      // Judged on the curve that will be drawn as well as its control
-      // polygon, because a Catmull-Rom swings past its polygon at a bend.
-      if (!routeClearsArchFeet(points, CONNECTOR_WIDTH)) {
-        return "comes down on the finish rainbow's feet";
-      }
-      // Nor does it lay its paving under a booth (see {@link routeClearsBooths}).
-      if (!routeClearsSolids(points, CONNECTOR_WIDTH)) {
-        return 'runs under a booth';
-      }
-      // **An optional connector never stands on a bridge it does not cross.**
-      // Its paving would be lifted onto the ramp where it overlaps the stone
-      // and left on the lawn where it does not — the canonical seed's
-      // `connector-exit-railRace-exit-ferrisWheel` hung a 4.2 m sheet off the
-      // side of a ramp that way. See {@link drawnMetresOnABridgeUncarried}.
-      if (drawnMetresOnABridgeUncarried(points, CONNECTOR_WIDTH) > 0) {
-        return 'stands on a bridge it does not cross';
-      }
-      return null;
-    };
-
-    let chosen: { plan: StreetPlan | null; points: (readonly [number, number])[] } | null = null;
-    for (const decision of alternatives()) {
-      const points = pointsFor(decision);
-      const plan = decision.kind === 'lattice' ? decision.plan : null;
-      const why = refusal(points);
-      if (why === null) {
-        chosen = { plan, points };
-        break;
-      }
-      if (DEBUG_STREETS) {
-        // eslint-disable-next-line no-console
-        console.log(`[connect] ${a.id}-${b.id}: rejected (${decision.kind}), ${why}`);
-      }
-      restoreLatticeState(beforeConnector);
-    }
+    const chosen = chooseConnector(
+      { id: a.id, x: a.x, z: a.z, lead: arrivalLead(a) },
+      { id: b.id, x: b.x, z: b.z, lead: arrivalLead(b) },
+      straight,
+      paved,
+      edges,
+      pavingGround,
+      ringRadius,
+      `connector-${a.id}-${b.id}`,
+    );
     if (!chosen) continue;
     const { plan, points } = chosen;
     if (plan) commitStreetPlan(plan);
@@ -5310,11 +5072,347 @@ function* addInterconnects(
       from: a.id,
       to: b.id,
       paved: true,
-      route: { name: candidateName, width: CONNECTOR_WIDTH, closed: false, points },
+      route: { name: `connector-${a.id}-${b.id}`, width: CONNECTOR_WIDTH, closed: false, points },
     });
     stale = true;
   }
   return progress;
+}
+
+/** One end of a connector: where it lands, and the head-on lead a doorstep arrives along (none for a point on the paving). */
+interface ConnectorEnd {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  readonly lead: readonly (readonly [number, number])[];
+}
+
+/**
+ * **How a connector between two ends is drawn, or null if every way of
+ * drawing it is refused** — the street lattice, the continuous router and
+ * the short same-side leg, each put to the same screens (ride and slide
+ * corridors, the lattice's legibility, the rainbow's feet, booths, bridges).
+ * Lifted out of {@link addInterconnects} unchanged so the desire paving
+ * ({@link layDesireStreet}) lays its streets by exactly the same rules: one
+ * owner of "how an optional street goes in". The lattice is left as it was
+ * found on refusal; on success the caller commits `plan`.
+ */
+function chooseConnector(
+  a: ConnectorEnd,
+  b: ConnectorEnd,
+  straight: number,
+  paved: number,
+  edges: readonly PathEdge[],
+  pavingGround: PavingGround,
+  ringRadius: number,
+  name: string,
+): { plan: StreetPlan | null; points: (readonly [number, number])[] } | null {
+  const leadA = a.lead;
+  const leadB = b.lead;
+  const fromPoint = leadA.length ? (leadA[0] as [number, number]) : ([a.x, a.z] as [number, number]);
+  const toPoint = leadB.length ? (leadB[0] as [number, number]) : ([b.x, b.z] as [number, number]);
+  // The street lattice first — a connector is a street like any other,
+  // riding existing lattice lines where they already run. `routeLeg`
+  // (the old clamped continuous router) only when both ends' stubs
+  // cannot reach the lattice; the pair is same-side by the filter
+  // above, so neither can ever hop the railway mid-run. The plan is
+  // committed only *after* the corridor screen accepts it — a rejected
+  // connector must not leave phantom paving for later routes to join.
+  // A genuinely adjacent pair (the ferris wheel and its own kiosk stand
+  // 2.3 m apart) is beneath the lattice's resolution: routing doorstep
+  // to doorstep via each one's street stub can measure longer than the
+  // detour this connector exists to fix, so close pairs connect direct.
+  // The fallback `routeLeg` below can commit lattice paving through its
+  // legs; a rejected connector's paving must not stand — every rejection
+  // path restores this snapshot (see {@link latticeStateSnapshot}).
+  const beforeConnector = latticeStateSnapshot();
+  // **A lattice plan that is itself the long way round is tried last, not
+  // first.** The lattice search finds *a* street between the two
+  // doorsteps, and where the grid has no nodes between them (two plots'
+  // footprints eat the block) that street is the same circuit of the park
+  // the pair already walks — seed 131's `ferrisWheel`/`stall.dodgems`,
+  // 19.8 m apart, got a 391 m lattice "connector" that the ride-corridor
+  // screen then refused for crossing the Sky Cruiser on the far side of the
+  // park, leaving a 385 m walk; drawn, it would have fixed nothing either.
+  // The longest walk the lattice can honestly ask for is the Manhattan
+  // distance plus a pitch of dog-leg at each end (the disproportion escape
+  // below). A plan longer than that is not the first decision: the pair
+  // tries the continuous router first, exactly as when no plan exists, and
+  // only if every screen refuses *that* does it backtrack to the lattice
+  // plan — so a pair the long plan used to serve is never left worse off.
+  const latticeHonestWalk = Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + 2 * STREET_PITCH;
+  const latticePlan = straight > 10 ? planStreetBetween(fromPoint, toPoint, true, true) : null;
+  const latticePlanIsTheLongWay =
+    latticePlan !== null && polylineLength(latticePlan.points) > latticeHonestWalk;
+  if (DEBUG_STREETS && latticePlanIsTheLongWay && latticePlan) {
+    // eslint-disable-next-line no-console
+    console.log(
+      `[connect] ${a.id}-${b.id}: lattice plan ${polylineLength(latticePlan.points).toFixed(1)} m is longer ` +
+        `than a lattice-honest ${latticeHonestWalk.toFixed(1)} m — trying the continuous router first`,
+    );
+  }
+  type Decision = { readonly kind: 'lattice'; readonly plan: StreetPlan } | { readonly kind: 'routeLeg' | 'sameSide' };
+  const continuous: Decision = { kind: straight > 10 ? 'routeLeg' : 'sameSide' };
+  const primary: Decision[] = latticePlan
+    ? latticePlanIsTheLongWay
+      ? [continuous, { kind: 'lattice', plan: latticePlan }]
+      : [{ kind: 'lattice', plan: latticePlan }]
+    : [continuous];
+  // **Then every other way of drawing the same link, before giving up on
+  // it.** The screens below refuse a *shape*, not a pair: seed 451's
+  // `stall.railRacer`/`exit-railRace`, 9.0 m apart, had one decision (the
+  // short same-side leg), the arch-feet screen refused it, and the pair was
+  // left 227.4 m apart by paving. CLAUDE.md's rule is to backtrack to a
+  // different decision, so the blocker-aware continuous router, the lattice
+  // plan (asked for even on a short pair) and the short leg are all tried in
+  // turn. A park whose first decision is accepted is untouched — these are
+  // only ever reached after a refusal.
+  const alternatives = function* (): Generator<Decision> {
+    yield* primary;
+    if (!primary.some((d) => d.kind === 'routeLeg')) yield { kind: 'routeLeg' };
+    if (!primary.some((d) => d.kind === 'lattice')) {
+      const plan = latticePlan ?? planStreetBetween(fromPoint, toPoint, true, true);
+      if (plan) yield { kind: 'lattice', plan };
+    }
+    if (!primary.some((d) => d.kind === 'sameSide')) yield { kind: 'sameSide' };
+  };
+  const pointsFor = (decision: Decision): (readonly [number, number])[] =>
+    keepRouteOffBridges(
+      [
+        ...(leadA.length ? [[a.x, a.z] as [number, number]] : []),
+        ...(decision.kind === 'lattice'
+          ? decision.plan.points
+          : decision.kind === 'routeLeg'
+            ? snapRunsToLattice(routeLeg(fromPoint, toPoint, CONNECTOR_WIDTH))
+            : sameSideLeg(fromPoint, toPoint, railInfoAt(a.x, a.z).side)),
+        ...(leadB.length ? [[b.x, b.z] as [number, number]] : []),
+      ],
+      CONNECTOR_WIDTH,
+    );
+
+  // **The disproportion escape** (issue #361). Both screens below drop
+  // paving on the principle that a *shortcut* never outranks the park's
+  // own structure. That principle holds right up to the point where the
+  // structure-respecting alternative stops being a detour and becomes a
+  // walk round the park: seed 11 put `ballPit` and `exit-ginormousSlide`
+  // 14.1 m apart and 238.7 m apart by paving — 17x — and a six-year-old
+  // who can see the slide exit from the ball pit is not walking that.
+  //
+  // The line between "tidy" and "absurd" is taken from the park's own
+  // geometry, never a typed ratio (issue #292's lesson): a route that
+  // respects the lattice only ever turns at right angles, so it costs at
+  // worst the **Manhattan** distance between the pair, plus up to one
+  // whole `STREET_PITCH` of dog-leg at each end to get onto a lattice
+  // line and back off it at the door. That sum is the longest walk the
+  // lattice can honestly ask for. A paved alternative longer than it is
+  // not paying for tidiness; it is a failure to connect, and the pair is
+  // better served by paving that breaks a rule than by no paving at all.
+  //
+  // It cannot fire where the network is merely imperfect: the pair has
+  // already had to clear `CONNECTOR_RATIO_THRESHOLD` and `minWaste` to
+  // reach here at all, and by construction this bound is far tighter
+  // than `detourRatiosStayReasonable`'s own 15x trip — so every pair
+  // that invariant would flag is a pair this escape reaches first.
+  const detourIsDisproportionate = paved > latticeHonestWalk;
+  if (DEBUG_STREETS && detourIsDisproportionate) {
+    // eslint-disable-next-line no-console
+    console.log(
+      `[escape] ${a.id}-${b.id}: ${straight.toFixed(1)} m apart, ${paved.toFixed(1)} m by paving ` +
+        `(${(paved / straight).toFixed(2)}x) against a lattice-honest ${latticeHonestWalk.toFixed(1)} m — ` +
+        'the structure screens yield',
+    );
+  }
+
+  const candidateName = name;
+  /** Why this decision's paving is refused, or null if it may be drawn. */
+  const refusal = (points: readonly (readonly [number, number])[]): string | null => {
+    // A doorstep-to-doorstep link (the ferris wheel and its own kiosk are
+    // 2.3 m apart) is exempt from the corridor screen: both ends' spurs
+    // already carry lamps there, so the marginal lamp risk is nil, while a
+    // cross-park shortcut under a ride's track is exactly the measured
+    // pylon-starvation case the screen exists for.
+    if (straight > 8 && routeCrossesARideCorridor(points)) {
+      return 'crosses a ride corridor';
+    }
+    // A fallback connector that would draw its own private street line is
+    // dropped rather than drawn: it is optional paving, and the lattice
+    // rule outranks a shortcut (see {@link carriesAnOffLatticeStreetRun}).
+    // Unless the walk it saves is disproportionate, above — a single 15 m
+    // line off the lattice reads as a shortcut through a corner; 238 m of
+    // walking reads as a broken park. The one it draws is still held to
+    // `streetsShareLatticeLines`' own exemptions in the built park, which
+    // is what proves the escape stayed the size of a shortcut.
+    //
+    // **No escape, and measured as the invariant measures it.** This used
+    // to ask `carriesAnOffLatticeStreetRun` of the control points, only of
+    // a non-lattice decision, and waived it when the detour was
+    // disproportionate — an escape `streetsShareLatticeLines` never
+    // granted, so every connector it let through was a park the root loop
+    // built in full and threw away (seed 3 restart 3,
+    // `connector-stall.dodgems-stall.facePaint`, 9.0 m on x = 34.00). It
+    // now asks `pavingLegibility.ts`'s own measure of the drawn curve, of
+    // every decision; a pair every alternative is refused for is left
+    // unlinked — optional paving, not drawn.
+    const drawnCandidate = drawnEdgeOf({ name: candidateName, width: CONNECTOR_WIDTH, closed: false, points });
+    if (!DISABLE_LEGIBILITY_SCREEN && offLatticeStreetRuns([drawnCandidate], pavingGround, STREET_PITCH, ringRadius).length > 0) {
+      return 'off-lattice street run';
+    }
+    // `pathsRunOnGridAxes`' measure, likewise — asked of the paving as
+    // painted ground with the network already drawn, because a connector
+    // retracing a spur's diagonal lead is one piece of ground with it
+    // (`gridAxes.ts`). Only a piece this candidate paints is its fault.
+    if (!DISABLE_LEGIBILITY_SCREEN) {
+      const network = edges.filter((edge) => edge.paved).map((edge) => drawnEdgeOf(edge.route));
+      if (longDiagonalsCarriedBy([...network, drawnCandidate], candidateName, pavingGround).length > 0) {
+        return 'long diagonal';
+      }
+    }
+    // A connector running along the ginormous slide's leg corridor starves
+    // the chute of standable ground (`slide/supports.ts`) — an optional
+    // shortcut never outranks the slide's own legs. Measured on seed 11:
+    // with this connector drawn the 72 m chute could stand only 2 legs.
+    let slideOverlap = 0;
+    for (let i = 1; i < points.length && slideOverlap <= 8; i += 1) {
+      const p = points[i - 1] as readonly [number, number];
+      const q = points[i] as readonly [number, number];
+      slideOverlap += slideCorridorOverlap(p[0], p[1], q[0], q[1]);
+    }
+    // ...with the same escape, and only where the corridor is not something
+    // this connector *chose* to run along. When a destination stands inside
+    // the leg corridor, that ground is already paved and lamped by its own
+    // mandatory spur, so a connector arriving there adds no marginal risk —
+    // the doorstep exemption the ride-corridor screen above already grants,
+    // held here to pairs the escape has judged disproportionate. A
+    // cross-park shortcut that merely *ends* at the slide exit still gets
+    // nothing (seed 2's `building`-`exit-ginormousSlide` clears the escape
+    // and is refused here, because neither end is in the corridor).
+    //
+    // Which destinations those are is **measured, never assumed**. Where
+    // the exit lands relative to the chute is a per-seed fact: seed 11 puts
+    // `exit-ginormousSlide` inside the corridor, with 20.3 m of a 23.4 m
+    // connector in it because *both* ends are; seed 2 puts it outside. So
+    // this asks `pointInSlideCorridor` about the park that was built rather
+    // than reasoning from where a slide exit "must" be.
+    //
+    // The proof it is safe is likewise measured on the built park:
+    // `theGinormousSlideStandsOnSomething` counts the legs that actually
+    // got placed, on all five seeds. **Read that margin before widening
+    // this**: on the #352 base seed 11's chute stands on 3 legs against a
+    // floor of 3, with and without this exemption. It costs no leg — and
+    // there is none spare.
+    const corridorIsADoorstep =
+      detourIsDisproportionate &&
+      (pointInSlideCorridor(a.x, a.z) || pointInSlideCorridor(b.x, b.z));
+    if (slideOverlap > 8 && !corridorIsADoorstep) {
+      return 'runs along the slide corridor';
+    }
+    // **An optional connector never comes down on the finish rainbow's feet.**
+    // The arch cannot move and the paving can (see {@link BLOCKERS}), and the
+    // lattice plan and every elbow `routeLeg` tries already route round the
+    // feet — but `routeLeg`'s last resort, when no clear elbow exists, is a
+    // raw diagonal kept "so the route stays connected". For a spur that is
+    // the right trade; a connector is a shortcut the park can do without,
+    // so it gets the other decision instead: not drawn. Measured on seed
+    // 326, `connector-stall.railRacer-station-1` fell back to a 17.8 m
+    // diagonal (28.61, 50.49)→(29.62, 32.73) whose centreline passed 2.06 m
+    // from six race-ring legs (0.78 m from the paved edge, against
+    // `WALKABLE_GAP`'s 1.24 m) — escaping every other screen because the
+    // pair was judged disproportionate (19.7 m apart, 73.6 m paved). No
+    // escape reaches this one: a connector is never worth a leg in the way.
+    //
+    // Judged on the curve that will be drawn as well as its control
+    // polygon, because a Catmull-Rom swings past its polygon at a bend.
+    if (!routeClearsArchFeet(points, CONNECTOR_WIDTH)) {
+      return "comes down on the finish rainbow's feet";
+    }
+    // Nor does it lay its paving under a booth (see {@link routeClearsBooths}).
+    if (!routeClearsSolids(points, CONNECTOR_WIDTH)) {
+      return 'runs under a booth';
+    }
+    // **An optional connector never stands on a bridge it does not cross.**
+    // Its paving would be lifted onto the ramp where it overlaps the stone
+    // and left on the lawn where it does not — the canonical seed's
+    // `connector-exit-railRace-exit-ferrisWheel` hung a 4.2 m sheet off the
+    // side of a ramp that way. See {@link drawnMetresOnABridgeUncarried}.
+    if (drawnMetresOnABridgeUncarried(points, CONNECTOR_WIDTH) > 0) {
+      return 'stands on a bridge it does not cross';
+    }
+    return null;
+  };
+
+  let chosen: { plan: StreetPlan | null; points: (readonly [number, number])[] } | null = null;
+  for (const decision of alternatives()) {
+    const points = pointsFor(decision);
+    const plan = decision.kind === 'lattice' ? decision.plan : null;
+    const why = refusal(points);
+    if (why === null) {
+      chosen = { plan, points };
+      break;
+    }
+    if (DEBUG_STREETS) {
+      // eslint-disable-next-line no-console
+      console.log(`[connect] ${a.id}-${b.id}: rejected (${decision.kind}), ${why}`);
+    }
+    restoreLatticeState(beforeConnector);
+  }
+  return chosen;
+}
+
+/**
+ * How near the front gate a desire street may come. The `Entrance` is built
+ * before the desire paving and trims its road against the paving it finds
+ * there, so a street laid into the gate's approach afterwards would be paving
+ * the road never saw — and a hydrated park, which draws it from the start,
+ * would trim its road differently from the park that was solved.
+ */
+const DESIRE_GATE_KEEP_OFF = 20;
+
+/**
+ * **A street between two points on the paving, laid by the connector's own
+ * rules, or null if every way of drawing it is refused** — what
+ * `desirePaths.ts` asks for each stretch of grass the park's walkers cut
+ * across (Jim, 10 Dec 2026: *"adding more paving if it fails, where the
+ * character walked most often"*). Same lattice, same screens, no escapes
+ * (`paved` 0, so the disproportion escape cannot fire: a desire street is
+ * never worth breaking a rule for), and two more: it never crosses the
+ * railway — the crossings were decided with the plan and are not re-decided
+ * here — and it keeps {@link DESIRE_GATE_KEEP_OFF} from the gate. On success
+ * the lattice carries its street; on refusal the lattice is as it was.
+ */
+export function layDesireStreet(
+  graph: PathGraph,
+  from: readonly [number, number],
+  to: readonly [number, number],
+  name: string,
+): PathEdge | null {
+  const straight = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (straight < 1e-6) return null;
+  if (railInfoAt(from[0], from[1]).side !== railInfoAt(to[0], to[1]).side) return null;
+  const pavingGround = plannedPavingGround();
+  const ringEdge = graph.edges.find((edge) => edge.route.closed);
+  const ringRadius = backboneRadius(ringEdge ? [drawnEdgeOf(ringEdge.route)] : [], pavingGround.plaza);
+  const before = latticeStateSnapshot();
+  const chosen = chooseConnector(
+    { id: `${name}-from`, x: from[0], z: from[1], lead: [] },
+    { id: `${name}-to`, x: to[0], z: to[1], lead: [] },
+    straight,
+    0,
+    graph.edges,
+    pavingGround,
+    ringRadius,
+    name,
+  );
+  if (!chosen) return null;
+  const route: RouteDefinition = { name, width: CONNECTOR_WIDTH, closed: false, points: chosen.points };
+  const nearTheGate = [...chosen.points, ...drawnSamplesOf(route)].some(
+    ([x, z]) => Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) < DESIRE_GATE_KEEP_OFF,
+  );
+  if (nearTheGate || polylineCrossesRail(chosen.points)) {
+    restoreLatticeState(before);
+    return null;
+  }
+  if (chosen.plan) commitStreetPlan(chosen.plan);
+  return { from: `${name}-from`, to: `${name}-to`, paved: true, route };
 }
 
 /**

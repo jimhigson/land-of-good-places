@@ -76,7 +76,7 @@ import { bridgePavingHeightAt } from './train/bridges';
 import { drapePathsOverBridges } from './pathGraph';
 import type { GroundClaims } from '../boot/groundClaims';
 import { worldPlanClaims } from './parkPlan';
-import { decideWorldPhase } from './worldPhase';
+import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 
 export interface WorldOptions {
@@ -499,6 +499,19 @@ export class World implements GameSystem {
     // `null` — they do not move — and `stallsFeature.ts` turns that into an
     // ordinary refusal, so the feature that wanted the space is forgone
     // exactly as it is today rather than anything being left inconsistent.
+    // **The desire paving first** (`worldPhase.ts`): streets where the walks
+    // between destinations cut across the grass, laid now that every fixed
+    // structure stands to route round, and before the scenery is planted, so
+    // the trees and bushes and lamps keep off them as off any path.
+    decideDesirePaths({
+      physics: this.physics,
+      bridges: this.train.bridges,
+      routeConnectors: this.routeConnectors,
+      redraw: () => {
+        this.garden.redrawPaths();
+        drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
+      },
+    });
     const phase = decideWorldPhase(
       this.physics,
       this.groundClaims,
