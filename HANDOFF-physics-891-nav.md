@@ -511,3 +511,16 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   ended | 6x pathGraph paving under a booth". Common thread: whole searches that fail with no location (slide
   16M each, cruiser, train), so no nudge, and three of them spend the 40M. Seed 4 accepted at r8 in build J.
 - BUILD J 14:0x: accepted 6 r2, 15 r4, 7 r3, 8 r1, 2 r6, 4 r8. Left: 10, 12, 9, 13.
+- Coordinator 14:0x: after J -> commit parks/ alone, validate --fresh all 16, test:procgen, REPORT; then the move
+  (train no-crossing + cruiser missed-castle get `at`; cap the slide's spend per refusal), measured plan-only on
+  seed 4 r0-r7 before/after. Re-solve nothing already accepted.
+- SEED 4 BEFORE (plan-only at bfd87f36 = plan-identical to J's c288db4e; scratchpad/nudge/seed4/before-*.txt):
+  2 of 8 solved (r2 59 s, r7 34 s; both then rejected by world measures in J). Give-ups (pieces; most refused):
+  r0 slide 32.0M cruiser 5.4M train 2.6M; 7x cruiser missed castle, 6x train dead-ended
+  r1 cruiser 19.8M slide 11.5M train 8.7M; 12x train KEPT NO CROSSING, 4x train dead-ended
+  r3 cruiser 16.9M slide 15.9M train 7.2M; 12x train dead-ended, 6x paving under a booth
+  r4 cruiser 20.4M train 18.1M slide 1.5M; 32x railRaceBars no lane rotation, 24x train dead-ended
+  r5 slide 17.2M train 13.2M cruiser 9.5M; 343x railRaceBars no lane rotation, 18x train dead-ended
+  r6 cruiser 19.8M train 19.7M slide 446k; 22x train dead-ended, 17x cruiser missed castle
+  => the train's commonest is "did not solve: every attempt dead-ended", not "kept no crossing" (r1 only).
+- BUILD J 14:06: + 10 r0 accepted (7 of 10). 12: r0 build, r1 rail-race. 9: r0, r1 build. 13 not started.
