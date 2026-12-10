@@ -111,6 +111,7 @@ import {
 import {
   BUILDING_STEP_UP,
   CAMERA_FACING_YAW,
+  COPLANAR_SEAM_BAND,
   FALL_THRESHOLD,
   MAX_FRAME_DELTA,
   DOOR_PAVING_OVERLAP,
@@ -10307,6 +10308,118 @@ const theGateIsAHoleInTheWall: Invariant = (facts) => {
   return fouls;
 };
 
+/** A drawn instance's box in world space: centre, unit axes, half-extents along them. */
+interface DrawnBox {
+  readonly centre: Vector3;
+  readonly axes: readonly Vector3[];
+  readonly half: readonly number[];
+  readonly reach: number;
+}
+
+/** Every instance of every instanced mesh under `root`, as the box its geometry is drawn in. */
+function drawnInstanceBoxes(root: Object3D, keep: (mesh: InstancedMesh) => boolean = () => true): DrawnBox[] {
+  const boxes: DrawnBox[] = [];
+  root.updateMatrixWorld(true);
+  const local = new Matrix4();
+  const composed = new Matrix4();
+  root.traverse((object) => {
+    if (!(object instanceof InstancedMesh) || !keep(object)) return;
+    object.geometry.computeBoundingBox();
+    const box = object.geometry.boundingBox!;
+    const size = box.getSize(new Vector3());
+    for (let i = 0; i < object.count; i += 1) {
+      object.getMatrixAt(i, local);
+      composed.multiplyMatrices(object.matrixWorld, local);
+      const e = composed.elements;
+      const columns = [new Vector3(e[0], e[1], e[2]), new Vector3(e[4], e[5], e[6]), new Vector3(e[8], e[9], e[10])];
+      const half = [(size.x / 2) * columns[0]!.length(), (size.y / 2) * columns[1]!.length(), (size.z / 2) * columns[2]!.length()];
+      boxes.push({
+        centre: box.getCenter(new Vector3()).applyMatrix4(composed),
+        axes: columns.map((column) => column.normalize()),
+        half,
+        reach: Math.hypot(half[0]!, half[1]!, half[2]!),
+      });
+    }
+  });
+  return boxes;
+}
+
+/**
+ * How far apart two drawn boxes are on the axis that separates them best (the
+ * fifteen of the separating-axis test): positive is a gap at least that wide,
+ * zero or less is the two boxes meeting.
+ */
+function drawnBoxGap(a: DrawnBox, b: DrawnBox): number {
+  const between = b.centre.clone().sub(a.centre);
+  const axes: Vector3[] = [...a.axes, ...b.axes];
+  for (const u of a.axes) {
+    for (const v of b.axes) {
+      const cross = u.clone().cross(v);
+      if (cross.lengthSq() > 1e-10) axes.push(cross.normalize());
+    }
+  }
+  let best = -Infinity;
+  for (const axis of axes) {
+    const ra = a.half.reduce((sum, h, i) => sum + h * Math.abs(a.axes[i]!.dot(axis)), 0);
+    const rb = b.half.reduce((sum, h, i) => sum + h * Math.abs(b.axes[i]!.dot(axis)), 0);
+    best = Math.max(best, Math.abs(between.dot(axis)) - ra - rb);
+  }
+  return best;
+}
+
+/**
+ * **The railway fence stands clear of the boundary wall's stone.**
+ *
+ * The line may run 1.8 m from the park's edge and its outer fence stands
+ * 2.0 m out from the line, so wherever the railway hugs the rim the outer
+ * fence ran into the wall: seed 14 drew 14 posts and rails inside blocks and
+ * pillars. Hidden, mostly — but a rail face within a centimetre of a course
+ * fights it for the same pixels, which is `check:coplanar`'s
+ * boundary-blocks | rail-fence, and four of the sixteen first complaints that
+ * forced a park to restart. `fence.ts`'s `clearOfTheMasonry` leaves out what
+ * would meet the stone.
+ *
+ * Measured on what was drawn, never on that rule: every fence post and rail
+ * instance as the box its geometry is drawn in, against every block, pillar
+ * and cap of the wall the same way, and none may come within
+ * {@link COPLANAR_SEAM_BAND} — the band `check:coplanar` reads as one surface.
+ * Red run (10 Dec 2026, seed 14 restart 4, its checked-in park): with
+ * `clearOfTheMasonry` returning every post and rail as laid, 45 fence-and-stone
+ * pairs, the worst 0.516 m into the stone, first at (-95.37, 47.03); green with
+ * it in place.
+ */
+const theRailwayFenceStandsClearOfTheWall: Invariant = (facts) => {
+  const wall = facts.world.garden.group.getObjectByName('boundary-wall');
+  const fence = facts.world.train.group.getObjectByName('rail-fence');
+  if (!wall || !fence) return [`found ${wall ? '' : 'no boundary wall'}${!wall && !fence ? ' and ' : ''}${fence ? '' : 'no railway fence'} to measure`];
+  const stone = drawnInstanceBoxes(wall);
+  const pieces = drawnInstanceBoxes(fence);
+  if (stone.length === 0 || pieces.length === 0) {
+    return [`measured ${stone.length} stone(s) of the wall and ${pieces.length} fence piece(s): nothing to compare`];
+  }
+  const complaints: string[] = [];
+  let worst = Infinity;
+  let meeting = 0;
+  for (const piece of pieces) {
+    for (const block of stone) {
+      if (piece.centre.distanceTo(block.centre) > piece.reach + block.reach + COPLANAR_SEAM_BAND) continue;
+      const gap = drawnBoxGap(piece, block);
+      if (gap >= COPLANAR_SEAM_BAND) continue;
+      meeting += 1;
+      worst = Math.min(worst, gap);
+      if (complaints.length < 6) {
+        complaints.push(
+          `a railway fence piece at (${piece.centre.x.toFixed(2)}, ${piece.centre.z.toFixed(2)}) comes ` +
+            `${gap < 0 ? `${(-gap).toFixed(3)} m into` : `${gap.toFixed(4)} m from`} the boundary wall's stone ` +
+            `at (${block.centre.x.toFixed(2)}, ${block.centre.z.toFixed(2)}), inside the ${COPLANAR_SEAM_BAND} m seam band`,
+        );
+      }
+    }
+  }
+  if (meeting > complaints.length) complaints.push(`... ${meeting} fence-and-stone pairs in all (worst ${worst.toFixed(3)} m)`);
+  return complaints;
+};
+
 /**
  * **The wall closes onto the arch: the only way through beside the gate is the
  * gate.**
@@ -14765,6 +14878,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every child fits in the cat bus seat they are sitting in', childrenFitTheSeatsTheySitIn],
   ['the boundary wall has a gate you can actually walk through', theGateIsAHoleInTheWall],
   ['the boundary wall closes onto the gate, with no way round the arch', theWallClosesOntoTheGate],
+  ['the railway fence stands clear of the boundary wall\'s stone', theRailwayFenceStandsClearOfTheWall],
   ['nothing stands in the gate arch\'s clear span', nothingStandsInTheGateArchSpan],
   ['a child can walk in through the front gate', theWalkInFromTheGateIsWalkable],
   ['a tap on the fountain wades her in, and she can get out', aTapOnTheFountainWadesIn],
