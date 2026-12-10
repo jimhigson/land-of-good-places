@@ -47,3 +47,21 @@ Not mine: clause 2, home one-ways, sofa, 0.034 m nudge (Sonnet agent).
 - Bed profile (scaled pet bed): footprint +-0.9 m, rails/posts 1.36-1.41 at
   +-0.6..0.7, centre finial 1.71, cushion 0.41; rows 2.32 m pitch.
 
+- check:hotel full: exit 0 on 790de229 (pet hop). check:exits is
+  deterministic (two runs identical) but every state change moves which
+  mornings/walks fail (castle inside x2 -> library bookcase, etc.).
+- Next day mechanism (b): after the check's walk-out restore, catchUp
+  forms a 0.15 m run by her bed and piles the line round her; past-end
+  members all aimed at the oldest crumb (jam), and a member asked to go
+  to a spot under its own feet routed a lap round her bed. Fix: past-end
+  member waits min(offset-length, 2 m) short of the end, no routing.
+- Cushion 3: two members had no room within 1.5 m (her line all round,
+  standingSpot people:true none; people:false = the target itself) ->
+  backpack with root at the raw target inside the cushion. placeAt now
+  tries 3 m before the backpack.
+- Harnesses: scripts/zz/mk-exits-nextday.sh (check-exits with 2c emptied,
+  stops after section 4 + every Next day; EX_SPACE=, ND= filters; 3-4
+  min), mk-exits-castle.sh, chamfer-step.mts (static 48 deg rim: always
+  stepped over in the bench - the carriage case needs the real train).
+- check:solids-park on 790de229: train clauses now 'standing on it: NONE
+  asked at Bluebell Halt' and 'jumping: carriage 2 1 jump in 12 s'.
