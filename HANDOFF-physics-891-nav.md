@@ -398,3 +398,9 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   Trilla/Keeb-Kerb/Noodle Plush/Minty Snake "not drawn on ridden frame 1" + "0% in shot". Not layout faults.
   After-run first verdict: 0r0 now plans, then rejected by check:slide-rider | check:pet-slide (638 s).
 - test:procgen (maxWorkers=1) running on nav against the shipped parks: scratchpad/nudge/procgen.txt.
+- Lead, boundary-blocks | rail-fence: the coplanar pair is rail-fence rail BOXES (InstancedMesh, fence.ts
+  ~418) inside/against boundary blocks (Garden.ts buildBoundaryWall, 0.7 m deep, 2 courses x 0.62 m) -- i.e.
+  the outer fence run (FENCE_OFFSET 2.0 + FENCE_HALF_THICKNESS 0.18 from the rail, clearance.ts) reaches the
+  wall. Owner: the train route's boundary keep-off (train obstacles / route search) should include
+  FENCE_OFFSET + FENCE_HALF_THICKNESS + block depth + COPLANAR_SEAM_BAND; or the fence drops outer panels the
+  wall already stands behind. Not started.
