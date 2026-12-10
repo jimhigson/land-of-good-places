@@ -365,6 +365,20 @@ procgen 4637e3f1, roomchecks 46286fd1):
   teleport/Next day until her line walks out. Nav agent: re-solve of the 10
   now unblocked. Clause2 agent also has clause 9's railway-fence misreading.
   Body agent finishing rideSeat waiting + ParadeMember.ts:737 flat-primitives.
+- 10 Dec ~16:55: JIM STOPPED ALL WORK. State at stop:
+  - Integration a3916e4a0 has all 16 parks (eab630a0a) + 8M slide cap (0 cap
+    hits on shipped restarts). validate:parks --fresh was 5/16 accepted at
+    fc92aaf25 when stopped (not finished). test:procgen there: 5 timeouts on
+    "no bridge parapet can be seen through" (seeds 0,1,3,14,15; 476-655 s vs
+    240 s, load avg ~70) — unresolved: re-run unloaded, and at 14407aae8.
+  - Tall walls (Jim: walls drawn as now, invisible above, very high, NO
+    ceilings, wall continues above doors): feat/physics-891-tallwalls,
+    e7da1e5a9 + b21cb2d31 (tallWalls.ts replaces ceilings, addWallBox shared
+    with castle roof guard) + d6ac50299 WIP check edits, unverified. NOT merged.
+  - Still open after that: RiPika hull 2.4 mm over 0.15 m tolerance;
+    check:solids park-part reds (roofs 2111, one-way 3, fairy pole x3, garden
+    wall coping/wooden wall clause 9) to compare against main.
+  - feat/physics-891-clause2b 223d310ac = superseded ceilings WIP; drop.
 - Decided 9 Dec: the climb limit applies in the air too (no edge ride past
   her ballistic rise) — the 1.7 m reach put her in every reptile enclosure and
   5 one-way pockets. → body agent, with pets shoving her through a wall
