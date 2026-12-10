@@ -326,7 +326,7 @@ export function solveChaseEye(
    * are laid from here; everything it has to frame is still measured where it
    * really is.
    */
-  anchor: Vector3 = rider,
+  anchor: Vector3,
 ): ChaseEye {
   const wanted = halfFovRad * FRAME_SAFETY;
   solveCalls += 1;
