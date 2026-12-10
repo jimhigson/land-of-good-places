@@ -255,3 +255,57 @@ Branch `feat/physics-891-nav`, worktree `.claude/worktrees/physics-891-nav`.
   Seed 15 r0-r5 = H's verdicts exactly; r6 pieces, r7 decision zero (cruiser). 6 r9 traced (scratchpad/
   diag15/6-r9.solve.log, I15 paused by SIGSTOP for it): judge refused 0 chutes; train 44, cruiser 28 refusals
   and one 16M-piece slide budget spend (cruiser air) -- pre-existing solver load, not the judge.
+
+## NEW TASK (coordinator, from Jim): backtrack locally, nudge first; restart-from-zero only as last resort
+Build I STOPPED by PID (41434 41441 41447 99170 46144 46146 46152 98959). Seed 6 reached r20 and seed 15 r13,
+neither accepted. Jim: "reposition one building etc and try again", "small adjustments can fix it as it goes".
+Design doc: docs/design/STRUCTURAL-BACKTRACKING.md (rung 2 = move owned measures into owners; never finished).
+
+### Ranked: what forces a restart (data: pre-switch acceptance logs, 16 parks, 114 tries, 68 built;
+### post-switch verdict lines F/G/H/I, 88 tries, 54 built; scratchpad/tally.mjs, tally-logs.mjs)
+Counts are restarts where the measure complained (pre + post), sole = the only complaint. Some (seed,
+restart) pairs ran in more than one build, so post counts include repeats.
+ 0. PLAN-TIME GIVE-UPS: 46 + 34 = 80 of 202 tries (40%). The solve runs out of decision-zero redraws or
+    pieces. Traced causes (diag15/): cruiser misses the castle, train dead-ends, railRaceBars has no lane
+    rotation, paths fall back under a booth -> whole-layout redraw. Fix: a nudge rung before decision
+    zero (move the one blocking plot or pose by dm, re-ask).
+ 1. check:coplanar 15+17=32 (sole 11). 2-10 mm stand-offs: terrain|wooden walls, plinth|terrain, boundary
+    blocks|rail fence, bush|bush, kerb|surface. Ask at world time: the placer refuses a face inside the
+    coplanar seam band of an existing face and nudges off (one owner of the band = check:coplanar's).
+ 2. furnished floor ("built the park it was asked for") 9+12=21 (sole 4): "almost nothing a child can
+    climb: 18-24, needs > 24". World time: the climbables placer keeps placing or nudging until the floor
+    is met, instead of ending `done` low.
+ 3. check:path-preference 10+7=17 (sole 5): "81-84% of routes mostly paved, bar 85%". Plan time at
+    pathGraph's finish, repaired by adding connectors where the probes are worst served.
+ 4. finish rainbow legs 8+4=12, plus rainbow.inPath 2+2 (sole 0): leg within 1.3 m of the rail corridor
+    or 1.24 m of a path. Plan time: the arch nudges along its ring off the corridor; paths keep
+    WALKABLE_GAP off the feet (routeClearsArchFeet must use the invariant's own gap).
+ 5. detour 5+6=11 (sole 2): a ride and its stall or exit 5-10 m apart in a line, 96-180 m by paving.
+    Plan time: pathGraph adds the direct connector.
+ 6. paving under a building, booth or boundary wall 2+7=9 (sole 2): raw-fallback spurs and boundary
+    slivers. Plan time: one owner of the drawn-triangle measure, shared by the screen and the invariant.
+ 7. gate-arch clear span 3+6=9 (sole 1): always one 0.35 m circle collider at (2.7, ~61). World time:
+    that placer refuses the span and nudges.
+ 8. spur on the drawn centre line 3+5=8 (sole 1): starts 0.27-0.51 m off. Plan time: snap the join to
+    the drawn curve.
+ 9. lawn through paving 4+4=8 (sole 1): notches and holes at path ends and junctions. Mesher, draw time.
+10. poi.stranded / poi.nospot 1+6=7 (sole 3). World time: the POI placer asks the physics world for a
+    reachable spot and nudges.
+11. slide cameras 0+8 (sole 2): DONE at plan time (b6eee44c, cameraJudge.ts).
+12. paving reaches every door 1+5=6 (sole 1). Plan time: pathGraph floods the drawn paving and extends
+    the spur.
+13. paving over bridges / no tunnel 4+2=6; Sky Cruiser span over 90 m 4+2=6 (pylons are planned in the
+    World constructor; move to the cruiser's plan); street lattice 3+2=5; bridge masonry 0+3;
+    slide-rider 3; pet-slide 1. Ride simulations (slide-rider, pet-slide) stay end-only.
+
+### Plan
+A. Mechanism first: rung 0 "nudge" in procgen/boot/parkSolve.ts, before retry. A builder offers
+   `nudge(refusal, k)`, the same candidate moved by cm, then dm, in a fixed seeded order; the driver
+   re-asks up to N times, then retry/new spot, accommodate, unwind, decision zero. Opt in per builder:
+   layout plots (the blocker named by the refusal), cruiser and train start poses, slide target,
+   railRaceBars arch station, and world placers (walls, plinths, bushes, lamps, POIs, climbables).
+B. Baseline before any move: tries per accepted park on a sample (accept:parks on about 4 seeds, cheap
+   and hard), plus the pre-switch 114/16.
+C. Move the measures in the ranked order (1, 2, 3, ...), each as the same measure with one owner, a red
+   run, and the acceptance check kept as the safety net.
+D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, test:procgen.
