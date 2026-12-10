@@ -1,10 +1,11 @@
 import { STALL_STANDS } from '../../src/minigames/stallPlacement';
-import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
+import { Vector3 } from 'three';
+import { COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
 import type { Physics } from '../../src/physics/Physics';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
-import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
+import { NUDGE_LADDER, refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { Rng, TAU, candidateRng } from '../../src/core/mathUtils';
 import { TREE_REACH, TREE_TOP, pickTreeKind, rollTree, type RolledTree, type TreeKind } from '../../src/world/treeModel';
 import { hidesTheArrivingBus } from '../../src/world/entrance/arrivalSightline';
@@ -21,7 +22,7 @@ import { PARK_LAYOUT } from '../../src/world/parkLayout';
 import { RAIL_CORRIDOR_CLEARANCE, distanceToRailCorridor } from '../../src/world/train/plan';
 import { isInBridgeFootprint } from '../../src/world/train/bridgeKeepout';
 import { ANCHORS } from '../../src/world/anchors';
-import { BUSH_COLLIDER, CLIMBABLE_MIN_CANOPY_RADIUS, TREE_TRUNK_CLAIM, WALL_HALF_WIDTH, clearOfCruiser, disc, onRailway, rollBush, type BushDecision, type BushGround, type TreeDecision, type WallRun } from '../../src/world/Scenery';
+import { BUSH_COLLIDER, CLIMBABLE_MIN_CANOPY_RADIUS, TREE_TRUNK_CLAIM, WALL_HALF_WIDTH, clearOfCruiser, disc, onRailway, rollBush, wallTopFace, type BushDecision, type BushGround, type TreeDecision, type WallRun } from '../../src/world/Scenery';
 /**
  * **The trees', bushes' and walls' builders** — the world phase's scatter
  * and placement search. Moved verbatim from `src/world/Scenery.ts`, which
@@ -900,6 +901,85 @@ interface WallPlan {
 
 let cachedWallPlan: WallPlan | null = null;
 
+/** The drawn ground under (x, z) — the terrain mesh as the physics world holds it. See {@link setWallGround}. */
+let wallGround: ((x: number, z: number) => number) | null = null;
+
+/**
+ * **The walls are placed against the ground as drawn**, not the smooth
+ * function it was sampled from: the terrain is a mesh of flat facets metres
+ * across, and the seam a wall's top makes with it is a matter of millimetres.
+ * The world-phase solver sets this from its physics world before any wall is
+ * planned; the plan is forgotten with it.
+ */
+export function setWallGround(physics: Physics): void {
+  const above = 400;
+  wallGround = (x, z) => {
+    physics.flush();
+    const hit = physics.world.castRay(
+      new physics.R.Ray({ x, y: above, z }, { x: 0, y: -1, z: 0 }),
+      2 * above,
+      true,
+      physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      (collider) => physics.infoOf(collider)?.what === 'ground',
+    );
+    return hit ? above - hit.timeOfImpact : terrainHeight(x, z);
+  };
+  cachedWallPlan = null;
+}
+
+/**
+ * **The ground under a wall stays a seam band below the face it turns to the
+ * sky** ({@link wallTopFace}) — measured along that face's own up, over the
+ * whole face. A hillside that climbs to within `COPLANAR_SEAM_BAND` of a
+ * wall's top, or over it, lies in the top's plane where it crosses it:
+ * `check:coplanar`'s `terrain | wooden-walls` and `terrain | stone-walls`,
+ * three of the sixteen coplanar rejections in the recorded acceptance logs.
+ * Asked where the wall is placed, so the sweep should never see one.
+ */
+function groundClearsTop(run: WallRun): boolean {
+  const ground = wallGround;
+  if (!ground) throw new Error('sceneryBuilders: a wall was planned before setWallGround gave it the drawn ground');
+  const face = wallTopFace(run);
+  const point = new Vector3();
+  const steps = Math.max(2, Math.ceil((2 * face.halfLength) / 0.1));
+  for (let i = 0; i <= steps; i += 1) {
+    for (const k of [-1, -0.5, 0, 0.5, 1]) {
+      point
+        .copy(face.centre)
+        .addScaledVector(face.along, -face.halfLength + (2 * face.halfLength * i) / steps)
+        .addScaledVector(face.across, k * face.halfDepth);
+      if ((point.y - ground(point.x, point.z)) * face.up.y < COPLANAR_SEAM_BAND) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * **A wall piece where it was drawn, or nudged until the ground stays under
+ * its tops** — the solver's one ladder of small moves (`NUDGE_LADDER`: the
+ * whole piece moved together, centimetres first), each move asked again every
+ * rule the piece was drawn under (`legal`), before the piece is given up for
+ * the generator's next candidate. Null if no move of it will do.
+ */
+function settleOnTheGround(runs: readonly WallRun[], legal: (moved: readonly WallRun[]) => boolean): WallRun[] | null {
+  for (let step = 0; step <= NUDGE_LADDER.length; step += 1) {
+    const move = step === 0 ? { dx: 0, dz: 0 } : (NUDGE_LADDER[step - 1] as { dx: number; dz: number });
+    const moved = runs.map(
+      (run): WallRun => ({
+        ...run,
+        from: [run.from[0] + move.dx, run.from[1] + move.dz],
+        to: [run.to[0] + move.dx, run.to[1] + move.dz],
+      }),
+    );
+    if (step > 0 && !legal(moved)) continue;
+    if (moved.every(groundClearsTop)) return moved;
+  }
+  return null;
+}
+
 
 function wallPlan(): WallPlan {
   if (cachedWallPlan) return cachedWallPlan;
@@ -922,8 +1002,10 @@ function wallPlan(): WallPlan {
   // the far half — the half that was never near the path. Filtering the
   // candidates before the trim would miss exactly that, and it is the built
   // park `wallsRunAlongsideAPath` measures. See {@link wallAlongsideMax}.
-  const wood = clearOfAnchors(generateWallMaze(placed)).filter(runHugsPaving);
-  const stone = clearOfAnchors(generateStoneRuns(placed)).filter(runHugsPaving);
+  // `groundClearsTop` once more after the trim: a trimmed end stands on other
+  // ground, and a wall stands from the lower of its ends'.
+  const wood = clearOfAnchors(generateWallMaze(placed)).filter(runHugsPaving).filter(groundClearsTop);
+  const stone = clearOfAnchors(generateStoneRuns(placed)).filter(runHugsPaving).filter(groundClearsTop);
   cachedWallPlan = { wood, stone, all: [...wood, ...stone] };
   return cachedWallPlan;
 }
@@ -1327,10 +1409,25 @@ function generateWallMaze(placed: WallRun[]): WallRun[] {
       piece,
     };
     if (!fitsAmong(armOne, placed) || !fitsAmong(armTwo, placed)) continue;
+    // Every rule above, asked again of the piece moved.
+    const settled = settleOnTheGround([armOne, armTwo], (moved) => {
+      const [one, two] = moved as [WallRun, WallRun];
+      const [mx, mz] = one.from;
+      if (cornerPoints.some(([px, pz]) => Math.hypot(mx - px, mz - pz) < MAZE_PIECE_GAP + MAZE_CORNER_SPREAD)) return false;
+      if (
+        distanceToBorderedThing(one.to[0], one.to[1]) > WALL_BORDER_MAX_DISTANCE ||
+        distanceToBorderedThing(two.to[0], two.to[1]) > WALL_BORDER_MAX_DISTANCE
+      ) {
+        return false;
+      }
+      if (!runIsClear(mx, mz, one.to[0], one.to[1]) || !runIsClear(mx, mz, two.to[0], two.to[1])) return false;
+      return fitsAmong(one, placed) && fitsAmong(two, placed);
+    });
+    if (!settled) continue;
 
-    runs.push(armOne, armTwo);
-    placed.push(armOne, armTwo);
-    cornerPoints.push([cx, cz]);
+    runs.push(...settled);
+    placed.push(...settled);
+    cornerPoints.push([settled[0]!.from[0], settled[0]!.from[1]]);
   }
   return runs;
 }
@@ -1345,11 +1442,14 @@ function generateStoneRuns(placed: WallRun[]): WallRun[] {
   // recorded on acceptance: a candidate refused for crossing a path must not
   // reserve the space it was refused from.
   const benchCentres: [number, number][] = [];
+  const legal = (run: WallRun): boolean =>
+    runIsClear(run.from[0], run.from[1], run.to[0], run.to[1]) && fitsAmong(run, placed);
   const consider = (run: WallRun): boolean => {
-    if (!runIsClear(run.from[0], run.from[1], run.to[0], run.to[1])) return false;
-    if (!fitsAmong(run, placed)) return false;
-    runs.push(run);
-    placed.push(run);
+    if (!legal(run)) return false;
+    const settled = settleOnTheGround([run], (moved) => legal(moved[0] as WallRun));
+    if (!settled) return false;
+    runs.push(...settled);
+    placed.push(...settled);
     return true;
   };
 

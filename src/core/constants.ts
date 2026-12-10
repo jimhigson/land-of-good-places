@@ -1439,3 +1439,12 @@ export const SPRINT_PEAK_GRADE_BUDGET = 0.5121075476046892;
  * metric's work (#621).
  */
 export const SPRINT_LOCAL_GRADE_CEILING = BUILDING_STEP_UP / PLAYER_LONGEST_STEP;
+
+/**
+ * **The coplanar seam band: two same-facing faces this close are a seam a
+ * child can see shimmer** — `check:coplanar`'s `near` (`scripts/coplanar-sweep.mts`,
+ * 1 cm, the looser of the two figures #467 reported). One owner, because
+ * placers now refuse a spot inside it (`procgen/world/sceneryBuilders.ts`'s
+ * walls) rather than leaving the sweep to restart the park.
+ */
+export const COPLANAR_SEAM_BAND = 1e-2;
